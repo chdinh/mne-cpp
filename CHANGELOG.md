@@ -2939,6 +2939,91 @@ menu entries and formats are unchanged; a file name without extension gets the o
   `test_run_examples.py`, `test_figure_placement` in `test_viz_figure_view`, the tagged off-mesh warning in
   `test_geometryinfo`.
 
+### Typed indices and frame-tagged positions (T19.2, D45)
+
+**Added**
+
+- **base**: `mne::VertexIndex`, `mne::SourceIndex` and `mne::LabelId` (`base/strong_index.h`, T19.2): the vertex of a
+  surface, the source of a source space (a row of a source estimate) and the id of a label or cluster are each their
+  own type. They are constructed explicitly from an `int`, do not convert to `int` or into each other, compare and
+  order with their own type only, hash (`std::unordered_map`/`set`), format (`std::format`, `mne::Log`) and are as
+  cheap as an `int` (`.value()`). Passing a label id where a vertex is expected no longer compiles. `make_indices()`,
+  `index_values()` and `index_range()` convert lists at the boundaries to files and Eigen.
+- **core**: `mne::Position` and `mne::PositionSet` (`core/position_set.h`): positions that carry their coordinate
+  frame (`FIFFV_COORD_*`), and `Transform::apply()` for them. Combining positions of two frames, applying a transform
+  whose `from` is another frame or drawing positions on a surface of another frame returns
+  `ErrorCode::InvalidArgument` tagged `[placement/frame-mismatch]` (`mne::frame_mismatch()`).
+- **connectivity**: `ConnectivityNetwork::frame()`, `set_frame()` and `transformed()`.
+- **inv**: `SourceSpaces::all_vertices()`, `SourceEstimate::row_hemispheres()`, `SourceLocation::label`.
+
+**Changed**
+
+- **fwd**: a clustered source space keeps the vertex of each cluster's centroid as its `vertno` and the label id of
+  each cluster in `cluster_info.clusterLabelIds` (`LabelId`). Before, `vertno` held the label ids, so the vertices of
+  a clustered forward solution, inverse operator or source estimate (and the vertices of clustered `.stc` files) were
+  label ids, which no reader can place on the cortex.
+- **connectivity**: `ConnectivityData::setNodePositions(info, picks)` places the nodes in head coordinates: MEG
+  sensors are moved from the device with the info's device to head transform (before, MEG nodes stayed in device
+  coordinates next to EEG nodes in head coordinates). It returns `Expected<void>`.
+- **viz**: the brain view draws sensors, digitizer points and networks in the frame they state: MEG sensors of a
+  measurement without a device to head transform, digitizer points of two frames and networks of an unknown frame are
+  refused with a `[placement/frame-mismatch]`/`[placement/missing-transform]` warning instead of being drawn at
+  wrong positions. MRI-frame digitizer points (e.g. MRI fiducials) are no longer moved by the head to MRI transform.
+- **viz**: `SensorFieldMapper` refuses a field map whose sensors do not reach the frame of the surfaces (MEG without a
+  device to head transform, electrodes not in head coordinates).
+- **viz**: a `FigurePlacement` record refuses a point whose position is in another frame than the record; positions
+  are recorded at float precision, as the data they come from.
+- **inv**: `MxNE`, `GammaMAP`, `TFMxNE`: `activeVertices` is `activeSources` (`SourceIndex`, columns of the gain), and
+  their estimates, like those of `CMNE`, name no vertices (before, the gain columns were stored as vertices).
+
+**Fixed**
+
+- **viz**: in a macOS application bundle the Qt and SDL hosts keep the bundle's icon in the Dock instead of replacing
+  it by the plain PNG of `WorkbenchHostOptions::icon`; `viz::runs_in_macos_bundle()` (`viz/workbench/workbench_host.h`)
+  tells them.
+- **inv**: `LabelTimeCourse::extract()` takes the rows of a label from the label's own hemisphere; a right-hemisphere
+  label was matched against the left hemisphere's rows of the same vertex numbers.
+- **inv**: the token stream of a `SourceEstimate` (`tokenize()`) leaves out positions and focal dipoles that are not in
+  head coordinates instead of writing them as head coordinates, and counts only the dipoles it writes.
+
+**API changes (old -> new, no aliases)**
+
+| Old | New |
+| --- | --- |
+| `SourceSpace(Hemisphere)::vertno` (`Eigen::VectorXi`; label ids when clustered) | `std::vector<VertexIndex>` (cluster centroids when clustered) |
+| `ForwardClusterInfo::clusterLabelIds` / `centroidVertno` / `clusterVertnos` | `std::vector<LabelId>` / `std::vector<VertexIndex>` / `std::vector<std::vector<VertexIndex>>` |
+| `SourceSpaces::get_vertno()` -> `std::vector<VectorXi>` | -> `std::vector<std::vector<VertexIndex>>`; new `all_vertices()` |
+| `SourceSpaces::label_src_vertno_sel(label, VectorXi&)` | `(label, std::vector<SourceIndex>&)` -> `std::vector<std::vector<VertexIndex>>` |
+| `SourceSpaces::locate(Eigen::Index)` | `locate(SourceIndex)` |
+| `SourceLocation::index/vertex/vertices/position` | `SourceIndex` / `VertexIndex` / `std::vector<VertexIndex>` / `Position`; new `label` |
+| `SourceSpaceHemisphere::sourceVertex(Eigen::Index)` -> `Expected<int>` | `sourceVertex(SourceIndex)` -> `Expected<VertexIndex>` |
+| `SourceSpaceHemisphere::sourceVertices()`, `SourceSpace::gradeToVertices()` | `std::vector<std::vector<VertexIndex>>` |
+| `SourceEstimate::vertices` (`VectorXi`), constructors of `SourceEstimate`/`VolSourceEstimate`/`VectorSourceEstimate` | `std::vector<VertexIndex>` |
+| `SourceEstimate::positions` (`MatrixX3f`) | `PositionSet` |
+| `SourceEstimate::indices_by_label(labels, clustered)` -> `VectorXi` | `indices_by_label(labels)` -> `std::vector<SourceIndex>` |
+| `FocalDipole::position` (`Vector3f`), `gridIndex` (`int`) | `Position`, `SourceIndex` |
+| `SourceCoupling::gridIndices` (`std::vector<int>`) | `std::vector<SourceIndex>` |
+| `MxNE/GammaMAP/TFMxNE::activeVertices` (`std::vector<int>`) | `activeSources` (`std::vector<SourceIndex>`) |
+| `Beamformer::vertices`, `SourceMorph::compute(VectorXi, VectorXi, ...)` | `std::vector<VertexIndex>` |
+| `InverseOperator::assemble_kernel(..., std::vector<VectorXi>& vertno)` | `std::vector<std::vector<VertexIndex>>&` |
+| `simulate_stc()`, `simulate_stc_from_waveforms()` (`VectorXi` vertices) | `std::vector<VertexIndex>` |
+| `ConnectivityData::setNodePositions(info, picks)` -> `void` | -> `Expected<void>` |
+| `ConnectivityData::setNodePositions(MatrixX3f)`, `getNodePositions()` -> `MatrixX3f` | `PositionSet` |
+| `ConnectivityMetric::add_nodes(network, count, MatrixX3f)` | `(network, count, PositionSet)` |
+| `GeometryInfo::projectSensors(MatrixX3f, MatrixX3f)` -> `VectorXi` | `(PositionSet, PositionSet)` -> `Expected<std::vector<VertexIndex>>` |
+| `GeometryInfo::scdc()`, `scdcInterpolationMat()` (`VectorXi` subset) | `std::vector<VertexIndex>` |
+| `GeometryInfo::channelPositionsInMri()` -> `Expected<MatrixX3f>` | -> `Expected<PositionSet>` |
+| `MeshInterpolation::createInterpolationMat(VectorXi, ...)` | `std::vector<VertexIndex>` |
+| `spread_over_surface(surface, std::vector<VectorXi>, ...)` | `std::vector<std::vector<VertexIndex>>` |
+| `SourceStream`/`SourceInterpolationMatrixWorker::setInterpolationInfo*/setAnnotationInfo*(..., VectorXi)` | `std::vector<VertexIndex>` |
+| `BrainSceneTree::addSensors(type, sensors)` -> `int` | `addSensors(type, sensors, frame)` -> `Expected<int>` |
+| `BrainSceneTree::addDigitizerData(points)` -> `int` | -> `Expected<int>` |
+| `BrainSceneView::cardinalFiducialsInMri()` -> `std::map<int, Vector3f>` | `cardinalFiducials()` -> `std::map<int, Position>` |
+| `FigurePlacement::Frame`, `FigurePlacement(Frame)` | `FigurePlacement(std::int32_t frame)` (`FIFFV_COORD_*`), `frame()` |
+| `PlacementPoint::on_vertex(int, int)`, `vertex()` -> `int` | `on_vertex(int, VertexIndex)`, `vertex()` -> `VertexIndex` |
+| `PlacementPoint::at(Vector3d)`, `position()` -> `optional<Vector3d>` | `at(Position)`, `position()` -> `optional<Position>` |
+| `FigurePlacement::to_json()` -> `std::string` | -> `Expected<std::string>` |
+
 ### CI (9 Dec 2026)
 
 - The QtFreeSDK job may take 90 minutes: since T10.11 it builds all 92 examples without Qt.
