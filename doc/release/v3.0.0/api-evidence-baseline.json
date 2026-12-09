@@ -3,24 +3,24 @@
   "generated_by": "scripts/quality/audit_api_evidence.py",
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
-    "exported_classes": 514,
-    "exported_free_functions": 348,
-    "registered_classes": 746,
+    "exported_classes": 516,
+    "exported_free_functions": 349,
+    "registered_classes": 752,
     "exported_not_registered": 5,
     "registered_function_modules": 13,
-    "registered_header_only": 224,
+    "registered_header_only": 228,
     "registered_stale": 0,
-    "registered_with_test": 654,
+    "registered_with_test": 660,
     "registered_test_unresolved": 0,
-    "registered_with_example": 561,
+    "registered_with_example": 567,
     "registered_example_not_built": 0,
     "registered_with_python_equiv": 112,
     "registered_without_api_page": 0,
-    "with_snippet": 594,
-    "public_api_units": 751,
-    "example_eligible": 564,
+    "with_snippet": 600,
+    "public_api_units": 757,
+    "example_eligible": 570,
     "example_exempt": 187,
-    "eligible_backed_by_registry_example": 559,
+    "eligible_backed_by_registry_example": 565,
     "eligible_used_by_some_example": 3,
     "examples_on_disk": 92,
     "examples_built": 92
@@ -36,13 +36,13 @@
       "with_snippet": 61
     },
     "base": {
-      "public": 38,
-      "registered": 38,
-      "with_test": 38,
-      "eligible": 37,
-      "eligible_with_registry_example": 37,
+      "public": 42,
+      "registered": 42,
+      "with_test": 42,
+      "eligible": 41,
+      "eligible_with_registry_example": 41,
       "eligible_used_by_example": 0,
-      "with_snippet": 37
+      "with_snippet": 41
     },
     "channels": {
       "public": 14,
@@ -63,13 +63,13 @@
       "with_snippet": 21
     },
     "core": {
-      "public": 30,
-      "registered": 30,
-      "with_test": 12,
-      "eligible": 28,
-      "eligible_with_registry_example": 28,
+      "public": 32,
+      "registered": 32,
+      "with_test": 14,
+      "eligible": 30,
+      "eligible_with_registry_example": 30,
       "eligible_used_by_example": 0,
-      "with_snippet": 29
+      "with_snippet": 31
     },
     "dsp": {
       "public": 56,
@@ -992,6 +992,11 @@
     {
       "name": "channel_index",
       "header": "core/channel_name.h",
+      "library": "core"
+    },
+    {
+      "name": "frame_mismatch",
+      "header": "core/position_set.h",
       "library": "core"
     },
     {
@@ -4287,6 +4292,102 @@
       "exempt_reason": null
     },
     {
+      "name": "LabelId",
+      "header": "base/strong_index.h",
+      "library": "base",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_base_strong_index",
+      "test_resolves": true,
+      "example": "ex_base",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_base/main.cpp#strong_index_usage",
+        "ex_base/main.cpp#strong_index_usage",
+        "ex_base/main.cpp#strong_index_usage",
+        "ex_base/main.cpp#strong_index_usage"
+      ],
+      "api_page": "doc/website/docs/api/base/label-id.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "SourceIndex",
+      "header": "base/strong_index.h",
+      "library": "base",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_base_strong_index",
+      "test_resolves": true,
+      "example": "ex_base",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_base/main.cpp#strong_index_usage",
+        "ex_base/main.cpp#strong_index_usage",
+        "ex_base/main.cpp#strong_index_usage",
+        "ex_base/main.cpp#strong_index_usage"
+      ],
+      "api_page": "doc/website/docs/api/base/source-index.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "StrongIndex",
+      "header": "base/strong_index.h",
+      "library": "base",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_base_strong_index",
+      "test_resolves": true,
+      "example": "ex_base",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_base/main.cpp#strong_index_usage",
+        "ex_base/main.cpp#strong_index_usage",
+        "ex_base/main.cpp#strong_index_usage",
+        "ex_base/main.cpp#strong_index_usage"
+      ],
+      "api_page": "doc/website/docs/api/base/strong-index.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "VertexIndex",
+      "header": "base/strong_index.h",
+      "library": "base",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_base_strong_index",
+      "test_resolves": true,
+      "example": "ex_base",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_base/main.cpp#strong_index_usage",
+        "ex_base/main.cpp#strong_index_usage",
+        "ex_base/main.cpp#strong_index_usage",
+        "ex_base/main.cpp#strong_index_usage"
+      ],
+      "api_page": "doc/website/docs/api/base/vertex-index.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
       "name": "TemporaryDirectory",
       "header": "base/temporary_directory.h",
       "library": "base",
@@ -5639,6 +5740,50 @@
         "ex_core_api/main.cpp#fiff_proj_usage"
       ],
       "api_page": "doc/website/docs/api/core/named-matrix.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "Position",
+      "header": "core/position_set.h",
+      "library": "core",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_core_position_set",
+      "test_resolves": true,
+      "example": "ex_core_api",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_core_api/main.cpp#position_set_usage",
+        "ex_core_api/main.cpp#position_set_usage"
+      ],
+      "api_page": "doc/website/docs/api/core/position.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "PositionSet",
+      "header": "core/position_set.h",
+      "library": "core",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_core_position_set",
+      "test_resolves": true,
+      "example": "ex_core_api",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_core_api/main.cpp#position_set_usage",
+        "ex_core_api/main.cpp#position_set_usage"
+      ],
+      "api_page": "doc/website/docs/api/core/position-set.mdx",
       "python_equiv": null,
       "example_eligible": true,
       "exempt_reason": null

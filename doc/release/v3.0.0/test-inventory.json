@@ -6,9 +6,9 @@
     "commit": "4e4bef9ad10ee33ccfe778c84d332be8477def8c"
   },
   "summary": {
-    "directories": 335,
+    "directories": 337,
     "registration": {
-      "unconditional": 323,
+      "unconditional": 325,
       "conditional": 9,
       "unregistered": 3
     },
@@ -46,6 +46,7 @@
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_shared_memory",
+          "test_base_strong_index",
           "test_base_temporary_directory",
           "test_base_timing",
           "test_beamformer",
@@ -63,6 +64,7 @@
           "test_core_epoch_extraction",
           "test_core_evoked_python",
           "test_core_info",
+          "test_core_position_set",
           "test_core_projection_python",
           "test_core_transform",
           "test_core_transform_ops",
@@ -317,6 +319,7 @@
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_shared_memory",
+          "test_base_strong_index",
           "test_base_temporary_directory",
           "test_base_timing",
           "test_beamformer",
@@ -334,6 +337,7 @@
           "test_core_epoch_extraction",
           "test_core_evoked_python",
           "test_core_info",
+          "test_core_position_set",
           "test_core_projection_python",
           "test_core_transform",
           "test_core_transform_ops",
@@ -588,6 +592,7 @@
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_shared_memory",
+          "test_base_strong_index",
           "test_base_temporary_directory",
           "test_base_timing",
           "test_beamformer",
@@ -605,6 +610,7 @@
           "test_core_epoch_extraction",
           "test_core_evoked_python",
           "test_core_info",
+          "test_core_position_set",
           "test_core_projection_python",
           "test_core_transform",
           "test_core_transform_ops",
@@ -859,6 +865,7 @@
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_shared_memory",
+          "test_base_strong_index",
           "test_base_temporary_directory",
           "test_base_timing",
           "test_beamformer",
@@ -876,6 +883,7 @@
           "test_core_epoch_extraction",
           "test_core_evoked_python",
           "test_core_info",
+          "test_core_position_set",
           "test_core_projection_python",
           "test_core_transform",
           "test_core_transform_ops",
@@ -1130,6 +1138,7 @@
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_shared_memory",
+          "test_base_strong_index",
           "test_base_temporary_directory",
           "test_base_timing",
           "test_beamformer",
@@ -1147,6 +1156,7 @@
           "test_core_epoch_extraction",
           "test_core_evoked_python",
           "test_core_info",
+          "test_core_position_set",
           "test_core_projection_python",
           "test_core_transform",
           "test_core_transform_ops",
@@ -1401,6 +1411,7 @@
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_shared_memory",
+          "test_base_strong_index",
           "test_base_temporary_directory",
           "test_base_timing",
           "test_beamformer",
@@ -1418,6 +1429,7 @@
           "test_core_epoch_extraction",
           "test_core_evoked_python",
           "test_core_info",
+          "test_core_position_set",
           "test_core_projection_python",
           "test_core_transform",
           "test_core_transform_ops",
@@ -3034,6 +3046,43 @@
       "registry_classes": []
     },
     {
+      "name": "test_base_strong_index",
+      "cmake": "src/tests/test_base_strong_index/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_base_strong_index"
+      ],
+      "labels": [
+        "unit"
+      ],
+      "timeout": 60,
+      "requirements": [],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": [
+        "LabelId",
+        "SourceIndex",
+        "StrongIndex",
+        "VertexIndex"
+      ]
+    },
+    {
       "name": "test_base_temporary_directory",
       "cmake": "src/tests/test_base_temporary_directory/CMakeLists.txt",
       "registration": {
@@ -4025,6 +4074,41 @@
       },
       "registry_classes": [
         "Info"
+      ]
+    },
+    {
+      "name": "test_core_position_set",
+      "cmake": "src/tests/test_core_position_set/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_core_position_set"
+      ],
+      "labels": [
+        "unit"
+      ],
+      "timeout": 60,
+      "requirements": [],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": [
+        "Position",
+        "PositionSet"
       ]
     },
     {
