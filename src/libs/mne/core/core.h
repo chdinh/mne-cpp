@@ -43,6 +43,7 @@
 #include "info_base.h"
 #include "info_id.h"
 #include "named_matrix.h"
+#include "position_set.h"
 #include "projection.h"
 #include "raw.h"
 #include "transform.h"

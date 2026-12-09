@@ -134,6 +134,27 @@ MatrixX3f mne::Transform::apply_inverse_trans(const MatrixX3f& rr, bool do_move)
 
 //=============================================================================================================
 
+Expected<PositionSet> mne::Transform::apply(const PositionSet& positions, bool do_move) const
+{
+    if (positions.frame() != from) {
+        return frame_mismatch("Transform::apply", positions.frame(), from);
+    }
+    return PositionSet(apply_trans(positions.rr(), do_move), to);
+}
+
+//=============================================================================================================
+
+Expected<Position> mne::Transform::apply(const Position& position, bool do_move) const
+{
+    if (position.frame() != from) {
+        return frame_mismatch("Transform::apply", position.frame(), from);
+    }
+    const Eigen::MatrixX3f moved = apply_trans(position.r().transpose(), do_move);
+    return Position(moved.row(0).transpose(), to);
+}
+
+//=============================================================================================================
+
 std::string_view mne::Transform::frame_name(int frame)
 {
     switch (frame) {

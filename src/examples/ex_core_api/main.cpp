@@ -89,7 +89,7 @@ void write_sensor_figure(const Info& info)
     const Color extraColor{60, 130, 220};
 
     // Where the figure puts the sensors and digitizer points, in head coordinates
-    FigurePlacement placement(FigurePlacement::Frame::Head);
+    FigurePlacement placement(FIFFV_COORD_HEAD);
     BrainSnapshot snapshot;
     std::vector<Eigen::Vector3f> eeg;
     eeg.reserve(info.chs.size());
@@ -107,10 +107,10 @@ void write_sensor_figure(const Info& info)
             snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), MeshFactory::createPlate(head.block<3, 1>(0, 3), head, megColor, 0.014f));
             center += head.block<3, 1>(0, 3);
             ++magnetometers;
-            placement.add("magnetometer").at(head.block<3, 1>(0, 3).cast<double>()).at_channel(ch.ch_name);
+            placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
         } else if (ch.kind == FIFFV_EEG_CH) {
             eeg.push_back(ch.chpos.r0); // EEG electrodes are in head coordinates already
-            placement.add("electrode").at(ch.chpos.r0.cast<double>()).at_channel(ch.ch_name);
+            placement.add("electrode").at(Position(ch.chpos.r0, ch.coord_frame)).at_channel(ch.ch_name);
         }
     }
     snapshot.set_surface("sens_eeg_electrodes", MeshFactory::createBatchedSpheres(eeg, 0.004f, eegColor));
@@ -125,13 +125,13 @@ void write_sensor_figure(const Info& info)
         const Eigen::Vector3f r(point.r[0], point.r[1], point.r[2]);
         if (point.kind == FIFFV_POINT_CARDINAL) {
             cardinal.push_back(r);
-            placement.add("cardinal").at(r.cast<double>());
+            placement.add("cardinal").at(Position(r, point.coord_frame));
         } else if (point.kind == FIFFV_POINT_HPI) {
             hpi.push_back(r);
-            placement.add("hpi").at(r.cast<double>());
+            placement.add("hpi").at(Position(r, point.coord_frame));
         } else if (point.kind == FIFFV_POINT_EXTRA) {
             extra.push_back(r);
-            placement.add("head_shape").at(r.cast<double>());
+            placement.add("head_shape").at(Position(r, point.coord_frame));
         }
     }
     snapshot.set_surface("dig_cardinal", MeshFactory::createBatchedSpheres(cardinal, 0.006f, cardinalColor));
@@ -248,6 +248,19 @@ int main(int argc, char* argv[])
     // mne.read_trans: 1 -> 4 ... ; info["dev_head_t"] translation (-0.006129, 0.000064, 0.064742) m
     ok &= expect(devHead.from == FIFFV_COORD_DEVICE && devHead.to == FIFFV_COORD_HEAD && (Vector3f(r[0], r[1], r[2]) - Vector3f(-0.006129f, 0.000064f, 0.064742f)).norm() < 1e-6f && (back.trans * devHead.trans).isIdentity(1e-5f) && headToMri.from == FIFFV_COORD_HEAD && headToMri.to == FIFFV_COORD_MRI,
                  "mne::Transform: device origin maps to (-6.13, 0.06, 64.74) mm in head coordinates");
+
+    //! [position_set_usage]
+    PositionSet electrodes(FIFFV_COORD_HEAD); // the EEG electrodes, in head coordinates
+    for (const ChannelInfo& ch : info.chs) {
+        if (ch.kind == FIFFV_EEG_CH && !electrodes.append(Position(ch.chpos.r0, ch.coord_frame))) {
+            ok = false; // an electrode in another frame is refused: [placement/frame-mismatch]
+        }
+    }
+    const Expected<void> onMri = electrodes.expect_frame(FIFFV_COORD_MRI, "EEG electrodes on the MRI"); // an error: transform them first
+    const Expected<PositionSet> inMri = headToMri.apply(electrodes);                                    // the electrodes in MRI coordinates
+    //! [position_set_usage]
+    ok &= expect(electrodes.size() == 60 && !onMri && inMri && inMri->frame() == FIFFV_COORD_MRI && inMri->rr() == headToMri.apply_trans(electrodes.rr()),
+                 "PositionSet: the 60 head-frame electrodes reach the MRI only through the head to MRI transform");
 
     //! [fiff_coord_trans_set_usage]
     // Head -> MRI -> RAS -> MNI Talairach -> Talairach, as mne_analyze reports a picked location

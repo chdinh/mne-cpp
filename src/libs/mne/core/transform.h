@@ -38,6 +38,8 @@
 //=============================================================================================================
 
 #include "core_global.h"
+#include "position_set.h"
+#include <mne/base/error.h>
 #include <mne/base/string_utils.h>
 
 //=============================================================================================================
@@ -266,6 +268,30 @@ public:
      * @return Transformed coordinates.
      */
     Eigen::MatrixX3f apply_inverse_trans(const Eigen::MatrixX3f& rr, bool do_move = true) const;
+
+    /**
+     * Moves positions from the source frame of the transform into its destination frame.
+     *
+     * @param[in] positions   Positions in the frame @c from.
+     * @param[in] do_move     Perform translation next to rotation yes/no.
+     *
+     * @return The positions in the frame @c to; frame_mismatch() if they are in another frame than @c from.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] Expected<PositionSet> apply(const PositionSet& positions, bool do_move = true) const;
+
+    /**
+     * Moves a position from the source frame of the transform into its destination frame.
+     *
+     * @param[in] position   A position in the frame @c from.
+     * @param[in] do_move    Perform translation next to rotation yes/no.
+     *
+     * @return The position in the frame @c to; frame_mismatch() if it is in another frame than @c from.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] Expected<Position> apply(const Position& position, bool do_move = true) const;
 
     //=========================================================================================================
     /**

@@ -10,6 +10,7 @@ set(SOURCES
     channel_position.cpp
     channel_info.cpp
     named_matrix.cpp
+    position_set.cpp
     transform.cpp
     transform_set.cpp
     dig_point.cpp
@@ -37,6 +38,7 @@ set(HEADERS
     channel_position.h
     channel_info.h
     named_matrix.h
+    position_set.h
     transform.h
     transform_set.h
     dig_point.h
