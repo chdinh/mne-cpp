@@ -41,6 +41,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 //=============================================================================================================
@@ -196,6 +197,21 @@ int main()
     const bool bigEndian = memory.data()[0] == std::byte{0x01}; // most significant byte first
     //! [memory_byte_stream_usage]
     ok &= expect(bigEndian && memory.size() == 2, "MemoryByteStream stores values most significant byte first");
+
+    //! [strong_index_usage]
+    // The vertices of three sources as read from a file, the id of the label they lie in, and the row of a source:
+    // three kinds of small integers that do not convert into each other (passing a label id as a vertex does not compile)
+    const std::vector<VertexIndex> vertices = make_indices<VertexIndex>(std::vector<int>{14, 54, 59});
+    const LabelId label(1001);
+    const SourceIndex row(2);
+    std::unordered_map<VertexIndex, LabelId> labelOf;
+    for (const VertexIndex vertex : vertices) {
+        labelOf.emplace(vertex, label);
+    }
+    const std::vector<int> written = index_values<std::vector<int>>(vertices); // back to ints, e.g. for a file
+    //! [strong_index_usage]
+    ok &= expect(labelOf.at(vertices[static_cast<std::size_t>(row.value())]) == label && written == std::vector<int>({14, 54, 59}) && std::format("{}", vertices[2]) == "59",
+                 "VertexIndex/SourceIndex/LabelId: source 2 stands on vertex 59 in label 1001");
 
     //! [thread_pool_usage]
     const std::vector<int> channels = {0, 1, 2, 3};

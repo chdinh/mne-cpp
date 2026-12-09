@@ -56,6 +56,8 @@ add_subdirectory(test_multimodal_scene)
 add_subdirectory(test_viz_brain_placement)
 # Values of sources, clustered or not, and sensor positions placed on the surfaces of the subject
 add_subdirectory(test_viz_source_surface_mapping)
+# Vertex, source and label indices that cannot be mixed up, and positions that carry their coordinate frame (T19.2)
+add_subdirectory(test_base_strong_index)
 
 # The tests below are QtTest programs. Without Qt, the Qt-free examples registered as tests in
 # src/examples and test_tool_smoke cover the libraries and the tools.

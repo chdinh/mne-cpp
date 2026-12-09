@@ -96,6 +96,7 @@ set(HEADERS
   sha256.h
   shared_memory.h
   string_utils.h
+  strong_index.h
   temporary_directory.h
   thread_pool.h
 )
