@@ -27,6 +27,7 @@
 #include <mne/connectivity/compute_connectivity.h>
 #include <mne/core/channel_name.h>
 #include <mne/core/info.h>
+#include <mne/core/position_set.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -248,7 +249,12 @@ EngineExpected<std::vector<SignalInfo>> ConnectivityStream::prepare(std::span<co
         // The 2.x plugin: the sampling rate as an integer, the spectral metrics on the first 100 bins
         m_settings.setSamplingFrequency(static_cast<int>(info->sfreq));
         m_settings.set_frequency_bins(0, 100);
-        m_settings.setNodePositions(*info, picks);
+        // The nodes in head coordinates, MEG sensors moved from the device with the info's device to head transform.
+        // Channels that cannot be placed leave the network without positions, which is computed but not drawn
+        if (const auto placed = m_settings.setNodePositions(*info, picks); !placed) {
+            mne::Log::warning("ConnectivityStream: {}; the network has no node positions", placed.error().what());
+            m_settings.setNodePositions(PositionSet());
+        }
         m_settings.setConnectivityMethods({m_node.metric});
         m_settings.setWindowType(m_node.window);
         samples = static_cast<Index>(m_node.trial_length * info->sfreq);
