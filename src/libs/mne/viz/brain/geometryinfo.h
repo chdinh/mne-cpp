@@ -38,6 +38,8 @@
 
 #include "../viz_global.h"
 #include <mne/base/error.h>
+#include <mne/base/strong_index.h>
+#include <mne/core/position_set.h>
 #include <mne/core/evoked.h>
 #include <mne/core/transform.h>
 
@@ -88,13 +90,13 @@ public:
      *
      * @param[in] matVertices            Vertex positions (nVertices x 3).
      * @param[in] vecNeighborVertices    Adjacency list for each vertex.
-     * @param[in, out] vecVertSubset     Source vertex indices; if empty it is filled with all vertex indices.
+     * @param[in, out] vecVertSubset     The vertices to measure from; if empty it is filled with all vertices.
      * @param[in] dCancelDist            Maximum geodesic distance to explore, in vertex coordinate units.
      * @return Distance table (nVertices x nSubset); entries beyond dCancelDist stay infinite.
      */
     static std::shared_ptr<Eigen::MatrixXd> scdc(const Eigen::MatrixX3f& matVertices,
                                                  const std::vector<Eigen::VectorXi>& vecNeighborVertices,
-                                                 Eigen::VectorXi& vecVertSubset,
+                                                 std::vector<mne::VertexIndex>& vecVertSubset,
                                                  double dCancelDist = FLOAT_INFINITY);
 
     //=========================================================================================================
@@ -106,7 +108,7 @@ public:
      *
      * @param[in] matVertices              Vertex positions (nVertices x 3).
      * @param[in] vecNeighborVertices      Adjacency list for each vertex.
-     * @param[in] vecVertSubset            Source vertex indices.
+     * @param[in] vecVertSubset            The vertex of each source.
      * @param[in] interpolationFunction    Weight function (e.g. MeshInterpolation::cubic).
      * @param[in] dCancelDist             Maximum geodesic distance for interpolation.
      * @param[in] progressCallback         Optional callback reporting Dijkstra progress (current, total).
@@ -116,7 +118,7 @@ public:
     static std::shared_ptr<Eigen::SparseMatrix<float>> scdcInterpolationMat(
         const Eigen::MatrixX3f& matVertices,
         const std::vector<Eigen::VectorXi>& vecNeighborVertices,
-        const Eigen::VectorXi& vecVertSubset,
+        const std::vector<mne::VertexIndex>& vecVertSubset,
         double (*interpolationFunction)(double),
         double dCancelDist,
         std::function<void(int, int)> progressCallback = nullptr,
@@ -126,12 +128,14 @@ public:
     /**
      * @brief projectSensors   Calculates the nearest neighbor vertex to each sensor.
      *
-     * @param[in] matVertices          Vertex positions (nVertices x 3).
-     * @param[in] matSensorPositions   Sensor positions (nSensors x 3) in the same coordinate frame.
-     * @return Index of the nearest mesh vertex for each sensor.
+     * @param[in] vertices          Vertex positions of the surface (nVertices x 3) with its coordinate frame.
+     * @param[in] sensorPositions   Sensor positions (nSensors x 3), in the frame of the surface.
+     * @return The nearest vertex of the surface for each sensor; frame_mismatch() (ErrorCode::InvalidArgument,
+     *         @c [placement/frame-mismatch]) if the sensors are in another frame than the surface, e.g. head
+     *         coordinates on a surface in MRI coordinates.
      */
-    static Eigen::VectorXi projectSensors(const Eigen::MatrixX3f& matVertices,
-                                          const Eigen::MatrixX3f& matSensorPositions);
+    [[nodiscard]] static mne::Expected<std::vector<mne::VertexIndex>> projectSensors(const mne::PositionSet& vertices,
+                                                                                     const mne::PositionSet& sensorPositions);
 
     //=========================================================================================================
     /**
@@ -143,13 +147,14 @@ public:
      * @param[in] channels   Indices of the channels in info.chs.
      * @param[in] headMri    The head to MRI transform (an MRI to head transform is inverted).
      *
-     * @return One row per channel, in m; ErrorCode::InvalidArgument for a channel index out of range, a channel that
-     *         is neither MEG nor EEG, a transform that is not between head and MRI, or MEG channels without a device
-     *         to head transform.
+     * @return One position per channel, in m, in MRI coordinates; ErrorCode::InvalidArgument for a channel index out
+     *         of range, a channel that is neither MEG nor EEG, a transform that is not between head and MRI, MEG
+     *         channels without a device to head transform, or a channel whose position is not in the frame of its
+     *         kind (MEG in device, EEG in head coordinates; @c [placement/frame-mismatch]).
      *
      * @since 3.0.0
      */
-    [[nodiscard]] static mne::Expected<Eigen::MatrixX3f> channelPositionsInMri(const mne::Info& info, const std::vector<int>& channels, const mne::Transform& headMri);
+    [[nodiscard]] static mne::Expected<mne::PositionSet> channelPositionsInMri(const mne::Info& info, const std::vector<int>& channels, const mne::Transform& headMri);
 
     //=========================================================================================================
     /**
@@ -175,7 +180,7 @@ protected:
     static void iterativeDijkstra(const std::shared_ptr<Eigen::MatrixXd>& matOutputDistMatrix,
                                   const Eigen::MatrixX3f& matVertices,
                                   const std::vector<Eigen::VectorXi>& vecNeighborVertices,
-                                  const Eigen::VectorXi& vecVertSubset,
+                                  const std::vector<mne::VertexIndex>& vecVertSubset,
                                   std::int32_t iBegin,
                                   std::int32_t iEnd,
                                   double dCancelDistance);

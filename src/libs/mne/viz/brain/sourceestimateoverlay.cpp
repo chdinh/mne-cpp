@@ -154,9 +154,9 @@ void SourceEstimateOverlay::applyToSurface(BrainSurface* surface, int timeIndex)
     } else {
         // Fall back to sparse visualization (direct mapping)
         interpolatedData = Eigen::VectorXf::Zero(vertexCount);
-        const Eigen::VectorXi& srcVertices = stc->vertices;
-        for (int i = 0; i < srcVertices.size() && i < sourceData.size(); ++i) {
-            int vertIdx = srcVertices(i);
+        const std::vector<mne::VertexIndex>& srcVertices = stc->vertices;
+        for (int i = 0; i < std::ssize(srcVertices) && i < sourceData.size(); ++i) {
+            const int vertIdx = srcVertices[static_cast<std::size_t>(i)].value();
             if (vertIdx >= 0 && vertIdx < static_cast<int>(vertexCount)) {
                 interpolatedData(vertIdx) = sourceData(i);
             }
@@ -325,12 +325,12 @@ void SourceEstimateOverlay::computeInterpolationMatrix(BrainSurface* surface, in
     Eigen::MatrixX3f matVertices = surface->verticesAsMatrix();
     std::vector<Eigen::VectorXi> vecNeighbors = surface->computeNeighbors();
 
-    // Source vertex subset from STC (already a VectorXi)
-    Eigen::VectorXi vecSourceVertices = stc->vertices;
+    // The vertex of each source of the estimate
+    const std::vector<mne::VertexIndex>& vecSourceVertices = stc->vertices;
 
     mne::Log::debug("SourceEstimateOverlay: FreeSurferSurface has {} vertices, {} sources", matVertices.rows(), vecSourceVertices.size());
 
-    if (vecSourceVertices.size() == 0) {
+    if (vecSourceVertices.empty()) {
         mne::Log::warning("{} SourceEstimateOverlay: No source vertices found", mne::placement_issue_tag(mne::PlacementIssue::SourceOffMesh));
         return;
     }

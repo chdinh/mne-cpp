@@ -11,8 +11,7 @@
  *
  * @ref mne::viz::map_source_values "map_source_values" is the one way to put a source estimate, a sensitivity
  * or any other value per source on a FreeSurfer surface of the same subject: the sources of the surface's
- * hemisphere stand on their vertices (a clustered source space, whose vertno holds label ids, on the vertices of
- * each cluster), and @ref mne::viz::spread_over_surface "spread_over_surface" spreads their values over the
+ * hemisphere stand on their vertices (a clustered source space on the vertices of each cluster), and @ref mne::viz::spread_over_surface "spread_over_surface" spreads their values over the
  * mesh as @ref mne::viz::SurfaceSpread chooses; @ref mne::viz::source_value_matrix "source_value_matrix" is the same
  * mapping as a sparse matrix, which the brain view applies to every sample. The white, pial, inflated and orig surfaces of a hemisphere share
  * their vertex indices, so any of them can be used. Input that does not fit together - a surface of another size
@@ -29,6 +28,7 @@
 
 #include <mne/viz/viz_global.h>
 #include <mne/base/error.h>
+#include <mne/base/strong_index.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -134,15 +134,15 @@ struct SurfaceSpread
  * @since 3.0.0
  */
 VIZSHARED_EXPORT mne::Expected<Eigen::VectorXf> spread_over_surface(const mne::FreeSurferSurface& surface,
-                                                                    const std::vector<Eigen::VectorXi>& vertices,
+                                                                    const std::vector<std::vector<mne::VertexIndex>>& vertices,
                                                                     const Eigen::VectorXd& values,
                                                                     const SurfaceSpread& spread = {});
 
 //=============================================================================================================
 /**
  * Places the values of the sources of a source space on a surface of the same subject: the sources of the
- * surface's hemisphere stand on their vertices, those of their clusters for a clustered source space (whose vertno
- * holds label ids, not vertices), and their values spread over the mesh as @p spread chooses.
+ * surface's hemisphere stand on their vertices, those of their clusters for a clustered source space, and their
+ * values spread over the mesh as @p spread chooses.
  *
  * @param[in] surface   A surface of one hemisphere (white, pial, inflated, orig: they share their vertices).
  * @param[in] src       The source spaces the values belong to, clustered or not.

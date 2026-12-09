@@ -19,6 +19,7 @@
 #include <mne/base/log.h>
 #include <mne/connectivity/network/connectivity_network.h>
 #include <mne/core/dig_point.h>
+#include <mne/core/position_set.h>
 #include <mne/fs/freesurfer_annotation.h>
 #include <mne/fs/freesurfer_surface.h>
 #include <mne/fwd/bem/bem_surface.h>
@@ -161,13 +162,20 @@ int BrainSceneTree::addBemSurface(const std::string& subject, const std::string&
 
 //=============================================================================================================
 
-int BrainSceneTree::addSensors(const std::string& type, std::span<const Sensor> sensors)
+mne::Expected<int> BrainSceneTree::addSensors(const std::string& type, std::span<const Sensor> sensors, std::int32_t frame)
 {
-    const int group = add(type, -1, Node{});
+    // The scene is in MRI coordinates; head coordinates reach it through the view's head to MRI transform
+    if (frame != FIFFV_COORD_HEAD && frame != FIFFV_COORD_MRI) {
+        return mne::frame_mismatch(std::format("BrainSceneTree::addSensors: the {} sensors", type), frame, FIFFV_COORD_HEAD);
+    }
+    Node groupNode;
+    groupNode.frame = frame;
+    const int group = add(type, -1, std::move(groupNode));
     for (const Sensor& sensor : sensors) {
         Node node;
         node.kind = Kind::Sensor;
         node.color = sensor.color;
+        node.frame = frame;
         node.payload = sensor.data;
         add(sensor.name, group, std::move(node));
     }
@@ -181,6 +189,8 @@ int BrainSceneTree::addDipoles(const mne::Dipole& set)
 {
     Node node;
     node.kind = Kind::Dipoles;
+    // Dipole fits are in head coordinates
+    node.frame = FIFFV_COORD_HEAD;
     node.payload = std::make_shared<const mne::Dipole>(set);
     const int id = add("Dipoles", -1, std::move(node));
     notify({Change::Type::Inserted, id, Property::Visible});
@@ -189,10 +199,17 @@ int BrainSceneTree::addDipoles(const mne::Dipole& set)
 
 //=============================================================================================================
 
-int BrainSceneTree::addDigitizerData(std::span<const mne::DigPoint> digitizerPoints)
+mne::Expected<int> BrainSceneTree::addDigitizerData(std::span<const mne::DigPoint> digitizerPoints)
 {
     if (digitizerPoints.empty()) {
         return -1;
+    }
+    // One frame for all points: head coordinates, which the view moves to MRI, or MRI coordinates
+    const std::int32_t frame = digitizerPoints.front().coord_frame;
+    for (const mne::DigPoint& point : digitizerPoints) {
+        if (point.coord_frame != frame || (frame != FIFFV_COORD_HEAD && frame != FIFFV_COORD_MRI)) {
+            return mne::frame_mismatch("BrainSceneTree::addDigitizerData: digitizer points", point.coord_frame, frame == FIFFV_COORD_MRI ? FIFFV_COORD_MRI : FIFFV_COORD_HEAD);
+        }
     }
 
     // Cardinal points by ident, the others numbered within their kind
@@ -245,7 +262,9 @@ int BrainSceneTree::addDigitizerData(std::span<const mne::DigPoint> digitizerPoi
     // Cardinal green 2 mm, HPI dark red 3 mm, EEG cyan 1 mm, extra magenta 1 mm
     static constexpr std::array<Style, 4> kStyles = {Style{"Cardinal", Color{0, 255, 0}, 0.002f}, Style{"HPI", Color{128, 0, 0}, 0.003f},
                                                      Style{"EEG", Color{0, 255, 255}, 0.001f}, Style{"Extra", Color{255, 0, 255}, 0.001f}};
-    const int group = add("Digitizer", -1, Node{});
+    Node groupNode;
+    groupNode.frame = frame;
+    const int group = add("Digitizer", -1, std::move(groupNode));
     std::size_t total = 0;
     for (std::size_t i = 0; i < categories.size(); ++i) {
         if (categories[i].positions.empty()) {
@@ -255,6 +274,7 @@ int BrainSceneTree::addDigitizerData(std::span<const mne::DigPoint> digitizerPoi
         Node node;
         node.kind = Kind::Digitizer;
         node.color = kStyles[i].color;
+        node.frame = frame;
         categories[i].scale = kStyles[i].scale;
         node.payload = std::move(categories[i]);
         add(kStyles[i].text, group, std::move(node));
@@ -273,9 +293,9 @@ int BrainSceneTree::addSourceSpace(const mne::SourceSpaces& srcSpace)
         const auto& hemi = srcSpace[h];
         PointData points;
         points.scale = 0.00075f;
-        points.positions.reserve(static_cast<std::size_t>(hemi.vertno.size()));
-        for (Eigen::Index i = 0; i < hemi.vertno.size(); ++i) {
-            const int vertex = hemi.vertno(i);
+        points.positions.reserve(hemi.vertno.size());
+        for (const mne::VertexIndex vertexIndex : hemi.vertno) {
+            const int vertex = vertexIndex.value();
             if (vertex < 0 || vertex >= hemi.rr.rows()) {
                 continue;
             }

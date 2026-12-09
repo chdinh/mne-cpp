@@ -33,6 +33,7 @@
 //=============================================================================================================
 
 #include <mne/viz/viz_global.h>
+#include <mne/base/strong_index.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -48,6 +49,7 @@
 #include <cstdint>
 #include <memory>
 #include <limits>
+#include <vector>
 
 //=============================================================================================================
 // DEFINE NAMESPACE
@@ -78,14 +80,14 @@ public:
     /**
      * @brief createInterpolationMat   Calculates the weight matrix for interpolation.
      *
-     * @param[in] vecProjectedSensors     Mesh vertex index of each sensor (one column per sensor).
+     * @param[in] vecProjectedSensors     Mesh vertex of each sensor (one column per sensor).
      * @param[in] matDistanceTable        Distance table (nVertices x nSensors), e.g. from GeometryInfo::scdc.
      * @param[in] interpolationFunction   Distance function whose inverse magnitude gives the weight.
      * @param[in] dCancelDist             Distances at or above this value get zero weight.
      * @param[in] vecExcludeIndex         Sensor column indices that are not pinned to their own vertex.
      * @return Row-normalised sparse weight matrix (nVertices x nSensors), or an empty matrix if the table is empty.
      */
-    static std::shared_ptr<Eigen::SparseMatrix<float>> createInterpolationMat(const Eigen::VectorXi& vecProjectedSensors,
+    static std::shared_ptr<Eigen::SparseMatrix<float>> createInterpolationMat(const std::vector<mne::VertexIndex>& vecProjectedSensors,
                                                                               const std::shared_ptr<Eigen::MatrixXd>& matDistanceTable,
                                                                               double (*interpolationFunction)(double),
                                                                               const double dCancelDist = FLOAT_INFINITY,

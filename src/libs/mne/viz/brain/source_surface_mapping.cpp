@@ -96,14 +96,15 @@ std::vector<Eigen::VectorXi> unique_neighbours(const Mesh& mesh)
 
 //=============================================================================================================
 
-Eigen::VectorXf fill_then_smooth(const Mesh& mesh, const std::vector<Eigen::VectorXi>& vertices, const Eigen::VectorXd& values, int smoothing)
+Eigen::VectorXf fill_then_smooth(const Mesh& mesh, const std::vector<std::vector<mne::VertexIndex>>& vertices, const Eigen::VectorXd& values, int smoothing)
 {
     const auto count = static_cast<std::size_t>(mesh.rr.rows());
     const std::vector<std::vector<int>> neighbours = edge_neighbours(mesh);
     Eigen::VectorXf value = Eigen::VectorXf::Zero(static_cast<Eigen::Index>(count));
     std::vector<bool> known(count, false);
     for (std::size_t source = 0; source < vertices.size(); ++source) {
-        for (const int vertex : vertices[source]) {
+        for (const mne::VertexIndex vertexIndex : vertices[source]) {
+            const int vertex = vertexIndex.value();
             value[vertex] = static_cast<float>(values[static_cast<Eigen::Index>(source)]);
             known[static_cast<std::size_t>(vertex)] = true;
         }
@@ -149,7 +150,7 @@ Eigen::VectorXf fill_then_smooth(const Mesh& mesh, const std::vector<Eigen::Vect
 
 //=============================================================================================================
 
-Eigen::VectorXf nearest_within_reach(const Mesh& mesh, const std::vector<Eigen::VectorXi>& vertices, const Eigen::VectorXd& values, float reach, int smoothing)
+Eigen::VectorXf nearest_within_reach(const Mesh& mesh, const std::vector<std::vector<mne::VertexIndex>>& vertices, const Eigen::VectorXd& values, float reach, int smoothing)
 {
     const Eigen::MatrixX3f& rr = mesh.rr;
     const std::vector<Eigen::VectorXi> neighbours = unique_neighbours(mesh);
@@ -158,7 +159,8 @@ Eigen::VectorXf nearest_within_reach(const Mesh& mesh, const std::vector<Eigen::
     using Item = std::pair<float, Eigen::Index>;
     std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
     for (std::size_t source = 0; source < vertices.size(); ++source) {
-        for (const int vertex : vertices[source]) {
+        for (const mne::VertexIndex vertexIndex : vertices[source]) {
+            const int vertex = vertexIndex.value();
             distance(vertex) = 0.0f;
             spread(vertex) = static_cast<float>(values(static_cast<Eigen::Index>(source)));
             queue.emplace(0.0f, vertex);
@@ -198,14 +200,15 @@ Eigen::VectorXf nearest_within_reach(const Mesh& mesh, const std::vector<Eigen::
 
 //=============================================================================================================
 
-Eigen::VectorXf grow(const Mesh& mesh, const std::vector<Eigen::VectorXi>& vertices, const Eigen::VectorXd& values, int steps)
+Eigen::VectorXf grow(const Mesh& mesh, const std::vector<std::vector<mne::VertexIndex>>& vertices, const Eigen::VectorXd& values, int steps)
 {
     const auto count = static_cast<std::size_t>(mesh.rr.rows());
     const std::vector<std::vector<int>> neighbours = edge_neighbours(mesh);
     Eigen::VectorXf value = Eigen::VectorXf::Zero(static_cast<Eigen::Index>(count));
     std::vector<bool> known(count, false);
     for (std::size_t source = 0; source < vertices.size(); ++source) {
-        for (const int vertex : vertices[source]) {
+        for (const mne::VertexIndex vertexIndex : vertices[source]) {
+            const int vertex = vertexIndex.value();
             value[vertex] = static_cast<float>(values[static_cast<Eigen::Index>(source)]);
             known[static_cast<std::size_t>(vertex)] = true;
         }
@@ -283,12 +286,13 @@ private:
 //=============================================================================================================
 
 /** The rows of the sources' own vertices: weight 1 on the source (the last one for a vertex of several). */
-std::vector<WeightRow> seed_rows(Eigen::Index count, const std::vector<Eigen::VectorXi>& vertices, std::vector<bool>& known)
+std::vector<WeightRow> seed_rows(Eigen::Index count, const std::vector<std::vector<mne::VertexIndex>>& vertices, std::vector<bool>& known)
 {
     std::vector<WeightRow> rows(static_cast<std::size_t>(count));
     known.assign(static_cast<std::size_t>(count), false);
     for (std::size_t source = 0; source < vertices.size(); ++source) {
-        for (const int vertex : vertices[source]) {
+        for (const mne::VertexIndex vertexIndex : vertices[source]) {
+            const int vertex = vertexIndex.value();
             rows[static_cast<std::size_t>(vertex)] = {{static_cast<int>(source), 1.0f}};
             known[static_cast<std::size_t>(vertex)] = true;
         }
@@ -298,7 +302,7 @@ std::vector<WeightRow> seed_rows(Eigen::Index count, const std::vector<Eigen::Ve
 
 //=============================================================================================================
 
-std::vector<WeightRow> fill_then_smooth_rows(const Mesh& mesh, const std::vector<Eigen::VectorXi>& vertices, int smoothing)
+std::vector<WeightRow> fill_then_smooth_rows(const Mesh& mesh, const std::vector<std::vector<mne::VertexIndex>>& vertices, int smoothing)
 {
     const auto count = static_cast<std::size_t>(mesh.rr.rows());
     const std::vector<std::vector<int>> neighbours = edge_neighbours(mesh);
@@ -345,7 +349,7 @@ std::vector<WeightRow> fill_then_smooth_rows(const Mesh& mesh, const std::vector
 
 //=============================================================================================================
 
-std::vector<WeightRow> nearest_within_reach_rows(const Mesh& mesh, const std::vector<Eigen::VectorXi>& vertices, float reach, int smoothing)
+std::vector<WeightRow> nearest_within_reach_rows(const Mesh& mesh, const std::vector<std::vector<mne::VertexIndex>>& vertices, float reach, int smoothing)
 {
     const Eigen::MatrixX3f& rr = mesh.rr;
     const std::vector<Eigen::VectorXi> neighbours = unique_neighbours(mesh);
@@ -354,7 +358,8 @@ std::vector<WeightRow> nearest_within_reach_rows(const Mesh& mesh, const std::ve
     using Item = std::pair<float, Eigen::Index>;
     std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
     for (std::size_t source = 0; source < vertices.size(); ++source) {
-        for (const int vertex : vertices[source]) {
+        for (const mne::VertexIndex vertexIndex : vertices[source]) {
+            const int vertex = vertexIndex.value();
             distance(vertex) = 0.0f;
             owner[static_cast<std::size_t>(vertex)] = static_cast<int>(source);
             queue.emplace(0.0f, vertex);
@@ -401,7 +406,7 @@ std::vector<WeightRow> nearest_within_reach_rows(const Mesh& mesh, const std::ve
 
 //=============================================================================================================
 
-std::vector<WeightRow> grow_rows(const Mesh& mesh, const std::vector<Eigen::VectorXi>& vertices, int steps)
+std::vector<WeightRow> grow_rows(const Mesh& mesh, const std::vector<std::vector<mne::VertexIndex>>& vertices, int steps)
 {
     const auto count = static_cast<std::size_t>(mesh.rr.rows());
     const std::vector<std::vector<int>> neighbours = edge_neighbours(mesh);
@@ -431,7 +436,7 @@ std::vector<WeightRow> grow_rows(const Mesh& mesh, const std::vector<Eigen::Vect
 //=============================================================================================================
 
 /** Checks groups of vertices, their values and a spreading against a surface of @p count vertices. */
-mne::Expected<void> check_groups(Eigen::Index count, const std::vector<Eigen::VectorXi>& vertices, Eigen::Index values, const SurfaceSpread& spread)
+mne::Expected<void> check_groups(Eigen::Index count, const std::vector<std::vector<mne::VertexIndex>>& vertices, Eigen::Index values, const SurfaceSpread& spread)
 {
     if (count == 0) {
         return fail(ErrorCode::InvalidArgument, "the surface has no vertices");
@@ -443,10 +448,11 @@ mne::Expected<void> check_groups(Eigen::Index count, const std::vector<Eigen::Ve
         return fail(ErrorCode::InvalidArgument, "a spreading over the surface with {} steps and a reach of {} m", spread.steps, spread.reach);
     }
     for (std::size_t group = 0; group < vertices.size(); ++group) {
-        if (vertices[group].size() == 0) {
+        if (vertices[group].empty()) {
             return fail(ErrorCode::InvalidArgument, "group {} has no vertices", group);
         }
-        for (const int vertex : vertices[group]) {
+        for (const mne::VertexIndex vertexIndex : vertices[group]) {
+            const int vertex = vertexIndex.value();
             if (vertex < 0 || vertex >= count) {
                 return fail(ErrorCode::InvalidArgument, "vertex {} of group {} is not on the surface of {} vertices", vertex, group, count);
             }
@@ -460,9 +466,9 @@ mne::Expected<void> check_groups(Eigen::Index count, const std::vector<Eigen::Ve
 /** The sources of one hemisphere of source spaces: the first row of their values and the vertices of each. */
 struct HemisphereSources
 {
-    Eigen::Index first = 0;                /**< Row of the first source of the hemisphere among all sources. */
-    Eigen::Index total = 0;                /**< Number of sources of all source spaces. */
-    std::vector<Eigen::VectorXi> vertices; /**< The vertices of each source of the hemisphere. */
+    Eigen::Index first = 0;                              /**< Row of the first source of the hemisphere among all sources. */
+    Eigen::Index total = 0;                              /**< Number of sources of all source spaces. */
+    std::vector<std::vector<mne::VertexIndex>> vertices; /**< The vertices of each source of the hemisphere. */
 };
 
 /** The sources of hemisphere @p hemi of @p src, checked against a surface of @p count vertices. */
@@ -479,7 +485,7 @@ mne::Expected<HemisphereSources> hemisphere_sources(const SourceSpaces& src, int
             hemisphere = src.hemisphereAt(space);
             sources.first = sources.total;
         }
-        sources.total += src[space].vertno.size();
+        sources.total += std::ssize(src[space].vertno);
     }
     if (!hemisphere) {
         return fail(ErrorCode::InvalidArgument, "the source spaces have no {} hemisphere", hemiName);
@@ -542,7 +548,7 @@ mne::Expected<Eigen::SparseMatrix<float>> value_matrix(const Mesh& mesh, int hem
 // DEFINE GLOBAL METHODS
 //=============================================================================================================
 
-mne::Expected<Eigen::VectorXf> spread_over_surface(const FreeSurferSurface& surface, const std::vector<Eigen::VectorXi>& vertices, const Eigen::VectorXd& values, const SurfaceSpread& spread)
+mne::Expected<Eigen::VectorXf> spread_over_surface(const FreeSurferSurface& surface, const std::vector<std::vector<mne::VertexIndex>>& vertices, const Eigen::VectorXd& values, const SurfaceSpread& spread)
 {
     if (const auto checked = check_groups(surface.rr().rows(), vertices, values.size(), spread); !checked) {
         return std::unexpected(checked.error());

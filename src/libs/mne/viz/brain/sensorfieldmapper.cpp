@@ -17,6 +17,8 @@
 #include "sensorfieldmapper.h"
 
 #include <mne/base/log.h>
+#include <mne/base/placement_issue.h>
+#include <mne/core/position_set.h>
 
 #include "brainsurface.h"
 #include "rendertypes.h"
@@ -42,6 +44,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <vector>
 
 using namespace mne;
@@ -303,8 +306,38 @@ bool SensorFieldMapper::buildMapping(
         ? m_evoked.info.dev_head_t
         : mne::Transform();
 
+    // ── Frames ─────────────────────────────────────────────────────────
+    // The surfaces are in the frame of the scene: MRI coordinates when the head to MRI transform applies, else head
+    // coordinates. The sensors have to reach it: MEG sensors from the device with the device to head transform, EEG
+    // electrodes from the frame of their channels (head coordinates)
+    const std::int32_t sceneFrame = headMri.empty() ? FIFFV_COORD_HEAD : FIFFV_COORD_MRI;
+    const auto reached = [&headMri](std::int32_t frame) {
+        return frame == FIFFV_COORD_HEAD && !headMri.empty() ? FIFFV_COORD_MRI : frame;
+    };
+    // Refuses a map whose sensors are in another frame than the surface
+    const auto inScene = [sceneFrame](const char* modality, const std::string& key, std::int32_t frame) {
+        if (frame != sceneFrame) {
+            mne::Log::warning("{}; no {} field map",
+                              mne::frame_mismatch(std::format("SensorFieldMapper: {} sensors mapped onto {}", modality, key), frame, sceneFrame).error().what(), modality);
+            return false;
+        }
+        return true;
+    };
+    bool megInFrame = !megChs.empty();
+    if (megInFrame && devHead.empty()) {
+        mne::Log::warning("{} SensorFieldMapper: the MEG sensors are in device coordinates and the measurement has no device to head transform; no MEG field map",
+                          mne::placement_issue_tag(mne::PlacementIssue::MissingTransform));
+        megInFrame = false;
+    }
+    megInFrame = megInFrame && inScene("MEG", m_megSurfaceKey, reached(FIFFV_COORD_HEAD));
+    const auto eegFrame = [&eegChs]() {
+        const std::int32_t frame = eegChs.front().coord_frame;
+        return std::ranges::all_of(eegChs, [frame](const ChannelInfo& ch) { return ch.coord_frame == frame; }) ? frame : FIFFV_COORD_UNKNOWN;
+    };
+    const bool eegInFrame = !eegChs.empty() && !m_eegSurfaceKey.empty() && inScene("EEG", m_eegSurfaceKey, reached(eegFrame()));
+
     // ── MEG mapping ────────────────────────────────────────────────────
-    if (!m_megSurfaceKey.empty() && surfaces.contains(m_megSurfaceKey) && !megChs.empty()) {
+    if (megInFrame && !m_megSurfaceKey.empty() && surfaces.contains(m_megSurfaceKey)) {
         const BrainSurface& surf = *surfaces.at(m_megSurfaceKey);
         Eigen::MatrixX3f verts = surf.vertexPositions();
         Eigen::MatrixX3f norms = surf.vertexNormals();
@@ -355,7 +388,7 @@ bool SensorFieldMapper::buildMapping(
     }
 
     // ── EEG mapping ────────────────────────────────────────────────────
-    if (!m_eegSurfaceKey.empty() && surfaces.contains(m_eegSurfaceKey) && !eegChs.empty()) {
+    if (eegInFrame && surfaces.contains(m_eegSurfaceKey)) {
         const BrainSurface& surf = *surfaces.at(m_eegSurfaceKey);
         Eigen::MatrixX3f verts = surf.vertexPositions();
 

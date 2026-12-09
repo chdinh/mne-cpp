@@ -18,6 +18,10 @@
 //=============================================================================================================
 
 #include <mne/viz/viz_global.h>
+#include <mne/base/error.h>
+#include <mne/base/strong_index.h>
+#include <mne/core/constants.h>
+#include <mne/core/position_set.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -30,6 +34,7 @@
 //=============================================================================================================
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <limits>
 #include <optional>
@@ -73,13 +78,13 @@ public:
     //=========================================================================================================
     /**
      * @param[in] hemi     Hemisphere, 0 for left, 1 for right.
-     * @param[in] vertex   Index of the vertex on the subject's FreeSurfer surfaces (all share the vertex indices).
+     * @param[in] vertex   The vertex on the subject's FreeSurfer surfaces (all share the vertex indices).
      *
      * @return This point.
      *
      * @since 3.0.0
      */
-    PlacementPoint& on_vertex(int hemi, int vertex)
+    PlacementPoint& on_vertex(int hemi, mne::VertexIndex vertex)
     {
         m_hemi = hemi;
         m_vertex = vertex;
@@ -88,13 +93,14 @@ public:
 
     //=========================================================================================================
     /**
-     * @param[in] position   Position in m, in the coordinate frame of the FigurePlacement.
+     * @param[in] position   Position in m with its frame, which has to be the frame of the FigurePlacement (checked by
+     *                       FigurePlacement::to_json() and FigurePlacement::save()).
      *
      * @return This point.
      *
      * @since 3.0.0
      */
-    PlacementPoint& at(const Eigen::Vector3d& position)
+    PlacementPoint& at(const mne::Position& position)
     {
         m_position = position;
         return *this;
@@ -199,14 +205,14 @@ public:
         return m_hemi;
     }
 
-    /** @return Vertex, -1 if the point is not on one. @since 3.0.0 */
-    int vertex() const noexcept
+    /** @return Vertex, none (-1) if the point is not on one. @since 3.0.0 */
+    mne::VertexIndex vertex() const noexcept
     {
         return m_vertex;
     }
 
-    /** @return Position in m in the frame of the record, if given. @since 3.0.0 */
-    const std::optional<Eigen::Vector3d>& position() const noexcept
+    /** @return Position in m with its frame, if given. @since 3.0.0 */
+    const std::optional<mne::Position>& position() const noexcept
     {
         return m_position;
     }
@@ -250,8 +256,8 @@ public:
 private:
     std::string m_role;
     int m_hemi = -1;
-    int m_vertex = -1;
-    std::optional<Eigen::Vector3d> m_position;
+    mne::VertexIndex m_vertex;
+    std::optional<mne::Position> m_position;
     std::string m_channel;
     std::optional<std::array<double, 2>> m_layout;
     std::optional<std::array<int, 3>> m_voxel;
@@ -277,21 +283,21 @@ private:
 class VIZSHARED_EXPORT FigurePlacement
 {
 public:
-    /** Coordinate frame of the positions of a record. */
-    enum class Frame
-    {
-        Mri,   /**< MRI (FreeSurfer surface RAS) coordinates, those of the subject's surfaces. */
-        Head,  /**< Head coordinates, defined by the nasion and the preauricular points. */
-        Device /**< MEG device coordinates. */
-    };
-
     //=========================================================================================================
     /**
-     * @param[in] frame   Coordinate frame of the positions given with PlacementPoint::at().
+     * @param[in] frame   Coordinate frame of the positions given with PlacementPoint::at(): FIFFV_COORD_MRI (MRI,
+     *                    FreeSurfer surface RAS, the frame of the subject's surfaces), FIFFV_COORD_HEAD or
+     *                    FIFFV_COORD_DEVICE.
      *
      * @since 3.0.0
      */
-    explicit FigurePlacement(Frame frame = Frame::Mri);
+    explicit FigurePlacement(std::int32_t frame = FIFFV_COORD_MRI);
+
+    /** @return The coordinate frame of the positions of the record (FIFFV_COORD_...). @since 3.0.0 */
+    std::int32_t frame() const noexcept
+    {
+        return m_frame;
+    }
 
     //=========================================================================================================
     /**
@@ -343,11 +349,11 @@ public:
     /**
      * @param[in] figure   File name of the figure the record belongs to, e.g. "01_source_estimate.png".
      *
-     * @return The record as JSON text.
+     * @return The record as JSON text; frame_mismatch() if a point has a position in another frame than the record.
      *
      * @since 3.0.0
      */
-    std::string to_json(const std::string& figure = {}) const;
+    [[nodiscard]] mne::Expected<std::string> to_json(const std::string& figure = {}) const;
 
     //=========================================================================================================
     /**
@@ -355,14 +361,15 @@ public:
      *
      * @param[in] figure   Path of the figure, as returned by FigureWriter::save(); empty when figures are not written.
      *
-     * @return The path of the record, or an empty path when @p figure is empty or writing failed.
+     * @return The path of the record, or an empty path when @p figure is empty, writing failed or a point has a
+     *         position in another frame than the record (logged as a @c [placement/frame-mismatch] warning).
      *
      * @since 3.0.0
      */
     std::filesystem::path save(const std::filesystem::path& figure) const;
 
 private:
-    Frame m_frame;
+    std::int32_t m_frame;
     std::string m_surface = "white";
     double m_time = std::numeric_limits<double>::quiet_NaN();
     std::vector<PlacementPoint> m_points;

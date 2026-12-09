@@ -29,6 +29,7 @@
 //=============================================================================================================
 
 #include <mne/viz/viz_global.h>
+#include <mne/base/strong_index.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -264,7 +265,7 @@ public:
      */
     void setInterpolationInfoLeft(const Eigen::MatrixX3f& matVertices,
                                   const std::vector<Eigen::VectorXi>& vecNeighborVertices,
-                                  const Eigen::VectorXi& vecSourceVertices);
+                                  const std::vector<mne::VertexIndex>& vecSourceVertices);
 
     //=========================================================================================================
     /**
@@ -277,7 +278,7 @@ public:
      */
     void setInterpolationInfoRight(const Eigen::MatrixX3f& matVertices,
                                    const std::vector<Eigen::VectorXi>& vecNeighborVertices,
-                                   const Eigen::VectorXi& vecSourceVertices);
+                                   const std::vector<mne::VertexIndex>& vecSourceVertices);
 
     //=========================================================================================================
     /**
@@ -304,7 +305,7 @@ public:
      */
     void setAnnotationInfoLeft(const Eigen::VectorXi& vecLabelIds,
                                const std::vector<mne::Label>& lLabels,
-                               const Eigen::VectorXi& vecVertNo);
+                               const std::vector<mne::VertexIndex>& vecVertNo);
 
     //=========================================================================================================
     /**
@@ -316,7 +317,7 @@ public:
      */
     void setAnnotationInfoRight(const Eigen::VectorXi& vecLabelIds,
                                 const std::vector<mne::Label>& lLabels,
-                                const Eigen::VectorXi& vecVertNo);
+                                const std::vector<mne::VertexIndex>& vecVertNo);
 
 public:
     //=========================================================================================================

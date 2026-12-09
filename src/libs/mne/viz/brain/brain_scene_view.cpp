@@ -32,6 +32,7 @@
 #include <mne/viz/views/ray_picking.h>
 
 #include <mne/base/log.h>
+#include <mne/base/placement_issue.h>
 #include <mne/base/raster_image.h>
 #include <mne/base/string_utils.h>
 #include <mne/connectivity/network/connectivity_network.h>
@@ -768,8 +769,8 @@ Eigen::Matrix4f BrainSceneView::nodeTransform(int id) const
     }
     const BrainSceneTree::Node& node = m_tree->node(id);
     Eigen::Matrix4f transform = node.transform;
-    // Sensors, digitizer points and dipoles are in head coordinates
-    const bool inHead = node.kind == BrainSceneTree::Kind::Sensor || node.kind == BrainSceneTree::Kind::Digitizer || node.kind == BrainSceneTree::Kind::Dipoles;
+    // Objects in head coordinates (sensors, digitizer points, dipoles) move to MRI with the head to MRI transform
+    const bool inHead = node.frame == FIFFV_COORD_HEAD;
     if (inHead && m_applySensorTrans && !m_headToMriTrans.empty()) {
         transform = m_headToMriTrans.trans * transform;
     }
@@ -1709,7 +1710,7 @@ mne::Expected<void> BrainSceneView::loadSourceEstimate(const mne::SourceEstimate
         if (hemi < 0 || !hemisphere) {
             return mne::fail(mne::ErrorCode::InvalidArgument, "source space {} is not a surface hemisphere", space);
         }
-        const Eigen::Index count = hemisphere->vertno.size();
+        const Eigen::Index count = std::ssize(hemisphere->vertno);
         if (first + count > stc.data.rows()) {
             return mne::fail(mne::ErrorCode::InvalidArgument, "an estimate of {} sources on source spaces with more", stc.data.rows());
         }
@@ -1717,13 +1718,20 @@ mne::Expected<void> BrainSceneView::loadSourceEstimate(const mne::SourceEstimate
         if (!part.empty()) {
             return mne::fail(mne::ErrorCode::InvalidArgument, "two source spaces of the {} hemisphere", hemi == 0 ? "left" : "right");
         }
-        Eigen::VectorXi vertices(count);
+        std::vector<mne::VertexIndex> vertices;
+        vertices.reserve(static_cast<std::size_t>(count));
         for (Eigen::Index k = 0; k < count; ++k) {
-            const auto vertex = hemisphere->sourceVertex(k);
+            const auto vertex = hemisphere->sourceVertex(mne::SourceIndex(static_cast<int>(k)));
             if (!vertex) {
                 return std::unexpected(vertex.error());
             }
-            vertices(k) = *vertex;
+            // An estimate that names its vertices has to be one of these source spaces
+            const auto row = static_cast<std::size_t>(first + k);
+            if (!stc.vertices.empty() && (row >= stc.vertices.size() || stc.vertices[row] != *vertex)) {
+                return mne::fail(mne::ErrorCode::InvalidArgument, "{} row {} of the estimate is not on vertex {} of source {} of the {} source space",
+                                 mne::placement_issue_tag(mne::PlacementIssue::VertexNotInSourceSpace), row, *vertex, k, hemi == 0 ? "left" : "right");
+            }
+            vertices.push_back(*vertex);
         }
         const auto surface = m_surfaces.find(std::string(hemi == 0 ? "lh_" : "rh_") + m_activeSurfaceType);
         if (surface != m_surfaces.end() && surface->second && std::cmp_not_equal(surface->second->vertexCount(), hemisphere->np)) {
@@ -2137,14 +2145,20 @@ bool BrainSceneView::loadSensors(const std::filesystem::path& fifPath)
         }
         return sensors;
     };
+    // Sensors in another frame than head coordinates (MEG without a device to head transform) are refused
+    const auto addSensors = [this](const std::string& type, const std::vector<BrainSceneTree::Sensor>& sensors, std::int32_t frame) {
+        if (const auto added = m_tree->addSensors(type, sensors, frame); !added) {
+            mne::Log::warning("{}; they are not drawn", added.error().what());
+        }
+    };
     if (!result.megGrad.empty()) {
-        m_tree->addSensors("MEG/Grad", toSensors(result.megGrad, Color{100, 100, 100}, 0.01f, true));
+        addSensors("MEG/Grad", toSensors(result.megGrad, Color{100, 100, 100}, 0.01f, true), result.megFrame);
     }
     if (!result.megMag.empty()) {
-        m_tree->addSensors("MEG/Mag", toSensors(result.megMag, Color{100, 100, 100}, 0.01f, true));
+        addSensors("MEG/Mag", toSensors(result.megMag, Color{100, 100, 100}, 0.01f, true), result.megFrame);
     }
     if (!result.eeg.empty()) {
-        m_tree->addSensors("EEG", toSensors(result.eeg, Color{0, 200, 220}, 0.002f, false));
+        addSensors("EEG", toSensors(result.eeg, Color{0, 200, 220}, 0.002f, false), result.eegFrame);
     }
     if (result.helmetSurface) {
         m_surfaces["sens_surface_meg"] = result.helmetSurface;
@@ -2152,7 +2166,9 @@ bool BrainSceneView::loadSensors(const std::filesystem::path& fifPath)
         mne::Log::warning("BrainSceneView::loadSensors: no helmet surface for {}", mne::utf8_from_path(fifPath));
     }
     if (!result.digitizerPoints.empty()) {
-        m_tree->addDigitizerData(result.digitizerPoints.points());
+        if (const auto added = m_tree->addDigitizerData(result.digitizerPoints.points()); !added) {
+            mne::Log::warning("{}; they are not drawn", added.error().what());
+        }
     }
     m_cardinalDigPoints = result.digitizerPoints.pick_types({FIFFV_POINT_CARDINAL});
     // The helmet is in head coordinates; a head to MRI transform loaded before moves it to MRI as the sensors
@@ -2164,14 +2180,15 @@ bool BrainSceneView::loadSensors(const std::filesystem::path& fifPath)
 
 //=============================================================================================================
 
-std::map<int, Eigen::Vector3f> BrainSceneView::cardinalFiducialsInMri() const
+std::map<int, mne::Position> BrainSceneView::cardinalFiducials() const
 {
-    std::map<int, Eigen::Vector3f> result;
-    // Cardinal points are in head coordinates
-    const bool haveTrans = (m_headToMriTrans.from != 0 || m_headToMriTrans.to != 0);
+    std::map<int, mne::Position> result;
+    // Cardinal points are in head coordinates; in MRI ones with the head to MRI transform
+    const bool haveTrans = m_headToMriTrans.from == FIFFV_COORD_HEAD && m_headToMriTrans.to == FIFFV_COORD_MRI;
     for (const auto& point : m_cardinalDigPoints) {
-        const Eigen::Vector3f head(point.r[0], point.r[1], point.r[2]);
-        result[point.ident] = haveTrans ? Eigen::Vector3f((m_headToMriTrans.trans * head.homogeneous()).head<3>()) : head;
+        const mne::Position head(Eigen::Vector3f(point.r[0], point.r[1], point.r[2]), point.coord_frame);
+        const auto inMri = haveTrans ? m_headToMriTrans.apply(head) : mne::Expected<mne::Position>(head);
+        result[point.ident] = inMri ? *inMri : head;
     }
     return result;
 }
@@ -2230,8 +2247,22 @@ bool BrainSceneView::loadNetwork(const mne::ConnectivityNetwork& network, const 
     if (network.nodes().empty()) {
         return false;
     }
+    // The scene is in MRI coordinates; nodes in head coordinates move there like the sensors, with the head to MRI
+    // transform when it is loaded and applied
+    mne::ConnectivityNetwork drawn = network;
+    if (network.frame() == FIFFV_COORD_HEAD && m_applySensorTrans && !m_headToMriTrans.empty()) {
+        auto inMri = network.transformed(m_headToMriTrans);
+        if (!inMri) {
+            mne::Log::warning("{}; the network is not drawn", inMri.error().what());
+            return false;
+        }
+        drawn = std::move(*inMri);
+    } else if (network.frame() != FIFFV_COORD_MRI && network.frame() != FIFFV_COORD_HEAD) {
+        mne::Log::warning("{}; the network is not drawn", mne::frame_mismatch("BrainSceneView::loadNetwork: network nodes", network.frame(), FIFFV_COORD_MRI).error().what());
+        return false;
+    }
     m_network = std::make_unique<NetworkObject>();
-    m_network->load(network);
+    m_network->load(drawn);
     m_network->setVisible(true);
     if (m_tree) {
         m_tree->addNetwork(network, name);

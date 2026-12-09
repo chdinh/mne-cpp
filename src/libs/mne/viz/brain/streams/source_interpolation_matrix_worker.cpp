@@ -19,6 +19,7 @@
 #include <mne/viz/brain/mesh_interpolation.h>
 #include <mne/viz/brain/geometryinfo.h>
 #include <mne/base/log.h>
+#include <mne/base/placement_issue.h>
 #include <mne/fs/label.h>
 
 //=============================================================================================================
@@ -60,13 +61,13 @@ void SourceInterpolationMatrixWorker::setCancelDistance(double dCancelDist)
 void SourceInterpolationMatrixWorker::setInterpolationInfoLeft(
     const Eigen::MatrixX3f& matVertices,
     const std::vector<Eigen::VectorXi>& vecNeighborVertices,
-    const Eigen::VectorXi& vecSourceVertices)
+    const std::vector<mne::VertexIndex>& vecSourceVertices)
 {
     std::scoped_lock locker(m_mutex);
     m_matVerticesLh = matVertices;
     m_vecNeighborsLh = vecNeighborVertices;
     m_vecSourceVerticesLh = vecSourceVertices;
-    m_hasLh = (!matVertices.isZero(0) && matVertices.rows() > 0 && vecSourceVertices.size() > 0);
+    m_hasLh = (!matVertices.isZero(0) && matVertices.rows() > 0 && !vecSourceVertices.empty());
 }
 
 //=============================================================================================================
@@ -74,13 +75,13 @@ void SourceInterpolationMatrixWorker::setInterpolationInfoLeft(
 void SourceInterpolationMatrixWorker::setInterpolationInfoRight(
     const Eigen::MatrixX3f& matVertices,
     const std::vector<Eigen::VectorXi>& vecNeighborVertices,
-    const Eigen::VectorXi& vecSourceVertices)
+    const std::vector<mne::VertexIndex>& vecSourceVertices)
 {
     std::scoped_lock locker(m_mutex);
     m_matVerticesRh = matVertices;
     m_vecNeighborsRh = vecNeighborVertices;
     m_vecSourceVerticesRh = vecSourceVertices;
-    m_hasRh = (!matVertices.isZero(0) && matVertices.rows() > 0 && vecSourceVertices.size() > 0);
+    m_hasRh = (!matVertices.isZero(0) && matVertices.rows() > 0 && !vecSourceVertices.empty());
 }
 
 //=============================================================================================================
@@ -95,7 +96,7 @@ void SourceInterpolationMatrixWorker::setVisualizationType(int iVisType)
 
 void SourceInterpolationMatrixWorker::setAnnotationInfoLeft(const Eigen::VectorXi& vecLabelIds,
                                                             const std::vector<mne::Label>& lLabels,
-                                                            const Eigen::VectorXi& vecVertNo)
+                                                            const std::vector<mne::VertexIndex>& vecVertNo)
 {
     if (vecLabelIds.rows() == 0 || lLabels.empty()) {
         mne::Log::debug("SourceInterpolationMatrixWorker::setAnnotationInfoLeft - FreeSurferAnnotation data is empty.");
@@ -108,9 +109,13 @@ void SourceInterpolationMatrixWorker::setAnnotationInfoLeft(const Eigen::VectorX
     m_mapLabelIdSourcesLh.clear();
     m_vertNosLh.clear();
 
-    for (std::int32_t i = 0; i < vecVertNo.rows(); ++i) {
-        m_mapLabelIdSourcesLh.insert_or_assign(vecVertNo(i), vecLabelIds(vecVertNo(i)));
-        m_vertNosLh.push_back(vecVertNo(i));
+    for (const mne::VertexIndex vertex : vecVertNo) {
+        if (vertex.value() < 0 || vertex.value() >= vecLabelIds.rows()) {
+            mne::Log::warning("{} SourceInterpolationMatrixWorker: source vertex {} is not on the annotated surface of {} vertices", mne::placement_issue_tag(mne::PlacementIssue::SourceOffMesh), vertex, vecLabelIds.rows());
+            continue;
+        }
+        m_mapLabelIdSourcesLh.insert_or_assign(vertex, mne::LabelId(vecLabelIds(vertex.value())));
+        m_vertNosLh.push_back(vertex);
     }
 
     m_bAnnotationLhInit = true;
@@ -120,7 +125,7 @@ void SourceInterpolationMatrixWorker::setAnnotationInfoLeft(const Eigen::VectorX
 
 void SourceInterpolationMatrixWorker::setAnnotationInfoRight(const Eigen::VectorXi& vecLabelIds,
                                                              const std::vector<mne::Label>& lLabels,
-                                                             const Eigen::VectorXi& vecVertNo)
+                                                             const std::vector<mne::VertexIndex>& vecVertNo)
 {
     if (vecLabelIds.rows() == 0 || lLabels.empty()) {
         mne::Log::debug("SourceInterpolationMatrixWorker::setAnnotationInfoRight - FreeSurferAnnotation data is empty.");
@@ -133,9 +138,13 @@ void SourceInterpolationMatrixWorker::setAnnotationInfoRight(const Eigen::Vector
     m_mapLabelIdSourcesRh.clear();
     m_vertNosRh.clear();
 
-    for (std::int32_t i = 0; i < vecVertNo.rows(); ++i) {
-        m_mapLabelIdSourcesRh.insert_or_assign(vecVertNo(i), vecLabelIds(vecVertNo(i)));
-        m_vertNosRh.push_back(vecVertNo(i));
+    for (const mne::VertexIndex vertex : vecVertNo) {
+        if (vertex.value() < 0 || vertex.value() >= vecLabelIds.rows()) {
+            mne::Log::warning("{} SourceInterpolationMatrixWorker: source vertex {} is not on the annotated surface of {} vertices", mne::placement_issue_tag(mne::PlacementIssue::SourceOffMesh), vertex, vecLabelIds.rows());
+            continue;
+        }
+        m_mapLabelIdSourcesRh.insert_or_assign(vertex, mne::LabelId(vecLabelIds(vertex.value())));
+        m_vertNosRh.push_back(vertex);
     }
 
     m_bAnnotationRhInit = true;
@@ -163,11 +172,11 @@ double (*SourceInterpolationMatrixWorker::resolveInterpolationFunction(const std
 std::shared_ptr<Eigen::SparseMatrix<float>> SourceInterpolationMatrixWorker::computeHemi(
     const Eigen::MatrixX3f& matVertices,
     const std::vector<Eigen::VectorXi>& vecNeighborVertices,
-    Eigen::VectorXi vecSourceVertices,
+    std::vector<mne::VertexIndex> vecSourceVertices,
     double dCancelDist,
     double (*interpFunc)(double))
 {
-    if (matVertices.rows() == 0 || vecSourceVertices.size() == 0) {
+    if (matVertices.rows() == 0 || vecSourceVertices.empty()) {
         return std::shared_ptr<Eigen::SparseMatrix<float>>();
     }
 
@@ -200,7 +209,7 @@ void SourceInterpolationMatrixWorker::computeInterpolationMatrix()
     // ── Snapshot parameters under lock ─────────────────────────────────
     Eigen::MatrixX3f vertsLh, vertsRh;
     std::vector<Eigen::VectorXi> neighborsLh, neighborsRh;
-    Eigen::VectorXi srcVertsLh, srcVertsRh;
+    std::vector<mne::VertexIndex> srcVertsLh, srcVertsRh;
     bool hasLh, hasRh;
     double cancelDist;
     std::string interpFuncName;
@@ -208,8 +217,8 @@ void SourceInterpolationMatrixWorker::computeInterpolationMatrix()
 
     // FreeSurferAnnotation data snapshots
     std::vector<mne::Label> labelsLh, labelsRh;
-    std::map<std::int32_t, std::int32_t> mapLabelIdSrcLh, mapLabelIdSrcRh;
-    std::vector<int> vertNosLh, vertNosRh;
+    std::map<mne::VertexIndex, mne::LabelId> mapLabelIdSrcLh, mapLabelIdSrcRh;
+    std::vector<mne::VertexIndex> vertNosLh, vertNosRh;
     bool annotLhInit, annotRhInit;
     int nAnnotVertsLh, nAnnotVertsRh;
 
@@ -316,8 +325,8 @@ void SourceInterpolationMatrixWorker::computeInterpolationMatrix()
 
 std::shared_ptr<Eigen::SparseMatrix<float>> SourceInterpolationMatrixWorker::computeAnnotationOperator(
     const std::vector<mne::Label>& lLabels,
-    const std::map<std::int32_t, std::int32_t>& mapLabelIdSrc,
-    const std::vector<int>& vertNos,
+    const std::map<mne::VertexIndex, mne::LabelId>& mapLabelIdSrc,
+    const std::vector<mne::VertexIndex>& vertNos,
     int nVertices)
 {
     if (lLabels.empty() || vertNos.empty() || nVertices <= 0) {
@@ -330,15 +339,15 @@ std::shared_ptr<Eigen::SparseMatrix<float>> SourceInterpolationMatrixWorker::com
     // For each label: assign uniform weight to all its vertices from sources in that label
     for (int i = 0; i < std::ssize(lLabels); ++i) {
         const mne::Label& label = lLabels.at(i);
-        std::vector<std::int32_t> listSourcesVertNoLabel;
+        std::vector<mne::VertexIndex> listSourcesVertNoLabel;
         for (const auto& [vertNo, labelId] : mapLabelIdSrc) {
-            if (labelId == label.label_id) {
+            if (labelId == mne::LabelId(label.label_id)) {
                 listSourcesVertNoLabel.push_back(vertNo);
             }
         }
 
         for (int j = 0; j < label.vertices.rows(); ++j) {
-            for (const std::int32_t sourceVertNo : listSourcesVertNoLabel) {
+            for (const mne::VertexIndex sourceVertNo : listSourcesVertNoLabel) {
                 const auto col = std::ranges::find(vertNos, sourceVertNo);
                 const int colIdx = col == vertNos.end() ? -1 : static_cast<int>(col - vertNos.begin());
                 if (colIdx >= 0 && label.vertices(j) >= 0 && label.vertices(j) < nVertices) {

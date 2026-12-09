@@ -20,6 +20,8 @@
 //=============================================================================================================
 
 #include <mne/viz/viz_global.h>
+#include <mne/base/error.h>
+#include <mne/core/constants.h>
 #include <mne/viz/figures/style.h>
 #include <mne/viz/models/item_tree.h>
 
@@ -33,6 +35,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -148,6 +151,7 @@ public:
         Color color = Color::white();                            /**< Colour. */
         float alpha = 1.0f;                                      /**< Opacity, 0 to 1. */
         Eigen::Matrix4f transform = Eigen::Matrix4f::Identity(); /**< Transform of the object. */
+        std::int32_t frame = FIFFV_COORD_MRI;                    /**< Coordinate frame of its positions (FIFFV_COORD_...): head for sensors, digitizer points and dipoles, which the view moves to MRI with its head to MRI transform. @since 3.0.0 */
         Payload payload;                                         /**< Data of the object; a network holds its object key. */
     };
 
@@ -245,12 +249,15 @@ public:
      *
      * @param[in] type      Group text, e.g. "MEG/Grad", "MEG/Mag" or "EEG".
      * @param[in] sensors   The sensors.
+     * @param[in] frame     Coordinate frame of their positions: FIFFV_COORD_HEAD (moved to MRI by the view's head to
+     *                      MRI transform) or FIFFV_COORD_MRI.
      *
-     * @return The id of the group.
+     * @return The id of the group; frame_mismatch() for sensors in another frame, e.g. MEG sensors still in device
+     *         coordinates, which the scene cannot place.
      *
      * @since 3.0.0
      */
-    int addSensors(const std::string& type, std::span<const Sensor> sensors);
+    [[nodiscard]] mne::Expected<int> addSensors(const std::string& type, std::span<const Sensor> sensors, std::int32_t frame);
 
     //=========================================================================================================
     /**
@@ -268,13 +275,14 @@ public:
     /**
      * Adds the digitizer points, one node per kind under a "Digitizer" group, coloured and sized by kind.
      *
-     * @param[in] digitizerPoints   The points, in head coordinates.
+     * @param[in] digitizerPoints   The points, all in head coordinates (moved to MRI by the view's head to MRI transform)
+     *                              or all in MRI coordinates, e.g. MRI fiducials.
      *
-     * @return The id of the group, or -1 for no points.
+     * @return The id of the group, or -1 for no points; frame_mismatch() for points in another frame or in two frames.
      *
      * @since 3.0.0
      */
-    int addDigitizerData(std::span<const mne::DigPoint> digitizerPoints);
+    [[nodiscard]] mne::Expected<int> addDigitizerData(std::span<const mne::DigPoint> digitizerPoints);
 
     //=========================================================================================================
     /**

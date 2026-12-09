@@ -243,7 +243,7 @@ void SourceStream::setCancelDistance(double dCancelDist)
 
 void SourceStream::setInterpolationInfoLeft(const Eigen::MatrixX3f& matVertices,
                                             const std::vector<Eigen::VectorXi>& vecNeighborVertices,
-                                            const Eigen::VectorXi& vecSourceVertices)
+                                            const std::vector<mne::VertexIndex>& vecSourceVertices)
 {
     if (m_pInterpWorker) {
         m_pInterpWorker->setInterpolationInfoLeft(matVertices, vecNeighborVertices, vecSourceVertices);
@@ -254,7 +254,7 @@ void SourceStream::setInterpolationInfoLeft(const Eigen::MatrixX3f& matVertices,
 
 void SourceStream::setInterpolationInfoRight(const Eigen::MatrixX3f& matVertices,
                                              const std::vector<Eigen::VectorXi>& vecNeighborVertices,
-                                             const Eigen::VectorXi& vecSourceVertices)
+                                             const std::vector<mne::VertexIndex>& vecSourceVertices)
 {
     if (m_pInterpWorker) {
         m_pInterpWorker->setInterpolationInfoRight(matVertices, vecNeighborVertices, vecSourceVertices);
@@ -315,7 +315,7 @@ void SourceStream::setVisualizationType(int iVisType)
 
 void SourceStream::setAnnotationInfoLeft(const Eigen::VectorXi& vecLabelIds,
                                          const std::vector<mne::Label>& lLabels,
-                                         const Eigen::VectorXi& vecVertNo)
+                                         const std::vector<mne::VertexIndex>& vecVertNo)
 {
     if (m_pInterpWorker) {
         m_pInterpWorker->setAnnotationInfoLeft(vecLabelIds, lLabels, vecVertNo);
@@ -326,7 +326,7 @@ void SourceStream::setAnnotationInfoLeft(const Eigen::VectorXi& vecLabelIds,
 
 void SourceStream::setAnnotationInfoRight(const Eigen::VectorXi& vecLabelIds,
                                           const std::vector<mne::Label>& lLabels,
-                                          const Eigen::VectorXi& vecVertNo)
+                                          const std::vector<mne::VertexIndex>& vecVertNo)
 {
     if (m_pInterpWorker) {
         m_pInterpWorker->setAnnotationInfoRight(vecLabelIds, lLabels, vecVertNo);

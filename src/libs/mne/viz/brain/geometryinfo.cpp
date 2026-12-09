@@ -39,6 +39,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <fstream>
 #include <queue>
 #include <set>
@@ -61,14 +62,14 @@ using namespace mne;
 
 std::shared_ptr<MatrixXd> GeometryInfo::scdc(const MatrixX3f& matVertices,
                                              const std::vector<VectorXi>& vecNeighborVertices,
-                                             VectorXi& vecVertSubset,
+                                             std::vector<VertexIndex>& vecVertSubset,
                                              double dCancelDist)
 {
     // create matrix and check for empty subset:
     std::int32_t iCols = static_cast<std::int32_t>(vecVertSubset.size());
-    if (vecVertSubset.size() == 0) {
+    if (vecVertSubset.empty()) {
         mne::Log::warning("SCDC received empty subset, calculating full distance table, make sure you have enough memory !");
-        vecVertSubset = VectorXi::LinSpaced(matVertices.rows(), 0, static_cast<int>(matVertices.rows()) - 1);
+        vecVertSubset = index_range<VertexIndex>(static_cast<int>(matVertices.rows()));
         iCols = static_cast<std::int32_t>(matVertices.rows());
     }
 
@@ -100,7 +101,7 @@ std::shared_ptr<MatrixXd> GeometryInfo::scdc(const MatrixX3f& matVertices,
 std::shared_ptr<SparseMatrix<float>> GeometryInfo::scdcInterpolationMat(
     const MatrixX3f& matVertices,
     const std::vector<VectorXi>& vecNeighborVertices,
-    const VectorXi& vecVertSubset,
+    const std::vector<VertexIndex>& vecVertSubset,
     double (*interpolationFunction)(double),
     double dCancelDist,
     std::function<void(int, int)> progressCallback,
@@ -108,8 +109,8 @@ std::shared_ptr<SparseMatrix<float>> GeometryInfo::scdcInterpolationMat(
 {
     const std::int32_t nVerts = static_cast<std::int32_t>(matVertices.rows());
     const std::int32_t nSources = static_cast<std::int32_t>(vecVertSubset.size());
-    // Only vertices with both a position and a neighbour list take part; source vertices outside the mesh (e.g. the
-    // label ids a clustered source space stores as its vertno) get an empty column instead of indexing out of bounds
+    // Only vertices with both a position and a neighbour list take part; source vertices outside the mesh (e.g. of a
+    // source space of another subject) get an empty column instead of indexing out of bounds
     const std::int32_t nMeshVerts = std::min(nVerts, static_cast<std::int32_t>(vecNeighborVertices.size()));
     const auto isMeshVertex = [nMeshVerts](std::int32_t v) {
         return v >= 0 && v < nMeshVerts;
@@ -120,8 +121,9 @@ std::shared_ptr<SparseMatrix<float>> GeometryInfo::scdcInterpolationMat(
     std::unordered_map<std::int32_t, std::int32_t> vertexToSourceIdx;
     std::int32_t nOutside = 0;
     for (std::int32_t s = 0; s < nSources; ++s) {
-        if (isMeshVertex(vecVertSubset[s])) {
-            vertexToSourceIdx.insert_or_assign(vecVertSubset[s], s);
+        const std::int32_t vertex = vecVertSubset[static_cast<std::size_t>(s)].value();
+        if (isMeshVertex(vertex)) {
+            vertexToSourceIdx.insert_or_assign(vertex, s);
         } else {
             ++nOutside;
         }
@@ -219,7 +221,7 @@ std::shared_ptr<SparseMatrix<float>> GeometryInfo::scdcInterpolationMat(
                 return;
             }
 
-            const std::int32_t iRoot = vecVertSubset[s];
+            const std::int32_t iRoot = vecVertSubset[static_cast<std::size_t>(s)].value();
 
             // Reset only previously-touched slots.
             for (std::int32_t idx : touched)
@@ -360,9 +362,14 @@ std::shared_ptr<SparseMatrix<float>> GeometryInfo::scdcInterpolationMat(
 
 //=============================================================================================================
 
-VectorXi GeometryInfo::projectSensors(const MatrixX3f& matVertices,
-                                      const MatrixX3f& matSensorPositions)
+mne::Expected<std::vector<VertexIndex>> GeometryInfo::projectSensors(const PositionSet& vertices,
+                                                                     const PositionSet& sensorPositions)
 {
+    if (auto sameFrame = sensorPositions.expect_frame(vertices.frame(), "GeometryInfo::projectSensors: sensors drawn on a surface"); !sameFrame) {
+        return std::unexpected(sameFrame.error());
+    }
+    const MatrixX3f& matVertices = vertices.rr();
+    const MatrixX3f& matSensorPositions = sensorPositions.rr();
     const std::int32_t iNumSensors = static_cast<std::int32_t>(matSensorPositions.rows());
 
     std::int32_t iCores = static_cast<int>(std::thread::hardware_concurrency());
@@ -376,7 +383,7 @@ VectorXi GeometryInfo::projectSensors(const MatrixX3f& matVertices,
     const std::int32_t iSubArraySize = static_cast<int>(static_cast<double>(iNumSensors) / static_cast<double>(iCores));
 
     if (iSubArraySize <= 1) {
-        return nearestNeighbor(matVertices, matSensorPositions, 0, iNumSensors);
+        return make_indices<VertexIndex>(nearestNeighbor(matVertices, matSensorPositions, 0, iNumSensors));
     }
 
     std::vector<VectorXi> vecPartials(static_cast<std::size_t>(iCores));
@@ -394,7 +401,7 @@ VectorXi GeometryInfo::projectSensors(const MatrixX3f& matVertices,
         iOffset += static_cast<std::int32_t>(partial.size());
     }
 
-    return vecOutputArray;
+    return make_indices<VertexIndex>(vecOutputArray);
 }
 
 //=============================================================================================================
@@ -427,7 +434,7 @@ VectorXi GeometryInfo::nearestNeighbor(const MatrixX3f& matVertices,
 void GeometryInfo::iterativeDijkstra(const std::shared_ptr<MatrixXd>& matOutputDistMatrix,
                                      const MatrixX3f& matVertices,
                                      const std::vector<VectorXi>& vecNeighborVertices,
-                                     const VectorXi& vecVertSubset,
+                                     const std::vector<VertexIndex>& vecVertSubset,
                                      std::int32_t iBegin,
                                      std::int32_t iEnd,
                                      double dCancelDistance)
@@ -444,7 +451,7 @@ void GeometryInfo::iterativeDijkstra(const std::shared_ptr<MatrixXd>& matOutputD
             mne::Log::debug("GeometryInfo::iterativeDijkstra progress: {}/{} (Thread range: {}-{})", i - iBegin, iEnd - iBegin, iBegin, iEnd);
         }
 
-        std::int32_t iRoot = vecVertSubset[i];
+        std::int32_t iRoot = vecVertSubset[static_cast<std::size_t>(i)].value();
         vertexQ.clear();
         std::ranges::fill(vecMinDists, INF);
         // A source vertex outside the mesh keeps an infinite distance column
@@ -490,7 +497,7 @@ void GeometryInfo::iterativeDijkstra(const std::shared_ptr<MatrixXd>& matOutputD
 
 //=============================================================================================================
 
-mne::Expected<Eigen::MatrixX3f> GeometryInfo::channelPositionsInMri(const mne::Info& info, const std::vector<int>& channels, const mne::Transform& headMri)
+mne::Expected<PositionSet> GeometryInfo::channelPositionsInMri(const mne::Info& info, const std::vector<int>& channels, const mne::Transform& headMri)
 {
     mne::Transform toMri = headMri;
     if (headMri.from == FIFFV_COORD_MRI && headMri.to == FIFFV_COORD_HEAD) {
@@ -513,6 +520,10 @@ mne::Expected<Eigen::MatrixX3f> GeometryInfo::channelPositionsInMri(const mne::I
         if (ch.kind != FIFFV_MEG_CH && ch.kind != FIFFV_EEG_CH) {
             return mne::fail(mne::ErrorCode::InvalidArgument, "the channel {} is neither MEG nor EEG", ch.ch_name);
         }
+        // MEG coils are moved from device, EEG electrodes from head coordinates
+        if (auto ownFrame = Position(ch.chpos.r0, ch.coord_frame).expect_frame(ch.kind == FIFFV_MEG_CH ? FIFFV_COORD_DEVICE : FIFFV_COORD_HEAD, std::format("GeometryInfo::channelPositionsInMri: channel {}", ch.ch_name)); !ownFrame) {
+            return std::unexpected(ownFrame.error());
+        }
         rows[ch.kind == FIFFV_MEG_CH ? 0U : 1U].push_back(static_cast<Eigen::Index>(i));
     }
     const std::array<Eigen::Matrix4f, 2> transforms{Eigen::Matrix4f(toMri.trans * info.dev_head_t.trans), toMri.trans};
@@ -527,7 +538,7 @@ mne::Expected<Eigen::MatrixX3f> GeometryInfo::channelPositionsInMri(const mne::I
             positions.row(rows[kind][static_cast<std::size_t>(k)]) = group.row(k);
         }
     }
-    return positions;
+    return PositionSet(std::move(positions), FIFFV_COORD_MRI);
 }
 
 //=============================================================================================================

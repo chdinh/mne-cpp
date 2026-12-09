@@ -77,7 +77,7 @@ STCLoadingWorker::~STCLoadingWorker()
 
 std::shared_ptr<Eigen::SparseMatrix<float>> STCLoadingWorker::computeInterpolationMatrix(
     const Eigen::MatrixX3f& matVertices,
-    Eigen::VectorXi& vecSourceVertices,
+    const std::vector<mne::VertexIndex>& vecSourceVertices,
     double cancelDist,
     const std::string& hemiLabel,
     int progressStart,
@@ -218,9 +218,9 @@ void STCLoadingWorker::process()
     // Compute LH interpolation matrix
     if (m_hasLh && m_lhSurface) {
         Eigen::MatrixX3f matVertices = m_lhSurface->verticesAsMatrix();
-        Eigen::VectorXi vecSourceVertices = m_stcLh.vertices;
+        const std::vector<mne::VertexIndex>& vecSourceVertices = m_stcLh.vertices;
 
-        if (vecSourceVertices.size() > 0) {
+        if (!vecSourceVertices.empty()) {
             m_interpMatLh = computeInterpolationMatrix(matVertices, vecSourceVertices, m_cancelDist,
                                                        "LH", 10, 45);
             if (m_cancelled.load(std::memory_order_relaxed)) {
@@ -235,9 +235,9 @@ void STCLoadingWorker::process()
     // Compute RH interpolation matrix
     if (m_hasRh && m_rhSurface) {
         Eigen::MatrixX3f matVertices = m_rhSurface->verticesAsMatrix();
-        Eigen::VectorXi vecSourceVertices = m_stcRh.vertices;
+        const std::vector<mne::VertexIndex>& vecSourceVertices = m_stcRh.vertices;
 
-        if (vecSourceVertices.size() > 0) {
+        if (!vecSourceVertices.empty()) {
             m_interpMatRh = computeInterpolationMatrix(matVertices, vecSourceVertices, m_cancelDist,
                                                        "RH", 50, 90);
             if (m_cancelled.load(std::memory_order_relaxed)) {

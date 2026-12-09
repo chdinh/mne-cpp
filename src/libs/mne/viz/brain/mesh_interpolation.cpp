@@ -39,7 +39,7 @@ using namespace Eigen;
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
-std::shared_ptr<SparseMatrix<float>> MeshInterpolation::createInterpolationMat(const VectorXi& vecProjectedSensors,
+std::shared_ptr<SparseMatrix<float>> MeshInterpolation::createInterpolationMat(const std::vector<VertexIndex>& vecProjectedSensors,
                                                                                const std::shared_ptr<MatrixXd>& matDistanceTable,
                                                                                double (*interpolationFunction)(double),
                                                                                const double dCancelDist,
@@ -63,9 +63,9 @@ std::shared_ptr<SparseMatrix<float>> MeshInterpolation::createInterpolationMat(c
     }
 
     std::unordered_set<std::int32_t> sensorLookup;
-    for (Eigen::Index idx = 0; idx < vecProjectedSensors.size(); ++idx) {
+    for (std::size_t idx = 0; idx < vecProjectedSensors.size(); ++idx) {
         if (excludeSet.count(static_cast<int>(idx)) == 0) {
-            sensorLookup.insert(vecProjectedSensors[idx]);
+            sensorLookup.insert(vecProjectedSensors[idx].value());
         }
     }
 
@@ -91,8 +91,8 @@ std::shared_ptr<SparseMatrix<float>> MeshInterpolation::createInterpolationMat(c
         } else {
             // Find index of r in vecProjectedSensors
             int iIndexInSubset = 0;
-            for (Eigen::Index k = 0; k < vecProjectedSensors.size(); ++k) {
-                if (vecProjectedSensors[k] == r) {
+            for (std::size_t k = 0; k < vecProjectedSensors.size(); ++k) {
+                if (vecProjectedSensors[k] == VertexIndex(r)) {
                     iIndexInSubset = static_cast<int>(k);
                     break;
                 }

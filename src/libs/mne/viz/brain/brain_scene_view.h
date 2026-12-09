@@ -22,6 +22,7 @@
 //=============================================================================================================
 
 #include <mne/viz/viz_global.h>
+#include <mne/core/position_set.h>
 #include <mne/viz/host/dispatcher.h>
 #include <mne/viz/host/render_surface.h>
 #include <mne/viz/figures/style.h>
@@ -454,15 +455,17 @@ public:
 
     /**
      * Shows a source estimate on the brain surfaces of the active type as map_source_values() places it and the
-     * figures show it: the value of each source on its vertex, that of a cluster of a clustered source space (whose
-     * vertno holds label ids) on all vertices of the cluster, spread over the mesh as @p spread chooses.
+     * figures show it: the value of each source on its vertex, that of a cluster of a clustered source space on all
+     * vertices of the cluster, spread over the mesh as @p spread chooses.
      *
-     * @param[in] stc      The estimate, one row per source of @p src, the sources of its first source space first.
+     * @param[in] stc      The estimate, one row per source of @p src, the sources of its first source space first;
+     *                     its vertices, if it names them, are those of the sources.
      * @param[in] src      The source spaces of the estimate, clustered or not.
      * @param[in] spread   How the values spread over the mesh, as in the figures by default.
      *
-     * @return Nothing once loading started; ErrorCode::InvalidArgument if the rows are not the sources of @p src, a
-     *         source has no vertex on its surface, a brain surface has another number of vertices than its source
+     * @return Nothing once loading started; ErrorCode::InvalidArgument if the rows are not the sources of @p src (also
+     *         when a row names another vertex than its source stands on, @c [placement/vertex-not-in-source-space]),
+     *         a source has no vertex on its surface, a brain surface has another number of vertices than its source
      *         space, or ErrorCode::NotFound if there is no brain surface to show it on.
      *
      * @since 3.0.0
@@ -473,8 +476,13 @@ public:
     /** @param[in] fifPath Measurement file. @return Whether sensors or digitizers were added to the tree. @since 3.0.0 */
     bool loadSensors(const std::filesystem::path& fifPath);
 
-    /** @return The cardinal points of the last loadSensors() in MRI coordinates, by ident. @since 3.0.0 */
-    std::map<int, Eigen::Vector3f> cardinalFiducialsInMri() const;
+    /**
+     * @return The cardinal points of the last loadSensors() by ident, each with its frame: MRI coordinates when a head
+     *         to MRI transform is loaded, else head coordinates.
+     *
+     * @since 3.0.0
+     */
+    std::map<int, mne::Position> cardinalFiducials() const;
 
     /** @param[out] pos Top of the BEM head. @return Whether a BEM head exists. @since 3.0.0 */
     bool bemTopVertexInMri(Eigen::Vector3f& pos) const;

@@ -238,7 +238,7 @@ public:
 private:
     std::shared_ptr<Eigen::SparseMatrix<float>> computeInterpolationMatrix(
         const Eigen::MatrixX3f& matVertices,
-        Eigen::VectorXi& vecSourceVertices,
+        const std::vector<mne::VertexIndex>& vecSourceVertices,
         double cancelDist,
         const std::string& hemiLabel,
         int progressStart,

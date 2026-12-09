@@ -33,6 +33,7 @@
 #include <mne/viz/viz_global.h>
 #include <mne/core/info.h>
 #include <mne/core/evoked.h>
+#include <mne/core/constants.h>
 #include <mne/core/transform.h>
 #include <mne/core/dig_point_set.h>
 #include <mne/fwd/source_space/source_spaces.h>
@@ -48,6 +49,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -98,7 +100,7 @@ public:
     struct SensorPlacement
     {
         std::string name;                                          ///< Channel name.
-        Eigen::Vector3f position = Eigen::Vector3f::Zero();        ///< Position in head coordinates when a device-to-head transform exists.
+        Eigen::Vector3f position = Eigen::Vector3f::Zero();        ///< Position, in the frame SensorLoadResult names for its kind.
         Eigen::Matrix4f orientation = Eigen::Matrix4f::Identity(); ///< Coil orientation (rotation only).
     };
 
@@ -122,6 +124,8 @@ public:
 
         Eigen::Matrix4f devHeadTrans = Eigen::Matrix4f::Identity(); ///< Device→Head transform (identity if absent)
         bool hasDevHead = false;                                    ///< Whether a valid dev→head transform was found
+        std::int32_t megFrame = FIFFV_COORD_DEVICE;                 ///< Frame of the MEG sensor positions: head with a device to head transform, else device. @since 3.0.0
+        std::int32_t eegFrame = FIFFV_COORD_HEAD;                   ///< Frame of the EEG electrode positions (that of the channels). @since 3.0.0
     };
 
     // ── Static I/O methods ────────────────────────────────────────────

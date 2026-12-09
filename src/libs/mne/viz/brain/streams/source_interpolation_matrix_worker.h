@@ -30,6 +30,7 @@
 //=============================================================================================================
 
 #include <mne/viz/viz_global.h>
+#include <mne/base/strong_index.h>
 #include <mne/fs/label.h> // complete: the exported class's implicit destructor destroys the label vectors
 
 //=============================================================================================================
@@ -129,7 +130,7 @@ public:
      */
     void setInterpolationInfoLeft(const Eigen::MatrixX3f& matVertices,
                                   const std::vector<Eigen::VectorXi>& vecNeighborVertices,
-                                  const Eigen::VectorXi& vecSourceVertices);
+                                  const std::vector<mne::VertexIndex>& vecSourceVertices);
     //=========================================================================================================
     /**
      * Set the surface and source geometry for the right hemisphere.
@@ -140,7 +141,7 @@ public:
      */
     void setInterpolationInfoRight(const Eigen::MatrixX3f& matVertices,
                                    const std::vector<Eigen::VectorXi>& vecNeighborVertices,
-                                   const Eigen::VectorXi& vecSourceVertices);
+                                   const std::vector<mne::VertexIndex>& vecSourceVertices);
     //=========================================================================================================
     /**
      * Set the visualization type.
@@ -162,7 +163,7 @@ public:
      */
     void setAnnotationInfoLeft(const Eigen::VectorXi& vecLabelIds,
                                const std::vector<mne::Label>& lLabels,
-                               const Eigen::VectorXi& vecVertNo);
+                               const std::vector<mne::VertexIndex>& vecVertNo);
 
     //=========================================================================================================
     /**
@@ -174,7 +175,7 @@ public:
      */
     void setAnnotationInfoRight(const Eigen::VectorXi& vecLabelIds,
                                 const std::vector<mne::Label>& lLabels,
-                                const Eigen::VectorXi& vecVertNo);
+                                const std::vector<mne::VertexIndex>& vecVertNo);
 
 public:
     //=========================================================================================================
@@ -226,7 +227,7 @@ private:
     static std::shared_ptr<Eigen::SparseMatrix<float>> computeHemi(
         const Eigen::MatrixX3f& matVertices,
         const std::vector<Eigen::VectorXi>& vecNeighborVertices,
-        Eigen::VectorXi vecSourceVertices,
+        std::vector<mne::VertexIndex> vecSourceVertices,
         double dCancelDist,
         double (*interpFunc)(double));
 
@@ -244,23 +245,23 @@ private:
      */
     static std::shared_ptr<Eigen::SparseMatrix<float>> computeAnnotationOperator(
         const std::vector<mne::Label>& lLabels,
-        const std::map<std::int32_t, std::int32_t>& mapLabelIdSrc,
-        const std::vector<int>& vertNos,
+        const std::map<mne::VertexIndex, mne::LabelId>& mapLabelIdSrc,
+        const std::vector<mne::VertexIndex>& vertNos,
         int nVertices);
 
     mutable std::mutex m_mutex; /**< Protects all data members. */
 
     // LH geometry
-    Eigen::MatrixX3f m_matVerticesLh;              /**< LH vertex positions. */
-    std::vector<Eigen::VectorXi> m_vecNeighborsLh; /**< LH per-vertex neighbors. */
-    Eigen::VectorXi m_vecSourceVerticesLh;         /**< LH source vertex indices. */
-    bool m_hasLh = false;                          /**< Whether LH data has been set. */
+    Eigen::MatrixX3f m_matVerticesLh;                    /**< LH vertex positions. */
+    std::vector<Eigen::VectorXi> m_vecNeighborsLh;       /**< LH per-vertex neighbors. */
+    std::vector<mne::VertexIndex> m_vecSourceVerticesLh; /**< LH source vertex indices. */
+    bool m_hasLh = false;                                /**< Whether LH data has been set. */
 
     // RH geometry
-    Eigen::MatrixX3f m_matVerticesRh;              /**< RH vertex positions. */
-    std::vector<Eigen::VectorXi> m_vecNeighborsRh; /**< RH per-vertex neighbors. */
-    Eigen::VectorXi m_vecSourceVerticesRh;         /**< RH source vertex indices. */
-    bool m_hasRh = false;                          /**< Whether RH data has been set. */
+    Eigen::MatrixX3f m_matVerticesRh;                    /**< RH vertex positions. */
+    std::vector<Eigen::VectorXi> m_vecNeighborsRh;       /**< RH per-vertex neighbors. */
+    std::vector<mne::VertexIndex> m_vecSourceVerticesRh; /**< RH source vertex indices. */
+    bool m_hasRh = false;                                /**< Whether RH data has been set. */
 
     // Interpolation parameters
     double m_dCancelDist = 0.05;                    /**< Cancel distance in meters. */
@@ -270,18 +271,18 @@ private:
     int m_iVisualizationType = InterpolationBased; /**< Current visualization type. */
 
     // LH annotation data
-    std::vector<mne::Label> m_lLabelsLh;                        /**< LH FreeSurfer labels. */
-    std::map<std::int32_t, std::int32_t> m_mapLabelIdSourcesLh; /**< LH source vertex → label ID map. */
-    std::vector<int> m_vertNosLh;                               /**< LH source vertex numbers. */
-    int m_nAnnotationVerticesLh = 0;                            /**< LH surface vertex count (size of the label-id vector). */
-    bool m_bAnnotationLhInit = false;                           /**< Whether LH annotation data is set. */
+    std::vector<mne::Label> m_lLabelsLh;                            /**< LH FreeSurfer labels. */
+    std::map<mne::VertexIndex, mne::LabelId> m_mapLabelIdSourcesLh; /**< LH source vertex → label ID map. */
+    std::vector<mne::VertexIndex> m_vertNosLh;                      /**< LH source vertex numbers. */
+    int m_nAnnotationVerticesLh = 0;                                /**< LH surface vertex count (size of the label-id vector). */
+    bool m_bAnnotationLhInit = false;                               /**< Whether LH annotation data is set. */
 
     // RH annotation data
-    std::vector<mne::Label> m_lLabelsRh;                        /**< RH FreeSurfer labels. */
-    std::map<std::int32_t, std::int32_t> m_mapLabelIdSourcesRh; /**< RH source vertex → label ID map. */
-    std::vector<int> m_vertNosRh;                               /**< RH source vertex numbers. */
-    int m_nAnnotationVerticesRh = 0;                            /**< RH surface vertex count (size of the label-id vector). */
-    bool m_bAnnotationRhInit = false;                           /**< Whether RH annotation data is set. */
+    std::vector<mne::Label> m_lLabelsRh;                            /**< RH FreeSurfer labels. */
+    std::map<mne::VertexIndex, mne::LabelId> m_mapLabelIdSourcesRh; /**< RH source vertex → label ID map. */
+    std::vector<mne::VertexIndex> m_vertNosRh;                      /**< RH source vertex numbers. */
+    int m_nAnnotationVerticesRh = 0;                                /**< RH surface vertex count (size of the label-id vector). */
+    bool m_bAnnotationRhInit = false;                               /**< Whether RH annotation data is set. */
 
     std::function<void(std::shared_ptr<Eigen::SparseMatrix<float>>)> m_newInterpolationMatrixLeftAvailableCallback;  /**< Receives newInterpolationMatrixLeftAvailable. */
     std::function<void(std::shared_ptr<Eigen::SparseMatrix<float>>)> m_newInterpolationMatrixRightAvailableCallback; /**< Receives newInterpolationMatrixRightAvailable. */

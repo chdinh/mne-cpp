@@ -40,6 +40,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <filesystem>
 #include <format>
 #include <memory>
@@ -108,6 +109,13 @@ BrainDataLoader::SensorLoadResult BrainDataLoader::loadSensors(const std::filesy
 
         result.devHeadTrans = devHead;
         result.hasDevHead = hasDevHead;
+        // With a device to head transform (an identity one included) the MEG sensors are in head coordinates
+        const bool devToHead = info.dev_head_t.from == FIFFV_COORD_DEVICE && info.dev_head_t.to == FIFFV_COORD_HEAD;
+        result.megFrame = devToHead ? FIFFV_COORD_HEAD : FIFFV_COORD_DEVICE;
+        const auto eeg = std::ranges::find_if(info.chs, [](const ChannelInfo& ch) { return ch.kind == FIFFV_EEG_CH; });
+        if (eeg != info.chs.end()) {
+            result.eegFrame = eeg->coord_frame;
+        }
 
         for (const auto& ch : info.chs) {
             if (ch.kind == FIFFV_MEG_CH) {

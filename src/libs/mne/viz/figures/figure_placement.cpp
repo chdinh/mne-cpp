@@ -16,6 +16,7 @@
 
 #include "figure_placement.h"
 #include <mne/base/json.h>
+#include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 
 //=============================================================================================================
@@ -23,6 +24,7 @@
 //=============================================================================================================
 
 #include <cmath>
+#include <format>
 #include <fstream>
 
 //=============================================================================================================
@@ -38,29 +40,31 @@ using namespace mne::viz;
 namespace
 {
 
-constexpr const char* frame_name(FigurePlacement::Frame frame)
+constexpr const char* frame_name(std::int32_t frame)
 {
     switch (frame) {
-        case FigurePlacement::Frame::Head:
+        case FIFFV_COORD_HEAD:
             return "head";
-        case FigurePlacement::Frame::Device:
+        case FIFFV_COORD_DEVICE:
             return "device";
-        case FigurePlacement::Frame::Mri:
+        case FIFFV_COORD_MRI:
+            return "mri";
+        default:
             break;
     }
-    return "mri";
+    return "unknown";
 }
 
 mne::JSONObject point_json(const PlacementPoint& point)
 {
     mne::JSONObject json;
     json.insert("role", point.role());
-    if (point.vertex() >= 0) {
+    if (point.vertex().valid()) {
         json.insert("hemi", point.hemi() == 0 ? "lh" : "rh");
-        json.insert("vertex", point.vertex());
+        json.insert("vertex", point.vertex().value());
     }
     if (point.position()) {
-        const Eigen::Vector3d& p = *point.position();
+        const Eigen::Vector3d p = point.position()->r().cast<double>();
         json.insert("position", mne::JSONArray{p.x(), p.y(), p.z()});
     }
     if (!point.channel().empty()) {
@@ -90,7 +94,7 @@ mne::JSONObject point_json(const PlacementPoint& point)
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
-FigurePlacement::FigurePlacement(Frame frame)
+FigurePlacement::FigurePlacement(std::int32_t frame)
 : m_frame(frame)
 {
 }
@@ -126,7 +130,7 @@ void FigurePlacement::add_peak(std::string role, int hemi, const Eigen::VectorXf
     Eigen::Index vertex = 0;
     const float largest = values.cwiseAbs().maxCoeff(&vertex);
     if (largest > 0.0f) {
-        add(std::move(role)).on_vertex(hemi, static_cast<int>(vertex)).with_value(static_cast<double>(values(vertex)));
+        add(std::move(role)).on_vertex(hemi, mne::VertexIndex(static_cast<int>(vertex))).with_value(static_cast<double>(values(vertex)));
     }
 }
 
@@ -139,8 +143,16 @@ const std::vector<PlacementPoint>& FigurePlacement::points() const noexcept
 
 //=============================================================================================================
 
-std::string FigurePlacement::to_json(const std::string& figure) const
+mne::Expected<std::string> FigurePlacement::to_json(const std::string& figure) const
 {
+    // A record states its positions in one frame, the one the checker transforms from
+    for (const PlacementPoint& point : m_points) {
+        if (point.position()) {
+            if (auto inFrame = point.position()->expect_frame(m_frame, std::format("FigurePlacement: point \"{}\"", point.role())); !inFrame) {
+                return std::unexpected(inFrame.error());
+            }
+        }
+    }
     mne::JSONObject json;
     json.insert("format", "mne-cpp-figure-placement/1");
     if (!figure.empty()) {
@@ -167,9 +179,14 @@ std::filesystem::path FigurePlacement::save(const std::filesystem::path& figure)
     if (figure.empty()) {
         return {};
     }
+    const mne::Expected<std::string> json = to_json(mne::utf8_from_path(figure.filename()));
+    if (!json) {
+        mne::Log::warning("{}; the placement record of {} is not written", json.error().what(), mne::utf8_from_path(figure.filename()));
+        return {};
+    }
     std::filesystem::path path = figure;
     path.replace_extension(".placement.json");
     std::ofstream stream(path, std::ios::binary | std::ios::trunc);
-    stream << to_json(mne::utf8_from_path(figure.filename()));
+    stream << *json;
     return stream ? path : std::filesystem::path();
 }
