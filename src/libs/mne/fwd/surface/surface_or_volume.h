@@ -35,6 +35,7 @@
 #include <mne/io/fiff/fiff_sparse_matrix.h>
 #include <mne/core/transform.h>
 #include <mne/io/fiff/fiff_stream.h>
+#include <mne/base/strong_index.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -301,9 +302,9 @@ public:
         return Eigen::Map<const Eigen::Vector3f>(nn.row(k).data());
     }
 
-    Eigen::VectorXi inuse;  /**< Boolean array indicating whether each vertex is in use in the source space (np elements). */
-    Eigen::VectorXi vertno; /**< Vertex numbers of the used vertices in the full source space (nuse elements). */
-    int nuse;               /**< Number of vertices in use. */
+    Eigen::VectorXi inuse;                /**< Boolean array indicating whether each vertex is in use in the source space (np elements). */
+    std::vector<mne::VertexIndex> vertno; /**< Vertices of the used points, rows of rr (nuse elements); the vertex of each source, for a clustered source space the centroid of its cluster. */
+    int nuse;                             /**< Number of vertices in use. */
 
     std::vector<Eigen::VectorXi> neighbor_vert; /**< Vertices neighboring each vertex (np entries, variable length). */
     Eigen::VectorXi nneighbor_vert;             /**< Number of vertices neighboring each vertex (np elements). */

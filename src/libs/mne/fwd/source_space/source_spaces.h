@@ -33,9 +33,11 @@
 
 #include <mne/fwd/fwd_global.h>
 #include "source_space_hemisphere.h"
+#include <mne/core/position_set.h>
 #include <mne/core/transform.h>
 #include <mne/io/fiff/fiff_stream.h>
 #include <mne/base/error.h>
+#include <mne/base/strong_index.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -77,8 +79,8 @@ namespace mne
 //=============================================================================================================
 /**
  * Where a source of a source space lies on the cortex: its hemisphere, the vertex it stands on, the vertices it
- * covers and its name. For a clustered source space, whose vertno holds label ids, the vertex is the centroid of
- * the source's cluster and the vertices are those of the cluster.
+ * covers and its name. For a clustered source space the vertex is the centroid of the source's cluster, the vertices
+ * are those of the cluster and label is the id of the cluster's label.
  *
  * @brief Location of one source of a SourceSpaces on its surface.
  *
@@ -88,16 +90,16 @@ namespace mne
  */
 struct SourceLocation
 {
-    int hemi = -1;                                      /**< Hemisphere, 0 for left, 1 for right. */
-    std::int32_t space = -1;                            /**< Index of its source space in the SourceSpaces. */
-    Eigen::Index index = -1;                            /**< Index of the source within its source space. */
-    int vertex = -1;                                    /**< Vertex it stands on: the centroid of its cluster, or its own vertex. */
-    Eigen::VectorXi vertices;                           /**< Vertices of its cluster, or its vertex. */
-    Eigen::Vector3f position = Eigen::Vector3f::Zero(); /**< Position of the vertex in the coordinate frame of the source space, in m. */
-    std::string name;                                   /**< "lh G_temp_sup-Lateral" for a cluster in a label, "lh cluster 3" without labels, else "rh vertex 1234". */
+    int hemi = -1;                          /**< Hemisphere, 0 for left, 1 for right. */
+    std::int32_t space = -1;                /**< Index of its source space in the SourceSpaces. */
+    mne::SourceIndex index;                 /**< The source within its source space. */
+    mne::VertexIndex vertex;                /**< Vertex it stands on: the centroid of its cluster, or its own vertex. */
+    std::vector<mne::VertexIndex> vertices; /**< Vertices of its cluster, or its vertex. */
+    mne::LabelId label;                     /**< Label of its cluster; none (-1) for a source space that is not clustered. */
+    mne::Position position;                 /**< Position of the vertex, in m, in the coordinate frame of the source space. */
+    std::string name;                       /**< "lh G_temp_sup-Lateral" for a cluster in a label, "lh cluster 3" without labels, else "rh vertex 1234". */
 };
 
-//=============================================================================================================
 /**
  * Container pairing the left and right cortical source spaces (and optional
  * discrete / volume source spaces) of a subject as written by
@@ -215,25 +217,34 @@ public:
 
     //=========================================================================================================
     /**
-     * Returns the Zero based (different to MATLAB) indices of the used vertices of both hemispheres
+     * The vertex of each source of each source space: their vertno (for a clustered source space the centroids of
+     * the clusters).
      *
-     * @return the hemisphere vertices.
+     * @return One list of vertices per source space.
      */
-    std::vector<Eigen::VectorXi> get_vertno() const;
+    std::vector<std::vector<mne::VertexIndex>> get_vertno() const;
 
-    //=========================================================================================================
     /**
-     * Find vertex numbers and indices from label
+     * The vertex of every source: the vertno of the source spaces one after the other, as the rows of a source
+     * estimate on these source spaces.
      *
-     * @param[in] p_label      Source space label.
-     * @param[out] src_sel   array of int (idx.size() = vertno[0].size() + vertno[1].size()).
-     *                       Indices of the selected vertices in sourse space
+     * @return One vertex per source.
      *
-     * @return vertno list of length 2 Vertex numbers for lh and rh.
+     * @since 3.0.0
      */
-    std::vector<Eigen::VectorXi> label_src_vertno_sel(const mne::Label& p_label, Eigen::VectorXi& src_sel) const;
+    std::vector<mne::VertexIndex> all_vertices() const;
 
-    //=========================================================================================================
+    /**
+     * The sources of the two hemispheres inside a label.
+     *
+     * @param[in] p_label    Label of one hemisphere.
+     * @param[out] src_sel   The sources inside the label, counted over both hemispheres (those of the right one after
+     *                       the left ones), in the order of their vertices.
+     *
+     * @return The vertices of these sources for lh and rh; the hemisphere without the label has none.
+     */
+    std::vector<std::vector<mne::VertexIndex>> label_src_vertno_sel(const mne::Label& p_label, std::vector<mne::SourceIndex>& src_sel) const;
+
     /**
      * Reduces a source space to selected regions
      *
@@ -364,15 +375,15 @@ public:
     /**
      * Finds a source on the cortex.
      *
-     * @param[in] source   Index of the source, a row of a source estimate on these source spaces: the sources of
-     *                     the first source space first.
+     * @param[in] source   The source, a row of a source estimate on these source spaces: the sources of the first
+     *                     source space first.
      *
      * @return Where the source lies; ErrorCode::InvalidArgument if there is no such source, its source space is
      *         not a surface hemisphere or its vertex is not on the surface (see SourceSpaceHemisphere::sourceVertex).
      *
      * @since 3.0.0
      */
-    [[nodiscard]] mne::Expected<SourceLocation> locate(Eigen::Index source) const;
+    [[nodiscard]] mne::Expected<SourceLocation> locate(mne::SourceIndex source) const;
 
     //=========================================================================================================
     /**

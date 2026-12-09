@@ -77,7 +77,7 @@ Coregistration::Coregistration(const BEMSurface& head)
     m_head.add_geometry_info2(m_head.nn.rows() == 0);
     m_head.nuse = m_head.np;
     m_head.inuse = Eigen::VectorXi::Ones(m_head.np);
-    m_head.vertno = Eigen::VectorXi::LinSpaced(m_head.np, 0, m_head.np - 1);
+    m_head.vertno = mne::index_range<mne::VertexIndex>(m_head.np);
 }
 
 //=============================================================================================================

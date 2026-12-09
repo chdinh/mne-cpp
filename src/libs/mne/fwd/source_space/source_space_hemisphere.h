@@ -163,17 +163,17 @@ public:
 
     //=========================================================================================================
     /**
-     * The vertex that stands for a source on the surface of the hemisphere: the centroid of its cluster for a
-     * clustered source space, whose vertno holds label ids, else the source's own vertex vertno(source).
+     * The vertex that stands for a source on the surface of the hemisphere: vertno(source), which for a clustered
+     * source space is the centroid of the source's cluster.
      *
-     * @param[in] source   Index of the source in this hemisphere, 0 to vertno.size() - 1.
+     * @param[in] source   A source of this hemisphere, 0 to vertno.size() - 1.
      *
-     * @return The vertex, a row of rr; ErrorCode::InvalidArgument if the source does not exist, the cluster
-     *         information does not cover the sources or the vertex is not on the surface.
+     * @return The vertex, a row of rr; ErrorCode::InvalidArgument if the source does not exist or the vertex is not on
+     *         the surface.
      *
      * @since 3.0.0
      */
-    [[nodiscard]] mne::Expected<int> sourceVertex(Eigen::Index source) const;
+    [[nodiscard]] mne::Expected<mne::VertexIndex> sourceVertex(mne::SourceIndex source) const;
 
     //=========================================================================================================
     /**
@@ -186,7 +186,7 @@ public:
      *
      * @since 3.0.0
      */
-    [[nodiscard]] mne::Expected<std::vector<Eigen::VectorXi>> sourceVertices() const;
+    [[nodiscard]] mne::Expected<std::vector<std::vector<mne::VertexIndex>>> sourceVertices() const;
 
     //=========================================================================================================
     /**
@@ -299,7 +299,7 @@ inline bool operator==(const SourceSpaceHemisphere& a, const SourceSpaceHemisphe
         return false;
     }
 
-    return (a.type == b.type && a.id == b.id && a.np == b.np && a.ntri == b.ntri && a.coord_frame == b.coord_frame && a.rr.isApprox(b.rr, 0.0001f) && a.nn.isApprox(b.nn, 0.0001f) && a.itris.isApprox(b.itris) && a.nuse == b.nuse && a.inuse.isApprox(b.inuse) && a.vertno.isApprox(b.vertno) && a.nuse_tri == b.nuse_tri && a.use_itris.isApprox(b.use_itris) && a.nearestVertIdx().isApprox(b.nearestVertIdx()) && a.nearestDistVec().isApprox(b.nearestDistVec(), 0.0001) && a.patch_inds.isApprox(b.patch_inds) &&
+    return (a.type == b.type && a.id == b.id && a.np == b.np && a.ntri == b.ntri && a.coord_frame == b.coord_frame && a.rr.isApprox(b.rr, 0.0001f) && a.nn.isApprox(b.nn, 0.0001f) && a.itris.isApprox(b.itris) && a.nuse == b.nuse && a.inuse.isApprox(b.inuse) && a.vertno == b.vertno && a.nuse_tri == b.nuse_tri && a.use_itris.isApprox(b.use_itris) && a.nearestVertIdx().isApprox(b.nearestVertIdx()) && a.nearestDistVec().isApprox(b.nearestDistVec(), 0.0001) && a.patch_inds.isApprox(b.patch_inds) &&
             //a.dist_limit == b.dist_limit && //TODO: We still not sure if dist_limit can also be a matrix. This needs to be debugged
             [&a, &b]() {
                 const auto& sa = a.dist.eigen();

@@ -560,7 +560,7 @@ std::unique_ptr<MeshSurface> MeshSurface::read_bem_surface(const std::filesystem
 
     s->nuse = s->np;
     s->inuse = Eigen::VectorXi::Ones(s->np);
-    s->vertno = Eigen::VectorXi::LinSpaced(s->np, 0, s->np - 1);
+    s->vertno = mne::index_range<mne::VertexIndex>(s->np);
     sigma = sigmaLocal;
 
     return s_ptr;

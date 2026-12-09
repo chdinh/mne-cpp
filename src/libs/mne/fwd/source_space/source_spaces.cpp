@@ -154,8 +154,7 @@ Expected<SourceSpaceHemisphere> read_source_space(FIFFStream& stream, const std:
     if (t_pTag = p_Tree->find_tag(stream, FIFF_MNE_SOURCE_SPACE_NUSE); !t_pTag) {
         p_Hemisphere.nuse = 0;
         p_Hemisphere.inuse = VectorXi::Zero(p_Hemisphere.nuse);
-        VectorXi p_defaultVector;
-        p_Hemisphere.vertno = p_defaultVector;
+        p_Hemisphere.vertno.clear();
     } else {
         p_Hemisphere.nuse = *t_pTag->to_int();
         if (t_pTag = p_Tree->find_tag(stream, FIFF_MNE_SOURCE_SPACE_SELECTION); !t_pTag) {
@@ -163,14 +162,15 @@ Expected<SourceSpaceHemisphere> read_source_space(FIFFStream& stream, const std:
         }
         p_Hemisphere.inuse = VectorXi(Map<const VectorXi>(t_pTag->to_int(), t_pTag->size() / 4, 1)); //use copy constructor, for the sake of easy memory management
 
-        p_Hemisphere.vertno = VectorXi::Zero(p_Hemisphere.nuse);
         if (p_Hemisphere.inuse.rows() != p_Hemisphere.np) {
             return fail(ErrorCode::Format, "a source space in {} has a selection that does not match its vertices", name);
         }
-        int pp = 0;
-        for (int p = 0; p < p_Hemisphere.np; ++p) {
+        // As many vertices as nuse: those in use first, zeros where the selection has fewer
+        p_Hemisphere.vertno.assign(static_cast<std::size_t>(std::max(p_Hemisphere.nuse, 0)), VertexIndex(0));
+        std::size_t pp = 0;
+        for (int p = 0; p < p_Hemisphere.np && pp < p_Hemisphere.vertno.size(); ++p) {
             if (p_Hemisphere.inuse(p) == 1) {
-                p_Hemisphere.vertno(pp) = p;
+                p_Hemisphere.vertno[pp] = VertexIndex(p);
                 ++pp;
             }
         }
@@ -291,9 +291,9 @@ void SourceSpaces::append(const SourceSpace& space)
 
 //=============================================================================================================
 
-std::vector<VectorXi> SourceSpaces::get_vertno() const
+std::vector<std::vector<VertexIndex>> SourceSpaces::get_vertno() const
 {
-    std::vector<VectorXi> p_vertices;
+    std::vector<std::vector<VertexIndex>> p_vertices;
     p_vertices.reserve(m_sourceSpaces.size());
     for (const auto& space : m_sourceSpaces)
         p_vertices.push_back(space->vertno);
@@ -302,58 +302,40 @@ std::vector<VectorXi> SourceSpaces::get_vertno() const
 
 //=============================================================================================================
 
-std::vector<VectorXi> SourceSpaces::label_src_vertno_sel(const Label& p_label, VectorXi& src_sel) const
+std::vector<VertexIndex> SourceSpaces::all_vertices() const
 {
-    //    if(src[0].['type'] != 'surf')
-    //        return Exception('Label are only supported with surface source spaces')
-
-    std::vector<VectorXi> vertno;
-    vertno.push_back(this->m_sourceSpaces[0]->vertno);
-    vertno.push_back(this->m_sourceSpaces[1]->vertno);
-
-    if (p_label.hemi == 0) //lh
-    {
-        VectorXi vertno_sel = Linalg::intersect(vertno[0], p_label.vertices, src_sel);
-        vertno[0] = vertno_sel;
-        vertno[1] = VectorXi();
-    } else if (p_label.hemi == 1) //rh
-    {
-        VectorXi vertno_sel = Linalg::intersect(vertno[1], p_label.vertices, src_sel);
-        src_sel.array() += static_cast<int>(vertno[0].size());
-        vertno[0] = VectorXi();
-        vertno[1] = vertno_sel;
+    std::vector<VertexIndex> vertices;
+    std::size_t count = 0;
+    for (const auto& space : m_sourceSpaces) {
+        count += space->vertno.size();
     }
+    vertices.reserve(count);
+    for (const auto& space : m_sourceSpaces) {
+        vertices.insert(vertices.end(), space->vertno.begin(), space->vertno.end());
+    }
+    return vertices;
+}
 
-    //    if (p_label.hemi == 0) //lh
-    //    {
-    //        VectorXi vertno_sel = Linalg::intersect(vertno[0], p_label.vertices[0], src_sel);
-    //        vertno[0] = vertno_sel;
-    //        vertno[1] = VectorXi();
-    //    }
-    //    else if (p_label.hemi == 1) //rh
-    //    {
-    //        VectorXi vertno_sel = Linalg::intersect(vertno[1], p_label.vertices[1], src_sel);
-    //        src_sel.array() += p_label.vertices[0].size();
-    //        vertno[0] = VectorXi();
-    //        vertno[1] = vertno_sel;
-    //    }
-    //    else if (p_label.hemi == 2) //both
-    //    {
-    //        VectorXi src_sel_lh, src_sel_rh;
-    //        VectorXi vertno_sel_lh = Linalg::intersect(vertno[0], p_label.vertices[0], src_sel_lh);
-    //        VectorXi vertno_sel_rh = Linalg::intersect(vertno[1], p_label.vertices[1], src_sel_rh);
-    //        src_sel.resize(src_sel_lh.size() + src_sel_rh.size());
-    //        src_sel.block(0,0,src_sel_lh.size(),1) = src_sel_lh;
-    //        src_sel.block(src_sel_lh.size(),0,src_sel_rh.size(),1) = src_sel_rh;
-    //        vertno[0] = vertno_sel_lh;
-    //        vertno[0] = vertno_sel_rh;
-    //    }
-    else {
+//=============================================================================================================
+
+std::vector<std::vector<VertexIndex>> SourceSpaces::label_src_vertno_sel(const Label& p_label, std::vector<SourceIndex>& src_sel) const
+{
+    std::vector<std::vector<VertexIndex>> vertno(2);
+    src_sel.clear();
+    if (p_label.hemi != 0 && p_label.hemi != 1) {
         Log::warning("Unknown hemisphere type\n");
-        vertno[0] = VectorXi::Zero(0);
-        vertno[1] = VectorXi::Zero(0);
+        return vertno;
     }
-
+    // The label's vertices among the sources of its hemisphere; the sources of the right one follow the left ones
+    const auto hemi = static_cast<std::size_t>(p_label.hemi);
+    VectorXi selection;
+    const VectorXi selected = Linalg::intersect(index_values<VectorXi>(this->m_sourceSpaces[hemi]->vertno), p_label.vertices, selection);
+    vertno[hemi] = make_indices<VertexIndex>(selected);
+    const int offset = p_label.hemi == 1 ? static_cast<int>(this->m_sourceSpaces[0]->vertno.size()) : 0;
+    src_sel.reserve(static_cast<std::size_t>(selection.size()));
+    for (const int source : selection) {
+        src_sel.emplace_back(source + offset);
+    }
     return vertno;
 }
 
@@ -377,7 +359,7 @@ SourceSpaces SourceSpaces::pick_regions(const std::vector<Label>& p_qListLabels)
             if (label.hemi == h) {
                 VectorXi currentSelection;
 
-                Linalg::intersect(origSpace.vertno, label.vertices, currentSelection);
+                Linalg::intersect(index_values<VectorXi>(origSpace.vertno), label.vertices, currentSelection);
 
                 selVertices.conservativeResize(iSize + currentSelection.size());
                 selVertices.block(iSize, 0, currentSelection.size(), 1) = currentSelection;
@@ -392,12 +374,12 @@ SourceSpaces SourceSpaces::pick_regions(const std::vector<Label>& p_qListLabels)
         srcSpace.inuse = VectorXi::Zero(srcSpace.np);
 
         for (std::int32_t i = 0; i < selVertices.size(); ++i) {
-            newVertno[i] = origSpace.vertno[selVertices[i]];
+            newVertno[i] = origSpace.vertno[static_cast<std::size_t>(selVertices[i])].value();
             srcSpace.inuse[newVertno[i]] = 1;
         }
 
         srcSpace.nuse = selVertices.size();
-        srcSpace.vertno = newVertno;
+        srcSpace.vertno = make_indices<VertexIndex>(newVertno);
 
         //
         // Tris
@@ -628,12 +610,12 @@ int SourceSpaces::hemiOf(std::int32_t idx) const
 
 //=============================================================================================================
 
-Expected<SourceLocation> SourceSpaces::locate(Eigen::Index source) const
+Expected<SourceLocation> SourceSpaces::locate(SourceIndex source) const
 {
-    Eigen::Index first = 0;
+    int first = 0;
     for (std::int32_t space = 0; space < size(); ++space) {
-        const Eigen::Index count = m_sourceSpaces[static_cast<std::size_t>(space)]->vertno.size();
-        if (source < first || source >= first + count) {
+        const auto count = static_cast<int>(m_sourceSpaces[static_cast<std::size_t>(space)]->vertno.size());
+        if (source.value() < first || source.value() >= first + count) {
             first += count;
             continue;
         }
@@ -644,24 +626,27 @@ Expected<SourceLocation> SourceSpaces::locate(Eigen::Index source) const
         SourceLocation location;
         location.hemi = hemiOf(space);
         location.space = space;
-        location.index = source - first;
+        location.index = SourceIndex(source.value() - first);
         const auto vertex = hemisphere->sourceVertex(location.index);
         if (!vertex) {
             return std::unexpected(vertex.error());
         }
         location.vertex = *vertex;
-        location.position = hemisphere->rr.row(location.vertex).transpose();
+        location.position = Position(hemisphere->rr.row(location.vertex.value()).transpose(), hemisphere->coord_frame);
         const char* hemiName = location.hemi == 0 ? "lh" : "rh";
         if (hemisphere->isClustered()) {
             const ForwardClusterInfo& clusters = hemisphere->cluster_info;
-            const auto k = static_cast<std::size_t>(location.index);
-            if (k >= clusters.clusterVertnos.size() || clusters.clusterVertnos[k].size() == 0) {
+            const auto k = static_cast<std::size_t>(location.index.value());
+            if (k >= clusters.clusterVertnos.size() || clusters.clusterVertnos[k].empty()) {
                 return fail(ErrorCode::InvalidArgument, "cluster {} of the {} hemisphere has no vertices", k, hemiName);
             }
             location.vertices = clusters.clusterVertnos[k];
+            if (k < clusters.clusterLabelIds.size()) {
+                location.label = clusters.clusterLabelIds[k];
+            }
             location.name = k < clusters.clusterLabelNames.size() ? std::format("{} {}", hemiName, clusters.clusterLabelNames[k]) : std::format("{} cluster {}", hemiName, k);
         } else {
-            location.vertices = Eigen::VectorXi::Constant(1, location.vertex);
+            location.vertices = {location.vertex};
             location.name = std::format("{} vertex {}", hemiName, location.vertex);
         }
         return location;

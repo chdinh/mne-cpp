@@ -303,7 +303,7 @@ public:
      * @return Sorted vertex numbers for lh and rh, or an empty list if a sphere cannot be read or the grade
      *         maps two icosahedron vertices onto the same surface vertex.
      */
-    static std::vector<Eigen::VectorXi> gradeToVertices(const std::filesystem::path& subjectsDir, const std::string& subject, int grade);
+    static std::vector<std::vector<mne::VertexIndex>> gradeToVertices(const std::filesystem::path& subjectsDir, const std::string& subject, int grade);
 
 private:
     /**

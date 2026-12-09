@@ -459,9 +459,9 @@ void ForwardSolver::populateMetadata(Forward& fwd)
     for (int i = 0, p = 0; i < static_cast<int>(m_spaces.size()); ++i) {
         const SourceSpace& s = *m_spaces[i];
         for (int k = 0; k < s.nuse; ++k, ++p) {
-            fwd.source_rr.row(p) = s.rr.row(s.vertno(k));
+            fwd.source_rr.row(p) = s.rr.row(s.vertno[static_cast<std::size_t>(k)].value());
             if (nOri == 1) {
-                fwd.source_nn.row(p) = s.nn.row(s.vertno(k));
+                fwd.source_nn.row(p) = s.nn.row(s.vertno[static_cast<std::size_t>(k)].value());
             } else {
                 fwd.source_nn.middleRows(3 * p, 3) = Matrix3f::Identity();
             }

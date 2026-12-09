@@ -466,11 +466,11 @@ Forward Forward::cluster_forward_solution(const FreeSurferAnnotationSet& p_Annot
         VectorXi label_ids = t_CurrentColorTable.getLabelIds();
 
         // Get label ids for every vertex
-        VectorXi vertno_labeled = VectorXi::Zero(this->src[h].vertno.rows());
+        VectorXi vertno_labeled = VectorXi::Zero(std::ssize(this->src[h].vertno));
 
         //ToDo make this more universal -> using Label instead of annotations - obsolete when using Labels
         for (std::int32_t i = 0; i < vertno_labeled.rows(); ++i)
-            vertno_labeled[i] = p_AnnotationSet[h].getLabelIds()[this->src[h].vertno[i]];
+            vertno_labeled[i] = p_AnnotationSet[h].getLabelIds()[this->src[h].vertno[static_cast<std::size_t>(i)].value()];
 
         std::vector<RegionData> regionDataIn;
 
@@ -601,14 +601,15 @@ Forward Forward::cluster_forward_solution(const FreeSurferAnnotationSet& p_Annot
                 clusterSource_rr.conservativeResize(nClusterIdcs, 3);
                 clusterDistance.conservativeResize(nClusterIdcs);
 
-                VectorXi clusterVertnos = VectorXi::Zero(clusterIdcs.size());
-                for (std::int32_t k = 0; k < clusterVertnos.size(); ++k)
-                    clusterVertnos(k) = this->src[h].vertno[clusterIdcs(k)];
+                std::vector<VertexIndex> clusterVertnos;
+                clusterVertnos.reserve(static_cast<std::size_t>(clusterIdcs.size()));
+                for (std::int32_t k = 0; k < clusterIdcs.size(); ++k)
+                    clusterVertnos.push_back(this->src[h].vertno[static_cast<std::size_t>(clusterIdcs(k))]);
 
-                p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterVertnos.push_back(clusterVertnos);
+                p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterVertnos.push_back(std::move(clusterVertnos));
                 p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterSource_rr.push_back(clusterSource_rr);
                 p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterDistances.push_back(clusterDistance);
-                p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterLabelIds.push_back(label_ids[itOut->iLabelIdxOut]);
+                p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterLabelIds.emplace_back(label_ids[itOut->iLabelIdxOut]);
                 p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterLabelNames.push_back(t_CurrentColorTable.getNames()[itOut->iLabelIdxOut]);
             }
 
@@ -640,10 +641,11 @@ Forward Forward::cluster_forward_solution(const FreeSurferAnnotationSet& p_Annot
                     // Take the closest coordinates
                     std::int32_t sel_idx = itIn->idcs[j_min];
 
-                    p_fwdOut.src.hemisphereAt(h)->cluster_info.centroidVertno.push_back(this->src[h].vertno[sel_idx]);
-                    p_fwdOut.src.hemisphereAt(h)->cluster_info.centroidSource_rr.push_back(this->src[h].rr.row(this->src[h].vertno[sel_idx]));
-                    // Option 2 label ID
-                    p_fwdOut.src[h].vertno[count] = p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterLabelIds[count];
+                    const VertexIndex centroid = this->src[h].vertno[static_cast<std::size_t>(sel_idx)];
+                    p_fwdOut.src.hemisphereAt(h)->cluster_info.centroidVertno.push_back(centroid);
+                    p_fwdOut.src.hemisphereAt(h)->cluster_info.centroidSource_rr.push_back(this->src[h].rr.row(centroid.value()));
+                    // The cluster's source stands on its centroid; the label id of the cluster is in clusterLabelIds
+                    p_fwdOut.src[h].vertno[static_cast<std::size_t>(count)] = centroid;
 
                     ++count;
                 }
@@ -655,7 +657,7 @@ Forward Forward::cluster_forward_solution(const FreeSurferAnnotationSet& p_Annot
         //
         // Assemble new hemisphere information
         //
-        p_fwdOut.src[h].vertno.conservativeResize(count);
+        p_fwdOut.src[h].vertno.resize(static_cast<std::size_t>(count));
         p_fwdOut.src[h].nuse = count;
         // Patches belong to the original sources; a cluster's normal is that of its centroid
         p_fwdOut.src.hemisphereAt(h)->patch_inds = VectorXi();
@@ -675,14 +677,17 @@ Forward Forward::cluster_forward_solution(const FreeSurferAnnotationSet& p_Annot
     else
         p_D = MatrixXd::Zero(this->sol.data.cols(), totalNumOfClust * 3);
 
-    std::vector<VectorXi> t_vertnos = this->src.get_vertno();
+    std::vector<VectorXi> t_vertnos;
+    for (const std::vector<VertexIndex>& vertices : this->src.get_vertno()) {
+        t_vertnos.push_back(index_values<VectorXi>(vertices));
+    }
 
     std::int32_t currentCluster = 0;
     for (std::int32_t h = 0; h < 2; ++h) {
-        int hemiOffset = h == 0 ? 0 : t_vertnos[0].size();
+        int hemiOffset = h == 0 ? 0 : static_cast<int>(t_vertnos[0].size());
         for (std::int32_t i = 0; i < std::ssize(p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterVertnos); ++i) {
             VectorXi idx_sel;
-            Linalg::intersect(t_vertnos[h], p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterVertnos[i], idx_sel);
+            Linalg::intersect(t_vertnos[h], index_values<VectorXi>(p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterVertnos[i]), idx_sel);
 
             idx_sel.array() += hemiOffset;
 
@@ -992,12 +997,12 @@ Forward Forward::pick_regions(const std::vector<Label>& p_qListLabels) const
 
     std::int32_t iSize = 0;
     for (const auto& label : p_qListLabels) {
-        VectorXi currentSelection;
+        std::vector<SourceIndex> currentSelection;
         this->src.label_src_vertno_sel(label, currentSelection);
 
-        selVertices.conservativeResize(iSize + currentSelection.size());
-        selVertices.block(iSize, 0, currentSelection.size(), 1) = currentSelection;
-        iSize = selVertices.size();
+        selVertices.conservativeResize(iSize + std::ssize(currentSelection));
+        selVertices.segment(iSize, std::ssize(currentSelection)) = index_values<VectorXi>(currentSelection);
+        iSize = static_cast<std::int32_t>(selVertices.size());
     }
 
     Linalg::sort(selVertices, false);
@@ -1308,7 +1313,7 @@ Expected<Forward> Forward::read(const std::filesystem::path& path, const ReadOpt
         fwd.source_nn = MatrixXf::Zero(fwd.nsource, 3);
         for (std::int32_t k = 0; k < spaces.size(); ++k) {
             for (std::int32_t q = 0; q < spaces[k].nuse; ++q) {
-                fwd.source_rr.row(nuse + q) = spaces[k].rr.row(spaces[k].vertno(q));
+                fwd.source_rr.row(nuse + q) = spaces[k].rr.row(spaces[k].vertno[static_cast<std::size_t>(q)].value());
                 if (patchNormals) {
                     auto* hemi = spaces.hemisphereAt(k);
                     RowVector3f nn = RowVector3f::Zero();
@@ -1316,7 +1321,7 @@ Expected<Forward> Forward::read(const std::filesystem::path& path, const ReadOpt
                         nn += spaces[k].nn.row(v);
                     fwd.source_nn.row(nuse + q) = nn.normalized();
                 } else {
-                    fwd.source_nn.row(nuse + q) = spaces[k].nn.row(spaces[k].vertno(q));
+                    fwd.source_nn.row(nuse + q) = spaces[k].nn.row(spaces[k].vertno[static_cast<std::size_t>(q)].value());
                 }
             }
             nuse += spaces[k].nuse;
@@ -1353,7 +1358,7 @@ Expected<Forward> Forward::read(const std::filesystem::path& path, const ReadOpt
         fwd.source_rr = MatrixXf::Zero(fwd.nsource, 3);
         for (std::int32_t k = 0; k < spaces.size(); ++k) {
             for (std::int32_t q = 0; q < spaces[k].nuse; ++q)
-                fwd.source_rr.block(q + nuse, 0, 1, 3) = spaces[k].rr.block(spaces[k].vertno(q), 0, 1, 3);
+                fwd.source_rr.block(q + nuse, 0, 1, 3) = spaces[k].rr.block(spaces[k].vertno[static_cast<std::size_t>(q)].value(), 0, 1, 3);
 
             nuse += spaces[k].nuse;
         }
@@ -1517,10 +1522,9 @@ void Forward::convert_to_surf_ori()
     this->source_rr = MatrixXf::Zero(this->nsource, 3);
     this->source_nn = MatrixXf::Zero(this->nsource * 3, 3);
 
-    // A clustered source sits at its centroid; its vertno holds the label id
+    // The vertex of a source; that of a clustered source is the centroid of its cluster
     const auto vertexOf = [this](std::int32_t k, std::int32_t q) {
-        auto* hemi = src.hemisphereAt(k);
-        return hemi && hemi->isClustered() ? hemi->cluster_info.centroidVertno[q] : src[k].vertno(q);
+        return src[k].vertno[static_cast<std::size_t>(q)].value();
     };
 
     for (std::int32_t k = 0; k < src.size(); ++k) {
@@ -1625,51 +1629,34 @@ MatrixX3f Forward::getSourcePositionsByLabel(const std::vector<Label>& lPickedLa
         return matSourcePositions;
     }
 
-    if (isClustered()) {
-        for (int j = 0; j < this->src[0].vertno.rows(); ++j) {
-            for (int k = 0; k < std::ssize(lPickedLabels); k++) {
-                if (this->src[0].vertno(j) == lPickedLabels.at(k).label_id) {
-                    matSourceVertLeft.conservativeResize(matSourceVertLeft.rows() + 1, 3);
-                    matSourceVertLeft.row(matSourceVertLeft.rows() - 1) = tSurfSetInflated[0].rr().row(this->src.hemisphereAt(0)->cluster_info.centroidVertno.at(j)) - tSurfSetInflated[0].offset().transpose();
-                    break;
+    // A source inside a picked label of its hemisphere: for a clustered forward solution a cluster of the label,
+    // drawn at its centroid, else a source whose vertex is in the label
+    const auto positionsOf = [&](int h) {
+        MatrixX3f positions(0, 3);
+        const SourceSpaceHemisphere* hemi = this->src.hemisphereAt(h);
+        if (!hemi) {
+            return positions;
+        }
+        for (std::size_t j = 0; j < hemi->vertno.size(); ++j) {
+            const VertexIndex vertex = hemi->vertno[j];
+            const bool inside = std::ranges::any_of(lPickedLabels, [&](const Label& label) {
+                if (label.hemi != h) {
+                    return false;
                 }
+                if (hemi->isClustered()) {
+                    return j < hemi->cluster_info.clusterLabelIds.size() && hemi->cluster_info.clusterLabelIds[j] == LabelId(label.label_id);
+                }
+                return (label.vertices.array() == vertex.value()).any();
+            });
+            if (inside) {
+                positions.conservativeResize(positions.rows() + 1, 3);
+                positions.row(positions.rows() - 1) = tSurfSetInflated[h].rr().row(vertex.value()) - tSurfSetInflated[h].offset().transpose();
             }
         }
-
-        for (int j = 0; j < this->src[1].vertno.rows(); ++j) {
-            for (int k = 0; k < std::ssize(lPickedLabels); k++) {
-                if (this->src[1].vertno(j) == lPickedLabels.at(k).label_id) {
-                    matSourceVertRight.conservativeResize(matSourceVertRight.rows() + 1, 3);
-                    matSourceVertRight.row(matSourceVertRight.rows() - 1) = tSurfSetInflated[1].rr().row(this->src.hemisphereAt(1)->cluster_info.centroidVertno.at(j)) - tSurfSetInflated[1].offset().transpose();
-                    break;
-                }
-            }
-        }
-    } else {
-        for (int j = 0; j < this->src[0].vertno.rows(); ++j) {
-            for (int k = 0; k < std::ssize(lPickedLabels); k++) {
-                for (int l = 0; l < lPickedLabels.at(k).vertices.rows(); l++) {
-                    if (this->src[0].vertno(j) == lPickedLabels.at(k).vertices(l) && lPickedLabels.at(k).hemi == 0) {
-                        matSourceVertLeft.conservativeResize(matSourceVertLeft.rows() + 1, 3);
-                        matSourceVertLeft.row(matSourceVertLeft.rows() - 1) = tSurfSetInflated[0].rr().row(this->src[0].vertno(j)) - tSurfSetInflated[0].offset().transpose();
-                        break;
-                    }
-                }
-            }
-        }
-
-        for (int j = 0; j < this->src[1].vertno.rows(); ++j) {
-            for (int k = 0; k < std::ssize(lPickedLabels); k++) {
-                for (int l = 0; l < lPickedLabels.at(k).vertices.rows(); l++) {
-                    if (this->src[1].vertno(j) == lPickedLabels.at(k).vertices(l) && lPickedLabels.at(k).hemi == 1) {
-                        matSourceVertRight.conservativeResize(matSourceVertRight.rows() + 1, 3);
-                        matSourceVertRight.row(matSourceVertRight.rows() - 1) = tSurfSetInflated[1].rr().row(this->src[1].vertno(j)) - tSurfSetInflated[1].offset().transpose();
-                        break;
-                    }
-                }
-            }
-        }
-    }
+        return positions;
+    };
+    matSourceVertLeft = positionsOf(0);
+    matSourceVertRight = positionsOf(1);
 
     matSourcePositions.resize(matSourceVertLeft.rows() + matSourceVertRight.rows(), 3);
     matSourcePositions << matSourceVertLeft, matSourceVertRight;

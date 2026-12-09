@@ -904,7 +904,7 @@ SourceSpace::SourceSpace(int np)
         rr = PointsT::Zero(np, 3);
         nn = NormalsT::Zero(np, 3);
         inuse = VectorXi::Zero(np);
-        vertno = VectorXi::Zero(np);
+        vertno.assign(static_cast<std::size_t>(np), VertexIndex(0));
     }
     nuse = 0;
     ntri = 0;
@@ -1025,7 +1025,7 @@ void SourceSpace::update_inuse(Eigen::VectorXi new_inuse)
  * Update the active vertices
  */
 {
-    int k, p, nuse_count;
+    int k, nuse_count;
 
     inuse = std::move(new_inuse);
 
@@ -1034,14 +1034,11 @@ void SourceSpace::update_inuse(Eigen::VectorXi new_inuse)
             nuse_count++;
 
     nuse = nuse_count;
-    if (nuse > 0) {
-        vertno.conservativeResize(nuse);
-        for (k = 0, p = 0; k < np; k++)
-            if (inuse[k])
-                vertno[p++] = k;
-    } else {
-        vertno.resize(0);
-    }
+    vertno.clear();
+    vertno.reserve(static_cast<std::size_t>(nuse));
+    for (k = 0; k < np; k++)
+        if (inuse[k])
+            vertno.emplace_back(k);
     return;
 }
 
@@ -1107,7 +1104,7 @@ int SourceSpace::add_patch_stats()
                 mne::Log::critical("{} No vertices belong to the patch of vertex {}", mne::placement_issue_tag(mne::PlacementIssue::EmptyCluster), nearest_data[p - 1].nearest);
                 return FAIL;
             }
-            if (q < nuse && vertno[q] == nearest_data[p - 1].nearest) { /* Some source space points may have been omitted since
+            if (q < nuse && vertno[q] == VertexIndex(nearest_data[p - 1].nearest)) { /* Some source space points may have been omitted since
                                * the patch information was computed */
                 pinfo[q] = SourcePatch();
                 pinfo[q]->vert = nearest_data[p - 1].nearest;
@@ -1129,7 +1126,7 @@ int SourceSpace::add_patch_stats()
         mne::Log::critical("{} No vertices belong to the patch of vertex {}", mne::placement_issue_tag(mne::PlacementIssue::EmptyCluster), nearest_data[p - 1].nearest);
         return FAIL;
     }
-    if (q < nuse && vertno[q] == nearest_data[p - 1].nearest) {
+    if (q < nuse && vertno[q] == VertexIndex(nearest_data[p - 1].nearest)) {
         pinfo[q] = SourcePatch();
         pinfo[q]->vert = nearest_data[p - 1].nearest;
         this_patch = nearest_data + p - nave;
@@ -1153,20 +1150,17 @@ int SourceSpace::add_patch_stats()
 
 void SourceSpace::rearrange_source_space()
 {
-    int k, p;
+    int k;
 
     for (k = 0, nuse = 0; k < np; k++)
         if (inuse[k])
             nuse++;
 
-    if (nuse == 0) {
-        vertno.resize(0);
-    } else {
-        vertno.conservativeResize(nuse);
-        for (k = 0, p = 0; k < np; k++)
-            if (inuse[k])
-                vertno[p++] = k;
-    }
+    vertno.clear();
+    vertno.reserve(static_cast<std::size_t>(nuse));
+    for (k = 0; k < np; k++)
+        if (inuse[k])
+            vertno.emplace_back(k);
     if (!nearest.empty())
         add_patch_stats();
     return;
@@ -1185,7 +1179,7 @@ std::unique_ptr<SourceSpace> SourceSpace::create_source_space(int np)
         res->rr = PointsT::Zero(np, 3);
         res->nn = NormalsT::Zero(np, 3);
         res->inuse = VectorXi::Zero(np);
-        res->vertno = VectorXi::Zero(np);
+        res->vertno.assign(static_cast<std::size_t>(np), VertexIndex(0));
     }
     res->nuse = 0;
     res->ntri = 0;
@@ -1282,7 +1276,7 @@ std::unique_ptr<SourceSpace> SourceSpace::load_surface_geom(const std::filesyste
         s->add_triangle_data();
     s->nuse = s->np;
     s->inuse = Eigen::VectorXi::Ones(s->np);
-    s->vertno = Eigen::VectorXi::LinSpaced(s->np, 0, s->np - 1);
+    s->vertno = index_range<VertexIndex>(s->np);
     s->mgh_tags = std::move(tags);
     s->vol_geom = get_volume_geom_from_tag(s->mgh_tags);
 
@@ -1368,7 +1362,7 @@ std::unique_ptr<SourceSpace> SourceSpace::make_volume_source_space(const MeshSur
     sp->neighbor_vert.resize(sp->np);
     for (k = 0; k < sp->np; k++) {
         sp->inuse[k] = 1;
-        sp->vertno[k] = k;
+        sp->vertno[static_cast<std::size_t>(k)] = VertexIndex(k);
         sp->nn(k, 0) = sp->nn(k, 1) = 0.0; /* Source orientation is immaterial */
         sp->nn(k, 2) = 1.0;
         sp->neighbor_vert[k] = Eigen::VectorXi::Constant(NNEIGHBORS, -1);
@@ -1486,11 +1480,12 @@ std::unique_ptr<SourceSpace> SourceSpace::make_volume_source_space(const MeshSur
     mne::Log::info("{} sources remaining after excluding the sources outside the surface and less than {:6.1f} mm inside.\n", sp->nuse, 1000 * mindist);
     // vertno must list only the used points (MNE-C leaves it covering the full grid).
     {
-        Eigen::VectorXi used(sp->nuse);
-        for (k = 0, c = 0; k < sp->np; k++)
+        std::vector<VertexIndex> used;
+        used.reserve(static_cast<std::size_t>(sp->nuse));
+        for (k = 0; k < sp->np; k++)
             if (sp->inuse[k])
-                used[c++] = k;
-        sp->vertno = used;
+                used.emplace_back(k);
+        sp->vertno = std::move(used);
     }
     /*
        * Omit unused vertices from the neighborhoods
@@ -1813,7 +1808,7 @@ int SourceSpace::read_source_spaces(const std::filesystem::path& name, std::vect
                     */
                 new_space->nuse = new_space->np;
                 new_space->inuse = Eigen::VectorXi::Ones(new_space->nuse);
-                new_space->vertno = Eigen::VectorXi::LinSpaced(new_space->nuse, 0, new_space->nuse - 1);
+                new_space->vertno = index_range<VertexIndex>(new_space->nuse);
             } else {
                 /*
                     * None in use
@@ -1821,7 +1816,7 @@ int SourceSpace::read_source_spaces(const std::filesystem::path& name, std::vect
                     */
                 new_space->nuse = 0;
                 new_space->inuse = Eigen::VectorXi::Zero(new_space->np);
-                new_space->vertno.resize(0);
+                new_space->vertno.clear();
             }
         } else {
             new_space->nuse = *t_pTag->to_int();
@@ -1834,14 +1829,11 @@ int SourceSpace::read_source_spaces(const std::filesystem::path& name, std::vect
                 Eigen::Map<const Eigen::VectorXi> inuseMap(t_pTag->to_int(), new_space->np);
                 new_space->inuse = inuseMap;
             }
-            if (new_space->nuse > 0) {
-                new_space->vertno = Eigen::VectorXi::Zero(new_space->nuse);
-                for (k = 0, p = 0; k < new_space->np; k++) {
-                    if (new_space->inuse[k])
-                        new_space->vertno[p++] = k;
-                }
-            } else {
-                new_space->vertno.resize(0);
+            new_space->vertno.clear();
+            new_space->vertno.reserve(static_cast<std::size_t>(std::max(new_space->nuse, 0)));
+            for (k = 0; k < new_space->np; k++) {
+                if (new_space->inuse[k])
+                    new_space->vertno.emplace_back(k);
             }
             /*
                 * Selection triangulation
@@ -2386,9 +2378,9 @@ static Eigen::MatrixX3f generateIcoVertices(int grade)
 
 //=============================================================================================================
 
-std::vector<Eigen::VectorXi> SourceSpace::gradeToVertices(const std::filesystem::path& subjectsDir, const std::string& subject, int grade)
+std::vector<std::vector<VertexIndex>> SourceSpace::gradeToVertices(const std::filesystem::path& subjectsDir, const std::string& subject, int grade)
 {
-    std::vector<Eigen::VectorXi> vertices;
+    std::vector<std::vector<VertexIndex>> vertices;
     const int nIco = 10 * (1 << (2 * grade)) + 2;
     for (const char* hemi : {"lh", "rh"}) {
         const std::filesystem::path path = subjectsDir / mne::path_from_utf8(subject) / "surf" / (std::string(hemi) + ".sphere.reg");
@@ -2456,11 +2448,11 @@ SourceSpaceHemisphere SourceSpace::icoDownsample(const SourceSpaceHemisphere& he
 
     // Recount nuse and rebuild vertno
     result.nuse = result.inuse.sum();
-    result.vertno.resize(result.nuse);
-    int k = 0;
+    result.vertno.clear();
+    result.vertno.reserve(static_cast<std::size_t>(result.nuse));
     for (int i = 0; i < result.np; ++i) {
         if (result.inuse[i])
-            result.vertno[k++] = i;
+            result.vertno.emplace_back(i);
     }
 
     return result;

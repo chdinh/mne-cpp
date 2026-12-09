@@ -71,12 +71,12 @@ bool ForwardClusterInfo::write(const std::filesystem::path& p_sFileName) const
 
     for (std::size_t i = 0; i < clusterLabelIds.size(); ++i) {
         out << "\nLabel : " << clusterLabelNames[i] << "\n";
-        out << "Label ID : " << clusterLabelIds[i] << "\n";
-        out << "Centroid Vertno : " << centroidVertno[i] << "\n";
+        out << "Label ID : " << clusterLabelIds[i].value() << "\n";
+        out << "Centroid Vertno : " << centroidVertno[i].value() << "\n";
         out << "Centroid rr : " << centroidSource_rr[i](0) << ", " << centroidSource_rr[i](1) << ", " << centroidSource_rr[i](2) << "\n";
         out << "Vertnos :\n";
-        for (const int vertno : clusterVertnos[i])
-            out << vertno << ", ";
+        for (const mne::VertexIndex vertex : clusterVertnos[i])
+            out << vertex.value() << ", ";
         out << "\nDistances :\n";
         for (const double distance : clusterDistances[i])
             out << distance << ", ";
@@ -94,7 +94,7 @@ bool ForwardClusterInfo::write(const std::filesystem::path& p_sFileName) const
     std::filesystem::path centroidsPath = p_sFileName;
     centroidsPath.replace_filename("centroids_" + p_sFileName.filename().string());
     std::ofstream centroids(centroidsPath, std::ios::binary);
-    for (const std::int32_t vertno : centroidVertno)
-        centroids << vertno << ", ";
+    for (const mne::VertexIndex vertex : centroidVertno)
+        centroids << vertex.value() << ", ";
     return static_cast<bool>(centroids.flush());
 }

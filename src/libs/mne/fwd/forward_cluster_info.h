@@ -28,6 +28,7 @@
 //=============================================================================================================
 
 #include "fwd_global.h"
+#include <mne/base/strong_index.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -113,13 +114,13 @@ public:
     friend bool operator==(const ForwardClusterInfo& a, const ForwardClusterInfo& b);
 
 public:
-    std::vector<std::string> clusterLabelNames;     /**< Label name of the cluster. Entries can be non unique, since some Label consist of more than one cluster.*/
-    std::vector<std::int32_t> clusterLabelIds;      /**< Id (Label/ROI id) of the cluster. Entries can be non unique, since some Label/ROI consist of more than one cluster.*/
-    std::vector<std::int32_t> centroidVertno;       /**< Id (Label/ROI id) of the centroid. */
-    std::vector<Eigen::Vector3f> centroidSource_rr; /**< Centroid location. */
-    std::vector<Eigen::VectorXi> clusterVertnos;    /**< Vertnos which belong to corresponding cluster. */
-    std::vector<Eigen::MatrixX3f> clusterSource_rr; /**< Cluster source locations. */
-    std::vector<Eigen::VectorXd> clusterDistances;  /**< Distances to clusters centroid. */
+    std::vector<std::string> clusterLabelNames;                /**< Label name of the cluster. Entries can be non unique, since some Label consist of more than one cluster.*/
+    std::vector<mne::LabelId> clusterLabelIds;                 /**< Id of the label (ROI) of each cluster; not unique, a label can hold several clusters. */
+    std::vector<mne::VertexIndex> centroidVertno;              /**< Vertex of the centroid of each cluster, the vertno of its source. */
+    std::vector<Eigen::Vector3f> centroidSource_rr;            /**< Centroid location. */
+    std::vector<std::vector<mne::VertexIndex>> clusterVertnos; /**< Vertices of each cluster. */
+    std::vector<Eigen::MatrixX3f> clusterSource_rr;            /**< Cluster source locations. */
+    std::vector<Eigen::VectorXd> clusterDistances;             /**< Distances to clusters centroid. */
 };
 
 //=============================================================================================================
@@ -152,13 +153,7 @@ inline bool operator==(const ForwardClusterInfo& a, const ForwardClusterInfo& b)
         return false;
     }
 
-    if (a.clusterVertnos.size() == b.clusterVertnos.size()) {
-        for (int i = 0; i < std::ssize(a.clusterVertnos); ++i) {
-            if (!a.clusterVertnos.at(i).isApprox(b.clusterVertnos.at(i))) {
-                return false;
-            }
-        }
-    } else {
+    if (a.clusterVertnos != b.clusterVertnos) {
         return false;
     }
 

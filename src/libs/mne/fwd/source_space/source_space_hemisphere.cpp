@@ -370,9 +370,9 @@ bool SourceSpaceHemisphere::compute_patch_info()
     for (int i = 0; i < static_cast<int>(t_vlasti.size()); ++i)
         patch_verts[i] = nearest_sorted[t_vlasti[i]];
 
-    patch_inds.resize(vertno.size());
-    for (int i = 0; i < vertno.size(); ++i) {
-        const int* ptr = std::find(patch_verts.data(), patch_verts.data() + patch_verts.size(), vertno[i]);
+    patch_inds.resize(std::ssize(vertno));
+    for (Eigen::Index i = 0; i < std::ssize(vertno); ++i) {
+        const int* ptr = std::find(patch_verts.data(), patch_verts.data() + patch_verts.size(), vertno[static_cast<std::size_t>(i)].value());
         patch_inds[i] = static_cast<int>(ptr - patch_verts.data());
     }
 
@@ -426,19 +426,13 @@ bool SourceSpaceHemisphere::add_geometry_info()
 
 //=============================================================================================================
 
-Expected<int> SourceSpaceHemisphere::sourceVertex(Eigen::Index source) const
+Expected<VertexIndex> SourceSpaceHemisphere::sourceVertex(SourceIndex source) const
 {
-    if (source < 0 || source >= vertno.size()) {
+    if (source.value() < 0 || source.value() >= std::ssize(vertno)) {
         return fail(ErrorCode::InvalidArgument, "source {} of a hemisphere with {} sources", source, vertno.size());
     }
-    int vertex = vertno(source);
-    if (isClustered()) {
-        if (std::ssize(cluster_info.centroidVertno) != vertno.size()) {
-            return fail(ErrorCode::InvalidArgument, "{} cluster centroids for {} sources", cluster_info.centroidVertno.size(), vertno.size());
-        }
-        vertex = cluster_info.centroidVertno[static_cast<std::size_t>(source)];
-    }
-    if (vertex < 0 || vertex >= np) {
+    const VertexIndex vertex = vertno[static_cast<std::size_t>(source.value())];
+    if (vertex.value() < 0 || vertex.value() >= np) {
         return fail(ErrorCode::InvalidArgument, "vertex {} of source {} is not on the surface of {} vertices", vertex, source, np);
     }
     return vertex;
@@ -446,26 +440,26 @@ Expected<int> SourceSpaceHemisphere::sourceVertex(Eigen::Index source) const
 
 //=============================================================================================================
 
-Expected<std::vector<Eigen::VectorXi>> SourceSpaceHemisphere::sourceVertices() const
+Expected<std::vector<std::vector<VertexIndex>>> SourceSpaceHemisphere::sourceVertices() const
 {
-    std::vector<Eigen::VectorXi> vertices;
+    std::vector<std::vector<VertexIndex>> vertices;
     if (isClustered()) {
-        if (std::ssize(cluster_info.clusterVertnos) != vertno.size()) {
+        if (std::ssize(cluster_info.clusterVertnos) != std::ssize(vertno)) {
             return fail(ErrorCode::InvalidArgument, "{} clusters for {} sources", cluster_info.clusterVertnos.size(), vertno.size());
         }
         vertices = cluster_info.clusterVertnos;
     } else {
-        vertices.reserve(static_cast<std::size_t>(vertno.size()));
-        for (const int vertex : vertno) {
-            vertices.push_back(Eigen::VectorXi::Constant(1, vertex));
+        vertices.reserve(vertno.size());
+        for (const VertexIndex vertex : vertno) {
+            vertices.push_back({vertex});
         }
     }
     for (std::size_t source = 0; source < vertices.size(); ++source) {
-        if (vertices[source].size() == 0) {
+        if (vertices[source].empty()) {
             return fail(ErrorCode::InvalidArgument, "cluster {} has no vertices", source);
         }
-        for (const int vertex : vertices[source]) {
-            if (vertex < 0 || vertex >= np) {
+        for (const VertexIndex vertex : vertices[source]) {
+            if (vertex.value() < 0 || vertex.value() >= np) {
                 return fail(ErrorCode::InvalidArgument, "vertex {} of source {} is not on the surface of {} vertices", vertex, source, np);
             }
         }
@@ -487,7 +481,7 @@ void SourceSpaceHemisphere::clear()
     nn = NormalsT::Zero(0, 3);
     nuse = -1;
     inuse = VectorXi::Zero(0);
-    vertno = VectorXi::Zero(0);
+    vertno.clear();
     nuse_tri = -1;
     dist_limit = -1;
     neighbor_tri.clear();
