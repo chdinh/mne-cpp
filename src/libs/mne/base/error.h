@@ -122,6 +122,24 @@ public:
         return checked(std::move(*this));
     }
 
+    /**
+     * Compares the value with @p other; an Expected without a value equals no value. Takes the Expected itself,
+     * so that C++20 does not find this comparison and its reversed form of the std::expected base equally good.
+     *
+     * @param[in] expected   The value or the error.
+     * @param[in] other      The value to compare with.
+     *
+     * @return Whether @p expected has a value that equals @p other.
+     *
+     * @since 3.0.0
+     */
+    template<class U>
+    friend constexpr bool operator==(const Expected& expected, const U& other)
+        requires(!std::is_base_of_v<std::expected<T, Error>, U> && std::is_convertible_v<decltype(std::declval<const T&>() == std::declval<const U&>()), bool>)
+    {
+        return expected.has_value() && static_cast<bool>(*expected == other);
+    }
+
 private:
     template<class Self>
     static decltype(auto) checked(Self&& self)
