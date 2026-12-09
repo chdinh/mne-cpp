@@ -32,6 +32,7 @@
 
 #include <optional>
 #include <print>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -83,22 +84,12 @@ int main(int argc, char* argv[])
     const SourceSpaces& srcSpaces = *read;
 
     //--- Collect in-use vertices from all hemispheres ---
-    std::vector<VectorXi> vertnoList = srcSpaces.get_vertno();
-    int totalVerts = 0;
-    for (const auto& v : vertnoList)
-        totalVerts += static_cast<int>(v.size());
+    std::vector<VertexIndex> allVertices = srcSpaces.all_vertices();
+    const auto totalVerts = static_cast<int>(allVertices.size());
 
     if (totalVerts == 0) {
         Log::critical("No in-use vertices found in source space.");
         return 1;
-    }
-
-    // Concatenate vertex numbers
-    VectorXi allVertices(totalVerts);
-    int offset = 0;
-    for (const auto& v : vertnoList) {
-        allVertices.segment(offset, v.size()) = v;
-        offset += static_cast<int>(v.size());
     }
 
     //--- Build uniform source estimate (single time point) ---
@@ -106,7 +97,7 @@ int main(int argc, char* argv[])
     float tmin = 0.0f;
     float tstep = 1.0f;
 
-    SourceEstimate stc(data, allVertices, tmin, tstep);
+    SourceEstimate stc(data, std::move(allVertices), tmin, tstep);
 
     //--- Write output ---
     if (!stc.write(path_from_utf8(parser.value("out")))) {

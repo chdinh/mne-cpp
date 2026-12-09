@@ -164,10 +164,10 @@ int main(int argc, char* argv[])
         std::vector<int> colIndices;
         int srcOffset = 0;
         for (int s = 0; s < std::ssize(fwd.src); ++s) {
-            const VectorXi& vertno = fwd.src[s].vertno;
-            for (int j = 0; j < vertno.size(); ++j) {
+            const std::vector<VertexIndex>& vertno = fwd.src[s].vertno;
+            for (int j = 0; j < std::ssize(vertno); ++j) {
                 for (int lv = 0; lv < labelVerts.size(); ++lv) {
-                    if (vertno[j] == labelVerts[lv]) {
+                    if (vertno[static_cast<std::size_t>(j)] == VertexIndex(labelVerts[lv])) {
                         for (int c = 0; c < colsPerSource; ++c)
                             colIndices.push_back((srcOffset + j) * colsPerSource + c);
                         break;

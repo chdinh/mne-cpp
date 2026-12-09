@@ -159,7 +159,7 @@ static bool makeIcosahedron(int grade, MatrixX3f& verts)
 static int selectVerticesIco(const MatrixX3f& surfVerts,
                              const MatrixX3f& icoVerts,
                              VectorXi& inuse,
-                             VectorXi& vertno)
+                             std::vector<VertexIndex>& vertno)
 {
     const auto np = static_cast<int>(surfVerts.rows());
     const auto nico = static_cast<int>(icoVerts.rows());
@@ -189,11 +189,11 @@ static int selectVerticesIco(const MatrixX3f& surfVerts,
 
     // Collect selected vertex indices
     int nuse = inuse.sum();
-    vertno.resize(nuse);
-    int idx = 0;
+    vertno.clear();
+    vertno.reserve(static_cast<std::size_t>(nuse));
     for (int i = 0; i < np; ++i) {
         if (inuse(i)) {
-            vertno(idx++) = i;
+            vertno.emplace_back(i);
         }
     }
 
@@ -216,7 +216,7 @@ static int selectVerticesIco(const MatrixX3f& surfVerts,
 static int selectVerticesSpacing(const MatrixX3f& surfVerts,
                                  float spacing,
                                  VectorXi& inuse,
-                                 VectorXi& vertno)
+                                 std::vector<VertexIndex>& vertno)
 {
     const auto np = static_cast<int>(surfVerts.rows());
     float spacingM = spacing / 1000.0f; // mm to m
@@ -245,10 +245,7 @@ static int selectVerticesSpacing(const MatrixX3f& surfVerts,
     }
 
     const auto nuse = static_cast<int>(selected.size());
-    vertno.resize(nuse);
-    for (int i = 0; i < nuse; ++i) {
-        vertno(i) = selected[static_cast<std::size_t>(i)];
-    }
+    vertno = make_indices<VertexIndex>(selected);
 
     return nuse;
 }
@@ -265,7 +262,7 @@ static int selectVerticesSpacing(const MatrixX3f& surfVerts,
  */
 static SourceSpaceHemisphere buildHemisphere(const FreeSurferSurface& surf,
                                              const VectorXi& inuse,
-                                             const VectorXi& vertno,
+                                             const std::vector<VertexIndex>& vertno,
                                              int hemiId)
 {
     SourceSpaceHemisphere hemi;
@@ -508,16 +505,14 @@ int main(int argc, char* argv[])
 
         // Select source vertices
         VectorXi inuse;
-        VectorXi vertno;
+        std::vector<VertexIndex> vertno;
         int nuse;
 
         if (decimMethod == ALL) {
             Log::info("  Using all vertices.");
             const auto np = static_cast<int>(surf.rr().rows());
             inuse = VectorXi::Ones(np);
-            vertno.resize(np);
-            for (int i = 0; i < np; ++i)
-                vertno(i) = i;
+            vertno = index_range<VertexIndex>(np);
             nuse = np;
         } else if (decimMethod == ICO) {
             Log::info("  Decimating with icosahedron grade {}...", icoGrade);

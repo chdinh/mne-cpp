@@ -2165,7 +2165,7 @@ EngineExpected<JSONObject> ScanSession::source_space(std::string_view node) cons
         subject = space.subject;
         // The mesh of the used triangulation: the used vertices first, in the order of the estimate, then the vertices
         // its triangles reach that the forward solution left out (e.g. too close to the inner skull), so it has no holes
-        std::vector<std::int32_t> vertices(space.vertno.data(), space.vertno.data() + space.vertno.size());
+        std::vector<std::int32_t> vertices = index_values<std::vector<std::int32_t>>(space.vertno);
         std::vector<std::int32_t> index(static_cast<std::size_t>(space.rr.rows()), -1);
         for (std::size_t v = 0; v < vertices.size(); ++v) {
             index[static_cast<std::size_t>(vertices[v])] = static_cast<std::int32_t>(v);

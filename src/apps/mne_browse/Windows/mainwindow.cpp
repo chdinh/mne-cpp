@@ -530,20 +530,20 @@ int sourceEstimateSplitIndex(const mne::SourceEstimate& sourceEstimate,
 {
     if (inverseOperator.src.size() >= 2) {
         int leftSourceCount = 0;
-        if (inverseOperator.src[0].vertno.size() > 0) {
-            leftSourceCount = inverseOperator.src[0].vertno.size();
+        if (!inverseOperator.src[0].vertno.empty()) {
+            leftSourceCount = static_cast<int>(inverseOperator.src[0].vertno.size());
         } else if (inverseOperator.src[0].nuse > 0) {
             leftSourceCount = inverseOperator.src[0].nuse;
         }
 
-        if (leftSourceCount > 0 && leftSourceCount < sourceEstimate.data.rows() && leftSourceCount < sourceEstimate.vertices.size()) {
+        if (leftSourceCount > 0 && leftSourceCount < sourceEstimate.data.rows() && leftSourceCount < std::ssize(sourceEstimate.vertices)) {
             return leftSourceCount;
         }
     }
 
-    for (int index = 1; index < sourceEstimate.vertices.size(); ++index) {
-        if (sourceEstimate.vertices(index) < sourceEstimate.vertices(index - 1)) {
-            return index;
+    for (std::size_t index = 1; index < sourceEstimate.vertices.size(); ++index) {
+        if (sourceEstimate.vertices[index] < sourceEstimate.vertices[index - 1]) {
+            return static_cast<int>(index);
         }
     }
 
@@ -556,7 +556,7 @@ bool splitSourceEstimateByHemisphere(const mne::SourceEstimate& sourceEstimate,
                                      mne::SourceEstimate& rightHemisphere)
 {
     const int splitIndex = sourceEstimateSplitIndex(sourceEstimate, inverseOperator);
-    if (splitIndex <= 0 || splitIndex >= sourceEstimate.data.rows() || splitIndex >= sourceEstimate.vertices.size()) {
+    if (splitIndex <= 0 || splitIndex >= sourceEstimate.data.rows() || splitIndex >= std::ssize(sourceEstimate.vertices)) {
         return false;
     }
 
@@ -564,10 +564,10 @@ bool splitSourceEstimateByHemisphere(const mne::SourceEstimate& sourceEstimate,
     rightHemisphere = sourceEstimate;
 
     leftHemisphere.data = sourceEstimate.data.topRows(splitIndex);
-    leftHemisphere.vertices = sourceEstimate.vertices.head(splitIndex);
+    leftHemisphere.vertices.assign(sourceEstimate.vertices.begin(), sourceEstimate.vertices.begin() + splitIndex);
 
     rightHemisphere.data = sourceEstimate.data.bottomRows(sourceEstimate.data.rows() - splitIndex);
-    rightHemisphere.vertices = sourceEstimate.vertices.tail(sourceEstimate.vertices.size() - splitIndex);
+    rightHemisphere.vertices.assign(sourceEstimate.vertices.begin() + splitIndex, sourceEstimate.vertices.end());
 
     return true;
 }

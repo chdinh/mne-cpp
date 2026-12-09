@@ -268,7 +268,7 @@ static bool readBaselines(const std::string& fileName,
  */
 static bool writeLabelOutput(const Label& label,
                              const MatrixXd& stcData,
-                             const VectorXi& vertno,
+                             const std::vector<VertexIndex>& vertno,
                              int hemiOffset,
                              const VectorXd& times,
                              const std::string& outputFile,
@@ -280,9 +280,9 @@ static bool writeLabelOutput(const Label& label,
     std::vector<int> labelVertIdx; // indices into label.vertices
 
     for (int lv = 0; lv < label.vertices.size(); ++lv) {
-        int vno = label.vertices(lv);
-        for (int sv = 0; sv < vertno.size(); ++sv) {
-            if (vertno(sv) == vno) {
+        const VertexIndex vno(label.vertices(lv));
+        for (int sv = 0; sv < std::ssize(vertno); ++sv) {
+            if (vertno[static_cast<std::size_t>(sv)] == vno) {
                 srcIdx.push_back(hemiOffset + sv);
                 labelVertIdx.push_back(lv);
                 break;
@@ -376,7 +376,7 @@ static bool writeLabelOutput(const Label& label,
 static bool writeDipFile(const std::string& fileName,
                          const MatrixXd& stcData,
                          const SourceSpaces& src,
-                         const std::vector<VectorXi>& vertno,
+                         const std::vector<std::vector<VertexIndex>>& vertno,
                          int timeIdx,
                          double time_ms)
 {
@@ -392,8 +392,8 @@ static bool writeDipFile(const std::string& fileName,
     int row = 0;
     for (int h = 0; h < std::ssize(vertno) && h < std::ssize(src); ++h) {
         const auto& hemi = src[h];
-        for (int v = 0; v < vertno[h].size(); ++v, ++row) {
-            int vno = vertno[h](v);
+        for (int v = 0; v < std::ssize(vertno[h]); ++v, ++row) {
+            const int vno = vertno[h][static_cast<std::size_t>(v)].value();
             double amp = stcData(row, timeIdx);
 
             // Get vertex position and normal from the hemisphere
@@ -1015,7 +1015,7 @@ int main(int argc, char* argv[])
     }
 
     // Split source estimate into hemispheres and write
-    std::vector<VectorXi> vertno = invOp.src.get_vertno();
+    std::vector<std::vector<VertexIndex>> vertno = invOp.src.get_vertno();
 
     if (vertno.size() >= 2) {
         const int nLh = static_cast<int>(vertno[0].size());
@@ -1069,7 +1069,7 @@ int main(int argc, char* argv[])
 
                 // Determine hemisphere and write
                 // hemi: 0 = lh, 1 = rh (Label convention)
-                VectorXi hemiVertno;
+                std::vector<VertexIndex> hemiVertno;
                 int hemiOffset = 0;
                 std::string hemiName;
 
@@ -1178,7 +1178,7 @@ int main(int argc, char* argv[])
                     out << "# Source estimate at " << sci(timesVec(pickIdx) * 1000.0) << " ms\n";
                     out << "# vertex value\n";
                     for (int v = 0; v < nVert; ++v) {
-                        out << vertno[h](v) << "\t" << sci(stc.data(offset + v, pickIdx)) << "\n";
+                        out << vertno[h][static_cast<std::size_t>(v)].value() << "\t" << sci(stc.data(offset + v, pickIdx)) << "\n";
                     }
                     out.close();
                     Log::info("    {}: {} vertices -> {}", hemiName, nVert, pickFile);

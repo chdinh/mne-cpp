@@ -1194,16 +1194,16 @@ QVector<CorticalPickedVertex> CorticalSurface::pickedVertices() const
 
 int CorticalSurface::findStcRowFor(int hemi, int vertex) const
 {
-    if (m_stc.empty() || m_stc.vertices.size() == 0) {
+    if (m_stc.empty() || m_stc.vertices.empty()) {
         return -1;
     }
     // Convention used across mne-cpp / mne-python single-VectorXi stacking:
     //   rh vertex i is stored as (nLhVertices + i). When we do not know the
     //   lh vertex count, also accept a direct match (single-hemi STC).
     const int target = (hemi == 1 && m_pSurfaceLh) ? (vertex + static_cast<int>(m_pSurfaceLh->rr().rows())) : vertex;
-    for (int i = 0; i < m_stc.vertices.size(); ++i) {
-        if (m_stc.vertices[i] == target || (hemi == 1 && m_stc.vertices[i] == vertex)) {
-            return i;
+    for (std::size_t i = 0; i < m_stc.vertices.size(); ++i) {
+        if (m_stc.vertices[i] == mne::VertexIndex(target) || (hemi == 1 && m_stc.vertices[i] == mne::VertexIndex(vertex))) {
+            return static_cast<int>(i);
         }
     }
     return -1;

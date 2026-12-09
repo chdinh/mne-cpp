@@ -247,9 +247,8 @@ static int doCompute(const CommandLineParser& parser)
     }
 
     // Propagate the source space and timing
-    const std::vector<VectorXi> vertno = fwd.src.get_vertno();
-    VectorXi vertices(nSources);
-    vertices << vertno[0], vertno[1];
+    const std::vector<std::vector<VertexIndex>> vertno = fwd.src.get_vertno();
+    const std::vector<VertexIndex> vertices = fwd.src.all_vertices();
     for (SourceEstimate* stc : {&result.stcDspm, &result.stcCmne}) {
         stc->vertices = vertices;
         stc->nVerticesLh = static_cast<int>(vertno[0].size());

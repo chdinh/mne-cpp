@@ -47,6 +47,7 @@
 #include <print>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -243,22 +244,24 @@ static SourceEstimate processLabel(const std::string& labelFile,
     }
 
     // Restrict to label vertices
-    VectorXi labelIndices = stc.indices_by_label(std::span(&label, 1), false);
+    const std::vector<SourceIndex> labelIndices = stc.indices_by_label(std::span(&label, 1));
 
-    if (labelIndices.size() == 0) {
+    if (labelIndices.empty()) {
         Log::warning("No source vertices found in label: {}", labelFile);
         return SourceEstimate();
     }
 
     // Extract label-restricted data
-    MatrixXd labelData(labelIndices.size(), stc.data.cols());
-    VectorXi labelVertices(labelIndices.size());
-    for (int i = 0; i < labelIndices.size(); ++i) {
-        labelData.row(i) = stc.data.row(labelIndices(i));
-        labelVertices(i) = stc.vertices(labelIndices(i));
+    MatrixXd labelData(std::ssize(labelIndices), stc.data.cols());
+    std::vector<VertexIndex> labelVertices;
+    labelVertices.reserve(labelIndices.size());
+    for (int i = 0; i < std::ssize(labelIndices); ++i) {
+        const SourceIndex source = labelIndices[static_cast<std::size_t>(i)];
+        labelData.row(i) = stc.data.row(source.value());
+        labelVertices.push_back(stc.vertices[static_cast<std::size_t>(source.value())]);
     }
 
-    return SourceEstimate(labelData, labelVertices, stc.tmin, stc.tstep);
+    return SourceEstimate(labelData, std::move(labelVertices), stc.tmin, stc.tstep);
 }
 
 //=============================================================================================================
@@ -295,7 +298,8 @@ static SourceEstimate processLabelDir(const std::string& labelDir,
 
     // For each label, compute the average source waveform
     MatrixXd avgData(std::ssize(labelFiles), fullStc.data.cols());
-    VectorXi avgVertices(std::ssize(labelFiles));
+    std::vector<VertexIndex> avgVertices;
+    avgVertices.reserve(labelFiles.size());
     avgData.setZero();
 
     int validLabels = 0;
@@ -314,24 +318,24 @@ static SourceEstimate processLabelDir(const std::string& labelDir,
         label.hemi = hemi;
 
         // Find label vertices in the source estimate
-        VectorXi labelIndices = fullStc.indices_by_label(std::span(&label, 1), false);
+        const std::vector<SourceIndex> labelIndices = fullStc.indices_by_label(std::span(&label, 1));
 
-        if (labelIndices.size() == 0) {
+        if (labelIndices.empty()) {
             Log::warning("  No source vertices found in label: {}", labelFiles[i]);
             continue;
         }
 
         // Compute average of source waveforms across label vertices
         RowVectorXd avg = RowVectorXd::Zero(fullStc.data.cols());
-        for (int j = 0; j < labelIndices.size(); ++j) {
-            avg += fullStc.data.row(labelIndices(j));
+        for (const SourceIndex source : labelIndices) {
+            avg += fullStc.data.row(source.value());
         }
         avg /= static_cast<double>(labelIndices.size());
 
         avgData.row(validLabels) = avg;
 
         // Use vertex closest to center of mass
-        avgVertices(validLabels) = fullStc.vertices(labelIndices(0));
+        avgVertices.push_back(fullStc.vertices[static_cast<std::size_t>(labelIndices.front().value())]);
 
         labelNames.push_back(fileNameOf(labelFiles[i]));
 
@@ -347,9 +351,8 @@ static SourceEstimate processLabelDir(const std::string& labelDir,
 
     // Trim to actual number of valid labels
     avgData.conservativeResize(validLabels, avgData.cols());
-    avgVertices.conservativeResize(validLabels);
 
-    return SourceEstimate(avgData, avgVertices, fullStc.tmin, fullStc.tstep);
+    return SourceEstimate(avgData, std::move(avgVertices), fullStc.tmin, fullStc.tstep);
 }
 
 //=============================================================================================================
@@ -686,7 +689,7 @@ int main(int argc, char* argv[])
                 // Write left hemisphere STC
                 if (nSrcLh > 0) {
                     SourceEstimate stcLh(stc.data.topRows(nSrcLh),
-                                         stc.vertices.head(nSrcLh),
+                                         std::vector<VertexIndex>(stc.vertices.begin(), stc.vertices.begin() + nSrcLh),
                                          stc.tmin, stc.tstep);
 
                     const std::string stcOutLh = stcOut + "-lh.stc";
@@ -700,7 +703,7 @@ int main(int argc, char* argv[])
                 // Write right hemisphere STC
                 if (nSrcRh > 0) {
                     SourceEstimate stcRh(stc.data.bottomRows(nSrcRh),
-                                         stc.vertices.tail(nSrcRh),
+                                         std::vector<VertexIndex>(stc.vertices.end() - nSrcRh, stc.vertices.end()),
                                          stc.tmin, stc.tstep);
 
                     const std::string stcOutRh = stcOut + "-rh.stc";

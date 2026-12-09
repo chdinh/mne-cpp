@@ -126,7 +126,7 @@ int main(int argc, char* argv[])
         }
         for (Index v = 0; v < stc.data.rows(); ++v) {
             for (Index t = 0; t < stc.data.cols(); ++t) {
-                ascFile << std::format("{} {} {:g}\n", stc.vertices(v), t, stc.data(v, t));
+                ascFile << std::format("{} {} {:g}\n", stc.vertices[static_cast<std::size_t>(v)], t, stc.data(v, t));
             }
         }
         ascFile.close();

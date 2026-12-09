@@ -114,7 +114,7 @@ static bool readStcFile(const std::string& filename, MatrixXd& data, VectorXi& v
     const SourceEstimate& stc = *read;
 
     data = stc.data;
-    vertices = stc.vertices;
+    vertices = index_values<VectorXi>(stc.vertices);
     tmin = stc.tmin;
     tstep = stc.tstep;
     return true;

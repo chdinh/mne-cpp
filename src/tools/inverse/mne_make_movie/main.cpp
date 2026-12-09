@@ -353,11 +353,12 @@ int main(int argc, char* argv[])
         }
 
         // The estimate lists the sources of the left hemisphere first, then those of the right one
-        const std::vector<VectorXi> vertno = invOp.src.get_vertno();
-        const Index nLh = vertno.empty() ? stc.data.rows() : vertno[0].size();
-        stcLH = SourceEstimate(stc.data.topRows(nLh), stc.vertices.head(nLh), stc.tmin, stc.tstep);
+        const std::vector<std::vector<VertexIndex>> vertno = invOp.src.get_vertno();
+        const Index nLh = vertno.empty() ? stc.data.rows() : std::ssize(vertno[0]);
+        const auto lhEnd = stc.vertices.begin() + nLh;
+        stcLH = SourceEstimate(stc.data.topRows(nLh), std::vector<VertexIndex>(stc.vertices.begin(), lhEnd), stc.tmin, stc.tstep);
         if (stc.data.rows() > nLh) {
-            stcRH = SourceEstimate(stc.data.bottomRows(stc.data.rows() - nLh), stc.vertices.tail(stc.data.rows() - nLh), stc.tmin,
+            stcRH = SourceEstimate(stc.data.bottomRows(stc.data.rows() - nLh), std::vector<VertexIndex>(lhEnd, stc.vertices.end()), stc.tmin,
                                    stc.tstep);
         }
 
@@ -413,8 +414,8 @@ int main(int argc, char* argv[])
         const SourceEstimate& labelStc = label.hemi == 1 ? stcRH : stcLH;
         const std::set<int> labelVertices(label.vertices.data(), label.vertices.data() + label.vertices.size());
         std::vector<Index> rows;
-        for (Index i = 0; i < labelStc.vertices.size(); ++i) {
-            if (labelVertices.contains(labelStc.vertices(i)))
+        for (Index i = 0; i < std::ssize(labelStc.vertices); ++i) {
+            if (labelVertices.contains(labelStc.vertices[static_cast<std::size_t>(i)].value()))
                 rows.push_back(i);
         }
         if (rows.empty()) {
@@ -483,9 +484,9 @@ int main(int argc, char* argv[])
             // Map STC data to surface vertices
             VectorXd surfValues = VectorXd::Zero(surf.rr().rows());
 
-            const VectorXi& verts = hemiStc.vertices;
-            for (int i = 0; i < verts.size(); ++i) {
-                int surfVert = verts(i);
+            const std::vector<VertexIndex>& verts = hemiStc.vertices;
+            for (int i = 0; i < std::ssize(verts); ++i) {
+                const int surfVert = verts[static_cast<std::size_t>(i)].value();
                 if (surfVert < surfValues.size() && i < hemiStc.data.rows()) {
                     surfValues(surfVert) = hemiStc.data(i, t);
                 }

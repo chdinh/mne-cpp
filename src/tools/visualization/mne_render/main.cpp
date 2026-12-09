@@ -247,7 +247,7 @@ int render_raw(const CommandLineParser& parser, const std::string& outFile, int 
  * Spreads the values of the source vertices over the surface: every step gives each vertex without a value the
  * mean of its neighbours that have one, as the smoothing steps of MNE-C.
  */
-Eigen::VectorXf spread(const FreeSurferSurface& surface, const Eigen::VectorXi& vertices, const Eigen::VectorXd& values, int steps)
+Eigen::VectorXf spread(const FreeSurferSurface& surface, const std::vector<VertexIndex>& vertices, const Eigen::VectorXd& values, int steps)
 {
     const auto count = static_cast<std::size_t>(surface.rr().rows());
     std::vector<std::vector<int>> neighbours(count);
@@ -261,10 +261,11 @@ Eigen::VectorXf spread(const FreeSurferSurface& surface, const Eigen::VectorXi& 
     }
     Eigen::VectorXf value = Eigen::VectorXf::Zero(static_cast<Eigen::Index>(count));
     std::vector<bool> known(count, false);
-    for (Eigen::Index i = 0; i < vertices.size() && i < values.size(); ++i) {
-        if (vertices[i] >= 0 && static_cast<std::size_t>(vertices[i]) < count) {
-            value[vertices[i]] = static_cast<float>(values[i]);
-            known[static_cast<std::size_t>(vertices[i])] = true;
+    for (Eigen::Index i = 0; i < std::ssize(vertices) && i < values.size(); ++i) {
+        const int vertex = vertices[static_cast<std::size_t>(i)].value();
+        if (vertex >= 0 && static_cast<std::size_t>(vertex) < count) {
+            value[vertex] = static_cast<float>(values[i]);
+            known[static_cast<std::size_t>(vertex)] = true;
         }
     }
     for (int step = 0; step < steps; ++step) {

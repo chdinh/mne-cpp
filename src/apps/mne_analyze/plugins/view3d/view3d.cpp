@@ -248,15 +248,17 @@ void View3D::updateCoregBem(QSharedPointer<mne::analyze::BemDataModel> pNewModel
 
 void View3D::updateCoregDigitizer(const DigPointSet& digSet)
 {
-    m_p3DModel->addDigitizerData(digSet.points());
-    return;
+    if (const auto added = m_p3DModel->addDigitizerData(digSet.points()); !added) {
+        mne::Log::warning("{}; the points are not drawn", added.error().what());
+    }
 }
 
 //=============================================================================================================
 void View3D::updateCoregMriFid(const DigPointSet& digSetFid)
 {
-    m_p3DModel->addDigitizerData(digSetFid.points());
-    return;
+    if (const auto added = m_p3DModel->addDigitizerData(digSetFid.points()); !added) {
+        mne::Log::warning("{}; the fiducials are not drawn", added.error().what());
+    }
 }
 
 //=============================================================================================================

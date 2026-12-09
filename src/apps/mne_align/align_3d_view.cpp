@@ -15,6 +15,7 @@
 #include "align_session.h"
 #include "qt_conversions.h"
 
+#include <mne/base/base.h>
 #include <mne/core/core.h>
 #include <mne/fwd/fwd.h>
 #include <mne/io/io.h>
@@ -375,7 +376,8 @@ void Align3DView::rebuildDigitizerLayer()
 
     for (const auto& pt : m_pPoints->points()) {
         mne::DigPoint dig;
-        dig.coord_frame = FIFFV_COORD_HEAD;
+        // The tracker points are mapped into MRI coordinates here
+        dig.coord_frame = FIFFV_COORD_MRI;
         const QVector3D pos = devToMri.map(toQt(pt.position));
         dig.r[0] = pos.x();
         dig.r[1] = pos.y();
@@ -398,7 +400,9 @@ void Align3DView::rebuildDigitizerLayer()
         fiffPts.push_back(dig);
     }
 
-    m_pBrainModel->addDigitizerData(fiffPts);
+    if (const auto added = m_pBrainModel->addDigitizerData(fiffPts); !added) {
+        mne::Log::warning("{}; the points are not drawn", added.error().what());
+    }
 }
 
 void Align3DView::rebuildStaticMarkers()
