@@ -51,8 +51,8 @@ using namespace Eigen;
 //=============================================================================================================
 
 SourceEstimate mne::simulate_stc(
-    const VectorXi& activeVertices,
-    const VectorXi& allVertices,
+    const std::vector<VertexIndex>& activeVertices,
+    const std::vector<VertexIndex>& allVertices,
     const SimulateSTCParams& params)
 {
     const int nAll = static_cast<int>(allVertices.size());
@@ -70,14 +70,14 @@ SourceEstimate mne::simulate_stc(
     for (int a = 0; a < nActive; ++a) {
         bool found = false;
         for (int v = 0; v < nAll; ++v) {
-            if (allVertices(v) == activeVertices(a)) {
+            if (allVertices[static_cast<std::size_t>(v)] == activeVertices[static_cast<std::size_t>(a)]) {
                 activeRows.push_back(v);
                 found = true;
                 break;
             }
         }
         if (!found) {
-            Log::warning("{} [simulate_stc] Active vertex {} not in allVertices.", mne::placement_issue_tag(mne::PlacementIssue::VertexNotInSourceSpace), activeVertices(a));
+            Log::warning("{} [simulate_stc] Active vertex {} not in allVertices.", mne::placement_issue_tag(mne::PlacementIssue::VertexNotInSourceSpace), activeVertices[static_cast<std::size_t>(a)]);
             return SourceEstimate();
         }
     }
@@ -107,8 +107,8 @@ SourceEstimate mne::simulate_stc(
 
 SourceEstimate mne::simulate_stc_from_waveforms(
     const MatrixXd& waveforms,
-    const VectorXi& activeVertices,
-    const VectorXi& allVertices,
+    const std::vector<VertexIndex>& activeVertices,
+    const std::vector<VertexIndex>& allVertices,
     float tmin,
     float tstep)
 {
@@ -125,7 +125,7 @@ SourceEstimate mne::simulate_stc_from_waveforms(
 
     for (int a = 0; a < nActive; ++a) {
         for (int v = 0; v < nAll; ++v) {
-            if (allVertices(v) == activeVertices(a)) {
+            if (allVertices[static_cast<std::size_t>(v)] == activeVertices[static_cast<std::size_t>(a)]) {
                 data.row(v) = waveforms.row(a);
                 break;
             }

@@ -24,12 +24,19 @@
 //=============================================================================================================
 
 #include "dsp_global.h"
+#include <mne/base/strong_index.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
 #include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <vector>
 
 //=============================================================================================================
 // FORWARD DECLARATIONS
@@ -86,8 +93,8 @@ struct DSPSHARED_EXPORT SimulateSTCParams
  * @return Simulated source estimate.
  */
 DSPSHARED_EXPORT mne::SourceEstimate simulate_stc(
-    const Eigen::VectorXi& activeVertices,
-    const Eigen::VectorXi& allVertices,
+    const std::vector<mne::VertexIndex>& activeVertices,
+    const std::vector<mne::VertexIndex>& allVertices,
     const SimulateSTCParams& params = SimulateSTCParams());
 
 //=============================================================================================================
@@ -104,8 +111,8 @@ DSPSHARED_EXPORT mne::SourceEstimate simulate_stc(
  */
 DSPSHARED_EXPORT mne::SourceEstimate simulate_stc_from_waveforms(
     const Eigen::MatrixXd& waveforms,
-    const Eigen::VectorXi& activeVertices,
-    const Eigen::VectorXi& allVertices,
+    const std::vector<mne::VertexIndex>& activeVertices,
+    const std::vector<mne::VertexIndex>& allVertices,
     float tmin = 0.0f,
     float tstep = 0.001f);
 
