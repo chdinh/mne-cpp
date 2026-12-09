@@ -36,6 +36,8 @@
 //=============================================================================================================
 
 #include "connectivity_global.h"
+#include <mne/base/error.h>
+#include <mne/core/position_set.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -210,15 +212,48 @@ public:
 
     const std::string& getWindowType() const;
 
-    void setNodePositions(const mne::Info& fiffInfo,
-                          const Eigen::RowVectorXi& picks);
+    //=========================================================================================================
+    /**
+     * Places one node per picked channel in head coordinates: an EEG electrode at its position, an MEG sensor at its
+     * coil centre moved from device to head coordinates with the info's device to head transform, any other
+     * channel at the origin.
+     *
+     * @param[in] fiffInfo   Measurement info of the channels.
+     * @param[in] picks      The channels, indices into fiffInfo.chs.
+     *
+     * @return Nothing; ErrorCode::InvalidArgument for a pick out of range, an MEG channel without a device to head
+     *         transform or a channel position in another frame (@c [placement/frame-mismatch]); the positions are
+     *         then unchanged.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] mne::Expected<void> setNodePositions(const mne::Info& fiffInfo,
+                                                       const Eigen::RowVectorXi& picks);
 
+    //=========================================================================================================
+    /**
+     * Places one node per source of a forward solution on the vertex it stands on (for a clustered forward solution
+     * the centroid of its cluster), on the surfaces of the same subject, in their (MRI) coordinates.
+     *
+     * @param[in] forwardSolution   The forward solution.
+     * @param[in] surfSet           One surface per hemisphere, e.g. the inflated ones; their offsets are taken off.
+     */
     void setNodePositions(const mne::Forward& forwardSolution,
                           const mne::FreeSurferSurfaceSet& surfSet);
 
-    void setNodePositions(const Eigen::MatrixX3f& matNodePositions);
+    //=========================================================================================================
+    /**
+     * @param[in] nodePositions   One position per node, with their coordinate frame.
+     *
+     * @since 3.0.0
+     */
+    void setNodePositions(mne::PositionSet nodePositions);
 
-    const Eigen::MatrixX3f& getNodePositions() const;
+    //=========================================================================================================
+    /**
+     * @return The node positions with their coordinate frame.
+     */
+    const mne::PositionSet& getNodePositions() const;
 
     std::vector<IntermediateTrialData>& getTrialData();
 
@@ -235,7 +270,7 @@ protected:
     int m_iNfft;                  /**< The FFT length. Also includes the negativ frequencies. Gets recalculated if the sFreq or spectrum resolution change. */
     float m_fFreqResolution;      /**< The spectrum's resolution. */
 
-    Eigen::MatrixX3f m_matNodePositions; /**< The node position in 3D space. */
+    mne::PositionSet m_nodePositions; /**< The node positions with their coordinate frame. */
 
     IntermediateSumData m_intermediateSumData;      /**< The intermediate sum data holds data calculated over all trials as a whole. */
     std::vector<IntermediateTrialData> m_trialData; /**< The trial data holds the actual and intermediate data calcualted for each trial. */

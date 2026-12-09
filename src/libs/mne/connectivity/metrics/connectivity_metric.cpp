@@ -40,10 +40,11 @@ ConnectivityMetric::ConnectivityMetric()
 
 //=============================================================================================================
 
-void ConnectivityMetric::add_nodes(ConnectivityNetwork& network, int count, const Eigen::MatrixX3f& positions)
+void ConnectivityMetric::add_nodes(ConnectivityNetwork& network, int count, const PositionSet& positions)
 {
     network.reserve(static_cast<std::size_t>(count), static_cast<std::size_t>(count) * static_cast<std::size_t>(count));
+    network.set_frame(positions.frame());
     for (int i = 0; i < count; ++i) {
-        network.add_node(i < positions.rows() ? Eigen::Vector3f(positions.row(i).transpose()) : Eigen::Vector3f::Zero());
+        network.add_node(i < positions.size() ? Eigen::Vector3f(positions.rr().row(i).transpose()) : Eigen::Vector3f::Zero());
     }
 }

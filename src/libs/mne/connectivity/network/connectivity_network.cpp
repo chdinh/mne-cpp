@@ -18,6 +18,7 @@
 //=============================================================================================================
 
 #include "connectivity_network.h"
+#include <mne/core/position_set.h>
 
 #include <mne/base/log.h>
 
@@ -54,6 +55,21 @@ void ConnectivityNetwork::reserve(std::size_t nodes, std::size_t edges)
 {
     m_nodes.reserve(nodes);
     m_edges.reserve(edges);
+}
+
+//=============================================================================================================
+
+mne::Expected<ConnectivityNetwork> ConnectivityNetwork::transformed(const mne::Transform& transform) const
+{
+    if (m_frame != transform.from) {
+        return mne::frame_mismatch("ConnectivityNetwork::transformed: network nodes", m_frame, transform.from);
+    }
+    ConnectivityNetwork moved = *this;
+    for (NetworkNode& node : moved.m_nodes) {
+        node.m_position = transform.apply_trans(node.m_position.transpose()).row(0).transpose();
+    }
+    moved.m_frame = transform.to;
+    return moved;
 }
 
 //=============================================================================================================

@@ -23,6 +23,7 @@
 //=============================================================================================================
 
 #include "../connectivity_global.h"
+#include <mne/core/position_set.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -70,9 +71,9 @@ protected:
      *
      * @param[in, out] network      The network to add the nodes to.
      * @param[in] count             Number of channels.
-     * @param[in] positions         Channel positions, one row per channel; may be empty.
+     * @param[in] positions         Channel positions, one row per channel, whose frame the network takes; may be empty.
      */
-    static void add_nodes(ConnectivityNetwork& network, int count, const Eigen::MatrixX3f& positions);
+    static void add_nodes(ConnectivityNetwork& network, int count, const mne::PositionSet& positions);
 };
 
 //=============================================================================================================

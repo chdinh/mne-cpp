@@ -37,6 +37,9 @@
 #include "../connectivity_global.h"
 #include "network_edge.h"
 #include "network_node.h"
+#include <mne/base/error.h>
+#include <mne/core/constants.h>
+#include <mne/core/transform.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -48,6 +51,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -334,6 +338,39 @@ public:
 
     //=========================================================================================================
     /**
+     * @return The coordinate frame of the node positions (FIFFV_COORD_...); FIFFV_COORD_UNKNOWN until set.
+     *
+     * @since 3.0.0
+     */
+    std::int32_t frame() const noexcept
+    {
+        return m_frame;
+    }
+
+    //=========================================================================================================
+    /**
+     * @param[in] frame   The coordinate frame of the node positions (FIFFV_COORD_...).
+     *
+     * @since 3.0.0
+     */
+    void set_frame(std::int32_t frame) noexcept
+    {
+        m_frame = frame;
+    }
+
+    //=========================================================================================================
+    /**
+     * @param[in] transform   A transform from the frame of the node positions.
+     *
+     * @return The network with its nodes moved into the transform's destination frame; frame_mismatch() if the nodes
+     *         are in another frame than the transform's source frame.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] mne::Expected<ConnectivityNetwork> transformed(const mne::Transform& transform) const;
+
+    //=========================================================================================================
+    /**
      * @return The sampling frequency of the data the network was computed from.
      */
     float sampling_frequency() const noexcept
@@ -396,11 +433,12 @@ private:
     std::pair<double, double> m_weight_range;  /**< Smallest and largest |weight|. */
     std::pair<float, float> m_frequency_range; /**< Frequency range in Hz the weights are averaged over. */
 
-    double m_threshold;       /**< Edges with |weight| >= threshold are active. */
-    float m_sfreq = 0.0f;     /**< Sampling frequency of the source data. */
-    int m_used_freq_bins = 0; /**< Number of frequency bins stored per edge. */
-    int m_fft_size = 128;     /**< FFT size (positive half spectrum). */
-    std::size_t m_active = 0; /**< Number of active edges. */
+    double m_threshold;                         /**< Edges with |weight| >= threshold are active. */
+    std::int32_t m_frame = FIFFV_COORD_UNKNOWN; /**< Coordinate frame of the node positions. */
+    float m_sfreq = 0.0f;                       /**< Sampling frequency of the source data. */
+    int m_used_freq_bins = 0;                   /**< Number of frequency bins stored per edge. */
+    int m_fft_size = 128;                       /**< FFT size (positive half spectrum). */
+    std::size_t m_active = 0;                   /**< Number of active edges. */
 
     NetworkStyle m_visualization_info; /**< Rendering hints. */
 };

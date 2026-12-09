@@ -29,11 +29,14 @@
 #include <mne/fwd/forward.h>
 #include <mne/fs/freesurfer_surface_set.h>
 #include <mne/core/info.h>
+#include <mne/core/constants.h>
+#include <mne/core/transform.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <format>
 #include <vector>
 #include <utility>
 
@@ -322,28 +325,47 @@ const std::string& ConnectivityData::getWindowType() const
 
 //*******************************************************************************************************
 
-void ConnectivityData::setNodePositions(const Info& fiffInfo,
-                                        const RowVectorXi& picks)
+Expected<void> ConnectivityData::setNodePositions(const Info& fiffInfo,
+                                                  const RowVectorXi& picks)
 {
-    m_matNodePositions = MatrixX3f::Zero(picks.cols(), 3);
-
+    // All nodes in head coordinates: MEG coils move there from the device
+    MatrixX3f positions = MatrixX3f::Zero(picks.cols(), 3);
     for (int i = 0; i < picks.cols(); ++i) {
-        const ChannelInfo& ch = fiffInfo.chs.at(picks(i));
-        if (ch.kind == FIFFV_EEG_CH || ch.kind == FIFFV_MEG_CH) {
-            m_matNodePositions.row(i) = ch.chpos.r0.transpose();
+        if (picks(i) < 0 || picks(i) >= std::ssize(fiffInfo.chs)) {
+            return fail(ErrorCode::InvalidArgument, "channel {} of {}", picks(i), fiffInfo.chs.size());
         }
+        const ChannelInfo& ch = fiffInfo.chs.at(static_cast<std::size_t>(picks(i)));
+        if (ch.kind != FIFFV_EEG_CH && ch.kind != FIFFV_MEG_CH) {
+            continue;
+        }
+        Position position(ch.chpos.r0, ch.coord_frame);
+        if (ch.coord_frame == FIFFV_COORD_DEVICE) {
+            if (fiffInfo.dev_head_t.empty()) {
+                return fail(ErrorCode::InvalidArgument, "{} ConnectivityData: {} is in device coordinates and the info has no device to head transform", placement_issue_tag(PlacementIssue::MissingTransform), ch.ch_name);
+            }
+            auto inHead = fiffInfo.dev_head_t.apply(position);
+            if (!inHead) {
+                return std::unexpected(inHead.error());
+            }
+            position = *inHead;
+        }
+        if (auto inHead = position.expect_frame(FIFFV_COORD_HEAD, std::format("ConnectivityData: channel {}", ch.ch_name)); !inHead) {
+            return inHead;
+        }
+        positions.row(i) = position.r().transpose();
     }
+    m_nodePositions = PositionSet(std::move(positions), FIFFV_COORD_HEAD);
+    return {};
 }
 
 //*******************************************************************************************************
 
 void ConnectivityData::setNodePositions(const Forward& forwardSolution, const FreeSurferSurfaceSet& surfSet)
 {
-    // Each node on the vertex of its source: the centroid of its cluster for a clustered forward solution, whose
-    // vertno holds label ids
+    // Each node on the vertex of its source: the centroid of its cluster for a clustered forward solution
     Eigen::Index nodes = 0;
     for (int h = 0; h < forwardSolution.src.size(); ++h) {
-        nodes += forwardSolution.src[h].vertno.size();
+        nodes += std::ssize(forwardSolution.src[h].vertno);
     }
     MatrixX3f positions(nodes, 3);
     Eigen::Index row = 0;
@@ -351,40 +373,41 @@ void ConnectivityData::setNodePositions(const Forward& forwardSolution, const Fr
         const SourceSpaceHemisphere* hemisphere = forwardSolution.src.hemisphereAt(h);
         if (!hemisphere || h >= surfSet.size()) {
             Log::warning("{} ConnectivityData: no surface for source space {}; the nodes have no positions", mne::placement_issue_tag(mne::PlacementIssue::SourceOffMesh), h);
-            m_matNodePositions.resize(0, 3);
+            m_nodePositions = PositionSet(FIFFV_COORD_MRI);
             return;
         }
         const FreeSurferSurface& surface = surfSet[h];
-        for (Eigen::Index k = 0; k < hemisphere->vertno.size(); ++k, ++row) {
-            const auto vertex = hemisphere->sourceVertex(k);
+        for (int k = 0; k < std::ssize(hemisphere->vertno); ++k, ++row) {
+            const auto vertex = hemisphere->sourceVertex(SourceIndex(k));
             if (!vertex) {
                 Log::warning("{} ConnectivityData: the nodes have no positions: {}", mne::placement_issue_tag(mne::PlacementIssue::SourceOffMesh), vertex.error().what());
-                m_matNodePositions.resize(0, 3);
+                m_nodePositions = PositionSet(FIFFV_COORD_MRI);
                 return;
             }
-            if (*vertex >= surface.rr().rows()) {
+            if (vertex->value() >= surface.rr().rows()) {
                 Log::warning("{} ConnectivityData: the nodes have no positions: vertex {} of source {} is not on the surface of {} vertices", mne::placement_issue_tag(mne::PlacementIssue::SourceOffMesh), *vertex, k, surface.rr().rows());
-                m_matNodePositions.resize(0, 3);
+                m_nodePositions = PositionSet(FIFFV_COORD_MRI);
                 return;
             }
-            positions.row(row) = surface.rr().row(*vertex) - surface.offset().transpose();
+            positions.row(row) = surface.rr().row(vertex->value()) - surface.offset().transpose();
         }
     }
-    m_matNodePositions = std::move(positions);
+    // FreeSurfer surfaces are in MRI (surface RAS) coordinates
+    m_nodePositions = PositionSet(std::move(positions), FIFFV_COORD_MRI);
 }
 
 //*******************************************************************************************************
 
-void ConnectivityData::setNodePositions(const MatrixX3f& matNodePositions)
+void ConnectivityData::setNodePositions(PositionSet nodePositions)
 {
-    m_matNodePositions = matNodePositions;
+    m_nodePositions = std::move(nodePositions);
 }
 
 //*******************************************************************************************************
 
-const MatrixX3f& ConnectivityData::getNodePositions() const
+const PositionSet& ConnectivityData::getNodePositions() const
 {
-    return m_matNodePositions;
+    return m_nodePositions;
 }
 
 //*******************************************************************************************************
