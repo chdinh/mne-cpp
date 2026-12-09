@@ -67,6 +67,17 @@ struct WorkbenchHostOptions
 
 //=============================================================================================================
 /**
+ * Whether the running executable sits in a macOS application bundle. The Dock then shows the bundle's icon (.icns,
+ * in the shape of macOS icons), and hosts do not replace it by WorkbenchHostOptions::icon.
+ *
+ * @return True inside `<name>.app/Contents/MacOS`, false elsewhere and on other platforms.
+ *
+ * @since 3.0.0
+ */
+[[nodiscard]] VIZSHARED_EXPORT bool runs_in_macos_bundle();
+
+//=============================================================================================================
+/**
  * @brief A toolkit that shows an application drawn by mne_viz: its main window, windows of detached tiles, menus and
  * the close request.
  *

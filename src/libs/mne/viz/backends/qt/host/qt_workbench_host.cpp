@@ -67,7 +67,7 @@ QtWorkbenchHost::QtWorkbenchHost(const WorkbenchHostOptions& options)
         m_impl->application = std::make_unique<QApplication>(m_impl->argc, m_impl->argv.data());
     }
     QApplication::setApplicationName(QString::fromStdString(options.application));
-    if (!options.icon.empty()) {
+    if (!options.icon.empty() && !runs_in_macos_bundle()) {
         QApplication::setWindowIcon(QIcon(QString::fromStdString(options.icon.string())));
     }
 

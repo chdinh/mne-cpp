@@ -405,7 +405,7 @@ bool SDLHost::open_output(Output& output, const std::string& title, int width, i
     if (!output.window) {
         return false;
     }
-    if (!m_options.icon.rgba.empty() && m_options.icon.width > 0 && m_options.icon.height > 0) {
+    if (!runs_in_macos_bundle() && !m_options.icon.rgba.empty() && m_options.icon.width > 0 && m_options.icon.height > 0) {
         Image icon = m_options.icon;
         if (SDL_Surface* surface = SDL_CreateSurfaceFrom(icon.width, icon.height, SDL_PIXELFORMAT_RGBA32, icon.rgba.data(), icon.width * 4)) {
             SDL_SetWindowIcon(output.window, surface);
