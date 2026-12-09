@@ -26,8 +26,6 @@
 //=============================================================================================================
 
 #include "core_global.h"
-#include "constants.h"
-#include <mne/base/error.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -50,6 +48,10 @@
 
 namespace mne
 {
+
+class Error;
+template<class T>
+class Expected;
 
 //=============================================================================================================
 /**
@@ -118,7 +120,7 @@ public:
 
 private:
     Eigen::Vector3f m_r = Eigen::Vector3f::Zero(); /**< Coordinates in m. */
-    std::int32_t m_frame = FIFFV_COORD_UNKNOWN;    /**< Coordinate frame (FIFFV_COORD_...). */
+    std::int32_t m_frame = 0;                      /**< Coordinate frame (FIFFV_COORD_...), FIFFV_COORD_UNKNOWN (0) by default. */
 };
 
 //=============================================================================================================
@@ -237,7 +239,7 @@ public:
 
 private:
     Eigen::MatrixX3f m_rr = Eigen::MatrixX3f(0, 3); /**< Positions in m, one per row. */
-    std::int32_t m_frame = FIFFV_COORD_UNKNOWN;     /**< Coordinate frame (FIFFV_COORD_...). */
+    std::int32_t m_frame = 0;                       /**< Coordinate frame (FIFFV_COORD_...), FIFFV_COORD_UNKNOWN (0) by default. */
 };
 
 } // namespace mne

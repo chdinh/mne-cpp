@@ -37,9 +37,6 @@
 #include "../connectivity_global.h"
 #include "network_edge.h"
 #include "network_node.h"
-#include <mne/base/error.h>
-#include <mne/core/constants.h>
-#include <mne/core/transform.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -62,6 +59,10 @@
 
 namespace mne
 {
+
+template<class T>
+class Expected;
+class Transform;
 
 /**
  * @brief Per-network rendering hints: colour map or fixed RGBA for nodes and edges.
@@ -433,12 +434,12 @@ private:
     std::pair<double, double> m_weight_range;  /**< Smallest and largest |weight|. */
     std::pair<float, float> m_frequency_range; /**< Frequency range in Hz the weights are averaged over. */
 
-    double m_threshold;                         /**< Edges with |weight| >= threshold are active. */
-    std::int32_t m_frame = FIFFV_COORD_UNKNOWN; /**< Coordinate frame of the node positions. */
-    float m_sfreq = 0.0f;                       /**< Sampling frequency of the source data. */
-    int m_used_freq_bins = 0;                   /**< Number of frequency bins stored per edge. */
-    int m_fft_size = 128;                       /**< FFT size (positive half spectrum). */
-    std::size_t m_active = 0;                   /**< Number of active edges. */
+    double m_threshold;       /**< Edges with |weight| >= threshold are active. */
+    std::int32_t m_frame = 0; /**< Coordinate frame of the node positions, FIFFV_COORD_UNKNOWN (0) until set. */
+    float m_sfreq = 0.0f;     /**< Sampling frequency of the source data. */
+    int m_used_freq_bins = 0; /**< Number of frequency bins stored per edge. */
+    int m_fft_size = 128;     /**< FFT size (positive half spectrum). */
+    std::size_t m_active = 0; /**< Number of active edges. */
 
     NetworkStyle m_visualization_info; /**< Rendering hints. */
 };

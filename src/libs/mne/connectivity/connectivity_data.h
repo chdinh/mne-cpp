@@ -36,7 +36,6 @@
 //=============================================================================================================
 
 #include "connectivity_global.h"
-#include <mne/base/error.h>
 #include <mne/core/position_set.h>
 
 //=============================================================================================================
@@ -61,6 +60,8 @@
 
 namespace mne
 {
+template<class T>
+class Expected;
 class Forward;
 }
 

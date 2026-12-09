@@ -24,6 +24,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <concepts>
 #include <cstddef>
 #include <format>
 #include <functional>
@@ -305,33 +306,13 @@ template<class Values, class Indices>
 
 //=============================================================================================================
 /**
- * Hashes of the index types, for std::unordered_map and std::unordered_set.
+ * Hashes of the index types (VertexIndex, SourceIndex, LabelId), for std::unordered_map and std::unordered_set.
  */
-template<>
-struct std::hash<mne::VertexIndex>
+template<class Index>
+requires std::derived_from<Index, mne::StrongIndex<Index>> struct std::hash<Index>
 {
     /** @param[in] index The index. @return The hash of its int. @since 3.0.0 */
-    std::size_t operator()(mne::VertexIndex index) const noexcept
-    {
-        return std::hash<int>{}(index.value());
-    }
-};
-
-template<>
-struct std::hash<mne::SourceIndex>
-{
-    /** @param[in] index The index. @return The hash of its int. @since 3.0.0 */
-    std::size_t operator()(mne::SourceIndex index) const noexcept
-    {
-        return std::hash<int>{}(index.value());
-    }
-};
-
-template<>
-struct std::hash<mne::LabelId>
-{
-    /** @param[in] index The id. @return The hash of its int. @since 3.0.0 */
-    std::size_t operator()(mne::LabelId index) const noexcept
+    std::size_t operator()(Index index) const noexcept
     {
         return std::hash<int>{}(index.value());
     }
@@ -339,33 +320,13 @@ struct std::hash<mne::LabelId>
 
 //=============================================================================================================
 /**
- * Formatting of the index types as their int, for std::format and mne::Log.
+ * Formatting of the index types (VertexIndex, SourceIndex, LabelId) as their int, for std::format and mne::Log.
  */
-template<>
-struct std::formatter<mne::VertexIndex> : std::formatter<int>
+template<class Index>
+requires std::derived_from<Index, mne::StrongIndex<Index>> struct std::formatter<Index> : std::formatter<int>
 {
     /** @param[in] index The index. @param[in,out] ctx The format context. @return The end of the output. @since 3.0.0 */
-    auto format(mne::VertexIndex index, std::format_context& ctx) const
-    {
-        return std::formatter<int>::format(index.value(), ctx);
-    }
-};
-
-template<>
-struct std::formatter<mne::SourceIndex> : std::formatter<int>
-{
-    /** @param[in] index The index. @param[in,out] ctx The format context. @return The end of the output. @since 3.0.0 */
-    auto format(mne::SourceIndex index, std::format_context& ctx) const
-    {
-        return std::formatter<int>::format(index.value(), ctx);
-    }
-};
-
-template<>
-struct std::formatter<mne::LabelId> : std::formatter<int>
-{
-    /** @param[in] index The id. @param[in,out] ctx The format context. @return The end of the output. @since 3.0.0 */
-    auto format(mne::LabelId index, std::format_context& ctx) const
+    auto format(Index index, std::format_context& ctx) const
     {
         return std::formatter<int>::format(index.value(), ctx);
     }

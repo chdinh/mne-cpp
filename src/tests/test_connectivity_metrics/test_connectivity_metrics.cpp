@@ -7,6 +7,7 @@
 #include <mne/connectivity/compute_connectivity.h>
 #include <mne/connectivity/connectivity_data.h>
 #include <mne/io/fiff/fiff_constants.h>
+#include <mne/base/error.h>
 #include <mne/core/info.h>
 #include <mne/core/position_set.h>
 #include <mne/core/transform.h>

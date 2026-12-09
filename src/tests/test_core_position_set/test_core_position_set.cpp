@@ -19,6 +19,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include <mne/base/error.h>
 #include <mne/core/position_set.h>
 #include <mne/core/constants.h>
 #include <mne/core/transform.h>

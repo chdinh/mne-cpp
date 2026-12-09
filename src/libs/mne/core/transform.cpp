@@ -24,6 +24,8 @@
 //=============================================================================================================
 
 #include "transform.h"
+#include "position_set.h"
+#include <mne/base/error.h>
 #include <mne/base/placement_issue.h>
 
 #include "constants.h"

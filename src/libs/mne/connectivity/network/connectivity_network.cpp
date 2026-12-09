@@ -18,7 +18,10 @@
 //=============================================================================================================
 
 #include "connectivity_network.h"
+#include <mne/base/error.h>
+#include <mne/core/constants.h>
 #include <mne/core/position_set.h>
+#include <mne/core/transform.h>
 
 #include <mne/base/log.h>
 
@@ -37,6 +40,8 @@
 
 using namespace mne;
 using namespace Eigen;
+
+static_assert(FIFFV_COORD_UNKNOWN == 0, "the default frame of the header is FIFFV_COORD_UNKNOWN");
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS

@@ -18,6 +18,7 @@
 #include <mne/base/placement_issue.h>
 
 #include <mne/base/log.h>
+#include <mne/base/strong_index.h>
 #include <mne/inv/source_estimate.h>
 #include <mne/inv/inv_convenience.h>
 #include <mne/core/evoked.h>

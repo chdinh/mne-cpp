@@ -19,6 +19,7 @@
 #include "connectivity_metric.h"
 
 #include "../network/connectivity_network.h"
+#include <mne/core/position_set.h>
 
 //=============================================================================================================
 // USED NAMESPACES

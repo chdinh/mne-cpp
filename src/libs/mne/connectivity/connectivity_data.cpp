@@ -25,6 +25,7 @@
 #include "connectivity_data.h"
 #include <mne/base/placement_issue.h>
 
+#include <mne/base/error.h>
 #include <mne/base/log.h>
 #include <mne/fwd/forward.h>
 #include <mne/fs/freesurfer_surface_set.h>

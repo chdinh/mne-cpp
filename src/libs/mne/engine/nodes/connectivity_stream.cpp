@@ -21,6 +21,7 @@
 
 #include "connectivity_stream.h"
 
+#include <mne/base/error.h>
 #include <mne/base/log.h>
 #include <mne/base/realtime.h>
 #include <mne/base/string_utils.h>
