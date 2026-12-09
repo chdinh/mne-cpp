@@ -27,17 +27,26 @@
 
 #include <mne/base/log.h>
 #include <mne/base/placement_issue.h>
-
 #include <mne/viz/brain/geometryinfo.h>
 #include <mne/fwd/bem/bem_surface_set.h>
 #include <mne/fwd/bem/bem_surface.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
+#include <mne/io/fiff/fiff_trans_io.h>
+#include <mne/core/position_set.h>
+#include <mne/base/strong_index.h>
 
 //=============================================================================================================
 // QT INCLUDES
 //=============================================================================================================
 
 #include <QtTest>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <string_view>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -75,7 +84,7 @@ private:
     BEMSurface realSurface;
     // random data (keep computation times short)
     BEMSurface smallSurface;
-    Eigen::VectorXi vSmallSubset;
+    std::vector<VertexIndex> vSmallSubset;
 };
 
 //=============================================================================================================
@@ -117,10 +126,10 @@ void TestGeometryInfo::initTestCase()
 
     //generate random subset of test mesh of size SubsetSize
     int iSubsetSize = rand() % 100;
-    vSmallSubset.resize(iSubsetSize + 1);
+    vSmallSubset.reserve(static_cast<std::size_t>(iSubsetSize) + 1);
     for (int b = 0; b <= iSubsetSize; b++) {
         // this allows duplicates, probably is not a problem
-        vSmallSubset[b] = rand() % 100;
+        vSmallSubset.emplace_back(rand() % 100);
     }
 }
 
@@ -133,22 +142,31 @@ void TestGeometryInfo::testBadChannelFiltering()
     if (evoked.empty()) {
         return;
     }
-    // Build sensor position matrix
-    int nMegSensors = 0;
-    for (const ChannelInfo& info : evoked.info.chs) {
-        if (info.kind == FIFFV_MEG_CH)
-            ++nMegSensors;
-    }
-    MatrixX3f matMegSensors(nMegSensors, 3);
-    int sIdx = 0;
-    for (const ChannelInfo& info : evoked.info.chs) {
-        if (info.kind == FIFFV_MEG_CH) {
-            matMegSensors.row(sIdx++) = info.chpos.r0.transpose();
+    // The MEG sensors, in device coordinates, and moved into the MRI coordinates of the BEM surface
+    std::vector<int> megChannels;
+    for (int ch = 0; ch < std::ssize(evoked.info.chs); ++ch) {
+        if (evoked.info.chs[static_cast<std::size_t>(ch)].kind == FIFFV_MEG_CH) {
+            megChannels.push_back(ch);
         }
     }
+    MatrixX3f matMegSensors(std::ssize(megChannels), 3);
+    for (int i = 0; i < std::ssize(megChannels); ++i) {
+        matMegSensors.row(i) = evoked.info.chs[static_cast<std::size_t>(megChannels[static_cast<std::size_t>(i)])].chpos.r0.transpose();
+    }
+    const PositionSet surface(realSurface.rr, realSurface.coord_frame);
+    QCOMPARE(surface.frame(), FIFFV_COORD_MRI);
+    const auto headMri = read_trans((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/all-trans.fif").toStdU16String(), FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
+    QVERIFY(headMri.has_value());
+    const auto sensorsInMri = GeometryInfo::channelPositionsInMri(evoked.info, megChannels, *headMri);
+    QVERIFY(sensorsInMri.has_value());
+
+    // Sensors in device coordinates are not projected onto the MRI surface
+    const auto inDevice = GeometryInfo::projectSensors(surface, PositionSet(matMegSensors, FIFFV_COORD_DEVICE));
+    QVERIFY(!inDevice && std::string_view(inDevice.error().what()).starts_with(placement_issue_tag(PlacementIssue::FrameMismatch)));
 
     // projecting with MEG:
-    VectorXi mappedSubSet = GeometryInfo::projectSensors(realSurface.rr, matMegSensors);
+    std::vector<VertexIndex> mappedSubSet = GeometryInfo::projectSensors(surface, *sensorsInMri).value();
+    QCOMPARE(std::ssize(mappedSubSet), std::ssize(megChannels));
     // SCDC with cancel distance 0.03:
     std::shared_ptr<MatrixXd> pDistanceMatrix = GeometryInfo::scdc(realSurface.rr, realSurface.neighbor_vert, mappedSubSet, 0.03);
     // filter for bad MEG channels:
@@ -172,15 +190,15 @@ void TestGeometryInfo::testEmptyInputsForProjecting()
 {
     // sensor projecting:
     MatrixX3f matEmptySensors(0, 3);
-    VectorXi vEmptyMapping = GeometryInfo::projectSensors(realSurface.rr, matEmptySensors);
-    QVERIFY(vEmptyMapping.size() == 0);
+    const auto vEmptyMapping = GeometryInfo::projectSensors(PositionSet(realSurface.rr, realSurface.coord_frame), PositionSet(matEmptySensors, realSurface.coord_frame));
+    QVERIFY(vEmptyMapping.has_value() && vEmptyMapping->empty());
 }
 
 //=============================================================================================================
 
 void TestGeometryInfo::testEmptyInputsForSCDC()
 {
-    VectorXi vVertSubset;
+    std::vector<VertexIndex> vVertSubset;
     std::shared_ptr<MatrixXd> pDistTable = GeometryInfo::scdc(smallSurface.rr, smallSurface.neighbor_vert, vVertSubset);
     QVERIFY(pDistTable->rows() == pDistTable->cols());
 }
@@ -191,7 +209,7 @@ void TestGeometryInfo::testDimensionsForSCDC()
 {
     std::shared_ptr<MatrixXd> pDistTable = GeometryInfo::scdc(smallSurface.rr, smallSurface.neighbor_vert, vSmallSubset);
     QVERIFY(pDistTable->rows() == smallSurface.rr.rows());
-    QVERIFY(pDistTable->cols() == vSmallSubset.size());
+    QVERIFY(pDistTable->cols() == std::ssize(vSmallSubset));
 }
 
 //=============================================================================================================
@@ -207,9 +225,8 @@ void TestGeometryInfo::testSourcesOutsideMesh()
     vecNeighbors[2] = (VectorXi(2) << 1, 3).finished();
     vecNeighbors[3] = (VectorXi(1) << 2).finished();
 
-    // A clustered source space stores label ids, not vertex indices, as its vertno
-    VectorXi vecSources(4);
-    vecSources << 0, 3, 16399385, -1;
+    // Source vertices off the mesh, e.g. those of a source space of another subject, and none
+    std::vector<VertexIndex> vecSources{VertexIndex(0), VertexIndex(3), VertexIndex(16399385), VertexIndex(-1)};
 
     const auto linear = +[](double dDist) {
         return dDist;

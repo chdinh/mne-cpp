@@ -76,7 +76,7 @@ private slots:
         params.tmin = 0.0f;
         params.duration = 0.5f;
 
-        SourceEstimate stc = simulate_stc(activeVerts, allVerts, params);
+        SourceEstimate stc = simulate_stc(make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts), params);
 
         QVERIFY(!stc.empty());
         QCOMPARE(stc.data.rows(), static_cast<Eigen::Index>(20));
@@ -97,7 +97,7 @@ private slots:
         params.sfreq = 100.0f;
         params.duration = 1.0f;
 
-        SourceEstimate stc = simulate_stc(activeVerts, allVerts, params);
+        SourceEstimate stc = simulate_stc(make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts), params);
 
         QVERIFY(!stc.empty());
 
@@ -124,8 +124,8 @@ private slots:
         params.sfreq = 100.0f;
         params.duration = 0.1f;
 
-        SourceEstimate stc1 = simulate_stc(activeVerts, allVerts, params);
-        SourceEstimate stc2 = simulate_stc(activeVerts, allVerts, params);
+        SourceEstimate stc1 = simulate_stc(make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts), params);
+        SourceEstimate stc2 = simulate_stc(make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts), params);
 
         QVERIFY((stc1.data - stc2.data).norm() < 1e-15);
     }
@@ -137,7 +137,7 @@ private slots:
         VectorXi activeVerts(1);
         activeVerts << 999; // not in allVerts
 
-        SourceEstimate stc = simulate_stc(activeVerts, allVerts);
+        SourceEstimate stc = simulate_stc(make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts));
         QVERIFY(stc.empty());
     }
 
@@ -155,7 +155,7 @@ private slots:
         waveforms.row(0) = VectorXd::Ones(100).transpose();
         waveforms.row(1) = VectorXd::Ones(100).transpose() * 2.0;
 
-        SourceEstimate stc = simulate_stc_from_waveforms(waveforms, activeVerts, allVerts, 0.0f, 0.001f);
+        SourceEstimate stc = simulate_stc_from_waveforms(waveforms, make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts), 0.0f, 0.001f);
 
         QVERIFY(!stc.empty());
         QCOMPARE(stc.data.rows(), static_cast<Eigen::Index>(5));
@@ -176,7 +176,7 @@ private slots:
 
         MatrixXd waveforms(3, 10); // 3 rows but only 2 active verts
 
-        SourceEstimate stc = simulate_stc_from_waveforms(waveforms, activeVerts, allVerts);
+        SourceEstimate stc = simulate_stc_from_waveforms(waveforms, make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts));
         QVERIFY(stc.empty());
     }
 
@@ -197,7 +197,7 @@ private slots:
         for (int i = 0; i < nSrc; ++i)
             verts(i) = i;
         MatrixXd srcData = MatrixXd::Ones(nSrc, nTimes);
-        SourceEstimate stc(srcData, verts, 0.0f, 0.001f);
+        SourceEstimate stc(srcData, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
 
         // Create info
         Info info;
@@ -233,7 +233,7 @@ private slots:
         MatrixXd srcData(nSrc, nTimes);
         srcData << 1, 2, 3, 4,
             5, 6, 7, 8;
-        SourceEstimate stc(srcData, verts, 0.0f, 0.001f);
+        SourceEstimate stc(srcData, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
 
         Info info;
         info.sfreq = 1000.0;
@@ -269,7 +269,7 @@ private slots:
         for (int i = 0; i < nSrc; ++i)
             verts(i) = i;
         MatrixXd srcData = MatrixXd::Zero(nSrc, nTimes);
-        SourceEstimate stc(srcData, verts, 0.0f, 0.001f);
+        SourceEstimate stc(srcData, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
 
         Info info;
         info.sfreq = 1000.0;
@@ -334,7 +334,7 @@ private slots:
 
         Forward fwd;
         fwd.sol.data = MatrixXd::Zero(nChan, 1);
-        const SourceEstimate stc(MatrixXd::Zero(1, nTimes), VectorXi::Zero(1), 0.0f, 0.001f);
+        const SourceEstimate stc(MatrixXd::Zero(1, nTimes), {VertexIndex(0)}, 0.0f, 0.001f);
 
         const Evoked evoked = simulate_evoked(fwd, stc, info, cov, nave, 7);
         QCOMPARE(evoked.data.rows(), Eigen::Index(nChan));

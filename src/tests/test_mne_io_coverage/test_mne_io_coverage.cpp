@@ -125,7 +125,7 @@ private slots:
         Eigen::MatrixXd sol = Eigen::MatrixXd::Random(nSources, nTimes);
         Eigen::VectorXi vertices = Eigen::VectorXi::LinSpaced(nSources, 0, nSources - 1);
 
-        SourceEstimate stc(sol, vertices, 0.0f, 0.001f);
+        SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
         QVERIFY(!stc.empty());
         QCOMPARE(stc.data.rows(), nSources);
         QCOMPARE(stc.data.cols(), nTimes);
@@ -138,7 +138,7 @@ private slots:
         Eigen::MatrixXd sol = Eigen::MatrixXd::Random(nSources, nTimes);
         Eigen::VectorXi vertices = Eigen::VectorXi::LinSpaced(nSources, 0, nSources - 1);
 
-        SourceEstimate stc(sol, vertices, 0.0f, 0.001f);
+        SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
         SourceEstimate reduced = stc.reduce(10, 20);
         QCOMPARE(reduced.data.cols(), 20);
@@ -152,7 +152,7 @@ private slots:
         Eigen::MatrixXd sol = Eigen::MatrixXd::Random(nSources, nTimes);
         Eigen::VectorXi vertices = Eigen::VectorXi::LinSpaced(nSources, 0, nSources - 1);
 
-        SourceEstimate stc(sol, vertices, 0.0f, 0.001f);
+        SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
         QTemporaryDir tmpDir;
         QVERIFY(tmpDir.isValid());
@@ -171,7 +171,7 @@ private slots:
         Eigen::MatrixXd sol = Eigen::MatrixXd::Random(nSources, nTimes);
         Eigen::VectorXi vertices = Eigen::VectorXi::LinSpaced(nSources, 0, nSources - 1);
 
-        SourceEstimate stc(sol, vertices, 0.0f, 0.001f);
+        SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
         // Tokenize with default options
         std::vector<SourceToken> tokens = mne::tokenize(stc);
@@ -193,7 +193,7 @@ private slots:
         Eigen::MatrixXd sol = Eigen::MatrixXd::Random(nSources, nTimes);
         Eigen::VectorXi vertices = Eigen::VectorXi::LinSpaced(nSources, 0, nSources - 1);
 
-        SourceEstimate stc(sol, vertices, 0.0f, 0.001f);
+        SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
         // Tokenize with minimal options
         SourceTokenizeOptions opts;
@@ -219,7 +219,7 @@ private slots:
         Eigen::MatrixXd sol = Eigen::MatrixXd::Random(nSources, nTimes);
         Eigen::VectorXi vertices = Eigen::VectorXi::LinSpaced(nSources, 0, nSources - 1);
 
-        SourceEstimate stc(sol, vertices, 0.0f, 0.001f);
+        SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
         SourceTokenizeOptions opts;
         opts.maxSources = 10;
@@ -236,7 +236,7 @@ private slots:
         Eigen::MatrixXd sol = Eigen::MatrixXd::Random(nSources, nTimes);
         Eigen::VectorXi vertices = Eigen::VectorXi::LinSpaced(nSources, 0, nSources - 1);
 
-        SourceEstimate stc(sol, vertices, 0.0f, 0.001f);
+        SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
         // Tokenize and reconstruct
         std::vector<SourceToken> tokens = mne::tokenize(stc);
@@ -255,7 +255,7 @@ private slots:
         Eigen::MatrixXd sol = Eigen::MatrixXd::Random(nSources, nTimes);
         Eigen::VectorXi vertices = Eigen::VectorXi::LinSpaced(nSources, 0, nSources - 1);
 
-        SourceEstimate stc(sol, vertices, 0.0f, 0.001f);
+        SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
         SourceEstimate copy(stc);
         QVERIFY(!copy.empty());
         QCOMPARE(copy.data.rows(), nSources);
@@ -269,7 +269,7 @@ private slots:
         Eigen::MatrixXd sol = Eigen::MatrixXd::Random(nSources, nTimes);
         Eigen::VectorXi vertices = Eigen::VectorXi::LinSpaced(nSources, 0, nSources - 1);
 
-        SourceEstimate stc(sol, vertices, 0.0f, 0.001f);
+        SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
         QVERIFY(!stc.empty());
 
         stc.clear();

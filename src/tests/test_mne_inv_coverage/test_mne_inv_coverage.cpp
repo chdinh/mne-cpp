@@ -374,7 +374,7 @@ void TestMneInvCoverage::testSourceEstimateConstruction()
     float tmin = 0.0f;
     float tstep = 0.001f; // 1ms
 
-    SourceEstimate stc(data, vertices, tmin, tstep);
+    SourceEstimate stc(data, make_indices<VertexIndex>(vertices), tmin, tstep);
     QCOMPARE(stc.data.rows(), (Eigen::Index)nSources);
     QCOMPARE(stc.data.cols(), (Eigen::Index)nTimes);
     QVERIFY(qAbs(stc.tmin - tmin) < 1e-6);
@@ -389,7 +389,7 @@ void TestMneInvCoverage::testSourceEstimateTimeSampling()
     float tmin = -0.1f;
     float tstep = 0.002f;
 
-    SourceEstimate stc(data, vertices, tmin, tstep);
+    SourceEstimate stc(data, make_indices<VertexIndex>(vertices), tmin, tstep);
     // times vector should span from tmin to tmin + (ncols-1)*tstep
     QCOMPARE(stc.times.size(), (Eigen::Index)100);
     QVERIFY(qAbs(stc.times(0) - (-0.1f)) < 1e-5f);
@@ -403,7 +403,7 @@ void TestMneInvCoverage::testSourceEstimateReduce()
     float tmin = 0.0f;
     float tstep = 0.001f;
 
-    SourceEstimate stc(data, vertices, tmin, tstep);
+    SourceEstimate stc(data, make_indices<VertexIndex>(vertices), tmin, tstep);
     // Reduce: take 50 samples starting at index 10
     SourceEstimate reduced = stc.reduce(10, 50);
     QCOMPARE(reduced.data.cols(), (Eigen::Index)50);

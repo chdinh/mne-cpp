@@ -697,7 +697,7 @@ void TestMneBrowseApp::exportsSourceEstimatesLikePython()
     QCOMPARE(lh.data.rows(), Eigen::Index(3956));
     QCOMPARE(rh.data.rows(), Eigen::Index(3972));
     QCOMPARE(lh.data.cols(), Eigen::Index(421));
-    QCOMPARE(lh.vertices.head(3), Eigen::Vector3i(54, 364, 582));
+    QVERIFY(lh.vertices.size() >= 3 && lh.vertices[0] == mne::VertexIndex(54) && lh.vertices[1] == mne::VertexIndex(364) && lh.vertices[2] == mne::VertexIndex(582));
     QVERIFY(std::abs(lh.tmin + 0.19979521315838786) < 1e-6);
     QVERIFY(std::abs(lh.tstep - 0.0016649601096532323) < 1e-9);
     const double col60 = lh.data.col(60).sum() + rh.data.col(60).sum();

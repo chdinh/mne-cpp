@@ -473,7 +473,7 @@ std::vector<int> decimated_sources(std::size_t vertexCount)
 SourceEstimate label_estimate(const std::vector<int>& sources, const std::vector<bool>& inLabel)
 {
     SourceEstimate stc;
-    stc.vertices = Eigen::Map<const Eigen::VectorXi>(sources.data(), static_cast<Eigen::Index>(sources.size()));
+    stc.vertices = mne::make_indices<mne::VertexIndex>(sources);
     stc.data = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(sources.size()), 2);
     for (std::size_t k = 0; k < sources.size(); ++k) {
         stc.data(static_cast<Eigen::Index>(k), 1) = inLabel[static_cast<std::size_t>(sources[k])] ? 1.0 : 0.0;

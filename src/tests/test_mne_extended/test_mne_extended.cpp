@@ -55,7 +55,7 @@ SourceSpaceHemisphere tetrahedron(int id)
     h.itris << 0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3;
     h.nuse = 4;
     h.inuse = VectorXi::Ones(4);
-    h.vertno = VectorXi::LinSpaced(4, 0, 3);
+    h.vertno = index_range<VertexIndex>(4);
     return h;
 }
 
@@ -322,11 +322,10 @@ private slots:
     {
         ForwardClusterInfo ci;
         ci.clusterLabelNames.push_back("label1");
-        ci.clusterLabelIds.push_back(1);
-        ci.centroidVertno.push_back(42);
+        ci.clusterLabelIds.emplace_back(1);
+        ci.centroidVertno.emplace_back(42);
         ci.centroidSource_rr.push_back(Vector3f(0.1f, 0.2f, 0.3f));
-        VectorXi verts(3);
-        verts << 10, 20, 30;
+        const std::vector<VertexIndex> verts = make_indices<VertexIndex>(std::vector<int>{10, 20, 30});
         ci.clusterVertnos.push_back(verts);
         MatrixX3f rr(3, 3);
         rr.setRandom();
@@ -349,11 +348,10 @@ private slots:
 
         // Add matching data
         a.clusterLabelNames.push_back("L1");
-        a.clusterLabelIds.push_back(1);
-        a.centroidVertno.push_back(10);
+        a.clusterLabelIds.emplace_back(1);
+        a.centroidVertno.emplace_back(10);
         a.centroidSource_rr.push_back(Vector3f(1.0f, 2.0f, 3.0f));
-        VectorXi verts(2);
-        verts << 10, 20;
+        const std::vector<VertexIndex> verts = make_indices<VertexIndex>(std::vector<int>{10, 20});
         a.clusterVertnos.push_back(verts);
         MatrixX3f rr(2, 3);
         rr << 1, 2, 3, 4, 5, 6;
@@ -370,11 +368,10 @@ private slots:
     {
         ForwardClusterInfo ci;
         ci.clusterLabelNames.push_back("TestLabel");
-        ci.clusterLabelIds.push_back(42);
-        ci.centroidVertno.push_back(7);
+        ci.clusterLabelIds.emplace_back(42);
+        ci.centroidVertno.emplace_back(7);
         ci.centroidSource_rr.push_back(Vector3f(0.01f, 0.02f, 0.03f));
-        VectorXi verts(2);
-        verts << 7, 8;
+        const std::vector<VertexIndex> verts = make_indices<VertexIndex>(std::vector<int>{7, 8});
         ci.clusterVertnos.push_back(verts);
         MatrixX3f rr(2, 3);
         rr << 0.01f, 0.02f, 0.03f, 0.04f, 0.05f, 0.06f;
@@ -620,7 +617,7 @@ private slots:
         Label label;
         label.hemi = 2;
         label.vertices = VectorXi::LinSpaced(4, 0, 3);
-        VectorXi sel;
+        std::vector<SourceIndex> sel;
         const auto vertno = spaces.label_src_vertno_sel(label, sel);
         QCOMPARE(vertno.size(), std::size_t(2));
         QVERIFY(vertno[0].size() == 0 && vertno[1].size() == 0);

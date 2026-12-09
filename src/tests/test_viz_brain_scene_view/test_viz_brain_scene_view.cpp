@@ -303,7 +303,7 @@ void test_scene_tree(const ScratchFolder& folder)
     sensors[0].data.position = Eigen::Vector3f(0.0f, 0.0f, 0.1f);
     sensors[1].name = "EEG 002";
     sensors[1].data.position = Eigen::Vector3f(0.0f, 0.1f, 0.0f);
-    const int eeg = tree.addSensors("EEG", sensors);
+    const int eeg = tree.addSensors("EEG", sensors, FIFFV_COORD_HEAD).value_or(-1);
     CHECK(tree.children(eeg).size() == 2);
 
     std::vector<mne::DigPoint> points(4);
@@ -312,7 +312,10 @@ void test_scene_tree(const ScratchFolder& folder)
     points[1].kind = FIFFV_POINT_HPI;
     points[2].kind = FIFFV_POINT_EXTRA;
     points[3].kind = FIFFV_POINT_EXTRA;
-    const int digitizer = tree.addDigitizerData(points);
+    for (mne::DigPoint& point : points) {
+        point.coord_frame = FIFFV_COORD_HEAD;
+    }
+    const int digitizer = tree.addDigitizerData(points).value_or(-1);
     CHECK(tree.children(digitizer).size() == 3);
     const int cardinal = tree.find({"Digitizer", "Cardinal"});
     CHECK(cardinal >= 0);
@@ -373,7 +376,7 @@ void test_view_follows_tree(const ScratchFolder& folder)
     tree.addSurface("sample", "rh", "pial", surface);
     std::array<BrainSceneTree::Sensor, 1> sensors;
     sensors[0].name = "EEG 001";
-    const int eeg = tree.addSensors("EEG", sensors);
+    const int eeg = tree.addSensors("EEG", sensors, FIFFV_COORD_HEAD).value_or(-1);
     CHECK(view.surfaces().contains("lh_pial") && view.surfaces().contains("rh_pial"));
     CHECK(std::ranges::any_of(view.surfaces(), [](const auto& entry) { return entry.first.starts_with("sens_eeg_"); }));
     CHECK(view.surfaces().at("lh_pial")->hemi() == 0);

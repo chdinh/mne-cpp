@@ -596,23 +596,23 @@ void TestComputeRawInverse::testLabelRestrictedInverse()
     QVERIFY2(!stcFull.empty(), "Full inverse failed");
 
     // Extract label subset using indices_by_label
-    VectorXi labelIndices = stcFull.indices_by_label(std::span(&label, 1), false);
+    const std::vector<SourceIndex> labelIndices = stcFull.indices_by_label(std::span(&label, 1));
     printf("  Label vertices in STC: %d\n", (int)labelIndices.size());
 
     // The label-restricted result should have fewer sources than the full result
-    QVERIFY2(labelIndices.size() > 0, "No label vertices found in source estimate");
-    QVERIFY2(labelIndices.size() < stcFull.data.rows(), "Label should have fewer sources than full estimate");
+    QVERIFY2(!labelIndices.empty(), "No label vertices found in source estimate");
+    QVERIFY2(std::ssize(labelIndices) < stcFull.data.rows(), "Label should have fewer sources than full estimate");
 
     // Verify the label indices are valid
-    for (int i = 0; i < labelIndices.size(); ++i) {
-        QVERIFY2(labelIndices(i) >= 0 && labelIndices(i) < stcFull.data.rows(),
+    for (const SourceIndex source : labelIndices) {
+        QVERIFY2(source.value() >= 0 && source.value() < stcFull.data.rows(),
                  "Label index out of bounds");
     }
 
     // Extract label data
-    MatrixXd labelData(labelIndices.size(), stcFull.data.cols());
-    for (int i = 0; i < labelIndices.size(); ++i) {
-        labelData.row(i) = stcFull.data.row(labelIndices(i));
+    MatrixXd labelData(std::ssize(labelIndices), stcFull.data.cols());
+    for (int i = 0; i < std::ssize(labelIndices); ++i) {
+        labelData.row(i) = stcFull.data.row(labelIndices[static_cast<std::size_t>(i)].value());
     }
 
     QVERIFY2(labelData.allFinite(), "Label-restricted data contains NaN/Inf");
@@ -656,14 +656,14 @@ void TestComputeRawInverse::testStcMatchesMnePython()
     // Write LH
     {
         SourceEstimate stcLh(m_stcDSPM.data.topRows(nSrcLh),
-                             m_stcDSPM.vertices.head(nSrcLh),
+                             std::vector<VertexIndex>(m_stcDSPM.vertices.begin(), m_stcDSPM.vertices.begin() + nSrcLh),
                              m_stcDSPM.tmin, m_stcDSPM.tstep);
         QVERIFY2(stcLh.write((cppDir + "/result-lh.stc").toStdU16String()), "Failed to write C++ LH STC");
     }
     // Write RH
     {
         SourceEstimate stcRh(m_stcDSPM.data.bottomRows(nSrcRh),
-                             m_stcDSPM.vertices.tail(nSrcRh),
+                             std::vector<VertexIndex>(m_stcDSPM.vertices.end() - nSrcRh, m_stcDSPM.vertices.end()),
                              m_stcDSPM.tmin, m_stcDSPM.tstep);
         QVERIFY2(stcRh.write((cppDir + "/result-rh.stc").toStdU16String()), "Failed to write C++ RH STC");
     }
@@ -722,9 +722,9 @@ void TestComputeRawInverse::testStcMatchesMnePython()
     if (!verticesMatchLh) {
         // Print first few mismatches
         int nMismatch = 0;
-        for (int i = 0; i < cppLh.vertices.size() && nMismatch < 10; ++i) {
-            if (cppLh.vertices(i) != pyLh.vertices(i)) {
-                printf("    vertex[%d]: cpp=%d python=%d\n", i, cppLh.vertices(i), pyLh.vertices(i));
+        for (std::size_t i = 0; i < cppLh.vertices.size() && nMismatch < 10; ++i) {
+            if (cppLh.vertices[i] != pyLh.vertices[i]) {
+                printf("    vertex[%zu]: cpp=%d python=%d\n", i, cppLh.vertices[i].value(), pyLh.vertices[i].value());
                 nMismatch++;
             }
         }
@@ -784,9 +784,9 @@ void TestComputeRawInverse::testStcMatchesMnePython()
     printf("  Vertices match: %s\n", verticesMatchRh ? "YES" : "NO");
     if (!verticesMatchRh) {
         int nMismatch = 0;
-        for (int i = 0; i < cppRh.vertices.size() && nMismatch < 10; ++i) {
-            if (cppRh.vertices(i) != pyRh.vertices(i)) {
-                printf("    vertex[%d]: cpp=%d python=%d\n", i, cppRh.vertices(i), pyRh.vertices(i));
+        for (std::size_t i = 0; i < cppRh.vertices.size() && nMismatch < 10; ++i) {
+            if (cppRh.vertices[i] != pyRh.vertices[i]) {
+                printf("    vertex[%zu]: cpp=%d python=%d\n", i, cppRh.vertices[i].value(), pyRh.vertices[i].value());
                 nMismatch++;
             }
         }

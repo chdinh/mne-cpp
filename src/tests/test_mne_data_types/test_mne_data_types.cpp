@@ -137,7 +137,7 @@ private slots:
     void sourceSpace_getVertno()
     {
         SourceSpaces ss;
-        std::vector<VectorXi> vertno = ss.get_vertno();
+        std::vector<std::vector<VertexIndex>> vertno = ss.get_vertno();
         QCOMPARE(vertno.size(), 0);
     }
 
@@ -150,7 +150,7 @@ private slots:
 
         const SourceSpaces ss(srcPath.toStdU16String());
         QCOMPARE(ss.size(), 2);
-        std::vector<VectorXi> vertno = ss.get_vertno();
+        std::vector<std::vector<VertexIndex>> vertno = ss.get_vertno();
         QCOMPARE(vertno.size(), 2);
         QVERIFY(vertno[0].size() > 0);
     }
@@ -354,7 +354,7 @@ private slots:
         float tmin = 0.0f;
         float tstep = 0.001f;
 
-        SourceEstimate stc(data, vertices, tmin, tstep);
+        SourceEstimate stc(data, make_indices<VertexIndex>(vertices), tmin, tstep);
         QVERIFY(!stc.empty());
         QCOMPARE(stc.data.rows(), 100);
         QCOMPARE(stc.data.cols(), 10);
@@ -402,8 +402,8 @@ private slots:
     void clusterInfo_basic()
     {
         ForwardClusterInfo ci;
-        ci.clusterVertnos.push_back(VectorXi::LinSpaced(5, 0, 4));
-        ci.clusterVertnos.push_back(VectorXi::LinSpaced(3, 10, 12));
+        ci.clusterVertnos.push_back(index_range<VertexIndex>(5));
+        ci.clusterVertnos.push_back(make_indices<VertexIndex>(std::vector<int>{10, 11, 12}));
         QCOMPARE(ci.clusterVertnos.size(), 2);
 
         ci.clusterVertnos.clear();
@@ -419,7 +419,7 @@ private slots:
         VectorXi vertices(50);
         for (int i = 0; i < 50; ++i)
             vertices(i) = i;
-        SourceEstimate stc(data, vertices, 0.0f, 0.001f);
+        SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
         SourceEstimate copy(stc);
         QVERIFY(!copy.empty());
@@ -433,7 +433,7 @@ private slots:
         VectorXi vertices(50);
         for (int i = 0; i < 50; ++i)
             vertices(i) = i;
-        SourceEstimate stc(data, vertices, 0.0f, 0.001f);
+        SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
         SourceEstimate reduced = stc.reduce(2, 5);
         QCOMPARE(reduced.data.cols(), 5);
@@ -445,7 +445,7 @@ private slots:
         VectorXi vertices(10);
         for (int i = 0; i < 10; ++i)
             vertices(i) = i;
-        SourceEstimate stc(data, vertices, 0.0f, 0.001f);
+        SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
         QVERIFY(!stc.empty());
 
         stc.clear();
@@ -739,9 +739,9 @@ private slots:
 
         sp->rearrange_source_space();
         QCOMPARE(sp->vertno.size(), 3);
-        QCOMPARE(sp->vertno(0), 0);
-        QCOMPARE(sp->vertno(1), 3);
-        QCOMPARE(sp->vertno(2), 7);
+        QCOMPARE(sp->vertno[0].value(), 0);
+        QCOMPARE(sp->vertno[1].value(), 3);
+        QCOMPARE(sp->vertno[2].value(), 7);
     }
 
     void sourceSpaces_appendAndAccess()
@@ -982,7 +982,7 @@ private slots:
         const SourceSpaces back = SourceSpaces::read(path, false).value();
         QCOMPARE(back.size(), fwd.src.size());
         QCOMPARE(back[0].nuse, fwd.src[0].nuse);
-        QCOMPARE(back.get_vertno()[1], fwd.src.get_vertno()[1]);
+        QVERIFY(back.get_vertno()[1] == fwd.src.get_vertno()[1]);
         QCOMPARE(SourceSpaces::read(path.parent_path() / "missing-src.fif").error().code, mne::ErrorCode::Io);
     }
 
@@ -996,7 +996,7 @@ private slots:
 
         Forward fwd(fwdPath.toStdU16String());
 
-        std::vector<VectorXi> vertno = fwd.src.get_vertno();
+        std::vector<std::vector<VertexIndex>> vertno = fwd.src.get_vertno();
         QCOMPARE(vertno.size(), fwd.src.size());
         for (int i = 0; i < std::ssize(vertno); ++i) {
             QVERIFY(vertno[i].size() > 0);

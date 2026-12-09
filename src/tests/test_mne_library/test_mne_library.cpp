@@ -365,7 +365,7 @@ void TestMneLibrary::sourceSpaces_getVertno()
     if (!readSourceSpaces(srcPath(), srcSpaces))
         QSKIP("Could not read source spaces");
 
-    std::vector<VectorXi> vertno = srcSpaces.get_vertno();
+    std::vector<std::vector<VertexIndex>> vertno = srcSpaces.get_vertno();
     QCOMPARE(vertno.size(), srcSpaces.size());
     for (int i = 0; i < std::ssize(vertno); i++)
         QVERIFY(vertno[i].size() > 0);
@@ -414,7 +414,7 @@ void TestMneLibrary::sourceSpaces_filterAndTransform()
 
     const SourceSpaces srcSpaces(srcPath().toStdU16String());
 
-    std::vector<VectorXi> vertno = srcSpaces.get_vertno();
+    std::vector<std::vector<VertexIndex>> vertno = srcSpaces.get_vertno();
     QVERIFY(vertno.size() >= 2);
     QVERIFY(vertno[0].size() > 0);
 
@@ -436,7 +436,7 @@ void TestMneLibrary::sourceSpaces_readAddGeom()
     SourceSpaceHemisphere* hemi0 = srcSpaces.hemisphereAt(0);
     QVERIFY(hemi0 != nullptr);
 
-    std::vector<VectorXi> vertno = srcSpaces.get_vertno();
+    std::vector<std::vector<VertexIndex>> vertno = srcSpaces.get_vertno();
     QVERIFY(vertno.size() >= 2);
     QVERIFY(lh.neighbor_vert.size() > 0 || lh.np > 0);
 }
@@ -653,7 +653,7 @@ void TestMneLibrary::sourceEstimate_fullLifecycle()
     for (int i = 0; i < 20; i++)
         verts[i] = i;
 
-    SourceEstimate stc1(sol, verts, 0.0f, 0.001f);
+    SourceEstimate stc1(sol, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     QVERIFY(!stc1.empty());
     QCOMPARE(stc1.samples(), 10);
 
@@ -676,7 +676,7 @@ void TestMneLibrary::sourceEstimate_writeReadBuffer()
 {
     MatrixXd sol = MatrixXd::Random(10, 5);
     VectorXi verts = VectorXi::LinSpaced(10, 0, 9);
-    SourceEstimate stc(sol, verts, 0.0f, 0.001f);
+    SourceEstimate stc(sol, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
 
     QTemporaryDir dir;
     const std::filesystem::path path = dir.filePath("buffer.stc").toStdU16String();
@@ -686,7 +686,7 @@ void TestMneLibrary::sourceEstimate_writeReadBuffer()
 
 void TestMneLibrary::sourceEstimate_writeRefusesMismatchedVertices()
 {
-    SourceEstimate stc(MatrixXd::Random(10, 5), VectorXi::LinSpaced(20, 0, 19), 0.0f, 0.001f);
+    SourceEstimate stc(MatrixXd::Random(10, 5), index_range<VertexIndex>(20), 0.0f, 0.001f);
 
     QTemporaryDir dir;
     QVERIFY(!stc.write(dir.filePath("mismatch.stc").toStdU16String()));
@@ -697,7 +697,7 @@ void TestMneLibrary::sourceEstimate_writeReadFile()
     int nSources = 50, nTimes = 10;
     MatrixXd data = MatrixXd::Random(nSources, nTimes);
     VectorXi vertices = VectorXi::LinSpaced(nSources, 0, nSources - 1);
-    SourceEstimate stc(data, vertices, 0.0f, 0.01f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.01f);
     QVERIFY(!stc.empty());
 
     QTemporaryDir scratch;
@@ -705,7 +705,7 @@ void TestMneLibrary::sourceEstimate_writeReadFile()
     QVERIFY(stc.write(tmpPath.toStdU16String()));
     const SourceEstimate stcRead(tmpPath.toStdU16String());
     QFile::remove(tmpPath);
-    QCOMPARE(stcRead.vertices, stc.vertices);
+    QVERIFY(stcRead.vertices == stc.vertices);
     QVERIFY(stcRead.data.isApprox(stc.data, 1e-6));
     QVERIFY(std::fabs(stcRead.tstep - stc.tstep) < 1e-7f);
 }
@@ -944,10 +944,10 @@ void TestMneLibrary::forwardSolution_clusterInfo()
 {
     ForwardClusterInfo ci;
     ci.clusterLabelNames.push_back("V1");
-    ci.clusterLabelIds.push_back(7);
-    ci.centroidVertno.push_back(42);
+    ci.clusterLabelIds.emplace_back(7);
+    ci.centroidVertno.emplace_back(42);
     ci.centroidSource_rr.push_back(Vector3f(0.5f, 0.25f, 0.125f));
-    ci.clusterVertnos.push_back(VectorXi::LinSpaced(2, 41, 42));
+    ci.clusterVertnos.push_back({VertexIndex(41), VertexIndex(42)});
     MatrixX3f rr(2, 3);
     rr << 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f;
     ci.clusterSource_rr.push_back(rr);

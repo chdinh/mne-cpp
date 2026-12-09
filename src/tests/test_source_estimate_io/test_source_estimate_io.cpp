@@ -45,9 +45,10 @@ private:
 
     SourceEstimate makeTestStc(int nVerts = 5, int nTimes = 10)
     {
-        VectorXi verts(nVerts);
+        std::vector<VertexIndex> verts;
+        verts.reserve(static_cast<std::size_t>(nVerts));
         for (int i = 0; i < nVerts; ++i)
-            verts(i) = i * 10;
+            verts.emplace_back(i * 10);
         MatrixXd data = MatrixXd::Random(nVerts, nTimes);
         return SourceEstimate(data, verts, 0.1f, 0.001f);
     }
@@ -89,9 +90,7 @@ private slots:
         QCOMPARE(loaded.data.cols(), stc.data.cols());
 
         // Vertex indices should match
-        for (int i = 0; i < stc.vertices.size(); ++i) {
-            QCOMPARE(loaded.vertices(i), stc.vertices(i));
-        }
+        QVERIFY(loaded.vertices == stc.vertices);
 
         // Data should be close (limited by text precision)
         QVERIFY((loaded.data - stc.data).norm() < 1e-5);
@@ -185,7 +184,7 @@ private slots:
         const std::filesystem::path path = std::filesystem::path(dir.path().toStdU16String()) / "padded.csv";
         write_text(path, "time, 3, 7,\n\n 0.010 , 1.5 ,\t-2 ,\n0.020,2.5,-3\n\n");
         const SourceEstimate stc = SourceEstimate::read_csv(path);
-        QCOMPARE(stc.vertices, (Eigen::VectorXi(2) << 3, 7).finished());
+        QVERIFY(stc.vertices == (std::vector<VertexIndex>{VertexIndex(3), VertexIndex(7)}));
         QCOMPARE(stc.data, (Eigen::MatrixXd(2, 2) << 1.5, 2.5, -2.0, -3.0).finished());
         QCOMPARE(stc.tmin, 0.010f);
         QVERIFY(std::abs(stc.tstep - 0.010f) < 1e-7f);
@@ -205,15 +204,14 @@ private slots:
         QVERIFY(read("header_only.csv", "time,0,1\n").empty());
 
         // Files that cannot be written
-        const SourceEstimate stc(Eigen::MatrixXd::Ones(2, 2), (Eigen::VectorXi(2) << 0, 1).finished(), 0.0f, 0.001f);
+        const SourceEstimate stc(Eigen::MatrixXd::Ones(2, 2), {VertexIndex(0), VertexIndex(1)}, 0.0f, 0.001f);
         QVERIFY(!stc.write_csv(base / "missing" / "stc.csv"));
         QVERIFY(!stc.write_matrix(base / "missing" / "stc.txt"));
     }
 
     void testCsvPreservesTimingInfo()
     {
-        VectorXi verts(2);
-        verts << 5, 15;
+        const std::vector<VertexIndex> verts{VertexIndex(5), VertexIndex(15)};
         MatrixXd data = MatrixXd::Ones(2, 3);
         SourceEstimate stc(data, verts, 0.05f, 0.002f);
 
@@ -241,14 +239,16 @@ private slots:
             1.4940791130065918, -0.2051582634449005, 0.3130677044391632, -0.8540957570075989,
             -2.5529897212982178, 0.653618574142456, 0.8644362092018127, -0.7421650290489197,
             2.269754648208618, -1.4543657302856445, 0.04575851559638977, -0.18718385696411133;
-        VectorXi verts(7);
-        verts << 3, 17, 42, 1000, 5, 99, 70000;
+        const std::vector<VertexIndex> verts = make_indices<VertexIndex>(std::vector<int>{3, 17, 42, 1000, 5, 99, 70000});
+        const auto slice = [&verts](std::size_t offset, std::size_t count) {
+            return std::vector<VertexIndex>(verts.begin() + static_cast<std::ptrdiff_t>(offset), verts.begin() + static_cast<std::ptrdiff_t>(offset + count));
+        };
         const QString dir = QStringLiteral(MNE_STC_DATA_DIR);
 
         const SourceEstimate lh((dir + "/py-lh.stc").toStdU16String());
         const SourceEstimate rh((dir + "/py-rh.stc").toStdU16String());
-        QCOMPARE(lh.vertices, verts.head(4));
-        QCOMPARE(rh.vertices, verts.tail(3));
+        QVERIFY(lh.vertices == slice(0, 4));
+        QVERIFY(rh.vertices == slice(4, 3));
         QVERIFY((lh.data - ref.topRows(4)).cwiseAbs().maxCoeff() < 1e-6);
         QVERIFY((rh.data - ref.bottomRows(3)).cwiseAbs().maxCoeff() < 1e-6);
         QVERIFY(std::abs(lh.tmin + 0.1f) < 1e-7f);
@@ -259,8 +259,8 @@ private slots:
         for (const QString& hemi : {QStringLiteral("lh"), QStringLiteral("rh")}) {
             const SourceEstimate w = SourceEstimate::read_w((dir + "/pyw-" + hemi + ".w").toStdU16String()).value();
             const int offset = hemi == "lh" ? 0 : 4;
-            QCOMPARE(w.vertices, verts.segment(offset, w.vertices.size()));
-            QVERIFY((w.data.col(0) - ref.col(0).segment(offset, w.vertices.size())).cwiseAbs().maxCoeff() < 1e-6);
+            QVERIFY(w.vertices == slice(static_cast<std::size_t>(offset), w.vertices.size()));
+            QVERIFY((w.data.col(0) - ref.col(0).segment(offset, std::ssize(w.vertices))).cwiseAbs().maxCoeff() < 1e-6);
         }
 
         // Files written by MNE-CPP must be byte-identical to mne-python's.
@@ -275,10 +275,10 @@ private slots:
         QVERIFY(both.write_hemisphere_pair(tmp.filePath("cpp-rh.stc").toStdU16String()));
         QCOMPARE(bytes(tmp.filePath("cpp-lh.stc")), bytes(dir + "/py-lh.stc"));
         QCOMPARE(bytes(tmp.filePath("cpp-rh.stc")), bytes(dir + "/py-rh.stc"));
-        QVERIFY(SourceEstimate(ref.col(0).tail(3), verts.tail(3), 0.0f, 0.0f).write_w(tmp.filePath("cpp-rh.w").toStdU16String()));
+        QVERIFY(SourceEstimate(ref.col(0).tail(3), slice(4, 3), 0.0f, 0.0f).write_w(tmp.filePath("cpp-rh.w").toStdU16String()));
         QCOMPARE(bytes(tmp.filePath("cpp-rh.w")), bytes(dir + "/pyw-rh.w"));
 
-        SourceEstimate bad(ref, verts.head(4), 0.0f, 1.0f);
+        SourceEstimate bad(ref, slice(0, 4), 0.0f, 1.0f);
         bad.nVerticesLh = 2;
         QCOMPARE(bad.write_hemisphere_pair(tmp.filePath("bad").toStdU16String()).error().code, mne::ErrorCode::Format);
         QCOMPARE(SourceEstimate::read_w(tmp.filePath("missing.w").toStdU16String()).error().code, mne::ErrorCode::Io);
@@ -293,7 +293,8 @@ private slots:
         cut.close();
         QCOMPARE(SourceEstimate::read(cut.fileName().toStdU16String()).error().code, mne::ErrorCode::Format);
 
-        // Label lookup: by vertex and hemisphere (rh starts where vertex numbers drop), or by cluster id.
+        // Label lookup: by vertex and hemisphere, the right one starting after nVerticesLh rows or, without it, where
+        // the vertex numbers drop; a label of one hemisphere does not take the rows of the other with the same vertex
         Label lhLabel;
         lhLabel.hemi = 0;
         lhLabel.vertices = VectorXi(3);
@@ -302,14 +303,13 @@ private slots:
         rhLabel.hemi = 1;
         rhLabel.vertices = VectorXi(2);
         rhLabel.vertices << 70000, 3;
-        VectorXi want(3);
-        want << 1, 2, 6;
-        QCOMPARE(both.indices_by_label(std::array{lhLabel, rhLabel}, false), want);
-        lhLabel.label_id = 42;
-        want.resize(1);
-        want << 2;
-        QCOMPARE(both.indices_by_label(std::span(&lhLabel, 1), true), want);
-        QVERIFY(both.indices_by_label({}, false).size() == 0);
+        const std::vector<SourceIndex> want{SourceIndex(1), SourceIndex(2), SourceIndex(6)};
+        QVERIFY(both.indices_by_label(std::array{lhLabel, rhLabel}) == want);
+        SourceEstimate unsplit = both;
+        unsplit.nVerticesLh = -1;
+        QVERIFY(unsplit.indices_by_label(std::array{lhLabel, rhLabel}) == want);
+        QVERIFY(both.row_hemispheres() == (std::vector<int>{0, 0, 0, 0, 1, 1, 1}) && unsplit.row_hemispheres() == both.row_hemispheres());
+        QVERIFY(both.indices_by_label({}).empty());
     }
 
     void testTruncatedStcAndWFiles()
@@ -343,7 +343,7 @@ private slots:
         QVERIFY2(wError(15).find("ends after 1 of its 3 vertices") != std::string::npos, wError(15).c_str());
 
         // Files in a directory that does not exist cannot be written
-        SourceEstimate stc(MatrixXd::Ones(3, 2), (VectorXi(3) << 1, 2, 3).finished(), 0.0f, 0.001f);
+        SourceEstimate stc(MatrixXd::Ones(3, 2), make_indices<VertexIndex>(std::vector<int>{1, 2, 3}), 0.0f, 0.001f);
         stc.nVerticesLh = 2;
         const std::filesystem::path missing = std::filesystem::path(tmp.path().toStdU16String()) / "missing";
         QCOMPARE(stc.write(missing / "x-lh.stc").error().code, mne::ErrorCode::Io);

@@ -125,8 +125,7 @@ private slots:
     void interpolation_createInterpolationMat()
     {
         // Simple setup: 4 vertices, 2 sensors projected to vertices 0 and 2
-        VectorXi projectedSensors(2);
-        projectedSensors << 0, 2;
+        const std::vector<mne::VertexIndex> projectedSensors{mne::VertexIndex(0), mne::VertexIndex(2)};
 
         // Distance table: nVertices x nSensors (4 x 2)
         auto matDist = std::make_shared<MatrixXd>(4, 2);
@@ -160,12 +159,12 @@ private slots:
         sensors << 0.1f, 0.1f, 0.5f,
             0.9f, 0.9f, 0.5f;
 
-        VectorXi projected = GeometryInfo::projectSensors(verts, sensors);
-        QCOMPARE(projected.size(), (Index)2);
+        const std::vector<mne::VertexIndex> projected = GeometryInfo::projectSensors(mne::PositionSet(verts, FIFFV_COORD_MRI), mne::PositionSet(sensors, FIFFV_COORD_MRI)).value();
+        QCOMPARE(projected.size(), std::size_t(2));
         // Nearest to (0.1, 0.1, 0.5) should be vertex 0
-        QCOMPARE(projected(0), 0);
+        QCOMPARE(projected[0].value(), 0);
         // Nearest to (0.9, 0.9, 0.5) should be vertex 3
-        QCOMPARE(projected(1), 3);
+        QCOMPARE(projected[1].value(), 3);
     }
 
     void geometryInfo_scdcBasic()
@@ -192,8 +191,7 @@ private slots:
         n3 << 1, 2;
         neighbors[3] = n3;
 
-        VectorXi subset(2);
-        subset << 0, 3;
+        std::vector<mne::VertexIndex> subset{mne::VertexIndex(0), mne::VertexIndex(3)};
 
         auto distMatrix = GeometryInfo::scdc(verts, neighbors, subset, 10.0);
         QVERIFY(distMatrix != nullptr);

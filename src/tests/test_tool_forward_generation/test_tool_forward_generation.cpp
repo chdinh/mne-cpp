@@ -157,12 +157,12 @@ void TestToolForwardGeneration::testSelectVerticesIcoBasic()
     QVERIFY(makeIcosahedron(1, icoVerts)); // 42 ico points
 
     VectorXi inuse;
-    VectorXi vertno;
+    std::vector<VertexIndex> vertno;
     int nSelected = selectVerticesIco(surfVerts, icoVerts, inuse, vertno);
 
     QVERIFY(nSelected > 0);
     QVERIFY(nSelected <= icoVerts.rows());
-    QCOMPARE(vertno.size(), (Eigen::Index)nSelected);
+    QCOMPARE(std::ssize(vertno), (Eigen::Index)nSelected);
     QCOMPARE(inuse.size(), surfVerts.rows());
 }
 
@@ -175,7 +175,7 @@ void TestToolForwardGeneration::testSelectVerticesIcoCount()
     QVERIFY(makeIcosahedron(2, icoVerts)); // 162 ico points
 
     VectorXi inuse;
-    VectorXi vertno;
+    std::vector<VertexIndex> vertno;
     int nSelected = selectVerticesIco(surfVerts, icoVerts, inuse, vertno);
 
     // Should select roughly as many as ico points
@@ -192,7 +192,7 @@ void TestToolForwardGeneration::testSelectVerticesIcoInuseVector()
     QVERIFY(makeIcosahedron(0, icoVerts)); // 12 ico points
 
     VectorXi inuse;
-    VectorXi vertno;
+    std::vector<VertexIndex> vertno;
     int nSelected = selectVerticesIco(surfVerts, icoVerts, inuse, vertno);
 
     // inuse should be binary (0 or 1)
@@ -204,8 +204,8 @@ void TestToolForwardGeneration::testSelectVerticesIcoInuseVector()
     QCOMPARE(inuse.sum(), nSelected);
 
     // vertno entries should correspond to 1s in inuse
-    for (int i = 0; i < vertno.size(); i++) {
-        QCOMPARE(inuse(vertno(i)), 1);
+    for (const VertexIndex vertex : vertno) {
+        QCOMPARE(inuse(vertex.value()), 1);
     }
 }
 

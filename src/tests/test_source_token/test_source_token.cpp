@@ -21,6 +21,9 @@
 
 #include <mne/inv/source_estimate.h>
 #include <mne/inv/source_token.h>
+#include <mne/base/strong_index.h>
+#include <mne/core/constants.h>
+#include <mne/core/position_set.h>
 
 //=============================================================================================================
 // QT INCLUDES
@@ -38,6 +41,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -57,19 +61,18 @@ SourceEstimate makeEstimate()
     for (int s = 0; s < data.rows(); ++s)
         for (int t = 0; t < data.cols(); ++t)
             data(s, t) = 1e-9 * (s + 1) * (t - 2);
-    VectorXi verts(6);
-    verts << 3, 17, 42, 101, 250, 999;
-    SourceEstimate est(data, verts, -0.05f, 0.002f);
+    SourceEstimate est(data, make_indices<VertexIndex>(std::vector<int>{3, 17, 42, 101, 250, 999}), -0.05f, 0.002f);
     est.method = InverseMethod::dSPM;
     est.sourceSpaceType = SourceSpaceType::Volume;
     est.orientationType = SourceOrientation::Loose;
-    est.positions = MatrixX3f(6, 3);
+    MatrixX3f positions(6, 3);
     for (int s = 0; s < 6; ++s)
-        est.positions.row(s) = RowVector3f(0.01f * s, -0.02f * s, 0.03f + 0.001f * s);
+        positions.row(s) = RowVector3f(0.01f * s, -0.02f * s, 0.03f + 0.001f * s);
+    est.positions = PositionSet(positions, FIFFV_COORD_HEAD);
 
     // Windows starting at zero are the common case for evoked responses.
     SourceCoupling grp;
-    grp.gridIndices = {1, 4, 5};
+    grp.gridIndices = {SourceIndex(1), SourceIndex(4), SourceIndex(5)};
     grp.moments = {Vector3d(1, 0, 0), Vector3d(0, 1, 0), Vector3d(0.6, 0, 0.8)};
     grp.correlations = MatrixXd(3, 3);
     grp.correlations << 1.0, 0.5, -0.25, 0.5, 1.0, 0.75, -0.25, 0.75, 1.0;
@@ -77,15 +80,15 @@ SourceEstimate makeEstimate()
     grp.tmax = 0.1f;
     est.couplings.push_back(grp);
     SourceCoupling grp2 = grp;
-    grp2.gridIndices = {0, 2, 3};
+    grp2.gridIndices = {SourceIndex(0), SourceIndex(2), SourceIndex(3)};
     grp2.tmin = 0.02f;
     grp2.tmax = 0.04f;
     est.couplings.push_back(grp2);
 
     FocalDipole dip;
-    dip.position = Vector3f(0.01f, 0.02f, 0.06f);
+    dip.position = Position(Vector3f(0.01f, 0.02f, 0.06f), FIFFV_COORD_HEAD);
     dip.moment = Vector3f(1e-8f, -2e-8f, 3e-8f);
-    dip.gridIndex = 4;
+    dip.gridIndex = SourceIndex(4);
     dip.goodness = 0.93f;
     dip.khi2 = 123.5f;
     dip.nfree = 300;
@@ -123,6 +126,7 @@ private slots:
     void roundTripsLabels();
     void roundTripsMeasures();
     void subSamplingKeepsTimeAxis();
+    void leavesOutPositionsOfAnotherFrame();
 };
 
 //=============================================================================================================
@@ -135,13 +139,13 @@ void TestSourceToken::roundTripsAllLayers()
     QCOMPARE(back.method, est.method);
     QCOMPARE(back.sourceSpaceType, est.sourceSpaceType);
     QCOMPARE(back.orientationType, est.orientationType);
-    QCOMPARE(back.vertices, est.vertices);
+    QVERIFY(back.vertices == est.vertices);
     QVERIFY((back.data - est.data).cwiseAbs().maxCoeff() < 1e-7 * est.data.cwiseAbs().maxCoeff());
     QCOMPARE(back.tmin, est.tmin);
     QCOMPARE(back.tstep, est.tstep);
     QCOMPARE(back.times.size(), est.times.size());
     QVERIFY((back.times - est.times).cwiseAbs().maxCoeff() < 1e-6f);
-    QCOMPARE(back.positions, est.positions);
+    QVERIFY(back.positions.rr() == est.positions.rr() && back.positions.frame() == FIFFV_COORD_HEAD);
 
     QCOMPARE(back.couplings.size(), est.couplings.size());
     for (size_t g = 0; g < est.couplings.size(); ++g) {
@@ -149,7 +153,7 @@ void TestSourceToken::roundTripsAllLayers()
         const SourceCoupling& b = back.couplings[g];
         QCOMPARE(b.tmin, a.tmin);
         QCOMPARE(b.tmax, a.tmax);
-        QCOMPARE(b.gridIndices, a.gridIndices);
+        QVERIFY(b.gridIndices == a.gridIndices);
         QCOMPARE(b.moments.size(), a.moments.size());
         for (size_t k = 0; k < a.moments.size(); ++k)
             QVERIFY((b.moments[k] - a.moments[k]).norm() < 1e-7);
@@ -159,9 +163,9 @@ void TestSourceToken::roundTripsAllLayers()
     QCOMPARE(back.focalDipoles.size(), size_t(1));
     const FocalDipole& d = back.focalDipoles[0];
     const FocalDipole& e = est.focalDipoles[0];
-    QCOMPARE(d.position, e.position);
+    QVERIFY(d.position.r() == e.position.r() && d.position.frame() == e.position.frame());
     QCOMPARE(d.moment, e.moment);
-    QCOMPARE(d.gridIndex, e.gridIndex);
+    QVERIFY(d.gridIndex == e.gridIndex);
     QCOMPARE(d.goodness, e.goodness);
     QCOMPARE(d.khi2, e.khi2);
     QCOMPARE(d.nfree, e.nfree);
@@ -251,7 +255,7 @@ void TestSourceToken::subSamplingKeepsTimeAxis()
     for (int s = 0; s < 10; ++s)
         for (int t = 0; t < 9; ++t)
             data(s, t) = s * 100 + t;
-    VectorXi verts = VectorXi::LinSpaced(10, 0, 90);
+    const std::vector<VertexIndex> verts = make_indices<VertexIndex>(std::vector<int>{0, 10, 20, 30, 40, 50, 60, 70, 80, 90});
     SourceEstimate est(data, verts, 0.1f, 0.01f);
 
     SourceTokenizeOptions opts;
@@ -262,7 +266,7 @@ void TestSourceToken::subSamplingKeepsTimeAxis()
     QCOMPARE(back.data.rows(), 5);
     QCOMPARE(back.data.cols(), 3);
     for (int s = 0; s < 5; ++s) {
-        QCOMPARE(back.vertices[s], verts[2 * s]);
+        QVERIFY(back.vertices[static_cast<std::size_t>(s)] == verts[static_cast<std::size_t>(2 * s)]);
         for (int t = 0; t < 3; ++t)
             QCOMPARE(back.data(s, t), data(2 * s, 3 * t));
     }
@@ -279,6 +283,21 @@ void TestSourceToken::subSamplingKeepsTimeAxis()
     const SourceEstimate capped = from_tokens(tokenize(wide, opts));
     QCOMPARE(capped.data.rows(), 4);
     QCOMPARE(capped.data.cols(), 10);
+}
+
+//=============================================================================================================
+
+void TestSourceToken::leavesOutPositionsOfAnotherFrame()
+{
+    // The stream holds head coordinates; positions and dipoles in MRI coordinates are left out, not taken for head ones
+    SourceEstimate est = makeEstimate();
+    est.positions = PositionSet(est.positions.rr(), FIFFV_COORD_MRI);
+    est.focalDipoles.front().position = Position(est.focalDipoles.front().position.r(), FIFFV_COORD_MRI);
+    const std::vector<SourceToken> tokens = tokenize(est);
+    QVERIFY(std::ranges::none_of(tokens, [](const SourceToken& token) { return token.id == SourceTokenId::PosBegin || token.id == SourceTokenId::DipoleBegin; }));
+    const SourceEstimate back = from_tokens(tokens);
+    QVERIFY(!back.has_positions() && back.focalDipoles.empty());
+    QVERIFY(back.vertices == est.vertices);
 }
 
 //=============================================================================================================

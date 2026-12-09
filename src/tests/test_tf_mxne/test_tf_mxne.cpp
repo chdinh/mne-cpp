@@ -74,7 +74,7 @@ private slots:
         TFMxNE result = TFMxNE::compute(G, M, params);
 
         // Should find some active sources
-        QVERIFY(!result.activeVertices.empty());
+        QVERIFY(!result.activeSources.empty());
         QVERIFY(result.nIterations > 0);
         QVERIFY(!result.stc.empty());
     }
@@ -101,7 +101,7 @@ private slots:
         params.bDebias = false; // default iterations and tolerance: they must land within 1e-3 of the minimum
         const TFMxNE result = TFMxNE::compute(G, G * z0 * phi, params);
 
-        QCOMPARE(result.activeVertices, std::vector<int>({5, 22}));
+        QVERIFY(result.activeSources == make_indices<SourceIndex>(std::vector<int>{5, 22}));
         const MatrixXd& z = result.tfCoefficients;
         MatrixXd full = MatrixXd::Zero(40, 16);
         full.row(5) = z.row(0);
@@ -117,7 +117,7 @@ private slots:
         MatrixXd G(0, 0);
         MatrixXd M(0, 0);
         TFMxNE result = TFMxNE::compute(G, M);
-        QVERIFY(result.activeVertices.empty());
+        QVERIFY(result.activeSources.empty());
     }
 
     void testComputeDimensionMismatch()
@@ -141,7 +141,7 @@ private slots:
         TFMxNE result = TFMxNE::compute(G, M, params);
 
         // With very high regularization, should have no active sources
-        QVERIFY(result.activeVertices.empty() || result.stc.data.norm() < 0.01);
+        QVERIFY(result.activeSources.empty() || result.stc.data.norm() < 0.01);
     }
 
     void testResultMethod()
@@ -191,10 +191,10 @@ private slots:
 
         const TFMxNE result = TFMxNE::compute(G, M, params);
         QVERIFY(result.nIterations < params.iMaxIterations);
-        QVERIFY(std::ranges::contains(result.activeVertices, 1) && std::ranges::contains(result.activeVertices, 5));
+        QVERIFY(std::ranges::contains(result.activeSources, SourceIndex(1)) && std::ranges::contains(result.activeSources, SourceIndex(5)));
         MatrixXd Z = MatrixXd::Zero(nSrc, Phi.rows());
-        for (int i = 0; i < std::ssize(result.activeVertices); ++i) {
-            Z.row(result.activeVertices[i]) = result.tfCoefficients.row(i);
+        for (int i = 0; i < std::ssize(result.activeSources); ++i) {
+            Z.row(result.activeSources[static_cast<std::size_t>(i)].value()) = result.tfCoefficients.row(i);
             QVERIFY((result.stc.data.row(i) - result.tfCoefficients.row(i) * Phi).norm() < 1e-12);
         }
 
@@ -218,9 +218,9 @@ private slots:
         // Debiasing refits the active set by least squares: G_A^T (M - G_A X) = 0.
         params.bDebias = true;
         const TFMxNE debiased = TFMxNE::compute(G, M, params);
-        MatrixXd GA(nCh, std::ssize(debiased.activeVertices));
-        for (int i = 0; i < std::ssize(debiased.activeVertices); ++i)
-            GA.col(i) = G.col(debiased.activeVertices[i]);
+        MatrixXd GA(nCh, std::ssize(debiased.activeSources));
+        for (int i = 0; i < std::ssize(debiased.activeSources); ++i)
+            GA.col(i) = G.col(debiased.activeSources[static_cast<std::size_t>(i)].value());
         QVERIFY((GA.transpose() * (M - GA * debiased.stc.data)).norm() <= 1e-10 * M.norm());
     }
 

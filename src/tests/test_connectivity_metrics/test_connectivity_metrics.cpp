@@ -8,6 +8,8 @@
 #include <mne/connectivity/connectivity_data.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/core/info.h>
+#include <mne/core/position_set.h>
+#include <mne/core/transform.h>
 #include <mne/connectivity/network/connectivity_network.h>
 #include <mne/connectivity/metrics/correlation.h>
 #include <mne/connectivity/metrics/coherence.h>
@@ -16,6 +18,8 @@
 #include <mne/connectivity/metrics/weighted_phase_lag_index.h>
 
 #include <cmath>
+#include <format>
+#include <string_view>
 #include <random>
 #include <numbers>
 
@@ -95,22 +99,37 @@ private slots:
         ConnectivityData settings;
         MatrixX3f pos(4, 3);
         pos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(pos);
-        QCOMPARE(settings.getNodePositions().rows(), 4);
+        settings.setNodePositions(PositionSet(pos, FIFFV_COORD_HEAD));
+        QCOMPARE(settings.getNodePositions().size(), 4);
 
-        // From the picked channels of a recording: EEG/MEG take their position, other channels sit at the origin
+        // From the picked channels of a recording, in head coordinates: an EEG electrode at its position, an MEG
+        // sensor moved from the device with the device to head transform, other channels at the origin
         mne::Info info;
         const QList<int> kinds{FIFFV_STIM_CH, FIFFV_EEG_CH, FIFFV_MEG_CH};
+        const QList<int> frames{FIFFV_COORD_UNKNOWN, FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE};
         for (int k = 0; k < kinds.size(); ++k) {
             mne::ChannelInfo ch;
             ch.kind = kinds[k];
+            ch.coord_frame = frames[k];
+            ch.ch_name = std::format("CH {}", k);
             ch.chpos.r0 = Vector3f(k + 1.0f, 2.0f * k, -1.0f);
             info.chs.push_back(ch);
         }
-        settings.setNodePositions(info, RowVector3i(1, 0, 2));
+        // Without a device to head transform the MEG sensor cannot be placed, and the positions stay as they were
+        const auto noTransform = settings.setNodePositions(info, RowVector3i(1, 0, 2));
+        QVERIFY(!noTransform && std::string_view(noTransform.error().what()).starts_with("[placement/missing-transform]"));
+        QCOMPARE(settings.getNodePositions().size(), 4);
+        info.dev_head_t = mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Matrix3f::Identity(), Vector3f(0.0f, 0.0f, 0.5f));
+        QVERIFY(settings.setNodePositions(info, RowVector3i(1, 0, 2)).has_value());
         MatrixX3f expected(3, 3);
-        expected << 2, 2, -1, 0, 0, 0, 3, 4, -1;
-        QCOMPARE(settings.getNodePositions(), expected);
+        expected << 2, 2, -1, 0, 0, 0, 3, 4, -0.5f;
+        QCOMPARE(settings.getNodePositions().rr(), expected);
+        QCOMPARE(settings.getNodePositions().frame(), FIFFV_COORD_HEAD);
+
+        // An electrode in MRI coordinates is not taken for one in head coordinates
+        info.chs[1].coord_frame = FIFFV_COORD_MRI;
+        const auto inMri = settings.setNodePositions(info, RowVector3i(1, 0, 2));
+        QVERIFY(!inMri && std::string_view(inMri.error().what()).starts_with("[placement/frame-mismatch]"));
     }
 
     void testConnectivitySettingsClearAll()
@@ -239,7 +258,7 @@ private slots:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(nodePos);
+        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         QCOMPARE(networks.size(), 1);
@@ -273,7 +292,7 @@ private slots:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(nodePos);
+        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         QCOMPARE(networks.size(), 1);
@@ -291,7 +310,7 @@ private slots:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(nodePos);
+        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         QCOMPARE(networks.size(), 1);
@@ -309,7 +328,7 @@ private slots:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(nodePos);
+        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         QCOMPARE(networks.size(), 1);
@@ -327,7 +346,7 @@ private slots:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(nodePos);
+        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         QCOMPARE(networks.size(), 1);
@@ -345,7 +364,7 @@ private slots:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(nodePos);
+        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         QCOMPARE(networks.size(), 1);
@@ -363,7 +382,7 @@ private slots:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(nodePos);
+        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         QCOMPARE(networks.size(), 1);
@@ -381,7 +400,7 @@ private slots:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(nodePos);
+        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         QCOMPARE(networks.size(), 1);
@@ -399,7 +418,7 @@ private slots:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(nodePos);
+        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         QCOMPARE(networks.size(), 1);
@@ -417,7 +436,7 @@ private slots:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(nodePos);
+        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         QCOMPARE(networks.size(), 3);

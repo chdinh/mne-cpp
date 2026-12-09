@@ -195,14 +195,14 @@ void TestMneLabelPython::labelSourceSelection()
     const Label l = label(name);
     QVERIFY2(!l.empty(), qPrintable(name));
 
-    VectorXi sel;
-    const std::vector<VectorXi> vertno = m_fwd.src.label_src_vertno_sel(l, sel);
+    std::vector<SourceIndex> sel;
+    const std::vector<std::vector<VertexIndex>> vertno = m_fwd.src.label_src_vertno_sel(l, sel);
 
     QCOMPARE(static_cast<int>(sel.size()), count);
-    QCOMPARE(sel(0), first);
-    QCOMPARE(sel(sel.size() - 1), last);
+    QCOMPARE(sel.front().value(), first);
+    QCOMPARE(sel.back().value(), last);
     QCOMPARE(static_cast<int>(vertno[l.hemi].size()), count);
-    QCOMPARE(vertno[l.hemi](0), firstVertno);
+    QCOMPARE(vertno[l.hemi].front().value(), firstVertno);
     QCOMPARE(static_cast<int>(vertno[1 - l.hemi].size()), 0);
 }
 
@@ -275,8 +275,8 @@ void TestMneLabelPython::pickRegions_matchesPython()
     QCOMPARE(f.src[0].inuse.sum(), nuseLh);
     QCOMPARE(f.src[1].inuse.sum(), nuseRh);
     for (int h = 0; h < 2; ++h) {
-        for (int k = 0; k < f.src[h].vertno.size(); ++k) {
-            QCOMPARE(f.src[h].inuse(f.src[h].vertno(k)), 1);
+        for (const VertexIndex vertex : f.src[h].vertno) {
+            QCOMPARE(f.src[h].inuse(vertex.value()), 1);
         }
     }
 
@@ -327,10 +327,16 @@ void TestMneLabelPython::clusterForward_invariants()
         const ForwardClusterInfo& info = c.src.hemisphereAt(h)->cluster_info;
         nClusters += static_cast<int>(info.clusterVertnos.size());
         QCOMPARE(info.centroidVertno.size(), info.clusterVertnos.size());
+        // A cluster's source stands on its centroid, a vertex; the id of its label is kept apart
+        QVERIFY(c.src[h].vertno == info.centroidVertno);
+        QCOMPARE(info.clusterLabelIds.size(), info.clusterVertnos.size());
         for (int k = 0; k < std::ssize(info.clusterVertnos); ++k) {
-            nAssigned += static_cast<int>(info.clusterVertnos[k].size());
-            // Every centroid is one of the region's own sources.
-            QVERIFY((small.src[h].vertno.array() == info.centroidVertno[k]).any());
+            const auto cluster = static_cast<std::size_t>(k);
+            nAssigned += static_cast<int>(info.clusterVertnos[cluster].size());
+            // Every centroid is one of the region's own sources, a vertex of its cluster, inside the cluster's label
+            QVERIFY(std::ranges::contains(small.src[h].vertno, info.centroidVertno[cluster]));
+            QVERIFY(std::ranges::contains(info.clusterVertnos[cluster], info.centroidVertno[cluster]));
+            QCOMPARE(m_annot[h].getLabelIds()(info.centroidVertno[cluster].value()), info.clusterLabelIds[cluster].value());
         }
     }
 
@@ -360,7 +366,7 @@ void TestMneLabelPython::clusterForward_invariants()
     for (int h = 0, row = 0; h < 2; ++h) {
         const ForwardClusterInfo& info = c.src.hemisphereAt(h)->cluster_info;
         for (int k = 0; k < std::ssize(info.centroidVertno); ++k, ++row) {
-            const int v = info.centroidVertno[k];
+            const int v = info.centroidVertno[static_cast<std::size_t>(k)].value();
             QVERIFY((surf.source_rr.row(row) - small.src[h].rr.row(v)).norm() < 1e-6f);
             QVERIFY(std::abs(surf.source_nn.row(3 * row + 2).dot(small.src[h].nn.row(v)) - 1.0f) < 1e-4f);
         }
@@ -422,30 +428,31 @@ void TestMneLabelPython::assembleKernel_label()
 
     MatrixXd kFull;
     SparseMatrix<double> nnFull;
-    std::vector<VectorXi> vFull;
+    std::vector<std::vector<VertexIndex>> vFull;
     QVERIFY(prepared.assemble_kernel(Label(), method.toStdString(), false, kFull, nnFull, vFull));
 
     const Label l = label(name);
     MatrixXd kLabel;
     SparseMatrix<double> nnLabel;
-    std::vector<VectorXi> vLabel;
+    std::vector<std::vector<VertexIndex>> vLabel;
     QVERIFY(prepared.assemble_kernel(l, method.toStdString(), false, kLabel, nnLabel, vLabel));
 
     // The label kernel is the label's rows of the full kernel, the same rows
     // mne-python's _assemble_kernel selects with src_sel. It is computed by a
     // separate matrix product, so compare to rounding (FMA/SIMD differ by
     // platform), not bitwise.
-    VectorXi sel;
+    std::vector<SourceIndex> sel;
     prepared.src.label_src_vertno_sel(l, sel);
     QCOMPARE(static_cast<int>(kLabel.rows()), 3 * static_cast<int>(sel.size()));
     QCOMPARE(kLabel.cols(), kFull.cols());
     const int hemiOffset = l.hemi == 1 ? static_cast<int>(vFull[0].size()) : 0;
     QCOMPARE(static_cast<int>(vLabel[l.hemi].size()), static_cast<int>(sel.size()));
-    for (int i = 0; i < sel.size(); ++i) {
-        const MatrixXd rowsFull = kFull.block(3 * sel(i), 0, 3, kFull.cols());
+    for (int i = 0; i < std::ssize(sel); ++i) {
+        const int source = sel[static_cast<std::size_t>(i)].value();
+        const MatrixXd rowsFull = kFull.block(3 * source, 0, 3, kFull.cols());
         QVERIFY2((kLabel.block(3 * i, 0, 3, kLabel.cols()) - rowsFull).norm() <= 1e-10 * rowsFull.norm(),
                  qPrintable(QStringLiteral("label source %1").arg(i)));
-        QCOMPARE(vLabel[l.hemi](i), vFull[l.hemi](sel(i) - hemiOffset));
+        QVERIFY(vLabel[l.hemi][static_cast<std::size_t>(i)] == vFull[l.hemi][static_cast<std::size_t>(source - hemiOffset)]);
     }
 
     if (method == "MNE") {
@@ -484,7 +491,7 @@ void TestMneLabelPython::assembleKernel_label()
         QCOMPARE(static_cast<int>(nnLabel.rows()), static_cast<int>(sel.size()));
         QCOMPARE(static_cast<int>(nnLabel.cols()), static_cast<int>(sel.size()));
         for (int i = 0; i < sel.size(); ++i) {
-            QCOMPARE(nnLabel.coeff(i, i), nnFull.coeff(sel(i), sel(i)));
+            QCOMPARE(nnLabel.coeff(i, i), nnFull.coeff(sel[static_cast<std::size_t>(i)].value(), sel[static_cast<std::size_t>(i)].value()));
             QVERIFY(nnLabel.coeff(i, i) > 0.0);
         }
     }
@@ -503,7 +510,7 @@ void TestMneLabelPython::clusterKernel_invariants()
                               .prepare_inverse_operator(evoked.nave, 1.0f / 9.0f, false);
     MatrixXd K;
     SparseMatrix<double> nn;
-    std::vector<VectorXi> v;
+    std::vector<std::vector<VertexIndex>> v;
     QVERIFY(inv.assemble_kernel(Label(), "MNE", false, K, nn, v));
 
     MatrixXd D;

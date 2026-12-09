@@ -328,6 +328,9 @@ void TestVizBrainSceneIntegration::brainView_constructAndSetters()
     network.add_node(Eigen::Vector3f::Zero());
     network.add_node(Eigen::Vector3f::Constant(0.01f));
     network.add_edge(mne::NetworkEdge(0, 1, Eigen::MatrixXd::Constant(1, 1, 0.5)));
+    // Nodes of an unknown frame are not drawn; these stand on the surfaces, in MRI coordinates
+    QVERIFY(!view.loadNetwork(network, "Coherence"));
+    network.set_frame(FIFFV_COORD_MRI);
     const std::filesystem::path avePath = dataPath(QStringLiteral("MEG/sample/sample_audvis-ave.fif"));
     const std::filesystem::path fwdPath = dataPath(QStringLiteral("Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif"));
     const std::filesystem::path transPath = dataPath(QStringLiteral("MEG/sample/all-trans.fif"));
@@ -370,9 +373,10 @@ void TestVizBrainSceneIntegration::brainView_constructAndSetters()
 
     // Cardinal fiducials come in head coordinates, in MRI ones once the head <-> MRI transform is loaded
     // (MNE-Python: apply_trans(invert_transform(mri_head_t), dig[k]["r"]))
-    std::map<int, Eigen::Vector3f> fiducials = modelView.cardinalFiducialsInMri();
+    std::map<int, mne::Position> fiducials = modelView.cardinalFiducials();
     QCOMPARE(fiducials.size(), std::size_t(3));
-    QVERIFY(std::fabs(fiducials[FIFFV_POINT_LPA].x() + 0.07137661f) < 1e-6f);
+    QVERIFY(std::fabs(fiducials[FIFFV_POINT_LPA].r().x() + 0.07137661f) < 1e-6f);
+    QCOMPARE(fiducials[FIFFV_POINT_LPA].frame(), FIFFV_COORD_HEAD);
     QVERIFY(!modelView.loadTransformation(std::filesystem::path(dir.filePath(QStringLiteral("missing-trans.fif")).toStdU16String())));
     QVERIFY(modelView.loadTransformation(transPath));
     // The helmet follows the transform in either order of loading, into MRI coordinates
@@ -429,15 +433,15 @@ void TestVizBrainSceneIntegration::brainView_constructAndSetters()
     QVERIFY(dipoleHitAt(Eigen::Vector3f(0.00381462f, -0.01784828f, 0.0130306f)));
     modelView.clearCameraFocusOverride();
 
-    fiducials = modelView.cardinalFiducialsInMri();
+    fiducials = modelView.cardinalFiducials();
     const std::map<int, Eigen::Vector3f> expected{{FIFFV_POINT_LPA, Eigen::Vector3f(-0.06925742f, 0.01058946f, -0.02500086f)},
                                                   {FIFFV_POINT_NASION, Eigen::Vector3f(0.00337909f, 0.09465942f, 0.03225918f)},
                                                   {FIFFV_POINT_RPA, Eigen::Vector3f(0.07728562f, 0.01205367f, -0.03024882f)}};
     for (const auto& [kind, position] : expected) {
-        QVERIFY2((fiducials[kind] - position).norm() < 1e-6f, qPrintable(QString::number(kind)));
+        QVERIFY2((fiducials[kind].r() - position).norm() < 1e-6f && fiducials[kind].frame() == FIFFV_COORD_MRI, qPrintable(QString::number(kind)));
     }
     modelView.clearTransformation();
-    QVERIFY(std::fabs(modelView.cardinalFiducialsInMri()[FIFFV_POINT_LPA].x() + 0.07137661f) < 1e-6f);
+    QVERIFY(std::fabs(modelView.cardinalFiducials()[FIFFV_POINT_LPA].r().x() + 0.07137661f) < 1e-6f);
 
     // The head <-> MRI transform is found wherever it sits in the file; a file without one is refused
     mne::TransformSet allTrans;
@@ -455,9 +459,9 @@ void TestVizBrainSceneIntegration::brainView_constructAndSetters()
         stream->end_file();
     }
     QVERIFY(modelView.loadTransformation(std::filesystem::path(reordered.toStdU16String())));
-    fiducials = modelView.cardinalFiducialsInMri();
+    fiducials = modelView.cardinalFiducials();
     for (const auto& [kind, position] : expected) {
-        QVERIFY2((fiducials[kind] - position).norm() < 1e-6f, qPrintable(QString::number(kind)));
+        QVERIFY2((fiducials[kind].r() - position).norm() < 1e-6f && fiducials[kind].frame() == FIFFV_COORD_MRI, qPrintable(QString::number(kind)));
     }
     QVERIFY(!modelView.loadTransformation(std::filesystem::path(devOnly.toStdU16String())));
 }
@@ -571,7 +575,7 @@ void TestVizBrainSceneIntegration::brainSceneTree_objects()
     QCOMPARE(tree.count(), 0);
 
     // Empty input adds nothing
-    QCOMPARE(tree.addDigitizerData({}), -1);
+    QCOMPARE(tree.addDigitizerData({}).value(), -1);
     QCOMPARE(tree.count(), 0);
 
     // One point of each kind: a category node each, the points counted together
@@ -580,6 +584,7 @@ void TestVizBrainSceneIntegration::brainSceneTree_objects()
         mne::DigPoint dig;
         dig.kind = kind;
         dig.ident = ident;
+        dig.coord_frame = FIFFV_COORD_HEAD;
         dig.r[0] = x;
         dig.r[1] = y;
         dig.r[2] = z;
@@ -590,7 +595,15 @@ void TestVizBrainSceneIntegration::brainSceneTree_objects()
     point(FIFFV_POINT_HPI, 1, 0.01f, 0.01f, 0.06f);
     point(FIFFV_POINT_EEG, 1, 0.02f, 0.02f, 0.07f);
     point(FIFFV_POINT_EXTRA, 1, 0.03f, 0.03f, 0.05f);
-    QVERIFY(tree.addDigitizerData(points) >= 0);
+    // Points of another frame than head or MRI, or of two frames, are not placed
+    std::vector<mne::DigPoint> mixed = points;
+    mixed.back().coord_frame = FIFFV_COORD_MRI;
+    QVERIFY(!tree.addDigitizerData(mixed).has_value());
+    mixed.assign(1, points.front());
+    mixed.front().coord_frame = FIFFV_COORD_DEVICE;
+    QVERIFY(!tree.addDigitizerData(mixed).has_value());
+    QCOMPARE(tree.count(), 0);
+    QVERIFY(tree.addDigitizerData(points).value() >= 0);
     const std::vector<int> categories = nodesOf(tree, BrainSceneTree::Kind::Digitizer);
     QCOMPARE(categories.size(), std::size_t(4));
     std::size_t total = 0;
@@ -602,12 +615,13 @@ void TestVizBrainSceneIntegration::brainSceneTree_objects()
     QCOMPARE(total, std::size_t(5));
 
     // Sensors group under their type; an empty list adds only the group
-    const int megGroup = tree.addSensors("MEG", {});
+    const int megGroup = tree.addSensors("MEG", {}, FIFFV_COORD_HEAD).value();
     QVERIFY(megGroup >= 0);
     QVERIFY(tree.children(megGroup).empty());
     BrainSceneTree::Sensor sensor;
     sensor.name = "Sensor1";
-    const int eegGroup = tree.addSensors("EEG", std::vector<BrainSceneTree::Sensor>{sensor});
+    QVERIFY(!tree.addSensors("MEG", std::vector<BrainSceneTree::Sensor>{sensor}, FIFFV_COORD_DEVICE).has_value());
+    const int eegGroup = tree.addSensors("EEG", std::vector<BrainSceneTree::Sensor>{sensor}, FIFFV_COORD_HEAD).value();
     QCOMPARE(tree.children(eegGroup).size(), std::size_t(1));
     QCOMPARE(tree.text(tree.children(eegGroup).front()), std::string("Sensor1"));
     QCOMPARE(nodesOf(tree, BrainSceneTree::Kind::Sensor).size(), std::size_t(1));
@@ -1121,8 +1135,7 @@ void TestVizBrainSceneIntegration::rtSourceInterpolationMatWorker_basics()
     mne::Label b;
     b.label_id = 20;
     b.vertices = Eigen::VectorXi::LinSpaced(3, 3, 5);
-    Eigen::VectorXi sources(3);
-    sources << 0, 1, 4;
+    const std::vector<mne::VertexIndex> sources{mne::VertexIndex(0), mne::VertexIndex(1), mne::VertexIndex(4)};
     worker.setAnnotationInfoLeft(labelIds, {a, b}, sources);
     worker.setVisualizationType(SourceInterpolationMatrixWorker::AnnotationBased);
     worker.computeInterpolationMatrix();
@@ -1154,8 +1167,7 @@ void TestVizBrainSceneIntegration::rtSourceInterpolationMatWorker_basics()
     neighbors[0] = (Eigen::VectorXi(1) << 1).finished();
     neighbors[1] = (Eigen::VectorXi(2) << 0, 2).finished();
     neighbors[2] = (Eigen::VectorXi(1) << 1).finished();
-    Eigen::VectorXi ends(2);
-    ends << 0, 2;
+    const std::vector<mne::VertexIndex> ends{mne::VertexIndex(0), mne::VertexIndex(2)};
     worker.setInterpolationInfoLeft(rr, neighbors, ends);
     worker.setVisualizationType(SourceInterpolationMatrixWorker::InterpolationBased);
     worker.setInterpolationFunction("linear");
@@ -1365,8 +1377,7 @@ void TestVizBrainSceneIntegration::stcLoadingWorker_basics()
     const QString lhPath = dir.filePath(QStringLiteral("test-lh.stc"));
     Eigen::MatrixXd data(2, 3);
     data << 1.0, 2.0, 3.0, 4.0, 5.0, 6.0;
-    Eigen::VectorXi vertices(2);
-    vertices << 0, 3;
+    const std::vector<mne::VertexIndex> vertices{mne::VertexIndex(0), mne::VertexIndex(3)};
     {
         QVERIFY(mne::SourceEstimate(data, vertices, 0.0f, 0.001f).write(lhPath.toStdU16String()));
     }
@@ -1549,7 +1560,7 @@ void TestVizBrainSceneIntegration::rtWorkers_extended()
 
         Eigen::MatrixX3f emptyVerts;
         std::vector<Eigen::VectorXi> emptyNeighbors;
-        Eigen::VectorXi emptyVtx;
+        const std::vector<mne::VertexIndex> emptyVtx;
         worker.setInterpolationInfoLeft(emptyVerts, emptyNeighbors, emptyVtx);
         worker.setInterpolationInfoRight(emptyVerts, emptyNeighbors, emptyVtx);
 
@@ -1854,8 +1865,7 @@ void TestVizBrainSceneIntegration::sourceEstimateOverlay_colorsSurface()
     Eigen::MatrixXd data(2, 2);
     data << 1.0, -4.0,
         4.0, 2.0;
-    Eigen::VectorXi vertices(2);
-    vertices << 0, 2;
+    const std::vector<mne::VertexIndex> vertices{mne::VertexIndex(0), mne::VertexIndex(2)};
     overlay.setStcData(mne::SourceEstimate(data, vertices, -0.1f, 0.01f), 0);
     QVERIFY(overlay.isLoaded());
     QCOMPARE(overlay.numTimePoints(), 2);
@@ -1895,8 +1905,7 @@ void TestVizBrainSceneIntegration::sourceEstimateOverlay_colorsSurface()
     // The data column concatenates both hemispheres
     Eigen::MatrixXd rhData(1, 2);
     rhData << 5.0, 6.0;
-    Eigen::VectorXi rhVertices(1);
-    rhVertices << 1;
+    const std::vector<mne::VertexIndex> rhVertices{mne::VertexIndex(1)};
     overlay.setStcData(mne::SourceEstimate(rhData, rhVertices, -0.1f, 0.01f), 1);
     const Eigen::VectorXd column = overlay.sourceDataColumn(1);
     QCOMPARE(column.size(), Eigen::Index(3));
@@ -2009,8 +2018,7 @@ void TestVizBrainSceneIntegration::sourceEstimateSession_basics()
     const QString lhPath = dir.filePath(QStringLiteral("test-lh.stc"));
     Eigen::MatrixXd data(2, 3);
     data << 1.0, 2.0, 3.0, 4.0, 5.0, 6.0;
-    Eigen::VectorXi vertices(2);
-    vertices << 0, 3;
+    const std::vector<mne::VertexIndex> vertices{mne::VertexIndex(0), mne::VertexIndex(3)};
     {
         QVERIFY(mne::SourceEstimate(data, vertices, -0.01f, 0.005f).write(lhPath.toStdU16String()));
     }

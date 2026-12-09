@@ -235,7 +235,7 @@ private slots:
             data(1, t) = std::cos(0.5 * t) * 1e-8;
             data(2, t) = (0.3 * t - 0.4) * 1e-8;
         }
-        SourceEstimate stc(data, (VectorXi(3) << 841, 3046, 713).finished(), 0.1f, 0.002f);
+        SourceEstimate stc(data, make_indices<VertexIndex>(std::vector<int>{841, 3046, 713}), 0.1f, 0.002f);
         stc.nVerticesLh = 2;
 
         const Evoked evoked = mne::apply_forward(m_fwd, stc, ave.info);
@@ -259,7 +259,7 @@ private slots:
         QVERIFY(std::abs(evoked.data.cwiseAbs().sum() - 0.000162240427669) <= 1e-5 * 0.000162240427669);
 
         // A vertex the forward does not have is refused, as with mne's on_missing="raise"
-        SourceEstimate missing(data.topRows(1), (VectorXi(1) << 842).finished(), 0.1f, 0.002f);
+        SourceEstimate missing(data.topRows(1), std::vector<VertexIndex>{VertexIndex(842)}, 0.1f, 0.002f);
         missing.nVerticesLh = 1;
         ScopedLogCapture capture;
         QCOMPARE(mne::apply_forward(m_fwd, missing, ave.info).data.size(), Eigen::Index(0));

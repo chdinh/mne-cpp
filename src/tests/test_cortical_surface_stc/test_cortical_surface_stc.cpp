@@ -39,7 +39,7 @@ SourceEstimate makeStubStc(int nVertices, int nTimes)
     for (int v = 0; v < nVertices; ++v) {
         vertices[v] = v;
     }
-    return SourceEstimate(data, vertices, 0.0f, 1.0e-3f);
+    return SourceEstimate(data, make_indices<VertexIndex>(vertices), 0.0f, 1.0e-3f);
 }
 
 } // namespace

@@ -164,7 +164,7 @@ void TestMneSourceSpaceOpsPython::patchStatistics()
     for (int k = 0; k < s.nuse; ++k) {
         QVERIFY(s.patches[k].has_value());
         const SourcePatch& p = *s.patches[k];
-        QCOMPARE(p.vert, s.vertno[k]);
+        QCOMPARE(p.vert, s.vertno[static_cast<std::size_t>(k)].value());
         members += static_cast<int>(p.memb_vert.size());
         largest = std::max(largest, static_cast<int>(p.memb_vert.size()));
         area += p.area;
@@ -215,10 +215,10 @@ void TestMneSourceSpaceOpsPython::volumeGrid()
     QVERIFY((vol->rr.row(vol->np - 1).cast<double>() - RowVector3d(0.07, 0.08, 0.11)).norm() < 1e-6);
 
     QCOMPARE(vol->nuse, nuse);
-    QCOMPARE(vol->vertno.sum(), vertnoSum);
+    QCOMPARE(index_values<VectorXi>(vol->vertno).sum(), vertnoSum);
     double used = 0.0;
     for (int k = 0; k < vol->nuse; ++k)
-        used += vol->rr.row(vol->vertno[k]).cast<double>().sum();
+        used += vol->rr.row(vol->vertno[static_cast<std::size_t>(k)].value()).cast<double>().sum();
     QVERIFY2(closeTo(used, rrUsedSum, 1e-5), qPrintable(QStringLiteral("rr used sum %1").arg(used, 0, 'g', 10)));
 }
 
@@ -246,7 +246,7 @@ void TestMneSourceSpaceOpsPython::writeRoundTrip()
         QCOMPARE(b.ntri, a.ntri);
         QCOMPARE(b.id, a.id);
         QCOMPARE(b.coord_frame, a.coord_frame);
-        QCOMPARE(b.vertno, a.vertno);
+        QVERIFY(b.vertno == a.vertno);
         QVERIFY((b.rr - a.rr).cwiseAbs().maxCoeff() < 1e-7f);
         QVERIFY((b.nn - a.nn).cwiseAbs().maxCoeff() < 1e-6f);
     }
@@ -266,7 +266,7 @@ void TestMneSourceSpaceOpsPython::writeRoundTrip()
     // Like MNE-C, the point list carries no selection, so a surface space reads back with none in use.
     QCOMPARE(sel[0]->nuse, 0);
     for (int k = 0; k < sel[0]->np; ++k)
-        QVERIFY((sel[0]->rr.row(k) - m_spaces[0]->rr.row(m_spaces[0]->vertno[k])).cwiseAbs().maxCoeff() < 1e-7f);
+        QVERIFY((sel[0]->rr.row(k) - m_spaces[0]->rr.row(m_spaces[0]->vertno[static_cast<std::size_t>(k)].value())).cwiseAbs().maxCoeff() < 1e-7f);
 }
 
 //=============================================================================================================
@@ -319,7 +319,7 @@ void TestMneSourceSpaceOpsPython::volumeNeighborsRoundTrip()
     QCOMPARE(b.type, static_cast<int>(FIFFV_MNE_SPACE_VOLUME));
     QCOMPARE(b.np, vol->np);
     QCOMPARE(b.nuse, vol->nuse);
-    QCOMPARE(b.vertno, vol->vertno);
+    QVERIFY(b.vertno == vol->vertno);
     for (int c = 0; c < 3; ++c)
         QCOMPARE(b.vol_dims[c], vol->vol_dims[c]);
     QCOMPARE(b.nneighbor_vert, vol->nneighbor_vert);
@@ -337,7 +337,7 @@ void TestMneSourceSpaceOpsPython::volumeNeighborsRoundTrip()
     for (int k = 0; k < sel[0]->np; ++k) {
         for (int n : sel[0]->neighbor_vert[k]) {
             if (n >= 0)
-                QVERIFY((sel[0]->rr.row(n) - vol->rr.row(vol->vertno[k])).norm() < 0.0175f);
+                QVERIFY((sel[0]->rr.row(n) - vol->rr.row(vol->vertno[static_cast<std::size_t>(k)].value())).norm() < 0.0175f);
         }
     }
 }
@@ -368,7 +368,7 @@ void TestMneSourceSpaceOpsPython::icoDownsample_matchesPythonIco()
     const SourceSpaceHemisphere down = SourceSpace::icoDownsample(hemi, 2);
     QCOMPARE(down.nuse, 162);
     QCOMPARE(down.inuse.sum(), 162);
-    QVERIFY(down.vertno == expected);
+    QVERIFY(index_values<VectorXi>(down.vertno) == expected);
     QCOMPARE(SourceSpace::icoDownsample(hemi, 0).nuse, 12);
 
     ScopedLogCapture capture;
@@ -386,11 +386,11 @@ void TestMneSourceSpaceOpsPython::gradeToVertices_matchesPython()
     const std::vector<int> rh = {1, 2, 9, 10, 16, 17, 18, 19, 20, 22, 24, 25, 28, 30, 32, 36, 37, 39, 44, 48, 52, 58, 61, 63, 64, 66, 74, 85, 86, 87, 88, 89, 90, 93, 95, 115, 116, 117, 118, 120, 124, 137, 142, 147, 151, 153, 154, 161, 167, 169, 176, 177, 182, 186, 187, 190, 192, 194, 201, 202, 205, 209, 211, 215, 226, 233, 236, 244, 257, 263, 267, 271, 273, 277, 280, 282, 286, 290, 296, 302, 305, 309, 310, 312, 316, 318, 347, 352, 355, 356, 366, 368, 371, 373, 379, 383, 384, 385, 389, 394, 398, 400, 403, 404, 411, 414, 419, 422, 425, 428, 431, 432, 434, 438, 461, 471, 474, 478, 483, 484, 487, 490, 492, 493, 498, 502, 503, 505, 506, 509, 512, 516, 518, 521, 522, 529, 533, 540, 543, 549, 552, 557, 560, 563, 572, 579, 580, 581, 590, 592, 596, 597, 607, 610, 615, 617, 621, 626, 628, 629, 633, 636};
     // A surface without trailing tags ends cleanly; reaching EOF must not be reported as an error.
     ScopedLogCapture capture;
-    const std::vector<VectorXi> v = SourceSpace::gradeToVertices(subjectsDir.toStdU16String(), "large", 2);
+    const std::vector<std::vector<VertexIndex>> v = SourceSpace::gradeToVertices(subjectsDir.toStdU16String(), "large", 2);
     QVERIFY2(!capture.contains(mne::Log::Level::Critical), capture.dump().c_str());
     QCOMPARE(v.size(), 2);
-    QVERIFY(v[0] == Map<const VectorXi>(lh.data(), static_cast<Index>(lh.size())));
-    QVERIFY(v[1] == Map<const VectorXi>(rh.data(), static_cast<Index>(rh.size())));
+    QVERIFY(v[0] == make_indices<VertexIndex>(lh));
+    QVERIFY(v[1] == make_indices<VertexIndex>(rh));
 
     // mne raises for grades that map two ico vertices onto one surface vertex (162 vertices, grade 2).
     capture.clear();
@@ -411,10 +411,10 @@ void TestMneSourceSpaceOpsPython::readsPythonVolumeSpace()
     QCOMPARE(v.type, static_cast<int>(FIFFV_MNE_SPACE_VOLUME));
     QCOMPARE(v.np, 504);
     QCOMPARE(v.nuse, 87);
-    QCOMPARE(v.vertno.sum(), 20591);
+    QCOMPARE(index_values<VectorXi>(v.vertno).sum(), 20591);
     double used = 0.0;
     for (int k = 0; k < v.nuse; ++k)
-        used += v.rr.row(v.vertno[k]).cast<double>().sum();
+        used += v.rr.row(v.vertno[static_cast<std::size_t>(k)].value()).cast<double>().sum();
     QVERIFY(closeTo(used, 1.4000000320374966, 1e-6));
 
     // 26 entries per grid point; mne-python keeps one non-negative neighbour per used point.
@@ -468,7 +468,7 @@ void TestMneSourceSpaceOpsPython::readsPythonVolumeSpace()
     std::vector<std::unique_ptr<SourceSpace>> back;
     QCOMPARE(SourceSpace::read_source_spaces(path.toStdU16String(), back), 0);
     const SourceSpace& b = *back[0];
-    QCOMPARE(b.vertno, v.vertno);
+    QVERIFY(b.vertno == v.vertno);
     QCOMPARE(b.nneighbor_vert, v.nneighbor_vert);
     for (int c = 0; c < 3; ++c) {
         QCOMPARE(b.vol_dims[c], v.vol_dims[c]);

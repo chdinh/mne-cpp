@@ -76,7 +76,7 @@ void TestLabelTimeCourse::initTestCase()
 
     // Create synthetic source estimate
     m_stc.data = MatrixXd::Random(m_nVerts, m_nTimes);
-    m_stc.vertices = VectorXi::LinSpaced(m_nVerts, 0, m_nVerts - 1);
+    m_stc.vertices = index_range<VertexIndex>(m_nVerts);
     m_stc.tmin = 0.0f;
     m_stc.tstep = 0.001f;
     m_stc.times = RowVectorXf::LinSpaced(m_nTimes, 0.0f, 0.049f);

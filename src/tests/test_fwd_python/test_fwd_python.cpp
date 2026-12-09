@@ -170,7 +170,9 @@ void TestFwdPython::initTestCase()
 
     Label v1;
     QVERIFY(Label::read(m_labelPath.toStdU16String(), v1));
-    m_ref.src.label_src_vertno_sel(v1, m_v1Sel);
+    std::vector<SourceIndex> sel;
+    m_ref.src.label_src_vertno_sel(v1, sel);
+    m_v1Sel = index_values<VectorXi>(sel);
     QCOMPARE(static_cast<int>(m_v1Sel.size()), 70);
 }
 
@@ -427,7 +429,7 @@ void TestFwdPython::labelForward_fixed()
     QCOMPARE(static_cast<int>(fwd->source_nn.rows()), 70);
     // Fixed orientation: each normal must be the source-space normal of that vertex.
     for (int i = 0; i < 70; ++i) {
-        QVERIFY((fwd->source_nn.row(i) - m_ref.src[0].nn.row(m_ref.src[0].vertno(m_v1Sel(i)))).norm() < 1e-6f);
+        QVERIFY((fwd->source_nn.row(i) - m_ref.src[0].nn.row(m_ref.src[0].vertno[static_cast<std::size_t>(m_v1Sel(i))].value())).norm() < 1e-6f);
     }
 
     // Reading with force_fixed must place right-hemisphere sources after the left ones:
@@ -447,7 +449,7 @@ void TestFwdPython::labelForward_fixed()
     QVERIFY2(std::fabs(absSum - 165133.28497793473) < 1e-4 * 165133.28497793473, qPrintable(QString("fixed gain abs sum %1, mne-python 165133.28497793473").arg(absSum, 0, 'g', 17)));
 
     for (int i = 0; i < 70; ++i) {
-        const Vector3d nn = m_ref.src[0].nn.row(m_ref.src[0].vertno(m_v1Sel(i))).cast<double>().transpose();
+        const Vector3d nn = m_ref.src[0].nn.row(m_ref.src[0].vertno[static_cast<std::size_t>(m_v1Sel(i))].value()).cast<double>().transpose();
         const VectorXd ref = m_ref.sol.data.middleCols(3 * m_v1Sel(i), 3) * nn;
         QVERIFY((fwd->sol.data.col(i) - ref).norm() <= 1e-4 * ref.norm());
     }
@@ -522,7 +524,7 @@ void TestFwdPython::labelForward_variants()
         for (int i = 0; i < 70; ++i) {
             MatrixXd ref = m_ref.sol.data.block(first, 3 * m_v1Sel(i), nChan, 3) * R;
             if (fixedOri) {
-                ref = ref * m_ref.src[0].nn.row(m_ref.src[0].vertno(m_v1Sel(i))).cast<double>().transpose();
+                ref = ref * m_ref.src[0].nn.row(m_ref.src[0].vertno[static_cast<std::size_t>(m_v1Sel(i))].value()).cast<double>().transpose();
             }
             const MatrixXd got = fwd->sol.data.middleCols(ref.cols() * i, ref.cols());
             QVERIFY2((got - ref).norm() <= 1e-4 * ref.norm(), qPrintable(QString("source %1 differs by %2").arg(i).arg((got - ref).norm() / ref.norm())));

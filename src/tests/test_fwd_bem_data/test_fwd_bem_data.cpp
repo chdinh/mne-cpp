@@ -317,10 +317,10 @@ private slots:
         int totalNuse = 0;
         for (int h = 0; h < srcSpace.size(); ++h) {
             totalNuse += srcSpace[h].nuse;
-            QVERIFY(srcSpace[h].vertno.size() == srcSpace[h].nuse);
+            QVERIFY(std::ssize(srcSpace[h].vertno) == srcSpace[h].nuse);
             // All vertex indices should be within [0, np)
-            for (int v = 0; v < srcSpace[h].vertno.size(); ++v)
-                QVERIFY(srcSpace[h].vertno(v) >= 0 && srcSpace[h].vertno(v) < srcSpace[h].np);
+            for (const VertexIndex vertex : srcSpace[h].vertno)
+                QVERIFY(vertex.value() >= 0 && vertex.value() < srcSpace[h].np);
         }
         QVERIFY(totalNuse > 0);
     }

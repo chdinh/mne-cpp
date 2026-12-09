@@ -9,6 +9,7 @@ add_executable(${PROJECT_NAME} test_viz_source_surface_mapping.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
   mne_viz
+  mne_connectivity
   mne_inv
   mne_fwd
   mne_io

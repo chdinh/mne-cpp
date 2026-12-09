@@ -408,11 +408,8 @@ private slots:
         const SourceSpaces srcSpace = SourceSpaces::read(path.toStdU16String(), false).value();
 
         int totalVerts = 0;
-        VectorXi allVertno(0);
+        const std::vector<VertexIndex> allVertno = srcSpace.all_vertices();
         for (int h = 0; h < srcSpace.size(); ++h) {
-            int oldSize = allVertno.size();
-            allVertno.conservativeResize(oldSize + srcSpace[h].vertno.size());
-            allVertno.segment(oldSize, srcSpace[h].vertno.size()) = srcSpace[h].vertno;
             totalVerts += srcSpace[h].nuse;
         }
 
@@ -436,7 +433,7 @@ private slots:
         for (int i = 0; i < 100; ++i)
             verts(i) = i;
 
-        SourceEstimate stc(data, verts, 0.0f, 0.001f);
+        SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
         SourceEstimate reduced = stc.reduce(10, 20);
         QCOMPARE(reduced.samples(), 20);
     }

@@ -102,11 +102,8 @@ std::vector<double> doubles(const JSONValue& value)
 /** The row of a source vertex in a source estimate, -1 if the estimate does not have it. */
 Index rowOf(const SourceEstimate& stc, int vertex)
 {
-    for (Index i = 0; i < stc.vertices.size(); ++i) {
-        if (stc.vertices(i) == vertex)
-            return i;
-    }
-    return -1;
+    const auto found = std::ranges::find(stc.vertices, VertexIndex(vertex));
+    return found == stc.vertices.end() ? -1 : found - stc.vertices.begin();
 }
 
 SourceEstimate readStc(const QString& path)
@@ -448,11 +445,11 @@ void TestToolInverseEstimates::testMakeMovieFrames()
     lhData << 4, -4, 8, -8, 6, -6, 9, -9, 8, -8, 10, -10, 10, -10, 12, -12;
     VectorXi lhVertices(4);
     lhVertices << 0, 1, 2, 3;
-    QVERIFY(SourceEstimate(lhData, lhVertices, 0.0f, 0.01f).write((prefix + "-lh.stc").toStdU16String()));
+    QVERIFY(SourceEstimate(lhData, make_indices<VertexIndex>(lhVertices), 0.0f, 0.01f).write((prefix + "-lh.stc").toStdU16String()));
     MatrixXd rhData = MatrixXd::Constant(3, 4, 20.0);
     VectorXi rhVertices(3);
     rhVertices << 0, 1, 2;
-    QVERIFY(SourceEstimate(rhData, rhVertices, 0.0f, 0.01f).write((prefix + "-rh.stc").toStdU16String()));
+    QVERIFY(SourceEstimate(rhData, make_indices<VertexIndex>(rhVertices), 0.0f, 0.01f).write((prefix + "-rh.stc").toStdU16String()));
 
     const QString subjects = m_sTestData + "subjects";
     Result result = run("mne_make_movie", {"--stcin", prefix, "--subject", "sample", "--subjects-dir", subjects, "--surface", "white", "--signed", "--tmin", "0.01", "--tmax", "0.03", "--tstep", "0.02", "--width", "48", "--height", "36", "--png", prefix});
@@ -510,7 +507,7 @@ void TestToolInverseEstimates::testMakeMovieRejectsBadInput()
     MatrixXd data = MatrixXd::Ones(2, 2);
     VectorXi vertices(2);
     vertices << 0, 1;
-    QVERIFY(SourceEstimate(data, vertices, 0.0f, 0.01f).write((prefix + "-lh.stc").toStdU16String()));
+    QVERIFY(SourceEstimate(data, make_indices<VertexIndex>(vertices), 0.0f, 0.01f).write((prefix + "-lh.stc").toStdU16String()));
     QCOMPARE(run("mne_make_movie", {"--stcin", prefix, "--label", scratch("missing.label"), "--labelout", scratch("x.txt")}).exitCode, 1);
     // The right-hemisphere label has no source in an estimate of the left hemisphere only
     QCOMPARE(run("mne_make_movie", {"--stcin", prefix, "--label", fixture("rh.transversetemporal.label"), "--labelout", scratch("x.txt")}).exitCode, 1);

@@ -172,15 +172,11 @@ void TestInvSourcePlacement::testUnclusteredPeak()
 {
     const SourceEstimate stc = estimate(m_fwd);
     QCOMPARE(stc.data.rows(), static_cast<Index>(m_oracle["nsource"].to_int()));
-    const Index nLh = m_fwd.src[0].vertno.size();
-    const auto rowOf = [&](int hemi, int vertex) -> Index {
-        const VectorXi& vertno = m_fwd.src[hemi].vertno;
-        for (Index k = 0; k < vertno.size(); ++k) {
-            if (vertno(k) == vertex) {
-                return (hemi == 0 ? 0 : nLh) + k;
-            }
-        }
-        return -1;
+    const Index nLh = std::ssize(m_fwd.src[0].vertno);
+    const auto rowOf = [&](int hemi, VertexIndex vertex) -> Index {
+        const std::vector<VertexIndex>& vertno = m_fwd.src[hemi].vertno;
+        const auto found = std::ranges::find(vertno, vertex);
+        return found == vertno.end() ? -1 : (hemi == 0 ? 0 : nLh) + (found - vertno.begin());
     };
 
     // The largest value after the stimulus: same sample, same source
@@ -196,7 +192,7 @@ void TestInvSourcePlacement::testUnclusteredPeak()
     QVERIFY(std::abs(stc.times(peakCol) - m_oracle["peak_time"].to_double()) < 1e-6);
     const JSONValue& expected = m_oracle["peak"];
     const int hemi = peakRow < nLh ? 0 : 1;
-    const int vertex = m_fwd.src[hemi].vertno(peakRow - (hemi == 0 ? 0 : nLh));
+    const int vertex = m_fwd.src[hemi].vertno[static_cast<std::size_t>(peakRow - (hemi == 0 ? 0 : nLh))].value();
     QCOMPARE(hemi, expected["hemi"].to_int());
     QCOMPARE(vertex, expected["vertex"].to_int());
     QCOMPARE(m_labels[static_cast<std::size_t>(hemi)][static_cast<std::size_t>(vertex)], std::string(expected["label"].to_string()));
@@ -214,14 +210,15 @@ void TestInvSourcePlacement::testUnclusteredPeak()
         const Index count = h == 0 ? nLh : stc.data.rows() - nLh;
         Index k = 0;
         stc.data.col(peakCol).segment(from, count).cwiseAbs().maxCoeff(&k);
-        QCOMPARE(m_fwd.src[h].vertno(k), hemiPeak["vertex"].to_int());
-        QCOMPARE(m_labels[static_cast<std::size_t>(h)][static_cast<std::size_t>(m_fwd.src[h].vertno(k))], std::string(hemiPeak["label"].to_string()));
+        const VertexIndex hemiVertex = m_fwd.src[h].vertno[static_cast<std::size_t>(k)];
+        QCOMPARE(hemiVertex.value(), hemiPeak["vertex"].to_int());
+        QCOMPARE(m_labels[static_cast<std::size_t>(h)][static_cast<std::size_t>(hemiVertex.value())], std::string(hemiPeak["label"].to_string()));
     }
 
     // The values of the selected sources
     double largestError = 0.0;
     for (const JSONValue& source : m_oracle["sources"].to_array()) {
-        const Index row = rowOf(source["hemi"].to_int(), source["vertex"].to_int());
+        const Index row = rowOf(source["hemi"].to_int(), VertexIndex(source["vertex"].to_int()));
         QVERIFY(row >= 0);
         largestError = std::max(largestError, std::abs(stc.data(row, peakCol) - source["value"].to_double()));
     }
@@ -241,16 +238,17 @@ void TestInvSourcePlacement::testClusteredPlacement()
         const SourceSpaceHemisphere* hemi = clustered.src.hemisphereAt(h);
         QVERIFY(hemi && hemi->isClustered());
         const ForwardClusterInfo& clusters = hemi->cluster_info;
-        const auto n = static_cast<std::size_t>(hemi->vertno.size());
+        const std::size_t n = hemi->vertno.size();
         QCOMPARE(clusters.clusterVertnos.size(), n);
         QCOMPARE(clusters.centroidVertno.size(), n);
         QCOMPARE(clusters.clusterLabelNames.size(), n);
         for (std::size_t k = 0; k < n; ++k) {
-            const VectorXi& members = clusters.clusterVertnos[k];
-            QVERIFY(members.size() > 0);
-            QVERIFY((members.array() == clusters.centroidVertno[k]).any());
-            for (const int vertex : members) {
-                QCOMPARE(m_labels[static_cast<std::size_t>(h)][static_cast<std::size_t>(vertex)], clusters.clusterLabelNames[k]);
+            const std::vector<VertexIndex>& members = clusters.clusterVertnos[k];
+            QVERIFY(!members.empty());
+            // The row stands on its centroid, a vertex of the cluster
+            QVERIFY(std::ranges::contains(members, clusters.centroidVertno[k]) && hemi->vertno[k] == clusters.centroidVertno[k]);
+            for (const VertexIndex vertex : members) {
+                QCOMPARE(m_labels[static_cast<std::size_t>(h)][static_cast<std::size_t>(vertex.value())], clusters.clusterLabelNames[k]);
             }
         }
         rows += static_cast<Index>(n);
@@ -259,7 +257,7 @@ void TestInvSourcePlacement::testClusteredPlacement()
 
     // The largest cluster of each hemisphere at the time of MNE-Python's peak lies in the label of its largest source or next to it
     const Index col = m_oracle["peak_sample"].to_int();
-    const Index nLh = clustered.src[0].vertno.size();
+    const Index nLh = std::ssize(clustered.src[0].vertno);
     const JSONValue& adjacent = m_oracle["adjacent_labels"];
     for (const JSONValue& hemiPeak : m_oracle["hemisphere_peaks"].to_array()) {
         const int h = hemiPeak["hemi"].to_int();
@@ -275,7 +273,7 @@ void TestInvSourcePlacement::testClusteredPlacement()
         for (const JSONValue& neighbour : neighbours.to_array()) {
             near = near || label == neighbour.to_string();
         }
-        const int centroid = clusters.centroidVertno[static_cast<std::size_t>(k)];
+        const int centroid = clusters.centroidVertno[static_cast<std::size_t>(k)].value();
         const Vector3f position = 1000.0f * m_fwd.src[h].rr.row(centroid).transpose();
         Vector3f expectedPosition;
         for (int i = 0; i < 3; ++i) {

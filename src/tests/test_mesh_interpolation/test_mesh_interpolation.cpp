@@ -29,6 +29,9 @@
 #include <mne/fwd/bem/bem_surface_set.h>
 #include <mne/fwd/bem/bem_surface.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
+#include <mne/io/fiff/fiff_trans_io.h>
+#include <mne/core/position_set.h>
+#include <mne/base/strong_index.h>
 
 //=============================================================================================================
 // QT INCLUDES
@@ -41,6 +44,7 @@
 //=============================================================================================================
 
 #include <string>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -74,11 +78,11 @@ private slots:
 private:
     // real data
     BEMSurface realSurface;
-    MatrixX3f matMegSensors;
+    PositionSet megSensors; /**< The magnetometers in the MRI coordinates of the BEM surface. */
     Evoked evoked;
     // random data (keep computation times short)
     BEMSurface smallSurface;
-    VectorXi vSmallSubset;
+    std::vector<VertexIndex> vSmallSubset;
 };
 
 //=============================================================================================================
@@ -100,19 +104,16 @@ void TestInterpolation::initTestCase()
     if (evoked.empty()) {
         return;
     }
-    // Build sensor position matrix
-    int nMegSensors = 0;
-    for (const ChannelInfo& info : evoked.info.chs) {
+    // The magnetometers, moved from device to the MRI coordinates of the BEM surface
+    std::vector<int> magnetometers;
+    for (int ch = 0; ch < std::ssize(evoked.info.chs); ++ch) {
+        const ChannelInfo& info = evoked.info.chs[static_cast<std::size_t>(ch)];
         if (info.kind == FIFFV_MEG_CH && info.unit == FIFF_UNIT_T)
-            ++nMegSensors;
+            magnetometers.push_back(ch);
     }
-    matMegSensors.resize(nMegSensors, 3);
-    int sIdx = 0;
-    for (const ChannelInfo& info : evoked.info.chs) {
-        if (info.kind == FIFFV_MEG_CH && info.unit == FIFF_UNIT_T) {
-            matMegSensors.row(sIdx++) = info.chpos.r0.transpose();
-        }
-    }
+    const auto headMri = read_trans((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/all-trans.fif").toStdU16String(), FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
+    QVERIFY(headMri.has_value());
+    megSensors = GeometryInfo::channelPositionsInMri(evoked.info, magnetometers, *headMri).value();
 
     // generate small test mesh with 100 vertices:
     MatrixX3f vVertPos(100, 3);
@@ -139,10 +140,10 @@ void TestInterpolation::initTestCase()
 
     // generate random subset of test mesh of size iSubsetSize
     int iSubsetSize = rand() % 100;
-    vSmallSubset.resize(iSubsetSize + 1);
+    vSmallSubset.reserve(static_cast<std::size_t>(iSubsetSize) + 1);
     for (int b = 0; b <= iSubsetSize; b++) {
         // this allows duplicates, probably is not a problem
-        vSmallSubset[b] = rand() % 100;
+        vSmallSubset.emplace_back(rand() % 100);
     }
 }
 
@@ -160,7 +161,7 @@ void TestInterpolation::testDimensionsForInterpolation()
     QVERIFY(pTestWeightMatrix->cols() == pDistTable->cols());
 
     // random data set
-    VectorXd testSignal = VectorXd::Random(vSmallSubset.size());
+    VectorXd testSignal = VectorXd::Random(std::ssize(vSmallSubset));
 
     QVERIFY(pTestWeightMatrix->cols() == testSignal.rows());
 
@@ -176,8 +177,7 @@ void TestInterpolation::testDimensionsForInterpolation()
 void TestInterpolation::testSumOfRow()
 {
     // projecting with MEG:
-    VectorXi vMappedSubSet = GeometryInfo::projectSensors(realSurface.rr,
-                                                          matMegSensors);
+    std::vector<VertexIndex> vMappedSubSet = GeometryInfo::projectSensors(PositionSet(realSurface.rr, realSurface.coord_frame), megSensors).value();
 
     // SCDC with cancel distance 0.20 m:
     std::shared_ptr<MatrixXd> pDistanceMatrix = GeometryInfo::scdc(realSurface.rr,
@@ -220,7 +220,7 @@ void TestInterpolation::testEmptyInputsForWeightMatrix()
     std::shared_ptr<MatrixXd> pDistTable = GeometryInfo::scdc(smallSurface.rr, smallSurface.neighbor_vert, vSmallSubset, 0.03);
 
     // ---------- empty sensor indices ----------
-    VectorXi vEmptySensors;
+    const std::vector<VertexIndex> vEmptySensors;
     QVERIFY(MeshInterpolation::createInterpolationMat(vEmptySensors,
                                                       pDistTable,
                                                       MeshInterpolation::linear,

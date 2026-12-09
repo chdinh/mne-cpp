@@ -351,7 +351,7 @@ private slots:
         QVERIFY(!fwd.src.empty());
         QCOMPARE(fwd.src.size(), 2);
 
-        std::vector<Eigen::VectorXi> vertno = fwd.src.get_vertno();
+        std::vector<std::vector<VertexIndex>> vertno = fwd.src.get_vertno();
         QCOMPARE(vertno.size(), 2);
         QVERIFY(vertno[0].size() > 0);
         QVERIFY(vertno[1].size() > 0);

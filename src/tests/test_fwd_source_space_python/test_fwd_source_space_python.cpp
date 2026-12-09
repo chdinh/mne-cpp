@@ -159,14 +159,14 @@ void TestMneSourceSpacePython::geometry_matchesPython()
 
     // The sum pins every entry of vertno at once. Comparing only the first few
     // would miss a reader that goes wrong partway through the list.
-    QCOMPARE(static_cast<int>(s.vertno.sum()), vertnoSum);
+    QCOMPARE(static_cast<int>(index_values<VectorXi>(s.vertno).sum()), vertnoSum);
 
     // inuse is the boolean form of vertno, so the two have to agree.
     QCOMPARE(static_cast<int>(s.inuse.sum()), nuse);
     for (int i = 0; i < s.vertno.size(); ++i) {
-        QVERIFY2(s.inuse(s.vertno(i)) != 0,
+        QVERIFY2(s.inuse(s.vertno[static_cast<std::size_t>(i)].value()) != 0,
                  qPrintable(QString("vertex %1 is in vertno but not marked in inuse")
-                                .arg(s.vertno(i))));
+                                .arg(s.vertno[static_cast<std::size_t>(i)].value())));
     }
 }
 

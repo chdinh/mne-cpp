@@ -44,13 +44,13 @@ private slots:
         morphMap.makeCompressed();
 
         SourceMorph morph;
-        morph.compute(vertsFrom, vertsTo, morphMap);
+        morph.compute(make_indices<VertexIndex>(vertsFrom), make_indices<VertexIndex>(vertsTo), morphMap);
         QVERIFY(morph.isComputed());
         QCOMPARE(morph.nVerticesTo(), nTo);
 
         // Create source estimate
         MatrixXd data = MatrixXd::Ones(nFrom, nTimes);
-        SourceEstimate stc(data, vertsFrom, 0.0f, 0.001f);
+        SourceEstimate stc(data, make_indices<VertexIndex>(vertsFrom), 0.0f, 0.001f);
 
         SourceEstimate morphed = morph.apply(stc);
 
@@ -81,10 +81,10 @@ private slots:
         morphMap.makeCompressed();
 
         SourceMorph morph;
-        morph.compute(vertsFrom, vertsTo, morphMap);
+        morph.compute(make_indices<VertexIndex>(vertsFrom), make_indices<VertexIndex>(vertsTo), morphMap);
 
         MatrixXd data = MatrixXd::Ones(nFrom, nTimes) * 4.0;
-        SourceEstimate stc(data, vertsFrom, 0.0f, 0.001f);
+        SourceEstimate stc(data, make_indices<VertexIndex>(vertsFrom), 0.0f, 0.001f);
 
         SourceEstimate morphed = morph.apply(stc);
 
@@ -115,12 +115,12 @@ private slots:
         morphMap.makeCompressed();
 
         SourceMorph morph;
-        morph.compute(vertsFrom, vertsTo, morphMap);
+        morph.compute(make_indices<VertexIndex>(vertsFrom), make_indices<VertexIndex>(vertsTo), morphMap);
         QVERIFY(morph.isComputed());
 
         // Wrong number of source rows
         MatrixXd data = MatrixXd::Ones(5, 4); // 5 != 3
-        SourceEstimate stc(data, VectorXi::LinSpaced(5, 0, 4), 0.0f, 0.001f);
+        SourceEstimate stc(data, index_range<VertexIndex>(5), 0.0f, 0.001f);
 
         SourceEstimate result = morph.apply(stc);
         QVERIFY(result.empty());
@@ -139,10 +139,10 @@ private slots:
         morphMap.makeCompressed();
 
         SourceMorph morph;
-        morph.compute(verts, verts, morphMap);
+        morph.compute(make_indices<VertexIndex>(verts), make_indices<VertexIndex>(verts), morphMap);
 
         MatrixXd data = MatrixXd::Random(n, nTimes);
-        SourceEstimate stc(data, verts, 0.1f, 0.002f);
+        SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.1f, 0.002f);
         stc.method = InverseMethod::dSPM;
         stc.sourceSpaceType = SourceSpaceType::Surface;
 
@@ -164,7 +164,7 @@ private slots:
         m.makeCompressed();
 
         SourceMorph morph;
-        morph.compute(v, v, m);
+        morph.compute(make_indices<VertexIndex>(v), make_indices<VertexIndex>(v), m);
 
         SourceEstimate empty;
         SourceEstimate result = morph.apply(empty);

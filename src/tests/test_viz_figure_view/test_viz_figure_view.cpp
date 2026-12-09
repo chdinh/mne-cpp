@@ -975,7 +975,7 @@ void test_figure_placement()
     const mne::RasterImage plain(40, 30, mne::RGB{200, 30, 40});
 
     // What a figure shows where: a peak of each hemisphere, a sensor by position and channel, a cursor in a voxel
-    FigurePlacement placement(FigurePlacement::Frame::Head);
+    FigurePlacement placement(FIFFV_COORD_HEAD);
     placement.set_surface("inflated");
     placement.set_time(0.1);
     Eigen::VectorXf lh = Eigen::VectorXf::Zero(5);
@@ -983,9 +983,9 @@ void test_figure_placement()
     lh(1) = 2.0f;
     placement.add_peak("peak", 0, lh);
     placement.add_peak("peak", 1, Eigen::VectorXf::Zero(4)); // nothing drawn, no peak
-    placement.add("sensor").at(Eigen::Vector3d(0.01, -0.02, 0.1)).at_channel("MEG 0111").on_layout(-3.0, 4.0).with_name("left").at_time(0.25);
+    placement.add("sensor").at(mne::Position(Eigen::Vector3f(0.01f, -0.02f, 0.1f), FIFFV_COORD_HEAD)).at_channel("MEG 0111").on_layout(-3.0, 4.0).with_name("left").at_time(0.25);
     placement.add("cursor").in_voxel(171, 93, 113);
-    CHECK(placement.points().size() == 3 && placement.points()[0].vertex() == 3 && placement.points()[0].value() == -4.0);
+    CHECK(placement.points().size() == 3 && placement.points()[0].vertex() == mne::VertexIndex(3) && placement.points()[0].value() == -4.0);
 
     // Not written without a figure; next to it otherwise, named after it
     CHECK(placement.save({}).empty());
@@ -1010,12 +1010,20 @@ void test_figure_placement()
         CHECK(!peak.contains("position") && !peak.contains("time_ms"));
         const mne::JSONObject& sensor = points[1].to_object();
         const mne::JSONArray& position = sensor["position"].to_array();
-        CHECK(position.size() == 3 && position[1].to_double() == -0.02 && sensor["channel"].to_string() == "MEG 0111");
+        CHECK(position.size() == 3 && position[1].to_double() == static_cast<double>(-0.02f) && sensor["channel"].to_string() == "MEG 0111");
         CHECK(sensor["layout"].to_array().size() == 2 && sensor["layout"].to_array()[1].to_double() == 4.0 && sensor["name"].to_string() == "left");
         CHECK(!sensor.contains("hemi") && !sensor.contains("value") && std::abs(sensor["time_ms"].to_double() - 250.0) < 1e-9);
         const mne::JSONArray& voxel = points[2].to_object()["voxel"].to_array();
         CHECK(voxel.size() == 3 && voxel[0].to_int() == 171 && voxel[2].to_int() == 113);
     }
+
+    // A record of head coordinates takes no position in MRI coordinates: no record rather than a misplaced point
+    placement.add("vertex").at(mne::Position(Eigen::Vector3f(0.0f, 0.0f, 0.05f), FIFFV_COORD_MRI));
+    CHECK(!placement.to_json().has_value());
+    set_figure_dir(mne::utf8_from_path(tmp.path()).c_str());
+    const std::filesystem::path refused = placement.save(FigureWriter::save(plain, "refused", "Refused"));
+    set_figure_dir(nullptr);
+    CHECK(refused.empty());
 }
 
 //=============================================================================================================

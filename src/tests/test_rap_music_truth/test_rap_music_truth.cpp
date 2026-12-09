@@ -340,7 +340,11 @@ void TestRAPMUSICTruth::evokedEstimate()
     Forward fwd = makeForward(makeLeadField());
     for (int h = 0; h < 2; ++h) {
         SourceSpace hemi;
-        hemi.vertno = VectorXi::LinSpaced(kSources / 2, 0, 10 * (kSources / 2 - 1)).array() + h;
+        // Every tenth vertex, shifted by the hemisphere
+        hemi.vertno.reserve(static_cast<std::size_t>(kSources / 2));
+        for (int k = 0; k < kSources / 2; ++k) {
+            hemi.vertno.emplace_back(10 * k + h);
+        }
         fwd.src.append(hemi);
     }
     Matrix<double, 6, 1> o;
@@ -353,8 +357,8 @@ void TestRAPMUSICTruth::evokedEstimate()
     const SourceEstimate whole = rap.calculateInverse(evoked);
     QCOMPARE(static_cast<int>(whole.data.rows()), kSources);
     QCOMPARE(static_cast<int>(whole.data.cols()), kSamples);
-    QCOMPARE(whole.vertices.size(), static_cast<Index>(kSources));
-    QCOMPARE(whole.vertices[kSources / 2], 1);
+    QCOMPARE(std::ssize(whole.vertices), static_cast<Index>(kSources));
+    QCOMPARE(whole.vertices[kSources / 2].value(), 1);
     QCOMPARE(whole.tmin, 0.1f);
     QVERIFY(std::fabs(whole.tstep - 0.01f) < 1e-6f);
 
@@ -396,7 +400,10 @@ void TestRAPMUSICTruth::singleSourceSpace()
     // A volume source space is one space, not two hemispheres: the estimate takes its vertices
     Forward fwd = makeForward(makeLeadField());
     SourceSpace volume;
-    volume.vertno = VectorXi::LinSpaced(kSources, 5, 5 + 3 * (kSources - 1));
+    volume.vertno.reserve(kSources);
+    for (int k = 0; k < kSources; ++k) {
+        volume.vertno.emplace_back(5 + 3 * k);
+    }
     fwd.src.append(volume);
     Matrix<double, 6, 1> o;
     o << 1.0, 0.2, -0.3, 0.0, 0.8, 0.5;
@@ -405,7 +412,7 @@ void TestRAPMUSICTruth::singleSourceSpace()
     RAPMUSIC rap(fwd, false, 2, 0.5);
     const SourceEstimate estimate = rap.calculateInverse(data, 0.1f, 0.01f);
     QCOMPARE(static_cast<int>(estimate.data.rows()), kSources);
-    QCOMPARE(estimate.vertices, volume.vertno);
+    QVERIFY(estimate.vertices == volume.vertno);
     QVERIFY(estimate.data(2, 0) > 0.0 && estimate.data(9, 0) > 0.0);
 }
 

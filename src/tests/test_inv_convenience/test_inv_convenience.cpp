@@ -226,7 +226,7 @@ private slots:
         VectorXi verts(nSrc);
         verts << 0, 1, 2;
 
-        SourceEstimate stc(data, verts, 0.0f, 1.0f / sfreq);
+        SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 1.0f / sfreq);
 
         auto [psd, freqs] = compute_source_psd(stc, sfreq);
 
@@ -255,7 +255,7 @@ private slots:
 
         VectorXi verts(1);
         verts << 0;
-        SourceEstimate stc(data, verts, 0.0f, 1.0f / sfreq);
+        SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 1.0f / sfreq);
 
         auto [psd, freqs] = compute_source_psd(stc, sfreq);
 
@@ -283,7 +283,7 @@ private slots:
         MatrixXd data = MatrixXd::Random(nSrc, nTimes);
         VectorXi verts(nSrc);
         verts << 0, 1;
-        SourceEstimate stc(data, verts, 0.0f, 1.0f / sfreq);
+        SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 1.0f / sfreq);
 
         auto [psd, freqs] = compute_source_psd(stc, sfreq, 8.0f, 30.0f);
 
@@ -306,7 +306,7 @@ private slots:
         MatrixXd data = MatrixXd::Random(nSrc, nTimes);
         VectorXi verts(nSrc);
         verts << 0, 1;
-        SourceEstimate stc(data, verts, 0.0f, 1.0f / 256.0f);
+        SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 1.0f / 256.0f);
 
         auto [psd, freqs] = compute_source_psd(stc, 256.0f);
 
@@ -326,7 +326,7 @@ private slots:
         MatrixXd data = MatrixXd::Random(nSrc, nTimes);
         VectorXi verts(nSrc);
         verts << 0, 1, 2;
-        SourceEstimate stc(data, verts, 0.0f, 1.0f / sfreq);
+        SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 1.0f / sfreq);
 
         std::map<std::string, std::pair<float, float>> bands;
         bands["alpha"] = {8.0f, 13.0f};
@@ -350,7 +350,7 @@ private slots:
         MatrixXd data = MatrixXd::Random(nSrc, nTimes);
         VectorXi verts(nSrc);
         verts << 0, 1;
-        SourceEstimate stc(data, verts, 0.0f, 1.0f / sfreq);
+        SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 1.0f / sfreq);
 
         std::map<std::string, std::pair<float, float>> bands;
         bands["theta"] = {4.0f, 8.0f};
@@ -375,7 +375,7 @@ private slots:
         }
         VectorXi verts(1);
         verts << 0;
-        SourceEstimate stc(data, verts, 0.0f, 1.0f / sfreq);
+        SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 1.0f / sfreq);
 
         std::map<std::string, std::pair<float, float>> bands;
         bands["alpha"] = {8.0f, 13.0f};
@@ -415,13 +415,13 @@ private slots:
         // Two hemispheres: the split is the size of the first.
         filters.nVerticesLh = 3;
 
-        SourceEstimate stc(MatrixXd::Zero(5, 2), VectorXi::Zero(5), 0.0f, 1.0f);
+        SourceEstimate stc(MatrixXd::Zero(5, 2), std::vector<VertexIndex>(5, VertexIndex(0)), 0.0f, 1.0f);
         stc.nVerticesLh = filters.nVerticesLh;
         QCOMPARE(stc.nVerticesLh, 3);
 
         // A volume source space has no hemispheres, so the split stays unknown
         // and writing a pair must fail rather than invent a boundary.
-        SourceEstimate volumeStc(MatrixXd::Zero(5, 2), VectorXi::Zero(5), 0.0f, 1.0f);
+        SourceEstimate volumeStc(MatrixXd::Zero(5, 2), std::vector<VertexIndex>(5, VertexIndex(0)), 0.0f, 1.0f);
         QCOMPARE(volumeStc.nVerticesLh, -1);
 
         QTemporaryDir tmpDir;
@@ -448,7 +448,7 @@ private slots:
         VectorXi verts(nLh + nRh);
         verts << 10, 11, 12, 20, 21;
 
-        SourceEstimate stc(data, verts, 0.0f, 1.0f / 256.0f);
+        SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 1.0f / 256.0f);
         stc.nVerticesLh = nLh;
 
         const QString sBase = tmpDir.path() + "/estimate";
@@ -460,14 +460,14 @@ private slots:
         // Each file must contain only its own hemisphere.
         const SourceEstimate stcLh((sBase + "-lh.stc").toStdU16String());
         QCOMPARE(static_cast<int>(stcLh.vertices.size()), nLh);
-        QCOMPARE(stcLh.vertices(0), 10);
-        QCOMPARE(stcLh.vertices(2), 12);
+        QCOMPARE(stcLh.vertices[0].value(), 10);
+        QCOMPARE(stcLh.vertices[2].value(), 12);
         QCOMPARE(static_cast<int>(stcLh.data.rows()), nLh);
 
         const SourceEstimate stcRh((sBase + "-rh.stc").toStdU16String());
         QCOMPARE(static_cast<int>(stcRh.vertices.size()), nRh);
-        QCOMPARE(stcRh.vertices(0), 20);
-        QCOMPARE(stcRh.vertices(1), 21);
+        QCOMPARE(stcRh.vertices[0].value(), 20);
+        QCOMPARE(stcRh.vertices[1].value(), 21);
         QCOMPARE(static_cast<int>(stcRh.data.rows()), nRh);
 
         // The right hemisphere rows must be the tail of the original data,
@@ -484,7 +484,7 @@ private slots:
         VectorXi verts(4);
         verts << 1, 2, 3, 4;
 
-        SourceEstimate stc(data, verts, 0.0f, 1.0f / 256.0f);
+        SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 1.0f / 256.0f);
         stc.nVerticesLh = 2;
 
         // A caller passing a name that already ends in -lh.stc must not end up
@@ -507,7 +507,7 @@ private slots:
         verts << 1, 2, 3, 4;
 
         // nVerticesLh defaults to -1, meaning the split point is unknown.
-        SourceEstimate stc(data, verts, 0.0f, 1.0f / 256.0f);
+        SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 1.0f / 256.0f);
         QCOMPARE(stc.nVerticesLh, -1);
         QVERIFY(!stc.write_hemisphere_pair((tmpDir.path() + "/estimate").toStdU16String()));
     }

@@ -740,7 +740,7 @@ private slots:
         if (!toolExists("mne_average_estimates"))
             QSKIP("mne_average_estimates not found");
 
-        const Eigen::VectorXi vertices = Eigen::VectorXi::LinSpaced(3, 10, 12);
+        const std::vector<mne::VertexIndex> vertices{mne::VertexIndex(10), mne::VertexIndex(11), mne::VertexIndex(12)};
         const QString firstPath = m_tempDir.filePath("average-first.stc");
         const QString secondPath = m_tempDir.filePath("average-second.stc");
         {
@@ -770,7 +770,7 @@ private slots:
         QVERIFY2(m_lastExitCode == 0, qPrintable(output));
 
         const mne::SourceEstimate result(outPath.toStdU16String());
-        QCOMPARE(result.vertices, vertices);
+        QVERIFY(result.vertices == vertices);
         QVERIFY(result.data.isApprox(Eigen::MatrixXd::Constant(3, 4, 6.5)));
     }
 
@@ -1874,7 +1874,7 @@ private slots:
         cmne = std::move(*cmneRead);
         QVERIFY(QFile::exists(outPrefix + "-cmne-rh.stc"));
 
-        const std::vector<Eigen::VectorXi> vertno = mne::Forward(fwdFile.toStdU16String()).src.get_vertno();
+        const std::vector<std::vector<mne::VertexIndex>> vertno = mne::Forward(fwdFile.toStdU16String()).src.get_vertno();
         QVERIFY(dspm.vertices == vertno[0]);
         QVERIFY(dspmRh.vertices == vertno[1]);
         QCOMPARE(dspm.data.rows() + dspmRh.data.rows(), 7928);
@@ -1945,7 +1945,7 @@ private slots:
             10.0, -10.0;
 
         const QString stcPrefix = m_tempDir.filePath("movie-source");
-        mne::SourceEstimate stc(data, vertices, 0.0f, 0.001f);
+        mne::SourceEstimate stc(data, mne::make_indices<mne::VertexIndex>(vertices), 0.0f, 0.001f);
         QVERIFY(stc.write(QString(stcPrefix + "-lh.stc").toStdU16String()));
 
         const QString pngPrefix = m_tempDir.filePath("movie-frame");
@@ -1990,7 +1990,7 @@ private slots:
             3.0, 7.0,
             4.0, 8.0;
         const QString stcPath = m_tempDir.filePath("volume-source.stc");
-        mne::SourceEstimate stc(data, vertices, 0.0f, 0.001f);
+        mne::SourceEstimate stc(data, mne::make_indices<mne::VertexIndex>(vertices), 0.0f, 0.001f);
         QVERIFY(stc.write(stcPath.toStdU16String()));
 
         const QString outFile = m_tempDir.filePath("volume-overlay.txt");
@@ -2071,7 +2071,7 @@ private slots:
             3.0, -6.0,
             4.0, -8.0;
         const QString inputPath = m_tempDir.filePath("process-input.stc");
-        mne::SourceEstimate input(data, vertices, 0.1f, 0.002f);
+        mne::SourceEstimate input(data, mne::make_indices<mne::VertexIndex>(vertices), 0.1f, 0.002f);
         QVERIFY(input.write(inputPath.toStdU16String()));
 
         const QString outFile = m_tempDir.filePath("process-output.stc");

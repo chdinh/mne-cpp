@@ -229,7 +229,7 @@ void TestInvDipoleRapMne::sourceEstimate_gridData()
     for (int i = 0; i < 10; i++)
         verts(i) = i;
 
-    SourceEstimate stc(data, verts, 0.0f, 0.001f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     QCOMPARE(stc.data.rows(), (Index)10);
     QCOMPARE(stc.data.cols(), (Index)5);
     QCOMPARE(stc.vertices.size(), (Index)10);
@@ -242,11 +242,11 @@ void TestInvDipoleRapMne::sourceEstimate_couplings()
     MatrixXd data = MatrixXd::Random(4, 3);
     VectorXi verts(4);
     verts << 0, 1, 2, 3;
-    SourceEstimate stc(data, verts, 0.0f, 0.01f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 0.01f);
 
     // Add coupling data
     SourceCoupling coupling;
-    coupling.gridIndices = {0, 1};
+    coupling.gridIndices = {SourceIndex(0), SourceIndex(1)};
     coupling.moments.push_back(Eigen::Vector3d(1.0, 0.0, 0.0));
     coupling.moments.push_back(Eigen::Vector3d(0.0, 1.0, 0.0));
     coupling.correlations = Eigen::MatrixXd::Identity(2, 2);
@@ -264,12 +264,12 @@ void TestInvDipoleRapMne::sourceEstimate_focalDipoles()
     MatrixXd data = MatrixXd::Random(4, 3);
     VectorXi verts(4);
     verts << 0, 1, 2, 3;
-    SourceEstimate stc(data, verts, 0.0f, 0.01f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 0.01f);
 
     FocalDipole fd;
-    fd.position = Vector3f(0.01f, 0.02f, 0.03f);
+    fd.position = Position(Vector3f(0.01f, 0.02f, 0.03f), FIFFV_COORD_HEAD);
     fd.moment = Vector3f(0.0f, 0.0f, 10e-9f);
-    fd.gridIndex = -1;
+    fd.gridIndex = SourceIndex(-1);
     fd.goodness = 0.95f;
     fd.valid = true;
     stc.focalDipoles.push_back(fd);
@@ -284,7 +284,7 @@ void TestInvDipoleRapMne::sourceEstimate_connectivity()
     MatrixXd data = MatrixXd::Random(4, 3);
     VectorXi verts(4);
     verts << 0, 1, 2, 3;
-    SourceEstimate stc(data, verts, 0.0f, 0.01f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 0.01f);
 
     SourceConnectivity conn;
     conn.matrix = Eigen::MatrixXd::Identity(4, 4);
@@ -315,7 +315,7 @@ void TestInvDipoleRapMne::sourceEstimate_reduce()
     VectorXi verts(10);
     for (int i = 0; i < 10; i++)
         verts(i) = i;
-    SourceEstimate stc(data, verts, 0.0f, 0.001f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
 
     // Reduce to samples 5 to 14 (10 samples)
     SourceEstimate reduced = stc.reduce(5, 10);
@@ -329,7 +329,7 @@ void TestInvDipoleRapMne::sourceEstimate_writeReadRoundTrip()
     MatrixXd data = MatrixXd::Random(5, 3);
     VectorXi verts(5);
     verts << 10, 20, 30, 40, 50;
-    SourceEstimate stcOrig(data, verts, -0.1f, 0.001f);
+    SourceEstimate stcOrig(data, make_indices<VertexIndex>(verts), -0.1f, 0.001f);
 
     QTemporaryDir tmpDir;
     QVERIFY(tmpDir.isValid());
@@ -379,7 +379,7 @@ void TestInvDipoleRapMne::token_tokenizeGridData()
     VectorXi verts(3);
     verts << 100, 200, 300;
 
-    SourceEstimate stc(data, verts, 0.0f, 0.001f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
 
     auto tokens = tokenize(stc);
     QVERIFY(tokens.size() > 10); // Should have metadata + grid data tokens
@@ -400,7 +400,7 @@ void TestInvDipoleRapMne::token_tokenizeAndReconstruct()
         10.0, 11.0, 12.0;
     VectorXi verts(4);
     verts << 0, 10, 20, 30;
-    SourceEstimate stcOrig(data, verts, -0.1f, 0.001f);
+    SourceEstimate stcOrig(data, make_indices<VertexIndex>(verts), -0.1f, 0.001f);
 
     // Tokenize
     auto tokens = tokenize(stcOrig);
@@ -423,13 +423,13 @@ void TestInvDipoleRapMne::token_tokenizeWithOptions()
     MatrixXd data = MatrixXd::Random(5, 3);
     VectorXi verts(5);
     verts << 0, 1, 2, 3, 4;
-    SourceEstimate stc(data, verts, 0.0f, 0.001f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
 
     // Add some optional layers
     FocalDipole fd;
-    fd.position = Vector3f(0.01f, 0.02f, 0.03f);
+    fd.position = Position(Vector3f(0.01f, 0.02f, 0.03f), FIFFV_COORD_HEAD);
     fd.moment = Vector3f(0.0f, 0.0f, 10e-9f);
-    fd.gridIndex = -1;
+    fd.gridIndex = SourceIndex(-1);
     fd.goodness = 0.9f;
     fd.valid = true;
     stc.focalDipoles.push_back(fd);
@@ -462,10 +462,10 @@ void TestInvDipoleRapMne::token_roundTripWithCouplings()
     MatrixXd data = MatrixXd::Random(3, 2);
     VectorXi verts(3);
     verts << 0, 1, 2;
-    SourceEstimate stc(data, verts, 0.0f, 0.001f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
 
     SourceCoupling c;
-    c.gridIndices = {0, 1};
+    c.gridIndices = {SourceIndex(0), SourceIndex(1)};
     c.moments.push_back(Eigen::Vector3d(1.0, 0.0, 0.0));
     c.moments.push_back(Eigen::Vector3d(0.0, 1.0, 0.0));
     c.correlations = Eigen::MatrixXd::Identity(2, 2);
@@ -972,7 +972,7 @@ void TestInvDipoleRapMne::sourceEstimate_assignment()
     for (int i = 0; i < 20; ++i)
         vertices(i) = i;
 
-    SourceEstimate stc(data, vertices, 0.0f, 0.001f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
     QVERIFY(!stc.empty());
 
     // Assignment operator
@@ -998,7 +998,7 @@ void TestInvDipoleRapMne::tokenize_simpleEstimate()
     Eigen::VectorXi vertices(3);
     vertices << 10, 20, 30;
 
-    SourceEstimate stc(data, vertices, 0.0f, 0.001f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
     stc.method = InverseMethod::MNE;
     stc.sourceSpaceType = SourceSpaceType::Surface;
     stc.orientationType = SourceOrientation::Fixed;
@@ -1021,7 +1021,7 @@ void TestInvDipoleRapMne::tokenize_roundtrip()
     Eigen::VectorXi vertices(4);
     vertices << 0, 1, 2, 3;
 
-    SourceEstimate stc(data, vertices, 0.0f, 0.002f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.002f);
     stc.method = InverseMethod::dSPM;
     stc.sourceSpaceType = SourceSpaceType::Volume;
     stc.orientationType = SourceOrientation::Free;
@@ -1048,7 +1048,7 @@ void TestInvDipoleRapMne::tokenize_metadataOnly()
     Eigen::VectorXi vertices(2);
     vertices << 0, 1;
 
-    SourceEstimate stc(data, vertices, 0.0f, 0.001f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
     stc.method = InverseMethod::sLORETA;
 
     SourceTokenizeOptions opts;
@@ -1079,11 +1079,11 @@ void TestInvDipoleRapMne::tokenize_withCouplings()
     Eigen::VectorXi vertices(3);
     vertices << 0, 1, 2;
 
-    SourceEstimate stc(data, vertices, 0.0f, 0.001f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
     // Add coupling annotations
     SourceCoupling coupling;
-    coupling.gridIndices = {0, 1, 2};
+    coupling.gridIndices = {SourceIndex(0), SourceIndex(1), SourceIndex(2)};
     coupling.correlations = Eigen::MatrixXd::Identity(3, 3);
     stc.couplings.push_back(coupling);
 
@@ -1108,11 +1108,11 @@ void TestInvDipoleRapMne::tokenize_withFocalDipoles()
     Eigen::VectorXi vertices(2);
     vertices << 0, 1;
 
-    SourceEstimate stc(data, vertices, 0.0f, 0.001f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
     // Add focal dipole
     FocalDipole dipole;
-    dipole.position = Eigen::Vector3f(0.01f, 0.02f, 0.03f);
+    dipole.position = Position(Eigen::Vector3f(0.01f, 0.02f, 0.03f), FIFFV_COORD_HEAD);
     dipole.moment = Eigen::Vector3f(1.0f, 0.0f, 0.0f);
     dipole.goodness = 0.95f;
     dipole.khi2 = 1.2f;
@@ -1139,7 +1139,7 @@ void TestInvDipoleRapMne::tokenize_withConnectivity()
     Eigen::VectorXi vertices(3);
     vertices << 0, 1, 2;
 
-    SourceEstimate stc(data, vertices, 0.0f, 0.001f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
     // Add connectivity
     SourceConnectivity conn;
@@ -1177,7 +1177,7 @@ void TestInvDipoleRapMne::tokenize_subsampling()
     for (int i = 0; i < 10; ++i)
         vertices(i) = i;
 
-    SourceEstimate stc(data, vertices, 0.0f, 0.001f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
     SourceTokenizeOptions opts;
     opts.maxSources = 3;
@@ -1205,7 +1205,7 @@ void TestInvDipoleRapMne::tokenIds_and_values()
     Eigen::VectorXi vertices(2);
     vertices << 0, 1;
 
-    SourceEstimate stc(data, vertices, 0.0f, 0.001f);
+    SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
     std::vector<SourceToken> tokens = mne::tokenize(stc);
 
     // token_ids extracts just IDs

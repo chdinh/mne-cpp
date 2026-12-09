@@ -108,8 +108,7 @@ private slots:
         a.itris << 0, 1, 2;
         a.nuse = 3;
         a.inuse = VectorXi::Ones(3);
-        a.vertno = VectorXi(3);
-        a.vertno << 0, 1, 2;
+        a.vertno = index_range<VertexIndex>(3);
 
         SourceSpaceHemisphere b = a;
         // Verify copy has same basic members
@@ -232,7 +231,7 @@ private slots:
         for (int i = 0; i < 10; ++i)
             verts(i) = i;
 
-        SourceEstimate se(data, verts, 0.0f, 0.001f);
+        SourceEstimate se(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
         QVERIFY(!se.empty());
         QCOMPARE(se.samples(), 5);
         QCOMPARE(se.data.rows(), (Eigen::Index)10);
@@ -243,7 +242,7 @@ private slots:
         MatrixXd data = MatrixXd::Random(5, 3);
         VectorXi verts(5);
         verts << 0, 1, 2, 3, 4;
-        SourceEstimate se(data, verts, 0.1f, 0.002f);
+        SourceEstimate se(data, make_indices<VertexIndex>(verts), 0.1f, 0.002f);
 
         SourceEstimate copy(se);
         QVERIFY(!copy.empty());
@@ -258,7 +257,7 @@ private slots:
         for (int i = 0; i < 8; ++i)
             verts(i) = i;
 
-        SourceEstimate se(data, verts, 0.0f, 0.001f);
+        SourceEstimate se(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
         SourceEstimate reduced = se.reduce(2, 4);
         QCOMPARE(reduced.samples(), 4);
         QCOMPARE(reduced.data.rows(), (Eigen::Index)8);
@@ -269,7 +268,7 @@ private slots:
         MatrixXd data = MatrixXd::Random(5, 3);
         VectorXi verts(5);
         verts << 0, 1, 2, 3, 4;
-        SourceEstimate se(data, verts, 0.0f, 0.001f);
+        SourceEstimate se(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
         QVERIFY(!se.empty());
         se.clear();
         // After clear, check data is zeroed or empty
@@ -281,7 +280,7 @@ private slots:
         MatrixXd data = MatrixXd::Random(5, 3);
         VectorXi verts(5);
         verts << 0, 1, 2, 3, 4;
-        SourceEstimate se(data, verts, 0.0f, 0.001f);
+        SourceEstimate se(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
 
         SourceEstimate se2;
         se2 = se;

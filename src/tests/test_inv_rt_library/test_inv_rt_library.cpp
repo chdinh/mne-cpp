@@ -347,7 +347,7 @@ void TestInvRtLibrary::rtConnectivity_slidesOverTheNewestTrials()
     settings.setFFTSize(128);
     settings.setWindowType("hanning");
     settings.set_frequency_bins(8, 5);
-    settings.setNodePositions(MatrixX3f::Zero(3, 3));
+    settings.setNodePositions(PositionSet(MatrixX3f::Zero(3, 3), FIFFV_COORD_HEAD));
     settings.setConnectivityMethods(methods);
 
     // Each update gives what compute_connectivity gives for the five newest trials

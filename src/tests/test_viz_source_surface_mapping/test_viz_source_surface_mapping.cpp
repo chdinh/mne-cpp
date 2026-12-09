@@ -22,7 +22,13 @@
  *  - source_value_matrix() is map_source_values() as a matrix, and BrainSceneView::loadSourceEstimate() colours the
  *    cortex with it as map_source_values() places the values: a cluster's value on all vertices of the cluster;
  *  - GeometryInfo::channelPositionsInMri() and topomap_position() place sensors as a direct transformation and the
- *    closed form do.
+ *    closed form do;
+ *  - positions carry their coordinate frame (T19.2): head-frame sensors are not projected onto a surface in MRI
+ *    coordinates, MEG sensors in device coordinates and digitizer points of two frames are not added to the scene, a
+ *    placement record does not take a position of another frame and the view does not draw a network of nodes in
+ *    device coordinates; each is an error tagged [placement/frame-mismatch]. Moved into the frame of the surface
+ *    with the head to MRI transform, the same sensors project onto the vertices they did before;
+ *  - at compile time, the vertex, source and label indices of these interfaces cannot be passed for each other.
  * The inflated surfaces of the MNE sample data set, when installed, must give the same topological spreading as the
  * white ones: the surfaces of a hemisphere share their vertices.
  */
@@ -31,8 +37,13 @@
 // INCLUDES
 //=============================================================================================================
 
+#include <mne/base/placement_issue.h>
+#include <mne/base/strong_index.h>
+#include <mne/connectivity/network/connectivity_network.h>
+#include <mne/core/dig_point.h>
 #include <mne/core/evoked.h>
 #include <mne/core/info.h>
+#include <mne/core/position_set.h>
 #include <mne/core/transform.h>
 #include <mne/fs/freesurfer_annotation_set.h>
 #include <mne/fs/freesurfer_surface.h>
@@ -47,6 +58,7 @@
 #include <mne/viz/brain/brainsurface.h>
 #include <mne/viz/brain/geometryinfo.h>
 #include <mne/viz/brain/source_surface_mapping.h>
+#include <mne/viz/figures/figure_placement.h>
 #include <mne/viz/figures/topo_map_figure.h>
 #include <mne/viz/host/dispatcher.h>
 
@@ -67,6 +79,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -76,6 +89,7 @@
 #include <queue>
 #include <random>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -136,8 +150,58 @@ Eigen::VectorXd source_values(Eigen::Index count, unsigned seed)
 }
 
 //=============================================================================================================
+// Compile-fail checks of the interfaces (T19.2): a label id or a source is not accepted where a vertex is expected,
+// a vertex not where a source is expected, and an int not without naming its kind
+//=============================================================================================================
+
+template<class T>
+concept Locatable = requires(const SourceSpaces& src, T source)
+{
+    src.locate(source);
+};
+template<class T>
+concept SourceVertexArgument = requires(const SourceSpaceHemisphere& hemisphere, T source)
+{
+    hemisphere.sourceVertex(source);
+};
+template<class T>
+concept PlaceableOnVertex = requires(PlacementPoint & point, T vertex)
+{
+    point.on_vertex(0, vertex);
+};
+template<class T>
+concept SensorPositions = requires(const T& vertices, const T& sensors)
+{
+    GeometryInfo::projectSensors(vertices, sensors);
+};
+template<class T>
+concept StcVertices = requires(SourceEstimate & stc, std::vector<T> vertices)
+{
+    stc.vertices = vertices;
+};
+
+static_assert(Locatable<SourceIndex> && !Locatable<VertexIndex> && !Locatable<LabelId> && !Locatable<int> && !Locatable<Eigen::Index>);
+static_assert(SourceVertexArgument<SourceIndex> && !SourceVertexArgument<VertexIndex> && !SourceVertexArgument<LabelId> && !SourceVertexArgument<int>);
+static_assert(PlaceableOnVertex<VertexIndex> && !PlaceableOnVertex<LabelId> && !PlaceableOnVertex<SourceIndex> && !PlaceableOnVertex<int>);
+static_assert(SensorPositions<PositionSet> && !SensorPositions<Eigen::MatrixX3f>);
+static_assert(StcVertices<VertexIndex> && !StcVertices<LabelId> && !StcVertices<SourceIndex> && !StcVertices<int>);
+static_assert(!std::is_assignable_v<decltype(SourceLocation::vertex)&, LabelId> && !std::is_assignable_v<decltype(SourceLocation::label)&, VertexIndex>);
+static_assert(!std::is_assignable_v<decltype(ForwardClusterInfo::centroidVertno)&, std::vector<LabelId>>);
+
+//=============================================================================================================
 // The helpers of the examples before map_source_values(), copied as they were, as the reference of the figures
 //=============================================================================================================
+
+/** The vertices of each group as ints, the form the reference helpers below take. */
+std::vector<Eigen::VectorXi> as_ints(const std::vector<std::vector<VertexIndex>>& groups)
+{
+    std::vector<Eigen::VectorXi> vertices;
+    vertices.reserve(groups.size());
+    for (const std::vector<VertexIndex>& group : groups) {
+        vertices.push_back(index_values<Eigen::VectorXi>(group));
+    }
+    return vertices;
+}
 
 /** sourceVertices of ex_clustered_inverse_mne and sourceVerticesOf of the RAP-MUSIC examples. */
 std::vector<Eigen::VectorXi> reference_source_vertices(const SourceSpaces& src, int hemi)
@@ -147,12 +211,12 @@ std::vector<Eigen::VectorXi> reference_source_vertices(const SourceSpaces& src, 
     if (!hemisphere) {
         return vertices;
     }
-    if (std::ssize(hemisphere->cluster_info.clusterVertnos) == hemisphere->vertno.size()) {
-        return hemisphere->cluster_info.clusterVertnos;
+    if (hemisphere->cluster_info.clusterVertnos.size() == hemisphere->vertno.size()) {
+        return as_ints(hemisphere->cluster_info.clusterVertnos);
     }
-    vertices.reserve(static_cast<std::size_t>(hemisphere->vertno.size()));
-    for (const int vertex : hemisphere->vertno) {
-        vertices.push_back(Eigen::VectorXi::Constant(1, vertex));
+    vertices.reserve(hemisphere->vertno.size());
+    for (const VertexIndex vertex : hemisphere->vertno) {
+        vertices.push_back(Eigen::VectorXi::Constant(1, vertex.value()));
     }
     return vertices;
 }
@@ -344,41 +408,45 @@ private:
 
 void test_locate(const Forward& fwd, const Forward& clustered)
 {
-    const Eigen::Index nLh = fwd.src[0].vertno.size();
-    for (const Eigen::Index source : {Eigen::Index{0}, nLh - 1, nLh, Eigen::Index{fwd.nsource} - 1}) {
-        const auto located = fwd.src.locate(source);
+    const auto nLh = static_cast<int>(fwd.src[0].vertno.size());
+    for (const int source : {0, nLh - 1, nLh, fwd.nsource - 1}) {
+        const auto located = fwd.src.locate(SourceIndex(source));
         CHECK(located.has_value());
         if (!located) {
             continue;
         }
         const int hemi = source < nLh ? 0 : 1;
-        const Eigen::Index k = source - (hemi == 0 ? 0 : nLh);
-        const int vertex = fwd.src[hemi].vertno(k);
-        CHECK(located->hemi == hemi && located->space == hemi && located->index == k && located->vertex == vertex);
-        CHECK(located->vertices.size() == 1 && located->vertices(0) == vertex);
-        CHECK(located->position == fwd.src[hemi].rr.row(vertex).transpose());
-        CHECK(located->name == std::string(hemi == 0 ? "lh" : "rh") + " vertex " + std::to_string(vertex));
+        const int k = source - (hemi == 0 ? 0 : nLh);
+        const VertexIndex vertex = fwd.src[hemi].vertno[static_cast<std::size_t>(k)];
+        CHECK(located->hemi == hemi && located->space == hemi && located->index == SourceIndex(k) && located->vertex == vertex && !located->label.valid());
+        CHECK(located->vertices == std::vector<VertexIndex>{vertex});
+        // The position carries the frame of the source space: head coordinates in a forward solution, as in MNE-Python
+        CHECK(located->position.r() == fwd.src[hemi].rr.row(vertex.value()).transpose() && located->position.frame() == fwd.src[hemi].coord_frame);
+        CHECK(located->position.frame() == FIFFV_COORD_HEAD);
+        CHECK(located->name == std::string(hemi == 0 ? "lh" : "rh") + " vertex " + std::to_string(vertex.value()));
     }
-    CHECK(!fwd.src.locate(fwd.nsource).has_value());
-    CHECK(!fwd.src.locate(-1).has_value());
+    CHECK(!fwd.src.locate(SourceIndex(fwd.nsource)).has_value());
+    CHECK(!fwd.src.locate(SourceIndex(-1)).has_value());
 
     // A cluster stands on its centroid, one of its vertices, and is named after its label
-    const Eigen::Index nClustersLh = clustered.src[0].vertno.size();
+    const auto nClustersLh = static_cast<int>(clustered.src[0].vertno.size());
     for (int hemi = 0; hemi < 2; ++hemi) {
         const SourceSpaceHemisphere* hemisphere = clustered.src.hemisphereAt(hemi);
         const ForwardClusterInfo& clusters = hemisphere->cluster_info;
         const auto vertices = hemisphere->sourceVertices();
-        CHECK(vertices.has_value() && std::ssize(*vertices) == hemisphere->vertno.size());
-        for (Eigen::Index k = 0; k < hemisphere->vertno.size(); ++k) {
-            const auto located = clustered.src.locate((hemi == 0 ? 0 : nClustersLh) + k);
+        CHECK(vertices.has_value() && vertices->size() == hemisphere->vertno.size());
+        for (int k = 0; k < std::ssize(hemisphere->vertno); ++k) {
+            const auto located = clustered.src.locate(SourceIndex((hemi == 0 ? 0 : nClustersLh) + k));
             CHECK(located.has_value());
             if (!located) {
                 continue;
             }
             const auto c = static_cast<std::size_t>(k);
-            CHECK(located->hemi == hemi && located->index == k && located->vertex == clusters.centroidVertno[c]);
-            CHECK(hemisphere->sourceVertex(k).value() == clusters.centroidVertno[c]);
-            CHECK(located->vertices == clusters.clusterVertnos[c] && (located->vertices.array() == located->vertex).any());
+            // The vertno of a cluster is its centroid, a vertex; the id of its label is kept apart
+            CHECK(located->hemi == hemi && located->index == SourceIndex(k) && located->vertex == clusters.centroidVertno[c] && hemisphere->vertno[c] == clusters.centroidVertno[c]);
+            CHECK(located->label == clusters.clusterLabelIds[c] && located->label.valid());
+            CHECK(hemisphere->sourceVertex(SourceIndex(k)).value() == clusters.centroidVertno[c]);
+            CHECK(located->vertices == clusters.clusterVertnos[c] && std::ranges::contains(located->vertices, located->vertex));
             CHECK(located->name == std::string(hemi == 0 ? "lh " : "rh ") + clusters.clusterLabelNames[c]);
             CHECK(vertices && (*vertices)[c] == clusters.clusterVertnos[c]);
         }
@@ -396,8 +464,9 @@ void test_placement(const Forward& fwd, const Forward& clustered, const std::arr
         for (int hemi = 0; hemi < 2; ++hemi) {
             const FreeSurferSurface& surface = white[static_cast<std::size_t>(hemi)];
             const SourceSpaceHemisphere* hemisphere = src.hemisphereAt(hemi);
-            const Eigen::Index first = hemi == 0 ? 0 : src[0].vertno.size();
-            const std::vector<Eigen::VectorXi> vertices = hemisphere->sourceVertices().value();
+            const Eigen::Index first = hemi == 0 ? 0 : std::ssize(src[0].vertno);
+            const std::vector<std::vector<VertexIndex>> groups = hemisphere->sourceVertices().value();
+            const std::vector<Eigen::VectorXi> vertices = as_ints(groups);
 
             // Without spreading each source's value lands on its vertices, those of its cluster for a clustered space
             const auto placed = map_source_values(surface, src, values, SurfaceSpread::grow(0));
@@ -420,7 +489,7 @@ void test_placement(const Forward& fwd, const Forward& clustered, const std::arr
 
             // Each hemisphere takes its own rows: the left ones 1, the right ones 2
             Eigen::VectorXd sides = Eigen::VectorXd::Ones(forward->nsource);
-            sides.tail(forward->nsource - src[0].vertno.size()).setConstant(2.0);
+            sides.tail(forward->nsource - std::ssize(src[0].vertno)).setConstant(2.0);
             const auto side = map_source_values(surface, src, sides, SurfaceSpread::fill_then_smooth(0));
             CHECK(side.has_value() && side->minCoeff() == static_cast<float>(hemi + 1) && side->maxCoeff() == static_cast<float>(hemi + 1));
 
@@ -454,9 +523,9 @@ void test_placement(const Forward& fwd, const Forward& clustered, const std::arr
             CHECK(grown.has_value() && mismatches == 0);
 
             // A few dipole clusters grown as the RAP-MUSIC figures grow them, valued by their number
-            const std::vector<Eigen::VectorXi> seeds{vertices[3], vertices[vertices.size() / 2], vertices.back()};
+            const std::vector<std::vector<VertexIndex>> seeds{groups[3], groups[groups.size() / 2], groups.back()};
             const auto dipoles = spread_over_surface(surface, seeds, Eigen::Vector3d(1.0, 2.0, 3.0), SurfaceSpread::grow(3));
-            const std::vector<int> dipoleRegions = reference_grow_regions(surface, seeds, 3);
+            const std::vector<int> dipoleRegions = reference_grow_regions(surface, as_ints(seeds), 3);
             mismatches = 0;
             for (std::size_t v = 0; v < dipoleRegions.size() && dipoles; ++v) {
                 mismatches += std::lround((*dipoles)(static_cast<Eigen::Index>(v))) - 1 != dipoleRegions[v] ? 1 : 0;
@@ -480,24 +549,24 @@ void test_errors(const Forward& fwd, const Forward& clustered, const std::array<
 
     // A source vertex off the mesh
     SourceSpaces offMesh = fwd.src;
-    offMesh.hemisphereAt(0)->vertno(5) = offMesh.hemisphereAt(0)->np + 10;
+    offMesh.hemisphereAt(0)->vertno[5] = VertexIndex(offMesh.hemisphereAt(0)->np + 10);
     const auto off = map_source_values(white[0], offMesh, values);
     CHECK(!off && off.error().code == ErrorCode::InvalidArgument);
-    CHECK(!offMesh.locate(5).has_value());
+    CHECK(!offMesh.locate(SourceIndex(5)).has_value());
     CHECK(map_source_values(white[1], offMesh, values).has_value());
 
     // A cluster without vertices and cluster information that does not cover the sources
     const Eigen::VectorXd clusterValues = source_values(clustered.nsource, 3);
     SourceSpaces emptyCluster = clustered.src;
-    emptyCluster.hemisphereAt(1)->cluster_info.clusterVertnos[2].resize(0);
+    emptyCluster.hemisphereAt(1)->cluster_info.clusterVertnos[2].clear();
     const auto empty = map_source_values(white[1], emptyCluster, clusterValues);
     CHECK(!empty && empty.error().code == ErrorCode::InvalidArgument);
-    CHECK(!emptyCluster.locate(clustered.src[0].vertno.size() + 2).has_value());
+    CHECK(!emptyCluster.locate(SourceIndex(static_cast<int>(clustered.src[0].vertno.size()) + 2)).has_value());
     SourceSpaces fewerClusters = clustered.src;
     fewerClusters.hemisphereAt(0)->cluster_info.clusterVertnos.pop_back();
     fewerClusters.hemisphereAt(0)->cluster_info.centroidVertno.pop_back();
     CHECK(!map_source_values(white[0], fewerClusters, clusterValues).has_value());
-    CHECK(!fewerClusters.hemisphereAt(0)->sourceVertex(0).has_value());
+    CHECK(!fewerClusters.hemisphereAt(0)->sourceVertices().has_value());
 
     // Hemispheres swapped: the left surface has another number of vertices than the right source space
     SourceSpaces swapped = fwd.src;
@@ -509,17 +578,18 @@ void test_errors(const Forward& fwd, const Forward& clustered, const std::array<
     // Source spaces without the surface's hemisphere
     SourceSpaces leftOnly;
     leftOnly.append(*fwd.src.hemisphereAt(0));
-    const auto noRight = map_source_values(white[1], leftOnly, values.head(fwd.src[0].vertno.size()));
+    const auto noRight = map_source_values(white[1], leftOnly, values.head(std::ssize(fwd.src[0].vertno)));
     CHECK(!noRight && noRight.error().code == ErrorCode::InvalidArgument);
-    CHECK(map_source_values(white[0], leftOnly, values.head(fwd.src[0].vertno.size())).has_value());
+    CHECK(map_source_values(white[0], leftOnly, values.head(std::ssize(fwd.src[0].vertno))).has_value());
 
     // Groups of vertices that do not fit the surface or the values, and spreadings without steps or reach
-    const std::vector<Eigen::VectorXi> groups{Eigen::VectorXi::Constant(1, 0), Eigen::VectorXi()};
+    const std::vector<std::vector<VertexIndex>> groups{{VertexIndex(0)}, {}};
+    const std::vector<std::vector<VertexIndex>> first{{VertexIndex(0)}};
     CHECK(!spread_over_surface(white[0], groups, Eigen::Vector2d(1.0, 2.0)).has_value());
-    CHECK(!spread_over_surface(white[0], {Eigen::VectorXi::Constant(1, -1)}, Eigen::VectorXd::Ones(1)).has_value());
-    CHECK(!spread_over_surface(white[0], {Eigen::VectorXi::Constant(1, 0)}, Eigen::VectorXd::Ones(2)).has_value());
-    CHECK(!spread_over_surface(white[0], {Eigen::VectorXi::Constant(1, 0)}, Eigen::VectorXd::Ones(1), SurfaceSpread::nearest_within(0.0f, 2)).has_value());
-    CHECK(!spread_over_surface(white[0], {Eigen::VectorXi::Constant(1, 0)}, Eigen::VectorXd::Ones(1), SurfaceSpread::grow(-1)).has_value());
+    CHECK(!spread_over_surface(white[0], {{VertexIndex(-1)}}, Eigen::VectorXd::Ones(1)).has_value());
+    CHECK(!spread_over_surface(white[0], first, Eigen::VectorXd::Ones(2)).has_value());
+    CHECK(!spread_over_surface(white[0], first, Eigen::VectorXd::Ones(1), SurfaceSpread::nearest_within(0.0f, 2)).has_value());
+    CHECK(!spread_over_surface(white[0], first, Eigen::VectorXd::Ones(1), SurfaceSpread::grow(-1)).has_value());
     CHECK(!spread_over_surface(FreeSurferSurface(), {}, Eigen::VectorXd()).has_value());
     std::printf("  errors: off-mesh vertex, empty cluster, cluster count, swapped and missing hemisphere, value count\n");
 }
@@ -550,8 +620,8 @@ void test_value_matrix(const Forward& fwd, const Forward& clustered, const std::
         const Eigen::VectorXd values = source_values(forward->nsource, 13);
         for (int hemi = 0; hemi < 2; ++hemi) {
             const FreeSurferSurface& surface = white[static_cast<std::size_t>(hemi)];
-            const Eigen::Index first = hemi == 0 ? 0 : forward->src[0].vertno.size();
-            const Eigen::Index count = forward->src[hemi].vertno.size();
+            const Eigen::Index first = hemi == 0 ? 0 : std::ssize(forward->src[0].vertno);
+            const Eigen::Index count = std::ssize(forward->src[hemi].vertno);
             for (const SurfaceSpread spread : {SurfaceSpread::fill_then_smooth(5), SurfaceSpread::nearest_within(0.012f, 4), SurfaceSpread::grow(3)}) {
                 const auto matrix = source_value_matrix(surface, forward->src, spread);
                 const auto mapped = map_source_values(surface, forward->src, values, spread);
@@ -587,7 +657,7 @@ SourceSpaces every_vertex(const SourceSpaces& src)
     for (int hemi = 0; hemi < vertices.size(); ++hemi) {
         SourceSpaceHemisphere* hemisphere = vertices.hemisphereAt(hemi);
         hemisphere->cluster_info.clear();
-        hemisphere->vertno = Eigen::VectorXi::LinSpaced(hemisphere->np, 0, hemisphere->np - 1);
+        hemisphere->vertno = index_range<VertexIndex>(hemisphere->np);
         hemisphere->inuse = Eigen::VectorXi::Ones(hemisphere->np);
         hemisphere->nuse = hemisphere->np;
     }
@@ -650,8 +720,7 @@ void test_scene_view(const Forward& fwd, const Forward& clustered, const std::ar
         // An estimate of one sample of random magnitudes
         SourceEstimate stc;
         stc.data = source_values(forward->nsource, 5);
-        stc.vertices = Eigen::VectorXi(forward->nsource);
-        stc.vertices << forward->src[0].vertno, forward->src[1].vertno;
+        stc.vertices = forward->src.all_vertices();
         stc.tmin = 0.0f;
         stc.tstep = 0.001f;
         stc.times = Eigen::RowVectorXf::Zero(1);
@@ -666,8 +735,7 @@ void test_scene_view(const Forward& fwd, const Forward& clustered, const std::ar
                 placed.data.col(0).segment(hemi == 0 ? 0 : white[0].rr().rows(), mapped->size()) = mapped->cast<double>();
             }
         }
-        placed.vertices = Eigen::VectorXi(placed.data.rows());
-        placed.vertices << vertices[0].vertno, vertices[1].vertno;
+        placed.vertices = vertices.all_vertices();
         placed.tmin = stc.tmin;
         placed.tstep = stc.tstep;
         placed.times = stc.times;
@@ -716,7 +784,7 @@ void test_sensors(const Info& info, const Transform& headMri)
     if (!positions || !inverse) {
         return;
     }
-    CHECK(positions->rows() == std::ssize(channels));
+    CHECK(positions->size() == std::ssize(channels) && positions->frame() == FIFFV_COORD_MRI && inverse->frame() == FIFFV_COORD_MRI);
     // MEG from device to head to MRI, EEG from head to MRI, one transformation after the other
     float largest = 0.0f;
     for (std::size_t i = 0; i < channels.size(); ++i) {
@@ -726,10 +794,10 @@ void test_sensors(const Info& info, const Transform& headMri)
             r = info.dev_head_t.apply_trans(r);
         }
         r = headMri.apply_trans(r);
-        largest = std::max(largest, (positions->row(static_cast<Eigen::Index>(i)) - r.row(0)).norm());
+        largest = std::max(largest, (positions->rr().row(static_cast<Eigen::Index>(i)) - r.row(0)).norm());
     }
     CHECK(largest < 1e-6f);
-    CHECK((*positions - *inverse).cwiseAbs().maxCoeff() < 1e-6f);
+    CHECK((positions->rr() - inverse->rr()).cwiseAbs().maxCoeff() < 1e-6f);
 
     // Wrong input
     CHECK(!GeometryInfo::channelPositionsInMri(info, {static_cast<int>(info.chs.size())}, headMri).has_value());
@@ -753,6 +821,84 @@ void test_sensors(const Info& info, const Transform& headMri)
     CHECK(std::abs(front.x - center.x) < 1e-12 && std::abs(front.y - (center.y + 0.08)) < 1e-12);
     CHECK(std::abs(leftUp.x - (center.x - 0.05)) < 1e-12 && std::abs(leftUp.y - center.y) < 1e-12);
     std::printf("  %zu channels in MRI coordinates within %.2g m of the step by step transformation\n", channels.size(), static_cast<double>(largest));
+}
+
+//=============================================================================================================
+
+/** Whether @p result failed as a frame mismatch: ErrorCode::InvalidArgument tagged [placement/frame-mismatch]. */
+template<class T>
+bool is_frame_mismatch(const Expected<T>& result)
+{
+    return !result && result.error().code == ErrorCode::InvalidArgument && std::string_view(result.error().what()).starts_with(placement_issue_tag(PlacementIssue::FrameMismatch));
+}
+
+void test_frames(const Info& info, const Transform& headMri, const std::array<FreeSurferSurface, 2>& white)
+{
+    // The EEG electrodes in head coordinates, the left white surface in MRI coordinates
+    PositionSet electrodes(FIFFV_COORD_HEAD);
+    for (const ChannelInfo& ch : info.chs) {
+        if (ch.kind == FIFFV_EEG_CH) {
+            CHECK(electrodes.append(Position(ch.chpos.r0, ch.coord_frame)).has_value());
+        }
+    }
+    const PositionSet surface(white[0].rr(), FIFFV_COORD_MRI);
+    CHECK(electrodes.size() == 60);
+
+    // Head-frame electrodes are not drawn on the MRI-frame surface, nor combined with its vertices
+    CHECK(is_frame_mismatch(GeometryInfo::projectSensors(surface, electrodes)));
+    PositionSet combined = surface;
+    CHECK(is_frame_mismatch(combined.append(electrodes)) && combined.size() == surface.size());
+
+    // Moved with the head to MRI transform they project onto the vertices the coordinates in MRI give
+    const auto inMri = headMri.apply(electrodes);
+    CHECK(inMri.has_value());
+    if (inMri) {
+        const auto projected = GeometryInfo::projectSensors(surface, *inMri);
+        const auto direct = GeometryInfo::projectSensors(surface, PositionSet(headMri.apply_trans(electrodes.rr()), FIFFV_COORD_MRI));
+        CHECK(projected.has_value() && direct.has_value() && *projected == *direct && projected->size() == 60);
+        CHECK(combined.append(*inMri).has_value() && combined.size() == surface.size() + 60);
+    }
+
+    // The scene takes sensors in head (moved by the view) or MRI coordinates, not MEG sensors still in device ones
+    BrainSceneTree tree;
+    const std::vector<BrainSceneTree::Sensor> sensors{{"MEG 0111", {info.chs.front().chpos.r0, 0.01f, std::nullopt}, Color{100, 100, 100}}};
+    CHECK(is_frame_mismatch(tree.addSensors("MEG/Grad", sensors, FIFFV_COORD_DEVICE)));
+    CHECK(tree.addSensors("EEG", sensors, FIFFV_COORD_HEAD).has_value());
+
+    // Digitizer points all in one frame: head points with MRI fiducials in one call are refused
+    std::vector<DigPoint> points(2);
+    points[0].kind = FIFFV_POINT_CARDINAL;
+    points[0].ident = FIFFV_POINT_NASION;
+    points[0].coord_frame = FIFFV_COORD_HEAD;
+    points[1] = points[0];
+    points[1].coord_frame = FIFFV_COORD_MRI;
+    CHECK(is_frame_mismatch(tree.addDigitizerData(points)));
+    points[1].coord_frame = FIFFV_COORD_HEAD;
+    CHECK(tree.addDigitizerData(points).has_value());
+
+    // A placement record states its positions in one frame and refuses a point of another
+    FigurePlacement placement(FIFFV_COORD_MRI);
+    placement.add("vertex").on_vertex(0, VertexIndex(10)).at(surface.at(10));
+    CHECK(placement.to_json().has_value());
+    placement.add("electrode").at(electrodes.at(0));
+    CHECK(is_frame_mismatch(placement.to_json()));
+
+    // A network of nodes in device coordinates is not drawn; one in head coordinates moves to MRI with the transform
+    ConnectivityNetwork network;
+    network.add_node(Eigen::Vector3f(0.0f, 0.0f, 0.05f));
+    network.add_node(Eigen::Vector3f(0.0f, 0.05f, 0.05f));
+    network.set_frame(FIFFV_COORD_DEVICE);
+    CHECK(is_frame_mismatch(network.transformed(headMri)));
+    BrainSceneView view;
+    CHECK(!view.loadNetwork(network, "device"));
+    network.set_frame(FIFFV_COORD_HEAD);
+    const auto moved = network.transformed(headMri);
+    CHECK(moved.has_value() && moved->frame() == FIFFV_COORD_MRI);
+    if (moved) {
+        CHECK((moved->nodes()[1].position() - headMri.apply_trans(Eigen::MatrixX3f(Eigen::RowVector3f(0.0f, 0.05f, 0.05f))).row(0).transpose()).norm() < 1e-7f);
+    }
+    std::printf("  frames: head-frame sensors refused on the MRI surface, accepted once transformed; device sensors, mixed digitizer frames, "
+                "a record of two frames and a device-frame network refused\n");
 }
 
 } // namespace
@@ -794,6 +940,8 @@ int main()
     CHECK(headMri.has_value());
     if (headMri) {
         test_sensors(evoked.info, *headMri);
+        std::printf("Frames:\n");
+        test_frames(evoked.info, *headMri, white);
     }
 
     std::printf("%d failure(s)\n", g_failures);

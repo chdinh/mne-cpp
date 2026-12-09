@@ -186,7 +186,7 @@ static void stripSourceSpaceGeometry(InverseOperator& inv)
         sp.rr = newRr;
         sp.nn = newNn;
         sp.inuse = VectorXi::Ones(nkeep);
-        sp.vertno = VectorXi::LinSpaced(nkeep, 0, nkeep - 1);
+        sp.vertno = index_range<VertexIndex>(nkeep);
 
         // Clear triangulation (writer skips when ntri == 0)
         sp.ntri = 0;

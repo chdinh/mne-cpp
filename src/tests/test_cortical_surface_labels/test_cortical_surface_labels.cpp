@@ -51,7 +51,7 @@ SourceEstimate makeStcCovering(const Eigen::VectorXi& verts, int nTimes)
             data(r, t) = static_cast<double>(r + 1);
         }
     }
-    return SourceEstimate(data, verts, 0.0f, 1e-3f);
+    return SourceEstimate(data, mne::make_indices<mne::VertexIndex>(verts), 0.0f, 1e-3f);
 }
 
 } // namespace

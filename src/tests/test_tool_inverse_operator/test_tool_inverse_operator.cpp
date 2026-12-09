@@ -112,12 +112,9 @@ struct StcPair
     /** The row of a source in its hemisphere's data, -1 if the estimate does not have it. */
     Index row(int hemi, int vertex) const
     {
-        const VectorXi& vertices = hemi == 0 ? lh.vertices : rh.vertices;
-        for (Index i = 0; i < vertices.size(); ++i) {
-            if (vertices(i) == vertex)
-                return i;
-        }
-        return -1;
+        const std::vector<VertexIndex>& vertices = hemi == 0 ? lh.vertices : rh.vertices;
+        const auto found = std::ranges::find(vertices, VertexIndex(vertex));
+        return found == vertices.end() ? -1 : found - vertices.begin();
     }
 
     double value(int hemi, int vertex, Index col) const
@@ -266,17 +263,17 @@ private:
 
         // dSPM noise normalisation for the nave of set 1 and lambda2 = 1/9, at the oracle's sources
         const InverseOperator prepared = inv.prepare_inverse_operator(m_oracle["nave"].to_int(), 1.0f / 9.0f, true, false);
-        const std::vector<VectorXi> vertno = inv.src.get_vertno();
+        const std::vector<std::vector<VertexIndex>> vertno = inv.src.get_vertno();
         const JSONValue& rows = m_oracle["stc"]["mne"];
         const JSONArray& vertices = rows["vertices"].to_array();
         const JSONArray& hemis = rows["hemis"].to_array();
         const std::vector<double> noiseNorm = doubles(expected["noise_norm"]);
         for (std::size_t i = 0; i < vertices.size(); ++i) {
             const int hemi = hemis[i].to_int();
-            const VectorXi& verts = vertno[static_cast<std::size_t>(hemi)];
-            const auto* found = std::find(verts.data(), verts.data() + verts.size(), vertices[i].to_int());
-            QVERIFY(found != verts.data() + verts.size());
-            const Index row = (hemi == 0 ? 0 : vertno[0].size()) + (found - verts.data());
+            const std::vector<VertexIndex>& verts = vertno[static_cast<std::size_t>(hemi)];
+            const auto found = std::ranges::find(verts, VertexIndex(vertices[i].to_int()));
+            QVERIFY(found != verts.end());
+            const Index row = (hemi == 0 ? 0 : std::ssize(vertno[0])) + (found - verts.begin());
             const double got = prepared.noisenorm.coeff(row, row);
             QVERIFY2(std::abs(got - noiseNorm[i]) <= kOperatorTolerance * noiseNorm[i], qPrintable(QString("%1: noise norm of source %2: %3 vs %4").arg(key).arg(row).arg(got).arg(noiseNorm[i])));
         }

@@ -146,12 +146,12 @@ void TestInvSparse::testMxneMatchesMnePython()
     deterministicProblem(gain, data);
     const MxNE result = MxNE::compute(gain, data, 1.3706862500771375);
     MatrixXd x = MatrixXd::Zero(40, 10);
-    for (int k = 0; k < std::ssize(result.activeVertices); ++k)
-        x.row(result.activeVertices[k]) = result.stc.data.row(k);
+    for (int k = 0; k < std::ssize(result.activeSources); ++k)
+        x.row(result.activeSources[static_cast<std::size_t>(k)].value()) = result.stc.data.row(k);
     x.row(5).setZero();
     x.row(22).setZero();
-    QVERIFY2(std::abs(result.stc.data.row(std::ranges::find(result.activeVertices, 5) - result.activeVertices.begin()).norm() - 5.482482828139865) < 1e-5, "source 5");
-    QVERIFY2(std::abs(result.stc.data.row(std::ranges::find(result.activeVertices, 22) - result.activeVertices.begin()).norm() - 3.0062181954974725) < 1e-5, "source 22");
+    QVERIFY2(std::abs(result.stc.data.row(std::ranges::find(result.activeSources, SourceIndex(5)) - result.activeSources.begin()).norm() - 5.482482828139865) < 1e-5, "source 5");
+    QVERIFY2(std::abs(result.stc.data.row(std::ranges::find(result.activeSources, SourceIndex(22)) - result.activeSources.begin()).norm() - 3.0062181954974725) < 1e-5, "source 22");
     QVERIFY2(x.norm() < 1e-5, qPrintable(QString("energy outside the mne support: %1").arg(x.norm())));
 }
 
@@ -165,7 +165,7 @@ void TestInvSparse::testGammaMapMatchesMnePython()
     MatrixXd gain, data;
     deterministicProblem(gain, data);
     const GammaMAP result = GammaMAP::compute(gain, data, 0.0025 * MatrixXd::Identity(20, 20), 5000, 1e-12, 1e-8);
-    QCOMPARE(result.activeVertices, std::vector<int>({5, 7, 22, 35}));
+    QVERIFY(result.activeSources == make_indices<SourceIndex>(std::vector<int>{5, 7, 22, 35}));
     const double expected[4] = {6.848310575155952, 0.28156801539348963, 4.369723814282878, 0.26551421080291066};
     for (int k = 0; k < 4; ++k) {
         const double norm = result.stc.data.row(k).norm();
@@ -186,7 +186,7 @@ void TestInvSparse::testMxneBasic()
     MxNE result = MxNE::compute(gain, data, 1.0, 50, 1e-6);
 
     // Should produce some active vertices
-    QVERIFY(result.activeVertices.size() > 0);
+    QVERIFY(result.activeSources.size() > 0);
     QVERIFY(result.nIterations > 0);
     QVERIFY(result.residualNorm >= 0.0);
 }
@@ -205,7 +205,7 @@ void TestInvSparse::testMxneSparsity()
     MxNE sparse = MxNE::compute(gain, data, 10.0, 50, 1e-6);
     MxNE dense = MxNE::compute(gain, data, 0.01, 50, 1e-6);
 
-    QVERIFY(sparse.activeVertices.size() <= dense.activeVertices.size());
+    QVERIFY(sparse.activeSources.size() <= dense.activeSources.size());
 }
 
 //=============================================================================================================
@@ -220,7 +220,7 @@ void TestInvSparse::testMxneAlphaEffect()
 
     // Very high alpha → very few or zero active sources
     MxNE result = MxNE::compute(gain, data, 1000.0, 50, 1e-6);
-    QVERIFY(result.activeVertices.size() <= 5);
+    QVERIFY(result.activeSources.size() <= 5);
 }
 
 //=============================================================================================================
@@ -293,7 +293,7 @@ void TestInvSparse::testGammaMapSparsity()
     // High threshold → fewer active sources
     GammaMAP sparse = GammaMAP::compute(gain, data, noiseCov, 100, 1e-6, 1e-2);
 
-    QVERIFY(sparse.activeVertices.size() <= dense.activeVertices.size());
+    QVERIFY(sparse.activeSources.size() <= dense.activeSources.size());
 }
 
 //=============================================================================================================
@@ -334,9 +334,9 @@ void TestInvSparse::testGammaMapNoiseCovEffect()
     GammaMAP highNoise = GammaMAP::compute(gain, data, highNoiseCov, 100, 1e-6);
 
     // Both produce one estimate row per active source, and the low-noise fit keeps some sources
-    QVERIFY(!lowNoise.activeVertices.empty());
-    QCOMPARE(lowNoise.stc.data.rows(), std::ssize(lowNoise.activeVertices));
-    QCOMPARE(highNoise.stc.data.rows(), std::ssize(highNoise.activeVertices));
+    QVERIFY(!lowNoise.activeSources.empty());
+    QCOMPARE(lowNoise.stc.data.rows(), std::ssize(lowNoise.activeSources));
+    QCOMPARE(highNoise.stc.data.rows(), std::ssize(highNoise.activeSources));
 }
 
 //=============================================================================================================

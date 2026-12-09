@@ -96,6 +96,7 @@ std::shared_ptr<Info> synthetic_info(int eeg, double sfreq)
         ch.range = 1.0f;
         ch.cal = 1.0f;
         ch.chpos.coil_type = i < eeg ? FIFFV_COIL_EEG : FIFFV_COIL_NONE;
+        ch.coord_frame = FIFFV_COORD_HEAD;
         ch.chpos.r0 << 0.05f * std::cos(static_cast<float>(i)), 0.05f * std::sin(static_cast<float>(i)), 0.04f;
         info->chs.push_back(ch);
         info->ch_names.push_back(ch.ch_name);

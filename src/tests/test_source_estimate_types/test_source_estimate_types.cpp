@@ -84,7 +84,7 @@ void TestSourceEstimateTypes::testVectorConstruct()
     MatrixXd data = MatrixXd::Random(nVert * 3, nTimes);
     VectorXi verts = VectorXi::LinSpaced(nVert, 0, nVert - 1);
 
-    VectorSourceEstimate vstc(data, verts, 0.0f, 0.001f);
+    VectorSourceEstimate vstc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     QVERIFY(!vstc.empty());
     QCOMPARE(static_cast<int>(vstc.data.rows()), nVert * 3);
     QCOMPARE(static_cast<int>(vstc.data.cols()), nTimes);
@@ -98,7 +98,7 @@ void TestSourceEstimateTypes::testVectorNVertices()
     MatrixXd data = MatrixXd::Random(nVert * 3, 8);
     VectorXi verts = VectorXi::LinSpaced(nVert, 0, nVert - 1);
 
-    VectorSourceEstimate vstc(data, verts, 0.0f, 0.001f);
+    VectorSourceEstimate vstc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     QCOMPARE(vstc.nVertices(), nVert);
 }
 
@@ -123,7 +123,7 @@ void TestSourceEstimateTypes::testVectorMagnitude()
     VectorXi verts(nVert);
     verts << 0, 1, 2;
 
-    VectorSourceEstimate vstc(data, verts, 0.0f, 0.001f);
+    VectorSourceEstimate vstc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     SourceEstimate mag = vstc.magnitude();
 
     QCOMPARE(static_cast<int>(mag.data.rows()), nVert);
@@ -140,7 +140,7 @@ void TestSourceEstimateTypes::testVectorVertexData()
     VectorXi verts(nVert);
     verts << 10, 20;
 
-    VectorSourceEstimate vstc(data, verts, 0.0f, 0.001f);
+    VectorSourceEstimate vstc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     MatrixXd vd = vstc.vertexData(0);
     QCOMPARE(static_cast<int>(vd.rows()), 3);
     QCOMPARE(static_cast<int>(vd.cols()), 5);
@@ -173,7 +173,7 @@ void TestSourceEstimateTypes::testVectorProjectNormals()
     normals << 1.0f, 0.0f, 0.0f,
         0.0f, 0.0f, 1.0f; // Normal 1: (0, 0, 1) → projection = 0.0
 
-    VectorSourceEstimate vstc(data, verts, 0.0f, 0.001f);
+    VectorSourceEstimate vstc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     SourceEstimate proj = vstc.projectToNormals(normals);
 
     QCOMPARE(static_cast<int>(proj.data.rows()), nVert);
@@ -201,7 +201,7 @@ void TestSourceEstimateTypes::testVectorMatchesMnePython()
     }
     VectorXi verts(2);
     verts << 10, 20;
-    const VectorSourceEstimate vstc(data, verts, 0.0f, 0.001f);
+    const VectorSourceEstimate vstc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     MatrixX3f nn(2, 3);
     nn << 0.6f, 0.0f, 0.8f, 0.0f, 1.0f, 0.0f;
 
@@ -215,7 +215,7 @@ void TestSourceEstimateTypes::testVectorMatchesMnePython()
         QVERIFY(std::abs(mag.data(k / 3, k % 3) - magnitude[k]) < 1e-12);
         QVERIFY(std::abs(proj.data(k / 3, k % 3) - project[k]) < 1e-7);
     }
-    QVERIFY(mag.vertices == verts);
+    QVERIFY(mag.vertices == make_indices<VertexIndex>(verts));
 }
 
 //=============================================================================================================
@@ -227,7 +227,7 @@ void TestSourceEstimateTypes::testVolumeConstruct()
     MatrixXd data = MatrixXd::Random(nVox, nTimes);
     VectorXi verts = VectorXi::LinSpaced(nVox, 0, nVox - 1);
 
-    VolSourceEstimate vol(data, verts, 0.0f, 0.001f);
+    VolSourceEstimate vol(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     QVERIFY(!vol.empty());
     QCOMPARE(static_cast<int>(vol.data.rows()), nVox);
 }
@@ -262,7 +262,7 @@ void TestSourceEstimateTypes::testVolumeToVolume()
         3.0, 4.0,
         5.0, 6.0;
 
-    VolSourceEstimate vol(data, verts, 0.0f, 0.001f);
+    VolSourceEstimate vol(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     vol.set_shape({nx, ny, nz});
 
     VectorXd flat = vol.to_volume(0);
@@ -287,7 +287,7 @@ void TestSourceEstimateTypes::testVolumeCentreOfMass()
     MatrixXd data(1, 1);
     data(0, 0) = 1.0;
 
-    VolSourceEstimate vol(data, verts, 0.0f, 0.001f);
+    VolSourceEstimate vol(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     vol.set_shape({nx, ny, nz});
 
     Vector3d com = vol.centre_of_mass(0);
@@ -311,7 +311,7 @@ void TestSourceEstimateTypes::testVolumeNoShape()
     VectorXi verts(2);
     verts << 0, 1;
     MatrixXd data = MatrixXd::Ones(2, 3);
-    VolSourceEstimate vol(data, verts, 0.0f, 0.001f);
+    VolSourceEstimate vol(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
 
     VectorXd flat = vol.to_volume(0);
     QCOMPARE(static_cast<int>(flat.size()), 0);
