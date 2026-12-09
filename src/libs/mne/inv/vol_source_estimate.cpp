@@ -41,9 +41,9 @@ VolSourceEstimate::VolSourceEstimate()
 //=============================================================================================================
 
 VolSourceEstimate::VolSourceEstimate(const MatrixXd& p_sol,
-                                     const VectorXi& p_vertices,
+                                     std::vector<VertexIndex> p_vertices,
                                      float p_tmin, float p_tstep)
-: SourceEstimate(p_sol, p_vertices, p_tmin, p_tstep)
+: SourceEstimate(p_sol, std::move(p_vertices), p_tmin, p_tstep)
 {
     sourceSpaceType = SourceSpaceType::Volume;
 }
@@ -65,8 +65,8 @@ VectorXd VolSourceEstimate::to_volume(int timeIdx) const
     const int nTotal = m_shape.prod();
     VectorXd vol = VectorXd::Zero(nTotal);
 
-    for (int i = 0; i < vertices.size(); ++i) {
-        int vIdx = vertices[i];
+    for (int i = 0; i < std::ssize(vertices); ++i) {
+        const int vIdx = vertices[static_cast<std::size_t>(i)].value();
         if (vIdx >= 0 && vIdx < nTotal)
             vol[vIdx] = data(i, timeIdx);
     }
@@ -87,12 +87,12 @@ Vector3d VolSourceEstimate::centre_of_mass(int timeIdx) const
     double totalWeight = 0.0;
     Vector3d com = Vector3d::Zero();
 
-    for (int i = 0; i < vertices.size(); ++i) {
+    for (int i = 0; i < std::ssize(vertices); ++i) {
         double w = std::abs(data(i, timeIdx));
         if (w < 1e-15)
             continue;
 
-        int vIdx = vertices[i];
+        const int vIdx = vertices[static_cast<std::size_t>(i)].value();
         const int ix = vIdx % nx;
         const int iy = (vIdx / nx) % ny;
         const int iz = vIdx / (nx * ny);

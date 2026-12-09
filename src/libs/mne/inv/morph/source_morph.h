@@ -69,8 +69,8 @@ public:
      * @param[in] verticesTo    Target vertices in the "to" subject's source space.
      * @param[in] morphMap      Sparse interpolation matrix (nTo x nFrom), e.g. MorphMap::toEigen().
      */
-    void compute(const Eigen::VectorXi& verticesFrom,
-                 const Eigen::VectorXi& verticesTo,
+    void compute(const std::vector<mne::VertexIndex>& verticesFrom,
+                 const std::vector<mne::VertexIndex>& verticesTo,
                  const Eigen::SparseMatrix<double>& morphMap);
 
     //=========================================================================================================
@@ -107,8 +107,8 @@ public:
 
 private:
     bool m_bComputed = false;
-    Eigen::VectorXi m_verticesFrom;
-    Eigen::VectorXi m_verticesTo;
+    std::vector<mne::VertexIndex> m_verticesFrom;
+    std::vector<mne::VertexIndex> m_verticesTo;
     Eigen::SparseMatrix<double> m_morphMatrix; /**< (nTo x nFrom) interpolation matrix. */
 };
 

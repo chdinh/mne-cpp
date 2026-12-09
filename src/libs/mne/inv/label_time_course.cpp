@@ -39,6 +39,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <array>
 #include <unordered_map>
 #include <vector>
 
@@ -89,18 +90,22 @@ MatrixXd LabelTimeCourse::extract(const SourceEstimate& stc,
     // Resolve "auto" mode
     const std::string_view mode = sMode == "auto" ? std::string_view("mean_flip") : sMode;
 
-    // Build a map from vertex index → row in stc.data
-    std::unordered_map<int, int> vertexToRow;
-    vertexToRow.reserve(static_cast<std::size_t>(stc.vertices.size()));
-    for (int i = 0; i < stc.vertices.size(); ++i)
-        vertexToRow.emplace(stc.vertices[i], i);
+    // The row of each vertex in stc.data, per hemisphere: both hemispheres number their vertices from 0, so a label
+    // only finds the rows of its own hemisphere
+    std::array<std::unordered_map<VertexIndex, int>, 2> vertexToRow;
+    const std::vector<int> rowHemis = stc.row_hemispheres();
+    for (std::size_t i = 0; i < stc.vertices.size(); ++i)
+        vertexToRow[static_cast<std::size_t>(rowHemis[i])].emplace(stc.vertices[i], static_cast<int>(i));
+    const auto rowsOf = [&](const Label& label) -> const std::unordered_map<VertexIndex, int>& {
+        return vertexToRow[label.hemi == 1 ? 1 : 0];
+    };
 
     // Count output labels (skip empty if !bAllowEmpty)
     std::vector<int> outputLabelIndices;
     for (int li = 0; li < nLabels; ++li) {
         int count = 0;
         for (int vi = 0; vi < labels[li].vertices.size(); ++vi) {
-            if (vertexToRow.contains(labels[li].vertices[vi]))
+            if (rowsOf(labels[li]).contains(VertexIndex(labels[li].vertices[vi])))
                 ++count;
         }
         if (count > 0 || bAllowEmpty)
@@ -114,9 +119,10 @@ MatrixXd LabelTimeCourse::extract(const SourceEstimate& stc,
 
         // Find matching vertex rows
         std::vector<int> rows;
+        const std::unordered_map<VertexIndex, int>& hemiRows = rowsOf(label);
         for (int vi = 0; vi < label.vertices.size(); ++vi) {
-            auto it = vertexToRow.find(label.vertices[vi]);
-            if (it != vertexToRow.end())
+            auto it = hemiRows.find(VertexIndex(label.vertices[vi]));
+            if (it != hemiRows.end())
                 rows.push_back(it->second);
         }
 

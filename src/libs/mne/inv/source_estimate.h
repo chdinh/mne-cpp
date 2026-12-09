@@ -42,6 +42,8 @@
 #include <mne/fs/label.h>
 #include <mne/fwd/source_space/source_space.h>
 #include <mne/base/error.h>
+#include <mne/base/strong_index.h>
+#include <mne/core/position_set.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -90,11 +92,11 @@ public:
      * Constructs a source estimate from its data.
      *
      * @param[in] data       Source amplitudes (sources x time points).
-     * @param[in] vertices   Source space vertex numbers of the rows of @p data.
+     * @param[in] vertices   The vertex of each row of @p data.
      * @param[in] tmin       Time of the first sample in seconds.
      * @param[in] tstep      Time between samples in seconds.
      */
-    SourceEstimate(Eigen::MatrixXd data, Eigen::VectorXi vertices, float tmin, float tstep);
+    SourceEstimate(Eigen::MatrixXd data, std::vector<mne::VertexIndex> vertices, float tmin, float tstep);
 
     //=========================================================================================================
     /**
@@ -228,12 +230,22 @@ public:
 
     //=========================================================================================================
     /**
-     * @param[in] labels      The labels.
-     * @param[in] clustered   Whether the rows are clustered ROIs (matched by label id) rather than vertices.
+     * The hemisphere of each row: the rows of the right hemisphere follow the nVerticesLh rows of the left one, or,
+     * when nVerticesLh is unknown, start where the vertices restart (vertex numbers ascend within a hemisphere).
      *
-     * @return The rows of the sources inside the labels, in row order.
+     * @return 0 (left) or 1 (right) per row.
+     *
+     * @since 3.0.0
      */
-    Eigen::VectorXi indices_by_label(std::span<const mne::Label> labels, bool clustered) const;
+    std::vector<int> row_hemispheres() const;
+
+    /**
+     * @param[in] labels   The labels.
+     *
+     * @return The rows whose vertex lies inside a label of its hemisphere, in row order; for a clustered estimate the
+     *         clusters of the labels, whose centroids lie inside them; the hemispheres as row_hemispheres().
+     */
+    std::vector<mne::SourceIndex> indices_by_label(std::span<const mne::Label> labels) const;
 
     /** @return Whether the estimate holds grid data (distributed methods or RAP-MUSIC amplitudes). */
     bool has_grid_data() const
@@ -256,7 +268,7 @@ public:
     /** @return Whether the estimate carries explicit source positions (discrete source space). */
     bool has_positions() const
     {
-        return positions.rows() > 0;
+        return !positions.empty();
     }
 
     /** @return Whether the estimate holds connectivity results. */
@@ -265,18 +277,18 @@ public:
         return !connectivity.empty();
     }
 
-    Eigen::MatrixXd data;     /**< Source amplitudes (sources x time points). */
-    Eigen::VectorXi vertices; /**< Vertex of each row; the ROI index for clustered estimates. */
-    Eigen::RowVectorXf times; /**< Time of each sample in seconds. */
-    float tmin = 0.0f;        /**< Time of the first sample in seconds. */
-    float tstep = -1.0f;      /**< Time between samples in seconds; -1 for an empty estimate. */
-    int nVerticesLh = -1;     /**< Number of leading rows from the left hemisphere; -1 when unknown, as for non-surface source spaces. */
+    Eigen::MatrixXd data;                   /**< Source amplitudes (sources x time points). */
+    std::vector<mne::VertexIndex> vertices; /**< Vertex of each row; for a clustered estimate the centroid of the row's cluster. */
+    Eigen::RowVectorXf times;               /**< Time of each sample in seconds. */
+    float tmin = 0.0f;                      /**< Time of the first sample in seconds. */
+    float tstep = -1.0f;                    /**< Time between samples in seconds; -1 for an empty estimate. */
+    int nVerticesLh = -1;                   /**< Number of leading rows from the left hemisphere; -1 when unknown, as for non-surface source spaces. */
 
     InverseMethod method = InverseMethod::Unknown;                  /**< The inverse method that produced this estimate. */
     SourceSpaceType sourceSpaceType = SourceSpaceType::Unknown;     /**< Source space type (surface, volume, mixed, discrete). */
     SourceOrientation orientationType = SourceOrientation::Unknown; /**< Orientation constraint used (fixed, free, loose). */
 
-    Eigen::MatrixX3f positions;                   /**< Positions (m) in head coordinates, one row per source; empty when they live in a source space. */
+    mne::PositionSet positions;                   /**< Positions of the sources, one row per source, in their frame (head coordinates for a dipole fit); empty when they live in a source space. */
     std::vector<SourceCoupling> couplings;        /**< Correlated source groups overlaid on the grid. */
     std::vector<FocalDipole> focalDipoles;        /**< Off-grid focal dipoles (ECD results). */
     std::vector<SourceConnectivity> connectivity; /**< Pairwise connectivity between sources (one per metric / frequency band). */

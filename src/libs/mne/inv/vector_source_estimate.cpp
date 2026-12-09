@@ -48,9 +48,9 @@ VectorSourceEstimate::VectorSourceEstimate()
 //=============================================================================================================
 
 VectorSourceEstimate::VectorSourceEstimate(const MatrixXd& p_sol,
-                                           const VectorXi& p_vertices,
+                                           std::vector<VertexIndex> p_vertices,
                                            float p_tmin, float p_tstep)
-: SourceEstimate(p_sol, p_vertices, p_tmin, p_tstep)
+: SourceEstimate(p_sol, std::move(p_vertices), p_tmin, p_tstep)
 {
     orientationType = SourceOrientation::Free;
 }

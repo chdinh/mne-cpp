@@ -138,7 +138,7 @@ public:
      * @param[in]  pick_normal    If true, keep only the surface-normal component (requires free orientation).
      * @param[out] K              Assembled kernel matrix (nSources x nChannels).
      * @param[out] noise_norm     Diagonal noise-normalisation matrix (empty for MNE).
-     * @param[out] vertno         Vertex numbers per hemisphere.
+     * @param[out] vertno         The vertices of the sources of the kernel per hemisphere.
      *
      * @return true on success.
      */
@@ -147,7 +147,7 @@ public:
                          bool pick_normal,
                          Eigen::MatrixXd& K,
                          Eigen::SparseMatrix<double>& noise_norm,
-                         std::vector<Eigen::VectorXi>& vertno);
+                         std::vector<std::vector<mne::VertexIndex>>& vertno);
 
     //=========================================================================================================
     /**

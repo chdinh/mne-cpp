@@ -172,19 +172,11 @@ Beamformer LCMV::makeLCMV([[maybe_unused]] const Info& info,
     result.maxPowerOri = mpOri;
     result.sourceNn = forward.source_nn;
 
-    // Vertex indices
-    VectorXi verts(0);
+    // The vertex of every source; where the left hemisphere ends, for the -lh/-rh pair mne-python expects
+    result.vertices = forward.src.all_vertices();
     if (forward.src.size() >= 2) {
-        verts.resize(forward.src[0].vertno.size() + forward.src[1].vertno.size());
-        verts << forward.src[0].vertno, forward.src[1].vertno;
-        // Keep where the left hemisphere ends. The concatenation above is the
-        // only place that knows it, and without it the result cannot be
-        // written as the -lh/-rh pair mne-python expects.
         result.nVerticesLh = static_cast<int>(forward.src[0].vertno.size());
-    } else if (forward.src.size() == 1) {
-        verts = forward.src[0].vertno;
     }
-    result.vertices = verts;
 
     Log::info("LCMV::makeLCMV - Done. Filter: {} x {} (sources={}, orient={})", W.rows(), W.cols(), nSources, result.nOrient());
 

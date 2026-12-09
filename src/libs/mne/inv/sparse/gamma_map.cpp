@@ -148,18 +148,16 @@ GammaMAP GammaMAP::compute(
             finalActive.push_back(i);
         }
     }
-    result.activeVertices = finalActive;
+    result.activeSources = make_indices<SourceIndex>(finalActive);
 
-    // Build source estimate with active rows only
+    // Build source estimate with active rows only; the rows are sources, not vertices
     const int nActiveFinal = static_cast<int>(finalActive.size());
     MatrixXd matActiveSol(nActiveFinal, nTimes);
-    VectorXi vecActiveVerts(nActiveFinal);
     for (int i = 0; i < nActiveFinal; ++i) {
         matActiveSol.row(i) = matX.row(finalActive[i]);
-        vecActiveVerts(i) = finalActive[i];
     }
 
-    result.stc = SourceEstimate(matActiveSol, vecActiveVerts, 0.0f, 1.0f);
+    result.stc = SourceEstimate(matActiveSol, {}, 0.0f, 1.0f);
     result.stc.method = InverseMethod::GammaMAP;
 
     // Compute residual norm ||M - G*X||_F

@@ -34,6 +34,7 @@
 
 #include "../inv_global.h"
 #include "../source_estimate.h"
+#include <mne/base/strong_index.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -123,11 +124,11 @@ public:
     //=========================================================================================================
     // Results, set by compute()
 
-    SourceEstimate stc;              /**< Sparse source estimate (time domain). */
-    std::vector<int> activeVertices; /**< Indices of active sources. */
-    int nIterations = 0;             /**< Number of iterations performed. */
-    double residualNorm = 0.0;       /**< Final residual norm. */
-    Eigen::MatrixXd tfCoefficients;  /**< Time-frequency coefficients of active sources (n_active*n_freqs × n_times). */
+    SourceEstimate stc;                          /**< The active sources, one row each in the order of activeSources; without vertices, since the solver only knows the columns of the gain matrix (map them with SourceSpaces::all_vertices()). */
+    std::vector<mne::SourceIndex> activeSources; /**< The sources left active: columns of the gain matrix. */
+    int nIterations = 0;                         /**< Number of iterations performed. */
+    double residualNorm = 0.0;                   /**< Final residual norm. */
+    Eigen::MatrixXd tfCoefficients;              /**< Time-frequency coefficients of active sources (n_active*n_freqs × n_times). */
 };
 
 } // namespace mne

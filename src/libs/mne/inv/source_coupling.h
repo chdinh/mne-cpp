@@ -26,6 +26,7 @@
 //=============================================================================================================
 
 #include "inv_global.h"
+#include <mne/base/strong_index.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -58,11 +59,11 @@ namespace mne
  */
 struct INVSHARED_EXPORT SourceCoupling
 {
-    std::vector<int> gridIndices;         /**< Grid indices of the coupled sources (size N). */
-    std::vector<Eigen::Vector3d> moments; /**< Dipole moment / orientation for each coupled source (size N). */
-    Eigen::MatrixXd correlations;         /**< N x N correlation matrix between the coupled sources. */
-    float tmin;                           /**< Start of the time window (s) this coupling represents. */
-    float tmax;                           /**< End of the time window (s) this coupling represents. */
+    std::vector<mne::SourceIndex> gridIndices; /**< The coupled sources of the grid (size N). */
+    std::vector<Eigen::Vector3d> moments;      /**< Dipole moment / orientation for each coupled source (size N). */
+    Eigen::MatrixXd correlations;              /**< N x N correlation matrix between the coupled sources. */
+    float tmin;                                /**< Start of the time window (s) this coupling represents. */
+    float tmax;                                /**< End of the time window (s) this coupling represents. */
 
     SourceCoupling();
 };

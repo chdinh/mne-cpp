@@ -43,6 +43,7 @@
 #include <string_view>
 #include <charconv>
 #include <string>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -152,7 +153,7 @@ bool parse_fields(std::string_view line, char delim, std::vector<T>& values)
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
-SourceEstimate::SourceEstimate(MatrixXd data, VectorXi vertices, float tmin, float tstep)
+SourceEstimate::SourceEstimate(MatrixXd data, std::vector<VertexIndex> vertices, float tmin, float tstep)
 : data(std::move(data))
 , vertices(std::move(vertices))
 , tmin(tmin)
@@ -203,11 +204,13 @@ Expected<SourceEstimate> SourceEstimate::read(const std::filesystem::path& path)
     }
     stc.tmin /= 1000.0f;
     stc.tstep /= 1000.0f;
-    stc.vertices.resize(static_cast<Index>(nVertices));
-    for (Index i = 0; i < stc.vertices.size(); ++i) {
-        if (!readBig(in, stc.vertices[i])) {
+    stc.vertices.reserve(nVertices);
+    for (std::uint32_t i = 0; i < nVertices; ++i) {
+        std::int32_t vertex = 0;
+        if (!readBig(in, vertex)) {
             return fail(ErrorCode::Format, "{} ends inside its vertex list", file);
         }
+        stc.vertices.emplace_back(vertex);
     }
     std::uint32_t nTimes = 0;
     if (!readBig(in, nTimes)) {
@@ -229,7 +232,7 @@ Expected<SourceEstimate> SourceEstimate::read(const std::filesystem::path& path)
 
 Expected<void> SourceEstimate::write(const std::filesystem::path& path) const
 {
-    if (data.rows() != vertices.size()) {
+    if (data.rows() != std::ssize(vertices)) {
         return fail(ErrorCode::Format, "the data have {} rows for {} vertices", data.rows(), vertices.size());
     }
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
@@ -239,8 +242,8 @@ Expected<void> SourceEstimate::write(const std::filesystem::path& path) const
     writeBig(out, 1000.0f * tmin);
     writeBig(out, 1000.0f * tstep);
     writeBig(out, static_cast<std::uint32_t>(vertices.size()));
-    for (const int vertex : vertices) {
-        writeBig(out, static_cast<std::uint32_t>(vertex));
+    for (const VertexIndex vertex : vertices) {
+        writeBig(out, static_cast<std::uint32_t>(vertex.value()));
     }
     writeBig(out, static_cast<std::uint32_t>(data.cols()));
     for (Index i = 0; i < data.size(); ++i) {
@@ -256,10 +259,10 @@ Expected<void> SourceEstimate::write(const std::filesystem::path& path) const
 
 Expected<void> SourceEstimate::write_hemisphere_pair(const std::filesystem::path& base) const
 {
-    if (nVerticesLh < 0 || nVerticesLh > vertices.size()) {
+    if (nVerticesLh < 0 || nVerticesLh > std::ssize(vertices)) {
         return fail(ErrorCode::Format, "the left hemisphere has {} of {} vertices, so the estimate cannot be split into hemispheres", nVerticesLh, vertices.size());
     }
-    if (data.rows() != vertices.size()) {
+    if (data.rows() != std::ssize(vertices)) {
         return fail(ErrorCode::Format, "the data have {} rows for {} vertices", data.rows(), vertices.size());
     }
     // A name from a file dialog may already carry one of the suffixes
@@ -270,7 +273,7 @@ Expected<void> SourceEstimate::write_hemisphere_pair(const std::filesystem::path
             break;
         }
     }
-    const Index nRh = vertices.size() - nVerticesLh;
+    const Index nRh = std::ssize(vertices) - nVerticesLh;
     const struct
     {
         const char* suffix;
@@ -278,7 +281,8 @@ Expected<void> SourceEstimate::write_hemisphere_pair(const std::filesystem::path
         Index count;
     } hemispheres[] = {{"-lh.stc", 0, nVerticesLh}, {"-rh.stc", nVerticesLh, nRh}};
     for (const auto& hemi : hemispheres) {
-        SourceEstimate part(data.middleRows(hemi.offset, hemi.count), vertices.segment(hemi.offset, hemi.count), tmin, tstep);
+        const auto first = vertices.begin() + hemi.offset;
+        SourceEstimate part(data.middleRows(hemi.offset, hemi.count), std::vector<VertexIndex>(first, first + hemi.count), tmin, tstep);
         if (Expected<void> written = part.write(mne::path_from_utf8(stem + hemi.suffix)); !written) {
             return written;
         }
@@ -301,13 +305,16 @@ Expected<SourceEstimate> SourceEstimate::read_w(const std::filesystem::path& pat
     if (!readBig24(in, nVertices)) {
         return fail(ErrorCode::Format, "{} is not a .w file", file);
     }
-    VectorXi vertices(nVertices);
+    std::vector<VertexIndex> vertices;
+    vertices.reserve(static_cast<std::size_t>(std::max(nVertices, 0)));
     MatrixXd values(nVertices, 1);
     for (std::int32_t i = 0; i < nVertices; ++i) {
         float value = 0.0f;
-        if (!readBig24(in, vertices[i]) || !readBig(in, value)) {
+        std::int32_t vertex = 0;
+        if (!readBig24(in, vertex) || !readBig(in, value)) {
             return fail(ErrorCode::Format, "{} ends after {} of its {} vertices", file, i, nVertices);
         }
+        vertices.emplace_back(vertex);
         values(i, 0) = value;
     }
     return SourceEstimate(std::move(values), std::move(vertices), 0.0f, 0.0f);
@@ -326,8 +333,8 @@ Expected<void> SourceEstimate::write_w(const std::filesystem::path& path) const
     }
     out.write("\0\0", 2);
     writeBig24(out, static_cast<std::int32_t>(vertices.size()));
-    for (Index i = 0; i < vertices.size(); ++i) {
-        writeBig24(out, vertices[i]);
+    for (Index i = 0; i < std::ssize(vertices); ++i) {
+        writeBig24(out, vertices[static_cast<std::size_t>(i)].value());
         writeBig(out, static_cast<float>(data(i, 0)));
     }
     if (!out.flush()) {
@@ -348,26 +355,37 @@ void SourceEstimate::update_times()
 
 //=============================================================================================================
 
-VectorXi SourceEstimate::indices_by_label(std::span<const Label> labels, bool clustered) const
+std::vector<int> SourceEstimate::row_hemispheres() const
 {
-    std::vector<int> rows;
-    // Without clustering the vertex numbers restart at the first right-hemisphere row
+    std::vector<int> hemis(vertices.size(), 0);
     int hemi = 0;
-    for (Index i = 0; i < vertices.size(); ++i) {
-        if (i > 0 && vertices(i) < vertices(i - 1)) {
+    for (std::size_t i = 0; i < vertices.size(); ++i) {
+        if (nVerticesLh >= 0) {
+            hemi = std::cmp_less(i, nVerticesLh) ? 0 : 1;
+        } else if (i > 0 && vertices[i] < vertices[i - 1]) {
             hemi = 1;
         }
+        hemis[i] = hemi;
+    }
+    return hemis;
+}
+
+//=============================================================================================================
+
+std::vector<SourceIndex> SourceEstimate::indices_by_label(std::span<const Label> labels) const
+{
+    std::vector<SourceIndex> rows;
+    const std::vector<int> hemis = row_hemispheres();
+    for (std::size_t i = 0; i < vertices.size(); ++i) {
+        const VertexIndex vertex = vertices[i];
         const bool inside = std::ranges::any_of(labels, [&](const Label& label) {
-            if (clustered) {
-                return vertices(i) == label.label_id;
-            }
-            return label.hemi == hemi && (label.vertices.array() == vertices(i)).any();
+            return label.hemi == hemis[i] && (label.vertices.array() == vertex.value()).any();
         });
         if (inside) {
-            rows.push_back(static_cast<int>(i));
+            rows.emplace_back(static_cast<int>(i));
         }
     }
-    return Map<const VectorXi>(rows.data(), static_cast<Index>(rows.size()));
+    return rows;
 }
 
 //=============================================================================================================
@@ -388,8 +406,8 @@ bool SourceEstimate::write_csv(const std::filesystem::path& path, char delim) co
 
     // Header: time, vertex_0, vertex_1, ...
     out << "time";
-    for (Index v = 0; v < stc.vertices.size(); ++v) {
-        out << delim << stc.vertices(v);
+    for (const VertexIndex vertex : stc.vertices) {
+        out << delim << vertex.value();
     }
     out << '\n';
 
@@ -457,7 +475,7 @@ SourceEstimate SourceEstimate::read_csv(const std::filesystem::path& path, char 
     const auto tmin = static_cast<float>(times.front());
     const float tstep = (times.size() > 1) ? static_cast<float>(times[1] - times[0]) : 0.001f;
 
-    return SourceEstimate(data, Map<const VectorXi>(header_vertices.data(), n_vertices), tmin, tstep);
+    return SourceEstimate(data, make_indices<VertexIndex>(header_vertices), tmin, tstep);
 }
 
 //=============================================================================================================

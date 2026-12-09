@@ -60,7 +60,7 @@ public:
      * @param[in] p_tstep     Time step.
      */
     VectorSourceEstimate(const Eigen::MatrixXd& p_sol,
-                         const Eigen::VectorXi& p_vertices,
+                         std::vector<mne::VertexIndex> p_vertices,
                          float p_tmin, float p_tstep);
 
     //=========================================================================================================

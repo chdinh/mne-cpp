@@ -196,7 +196,7 @@ public:
     //=========================================================================================================
     // Results, set by compute()
 
-    SourceEstimate stcDspm;        /**< Uncorrected dSPM estimate. */
+    SourceEstimate stcDspm;        /**< Uncorrected dSPM estimate; one row per column of the gain, without vertices (the caller sets them from its source space), as the other estimates. */
     SourceEstimate stcSensing;     /**< Rectified, z-scored dSPM q_t (Eq. 9). */
     SourceEstimate stcCmne;        /**< Contextual estimate b_t (Eqs. 10-13), or the control estimate without a model. */
     SourceEstimate stcLstmPredict; /**< Raw LSTM prediction (q_t for the first k samples). */

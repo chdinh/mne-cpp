@@ -30,6 +30,7 @@
 
 #include "../inv_global.h"
 #include "../source_estimate.h"
+#include <mne/base/strong_index.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -89,11 +90,11 @@ public:
     //=========================================================================================================
     // Results, set by compute()
 
-    SourceEstimate stc;              /**< Sparse source estimate. */
-    std::vector<int> activeVertices; /**< Indices of the sources left active. */
-    Eigen::VectorXd vecGamma;        /**< Source variance hyperparameters. */
-    int nIterations = 0;             /**< Number of iterations performed. */
-    double residualNorm = 0.0;       /**< Final residual norm. */
+    SourceEstimate stc;                          /**< The active sources, one row each in the order of activeSources; without vertices, since the solver only knows the columns of the gain matrix (map them with SourceSpaces::all_vertices()). */
+    std::vector<mne::SourceIndex> activeSources; /**< The sources left active: columns of the gain matrix. */
+    Eigen::VectorXd vecGamma;                    /**< Source variance hyperparameters. */
+    int nIterations = 0;                         /**< Number of iterations performed. */
+    double residualNorm = 0.0;                   /**< Final residual norm. */
 };
 
 } // namespace mne

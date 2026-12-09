@@ -28,6 +28,7 @@
 
 #include "../inv_global.h"
 #include "beamformer_settings.h"
+#include <mne/base/strong_index.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -123,13 +124,13 @@ public:
     Eigen::MatrixXd proj;     /**< SSP projection matrix (n_channels, n_channels). */
 
     // --- Source space info ---
-    Eigen::VectorXi vertices;  /**< Source vertex indices. */
-    int nVerticesLh = -1;      /**< Leading entries of vertices belonging to the left hemisphere. -1 when unknown, as for a volume source space. */
-    Eigen::MatrixX3f sourceNn; /**< Source normals (n_sources, 3). */
-    bool isFreOri;             /**< True if free orientation (n_orient = 3). */
-    int nSourcesTotal;         /**< Total number of source points. */
-    std::string srcType;       /**< "surface", "volume", "mixed", "discrete". */
-    std::string subject;       /**< Subject identifier. */
+    std::vector<mne::VertexIndex> vertices; /**< The vertex of each source. */
+    int nVerticesLh = -1;                   /**< Leading entries of vertices belonging to the left hemisphere. -1 when unknown, as for a volume source space. */
+    Eigen::MatrixX3f sourceNn;              /**< Source normals (n_sources, 3). */
+    bool isFreOri;                          /**< True if free orientation (n_orient = 3). */
+    int nSourcesTotal;                      /**< Total number of source points. */
+    std::string srcType;                    /**< "surface", "volume", "mixed", "discrete". */
+    std::string subject;                    /**< Subject identifier. */
 
     // --- Filter parameters ---
     StringList chNames;              /**< Channel names used for filter computation. */

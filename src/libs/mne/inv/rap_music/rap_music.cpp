@@ -48,28 +48,6 @@
 using namespace mne;
 using namespace Eigen;
 
-namespace
-{
-
-// The vertices of every source space in order: one volume space, two hemispheres, or both in a mixed space
-VectorXi allVertices(const SourceSpaces& spaces)
-{
-    const std::vector<VectorXi> spaceVertices = spaces.get_vertno();
-    Eigen::Index count = 0;
-    for (const VectorXi& vertno : spaceVertices) {
-        count += vertno.size();
-    }
-    VectorXi vertices(count);
-    Eigen::Index offset = 0;
-    for (const VectorXi& vertno : spaceVertices) {
-        vertices.segment(offset, vertno.size()) = vertno;
-        offset += vertno.size();
-    }
-    return vertices;
-}
-
-} // namespace
-
 //=============================================================================================================
 // DEFINE MEMBER METHODS
 //=============================================================================================================
@@ -221,7 +199,11 @@ SourceEstimate RAPMUSIC::calculateInverse(const Evoked& p_fiffEvoked, [[maybe_un
     p_sourceEstimate.data = MatrixXd::Zero(m_ForwardSolution.nsource, p_fiffEvoked.data.cols());
 
     //Results
-    p_sourceEstimate.vertices = allVertices(m_ForwardSolution.src);
+    p_sourceEstimate.vertices = m_ForwardSolution.src.all_vertices();
+    // Where the left hemisphere ends: the vertices of a clustered estimate (cluster centroids) do not ascend
+    if (m_ForwardSolution.src.size() == 2) {
+        p_sourceEstimate.nVerticesLh = static_cast<int>(m_ForwardSolution.src[0].vertno.size());
+    }
 
     p_sourceEstimate.times = p_fiffEvoked.times;
     p_sourceEstimate.tmin = p_fiffEvoked.times[0];
@@ -333,7 +315,11 @@ SourceEstimate RAPMUSIC::calculateInverse(const MatrixXd& data, float tmin, floa
     p_sourceEstimate.data = MatrixXd::Zero(m_ForwardSolution.nsource, data.cols());
 
     //Results
-    p_sourceEstimate.vertices = allVertices(m_ForwardSolution.src);
+    p_sourceEstimate.vertices = m_ForwardSolution.src.all_vertices();
+    // Where the left hemisphere ends: the vertices of a clustered estimate (cluster centroids) do not ascend
+    if (m_ForwardSolution.src.size() == 2) {
+        p_sourceEstimate.nVerticesLh = static_cast<int>(m_ForwardSolution.src[0].vertno.size());
+    }
 
     p_sourceEstimate.times = RowVectorXf::Zero(data.cols());
     p_sourceEstimate.times[0] = tmin;

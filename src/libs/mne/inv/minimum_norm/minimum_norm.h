@@ -237,12 +237,12 @@ private:
     double m_dELoretaEps;      /**< eLORETA convergence threshold. */
     bool m_bELoretaForceEqual; /**< eLORETA uniform orientation weights. */
 
-    bool inverseSetup;                      /**< Inverse Setup Calculated. */
-    mne::InverseOperator inv;               /**< The setup inverse operator. */
-    Eigen::SparseMatrix<double> noise_norm; /**< The noise normalization. */
-    std::vector<Eigen::VectorXi> vertno;    /**< The vertices numbers. */
-    mne::Label label;                       /**< The corresponding labels. */
-    Eigen::MatrixXd K;                      /**< Imaging kernel. */
+    bool inverseSetup;                                 /**< Inverse Setup Calculated. */
+    mne::InverseOperator inv;                          /**< The setup inverse operator. */
+    Eigen::SparseMatrix<double> noise_norm;            /**< The noise normalization. */
+    std::vector<std::vector<mne::VertexIndex>> vertno; /**< The vertices of the sources per hemisphere. */
+    mne::Label label;                                  /**< The corresponding labels. */
+    Eigen::MatrixXd K;                                 /**< Imaging kernel. */
 };
 
 //=============================================================================================================

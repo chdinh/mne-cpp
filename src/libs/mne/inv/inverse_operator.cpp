@@ -137,7 +137,7 @@ bool InverseOperator::assemble_kernel(const Label& label,
                                       bool pick_normal,
                                       MatrixXd& K,
                                       SparseMatrix<double>& noise_norm,
-                                      std::vector<VectorXi>& vertno)
+                                      std::vector<std::vector<VertexIndex>>& vertno)
 {
     MatrixXd t_eigen_leads = eigen_leads.data;
     MatrixXd t_source_cov = source_cov.data;
@@ -150,8 +150,9 @@ bool InverseOperator::assemble_kernel(const Label& label,
     std::vector<T> tripletList;
 
     if (!label.empty()) {
-        VectorXi src_sel;
-        vertno = src.label_src_vertno_sel(label, src_sel);
+        std::vector<SourceIndex> sources;
+        vertno = src.label_src_vertno_sel(label, sources);
+        VectorXi src_sel = index_values<VectorXi>(sources);
 
         if (method != "MNE" && noise_norm.rows() > 0) {
             // noisenorm is diagonal, one entry per source.
@@ -339,10 +340,10 @@ MatrixXd InverseOperator::cluster_kernel(const FreeSurferAnnotationSet& p_Annota
         VectorXi label_ids = t_CurrentColorTable.getLabelIds();
 
         // Get label ids for every vertex
-        VectorXi vertno_labeled = VectorXi::Zero(this->src[h].vertno.rows());
+        VectorXi vertno_labeled = VectorXi::Zero(std::ssize(this->src[h].vertno));
 
         for (std::int32_t i = 0; i < vertno_labeled.rows(); ++i)
-            vertno_labeled[i] = p_AnnotationSet[h].getLabelIds()[this->src[h].vertno[i]];
+            vertno_labeled[i] = p_AnnotationSet[h].getLabelIds()[this->src[h].vertno[static_cast<std::size_t>(i)].value()];
 
         // Work items of the parallel clustering
         std::vector<RegionMT> m_qListRegionMTIn;
@@ -452,11 +453,12 @@ MatrixXd InverseOperator::cluster_kernel(const FreeSurferAnnotationSet& p_Annota
                 clusterIdcs.conservativeResize(nClusterIdcs);
                 clusterDistance.conservativeResize(nClusterIdcs);
 
-                VectorXi clusterVertnos = VectorXi::Zero(clusterIdcs.size());
-                for (std::int32_t k = 0; k < clusterVertnos.size(); ++k)
-                    clusterVertnos(k) = this->src[h].vertno[clusterIdcs(k)];
+                std::vector<VertexIndex> clusterVertnos;
+                clusterVertnos.reserve(static_cast<std::size_t>(clusterIdcs.size()));
+                for (std::int32_t k = 0; k < clusterIdcs.size(); ++k)
+                    clusterVertnos.push_back(this->src[h].vertno[static_cast<std::size_t>(clusterIdcs(k))]);
 
-                t_qListMNEClusterInfo[h].clusterVertnos.push_back(clusterVertnos);
+                t_qListMNEClusterInfo[h].clusterVertnos.push_back(std::move(clusterVertnos));
             }
 
             //
@@ -485,14 +487,17 @@ MatrixXd InverseOperator::cluster_kernel(const FreeSurferAnnotationSet& p_Annota
     else
         p_D = MatrixXd::Zero(p_outMT.cols(), totalNumOfClust * 3);
 
-    std::vector<VectorXi> t_vertnos = src.get_vertno();
+    std::vector<VectorXi> t_vertnos;
+    for (const std::vector<VertexIndex>& vertices : src.get_vertno()) {
+        t_vertnos.push_back(index_values<VectorXi>(vertices));
+    }
 
     std::int32_t currentCluster = 0;
     for (std::int32_t h = 0; h < 2; ++h) {
-        int hemiOffset = h == 0 ? 0 : t_vertnos[0].size();
+        int hemiOffset = h == 0 ? 0 : static_cast<int>(t_vertnos[0].size());
         for (std::int32_t i = 0; i < std::ssize(t_qListMNEClusterInfo[h].clusterVertnos); ++i) {
             VectorXi idx_sel;
-            Linalg::intersect(t_vertnos[h], t_qListMNEClusterInfo[h].clusterVertnos[i], idx_sel);
+            Linalg::intersect(t_vertnos[h], index_values<VectorXi>(t_qListMNEClusterInfo[h].clusterVertnos[i]), idx_sel);
 
             idx_sel.array() += hemiOffset;
 

@@ -179,48 +179,44 @@ TFMxNE TFMxNE::compute(const MatrixXd& matGain,
     MatrixXd X = Z * Phi; // (nSources × nTimes)
 
     // Find active sources
-    std::vector<int> activeVertices;
+    std::vector<int> activeSourceColumns;
     for (int j = 0; j < nSources; ++j) {
         if (Z.row(j).norm() > 1e-12) {
-            activeVertices.push_back(j);
+            activeSourceColumns.push_back(j);
         }
     }
 
     // Optional debiasing: re-estimate amplitudes on active set
     MatrixXd finalX;
-    if (params.bDebias && !activeVertices.empty()) {
-        MatrixXd Gactive(nChannels, std::ssize(activeVertices));
-        for (int i = 0; i < std::ssize(activeVertices); ++i) {
-            Gactive.col(i) = matGain.col(activeVertices[i]);
+    if (params.bDebias && !activeSourceColumns.empty()) {
+        MatrixXd Gactive(nChannels, std::ssize(activeSourceColumns));
+        for (int i = 0; i < std::ssize(activeSourceColumns); ++i) {
+            Gactive.col(i) = matGain.col(activeSourceColumns[i]);
         }
         // Least-squares on active set: X_active = pinv(G_active) * M
         finalX = Gactive.bdcSvd<ComputeThinU | ComputeThinV>().solve(matData);
-    } else if (!activeVertices.empty()) {
-        finalX = MatrixXd(std::ssize(activeVertices), nTimes);
-        for (int i = 0; i < std::ssize(activeVertices); ++i) {
-            finalX.row(i) = X.row(activeVertices[i]);
+    } else if (!activeSourceColumns.empty()) {
+        finalX = MatrixXd(std::ssize(activeSourceColumns), nTimes);
+        for (int i = 0; i < std::ssize(activeSourceColumns); ++i) {
+            finalX.row(i) = X.row(activeSourceColumns[i]);
         }
     } else {
         finalX = MatrixXd::Zero(0, nTimes);
     }
 
     // Build result
-    VectorXi vertices(std::ssize(activeVertices));
-    for (int i = 0; i < std::ssize(activeVertices); ++i) {
-        vertices(i) = activeVertices[i];
-    }
-
-    result.stc = SourceEstimate(finalX, vertices, 0.0f,
+    // The rows are sources, not vertices
+    result.stc = SourceEstimate(finalX, {}, 0.0f,
                                 static_cast<float>(1.0 / params.dSFreq));
     result.stc.method = InverseMethod::MixedNorm;
-    result.activeVertices = activeVertices;
+    result.activeSources = make_indices<SourceIndex>(activeSourceColumns);
     result.residualNorm = residual.norm();
 
     // Store TF coefficients for active sources
-    if (!activeVertices.empty()) {
-        result.tfCoefficients = MatrixXd(std::ssize(activeVertices), nAtoms);
-        for (int i = 0; i < std::ssize(activeVertices); ++i) {
-            result.tfCoefficients.row(i) = Z.row(activeVertices[i]);
+    if (!activeSourceColumns.empty()) {
+        result.tfCoefficients = MatrixXd(std::ssize(activeSourceColumns), nAtoms);
+        for (int i = 0; i < std::ssize(activeSourceColumns); ++i) {
+            result.tfCoefficients.row(i) = Z.row(activeSourceColumns[i]);
         }
     }
 

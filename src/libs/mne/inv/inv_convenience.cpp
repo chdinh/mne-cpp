@@ -216,16 +216,17 @@ Evoked mne::apply_forward(const Forward& fwd, const SourceEstimate& stc, const I
         const int nLh = stc.nVerticesLh >= 0 ? stc.nVerticesLh : static_cast<int>(stc.vertices.size());
         for (int r = 0; r < std::ssize(columns); ++r) {
             const int hemi = (r < nLh || nHemi == 1) ? 0 : 1;
-            const VectorXi& vertno = fixed.src.hemisphereAt(hemi)->vertno;
+            const std::vector<VertexIndex>& vertno = fixed.src.hemisphereAt(hemi)->vertno;
             int offset = 0;
             for (int h = 0; h < hemi; ++h)
                 offset += static_cast<int>(fixed.src.hemisphereAt(h)->vertno.size());
-            const auto* hit = std::find(vertno.data(), vertno.data() + vertno.size(), stc.vertices(r));
-            if (hit == vertno.data() + vertno.size()) {
-                mne::Log::warning("{} [apply_forward] Vertex {} is not in the forward solution.", mne::placement_issue_tag(mne::PlacementIssue::VertexNotInSourceSpace), stc.vertices(r));
+            const VertexIndex vertex = stc.vertices[static_cast<std::size_t>(r)];
+            const auto hit = std::ranges::find(vertno, vertex);
+            if (hit == vertno.end()) {
+                mne::Log::warning("{} [apply_forward] Vertex {} is not in the forward solution.", mne::placement_issue_tag(mne::PlacementIssue::VertexNotInSourceSpace), vertex);
                 return Evoked();
             }
-            columns[r] = offset + static_cast<int>(hit - vertno.data());
+            columns[r] = offset + static_cast<int>(hit - vertno.begin());
         }
     }
 

@@ -27,6 +27,8 @@
 #include "source_token.h"
 
 #include "source_estimate.h"
+#include <mne/base/log.h>
+#include <mne/core/constants.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -290,7 +292,7 @@ std::vector<SourceToken> tokenize(const SourceEstimate& estimate, const SourceTo
     est += estimate.couplings.size() * 20;
     est += estimate.connectivity.size() * 10;
     if (estimate.has_positions())
-        est += static_cast<size_t>(estimate.positions.rows()) * 3 + 2;
+        est += static_cast<size_t>(estimate.positions.size()) * 3 + 2;
     tokens.reserve(est);
 
     // --- BOS ---
@@ -313,7 +315,7 @@ std::vector<SourceToken> tokenize(const SourceEstimate& estimate, const SourceTo
 
         // Vertex indices
         for (int s = 0; s < nSrc; s += srcStride)
-            tokens.emplace_back(SourceTokenId::Vertex, static_cast<float>(estimate.vertices[s]));
+            tokens.emplace_back(SourceTokenId::Vertex, static_cast<float>(estimate.vertices[static_cast<std::size_t>(s)].value()));
 
         // Amplitude data row by row
         for (int s = 0; s < nSrc; s += srcStride) {
@@ -325,15 +327,20 @@ std::vector<SourceToken> tokenize(const SourceEstimate& estimate, const SourceTo
     }
 
     // --- Positions ---
+    // The stream holds positions in head coordinates, as a dipole fit gives them
     if (options.includePositions && estimate.has_positions()) {
-        tokens.emplace_back(SourceTokenId::PosBegin);
-        int nPos = static_cast<int>(estimate.positions.rows());
-        for (int i = 0; i < nPos; i += srcStride) {
-            tokens.emplace_back(SourceTokenId::PosX, estimate.positions(i, 0));
-            tokens.emplace_back(SourceTokenId::PosY, estimate.positions(i, 1));
-            tokens.emplace_back(SourceTokenId::PosZ, estimate.positions(i, 2));
+        if (const auto inHead = estimate.positions.expect_frame(FIFFV_COORD_HEAD, "SourceTokenizer positions"); !inHead) {
+            mne::Log::warning("{}; the positions are left out", inHead.error().what());
+        } else {
+            tokens.emplace_back(SourceTokenId::PosBegin);
+            int nPos = static_cast<int>(estimate.positions.size());
+            for (int i = 0; i < nPos; i += srcStride) {
+                tokens.emplace_back(SourceTokenId::PosX, estimate.positions.rr()(i, 0));
+                tokens.emplace_back(SourceTokenId::PosY, estimate.positions.rr()(i, 1));
+                tokens.emplace_back(SourceTokenId::PosZ, estimate.positions.rr()(i, 2));
+            }
+            tokens.emplace_back(SourceTokenId::PosEnd);
         }
-        tokens.emplace_back(SourceTokenId::PosEnd);
     }
 
     // --- Couplings ---
@@ -348,7 +355,7 @@ std::vector<SourceToken> tokenize(const SourceEstimate& estimate, const SourceTo
             tokens.emplace_back(SourceTokenId::NIndices, static_cast<float>(grp.gridIndices.size()));
 
             for (size_t k = 0; k < grp.gridIndices.size(); ++k) {
-                tokens.emplace_back(SourceTokenId::GridIndex, static_cast<float>(grp.gridIndices[k]));
+                tokens.emplace_back(SourceTokenId::GridIndex, static_cast<float>(grp.gridIndices[k].value()));
                 if (k < grp.moments.size()) {
                     tokens.emplace_back(SourceTokenId::MomX, static_cast<float>(grp.moments[k].x()));
                     tokens.emplace_back(SourceTokenId::MomY, static_cast<float>(grp.moments[k].y()));
@@ -370,19 +377,25 @@ std::vector<SourceToken> tokenize(const SourceEstimate& estimate, const SourceTo
     // --- Focal dipoles ---
     if (options.includeFocalDipoles && estimate.has_focal_dipoles()) {
         tokens.emplace_back(SourceTokenId::FocalBegin);
-        tokens.emplace_back(SourceTokenId::NDipoles, static_cast<float>(estimate.focalDipoles.size()));
+        // The count of the dipoles the stream holds: those in head coordinates
+        const auto inHeadCount = std::ranges::count_if(estimate.focalDipoles, [](const FocalDipole& dip) { return dip.position.frame() == FIFFV_COORD_HEAD; });
+        tokens.emplace_back(SourceTokenId::NDipoles, static_cast<float>(inHeadCount));
 
         for (const auto& dip : estimate.focalDipoles) {
+            if (const auto inHead = dip.position.expect_frame(FIFFV_COORD_HEAD, "SourceTokenizer focal dipole"); !inHead) {
+                mne::Log::warning("{}; the dipole is left out", inHead.error().what());
+                continue;
+            }
             tokens.emplace_back(SourceTokenId::DipoleBegin);
             tokens.emplace_back(SourceTokenId::TimeVal, dip.tmin);
             tokens.emplace_back(SourceTokenId::TimeVal, dip.tmax);
-            tokens.emplace_back(SourceTokenId::PosX, dip.position.x());
-            tokens.emplace_back(SourceTokenId::PosY, dip.position.y());
-            tokens.emplace_back(SourceTokenId::PosZ, dip.position.z());
+            tokens.emplace_back(SourceTokenId::PosX, dip.position.r().x());
+            tokens.emplace_back(SourceTokenId::PosY, dip.position.r().y());
+            tokens.emplace_back(SourceTokenId::PosZ, dip.position.r().z());
             tokens.emplace_back(SourceTokenId::MomX, dip.moment.x());
             tokens.emplace_back(SourceTokenId::MomY, dip.moment.y());
             tokens.emplace_back(SourceTokenId::MomZ, dip.moment.z());
-            tokens.emplace_back(SourceTokenId::GridIndex, static_cast<float>(dip.gridIndex));
+            tokens.emplace_back(SourceTokenId::GridIndex, static_cast<float>(dip.gridIndex.value()));
             tokens.emplace_back(SourceTokenId::Goodness, dip.goodness);
             tokens.emplace_back(SourceTokenId::ChiSquared, dip.khi2);
             tokens.emplace_back(SourceTokenId::NFreeDof, static_cast<float>(dip.nfree));
@@ -513,9 +526,7 @@ SourceEstimate from_tokens(const std::vector<SourceToken>& tokens)
                     for (int t = 0; t < effTime && t < static_cast<int>(rows[s].size()); ++t)
                         est.data(s, t) = static_cast<double>(rows[s][t]);
             }
-            est.vertices = VectorXi(static_cast<int>(verts.size()));
-            for (int i = 0; i < static_cast<int>(verts.size()); ++i)
-                est.vertices[i] = verts[i];
+            est.vertices = make_indices<VertexIndex>(verts);
         }
 
         // --- Positions ---
@@ -537,9 +548,10 @@ SourceEstimate from_tokens(const std::vector<SourceToken>& tokens)
             if (pos < len)
                 ++pos; // skip PosEnd
 
-            est.positions = MatrixX3f(static_cast<int>(posVec.size()), 3);
+            MatrixX3f positions(static_cast<int>(posVec.size()), 3);
             for (int i = 0; i < static_cast<int>(posVec.size()); ++i)
-                est.positions.row(i) = posVec[i].transpose();
+                positions.row(i) = posVec[i].transpose();
+            est.positions = PositionSet(std::move(positions), FIFFV_COORD_HEAD);
         }
 
         // --- Couplings ---
@@ -565,7 +577,7 @@ SourceEstimate from_tokens(const std::vector<SourceToken>& tokens)
                         } else if (ct.id == SourceTokenId::NIndices) {
                             ++pos;
                         } else if (ct.id == SourceTokenId::GridIndex) {
-                            grp.gridIndices.push_back(static_cast<int>(ct.value));
+                            grp.gridIndices.emplace_back(static_cast<int>(ct.value));
                             ++pos;
                         } else if (ct.id == SourceTokenId::MomX && pos + 2 < len) {
                             Vector3d m;
@@ -615,6 +627,7 @@ SourceEstimate from_tokens(const std::vector<SourceToken>& tokens)
                 if (peek() == SourceTokenId::DipoleBegin) {
                     ++pos;
                     FocalDipole dip;
+                    Vector3f dipolePosition = Vector3f::Zero();
                     int timeIdx = 0;
 
                     while (pos < len && peek() != SourceTokenId::DipoleEnd) {
@@ -627,13 +640,13 @@ SourceEstimate from_tokens(const std::vector<SourceToken>& tokens)
                             ++timeIdx;
                             ++pos;
                         } else if (dt.id == SourceTokenId::PosX) {
-                            dip.position.x() = dt.value;
+                            dipolePosition.x() = dt.value;
                             ++pos;
                         } else if (dt.id == SourceTokenId::PosY) {
-                            dip.position.y() = dt.value;
+                            dipolePosition.y() = dt.value;
                             ++pos;
                         } else if (dt.id == SourceTokenId::PosZ) {
-                            dip.position.z() = dt.value;
+                            dipolePosition.z() = dt.value;
                             ++pos;
                         } else if (dt.id == SourceTokenId::MomX) {
                             dip.moment.x() = dt.value;
@@ -645,7 +658,7 @@ SourceEstimate from_tokens(const std::vector<SourceToken>& tokens)
                             dip.moment.z() = dt.value;
                             ++pos;
                         } else if (dt.id == SourceTokenId::GridIndex) {
-                            dip.gridIndex = static_cast<int>(dt.value);
+                            dip.gridIndex = SourceIndex(static_cast<int>(dt.value));
                             ++pos;
                         } else if (dt.id == SourceTokenId::Goodness) {
                             dip.goodness = dt.value;
@@ -668,6 +681,7 @@ SourceEstimate from_tokens(const std::vector<SourceToken>& tokens)
                     }
                     if (pos < len)
                         ++pos; // skip DipoleEnd
+                    dip.position = Position(dipolePosition, FIFFV_COORD_HEAD);
                     est.focalDipoles.push_back(dip);
                 } else {
                     ++pos;

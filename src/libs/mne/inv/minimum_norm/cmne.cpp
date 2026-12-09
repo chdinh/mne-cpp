@@ -71,8 +71,8 @@ CMNE CMNE::compute(
     CMNE result;
     result.matKernelDspm = computeDspmKernel(matGain, matNoiseCov, matSrcCov, settings.lambda2);
     const MatrixXd matDspm = result.matKernelDspm * matEvoked;
-    const VectorXi vertices = VectorXi::LinSpaced(matDspm.rows(), 0, static_cast<int>(matDspm.rows()) - 1);
-    result.stcDspm = SourceEstimate(matDspm, vertices, 0.0f, 1.0f);
+    // The rows are the sources (columns of the gain); the caller knows their vertices
+    result.stcDspm = SourceEstimate(matDspm, {}, 0.0f, 1.0f);
 
     MatrixXd sensing, prediction, cmne;
     if (settings.onnxModelPath.empty()) {
@@ -84,9 +84,9 @@ CMNE CMNE::compute(
         mne::Log::warning("[CMNE] CMNE could not be applied; returning the dSPM estimate only.");
         return result;
     }
-    result.stcSensing = SourceEstimate(sensing, vertices, 0.0f, 1.0f);
-    result.stcLstmPredict = SourceEstimate(prediction, vertices, 0.0f, 1.0f);
-    result.stcCmne = SourceEstimate(cmne, vertices, 0.0f, 1.0f);
+    result.stcSensing = SourceEstimate(sensing, {}, 0.0f, 1.0f);
+    result.stcLstmPredict = SourceEstimate(prediction, {}, 0.0f, 1.0f);
+    result.stcCmne = SourceEstimate(cmne, {}, 0.0f, 1.0f);
     return result;
 }
 

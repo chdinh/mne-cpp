@@ -36,16 +36,16 @@ using namespace Eigen;
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
-void SourceMorph::compute(const VectorXi& verticesFrom,
-                          const VectorXi& verticesTo,
+void SourceMorph::compute(const std::vector<VertexIndex>& verticesFrom,
+                          const std::vector<VertexIndex>& verticesTo,
                           const SparseMatrix<double>& morphMap)
 {
-    if (verticesFrom.size() == 0 || verticesTo.size() == 0) {
+    if (verticesFrom.empty() || verticesTo.empty()) {
         mne::Log::warning("[SourceMorph::compute] Empty vertex vectors.");
         return;
     }
 
-    if (morphMap.rows() != verticesTo.size() || morphMap.cols() != verticesFrom.size()) {
+    if (morphMap.rows() != std::ssize(verticesTo) || morphMap.cols() != std::ssize(verticesFrom)) {
         mne::Log::warning("[SourceMorph::compute] Morph map dimensions mismatch: {} x {} but expected {} x {}", morphMap.rows(), morphMap.cols(), verticesTo.size(), verticesFrom.size());
         return;
     }
