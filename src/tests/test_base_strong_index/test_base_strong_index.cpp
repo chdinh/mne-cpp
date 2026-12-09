@@ -20,6 +20,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include <mne/base/error.h>
 #include <mne/base/strong_index.h>
 
 //=============================================================================================================
@@ -168,7 +169,24 @@ void test_containers()
     verticesOf[LabelId(1001)].push_back(VertexIndex(10));
     CHECK(labelOf.at(VertexIndex(10)) == LabelId(1001) && verticesOf.at(LabelId(1001)).front() == VertexIndex(10));
 
+    const std::unordered_set<SourceIndex> sources = {SourceIndex(2), SourceIndex(2)};
+    const std::unordered_set<LabelId> labels = {LabelId(1), LabelId(2)};
+    CHECK(sources.size() == 1 && labels.size() == 2);
+
     CHECK(std::format("{} {} {:>4}", VertexIndex(12), SourceIndex(3), LabelId(5)) == "12 3    5");
+}
+
+//=============================================================================================================
+
+void test_expected_comparison()
+{
+    // An Expected compares with a value in either order without the C++20 ambiguity of the std::expected base
+    const Expected<VertexIndex> vertex = VertexIndex(4);
+    const Expected<int> count = 2;
+    const Expected<int> failed = fail(ErrorCode::InvalidArgument, "no value");
+    CHECK(vertex == VertexIndex(4) && VertexIndex(4) == vertex && vertex != VertexIndex(5));
+    CHECK(count == 2 && 2 == count && count != -1);
+    CHECK(failed != -1 && !(failed == 0));
 }
 
 } // namespace
@@ -178,6 +196,7 @@ void test_containers()
 int main()
 {
     test_containers();
+    test_expected_comparison();
     std::printf("%d failure(s)\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

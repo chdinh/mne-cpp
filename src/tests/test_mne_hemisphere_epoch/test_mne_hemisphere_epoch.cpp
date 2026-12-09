@@ -432,7 +432,7 @@ private slots:
             QVERIFY(hemi.nuse > 0);
             QVERIFY(hemi.rr.rows() == hemi.np);
             QVERIFY(hemi.nn.rows() == hemi.np);
-            QVERIFY(hemi.vertno.size() == hemi.nuse);
+            QVERIFY(std::ssize(hemi.vertno) == hemi.nuse);
             QVERIFY(hemi.inuse.size() == hemi.np);
             QVERIFY(hemi.itris.rows() > 0);
         }

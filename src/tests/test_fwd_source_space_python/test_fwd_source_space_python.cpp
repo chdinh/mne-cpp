@@ -163,10 +163,8 @@ void TestMneSourceSpacePython::geometry_matchesPython()
 
     // inuse is the boolean form of vertno, so the two have to agree.
     QCOMPARE(static_cast<int>(s.inuse.sum()), nuse);
-    for (int i = 0; i < s.vertno.size(); ++i) {
-        QVERIFY2(s.inuse(s.vertno[static_cast<std::size_t>(i)].value()) != 0,
-                 qPrintable(QString("vertex %1 is in vertno but not marked in inuse")
-                                .arg(s.vertno[static_cast<std::size_t>(i)].value())));
+    for (const mne::VertexIndex vertex : s.vertno) {
+        QVERIFY2(s.inuse(vertex.value()) != 0, qPrintable(QString("vertex %1 is in vertno but not marked in inuse").arg(vertex.value())));
     }
 }
 

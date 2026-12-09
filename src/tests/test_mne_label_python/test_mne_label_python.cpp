@@ -490,7 +490,7 @@ void TestMneLabelPython::assembleKernel_label()
     } else {
         QCOMPARE(static_cast<int>(nnLabel.rows()), static_cast<int>(sel.size()));
         QCOMPARE(static_cast<int>(nnLabel.cols()), static_cast<int>(sel.size()));
-        for (int i = 0; i < sel.size(); ++i) {
+        for (int i = 0; i < std::ssize(sel); ++i) {
             QCOMPARE(nnLabel.coeff(i, i), nnFull.coeff(sel[static_cast<std::size_t>(i)].value(), sel[static_cast<std::size_t>(i)].value()));
             QVERIFY(nnLabel.coeff(i, i) > 0.0);
         }
