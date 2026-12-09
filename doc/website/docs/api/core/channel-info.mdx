@@ -132,7 +132,7 @@ for (const ChannelInfo& ch : info.chs) {
         coil.block<3, 1>(0, 3) = ch.chpos.r0;
         const Eigen::Matrix4f head = info.dev_head_t.trans * coil;
         snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), viz::MeshFactory::createPlate(head.block<3, 1>(0, 3), head, viz::Color{90, 110, 140}, 0.014f));
-        placement.add("magnetometer").at(head.block<3, 1>(0, 3).cast<double>()).at_channel(ch.ch_name);
+        placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
         ++magnetometers;
 ````
 

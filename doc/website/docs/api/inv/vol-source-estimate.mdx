@@ -27,7 +27,7 @@ Extends [`SourceEstimate`](/docs/api/inv/source-estimate) with grid shape inform
 
 ```cpp title="src/examples/ex_inv_api/main.cpp"
 // A volume estimate keeps the grid shape, so a time slice can be written back into the full grid.
-VolSourceEstimate volumeStc(stc.data.topRows(4), VectorXi::LinSpaced(4, 0, 6), stc.tmin, stc.tstep);
+VolSourceEstimate volumeStc(stc.data.topRows(4), make_indices<VertexIndex>(std::vector<int>{0, 2, 4, 6}), stc.tmin, stc.tstep);
 volumeStc.set_shape({2, 2, 2}); // 8 voxels, 4 of them sources
 const VectorXd grid = volumeStc.to_volume(200);
 ```
@@ -57,7 +57,7 @@ Construct from data and vertices.
 - **p_sol** : *const Eigen::MatrixXd &*
   Data (n_voxels x n_times).
 
-- **p_vertices** : *const Eigen::VectorXi &*
+- **p_vertices** : *std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt;*
   Voxel indices.
 
 - **p_tmin** : *float*
@@ -142,9 +142,9 @@ Compute the centre of mass of the activity at a given time point.
 
 Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.
 
-````cpp title="src/examples/ex_inv_api/main.cpp, line 375"
+````cpp title="src/examples/ex_inv_api/main.cpp, line 376"
 // A volume estimate keeps the grid shape, so a time slice can be written back into the full grid.
-VolSourceEstimate volumeStc(stc.data.topRows(4), VectorXi::LinSpaced(4, 0, 6), stc.tmin, stc.tstep);
+VolSourceEstimate volumeStc(stc.data.topRows(4), make_indices<VertexIndex>(std::vector<int>{0, 2, 4, 6}), stc.tmin, stc.tstep);
 volumeStc.set_shape({2, 2, 2}); // 8 voxels, 4 of them sources
 const VectorXd grid = volumeStc.to_volume(200);
 ok &= expect(grid.size() == 8 && grid(0) == stc.data(0, 200) && grid(6) == stc.data(3, 200) && grid(1) == 0.0,

@@ -83,13 +83,13 @@ Compute the [`MxNE`](/docs/api/inv/mx-ne) inverse solution.
 
 Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.
 
-````cpp title="src/examples/ex_inv_api/main.cpp, line 410"
+````cpp title="src/examples/ex_inv_api/main.cpp, line 411"
 const MatrixXd gain = whitener * fixedFwd.sol.data * 1e-9;
 const MatrixXd measured = whitener * evoked.pick_channels(inverse.noise_cov.names).data.middleCols(170, 40); // 83-148 ms
 const double alphaMax = (gain.transpose() * measured).rowwise().norm().maxCoeff();
 const MxNE mxne = MxNE::compute(gain, measured, 0.5 * alphaMax, 1000, 1e-10);
 // mne mixed_norm_solver(M, G, 0.5 * alpha_max, n_orient=1, debias=False): sources 8, 30, 37 with 21.37, 1.019, 4.455 nAm
-ok &= expect(rank == 360 && near(alphaMax, 14.508623946749108, 1e-4) && mxne.activeVertices == std::vector<int>({8, 30, 37}) && near(mxne.stc.data.row(0).norm(), 21.373078745157443, 1e-3) && near(mxne.stc.data.row(2).norm(), 4.455019654645694, 1e-3),
+ok &= expect(rank == 360 && near(alphaMax, 14.508623946749108, 1e-4) && mxne.activeSources == make_indices<SourceIndex>(std::vector<int>{8, 30, 37}) && near(mxne.stc.data.row(0).norm(), 21.373078745157443, 1e-3) && near(mxne.stc.data.row(2).norm(), 4.455019654645694, 1e-3),
              "compute_whitener/MxNE: whitened rank 360, MxNE picks the 3 V1 sources mne.inverse_sparse finds");
 ````
 

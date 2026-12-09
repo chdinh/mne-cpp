@@ -262,7 +262,7 @@ Reads the BEM surfaces from an open FIFF stream.
 
 BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
 
-````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 270"
+````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 271"
 const std::string bemPath = data + "/subjects/sample/bem/sample-5120-bem.fif";
 BEMSurfaceSet bem(path_from_utf8(bemPath)); // one BEMSurface per BEM layer
 const BEMSurface& innerSkull = bem[0];

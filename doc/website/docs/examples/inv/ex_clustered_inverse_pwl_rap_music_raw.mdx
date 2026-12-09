@@ -66,10 +66,11 @@ The documented classes this example uses most:
 | [`EpochData`](../../api/core/epoch-data.mdx) | Data Model |
 | [`MUSICDipolePair`](../../api/inv/music-dipole-pair.mdx) | Inverse |
 | [`Raw`](../../api/core/raw.mdx) | Data Model |
-| [`BrainSceneTree`](../../api/viz/brain-scene-tree.mdx) | Visualization |
+| [`SourceIndex`](../../api/base/source-index.mdx) | Base |
 
 ## Used in the API reference
 
+- [SourceIndex](../../api/base/source-index.mdx)
 - [EpochData](../../api/core/epoch-data.mdx)
 - [Raw](../../api/core/raw.mdx)
 - [Forward](../../api/fwd/forward.mdx)
@@ -183,15 +184,15 @@ bool writeDipolePairFigure(const std::vector<MUSICDipolePair<double>>& pairs, co
     if (fwd.coord_frame == FIFFV_COORD_HEAD) {
         toMri = fwd.mri_head_t.from == FIFFV_COORD_MRI ? Eigen::Matrix3f(fwd.mri_head_t.invrot()) : Eigen::Matrix3f(fwd.mri_head_t.rot());
     }
-    std::array<std::vector<Eigen::VectorXi>, 2> seeds;
+    std::array<std::vector<std::vector<VertexIndex>>, 2> seeds;
     std::array<std::vector<std::size_t>, 2> seedPair;
-    std::array<std::vector<std::pair<int, Eigen::Vector3f>>, 2> moments;
+    std::array<std::vector<std::pair<VertexIndex, Eigen::Vector3f>>, 2> moments;
     // Where the figure puts the dipoles, for the check against the expected anatomy
     FigurePlacement placement;
     for (std::size_t p = 0; p < pairs.size(); ++p) {
         const MUSICDipolePair<double>& pair = pairs[p];
         for (const auto& [index, dipole] : {std::pair{pair.m_iIdx1, &pair.m_Dipole1}, std::pair{pair.m_iIdx2, &pair.m_Dipole2}}) {
-            const auto located = fwd.src.locate(index);
+            const auto located = fwd.src.locate(SourceIndex(index));
             if (!located) {
                 Log::warning("Cannot locate dipole {} of pair {}: {}", index, p + 1, located.error().what());
                 return false;
@@ -267,7 +268,7 @@ bool writeDipolePairFigure(const std::vector<MUSICDipolePair<double>>& pairs, co
             ECD ecd;
             ecd.valid = true;
             // Just above the cortex, so that the arrow shows on the opaque surface
-            ecd.rd = surface.rr().row(vertex).transpose() + 0.004f * surface.nn().row(vertex).transpose();
+            ecd.rd = surface.rr().row(vertex.value()).transpose() + 0.004f * surface.nn().row(vertex.value()).transpose();
             ecd.Q = moment;
             ecd.good = moment.norm();
             ecds.push_back(ecd);
@@ -303,16 +304,16 @@ bool writeDipolePairFigure(const std::vector<MUSICDipolePair<double>>& pairs, co
         canvas.set_brush(Brush::solid(color));
         canvas.draw_ellipse({40.0, y + kRow / 2.0}, 6.0, 6.0);
         canvas.set_pen(Color::black());
-        const SourceLocation first = fwd.src.locate(pairs[p].m_iIdx1).value();
-        const SourceLocation second = fwd.src.locate(pairs[p].m_iIdx2).value();
+        const SourceLocation first = fwd.src.locate(SourceIndex(pairs[p].m_iIdx1)).value();
+        const SourceLocation second = fwd.src.locate(SourceIndex(pairs[p].m_iIdx2)).value();
         canvas.draw_text(Rect{54.0, y, 2 * kWidth - 60.0, kRow}, Align::Left | Align::VCenter,
                          std::format("pair {}: {} and {}, subspace correlation {:.3f}", p + 1, first.name, second.name, pairs[p].m_vCorrelation));
         // Where the pair lies: the centroids of its clusters, in the coordinate frame of the source space
-        const char* frame = fwd.src[0].coord_frame == FIFFV_COORD_HEAD ? "head" : fwd.src[0].coord_frame == FIFFV_COORD_MRI ? "MRI"
+        const char* frame = first.position.frame() == FIFFV_COORD_HEAD ? "head" : first.position.frame() == FIFFV_COORD_MRI ? "MRI"
                                                                                                                             : "source space";
         std::cout << std::format("pair {}: {} at ({:.1f}, {:.1f}, {:.1f}) mm and {} at ({:.1f}, {:.1f}, {:.1f}) mm, {} coordinates; subspace correlation {:.3f}\n", p + 1,
-                                 first.name, 1000.0f * first.position.x(), 1000.0f * first.position.y(), 1000.0f * first.position.z(), second.name,
-                                 1000.0f * second.position.x(), 1000.0f * second.position.y(), 1000.0f * second.position.z(), frame, pairs[p].m_vCorrelation);
+                                 first.name, 1000.0f * first.position.r().x(), 1000.0f * first.position.r().y(), 1000.0f * first.position.r().z(), second.name,
+                                 1000.0f * second.position.r().x(), 1000.0f * second.position.r().y(), 1000.0f * second.position.r().z(), frame, pairs[p].m_vCorrelation);
     }
     if (pairs.empty()) {
         canvas.draw_text(Rect{0.0, legendTop, 2 * kWidth, kRow}, Align::HCenter | Align::VCenter, "no dipole pair found");

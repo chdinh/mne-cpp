@@ -81,8 +81,8 @@ Constructs a source estimate from its data.
 - **data** : *Eigen::MatrixXd*
   Source amplitudes (sources x time points).
 
-- **vertices** : *Eigen::VectorXi*
-  Source space vertex numbers of the rows of `data`.
+- **vertices** : *std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt;*
+  The vertex of each row of `data`.
 
 - **tmin** : *float*
   Time of the first sample in seconds.
@@ -221,19 +221,26 @@ Resets to an empty estimate.
 
 ---
 
-### indices_by_label(labels, clustered)
+### row_hemispheres()
+
+The hemisphere of each row: the rows of the right hemisphere follow the nVerticesLh rows of the left one, or, when nVerticesLh is unknown, start where the vertices restart (vertex numbers ascend within a hemisphere).
+
+**Returns:**
+
+- *std::vector&lt; int &gt;* — 0 (left) or 1 (right) per row.
+
+---
+
+### indices_by_label(labels)
 
 **Parameters:**
 
 - **labels** : *std::span&lt; const [Label](/docs/api/fs/label) &gt;*
   The labels.
 
-- **clustered** : *bool*
-  Whether the rows are clustered ROIs (matched by label id) rather than vertices.
-
 **Returns:**
 
-- *Eigen::VectorXi* — The rows of the sources inside the labels, in row order.
+- *std::vector&lt; [SourceIndex](/docs/api/base/source-index) &gt;* — The rows whose vertex lies inside a label of its hemisphere, in row order; for a clustered estimate the clusters of the labels, whose centroids lie inside them; the hemispheres as `row_hemispheres()`.
 
 ---
 

@@ -25,7 +25,7 @@ List of [`SourceSpace`](/docs/api/fwd/source-space) objects forming a subject so
 const std::string srcPath = data + "/subjects/sample/bem/sample-oct-6-src.fif";
 const SourceSpaces src(path_from_utf8(srcPath)); // with normals, triangle data and patches
 const auto& lh = dynamic_cast<const SourceSpaceHemisphere&>(src[0]);
-std::vector<VectorXi> vertno = src.get_vertno(); // used vertices per hemisphere
+std::vector<std::vector<VertexIndex>> vertno = src.get_vertno(); // used vertices per hemisphere
 ```
 
 ---
@@ -140,29 +140,39 @@ True if MNE Source Space is empty.
 
 ### get_vertno()
 
-Returns the Zero based (different to MATLAB) indices of the used vertices of both hemispheres.
+The vertex of each source of each source space: their vertno (for a clustered source space the centroids of the clusters).
 
 **Returns:**
 
-- *std::vector&lt; Eigen::VectorXi &gt;* — the hemisphere vertices.
+- *std::vector&lt; std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &gt;* — One list of vertices per source space.
+
+---
+
+### all_vertices()
+
+The vertex of every source: the vertno of the source spaces one after the other, as the rows of a source estimate on these source spaces.
+
+**Returns:**
+
+- *std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt;* — One vertex per source.
 
 ---
 
 ### label_src_vertno_sel(p_label, src_sel)
 
-Find vertex numbers and indices from label.
+The sources of the two hemispheres inside a label.
 
 **Parameters:**
 
 - **p_label** : *const [Label](/docs/api/fs/label) &*
-  Source space label.
+  [`Label`](/docs/api/fs/label) of one hemisphere.
 
-- **src_sel** : *Eigen::VectorXi &*
-  array of int (idx.size() = vertno[0].`size()` + vertno[1].`size()`). Indices of the selected vertices in sourse space
+- **src_sel** : *std::vector&lt; [SourceIndex](/docs/api/base/source-index) &gt; &*
+  The sources inside the label, counted over both hemispheres (those of the right one after the left ones), in the order of their vertices.
 
 **Returns:**
 
-- *std::vector&lt; Eigen::VectorXi &gt;* — vertno list of length 2 Vertex numbers for lh and rh.
+- *std::vector&lt; std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &gt;* — The vertices of these sources for lh and rh; the hemisphere without the label has none.
 
 ---
 
@@ -340,8 +350,8 @@ Finds a source on the cortex.
 
 **Parameters:**
 
-- **source** : *Eigen::Index*
-  Index of the source, a row of a source estimate on these source spaces: the sources of the first source space first.
+- **source** : *[SourceIndex](/docs/api/base/source-index)*
+  The source, a row of a source estimate on these source spaces: the sources of the first source space first.
 
 **Returns:**
 
@@ -443,8 +453,8 @@ void write_source_space_figure(const BEMSurface& skull, const SourceSpaces& src,
     for (int h = 0; h < src.size() && h < static_cast<int>(kept.size()); ++h) {
         const SourceSpace& space = src[h];
         inside.reserve(inside.size() + static_cast<std::size_t>(space.nuse));
-        for (const int vertex : space.vertno) {
-            const bool keep = vertex < kept[static_cast<std::size_t>(h)]->inuse.size() && kept[static_cast<std::size_t>(h)]->inuse(vertex) != 0;
+        for (const VertexIndex vertexIndex : space.vertno) {
+            const int vertex = vertexIndex.value();
 ````
 
 ### [ex_connectivity](../../examples/connectivity/ex_connectivity.mdx)
@@ -463,7 +473,7 @@ FigurePlacement nodePlacement(const ConnectivityNetwork& network, const FreeSurf
         return placement;
     }
     for (Eigen::Index k = 0; k < std::ssize(network.nodes()); ++k) {
-        const auto located = src->locate(k);
+        const auto located = src->locate(SourceIndex(static_cast<int>(k)));
         if (!located) {
             Log::warning("Cannot locate node {}: {}", k, located.error().what());
 ````
@@ -484,7 +494,7 @@ FigurePlacement nodePlacement(const ConnectivityNetwork& network, const FreeSurf
         return placement;
     }
     for (Eigen::Index k = 0; k < std::ssize(network.nodes()); ++k) {
-        const auto located = src->locate(k);
+        const auto located = src->locate(SourceIndex(static_cast<int>(k)));
         if (!located) {
             Log::warning("Cannot locate node {}: {}", k, located.error().what());
 ````

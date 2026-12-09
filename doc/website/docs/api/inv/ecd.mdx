@@ -114,7 +114,7 @@ Inverse library: equivalent current dipole fitting in a sphere model.
     moment.push_back(1e9 * dipole.Q.norm());
     trueAmplitude.push_back(1e9 * amplitude * tangential);
     goodness.push_back(100.0 * dipole.good);
-    placement.add("fit").at(dipole.rd.cast<double>()).at_time(t).with_value(dipole.good);
+    placement.add("fit").at(Position(dipole.rd, FIFFV_COORD_HEAD)).at_time(t).with_value(dipole.good);
 }
 if (times.size() < 2) {
 ````
@@ -123,7 +123,7 @@ if (times.size() < 2) {
 
 3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend.
 
-````cpp title="src/examples/ex_brain_scene/main.cpp, line 541"
+````cpp title="src/examples/ex_brain_scene/main.cpp, line 542"
 Dipole dipoles;
 ECD strong;
 strong.rd = Vector3f(0.0f, 0.0f, 0.05f);
@@ -148,7 +148,7 @@ Average a raw recording and localize dipole pairs with Powell RAP-MUSIC on a par
     ECD ecd;
     ecd.valid = true;
     // Just above the cortex, so that the arrow shows on the opaque surface
-    ecd.rd = surface.rr().row(vertex).transpose() + 0.004f * surface.nn().row(vertex).transpose();
+    ecd.rd = surface.rr().row(vertex.value()).transpose() + 0.004f * surface.nn().row(vertex.value()).transpose();
     ecd.Q = moment;
     ecd.good = moment.norm();
     ecds.push_back(ecd);

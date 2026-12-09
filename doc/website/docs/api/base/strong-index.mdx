@@ -1,0 +1,66 @@
+---
+id: strong-index
+title: "mne::StrongIndex"
+sidebar_label: StrongIndex
+sidebar_position: 104
+---
+
+# StrongIndex
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Base Library &nbsp;·&nbsp; **Source:** [`base/strong_index.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/base/strong_index.h)
+
+`#include <mne/base/base.h>`
+
+Minimal include: `#include <mne/base/strong_index.h>`
+
+```cpp
+template <class Derived>
+class mne::StrongIndex
+```
+
+The int of an index type, which compares and orders only with indices of the same type.
+
+Base of the strong index types [`VertexIndex`](/docs/api/base/vertex-index), [`SourceIndex`](/docs/api/base/source-index) and [`LabelId`](/docs/api/base/label-id).
+
+```cpp title="src/examples/ex_base/main.cpp"
+// The vertices of three sources as read from a file, the id of the label they lie in, and the row of a source:
+// three kinds of small integers that do not convert into each other (passing a label id as a vertex does not compile)
+const std::vector<VertexIndex> vertices = make_indices<VertexIndex>(std::vector<int>{14, 54, 59});
+const LabelId label(1001);
+const SourceIndex row(2);
+std::unordered_map<VertexIndex, LabelId> labelOf;
+for (const VertexIndex vertex : vertices) {
+    labelOf.emplace(vertex, label);
+}
+const std::vector<int> written = index_values<std::vector<int>>(vertices); // back to ints, e.g. for a file
+```
+
+---
+
+## Public Methods
+
+### value()
+
+**Returns:**
+
+- *int* — The index as an int, e.g. a row of a matrix; -1 for none.
+
+---
+
+### valid()
+
+**Returns:**
+
+- *bool* — Whether the index is not negative, i.e. not "none".
+
+---
+
+## Example
+
+- Start here: [ex_base](../../examples/base/ex_base.mdx) — Base library: logging, byte streams, string and path helpers, JSON, CBOR, SHA-256, processes, the thread pool, the circular buffer and timing.
+- Full source: [`src/examples/ex_base/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_base/main.cpp)
+- Build target: `ex_base` (runs under CTest)
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

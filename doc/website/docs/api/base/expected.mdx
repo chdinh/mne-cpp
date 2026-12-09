@@ -75,6 +75,19 @@ classDiagram
 
 ## Used in examples
 
+### [ex_core_api](../../examples/viz/ex_core_api.mdx)
+
+The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
+
+````cpp title="src/examples/ex_core_api/main.cpp, line 224"
+const std::filesystem::path datPath = tmp.file_path("electrodes.dat");
+std::ofstream(datPath) << "Nz 78 0 0.1 0\nLPA 76 -0.08 0 0\nRPA 82 0.08 0 0\nFz 1 0 0.06 0.08\nCz 2 0 0 0.1\n";
+const auto montage = read_dig_dat(datPath); // mne::Expected, like mne.channels.read_dig_dat
+ok &= expect(montage && montage->ch_names == std::vector<std::string>{"Fz", "Cz"} && montage->dig.size() == 5 && montage->dig[0].ident == FIFFV_POINT_LPA &&
+                 montage->dig[4].kind == FIFFV_POINT_EEG,
+             "DigMontage: the Neuroscan .dat file holds Fz and Cz after LPA, nasion and RPA");
+````
+
 ### [ex_ml](../../examples/ml/ex_ml.mdx)
 
 ML library: tensors, ONNX inference through the InferenceModel interface, and the Python trainer.
@@ -108,26 +121,7 @@ for (const auto& [name, type] : megNames) {
     }
 ````
 
-### [ex_base](../../examples/base/ex_base.mdx)
-
-Base library: logging, byte streams, string and path helpers, JSON, CBOR, SHA-256, processes, the thread pool, the circular buffer and timing.
-
-````cpp title="src/examples/ex_base/main.cpp, line 281"
-// Qt:   QXmlStreamReader xml(&file);
-//       while (!xml.atEnd()) if (xml.readNext() == QXmlStreamReader::StartElement && xml.name() == u"sensor") ...
-const Expected<XMLElement> layout = parse_xml(R"(<sensors><sensor id="1"><name>Fp1</name><x>-27.5</x></sensor></sensors>)");
-std::string firstSensor;
-if (layout) {
-    for (const XMLElement& sensor : layout->children) // XMLElement::child() finds the first one by local name
-        if (sensor.local_name() == "sensor" && sensor.child("name"))
-            firstSensor = firstSensor.empty() ? sensor.child("name")->text : firstSensor;
-} else {
-    Log::warning("{}", layout.error().what()); // the line where the document is not well formed
-}
-ok &= expect(firstSensor == "Fp1" && layout && *layout->children.front().attribute("id") == "1", "parse_xml read the sensor layout");
-````
-
-Also used in [ex_bids](../../examples/viz/ex_bids.mdx), [ex_core_api](../../examples/viz/ex_core_api.mdx).
+Also used in [ex_base](../../examples/base/ex_base.mdx), [ex_bids](../../examples/viz/ex_bids.mdx).
 
 ## Authors of this file
 

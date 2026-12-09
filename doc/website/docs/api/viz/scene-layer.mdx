@@ -59,7 +59,7 @@ scene.worldBounds(bbMin, bbMax); // union over visible layers with a bounds func
 
 3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend.
 
-````cpp title="src/examples/ex_brain_scene/main.cpp, line 453"
+````cpp title="src/examples/ex_brain_scene/main.cpp, line 454"
 SceneState scene; // the layers, time cursor and picks MNE Inspect's docks share
 scene.registerBoundsFn(SceneLayerKind::Electrode, [](const SceneLayer& layer, Vector3f& bbMin, Vector3f& bbMax) {
     const auto* object = static_cast<const ElectrodeObject*>(layer.payload.get());

@@ -31,16 +31,16 @@ Provides functions equivalent to MNE-Python's mne.simulation module:
 - simulate_evoked(): generate synthetic evoked data from forward model
 
 ```cpp title="src/examples/ex_dsp_analysis/main.cpp"
-const VectorXi vertices = VectorXi::LinSpaced(5, 100, 104);
+const std::vector<VertexIndex> vertices = make_indices<VertexIndex>(std::vector<int>{100, 101, 102, 103, 104});
 MatrixXd waveforms(2, 4);
 waveforms << 1.0, 2.0, 3.0, 4.0,
     -1.0, 0.0, 1.0, 0.0;
-const mne::SourceEstimate stc = simulate_stc_from_waveforms(waveforms, (VectorXi(2) << 101, 104).finished(), vertices, 0.0f, 0.01f);
+const mne::SourceEstimate stc = simulate_stc_from_waveforms(waveforms, {VertexIndex(101), VertexIndex(104)}, vertices, 0.0f, 0.01f);
 
 SimulateSTCParams gaussians; // one Gaussian bump per active vertex, seeded
 gaussians.sfreq = 200.0f;
 gaussians.duration = 0.5f;
-const mne::SourceEstimate random = simulate_stc((VectorXi(1) << 102).finished(), vertices, gaussians);
+const mne::SourceEstimate random = simulate_stc({VertexIndex(102)}, vertices, gaussians);
 ```
 
 ---
@@ -50,7 +50,7 @@ const mne::SourceEstimate random = simulate_stc((VectorXi(1) << 102).finished(),
 ### simulate_stc(activeVertices, allVertices, params)
 
 ```cpp
-[SourceEstimate](/docs/api/inv/source-estimate) simulate_stc(const Eigen::VectorXi & activeVertices, const Eigen::VectorXi & allVertices, const [SimulateSTCParams](/docs/api/dsp/simulate-stc-params) & params);
+[SourceEstimate](/docs/api/inv/source-estimate) simulate_stc(const std::vector< [VertexIndex](/docs/api/base/vertex-index) > & activeVertices, const std::vector< [VertexIndex](/docs/api/base/vertex-index) > & allVertices, const [SimulateSTCParams](/docs/api/dsp/simulate-stc-params) & params);
 ```
 
 Create a synthetic source time course.
@@ -59,10 +59,10 @@ Generates an [`SourceEstimate`](/docs/api/inv/source-estimate) with Gaussian-env
 
 **Parameters:**
 
-- **activeVertices** : *const Eigen::VectorXi &*
+- **activeVertices** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
   Vertex indices for active sources.
 
-- **allVertices** : *const Eigen::VectorXi &*
+- **allVertices** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
   Full vertex index vector for the source space.
 
 - **params** : *const [SimulateSTCParams](/docs/api/dsp/simulate-stc-params) &*
@@ -77,7 +77,7 @@ Generates an [`SourceEstimate`](/docs/api/inv/source-estimate) with Gaussian-env
 ### simulate_stc_from_waveforms(waveforms, activeVertices, allVertices, tmin, tstep)
 
 ```cpp
-[SourceEstimate](/docs/api/inv/source-estimate) simulate_stc_from_waveforms(const Eigen::MatrixXd & waveforms, const Eigen::VectorXi & activeVertices, const Eigen::VectorXi & allVertices, float tmin, float tstep);
+[SourceEstimate](/docs/api/inv/source-estimate) simulate_stc_from_waveforms(const Eigen::MatrixXd & waveforms, const std::vector< [VertexIndex](/docs/api/base/vertex-index) > & activeVertices, const std::vector< [VertexIndex](/docs/api/base/vertex-index) > & allVertices, float tmin, float tstep);
 ```
 
 Create a synthetic source time course from custom waveforms.
@@ -87,10 +87,10 @@ Create a synthetic source time course from custom waveforms.
 - **waveforms** : *const Eigen::MatrixXd &*
   Waveform data (n_active_sources x n_times).
 
-- **activeVertices** : *const Eigen::VectorXi &*
+- **activeVertices** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
   Vertex indices for the active sources.
 
-- **allVertices** : *const Eigen::VectorXi &*
+- **allVertices** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
   Full vertex index vector.
 
 - **tmin** : *float*

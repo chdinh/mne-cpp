@@ -150,7 +150,8 @@
       "library": "acq",
       "libraries": [
         "acq",
-        "viz"
+        "viz",
+        "core"
       ],
       "tasks": [
         "forward-modeling"
@@ -682,7 +683,8 @@
         "connectivity",
         "inv",
         "viz",
-        "dsp"
+        "dsp",
+        "base"
       ],
       "tasks": [
         "signal-analysis"

@@ -33,7 +33,7 @@ for (int i = 0; i < 35; ++i) {
     pairAverage.insert(i, 2 * i + 1) = 0.5;
 }
 SourceMorph morph;
-morph.compute(stc.vertices, VectorXi::LinSpaced(35, 0, 34), pairAverage);
+morph.compute(stc.vertices, index_range<VertexIndex>(35), pairAverage);
 const SourceEstimate morphed = morph.apply(stc);
 ```
 
@@ -53,10 +53,10 @@ Builds a sparse interpolation matrix that maps source estimate data from one ver
 
 **Parameters:**
 
-- **verticesFrom** : *const Eigen::VectorXi &*
+- **verticesFrom** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
   Source vertices in the "from" subject's source space.
 
-- **verticesTo** : *const Eigen::VectorXi &*
+- **verticesTo** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
   Target vertices in the "to" subject's source space.
 
 - **morphMap** : *const Eigen::SparseMatrix&lt; double &gt; &*
@@ -112,9 +112,9 @@ Get the number of target vertices.
 
 Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.
 
-````cpp title="src/examples/ex_inv_api/main.cpp, line 390"
+````cpp title="src/examples/ex_inv_api/main.cpp, line 391"
 SourceMorph morph;
-morph.compute(stc.vertices, VectorXi::LinSpaced(35, 0, 34), pairAverage);
+morph.compute(stc.vertices, index_range<VertexIndex>(35), pairAverage);
 const SourceEstimate morphed = morph.apply(stc);
 ok &= expect(morph.isComputed() && morphed.data.rows() == 35 && near(morphed.data(3, 200), 0.5 * (stc.data(6, 200) + stc.data(7, 200)), 1e-12),
              "SourceMorph: the morph matrix maps every time sample");
@@ -124,7 +124,7 @@ ok &= expect(morph.isComputed() && morphed.data.rows() == 35 && near(morphed.dat
 
 BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
 
-````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 521"
+````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 522"
 const std::filesystem::path mapFile = tmp.file_path("small-large-morph.fif");
 MorphMap::write(mapFile, {&smallToLarge});
 const auto reread = MorphMap::read(mapFile, "small", "large", 0);

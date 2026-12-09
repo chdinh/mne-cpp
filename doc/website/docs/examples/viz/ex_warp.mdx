@@ -288,14 +288,14 @@ void write_warp_figure(const MatrixXf& sourceLm, const MatrixXf& destLm, const M
     draw_projection(canvas, viz::Rect{kPanel, kLegend, kPanel, kPanel}, 0, 1, "from above (x, y)", layers, metrics, font);
     // Where the figure puts the destination landmarks and the corners of the warped grid; the cube has no anatomy, so
     // the record is checked by the distances between its points
-    viz::FigurePlacement placement(viz::FigurePlacement::Frame::Head);
+    viz::FigurePlacement placement(FIFFV_COORD_HEAD);
     for (Index l = 0; l < destLm.rows(); ++l) {
-        placement.add("landmark").at(destLm.row(l).transpose().cast<double>());
+        placement.add("landmark").at(Position(destLm.row(l).transpose(), placement.frame()));
     }
     for (const int ix : {0, n - 1}) {
         for (const int iy : {0, n - 1}) {
             for (const int iz : {0, n - 1}) {
-                placement.add("warped_corner").at(warpedVert.row((ix * n + iy) * n + iz).transpose().cast<double>());
+                placement.add("warped_corner").at(Position(warpedVert.row((ix * n + iy) * n + iz).transpose(), placement.frame()));
             }
         }
     }

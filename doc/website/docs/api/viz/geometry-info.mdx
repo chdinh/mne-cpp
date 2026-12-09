@@ -23,10 +23,11 @@ This class holds static methods for sensor-to-mesh mapping and surface constrain
 
 ```cpp title="src/examples/ex_brain_scene/main.cpp"
 MatrixX3f sensors(2, 3);
-sensors << -0.2f, 0.1f, 0.5f,                                                             // above vertex 0
-    3.1f, 2.9f, 0.4f;                                                                     // above vertex 15
-VectorXi projected = GeometryInfo::projectSensors(vertices, sensors);                     // nearest vertex per sensor
-std::shared_ptr<MatrixXd> distances = GeometryInfo::scdc(vertices, neighbors, projected); // geodesic: n_vertices x n_sensors
+sensors << -0.2f, 0.1f, 0.5f, // above vertex 0
+    3.1f, 2.9f, 0.4f;         // above vertex 15
+// Sensors and mesh in one coordinate frame; sensors of another frame are an error, not a wrong projection
+std::vector<VertexIndex> projected = GeometryInfo::projectSensors(PositionSet(vertices, FIFFV_COORD_MRI), PositionSet(sensors, FIFFV_COORD_MRI)).value(); // nearest vertex per sensor
+std::shared_ptr<MatrixXd> distances = GeometryInfo::scdc(vertices, neighbors, projected);                                                                 // geodesic: n_vertices x n_sensors
 ```
 
 ---
@@ -51,8 +52,8 @@ scdc Calculates surface constrained distances on a mesh.
 - **vecNeighborVertices** : *const std::vector&lt; Eigen::VectorXi &gt; &*
   [`Adjacency`](/docs/api/stats/adjacency) list for each vertex.
 
-- **vecVertSubset** : *Eigen::VectorXi &*
-  Source vertex indices; if empty it is filled with all vertex indices.
+- **vecVertSubset** : *std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
+  The vertices to measure from; if empty it is filled with all vertices.
 
 - **dCancelDist** : *double*
   Maximum geodesic distance to explore, in vertex coordinate units.
@@ -77,8 +78,8 @@ Produces identical results to `scdc()` + `MeshInterpolation::createInterpolation
 - **vecNeighborVertices** : *const std::vector&lt; Eigen::VectorXi &gt; &*
   [`Adjacency`](/docs/api/stats/adjacency) list for each vertex.
 
-- **vecVertSubset** : *const Eigen::VectorXi &*
-  Source vertex indices.
+- **vecVertSubset** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
+  The vertex of each source.
 
 - **interpolationFunction** : *double(*)(double)*
   Weight function (e.g. `MeshInterpolation::cubic`).
@@ -98,21 +99,21 @@ Produces identical results to `scdc()` + `MeshInterpolation::createInterpolation
 
 ---
 
-### projectSensors(matVertices, matSensorPositions)
+### projectSensors(vertices, sensorPositions)
 
 projectSensors Calculates the nearest neighbor vertex to each sensor.
 
 **Parameters:**
 
-- **matVertices** : *const Eigen::MatrixX3f &*
-  Vertex positions (nVertices x 3).
+- **vertices** : *const [PositionSet](/docs/api/core/position-set) &*
+  Vertex positions of the surface (nVertices x 3) with its coordinate frame.
 
-- **matSensorPositions** : *const Eigen::MatrixX3f &*
-  Sensor positions (nSensors x 3) in the same coordinate frame.
+- **sensorPositions** : *const [PositionSet](/docs/api/core/position-set) &*
+  Sensor positions (nSensors x 3), in the frame of the surface.
 
 **Returns:**
 
-- *Eigen::VectorXi* — Index of the nearest mesh vertex for each sensor.
+- *[Expected](/docs/api/base/expected)&lt; std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &gt;* — The nearest vertex of the surface for each sensor; `frame_mismatch()` (`ErrorCode::InvalidArgument`, [placement/frame-mismatch]) if the sensors are in another frame than the surface, e.g. head coordinates on a surface in MRI coordinates.
 
 ---
 
@@ -133,7 +134,7 @@ The positions of channels in MRI coordinates, where the head and brain surfaces 
 
 **Returns:**
 
-- *[Expected](/docs/api/base/expected)&lt; Eigen::MatrixX3f &gt;* — One row per channel, in m; `ErrorCode::InvalidArgument` for a channel index out of range, a channel that is neither MEG nor EEG, a transform that is not between head and MRI, or MEG channels without a device to head transform.
+- *[Expected](/docs/api/base/expected)&lt; [PositionSet](/docs/api/core/position-set) &gt;* — One position per channel, in m, in MRI coordinates; `ErrorCode::InvalidArgument` for a channel index out of range, a channel that is neither MEG nor EEG, a transform that is not between head and MRI, MEG channels without a device to head transform, or a channel whose position is not in the frame of its kind (MEG in device, EEG in head coordinates; [placement/frame-mismatch]).
 
 ---
 
@@ -170,27 +171,27 @@ filterBadChannels Filters bad channels from distance table.
 
 Map evoked MEG values onto a surface mesh with surface-constrained distances (GeometryInfo) and interpolation weights.
 
-````cpp title="src/examples/ex_interpolation/main.cpp, line 205"
+````cpp title="src/examples/ex_interpolation/main.cpp, line 206"
 const auto sensorPositions = GeometryInfo::channelPositionsInMri(evoked.info, magnetometers, *transHeadMri);
 if (!sensorPositions) {
     Log::critical("The sensors cannot be placed on the head surface: {}", sensorPositions.error().what());
     return 1;
 }
-const MatrixX3f& megSensors = *sensorPositions;
+const MatrixX3f& megSensors = sensorPositions->rr();
 ````
 
 ### [ex_brain_scene](../../examples/viz/ex_brain_scene.mdx)
 
 3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend.
 
-````cpp title="src/examples/ex_brain_scene/main.cpp, line 388"
-MatrixX3f sensors(2, 3);
-sensors << -0.2f, 0.1f, 0.5f,                                                             // above vertex 0
-    3.1f, 2.9f, 0.4f;                                                                     // above vertex 15
-VectorXi projected = GeometryInfo::projectSensors(vertices, sensors);                     // nearest vertex per sensor
-std::shared_ptr<MatrixXd> distances = GeometryInfo::scdc(vertices, neighbors, projected); // geodesic: n_vertices x n_sensors
+````cpp title="src/examples/ex_brain_scene/main.cpp, line 389"
+sensors << -0.2f, 0.1f, 0.5f, // above vertex 0
+    3.1f, 2.9f, 0.4f;         // above vertex 15
+// Sensors and mesh in one coordinate frame; sensors of another frame are an error, not a wrong projection
+std::vector<VertexIndex> projected = GeometryInfo::projectSensors(PositionSet(vertices, FIFFV_COORD_MRI), PositionSet(sensors, FIFFV_COORD_MRI)).value(); // nearest vertex per sensor
+std::shared_ptr<MatrixXd> distances = GeometryInfo::scdc(vertices, neighbors, projected);                                                                 // geodesic: n_vertices x n_sensors
 // scipy.sparse.csgraph.dijkstra on the same graph: Manhattan distances to vertices 0 and 15
-ok &= expect(projected == Vector2i(0, 15) && distances->rows() == 16 && (*distances)(5, 0) == 2.0 && (*distances)(5, 1) == 4.0 && (*distances)(3, 0) == 3.0 && (*distances)(3, 1) == 3.0,
+ok &= expect(projected == std::vector<VertexIndex>{VertexIndex(0), VertexIndex(15)} && distances->rows() == 16 && (*distances)(5, 0) == 2.0 && (*distances)(5, 1) == 4.0 && (*distances)(3, 0) == 3.0 && (*distances)(3, 1) == 3.0,
              "GeometryInfo projects the sensors onto vertices 0 and 15; geodesic distances match scipy");
 ````
 

@@ -53,8 +53,8 @@ The documented classes this example uses most:
 | [`Color`](../../api/viz/color.mdx) | Visualization |
 | [`Transform`](../../api/core/transform.mdx) | Data Model |
 | [`Log`](../../api/base/log.mdx) | Base |
-| [`Coregistration`](../../api/fwd/coregistration.mdx) | Forward |
 | [`DigPointSet`](../../api/core/dig-point-set.mdx) | Data Model |
+| [`Coregistration`](../../api/fwd/coregistration.mdx) | Forward |
 | [`Rect`](../../api/viz/rect.mdx) | Visualization |
 | [`SurfaceProjector`](../../api/fwd/surface-projector.mdx) | Forward |
 | [`BEMSurface`](../../api/fwd/bem-surface.mdx) | Forward |
@@ -227,7 +227,7 @@ bool writeCoregistrationFigure(const BEMSurface& head, SurfaceProjector& surface
         VectorXf distances;
         const MatrixX3f mri = toMri(surface, points, *fits[row].first, distances);
         for (Index i = 0; i < mri.rows(); ++i) {
-            placement.add(kRoles[row]).at(mri.row(i).transpose().cast<double>()).with_value(distances(i));
+            placement.add(kRoles[row]).at(Position(mri.row(i).transpose(), FIFFV_COORD_MRI)).with_value(distances(i));
         }
         rms[row] = std::sqrt(static_cast<double>(distances.squaredNorm()) / static_cast<double>(std::max<Index>(distances.size(), 1)));
 
@@ -423,8 +423,11 @@ int main(int argc, char* argv[])
     BrainSceneTree* pModel = &sceneTree;
     BrainSceneView* pBrainView = &brainView;
     pBrainView->setTree(pModel);
-    pModel->addDigitizerData(digSetSrc.points());
-    pModel->addDigitizerData(digSetHsp.points());
+    for (const DigPointSet* points : {&digSetSrc, &digSetHsp}) {
+        if (const auto added = pModel->addDigitizerData(points->points()); !added) {
+            Log::warning("{}", added.error().what());
+        }
+    }
 
     // Add BEM surfaces
     for (std::size_t i = 0; i < bemHead.size(); ++i) {

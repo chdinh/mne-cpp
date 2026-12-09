@@ -25,7 +25,7 @@ Hemisphere provides geometry information
 const std::string srcPath = data + "/subjects/sample/bem/sample-oct-6-src.fif";
 const SourceSpaces src(path_from_utf8(srcPath)); // with normals, triangle data and patches
 const auto& lh = dynamic_cast<const SourceSpaceHemisphere&>(src[0]);
-std::vector<VectorXi> vertno = src.get_vertno(); // used vertices per hemisphere
+std::vector<std::vector<VertexIndex>> vertno = src.get_vertno(); // used vertices per hemisphere
 ```
 
 ### Inheritance
@@ -147,16 +147,16 @@ is hemisphere clustered?
 
 ### sourceVertex(source)
 
-The vertex that stands for a source on the surface of the hemisphere: the centroid of its cluster for a clustered source space, whose vertno holds label ids, else the source's own vertex `vertno(source)`.
+The vertex that stands for a source on the surface of the hemisphere: `vertno(source)`, which for a clustered source space is the centroid of the source's cluster.
 
 **Parameters:**
 
-- **source** : *Eigen::Index*
-  Index of the source in this hemisphere, 0 to vertno.size() - 1.
+- **source** : *[SourceIndex](/docs/api/base/source-index)*
+  A source of this hemisphere, 0 to vertno.size() - 1.
 
 **Returns:**
 
-- *[Expected](/docs/api/base/expected)&lt; int &gt;* — The vertex, a row of rr; `ErrorCode::InvalidArgument` if the source does not exist, the cluster information does not cover the sources or the vertex is not on the surface.
+- *[Expected](/docs/api/base/expected)&lt; [VertexIndex](/docs/api/base/vertex-index) &gt;* — The vertex, a row of rr; `ErrorCode::InvalidArgument` if the source does not exist or the vertex is not on the surface.
 
 ---
 
@@ -166,7 +166,7 @@ The vertices of each source of the hemisphere: those of its cluster for a cluste
 
 **Returns:**
 
-- *[Expected](/docs/api/base/expected)&lt; std::vector&lt; Eigen::VectorXi &gt; &gt;* — One list of vertices (rows of rr) per source, in the order of vertno; `ErrorCode::InvalidArgument` for a cluster without vertices, cluster information that does not cover the sources or a vertex that is not on the surface.
+- *[Expected](/docs/api/base/expected)&lt; std::vector&lt; std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &gt; &gt;* — One list of vertices (rows of rr) per source, in the order of vertno; `ErrorCode::InvalidArgument` for a cluster without vertices, cluster information that does not cover the sources or a vertex that is not on the surface.
 
 ---
 
@@ -263,13 +263,13 @@ snapshot.view().surfaceType = "inflated";
 
 BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
 
-````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 321"
+````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 322"
 const std::string srcPath = data + "/subjects/sample/bem/sample-oct-6-src.fif";
 const SourceSpaces src(path_from_utf8(srcPath)); // with normals, triangle data and patches
 const auto& lh = dynamic_cast<const SourceSpaceHemisphere&>(src[0]);
-std::vector<VectorXi> vertno = src.get_vertno(); // used vertices per hemisphere
+std::vector<std::vector<VertexIndex>> vertno = src.get_vertno(); // used vertices per hemisphere
 // mne.read_source_spaces: lh 155407 vertices, 4098 in use (8192 used triangles), vertno 14, 54, 59; rh 156866 / 4098
-ok &= expect(src.size() == 2 && lh.np == 155407 && lh.nuse == 4098 && lh.nuse_tri == 8192 && lh.coord_frame == FIFFV_COORD_MRI && vertno[0].head(3) == Vector3i(14, 54, 59) && src[1].np == 156866 && vertno[1].size() == 4098 && lh.pinfo.size() == 4098,
+ok &= expect(src.size() == 2 && lh.np == 155407 && lh.nuse == 4098 && lh.nuse_tri == 8192 && lh.coord_frame == FIFFV_COORD_MRI && vertno[0].size() >= 3 && vertno[0][0] == VertexIndex(14) && vertno[0][1] == VertexIndex(54) && vertno[0][2] == VertexIndex(59) && src[1].np == 156866 && vertno[1].size() == 4098 && lh.pinfo.size() == 4098,
              "SourceSpaces/SourceSpaceHemisphere: oct-6 source space with patches like mne.read_source_spaces");
 ````
 
@@ -281,8 +281,8 @@ Inverse library: LCMV and DICS beamformers and the RAP-MUSIC family of dipole sc
 // The LCMV power and the dipoles of the RAP-MUSIC family on the cortex around V1, next to the true sources
 const FreeSurferSurface white("sample", 0, "white", path_from_utf8(data + "/subjects"));
 const SourceSpaceHemisphere* v1Space = fwd.src.hemisphereAt(0);
-if (viz::FigureWriter::enabled() && v1Space && v1Space->vertno.size() == lcmvPower.size() && white.rr().rows() == v1Space->np) {
-    const VectorXi& vertno = v1Space->vertno;
+if (viz::FigureWriter::enabled() && v1Space && std::ssize(v1Space->vertno) == lcmvPower.size() && white.rr().rows() == v1Space->np) {
+    const std::vector<VertexIndex>& vertno = v1Space->vertno;
     const double high = lcmvPower.maxCoeff();
     const auto spread = viz::map_source_values(white, fwd.src, lcmvPower, viz::SurfaceSpread::nearest_within(0.005f, 3));
     if (!spread) {

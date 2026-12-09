@@ -257,7 +257,7 @@ Get the assembled kernel.
 
 Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.
 
-````cpp title="src/examples/ex_inv_api/main.cpp, line 278"
+````cpp title="src/examples/ex_inv_api/main.cpp, line 279"
 const InverseOperator inverse = InverseOperator::make_inverse_operator(evoked.info, fwd, noiseCov, 0.2f, 0.8f);
 const float lambda2 = 1.0f / 9.0f; // SNR 3
 MinimumNorm dspm(inverse, lambda2, "dSPM");
@@ -281,7 +281,7 @@ SourceEstimate sourceEstimate_meeg = minimumNorm_meeg.calculateInverse(evoked);
 
 Sensor- or source-level functional connectivity of averaged MEG/EEG data with a selectable metric, shown as a 3D network.
 
-````cpp title="src/examples/ex_connectivity/main.cpp, line 435"
+````cpp title="src/examples/ex_connectivity/main.cpp, line 437"
 // Compute inverse solution
 MinimumNorm minimumNorm(inverse_operator, lambda2, method);
 minimumNorm.doInverseSetup(1, true);

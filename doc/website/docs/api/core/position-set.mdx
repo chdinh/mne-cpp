@@ -1,0 +1,219 @@
+---
+id: position-set
+title: "mne::PositionSet"
+sidebar_label: PositionSet
+sidebar_position: 62
+---
+
+# PositionSet
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Core Library &nbsp;·&nbsp; **Source:** [`core/position_set.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/core/position_set.h)
+
+`#include <mne/core/core.h>`
+
+Minimal include: `#include <mne/core/position_set.h>`
+
+```cpp
+class mne::PositionSet
+```
+
+Positions in m, one per row, all in the same coordinate frame, e.g.
+
+the electrodes of a montage in head coordinates or the vertices of a surface in MRI coordinates. Positions of another frame cannot be added; a [`Transform`](/docs/api/core/transform) moves the whole set into its destination frame (`Transform::apply()`).
+
+Positions and their common coordinate frame.
+
+```cpp title="src/examples/ex_core_api/main.cpp"
+PositionSet electrodes(FIFFV_COORD_HEAD); // the EEG electrodes, in head coordinates
+for (const ChannelInfo& ch : info.chs) {
+    if (ch.kind == FIFFV_EEG_CH && !electrodes.append(Position(ch.chpos.r0, ch.coord_frame))) {
+        ok = false; // an electrode in another frame is refused: [placement/frame-mismatch]
+    }
+}
+const Expected<void> onMri = electrodes.expect_frame(FIFFV_COORD_MRI, "EEG electrodes on the MRI"); // an error: transform them first
+const Expected<PositionSet> inMri = headToMri.apply(electrodes);                                    // the electrodes in MRI coordinates
+```
+
+---
+
+## Public Methods
+
+### PositionSet()
+
+Constructs an empty set of an unknown frame (FIFFV_COORD_UNKNOWN).
+
+---
+
+### PositionSet(frame)
+
+**Parameters:**
+
+- **frame** : *std::int32_t*
+  The coordinate frame of the positions added later (FIFFV_COORD_...).
+
+---
+
+### PositionSet(rr, frame)
+
+**Parameters:**
+
+- **rr** : *Eigen::MatrixX3f*
+  The positions, one per row, in m.
+
+- **frame** : *std::int32_t*
+  Their coordinate frame (FIFFV_COORD_...).
+
+---
+
+### rr()
+
+**Returns:**
+
+- *const Eigen::MatrixX3f &* — The positions, one per row, in m.
+
+---
+
+### frame()
+
+**Returns:**
+
+- *std::int32_t* — The coordinate frame of the positions (FIFFV_COORD_...).
+
+---
+
+### size()
+
+**Returns:**
+
+- *Eigen::Index* — The number of positions.
+
+---
+
+### empty()
+
+**Returns:**
+
+- *bool* — Whether the set holds no position.
+
+---
+
+### at(i)
+
+**Parameters:**
+
+- **i** : *Eigen::Index*
+  Row of the position, 0 to `size()` - 1.
+
+**Returns:**
+
+- *[Position](/docs/api/core/position)* — The position with the frame of the set.
+
+---
+
+### append(other)
+
+Adds positions at the end of the set.
+
+**Parameters:**
+
+- **other** : *const [PositionSet](/docs/api/core/position-set) &*
+  Positions of the frame of this set.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Nothing, or `frame_mismatch()` if `other` is in another frame; the set is then unchanged.
+
+---
+
+### append(position)
+
+Adds a position at the end of the set.
+
+**Parameters:**
+
+- **position** : *const [Position](/docs/api/core/position) &*
+  A position in the frame of this set.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Nothing, or `frame_mismatch()` if `position` is in another frame; the set is then unchanged.
+
+---
+
+### expect_frame(frame, what)
+
+**Parameters:**
+
+- **frame** : *std::int32_t*
+  The frame the positions are needed in.
+
+- **what** : *std::string_view*
+  What holds the positions, for the message.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Nothing if the set is in `frame`, else `frame_mismatch()`.
+
+---
+
+## Example
+
+- Start here: [ex_core_api](../../examples/viz/ex_core_api.mdx) — The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
+- Full source: [`src/examples/ex_core_api/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_core_api/main.cpp)
+- Build target: `ex_core_api` (runs under CTest)
+
+## Used in examples
+
+### [ex_core_api](../../examples/viz/ex_core_api.mdx)
+
+The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
+
+````cpp title="src/examples/ex_core_api/main.cpp, line 253"
+PositionSet electrodes(FIFFV_COORD_HEAD); // the EEG electrodes, in head coordinates
+for (const ChannelInfo& ch : info.chs) {
+    if (ch.kind == FIFFV_EEG_CH && !electrodes.append(Position(ch.chpos.r0, ch.coord_frame))) {
+        ok = false; // an electrode in another frame is refused: [placement/frame-mismatch]
+    }
+}
+const Expected<void> onMri = electrodes.expect_frame(FIFFV_COORD_MRI, "EEG electrodes on the MRI"); // an error: transform them first
+const Expected<PositionSet> inMri = headToMri.apply(electrodes);                                    // the electrodes in MRI coordinates
+ok &= expect(electrodes.size() == 60 && !onMri && inMri && inMri->frame() == FIFFV_COORD_MRI && inMri->rr() == headToMri.apply_trans(electrodes.rr()),
+             "PositionSet: the 60 head-frame electrodes reach the MRI only through the head to MRI transform");
+````
+
+### [ex_connectivity](../../examples/connectivity/ex_connectivity.mdx)
+
+Sensor- or source-level functional connectivity of averaged MEG/EEG data with a selectable metric, shown as a 3D network.
+
+````cpp title="src/examples/ex_connectivity/main.cpp, line 472"
+    //Generate node vertices based on picked labels
+    MatrixX3f matNodePositions = t_clusteredFwd.getSourcePositionsByLabel(lLabels, tSurfSetInflated);
+    pConnectivitySettingsManager->m_settings.setNodePositions(PositionSet(matNodePositions, FIFFV_COORD_MRI));*/
+    pConnectivitySettingsManager->m_settings.setNodePositions(t_clusteredFwd, tSurfSetInflated);
+}
+````
+
+### [ex_engine_streams](../../examples/engine/ex_engine_streams.mdx)
+
+Engine stream nodes: averaging, covariance, noise spectrum, connectivity, HPI fitting and inverse operators.
+
+````cpp title="src/examples/ex_engine_streams/main.cpp, line 190"
+settings.setSamplingFrequency(256);
+settings.setFFTSize(256);
+settings.setWindowType("hanning");
+settings.setNodePositions(PositionSet(MatrixX3f::Identity(2, 3), FIFFV_COORD_HEAD));
+settings.setConnectivityMethods({"COH"});
+std::vector<MatrixXd> trials;
+for (int trial = 0; trial < 8; ++trial) {
+    MatrixXd data(2, 256);
+    for (int t = 0; t < 256; ++t) {
+        const double alpha = std::sin(2.0 * kPi * 10.0 * t / 256.0 + trial);
+        data(0, t) = alpha + 0.3 * normal(gen) * 1e12;
+        data(1, t) = alpha + 0.3 * normal(gen) * 1e12;
+    }
+    trials.push_back(std::move(data));
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

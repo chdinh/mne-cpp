@@ -55,7 +55,9 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/core/info-id',
         'api/core/raw-source',
         'api/core/cov-definition',
-        'api/core/cov-description'
+        'api/core/cov-description',
+        'api/core/position',
+        'api/core/position-set'
       ],
     },
     {
@@ -430,7 +432,11 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/base/denormal-flush-scope',
         'api/base/latest-value',
         'api/base/shared-memory-segment',
-        'api/base/temporary-directory'
+        'api/base/temporary-directory',
+        'api/base/strong-index',
+        'api/base/vertex-index',
+        'api/base/source-index',
+        'api/base/label-id'
       ],
     },
     {

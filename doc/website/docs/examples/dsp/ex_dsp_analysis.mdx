@@ -12,7 +12,7 @@ DSP library: Welch PSD, FIR filtering, peak finding, envelope correlation, SPHAR
 
 <ExampleFacts name="ex_dsp_analysis" />
 
-**Libraries:** [Connectivity](../../api/connectivity/index.mdx), [Inverse](../../api/inv/index.mdx), [Visualization](../../api/viz/index.mdx), [Signal Processing](../../api/dsp/index.mdx)
+**Libraries:** [Connectivity](../../api/connectivity/index.mdx), [Inverse](../../api/inv/index.mdx), [Visualization](../../api/viz/index.mdx), [Signal Processing](../../api/dsp/index.mdx), [Base](../../api/base/index.mdx)
 
 ## What it demonstrates
 
@@ -44,9 +44,9 @@ The documented classes this example uses most:
 | [`AmplitudeEnvelopeCorrelation`](../../api/connectivity/amplitude-envelope-correlation.mdx) | Connectivity |
 | [`Color`](../../api/viz/color.mdx) | Visualization |
 | [`Spectrum`](../../api/dsp/spectrum.mdx) | Signal Processing |
+| [`VertexIndex`](../../api/base/vertex-index.mdx) | Base |
 | [`DisplayList`](../../api/viz/display-list.mdx) | Visualization |
 | [`FigureWriter`](../../api/viz/figure-writer.mdx) | Visualization |
-| [`ImagePlot`](../../api/viz/image-plot.mdx) | Visualization |
 
 ## Used in the API reference
 
@@ -85,6 +85,7 @@ The documented classes this example uses most:
 // INCLUDES
 //=============================================================================================================
 
+#include <mne/base/base.h>
 #include <mne/connectivity/connectivity.h>
 #include <mne/dsp/dsp.h>
 #include <mne/inv/inv.h>
@@ -262,16 +263,16 @@ int main()
                  "SPHARA projector replaces channels 1, 3, 5 by their mean and leaves the others");
 
     //! [simulate_stc_usage]
-    const VectorXi vertices = VectorXi::LinSpaced(5, 100, 104);
+    const std::vector<VertexIndex> vertices = make_indices<VertexIndex>(std::vector<int>{100, 101, 102, 103, 104});
     MatrixXd waveforms(2, 4);
     waveforms << 1.0, 2.0, 3.0, 4.0,
         -1.0, 0.0, 1.0, 0.0;
-    const mne::SourceEstimate stc = simulate_stc_from_waveforms(waveforms, (VectorXi(2) << 101, 104).finished(), vertices, 0.0f, 0.01f);
+    const mne::SourceEstimate stc = simulate_stc_from_waveforms(waveforms, {VertexIndex(101), VertexIndex(104)}, vertices, 0.0f, 0.01f);
 
     SimulateSTCParams gaussians; // one Gaussian bump per active vertex, seeded
     gaussians.sfreq = 200.0f;
     gaussians.duration = 0.5f;
-    const mne::SourceEstimate random = simulate_stc((VectorXi(1) << 102).finished(), vertices, gaussians);
+    const mne::SourceEstimate random = simulate_stc({VertexIndex(102)}, vertices, gaussians);
     //! [simulate_stc_usage]
     ok &= expect(stc.data.rows() == 5 && stc.data.row(1) == waveforms.row(0) && stc.data.row(4) == waveforms.row(1) && stc.data.row(0).isZero() && std::fabs(stc.tstep - 0.01f) < 1e-7f && random.data.cols() == 100 && std::fabs(random.data.row(2).maxCoeff() - 1.0) < 0.01 && random.data.row(0).isZero(),
                  "simulate_stc_from_waveforms places rows on their vertices; simulate_stc draws a unit Gaussian bump");

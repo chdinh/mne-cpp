@@ -48,7 +48,7 @@ const VertexData& corner = patch.vertexDataRef().at(2); // interleaved position,
 
 3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend.
 
-````cpp title="src/examples/ex_brain_scene/main.cpp, line 506"
+````cpp title="src/examples/ex_brain_scene/main.cpp, line 507"
 float hitDistance = 0.0f;
 int hitVertex = -1;
 const bool picked = patch.intersects(Eigen::Vector3f(0.019f, 0.019f, 0.05f), Eigen::Vector3f(0.0f, 0.0f, -1.0f), hitDistance, hitVertex);

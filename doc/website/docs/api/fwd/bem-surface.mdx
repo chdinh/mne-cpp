@@ -182,8 +182,8 @@ void write_source_space_figure(const BEMSurface& skull, const SourceSpaces& src,
     for (int h = 0; h < src.size() && h < static_cast<int>(kept.size()); ++h) {
         const SourceSpace& space = src[h];
         inside.reserve(inside.size() + static_cast<std::size_t>(space.nuse));
-        for (const int vertex : space.vertno) {
-            const bool keep = vertex < kept[static_cast<std::size_t>(h)]->inuse.size() && kept[static_cast<std::size_t>(h)]->inuse(vertex) != 0;
+        for (const VertexIndex vertexIndex : space.vertno) {
+            const int vertex = vertexIndex.value();
 ````
 
 ### [ex_coreg](../../examples/fwd/ex_coreg.mdx)
@@ -213,7 +213,7 @@ Map evoked MEG values onto a surface mesh with surface-constrained distances (Ge
  * @param[in] caption     Caption of the figure.
  * @param[in] placement   Where the figure puts the sensors; the extrema of the field are added and it is written next to the figure.
  */
-void writeFieldFigure(const BEMSurface& head, const VectorXf& values, const VectorXi& projected, const std::string& caption, FigurePlacement placement)
+void writeFieldFigure(const BEMSurface& head, const VectorXf& values, const std::vector<VertexIndex>& projected, const std::string& caption, FigurePlacement placement)
 {
     if (values.size() == 0) {
         return;
@@ -222,8 +222,8 @@ void writeFieldFigure(const BEMSurface& head, const VectorXf& values, const Vect
     Index smallest = 0;
     values.maxCoeff(&largest);
     values.minCoeff(&smallest);
-    placement.add("field_max").at(head.rr.row(largest).transpose().cast<double>()).with_value(values(largest));
-    placement.add("field_min").at(head.rr.row(smallest).transpose().cast<double>()).with_value(values(smallest));
+    placement.add("field_max").at(Position(head.rr.row(largest).transpose(), head.coord_frame)).with_value(values(largest));
+    placement.add("field_min").at(Position(head.rr.row(smallest).transpose(), head.coord_frame)).with_value(values(smallest));
 ````
 
 Also used in [ex_read_bem](../../examples/fwd/ex_read_bem.mdx).

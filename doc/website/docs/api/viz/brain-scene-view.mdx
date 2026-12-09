@@ -37,7 +37,8 @@ surface.show();
 BrainSceneTree tree; // the objects of the scene, listed by any item tree view
 BrainSceneView view; // draws in any host: qt::RenderSurfaceView, sdl::SDLHost, or snapshot() in software
 view.setTree(&tree);
-tree.addSensors("EEG", std::vector<BrainSceneTree::Sensor>{{"EEG 001", {Vector3f(0.0f, 0.0f, 0.09f), 0.004f, std::nullopt}, Color{0, 200, 220}}});
+// An electrode in head coordinates, which the view moves to MRI with its head to MRI transform
+ok &= tree.addSensors("EEG", std::vector<BrainSceneTree::Sensor>{{"EEG 001", {Vector3f(0.0f, 0.0f, 0.09f), 0.004f, std::nullopt}, Color{0, 200, 220}}}, FIFFV_COORD_HEAD).has_value();
 view.setViewCount(2); // two panes, each with its own camera and render state
 const bool twoPanes = view.viewCount() == 2 && view.viewMode() == BrainSceneView::MultiView;
 view.setVisualizationEditTarget(1);
@@ -875,12 +876,12 @@ Puts the splitters back in the middle.
 
 ### loadSourceEstimate(stc, src, spread)
 
-Shows a source estimate on the brain surfaces of the active type as `map_source_values()` places it and the figures show it: the value of each source on its vertex, that of a cluster of a clustered source space (whose vertno holds label ids) on all vertices of the cluster, spread over the mesh as `spread` chooses.
+Shows a source estimate on the brain surfaces of the active type as `map_source_values()` places it and the figures show it: the value of each source on its vertex, that of a cluster of a clustered source space on all vertices of the cluster, spread over the mesh as `spread` chooses.
 
 **Parameters:**
 
 - **stc** : *const [SourceEstimate](/docs/api/inv/source-estimate) &*
-  The estimate, one row per source of `src`, the sources of its first source space first.
+  The estimate, one row per source of `src`, the sources of its first source space first; its vertices, if it names them, are those of the sources.
 
 - **src** : *const [SourceSpaces](/docs/api/fwd/source-spaces) &*
   The source spaces of the estimate, clustered or not.
@@ -890,7 +891,7 @@ Shows a source estimate on the brain surfaces of the active type as `map_source_
 
 **Returns:**
 
-- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Nothing once loading started; `ErrorCode::InvalidArgument` if the rows are not the sources of `src`, a source has no vertex on its surface, a brain surface has another number of vertices than its source space, or `ErrorCode::NotFound` if there is no brain surface to show it on.
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Nothing once loading started; `ErrorCode::InvalidArgument` if the rows are not the sources of `src` (also when a row names another vertex than its source stands on, [placement/vertex-not-in-source-space]), a source has no vertex on its surface, a brain surface has another number of vertices than its source space, or `ErrorCode::NotFound` if there is no brain surface to show it on.
 
 ---
 
@@ -907,11 +908,11 @@ Shows a source estimate on the brain surfaces of the active type as `map_source_
 
 ---
 
-### cardinalFiducialsInMri()
+### cardinalFiducials()
 
 **Returns:**
 
-- *std::map&lt; int, Eigen::Vector3f &gt;* — The cardinal points of the last `loadSensors()` in MRI coordinates, by ident.
+- *std::map&lt; int, [Position](/docs/api/core/position) &gt;* — The cardinal points of the last `loadSensors()` by ident, each with its frame: MRI coordinates when a head to MRI transform is loaded, else head coordinates.
 
 ---
 

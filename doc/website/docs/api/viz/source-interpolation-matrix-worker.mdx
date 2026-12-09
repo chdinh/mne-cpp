@@ -79,7 +79,7 @@ Set the surface and source geometry for the left hemisphere.
 - **vecNeighborVertices** : *const std::vector&lt; Eigen::VectorXi &gt; &*
   Per-vertex neighbor index lists.
 
-- **vecSourceVertices** : *const Eigen::VectorXi &*
+- **vecSourceVertices** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
   Source vertex indices into the surface.
 
 ---
@@ -96,7 +96,7 @@ Set the surface and source geometry for the right hemisphere.
 - **vecNeighborVertices** : *const std::vector&lt; Eigen::VectorXi &gt; &*
   Per-vertex neighbor index lists.
 
-- **vecSourceVertices** : *const Eigen::VectorXi &*
+- **vecSourceVertices** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
   Source vertex indices into the surface.
 
 ---
@@ -128,7 +128,7 @@ Required for AnnotationBased visualization.
 - **lLabels** : *const std::vector&lt; [Label](/docs/api/fs/label) &gt; &*
   List of FreeSurfer Labels.
 
-- **vecVertNo** : *const Eigen::VectorXi &*
+- **vecVertNo** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
   Source-space vertex numbers.
 
 ---
@@ -145,7 +145,7 @@ Set annotation info for the right hemisphere.
 - **lLabels** : *const std::vector&lt; [Label](/docs/api/fs/label) &gt; &*
   List of FreeSurfer Labels.
 
-- **vecVertNo** : *const Eigen::VectorXi &*
+- **vecVertNo** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
   Source-space vertex numbers.
 
 ---

@@ -182,7 +182,7 @@ int main(int argc, char* argv[])
         const VectorXd row = sourceEstimate.data.row(source).transpose();
         const std::string hemi = sourceEstimate.nVerticesLh < 0 ? "source" : source < sourceEstimate.nVerticesLh ? "lh vertex"
                                                                                                                  : "rh vertex";
-        courses.add_series(times, std::vector<double>(row.data(), row.data() + row.size()), std::format("{} {}", hemi, sourceEstimate.vertices(source)));
+        courses.add_series(times, std::vector<double>(row.data(), row.data() + row.size()), std::format("{} {}", hemi, sourceEstimate.vertices[static_cast<std::size_t>(source)]));
     }
     FigureWriter::save(courses.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "time_courses", std::format("{} time courses of the five sources with the largest peak, SNR {}, baseline -200 to 0 ms.", method, snr));
 

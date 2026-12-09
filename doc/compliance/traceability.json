@@ -9,8 +9,8 @@
       "missing_tests": []
     },
     "base": {
-      "classes": 38,
-      "tested": 38,
+      "classes": 42,
+      "tested": 42,
       "untested": [],
       "missing_tests": []
     },
@@ -40,8 +40,8 @@
       "missing_tests": []
     },
     "core": {
-      "classes": 30,
-      "tested": 12,
+      "classes": 32,
+      "tested": 14,
       "untested": [
         "Annotation",
         "AverageCategory",

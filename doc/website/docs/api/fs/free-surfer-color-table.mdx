@@ -123,7 +123,7 @@ for (int c = 0; c < table.numEntries; ++c) {
 const Eigen::VectorXi& labelIds = annotation->second.getLabelIds();
 const SourceSpace& space = sourceSpace[hemi];
 std::map<int, std::vector<Eigen::Vector3f>> byParcel;
-for (Eigen::Index i = 0; i < space.vertno.size(); ++i) {
+for (const VertexIndex vertexIndex : space.vertno) {
 ````
 
 ### [ex_read_fwd](../../examples/fwd/ex_read_fwd.mdx)

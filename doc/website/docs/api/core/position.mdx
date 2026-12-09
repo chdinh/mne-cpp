@@ -1,0 +1,157 @@
+---
+id: position
+title: "mne::Position"
+sidebar_label: Position
+sidebar_position: 61
+---
+
+# Position
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Core Library &nbsp;·&nbsp; **Source:** [`core/position_set.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/core/position_set.h)
+
+`#include <mne/core/core.h>`
+
+Minimal include: `#include <mne/core/position_set.h>`
+
+```cpp
+class mne::Position
+```
+
+One position in m with the coordinate frame of its coordinates, e.g.
+
+a dipole in head coordinates or the vertex a source stands on in MRI coordinates.
+
+A position and its coordinate frame.
+
+```cpp title="src/examples/ex_core_api/main.cpp"
+PositionSet electrodes(FIFFV_COORD_HEAD); // the EEG electrodes, in head coordinates
+for (const ChannelInfo& ch : info.chs) {
+    if (ch.kind == FIFFV_EEG_CH && !electrodes.append(Position(ch.chpos.r0, ch.coord_frame))) {
+        ok = false; // an electrode in another frame is refused: [placement/frame-mismatch]
+    }
+}
+const Expected<void> onMri = electrodes.expect_frame(FIFFV_COORD_MRI, "EEG electrodes on the MRI"); // an error: transform them first
+const Expected<PositionSet> inMri = headToMri.apply(electrodes);                                    // the electrodes in MRI coordinates
+```
+
+---
+
+## Public Methods
+
+### Position()
+
+Constructs the origin of an unknown frame (FIFFV_COORD_UNKNOWN).
+
+---
+
+### Position(r, frame)
+
+**Parameters:**
+
+- **r** : *const Eigen::Vector3f &*
+  The coordinates, in m.
+
+- **frame** : *std::int32_t*
+  Their coordinate frame (FIFFV_COORD_...).
+
+---
+
+### r()
+
+**Returns:**
+
+- *const Eigen::Vector3f &* — The coordinates, in m.
+
+---
+
+### frame()
+
+**Returns:**
+
+- *std::int32_t* — The coordinate frame of the coordinates (FIFFV_COORD_...).
+
+---
+
+### expect_frame(frame, what)
+
+**Parameters:**
+
+- **frame** : *std::int32_t*
+  The frame the position is needed in.
+
+- **what** : *std::string_view*
+  What holds the position, for the message.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Nothing if the position is in `frame`, else `frame_mismatch()`.
+
+---
+
+## Example
+
+- Start here: [ex_core_api](../../examples/viz/ex_core_api.mdx) — The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
+- Full source: [`src/examples/ex_core_api/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_core_api/main.cpp)
+- Build target: `ex_core_api` (runs under CTest)
+
+## Used in examples
+
+### [ex_core_api](../../examples/viz/ex_core_api.mdx)
+
+The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
+
+````cpp title="src/examples/ex_core_api/main.cpp, line 107"
+        snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), MeshFactory::createPlate(head.block<3, 1>(0, 3), head, megColor, 0.014f));
+        center += head.block<3, 1>(0, 3);
+        ++magnetometers;
+        placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
+    } else if (ch.kind == FIFFV_EEG_CH) {
+        eeg.push_back(ch.chpos.r0); // EEG electrodes are in head coordinates already
+        placement.add("electrode").at(Position(ch.chpos.r0, ch.coord_frame)).at_channel(ch.ch_name);
+    }
+}
+snapshot.set_surface("sens_eeg_electrodes", MeshFactory::createBatchedSpheres(eeg, 0.004f, eegColor));
+````
+
+### [ex_fwd_api](../../examples/fwd/ex_fwd_api.mdx)
+
+Forward library: coil definitions, BEM and sphere models, field maps and forward solutions.
+
+````cpp title="src/examples/ex_fwd_api/main.cpp, line 91"
+// Where the figure puts the models, sensors and dipole, in head coordinates: every 50th vertex of the inner skull as drawn
+viz::FigurePlacement placement(FIFFV_COORD_HEAD);
+placement.add("dipole").at(Position(rd, FIFFV_COORD_HEAD));
+for (Index v = 0; v < bem[0].rr.rows(); v += 50) {
+    placement.add("inner_skull").at(Position(mriHead.trans.topLeftCorner<3, 3>() * bem[0].rr.row(v).transpose() + mriHead.trans.topRightCorner<3, 1>(), mriHead.to));
+}
+viz::BrainSnapshot snapshot;
+auto skull = std::make_shared<viz::BrainSurface>();
+skull->fromBemSurface(bem[0], viz::Color{230, 150, 90, 255});
+skull->transform(mriHead.trans);
+skull->setTissueType(viz::BrainSurface::TissueInnerSkull);
+snapshot.set_surface("bem_inner_skull", skull);
+auto sphere = viz::MeshFactory::createSphere(r0, scalp, viz::Color{120, 170, 230, 255}, 4);
+sphere->setTissueType(viz::BrainSurface::TissueSkin);
+````
+
+### [ex_acq_polhemus](../../examples/acq/ex_acq_polhemus.mdx)
+
+Polhemus digitiser: stream stylus poses, register fiducials captured with the button, collect points.
+
+````cpp title="src/examples/ex_acq_polhemus/main.cpp, line 326"
+        placement.add("model_fiducial").at(Position(Eigen::Vector3f(truth * penAt[f]), FIFFV_COORD_HEAD)).with_name(names[f]);
+        placement.add("registered").at(Position(Eigen::Vector3f((to_eigen(coreg.world_to_model()) * penAt[f].homogeneous()).head<3>()), FIFFV_COORD_HEAD)).with_name(names[f]);
+    }
+    placement.save(viz::FigureWriter::save(figure, "fiducials",
+                                           std::format("The simulated stylus path with the three fiducials captured at button presses (left), and the "
+                                                       "model fiducials (grey) with the captured ones mapped by the registration (red) on top "
+                                                       "(right); top view, {} poses.",
+                                                       penTrack.size())));
+}
+````
+
+Also used in [ex_inv_api](../../examples/inv/ex_inv_api.mdx), [ex_inv_dipole_fit](../../examples/inv/ex_inv_dipole_fit.mdx), [ex_inv_hpi](../../examples/inv/ex_inv_hpi.mdx), [ex_bem_source_spaces](../../examples/inv/ex_bem_source_spaces.mdx), [ex_compute_forward](../../examples/fwd/ex_compute_forward.mdx), [ex_connectivity](../../examples/connectivity/ex_connectivity.mdx), [ex_connectivity_comparison](../../examples/connectivity/ex_connectivity_comparison.mdx), [ex_coreg](../../examples/fwd/ex_coreg.mdx), [ex_inv_beamformer](../../examples/inv/ex_inv_beamformer.mdx), [ex_mri](../../examples/viz/ex_mri.mdx).
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

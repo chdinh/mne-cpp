@@ -185,7 +185,7 @@ Inverse library: equivalent current dipole fitting in a sphere model.
 
 3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend.
 
-````cpp title="src/examples/ex_brain_scene/main.cpp, line 541"
+````cpp title="src/examples/ex_brain_scene/main.cpp, line 542"
 Dipole dipoles;
 ECD strong;
 strong.rd = Vector3f(0.0f, 0.0f, 0.05f);
@@ -215,7 +215,7 @@ for (std::size_t k = 0; k < moments[h].size(); ++k) {
     ECD ecd;
     ecd.valid = true;
     // Just above the cortex, so that the arrow shows on the opaque surface
-    ecd.rd = surface.rr().row(vertex).transpose() + 0.004f * surface.nn().row(vertex).transpose();
+    ecd.rd = surface.rr().row(vertex.value()).transpose() + 0.004f * surface.nn().row(vertex.value()).transpose();
     ecd.Q = moment;
     ecd.good = moment.norm();
     ecds.push_back(ecd);

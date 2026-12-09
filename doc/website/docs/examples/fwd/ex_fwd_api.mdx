@@ -51,14 +51,15 @@ The documented classes this example uses most:
 | [`ChannelInfo`](../../api/core/channel-info.mdx) | Data Model |
 | [`ConductorModel`](../../api/fwd/conductor-model.mdx) | Forward |
 | [`MeshFactory`](../../api/viz/mesh-factory.mdx) | Visualization |
+| [`Position`](../../api/core/position.mdx) | Data Model |
 | [`BrainSurface`](../../api/viz/brain-surface.mdx) | Visualization |
 | [`EEGSphereModel`](../../api/fwd/eeg-sphere-model.mdx) | Forward |
 | [`FigureWriter`](../../api/viz/figure-writer.mdx) | Visualization |
-| [`Forward`](../../api/fwd/forward.mdx) | Forward |
 
 ## Used in the API reference
 
 - [ChannelInfo](../../api/core/channel-info.mdx)
+- [Position](../../api/core/position.mdx)
 - [BEMCoilSolution](../../api/fwd/bem-coil-solution.mdx)
 - [ConductorModel](../../api/fwd/conductor-model.mdx)
 - [EEGSphereLayer](../../api/fwd/eeg-sphere-layer.mdx)
@@ -170,10 +171,10 @@ void write_model_figure(const std::filesystem::path& bemPath, const mne::Transfo
         return;
     }
     // Where the figure puts the models, sensors and dipole, in head coordinates: every 50th vertex of the inner skull as drawn
-    viz::FigurePlacement placement(viz::FigurePlacement::Frame::Head);
-    placement.add("dipole").at(rd.cast<double>());
+    viz::FigurePlacement placement(FIFFV_COORD_HEAD);
+    placement.add("dipole").at(Position(rd, FIFFV_COORD_HEAD));
     for (Index v = 0; v < bem[0].rr.rows(); v += 50) {
-        placement.add("inner_skull").at((mriHead.trans.topLeftCorner<3, 3>() * bem[0].rr.row(v).transpose() + mriHead.trans.topRightCorner<3, 1>()).cast<double>());
+        placement.add("inner_skull").at(Position(mriHead.trans.topLeftCorner<3, 3>() * bem[0].rr.row(v).transpose() + mriHead.trans.topRightCorner<3, 1>(), mriHead.to));
     }
     viz::BrainSnapshot snapshot;
     auto skull = std::make_shared<viz::BrainSurface>();
@@ -194,7 +195,7 @@ void write_model_figure(const std::filesystem::path& bemPath, const mne::Transfo
             coil.block<3, 1>(0, 3) = ch.chpos.r0;
             const Eigen::Matrix4f head = info.dev_head_t.trans * coil;
             snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), viz::MeshFactory::createPlate(head.block<3, 1>(0, 3), head, viz::Color{90, 110, 140}, 0.014f));
-            placement.add("magnetometer").at(head.block<3, 1>(0, 3).cast<double>()).at_channel(ch.ch_name);
+            placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
             ++magnetometers;
         }
     }
@@ -281,8 +282,8 @@ void write_field_figure(const Info& info, const std::vector<ChannelInfo>& meg, c
         return;
     }
     // Where the figure puts the sensors and the extrema of the BEM field, next to the dipole, in head coordinates
-    viz::FigurePlacement placement(viz::FigurePlacement::Frame::Head);
-    placement.add("dipole").at(rd.cast<double>());
+    viz::FigurePlacement placement(FIFFV_COORD_HEAD);
+    placement.add("dipole").at(Position(rd, FIFFV_COORD_HEAD));
     for (std::size_t i = 0; i < sensors.size(); ++i) {
         placement.add("magnetometer").at_channel(sensors[i].name).on_layout(sensors[i].position.x - center.x(), sensors[i].position.y - center.y()).with_value(values[1][i]);
     }

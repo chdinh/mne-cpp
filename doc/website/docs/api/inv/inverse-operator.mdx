@@ -122,8 +122,8 @@ Applies eigenfield/eigenlead decomposition, regularisation, whitening, projectio
 - **noise_norm** : *Eigen::SparseMatrix&lt; double &gt; &*
   Diagonal noise-normalisation matrix (empty for MNE).
 
-- **vertno** : *std::vector&lt; Eigen::VectorXi &gt; &*
-  Vertex numbers per hemisphere.
+- **vertno** : *std::vector&lt; std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &gt; &*
+  The vertices of the sources of the kernel per hemisphere.
 
 **Returns:**
 
@@ -330,7 +330,7 @@ Assemble MEG+EEG, MEG-only and EEG-only inverse operators from a forward solutio
 
 Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.
 
-````cpp title="src/examples/ex_inv_api/main.cpp, line 278"
+````cpp title="src/examples/ex_inv_api/main.cpp, line 279"
 const InverseOperator inverse = InverseOperator::make_inverse_operator(evoked.info, fwd, noiseCov, 0.2f, 0.8f);
 const float lambda2 = 1.0f / 9.0f; // SNR 3
 MinimumNorm dspm(inverse, lambda2, "dSPM");

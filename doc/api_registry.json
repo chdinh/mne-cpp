@@ -16101,6 +16101,132 @@
       "guide": null,
       "python_equiv": null,
       "python_url": null
+    },
+    {
+      "name": "StrongIndex",
+      "module": "base",
+      "header": "base/strong_index.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_base_strong_index",
+      "example": "ex_base",
+      "example_snippet": [
+        "ex_base/main.cpp#strong_index_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 104,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "VertexIndex",
+      "module": "base",
+      "header": "base/strong_index.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_base_strong_index",
+      "example": "ex_base",
+      "example_snippet": [
+        "ex_base/main.cpp#strong_index_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 105,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "SourceIndex",
+      "module": "base",
+      "header": "base/strong_index.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_base_strong_index",
+      "example": "ex_base",
+      "example_snippet": [
+        "ex_base/main.cpp#strong_index_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 106,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "LabelId",
+      "module": "base",
+      "header": "base/strong_index.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_base_strong_index",
+      "example": "ex_base",
+      "example_snippet": [
+        "ex_base/main.cpp#strong_index_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 107,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "Position",
+      "module": "core",
+      "header": "core/position_set.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_core_position_set",
+      "example": "ex_core_api",
+      "example_snippet": [
+        "ex_core_api/main.cpp#position_set_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 61,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "PositionSet",
+      "module": "core",
+      "header": "core/position_set.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_core_position_set",
+      "example": "ex_core_api",
+      "example_snippet": [
+        "ex_core_api/main.cpp#position_set_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 62,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
     }
   ],
   "parity": {

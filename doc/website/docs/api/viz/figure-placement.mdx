@@ -39,8 +39,16 @@ placement.add("peak_source").on_vertex(peakLocation->hemi, peakLocation->vertex)
 
 **Parameters:**
 
-- **frame** : *Frame*
-  Coordinate frame of the positions given with `PlacementPoint::at()`.
+- **frame** : *std::int32_t*
+  Coordinate frame of the positions given with `PlacementPoint::at()`: FIFFV_COORD_MRI (MRI, FreeSurfer surface RAS, the frame of the subject's surfaces), FIFFV_COORD_HEAD or FIFFV_COORD_DEVICE.
+
+---
+
+### frame()
+
+**Returns:**
+
+- *std::int32_t* — The coordinate frame of the positions of the record (FIFFV_COORD_...).
 
 ---
 
@@ -113,7 +121,7 @@ Adds the vertex with the largest magnitude of `values`, the values a figure draw
 
 **Returns:**
 
-- *std::string* — The record as JSON text.
+- *[Expected](/docs/api/base/expected)&lt; std::string &gt;* — The record as JSON text; `frame_mismatch()` if a point has a position in another frame than the record.
 
 ---
 
@@ -128,7 +136,7 @@ Writes the record next to a figure, as `NN_<name>.placement.json` for `NN_<name>
 
 **Returns:**
 
-- *std::filesystem::path* — The path of the record, or an empty path when `figure` is empty or writing failed.
+- *std::filesystem::path* — The path of the record, or an empty path when `figure` is empty, writing failed or a point has a position in another frame than the record (logged as a [placement/frame-mismatch] warning).
 
 ---
 
@@ -148,7 +156,7 @@ Inverse library: LCMV and DICS beamformers and the RAP-MUSIC family of dipole sc
 ````cpp title="src/examples/ex_inv_beamformer/main.cpp, line 161"
  * @param[in] placement Where the figure puts the sources, written next to it.
  */
-void write_v1_figure(const FreeSurferSurface& white, const VectorXi& vertno, const std::vector<V1Panel>& panels, const std::pair<std::array<double, 2>, std::string>& colorbar,
+void write_v1_figure(const FreeSurferSurface& white, const std::vector<VertexIndex>& vertno, const std::vector<V1Panel>& panels, const std::pair<std::array<double, 2>, std::string>& colorbar,
                      const std::string& name, const std::string& caption, const viz::FigurePlacement& placement)
 {
     auto lh = std::make_shared<viz::BrainSurface>();
@@ -199,7 +207,7 @@ FigurePlacement nodePlacement(const ConnectivityNetwork& network, const FreeSurf
         return placement;
     }
     for (Eigen::Index k = 0; k < std::ssize(network.nodes()); ++k) {
-        const auto located = src->locate(k);
+        const auto located = src->locate(SourceIndex(static_cast<int>(k)));
         if (!located) {
             Log::warning("Cannot locate node {}: {}", k, located.error().what());
 ````

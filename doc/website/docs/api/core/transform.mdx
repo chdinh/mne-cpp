@@ -179,6 +179,42 @@ Applies the inverse coordinate transform to given coordinates and returns the tr
 
 ---
 
+### apply(positions, do_move)
+
+Moves positions from the source frame of the transform into its destination frame.
+
+**Parameters:**
+
+- **positions** : *const [PositionSet](/docs/api/core/position-set) &*
+  Positions in the frame `from`.
+
+- **do_move** : *bool*
+  Perform translation next to rotation yes/no.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [PositionSet](/docs/api/core/position-set) &gt;* — The positions in the frame `to`; `frame_mismatch()` if they are in another frame than `from`.
+
+---
+
+### apply(position, do_move)
+
+Moves a position from the source frame of the transform into its destination frame.
+
+**Parameters:**
+
+- **position** : *const [Position](/docs/api/core/position) &*
+  A position in the frame `from`.
+
+- **do_move** : *bool*
+  Perform translation next to rotation yes/no.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [Position](/docs/api/core/position) &gt;* — The position in the frame `to`; `frame_mismatch()` if it is in another frame than `from`.
+
+---
+
 ### inverted()
 
 Returns a new inverted copy of this transformation (swaps from/to and trans/invtrans).
@@ -424,7 +460,7 @@ MatrixX3f toMri(SurfaceProjector& surface, const MatrixXf& points, const mne::Tr
 
 BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
 
-````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 191"
+````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 192"
  * @param[in] trueRot   The rotation the points were moved by.
  * @param[in] trueMove  The translation the points were moved by.
  */

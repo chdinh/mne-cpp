@@ -51,8 +51,8 @@ placement.add("peak_source").on_vertex(peakLocation->hemi, peakLocation->vertex)
 - **hemi** : *int*
   Hemisphere, 0 for left, 1 for right.
 
-- **vertex** : *int*
-  Index of the vertex on the subject's FreeSurfer surfaces (all share the vertex indices).
+- **vertex** : *[VertexIndex](/docs/api/base/vertex-index)*
+  The vertex on the subject's FreeSurfer surfaces (all share the vertex indices).
 
 **Returns:**
 
@@ -64,8 +64,8 @@ placement.add("peak_source").on_vertex(peakLocation->hemi, peakLocation->vertex)
 
 **Parameters:**
 
-- **position** : *const Eigen::Vector3d &*
-  Position in m, in the coordinate frame of the [`FigurePlacement`](/docs/api/viz/figure-placement).
+- **position** : *const [Position](/docs/api/core/position) &*
+  [`Position`](/docs/api/core/position) in m with its frame, which has to be the frame of the [`FigurePlacement`](/docs/api/viz/figure-placement) (checked by `FigurePlacement::to_json()` and `FigurePlacement::save()`).
 
 **Returns:**
 
@@ -180,7 +180,7 @@ placement.add("peak_source").on_vertex(peakLocation->hemi, peakLocation->vertex)
 
 **Returns:**
 
-- *int* — Vertex, -1 if the point is not on one.
+- *[VertexIndex](/docs/api/base/vertex-index)* — Vertex, none (-1) if the point is not on one.
 
 ---
 
@@ -188,7 +188,7 @@ placement.add("peak_source").on_vertex(peakLocation->hemi, peakLocation->vertex)
 
 **Returns:**
 
-- *const std::optional&lt; Eigen::Vector3d &gt; &* — Position in m in the frame of the record, if given.
+- *const std::optional&lt; [Position](/docs/api/core/position) &gt; &* — [`Position`](/docs/api/core/position) in m with its frame, if given.
 
 ---
 
@@ -204,7 +204,7 @@ placement.add("peak_source").on_vertex(peakLocation->hemi, peakLocation->vertex)
 
 **Returns:**
 
-- *const std::optional&lt; std::array&lt; double, 2 &gt; &gt; &* — Position on a 2-D layout, if given.
+- *const std::optional&lt; std::array&lt; double, 2 &gt; &gt; &* — [`Position`](/docs/api/core/position) on a 2-D layout, if given.
 
 ---
 

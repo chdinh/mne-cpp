@@ -63,13 +63,13 @@ for (const DigPoint& point : info.dig) {
     const Eigen::Vector3f r(point.r[0], point.r[1], point.r[2]);
     if (point.kind == FIFFV_POINT_CARDINAL) {
         cardinal.push_back(r);
-        placement.add("cardinal").at(r.cast<double>());
+        placement.add("cardinal").at(Position(r, point.coord_frame));
     } else if (point.kind == FIFFV_POINT_HPI) {
         hpi.push_back(r);
-        placement.add("hpi").at(r.cast<double>());
+        placement.add("hpi").at(Position(r, point.coord_frame));
     } else if (point.kind == FIFFV_POINT_EXTRA) {
         extra.push_back(r);
-        placement.add("head_shape").at(r.cast<double>());
+        placement.add("head_shape").at(Position(r, point.coord_frame));
 ````
 
 ### [ex_inv_hpi](../../examples/inv/ex_inv_hpi.mdx)

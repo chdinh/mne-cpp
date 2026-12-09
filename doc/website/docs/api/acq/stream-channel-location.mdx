@@ -19,7 +19,7 @@ struct mne::StreamChannelLocation
 
 Where a channel's sensor is, in metres of the head coordinate frame (FIFF's FIFFV_COORD_HEAD): an EEG electrode at its position; an fNIRS channel at the midpoint of its source and detector optodes, which are given too, as MNE-Python stores them in the loc of an fNIRS channel.
 
-Position of a channel's sensor and, for fNIRS, of its source and detector optodes.
+[`Position`](/docs/api/core/position) of a channel's sensor and, for fNIRS, of its source and detector optodes.
 
 ```cpp title="src/examples/ex_acq_devices/main.cpp"
 // fNIRS: 4 long and 2 short source-detector pairs on the head, motion artefacts and blocks of a task;

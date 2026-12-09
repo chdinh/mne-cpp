@@ -195,7 +195,9 @@ double timeMethod(ConnectivityData& settings, const Info& info, const MatrixXd& 
                   int repeats)
 {
     settings.clearAllData();
-    settings.setNodePositions(info, RowVectorXi::LinSpaced(channels, 0, channels - 1));
+    if (const auto placed = settings.setNodePositions(info, RowVectorXi::LinSpaced(channels, 0, channels - 1)); !placed) {
+        Log::warning("The network nodes have no positions: {}", placed.error().what());
+    }
     const MatrixXd block = data.topLeftCorner(channels, samples);
     for (int trial = 0; trial < trials; ++trial) {
         settings.append(block);
@@ -365,7 +367,9 @@ int runFullSweep(const std::string& sRaw)
             matData = matInputData[lNumberChannels.at(k)][lNumberSamples.at(j)];
 
             RowVectorXi picks = RowVectorXi::LinSpaced(lNumberChannels.at(k), 1, lNumberChannels.at(k) + 1);
-            connectivitySettings.setNodePositions(raw.info, picks);
+            if (const auto placed = connectivitySettings.setNodePositions(raw.info, picks); !placed) {
+                Log::warning("The network nodes have no positions: {}", placed.error().what());
+            }
 
             for (std::size_t l = 0; l < lNumberTrials.size(); ++l) {
                 //Create data to work on
@@ -394,7 +398,7 @@ int runFullSweep(const std::string& sRaw)
                     Log::warning("iNumberCSDFreqBins {}", connectivitySettings.frequency_bins().second);
                     Log::warning("rows {}", matData.rows());
                     Log::warning("cols {}", matData.cols());
-                    Log::warning("numberNodes {}", connectivitySettings.getNodePositions().rows());
+                    Log::warning("numberNodes {}", connectivitySettings.getNodePositions().size());
 
                     // Check that iNfft >= signal length
                     int iSignalLength = lNumberSamples.at(j);

@@ -179,7 +179,7 @@ bool writeSourceEstimateFigures(const SourceEstimate& stc, const SourceSpaces& s
     const double peakTime = stc.times(peakSample);
     //! [source_location_usage]
     // The row of the peak: its hemisphere, its cluster's centroid and vertices, the label of the cluster
-    const auto peakLocation = src.locate(peakSource);
+    const auto peakLocation = src.locate(SourceIndex(static_cast<int>(peakSource)));
     if (!peakLocation) {
         Log::warning("Cannot locate the peak source: {}", peakLocation.error().what());
         return false;

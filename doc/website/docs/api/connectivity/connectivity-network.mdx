@@ -335,6 +335,36 @@ Divides every edge weight and the threshold by the largest magnitude, so that we
 
 ---
 
+### frame()
+
+**Returns:**
+
+- *std::int32_t* — The coordinate frame of the node positions (FIFFV_COORD_...); FIFFV_COORD_UNKNOWN until set.
+
+---
+
+### set_frame(frame)
+
+**Parameters:**
+
+- **frame** : *std::int32_t*
+  The coordinate frame of the node positions (FIFFV_COORD_...).
+
+---
+
+### transformed(transform)
+
+**Parameters:**
+
+- **transform** : *const [Transform](/docs/api/core/transform) &*
+  A transform from the frame of the node positions.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [ConnectivityNetwork](/docs/api/connectivity/connectivity-network) &gt;* — The network with its nodes moved into the transform's destination frame; `frame_mismatch()` if the nodes are in another frame than the transform's source frame.
+
+---
+
 ### sampling_frequency()
 
 **Returns:**

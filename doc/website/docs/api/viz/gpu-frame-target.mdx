@@ -69,7 +69,7 @@ for (int y = 0; y < image.height; ++y) {
 
 3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend.
 
-````cpp title="src/examples/ex_brain_scene/main.cpp, line 441"
+````cpp title="src/examples/ex_brain_scene/main.cpp, line 442"
 videoView.pushVideoOverlayFrame(videoFrame(64, 48));
 videoView.pushVideoOverlayFrame(Image{}); // empty frames are ignored
 GPUFrameTarget videoTarget;

@@ -46,7 +46,7 @@ const TFMxNE tfMxne = TFMxNE::compute(gain, measured, tfParams);
 
 Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.
 
-````cpp title="src/examples/ex_inv_api/main.cpp, line 427"
+````cpp title="src/examples/ex_inv_api/main.cpp, line 428"
 // TF-MxNE: sparse in space and in a Gabor time-frequency dictionary; 40 samples at 150 Hz.
 TFMxNEParams tfParams;
 tfParams.dAlphaSpace = 0.5 * alphaMax;
@@ -56,8 +56,8 @@ tfParams.iNFreqs = 4;
 tfParams.dFMin = 5.0;
 tfParams.dFMax = 40.0;
 const TFMxNE tfMxne = TFMxNE::compute(gain, measured, tfParams);
-ok &= expect(!tfMxne.activeVertices.empty() && tfMxne.activeVertices.size() <= 5 && std::ranges::contains(tfMxne.activeVertices, 8),
-             std::format("TFMxNE: {} V1 sources, including the strongest MxNE source 8", tfMxne.activeVertices.size()));
+ok &= expect(!tfMxne.activeSources.empty() && tfMxne.activeSources.size() <= 5 && std::ranges::contains(tfMxne.activeSources, SourceIndex(8)),
+             std::format("TFMxNE: {} V1 sources, including the strongest MxNE source 8", tfMxne.activeSources.size()));
 ````
 
 ## Authors of this file

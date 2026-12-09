@@ -61,6 +61,7 @@ The documented classes this example uses most:
 - [ConnectivityData](../../api/connectivity/connectivity-data.mdx)
 - [Covariance](../../api/core/covariance.mdx)
 - [Info](../../api/core/info.mdx)
+- [PositionSet](../../api/core/position-set.mdx)
 - [ConnectivityStream](../../api/engine/connectivity-stream.mdx)
 - [CovarianceStream](../../api/engine/covariance-stream.mdx)
 - [EvokedStream](../../api/engine/evoked-stream.mdx)
@@ -267,7 +268,7 @@ int main(int argc, char* argv[])
     settings.setSamplingFrequency(256);
     settings.setFFTSize(256);
     settings.setWindowType("hanning");
-    settings.setNodePositions(MatrixX3f::Identity(2, 3));
+    settings.setNodePositions(PositionSet(MatrixX3f::Identity(2, 3), FIFFV_COORD_HEAD));
     settings.setConnectivityMethods({"COH"});
     std::vector<MatrixXd> trials;
     for (int trial = 0; trial < 8; ++trial) {

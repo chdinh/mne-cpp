@@ -338,7 +338,7 @@ Direction of the optical axis in the tracker body frame (unit vector).
 
 ### optical_center_local()
 
-Position of the optical center in the tracker body frame (metres).
+[`Position`](/docs/api/core/position) of the optical center in the tracker body frame (metres).
 
 **Returns:**
 
@@ -455,7 +455,7 @@ Takes the pose of a station, as a polhemus:// stream delivers it.
   Station 1..4.
 
 - **position** : *const std::array&lt; float, 3 &gt; &*
-  Position x, y, z in metres in the transmitter frame.
+  [`Position`](/docs/api/core/position) x, y, z in metres in the transmitter frame.
 
 - **orientation** : *const std::array&lt; float, 4 &gt; &*
   Orientation of the sensor as unit quaternion w, x, y, z.
@@ -472,7 +472,7 @@ Takes a stylus button press (event code 1 of a polhemus:// stream) at the pose o
   Station whose button was pressed; only the pen station counts.
 
 - **position** : *const std::array&lt; float, 3 &gt; &*
-  Position x, y, z in metres in the transmitter frame.
+  [`Position`](/docs/api/core/position) x, y, z in metres in the transmitter frame.
 
 - **orientation** : *const std::array&lt; float, 4 &gt; &*
   Orientation of the sensor as unit quaternion w, x, y, z.
@@ -636,7 +636,7 @@ Restores a state from `session_state()`; entries it lacks keep their current val
 
 Polhemus digitiser: stream stylus poses, register fiducials captured with the button, collect points.
 
-````cpp title="src/examples/ex_acq_polhemus/main.cpp, line 256"
+````cpp title="src/examples/ex_acq_polhemus/main.cpp, line 257"
 PolhemusCoregistration coreg; // station 1 = pen, station 2 = head tracker
 // Model fiducials are the pen fiducials turned 90 deg about z and moved 5 cm in x; the registration must find that transform
 const Eigen::Affine3f truth = Eigen::Translation3f(0.05f, 0.0f, 0.0f) * Eigen::AngleAxisf(0.5f * static_cast<float>(EIGEN_PI), Eigen::Vector3f::UnitZ());

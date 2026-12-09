@@ -202,7 +202,7 @@ Writes a FIFF_BLOCK_END tag.
   The block kind to end.
 
 - **next** : *fiff_int_t*
-  Position of the next tag (default = FIFFV_NEXT_SEQ).
+  [`Position`](/docs/api/core/position) of the next tag (default = FIFFV_NEXT_SEQ).
 
 **Returns:**
 
@@ -717,7 +717,7 @@ Writes directory position pointer FIFF_DIR_POINTER Returns the postion where the
   the position where the directory pointer should be written to (default -1, i.e. end of the file).
 
 - **next** : *fiff_int_t*
-  Position of the next tag (default = FIFFV_NEXT_SEQ).
+  [`Position`](/docs/api/core/position) of the next tag (default = FIFFV_NEXT_SEQ).
 
 **Returns:**
 
@@ -813,7 +813,7 @@ Writes a 32-bit integer tag to a fif file.
   Number of integers to write (default = 1).
 
 - **next** : *fiff_int_t*
-  Position of the next tag (default = FIFFV_NEXT_SEQ).
+  [`Position`](/docs/api/core/position) of the next tag (default = FIFFV_NEXT_SEQ).
 
 **Returns:**
 
@@ -1261,7 +1261,7 @@ Opens the source file, locates the FIFFB_PROCESSING_HISTORY block, reads all tag
 
 The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
 
-````cpp title="src/examples/ex_core_api/main.cpp, line 315"
+````cpp title="src/examples/ex_core_api/main.cpp, line 328"
 FIFFStream stream(path_from_utf8(dir + "/sample_audvis-ave.fif"));
 const bool opened = stream.open();
 const std::vector<std::shared_ptr<FIFFDirNode>> measNodes = stream.dirtree()->dir_tree_find(FIFFB_MEAS_INFO);

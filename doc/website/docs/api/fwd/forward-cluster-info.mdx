@@ -29,7 +29,7 @@ MatrixXd clusterMean; // 3 x 70 sources -> 3 x nClusters, averaging per orientat
 const Forward clustered = fwd.cluster_forward_solution(aparc, 20, clusterMean, Covariance(), Info(), "sqeuclidean");
 const ForwardClusterInfo& clusters = clustered.src.hemisphereAt(0)->cluster_info;
 int assigned = 0;
-for (const VectorXi& members : clusters.clusterVertnos) {
+for (const std::vector<VertexIndex>& members : clusters.clusterVertnos) {
     assigned += static_cast<int>(members.size());
 }
 const bool written = clusters.write(tmp.file_path("v1-clusters.txt")); // plus centroids_v1-clusters.txt
@@ -99,13 +99,13 @@ Writes the cluster info as text, and the centroid vertex numbers to `centroids_<
 
 Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.
 
-````cpp title="src/examples/ex_inv_api/main.cpp, line 340"
+````cpp title="src/examples/ex_inv_api/main.cpp, line 341"
 const FreeSurferAnnotationSet aparc(path_from_utf8(data + "/subjects/sample/label/lh.aparc.annot"), path_from_utf8(data + "/subjects/sample/label/rh.aparc.annot"));
 MatrixXd clusterMean; // 3 x 70 sources -> 3 x nClusters, averaging per orientation
 const Forward clustered = fwd.cluster_forward_solution(aparc, 20, clusterMean, Covariance(), Info(), "sqeuclidean");
 const ForwardClusterInfo& clusters = clustered.src.hemisphereAt(0)->cluster_info;
 int assigned = 0;
-for (const VectorXi& members : clusters.clusterVertnos) {
+for (const std::vector<VertexIndex>& members : clusters.clusterVertnos) {
     assigned += static_cast<int>(members.size());
 }
 const bool written = clusters.write(tmp.file_path("v1-clusters.txt")); // plus centroids_v1-clusters.txt

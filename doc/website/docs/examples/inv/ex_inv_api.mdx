@@ -51,13 +51,15 @@ The documented classes this example uses most:
 | [`Rect`](../../api/viz/rect.mdx) | Visualization |
 | [`ResolutionMatrix`](../../api/inv/resolution-matrix.mdx) | Inverse |
 | [`Color`](../../api/viz/color.mdx) | Visualization |
+| [`VertexIndex`](../../api/base/vertex-index.mdx) | Base |
 | [`LabelTimeCourse`](../../api/inv/label-time-course.mdx) | Inverse |
 | [`Font`](../../api/viz/font.mdx) | Visualization |
 | [`Forward`](../../api/fwd/forward.mdx) | Forward |
-| [`MinimumNorm`](../../api/inv/minimum-norm.mdx) | Inverse |
 
 ## Used in the API reference
 
+- [SourceIndex](../../api/base/source-index.mdx)
+- [VertexIndex](../../api/base/vertex-index.mdx)
 - [Covariance](../../api/core/covariance.mdx)
 - [Label](../../api/fs/label.mdx)
 - [ForwardClusterInfo](../../api/fwd/forward-cluster-info.mdx)
@@ -264,8 +266,9 @@ void write_dspm_figure(const SourceEstimate& stc, const SourceSpaces& src, const
     // on the white surface and the drawn peak
     viz::FigurePlacement placement;
     placement.set_time(stc.times(peak));
-    for (Index k = 0; k < stc.vertices.size(); ++k) {
-        placement.add("source").on_vertex(0, stc.vertices(k)).at(white.rr().row(stc.vertices(k)).transpose().cast<double>()).with_value(values(k));
+    for (Index k = 0; k < std::ssize(stc.vertices); ++k) {
+        const VertexIndex vertex = stc.vertices[static_cast<std::size_t>(k)];
+        placement.add("source").on_vertex(0, vertex).at(Position(white.rr().row(vertex.value()).transpose(), FIFFV_COORD_MRI)).with_value(values(k));
     }
     placement.add_peak("peak", 0, *spread);
     viz::BrainSnapshot snapshot;
@@ -285,8 +288,8 @@ void write_dspm_figure(const SourceEstimate& stc, const SourceSpaces& src, const
     canvas.set_antialiasing(true);
     // The medial side, whole and around the sources
     Vector3f center = Vector3f::Zero();
-    for (const int vertex : stc.vertices) {
-        center += white.rr().row(vertex).transpose();
+    for (const VertexIndex vertex : stc.vertices) {
+        center += white.rr().row(vertex.value()).transpose();
     }
     center /= static_cast<float>(stc.vertices.size());
     snapshot.view().preset = static_cast<int>(viz::ViewPreset::Right);
@@ -400,7 +403,7 @@ int main(int argc, char* argv[])
     InverseOperator prepared = inverse.prepare_inverse_operator(evoked.nave, lambda2, false, false);
     MatrixXd surfaceKernel;
     SparseMatrix<double> noNormals;
-    std::vector<VectorXi> kernelVertices;
+    std::vector<std::vector<VertexIndex>> kernelVertices;
     prepared.assemble_kernel(Label(), "MNE", false, surfaceKernel, noNormals, kernelVertices);
     prepared.getKernel() = surfaceKernel;
     const MatrixXd corticalMap = ResolutionMatrix::compute(fwd, prepared, evoked.info);
@@ -431,7 +434,7 @@ int main(int argc, char* argv[])
     const Forward clustered = fwd.cluster_forward_solution(aparc, 20, clusterMean, Covariance(), Info(), "sqeuclidean");
     const ForwardClusterInfo& clusters = clustered.src.hemisphereAt(0)->cluster_info;
     int assigned = 0;
-    for (const VectorXi& members : clusters.clusterVertnos) {
+    for (const std::vector<VertexIndex>& members : clusters.clusterVertnos) {
         assigned += static_cast<int>(members.size());
     }
     const bool written = clusters.write(tmp.file_path("v1-clusters.txt")); // plus centroids_v1-clusters.txt
@@ -462,7 +465,7 @@ int main(int argc, char* argv[])
 
     //! [inv_volume_source_estimate_usage]
     // A volume estimate keeps the grid shape, so a time slice can be written back into the full grid.
-    VolSourceEstimate volumeStc(stc.data.topRows(4), VectorXi::LinSpaced(4, 0, 6), stc.tmin, stc.tstep);
+    VolSourceEstimate volumeStc(stc.data.topRows(4), make_indices<VertexIndex>(std::vector<int>{0, 2, 4, 6}), stc.tmin, stc.tstep);
     volumeStc.set_shape({2, 2, 2}); // 8 voxels, 4 of them sources
     const VectorXd grid = volumeStc.to_volume(200);
     //! [inv_volume_source_estimate_usage]
@@ -477,7 +480,7 @@ int main(int argc, char* argv[])
         pairAverage.insert(i, 2 * i + 1) = 0.5;
     }
     SourceMorph morph;
-    morph.compute(stc.vertices, VectorXi::LinSpaced(35, 0, 34), pairAverage);
+    morph.compute(stc.vertices, index_range<VertexIndex>(35), pairAverage);
     const SourceEstimate morphed = morph.apply(stc);
     //! [source_morph_usage]
     ok &= expect(morph.isComputed() && morphed.data.rows() == 35 && near(morphed.data(3, 200), 0.5 * (stc.data(6, 200) + stc.data(7, 200)), 1e-12),
@@ -502,15 +505,15 @@ int main(int argc, char* argv[])
     const MxNE mxne = MxNE::compute(gain, measured, 0.5 * alphaMax, 1000, 1e-10);
     //! [inv_sparse_usage]
     // mne mixed_norm_solver(M, G, 0.5 * alpha_max, n_orient=1, debias=False): sources 8, 30, 37 with 21.37, 1.019, 4.455 nAm
-    ok &= expect(rank == 360 && near(alphaMax, 14.508623946749108, 1e-4) && mxne.activeVertices == std::vector<int>({8, 30, 37}) && near(mxne.stc.data.row(0).norm(), 21.373078745157443, 1e-3) && near(mxne.stc.data.row(2).norm(), 4.455019654645694, 1e-3),
+    ok &= expect(rank == 360 && near(alphaMax, 14.508623946749108, 1e-4) && mxne.activeSources == make_indices<SourceIndex>(std::vector<int>{8, 30, 37}) && near(mxne.stc.data.row(0).norm(), 21.373078745157443, 1e-3) && near(mxne.stc.data.row(2).norm(), 4.455019654645694, 1e-3),
                  "compute_whitener/MxNE: whitened rank 360, MxNE picks the 3 V1 sources mne.inverse_sparse finds");
 
     //! [inv_gamma_map_usage]
     // Gamma-MAP: sparse Bayesian learning with unit (whitened) noise, MacKay updates as in mne.inverse_sparse.gamma_map.
     const GammaMAP gammaMap = GammaMAP::compute(gain, measured, MatrixXd::Identity(gain.rows(), gain.rows()), 1000, 1e-8);
     //! [inv_gamma_map_usage]
-    ok &= expect(!gammaMap.activeVertices.empty() && gammaMap.activeVertices.size() < 70 && gammaMap.vecGamma.size() == 70,
-                 std::format("GammaMAP: {} of 70 V1 sources keep a nonzero variance", gammaMap.activeVertices.size()));
+    ok &= expect(!gammaMap.activeSources.empty() && gammaMap.activeSources.size() < 70 && gammaMap.vecGamma.size() == 70,
+                 std::format("GammaMAP: {} of 70 V1 sources keep a nonzero variance", gammaMap.activeSources.size()));
 
     //! [inv_tf_mxne_usage]
     // TF-MxNE: sparse in space and in a Gabor time-frequency dictionary; 40 samples at 150 Hz.
@@ -523,18 +526,18 @@ int main(int argc, char* argv[])
     tfParams.dFMax = 40.0;
     const TFMxNE tfMxne = TFMxNE::compute(gain, measured, tfParams);
     //! [inv_tf_mxne_usage]
-    ok &= expect(!tfMxne.activeVertices.empty() && tfMxne.activeVertices.size() <= 5 && std::ranges::contains(tfMxne.activeVertices, 8),
-                 std::format("TFMxNE: {} V1 sources, including the strongest MxNE source 8", tfMxne.activeVertices.size()));
+    ok &= expect(!tfMxne.activeSources.empty() && tfMxne.activeSources.size() <= 5 && std::ranges::contains(tfMxne.activeSources, SourceIndex(8)),
+                 std::format("TFMxNE: {} V1 sources, including the strongest MxNE source 8", tfMxne.activeSources.size()));
 
     //! [inv_source_estimate_token_usage]
     SourceEstimate layered = stc;
     FocalDipole dipole; // an off-grid ECD result alongside the grid
-    dipole.position = Vector3f(0.01f, -0.08f, 0.03f);
+    dipole.position = Position(Vector3f(0.01f, -0.08f, 0.03f), FIFFV_COORD_HEAD);
     dipole.moment = Vector3f(0.0f, 0.0f, 20e-9f);
     dipole.goodness = 0.9f;
     layered.focalDipoles.push_back(dipole);
     SourceCoupling pair; // two grid sources that move together
-    pair.gridIndices = {0, 1};
+    pair.gridIndices = {SourceIndex(0), SourceIndex(1)};
     pair.moments = {Vector3d::UnitZ(), Vector3d::UnitZ()};
     pair.correlations = Matrix2d{{1.0, 0.8}, {0.8, 1.0}};
     layered.couplings.push_back(pair);

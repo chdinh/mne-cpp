@@ -222,11 +222,12 @@ void write_source_space_figure(const BEMSurface& skull, const SourceSpaces& src,
     for (int h = 0; h < src.size() && h < static_cast<int>(kept.size()); ++h) {
         const SourceSpace& space = src[h];
         inside.reserve(inside.size() + static_cast<std::size_t>(space.nuse));
-        for (const int vertex : space.vertno) {
+        for (const VertexIndex vertexIndex : space.vertno) {
+            const int vertex = vertexIndex.value();
             const bool keep = vertex < kept[static_cast<std::size_t>(h)]->inuse.size() && kept[static_cast<std::size_t>(h)]->inuse(vertex) != 0;
             (keep ? inside : dropped).push_back(space.rr.row(vertex).transpose());
             if (!keep || inside.size() % 10 == 0) {
-                placement.add(keep ? "kept" : "dropped").on_vertex(h, vertex).at(space.rr.row(vertex).transpose().cast<double>());
+                placement.add(keep ? "kept" : "dropped").on_vertex(h, vertexIndex).at(Position(space.rr.row(vertex).transpose(), space.coord_frame));
             }
         }
     }
@@ -421,10 +422,10 @@ int main(int argc, char* argv[])
     const std::string srcPath = data + "/subjects/sample/bem/sample-oct-6-src.fif";
     const SourceSpaces src(path_from_utf8(srcPath)); // with normals, triangle data and patches
     const auto& lh = dynamic_cast<const SourceSpaceHemisphere&>(src[0]);
-    std::vector<VectorXi> vertno = src.get_vertno(); // used vertices per hemisphere
+    std::vector<std::vector<VertexIndex>> vertno = src.get_vertno(); // used vertices per hemisphere
     //! [mne_source_spaces_usage]
     // mne.read_source_spaces: lh 155407 vertices, 4098 in use (8192 used triangles), vertno 14, 54, 59; rh 156866 / 4098
-    ok &= expect(src.size() == 2 && lh.np == 155407 && lh.nuse == 4098 && lh.nuse_tri == 8192 && lh.coord_frame == FIFFV_COORD_MRI && vertno[0].head(3) == Vector3i(14, 54, 59) && src[1].np == 156866 && vertno[1].size() == 4098 && lh.pinfo.size() == 4098,
+    ok &= expect(src.size() == 2 && lh.np == 155407 && lh.nuse == 4098 && lh.nuse_tri == 8192 && lh.coord_frame == FIFFV_COORD_MRI && vertno[0].size() >= 3 && vertno[0][0] == VertexIndex(14) && vertno[0][1] == VertexIndex(54) && vertno[0][2] == VertexIndex(59) && src[1].np == 156866 && vertno[1].size() == 4098 && lh.pinfo.size() == 4098,
                  "SourceSpaces/SourceSpaceHemisphere: oct-6 source space with patches like mne.read_source_spaces");
 
     //! [mne_source_space_load_surface]
