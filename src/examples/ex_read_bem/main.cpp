@@ -75,7 +75,7 @@ void write_bem_figure(const BEMSurfaceSet& bem, const std::string& file)
         for (const Layer& layer : kLayers) {
             if (layer.id == surface.id) {
                 for (Eigen::Index v = 0; v < surface.rr.rows(); v += 50) {
-                    placement.add(std::string(layer.key).substr(4)).at(surface.rr.row(v).transpose().cast<double>());
+                    placement.add(std::string(layer.key).substr(4)).at(Position(surface.rr.row(v).transpose(), surface.coord_frame));
                 }
                 auto mesh = std::make_shared<viz::BrainSurface>();
                 mesh->fromBemSurface(surface, layer.color);

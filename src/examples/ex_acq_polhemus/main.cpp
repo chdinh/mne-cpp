@@ -22,6 +22,7 @@
 #include <mne/acq/devices/polhemus/digitized_point_set.h>
 #include <mne/acq/devices/polhemus/polhemus_coregistration.h>
 #include <mne/acq/eigen_adapters.h>
+#include <mne/core/core.h>
 #include <mne/viz/viz.h>
 
 //=============================================================================================================
@@ -320,10 +321,10 @@ int main()
               0.0, 0.0);
         place(figure, scatter_panel("Fiducials, model frame", "x (mm)", "y (mm)", {}, {model, mappedPoints}, 560, 520, metrics, font), 560.0, 0.0);
         // Where the figure puts the fiducials in the model frame: the true ones and the registered pen positions
-        viz::FigurePlacement placement(viz::FigurePlacement::Frame::Head);
+        viz::FigurePlacement placement(FIFFV_COORD_HEAD);
         for (std::size_t f = 0; f < penAt.size(); ++f) {
-            placement.add("model_fiducial").at((truth * penAt[f]).cast<double>()).with_name(names[f]);
-            placement.add("registered").at(Eigen::Vector3f((to_eigen(coreg.world_to_model()) * penAt[f].homogeneous()).head<3>()).cast<double>()).with_name(names[f]);
+            placement.add("model_fiducial").at(Position(Eigen::Vector3f(truth * penAt[f]), FIFFV_COORD_HEAD)).with_name(names[f]);
+            placement.add("registered").at(Position(Eigen::Vector3f((to_eigen(coreg.world_to_model()) * penAt[f].homogeneous()).head<3>()), FIFFV_COORD_HEAD)).with_name(names[f]);
         }
         placement.save(viz::FigureWriter::save(figure, "fiducials",
                                                std::format("The simulated stylus path with the three fiducials captured at button presses (left), and the "

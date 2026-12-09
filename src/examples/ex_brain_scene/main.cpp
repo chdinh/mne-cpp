@@ -386,13 +386,14 @@ int main(int argc, char* argv[])
 
     //! [geometry_info_usage]
     MatrixX3f sensors(2, 3);
-    sensors << -0.2f, 0.1f, 0.5f,                                                             // above vertex 0
-        3.1f, 2.9f, 0.4f;                                                                     // above vertex 15
-    VectorXi projected = GeometryInfo::projectSensors(vertices, sensors);                     // nearest vertex per sensor
-    std::shared_ptr<MatrixXd> distances = GeometryInfo::scdc(vertices, neighbors, projected); // geodesic: n_vertices x n_sensors
+    sensors << -0.2f, 0.1f, 0.5f, // above vertex 0
+        3.1f, 2.9f, 0.4f;         // above vertex 15
+    // Sensors and mesh in one coordinate frame; sensors of another frame are an error, not a wrong projection
+    std::vector<VertexIndex> projected = GeometryInfo::projectSensors(PositionSet(vertices, FIFFV_COORD_MRI), PositionSet(sensors, FIFFV_COORD_MRI)).value(); // nearest vertex per sensor
+    std::shared_ptr<MatrixXd> distances = GeometryInfo::scdc(vertices, neighbors, projected);                                                                 // geodesic: n_vertices x n_sensors
     //! [geometry_info_usage]
     // scipy.sparse.csgraph.dijkstra on the same graph: Manhattan distances to vertices 0 and 15
-    ok &= expect(projected == Vector2i(0, 15) && distances->rows() == 16 && (*distances)(5, 0) == 2.0 && (*distances)(5, 1) == 4.0 && (*distances)(3, 0) == 3.0 && (*distances)(3, 1) == 3.0,
+    ok &= expect(projected == std::vector<VertexIndex>{VertexIndex(0), VertexIndex(15)} && distances->rows() == 16 && (*distances)(5, 0) == 2.0 && (*distances)(5, 1) == 4.0 && (*distances)(3, 0) == 3.0 && (*distances)(3, 1) == 3.0,
                  "GeometryInfo projects the sensors onto vertices 0 and 15; geodesic distances match scipy");
 
     //! [interpolation_usage]
@@ -527,7 +528,7 @@ int main(int argc, char* argv[])
     MatrixXd activity(2, 1);
     activity << 1.0, 0.1;
     SourceEstimateOverlay sourceOverlay;
-    sourceOverlay.setStcData(SourceEstimate(activity, (VectorXi(2) << 0, 2).finished(), 0.0f, 0.001f), 0);
+    sourceOverlay.setStcData(SourceEstimate(activity, {VertexIndex(0), VertexIndex(2)}, 0.0f, 0.001f), 0);
     sourceOverlay.setThresholds(0.2f, 0.5f, 1.0f);
     sourceOverlay.applyToSurface(&patch, 0); // no interpolation matrix: values land on their own vertices
     //! [source_estimate_overlay_usage]
@@ -641,7 +642,8 @@ int main(int argc, char* argv[])
     BrainSceneTree tree; // the objects of the scene, listed by any item tree view
     BrainSceneView view; // draws in any host: qt::RenderSurfaceView, sdl::SDLHost, or snapshot() in software
     view.setTree(&tree);
-    tree.addSensors("EEG", std::vector<BrainSceneTree::Sensor>{{"EEG 001", {Vector3f(0.0f, 0.0f, 0.09f), 0.004f, std::nullopt}, Color{0, 200, 220}}});
+    // An electrode in head coordinates, which the view moves to MRI with its head to MRI transform
+    ok &= tree.addSensors("EEG", std::vector<BrainSceneTree::Sensor>{{"EEG 001", {Vector3f(0.0f, 0.0f, 0.09f), 0.004f, std::nullopt}, Color{0, 200, 220}}}, FIFFV_COORD_HEAD).has_value();
     view.setViewCount(2); // two panes, each with its own camera and render state
     const bool twoPanes = view.viewCount() == 2 && view.viewMode() == BrainSceneView::MultiView;
     view.setVisualizationEditTarget(1);

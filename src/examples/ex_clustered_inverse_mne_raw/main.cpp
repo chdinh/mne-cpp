@@ -95,7 +95,7 @@ bool writeSourceEstimateFigures(const SourceEstimate& stc, const SourceSpaces& s
     peakSample += firstSample;
     const double threshold = 0.5 * peak;
     const double peakTime = stc.times(peakSample);
-    const auto peakLocation = src.locate(peakSource);
+    const auto peakLocation = src.locate(SourceIndex(static_cast<int>(peakSource)));
     if (!peakLocation) {
         Log::warning("Cannot locate the peak source: {}", peakLocation.error().what());
         return false;

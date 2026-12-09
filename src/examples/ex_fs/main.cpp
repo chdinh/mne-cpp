@@ -134,7 +134,7 @@ void writeParcellationFigure(FreeSurferSurfaceSet& surfaces, FreeSurferAnnotatio
                 }
                 const std::vector<int>& vertices = painted->second;
                 for (const std::size_t at : {std::size_t{0}, vertices.size() / 2, vertices.size() - 1}) {
-                    placement.add("parcel").on_vertex(hemi, vertices[at]).with_name(table.getNames()[static_cast<std::size_t>(c)]);
+                    placement.add("parcel").on_vertex(hemi, VertexIndex(vertices[at])).with_name(table.getNames()[static_cast<std::size_t>(c)]);
                 }
             }
         }

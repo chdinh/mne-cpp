@@ -134,8 +134,8 @@ void write_dipole_fit_figure(DipoleFitData& fitData, DipoleGuessGrid& guesses, c
         coordinate.reserve(static_cast<std::size_t>(samples));
     }
     // Where the figure puts the fitted dipoles over time, next to the true one, in the head coordinates of the sphere model
-    viz::FigurePlacement placement(viz::FigurePlacement::Frame::Head);
-    placement.add("true_dipole").at(truePos.cast<double>());
+    viz::FigurePlacement placement(FIFFV_COORD_HEAD);
+    placement.add("true_dipole").at(Position(truePos, FIFFV_COORD_HEAD));
     for (int i = 0; i < samples; i += every) {
         const auto t = static_cast<float>(i / info.sfreq);
         const float amplitude = std::exp(-0.5f * std::pow((t - 0.1f) / 0.025f, 2.0f));
@@ -154,7 +154,7 @@ void write_dipole_fit_figure(DipoleFitData& fitData, DipoleGuessGrid& guesses, c
         moment.push_back(1e9 * dipole.Q.norm());
         trueAmplitude.push_back(1e9 * amplitude * tangential);
         goodness.push_back(100.0 * dipole.good);
-        placement.add("fit").at(dipole.rd.cast<double>()).at_time(t).with_value(dipole.good);
+        placement.add("fit").at(Position(dipole.rd, FIFFV_COORD_HEAD)).at_time(t).with_value(dipole.good);
     }
     if (times.size() < 2) {
         return;

@@ -190,7 +190,7 @@ int main(int argc, char* argv[])
     settings.setSamplingFrequency(256);
     settings.setFFTSize(256);
     settings.setWindowType("hanning");
-    settings.setNodePositions(MatrixX3f::Identity(2, 3));
+    settings.setNodePositions(PositionSet(MatrixX3f::Identity(2, 3), FIFFV_COORD_HEAD));
     settings.setConnectivityMethods({"COH"});
     std::vector<MatrixXd> trials;
     for (int trial = 0; trial < 8; ++trial) {

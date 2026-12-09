@@ -160,7 +160,7 @@ struct V1Panel
  * @param[in] caption   Caption of the figure.
  * @param[in] placement Where the figure puts the sources, written next to it.
  */
-void write_v1_figure(const FreeSurferSurface& white, const VectorXi& vertno, const std::vector<V1Panel>& panels, const std::pair<std::array<double, 2>, std::string>& colorbar,
+void write_v1_figure(const FreeSurferSurface& white, const std::vector<VertexIndex>& vertno, const std::vector<V1Panel>& panels, const std::pair<std::array<double, 2>, std::string>& colorbar,
                      const std::string& name, const std::string& caption, const viz::FigurePlacement& placement)
 {
     auto lh = std::make_shared<viz::BrainSurface>();
@@ -175,10 +175,10 @@ void write_v1_figure(const FreeSurferSurface& white, const VectorXi& vertno, con
     snapshot.set_background(viz::Color::white());
     // The close-up looks at the sources from a little in front of and above them, where the hemisphere continues
     Vector3f center = Vector3f::Zero();
-    for (const int vertex : vertno) {
-        center += white.rr().row(vertex).transpose();
+    for (const VertexIndex vertex : vertno) {
+        center += white.rr().row(vertex.value()).transpose();
     }
-    center = center / static_cast<float>(std::max<Index>(vertno.size(), 1)) + Vector3f(0.0f, 0.014f, 0.012f);
+    center = center / static_cast<float>(std::max<Index>(std::ssize(vertno), 1)) + Vector3f(0.0f, 0.014f, 0.012f);
 
     const viz::Font font{"", 0.0, 13.0};
     viz::Font bold = font;
@@ -205,8 +205,8 @@ void write_v1_figure(const FreeSurferSurface& white, const VectorXi& vertno, con
         std::vector<Vector3f> markers;
         markers.reserve(panel.sources.size());
         for (const int source : panel.sources) {
-            if (source >= 0 && source < vertno.size()) {
-                markers.push_back(white.rr().row(vertno(source)).transpose());
+            if (source >= 0 && source < std::ssize(vertno)) {
+                markers.push_back(white.rr().row(vertno[static_cast<std::size_t>(source)].value()).transpose());
             }
         }
         snapshot.set_surface("dig_sources", markers.empty() ? nullptr : viz::MeshFactory::createBatchedSpheres(markers, panel.closeUp ? 0.0018f : 0.0025f, panel.color, 2));
@@ -314,8 +314,8 @@ int main(int argc, char* argv[])
     // The LCMV power and the dipoles of the RAP-MUSIC family on the cortex around V1, next to the true sources
     const FreeSurferSurface white("sample", 0, "white", path_from_utf8(data + "/subjects"));
     const SourceSpaceHemisphere* v1Space = fwd.src.hemisphereAt(0);
-    if (viz::FigureWriter::enabled() && v1Space && v1Space->vertno.size() == lcmvPower.size() && white.rr().rows() == v1Space->np) {
-        const VectorXi& vertno = v1Space->vertno;
+    if (viz::FigureWriter::enabled() && v1Space && std::ssize(v1Space->vertno) == lcmvPower.size() && white.rr().rows() == v1Space->np) {
+        const std::vector<VertexIndex>& vertno = v1Space->vertno;
         const double high = lcmvPower.maxCoeff();
         const auto spread = viz::map_source_values(white, fwd.src, lcmvPower, viz::SurfaceSpread::nearest_within(0.005f, 3));
         if (!spread) {
@@ -327,8 +327,9 @@ int main(int argc, char* argv[])
         // Where the figures put the sources, for the check against the true ones: V1 sources at their white-surface vertices
         const auto placeSources = [&white, &vertno](viz::FigurePlacement& placement, const std::string& role, const std::vector<int>& sources) {
             for (const int source : sources) {
-                if (source >= 0 && source < vertno.size()) {
-                    placement.add(role).on_vertex(0, vertno(source)).at(white.rr().row(vertno(source)).transpose().cast<double>()).with_name(std::to_string(source));
+                if (source >= 0 && source < std::ssize(vertno)) {
+                    const VertexIndex vertex = vertno[static_cast<std::size_t>(source)];
+                    placement.add(role).on_vertex(0, vertex).at(Position(white.rr().row(vertex.value()).transpose(), FIFFV_COORD_MRI)).with_name(std::to_string(source));
                 }
             }
         };

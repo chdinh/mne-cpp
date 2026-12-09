@@ -238,9 +238,9 @@ void write_coil_figure(const Info& info, const MatrixXd& digitized, const HPIFit
                      {"x (mm)", "y (mm)"}, truth.block<1, 2>(c, 0).transpose(), half, zoom, metrics, font);
     }
     // Where the figure puts the fitted coils, in head coordinates
-    viz::FigurePlacement placement(viz::FigurePlacement::Frame::Head);
+    viz::FigurePlacement placement(FIFFV_COORD_HEAD);
     for (Index c = 0; c < coils; ++c) {
-        placement.add("fitted_coil").at(fitted.row(c).transpose() / 1000.0).with_name(std::format("coil {}", c + 1)).with_value(hpi.GoF(c));
+        placement.add("fitted_coil").at(Position((fitted.row(c).transpose() / 1000.0).cast<float>(), FIFFV_COORD_HEAD)).with_name(std::format("coil {}", c + 1)).with_value(hpi.GoF(c));
     }
     placement.save(viz::FigureWriter::save(canvas.take(), "hpi_coils",
                                            std::format("HPI coil positions fitted from 200 ms of data and moved into head coordinates with the fitted "

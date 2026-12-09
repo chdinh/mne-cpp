@@ -147,7 +147,7 @@ FigurePlacement nodePlacement(const ConnectivityNetwork& network, const FreeSurf
         return placement;
     }
     for (Eigen::Index k = 0; k < std::ssize(network.nodes()); ++k) {
-        const auto located = src->locate(k);
+        const auto located = src->locate(SourceIndex(static_cast<int>(k)));
         if (!located) {
             Log::warning("Cannot locate node {}: {}", k, located.error().what());
             continue;
@@ -155,7 +155,7 @@ FigurePlacement nodePlacement(const ConnectivityNetwork& network, const FreeSurf
         // The nodes lie on the inflated surfaces moved by their offset, as the hemispheres are drawn
         const Eigen::Vector3f position = network.nodes()[static_cast<std::size_t>(k)].position() + (*surfaces)[located->hemi].offset();
         const std::string& name = located->name;
-        placement.add("node").on_vertex(located->hemi, located->vertex).at(position.cast<double>()).with_name(name.substr(name.find(' ') + 1));
+        placement.add("node").on_vertex(located->hemi, located->vertex).at(Position(position, network.frame())).with_name(name.substr(name.find(' ') + 1));
     }
     return placement;
 }
@@ -398,7 +398,9 @@ int main(int argc, char* argv[])
         }
 
         // Generate network nodes
-        conSettings.setNodePositions(raw.info, picks);
+        if (const auto placed = conSettings.setNodePositions(raw.info, picks); !placed) {
+            Log::warning("The network nodes have no positions: {}", placed.error().what());
+        }
 
         // Transform to a more generic data matrix list, pick only channels of interest and remove EOG channel
         MatrixXd matData;

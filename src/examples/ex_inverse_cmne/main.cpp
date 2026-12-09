@@ -72,7 +72,7 @@ std::string describePeak(const SourceEstimate& stc, int from, int to)
 {
     Index source = 0, sample = 0;
     stc.data.middleCols(from, to - from).cwiseAbs().maxCoeff(&source, &sample);
-    return std::format("{} vertex {} at {} ms", source < stc.nVerticesLh ? "lh" : "rh", stc.vertices(source), std::lround(1000.0 * (stc.tmin + (from + sample) * stc.tstep)));
+    return std::format("{} vertex {} at {} ms", source < stc.nVerticesLh ? "lh" : "rh", stc.vertices[static_cast<std::size_t>(source)], std::lround(1000.0 * (stc.tmin + (from + sample) * stc.tstep)));
 }
 
 } // namespace
@@ -107,10 +107,8 @@ int main(int argc, char* argv[])
     const Forward fwd = Forward(path_from_utf8(data + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif"), {.force_fixed = true, .surf_ori = true}).pick_regions({auditory.begin(), auditory.end()});
     const Covariance noiseCov = read_cov(data + "/MEG/sample/sample_audvis-cov.fif").value().pick_channels(fwd.sol.row_names);
     const Evoked evoked = read_evoked(path_from_utf8(data + "/MEG/sample/sample_audvis-ave.fif"), 0, {{-0.2f, 0.0f}}).value().pick_channels(fwd.sol.row_names); // "Left Auditory"
-    const std::vector<VectorXi> vertno = fwd.src.get_vertno();
-    const int nLh = static_cast<int>(vertno[0].size());
-    VectorXi vertices(nLh + vertno[1].size());
-    vertices << vertno[0], vertno[1];
+    const int nLh = static_cast<int>(fwd.src[0].vertno.size());
+    const std::vector<VertexIndex> vertices = fwd.src.all_vertices();
 
     //! [inv_cmne_settings_usage]
     CMNESettings settings;

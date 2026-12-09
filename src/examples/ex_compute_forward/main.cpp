@@ -287,8 +287,8 @@ void write_dipole_field_figure(const Forward& fwd, const Info& info)
     }
     const bool left = source < lh->nuse;
     const SourceSpaceHemisphere& hemisphere = left ? *lh : *rh;
-    const int vertex = hemisphere.vertno(left ? source : source - lh->nuse);
-    Vector3f normal = hemisphere.nn.row(vertex).transpose();
+    const VertexIndex vertex = hemisphere.vertno[static_cast<std::size_t>(left ? source : source - lh->nuse)];
+    Vector3f normal = hemisphere.nn.row(vertex.value()).transpose();
     if (hemisphere.coord_frame == FIFFV_COORD_MRI && fwd.coord_frame == FIFFV_COORD_HEAD) {
         normal = fwd.mri_head_t.rot() * normal;
     }
@@ -307,8 +307,8 @@ void write_dipole_field_figure(const Forward& fwd, const Info& info)
     constexpr double kHeight = 420.0;
     viz::Canvas canvas(2.0 * kMap, kHeight, viz::Color::white());
     // Where the figure puts the dipole and the sensors, in head coordinates, with the extrema of each map
-    viz::FigurePlacement placement(viz::FigurePlacement::Frame::Head);
-    placement.add("dipole").on_vertex(left ? 0 : 1, vertex).at(position.cast<double>());
+    viz::FigurePlacement placement(FIFFV_COORD_HEAD);
+    placement.add("dipole").on_vertex(left ? 0 : 1, vertex).at(Position(position, fwd.coord_frame));
     const std::array<std::pair<const std::vector<Index>*, bool>, 2> panels{{{&magnetometers, true}, {&electrodes, false}}};
     for (std::size_t p = 0; p < panels.size(); ++p) {
         const bool meg = panels[p].second;

@@ -132,7 +132,7 @@ int main()
 
     MatrixX3f positions(3, 3);
     positions << 0.0f, 0.0f, 0.0f, 0.05f, 0.0f, 0.0f, 0.0f, 0.05f, 0.0f;
-    settings.setNodePositions(positions);
+    settings.setNodePositions(PositionSet(positions, FIFFV_COORD_HEAD)); // in m, in head coordinates
     //! [connectivity_data_setup]
 
     //! [connectivity_frequency_bins]

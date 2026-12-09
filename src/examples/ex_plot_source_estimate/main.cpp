@@ -96,7 +96,7 @@ bool writeSourceEstimateFigures(const SourceEstimate& stc, const SourceSpaces& s
     peakSample += firstSample;
     const double threshold = 0.5 * peak;
     const double peakTime = stc.times(peakSample);
-    const auto peakLocation = src.locate(peakSource);
+    const auto peakLocation = src.locate(SourceIndex(static_cast<int>(peakSource)));
     if (!peakLocation) {
         Log::warning("Cannot locate the peak source: {}", peakLocation.error().what());
         return false;
@@ -400,7 +400,9 @@ int main(int argc, char* argv[])
     // Read and show digitizer points
     DigPointSet t_Dig = read_dig_fif(appDir + "/../resources/data/MNE-sample-data/MEG/sample/sample_audvis-ave.fif").value();
 
-    pModel->addDigitizerData(t_Dig.points());
+    if (const auto added = pModel->addDigitizerData(t_Dig.points()); !added) {
+        Log::warning("{}", added.error().what());
+    }
 
     // Load sensor field data from evoked file for MEG/EEG field mapping
     pBrainView->loadSensorField(path_from_utf8(parser.value("ave")), to_int(parser.value("aveIdx")).value_or(0));

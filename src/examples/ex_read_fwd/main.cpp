@@ -97,14 +97,14 @@ void write_cluster_figure(const Forward& clustered, int total, FreeSurferAnnotat
         // Each cluster in its parcel's colour, every second and third one of a parcel lighter or darker
         std::vector<viz::Color> colors;
         colors.reserve(info.clusterVertnos.size());
-        std::map<int, int> perParcel;
+        std::map<LabelId, int> perParcel;
         // Each source of the hemisphere, a cluster, valued by its number from 1, the other hemisphere's 0
         VectorXd ids = VectorXd::Zero(clustered.nsource);
-        const Index first = h == 0 ? 0 : clustered.src[0].vertno.size();
+        const int first = h == 0 ? 0 : static_cast<int>(clustered.src[0].vertno.size());
         for (std::size_t c = 0; c < info.clusterVertnos.size() && c < info.clusterLabelIds.size(); ++c) {
             viz::Color color{160, 160, 160, 255};
             for (Index row = 0; row < labelIds.size(); ++row) {
-                if (labelIds(row) == info.clusterLabelIds[c]) {
+                if (LabelId(labelIds(row)) == info.clusterLabelIds[c]) {
                     color = viz::Color{static_cast<std::uint8_t>(rgba(row, 0)), static_cast<std::uint8_t>(rgba(row, 1)), static_cast<std::uint8_t>(rgba(row, 2)), 255};
                 }
             }
@@ -129,9 +129,9 @@ void write_cluster_figure(const Forward& clustered, int total, FreeSurferAnnotat
             return;
         }
         const VectorXf& cluster = *spread;
-        for (Index c = 0; c < static_cast<Index>(colors.size()); ++c) {
-            const auto located = clustered.src.locate(first + c);
-            const auto drawn = located ? clustered.src.locate(first + std::lround(cluster(located->vertex)) - 1) : located;
+        for (int c = 0; c < std::ssize(colors); ++c) {
+            const auto located = clustered.src.locate(SourceIndex(first + c));
+            const auto drawn = located ? clustered.src.locate(SourceIndex(first + static_cast<int>(std::lround(cluster(located->vertex.value()))) - 1)) : located;
             if (!located || !drawn) {
                 Log::warning("Cannot locate cluster {}: {}", c, located ? drawn.error().what() : located.error().what());
                 continue;

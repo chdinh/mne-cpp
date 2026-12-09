@@ -189,7 +189,7 @@ void write_slice_figure(const std::vector<float>& voxels, const std::array<int, 
     if (frame == "surface RAS") {
         // Where the figure puts the cursor: its position in surface RAS, the MRI coordinates of the subject, and its voxel
         viz::FigurePlacement placement;
-        placement.add("cursor").at(ras.cast<double>()).in_voxel(cursorVoxel.x(), cursorVoxel.y(), cursorVoxel.z());
+        placement.add("cursor").at(Position(ras, FIFFV_COORD_MRI)).in_voxel(cursorVoxel.x(), cursorVoxel.y(), cursorVoxel.z());
         placement.save(figure);
     }
 }

@@ -72,7 +72,7 @@ namespace
  * @param[in] caption     Caption of the figure.
  * @param[in] placement   Where the figure puts the sensors; the extrema of the field are added and it is written next to the figure.
  */
-void writeFieldFigure(const BEMSurface& head, const VectorXf& values, const VectorXi& projected, const std::string& caption, FigurePlacement placement)
+void writeFieldFigure(const BEMSurface& head, const VectorXf& values, const std::vector<VertexIndex>& projected, const std::string& caption, FigurePlacement placement)
 {
     if (values.size() == 0) {
         return;
@@ -81,8 +81,8 @@ void writeFieldFigure(const BEMSurface& head, const VectorXf& values, const Vect
     Index smallest = 0;
     values.maxCoeff(&largest);
     values.minCoeff(&smallest);
-    placement.add("field_max").at(head.rr.row(largest).transpose().cast<double>()).with_value(values(largest));
-    placement.add("field_min").at(head.rr.row(smallest).transpose().cast<double>()).with_value(values(smallest));
+    placement.add("field_max").at(Position(head.rr.row(largest).transpose(), head.coord_frame)).with_value(values(largest));
+    placement.add("field_min").at(Position(head.rr.row(smallest).transpose(), head.coord_frame)).with_value(values(smallest));
     // The colour range is the 95th percentile of the magnitudes, so the values next to the sensors saturate
     std::vector<float> magnitudes(values.data(), values.data() + values.size());
     std::ranges::transform(magnitudes, magnitudes.begin(), [](float v) { return std::abs(v); });
@@ -99,8 +99,9 @@ void writeFieldFigure(const BEMSurface& head, const VectorXf& values, const Vect
     scalp->setTissueType(BrainSurface::TissueSkin);
     scalp->applySourceEstimateColors(colors);
     std::vector<Eigen::Vector3f> markers;
-    markers.reserve(static_cast<std::size_t>(projected.size()));
-    for (const int vertex : projected) {
+    markers.reserve(projected.size());
+    for (const VertexIndex projectedVertex : projected) {
+        const int vertex = projectedVertex.value();
         if (vertex >= 0 && vertex < head.rr.rows()) {
             markers.emplace_back(head.rr.row(vertex).transpose());
         }
@@ -207,7 +208,7 @@ int main(int argc, char* argv[])
         Log::critical("The sensors cannot be placed on the head surface: {}", sensorPositions.error().what());
         return 1;
     }
-    const MatrixX3f& megSensors = *sensorPositions;
+    const MatrixX3f& megSensors = sensorPositions->rr();
 
     //acquire surface data
     BEMSurfaceSet t_sensorSurfaceVV(path_from_utf8(appDir + "/../resources/data/MNE-sample-data/subjects/sample/bem/sample-5120-5120-5120-bem.fif"));
@@ -217,7 +218,13 @@ int main(int argc, char* argv[])
     };
     //projecting with MEG
     std::int64_t startTimeProjecting = nowMs();
-    VectorXi mappedSubSet = GeometryInfo::projectSensors(t_sensorSurfaceVV[0].rr, megSensors);
+    // The sensors and the head surface are both in MRI coordinates; sensors of another frame are refused
+    auto projected = GeometryInfo::projectSensors(PositionSet(t_sensorSurfaceVV[0].rr, t_sensorSurfaceVV[0].coord_frame), *sensorPositions);
+    if (!projected) {
+        Log::critical("The sensors cannot be placed on the head surface: {}", projected.error().what());
+        return 1;
+    }
+    std::vector<VertexIndex> mappedSubSet = std::move(*projected);
     std::cout << "Projecting duration: " << nowMs() - startTimeProjecting << " ms " << std::endl;
 
     //SCDC with cancel distance 0.03
@@ -265,10 +272,10 @@ int main(int argc, char* argv[])
         }
         const VectorXf field = MeshInterpolation::interpolateSignal(*interpolationMatrix, measured);
         // Where the figure puts the sensors: the magnetometers in MRI coordinates, as drawn on the head surface
-        FigurePlacement placement(FigurePlacement::Frame::Mri);
+        FigurePlacement placement(FIFFV_COORD_MRI);
         placement.set_time(evoked.times(peak));
         for (Index i = 0; i < megSensors.rows(); ++i) {
-            placement.add("sensor").at(megSensors.row(i).transpose().cast<double>()).at_channel(evoked.info.chs[static_cast<std::size_t>(magnetometers[static_cast<std::size_t>(i)])].ch_name);
+            placement.add("sensor").at(sensorPositions->at(i)).at_channel(evoked.info.chs[static_cast<std::size_t>(magnetometers[static_cast<std::size_t>(i)])].ch_name);
         }
         if (field.size() == t_sensorSurfaceVV[0].rr.rows()) {
             writeFieldFigure(t_sensorSurfaceVV[0], field, mappedSubSet,

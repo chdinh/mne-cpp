@@ -104,8 +104,8 @@ bool writeSourceSpaceFigure(FreeSurferSurfaceSet& surfaces, FreeSurferAnnotation
         const Eigen::VectorXi& labelIds = annotation->second.getLabelIds();
         const SourceSpace& space = sourceSpace[hemi];
         std::map<int, std::vector<Eigen::Vector3f>> byParcel;
-        for (Eigen::Index i = 0; i < space.vertno.size(); ++i) {
-            const int vertex = space.vertno(i);
+        for (const VertexIndex vertexIndex : space.vertno) {
+            const int vertex = vertexIndex.value();
             if (vertex < 0 || vertex >= space.rr.rows()) {
                 continue;
             }
@@ -113,7 +113,7 @@ bool writeSourceSpaceFigure(FreeSurferSurfaceSet& surfaces, FreeSurferAnnotation
             byParcel[colors.contains(label) ? label : -1].emplace_back(space.rr.row(vertex).transpose());
             ++sources;
             if (names.contains(label)) {
-                placement.add("source").on_vertex(hemi, vertex).at(space.rr.row(vertex).transpose().cast<double>()).with_name(names.at(label));
+                placement.add("source").on_vertex(hemi, vertexIndex).at(Position(space.rr.row(vertex).transpose(), space.coord_frame)).with_name(names.at(label));
             }
         }
         for (const auto& [label, positions] : byParcel) {

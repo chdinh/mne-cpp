@@ -148,7 +148,7 @@ FigurePlacement nodePlacement(const ConnectivityNetwork& network, const FreeSurf
         return placement;
     }
     for (Eigen::Index k = 0; k < std::ssize(network.nodes()); ++k) {
-        const auto located = src->locate(k);
+        const auto located = src->locate(SourceIndex(static_cast<int>(k)));
         if (!located) {
             Log::warning("Cannot locate node {}: {}", k, located.error().what());
             continue;
@@ -156,7 +156,7 @@ FigurePlacement nodePlacement(const ConnectivityNetwork& network, const FreeSurf
         // The nodes lie on the inflated surfaces moved by their offset, as the hemispheres are drawn
         const Eigen::Vector3f position = network.nodes()[static_cast<std::size_t>(k)].position() + (*surfaces)[located->hemi].offset();
         const std::string& name = located->name;
-        placement.add("node").on_vertex(located->hemi, located->vertex).at(position.cast<double>()).with_name(name.substr(name.find(' ') + 1));
+        placement.add("node").on_vertex(located->hemi, located->vertex).at(Position(position, network.frame())).with_name(name.substr(name.find(' ') + 1));
     }
     return placement;
 }
@@ -400,7 +400,9 @@ int main(int argc, char* argv[])
         }
 
         // Generate network nodes
-        pConnectivitySettingsManager->m_settings.setNodePositions(raw.info, picks);
+        if (const auto placed = pConnectivitySettingsManager->m_settings.setNodePositions(raw.info, picks); !placed) {
+            Log::warning("The network nodes have no positions: {}", placed.error().what());
+        }
     } else {
         //Create source level data
         t_Fwd = Forward(path_from_utf8(sFwd), {.surf_ori = true});
@@ -465,11 +467,11 @@ int main(int argc, char* argv[])
         tAnnotSet.toLabels(tSurfSetInflated, lLabels, qListLabelRGBAs, lWantedLabels);
 
         //Get active source indices based on picked labels
-        vDataIndices = sourceEstimateEvoked.indices_by_label(lLabels, bDoClust);
+        vDataIndices = index_values<VectorXi>(sourceEstimateEvoked.indices_by_label(lLabels));
 
         //Generate node vertices based on picked labels
         MatrixX3f matNodePositions = t_clusteredFwd.getSourcePositionsByLabel(lLabels, tSurfSetInflated);
-        pConnectivitySettingsManager->m_settings.setNodePositions(matNodePositions);*/
+        pConnectivitySettingsManager->m_settings.setNodePositions(PositionSet(matNodePositions, FIFFV_COORD_MRI));*/
         pConnectivitySettingsManager->m_settings.setNodePositions(t_clusteredFwd, tSurfSetInflated);
     }
 
