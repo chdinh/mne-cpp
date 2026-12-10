@@ -199,6 +199,25 @@ public:
      */
     Image render(int width, int height, double scale = 1.0);
 
+    //=========================================================================================================
+    /**
+     * Composes the frame render() draws, for another GPUFrame renderer (QRhi, SDL GPU): the camera of the view
+     * for the size of the target, with the target's clip-space correction applied to the projection.
+     *
+     * @param[in] target   Size, pixel ratio and clip-space correction of the renderer's target.
+     *
+     * @return The frame, referring to resources(); valid until the next frame() or render().
+     *
+     * @since 3.0.0
+     */
+    GPUFrame frame(const GPUFrameTarget& target);
+
+    /** @return The resources the frames of frame() and render() refer to. @since 3.0.0 */
+    const GPUResources& resources() const
+    {
+        return m_composer.resources();
+    }
+
 private:
     SurfaceMap m_surfaces;
     BrainScene m_scene;

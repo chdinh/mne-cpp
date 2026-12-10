@@ -197,6 +197,29 @@ Renders the scene.
 
 ---
 
+### frame(target)
+
+Composes the frame `render()` draws, for another [`GPUFrame`](/docs/api/viz/gpu-frame) renderer (QRhi, SDL GPU): the camera of the view for the size of the target, with the target's clip-space correction applied to the projection.
+
+**Parameters:**
+
+- **target** : *const [GPUFrameTarget](/docs/api/viz/gpu-frame-target) &*
+  Size, pixel ratio and clip-space correction of the renderer's target.
+
+**Returns:**
+
+- *[GPUFrame](/docs/api/viz/gpu-frame)* — The frame, referring to `resources()`; valid until the next `frame()` or `render()`.
+
+---
+
+### resources()
+
+**Returns:**
+
+- *const [GPUResources](/docs/api/viz/gpu-resources) &* — The resources the frames of `frame()` and `render()` refer to.
+
+---
+
 ## Example
 
 - Start here: [ex_viz_figures](../../examples/viz/ex_viz_figures.mdx) — Figures of viz without a GUI toolkit: draw a figure on a Canvas, plot a line chart, and write both as SVG and PNG without Qt.

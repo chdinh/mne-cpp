@@ -54,6 +54,8 @@ add_subdirectory(test_viz_brain_scene_view)
 add_subdirectory(test_multimodal_scene)
 # Values on cortical vertices drawn where the vertices project, and the anatomical directions of the view presets
 add_subdirectory(test_viz_brain_placement)
+# The same placement on every renderer: software, SDL GPU on every driver and QRhi
+add_subdirectory(test_viz_brain_placement_renderers)
 # Values of sources, clustered or not, and sensor positions placed on the surfaces of the subject
 add_subdirectory(test_viz_source_surface_mapping)
 # Vertex, source and label indices that cannot be mixed up, and positions that carry their coordinate frame (T19.2)
