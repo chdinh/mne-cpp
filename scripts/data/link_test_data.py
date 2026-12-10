@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026 MNE-CPP Authors
+#   Christoph Dinh <christoph.dinh@mne-cpp.org>
+#
+# @since    3.0.0
+# @date     December, 2026
+#
 """Link resources/data/mne-cpp-test-data to a local clone and keep git from replacing it.
 
 The test data is a submodule. A developer who already has a clone can link it instead of
