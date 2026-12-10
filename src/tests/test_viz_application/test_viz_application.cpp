@@ -349,8 +349,16 @@ struct CounterApplication
     /** Two views in tiles side by side. */
     void setup(ApplicationFrame& frame)
     {
-        frame.add_view(WorkbenchTile{.id = "a", .title = "First", .client = &view_a});
-        frame.add_view(WorkbenchTile{.id = "b", .title = "Second", .client = &view_b}, "a", DockSide::Right);
+        WorkbenchTile a;
+        a.id = "a";
+        a.title = "First";
+        a.client = &view_a;
+        frame.add_view(a);
+        WorkbenchTile b;
+        b.id = "b";
+        b.title = "Second";
+        b.client = &view_b;
+        frame.add_view(b, "a", DockSide::Right);
     }
 
     TileWorkspace view_a;
@@ -686,7 +694,8 @@ void test_application(const std::filesystem::path& dir)
     CHECK(application.run("example.set", JSONObject{{"value", 13}}).error().message == "13 is not allowed");
     CHECK(application.session().dirty());
     const auto enabled = [&](const char* id) {
-        for (const JSONValue& e : application.registry().to_json()["commands"].to_array()) {
+        const JSONObject registry = application.registry().to_json();
+        for (const JSONValue& e : registry["commands"].to_array()) {
             if (e["id"].to_string() == id) {
                 return e["enabled"].to_bool();
             }

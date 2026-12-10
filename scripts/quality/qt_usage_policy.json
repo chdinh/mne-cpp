@@ -567,10 +567,7 @@
         }
       },
       "mne_scan": {
-        "tokens": 0,
-        "non_ui_tokens": 0,
-        "non_ui_files": 0,
-        "modules": []
+        "qt_free": true
       }
     }
   },
