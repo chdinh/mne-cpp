@@ -74,6 +74,10 @@ add_subdirectory(test_viz_application)
 add_subdirectory(test_analyze_core)
 add_subdirectory(test_analyze_headless)
 add_subdirectory(test_analyze_window)
+# MNE Browse 3.0 (TASK 21): its core against MNE-Python, headless over the control channel, its window
+add_subdirectory(test_browse_core)
+add_subdirectory(test_browse_headless)
+add_subdirectory(test_browse_window)
 
 # The tests below are QtTest programs. Without Qt, the Qt-free examples registered as tests in
 # src/examples and test_tool_smoke cover the libraries and the tools.

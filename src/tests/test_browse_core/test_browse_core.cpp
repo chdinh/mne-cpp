@@ -1,0 +1,568 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     test_browse_core.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The Qt-free core of MNE Browse and its browse.* commands, in process without a window: the processing
+ *           against closed forms, the files it writes and reads, undo and redo of every edit, the session document,
+ *           and on the MNE sample data the events, filter, projectors, averages and covariances against MNE-Python
+ *           (data/browse_oracle.json).
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include <browse_commands.h>
+#include <browse_processing.h>
+#include <browse_session.h>
+
+#include <mne/base/json.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/engine/command_registry.h>
+#include <mne/viz/app/application.h>
+
+//=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <numbers>
+#include <string>
+#include <vector>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+int g_failures = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): counted by CHECK
+
+#define CHECK(condition)                                                                       \
+    do {                                                                                       \
+        if (!(condition)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #condition); \
+            ++g_failures;                                                                      \
+        }                                                                                      \
+    } while (false)
+
+std::filesystem::path data(const std::string& relative)
+{
+    return resource_path("data") / path_from_utf8(relative);
+}
+
+JSONDocument read_json(const std::filesystem::path& path)
+{
+    std::ifstream in(path);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return JSONDocument::from_json(text);
+}
+
+std::string read_text(const std::filesystem::path& path)
+{
+    std::ifstream in(path);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+/** @return The result of the command, or null after printing the error and counting a failure. */
+JSONValue run(viz::Application& application, std::string_view id, const JSONObject& params = {})
+{
+    const CommandOutcome outcome = application.run(id, params);
+    if (!outcome) {
+        std::fprintf(stderr, "%.*s: %s (%s)\n", static_cast<int>(id.size()), id.data(), outcome.error().message.c_str(), outcome.error().code.c_str());
+        ++g_failures;
+        return JSONValue();
+    }
+    return *outcome;
+}
+
+/** @return Whether the command fails. */
+bool fails(viz::Application& application, std::string_view id, const JSONObject& params = {})
+{
+    return !application.run(id, params).has_value();
+}
+
+/** @return The largest absolute difference of @p got and @p want relative to the largest absolute value of @p want. */
+double relative_difference(const Eigen::MatrixXd& got, const Eigen::MatrixXd& want)
+{
+    if (got.rows() != want.rows() || got.cols() != want.cols()) {
+        return 1e300;
+    }
+    return (got - want).cwiseAbs().maxCoeff() / std::max(want.cwiseAbs().maxCoeff(), 1e-300);
+}
+
+Eigen::MatrixXd matrix_of(const JSONValue& rows)
+{
+    const JSONArray array = rows.to_array(JSONArray());
+    if (array.size() == 0) {
+        return {};
+    }
+    const JSONArray first = array.at(0).to_array(JSONArray());
+    Eigen::MatrixXd matrix(static_cast<Eigen::Index>(array.size()), static_cast<Eigen::Index>(first.size()));
+    for (std::size_t i = 0; i < array.size(); ++i) {
+        const JSONArray row = array.at(i).to_array(JSONArray());
+        for (std::size_t j = 0; j < row.size() && static_cast<Eigen::Index>(j) < matrix.cols(); ++j) {
+            matrix(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j)) = row.at(j).to_double();
+        }
+    }
+    return matrix;
+}
+
+Eigen::RowVectorXd vector_of(const JSONValue& values)
+{
+    const JSONArray array = values.to_array(JSONArray());
+    Eigen::RowVectorXd vector(static_cast<Eigen::Index>(array.size()));
+    for (std::size_t i = 0; i < array.size(); ++i) {
+        vector(static_cast<Eigen::Index>(i)) = array.at(i).to_double();
+    }
+    return vector;
+}
+
+void report(const std::string& name, double difference, double tolerance)
+{
+    std::printf("%-60s relative max |diff| %.2e (tolerance %.0e)\n", name.c_str(), difference, tolerance);
+    CHECK(difference <= tolerance);
+}
+
+//=============================================================================================================
+// Closed forms of the processing
+//=============================================================================================================
+
+void test_processing()
+{
+    // A 10 Hz sine passes a 1-40 Hz band-pass, a 60 Hz sine is removed by the notch, a constant by the high-pass
+    const double sfreq = 1000.0;
+    const int n = 20000;
+    Eigen::MatrixXd data(3, n);
+    for (int k = 0; k < n; ++k) {
+        const double t = k / sfreq;
+        data(0, k) = std::sin(2.0 * std::numbers::pi * 10.0 * t);
+        data(1, k) = std::sin(2.0 * std::numbers::pi * 60.0 * t);
+        data(2, k) = 1.0;
+    }
+    BrowseFilter filter{.highpass = 1.0, .lowpass = 40.0, .notch = {60.0}, .active = true};
+    CHECK(browse_filter_problem(sfreq, filter).empty());
+    const Eigen::MatrixXd filtered = browse_filter(data, sfreq, filter);
+    const Eigen::Index mid = n / 4;
+    const Eigen::Index len = n / 2;
+    CHECK((filtered.row(0).segment(mid, len) - data.row(0).segment(mid, len)).cwiseAbs().maxCoeff() < 0.01);
+    CHECK(filtered.row(1).segment(mid, len).cwiseAbs().maxCoeff() < 0.01);
+    CHECK(filtered.row(2).segment(mid, len).cwiseAbs().maxCoeff() < 0.01);
+    const Eigen::RowVectorXd kernel = browse_filter_kernel(sfreq, filter);
+    CHECK(kernel.size() % 2 == 1 && kernel.size() > 1000);
+    CHECK((kernel - kernel.reverse()).cwiseAbs().maxCoeff() < 1e-15); // zero phase
+
+    // What cannot be realised
+    CHECK(!browse_filter_problem(sfreq, BrowseFilter{.highpass = 40.0, .lowpass = 10.0}).empty());
+    CHECK(!browse_filter_problem(sfreq, BrowseFilter{.lowpass = 600.0}).empty());
+    CHECK(!browse_filter_problem(sfreq, BrowseFilter{.notch = {700.0}}).empty());
+    CHECK(browse_filter_problem(sfreq, BrowseFilter{}).empty());
+    const Eigen::MatrixXd unchanged = browse_filter(data, sfreq, BrowseFilter{});
+    CHECK(unchanged == data);
+
+    // Fixed-length events as mne.make_fixed_length_events: start, step and the last full segment
+    const Eigen::MatrixXi events = browse_fixed_length_events(100, 1099, 100.0, 7, 0.0, std::nullopt, 2.0);
+    CHECK(events.rows() == 5 && events.cols() == 3);
+    CHECK(events(0, 0) == 100 && events(4, 0) == 900 && events(2, 2) == 7);
+    const Eigen::MatrixXi stopped = browse_fixed_length_events(100, 1099, 100.0, 1, 1.0, 5.0, 1.0);
+    CHECK(stopped.rows() == 4 && stopped(0, 0) == 200);
+}
+
+//=============================================================================================================
+// The commands on the short sample recording
+//=============================================================================================================
+
+void test_commands(const std::filesystem::path& dir)
+{
+    const std::filesystem::path raw = data("mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif");
+    viz::Application application(browse_application_description(), dir / "settings");
+    BrowseSession session;
+    BrowseCommands commands(application, session);
+    std::string stepped;
+    commands.set_step_listener([&](const std::string& step) { stepped = step; });
+    std::vector<BrowseSession::Change> changes;
+    const int listener = session.add_listener([&](BrowseSession::Change change) { changes.push_back(change); });
+
+    // The registry: browse.* commands with their schemas
+    CHECK(application.registry().list("browse.").size() >= 50);
+    CHECK(browse_steps().size() >= 5);
+    CHECK(browse_application_description().title == "MNE Browse");
+
+    // Without a recording the data commands fail and say why
+    CHECK(fails(application, "browse.info") == false);
+    CHECK(!run(application, "browse.info")["open"].to_bool(true));
+    CHECK(fails(application, "browse.events.find"));
+    CHECK(fails(application, "browse.average"));
+    CHECK(fails(application, "browse.open", JSONObject{{"file", utf8_from_path(dir / "missing_raw.fif")}}));
+
+    // Open
+    const JSONValue info = run(application, "browse.open", JSONObject{{"file", utf8_from_path(raw)}});
+    CHECK(info["channels"].to_integer() == 376 && info["first_sample"].to_integer() == 12900);
+    CHECK(info["events"]["count"].to_integer() == 25); // sample_audvis_trunc_raw-eve.fif is not there: found in STI 014
+    CHECK(session.is_open() && std::ranges::find(changes, BrowseSession::Change::Recording) != changes.end());
+    CHECK(session.selections().size() > 10 && !session.layout().empty());
+    for (const auto& selection : session.selections()) {
+        CHECK(selection.first == std::string(trimmed(selection.first)));
+    }
+
+    // View, scroll, pages, selection, scales, display
+    CHECK(run(application, "browse.view", JSONObject{{"start", 2.0}, {"duration", 5.0}})["start"].to_double() == 2.0);
+    CHECK(run(application, "browse.scroll", JSONObject{{"pages", 1}})["start"].to_double() == 7.0);
+    CHECK(!run(application, "browse.page.next").is_null() && session.view().start == 12.0);
+    CHECK(!run(application, "browse.page.previous").is_null() && session.view().start == 7.0);
+    CHECK(run(application, "browse.scroll", JSONObject{{"seconds", 1000.0}})["start"].to_double() == 20.002830757373932 - 5.0 ||
+          session.view().start + session.view().duration <= session.samples() / session.sfreq() + 1e-9);
+    CHECK(run(application, "browse.selection", JSONObject{{"name", "Left-temporal"}})["channels"].to_integer() > 10);
+    CHECK(fails(application, "browse.selection", JSONObject{{"name", "Nowhere"}}));
+    CHECK(run(application, "browse.scales", JSONObject{{"grad", 200.0}})["grad"].to_double() == 200.0);
+    CHECK(run(application, "browse.display", JSONObject{{"butterfly", true}, {"hide_bads", true}})["butterfly"].to_bool());
+    CHECK(session.view().butterfly && session.view().hide_bads);
+    run(application, "browse.display", JSONObject{{"butterfly", false}, {"hide_bads", false}});
+    CHECK(!session.view().butterfly && !session.view().hide_bads);
+    CHECK(run(application, "browse.step", JSONObject{{"step", "average"}})["step"].to_std_string() == "average");
+    CHECK(stepped == "average" && commands.step() == "average");
+    CHECK(fails(application, "browse.step", JSONObject{{"step", "nowhere"}}));
+
+    // Data as the traces show it
+    const JSONValue shown = run(application, "browse.data", JSONObject{{"start", 1.0}, {"duration", 0.1}, {"channels", JSONArray{"MEG 0111", "EEG 001"}}});
+    CHECK(shown["channels"].to_array(JSONArray()).size() == 2 && shown["first_sample"].to_integer() == 12900 + 300);
+    const Eigen::MatrixXd traces = matrix_of(shown["data"]);
+    const Eigen::MatrixXd segment = session.segment(13200, 13200 + static_cast<int>(traces.cols()) - 1);
+    const int megRow = session.info().channelIndex("MEG 0111");
+    CHECK(traces.cols() > 20 && std::abs(traces(0, 0) - segment(megRow, 0)) < 1e-25);
+    CHECK(fails(application, "browse.data", JSONObject{{"start", 1.0}, {"duration", 0.1}, {"channels", JSONArray{"NOPE"}}}));
+
+    // Bad channels: mark, undo, redo, replace, the text file of mne_browse_raw
+    CHECK(session.bads() == StringList({"MEG 2443", "EEG 053"}));
+    run(application, "browse.bads.set", JSONObject{{"channel", "MEG 0113"}, {"bad", true}});
+    CHECK(session.bads().size() == 3);
+    run(application, "edit.undo");
+    CHECK(session.bads().size() == 2);
+    run(application, "edit.redo");
+    CHECK(session.bads().size() == 3);
+    CHECK(fails(application, "browse.bads.set", JSONObject{{"channel", "NOPE"}, {"bad", true}}));
+    const std::filesystem::path badsFile = dir / "bads.txt";
+    run(application, "browse.bads.save", JSONObject{{"file", utf8_from_path(badsFile)}});
+    CHECK(read_text(badsFile) == "MEG 2443\nEEG 053\nMEG 0113\n");
+    run(application, "browse.bads.replace", JSONObject{{"channels", JSONArray{"EEG 001"}}});
+    CHECK(session.bads() == StringList({"EEG 001"}));
+    run(application, "browse.bads.load", JSONObject{{"file", utf8_from_path(badsFile)}});
+    CHECK(session.bads().size() == 3);
+    run(application, "edit.undo");
+    CHECK(session.bads() == StringList({"EEG 001"}));
+    run(application, "edit.undo");
+    CHECK(session.bads().size() == 3);
+
+    // Bad channels into the file itself (a copy), as mne_browse_raw's "Apply bad channels"
+    const std::filesystem::path copy = dir / "copy_raw.fif";
+    std::filesystem::copy_file(raw, copy);
+    run(application, "browse.open", JSONObject{{"file", utf8_from_path(copy)}});
+    run(application, "browse.bads.set", JSONObject{{"channel", "EEG 001"}, {"bad", true}});
+    run(application, "browse.bads.apply");
+    {
+        BrowseSession reread;
+        CHECK(reread.open(copy).has_value());
+        CHECK(reread.bads() == StringList({"MEG 2443", "EEG 053", "EEG 001"}));
+        CHECK(reread.data().isApprox(session.data()));
+    }
+    run(application, "browse.open", JSONObject{{"file", utf8_from_path(raw)}});
+
+    // Filter: set, toggle, response, undo, what cannot be realised
+    run(application, "browse.filter", JSONObject{{"highpass", 1.0}, {"lowpass", 40.0}, {"notch", JSONArray{60.0}}, {"active", true}});
+    CHECK(session.filter().active && session.filter().notch.size() == 1);
+    const JSONValue response = run(application, "browse.filter.response");
+    CHECK(response["taps"].to_integer() > 100 && std::abs(response["gain_db"]["40"].to_double()) < 0.1);
+    run(application, "browse.filter.toggle");
+    CHECK(!session.filter().active);
+    run(application, "edit.undo");
+    CHECK(session.filter().active);
+    CHECK(fails(application, "browse.filter", JSONObject{{"highpass", 40.0}, {"lowpass", 10.0}}));
+    run(application, "browse.filter", JSONObject{{"active", false}});
+    CHECK(!session.filter().active && session.filter().highpass == 1.0);
+
+    // Events: find, list, add, edit, jump, remove, save and load -eve.fif and .eve
+    CHECK(run(application, "browse.events.list", JSONObject{{"limit", 2}})["events"].to_array(JSONArray()).size() == 2);
+    run(application, "browse.events.add", JSONObject{{"time", 3.0}, {"id", 7}});
+    CHECK(session.events().rows() == 26);
+    CHECK(run(application, "browse.events.list", JSONObject{{"id", 7}})["count"].to_integer() == 1);
+    run(application, "browse.events.edit", JSONObject{{"index", 0}, {"id", 9}});
+    CHECK(session.events()(0, 2) == 9);
+    run(application, "edit.undo");
+    CHECK(session.events()(0, 2) != 9);
+    const JSONValue jumped = run(application, "browse.events.jump", JSONObject{{"direction", "next"}, {"id", 1}});
+    CHECK(jumped["sample"].to_integer() > 0);
+    const std::filesystem::path eveFif = dir / "browse-eve.fif";
+    const std::filesystem::path eveText = dir / "browse.eve";
+    run(application, "browse.events.save", JSONObject{{"file", utf8_from_path(eveFif)}});
+    run(application, "browse.events.save", JSONObject{{"file", utf8_from_path(eveText)}});
+    const Eigen::MatrixXi saved = session.events();
+    run(application, "browse.events.remove", JSONObject{{"index", 0}});
+    CHECK(session.events().rows() == 25);
+    run(application, "browse.events.load", JSONObject{{"file", utf8_from_path(eveFif)}});
+    CHECK(session.events() == saved);
+    run(application, "browse.events.remove", JSONObject{{"index", 0}});
+    run(application, "browse.events.load", JSONObject{{"file", utf8_from_path(eveText)}});
+    CHECK(session.events() == saved);
+    CHECK(fails(application, "browse.events.remove", JSONObject{{"index", 1000}}));
+    run(application, "browse.events.find", JSONObject{{"stim_channel", "STI 014"}});
+    CHECK(session.events().rows() == 25);
+
+    // Annotations: add, list, remove, save and load
+    run(application, "browse.annotations.add", JSONObject{{"onset", 1.0}, {"duration", 0.5}, {"description", "BAD_test"}});
+    CHECK(session.annotations().size() == 1 && session.bad_spans().size() == 1);
+    CHECK(run(application, "browse.annotations.list")["count"].to_integer() == 1);
+    const std::filesystem::path annotationFile = dir / "browse-annot.fif";
+    run(application, "browse.annotations.save", JSONObject{{"file", utf8_from_path(annotationFile)}});
+    run(application, "browse.annotations.remove", JSONObject{{"index", 0}});
+    CHECK(session.annotations().size() == 0);
+    run(application, "browse.annotations.load", JSONObject{{"file", utf8_from_path(annotationFile)}});
+    CHECK(session.annotations().size() == 1 && session.bad_spans().at(0).description == "BAD_test");
+
+    // Projectors: toggle, all, average EEG reference, save, load, remove, compute
+    CHECK(session.projectors().size() == 4 && session.projectors().at(3).desc == "Average EEG reference");
+    run(application, "browse.proj.toggle", JSONObject{{"index", 0}, {"on", false}});
+    CHECK(!session.projectors().at(0).active);
+    run(application, "edit.undo");
+    CHECK(session.projectors().at(0).active);
+    run(application, "browse.proj.all", JSONObject{{"on", false}});
+    CHECK(session.projector().size() == 0 || session.projector().isIdentity());
+    run(application, "browse.proj.all", JSONObject{{"on", true}});
+    run(application, "browse.proj.remove", JSONObject{{"index", 3}});
+    CHECK(session.projectors().size() == 3);
+    run(application, "browse.proj.eeg_reference");
+    CHECK(session.projectors().size() == 4);
+    const std::filesystem::path projFile = dir / "browse-proj.fif";
+    run(application, "browse.proj.save", JSONObject{{"file", utf8_from_path(projFile)}});
+    run(application, "browse.proj.remove", JSONObject{{"index", 3}});
+    CHECK(session.projectors().size() == 3);
+    run(application, "browse.proj.load", JSONObject{{"file", utf8_from_path(projFile)}, {"keep", false}});
+    CHECK(session.projectors().size() == 4);
+    run(application, "edit.undo");
+    CHECK(session.projectors().size() == 3);
+    const JSONValue computed = run(application, "browse.proj.compute", JSONObject{{"duration", 1.0}, {"n_grad", 1}, {"n_mag", 1}, {"n_eeg", 1}});
+    CHECK(session.projectors().size() == 6 && session.projectors().at(3).desc.starts_with("planar-Raw-"));
+    CHECK(run(application, "browse.proj.list")["projectors"].to_array(JSONArray()).size() == 6);
+    run(application, "edit.undo");
+    CHECK(session.projectors().size() == 3);
+    (void)computed;
+
+    // Averages: parameters, conditions, show, save and load -ave.fif
+    run(application, "browse.average.parameters", JSONObject{{"tmin", -0.1}, {"tmax", 0.3}, {"reject_grad", 4000.0}, {"reject_mag", 4000.0}, {"reject_eog", 150.0}});
+    CHECK(session.epoch_parameters().tmin == -0.1 && std::abs(session.epoch_parameters().reject.at("mag") - 4e-12) < 1e-24);
+    const JSONValue averaged = run(application, "browse.average", JSONObject{{"conditions", JSONArray{JSONObject{{"name", "auditory/left"}, {"id", 1}}, JSONObject{{"name", "visual/left"}, {"id", 3}}}}});
+    const JSONArray averages = averaged["averages"].to_array(JSONArray());
+    CHECK(averages.size() == 2 && averages.at(0)["nave"].to_integer() > 0);
+    CHECK(averaged["parameters"]["reject"]["mag"].to_double() == 4000.0);
+    CHECK(run(application, "browse.average.show", JSONObject{{"type", "mag"}, {"layout", "topography"}, {"condition", "visual/left"}})["type"].to_std_string() == "mag");
+    CHECK(session.view().evoked_layout == "topography" && session.view().evoked_condition == "visual/left");
+    CHECK(fails(application, "browse.average.show", JSONObject{{"condition", "nope"}}));
+    const std::filesystem::path aveFile = dir / "browse-ave.fif";
+    run(application, "browse.average.save", JSONObject{{"file", utf8_from_path(aveFile)}});
+    run(application, "browse.average.load", JSONObject{{"file", utf8_from_path(aveFile)}});
+    CHECK(session.averages().size() == 2 && session.averages().at(1).name == "visual/left");
+    CHECK(session.averages().at(0).evoked.nave == averages.at(0)["nave"].to_integer());
+
+    // Covariance of the raw data and of the epochs, saved as -cov.fif
+    const JSONValue rawCov = run(application, "browse.covariance.raw", JSONObject{{"tstep", 0.2}});
+    CHECK(rawCov["source"].to_std_string() == "raw" && rawCov["nfree"].to_integer() > 1000);
+    CHECK(run(application, "browse.covariance.info")["computed"].to_bool());
+    const JSONValue epochsCov = run(application, "browse.covariance.epochs", JSONObject{{"event_ids", JSONArray{1, 2, 3, 4}}, {"tmax", 0.0}});
+    CHECK(epochsCov["source"].to_std_string() == "epochs");
+    const std::filesystem::path covFile = dir / "browse-cov.fif";
+    run(application, "browse.covariance.save", JSONObject{{"file", utf8_from_path(covFile)}});
+    CHECK(std::filesystem::file_size(covFile) > 100000);
+    CHECK(session.covariance() && session.covariance()->source == "epochs");
+
+    // Raw data saved filtered, in single and double precision
+    run(application, "browse.filter", JSONObject{{"highpass", 1.0}, {"lowpass", 40.0}, {"active", true}});
+    const std::filesystem::path filtFile = dir / "browse_filt_raw.fif";
+    run(application, "browse.raw.save", JSONObject{{"file", utf8_from_path(filtFile)}, {"filtered", true}, {"precision", "double"}});
+    {
+        BrowseSession reread;
+        CHECK(reread.open(filtFile).has_value());
+        CHECK(relative_difference(reread.data(), session.processed_data()) < 1e-12);
+    }
+    run(application, "browse.raw.save", JSONObject{{"file", utf8_from_path(filtFile)}, {"filtered", false}, {"precision", "single"}});
+    {
+        BrowseSession reread;
+        CHECK(reread.open(filtFile).has_value());
+        CHECK(relative_difference(reread.data(), session.data()) < 1e-6);
+    }
+
+    // The session document holds the file and what was done with it
+    const std::filesystem::path document = dir / "browse_session.json";
+    run(application, "app.save", JSONObject{{"file", utf8_from_path(document)}});
+    const JSONDocument saved_document = read_json(document);
+    CHECK(read_text(document).find("sample_audvis_trunc_raw.fif") != std::string::npos);
+    run(application, "browse.close");
+    CHECK(!session.is_open());
+    run(application, "app.open", JSONObject{{"file", utf8_from_path(document)}});
+    CHECK(session.is_open() && session.filter().active && session.annotations().size() == 1);
+    (void)saved_document;
+
+    session.remove_listener(listener);
+}
+
+//=============================================================================================================
+// The MNE sample data against MNE-Python
+//=============================================================================================================
+
+void test_sample_data(const std::filesystem::path& dir)
+{
+    const JSONDocument oracle_document = read_json(path_from_utf8(DATA_DIR) / "browse_oracle.json");
+    const JSONValue oracle(oracle_document.object());
+    viz::Application application(browse_application_description(), dir / "settings_sample");
+    BrowseSession session;
+    BrowseCommands commands(application, session);
+    run(application, "browse.open", JSONObject{{"file", utf8_from_path(data("MNE-sample-data/MEG/sample/sample_audvis_raw.fif"))}});
+    CHECK(session.is_open());
+    if (!session.is_open()) {
+        return;
+    }
+
+    // Events as mne.find_events
+    run(application, "browse.events.find", JSONObject{{"stim_channel", "STI 014"}});
+    const Eigen::MatrixXi& events = session.events();
+    CHECK(events.rows() == oracle["events"]["count"].to_integer());
+    std::printf("events: %d (MNE-Python %lld)\n", static_cast<int>(events.rows()), static_cast<long long>(oracle["events"]["count"].to_integer()));
+    const JSONArray firstEvents = oracle["events"]["first"].to_array(JSONArray());
+    for (std::size_t i = 0; i < firstEvents.size(); ++i) {
+        for (int j = 0; j < 3; ++j) {
+            CHECK(events(static_cast<Eigen::Index>(i), j) == firstEvents.at(i).to_array(JSONArray()).at(static_cast<std::size_t>(j)).to_integer());
+        }
+    }
+    CHECK(events(events.rows() - 1, 0) == oracle["events"]["last"].to_array(JSONArray()).at(0).to_integer());
+
+    std::vector<int> rows;
+    for (const JSONValue& name : oracle["channels"].to_array(JSONArray())) {
+        rows.push_back(session.info().channelIndex(name.to_std_string()));
+    }
+    const int first = static_cast<int>(oracle["first"].to_integer());
+    const int count = static_cast<int>(oracle["count"].to_integer());
+    auto picked = [&](const Eigen::MatrixXd& matrix, int column) {
+        Eigen::MatrixXd out(static_cast<Eigen::Index>(rows.size()), count);
+        for (std::size_t r = 0; r < rows.size(); ++r) {
+            out.row(static_cast<Eigen::Index>(r)) = matrix.row(rows[r]).segment(column, count);
+        }
+        return out;
+    };
+
+    // The three projectors of the file applied, as raw.apply_proj()
+    run(application, "browse.proj.all", JSONObject{{"on", true}});
+    const Eigen::MatrixXd projected = session.segment(session.first_sample() + first, session.first_sample() + first + count - 1);
+    report("traces with the projectors of the file (raw.apply_proj)", relative_difference(picked(projected, 0), matrix_of(oracle["projected"])), 1e-9);
+
+    // The filter as raw.filter(1, 40).notch_filter([60, 120, 180])
+    run(application, "browse.filter", JSONObject{{"highpass", 1.0}, {"lowpass", 40.0}, {"notch", JSONArray{60.0, 120.0, 180.0}}, {"active", true}});
+    report("filtered data (raw.filter, notch_filter)", relative_difference(picked(session.processed_data(), first), matrix_of(oracle["filter"])), 1e-9);
+    run(application, "browse.proj.all", JSONObject{{"on", false}});
+    const Eigen::MatrixXd shown = session.segment(session.first_sample() + first, session.first_sample() + first + count - 1);
+    report("filtered traces (segment with margins)", relative_difference(picked(shown, 0), matrix_of(oracle["filter"])), 1e-9);
+    run(application, "browse.filter", JSONObject{{"active", false}});
+
+    // Projectors computed as mne.compute_proj_raw(n_grad=2, n_mag=2, n_eeg=2)
+    run(application, "browse.proj.compute", JSONObject{{"duration", 1.0}, {"n_grad", 2}, {"n_mag", 2}, {"n_eeg", 2}});
+    const JSONArray wanted = oracle["projectors"].to_array(JSONArray());
+    CHECK(session.projectors().size() == 3 + wanted.size());
+    for (std::size_t k = 0; k < wanted.size() && 3 + k < session.projectors().size(); ++k) {
+        const Projection& proj = session.projectors().at(3 + k);
+        CHECK(proj.desc == wanted.at(k)["desc"].to_std_string());
+        CHECK(proj.data.ncol == wanted.at(k)["channels"].to_integer());
+        Eigen::RowVectorXd vector = proj.data.data.row(0);
+        Eigen::Index largest = 0;
+        vector.cwiseAbs().maxCoeff(&largest);
+        vector *= vector(largest) < 0.0 ? -1.0 : 1.0;
+        report("projector " + proj.desc + " (compute_proj_raw)", relative_difference(vector, vector_of(wanted.at(k)["vector"])), 1e-7);
+    }
+    run(application, "edit.undo");
+    run(application, "browse.proj.all", JSONObject{{"on", true}});
+
+    // Averages with MNE's standard epochs, as mne.Epochs(...).average()
+    run(application, "browse.average.parameters", JSONObject{{"tmin", -0.2}, {"tmax", 0.5}, {"baseline", true}, {"baseline_max", 0.0}, {"reject_grad", 4000.0}, {"reject_mag", 4000.0}, {"reject_eog", 150.0}, {"proj", true}});
+    run(application, "browse.average", JSONObject{{"conditions", JSONArray{JSONObject{{"name", "auditory/left"}, {"id", 1}}, JSONObject{{"name", "auditory/right"}, {"id", 2}}, JSONObject{{"name", "visual/left"}, {"id", 3}}, JSONObject{{"name", "visual/right"}, {"id", 4}}}}});
+    CHECK(session.averages().size() == 4);
+    for (const BrowseAverage& average : session.averages()) {
+        const JSONValue want = oracle["evoked"][average.name];
+        std::printf("nave %s: %d (MNE-Python %lld)\n", average.name.c_str(), average.evoked.nave, static_cast<long long>(want["nave"].to_integer()));
+        CHECK(average.evoked.nave == want["nave"].to_integer());
+        CHECK(average.evoked.info.nchan == want["channels"].to_integer());
+        CHECK(std::abs(average.evoked.times(0) - want["tmin"].to_double()) < 1e-6); // times in single precision
+        const JSONArray names = oracle["evoked_channels"].to_array(JSONArray());
+        Eigen::MatrixXd got(static_cast<Eigen::Index>(names.size()), average.evoked.data.cols());
+        for (std::size_t r = 0; r < names.size(); ++r) {
+            got.row(static_cast<Eigen::Index>(r)) = average.evoked.data.row(average.evoked.info.channelIndex(names.at(r).to_std_string()));
+        }
+        report("evoked " + average.name + " (mne.Epochs.average)", relative_difference(got, matrix_of(want["data"])), 1e-9);
+    }
+
+    // A BAD annotation drops the epochs that overlap it (reject_by_annotation)
+    run(application, "browse.annotations.add", JSONObject{{"onset", oracle["annotated"]["onset"].to_double()}, {"duration", oracle["annotated"]["duration"].to_double()}, {"description", "BAD_parity"}});
+    const JSONValue annotated = run(application, "browse.average", JSONObject{{"conditions", JSONArray{JSONObject{{"name", "auditory/left"}, {"id", 1}}}}});
+    CHECK(annotated["averages"].to_array(JSONArray()).at(0)["nave"].to_integer() == oracle["annotated"]["nave"].to_integer());
+    run(application, "edit.undo");
+    run(application, "edit.undo");
+
+    // Covariance as mne.compute_covariance(epochs, tmax=0) and mne.compute_raw_covariance(raw, tstep=0.2)
+    auto check_covariance = [&](const std::string& name, const JSONValue& want) {
+        CHECK(session.covariance().has_value());
+        if (!session.covariance()) {
+            return;
+        }
+        const Covariance& cov = session.covariance()->covariance;
+        const JSONArray names = want["channels"].to_array(JSONArray());
+        CHECK(static_cast<std::size_t>(cov.dim) == names.size());
+        CHECK(cov.names.size() == names.size() && cov.names.front() == names.at(0).to_std_string() && cov.names.back() == names.at(names.size() - 1).to_std_string());
+        CHECK(cov.nfree == want["nfree"].to_integer());
+        std::printf("%s: nfree %d (MNE-Python %lld)\n", name.c_str(), cov.nfree, static_cast<long long>(want["nfree"].to_integer()));
+        report(name + " (diagonal)", relative_difference(cov.data.diagonal().transpose(), vector_of(want["diagonal"])), 1e-9);
+        report(name + " (block)", relative_difference(cov.data.topLeftCorner(8, 8), matrix_of(want["block"])), 1e-9);
+    };
+    run(application, "browse.covariance.epochs", JSONObject{{"event_ids", JSONArray{1, 2, 3, 4}}, {"tmax", 0.0}});
+    check_covariance("covariance of epochs (compute_covariance)", oracle["covariance_epochs"]);
+    run(application, "browse.covariance.raw", JSONObject{{"tstep", 0.2}});
+    check_covariance("covariance of raw data (compute_raw_covariance)", oracle["covariance_raw"]);
+}
+
+} // namespace
+
+//=============================================================================================================
+// MAIN
+//=============================================================================================================
+
+int main()
+{
+    const TemporaryDirectory dir("test_browse_core");
+    test_processing();
+    test_commands(dir.path());
+    test_sample_data(dir.path());
+    if (g_failures > 0) {
+        std::fprintf(stderr, "%d check(s) failed\n", g_failures);
+        return 1;
+    }
+    std::printf("test_browse_core: all checks passed\n");
+    return 0;
+}

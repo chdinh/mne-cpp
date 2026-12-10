@@ -12,6 +12,14 @@
         "src/tests/test_analyze_core/data/sample_audvis_set1.bdip": "a7b3679def60edbc4efc3fef066493be44cfd21fc7b762c8bcc7be88d9c1276a"
       }
     },
+    "test_browse_core": {
+      "generators": [
+        "src/tests/test_browse_core/data/make_browse_oracle.py"
+      ],
+      "fixtures": {
+        "src/tests/test_browse_core/data/browse_oracle.json": "3bb92c8ee9997fda88e985ec1b7e5bf4ae03eccd7f058c8a2b04d5a45c08e1df"
+      }
+    },
     "test_cmne": {
       "generators": [
         "src/tests/test_cmne/data/make_cmne_reference.py"

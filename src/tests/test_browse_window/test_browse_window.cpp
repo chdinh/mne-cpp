@@ -1,0 +1,267 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     test_browse_window.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The window of MNE Browse without a toolkit: welcome screen, the MNE sample data, steps, rail, tiles,
+ *           inspector, themes, and the screenshots of ui.screenshot (written to MNE_CPP_FIGURE_DIR when it is set).
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include <browse_commands.h>
+#include <browse_session.h>
+#include <browse_window.h>
+
+#include <mne/base/json.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/viz/app/application.h>
+#include <mne/viz/app/application_frame.h>
+#include <mne/viz/workbench/workbench_shell.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <thread>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+using namespace mne::viz;
+using namespace std::chrono_literals;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+int g_failures = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): counted by CHECK
+
+#define CHECK(condition)                                                                       \
+    do {                                                                                       \
+        if (!(condition)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #condition); \
+            ++g_failures;                                                                      \
+        }                                                                                      \
+    } while (false)
+
+double now_ms()
+{
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+/** Updates the frame until @p done or @p limit has passed. @return Whether @p done. */
+bool pump(ApplicationFrame& frame, const std::function<bool()>& done, std::chrono::milliseconds limit = 5s)
+{
+    const auto until = std::chrono::steady_clock::now() + limit;
+    while (std::chrono::steady_clock::now() < until) {
+        frame.update(now_ms());
+        if (done()) {
+            return true;
+        }
+        std::this_thread::sleep_for(10ms);
+    }
+    return false;
+}
+
+/** @return Whether more than @p fraction of the pixels differ from the first pixel by more than @p delta. */
+bool has_content(const Image& image, double fraction = 0.02, int delta = 24)
+{
+    if (image.width <= 0 || image.height <= 0) {
+        return false;
+    }
+    const Color first = image.pixel(0, 0);
+    std::size_t different = 0;
+    for (int y = 0; y < image.height; y += 2) {
+        for (int x = 0; x < image.width; x += 2) {
+            const Color c = image.pixel(x, y);
+            different += std::abs(c.r - first.r) + std::abs(c.g - first.g) + std::abs(c.b - first.b) > delta ? 1 : 0;
+        }
+    }
+    return static_cast<double>(different) > fraction * (image.width / 2.0) * (image.height / 2.0);
+}
+
+/** Draws the window or a tile through ui.screenshot; into MNE_CPP_FIGURE_DIR if it is set. */
+void shoot(Application& application, ApplicationFrame& frame, const std::string& name, const std::string& tile = {}, int width = 1600, int height = 1000)
+{
+    // Side panels and the inspector slide in: the shot shows where they come to rest
+    pump(frame, [] { return false; }, 500ms);
+    const std::optional<Image> image = frame.screenshot(tile, width, height, 1.0);
+    CHECK(image && has_content(*image, 0.01));
+    if (!image || !has_content(*image, 0.01)) {
+        std::fprintf(stderr, "%s: the screenshot is empty\n", name.c_str());
+    }
+    const char* dir = std::getenv("MNE_CPP_FIGURE_DIR"); // NOLINT(concurrency-mt-unsafe): read-only
+    if (dir == nullptr || *dir == '\0') {
+        return;
+    }
+    std::filesystem::create_directories(path_from_utf8(dir));
+    const std::string file = utf8_from_path(path_from_utf8(dir) / (name + ".png"));
+    JSONObject params{{"width", width}, {"height", height}, {"scale", 1.0}, {"file", file}};
+    if (!tile.empty()) {
+        params.insert("tile", tile);
+    }
+    CHECK(application.run("ui.screenshot", params).has_value());
+    std::printf("wrote %s\n", file.c_str());
+}
+
+bool tile_shown(const JSONValue& inspected, const std::string& id)
+{
+    const JSONArray tiles = inspected["state"]["tiles"].to_array(JSONArray());
+    return std::ranges::any_of(tiles, [&](const JSONValue& tile) { return tile["id"].to_std_string() == id && tile["shown"].to_bool(); });
+}
+
+} // namespace
+
+//=============================================================================================================
+// MAIN
+//=============================================================================================================
+
+int main()
+{
+    const TemporaryDirectory dir("test_browse_window");
+    Application application(browse_application_description(), dir.path() / "settings");
+    BrowseSession session;
+    BrowseCommands commands(application, session);
+
+    // The window outlives its frame, as in mne_browse
+    std::unique_ptr<BrowseWindow> owner;
+    ApplicationFrame frame(application, ApplicationFrame::Options{});
+    owner = std::make_unique<BrowseWindow>(frame, application, session, commands);
+    BrowseWindow& window = *owner;
+    frame.start();
+    frame.update(now_ms());
+
+    // The green accent of the MNE Browse icon
+    CHECK(frame.theme().name == "Browse Light" && frame.theme().accent.r == 33 && frame.theme().accent.g == 118 && frame.theme().accent.b == 44);
+
+    // The welcome screen: no tiles, the steps of mne_browse_raw
+    JSONObject inspected = frame.inspect();
+    CHECK(!inspected["state"]["open"].to_bool(true) && inspected["state"]["step"].to_std_string() == "data");
+    CHECK(!tile_shown(JSONValue(inspected), "raw"));
+    shoot(application, frame, "mne_browse_welcome");
+    for (const char* panel : {"recording", "selections", "events", "projectors", "help"}) {
+        CHECK(window.chrome_command(std::string("rail.") + panel));
+        CHECK(frame.inspect()["state"]["side_panel"].to_std_string() == panel);
+        CHECK(window.chrome_command(std::string("rail.") + panel));
+    }
+    CHECK(!window.chrome_command("nothing.of.mine"));
+
+    // The sample data through its card: the raw traces with the events of the file
+    CHECK(window.chrome_command("welcome.preset.sample"));
+    CHECK(session.is_open() && session.events().rows() == 320);
+    if (!session.is_open()) {
+        std::fprintf(stderr, "the MNE sample data are not there\n");
+        return 1;
+    }
+    frame.update(now_ms());
+    inspected = frame.inspect();
+    CHECK(inspected["state"]["open"].to_bool() && tile_shown(JSONValue(inspected), "raw"));
+    const JSONArray loaded = inspected["state"]["loaded"].to_array(JSONArray());
+    CHECK(loaded.size() == 2 && loaded.at(0).to_integer() >= session.first_sample() && loaded.at(1).to_integer() > loaded.at(0).to_integer());
+    CHECK(window.traces().client().first_visible_sample() == session.first_sample());
+    shoot(application, frame, "mne_browse_raw");
+
+    // The view follows its commands; scroll and pages
+    CHECK(application.run("browse.view", JSONObject{{"start", 40.0}, {"duration", 5.0}}).has_value());
+    frame.update(now_ms());
+    CHECK(window.traces().client().first_visible_sample() == session.first_sample() + static_cast<int>(std::lround(40.0 * session.sfreq())));
+    CHECK(window.chrome_command("step.channels") && commands.step() == "channels");
+    CHECK(application.run("browse.bads.set", JSONObject{{"channel", "MEG 1332"}, {"bad", true}}).has_value());
+    CHECK(application.run("browse.selection", JSONObject{{"name", "Left-temporal"}}).has_value());
+    shoot(application, frame, "mne_browse_channels");
+    CHECK(application.run("edit.undo").has_value() && session.bads().size() == 2);
+    CHECK(application.run("browse.selection", JSONObject{{"name", "All"}}).has_value() && session.view().selection == "All");
+
+    // The filter and its response
+    CHECK(window.chrome_command("step.filter") && commands.step() == "filter");
+    CHECK(application.run("browse.filter", JSONObject{{"highpass", 1.0}, {"lowpass", 40.0}, {"notch", JSONArray{60.0}}, {"active", true}}).has_value());
+    frame.update(now_ms());
+    CHECK(tile_shown(frame.inspect(), "filter"));
+    shoot(application, frame, "mne_browse_filter");
+    shoot(application, frame, "mne_browse_filter_response", "filter", 900, 500);
+
+    // Events and annotations
+    CHECK(window.chrome_command("step.events") && commands.step() == "events");
+    CHECK(application.run("browse.annotations.add", JSONObject{{"onset", 42.0}, {"duration", 1.0}, {"description", "BAD_blink"}}).has_value());
+    shoot(application, frame, "mne_browse_events");
+
+    // SSP: the projectors of the file and the EEG reference
+    CHECK(window.chrome_command("step.ssp") && commands.step() == "ssp");
+    CHECK(window.chrome_command("health.ssp"));
+    shoot(application, frame, "mne_browse_ssp");
+
+    // Averages of the four conditions, as a butterfly plot and on the helmet
+    CHECK(window.chrome_command("step.average") && commands.step() == "average");
+    CHECK(application.run("browse.average", JSONObject{{"conditions", JSONArray{JSONObject{{"name", "auditory/left"}, {"id", 1}}, JSONObject{{"name", "auditory/right"}, {"id", 2}}, JSONObject{{"name", "visual/left"}, {"id", 3}}, JSONObject{{"name", "visual/right"}, {"id", 4}}}}})
+              .has_value());
+    frame.update(now_ms());
+    CHECK(tile_shown(frame.inspect(), "averages"));
+    shoot(application, frame, "mne_browse_average");
+    shoot(application, frame, "mne_browse_average_butterfly", "averages", 900, 600);
+    for (const char* type : {"mag", "eeg"}) {
+        CHECK(application.run("browse.average.show", JSONObject{{"type", type}, {"layout", "butterfly"}, {"condition", "visual/left"}}).has_value());
+        frame.update(now_ms());
+        shoot(application, frame, std::string("mne_browse_average_") + type, "averages", 900, 600);
+    }
+    CHECK(application.run("browse.average.show", JSONObject{{"type", "grad"}, {"layout", "topography"}}).has_value());
+    frame.update(now_ms());
+    CHECK(frame.inspect()["state"]["view"]["evoked_layout"].to_std_string() == "topography");
+    shoot(application, frame, "mne_browse_average_topography", "averages", 1000, 800);
+
+    // The noise covariance
+    CHECK(window.chrome_command("step.covariance") && commands.step() == "covariance");
+    CHECK(application.run("browse.covariance.epochs", JSONObject{{"event_ids", JSONArray{1, 2, 3, 4}}, {"tmax", 0.0}}).has_value());
+    frame.update(now_ms());
+    CHECK(tile_shown(frame.inspect(), "covariance"));
+    shoot(application, frame, "mne_browse_covariance");
+    shoot(application, frame, "mne_browse_covariance_tile", "covariance", 900, 600);
+
+    // Save, the status bar chips, the dark theme
+    CHECK(window.chrome_command("step.save") && commands.step() == "save");
+    shoot(application, frame, "mne_browse_save");
+    for (const char* chip : {"status.filter", "status.events", "status.ssp", "status.bads"}) {
+        CHECK(window.chrome_command(chip));
+    }
+    CHECK(window.chrome_command("status.theme"));
+    pump(frame, [] { return false; }, 200ms);
+    CHECK(frame.theme().name == "Browse Dark");
+    CHECK(application.run("browse.step", JSONObject{{"step", "average"}}).has_value());
+    shoot(application, frame, "mne_browse_average_dark");
+    CHECK(application.run("browse.step", JSONObject{{"step", "data"}}).has_value());
+    shoot(application, frame, "mne_browse_raw_dark");
+    CHECK(window.chrome_command("status.theme"));
+
+    // Closed: back to the welcome screen
+    CHECK(application.run("browse.close").has_value());
+    frame.update(now_ms());
+    CHECK(!frame.inspect()["state"]["open"].to_bool(true) && !tile_shown(frame.inspect(), "raw"));
+
+    if (g_failures > 0) {
+        std::fprintf(stderr, "%d check(s) failed\n", g_failures);
+        return 1;
+    }
+    std::printf("test_browse_window: all checks passed\n");
+    return 0;
+}
