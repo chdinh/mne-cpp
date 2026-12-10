@@ -40,6 +40,7 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -223,6 +224,19 @@ public:
 
     //=========================================================================================================
     /**
+     * @param[in] listener  Called on the application's thread when a job started, made progress or ended.
+     *
+     * @return Its id for remove_job_listener().
+     *
+     * @since 3.0.0
+     */
+    int add_job_listener(std::function<void(const JobStatus& job)> listener);
+
+    /** @param[in] id   A listener of add_job_listener(). @since 3.0.0 */
+    void remove_job_listener(int id);
+
+    //=========================================================================================================
+    /**
      * Runs a command through the registry, as menus, the palette and the control channel do.
      *
      * @param[in] id        The command.
@@ -365,6 +379,7 @@ private:
     void register_common_commands();
     void register_job_commands();
     void end_job(const std::shared_ptr<Job>& job, std::expected<JSONValue, CommandError> outcome);
+    void notify_job(const std::shared_ptr<Job>& job);
     void attach_frame(ApplicationFrame* frame);
     void save_session_state();
     void apply_session_state();
@@ -386,6 +401,8 @@ private:
     std::vector<std::shared_ptr<Job>> m_jobs;
     int m_nextJob = 1;
     std::atomic<std::uint64_t> m_jobsVersion{0};
+    std::map<int, std::function<void(const JobStatus&)>> m_jobListeners;
+    int m_nextJobListener = 1;
 };
 
 } // namespace mne::viz

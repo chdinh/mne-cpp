@@ -174,6 +174,7 @@ struct Application::Job
     JobStatus status;
     std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
     std::atomic<bool> cancel{false};
+    std::atomic<bool> notifying{false};
     std::thread thread;
 };
 
@@ -342,6 +343,7 @@ EngineExpected<void> Application::add_job_command(CommandEntry entry, JobHandler
             m_jobs.push_back(job);
         }
         ++m_jobsVersion;
+        notify_job(job);
         job->thread = std::thread([this, job, work = std::move(planned->work), finish = std::move(planned->finish)]() {
             const JobContext context(job->cancel, [this, job](double fraction, std::string_view message) {
                 {
@@ -352,6 +354,13 @@ EngineExpected<void> Application::add_job_command(CommandEntry entry, JobHandler
                     }
                 }
                 ++m_jobsVersion;
+                // The listeners hear of progress on the application's thread, once per update however often it is reported
+                if (!job->notifying.exchange(true)) {
+                    post([this, job]() {
+                        job->notifying.store(false);
+                        notify_job(job);
+                    });
+                }
             });
             CommandOutcome outcome = work ? work(context) : CommandOutcome(JSONValue(JSONObject{}));
             post([this, job, outcome = std::move(outcome), finish]() mutable {
@@ -393,6 +402,44 @@ void Application::end_job(const std::shared_ptr<Job>& job, CommandOutcome outcom
     }
     ++m_jobsVersion;
     m_jobChanged.notify_all();
+    notify_job(job);
+}
+
+//=============================================================================================================
+
+void Application::notify_job(const std::shared_ptr<Job>& job)
+{
+    JobStatus status;
+    {
+        const std::lock_guard lock(m_jobMutex);
+        status = job->status;
+        if (status.state == JobState::Running) {
+            status.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - job->started).count();
+        }
+    }
+    // A listener may remove itself or others
+    const auto listeners = m_jobListeners;
+    for (const auto& [id, listener] : listeners) {
+        if (m_jobListeners.contains(id)) {
+            listener(status);
+        }
+    }
+}
+
+//=============================================================================================================
+
+int Application::add_job_listener(std::function<void(const JobStatus& job)> listener)
+{
+    const int id = m_nextJobListener++;
+    m_jobListeners.emplace(id, std::move(listener));
+    return id;
+}
+
+//=============================================================================================================
+
+void Application::remove_job_listener(int id)
+{
+    m_jobListeners.erase(id);
 }
 
 //=============================================================================================================

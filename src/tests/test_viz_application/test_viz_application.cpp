@@ -1279,6 +1279,13 @@ void test_jobs(const std::filesystem::path& dir)
         return application.job(id).value_or(JobStatus{});
     };
 
+    // Listeners hear of every job on the application's thread
+    std::vector<std::string> heard;
+    const int listener = application.add_job_listener([&](const JobStatus& status) {
+        CHECK(std::this_thread::get_id() == finishedOn || finishedOn == std::thread::id());
+        heard.push_back(std::format("{}:{}", status.id, job_state_name(status.state)));
+    });
+
     // Started, it reports progress; done, its result is applied
     const std::uint64_t version = application.jobs_version();
     const CommandOutcome started = application.run("example.count_slowly", JSONObject{{"to", 3}});
@@ -1290,6 +1297,8 @@ void test_jobs(const std::filesystem::path& dir)
     const JobStatus done = wait_for(id);
     CHECK(done.state == JobState::Done && done.fraction == 1.0 && done.message == "3" && done.result["count"].to_integer() == 3);
     CHECK(counter.count == 3 && workedOn != std::this_thread::get_id() && finishedOn == std::this_thread::get_id());
+    CHECK(!heard.empty() && heard.front() == id + ":running" && heard.back() == id + ":done");
+    application.remove_job_listener(listener);
     const JSONObject json = done.to_json();
     CHECK(json["state"].to_string() == "done" && json["result"]["count"].to_integer() == 3 && json["command"].to_string() == "example.count_slowly");
     const CommandOutcome listed = application.run("app.jobs");
