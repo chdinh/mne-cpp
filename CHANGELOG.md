@@ -3028,6 +3028,92 @@ menu entries and formats are unchanged; a file name without extension gets the o
 
 - The QtFreeSDK job may take 90 minutes: since T10.11 it builds all 92 examples without Qt.
 
+### Rendering oracles on every renderer and a figure review gate (T19.5, T19.7, D45; N11)
+
+- `test_viz_brain_placement_renderers` draws aparc labels of both hemispheres (lateral, medial and the Top view) through
+  `BrainSnapshot` and `BrainSceneView` with the software renderer, SDL GPU on every driver and QRhi, and checks on every
+  image the label against its projected vertices (IoU >= 0.98, centroid <= 0.5 px; measured >= 0.995 and <= 0.08 px), the
+  anterior/superior/left-right conventions, a lateral label hidden from medial, and the GPU images against the software
+  image (<= 0.1 % of pixels; measured 0.007 %). Mirrored, flipped and depth-inverted images are rejected. Without a GPU
+  renderer the software part runs and the test reports itself skipped. `BrainSnapshot::frame()` and `resources()` give
+  any `GPUFrame` renderer its frame; the oracle helpers are in `src/tests/common/brain_placement.h`.
+- `scripts/doxy2mdx/figure_review.py` and the `FigureReview` job: on a pull request the gallery figures are compared with
+  the base branch's (before | after | difference, index, placement-record diffs; artifact `figure-review`, 90 days), and
+  the job fails until the box of [figure-review-checklist.md](doc/dev-notes/figure-review-checklist.md) is ticked in the
+  pull request; the release notes link the reviewed figures. Example-figure artifacts of `main` are kept 90 days (was 30).
+
+### Results equal on every platform (T19.1, D45; N11)
+
+The new figure review found the gallery of macOS differing from the one of Linux CI. Both causes were real:
+
+- **Seeded random draws** (`<mne/base/portable_random.h>`): `std::uniform_int_distribution`, `std::normal_distribution`
+  and `std::shuffle` are not specified to the bit, so libc++, libstdc++ and MSVC turned the same seed into different
+  k-means starts, clusters, ICA initialisations, cross-validation folds and permutations. KMeans, the simulation, ICA,
+  `CovarianceEstimator` and `TTest` now draw with `random_index`, `random_uniform` and `random_normal` on `std::mt19937`
+  by a fixed recipe (`test_base_portable_random` pins the values).
+
+| Quantity | Before | Now |
+|---|---|---|
+| `ex_plot_source_estimate`, lh peak dSPM (clustered) | 15.44 (Linux) / 15.11 (macOS) | 15.547 on both |
+| the same, unclustered, against MNE-Python | 30.053312 vs 30.053311 | unchanged (now checked by `check_example_placement.py`) |
+
+- **Topomap triangulation**: four points on one circle made the triangulation depend on the sign of a rounding error
+  (fused multiply-adds on ARM); sign tests are now exact with a tie-break by point index and the ring of extra points is
+  exactly symmetric. `ex_viz_figures` uses MNE's projected 10-20 positions and equals MNE-Python's map to 4.2e-4 of
+  the range (`test_viz_topomap_python`).
+
+### Backend-neutral inference in mne_ml (T20.1, D47, D52; N11)
+
+- `BackendDescription` per backend (formats, devices with run-time availability: CPU, CUDA, TensorRT, Core ML, Metal,
+  Vulkan, DirectML, WebGPU; precisions; dynamic shapes, streaming state, portable files), `ModelVariant`s of a model,
+  `rank_variants()` with a deterministic order and a reason, and `InferenceBackendRegistry::load(variants)` that loads the
+  best variant on any backend and falls back along the ranking, the CPU last (`LoadedModel`). ONNX Runtime runs the
+  devices through its execution providers; `InferenceStream` is unchanged. `test_ml_inference_backends`: one linear
+  layer through every backend and device equals x W + b exactly.
+- ONNX Runtime is built from source in our CI: `scripts/ci/onnxruntime_pin.json` pins the mirror
+  [chdinh/onnxruntime](https://github.com/chdinh/onnxruntime) (tag v1.31.0 at the upstream commit
+  402979ac1b), its submodules and `cmake/deps.txt`, with telemetry off; `onnxruntime_build.py` and
+  `buildonnxruntimeartifacts.yml` refuse a different source, and archives are published only after the review recorded
+  in the pin. `download_toolchain.sh`/`.bat` verify archives against `scripts/ci/toolchain_checksums.sha256`.
+
+| Ratchet | Before | Now |
+|---|---|---|
+| traceability floor `mne_ml` | 8 | 18 |
+| access header `mne_ml` (headers / lines) | 18 / 530 | 22 / 630 (new public API) |
+
+### Shared application frame (T18.11, D49, D50; N11)
+
+MNE Scan's frame is a toolkit-free module of `mne_viz`, `viz/app`, that every application uses: `ApplicationWindow`,
+`WindowArguments` and `run_application_window()` (`--backend qt|sdl`, `--size`, `--frames`, `--stats`), `FrameStatistics`,
+`CommandModel` (registry entries into palette, menus and generated controls), `WindowEndpoint` (`ui.inspect`,
+`ui.screenshot`, `ui.invoke`, `ui.commands`, `ui.menus`, `ui.tiles`), `CommandHistory` (undo and redo),
+`ApplicationSession`, `Application` (every action a registry command; common `app.*`, `view.*`, `edit.undo`/`edit.redo`;
+`--headless --control [--grant-agents]`; `--registry-json`) and `ApplicationFrame`. `cmake/MneApplication.cmake`
+(`mne_add_application()`) builds an application with one host registration per available backend
+(`qt::make_workbench_host()`, `sdl::make_workbench_host()`). MNE Scan runs on it unchanged (tests, documentation
+screenshots and frame statistics); `ex_viz_application` shows a minimal application in Qt, SDL and headless.
+
+| Before | Now |
+|---|---|
+| `ScanWindowArguments`, `parse_scan_window_arguments()`, `run_scan_window()` | `viz::WindowArguments`, `viz::parse_window_arguments()`, `viz::run_application_window()` |
+| `ScanFrameStatistics` | `viz::FrameStatistics` |
+| `ScanCommandModel` (generic part), `ScanCommand`, `ScanWindowCommand` | `viz::CommandModel`, `viz::RegistryCommand`, `viz::WindowCommand` |
+| `ScanUIEndpoint`, `scan_png_of()` | `viz::WindowEndpoint`, `viz::png_of()` |
+| `make_scan_qt_host()`, `make_scan_sdl_host()`, `scan_backends.cpp.in` | `qt::make_workbench_host()`, `sdl::make_workbench_host()`, `mne_add_application()` |
+
+| Ratchet | Before | Now |
+|---|---|---|
+| traceability floor `viz` | 241 | 258 |
+| access header `mne_viz` lines | 15000 | 16000 (14585 -> 15808 measured, new public API) |
+
+### Test data and toolchain links (N11)
+
+- `scripts/data/link_test_data.py` links `resources/data/mne-cpp-test-data` to a local clone and marks it skip-worktree;
+  `git reset --hard`, `git checkout -- .` and `git stash` had replaced the link with an empty folder on 9 Dec, after which
+  the tests that need data skipped silently. Configure warns when the folder holds no data.
+- `.gitignore` ignores `src/3rdparty/qt`, `eigen` and `onnxruntime` also as links.
+- CI: the Windows Qt-free job extracts SDL3 with `7z`; the runner image no longer has `unzip`.
+
 Visualization is one toolkit-free library with backends, the way MNE-Python
 has `mne.viz` and its backends:
 
