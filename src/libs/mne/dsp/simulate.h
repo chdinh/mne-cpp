@@ -86,33 +86,44 @@ struct DSPSHARED_EXPORT SimulateSTCParams
  * specified source vertices. Each active source has a Gaussian
  * temporal profile centered at different times.
  *
- * @param[in] activeVertices  Vertex indices for active sources.
- * @param[in] allVertices     Full vertex index vector for the source space.
+ * The vertices are given per source space (left, then right hemisphere, as mne.SourceEstimate.vertices): a vertex
+ * number names a vertex of its own hemisphere only, so the same number in both hemispheres stays two sources.
+ *
+ * @param[in] activeVertices  Vertices of the active sources, per source space of @p allVertices.
+ * @param[in] allVertices     Vertices of each source space, e.g. SourceSpaces::get_vertno() (since 3.0.0 one list
+ *                            per source space; before, one list of all vertices).
  * @param[in] params          Simulation parameters (sfreq, tmin, duration).
  *
- * @return Simulated source estimate.
+ * @return Simulated source estimate, one row per vertex of @p allVertices with nVerticesLh set for two hemispheres;
+ *         empty if an active vertex is not in its source space.
  */
 DSPSHARED_EXPORT mne::SourceEstimate simulate_stc(
-    const std::vector<mne::VertexIndex>& activeVertices,
-    const std::vector<mne::VertexIndex>& allVertices,
+    const std::vector<std::vector<mne::VertexIndex>>& activeVertices,
+    const std::vector<std::vector<mne::VertexIndex>>& allVertices,
     const SimulateSTCParams& params = SimulateSTCParams());
 
 //=============================================================================================================
 /**
  * @brief Create a synthetic source time course from custom waveforms.
  *
- * @param[in] waveforms       Waveform data (n_active_sources x n_times).
- * @param[in] activeVertices  Vertex indices for the active sources.
- * @param[in] allVertices     Full vertex index vector.
+ * The vertices are given per source space (left, then right hemisphere, as mne.SourceEstimate.vertices): a vertex
+ * number names a vertex of its own hemisphere only.
+ *
+ * @param[in] waveforms       Waveform data (n_active_sources x n_times), one row per active vertex in the order of
+ *                            @p activeVertices, hemisphere after hemisphere.
+ * @param[in] activeVertices  Vertices of the active sources, per source space of @p allVertices.
+ * @param[in] allVertices     Vertices of each source space, e.g. SourceSpaces::get_vertno() (since 3.0.0 one list
+ *                            per source space; before, one list of all vertices).
  * @param[in] tmin            Start time (s).
  * @param[in] tstep           Time step (s).
  *
- * @return Simulated source estimate with zeros at inactive vertices.
+ * @return Simulated source estimate with zeros at inactive vertices and nVerticesLh set for two hemispheres; empty
+ *         if an active vertex is not in its source space.
  */
 DSPSHARED_EXPORT mne::SourceEstimate simulate_stc_from_waveforms(
     const Eigen::MatrixXd& waveforms,
-    const std::vector<mne::VertexIndex>& activeVertices,
-    const std::vector<mne::VertexIndex>& allVertices,
+    const std::vector<std::vector<mne::VertexIndex>>& activeVertices,
+    const std::vector<std::vector<mne::VertexIndex>>& allVertices,
     float tmin = 0.0f,
     float tstep = 0.001f);
 

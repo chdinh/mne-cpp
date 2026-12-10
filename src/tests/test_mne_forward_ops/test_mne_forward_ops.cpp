@@ -258,6 +258,12 @@ private slots:
         }
         QVERIFY(std::abs(evoked.data.cwiseAbs().sum() - 0.000162240427669) <= 1e-5 * 0.000162240427669);
 
+        // Without the split between the hemispheres the right hemisphere starts where the vertex numbers restart
+        // (713 after 3046), not every row is taken for the left hemisphere
+        SourceEstimate unsplit(data, make_indices<VertexIndex>(std::vector<int>{841, 3046, 713}), 0.1f, 0.002f);
+        QCOMPARE(unsplit.nVerticesLh, -1);
+        QVERIFY((mne::apply_forward(m_fwd, unsplit, ave.info).data - evoked.data).cwiseAbs().maxCoeff() == 0.0);
+
         // A vertex the forward does not have is refused, as with mne's on_missing="raise"
         SourceEstimate missing(data.topRows(1), std::vector<VertexIndex>{VertexIndex(842)}, 0.1f, 0.002f);
         missing.nVerticesLh = 1;

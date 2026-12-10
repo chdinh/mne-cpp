@@ -14,6 +14,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/scoped_log_capture.h"
 #include <mne/dsp/simulate.h>
 #include <mne/inv/source_estimate.h>
 #include <mne/core/evoked.h>
@@ -41,6 +42,8 @@
 //=============================================================================================================
 
 #include <cmath>
+#include <regex>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -76,7 +79,7 @@ private slots:
         params.tmin = 0.0f;
         params.duration = 0.5f;
 
-        SourceEstimate stc = simulate_stc(make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts), params);
+        SourceEstimate stc = simulate_stc({make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)}, params);
 
         QVERIFY(!stc.empty());
         QCOMPARE(stc.data.rows(), static_cast<Eigen::Index>(20));
@@ -97,7 +100,7 @@ private slots:
         params.sfreq = 100.0f;
         params.duration = 1.0f;
 
-        SourceEstimate stc = simulate_stc(make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts), params);
+        SourceEstimate stc = simulate_stc({make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)}, params);
 
         QVERIFY(!stc.empty());
 
@@ -124,8 +127,8 @@ private slots:
         params.sfreq = 100.0f;
         params.duration = 0.1f;
 
-        SourceEstimate stc1 = simulate_stc(make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts), params);
-        SourceEstimate stc2 = simulate_stc(make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts), params);
+        SourceEstimate stc1 = simulate_stc({make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)}, params);
+        SourceEstimate stc2 = simulate_stc({make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)}, params);
 
         QVERIFY((stc1.data - stc2.data).norm() < 1e-15);
     }
@@ -137,7 +140,7 @@ private slots:
         VectorXi activeVerts(1);
         activeVerts << 999; // not in allVerts
 
-        SourceEstimate stc = simulate_stc(make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts));
+        SourceEstimate stc = simulate_stc({make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)});
         QVERIFY(stc.empty());
     }
 
@@ -155,7 +158,7 @@ private slots:
         waveforms.row(0) = VectorXd::Ones(100).transpose();
         waveforms.row(1) = VectorXd::Ones(100).transpose() * 2.0;
 
-        SourceEstimate stc = simulate_stc_from_waveforms(waveforms, make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts), 0.0f, 0.001f);
+        SourceEstimate stc = simulate_stc_from_waveforms(waveforms, {make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)}, 0.0f, 0.001f);
 
         QVERIFY(!stc.empty());
         QCOMPARE(stc.data.rows(), static_cast<Eigen::Index>(5));
@@ -176,8 +179,36 @@ private slots:
 
         MatrixXd waveforms(3, 10); // 3 rows but only 2 active verts
 
-        SourceEstimate stc = simulate_stc_from_waveforms(waveforms, make_indices<VertexIndex>(activeVerts), make_indices<VertexIndex>(allVerts));
+        SourceEstimate stc = simulate_stc_from_waveforms(waveforms, {make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)});
         QVERIFY(stc.empty());
+    }
+
+    void testSimulateFromWaveformsKeepsHemispheres()
+    {
+        // Vertex 5 is in both hemispheres: the right-hemisphere source must land on the right hemisphere's vertex 5
+        const std::vector<std::vector<VertexIndex>> all{make_indices<VertexIndex>(std::vector<int>{1, 5, 9}), make_indices<VertexIndex>(std::vector<int>{2, 5})};
+        MatrixXd waveforms(2, 3);
+        waveforms << 1.0, 2.0, 3.0,
+            -1.0, -2.0, -3.0;
+
+        const SourceEstimate stc = simulate_stc_from_waveforms(waveforms, {{VertexIndex(9)}, {VertexIndex(5)}}, all, 0.0f, 0.001f);
+
+        QCOMPARE(stc.data.rows(), Eigen::Index(5));
+        QCOMPARE(stc.nVerticesLh, 3);
+        QVERIFY(stc.data.row(2) == waveforms.row(0));
+        QVERIFY(stc.data.row(4) == waveforms.row(1));
+        QVERIFY(stc.data.row(1).isZero());
+        QCOMPARE(stc.row_hemispheres(), (std::vector<int>{0, 0, 0, 1, 1}));
+    }
+
+    void testSimulateFromWaveformsVertexNotInItsHemisphere()
+    {
+        // Vertex 9 is a vertex of the left hemisphere only; asked for on the right it is refused, not placed elsewhere
+        const std::vector<std::vector<VertexIndex>> all{make_indices<VertexIndex>(std::vector<int>{1, 5, 9}), make_indices<VertexIndex>(std::vector<int>{2, 5})};
+        ScopedLogCapture capture;
+        const SourceEstimate stc = simulate_stc_from_waveforms(MatrixXd::Ones(1, 3), {{}, {VertexIndex(9)}}, all, 0.0f, 0.001f);
+        QVERIFY(stc.empty());
+        QVERIFY2(capture.contains(mne::Log::Level::Warning, std::regex("placement/vertex-not-in-source-space.*9")), capture.dump().c_str());
     }
 
     //--- simulate_evoked tests ---

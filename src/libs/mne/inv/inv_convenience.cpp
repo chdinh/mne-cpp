@@ -213,9 +213,11 @@ Evoked mne::apply_forward(const Forward& fwd, const SourceEstimate& stc, const I
         }
         std::iota(columns.begin(), columns.end(), 0);
     } else {
-        const int nLh = stc.nVerticesLh >= 0 ? stc.nVerticesLh : static_cast<int>(stc.vertices.size());
+        // The rows of the right hemisphere follow those of the left one; where the estimate does not say how many
+        // rows are left, they end where the vertex numbers restart
+        const std::vector<int> rowHemis = stc.row_hemispheres();
         for (int r = 0; r < std::ssize(columns); ++r) {
-            const int hemi = (r < nLh || nHemi == 1) ? 0 : 1;
+            const int hemi = nHemi == 1 ? 0 : rowHemis[static_cast<std::size_t>(r)];
             const std::vector<VertexIndex>& vertno = fixed.src.hemisphereAt(hemi)->vertno;
             int offset = 0;
             for (int h = 0; h < hemi; ++h)

@@ -135,7 +135,9 @@ INVSHARED_EXPORT SourceEstimate apply_inverse_raw(
  *
  * A free-orientation forward is first converted to fixed orientation along the (patch-averaged) cortical
  * normals. The source estimate rows are matched to forward columns by vertex number per hemisphere
- * (@c stc.nVerticesLh splits lh and rh); a vertex the forward lacks is an error. A forward without
+ * (the hemispheres of SourceEstimate::row_hemispheres(): @c stc.nVerticesLh splits lh and rh, or, when it is
+ * unknown, the vertex numbers restarting; before 3.0.0 an unknown split took every row for the left hemisphere); a
+ * vertex the forward lacks is an error. A forward without
  * source spaces is used column by column. The evoked carries the forward's channels taken from @p info.
  *
  * @param[in] fwd    Forward solution; its channels must all be in @p info.

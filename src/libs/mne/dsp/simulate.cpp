@@ -37,9 +37,13 @@
 // STL INCLUDES
 //=============================================================================================================
 
-#include <vector>
+#include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <optional>
 #include <random>
+#include <string_view>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -52,13 +56,71 @@ using namespace Eigen;
 // DEFINE FUNCTIONS
 //=============================================================================================================
 
+namespace
+{
+
+/**
+ * The rows of the active vertices in an estimate with one row per vertex of @p allVertices, source space after source
+ * space; a vertex is looked up in its own source space only.
+ *
+ * @return The rows, or nothing (with a warning) if an active vertex is not in its source space.
+ */
+std::optional<std::vector<Index>> active_rows(const std::vector<std::vector<VertexIndex>>& activeVertices,
+                                              const std::vector<std::vector<VertexIndex>>& allVertices,
+                                              std::string_view caller)
+{
+    if (activeVertices.size() > allVertices.size()) {
+        Log::warning("[{}] {} lists of active vertices for {} source spaces.", caller, activeVertices.size(), allVertices.size());
+        return std::nullopt;
+    }
+    std::vector<Index> rows;
+    Index offset = 0;
+    for (std::size_t h = 0; h < allVertices.size(); ++h) {
+        if (h < activeVertices.size()) {
+            for (const VertexIndex vertex : activeVertices[h]) {
+                const auto hit = std::ranges::find(allVertices[h], vertex);
+                if (hit == allVertices[h].end()) {
+                    Log::warning("{} [{}] Active vertex {} is not in source space {}.", mne::placement_issue_tag(mne::PlacementIssue::VertexNotInSourceSpace), caller, vertex, h);
+                    return std::nullopt;
+                }
+                rows.push_back(offset + std::distance(allVertices[h].begin(), hit));
+            }
+        }
+        offset += std::ssize(allVertices[h]);
+    }
+    return rows;
+}
+
+/**
+ * @return An estimate with one row per vertex of @p allVertices, source space after source space, the split between
+ *         the hemispheres set when there are two.
+ */
+SourceEstimate estimate_on(MatrixXd data, const std::vector<std::vector<VertexIndex>>& allVertices, float tmin, float tstep)
+{
+    std::vector<VertexIndex> vertices;
+    for (const std::vector<VertexIndex>& space : allVertices) {
+        vertices.insert(vertices.end(), space.begin(), space.end());
+    }
+    SourceEstimate stc(std::move(data), std::move(vertices), tmin, tstep);
+    if (allVertices.size() == 2) {
+        stc.nVerticesLh = static_cast<int>(allVertices[0].size());
+    }
+    return stc;
+}
+
+} // namespace
+
+//=============================================================================================================
+
 SourceEstimate mne::simulate_stc(
-    const std::vector<VertexIndex>& activeVertices,
-    const std::vector<VertexIndex>& allVertices,
+    const std::vector<std::vector<VertexIndex>>& activeVertices,
+    const std::vector<std::vector<VertexIndex>>& allVertices,
     const SimulateSTCParams& params)
 {
-    const int nAll = static_cast<int>(allVertices.size());
-    const int nActive = static_cast<int>(activeVertices.size());
+    Index nAll = 0;
+    for (const std::vector<VertexIndex>& space : allVertices) {
+        nAll += std::ssize(space);
+    }
     const float tstep = 1.0f / params.sfreq;
     const int nTimes = static_cast<int>(params.duration * params.sfreq);
 
@@ -67,21 +129,9 @@ SourceEstimate mne::simulate_stc(
         return SourceEstimate();
     }
 
-    // Build mapping: active vertex -> row in allVertices
-    std::vector<int> activeRows;
-    for (int a = 0; a < nActive; ++a) {
-        bool found = false;
-        for (int v = 0; v < nAll; ++v) {
-            if (allVertices[static_cast<std::size_t>(v)] == activeVertices[static_cast<std::size_t>(a)]) {
-                activeRows.push_back(v);
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            Log::warning("{} [simulate_stc] Active vertex {} not in allVertices.", mne::placement_issue_tag(mne::PlacementIssue::VertexNotInSourceSpace), activeVertices[static_cast<std::size_t>(a)]);
-            return SourceEstimate();
-        }
+    const std::optional<std::vector<Index>> activeRows = active_rows(activeVertices, allVertices, "simulate_stc");
+    if (!activeRows) {
+        return SourceEstimate();
     }
 
     // Generate Gaussian-envelope waveforms for each active source
@@ -89,7 +139,7 @@ SourceEstimate mne::simulate_stc(
 
     std::mt19937 gen(params.seed);
 
-    for (int a = 0; a < nActive; ++a) {
+    for (const Index row : *activeRows) {
         // Center the Gaussian at a random fraction of the duration
         double centerFrac = random_uniform(gen, 0.2, 0.8);
         double centerSample = centerFrac * nTimes;
@@ -97,43 +147,41 @@ SourceEstimate mne::simulate_stc(
 
         for (int t = 0; t < nTimes; ++t) {
             double exponent = -0.5 * std::pow((t - centerSample) / sigma, 2.0);
-            data(activeRows[a], t) = std::exp(exponent);
+            data(row, t) = std::exp(exponent);
         }
     }
 
-    return SourceEstimate(data, allVertices, params.tmin, tstep);
+    return estimate_on(std::move(data), allVertices, params.tmin, tstep);
 }
 
 //=============================================================================================================
 
 SourceEstimate mne::simulate_stc_from_waveforms(
     const MatrixXd& waveforms,
-    const std::vector<VertexIndex>& activeVertices,
-    const std::vector<VertexIndex>& allVertices,
+    const std::vector<std::vector<VertexIndex>>& activeVertices,
+    const std::vector<std::vector<VertexIndex>>& allVertices,
     float tmin,
     float tstep)
 {
-    const int nAll = static_cast<int>(allVertices.size());
-    const int nActive = static_cast<int>(activeVertices.size());
-    const int nTimes = static_cast<int>(waveforms.cols());
-
-    if (waveforms.rows() != nActive) {
-        Log::warning("[simulate_stc_from_waveforms] waveforms.rows() != activeVertices.size()");
+    const std::optional<std::vector<Index>> activeRows = active_rows(activeVertices, allVertices, "simulate_stc_from_waveforms");
+    if (!activeRows) {
+        return SourceEstimate();
+    }
+    if (waveforms.rows() != std::ssize(*activeRows)) {
+        Log::warning("[simulate_stc_from_waveforms] {} waveforms for {} active vertices.", waveforms.rows(), activeRows->size());
         return SourceEstimate();
     }
 
-    MatrixXd data = MatrixXd::Zero(nAll, nTimes);
-
-    for (int a = 0; a < nActive; ++a) {
-        for (int v = 0; v < nAll; ++v) {
-            if (allVertices[static_cast<std::size_t>(v)] == activeVertices[static_cast<std::size_t>(a)]) {
-                data.row(v) = waveforms.row(a);
-                break;
-            }
-        }
+    Index nAll = 0;
+    for (const std::vector<VertexIndex>& space : allVertices) {
+        nAll += std::ssize(space);
+    }
+    MatrixXd data = MatrixXd::Zero(nAll, waveforms.cols());
+    for (Index a = 0; a < waveforms.rows(); ++a) {
+        data.row((*activeRows)[static_cast<std::size_t>(a)]) = waveforms.row(a);
     }
 
-    return SourceEstimate(data, allVertices, tmin, tstep);
+    return estimate_on(std::move(data), allVertices, tmin, tstep);
 }
 
 //=============================================================================================================
