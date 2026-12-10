@@ -54,7 +54,7 @@
       "viz",
       "viz/backends/sdl"
     ],
-    "tokens": 1386,
+    "tokens": 1384,
     "gui_outside_design": []
   },
   "libraries": {
@@ -227,14 +227,14 @@
       "modules": []
     },
     "viz/backends/qt": {
-      "tokens": 1386,
+      "tokens": 1384,
       "by_category": {
         "files": 40,
         "global": 271,
         "gui": 362,
-        "objects_signals": 154,
+        "objects_signals": 153,
         "other": 430,
-        "strings": 127,
+        "strings": 126,
         "time": 2
       },
       "public_header_includes": 30,
