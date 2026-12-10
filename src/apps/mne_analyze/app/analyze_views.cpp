@@ -418,16 +418,22 @@ void AnalyzeEvokedFigure::refresh()
     // The mean before the stimulus subtracted, as the estimate is computed
     m_data = evoked.data;
     const auto preStim = static_cast<Eigen::Index>(std::count_if(evoked.times.begin(), evoked.times.end(), [](float t) { return t < 0.0f; }));
+    // From the first sample to the stimulus, the stimulus sample included, as mne.baseline.rescale() takes (None, 0)
+    const auto baselineSamples = static_cast<Eigen::Index>(std::count_if(evoked.times.begin(), evoked.times.end(), [](float t) { return t <= 0.0f; }));
     if (preStim > 0) {
-        m_data.colwise() -= m_data.leftCols(preStim).rowwise().mean();
+        m_data.colwise() -= m_data.leftCols(baselineSamples).rowwise().mean();
     }
     const Info& info = evoked.info;
     const std::set<std::string> bads(info.bads.begin(), info.bads.end());
     const Color color = m_type == 0 ? m_theme.trace_color(Theme::TraceType::MEGGradiometer)
                                     : (m_type == 1 ? m_theme.trace_color(Theme::TraceType::MEGMagnetometer) : m_theme.trace_color(Theme::TraceType::EEG));
     int shown = 0;
+    int left_out = 0;
+    m_names.clear();
+    std::vector<int> rows;
     for (std::size_t row = 0; row < info.chs.size() && static_cast<Eigen::Index>(row) < m_data.rows(); ++row) {
         const ChannelInfo& ch = info.chs[row];
+        m_names.push_back(ch.ch_name);
         Channel channel;
         channel.kind = ch.kind;
         channel.unit = ch.unit;
@@ -435,7 +441,14 @@ void AnalyzeEvokedFigure::refresh()
         channel.color = with_alpha(color, 150);
         channel.averages.push_back(Average{evoked.comment, m_data.data() + row, static_cast<int>(m_data.cols()), static_cast<int>(m_data.rows())});
         const std::string type = analyze_channel_type(ch.kind, ch.unit);
-        shown += (m_type == 0 && type == "grad") || (m_type == 1 && type == "mag") || (m_type == 2 && type == "eeg") ? 1 : 0;
+        const bool ofType = (m_type == 0 && type == "grad") || (m_type == 1 && type == "mag") || (m_type == 2 && type == "eeg");
+        // Bad channels are left out, as MNE-Python's Evoked.plot() does by default (exclude="bads")
+        if (channel.bad) {
+            left_out += ofType ? 1 : 0;
+        } else {
+            shown += ofType ? 1 : 0;
+            rows.push_back(static_cast<int>(row));
+        }
         channels.push_back(std::move(channel));
     }
     // The top edge a little above the largest value of the good channels of each type, as MNE-Python's evoked plots
@@ -455,10 +468,6 @@ void AnalyzeEvokedFigure::refresh()
         }
     }
     set_scale_map(std::move(scales));
-    std::vector<int> rows(channels.size());
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        rows[i] = static_cast<int>(i);
-    }
     set_channels(std::move(channels));
     set_selected_channels(std::move(rows));
     set_modality_map({{"GRAD", m_type == 0}, {"MAG", m_type == 1}, {"EEG", m_type == 2}, {"EOG", false}, {"MISC", false}});
@@ -473,7 +482,37 @@ void AnalyzeEvokedFigure::refresh()
     timing.time_spacers = false;
     set_timing(timing);
     const char* names[] = {"gradiometers", "magnetometers", "EEG channels"};
-    set_title(std::format("{}  \xC2\xB7  {} {}  \xC2\xB7  {} averages", evoked.comment, shown, names[m_type], evoked.nave));
+    set_title(left_out > 0 ? std::format("{}  \xC2\xB7  {} {} ({} bad left out)  \xC2\xB7  {} averages", evoked.comment, shown, names[m_type], left_out, evoked.nave)
+                           : std::format("{}  \xC2\xB7  {} {}  \xC2\xB7  {} averages", evoked.comment, shown, names[m_type], evoked.nave));
+}
+
+//=============================================================================================================
+
+std::vector<std::string> AnalyzeEvokedFigure::drawn_channels() const
+{
+    std::vector<std::string> drawn;
+    for (int row = 0; row < static_cast<int>(m_names.size()); ++row) {
+        if (shown(row)) {
+            drawn.push_back(m_names[static_cast<std::size_t>(row)]);
+        }
+    }
+    return drawn;
+}
+
+//=============================================================================================================
+
+std::optional<double> AnalyzeEvokedFigure::value(const std::string& channel, double time) const
+{
+    const auto found = std::ranges::find(m_names, channel);
+    const Timing& t = timing();
+    if (found == m_names.end() || t.sfreq <= 0.0 || m_data.cols() == 0) {
+        return std::nullopt;
+    }
+    const auto sample = static_cast<Eigen::Index>(std::lround(time * t.sfreq)) + t.pre_stim_samples;
+    if (sample < 0 || sample >= m_data.cols()) {
+        return std::nullopt;
+    }
+    return m_data(static_cast<Eigen::Index>(found - m_names.begin()), sample);
 }
 
 //=============================================================================================================

@@ -93,7 +93,21 @@ def estimate(inverse_file):
     }
 
 
-oracle = {"mne_version": mne.__version__, "condition": evoked.comment, "snr": SNR, "method": "dSPM"}
+# The gradiometers as Evoked.plot() draws them (exclude="bads"): which ones, and their values at 100 ms
+grads = mne.pick_types(evoked.info, meg="grad", exclude="bads")
+grad_bads = [evoked.ch_names[k] for k in mne.pick_types(evoked.info, meg="grad", exclude=[]) if evoked.ch_names[k] in evoked.info["bads"]]
+i100 = int(np.argmin(np.abs(evoked.times - 0.1)))
+pre = evoked.times < 0
+evoked_grad = {
+    "bads": evoked.info["bads"],
+    "grad_bads": grad_bads,
+    "drawn": len(grads),
+    "time": number(evoked.times[i100]),
+    "values_100ms": {evoked.ch_names[k]: number(evoked.data[k, i100]) for k in grads[::10]},
+    "largest_baseline": number(np.abs(evoked.data[grads][:, pre]).max()),
+}
+
+oracle = {"mne_version": mne.__version__, "condition": evoked.comment, "snr": SNR, "method": "dSPM", "evoked_grad": evoked_grad}
 oracle.update(estimate("sample_audvis-meg-oct-6-meg-inv.fif"))
 # The same response with the MEG and EEG inverse operator (test_analyze_headless)
 oracle["meg_eeg"] = estimate("sample_audvis-meg-eeg-oct-6-meg-eeg-inv.fif")

@@ -75,7 +75,7 @@ A step of a later package says what it will do, its functions in MNE-Python and 
 | **Multimodal** | The scene of the former MNE Inspect: the pial surface around the three MRI slices through the crosshair, intracranial electrodes with their values and a camera frame. |
 | **Raw data** | The first minute of the raw file opened last. |
 | **MRI** | The axial, coronal and sagittal planes of the T1 through the crosshair, in the neurological convention with the directions at the edges, and the crosshair in MRI surface RAS, scanner RAS and voxels. A click moves the crosshair. |
-| **Evoked responses** | A butterfly plot of the gradiometers, magnetometers or EEG of the condition shown, the mean before the stimulus subtracted, with the time shown and the peak of the estimate. |
+| **Evoked responses** | A butterfly plot of the gradiometers, magnetometers or EEG of the condition shown, the mean before the stimulus subtracted and the bad channels left out (as MNE-Python's `Evoked.plot()`), with the time shown and the peak of the estimate. |
 
 ![The dSPM estimate on the inflated cortex](/img/manual/auto/mne-analyze/brain.png)
 

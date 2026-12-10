@@ -25,6 +25,7 @@ endif()
 
 add_executable(${PROJECT_NAME} test_analyze_window.cpp)
 target_link_libraries(${PROJECT_NAME} PRIVATE mne_analyze_app)
+target_compile_definitions(${PROJECT_NAME} PRIVATE ORACLE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../test_analyze_core/data/analyze_oracle.json")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
   WIN32_EXECUTABLE FALSE

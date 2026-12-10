@@ -98,7 +98,7 @@ private:
 /**
  * @brief The evoked responses of one channel type as a butterfly plot, with the time the views show and the peak
  * of the estimate marked. The mean before the stimulus is subtracted, as for the estimate and in MNE-Python's
- * mne.read_evokeds(baseline=(None, 0)).
+ * mne.read_evokeds(baseline=(None, 0)); the bad channels of the file are left out, as Evoked.plot() does.
  *
  * @since 3.0.0
  */
@@ -117,6 +117,18 @@ public:
     /** Reads the session's evoked responses, condition and time again. */
     void refresh();
 
+    /** @return The channels drawn: those of the type shown, without the bad channels of the file. */
+    [[nodiscard]] std::vector<std::string> drawn_channels() const;
+
+    /**
+     * @param[in] channel   A channel name.
+     * @param[in] time      Seconds after the stimulus.
+     *
+     * @return Its value drawn at the sample nearest @p time (the pre-stimulus mean subtracted), SI units; nothing for
+     *         another channel or time.
+     */
+    [[nodiscard]] std::optional<double> value(const std::string& channel, double time) const;
+
     /** @return The x of the time cursor in a canvas of @p width x @p height; nothing without responses. */
     [[nodiscard]] std::optional<double> cursor_x(double width, double height) const;
 
@@ -126,7 +138,8 @@ private:
     AnalyzeSession& m_session;
     viz::Theme m_theme;
     std::shared_ptr<const EvokedSet> m_evoked;
-    Eigen::MatrixXd m_data; /**< The condition shown with the mean before the stimulus subtracted, as the estimate. */
+    Eigen::MatrixXd m_data;           /**< The condition shown with the mean before the stimulus subtracted, as the estimate. */
+    std::vector<std::string> m_names; /**< The channel of each row of m_data. */
     int m_type = 0;
     double m_time = 0.0;
     std::optional<double> m_peak;

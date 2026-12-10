@@ -36,14 +36,20 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -220,6 +226,40 @@ int main()
     CHECK(inspected["state"]["brain"]["notes"].to_array().empty());
     CHECK(inspected["state"]["mri"]["loaded"].to_bool() && inspected["state"]["multimodal"]["slices"].to_integer() == 3);
     CHECK(inspected["state"]["evoked"]["channels"].to_integer() > 300);
+    // The gradiometers drawn are those of MNE-Python's Evoked.plot(): the bad ones left out, the same values at 100 ms
+    {
+        std::ifstream in(ORACLE_FILE);
+        const JSONDocument oracle = JSONDocument::from_json(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
+        const JSONValue want = oracle["evoked_grad"];
+        const std::vector<std::string> drawn = window.evoked().drawn_channels();
+        CHECK(static_cast<std::int64_t>(drawn.size()) == want["drawn"].to_integer());
+        const JSONArray gradBads = want["grad_bads"].to_array(JSONArray());
+        CHECK(!gradBads.empty());
+        for (const JSONValue& bad : gradBads) {
+            CHECK(std::ranges::find(drawn, bad.to_std_string()) == drawn.end());
+        }
+        double worst = 0.0;
+        double largest = 0.0;
+        const JSONObject values = want["values_100ms"].to_object(JSONObject());
+        for (const auto& [name, value] : values) {
+            const std::optional<double> got = window.evoked().value(name, want["time"].to_double());
+            CHECK(got.has_value());
+            worst = std::max(worst, std::abs(got.value_or(0.0) - value.to_double()));
+            largest = std::max(largest, std::abs(value.to_double()));
+        }
+        std::printf("evoked: %zu gradiometers drawn (MNE-Python %lld), largest difference at 100 ms %.3g T/m of %.3g\n", drawn.size(),
+                    static_cast<long long>(want["drawn"].to_integer()), worst, largest);
+        CHECK(worst < 1e-6 * largest);
+        // Nothing drawn exceeds the largest good gradiometer before the stimulus
+        double baseline = 0.0;
+        for (const std::string& name : drawn) {
+            for (double t = -0.2; t < 0.0; t += 0.005) {
+                baseline = std::max(baseline, std::abs(window.evoked().value(name, t).value_or(0.0)));
+            }
+        }
+        CHECK(baseline <= want["largest_baseline"].to_double() * 1.001);
+        CHECK(window.evoked().title().find("1 bad left out") != std::string::npos);
+    }
     const JSONArray sections = inspected["state"]["inspector"].to_array();
     CHECK(std::ranges::any_of(sections, [](const JSONValue& v) { return v.to_string() == "view"; }));
     CHECK(std::ranges::any_of(sections, [](const JSONValue& v) { return v.to_string() == "estimate"; }));
