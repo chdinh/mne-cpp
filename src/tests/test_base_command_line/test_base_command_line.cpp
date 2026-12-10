@@ -16,6 +16,13 @@
 
 #include <mne/base/command_line.h>
 #include <mne/base/json.h>
+#include <mne/base/log.h>
+#include <mne/base/temporary_directory.h>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 //=============================================================================================================
 // QT INCLUDES
@@ -28,6 +35,10 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstdio>
+#include <fstream>
+#include <functional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -60,9 +71,12 @@ private slots:
     void describesUndeclaredEffectsAsWriting();
     void recognisesDescribeJsonAnywhere();
     void reportsJsonResultsErrorsAndProgress();
+    void namesEveryErrorCode();
+    void movesWithItsOptions();
 
 private:
     static CommandLineParser makeParser();
+    static std::string standardError(const std::function<void()>& write);
 };
 
 //=============================================================================================================
@@ -342,6 +356,98 @@ void TestBaseCommandLine::reportsJsonResultsErrorsAndProgress()
     QVERIFY(plain.parse(std::vector<std::string>{"tool"}));
     QVERIFY(!plain.json_output());
     QCOMPARE(plain.progress_mode(), std::string("text"));
+}
+
+//=============================================================================================================
+
+std::string TestBaseCommandLine::standardError(const std::function<void()>& write)
+{
+    // Standard error goes to a file while write() runs
+    TemporaryDirectory dir;
+    const std::filesystem::path file = dir.file_path("stderr.txt");
+    std::fflush(stderr);
+#ifdef _WIN32
+    const int saved = _dup(_fileno(stderr));
+    std::FILE* redirected = std::freopen(file.string().c_str(), "w", stderr);
+#else
+    const int saved = dup(fileno(stderr));
+    std::FILE* redirected = std::freopen(file.c_str(), "w", stderr);
+#endif
+    if (redirected != nullptr) {
+        write();
+    }
+    std::fflush(stderr);
+#ifdef _WIN32
+    _dup2(saved, _fileno(stderr));
+    _close(saved);
+#else
+    dup2(saved, fileno(stderr));
+    close(saved);
+#endif
+    std::ifstream in(file);
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+//=============================================================================================================
+
+void TestBaseCommandLine::namesEveryErrorCode()
+{
+    CommandLineParser parser = makeParser();
+    parser.add_json_option();
+
+    // Without --json the message and the hint go to the log
+    QVERIFY(parser.parse(std::vector<std::string>{"tool"}));
+    {
+        LogCapture capture;
+        QCOMPARE(parser.fail("io", "cannot read x", "Check the path.", 3), 3);
+        QCOMPARE(capture.count(Log::Level::Critical, "cannot read x"), 1);
+        QCOMPARE(capture.count(Log::Level::Critical, "Check the path."), 1);
+    }
+
+    // With --json one line per error on standard error, named after its ErrorCode
+    QVERIFY(parser.parse(std::vector<std::string>{"tool", "--json"}));
+    const std::vector<std::pair<ErrorCode, std::string>> codes{{ErrorCode::Io, "io"},
+                                                               {ErrorCode::Format, "format"},
+                                                               {ErrorCode::NotFound, "not_found"},
+                                                               {ErrorCode::Unsupported, "unsupported"},
+                                                               {ErrorCode::InvalidArgument, "invalid_argument"}};
+    for (const auto& [code, name] : codes) {
+        const std::string line = standardError([&] { QCOMPARE(parser.fail(Error(code, "went wrong"), 5), 5); });
+        const JSONDocument error = JSONDocument::from_json(line);
+        QVERIFY2(error.is_object(), line.c_str());
+        QCOMPARE(error["type"].to_std_string(), std::string("error"));
+        QCOMPARE(error["code"].to_std_string(), name);
+        QCOMPARE(error["message"].to_std_string(), std::string("went wrong"));
+        QCOMPARE(error["exit_code"].to_integer(), std::int64_t{5});
+        QVERIFY(!error.object().contains("hint"));
+    }
+    const JSONDocument usage = JSONDocument::from_json(standardError([&] { parser.fail("usage", "--meas is required", "Give --meas <file>."); }));
+    QCOMPARE(usage["code"].to_std_string(), std::string("usage"));
+    QCOMPARE(usage["hint"].to_std_string(), std::string("Give --meas <file>."));
+    QCOMPARE(usage["exit_code"].to_integer(), std::int64_t{1});
+}
+
+//=============================================================================================================
+
+void TestBaseCommandLine::movesWithItsOptions()
+{
+    CommandLineParser parser = makeParser();
+    parser.add_option({{"scale"}, "Scale factor.", "x", "2.5", CommandLineValueInfo::number(0.0)});
+    CommandLineParser moved(std::move(parser));
+    QVERIFY(moved.parse(std::vector<std::string>{"tool", "--quick"}));
+    QVERIFY(moved.is_set("quick"));
+    CommandLineParser assigned("Another tool.");
+    assigned = std::move(moved);
+    QVERIFY(assigned.parse(std::vector<std::string>{"tool", "-r", "4"}));
+    QCOMPARE(assigned.value("repeats"), std::string("4"));
+    QCOMPARE(assigned.value("scale"), std::string("2.5"));
+    // A number keeps its type in the description, with its default
+    const JSONObject scale = assigned.describe_json("tool", "1.0")["input_schema"]["properties"]["scale"].to_object();
+    QCOMPARE(scale["type"].to_std_string(), std::string("number"));
+    QCOMPARE(scale["default"].to_double(), 2.5);
+    QCOMPARE(scale["minimum"].to_double(), 0.0);
 }
 
 //=============================================================================================================
