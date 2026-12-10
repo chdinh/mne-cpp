@@ -26,6 +26,7 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -135,6 +136,82 @@ void test_against_mne()
         CHECK(relative < 1e-9);
         CHECK(nanMismatch == 0);
     }
+}
+
+//=============================================================================================================
+// The map of ex_viz_figures (six 10-20 sensors as plot_topomap projects them) is MNE-Python's: exactly with MNE's
+// spacing of the extra points, closely with the spacing TopoInterpolator computes itself
+void test_example_against_mne()
+{
+    std::ifstream in(DATA_DIR "/topomap_oracle.json");
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const mne::JSONDocument doc = mne::JSONDocument::from_json(text);
+    const mne::JSONValue& example = doc["example"];
+    std::vector<Point> positions;
+    for (const mne::JSONValue& p : example["positions"].to_array()) {
+        positions.push_back({p.to_array()[0].to_double(), p.to_array()[1].to_double()});
+    }
+    std::vector<double> values;
+    for (const mne::JSONValue& v : example["values"].to_array()) {
+        values.push_back(v.to_double());
+    }
+    const mne::JSONArray extent = example["extent"].to_array();
+    const mne::JSONArray expected = example["grid"].to_array();
+    const double radius = example["radius"].to_double();
+    for (const bool mneSpacing : {true, false}) {
+        TopoInterpolatorOptions options;
+        if (mneSpacing) {
+            options.spacing = example["spacing"].to_double();
+        }
+        TopoInterpolator topo(positions, {0.0, 0.0}, radius, options);
+        topo.set_values(values);
+        CHECK(static_cast<int>(topo.extra_points().size()) == example["extra_points"].to_int());
+        const int n = static_cast<int>(std::lround(std::sqrt(static_cast<double>(expected.size()))));
+        const std::vector<double> grid = topo.grid(extent[0].to_double(), extent[1].to_double(), extent[2].to_double(), extent[3].to_double(), n, n);
+        double worst = 0.0;
+        int nanMismatch = 0;
+        for (std::size_t i = 0; i < grid.size(); ++i) {
+            if (expected[i].is_null() || std::isnan(grid[i])) {
+                nanMismatch += expected[i].is_null() != std::isnan(grid[i]) ? 1 : 0;
+                continue;
+            }
+            worst = std::max(worst, std::abs(grid[i] - expected[i].to_double()));
+        }
+        // The values span -2 to 2
+        std::printf("ex_viz_figures map, %s spacing %.6f: max |C++ - MNE| = %.3g of the range\n", mneSpacing ? "MNE's" : "own", topo.spacing(), worst / 4.0);
+        CHECK(nanMismatch == 0);
+        CHECK(worst / 4.0 < (mneSpacing ? 1e-9 : 2e-3));
+    }
+}
+
+//=============================================================================================================
+// A symmetric layout has several Delaunay triangulations: four points lie on one circle. The tie is decided alike on
+// every platform (exact predicates, a symbolic perturbation by point index), so the triangulation is fixed and here
+// mirror-symmetric, and an antisymmetric field gives an antisymmetric map (up to the tolerance 1e-6 of the iterative
+// gradient estimate, as scipy's). Before, the sign of the rounding error decided, and the map of ex_viz_figures
+// differed between macOS (fused multiply-add) and Linux; MNE-Python's map of this layout (qhull's order) is
+// antisymmetric only to 0.91 of the value range
+void test_symmetric_layout()
+{
+    const std::vector<Point> positions = {{0.0, 0.6}, {-0.6, 0.0}, {0.0, 0.0}, {0.6, 0.0}, {0.0, -0.6}, {0.0, -0.95}};
+    TopoInterpolator topo(positions, {0.0, 0.0}, 1.0);
+    topo.set_values(std::vector<double>{0.0, -2.0, 0.0, 2.0, 0.0, 0.0});
+    std::vector<std::array<int, 3>> triangles = topo.triangles();
+    for (std::array<int, 3>& t : triangles) {
+        std::sort(t.begin(), t.end());
+    }
+    std::sort(triangles.begin(), triangles.end());
+    const std::vector<std::array<int, 3>> expected = {{0, 1, 2}, {0, 1, 10}, {0, 2, 3}, {0, 3, 8}, {0, 8, 9}, {0, 9, 10}, {1, 2, 4}, {1, 4, 13}, {1, 10, 11}, {1, 11, 12}, {1, 12, 13}, {2, 3, 4}, {3, 4, 17}, {3, 6, 7}, {3, 6, 17}, {3, 7, 8}, {4, 5, 14}, {4, 5, 16}, {4, 13, 14}, {4, 16, 17}, {5, 14, 15}, {5, 15, 16}};
+    CHECK(triangles == expected);
+    double asymmetry = 0.0;
+    for (int r = 0; r <= 20; ++r) {
+        for (int c = 0; c <= 20; ++c) {
+            const Point p{-1.0 + 0.1 * c, -1.0 + 0.1 * r};
+            asymmetry = std::max(asymmetry, std::abs(topo.value_at(p) + topo.value_at({-p.x, p.y})));
+        }
+    }
+    std::printf("symmetric layout: %zu triangles, largest |f(x, y) + f(-x, y)| = %.3g\n", triangles.size(), asymmetry);
+    CHECK(asymmetry < 1e-6);
 }
 
 //=============================================================================================================
@@ -283,6 +360,8 @@ void test_golden()
 int main()
 {
     test_against_mne();
+    test_example_against_mne();
+    test_symmetric_layout();
     test_own_spacing();
     test_exact_cases();
     test_figure();

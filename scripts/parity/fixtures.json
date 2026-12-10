@@ -481,7 +481,7 @@
       ],
       "fixtures": {
         "src/tests/test_viz_topomap_python/data/topo_map.png": "1518892ac3cb1f25c43acc6988301efa7f047ad50e4fce6037a0d32ecec455e1",
-        "src/tests/test_viz_topomap_python/data/topomap_oracle.json": "1d731fa570feecf296f8c8c5d7d46897811908d66da4bb2bf5de81f8a4c21018"
+        "src/tests/test_viz_topomap_python/data/topomap_oracle.json": "4ef7ed91da9733207de5211dedf429fb74684f2557f84856d9074452114f5204"
       }
     },
     "test_viz_trace_browser": {

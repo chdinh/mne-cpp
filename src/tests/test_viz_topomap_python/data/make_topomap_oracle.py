@@ -10,6 +10,13 @@ sensors lie on a common circle (the Delaunay triangulation is then unique). For 
 lower resolution) is evaluated with border="mean". The median sensor spacing MNE derives from two edges of each
 Delaunay triangle, in qhull's vertex order, is stored with each case so the test can use the same extra points.
 
+The "example" entry is the map of ex_viz_figures: Fz, C3, Cz, C4, Pz and Oz of the standard 10-20 montage as
+plot_topomap projects them (rounded to 0.1 mm), a left-right gradient, head extrapolation and cubic interpolation.
+Its layout is not symmetric, so the triangulation is unique and the map comparable with MNE-Python. A symmetric
+layout (four points on a circle) has several Delaunay triangulations, and qhull picks one by its own order: for the
+symmetric layout of ex_viz_figures before December 2026 and its antisymmetric values, MNE-Python's map is not
+antisymmetric (by 0.91 of the value range +-2.4), while MNE-CPP decides such ties by a symbolic perturbation.
+
 Run from this directory: python make_topomap_oracle.py
 """
 
@@ -62,6 +69,24 @@ for extrapolate in ("head", "local", "box"):
             "grid": [number(v) for v in z.ravel()],
         })
 
+# The map of ex_viz_figures
+example_pos = np.array([[-0.0009, 0.0651], [-0.0454, 0.0158], [-0.0009, 0.0177], [0.0441, 0.0159], [-0.0011, -0.0294], [-0.0015, -0.0613]])
+example_values = np.array([0.0, -2.0, 0.0, 2.0, 0.0, 0.0])
+example_outlines = {"clip_radius": (0.095, 0.095), "clip_origin": (0.0, 0.0), "mask_pos": outlines["mask_pos"]}
+tri = Delaunay(example_pos, incremental=True)
+i1, i2, i3 = tri.simplices.T
+example_spacing = float(np.median(np.concatenate([np.linalg.norm(example_pos[a] - example_pos[b], axis=1) for a, b in ((i1, i2), (i2, i3))])))
+extent, xi, yi, grid = _setup_interp(example_pos, RES, "cubic", "head", example_outlines, "mean")
+example = {
+    "positions": [[float(x), float(y)] for x, y in example_pos],
+    "values": [float(v) for v in example_values],
+    "radius": 0.095,
+    "spacing": example_spacing,
+    "extra_points": int(grid.n_extra),
+    "extent": [float(e) for e in extent],
+    "grid": [number(v) for v in grid.set_values(example_values).set_locations(xi, yi)().ravel()],
+}
+
 oracle = {
     "mne": mne.__version__,
     "clip_origin": [0.0, 0.0],
@@ -70,6 +95,7 @@ oracle = {
     "positions": [[float(x), float(y)] for x, y in pos],
     "values": [float(v) for v in values],
     "cases": cases,
+    "example": example,
 }
 Path("topomap_oracle.json").write_text(json.dumps(oracle, separators=(",", ":")) + "\n", encoding="utf-8")
 print(f"{len(pos)} sensors, spacing {spacing:.6f}, clip radius {oracle['clip_radius']:.6f}")

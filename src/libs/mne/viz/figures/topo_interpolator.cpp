@@ -21,6 +21,7 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <limits>
@@ -29,6 +30,7 @@
 #include <numeric>
 #include <set>
 #include <utility>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -48,14 +50,106 @@ constexpr int kGhost = -1;
 
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
-// Twice the signed area of (a, b, c): positive when c lies left of a -> b
-double orient(Point a, Point b, Point c)
+// The Delaunay triangulation decides with the signs of two determinants. Sensor layouts are often symmetric, and
+// then four points lie exactly on a circle: the sign of the in-circle determinant is zero, and in floating point it
+// is the sign of its rounding error, which differs between platforms (a multiply-add fused on ARM, not on x86).
+// The signs are therefore exact (a floating-point filter, then exact arithmetic on expansions, sums of doubles
+// that hold a value without error), and an exact zero is decided by a symbolic perturbation of the points by their
+// index, so that every platform builds the same triangulation.
+
+constexpr double kEpsilon = std::numeric_limits<double>::epsilon() / 2.0;
+// Shewchuk's error bounds of the floating-point determinants, doubled, so that a fused multiply-add stays inside
+constexpr double kOrientBound = 2.0 * (3.0 + 16.0 * kEpsilon) * kEpsilon;
+constexpr double kInCircleBound = 2.0 * (10.0 + 96.0 * kEpsilon) * kEpsilon;
+
+// A value as the exact sum of its components: non-overlapping, by increasing magnitude, without zeros
+using Expansion = std::vector<double>;
+
+// a + b = s + e exactly
+std::pair<double, double> two_sum(double a, double b)
 {
-    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    const double s = a + b;
+    const double bVirtual = s - a;
+    const double aVirtual = s - bVirtual;
+    return {s, (a - aVirtual) + (b - bVirtual)};
 }
 
-// Whether d lies strictly inside the circumcircle of the counter-clockwise triangle (a, b, c)
-bool in_circle(Point a, Point b, Point c, Point d)
+// e + b, exactly
+void grow(Expansion& e, double b)
+{
+    double q = b;
+    std::size_t kept = 0;
+    for (const double h : e) {
+        const auto [sum, error] = two_sum(q, h);
+        q = sum;
+        if (error != 0.0) {
+            e[kept++] = error;
+        }
+    }
+    e.resize(kept);
+    if (q != 0.0) {
+        e.push_back(q);
+    }
+}
+
+Expansion difference(double a, double b)
+{
+    Expansion e;
+    grow(e, a);
+    grow(e, -b);
+    return e;
+}
+
+Expansion operator+(Expansion a, const Expansion& b)
+{
+    for (const double h : b) {
+        grow(a, h);
+    }
+    return a;
+}
+
+Expansion operator-(Expansion a, const Expansion& b)
+{
+    for (const double h : b) {
+        grow(a, -h);
+    }
+    return a;
+}
+
+Expansion operator*(const Expansion& a, const Expansion& b)
+{
+    Expansion product;
+    for (const double x : a) {
+        for (const double y : b) {
+            const double p = x * y;
+            // The rounding error of the product, exact with a fused multiply-add
+            grow(product, std::fma(x, y, -p));
+            grow(product, p);
+        }
+    }
+    return product;
+}
+
+int sign(const Expansion& e)
+{
+    return e.empty() ? 0 : (e.back() > 0.0 ? 1 : -1);
+}
+
+// The sign of twice the signed area of (a, b, c): positive when c lies left of a -> b
+int orient(Point a, Point b, Point c)
+{
+    const double left = (b.x - a.x) * (c.y - a.y);
+    const double right = (b.y - a.y) * (c.x - a.x);
+    const double det = left - right;
+    if (std::abs(det) > kOrientBound * (std::abs(left) + std::abs(right))) {
+        return det > 0.0 ? 1 : -1;
+    }
+    return sign(difference(b.x, a.x) * difference(c.y, a.y) - difference(b.y, a.y) * difference(c.x, a.x));
+}
+
+// The sign of the in-circle determinant: positive when d lies inside the circumcircle of the counter-clockwise
+// triangle (a, b, c), zero when the four points lie on one circle
+int in_circle_exact(Point a, Point b, Point c, Point d)
 {
     const double adx = a.x - d.x;
     const double ady = a.y - d.y;
@@ -63,9 +157,52 @@ bool in_circle(Point a, Point b, Point c, Point d)
     const double bdy = b.y - d.y;
     const double cdx = c.x - d.x;
     const double cdy = c.y - d.y;
-    const double det = (adx * adx + ady * ady) * (bdx * cdy - cdx * bdy) - (bdx * bdx + bdy * bdy) * (adx * cdy - cdx * ady) +
-        (cdx * cdx + cdy * cdy) * (adx * bdy - bdx * ady);
-    return det > 0.0;
+    const double alift = adx * adx + ady * ady;
+    const double blift = bdx * bdx + bdy * bdy;
+    const double clift = cdx * cdx + cdy * cdy;
+    const double det = alift * (bdx * cdy - cdx * bdy) + blift * (cdx * ady - adx * cdy) + clift * (adx * bdy - bdx * ady);
+    const double permanent = alift * (std::abs(bdx * cdy) + std::abs(cdx * bdy)) + blift * (std::abs(cdx * ady) + std::abs(adx * cdy)) +
+        clift * (std::abs(adx * bdy) + std::abs(bdx * ady));
+    if (std::abs(det) > kInCircleBound * permanent) {
+        return det > 0.0 ? 1 : -1;
+    }
+    const Expansion eadx = difference(a.x, d.x);
+    const Expansion eady = difference(a.y, d.y);
+    const Expansion ebdx = difference(b.x, d.x);
+    const Expansion ebdy = difference(b.y, d.y);
+    const Expansion ecdx = difference(c.x, d.x);
+    const Expansion ecdy = difference(c.y, d.y);
+    const Expansion ealift = eadx * eadx + eady * eady;
+    const Expansion eblift = ebdx * ebdx + ebdy * ebdy;
+    const Expansion eclift = ecdx * ecdx + ecdy * ecdy;
+    return sign(ealift * (ebdx * ecdy - ecdx * ebdy) + eblift * (ecdx * eady - eadx * ecdy) + eclift * (eadx * ebdy - ebdx * eady));
+}
+
+// Whether point d lies inside the circumcircle of the counter-clockwise triangle (a, b, c), the points given by their
+// indices. On the circle the lifted height |p|^2 of each point counts as raised by an infinitesimal that is larger for
+// a smaller index (simulation of simplicity): the first of the four points whose raise changes the determinant decides.
+bool in_circle(const std::vector<Point>& points, int a, int b, int c, int d)
+{
+    const auto at = [&points](int i) {
+        return points[static_cast<std::size_t>(i)];
+    };
+    const int exact = in_circle_exact(at(a), at(b), at(c), at(d));
+    if (exact != 0) {
+        return exact > 0;
+    }
+    std::array<int, 4> order = {a, b, c, d};
+    std::sort(order.begin(), order.end());
+    for (const int p : order) {
+        // The derivative of the determinant by the lifted height of p
+        const int derivative = p == a ? orient(at(d), at(b), at(c))
+            : p == b                  ? orient(at(d), at(c), at(a))
+            : p == c                  ? orient(at(d), at(a), at(b))
+                                      : -orient(at(a), at(b), at(c));
+        if (derivative != 0) {
+            return derivative > 0;
+        }
+    }
+    return false;
 }
 
 // Whether p lies strictly between a and b on their line
@@ -113,7 +250,7 @@ Triangulation delaunay(const std::vector<Point>& points)
         }
     }
     for (int i = b + 1; b >= 0 && i < n && c < 0; ++i) {
-        if (orient(points[0], points[static_cast<std::size_t>(b)], points[static_cast<std::size_t>(i)]) != 0.0) {
+        if (orient(points[0], points[static_cast<std::size_t>(b)], points[static_cast<std::size_t>(i)]) != 0) {
             c = i;
         }
     }
@@ -123,7 +260,7 @@ Triangulation delaunay(const std::vector<Point>& points)
     const auto at = [&points](int i) {
         return points[static_cast<std::size_t>(i)];
     };
-    if (orient(at(a), at(b), at(c)) < 0.0) {
+    if (orient(at(a), at(b), at(c)) < 0) {
         std::swap(b, c);
     }
     // A triangle (u, v, kGhost) stands for the outside beyond the hull edge u -> v, which lies on its left
@@ -141,10 +278,10 @@ Triangulation delaunay(const std::vector<Point>& points)
         for (std::size_t t = 0; t < triangles.size(); ++t) {
             const std::array<int, 3>& v = triangles[t];
             if (v[2] == kGhost) {
-                const double o = orient(at(v[0]), at(v[1]), p);
-                bad[t] = static_cast<char>(o > 0.0 || (o == 0.0 && between(at(v[0]), at(v[1]), p)));
+                const int o = orient(at(v[0]), at(v[1]), p);
+                bad[t] = static_cast<char>(o > 0 || (o == 0 && between(at(v[0]), at(v[1]), p)));
             } else {
-                bad[t] = static_cast<char>(in_circle(at(v[0]), at(v[1]), at(v[2]), p));
+                bad[t] = static_cast<char>(in_circle(points, v[0], v[1], v[2], i));
             }
         }
         // The edges of the cavity: edges of bad triangles whose reverse belongs to no other bad triangle
@@ -393,9 +530,36 @@ void TopoInterpolator::place_extra_points(Point origin, double radius)
             const double step = 2.0 * std::numbers::pi / static_cast<double>(count);
             const double r = radius * 1.1 + d;
             m_extra.reserve(static_cast<std::size_t>(count));
+            // With a number of points divisible by four the circle is exactly symmetric to both axes and both
+            // diagonals, as a symmetric sensor layout is: the points of the other quadrants and octants are those
+            // of the first octant with their coordinates swapped and negated, not cosines of other angles that may
+            // be one bit off. The ties this leaves are decided alike everywhere (in_circle()).
+            const long long quarter = count % 4 == 0 ? count / 4 : 0;
             for (long long k = 0; k < count; ++k) {
-                const double a = static_cast<double>(k) * step;
-                m_extra.push_back({std::cos(a) * r + origin.x, std::sin(a) * r + origin.y});
+                Point unit;
+                if (quarter > 0) {
+                    const long long j = k % quarter;
+                    const double a = static_cast<double>(std::min(j, quarter - j)) * step;
+                    const Point octant = 2 * j <= quarter ? Point{std::cos(a), std::sin(a)} : Point{std::sin(a), std::cos(a)};
+                    switch (k / quarter) {
+                        case 0:
+                            unit = octant;
+                            break;
+                        case 1:
+                            unit = {-octant.y, octant.x};
+                            break;
+                        case 2:
+                            unit = {-octant.x, -octant.y};
+                            break;
+                        default:
+                            unit = {octant.y, -octant.x};
+                            break;
+                    }
+                } else {
+                    const double a = static_cast<double>(k) * step;
+                    unit = {std::cos(a), std::sin(a)};
+                }
+                m_extra.push_back({unit.x * r + origin.x, unit.y * r + origin.y});
             }
             break;
         }

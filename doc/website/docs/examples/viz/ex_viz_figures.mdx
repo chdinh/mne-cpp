@@ -224,10 +224,16 @@ int main()
     ok &= expect(sensors.selected() == std::vector<std::size_t>{1}, "a click selects the sensor under it");
 
     //! [topo_map_usage]
-    // mne.viz.plot_topomap: a left-right gradient over six sensors, interpolated as MNE does (Clough-Tocher)
+    // mne.viz.plot_topomap: a left-right gradient over six sensors of the standard 10-20 montage, projected as MNE
+    // projects them (metres, head radius 0.095 m), interpolated as MNE does (Clough-Tocher)
     TopoMapFigure topoMap;
-    topoMap.set_sensors({{"Fz", {0.0, 0.6}}, {"C3", {-0.6, 0.0}}, {"Cz", {0.0, 0.0}}, {"C4", {0.6, 0.0}}, {"Pz", {0.0, -0.6}}, {"Oz", {0.0, -0.95}}});
-    topoMap.set_head({0.0, 0.0}, 1.0);
+    topoMap.set_sensors({{"Fz", {-0.0009, 0.0651}},
+                         {"C3", {-0.0454, 0.0158}},
+                         {"Cz", {-0.0009, 0.0177}},
+                         {"C4", {0.0441, 0.0159}},
+                         {"Pz", {-0.0011, -0.0294}},
+                         {"Oz", {-0.0015, -0.0613}}});
+    topoMap.set_head({0.0, 0.0}, 0.095);
     topoMap.set_values({0.0, -2.0, 0.0, 2.0, 0.0, 0.0});
     topoMap.set_colorbar_label("uV");
     const Expected<void> topoPng = to_raster(topoMap.picture(360, 300, metrics, Font{"", 0.0, 13.0})).save_png(dir / "topomap.png");

@@ -28,10 +28,16 @@ The sensors are those of a [`SensorLayout`](/docs/api/viz/sensor-layout), in lay
 The figure is not zoomable: it lays itself out to the view size. `picture()` renders it at any size, e.g. to export it with `write_svg()` or `to_raster()`.
 
 ```cpp title="src/examples/ex_viz_figures/main.cpp"
-// mne.viz.plot_topomap: a left-right gradient over six sensors, interpolated as MNE does (Clough-Tocher)
+// mne.viz.plot_topomap: a left-right gradient over six sensors of the standard 10-20 montage, projected as MNE
+// projects them (metres, head radius 0.095 m), interpolated as MNE does (Clough-Tocher)
 TopoMapFigure topoMap;
-topoMap.set_sensors({{"Fz", {0.0, 0.6}}, {"C3", {-0.6, 0.0}}, {"Cz", {0.0, 0.0}}, {"C4", {0.6, 0.0}}, {"Pz", {0.0, -0.6}}, {"Oz", {0.0, -0.95}}});
-topoMap.set_head({0.0, 0.0}, 1.0);
+topoMap.set_sensors({{"Fz", {-0.0009, 0.0651}},
+                     {"C3", {-0.0454, 0.0158}},
+                     {"Cz", {-0.0009, 0.0177}},
+                     {"C4", {0.0441, 0.0159}},
+                     {"Pz", {-0.0011, -0.0294}},
+                     {"Oz", {-0.0015, -0.0613}}});
+topoMap.set_head({0.0, 0.0}, 0.095);
 topoMap.set_values({0.0, -2.0, 0.0, 2.0, 0.0, 0.0});
 topoMap.set_colorbar_label("uV");
 const Expected<void> topoPng = to_raster(topoMap.picture(360, 300, metrics, Font{"", 0.0, 13.0})).save_png(dir / "topomap.png");
@@ -375,20 +381,20 @@ The view size changed; figures that are not zoomable lay themselves out to it.
 Figures of viz without a GUI toolkit: draw a figure on a Canvas, plot a line chart, and write both as SVG and PNG without Qt.
 
 ````cpp title="src/examples/ex_viz_figures/main.cpp, line 138"
-// mne.viz.plot_topomap: a left-right gradient over six sensors, interpolated as MNE does (Clough-Tocher)
+// mne.viz.plot_topomap: a left-right gradient over six sensors of the standard 10-20 montage, projected as MNE
+// projects them (metres, head radius 0.095 m), interpolated as MNE does (Clough-Tocher)
 TopoMapFigure topoMap;
-topoMap.set_sensors({{"Fz", {0.0, 0.6}}, {"C3", {-0.6, 0.0}}, {"Cz", {0.0, 0.0}}, {"C4", {0.6, 0.0}}, {"Pz", {0.0, -0.6}}, {"Oz", {0.0, -0.95}}});
-topoMap.set_head({0.0, 0.0}, 1.0);
+topoMap.set_sensors({{"Fz", {-0.0009, 0.0651}},
+                     {"C3", {-0.0454, 0.0158}},
+                     {"Cz", {-0.0009, 0.0177}},
+                     {"C4", {0.0441, 0.0159}},
+                     {"Pz", {-0.0011, -0.0294}},
+                     {"Oz", {-0.0015, -0.0613}}});
+topoMap.set_head({0.0, 0.0}, 0.095);
 topoMap.set_values({0.0, -2.0, 0.0, 2.0, 0.0, 0.0});
 topoMap.set_colorbar_label("uV");
 const Expected<void> topoPng = to_raster(topoMap.picture(360, 300, metrics, Font{"", 0.0, 13.0})).save_png(dir / "topomap.png");
 // The interpolator alone, e.g. for a fixed grid re-evaluated for every sample
-TopoInterpolatorOptions options;
-options.interpolation = TopoInterpolation::Cubic; // MNE's image_interp="cubic"
-options.extrapolation = TopoExtrapolation::Head;  // MNE's extrapolate="head", as for EEG
-TopoInterpolator field({{0.0, 0.6}, {-0.6, 0.0}, {0.6, 0.0}, {0.0, -0.6}}, {0.0, 0.0}, 1.0, options);
-field.set_values(std::vector<double>{0.0, -1.0, 1.0, 0.0});
-const double atCentre = field.value_at({0.0, 0.0});
 ````
 
 ### [ex_compute_forward](../../examples/fwd/ex_compute_forward.mdx)
