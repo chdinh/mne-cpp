@@ -1,0 +1,124 @@
+---
+id: backend-description
+title: "mne::BackendDescription"
+sidebar_label: BackendDescription
+sidebar_position: 14
+---
+
+# BackendDescription
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Machine Learning Library &nbsp;·&nbsp; **Source:** [`ml/backend_description.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/ml/backend_description.h)
+
+`#include <mne/ml/ml.h>`
+
+Minimal include: `#include <mne/ml/backend_description.h>`
+
+```cpp
+struct mne::BackendDescription
+```
+
+The description an inference backend registers with [`InferenceBackendRegistry`](/docs/api/ml/inference-backend-registry).
+
+Device availability is what the loaded runtime offers (for ONNX Runtime, its execution providers); whether the hardware is present shows only when a model loads, and the registry then falls back along the ranking, to the CPU last.
+
+Name, version, formats, devices and capabilities of an inference backend.
+
+```cpp title="src/examples/ex_ml/main.cpp"
+// The variants of a model; the registry loads the best one the backends and the hardware run, the CPU last
+const std::vector<ModelVariant> variants{
+    {.file = MNE_EX_ML_DATA_DIR "/affine_softmax.onnx", .device = InferenceDevice::CoreMl},
+    {.file = MNE_EX_ML_DATA_DIR "/affine_softmax.onnx", .device = InferenceDevice::Cuda},
+    {.file = MNE_EX_ML_DATA_DIR "/affine_softmax.onnx"},
+};
+const Expected<LoadedModel> best = InferenceBackendRegistry::instance().load(variants);
+const std::optional<BackendDescription> onnx = InferenceBackendRegistry::instance().description("onnx");
+// best->choice.reason: the variant, backend and device, and why (for logs and the Models panel)
+```
+
+---
+
+## Public Methods
+
+### is_available(device)
+
+**Parameters:**
+
+- **device** : *InferenceDevice*
+  A device.
+
+**Returns:**
+
+- *bool* — Whether the backend lists `device` as available.
+
+---
+
+### reads_format(format)
+
+**Parameters:**
+
+- **format** : *std::string_view*
+  A format name, compared case-insensitively.
+
+**Returns:**
+
+- *bool* — Whether the backend reads `format`.
+
+---
+
+### claims_extension(extension)
+
+**Parameters:**
+
+- **extension** : *std::string_view*
+  A file extension with the dot, compared case-insensitively.
+
+**Returns:**
+
+- *bool* — Whether the backend claims files with `extension`.
+
+---
+
+### runs_precision(precision)
+
+**Parameters:**
+
+- **precision** : *ModelPrecision*
+  A precision.
+
+**Returns:**
+
+- *bool* — Whether the backend runs models of `precision`.
+
+---
+
+## Example
+
+- Start here: [ex_ml](../../examples/ml/ex_ml.mdx) — ML library: tensors, ONNX inference through the InferenceModel interface, and the Python trainer.
+- Full source: [`src/examples/ex_ml/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_ml/main.cpp)
+- Build target: `ex_ml` (runs under CTest)
+
+## Used in examples
+
+### [ex_ml](../../examples/ml/ex_ml.mdx)
+
+ML library: tensors, ONNX inference through the InferenceModel interface, and the Python trainer.
+
+````cpp title="src/examples/ex_ml/main.cpp, line 156"
+        {.file = MNE_EX_ML_DATA_DIR "/affine_softmax.onnx"},
+    };
+    const Expected<LoadedModel> best = InferenceBackendRegistry::instance().load(variants);
+    const std::optional<BackendDescription> onnx = InferenceBackendRegistry::instance().description("onnx");
+    // best->choice.reason: the variant, backend and device, and why (for logs and the Models panel)
+    const MatrixXf bestProbabilities = best ? best->model->predict(batch).toMatrixXf() : MatrixXf();
+    const bool onOffered = best && onnx && onnx->is_available(best->choice.device) && best->model->device() == best->choice.device;
+    ok &= expect(onOffered && bestProbabilities.rows() == 2 && (bestProbabilities - expected).cwiseAbs().maxCoeff() < 1e-5f,
+                 "InferenceBackendRegistry: the best variant runs on a device ONNX Runtime offers and matches NumPy");
+#else
+    const Expected<std::unique_ptr<InferenceModel>> missing = InferenceBackendRegistry::instance().load(MNE_EX_ML_DATA_DIR "/affine_softmax.onnx");
+    ok &= expect(!missing && missing.error().code == ErrorCode::Unsupported,
+                 "InferenceBackendRegistry: without mne_ml_onnx no backend loads .onnx files (Unsupported)");
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

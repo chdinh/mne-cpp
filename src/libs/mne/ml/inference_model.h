@@ -38,15 +38,16 @@
 //=============================================================================================================
 
 #include "bound_inference.h"
+#include "inference_tensor.h"
 #include "ml_global.h"
 #include "ml_types.h"
-#include "inference_tensor.h"
 #include <mne/base/error.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
@@ -58,6 +59,9 @@
 
 namespace mne
 {
+
+enum class InferenceDevice : std::uint8_t;
+struct ModelVariant;
 
 //=============================================================================================================
 /**
@@ -100,6 +104,26 @@ public:
      * @return True if successful.
      */
     virtual bool load(const std::string& path) = 0;
+
+    //=========================================================================================================
+    /**
+     * Loads a variant of a model to run on @p device: the step of InferenceBackendRegistry::load() after it chose
+     * the variant and the device. The default runs on the CPU only, through load().
+     *
+     * @param[in] variant   The variant; its file (UTF-8) and precision.
+     * @param[in] device    Device to run on, one the backend's description lists as available.
+     * @return Nothing, or ErrorCode::Unsupported if the backend cannot run the model on @p device,
+     *         ErrorCode::Format if it cannot load the file.
+     * @since 3.0.0
+     */
+    [[nodiscard]] virtual Expected<void> load_variant(const ModelVariant& variant, InferenceDevice device);
+
+    //=========================================================================================================
+    /**
+     * @return The device the loaded model runs on; the CPU unless load_variant() chose another.
+     * @since 3.0.0
+     */
+    [[nodiscard]] virtual InferenceDevice device() const;
 
     //=========================================================================================================
     /**

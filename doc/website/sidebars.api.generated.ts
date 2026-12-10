@@ -304,7 +304,13 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/ml/bound-inference',
         'api/ml/tensor-port',
         'api/ml/tensor-binding',
-        'api/ml/inference-placement'
+        'api/ml/inference-placement',
+        'api/ml/backend-description',
+        'api/ml/device-support',
+        'api/ml/model-variant',
+        'api/ml/variant-preferences',
+        'api/ml/variant-choice',
+        'api/ml/loaded-model'
       ],
     },
     {

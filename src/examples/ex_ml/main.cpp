@@ -11,8 +11,9 @@
  *
  * Registers the ONNX backend of mne_ml_onnx, loads a bundled two-class softmax(x W + b) ONNX model (written by
  * data/make_fixture.py) through InferenceBackendRegistry, runs it on two rows and compares the probabilities with
- * the NumPy closed form, then runs a short Python script through ModelTrainer. Without ONNX Runtime, loading the
- * model is an Unsupported error. Exits non-zero on any mismatch.
+ * the NumPy closed form, loads the best of its variants for the hardware (an ONNX Runtime execution provider, the
+ * CPU last), then runs a short Python script through ModelTrainer. Without ONNX Runtime, loading the model is an
+ * Unsupported error. Exits non-zero on any mismatch.
  */
 
 //=============================================================================================================
@@ -34,6 +35,7 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <optional>
 #include <print>
 #include <string>
 #include <string_view>
@@ -145,6 +147,22 @@ int main()
                                             sweepError));
     }
     //! [ml_onnx_figure]
+
+    //! [model_variant_usage]
+    // The variants of a model; the registry loads the best one the backends and the hardware run, the CPU last
+    const std::vector<ModelVariant> variants{
+        {.file = MNE_EX_ML_DATA_DIR "/affine_softmax.onnx", .device = InferenceDevice::CoreMl},
+        {.file = MNE_EX_ML_DATA_DIR "/affine_softmax.onnx", .device = InferenceDevice::Cuda},
+        {.file = MNE_EX_ML_DATA_DIR "/affine_softmax.onnx"},
+    };
+    const Expected<LoadedModel> best = InferenceBackendRegistry::instance().load(variants);
+    const std::optional<BackendDescription> onnx = InferenceBackendRegistry::instance().description("onnx");
+    // best->choice.reason: the variant, backend and device, and why (for logs and the Models panel)
+    //! [model_variant_usage]
+    const MatrixXf bestProbabilities = best ? best->model->predict(batch).toMatrixXf() : MatrixXf();
+    const bool onOffered = best && onnx && onnx->is_available(best->choice.device) && best->model->device() == best->choice.device;
+    ok &= expect(onOffered && bestProbabilities.rows() == 2 && (bestProbabilities - expected).cwiseAbs().maxCoeff() < 1e-5f,
+                 "InferenceBackendRegistry: the best variant runs on a device ONNX Runtime offers and matches NumPy");
 #else
     const Expected<std::unique_ptr<InferenceModel>> missing = InferenceBackendRegistry::instance().load(MNE_EX_ML_DATA_DIR "/affine_softmax.onnx");
     ok &= expect(!missing && missing.error().code == ErrorCode::Unsupported,

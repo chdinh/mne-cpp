@@ -113,6 +113,32 @@ Load a model from disk.
 
 ---
 
+### load_variant(variant, device)
+
+Loads `variant` to run on `device` through the matching execution provider: Core ML (an ML program on the CPU and GPU for a float32 or float64 variant, which keeps float32 arithmetic, and on every compute unit including the Neural [`Engine`](/docs/api/engine/engine-class) for a less precise one), CUDA, TensorRT, DirectML (only where the runtime's DirectML header is installed) or WebGPU; nodes the provider does not take run on the CPU.
+
+**Parameters:**
+
+- **variant** : *const [ModelVariant](/docs/api/ml/model-variant) &*
+  The variant; its file (UTF-8) and precision.
+
+- **device** : *InferenceDevice*
+  Device to run on.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Nothing, or `ErrorCode::Unsupported` if ONNX Runtime has no provider for `device` or cannot start it, `ErrorCode::Io` if the file does not exist, `ErrorCode::Format` if the runtime cannot load it.
+
+---
+
+### device()
+
+**Returns:**
+
+- *InferenceDevice* — The device whose execution provider the loaded session uses.
+
+---
+
 ### isLoaded()
 
 **Returns:**
@@ -152,7 +178,7 @@ Load a model from disk.
 
 ### bind(inputs, outputs, placement)
 
-Creates a session of its own for per-block inference: CPU execution provider with `placement.threads` operator threads (one runs on the caller's thread alone), memory arena and memory pattern on, and the buffers bound once through an ONNX Runtime IoBinding, so run() passes no arguments and copies nothing.
+Creates a session of its own for per-block inference, on the CPU whatever device `load_variant()` chose (other devices join the measured placements later): CPU execution provider with `placement.threads` operator threads (one runs on the caller's thread alone), memory arena and memory pattern on, and the buffers bound once through an ONNX Runtime IoBinding, so run() passes no arguments and copies nothing.
 
 ONNX Runtime still allocates inside Run (its execution frame), so `BoundInference::allocation_free()` is false.
 
@@ -170,6 +196,18 @@ ONNX Runtime still allocates inside Run (its execution frame), so `BoundInferenc
 **Returns:**
 
 - *[Expected](/docs/api/base/expected)&lt; std::unique_ptr&lt; [BoundInference](/docs/api/ml/bound-inference) &gt; &gt;* — The bound model, or Unsupported (no model loaded), Format (a name, shape or element type that does not match, no output bound, or an ONNX Runtime error).
+
+---
+
+## Static Methods
+
+### backend_description()
+
+Describes ONNX Runtime as loaded in the process: its version, the .onnx format, the devices of its execution providers with the ones the runtime offers (Ort::GetAvailableProviders()) available, the precisions it runs, dynamic shapes, streaming state (`bind()`) and portable files.
+
+**Returns:**
+
+- *[BackendDescription](/docs/api/ml/backend-description)* — The description `register_onnx_backend()` registers.
 
 ---
 

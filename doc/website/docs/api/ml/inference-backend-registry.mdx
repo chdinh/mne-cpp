@@ -17,9 +17,9 @@ Minimal include: `#include <mne/ml/inference_backend_registry.h>`
 class mne::InferenceBackendRegistry
 ```
 
-The inference backends of the program: each creates [`InferenceModel`](/docs/api/ml/inference-model) objects and claims file extensions.
+The inference backends of the program: each describes itself and creates [`InferenceModel`](/docs/api/ml/inference-model) objects.
 
-Thread-safe. Backends are added once and never removed; the first backend that claims an extension handles files with it.
+Thread-safe. Backends are added once and never removed. Where several backends read a file, the one that registered first runs it, unless `VariantPreferences::backends` or `ModelVariant::backend` say otherwise.
 
 ```cpp title="src/examples/ex_ml/main.cpp"
 register_onnx_backend(); // mne_ml_onnx: once per program, before the first model is loaded
@@ -38,24 +38,21 @@ const Expected<std::unique_ptr<InferenceModel>> found = InferenceBackendRegistry
 
 ---
 
-### add(name, extensions, factory)
+### add(description, factory)
 
 Registers a backend.
 
 **Parameters:**
 
-- **name** : *const std::string &*
-  Name of the backend, as `InferenceModel::modelType()` returns it (e.g. "onnx").
-
-- **extensions** : *const std::vector&lt; std::string &gt; &*
-  File extensions it loads, with the dot (e.g. ".onnx"); compared case-insensitively.
+- **description** : *[BackendDescription](/docs/api/ml/backend-description)*
+  Name, formats, extensions, devices and capabilities; the CPU must be an available device, since it is every model's fallback. Formats and extensions compare case-insensitively.
 
 - **factory** : *Factory*
   Creates an empty model of the backend.
 
 **Returns:**
 
-- *bool* — False if the name is empty, already registered, or the factory is empty.
+- *bool* — False if the name is empty or already registered, the factory is empty or the CPU is not available.
 
 ---
 
@@ -93,9 +90,84 @@ Registers a backend.
 
 ---
 
+### descriptions()
+
+**Returns:**
+
+- *std::vector&lt; [BackendDescription](/docs/api/ml/backend-description) &gt;* — The descriptions of the registered backends, in the order they were registered.
+
+---
+
+### description(name)
+
+**Parameters:**
+
+- **name** : *const std::string &*
+  Name of a backend.
+
+**Returns:**
+
+- *std::optional&lt; [BackendDescription](/docs/api/ml/backend-description) &gt;* — Its description, or none if no backend of this name is registered.
+
+---
+
+### rank(variants, preferences)
+
+Ranks the ways to run `variants` on the registered backends (`rank_variants()`), without loading anything.
+
+**Parameters:**
+
+- **variants** : *std::span&lt; const [ModelVariant](/docs/api/ml/model-variant) &gt;*
+  The variants of one model.
+
+- **preferences** : *const [VariantPreferences](/docs/api/ml/variant-preferences) &*
+  Order of devices and backends.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; std::vector&lt; [VariantChoice](/docs/api/ml/variant-choice) &gt; &gt;* — The ranked choices, the best first, or the error of `rank_variants()`.
+
+---
+
+### load(variants, preferences)
+
+Loads the best variant the registered backends and the hardware run: tries the choices of `rank()` in turn until one loads (`InferenceModel::load_variant()`), so a device that fails falls back to the next, the CPU last; the reason of the choice names the attempts that failed.
+
+**Parameters:**
+
+- **variants** : *std::span&lt; const [ModelVariant](/docs/api/ml/model-variant) &gt;*
+  The variants of one model.
+
+- **preferences** : *const [VariantPreferences](/docs/api/ml/variant-preferences) &*
+  Order of devices and backends.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [LoadedModel](/docs/api/ml/loaded-model) &gt;* — The loaded model and its choice, or the [`Error`](/docs/api/base/error): `ErrorCode::InvalidArgument` without variants, `ErrorCode::Unsupported` if no registered backend runs any variant, `ErrorCode::Io` if no file of a runnable variant exists, `ErrorCode::Format` if the backends cannot load them.
+
+---
+
+### load(variant, preferences)
+
+Loads one variant on the backend that reads it, on its device or else on the CPU.
+
+**Parameters:**
+
+- **variant** : *const [ModelVariant](/docs/api/ml/model-variant) &*
+  File, format or backend, device and precision.
+
+- **preferences** : *const [VariantPreferences](/docs/api/ml/variant-preferences) &*
+  Order of devices and backends.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [LoadedModel](/docs/api/ml/loaded-model) &gt;* — As `load()` of a list of variants.
+
+---
+
 ### load(path)
 
-Loads a model with the backend registered for the extension of `path`.
+Loads a model file on the CPU with the first registered backend that claims its extension.
 
 **Parameters:**
 
@@ -130,7 +202,7 @@ Loads a model with the backend registered for the extension of `path`.
 
 ML library: tensors, ONNX inference through the InferenceModel interface, and the Python trainer.
 
-````cpp title="src/examples/ex_ml/main.cpp, line 83"
+````cpp title="src/examples/ex_ml/main.cpp, line 85"
 #ifdef MNE_USE_ONNXRUNTIME
     register_onnx_backend(); // mne_ml_onnx: once per program, before the first model is loaded
     const Expected<std::unique_ptr<InferenceModel>> found = InferenceBackendRegistry::instance().load(MNE_EX_ML_DATA_DIR "/affine_softmax.onnx");

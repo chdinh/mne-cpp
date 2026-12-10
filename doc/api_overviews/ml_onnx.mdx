@@ -22,7 +22,7 @@ Dependencies: `mne_ml`, `mne_base`, ONNX Runtime (private; its shared library is
 
 | Class / Function | Header | Description |
 |---|---|---|
-| `ONNXModel` | `ml/backends/onnx/onnx_model.h` | `InferenceModel` that runs `.onnx` graphs through ONNX Runtime with a cached CPU session |
+| `ONNXModel` | `ml/backends/onnx/onnx_model.h` | `InferenceModel` that runs `.onnx` graphs through ONNX Runtime, on the CPU or through an execution provider |
 | `register_onnx_backend` | `ml/backends/onnx/onnx_backend.h` | Registers `ONNXModel` as the backend `"onnx"` for `.onnx` files with `InferenceBackendRegistry` |
 
 ## Registration
@@ -42,6 +42,22 @@ if (model) {
 }
 ```
 
+## Devices: execution providers
+
+`register_onnx_backend()` registers the `BackendDescription` of `ONNXModel::backend_description()`: ONNX Runtime's version, the `onnx` format, its devices with those the loaded runtime offers (`Ort::GetAvailableProviders()`) marked available, the precisions it runs (float64 to int8), dynamic shapes, streaming state (`bind()`) and portable files (one `.onnx` file runs on every provider). `load_variant(variant, device)` appends the provider of the device in front of the CPU provider, which runs the nodes the provider does not take:
+
+| Device | Execution provider | Built in MNE-CPP's archives |
+|---|---|---|
+| `Cpu` | `CPUExecutionProvider` | everywhere |
+| `CoreMl` | `CoreMLExecutionProvider` (ML program; CPU and GPU for float32 and float64 variants, also the Neural Engine for less precise ones) | macOS |
+| `Cuda`, `TensorRt` | `CUDAExecutionProvider`, `TensorrtExecutionProvider` | option (`--use_cuda`, `--use_tensorrt`) |
+| `DirectMl` | `DmlExecutionProvider` (needs `dml_provider_factory.h` at build time) | option (`--use_dml`) |
+| `WebGpu` | `WebGpuExecutionProvider` | option (`--use_webgpu`) |
+
+A provider the runtime lacks or cannot start is an `ErrorCode::Unsupported` value; `InferenceBackendRegistry::load()` then tries its next choice, the CPU last, and records why. `bind()` creates a CPU session whatever the device, so `InferenceStream` runs as before.
+
+ONNX Runtime itself is built in MNE-CPP's CI from a reviewed mirror at a pinned commit, with telemetry off (`scripts/ci/onnxruntime_pin.json`, [Deployment](/docs/development/ci-deployment)).
+
 ## ONNXModel
 
 `ONNXModel` can also be used directly:
@@ -57,7 +73,10 @@ if (model.load("cmne_lstm.onnx")) {
 
 | Method | Description |
 |---|---|
-| `load(path)` | Load an `.onnx` file and create an inference session (all graph optimisations, one intra-op thread) |
+| `load(path)` | Load an `.onnx` file and create a CPU inference session (all graph optimisations, one intra-op thread) |
+| `load_variant(variant, device)` | Load a variant on the execution provider of a device; an error value if the runtime cannot |
+| `device()` | The device of the loaded session |
+| `backend_description()` | The description `register_onnx_backend()` registers (static) |
 | `predict(input)` | Run the session on the input tensor (zero-copy input, owning output); throws `std::runtime_error` if no model is loaded |
 | `save(path)` | Not supported: ONNX graphs are written by their training framework; returns false |
 | `isLoaded()` | True once a session is ready |

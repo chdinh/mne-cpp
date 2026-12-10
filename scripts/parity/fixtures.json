@@ -149,6 +149,14 @@
         "src/tests/test_inv_source_placement/data/placement_oracle.json": "93dafcaedb958108849097eb1d7d938463d1cd30ab9033c231af2c2ebe20f070"
       }
     },
+    "test_ml_inference_backends": {
+      "generators": [
+        "src/tests/test_ml_inference_backends/data/make_linear.py"
+      ],
+      "fixtures": {
+        "src/tests/test_ml_inference_backends/data/linear.onnx": "d1c24919bc5781997bd8b72a21151af6d5205369f16249cdd9cac33a715e5272"
+      }
+    },
     "test_mne_acq_tool_oracle": {
       "generators": [
         "src/tests/test_mne_acq_tool_oracle/data/make_acq_fixtures.py"

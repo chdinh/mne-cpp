@@ -16,6 +16,7 @@
 
 #include "onnx_backend.h"
 #include "onnx_model.h"
+#include <mne/ml/backend_description.h>
 #include <mne/ml/inference_backend_registry.h>
 
 //=============================================================================================================
@@ -30,7 +31,7 @@
 
 bool mne::register_onnx_backend()
 {
-    static const bool registered = InferenceBackendRegistry::instance().add("onnx", {".onnx"}, [] {
+    static const bool registered = InferenceBackendRegistry::instance().add(ONNXModel::backend_description(), [] {
         return std::make_unique<ONNXModel>();
     });
     return registered;

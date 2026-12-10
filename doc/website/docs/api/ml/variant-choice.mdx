@@ -1,0 +1,44 @@
+---
+id: variant-choice
+title: "mne::VariantChoice"
+sidebar_label: VariantChoice
+sidebar_position: 18
+---
+
+# VariantChoice
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Machine Learning Library &nbsp;·&nbsp; **Source:** [`ml/model_variant.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/ml/model_variant.h)
+
+`#include <mne/ml/ml.h>`
+
+Minimal include: `#include <mne/ml/model_variant.h>`
+
+```cpp
+struct mne::VariantChoice
+```
+
+A way to run a model: which variant, on which backend and device, and why.
+
+```cpp title="src/examples/ex_ml/main.cpp"
+// The variants of a model; the registry loads the best one the backends and the hardware run, the CPU last
+const std::vector<ModelVariant> variants{
+    {.file = MNE_EX_ML_DATA_DIR "/affine_softmax.onnx", .device = InferenceDevice::CoreMl},
+    {.file = MNE_EX_ML_DATA_DIR "/affine_softmax.onnx", .device = InferenceDevice::Cuda},
+    {.file = MNE_EX_ML_DATA_DIR "/affine_softmax.onnx"},
+};
+const Expected<LoadedModel> best = InferenceBackendRegistry::instance().load(variants);
+const std::optional<BackendDescription> onnx = InferenceBackendRegistry::instance().description("onnx");
+// best->choice.reason: the variant, backend and device, and why (for logs and the Models panel)
+```
+
+---
+
+## Example
+
+- Start here: [ex_ml](../../examples/ml/ex_ml.mdx) — ML library: tensors, ONNX inference through the InferenceModel interface, and the Python trainer.
+- Full source: [`src/examples/ex_ml/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_ml/main.cpp)
+- Build target: `ex_ml` (runs under CTest)
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

@@ -89,6 +89,34 @@ Load a model from disk.
 
 ---
 
+### load_variant(variant, device)
+
+Loads a variant of a model to run on `device:` the step of `InferenceBackendRegistry::load()` after it chose the variant and the device.
+
+The default runs on the CPU only, through `load()`.
+
+**Parameters:**
+
+- **variant** : *const [ModelVariant](/docs/api/ml/model-variant) &*
+  The variant; its file (UTF-8) and precision.
+
+- **device** : *InferenceDevice*
+  Device to run on, one the backend's description lists as available.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Nothing, or `ErrorCode::Unsupported` if the backend cannot run the model on `device`, `ErrorCode::Format` if it cannot load the file.
+
+---
+
+### device()
+
+**Returns:**
+
+- *InferenceDevice* — The device the loaded model runs on; the CPU unless `load_variant()` chose another.
+
+---
+
 ### modelType()
 
 **Returns:**
@@ -171,7 +199,7 @@ Every input of the model and at least one output are bound; outputs that are not
 
 ML library: tensors, ONNX inference through the InferenceModel interface, and the Python trainer.
 
-````cpp title="src/examples/ex_ml/main.cpp, line 83"
+````cpp title="src/examples/ex_ml/main.cpp, line 85"
 #ifdef MNE_USE_ONNXRUNTIME
     register_onnx_backend(); // mne_ml_onnx: once per program, before the first model is loaded
     const Expected<std::unique_ptr<InferenceModel>> found = InferenceBackendRegistry::instance().load(MNE_EX_ML_DATA_DIR "/affine_softmax.onnx");

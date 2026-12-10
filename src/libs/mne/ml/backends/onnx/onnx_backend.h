@@ -38,8 +38,9 @@ namespace mne
 
 //=============================================================================================================
 /**
- * Registers ONNXModel as the inference backend "onnx" for @c .onnx files with InferenceBackendRegistry::instance().
- * Thread-safe; later calls return the result of the first.
+ * Registers ONNXModel as the inference backend "onnx" for @c .onnx files with InferenceBackendRegistry::instance(),
+ * described by ONNXModel::backend_description(): the execution providers of the loaded runtime are probed once,
+ * here. Thread-safe; later calls return the result of the first.
  *
  * @return True if the backend is registered, false if another backend took the name "onnx" first.
  *

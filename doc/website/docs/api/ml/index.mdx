@@ -29,7 +29,9 @@ Dependencies: `mne_base`, `mne_math`, `mne_pybridge` (except on WebAssembly), Ei
 | Class / Struct | Header | Description |
 |---|---|---|
 | `InferenceModel` | `ml/inference_model.h` | Abstract base class for all ML models |
-| `InferenceBackendRegistry` | `ml/inference_backend_registry.h` | The inference backends a program has registered; loads a model file as `InferenceModel` |
+| `InferenceBackendRegistry`, `LoadedModel` | `ml/inference_backend_registry.h` | The inference backends a program has registered; loads a model file, or the best variant of a model, as `InferenceModel` |
+| `BackendDescription`, `DeviceSupport` | `ml/backend_description.h` | What a backend reads, the devices it runs on with their availability, its precisions and capabilities |
+| `ModelVariant`, `VariantPreferences`, `VariantChoice`, `rank_variants` | `ml/model_variant.h` | The variants of a model and the deterministic ranking that picks the best one for the hardware |
 | `InferenceTensor` | `ml/inference_tensor.h` | N-dimensional row-major float32 tensor with zero-copy semantics |
 | `ModelTrainer` | `ml/model_trainer.h` | Python training script launcher (not available in WASM builds) |
 | `CSP` | `ml/decoding/csp.h` | Common Spatial Patterns (`mne.decoding.CSP`) |
@@ -42,6 +44,8 @@ Dependencies: `mne_base`, `mne_math`, `mne_pybridge` (except on WebAssembly), Ei
 | Enum | Values | Description |
 |---|---|---|
 | `ModelTask` | `Classification`, `Regression`, `FeatureExtraction` | ML task categories |
+| `InferenceDevice` (`ml/backend_description.h`) | `Cpu`, `Cuda`, `TensorRt`, `CoreMl`, `Metal`, `Vulkan`, `DirectMl`, `WebGpu` | Where a model runs; the CPU is every backend's fallback |
+| `ModelPrecision` (`ml/backend_description.h`) | `Float64`, `Float32`, `Float16`, `BFloat16`, `Int8` | Precision of a model's weights and operators, the most precise first |
 
 ---
 
@@ -62,6 +66,8 @@ public:
     virtual std::string modelType() const = 0;
     virtual ModelTask taskType() const = 0;
     virtual std::string metadata(const std::string& key) const; // none by default
+    virtual Expected<void> load_variant(const ModelVariant& variant, InferenceDevice device); // CPU: load()
+    virtual InferenceDevice device() const;                                                 // the CPU by default
 };
 ```
 
@@ -73,12 +79,14 @@ public:
 | `modelType()` | Return model type string (e.g., `"onnx"`) |
 | `taskType()` | Return the task type (Classification, Regression, FeatureExtraction) |
 | `metadata(key)` | A value the exporter stored with the model (ONNX custom metadata), or an empty string |
+| `load_variant(variant, device)` | Load a variant to run on a device; the registry calls it after choosing (default: the CPU through `load()`) |
+| `device()` | The device the loaded model runs on |
 
 ---
 
 ## InferenceBackendRegistry
 
-Backends register a factory under a name and the file extensions they load; registration is explicit, so a static build keeps every backend the program registers. `load(path)` picks the backend by extension and returns `Expected<std::unique_ptr<InferenceModel>>`: the model, or an `Error` with `ErrorCode::Unsupported` when no registered backend loads the file, `ErrorCode::Io` when it does not exist, `ErrorCode::Format` when the backend cannot load it.
+Backends register their `BackendDescription` and a factory; registration is explicit, so a static build keeps every backend the program registers. A description names the formats and file extensions the backend reads, the devices it runs on with their availability probed in the loaded runtime (the CPU must be available: it is every model's fallback), the precisions it runs and its capabilities (dynamic shapes, streaming state, portable files). `load(path)` picks the backend by extension and returns `Expected<std::unique_ptr<InferenceModel>>`: the model, or an `Error` with `ErrorCode::Unsupported` when no registered backend loads the file, `ErrorCode::Io` when it does not exist, `ErrorCode::Format` when the backend cannot load it.
 
 ```cpp
 #include <mne/ml/ml.h>
@@ -96,10 +104,43 @@ if (model) {
 | Method | Description |
 |---|---|
 | `instance()` | The registry of the process |
-| `add(name, extensions, factory)` | Register a backend; false if the name is taken |
+| `add(description, factory)` | Register a backend; false if the name is taken or the CPU is not available |
 | `contains(name)`, `names()` | The registered backends |
+| `descriptions()`, `description(name)` | Their descriptions |
 | `create(name)` | An empty model of a backend, or nullptr |
-| `load(path)` | Load a model with the backend for its extension, or the error why not |
+| `rank(variants, preferences)` | The ways to run a model's variants, best first, without loading |
+| `load(variants, preferences)`, `load(variant)` | Load the best variant that loads, falling back along the ranking; `LoadedModel` with the choice and its reason |
+| `load(path)` | Load a model file on the CPU with the backend for its extension, or the error why not |
+
+### Backends, devices and model variants
+
+A model comes in variants (`ModelVariant`): files of one format made for a device and a precision, e.g. an ONNX file for every device, a float16 ONNX file for Core ML, an ExecuTorch `.pte` file lowered to the Core ML delegate. `rank_variants` ranks every way to run them on the registered backends by a deterministic order of keys:
+
+1. the device, in the order of `VariantPreferences::devices` (by default TensorRT, CUDA, Core ML, Metal, DirectML, Vulkan, WebGPU, CPU);
+2. a variant made for the device before a variant of another device run there (a backend with portable files runs a variant on the CPU when its device is missing);
+3. the precision, the most precise first;
+4. the backend, in the order of `VariantPreferences::backends`, then of registration;
+5. the order of the variants in the list.
+
+`load(variants)` tries the choices in turn until one loads, so a device that fails to start falls back to the next and finally to the CPU. `VariantChoice::reason` names the chosen variant, backend and device, the device order, every variant passed over and why (unknown format, unavailable device, unsupported precision), and the attempts that failed, for logs and the Models panel.
+
+```cpp
+#include <mne/ml/ml.h>
+#include <mne/ml/backends/onnx/ml_onnx.h>
+
+mne::register_onnx_backend();
+const std::vector<mne::ModelVariant> variants{
+    {.file = "ubm_fp16.onnx", .device = mne::InferenceDevice::CoreMl, .precision = mne::ModelPrecision::Float16},
+    {.file = "ubm.onnx", .device = mne::InferenceDevice::Cuda},
+    {.file = "ubm.onnx"},
+};
+auto loaded = mne::InferenceBackendRegistry::instance().load(variants);
+if (loaded) {
+    mne::Log::info("{}", loaded->choice.reason); // e.g. ubm.onnx (CUDA, float32) on CUDA with onnx 1.31.0: choice 1 of 3 ...
+}
+```
+
+ONNX Runtime (`mne_ml_onnx`) is the primary backend: its devices are execution providers. ExecuTorch (`.pte`, delegates fixed in the file, so not portable) and MNN (`.mnn`, CPU and Metal) are planned as further backends with descriptions of their own (D52); `InferenceStream` and `BoundInference` are unchanged.
 
 ---
 

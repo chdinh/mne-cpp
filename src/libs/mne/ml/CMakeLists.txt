@@ -6,9 +6,12 @@ cmake_minimum_required(VERSION 3.14)
 project(mne_ml LANGUAGES CXX)
 
 set(SOURCES
+  backend_description.cpp
   bound_inference.cpp
   inference_tensor.cpp
   inference_backend_registry.cpp
+  inference_model.cpp
+  model_variant.cpp
   model_trainer.cpp
   decoding/csp.cpp
   decoding/spoc.cpp
@@ -20,10 +23,12 @@ set(HEADERS
   ml.h
   ml_global.h
   ml_types.h
+  backend_description.h
   bound_inference.h
   inference_tensor.h
   inference_model.h
   inference_backend_registry.h
+  model_variant.h
   model_trainer.h
   decoding/csp.h
   decoding/spoc.h

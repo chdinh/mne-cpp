@@ -43,6 +43,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -64,6 +65,9 @@ class MemoryInfo;
 
 namespace mne
 {
+
+struct BackendDescription;
+enum class ModelPrecision : std::uint8_t;
 
 //=============================================================================================================
 /**
@@ -97,6 +101,39 @@ public:
 
     //=========================================================================================================
     /**
+     * Loads @p variant to run on @p device through the matching execution provider: Core ML (an ML program on
+     * the CPU and GPU for a float32 or float64 variant, which keeps float32 arithmetic, and on every compute unit
+     * including the Neural Engine for a less precise one), CUDA, TensorRT, DirectML (only where the runtime's
+     * DirectML header is installed) or WebGPU; nodes the provider does not take run on the CPU.
+     *
+     * @param[in] variant   The variant; its file (UTF-8) and precision.
+     * @param[in] device    Device to run on.
+     * @return Nothing, or ErrorCode::Unsupported if ONNX Runtime has no provider for @p device or cannot start
+     *         it, ErrorCode::Io if the file does not exist, ErrorCode::Format if the runtime cannot load it.
+     * @since 3.0.0
+     */
+    [[nodiscard]] Expected<void> load_variant(const ModelVariant& variant, InferenceDevice device) override;
+
+    //=========================================================================================================
+    /**
+     * @return The device whose execution provider the loaded session uses.
+     * @since 3.0.0
+     */
+    [[nodiscard]] InferenceDevice device() const override;
+
+    //=========================================================================================================
+    /**
+     * Describes ONNX Runtime as loaded in the process: its version, the @c .onnx format, the devices of its
+     * execution providers with the ones the runtime offers (Ort::GetAvailableProviders()) available, the
+     * precisions it runs, dynamic shapes, streaming state (bind()) and portable files.
+     *
+     * @return The description register_onnx_backend() registers.
+     * @since 3.0.0
+     */
+    [[nodiscard]] static BackendDescription backend_description();
+
+    //=========================================================================================================
+    /**
      * @return True if an ONNX Runtime session has been loaded and is ready for inference.
      */
     bool isLoaded() const;
@@ -124,7 +161,8 @@ public:
 
     //=========================================================================================================
     /**
-     * Creates a session of its own for per-block inference: CPU execution provider with @p placement.threads
+     * Creates a session of its own for per-block inference, on the CPU whatever device load_variant() chose (other
+     * devices join the measured placements later): CPU execution provider with @p placement.threads
      * operator threads (one runs on the caller's thread alone), memory arena and memory pattern on, and the buffers
      * bound once through an ONNX Runtime IoBinding, so run() passes no arguments and copies nothing. ONNX Runtime
      * still allocates inside Run (its execution frame), so BoundInference::allocation_free() is false.
@@ -143,8 +181,12 @@ public:
 private:
     static Ort::Env& ortEnv();
 
+    /** Opens a session for @p path on @p device, keeping the previous one if this fails. */
+    Expected<void> open(const std::string& path, InferenceDevice device, ModelPrecision precision);
+
     std::string m_modelPath;                          /**< Path to ONNX model file. */
     ModelTask m_taskType = ModelTask::Classification; /**< Task type.               */
+    InferenceDevice m_device{};                       /**< Device of the session's execution provider; {} is the CPU. */
 
     std::unique_ptr<Ort::Session> m_session;         /**< ORT inference session.              */
     std::unique_ptr<Ort::MemoryInfo> m_memoryInfo;   /**< CPU memory info (reused).            */
