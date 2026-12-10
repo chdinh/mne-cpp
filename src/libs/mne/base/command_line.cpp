@@ -58,6 +58,8 @@ std::string_view error_code_name(ErrorCode code)
             return "not_found";
         case ErrorCode::Unsupported:
             return "unsupported";
+        case ErrorCode::Cancelled:
+            return "cancelled";
         case ErrorCode::InvalidArgument:
             break;
     }

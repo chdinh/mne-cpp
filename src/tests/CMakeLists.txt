@@ -67,6 +67,8 @@ add_subdirectory(test_base_portable_random)
 add_subdirectory(test_core_position_set)
 # Backend descriptions, the variant chooser and one model through every registered inference backend (T20.1)
 add_subdirectory(test_ml_inference_backends)
+# Source spaces, BEM models and solutions and the head surface of the sample subject against MNE-Python
+add_subdirectory(test_fwd_anatomy_setup)
 
 # The shared application frame of mne_viz (viz/app): command line, run loop, registry, undo, session and control channel
 add_subdirectory(test_viz_application)

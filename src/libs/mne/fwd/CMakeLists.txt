@@ -11,6 +11,7 @@ set(SOURCES
     forward.cpp
     forward_cluster_info.cpp
     bem/bem_coil_solution.cpp
+    bem/bem_model_setup.cpp
     bem/bem_surface.cpp
     bem/bem_surface_set.cpp
     bem/conductor_model.cpp
@@ -26,6 +27,7 @@ set(SOURCES
     source_space/source_patch.cpp
     source_space/source_space.cpp
     source_space/source_space_hemisphere.cpp
+    source_space/source_space_setup.cpp
     source_space/source_spaces.cpp
     surface/coregistration.cpp
     surface/morph_map.cpp
@@ -43,6 +45,7 @@ set(HEADERS
     forward_cluster_info.h
     fwd_types.h
     bem/bem_coil_solution.h
+    bem/bem_model_setup.h
     bem/bem_surface.h
     bem/bem_surface_set.h
     bem/conductor_model.h
@@ -58,6 +61,7 @@ set(HEADERS
     source_space/source_patch.h
     source_space/source_space.h
     source_space/source_space_hemisphere.h
+    source_space/source_space_setup.h
     source_space/source_spaces.h
     surface/coregistration.h
     surface/morph_map.h

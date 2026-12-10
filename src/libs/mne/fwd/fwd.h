@@ -31,6 +31,7 @@
 #include "fwd_types.h"
 
 #include "bem/bem_coil_solution.h"
+#include "bem/bem_model_setup.h"
 #include "bem/bem_surface.h"
 #include "bem/bem_surface_set.h"
 #include "bem/conductor_model.h"
@@ -48,6 +49,7 @@
 #include "source_space/source_patch.h"
 #include "source_space/source_space.h"
 #include "source_space/source_space_hemisphere.h"
+#include "source_space/source_space_setup.h"
 #include "source_space/source_spaces.h"
 
 #include "surface/coregistration.h"
