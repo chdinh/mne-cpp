@@ -105,7 +105,7 @@ JSONValue call(ControlClient& client, const std::string& method, const JSONObjec
     return *outcome;
 }
 
-/** Compares a peak of analyze.* with the estimate @p want of the oracle; @p name says which in the output. */
+/** Compares a peak of analyze.* with the estimate @p want of the oracle, whose values were generated with MNE-Python (mne.minimum_norm.apply_inverse); @p name says which in the output. */
 void check_peak(const std::string& name, const JSONValue& got, const JSONValue& want)
 {
     const JSONValue& peak = want["peak"];

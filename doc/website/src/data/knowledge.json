@@ -2507,7 +2507,12 @@
       "id": "filtering",
       "title": "Digital filtering",
       "summary": "FIR filter design and zero-phase application to continuous MEG/EEG data.",
-      "manual": [],
+      "manual": [
+        {
+          "label": "mne_process_raw › Filtering",
+          "url": "/docs/manual/tools-process-raw/#filtering"
+        }
+      ],
       "tools": [
         {
           "label": "mne_process_raw",

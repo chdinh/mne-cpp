@@ -19814,7 +19814,9 @@
         "id": "filtering",
         "title": "Digital filtering",
         "summary": "FIR filter design and zero-phase application to continuous MEG/EEG data.",
-        "manual": [],
+        "manual": [
+          "manual/tools-process-raw.mdx#filtering"
+        ],
         "tools": [
           "manual/tools-process-raw.mdx"
         ],
