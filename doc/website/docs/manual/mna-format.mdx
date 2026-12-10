@@ -538,7 +538,7 @@ auto cbor = mne::MnaFile::write(*project, "pipeline.mnx");
 Both formats guarantee **lossless round-trip serialization**. Every MNA struct carries an `extras` field (`JSONObject`) that captures any JSON/CBOR keys not recognized by the current software version. On serialization, these unknown keys are written back. This means:
 
 - A project created by a **newer** MNA version (with additional fields) can be opened and re-saved by an **older** version without losing the new fields
-- **Cross-application round-trips** preserve foreign data: mne_browse, mne_inspect, and mne_scan each only modify the fields they own, leaving everything else intact (enriching mode)
+- **Cross-application round-trips** preserve foreign data: mne_browse, mne_analyze, and mne_scan each only modify the fields they own, leaving everything else intact (enriching mode)
 
 ```
 Original file    →  from_json()  →  Project  →  to_json()  →  Saved file

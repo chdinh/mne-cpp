@@ -1,0 +1,66 @@
+---
+title: Migrating from MNE Analyze 2.x and MNE Inspect
+sidebar_label: Migrating from 2.x
+---
+
+# Migrating from MNE Analyze 2.x and MNE Inspect
+
+MNE Analyze 3.0 is a new application (decision D55). It replaces two applications of 2.x:
+
+- **MNE Analyze 2.x**, a Qt Widgets application with the libraries `anShared` and `events` and eleven plugins;
+- **MNE Inspect**, the 3-D viewer of brain surfaces, source estimates, MRI slices and intracranial electrodes,
+  and its WebAssembly build.
+
+Both are removed in 3.0; nothing of them is kept for compatibility. The new MNE Analyze is built on the shared
+application frame of `mne_viz` (`viz/app`), like MNE Scan: a Qt-free core (`src/apps/mne_analyze/core`), a window drawn
+by `mne_viz` in Qt or SDL3, every action a command of the registry, and the same commands headless for scripts and
+agents. It grows package by package along the MNE cookbook; the [MNE Analyze](analyze.mdx) page says what works today.
+
+## Applications
+
+| 2.x | 3.0 |
+|---|---|
+| `mne_analyze` (Qt Widgets, plugins in `bin/mne_analyze_plugins/`) | `mne_analyze`: the window in Qt (`--backend qt`, the default) or SDL3 (`--backend sdl`) |
+| `mne_inspect` | `mne_analyze`: the **Multimodal** tile and the file inspector |
+| `mne_inspect` in the browser (Qt for WebAssembly) | The browser build of MNE Analyze without Qt (D51) follows in a later package |
+| — | `mne_analyze --headless --control`: the commands without a window, for scripts and agents through `mne_mcp` |
+| Plugins, modes **Clinical**/**Research**, the **Appearance** menu | Steps of the cookbook, rail, inspector, command palette (`Ctrl+K`); **Analyze Light** and **Analyze Dark** (`view.theme`) |
+| Settings and layout in `QSettings` | Sessions (`app.save`, `app.open`) with the subject, files, estimate and view; MNA projects (`analyze.project.write`) |
+
+## MNE Analyze 2.x plugins
+
+| 2.x plugin | 3.0 |
+|---|---|
+| Data Loader, Data Manager | **File › Open File** (`analyze.file.open`) for every kind of file, the **Files** rail and the file inspector |
+| Raw Data Viewer | The **Raw data** tile; [MNE Browse](browse-raw.mdx) for bad channels, filtering and events |
+| Averaging | The **Evoked responses** tile shows averages; averaging is a part of [MNE Browse](browse-raw.mdx) (TASK 21) |
+| Filtering, Channel Selection, Scaling, Annotation Manager | [MNE Browse](browse-raw.mdx) |
+| Co-registration | The **Alignment** step (package A3, which absorbs [MNE Align](mne-align.mdx)) |
+| Dipole Fit | Dipole files open now; fitting arrives with package A5, which absorbs the GUI of [`mne_dipole_fit`](dipole-fit.mdx) |
+| Real-time | [MNE Scan](scan.mdx) |
+| Source Localization | **Results › Compute Source Estimate** (`analyze.results.apply_inverse`), equal to `mne.minimum_norm.apply_inverse` |
+
+## MNE Inspect
+
+| MNE Inspect | MNE Analyze 3.0 |
+|---|---|
+| Surfaces, annotations, source estimates (both hemispheres) | **Brain** tile; the layers and the surface in the inspector's **View** section |
+| BEM, source spaces, sensors and digitizer points, the MEG helmet and the field on it | **Brain** tile, placed with the head to MRI transform of a `-trans.fif` file or of an inverse operator or forward solution; without one they stay out and the inspector says why |
+| Dipoles (`.dip`) | **Brain** tile; also xfit's `.bdip` |
+| MRI slices, sliders, crosshair | **MRI** tile (three planes, a click moves the crosshair) and the **Multimodal** tile (the slices in 3-D) |
+| sEEG/ECoG electrodes (BIDS `_electrodes.tsv`, CSV) and contact values | **Multimodal** tile; electrodes in scanner RAS are placed with the subject's T1 |
+| Video overlay | A `.png` camera frame in the **Multimodal** tile |
+| Pick dock | The inspector's **Pick** section: vertex, aparc label, MRI surface RAS, scanner RAS, T1 voxel, value |
+| **File › Import/Export MNA project** | `analyze.file.open` and `analyze.project.write` (`.mna` references the files, `.mnx` embeds them) |
+| Several viewports | Tiles: split, tab, maximise and detach |
+
+## For developers
+
+| 2.x | 3.0 |
+|---|---|
+| `anShared`: `AbstractPlugin`, `AbstractModel`, `AnalyzeData` | `AnalyzeSession` (the document) and `AnalyzeCommands` (the `analyze.*` commands) of `src/apps/mne_analyze/core` |
+| `events`: `Communicator`, `Event` | Commands of the registry (`CommandRegistry`), the session's listeners |
+| `MainWindow`, `MultiView`, docks | `ApplicationFrame` of `mne_viz`, `AnalyzeWindow` with its tiles |
+| `mne_inspect_app_core`, its plugins `inspect_electrodes` and `inspect_mri_slices` | `AnalyzeFileContent`, `AnalyzeBrainScene`, `AnalyzeMriFigure` |
+
+The [developer page](../development/analyze.mdx) describes the new structure.

@@ -65,16 +65,9 @@ The following MNE-CPP applications are currently available as WebAssembly builds
   <span>[Full documentation](analyze.mdx) &nbsp;·&nbsp; **[Stable](https://mne-cpp.github.io/wasm/mne_analyze.html)** &nbsp;·&nbsp; **[Nightly](https://mne-cpp.github.io/wasm/dev/mne_analyze.html)**</span>
 </div>
 
-MNE Analyze provides a plugin-based GUI for sensor- and source-level analysis of pre-recorded MEG/EEG data. The WebAssembly build supports:
-
-- Loading `.fif` files via the browser file dialog (data remain in local memory)
-- Multi-channel time-series browsing with scrolling, scaling, and channel grouping
-- Real-time FIR/IIR filtering
-- Epoch-based averaging (evoked responses)
-- Annotation and event management
-- Channel selection by type or region
-- Co-registration and dipole fitting (where applicable)
-- Clinical and Research interface modes
+The browser build of the 2.x MNE Analyze, a Qt for WebAssembly build, is retired with the 2.x application. MNE
+Analyze 3.0 runs in the browser without Qt, on the SDL backend of `mne_viz` (decision D51); its build follows in a
+later package of the makeover and replaces the former MNE Inspect online as well.
 
 ### MNE Browse {#browse}
 
@@ -92,23 +85,6 @@ MNE Browse provides a lightweight interface for browsing raw MEG/EEG data in FIF
 - Bad channel marking
 - Event / trigger visualization
 - SSP projection toggling
-
-### MNE Inspect {#inspect}
-
-<div style={{display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem'}}>
-  <img src="/img/icon_mne_inspect_256x256.png" alt="MNE Inspect" width="48" />
-  <span>[Full documentation](inspect.mdx) &nbsp;·&nbsp; **[Stable](https://mne-cpp.github.io/wasm/mne_inspect.html)** &nbsp;·&nbsp; **[Nightly](https://mne-cpp.github.io/wasm/dev/mne_inspect.html)**</span>
-</div>
-
-MNE Inspect is a 3D brain visualization and source analysis application. The WebAssembly build supports:
-
-- FreeSurfer cortical surface rendering (inflated, pial, white, sphere, etc.)
-- Atlas overlays (e.g., `aparc`, `aparc.a2009s`)
-- BEM model layers (inner skull, outer skull, head)
-- Source estimate (STC) visualization with animated playback
-- Sensor and digitizer point display
-- Functional connectivity network visualization
-- Evoked sensor-field mapping
 
 ### MNE Anonymize {#anonymize}
 
@@ -183,6 +159,5 @@ If you want to build MNE-CPP for WebAssembly yourself — for development, testi
 
 - [MNE Analyze](analyze.mdx) — Full desktop documentation
 - [MNE Browse Raw](browse-raw.mdx) — Raw data browser documentation
-- [MNE Inspect](inspect.mdx) — 3D visualization documentation
 - [MNE Anonymize](tools-anonymize.mdx) — De-identification tool documentation
 - [Download Page](/download) — Native desktop installers and development packages

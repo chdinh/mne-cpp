@@ -5,21 +5,56 @@ sidebar_label: MNE Analyze
 
 # MNE Analyze Development
 
-MNE Analyze is MNE-CPP's offline data analysis and visualization application. All functionality — data loading, filtering, averaging, visualization, source localization — is implemented as **plugins** that communicate through a dedicated **event system**.
+MNE Analyze 3.0 is built on the shared application frame of `mne_viz` (`viz/app`, decision D49) with
+`mne_add_application()` (`cmake/MneApplication.cmake`), like MNE Scan's window. It has no plugins: every action is a
+command of the registry, and the window, the palette, the control channel and agents run the same commands.
 
-Unlike MNE Scan, MNE Analyze does not differentiate between plugin types. Every plugin inherits from `AbstractPlugin` and can provide menus, control panels, and views that are assembled into the main window at runtime. Data is managed through Qt's [Model/View](https://doc.qt.io/qt-6/model-view-programming.html) architecture, with custom models inheriting from `AbstractModel`.
+| Part | Where | Qt |
+|---|---|---|
+| **Core** (`mne_analyze_core`) | `src/apps/mne_analyze/core` | none |
+| **Window and views** (`mne_analyze_app`) | `src/apps/mne_analyze/app` | none; drawn by `mne_viz` |
+| **Executable** (`mne_analyze`) | `src/apps/mne_analyze/app/main.cpp` | the Qt host of `mne_viz_qt` when Qt is built; SDL3 and headless without it |
 
-## Guides
+## Core
 
-- **[Creating a Plugin](analyze-plugin.mdx)** — Full walkthrough for implementing a new plugin, including GUI elements (menus, controls, views), event subscriptions, and static build setup.
-- **[Event System](analyze-event.mdx)** — How plugins send and receive events via the `Communicator` class, with subscription patterns and a reference table of common event types.
-- **[Data Model](analyze-datamodel.mdx)** — How to create a new data model for custom data types, including subclassing `AbstractModel`, registering with the data manager, and a complete minimal example.
+| Class | Role |
+|---|---|
+| `AnalyzeSession` | The document: subject, opened files, source estimate, view state, pick, step. Every operation tells its listeners what changed (`Change::Files`, `Change::Estimate`, `Change::View`, ...). |
+| `AnalyzeFileContent`, `read_analyze_file()` | A file read by the library reader of its kind, and its report for the file inspector (structure, metadata, channels, coordinate frames). |
+| `AnalyzeFileKind`, `detect_analyze_file_kind()` | The kinds of files MNE Analyze reads and how they are recognised. |
+| `resolve_analyze_project_files()`, `build_analyze_export_project()` | MNA projects: the files a project holds or names, and the project written from the opened files. |
+| `AnalyzeMriPlanes` | The axial, coronal and sagittal planes of an MRI volume in surface RAS. |
+| `AnalyzeCommands` | Registers the `analyze.*` commands on the `Application` and the session's place in the session document. |
 
-## Key Concepts
+## Window
 
-| Concept | Description |
-|---------|-------------|
-| **Event system** | Decoupled inter-plugin communication running on a dedicated thread |
-| **AbstractPlugin** | Single base class for all MNE Analyze plugins |
-| **Model/View** | Qt pattern separating data storage (`AbstractModel`) from presentation |
-| **Sample plugin** | Empty plugin template at `src/apps/mne_analyze/plugins/sampleplugin` |
+`AnalyzeWindow` fills the `ApplicationFrame`: steps, rail, welcome screen, tiles, inspector and status bar. A step, a
+card of the welcome screen, a control of the inspector or a pick runs a registry command (`ApplicationFrame::set_chrome_handler()`
+passes the window's own commands to it). The views are `AnalyzeBrainScene` (a `BrainSceneView` that follows the
+session and places head coordinates only with a head to MRI transform), `AnalyzeMriFigure`, `AnalyzeEvokedFigure`
+(a `ButterflyFigure`), `AnalyzeCookbookFigure` and `AnalyzeStructurePanel`. The window outlives its frame.
+
+## Adding a command
+
+1. Register a `CommandEntry` in `AnalyzeCommands` with an `analyze.*` id, a label, a menu path, a JSON schema of its
+   parameters and result, and its effects; a command that changes the view is registered with `add_view()` and is
+   undoable.
+2. Implement it on `AnalyzeSession`, which notifies the window.
+3. Test it in `test_analyze_core` (Qt-free, against MNE-Python where it computes) and, if the window shows it, in
+   `test_analyze_window`.
+
+The inspector's controls are generated from the parameter schemas (`CommandModel::argument_controls()`), so a new
+`analyze.view.*` command needs no form code.
+
+## Tests
+
+| Test | Checks |
+|---|---|
+| `test_analyze_core` | File kinds and reports of a file of every kind against MNE-Python (`data/file_oracle.json`), projects, MRI planes, the session and the commands with undo and redo, the dSPM of the sample data against `mne.minimum_norm.apply_inverse` (`data/analyze_oracle.json`) |
+| `test_analyze_headless` | `mne_analyze --headless --control` over the control channel: the dSPM with the MEG and the MEG and EEG inverse operator against MNE-Python, undo, `ui.inspect`, `ui.screenshot`, `app.quit` |
+| `test_analyze_window` | The window without a host: welcome screen, sample data, views, steps, rail, inspector, picks, themes and the screenshots of `ui.screenshot` (into `MNE_CPP_FIGURE_DIR` when it is set) |
+| `mne_analyze_registry`, `mne_analyze_headless`, `mne_analyze_qt`, `mne_analyze_sdl` | The executable with `--registry-json`, headless, and in Qt and SDL for a few frames |
+
+The oracles are written by `src/tests/test_analyze_core/data/make_analyze_oracle.py` and `make_file_oracle.py` with
+the pinned reference environment (`scripts/parity/reference.py`). The documentation screenshots are the
+`mne_analyze_window` shots of `doc/website/screenshots/manifest.json`.

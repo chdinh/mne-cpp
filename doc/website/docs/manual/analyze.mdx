@@ -4,63 +4,140 @@ sidebar_label: MNE Analyze
 ---
 # MNE Analyze
 
-:::caution Under Development
-MNE Analyze is currently being ported to MNE-CPP and is not yet feature-complete compared to the original MNE-C `mne_analyze` application.
+MNE Analyze takes MEG and EEG data from the measurement to source estimates on the cortex along the steps of the MNE
+cookbook, and it opens and inspects every file MNE reads: FIFF files of every kind, MNA projects, FreeSurfer
+surfaces, parcellations, labels and volumes, source estimates, dipoles and intracranial electrodes.
+
+![MNE Analyze with the dSPM of the left auditory response of the MNE sample data](/img/manual/auto/mne-analyze/results.png)
+
+:::info MNE Analyze 3.0 grows package by package
+MNE Analyze 3.0 is a new application (decision D55). This version works in the **Data** and **Results** steps: it
+opens subjects, measurements, results and projects, inspects them, computes and shows source estimates with MNE,
+dSPM, sLORETA and eLORETA, and picks on the cortex and in the MRI. The steps **Anatomy**, **Alignment**,
+**Forward**, **Covariance** and **Inverse** say what they will do; they arrive with the next packages of the
+makeover, together with dipole fitting, labels, morphing and movies. It replaces the 2.x MNE Analyze and MNE Inspect;
+see [Migrating from 2.x](mne-analyze-migration.mdx).
 :::
 
-MNE Analyze is a GUI application for comprehensive sensor- and source-level analysis of pre-recorded MEG/EEG data. It provides tools for data visualization, preprocessing, source localization, and interactive exploration of results. It currently supports the `.fif` (FIFF) file format.
+## Start
 
-![MNE Analyze – main window](/img/analyze/mne_an_1.png)
+```bash
+mne_analyze                       # the window (Qt; --backend sdl for SDL3)
+mne_analyze session.json          # open a session written by File > Save
+mne_analyze --dark                # Analyze Dark instead of Analyze Light
+mne_analyze --headless --control  # no window: serve the commands to scripts and agents
+mne_analyze --registry-json       # print every command with its parameters as JSON
+```
 
-MNE Analyze offers a completely modular work area, with plugins and viewers that can stack, snap to sides, or act as separate windows.
+The welcome screen opens what you work on:
 
-![MNE Analyze – modular layout](/img/analyze/mne_an_2.png)
+- **Open the MNE sample data** - the subject `sample` with its evoked responses, the MEG inverse operator and the head
+  to MRI transform, and the dSPM of the left auditory response at its peak, in one click. MNE Analyze finds the
+  sample data in `$MNE_DATASETS_SAMPLE_PATH`, `resources/data/MNE-sample-data` of the installation, `$MNE_DATA` or
+  `~/mne_data` (download it with `mne.datasets.sample.data_path()`).
+- **Open a subject** - a FreeSurfer subject of a `SUBJECTS_DIR`: its pial, white and inflated surfaces, the aparc
+  parcellation and the T1.
+- **Open a measurement or result** - any file of the [file inspector](analyze-files.mdx), including MNA projects.
+- **Open a session** - a session of MNE Analyze with its subject, files, estimate and view; the recent sessions are
+  listed beside the cards.
 
-It also has two user modes, **Clinical** and **Research**, and two view styles, **Default** and **Dark**. These can be selected from the `Appearance` menu.
+![The welcome screen](/img/manual/auto/mne-analyze/welcome.png)
 
-## Plugin Architecture
+## The window
 
-MNE Analyze uses a plugin-based architecture. The following plugins are currently available:
+The window is the window of MNE Scan in the colours of the MNE Analyze icon, light or dark:
 
-| Plugin | Description |
+| Part | What it shows |
 |---|---|
-| **Data Loader** | Loading FIFF data files |
-| **Data Manager** | Managing loaded datasets |
-| **Raw Data Viewer** | Browsing raw time-series data |
-| **Annotation Manager** | Event marking and annotation |
-| **Averaging** | Computing evoked responses |
-| **Filtering** | Data filtering |
-| **Channel Selection** | Selecting channel subsets |
-| **Co-registration** | MEG/MRI coordinate alignment |
-| **Scaling** | Signal amplitude scaling |
-| **Dipole Fit** | Interactive dipole fitting |
-| **Real-time** | Connection to real-time data streams |
+| **Steps** (top) | The steps of the cookbook: Data, Anatomy, Alignment, Forward, Covariance, Inverse, Results. A click goes there; a step of a later package says what it will do. |
+| **Rail** (left) | **Files** lists the opened files (a click shows one in the file inspector), **Cookbook** the steps with their MNE-Python functions, **Help** the version. |
+| **Tiles** (centre) | The views below; each tile can be split, tabbed, maximised and detached. |
+| **Inspector** (right) | The metadata and coordinate frames of the file shown, the source estimate and its peak, the last pick, the view controls and where objects are placed. |
+| **Status bar** | The subject, the files, the head to MRI transform in use and the theme. |
+| **Command palette** | `Ctrl+K` (`⌘K`): every command of the window by name. |
 
-## Roadmap
+![The steps of the cookbook in the side panel](/img/manual/auto/mne-analyze/cookbook.png)
 
-The following features are planned for future MNE-CPP releases:
+A step of a later package says what it will do, its functions in MNE-Python and what to do until then:
 
-- Time-frequency analysis displays
-- Interactive ROI (Region of Interest) definition
-- Connectivity visualization
-- Movie generation of source activity
-- Surface morphing and group analysis visualization
+![The Anatomy step](/img/manual/auto/mne-analyze/step-anatomy.png)
 
-:::tip
-Agents use the analysis tools through the MCP gateway [`mne_mcp`](tools-mcp.mdx); see the [Automation Architecture](../development/automation-architecture.mdx). MNE Analyze Studio, the agent workbench of 2.x, is [retired](analyze-studio.mdx).
-:::
+**Analyze Dark** (`--dark`, the theme field of the status bar or `view.theme`) suits dim rooms:
 
-## Plugin Guides
+![MNE Analyze in Analyze Dark](/img/manual/auto/mne-analyze/results-dark.png)
 
-Below are detailed guides for each MNE Analyze plugin.
+### Views
 
-## Online (Experimental)
+| Tile | Shows |
+|---|---|
+| **File inspector** | The structure of the selected file: the FIFF block and tag tree, the MNA document, or the parts of a file. |
+| **Brain** | The cortex (inflated, pial or white, both hemispheres or one) with the aparc parcellation and the source estimate at the time shown, dipoles, sensors, digitizer points, the field on the helmet, BEM surfaces and the source space. |
+| **Multimodal** | The scene of the former MNE Inspect: the pial surface around the three MRI slices through the crosshair, intracranial electrodes with their values and a camera frame. |
+| **Raw data** | The first minute of the raw file opened last. |
+| **MRI** | The axial, coronal and sagittal planes of the T1 through the crosshair, in the neurological convention with the directions at the edges, and the crosshair in MRI surface RAS, scanner RAS and voxels. A click moves the crosshair. |
+| **Evoked responses** | A butterfly plot of the gradiometers, magnetometers or EEG of the condition shown, the mean before the stimulus subtracted, with the time shown and the peak of the estimate. |
 
-An experimental [WebAssembly](online.mdx) build of MNE Analyze is available. It runs entirely **locally** inside the browser — no installation needed, no data uploaded. [Learn more about data privacy](online.mdx#data-privacy).
+![The dSPM estimate on the inflated cortex](/img/manual/auto/mne-analyze/brain.png)
 
-- **[Launch stable MNE Analyze in your browser](https://mne-cpp.github.io/wasm/mne_analyze.html)**
-- **[Launch nightly MNE Analyze in your browser](https://mne-cpp.github.io/wasm/dev/mne_analyze.html)**
+![The brain with the aparc parcellation and the digitizer points on the pial surface](/img/manual/auto/mne-analyze/brain-aparc.png)
 
-## See Also
+![The multimodal scene: the pial surface with the estimate around the MRI slices through the peak, and the digitizer points](/img/manual/auto/mne-analyze/multimodal.png)
 
-- [Online Applications (WebAssembly)](online.mdx) — All browser-based MNE-CPP applications, data privacy, and technical background
+![The gradiometers of the left auditory response with the time shown and the peak of the estimate](/img/manual/auto/mne-analyze/evoked.png)
+
+### Coordinate frames
+
+Sensors, digitizer points, dipoles and the helmet are measured in head coordinates; surfaces, the source space and the
+MRI are in MRI coordinates (surface RAS). MNE Analyze draws everything in MRI coordinates and moves the objects in head
+coordinates there with the head to MRI transform of a `-trans.fif` file, or with that of an inverse operator or
+forward solution when no transform file is open. Without a transform they stay out of the scene, and the inspector's
+**Coordinate frames** section says which. On the inflated surface, which has no place in the head, they are hidden.
+
+## Results
+
+**Results › Compute Source Estimate** (`analyze.results.apply_inverse`) applies the inverse operator opened last to a
+condition of the evoked responses opened last, as `mne.minimum_norm.apply_inverse` does: the mean before the stimulus
+subtracted, λ² = 1 / SNR², `pick_ori=None`, with MNE, dSPM, sLORETA or eLORETA. The views go to the peak of the
+estimate after the stimulus; the inspector names its time, vertex, aparc label and position.
+
+For the left auditory response of the MNE sample data (dSPM, SNR 3), MNE Analyze and MNE-Python agree: the peak lies
+at 99.9 ms on vertex 70819 of the left superior temporal gyrus (dSPM 33.17) with the MEG inverse operator, and at
+104.9 ms on vertex 66907 of the same gyrus (dSPM 28.92) with the MEG and EEG inverse operator. The tests
+`test_analyze_core` and `test_analyze_headless` check this against MNE-Python on every run.
+
+The **View** section of the inspector sets the surface, hemisphere, direction, colour map, time and condition, and
+switches the layers; the thresholds follow MNE-Python's automatic limits (96th, 97.5th and 99.95th percentile of the
+estimate) until you set them. Every change is a command and is undone with `Ctrl+Z`.
+
+A click on the cortex **picks** a vertex: the inspector shows its hemisphere and vertex, its aparc label, its position
+in MRI surface RAS and in scanner RAS of the T1, its T1 voxel and the value of the estimate there, and the MRI's
+crosshair moves to it.
+
+![The MRI at the peak of the estimate](/img/manual/auto/mne-analyze/mri.png)
+
+## Commands, scripts and agents
+
+Every action of the window is a command of the registry (`analyze.*` and the common `app.*`, `edit.*`, `view.*` and
+`ui.*`); the menus, the palette, the panels and the picks run them, and so can scripts and agents. Started with
+`--control`, MNE Analyze opens the control channel; `mne_analyze --headless --control` runs without a window, and
+agents reach it through the MCP gateway [`mne_mcp`](tools-mcp.mdx). `ui.screenshot` draws the window or a tile, also
+headless.
+
+| Command | Does |
+|---|---|
+| `analyze.file.open`, `analyze.file.close`, `analyze.file.select` | Opens a file of any kind (a project with its files), closes it, shows it in the file inspector |
+| `analyze.files`, `analyze.file.inspect` | The opened files; the structure, metadata, channels and frames of one |
+| `analyze.subject.open`, `analyze.sample.open` | Opens a FreeSurfer subject; the MNE sample data with the dSPM of the auditory response |
+| `analyze.project.write` | Writes an MNA project of the opened files (`.mna` references them, `.mnx` embeds them) |
+| `analyze.step` | Goes to a step of the cookbook |
+| `analyze.results.apply_inverse`, `analyze.results.peak` | Computes a source estimate; where it is largest |
+| `analyze.pick` | Picks a vertex: label, position in the MRI, value |
+| `analyze.view.*` | Surface, hemisphere, direction, time, thresholds, colour map, layers, condition, crosshair (undoable) |
+| `analyze.status`, `analyze.view.state` | The state of the session and of the view |
+
+`mne_analyze --registry-json` lists them with their parameters and results.
+
+## Online
+
+The browser version of MNE Analyze is built without Qt on the SDL backend of `mne_viz` (decision D51); it follows in
+a later package. Until then, the [online page](online.mdx) lists the applications that run in the browser.

@@ -15,7 +15,7 @@ This wiki is a curated index of where to find what.
 |------|-------------|
 | Install a binary | [Downloads](https://mne-cpp.github.io/pages/install/binaries) — Linux, macOS, Windows installers, plus a [WebAssembly demo](https://mne-cpp.github.io/wasm/) |
 | Open sample data | [Sample dataset](https://mne-cpp.github.io/docs/manual/sample-dataset) |
-| First MNE Inspect session | [Inspect quickstart](https://mne-cpp.github.io/docs/manual/inspect) |
+| First MNE Analyze session | [MNE Analyze](https://mne-cpp.github.io/docs/manual/analyze) |
 | Build from source | [Developer setup](https://mne-cpp.github.io/docs/development/setup) |
 
 ---

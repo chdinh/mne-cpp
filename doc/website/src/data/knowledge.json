@@ -2509,8 +2509,8 @@
       "summary": "FIR filter design and zero-phase application to continuous MEG/EEG data.",
       "manual": [
         {
-          "label": "Filtering",
-          "url": "/docs/manual/analyze-filter/"
+          "label": "Filtering in MNE Browse",
+          "url": "/docs/manual/browse-raw/"
         }
       ],
       "tools": [

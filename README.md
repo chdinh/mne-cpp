@@ -37,7 +37,6 @@ No install required — runs entirely in your browser via WebAssembly. **Your da
 | | Application | Description | Release | Nightly |
 |---|---|---|---|---|
 | <a href="https://mne-cpp.github.io/wasm/mne_browse.html"><img src="/src/apps/mne_browse/Resources/Images/ApplicationIcons/icon_browse_64x64.png" width="32" height="32" alt="MNE Browse"></a> | **MNE Browse** | Browse raw MEG/EEG data with filtering, events, averaging, ICA | [**Open**](https://mne-cpp.github.io/wasm/mne_browse.html) | [**Open**](https://mne-cpp.github.io/wasm/dev/mne_browse.html) |
-| <a href="https://mne-cpp.github.io/wasm/mne_inspect.html"><img src="/src/apps/mne_inspect/resources/images/appIcons/icon_mne_inspect_64x64.png" width="32" height="32" alt="MNE Inspect"></a> | **MNE Inspect** | 3D visualization of brain surfaces, source estimates, forward models, and sEEG/ECoG electrodes | [**Open**](https://mne-cpp.github.io/wasm/mne_inspect.html) | [**Open**](https://mne-cpp.github.io/wasm/dev/mne_inspect.html) |
 
 Applications
 ------------
@@ -45,9 +44,8 @@ Applications
 | Application | Description |
 |---|---|
 | **MNE Browse** | Raw data browsing, filtering, event detection, averaging, ICA, and covariance computation |
-| **MNE Inspect** | Interactive 3D visualization of brain surfaces, source estimates, forward models, and sEEG/ECoG implantations |
 | **MNE Scan** | Real-time acquisition and processing of MEG, EEG, fNIRS and imaging streams, as a service with a window, headless or driven by agents — MEGIN, BabyMEG, BrainAmp, eego, g.USBamp, TMSi, Natus, BrainFlow, LSL, FieldTrip buffer |
-| **MNE Analyze** | Sensor- and source-level analysis: browsing, filtering, averaging, co-registration, dipole fitting, source localization |
+| **MNE Analyze** | Source analysis along the MNE cookbook (source estimates on the cortex, the MRI, evoked responses) and an inspector of every file MNE reads; replaces MNE Inspect |
 | **MNE Dipole Fit** | Sequential equivalent current dipole fitting for focal brain activity |
 | **MNE Align** | Co-registration wizard: head shape from a recorded or live Polhemus digitization to a head→MRI transform |
 | **MNE Anonymize** | Removing personal information from FIFF files, with a GUI and on the command line |
