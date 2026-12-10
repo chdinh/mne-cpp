@@ -20798,7 +20798,7 @@
           "source-localization"
         ],
         "modalities": [
-          "meg",
+          "eeg",
           "mri"
         ],
         "level": "advanced"
@@ -20814,7 +20814,7 @@
         "level": "start"
       },
       "ex_st_clustered_inverse_pwl_rap_music": {
-        "title": "Single-trial dipole localization with Powell RAP-MUSIC",
+        "title": "Windowed dipole localization with Powell RAP-MUSIC on simulated sources",
         "tasks": [
           "source-localization"
         ],

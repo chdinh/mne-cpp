@@ -8,8 +8,94 @@
   },
   "figures": {
     "dipole_pairs": {
-      "why": "The forward solution is cut to four aparc.a2009s labels per hemisphere (G_precentral, G_precuneus, S_cingul-Marginalis, S_postcentral), so every dipole RAP-MUSIC finds lies in one of them; raw data without a known source give no further truth.",
+      "why": "The data are simulated (D54): one source in the left G_precentral (vertex 73742) and one in the right G_precuneus (vertex 17927), both on in the window shown, none in the other six of the eight scanned aparc.a2009s labels, in noise drawn from the noise covariance. The clustered grid of the eight labels is coarse: the centroids nearest the sources lie 7.9 and 6.3 mm away (the next 10.6 and 7.6 mm, then 23.3 and 13.8 mm), so 10 mm admits the clusters around each source. RAP-MUSIC scans pairs, and a strong pair needs one dipole at a source while its partner completes the fit on a cluster next to it; next to the right precuneus that can be the left one across the midline, which the EEG cannot tell apart, but never S_cingul-Marginalis, S_postcentral or the right precentral gyrus. MNE-Python's rap_music on the same data and grid finds the same or the neighbouring cluster (scripts/parity/check_example_placement.py).",
       "expect": [
+        {
+          "points": "true_source",
+          "hemi": "lh",
+          "count": [
+            1,
+            1
+          ],
+          "label": {
+            "atlas": "aparc.a2009s",
+            "in": [
+              "G_precentral"
+            ]
+          },
+          "distance_mm": {
+            "to": "points:dipole",
+            "range": [
+              0,
+              10
+            ]
+          }
+        },
+        {
+          "points": "true_source",
+          "hemi": "rh",
+          "count": [
+            1,
+            1
+          ],
+          "label": {
+            "atlas": "aparc.a2009s",
+            "in": [
+              "G_precuneus"
+            ]
+          },
+          "distance_mm": {
+            "to": "points:dipole",
+            "range": [
+              0,
+              10
+            ]
+          }
+        },
+        {
+          "points": "dipole",
+          "with_value": [
+            0.9,
+            1.0
+          ],
+          "per_name": "any",
+          "count": [
+            2,
+            4
+          ],
+          "distance_mm": {
+            "to": "points:true_source",
+            "range": [
+              0,
+              10
+            ]
+          }
+        },
+        {
+          "points": "dipole",
+          "with_value": [
+            0.9,
+            1.0
+          ],
+          "count": [
+            2,
+            4
+          ],
+          "label": {
+            "atlas": "aparc.a2009s",
+            "in": [
+              "G_precentral",
+              "G_precuneus"
+            ]
+          },
+          "distance_mm": {
+            "to": "points:true_source",
+            "range": [
+              0,
+              25
+            ]
+          }
+        },
         {
           "points": "dipole",
           "count": [
@@ -30,7 +116,7 @@
     }
   },
   "no_expectation": {
-    "correlation_per_window": "A chart of subspace correlations per window; it places nothing in space."
+    "correlation_per_window": "A chart of subspace correlations per window; it places nothing in space. Its truth, the number of simulated sources that are on in each window, is drawn with it, and the output counts, per phase, the strong pairs (subspace correlation of at least 0.9) and those without a dipole within 10 mm of a source that is on."
   },
   "warnings": {
     "empty-cluster": "The forward solution is cut to eight labels, so clustering finds no source in every other label."

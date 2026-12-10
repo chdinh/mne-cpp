@@ -6,9 +6,102 @@
     "trans": "resources/data/MNE-sample-data/MEG/sample/sample_audvis_raw-trans.fif",
     "info": "resources/data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif"
   },
+  "figures": {
+    "dipole_pairs": {
+      "why": "The data are simulated (D54): one source on the transverse temporal gyrus of each hemisphere (lh vertex 80451, rh vertex 84134), both on in the window shown, in noise drawn from the noise covariance. The clustered grid is coarse: the centroids nearest the sources lie 4.8 and 7.9 mm away, the three nearest within 9.9 and 8.6 mm, the next 10.7 and 12.1 mm, so 10 mm admits the three clusters around each source and no farther one. RAP-MUSIC scans pairs, and a pair's subspace correlation is that of its best combination, so a strong pair needs one dipole at a source while its partner completes the fit on a cluster next to it (12 to 25 mm away, on the insula, the supramarginal or the subcentral gyrus). MNE-Python's rap_music on the same data and grid finds the same clusters (scripts/parity/check_example_placement.py).",
+      "expect": [
+        {
+          "points": "true_source",
+          "hemi": "lh",
+          "count": [
+            1,
+            1
+          ],
+          "label": {
+            "atlas": "aparc",
+            "in": [
+              "transversetemporal"
+            ]
+          },
+          "distance_mm": {
+            "to": "points:dipole",
+            "range": [
+              0,
+              10
+            ]
+          }
+        },
+        {
+          "points": "true_source",
+          "hemi": "rh",
+          "count": [
+            1,
+            1
+          ],
+          "label": {
+            "atlas": "aparc",
+            "in": [
+              "transversetemporal"
+            ]
+          },
+          "distance_mm": {
+            "to": "points:dipole",
+            "range": [
+              0,
+              10
+            ]
+          }
+        },
+        {
+          "points": "dipole",
+          "with_value": [
+            0.7,
+            1.0
+          ],
+          "per_name": "any",
+          "count": [
+            2,
+            4
+          ],
+          "label": {
+            "atlas": "aparc",
+            "in": [
+              "transversetemporal",
+              "superiortemporal",
+              "insula"
+            ]
+          },
+          "distance_mm": {
+            "to": "points:true_source",
+            "range": [
+              0,
+              10
+            ]
+          }
+        },
+        {
+          "points": "dipole",
+          "with_value": [
+            0.7,
+            1.0
+          ],
+          "count": [
+            2,
+            4
+          ],
+          "distance_mm": {
+            "to": "points:true_source",
+            "range": [
+              0,
+              40
+            ]
+          }
+        }
+      ]
+    }
+  },
   "no_expectation": {
-    "dipole_pairs": "No ground truth: RAP-MUSIC on short windows of raw MEG data without a known source; the record is still checked for vertices on the surface (T19.1 open item).",
-    "correlation_per_window": "A chart of subspace correlations per window; it places nothing in space."
+    "correlation_per_window": "A chart of subspace correlations per window; it places nothing in space. Its truth, the number of simulated sources that are on in each window, is drawn with it, and the output counts, per phase, the strong pairs (subspace correlation of at least 0.7) and those without a dipole within 10 mm of a source that is on."
   },
   "warnings": {
     "empty-cluster": "The aparc.a2009s Medial_wall label holds no source of the oct-6 source space, which leaves out the medial wall, so clustering skips it in both hemispheres."
