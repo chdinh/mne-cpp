@@ -19,6 +19,7 @@
 #include <mne/viz/backends/qt/renderer/rhiframerenderer.h>
 #include "sceneinput.h"
 #include <mne/viz/backends/qt/renderer/scenepainter.h>
+#include <mne/viz/backends/qt/services/qttheme.h>
 #include <mne/viz/host/render_surface.h>
 #include <rhi/qrhi.h>
 
@@ -370,6 +371,8 @@ void RenderSurfaceView::resizeClient()
 
 void RenderSurfaceView::updateFont()
 {
+    // The families of the themes (Source Sans 3, Source Code Pro) are measured in the bundled fonts
+    register_bundled_fonts();
     m_impl->metrics = std::make_unique<QtTextMetrics>(font());
     m_impl->renderer.setFont(font());
     if (m_impl->client) {

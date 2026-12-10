@@ -25,6 +25,7 @@
 #include <mne/viz/backends/qt/renderer/rhiframerenderer.h>
 #include <mne/viz/brain/brain_scene_view.h>
 #include <mne/viz/figures/canvas.h>
+#include <mne/viz/figures/theme.h>
 #include <mne/viz/gpu/brain_frame.h>
 #include <mne/viz/gpu/software_renderer.h>
 #include <mne/viz/host/trace_browser_client.h>
@@ -42,6 +43,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QFontDatabase>
 #include <QFileDialog>
 #include <QHelpEvent>
 #include <QInputMethodEvent>
@@ -290,6 +292,7 @@ private slots:
     void initTestCase();
     void view_forwardsSizeAndInput();
     void view_rendersFrames();
+    void view_knowsTheThemeFonts();
     void view_offersHostServices();
     void window_buildsNativeMenus();
     void window_hostsDetachedTiles();
@@ -367,6 +370,19 @@ void TestVizQtSurfaceView::view_forwardsSizeAndInput()
     // Detaching leaves the client without a surface
     view.setClient(nullptr);
     QVERIFY(browser.surface() == nullptr);
+}
+
+//=============================================================================================================
+
+void TestVizQtSurfaceView::view_knowsTheThemeFonts()
+{
+    // The families of the themes are the bundled fonts once a view exists, so Qt neither searches its aliases for
+    // them (a log line and 100-200 ms at start) nor measures text in another font
+    const RenderSurfaceView view;
+    const QStringList families = QFontDatabase::families();
+    const Theme theme = Theme::light();
+    QVERIFY(families.contains(QString::fromStdString(theme.font_family)));
+    QVERIFY(families.contains(QString::fromStdString(theme.mono_font_family)));
 }
 
 //=============================================================================================================

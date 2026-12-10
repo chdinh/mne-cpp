@@ -57,18 +57,6 @@ QColor qcolor(Color c)
     return {c.r, c.g, c.b, c.a};
 }
 
-// The typefaces of viz::FormView, registered once so Qt widgets use them too
-void registerBundledFonts()
-{
-    static const bool registered = [] {
-        for (const std::span<const unsigned char> file : FontLibrary::bundled_files()) {
-            QFontDatabase::addApplicationFontFromData(QByteArray::fromRawData(reinterpret_cast<const char*>(file.data()), static_cast<qsizetype>(file.size())));
-        }
-        return true;
-    }();
-    static_cast<void>(registered);
-}
-
 } // namespace
 
 //=============================================================================================================
@@ -151,12 +139,25 @@ QToolButton {
 
 //=============================================================================================================
 
+void mne::viz::qt::register_bundled_fonts()
+{
+    static const bool registered = [] {
+        for (const std::span<const unsigned char> file : FontLibrary::bundled_files()) {
+            QFontDatabase::addApplicationFontFromData(QByteArray::fromRawData(reinterpret_cast<const char*>(file.data()), static_cast<qsizetype>(file.size())));
+        }
+        return true;
+    }();
+    static_cast<void>(registered);
+}
+
+//=============================================================================================================
+
 void mne::viz::qt::apply_theme(QWidget* widget, const Theme& theme)
 {
     if (!widget) {
         return;
     }
-    registerBundledFonts();
+    register_bundled_fonts();
     QFont font = widget->font();
     if (!theme.font_family.empty()) {
         font.setFamily(QString::fromStdString(theme.font_family));
