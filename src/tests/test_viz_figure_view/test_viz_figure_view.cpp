@@ -796,6 +796,32 @@ void test_butterfly_axes()
     figure.hover(std::nullopt);
     CHECK(!figure.cursor() && changes == before + 2);
 
+    // A title too wide for the axes drops its " · " parts from the end, then ends in an ellipsis
+    const ApproximateTextMetrics approx;
+    Font bold;
+    bold.bold = true;
+    figure.set_title("Left Auditory \xC2\xB7 203 gradiometers \xC2\xB7 55 averages");
+    const double fullWidth = approx.advance(bold, figure.title());
+    const double firstTwo = approx.advance(bold, "Left Auditory \xC2\xB7 203 gradiometers");
+    const auto drawnTitle = [&](double width) {
+        figure.resize(width, 300);
+        Canvas narrow(width, 300);
+        figure.draw(narrow, approx, Font{});
+        for (const std::string& text : texts(narrow.take())) {
+            if (text.starts_with("Left")) {
+                return text;
+            }
+        }
+        return std::string();
+    };
+    const double margins = 400.0 - plot.plot_area(400, 300).width;
+    CHECK(drawnTitle(fullWidth + margins + 4.0) == figure.title());
+    CHECK(drawnTitle(firstTwo + margins + 4.0) == "Left Auditory \xC2\xB7 203 gradiometers");
+    const std::string shortened = drawnTitle(approx.advance(bold, "Left Aud") + margins + 12.0);
+    CHECK(shortened.starts_with("Left") && shortened.ends_with("\xE2\x80\xA6") && approx.advance(bold, shortened) <= approx.advance(bold, "Left Aud") + 12.0);
+    figure.set_title("aud, vis");
+    figure.resize(400, 300);
+
     // EEG reads in microvolts with two decimals
     figure.set_modality_map({{"EEG", true}});
     figure.set_scale_map({{FIFFV_EEG_CH, 1e-5f}});

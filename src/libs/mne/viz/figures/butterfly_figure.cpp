@@ -28,6 +28,8 @@
 #include <cmath>
 #include <cstddef>
 #include <format>
+#include <string>
+#include <string_view>
 #include <utility>
 
 //=============================================================================================================
@@ -70,6 +72,36 @@ AmplitudeUnit amplitude_unit(int kind, int unit)
 
 // Colour of the global field power of averages without a colour of their own
 constexpr Color kGFPColor{108, 92, 231};
+
+// A title that fits the width: its " · " parts are dropped from the end, the last one left is shortened with an
+// ellipsis
+std::string fitted_title(const std::string& title, const TextMetrics& metrics, const Font& font, double width)
+{
+    if (width <= 0.0 || metrics.advance(font, title) <= width) {
+        return title;
+    }
+    constexpr std::string_view kSeparator = " \xC2\xB7 ";
+    std::string text = title;
+    for (std::size_t cut = text.rfind(kSeparator); cut != std::string::npos && cut > 0; cut = text.rfind(kSeparator)) {
+        text.resize(cut);
+        if (metrics.advance(font, text) <= width) {
+            return text;
+        }
+    }
+    constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
+    while (!text.empty()) {
+        do {
+            text.pop_back();
+        } while (!text.empty() && (static_cast<unsigned char>(text.back()) & 0xC0) == 0x80);
+        while (!text.empty() && text.back() == ' ') {
+            text.pop_back();
+        }
+        if (metrics.advance(font, text + std::string(kEllipsis)) <= width) {
+            return text + std::string(kEllipsis);
+        }
+    }
+    return {};
+}
 
 } // namespace
 
@@ -341,7 +373,14 @@ Rect ButterflyFigure::bounds() const
 
 void ButterflyFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Font& font) const
 {
-    const ButterflyPlot drawn = plot();
+    ButterflyPlot drawn = plot();
+    if (drawn.axes() && !drawn.axes()->title.empty()) {
+        ButterflyPlot::Axes axes = *drawn.axes();
+        Font titleFont = font;
+        titleFont.bold = true;
+        axes.title = fitted_title(axes.title, metrics, titleFont, drawn.plot_area(canvas.width(), canvas.height()).width);
+        drawn.set_axes(std::move(axes));
+    }
     drawn.draw(canvas, font);
     if (m_axes && m_cursor) {
         drawCursor(canvas, drawn, metrics, font);
