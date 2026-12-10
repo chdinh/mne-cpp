@@ -160,6 +160,24 @@ and the channels of the recording itself. Warnings tagged
 code with a reason. `scripts/quality/tests/test_placement.py` shows that each
 check fails on broken input.
 
+`figure_review.py` compares the figures of a run with those of another (T19.7):
+changed, new and removed figures (a pixel changed when a channel differs by more
+than 16 of 255; a figure when more than 0.001 % of its pixels changed) and the
+placement records whose contents differ. It writes before | after | difference
+images, `index.html`, `summary.md` and `review.json`:
+
+```bash
+python3 scripts/doxy2mdx/figure_review.py compare BEFORE AFTER --out REVIEW
+```
+
+On a pull request the `FigureReview` job of `_reusable-example-figures.yml`
+compares with the newest `example-figures` artifact of the base branch
+(`figure_review.py baseline`), uploads the review as `figure-review`, and fails
+until the box of the [figure review checklist](../../doc/dev-notes/figure-review-checklist.md)
+is ticked in the pull request description (`figure_review.py check`). The release
+notes link the review of the release pull request (`figure_review.py release-notes`
+in `main.yml`).
+
 ## Acquisition error page
 
 `generate_acq_errors.py` writes `doc/website/docs/manual/acq-errors.mdx` from the
