@@ -88,7 +88,6 @@ jobs:
 
     - name: Prepare WASM artifacts
       run: |
-        rm -rf out/wasm/bin/mne_analyze_plugins
         rm -rf resources/data
         cp resources/design/logos/qtlogo.svg out/wasm/bin/qtlogo.svg
         if [ -d "out/wasm/examples" ]; then

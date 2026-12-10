@@ -473,27 +473,6 @@
           "time": 4
         }
       },
-      "mne_analyze": {
-        "tokens": 3214,
-        "non_ui_tokens": 332,
-        "non_ui_files": 36,
-        "modules": [
-          "Core",
-          "Widgets"
-        ],
-        "by_category": {
-          "containers": 156,
-          "files": 91,
-          "global": 475,
-          "gui": 243,
-          "objects_signals": 428,
-          "other": 861,
-          "smart_pointers": 321,
-          "strings": 595,
-          "threads": 35,
-          "time": 9
-        }
-      },
       "mne_anonymize_gui": {
         "tokens": 191,
         "non_ui_tokens": 0,
@@ -594,82 +573,6 @@
     ],
     "targets": {
       "src/apps/mne_align": [
-        "Core",
-        "Gui",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/libs/anShared": [
-        "Core",
-        "Gui",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/libs/events": [
-        "Core"
-      ],
-      "src/apps/mne_analyze/mne_analyze": [
-        "Core",
-        "Gui",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/averaging": [
-        "Core",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/channelselection": [
-        "Core",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/controlmanager": [
-        "Core",
-        "Gui",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/coregistration": [
-        "Core",
-        "Gui",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/cortical_surface": [
-        "Core",
-        "Gui",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/dataloader": [
-        "Core",
-        "Gui",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/datamanager": [
-        "Core",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/dipolefit": [
-        "Core",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/events": [
-        "Core",
-        "Gui",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/filtering": [
-        "Core",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/rawdataviewer": [
-        "Core",
-        "Gui",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/sampleplugin": [
-        "Core",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/sourcelocalization": [
-        "Core",
-        "Widgets"
-      ],
-      "src/apps/mne_analyze/plugins/view3d": [
         "Core",
         "Gui",
         "Widgets"

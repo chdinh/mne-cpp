@@ -230,9 +230,8 @@ if [[ ${LinkOption} == "dynamic" ]]; then
     # default case-insensitive volume; data in Contents/MacOS would carry its code signature in
     # extended attributes that the installer archive does not keep.
 
-    # mne_analyze.app — plugins + resources
+    # mne_analyze.app — resources
     if [ -d "${BasePath}/out/${BuildName}/bin/mne_analyze.app" ]; then
-        ${MockText}cp -a ${BasePath}/out/${BuildName}/bin/mne_analyze_plugins ${BasePath}/out/${BuildName}/bin/mne_analyze.app/Contents/MacOS/mne_analyze_plugins
         ${MockText}mkdir -p ${BasePath}/out/${BuildName}/bin/mne_analyze.app/Contents/Resources
         ${MockText}cp -a ${BasePath}/out/${BuildName}/resources/. ${BasePath}/out/${BuildName}/bin/mne_analyze.app/Contents/Resources/
     fi
@@ -288,8 +287,6 @@ if [[ ${LinkOption} == "dynamic" ]]; then
 
         # Delete folders which we do not want to ship
         ${MockText}rm -rf ${BasePath}/out/${BuildName}/resources/data
-        # mne_analyze plugins are inside its .app bundle now
-        ${MockText}rm -rf ${BasePath}/out/${BuildName}/bin/mne_analyze_plugins
 
         # ---------------------------------------------------------------
         # Strip developer-machine LC_RPATH entries.
@@ -484,7 +481,6 @@ elif [[ ${LinkOption} == "static" ]]; then
         # Delete folders which we do not want to ship
         ${MockText}cp -r ${BasePath}/out/${BuildName}/ mne-cpp
         ${MockText}rm -r mne-cpp/resources/data
-        ${MockText}rm -r mne-cpp/bin/mne_analyze_plugins
 
         # Determine macOS architecture label
         if [[ "$(uname -m)" == "arm64" ]]; then
@@ -763,7 +759,6 @@ elif [[ ${LinkOption} == "static" ]]; then
     # Delete folders which we do not want to ship
     ${MockText}cp -r ${BasePath}/out/${BuildName}/ mne-cpp
     ${MockText}rm -rf mne-cpp/resources/data
-    ${MockText}rm -rf mne-cpp/bin/mne_analyze_plugins
 
     if [[ ${PackOption} == "true" ]]; then
         # Creating archive of everything in the bin directory
