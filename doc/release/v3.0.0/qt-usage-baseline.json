@@ -79,7 +79,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 43,
+      "files": 44,
       "modules": []
     },
     "channels": {
@@ -167,7 +167,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 20,
+      "files": 25,
       "modules": []
     },
     "ml/backends/onnx": {
@@ -223,7 +223,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 277,
+      "files": 295,
       "modules": []
     },
     "viz/backends/qt": {
@@ -1156,15 +1156,14 @@
         "mne_anonymize_gui",
         "mne_browse",
         "mne_dipole_fit",
-        "mne_inspect",
-        "mne_scan"
+        "mne_inspect"
       ],
       "tokens": 9348,
       "non_ui_tokens": 332,
       "ui_replaceable_tokens": 1155,
-      "ui_files": 128,
+      "ui_files": 127,
       "non_ui_files": 36,
-      "files": 253
+      "files": 248
     },
     "units": {
       "mne_align": {
@@ -1303,8 +1302,8 @@
         "by_category": {},
         "non_ui_tokens": 0,
         "ui_replaceable_tokens": 0,
-        "files": 42,
-        "ui_files": 1,
+        "files": 37,
+        "ui_files": 0,
         "non_ui_files": 0,
         "modules": []
       }
@@ -1314,14 +1313,14 @@
     "scan_root": "src/examples",
     "kept": {},
     "summary": {
-      "units": 92,
+      "units": 93,
       "with_qt": [],
       "tokens": 0,
       "non_ui_tokens": 0,
       "ui_replaceable_tokens": 0,
       "ui_files": 0,
       "non_ui_files": 0,
-      "files": 101
+      "files": 102
     },
     "units": {
       "ex_acq_devices": {
@@ -2195,6 +2194,16 @@
         "modules": []
       },
       "ex_tf_plot": {
+        "tokens": 0,
+        "by_category": {},
+        "non_ui_tokens": 0,
+        "ui_replaceable_tokens": 0,
+        "files": 1,
+        "ui_files": 0,
+        "non_ui_files": 0,
+        "modules": []
+      },
+      "ex_viz_application": {
         "tokens": 0,
         "by_category": {},
         "non_ui_tokens": 0,

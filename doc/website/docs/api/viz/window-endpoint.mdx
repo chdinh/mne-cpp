@@ -1,0 +1,221 @@
+---
+id: window-endpoint
+title: "mne::viz::WindowEndpoint"
+sidebar_label: WindowEndpoint
+sidebar_position: 277
+---
+
+# WindowEndpoint
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/app/window_endpoint.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/app/window_endpoint.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/app/window_endpoint.h>`
+
+```cpp
+class mne::viz::WindowEndpoint
+```
+
+The control endpoint of an application window: ui.
+
+- entries in a [`CommandRegistry`](/docs/api/engine/command-registry), served by a [`ControlServer`](/docs/api/engine/control-server) on loopback with an instance file "&lt;application&gt;-&lt;pid&gt;.json". The handlers run on the window's thread (`ApplicationWindow::post()`); a call from another thread waits for the window's next update(), a call on the window's thread (e.g. from its palette) runs at once.
+
+| Id | Does |
+|---|---|
+| ui.inspect | The window as JSON (`ApplicationWindow::inspect()`), or one of its tiles |
+| ui.screenshot | The window or a tile drawn offscreen as PNG (base64, or written to a file) |
+| ui.invoke | Runs a command of the window, the palette or a menu, as the user would |
+| ui.commands | The commands ui.invoke runs: the palette's entries |
+| ui.menus | The menu bar |
+| ui.tiles | The tiles of the workspace and their layout |
+
+The endpoint either owns its registry (MNE Scan's window, whose application commands live in the acquisition service) or adds the ui.* entries to the registry of an [`Application`](/docs/api/viz/application), which serves them with its own commands. Agents are observe-only until the operator grants acting ([`ControlServer`](/docs/api/engine/control-server), D40).
+
+```cpp title="src/examples/ex_viz_application/main.cpp"
+// The figure of the gallery: a frame that is never shown, driven through the registry as the control channel drives it
+viz::ApplicationFrame frame(application, viz::ApplicationFrame::Options{});
+setup(frame);
+frame.start();
+for (const auto& [id, params] : std::vector<std::pair<std::string, JSONObject>>{
+         {"example.frequency", JSONObject{{"hz", 4.0}}}, {"example.double", {}}, {"edit.undo", {}}, {"edit.redo", {}}}) {
+    if (const CommandOutcome done = application.run(id, params); !done) {
+        std::fputs(std::format("ex_viz_application: {} failed: {}\n", id, done.error().message).c_str(), stderr);
+        return 1;
+    }
+}
+frame.update(0);
+// What the window generates from the registry: menus, palette and the form of a command with arguments
+const viz::CommandModel& commands = frame.commands();
+std::string menus;
+for (const viz::MenuItemDescription& menu : commands.menus()) {
+    menus += " " + menu.label;
+}
+const viz::RegistryCommand* setFrequency = commands.find("example.frequency");
+std::printf("menus:%s; %zu palette entries; '%s' asks for %zu argument(s)\n", menus.c_str(), commands.palette_entries().size(),
+            setFrequency ? setFrequency->label.c_str() : "?", setFrequency ? viz::CommandModel::argument_controls(*setFrequency).size() : std::size_t{0});
+// Its control endpoint serves the whole registry; the history knows what edit.undo takes back
+const viz::WindowEndpoint& endpoint = frame.endpoint();
+std::printf("control endpoint '%s'; edit.undo would take back '%s'\n", endpoint.application().c_str(), application.history().undo_label().c_str());
+```
+
+---
+
+## Public Methods
+
+### WindowEndpoint(window, application)
+
+Fills a registry of its own with the ui.
+
+- entries; the channel opens with `open()`.
+
+**Parameters:**
+
+- **window** : *[ApplicationWindow](/docs/api/viz/application-window) &*
+  The window; it outlives the endpoint.
+
+- **application** : *std::string*
+  Name of the instance files, e.g. "mne_scan_window".
+
+---
+
+### WindowEndpoint(window, registry, application)
+
+Adds the ui.
+
+- entries to `registry`; the channel opens with `open()` and serves the whole registry.
+
+**Parameters:**
+
+- **window** : *[ApplicationWindow](/docs/api/viz/application-window) &*
+  The window; it outlives the endpoint.
+
+- **registry** : *[CommandRegistry](/docs/api/engine/command-registry) &*
+  The application's registry; it outlives the endpoint.
+
+- **application** : *std::string*
+  Name of the instance files, e.g. "mne_analyze".
+
+---
+
+### ~WindowEndpoint()
+
+Closes the channel, removes the instance file and the ui.
+
+- entries of a registry it does not own.
+
+---
+
+### WindowEndpoint()
+
+---
+
+### operator=()
+
+---
+
+### WindowEndpoint()
+
+---
+
+### operator=()
+
+---
+
+### open(version, agents_may_act)
+
+Opens the control channel and writes the instance file.
+
+**Parameters:**
+
+- **version** : *const std::string &*
+  The application's version.
+
+- **agents_may_act** : *bool*
+  Whether agents may act from the start (a headless instance an agent's gateway started); otherwise they observe until the operator grants acting.
+
+**Returns:**
+
+- *EngineExpected&lt; [ApplicationInstance](/docs/api/engine/application-instance) &gt;* — The instance, or Failed.
+
+---
+
+### close()
+
+Closes the channel and removes the instance file; idempotent.
+
+---
+
+### registry()
+
+**Returns:**
+
+- *[CommandRegistry](/docs/api/engine/command-registry) &* — The registry the endpoint serves.
+
+---
+
+### application()
+
+**Returns:**
+
+- *const std::string &* — The name of the instance files.
+
+---
+
+### instance()
+
+**Returns:**
+
+- *const [ApplicationInstance](/docs/api/engine/application-instance) &* — The instance once open.
+
+---
+
+### server()
+
+**Returns:**
+
+- *[ControlServer](/docs/api/engine/control-server) ** — The server once open; nullptr before.
+
+---
+
+### on_window(task, timeout)
+
+Runs a task on the window's thread: at once on that thread, else at the window's next update().
+
+**Parameters:**
+
+- **task** : *const std::function&lt; std::expected&lt; [JSONValue](/docs/api/base/json-value), [CommandError](/docs/api/engine/command-error) &gt;()&gt; &*
+  The task.
+
+- **timeout** : *std::chrono::milliseconds*
+  How long to wait for the window.
+
+**Returns:**
+
+- *std::expected&lt; [JSONValue](/docs/api/base/json-value), [CommandError](/docs/api/engine/command-error) &gt;* — The task's outcome, or "timeout" if the window did not update in time.
+
+---
+
+## Example
+
+- Start here: [ex_viz_application](../../examples/viz/ex_viz_application.mdx) — A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+- Full source: [`src/examples/ex_viz_application/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_application/main.cpp)
+- Build target: `ex_viz_application` (runs under CTest)
+
+## Used in examples
+
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 211"
+std::printf("menus:%s; %zu palette entries; '%s' asks for %zu argument(s)\n", menus.c_str(), commands.palette_entries().size(),
+            setFrequency ? setFrequency->label.c_str() : "?", setFrequency ? viz::CommandModel::argument_controls(*setFrequency).size() : std::size_t{0});
+// Its control endpoint serves the whole registry; the history knows what edit.undo takes back
+const viz::WindowEndpoint& endpoint = frame.endpoint();
+std::printf("control endpoint '%s'; edit.undo would take back '%s'\n", endpoint.application().c_str(), application.history().undo_label().c_str());
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

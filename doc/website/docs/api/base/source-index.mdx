@@ -68,6 +68,44 @@ Constructs none (-1).
 
 ## Used in examples
 
+### [ex_roi_clustered_inverse_pwl_rap_music](../../examples/inv/ex_roi_clustered_inverse_pwl_rap_music.mdx)
+
+Restrict the forward solution to selected parcellation labels and localize dipole pairs with Powell RAP-MUSIC, on simulated EEG data whose sources are known.
+
+````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 232"
+    std::array<double, 2> distances{std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
+    const auto located = fwd.src.locate(SourceIndex(index));
+    if (!located) {
+        return distances;
+    }
+    for (std::size_t s = 0; s < kSources.size(); ++s) {
+        if (kSources[s].hemi == located->hemi) {
+            distances[s] = 1000.0 * static_cast<double>((located->position.r() - source_position(fwd, kSources[s]).r()).norm());
+        }
+    }
+    return distances;
+}
+````
+
+### [ex_st_clustered_inverse_pwl_rap_music](../../examples/inv/ex_st_clustered_inverse_pwl_rap_music.mdx)
+
+Localize dipole pairs window by window with Powell RAP-MUSIC on a clustered forward solution, on simulated MEG data whose sources are known.
+
+````cpp title="src/examples/ex_st_clustered_inverse_pwl_rap_music/main.cpp, line 235"
+    std::array<double, 2> distances{std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
+    const auto located = fwd.src.locate(SourceIndex(index));
+    if (!located) {
+        return distances;
+    }
+    for (std::size_t s = 0; s < kSources.size(); ++s) {
+        if (kSources[s].hemi == located->hemi) {
+            distances[s] = 1000.0 * static_cast<double>((located->position.r() - source_position(fwd, kSources[s]).r()).norm());
+        }
+    }
+    return distances;
+}
+````
+
 ### [ex_clustered_inverse_pwl_rap_music_raw](../../examples/inv/ex_clustered_inverse_pwl_rap_music_raw.mdx)
 
 Average a raw recording and localize dipole pairs with Powell RAP-MUSIC on a parcellation-clustered forward solution.
@@ -88,38 +126,7 @@ Average a raw recording and localize dipole pairs with Powell RAP-MUSIC on a par
 }
 ````
 
-### [ex_clustered_inverse_rap_music_raw](../../examples/inv/ex_clustered_inverse_rap_music_raw.mdx)
-
-Average a raw recording and localize dipole pairs with RAP-MUSIC on a parcellation-clustered forward solution.
-
-````cpp title="src/examples/ex_clustered_inverse_rap_music_raw/main.cpp, line 104"
-        const auto located = fwd.src.locate(SourceIndex(index));
-        if (!located) {
-            Log::warning("Cannot locate dipole {} of pair {}: {}", index, p + 1, located.error().what());
-            return false;
-        }
-        const auto h = static_cast<std::size_t>(located->hemi);
-        const Eigen::Vector3f moment(static_cast<float>(dipole->phi_x()), static_cast<float>(dipole->phi_y()), static_cast<float>(dipole->phi_z()));
-        seeds[h].push_back(located->vertices);
-        seedPair[h].push_back(p);
-        moments[h].emplace_back(located->vertex, static_cast<float>(pair.m_vCorrelation) * (toMri * moment).normalized());
-        placement.add("dipole").on_vertex(located->hemi, located->vertex).with_name(std::format("pair {}", p + 1)).with_value(pair.m_vCorrelation);
-    }
-}
-````
-
-### [ex_inv_api](../../examples/inv/ex_inv_api.mdx)
-
-Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.
-
-````cpp title="src/examples/ex_inv_api/main.cpp, line 414"
-const MxNE mxne = MxNE::compute(gain, measured, 0.5 * alphaMax, 1000, 1e-10);
-// mne mixed_norm_solver(M, G, 0.5 * alpha_max, n_orient=1, debias=False): sources 8, 30, 37 with 21.37, 1.019, 4.455 nAm
-ok &= expect(rank == 360 && near(alphaMax, 14.508623946749108, 1e-4) && mxne.activeSources == make_indices<SourceIndex>(std::vector<int>{8, 30, 37}) && near(mxne.stc.data.row(0).norm(), 21.373078745157443, 1e-3) && near(mxne.stc.data.row(2).norm(), 4.455019654645694, 1e-3),
-             "compute_whitener/MxNE: whitened rank 360, MxNE picks the 3 V1 sources mne.inverse_sparse finds");
-````
-
-Also used in [ex_inverse_pwl_rap_music](../../examples/inv/ex_inverse_pwl_rap_music.mdx), [ex_inverse_rap_music](../../examples/inv/ex_inverse_rap_music.mdx), [ex_roi_clustered_inverse_pwl_rap_music](../../examples/inv/ex_roi_clustered_inverse_pwl_rap_music.mdx), [ex_st_clustered_inverse_pwl_rap_music](../../examples/inv/ex_st_clustered_inverse_pwl_rap_music.mdx), [ex_base](../../examples/base/ex_base.mdx), [ex_read_fwd](../../examples/fwd/ex_read_fwd.mdx), [ex_clustered_inverse_mne](../../examples/inv/ex_clustered_inverse_mne.mdx), [ex_clustered_inverse_mne_raw](../../examples/inv/ex_clustered_inverse_mne_raw.mdx), [ex_connectivity](../../examples/connectivity/ex_connectivity.mdx), [ex_connectivity_comparison](../../examples/connectivity/ex_connectivity_comparison.mdx), [ex_inverse_mne_raw](../../examples/inv/ex_inverse_mne_raw.mdx), [ex_plot_source_estimate](../../examples/viz/ex_plot_source_estimate.mdx).
+Also used in [ex_clustered_inverse_rap_music_raw](../../examples/inv/ex_clustered_inverse_rap_music_raw.mdx), [ex_inv_api](../../examples/inv/ex_inv_api.mdx), [ex_inverse_pwl_rap_music](../../examples/inv/ex_inverse_pwl_rap_music.mdx), [ex_inverse_rap_music](../../examples/inv/ex_inverse_rap_music.mdx), [ex_base](../../examples/base/ex_base.mdx), [ex_read_fwd](../../examples/fwd/ex_read_fwd.mdx), [ex_clustered_inverse_mne](../../examples/inv/ex_clustered_inverse_mne.mdx), [ex_clustered_inverse_mne_raw](../../examples/inv/ex_clustered_inverse_mne_raw.mdx), [ex_connectivity](../../examples/connectivity/ex_connectivity.mdx), [ex_connectivity_comparison](../../examples/connectivity/ex_connectivity_comparison.mdx), [ex_inverse_mne_raw](../../examples/inv/ex_inverse_mne_raw.mdx), [ex_plot_source_estimate](../../examples/viz/ex_plot_source_estimate.mdx).
 
 ## Authors of this file
 

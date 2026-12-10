@@ -122,7 +122,7 @@ using WindowOptionHandler = std::function<std::size_t(std::string_view option, s
 //=============================================================================================================
 /**
  * Reads the window's command line:
- *     [<project>] [--backend qt|sdl] [--dark] [--control|--no-control] [--size WxH] [--frames N] [--stats] [--help]
+ *     [\<project\>] [--backend qt|sdl] [--dark] [--control|--no-control] [--size WxH] [--frames N] [--stats] [--help]
  * and the application's own options through @p handler.
  *
  * @param[in] argc          Argument count.

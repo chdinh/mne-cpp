@@ -47,27 +47,16 @@ pwlRap.calculateInverse(measured, powellPairs);
 
 ## Used in examples
 
-### [ex_inv_beamformer](../../examples/inv/ex_inv_beamformer.mdx)
-
-Inverse library: LCMV and DICS beamformers and the RAP-MUSIC family of dipole scanners.
-
-````cpp title="src/examples/ex_inv_beamformer/main.cpp, line 76"
-bool isPair(const MUSICDipolePair<double>& pair, int a, int b)
-{
-    return std::min(pair.m_iIdx1, pair.m_iIdx2) == std::min(a, b) && std::max(pair.m_iIdx1, pair.m_iIdx2) == std::max(a, b);
-}
-````
-
 ### [ex_roi_clustered_inverse_pwl_rap_music](../../examples/inv/ex_roi_clustered_inverse_pwl_rap_music.mdx)
 
-Restrict the forward solution to selected parcellation labels and localize dipole pairs with Powell RAP-MUSIC.
+Restrict the forward solution to selected parcellation labels and localize dipole pairs with Powell RAP-MUSIC, on simulated EEG data whose sources are known.
 
-````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 90"
+````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 257"
  *
  * @return Whether the figure was written.
  */
 bool writeDipolePairFigure(const std::vector<MUSICDipolePair<double>>& pairs, const Forward& fwd, FreeSurferSurfaceSet& surfaces, const std::string& what,
-                           bool markScanned = false)
+                           const std::array<bool, 2>& sourcesOn, const std::string& truth)
 {
     // The dipoles on their vertices, the moments turned from the coordinate frame of the forward solution into MRI coordinates
     Eigen::Matrix3f toMri = Eigen::Matrix3f::Identity();
@@ -81,14 +70,14 @@ bool writeDipolePairFigure(const std::vector<MUSICDipolePair<double>>& pairs, co
 
 ### [ex_st_clustered_inverse_pwl_rap_music](../../examples/inv/ex_st_clustered_inverse_pwl_rap_music.mdx)
 
-Localize dipole pairs in single trials of a raw recording with Powell RAP-MUSIC on a clustered forward solution.
+Localize dipole pairs window by window with Powell RAP-MUSIC on a clustered forward solution, on simulated MEG data whose sources are known.
 
-````cpp title="src/examples/ex_st_clustered_inverse_pwl_rap_music/main.cpp, line 86"
+````cpp title="src/examples/ex_st_clustered_inverse_pwl_rap_music/main.cpp, line 260"
  *
  * @return Whether the figure was written.
  */
 bool writeDipolePairFigure(const std::vector<MUSICDipolePair<double>>& pairs, const Forward& fwd, FreeSurferSurfaceSet& surfaces, const std::string& what,
-                           bool markScanned = false)
+                           const std::array<bool, 2>& sourcesOn, const std::string& truth)
 {
     // The dipoles on their vertices, the moments turned from the coordinate frame of the forward solution into MRI coordinates
     Eigen::Matrix3f toMri = Eigen::Matrix3f::Identity();
@@ -98,6 +87,17 @@ bool writeDipolePairFigure(const std::vector<MUSICDipolePair<double>>& pairs, co
     std::array<std::vector<std::vector<VertexIndex>>, 2> seeds;
     std::array<std::vector<std::size_t>, 2> seedPair;
     std::array<std::vector<std::pair<VertexIndex, Eigen::Vector3f>>, 2> moments;
+````
+
+### [ex_inv_beamformer](../../examples/inv/ex_inv_beamformer.mdx)
+
+Inverse library: LCMV and DICS beamformers and the RAP-MUSIC family of dipole scanners.
+
+````cpp title="src/examples/ex_inv_beamformer/main.cpp, line 76"
+bool isPair(const MUSICDipolePair<double>& pair, int a, int b)
+{
+    return std::min(pair.m_iIdx1, pair.m_iIdx2) == std::min(a, b) && std::max(pair.m_iIdx1, pair.m_iIdx2) == std::max(a, b);
+}
 ````
 
 Also used in [ex_clustered_inverse_pwl_rap_music_raw](../../examples/inv/ex_clustered_inverse_pwl_rap_music_raw.mdx), [ex_clustered_inverse_rap_music_raw](../../examples/inv/ex_clustered_inverse_rap_music_raw.mdx), [ex_inverse_pwl_rap_music](../../examples/inv/ex_inverse_pwl_rap_music.mdx), [ex_inverse_rap_music](../../examples/inv/ex_inverse_rap_music.mdx).

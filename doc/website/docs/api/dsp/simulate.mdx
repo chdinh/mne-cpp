@@ -35,12 +35,12 @@ const std::vector<VertexIndex> vertices = make_indices<VertexIndex>(std::vector<
 MatrixXd waveforms(2, 4);
 waveforms << 1.0, 2.0, 3.0, 4.0,
     -1.0, 0.0, 1.0, 0.0;
-const mne::SourceEstimate stc = simulate_stc_from_waveforms(waveforms, {VertexIndex(101), VertexIndex(104)}, vertices, 0.0f, 0.01f);
+const mne::SourceEstimate stc = simulate_stc_from_waveforms(waveforms, {{VertexIndex(101), VertexIndex(104)}}, {vertices}, 0.0f, 0.01f);
 
 SimulateSTCParams gaussians; // one Gaussian bump per active vertex, seeded
 gaussians.sfreq = 200.0f;
 gaussians.duration = 0.5f;
-const mne::SourceEstimate random = simulate_stc({VertexIndex(102)}, vertices, gaussians);
+const mne::SourceEstimate random = simulate_stc({{VertexIndex(102)}}, {vertices}, gaussians);
 ```
 
 ---
@@ -50,48 +50,52 @@ const mne::SourceEstimate random = simulate_stc({VertexIndex(102)}, vertices, ga
 ### simulate_stc(activeVertices, allVertices, params)
 
 ```cpp
-[SourceEstimate](/docs/api/inv/source-estimate) simulate_stc(const std::vector< [VertexIndex](/docs/api/base/vertex-index) > & activeVertices, const std::vector< [VertexIndex](/docs/api/base/vertex-index) > & allVertices, const [SimulateSTCParams](/docs/api/dsp/simulate-stc-params) & params);
+[SourceEstimate](/docs/api/inv/source-estimate) simulate_stc(const std::vector< std::vector< [VertexIndex](/docs/api/base/vertex-index) > > & activeVertices, const std::vector< std::vector< [VertexIndex](/docs/api/base/vertex-index) > > & allVertices, const [SimulateSTCParams](/docs/api/dsp/simulate-stc-params) & params);
 ```
 
 Create a synthetic source time course.
 
 Generates an [`SourceEstimate`](/docs/api/inv/source-estimate) with Gaussian-envelope waveforms at specified source vertices. Each active source has a Gaussian temporal profile centered at different times.
 
+The vertices are given per source space (left, then right hemisphere, as `mne.SourceEstimate.vertices`): a vertex number names a vertex of its own hemisphere only, so the same number in both hemispheres stays two sources.
+
 **Parameters:**
 
-- **activeVertices** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
-  Vertex indices for active sources.
+- **activeVertices** : *const std::vector&lt; std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &gt; &*
+  Vertices of the active sources, per source space of `allVertices`.
 
-- **allVertices** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
-  Full vertex index vector for the source space.
+- **allVertices** : *const std::vector&lt; std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &gt; &*
+  Vertices of each source space, e.g. `SourceSpaces::get_vertno()` (since 3.0.0 one list per source space; before, one list of all vertices).
 
 - **params** : *const [SimulateSTCParams](/docs/api/dsp/simulate-stc-params) &*
   Simulation parameters (sfreq, tmin, duration).
 
 **Returns:**
 
-- *[SourceEstimate](/docs/api/inv/source-estimate)* — Simulated source estimate.
+- *[SourceEstimate](/docs/api/inv/source-estimate)* — Simulated source estimate, one row per vertex of `allVertices` with nVerticesLh set for two hemispheres; empty if an active vertex is not in its source space.
 
 ---
 
 ### simulate_stc_from_waveforms(waveforms, activeVertices, allVertices, tmin, tstep)
 
 ```cpp
-[SourceEstimate](/docs/api/inv/source-estimate) simulate_stc_from_waveforms(const Eigen::MatrixXd & waveforms, const std::vector< [VertexIndex](/docs/api/base/vertex-index) > & activeVertices, const std::vector< [VertexIndex](/docs/api/base/vertex-index) > & allVertices, float tmin, float tstep);
+[SourceEstimate](/docs/api/inv/source-estimate) simulate_stc_from_waveforms(const Eigen::MatrixXd & waveforms, const std::vector< std::vector< [VertexIndex](/docs/api/base/vertex-index) > > & activeVertices, const std::vector< std::vector< [VertexIndex](/docs/api/base/vertex-index) > > & allVertices, float tmin, float tstep);
 ```
 
 Create a synthetic source time course from custom waveforms.
 
+The vertices are given per source space (left, then right hemisphere, as `mne.SourceEstimate.vertices`): a vertex number names a vertex of its own hemisphere only.
+
 **Parameters:**
 
 - **waveforms** : *const Eigen::MatrixXd &*
-  Waveform data (n_active_sources x n_times).
+  Waveform data (n_active_sources x n_times), one row per active vertex in the order of `activeVertices`, hemisphere after hemisphere.
 
-- **activeVertices** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
-  Vertex indices for the active sources.
+- **activeVertices** : *const std::vector&lt; std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &gt; &*
+  Vertices of the active sources, per source space of `allVertices`.
 
-- **allVertices** : *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &*
-  Full vertex index vector.
+- **allVertices** : *const std::vector&lt; std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &gt; &*
+  Vertices of each source space, e.g. `SourceSpaces::get_vertno()` (since 3.0.0 one list per source space; before, one list of all vertices).
 
 - **tmin** : *float*
   Start time (s).
@@ -101,7 +105,7 @@ Create a synthetic source time course from custom waveforms.
 
 **Returns:**
 
-- *[SourceEstimate](/docs/api/inv/source-estimate)* — Simulated source estimate with zeros at inactive vertices.
+- *[SourceEstimate](/docs/api/inv/source-estimate)* — Simulated source estimate with zeros at inactive vertices and nVerticesLh set for two hemispheres; empty if an active vertex is not in its source space.
 
 ---
 

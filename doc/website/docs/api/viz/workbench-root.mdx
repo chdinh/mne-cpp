@@ -1,0 +1,254 @@
+---
+id: workbench-root
+title: "mne::viz::WorkbenchRoot"
+sidebar_label: WorkbenchRoot
+sidebar_position: 282
+---
+
+# WorkbenchRoot
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/app/workbench_root.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/app/workbench_root.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/app/workbench_root.h>`
+
+```cpp
+class mne::viz::WorkbenchRoot
+```
+
+The root client of an application window: draws its [`WorkbenchShell`](/docs/api/viz/workbench-shell) and, where the host has no native menus, opens the menu bar as one drawn menu when the brand in the top bar is clicked (every top-level menu a heading with its entries below).
+
+Remembers whether the last frame had damage, for the frame statistics.
+
+### Inheritance
+
+```mermaid
+classDiagram
+    RenderSurfaceClient <|-- WorkbenchRoot
+    click RenderSurfaceClient href "../../viz/render-surface-client/"
+```
+
+---
+
+## Public Methods
+
+### WorkbenchRoot(shell, callbacks)
+
+**Parameters:**
+
+- **shell** : *[WorkbenchShell](/docs/api/viz/workbench-shell) &*
+  The shell it draws; it outlives the root.
+
+- **callbacks** : *Callbacks*
+  What it asks its window for.
+
+---
+
+### ~WorkbenchRoot()
+
+---
+
+### WorkbenchRoot()
+
+---
+
+### operator=()
+
+---
+
+### WorkbenchRoot()
+
+---
+
+### operator=()
+
+---
+
+### set_drawn_menus(drawn)
+
+**Parameters:**
+
+- **drawn** : *bool*
+  Whether a click on the brand opens the drawn menu bar (hosts without native menus).
+
+---
+
+### unchanged()
+
+**Returns:**
+
+- *bool* — Whether the last frame had no damage.
+
+---
+
+### open_menu()
+
+Opens the drawn menu bar below the brand.
+
+---
+
+### menu_open()
+
+**Returns:**
+
+- *bool* — Whether the drawn menu bar is open.
+
+---
+
+### attach(surface)
+
+Connects the client to the surface that shows it, or disconnects it with nullptr.
+
+**Parameters:**
+
+- **surface** : *[RenderSurface](/docs/api/viz/render-surface) **
+  The host's surface; it outlives the connection.
+
+---
+
+### resize(size)
+
+The surface changed its size.
+
+**Parameters:**
+
+- **size** : *const [RenderSurfaceSize](/docs/api/viz/render-surface-size) &*
+  The new size.
+
+---
+
+### handle_pointer(event)
+
+A pointer pressed, moved, released or double-clicked over the surface.
+
+**Parameters:**
+
+- **event** : *const [PointerEvent](/docs/api/viz/pointer-event) &*
+  The pointer event.
+
+**Returns:**
+
+- *bool* — Whether the client used the event.
+
+---
+
+### handle_wheel(event)
+
+The wheel turned or the touchpad scrolled over the surface.
+
+**Parameters:**
+
+- **event** : *const [WheelEvent](/docs/api/viz/wheel-event) &*
+  The wheel event.
+
+**Returns:**
+
+- *bool* — Whether the client used the event.
+
+---
+
+### handle_key(event)
+
+A key was pressed while the surface had the focus.
+
+**Parameters:**
+
+- **event** : *const [KeyEvent](/docs/api/viz/key-event) &*
+  The key event.
+
+**Returns:**
+
+- *bool* — Whether the client used the event.
+
+---
+
+### handle_text_editing(event)
+
+Text is being composed with an input method; the default ignores it.
+
+**Parameters:**
+
+- **event** : *const [TextEditingEvent](/docs/api/viz/text-editing-event) &*
+  The composition.
+
+**Returns:**
+
+- *bool* — Whether the client used the event.
+
+---
+
+### tick(now_ms)
+
+Advances animations before a frame.
+
+**Parameters:**
+
+- **now_ms** : *std::int64_t*
+  The surface's clock.
+
+**Returns:**
+
+- *bool* — Whether an animation still runs, so the host should draw another frame.
+
+---
+
+### set_text_metrics(metrics)
+
+Sets the metrics of the font the host draws text with, so the client lays out text as it is drawn.
+
+**Parameters:**
+
+- **metrics** : *const [TextMetrics](/docs/api/viz/text-metrics) **
+  Metrics that outlive the client or are replaced first; nullptr restores the client's own metrics. The default ignores them.
+
+---
+
+### tooltip(x, y)
+
+Describes what lies under the pointer, for a host that shows tooltips.
+
+**Parameters:**
+
+- **x** : *double*
+  Horizontal position in logical units.
+
+- **y** : *double*
+  Vertical position in logical units.
+
+**Returns:**
+
+- *std::string* — Plain text with line breaks, empty for no tooltip (the default).
+
+---
+
+### frame(target)
+
+Describes the next frame.
+
+**Parameters:**
+
+- **target** : *const [GPUFrameTarget](/docs/api/viz/gpu-frame-target) &*
+  Pixel size and clip-space correction of the host's render target.
+
+**Returns:**
+
+- *[GPUFrame](/docs/api/viz/gpu-frame)* — The frame, referring to `resources()`.
+
+---
+
+### resources()
+
+**Returns:**
+
+- *const [GPUResources](/docs/api/viz/gpu-resources) &* — Buffers, textures and pipelines the frames refer to.
+
+---
+
+## Example
+
+No example of its own: The root client of an application window (shell and drawn menu bar) inside ApplicationFrame and MNE Scan's ScanWindow; exercised by test_viz_application and test_scan_window.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

@@ -182,20 +182,28 @@ const Covariance noiseCov = read_cov(data + "/MEG/sample/sample_audvis-cov.fif")
 const Evoked evoked = read_evoked(path_from_utf8(data + "/MEG/sample/sample_audvis-ave.fif"), 0).value(); // "Left Auditory"
 ````
 
-### [ex_inv_beamformer](../../examples/inv/ex_inv_beamformer.mdx)
+### [ex_roi_clustered_inverse_pwl_rap_music](../../examples/inv/ex_roi_clustered_inverse_pwl_rap_music.mdx)
 
-Inverse library: LCMV and DICS beamformers and the RAP-MUSIC family of dipole scanners.
+Restrict the forward solution to selected parcellation labels and localize dipole pairs with Powell RAP-MUSIC, on simulated EEG data whose sources are known.
 
-````cpp title="src/examples/ex_inv_beamformer/main.cpp, line 250"
-Label v1;
-Label::read(path_from_utf8(data + "/subjects/sample/label/lh.V1.label"), v1);
-Forward fwd = Forward(path_from_utf8(data + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif")).pick_regions({v1}).pick_channels(good);
-Evoked evoked = sample.pick_channels(good);
-const Info info = evoked.info;
-const Covariance noiseCov = read_cov(data + "/MEG/sample/sample_audvis-cov.fif").value().pick_channels(good).prepare_noise_cov(info, good);
+````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 538"
+// The forward solution cut to four aparc.a2009s labels per hemisphere
+std::vector<Label> t_qListLabels;
+std::vector<RowVector4i> t_qListRGBAs;
+t_annotationSet.toLabels(t_surfSet, t_qListLabels, t_qListRGBAs);
+std::vector<Label> t_qListLabelSelection;
+for (const std::size_t index : std::array<std::size_t, 8>{28, 29, 45, 66, 103, 104, 120, 141}) {
+    t_qListLabelSelection.push_back(t_qListLabels[index]);
+}
+std::string scannedLabels;
+for (const Label& label : t_qListLabelSelection) {
+    scannedLabels += std::format("{}{} {}", scannedLabels.empty() ? "" : ", ", label.hemi == 0 ? "lh" : "rh", label.name);
+}
+std::cout << std::format("Scanned labels: {}\n", scannedLabels);
+t_Fwd = t_Fwd.pick_regions(t_qListLabelSelection);
 ````
 
-Also used in [ex_roi_clustered_inverse_pwl_rap_music](../../examples/inv/ex_roi_clustered_inverse_pwl_rap_music.mdx), [ex_clustered_inverse_pwl_rap_music_raw](../../examples/inv/ex_clustered_inverse_pwl_rap_music_raw.mdx), [ex_inverse_cmne](../../examples/inv/ex_inverse_cmne.mdx).
+Also used in [ex_inv_beamformer](../../examples/inv/ex_inv_beamformer.mdx), [ex_clustered_inverse_pwl_rap_music_raw](../../examples/inv/ex_clustered_inverse_pwl_rap_music_raw.mdx), [ex_inverse_cmne](../../examples/inv/ex_inverse_cmne.mdx).
 
 ## Authors of this file
 

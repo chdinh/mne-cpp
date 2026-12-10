@@ -22,6 +22,8 @@ if(APPLE)
 else()
     set(CMAKE_INSTALL_RPATH "\${ORIGIN}/../lib")
 endif()
+# The Qt that init.sh puts into src/3rdparty, which CMAKE_INSTALL_RPATH_USE_LINK_PATH skips as a project directory
+list(APPEND CMAKE_INSTALL_RPATH ${MNE_QT_RPATH})
 
 set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)

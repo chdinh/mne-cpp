@@ -68,6 +68,30 @@ Constructs none (-1).
 
 ## Used in examples
 
+### [ex_roi_clustered_inverse_pwl_rap_music](../../examples/inv/ex_roi_clustered_inverse_pwl_rap_music.mdx)
+
+Restrict the forward solution to selected parcellation labels and localize dipole pairs with Powell RAP-MUSIC, on simulated EEG data whose sources are known.
+
+````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 128"
+    int hemi;           /**< Hemisphere, 0 left, 1 right. */
+    VertexIndex vertex; /**< Its vertex, a source of the forward solution. */
+    double momentNAm;   /**< Amplitude of its moment in nAm. */
+    double frequencyHz; /**< Frequency of its sine wave in Hz. */
+};
+````
+
+### [ex_st_clustered_inverse_pwl_rap_music](../../examples/inv/ex_st_clustered_inverse_pwl_rap_music.mdx)
+
+Localize dipole pairs window by window with Powell RAP-MUSIC on a clustered forward solution, on simulated MEG data whose sources are known.
+
+````cpp title="src/examples/ex_st_clustered_inverse_pwl_rap_music/main.cpp, line 131"
+    int hemi;           /**< Hemisphere, 0 left, 1 right. */
+    VertexIndex vertex; /**< Its vertex, a source of the forward solution. */
+    double momentNAm;   /**< Amplitude of its moment in nAm. */
+    double frequencyHz; /**< Frequency of its sine wave in Hz. */
+};
+````
+
 ### [ex_inv_api](../../examples/inv/ex_inv_api.mdx)
 
 Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.
@@ -84,47 +108,7 @@ snapshot.view().overlayMode = viz::ModeSourceEstimate;
 snapshot.set_background(viz::Color::white());
 ````
 
-### [ex_base](../../examples/base/ex_base.mdx)
-
-Base library: logging, byte streams, string and path helpers, JSON, CBOR, SHA-256, processes, the thread pool, the circular buffer and timing.
-
-````cpp title="src/examples/ex_base/main.cpp, line 202"
-// The vertices of three sources as read from a file, the id of the label they lie in, and the row of a source:
-// three kinds of small integers that do not convert into each other (passing a label id as a vertex does not compile)
-const std::vector<VertexIndex> vertices = make_indices<VertexIndex>(std::vector<int>{14, 54, 59});
-const LabelId label(1001);
-const SourceIndex row(2);
-std::unordered_map<VertexIndex, LabelId> labelOf;
-for (const VertexIndex vertex : vertices) {
-    labelOf.emplace(vertex, label);
-}
-const std::vector<int> written = index_values<std::vector<int>>(vertices); // back to ints, e.g. for a file
-ok &= expect(labelOf.at(vertices[static_cast<std::size_t>(row.value())]) == label && written == std::vector<int>({14, 54, 59}) && std::format("{}", vertices[2]) == "59",
-             "VertexIndex/SourceIndex/LabelId: source 2 stands on vertex 59 in label 1001");
-````
-
-### [ex_inv_beamformer](../../examples/inv/ex_inv_beamformer.mdx)
-
-Inverse library: LCMV and DICS beamformers and the RAP-MUSIC family of dipole scanners.
-
-````cpp title="src/examples/ex_inv_beamformer/main.cpp, line 160"
- * @param[in] caption   Caption of the figure.
- * @param[in] placement Where the figure puts the sources, written next to it.
- */
-void write_v1_figure(const FreeSurferSurface& white, const std::vector<VertexIndex>& vertno, const std::vector<V1Panel>& panels, const std::pair<std::array<double, 2>, std::string>& colorbar,
-                     const std::string& name, const std::string& caption, const viz::FigurePlacement& placement)
-{
-    auto lh = std::make_shared<viz::BrainSurface>();
-    lh->fromSurface(white);
-    lh->setHemi(0);
-    viz::BrainSnapshot snapshot;
-    snapshot.set_surface("lh_white", lh);
-    snapshot.view().surfaceType = "white";
-    snapshot.view().overlayMode = viz::ModeSourceEstimate;
-    snapshot.view().preset = static_cast<int>(viz::ViewPreset::Right);
-````
-
-Also used in [ex_bem_source_spaces](../../examples/inv/ex_bem_source_spaces.mdx), [ex_brain_scene](../../examples/viz/ex_brain_scene.mdx), [ex_dsp_analysis](../../examples/dsp/ex_dsp_analysis.mdx), [ex_interpolation](../../examples/viz/ex_interpolation.mdx), [ex_clustered_inverse_pwl_rap_music_raw](../../examples/inv/ex_clustered_inverse_pwl_rap_music_raw.mdx), [ex_clustered_inverse_rap_music_raw](../../examples/inv/ex_clustered_inverse_rap_music_raw.mdx), [ex_inverse_pwl_rap_music](../../examples/inv/ex_inverse_pwl_rap_music.mdx), [ex_inverse_rap_music](../../examples/inv/ex_inverse_rap_music.mdx), [ex_roi_clustered_inverse_pwl_rap_music](../../examples/inv/ex_roi_clustered_inverse_pwl_rap_music.mdx), [ex_st_clustered_inverse_pwl_rap_music](../../examples/inv/ex_st_clustered_inverse_pwl_rap_music.mdx), [ex_compute_forward](../../examples/fwd/ex_compute_forward.mdx), [ex_fs](../../examples/viz/ex_fs.mdx), [ex_inverse_cmne](../../examples/inv/ex_inverse_cmne.mdx), [ex_plot_forward](../../examples/fwd/ex_plot_forward.mdx).
+Also used in [ex_base](../../examples/base/ex_base.mdx), [ex_inv_beamformer](../../examples/inv/ex_inv_beamformer.mdx), [ex_bem_source_spaces](../../examples/inv/ex_bem_source_spaces.mdx), [ex_brain_scene](../../examples/viz/ex_brain_scene.mdx), [ex_dsp_analysis](../../examples/dsp/ex_dsp_analysis.mdx), [ex_interpolation](../../examples/viz/ex_interpolation.mdx), [ex_clustered_inverse_pwl_rap_music_raw](../../examples/inv/ex_clustered_inverse_pwl_rap_music_raw.mdx), [ex_clustered_inverse_rap_music_raw](../../examples/inv/ex_clustered_inverse_rap_music_raw.mdx), [ex_inverse_pwl_rap_music](../../examples/inv/ex_inverse_pwl_rap_music.mdx), [ex_inverse_rap_music](../../examples/inv/ex_inverse_rap_music.mdx), [ex_compute_forward](../../examples/fwd/ex_compute_forward.mdx), [ex_fs](../../examples/viz/ex_fs.mdx), [ex_inverse_cmne](../../examples/inv/ex_inverse_cmne.mdx), [ex_plot_forward](../../examples/fwd/ex_plot_forward.mdx).
 
 ## Authors of this file
 

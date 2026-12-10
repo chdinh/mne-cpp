@@ -7,7 +7,7 @@ sidebar_position: 2
 
 # Class List
 
-All 758 documented public classes in MNE-CPP, sorted alphabetically.
+All 775 documented public classes in MNE-CPP, sorted alphabetically.
 
 | Class | Library | Header |
 |-------|---------|--------|
@@ -23,7 +23,15 @@ All 758 documented public classes in MNE-CPP, sorted alphabetically.
 | [Annotation](/docs/api/core/annotation) | Core Library | `core/annotations.h` |
 | [AnnotationEventUtils](/docs/api/core/annotation-event-utils) | Core Library | `core/annotation_event_utils.h` |
 | [Annotations](/docs/api/core/annotations) | Core Library | `core/annotations.h` |
+| [Application](/docs/api/viz/application) | Visualization Library | `viz/app/application.h` |
+| [ApplicationArguments](/docs/api/viz/application-arguments) | Visualization Library | `viz/app/application.h` |
+| [ApplicationBackend](/docs/api/viz/application-backend) | Visualization Library | `viz/app/window_runner.h` |
+| [ApplicationDescription](/docs/api/viz/application-description) | Visualization Library | `viz/app/window_runner.h` |
+| [ApplicationFrame](/docs/api/viz/application-frame) | Visualization Library | `viz/app/application_frame.h` |
+| [ApplicationHostHooks](/docs/api/viz/application-host-hooks) | Visualization Library | `viz/app/application_window.h` |
 | [ApplicationInstance](/docs/api/engine/application-instance) | Engine Library | `engine/application_instance.h` |
+| [ApplicationSession](/docs/api/viz/application-session) | Visualization Library | `viz/app/application_session.h` |
+| [ApplicationWindow](/docs/api/viz/application-window) | Visualization Library | `viz/app/application_window.h` |
 | [ApplyToPanel](/docs/api/viz/apply-to-panel) | Visualization Library | `viz/panels/apply_to_panel.h` |
 | [ApproximateTextMetrics](/docs/api/viz/approximate-text-metrics) | Visualization Library | `viz/figures/text_metrics.h` |
 | [ArtifactDetector](/docs/api/dsp/artifact-detector) | DSP Library | `dsp/artifacts/artifact_detector.h` |
@@ -127,9 +135,11 @@ All 758 documented public classes in MNE-CPP, sorted alphabetically.
 | [Command](/docs/api/viz/command) | Visualization Library | `viz/figures/display_list.h` |
 | [CommandEntry](/docs/api/engine/command-entry) | Engine Library | `engine/command_registry.h` |
 | [CommandError](/docs/api/engine/command-error) | Engine Library | `engine/command_registry.h` |
+| [CommandHistory](/docs/api/viz/command-history) | Visualization Library | `viz/app/command_history.h` |
 | [CommandInvocation](/docs/api/engine/command-invocation) | Engine Library | `engine/engine_api.h` |
 | [CommandLineOption](/docs/api/base/command-line-option) | Base Library | `base/command_line.h` |
 | [CommandLineParser](/docs/api/base/command-line-parser) | Base Library | `base/command_line.h` |
+| [CommandModel](/docs/api/viz/command-model) | Visualization Library | `viz/app/command_model.h` |
 | [CommandPalette](/docs/api/viz/command-palette) | Visualization Library | `viz/workbench/command_palette.h` |
 | [CommandRegistry](/docs/api/engine/command-registry) | Engine Library | `engine/command_registry.h` |
 | [CommandResult](/docs/api/engine/command-result) | Engine Library | `engine/engine_api.h` |
@@ -296,6 +306,7 @@ All 758 documented public classes in MNE-CPP, sorted alphabetically.
 | [ForwardSolver](/docs/api/fwd/forward-solver) | Forward Library | `fwd/compute/forward_solver.h` |
 | [ForwardSolverSettings](/docs/api/fwd/forward-solver-settings) | Forward Library | `fwd/compute/forward_solver_settings.h` |
 | [ForwardStream](/docs/api/engine/forward-stream) | Engine Library | `engine/nodes/forward_stream.h` |
+| [FrameStatistics](/docs/api/viz/frame-statistics) | Visualization Library | `viz/app/window_runner.h` |
 | [FreeSurferAnnotation](/docs/api/fs/free-surfer-annotation) | FreeSurfer Library | `fs/freesurfer_annotation.h` |
 | [FreeSurferAnnotationSet](/docs/api/fs/free-surfer-annotation-set) | FreeSurfer Library | `fs/freesurfer_annotation_set.h` |
 | [FreeSurferColorTable](/docs/api/fs/free-surfer-color-table) | FreeSurfer Library | `fs/freesurfer_color_table.h` |
@@ -549,6 +560,7 @@ All 758 documented public classes in MNE-CPP, sorted alphabetically.
 | [Rect](/docs/api/viz/rect) | Visualization Library | `viz/figures/geometry.h` |
 | [RectShape](/docs/api/viz/rect-shape) | Visualization Library | `viz/figures/display_list.h` |
 | [RecursiveCovariance](/docs/api/dsp/recursive-covariance) | DSP Library | `dsp/recursive_covariance.h` |
+| [RegistryCommand](/docs/api/viz/registry-command) | Visualization Library | `viz/app/command_model.h` |
 | [RegistryLoader](/docs/api/engine/registry-loader) | Engine Library | `engine/registry_loader.h` |
 | [RejectionParams](/docs/api/core/rejection-params) | Core Library | `core/average_description.h` |
 | [RenderKey](/docs/api/viz/render-key) | Visualization Library | `viz/brain/rendertypes.h` |
@@ -747,6 +759,7 @@ All 758 documented public classes in MNE-CPP, sorted alphabetically.
 | [UDPDatagram](/docs/api/network/udp-datagram) | Network Library | `network/udp_socket.h` |
 | [UDPSocket](/docs/api/network/udp-socket) | Network Library | `network/udp_socket.h` |
 | [UnbiasedSquaredPhaseLagIndex](/docs/api/connectivity/unbiased-squared-phase-lag-index) | Connectivity Library | `connectivity/metrics/unbiased_squared_phase_lag_index.h` |
+| [UndoableChange](/docs/api/viz/undoable-change) | Visualization Library | `viz/app/command_history.h` |
 | [VariantChoice](/docs/api/ml/variant-choice) | Machine Learning Library | `ml/model_variant.h` |
 | [VariantPreferences](/docs/api/ml/variant-preferences) | Machine Learning Library | `ml/model_variant.h` |
 | [VectorPlot](/docs/api/viz/vector-plot) | Visualization Library | `viz/figures/vector_plot.h` |
@@ -761,8 +774,12 @@ All 758 documented public classes in MNE-CPP, sorted alphabetically.
 | [WeightedPhaseLagIndex](/docs/api/connectivity/weighted-phase-lag-index) | Connectivity Library | `connectivity/metrics/weighted_phase_lag_index.h` |
 | [WelcomeContent](/docs/api/viz/welcome-content) | Visualization Library | `viz/workbench/workbench_shell.h` |
 | [WheelEvent](/docs/api/viz/wheel-event) | Visualization Library | `viz/views/input_event.h` |
+| [WindowArguments](/docs/api/viz/window-arguments) | Visualization Library | `viz/app/window_runner.h` |
+| [WindowCommand](/docs/api/viz/window-command) | Visualization Library | `viz/app/command_model.h` |
+| [WindowEndpoint](/docs/api/viz/window-endpoint) | Visualization Library | `viz/app/window_endpoint.h` |
 | [WorkbenchHost](/docs/api/viz/workbench-host) | Visualization Library | `viz/workbench/workbench_host.h` |
 | [WorkbenchHostOptions](/docs/api/viz/workbench-host-options) | Visualization Library | `viz/workbench/workbench_host.h` |
+| [WorkbenchRoot](/docs/api/viz/workbench-root) | Visualization Library | `viz/app/workbench_root.h` |
 | [WorkbenchShell](/docs/api/viz/workbench-shell) | Visualization Library | `viz/workbench/workbench_shell.h` |
 | [WorkbenchTile](/docs/api/viz/workbench-tile) | Visualization Library | `viz/workbench/tile_workspace.h` |
 | [WorkbenchWindow](/docs/api/viz-qt/workbench-window) | Visualization: Qt Backend | `viz/backends/qt/host/workbench_window.h` |

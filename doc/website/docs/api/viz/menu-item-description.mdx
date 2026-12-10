@@ -55,6 +55,25 @@ MenuItemDescription entry_of(std::string id, std::string label, std::string shor
 }
 ````
 
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 204"
+// What the window generates from the registry: menus, palette and the form of a command with arguments
+const viz::CommandModel& commands = frame.commands();
+std::string menus;
+for (const viz::MenuItemDescription& menu : commands.menus()) {
+    menus += " " + menu.label;
+}
+const viz::RegistryCommand* setFrequency = commands.find("example.frequency");
+std::printf("menus:%s; %zu palette entries; '%s' asks for %zu argument(s)\n", menus.c_str(), commands.palette_entries().size(),
+            setFrequency ? setFrequency->label.c_str() : "?", setFrequency ? viz::CommandModel::argument_controls(*setFrequency).size() : std::size_t{0});
+// Its control endpoint serves the whole registry; the history knows what edit.undo takes back
+const viz::WindowEndpoint& endpoint = frame.endpoint();
+std::printf("control endpoint '%s'; edit.undo would take back '%s'\n", endpoint.application().c_str(), application.history().undo_label().c_str());
+````
+
 ## Authors of this file
 
 - Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

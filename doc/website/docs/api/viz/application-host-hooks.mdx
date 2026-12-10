@@ -1,0 +1,30 @@
+---
+id: application-host-hooks
+title: "mne::viz::ApplicationHostHooks"
+sidebar_label: ApplicationHostHooks
+sidebar_position: 271
+---
+
+# ApplicationHostHooks
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/app/application_window.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/app/application_window.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/app/application_window.h>`
+
+```cpp
+struct mne::viz::ApplicationHostHooks
+```
+
+What the host of an application window does for it: rebuild native menus, close the window.
+
+---
+
+## Example
+
+No example of its own: The wiring of run_application_window() to an application window (menus changed, close); exercised by test_viz_application and test_scan_window.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

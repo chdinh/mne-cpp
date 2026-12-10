@@ -1,0 +1,315 @@
+---
+id: command-model
+title: "mne::viz::CommandModel"
+sidebar_label: CommandModel
+sidebar_position: 276
+---
+
+# CommandModel
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/app/command_model.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/app/command_model.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/app/command_model.h>`
+
+```cpp
+class mne::viz::CommandModel
+```
+
+The commands of an application window: the entries of a command registry plus the window's own commands, turned into palette entries, menus and generated controls.
+
+A registry change (a file opened, a device connected) updates every generated part without code per command.
+
+```cpp title="src/examples/ex_viz_application/main.cpp"
+// The figure of the gallery: a frame that is never shown, driven through the registry as the control channel drives it
+viz::ApplicationFrame frame(application, viz::ApplicationFrame::Options{});
+setup(frame);
+frame.start();
+for (const auto& [id, params] : std::vector<std::pair<std::string, JSONObject>>{
+         {"example.frequency", JSONObject{{"hz", 4.0}}}, {"example.double", {}}, {"edit.undo", {}}, {"edit.redo", {}}}) {
+    if (const CommandOutcome done = application.run(id, params); !done) {
+        std::fputs(std::format("ex_viz_application: {} failed: {}\n", id, done.error().message).c_str(), stderr);
+        return 1;
+    }
+}
+frame.update(0);
+// What the window generates from the registry: menus, palette and the form of a command with arguments
+const viz::CommandModel& commands = frame.commands();
+std::string menus;
+for (const viz::MenuItemDescription& menu : commands.menus()) {
+    menus += " " + menu.label;
+}
+const viz::RegistryCommand* setFrequency = commands.find("example.frequency");
+std::printf("menus:%s; %zu palette entries; '%s' asks for %zu argument(s)\n", menus.c_str(), commands.palette_entries().size(),
+            setFrequency ? setFrequency->label.c_str() : "?", setFrequency ? viz::CommandModel::argument_controls(*setFrequency).size() : std::size_t{0});
+// Its control endpoint serves the whole registry; the history knows what edit.undo takes back
+const viz::WindowEndpoint& endpoint = frame.endpoint();
+std::printf("control endpoint '%s'; edit.undo would take back '%s'\n", endpoint.application().c_str(), application.history().undo_label().c_str());
+```
+
+---
+
+## Public Methods
+
+### CommandModel()
+
+---
+
+### ~CommandModel()
+
+---
+
+### CommandModel()
+
+---
+
+### operator=()
+
+---
+
+### CommandModel()
+
+---
+
+### operator=()
+
+---
+
+### set_registry(registry)
+
+Reads a registry.
+
+**Parameters:**
+
+- **registry** : *const [JSONObject](/docs/api/base/json-object) &*
+  `CommandRegistry::to_json()` or the result of control.registry: \{"version", "commands": [...]\}.
+
+---
+
+### set_window_commands(commands)
+
+**Parameters:**
+
+- **commands** : *std::vector&lt; [WindowCommand](/docs/api/viz/window-command) &gt;*
+  The window's own commands; they come first in the palette and replace registry entries with the same id in the menus.
+
+---
+
+### set_menu_order(order)
+
+**Parameters:**
+
+- **order** : *std::vector&lt; std::string &gt;*
+  The top-level menus in their order; "*" marks the place of every other menu (in the order the entries name them). By default File, Edit, *, View, Window, Help.
+
+---
+
+### set_palette_filter(filter)
+
+**Parameters:**
+
+- **filter** : *PaletteFilter*
+  Whether a registry entry belongs in the palette; by default every entry that is neither a parameter nor a status.
+
+---
+
+### set_icon_resolver(icons)
+
+**Parameters:**
+
+- **icons** : *IconResolver*
+  The icon of a registry entry; by default [`Command`](/docs/api/viz/command).
+
+---
+
+### version()
+
+**Returns:**
+
+- *std::uint64_t* — The version of the registry last read; 0 before.
+
+---
+
+### registry_commands()
+
+**Returns:**
+
+- *const std::vector&lt; [RegistryCommand](/docs/api/viz/registry-command) &gt; &* — The registry's entries in ascending order of their ids.
+
+---
+
+### window_commands()
+
+**Returns:**
+
+- *const std::vector&lt; [WindowCommand](/docs/api/viz/window-command) &gt; &* — The window's own commands.
+
+---
+
+### find(id)
+
+**Parameters:**
+
+- **id** : *std::string_view*
+  An id of the registry.
+
+**Returns:**
+
+- *const [RegistryCommand](/docs/api/viz/registry-command) ** — The entry, or nullptr.
+
+---
+
+### find_window_command(id)
+
+**Parameters:**
+
+- **id** : *std::string_view*
+  An id of a window command.
+
+**Returns:**
+
+- *const [WindowCommand](/docs/api/viz/window-command) ** — The command, or nullptr.
+
+---
+
+### palette_entries()
+
+**Returns:**
+
+- *std::vector&lt; [PaletteEntry](/docs/api/viz/palette-entry) &gt;* — The palette: the window's commands, then the registry's entries the palette filter admits (entries with arguments end in an ellipsis); disabled entries stay listed but cannot run.
+
+---
+
+### menus()
+
+**Returns:**
+
+- *std::vector&lt; [MenuItemDescription](/docs/api/viz/menu-item-description) &gt;* — The menus by the entries' menu paths in the menu order: the window's commands with their check marks, then the registry's entries.
+
+---
+
+## Static Methods
+
+### control_of(command, value)
+
+The control of a generated panel for an entry: its kind from the value's schema (boolean, integer or number with minimum, maximum, x-step and x-unit, enum, string, a list of numbers as text), a command as a button, a status as a value.
+
+**Parameters:**
+
+- **command** : *const [RegistryCommand](/docs/api/viz/registry-command) &*
+  An entry.
+
+- **value** : *const [JSONValue](/docs/api/base/json-value) &*
+  Its current value; null if unknown.
+
+**Returns:**
+
+- *[ControlDescription](/docs/api/viz/control-description)* — The control; its id is the entry's id.
+
+---
+
+### display_unit(unit)
+
+**Parameters:**
+
+- **unit** : *std::string_view*
+  An SI unit of a schema's x-unit, e.g. "T/m".
+
+**Returns:**
+
+- *std::pair&lt; double, std::string &gt;* — The factor and the unit a window shows values in, e.g. 1e13 and "fT/cm"; 1 and `unit` for others.
+
+---
+
+### json_of(command, value)
+
+**Parameters:**
+
+- **command** : *const [RegistryCommand](/docs/api/viz/registry-command) &*
+  A parameter entry.
+
+- **value** : *const SettingValue &*
+  A value of its control (in the display unit; lists as text).
+
+**Returns:**
+
+- *[JSONValue](/docs/api/base/json-value)* — The value as the entry's schema wants it (integers as integers, numbers as numbers).
+
+---
+
+### value_of_result(result)
+
+**Parameters:**
+
+- **result** : *const [JSONValue](/docs/api/base/json-value) &*
+  The result of reading an entry: \{"value": v\} or v.
+
+**Returns:**
+
+- *[JSONValue](/docs/api/base/json-value)* — The value.
+
+---
+
+### argument_controls(command)
+
+The controls of a form that asks for a command's arguments: one per property of its parameter schema, each generated as `control_of()` generates a parameter's (a value without a schema type as text), ids the names.
+
+**Parameters:**
+
+- **command** : *const [RegistryCommand](/docs/api/viz/registry-command) &*
+  A command with parameters.
+
+**Returns:**
+
+- *std::vector&lt; [ControlDescription](/docs/api/viz/control-description) &gt;* — The controls, in the order of the schema's properties.
+
+---
+
+### arguments_of(command, values)
+
+**Parameters:**
+
+- **command** : *const [RegistryCommand](/docs/api/viz/registry-command) &*
+  A command with parameters.
+
+- **values** : *const std::map&lt; std::string, SettingValue &gt; &*
+  The values of a form made from `argument_controls()`, by name; other names are ignored.
+
+**Returns:**
+
+- *[JSONObject](/docs/api/base/json-object)* — The parameters of the command; empty texts are left out.
+
+---
+
+## Example
+
+- Start here: [ex_viz_application](../../examples/viz/ex_viz_application.mdx) — A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+- Full source: [`src/examples/ex_viz_application/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_application/main.cpp)
+- Build target: `ex_viz_application` (runs under CTest)
+
+## Used in examples
+
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 203"
+frame.update(0);
+// What the window generates from the registry: menus, palette and the form of a command with arguments
+const viz::CommandModel& commands = frame.commands();
+std::string menus;
+for (const viz::MenuItemDescription& menu : commands.menus()) {
+    menus += " " + menu.label;
+}
+const viz::RegistryCommand* setFrequency = commands.find("example.frequency");
+std::printf("menus:%s; %zu palette entries; '%s' asks for %zu argument(s)\n", menus.c_str(), commands.palette_entries().size(),
+            setFrequency ? setFrequency->label.c_str() : "?", setFrequency ? viz::CommandModel::argument_controls(*setFrequency).size() : std::size_t{0});
+// Its control endpoint serves the whole registry; the history knows what edit.undo takes back
+const viz::WindowEndpoint& endpoint = frame.endpoint();
+std::printf("control endpoint '%s'; edit.undo would take back '%s'\n", endpoint.application().c_str(), application.history().undo_label().c_str());
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

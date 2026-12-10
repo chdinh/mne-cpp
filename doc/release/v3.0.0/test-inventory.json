@@ -6,9 +6,9 @@
     "commit": "4e4bef9ad10ee33ccfe778c84d332be8477def8c"
   },
   "summary": {
-    "directories": 337,
+    "directories": 341,
     "registration": {
-      "unconditional": 325,
+      "unconditional": 329,
       "conditional": 9,
       "unregistered": 3
     },
@@ -20,7 +20,7 @@
       "freesurfer": 3,
       "python": 14,
       "sample-data": 25,
-      "test-data": 128
+      "test-data": 129
     },
     "gui": 38,
     "with_qskip": 112,
@@ -45,6 +45,7 @@
           "test_acq_thread_policy",
           "test_atlas_lookup",
           "test_base_latest_value",
+          "test_base_portable_random",
           "test_base_shared_memory",
           "test_base_strong_index",
           "test_base_temporary_directory",
@@ -125,6 +126,7 @@
           "test_math_multitaper",
           "test_mesh_interpolation",
           "test_ml_csp",
+          "test_ml_inference_backends",
           "test_ml_model_trainer",
           "test_ml_spoc",
           "test_ml_ssd",
@@ -143,8 +145,10 @@
           "test_source_token",
           "test_stats_cluster_permutation_test",
           "test_stats_covariance_estimator",
+          "test_viz_application",
           "test_viz_backend_conformance",
           "test_viz_brain_placement",
+          "test_viz_brain_placement_renderers",
           "test_viz_brain_scene_integration",
           "test_viz_brain_scene_view",
           "test_viz_charts",
@@ -318,6 +322,7 @@
           "test_acq_thread_policy",
           "test_atlas_lookup",
           "test_base_latest_value",
+          "test_base_portable_random",
           "test_base_shared_memory",
           "test_base_strong_index",
           "test_base_temporary_directory",
@@ -398,6 +403,7 @@
           "test_math_multitaper",
           "test_mesh_interpolation",
           "test_ml_csp",
+          "test_ml_inference_backends",
           "test_ml_model_trainer",
           "test_ml_spoc",
           "test_ml_ssd",
@@ -416,8 +422,10 @@
           "test_source_token",
           "test_stats_cluster_permutation_test",
           "test_stats_covariance_estimator",
+          "test_viz_application",
           "test_viz_backend_conformance",
           "test_viz_brain_placement",
+          "test_viz_brain_placement_renderers",
           "test_viz_brain_scene_integration",
           "test_viz_brain_scene_view",
           "test_viz_charts",
@@ -591,6 +599,7 @@
           "test_acq_thread_policy",
           "test_atlas_lookup",
           "test_base_latest_value",
+          "test_base_portable_random",
           "test_base_shared_memory",
           "test_base_strong_index",
           "test_base_temporary_directory",
@@ -671,6 +680,7 @@
           "test_math_multitaper",
           "test_mesh_interpolation",
           "test_ml_csp",
+          "test_ml_inference_backends",
           "test_ml_model_trainer",
           "test_ml_spoc",
           "test_ml_ssd",
@@ -689,8 +699,10 @@
           "test_source_token",
           "test_stats_cluster_permutation_test",
           "test_stats_covariance_estimator",
+          "test_viz_application",
           "test_viz_backend_conformance",
           "test_viz_brain_placement",
+          "test_viz_brain_placement_renderers",
           "test_viz_brain_scene_integration",
           "test_viz_brain_scene_view",
           "test_viz_charts",
@@ -864,6 +876,7 @@
           "test_acq_thread_policy",
           "test_atlas_lookup",
           "test_base_latest_value",
+          "test_base_portable_random",
           "test_base_shared_memory",
           "test_base_strong_index",
           "test_base_temporary_directory",
@@ -944,6 +957,7 @@
           "test_math_multitaper",
           "test_mesh_interpolation",
           "test_ml_csp",
+          "test_ml_inference_backends",
           "test_ml_model_trainer",
           "test_ml_spoc",
           "test_ml_ssd",
@@ -962,8 +976,10 @@
           "test_source_token",
           "test_stats_cluster_permutation_test",
           "test_stats_covariance_estimator",
+          "test_viz_application",
           "test_viz_backend_conformance",
           "test_viz_brain_placement",
+          "test_viz_brain_placement_renderers",
           "test_viz_brain_scene_integration",
           "test_viz_brain_scene_view",
           "test_viz_charts",
@@ -1137,6 +1153,7 @@
           "test_acq_thread_policy",
           "test_atlas_lookup",
           "test_base_latest_value",
+          "test_base_portable_random",
           "test_base_shared_memory",
           "test_base_strong_index",
           "test_base_temporary_directory",
@@ -1217,6 +1234,7 @@
           "test_math_multitaper",
           "test_mesh_interpolation",
           "test_ml_csp",
+          "test_ml_inference_backends",
           "test_ml_model_trainer",
           "test_ml_spoc",
           "test_ml_ssd",
@@ -1235,8 +1253,10 @@
           "test_source_token",
           "test_stats_cluster_permutation_test",
           "test_stats_covariance_estimator",
+          "test_viz_application",
           "test_viz_backend_conformance",
           "test_viz_brain_placement",
+          "test_viz_brain_placement_renderers",
           "test_viz_brain_scene_integration",
           "test_viz_brain_scene_view",
           "test_viz_charts",
@@ -1410,6 +1430,7 @@
           "test_acq_thread_policy",
           "test_atlas_lookup",
           "test_base_latest_value",
+          "test_base_portable_random",
           "test_base_shared_memory",
           "test_base_strong_index",
           "test_base_temporary_directory",
@@ -1490,6 +1511,7 @@
           "test_math_multitaper",
           "test_mesh_interpolation",
           "test_ml_csp",
+          "test_ml_inference_backends",
           "test_ml_model_trainer",
           "test_ml_spoc",
           "test_ml_ssd",
@@ -1508,8 +1530,10 @@
           "test_source_token",
           "test_stats_cluster_permutation_test",
           "test_stats_covariance_estimator",
+          "test_viz_application",
           "test_viz_backend_conformance",
           "test_viz_brain_placement",
+          "test_viz_brain_placement_renderers",
           "test_viz_brain_scene_integration",
           "test_viz_brain_scene_view",
           "test_viz_charts",
@@ -2872,6 +2896,38 @@
         "Log",
         "LogCapture"
       ]
+    },
+    {
+      "name": "test_base_portable_random",
+      "cmake": "src/tests/test_base_portable_random/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_base_portable_random"
+      ],
+      "labels": [
+        "unit"
+      ],
+      "timeout": 60,
+      "requirements": [],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": []
     },
     {
       "name": "test_base_process",
@@ -9199,6 +9255,46 @@
       ]
     },
     {
+      "name": "test_ml_inference_backends",
+      "cmake": "src/tests/test_ml_inference_backends/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_ml_inference_backends"
+      ],
+      "labels": [
+        "unit"
+      ],
+      "timeout": 60,
+      "requirements": [],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": [
+        "BackendDescription",
+        "DeviceSupport",
+        "InferenceBackendRegistry",
+        "LoadedModel",
+        "ModelVariant",
+        "VariantChoice",
+        "VariantPreferences"
+      ]
+    },
+    {
       "name": "test_ml_model_trainer",
       "cmake": "src/tests/test_ml_model_trainer/CMakeLists.txt",
       "registration": {
@@ -9265,7 +9361,6 @@
         "windows-2025-vs2026-qt-min": "run"
       },
       "registry_classes": [
-        "InferenceBackendRegistry",
         "InferenceModel",
         "InferenceTensor",
         "ONNXModel"
@@ -12577,6 +12672,56 @@
       ]
     },
     {
+      "name": "test_viz_application",
+      "cmake": "src/tests/test_viz_application/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_viz_application"
+      ],
+      "labels": [
+        "unit"
+      ],
+      "timeout": 120,
+      "requirements": [],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": [
+        "Application",
+        "ApplicationArguments",
+        "ApplicationBackend",
+        "ApplicationDescription",
+        "ApplicationFrame",
+        "ApplicationHostHooks",
+        "ApplicationSession",
+        "ApplicationWindow",
+        "CommandHistory",
+        "CommandModel",
+        "FrameStatistics",
+        "RegistryCommand",
+        "UndoableChange",
+        "WindowArguments",
+        "WindowCommand",
+        "WindowEndpoint",
+        "WorkbenchRoot"
+      ]
+    },
+    {
       "name": "test_viz_backend_conformance",
       "cmake": "src/tests/test_viz_backend_conformance/CMakeLists.txt",
       "registration": {
@@ -12628,6 +12773,41 @@
       "timeout": 300,
       "requirements": [
         "sample-data",
+        "test-data"
+      ],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": []
+    },
+    {
+      "name": "test_viz_brain_placement_renderers",
+      "cmake": "src/tests/test_viz_brain_placement_renderers/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_viz_brain_placement_renderers"
+      ],
+      "labels": [
+        "integration",
+        "requires-data"
+      ],
+      "timeout": 300,
+      "requirements": [
         "test-data"
       ],
       "gui": false,

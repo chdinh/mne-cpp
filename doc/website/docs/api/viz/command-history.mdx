@@ -1,0 +1,176 @@
+---
+id: command-history
+title: "mne::viz::CommandHistory"
+sidebar_label: CommandHistory
+sidebar_position: 273
+---
+
+# CommandHistory
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/app/command_history.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/app/command_history.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/app/command_history.h>`
+
+```cpp
+class mne::viz::CommandHistory
+```
+
+The undo and redo stacks of an application.
+
+A new change clears what could be redone; the oldest change goes when the history is full. Queries are thread-safe (the registry evaluates whether edit.undo applies from the control channel's threads); `undo()` and `redo()` run the changes on the caller's thread, the application's.
+
+```cpp title="src/examples/ex_viz_application/main.cpp"
+// The figure of the gallery: a frame that is never shown, driven through the registry as the control channel drives it
+viz::ApplicationFrame frame(application, viz::ApplicationFrame::Options{});
+setup(frame);
+frame.start();
+for (const auto& [id, params] : std::vector<std::pair<std::string, JSONObject>>{
+         {"example.frequency", JSONObject{{"hz", 4.0}}}, {"example.double", {}}, {"edit.undo", {}}, {"edit.redo", {}}}) {
+    if (const CommandOutcome done = application.run(id, params); !done) {
+        std::fputs(std::format("ex_viz_application: {} failed: {}\n", id, done.error().message).c_str(), stderr);
+        return 1;
+    }
+}
+frame.update(0);
+// What the window generates from the registry: menus, palette and the form of a command with arguments
+const viz::CommandModel& commands = frame.commands();
+std::string menus;
+for (const viz::MenuItemDescription& menu : commands.menus()) {
+    menus += " " + menu.label;
+}
+const viz::RegistryCommand* setFrequency = commands.find("example.frequency");
+std::printf("menus:%s; %zu palette entries; '%s' asks for %zu argument(s)\n", menus.c_str(), commands.palette_entries().size(),
+            setFrequency ? setFrequency->label.c_str() : "?", setFrequency ? viz::CommandModel::argument_controls(*setFrequency).size() : std::size_t{0});
+// Its control endpoint serves the whole registry; the history knows what edit.undo takes back
+const viz::WindowEndpoint& endpoint = frame.endpoint();
+std::printf("control endpoint '%s'; edit.undo would take back '%s'\n", endpoint.application().c_str(), application.history().undo_label().c_str());
+```
+
+---
+
+## Public Methods
+
+### CommandHistory(limit)
+
+**Parameters:**
+
+- **limit** : *std::size_t*
+  The number of changes kept; at least 1.
+
+---
+
+### CommandHistory()
+
+---
+
+### operator=()
+
+---
+
+### CommandHistory()
+
+---
+
+### operator=()
+
+---
+
+### push(change)
+
+Records a change that was just made; what could be redone is dropped.
+
+**Parameters:**
+
+- **change** : *[UndoableChange](/docs/api/viz/undoable-change)*
+  The change with its inverse.
+
+---
+
+### undo()
+
+Takes the last change back.
+
+**Returns:**
+
+- *std::optional&lt; std::string &gt;* — Its label, or nothing if there is nothing to undo.
+
+---
+
+### redo()
+
+Makes the last undone change again.
+
+**Returns:**
+
+- *std::optional&lt; std::string &gt;* — Its label, or nothing if there is nothing to redo.
+
+---
+
+### clear()
+
+Forgets every change, e.g.
+
+when a new document is opened.
+
+---
+
+### can_undo()
+
+**Returns:**
+
+- *bool* — Whether there is a change to undo.
+
+---
+
+### can_redo()
+
+**Returns:**
+
+- *bool* — Whether there is a change to redo.
+
+---
+
+### undo_label()
+
+**Returns:**
+
+- *std::string* — The label of the change `undo()` takes back; empty if none.
+
+---
+
+### redo_label()
+
+**Returns:**
+
+- *std::string* — The label of the change `redo()` makes again; empty if none.
+
+---
+
+### to_json()
+
+**Returns:**
+
+- *[JSONObject](/docs/api/base/json-object)* — \{"undo": [labels, last first], "redo": [labels, next first]\}.
+
+---
+
+### set_listener(listener)
+
+**Parameters:**
+
+- **listener** : *std::function&lt; void()&gt;*
+  Called after every push, undo, redo and clear; empty for none.
+
+---
+
+## Example
+
+- Start here: [ex_viz_application](../../examples/viz/ex_viz_application.mdx) — A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+- Full source: [`src/examples/ex_viz_application/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_application/main.cpp)
+- Build target: `ex_viz_application` (runs under CTest)
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

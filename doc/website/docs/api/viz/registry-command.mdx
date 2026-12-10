@@ -1,0 +1,100 @@
+---
+id: registry-command
+title: "mne::viz::RegistryCommand"
+sidebar_label: RegistryCommand
+sidebar_position: 274
+---
+
+# RegistryCommand
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/app/command_model.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/app/command_model.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/app/command_model.h>`
+
+```cpp
+struct mne::viz::RegistryCommand
+```
+
+One entry of a command registry as a user interface sees it (`CommandEntry::to_json()`).
+
+```cpp title="src/examples/ex_viz_application/main.cpp"
+// The figure of the gallery: a frame that is never shown, driven through the registry as the control channel drives it
+viz::ApplicationFrame frame(application, viz::ApplicationFrame::Options{});
+setup(frame);
+frame.start();
+for (const auto& [id, params] : std::vector<std::pair<std::string, JSONObject>>{
+         {"example.frequency", JSONObject{{"hz", 4.0}}}, {"example.double", {}}, {"edit.undo", {}}, {"edit.redo", {}}}) {
+    if (const CommandOutcome done = application.run(id, params); !done) {
+        std::fputs(std::format("ex_viz_application: {} failed: {}\n", id, done.error().message).c_str(), stderr);
+        return 1;
+    }
+}
+frame.update(0);
+// What the window generates from the registry: menus, palette and the form of a command with arguments
+const viz::CommandModel& commands = frame.commands();
+std::string menus;
+for (const viz::MenuItemDescription& menu : commands.menus()) {
+    menus += " " + menu.label;
+}
+const viz::RegistryCommand* setFrequency = commands.find("example.frequency");
+std::printf("menus:%s; %zu palette entries; '%s' asks for %zu argument(s)\n", menus.c_str(), commands.palette_entries().size(),
+            setFrequency ? setFrequency->label.c_str() : "?", setFrequency ? viz::CommandModel::argument_controls(*setFrequency).size() : std::size_t{0});
+// Its control endpoint serves the whole registry; the history knows what edit.undo takes back
+const viz::WindowEndpoint& endpoint = frame.endpoint();
+std::printf("control endpoint '%s'; edit.undo would take back '%s'\n", endpoint.application().c_str(), application.history().undo_label().c_str());
+```
+
+---
+
+## Public Methods
+
+### observe_only()
+
+**Returns:**
+
+- *bool* — Whether it only reads (its only effect is "observe").
+
+---
+
+### needs_arguments()
+
+**Returns:**
+
+- *bool* — Whether it has parameters without defaults that must be given.
+
+---
+
+### value_schema()
+
+**Returns:**
+
+- *[JSONObject](/docs/api/base/json-object)* — The schema of a parameter entry's "value"; empty for other entries.
+
+---
+
+## Example
+
+- Start here: [ex_viz_application](../../examples/viz/ex_viz_application.mdx) — A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+- Full source: [`src/examples/ex_viz_application/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_application/main.cpp)
+- Build target: `ex_viz_application` (runs under CTest)
+
+## Used in examples
+
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 210"
+const viz::RegistryCommand* setFrequency = commands.find("example.frequency");
+std::printf("menus:%s; %zu palette entries; '%s' asks for %zu argument(s)\n", menus.c_str(), commands.palette_entries().size(),
+            setFrequency ? setFrequency->label.c_str() : "?", setFrequency ? viz::CommandModel::argument_controls(*setFrequency).size() : std::size_t{0});
+// Its control endpoint serves the whole registry; the history knows what edit.undo takes back
+const viz::WindowEndpoint& endpoint = frame.endpoint();
+std::printf("control endpoint '%s'; edit.undo would take back '%s'\n", endpoint.application().c_str(), application.history().undo_label().c_str());
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

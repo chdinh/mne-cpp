@@ -43,6 +43,48 @@ if (!peakLocation) {
 
 ## Used in examples
 
+### [ex_roi_clustered_inverse_pwl_rap_music](../../examples/inv/ex_roi_clustered_inverse_pwl_rap_music.mdx)
+
+Restrict the forward solution to selected parcellation labels and localize dipole pairs with Powell RAP-MUSIC, on simulated EEG data whose sources are known.
+
+````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 407"
+    canvas.set_brush(Brush::solid(color));
+    canvas.draw_ellipse({40.0, y + kRow / 2.0}, 6.0, 6.0);
+    canvas.set_pen(Color::black());
+    const SourceLocation first = fwd.src.locate(SourceIndex(pairs[p].m_iIdx1)).value();
+    const SourceLocation second = fwd.src.locate(SourceIndex(pairs[p].m_iIdx2)).value();
+    canvas.draw_text(Rect{54.0, y, 2 * kWidth - 60.0, kRow}, Align::Left | Align::VCenter,
+                     std::format("pair {}: {} and {}, subspace correlation {:.3f}", p + 1, first.name, second.name, pairs[p].m_vCorrelation));
+    // Where the pair lies: the centroids of its clusters, in MRI coordinates
+    const Eigen::Vector3f a = mri_mm(fwd, first.position);
+    const Eigen::Vector3f b = mri_mm(fwd, second.position);
+    std::cout << std::format("pair {}: {} at MRI ({:.1f}, {:.1f}, {:.1f}) mm and {} at MRI ({:.1f}, {:.1f}, {:.1f}) mm; subspace correlation {:.3f}\n", p + 1,
+                             first.name, a.x(), a.y(), a.z(), second.name, b.x(), b.y(), b.z(), pairs[p].m_vCorrelation);
+}
+if (pairs.empty()) {
+````
+
+### [ex_st_clustered_inverse_pwl_rap_music](../../examples/inv/ex_st_clustered_inverse_pwl_rap_music.mdx)
+
+Localize dipole pairs window by window with Powell RAP-MUSIC on a clustered forward solution, on simulated MEG data whose sources are known.
+
+````cpp title="src/examples/ex_st_clustered_inverse_pwl_rap_music/main.cpp, line 399"
+    canvas.set_brush(Brush::solid(color));
+    canvas.draw_ellipse({40.0, y + kRow / 2.0}, 6.0, 6.0);
+    canvas.set_pen(Color::black());
+    const SourceLocation first = fwd.src.locate(SourceIndex(pairs[p].m_iIdx1)).value();
+    const SourceLocation second = fwd.src.locate(SourceIndex(pairs[p].m_iIdx2)).value();
+    canvas.draw_text(Rect{54.0, y, 2 * kWidth - 60.0, kRow}, Align::Left | Align::VCenter,
+                     std::format("pair {}: {} and {}, subspace correlation {:.3f}", p + 1, first.name, second.name, pairs[p].m_vCorrelation));
+    // Where the pair lies: the centroids of its clusters, in MRI coordinates
+    const Eigen::Vector3f a = mri_mm(fwd, first.position);
+    const Eigen::Vector3f b = mri_mm(fwd, second.position);
+    std::cout << std::format("pair {}: {} at MRI ({:.1f}, {:.1f}, {:.1f}) mm and {} at MRI ({:.1f}, {:.1f}, {:.1f}) mm; subspace correlation {:.3f}\n", p + 1,
+                             first.name, a.x(), a.y(), a.z(), second.name, b.x(), b.y(), b.z(), pairs[p].m_vCorrelation);
+}
+if (pairs.empty()) {
+````
+
 ### [ex_clustered_inverse_pwl_rap_music_raw](../../examples/inv/ex_clustered_inverse_pwl_rap_music_raw.mdx)
 
 Average a raw recording and localize dipole pairs with Powell RAP-MUSIC on a parcellation-clustered forward solution.
@@ -64,49 +106,7 @@ Average a raw recording and localize dipole pairs with Powell RAP-MUSIC on a par
 }
 ````
 
-### [ex_clustered_inverse_rap_music_raw](../../examples/inv/ex_clustered_inverse_rap_music_raw.mdx)
-
-Average a raw recording and localize dipole pairs with RAP-MUSIC on a parcellation-clustered forward solution.
-
-````cpp title="src/examples/ex_clustered_inverse_rap_music_raw/main.cpp, line 213"
-    canvas.set_brush(Brush::solid(color));
-    canvas.draw_ellipse({40.0, y + kRow / 2.0}, 6.0, 6.0);
-    canvas.set_pen(Color::black());
-    const SourceLocation first = fwd.src.locate(SourceIndex(pairs[p].m_iIdx1)).value();
-    const SourceLocation second = fwd.src.locate(SourceIndex(pairs[p].m_iIdx2)).value();
-    canvas.draw_text(Rect{54.0, y, 2 * kWidth - 60.0, kRow}, Align::Left | Align::VCenter,
-                     std::format("pair {}: {} and {}, subspace correlation {:.3f}", p + 1, first.name, second.name, pairs[p].m_vCorrelation));
-    // Where the pair lies: the centroids of its clusters, in the coordinate frame of the source space
-    const char* frame = first.position.frame() == FIFFV_COORD_HEAD ? "head" : first.position.frame() == FIFFV_COORD_MRI ? "MRI"
-                                                                                                                        : "source space";
-    std::cout << std::format("pair {}: {} at ({:.1f}, {:.1f}, {:.1f}) mm and {} at ({:.1f}, {:.1f}, {:.1f}) mm, {} coordinates; subspace correlation {:.3f}\n", p + 1,
-                             first.name, 1000.0f * first.position.r().x(), 1000.0f * first.position.r().y(), 1000.0f * first.position.r().z(), second.name,
-                             1000.0f * second.position.r().x(), 1000.0f * second.position.r().y(), 1000.0f * second.position.r().z(), frame, pairs[p].m_vCorrelation);
-}
-````
-
-### [ex_inverse_pwl_rap_music](../../examples/inv/ex_inverse_pwl_rap_music.mdx)
-
-Localize dipole pairs in the sample evoked response with Powell-accelerated RAP-MUSIC on a clustered forward solution.
-
-````cpp title="src/examples/ex_inverse_pwl_rap_music/main.cpp, line 216"
-    canvas.set_brush(Brush::solid(color));
-    canvas.draw_ellipse({40.0, y + kRow / 2.0}, 6.0, 6.0);
-    canvas.set_pen(Color::black());
-    const SourceLocation first = fwd.src.locate(SourceIndex(pairs[p].m_iIdx1)).value();
-    const SourceLocation second = fwd.src.locate(SourceIndex(pairs[p].m_iIdx2)).value();
-    canvas.draw_text(Rect{54.0, y, 2 * kWidth - 60.0, kRow}, Align::Left | Align::VCenter,
-                     std::format("pair {}: {} and {}, subspace correlation {:.3f}", p + 1, first.name, second.name, pairs[p].m_vCorrelation));
-    // Where the pair lies: the centroids of its clusters, in the coordinate frame of the source space
-    const char* frame = first.position.frame() == FIFFV_COORD_HEAD ? "head" : first.position.frame() == FIFFV_COORD_MRI ? "MRI"
-                                                                                                                        : "source space";
-    std::cout << std::format("pair {}: {} at ({:.1f}, {:.1f}, {:.1f}) mm and {} at ({:.1f}, {:.1f}, {:.1f}) mm, {} coordinates; subspace correlation {:.3f}\n", p + 1,
-                             first.name, 1000.0f * first.position.r().x(), 1000.0f * first.position.r().y(), 1000.0f * first.position.r().z(), second.name,
-                             1000.0f * second.position.r().x(), 1000.0f * second.position.r().y(), 1000.0f * second.position.r().z(), frame, pairs[p].m_vCorrelation);
-}
-````
-
-Also used in [ex_inverse_rap_music](../../examples/inv/ex_inverse_rap_music.mdx), [ex_roi_clustered_inverse_pwl_rap_music](../../examples/inv/ex_roi_clustered_inverse_pwl_rap_music.mdx), [ex_st_clustered_inverse_pwl_rap_music](../../examples/inv/ex_st_clustered_inverse_pwl_rap_music.mdx).
+Also used in [ex_clustered_inverse_rap_music_raw](../../examples/inv/ex_clustered_inverse_rap_music_raw.mdx), [ex_inverse_pwl_rap_music](../../examples/inv/ex_inverse_pwl_rap_music.mdx), [ex_inverse_rap_music](../../examples/inv/ex_inverse_rap_music.mdx).
 
 ## Authors of this file
 

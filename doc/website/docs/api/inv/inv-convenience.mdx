@@ -129,7 +129,7 @@ Reads the requested range and applies the inverse operator with nave = 1. Equiva
 
 [`Project`](/docs/api/mna/project) a source estimate to the sensors, as `mne.apply_forward`.
 
-A free-orientation forward is first converted to fixed orientation along the (patch-averaged) cortical normals. The source estimate rows are matched to forward columns by vertex number per hemisphere (`stc.nVerticesLh` splits lh and rh); a vertex the forward lacks is an error. A forward without source spaces is used column by column. The evoked carries the forward's channels taken from `info`.
+A free-orientation forward is first converted to fixed orientation along the (patch-averaged) cortical normals. The source estimate rows are matched to forward columns by vertex number per hemisphere (the hemispheres of `SourceEstimate::row_hemispheres()`: `stc.nVerticesLh` splits lh and rh, or, when it is unknown, the vertex numbers restarting; before 3.0.0 an unknown split took every row for the left hemisphere); a vertex the forward lacks is an error. A forward without source spaces is used column by column. The evoked carries the forward's channels taken from `info`.
 
 **Parameters:**
 

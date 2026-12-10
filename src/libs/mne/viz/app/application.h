@@ -123,7 +123,7 @@ public:
      * Registers the common commands.
      *
      * @param[in] description   The application.
-     * @param[in] settings      Where its settings (recent files) are kept; empty for user_settings_dir()/<program>.
+     * @param[in] settings      Where its settings (recent files) are kept; empty for user_settings_dir()/\<program\>.
      *
      * @since 3.0.0
      */
@@ -163,7 +163,7 @@ public:
     //=========================================================================================================
     /**
      * Adds an undoable command: running it records its change in the history, marks the session as changed and
-     * returns {"done": <label>}.
+     * returns {"done": \<label\>}.
      *
      * @param[in] entry     The entry; its handler is ignored.
      * @param[in] apply     Makes the change.

@@ -1,0 +1,419 @@
+---
+id: application-frame
+title: "mne::viz::ApplicationFrame"
+sidebar_label: ApplicationFrame
+sidebar_position: 268
+---
+
+# ApplicationFrame
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/app/application_frame.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/app/application_frame.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/app/application_frame.h>`
+
+```cpp
+class mne::viz::ApplicationFrame
+```
+
+The window of an [`Application`](/docs/api/viz/application), drawn entirely by mne_viz: a [`WorkbenchShell`](/docs/api/viz/workbench-shell) with the application's tiles, the palette, menus and shortcuts generated from its registry ([`CommandModel`](/docs/api/viz/command-model)), and a form generated from the schema of a command that needs arguments.
+
+Every action of the user runs the command of the same id through the registry; results of observing commands and errors appear as toasts. Its [`WindowEndpoint`](/docs/api/viz/window-endpoint) adds ui.* to the registry; a frame without a host (the headless runner) still answers ui.inspect and ui.screenshot.
+
+```cpp title="src/examples/ex_viz_application/main.cpp"
+// The figure of the gallery: a frame that is never shown, driven through the registry as the control channel drives it
+viz::ApplicationFrame frame(application, viz::ApplicationFrame::Options{});
+setup(frame);
+frame.start();
+for (const auto& [id, params] : std::vector<std::pair<std::string, JSONObject>>{
+         {"example.frequency", JSONObject{{"hz", 4.0}}}, {"example.double", {}}, {"edit.undo", {}}, {"edit.redo", {}}}) {
+    if (const CommandOutcome done = application.run(id, params); !done) {
+        std::fputs(std::format("ex_viz_application: {} failed: {}\n", id, done.error().message).c_str(), stderr);
+        return 1;
+    }
+}
+frame.update(0);
+// What the window generates from the registry: menus, palette and the form of a command with arguments
+const viz::CommandModel& commands = frame.commands();
+std::string menus;
+for (const viz::MenuItemDescription& menu : commands.menus()) {
+    menus += " " + menu.label;
+}
+const viz::RegistryCommand* setFrequency = commands.find("example.frequency");
+std::printf("menus:%s; %zu palette entries; '%s' asks for %zu argument(s)\n", menus.c_str(), commands.palette_entries().size(),
+            setFrequency ? setFrequency->label.c_str() : "?", setFrequency ? viz::CommandModel::argument_controls(*setFrequency).size() : std::size_t{0});
+// Its control endpoint serves the whole registry; the history knows what edit.undo takes back
+const viz::WindowEndpoint& endpoint = frame.endpoint();
+std::printf("control endpoint '%s'; edit.undo would take back '%s'\n", endpoint.application().c_str(), application.history().undo_label().c_str());
+```
+
+### Inheritance
+
+```mermaid
+classDiagram
+    ApplicationWindow <|-- ApplicationFrame
+    click ApplicationWindow href "../../viz/application-window/"
+```
+
+---
+
+## Public Methods
+
+### ApplicationFrame(application, options)
+
+Makes the frame of `application` and registers it there (`Application::frame()`).
+
+**Parameters:**
+
+- **application** : *[Application](/docs/api/viz/application) &*
+  The application; it outlives the frame.
+
+- **options** : *Options*
+  How the frame starts.
+
+---
+
+### ~ApplicationFrame()
+
+---
+
+### ApplicationFrame()
+
+---
+
+### operator=()
+
+---
+
+### ApplicationFrame()
+
+---
+
+### operator=()
+
+---
+
+### add_view(tile, target, side)
+
+Adds a view of the application as a tile; the first layout of the tiles is what view.reset_layout restores.
+
+**Parameters:**
+
+- **tile** : *[WorkbenchTile](/docs/api/viz/workbench-tile)*
+  The tile with its client; the client outlives the frame.
+
+- **target** : *const std::string &*
+  A tile to dock next to; empty for the workspace.
+
+- **side** : *DockSide*
+  Where next to the target.
+
+**Returns:**
+
+- *bool* — Whether it was added (false for a duplicate id).
+
+---
+
+### notify(title, message, severity)
+
+Shows a short message in the window.
+
+**Parameters:**
+
+- **title** : *const std::string &*
+  Headline.
+
+- **message** : *const std::string &*
+  One or two lines.
+
+- **severity** : *StatusSeverity*
+  Severity.
+
+---
+
+### set_theme_listener(listener)
+
+**Parameters:**
+
+- **listener** : *std::function&lt; void(const [Theme](/docs/api/viz/theme) &theme)&gt;*
+  Called after the theme changed, so the application redraws its views; empty for none.
+
+---
+
+### refresh_commands()
+
+Reads the registry again: palette, menus and shortcuts.
+
+---
+
+### application()
+
+**Returns:**
+
+- *[Application](/docs/api/viz/application) &* — The application.
+
+---
+
+### shell()
+
+**Returns:**
+
+- *[WorkbenchShell](/docs/api/viz/workbench-shell) &* — The shell.
+
+---
+
+### commands()
+
+**Returns:**
+
+- *const [CommandModel](/docs/api/viz/command-model) &* — The commands as the window shows them.
+
+---
+
+### endpoint()
+
+**Returns:**
+
+- *[WindowEndpoint](/docs/api/viz/window-endpoint) &* — The control endpoint (ui.*).
+
+---
+
+### text_metrics()
+
+**Returns:**
+
+- *const [TextMetrics](/docs/api/viz/text-metrics) &* — The text metrics the frame draws with.
+
+---
+
+### form_command()
+
+**Returns:**
+
+- *const std::string &* — The id of the command whose generated form is open; empty if none.
+
+---
+
+### command_form()
+
+**Returns:**
+
+- *[SettingsForm](/docs/api/viz/settings-form) ** — The generated form of the command that needs arguments; nullptr if none is open.
+
+---
+
+### layout_json()
+
+**Returns:**
+
+- *[JSONObject](/docs/api/base/json-object)* — The layout of the tiles as JSON (`TileLayout::to_json()`).
+
+---
+
+### apply_layout(layout)
+
+Applies a layout of the same tiles.
+
+**Parameters:**
+
+- **layout** : *const [JSONObject](/docs/api/base/json-object) &*
+  A layout as written by `layout_json()`.
+
+**Returns:**
+
+- *bool* — Whether it was applied (false for another set of tiles or no layout).
+
+---
+
+### reset_layout()
+
+Restores the first layout of the tiles.
+
+---
+
+### root()
+
+**Returns:**
+
+- *[RenderSurfaceClient](/docs/api/viz/render-surface-client) &* — The client the host shows in its main window.
+
+---
+
+### workspace()
+
+**Returns:**
+
+- *[TileWorkspace](/docs/api/viz/tile-workspace) &* — The workspace of tiles; the host shows detached tiles in windows of their own.
+
+---
+
+### title()
+
+**Returns:**
+
+- *std::string* — The application's name in titles and reports, e.g. "MNE Scan".
+
+---
+
+### set_host(hooks)
+
+Wires the window to its host; empty hooks disconnect it.
+
+**Parameters:**
+
+- **hooks** : *[ApplicationHostHooks](/docs/api/viz/application-host-hooks)*
+  What the host does for the window.
+
+---
+
+### start()
+
+Starts what the window needs once it is hosted, e.g.
+
+its control endpoint.
+
+---
+
+### update(now_ms)
+
+Advances the window by one frame of its host: runs posted tasks, reads new data, animates.
+
+**Parameters:**
+
+- **now_ms** : *std::int64_t*
+  The host's clock in milliseconds.
+
+---
+
+### trigger(command)
+
+Runs a command as the user would by a menu, the palette or a shortcut.
+
+**Parameters:**
+
+- **command** : *const std::string &*
+  The command id.
+
+---
+
+### menus()
+
+**Returns:**
+
+- *std::vector&lt; [MenuItemDescription](/docs/api/viz/menu-item-description) &gt;* — The menu bar, for hosts with native menus.
+
+---
+
+### palette_entries()
+
+**Returns:**
+
+- *std::vector&lt; [PaletteEntry](/docs/api/viz/palette-entry) &gt;* — The entries of the command palette: the commands ui.invoke runs.
+
+---
+
+### request_close()
+
+The user asks to close the window.
+
+**Returns:**
+
+- *bool* — Whether it may close now; false if it asks first and closes through `ApplicationHostHooks::close`.
+
+---
+
+### theme()
+
+**Returns:**
+
+- *const [Theme](/docs/api/viz/theme) &* — The theme the window is drawn in.
+
+---
+
+### set_dark(dark)
+
+Switches between the dark and the light theme.
+
+**Parameters:**
+
+- **dark** : *bool*
+  Whether to draw in the dark theme.
+
+---
+
+### inspect()
+
+**Returns:**
+
+- *[JSONObject](/docs/api/base/json-object)* — The window as JSON for ui.inspect: at least "tiles": [\{"id", ...\}].
+
+---
+
+### screenshot(tile, width, height, ratio)
+
+Draws the window or a tile offscreen through the software renderer.
+
+**Parameters:**
+
+- **tile** : *const std::string &*
+  A tile; empty for the whole window.
+
+- **width** : *int*
+  Width in logical units; 0 for the current size.
+
+- **height** : *int*
+  Height in logical units; 0 for the current size.
+
+- **ratio** : *double*
+  Device pixels per logical unit.
+
+**Returns:**
+
+- *std::optional&lt; [Image](/docs/api/viz/image) &gt;* — The image, or nothing for an unknown tile.
+
+---
+
+### post(task)
+
+Runs a task on the window's thread at its next `update()`; any thread may call it.
+
+**Parameters:**
+
+- **task** : *std::function&lt; void()&gt;*
+  The task.
+
+---
+
+### last_frame_unchanged()
+
+**Returns:**
+
+- *bool* — Whether the last frame the root drew had no damage; false by default.
+
+---
+
+## Example
+
+- Start here: [ex_viz_application](../../examples/viz/ex_viz_application.mdx) — A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+- Full source: [`src/examples/ex_viz_application/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_application/main.cpp)
+- Build target: `ex_viz_application` (runs under CTest)
+
+## Used in examples
+
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 182"
+// The frame shows the chart in a tile and follows the theme
+const auto setup = [&](viz::ApplicationFrame& frame) {
+    frame.add_view(viz::WorkbenchTile{.id = "signal", .title = "Signal", .icon = viz::Icon::Wave, .client = &view, .closable = false});
+    view.set_theme(frame.theme());
+    frame.set_theme_listener([&](const viz::Theme& theme) { view.set_theme(theme); });
+};
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

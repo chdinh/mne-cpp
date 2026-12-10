@@ -86,6 +86,27 @@ std::println("{}", JSONDocument(registry.find("pipeline/filter/h_freq")->to_json
 
 ## Used in examples
 
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 129"
+                                   redraw(); }};
+};
+const JSONObject frequencySchema{{"type", "number"}, {"minimum", 0.5}, {"maximum", 40.0}, {"x-unit", "Hz"}, {"description", "The frequency of the sine."}};
+application.add_undoable_command(CommandEntry{.id = "example.frequency",
+                                              .label = "Set the frequency",
+                                              .group = "Example",
+                                              .menu_path = "Example/Set Frequency",
+                                              .description = "Sets the frequency of the sine, 0.5 to 40 Hz.",
+                                              .kind = CommandKind::Command,
+                                              .params = JSONObject{{"type", "object"},
+                                                                   {"properties", JSONObject{{"hz", frequencySchema}}},
+                                                                   {"required", JSONArray{"hz"}},
+                                                                   {"additionalProperties", false}},
+                                              .effects = EffectConfigure,
+````
+
 ### [ex_engine_live](../../examples/engine/ex_engine_live.mdx)
 
 The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.

@@ -1,0 +1,61 @@
+---
+id: application-arguments
+title: "mne::viz::ApplicationArguments"
+sidebar_label: ApplicationArguments
+sidebar_position: 267
+---
+
+# ApplicationArguments
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/app/application.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/app/application.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/app/application.h>`
+
+```cpp
+struct mne::viz::ApplicationArguments
+```
+
+The command line of an [`Application`](/docs/api/viz/application): the window's (`parse_window_arguments()`) and headless, grant-agents and registry-json.
+
+```cpp title="src/examples/ex_viz_application/main.cpp"
+// The command line decides: --registry-json prints the registry, --headless --control serves it without a window,
+// otherwise the window opens in the backend of --backend among those this executable is built with
+const std::span<const viz::ApplicationBackend> backends = viz::application_backends();
+const viz::ApplicationArguments arguments = application.parse_arguments(argc, argv);
+if (arguments.window.error.empty() && !arguments.headless && !arguments.registry_json && backends.empty()) {
+    std::fputs("ex_viz_application: built without a window backend; run it with --headless --control\n", stderr);
+}
+return application.run(argc, argv, backends, setup);
+```
+
+---
+
+## Example
+
+- Start here: [ex_viz_application](../../examples/viz/ex_viz_application.mdx) — A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+- Full source: [`src/examples/ex_viz_application/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_application/main.cpp)
+- Build target: `ex_viz_application` (runs under CTest)
+
+## Used in examples
+
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 241"
+    // The command line decides: --registry-json prints the registry, --headless --control serves it without a window,
+    // otherwise the window opens in the backend of --backend among those this executable is built with
+    const std::span<const viz::ApplicationBackend> backends = viz::application_backends();
+    const viz::ApplicationArguments arguments = application.parse_arguments(argc, argv);
+    if (arguments.window.error.empty() && !arguments.headless && !arguments.registry_json && backends.empty()) {
+        std::fputs("ex_viz_application: built without a window backend; run it with --headless --control\n", stderr);
+    }
+    return application.run(argc, argv, backends, setup);
+}
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

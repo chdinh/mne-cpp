@@ -2888,14 +2888,14 @@
       "mne_c_tool": null,
       "mne_python": null,
       "sklearn": null,
-      "test": "test_ml_models",
+      "test": "test_ml_inference_backends",
       "example": "ex_ml",
       "example_snippet": [
         "ex_ml/main.cpp#inference_backend_usage"
       ],
       "example_mode": "run",
       "status": "done",
-      "notes": "Explicitly registered inference backends (ONNX: mne_ml_onnx), by name and file extension; loads models as InferenceModel",
+      "notes": "Explicitly registered inference backends (ONNX: mne_ml_onnx) with their descriptions; loads a model file, or the best variant of a model for the hardware, as InferenceModel",
       "documented": true,
       "sidebar_position": 5,
       "guide": null,
@@ -16578,6 +16578,138 @@
       "python_url": null,
       "example_exempt": true,
       "example_exempt_reason": "The root client of an application window (shell and drawn menu bar) inside ApplicationFrame and MNE Scan's ScanWindow; exercised by test_viz_application and test_scan_window."
+    },
+    {
+      "name": "BackendDescription",
+      "module": "ml",
+      "header": "ml/backend_description.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_inference_backends",
+      "example": "ex_ml",
+      "example_snippet": [
+        "ex_ml/main.cpp#model_variant_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "notes": "Name, version, formats, devices with their availability in the loaded runtime, precisions and capabilities of an inference backend",
+      "documented": true,
+      "sidebar_position": 14,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "DeviceSupport",
+      "module": "ml",
+      "header": "ml/backend_description.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_inference_backends",
+      "example": "ex_ml",
+      "example_snippet": [
+        "ex_ml/main.cpp#model_variant_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "notes": "A device an inference backend can run on and whether the loaded runtime offers it",
+      "documented": true,
+      "sidebar_position": 15,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "LoadedModel",
+      "module": "ml",
+      "header": "ml/inference_backend_registry.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_inference_backends",
+      "example": "ex_ml",
+      "example_snippet": [
+        "ex_ml/main.cpp#model_variant_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "notes": "A model loaded by InferenceBackendRegistry with the choice of its variant, backend and device and the reason",
+      "documented": true,
+      "sidebar_position": 19,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "ModelVariant",
+      "module": "ml",
+      "header": "ml/model_variant.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_inference_backends",
+      "example": "ex_ml",
+      "example_snippet": [
+        "ex_ml/main.cpp#model_variant_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "notes": "One file of a model: format or backend, the device it is made for, precision",
+      "documented": true,
+      "sidebar_position": 16,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "VariantChoice",
+      "module": "ml",
+      "header": "ml/model_variant.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_inference_backends",
+      "example": "ex_ml",
+      "example_snippet": [
+        "ex_ml/main.cpp#model_variant_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "notes": "A way to run a model variant: backend, device and the reason of the choice",
+      "documented": true,
+      "sidebar_position": 18,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "VariantPreferences",
+      "module": "ml",
+      "header": "ml/model_variant.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_inference_backends",
+      "example": "ex_ml",
+      "example_snippet": [
+        "ex_ml/main.cpp#model_variant_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "notes": "Order of devices and backends that ranks the variants of a model",
+      "documented": true,
+      "sidebar_position": 17,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
     }
   ],
   "parity": {

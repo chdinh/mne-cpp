@@ -134,23 +134,28 @@ auto sphere = viz::MeshFactory::createSphere(r0, scalp, viz::Color{120, 170, 230
 sphere->setTissueType(viz::BrainSurface::TissueSkin);
 ````
 
-### [ex_acq_polhemus](../../examples/acq/ex_acq_polhemus.mdx)
+### [ex_roi_clustered_inverse_pwl_rap_music](../../examples/inv/ex_roi_clustered_inverse_pwl_rap_music.mdx)
 
-Polhemus digitiser: stream stylus poses, register fiducials captured with the button, collect points.
+Restrict the forward solution to selected parcellation labels and localize dipole pairs with Powell RAP-MUSIC, on simulated EEG data whose sources are known.
 
-````cpp title="src/examples/ex_acq_polhemus/main.cpp, line 326"
-        placement.add("model_fiducial").at(Position(Eigen::Vector3f(truth * penAt[f]), FIFFV_COORD_HEAD)).with_name(names[f]);
-        placement.add("registered").at(Position(Eigen::Vector3f((to_eigen(coreg.world_to_model()) * penAt[f].homogeneous()).head<3>()), FIFFV_COORD_HEAD)).with_name(names[f]);
+````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 190"
+ *
+ * @return The position in MRI coordinates in mm.
+ */
+Eigen::Vector3f mri_mm(const Forward& fwd, const Position& position)
+{
+    if (position.frame() == FIFFV_COORD_MRI) {
+        return 1000.0f * position.r();
     }
-    placement.save(viz::FigureWriter::save(figure, "fiducials",
-                                           std::format("The simulated stylus path with the three fiducials captured at button presses (left), and the "
-                                                       "model fiducials (grey) with the captured ones mapped by the registration (red) on top "
-                                                       "(right); top view, {} poses.",
-                                                       penTrack.size())));
-}
+    mne::Transform toMri = fwd.mri_head_t;
+    if (toMri.from == FIFFV_COORD_MRI) {
+        toMri.invert_transform();
+    }
+    const auto moved = toMri.apply(position);
+    if (!moved) {
 ````
 
-Also used in [ex_inv_api](../../examples/inv/ex_inv_api.mdx), [ex_inv_dipole_fit](../../examples/inv/ex_inv_dipole_fit.mdx), [ex_inv_hpi](../../examples/inv/ex_inv_hpi.mdx), [ex_bem_source_spaces](../../examples/inv/ex_bem_source_spaces.mdx), [ex_compute_forward](../../examples/fwd/ex_compute_forward.mdx), [ex_connectivity](../../examples/connectivity/ex_connectivity.mdx), [ex_connectivity_comparison](../../examples/connectivity/ex_connectivity_comparison.mdx), [ex_coreg](../../examples/fwd/ex_coreg.mdx), [ex_inv_beamformer](../../examples/inv/ex_inv_beamformer.mdx), [ex_mri](../../examples/viz/ex_mri.mdx).
+Also used in [ex_st_clustered_inverse_pwl_rap_music](../../examples/inv/ex_st_clustered_inverse_pwl_rap_music.mdx), [ex_acq_polhemus](../../examples/acq/ex_acq_polhemus.mdx), [ex_inv_api](../../examples/inv/ex_inv_api.mdx), [ex_inv_dipole_fit](../../examples/inv/ex_inv_dipole_fit.mdx), [ex_inv_hpi](../../examples/inv/ex_inv_hpi.mdx), [ex_bem_source_spaces](../../examples/inv/ex_bem_source_spaces.mdx), [ex_compute_forward](../../examples/fwd/ex_compute_forward.mdx), [ex_connectivity](../../examples/connectivity/ex_connectivity.mdx), [ex_connectivity_comparison](../../examples/connectivity/ex_connectivity_comparison.mdx), [ex_coreg](../../examples/fwd/ex_coreg.mdx), [ex_inv_beamformer](../../examples/inv/ex_inv_beamformer.mdx), [ex_mri](../../examples/viz/ex_mri.mdx).
 
 ## Authors of this file
 

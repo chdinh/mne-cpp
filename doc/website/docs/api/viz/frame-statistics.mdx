@@ -1,0 +1,113 @@
+---
+id: frame-statistics
+title: "mne::viz::FrameStatistics"
+sidebar_label: FrameStatistics
+sidebar_position: 281
+---
+
+# FrameStatistics
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/app/window_runner.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/app/window_runner.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/app/window_runner.h>`
+
+```cpp
+class mne::viz::FrameStatistics
+```
+
+Frame times of a window host (stats), by the kinds of frames the window tells apart (`ApplicationWindow::frame_kinds()`), e.g.
+
+unchanged frames, live data and the rest.
+
+```cpp title="src/examples/ex_viz_application/main.cpp"
+// Every application window draws itself offscreen, as ui.screenshot does; the frame statistics time it
+viz::ApplicationWindow& window = frame;
+const auto started = std::chrono::steady_clock::now();
+const std::optional<viz::Image> image = window.screenshot({}, 1200, 760, 1.0);
+viz::FrameStatistics statistics({"screenshot"});
+statistics.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(), "screenshot");
+std::fputs(statistics.summary(window.title(), "software renderer").c_str(), stdout);
+```
+
+---
+
+## Public Methods
+
+### FrameStatistics(kinds)
+
+**Parameters:**
+
+- **kinds** : *std::vector&lt; std::string &gt;*
+  The kinds of frames in the order of the report.
+
+---
+
+### add(milliseconds, kind)
+
+Counts a frame.
+
+**Parameters:**
+
+- **milliseconds** : *double*
+  What the host spent on it.
+
+- **kind** : *const std::string &*
+  Its kind; one not named before is reported after the others.
+
+---
+
+### count(kind)
+
+**Parameters:**
+
+- **kind** : *const std::string &*
+  A kind of frame.
+
+**Returns:**
+
+- *std::size_t* — The frames counted of that kind.
+
+---
+
+### summary(application, host)
+
+**Parameters:**
+
+- **application** : *const std::string &*
+  The application, e.g. "MNE Scan".
+
+- **host** : *const std::string &*
+  The host and its renderer, e.g. "sdl host, gpu metal/msl".
+
+**Returns:**
+
+- *std::string* — "&lt;application&gt; frame times, &lt;host&gt;:" and the median and the 99th percentile of each kind, one line each.
+
+---
+
+## Example
+
+- Start here: [ex_viz_application](../../examples/viz/ex_viz_application.mdx) — A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+- Full source: [`src/examples/ex_viz_application/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_application/main.cpp)
+- Build target: `ex_viz_application` (runs under CTest)
+
+## Used in examples
+
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 220"
+viz::ApplicationWindow& window = frame;
+const auto started = std::chrono::steady_clock::now();
+const std::optional<viz::Image> image = window.screenshot({}, 1200, 760, 1.0);
+viz::FrameStatistics statistics({"screenshot"});
+statistics.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(), "screenshot");
+std::fputs(statistics.summary(window.title(), "software renderer").c_str(), stdout);
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

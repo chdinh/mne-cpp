@@ -138,6 +138,17 @@ shell.resize(size);
 // The producer builds its frame for the SDL GPU API's clip space; only the damage is drawn again
 ````
 
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 184"
+    frame.add_view(viz::WorkbenchTile{.id = "signal", .title = "Signal", .icon = viz::Icon::Wave, .client = &view, .closable = false});
+    view.set_theme(frame.theme());
+    frame.set_theme_listener([&](const viz::Theme& theme) { view.set_theme(theme); });
+};
+````
+
 ## Authors of this file
 
 - Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

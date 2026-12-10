@@ -2012,7 +2012,7 @@
     {
       "name": "ex_roi_clustered_inverse_pwl_rap_music",
       "title": "Powell RAP-MUSIC restricted to regions of interest",
-      "brief": "Restrict the forward solution to selected parcellation labels and localize dipole pairs with Powell RAP-MUSIC",
+      "brief": "Restrict the forward solution to selected parcellation labels and localize dipole pairs with Powell RAP-MUSIC, on simulated EEG data whose sources are known",
       "url": "/docs/examples/inv/ex_roi_clustered_inverse_pwl_rap_music/",
       "library": "inv",
       "libraries": [
@@ -2029,7 +2029,7 @@
         "source-localization"
       ],
       "modalities": [
-        "meg",
+        "eeg",
         "mri"
       ],
       "level": "advanced",
@@ -2057,14 +2057,15 @@
     },
     {
       "name": "ex_st_clustered_inverse_pwl_rap_music",
-      "title": "Single-trial dipole localization with Powell RAP-MUSIC",
-      "brief": "Localize dipole pairs in single trials of a raw recording with Powell RAP-MUSIC on a clustered forward solution",
+      "title": "Windowed dipole localization with Powell RAP-MUSIC on simulated sources",
+      "brief": "Localize dipole pairs window by window with Powell RAP-MUSIC on a clustered forward solution, on simulated MEG data whose sources are known",
       "url": "/docs/examples/inv/ex_st_clustered_inverse_pwl_rap_music/",
       "library": "inv",
       "libraries": [
         "inv",
         "fwd",
         "viz",
+        "dsp",
         "fs",
         "io",
         "core",
@@ -2123,6 +2124,27 @@
       "topics": [
         "spectral-analysis"
       ]
+    },
+    {
+      "name": "ex_viz_application",
+      "title": "A minimal application on the shared frame: commands, undo, session, Qt, SDL and headless",
+      "brief": "A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it",
+      "url": "/docs/examples/viz/ex_viz_application/",
+      "library": "viz",
+      "libraries": [
+        "viz",
+        "engine",
+        "base"
+      ],
+      "tasks": [
+        "visualization",
+        "infrastructure"
+      ],
+      "modalities": [
+        "generic"
+      ],
+      "level": "intermediate",
+      "topics": []
     },
     {
       "name": "ex_viz_figures",

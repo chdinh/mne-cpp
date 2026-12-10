@@ -1,0 +1,482 @@
+---
+id: application
+title: "mne::viz::Application"
+sidebar_label: Application
+sidebar_position: 266
+---
+
+# Application
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/app/application.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/app/application.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/app/application.h>`
+
+```cpp
+class mne::viz::Application
+```
+
+An MNE-CPP application in one process whose every action is a command of its [`CommandRegistry`](/docs/api/engine/command-registry), so menus, the palette, shortcuts, the control channel, scripts and agents (mne_mcp) run the same commands (D50).
+
+The application registers its own namespace (e.g. "analyze.*"); the [`Application`](/docs/api/viz/application) adds the commands every application has:
+
+| Id | Does |
+|---|---|
+| app.open, app.save | Reads and writes the session document ([`ApplicationSession`](/docs/api/viz/application-session)) |
+| app.project | The document, its file, whether it changed and the recent files |
+| app.quit, app.about | Ends the application; its name and version |
+| app.grant_agents, app.revoke_agents | Lets agents on the control channel act in this session, or makes them observe again |
+| edit.undo, edit.redo | Walks the [`CommandHistory`](/docs/api/viz/command-history) of the undoable commands |
+| view.theme, view.palette, view.focus, view.maximise, view.layout, view.reset_layout | The window's theme, palette and tiles |
+| ui.inspect, ui.screenshot, ui.invoke, ui.commands, ui.menus, ui.tiles | The window's control endpoint ([`WindowEndpoint`](/docs/api/viz/window-endpoint)) |
+
+Commands run on the application's thread (the thread that made it): a call from the control channel waits for the next update of the frame. The control channel is off by default (control); agents observe until the operator grants acting (app.grant_agents, control.grant), except in a headless instance started with grant-agents by the gateway an agent uses.
+
+```cpp title="src/examples/ex_viz_application/main.cpp"
+// The application's name and command line; the frame adds app.*, view.*, ui.*, edit.undo and edit.redo
+viz::ApplicationDescription description;
+description.program = "ex_viz_application";
+description.title = "Application Example";
+description.summary = "  A minimal application on the shared frame of mne_viz: a sine whose frequency is set by commands.\n";
+description.project_argument = "session.json";
+description.project_help = "open this session (app.save writes one)";
+viz::Application application(description);
+
+// What the application shows: one second of a sine, as a chart in a tile
+double frequency = 10.0;
+std::vector<double> time(kSamples);
+for (int i = 0; i < kSamples; ++i) {
+    time[static_cast<std::size_t>(i)] = i / kSamplingRate;
+}
+viz::LineChart chart;
+chart.set_x_label("Time (s)");
+chart.set_y_label("Amplitude");
+viz::ChartFigure figure(viz::ChartFigure::painter_of(chart));
+viz::FigureView view(figure);
+const auto redraw = [&]() {
+    chart.set_title(std::format("sin(2\xCF\x80 f t), f = {:g} Hz", frequency));
+    chart.set_data(time, sine(frequency));
+    figure.refresh();
+};
+redraw();
+
+// Its own commands, in its own namespace: two undoable ones and one that observes
+const auto set_frequency = [&](double hz) -> viz::UndoableChange {
+    const double before = frequency;
+    frequency = hz;
+    redraw();
+    return viz::UndoableChange{.label = std::format("Set the frequency to {:g} Hz", hz),
+                               .undo = [&, before]() {
+                                   frequency = before;
+                                   redraw(); },
+                               .redo = [&, hz]() {
+                                   frequency = hz;
+                                   redraw(); }};
+};
+const JSONObject frequencySchema{{"type", "number"}, {"minimum", 0.5}, {"maximum", 40.0}, {"x-unit", "Hz"}, {"description", "The frequency of the sine."}};
+application.add_undoable_command(CommandEntry{.id = "example.frequency",
+                                              .label = "Set the frequency",
+                                              .group = "Example",
+                                              .menu_path = "Example/Set Frequency",
+                                              .description = "Sets the frequency of the sine, 0.5 to 40 Hz.",
+                                              .kind = CommandKind::Command,
+                                              .params = JSONObject{{"type", "object"},
+                                                                   {"properties", JSONObject{{"hz", frequencySchema}}},
+                                                                   {"required", JSONArray{"hz"}},
+                                                                   {"additionalProperties", false}},
+                                              .effects = EffectConfigure,
+                                              .examples = {JSONObject{{"hz", 4.0}}}},
+                                 [&](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                                     return set_frequency(params["hz"].to_double(frequency));
+                                 });
+application.add_undoable_command(CommandEntry{.id = "example.double",
+                                              .label = "Double the frequency",
+                                              .group = "Example",
+                                              .menu_path = "Example/Double Frequency",
+                                              .default_shortcut = "Ctrl+D",
+                                              .description = "Doubles the frequency of the sine, up to 40 Hz.",
+                                              .kind = CommandKind::Instant,
+                                              .params = JSONObject{{"type", "object"}, {"properties", JSONObject()}, {"additionalProperties", false}},
+                                              .effects = EffectConfigure},
+                                 [&](const JSONObject&) -> std::expected<viz::UndoableChange, CommandError> {
+                                     if (2.0 * frequency > 40.0) {
+                                         return std::unexpected(CommandError{"invalid_params", "the frequency would exceed 40 Hz", "Halve it first."});
+                                     }
+                                     return set_frequency(2.0 * frequency);
+                                 });
+application.add_command(CommandEntry{.id = "example.signal",
+                                     .label = "Signal",
+                                     .group = "Example",
+                                     .menu_path = "Example/Signal",
+                                     .description = "The frequency of the sine and its zero crossings within the second shown (2 f - 1 for a whole number of periods).",
+                                     .kind = CommandKind::Status,
+                                     .params = JSONObject{{"type", "object"}, {"properties", JSONObject()}, {"additionalProperties", false}},
+                                     .result = JSONObject{{"type", "object"}, {"description", "{\"frequency\", \"zero_crossings\"}"}},
+                                     .effects = EffectObserve,
+                                     .handler = [&](const JSONObject&) -> CommandOutcome {
+                                         return JSONValue(JSONObject{{"frequency", frequency}, {"zero_crossings", zero_crossings(sine(frequency))}});
+                                     }});
+
+// The frequency is part of the session document
+application.set_session_handlers([&](viz::ApplicationSession& session) { session.set_section("example", JSONObject{{"frequency", frequency}}); },
+                                 [&](viz::ApplicationSession& session) {
+                                     frequency = session.section("example")["frequency"].to_double(frequency);
+                                     redraw();
+                                 });
+
+// The frame shows the chart in a tile and follows the theme
+const auto setup = [&](viz::ApplicationFrame& frame) {
+    frame.add_view(viz::WorkbenchTile{.id = "signal", .title = "Signal", .icon = viz::Icon::Wave, .client = &view, .closable = false});
+    view.set_theme(frame.theme());
+    frame.set_theme_listener([&](const viz::Theme& theme) { view.set_theme(theme); });
+};
+```
+
+---
+
+## Public Methods
+
+### Application(description, settings)
+
+Registers the common commands.
+
+**Parameters:**
+
+- **description** : *[ApplicationDescription](/docs/api/viz/application-description)*
+  The application.
+
+- **settings** : *std::filesystem::path*
+  Where its settings (recent files) are kept; empty for `user_settings_dir()`/&lt;program&gt;.
+
+---
+
+### ~Application()
+
+---
+
+### Application()
+
+---
+
+### operator=()
+
+---
+
+### Application()
+
+---
+
+### operator=()
+
+---
+
+### description()
+
+**Returns:**
+
+- *const [ApplicationDescription](/docs/api/viz/application-description) &* — The application.
+
+---
+
+### registry()
+
+**Returns:**
+
+- *[CommandRegistry](/docs/api/engine/command-registry) &* — The registry of every command.
+
+---
+
+### history()
+
+**Returns:**
+
+- *[CommandHistory](/docs/api/viz/command-history) &* — The undo and redo history.
+
+---
+
+### session()
+
+**Returns:**
+
+- *[ApplicationSession](/docs/api/viz/application-session) &* — The session document.
+
+---
+
+### add_command(entry)
+
+Adds a command of the application; its handler runs on the application's thread.
+
+**Parameters:**
+
+- **entry** : *[CommandEntry](/docs/api/engine/command-entry)*
+  The entry with its handler; source "application" if empty.
+
+**Returns:**
+
+- *EngineExpected&lt; void &gt;* — Nothing, or the registry's error (a clash, an invalid schema or example).
+
+---
+
+### add_undoable_command(entry, apply)
+
+Adds an undoable command: running it records its change in the history, marks the session as changed and returns \{"done": &lt;label&gt;\}.
+
+**Parameters:**
+
+- **entry** : *[CommandEntry](/docs/api/engine/command-entry)*
+  The entry; its handler is ignored.
+
+- **apply** : *UndoableHandler*
+  Makes the change.
+
+**Returns:**
+
+- *EngineExpected&lt; void &gt;* — Nothing, or the registry's error.
+
+---
+
+### run(id, params)
+
+Runs a command through the registry, as menus, the palette and the control channel do.
+
+**Parameters:**
+
+- **id** : *std::string_view*
+  The command.
+
+- **params** : *const [JSONObject](/docs/api/base/json-object) &*
+  Its parameters.
+
+**Returns:**
+
+- *std::expected&lt; [JSONValue](/docs/api/base/json-value), [CommandError](/docs/api/engine/command-error) &gt;* — Its result or error.
+
+---
+
+### set_session_handlers(save, open)
+
+**Parameters:**
+
+- **save** : *SessionHandler*
+  Writes the application's state into the session before app.save writes it.
+
+- **open** : *SessionHandler*
+  Reads the application's state from the session after app.open read it.
+
+---
+
+### post(task)
+
+Runs a task on the application's thread at the next update of its frame; any thread may call it.
+
+**Parameters:**
+
+- **task** : *std::function&lt; void()&gt;*
+  The task.
+
+---
+
+### process_posted()
+
+Runs the posted tasks; `ApplicationFrame::update()` calls it on the application's thread.
+
+---
+
+### on_application_thread(task, timeout)
+
+Runs a task on the application's thread: at once there, else posted, waiting for it.
+
+**Parameters:**
+
+- **task** : *const std::function&lt; std::expected&lt; [JSONValue](/docs/api/base/json-value), [CommandError](/docs/api/engine/command-error) &gt;()&gt; &*
+  The task.
+
+- **timeout** : *std::chrono::milliseconds*
+  How long to wait.
+
+**Returns:**
+
+- *std::expected&lt; [JSONValue](/docs/api/base/json-value), [CommandError](/docs/api/engine/command-error) &gt;* — The task's outcome, or "timeout".
+
+---
+
+### frame()
+
+**Returns:**
+
+- *[ApplicationFrame](/docs/api/viz/application-frame) ** — The frame, while one exists (with a window or headless); nullptr otherwise.
+
+---
+
+### open_control(agents_may_act)
+
+Opens the control channel of the frame ([`WindowEndpoint`](/docs/api/viz/window-endpoint)) over the whole registry and writes the instance file "&lt;program&gt;-&lt;pid&gt;.json".
+
+**Parameters:**
+
+- **agents_may_act** : *bool*
+  Whether agents may act from the start.
+
+**Returns:**
+
+- *EngineExpected&lt; [ApplicationInstance](/docs/api/engine/application-instance) &gt;* — The instance, or Failed (also without a frame).
+
+---
+
+### close_control()
+
+Closes the control channel; idempotent.
+
+---
+
+### control_server()
+
+**Returns:**
+
+- *[ControlServer](/docs/api/engine/control-server) ** — The control server while the channel is open; nullptr otherwise.
+
+---
+
+### request_quit()
+
+Asks the application to end: the window closes (it may ask first), the headless runner returns.
+
+---
+
+### quit_requested()
+
+**Returns:**
+
+- *bool* — Whether the application was asked to end.
+
+---
+
+### parse_arguments(argc, argv)
+
+Reads the command line of an [`Application`](/docs/api/viz/application).
+
+**Parameters:**
+
+- **argc** : *int*
+  Argument count.
+
+- **argv** : *char **
+  Arguments.
+
+**Returns:**
+
+- *[ApplicationArguments](/docs/api/viz/application-arguments)* — The arguments; ApplicationArguments::window.error says what is wrong.
+
+---
+
+### usage(backends)
+
+**Parameters:**
+
+- **backends** : *std::span&lt; const [ApplicationBackend](/docs/api/viz/application-backend) &gt;*
+  The backends the executable is built with.
+
+**Returns:**
+
+- *std::string* — The usage text: the window's and headless, grant-agents, registry-json.
+
+---
+
+### run(argc, argv, backends, setup)
+
+Runs the application by its command line: help prints the usage, registry-json the registry, headless control serves the registry without a window until app.quit, a signal or frames updates, and otherwise the window opens in the chosen backend.
+
+**Parameters:**
+
+- **argc** : *int*
+  Argument count.
+
+- **argv** : *char **
+  Arguments.
+
+- **backends** : *std::span&lt; const [ApplicationBackend](/docs/api/viz/application-backend) &gt;*
+  The backends of the executable (`application_backends()`).
+
+- **setup** : *const FrameSetup &*
+  Fills the frame with the application's views.
+
+**Returns:**
+
+- *int* — An `ApplicationExitCode`.
+
+---
+
+### run_headless(arguments, setup)
+
+Serves the registry without a window (headless): makes a frame that is never shown, so ui.inspect and ui.screenshot work, opens the control channel and updates the frame until app.quit, SIGINT, SIGTERM or frames updates.
+
+**Parameters:**
+
+- **arguments** : *const [ApplicationArguments](/docs/api/viz/application-arguments) &*
+  The command line.
+
+- **setup** : *const FrameSetup &*
+  Fills the frame with the application's views.
+
+**Returns:**
+
+- *int* — ApplicationExitSuccess, or ApplicationExitControl if the channel cannot be opened.
+
+---
+
+### registry_json()
+
+**Returns:**
+
+- *[JSONObject](/docs/api/base/json-object)* — The registry as JSON, with the ui.* entries of a frame: what registry-json prints.
+
+---
+
+## Example
+
+- Start here: [ex_viz_application](../../examples/viz/ex_viz_application.mdx) — A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+- Full source: [`src/examples/ex_viz_application/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_application/main.cpp)
+- Build target: `ex_viz_application` (runs under CTest)
+
+## Used in examples
+
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 91"
+// The application's name and command line; the frame adds app.*, view.*, ui.*, edit.undo and edit.redo
+viz::ApplicationDescription description;
+description.program = "ex_viz_application";
+description.title = "Application Example";
+description.summary = "  A minimal application on the shared frame of mne_viz: a sine whose frequency is set by commands.\n";
+description.project_argument = "session.json";
+description.project_help = "open this session (app.save writes one)";
+viz::Application application(description);
+````
+
+### [ex_engine_live](../../examples/engine/ex_engine_live.mdx)
+
+The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.
+
+````cpp title="src/examples/ex_engine_live/main.cpp, line 218"
+    executor->stop();
+    return JSONValue(JSONObject{{"stopped", true}});
+};
+ok &= expect(registry.add(std::move(stop)).has_value(), "Application command scan.stop added");
+Engine engine;
+const auto operations = add_operations(registry, OperationRegistry::instance(), engine);
+auto amplifier = AcquisitionDevice::open("synthetic://?eeg=4&meg=0&realtime=false&duration=1");
+std::shared_ptr<AcquisitionDevice> device = amplifier ? std::make_shared<AcquisitionDevice>(std::move(*amplifier)) : nullptr;
+const auto controls = add_device_controls(registry, "amp", device);
+const auto parameters = add_node_parameters(registry, executor);
+ok &= expect(operations && controls && parameters && changes.load() == 4,
+             std::format("Registry: {} operations, {} device controls, {} node parameters and results; {} notifications, version {}",
+                         operations.value_or(0), controls.value_or(0), parameters.value_or(0), changes.load(), registry.version()));
+const CommandOutcome gain = registry.invoke("devices/amp/gain", JSONObject{{"value", 2.0}});
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

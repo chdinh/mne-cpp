@@ -102,6 +102,27 @@ ok &= expect(observed && !forbidden && forbidden.error().code == "forbidden" && 
                          forbidden ? std::string() : forbidden.error().message));
 ````
 
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 141"
+                                                                   {"additionalProperties", false}},
+                                              .effects = EffectConfigure,
+                                              .examples = {JSONObject{{"hz", 4.0}}}},
+                                 [&](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                                     return set_frequency(params["hz"].to_double(frequency));
+                                 });
+application.add_undoable_command(CommandEntry{.id = "example.double",
+                                              .label = "Double the frequency",
+                                              .group = "Example",
+                                              .menu_path = "Example/Double Frequency",
+                                              .default_shortcut = "Ctrl+D",
+                                              .description = "Doubles the frequency of the sine, up to 40 Hz.",
+                                              .kind = CommandKind::Instant,
+                                              .params = JSONObject{{"type", "object"}, {"properties", JSONObject()}, {"additionalProperties", false}},
+````
+
 ## Authors of this file
 
 - Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

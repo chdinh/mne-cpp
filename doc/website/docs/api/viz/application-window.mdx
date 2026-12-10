@@ -1,0 +1,273 @@
+---
+id: application-window
+title: "mne::viz::ApplicationWindow"
+sidebar_label: ApplicationWindow
+sidebar_position: 270
+---
+
+# ApplicationWindow
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/app/application_window.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/app/application_window.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/app/application_window.h>`
+
+```cpp
+class mne::viz::ApplicationWindow
+```
+
+The window of an MNE-CPP application as the shared frame sees it (D49): a root surface client with a workspace of tiles, menus and commands, a close request, a frame loop and the queries of its control endpoint (inspect, screenshot).
+
+`run_application_window()` hosts it in a [`WorkbenchHost`](/docs/api/viz/workbench-host) of any backend; [`WindowEndpoint`](/docs/api/viz/window-endpoint) serves ui.inspect, ui.screenshot, ui.invoke and ui.commands on it. MNE Scan's ScanWindow and the generic [`ApplicationFrame`](/docs/api/viz/application-frame) implement it.
+
+Every method is called on the window's thread (the host's run loop), except `post()`, which any thread may call.
+
+```cpp title="src/examples/ex_viz_application/main.cpp"
+// Every application window draws itself offscreen, as ui.screenshot does; the frame statistics time it
+viz::ApplicationWindow& window = frame;
+const auto started = std::chrono::steady_clock::now();
+const std::optional<viz::Image> image = window.screenshot({}, 1200, 760, 1.0);
+viz::FrameStatistics statistics({"screenshot"});
+statistics.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(), "screenshot");
+std::fputs(statistics.summary(window.title(), "software renderer").c_str(), stdout);
+```
+
+### Inheritance
+
+```mermaid
+classDiagram
+    ApplicationWindow <|-- ApplicationFrame
+    click ApplicationFrame href "../../viz/application-frame/"
+```
+
+---
+
+## Public Methods
+
+### ApplicationWindow()
+
+---
+
+### ~ApplicationWindow()
+
+---
+
+### ApplicationWindow()
+
+---
+
+### operator=()
+
+---
+
+### ApplicationWindow()
+
+---
+
+### operator=()
+
+---
+
+### root()
+
+**Returns:**
+
+- *[RenderSurfaceClient](/docs/api/viz/render-surface-client) &* — The client the host shows in its main window.
+
+---
+
+### workspace()
+
+**Returns:**
+
+- *[TileWorkspace](/docs/api/viz/tile-workspace) &* — The workspace of tiles; the host shows detached tiles in windows of their own.
+
+---
+
+### title()
+
+**Returns:**
+
+- *std::string* — The application's name in titles and reports, e.g. "MNE Scan".
+
+---
+
+### set_host(hooks)
+
+Wires the window to its host; empty hooks disconnect it.
+
+**Parameters:**
+
+- **hooks** : *[ApplicationHostHooks](/docs/api/viz/application-host-hooks)*
+  What the host does for the window.
+
+---
+
+### start()
+
+Starts what the window needs once it is hosted, e.g.
+
+its control endpoint.
+
+---
+
+### update(now_ms)
+
+Advances the window by one frame of its host: runs posted tasks, reads new data, animates.
+
+**Parameters:**
+
+- **now_ms** : *std::int64_t*
+  The host's clock in milliseconds.
+
+---
+
+### trigger(command)
+
+Runs a command as the user would by a menu, the palette or a shortcut.
+
+**Parameters:**
+
+- **command** : *const std::string &*
+  The command id.
+
+---
+
+### menus()
+
+**Returns:**
+
+- *std::vector&lt; [MenuItemDescription](/docs/api/viz/menu-item-description) &gt;* — The menu bar, for hosts with native menus.
+
+---
+
+### palette_entries()
+
+**Returns:**
+
+- *std::vector&lt; [PaletteEntry](/docs/api/viz/palette-entry) &gt;* — The entries of the command palette: the commands ui.invoke runs.
+
+---
+
+### request_close()
+
+The user asks to close the window.
+
+**Returns:**
+
+- *bool* — Whether it may close now; false if it asks first and closes through `ApplicationHostHooks::close`.
+
+---
+
+### theme()
+
+**Returns:**
+
+- *const [Theme](/docs/api/viz/theme) &* — The theme the window is drawn in.
+
+---
+
+### set_dark(dark)
+
+Switches between the dark and the light theme.
+
+**Parameters:**
+
+- **dark** : *bool*
+  Whether to draw in the dark theme.
+
+---
+
+### inspect()
+
+**Returns:**
+
+- *[JSONObject](/docs/api/base/json-object)* — The window as JSON for ui.inspect: at least "tiles": [\{"id", ...\}].
+
+---
+
+### screenshot(tile, width, height, ratio)
+
+Draws the window or a tile offscreen through the software renderer.
+
+**Parameters:**
+
+- **tile** : *const std::string &*
+  A tile; empty for the whole window.
+
+- **width** : *int*
+  Width in logical units; 0 for the current size.
+
+- **height** : *int*
+  Height in logical units; 0 for the current size.
+
+- **ratio** : *double*
+  Device pixels per logical unit.
+
+**Returns:**
+
+- *std::optional&lt; [Image](/docs/api/viz/image) &gt;* — The image, or nothing for an unknown tile.
+
+---
+
+### post(task)
+
+Runs a task on the window's thread at its next `update()`; any thread may call it.
+
+**Parameters:**
+
+- **task** : *std::function&lt; void()&gt;*
+  The task.
+
+---
+
+### last_frame_unchanged()
+
+**Returns:**
+
+- *bool* — Whether the last frame the root drew had no damage; false by default.
+
+---
+
+### frame_kinds()
+
+**Returns:**
+
+- *std::vector&lt; std::string &gt;* — The kinds of frames the frame statistics (stats) tell apart, in the order of the report; by default "unchanged" and "other".
+
+---
+
+### frame_kind()
+
+**Returns:**
+
+- *std::string* — The kind of the frame just drawn, one of `frame_kinds()`; by default "unchanged" for a frame without damage, else "other".
+
+---
+
+## Example
+
+- Start here: [ex_viz_application](../../examples/viz/ex_viz_application.mdx) — A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+- Full source: [`src/examples/ex_viz_application/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_application/main.cpp)
+- Build target: `ex_viz_application` (runs under CTest)
+
+## Used in examples
+
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 219"
+// Every application window draws itself offscreen, as ui.screenshot does; the frame statistics time it
+viz::ApplicationWindow& window = frame;
+const auto started = std::chrono::steady_clock::now();
+const std::optional<viz::Image> image = window.screenshot({}, 1200, 760, 1.0);
+viz::FrameStatistics statistics({"screenshot"});
+statistics.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(), "screenshot");
+std::fputs(statistics.summary(window.title(), "software renderer").c_str(), stdout);
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

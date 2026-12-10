@@ -71,7 +71,7 @@ public:
     //=========================================================================================================
     /**
      * @param[in] application   The application, e.g. "mne_analyze".
-     * @param[in] settings      Where the recent files are kept; empty for user_settings_dir()/<application>.
+     * @param[in] settings      Where the recent files are kept; empty for user_settings_dir()/\<application\>.
      *
      * @since 3.0.0
      */

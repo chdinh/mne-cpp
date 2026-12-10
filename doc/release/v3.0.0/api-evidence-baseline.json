@@ -3,27 +3,27 @@
   "generated_by": "scripts/quality/audit_api_evidence.py",
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
-    "exported_classes": 516,
-    "exported_free_functions": 349,
-    "registered_classes": 752,
+    "exported_classes": 528,
+    "exported_free_functions": 362,
+    "registered_classes": 775,
     "exported_not_registered": 5,
     "registered_function_modules": 13,
-    "registered_header_only": 228,
+    "registered_header_only": 239,
     "registered_stale": 0,
-    "registered_with_test": 660,
+    "registered_with_test": 683,
     "registered_test_unresolved": 0,
-    "registered_with_example": 567,
+    "registered_with_example": 587,
     "registered_example_not_built": 0,
     "registered_with_python_equiv": 112,
     "registered_without_api_page": 0,
-    "with_snippet": 600,
-    "public_api_units": 757,
-    "example_eligible": 570,
-    "example_exempt": 187,
-    "eligible_backed_by_registry_example": 565,
+    "with_snippet": 622,
+    "public_api_units": 780,
+    "example_eligible": 590,
+    "example_exempt": 190,
+    "eligible_backed_by_registry_example": 585,
     "eligible_used_by_some_example": 3,
-    "examples_on_disk": 92,
-    "examples_built": 92
+    "examples_on_disk": 93,
+    "examples_built": 93
   },
   "by_library": {
     "acq": {
@@ -135,13 +135,13 @@
       "with_snippet": 10
     },
     "ml": {
-      "public": 13,
-      "registered": 13,
-      "with_test": 13,
-      "eligible": 13,
-      "eligible_with_registry_example": 13,
+      "public": 19,
+      "registered": 19,
+      "with_test": 19,
+      "eligible": 19,
+      "eligible_with_registry_example": 19,
       "eligible_used_by_example": 0,
-      "with_snippet": 13
+      "with_snippet": 19
     },
     "mna": {
       "public": 20,
@@ -189,13 +189,13 @@
       "with_snippet": 8
     },
     "viz": {
-      "public": 264,
-      "registered": 264,
-      "with_test": 262,
-      "eligible": 112,
-      "eligible_with_registry_example": 112,
+      "public": 281,
+      "registered": 281,
+      "with_test": 279,
+      "eligible": 126,
+      "eligible_with_registry_example": 126,
       "eligible_used_by_example": 0,
-      "with_snippet": 129
+      "with_snippet": 145
     }
   },
   "exported_free_functions": [
@@ -1500,8 +1500,33 @@
       "library": "io"
     },
     {
+      "name": "inference_device_name",
+      "header": "ml/backend_description.h",
+      "library": "ml"
+    },
+    {
+      "name": "inference_device_from_name",
+      "header": "ml/backend_description.h",
+      "library": "ml"
+    },
+    {
+      "name": "model_precision_name",
+      "header": "ml/backend_description.h",
+      "library": "ml"
+    },
+    {
+      "name": "model_precision_from_name",
+      "header": "ml/backend_description.h",
+      "library": "ml"
+    },
+    {
       "name": "register_onnx_backend",
       "header": "ml/backends/onnx/onnx_backend.h",
+      "library": "ml"
+    },
+    {
+      "name": "rank_variants",
+      "header": "ml/model_variant.h",
       "library": "ml"
     },
     {
@@ -1533,6 +1558,41 @@
       "name": "parse_progress_line",
       "header": "pybridge/python_runner.h",
       "library": "pybridge"
+    },
+    {
+      "name": "render_window_image",
+      "header": "viz/app/application_window.h",
+      "library": "viz"
+    },
+    {
+      "name": "png_of",
+      "header": "viz/app/application_window.h",
+      "library": "viz"
+    },
+    {
+      "name": "parse_window_arguments",
+      "header": "viz/app/window_runner.h",
+      "library": "viz"
+    },
+    {
+      "name": "window_usage",
+      "header": "viz/app/window_runner.h",
+      "library": "viz"
+    },
+    {
+      "name": "run_application_window",
+      "header": "viz/app/window_runner.h",
+      "library": "viz"
+    },
+    {
+      "name": "run_application_window",
+      "header": "viz/app/window_runner.h",
+      "library": "viz"
+    },
+    {
+      "name": "make_workbench_host",
+      "header": "viz/backends/qt/host/qt_workbench_host.h",
+      "library": "viz"
     },
     {
       "name": "scene_timestamp_ms",
@@ -1587,6 +1647,11 @@
     {
       "name": "apply_theme",
       "header": "viz/backends/qt/services/qttheme.h",
+      "library": "viz"
+    },
+    {
+      "name": "make_workbench_host",
+      "header": "viz/backends/sdl/host/sdl_host.h",
       "library": "viz"
     },
     {
@@ -11637,6 +11702,50 @@
       "exempt_reason": null
     },
     {
+      "name": "BackendDescription",
+      "header": "ml/backend_description.h",
+      "library": "ml",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_ml_inference_backends",
+      "test_resolves": true,
+      "example": "ex_ml",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_ml/main.cpp#model_variant_usage",
+        "ex_ml/main.cpp#model_variant_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/backend-description.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "DeviceSupport",
+      "header": "ml/backend_description.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_ml_inference_backends",
+      "test_resolves": true,
+      "example": "ex_ml",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_ml/main.cpp#model_variant_usage",
+        "ex_ml/main.cpp#model_variant_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/device-support.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
       "name": "ONNXModel",
       "header": "ml/backends/onnx/onnx_model.h",
       "library": "ml",
@@ -11845,15 +11954,38 @@
       "exported": true,
       "registered": true,
       "registry_status": "done",
-      "test": "test_ml_models",
+      "test": "test_ml_inference_backends",
       "test_resolves": true,
       "example": "ex_ml",
       "example_state": "built",
       "including_examples": [],
       "snippets": [
+        "ex_ml/main.cpp#model_variant_usage",
         "ex_ml/main.cpp#inference_backend_usage"
       ],
       "api_page": "doc/website/docs/api/ml/inference-backend-registry.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "LoadedModel",
+      "header": "ml/inference_backend_registry.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_ml_inference_backends",
+      "test_resolves": true,
+      "example": "ex_ml",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_ml/main.cpp#model_variant_usage",
+        "ex_ml/main.cpp#inference_backend_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/loaded-model.mdx",
       "python_equiv": null,
       "example_eligible": true,
       "exempt_reason": null
@@ -11917,6 +12049,75 @@
         "ex_ml/main.cpp#model_trainer_usage"
       ],
       "api_page": "doc/website/docs/api/ml/model-trainer.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "ModelVariant",
+      "header": "ml/model_variant.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_ml_inference_backends",
+      "test_resolves": true,
+      "example": "ex_ml",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_ml/main.cpp#model_variant_usage",
+        "ex_ml/main.cpp#model_variant_usage",
+        "ex_ml/main.cpp#model_variant_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/model-variant.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "VariantChoice",
+      "header": "ml/model_variant.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_ml_inference_backends",
+      "test_resolves": true,
+      "example": "ex_ml",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_ml/main.cpp#model_variant_usage",
+        "ex_ml/main.cpp#model_variant_usage",
+        "ex_ml/main.cpp#model_variant_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/variant-choice.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "VariantPreferences",
+      "header": "ml/model_variant.h",
+      "library": "ml",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_ml_inference_backends",
+      "test_resolves": true,
+      "example": "ex_ml",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_ml/main.cpp#model_variant_usage",
+        "ex_ml/main.cpp#model_variant_usage",
+        "ex_ml/main.cpp#model_variant_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/variant-preferences.mdx",
       "python_equiv": null,
       "example_eligible": true,
       "exempt_reason": null
@@ -12886,6 +13087,380 @@
       "python_equiv": "mne.stats.ttest_1samp_no_p",
       "example_eligible": true,
       "exempt_reason": null
+    },
+    {
+      "name": "Application",
+      "header": "viz/app/application.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#window_usage",
+        "ex_viz_application/main.cpp#application_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/application.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "ApplicationArguments",
+      "header": "viz/app/application.h",
+      "library": "viz",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#window_usage",
+        "ex_viz_application/main.cpp#application_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/application-arguments.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "ApplicationFrame",
+      "header": "viz/app/application_frame.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#frame_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/application-frame.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "ApplicationSession",
+      "header": "viz/app/application_session.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#application_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/application-session.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "ApplicationHostHooks",
+      "header": "viz/app/application_window.h",
+      "library": "viz",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#screenshot_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/application-host-hooks.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: The wiring of run_application_window() to an application window (menus changed, close); exercised by test_viz_application and test_scan_window."
+    },
+    {
+      "name": "ApplicationWindow",
+      "header": "viz/app/application_window.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#screenshot_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/application-window.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "CommandHistory",
+      "header": "viz/app/command_history.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#application_usage",
+        "ex_viz_application/main.cpp#frame_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/command-history.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "UndoableChange",
+      "header": "viz/app/command_history.h",
+      "library": "viz",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#application_usage",
+        "ex_viz_application/main.cpp#frame_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/undoable-change.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "CommandModel",
+      "header": "viz/app/command_model.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#frame_usage",
+        "ex_viz_application/main.cpp#frame_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/command-model.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "RegistryCommand",
+      "header": "viz/app/command_model.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#frame_usage",
+        "ex_viz_application/main.cpp#frame_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/registry-command.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "WindowCommand",
+      "header": "viz/app/command_model.h",
+      "library": "viz",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#frame_usage",
+        "ex_viz_application/main.cpp#frame_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/window-command.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: A window's own command with its menu path and check mark, as MNE Scan's ScanWindow lists its views and layouts; exercised by test_viz_application and test_scan_window."
+    },
+    {
+      "name": "WindowEndpoint",
+      "header": "viz/app/window_endpoint.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#frame_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/window-endpoint.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "ApplicationBackend",
+      "header": "viz/app/window_runner.h",
+      "library": "viz",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#application_usage",
+        "ex_viz_application/main.cpp#window_usage",
+        "ex_viz_application/main.cpp#window_usage",
+        "ex_viz_application/main.cpp#screenshot_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/application-backend.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "ApplicationDescription",
+      "header": "viz/app/window_runner.h",
+      "library": "viz",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#application_usage",
+        "ex_viz_application/main.cpp#window_usage",
+        "ex_viz_application/main.cpp#window_usage",
+        "ex_viz_application/main.cpp#screenshot_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/application-description.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "FrameStatistics",
+      "header": "viz/app/window_runner.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#application_usage",
+        "ex_viz_application/main.cpp#window_usage",
+        "ex_viz_application/main.cpp#window_usage",
+        "ex_viz_application/main.cpp#screenshot_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/frame-statistics.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "WindowArguments",
+      "header": "viz/app/window_runner.h",
+      "library": "viz",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#application_usage",
+        "ex_viz_application/main.cpp#window_usage",
+        "ex_viz_application/main.cpp#window_usage",
+        "ex_viz_application/main.cpp#screenshot_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/window-arguments.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "WorkbenchRoot",
+      "header": "viz/app/workbench_root.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/viz/workbench-root.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: The root client of an application window (shell and drawn menu bar) inside ApplicationFrame and MNE Scan's ScanWindow; exercised by test_viz_application and test_scan_window."
     },
     {
       "name": "QtWorkbenchHost",
