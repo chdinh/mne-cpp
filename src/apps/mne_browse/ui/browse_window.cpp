@@ -1,0 +1,1210 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     browse_window.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    BrowseWindow: the chrome and views of MNE Browse on the shared application frame.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "browse_window.h"
+
+#include <mne/core/core.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <format>
+#include <map>
+#include <set>
+#include <sstream>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+using namespace mne::viz;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+/** The tiles: the traces on the left, the averages and covariance over the events and the filter on the right. */
+constexpr const char* kLayout = R"({"version": 1, "focus": "raw", "maximised": "", "detached": [],
+ "root": {"split": "horizontal", "weights": [0.62, 0.38], "children": [
+   {"tabs": ["raw"], "active": 0},
+   {"split": "vertical", "weights": [0.58, 0.42], "children": [{"tabs": ["averages", "covariance"], "active": 0}, {"tabs": ["filter", "events"], "active": 0}]}]}})";
+
+/** The tile ids. */
+constexpr std::array<const char*, 5> kTiles = {"raw", "averages", "covariance", "filter", "events"};
+
+/** The channel types of the averages tile, in the order of its view kinds. */
+constexpr std::array<const char*, 3> kEvokedTypes = {"grad", "mag", "eeg"};
+
+/** The conditions of the MNE sample data (the events of sample_audvis_raw.fif). */
+const std::map<int, std::string>& sample_conditions()
+{
+    static const std::map<int, std::string> conditions{{1, "auditory/left"}, {2, "auditory/right"}, {3, "visual/left"}, {4, "visual/right"}};
+    return conditions;
+}
+
+Theme panel_theme(const Theme& theme)
+{
+    Theme panel = theme;
+    panel.background = theme.surface;
+    panel.padding = 10.0;
+    return panel;
+}
+
+/** @return "1.5 s", "2 min 30 s" or "1 h 2 min". */
+std::string duration_text(double seconds)
+{
+    if (seconds < 120.0) {
+        return std::format("{:.1f} s", seconds);
+    }
+    if (seconds < 3600.0) {
+        return std::format("{:.0f} min {:.0f} s", std::floor(seconds / 60.0), std::fmod(seconds, 60.0));
+    }
+    return std::format("{:.0f} h {:.0f} min", std::floor(seconds / 3600.0), std::floor(std::fmod(seconds, 3600.0) / 60.0));
+}
+
+/** @return The filter in a few words: "1–40 Hz", "0.1 Hz HP", "off". */
+std::string filter_text(const BrowseFilter& filter)
+{
+    if (filter.empty()) {
+        return "none";
+    }
+    std::string text = filter.highpass > 0.0 && filter.lowpass > 0.0 ? std::format("{:g}\xE2\x80\x93{:g} Hz", filter.highpass, filter.lowpass)
+        : filter.highpass > 0.0                                      ? std::format("> {:g} Hz", filter.highpass)
+        : filter.lowpass > 0.0                                       ? std::format("< {:g} Hz", filter.lowpass)
+                                                                     : std::string();
+    if (!filter.notch.empty()) {
+        text += std::format("{}notch {:g}", text.empty() ? "" : " \xC2\xB7 ", filter.notch.front());
+    }
+    return filter.active ? text : text + " (off)";
+}
+
+/** @return The numbers of a text such as "60, 120 180". */
+std::vector<double> numbers_of(const std::string& text)
+{
+    std::string cleaned = text;
+    std::ranges::replace(cleaned, ',', ' ');
+    std::istringstream in(cleaned);
+    std::vector<double> numbers;
+    double value = 0.0;
+    while (in >> value) {
+        numbers.push_back(value);
+    }
+    return numbers;
+}
+
+/** @return A tile that cannot be closed; built by assignment, as GCC asks of designated initializers. */
+WorkbenchTile tile_of(const std::string& id, const std::string& title, Icon icon, RenderSurfaceClient* client, const std::string& short_title = {})
+{
+    WorkbenchTile tile;
+    tile.id = id;
+    tile.title = title;
+    tile.icon = icon;
+    tile.client = client;
+    tile.closable = false;
+    tile.short_title = short_title;
+    return tile;
+}
+
+/** @return A quick control of a tile. */
+QuickControl control_of(const std::string& id, QuickControl::Kind kind, const std::string& label, const std::string& tooltip)
+{
+    QuickControl control;
+    control.id = id;
+    control.kind = kind;
+    control.label = label;
+    control.tooltip = tooltip;
+    return control;
+}
+
+/** @return A toggle among the quick controls of a tile. */
+QuickControl toggle_of(const std::string& id, const std::string& label, Icon icon, bool on, bool enabled, const std::string& tooltip)
+{
+    QuickControl control = control_of(id, QuickControl::Kind::Toggle, label, tooltip);
+    control.icon = icon;
+    control.on = on;
+    control.enabled = enabled;
+    return control;
+}
+
+/** @return An item of the status bar. */
+StatusItem status_of(const std::string& id, const std::string& text, std::optional<Icon> icon, const std::string& tooltip = {})
+{
+    StatusItem item;
+    item.id = id;
+    item.text = text;
+    item.icon = icon;
+    item.tooltip = tooltip;
+    return item;
+}
+
+/** Adds an outlined action as wide as the panel: everything but the main action of a panel, and list entries. */
+void add_secondary(SettingsForm& form, const std::string& key, const std::string& label, const std::string& group)
+{
+    SettingField field;
+    field.key = key;
+    field.kind = SettingField::Kind::Action;
+    field.label = label;
+    field.group = group;
+    field.secondary = true;
+    form.add(std::move(field));
+}
+
+} // namespace
+
+//=============================================================================================================
+// DEFINE MEMBER METHODS
+//=============================================================================================================
+
+BrowseWindow::BrowseWindow(ApplicationFrame& frame, Application& application, BrowseSession& session, BrowseCommands& commands)
+: m_frame(frame)
+, m_application(application)
+, m_session(session)
+, m_commands(commands)
+, m_theme(frame.theme())
+{
+    const BrowseRunner runner = [this](const std::string& id, const JSONObject& params) {
+        run(id, params);
+    };
+    m_traces = std::make_unique<BrowseTraces>(session, runner);
+    m_evoked = std::make_unique<BrowseEvokedFigure>(session);
+    m_evokedView = std::make_unique<FigureView>(*m_evoked, m_theme);
+    m_topography = std::make_unique<BrowseTopographyFigure>(session);
+    m_topographyView = std::make_unique<FigureView>(*m_topography, m_theme);
+    m_filter = std::make_unique<BrowseFilterFigure>(session);
+    m_filterView = std::make_unique<FigureView>(*m_filter, m_theme);
+    m_covariance = std::make_unique<BrowseCovarianceFigure>(session);
+    m_covarianceView = std::make_unique<FigureView>(*m_covariance, m_theme);
+    m_traces->client().set_text_metrics(&frame.text_metrics());
+    for (FigureView* view : {m_evokedView.get(), m_topographyView.get(), m_filterView.get(), m_covarianceView.get()}) {
+        view->set_text_metrics(&frame.text_metrics());
+    }
+
+    TileWorkspace::Callbacks callbacks = frame.workspace().callbacks();
+    callbacks.view_kind_changed = [this](const std::string& tile, int kind) {
+        if (tile == "averages" && kind >= 0 && kind < static_cast<int>(kEvokedTypes.size())) {
+            run("browse.average.show", JSONObject{{"type", kEvokedTypes.at(static_cast<std::size_t>(kind))}, {"layout", m_session.view().evoked_layout}});
+        }
+    };
+    callbacks.quick_control = [this](const std::string& tile, const std::string& control, QuickControlAction action, int value) {
+        if (tile == "raw" && control == "filter") {
+            run("browse.filter.toggle");
+        } else if (tile == "raw" && control == "ssp") {
+            const bool on = std::ranges::any_of(m_session.projectors(), [](const Projection& p) { return p.active; });
+            run("browse.proj.all", JSONObject{{"on", !on}});
+        } else if (tile == "raw" && control == "butterfly") {
+            run("browse.display", JSONObject{{"butterfly", !m_session.view().butterfly}});
+        } else if (tile == "raw" && control == "window") {
+            const double duration = m_session.view().duration;
+            run("browse.view", JSONObject{{"start", m_session.view().start}, {"duration", action == QuickControlAction::Increment ? duration * 2.0 : duration / 2.0}});
+        } else if (tile == "averages" && control == "layout") {
+            run("browse.average.show", JSONObject{{"type", m_session.view().evoked_type}, {"layout", value == 1 ? "topography" : "butterfly"}});
+        }
+    };
+    callbacks.menu_item = [this](const std::string& tile, const std::string& item) {
+        if (tile == "averages" && item.starts_with("condition.")) {
+            run("browse.average.show",
+                JSONObject{{"type", m_session.view().evoked_type}, {"layout", "butterfly"}, {"condition", item.substr(std::string_view("condition.").size())}});
+        }
+    };
+    frame.workspace().set_callbacks(callbacks);
+
+    frame.set_chrome_handler([this](const std::string& command) { return chrome_command(command); });
+    frame.set_inspect_handler([this]() { return inspect(); });
+    frame.set_theme_listener([this](const Theme& theme) { apply_theme(theme); });
+    m_listener = session.add_listener([this](BrowseSession::Change change) { on_change(change); });
+    commands.set_step_listener([this](const std::string& step) { on_step(step); });
+
+    frame.shell().set_rail(rail_entries(), {});
+    frame.workspace().set_empty_text("No recording open", "Open a raw data file or the MNE sample data (File menu or Ctrl+K).");
+    apply_theme(m_theme);
+    show_tiles(session.is_open());
+    if (session.is_open()) {
+        m_traces->update(BrowseSession::Change::Recording);
+    }
+    m_evoked->refresh();
+    m_topography->refresh(m_evoked->condition_colors());
+    m_filter->refresh();
+    m_covariance->refresh();
+    update_tiles();
+    update_identity();
+    update_steps();
+    update_welcome();
+    update_status();
+    update_health();
+    update_inspector();
+    update_event_strip();
+}
+
+//=============================================================================================================
+
+BrowseWindow::~BrowseWindow()
+{
+    m_session.remove_listener(m_listener);
+    m_commands.set_step_listener({});
+}
+
+//=============================================================================================================
+
+void BrowseWindow::run(const std::string& id, const JSONObject& params)
+{
+    const CommandOutcome done = m_application.run(id, params);
+    if (!done) {
+        const CommandError& error = done.error();
+        m_frame.notify(std::format("{} failed", id), error.hint.empty() ? error.message : error.message + ". " + error.hint, StatusSeverity::Negative);
+    }
+}
+
+//=============================================================================================================
+
+bool BrowseWindow::chrome_command(const std::string& command)
+{
+    if (command.starts_with("step.")) {
+        run("browse.step", JSONObject{{"step", command.substr(5)}});
+        return true;
+    }
+    if (command == "welcome.preset.sample") {
+        run("browse.sample.open");
+        return true;
+    }
+    if (command == "welcome.preset.file") {
+        m_frame.trigger("browse.open");
+        return true;
+    }
+    if (command == "welcome.preset.session") {
+        m_frame.trigger("app.open");
+        return true;
+    }
+    if (command.starts_with("welcome.recent.")) {
+        const auto index = static_cast<std::size_t>(std::atoi(command.substr(15).c_str()));
+        if (index < m_recent.size()) {
+            run("app.open", JSONObject{{"file", m_recent[index]}});
+        }
+        return true;
+    }
+    if (command.starts_with("rail.")) {
+        show_side_panel(command.substr(5), true);
+        return true;
+    }
+    if (command == "status.theme") {
+        run("view.theme");
+        return true;
+    }
+    if (command == "status.filter" || command == "health.filter") {
+        run("browse.step", JSONObject{{"step", "filter"}});
+        return true;
+    }
+    if (command == "status.events" || command == "health.events") {
+        run("browse.step", JSONObject{{"step", "events"}});
+        return true;
+    }
+    if (command == "status.ssp" || command == "health.ssp") {
+        run("browse.step", JSONObject{{"step", "ssp"}});
+        return true;
+    }
+    if (command == "status.bads" || command == "health.bads") {
+        run("browse.step", JSONObject{{"step", "channels"}});
+        return true;
+    }
+    return false;
+}
+
+//=============================================================================================================
+
+void BrowseWindow::on_change(BrowseSession::Change change)
+{
+    m_traces->update(change);
+    switch (change) {
+        case BrowseSession::Change::Recording:
+            show_tiles(m_session.is_open());
+            m_evoked->refresh();
+            m_topography->refresh(m_evoked->condition_colors());
+            m_filter->refresh();
+            m_covariance->refresh();
+            break;
+        case BrowseSession::Change::Filter:
+            m_filter->refresh();
+            break;
+        case BrowseSession::Change::Averages:
+        case BrowseSession::Change::Bads:
+            m_evoked->refresh();
+            m_topography->refresh(m_evoked->condition_colors());
+            break;
+        case BrowseSession::Change::Covariance:
+            m_covariance->refresh();
+            if (m_tilesShown) {
+                m_frame.workspace().focus_tile("covariance");
+            }
+            break;
+        case BrowseSession::Change::View:
+            m_evoked->refresh();
+            m_topography->refresh(m_evoked->condition_colors());
+            break;
+        case BrowseSession::Change::Events:
+        case BrowseSession::Change::Annotations:
+        case BrowseSession::Change::Projectors:
+            break;
+    }
+    if (change == BrowseSession::Change::Averages && m_tilesShown && !m_session.averages().empty()) {
+        m_frame.workspace().focus_tile("averages");
+    }
+    update_tiles();
+    if (change != BrowseSession::Change::View) {
+        update_identity();
+        update_steps();
+        update_welcome();
+        update_health();
+        update_inspector();
+        refresh_side_panel();
+    }
+    update_status();
+    update_event_strip();
+}
+
+//=============================================================================================================
+
+void BrowseWindow::on_step(const std::string& step)
+{
+    const auto found = std::ranges::find(browse_steps(), step, &BrowseStep::id);
+    if (found != browse_steps().end() && m_tilesShown) {
+        m_frame.workspace().focus_tile(found->tile);
+    }
+    update_steps();
+    show_side_panel("step", false);
+}
+
+//=============================================================================================================
+
+void BrowseWindow::apply_theme(const Theme& theme)
+{
+    m_theme = theme;
+    m_traces->set_theme(theme);
+    for (FigureView* view : {m_evokedView.get(), m_topographyView.get(), m_filterView.get(), m_covarianceView.get()}) {
+        view->set_theme(theme);
+        view->set_background(theme.surface);
+    }
+    m_evoked->set_theme(theme);
+    m_topography->set_theme(theme);
+    m_topography->refresh(m_evoked->condition_colors());
+    m_filter->set_theme(theme);
+    m_covariance->set_theme(theme);
+    for (FormView* view : {m_eventsView.get(), m_projectorView.get(), m_sideView.get()}) {
+        if (view != nullptr) {
+            view->set_theme(panel_theme(theme));
+        }
+    }
+    update_status();
+}
+
+//=============================================================================================================
+
+void BrowseWindow::show_tiles(bool shown)
+{
+    if (shown == m_tilesShown) {
+        return;
+    }
+    m_tilesShown = shown;
+    TileWorkspace& workspace = m_frame.workspace();
+    if (!shown) {
+        for (const char* id : kTiles) {
+            workspace.remove_tile(id);
+        }
+        return;
+    }
+    build_events_form();
+    m_frame.add_view(tile_of("raw", "Raw data", Icon::Wave, &m_traces->client()));
+    WorkbenchTile averages = tile_of("averages", "Averages", Icon::Activity, m_evokedView.get(), "Avg");
+    averages.view_kinds = {"Gradiometers", "Magnetometers", "EEG"};
+    m_frame.add_view(std::move(averages), "raw", DockSide::Right);
+    m_frame.add_view(tile_of("covariance", "Noise covariance", Icon::Grid, m_covarianceView.get(), "Cov"), "averages", DockSide::Center);
+    m_frame.add_view(tile_of("filter", "Filter", Icon::Filter, m_filterView.get()), "averages", DockSide::Bottom);
+    m_frame.add_view(tile_of("events", "Events", Icon::Flag, m_eventsView.get()), "filter", DockSide::Center);
+    if (std::optional<TileLayout> layout = TileLayout::from_json(kLayout)) {
+        workspace.set_layout(std::move(*layout));
+    }
+    workspace.focus_tile("raw");
+}
+
+//=============================================================================================================
+
+void BrowseWindow::update_tiles()
+{
+    if (!m_tilesShown) {
+        return;
+    }
+    TileWorkspace& workspace = m_frame.workspace();
+    if (const WorkbenchTile* raw = workspace.tile("raw")) {
+        WorkbenchTile tile = *raw;
+        const BrowseView& view = m_session.view();
+        tile.badge = std::format("{} \xC2\xB7 {}", utf8_from_path(m_session.file().filename()), view.selection);
+        tile.short_badge = view.selection;
+        const bool ssp = std::ranges::any_of(m_session.projectors(), [](const Projection& p) { return p.active; });
+        QuickControl window = control_of("window", QuickControl::Kind::Stepper, "Window", "Length of the time window");
+        window.value = std::format("{:g} s", view.duration);
+        tile.quick_controls = {toggle_of("filter", "Filter", Icon::Filter, m_session.filter().applies(), !m_session.filter().empty(), "Filter on or off (Ctrl+F)"),
+                               toggle_of("ssp", "SSP", Icon::Layers, ssp, !m_session.projectors().empty(), "All projectors on or off"),
+                               toggle_of("butterfly", "Butterfly", Icon::Activity, view.butterfly, true, "The channels of a type in one lane"), window};
+        tile.status = m_session.filter().applies() ? StatusSeverity::Info : StatusSeverity::Neutral;
+        tile.status_text = m_session.filter().applies() ? filter_text(m_session.filter()) : std::string();
+        workspace.update_tile(tile);
+    }
+    if (const WorkbenchTile* averages = workspace.tile("averages")) {
+        WorkbenchTile tile = *averages;
+        const BrowseView& view = m_session.view();
+        const auto type = std::ranges::find(kEvokedTypes, view.evoked_type);
+        tile.view_kind = type != kEvokedTypes.end() ? static_cast<int>(type - kEvokedTypes.begin()) : 0;
+        tile.client = view.evoked_layout == "topography" ? static_cast<RenderSurfaceClient*>(m_topographyView.get()) : m_evokedView.get();
+        QuickControl layout = control_of("layout", QuickControl::Kind::Choice, "Layout", "Butterfly plot or the sensor layout");
+        layout.options = {"Butterfly", "Topography"};
+        layout.selected = view.evoked_layout == "topography" ? 1 : 0;
+        tile.quick_controls = {layout};
+        tile.menu.clear();
+        for (const BrowseAverage& average : m_session.averages()) {
+            const bool current = average.name == view.evoked_condition || (view.evoked_condition.empty() && &average == &m_session.averages().front());
+            MenuItemDescription item;
+            item.id = "condition." + average.name;
+            item.label = average.name;
+            item.checkable = true;
+            item.checked = current;
+            tile.menu.push_back(std::move(item));
+        }
+        tile.badge.clear();
+        tile.short_badge.clear();
+        if (!m_session.averages().empty()) {
+            const auto chosen = std::ranges::find(m_session.averages(), view.evoked_condition, &BrowseAverage::name);
+            const BrowseAverage& average = chosen != m_session.averages().end() ? *chosen : m_session.averages().front();
+            tile.badge = view.evoked_layout == "topography" ? std::format("{} conditions", m_session.averages().size())
+                                                            : std::format("{} \xC2\xB7 N {}", average.name, average.evoked.nave);
+            tile.short_badge = view.evoked_layout == "topography" ? std::format("{} cond.", m_session.averages().size()) : std::format("N {}", average.evoked.nave);
+        }
+        workspace.update_tile(tile);
+    }
+    if (const WorkbenchTile* covariance = workspace.tile("covariance")) {
+        WorkbenchTile tile = *covariance;
+        const std::optional<BrowseCovariance>& cov = m_session.covariance();
+        tile.badge = cov ? std::format("{} \xC2\xB7 {} channels", cov->source == "raw" ? "raw data" : "epochs", cov->covariance.names.size()) : std::string();
+        workspace.update_tile(tile);
+    }
+    if (const WorkbenchTile* events = workspace.tile("events")) {
+        WorkbenchTile tile = *events;
+        tile.badge = std::format("{} events \xC2\xB7 {} annotations", m_session.events().rows(), m_session.annotations().size());
+        tile.short_badge = std::format("{}", m_session.events().rows());
+        workspace.update_tile(tile);
+    }
+    if (const WorkbenchTile* filter = workspace.tile("filter")) {
+        WorkbenchTile tile = *filter;
+        tile.badge = filter_text(m_session.filter());
+        tile.status = m_session.filter().applies() ? StatusSeverity::Positive : StatusSeverity::Neutral;
+        tile.status_text = m_session.filter().applies() ? std::string("On") : std::string();
+        workspace.update_tile(tile);
+    }
+}
+
+//=============================================================================================================
+
+void BrowseWindow::update_identity()
+{
+    if (!m_session.is_open()) {
+        m_frame.shell().set_identity("MNE Browse", "", "");
+        return;
+    }
+    const Info& info = m_session.info();
+    m_frame.shell().set_identity("MNE Browse", utf8_from_path(m_session.file().filename()),
+                                 std::format("{} channels \xC2\xB7 {:.1f} Hz \xC2\xB7 {}", info.nchan, m_session.sfreq(), duration_text(m_session.samples() / m_session.sfreq())));
+}
+
+//=============================================================================================================
+
+void BrowseWindow::update_steps()
+{
+    std::vector<WorkflowStep> steps;
+    const bool open = m_session.is_open();
+    for (const BrowseStep& step : browse_steps()) {
+        WorkflowStep shown;
+        shown.id = step.id;
+        shown.label = step.label;
+        bool done = false;
+        if (step.id == "data") {
+            done = open;
+        } else if (step.id == "channels") {
+            done = open && !m_session.bads().empty();
+        } else if (step.id == "filter") {
+            done = open && m_session.filter().applies();
+        } else if (step.id == "events") {
+            done = open && m_session.events().rows() > 0;
+        } else if (step.id == "ssp") {
+            done = open && std::ranges::any_of(m_session.projectors(), [](const Projection& p) { return p.active; });
+        } else if (step.id == "average") {
+            done = open && !m_session.averages().empty();
+        } else if (step.id == "covariance") {
+            done = open && m_session.covariance().has_value();
+        }
+        if (step.id == m_commands.step()) {
+            shown.state = WorkflowStep::State::Current;
+        } else if (done) {
+            shown.state = WorkflowStep::State::Done;
+        } else {
+            shown.state = WorkflowStep::State::Upcoming;
+        }
+        steps.push_back(std::move(shown));
+    }
+    m_frame.shell().set_steps(std::move(steps));
+}
+
+//=============================================================================================================
+
+void BrowseWindow::update_welcome()
+{
+    if (m_session.is_open()) {
+        m_frame.shell().set_welcome(std::nullopt);
+        return;
+    }
+    WelcomeContent welcome;
+    welcome.title = "Welcome to MNE Browse";
+    welcome.subtitle = "Raw MEG and EEG as in MNE-C's mne_browse_raw: bad channels, filtering, events, SSP, averaging and the noise covariance - "
+                       "each computed as MNE-Python computes it.";
+    const auto card = [](std::string id, std::string title, std::string description, Icon icon, bool primary, std::string action) {
+        PresetCard c;
+        c.id = std::move(id);
+        c.title = std::move(title);
+        c.description = std::move(description);
+        c.icon = icon;
+        c.primary = primary;
+        c.action_label = std::move(action);
+        return c;
+    };
+    welcome.presets = {card("sample", "Open the MNE sample data", "sample_audvis_raw.fif: 306 MEG and 60 EEG channels, auditory and visual stimuli, events 1 to 4.",
+                            Icon::Sparkle, true, "Open sample data"),
+                       card("file", "Open raw data", "FIFF, EDF, BDF or BrainVision - read into memory, its events found on the stimulus channel.", Icon::Folder, false,
+                            "Open file"),
+                       card("session", "Open a session", "A session of MNE Browse: its file, bad channels, filter, events, annotations and projectors.", Icon::Bookmark,
+                            false, "Open session")};
+    m_recent.clear();
+    for (const std::filesystem::path& file : m_application.session().recent_files()) {
+        if (m_recent.size() >= 4) {
+            break;
+        }
+        RecentSetup recent;
+        recent.id = std::to_string(m_recent.size());
+        recent.title = utf8_from_path(file.stem());
+        recent.subtitle = utf8_from_path(file.parent_path());
+        recent.tags = {"Session"};
+        recent.icon = Icon::Bookmark;
+        m_recent.push_back(utf8_from_path(file));
+        welcome.recent.push_back(std::move(recent));
+    }
+    welcome.footer = "Every action is also a command: press Ctrl+K for the palette";
+    m_frame.shell().set_welcome(std::move(welcome));
+}
+
+//=============================================================================================================
+
+void BrowseWindow::update_status()
+{
+    std::vector<StatusItem> items;
+    if (m_session.is_open()) {
+        const BrowseView& view = m_session.view();
+        items.push_back(status_of("file", utf8_from_path(m_session.file().filename()), Icon::Folder, utf8_from_path(m_session.file())));
+        StatusItem window = status_of("window", std::format("{:.2f}\xE2\x80\x93{:.2f} s of {:.1f} s", view.start, view.start + view.duration, m_session.samples() / m_session.sfreq()), Icon::Clock);
+        window.mono = true;
+        items.push_back(std::move(window));
+        StatusItem filter = status_of("filter", std::format("Filter {}", filter_text(m_session.filter())), Icon::Filter, "MNE-Python's FIR filter (firwin, Hamming, zero phase)");
+        filter.severity = m_session.filter().applies() ? StatusSeverity::Positive : StatusSeverity::Neutral;
+        items.push_back(std::move(filter));
+        const auto on = std::ranges::count_if(m_session.projectors(), [](const Projection& p) { return p.active; });
+        items.push_back(status_of("ssp", std::format("SSP {}/{}", on, m_session.projectors().size()), Icon::Layers));
+        StatusItem bads = status_of("bads", std::format("{} bad", m_session.bads().size()), Icon::AlertTriangle);
+        bads.severity = m_session.bads().empty() ? StatusSeverity::Neutral : StatusSeverity::Warning;
+        items.push_back(std::move(bads));
+    } else {
+        items.push_back(status_of("file", "No recording", Icon::Folder));
+    }
+    StatusItem theme = status_of("theme", m_theme.name, m_theme.is_dark ? Icon::Moon : Icon::Sun, "Switch theme");
+    theme.right = true;
+    items.push_back(std::move(theme));
+    StatusItem version = status_of("version", "MNE Browse " + m_application.description().version, std::nullopt);
+    version.right = true;
+    items.push_back(std::move(version));
+    m_frame.shell().set_status(std::move(items));
+}
+
+//=============================================================================================================
+
+void BrowseWindow::update_health()
+{
+    std::vector<HealthIndicator> health;
+    if (m_session.is_open()) {
+        health.push_back(HealthIndicator{"bads", "Bad", std::to_string(m_session.bads().size()), m_session.bads().empty() ? StatusSeverity::Positive : StatusSeverity::Warning,
+                                         "Bad channels; a click on a channel name marks one"});
+        health.push_back(HealthIndicator{"filter", "Filter", filter_text(m_session.filter()), m_session.filter().applies() ? StatusSeverity::Info : StatusSeverity::Neutral,
+                                         "High-pass, low-pass and notch"});
+        const auto on = std::ranges::count_if(m_session.projectors(), [](const Projection& p) { return p.active; });
+        health.push_back(HealthIndicator{"ssp", "SSP", std::format("{}/{}", on, m_session.projectors().size()), on > 0 ? StatusSeverity::Info : StatusSeverity::Neutral,
+                                         "Projectors on"});
+        health.push_back(HealthIndicator{"events", "Events", std::to_string(m_session.events().rows()), StatusSeverity::Neutral, "Events of the stimulus channel and by hand"});
+    }
+    m_frame.shell().set_health(std::move(health));
+}
+
+//=============================================================================================================
+
+void BrowseWindow::update_event_strip()
+{
+    if (!m_session.is_open()) {
+        m_frame.shell().set_event_strip(EventStripContent{.start = 0.0, .end = 1.0, .now = 0.0, .keys = {}, .markers = {}, .summary = {}});
+        return;
+    }
+    EventStripContent strip;
+    const double length = m_session.samples() / m_session.sfreq();
+    strip.start = 0.0;
+    strip.end = length;
+    strip.now = std::min(length, m_session.view().start + m_session.view().duration);
+    std::set<int> ids;
+    const Eigen::MatrixXi& events = m_session.events();
+    for (Eigen::Index i = 0; i < events.rows(); ++i) {
+        ids.insert(events(i, 2));
+        strip.markers.push_back(TimelineMarker{(events(i, 0) - m_session.first_sample()) / m_session.sfreq(), std::to_string(events(i, 2)), browse_event_color(events(i, 2), m_theme), false});
+    }
+    for (const Annotation& annotation : m_session.annotations()) {
+        strip.markers.push_back(TimelineMarker{annotation.onset, annotation.description, m_theme.negative, true, annotation.duration});
+    }
+    for (const int id : ids) {
+        const auto name = sample_conditions().find(id);
+        const bool sample = utf8_from_path(m_session.file().filename()).starts_with("sample_audvis");
+        strip.keys.push_back(MarkerKey{std::to_string(id), sample && name != sample_conditions().end() ? name->second : std::format("Event {}", id), browse_event_color(id, m_theme)});
+    }
+    strip.summary = std::format("{} events \xC2\xB7 {} annotations", events.rows(), m_session.annotations().size());
+    m_frame.shell().set_event_strip(std::move(strip));
+}
+
+//=============================================================================================================
+
+void BrowseWindow::update_inspector()
+{
+    if (!m_session.is_open()) {
+        m_frame.shell().set_inspector({}, {}, false);
+        return;
+    }
+    std::map<std::string, bool> expanded;
+    for (const InspectorSection& section : m_frame.shell().inspector_sections()) {
+        expanded[section.id] = section.expanded;
+    }
+    const auto keep = [&](InspectorSection& section, bool fallback) {
+        const auto found = expanded.find(section.id);
+        section.expanded = found != expanded.end() ? found->second : fallback;
+    };
+    std::vector<InspectorSection> sections;
+    const Info& info = m_session.info();
+
+    InspectorSection recording;
+    recording.id = "recording";
+    recording.title = "Recording";
+    recording.chip = utf8_from_path(m_session.file().extension());
+    recording.chip_severity = StatusSeverity::Info;
+    std::map<std::string, int> types;
+    for (int k = 0; k < info.nchan; ++k) {
+        try {
+            ++types[info.channel_type(k)];
+        } catch (const std::invalid_argument&) {
+            ++types["misc"];
+        }
+    }
+    std::string channels;
+    for (const auto& [type, count] : types) {
+        channels += (channels.empty() ? "" : " \xC2\xB7 ") + std::format("{} {}", count, type);
+    }
+    recording.rows.push_back(InspectorRow{"Channels", channels, StatusSeverity::Neutral, false, -1.0});
+    recording.rows.push_back(InspectorRow{"Sampling rate", std::format("{:.3f} Hz", m_session.sfreq()), StatusSeverity::Neutral, true, -1.0});
+    recording.rows.push_back(InspectorRow{"Duration", duration_text(m_session.samples() / m_session.sfreq()), StatusSeverity::Neutral, true, -1.0});
+    recording.rows.push_back(InspectorRow{"Samples", std::format("{} \xE2\x80\x93 {}", m_session.first_sample(), m_session.last_sample()), StatusSeverity::Neutral, true, -1.0});
+    recording.rows.push_back(InspectorRow{"Recorded band", std::format("{:g} \xE2\x80\x93 {:g} Hz", info.highpass, info.lowpass), StatusSeverity::Neutral, true, -1.0});
+    recording.rows.push_back(InspectorRow{"Stimulus channel", m_session.default_stim_channel().empty() ? std::string("none") : m_session.default_stim_channel(),
+                                          StatusSeverity::Neutral, false, -1.0});
+    keep(recording, true);
+    sections.push_back(std::move(recording));
+
+    InspectorSection bads;
+    bads.id = "bads";
+    bads.title = "Bad channels";
+    bads.chip = std::to_string(m_session.bads().size());
+    bads.chip_severity = m_session.bads().empty() ? StatusSeverity::Positive : StatusSeverity::Warning;
+    for (const std::string& bad : m_session.bads()) {
+        const int k = info.channelIndex(bad);
+        std::string type = "misc";
+        try {
+            type = k >= 0 ? info.channel_type(k) : type;
+        } catch (const std::invalid_argument&) {
+        }
+        bads.rows.push_back(InspectorRow{bad, type, StatusSeverity::Warning, false, -1.0});
+    }
+    if (m_session.bads().empty()) {
+        bads.rows.push_back(InspectorRow{"None", "a click on a channel name marks one", StatusSeverity::Neutral, false, -1.0});
+    }
+    keep(bads, true);
+    sections.push_back(std::move(bads));
+
+    InspectorSection filter;
+    filter.id = "filter";
+    filter.title = "Filter";
+    filter.chip = m_session.filter().applies() ? "On" : "Off";
+    filter.chip_severity = m_session.filter().applies() ? StatusSeverity::Positive : StatusSeverity::Neutral;
+    const BrowseFilter& current = m_session.filter();
+    filter.rows.push_back(InspectorRow{"High-pass", current.highpass > 0.0 ? std::format("{:g} Hz", current.highpass) : std::string("none"), StatusSeverity::Neutral, true, -1.0});
+    filter.rows.push_back(InspectorRow{"Low-pass", current.lowpass > 0.0 ? std::format("{:g} Hz", current.lowpass) : std::string("none"), StatusSeverity::Neutral, true, -1.0});
+    std::string notch;
+    for (const double f : current.notch) {
+        notch += (notch.empty() ? "" : ", ") + std::format("{:g}", f);
+    }
+    filter.rows.push_back(InspectorRow{"Notch", notch.empty() ? std::string("none") : notch + " Hz", StatusSeverity::Neutral, true, -1.0});
+    if (!current.empty()) {
+        filter.rows.push_back(InspectorRow{"Kernel", std::format("{} taps", browse_filter_kernel(m_session.sfreq(), current).size()), StatusSeverity::Neutral, true, -1.0});
+    }
+    keep(filter, true);
+    sections.push_back(std::move(filter));
+
+    build_projector_form();
+    InspectorSection projectors;
+    projectors.id = "projectors";
+    projectors.title = "Projectors";
+    const auto on = std::ranges::count_if(m_session.projectors(), [](const Projection& p) { return p.active; });
+    projectors.chip = std::format("{}/{}", on, m_session.projectors().size());
+    projectors.chip_severity = on > 0 ? StatusSeverity::Info : StatusSeverity::Neutral;
+    projectors.client = m_projectorView.get();
+    projectors.client_height = std::max<double>(1, static_cast<double>(m_session.projectors().size())) * 36.0 + 12.0;
+    keep(projectors, true);
+    sections.push_back(std::move(projectors));
+
+    InspectorSection events;
+    events.id = "events";
+    events.title = "Events";
+    events.chip = std::to_string(m_session.events().rows());
+    std::map<int, int> byId;
+    for (Eigen::Index i = 0; i < m_session.events().rows(); ++i) {
+        ++byId[m_session.events()(i, 2)];
+    }
+    const bool sample = utf8_from_path(m_session.file().filename()).starts_with("sample_audvis");
+    for (const auto& [id, count] : byId) {
+        const auto name = sample_conditions().find(id);
+        events.rows.push_back(InspectorRow{std::format("Id {}{}", id, sample && name != sample_conditions().end() ? " \xC2\xB7 " + name->second : std::string()), std::to_string(count),
+                                           StatusSeverity::Neutral, true, -1.0});
+    }
+    if (!m_session.annotations().empty()) {
+        events.rows.push_back(InspectorRow{"Annotations", std::to_string(m_session.annotations().size()), StatusSeverity::Info, true, -1.0});
+    }
+    keep(events, false);
+    sections.push_back(std::move(events));
+
+    if (!m_session.averages().empty()) {
+        InspectorSection averages;
+        averages.id = "averages";
+        averages.title = "Averages";
+        averages.chip = std::to_string(m_session.averages().size());
+        averages.chip_severity = StatusSeverity::Positive;
+        for (const BrowseAverage& average : m_session.averages()) {
+            const double level = average.events > 0 ? static_cast<double>(average.evoked.nave) / average.events : -1.0;
+            averages.rows.push_back(InspectorRow{average.name, std::format("N {} of {}", average.evoked.nave, average.events), StatusSeverity::Neutral, true, level});
+        }
+        const BrowseEpochParameters& parameters = m_session.epoch_parameters();
+        averages.rows.push_back(InspectorRow{"Epochs", std::format("{:g} to {:g} s", parameters.tmin, parameters.tmax), StatusSeverity::Neutral, true, -1.0});
+        keep(averages, true);
+        sections.push_back(std::move(averages));
+    }
+
+    if (const std::optional<BrowseCovariance>& covariance = m_session.covariance()) {
+        InspectorSection cov;
+        cov.id = "covariance";
+        cov.title = "Noise covariance";
+        cov.chip = covariance->source;
+        cov.chip_severity = StatusSeverity::Positive;
+        cov.rows.push_back(InspectorRow{"Channels", std::to_string(covariance->covariance.names.size()), StatusSeverity::Neutral, true, -1.0});
+        cov.rows.push_back(InspectorRow{"Degrees of freedom", std::to_string(covariance->covariance.nfree), StatusSeverity::Neutral, true, -1.0});
+        cov.rows.push_back(InspectorRow{covariance->source == "raw" ? "Segments" : "Epochs", std::to_string(covariance->segments), StatusSeverity::Neutral, true, -1.0});
+        keep(cov, true);
+        sections.push_back(std::move(cov));
+    }
+    m_frame.shell().set_inspector("Recording", std::move(sections), true);
+}
+
+//=============================================================================================================
+
+void BrowseWindow::build_projector_form()
+{
+    auto form = std::make_unique<SettingsForm>();
+    int index = 0;
+    for (const Projection& proj : m_session.projectors()) {
+        form->add_bool(std::format("proj.{}", index), proj.desc, proj.active);
+        ++index;
+    }
+    if (m_session.projectors().empty()) {
+        form->add_info("none", "No projectors", "Compute them in the SSP step");
+    }
+    form->add_listener([this](const std::string& key, const std::optional<SettingValue>& value) {
+        if (m_applyingForm || !value || !key.starts_with("proj.")) {
+            return;
+        }
+        if (const bool* on = std::get_if<bool>(&*value)) {
+            const int projector = std::atoi(key.substr(5).c_str());
+            m_application.post([this, projector, on = *on]() { run("browse.proj.toggle", JSONObject{{"index", projector}, {"on", on}}); });
+        }
+    });
+    auto view = std::make_unique<FormView>(*form, panel_theme(m_theme));
+    view->set_text_metrics(&m_frame.text_metrics());
+    // The old view may still be shown until the inspector takes the new one
+    std::swap(m_projectorForm, form);
+    std::swap(m_projectorView, view);
+    m_frame.shell().set_inspector("Recording", m_frame.shell().inspector_sections(), true);
+}
+
+//=============================================================================================================
+
+void BrowseWindow::build_events_form()
+{
+    auto form = std::make_unique<SettingsForm>();
+    form->add_action("events.find", "Find events on the stimulus channel", "Events");
+    add_secondary(*form, "events.save", "Save events\xE2\x80\xA6", "Events");
+    const Eigen::MatrixXi& events = m_session.events();
+    const bool sample = utf8_from_path(m_session.file().filename()).starts_with("sample_audvis");
+    const Eigen::Index shown = std::min<Eigen::Index>(events.rows(), 200);
+    for (Eigen::Index i = 0; i < shown; ++i) {
+        const auto name = sample_conditions().find(events(i, 2));
+        add_secondary(*form, std::format("event.{}", i),
+                      std::format("{:9.3f} s   id {}{}", (events(i, 0) - m_session.first_sample()) / m_session.sfreq(), events(i, 2),
+                                  sample && name != sample_conditions().end() ? "  " + name->second : std::string()),
+                      std::format("Event list ({} of {})", shown, events.rows()));
+    }
+    int index = 0;
+    for (const Annotation& annotation : m_session.annotations()) {
+        add_secondary(*form, std::format("annotation.{}", index++), std::format("{:9.3f} s   {:.2f} s   {}", annotation.onset, annotation.duration, annotation.description),
+                      "Annotations");
+    }
+    form->add_listener([this](const std::string& key, const std::optional<SettingValue>&) {
+        m_application.post([this, key]() {
+            if (key == "events.find") {
+                run("browse.events.find");
+            } else if (key == "events.save") {
+                m_frame.trigger("browse.events.save");
+            } else if (key.starts_with("event.")) {
+                run("browse.events.jump", JSONObject{{"index", std::atoi(key.substr(6).c_str())}});
+            } else if (key.starts_with("annotation.")) {
+                const auto annotationIndex = static_cast<std::size_t>(std::atoi(key.substr(11).c_str()));
+                if (annotationIndex < m_session.annotations().size()) {
+                    const Annotation& annotation = m_session.annotations()[annotationIndex];
+                    run("browse.view", JSONObject{{"start", std::max(0.0, annotation.onset - 1.0)}, {"duration", m_session.view().duration}});
+                }
+            }
+        });
+    });
+    auto view = std::make_unique<FormView>(*form, panel_theme(m_theme));
+    view->set_text_metrics(&m_frame.text_metrics());
+    std::swap(m_eventsForm, form);
+    std::swap(m_eventsView, view);
+    if (const WorkbenchTile* tile = m_frame.workspace().tile("events")) {
+        WorkbenchTile updated = *tile;
+        updated.client = m_eventsView.get();
+        m_frame.workspace().update_tile(updated);
+    }
+}
+
+//=============================================================================================================
+
+std::vector<RailEntry> BrowseWindow::rail_entries() const
+{
+    return {RailEntry{"recording", Icon::Folder, "Recording", 0, false},
+            RailEntry{"selections", Icon::Layers, "Channels", static_cast<int>(std::min<std::size_t>(m_session.bads().size(), 99)), false},
+            RailEntry{"events", Icon::Flag, "Events", 0, false},
+            RailEntry{"projectors", Icon::Magnet, "SSP", 0, false},
+            RailEntry{"help", Icon::Help, "Help", 0, true}};
+}
+
+//=============================================================================================================
+
+std::unique_ptr<SettingsForm> BrowseWindow::side_form(const std::string& id, std::string& title)
+{
+    auto form = std::make_unique<SettingsForm>();
+    const std::string step = id == "step" ? m_commands.step() : std::string();
+    const auto control = [&form](const std::string& key, const std::string& label, double value, double minimum, double maximum, double stepSize, int decimals,
+                                 const std::string& unit, const std::string& group, const std::string& description) {
+        ControlDescription c;
+        c.id = key;
+        c.kind = ControlDescription::Kind::Double;
+        c.label = label;
+        c.group = group;
+        c.description = description;
+        c.value = value;
+        c.minimum = minimum;
+        c.maximum = maximum;
+        c.step = stepSize;
+        c.decimals = decimals;
+        c.unit = unit;
+        add_controls(*form, std::span<const ControlDescription>(&c, 1));
+    };
+    if (id == "recording" || step == "data") {
+        title = step.empty() ? "Recording" : "Data";
+        if (m_session.is_open()) {
+            const Info& info = m_session.info();
+            form->add_info("file", "File", utf8_from_path(m_session.file().filename()), "Recording");
+            form->add_info("channels", "Channels", std::to_string(info.nchan), "Recording");
+            form->add_info("sfreq", "Sampling rate", std::format("{:.3f} Hz", m_session.sfreq()), "Recording");
+            form->add_info("duration", "Duration", duration_text(m_session.samples() / m_session.sfreq()), "Recording");
+            form->add_info("layout", "Layout", m_session.layout_name().empty() ? std::string("none") : m_session.layout_name(), "Recording");
+        }
+        form->add_action("open", "Open raw data\xE2\x80\xA6", "Files");
+        add_secondary(*form, "sample", "Open the MNE sample data", "Files");
+        add_secondary(*form, "save.raw", "Save raw data\xE2\x80\xA6", "Files");
+        add_secondary(*form, "close", "Close", "Files");
+    } else if (id == "selections" || step == "channels") {
+        title = step.empty() ? "Channels" : "Channels and bad channels";
+        form->add_info("hint", "Bad channels", "A click on a channel name marks it bad or good; bad channels are left out of projectors, rejection and covariance.",
+                       "Bad channels");
+        for (const std::string& bad : m_session.bads()) {
+            add_secondary(*form, "good." + bad, std::format("{}  \xE2\x80\x94 mark good", bad), "Bad channels");
+        }
+        add_secondary(*form, "bads.save", "Save bad channels\xE2\x80\xA6", "Bad channels");
+        add_secondary(*form, "bads.load", "Load bad channels\xE2\x80\xA6", "Bad channels");
+        add_secondary(*form, "bads.apply", "Apply bad channels to the file", "Bad channels");
+        for (const auto& [name, channels] : m_session.selections()) {
+            add_secondary(*form, "selection." + name, std::format("{}{}  ({})", name == m_session.view().selection ? "\xE2\x96\xB8 " : "", name, channels.size()), "Selections");
+        }
+    } else if (id == "events" || step == "events") {
+        title = "Events and annotations";
+        form->add_action("events.find", "Find events on " + (m_session.default_stim_channel().empty() ? std::string("the stimulus channel") : m_session.default_stim_channel()), "Events");
+        add_secondary(*form, "events.next", "Next event", "Events");
+        add_secondary(*form, "events.previous", "Previous event", "Events");
+        add_secondary(*form, "events.add", "Add an event\xE2\x80\xA6", "Events");
+        add_secondary(*form, "events.load", "Load events\xE2\x80\xA6", "Files");
+        add_secondary(*form, "events.save", "Save events\xE2\x80\xA6", "Files");
+        add_secondary(*form, "annotations.save", "Save annotations\xE2\x80\xA6", "Files");
+        form->add_info("hint", "Annotations", "A drag with the right button on the traces annotates a span; 'BAD' spans are left out of averages and covariances.",
+                       "Annotations");
+    } else if (id == "projectors" || step == "ssp") {
+        title = "Signal-space projection";
+        int index = 0;
+        for (const Projection& proj : m_session.projectors()) {
+            form->add_bool(std::format("proj.{}", index++), proj.desc, proj.active, "Projectors");
+        }
+        form->add_action("proj.compute", "Compute projectors from the data\xE2\x80\xA6", "Compute");
+        add_secondary(*form, "proj.eeg", "Add the average EEG reference", "Compute");
+        add_secondary(*form, "proj.load", "Load projectors\xE2\x80\xA6", "Files");
+        add_secondary(*form, "proj.save", "Save projectors\xE2\x80\xA6", "Files");
+    } else if (step == "filter") {
+        title = "Filter";
+        const BrowseFilter& filter = m_session.filter();
+        const double nyquist = m_session.is_open() ? m_session.sfreq() / 2.0 : 500.0;
+        control("filter.highpass", "High-pass", filter.highpass, 0.0, nyquist - 1.0, 0.1, 2, "Hz", "Band", "High-pass edge; 0 for none.");
+        control("filter.lowpass", "Low-pass", filter.lowpass, 0.0, nyquist - 1.0, 1.0, 1, "Hz", "Band", "Low-pass edge; 0 for none.");
+        std::string notch;
+        for (const double f : filter.notch) {
+            notch += (notch.empty() ? "" : ", ") + std::format("{:g}", f);
+        }
+        form->add_text("filter.notch", "Notch (Hz)", notch, "Notch");
+        form->add_bool("filter.active", "Filter on", filter.active, "Band");
+        form->add_info("design", "Design", "MNE-Python's FIR defaults: firwin, Hamming window, zero phase, automatic transition bands and length.", "Band");
+    } else if (step == "average") {
+        title = "Averaging";
+        const BrowseEpochParameters& parameters = m_session.epoch_parameters();
+        control("average.tmin", "Epoch start", parameters.tmin, -5.0, 0.0, 0.01, 3, "s", "Epochs", "Start relative to the event.");
+        control("average.tmax", "Epoch end", parameters.tmax, 0.0, 10.0, 0.01, 3, "s", "Epochs", "End relative to the event.");
+        form->add_bool("average.baseline", "Baseline to 0 s", parameters.baseline, "Epochs");
+        const auto limit = [&](const std::string& type) {
+            const auto found = parameters.reject.find(type);
+            return found != parameters.reject.end() ? found->second / browse_display_unit(type) : 0.0;
+        };
+        control("average.reject_grad", "Gradiometers", limit("grad"), 0.0, 100000.0, 100.0, 0, "fT/cm", "Rejection", "Peak to peak; 0 for none.");
+        control("average.reject_mag", "Magnetometers", limit("mag"), 0.0, 100000.0, 100.0, 0, "fT", "Rejection", "Peak to peak; 0 for none.");
+        control("average.reject_eeg", "EEG", limit("eeg"), 0.0, 10000.0, 10.0, 0, "\xC2\xB5V", "Rejection", "Peak to peak; 0 for none.");
+        control("average.reject_eog", "EOG", limit("eog"), 0.0, 10000.0, 10.0, 0, "\xC2\xB5V", "Rejection", "Peak to peak; 0 for none.");
+        form->add_action("average.run", "Average every event id", "Average");
+        add_secondary(*form, "average.save", "Save averages\xE2\x80\xA6", "Average");
+    } else if (step == "covariance") {
+        title = "Noise covariance";
+        form->add_action("covariance.raw", "From the raw data (0.2 s segments)", "Compute");
+        add_secondary(*form, "covariance.epochs", "From the epochs before the stimulus", "Compute");
+        add_secondary(*form, "covariance.save", "Save covariance\xE2\x80\xA6", "Files");
+        form->add_info("hint", "Method", "Empirical, as mne.compute_raw_covariance and mne.compute_covariance(tmax=0); the bad channels are left out.", "Compute");
+    } else if (step == "save") {
+        title = "Save";
+        add_secondary(*form, "bads.save", "Bad channels\xE2\x80\xA6", "Files");
+        add_secondary(*form, "events.save", "Events\xE2\x80\xA6", "Files");
+        add_secondary(*form, "annotations.save", "Annotations\xE2\x80\xA6", "Files");
+        add_secondary(*form, "proj.save", "Projectors\xE2\x80\xA6", "Files");
+        add_secondary(*form, "average.save", "Averages\xE2\x80\xA6", "Files");
+        add_secondary(*form, "covariance.save", "Noise covariance\xE2\x80\xA6", "Files");
+        form->add_action("save.raw", "Raw data, filtered\xE2\x80\xA6", "Files");
+        add_secondary(*form, "session.save", "Session\xE2\x80\xA6", "Files");
+    } else if (id == "help") {
+        title = "About MNE Browse";
+        form->add_info("version", "Version", m_application.description().version);
+        form->add_info("what", "MNE Browse",
+                       "Raw data as MNE-C's mne_browse_raw on the shared application frame of MNE-CPP: every action is a command (Ctrl+K), reachable over the "
+                       "control channel and by agents through mne_mcp.");
+        form->add_info("science", "Results", "Filters, events, projectors, averages and covariances are computed as MNE-Python computes them.");
+        form->add_info("license", "License", "BSD-3-Clause \xC2\xB7 MNE-CPP Authors");
+    } else {
+        return nullptr;
+    }
+    form->add_listener([this](const std::string& key, const std::optional<SettingValue>& value) {
+        if (m_applyingForm) {
+            return;
+        }
+        // Run after the form's own handling: a command may rebuild the side panel
+        m_application.post([this, key, value]() {
+            const auto number = [&]() {
+                return value ? (std::get_if<double>(&*value) ? *std::get_if<double>(&*value) : (std::get_if<int>(&*value) ? *std::get_if<int>(&*value) : 0.0)) : 0.0;
+            };
+            if (key == "open") {
+                m_frame.trigger("browse.open");
+            } else if (key == "sample") {
+                run("browse.sample.open");
+            } else if (key == "close") {
+                run("browse.close");
+            } else if (key == "save.raw") {
+                m_frame.trigger("browse.raw.save");
+            } else if (key == "session.save") {
+                m_frame.trigger("app.save");
+            } else if (key.starts_with("good.")) {
+                run("browse.bads.set", JSONObject{{"channel", key.substr(5)}, {"bad", false}});
+            } else if (key == "bads.save" || key == "bads.load" || key == "events.load" || key == "events.save" || key == "annotations.save" || key == "proj.load" ||
+                       key == "proj.save" || key == "average.save" || key == "covariance.save" || key == "events.add" || key == "proj.compute") {
+                m_frame.trigger("browse." + key);
+            } else if (key == "bads.apply") {
+                run("browse.bads.apply");
+            } else if (key.starts_with("selection.")) {
+                run("browse.selection", JSONObject{{"name", key.substr(10)}});
+            } else if (key == "events.find") {
+                run("browse.events.find");
+            } else if (key == "events.next" || key == "events.previous") {
+                run("browse.events.jump", JSONObject{{"direction", key == "events.next" ? "next" : "previous"}});
+            } else if (key.starts_with("proj.") && value && std::get_if<bool>(&*value)) {
+                run("browse.proj.toggle", JSONObject{{"index", std::atoi(key.substr(5).c_str())}, {"on", *std::get_if<bool>(&*value)}});
+            } else if (key == "proj.eeg") {
+                run("browse.proj.eeg_reference");
+            } else if (key == "filter.highpass") {
+                run("browse.filter", JSONObject{{"highpass", number()}});
+            } else if (key == "filter.lowpass") {
+                run("browse.filter", JSONObject{{"lowpass", number()}});
+            } else if (key == "filter.notch" && value && std::get_if<std::string>(&*value)) {
+                JSONArray notch;
+                for (const double f : numbers_of(*std::get_if<std::string>(&*value))) {
+                    notch.append(f);
+                }
+                run("browse.filter", JSONObject{{"notch", notch}});
+            } else if (key == "filter.active" && value && std::get_if<bool>(&*value)) {
+                run("browse.filter", JSONObject{{"active", *std::get_if<bool>(&*value)}});
+            } else if (key.starts_with("average.") && key != "average.run" && key != "average.save") {
+                const BrowseEpochParameters& now = m_session.epoch_parameters();
+                JSONObject params{{"tmin", now.tmin}, {"tmax", now.tmax}, {"baseline", now.baseline}, {"proj", now.proj}};
+                for (const auto& [type, limit] : now.reject) {
+                    params.insert("reject_" + type, limit / browse_display_unit(type));
+                }
+                if (now.baseline_max) {
+                    params.insert("baseline_max", *now.baseline_max);
+                }
+                const std::string name = key.substr(8);
+                if (name == "baseline" && value && std::get_if<bool>(&*value)) {
+                    params["baseline"] = JSONValue(*std::get_if<bool>(&*value));
+                } else {
+                    params[name] = JSONValue(number());
+                }
+                run("browse.average.parameters", params);
+            } else if (key == "average.run") {
+                JSONArray conditions;
+                std::set<int> ids;
+                for (Eigen::Index i = 0; i < m_session.events().rows(); ++i) {
+                    ids.insert(m_session.events()(i, 2));
+                }
+                const bool sample = utf8_from_path(m_session.file().filename()).starts_with("sample_audvis");
+                for (const int eventId : ids) {
+                    const auto name = sample_conditions().find(eventId);
+                    if (sample && name == sample_conditions().end()) {
+                        continue;
+                    }
+                    conditions.append(JSONObject{{"name", sample ? name->second : std::to_string(eventId)}, {"id", eventId}});
+                }
+                run("browse.average", JSONObject{{"conditions", conditions}});
+            } else if (key == "covariance.raw") {
+                run("browse.covariance.raw");
+            } else if (key == "covariance.epochs") {
+                run("browse.covariance.epochs");
+            }
+        });
+    });
+    return form;
+}
+
+//=============================================================================================================
+
+void BrowseWindow::show_side_panel(const std::string& id, bool toggle)
+{
+    if (toggle && id == m_sidePanel) {
+        m_sidePanel.clear();
+        m_frame.shell().set_side_panel({}, nullptr);
+        m_frame.shell().set_rail(rail_entries(), {});
+        return;
+    }
+    std::string title;
+    std::unique_ptr<SettingsForm> form = side_form(id, title);
+    if (!form) {
+        return;
+    }
+    m_sidePanel = id;
+    auto view = std::make_unique<FormView>(*form, panel_theme(m_theme));
+    view->set_text_metrics(&m_frame.text_metrics());
+    m_frame.shell().set_rail(rail_entries(), id == "step" ? std::string() : id);
+    m_frame.shell().set_side_panel(title, view.get());
+    // The shell shows the new view; the old one may go now
+    std::swap(m_sideForm, form);
+    std::swap(m_sideView, view);
+}
+
+//=============================================================================================================
+
+void BrowseWindow::refresh_side_panel()
+{
+    build_events_form();
+    if (m_sidePanel.empty()) {
+        m_frame.shell().set_rail(rail_entries(), {});
+        return;
+    }
+    show_side_panel(m_sidePanel, false);
+}
+
+//=============================================================================================================
+
+JSONObject BrowseWindow::inspect() const
+{
+    JSONArray tiles;
+    for (const char* id : kTiles) {
+        if (const WorkbenchTile* tile = m_frame.workspace().tile(id)) {
+            tiles.append(JSONObject{{"id", std::string(id)}, {"badge", tile->badge}, {"shown", tile->client != nullptr}});
+        }
+    }
+    const BrowseView& view = m_session.view();
+    const auto [first, last] = m_traces->loaded();
+    return JSONObject{{"open", m_session.is_open()},
+                      {"file", utf8_from_path(m_session.file())},
+                      {"step", m_commands.step()},
+                      {"side_panel", m_sidePanel},
+                      {"tiles", tiles},
+                      {"loaded", JSONArray{first, last}},
+                      {"view", JSONObject{{"start", view.start}, {"duration", view.duration}, {"selection", view.selection}, {"butterfly", view.butterfly}, {"evoked_type", view.evoked_type}, {"evoked_layout", view.evoked_layout}}}};
+}

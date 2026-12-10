@@ -1,0 +1,258 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     browse_views.h
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The views of MNE Browse, drawn by mne_viz in every backend: the raw traces, the averages as butterfly
+ *           plots and in the sensor layout, the filter's frequency response and the noise covariance.
+ */
+
+#ifndef MNE_BROWSE_VIEWS_H
+#define MNE_BROWSE_VIEWS_H
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include <browse_session.h>
+
+#include <mne/base/base.h>
+#include <mne/viz/viz.h>
+
+//=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+//=============================================================================================================
+// DEFINE NAMESPACE mne
+//=============================================================================================================
+
+namespace mne
+{
+
+/** Runs a browse.* command for an action of a view. @since 3.0.0 */
+using BrowseRunner = std::function<void(const std::string& id, const JSONObject& params)>;
+
+//=============================================================================================================
+/**
+ * @return The colour of the events and averages of an event id: the colour-blind safe palette of Okabe and Ito,
+ *         lighter in a dark theme.
+ *
+ * @param[in] id        The event id.
+ * @param[in] theme     The theme.
+ *
+ * @since 3.0.0
+ */
+[[nodiscard]] viz::Color browse_event_color(int id, const viz::Theme& theme);
+
+//=============================================================================================================
+/**
+ * @brief The raw traces of the session in a TraceBrowserClient: the data around the view's time window (filtered
+ * and projected as BrowseSession::segment() gives them), the channels of the view's selection with the theme's
+ * colours and the view's scales, the bad channels, events and annotations. A click on a channel name, a drag of an
+ * annotation and the scrolling run browse.* commands.
+ *
+ * @since 3.0.0
+ */
+class BrowseTraces
+{
+public:
+    //=========================================================================================================
+    /**
+     * @param[in] session   The session; it outlives the traces.
+     * @param[in] run       Runs the commands of the browser's actions.
+     *
+     * @since 3.0.0
+     */
+    BrowseTraces(BrowseSession& session, BrowseRunner run);
+
+    BrowseTraces(const BrowseTraces&) = delete;
+    BrowseTraces& operator=(const BrowseTraces&) = delete;
+
+    /** @return The client the tile shows. @since 3.0.0 */
+    [[nodiscard]] viz::TraceBrowserClient& client() noexcept
+    {
+        return *m_browser;
+    }
+
+    /** @param[in] theme   The window's theme. @since 3.0.0 */
+    void set_theme(const viz::Theme& theme);
+
+    /** @param[in] change  What changed in the session. @since 3.0.0 */
+    void update(BrowseSession::Change change);
+
+    /** @return The first and last absolute sample of the data loaded into the browser. @since 3.0.0 */
+    [[nodiscard]] std::pair<int, int> loaded() const noexcept
+    {
+        return {m_loadedFirst, m_loadedLast};
+    }
+
+private:
+    void reload_channels();
+    void reload_data(bool force);
+    void apply_view();
+    void apply_markers();
+    [[nodiscard]] std::map<int, float> scale_map() const;
+
+    BrowseSession& m_session;
+    BrowseRunner m_run;
+    viz::Theme m_theme;
+    std::unique_ptr<viz::TraceBuffer> m_buffer;
+    std::unique_ptr<viz::TraceBrowserClient> m_browser;
+    int m_loadedFirst = 0;
+    int m_loadedLast = -1;
+    bool m_applying = false;
+};
+
+//=============================================================================================================
+/**
+ * @brief One average of the session for one channel type as a butterfly plot: the channels in the colour of their
+ * type, the global field power in the colour of the condition, the stimulus, the baseline, the time and amplitude
+ * axes and the number of epochs averaged.
+ *
+ * @since 3.0.0
+ */
+class BrowseEvokedFigure : public viz::ButterflyFigure
+{
+public:
+    /** @param[in] session   The session; it outlives the figure. @since 3.0.0 */
+    explicit BrowseEvokedFigure(const BrowseSession& session);
+
+    /** @param[in] theme   The window's theme. @since 3.0.0 */
+    void set_theme(const viz::Theme& theme);
+
+    /** Reads the averages and the view again. @since 3.0.0 */
+    void refresh();
+
+    /** @return The colour of each condition by name. @since 3.0.0 */
+    [[nodiscard]] const std::map<std::string, viz::Color>& condition_colors() const noexcept
+    {
+        return m_colors;
+    }
+
+    void draw(viz::Canvas& canvas, const viz::TextMetrics& metrics, const viz::Font& font) const override;
+
+private:
+    const BrowseSession& m_session;
+    viz::Theme m_theme;
+    std::vector<Eigen::MatrixXd> m_data;
+    std::map<std::string, viz::Color> m_colors;
+    std::vector<std::pair<std::string, int>> m_legend;
+    std::string m_header;
+};
+
+//=============================================================================================================
+/**
+ * @brief The averages of the session in the topographic layout of the sensors (mne_browse_raw's average display):
+ * a small plot of every channel of the view's type at its place in the layout file of the system or of the
+ * electrodes, every condition in its colour.
+ *
+ * @since 3.0.0
+ */
+class BrowseTopographyFigure : public viz::AverageLayoutFigure
+{
+public:
+    /** @param[in] session   The session; it outlives the figure. @since 3.0.0 */
+    explicit BrowseTopographyFigure(const BrowseSession& session);
+
+    /** @param[in] theme   The window's theme. @since 3.0.0 */
+    void set_theme(const viz::Theme& theme);
+
+    /** Reads the averages and the view again. @since 3.0.0 */
+    void refresh(const std::map<std::string, viz::Color>& colors);
+
+    void draw(viz::Canvas& canvas, const viz::TextMetrics& metrics, const viz::Font& font) const override;
+
+private:
+    const BrowseSession& m_session;
+    viz::Theme m_theme;
+    std::vector<Eigen::MatrixXd> m_data;
+    std::vector<std::pair<std::string, viz::Color>> m_legend;
+};
+
+//=============================================================================================================
+/**
+ * @brief The frequency response of the session's filter (magnitude in dB over frequency, its edges marked) with
+ * its design in the title.
+ *
+ * @since 3.0.0
+ */
+class BrowseFilterFigure : public viz::FilterResponseFigure
+{
+public:
+    /** @param[in] session   The session; it outlives the figure. @since 3.0.0 */
+    explicit BrowseFilterFigure(const BrowseSession& session);
+
+    /** @param[in] theme   The window's theme. @since 3.0.0 */
+    void set_theme(const viz::Theme& theme);
+
+    /** Designs the filter of the session again. @since 3.0.0 */
+    void refresh();
+
+    void draw(viz::Canvas& canvas, const viz::TextMetrics& metrics, const viz::Font& font) const override;
+
+private:
+    const BrowseSession& m_session;
+    viz::Theme m_theme;
+    int m_taps = 0;
+};
+
+//=============================================================================================================
+/**
+ * @brief The noise covariance of the session: its matrix by channel type (gradiometers, magnetometers, EEG) as
+ * images normalised to the largest value, with the noise level of each type.
+ *
+ * @since 3.0.0
+ */
+class BrowseCovarianceFigure : public viz::SceneFigure
+{
+public:
+    /** @param[in] session   The session; it outlives the figure. @since 3.0.0 */
+    explicit BrowseCovarianceFigure(const BrowseSession& session);
+
+    /** @param[in] theme   The window's theme. @since 3.0.0 */
+    void set_theme(const viz::Theme& theme);
+
+    /** Reads the covariance again. @since 3.0.0 */
+    void refresh();
+
+    [[nodiscard]] viz::Rect bounds() const override;
+    void draw(viz::Canvas& canvas, const viz::TextMetrics& metrics, const viz::Font& font) const override;
+    void resize(double width, double height) override;
+
+private:
+    struct Block
+    {
+        std::string title;
+        std::string noise;
+        viz::ImagePlot image;
+    };
+
+    const BrowseSession& m_session;
+    viz::Theme m_theme;
+    std::vector<Block> m_blocks;
+    std::string m_caption;
+    std::string m_detail;
+    double m_width = 600.0;
+    double m_height = 300.0;
+};
+
+} // namespace mne
+
+#endif // MNE_BROWSE_VIEWS_H

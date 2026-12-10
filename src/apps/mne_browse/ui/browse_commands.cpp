@@ -1,0 +1,1962 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     browse_commands.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The browse.* commands of MNE Browse.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "browse_commands.h"
+
+#include <mne/core/core.h>
+#include <mne/io/io.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <format>
+#include <optional>
+#include <set>
+#include <tuple>
+#include <utility>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+using Property = std::pair<std::string, JSONObject>;
+
+/** @return The schema of a parameter object with these properties. */
+JSONObject params_of(const std::vector<Property>& properties, const std::vector<std::string>& required = {})
+{
+    JSONObject props;
+    for (const auto& [name, schema] : properties) {
+        props.insert(name, schema);
+    }
+    JSONArray names;
+    for (const std::string& name : required) {
+        names.append(name);
+    }
+    JSONObject schema{{"type", "object"}, {"properties", props}, {"additionalProperties", false}};
+    if (!names.empty()) {
+        schema.insert("required", names);
+    }
+    return schema;
+}
+
+/** @return No parameters. */
+JSONObject no_params()
+{
+    return params_of({});
+}
+
+/** @return A number parameter. */
+JSONObject number(const std::string& title, const std::string& description, const std::string& unit = {}, std::optional<double> minimum = {},
+                  std::optional<double> maximum = {}, std::optional<double> fallback = {})
+{
+    JSONObject schema{{"type", "number"}, {"title", title}, {"description", description}};
+    if (!unit.empty()) {
+        schema.insert("x-unit", unit);
+    }
+    if (minimum) {
+        schema.insert("minimum", *minimum);
+    }
+    if (maximum) {
+        schema.insert("maximum", *maximum);
+    }
+    if (fallback) {
+        schema.insert("default", *fallback);
+    }
+    return schema;
+}
+
+/** @return An integer parameter. */
+JSONObject integer(const std::string& title, const std::string& description, std::optional<double> minimum = {}, std::optional<std::int64_t> fallback = {})
+{
+    JSONObject schema{{"type", "integer"}, {"title", title}, {"description", description}};
+    if (minimum) {
+        schema.insert("minimum", *minimum);
+    }
+    if (fallback) {
+        schema.insert("default", *fallback);
+    }
+    return schema;
+}
+
+/** @return A boolean parameter. */
+JSONObject boolean(const std::string& title, const std::string& description, std::optional<bool> fallback = {})
+{
+    JSONObject schema{{"type", "boolean"}, {"title", title}, {"description", description}};
+    if (fallback) {
+        schema.insert("default", *fallback);
+    }
+    return schema;
+}
+
+/** @return A text parameter. */
+JSONObject text(const std::string& title, const std::string& description, std::optional<std::string> fallback = {})
+{
+    JSONObject schema{{"type", "string"}, {"title", title}, {"description", description}};
+    if (fallback) {
+        schema.insert("default", *fallback);
+    }
+    return schema;
+}
+
+/** @return A parameter of one of @p values. */
+JSONObject choice(const std::string& title, const std::string& description, const std::vector<std::string>& values, const std::string& fallback)
+{
+    JSONArray options;
+    for (const std::string& value : values) {
+        options.append(value);
+    }
+    return JSONObject{{"type", "string"}, {"title", title}, {"description", description}, {"enum", options}, {"default", fallback}};
+}
+
+/** @return A file parameter. */
+JSONObject file(const std::string& description)
+{
+    return JSONObject{{"type", "string"}, {"title", "File"}, {"description", description}};
+}
+
+/** @return A list parameter. */
+JSONObject list_of(const std::string& title, const std::string& description, JSONObject item)
+{
+    return JSONObject{{"type", "array"}, {"title", title}, {"description", description}, {"items", std::move(item)}};
+}
+
+/** @return The schema of a result. */
+JSONObject result_of(const std::string& description)
+{
+    return JSONObject{{"type", "object"}, {"description", description}};
+}
+
+/** @return The ui_hints of a file dialog with these filters. */
+JSONObject file_filters(const std::vector<std::pair<std::string, std::string>>& filters)
+{
+    JSONArray list;
+    for (const auto& [name, pattern] : filters) {
+        list.append(JSONObject{{"name", name}, {"pattern", pattern}});
+    }
+    list.append(JSONObject{{"name", "All files"}, {"pattern", "*"}});
+    return JSONObject{{"file_filters", list}};
+}
+
+/** @return The command error of a library error. */
+CommandError failed(const Error& error, std::string hint = {})
+{
+    const std::string code = error.code == ErrorCode::InvalidArgument ? "invalid_params" : (error.code == ErrorCode::NotFound ? "not_found" : "failed");
+    return CommandError{code, error.what(), std::move(hint)};
+}
+
+/** @return An error about the parameters. */
+CommandError invalid(std::string message, std::string hint = {})
+{
+    return CommandError{"invalid_params", std::move(message), std::move(hint)};
+}
+
+/** @return @p params[name] as a number, or none if it is not given. */
+std::optional<double> optional_number(const JSONObject& params, std::string_view name)
+{
+    if (params.contains(name) && params[name].is_number()) {
+        return params[name].to_double();
+    }
+    return std::nullopt;
+}
+
+/** @return The strings of a JSON array. */
+StringList strings_of(const JSONValue& value)
+{
+    StringList names;
+    for (const JSONValue& item : value.to_array(JSONArray())) {
+        names.push_back(item.to_std_string());
+    }
+    return names;
+}
+
+/** @return The rejection limits of the parameters reject_grad (fT/cm), reject_mag (fT), reject_eeg, reject_eog (uV), reject_ecg (mV) in SI units; non-positive or missing ones are off. */
+std::map<std::string, double> limits_of(const JSONObject& params, const std::string& prefix)
+{
+    std::map<std::string, double> limits;
+    for (const char* type : {"grad", "mag", "eeg", "eog", "ecg"}) {
+        if (const std::optional<double> value = optional_number(params, prefix + type); value && *value > 0.0) {
+            limits[type] = *value * browse_display_unit(type);
+        }
+    }
+    return limits;
+}
+
+/** @return The rejection parameters of a command, in display units. */
+std::vector<Property> limit_properties(const std::string& prefix, const std::string& what, const std::map<std::string, double>& defaults)
+{
+    std::vector<Property> properties;
+    const std::map<std::string, std::pair<std::string, std::string>> units{
+        {"grad", {"fT/cm", "gradiometers"}}, {"mag", {"fT", "magnetometers"}}, {"eeg", {"uV", "EEG"}}, {"eog", {"uV", "EOG"}}, {"ecg", {"mV", "ECG"}}};
+    for (const char* type : {"grad", "mag", "eeg", "eog", "ecg"}) {
+        const auto& [unit, name] = units.at(type);
+        std::optional<double> fallback;
+        if (const auto found = defaults.find(type); found != defaults.end()) {
+            fallback = found->second / browse_display_unit(type);
+        }
+        properties.emplace_back(prefix + type, number(std::format("{} {}", what, name), std::format("Peak-to-peak {} of the {} channels in {}; 0 for none.", what, name, unit), unit, 0.0, {}, fallback.value_or(0.0)));
+    }
+    return properties;
+}
+
+/** @return The limits as JSON in display units. */
+JSONObject limits_json(const std::map<std::string, double>& limits)
+{
+    JSONObject json;
+    for (const auto& [type, value] : limits) {
+        // 4e-12 T / 1e-15 T is 3999.9999999999995 in binary floating point
+        json.insert(type, std::stod(std::format("{:.12g}", value / browse_display_unit(type))));
+    }
+    return json;
+}
+
+/** @return The filter as JSON. */
+JSONObject filter_json(const BrowseFilter& filter)
+{
+    JSONArray notch;
+    for (const double f : filter.notch) {
+        notch.append(f);
+    }
+    return JSONObject{{"highpass", filter.highpass}, {"lowpass", filter.lowpass}, {"notch", notch}, {"active", filter.active}};
+}
+
+/** @return The projectors as JSON. */
+JSONArray projectors_json(const std::vector<Projection>& projs)
+{
+    JSONArray list;
+    for (std::size_t i = 0; i < projs.size(); ++i) {
+        const Projection& proj = projs[i];
+        list.append(JSONObject{{"index", static_cast<int>(i)},
+                               {"description", proj.desc},
+                               {"on", proj.active},
+                               {"kind", proj.kind},
+                               {"vectors", proj.data.nrow},
+                               {"channels", proj.data.ncol}});
+    }
+    return list;
+}
+
+/** @return The epoch parameters as JSON in display units. */
+JSONObject parameters_json(const BrowseEpochParameters& parameters)
+{
+    JSONObject json{{"tmin", parameters.tmin},
+                    {"tmax", parameters.tmax},
+                    {"baseline", parameters.baseline},
+                    {"reject", limits_json(parameters.reject)},
+                    {"flat", limits_json(parameters.flat)},
+                    {"proj", parameters.proj}};
+    json.insert("baseline_min", parameters.baseline_min ? JSONValue(*parameters.baseline_min) : JSONValue(nullptr));
+    json.insert("baseline_max", parameters.baseline_max ? JSONValue(*parameters.baseline_max) : JSONValue(nullptr));
+    return json;
+}
+
+/** @return The events of a matrix as JSON triples. */
+JSONArray events_json(const Eigen::MatrixXi& events)
+{
+    JSONArray list;
+    for (Eigen::Index i = 0; i < events.rows(); ++i) {
+        list.append(JSONArray{events(i, 0), events(i, 1), events(i, 2)});
+    }
+    return list;
+}
+
+/** @return The events of JSON triples. */
+Eigen::MatrixXi events_of(const JSONValue& json)
+{
+    const JSONArray& list = json.to_array();
+    Eigen::MatrixXi events(static_cast<Eigen::Index>(list.size()), 3);
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            events(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j)) = static_cast<int>(list[i][j].to_integer());
+        }
+    }
+    return events;
+}
+
+} // namespace
+
+//=============================================================================================================
+// DEFINE GLOBAL METHODS
+//=============================================================================================================
+
+const std::vector<BrowseStep>& mne::browse_steps()
+{
+    static const std::vector<BrowseStep> steps{
+        {"data", "Data", "raw", "Open a raw data file and look at the recording."},
+        {"channels", "Channels", "raw", "Mark bad channels: a click on a channel name, or browse.bads.set."},
+        {"filter", "Filter", "filter", "High-pass, low-pass and notch filter (MNE-Python's FIR defaults)."},
+        {"events", "Events", "events", "Find the events of the stimulus channel, add, edit and save events and annotations."},
+        {"ssp", "SSP", "raw", "Turn projectors on and off, compute new ones from the data and see their effect."},
+        {"average", "Average", "averages", "Average the epochs around events with a baseline and rejection."},
+        {"covariance", "Covariance", "covariance", "Estimate the noise covariance from the raw data or from epochs."},
+        {"save", "Save", "raw", "Save the bad channels, events, projectors, averages, covariance and the raw data."}};
+    return steps;
+}
+
+//=============================================================================================================
+
+viz::ApplicationDescription mne::browse_application_description()
+{
+    viz::ApplicationDescription description;
+    description.program = "mne_browse";
+    description.title = "MNE Browse";
+    description.summary = "  Browses raw MEG and EEG data as MNE-C's mne_browse_raw: bad channels, filtering, events and annotations, SSP,\n"
+                          "  averaging and the noise covariance, each computed as MNE-Python computes it.\n";
+    description.icon_png = browse_icon_png();
+    description.project_argument = "file";
+    description.project_help = "open this raw data file (.fif, .edf, .bdf, .vhdr) or session (.json)";
+    description.accent = viz::ThemeAccent::Green;
+    return description;
+}
+
+//=============================================================================================================
+
+std::filesystem::path mne::browse_sample_raw()
+{
+    const std::filesystem::path relative = std::filesystem::path("MEG") / "sample" / "sample_audvis_raw.fif";
+    if (const char* data = std::getenv("MNE_DATA"); data != nullptr && *data != '\0') { // NOLINT(concurrency-mt-unsafe): read-only
+        if (const std::filesystem::path candidate = path_from_utf8(data) / "MNE-sample-data" / relative; std::filesystem::exists(candidate)) {
+            return candidate;
+        }
+    }
+    if (const std::filesystem::path candidate = resource_path("data/MNE-sample-data") / relative; std::filesystem::exists(candidate)) {
+        return candidate;
+    }
+    return {};
+}
+
+//=============================================================================================================
+// DEFINE MEMBER METHODS
+//=============================================================================================================
+
+BrowseCommands::BrowseCommands(viz::Application& application, BrowseSession& session)
+: m_application(application)
+, m_session(session)
+{
+    add_recording_commands();
+    add_view_commands();
+    add_bad_channel_commands();
+    add_filter_commands();
+    add_event_commands();
+    add_annotation_commands();
+    add_projector_commands();
+    add_average_commands();
+    add_covariance_commands();
+    add_session_handlers();
+}
+
+//=============================================================================================================
+
+void BrowseCommands::set_step_listener(std::function<void(const std::string& step)> listener)
+{
+    m_stepListener = std::move(listener);
+}
+
+//=============================================================================================================
+
+void BrowseCommands::add(CommandEntry entry)
+{
+    if (entry.params.empty()) {
+        entry.params = no_params();
+    }
+    if (const EngineExpected<void> added = m_application.add_command(std::move(entry)); !added) {
+        Log::critical("mne_browse: a command cannot be registered: {}", added.error().message);
+    }
+}
+
+//=============================================================================================================
+
+void BrowseCommands::add_undoable(CommandEntry entry, viz::Application::UndoableHandler apply)
+{
+    if (entry.params.empty()) {
+        entry.params = no_params();
+    }
+    if (const EngineExpected<void> added = m_application.add_undoable_command(std::move(entry), std::move(apply)); !added) {
+        Log::critical("mne_browse: a command cannot be registered: {}", added.error().message);
+    }
+}
+
+//=============================================================================================================
+
+void BrowseCommands::add_recording_commands()
+{
+    BrowseSession& session = m_session;
+    const auto open = [&session]() {
+        return session.is_open();
+    };
+
+    add(CommandEntry{.id = "browse.open",
+                     .label = "Open Raw Data",
+                     .group = "Recording",
+                     .menu_path = "File/Open Raw Data\xE2\x80\xA6",
+                     .default_shortcut = "Ctrl+O",
+                     .description = "Opens a raw data file (FIFF, EDF, BDF, BrainVision) and reads it into memory; its projectors are on, "
+                                    "its events are read from <file>-eve.fif or found on the stimulus channel.",
+                     .kind = CommandKind::Dialog,
+                     .params = params_of({{"file", file("The raw data file.")}}, {"file"}),
+                     .result = result_of("browse.info of the opened recording"),
+                     .ui_hints = file_filters({{"Raw data", "fif;edf;bdf;vhdr"}, {"FIFF", "fif"}}),
+                     .effects = EffectConfigure,
+                     .examples = {JSONObject{{"file", "sample_audvis_raw.fif"}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         if (Expected<void> opened = m_session.open(path_from_utf8(params["file"].to_std_string())); !opened) {
+                             return std::unexpected(failed(opened.error(), "Open a .fif, .edf, .bdf or .vhdr file."));
+                         }
+                         m_application.history().clear();
+                         return m_application.run("browse.info");
+                     }});
+
+    add(CommandEntry{.id = "browse.sample.open",
+                     .label = "Open the MNE Sample Data",
+                     .group = "Recording",
+                     .menu_path = "File/Open the MNE Sample Data",
+                     .description = "Opens sample_audvis_raw.fif of the MNE sample data set: MEG and EEG of auditory and visual stimuli (events 1 to 4).",
+                     .kind = CommandKind::Instant,
+                     .result = result_of("browse.info of the opened recording"),
+                     .effects = EffectConfigure,
+                     .handler = [this](const JSONObject&) -> CommandOutcome {
+                         const std::filesystem::path sample = browse_sample_raw();
+                         if (sample.empty()) {
+                             return std::unexpected(CommandError{"not_found", "the MNE sample data are not in resources/data/MNE-sample-data", "Set MNE_DATA or download the MNE sample data."});
+                         }
+                         return m_application.run("browse.open", JSONObject{{"file", utf8_from_path(sample)}});
+                     }});
+
+    add(CommandEntry{.id = "browse.close",
+                     .label = "Close Raw Data",
+                     .group = "Recording",
+                     .menu_path = "File/Close Raw Data",
+                     .description = "Closes the recording; what was not saved is lost.",
+                     .kind = CommandKind::Instant,
+                     .enabled = open,
+                     .effects = EffectConfigure,
+                     .handler = [this](const JSONObject&) -> CommandOutcome {
+                         m_session.close();
+                         m_application.history().clear();
+                         return JSONValue(JSONObject{{"closed", true}});
+                     }});
+
+    add(CommandEntry{.id = "browse.info",
+                     .label = "About the Recording",
+                     .group = "Recording",
+                     .menu_path = "Help/About the Recording",
+                     .description = "The open recording: file, channels by type, sampling rate, samples, duration, bad channels, filter, projectors, "
+                                    "events by id, annotations, averages and the noise covariance.",
+                     .kind = CommandKind::Status,
+                     .result = result_of("{open, file, channels, types, sfreq, first_sample, last_sample, duration, bads, filter, projectors, events, annotations, averages, covariance}"),
+                     .effects = EffectObserve,
+                     .handler = [this](const JSONObject&) -> CommandOutcome {
+                         if (!m_session.is_open()) {
+                             return JSONValue(JSONObject{{"open", false}});
+                         }
+                         const Info& info = m_session.info();
+                         JSONObject types;
+                         for (int k = 0; k < info.nchan; ++k) {
+                             std::string type;
+                             try {
+                                 type = info.channel_type(k);
+                             } catch (const std::invalid_argument&) {
+                                 type = "misc";
+                             }
+                             types[type] = JSONValue(types[type].to_integer() + 1);
+                         }
+                         JSONObject byId;
+                         for (Eigen::Index i = 0; i < m_session.events().rows(); ++i) {
+                             const std::string id = std::to_string(m_session.events()(i, 2));
+                             byId[id] = JSONValue(byId[id].to_integer() + 1);
+                         }
+                         JSONArray bads;
+                         for (const std::string& bad : m_session.bads()) {
+                             bads.append(bad);
+                         }
+                         JSONObject result{{"open", true},
+                                           {"file", utf8_from_path(m_session.file())},
+                                           {"channels", info.nchan},
+                                           {"types", types},
+                                           {"sfreq", m_session.sfreq()},
+                                           {"first_sample", m_session.first_sample()},
+                                           {"last_sample", m_session.last_sample()},
+                                           {"samples", m_session.samples()},
+                                           {"duration", m_session.samples() / m_session.sfreq()},
+                                           {"bads", bads},
+                                           {"filter", filter_json(m_session.filter())},
+                                           {"projectors", projectors_json(m_session.projectors())},
+                                           {"events", JSONObject{{"count", static_cast<int>(m_session.events().rows())}, {"by_id", byId}}},
+                                           {"annotations", static_cast<int>(m_session.annotations().size())},
+                                           {"averages", static_cast<int>(m_session.averages().size())},
+                                           {"covariance", m_session.covariance().has_value()},
+                                           {"stim_channel", m_session.default_stim_channel()},
+                                           {"layout", m_session.layout_name()}};
+                         return JSONValue(result);
+                     }});
+
+    add(CommandEntry{.id = "browse.data",
+                     .label = "Read Data",
+                     .group = "Recording",
+                     .description = "The samples of a time span as the traces show them (filtered with the active filter, projected with the projectors that "
+                                    "are on) or as recorded; at most 2,000,000 values.",
+                     .kind = CommandKind::Status,
+                     .params = params_of({{"start", number("Start", "Start in seconds from the first sample.", "s", 0.0)},
+                                          {"duration", number("Duration", "Length in seconds.", "s", 0.0, {}, 1.0)},
+                                          {"channels", list_of("Channels", "Channel names; all channels if none are given.", JSONObject{{"type", "string"}})},
+                                          {"processed", boolean("Processed", "Filtered and projected as the traces show them; otherwise as recorded.", true)}},
+                                         {"start"}),
+                     .result = result_of("{sfreq, first_sample, channels, data: one array of samples per channel}"),
+                     .enabled = open,
+                     .effects = EffectObserve,
+                     .examples = {JSONObject{{"start", 10.0}, {"duration", 1.0}, {"channels", JSONArray{"MEG 0113", "EEG 001"}}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         const double sfreq = m_session.sfreq();
+                         const int first = m_session.first_sample() + static_cast<int>(std::lround(params["start"].to_double() * sfreq));
+                         const int count = std::max(1, static_cast<int>(std::lround(params["duration"].to_double(1.0) * sfreq)));
+                         const int last = std::min(first + count - 1, m_session.last_sample());
+                         if (first > m_session.last_sample()) {
+                             return std::unexpected(invalid("the start lies after the end of the recording"));
+                         }
+                         std::vector<int> rows;
+                         const StringList names = strings_of(params["channels"]);
+                         if (names.empty()) {
+                             for (int k = 0; k < m_session.info().nchan; ++k) {
+                                 rows.push_back(k);
+                             }
+                         }
+                         for (const std::string& name : names) {
+                             const int k = m_session.info().channelIndex(name);
+                             if (k < 0) {
+                                 return std::unexpected(invalid(std::format("there is no channel {}", name)));
+                             }
+                             rows.push_back(k);
+                         }
+                         if (static_cast<long long>(rows.size()) * (last - first + 1) > 2'000'000) {
+                             return std::unexpected(invalid("more than 2,000,000 values asked for", "Ask for fewer channels or a shorter span."));
+                         }
+                         const Eigen::MatrixXd data = params["processed"].to_bool(true) ? m_session.segment(first, last)
+                                                                                        : m_session.data().middleCols(first - m_session.first_sample(), last - first + 1);
+                         JSONArray channels;
+                         JSONArray values;
+                         for (const int k : rows) {
+                             channels.append(m_session.info().ch_names[static_cast<std::size_t>(k)]);
+                             JSONArray row;
+                             for (Eigen::Index t = 0; t < data.cols(); ++t) {
+                                 row.append(data(k, t));
+                             }
+                             values.append(std::move(row));
+                         }
+                         return JSONValue(JSONObject{{"sfreq", sfreq}, {"first_sample", first}, {"channels", channels}, {"data", values}});
+                     }});
+
+    add(CommandEntry{.id = "browse.raw.save",
+                     .label = "Save Raw Data",
+                     .group = "Recording",
+                     .menu_path = "File/Save Raw Data\xE2\x80\xA6",
+                     .default_shortcut = "Ctrl+Shift+S",
+                     .description = "Saves the recording as a raw FIFF file with the bad channels and projectors, as raw.save: filtered with the filter, and "
+                                    "projected with the projectors that are on if asked (they are then stored as applied).",
+                     .kind = CommandKind::Dialog,
+                     .params = params_of({{"file", file("The raw FIFF file to write, e.g. sample_filt_raw.fif.")},
+                                          {"filtered", boolean("Filtered", "Filter the data with the filter (whether it is active or not).", true)},
+                                          {"projected", boolean("Projected", "Apply the projectors that are on.", false)},
+                                          {"precision", choice("Precision", "32-bit (MNE-Python's default) or 64-bit samples.", {"single", "double"}, "single")}},
+                                         {"file"}),
+                     .result = result_of("{file}"),
+                     .ui_hints = file_filters({{"Raw FIFF", "fif"}}),
+                     .enabled = open,
+                     .effects = EffectWriteFile,
+                     .examples = {JSONObject{{"file", "sample_filt_raw.fif"}, {"filtered", true}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         const std::string path = params["file"].to_std_string();
+                         if (Expected<void> written = m_session.write_raw(path_from_utf8(path), params["filtered"].to_bool(true), params["projected"].to_bool(false),
+                                                                          params["precision"].to_std_string() == "double");
+                             !written) {
+                             return std::unexpected(failed(written.error()));
+                         }
+                         return JSONValue(JSONObject{{"file", path}});
+                     }});
+}
+
+//=============================================================================================================
+
+void BrowseCommands::add_view_commands()
+{
+    BrowseSession& session = m_session;
+    const auto open = [&session]() {
+        return session.is_open();
+    };
+
+    add(CommandEntry{.id = "browse.view",
+                     .label = "Show Time Span",
+                     .group = "View",
+                     .menu_path = "View/Show Time Span\xE2\x80\xA6",
+                     .description = "Shows the traces from a start time for a duration (the zoom); kept within the recording.",
+                     .kind = CommandKind::Command,
+                     .params = params_of({{"start", number("Start", "Start in seconds from the first sample.", "s", 0.0)},
+                                          {"duration", number("Duration", "Length of the window in seconds.", "s", 0.1, 600.0)}}),
+                     .result = result_of("{start, duration}"),
+                     .enabled = open,
+                     .effects = EffectConfigure,
+                     .examples = {JSONObject{{"start", 30.0}, {"duration", 10.0}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         BrowseView view = m_session.view();
+                         view.start = params["start"].to_double(view.start);
+                         view.duration = params["duration"].to_double(view.duration);
+                         if (Expected<void> set = m_session.set_view(view); !set) {
+                             return std::unexpected(failed(set.error()));
+                         }
+                         return JSONValue(JSONObject{{"start", m_session.view().start}, {"duration", m_session.view().duration}});
+                     }});
+
+    add(CommandEntry{.id = "browse.scroll",
+                     .label = "Scroll",
+                     .group = "View",
+                     .description = "Scrolls the traces by pages (the window length) and seconds; negative values go back.",
+                     .kind = CommandKind::Command,
+                     .params = params_of({{"pages", number("Pages", "Pages to scroll.", {}, {}, {}, 0.0)}, {"seconds", number("Seconds", "Seconds to scroll.", "s", {}, {}, 0.0)}}),
+                     .result = result_of("{start, duration}"),
+                     .enabled = open,
+                     .effects = EffectConfigure,
+                     .examples = {JSONObject{{"pages", 1.0}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         BrowseView view = m_session.view();
+                         view.start += params["pages"].to_double() * view.duration + params["seconds"].to_double();
+                         std::ignore = m_session.set_view(view);
+                         return JSONValue(JSONObject{{"start", m_session.view().start}, {"duration", m_session.view().duration}});
+                     }});
+    for (const auto& [id, label, pages, shortcut] : {std::tuple{"browse.page.next", "Next Page", 1.0, "PgDown"}, std::tuple{"browse.page.previous", "Previous Page", -1.0, "PgUp"}}) {
+        add(CommandEntry{.id = id,
+                         .label = label,
+                         .group = "View",
+                         .menu_path = std::string("View/") + label,
+                         .default_shortcut = shortcut,
+                         .description = std::format("Scrolls the traces by {} page.", pages > 0 ? "one" : "minus one"),
+                         .kind = CommandKind::Instant,
+                         .enabled = open,
+                         .effects = EffectConfigure,
+                         .handler = [this, pages](const JSONObject&) -> CommandOutcome { return m_application.run("browse.scroll", JSONObject{{"pages", pages}}); }});
+    }
+
+    std::vector<Property> scales;
+    const std::map<std::string, std::pair<std::string, std::string>> units{{"grad", {"fT/cm", "Gradiometers"}}, {"mag", {"fT", "Magnetometers"}}, {"eeg", {"uV", "EEG"}}, {"eog", {"uV", "EOG"}}, {"ecg", {"mV", "ECG"}}, {"emg", {"mV", "EMG"}}, {"stim", {"", "Stimulus"}}, {"misc", {"", "Miscellaneous"}}};
+    for (const auto& [type, value] : browse_default_scales()) {
+        const auto& [unit, name] = units.at(type);
+        scales.emplace_back(type, number(name, std::format("Amplitude at the edge of a channel's lane{}.", unit.empty() ? std::string() : " in " + unit), unit, 0.0));
+    }
+    add(CommandEntry{.id = "browse.scales",
+                     .label = "Scales",
+                     .group = "View",
+                     .menu_path = "Adjust/Scales\xE2\x80\xA6",
+                     .description = "The amplitude of the traces by channel type, as the scales dialog of mne_browse_raw (fT/cm, fT, uV, mV).",
+                     .kind = CommandKind::Command,
+                     .params = params_of(scales),
+                     .result = result_of("the scales by type"),
+                     .effects = EffectConfigure,
+                     .examples = {JSONObject{{"grad", 800.0}, {"mag", 2000.0}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         BrowseView view = m_session.view();
+                         if (view.scales.empty()) {
+                             view.scales = browse_default_scales();
+                         }
+                         for (const auto& [type, value] : browse_default_scales()) {
+                             if (const std::optional<double> scale = optional_number(params, type)) {
+                                 if (*scale <= 0.0) {
+                                     return std::unexpected(invalid(std::format("the scale of {} must be positive", type)));
+                                 }
+                                 view.scales[type] = *scale;
+                             }
+                         }
+                         if (Expected<void> set = m_session.set_view(view); !set) {
+                             return std::unexpected(failed(set.error()));
+                         }
+                         JSONObject result;
+                         for (const auto& [type, value] : m_session.view().scales) {
+                             result.insert(type, value);
+                         }
+                         return JSONValue(result);
+                     }});
+
+    add(CommandEntry{.id = "browse.selection",
+                     .label = "Channel Selection",
+                     .group = "View",
+                     .menu_path = "Adjust/Channel Selection\xE2\x80\xA6",
+                     .description = "Shows the channels of a selection: All, a channel type or a group of mne_browse_raw's selection file (e.g. Left-temporal).",
+                     .kind = CommandKind::Command,
+                     .params = params_of({{"name", text("Selection", "The selection, e.g. 'All', 'EEG' or 'Left-temporal'.", "All")}}, {"name"}),
+                     .result = result_of("{name, channels, selections}"),
+                     .enabled = open,
+                     .effects = EffectConfigure,
+                     .examples = {JSONObject{{"name", "Left-temporal"}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         BrowseView view = m_session.view();
+                         view.selection = params["name"].to_std_string();
+                         if (Expected<void> set = m_session.set_view(view); !set) {
+                             JSONArray names;
+                             for (const auto& [name, channels] : m_session.selections()) {
+                                 names.append(name);
+                             }
+                             std::string list;
+                             for (const auto& [name, channels] : m_session.selections()) {
+                                 list += (list.empty() ? "" : ", ") + name;
+                             }
+                             return std::unexpected(failed(set.error(), "The selections are " + list + "."));
+                         }
+                         JSONArray selections;
+                         int channels = 0;
+                         for (const auto& [name, members] : m_session.selections()) {
+                             selections.append(name);
+                             channels = name == m_session.view().selection ? static_cast<int>(members.size()) : channels;
+                         }
+                         return JSONValue(JSONObject{{"name", m_session.view().selection}, {"channels", channels}, {"selections", selections}});
+                     }});
+
+    add(CommandEntry{.id = "browse.display",
+                     .label = "Display Options",
+                     .group = "View",
+                     .menu_path = "View/Display Options\xE2\x80\xA6",
+                     .description = "Butterfly mode (the channels of a type in one lane), hidden bad channels, events and annotations on the traces.",
+                     .kind = CommandKind::Command,
+                     .params = params_of({{"butterfly", boolean("Butterfly", "Overlay the channels of a type in one lane.")},
+                                          {"hide_bads", boolean("Hide bad channels", "Hide the bad channels.")},
+                                          {"events", boolean("Events", "Show the events.")},
+                                          {"annotations", boolean("Annotations", "Show the annotations.")}}),
+                     .result = result_of("{butterfly, hide_bads, events, annotations}"),
+                     .effects = EffectConfigure,
+                     .examples = {JSONObject{{"butterfly", true}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         BrowseView view = m_session.view();
+                         view.butterfly = params["butterfly"].to_bool(view.butterfly);
+                         view.hide_bads = params["hide_bads"].to_bool(view.hide_bads);
+                         view.events = params["events"].to_bool(view.events);
+                         view.annotations = params["annotations"].to_bool(view.annotations);
+                         std::ignore = m_session.set_view(view);
+                         const BrowseView& now = m_session.view();
+                         return JSONValue(JSONObject{{"butterfly", now.butterfly}, {"hide_bads", now.hide_bads}, {"events", now.events}, {"annotations", now.annotations}});
+                     }});
+
+    std::vector<std::string> ids;
+    for (const BrowseStep& step : browse_steps()) {
+        ids.push_back(step.id);
+    }
+    add(CommandEntry{.id = "browse.step",
+                     .label = "Go to Step",
+                     .group = "View",
+                     .description = "Goes to a step of the workflow: its tile comes forward and its panel opens.",
+                     .kind = CommandKind::Command,
+                     .params = params_of({{"step", choice("Step", "The step.", ids, "data")}}, {"step"}),
+                     .result = result_of("{step}"),
+                     .effects = EffectConfigure,
+                     .examples = {JSONObject{{"step", "filter"}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         m_step = params["step"].to_std_string();
+                         if (m_stepListener) {
+                             m_stepListener(m_step);
+                         }
+                         return JSONValue(JSONObject{{"step", m_step}});
+                     }});
+}
+
+//=============================================================================================================
+
+void BrowseCommands::add_bad_channel_commands()
+{
+    BrowseSession& session = m_session;
+    const auto open = [&session]() {
+        return session.is_open();
+    };
+    const auto change = [this](std::string label, StringList before) {
+        StringList after = m_session.bads();
+        return viz::UndoableChange{.label = std::move(label),
+                                   .undo = [this, before = std::move(before)]() { std::ignore = m_session.set_bads(before); },
+                                   .redo = [this, after = std::move(after)]() { std::ignore = m_session.set_bads(after); }};
+    };
+
+    add_undoable(CommandEntry{.id = "browse.bads.set",
+                              .label = "Mark Bad Channel",
+                              .group = "Bad channels",
+                              .description = "Marks a channel bad or good; a click on a channel name does it. Bad channels are left out of the projectors, "
+                                             "the rejection and the covariance, as in mne_browse_raw and MNE-Python.",
+                              .kind = CommandKind::Command,
+                              .params = params_of({{"channel", text("Channel", "The channel name, e.g. 'MEG 2443'.")}, {"bad", boolean("Bad", "Bad or good.", true)}}, {"channel"}),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"channel", "MEG 0113"}, {"bad", true}}}},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     const std::string channel = params["channel"].to_std_string();
+                     const bool bad = params["bad"].to_bool(true);
+                     StringList before = m_session.bads();
+                     Expected<bool> set = m_session.set_bad(channel, bad);
+                     if (!set) {
+                         return std::unexpected(failed(set.error()));
+                     }
+                     return change(std::format("Mark {} {}", channel, bad ? "bad" : "good"), std::move(before));
+                 });
+
+    add_undoable(CommandEntry{.id = "browse.bads.replace",
+                              .label = "Set Bad Channels",
+                              .group = "Bad channels",
+                              .menu_path = "Edit/Set Bad Channels\xE2\x80\xA6",
+                              .description = "Replaces the bad channels with a list; an empty list marks every channel good.",
+                              .kind = CommandKind::Command,
+                              .params = params_of({{"channels", list_of("Channels", "The bad channels.", JSONObject{{"type", "string"}})}}, {"channels"}),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"channels", JSONArray{"MEG 2443", "EEG 053"}}}}},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     StringList before = m_session.bads();
+                     if (Expected<void> set = m_session.set_bads(strings_of(params["channels"])); !set) {
+                         return std::unexpected(failed(set.error()));
+                     }
+                     return change(std::format("Set {} bad channels", m_session.bads().size()), std::move(before));
+                 });
+
+    add_undoable(CommandEntry{.id = "browse.bads.load",
+                              .label = "Load Bad Channels",
+                              .group = "Bad channels",
+                              .menu_path = "File/Load Bad Channels\xE2\x80\xA6",
+                              .description = "Replaces the bad channels with those of a text file, one name per line (mne_mark_bad_channels, raw.load_bad_channels).",
+                              .kind = CommandKind::Dialog,
+                              .params = params_of({{"file", file("The bad channel file.")}}, {"file"}),
+                              .ui_hints = file_filters({{"Bad channel lists", "txt;bad"}}),
+                              .enabled = open,
+                              .effects = EffectConfigure},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     Expected<StringList> bads = m_session.read_bads(path_from_utf8(params["file"].to_std_string()));
+                     if (!bads) {
+                         return std::unexpected(failed(bads.error()));
+                     }
+                     StringList before = m_session.bads();
+                     std::ignore = m_session.set_bads(*bads);
+                     return change(std::format("Load {} bad channels", bads->size()), std::move(before));
+                 });
+
+    add(CommandEntry{.id = "browse.bads.save",
+                     .label = "Save Bad Channels",
+                     .group = "Bad channels",
+                     .menu_path = "File/Save Bad Channels\xE2\x80\xA6",
+                     .description = "Writes the bad channels to a text file, one name per line, as mne_mark_bad_channels and raw.load_bad_channels read it.",
+                     .kind = CommandKind::Dialog,
+                     .params = params_of({{"file", file("The bad channel file to write.")}}, {"file"}),
+                     .result = result_of("{file, bads}"),
+                     .ui_hints = file_filters({{"Bad channel lists", "txt;bad"}}),
+                     .enabled = open,
+                     .effects = EffectWriteFile,
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         const std::string path = params["file"].to_std_string();
+                         if (Expected<void> written = m_session.write_bads(path_from_utf8(path)); !written) {
+                             return std::unexpected(failed(written.error()));
+                         }
+                         return JSONValue(JSONObject{{"file", path}, {"bads", static_cast<int>(m_session.bads().size())}});
+                     }});
+
+    add(CommandEntry{.id = "browse.bads.apply",
+                     .label = "Apply Bad Channels",
+                     .group = "Bad channels",
+                     .menu_path = "File/Apply Bad Channels",
+                     .description = "Writes the bad channels into the open FIFF file, as mne_browse_raw's File/Apply bad channels: the file is rewritten "
+                                    "with the same data (32-bit) and projectors, unfiltered, and replaces the original.",
+                     .kind = CommandKind::Instant,
+                     .result = result_of("{file, bads}"),
+                     .enabled = open,
+                     .effects = EffectWriteFile,
+                     .handler = [this](const JSONObject&) -> CommandOutcome {
+                         const std::filesystem::path target = m_session.file();
+                         if (!iequals(utf8_from_path(target.extension()), ".fif")) {
+                             return std::unexpected(CommandError{"failed", "only FIFF files take bad channels", "Save the data as FIFF with browse.raw.save."});
+                         }
+                         std::filesystem::path temporary = target;
+                         temporary += ".mne_browse.tmp";
+                         // Unprojected data: the projectors stay as they were in the file (not applied)
+                         if (Expected<void> written = m_session.write_raw(temporary, false, false, false); !written) {
+                             return std::unexpected(failed(written.error()));
+                         }
+                         std::error_code error;
+                         std::filesystem::rename(temporary, target, error);
+                         if (error) {
+                             std::filesystem::remove(temporary, error);
+                             return std::unexpected(CommandError{"failed", std::format("cannot replace {}", utf8_from_path(target)), "Check that the folder is writable."});
+                         }
+                         return JSONValue(JSONObject{{"file", utf8_from_path(target)}, {"bads", static_cast<int>(m_session.bads().size())}});
+                     }});
+}
+
+//=============================================================================================================
+
+void BrowseCommands::add_filter_commands()
+{
+    BrowseSession& session = m_session;
+    const auto open = [&session]() {
+        return session.is_open();
+    };
+    const auto change = [this](std::string label, BrowseFilter before) {
+        BrowseFilter after = m_session.filter();
+        return viz::UndoableChange{.label = std::move(label),
+                                   .undo = [this, before = std::move(before)]() { std::ignore = m_session.set_filter(before); },
+                                   .redo = [this, after = std::move(after)]() { std::ignore = m_session.set_filter(after); }};
+    };
+
+    add_undoable(CommandEntry{.id = "browse.filter",
+                              .label = "Filter",
+                              .group = "Filter",
+                              .menu_path = "Adjust/Filter\xE2\x80\xA6",
+                              .default_shortcut = "Ctrl+Shift+F",
+                              .description = "High-pass, low-pass and notch filter of the traces, averages, covariances and saved data: MNE-Python's FIR filter with "
+                                             "its defaults (raw.filter: firwin, Hamming window, zero phase, automatic transition bands and length; "
+                                             "raw.notch_filter: stop bands of f/200 with 1 Hz transitions). 0 turns a band edge off.",
+                              .kind = CommandKind::Command,
+                              .params = params_of({{"highpass", number("High-pass", "High-pass edge; 0 for none.", "Hz", 0.0)},
+                                                   {"lowpass", number("Low-pass", "Low-pass edge; 0 for none.", "Hz", 0.0)},
+                                                   {"notch", list_of("Notch", "Line frequencies to remove, e.g. [60, 120, 180].", JSONObject{{"type", "number"}, {"minimum", 0.0}})},
+                                                   {"active", boolean("Active", "Whether the filter applies.")}}),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"highpass", 1.0}, {"lowpass", 40.0}, {"active", true}}}},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     BrowseFilter filter = m_session.filter();
+                     BrowseFilter before = filter;
+                     filter.highpass = params["highpass"].to_double(filter.highpass);
+                     filter.lowpass = params["lowpass"].to_double(filter.lowpass);
+                     if (params.contains("notch")) {
+                         filter.notch.clear();
+                         for (const JSONValue& f : params["notch"].to_array()) {
+                             if (f.to_double() > 0.0) {
+                                 filter.notch.push_back(f.to_double());
+                             }
+                         }
+                     }
+                     filter.active = params.contains("active") ? params["active"].to_bool() : (filter.active || !params.empty());
+                     if (Expected<void> set = m_session.set_filter(filter); !set) {
+                         return std::unexpected(failed(set.error(), "Keep the edges between 0 and Nyquist and the high-pass below the low-pass."));
+                     }
+                     const BrowseFilter& now = m_session.filter();
+                     std::string label = now.active ? "Filter" : "Filter (off)";
+                     label += now.highpass > 0.0 ? std::format(" {:g}", now.highpass) : std::string(" DC");
+                     label += now.lowpass > 0.0 ? std::format("-{:g} Hz", now.lowpass) : std::string(" Hz high-pass");
+                     if (!now.notch.empty()) {
+                         label += std::format(", notch {:g} Hz", now.notch.front());
+                     }
+                     return change(label, std::move(before));
+                 });
+
+    add_undoable(CommandEntry{.id = "browse.filter.toggle",
+                              .label = "Filter On or Off",
+                              .group = "Filter",
+                              .menu_path = "Adjust/Filter On or Off",
+                              .default_shortcut = "Ctrl+F",
+                              .description = "Turns the filter on or off.",
+                              .kind = CommandKind::Instant,
+                              .enabled = open,
+                              .effects = EffectConfigure},
+                 [this, change](const JSONObject&) -> std::expected<viz::UndoableChange, CommandError> {
+                     BrowseFilter filter = m_session.filter();
+                     BrowseFilter before = filter;
+                     filter.active = !filter.active;
+                     if (Expected<void> set = m_session.set_filter(filter); !set) {
+                         return std::unexpected(failed(set.error()));
+                     }
+                     return change(filter.active ? "Filter on" : "Filter off", std::move(before));
+                 });
+
+    add(CommandEntry{.id = "browse.filter.response",
+                     .label = "Filter Response",
+                     .group = "Filter",
+                     .description = "The design of the filter: its kernel length, delay, edges and the gain of its frequency response at the edges.",
+                     .kind = CommandKind::Status,
+                     .result = result_of("{highpass, lowpass, notch, active, taps, design, gain_db}"),
+                     .enabled = open,
+                     .effects = EffectObserve,
+                     .handler = [this](const JSONObject&) -> CommandOutcome {
+                         const BrowseFilter& filter = m_session.filter();
+                         const Eigen::RowVectorXd h = browse_filter_kernel(m_session.sfreq(), filter);
+                         // The gain of the zero-phase kernel at a frequency: |sum h[n] e^{-i w n}|
+                         const auto gain_db = [&](double f) {
+                             double re = 0.0;
+                             double im = 0.0;
+                             const double w = 2.0 * 3.14159265358979323846 * f / m_session.sfreq();
+                             for (Eigen::Index n = 0; n < h.size(); ++n) {
+                                 re += h(n) * std::cos(w * static_cast<double>(n));
+                                 im -= h(n) * std::sin(w * static_cast<double>(n));
+                             }
+                             return 20.0 * std::log10(std::max(std::hypot(re, im), 1e-12));
+                         };
+                         JSONObject gains;
+                         for (const double f : {filter.highpass, filter.lowpass}) {
+                             if (f > 0.0) {
+                                 gains.insert(std::format("{:g}", f), gain_db(f));
+                             }
+                         }
+                         for (const double f : filter.notch) {
+                             gains.insert(std::format("{:g}", f), gain_db(f));
+                         }
+                         JSONObject result = filter_json(filter);
+                         result.insert("taps", static_cast<int>(h.size()));
+                         result.insert("length_s", static_cast<double>(h.size()) / m_session.sfreq());
+                         result.insert("design", "FIR, firwin with a Hamming window, zero phase, MNE-Python's automatic transition bands and length");
+                         result.insert("gain_db", gains);
+                         return JSONValue(result);
+                     }});
+}
+
+//=============================================================================================================
+
+void BrowseCommands::add_event_commands()
+{
+    BrowseSession& session = m_session;
+    const auto open = [&session]() {
+        return session.is_open();
+    };
+    const auto change = [this](std::string label, Eigen::MatrixXi before) {
+        Eigen::MatrixXi after = m_session.events();
+        return viz::UndoableChange{.label = std::move(label),
+                                   .undo = [this, before = std::move(before)]() { m_session.set_events(before); },
+                                   .redo = [this, after = std::move(after)]() { m_session.set_events(after); }};
+    };
+
+    add_undoable(CommandEntry{.id = "browse.events.find",
+                              .label = "Find Events",
+                              .group = "Events",
+                              .menu_path = "Process/Find Events",
+                              .description = "Finds the events of a stimulus channel as mne.find_events with its defaults (onsets of increasing steps, at least 2 samples) and "
+                                             "replaces the events.",
+                              .kind = CommandKind::Command,
+                              .params = params_of({{"stim_channel", text("Stimulus channel", "The channel; empty for STI 101 or STI 014.", "")}}),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"stim_channel", "STI 014"}}}},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     Eigen::MatrixXi before = m_session.events();
+                     Expected<int> found = m_session.find_events(params["stim_channel"].to_std_string());
+                     if (!found) {
+                         return std::unexpected(failed(found.error()));
+                     }
+                     return change(std::format("Find {} events", *found), std::move(before));
+                 });
+
+    add(CommandEntry{.id = "browse.events.list",
+                     .label = "List Events",
+                     .group = "Events",
+                     .description = "The events: index, absolute sample, time from the first sample, value before and id; optionally of one id only.",
+                     .kind = CommandKind::Status,
+                     .params = params_of({{"id", integer("Id", "Only events of this id; 0 for all.", 0.0, 0)},
+                                          {"offset", integer("Offset", "First event listed.", 0.0, 0)},
+                                          {"limit", integer("Limit", "Events listed at most.", 1.0, 1000)}}),
+                     .result = result_of("{count, events: [{index, sample, time, before, id}]}"),
+                     .enabled = open,
+                     .effects = EffectObserve,
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         const int id = static_cast<int>(params["id"].to_integer());
+                         const auto offset = static_cast<std::size_t>(params["offset"].to_integer());
+                         const auto limit = static_cast<std::size_t>(params["limit"].to_integer(1000));
+                         JSONArray list;
+                         std::size_t matching = 0;
+                         const Eigen::MatrixXi& events = m_session.events();
+                         for (Eigen::Index i = 0; i < events.rows(); ++i) {
+                             if (id != 0 && events(i, 2) != id) {
+                                 continue;
+                             }
+                             if (matching >= offset && list.size() < limit) {
+                                 list.append(JSONObject{{"index", static_cast<int>(i)},
+                                                        {"sample", events(i, 0)},
+                                                        {"time", (events(i, 0) - m_session.first_sample()) / m_session.sfreq()},
+                                                        {"before", events(i, 1)},
+                                                        {"id", events(i, 2)}});
+                             }
+                             ++matching;
+                         }
+                         return JSONValue(JSONObject{{"count", static_cast<int>(matching)}, {"events", list}});
+                     }});
+
+    add_undoable(CommandEntry{.id = "browse.events.add",
+                              .label = "Add Event",
+                              .group = "Events",
+                              .menu_path = "Edit/Add Event\xE2\x80\xA6",
+                              .description = "Adds an event by hand at a time (s from the first sample) or an absolute sample, as mne_browse_raw's user-defined events.",
+                              .kind = CommandKind::Command,
+                              .params = params_of({{"time", number("Time", "Time in seconds from the first sample.", "s", 0.0)},
+                                                   {"sample", integer("Sample", "Absolute sample, instead of the time.")},
+                                                   {"id", integer("Id", "The event id.", 1.0, 1)}}),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"time", 12.5}, {"id", 7}}}},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     int sample = 0;
+                     if (params.contains("sample")) {
+                         sample = static_cast<int>(params["sample"].to_integer());
+                     } else if (params.contains("time")) {
+                         sample = m_session.first_sample() + static_cast<int>(std::lround(params["time"].to_double() * m_session.sfreq()));
+                     } else {
+                         return std::unexpected(invalid("an event needs a time or a sample"));
+                     }
+                     Eigen::MatrixXi before = m_session.events();
+                     const int id = static_cast<int>(params["id"].to_integer(1));
+                     if (Expected<int> added = m_session.add_event(sample, id); !added) {
+                         return std::unexpected(failed(added.error()));
+                     }
+                     return change(std::format("Add event {} at {:.3f} s", id, (sample - m_session.first_sample()) / m_session.sfreq()), std::move(before));
+                 });
+
+    add_undoable(CommandEntry{.id = "browse.events.remove",
+                              .label = "Remove Event",
+                              .group = "Events",
+                              .description = "Removes an event by its index (browse.events.list).",
+                              .kind = CommandKind::Command,
+                              .params = params_of({{"index", integer("Index", "The event.", 0.0)}}, {"index"}),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"index", 0}}}},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     Eigen::MatrixXi before = m_session.events();
+                     Expected<Eigen::RowVector3i> removed = m_session.remove_event(static_cast<int>(params["index"].to_integer()));
+                     if (!removed) {
+                         return std::unexpected(failed(removed.error()));
+                     }
+                     return change(std::format("Remove event {} at {:.3f} s", (*removed)(2), ((*removed)(0) - m_session.first_sample()) / m_session.sfreq()), std::move(before));
+                 });
+
+    add_undoable(CommandEntry{.id = "browse.events.edit",
+                              .label = "Edit Event",
+                              .group = "Events",
+                              .description = "Changes the id or the time of an event.",
+                              .kind = CommandKind::Command,
+                              .params = params_of({{"index", integer("Index", "The event.", 0.0)},
+                                                   {"id", integer("Id", "The new id.", 1.0)},
+                                                   {"time", number("Time", "The new time in seconds from the first sample.", "s", 0.0)}},
+                                                  {"index"}),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"index", 0}, {"id", 9}}}},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     const auto index = static_cast<Eigen::Index>(params["index"].to_integer());
+                     Eigen::MatrixXi before = m_session.events();
+                     if (index < 0 || index >= before.rows()) {
+                         return std::unexpected(invalid(std::format("there is no event {} ({} events)", index, before.rows())));
+                     }
+                     Eigen::MatrixXi events = before;
+                     if (params.contains("id")) {
+                         events(index, 2) = static_cast<int>(params["id"].to_integer());
+                     }
+                     if (params.contains("time")) {
+                         const int sample = m_session.first_sample() + static_cast<int>(std::lround(params["time"].to_double() * m_session.sfreq()));
+                         if (sample > m_session.last_sample()) {
+                             return std::unexpected(invalid("the time lies after the end of the recording"));
+                         }
+                         events(index, 0) = sample;
+                     }
+                     m_session.set_events(events);
+                     return change(std::format("Edit event {}", index), std::move(before));
+                 });
+
+    add(CommandEntry{.id = "browse.events.jump",
+                     .label = "Jump to Event",
+                     .group = "Events",
+                     .menu_path = "View/Next Event",
+                     .default_shortcut = "Ctrl+Right",
+                     .description = "Centres the traces on an event: by index, or the next or previous one (of an id) after the middle of the window.",
+                     .kind = CommandKind::Command,
+                     .params = params_of({{"index", integer("Index", "The event; -1 for next or previous.", -1.0, -1)},
+                                          {"direction", choice("Direction", "Without an index: the next or the previous event.", {"next", "previous"}, "next")},
+                                          {"id", integer("Id", "Only events of this id; 0 for any.", 0.0, 0)}}),
+                     .result = result_of("{index, sample, time}"),
+                     .enabled = open,
+                     .effects = EffectConfigure,
+                     .examples = {JSONObject{{"direction", "next"}, {"id", 1}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         const Eigen::MatrixXi& events = m_session.events();
+                         auto index = static_cast<Eigen::Index>(params["index"].to_integer(-1));
+                         const int id = static_cast<int>(params["id"].to_integer());
+                         const BrowseView& view = m_session.view();
+                         if (index < 0) {
+                             const int middle = m_session.first_sample() + static_cast<int>(std::lround((view.start + view.duration / 2.0) * m_session.sfreq()));
+                             const bool next = params["direction"].to_std_string() != "previous";
+                             index = -1;
+                             for (Eigen::Index i = next ? 0 : events.rows() - 1; next ? i < events.rows() : i >= 0; i += next ? 1 : -1) {
+                                 if ((id == 0 || events(i, 2) == id) && (next ? events(i, 0) > middle + 1 : events(i, 0) < middle - 1)) {
+                                     index = i;
+                                     break;
+                                 }
+                             }
+                             if (index < 0) {
+                                 return std::unexpected(CommandError{"not_found", "there is no such event", "Try the other direction or another id."});
+                             }
+                         }
+                         if (index >= events.rows()) {
+                             return std::unexpected(invalid(std::format("there is no event {} ({} events)", index, events.rows())));
+                         }
+                         const double time = (events(index, 0) - m_session.first_sample()) / m_session.sfreq();
+                         BrowseView moved = view;
+                         moved.start = time - view.duration / 2.0;
+                         std::ignore = m_session.set_view(moved);
+                         return JSONValue(JSONObject{{"index", static_cast<int>(index)}, {"sample", events(index, 0)}, {"time", time}});
+                     }});
+
+    add_undoable(CommandEntry{.id = "browse.events.load",
+                              .label = "Load Events",
+                              .group = "Events",
+                              .menu_path = "File/Load Events\xE2\x80\xA6",
+                              .description = "Replaces the events with those of an event file: FIFF (-eve.fif) or MNE's text format.",
+                              .kind = CommandKind::Dialog,
+                              .params = params_of({{"file", file("The event file.")}}, {"file"}),
+                              .ui_hints = file_filters({{"Event files", "fif;eve;txt"}}),
+                              .enabled = open,
+                              .effects = EffectConfigure},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     Expected<Eigen::MatrixXi> events = m_session.read_events(path_from_utf8(params["file"].to_std_string()));
+                     if (!events) {
+                         return std::unexpected(failed(events.error()));
+                     }
+                     Eigen::MatrixXi before = m_session.events();
+                     m_session.set_events(*events);
+                     return change(std::format("Load {} events", events->rows()), std::move(before));
+                 });
+
+    add(CommandEntry{.id = "browse.events.save",
+                     .label = "Save Events",
+                     .group = "Events",
+                     .menu_path = "File/Save Events\xE2\x80\xA6",
+                     .description = "Writes the events to an event file, FIFF for a name with .fif (e.g. -eve.fif), else MNE's text format, as mne.write_events.",
+                     .kind = CommandKind::Dialog,
+                     .params = params_of({{"file", file("The event file to write.")}}, {"file"}),
+                     .result = result_of("{file, events}"),
+                     .ui_hints = file_filters({{"FIFF event files", "fif"}, {"Text event files", "eve;txt"}}),
+                     .enabled = open,
+                     .effects = EffectWriteFile,
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         const std::string path = params["file"].to_std_string();
+                         if (Expected<void> written = m_session.write_events(path_from_utf8(path)); !written) {
+                             return std::unexpected(failed(written.error()));
+                         }
+                         return JSONValue(JSONObject{{"file", path}, {"events", static_cast<int>(m_session.events().rows())}});
+                     }});
+}
+
+//=============================================================================================================
+
+void BrowseCommands::add_annotation_commands()
+{
+    BrowseSession& session = m_session;
+    const auto open = [&session]() {
+        return session.is_open();
+    };
+    const auto change = [this](std::string label, Annotations before) {
+        Annotations after = m_session.annotations();
+        return viz::UndoableChange{.label = std::move(label),
+                                   .undo = [this, before = std::move(before)]() { m_session.set_annotations(before); },
+                                   .redo = [this, after = std::move(after)]() { m_session.set_annotations(after); }};
+    };
+
+    add_undoable(CommandEntry{.id = "browse.annotations.add",
+                              .label = "Add Annotation",
+                              .group = "Annotations",
+                              .menu_path = "Edit/Add Annotation\xE2\x80\xA6",
+                              .description = "Annotates a span of the recording; a description starting with 'BAD' leaves the span out of averages, covariances and "
+                                             "projectors (reject_by_annotation). A drag with the right button on the traces does it.",
+                              .kind = CommandKind::Command,
+                              .params = params_of({{"onset", number("Onset", "Start in seconds from the first sample.", "s", 0.0)},
+                                                   {"duration", number("Duration", "Length in seconds.", "s", 0.0, {}, 1.0)},
+                                                   {"description", text("Description", "E.g. 'BAD_blink' or 'eyes closed'.", "BAD_")}},
+                                                  {"onset"}),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"onset", 20.0}, {"duration", 2.0}, {"description", "BAD_movement"}}}},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     const double onset = params["onset"].to_double();
+                     const double duration = params["duration"].to_double(1.0);
+                     if (onset * m_session.sfreq() > m_session.samples()) {
+                         return std::unexpected(invalid("the onset lies after the end of the recording"));
+                     }
+                     Annotations before = m_session.annotations();
+                     Annotations annotations = before;
+                     annotations.append(onset, duration, params["description"].to_std_string());
+                     m_session.set_annotations(std::move(annotations));
+                     return change(std::format("Annotate {:.2f} s at {:.2f} s", duration, onset), std::move(before));
+                 });
+
+    add_undoable(CommandEntry{.id = "browse.annotations.remove",
+                              .label = "Remove Annotation",
+                              .group = "Annotations",
+                              .description = "Removes an annotation by its index (browse.annotations.list).",
+                              .kind = CommandKind::Command,
+                              .params = params_of({{"index", integer("Index", "The annotation.", 0.0)}}, {"index"}),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"index", 0}}}},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     const auto index = static_cast<std::size_t>(params["index"].to_integer());
+                     Annotations before = m_session.annotations();
+                     if (index >= before.size()) {
+                         return std::unexpected(invalid(std::format("there is no annotation {} ({} annotations)", index, before.size())));
+                     }
+                     Annotations annotations = before;
+                     annotations.erase(annotations.begin() + static_cast<std::ptrdiff_t>(index));
+                     m_session.set_annotations(std::move(annotations));
+                     return change(std::format("Remove annotation {}", index), std::move(before));
+                 });
+
+    add(CommandEntry{.id = "browse.annotations.list",
+                     .label = "List Annotations",
+                     .group = "Annotations",
+                     .description = "The annotations: index, onset and duration in seconds from the first sample, description.",
+                     .kind = CommandKind::Status,
+                     .result = result_of("{count, annotations: [{index, onset, duration, description}]}"),
+                     .enabled = open,
+                     .effects = EffectObserve,
+                     .handler = [this](const JSONObject&) -> CommandOutcome {
+                         JSONArray list;
+                         int index = 0;
+                         for (const Annotation& annotation : m_session.annotations()) {
+                             list.append(JSONObject{{"index", index++}, {"onset", annotation.onset}, {"duration", annotation.duration}, {"description", annotation.description}});
+                         }
+                         return JSONValue(JSONObject{{"count", index}, {"annotations", list}});
+                     }});
+
+    add_undoable(CommandEntry{.id = "browse.annotations.load",
+                              .label = "Load Annotations",
+                              .group = "Annotations",
+                              .menu_path = "File/Load Annotations\xE2\x80\xA6",
+                              .description = "Replaces the annotations with those of a file (FIFF -annot.fif, CSV or text); onsets in seconds from the first sample.",
+                              .kind = CommandKind::Dialog,
+                              .params = params_of({{"file", file("The annotation file.")}}, {"file"}),
+                              .ui_hints = file_filters({{"Annotations", "fif;csv;txt"}}),
+                              .enabled = open,
+                              .effects = EffectConfigure},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     Expected<Annotations> annotations = read_annotations(path_from_utf8(params["file"].to_std_string()));
+                     if (!annotations) {
+                         return std::unexpected(failed(annotations.error()));
+                     }
+                     Annotations before = m_session.annotations();
+                     m_session.set_annotations(*annotations);
+                     return change(std::format("Load {} annotations", annotations->size()), std::move(before));
+                 });
+
+    add(CommandEntry{.id = "browse.annotations.save",
+                     .label = "Save Annotations",
+                     .group = "Annotations",
+                     .menu_path = "File/Save Annotations\xE2\x80\xA6",
+                     .description = "Writes the annotations: FIFF for .fif, CSV for .csv, else text.",
+                     .kind = CommandKind::Dialog,
+                     .params = params_of({{"file", file("The annotation file to write.")}}, {"file"}),
+                     .result = result_of("{file, annotations}"),
+                     .ui_hints = file_filters({{"Annotations", "fif;csv;txt"}}),
+                     .enabled = open,
+                     .effects = EffectWriteFile,
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         const std::string path = params["file"].to_std_string();
+                         if (Expected<void> written = write_annotations(path_from_utf8(path), m_session.annotations()); !written) {
+                             return std::unexpected(failed(written.error()));
+                         }
+                         return JSONValue(JSONObject{{"file", path}, {"annotations", static_cast<int>(m_session.annotations().size())}});
+                     }});
+}
+
+//=============================================================================================================
+
+void BrowseCommands::add_projector_commands()
+{
+    BrowseSession& session = m_session;
+    const auto open = [&session]() {
+        return session.is_open();
+    };
+    const auto change = [this](std::string label, std::vector<Projection> before) {
+        std::vector<Projection> after = m_session.projectors();
+        return viz::UndoableChange{.label = std::move(label),
+                                   .undo = [this, before = std::move(before)]() { m_session.set_projectors(before); },
+                                   .redo = [this, after = std::move(after)]() { m_session.set_projectors(after); }};
+    };
+
+    add(CommandEntry{.id = "browse.proj.list",
+                     .label = "List Projectors",
+                     .group = "Projectors",
+                     .description = "The SSP projectors: index, description, whether it is on, its vectors and channels.",
+                     .kind = CommandKind::Status,
+                     .result = result_of("{projectors: [{index, description, on, kind, vectors, channels}]}"),
+                     .enabled = open,
+                     .effects = EffectObserve,
+                     .handler = [this](const JSONObject&) -> CommandOutcome { return JSONValue(JSONObject{{"projectors", projectors_json(m_session.projectors())}}); }});
+
+    add_undoable(CommandEntry{.id = "browse.proj.toggle",
+                              .label = "Projector On or Off",
+                              .group = "Projectors",
+                              .description = "Turns a projector on or off; the traces, averages and the covariance of epochs use the projectors that are on.",
+                              .kind = CommandKind::Command,
+                              .params = params_of({{"index", integer("Index", "The projector.", 0.0)}, {"on", boolean("On", "On or off.", true)}}, {"index"}),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"index", 0}, {"on", false}}}},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     std::vector<Projection> before = m_session.projectors();
+                     const int index = static_cast<int>(params["index"].to_integer());
+                     const bool on = params["on"].to_bool(true);
+                     if (Expected<bool> set = m_session.set_projector(index, on); !set) {
+                         return std::unexpected(failed(set.error()));
+                     }
+                     return change(std::format("Projector {} {}", m_session.projectors()[static_cast<std::size_t>(index)].desc, on ? "on" : "off"), std::move(before));
+                 });
+
+    add_undoable(CommandEntry{.id = "browse.proj.all",
+                              .label = "All Projectors On or Off",
+                              .group = "Projectors",
+                              .menu_path = "Adjust/All Projectors On or Off",
+                              .description = "Turns every projector on or off, e.g. off while marking bad channels (mne_browse_raw's advice).",
+                              .kind = CommandKind::Command,
+                              .params = params_of({{"on", boolean("On", "On or off.", true)}}),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"on", false}}}},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     std::vector<Projection> before = m_session.projectors();
+                     std::vector<Projection> projs = before;
+                     const bool on = params["on"].to_bool(true);
+                     for (Projection& proj : projs) {
+                         proj.active = on;
+                     }
+                     m_session.set_projectors(std::move(projs));
+                     return change(on ? "All projectors on" : "All projectors off", std::move(before));
+                 });
+
+    add_undoable(CommandEntry{.id = "browse.proj.remove",
+                              .label = "Remove Projector",
+                              .group = "Projectors",
+                              .description = "Removes a projector from the session (not from the file).",
+                              .kind = CommandKind::Command,
+                              .params = params_of({{"index", integer("Index", "The projector.", 0.0)}}, {"index"}),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"index", 0}}}},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     std::vector<Projection> before = m_session.projectors();
+                     const auto index = static_cast<std::size_t>(params["index"].to_integer());
+                     if (index >= before.size()) {
+                         return std::unexpected(invalid(std::format("there is no projector {} ({} projectors)", index, before.size())));
+                     }
+                     std::vector<Projection> projs = before;
+                     const std::string desc = projs[index].desc;
+                     projs.erase(projs.begin() + static_cast<std::ptrdiff_t>(index));
+                     m_session.set_projectors(std::move(projs));
+                     return change("Remove projector " + desc, std::move(before));
+                 });
+
+    std::vector<Property> compute{{"start", number("Start", "Start in seconds from the first sample.", "s", 0.0, {}, 0.0)},
+                                  {"stop", number("Stop", "End in seconds; 0 for the end of the recording.", "s", 0.0, {}, 0.0)},
+                                  {"duration", number("Segment length", "Length of the segments whose covariance is summed.", "s", 0.01, {}, 1.0)},
+                                  {"n_grad", integer("Gradiometer vectors", "Vectors of the planar gradiometers.", 0.0, 2)},
+                                  {"n_mag", integer("Magnetometer vectors", "Vectors of the magnetometers.", 0.0, 2)},
+                                  {"n_eeg", integer("EEG vectors", "Vectors of the EEG.", 0.0, 0)},
+                                  {"on", boolean("On", "Turn the new projectors on.", false)}};
+    for (Property& property : limit_properties("reject_", "rejection of", {})) {
+        compute.push_back(std::move(property));
+    }
+    add_undoable(CommandEntry{.id = "browse.proj.compute",
+                              .label = "Compute Projectors",
+                              .group = "Projectors",
+                              .menu_path = "Process/Compute SSP Projectors\xE2\x80\xA6",
+                              .description = "Computes SSP projectors of the data (filtered with the active filter) as mne.compute_proj_raw: the covariance of segments "
+                                             "between start and stop, per channel type its leading singular vectors; the bad channels are left out. Normally of "
+                                             "empty-room data (mne_browse_raw's Create a new SSP operator).",
+                              .kind = CommandKind::Command,
+                              .params = params_of(compute),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"start", 0.0}, {"duration", 1.0}, {"n_grad", 2}, {"n_mag", 2}, {"n_eeg", 0}}}},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     std::vector<Projection> before = m_session.projectors();
+                     const double stop = params["stop"].to_double();
+                     Expected<int> added = m_session.compute_projectors(params["start"].to_double(), stop > 0.0 ? std::optional<double>(stop) : std::nullopt,
+                                                                        params["duration"].to_double(1.0), static_cast<int>(params["n_grad"].to_integer(2)),
+                                                                        static_cast<int>(params["n_mag"].to_integer(2)), static_cast<int>(params["n_eeg"].to_integer(0)),
+                                                                        limits_of(params, "reject_"), {});
+                     if (!added) {
+                         return std::unexpected(failed(added.error()));
+                     }
+                     if (params["on"].to_bool(false)) {
+                         for (std::size_t i = before.size(); i < m_session.projectors().size(); ++i) {
+                             std::ignore = m_session.set_projector(static_cast<int>(i), true);
+                         }
+                     }
+                     return change(std::format("Compute {} projectors", *added), std::move(before));
+                 });
+
+    add_undoable(CommandEntry{.id = "browse.proj.eeg_reference",
+                              .label = "Add Average EEG Reference",
+                              .group = "Projectors",
+                              .menu_path = "Process/Add Average EEG Reference",
+                              .description = "Adds the average EEG reference as a projector over the good EEG channels (mne.set_eeg_reference(projection=True)), on.",
+                              .kind = CommandKind::Instant,
+                              .enabled = open,
+                              .effects = EffectConfigure},
+                 [this, change](const JSONObject&) -> std::expected<viz::UndoableChange, CommandError> {
+                     std::optional<Projection> reference = m_session.eeg_reference_projector();
+                     if (!reference) {
+                         return std::unexpected(CommandError{"not_found", "there are no good EEG channels", {}});
+                     }
+                     std::vector<Projection> before = m_session.projectors();
+                     std::vector<Projection> projs = before;
+                     reference->active = true;
+                     projs.push_back(std::move(*reference));
+                     m_session.set_projectors(std::move(projs));
+                     return change("Add the average EEG reference", std::move(before));
+                 });
+
+    add_undoable(CommandEntry{.id = "browse.proj.load",
+                              .label = "Load Projectors",
+                              .group = "Projectors",
+                              .menu_path = "File/Load Projectors\xE2\x80\xA6",
+                              .description = "Reads the projectors of a FIFF file (-proj.fif or any file with projectors), on; keeps the present ones if asked.",
+                              .kind = CommandKind::Dialog,
+                              .params = params_of({{"file", file("The projector file.")}, {"keep", boolean("Keep", "Keep the present projectors.", true)}}, {"file"}),
+                              .ui_hints = file_filters({{"Projector files", "fif"}}),
+                              .enabled = open,
+                              .effects = EffectConfigure},
+                 [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     Expected<std::vector<Projection>> read = m_session.read_projectors(path_from_utf8(params["file"].to_std_string()));
+                     if (!read) {
+                         return std::unexpected(failed(read.error()));
+                     }
+                     std::vector<Projection> before = m_session.projectors();
+                     std::vector<Projection> projs = params["keep"].to_bool(true) ? before : std::vector<Projection>{};
+                     for (Projection& proj : *read) {
+                         proj.active = true;
+                         projs.push_back(std::move(proj));
+                     }
+                     m_session.set_projectors(std::move(projs));
+                     return change(std::format("Load {} projectors", read->size()), std::move(before));
+                 });
+
+    add(CommandEntry{.id = "browse.proj.save",
+                     .label = "Save Projectors",
+                     .group = "Projectors",
+                     .menu_path = "File/Save Projectors\xE2\x80\xA6",
+                     .description = "Writes the projectors to a -proj.fif file, as mne.write_proj.",
+                     .kind = CommandKind::Dialog,
+                     .params = params_of({{"file", file("The projector file to write, e.g. sample-proj.fif.")}}, {"file"}),
+                     .result = result_of("{file, projectors}"),
+                     .ui_hints = file_filters({{"Projector files", "fif"}}),
+                     .enabled = open,
+                     .effects = EffectWriteFile,
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         const std::string path = params["file"].to_std_string();
+                         if (Expected<void> written = m_session.write_projectors(path_from_utf8(path)); !written) {
+                             return std::unexpected(failed(written.error()));
+                         }
+                         return JSONValue(JSONObject{{"file", path}, {"projectors", static_cast<int>(m_session.projectors().size())}});
+                     }});
+}
+
+//=============================================================================================================
+
+void BrowseCommands::add_average_commands()
+{
+    BrowseSession& session = m_session;
+    const auto open = [&session]() {
+        return session.is_open();
+    };
+
+    const BrowseEpochParameters defaults;
+    std::vector<Property> parameters{{"tmin", number("Start", "Start of the epoch relative to the event.", "s", {}, {}, defaults.tmin)},
+                                     {"tmax", number("End", "End of the epoch relative to the event.", "s", {}, {}, defaults.tmax)},
+                                     {"baseline", boolean("Baseline", "Subtract the mean of the baseline.", true)},
+                                     {"baseline_min", number("Baseline start", "Start of the baseline; the start of the epoch if not given.", "s")},
+                                     {"baseline_max", number("Baseline end", "End of the baseline.", "s", {}, {}, 0.0)},
+                                     {"proj", boolean("Projectors", "Apply the projectors that are on.", true)}};
+    for (Property& property : limit_properties("reject_", "rejection of", defaults.reject)) {
+        parameters.push_back(std::move(property));
+    }
+    for (Property& property : limit_properties("flat_", "flatness of", {})) {
+        parameters.push_back(std::move(property));
+    }
+    add_undoable(CommandEntry{.id = "browse.average.parameters",
+                              .label = "Averaging Preferences",
+                              .group = "Averaging",
+                              .menu_path = "Adjust/Averaging Preferences\xE2\x80\xA6",
+                              .description = "The epochs of averaging and of the covariance of epochs, as mne.Epochs: the window, the baseline, the peak-to-peak "
+                                             "rejection (fT/cm, fT, uV) and flatness limits, and the projection. MNE's standard: -0.2 to 0.5 s, baseline to 0 s, "
+                                             "4000 fT/cm, 4000 fT, 150 uV EOG.",
+                              .kind = CommandKind::Command,
+                              .params = params_of(parameters),
+                              .enabled = open,
+                              .effects = EffectConfigure,
+                              .examples = {JSONObject{{"tmin", -0.2}, {"tmax", 0.5}, {"reject_grad", 4000.0}, {"reject_mag", 4000.0}, {"reject_eog", 150.0}}}},
+                 [this](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                     BrowseEpochParameters next = m_session.epoch_parameters();
+                     const BrowseEpochParameters before = next;
+                     next.tmin = params["tmin"].to_double(next.tmin);
+                     next.tmax = params["tmax"].to_double(next.tmax);
+                     if (next.tmax <= next.tmin) {
+                         return std::unexpected(invalid("the epoch must end after it starts"));
+                     }
+                     next.baseline = params["baseline"].to_bool(next.baseline);
+                     next.baseline_min = optional_number(params, "baseline_min");
+                     next.baseline_max = params.contains("baseline_max") ? optional_number(params, "baseline_max") : next.baseline_max;
+                     next.proj = params["proj"].to_bool(next.proj);
+                     next.reject = limits_of(params, "reject_");
+                     next.flat = limits_of(params, "flat_");
+                     m_session.set_epoch_parameters(next);
+                     return viz::UndoableChange{.label = std::format("Epochs {:g} to {:g} s", next.tmin, next.tmax),
+                                                .undo = [this, before]() { m_session.set_epoch_parameters(before); },
+                                                .redo = [this, next]() { m_session.set_epoch_parameters(next); }};
+                 });
+
+    add(CommandEntry{.id = "browse.average",
+                     .label = "Average",
+                     .group = "Averaging",
+                     .menu_path = "Process/Average\xE2\x80\xA6",
+                     .default_shortcut = "Ctrl+Shift+A",
+                     .description = "Averages the epochs of each condition (an event id and its name) with the averaging preferences, as "
+                                    "mne.Epochs(...)[name].average(); every event id if no condition is given. The averages replace the previous ones.",
+                     .kind = CommandKind::Command,
+                     .params = params_of({{"conditions",
+                                           list_of("Conditions", "Name and event id of each condition, e.g. [{'name': 'auditory/left', 'id': 1}].",
+                                                   JSONObject{{"type", "object"},
+                                                              {"properties", JSONObject{{"name", JSONObject{{"type", "string"}}}, {"id", JSONObject{{"type", "integer"}}}}},
+                                                              {"required", JSONArray{"id"}}})}}),
+                     .result = result_of("browse.average.list"),
+                     .enabled = open,
+                     .effects = EffectConfigure,
+                     .examples = {JSONObject{{"conditions", JSONArray{JSONObject{{"name", "auditory/left"}, {"id", 1}}, JSONObject{{"name", "auditory/right"}, {"id", 2}}}}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         std::vector<std::pair<std::string, int>> conditions;
+                         for (const JSONValue& condition : params["conditions"].to_array(JSONArray())) {
+                             const int id = static_cast<int>(condition["id"].to_integer());
+                             const std::string name = condition["name"].to_std_string();
+                             conditions.emplace_back(name.empty() ? std::to_string(id) : name, id);
+                         }
+                         if (conditions.empty()) {
+                             std::set<int> ids;
+                             for (Eigen::Index i = 0; i < m_session.events().rows(); ++i) {
+                                 ids.insert(m_session.events()(i, 2));
+                             }
+                             for (const int id : ids) {
+                                 conditions.emplace_back(std::to_string(id), id);
+                             }
+                         }
+                         if (Expected<int> averaged = m_session.average(conditions); !averaged) {
+                             return std::unexpected(failed(averaged.error(), "Find the events first (browse.events.find)."));
+                         }
+                         return m_application.run("browse.average.list");
+                     }});
+
+    add(CommandEntry{.id = "browse.average.list",
+                     .label = "List Averages",
+                     .group = "Averaging",
+                     .description = "The averages: name, event id, events, epochs averaged (nave), dropped epochs with their reasons, and the parameters.",
+                     .kind = CommandKind::Status,
+                     .result = result_of("{parameters, averages: [{name, id, events, nave, dropped, reasons}]}"),
+                     .enabled = open,
+                     .effects = EffectObserve,
+                     .handler = [this](const JSONObject&) -> CommandOutcome {
+                         JSONArray list;
+                         for (const BrowseAverage& average : m_session.averages()) {
+                             JSONObject reasons;
+                             for (const auto& [sample, reason] : average.dropped) {
+                                 const std::string kind = reason == "NO_DATA" || reason.starts_with("BAD") || reason.starts_with("bad") ? reason : "rejected";
+                                 reasons[kind] = JSONValue(reasons[kind].to_integer() + 1);
+                             }
+                             list.append(JSONObject{{"name", average.name},
+                                                    {"id", average.event_id},
+                                                    {"events", average.events},
+                                                    {"nave", average.evoked.nave},
+                                                    {"dropped", static_cast<int>(average.dropped.size())},
+                                                    {"reasons", reasons},
+                                                    {"channels", static_cast<int>(average.evoked.data.rows())},
+                                                    {"samples", static_cast<int>(average.evoked.data.cols())}});
+                         }
+                         return JSONValue(JSONObject{{"parameters", parameters_json(m_session.epoch_parameters())}, {"averages", list}});
+                     }});
+
+    add(CommandEntry{.id = "browse.average.show",
+                     .label = "Show Averages",
+                     .group = "Averaging",
+                     .menu_path = "View/Show Averages\xE2\x80\xA6",
+                     .description = "Shows the averages of a channel type: one condition as a butterfly plot with its global field power, or every condition in "
+                                    "the topographic layout of the sensors.",
+                     .kind = CommandKind::Command,
+                     .params = params_of({{"type", choice("Channel type", "Gradiometers, magnetometers or EEG.", {"grad", "mag", "eeg"}, "grad")},
+                                          {"layout", choice("Layout", "Butterfly or topography.", {"butterfly", "topography"}, "butterfly")},
+                                          {"condition", text("Condition", "The condition of the butterfly plot; empty for the first.")}}),
+                     .result = result_of("{type, layout, condition}"),
+                     .effects = EffectConfigure,
+                     .examples = {JSONObject{{"type", "mag"}, {"layout", "topography"}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         BrowseView view = m_session.view();
+                         view.evoked_type = params["type"].to_std_string();
+                         view.evoked_layout = params["layout"].to_std_string();
+                         if (params.contains("condition")) {
+                             view.evoked_condition = params["condition"].to_std_string();
+                             if (!view.evoked_condition.empty() &&
+                                 std::ranges::none_of(m_session.averages(), [&](const BrowseAverage& a) { return a.name == view.evoked_condition; })) {
+                                 return std::unexpected(invalid(std::format("there is no average '{}'", view.evoked_condition), "browse.average.list names them."));
+                             }
+                         }
+                         if (Expected<void> set = m_session.set_view(view); !set) {
+                             return std::unexpected(failed(set.error()));
+                         }
+                         return JSONValue(JSONObject{{"type", view.evoked_type}, {"layout", view.evoked_layout}, {"condition", view.evoked_condition}});
+                     }});
+
+    add(CommandEntry{.id = "browse.average.load",
+                     .label = "Open Evoked Data",
+                     .group = "Averaging",
+                     .menu_path = "File/Open Evoked Data\xE2\x80\xA6",
+                     .description = "Reads the averages of an -ave.fif file into the averages, as mne_browse_raw's Open evoked (unfiltered, without baseline).",
+                     .kind = CommandKind::Dialog,
+                     .params = params_of({{"file", file("The evoked file.")}}, {"file"}),
+                     .result = result_of("browse.average.list"),
+                     .ui_hints = file_filters({{"Evoked files", "fif"}}),
+                     .enabled = open,
+                     .effects = EffectConfigure,
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         Expected<EvokedSet> read = read_evokeds(path_from_utf8(params["file"].to_std_string()), {}, std::nullopt, false);
+                         if (!read) {
+                             return std::unexpected(failed(read.error()));
+                         }
+                         std::vector<BrowseAverage> averages;
+                         for (const Evoked& evoked : read->evoked) {
+                             BrowseAverage average;
+                             average.name = evoked.comment;
+                             average.evoked = evoked;
+                             average.events = evoked.nave;
+                             averages.push_back(std::move(average));
+                         }
+                         m_session.set_averages(std::move(averages));
+                         return m_application.run("browse.average.list");
+                     }});
+
+    add(CommandEntry{.id = "browse.average.save",
+                     .label = "Save Averages",
+                     .group = "Averaging",
+                     .menu_path = "File/Save Averages\xE2\x80\xA6",
+                     .description = "Writes the averages to an -ave.fif file, as mne.write_evokeds.",
+                     .kind = CommandKind::Dialog,
+                     .params = params_of({{"file", file("The evoked file to write, e.g. sample-ave.fif.")}}, {"file"}),
+                     .result = result_of("{file, averages}"),
+                     .ui_hints = file_filters({{"Evoked files", "fif"}}),
+                     .enabled = open,
+                     .effects = EffectWriteFile,
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         const std::string path = params["file"].to_std_string();
+                         if (Expected<void> written = m_session.write_averages(path_from_utf8(path)); !written) {
+                             return std::unexpected(failed(written.error(), "Average first (browse.average)."));
+                         }
+                         return JSONValue(JSONObject{{"file", path}, {"averages", static_cast<int>(m_session.averages().size())}});
+                     }});
+}
+
+//=============================================================================================================
+
+void BrowseCommands::add_covariance_commands()
+{
+    BrowseSession& session = m_session;
+    const auto open = [&session]() {
+        return session.is_open();
+    };
+
+    std::vector<Property> raw{{"tmin", number("Start", "Start in seconds from the first sample.", "s", 0.0, {}, 0.0)},
+                              {"tmax", number("End", "End in seconds; 0 for the end of the recording.", "s", 0.0, {}, 0.0)},
+                              {"tstep", number("Segment length", "Length of the segments rejected as epochs.", "s", 0.01, {}, 0.2)}};
+    for (Property& property : limit_properties("reject_", "rejection of", {})) {
+        raw.push_back(std::move(property));
+    }
+    add(CommandEntry{.id = "browse.covariance.raw",
+                     .label = "Covariance of Raw Data",
+                     .group = "Covariance",
+                     .menu_path = "Process/Compute Raw Data Covariance\xE2\x80\xA6",
+                     .description = "Estimates the noise covariance of continuous data (filtered with the active filter) as mne.compute_raw_covariance "
+                                    "with method 'empirical': segments of tstep seconds between tmin and tmax, rejected by peak-to-peak limits, the mean removed.",
+                     .kind = CommandKind::Command,
+                     .params = params_of(raw),
+                     .result = result_of("browse.covariance.info"),
+                     .enabled = open,
+                     .effects = EffectConfigure,
+                     .examples = {JSONObject{{"tmin", 0.0}, {"tmax", 0.0}, {"tstep", 0.2}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         const double tmax = params["tmax"].to_double();
+                         if (Expected<void> computed = m_session.compute_raw_covariance(params["tmin"].to_double(), tmax > 0.0 ? std::optional<double>(tmax) : std::nullopt,
+                                                                                        params["tstep"].to_double(0.2), limits_of(params, "reject_"), {});
+                             !computed) {
+                             return std::unexpected(failed(computed.error()));
+                         }
+                         return m_application.run("browse.covariance.info");
+                     }});
+
+    add(CommandEntry{.id = "browse.covariance.epochs",
+                     .label = "Covariance of Epochs",
+                     .group = "Covariance",
+                     .menu_path = "Process/Compute Covariance of Epochs\xE2\x80\xA6",
+                     .description = "Estimates the noise covariance of the epochs of event ids (averaging preferences, the projectors that are on) within "
+                                    "[tmin, tmax], as mne.compute_covariance(epochs, tmax=0, method='empirical'): the pre-stimulus noise.",
+                     .kind = CommandKind::Command,
+                     .params = params_of({{"event_ids", list_of("Event ids", "The event ids; all if none are given.", JSONObject{{"type", "integer"}})},
+                                          {"tmin", number("Start", "Start of the window in the epoch; its start if not given.", "s")},
+                                          {"tmax", number("End", "End of the window in the epoch.", "s", {}, {}, 0.0)}}),
+                     .result = result_of("browse.covariance.info"),
+                     .enabled = open,
+                     .effects = EffectConfigure,
+                     .examples = {JSONObject{{"event_ids", JSONArray{1, 2, 3, 4}}, {"tmax", 0.0}}},
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         std::vector<int> ids;
+                         for (const JSONValue& id : params["event_ids"].to_array(JSONArray())) {
+                             ids.push_back(static_cast<int>(id.to_integer()));
+                         }
+                         if (ids.empty()) {
+                             std::set<int> all;
+                             for (Eigen::Index i = 0; i < m_session.events().rows(); ++i) {
+                                 all.insert(m_session.events()(i, 2));
+                             }
+                             ids.assign(all.begin(), all.end());
+                         }
+                         if (Expected<void> computed = m_session.compute_epochs_covariance(ids, optional_number(params, "tmin"), optional_number(params, "tmax")); !computed) {
+                             return std::unexpected(failed(computed.error()));
+                         }
+                         return m_application.run("browse.covariance.info");
+                     }});
+
+    add(CommandEntry{.id = "browse.covariance.info",
+                     .label = "Covariance",
+                     .group = "Covariance",
+                     .description = "The noise covariance: how it was computed, its channels, degrees of freedom, segments or epochs, and the noise level by "
+                                    "channel type (the root of the mean diagonal, in fT/cm, fT, uV).",
+                     .kind = CommandKind::Status,
+                     .result = result_of("{computed, source, channels, nfree, segments, projectors, noise}"),
+                     .enabled = open,
+                     .effects = EffectObserve,
+                     .handler = [this](const JSONObject&) -> CommandOutcome {
+                         const std::optional<BrowseCovariance>& covariance = m_session.covariance();
+                         if (!covariance) {
+                             return JSONValue(JSONObject{{"computed", false}});
+                         }
+                         const Covariance& cov = covariance->covariance;
+                         std::map<std::string, std::pair<double, int>> diagonal;
+                         for (std::size_t i = 0; i < cov.names.size(); ++i) {
+                             const int k = m_session.info().channelIndex(cov.names[i]);
+                             if (k < 0) {
+                                 continue;
+                             }
+                             std::string type;
+                             try {
+                                 type = m_session.info().channel_type(k);
+                             } catch (const std::invalid_argument&) {
+                                 continue;
+                             }
+                             diagonal[type].first += cov.data(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(i));
+                             diagonal[type].second += 1;
+                         }
+                         JSONObject noise;
+                         for (const auto& [type, sum] : diagonal) {
+                             noise.insert(type, std::sqrt(sum.first / sum.second) / browse_display_unit(type));
+                         }
+                         return JSONValue(JSONObject{{"computed", true},
+                                                     {"source", covariance->source},
+                                                     {"channels", static_cast<int>(cov.names.size())},
+                                                     {"nfree", cov.nfree},
+                                                     {"segments", covariance->segments},
+                                                     {"projectors", static_cast<int>(cov.projs.size())},
+                                                     {"noise", noise}});
+                     }});
+
+    add(CommandEntry{.id = "browse.covariance.save",
+                     .label = "Save Covariance",
+                     .group = "Covariance",
+                     .menu_path = "File/Save Covariance\xE2\x80\xA6",
+                     .description = "Writes the noise covariance to a -cov.fif file, as mne.write_cov.",
+                     .kind = CommandKind::Dialog,
+                     .params = params_of({{"file", file("The covariance file to write, e.g. sample-cov.fif.")}}, {"file"}),
+                     .result = result_of("{file}"),
+                     .ui_hints = file_filters({{"Covariance files", "fif"}}),
+                     .enabled = open,
+                     .effects = EffectWriteFile,
+                     .handler = [this](const JSONObject& params) -> CommandOutcome {
+                         const std::string path = params["file"].to_std_string();
+                         if (Expected<void> written = m_session.write_covariance(path_from_utf8(path)); !written) {
+                             return std::unexpected(failed(written.error(), "Compute a covariance first."));
+                         }
+                         return JSONValue(JSONObject{{"file", path}});
+                     }});
+}
+
+//=============================================================================================================
+
+void BrowseCommands::add_session_handlers()
+{
+    // The session document keeps the file and what was done with it; app.open opens the file again and restores it
+    m_application.set_session_handlers(
+        [this](viz::ApplicationSession& document) {
+            if (!m_session.is_open()) {
+                document.set_section("browse", JSONObject{});
+                return;
+            }
+            JSONArray bads;
+            for (const std::string& bad : m_session.bads()) {
+                bads.append(bad);
+            }
+            JSONArray on;
+            for (const Projection& proj : m_session.projectors()) {
+                on.append(JSONObject{{"description", proj.desc}, {"on", proj.active}});
+            }
+            JSONArray annotations;
+            for (const Annotation& annotation : m_session.annotations()) {
+                annotations.append(JSONObject{{"onset", annotation.onset}, {"duration", annotation.duration}, {"description", annotation.description}});
+            }
+            const BrowseView& view = m_session.view();
+            document.set_section("browse", JSONObject{{"file", utf8_from_path(m_session.file())}, {"bads", bads}, {"filter", filter_json(m_session.filter())}, {"events", events_json(m_session.events())}, {"annotations", annotations}, {"projectors", on}, {"view", JSONObject{{"start", view.start}, {"duration", view.duration}, {"selection", view.selection}}}});
+        },
+        [this](viz::ApplicationSession& document) {
+            const JSONObject section = document.section("browse");
+            const std::string file = section["file"].to_std_string();
+            if (file.empty() || !m_session.open(path_from_utf8(file))) {
+                return;
+            }
+            std::ignore = m_session.set_bads(strings_of(section["bads"]));
+            const JSONValue& filter = section["filter"];
+            BrowseFilter restored;
+            restored.highpass = filter["highpass"].to_double();
+            restored.lowpass = filter["lowpass"].to_double();
+            for (const JSONValue& f : filter["notch"].to_array(JSONArray())) {
+                restored.notch.push_back(f.to_double());
+            }
+            restored.active = filter["active"].to_bool();
+            std::ignore = m_session.set_filter(restored);
+            m_session.set_events(events_of(section["events"]));
+            Annotations annotations;
+            for (const JSONValue& annotation : section["annotations"].to_array(JSONArray())) {
+                annotations.append(annotation["onset"].to_double(), annotation["duration"].to_double(), annotation["description"].to_std_string());
+            }
+            m_session.set_annotations(std::move(annotations));
+            std::vector<Projection> projs = m_session.projectors();
+            for (const JSONValue& entry : section["projectors"].to_array(JSONArray())) {
+                for (Projection& proj : projs) {
+                    if (proj.desc == entry["description"].to_std_string()) {
+                        proj.active = entry["on"].to_bool(proj.active);
+                    }
+                }
+            }
+            m_session.set_projectors(std::move(projs));
+            BrowseView view = m_session.view();
+            view.start = section["view"]["start"].to_double(view.start);
+            view.duration = section["view"]["duration"].to_double(view.duration);
+            view.selection = section["view"]["selection"].to_std_string().empty() ? view.selection : section["view"]["selection"].to_std_string();
+            std::ignore = m_session.set_view(view);
+            m_application.history().clear();
+        });
+}

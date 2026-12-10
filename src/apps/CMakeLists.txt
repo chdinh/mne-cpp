@@ -40,12 +40,15 @@ option(BUILD_MNE_BROWSE "Build MNE Browse" ON)
 option(BUILD_MNE_ALIGN "Build MNE Align" ON)
 option(BUILD_MNE_ANONYMIZE_GUI "Build the GUI of MNE Anonymize" ON)
 
-# MNE Scan and MNE Analyze build without Qt; every other application needs Qt
+# MNE Scan, MNE Analyze and MNE Browse build without Qt; every other application needs Qt
 if(NOT WASM AND BUILD_MNE_SCAN)
   add_subdirectory(mne_scan)
 endif()
 if(NOT WASM AND BUILD_MNE_ANALYZE)
   add_subdirectory(mne_analyze)
+endif()
+if(NOT WASM AND BUILD_MNE_BROWSE)
+  add_subdirectory(mne_browse)
 endif()
 
 if(MNE_BUILD_QT)
