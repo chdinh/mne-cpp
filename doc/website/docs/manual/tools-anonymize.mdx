@@ -4,18 +4,18 @@ sidebar_label: mne_anonymize
 ---
 # MNE Anonymize
 
-This page describes the application MNE Anonymize, i.e. `mne_anonymize`. This application substitutes different **Personal Health Information** (PHI) and **Personal Identifiable Information** (PII) fields from a [FIFF (Functional Imaging File Format)](https://bids-specification.readthedocs.io/en/stable/99-appendices/06-meg-file-formats.html) file (*.fif*), with other values.
+This page describes the command line of MNE Anonymize, `mne_anonymize`. It substitutes different **Personal Health Information** (PHI) and **Personal Identifiable Information** (PII) fields from a [FIFF (Functional Imaging File Format)](https://bids-specification.readthedocs.io/en/stable/99-appendices/06-meg-file-formats.html) file (*.fif*), with other values. Its window, `mne_anonymize_gui`, is described in [MNE Anonymize](anonymize.mdx); both run the same command `anonymize.run` and write the same bytes.
 
-![](/img/mn_anonymizer_gui.png)
+![The fields of a file in the window of MNE Anonymize](/img/manual/auto/mne-anonymize/fields.png)
 
 ##### De-identifying vs Anonymizing
 PHI or PII can be substituted with default or user-specified values. This way, it is up to the user to have the output file, either anonymized or de-identified. The difference is that a de-identified file can be **re-identified** back while an anonymized one cannot.
 
 For instance, a field included as PHI could be the **measurment date and time** (see the following paragraph for more information). With MNE Anonymize application, the measurement date and time inside a FiFF file can be either substituted with a default date or it can be modified by a number of days offset. This way, you could de-identify this field in each file within a database of FIFF files and you could then distribute the files for research purposes. At any given time, knowing the number of days to offset the measurement date, a file can be **re-identified**. (Note. This is just an example, typically *.fif* files carry a lot more protected information apart from the measurement date).
 
-## GUI Mode
+## Window
 
-The GUI is a separate application, `mne_anonymize_gui`. It accepts the same options to pre-fill its fields, e.g. `mne_anonymize_gui --in example.fif -bdf`. `mne_anonymize` always runs on the command line. Both recognize the options below.
+The window is a separate application, `mne_anonymize_gui` ([MNE Anonymize](anonymize.mdx)): it opens the FIFF files given on its command line, e.g. `mne_anonymize_gui example.fif`, shows every field before and after, and has the options below in its inspector. `mne_anonymize` always runs on the command line.
 
 ## Command line Mode 
 
@@ -35,9 +35,9 @@ MNE Anonymize can also be executed in command line mode. This is intended for us
 |`-d --delete_input_file_after` *optional*| Delete input fiff file after anonymization. A confirmation message will be prompted to the user. Default: false |
 |`-f --avoid_delete_confirmation` *optional*| Avoid confirming the deletion of the input fiff file. Default: false|
 |`-b --brute` *optional*| Also anonymize subject's weight, height, sex and handedness, and project's ID, name, aim and comment. Default: false |
-|`--md --measurement_date <value>` *optional*| Specify the measurement date. Only when anonymizing a single file. Format: DDMMYYYY Default: 01012000. |
+|`--md --measurement_date <value>` *optional*| Specify the measurement date. Only when anonymizing a single file. Format: DDMMYYYY or YYYY-MM-DD. Default: 01012000. |
 |`--mdo --measurement_date_offset <value>` *optional*| Specify number of days to subtract to the measurement date. Only allowed when anonymizing a single file. Default: 0 |
-|`--sb --subject_birthday <value>` *optional*| Specify the subject's birthday date. Only allowed when anonymizing a single file. Format: DDMMYYYY. Default: 01012000 |
+|`--sb --subject_birthday <value>` *optional*| Specify the subject's birthday date. Only allowed when anonymizing a single file. Format: DDMMYYYY or YYYY-MM-DD. Default: 01012000 |
 |`--sbo --subject_birthday_offset <value>` *optional*| Specify number of days to subtract to the subject's birthday. Only allowed when anonymizing a single file. Default: 0 |
 |`--his <value>` *optional*| Specify a Subject's ID within the Hospital system. Only allowed when anonymizing a single file. Default: 'mne_anonymize' |
 |`--mne_environment` *optional*| Also anonymize information added to the fif file through MNE Toolbox, like Working Directory or Command used. Default: false |
@@ -85,7 +85,7 @@ It is important to remark that tags will not be deleted. The information in the 
 
 For all examples we will use MNE-CPP's sample data which can be found inside the project folder in `resources/data/MNE-sample-data/MEG/sample` folder. If you find that folder empty, please read `README.md` file inside `MNE-sample-data` folder.
 
-Run `mne_anonymize_gui` to use the GUI, or `mne_anonymize` on the command line. For instance:
+Run `mne_anonymize_gui` to use the window, or `mne_anonymize` on the command line. For instance:
 
 For specifying an input file to anonymize:
 
@@ -160,13 +160,14 @@ If a specific `tag` with PHI or PII infomation is not present in the FIFF file, 
 
 MNE Anonymize does not modify the input file. Moreover, this application can even read from write-protected folders. The new/altered output information will be stored in a newly created FIFF file. However, depending on the options, after MNE Anonymize has processed a FIFF file, there might be no way to recover the original information. Use this application with caution.
 
-## Online (Experimental)
+## In the browser
 
-An experimental [WebAssembly](online.mdx) build of MNE Anonymize is available. It runs entirely **locally** inside the browser — no installation needed, no data uploaded. Load a FIFF file, anonymize it, and download the result — all without any data leaving your machine. [Learn more about data privacy](online.mdx#data-privacy).
-
-- **[Launch stable MNE Anonymize in your browser](https://mne-cpp.github.io/wasm/mne_anonymize.html)**
-- **[Launch nightly MNE Anonymize in your browser](https://mne-cpp.github.io/wasm/dev/mne_anonymize.html)**
+The Qt for WebAssembly build of the 2.x window is retired with it. The browser build of the new window runs without
+Qt, through the SDL backend of `mne_viz` (D51): it anonymizes the files you pick in the browser and offers the
+results for download, without any data leaving your machine. [Learn more about data privacy](online.mdx#data-privacy).
 
 ## See Also
 
+- [MNE Anonymize](anonymize.mdx) — The window, the `anonymize.*` commands and agents
+- [Migrating from MNE Anonymize 2.x](anonymize-migration.mdx)
 - [Online Applications (WebAssembly)](online.mdx) — All browser-based MNE-CPP applications, data privacy, and technical background

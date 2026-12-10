@@ -1,0 +1,51 @@
+---
+title: Migrating from MNE Anonymize 2.x
+sidebar_label: Migrating from 2.x
+---
+# Migrating from MNE Anonymize 2.x
+
+MNE-CPP 3.0 replaces the Qt Widgets window of MNE Anonymize by a window on the shared application frame of MNE-CPP,
+drawn by `mne_viz` like MNE Scan and MNE Analyze. The program keeps its name, `mne_anonymize_gui`; the command-line
+tool `mne_anonymize` keeps its options and its output. What changes:
+
+| 2.x | 3.0 |
+|---|---|
+| A form with one input and one output file, filled by hand or by `mne_anonymize_gui --in file.fif -bdf` | Several files at once: `mne_anonymize_gui a.fif b.fif`, **File › Open FIFF Files** (Ctrl+Shift+O) or the welcome screen |
+| The values read from the file in read-only fields | Every field before and after, with what is kept and why ([Reviewing the fields](anonymize.mdx#reviewing-the-fields)) |
+| Options as checkboxes and date pickers | The same options in the inspector, generated from the command `anonymize.options`, with undo |
+| The output file next to the input, or chosen by hand | Next to each input with a suffix, into a folder, or over the input after a confirmation |
+| Deleting the input after anonymizing (`-d`, `-f`) | On the command line only (`mne_anonymize -d -f`); the window can write over the input instead |
+| No log | A log of the files opened and written, with the SHA-256 of each file written |
+| Qt Widgets on the desktop, Qt for WebAssembly in the browser | Qt or SDL on the desktop, headless for scripts and agents; the browser build without Qt follows (D51) |
+| No scripting | Every action is an `anonymize.*` command: the palette, the control channel (`--headless --control`) and agents through `mne_mcp` run them |
+
+## The command line
+
+`mne_anonymize` runs the command `anonymize.run` of the window's core, so the window, the command line and agents
+write the same bytes (`test_anonymize_paths` checks this). Its options, help text, exit codes and `--describe-json`
+are unchanged; `--measurement_date` and `--subject_birthday` also take YYYY-MM-DD now. Files written by MNE-Python,
+which have FIFF version 1.4, no longer cause the message "This file may not be compatible with this application".
+
+## Options of the 2.x window
+
+The 2.x window took the options of `mne_anonymize` to fill in its form. 3.0 opens the FIFF files given on its command
+line; set the options in the inspector, in a session file (**File › Save Session**) or with `anonymize.options`:
+
+| 2.x option | 3.0 |
+|---|---|
+| `--in file.fif` | `mne_anonymize_gui file.fif` |
+| `--out file.fif` | **Output** in the inspector, or `anonymize.run` with `output` |
+| `-b`, `--brute` | *Brute mode* |
+| `--md`, `--mdo`, `--sb`, `--sbo` | *Measurement date*, *Shift the measurement date*, *Subject's birthday*, *Shift the birthday*, *Days back* |
+| `--his` | *Hospital ID* |
+| `--mne_environment` | *MNE environment* |
+| `-v`, `-s`, `-d`, `-f` | Command line only |
+
+## For developers
+
+The anonymization moved from `src/tools/preprocessing/mne_anonymize` into the Qt-free core
+`src/apps/mne_anonymize/core` (`mne_anonymize_core`): `FiffAnonymizer` (now also on byte streams), the options, the
+fields before and after, the session with its file access and the `anonymize.*` commands. The window is
+`src/apps/mne_anonymize/ui` (`mne_anonymize_ui`), the executable `src/apps/mne_anonymize/app`. The old
+`src/apps/mne_anonymize_gui` and `test_mne_anonymize_gui` are gone; `test_anonymize_core`, `test_anonymize_window`,
+`test_anonymize_headless` and `test_anonymize_paths` test the new one.

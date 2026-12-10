@@ -1,0 +1,156 @@
+---
+title: MNE Anonymize
+sidebar_label: MNE Anonymize
+---
+# MNE Anonymize
+
+MNE Anonymize removes personal information from FIFF files before you share them: the subject's name, birthday,
+hospital ID and other details, the measurement date, the experimenter, the site and serial number of the device and
+the MAC address of the acquisition computer. It shows every field as it is in the file and as it will be written,
+writes the anonymized files, and keeps the files on your computer.
+
+MNE Anonymize has three faces that run the same commands, so they write byte-identical files:
+
+- the window, `mne_anonymize_gui`, described on this page;
+- the command-line tool [`mne_anonymize`](tools-anonymize.mdx), with the options of earlier versions;
+- agents, through the control channel and the MCP gateway `mne_mcp` (see [Agents and scripts](#agents-and-scripts)).
+
+![The MNE Anonymize window: a file with the personal information it holds and what is written instead](/img/manual/auto/mne-anonymize/review.png)
+
+## Starting MNE Anonymize
+
+```bash
+mne_anonymize_gui                          # the window, with a welcome screen
+mne_anonymize_gui sample_audvis_raw.fif    # the window with this file open (several files may be given)
+mne_anonymize_gui --dark                   # Anonymize Dark instead of Anonymize Light
+mne_anonymize_gui --backend sdl            # the window drawn through SDL instead of Qt
+mne_anonymize_gui --headless --control     # no window: the commands over the control channel
+mne_anonymize_gui --registry-json          # the commands as JSON
+```
+
+The window looks like MNE Scan and MNE Analyze, in the violet of the MNE Anonymize icon: the steps **Open**,
+**Review** and **Write** across the top, the files on the left, the personal information in the middle, the log
+below it, and the inspector with the options and the output on the right. Every action is also in the command
+palette (Ctrl+K).
+
+![The welcome screen](/img/manual/auto/mne-anonymize/welcome.png)
+
+## Opening files
+
+**File › Open FIFF Files** (Ctrl+Shift+O) or the card *Open FIFF files* of the welcome screen opens one or several FIFF
+files: raw data, evoked responses, forward and inverse solutions, covariance matrices. MNE Anonymize reads each file
+once to find its personal information. The **Files** tile lists the opened files with their size and how many fields
+change; a click shows one in the middle. A file that is no FIFF file, or that ends within a tag, is refused with a
+message in the log.
+
+## Reviewing the fields
+
+The tile **Personal information** shows the file: its name, folder, size and FIFF version, the file it will be written
+to, and its state (*n fields change*, *Written*, *Failed*). Below, every piece of personal or site information found
+in the file, by group - File, Measurement, Subject, Project, Device, MNE environment:
+
+- a field that is **replaced** shows its value in the file struck through, an arrow and the value written;
+- a field that is **kept** says why: *kept (brute mode off)*, *kept (MNE environment off)* or *unchanged* (the
+  value written equals the one in the file);
+- a field found in several tags, such as the time of the file and block IDs, shows how many (×4) and the first value
+  that changes;
+- *Not in this file* lists the fields MNE Anonymize knows that the file does not hold.
+
+If the file holds MRI data, a banner warns that a face can be reconstructed from it: MNE Anonymize does not change
+MRI data.
+
+![The fields of a file with brute mode and the MNE environment on](/img/manual/auto/mne-anonymize/fields.png)
+
+The rail button **Fields** (the lock) lists every field MNE Anonymize may change and the option it depends on.
+
+![What MNE Anonymize changes](/img/manual/auto/mne-anonymize/what-changes.png)
+
+## Options
+
+The inspector's **Options** are those of `mne_anonymize`; the fields follow every change at once:
+
+| Option | In the window | On the command line | Default |
+|---|---|---|---|
+| Replace the measurement date by a date | *Measurement date* | `--md DDMMYYYY` | 2000-01-01 01:01:00 local time |
+| Shift the measurement date back by days | *Shift the measurement date*, *Days back* | `--mdo N` | off |
+| Replace the subject's birthday by a date | *Subject's birthday* | `--sb DDMMYYYY` | 2000-01-01 |
+| Shift the birthday back by days | *Shift the birthday*, *Days back* | `--sbo N` | off |
+| The hospital ID written | *Hospital ID* | `--his ID` | `mne_anonymize` |
+| Also sex, handedness, weight, height and the project's ID, name, aim and comment | *Brute mode* | `--brute` | off |
+| Also the working directory and command line of the MNE tools | *MNE environment* | `--mne_environment` | off |
+
+Dates are given as YYYY-MM-DD (or as DDMMYYYY, like on the command line). A date that names no day, such as
+2001-02-31, is written as 0 and reported in the inspector. Shifting keeps the time of day and moves the dates of the
+file IDs, the helium info and the annotations with the measurement date. **Edit › Undo** (Ctrl+Z) takes a change of
+the options back.
+
+![Brute mode and shifted dates in Anonymize Dark](/img/manual/auto/mne-anonymize/options.png)
+
+## Writing the anonymized files
+
+The inspector's **Output** says where the files go:
+
+- *Next to input*: in the folder of each file, with the suffix (`_anonymized` by default) before the first dot of its
+  name, as `mne_anonymize` names it (`sample_audvis_raw.fif` → `sample_audvis_raw_anonymized.fif`);
+- *Into folder*: into the folder given, with the suffix (which may be empty there);
+- *Overwrite*: over each input. The window asks first; the input is replaced only once the whole anonymized file is
+  written.
+
+**Write anonymized files** (Ctrl+Return, or the step *Write*) writes every opened file. The log lists each file
+written with its size and the beginning of its SHA-256; the inspector's section *Written* shows the full digest, so
+a copy can be checked. The input files are never changed unless *Overwrite* is confirmed.
+
+![All files written](/img/manual/auto/mne-anonymize/written.png)
+
+![Replacing a file asks first](/img/manual/auto/mne-anonymize/overwrite.png)
+
+**File › Save Session** writes the opened files, the options and the output into a session file, which
+**File › Open Session** and the welcome screen open again.
+
+## Agents and scripts
+
+Every action of the window is a command of its registry; the window, the palette, `mne_anonymize`, the control
+channel and agents run the same code:
+
+| Command | Does |
+|---|---|
+| `anonymize.open` | Opens FIFF files (`file`, `files`) and reads their personal information |
+| `anonymize.close`, `anonymize.select` | Closes a file (`id`) or all; shows a file |
+| `anonymize.files`, `anonymize.fields` | The opened files; the fields of one before and after (`id`) |
+| `anonymize.options` | Sets the options given and returns all |
+| `anonymize.output` | Sets where files are written: `mode` (`suffix`, `folder`, `overwrite`), `suffix`, `folder` |
+| `anonymize.run` | Anonymizes `file` into `output`, or every opened file; options given apply to this run; `overwrite` allows replacing the input |
+| `anonymize.log`, `anonymize.status` | The log; the session in short |
+
+`mne_anonymize_gui --headless --control` serves these commands without a window over the control channel.
+The MCP gateway [`mne_mcp`](../development/automation-architecture.mdx) offers them as the tool
+`mne_app_anonymize_gui` and starts MNE Anonymize headless when an agent calls it. An agent's session looks like this:
+
+```json
+{"command": "anonymize.open", "params": {"file": "/data/sub-01_raw.fif"}}
+{"command": "anonymize.fields", "params": {}}
+{"command": "anonymize.options", "params": {"brute": true, "shift_measurement_date": true, "measurement_date_offset": 35}}
+{"command": "anonymize.run", "params": {"file": "/data/sub-01_raw.fif", "output": "/share/sub-01_raw.fif"}}
+```
+
+The result of `anonymize.run` holds the SHA-256 of each file written. `test_anonymize_paths` checks that the window,
+the command line and an agent's session through `mne_mcp` write the same bytes for the test files.
+
+## Your files stay on your computer
+
+MNE Anonymize reads and writes files only where you tell it, through one small file service. The anonymization works
+on the bytes of a file, not on paths, so the browser build of MNE Anonymize (without Qt, through the SDL backend of
+`mne_viz`, D51) will anonymize the files you pick in the browser and offer the results for download without sending
+them anywhere.
+
+## Compared with MNE-Python
+
+MNE-Python's `mne.io.anonymize_info()` (and `Raw.anonymize()`) removes the same kinds of information with some other
+conventions; see the note on [mne_anonymize](tools-anonymize.mdx#modified-fiff-tags). MNE-Python reads every file MNE
+Anonymize writes. `scripts/parity/check_anonymize.py` anonymizes test files with `mne_anonymize` and checks with
+MNE-Python that the identifying fields are gone or shifted as the options say.
+
+## See also
+
+- [mne_anonymize](tools-anonymize.mdx): the command line and every FIFF tag MNE Anonymize changes
+- [Migrating from MNE Anonymize 2.x](anonymize-migration.mdx)

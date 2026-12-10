@@ -39,7 +39,7 @@ MNE-CPP's Wasm build is produced with the [Emscripten](https://emscripten.org/) 
 **No data are uploaded to any server.** The WebAssembly application runs locally within the browser process. File I/O is handled through the browser's in-memory virtual file system; loaded data remain in RAM and are not transmitted over the network.
 :::
 
-Because MEG/EEG recordings frequently contain **Protected Health Information (PHI)** and **Personally Identifiable Information (PII)** — patient names, birth dates, hospital IDs, measurement dates, and more (see [MNE Anonymize](tools-anonymize.mdx) for the full list) — data privacy is paramount. The WebAssembly architecture provides the following guarantees:
+Because MEG/EEG recordings frequently contain **Protected Health Information (PHI)** and **Personally Identifiable Information (PII)** — patient names, birth dates, hospital IDs, measurement dates, and more (see [mne_anonymize](tools-anonymize.mdx#modified-fiff-tags) for the full list) — data privacy is paramount. The WebAssembly architecture provides the following guarantees:
 
 1. **Local execution only.** The Wasm binary is downloaded once (like any web page asset) and then executes entirely within the browser process on the user's device. There is no server-side processing of user data.
 2. **No network upload of data files.** When you use the file picker to load a `.fif` file, the browser reads the file into local memory. The data are **not** sent to GitHub Pages, any MNE server, or any third party.
@@ -49,7 +49,7 @@ Because MEG/EEG recordings frequently contain **Protected Health Information (PH
 In summary, using MNE-CPP via WebAssembly is, from a data-flow perspective, equivalent to running a desktop application. The browser serves as a cross-platform runtime; it does not act as an intermediary for data transfer.
 
 :::caution Anonymize before sharing
-While the Wasm application itself does not upload data, always ensure that files are properly anonymized with [MNE Anonymize](tools-anonymize.mdx) before transferring them to any third party — regardless of transport method.
+While the Wasm application itself does not upload data, always ensure that files are properly anonymized with [MNE Anonymize](anonymize.mdx) before transferring them to any third party — regardless of transport method.
 :::
 
 ---
@@ -78,12 +78,15 @@ its build follows in a later package of the makeover.
 ### MNE Anonymize {#anonymize}
 
 <div style={{display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem'}}>
-  <span>[Full documentation](tools-anonymize.mdx) &nbsp;·&nbsp; **[Stable](https://mne-cpp.github.io/wasm/mne_anonymize.html)** &nbsp;·&nbsp; **[Nightly](https://mne-cpp.github.io/wasm/dev/mne_anonymize.html)**</span>
+  <span>[Full documentation](anonymize.mdx) &nbsp;·&nbsp; **[Stable](https://mne-cpp.github.io/wasm/mne_anonymize.html)** &nbsp;·&nbsp; **[Nightly](https://mne-cpp.github.io/wasm/dev/mne_anonymize.html)**</span>
 </div>
 
 MNE Anonymize removes or substitutes Protected Health Information (PHI) and Personally Identifiable Information (PII) from FIFF files, following the HIPAA Safe Harbor approach. Handled fields include measurement dates, subject demographics, experimenter name, HIS IDs, project metadata, and hardware MAC addresses. The output file is completely rewritten — hidden or unlinked FIFF tags are never carried over.
 
-The WebAssembly build allows loading, anonymizing, and downloading a FIFF file entirely within the browser, with no data leaving the local machine. See the [full documentation](tools-anonymize.mdx) for details on GUI and CLI modes.
+The browser build of the 2.x window is retired with it. MNE Anonymize 3.0 runs in the browser without Qt, on the SDL
+backend of `mne_viz` (decision D51): its anonymization works on the bytes of the files you pick, through a file
+service of the browser, so it will load, anonymize and download FIFF files with no data leaving the local machine.
+Its build follows with the browser builds of the other applications. See the [full documentation](anonymize.mdx).
 
 ---
 
@@ -148,5 +151,5 @@ If you want to build MNE-CPP for WebAssembly yourself — for development, testi
 
 - [MNE Analyze](analyze.mdx) — Full desktop documentation
 - [MNE Browse](browse-raw.mdx) — Raw data browser documentation
-- [MNE Anonymize](tools-anonymize.mdx) — De-identification tool documentation
+- [MNE Anonymize](anonymize.mdx) — De-identification in a window, on the command line and by agents
 - [Download Page](/download) — Native desktop installers and development packages

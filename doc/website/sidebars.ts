@@ -92,6 +92,12 @@ const sidebars: SidebarsConfig = {
                                 'manual/mne-browse-migration',
                             ],
                         },
+                        {
+                            type: 'category',
+                            label: 'MNE Anonymize',
+                            link: { type: 'doc', id: 'manual/anonymize' },
+                            items: ['manual/anonymize-migration'],
+                        },
                         'manual/dipole-fit',
                         'manual/analyze-studio',
                         'manual/online',

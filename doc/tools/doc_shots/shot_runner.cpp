@@ -44,6 +44,9 @@
 #ifdef MNE_DOC_SHOTS_HAVE_BROWSE
 #include "shot_mne_browse_window.h"
 #endif
+#ifdef MNE_DOC_SHOTS_HAVE_ANONYMIZE
+#include "shot_mne_anonymize_window.h"
+#endif
 
 #include <QByteArray>
 #include <QDir>
@@ -150,6 +153,11 @@ bool ShotRunner::renderShot(const ShotSpec& spec, const QString& outPath,
 #ifdef MNE_DOC_SHOTS_HAVE_SCAN
     if (spec.kind == QLatin1String("mne_scan_window")) {
         return DOCSHOTS::renderMneScanWindow(spec, outPath, skipped, err);
+    }
+#endif
+#ifdef MNE_DOC_SHOTS_HAVE_ANONYMIZE
+    if (spec.kind == QLatin1String("mne_anonymize_window")) {
+        return DOCSHOTS::renderMneAnonymizeWindow(spec, outPath, skipped, err);
     }
 #endif
     err = QStringLiteral("Unknown shot kind: %1").arg(spec.kind);
