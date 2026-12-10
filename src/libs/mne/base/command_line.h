@@ -12,6 +12,12 @@
  * Options are written --name value, --name=value or, for one-letter names, -n value. A single dash before a longer
  * name is accepted too (-fwd file), as MNE-C's tools spell their options. "--" ends the options; everything after it
  * and every argument that is not an option is positional.
+ *
+ * Every parser also answers --describe-json (T15.1): process() prints a description of the tool (its options and
+ * arguments as JSON Schema 2020-12 with types, defaults, enums and path roles, its effects and whether it writes a
+ * --json result or --progress json lines) and exits 0, so the MCP gateway can offer every tool to agents. A tool
+ * that declares add_json_option() writes its result as JSON on standard output (print_result()) and its errors as
+ * JSON on standard error (fail()); add_progress_option() lets it report progress as JSON lines (progress()).
  */
 
 #ifndef BASE_COMMAND_LINE_H
@@ -22,12 +28,16 @@
 //=============================================================================================================
 
 #include "base_global.h"
+#include "error.h"
+#include "json.h"
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,6 +49,70 @@
 
 namespace mne
 {
+
+//=============================================================================================================
+/**
+ * @brief The type of an option's value or of a positional argument, as --describe-json reports it.
+ *
+ * @since 3.0.0
+ */
+enum class CommandLineType : std::uint8_t
+{
+    Unspecified, /**< A string, for a flag a boolean. */
+    String,      /**< Text. */
+    Integer,     /**< A whole number. */
+    Number,      /**< A number. */
+    Path         /**< A file or folder; CommandLinePathRole says whether it is read or written. */
+};
+
+//=============================================================================================================
+/**
+ * @brief Whether a path the tool takes is read or written, so a client can check it against its read and write
+ * roots.
+ *
+ * @since 3.0.0
+ */
+enum class CommandLinePathRole : std::uint8_t
+{
+    None,  /**< Not a path, or unknown. */
+    Input, /**< The tool reads it. */
+    Output /**< The tool writes it. */
+};
+
+//=============================================================================================================
+/**
+ * What --describe-json says about a value beyond its name: its type, choices, range, path role and whether it is
+ * required or may be repeated. Only describes; the tool still checks its arguments itself.
+ *
+ * @brief The type information of an option's value or of a positional argument.
+ *
+ * @since 3.0.0
+ */
+struct CommandLineValueInfo
+{
+    CommandLineType type = CommandLineType::Unspecified;  /**< The type of the value. */
+    CommandLinePathRole path = CommandLinePathRole::None; /**< Whether a path is read or written; implies type Path. */
+    std::vector<std::string> choices{};                   /**< The values allowed; empty for any. */
+    std::optional<double> minimum{};                      /**< The smallest number allowed. */
+    std::optional<double> maximum{};                      /**< The largest number allowed. */
+    bool required = false;                                /**< Whether the tool needs it. */
+    bool repeatable = false;                              /**< Whether it may be given several times. */
+
+    /** @return A file the tool reads. @param[in] needed Whether it is required. @since 3.0.0 */
+    [[nodiscard]] static CommandLineValueInfo input_file(bool needed = false);
+
+    /** @return A file the tool writes. @param[in] needed Whether it is required. @since 3.0.0 */
+    [[nodiscard]] static CommandLineValueInfo output_file(bool needed = false);
+
+    /** @return A whole number in [@p low, @p high], if given. @since 3.0.0 */
+    [[nodiscard]] static CommandLineValueInfo integer(std::optional<double> low = std::nullopt, std::optional<double> high = std::nullopt);
+
+    /** @return A number in [@p low, @p high], if given. @since 3.0.0 */
+    [[nodiscard]] static CommandLineValueInfo number(std::optional<double> low = std::nullopt, std::optional<double> high = std::nullopt);
+
+    /** @return One of @p values. @since 3.0.0 */
+    [[nodiscard]] static CommandLineValueInfo one_of(std::vector<std::string> values);
+};
 
 //=============================================================================================================
 /**
@@ -56,6 +130,7 @@ struct CommandLineOption
     std::string description;        /**< One line for the help text. */
     std::string valueName;          /**< Placeholder of the value in the help text; empty for a flag. */
     std::string defaultValue;       /**< Value when the option is not given. */
+    CommandLineValueInfo info{};    /**< Type, range and path role for --describe-json (since 3.0.0). */
 };
 
 //=============================================================================================================
@@ -99,8 +174,36 @@ public:
      *
      * @param[in] name          Placeholder, e.g. "file".
      * @param[in] description   One line for the help text.
+     * @param[in] info          Its type, path role and whether it is required or repeated, for --describe-json.
      */
-    void add_positional_argument(std::string name, std::string description);
+    void add_positional_argument(std::string name, std::string description, CommandLineValueInfo info = {});
+
+    //=========================================================================================================
+    /**
+     * Adds --json: the tool writes its result as one JSON object on standard output (print_result()) instead of
+     * text, and its errors as JSON on standard error (fail()). process() keeps Log's results off standard output
+     * while --json is given.
+     *
+     * @param[in] result_schema     The JSON Schema of the result; empty for an object without one.
+     *
+     * @since 3.0.0
+     */
+    void add_json_option(JSONObject result_schema = {});
+
+    /** Adds --progress <text|json|none>: how progress() reports, json as JSON lines on standard error. @since 3.0.0 */
+    void add_progress_option();
+
+    //=========================================================================================================
+    /**
+     * Declares what running the tool may do, for --describe-json and the MCP gateway's consent: the effect names of
+     * the command registry ("observe" for a tool that only reads and prints, "write_file", "network", ...). A tool
+     * that declares none is described by its output paths, or as "write_file" when it has none: it may write.
+     *
+     * @param[in] effects   The effect names.
+     *
+     * @since 3.0.0
+     */
+    void set_effects(std::vector<std::string> effects);
 
     //=========================================================================================================
     /**
@@ -175,6 +278,88 @@ public:
      */
     std::string help_text(std::string_view name) const;
 
+    /** @return Whether the last parse() saw --describe-json; a tool that calls parse() itself prints describe_json() then. @since 3.0.0 */
+    [[nodiscard]] bool describe_requested() const noexcept
+    {
+        return m_describe;
+    }
+
+    //=========================================================================================================
+    /**
+     * The description --describe-json prints: {"schema": "mne-cpp.tool-description/1", "name", "version",
+     * "description", "effects", "effects_declared", "json_result", "progress", "input_schema" (the options and
+     * positional arguments as a JSON Schema 2020-12 object; each property names its option in "x-option" or its
+     * position in "x-positional", a path its role in "x-path"), "result_schema" (with --json), "options",
+     * "arguments"}. --help, --version and --describe-json, --json and --progress are not properties: a client sets
+     * them itself.
+     *
+     * @param[in] name      The tool's name.
+     * @param[in] version   The tool's version.
+     *
+     * @return The description.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] JSONObject describe_json(std::string_view name, std::string_view version) const;
+
+    /** @return Whether --json was given (and declared with add_json_option()). @since 3.0.0 */
+    [[nodiscard]] bool json_output() const;
+
+    /** @return The --progress mode: "json", "none" or "text" (also when the tool has no --progress). @since 3.0.0 */
+    [[nodiscard]] std::string progress_mode() const;
+
+    //=========================================================================================================
+    /**
+     * Writes the tool's result as one line of compact JSON on standard output; does nothing without --json.
+     *
+     * @param[in] result    The result, matching the schema given to add_json_option().
+     *
+     * @since 3.0.0
+     */
+    void print_result(const JSONObject& result) const;
+
+    //=========================================================================================================
+    /**
+     * Reports an error and returns the exit code: with --json one line {"type": "error", "code", "message", "hint",
+     * "exit_code"} on standard error, otherwise the message (and hint) as Log::critical.
+     *
+     * @param[in] code          A short code: "usage", or the name of an ErrorCode ("io", "format", "not_found",
+     *                          "unsupported", "invalid_argument").
+     * @param[in] message       What went wrong.
+     * @param[in] hint          How to fix it; empty for none.
+     * @param[in] exit_code     The exit code to return.
+     *
+     * @return @p exit_code.
+     *
+     * @since 3.0.0
+     */
+    int fail(std::string_view code, std::string_view message, std::string_view hint = {}, int exit_code = 1) const;
+
+    //=========================================================================================================
+    /**
+     * Reports an Error of a reader or writer, with the name of its ErrorCode as code; see fail().
+     *
+     * @param[in] error         The error.
+     * @param[in] exit_code     The exit code to return.
+     *
+     * @return @p exit_code.
+     *
+     * @since 3.0.0
+     */
+    int fail(const Error& error, int exit_code = 1) const;
+
+    //=========================================================================================================
+    /**
+     * Reports progress: with --progress json one line {"type": "progress", "progress", "total": 1, "message"} on
+     * standard error, with text (the default) "[ 42%] message" on standard error, with none nothing.
+     *
+     * @param[in] fraction  Done so far, 0 to 1.
+     * @param[in] message   What the tool does now.
+     *
+     * @since 3.0.0
+     */
+    void progress(double fraction, std::string_view message = {}) const;
+
 private:
     // Index into m_options of the option named @p name, or npos
     std::size_t find(std::string_view name) const;
@@ -183,9 +368,15 @@ private:
     {
         std::string name;
         std::string description;
+        CommandLineValueInfo info;
     };
 
     std::string m_description;
+    std::vector<std::string> m_effects;
+    JSONObject m_resultSchema;
+    bool m_json = false;
+    bool m_progress = false;
+    bool m_describe = false;
     std::vector<CommandLineOption> m_options;
     std::vector<Positional> m_positionalHelp;
     std::vector<std::vector<std::string>> m_values; // per option, the values given; a flag gets one empty value

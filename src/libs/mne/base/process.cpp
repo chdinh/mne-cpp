@@ -294,10 +294,12 @@ ProcessResult mne::run_process(const std::filesystem::path& program, std::span<c
         drain(errRead, ProcessChannel::StdErr, options, result, buffer);
         if (WaitForSingleObject(info.hProcess, static_cast<DWORD>(kPoll.count())) == WAIT_OBJECT_0)
             break;
-        if (hasDeadline && Clock::now() >= deadline) {
+        const bool cancelled = options.cancelled && options.cancelled();
+        if (cancelled || (hasDeadline && Clock::now() >= deadline)) {
             TerminateProcess(info.hProcess, 1);
             WaitForSingleObject(info.hProcess, INFINITE);
-            result.timed_out = true;
+            result.cancelled = cancelled;
+            result.timed_out = !cancelled;
             break;
         }
     }
@@ -310,7 +312,7 @@ ProcessResult mne::run_process(const std::filesystem::path& program, std::span<c
     DWORD exitCode = 0;
     GetExitCodeProcess(info.hProcess, &exitCode);
     CloseHandle(info.hProcess);
-    if (!result.timed_out)
+    if (!result.timed_out && !result.cancelled)
         result.exit_code = static_cast<int>(exitCode);
     return result;
 
@@ -390,11 +392,13 @@ ProcessResult mne::run_process(const std::filesystem::path& program, std::span<c
             }
         }
         exited = waitpid(pid, &status, WNOHANG) == pid;
-        if (!exited && hasDeadline && Clock::now() >= deadline) {
+        const bool cancelled = !exited && options.cancelled && options.cancelled();
+        if (!exited && (cancelled || (hasDeadline && Clock::now() >= deadline))) {
             kill(pid, SIGKILL);
             while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
             }
-            result.timed_out = true;
+            result.cancelled = cancelled;
+            result.timed_out = !cancelled;
             break;
         }
     }
@@ -412,7 +416,7 @@ ProcessResult mne::run_process(const std::filesystem::path& program, std::span<c
             deliver(options, result, &fd == fds.data() ? ProcessChannel::StdOut : ProcessChannel::StdErr, std::string_view(buffer.data(), static_cast<std::size_t>(n)));
         }
     }
-    if (result.timed_out)
+    if (result.timed_out || result.cancelled)
         return result;
     if (WIFEXITED(status))
         result.exit_code = WEXITSTATUS(status);
@@ -552,6 +556,30 @@ std::int64_t mne::current_process_id() noexcept
     return 1;
 #else
     return static_cast<std::int64_t>(getpid());
+#endif
+}
+
+//=============================================================================================================
+
+bool mne::terminate_process(std::int64_t pid, bool force) noexcept
+{
+    if (pid <= 0) {
+        return false;
+    }
+#if defined(_WIN32)
+    static_cast<void>(force);
+    HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid));
+    if (process == nullptr) {
+        return false;
+    }
+    const bool ended = TerminateProcess(process, 1) != 0;
+    CloseHandle(process);
+    return ended;
+#elif defined(__EMSCRIPTEN__)
+    static_cast<void>(force);
+    return false;
+#else
+    return kill(static_cast<pid_t>(pid), force ? SIGKILL : SIGTERM) == 0;
 #endif
 }
 

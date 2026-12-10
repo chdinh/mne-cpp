@@ -66,6 +66,7 @@ struct BASESHARED_EXPORT ProcessOptions
     std::vector<std::pair<std::string, std::string>> environment;    /**< Variables added to or replacing the caller's. */
     std::optional<std::chrono::milliseconds> timeout;                /**< Kill the program after this long; none waits. */
     std::function<void(ProcessChannel, std::string_view)> on_output; /**< Receives output as it arrives instead of the result. */
+    std::function<bool()> cancelled;                                 /**< Asked while the program runs; true kills it (since 3.0.0). */
 };
 
 //=============================================================================================================
@@ -79,6 +80,7 @@ struct BASESHARED_EXPORT ProcessResult
     bool started = false;   /**< The program was found and started. */
     bool timed_out = false; /**< The program was killed after ProcessOptions::timeout. */
     bool crashed = false;   /**< The program was ended by a signal. */
+    bool cancelled = false; /**< The program was killed because ProcessOptions::cancelled said so (since 3.0.0). */
     int exit_code = -1;     /**< The exit code, if the program exited normally. */
     std::string std_out;    /**< Standard output, unless ProcessOptions::on_output took it. */
     std::string std_err;    /**< Standard error, unless ProcessOptions::on_output took it. */
@@ -143,6 +145,20 @@ BASESHARED_EXPORT Expected<void> open_with_default_application(const std::filesy
  * @since 3.0.0
  */
 BASESHARED_EXPORT std::int64_t current_process_id() noexcept;
+
+//=============================================================================================================
+/**
+ * Asks a process to end (SIGTERM on POSIX, so it can close its files and instance file) or ends it at once
+ * (@p force: SIGKILL; on Windows always TerminateProcess).
+ *
+ * @param[in] pid     A process id, e.g. of start_detached_process().
+ * @param[in] force   Whether to end it without asking.
+ *
+ * @return Whether the request was delivered; false for an unknown process and in WebAssembly.
+ *
+ * @since 3.0.0
+ */
+BASESHARED_EXPORT bool terminate_process(std::int64_t pid, bool force = false) noexcept;
 
 //=============================================================================================================
 /**

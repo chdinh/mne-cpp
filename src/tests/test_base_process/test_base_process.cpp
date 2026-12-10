@@ -134,11 +134,13 @@ private slots:
     void setsEnvironmentAndWorkingDirectory();
     void streamsOutputToTheCallback();
     void killsAProgramThatTimesOut();
+    void killsAProgramThatIsCancelled();
     void reportsAMissingProgram();
     void reportsACrash();
     void startsADetachedProgram();
     void reportsAMissingDetachedProgram();
     void knowsWhichProcessesRun();
+    void terminatesAProcess();
     void findsTheSettingsFolder();
     void opensOnlyAPathThatExists();
     void describesTheHostLikeQSysInfo();
@@ -231,6 +233,25 @@ void TestBaseProcess::killsAProgramThatTimesOut()
 
 //=============================================================================================================
 
+void TestBaseProcess::killsAProgramThatIsCancelled()
+{
+    ProcessOptions options;
+    int asked = 0;
+    options.cancelled = [&asked]() {
+        return ++asked > 3;
+    };
+    const auto start = std::chrono::steady_clock::now();
+    const ProcessResult result = runChild({"sleep"}, options);
+    QVERIFY(result.started);
+    QVERIFY(result.cancelled);
+    QVERIFY(!result.timed_out);
+    QCOMPARE(result.exit_code, -1);
+    QVERIFY(!result.ok());
+    QVERIFY(std::chrono::steady_clock::now() - start < 5s);
+}
+
+//=============================================================================================================
+
 void TestBaseProcess::reportsAMissingProgram()
 {
     const ProcessResult result = run_process("mne-cpp-no-such-program", {});
@@ -296,6 +317,25 @@ void TestBaseProcess::knowsWhichProcessesRun()
     QVERIFY(process_running(current_process_id()));
     QVERIFY(!process_running(0));
     QVERIFY(!process_running(-5));
+}
+
+//=============================================================================================================
+
+void TestBaseProcess::terminatesAProcess()
+{
+#ifdef __EMSCRIPTEN__
+    QSKIP("No processes in WebAssembly");
+#else
+    QVERIFY(!terminate_process(0));
+    QVERIFY(!terminate_process(-5));
+    for (const bool force : {false, true}) {
+        const auto pid = start_detached_process(self(), std::vector<std::string>{std::string(kChild), "sleep"});
+        QVERIFY2(pid, pid ? "" : pid.error().what());
+        QVERIFY(process_running(*pid));
+        QVERIFY(terminate_process(*pid, force));
+        QTRY_VERIFY_WITH_TIMEOUT(!process_running(*pid), 20000);
+    }
+#endif
 }
 
 //=============================================================================================================

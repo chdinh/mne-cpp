@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include <mne/base/command_line.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // QT INCLUDES
@@ -55,6 +56,10 @@ private slots:
     void helpTextNamesADefaultOnce();
     void agreesWithQCommandLineParser_data();
     void agreesWithQCommandLineParser();
+    void describesTheToolAsJson();
+    void describesUndeclaredEffectsAsWriting();
+    void recognisesDescribeJsonAnywhere();
+    void reportsJsonResultsErrorsAndProgress();
 
 private:
     static CommandLineParser makeParser();
@@ -200,6 +205,143 @@ void TestBaseCommandLine::agreesWithQCommandLineParser()
     for (const std::string& arg : parser.positional_arguments())
         positional << QString::fromStdString(arg);
     QCOMPARE(positional, qt.positionalArguments());
+}
+
+//=============================================================================================================
+
+void TestBaseCommandLine::describesTheToolAsJson()
+{
+    CommandLineParser parser("Counts things.");
+    parser.add_help_option();
+    parser.add_version_option();
+    parser.add_option({{"q", "quick"}, "Short runs.", {}, {}});
+    parser.add_option({{"r", "repeats"}, "Runs per measurement.", "n", "3", CommandLineValueInfo::integer(1, 10)});
+    parser.add_option({{"snr"}, "Signal-to-noise ratio.", "value", "3.5", CommandLineValueInfo::number(0)});
+    parser.add_option({{"frame"}, "Coordinate frame.", "frame", "head", CommandLineValueInfo::one_of({"head", "device"})});
+    parser.add_option({{"in"}, "Inputs.", "file", {}, CommandLineValueInfo{.type = CommandLineType::Path, .path = CommandLinePathRole::Input, .required = true, .repeatable = true}});
+    parser.add_option({{"out"}, "Output.", "file", {}, CommandLineValueInfo::output_file()});
+    parser.add_option({{"dir"}, "Some folder.", "dir", {}, CommandLineValueInfo{.type = CommandLineType::Path}});
+    parser.add_positional_argument("<fiff file>", "The recording.", CommandLineValueInfo::input_file(true));
+    parser.add_positional_argument("out", "A positional named like an option.");
+    parser.add_json_option(JSONObject{{"type", "object"}, {"properties", JSONObject{{"count", JSONObject{{"type", "integer"}}}}}});
+    parser.add_progress_option();
+    parser.set_effects({"observe"});
+
+    const JSONObject description = parser.describe_json("tool", "3.0.0");
+    QCOMPARE(description["schema"].to_std_string(), std::string("mne-cpp.tool-description/1"));
+    QCOMPARE(description["name"].to_std_string(), std::string("tool"));
+    QCOMPARE(description["version"].to_std_string(), std::string("3.0.0"));
+    QCOMPARE(description["description"].to_std_string(), std::string("Counts things."));
+    QCOMPARE(description["effects"].to_array(), JSONArray{"observe"});
+    QCOMPARE(description["effects_declared"].to_bool(false), true);
+    QCOMPARE(description["writes_files"].to_bool(false), true);
+    QCOMPARE(description["json_result"].to_bool(false), true);
+    QCOMPARE(description["progress"].to_bool(false), true);
+    QCOMPARE(description["result_schema"]["properties"]["count"]["type"].to_std_string(), std::string("integer"));
+    QCOMPARE(description["result_schema"]["$schema"].to_std_string(), std::string("https://json-schema.org/draft/2020-12/schema"));
+
+    const JSONObject& input = description["input_schema"].to_object();
+    QCOMPARE(input["$schema"].to_std_string(), std::string("https://json-schema.org/draft/2020-12/schema"));
+    QCOMPARE(input["additionalProperties"].to_bool(true), false);
+    const JSONObject& properties = input["properties"].to_object();
+    // What a client sets itself is no property
+    for (const char* name : {"help", "version", "json", "progress"}) {
+        QVERIFY2(!properties.contains(name), name);
+    }
+    QCOMPARE(properties["quick"]["type"].to_std_string(), std::string("boolean"));
+    QCOMPARE(properties["quick"]["x-option"].to_std_string(), std::string("--quick"));
+    QCOMPARE(properties["quick"]["default"].to_bool(true), false);
+    QCOMPARE(properties["repeats"]["type"].to_std_string(), std::string("integer"));
+    QCOMPARE(properties["repeats"]["default"].to_integer(), std::int64_t{3});
+    QCOMPARE(properties["repeats"]["minimum"].to_double(), 1.0);
+    QCOMPARE(properties["repeats"]["maximum"].to_double(), 10.0);
+    QCOMPARE(properties["snr"]["type"].to_std_string(), std::string("number"));
+    QCOMPARE(properties["snr"]["default"].to_double(), 3.5);
+    QCOMPARE(properties["frame"]["enum"].to_array(), (JSONArray{"head", "device"}));
+    QCOMPARE(properties["frame"]["default"].to_std_string(), std::string("head"));
+    QCOMPARE(properties["in"]["type"].to_std_string(), std::string("array"));
+    QCOMPARE(properties["in"]["items"]["type"].to_std_string(), std::string("string"));
+    QCOMPARE(properties["in"]["x-path"].to_std_string(), std::string("input"));
+    QCOMPARE(properties["out"]["x-path"].to_std_string(), std::string("output"));
+    QCOMPARE(properties["dir"]["x-path"].to_std_string(), std::string("unknown"));
+    QCOMPARE(properties["fiff_file"]["x-positional"].to_integer(-1), std::int64_t{0});
+    QCOMPARE(properties["fiff_file"]["x-path"].to_std_string(), std::string("input"));
+    QCOMPARE(properties["out_argument"]["x-positional"].to_integer(-1), std::int64_t{1});
+    QCOMPARE(input["required"].to_array(), (JSONArray{"in", "fiff_file"}));
+    QCOMPARE(description["options"].to_array().size(), std::size_t{11});
+    QCOMPARE(description["options"][2]["flags"].to_array(), (JSONArray{"-q", "--quick"}));
+    QCOMPARE(description["arguments"][0]["placeholder"].to_std_string(), std::string("<fiff file>"));
+}
+
+//=============================================================================================================
+
+void TestBaseCommandLine::describesUndeclaredEffectsAsWriting()
+{
+    CommandLineParser parser;
+    parser.add_option({{"meas"}, "Measurement.", "file", {}});
+    const JSONObject description = parser.describe_json("tool", "1");
+    QCOMPARE(description["effects"].to_array(), JSONArray{"write_file"});
+    QCOMPARE(description["effects_declared"].to_bool(true), false);
+    QCOMPARE(description["writes_files"].to_bool(false), true);
+    QCOMPARE(description["json_result"].to_bool(true), false);
+    QVERIFY(!description.contains("result_schema"));
+    QVERIFY(!description["input_schema"].to_object().contains("required"));
+    QCOMPARE(description["input_schema"]["properties"]["meas"]["type"].to_std_string(), std::string("string"));
+    // An option named json that takes a file is the tool's own
+    CommandLineParser own;
+    own.add_option({{"json"}, "Also write the results as JSON.", "file", {}});
+    QVERIFY(own.describe_json("tool", "1")["input_schema"]["properties"].to_object().contains("json"));
+}
+
+//=============================================================================================================
+
+void TestBaseCommandLine::recognisesDescribeJsonAnywhere()
+{
+    CommandLineParser parser = makeParser();
+    QVERIFY(parser.parse(std::vector<std::string>{"tool", "-r", "2", "--describe-json"}));
+    QVERIFY(parser.describe_requested());
+    QCOMPARE(parser.value("repeats"), std::string("2"));
+    QVERIFY(parser.parse(std::vector<std::string>{"tool", "-describe-json"}));
+    QVERIFY(parser.describe_requested());
+    QVERIFY(parser.parse(std::vector<std::string>{"tool", "--", "--describe-json"}));
+    QVERIFY(!parser.describe_requested());
+    QVERIFY(parser.help_text("tool").find("--describe-json") != std::string::npos);
+}
+
+//=============================================================================================================
+
+void TestBaseCommandLine::reportsJsonResultsErrorsAndProgress()
+{
+    CommandLineParser parser = makeParser();
+    parser.add_json_option();
+    parser.add_progress_option();
+    QVERIFY(parser.parse(std::vector<std::string>{"tool"}));
+    QVERIFY(!parser.json_output());
+    QCOMPARE(parser.progress_mode(), std::string("text"));
+    QCOMPARE(parser.fail("io", "cannot read x", "Check the path.", 3), 3);
+    QCOMPARE(parser.fail(Error(ErrorCode::Format, "not a FIFF file"), 4), 4);
+    parser.print_result(JSONObject{{"ignored", true}});
+    parser.progress(0.5, "half");
+
+    QVERIFY(parser.parse(std::vector<std::string>{"tool", "--json", "--progress", "json"}));
+    QVERIFY(parser.json_output());
+    QCOMPARE(parser.progress_mode(), std::string("json"));
+    QCOMPARE(parser.fail(Error(ErrorCode::NotFound, "no evoked data"), 2), 2);
+    QCOMPARE(parser.fail("usage", "--meas is required"), 1);
+    parser.print_result(JSONObject{{"count", 3}});
+    parser.progress(1.5, "clamped");
+    QVERIFY(parser.parse(std::vector<std::string>{"tool", "--progress", "none"}));
+    QCOMPARE(parser.progress_mode(), std::string("none"));
+    parser.progress(0.1, "silent");
+    QVERIFY(parser.parse(std::vector<std::string>{"tool", "--progress", "loud"}));
+    QCOMPARE(parser.progress_mode(), std::string("text"));
+
+    // Without add_json_option() and add_progress_option() --json is no option and progress is text
+    CommandLineParser plain = makeParser();
+    QVERIFY(!plain.parse(std::vector<std::string>{"tool", "--json"}));
+    QVERIFY(plain.parse(std::vector<std::string>{"tool"}));
+    QVERIFY(!plain.json_output());
+    QCOMPARE(plain.progress_mode(), std::string("text"));
 }
 
 //=============================================================================================================
