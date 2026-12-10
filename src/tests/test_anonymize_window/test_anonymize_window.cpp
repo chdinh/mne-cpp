@@ -19,20 +19,28 @@
 
 #include <anonymize_commands.h>
 #include <anonymize_session.h>
+#include <anonymize_views.h>
 #include <anonymize_window.h>
 
 #include <mne/base/json.h>
 #include <mne/base/sha256.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
+#include <mne/io/fiff/fiff_constants.h>
+#include <mne/io/fiff/fiff_id.h>
+#include <mne/io/fiff/fiff_stream.h>
 #include <mne/viz/app/application.h>
 #include <mne/viz/app/application_frame.h>
+#include <mne/viz/figures/canvas.h>
+#include <mne/viz/figures/font_library.h>
+#include <mne/viz/figures/font_text_metrics.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -108,6 +116,77 @@ void settle(viz::ApplicationFrame& frame)
     }
 }
 
+/** Writes a small FIFF file with a subject (sex only, kept without brute mode) and an MRI slice. */
+bool write_mri_file(const std::filesystem::path& path)
+{
+    const std::unique_ptr<FIFFStream> stream = FIFFStream::start_file(path.u16string());
+    if (!stream) {
+        return false;
+    }
+    stream->start_block(FIFFB_MEAS);
+    stream->start_block(FIFFB_MEAS_INFO);
+    stream->write_string(FIFF_EXPERIMENTER, "Dr. Alice Example");
+    stream->start_block(FIFFB_SUBJECT);
+    const fiff_int_t sex = 2;
+    stream->write_int(FIFF_SUBJ_SEX, &sex);
+    stream->end_block(FIFFB_SUBJECT);
+    stream->end_block(FIFFB_MEAS_INFO);
+    stream->start_block(FIFFB_MRI_SLICE);
+    const std::array<fiff_int_t, 4> pixels{1, 2, 3, 4};
+    stream->write_int(FIFF_MRI_PIXEL_DATA, pixels.data(), 4);
+    stream->end_block(FIFFB_MRI_SLICE);
+    stream->end_block(FIFFB_MEAS);
+    stream->end_file();
+    return true;
+}
+
+/** Draws @p figure at @p width x @p height. @return The number of draw commands. */
+std::size_t draw(const AnonymizeFigure& figure, double width, double height)
+{
+    const viz::FontTextMetrics metrics(viz::FontLibrary::shared());
+    viz::Canvas canvas(static_cast<int>(width), static_cast<int>(height));
+    figure.draw(canvas, metrics, viz::Font{});
+    return canvas.take().commands.size();
+}
+
+/** The views on their own: empty, a file with MRI data and kept fields, a file that is no FIFF file, narrow. */
+void check_views(const std::filesystem::path& dir)
+{
+    AnonymizeSession session;
+    AnonymizeFieldsFigure fields(session);
+    AnonymizeFilesFigure files(session);
+    AnonymizeLogFigure log(session);
+    for (AnonymizeFigure* figure : std::array<AnonymizeFigure*, 3>{&fields, &files, &log}) {
+        figure->resize(700.0, 1600.0);
+        CHECK(draw(*figure, 700.0, 1600.0) > 0);
+    }
+
+    const std::filesystem::path mri = dir / "mri_raw.fif";
+    CHECK(write_mri_file(mri));
+    const std::filesystem::path broken = dir / "broken_raw.fif";
+    std::ofstream(broken, std::ios::binary) << "no FIFF file";
+    CHECK(!session.open({utf8_from_path(broken)}).has_value());
+    const std::filesystem::path cut = dir / "cut_raw.fif";
+    std::filesystem::copy_file(phi_file(), cut);
+    CHECK(session.open({utf8_from_path(cut), utf8_from_path(mri)}).has_value());
+    CHECK(session.files().size() == 2 && session.files().back().preview.mri);
+    // A file cut short after it was opened fails to anonymize; one gone fails to open
+    std::filesystem::resize_file(cut, 100);
+    CHECK(!session.write(utf8_from_path(cut), {}, session.options(), false).has_value());
+    CHECK(session.files().front().state() == "failed");
+    for (AnonymizeFigure* figure : std::array<AnonymizeFigure*, 3>{&fields, &files, &log}) {
+        figure->refresh();
+        CHECK(draw(*figure, 700.0, 1600.0) > 0);
+        figure->resize(160.0, 300.0);
+        CHECK(draw(*figure, 160.0, 300.0) > 0);
+        figure->resize(700.0, 1600.0);
+    }
+    CHECK(session.select(session.files().front().id));
+    CHECK(draw(fields, 700.0, 1600.0) > 0);
+    std::filesystem::remove(mri);
+    CHECK(!session.write(utf8_from_path(mri), {}, session.options(), false).has_value());
+}
+
 } // namespace
 
 //=============================================================================================================
@@ -117,6 +196,7 @@ void settle(viz::ApplicationFrame& frame)
 int main()
 {
     const TemporaryDirectory dir("test_anonymize_window");
+    check_views(dir.path());
     viz::Application application(anonymize_application_description(), dir.path() / "settings");
     AnonymizeSession session;
     CHECK(register_anonymize_commands(application, session).has_value());
