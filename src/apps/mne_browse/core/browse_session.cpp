@@ -1,0 +1,1098 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     browse_session.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    BrowseSession: the open recording of MNE Browse and everything done with it.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "browse_session.h"
+
+#include <mne/channels/channels.h>
+#include <mne/io/io.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <numbers>
+#include <numeric>
+#include <set>
+#include <utility>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+using namespace Eigen;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+/** Data samples of the margin filtered beyond a displayed segment: the kernel's half length rounded up. */
+int filter_margin(double sfreq, const BrowseFilter& filter)
+{
+    return static_cast<int>(browse_filter_kernel(sfreq, filter).size());
+}
+
+/** @return @p events sorted by sample (stable, so events of the same sample keep their order). */
+MatrixXi sorted_events(const MatrixXi& events)
+{
+    if (events.rows() < 2) {
+        return events;
+    }
+    std::vector<Index> order(static_cast<std::size_t>(events.rows()));
+    std::iota(order.begin(), order.end(), Index{0});
+    std::ranges::stable_sort(order, [&](Index a, Index b) { return events(a, 0) < events(b, 0); });
+    MatrixXi sorted(events.rows(), events.cols());
+    for (Index i = 0; i < events.rows(); ++i) {
+        sorted.row(i) = events.row(order[static_cast<std::size_t>(i)]);
+    }
+    return sorted;
+}
+
+/** @return Whether @p text starts with "bad" in any case. */
+bool is_bad_description(const std::string& text)
+{
+    return text.size() >= 3 && (text[0] == 'b' || text[0] == 'B') && (text[1] == 'a' || text[1] == 'A') && (text[2] == 'd' || text[2] == 'D');
+}
+
+/** @return @p path with "-eve.fif" in place of ".fif" (mne_browse_raw's event file of a raw file). */
+std::filesystem::path event_file_of(const std::filesystem::path& path)
+{
+    std::filesystem::path events = path;
+    return events.replace_filename(path_from_utf8(utf8_from_path(path.stem()) + "-eve.fif"));
+}
+
+} // namespace
+
+//=============================================================================================================
+// DEFINE GLOBAL METHODS
+//=============================================================================================================
+
+std::map<std::string, double> mne::browse_default_scales()
+{
+    // The amplitude at the edge of a channel's lane, as the scalings of MNE-Python's raw.plot and RawTraceBuffer
+    return {{"grad", 400.0}, {"mag", 1200.0}, {"eeg", 30.0}, {"eog", 150.0}, {"ecg", 1.0}, {"emg", 1.0}, {"stim", 5.0}, {"misc", 1.0}};
+}
+
+//=============================================================================================================
+
+double mne::browse_display_unit(const std::string& type)
+{
+    if (type == "grad") {
+        return 1e-13; // fT/cm
+    }
+    if (type == "mag") {
+        return 1e-15; // fT
+    }
+    if (type == "eeg" || type == "eog") {
+        return 1e-6; // uV
+    }
+    if (type == "ecg" || type == "emg") {
+        return 1e-3; // mV
+    }
+    return 1.0;
+}
+
+//=============================================================================================================
+// DEFINE MEMBER METHODS
+//=============================================================================================================
+
+BrowseSession::BrowseSession() = default;
+
+//=============================================================================================================
+
+BrowseSession::~BrowseSession() = default;
+
+//=============================================================================================================
+
+Expected<void> BrowseSession::open(const std::filesystem::path& path)
+{
+    reset();
+    Expected<Raw> read = read_raw(path);
+    if (!read) {
+        return std::unexpected(read.error());
+    }
+    auto raw = std::make_unique<Raw>(std::move(*read));
+    MatrixXd data;
+    MatrixXd times;
+    if (raw->last_samp < raw->first_samp || !raw->read_raw_segment(data, times, raw->first_samp, raw->last_samp)) {
+        return fail(ErrorCode::Format, "the data of {} cannot be read", utf8_from_path(path));
+    }
+    m_file = path;
+    m_info = raw->info;
+    m_data = std::move(data);
+    m_raw = std::move(raw);
+    for (Projection& proj : m_info.projs) {
+        proj.active = true;
+    }
+    load_selections();
+    load_layout();
+    m_view = BrowseView{};
+    m_view.scales = browse_default_scales();
+    m_view.duration = std::min(m_view.duration, samples() / sfreq());
+    bool eventsRead = false;
+    if (const std::filesystem::path eventFile = event_file_of(path); std::filesystem::exists(eventFile)) {
+        if (Expected<MatrixXi> events = read_events(eventFile)) {
+            m_events = sorted_events(*events);
+            eventsRead = true;
+        }
+    }
+    if (!eventsRead && !default_stim_channel().empty()) {
+        if (const std::string channel = default_stim_channel(); !channel.empty()) {
+            if (Expected<Events> found = Events::find_events(*m_raw, channel)) {
+                m_events = sorted_events(found->events);
+            }
+        }
+    }
+    notify(Change::Recording);
+    return {};
+}
+
+//=============================================================================================================
+
+void BrowseSession::close()
+{
+    const bool wasOpen = is_open();
+    reset();
+    if (wasOpen) {
+        notify(Change::Recording);
+    }
+}
+
+//=============================================================================================================
+
+void BrowseSession::reset()
+{
+    m_file.clear();
+    m_raw.reset();
+    m_info = Info();
+    m_data.resize(0, 0);
+    m_filter = BrowseFilter();
+    m_events.resize(0, 3);
+    m_annotations.clear();
+    m_averages.clear();
+    m_covariance.reset();
+    invalidate_processing();
+    m_projector.reset();
+    m_view = BrowseView{};
+    m_selections.clear();
+    m_layout.clear();
+    m_layoutName.clear();
+}
+
+//=============================================================================================================
+
+void BrowseSession::invalidate_processing()
+{
+    m_processedFilter.reset();
+    m_processed.resize(0, 0);
+}
+
+//=============================================================================================================
+
+int BrowseSession::add_listener(Listener listener)
+{
+    const int id = m_nextListener++;
+    m_listeners.emplace_back(id, std::move(listener));
+    return id;
+}
+
+//=============================================================================================================
+
+void BrowseSession::remove_listener(int id)
+{
+    std::erase_if(m_listeners, [id](const auto& entry) { return entry.first == id; });
+}
+
+//=============================================================================================================
+
+void BrowseSession::notify(Change change)
+{
+    // A listener may add or remove listeners
+    const std::vector<std::pair<int, Listener>> listeners = m_listeners;
+    for (const auto& [id, listener] : listeners) {
+        if (listener) {
+            listener(change);
+        }
+    }
+}
+
+//=============================================================================================================
+
+const BrowseView& BrowseSession::view() const noexcept
+{
+    return m_view;
+}
+
+//=============================================================================================================
+
+Expected<void> BrowseSession::set_view(BrowseView view)
+{
+    if (!(view.duration > 0.0)) {
+        return fail(ErrorCode::InvalidArgument, "the time window must be longer than 0 s");
+    }
+    if (std::ranges::none_of(m_selections, [&](const auto& selection) { return selection.first == view.selection; }) && !(m_selections.empty() && view.selection == "All")) {
+        return fail(ErrorCode::InvalidArgument, "there is no channel selection '{}'", view.selection);
+    }
+    const std::map<std::string, double> defaults = browse_default_scales();
+    for (const auto& [type, scale] : view.scales) {
+        if (!defaults.contains(type) || !(scale > 0.0)) {
+            return fail(ErrorCode::InvalidArgument, "the scale of '{}' must be a positive value of a channel type", type);
+        }
+    }
+    if (view.evoked_type != "grad" && view.evoked_type != "mag" && view.evoked_type != "eeg") {
+        return fail(ErrorCode::InvalidArgument, "the averages show 'grad', 'mag' or 'eeg', not '{}'", view.evoked_type);
+    }
+    if (view.evoked_layout != "butterfly" && view.evoked_layout != "topography") {
+        return fail(ErrorCode::InvalidArgument, "the averages are drawn as 'butterfly' or 'topography', not '{}'", view.evoked_layout);
+    }
+    if (is_open()) {
+        const double length = samples() / sfreq();
+        view.duration = std::min(view.duration, length);
+        view.start = std::clamp(view.start, 0.0, std::max(0.0, length - view.duration));
+    }
+    if (view == m_view) {
+        return {};
+    }
+    m_view = std::move(view);
+    notify(Change::View);
+    return {};
+}
+
+//=============================================================================================================
+
+const std::vector<std::pair<std::string, StringList>>& BrowseSession::selections() const noexcept
+{
+    return m_selections;
+}
+
+//=============================================================================================================
+
+const std::map<std::string, std::pair<double, double>>& BrowseSession::layout() const noexcept
+{
+    return m_layout;
+}
+
+//=============================================================================================================
+
+const std::string& BrowseSession::layout_name() const noexcept
+{
+    return m_layoutName;
+}
+
+//=============================================================================================================
+
+void BrowseSession::load_selections()
+{
+    m_selections.clear();
+    std::map<std::string, StringList> byType;
+    for (int k = 0; k < m_info.nchan; ++k) {
+        std::string type;
+        try {
+            type = m_info.channel_type(k);
+        } catch (const std::invalid_argument&) {
+            type = "misc";
+        }
+        byType[type].push_back(m_info.ch_names[static_cast<std::size_t>(k)]);
+    }
+    m_selections.emplace_back("All", m_info.ch_names);
+    if (byType.contains("grad") || byType.contains("mag")) {
+        StringList meg;
+        for (const std::string& name : m_info.ch_names) {
+            const int k = m_info.channelIndex(name);
+            if (m_info.chs[static_cast<std::size_t>(k)].kind == FIFFV_MEG_CH) {
+                meg.push_back(name);
+            }
+        }
+        m_selections.emplace_back("MEG", meg);
+    }
+    for (const auto& [type, label] : {std::pair{"grad", "Gradiometers"}, std::pair{"mag", "Magnetometers"}, std::pair{"eeg", "EEG"}, std::pair{"eog", "EOG"},
+                                      std::pair{"ecg", "ECG"}, std::pair{"emg", "EMG"}, std::pair{"stim", "Stimulus"}, std::pair{"misc", "Miscellaneous"}}) {
+        if (const auto found = byType.find(type); found != byType.end()) {
+            m_selections.emplace_back(label, found->second);
+        }
+    }
+    // The selection file of mne_browse_raw for the system: Vectorview names "MEG 0113", CTF and others by their files
+    const bool vectorview = std::ranges::any_of(m_info.ch_names, [](const std::string& name) { return name.starts_with("MEG ") && name.size() == 8; });
+    if (!vectorview) {
+        return;
+    }
+    const std::optional<std::vector<ChannelSelection>> groups = ChannelSelectionFile::read_sel(resource_path("general/selectionGroups/mne_browse_raw_vv.sel"));
+    if (!groups) {
+        return;
+    }
+    for (const ChannelSelection& group : *groups) {
+        const std::string label(trimmed(group.name));
+        StringList present;
+        for (const std::string& name : group.channels) {
+            if (const int k = m_info.channelIndex(name); k >= 0) {
+                present.push_back(m_info.ch_names[static_cast<std::size_t>(k)]);
+            }
+        }
+        if (!present.empty() && std::ranges::none_of(m_selections, [&](const auto& s) { return s.first == label; })) {
+            m_selections.emplace_back(label, std::move(present));
+        }
+    }
+}
+
+//=============================================================================================================
+
+void BrowseSession::load_layout()
+{
+    m_layout.clear();
+    m_layoutName.clear();
+    // MEG from the layout file of the system (Vectorview, as mne_browse_raw), EEG from its electrode positions
+    const bool vectorview = std::ranges::any_of(m_info.ch_names, [](const std::string& name) { return name.starts_with("MEG ") && name.size() == 8; });
+    if (vectorview) {
+        if (const std::optional<Layout> layout = Layout::read(resource_path("general/2DLayouts/Vectorview-all.lout"))) {
+            for (const auto& [name, position] : layout->channelPositions()) {
+                if (const int k = m_info.channelIndex(name); k >= 0) {
+                    m_layout[m_info.ch_names[static_cast<std::size_t>(k)]] = {position.x(), position.y()};
+                }
+            }
+            m_layoutName = "Vectorview-all.lout";
+        }
+    }
+    // An azimuthal equidistant projection of the electrodes about the z axis of the head frame, scaled to the MEG layout
+    bool electrodes = false;
+    for (const ChannelInfo& ch : m_info.chs) {
+        if (ch.kind != FIFFV_EEG_CH) {
+            continue;
+        }
+        const Eigen::Vector3d r = ch.chpos.r0.cast<double>();
+        if (r.norm() <= 0.0) {
+            continue;
+        }
+        const double theta = std::acos(std::clamp(r.z() / r.norm(), -1.0, 1.0));
+        const double phi = std::atan2(r.y(), r.x());
+        const double scale = 90.0 / (std::numbers::pi / 2.0);
+        m_layout[ch.ch_name] = {theta * std::cos(phi) * scale, theta * std::sin(phi) * scale};
+        electrodes = true;
+    }
+    if (electrodes) {
+        m_layoutName += m_layoutName.empty() ? "electrode positions" : " and electrode positions";
+    }
+}
+
+//=============================================================================================================
+
+bool BrowseSession::is_open() const noexcept
+{
+    return m_raw != nullptr;
+}
+
+//=============================================================================================================
+
+const std::filesystem::path& BrowseSession::file() const noexcept
+{
+    return m_file;
+}
+
+//=============================================================================================================
+
+const Info& BrowseSession::info() const noexcept
+{
+    return m_info;
+}
+
+//=============================================================================================================
+
+int BrowseSession::first_sample() const noexcept
+{
+    return m_raw ? m_raw->first_samp : 0;
+}
+
+//=============================================================================================================
+
+int BrowseSession::last_sample() const noexcept
+{
+    return m_raw ? m_raw->last_samp : -1;
+}
+
+//=============================================================================================================
+
+int BrowseSession::samples() const noexcept
+{
+    return static_cast<int>(m_data.cols());
+}
+
+//=============================================================================================================
+
+double BrowseSession::sfreq() const noexcept
+{
+    return m_raw ? static_cast<double>(m_info.sfreq) : 0.0;
+}
+
+//=============================================================================================================
+
+const MatrixXd& BrowseSession::data() const noexcept
+{
+    return m_data;
+}
+
+//=============================================================================================================
+
+MatrixXd BrowseSession::segment(int first, int last) const
+{
+    if (!is_open()) {
+        return {};
+    }
+    first = std::max(first, first_sample());
+    last = std::min(last, last_sample());
+    if (last < first) {
+        return MatrixXd(m_data.rows(), 0);
+    }
+    const int count = last - first + 1;
+    MatrixXd out = m_data.middleCols(first - first_sample(), count);
+    if (m_filter.applies()) {
+        // Filter the data channels over the segment with a margin of the kernel's length on both sides: away from the
+        // ends of the recording the samples then equal those of the whole recording filtered (overlap-add is linear)
+        const int margin = filter_margin(sfreq(), m_filter);
+        const int from = std::max(first - margin, first_sample());
+        const int to = std::min(last + margin, last_sample());
+        const std::vector<int> picks = browse_data_channels(m_info, true);
+        MatrixXd block(static_cast<Index>(picks.size()), to - from + 1);
+        for (Index i = 0; i < block.rows(); ++i) {
+            block.row(i) = m_data.row(picks[static_cast<std::size_t>(i)]).segment(from - first_sample(), block.cols());
+        }
+        const MatrixXd filtered = browse_filter(block, sfreq(), m_filter);
+        for (Index i = 0; i < block.rows(); ++i) {
+            out.row(picks[static_cast<std::size_t>(i)]) = filtered.row(i).segment(first - from, count);
+        }
+    }
+    if (std::ranges::any_of(m_info.projs, [](const Projection& p) { return p.active; })) {
+        out = (projector() * out).eval();
+    }
+    return out;
+}
+
+//=============================================================================================================
+
+const MatrixXd& BrowseSession::processed_data()
+{
+    if (!m_filter.applies()) {
+        return m_data;
+    }
+    if (!m_processedFilter || !(*m_processedFilter == m_filter)) {
+        const std::vector<int> picks = browse_data_channels(m_info, true);
+        MatrixXd block(static_cast<Index>(picks.size()), m_data.cols());
+        for (Index i = 0; i < block.rows(); ++i) {
+            block.row(i) = m_data.row(picks[static_cast<std::size_t>(i)]);
+        }
+        const MatrixXd filtered = browse_filter(block, sfreq(), m_filter);
+        m_processed = m_data;
+        for (Index i = 0; i < block.rows(); ++i) {
+            m_processed.row(picks[static_cast<std::size_t>(i)]) = filtered.row(i);
+        }
+        m_processedFilter = m_filter;
+    }
+    return m_processed;
+}
+
+//=============================================================================================================
+
+const StringList& BrowseSession::bads() const noexcept
+{
+    return m_info.bads;
+}
+
+//=============================================================================================================
+
+Expected<bool> BrowseSession::set_bad(const std::string& channel, bool bad)
+{
+    if (m_info.channelIndex(channel) < 0) {
+        return fail(ErrorCode::NotFound, "there is no channel {}", channel);
+    }
+    const std::string name = m_info.ch_names[static_cast<std::size_t>(m_info.channelIndex(channel))];
+    const auto found = std::ranges::find(m_info.bads, name);
+    if (bad == (found != m_info.bads.end())) {
+        return false;
+    }
+    if (bad) {
+        m_info.bads.push_back(name);
+    } else {
+        m_info.bads.erase(found);
+    }
+    m_projector.reset();
+    notify(Change::Bads);
+    return true;
+}
+
+//=============================================================================================================
+
+Expected<void> BrowseSession::set_bads(const StringList& bads)
+{
+    StringList names;
+    for (const std::string& bad : bads) {
+        const int index = m_info.channelIndex(bad);
+        if (index < 0) {
+            return fail(ErrorCode::NotFound, "there is no channel {}", bad);
+        }
+        const std::string& name = m_info.ch_names[static_cast<std::size_t>(index)];
+        if (std::ranges::find(names, name) == names.end()) {
+            names.push_back(name);
+        }
+    }
+    if (names == m_info.bads) {
+        return {};
+    }
+    m_info.bads = std::move(names);
+    m_projector.reset();
+    notify(Change::Bads);
+    return {};
+}
+
+//=============================================================================================================
+
+Expected<void> BrowseSession::write_bads(const std::filesystem::path& path) const
+{
+    std::ofstream out(path);
+    for (const std::string& bad : m_info.bads) {
+        out << bad << '\n';
+    }
+    if (!out) {
+        return fail(ErrorCode::Io, "cannot write {}", utf8_from_path(path));
+    }
+    return {};
+}
+
+//=============================================================================================================
+
+Expected<StringList> BrowseSession::read_bads(const std::filesystem::path& path) const
+{
+    std::ifstream in(path);
+    if (!in) {
+        return fail(ErrorCode::Io, "cannot read {}", utf8_from_path(path));
+    }
+    StringList bads;
+    std::string line;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+            line.pop_back();
+        }
+        if (line.empty()) {
+            continue;
+        }
+        if (m_info.channelIndex(line) < 0) {
+            return fail(ErrorCode::NotFound, "{} names {}, which is no channel of the recording", utf8_from_path(path), line);
+        }
+        bads.push_back(line);
+    }
+    return bads;
+}
+
+//=============================================================================================================
+
+const BrowseFilter& BrowseSession::filter() const noexcept
+{
+    return m_filter;
+}
+
+//=============================================================================================================
+
+Expected<void> BrowseSession::set_filter(const BrowseFilter& filter)
+{
+    if (is_open()) {
+        if (const std::string problem = browse_filter_problem(sfreq(), filter); !problem.empty()) {
+            return fail(ErrorCode::InvalidArgument, "{}", problem);
+        }
+    }
+    BrowseFilter sorted = filter;
+    std::ranges::sort(sorted.notch);
+    if (sorted == m_filter) {
+        return {};
+    }
+    m_filter = sorted;
+    notify(Change::Filter);
+    return {};
+}
+
+//=============================================================================================================
+
+const MatrixXi& BrowseSession::events() const noexcept
+{
+    return m_events;
+}
+
+//=============================================================================================================
+
+std::string BrowseSession::default_stim_channel() const
+{
+    // mne.find_events(stim_channel=None): STI101, STI 101, STI 014, STI014, then any stim channel
+    for (const char* name : {"STI101", "STI 101", "STI 014", "STI014"}) {
+        if (const int index = m_info.channelIndex(name); index >= 0 && m_info.ch_names[static_cast<std::size_t>(index)] == name) {
+            return name;
+        }
+    }
+    for (int k = 0; k < m_info.nchan; ++k) {
+        if (m_info.chs[static_cast<std::size_t>(k)].kind == FIFFV_STIM_CH) {
+            return m_info.ch_names[static_cast<std::size_t>(k)];
+        }
+    }
+    return {};
+}
+
+//=============================================================================================================
+
+Expected<int> BrowseSession::find_events(const std::string& stim_channel)
+{
+    if (!m_raw) {
+        return fail(ErrorCode::NotFound, "no recording is open");
+    }
+    const std::string channel = stim_channel.empty() ? default_stim_channel() : stim_channel;
+    if (channel.empty()) {
+        return fail(ErrorCode::NotFound, "{} has no stimulus channel", utf8_from_path(m_file));
+    }
+    Expected<Events> found = Events::find_events(*m_raw, channel);
+    if (!found) {
+        return std::unexpected(found.error());
+    }
+    set_events(found->events);
+    return static_cast<int>(m_events.rows());
+}
+
+//=============================================================================================================
+
+void BrowseSession::set_events(MatrixXi events)
+{
+    if (events.cols() != 3) {
+        events = MatrixXi(0, 3);
+    }
+    m_events = sorted_events(events);
+    notify(Change::Events);
+}
+
+//=============================================================================================================
+
+Expected<int> BrowseSession::add_event(int sample, int id)
+{
+    if (!is_open() || sample < first_sample() || sample > last_sample()) {
+        return fail(ErrorCode::InvalidArgument, "sample {} is not within the recording ({} to {})", sample, first_sample(), last_sample());
+    }
+    Index at = 0;
+    while (at < m_events.rows() && m_events(at, 0) <= sample) {
+        ++at;
+    }
+    MatrixXi events(m_events.rows() + 1, 3);
+    events.topRows(at) = m_events.topRows(at);
+    events.row(at) << sample, 0, id;
+    events.bottomRows(m_events.rows() - at) = m_events.bottomRows(m_events.rows() - at);
+    m_events = std::move(events);
+    notify(Change::Events);
+    return static_cast<int>(at);
+}
+
+//=============================================================================================================
+
+Expected<RowVector3i> BrowseSession::remove_event(int index)
+{
+    if (index < 0 || index >= m_events.rows()) {
+        return fail(ErrorCode::InvalidArgument, "there is no event {} ({} events)", index, m_events.rows());
+    }
+    const RowVector3i removed = m_events.row(index);
+    MatrixXi events(m_events.rows() - 1, 3);
+    events.topRows(index) = m_events.topRows(index);
+    events.bottomRows(m_events.rows() - index - 1) = m_events.bottomRows(m_events.rows() - index - 1);
+    m_events = std::move(events);
+    notify(Change::Events);
+    return removed;
+}
+
+//=============================================================================================================
+
+Expected<void> BrowseSession::write_events(const std::filesystem::path& path) const
+{
+    return mne::write_events(path, Events(m_events), static_cast<float>(sfreq()));
+}
+
+//=============================================================================================================
+
+Expected<MatrixXi> BrowseSession::read_events(const std::filesystem::path& path) const
+{
+    Expected<Events> events = mne::read_events(path);
+    if (!events) {
+        return std::unexpected(events.error());
+    }
+    return events->events;
+}
+
+//=============================================================================================================
+
+const Annotations& BrowseSession::annotations() const noexcept
+{
+    return m_annotations;
+}
+
+//=============================================================================================================
+
+void BrowseSession::set_annotations(Annotations annotations)
+{
+    m_annotations = std::move(annotations);
+    notify(Change::Annotations);
+}
+
+//=============================================================================================================
+
+std::vector<BrowseBadSpan> BrowseSession::bad_spans() const
+{
+    std::vector<BrowseBadSpan> spans;
+    for (const Annotation& annotation : m_annotations) {
+        if (is_bad_description(annotation.description)) {
+            spans.push_back(BrowseBadSpan{annotation.onset, annotation.onset + annotation.duration, annotation.description});
+        }
+    }
+    return spans;
+}
+
+//=============================================================================================================
+
+const std::vector<Projection>& BrowseSession::projectors() const noexcept
+{
+    return m_info.projs;
+}
+
+//=============================================================================================================
+
+Expected<bool> BrowseSession::set_projector(int index, bool on)
+{
+    if (index < 0 || index >= std::ssize(m_info.projs)) {
+        return fail(ErrorCode::InvalidArgument, "there is no projector {} ({} projectors)", index, m_info.projs.size());
+    }
+    Projection& proj = m_info.projs[static_cast<std::size_t>(index)];
+    if (proj.active == on) {
+        return false;
+    }
+    proj.active = on;
+    m_projector.reset();
+    notify(Change::Projectors);
+    return true;
+}
+
+//=============================================================================================================
+
+void BrowseSession::set_projectors(std::vector<Projection> projectors)
+{
+    m_info.projs = std::move(projectors);
+    m_projector.reset();
+    notify(Change::Projectors);
+}
+
+//=============================================================================================================
+
+const MatrixXd& BrowseSession::projector() const
+{
+    if (!m_projector) {
+        m_projector = browse_projector(m_info);
+    }
+    return *m_projector;
+}
+
+//=============================================================================================================
+
+Expected<std::vector<Projection>> BrowseSession::read_projectors(const std::filesystem::path& path) const
+{
+    FIFFStream stream(path);
+    if (!stream.open()) {
+        return fail(ErrorCode::Io, "cannot read {}", utf8_from_path(path));
+    }
+    std::vector<Projection> projs = stream.read_proj(stream.dirtree());
+    stream.close();
+    if (projs.empty()) {
+        return fail(ErrorCode::NotFound, "{} holds no projectors", utf8_from_path(path));
+    }
+    for (Projection& proj : projs) {
+        proj.active = false;
+    }
+    return projs;
+}
+
+//=============================================================================================================
+
+Expected<void> BrowseSession::write_projectors(const std::filesystem::path& path) const
+{
+    if (m_info.projs.empty()) {
+        return fail(ErrorCode::NotFound, "there are no projectors to write");
+    }
+    std::vector<Projection> projs = m_info.projs;
+    for (Projection& proj : projs) {
+        proj.active = false;
+    }
+    std::unique_ptr<FIFFStream> stream = FIFFStream::start_file(path);
+    if (!stream) {
+        return fail(ErrorCode::Io, "cannot write {}", utf8_from_path(path));
+    }
+    stream->write_proj(projs);
+    stream->end_file();
+    return {};
+}
+
+//=============================================================================================================
+
+std::optional<Projection> BrowseSession::eeg_reference_projector() const
+{
+    // mne.make_eeg_average_ref_proj: ones over the good EEG channels, normalised, named "Average EEG reference"
+    StringList names;
+    for (int k = 0; k < m_info.nchan; ++k) {
+        const ChannelInfo& ch = m_info.chs[static_cast<std::size_t>(k)];
+        if (ch.kind == FIFFV_EEG_CH && !m_info.isBad(ch.ch_name)) {
+            names.push_back(ch.ch_name);
+        }
+    }
+    if (names.empty()) {
+        return std::nullopt;
+    }
+    const auto n = static_cast<std::int32_t>(names.size());
+    NamedMatrix vector(1, n, StringList(), names, MatrixXd::Constant(1, n, 1.0 / std::sqrt(static_cast<double>(n))));
+    return Projection(FIFFV_PROJ_ITEM_EEG_AVREF, false, "Average EEG reference", vector);
+}
+
+//=============================================================================================================
+
+const BrowseEpochParameters& BrowseSession::epoch_parameters() const noexcept
+{
+    return m_epochParameters;
+}
+
+//=============================================================================================================
+
+void BrowseSession::set_epoch_parameters(const BrowseEpochParameters& parameters)
+{
+    m_epochParameters = parameters;
+    notify(Change::Averages);
+}
+
+//=============================================================================================================
+
+Expected<int> BrowseSession::average(const std::vector<std::pair<std::string, int>>& conditions)
+{
+    if (!is_open()) {
+        return fail(ErrorCode::NotFound, "no recording is open");
+    }
+    if (conditions.empty()) {
+        return fail(ErrorCode::InvalidArgument, "no condition to average");
+    }
+    if (m_epochParameters.tmax <= m_epochParameters.tmin) {
+        return fail(ErrorCode::InvalidArgument, "the epoch ends ({} s) before it starts ({} s)", m_epochParameters.tmax, m_epochParameters.tmin);
+    }
+    const MatrixXd& data = processed_data();
+    const std::vector<BrowseBadSpan> spans = bad_spans();
+    std::vector<BrowseAverage> averages;
+    for (const auto& [name, id] : conditions) {
+        const BrowseEpochs epochs = browse_epochs(data, m_info, first_sample(), m_events, id, m_epochParameters, projector(), spans);
+        BrowseAverage average;
+        average.name = name;
+        average.event_id = id;
+        average.events = static_cast<int>(epochs.events.size() + epochs.dropped.size());
+        average.dropped = epochs.dropped;
+        average.evoked = browse_evoked(epochs, m_info, m_epochParameters, name);
+        if (m_filter.applies()) {
+            average.evoked.info.highpass = static_cast<float>(std::max<double>(m_info.highpass, m_filter.highpass));
+            if (m_filter.lowpass > 0.0) {
+                average.evoked.info.lowpass = static_cast<float>(std::min<double>(m_info.lowpass, m_filter.lowpass));
+            }
+        }
+        averages.push_back(std::move(average));
+    }
+    m_averages = std::move(averages);
+    notify(Change::Averages);
+    return static_cast<int>(m_averages.size());
+}
+
+//=============================================================================================================
+
+const std::vector<BrowseAverage>& BrowseSession::averages() const noexcept
+{
+    return m_averages;
+}
+
+//=============================================================================================================
+
+void BrowseSession::set_averages(std::vector<BrowseAverage> averages)
+{
+    m_averages = std::move(averages);
+    notify(Change::Averages);
+}
+
+//=============================================================================================================
+
+Expected<void> BrowseSession::write_averages(const std::filesystem::path& path) const
+{
+    if (m_averages.empty()) {
+        return fail(ErrorCode::NotFound, "there are no averages to write");
+    }
+    EvokedSet set;
+    set.info = m_averages.front().evoked.info;
+    for (const BrowseAverage& average : m_averages) {
+        set.evoked.push_back(average.evoked);
+    }
+    return write_evokeds(path, set);
+}
+
+//=============================================================================================================
+
+Expected<void> BrowseSession::compute_epochs_covariance(const std::vector<int>& event_ids, std::optional<double> tmin, std::optional<double> tmax)
+{
+    if (!is_open()) {
+        return fail(ErrorCode::NotFound, "no recording is open");
+    }
+    int epochs = 0;
+    std::optional<Covariance> cov = browse_epochs_covariance(processed_data(), m_info, first_sample(), m_events, event_ids, m_epochParameters, projector(),
+                                                             bad_spans(), tmin, tmax, &epochs);
+    if (!cov) {
+        return fail(ErrorCode::NotFound, "no good epoch of the events to compute a covariance from");
+    }
+    m_covariance = BrowseCovariance{"epochs", epochs, std::move(*cov)};
+    notify(Change::Covariance);
+    return {};
+}
+
+//=============================================================================================================
+
+Expected<void> BrowseSession::compute_raw_covariance(double tmin,
+                                                     std::optional<double> tmax,
+                                                     double tstep,
+                                                     const std::map<std::string, double>& reject,
+                                                     const std::map<std::string, double>& flat)
+{
+    if (!is_open()) {
+        return fail(ErrorCode::NotFound, "no recording is open");
+    }
+    if (tstep <= 0.0) {
+        return fail(ErrorCode::InvalidArgument, "the segment length must be positive");
+    }
+    int segments = 0;
+    std::optional<Covariance> cov = browse_raw_covariance(processed_data(), m_info, first_sample(), tmin, tmax, tstep, reject, flat, bad_spans(), &segments);
+    if (!cov) {
+        return fail(ErrorCode::NotFound, "no good segment to compute a covariance from");
+    }
+    for (Projection& proj : cov->projs) {
+        proj.active = false;
+    }
+    m_covariance = BrowseCovariance{"raw", segments, std::move(*cov)};
+    notify(Change::Covariance);
+    return {};
+}
+
+//=============================================================================================================
+
+const std::optional<BrowseCovariance>& BrowseSession::covariance() const noexcept
+{
+    return m_covariance;
+}
+
+//=============================================================================================================
+
+Expected<void> BrowseSession::write_covariance(const std::filesystem::path& path) const
+{
+    if (!m_covariance) {
+        return fail(ErrorCode::NotFound, "there is no covariance to write");
+    }
+    return write_cov(path, m_covariance->covariance);
+}
+
+//=============================================================================================================
+
+Expected<int> BrowseSession::compute_projectors(double start,
+                                                std::optional<double> stop,
+                                                double duration,
+                                                int n_grad,
+                                                int n_mag,
+                                                int n_eeg,
+                                                const std::map<std::string, double>& reject,
+                                                const std::map<std::string, double>& flat)
+{
+    if (!is_open()) {
+        return fail(ErrorCode::NotFound, "no recording is open");
+    }
+    if (duration <= 0.0) {
+        return fail(ErrorCode::InvalidArgument, "the segment length must be positive");
+    }
+    std::optional<std::vector<Projection>> projs =
+        browse_raw_projectors(processed_data(), m_info, first_sample(), start, stop, duration, n_grad, n_mag, n_eeg, reject, flat, bad_spans());
+    if (!projs) {
+        return fail(ErrorCode::NotFound, "no good segment to compute projectors from");
+    }
+    const int added = static_cast<int>(projs->size());
+    for (Projection& proj : *projs) {
+        m_info.projs.push_back(std::move(proj));
+    }
+    m_projector.reset();
+    notify(Change::Projectors);
+    return added;
+}
+
+//=============================================================================================================
+
+Expected<void> BrowseSession::write_raw(const std::filesystem::path& path, bool filtered, bool projected, bool double_precision) const
+{
+    if (!is_open()) {
+        return fail(ErrorCode::NotFound, "no recording is open");
+    }
+    Info info = m_info;
+    for (Projection& proj : info.projs) {
+        proj.active = projected && proj.active;
+    }
+    if (filtered && !m_filter.empty()) {
+        if (m_filter.highpass > 0.0) {
+            info.highpass = static_cast<float>(std::max<double>(info.highpass, m_filter.highpass));
+        }
+        if (m_filter.lowpass > 0.0) {
+            info.lowpass = static_cast<float>(std::min<double>(info.lowpass, m_filter.lowpass));
+        }
+    }
+    RowVectorXd cals;
+    std::unique_ptr<FIFFStream> stream = FIFFStream::start_writing_raw(path, info, cals, Eigen::MatrixXi(), true, double_precision ? FIFFT_DOUBLE : FIFFT_FLOAT);
+    if (!stream) {
+        return fail(ErrorCode::Io, "cannot write {}", utf8_from_path(path));
+    }
+    int first = first_sample();
+    stream->write_int(FIFF_FIRST_SAMPLE, &first);
+
+    MatrixXd data = m_data;
+    if (filtered && !m_filter.empty()) {
+        const std::vector<int> picks = browse_data_channels(m_info, true);
+        MatrixXd block(static_cast<Index>(picks.size()), data.cols());
+        for (Index i = 0; i < block.rows(); ++i) {
+            block.row(i) = data.row(picks[static_cast<std::size_t>(i)]);
+        }
+        block = browse_filter(block, sfreq(), m_filter);
+        for (Index i = 0; i < block.rows(); ++i) {
+            data.row(picks[static_cast<std::size_t>(i)]) = block.row(i);
+        }
+    }
+    if (projected && std::ranges::any_of(m_info.projs, [](const Projection& p) { return p.active; })) {
+        data = projector() * data;
+    }
+    const RowVectorXd inverse = cals.cwiseInverse();
+    constexpr Index kBlock = 2000;
+    for (Index from = 0; from < data.cols(); from += kBlock) {
+        const Index count = std::min(kBlock, data.cols() - from);
+        const MatrixXd buffer = inverse.transpose().asDiagonal() * data.middleCols(from, count);
+        if (double_precision) {
+            stream->write_double(FIFF_DATA_BUFFER, buffer.data(), static_cast<fiff_int_t>(buffer.size()));
+        } else {
+            const MatrixXf single = buffer.cast<float>();
+            stream->write_float(FIFF_DATA_BUFFER, single.data(), static_cast<fiff_int_t>(single.size()));
+        }
+    }
+    stream->finish_writing_raw();
+    return {};
+}

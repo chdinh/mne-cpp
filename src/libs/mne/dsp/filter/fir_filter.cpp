@@ -31,9 +31,10 @@
 #include <cmath>
 #include <complex>
 #include <format>
-#include <string>
-#include <vector>
 #include <numbers>
+#include <string>
+#include <utility>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -192,7 +193,14 @@ RowVectorXd FIRFilter::designMne(double dSFreq, double dLFreq, double dHFreq)
     }
     freq.push_back(nyquist);
     gain.push_back(gain.back());
+    return firwinGains(nyquist, freq, gain, nTaps);
+}
 
+//=============================================================================================================
+
+RowVectorXd FIRFilter::firwinGains(double nyquist, const std::vector<double>& freq, const std::vector<double>& gain, int nTaps)
+{
+    // Adapted from mne.filter._firwin_design (MNE-Python, BSD-3-Clause), fir_window="hamming".
     // Each gain step is one windowed-sinc low-pass of the length its transition needs, centred.
     RowVectorXd h = RowVectorXd::Zero(nTaps);
     if (gain.back() == 1.0) {
@@ -218,6 +226,59 @@ RowVectorXd FIRFilter::designMne(double dSFreq, double dLFreq, double dHFreq)
         h.segment(offset, nStep) += (gain[k] == 0.0 ? -1.0 : 1.0) * step;
     }
     return h;
+}
+
+//=============================================================================================================
+
+RowVectorXd FIRFilter::designMneNotch(double dSFreq, const std::vector<double>& freqs)
+{
+    // Adapted from mne.filter.notch_filter / create_filter (MNE-Python, BSD-3-Clause), method="fir": stop bands
+    // of width f / 200 with 0.5 Hz transitions on each side, sorted gain points, length 3.3 / 0.5 Hz.
+    const double nyquist = dSFreq / 2.0;
+    std::vector<std::pair<double, double>> points;
+    for (const double f : freqs) {
+        if (f <= 0.0 || f >= nyquist) {
+            continue;
+        }
+        const double halfWidth = f / 200.0 / 2.0;
+        points.insert(points.end(), {{f - halfWidth - 0.5, 1.0}, {f - halfWidth, 0.0}, {f + halfWidth, 0.0}, {f + halfWidth + 0.5, 1.0}});
+    }
+    if (points.empty()) {
+        return RowVectorXd::Ones(1);
+    }
+    std::ranges::stable_sort(points, {}, &std::pair<double, double>::first);
+    std::vector<double> freq;
+    std::vector<double> gain;
+    if (points.front().first != 0.0) {
+        freq.push_back(0.0);
+        gain.push_back(1.0);
+    }
+    for (const auto& [f, g] : points) {
+        freq.push_back(f);
+        gain.push_back(g);
+    }
+    if (freq.back() != nyquist) {
+        freq.push_back(nyquist);
+        gain.push_back(1.0);
+    }
+    int nTaps = std::max(static_cast<int>(std::ceil(3.3 / 0.5 * dSFreq)), 1);
+    nTaps += (nTaps - 1) % 2;
+    return firwinGains(nyquist, freq, gain, nTaps);
+}
+
+//=============================================================================================================
+
+MatrixXd FIRFilter::notchData(const MatrixXd& matData, double dSFreq, const std::vector<double>& freqs)
+{
+    const RowVectorXd h = designMneNotch(dSFreq, freqs);
+    return overlapAddZeroPhase(matData, h, std::min<Index>(h.size(), matData.cols()) - 1);
+}
+
+//=============================================================================================================
+
+MatrixXd FIRFilter::filterKernel(const MatrixXd& matData, const RowVectorXd& h)
+{
+    return overlapAddZeroPhase(matData, h, std::min<Index>(h.size(), matData.cols()) - 1);
 }
 
 //=============================================================================================================

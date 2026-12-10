@@ -192,6 +192,50 @@ public:
      */
     static Eigen::MatrixXd filterData(const Eigen::MatrixXd& matData, double dSFreq, double dLFreq, double dHFreq);
 
+    //=========================================================================================================
+    /**
+     * Designs the zero-phase FIR band-stop filter of @c mne.filter.notch_filter with its defaults (method
+     * "fir"): firwin design with a Hamming window, a stop band of width f / 200 around each line frequency f,
+     * transition bands of 0.5 Hz on both sides and the "auto" length 3.3 / 0.5 Hz.
+     *
+     * @param[in] dSFreq   Sampling frequency in Hz.
+     * @param[in] freqs    Line frequencies in Hz, e.g. 60, 120, 180; those outside (0, Nyquist) are skipped.
+     *
+     * @return The odd-length impulse response; the unit impulse without a frequency.
+     *
+     * @since 3.0.0
+     */
+    static Eigen::RowVectorXd designMneNotch(double dSFreq, const std::vector<double>& freqs);
+
+    //=========================================================================================================
+    /**
+     * Filters every row like @c mne.filter.notch_filter with its FIR defaults: the designMneNotch kernel
+     * applied by overlap-add with zero phase and "reflect_limited" padding.
+     *
+     * @param[in] matData   Data, one row per channel.
+     * @param[in] dSFreq    Sampling frequency in Hz.
+     * @param[in] freqs     Line frequencies in Hz.
+     *
+     * @return The filtered data.
+     *
+     * @since 3.0.0
+     */
+    static Eigen::MatrixXd notchData(const Eigen::MatrixXd& matData, double dSFreq, const std::vector<double>& freqs);
+
+    //=========================================================================================================
+    /**
+     * Filters every row with an odd-length zero-phase kernel, e.g. of designMne() or designMneNotch(), as
+     * filterData() does: overlap-add with "reflect_limited" padding of min(length of @p h, samples) - 1.
+     *
+     * @param[in] matData   Data, one row per channel.
+     * @param[in] h         The odd-length (centred) impulse response.
+     *
+     * @return The filtered data.
+     *
+     * @since 3.0.0
+     */
+    static Eigen::MatrixXd filterKernel(const Eigen::MatrixXd& matData, const Eigen::RowVectorXd& h);
+
     /** Window of firwin2 / filterDataZeroDouble (scipy / MNE-Python fir_window). */
     enum class FirWindow
     {
@@ -231,6 +275,9 @@ public:
                                                 FirWindow window = FirWindow::Hann);
 
 private:
+    /** The firwin design of mne.filter._firwin_design (Hamming) from piecewise-constant gain points up to Nyquist. */
+    static Eigen::RowVectorXd firwinGains(double nyquist, const std::vector<double>& freq, const std::vector<double>& gain, int nTaps);
+
     /** Zero-phase overlap-add of an odd-length (centred) h with nEdge samples of reflect_limited padding. */
     static Eigen::MatrixXd overlapAddZeroPhase(const Eigen::MatrixXd& matData, const Eigen::RowVectorXd& h, Eigen::Index nEdge);
 };

@@ -1,0 +1,643 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     browse_session.h
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    BrowseSession: the open recording of MNE Browse and everything done with it - bad channels, filter,
+ *           events, annotations, projectors, averages and the noise covariance - without a user interface.
+ *
+ * The session is what MNE-C's mne_browse_raw keeps of a raw data file: the data in memory (as MNE-Python's
+ * preload), the bad channels, the filter, the events of the stimulus channel and those added by hand, annotations,
+ * the SSP projectors and which are on, the averages and the noise covariance computed from it. Every computation is
+ * defined as its MNE-Python counterpart (browse_processing.h); the window, the control channel and the headless
+ * runner of mne_browse change the session only through the browse.* commands.
+ */
+
+#ifndef MNE_BROWSE_SESSION_H
+#define MNE_BROWSE_SESSION_H
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "browse_processing.h"
+
+#include <mne/base/base.h>
+#include <mne/core/core.h>
+
+//=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+//=============================================================================================================
+// DEFINE NAMESPACE mne
+//=============================================================================================================
+
+namespace mne
+{
+
+//=============================================================================================================
+/**
+ * @brief An averaged condition of the session: its event id, how many events it had, the evoked response and why
+ * epochs were dropped.
+ *
+ * @since 3.0.0
+ */
+struct BrowseAverage
+{
+    std::string name;                                 /**< The condition, e.g. "auditory/left"; the comment of the evoked response. */
+    int event_id = 0;                                 /**< The event id. */
+    int events = 0;                                   /**< The number of events of the id. */
+    std::vector<std::pair<int, std::string>> dropped; /**< The event sample and reason of each dropped epoch. */
+    Evoked evoked;                                    /**< The average; nave the number of good epochs. */
+};
+
+//=============================================================================================================
+/**
+ * @brief The noise covariance of the session and how it was computed.
+ *
+ * @since 3.0.0
+ */
+struct BrowseCovariance
+{
+    std::string source;    /**< "raw" (compute_raw_covariance) or "epochs" (compute_covariance). */
+    int segments = 0;      /**< The number of raw segments or epochs used. */
+    Covariance covariance; /**< The covariance. */
+};
+
+//=============================================================================================================
+/**
+ * @brief What the traces and the averages show: the time window, the channel selection, the amplitude scales and
+ * the display options; part of the session document, changed only through the browse.* commands.
+ *
+ * @since 3.0.0
+ */
+struct BrowseView
+{
+    double start = 0.0;                      /**< Start of the time window in s from the first sample. */
+    double duration = 10.0;                  /**< Length of the time window in s. */
+    std::string selection = "All";           /**< The channel selection (browse_selections()). */
+    std::map<std::string, double> scales{};  /**< Amplitude scales by type in display units (browse_default_scales()). */
+    bool butterfly = false;                  /**< Overlay the channels of a type in one lane. */
+    bool hide_bads = false;                  /**< Hide the bad channels. */
+    bool events = true;                      /**< Show the events. */
+    bool annotations = true;                 /**< Show the annotations. */
+    std::string evoked_type = "grad";        /**< Channel type of the averages: "grad", "mag" or "eeg". */
+    std::string evoked_layout = "butterfly"; /**< How the averages are drawn: "butterfly" or "topography". */
+    std::string evoked_condition{};          /**< The condition of the butterfly plot; empty for the first. */
+
+    friend bool operator==(const BrowseView&, const BrowseView&) = default;
+};
+
+//=============================================================================================================
+/**
+ * @return The amplitude at the edge of a channel's lane by type in display units, as the scales dialog of
+ *         mne_browse_raw names them ("grad" fT/cm, "mag" fT, "eeg", "eog" uV, "ecg", "emg" mV, "stim" and "misc" in
+ *         their units), with the values of MNE-Python's raw.plot (400 fT/cm, 1200 fT, 30 uV, 150 uV, 1 mV, 1 mV).
+ *
+ * @since 3.0.0
+ */
+[[nodiscard]] std::map<std::string, double> browse_default_scales();
+
+//=============================================================================================================
+/**
+ * @return The factor from the display unit of a type of browse_default_scales() to SI units (e.g. 1e-13 for fT/cm).
+ *
+ * @param[in] type  The type, e.g. "grad".
+ *
+ * @since 3.0.0
+ */
+[[nodiscard]] double browse_display_unit(const std::string& type);
+
+//=============================================================================================================
+/**
+ * @brief The open recording of MNE Browse and what was done with it.
+ *
+ * @since 3.0.0
+ */
+class BrowseSession
+{
+public:
+    /** What changed, for the listeners. @since 3.0.0 */
+    enum class Change
+    {
+        Recording,   /**< A recording was opened or closed. */
+        Bads,        /**< The bad channels. */
+        Filter,      /**< The filter. */
+        Events,      /**< The events. */
+        Annotations, /**< The annotations. */
+        Projectors,  /**< The projectors or which are on. */
+        Averages,    /**< The averages or the epoch parameters. */
+        Covariance,  /**< The noise covariance. */
+        View         /**< The view. */
+    };
+
+    /** Called after a change. @since 3.0.0 */
+    using Listener = std::function<void(Change change)>;
+
+    /** Makes a session without a recording. @since 3.0.0 */
+    BrowseSession();
+
+    ~BrowseSession();
+
+    BrowseSession(const BrowseSession&) = delete;
+    BrowseSession& operator=(const BrowseSession&) = delete;
+    BrowseSession(BrowseSession&&) = delete;
+    BrowseSession& operator=(BrowseSession&&) = delete;
+
+    //=========================================================================================================
+    /**
+     * Opens a recording in any format of mne_io (FIFF, EDF, BDF, BrainVision, ...) and reads all its data into
+     * memory; turns every SSP projector of the file on (as mne.Epochs and raw.plot do by default), reads the events
+     * of "<file>-eve.fif" if it exists (as mne_browse_raw), else finds them on the stimulus channel.
+     *
+     * @param[in] path  The file.
+     *
+     * @return Nothing, or why it cannot be read; the session is closed then.
+     *
+     * @since 3.0.0
+     */
+    Expected<void> open(const std::filesystem::path& path);
+
+    /** Closes the recording and forgets everything done with it. @since 3.0.0 */
+    void close();
+
+    //=========================================================================================================
+    /**
+     * @param[in] listener  Called after every change on the thread that made it.
+     *
+     * @return Its id for remove_listener().
+     *
+     * @since 3.0.0
+     */
+    int add_listener(Listener listener);
+
+    /** @param[in] id  A listener of add_listener(). @since 3.0.0 */
+    void remove_listener(int id);
+
+    /** @return The view. @since 3.0.0 */
+    [[nodiscard]] const BrowseView& view() const noexcept;
+
+    //=========================================================================================================
+    /**
+     * @param[in] view  The new view; the window is kept within the recording, unknown selections and types refused.
+     *
+     * @return Nothing, or InvalidArgument.
+     *
+     * @since 3.0.0
+     */
+    Expected<void> set_view(BrowseView view);
+
+    //=========================================================================================================
+    /**
+     * @return The channel selections: "All", the channel types present ("MEG", "Gradiometers", "Magnetometers", "EEG",
+     *         "EOG", "ECG", "Stimulus") and the groups of mne_browse_raw's selection file of the system
+     *         (resources/general/selectionGroups) that have channels of the recording, each with its channel names.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] const std::vector<std::pair<std::string, StringList>>& selections() const noexcept;
+
+    //=========================================================================================================
+    /**
+     * @return The 2-D positions of the channels for the topographic display of averages, from the layout file of the
+     *         system (resources/general/2DLayouts) or, for EEG without one, from the electrode positions; by name.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] const std::map<std::string, std::pair<double, double>>& layout() const noexcept;
+
+    /** @return The name of the layout: the file, "electrode positions" or empty. @since 3.0.0 */
+    [[nodiscard]] const std::string& layout_name() const noexcept;
+
+    /** @return Whether a recording is open. @since 3.0.0 */
+    [[nodiscard]] bool is_open() const noexcept;
+
+    /** @return The file of the recording; empty if none. @since 3.0.0 */
+    [[nodiscard]] const std::filesystem::path& file() const noexcept;
+
+    /** @return The measurement info with the current bad channels and projectors (active: on). @since 3.0.0 */
+    [[nodiscard]] const Info& info() const noexcept;
+
+    /** @return The first sample of the recording (FIFF first_samp). @since 3.0.0 */
+    [[nodiscard]] int first_sample() const noexcept;
+
+    /** @return The last sample of the recording. @since 3.0.0 */
+    [[nodiscard]] int last_sample() const noexcept;
+
+    /** @return The number of samples. @since 3.0.0 */
+    [[nodiscard]] int samples() const noexcept;
+
+    /** @return The sampling frequency in Hz. @since 3.0.0 */
+    [[nodiscard]] double sfreq() const noexcept;
+
+    /** @return The data in memory, every channel x samples, calibrated, unfiltered and unprojected. @since 3.0.0 */
+    [[nodiscard]] const Eigen::MatrixXd& data() const noexcept;
+
+    //=========================================================================================================
+    /**
+     * @return The samples [first, last] (absolute, clipped to the recording) as the traces show them: filtered with
+     *         the active filter (computed with margins, so they equal the filtered recording) and projected with the
+     *         projectors that are on.
+     *
+     * @param[in] first     First sample.
+     * @param[in] last      Last sample.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] Eigen::MatrixXd segment(int first, int last) const;
+
+    //=========================================================================================================
+    /**
+     * @return The whole recording filtered with the filter if it applies (data channels only, as raw.filter), else
+     *         the data; cached until the filter changes.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] const Eigen::MatrixXd& processed_data();
+
+    // Bad channels
+
+    /** @return The bad channels. @since 3.0.0 */
+    [[nodiscard]] const StringList& bads() const noexcept;
+
+    //=========================================================================================================
+    /**
+     * Marks a channel bad or good.
+     *
+     * @param[in] channel   Its name.
+     * @param[in] bad       Bad or good.
+     *
+     * @return Whether it changed, or NotFound for an unknown channel.
+     *
+     * @since 3.0.0
+     */
+    Expected<bool> set_bad(const std::string& channel, bool bad);
+
+    //=========================================================================================================
+    /**
+     * Replaces the bad channels.
+     *
+     * @param[in] bads  The names; each must be a channel of the recording.
+     *
+     * @return Nothing, or NotFound naming an unknown channel.
+     *
+     * @since 3.0.0
+     */
+    Expected<void> set_bads(const StringList& bads);
+
+    //=========================================================================================================
+    /**
+     * Writes the bad channels as a text file, one name per line, as mne_mark_bad_channels and
+     * mne.io.Raw.load_bad_channels read it.
+     *
+     * @param[in] path  The file.
+     *
+     * @return Nothing, or why it cannot be written.
+     *
+     * @since 3.0.0
+     */
+    Expected<void> write_bads(const std::filesystem::path& path) const;
+
+    //=========================================================================================================
+    /**
+     * @return The bad channels of a text file (one name per line), each a channel of the recording.
+     *
+     * @param[in] path  The file.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] Expected<StringList> read_bads(const std::filesystem::path& path) const;
+
+    // Filter
+
+    /** @return The filter. @since 3.0.0 */
+    [[nodiscard]] const BrowseFilter& filter() const noexcept;
+
+    //=========================================================================================================
+    /**
+     * @param[in] filter    The new filter.
+     *
+     * @return Nothing, or InvalidArgument if it cannot be realised (browse_filter_problem()).
+     *
+     * @since 3.0.0
+     */
+    Expected<void> set_filter(const BrowseFilter& filter);
+
+    // Events
+
+    /** @return The events [sample, before, id], sorted by sample. @since 3.0.0 */
+    [[nodiscard]] const Eigen::MatrixXi& events() const noexcept;
+
+    /** @return The stimulus channel events are found on: STI 101 or STI 014 if present, else the first stim channel. @since 3.0.0 */
+    [[nodiscard]] std::string default_stim_channel() const;
+
+    //=========================================================================================================
+    /**
+     * Finds the events of a stimulus channel as mne.find_events with its defaults and replaces the events.
+     *
+     * @param[in] stim_channel  The channel; empty for default_stim_channel().
+     *
+     * @return The number of events, or why there are none.
+     *
+     * @since 3.0.0
+     */
+    Expected<int> find_events(const std::string& stim_channel = {});
+
+    /** @param[in] events  Replaces the events; they are sorted by sample. @since 3.0.0 */
+    void set_events(Eigen::MatrixXi events);
+
+    //=========================================================================================================
+    /**
+     * Adds an event by hand, as mne_browse_raw's user-defined events.
+     *
+     * @param[in] sample    Its absolute sample, within the recording.
+     * @param[in] id        Its id (the value after).
+     *
+     * @return Its index among the sorted events, or InvalidArgument outside the recording.
+     *
+     * @since 3.0.0
+     */
+    Expected<int> add_event(int sample, int id);
+
+    //=========================================================================================================
+    /**
+     * @param[in] index     The event.
+     *
+     * @return The removed event [sample, before, id], or InvalidArgument for an unknown index.
+     *
+     * @since 3.0.0
+     */
+    Expected<Eigen::RowVector3i> remove_event(int index);
+
+    //=========================================================================================================
+    /**
+     * Writes the events as "-eve.fif" or, for another extension, as MNE's text event file.
+     *
+     * @param[in] path  The file.
+     *
+     * @return Nothing, or why it cannot be written.
+     *
+     * @since 3.0.0
+     */
+    Expected<void> write_events(const std::filesystem::path& path) const;
+
+    //=========================================================================================================
+    /**
+     * @return The events of a FIFF or text event file.
+     *
+     * @param[in] path  The file.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] Expected<Eigen::MatrixXi> read_events(const std::filesystem::path& path) const;
+
+    // Annotations
+
+    /** @return The annotations; onsets in seconds from the first sample. @since 3.0.0 */
+    [[nodiscard]] const Annotations& annotations() const noexcept;
+
+    /** @param[in] annotations     Replaces the annotations. @since 3.0.0 */
+    void set_annotations(Annotations annotations);
+
+    /** @return The segments of the annotations whose description starts with "bad" (any case). @since 3.0.0 */
+    [[nodiscard]] std::vector<BrowseBadSpan> bad_spans() const;
+
+    // Projectors
+
+    /** @return The SSP projectors; active means on. @since 3.0.0 */
+    [[nodiscard]] const std::vector<Projection>& projectors() const noexcept;
+
+    //=========================================================================================================
+    /**
+     * Turns a projector on or off.
+     *
+     * @param[in] index     The projector.
+     * @param[in] on        On or off.
+     *
+     * @return Whether it changed, or InvalidArgument for an unknown index.
+     *
+     * @since 3.0.0
+     */
+    Expected<bool> set_projector(int index, bool on);
+
+    /** @param[in] projectors  Replaces the projectors (their active flags say which are on). @since 3.0.0 */
+    void set_projectors(std::vector<Projection> projectors);
+
+    /** @return The SSP operator of the projectors that are on (browse_projector()). @since 3.0.0 */
+    [[nodiscard]] const Eigen::MatrixXd& projector() const;
+
+    //=========================================================================================================
+    /**
+     * @return The projectors of a FIFF file (a "-proj.fif" or any file with projectors in its info), inactive.
+     *
+     * @param[in] path  The file.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] Expected<std::vector<Projection>> read_projectors(const std::filesystem::path& path) const;
+
+    //=========================================================================================================
+    /**
+     * Writes the projectors as a "-proj.fif" file, all inactive, as mne.write_proj.
+     *
+     * @param[in] path  The file.
+     *
+     * @return Nothing, or why it cannot be written.
+     *
+     * @since 3.0.0
+     */
+    Expected<void> write_projectors(const std::filesystem::path& path) const;
+
+    //=========================================================================================================
+    /**
+     * @return The average EEG reference projector of the good EEG channels, inactive, as
+     *         mne.make_eeg_average_ref_proj; none without good EEG channels.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] std::optional<Projection> eeg_reference_projector() const;
+
+    // Averaging and covariance
+
+    /** @return The epoch parameters of averaging and the epochs covariance. @since 3.0.0 */
+    [[nodiscard]] const BrowseEpochParameters& epoch_parameters() const noexcept;
+
+    /** @param[in] parameters  The epoch parameters. @since 3.0.0 */
+    void set_epoch_parameters(const BrowseEpochParameters& parameters);
+
+    //=========================================================================================================
+    /**
+     * Averages the epochs of each condition (processed_data(), the projectors that are on) and replaces the
+     * averages.
+     *
+     * @param[in] conditions    Name and event id of each condition.
+     *
+     * @return The number of averages, or InvalidArgument without a condition or an epoch window.
+     *
+     * @since 3.0.0
+     */
+    Expected<int> average(const std::vector<std::pair<std::string, int>>& conditions);
+
+    /** @return The averages. @since 3.0.0 */
+    [[nodiscard]] const std::vector<BrowseAverage>& averages() const noexcept;
+
+    /** @param[in] averages    Replaces the averages, e.g. those read from a file. @since 3.0.0 */
+    void set_averages(std::vector<BrowseAverage> averages);
+
+    //=========================================================================================================
+    /**
+     * Writes the averages as an "-ave.fif" file, as mne.write_evokeds.
+     *
+     * @param[in] path  The file.
+     *
+     * @return Nothing, or why it cannot be written (also without averages).
+     *
+     * @since 3.0.0
+     */
+    Expected<void> write_averages(const std::filesystem::path& path) const;
+
+    //=========================================================================================================
+    /**
+     * Computes the noise covariance of the epochs of the event ids (epoch_parameters(), processed data) within
+     * [tmin, tmax], as mne.compute_covariance, and keeps it.
+     *
+     * @param[in] event_ids     The event ids.
+     * @param[in] tmin          Start of the window in s; none for the start of the epoch.
+     * @param[in] tmax          End of the window in s; none for the end.
+     *
+     * @return Nothing, or why there is no covariance.
+     *
+     * @since 3.0.0
+     */
+    Expected<void> compute_epochs_covariance(const std::vector<int>& event_ids, std::optional<double> tmin, std::optional<double> tmax);
+
+    //=========================================================================================================
+    /**
+     * Computes the noise covariance of continuous data (processed data) as mne.compute_raw_covariance and keeps it.
+     *
+     * @param[in] tmin      Start in s from the first sample.
+     * @param[in] tmax      End in s; none for the end of the recording.
+     * @param[in] tstep     Length of the segments in s.
+     * @param[in] reject    Peak-to-peak rejection by channel type.
+     * @param[in] flat      Peak-to-peak minimum by channel type.
+     *
+     * @return Nothing, or why there is no covariance.
+     *
+     * @since 3.0.0
+     */
+    Expected<void> compute_raw_covariance(double tmin,
+                                          std::optional<double> tmax,
+                                          double tstep,
+                                          const std::map<std::string, double>& reject,
+                                          const std::map<std::string, double>& flat);
+
+    /** @return The noise covariance; none before one was computed. @since 3.0.0 */
+    [[nodiscard]] const std::optional<BrowseCovariance>& covariance() const noexcept;
+
+    //=========================================================================================================
+    /**
+     * Writes the noise covariance as a "-cov.fif" file, as mne.write_cov.
+     *
+     * @param[in] path  The file.
+     *
+     * @return Nothing, or why it cannot be written (also without a covariance).
+     *
+     * @since 3.0.0
+     */
+    Expected<void> write_covariance(const std::filesystem::path& path) const;
+
+    //=========================================================================================================
+    /**
+     * Computes SSP projectors of continuous data (processed data) as mne.compute_proj_raw and adds them, off.
+     *
+     * @param[in] start     Start in s from the first sample.
+     * @param[in] stop      End in s; none for the end.
+     * @param[in] duration  Segment length in s.
+     * @param[in] n_grad    Gradiometer vectors.
+     * @param[in] n_mag     Magnetometer vectors.
+     * @param[in] n_eeg     EEG vectors.
+     * @param[in] reject    Peak-to-peak rejection by channel type.
+     * @param[in] flat      Peak-to-peak minimum by channel type.
+     *
+     * @return The number of projectors added, or why there are none.
+     *
+     * @since 3.0.0
+     */
+    Expected<int> compute_projectors(double start,
+                                     std::optional<double> stop,
+                                     double duration,
+                                     int n_grad,
+                                     int n_mag,
+                                     int n_eeg,
+                                     const std::map<std::string, double>& reject,
+                                     const std::map<std::string, double>& flat);
+
+    // Saving
+
+    //=========================================================================================================
+    /**
+     * Writes the recording as a raw FIFF file with the current bad channels and projectors, as raw.save: filtered
+     * if @p filtered (with the filter, whether it is active or not), projected with the projectors that are on if
+     * @p projected (they are stored as active, the others as inactive; without projection all are inactive).
+     *
+     * @param[in] path          The file.
+     * @param[in] filtered      Filter the data with the filter.
+     * @param[in] projected     Apply the projectors that are on.
+     * @param[in] double_precision  Store 64-bit samples instead of 32-bit ones.
+     *
+     * @return Nothing, or why it cannot be written.
+     *
+     * @since 3.0.0
+     */
+    Expected<void> write_raw(const std::filesystem::path& path, bool filtered, bool projected, bool double_precision) const;
+
+private:
+    void reset();
+    void invalidate_processing();
+    void notify(Change change);
+    void load_selections();
+    void load_layout();
+
+    std::filesystem::path m_file;
+    std::unique_ptr<Raw> m_raw;
+    Info m_info;
+    Eigen::MatrixXd m_data;
+    BrowseFilter m_filter;
+    std::optional<BrowseFilter> m_processedFilter;
+    Eigen::MatrixXd m_processed;
+    Eigen::MatrixXi m_events;
+    Annotations m_annotations;
+    mutable std::optional<Eigen::MatrixXd> m_projector;
+    BrowseEpochParameters m_epochParameters;
+    std::vector<BrowseAverage> m_averages;
+    std::optional<BrowseCovariance> m_covariance;
+    BrowseView m_view;
+    std::vector<std::pair<std::string, StringList>> m_selections;
+    std::map<std::string, std::pair<double, double>> m_layout;
+    std::string m_layoutName;
+    std::vector<std::pair<int, Listener>> m_listeners;
+    int m_nextListener = 1;
+};
+
+} // namespace mne
+
+#endif // MNE_BROWSE_SESSION_H
