@@ -32,21 +32,9 @@ fi
 echo "[wasm_postbuild] Copying coi-serviceworker.js → $OUTPUT_DIR/"
 cp "$SCRIPT_DIR/coi-serviceworker.js" "$OUTPUT_DIR/coi-serviceworker.js"
 
-# --- 2. Replace mne_browse.html with custom template -----------------------
-#
-# Qt generates a bare-bones HTML file.  We replace it with our branded
-# loading screen that includes the MNE-CPP logo, floating polygon particles,
-# mouse-reactive parallax, and a progress bar — while keeping the same
-# Qt bootstrap JS (`mne_browse.js`, `qtLoad`, `window.mne_browse_entry`).
-#
-TEMPLATE="$SCRIPT_DIR/mne_browse_template.html"
+# MNE Browse 3.0 is no Qt application; its browser build follows with the SDL backend through Emscripten (D51).
 
-if [ -f "$OUTPUT_DIR/mne_browse.html" ] && [ -f "$TEMPLATE" ]; then
-    echo "[wasm_postbuild] Replacing mne_browse.html with custom template"
-    cp "$TEMPLATE" "$OUTPUT_DIR/mne_browse.html"
-fi
-
-# --- 3. Inject service-worker <script> into every .html --------------------
+# --- 2. Inject service-worker <script> into every .html --------------------
 SW_TAG='<script src="coi-serviceworker.js"></script>'
 
 for html in "$OUTPUT_DIR"/*.html; do

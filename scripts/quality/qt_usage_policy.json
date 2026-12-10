@@ -494,28 +494,7 @@
         }
       },
       "mne_browse": {
-        "tokens": 4180,
-        "non_ui_tokens": 0,
-        "non_ui_files": 0,
-        "modules": [
-          "Core",
-          "Widgets"
-        ],
-        "by_category": {
-          "containers": 194,
-          "files": 198,
-          "global": 584,
-          "gui": 326,
-          "json": 65,
-          "objects_signals": 350,
-          "other": 1265,
-          "random": 3,
-          "regex": 2,
-          "smart_pointers": 25,
-          "strings": 1151,
-          "threads": 4,
-          "time": 13
-        }
+        "qt_free": true
       },
       "mne_dipole_fit": {
         "tokens": 1,
@@ -556,11 +535,6 @@
     ],
     "targets": {
       "src/apps/mne_align": [
-        "Core",
-        "Gui",
-        "Widgets"
-      ],
-      "src/apps/mne_browse": [
         "Core",
         "Gui",
         "Widgets"
