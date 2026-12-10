@@ -71,20 +71,9 @@ later package of the makeover and replaces the former MNE Inspect online as well
 
 ### MNE Browse {#browse}
 
-<div style={{display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem'}}>
-  <img src="/img/icon_mne-browse_256x256.png" alt="MNE Browse" width="48" />
-  <span>[Full documentation](browse-raw.mdx) &nbsp;·&nbsp; **[Stable](https://mne-cpp.github.io/wasm/mne_browse.html)** &nbsp;·&nbsp; **[Nightly](https://mne-cpp.github.io/wasm/dev/mne_browse.html)**</span>
-</div>
-
-MNE Browse provides a lightweight interface for browsing raw MEG/EEG data in FIFF format. Supported features:
-
-- Interactive scrolling through multi-channel time-series data
-- Adjustable time scale and amplitude scaling
-- Channel selection and grouping
-- Real-time filtering display
-- Bad channel marking
-- Event / trigger visualization
-- SSP projection toggling
+The browser build of the 2.x MNE Browse, a Qt for WebAssembly build, is retired with the 2.x application. MNE Browse
+3.0 ([documentation](browse-raw.mdx)) runs in the browser without Qt, on the SDL backend of `mne_viz` (decision D51);
+its build follows in a later package of the makeover.
 
 ### MNE Anonymize {#anonymize}
 
@@ -158,6 +147,6 @@ If you want to build MNE-CPP for WebAssembly yourself — for development, testi
 ## See Also
 
 - [MNE Analyze](analyze.mdx) — Full desktop documentation
-- [MNE Browse Raw](browse-raw.mdx) — Raw data browser documentation
+- [MNE Browse](browse-raw.mdx) — Raw data browser documentation
 - [MNE Anonymize](tools-anonymize.mdx) — De-identification tool documentation
 - [Download Page](/download) — Native desktop installers and development packages

@@ -533,30 +533,6 @@ export default function Download(): React.JSX.Element {
                                             </div>
                                         </td>
                                     </tr>
-                                    <tr>
-                                        <td>MNE Browse</td>
-                                        <td>Browse and inspect raw MEG/EEG data files</td>
-                                        <td className="dl-table__right">
-                                            <div className="dl-launch">
-                                                <a
-                                                    href={wasmAppUrl(STABLE_WASM_BASE_URL, 'mne_browse.html')}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="button button--sm button--outline button--primary"
-                                                >
-                                                    Stable
-                                                </a>
-                                                <a
-                                                    href={wasmAppUrl(DEV_WASM_BASE_URL, 'mne_browse.html')}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="button button--sm button--outline button--secondary"
-                                                >
-                                                    Nightly
-                                                </a>
-                                            </div>
-                                        </td>
-                                    </tr>
                                 </tbody>
                             </table>
 

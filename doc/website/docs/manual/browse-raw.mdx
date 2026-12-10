@@ -1,47 +1,197 @@
 ---
-title: MNE Browse Raw
-sidebar_label: MNE Browse Raw
-sidebar_position: 13
+title: MNE Browse
+sidebar_label: MNE Browse
 ---
 
-# MNE Browse Raw
+# MNE Browse
 
-## Overview
+MNE Browse is MNE-C's `mne_browse_raw` in MNE-CPP 3.0: it opens a raw MEG and EEG recording and takes it through the
+steps of the MNE manual's chapter "Processing raw data" - looking at the traces, marking bad channels, filtering,
+finding and editing events, annotating bad spans, SSP, averaging and the noise covariance - and it computes each of
+them as MNE-Python computes it.
 
-`mne_browse` is a GUI application for browsing and visualizing raw MEG/EEG data stored in FIFF format. It provides interactive viewing of multi-channel time-series data with tools for navigation, scaling, filtering, and channel selection.
+![MNE Browse with the four averages of the MNE sample data](/img/manual/auto/mne-browse/average.png)
 
-## Features
+:::info MNE Browse 3.0 is a new application
+MNE Browse 3.0 runs on the shared application frame of `mne_viz` (decision D46), like MNE Scan and MNE Analyze: a
+Qt-free core, a window drawn by `mne_viz` in Qt or SDL3, every action a command of the registry and the same commands
+without a window for scripts and agents. It replaces the 2.x MNE Browse; see
+[Migrating from 2.x](mne-browse-migration.mdx).
+:::
 
-- Interactive scrolling through raw MEG/EEG data
-- Adjustable time scale and amplitude scaling
-- Channel selection and grouping
-- Real-time filtering display (FIR band-pass, high-pass, low-pass, notch)
-- Bad channel marking
-- Event/trigger display and 2D sensor layout
-- SSP projection toggling
-- Data annotation
-- ICA decomposition
+## Start
 
-The traces, the **Layout** dock (channel selection groups and the 2D sensor layout), the **2D Layout** and **Butterfly**
-tabs of the average window and the filter plot (magnitude and phase) are drawn by the toolkit-free views of `mne_viz`
-(the trace browser, `PanelView`, `FigureView`), the same in every backend; the remaining docks and dialogs are native Qt
-widgets. The butterfly plot has labelled time and amplitude axes, shows the global field power on request and reads
-the time and amplitude under the pointer. Every plot exports as SVG (vector graphics) or PNG with **Export plot**.
+```bash
+mne_browse                                # the window (Qt; --backend sdl for SDL3)
+mne_browse sample_audvis_raw.fif          # open a raw data file (.fif, .edf, .bdf, .vhdr)
+mne_browse session.json                   # open a session written by File > Save
+mne_browse --dark                         # Browse Dark instead of Browse Light
+mne_browse --headless --control           # no window: serve the commands to scripts and agents
+mne_browse --registry-json                # print every command with its parameters as JSON
+```
 
-## Current Status
+![The welcome screen of MNE Browse](/img/manual/auto/mne-browse/welcome.png)
 
-MNE Browse is available as a desktop application and as an experimental WebAssembly build. For more comprehensive analysis capabilities (averaging, source localization, co-registration), see **[MNE Analyze](analyze.mdx)**.
+The welcome screen opens what you work on:
 
-## Online (Experimental)
+- **Open the MNE sample data** - `sample_audvis_raw.fif` with its events (`sample_audvis_raw-eve.fif`): 306 MEG and
+  60 EEG channels, auditory and visual stimuli with the event ids 1 to 4. MNE Browse finds it in
+  `$MNE_DATA/MNE-sample-data` or in `resources/data/MNE-sample-data` of the installation.
+- **Open raw data** - a FIFF, EDF, BDF or BrainVision file, read into memory. Its events are read from the file
+  `<name>-eve.fif` next to it, as `mne_browse_raw` does, or else found on the stimulus channel.
+- **Open a session** - the file and what was done with it: bad channels, filter, events, annotations and which
+  projectors are on.
 
-An experimental [WebAssembly](online.mdx) build of MNE Browse is available. It runs entirely **locally** inside the browser — no installation needed, no data uploaded. [Learn more about data privacy](online.mdx#data-privacy).
+## The window
 
-- **[Launch stable MNE Browse in your browser](https://mne-cpp.github.io/wasm/mne_browse.html)**
-- **[Launch nightly MNE Browse in your browser](https://mne-cpp.github.io/wasm/dev/mne_browse.html)**
+The steps in the top bar follow the workflow of `mne_browse_raw`; each opens its side panel and focuses the tile it
+works on. The rail on the left opens the recording, the channel selections, the events and the projectors from every
+step; the inspector on the right sums up the recording, its bad channels, filter, projectors, events, averages and
+covariance. The status bar shows the time window, the filter, the projectors and the bad channels; a click on a chip
+opens its step. Every tile can be split, tabbed, maximised and detached; `Ctrl+K` opens the command palette.
+
+| Tile | What it shows |
+|---|---|
+| **Raw data** | The traces of the channel selection, scaled per channel type, with the events of the stimulus channel and the annotations; the filter, the projectors and the butterfly mode switch from its quick controls |
+| **Averages** | The averages of the conditions as a butterfly plot of one channel type with the global field power, or on the sensor layout (**Topography**) |
+| **Noise covariance** | The covariance of each channel type as an image, with its noise level |
+| **Filter** | The magnitude response of the filter that is set, with its edges and number of taps |
+| **Events** | The events and annotations; a click jumps to one |
+
+### Data and channels
+
+![Bad channels and the channel selections](/img/manual/auto/mne-browse/channels.png)
+
+![The raw traces of the MNE sample data](/img/manual/auto/mne-browse/raw.png)
+
+The time window scrolls with the mouse wheel, the scroll bar and **Page Up**/**Page Down** (`browse.page.next`,
+`browse.page.previous`); its length changes with the **Window** stepper (`browse.view`). The selections are those of
+`mne_browse_raw` (`mne_browse_raw_vv.sel` for Vectorview: left and right temporal, parietal, occipital and frontal
+sensors, the vertex, groups of EEG and MEG channels) and one per channel type (`browse.selection`). The scales are
+those of `mne_browse_raw` in display units: 400 fT/cm for gradiometers, 1200 fT for magnetometers, 30 µV for EEG,
+150 µV for EOG (`browse.scales`).
+
+A click on a channel name marks the channel bad or good (`browse.bads.set`). The bad channels are saved as a text
+file with one name per line, the format of `mne_browse_raw` and of `raw.load_bad_channels()` (`browse.bads.save`,
+`browse.bads.load`), written into the info of the file itself (`browse.bads.apply`, the "Apply bad channels" of
+`mne_browse_raw`; the samples stay as they are) or into a new raw file (`browse.raw.save`).
+
+### Filter
+
+![The 1-40 Hz band-pass and the 60 Hz notch on the sample data](/img/manual/auto/mne-browse/filter.png)
+
+The filter is MNE-Python's: `raw.filter(l_freq, h_freq)` followed by `raw.notch_filter(freqs)` with their defaults -
+FIR, `firwin` design with a Hamming window, zero phase, the transition bands and lengths MNE-Python chooses (for 1-40 Hz
+at 600.6 Hz a high-pass transition of 1 Hz, a low-pass transition of 10 Hz and 5947 taps with the notches at 60, 120 and
+180 Hz). As in MNE-Python, the data channels are filtered, including the bad ones, and the EOG and stimulus channels
+are not. The filter applies to the traces (computed with margins, so the traces equal the filtered recording), the
+averages, the covariance and the raw data saved with `browse.raw.save` (`"filtered": true`); `browse.filter.toggle`
+switches it off and on.
+
+### Events and annotations
+
+![Events and a bad span of the sample data](/img/manual/auto/mne-browse/events.png)
+
+`browse.events.find` finds the events of a stimulus channel as `mne.find_events` with its defaults (the onset of
+every step up, at least two samples). Events are added, edited and removed (`browse.events.add`,
+`browse.events.edit`, `browse.events.remove`), saved and loaded as `-eve.fif` or as the text format `.eve` of
+`mne_browse_raw` (`browse.events.save`, `browse.events.load`). A drag over the traces adds an annotation; annotations
+whose description starts with `BAD` drop the epochs that overlap them, as `reject_by_annotation` does in MNE-Python.
+
+### SSP
+
+![The projectors of the sample data](/img/manual/auto/mne-browse/ssp.png)
+
+The projectors of the file are on when it opens. Each one is switched on and off (`browse.proj.toggle`,
+`browse.proj.all`) and the traces show the effect at once. `browse.proj.compute` computes projectors from the raw data
+as `mne.compute_proj_raw` (one segment per second, the gradiometers, magnetometers and EEG separately, bad channels
+left out); `browse.proj.eeg_reference` adds the average EEG reference. Projectors are saved as `-proj.fif` and loaded
+from any file that has them.
+
+### Averaging
+
+![The four averages of the sample data on the sensor layout](/img/manual/auto/mne-browse/average-topography.png)
+
+`browse.average.parameters` sets the epochs: their window, the baseline, the peak-to-peak rejection and flat limits per
+channel type and whether the projectors are applied. The defaults are MNE-Python's standard epochs of the sample data:
+-0.2 to 0.5 s, the baseline from the start to 0 s, rejection at 4000 fT/cm for gradiometers, 4000 fT for
+magnetometers and 150 µV for EOG. `browse.average` averages the events of each condition as
+`mne.Epochs(raw, events, event_id, tmin, tmax, baseline, reject).average()`: the window starts at the rounded first
+sample, the baseline mean is subtracted, the projectors are applied, epochs whose peak-to-peak amplitude on a good
+channel exceeds its limit or that overlap a bad annotation are dropped, and `nave` counts the epochs left. The
+averages are saved as `-ave.fif` with one evoked response per condition.
+
+### Noise covariance
+
+![The noise covariance of the pre-stimulus epochs](/img/manual/auto/mne-browse/covariance.png)
+
+`browse.covariance.raw` estimates the covariance from the raw data as `mne.compute_raw_covariance` (segments of
+`tstep` seconds, the empirical estimate); `browse.covariance.epochs` from the epochs of the averaging as
+`mne.compute_covariance(epochs, tmax=0)`. The covariance is saved as `-cov.fif` with its projectors and bad channels.
+
+![MNE Browse in Browse Dark](/img/manual/auto/mne-browse/average-dark.png)
+
+## Equal to MNE-Python
+
+`scripts/parity/check_browse_parity.py` drives `mne_browse --headless --control` over its control channel, lets it
+write its files and repeats every computation in MNE-Python on `sample_audvis_raw.fif`; `test_browse_core` checks the
+same values in process against `src/tests/test_browse_core/data/browse_oracle.json`. With MNE-Python 1.11:
+
+| What | MNE Browse against MNE-Python |
+|---|---|
+| Events of `STI 014` | 320 events, every one equal (72, 73, 73, 71 of ids 1-4, 15 of id 5, 16 of id 32) |
+| Bad channels | The text file read by `raw.load_bad_channels()` and the raw file read by `mne.io.read_raw_fif` give the same bad channels; the samples are unchanged |
+| Filter 1-40 Hz, notch 60/120/180 Hz | Largest difference 1.3e-25 T/m (gradiometers), 7.3e-27 T (magnetometers), 3.7e-19 V (EEG): relative 2e-15 |
+| The projectors of the file applied | Relative difference 7e-24 against `raw.apply_proj()` |
+| `compute_proj_raw(n_grad=2, n_mag=2, n_eeg=2)` | The same six projectors; vectors relative 4e-8 (stored in single precision) |
+| Averages of the four conditions | `nave` 55, 59, 64 and 56 as MNE-Python; data relative 5e-8 in `-ave.fif` (single precision), 2e-12 in memory |
+| Bad annotation 50-62.5 s | `nave` of auditory/left 52 as MNE-Python |
+| Covariance of the epochs (tmax 0) | 364 channels, `nfree` 28313, relative 9e-15 |
+| Covariance of the raw data (tstep 0.2 s) | 364 channels, `nfree` 166559, relative 2e-15 |
+
+```bash
+python3 scripts/parity/check_browse_parity.py --bin out/Release/bin
+```
+
+## Commands, scripts and agents
+
+Every action of the window is a command of the registry: the `browse.*` commands below, and those of the frame
+(`app.open`, `app.save`, `edit.undo`, `edit.redo`, `view.theme`, `ui.screenshot`, `ui.inspect`). Edits - bad channels,
+filter, events, annotations, projectors, epoch parameters, averages and covariances - are undone with `edit.undo`.
+
+| Group | Commands |
+|---|---|
+| Recording | `browse.open`, `browse.sample.open`, `browse.close`, `browse.info`, `browse.data`, `browse.raw.save` |
+| View | `browse.view`, `browse.scroll`, `browse.page.next`, `browse.page.previous`, `browse.selection`, `browse.scales`, `browse.display`, `browse.step` |
+| Bad channels | `browse.bads.set`, `browse.bads.replace`, `browse.bads.save`, `browse.bads.load`, `browse.bads.apply` |
+| Filter | `browse.filter`, `browse.filter.toggle`, `browse.filter.response` |
+| Events | `browse.events.find`, `browse.events.list`, `browse.events.add`, `browse.events.edit`, `browse.events.remove`, `browse.events.jump`, `browse.events.save`, `browse.events.load` |
+| Annotations | `browse.annotations.add`, `browse.annotations.remove`, `browse.annotations.list`, `browse.annotations.save`, `browse.annotations.load` |
+| SSP | `browse.proj.list`, `browse.proj.toggle`, `browse.proj.all`, `browse.proj.compute`, `browse.proj.eeg_reference`, `browse.proj.remove`, `browse.proj.save`, `browse.proj.load` |
+| Averaging | `browse.average.parameters`, `browse.average`, `browse.average.list`, `browse.average.show`, `browse.average.save`, `browse.average.load` |
+| Covariance | `browse.covariance.raw`, `browse.covariance.epochs`, `browse.covariance.info`, `browse.covariance.save` |
+
+Started with `--headless --control`, MNE Browse writes an instance file and serves the commands as JSON-RPC over
+loopback TCP; the [MCP gateway](tools-mcp.mdx) offers them to agents as the tool `mne_app_browse`, before MNE Browse
+runs, and starts it without a window when a command needs it:
+
+```json
+{"command": "browse.sample.open"}
+{"command": "browse.filter", "params": {"highpass": 1, "lowpass": 40, "notch": [60], "active": true}}
+{"command": "browse.average", "params": {"conditions": [{"name": "auditory/left", "id": 1}]}}
+{"command": "ui.screenshot", "params": {"tile": "averages", "width": 900, "height": 600}}
+```
+
+## Online
+
+The browser build of the 2.x MNE Browse, a Qt for WebAssembly build, is retired with it. MNE Browse 3.0 runs in the
+browser without Qt, on the SDL backend of `mne_viz` through Emscripten (decision D51); its build follows in a later
+package.
 
 ## See Also
 
-- [mne_process_raw](tools-process-raw.mdx) — Batch-mode (non-interactive) raw data processing: filtering, averaging, covariance estimation, SSP
-- [MNE Analyze](analyze.mdx) — For offline analysis including raw data viewing
-- [MNE Scan](scan.mdx) — For real-time data acquisition and browsing
-- [Online Applications (WebAssembly)](online.mdx) — All browser-based MNE-CPP applications, data privacy details, and technical background
+- [Migrating from 2.x](mne-browse-migration.mdx) - what became of the 2.x MNE Browse
+- [mne_process_raw](tools-process-raw.mdx) - filtering, averaging and covariance estimation in batch mode
+- [SSP](ssp.mdx) - signal-space projection
+- [MNE Analyze](analyze.mdx) - source analysis
+- [MNE Scan](scan.mdx) - real-time acquisition

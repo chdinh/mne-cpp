@@ -1,0 +1,53 @@
+---
+title: Migrating from MNE Browse 2.x
+sidebar_label: Migrating from 2.x
+---
+
+# Migrating from MNE Browse 2.x
+
+MNE Browse 3.0 is a new application (decision D46): MNE-C's `mne_browse_raw` on the shared application frame of
+`mne_viz` (`viz/app`), like MNE Scan and MNE Analyze. The 2.x MNE Browse, a Qt Widgets application with its windows,
+delegates, models, views and utilities, and its Qt for WebAssembly build are removed; nothing of them is kept for
+compatibility. The new application has a Qt-free core (`src/apps/mne_browse/core`), a window drawn by `mne_viz` in Qt
+or SDL3, every action a command of the registry and the same commands without a window for scripts and agents. Its
+results equal MNE-Python's; the [MNE Browse](browse-raw.mdx) page shows the comparison.
+
+## Application
+
+| 2.x | 3.0 |
+|---|---|
+| `mne_browse` (Qt Widgets) | `mne_browse`: the window in Qt (`--backend qt`, the default) or SDL3 (`--backend sdl`), also built without Qt |
+| `mne_browse` in the browser (Qt for WebAssembly) | The browser build without Qt (D51) follows in a later package |
+| — | `mne_browse --headless --control`: the commands without a window, for scripts and agents through `mne_mcp` (`mne_app_browse`) |
+| Docks and windows (data, events, filter, averages, covariance, channel info, layout) | Steps of `mne_browse_raw`, rail, side panels, tiles and inspector; the command palette (`Ctrl+K`) |
+| Keyboard toggles (butterfly `B`, events `E`, annotations `Shift+A`) | The quick controls of the **Raw data** tile and `browse.display` |
+| **Open/Save Project (.mna/.mnx)** | Sessions (`app.save`, `app.open`): the file, bad channels, filter, events, annotations and projectors |
+| Settings in `QSettings` | The settings and recent sessions of the frame |
+
+## Functions
+
+| 2.x | 3.0 |
+|---|---|
+| Raw data view, scaling, channel selection groups, 2D layout | **Raw data** tile; `browse.view`, `browse.scales`, `browse.selection` with the selections of `mne_browse_raw` |
+| Bad channels in the channel info window | A click on a channel name, the **Channels** step; saved as text, into the file (`browse.bads.apply`) or a new raw file |
+| Filter window (cosine, Chebyshev, Butterworth designs) | MNE-Python's FIR filter (`raw.filter`, `raw.notch_filter` with their defaults), equal to MNE-Python |
+| Remove the DC component | The high-pass of the filter |
+| Event manager, trigger detection | The **Events** step: `browse.events.find` as `mne.find_events`, editing, `-eve.fif` and `.eve` |
+| Annotation manager | Annotations in the **Events** step; `BAD` annotations drop overlapping epochs |
+| SSP toggles (noise reduction manager) | The **SSP** step: the file's projectors, `mne.compute_proj_raw`, the average EEG reference |
+| Compute Evoked, average manager, epoch manager | The **Average** step: `mne.Epochs(...).average()` with baseline and rejection; butterfly and topography |
+| Compute Covariance, covariance manager | The **Covariance** step: `mne.compute_covariance` and `mne.compute_raw_covariance` |
+| Save Evoked, Save Covariance | `browse.average.save` (`-ave.fif`), `browse.covariance.save` (`-cov.fif`), `browse.raw.save` |
+| Compute Source Estimate, Load Inverse Operator | [MNE Analyze](analyze.mdx) |
+| ICA browser | Not part of MNE Browse 3.0 |
+| Virtual channels, z-score normalisation, clipping detection, channel reordering | Not part of MNE Browse 3.0 |
+
+## For developers
+
+| 2.x | 3.0 |
+|---|---|
+| `Models/` (raw, event, annotation, average models), `Utils/` (filter operators, session filter) | `BrowseSession` and the processing functions of `src/apps/mne_browse/core` (`browse_filter`, `browse_epochs`, `browse_evoked`, `browse_raw_covariance`, `browse_raw_projectors`, ...) |
+| `Windows/`, `Views/`, `Delegates/`, `mne_browse.qrc` | `BrowseWindow` and its views (`BrowseTraces`, `BrowseEvokedFigure`, `BrowseTopographyFigure`, `BrowseFilterFigure`, `BrowseCovarianceFigure`) of `src/apps/mne_browse/ui` on `ApplicationFrame` |
+| Signals and slots between windows | The `browse.*` commands of the registry (`BrowseCommands`), with undo through the frame's history |
+| `test_mne_browse_app`, `test_mne_browse_data`, `test_browse_virtual_channels` | `test_browse_core` (against MNE-Python), `test_browse_headless`, `test_browse_window`, the smoke tests `mne_browse_registry`, `mne_browse_headless`, `mne_browse_qt`, `mne_browse_sdl`, and `scripts/parity/check_browse_parity.py` |
+| `scripts/wasm/mne_browse_template.html` | Removed; the browser build returns with the SDL backend (D51) |

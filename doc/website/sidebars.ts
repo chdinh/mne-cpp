@@ -84,7 +84,14 @@ const sidebars: SidebarsConfig = {
                             ],
                         },
                         'manual/mne-align',
-                        'manual/browse-raw',
+                        {
+                            type: 'category',
+                            label: 'MNE Browse',
+                            link: { type: 'doc', id: 'manual/browse-raw' },
+                            items: [
+                                'manual/mne-browse-migration',
+                            ],
+                        },
                         'manual/dipole-fit',
                         'manual/analyze-studio',
                         'manual/online',
