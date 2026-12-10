@@ -7,8 +7,8 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    mne_scan 3.0: --headless runs the acquisition service; otherwise the window opens in the backend chosen
- *           with --backend (qt or sdl; the first one built by default).
+ * @brief    mne_scan 3.0: --headless runs the acquisition service; otherwise the window opens on the shared
+ *           application frame in the backend chosen with --backend (qt or sdl; the first one built by default).
  */
 
 //=============================================================================================================
@@ -16,7 +16,9 @@
 //=============================================================================================================
 
 #include "headless.h"
-#include "scan_backends.h"
+
+#include <mne/viz/viz.h>
+#include <scan_window_host.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -40,8 +42,8 @@ int main(int argc, char* argv[])
         }
     }
     const mne::ScanWindowArguments arguments = mne::parse_scan_window_arguments(argc, argv);
-    const int result = mne::run_scan_window(arguments, mne::scan_window_backends());
-    if (arguments.help) {
+    const int result = mne::run_scan_window(arguments, mne::viz::application_backends());
+    if (arguments.window.help) {
         // The service's options follow the window's
         std::fputs("\n", stdout);
         return mne::run_headless(argc, argv);

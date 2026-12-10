@@ -19,7 +19,6 @@
 #include "scan_modality_views.h"
 #include "scan_panels.h"
 #include "scan_signal_views.h"
-#include "scan_ui_endpoint.h"
 #include "scan_window_private.h"
 
 //=============================================================================================================
@@ -45,213 +44,6 @@ using namespace mne;
 using namespace mne::viz;
 
 //=============================================================================================================
-// RootView
-//=============================================================================================================
-
-ScanWindow::RootView::RootView(ScanWindow& window)
-: m_window(window)
-, m_embedded(*this)
-{
-}
-
-//=============================================================================================================
-
-ScanWindow::RootView::~RootView()
-{
-    m_window.m_shell.attach(nullptr);
-    m_compositor.forget(m_window.m_shell);
-}
-
-//=============================================================================================================
-
-void ScanWindow::RootView::open_menu()
-{
-    const std::vector<MenuItemDescription> menus = m_window.menus();
-    // The menu bar as one drawn menu: every top-level menu a heading with its entries below
-    std::vector<MenuItemDescription> flat;
-    for (const MenuItemDescription& menu : menus) {
-        if (!flat.empty()) {
-            MenuItemDescription separator;
-            separator.separator = true;
-            flat.push_back(separator);
-        }
-        MenuItemDescription heading;
-        heading.label = menu.label;
-        heading.enabled = false;
-        flat.push_back(heading);
-        for (const MenuItemDescription& item : menu.children) {
-            if (item.children.empty()) {
-                flat.push_back(item);
-            } else {
-                for (MenuItemDescription child : item.children) {
-                    child.label = item.label + " \xE2\x80\xBA " + child.label;
-                    flat.push_back(std::move(child));
-                }
-            }
-        }
-    }
-    m_menu.open(flat, brand_rect(), Rect{0.0, 0.0, m_width, m_height}, m_window.m_theme, *m_metrics, 260.0);
-    request();
-}
-
-//=============================================================================================================
-
-Rect ScanWindow::RootView::brand_rect() const
-{
-    return Rect{10.0, 12.0, 150.0, 46.0};
-}
-
-//=============================================================================================================
-
-void ScanWindow::RootView::request()
-{
-    ++m_revision;
-    if (RenderSurface* s = surface()) {
-        s->request_update();
-    }
-}
-
-//=============================================================================================================
-
-void ScanWindow::RootView::attach(RenderSurface* surface)
-{
-    RenderSurfaceClient::attach(surface);
-    m_window.m_shell.attach(surface ? &m_embedded : nullptr);
-}
-
-//=============================================================================================================
-
-void ScanWindow::RootView::resize(const RenderSurfaceSize& size)
-{
-    m_window.m_hostSize = size;
-    m_width = size.width;
-    m_height = size.height;
-    m_window.m_shell.resize(size);
-}
-
-//=============================================================================================================
-
-bool ScanWindow::RootView::handle_pointer(const PointerEvent& event)
-{
-    if (m_menu.is_open()) {
-        const std::string chosen = m_menu.handle_pointer(event);
-        request();
-        if (!chosen.empty()) {
-            m_menu.close();
-            m_window.trigger(chosen);
-        }
-        if (m_menu.is_open() || !chosen.empty() || event.type != PointerEvent::Type::Press) {
-            return true;
-        }
-    }
-    if (m_window.m_options.drawn_menus && event.type == PointerEvent::Type::Press && event.button == MouseButton::Left && brand_rect().contains({event.x, event.y}) &&
-        m_window.m_shell.dialog() == nullptr) {
-        open_menu();
-        return true;
-    }
-    return m_window.m_shell.handle_pointer(event);
-}
-
-//=============================================================================================================
-
-bool ScanWindow::RootView::handle_wheel(const WheelEvent& event)
-{
-    return !m_menu.is_open() && m_window.m_shell.handle_wheel(event);
-}
-
-//=============================================================================================================
-
-bool ScanWindow::RootView::handle_text_editing(const TextEditingEvent& event)
-{
-    return m_window.m_shell.handle_text_editing(event);
-}
-
-//=============================================================================================================
-
-bool ScanWindow::RootView::handle_key(const KeyEvent& event)
-{
-    if (m_menu.is_open()) {
-        const std::string chosen = m_menu.handle_key(event);
-        if (event.key == Key::Escape) {
-            m_menu.close();
-        }
-        request();
-        if (!chosen.empty()) {
-            m_menu.close();
-            m_window.trigger(chosen);
-        }
-        return true;
-    }
-    // Escape never closes the window: hosts close it on an unused Escape
-    return m_window.m_shell.handle_key(event) || event.key == Key::Escape;
-}
-
-//=============================================================================================================
-
-bool ScanWindow::RootView::tick(std::int64_t now_ms)
-{
-    const bool animating = m_window.m_shell.tick(now_ms);
-    return animating || m_embedded.take_update();
-}
-
-//=============================================================================================================
-
-void ScanWindow::RootView::set_text_metrics(const TextMetrics* metrics)
-{
-    m_metrics = metrics ? metrics : &m_approximate;
-    m_window.m_shell.set_text_metrics(metrics);
-    ++m_revision;
-}
-
-//=============================================================================================================
-
-std::string ScanWindow::RootView::tooltip(double x, double y) const
-{
-    return m_menu.is_open() ? std::string() : m_window.m_shell.tooltip(x, y);
-}
-
-//=============================================================================================================
-
-GPUFrame ScanWindow::RootView::frame(const GPUFrameTarget& target)
-{
-    const double ratio = target.device_pixel_ratio > 0.0 ? target.device_pixel_ratio : 1.0;
-    if (m_width <= 0.0) {
-        m_width = target.pixel_width / ratio;
-        m_height = target.pixel_height / ratio;
-        RenderSurfaceSize size;
-        size.width = m_width;
-        size.height = m_height;
-        size.pixel_width = target.pixel_width;
-        size.pixel_height = target.pixel_height;
-        size.device_pixel_ratio = ratio;
-        m_window.m_shell.resize(size);
-    }
-    m_compositor.begin(target, m_window.m_theme.background);
-    m_compositor.add_client(m_window.m_shell, Rect{0.0, 0.0, m_width, m_height});
-    if (m_menu.is_open()) {
-        const Rect layer = m_menu.layer_rect();
-        m_compositor.add_layer("menu", layer, m_menu.revision() * 1000003ULL + m_revision,
-                               [this, layer]() {
-                                   Canvas canvas(std::max(1.0, layer.width), std::max(1.0, layer.height), Color::transparent());
-                                   canvas.set_antialiasing(true);
-                                   canvas.translate(-layer.x, -layer.y);
-                                   m_menu.paint(canvas, m_window.m_theme, *m_metrics);
-                                   return canvas.take();
-                               });
-    }
-    GPUFrame composed = m_compositor.finish();
-    m_unchanged = composed.damage.has_value() && composed.damage->empty();
-    return composed;
-}
-
-//=============================================================================================================
-
-const GPUResources& ScanWindow::RootView::resources() const
-{
-    return m_compositor.resources();
-}
-
-//=============================================================================================================
 // ScanWindow: construction and the frame loop
 //=============================================================================================================
 
@@ -269,7 +61,18 @@ ScanWindow::ScanWindow(Options options)
         m_options.sample_data = resource_path("data/MNE-sample-data");
     }
     m_metrics = std::make_unique<FontTextMetrics>(FontLibrary::shared());
-    m_root = std::make_unique<RootView>(*this);
+    WorkbenchRoot::Callbacks root;
+    root.menus = [this]() {
+        return menus();
+    };
+    root.trigger = [this](const std::string& command) {
+        trigger(command);
+    };
+    root.resized = [this](const RenderSurfaceSize& size) {
+        m_hostSize = size;
+    };
+    m_root = std::make_unique<WorkbenchRoot>(m_shell, std::move(root));
+    m_root->set_drawn_menus(m_options.drawn_menus);
     m_root->set_text_metrics(m_metrics.get());
 
     // The square "Sc" artwork of MNE Scan is the logo in the top bar
@@ -418,7 +221,7 @@ ScanWindow::~ScanWindow()
 
 //=============================================================================================================
 
-void ScanWindow::set_host(HostHooks hooks)
+void ScanWindow::set_host(ApplicationHostHooks hooks)
 {
     m_host = std::move(hooks);
 }
@@ -467,7 +270,34 @@ bool ScanWindow::last_frame_unchanged() const
 
 //=============================================================================================================
 
-ScanUIEndpoint* ScanWindow::endpoint()
+std::string ScanWindow::title() const
+{
+    return "MNE Scan";
+}
+
+//=============================================================================================================
+
+std::vector<std::string> ScanWindow::frame_kinds() const
+{
+    return {"unchanged", "live data (Record)", "other"};
+}
+
+//=============================================================================================================
+
+std::string ScanWindow::frame_kind() const
+{
+    if (last_frame_unchanged()) {
+        return "unchanged";
+    }
+    if (m_step == "record" && m_status["state"].to_string() == "running") {
+        return "live data (Record)";
+    }
+    return "other";
+}
+
+//=============================================================================================================
+
+WindowEndpoint* ScanWindow::endpoint()
 {
     return m_endpoint.get();
 }
@@ -479,7 +309,7 @@ void ScanWindow::start()
     m_link.start();
     m_linkState = ScanServiceLink::State::Connecting;
     if (m_options.control && !m_endpoint) {
-        m_endpoint = std::make_unique<ScanUIEndpoint>(*this);
+        m_endpoint = std::make_unique<WindowEndpoint>(*this, kEndpointApplication);
         if (auto opened = m_endpoint->open(m_options.version); !opened) {
             ToastMessage toast;
             toast.id = "endpoint";
@@ -623,7 +453,7 @@ void ScanWindow::refresh_registry()
     m_registryDirty = false;
     m_registryRequested = m_now;
     call("control.registry", {}, [this](const JSONValue& registry) {
-        m_commands.set_service_registry(registry.to_object());
+        m_commands.set_registry(registry.to_object());
         update_palette_and_menus();
         // Registry changes (a device opened, a setup loaded) regenerate the panels
         show_device_panels();
@@ -1004,7 +834,7 @@ void ScanWindow::on_command(const std::string& command)
 
 bool ScanWindow::run_service_command(const std::string& id)
 {
-    const ScanCommand* command = m_commands.find(id);
+    const RegistryCommand* command = m_commands.find(id);
     if (command == nullptr) {
         return false;
     }
@@ -1479,7 +1309,7 @@ std::vector<RailEntry> ScanWindow::rail_entries() const
 void ScanWindow::build_window_commands()
 {
     const auto command = [](std::string id, std::string label, std::string group, std::string shortcut, std::string description, Icon icon, std::string menu) {
-        ScanWindowCommand c;
+        WindowCommand c;
         c.entry.id = std::move(id);
         c.entry.label = std::move(label);
         c.entry.group = std::move(group);
@@ -1489,7 +1319,7 @@ void ScanWindow::build_window_commands()
         c.menu_path = std::move(menu);
         return c;
     };
-    std::vector<ScanWindowCommand> commands = {
+    std::vector<WindowCommand> commands = {
         command("session.replay", "Replay sample data", "Session", "", "The MNE sample recording through the auditory pipeline", Icon::Play, "File/Replay Sample Data"),
         command("file.open", "Open project\xE2\x80\xA6", "Session", "Ctrl+O", "An MNA project with its setups and workspace", Icon::Folder, "File/Open Project\xE2\x80\xA6"),
         command("file.save_as", "Save project as\xE2\x80\xA6", "Session", "Ctrl+Shift+S", "The setup with the parameters in effect and the workspace", Icon::Download,
@@ -1579,6 +1409,13 @@ void ScanWindow::update_palette_and_menus()
 std::vector<MenuItemDescription> ScanWindow::menus() const
 {
     return m_commands.menus();
+}
+
+//=============================================================================================================
+
+std::vector<PaletteEntry> ScanWindow::palette_entries() const
+{
+    return m_commands.palette_entries();
 }
 
 //=============================================================================================================

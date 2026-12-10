@@ -1202,57 +1202,7 @@ JSONObject ScanWindow::inspect()
 std::optional<Image> ScanWindow::screenshot(const std::string& tile, int width, int height, double ratio)
 {
     const RenderSurfaceSize host = m_hostSize;
-    RenderSurfaceClient* client = &root();
-    std::optional<Rect> restore;
-    if (!tile.empty()) {
-        const WorkbenchTile* t = m_workspace.tile(tile);
-        if (t == nullptr || t->client == nullptr) {
-            return std::nullopt;
-        }
-        client = t->client;
-        restore = m_workspace.content_rect(tile);
-        if (restore && (restore->width < 1.0 || restore->height < 1.0)) {
-            restore.reset();
-        }
-        if (width <= 0 || height <= 0) {
-            width = restore ? static_cast<int>(restore->width) : 800;
-            height = restore ? static_cast<int>(restore->height) : 600;
-        }
-    } else if (width <= 0 || height <= 0) {
-        width = host.width > 0.0 ? static_cast<int>(std::lround(host.width)) : 1600;
-        height = host.height > 0.0 ? static_cast<int>(std::lround(host.height)) : 1000;
-    }
-    RenderSurfaceSize size;
-    size.width = width;
-    size.height = height;
-    size.pixel_width = static_cast<int>(std::lround(width * ratio));
-    size.pixel_height = static_cast<int>(std::lround(height * ratio));
-    size.device_pixel_ratio = ratio;
-    client->set_text_metrics(m_metrics.get());
-    client->resize(size);
-    GPUFrameTarget target;
-    target.pixel_width = size.pixel_width;
-    target.pixel_height = size.pixel_height;
-    target.device_pixel_ratio = ratio;
-    // A renderer per screenshot: its texture cache is keyed by the client's resource handles
-    SoftwareRenderer renderer;
-    renderer.set_fonts(FontLibrary::shared());
-    // The frame first: a client may only know its resources once it built a frame (the order of arguments is unspecified)
-    const GPUFrame frame = client->frame(target);
-    Image image = renderer.render(frame, client->resources());
-    // The client goes back to the size its host gave it
-    const double hostRatio = host.device_pixel_ratio > 0.0 ? host.device_pixel_ratio : 1.0;
-    if (restore) {
-        RenderSurfaceSize back;
-        back.width = restore->width;
-        back.height = restore->height;
-        back.pixel_width = static_cast<int>(std::lround(restore->width * hostRatio));
-        back.pixel_height = static_cast<int>(std::lround(restore->height * hostRatio));
-        back.device_pixel_ratio = hostRatio;
-        client->resize(back);
-    } else if (host.width > 0.0) {
-        client->resize(host);
-    }
+    std::optional<Image> image = render_window_image(root(), m_workspace, *m_metrics, host, tile, width, height, ratio);
     m_hostSize = host;
     return image;
 }

@@ -27,7 +27,6 @@
 #include <scan_panels.h>
 #include <scan_signal_views.h>
 #include <scan_source_view.h>
-#include <scan_ui_endpoint.h>
 #include <scan_view.h>
 #include <scan_window.h>
 #include <scan_window_host.h>
@@ -40,6 +39,8 @@
 #include <mne/base/string_utils.h>
 #include <mne/engine/application_instance.h>
 #include <mne/engine/control_channel.h>
+#include <mne/viz/app/application_window.h>
+#include <mne/viz/app/window_runner.h>
 #include <mne/viz/panels/form_view.h>
 #include <mne/viz/workbench/tile_workspace.h>
 #include <mne/viz/workbench/workbench_host.h>
@@ -438,7 +439,7 @@ void TestScanWindow::generatesControlsFromTheRegistry()
                        JSONObject{{"id", "scan.start"}, {"label", "Start"}, {"group", "Acquisition"}, {"kind", "instant"}, {"menu_path", "Acquisition/Start"}, {"default_shortcut", "F5"}, {"effects", JSONArray{"acquire"}}, {"enabled", true}, {"params", JSONObject{{"type", "object"}}}},
                        JSONObject{{"id", "setup.load"}, {"label", "Open setup"}, {"group", "Setup"}, {"kind", "dialog"}, {"menu_path", "File/Open Setup"}, {"effects", JSONArray{"configure"}}, {"enabled", true}, {"params", JSONObject{{"type", "object"}, {"properties", JSONObject{{"file", JSONObject{{"type", "string"}}}}}, {"required", JSONArray{"file"}}}}}};
     ScanCommandModel model;
-    model.set_service_registry(JSONObject{{"version", 7}, {"commands", commands}});
+    model.set_registry(JSONObject{{"version", 7}, {"commands", commands}});
     QCOMPARE(model.version(), std::uint64_t{7});
     QCOMPARE(model.parameter_nodes(), (std::vector<std::string>{"average", "filter"}));
     QCOMPARE(model.device_names(), std::vector<std::string>{"eeg"});
@@ -469,7 +470,7 @@ void TestScanWindow::generatesControlsFromTheRegistry()
     QCOMPARE(ScanCommandModel::owner_of("pipeline/filter/h_freq"), std::string("filter"));
 
     // Palette: window commands first, service commands without live entries; menus by path in their order
-    ScanWindowCommand mine;
+    WindowCommand mine;
     mine.entry.id = "view.add.spectrum";
     mine.entry.label = "Add view: Spectrum";
     mine.menu_path = "View/Add View/Spectrum";
@@ -630,31 +631,34 @@ void TestScanWindow::parsesTheCommandLine()
         return parse_scan_window_arguments(static_cast<int>(argv.size()), argv.data());
     };
     const ScanWindowArguments arguments = parse({"mne_scan", "project.mna", "--backend", "sdl", "--dark", "--attach", "--no-control", "--size", "1280x800", "--frames", "5"});
-    QVERIFY(arguments.error.empty());
-    QCOMPARE(arguments.options.project, std::string("project.mna"));
-    QCOMPARE(arguments.backend, std::string("sdl"));
-    QVERIFY(arguments.options.dark);
+    QVERIFY(arguments.window.error.empty());
+    QCOMPARE(arguments.window.project, std::string("project.mna"));
+    QCOMPARE(arguments.window.backend, std::string("sdl"));
+    QVERIFY(arguments.window.dark);
     QVERIFY(!arguments.options.service.start_service);
-    QVERIFY(!arguments.options.control);
-    QCOMPARE(arguments.width, 1280);
-    QCOMPARE(arguments.height, 800);
-    QCOMPARE(arguments.frames, 5);
-    QVERIFY(!parse({"mne_scan", "--size", "10x10", "--bogus"}).error.empty());
-    QVERIFY(parse({"mne_scan", "--help"}).help);
+    QVERIFY(!arguments.window.control);
+    QCOMPARE(arguments.window.width, 1280);
+    QCOMPARE(arguments.window.height, 800);
+    QCOMPARE(arguments.window.frames, 5);
+    QVERIFY(parse({"mne_scan"}).window.control);
+    QCOMPARE(parse({"mne_scan", "--service", "/opt/mne_scan"}).options.service.executable, std::string("/opt/mne_scan"));
+    QVERIFY(!parse({"mne_scan", "--size", "10x10", "--bogus"}).window.error.empty());
+    QVERIFY(parse({"mne_scan", "--help"}).window.help);
 
     // The backend: the first one built by default; an unknown one or one not built is a wrong command line
     static bool made = false;
-    const std::array<ScanWindowBackend, 1> backends{ScanWindowBackend{"sdl", [](const WorkbenchHostOptions& options) -> std::unique_ptr<WorkbenchHost> {
-                                                                          made = options.title == "MNE Scan";
-                                                                          return nullptr;
-                                                                      }}};
-    QVERIFY(scan_window_usage("mne_scan", backends).find("--backend") != std::string::npos);
-    QVERIFY(scan_window_usage("mne_scan", backends).find("built: sdl; default sdl") != std::string::npos);
+    const std::array<ApplicationBackend, 1> backends{ApplicationBackend{"sdl", [](const WorkbenchHostOptions& options) -> std::unique_ptr<WorkbenchHost> {
+                                                                            made = options.title == "MNE Scan";
+                                                                            return nullptr;
+                                                                        }}};
+    QVERIFY(window_usage(scan_application_description(), backends).find("--backend") != std::string::npos);
+    QVERIFY(window_usage(scan_application_description(), backends).find("built: sdl; default sdl") != std::string::npos);
+    QVERIFY(window_usage(scan_application_description(), backends).find("--attach") != std::string::npos);
     QCOMPARE(run_scan_window(parse({"mne_scan", "--help"}), backends), int(ScanExitSuccess));
     QCOMPARE(run_scan_window(parse({"mne_scan", "--backend", "gtk"}), backends), int(ScanExitUsage));
     QCOMPARE(run_scan_window(parse({"mne_scan", "--backend", "qt"}), backends), int(ScanExitUsage));
     QCOMPARE(run_scan_window(parse({"mne_scan", "--bogus"}), backends), int(ScanExitUsage));
-    QCOMPARE(run_scan_window(parse({"mne_scan"}), std::span<const ScanWindowBackend>()), int(ScanExitUsage));
+    QCOMPARE(run_scan_window(parse({"mne_scan"}), std::span<const ApplicationBackend>()), int(ScanExitUsage));
     QVERIFY(!made);
     // A host that does not open fails
     QCOMPARE(run_scan_window(parse({"mne_scan", "--size", "800x500"}), backends), int(ScanExitFailure));
@@ -851,7 +855,7 @@ void TestScanWindow::startsTheServiceAndShowsTheWelcome()
         QSKIP("mne_scan is not built");
     }
     m_window = std::make_unique<ScanWindow>(options());
-    ScanWindow::HostHooks hooks;
+    ApplicationHostHooks hooks;
     hooks.close = [this]() {
         m_closed = true;
     };
@@ -925,7 +929,7 @@ void TestScanWindow::runsInAWorkbenchHost()
     arguments.options.service.start_service = false;
     arguments.options.control = false;
     arguments.options.host = "fake";
-    arguments.stats = true;
+    arguments.window.stats = true;
     FakeScanHost native(true);
     native.ask_close_after = 5;
     // Not recording: the window agrees to close when the user asks
@@ -934,7 +938,7 @@ void TestScanWindow::runsInAWorkbenchHost()
     QVERIFY(std::ranges::any_of(native.menus, [](const MenuItemDescription& m) { return m.label == "File"; }));
     // Without native menus the window draws its own; --frames ends the loop
     FakeScanHost drawn(false);
-    arguments.frames = 8;
+    arguments.window.frames = 8;
     QCOMPARE(run_scan_window(drawn, arguments), int(ScanExitSuccess));
     QCOMPARE(drawn.frames, std::int64_t{8});
     QCOMPARE(m_window->link().state(), ScanServiceLink::State::Connected);
@@ -1125,7 +1129,7 @@ void TestScanWindow::answersOnItsControlEndpoint()
         QSKIP("no window");
     }
     const ApplicationInstance instance = m_window->endpoint()->instance();
-    QVERIFY(std::ranges::any_of(find_instances(ScanUIEndpoint::kApplication), [&](const ApplicationInstance& i) { return i.pid == instance.pid; }));
+    QVERIFY(std::ranges::any_of(find_instances(ScanWindow::kEndpointApplication), [&](const ApplicationInstance& i) { return i.pid == instance.pid; }));
     auto operatorClient = ControlClient::connect(instance, "test operator", ControlClientKind::Operator);
     QVERIFY(operatorClient.has_value());
     const CommandOutcome inspected = call_while_pumping(*m_window, [&]() { return (*operatorClient)->call("ui.inspect"); });
@@ -1234,7 +1238,7 @@ void TestScanWindow::writesTheScreenshotsOfTheDocumentation()
                 for (const double ratio : {1.0, 2.0}) {
                     const std::optional<Image> image = m_window->screenshot({}, width, height, ratio);
                     QVERIFY(image.has_value());
-                    const std::vector<std::uint8_t> png = scan_png_of(*image);
+                    const std::vector<std::uint8_t> png = png_of(*image, "MNE Scan");
                     const std::filesystem::path file = out / std::format("scan_{}_{}_{}x{}@{:.0f}x.png", step, dark ? "dark" : "light", width, height, ratio);
                     std::FILE* f = std::fopen(file.string().c_str(), "wb"); // NOLINT(cppcoreguidelines-owning-memory): closed below
                     QVERIFY(f != nullptr);
@@ -1253,7 +1257,7 @@ void TestScanWindow::writesTheScreenshotsOfTheDocumentation()
     for (const double ratio : {1.0, 2.0}) {
         const std::optional<Image> image = m_window->screenshot({}, 1280, 800, ratio);
         QVERIFY(image.has_value());
-        const std::vector<std::uint8_t> png = scan_png_of(*image);
+        const std::vector<std::uint8_t> png = png_of(*image, "MNE Scan");
         std::FILE* f = std::fopen((out / std::format("scan_pipeline_light_1280x800@{:.0f}x.png", ratio)).string().c_str(), "wb"); // NOLINT(cppcoreguidelines-owning-memory): closed below
         QVERIFY(f != nullptr);
         std::fwrite(png.data(), 1, png.size(), f);
@@ -1327,7 +1331,7 @@ void TestScanWindow::showsEveryModality()
             for (const auto& [width, height] : {std::pair{1280, 800}, std::pair{1920, 1200}}) {
                 const std::optional<Image> shot = m_window->screenshot({}, width, height, 1.0);
                 QVERIFY(shot.has_value());
-                const std::vector<std::uint8_t> png = scan_png_of(*shot);
+                const std::vector<std::uint8_t> png = png_of(*shot, "MNE Scan");
                 const std::filesystem::path file = out / std::format("scan_{}_{}_{}x{}.png", modality.modality, dark ? "dark" : "light", width, height);
                 std::FILE* f = std::fopen(file.string().c_str(), "wb"); // NOLINT(cppcoreguidelines-owning-memory): closed below
                 QVERIFY(f != nullptr);
@@ -1459,7 +1463,7 @@ void TestScanWindow::showsTheSourceEstimateOnTheCortex()
             m_window->workspace().callbacks().view_kind_changed("sources", side);
             const std::optional<Image> tile = m_window->screenshot("sources", 640, 480, 2.0);
             QVERIFY(tile.has_value());
-            const std::vector<std::uint8_t> png = scan_png_of(*tile);
+            const std::vector<std::uint8_t> png = png_of(*tile, "MNE Scan");
             std::FILE* f = std::fopen((out / std::format("scan_sources_tile_{}.png", side)).string().c_str(), "wb"); // NOLINT(cppcoreguidelines-owning-memory): closed below
             QVERIFY(f != nullptr);
             std::fwrite(png.data(), 1, png.size(), f);
@@ -1474,7 +1478,7 @@ void TestScanWindow::showsTheSourceEstimateOnTheCortex()
                 for (const double ratio : {1.0, 2.0}) {
                     const std::optional<Image> shot = m_window->screenshot({}, width, height, ratio);
                     QVERIFY(shot.has_value());
-                    const std::vector<std::uint8_t> png = scan_png_of(*shot);
+                    const std::vector<std::uint8_t> png = png_of(*shot, "MNE Scan");
                     const std::filesystem::path file = out / std::format("scan_sources_{}_{}x{}@{:.0f}x.png", dark ? "dark" : "light", width, height, ratio);
                     std::FILE* f = std::fopen(file.string().c_str(), "wb"); // NOLINT(cppcoreguidelines-owning-memory): closed below
                     QVERIFY(f != nullptr);

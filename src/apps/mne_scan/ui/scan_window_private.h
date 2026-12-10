@@ -38,65 +38,6 @@ namespace mne
 
 //=============================================================================================================
 /**
- * @brief The client a host without native menus shows: the shell, and the application menu drawn over it when the
- * brand in the top bar is clicked.
- *
- * @since 3.0.0
- */
-class ScanWindow::RootView : public viz::RenderSurfaceClient
-{
-public:
-    /** @param[in] window    The window. @since 3.0.0 */
-    explicit RootView(ScanWindow& window);
-    ~RootView() override;
-    RootView(const RootView&) = delete;
-    RootView& operator=(const RootView&) = delete;
-
-    /** @return Whether the last frame had no damage. @since 3.0.0 */
-    [[nodiscard]] bool unchanged() const
-    {
-        return m_unchanged;
-    }
-
-    /** Opens the application menu below the brand. @since 3.0.0 */
-    void open_menu();
-
-    /** @return Whether the application menu is open. @since 3.0.0 */
-    [[nodiscard]] bool menu_open() const
-    {
-        return m_menu.is_open();
-    }
-
-    void attach(viz::RenderSurface* surface) override;
-    void resize(const viz::RenderSurfaceSize& size) override;
-    bool handle_pointer(const viz::PointerEvent& event) override;
-    bool handle_wheel(const viz::WheelEvent& event) override;
-    bool handle_key(const viz::KeyEvent& event) override;
-    bool handle_text_editing(const viz::TextEditingEvent& event) override;
-    bool tick(std::int64_t now_ms) override;
-    void set_text_metrics(const viz::TextMetrics* metrics) override;
-    std::string tooltip(double x, double y) const override;
-    viz::GPUFrame frame(const viz::GPUFrameTarget& target) override;
-    const viz::GPUResources& resources() const override;
-
-private:
-    [[nodiscard]] viz::Rect brand_rect() const;
-    void request();
-
-    ScanWindow& m_window;
-    viz::EmbeddedSurface m_embedded;
-    viz::SurfaceCompositor m_compositor;
-    viz::PopupMenu m_menu;
-    viz::ApproximateTextMetrics m_approximate;
-    const viz::TextMetrics* m_metrics = &m_approximate;
-    double m_width = 0.0;
-    double m_height = 0.0;
-    std::uint64_t m_revision = 1;
-    bool m_unchanged = false;
-};
-
-//=============================================================================================================
-/**
  * @brief A tile to open: the view it shows and where it goes.
  *
  * @since 3.0.0

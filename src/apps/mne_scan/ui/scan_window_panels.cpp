@@ -503,7 +503,7 @@ ScanWindow::NodeForm& ScanWindow::node_form(const std::string& prefix, bool insp
     std::vector<ControlDescription> controls;
     controls.reserve(ids.size());
     for (const std::string& id : ids) {
-        if (const ScanCommand* command = m_commands.find(id)) {
+        if (const RegistryCommand* command = m_commands.find(id)) {
             ControlDescription control = ScanCommandModel::control_of(*command, JSONValue(nullptr));
             if (prefix.starts_with("pipeline/")) {
                 control.group.clear();
@@ -517,7 +517,7 @@ ScanWindow::NodeForm& ScanWindow::node_form(const std::string& prefix, bool insp
         if (m_applyingValues) {
             return;
         }
-        const ScanCommand* command = m_commands.find(key);
+        const RegistryCommand* command = m_commands.find(key);
         if (command == nullptr) {
             return;
         }
@@ -538,7 +538,7 @@ ScanWindow::NodeForm& ScanWindow::node_form(const std::string& prefix, bool insp
 void ScanWindow::read_live_values(const std::string& prefix, SettingsForm& form)
 {
     for (const std::string& id : m_commands.live_entries(prefix)) {
-        const ScanCommand* command = m_commands.find(id);
+        const RegistryCommand* command = m_commands.find(id);
         if (command == nullptr || (command->kind != "parameter" && command->kind != "status")) {
             continue;
         }
@@ -557,7 +557,7 @@ void ScanWindow::read_live_values(const std::string& prefix, SettingsForm& form)
 
 void ScanWindow::apply_live_value(const std::string& id, const JSONValue& value)
 {
-    const ScanCommand* command = m_commands.find(id);
+    const RegistryCommand* command = m_commands.find(id);
     const auto slot = m_nodeForms.find(id.substr(0, id.rfind('/') + 1));
     if (command == nullptr || slot == m_nodeForms.end() || slot->second->form->field(id) == nullptr) {
         return;
@@ -656,7 +656,7 @@ void ScanWindow::update_inspector()
         NodeForm& form = node_form("pipeline/" + node + "/", true);
         InspectorSection section;
         section.id = node;
-        const ScanCommand* first = form.ids.empty() ? nullptr : m_commands.find(form.ids.front());
+        const RegistryCommand* first = form.ids.empty() ? nullptr : m_commands.find(form.ids.front());
         section.title = first != nullptr && !first->group.empty() ? first->group : node;
         section.chip = m_serviceState == "running" ? "Running" : m_serviceState;
         section.chip_severity = m_serviceState == "running" ? StatusSeverity::Positive : StatusSeverity::Neutral;
@@ -762,7 +762,7 @@ void ScanWindow::update_inspector_quality()
 
 //=============================================================================================================
 
-void ScanWindow::show_command_form(const ScanCommand& command)
+void ScanWindow::show_command_form(const RegistryCommand& command)
 {
     // The command's parameters as a generated form in the inspector, with a button that runs it
     m_commandId = command.id;
@@ -771,22 +771,7 @@ void ScanWindow::show_command_form(const ScanCommand& command)
     const std::unique_ptr<SettingsForm> previousForm = std::move(m_commandForm);
     const std::unique_ptr<FormView> previousView = std::move(m_commandView);
     m_commandForm = std::make_unique<SettingsForm>();
-    std::vector<ControlDescription> controls;
-    const JSONObject properties = command.params["properties"].to_object(JSONObject());
-    for (const std::string& key : properties.keys()) {
-        ScanCommand parameter;
-        parameter.id = key;
-        parameter.label = std::string(properties[key]["title"].to_string(key));
-        parameter.description = std::string(properties[key]["description"].to_string());
-        parameter.kind = "parameter";
-        parameter.params = JSONObject{{"properties", JSONObject{{"value", properties[key]}}}};
-        ControlDescription control = ScanCommandModel::control_of(parameter, JSONValue(nullptr));
-        if (control.kind == ControlDescription::Kind::Status) {
-            control.kind = ControlDescription::Kind::Text;
-            control.value = std::string();
-        }
-        controls.push_back(std::move(control));
-    }
+    std::vector<ControlDescription> controls = CommandModel::argument_controls(command);
     ControlDescription run;
     run.id = "__run";
     run.kind = ControlDescription::Kind::Command;
@@ -797,23 +782,11 @@ void ScanWindow::show_command_form(const ScanCommand& command)
         if (key != "__run") {
             return;
         }
-        const ScanCommand* target = m_commands.find(m_commandId);
+        const RegistryCommand* target = m_commands.find(m_commandId);
         if (target == nullptr) {
             return;
         }
-        JSONObject params;
-        const JSONObject properties = target->params["properties"].to_object(JSONObject());
-        for (const auto& [name, value] : m_commandForm->values()) {
-            if (name == "__run" || !properties.contains(name)) {
-                continue;
-            }
-            ScanCommand parameter;
-            parameter.params = JSONObject{{"properties", JSONObject{{"value", properties[name]}}}};
-            const JSONValue json = ScanCommandModel::json_of(parameter, value);
-            if (!(json.is_string() && json.to_string().empty())) {
-                params.insert(name, json);
-            }
-        }
+        const JSONObject params = CommandModel::arguments_of(*target, m_commandForm->values());
         call(m_commandId, params, [this](const JSONValue&) {
             ToastMessage toast;
             toast.id = "command";

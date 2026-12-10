@@ -62,15 +62,16 @@ class ScanImpedanceView;
 class ScanListPanel;
 struct ScanClosedLoopStage;
 class ScanAboutPanel;
-class ScanUIEndpoint;
 
 //=============================================================================================================
 /**
- * @brief The MNE Scan window: workbench shell, views, panels and the link to the acquisition service.
+ * @brief The MNE Scan window: workbench shell, views, panels and the link to the acquisition service; an
+ * application window of the shared frame (viz::ApplicationWindow), so viz::run_application_window() hosts it and
+ * viz::WindowEndpoint serves its ui.* control endpoint.
  *
  * @since 3.0.0
  */
-class ScanWindow
+class ScanWindow : public viz::ApplicationWindow
 {
 public:
     /** @brief How the window starts. */
@@ -85,13 +86,6 @@ public:
         std::string host{"sdl"};             /**< The host, "qt" or "sdl", for ui.inspect. */
         std::string version{"3.0.0"};        /**< The version shown. */
         std::string project{};               /**< A project loaded once connected; empty for the welcome screen. */
-    };
-
-    /** @brief What the window needs from its host besides its RenderSurface services; every hook is optional. */
-    struct HostHooks
-    {
-        std::function<void()> menus_changed; /**< Rebuild native menus from menus(). */
-        std::function<void()> close;         /**< Close the window now. */
     };
 
     //=========================================================================================================
@@ -110,15 +104,15 @@ public:
      *
      * @since 3.0.0
      */
-    ~ScanWindow();
+    ~ScanWindow() override;
 
     ScanWindow(const ScanWindow&) = delete;
     ScanWindow& operator=(const ScanWindow&) = delete;
     ScanWindow(ScanWindow&&) = delete;
     ScanWindow& operator=(ScanWindow&&) = delete;
 
-    /** @param[in] hooks     What the host offers. @since 3.0.0 */
-    void set_host(HostHooks hooks);
+    /** @param[in] hooks     What the host offers; every hook is optional. @since 3.0.0 */
+    void set_host(viz::ApplicationHostHooks hooks) override;
 
     //=========================================================================================================
     /**
@@ -127,13 +121,16 @@ public:
      *
      * @since 3.0.0
      */
-    [[nodiscard]] viz::RenderSurfaceClient& root();
+    [[nodiscard]] viz::RenderSurfaceClient& root() override;
 
     /** @return The shell. @since 3.0.0 */
     [[nodiscard]] viz::WorkbenchShell& shell();
 
     /** @return The workspace of tiles. @since 3.0.0 */
-    [[nodiscard]] viz::TileWorkspace& workspace();
+    [[nodiscard]] viz::TileWorkspace& workspace() override;
+
+    /** @return "MNE Scan". @since 3.0.0 */
+    [[nodiscard]] std::string title() const override;
 
     /** @return The link to the service. @since 3.0.0 */
     [[nodiscard]] ScanServiceLink& link();
@@ -147,7 +144,7 @@ public:
      *
      * @since 3.0.0
      */
-    void start();
+    void start() override;
 
     //=========================================================================================================
     /**
@@ -158,7 +155,7 @@ public:
      *
      * @since 3.0.0
      */
-    void update(std::int64_t now_ms);
+    void update(std::int64_t now_ms) override;
 
     //=========================================================================================================
     /**
@@ -168,10 +165,13 @@ public:
      *
      * @since 3.0.0
      */
-    void trigger(const std::string& command);
+    void trigger(const std::string& command) override;
 
     /** @return The menus, for the host's native menu bar. @since 3.0.0 */
-    [[nodiscard]] std::vector<viz::MenuItemDescription> menus() const;
+    [[nodiscard]] std::vector<viz::MenuItemDescription> menus() const override;
+
+    /** @return The palette's entries: the window's commands and the service's. @since 3.0.0 */
+    [[nodiscard]] std::vector<viz::PaletteEntry> palette_entries() const override;
 
     //=========================================================================================================
     /**
@@ -182,13 +182,13 @@ public:
      *
      * @since 3.0.0
      */
-    bool request_close();
+    bool request_close() override;
 
     /** @param[in] dark  Recording Dark or Clinic Light. @since 3.0.0 */
-    void set_dark(bool dark);
+    void set_dark(bool dark) override;
 
     /** @return The theme. @since 3.0.0 */
-    [[nodiscard]] const viz::Theme& theme() const
+    [[nodiscard]] const viz::Theme& theme() const override
     {
         return m_theme;
     }
@@ -212,7 +212,7 @@ public:
      *
      * @since 3.0.0
      */
-    [[nodiscard]] JSONObject inspect();
+    [[nodiscard]] JSONObject inspect() override;
 
     //=========================================================================================================
     /**
@@ -227,7 +227,7 @@ public:
      *
      * @since 3.0.0
      */
-    [[nodiscard]] std::optional<viz::Image> screenshot(const std::string& tile = {}, int width = 0, int height = 0, double ratio = 1.0);
+    [[nodiscard]] std::optional<viz::Image> screenshot(const std::string& tile = {}, int width = 0, int height = 0, double ratio = 1.0) override;
 
     //=========================================================================================================
     /**
@@ -237,10 +237,13 @@ public:
      *
      * @since 3.0.0
      */
-    void post(std::function<void()> task);
+    void post(std::function<void()> task) override;
 
-    /** @return The window's control endpoint; nullptr unless Options::control. @since 3.0.0 */
-    [[nodiscard]] ScanUIEndpoint* endpoint();
+    /** @return The window's control endpoint (instance files "mne_scan_window"); nullptr unless Options::control. @since 3.0.0 */
+    [[nodiscard]] viz::WindowEndpoint* endpoint();
+
+    /** Name of the window's instance files. */
+    static constexpr const char* kEndpointApplication = "mne_scan_window";
 
     //=========================================================================================================
     /**
@@ -253,7 +256,13 @@ public:
     [[nodiscard]] ScanView* view(const std::string& tile) const;
 
     /** @return Whether the last frame of root() showed nothing new (no damage). @since 3.0.0 */
-    [[nodiscard]] bool last_frame_unchanged() const;
+    [[nodiscard]] bool last_frame_unchanged() const override;
+
+    /** @return The kinds of frames of --stats: unchanged, live data of the Record step, other. @since 3.0.0 */
+    [[nodiscard]] std::vector<std::string> frame_kinds() const override;
+
+    /** @return The kind of the frame just drawn (frame_kinds()). @since 3.0.0 */
+    [[nodiscard]] std::string frame_kind() const override;
 
     /** @return The modality the layout follows: "meg", "eeg", "hpi", "mri", "rtfmri", "fnirs" or "fus". @since 3.0.0 */
     [[nodiscard]] const std::string& modality() const
@@ -262,7 +271,6 @@ public:
     }
 
 private:
-    class RootView;
     struct TileSpec;
     struct NodeForm;
 
@@ -294,7 +302,7 @@ private:
     void grant_agents(bool act);
     void show_error(const std::string& title, const CommandError& error);
     void show_rail_panel(const std::string& id);
-    void show_command_form(const ScanCommand& command);
+    void show_command_form(const viz::RegistryCommand& command);
     void on_health(const std::string& id);
     void note_recent_setup(const std::string& file);
     [[nodiscard]] std::string marker_label(int code) const;
@@ -354,11 +362,11 @@ private:
     viz::Theme m_theme;
     viz::TileWorkspace m_workspace;
     viz::WorkbenchShell m_shell;
-    std::unique_ptr<RootView> m_root;
+    std::unique_ptr<viz::WorkbenchRoot> m_root;
     std::unique_ptr<viz::FontTextMetrics> m_metrics;
     ScanServiceLink m_link;
     ScanCommandModel m_commands;
-    HostHooks m_host;
+    viz::ApplicationHostHooks m_host;
     std::shared_ptr<viz::Image> m_logo;
 
     // Service state
@@ -439,7 +447,7 @@ private:
     bool m_applyingValues = false;
 
     // Automation
-    std::unique_ptr<ScanUIEndpoint> m_endpoint;
+    std::unique_ptr<viz::WindowEndpoint> m_endpoint;
     std::mutex m_postMutex;
     std::deque<std::function<void()>> m_posted;
     bool m_agentsMayAct = false;

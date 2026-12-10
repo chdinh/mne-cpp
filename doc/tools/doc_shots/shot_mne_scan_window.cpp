@@ -16,7 +16,6 @@
 
 #include "shot_runner.h"
 
-#include <scan_ui_endpoint.h>
 #include <scan_view.h>
 #include <scan_window.h>
 
@@ -177,7 +176,7 @@ bool renderMneScanWindow(const ShotSpec& spec, const QString& outPath, bool& ski
             // They slide out with the frame clock
             pump(window, []() { return false; }, std::chrono::milliseconds(600));
             const std::optional<mne::viz::Image> image = window.screenshot({}, spec.size.width(), spec.size.height(), 1.0);
-            const std::vector<std::uint8_t> png = image ? mne::scan_png_of(*image) : std::vector<std::uint8_t>{};
+            const std::vector<std::uint8_t> png = image ? mne::viz::png_of(*image, "MNE Scan") : std::vector<std::uint8_t>{};
             QFile file(outPath);
             if (png.empty() || !file.open(QIODevice::WriteOnly) ||
                 file.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) != static_cast<qint64>(png.size())) { // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): bytes
