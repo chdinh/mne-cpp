@@ -131,6 +131,7 @@ struct SettingField
     bool persistent = true;              /**< Whether hosts store the value with the other settings. */
     Tone tone = Tone::Normal;            /**< Emphasis of Info fields. */
     bool enabled = true;                 /**< Whether the field takes input, on top of enabled_if (since 3.0.0). */
+    bool secondary = false;              /**< Action: an outlined button, not one filled with the accent (since 3.0.0). */
 };
 
 /**

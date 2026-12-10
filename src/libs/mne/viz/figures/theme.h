@@ -55,8 +55,9 @@ struct ThemeShadow
  */
 enum class ThemeAccent
 {
-    Blue,   /**< MNE blue with brand ice and lime, the colours of MNE Scan and of the toolkit-free views. */
-    Magenta /**< The colours of the MNE Analyze icon: Pantone 218 C to 222 C and Rubine Red, with 347 C green. */
+    Blue,    /**< MNE blue with brand ice and lime, the colours of MNE Scan and of the toolkit-free views. */
+    Magenta, /**< The colours of the MNE Analyze icon: Pantone 218 C to 222 C and Rubine Red, with 347 C green. */
+    Green    /**< The green of the MNE Browse icon (88, 186, 71), darkened to a text-safe accent. @since 3.0.0 */
 };
 
 //=============================================================================================================
@@ -194,7 +195,8 @@ struct VIZSHARED_EXPORT Theme
      * @param[in] accent  The interactive colour; MNE blue by default.
      *
      * @return Clinic Light, the default theme: white surfaces on a cool grey canvas; with ThemeAccent::Magenta
-     *         "Analyze Light", the same surfaces faintly warmed towards the magenta of MNE Analyze.
+     *         "Analyze Light", the same surfaces faintly warmed towards the magenta of MNE Analyze; with
+     *         ThemeAccent::Green "Browse Light", faintly tinted towards the green of MNE Browse.
      *
      * @since 3.0.0
      */
@@ -203,7 +205,8 @@ struct VIZSHARED_EXPORT Theme
     //=========================================================================================================
     /**
      * @return Recording Dark: the hues of Clinic Light on low-glare dark surfaces for dim MEG and MR rooms; no
-     *         pure white text; with ThemeAccent::Magenta "Analyze Dark" on plum-tinted surfaces.
+     *         pure white text; with ThemeAccent::Magenta "Analyze Dark" on plum-tinted surfaces, with
+     *         ThemeAccent::Green "Browse Dark" on green-tinted ones.
      *
      * @param[in] accent  The interactive colour; MNE blue by default.
      *

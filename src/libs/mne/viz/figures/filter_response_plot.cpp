@@ -170,7 +170,10 @@ void FilterResponsePlot::drawPanel(Canvas& canvas, double frameLeft, const Rect&
 {
     const double lineHeight = metrics.height(font);
     const double nyquist = m_nyquist > 0.0 ? m_nyquist : 1.0;
-    const std::vector<double> xTicks = nice_ticks(0.0, nyquist, 6);
+    // As many frequency labels as fit side by side, at most six
+    const double labelWidth = metrics.advance(font, tick_label(nyquist) + " Hz") + 16.0;
+    const int fitting = labelWidth > 0.0 ? static_cast<int>(area.width / labelWidth) : 6;
+    const std::vector<double> xTicks = nice_ticks(0.0, nyquist, std::clamp(fitting, 2, 6));
     const auto toPixelX = [&](double hz) {
         return area.left() + hz / nyquist * area.width;
     };

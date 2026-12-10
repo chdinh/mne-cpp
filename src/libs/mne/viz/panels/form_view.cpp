@@ -439,8 +439,8 @@ void FormView::layout() const
                     }
                     break;
                 case SettingField::Kind::Action: {
-                    // As wide as its text, like a native button
-                    const double w = std::clamp(m_metrics->advance(t.font(t.font_size, true), f->label) + 4.0 * t.spacing, 96.0, inner);
+                    // As wide as its text, like a native button; a secondary one as wide as the row, like a list entry
+                    const double w = f->secondary ? inner : std::clamp(m_metrics->advance(t.font(t.font_size, true), f->label) + 4.0 * t.spacing, 96.0, inner);
                     r.editor = Rect{right - w, top, w, editorHeight};
                     break;
                 }
@@ -1505,12 +1505,23 @@ void FormView::draw_editor(Canvas& canvas, const Row& r, const SettingField& f) 
             return;
         }
         case SettingField::Kind::Action: {
-            canvas.set_pen(Pen::none());
-            canvas.set_brush(Brush::solid(t.accent));
-            canvas.draw_rounded_rect(e, kControlRadius, kControlRadius);
-            const Font bold = t.font(t.font_size, true);
+            if (f.secondary) {
+                canvas.set_pen(Pen{t.field_border, 1.0});
+                canvas.set_brush(Brush::solid(t.field));
+                canvas.draw_rounded_rect(e.adjusted(0.5, 0.5, -0.5, -0.5), kControlRadius, kControlRadius);
+            } else {
+                canvas.set_pen(Pen::none());
+                canvas.set_brush(Brush::solid(t.accent));
+                canvas.draw_rounded_rect(e, kControlRadius, kControlRadius);
+            }
+            const Font bold = t.font(t.font_size, !f.secondary);
             canvas.set_font(bold);
-            canvas.set_pen(t.accent_text);
+            canvas.set_pen(f.secondary ? t.text : t.accent_text);
+            if (f.secondary) {
+                const Rect text = e.adjusted(1.5 * t.spacing, 0.0, -1.5 * t.spacing, 0.0);
+                canvas.draw_text(text, Align::Left | Align::VCenter, elided(f.label, bold, text.width));
+                return;
+            }
             canvas.draw_text(e, Align::Center, elided(f.label, bold, e.width - t.spacing));
             return;
         }

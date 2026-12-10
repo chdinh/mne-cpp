@@ -65,6 +65,32 @@ Theme Theme::light(ThemeAccent accent)
         theme.shadow_raised = ThemeShadow{{48, 16, 40, 24}, 1.0, 4.0};
         theme.shadow_overlay = ThemeShadow{{48, 16, 40, 32}, 6.0, 18.0};
         theme.shadow_modal = ThemeShadow{{48, 16, 40, 44}, 12.0, 32.0};
+    } else if (accent == ThemeAccent::Green) {
+        // The icon's green (88, 186, 71) is the brand waves and the halo; darkened to 5.7:1 on white it is the accent.
+        // The greys lean a little towards the green.
+        theme.name = "Browse Light";
+        theme.background = Color{236, 241, 237};
+        theme.surface_sunken = Color{245, 248, 245};
+        theme.border = Color{217, 225, 219};
+        theme.border_strong = Color{189, 201, 192};
+        theme.separator = Color{231, 237, 232};
+        theme.field_border = Color{195, 206, 198};
+        theme.hover = Color{16, 56, 24, 14};
+        theme.pressed = Color{16, 56, 24, 28};
+        theme.text = Color{20, 34, 24};
+        theme.muted_text = Color{82, 99, 87};
+        theme.subtle_text = Color{124, 140, 129};
+        theme.accent = Color{33, 118, 44};
+        theme.accent_hover = Color{48, 138, 58};
+        theme.accent_pressed = Color{26, 100, 36};
+        theme.accent_foreground = Color{33, 118, 44};
+        theme.accent_subtle = Color{229, 243, 226};
+        theme.ice = Color{88, 186, 71};
+        theme.selection = Color{226, 242, 222};
+        theme.focus_ring = Color{120, 200, 105};
+        theme.shadow_raised = ThemeShadow{{16, 48, 24, 24}, 1.0, 4.0};
+        theme.shadow_overlay = ThemeShadow{{16, 48, 24, 32}, 6.0, 18.0};
+        theme.shadow_modal = ThemeShadow{{16, 48, 24, 44}, 12.0, 32.0};
     }
     return theme;
 }
@@ -144,6 +170,33 @@ Theme Theme::dark(ThemeAccent accent)
         theme.positive = Color{86, 204, 136};
         theme.selection = Color{74, 26, 54};
         theme.focus_ring = Color{232, 111, 184};
+    } else if (accent == ThemeAccent::Green) {
+        // The accent of Browse Light on green-tinted surfaces; a light green is readable on them (9:1)
+        theme.name = "Browse Dark";
+        theme.background = Color{11, 16, 13};
+        theme.surface = Color{20, 28, 23};
+        theme.surface_sunken = Color{16, 22, 18};
+        theme.surface_raised = Color{28, 38, 31};
+        theme.chrome = Color{17, 23, 19};
+        theme.field = Color{15, 21, 17};
+        theme.field_border = Color{58, 78, 64};
+        theme.hover = Color{205, 240, 210, 16};
+        theme.pressed = Color{205, 240, 210, 30};
+        theme.border = Color{38, 51, 42};
+        theme.border_strong = Color{62, 82, 68};
+        theme.separator = Color{31, 42, 35};
+        theme.text = Color{218, 232, 221};
+        theme.muted_text = Color{152, 170, 157};
+        theme.subtle_text = Color{106, 124, 111};
+        theme.accent = Color{33, 118, 44};
+        theme.accent_hover = Color{44, 134, 56};
+        theme.accent_pressed = Color{26, 100, 36};
+        theme.accent_text = Color{240, 250, 240};
+        theme.accent_foreground = Color{126, 206, 110};
+        theme.accent_subtle = Color{24, 54, 30};
+        theme.ice = Color{88, 186, 71};
+        theme.selection = Color{26, 60, 34};
+        theme.focus_ring = Color{110, 200, 95};
     }
     return theme;
 }
