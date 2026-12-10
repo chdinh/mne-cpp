@@ -54,7 +54,7 @@
     "src/apps/mne_align/": 48.0,
     "src/apps/mne_analyze/": 80.0,
     "src/apps/mne_anonymize_gui/": 98.0,
-    "src/apps/mne_browse/": 64.0,
+    "src/apps/mne_browse/": 80.0,
     "src/apps/mne_dipole_fit/": 60.0,
     "src/libs/mne/acq/": 91.0,
     "src/libs/mne/base/": 94.0,

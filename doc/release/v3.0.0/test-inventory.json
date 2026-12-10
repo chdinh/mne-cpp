@@ -8,8 +8,8 @@
   "summary": {
     "directories": 324,
     "registration": {
-      "unconditional": 313,
-      "conditional": 8,
+      "unconditional": 314,
+      "conditional": 7,
       "unregistered": 3
     },
     "missing_directories": [],
@@ -19,11 +19,11 @@
     "requirements": {
       "freesurfer": 3,
       "python": 14,
-      "sample-data": 26,
-      "test-data": 119
+      "sample-data": 28,
+      "test-data": 118
     },
-    "gui": 24,
-    "with_qskip": 98,
+    "gui": 22,
+    "with_qskip": 96,
     "ci_excluded": {},
     "retry_paths": [],
     "ci": {
@@ -55,6 +55,9 @@
           "test_base_timing",
           "test_beamformer",
           "test_beamformer_python",
+          "test_browse_core",
+          "test_browse_headless",
+          "test_browse_window",
           "test_channels_channel_derivation",
           "test_cmne",
           "test_connectivity_amplitude_envelope_correlation",
@@ -225,6 +228,7 @@
           "test_analyze_events",
           "test_analyze_rawdataviewer",
           "test_anshared_models",
+          "test_browse_virtual_channels",
           "test_conn_network",
           "test_connectivity_aec",
           "test_cortical_surface_inverse",
@@ -286,6 +290,8 @@
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
           "test_mne_analyze_studio_workflow_integration",
+          "test_mne_browse_app",
+          "test_mne_browse_data",
           "test_mne_channel_selection",
           "test_mne_cov_matrix",
           "test_mne_cov_python",
@@ -355,6 +361,9 @@
           "test_base_timing",
           "test_beamformer",
           "test_beamformer_python",
+          "test_browse_core",
+          "test_browse_headless",
+          "test_browse_window",
           "test_channels_channel_derivation",
           "test_cmne",
           "test_connectivity_amplitude_envelope_correlation",
@@ -525,6 +534,7 @@
           "test_analyze_events",
           "test_analyze_rawdataviewer",
           "test_anshared_models",
+          "test_browse_virtual_channels",
           "test_conn_network",
           "test_connectivity_aec",
           "test_cortical_surface_inverse",
@@ -586,6 +596,8 @@
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
           "test_mne_analyze_studio_workflow_integration",
+          "test_mne_browse_app",
+          "test_mne_browse_data",
           "test_mne_channel_selection",
           "test_mne_cov_matrix",
           "test_mne_cov_python",
@@ -655,6 +667,9 @@
           "test_base_timing",
           "test_beamformer",
           "test_beamformer_python",
+          "test_browse_core",
+          "test_browse_headless",
+          "test_browse_window",
           "test_channels_channel_derivation",
           "test_cmne",
           "test_connectivity_amplitude_envelope_correlation",
@@ -825,6 +840,7 @@
           "test_analyze_events",
           "test_analyze_rawdataviewer",
           "test_anshared_models",
+          "test_browse_virtual_channels",
           "test_conn_network",
           "test_connectivity_aec",
           "test_cortical_surface_inverse",
@@ -886,6 +902,8 @@
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
           "test_mne_analyze_studio_workflow_integration",
+          "test_mne_browse_app",
+          "test_mne_browse_data",
           "test_mne_channel_selection",
           "test_mne_cov_matrix",
           "test_mne_cov_python",
@@ -955,6 +973,9 @@
           "test_base_timing",
           "test_beamformer",
           "test_beamformer_python",
+          "test_browse_core",
+          "test_browse_headless",
+          "test_browse_window",
           "test_channels_channel_derivation",
           "test_cmne",
           "test_connectivity_amplitude_envelope_correlation",
@@ -1125,6 +1146,7 @@
           "test_analyze_events",
           "test_analyze_rawdataviewer",
           "test_anshared_models",
+          "test_browse_virtual_channels",
           "test_conn_network",
           "test_connectivity_aec",
           "test_cortical_surface_inverse",
@@ -1186,6 +1208,8 @@
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
           "test_mne_analyze_studio_workflow_integration",
+          "test_mne_browse_app",
+          "test_mne_browse_data",
           "test_mne_channel_selection",
           "test_mne_cov_matrix",
           "test_mne_cov_python",
@@ -1255,6 +1279,9 @@
           "test_base_timing",
           "test_beamformer",
           "test_beamformer_python",
+          "test_browse_core",
+          "test_browse_headless",
+          "test_browse_window",
           "test_channels_channel_derivation",
           "test_cmne",
           "test_connectivity_amplitude_envelope_correlation",
@@ -1425,6 +1452,7 @@
           "test_analyze_events",
           "test_analyze_rawdataviewer",
           "test_anshared_models",
+          "test_browse_virtual_channels",
           "test_conn_network",
           "test_connectivity_aec",
           "test_cortical_surface_inverse",
@@ -1486,6 +1514,8 @@
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
           "test_mne_analyze_studio_workflow_integration",
+          "test_mne_browse_app",
+          "test_mne_browse_data",
           "test_mne_channel_selection",
           "test_mne_cov_matrix",
           "test_mne_cov_python",
@@ -1555,6 +1585,9 @@
           "test_base_timing",
           "test_beamformer",
           "test_beamformer_python",
+          "test_browse_core",
+          "test_browse_headless",
+          "test_browse_window",
           "test_channels_channel_derivation",
           "test_cmne",
           "test_connectivity_amplitude_envelope_correlation",
@@ -1725,6 +1758,7 @@
           "test_analyze_events",
           "test_analyze_rawdataviewer",
           "test_anshared_models",
+          "test_browse_virtual_channels",
           "test_conn_network",
           "test_connectivity_aec",
           "test_cortical_surface_inverse",
@@ -1786,6 +1820,8 @@
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
           "test_mne_analyze_studio_workflow_integration",
+          "test_mne_browse_app",
+          "test_mne_browse_data",
           "test_mne_channel_selection",
           "test_mne_cov_matrix",
           "test_mne_cov_python",
@@ -3347,8 +3383,8 @@
       "registry_classes": []
     },
     {
-      "name": "test_browse_virtual_channels",
-      "cmake": "src/tests/test_browse_virtual_channels/CMakeLists.txt",
+      "name": "test_browse_core",
+      "cmake": "src/tests/test_browse_core/CMakeLists.txt",
       "registration": {
         "state": "unconditional",
         "via": "src/tests/CMakeLists.txt",
@@ -3357,24 +3393,103 @@
         "unregistered_reason": null
       },
       "add_test_names": [
-        "test_browse_virtual_channels"
+        "test_browse_core"
       ],
       "labels": [
+        "integration",
+        "parity",
+        "requires-data"
+      ],
+      "timeout": 900,
+      "requirements": [
+        "sample-data",
+        "test-data"
+      ],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": []
+    },
+    {
+      "name": "test_browse_headless",
+      "cmake": "src/tests/test_browse_headless/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "mne_browse_registry",
+        "mne_browse_headless",
+        "mne_browse_qt",
+        "mne_browse_sdl",
+        "test_browse_headless"
+      ],
+      "labels": [
+        "integration",
+        "parity",
+        "requires-data",
         "unit"
       ],
-      "timeout": 60,
+      "timeout": 900,
+      "requirements": [
+        "sample-data"
+      ],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": []
+    },
+    {
+      "name": "test_browse_window",
+      "cmake": "src/tests/test_browse_window/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_browse_window"
+      ],
+      "labels": [
+        "integration",
+        "requires-data"
+      ],
+      "timeout": 900,
       "requirements": [],
       "gui": false,
       "qskip_sites": 0,
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
       },
       "registry_classes": []
     },
@@ -5680,7 +5795,7 @@
         "test-data"
       ],
       "gui": false,
-      "qskip_sites": 22,
+      "qskip_sites": 14,
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
@@ -9534,81 +9649,6 @@
       "gui": true,
       "qskip_sites": 1,
       "spawns_processes": true,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_mne_browse_app",
-      "cmake": "src/tests/test_mne_browse_app/CMakeLists.txt",
-      "registration": {
-        "state": "conditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [
-          "BUILD_MNE_BROWSE"
-        ],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_mne_browse_app"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "parity",
-        "requires-data"
-      ],
-      "timeout": 300,
-      "requirements": [
-        "test-data"
-      ],
-      "gui": true,
-      "qskip_sites": 10,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_mne_browse_data",
-      "cmake": "src/tests/test_mne_browse_data/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_mne_browse_data"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "requires-data"
-      ],
-      "timeout": 60,
-      "requirements": [
-        "test-data"
-      ],
-      "gui": true,
-      "qskip_sites": 21,
-      "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
         "macos-26": "run",

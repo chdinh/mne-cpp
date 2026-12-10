@@ -3202,6 +3202,42 @@ including t = 0 (it left that sample out, 0.24 % off), values at 99.9 ms equal t
 | coverage floor `src/apps/mne_inspect` | 67 % | removed |
 | coverage floor `src/apps/mne_analyze` | 65 % (2.x) | 80 % (measured 89.7 % locally) |
 
+### MNE Browse 3.0 on the shared frame (TASK 21, D46, D48; N11)
+
+The 2.x MNE Browse (its Qt windows, models, views, delegates and utilities, `mne_browse.qrc`, its tests and the Qt for
+WebAssembly template) is retired. The new `mne_browse` is MNE-C's `mne_browse_raw` on the shared frame (Qt, SDL,
+headless, `--registry-json`; Qt-free core): the Scan hub look in green (Browse Light and Browse Dark), its icon as the
+brand mark and a rounded macOS icon, 74 commands (53 `browse.*`) with undo, and the steps of raw data review - bad
+channels, filtering, events and annotations, SSP, averaging, noise covariance - on `BrowseSession` and the library.
+`mne_mcp` serves it as `mne_app_browse`. Every result equals MNE-Python 1.11 (`scripts/parity/check_browse_parity.py`,
+54 comparisons, oracle from the pinned reference environment):
+
+| Step | mne-cpp vs MNE-Python |
+|---|---|
+| Events of the sample recording | 320, all equal |
+| Bad channels written to a text file and into the raw file | read back equal, data unchanged |
+| Band-pass 1-40 Hz and notch 60/120/180 Hz (FIR, firwin, Hamming, zero phase, 5947 taps) | max abs difference 1.3e-25 T/m, 7.3e-27 T, 3.7e-19 V (relative 2e-15) |
+| Projectors of the file applied | relative 7e-24 |
+| `compute_proj_raw` | relative 4e-8 (single-precision file) |
+| Evoked responses of the four conditions | nave 55/59/64/56 as MNE, relative 5e-8 in `-ave.fif` |
+| With a BAD annotation | nave 52 as MNE |
+| Covariance from epochs / from raw | nfree 28313 / 166559, relative 9e-15 / 2e-15 |
+
+- `FIRFilter` designs MNE's notch filter; `ThemeAccent::Green`; outlined secondary form actions in `mne_viz`.
+- Migration: [MNE Browse 2.x](doc/website/docs/manual/mne-browse-migration.mdx). Removed tests: `test_mne_browse_app`,
+  `test_mne_browse_data`, `test_browse_virtual_channels` and the 2.x filter cases of `test_engine_evoked_stream`.
+
+| Ratchet | Before | Now |
+|---|---|---|
+| Qt usage `mne_browse` | 4,180 tokens | `qt_free` |
+| coverage floor `src/apps/mne_browse` | 64 % | 80 % (measured 90.9 % locally) |
+
+### macOS application icons with rounded corners (N11)
+
+`scripts/packaging/make_macos_app_icon.py` turns the square icon of an application into a macOS icon on Apple's grid
+(a superellipse body of 824 on 1024, the frame along the outline, a soft shadow) and writes the iconset and `.icns`;
+MNE Scan, MNE Analyze and MNE Browse use it, Windows and Linux keep the square icons.
+
 ### Test data and toolchain links (N11)
 
 - `scripts/data/link_test_data.py` links `resources/data/mne-cpp-test-data` to a local clone and marks it skip-worktree;

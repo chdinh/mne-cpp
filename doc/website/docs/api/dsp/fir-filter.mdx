@@ -184,6 +184,65 @@ Filters every row like `mne.filter.filter_data` with its FIR defaults: the desig
 
 ---
 
+### designMneNotch(dSFreq, freqs)
+
+Designs the zero-phase FIR band-stop filter of `mne.filter.notch_filter` with its defaults (method "fir"): firwin design with a Hamming window, a stop band of width f / 200 around each line frequency f, transition bands of 0.5 Hz on both sides and the "auto" length 3.3 / 0.5 Hz.
+
+**Parameters:**
+
+- **dSFreq** : *double*
+  Sampling frequency in Hz.
+
+- **freqs** : *const std::vector&lt; double &gt; &*
+  Line frequencies in Hz, e.g. 60, 120, 180; those outside (0, Nyquist) are skipped.
+
+**Returns:**
+
+- *Eigen::RowVectorXd* — The odd-length impulse response; the unit impulse without a frequency.
+
+---
+
+### notchData(matData, dSFreq, freqs)
+
+Filters every row like `mne.filter.notch_filter` with its FIR defaults: the designMneNotch kernel applied by overlap-add with zero phase and "reflect_limited" padding.
+
+**Parameters:**
+
+- **matData** : *const Eigen::MatrixXd &*
+  Data, one row per channel.
+
+- **dSFreq** : *double*
+  Sampling frequency in Hz.
+
+- **freqs** : *const std::vector&lt; double &gt; &*
+  Line frequencies in Hz.
+
+**Returns:**
+
+- *Eigen::MatrixXd* — The filtered data.
+
+---
+
+### filterKernel(matData, h)
+
+Filters every row with an odd-length zero-phase kernel, e.g.
+
+of `designMne()` or `designMneNotch()`, as `filterData()` does: overlap-add with "reflect_limited" padding of min(length of `h`, samples) - 1.
+
+**Parameters:**
+
+- **matData** : *const Eigen::MatrixXd &*
+  Data, one row per channel.
+
+- **h** : *const Eigen::RowVectorXd &*
+  The odd-length (centred) impulse response.
+
+**Returns:**
+
+- *Eigen::MatrixXd* — The filtered data.
+
+---
+
 ### firwin2(nTaps, freq, gain, window)
 
 Frequency-sampling FIR design, as `scipy.signal.firwin2`(nTaps, freq, gain, window=...).

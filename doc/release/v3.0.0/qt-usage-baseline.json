@@ -1153,15 +1153,14 @@
       "with_qt": [
         "mne_align",
         "mne_anonymize_gui",
-        "mne_browse",
         "mne_dipole_fit"
       ],
-      "tokens": 4975,
+      "tokens": 795,
       "non_ui_tokens": 0,
-      "ui_replaceable_tokens": 534,
-      "ui_files": 63,
+      "ui_replaceable_tokens": 43,
+      "ui_files": 12,
       "non_ui_files": 0,
-      "files": 141
+      "files": 87
     },
     "units": {
       "mne_align": {
@@ -1218,31 +1217,14 @@
         ]
       },
       "mne_browse": {
-        "tokens": 4180,
-        "by_category": {
-          "containers": 194,
-          "files": 198,
-          "global": 584,
-          "gui": 326,
-          "json": 65,
-          "objects_signals": 350,
-          "other": 1265,
-          "random": 3,
-          "regex": 2,
-          "smart_pointers": 25,
-          "strings": 1151,
-          "threads": 4,
-          "time": 13
-        },
+        "tokens": 0,
+        "by_category": {},
         "non_ui_tokens": 0,
-        "ui_replaceable_tokens": 491,
-        "files": 65,
-        "ui_files": 51,
+        "ui_replaceable_tokens": 0,
+        "files": 11,
+        "ui_files": 0,
         "non_ui_files": 0,
-        "modules": [
-          "Core",
-          "Widgets"
-        ]
+        "modules": []
       },
       "mne_dipole_fit": {
         "tokens": 1,
