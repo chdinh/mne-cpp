@@ -39,7 +39,7 @@ mne_scan --headless [<project.mna>] [options]
 | `--record <file>` | Records the setup's `recording_output` to this file from the start |
 | `--output <dir>` | Folder of recordings and results (`<node>-ave.fif`, `<node>-cov.fif`) |
 | `--json` | Progress, events and errors as JSON lines on standard output |
-| `--registry-json <file>` | Writes the command registry, with the setup's entries, as JSON |
+| `--registry-json <file>` | Writes the command registry, with the setup's entries, as JSON; given alone (without a project or `--control`) it writes the registry and exits |
 | `--presets <file>` | Presets file; `resources/mne_scan/presets.json` if not given |
 | `--control` | Opens the control channel and writes the instance file; without a setup it serves until `scan.quit` |
 | `--port <port>` | Port of the control channel; 0 lets the system choose |

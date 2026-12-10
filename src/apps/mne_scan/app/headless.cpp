@@ -124,7 +124,7 @@ int mne::run_headless(int argc, char* argv[])
     parser.add_option({{"port"}, "Port of the control channel; 0 lets the system choose.", "port", "0"});
     parser.add_option({{"output"}, "Folder of recordings and results (<node>-ave.fif, <node>-cov.fif).", "dir", ""});
     parser.add_option({{"json"}, "Write progress, events and errors as JSON lines on standard output.", "", ""});
-    parser.add_option({{"registry-json"}, "Write the command registry (with the setup's entries) as JSON to <file>.", "file", ""});
+    parser.add_option({{"registry-json"}, "Write the command registry (with the setup's entries) as JSON to <file>; alone, write it and exit.", "file", ""});
     parser.add_option({{"presets"}, "Presets file; resources/mne_scan/presets.json if not given.", "file", ""});
     parser.add_positional_argument("project", "MNA project (.mna or .mnx) with the setup to run.");
     if (!parser.parse(argc, argv)) {
@@ -156,8 +156,9 @@ int mne::run_headless(int argc, char* argv[])
     }
     const std::string project = parser.positional_arguments().empty() ? std::string() : parser.positional_arguments().front();
     const bool control = parser.is_set("control");
-    if (project.empty() && !control) {
-        return reporter.error("usage", "give a project to run, or --control to serve commands", ScanExitUsage);
+    const std::string registryFile = parser.value("registry-json");
+    if (project.empty() && !control && registryFile.empty()) {
+        return reporter.error("usage", "give a project to run, --control to serve commands, or --registry-json to write the registry", ScanExitUsage);
     }
 
     ScanSession::Options options;
@@ -178,11 +179,15 @@ int mne::run_headless(int argc, char* argv[])
         }
         reporter.line("loaded", *loaded, std::format("mne_scan: setup '{}' loaded", (*loaded)["setup"].to_string()));
     }
-    if (const std::string file = parser.value("registry-json"); !file.empty()) {
-        std::ofstream out(file);
+    if (!registryFile.empty()) {
+        std::ofstream out(registryFile);
         out << JSONDocument(session.registry().to_json()).to_json();
         if (!out.good()) {
-            return reporter.error("io", std::format("cannot write {}", file), ScanExitFailure);
+            return reporter.error("io", std::format("cannot write {}", registryFile), ScanExitFailure);
+        }
+        if (project.empty() && !control) {
+            // Only the registry was asked for (the MCP gateway lists the commands before the service runs)
+            return ScanExitSuccess;
         }
     }
     if (control) {

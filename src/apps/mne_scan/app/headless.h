@@ -37,7 +37,8 @@ namespace mne
  * stops it (scan.stop, scan.quit) or the process receives SIGINT or SIGTERM; then it writes the published results
  * (evoked responses as <node>-ave.fif, covariances as <node>-cov.fif) into --output. With --control it opens the
  * control channel and writes the instance file; without a project it then starts idle and serves commands until
- * scan.quit or a signal. --json writes progress, events and errors as JSON lines on standard output.
+ * scan.quit or a signal. --registry-json alone writes the command registry and exits (the MCP gateway lists the
+ * service's commands before it runs). --json writes progress, events and errors as JSON lines on standard output.
  *
  * @param[in] argc   Argument count.
  * @param[in] argv   Arguments.
