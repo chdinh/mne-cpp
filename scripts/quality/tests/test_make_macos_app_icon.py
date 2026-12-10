@@ -18,19 +18,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packaging"))
 import make_macos_app_icon as icon  # noqa: E402
 
 
-def square_icon(frame: int = 16, colour=(31, 101, 176)) -> Image.Image:
-    """A white 1024 square with a coloured frame and a dark block in its middle."""
-    image = Image.new("RGBA", (1024, 1024), colour + (255,))
+def square_icon(frame: int = 16, colour=(31, 101, 176), margin: int = 0) -> Image.Image:
+    """A white 1024 square with a coloured frame (inset by a white margin) and a dark block in its middle."""
+    image = Image.new("RGBA", (1024, 1024), (255, 255, 255, 255))
     draw = ImageDraw.Draw(image)
-    draw.rectangle((frame, frame, 1023 - frame, 1023 - frame), fill=(255, 255, 255, 255))
+    if frame > 0:
+        draw.rectangle((margin, margin, 1023 - margin, 1023 - margin), fill=colour + (255,))
+    draw.rectangle((margin + frame, margin + frame, 1023 - margin - frame, 1023 - margin - frame), fill=(255, 255, 255, 255))
     draw.rectangle((462, 462, 561, 561), fill=(0, 0, 0, 255))
     return image
 
 
 class MakeMacosAppIconTests(unittest.TestCase):
     def test_frame_is_measured(self):
-        self.assertEqual(icon.frame_of(square_icon(16)), (16, (31, 101, 176)))
-        self.assertEqual(icon.frame_of(square_icon(0))[0], 0)
+        self.assertEqual(icon.frame_of(square_icon(16)), (16, 16, (31, 101, 176)))
+        self.assertEqual(icon.frame_of(square_icon(20, margin=10)), (30, 20, (31, 101, 176)))
+        self.assertEqual(icon.frame_of(square_icon(0))[:2], (0, 0))
 
     def test_corners_are_transparent_and_the_body_is_rounded(self):
         rounded = icon.rounded_icon(square_icon())
@@ -43,6 +46,12 @@ class MakeMacosAppIconTests(unittest.TestCase):
         self.assertEqual(rounded.getpixel((103, 512))[:3], (31, 101, 176))
         self.assertEqual(rounded.getpixel((512, 512)), (0, 0, 0, 255))
         self.assertEqual(rounded.getpixel((300, 512)), (255, 255, 255, 255))
+
+    def test_a_frame_inset_by_a_margin_follows_the_outline(self):
+        rounded = icon.rounded_icon(square_icon(20, margin=10))
+        self.assertEqual(rounded.getpixel((512, 103))[:3], (31, 101, 176))
+        # No second, square frame inside the rounded one
+        self.assertEqual(rounded.getpixel((130, 512)), (255, 255, 255, 255))
 
     def test_writes_every_size_of_the_iconset(self):
         with tempfile.TemporaryDirectory() as tmp:

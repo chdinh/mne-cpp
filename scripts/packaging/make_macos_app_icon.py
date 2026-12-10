@@ -11,8 +11,9 @@
 The icons of the MNE-CPP applications are squares with a thin coloured frame ("Sc", "An", "Az", ...). macOS draws
 application icons as a rounded square (a superellipse) of 824 x 824 points on a 1024 x 1024 canvas with a soft shadow
 (Apple's icon grid since macOS 11); a full square in the Dock looks foreign next to them. This script keeps the
-drawing inside the frame, keeping the square source unchanged (Windows and Linux use it), scales it into the rounded body, draws the frame along the rounded outline in the frame's
-colour, adds the shadow and writes
+drawing inside the frame (a white margin outside the frame is dropped), scales it into the rounded body, draws the
+frame along the rounded outline in the frame's colour, adds the shadow and writes the following; the square source
+stays as it is for Windows and Linux:
 
 * ``<name>.iconset/`` - every size iconutil wants (``icon_512x512@2x.png`` is the 1024 x 1024 icon),
 * ``<name>.icns`` - with ``iconutil`` where it exists (macOS).
@@ -55,28 +56,41 @@ def superellipse_mask(size: int, exponent: float = EXPONENT) -> Image.Image:
     return mask.resize((size, size), Image.LANCZOS)
 
 
-def frame_of(icon: Image.Image) -> tuple[int, tuple[int, int, int]]:
-    """Width and colour of the icon's coloured frame, measured on the middle row from the left edge."""
-    rgb = icon.convert("RGB")
-    width, height = rgb.size
-    colour = rgb.getpixel((0, height // 2))
-    thickness = 0
-    for x in range(width // 4):
-        r, g, b = rgb.getpixel((x, height // 2))
-        if min(r, g, b) > 200:  # the white inside
-            break
-        thickness = x + 1
-    return thickness, colour
+def frame_of(icon: Image.Image) -> tuple[int, int, tuple[int, int, int]]:
+    """Inset, width and colour of the icon's coloured frame, measured on the middle row from the left edge.
+
+    Some icons have a white or transparent margin outside the frame; the inset is where the drawing inside the frame
+    begins (margin plus frame), the width that of the frame alone. An icon without a frame gives (0, 0, white).
+    """
+    rgba = icon.convert("RGBA")
+    width, height = rgba.size
+
+    def blank(x: int) -> bool:
+        r, g, b, a = rgba.getpixel((x, height // 2))
+        return a < 128 or min(r, g, b) > 200
+
+    x = 0
+    while x < width // 4 and blank(x):
+        x += 1
+    if x >= width // 4:
+        return 0, 0, (255, 255, 255)
+    colour = rgba.getpixel((x, height // 2))[:3]
+    start = x
+    while x < width // 4 and not blank(x):
+        x += 1
+    if x >= width // 4:  # no white inside: the edge is drawing, not a frame
+        return 0, 0, (255, 255, 255)
+    return x, x - start, colour
 
 
 def rounded_icon(square: Image.Image) -> Image.Image:
     square = square.convert("RGBA")
     if square.size[0] != square.size[1]:
         raise ValueError(f"the icon is not square: {square.size}")
-    thickness, colour = frame_of(square)
+    inset, thickness, colour = frame_of(square)
     scale = square.size[0] / CANVAS
-    # The drawing inside the frame, keeping the square source unchanged (Windows and Linux use it), scaled into the body inside a frame of the same relative width
-    inner = square.crop((thickness, thickness, square.size[0] - thickness, square.size[1] - thickness))
+    # The drawing inside the frame, scaled into the body inside a frame of the same relative width
+    inner = square.crop((inset, inset, square.size[0] - inset, square.size[1] - inset))
     border = max(1, round(thickness / scale * BODY / CANVAS))
     content = BODY - 2 * border
     body = Image.new("RGBA", (BODY, BODY), (255, 255, 255, 255))
