@@ -9,24 +9,33 @@ sidebar_position: 13
 ## Overview
 
 `mne_mcp` is the MCP gateway of MNE-CPP: a [Model Context Protocol](https://modelcontextprotocol.io) server that lets
-an agent (Claude, Copilot, Codex, Gemini, a script built on an MCP SDK) observe and control the MNE-CPP applications
-running on this computer, above all the acquisition service of MNE Scan (`mne_scan --headless --control`). The design
-calls it `mne mcp`; until the `mne` dispatcher exists, `mne mcp` is the executable `mne_mcp`.
+an agent (Claude, Copilot, Codex, Gemini, a script built on an MCP SDK) use MNE-CPP on this computer through one
+entry (D50). The design calls it `mne mcp`; until the `mne` dispatcher exists, `mne mcp` is the executable `mne_mcp`.
+An agent reaches three kinds of things through it:
 
-The gateway has no configuration of its own. It finds every running application with an open control channel through
-its *instance file* (`instances/<application>-<pid>.json` in the per-user settings folder), connects to it as an
-**agent** client with the token from that file, and generates its tools from the application's command registry: every
-command of MNE Scan, every control of an opened device and every live parameter of the running setup is reachable.
-One entry in an MCP client therefore reaches every running application; client configurations never hold a port or a
-token.
+- **The running applications**, above all the acquisition service of MNE Scan (`mne_scan --headless --control`). The
+  gateway finds every application with an open control channel through its *instance file*
+  (`instances/<application>-<pid>.json` in the per-user settings folder), connects to it as an **agent** client with
+  the token from that file, and generates its tools from the application's command registry: every command of MNE
+  Scan, every control of an opened device and every live parameter of the running setup is reachable.
+- **The applications on the shared frame before they run.** The manifest `mne_mcp.json` next to the gateway names
+  them; their commands come from `<application> --registry-json`, so they are tools (`mne_app_<name>`) before the
+  application runs. A call starts the application without a window on demand and stops it again when it was idle.
+- **The command-line tools** installed next to the gateway. Each describes itself (`--describe-json`, see
+  [Options every tool has](tools-overview.mdx#options-every-tool-has)) and becomes a tool `mne_tool_<name>` with a
+  typed input schema; the gateway runs it as a process and returns its structured `--json` result.
 
-Agents only observe until the operator grants them to act. Every change an agent makes is logged by the application
-and written into the recording as an annotation, with the agent's name and the parameters.
+Client configurations never hold a port or a token. Agents only observe in an application until the operator grants
+them to act; every change an agent makes there is logged and written into the recording as an annotation, with the
+agent's name and the parameters. Command-line tools read only within the read roots and write only within the write
+roots the user gives the gateway.
 
 ## Usage
 
 ```bash
-mne_mcp [--name <text>] [--scan <mne_scan>] [--poll <ms>] [--timeout <s>] [--no-cache]
+mne_mcp [--name <text>] [--read-root <dir>]... [--write-root <dir>]... [--idle <s>] [--tool-timeout <s>]
+        [--tools-dir <dir> | --no-tools] [--tool <file>]... [--manifest <file>] [--apps-dir <dir>]... [--no-apps]
+        [--scan <mne_scan>] [--poll <ms>] [--timeout <s>] [--no-cache]
 mne_mcp --list-tools
 ```
 
@@ -41,24 +50,42 @@ closes. Logs go to standard error.
 | `--scan <file>` | The `mne_scan` executable that `mne_instances` `launch` starts (default: next to `mne_mcp`) |
 | `--poll <ms>` | Milliseconds between two looks for applications (default 500); registry changes are noticed at once |
 | `--timeout <s>` | Seconds to wait for an application's reply (default 30) |
+| `--read-root <dir>` | A folder whose files command-line tools may read; may be repeated (default: the working folder of the gateway). Write roots are readable too |
+| `--write-root <dir>` | A folder command-line tools may write in; may be repeated. Without one no tool that may write files runs |
+| `--idle <s>` | Seconds after which an idle application the gateway started is stopped (default 600) |
+| `--tool-timeout <s>` | Seconds a command-line tool may run before it is stopped (default 3600) |
+| `--tools-dir <dir>` | Folder of the command-line tools (default: the folder of `mne_mcp`, with the tools its manifest lists); in another folder every `mne_*` executable that is not an application |
+| `--no-tools` | Offers none of the tools of the tools folder |
+| `--tool <file>` | A single command-line tool to offer as well; may be repeated |
+| `--manifest <file>` | The applications the gateway knows (default: `mne_mcp.json` next to `mne_mcp`) |
+| `--apps-dir <dir>` | Folder of the applications of the manifest; may be repeated (default: the folder of `mne_mcp`) |
+| `--no-apps` | Neither describes nor starts the applications of the manifest |
 | `--list-tools` | Writes the tools, as `tools/list` returns them, as JSON to standard output and exits |
-| `--no-cache` | Neither reads nor writes the remembered registries (see [Tools](#tools)) |
+| `--no-cache` | Neither reads nor writes the remembered registries and tool descriptions (see [Tools](#tools)) |
 | `-h, --help` | Displays help |
 | `-v, --version` | Displays the version |
+| `--describe-json` | Describes the gateway as JSON, as every tool does, and exits |
 
-Exit codes: 0 when standard input closes (or after `--help`, `--version`, `--list-tools`), 2 on a usage error.
+Exit codes: 0 when standard input closes (or after `--help`, `--version`, `--describe-json`, `--list-tools`), 2 on a
+usage error. When standard input closes, the gateway stops the applications it started.
 
-## Configure a client
+## Connect your MCP client
 
-Give the client the command `mne_mcp` (with its full path if the MNE-CPP `bin` folder is not on `PATH`) and no
-arguments.
+Give the client the command `mne_mcp` (with its full path if the MNE-CPP `bin` folder is not on `PATH`). Without
+arguments agents can use the running applications (observing until the operator grants more), the applications of
+the manifest and the command-line tools that only read, within the working folder. To let agents read your data and
+write results, give the folders: `--read-root` for the data, `--write-root` for the results, e.g.
+`"args": ["--read-root", "/data/study", "--write-root", "/data/study/derivatives"]`.
 
 **Claude Desktop** (`claude_desktop_config.json`, Settings → Developer → Edit Config):
 
 ```json
 {
   "mcpServers": {
-    "mne": { "command": "/Applications/MNE-CPP/bin/mne_mcp" }
+    "mne": {
+      "command": "/Applications/MNE-CPP/bin/mne_mcp",
+      "args": ["--read-root", "/data/study", "--write-root", "/data/study/derivatives"]
+    }
   }
 }
 ```
@@ -66,7 +93,7 @@ arguments.
 **Claude Code:**
 
 ```bash
-claude mcp add mne -- mne_mcp
+claude mcp add mne -- mne_mcp --read-root /data/study --write-root /data/study/derivatives
 ```
 
 **VS Code** (`.vscode/mcp.json` in a workspace, or *MCP: Open User Configuration*):
@@ -99,6 +126,10 @@ command = "mne_mcp"
 MCP clients pass only a few environment variables (such as `HOME` and `PATH`) to the servers they start. If the
 applications use another settings folder than the default (`MNE_CPP_SETTINGS_DIR`), give it to the gateway in the
 client's `env` setting, e.g. `"env": {"MNE_CPP_SETTINGS_DIR": "/data/mne-settings"}`.
+
+A client that knows nothing of MNE-CPP finds its way: `tools/list` lists `mne_instances` (the running applications),
+an `mne_app_*` tool per application of the manifest and an `mne_tool_*` tool per command-line tool, each with its
+description, typed input schema and annotations.
 
 **MCP Inspector** (to look at the tools by hand):
 
@@ -135,8 +166,49 @@ Every result is `structuredContent` with `instance`, `action`, `command` (the re
 
 When an application opens a device or loads a setup, its registry changes, and the gateway tells the client that its
 tools changed (the descriptions of `mne_device` and `mne_pipeline` name the live controls and parameters). The static
-part of each registry is remembered in `<settings>/mcp/<application>.registry.json`, so the tools are described even
-while the application is not running; without any registry the gateway describes the actions itself.
+part of each registry is remembered in `<settings>/mcp/<application>.registry.json`, and MNE Scan's comes from its
+registry export (`mne_scan --headless --registry-json <file>`) when the gateway starts, so the tools are described
+even while the application is not running; without any registry the gateway describes the actions itself.
+
+### Applications: `mne_app_<name>`
+
+The manifest `mne_mcp.json` next to the gateway names the applications on the shared application frame, how each
+prints its registry and how it starts headless; the build writes it. Each installed application whose registry is
+known gets one tool, e.g. `mne_app_ex_viz_application` for the example application of the frame, that takes
+`command` (one of the application's command ids: its own namespace and the common `app.*`, `view.*`, `ui.*`,
+`edit.undo` and `edit.redo`), its `params` (typed per command in the input schema), and optionally `instance`. The
+description lists the commands with their parameters, effects and examples; the annotations follow the effects.
+
+- **On demand.** If the application does not run, the first call starts it without a window (`<app> --headless
+  --control --grant-agents`), waits for its instance file and forwards the call; the result says `"launched": true`.
+  An instance the gateway started may act (D50).
+- **Idle shutdown.** An instance the gateway started is stopped (`app.quit`, else a signal) after `--idle` seconds
+  without a call, and when the gateway ends. `mne_instances` `list` marks these instances `started_by_gateway`.
+- **The user's instance.** An instance the user started is used as it is and never stopped: there agents observe
+  until the user grants them to act (`app.grant_agents` in the application), and acting commands are refused with
+  `forbidden`.
+
+MNE Scan is served by the tools above instead; `mne_instances` `launch` starts its acquisition service, or any other
+installed application of the manifest (`application`). MNE Analyze, MNE Browse and MNE Anonymize join the manifest
+when they run on the shared frame.
+
+### Command-line tools: `mne_tool_<name>`
+
+Every tool next to the gateway that describes itself becomes a tool: `mne_show_fiff` is `mne_tool_show_fiff`. Its
+input schema is the tool's options and arguments (types, defaults, choices, ranges, required ones); the gateway checks
+the arguments against it, builds the command line, runs the tool with a timeout (`--tool-timeout`) in the first write
+root (else the first read root) and returns `structuredContent` with `tool`, `exit_code`, the tool's `--json` `result`
+where it has one (the information tools), else `stdout`, and `stderr`; a failure carries the tool's structured
+`error` (`code`, `message`, `hint`). Tools that report progress (`--progress json`) send it on as progress.
+The descriptions are remembered per executable and modification time in `<settings>/mcp/tools`.
+
+- **Consent.** A tool that only reads (`readOnlyHint`) runs within the read roots. A tool that may write files
+  (`destructiveHint`; every tool that does not declare that it only reads) runs only when the user gave a write root,
+  and every path the tool declares as output must lie in a write root, every input in a read or write root; paths a
+  tool does not declare are not checked, so it runs in the write root.
+- **Not offered.** Tools that acquire, record, stimulate or serve over the network (`mne_acq`, `mne_acq_bench`,
+  `mne_rt_server`) and the gateway itself: acquisition goes through MNE Scan, observe-only for agents (D23).
+- **Licences.** An agent can never accept a licence for the user (D53): an `accept-license` argument is refused.
 
 ## Resources
 
@@ -153,7 +225,10 @@ Subscribed resources are updated when the application pushes its status (at most
 
 - **Observe by default.** The gateway is an *agent* client: the application refuses every command that changes
   something (any effect besides `observe`) with the error `forbidden`. The gateway passes the refusal on as a tool error
-  that says how to get the grant.
+  that says how to get the grant. Only an instance the gateway started itself without a window lets agents act
+  (`--grant-agents`); MNE Scan's acquisition service never does.
+- **Read and write roots.** Command-line tools read within the read roots and write only within the write roots the
+  user gave the gateway; without a write root no tool that writes runs.
 - **The operator grants.** The operator lets agents act for the current session in the application: an operator client
   of its control channel (the MNE Scan window, once it attaches to the service) calls `control.grant`, and
   `control.revoke` takes it back. `mne_instances` `list`
@@ -174,10 +249,32 @@ carries `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/c
 `notifications/resources/list_changed` and `notifications/resources/updated`; `notifications/cancelled` cancels a call
 or a stream. For today's clients it also answers `initialize` (revisions 2025-11-25, 2025-06-18, 2025-03-26 and
 2024-11-05) and then serves that revision for the rest of the process, with `resources/subscribe` and unsolicited list
-notifications. Not used: prompts, logging, sampling, roots, multi round-trip input requests and the Tasks and Events
-extensions.
+notifications. Not used: prompts, logging, sampling, roots, multi round-trip input requests and the Events extension.
 
-## Example session
+**Long jobs.** A 2026-07-28 client that declares the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview)
+(`io.modelcontextprotocol/tasks` in the `extensions` of its per-request capabilities; the gateway advertises it in
+`server/discover`) gets a task for every run of a command-line tool: `tools/call` answers at once with
+`resultType: "task"` and a `taskId`; `tasks/get` returns its status (`working` with the latest progress as
+`statusMessage`, then `completed` with the `CallToolResult`, `failed` or `cancelled`), `tasks/cancel` stops the tool
+and `tasks/update` is acknowledged. Every other client waits for the result; a request with a `progressToken` in its
+`_meta` receives `notifications/progress` meanwhile (also with `initialize`), and `notifications/cancelled` stops the
+tool.
+
+## Example sessions
+
+An agent analyses a recording with the command-line tools and the example application of the frame:
+
+```text
+mne_tool_list_proj          {"meas": "/data/study/sub-01_raw.fif"}       → 4 projectors (result.projectors)
+mne_tool_evoked_data_summary {"meas": "/data/study/sub-01-ave.fif"}       → sets with comment, nave, time range
+mne_tool_show_fiff          {"in": "/data/study/sub-01_raw.fif", "blocks": true} → the block tree
+mne_tool_make_morph_maps    {"from": "sub-01", "to": "fsaverage", "subjects_dir": "/data/study/subjects",
+                             "out": "/data/study/derivatives/sub-01-fsaverage-morph.fif"}  → a task with progress
+mne_app_ex_viz_application  {"command": "example.frequency", "params": {"hz": 4}}  → launched: true
+mne_app_ex_viz_application  {"command": "edit.undo"}
+```
+
+An agent assists at the acquisition computer:
 
 ```text
 mne_instances  {"action": "list"}                       → mne_scan-4711, access observe

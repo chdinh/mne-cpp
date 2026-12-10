@@ -6,8 +6,10 @@ sidebar_label: Automation Architecture
 # Automation Architecture (Design)
 
 :::info Status
-Design for MNE-CPP 3.0, implemented in parts (the registry, the control channel and the
-[MCP gateway](../manual/tools-mcp.mdx) are in place). It replaces MNE Analyze Studio,
+Design for MNE-CPP 3.0, implemented in parts (the registry, the control channel, the
+self-description of every command-line tool and the [MCP gateway](../manual/tools-mcp.mdx),
+which reaches the running applications, the applications before they run and the
+command-line tools, are in place). It replaces MNE Analyze Studio,
 retired in 3.0, as the way agents work with MNE-CPP and describes how releases reach
 users. The libraries it builds on are described in [Library Architecture](library-architecture.mdx).
 :::
@@ -461,6 +463,28 @@ interface, so every device has a simulated twin with the same control surface.
   - **Deterministic.** The same inputs, parameters and seed give the same output, so
     results can be cached and retried.
 
+
+:::note In place
+`CommandLineParser` (`mne_base`), which 83 of the 86 tools parse their command line
+with, answers `--describe-json` for every tool: a document `mne-cpp.tool-description/1`
+with the tool's name, version, description, `effects`, whether it writes a `--json`
+result or `--progress json` lines, and its options and positional arguments as a JSON
+Schema 2020-12 object (types, defaults, choices, ranges, required ones; `x-option` or
+`x-positional` say how each is spelled, `x-path` whether a path is read or written).
+The three tools with a command line of their own describe it the same way. A tool
+declares types with `CommandLineValueInfo`, its effects with `set_effects()` (a tool
+that declares none counts as one that writes files), `--json` with `add_json_option()`
+and its result schema, and `--progress` with `add_progress_option()`; `print_result()`,
+`fail()` (a JSON error with the code of the reader's `ErrorCode` or `usage`) and
+`progress()` write them. The information tools (`mne_show_fiff`, `mne_list_proj`,
+`mne_evoked_data_summary`, `mne_compare_fif_files`, `mne_check_eeg_locations`,
+`mne_list_coil_def`, `mne_check_surface`, `mne_show_mna`) have `--json` results;
+`mne_make_morph_maps` reports progress. `test_tool_smoke` checks every description and
+`scripts/validate_tool_descriptions.py` validates them against the JSON Schema
+meta-schema in CI. Not yet: `run_standalone`, the `mne` dispatcher, `--control` and
+`--mcp` per tool, `--overwrite` everywhere.
+:::
+
 Only one engine owns a device at a time. Long term, acquisition runs in a process of
 its own and the MNE Scan window attaches to it, so closing or restarting the window
 does not interrupt a recording.
@@ -499,6 +523,20 @@ settings folder (`instances/<app>-<pid>.json`: application, version, port, token
 devices, setup). The `mne mcp` gateway reads these files, so one MCP entry in a
 client reaches every running MNE-CPP application, the way ArtCraft's gateway reaches
 every Craft app. Client configurations never contain a port or a token.
+
+Applications that do not run yet are found through the manifest the build writes next
+to the gateway (`mne_mcp.json`): the applications on the shared frame, how each prints
+its registry (`<app> --registry-json`) and how it starts headless, and the command-line
+tools installed with it. So an agent sees everything MNE-CPP offers before anything
+runs (D50):
+
+```mermaid
+flowchart LR
+    client["MCP client (agent)"] -- "stdio" --> gw["mne mcp"]
+    gw -- "instance files, control channel (agent client)" --> running["Running applications<br/>MNE Scan service, user's windows"]
+    gw -- "--registry-json; on demand: --headless --control --grant-agents" --> apps["Applications of the manifest<br/>mne_app_*"]
+    gw -- "--describe-json; runs with --json, --progress json" --> tools["Command-line tools<br/>mne_tool_*"]
+```
 
 ## Agents (MCP gateway)
 
@@ -567,9 +605,24 @@ are `structuredContent` with a `detail` level; a refused action is a tool error 
 says how the operator grants. Observation is also offered as resources
 (`mne://instances/{instance}/status`, `alerts`, `results`) with subscriptions. Not yet:
 `mne_setup` `plan`, `apply` and `undo` (setup patches), `mne_device` `discover`,
-`mne_observe` `snapshot` and `screenshot`, `mne_data`, `batch`, the Events and Tasks
-extensions and *input required* results; the [manual page](../manual/tools-mcp.mdx) lists
+`mne_observe` `snapshot` and `screenshot`, `mne_data`, `batch`, the Events extension
+and *input required* results; the [manual page](../manual/tools-mcp.mdx) lists
 what is there.
+
+Through the same gateway (D50) every application of the manifest is one tool
+`mne_app_<name>` (`command` and its `params`, typed per command) known from its
+`--registry-json` before it runs; a call starts it headless on demand
+(`--headless --control --grant-agents`), waits for its instance file and forwards the
+call through the hub, and an instance the gateway started is stopped when it was idle
+for `--idle` seconds and when the gateway ends, while one the user started is used as
+it is and never stopped. MNE Scan's registry export describes the tools above before
+the service runs. Every command-line tool next to the gateway is one tool
+`mne_tool_<name>` generated from its `--describe-json` (remembered per path and
+modification time), run as a process with a timeout, with `--json` and
+`--progress json` where it has them; annotations come from its effects, and
+acquisition and network tools are not offered. Long runs are tasks of the Tasks
+extension for 2026-07-28 clients that declare it, and send `notifications/progress`
+to every other client that gives a progress token.
 :::
 
 ### Observation
@@ -593,7 +646,7 @@ to plain tools where it does not:
 | Extension | Used for | Fallback |
 |---|---|---|
 | [Events](https://modelcontextprotocol.io/extensions/events/overview) | Alerts and conditions as event types with arguments and a payload schema (`impedance_above`, `head_movement`, `averages_reached`, `recording_stopped`). Cursors let a client that was disconnected resume, so an agent can supervise an overnight recording. | `mne_observe` `wait` |
-| [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview) | Long jobs (forward models, inverse operators, FreeSurfer, batch pipelines) and recordings as durable tasks with progress and mid-flight input. | `mne_command` job handles |
+| [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview) | Long jobs (forward models, inverse operators, FreeSurfer, batch pipelines) and recordings as durable tasks with progress and mid-flight input. In place for the runs of command-line tools. | Progress notifications; `mne_command` job handles |
 | [Skills](https://modelcontextprotocol.io/extensions/skills/overview) | Standard operating procedures as [Agent Skills](https://agentskills.io/specification): an EEG cap and impedance check, an MEG recording with cHPI, an auditory evoked response check. Labs add their own. | The same `SKILL.md` files in the installation |
 | [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) | Live views inside the conversation: the WebAssembly builds of MNE Browse, MNE Analyze and MNE Inspect served as `ui://` resources, showing the same data the agent works on. | `mne_observe` `screenshot` |
 
@@ -671,6 +724,9 @@ Acquisition involves people, often patients, and hardware. The engine enforces:
 - **Consent.** Agent access is off until the user turns it on. Connected clients are
   listed in the application and can be disconnected.
 - **Workspace capabilities.** File access goes through explicit read and write roots.
+  The gateway runs a command-line tool only on inputs within its read roots and outputs
+  within its write roots (`--read-root`, `--write-root`), and a tool that may write
+  files only when the user gave a write root.
 - **Data is untrusted and stays local.** Text from data files (annotations,
   comments, event names) is marked as data in tool results, because it can contain
   injected instructions. Identifying information is removed from what is sent to the
@@ -849,8 +905,10 @@ risk, then acquisition:
 1. **Registry and structured results.** `CommandRegistry` with typed parameters and
    results built on `OperationSchema`, `run_standalone`, and `--json`, `--describe-json`
    and structured errors in the command-line tools, starting with the information
-   tools (`mne_show_fiff`, `mne_list_bem`, …); the registry exported and checked in CI
+   tools (`mne_show_fiff`, `mne_list_proj`, …); the registry exported and checked in CI
    (extending [`validate_api_registry.py`](https://github.com/mne-cpp/mne-cpp/tree/staging/scripts/validate_api_registry.py)).
+   In place except `run_standalone`: every tool describes itself, the information tools
+   write `--json` results.
 2. **Agents use the analysis tools.** `mne mcp` on MCP 2026-07-28 with `mne_data` and
    `mne_command`, output schemas and annotations; the analysis tools in `src/tools`
    moved to commands category by category (each stays a standalone executable); the
