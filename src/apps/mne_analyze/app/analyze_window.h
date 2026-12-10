@@ -32,6 +32,7 @@
 //=============================================================================================================
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -90,6 +91,12 @@ public:
         return *m_mriFigure;
     }
 
+    /** @return The form of the Anatomy step's side panel; nullptr while it is not shown. */
+    [[nodiscard]] viz::SettingsForm* anatomy_form()
+    {
+        return m_sidePanel == "anatomy" ? m_anatomyForm.get() : nullptr;
+    }
+
     /** @return The evoked responses. */
     [[nodiscard]] AnalyzeEvokedFigure& evoked()
     {
@@ -123,6 +130,9 @@ private:
     void build_view_form();
     void read_view_form();
     void build_step_form();
+    void build_anatomy_form();
+    void update_anatomy_form();
+    void on_job(const viz::JobStatus& job);
     void focus_view_of_selection();
     [[nodiscard]] std::vector<viz::RailEntry> rail_entries() const;
 
@@ -148,6 +158,10 @@ private:
     std::unique_ptr<viz::FormView> m_viewFormView;
     std::unique_ptr<AnalyzeCookbookFigure> m_cookbook;
     std::unique_ptr<viz::FigureView> m_cookbookView;
+    std::unique_ptr<viz::SettingsForm> m_anatomyForm;
+    std::unique_ptr<viz::FormView> m_anatomyFormView;
+    std::optional<viz::JobStatus> m_job;
+    int m_jobListener = 0;
     std::unique_ptr<viz::SettingsForm> m_filesForm;
     std::unique_ptr<viz::FormView> m_filesFormView;
     std::string m_sidePanel;

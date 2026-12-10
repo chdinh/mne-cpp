@@ -344,9 +344,46 @@ int main()
     shoot(application, frame, "mne_analyze_multimodal", "inspect", 900, 700);
     shoot(application, frame, "mne_analyze_mri_pick", "mri", 900, 360);
 
-    // Steps: the later packages say what they will do
-    CHECK(window.chrome_command("step.anatomy") && session.step() == "anatomy" && frame.inspect()["state"]["side_panel"].to_string() == "step");
+    // The Anatomy step: its panel runs the source space and the BEM model as jobs, with their progress in the status bar
+    CHECK(window.chrome_command("step.anatomy") && session.step() == "anatomy" && frame.inspect()["state"]["side_panel"].to_string() == "anatomy");
+    SettingsForm* anatomy = window.anatomy_form();
+    CHECK(anatomy != nullptr && anatomy->field("analyze.anatomy.source_space|run") != nullptr && anatomy->field("analyze.anatomy.recon_all|run") != nullptr);
+    CHECK(anatomy && !anatomy->is_enabled("analyze.anatomy.recon_all|run") && !anatomy->is_enabled("anatomy.cancel"));
+    const auto job_ended = [&application]() {
+        return !application.jobs().empty() && std::ranges::none_of(application.jobs(), [](const JobStatus& job) { return job.state == JobState::Running; });
+    };
+    if (anatomy != nullptr) {
+        anatomy->set_value("analyze.anatomy.source_space|spacing", std::string("ico3"));
+        anatomy->set_value("analyze.anatomy.source_space|file", utf8_from_path(dir.path() / "sample-ico-3-src.fif"));
+        anatomy->trigger("analyze.anatomy.source_space|run");
+        bool progress = false;
+        CHECK(pump(frame, [&]() {
+            progress = progress || frame.inspect()["state"]["job"]["state"].to_string() == "running";
+            return job_ended();
+        }));
+        std::printf("source space job: status bar showed progress: %s\n", progress ? "yes" : "no");
+        CHECK(session.latest(AnalyzeFileKind::SourceSpace) != nullptr && std::filesystem::exists(dir.path() / "sample-ico-3-src.fif"));
+        CHECK(frame.inspect()["state"]["job"]["state"].to_string() == "done");
+    }
+    anatomy = window.anatomy_form();
+    if (anatomy != nullptr) {
+        anatomy->set_value("analyze.anatomy.bem_model|file", utf8_from_path(dir.path() / "sample-5120-5120-5120-bem.fif"));
+        anatomy->trigger("analyze.anatomy.bem_model|run");
+        CHECK(pump(frame, [&]() { return job_ended() && application.jobs().size() == 2; }));
+        CHECK(window.anatomy_form() != nullptr && window.anatomy_form()->value("anatomy.job").has_value());
+        // What was entered survives the panel's rebuild after a job
+        CHECK(window.anatomy_form() != nullptr && window.anatomy_form()->get<std::string>("analyze.anatomy.source_space|spacing") == "ico3");
+    }
+    CHECK(application.run("analyze.view.crosshair", JSONObject{{"x", -42.7}, {"y", -20.7}, {"z", 29.9}}).has_value());
+    frame.update(now_ms());
+    // The BEM surfaces cut the three planes, the sources lie near them; the scalp around the inner skull
+    CHECK(window.mri().contours().size() == 3 && std::ranges::all_of(window.mri().contours(), [](const auto& c) { return !c.segments[0].empty() && !c.segments[1].empty(); }));
+    CHECK(!window.mri().sources()[0].empty() && !window.mri().sources()[2].empty());
     shoot(application, frame, "mne_analyze_step_anatomy");
+    shoot(application, frame, "mne_analyze_anatomy_mri", "mri", 900, 360);
+    shoot(application, frame, "mne_analyze_anatomy_brain", "brain", 900, 700);
+    // Steps of later packages say what they will do
+    CHECK(window.chrome_command("step.forward") && frame.inspect()["state"]["side_panel"].to_string() == "step");
     CHECK(window.chrome_command("step.data") && session.step() == "data");
     // The files side panel lists the files; a click shows one in the file inspector
     CHECK(window.chrome_command("rail.files") && frame.inspect()["state"]["side_panel"].to_string() == "files");

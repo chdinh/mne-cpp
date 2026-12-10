@@ -19,6 +19,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include <analyze_anatomy.h>
 #include <analyze_mri_planes.h>
 #include <analyze_session.h>
 
@@ -75,6 +76,26 @@ public:
         return m_rects;
     }
 
+    /** @brief Where a BEM surface cuts the three planes. */
+    struct Contour
+    {
+        std::string name;                                           /**< "inner skull", "outer skull" or "scalp". */
+        viz::Color color;                                           /**< Its colour. */
+        std::array<std::vector<AnalyzeContourSegment>, 3> segments; /**< Its segments in each plane: axial, coronal, sagittal. */
+    };
+
+    /** @return The BEM surfaces on the planes, when the layer "bem" is shown. */
+    [[nodiscard]] const std::vector<Contour>& contours() const
+    {
+        return m_contours;
+    }
+
+    /** @return The sources of the source space within 1.5 mm of each plane, in its image, when "source_space" is shown. */
+    [[nodiscard]] const std::array<std::vector<Eigen::Vector2d>, 3>& sources() const
+    {
+        return m_sources;
+    }
+
     viz::Rect bounds() const override;
     void draw(viz::Canvas& canvas, const viz::TextMetrics& metrics, const viz::Font& font) const override;
     void resize(double width, double height) override;
@@ -82,10 +103,13 @@ public:
 
 private:
     [[nodiscard]] std::array<viz::Rect, 3> layout() const;
+    void cut_overlays();
 
     AnalyzeSession& m_session;
     viz::Theme m_theme;
     std::unique_ptr<AnalyzeMriPlanes> m_planes;
+    std::vector<Contour> m_contours;
+    std::array<std::vector<Eigen::Vector2d>, 3> m_sources;
     std::array<std::shared_ptr<const viz::Image>, 3> m_images;
     std::array<double, 3> m_imagedAt{1e9, 1e9, 1e9};
     mutable std::array<viz::Rect, 3> m_rects;

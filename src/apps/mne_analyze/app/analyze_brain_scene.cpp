@@ -174,6 +174,8 @@ void AnalyzeBrainScene::update(AnalyzeSession::Change change)
             apply_view();
             break;
         case AnalyzeSession::Change::Step:
+            apply_view();
+            break;
         case AnalyzeSession::Change::Selection:
             break;
     }
@@ -252,21 +254,24 @@ void AnalyzeBrainScene::rebuild()
             m_placed.push_back("dipoles");
         }
     }
-    for (const AnalyzeFileKind kind : {AnalyzeFileKind::Bem, AnalyzeFileKind::BemSolution}) {
-        if (const AnalyzeSession::File* bem = m_session.latest(kind)) {
-            for (const BEMSurface& surface : *bem->content->bem) {
-                if (surface.coord_frame != FIFFV_COORD_MRI) {
-                    m_notes.push_back(std::format("The BEM surface {} is not in MRI coordinates", BEMSurface::id_name(surface.id)));
-                    continue;
-                }
-                const std::string bemName = bem_name(surface.id);
-                if (std::ranges::find(m_bemNames, bemName) == m_bemNames.end()) {
-                    m_tree->addBemSurface(name, bemName, surface);
-                    m_bemNames.push_back(bemName);
-                }
+    // Every BEM surface opened, the newest of each name: a model's three layers and a dense head surface together
+    for (auto file = m_session.files().rbegin(); file != m_session.files().rend(); ++file) {
+        if ((file->content->kind != AnalyzeFileKind::Bem && file->content->kind != AnalyzeFileKind::BemSolution) || !file->content->bem) {
+            continue;
+        }
+        for (const BEMSurface& surface : *file->content->bem) {
+            if (surface.coord_frame != FIFFV_COORD_MRI) {
+                m_notes.push_back(std::format("The BEM surface {} is not in MRI coordinates", BEMSurface::id_name(surface.id)));
+                continue;
             }
+            const std::string bemName = bem_name(surface.id);
+            if (std::ranges::find(m_bemNames, bemName) == m_bemNames.end()) {
+                m_tree->addBemSurface(name, bemName, surface);
+                m_bemNames.push_back(bemName);
+            }
+        }
+        if (std::ranges::find(m_placed, "bem") == m_placed.end()) {
             m_placed.push_back("bem");
-            break;
         }
     }
     if (const AnalyzeSession::File* spaces = m_session.latest(AnalyzeFileKind::SourceSpace)) {
@@ -382,7 +387,9 @@ void AnalyzeBrainScene::apply_view()
     m_view->setActiveSurface(surface);
     m_view->setHemiVisible(0, shown("cortex") && state.hemisphere != "rh");
     m_view->setHemiVisible(1, shown("cortex") && state.hemisphere != "lh");
-    const bool estimate = shown("estimate") && m_session.estimate() != nullptr;
+    // The Anatomy step shows the anatomy alone: the source space, the BEM and the cortex, not what was measured
+    const bool anatomy = m_session.step() == "anatomy";
+    const bool estimate = !anatomy && shown("estimate") && m_session.estimate() != nullptr;
     m_view->setVisualizationMode(estimate ? "Source Estimate" : (shown("annotation") ? "Annotation" : "Surface"));
     m_view->setSourceColormap(colormap_name(state.colormap));
     const std::array<double, 3> limits = m_session.effective_thresholds();
@@ -394,11 +401,11 @@ void AnalyzeBrainScene::apply_view()
     }
     // The inflated cortex has no place in the head: what lies in the MRI is shown with the pial and white surfaces only
     const bool inHead = surface != "inflated";
-    m_view->setDipoleVisible(inHead && shown("dipoles"));
-    m_view->setSensorVisible("MEG", inHead && shown("sensors"));
-    m_view->setSensorVisible("EEG", inHead && shown("sensors"));
-    m_view->setSensorVisible("Digitizer", inHead && shown("digitizer"));
-    m_view->setSensorVisible("MEG Helmet", inHead && shown("helmet"));
+    m_view->setDipoleVisible(!anatomy && inHead && shown("dipoles"));
+    m_view->setSensorVisible("MEG", !anatomy && inHead && shown("sensors"));
+    m_view->setSensorVisible("EEG", !anatomy && inHead && shown("sensors"));
+    m_view->setSensorVisible("Digitizer", !anatomy && inHead && shown("digitizer"));
+    m_view->setSensorVisible("MEG Helmet", !anatomy && inHead && shown("helmet"));
     for (const std::string& name : m_bemNames) {
         m_view->setBemVisible(name, inHead && shown("bem"));
     }
@@ -410,7 +417,7 @@ void AnalyzeBrainScene::apply_view()
     m_view->setVideoOverlayEnabled(m_hasVideo && shown("video"));
     // The field of the evoked responses on the helmet, at the time shown
     const AnalyzeSession::File* evoked = m_session.latest(AnalyzeFileKind::Evoked);
-    if (shown("field") && evoked != nullptr && m_session.head_to_mri() && m_mode == Mode::Cortex) {
+    if (!anatomy && shown("field") && evoked != nullptr && m_session.head_to_mri() && m_mode == Mode::Cortex) {
         if (m_fieldCondition != state.condition) {
             m_hasField = m_view->loadSensorField(evoked->content->path, state.condition);
             m_fieldCondition = state.condition;
@@ -425,6 +432,8 @@ void AnalyzeBrainScene::apply_view()
     } else if (m_hasField) {
         m_view->setSensorFieldVisible("MEG", false);
     }
+    // The BEM surfaces are glass around the brain
+    m_view->setBemShaderMode("Holographic");
     // The multimodal scene shows the cortex as a glass shell around the slices and contacts
     if (m_mode == Mode::Multimodal) {
         for (const int id : m_tree->nodes()) {
@@ -447,6 +456,18 @@ void AnalyzeBrainScene::apply_view()
                 found->second->boundingBox(a, b);
                 low = low.cwiseMin(a);
                 high = high.cwiseMax(b);
+            }
+        }
+        // The BEM surfaces shown are framed with the cortex
+        if (inHead && shown("bem")) {
+            for (const std::string& name : m_bemNames) {
+                if (const auto found = m_view->surfaces().find("bem_" + name); found != m_view->surfaces().end() && found->second) {
+                    Eigen::Vector3f a;
+                    Eigen::Vector3f b;
+                    found->second->boundingBox(a, b);
+                    low = low.cwiseMin(a);
+                    high = high.cwiseMax(b);
+                }
             }
         }
         if ((high - low).minCoeff() > 0.0f) {

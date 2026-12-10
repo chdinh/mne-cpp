@@ -25,16 +25,21 @@
 #include <mne/engine/application_instance.h>
 #include <mne/engine/command_registry.h>
 #include <mne/engine/control_channel.h>
+#include <mne/base/sha256.h>
+#include <mne/fwd/fwd.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -132,6 +137,121 @@ void check_peak(const std::string& name, const JSONValue& got, const JSONValue& 
     CHECK(got["time"].to_double() > 0.08 && got["time"].to_double() < 0.12);
 }
 
+/** @return The SHA-256 of integers as little-endian int32, in hex, as make_anatomy_oracle.py computes it. */
+std::string sha(const std::vector<std::int32_t>& values)
+{
+    SHA256 hash;
+    for (const std::int32_t value : values) {
+        const auto bits = static_cast<std::uint32_t>(value);
+        const std::array<std::byte, 4> bytes = {std::byte(bits & 0xFFU), std::byte((bits >> 8U) & 0xFFU), std::byte((bits >> 16U) & 0xFFU),
+                                                std::byte((bits >> 24U) & 0xFFU)};
+        hash.update(bytes);
+    }
+    std::string hex;
+    for (const std::byte b : hash.digest()) {
+        hex += std::format("{:02x}", std::to_integer<unsigned>(b));
+    }
+    return hex;
+}
+
+/** Runs a job of analyze.anatomy.* and @return its status once it ended. */
+JSONValue run_job(ControlClient& client, const std::string& method, const JSONObject& params)
+{
+    const JSONValue started = call(client, method, params);
+    const std::string job = started["job"].to_std_string();
+    CHECK(!job.empty());
+    const JSONValue status = call(client, "app.job", JSONObject{{"job", job}, {"wait_s", 600}}, 620s);
+    std::printf("%s: %s in %.1f s\n", method.c_str(), status["state"].to_std_string().c_str(), status["seconds"].to_double());
+    if (status["state"].to_std_string() == "failed") {
+        std::fprintf(stderr, "%s failed: %s\n", method.c_str(), status["error"]["message"].to_std_string().c_str());
+    }
+    return status;
+}
+
+/** The Anatomy step driven over the control channel; the files it writes against MNE-Python (anatomy_oracle.json). */
+void check_anatomy(ControlClient& client, const std::filesystem::path& dir, const std::filesystem::path& shots)
+{
+    const JSONDocument anatomy = read_json(ANATOMY_ORACLE_FILE);
+    CHECK(call(client, "analyze.step", JSONObject{{"step", "anatomy"}})["available"].to_bool());
+    const JSONValue status = call(client, "analyze.anatomy.status");
+    CHECK(status["inputs"]["surf/lh.sphere"].to_bool() && status["inputs"]["bem/inner_skull.surf"].to_bool());
+
+    // The oct6 source space with its patches, as mne.setup_source_space(add_dist="patch")
+    const std::filesystem::path srcFile = dir / "sample-oct-6-src.fif";
+    const JSONValue src = run_job(client, "analyze.anatomy.source_space", JSONObject{{"spacing", "oct6"}, {"file", utf8_from_path(srcFile)}});
+    CHECK(src["state"].to_std_string() == "done" && src["result"]["hemispheres"].to_array(JSONArray()).size() == 2);
+    // A file that exists is replaced only when asked
+    CHECK(client.call("analyze.anatomy.source_space", JSONObject{{"file", utf8_from_path(srcFile)}}).error().code == "exists");
+    const Expected<SourceSpaces> read = SourceSpaces::read(srcFile, false);
+    const JSONValue wantSrc = anatomy["source_spaces"].to_array().at(0);
+    CHECK(read && read->size() == 2);
+    for (std::int32_t h = 0; read && h < 2; ++h) {
+        const SourceSpaceHemisphere* hemi = read->hemisphereAt(h);
+        const JSONValue want = wantSrc["hemispheres"].to_array().at(static_cast<std::size_t>(h));
+        std::vector<std::int32_t> vertno;
+        for (const VertexIndex v : hemi->vertno) {
+            vertno.push_back(v.value());
+        }
+        std::vector<std::int32_t> wantVertno;
+        const JSONArray wanted = want["vertno"].to_array();
+        for (std::size_t i = 0; i < wanted.size(); ++i) {
+            wantVertno.push_back(static_cast<std::int32_t>(wanted.at(i).to_integer()));
+        }
+        const Eigen::VectorXi nearest = hemi->nearestVertIdx();
+        const bool sameNearest = sha(std::vector<std::int32_t>(nearest.data(), nearest.data() + nearest.size())) == want["nearest_sha256"].to_std_string();
+        std::printf("source space %s: %d sources, MNE-Python %lld; vertno %s, nearest %s\n", h == 0 ? "lh" : "rh", hemi->nuse, static_cast<long long>(want["nuse"].to_integer()),
+                    vertno == wantVertno ? "equal" : "DIFFER", sameNearest ? "equal" : "DIFFER");
+        CHECK(vertno == wantVertno && sameNearest && hemi->coord_frame == 5);
+    }
+
+    // The three-layer ico-4 BEM model and its solution, as mne.make_bem_model and mne.make_bem_solution
+    const std::filesystem::path bemFile = dir / "sample-5120-5120-5120-bem.fif";
+    const JSONValue model = run_job(client, "analyze.anatomy.bem_model", JSONObject{{"file", utf8_from_path(bemFile)}});
+    CHECK(model["state"].to_std_string() == "done" && model["result"]["surfaces"].to_array(JSONArray()).size() == 3);
+    const JSONValue solved = run_job(client, "analyze.anatomy.bem_solution", JSONObject{{"file", utf8_from_path(dir / "sample-5120-5120-5120-bem-sol.fif")}});
+    CHECK(solved["state"].to_std_string() == "done" && solved["result"]["unknowns"].to_integer() == 7686);
+    std::unique_ptr<ConductorModel> conductor = ConductorModel::fwd_bem_load_three_layer_surfaces(dir / "sample-5120-5120-5120-bem-sol.fif");
+    CHECK(conductor && conductor->fwd_bem_load_solution(dir / "sample-5120-5120-5120-bem-sol.fif", FWD_BEM_UNKNOWN) == 1);
+    const JSONValue wantSol = anatomy["bem"].to_array().at(1)["solution"];
+    if (conductor && conductor->solution.rows() == wantSol["nsol"].to_integer()) {
+        double worst = 0.0;
+        const JSONArray entries = wantSol["entries"].to_array();
+        for (std::size_t e = 0; e < entries.size(); ++e) {
+            const JSONArray entry = entries.at(e).to_array();
+            worst = std::max(worst, std::abs(conductor->solution(entry.at(0).to_integer(), entry.at(1).to_integer()) - entry.at(2).to_double()));
+        }
+        std::printf("BEM solution: Frobenius %.7g, MNE-Python %.7g; largest entry difference %.2g\n", conductor->solution.cast<double>().norm(),
+                    wantSol["frobenius"].to_double(), worst);
+        CHECK(near(conductor->solution.cast<double>().norm(), wantSol["frobenius"].to_double(), 1e-4 * wantSol["frobenius"].to_double()) && worst < 1e-4);
+    } else {
+        CHECK(false);
+    }
+
+    // The dense head surface, as mne make_scalp_surfaces
+    const JSONValue head = run_job(client, "analyze.anatomy.head", JSONObject{{"file", utf8_from_path(dir / "sample-head-dense.fif")}});
+    CHECK(head["state"].to_std_string() == "done" && head["result"]["vertices"].to_integer() == anatomy["head"]["np"].to_integer());
+
+    // A job cancelled at once ends cancelled, and its result is not applied
+    const JSONValue again = call(client, "analyze.anatomy.source_space", JSONObject{{"spacing", "ico5"}, {"file", utf8_from_path(dir / "ico5-src.fif")}});
+    const CommandOutcome cancelled = client.call("app.cancel", JSONObject{{"job", again["job"].to_std_string()}});
+    const JSONValue ended = call(client, "app.job", JSONObject{{"job", again["job"].to_std_string()}, {"wait_s", 120}}, 130s);
+    CHECK(!cancelled || ended["state"].to_std_string() == "cancelled");
+
+    // Without FreeSurfer the FreeSurfer steps say why they do not run
+    const CommandOutcome watershed = client.call("analyze.anatomy.watershed", JSONObject{});
+    CHECK(watershed || watershed.error().code == "unavailable");
+
+    // The step as the window shows it: the sources on the white matter, the BEM on the MRI
+    CHECK(!call(client, "analyze.view.crosshair", JSONObject{{"x", -42.7}, {"y", -20.7}, {"z", 29.9}}).is_null());
+    const std::filesystem::path shot = shots / "mne_analyze_headless_anatomy.png";
+    CHECK(call(client, "ui.screenshot", JSONObject{{"width", 1600}, {"height", 1000}, {"file", utf8_from_path(shot)}})["width"].to_integer() == 1600);
+    const std::filesystem::path mri = shots / "mne_analyze_headless_anatomy_mri.png";
+    CHECK(call(client, "ui.screenshot", JSONObject{{"tile", "mri"}, {"width", 900}, {"height", 360}, {"file", utf8_from_path(mri)}})["width"].to_integer() == 900);
+    std::printf("wrote %s and %s\n", utf8_from_path(shot).c_str(), utf8_from_path(mri).c_str());
+    const JSONValue inspected = call(client, "ui.inspect");
+    CHECK(inspected["state"]["step"].to_std_string() == "anatomy");
+}
+
 } // namespace
 
 //=============================================================================================================
@@ -206,6 +326,8 @@ int main()
     const JSONValue screenshot = call(client, "ui.screenshot", JSONObject{{"width", 1600}, {"height", 1000}, {"file", utf8_from_path(shot)}});
     CHECK(screenshot["width"].to_integer() == 1600 && std::filesystem::exists(shot) && std::filesystem::file_size(shot) > 10000);
     std::printf("wrote %s\n", utf8_from_path(shot).c_str());
+
+    check_anatomy(client, dir.path(), shots);
 
     // app.quit ends the process
     CHECK(!call(client, "app.quit").is_null());

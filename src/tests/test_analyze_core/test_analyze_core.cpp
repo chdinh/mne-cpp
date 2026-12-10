@@ -18,6 +18,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include <analyze_anatomy.h>
 #include <analyze_commands.h>
 #include <analyze_file_content.h>
 #include <analyze_file_kind.h>
@@ -29,6 +30,8 @@
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 #include <mne/engine/command_registry.h>
+#include <mne/fwd/bem/bem_model_setup.h>
+#include <mne/fwd/source_space/source_space_setup.h>
 #include <mne/inv/dipole_fit/dipole.h>
 #include <mne/viz/app/application.h>
 #include <mne/viz/app/application_session.h>
@@ -39,7 +42,10 @@
 
 #include <cmath>
 #include <cstdio>
+#include <chrono>
+#include <thread>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -440,6 +446,211 @@ void test_mri_planes()
 
 //=============================================================================================================
 
+void set_environment(const char* name, const std::string& value)
+{
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    if (value.empty()) {
+        unsetenv(name);
+    } else {
+        setenv(name, value.c_str(), 1);
+    }
+#endif
+}
+
+/** Runs a job and the application's posted tasks until it ended; @return its status. */
+viz::JobStatus run_job(viz::Application& application, const std::string& id, const JSONObject& params)
+{
+    const CommandOutcome started = application.run(id, params);
+    if (!started) {
+        std::fprintf(stderr, "%s: %s\n", id.c_str(), started.error().message.c_str());
+        ++g_failures;
+        return {};
+    }
+    const std::string job = (*started)["job"].to_std_string();
+    for (int i = 0; i < 120000; ++i) {
+        application.process_posted();
+        if (const std::optional<viz::JobStatus> status = application.job(job); status && status->state != viz::JobState::Running) {
+            if (status->state == viz::JobState::Failed) {
+                std::fprintf(stderr, "%s failed: %s\n", id.c_str(), status->error_message.c_str());
+            }
+            return *status;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return application.job(job).value_or(viz::JobStatus{});
+}
+
+/** The BEM on the MRI (D45): the contours of a surface on the planes, and the scalp of the BEM on the skin of the T1. */
+void test_bem_on_mri()
+{
+    auto volume = std::make_shared<MRIVolume>();
+    if (!volume->read(utf8_from_path(data("MNE-sample-data/subjects/sample/mri/T1.mgz")))) {
+        ++g_failures;
+        return;
+    }
+    const AnalyzeMriPlanes planes(volume);
+    // A sphere of 60 mm around (10, -20, 30) mm cuts each plane through its centre in a circle of 60 mm
+    Eigen::MatrixX3d unit;
+    Eigen::MatrixX3i tris;
+    tessellate_octahedron(5, unit, tris);
+    const Eigen::Vector3d centre(0.010, -0.020, 0.030);
+    const Eigen::MatrixX3f sphere = ((unit * 0.060).rowwise() + centre.transpose()).cast<float>();
+    for (const AnalyzeMriPlanes::Plane plane : {AnalyzeMriPlanes::Plane::Axial, AnalyzeMriPlanes::Plane::Coronal, AnalyzeMriPlanes::Plane::Sagittal}) {
+        const std::vector<AnalyzeContourSegment> contour = analyze_plane_contour(planes, plane, centre, sphere, tris);
+        CHECK(contour.size() > 100);
+        double worst = 0.0;
+        for (const AnalyzeContourSegment& segment : contour) {
+            for (const Eigen::Vector2d& uv : {segment.from, segment.to}) {
+                worst = std::max(worst, std::abs((planes.point_at(plane, centre, uv.x(), uv.y()) - centre).norm() - 0.060));
+            }
+        }
+        CHECK(worst < 0.0005);
+        // A plane beyond the sphere does not cut it
+        CHECK(analyze_plane_contour(planes, plane, centre + Eigen::Vector3d::Constant(0.07), sphere, tris).empty());
+    }
+    // The scalp of the sample's BEM lies on the skin of its T1: brighter just inside than just outside
+    BEMModelSetup setup;
+    const Expected<BEMModel> model = make_bem_model(data("MNE-sample-data/subjects"), "sample", setup);
+    CHECK(model && model->surfaces.size() == 3 && model->surfaces[0].id == FIFFV_BEM_SURF_ID_HEAD);
+    if (!model) {
+        return;
+    }
+    const BEMSurface& scalp = model->surfaces[0];
+    int skin = 0;
+    for (int k = 0; k < scalp.np; ++k) {
+        const Eigen::Vector3d r = scalp.rr.row(k).cast<double>().transpose();
+        const Eigen::Vector3d n = scalp.nn.row(k).cast<double>().transpose();
+        const std::optional<std::uint8_t> inside = planes.grey_at(r - 0.004 * n);
+        const std::optional<std::uint8_t> outside = planes.grey_at(r + 0.004 * n);
+        skin += inside && outside && *inside > *outside + 10 ? 1 : 0;
+    }
+    std::printf("BEM scalp on the T1: %d of %d vertices brighter inside than outside\n", skin, scalp.np);
+    CHECK(skin > scalp.np * 85 / 100);
+}
+
+/** The Anatomy step's commands as jobs on the sample subject, and the FreeSurfer steps with a stand-in FreeSurfer. */
+void test_anatomy(const std::filesystem::path& dir)
+{
+    viz::Application application(analyze_application_description(), dir / "anatomy-settings");
+    AnalyzeSession session;
+    const AnalyzeCommands commands(application, session, data("MNE-sample-data"));
+    CHECK(commands.errors().empty());
+    set_environment("FREESURFER_HOME", "");
+    CHECK(analyze_spacing_file_name("oct6") == "oct-6" && analyze_spacing_file_name("ico4") == "ico-4" && analyze_spacing_file_name("all") == "all");
+    const AnalyzeFreeSurfer none = analyze_freesurfer();
+    CHECK(none.home.empty() && !none.has("recon-all") && none.explanation().contains("FREESURFER_HOME"));
+    CHECK(!none.to_json()["available"].to_bool(true));
+
+    // Nothing without a subject; the step is one of A2's that works
+    CHECK(application.run("analyze.anatomy.source_space").error().code == "not_found");
+    CHECK(application.run("analyze.anatomy.bem_model").error().code == "not_found");
+    CHECK(application.run("analyze.anatomy.bem_solution").error().code == "not_found");
+    CHECK(application.run("analyze.anatomy.head").error().code == "not_found");
+    CHECK(application.run("analyze.anatomy.watershed").error().code == "not_found");
+    CHECK(application.run("analyze.anatomy.recon_all", JSONObject{{"subject", "x"}, {"t1", "x.nii"}}).error().code == "unavailable");
+    const auto anatomyStep = std::ranges::find(analyze_steps(), std::string("anatomy"), &AnalyzeStep::id);
+    CHECK(anatomyStep != analyze_steps().end() && anatomyStep->available && anatomyStep->package == "A2");
+    CHECK(application.registry().find("analyze.anatomy.source_space")->kind == CommandKind::Job);
+
+    const std::filesystem::path subjects = data("MNE-sample-data/subjects");
+    CHECK(application.run("analyze.subject.open", JSONObject{{"subjects_dir", utf8_from_path(subjects)}, {"subject", "sample"}}).has_value());
+    const CommandOutcome status = application.run("analyze.anatomy.status");
+    CHECK(status && (*status)["inputs"]["surf/lh.sphere"].to_bool() && (*status)["source_space"].is_null() && !(*status)["freesurfer"]["available"].to_bool(true));
+
+    // The source space: written, opened and shown on the white matter surface of the Anatomy step
+    const viz::JobStatus src = run_job(application, "analyze.anatomy.source_space", JSONObject{{"spacing", "ico3"}, {"file", utf8_from_path(dir / "sample-ico-3-src.fif")}});
+    CHECK(src.state == viz::JobState::Done && src.result["hemispheres"].to_array(JSONArray()).size() == 2);
+    CHECK(src.result["hemispheres"].to_array(JSONArray()).at(0)["sources"].to_integer() == 642);
+    const AnalyzeSession::File* srcFile = session.latest(AnalyzeFileKind::SourceSpace);
+    CHECK(srcFile != nullptr && srcFile->id == src.result["id"].to_std_string() && session.selected_file() == srcFile->id);
+    CHECK(session.step() == "anatomy" && session.view().surface == "white" && session.view().layers.at("source_space"));
+    CHECK(application.run("analyze.anatomy.source_space", JSONObject{{"spacing", "ico3"}, {"file", utf8_from_path(dir / "sample-ico-3-src.fif")}}).error().code == "exists");
+    CHECK(run_job(application, "analyze.anatomy.source_space", JSONObject{{"spacing", "ico3"}, {"file", utf8_from_path(dir / "sample-ico-3-src.fif")}, {"overwrite", true}}).state ==
+          viz::JobState::Done);
+
+    // The single-layer model of ico grade 3 and its solution, and the dense head surface
+    const viz::JobStatus model = run_job(application, "analyze.anatomy.bem_model", JSONObject{{"model", "single-layer"}, {"ico", 3}, {"file", utf8_from_path(dir / "sample-1280-bem.fif")}});
+    CHECK(model.state == viz::JobState::Done && model.result["surfaces"].to_array(JSONArray()).size() == 1);
+    CHECK(model.result["surfaces"].to_array(JSONArray()).at(0)["triangles"].to_integer() == 1280);
+    CHECK(application.run("analyze.anatomy.bem_model", JSONObject{{"conductivity", JSONArray{0.3, 0.006}}, {"file", utf8_from_path(dir / "two.fif")}}).error().code ==
+          "invalid_params");
+    const viz::JobStatus solved = run_job(application, "analyze.anatomy.bem_solution", JSONObject{});
+    CHECK(solved.state == viz::JobState::Done && solved.result["unknowns"].to_integer() == 642);
+    CHECK(std::filesystem::exists(dir / "sample-1280-bem-sol.fif") && session.latest(AnalyzeFileKind::BemSolution) != nullptr);
+    CHECK(application.run("analyze.anatomy.bem_solution", JSONObject{{"model", utf8_from_path(dir / "none-bem.fif")}}).error().code == "not_found");
+    const viz::JobStatus head = run_job(application, "analyze.anatomy.head", JSONObject{{"file", utf8_from_path(dir / "sample-head-dense.fif")}});
+    CHECK(head.state == viz::JobState::Done && head.result["vertices"].to_integer() == 267122 && !head.result["mkheadsurf"].to_bool(true));
+    const CommandOutcome after = application.run("analyze.anatomy.status");
+    CHECK(after && !(*after)["source_space"].is_null() && !(*after)["bem_model"].is_null() && !(*after)["bem_solution"].is_null() && !(*after)["head"].is_null());
+    CHECK(application.run("analyze.anatomy.watershed").error().code == "unavailable");
+
+#ifndef _WIN32
+    // A stand-in FreeSurfer: its programs make what the real ones make from the sample's surfaces
+    const std::filesystem::path home = dir / "freesurfer";
+    std::filesystem::create_directories(home / "bin");
+    const std::string sample = utf8_from_path(subjects / "sample");
+    const auto script = [&home](const std::string& name, const std::string& body) {
+        std::ofstream out(home / "bin" / name);
+        out << "#!/bin/sh\n"
+            << body;
+        out.close();
+        std::filesystem::permissions(home / "bin" / name, std::filesystem::perms::owner_all);
+    };
+    // mri_watershed [-h n] [-atlas] -useSRAS -surf <prefix> T1.mgz ws.mgz
+    script("mri_watershed", "while [ \"$1\" != \"-surf\" ]; do shift; done\nprefix=\"$2\"\necho \"watershed of $prefix\"\n"
+                            "for s in inner_skull outer_skull outer_skin; do cp \"" +
+               sample + "/bem/$s.surf\" \"${prefix}_${s}_surface\"; done\n"
+                        "cp \"" +
+               sample + "/bem/inner_skull.surf\" \"${prefix}_brain_surface\"\n");
+    script("mkheadsurf", "cp \"" + sample + "/surf/lh.seghead\" \"$SUBJECTS_DIR/$2/surf/lh.seghead\"\n");
+    script("recon-all", "if [ \"$2\" = \"broken\" ]; then echo \"ERROR: no T1\" >&2; exit 3; fi\nmkdir -p \"$SUBJECTS_DIR/$2\"\n"
+                        "echo \"#@# Motion Correction\"\necho \"#@# Surf\"\nln -s \"" +
+               sample + "/surf\" \"$SUBJECTS_DIR/$2/surf\"\nln -s \"" + sample + "/label\" \"$SUBJECTS_DIR/$2/label\"\n");
+    set_environment("FREESURFER_HOME", utf8_from_path(home));
+    const AnalyzeFreeSurfer freesurfer = analyze_freesurfer();
+    CHECK(freesurfer.has("recon-all") && freesurfer.has("mri_watershed") && freesurfer.has("mkheadsurf") && freesurfer.explanation().empty());
+
+    // A subject of its own, its surfaces linked to the sample's but no scalp and no BEM surfaces
+    const std::filesystem::path own = dir / "subjects";
+    std::filesystem::create_directories(own / "fake" / "surf");
+    for (const char* hemi : {"lh", "rh"}) {
+        for (const char* surface : {"pial", "white", "inflated", "sphere"}) {
+            std::filesystem::create_symlink(subjects / "sample" / "surf" / std::format("{}.{}", hemi, surface), own / "fake" / "surf" / std::format("{}.{}", hemi, surface));
+        }
+    }
+    std::filesystem::create_directory_symlink(subjects / "sample" / "mri", own / "fake" / "mri");
+    std::filesystem::create_directory_symlink(subjects / "sample" / "label", own / "fake" / "label");
+    CHECK(application.run("analyze.subject.open", JSONObject{{"subjects_dir", utf8_from_path(own)}, {"subject", "fake"}}).has_value());
+    CHECK(application.run("analyze.anatomy.bem_model").error().code == "exists" || run_job(application, "analyze.anatomy.bem_model", JSONObject{}).state == viz::JobState::Failed);
+
+    const viz::JobStatus watershed = run_job(application, "analyze.anatomy.watershed", JSONObject{{"preflood", 25}, {"atlas", true}});
+    CHECK(watershed.state == viz::JobState::Done && watershed.result["surfaces"].to_array(JSONArray()).size() == 4);
+    CHECK(std::filesystem::exists(own / "fake" / "bem" / "outer_skin.surf") && std::filesystem::exists(own / "fake" / "bem" / "fake-head.fif"));
+    CHECK(application.run("analyze.anatomy.watershed").error().code == "exists");
+    // With the watershed's surfaces the model of the subject is made
+    CHECK(run_job(application, "analyze.anatomy.bem_model", JSONObject{}).state == viz::JobState::Done);
+    CHECK(std::filesystem::exists(own / "fake" / "bem" / "fake-5120-5120-5120-bem.fif"));
+    // mkheadsurf makes the missing scalp first
+    const viz::JobStatus scalp = run_job(application, "analyze.anatomy.head", JSONObject{});
+    CHECK(scalp.state == viz::JobState::Done && scalp.result["mkheadsurf"].to_bool());
+
+    // recon-all of a new subject opens it; a failing one says why
+    const viz::JobStatus recon = run_job(application, "analyze.anatomy.recon_all",
+                                         JSONObject{{"subject", "bert"}, {"t1", utf8_from_path(subjects / "sample" / "mri" / "T1.mgz")}, {"subjects_dir", utf8_from_path(own)}});
+    CHECK(recon.state == viz::JobState::Done && recon.result["stages"].to_integer() == 2 && session.subject().name == "bert");
+    CHECK(application.run("analyze.anatomy.recon_all", JSONObject{{"subject", "bert"}, {"t1", utf8_from_path(subjects / "sample" / "mri" / "T1.mgz")}}).error().code == "exists");
+    CHECK(application.run("analyze.anatomy.recon_all", JSONObject{{"subject", "x"}, {"t1", utf8_from_path(dir / "none.nii")}}).error().code == "not_found");
+    const viz::JobStatus broken = run_job(application, "analyze.anatomy.recon_all",
+                                          JSONObject{{"subject", "broken"}, {"t1", utf8_from_path(subjects / "sample" / "mri" / "T1.mgz")}, {"subjects_dir", utf8_from_path(own)}});
+    CHECK(broken.state == viz::JobState::Failed && broken.error_message.contains("exit code 3"));
+    set_environment("FREESURFER_HOME", "");
+#endif
+}
+
+//=============================================================================================================
+
 /** The session and its commands on the sample data: dSPM of the auditory response against MNE-Python, undo and redo. */
 void test_sample(const std::filesystem::path& dir)
 {
@@ -566,7 +777,8 @@ void test_sample(const std::filesystem::path& dir)
     CHECK(state && (*state)["surface"].to_std_string() == "pial" && (*state)["thresholds_in_effect"].to_array(JSONArray()).size() == 3);
 
     // Steps: each one says whether it works in this version
-    CHECK(application.run("analyze.step", JSONObject{{"step", "anatomy"}}) && !(*application.run("analyze.step", JSONObject{{"step", "anatomy"}}))["available"].to_bool(true));
+    CHECK(application.run("analyze.step", JSONObject{{"step", "anatomy"}}) && (*application.run("analyze.step", JSONObject{{"step", "anatomy"}}))["available"].to_bool(false));
+    CHECK(application.run("analyze.step", JSONObject{{"step", "forward"}}) && !(*application.run("analyze.step", JSONObject{{"step", "forward"}}))["available"].to_bool(true));
     CHECK(application.run("analyze.step", JSONObject{{"step", "nowhere"}}).error().code == "invalid_params");
     CHECK(analyze_steps().size() == 7 && analyze_steps().front().id == "data" && analyze_steps().back().id == "results");
 
@@ -643,6 +855,8 @@ int main()
     test_mri_planes();
     test_estimate_files();
     test_sample(dir.path());
+    test_bem_on_mri();
+    test_anatomy(dir.path());
     if (g_failures > 0) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);
         return 1;

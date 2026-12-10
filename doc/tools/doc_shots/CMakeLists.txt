@@ -30,6 +30,12 @@ if(WIN32)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
 endif()
 
+# Elsewhere the tool stays in its build subtree; resource_path() looks for the resources beside the folder of the
+# executable, so a link there finds them (icos.fif of the BEM setup, the helmet surfaces)
+if(NOT WIN32 AND NOT EXISTS ${CMAKE_CURRENT_BINARY_DIR}/../resources)
+    file(CREATE_LINK ${CMAKE_SOURCE_DIR}/resources ${CMAKE_CURRENT_BINARY_DIR}/../resources SYMBOLIC)
+endif()
+
 # Eigen3 must be found explicitly — the src/-level find_package result
 # does not propagate into this subdirectory tree.
 find_package(Eigen3 REQUIRED)

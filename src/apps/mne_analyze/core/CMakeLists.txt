@@ -8,6 +8,7 @@ cmake_minimum_required(VERSION 3.14)
 project(mne_analyze_core LANGUAGES CXX)
 
 set(SOURCES
+    analyze_anatomy.cpp
     analyze_commands.cpp
     analyze_file_content.cpp
     analyze_file_kind.cpp
@@ -17,6 +18,7 @@ set(SOURCES
 )
 
 set(HEADERS
+    analyze_anatomy.h
     analyze_commands.h
     analyze_file_content.h
     analyze_file_kind.h

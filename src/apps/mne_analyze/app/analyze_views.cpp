@@ -173,7 +173,77 @@ void AnalyzeMriFigure::refresh()
             m_images.at(i) = std::move(image);
         }
     }
+    cut_overlays();
     changed();
+}
+
+//=============================================================================================================
+
+void AnalyzeMriFigure::cut_overlays()
+{
+    m_contours.clear();
+    for (auto& plane : m_sources) {
+        plane.clear();
+    }
+    if (!m_planes || !m_planes->valid()) {
+        return;
+    }
+    const AnalyzeViewState& view = m_session.view();
+    const auto shown = [&view](const char* layer) {
+        const auto found = view.layers.find(layer);
+        return found != view.layers.end() && found->second;
+    };
+    const Eigen::Vector3d point(view.crosshair[0], view.crosshair[1], view.crosshair[2]);
+    if (shown("bem")) {
+        // The newest surface of each kind of every BEM file opened; they lie in MRI surface RAS as the planes do
+        std::vector<int> done;
+        for (auto file = m_session.files().rbegin(); file != m_session.files().rend(); ++file) {
+            const AnalyzeFileContent& content = *file->content;
+            if ((content.kind != AnalyzeFileKind::Bem && content.kind != AnalyzeFileKind::BemSolution) || !content.bem) {
+                continue;
+            }
+            for (const BEMSurface& surface : *content.bem) {
+                if (surface.coord_frame != FIFFV_COORD_MRI || std::ranges::find(done, surface.id) != done.end()) {
+                    continue;
+                }
+                done.push_back(surface.id);
+                Contour contour;
+                contour.name = surface.id == FIFFV_BEM_SURF_ID_HEAD ? "scalp" : (surface.id == FIFFV_BEM_SURF_ID_SKULL ? "outer skull" : "inner skull");
+                contour.color = surface.id == FIFFV_BEM_SURF_ID_HEAD ? Color{232, 111, 184} : (surface.id == FIFFV_BEM_SURF_ID_SKULL ? Color{130, 225, 150} : Color{92, 200, 255});
+                for (std::size_t i = 0; i < kPlanes.size(); ++i) {
+                    contour.segments.at(i) = analyze_plane_contour(*m_planes, kPlanes.at(i), point, surface.rr, surface.itris);
+                }
+                m_contours.push_back(std::move(contour));
+            }
+        }
+        // Outermost first, so the inner surfaces are drawn over it
+        std::ranges::sort(m_contours, [](const Contour& a, const Contour& b) {
+            const auto rank = [](const std::string& name) {
+                return name == "scalp" ? 0 : (name == "outer skull" ? 1 : 2);
+            };
+            return rank(a.name) < rank(b.name);
+        });
+    }
+    if (shown("source_space")) {
+        if (const AnalyzeSession::File* spaces = m_session.latest(AnalyzeFileKind::SourceSpace); spaces != nullptr && spaces->content->source_spaces) {
+            const SourceSpaces& src = *spaces->content->source_spaces;
+            for (std::int32_t h = 0; h < src.size(); ++h) {
+                const SourceSpaceHemisphere* hemi = src.hemisphereAt(h);
+                if (hemi == nullptr || hemi->coord_frame != FIFFV_COORD_MRI) {
+                    continue;
+                }
+                for (const VertexIndex vertex : hemi->vertno) {
+                    const Eigen::Vector3d r = hemi->rr.row(vertex.value()).cast<double>().transpose();
+                    for (std::size_t i = 0; i < kPlanes.size(); ++i) {
+                        const int axis = kPlanes.at(i) == AnalyzeMriPlanes::Plane::Axial ? 2 : (kPlanes.at(i) == AnalyzeMriPlanes::Plane::Coronal ? 1 : 0);
+                        if (std::abs(r[axis] - point[axis]) <= 0.0015) {
+                            m_sources.at(i).push_back(m_planes->image_position(kPlanes.at(i), r));
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 //=============================================================================================================
@@ -200,7 +270,9 @@ std::array<Rect, 3> AnalyzeMriFigure::layout() const
 {
     // Three squares in a row when the tile is wide, else two by two with the readout of the crosshair
     constexpr double kGap = 8.0;
-    constexpr double kFooter = 26.0;
+    // The footer holds the readout, and the legend of the BEM and the sources below it
+    const bool legend = !m_contours.empty() || !m_sources[0].empty() || !m_sources[1].empty() || !m_sources[2].empty();
+    const double kFooter = legend ? 46.0 : 26.0;
     const double width = m_width - 2.0 * kGap;
     const double height = m_height - kFooter - 2.0 * kGap;
     const double row = std::min((width - 2.0 * kGap) / 3.0, height);
@@ -252,6 +324,22 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
         canvas.clip_rect(r.adjusted(1.0, 1.0, -1.0, -1.0));
         if (m_images.at(i)) {
             canvas.draw_image(r, m_images.at(i), true);
+        }
+        // The BEM surfaces where they cut the plane, and the sources near it
+        for (const Contour& contour : m_contours) {
+            canvas.set_pen(Pen{with_alpha(contour.color, 235), 1.4});
+            for (const AnalyzeContourSegment& segment : contour.segments.at(i)) {
+                canvas.draw_line(Point{r.x + segment.from.x() * r.width, r.y + segment.from.y() * r.height},
+                                 Point{r.x + segment.to.x() * r.width, r.y + segment.to.y() * r.height});
+            }
+        }
+        if (!m_sources.at(i).empty()) {
+            canvas.set_pen(Pen());
+            canvas.set_brush(Brush::solid(Color{255, 214, 92, 235}));
+            for (const Eigen::Vector2d& source : m_sources.at(i)) {
+                canvas.draw_ellipse(Point{r.x + source.x() * r.width, r.y + source.y() * r.height}, 1.7, 1.7);
+            }
+            canvas.set_brush(Brush());
         }
         const Eigen::Vector2d uv = m_planes->image_position(kPlanes.at(i), point);
         const double x = r.x + uv.x() * r.width;
@@ -312,8 +400,29 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
         canvas.set_pen(m_theme.text);
         canvas.draw_text(Rect{card.x + 14.0, card.y + 10.0, card.width - 28.0, 20.0}, Align::Left | Align::VCenter, "Crosshair");
         double y = card.y + 38.0;
+        double reserved = 0.0;
+        if (!m_contours.empty() || !m_sources[0].empty() || !m_sources[1].empty() || !m_sources[2].empty()) {
+            // As many rows as the legend below needs in the card's width
+            const Font legendFont = m_theme.font(m_theme.caption_font_size);
+            int lines = 1;
+            double used = 0.0;
+            std::vector<std::string> names;
+            for (const Contour& contour : m_contours) {
+                names.push_back(contour.name);
+            }
+            names.emplace_back("sources");
+            for (const std::string& name : names) {
+                const double w = 32.0 + metrics.advance(legendFont, name);
+                if (used + w > card.width - 28.0 && used > 0.0) {
+                    ++lines;
+                    used = 0.0;
+                }
+                used += w;
+            }
+            reserved = 12.0 + 16.0 * lines;
+        }
         for (const auto& [label, value] : rows) {
-            if (y + 34.0 > card.bottom()) {
+            if (y + 34.0 > card.bottom() - reserved) {
                 break;
             }
             canvas.set_font(m_theme.font(m_theme.caption_font_size));
@@ -342,7 +451,54 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
         }
         canvas.set_font(caption);
         canvas.set_pen(m_theme.muted_text);
-        canvas.draw_text(Rect{8.0, m_height - 26.0, m_width - 16.0, 22.0}, Align::HCenter | Align::VCenter, text);
+        const bool legend = !m_contours.empty() || !m_sources[0].empty() || !m_sources[1].empty() || !m_sources[2].empty();
+        canvas.draw_text(Rect{8.0, m_height - (legend ? 46.0 : 26.0), m_width - 16.0, 22.0}, Align::HCenter | Align::VCenter, text);
+    }
+    // What the lines and dots are: in the free square under the readout, else in the footer under it
+    if (!m_contours.empty() || !m_sources[0].empty() || !m_sources[1].empty() || !m_sources[2].empty()) {
+        const Font legendFont = m_theme.font(m_theme.caption_font_size);
+        std::vector<std::pair<std::string, Color>> entries;
+        for (const Contour& contour : m_contours) {
+            entries.emplace_back(contour.name, contour.color);
+        }
+        if (!m_sources[0].empty() || !m_sources[1].empty() || !m_sources[2].empty()) {
+            entries.emplace_back("sources", Color{255, 214, 92});
+        }
+        // Entries in rows that fit: under the readout in the free square, else centred in the footer
+        const bool grid = m_rects[2].y > m_rects[1].y + 1.0;
+        const double left = grid ? m_rects[1].x + 14.0 : 8.0;
+        const double room = grid ? m_rects[1].width - 28.0 : m_width - 16.0;
+        std::vector<std::vector<std::pair<std::string, Color>>> lines(1);
+        std::vector<double> widths(1, 0.0);
+        for (const auto& entry : entries) {
+            const double w = 18.0 + metrics.advance(legendFont, entry.first) + 14.0;
+            if (widths.back() + w > room && !lines.back().empty()) {
+                lines.emplace_back();
+                widths.push_back(0.0);
+            }
+            lines.back().push_back(entry);
+            widths.back() += w;
+        }
+        canvas.set_font(legendFont);
+        for (std::size_t line = 0; line < lines.size(); ++line) {
+            const double y = grid ? m_rects[2].bottom() - 14.0 - 16.0 * static_cast<double>(lines.size() - 1 - line) : m_height - 14.0;
+            double x = grid ? left : left + (room - widths[line]) / 2.0;
+            for (const auto& [name, color] : lines[line]) {
+                if (name == "sources") {
+                    canvas.set_pen(Pen());
+                    canvas.set_brush(Brush::solid(color));
+                    canvas.draw_ellipse(Point{x + 6.0, y}, 2.6, 2.6);
+                    canvas.set_brush(Brush());
+                } else {
+                    canvas.set_pen(Pen{color, 2.4});
+                    canvas.draw_line(Point{x, y}, Point{x + 12.0, y});
+                }
+                canvas.set_pen(m_theme.muted_text);
+                const double w = metrics.advance(legendFont, name);
+                canvas.draw_text(Rect{x + 18.0, y - 8.0, w + 4.0, 16.0}, Align::Left | Align::VCenter, name);
+                x += 18.0 + w + 14.0;
+            }
+        }
     }
     static_cast<void>(font);
 }

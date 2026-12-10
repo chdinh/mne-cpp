@@ -4,7 +4,8 @@
 
 # Qt-free: mne_analyze in Qt, SDL and headless for a few frames, and --headless --control driven over the control channel as an agent would drive it - the sample
 # data opened, the dSPM of the auditory response with the MEG and with the MEG and EEG inverse operator against
-# MNE-Python (test_analyze_core/data/analyze_oracle.json), undo, ui.inspect and ui.screenshot, app.quit
+# MNE-Python (test_analyze_core/data/analyze_oracle.json), undo, ui.inspect and ui.screenshot, the Anatomy step's source space,
+# BEM model and solution and head surface as jobs against MNE-Python (test_fwd_anatomy_setup/data/anatomy_oracle.json), app.quit
 cmake_minimum_required(VERSION 3.14)
 project(test_analyze_headless LANGUAGES CXX)
 
@@ -28,15 +29,19 @@ mne_add_test(${PROJECT_NAME}
         MNE-sample-data/MEG/sample/sample_audvis-meg-eeg-oct-6-meg-eeg-inv.fif
         MNE-sample-data/MEG/sample/sample_audvis_raw-trans.fif
         MNE-sample-data/subjects/sample/surf/lh.inflated
+        MNE-sample-data/subjects/sample/surf/lh.sphere
+        MNE-sample-data/subjects/sample/surf/lh.seghead
+        MNE-sample-data/subjects/sample/bem/outer_skin.surf
         MNE-sample-data/subjects/sample/mri/T1.mgz)
 if(MNE_TEST_SKIPPED)
     return()
 endif()
 
 add_executable(${PROJECT_NAME} test_analyze_headless.cpp)
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_engine mne_base)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_engine mne_fwd mne_base Eigen3::Eigen)
 target_compile_definitions(${PROJECT_NAME} PRIVATE MNE_ANALYZE_EXECUTABLE="$<TARGET_FILE:mne_analyze>"
-                                                   ORACLE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../test_analyze_core/data/analyze_oracle.json")
+                                                   ORACLE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../test_analyze_core/data/analyze_oracle.json"
+                                                   ANATOMY_ORACLE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../test_fwd_anatomy_setup/data/anatomy_oracle.json")
 # The test starts the application headless
 add_dependencies(${PROJECT_NAME} mne_analyze)
 

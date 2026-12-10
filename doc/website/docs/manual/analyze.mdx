@@ -11,11 +11,12 @@ surfaces, parcellations, labels and volumes, source estimates, dipoles and intra
 ![MNE Analyze with the dSPM of the left auditory response of the MNE sample data](/img/manual/auto/mne-analyze/results.png)
 
 :::info MNE Analyze 3.0 grows package by package
-MNE Analyze 3.0 is a new application (decision D55). This version works in the **Data** and **Results** steps: it
-opens subjects, measurements, results and projects, inspects them, computes and shows source estimates with MNE,
-dSPM, sLORETA and eLORETA, and picks on the cortex and in the MRI. The steps **Anatomy**, **Alignment**,
-**Forward**, **Covariance** and **Inverse** say what they will do; they arrive with the next packages of the
-makeover, together with dipole fitting, labels, morphing and movies. It replaces the 2.x MNE Analyze and MNE Inspect;
+MNE Analyze 3.0 is a new application (decision D55). This version works in the **Data**, **Anatomy** and **Results**
+steps: it opens subjects, measurements, results and projects, inspects them, sets up the source space, the BEM model
+and solution and the head surface of a subject, computes and shows source estimates with MNE, dSPM, sLORETA and
+eLORETA, and picks on the cortex and in the MRI. The steps **Alignment**, **Forward**, **Covariance** and **Inverse**
+say what they will do; they arrive with the next packages of the makeover, together with dipole fitting, labels,
+morphing and movies. It replaces the 2.x MNE Analyze and MNE Inspect;
 see [Migrating from 2.x](mne-analyze-migration.mdx).
 :::
 
@@ -53,14 +54,12 @@ The window is the window of MNE Scan in the colours of the MNE Analyze icon, lig
 | **Rail** (left) | **Files** lists the opened files (a click shows one in the file inspector), **Cookbook** the steps with their MNE-Python functions, **Help** the version. |
 | **Tiles** (centre) | The views below; each tile can be split, tabbed, maximised and detached. |
 | **Inspector** (right) | The metadata and coordinate frames of the file shown, the source estimate and its peak, the last pick, the view controls and where objects are placed. |
-| **Status bar** | The subject, the files, the head to MRI transform in use and the theme. |
+| **Status bar** | The subject, the files, the head to MRI transform in use, the job running with its progress, and the theme. |
 | **Command palette** | `Ctrl+K` (`⌘K`): every command of the window by name. |
 
 ![The steps of the cookbook in the side panel](/img/manual/auto/mne-analyze/cookbook.png)
 
-A step of a later package says what it will do, its functions in MNE-Python and what to do until then:
-
-![The Anatomy step](/img/manual/auto/mne-analyze/step-anatomy.png)
+A step of a later package says what it will do, its functions in MNE-Python and what to do until then.
 
 **Analyze Dark** (`--dark`, the theme field of the status bar or `view.theme`) suits dim rooms:
 
@@ -92,6 +91,50 @@ MRI are in MRI coordinates (surface RAS). MNE Analyze draws everything in MRI co
 coordinates there with the head to MRI transform of a `-trans.fif` file, or with that of an inverse operator or
 forward solution when no transform file is open. Without a transform they stay out of the scene, and the inspector's
 **Coordinate frames** section says which. On the inflated surface, which has no place in the head, they are hidden.
+
+## Anatomy
+
+The **Anatomy** step makes what the forward solution needs of the subject's anatomy, as the cookbook's sections
+*Setting up the source space*, *Creating the BEM model meshes*, *Setting up the head surface triangulation files*
+and *Setting up the boundary-element model* do. Its side panel says what the subject has (the cortical surfaces and
+spheres of recon-all, the BEM surfaces of the watershed or FLASH segmentation, the scalp of mkheadsurf), and offers
+each step with its options, generated from the step's command:
+
+| Step | Command | As in MNE-Python | Writes (in the subject's `bem` folder unless a file is given) |
+|---|---|---|---|
+| Source space | `analyze.anatomy.source_space` | `mne.setup_source_space(spacing, add_dist="patch")` | `<subject>-oct-6-src.fif` |
+| BEM model | `analyze.anatomy.bem_model` | `mne.make_bem_model(ico=4, conductivity=(0.3, 0.006, 0.3))` | `<subject>-5120-5120-5120-bem.fif` |
+| BEM solution | `analyze.anatomy.bem_solution` | `mne.make_bem_solution` (linear collocation, isolated skull approach) | `<model>-bem-sol.fif` |
+| Head surface | `analyze.anatomy.head` | `mne make_scalp_surfaces` (the dense surface) | `<subject>-head-dense.fif` |
+| BEM surfaces | `analyze.anatomy.watershed` | `mne.bem.make_watershed_bem` (FreeSurfer's `mri_watershed`) | `bem/watershed`, `bem/*.surf`, `<subject>-head.fif` |
+| Cortex | `analyze.anatomy.recon_all` | FreeSurfer's `recon-all -all` | a new subject of `SUBJECTS_DIR` |
+
+Each runs as a **job**: the window stays responsive, the status bar and the panel show its progress, **Cancel**
+(`app.cancel`) stops it, and its file opens when it is done. A file that exists is replaced only with **overwrite**.
+The FreeSurfer steps run FreeSurfer's programs and need it installed: start MNE Analyze from a shell in which
+`$FREESURFER_HOME/SetUpFreeSurfer.sh` was sourced. Without it the panel says so and the steps are off; the MNE sample
+subject has every surface they make.
+
+![The Anatomy step with the oct-6 source space and the three-layer BEM of the MNE sample subject](/img/manual/auto/mne-analyze/step-anatomy.png)
+
+The sources appear on the white matter surface they lie on, and the BEM surfaces as glass around the brain:
+
+![The sources of the oct-6 source space on the white matter surface](/img/manual/auto/mne-analyze/anatomy-source-space.png)
+
+![The three-layer BEM: scalp, outer skull and inner skull around the white matter surface](/img/manual/auto/mne-analyze/anatomy-bem-brain.png)
+
+The MRI shows where the BEM surfaces cut its planes and the sources within 1.5 mm of each plane; surfaces and MRI share
+MRI surface RAS, so the scalp lies on the skin, the outer skull on the outer table and the inner skull on the inner
+table of the skull:
+
+![The BEM surfaces and the sources on the MRI planes](/img/manual/auto/mne-analyze/anatomy-bem-mri.png)
+
+For the MNE sample subject, MNE Analyze and MNE-Python 1.11 agree exactly: the oct-6 and ico-4 source spaces have the
+same 4098 and 2562 sources per hemisphere, the same triangulation, nearest sources and patches; the one- and three-layer
+ico-4 BEM models have the same surfaces, and their solutions agree to 3·10⁻⁸ (entries up to 1.2). The tests
+`test_fwd_anatomy_setup` and `test_analyze_headless` check this on every run.
+
+![The Anatomy step in Analyze Dark](/img/manual/auto/mne-analyze/anatomy-dark.png)
 
 ## Results
 
@@ -130,6 +173,10 @@ headless.
 | `analyze.subject.open`, `analyze.sample.open` | Opens a FreeSurfer subject; the MNE sample data with the dSPM of the auditory response |
 | `analyze.project.write` | Writes an MNA project of the opened files (`.mna` references them, `.mnx` embeds them) |
 | `analyze.step` | Goes to a step of the cookbook |
+| `analyze.anatomy.source_space`, `.bem_model`, `.bem_solution`, `.head` | Sets up the source space, the BEM model and its solution, the head surface (jobs) |
+| `analyze.anatomy.watershed`, `.recon_all` | Runs FreeSurfer's `mri_watershed` and `recon-all` (jobs) |
+| `analyze.anatomy.status` | What the subject has for the Anatomy step and what is open |
+| `app.jobs`, `app.job`, `app.cancel` | The jobs and their progress; waits for one (`wait_s`); cancels one |
 | `analyze.results.apply_inverse`, `analyze.results.peak` | Computes a source estimate; where it is largest |
 | `analyze.pick` | Picks a vertex: label, position in the MRI, value |
 | `analyze.view.*` | Surface, hemisphere, direction, time, thresholds, colour map, layers, condition, crosshair (undoable) |

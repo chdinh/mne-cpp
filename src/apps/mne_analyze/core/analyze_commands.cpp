@@ -166,6 +166,7 @@ AnalyzeCommands::AnalyzeCommands(viz::Application& application, AnalyzeSession& 
 {
     register_file_commands();
     register_workflow_commands();
+    register_anatomy_commands();
     register_view_commands();
     m_application.set_session_handlers([this](viz::ApplicationSession& document) { document.set_section("analyze", m_session.to_json()); },
                                        [this](viz::ApplicationSession& document) {
@@ -413,7 +414,7 @@ void AnalyzeCommands::register_workflow_commands()
         .id = "analyze.step",
         .label = "Go to step",
         .group = "Workflow",
-        .description = "Goes to a step of the cookbook: Data, Anatomy, Alignment, Forward, Covariance, Inverse or Results. Data and Results work in this "
+        .description = "Goes to a step of the cookbook: Data, Anatomy, Alignment, Forward, Covariance, Inverse or Results. Data, Anatomy and Results work in this "
                        "version; the others say what they will do.",
         .kind = CommandKind::Command,
         .params = object_schema(JSONObject{{"step", enum_schema(step_ids(), "The step.")}}, {"step"}),

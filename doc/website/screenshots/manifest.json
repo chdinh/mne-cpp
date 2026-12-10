@@ -156,7 +156,76 @@
                 "actions": [
                     {"run": "analyze.sample.open"},
                     {"wait_for": "estimate"},
-                    {"chrome": "step.anatomy"}
+                    {"run": "analyze.anatomy.source_space", "params": {"file": "{tmp}/sample-oct-6-src.fif"}},
+                    {"wait_for": "jobs"},
+                    {"run": "analyze.anatomy.bem_model", "params": {"file": "{tmp}/sample-5120-5120-5120-bem.fif"}},
+                    {"wait_for": "jobs"},
+                    {"run": "analyze.view.crosshair", "params": {"x": -42.7, "y": -20.7, "z": 29.9}}
+                ]
+            }
+        },
+        {
+            "id": "mne-analyze/anatomy-dark",
+            "kind": "mne_analyze_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "dark": true,
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.anatomy.source_space", "params": {"file": "{tmp}/sample-oct-6-src.fif"}},
+                    {"wait_for": "jobs"},
+                    {"run": "analyze.anatomy.bem_model", "params": {"file": "{tmp}/sample-5120-5120-5120-bem.fif"}},
+                    {"wait_for": "jobs"},
+                    {"run": "analyze.view.crosshair", "params": {"x": -42.7, "y": -20.7, "z": 29.9}}
+                ]
+            }
+        },
+        {
+            "id": "mne-analyze/anatomy-source-space",
+            "kind": "mne_analyze_window",
+            "size": [900, 700],
+            "requires_sample_data": true,
+            "setup": {
+                "tile": "brain",
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.anatomy.source_space", "params": {"file": "{tmp}/sample-oct-6-src.fif"}},
+                    {"wait_for": "jobs"}
+                ]
+            }
+        },
+        {
+            "id": "mne-analyze/anatomy-bem-mri",
+            "kind": "mne_analyze_window",
+            "size": [900, 360],
+            "requires_sample_data": true,
+            "setup": {
+                "tile": "mri",
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.anatomy.source_space", "params": {"file": "{tmp}/sample-oct-6-src.fif"}},
+                    {"wait_for": "jobs"},
+                    {"run": "analyze.anatomy.bem_model", "params": {"file": "{tmp}/sample-5120-5120-5120-bem.fif"}},
+                    {"wait_for": "jobs"}
+                ]
+            }
+        },
+        {
+            "id": "mne-analyze/anatomy-bem-brain",
+            "kind": "mne_analyze_window",
+            "size": [900, 700],
+            "requires_sample_data": true,
+            "setup": {
+                "tile": "brain",
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.anatomy.bem_model", "params": {"file": "{tmp}/sample-5120-5120-5120-bem.fif"}},
+                    {"wait_for": "jobs"}
                 ]
             }
         },

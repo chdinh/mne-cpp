@@ -29,6 +29,14 @@ as the brand mark of the top bar, resampled by area to twice the mark's side so 
 | `resolve_analyze_project_files()`, `build_analyze_export_project()` | MNA projects: the files a project holds or names, and the project written from the opened files. |
 | `AnalyzeMriPlanes` | The axial, coronal and sagittal planes of an MRI volume in surface RAS. |
 | `AnalyzeCommands` | Registers the `analyze.*` commands on the `Application` and the session's place in the session document. |
+| `AnalyzeFreeSurfer`, `analyze_freesurfer()` | The FreeSurfer of `$FREESURFER_HOME` (`recon-all`, `mri_watershed`, `mkheadsurf`) and why a FreeSurfer step cannot run. |
+| `analyze_plane_contour()` | Where a BEM surface cuts a plane of the MRI, in the plane's image. |
+
+The Anatomy step (`analyze_anatomy.cpp`) registers its commands as jobs (`Application::add_job_command()`): the
+command plans on the application's thread (checks the subject and the output file), the work runs on a thread of its
+own on the libraries - `setup_source_space()`, `make_bem_model()`, `make_bem_solution()`, `make_head_surface()` of
+`mne_fwd`, FreeSurfer's programs through `run_process()` - reporting progress through `JobContext::reporter()`, and the
+result's file is opened on the application's thread again, so the file inspector, the brain and the MRI show it.
 
 ## Window
 
@@ -43,19 +51,22 @@ session and places head coordinates only with a head to MRI transform), `Analyze
 1. Register a `CommandEntry` in `AnalyzeCommands` with an `analyze.*` id, a label, a menu path, a JSON schema of its
    parameters and result, and its effects; a command that changes the view is registered with `add_view()` and is
    undoable.
-2. Implement it on `AnalyzeSession`, which notifies the window.
+2. Implement it on `AnalyzeSession`, which notifies the window. A command that takes long is a job
+   (`add_job()`): it returns `{"job": id}` at once, `app.job` reports its progress and result.
 3. Test it in `test_analyze_core` (Qt-free, against MNE-Python where it computes) and, if the window shows it, in
    `test_analyze_window`.
 
 The inspector's controls are generated from the parameter schemas (`CommandModel::argument_controls()`), so a new
-`analyze.view.*` command needs no form code.
+`analyze.view.*` command needs no form code. So are the controls of the Anatomy panel, one group per
+`analyze.anatomy.*` command with a button that runs it.
 
 ## Tests
 
 | Test | Checks |
 |---|---|
-| `test_analyze_core` | File kinds and reports of a file of every kind against MNE-Python (`data/file_oracle.json`), projects, MRI planes, the session and the commands with undo and redo, the dSPM of the sample data against `mne.minimum_norm.apply_inverse` (`data/analyze_oracle.json`) |
-| `test_analyze_headless` | `mne_analyze --headless --control` over the control channel: the dSPM with the MEG and the MEG and EEG inverse operator against MNE-Python, undo, `ui.inspect`, `ui.screenshot`, `app.quit` |
+| `test_analyze_core` | File kinds and reports of a file of every kind against MNE-Python (`data/file_oracle.json`), projects, MRI planes, the session and the commands with undo and redo, the dSPM of the sample data against `mne.minimum_norm.apply_inverse` (`data/analyze_oracle.json`); the Anatomy jobs, the BEM contours on the MRI (the scalp on the skin of the T1) and the FreeSurfer steps with a stand-in FreeSurfer |
+| `test_analyze_headless` | `mne_analyze --headless --control` over the control channel: the dSPM with the MEG and the MEG and EEG inverse operator against MNE-Python, undo, `ui.inspect`, `ui.screenshot`; the Anatomy step's source space, BEM model and solution and head surface as jobs, their files against MNE-Python (`test_fwd_anatomy_setup/data/anatomy_oracle.json`), cancel; `app.quit` |
+| `test_fwd_anatomy_setup` | `setup_source_space()` (oct6, ico4), `make_bem_model()` and `make_bem_solution()` (ico4, one and three layers), `make_head_surface()` against MNE-Python 1.11 (`data/make_anatomy_oracle.py`) |
 | `test_analyze_window` | The window without a host: welcome screen, sample data, views, steps, rail, inspector, picks, themes and the screenshots of `ui.screenshot` (into `MNE_CPP_FIGURE_DIR` when it is set) |
 | `mne_analyze_registry`, `mne_analyze_headless`, `mne_analyze_qt`, `mne_analyze_sdl` | The executable with `--registry-json`, headless, and in Qt and SDL for a few frames |
 

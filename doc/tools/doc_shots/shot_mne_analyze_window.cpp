@@ -32,6 +32,7 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -144,6 +145,21 @@ bool renderMneAnalyzeWindow(const ShotSpec& spec, const QString& outPath, bool& 
                 if (!pump(frame, [&]() { return window.brain().estimate_shown(); }, std::chrono::seconds(60))) {
                     err = QStringLiteral("the source estimate did not appear on the cortex");
                     ok = false;
+                }
+            } else if (action.value(QStringLiteral("wait_for")).toString() == QLatin1String("jobs")) {
+                // The long commands end, and their results are applied
+                const auto running = [&application]() {
+                    return std::ranges::any_of(application.jobs(), [](const mne::viz::JobStatus& job) { return job.state == mne::viz::JobState::Running; });
+                };
+                if (!pump(frame, [&]() { return !running(); }, std::chrono::seconds(300))) {
+                    err = QStringLiteral("the jobs did not end");
+                    ok = false;
+                }
+                for (const mne::viz::JobStatus& job : application.jobs()) {
+                    if (job.state == mne::viz::JobState::Failed) {
+                        err = QStringLiteral("%1 failed: %2").arg(QString::fromStdString(job.label), QString::fromStdString(job.error_message));
+                        ok = false;
+                    }
                 }
             } else {
                 err = QStringLiteral("unknown action %1").arg(QString::fromUtf8(QJsonDocument(action).toJson(QJsonDocument::Compact)));

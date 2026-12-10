@@ -87,8 +87,10 @@ const std::vector<AnalyzeStep>& mne::analyze_steps()
     static const std::vector<AnalyzeStep> steps = {
         {"data", "Data", "Open a subject, measurements and results, and inspect every file: its structure, metadata and a view of it.", "A1", true,
          "mne.io.read_raw_fif, mne.read_evokeds, mne.read_source_estimate"},
-        {"anatomy", "Anatomy", "Source space and BEM surfaces of the subject (mne_setup_source_space, mne_watershed_bem, mne_setup_forward_model).", "A2", false,
-         "mne.setup_source_space, mne.make_bem_model, mne.make_bem_solution"},
+        {"anatomy", "Anatomy",
+         "The source space on the white matter surface and the BEM model and solution of the subject's skull and scalp, from the FreeSurfer "
+         "reconstruction (mne_setup_source_space, mne_watershed_bem, mne_setup_forward_model).",
+         "A2", true, "mne.setup_source_space, mne.make_bem_model, mne.make_bem_solution, mne.bem.make_watershed_bem, mne.bem.make_scalp_surfaces"},
         {"alignment", "Alignment", "The MRI and the head coordinate frame aligned on the fiducials and the head shape, written as -trans.fif (mne_analyze, MNE Align).", "A3",
          false, "mne.gui.coregistration, mne.coreg.Coregistration"},
         {"forward", "Forward", "The forward solution of the measurement on the source space and BEM (mne_forward_solution).", "A4", false, "mne.make_forward_solution"},

@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "analyze_window.h"
+#include <analyze_anatomy.h>
 
 #include <mne/base/base.h>
 #include <mne/engine/engine.h>
@@ -25,7 +26,9 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <cmath>
 #include <format>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -178,6 +181,7 @@ AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, 
     frame.set_inspect_handler([this]() { return inspect(); });
     frame.set_theme_listener([this](const Theme& theme) { apply_theme(theme); });
     m_listener = session.add_listener([this](AnalyzeSession::Change change) { on_change(change); });
+    m_jobListener = application.add_job_listener([this](const JobStatus& job) { on_job(job); });
 
     frame.shell().set_rail(rail_entries(), {});
     frame.workspace().set_empty_text("Nothing open", "Open a subject, a file or the MNE sample data (File menu or Ctrl+K).");
@@ -196,6 +200,7 @@ AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, 
 
 AnalyzeWindow::~AnalyzeWindow()
 {
+    m_application.remove_job_listener(m_jobListener);
     m_session.remove_listener(m_listener);
 }
 
@@ -323,6 +328,9 @@ void AnalyzeWindow::apply_theme(const Theme& theme)
     }
     if (m_filesFormView) {
         m_filesFormView->set_theme(inspector_theme(theme));
+    }
+    if (m_anatomyFormView) {
+        m_anatomyFormView->set_theme(inspector_theme(theme));
     }
     if (m_rawBrowser) {
         m_rawBrowser->set_background_color(theme.surface);
@@ -569,6 +577,10 @@ void AnalyzeWindow::update_status()
     const std::string trans = m_session.head_to_mri_source();
     items.push_back(status_of("trans", trans.empty() ? std::string("No head \xE2\x86\x92 MRI transform") : std::format("Head \xE2\x86\x92 MRI: {}", trans), Icon::Head,
                               trans.empty() ? StatusSeverity::Neutral : StatusSeverity::Positive, false, "Objects in head coordinates are placed on the MRI only with this transform"));
+    if (m_job && m_job->state == JobState::Running) {
+        items.push_back(status_of("job", std::format("{} \xC2\xB7 {:.0f} %", m_job->label, m_job->fraction * 100.0), Icon::Refresh, StatusSeverity::Info, false,
+                                  m_job->message.empty() ? std::string("Running") : m_job->message));
+    }
     items.push_back(status_of("theme", m_theme.name, m_theme.is_dark ? Icon::Moon : Icon::Sun, StatusSeverity::Neutral, true, "Switch theme"));
     items.push_back(status_of("version", "MNE Analyze " + m_application.description().version, std::nullopt, StatusSeverity::Neutral, true));
     m_frame.shell().set_status(std::move(items));
@@ -709,8 +721,12 @@ void AnalyzeWindow::read_view_form()
 void AnalyzeWindow::build_step_form()
 {
     const auto found = std::ranges::find(analyze_steps(), m_session.step(), &AnalyzeStep::id);
+    if (found != analyze_steps().end() && found->id == "anatomy") {
+        build_anatomy_form();
+        return;
+    }
     if (found == analyze_steps().end() || found->available) {
-        if (m_sidePanel == "step") {
+        if (m_sidePanel == "step" || m_sidePanel == "anatomy") {
             m_sidePanel.clear();
             m_frame.shell().set_side_panel({}, nullptr);
             m_frame.shell().set_rail(rail_entries(), {});
@@ -722,6 +738,185 @@ void AnalyzeWindow::build_step_form()
     m_sidePanel = "step";
     m_frame.shell().set_rail(rail_entries(), {});
     m_frame.shell().set_side_panel("The MNE cookbook", m_cookbookView.get());
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::build_anatomy_form()
+{
+    // The Anatomy step: what the subject has, the controls of every analyze.anatomy.* command generated from its schema
+    // with a button that runs it, and the job running
+    const auto previousView = std::move(m_anatomyFormView);
+    const auto previousForm = std::move(m_anatomyForm);
+    // What was entered stays when the panel is made again
+    std::map<std::string, SettingValue> entered;
+    if (previousForm) {
+        for (const auto& [key, value] : previousForm->values()) {
+            if (key.contains('|') && !key.ends_with("|run") && !key.ends_with("|result")) {
+                entered[key] = value;
+            }
+        }
+    }
+    m_anatomyForm = std::make_unique<SettingsForm>();
+    SettingsForm& form = *m_anatomyForm;
+    const CommandOutcome status = m_application.run("analyze.anatomy.status");
+    const JSONObject state = status ? status->to_object(JSONObject()) : JSONObject();
+    const JSONObject inputs = state["inputs"].to_object(JSONObject());
+    const auto has = [&inputs](const char* file) {
+        return inputs[file].to_bool(false);
+    };
+
+    const std::string subjectGroup = "Subject";
+    if (m_session.subject().empty()) {
+        form.add_info("anatomy.subject", "Subject", "No subject is open: open one (File \xE2\x80\xBA Open Subject) or the MNE sample data", subjectGroup);
+        form.set_tone("anatomy.subject", SettingField::Tone::Warning);
+    } else {
+        form.add_info("anatomy.subject", "Subject", std::format("{} \xC2\xB7 {}", m_session.subject().name, utf8_from_path(m_session.subject().subjects_dir)),
+                      subjectGroup);
+        const bool cortex = has("surf/lh.white") && has("surf/rh.white") && has("surf/lh.sphere") && has("surf/rh.sphere");
+        form.add_info("anatomy.cortex", "Cortex", cortex ? "?h.white and ?h.sphere of recon-all" : "No ?h.white or ?h.sphere: run recon-all", subjectGroup);
+        form.set_tone("anatomy.cortex", cortex ? SettingField::Tone::Positive : SettingField::Tone::Warning);
+        const bool bem = has("bem/inner_skull.surf") && has("bem/outer_skull.surf") && has("bem/outer_skin.surf");
+        form.add_info("anatomy.bem", "BEM surfaces",
+                      bem ? "inner skull, outer skull and outer skin in bem/" : (has("bem/inner_skull.surf") ? "inner skull only: one layer" : "None: run the watershed"),
+                      subjectGroup);
+        form.set_tone("anatomy.bem", bem ? SettingField::Tone::Positive : SettingField::Tone::Warning);
+        form.add_info("anatomy.scalp", "Scalp", has("surf/lh.seghead") ? "surf/lh.seghead of mkheadsurf" : "No lh.seghead: mkheadsurf makes it", subjectGroup);
+        form.set_tone("anatomy.scalp", has("surf/lh.seghead") ? SettingField::Tone::Positive : SettingField::Tone::Normal);
+    }
+    form.add_info("anatomy.job", "Job", "Idle", "Running");
+    form.add_action("anatomy.cancel", "Cancel", "Running");
+
+    const auto add_command = [&](const std::string& id, const std::string& group, const std::string& result) {
+        const RegistryCommand* command = m_frame.commands().find(id);
+        if (command == nullptr) {
+            return;
+        }
+        std::vector<ControlDescription> controls = CommandModel::argument_controls(*command);
+        for (ControlDescription& control : controls) {
+            control.id = id + "|" + control.id;
+            control.group = group;
+        }
+        if (!result.empty()) {
+            ControlDescription done;
+            done.id = id + "|result";
+            done.kind = ControlDescription::Kind::Status;
+            done.label = "Open";
+            done.group = group;
+            done.value = result;
+            done.severity = SettingField::Tone::Positive;
+            controls.insert(controls.begin(), done);
+        }
+        ControlDescription run;
+        run.id = id + "|run";
+        run.kind = ControlDescription::Kind::Command;
+        run.label = command->label;
+        run.group = group;
+        run.description = command->description;
+        run.enabled = !m_session.subject().empty() || id == "analyze.anatomy.recon_all" || id == "analyze.anatomy.bem_solution";
+        controls.push_back(run);
+        add_controls(form, controls);
+    };
+    const auto opened = [&state](const char* key) {
+        const JSONObject file = state[key].to_object(JSONObject());
+        return file.empty() ? std::string() : std::format("{} ({})", utf8_from_path(path_from_utf8(file["file"].to_std_string()).filename()), file["id"].to_std_string());
+    };
+    add_command("analyze.anatomy.source_space", "1 \xC2\xB7 Source space", opened("source_space"));
+    add_command("analyze.anatomy.bem_model", "2 \xC2\xB7 BEM model", opened("bem_model"));
+    add_command("analyze.anatomy.bem_solution", "3 \xC2\xB7 BEM solution", opened("bem_solution"));
+    add_command("analyze.anatomy.head", "4 \xC2\xB7 Head surface", opened("head"));
+
+    const AnalyzeFreeSurfer freesurfer = analyze_freesurfer();
+    const std::string fsGroup = "FreeSurfer";
+    form.add_info("anatomy.freesurfer", "FreeSurfer", freesurfer.explanation().empty() ? utf8_from_path(freesurfer.home) : freesurfer.explanation(), fsGroup);
+    form.set_tone("anatomy.freesurfer", freesurfer.explanation().empty() ? SettingField::Tone::Positive : SettingField::Tone::Normal);
+    add_command("analyze.anatomy.watershed", fsGroup, {});
+    add_command("analyze.anatomy.recon_all", fsGroup, {});
+    form.set_enabled("analyze.anatomy.watershed|run", freesurfer.has("mri_watershed") && !m_session.subject().empty());
+    form.set_enabled("analyze.anatomy.recon_all|run", freesurfer.has("recon-all"));
+
+    for (const auto& [key, value] : entered) {
+        if (form.field(key) != nullptr) {
+            form.set_value(key, value);
+        }
+    }
+    form.add_listener([this](const std::string& key, const std::optional<SettingValue>&) {
+        if (key == "anatomy.cancel") {
+            m_application.post([this]() { run("app.cancel"); });
+            return;
+        }
+        if (!key.ends_with("|run") || m_anatomyForm == nullptr) {
+            return;
+        }
+        const std::string id = key.substr(0, key.size() - 4);
+        std::map<std::string, SettingValue> values;
+        for (const auto& [name, value] : m_anatomyForm->values()) {
+            if (name.starts_with(id + "|")) {
+                values[name.substr(id.size() + 1)] = value;
+            }
+        }
+        if (const RegistryCommand* command = m_frame.commands().find(id)) {
+            const JSONObject params = CommandModel::arguments_of(*command, values);
+            // The command runs after the form's listener returned
+            m_application.post([this, id, params]() { run(id, params); });
+        }
+    });
+    m_anatomyFormView = std::make_unique<FormView>(form, inspector_theme(m_theme));
+    m_anatomyFormView->set_text_metrics(&m_frame.text_metrics());
+    m_sidePanel = "anatomy";
+    m_frame.shell().set_rail(rail_entries(), {});
+    m_frame.shell().set_side_panel("Anatomy", m_anatomyFormView.get());
+    update_anatomy_form();
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::update_anatomy_form()
+{
+    if (!m_anatomyForm || m_sidePanel != "anatomy") {
+        return;
+    }
+    const bool running = m_job && m_job->state == JobState::Running;
+    if (!m_job) {
+        m_anatomyForm->set_value("anatomy.job", std::string("Idle"));
+        m_anatomyForm->set_tone("anatomy.job", SettingField::Tone::Normal);
+    } else if (running) {
+        constexpr int kBar = 12;
+        const int filled = static_cast<int>(std::lround(m_job->fraction * kBar));
+        std::string bar;
+        for (int i = 0; i < kBar; ++i) {
+            bar += i < filled ? "\xE2\x96\xB0" : "\xE2\x96\xB1";
+        }
+        m_anatomyForm->set_value("anatomy.job", std::format("{}\n{} {:.0f} % \xC2\xB7 {:.0f} s\n{}", m_job->label, bar, m_job->fraction * 100.0, m_job->seconds, m_job->message));
+        m_anatomyForm->set_tone("anatomy.job", SettingField::Tone::Normal);
+    } else {
+        const bool done = m_job->state == JobState::Done;
+        const std::string state = done ? "Done" : (m_job->state == JobState::Cancelled ? "Cancelled" : "Failed");
+        m_anatomyForm->set_value("anatomy.job", std::format("{} in {:.1f} s \xC2\xB7 {}{}", state, m_job->seconds, m_job->label, done ? std::string() : "\n" + m_job->error_message));
+        m_anatomyForm->set_tone("anatomy.job", done ? SettingField::Tone::Positive : (m_job->state == JobState::Cancelled ? SettingField::Tone::Warning : SettingField::Tone::Negative));
+    }
+    m_anatomyForm->set_enabled("anatomy.cancel", running);
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::on_job(const JobStatus& job)
+{
+    const bool ended = job.state != JobState::Running && (!m_job || m_job->id != job.id || m_job->state == JobState::Running);
+    m_job = job;
+    if (ended) {
+        if (job.state == JobState::Done) {
+            m_frame.notify(job.label, std::format("Done in {:.1f} s", job.seconds), StatusSeverity::Positive);
+        } else {
+            m_frame.notify(job.label, job.error_message, job.state == JobState::Cancelled ? StatusSeverity::Warning : StatusSeverity::Negative);
+        }
+        // What the step has changed with the job
+        if (m_sidePanel == "anatomy") {
+            build_anatomy_form();
+        }
+    }
+    update_anatomy_form();
+    update_status();
 }
 
 //=============================================================================================================
@@ -915,7 +1110,13 @@ JSONObject AnalyzeWindow::inspect() const
     for (const InspectorSection& section : m_frame.shell().inspector_sections()) {
         sections.append(section.id);
     }
-    JSONObject mri{{"loaded", m_mriFigure->planes() != nullptr && m_mriFigure->planes()->valid()}};
+    JSONArray contours;
+    for (const AnalyzeMriFigure::Contour& contour : m_mriFigure->contours()) {
+        contours.append(contour.name);
+    }
+    JSONObject mri{{"loaded", m_mriFigure->planes() != nullptr && m_mriFigure->planes()->valid()},
+                   {"contours", contours},
+                   {"sources", static_cast<std::int64_t>(m_mriFigure->sources()[0].size() + m_mriFigure->sources()[1].size() + m_mriFigure->sources()[2].size())}};
     return JSONObject{{"tiles_shown", m_tilesShown},
                       {"step", m_session.step()},
                       {"brain", m_brain->inspect()},
@@ -925,5 +1126,6 @@ JSONObject AnalyzeWindow::inspect() const
                       {"raw", !m_rawFile.empty()},
                       {"structure_nodes", m_structure->items().count()},
                       {"inspector", sections},
-                      {"side_panel", m_sidePanel}};
+                      {"side_panel", m_sidePanel},
+                      {"job", m_job ? JSONValue(m_job->to_json()) : JSONValue(nullptr)}};
 }
