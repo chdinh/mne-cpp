@@ -25,6 +25,7 @@
 
 #include "app/application.h"
 #include "app/application_frame.h"
+#include "app/application_job.h"
 #include "app/application_session.h"
 #include "app/application_window.h"
 #include "app/command_history.h"

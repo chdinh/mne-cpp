@@ -19,6 +19,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "application_job.h"
 #include "application_session.h"
 #include "command_history.h"
 #include "window_runner.h"
@@ -33,16 +34,20 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <expected>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 //=============================================================================================================
 // DEFINE NAMESPACE mne::viz
@@ -93,12 +98,15 @@ struct ApplicationArguments
  * | app.project | The document, its file, whether it changed and the recent files |
  * | app.quit, app.about | Ends the application; its name and version |
  * | app.grant_agents, app.revoke_agents | Lets agents on the control channel act in this session, or makes them observe again |
+ * | app.jobs, app.job, app.cancel | The long commands (add_job_command()): their progress and result; cancels one |
  * | edit.undo, edit.redo | Walks the CommandHistory of the undoable commands |
  * | view.theme, view.palette, view.focus, view.maximise, view.layout, view.reset_layout | The window's theme, palette and tiles |
  * | ui.inspect, ui.screenshot, ui.invoke, ui.commands, ui.menus, ui.tiles | The window's control endpoint (WindowEndpoint) |
  *
  * Commands run on the application's thread (the thread that made it): a call from the control channel waits for
- * the next update of the frame. The control channel is off by default (--control); agents observe until the operator
+ * the next update of the frame. A long command (a job) plans its work there and returns {"job": id} at once; the
+ * work runs on a thread of its own with progress and cancellation, and its result is applied on the application's
+ * thread again. The control channel is off by default (--control); agents observe until the operator
  * grants acting (app.grant_agents, control.grant), except in a headless instance started with --grant-agents by the
  * gateway an agent uses.
  *
@@ -117,6 +125,9 @@ public:
 
     /** Writes the application's state into the session before it is saved, or reads it after it was opened. @since 3.0.0 */
     using SessionHandler = std::function<void(ApplicationSession& session)>;
+
+    /** Plans a job on the application's thread, or says why it cannot start. @since 3.0.0 */
+    using JobHandler = std::function<std::expected<JobPlan, CommandError>(const JSONObject& params)>;
 
     //=========================================================================================================
     /**
@@ -173,6 +184,42 @@ public:
      * @since 3.0.0
      */
     EngineExpected<void> add_undoable_command(CommandEntry entry, UndoableHandler apply);
+
+    //=========================================================================================================
+    /**
+     * Adds a long command (CommandKind::Job): running it plans the job on the application's thread, starts its
+     * work on a thread of its own and returns {"job": id, "label"} at once; app.job reports its progress and
+     * result, app.cancel cancels it.
+     *
+     * @param[in] entry     The entry; its handler is ignored, its kind becomes Job.
+     * @param[in] plan      Plans the job from the parameters.
+     *
+     * @return Nothing, or the registry's error.
+     *
+     * @since 3.0.0
+     */
+    EngineExpected<void> add_job_command(CommandEntry entry, JobHandler plan);
+
+    /** @return Every job of this session, oldest first (the last 32 that ended are kept). @since 3.0.0 */
+    [[nodiscard]] std::vector<JobStatus> jobs() const;
+
+    /** @param[in] id   A job. @return The job, if there is one of that id. @since 3.0.0 */
+    [[nodiscard]] std::optional<JobStatus> job(std::string_view id) const;
+
+    //=========================================================================================================
+    /**
+     * Cancels a running job: its work is asked to end, and its result is not applied.
+     *
+     * @param[in] id    The job.
+     *
+     * @return Whether a running job of that id was cancelled.
+     *
+     * @since 3.0.0
+     */
+    bool cancel_job(std::string_view id);
+
+    /** @return A number that grows with every change of a job (started, progress, ended), for views to redraw. @since 3.0.0 */
+    [[nodiscard]] std::uint64_t jobs_version() const noexcept;
 
     //=========================================================================================================
     /**
@@ -313,7 +360,11 @@ public:
 private:
     friend class ApplicationFrame;
 
+    struct Job;
+
     void register_common_commands();
+    void register_job_commands();
+    void end_job(const std::shared_ptr<Job>& job, std::expected<JSONValue, CommandError> outcome);
     void attach_frame(ApplicationFrame* frame);
     void save_session_state();
     void apply_session_state();
@@ -330,6 +381,11 @@ private:
     std::mutex m_postMutex;
     std::deque<std::function<void()>> m_posted;
     std::atomic<bool> m_quit{false};
+    mutable std::mutex m_jobMutex;
+    std::condition_variable m_jobChanged;
+    std::vector<std::shared_ptr<Job>> m_jobs;
+    int m_nextJob = 1;
+    std::atomic<std::uint64_t> m_jobsVersion{0};
 };
 
 } // namespace mne::viz

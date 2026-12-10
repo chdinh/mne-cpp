@@ -153,6 +153,7 @@ set(SOURCES
 set(HEADERS
   app/application.h
   app/application_frame.h
+  app/application_job.h
   app/application_session.h
   app/application_window.h
   app/command_history.h

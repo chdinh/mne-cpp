@@ -1217,6 +1217,124 @@ void test_control_channel(const std::filesystem::path& dir)
 
 //=============================================================================================================
 
+void test_jobs(const std::filesystem::path& dir)
+{
+    // A long command plans on the application's thread, works on its own and applies its result on the application's thread
+    CounterApplication counter(dir / "jobs");
+    Application& application = counter.application;
+    std::atomic<bool> release{false};
+    std::thread::id workedOn;
+    std::thread::id finishedOn;
+    CommandEntry entry;
+    entry.id = "example.count_slowly";
+    entry.label = "Count slowly";
+    entry.description = "Counts to the given number on a thread of its own.";
+    entry.params = JSONObject{{"type", "object"},
+                              {"properties", JSONObject{{"to", JSONObject{{"type", "integer"}, {"minimum", 0}}}}},
+                              {"required", JSONArray::from_string_list(std::vector<std::string>{"to"})},
+                              {"additionalProperties", false}};
+    entry.examples = {JSONObject{{"to", 3}}};
+    entry.effects = EffectConfigure;
+    CHECK(application
+              .add_job_command(std::move(entry),
+                               [&](const JSONObject& params) -> std::expected<JobPlan, CommandError> {
+                                   const auto to = params["to"].to_integer();
+                                   if (to == 13) {
+                                       return std::unexpected(CommandError{"invalid_params", "13 is unlucky", ""});
+                                   }
+                                   JobPlan plan;
+                                   plan.label = std::format("Counting to {}", to);
+                                   plan.work = [&, to](const JobContext& job) -> CommandOutcome {
+                                       workedOn = std::this_thread::get_id();
+                                       for (std::int64_t i = 0; i < to; ++i) {
+                                           while (!release.load() && !job.cancelled()) {
+                                               std::this_thread::sleep_for(1ms);
+                                           }
+                                           if (!job.reporter()(static_cast<double>(i + 1) / static_cast<double>(to), std::format("{}", i + 1))) {
+                                               return std::unexpected(CommandError{"cancelled", "cancelled", ""});
+                                           }
+                                       }
+                                       if (to == 7) {
+                                           return std::unexpected(CommandError{"failed", "seven ate nine", ""});
+                                       }
+                                       return JSONValue(JSONObject{{"counted", to}});
+                                   };
+                                   plan.finish = [&](const JSONValue& result) -> CommandOutcome {
+                                       finishedOn = std::this_thread::get_id();
+                                       counter.count += static_cast<int>(result["counted"].to_integer());
+                                       return JSONValue(JSONObject{{"count", counter.count}});
+                                   };
+                                   return plan;
+                               })
+              .has_value());
+    CHECK(application.registry().find("example.count_slowly")->kind == CommandKind::Job);
+    const auto wait_for = [&](const std::string& id) {
+        for (int i = 0; i < 5000; ++i) {
+            application.process_posted();
+            if (application.job(id) && application.job(id)->state != JobState::Running) {
+                return *application.job(id);
+            }
+            std::this_thread::sleep_for(1ms);
+        }
+        return application.job(id).value_or(JobStatus{});
+    };
+
+    // Started, it reports progress; done, its result is applied
+    const std::uint64_t version = application.jobs_version();
+    const CommandOutcome started = application.run("example.count_slowly", JSONObject{{"to", 3}});
+    CHECK(started && (*started)["label"].to_string() == "Counting to 3");
+    const std::string id = started ? (*started)["job"].to_std_string() : std::string();
+    CHECK(application.job(id) && application.job(id)->state == JobState::Running && application.jobs_version() > version);
+    CHECK(counter.count == 0);
+    release.store(true);
+    const JobStatus done = wait_for(id);
+    CHECK(done.state == JobState::Done && done.fraction == 1.0 && done.message == "3" && done.result["count"].to_integer() == 3);
+    CHECK(counter.count == 3 && workedOn != std::this_thread::get_id() && finishedOn == std::this_thread::get_id());
+    const JSONObject json = done.to_json();
+    CHECK(json["state"].to_string() == "done" && json["result"]["count"].to_integer() == 3 && json["command"].to_string() == "example.count_slowly");
+    const CommandOutcome listed = application.run("app.jobs");
+    CHECK(listed && (*listed)["jobs"].to_array().size() == 1);
+    const CommandOutcome one = application.run("app.job", JSONObject{{"job", id}});
+    CHECK(one && (*one)["state"].to_string() == "done");
+    CHECK(application.run("app.job", JSONObject{{"job", "99"}}).error().code == "not_found");
+
+    // A plan may refuse; work may fail
+    CHECK(application.run("example.count_slowly", JSONObject{{"to", 13}}).error().code == "invalid_params");
+    const CommandOutcome seven = application.run("example.count_slowly", JSONObject{{"to", 7}});
+    const JobStatus failed = wait_for(seven ? (*seven)["job"].to_std_string() : std::string());
+    CHECK(failed.state == JobState::Failed && failed.error == "failed" && failed.error_message == "seven ate nine" && counter.count == 3);
+    CHECK(failed.to_json()["error"]["code"].to_string() == "failed");
+
+    // Cancelled, its result is not applied
+    release.store(false);
+    const CommandOutcome slow = application.run("example.count_slowly", JSONObject{{"to", 5}});
+    const std::string slowId = slow ? (*slow)["job"].to_std_string() : std::string();
+    CHECK(application.run("app.cancel", JSONObject{{"job", "1"}}).error().code == "not_running");
+    const CommandOutcome cancelled = application.run("app.cancel", JSONObject{{"job", slowId}});
+    CHECK(cancelled && (*cancelled)["cancelled"].to_array().size() == 1);
+    const JobStatus stopped = wait_for(slowId);
+    CHECK(stopped.state == JobState::Cancelled && stopped.to_json()["error"]["code"].to_string() == "cancelled" && counter.count == 3);
+    CHECK(!application.cancel_job(slowId));
+
+    // app.job waits from another thread while the application's thread applies the result
+    release.store(true);
+    const CommandOutcome last = application.run("example.count_slowly", JSONObject{{"to", 2}});
+    const std::string lastId = last ? (*last)["job"].to_std_string() : std::string();
+    auto waited = std::async(std::launch::async, [&]() { return application.registry().invoke("app.job", JSONObject{{"job", lastId}, {"wait_s", 30}}); });
+    while (waited.wait_for(1ms) != std::future_status::ready) {
+        application.process_posted();
+    }
+    const CommandOutcome lastDone = waited.get();
+    CHECK(lastDone && (*lastDone)["state"].to_string() == "done" && counter.count == 5);
+    CHECK(job_state_name(JobState::Running) == "running");
+
+    // A job still running when the application ends is cancelled and joined
+    release.store(false);
+    CHECK(application.run("example.count_slowly", JSONObject{{"to", 4}}).has_value());
+}
+
+//=============================================================================================================
+
 void test_headless(const std::filesystem::path& dir, bool grant)
 {
     // --headless --control: the registry served without a window until app.quit; with --grant-agents agents act
@@ -1287,6 +1405,7 @@ int main()
     test_root();
     test_run_window(dir.path());
     test_control_channel(dir.path());
+    test_jobs(dir.path());
     test_headless(dir.path(), false);
     test_headless(dir.path(), true);
     if (g_failures != 0) {

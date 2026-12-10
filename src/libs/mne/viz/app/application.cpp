@@ -24,12 +24,14 @@
 #include <mne/engine/command_registry.h>
 #include <mne/engine/control_channel.h>
 
+#include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <csignal>
 #include <cstdio>
 #include <format>
@@ -92,8 +94,88 @@ std::int64_t steady_ms()
 } // namespace
 
 //=============================================================================================================
+// DEFINE GLOBAL METHODS
+//=============================================================================================================
+
+std::string_view mne::viz::job_state_name(JobState state)
+{
+    switch (state) {
+        case JobState::Running:
+            return "running";
+        case JobState::Done:
+            return "done";
+        case JobState::Failed:
+            return "failed";
+        case JobState::Cancelled:
+            break;
+    }
+    return "cancelled";
+}
+
+//=============================================================================================================
+
+JSONObject JobStatus::to_json() const
+{
+    JSONObject json{{"job", id},
+                    {"command", command},
+                    {"label", label},
+                    {"state", std::string(job_state_name(state))},
+                    {"progress", fraction},
+                    {"message", message},
+                    {"seconds", seconds}};
+    if (state == JobState::Done) {
+        json.insert("result", result);
+    } else if (state == JobState::Failed || state == JobState::Cancelled) {
+        json.insert("error", JSONObject{{"code", error}, {"message", error_message}});
+    }
+    return json;
+}
+
+//=============================================================================================================
+
+JobContext::JobContext(const std::atomic<bool>& cancelled, Sink sink)
+: m_cancelled(cancelled)
+, m_sink(std::move(sink))
+{
+}
+
+//=============================================================================================================
+
+void JobContext::progress(double fraction, std::string_view message) const
+{
+    if (m_sink) {
+        m_sink(fraction, message);
+    }
+}
+
+//=============================================================================================================
+
+bool JobContext::cancelled() const noexcept
+{
+    return m_cancelled.load();
+}
+
+//=============================================================================================================
+
+std::function<bool(double, std::string_view)> JobContext::reporter() const
+{
+    return [this](double fraction, std::string_view message) {
+        progress(fraction, message);
+        return !cancelled();
+    };
+}
+
+//=============================================================================================================
 // DEFINE MEMBER METHODS
 //=============================================================================================================
+
+struct Application::Job
+{
+    JobStatus status;
+    std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+    std::atomic<bool> cancel{false};
+    std::thread thread;
+};
 
 Application::Application(ApplicationDescription description, std::filesystem::path settings)
 : m_description(std::move(description))
@@ -102,6 +184,7 @@ Application::Application(ApplicationDescription description, std::filesystem::pa
 , m_thread(std::this_thread::get_id())
 {
     register_common_commands();
+    register_job_commands();
 }
 
 //=============================================================================================================
@@ -109,6 +192,20 @@ Application::Application(ApplicationDescription description, std::filesystem::pa
 Application::~Application()
 {
     close_control();
+    // The work of running jobs ends before the application does; their results are not applied
+    std::vector<std::shared_ptr<Job>> jobs;
+    {
+        const std::lock_guard lock(m_jobMutex);
+        jobs = m_jobs;
+    }
+    for (const std::shared_ptr<Job>& job : jobs) {
+        job->cancel.store(true);
+    }
+    for (const std::shared_ptr<Job>& job : jobs) {
+        if (job->thread.joinable()) {
+            job->thread.join();
+        }
+    }
 }
 
 //=============================================================================================================
@@ -210,6 +307,144 @@ EngineExpected<void> Application::add_undoable_command(CommandEntry entry, Undoa
         entry.result = result_schema("{\"done\": what was done, for edit.undo}");
     }
     return add_command(std::move(entry));
+}
+
+//=============================================================================================================
+
+EngineExpected<void> Application::add_job_command(CommandEntry entry, JobHandler plan)
+{
+    const std::string id = entry.id;
+    entry.kind = CommandKind::Job;
+    entry.handler = [this, id, plan = std::move(plan)](const JSONObject& params) -> CommandOutcome {
+        std::expected<JobPlan, CommandError> planned = plan(params);
+        if (!planned) {
+            return std::unexpected(planned.error());
+        }
+        auto job = std::make_shared<Job>();
+        {
+            const std::lock_guard lock(m_jobMutex);
+            job->status.id = std::to_string(m_nextJob++);
+            job->status.command = id;
+            job->status.label = planned->label;
+            // Keep the running jobs and the last 32 that ended
+            std::size_t ended = static_cast<std::size_t>(std::ranges::count_if(m_jobs, [](const auto& j) { return j->status.state != JobState::Running; }));
+            for (auto it = m_jobs.begin(); it != m_jobs.end() && ended >= 32;) {
+                if ((*it)->status.state != JobState::Running) {
+                    if ((*it)->thread.joinable()) {
+                        (*it)->thread.join();
+                    }
+                    it = m_jobs.erase(it);
+                    --ended;
+                } else {
+                    ++it;
+                }
+            }
+            m_jobs.push_back(job);
+        }
+        ++m_jobsVersion;
+        job->thread = std::thread([this, job, work = std::move(planned->work), finish = std::move(planned->finish)]() {
+            const JobContext context(job->cancel, [this, job](double fraction, std::string_view message) {
+                {
+                    const std::lock_guard lock(m_jobMutex);
+                    job->status.fraction = std::clamp(fraction, 0.0, 1.0);
+                    if (!message.empty()) {
+                        job->status.message = std::string(message);
+                    }
+                }
+                ++m_jobsVersion;
+            });
+            CommandOutcome outcome = work ? work(context) : CommandOutcome(JSONValue(JSONObject{}));
+            post([this, job, outcome = std::move(outcome), finish]() mutable {
+                if (outcome && finish && !job->cancel.load()) {
+                    outcome = finish(*outcome);
+                }
+                end_job(job, std::move(outcome));
+            });
+        });
+        return JSONValue(JSONObject{{"job", job->status.id}, {"label", job->status.label}});
+    };
+    if (entry.result.empty()) {
+        entry.result = result_schema("{\"job\": the job (app.job), \"label\"}");
+    }
+    return add_command(std::move(entry));
+}
+
+//=============================================================================================================
+
+void Application::end_job(const std::shared_ptr<Job>& job, CommandOutcome outcome)
+{
+    {
+        const std::lock_guard lock(m_jobMutex);
+        JobStatus& status = job->status;
+        status.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - job->started).count();
+        if (job->cancel.load()) {
+            status.state = JobState::Cancelled;
+            status.error = "cancelled";
+            status.error_message = std::format("{} was cancelled", status.label);
+        } else if (outcome) {
+            status.state = JobState::Done;
+            status.fraction = 1.0;
+            status.result = std::move(*outcome);
+        } else {
+            status.state = JobState::Failed;
+            status.error = outcome.error().code;
+            status.error_message = outcome.error().message;
+        }
+    }
+    ++m_jobsVersion;
+    m_jobChanged.notify_all();
+}
+
+//=============================================================================================================
+
+std::vector<JobStatus> Application::jobs() const
+{
+    const std::lock_guard lock(m_jobMutex);
+    std::vector<JobStatus> result;
+    result.reserve(m_jobs.size());
+    for (const std::shared_ptr<Job>& job : m_jobs) {
+        JobStatus status = job->status;
+        if (status.state == JobState::Running) {
+            status.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - job->started).count();
+        }
+        result.push_back(std::move(status));
+    }
+    return result;
+}
+
+//=============================================================================================================
+
+std::optional<JobStatus> Application::job(std::string_view id) const
+{
+    for (JobStatus& status : jobs()) {
+        if (status.id == id) {
+            return std::move(status);
+        }
+    }
+    return std::nullopt;
+}
+
+//=============================================================================================================
+
+bool Application::cancel_job(std::string_view id)
+{
+    const std::lock_guard lock(m_jobMutex);
+    for (const std::shared_ptr<Job>& job : m_jobs) {
+        if (job->status.id == id && job->status.state == JobState::Running && !job->cancel.load()) {
+            job->cancel.store(true);
+            job->status.message = "Cancelling";
+            ++m_jobsVersion;
+            return true;
+        }
+    }
+    return false;
+}
+
+//=============================================================================================================
+
+std::uint64_t Application::jobs_version() const noexcept
+{
+    return m_jobsVersion.load();
 }
 
 //=============================================================================================================
@@ -331,6 +566,95 @@ void Application::apply_session_state()
         m_openHandler(m_session);
     }
     m_session.set_dirty(false);
+}
+
+//=============================================================================================================
+
+void Application::register_job_commands()
+{
+    const JSONObject jobProperty{{"type", "string"}, {"description", "The job, as the long command returned it ({\"job\": id})."}};
+    CommandEntry list;
+    list.id = "app.jobs";
+    list.label = "Jobs";
+    list.group = "Jobs";
+    list.description = "The long commands of this session: what they do, their state, progress and message, and their result or error.";
+    list.kind = CommandKind::Status;
+    list.params = object_schema();
+    list.result = result_schema("{\"jobs\": [{\"job\", \"command\", \"label\", \"state\", \"progress\", \"message\", \"seconds\", \"result\" | \"error\"}]}");
+    list.effects = EffectObserve;
+    list.handler = [this](const JSONObject&) -> CommandOutcome {
+        JSONArray all;
+        for (const JobStatus& status : jobs()) {
+            all.append(status.to_json());
+        }
+        return JSONValue(JSONObject{{"jobs", all}});
+    };
+    if (auto added = add_command(std::move(list)); !added) {
+        mne::Log::warning("app.jobs: {}", added.error().message);
+    }
+
+    // app.job waits on the thread of its caller (the control channel), not on the application's, whose updates
+    // apply the result
+    CommandEntry one;
+    one.id = "app.job";
+    one.label = "Job";
+    one.group = "Jobs";
+    one.description = "One job: its state, progress and message, and its result or error; waits up to wait_s seconds for it to end (from the control "
+                      "channel).";
+    one.kind = CommandKind::Status;
+    one.params = object_schema(JSONObject{{"job", jobProperty},
+                                          {"wait_s", JSONObject{{"type", "number"}, {"minimum", 0}, {"maximum", 3600}, {"default", 0}, {"description", "How long to wait for the job to end, in seconds."}}}},
+                               {"job"});
+    one.result = result_schema("{\"job\", \"command\", \"label\", \"state\", \"progress\", \"message\", \"seconds\", \"result\" | \"error\"}");
+    one.effects = EffectObserve;
+    one.examples = {JSONObject{{"job", "1"}}, JSONObject{{"job", "1"}, {"wait_s", 60}}};
+    one.source = "application";
+    one.handler = [this](const JSONObject& params) -> CommandOutcome {
+        const std::string id = params["job"].to_std_string();
+        const double wait = params["wait_s"].to_double(0.0);
+        if (wait > 0.0 && std::this_thread::get_id() != m_thread) {
+            std::unique_lock lock(m_jobMutex);
+            m_jobChanged.wait_for(lock, std::chrono::duration<double>(wait), [this, &id]() {
+                const auto it = std::ranges::find_if(m_jobs, [&id](const auto& job) { return job->status.id == id; });
+                return it == m_jobs.end() || (*it)->status.state != JobState::Running || m_quit.load();
+            });
+        }
+        const std::optional<JobStatus> status = job(id);
+        if (!status) {
+            return std::unexpected(CommandError{"not_found", std::format("there is no job {}", id), "app.jobs lists the jobs."});
+        }
+        return JSONValue(status->to_json());
+    };
+    if (auto added = m_registry->add(std::move(one)); !added) {
+        mne::Log::warning("app.job: {}", added.error().message);
+    }
+
+    CommandEntry cancel;
+    cancel.id = "app.cancel";
+    cancel.label = "Cancel job";
+    cancel.group = "Jobs";
+    cancel.description = "Cancels a running job, or every running job without a job: its work is asked to end and its result is not applied.";
+    cancel.kind = CommandKind::Instant;
+    cancel.params = object_schema(JSONObject{{"job", jobProperty}});
+    cancel.result = result_schema("{\"cancelled\": [the jobs that were cancelled]}");
+    cancel.effects = EffectConfigure;
+    cancel.examples = {JSONObject{}, JSONObject{{"job", "1"}}};
+    cancel.handler = [this](const JSONObject& params) -> CommandOutcome {
+        const std::string id = params["job"].to_std_string();
+        JSONArray cancelled;
+        for (const JobStatus& status : jobs()) {
+            if ((id.empty() || status.id == id) && cancel_job(status.id)) {
+                cancelled.append(status.id);
+            }
+        }
+        if (!id.empty() && cancelled.size() == 0) {
+            return std::unexpected(CommandError{"not_running", std::format("job {} is not running", id), "app.jobs lists the jobs."});
+        }
+        return JSONValue(JSONObject{{"cancelled", cancelled}});
+    };
+    if (auto added = add_command(std::move(cancel)); !added) {
+        mne::Log::warning("app.cancel: {}", added.error().message);
+    }
 }
 
 //=============================================================================================================
