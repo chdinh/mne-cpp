@@ -235,7 +235,8 @@ void ButterflyPlot::drawAxes(Canvas& canvas, const Font& font, const Rect& area)
         const double msPerSample = 1000.0 / static_cast<double>(m_sfreq);
         const double from = -m_preStimSamples * msPerSample;
         const double to = (m_samples - 1 - m_preStimSamples) * msPerSample;
-        for (double ms : nice_ticks(from, to, 10)) {
+        // About one label per 45 pixels, so the labels do not run into each other
+        for (double ms : nice_ticks(from, to, std::clamp(w / 45, 2, 10))) {
             const double x = area.left() + 1.0 + dx * (ms / msPerSample + m_preStimSamples);
             canvas.set_pen(gridPen);
             canvas.draw_line({x, area.top()}, {x, area.bottom()});
@@ -420,14 +421,14 @@ void ButterflyPlot::drawChannel(Canvas& canvas, const Channel& channel, int widt
         canvas.set_pen(Pen{color, 1});
 
         const int cols = static_cast<int>(trace.samples.size());
-        const int dsFactor = std::max(1, cols / width);
+        // Every sample up to the last, at most one per pixel
+        const int dsFactor = std::max(1, (cols + width - 1) / std::max(1, width));
         std::vector<Point> path{{1, 0}};
         if (cols > 0) {
             const float fValue = static_cast<float>(trace.samples[0]) * fScaleY;
             path[0] = {1, -static_cast<double>(fValue)};
         }
-        // At most `width` segments, as many as the widget has pixels
-        for (int i = 1; i < cols && static_cast<int>(path.size()) <= width; i += dsFactor) {
+        for (int i = 1; i < cols; i += dsFactor) {
             float fValue = static_cast<float>(trace.samples[static_cast<std::size_t>(i)]) * fScaleY;
             // Cut at the edges of the figure
             fValue = fValue > fWinMaxVal ? fWinMaxVal : fValue < -fWinMaxVal ? -fWinMaxVal
