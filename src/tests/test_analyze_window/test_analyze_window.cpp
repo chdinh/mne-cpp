@@ -1,0 +1,319 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     test_analyze_window.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The window of MNE Analyze without a toolkit: the welcome screen, the sample data through the welcome
+ *           card, the views (brain, multimodal scene, MRI, evoked responses, raw data, file inspector), the steps,
+ *           the rail, the inspector's generated view controls, picks in the brain and the MRI, both themes and the
+ *           screenshots of ui.screenshot. With MNE_CPP_FIGURE_DIR set the screenshots are written there.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include <analyze_commands.h>
+#include <analyze_session.h>
+#include <analyze_window.h>
+
+#include <mne/base/json.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/engine/command_registry.h>
+#include <mne/viz/app/application.h>
+#include <mne/viz/app/application_frame.h>
+#include <mne/viz/forms/settings_form.h>
+#include <mne/viz/panels/form_view.h>
+#include <mne/viz/workbench/tile_workspace.h>
+#include <mne/viz/workbench/workbench_shell.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <thread>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+using namespace mne::viz;
+using namespace std::chrono_literals;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+int g_failures = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): counted by CHECK
+
+#define CHECK(condition)                                                                       \
+    do {                                                                                       \
+        if (!(condition)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #condition); \
+            ++g_failures;                                                                      \
+        }                                                                                      \
+    } while (false)
+
+std::int64_t now_ms()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+/** Updates the frame until @p done or the time is up. */
+bool pump(ApplicationFrame& frame, const std::function<bool()>& done, std::chrono::milliseconds limit = 60s)
+{
+    const auto until = std::chrono::steady_clock::now() + limit;
+    while (std::chrono::steady_clock::now() < until) {
+        frame.update(now_ms());
+        if (done()) {
+            return true;
+        }
+        std::this_thread::sleep_for(10ms);
+    }
+    return false;
+}
+
+/** @return Whether more than @p fraction of the pixels differ from the first pixel by more than @p delta. */
+bool has_content(const Image& image, double fraction = 0.02, int delta = 24)
+{
+    if (image.width <= 0 || image.height <= 0) {
+        return false;
+    }
+    const Color first = image.pixel(0, 0);
+    std::size_t different = 0;
+    for (int y = 0; y < image.height; y += 2) {
+        for (int x = 0; x < image.width; x += 2) {
+            const Color c = image.pixel(x, y);
+            different += std::abs(c.r - first.r) + std::abs(c.g - first.g) + std::abs(c.b - first.b) > delta ? 1 : 0;
+        }
+    }
+    return static_cast<double>(different) > fraction * (image.width / 2.0) * (image.height / 2.0);
+}
+
+/** @return The share of pixels in the warm colours (red to yellow) of the colour map "hot". */
+double warm_share(const Image& image)
+{
+    std::size_t warm = 0;
+    for (int y = 0; y < image.height; ++y) {
+        for (int x = 0; x < image.width; ++x) {
+            const Color c = image.pixel(x, y);
+            warm += c.r > 180 && c.b < 90 && c.r > c.g + 40 ? 1 : 0;
+        }
+    }
+    return static_cast<double>(warm) / std::max(1, image.width * image.height);
+}
+
+/** @return The centre of the warm pixels as a fraction of the image's width and height. */
+std::pair<double, double> warm_centre(const Image& image)
+{
+    double sx = 0.0;
+    double sy = 0.0;
+    double n = 0.0;
+    for (int y = 0; y < image.height; ++y) {
+        for (int x = 0; x < image.width; ++x) {
+            const Color c = image.pixel(x, y);
+            if (c.r > 180 && c.b < 90 && c.r > c.g + 40) {
+                sx += x;
+                sy += y;
+                n += 1.0;
+            }
+        }
+    }
+    return n > 0.0 ? std::pair{sx / n / image.width, sy / n / image.height} : std::pair{-1.0, -1.0};
+}
+
+/** Draws the window or a tile through ui.screenshot; into MNE_CPP_FIGURE_DIR if it is set. */
+void shoot(Application& application, ApplicationFrame& frame, const std::string& name, const std::string& tile = {}, int width = 1600, int height = 1000)
+{
+    // Side panels and the inspector slide in: the shot shows where they come to rest
+    pump(frame, [] { return false; }, 500ms);
+    const std::optional<Image> image = frame.screenshot(tile, width, height, 1.0);
+    CHECK(image && has_content(*image, 0.01));
+    const char* dir = std::getenv("MNE_CPP_FIGURE_DIR");
+    if (dir == nullptr || *dir == '\0') {
+        return;
+    }
+    std::filesystem::create_directories(path_from_utf8(dir));
+    const std::string file = utf8_from_path(path_from_utf8(dir) / (name + ".png"));
+    JSONObject params{{"width", width}, {"height", height}, {"scale", 1.0}, {"file", file}};
+    if (!tile.empty()) {
+        params.insert("tile", tile);
+    }
+    CHECK(application.run("ui.screenshot", params).has_value());
+    std::printf("wrote %s\n", file.c_str());
+}
+
+SettingsForm* view_form(ApplicationFrame& frame)
+{
+    for (const InspectorSection& section : frame.shell().inspector_sections()) {
+        if (section.id == "view" && section.client != nullptr) {
+            if (auto* view = dynamic_cast<FormView*>(section.client)) {
+                return &view->form();
+            }
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+//=============================================================================================================
+// MAIN
+//=============================================================================================================
+
+int main()
+{
+    const TemporaryDirectory dir("test_analyze_window");
+    Application application(analyze_application_description(), dir.path() / "settings");
+    AnalyzeSession session;
+    const AnalyzeCommands commands(application, session, resource_path("data/MNE-sample-data"));
+    CHECK(commands.errors().empty() && !commands.sample_data().empty());
+
+    ApplicationFrame frame(application, ApplicationFrame::Options{});
+    AnalyzeWindow window(frame, application, session);
+    frame.start();
+    frame.update(now_ms());
+
+    // The magenta accent of the MNE Analyze icon
+    CHECK(frame.theme().name == "Analyze Light" && frame.theme().accent.r == 206 && frame.theme().accent.b == 88);
+
+    // The welcome screen: no tiles, the steps of the cookbook
+    JSONObject inspected = frame.inspect();
+    CHECK(!inspected["state"]["tiles_shown"].to_bool(true) && inspected["tiles"].to_array().empty());
+    CHECK(inspected["state"]["step"].to_string() == "data");
+    shoot(application, frame, "mne_analyze_welcome");
+    CHECK(window.chrome_command("rail.cookbook") && frame.inspect()["state"]["side_panel"].to_string() == "cookbook");
+    shoot(application, frame, "mne_analyze_cookbook");
+    CHECK(window.chrome_command("rail.cookbook") && frame.inspect()["state"]["side_panel"].to_string().empty());
+    CHECK(window.chrome_command("rail.help") && window.chrome_command("rail.help"));
+    CHECK(!window.chrome_command("nothing.of.mine"));
+
+    // The sample data through its card: the dSPM of the left auditory response at its peak
+    CHECK(window.chrome_command("welcome.preset.sample"));
+    CHECK(session.estimate() != nullptr && session.step() == "results");
+    CHECK(pump(frame, [&]() { return window.brain().estimate_shown(); }));
+    frame.update(now_ms());
+    inspected = frame.inspect();
+    CHECK(inspected["state"]["tiles_shown"].to_bool() && inspected["tiles"].to_array().size() == 6);
+    CHECK(inspected["state"]["brain"]["estimate_shown"].to_bool());
+    const JSONArray placed = inspected["state"]["brain"]["placed"].to_array();
+    CHECK(std::ranges::any_of(placed, [](const JSONValue& v) { return v.to_string() == "sensors"; }));
+    CHECK(inspected["state"]["brain"]["notes"].to_array().empty());
+    CHECK(inspected["state"]["mri"]["loaded"].to_bool() && inspected["state"]["multimodal"]["slices"].to_integer() == 3);
+    CHECK(inspected["state"]["evoked"]["channels"].to_integer() > 300);
+    const JSONArray sections = inspected["state"]["inspector"].to_array();
+    CHECK(std::ranges::any_of(sections, [](const JSONValue& v) { return v.to_string() == "view"; }));
+    CHECK(std::ranges::any_of(sections, [](const JSONValue& v) { return v.to_string() == "estimate"; }));
+
+    // The left lateral view shows the estimate in the colours of "hot" on the temporal lobe: below the middle of the
+    // brain, behind the frontal pole (anterior is on the left of a left lateral view)
+    const std::optional<Image> brain = frame.screenshot("brain", 800, 600, 1.0);
+    CHECK(brain && warm_share(*brain) > 0.002);
+    const auto [cx, cy] = brain ? warm_centre(*brain) : std::pair{-1.0, -1.0};
+    std::printf("brain: %.2f %% warm pixels, centred at (%.2f, %.2f) of the tile\n", brain ? 100.0 * warm_share(*brain) : 0.0, cx, cy);
+    CHECK(cx > 0.3 && cx < 0.75 && cy > 0.45);
+    shoot(application, frame, "mne_analyze_results");
+    shoot(application, frame, "mne_analyze_brain", "brain", 900, 700);
+    shoot(application, frame, "mne_analyze_mri", "mri", 900, 360);
+    shoot(application, frame, "mne_analyze_evoked", "evoked", 900, 420);
+
+    // The inspector's view controls, generated from the analyze.view.* commands, run them; they undo
+    SettingsForm* form = view_form(frame);
+    CHECK(form != nullptr);
+    if (form != nullptr) {
+        CHECK(form->get<std::string>("analyze.view.surface") == "inflated");
+        form->set_value("analyze.view.surface", std::string("pial"));
+        CHECK(session.view().surface == "pial");
+        form->set_value("layer:annotation", true);
+        CHECK(session.view().layers.at("annotation"));
+        form->set_value("analyze.view.condition", std::string("1"));
+        CHECK(session.view().condition == 1);
+        form->set_value("analyze.view.time", 0.05);
+        CHECK(std::abs(session.view().time - 0.05) < 1e-9);
+    }
+    CHECK(application.run("edit.undo").has_value() && application.run("edit.undo").has_value() && application.run("edit.undo").has_value());
+    CHECK(!session.view().layers.at("annotation") && session.view().condition == 0);
+    CHECK(application.run("edit.undo").has_value() && session.view().surface == "inflated");
+    // The form follows commands from elsewhere
+    CHECK(application.run("analyze.view.preset", JSONObject{{"preset", "dorsal"}}).has_value());
+    form = view_form(frame);
+    CHECK(form != nullptr && form->get<std::string>("analyze.view.preset") == "dorsal");
+    shoot(application, frame, "mne_analyze_brain_dorsal", "brain", 800, 700);
+    CHECK(application.run("analyze.view.layer", JSONObject{{"layer", "annotation"}, {"visible", true}}).has_value());
+    CHECK(application.run("analyze.view.layer", JSONObject{{"layer", "estimate"}, {"visible", false}}).has_value());
+    CHECK(application.run("analyze.view.surface", JSONObject{{"surface", "pial"}}).has_value());
+    CHECK(application.run("analyze.view.preset", JSONObject{{"preset", "lateral"}}).has_value());
+    shoot(application, frame, "mne_analyze_brain_aparc", "brain", 800, 700);
+    for (int i = 0; i < 5; ++i) {
+        CHECK(application.run("edit.undo").has_value());
+    }
+    CHECK(session.view().preset == "lateral" && session.view().layers.at("estimate"));
+
+    // A click in the MRI moves the crosshair into the left hemisphere; undone it returns
+    const std::array<Rect, 3> rects = window.mri().plane_rects();
+    CHECK(rects[0].width > 0.0);
+    CHECK(window.mri().press(Point{rects[0].x + rects[0].width * 0.25, rects[0].y + rects[0].height * 0.5}, Modifier{}));
+    std::printf("MRI click: rect (%.0f, %.0f, %.0f, %.0f), crosshair (%.4f, %.4f, %.4f)\n", rects[0].x, rects[0].y, rects[0].width, rects[0].height, session.view().crosshair[0],
+                session.view().crosshair[1], session.view().crosshair[2]);
+    CHECK(session.view().crosshair[0] < -0.05);
+    CHECK(application.run("edit.undo").has_value() && session.view().crosshair[0] > -0.05);
+    // A pick of the peak vertex names its label in the inspector
+    const std::optional<AnalyzePeak> peak = session.peak();
+    CHECK(peak && application.run("analyze.pick", JSONObject{{"hemisphere", "lh"}, {"vertex", peak->vertex}}).has_value());
+    CHECK(std::ranges::any_of(frame.inspect()["state"]["inspector"].to_array(), [](const JSONValue& v) { return v.to_string() == "pick"; }));
+    pump(frame, [] { return false; }, 1s);
+    shoot(application, frame, "mne_analyze_multimodal", "inspect", 900, 700);
+    shoot(application, frame, "mne_analyze_mri_pick", "mri", 900, 360);
+
+    // Steps: the later packages say what they will do
+    CHECK(window.chrome_command("step.anatomy") && session.step() == "anatomy" && frame.inspect()["state"]["side_panel"].to_string() == "step");
+    shoot(application, frame, "mne_analyze_step_anatomy");
+    CHECK(window.chrome_command("step.data") && session.step() == "data");
+    // The files side panel lists the files; a click shows one in the file inspector
+    CHECK(window.chrome_command("rail.files") && frame.inspect()["state"]["side_panel"].to_string() == "files");
+    CHECK(window.chrome_command("file.f1") && session.selected_file() == "f1");
+    frame.update(now_ms());
+    CHECK(frame.inspect()["state"]["structure_nodes"].to_integer() > 10);
+    shoot(application, frame, "mne_analyze_data");
+    CHECK(window.chrome_command("rail.files"));
+
+    // A raw file: its traces in the raw tile
+    CHECK(application.run("analyze.file.open", JSONObject{{"file", utf8_from_path(resource_path("data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif"))}}).has_value());
+    frame.update(now_ms());
+    CHECK(frame.inspect()["state"]["raw"].to_bool());
+    shoot(application, frame, "mne_analyze_raw", "raw", 900, 600);
+
+    // The dark theme
+    CHECK(application.run("view.theme", JSONObject{{"theme", "dark"}}).has_value() && frame.theme().name == "Analyze Dark");
+    CHECK(window.chrome_command("step.results"));
+    frame.update(now_ms());
+    shoot(application, frame, "mne_analyze_results_dark");
+    CHECK(window.chrome_command("status.theme") && !frame.theme().is_dark);
+
+    // Closing everything brings the welcome screen back
+    session.clear();
+    frame.update(now_ms());
+    CHECK(!frame.inspect()["state"]["tiles_shown"].to_bool(true));
+
+    if (g_failures > 0) {
+        std::fprintf(stderr, "%d check(s) failed\n", g_failures);
+        return 1;
+    }
+    std::printf("test_analyze_window: all checks passed\n");
+    return 0;
+}

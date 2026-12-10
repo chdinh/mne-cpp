@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026 MNE-CPP Authors
+#   Christoph Dinh <christoph.dinh@mne-cpp.org>
+
+# The Qt-free core of MNE Analyze (D55): the session document with its subject, files, estimate and view state, the
+# file inspector's reports, MNA projects and the analyze.* commands on the shared application frame of mne_viz.
+cmake_minimum_required(VERSION 3.14)
+project(mne_analyze_core LANGUAGES CXX)
+
+set(SOURCES
+    analyze_commands.cpp
+    analyze_file_content.cpp
+    analyze_file_kind.cpp
+    analyze_mri_planes.cpp
+    analyze_project.cpp
+    analyze_session.cpp
+)
+
+set(HEADERS
+    analyze_commands.h
+    analyze_file_content.h
+    analyze_file_kind.h
+    analyze_mri_planes.h
+    analyze_project.h
+    analyze_session.h
+)
+
+add_library(${PROJECT_NAME} STATIC ${SOURCES} ${HEADERS})
+target_include_directories(${PROJECT_NAME} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(${PROJECT_NAME} PUBLIC
+    mne_viz
+    mne_engine
+    mne_mna
+    mne_inv
+    mne_fwd
+    mne_fs
+    mne_mri
+    mne_channels
+    mne_io
+    mne_core
+    mne_base
+    Eigen3::Eigen)
+set_target_properties(${PROJECT_NAME} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+if(NOT BUILD_SHARED_LIBS)
+    target_compile_definitions(${PROJECT_NAME} PUBLIC STATICBUILD)
+endif()

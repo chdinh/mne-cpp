@@ -473,6 +473,9 @@
           "time": 4
         }
       },
+      "mne_analyze": {
+        "qt_free": true
+      },
       "mne_anonymize_gui": {
         "tokens": 191,
         "non_ui_tokens": 0,

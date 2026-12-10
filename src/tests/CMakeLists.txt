@@ -70,6 +70,10 @@ add_subdirectory(test_ml_inference_backends)
 
 # The shared application frame of mne_viz (viz/app): command line, run loop, registry, undo, session and control channel
 add_subdirectory(test_viz_application)
+# MNE Analyze (D55), also without Qt: its core against MNE-Python, its window and its control channel
+add_subdirectory(test_analyze_core)
+add_subdirectory(test_analyze_headless)
+add_subdirectory(test_analyze_window)
 
 # The tests below are QtTest programs. Without Qt, the Qt-free examples registered as tests in
 # src/examples and test_tool_smoke cover the libraries and the tools.

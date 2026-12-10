@@ -1,0 +1,137 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     analyze_file_kind.h
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The kinds of files MNE Analyze opens and how a file's kind is found: by its name as MNE names its
+ *           files (-ave.fif, -inv.fif, lh.pial, ...) and, for other FIFF files, by the blocks it holds.
+ */
+
+#ifndef MNE_ANALYZE_FILE_KIND_H
+#define MNE_ANALYZE_FILE_KIND_H
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <filesystem>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+//=============================================================================================================
+// DEFINE NAMESPACE mne
+//=============================================================================================================
+
+namespace mne
+{
+
+//=============================================================================================================
+/**
+ * @brief What a file holds, as MNE Analyze opens it.
+ *
+ * @since 3.0.0
+ */
+enum class AnalyzeFileKind
+{
+    Unknown,        /**< Nothing MNE Analyze reads; its FIFF structure is still shown if it is a FIFF file. */
+    Project,        /**< An MNA project (.mna JSON, .mnx CBOR) with its subjects, sessions and files. */
+    Raw,            /**< Raw measurement data (FIFF). */
+    Evoked,         /**< Evoked responses (-ave.fif). */
+    Covariance,     /**< A noise covariance (-cov.fif). */
+    Forward,        /**< A forward solution (-fwd.fif). */
+    Inverse,        /**< An inverse operator (-inv.fif). */
+    SourceSpace,    /**< Source spaces (-src.fif). */
+    SourceEstimate, /**< A source estimate (.stc, one hemisphere per file). */
+    Surface,        /**< A FreeSurfer surface (lh.pial, rh.white, *.surf, ...). */
+    Annotation,     /**< A FreeSurfer parcellation (.annot). */
+    Label,          /**< A FreeSurfer label (.label). */
+    Bem,            /**< BEM surfaces (-bem.fif, -head.fif). */
+    BemSolution,    /**< A BEM solution (-bem-sol.fif). */
+    Transform,      /**< A coordinate transform (-trans.fif). */
+    Digitizer,      /**< Digitizer points only (FIFF with an Isotrak block). */
+    Dipoles,        /**< Fitted dipoles (.dip). */
+    MriVolume,      /**< An MRI volume (.mgz, .mgh, .nii, .nii.gz). */
+    Electrodes,     /**< Intracranial electrode contacts (BIDS _electrodes.tsv, a CSV of name, x, y, z). */
+    ContactValues,  /**< One value per electrode contact (a CSV or TSV of name, value). */
+    Image           /**< A camera frame (PNG) shown as the video overlay of the multimodal scene. */
+};
+
+//=============================================================================================================
+/**
+ * @param[in] kind  A kind.
+ *
+ * @return Its name in commands and sessions, e.g. "evoked", "source_estimate".
+ *
+ * @since 3.0.0
+ */
+std::string_view analyze_file_kind_name(AnalyzeFileKind kind) noexcept;
+
+//=============================================================================================================
+/**
+ * @param[in] kind  A kind.
+ *
+ * @return Its name for people, e.g. "Evoked responses".
+ *
+ * @since 3.0.0
+ */
+std::string_view analyze_file_kind_label(AnalyzeFileKind kind) noexcept;
+
+//=============================================================================================================
+/**
+ * @param[in] name  A name of analyze_file_kind_name().
+ *
+ * @return The kind, or nothing for another name.
+ *
+ * @since 3.0.0
+ */
+std::optional<AnalyzeFileKind> analyze_file_kind_from_name(std::string_view name) noexcept;
+
+//=============================================================================================================
+/**
+ * @return Every kind but Unknown, in the order of the enumeration.
+ *
+ * @since 3.0.0
+ */
+std::vector<AnalyzeFileKind> analyze_file_kinds();
+
+//=============================================================================================================
+/**
+ * Finds the kind of a file: by its name as MNE and FreeSurfer name their files, else, for a FIFF file, by the
+ * blocks it holds (an inverse before a forward solution before evoked or raw data), else by the columns of a CSV.
+ *
+ * @param[in] path  The file.
+ *
+ * @return The kind; Unknown if it is none MNE Analyze reads.
+ *
+ * @since 3.0.0
+ */
+AnalyzeFileKind detect_analyze_file_kind(const std::filesystem::path& path);
+
+//=============================================================================================================
+/**
+ * @param[in] path  A source estimate of one hemisphere, "<stem>-lh.stc" or "<stem>-rh.stc".
+ *
+ * @return The file of the other hemisphere; empty if the name has no hemisphere.
+ *
+ * @since 3.0.0
+ */
+std::filesystem::path analyze_stc_partner(const std::filesystem::path& path);
+
+//=============================================================================================================
+/**
+ * @param[in] path  A FreeSurfer file of one hemisphere, e.g. "lh.pial", "rh.aparc.annot", "lh.V1.label".
+ *
+ * @return 0 for the left, 1 for the right hemisphere, -1 if the name says neither.
+ *
+ * @since 3.0.0
+ */
+int analyze_hemisphere_of(const std::filesystem::path& path);
+
+} // namespace mne
+
+#endif // MNE_ANALYZE_FILE_KIND_H

@@ -1,0 +1,161 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     analyze_window.h
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    AnalyzeWindow: the window of MNE Analyze on the shared application frame (D49, D55) in the look of the
+ *           MNE Scan hub - welcome screen, the cookbook's steps, rail, palette, tiles, inspector and status bar in the
+ *           magenta of the MNE Analyze icon - with its views: the brain, the multimodal scene of MNE Inspect, the MRI
+ *           viewer, the evoked responses, the raw data and the file inspector.
+ */
+
+#ifndef MNE_ANALYZE_WINDOW_H
+#define MNE_ANALYZE_WINDOW_H
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "analyze_brain_scene.h"
+#include "analyze_views.h"
+
+#include <analyze_session.h>
+
+#include <mne/viz/viz.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <memory>
+#include <string>
+#include <vector>
+
+//=============================================================================================================
+// DEFINE NAMESPACE mne
+//=============================================================================================================
+
+namespace mne
+{
+
+//=============================================================================================================
+/**
+ * @brief Fills an ApplicationFrame with the chrome and the views of MNE Analyze and keeps them with the session.
+ *
+ * Every action of the chrome - a step, a card or recent session of the welcome screen, a control of the inspector, a
+ * pick in the brain or the MRI - runs an analyze.* command through the registry, so the window, the palette, the
+ * control channel and agents do the same. The window outlives its frame: it never touches the frame after the frame
+ * is gone.
+ *
+ * @since 3.0.0
+ */
+class AnalyzeWindow
+{
+public:
+    //=========================================================================================================
+    /**
+     * @param[in] frame         The frame; the window fills it.
+     * @param[in] application   The application.
+     * @param[in] session       The session; it outlives the window.
+     */
+    AnalyzeWindow(viz::ApplicationFrame& frame, viz::Application& application, AnalyzeSession& session);
+
+    ~AnalyzeWindow();
+
+    AnalyzeWindow(const AnalyzeWindow&) = delete;
+    AnalyzeWindow& operator=(const AnalyzeWindow&) = delete;
+
+    /** @return The window's state for ui.inspect: tiles shown, step, scenes, MRI, evoked, inspector sections. */
+    [[nodiscard]] JSONObject inspect() const;
+
+    /** @return The brain scene. */
+    [[nodiscard]] AnalyzeBrainScene& brain()
+    {
+        return *m_brain;
+    }
+
+    /** @return The multimodal scene of MNE Inspect. */
+    [[nodiscard]] AnalyzeBrainScene& multimodal()
+    {
+        return *m_multimodal;
+    }
+
+    /** @return The MRI viewer. */
+    [[nodiscard]] AnalyzeMriFigure& mri()
+    {
+        return *m_mriFigure;
+    }
+
+    /** @return The evoked responses. */
+    [[nodiscard]] AnalyzeEvokedFigure& evoked()
+    {
+        return *m_evokedFigure;
+    }
+
+    //=========================================================================================================
+    /**
+     * Runs a command of the window's chrome that is no registry command.
+     *
+     * @param[in] command   E.g. "step.results", "welcome.preset.sample", "rail.files", "status.theme".
+     *
+     * @return Whether it is one of the window's.
+     */
+    bool chrome_command(const std::string& command);
+
+private:
+    void on_change(AnalyzeSession::Change change);
+    void apply_theme(const viz::Theme& theme);
+    void run(const std::string& id, const JSONObject& params = {});
+    void show_tiles(bool shown);
+    void open_raw();
+    void update_identity();
+    void update_steps();
+    void update_welcome();
+    void update_status();
+    void update_health();
+    void update_inspector();
+    void update_rail();
+    void show_side_panel(const std::string& id);
+    void build_view_form();
+    void read_view_form();
+    void build_step_form();
+    void focus_view_of_selection();
+    [[nodiscard]] std::vector<viz::RailEntry> rail_entries() const;
+
+    viz::ApplicationFrame& m_frame;
+    viz::Application& m_application;
+    AnalyzeSession& m_session;
+    viz::Theme m_theme;
+    int m_listener = 0;
+
+    std::unique_ptr<AnalyzeBrainScene> m_brain;
+    std::unique_ptr<AnalyzeBrainScene> m_multimodal;
+    std::unique_ptr<AnalyzeMriFigure> m_mriFigure;
+    std::unique_ptr<viz::FigureView> m_mriView;
+    std::unique_ptr<AnalyzeEvokedFigure> m_evokedFigure;
+    std::unique_ptr<viz::FigureView> m_evokedView;
+    std::shared_ptr<AnalyzeStructurePanel> m_structure;
+    std::unique_ptr<viz::PanelView> m_structureView;
+    std::unique_ptr<viz::TraceBuffer> m_rawBuffer;
+    std::unique_ptr<viz::TraceBrowserClient> m_rawBrowser;
+    std::string m_rawFile;
+
+    std::unique_ptr<viz::SettingsForm> m_viewForm;
+    std::unique_ptr<viz::FormView> m_viewFormView;
+    std::unique_ptr<AnalyzeCookbookFigure> m_cookbook;
+    std::unique_ptr<viz::FigureView> m_cookbookView;
+    std::unique_ptr<viz::SettingsForm> m_filesForm;
+    std::unique_ptr<viz::FormView> m_filesFormView;
+    std::string m_sidePanel;
+    std::vector<std::string> m_recent;
+    bool m_tilesShown = false;
+    bool m_applyingForm = false;
+};
+
+} // namespace mne
+
+#endif // MNE_ANALYZE_WINDOW_H

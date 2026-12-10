@@ -1,0 +1,903 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     analyze_session.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    AnalyzeSession: the document of MNE Analyze and the operations of its commands.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "analyze_session.h"
+
+#include <mne/io/io.h>
+
+//=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/LU>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <utility>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+/** Layers of the brain scene and whether they are shown at first. */
+const std::vector<std::pair<std::string, bool>>& layer_defaults()
+{
+    static const std::vector<std::pair<std::string, bool>> layers = {
+        {"cortex", true}, {"annotation", false}, {"estimate", true}, {"dipoles", true}, {"sensors", false}, {"digitizer", true}, {"helmet", false}, {"bem", false}, {"source_space", false}, {"field", false}, {"mri", true}, {"electrodes", true}, {"video", true}};
+    return layers;
+}
+
+JSONArray mm_array(const Eigen::Vector3d& metres)
+{
+    return JSONArray{metres.x() * 1000.0, metres.y() * 1000.0, metres.z() * 1000.0};
+}
+
+/** The q-th quantile of values, 0 <= q <= 1, linearly interpolated as numpy.percentile. */
+double quantile(std::vector<double>& values, double q)
+{
+    if (values.empty()) {
+        return 0.0;
+    }
+    const double position = q * static_cast<double>(values.size() - 1);
+    const auto lower = static_cast<std::size_t>(std::floor(position));
+    std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(lower), values.end());
+    const double low = values[lower];
+    if (lower + 1 >= values.size()) {
+        return low;
+    }
+    const double high = *std::min_element(values.begin() + static_cast<std::ptrdiff_t>(lower) + 1, values.end());
+    return low + (position - static_cast<double>(lower)) * (high - low);
+}
+
+} // namespace
+
+//=============================================================================================================
+// DEFINE GLOBAL METHODS
+//=============================================================================================================
+
+const std::vector<AnalyzeStep>& mne::analyze_steps()
+{
+    static const std::vector<AnalyzeStep> steps = {
+        {"data", "Data", "Open a subject, measurements and results, and inspect every file: its structure, metadata and a view of it.", "A1", true,
+         "mne.io.read_raw_fif, mne.read_evokeds, mne.read_source_estimate"},
+        {"anatomy", "Anatomy", "Source space and BEM surfaces of the subject (mne_setup_source_space, mne_watershed_bem, mne_setup_forward_model).", "A2", false,
+         "mne.setup_source_space, mne.make_bem_model, mne.make_bem_solution"},
+        {"alignment", "Alignment", "The MRI and the head coordinate frame aligned on the fiducials and the head shape, written as -trans.fif (mne_analyze, MNE Align).", "A3",
+         false, "mne.gui.coregistration, mne.coreg.Coregistration"},
+        {"forward", "Forward", "The forward solution of the measurement on the source space and BEM (mne_forward_solution).", "A4", false, "mne.make_forward_solution"},
+        {"covariance", "Covariance", "The noise covariance of empty-room or pre-stimulus data, regularised (mne_process_raw --cov).", "A4", false,
+         "mne.compute_raw_covariance, mne.compute_covariance"},
+        {"inverse", "Inverse", "The inverse operator from the forward solution and the noise covariance (mne_inverse_operator).", "A4", false,
+         "mne.minimum_norm.make_inverse_operator"},
+        {"results", "Results", "Source estimates (MNE, dSPM, sLORETA) on the cortex, evoked responses, dipoles and the MRI, picked and compared.", "A1", true,
+         "mne.minimum_norm.apply_inverse, mne.fit_dipole"},
+    };
+    return steps;
+}
+
+//=============================================================================================================
+
+const std::vector<std::string>& mne::analyze_layer_names()
+{
+    static const std::vector<std::string> names = [] {
+        std::vector<std::string> list;
+        for (const auto& [name, shown] : layer_defaults()) {
+            list.push_back(name);
+        }
+        return list;
+    }();
+    return names;
+}
+
+//=============================================================================================================
+// DEFINE MEMBER METHODS
+//=============================================================================================================
+
+AnalyzeViewState::AnalyzeViewState()
+{
+    for (const auto& [name, shown] : layer_defaults()) {
+        layers[name] = shown;
+    }
+}
+
+//=============================================================================================================
+
+JSONObject AnalyzeViewState::to_json() const
+{
+    JSONObject layerJson;
+    for (const auto& [name, shown] : layers) {
+        layerJson.insert(name, shown);
+    }
+    return JSONObject{{"surface", surface},
+                      {"hemisphere", hemisphere},
+                      {"preset", preset},
+                      {"time", time},
+                      {"auto_thresholds", auto_thresholds},
+                      {"thresholds", JSONArray{thresholds[0], thresholds[1], thresholds[2]}},
+                      {"colormap", colormap},
+                      {"layers", layerJson},
+                      {"crosshair", JSONArray{crosshair[0], crosshair[1], crosshair[2]}},
+                      {"condition", condition}};
+}
+
+//=============================================================================================================
+
+void AnalyzeViewState::merge(const JSONObject& json)
+{
+    surface = std::string(json["surface"].to_string(surface));
+    hemisphere = std::string(json["hemisphere"].to_string(hemisphere));
+    preset = std::string(json["preset"].to_string(preset));
+    time = json["time"].to_double(time);
+    auto_thresholds = json["auto_thresholds"].to_bool(auto_thresholds);
+    colormap = std::string(json["colormap"].to_string(colormap));
+    condition = static_cast<int>(json["condition"].to_integer(condition));
+    const JSONArray limits = json["thresholds"].to_array(JSONArray());
+    for (std::size_t i = 0; i < 3 && i < limits.size(); ++i) {
+        thresholds.at(i) = limits.at(i).to_double(thresholds.at(i));
+    }
+    const JSONArray point = json["crosshair"].to_array(JSONArray());
+    for (std::size_t i = 0; i < 3 && i < point.size(); ++i) {
+        crosshair.at(i) = point.at(i).to_double(crosshair.at(i));
+    }
+    for (const auto& [name, shown] : json["layers"].to_object(JSONObject())) {
+        if (layers.contains(name)) {
+            layers[name] = shown.to_bool(layers[name]);
+        }
+    }
+}
+
+//=============================================================================================================
+
+std::filesystem::path AnalyzeSubject::t1() const
+{
+    return empty() ? std::filesystem::path() : subjects_dir / path_from_utf8(name) / "mri" / "T1.mgz";
+}
+
+//=============================================================================================================
+
+JSONObject AnalyzePeak::to_json() const
+{
+    return JSONObject{{"time", time},
+                      {"sample", sample},
+                      {"hemisphere", std::string(hemisphere == 0 ? "lh" : "rh")},
+                      {"vertex", vertex},
+                      {"value", value},
+                      {"label", label},
+                      {"position_mm", mm_array(position)},
+                      {"frame", "MRI (surface RAS)"}};
+}
+
+//=============================================================================================================
+
+JSONObject AnalyzePick::to_json() const
+{
+    JSONObject json{{"hemisphere", std::string(hemisphere == 0 ? "lh" : "rh")},
+                    {"vertex", vertex},
+                    {"surface", surface},
+                    {"label", label},
+                    {"position_mm", mm_array(position)},
+                    {"frame", "MRI (surface RAS)"}};
+    if (scanner) {
+        json.insert("scanner_ras_mm", mm_array(*scanner));
+    }
+    if (voxel) {
+        json.insert("voxel", JSONArray{voxel->x(), voxel->y(), voxel->z()});
+    }
+    json.insert("value", value ? JSONValue(*value) : JSONValue(nullptr));
+    return json;
+}
+
+//=============================================================================================================
+
+AnalyzeSession::AnalyzeSession() = default;
+
+//=============================================================================================================
+
+int AnalyzeSession::add_listener(std::function<void(Change change)> listener)
+{
+    const int id = m_nextListener++;
+    m_listeners[id] = std::move(listener);
+    return id;
+}
+
+//=============================================================================================================
+
+void AnalyzeSession::remove_listener(int id)
+{
+    m_listeners.erase(id);
+}
+
+//=============================================================================================================
+
+void AnalyzeSession::notify(Change change)
+{
+    const auto listeners = m_listeners;
+    for (const auto& [id, listener] : listeners) {
+        if (listener) {
+            listener(change);
+        }
+    }
+}
+
+//=============================================================================================================
+
+Expected<void> AnalyzeSession::open_subject(const std::filesystem::path& subjects_dir, const std::string& subject)
+{
+    const std::filesystem::path folder = subjects_dir / path_from_utf8(subject);
+    std::error_code error;
+    if (subject.empty() || !std::filesystem::is_directory(folder / "surf", error)) {
+        return fail(ErrorCode::NotFound, "{} is no FreeSurfer subject (it has no surf folder)", utf8_from_path(folder));
+    }
+    AnalyzeSubject opened;
+    opened.subjects_dir = subjects_dir;
+    opened.name = subject;
+    for (int hemi = 0; hemi < 2; ++hemi) {
+        const std::string prefix = hemi == 0 ? "lh" : "rh";
+        for (const char* type : {"pial", "white", "inflated"}) {
+            const std::filesystem::path file = folder / "surf" / path_from_utf8(prefix + "." + type);
+            if (!std::filesystem::exists(file, error)) {
+                continue;
+            }
+            auto surface = std::make_shared<FreeSurferSurface>();
+            if (FreeSurferSurface::read(file, *surface, true) && !surface->empty()) {
+                opened.surfaces[prefix + "_" + type] = std::move(surface);
+            }
+        }
+        const std::filesystem::path aparc = folder / "label" / path_from_utf8(prefix + ".aparc.annot");
+        auto annotation = std::make_shared<FreeSurferAnnotation>();
+        if (std::filesystem::exists(aparc, error) && FreeSurferAnnotation::read(aparc, *annotation) && !annotation->empty()) {
+            opened.aparc.at(static_cast<std::size_t>(hemi)) = std::move(annotation);
+        }
+    }
+    if (opened.surfaces.empty()) {
+        return fail(ErrorCode::NotFound, "{} has no pial, white or inflated surface", utf8_from_path(folder / "surf"));
+    }
+    m_subject = std::move(opened);
+    m_t1.reset();
+    m_t1Path.clear();
+    notify(Change::Subject);
+    return {};
+}
+
+//=============================================================================================================
+
+std::string AnalyzeSession::add_file(std::shared_ptr<const AnalyzeFileContent> content, const std::string& project)
+{
+    File file;
+    file.id = std::format("f{}", m_nextFile++);
+    file.content = std::move(content);
+    file.project = project;
+    m_files.push_back(file);
+    return file.id;
+}
+
+//=============================================================================================================
+
+Expected<std::vector<std::string>> AnalyzeSession::open_file(const std::filesystem::path& path, AnalyzeFileKind kind)
+{
+    // A file opened again replaces the one open
+    std::error_code error;
+    const std::filesystem::path absolute = std::filesystem::absolute(path, error).lexically_normal();
+    for (const File& open : m_files) {
+        if (open.content->path == absolute && (kind == AnalyzeFileKind::Unknown || open.content->kind == kind)) {
+            m_selected = open.id;
+            notify(Change::Selection);
+            return std::vector<std::string>{open.id};
+        }
+    }
+    Expected<AnalyzeFileContent> read = read_analyze_file(absolute, kind);
+    if (!read) {
+        return std::unexpected(read.error());
+    }
+    auto content = std::make_shared<const AnalyzeFileContent>(std::move(*read));
+    std::vector<std::string> ids{add_file(content, {})};
+    if (content->kind == AnalyzeFileKind::Project) {
+        Project project = *content->project;
+        std::vector<std::string> missing;
+        for (const AnalyzeProjectFile& member : resolve_analyze_project_files(project, absolute, analyze_project_extraction_root(project), &missing)) {
+            Expected<AnalyzeFileContent> part = read_analyze_file(member.path, analyze_kind_of_role(member.role));
+            if (!part) {
+                part = read_analyze_file(member.path);
+            }
+            if (part) {
+                ids.push_back(add_file(std::make_shared<const AnalyzeFileContent>(std::move(*part)), ids.front()));
+            }
+        }
+    }
+    if (content->kind == AnalyzeFileKind::SourceEstimate) {
+        const std::filesystem::path partner = analyze_stc_partner(absolute);
+        const bool partnerOpen = std::ranges::any_of(m_files, [&partner](const File& f) { return f.content->path == partner; });
+        if (!partner.empty() && !partnerOpen && std::filesystem::exists(partner, error)) {
+            if (Expected<AnalyzeFileContent> other = read_analyze_file(partner, AnalyzeFileKind::SourceEstimate)) {
+                ids.push_back(add_file(std::make_shared<const AnalyzeFileContent>(std::move(*other)), {}));
+            }
+        }
+    }
+    m_selected = ids.front();
+    notify(Change::Files);
+    // An estimate read from files is shown as it opens; that of a project too
+    for (const std::string& id : ids) {
+        const File* opened = file(id);
+        if (opened != nullptr && opened->content->kind == AnalyzeFileKind::SourceEstimate) {
+            if (load_estimate_files(*opened)) {
+                break;
+            }
+        }
+    }
+    return ids;
+}
+
+//=============================================================================================================
+
+Expected<void> AnalyzeSession::load_estimate_files(const File& file)
+{
+    std::array<const File*, 2> halves{nullptr, nullptr};
+    const int hemi = file.content->hemisphere;
+    if (hemi < 0) {
+        return fail(ErrorCode::InvalidArgument, "{} names no hemisphere", utf8_from_path(file.content->path.filename()));
+    }
+    halves.at(static_cast<std::size_t>(hemi)) = &file;
+    const std::filesystem::path partner = analyze_stc_partner(file.content->path);
+    for (const File& other : m_files) {
+        if (other.content->path == partner) {
+            halves.at(static_cast<std::size_t>(1 - hemi)) = &other;
+        }
+    }
+    AnalyzeEstimate estimate;
+    estimate.method = "file";
+    std::vector<VertexIndex> vertices;
+    std::vector<const Eigen::MatrixXd*> blocks;
+    Eigen::Index rows = 0;
+    for (std::size_t h = 0; h < 2; ++h) {
+        if (halves.at(h) == nullptr) {
+            continue;
+        }
+        const SourceEstimate& part = *halves.at(h)->content->estimate;
+        estimate.files.at(h) = halves.at(h)->content->path;
+        if (h == 0) {
+            estimate.left_rows = part.data.rows();
+        }
+        vertices.insert(vertices.end(), part.vertices.begin(), part.vertices.end());
+        blocks.push_back(&part.data);
+        rows += part.data.rows();
+        estimate.stc.tmin = part.tmin;
+        estimate.stc.tstep = part.tstep;
+        estimate.stc.times = part.times;
+    }
+    Eigen::Index cols = blocks.front()->cols();
+    estimate.stc.data.resize(rows, cols);
+    Eigen::Index row = 0;
+    for (const Eigen::MatrixXd* block : blocks) {
+        if (block->cols() != cols) {
+            return fail(ErrorCode::InvalidArgument, "the hemispheres of {} have different samples", utf8_from_path(file.content->path.filename()));
+        }
+        estimate.stc.data.middleRows(row, block->rows()) = *block;
+        row += block->rows();
+    }
+    estimate.stc.vertices = std::move(vertices);
+    m_estimate = std::move(estimate);
+    if (const std::optional<AnalyzePeak> top = peak()) {
+        m_view.time = top->time;
+    }
+    notify(Change::Estimate);
+    return {};
+}
+
+//=============================================================================================================
+
+bool AnalyzeSession::close_file(const std::string& id)
+{
+    const auto found = std::ranges::find(m_files, id, &File::id);
+    if (found == m_files.end()) {
+        return false;
+    }
+    const std::filesystem::path closed = found->content->path;
+    // The files of a project close with it
+    std::erase_if(m_files, [&id](const File& f) { return f.id == id || f.project == id; });
+    // An estimate read from files goes with either of them
+    const bool filesGone = m_estimate && m_estimate->method == "file" &&
+        (closed == m_estimate->files[0] || closed == m_estimate->files[1]);
+    if (m_estimate && (m_estimate->inverse_id == id || m_estimate->evoked_id == id || filesGone)) {
+        m_estimate.reset();
+        notify(Change::Estimate);
+    }
+    if (m_selected == id || !file(m_selected)) {
+        m_selected = m_files.empty() ? std::string() : m_files.back().id;
+    }
+    notify(Change::Files);
+    return true;
+}
+
+//=============================================================================================================
+
+void AnalyzeSession::clear()
+{
+    m_files.clear();
+    m_subject = AnalyzeSubject();
+    m_estimate.reset();
+    m_pick.reset();
+    m_view = AnalyzeViewState();
+    m_step = "data";
+    m_selected.clear();
+    m_t1.reset();
+    m_t1Path.clear();
+    for (const Change change : {Change::Subject, Change::Files, Change::Estimate, Change::View, Change::Step, Change::Pick}) {
+        notify(change);
+    }
+}
+
+//=============================================================================================================
+
+const AnalyzeSession::File* AnalyzeSession::file(const std::string& id) const
+{
+    const auto found = std::ranges::find(m_files, id, &File::id);
+    return found != m_files.end() ? &*found : nullptr;
+}
+
+//=============================================================================================================
+
+const AnalyzeSession::File* AnalyzeSession::latest(AnalyzeFileKind kind) const
+{
+    for (auto it = m_files.rbegin(); it != m_files.rend(); ++it) {
+        if (it->content->kind == kind) {
+            return &*it;
+        }
+    }
+    return nullptr;
+}
+
+//=============================================================================================================
+
+bool AnalyzeSession::select_file(const std::string& id)
+{
+    if (file(id) == nullptr) {
+        return false;
+    }
+    m_selected = id;
+    notify(Change::Selection);
+    return true;
+}
+
+//=============================================================================================================
+
+Expected<const AnalyzeEstimate*> AnalyzeSession::apply_inverse(const std::string& method, double snr, int condition, bool baseline)
+{
+    const File* inverseFile = latest(AnalyzeFileKind::Inverse);
+    const File* evokedFile = latest(AnalyzeFileKind::Evoked);
+    if (inverseFile == nullptr || evokedFile == nullptr) {
+        return fail(ErrorCode::NotFound, "an inverse operator (-inv.fif) and evoked responses (-ave.fif) must be open");
+    }
+    const EvokedSet& set = *evokedFile->content->evoked;
+    if (condition < 0 || condition >= std::ssize(set.evoked)) {
+        return fail(ErrorCode::InvalidArgument, "the evoked responses have {} conditions, not {}", set.evoked.size(), condition + 1);
+    }
+    if (snr <= 0.0) {
+        return fail(ErrorCode::InvalidArgument, "the SNR must be positive");
+    }
+    // As mne.read_evokeds(baseline=(None, 0)): the mean from the first sample to the stimulus is subtracted
+    const Evoked& stored = set.evoked[static_cast<std::size_t>(condition)];
+    Evoked::Baseline interval;
+    if (baseline && stored.times.size() > 0 && stored.times(0) < 0.0f) {
+        interval = std::pair<float, float>{stored.times(0), 0.0f};
+    }
+    Expected<Evoked> evoked = read_evoked(evokedFile->content->path, condition, interval);
+    if (!evoked) {
+        return std::unexpected(evoked.error());
+    }
+    const InverseOperator& inverse = *inverseFile->content->inverse;
+    const auto lambda2 = static_cast<float>(1.0 / (snr * snr));
+    MinimumNorm minimumNorm(inverse, lambda2, method);
+    SourceEstimate stc = minimumNorm.calculateInverse(*evoked);
+    if (stc.empty()) {
+        return fail(ErrorCode::InvalidArgument, "the inverse operator does not apply to {}", stored.comment);
+    }
+    AnalyzeEstimate estimate;
+    estimate.src = std::make_shared<const SourceSpaces>(inverse.src);
+    // The vertices of the sources, the left hemisphere first, as the rows of the estimate
+    std::vector<VertexIndex> vertices;
+    for (std::int32_t s = 0; s < inverse.src.size(); ++s) {
+        const SourceSpaceHemisphere* hemisphere = inverse.src.hemisphereAt(s);
+        if (hemisphere == nullptr) {
+            continue;
+        }
+        if (inverse.src.hemiOf(s) == 0) {
+            estimate.left_rows = std::ssize(hemisphere->vertno);
+        }
+        vertices.insert(vertices.end(), hemisphere->vertno.begin(), hemisphere->vertno.end());
+    }
+    if (stc.vertices.empty() && std::ssize(vertices) == stc.data.rows()) {
+        stc.vertices = std::move(vertices);
+    }
+    estimate.stc = std::move(stc);
+    estimate.method = method;
+    estimate.condition = stored.comment;
+    estimate.snr = snr;
+    estimate.inverse_id = inverseFile->id;
+    estimate.evoked_id = evokedFile->id;
+    m_estimate = std::move(estimate);
+    // The views go to the peak: its time and, in the MRI, its source
+    if (const std::optional<AnalyzePeak> top = peak()) {
+        m_view.time = top->time;
+        m_view.crosshair = {top->position.x(), top->position.y(), top->position.z()};
+        m_view.condition = condition;
+    }
+    notify(Change::Estimate);
+    notify(Change::View);
+    return &*m_estimate;
+}
+
+//=============================================================================================================
+
+std::optional<AnalyzePeak> AnalyzeSession::peak() const
+{
+    if (!m_estimate || m_estimate->stc.data.size() == 0) {
+        return std::nullopt;
+    }
+    const SourceEstimate& stc = m_estimate->stc;
+    Eigen::Index first = 0;
+    while (first < stc.times.size() && stc.times(first) < 0.0f) {
+        ++first;
+    }
+    if (first >= stc.data.cols()) {
+        first = 0;
+    }
+    Eigen::Index row = 0;
+    Eigen::Index col = 0;
+    stc.data.rightCols(stc.data.cols() - first).cwiseAbs().maxCoeff(&row, &col);
+    col += first;
+    AnalyzePeak top;
+    top.sample = static_cast<int>(col);
+    top.time = col < stc.times.size() ? stc.times(col) : stc.tmin + stc.tstep * static_cast<float>(col);
+    top.value = stc.data(row, col);
+    top.hemisphere = row < m_estimate->left_rows ? 0 : 1;
+    top.vertex = row < std::ssize(stc.vertices) ? stc.vertices[static_cast<std::size_t>(row)].value() : -1;
+    top.label = label_of(top.hemisphere, top.vertex);
+    // The source's position in MRI surface RAS: the white surface it lies on, else its point of the source space -
+    // which an inverse operator keeps in head coordinates (D45)
+    if (const std::optional<Eigen::Vector3d> white = vertex_position(top.hemisphere, top.vertex, "white")) {
+        top.position = *white;
+        return top;
+    }
+    top.position = Eigen::Vector3d::Zero();
+    if (m_estimate->src) {
+        for (std::int32_t s = 0; s < m_estimate->src->size(); ++s) {
+            const SourceSpaceHemisphere* hemisphere = m_estimate->src->hemisphereAt(s);
+            if (hemisphere == nullptr || m_estimate->src->hemiOf(s) != top.hemisphere || top.vertex < 0 || top.vertex >= hemisphere->rr.rows()) {
+                continue;
+            }
+            const Eigen::MatrixX3f point = hemisphere->rr.row(top.vertex);
+            if (hemisphere->coord_frame == FIFFV_COORD_MRI) {
+                top.position = point.row(0).transpose().cast<double>();
+            } else if (const std::optional<Transform> headToMri = head_to_mri(); hemisphere->coord_frame == FIFFV_COORD_HEAD && headToMri) {
+                top.position = headToMri->apply_trans(point).row(0).transpose().cast<double>();
+            }
+            break;
+        }
+    }
+    return top;
+}
+
+//=============================================================================================================
+
+std::string AnalyzeSession::label_of(int hemisphere, int vertex) const
+{
+    if (hemisphere < 0 || hemisphere > 1 || vertex < 0) {
+        return "unknown";
+    }
+    const std::shared_ptr<const FreeSurferAnnotation>& annotation = m_subject.aparc.at(static_cast<std::size_t>(hemisphere));
+    if (!annotation) {
+        return "unknown";
+    }
+    const Eigen::VectorXi labels = annotation->getLabelIds();
+    if (vertex >= labels.size()) {
+        return "unknown";
+    }
+    const FreeSurferColorTable table = annotation->getColortable();
+    const Eigen::VectorXi ids = table.getLabelIds();
+    for (Eigen::Index i = 0; i < ids.size(); ++i) {
+        if (ids(i) == labels(vertex)) {
+            return table.getNames()[static_cast<std::size_t>(i)];
+        }
+    }
+    return "unknown";
+}
+
+//=============================================================================================================
+
+std::optional<Eigen::Vector3d> AnalyzeSession::vertex_position(int hemisphere, int vertex, const std::string& surface) const
+{
+    const auto found = m_subject.surfaces.find(std::string(hemisphere == 0 ? "lh_" : "rh_") + surface);
+    if (found == m_subject.surfaces.end() || vertex < 0 || vertex >= found->second->rr().rows()) {
+        return std::nullopt;
+    }
+    return found->second->rr().row(vertex).transpose().cast<double>();
+}
+
+//=============================================================================================================
+
+Expected<AnalyzePick> AnalyzeSession::pick(int hemisphere, int vertex)
+{
+    if (m_subject.empty()) {
+        return fail(ErrorCode::NotFound, "no subject is open");
+    }
+    if (hemisphere < 0 || hemisphere > 1) {
+        return fail(ErrorCode::InvalidArgument, "hemisphere {} is neither 0 (left) nor 1 (right)", hemisphere);
+    }
+    AnalyzePick result;
+    result.hemisphere = hemisphere;
+    result.vertex = vertex;
+    // The inflated surface is no place in the head: its vertices stand where they lie on the pial surface
+    result.surface = m_view.surface == "white" ? "white" : "pial";
+    std::optional<Eigen::Vector3d> position = vertex_position(hemisphere, vertex, result.surface);
+    if (!position) {
+        result.surface = "white";
+        position = vertex_position(hemisphere, vertex, "white");
+    }
+    if (!position) {
+        return fail(ErrorCode::InvalidArgument, "vertex {} is no vertex of the {} hemisphere of {}", vertex, hemisphere == 0 ? "left" : "right", m_subject.name);
+    }
+    result.position = *position;
+    result.label = label_of(hemisphere, vertex);
+    if (const std::shared_ptr<const MRIVolume> volume = mri()) {
+        const Eigen::Matrix4d tkr = volume->computeVox2RasTkr().cast<double>();
+        const Eigen::Vector4d voxel = tkr.inverse() * result.position.homogeneous();
+        result.voxel = Eigen::Vector3i(static_cast<int>(std::lround(voxel.x())), static_cast<int>(std::lround(voxel.y())), static_cast<int>(std::lround(voxel.z())));
+        // vox2ras and vox2ras-tkr are both in metres
+        const Eigen::Vector4d scanner = volume->computeVox2Ras().cast<double>() * voxel;
+        result.scanner = scanner.head<3>();
+    }
+    if (m_estimate && m_estimate->stc.data.cols() > 0) {
+        const SourceEstimate& stc = m_estimate->stc;
+        const Eigen::Index begin = hemisphere == 0 ? 0 : m_estimate->left_rows;
+        const Eigen::Index end = hemisphere == 0 ? m_estimate->left_rows : std::ssize(stc.vertices);
+        for (Eigen::Index r = begin; r < end; ++r) {
+            if (stc.vertices[static_cast<std::size_t>(r)].value() == vertex) {
+                const auto column = static_cast<Eigen::Index>(std::clamp<double>(std::round((m_view.time - stc.tmin) / std::max(stc.tstep, 1e-9f)), 0.0,
+                                                                                 static_cast<double>(stc.data.cols() - 1)));
+                result.value = stc.data(r, column);
+                break;
+            }
+        }
+    }
+    m_pick = result;
+    m_view.crosshair = {result.position.x(), result.position.y(), result.position.z()};
+    notify(Change::Pick);
+    notify(Change::View);
+    return result;
+}
+
+//=============================================================================================================
+
+void AnalyzeSession::set_view(AnalyzeViewState view)
+{
+    m_view = std::move(view);
+    notify(Change::View);
+}
+
+//=============================================================================================================
+
+std::array<double, 3> AnalyzeSession::effective_thresholds() const
+{
+    if (!m_view.auto_thresholds || !m_estimate || m_estimate->stc.data.size() == 0) {
+        return m_view.thresholds;
+    }
+    const Eigen::MatrixXd magnitude = m_estimate->stc.data.cwiseAbs();
+    std::vector<double> values(magnitude.data(), magnitude.data() + magnitude.size());
+    const double low = quantile(values, 0.96);
+    const double mid = quantile(values, 0.975);
+    const double high = quantile(values, 0.9995);
+    return {low, mid, high};
+}
+
+//=============================================================================================================
+
+bool AnalyzeSession::set_step(const std::string& step)
+{
+    if (std::ranges::none_of(analyze_steps(), [&step](const AnalyzeStep& s) { return s.id == step; })) {
+        return false;
+    }
+    m_step = step;
+    notify(Change::Step);
+    return true;
+}
+
+//=============================================================================================================
+
+std::optional<Transform> AnalyzeSession::head_to_mri() const
+{
+    if (const File* trans = latest(AnalyzeFileKind::Transform)) {
+        if (Expected<Transform> read = read_trans(trans->content->path, FIFFV_COORD_HEAD, FIFFV_COORD_MRI)) {
+            return *read;
+        }
+    }
+    for (const AnalyzeFileKind kind : {AnalyzeFileKind::Inverse, AnalyzeFileKind::Forward}) {
+        if (const File* operatorFile = latest(kind)) {
+            const Transform& mriHead = kind == AnalyzeFileKind::Inverse ? operatorFile->content->inverse->mri_head_t : operatorFile->content->forward->mri_head_t;
+            if (mriHead.from == FIFFV_COORD_MRI && mriHead.to == FIFFV_COORD_HEAD) {
+                return mriHead.inverted();
+            }
+            if (mriHead.from == FIFFV_COORD_HEAD && mriHead.to == FIFFV_COORD_MRI) {
+                return mriHead;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+//=============================================================================================================
+
+std::string AnalyzeSession::head_to_mri_source() const
+{
+    if (const File* trans = latest(AnalyzeFileKind::Transform)) {
+        return utf8_from_path(trans->content->path.filename());
+    }
+    for (const AnalyzeFileKind kind : {AnalyzeFileKind::Inverse, AnalyzeFileKind::Forward}) {
+        if (const File* operatorFile = latest(kind)) {
+            const Transform& mriHead = kind == AnalyzeFileKind::Inverse ? operatorFile->content->inverse->mri_head_t : operatorFile->content->forward->mri_head_t;
+            if (!mriHead.empty()) {
+                return utf8_from_path(operatorFile->content->path.filename());
+            }
+        }
+    }
+    return {};
+}
+
+//=============================================================================================================
+
+std::shared_ptr<const MRIVolume> AnalyzeSession::mri() const
+{
+    if (const File* volume = latest(AnalyzeFileKind::MriVolume)) {
+        return volume->content->volume;
+    }
+    const std::filesystem::path t1 = m_subject.t1();
+    std::error_code error;
+    if (t1.empty() || !std::filesystem::exists(t1, error)) {
+        return nullptr;
+    }
+    if (m_t1Path != t1) {
+        m_t1Path = t1;
+        auto volume = std::make_shared<MRIVolume>();
+        m_t1 = volume->read(utf8_from_path(t1)) && volume->isValid() ? std::move(volume) : nullptr;
+    }
+    return m_t1;
+}
+
+//=============================================================================================================
+
+std::shared_ptr<const Project> AnalyzeSession::project() const
+{
+    const File* project = latest(AnalyzeFileKind::Project);
+    return project != nullptr ? project->content->project : nullptr;
+}
+
+//=============================================================================================================
+
+Expected<void> AnalyzeSession::write_project(const std::filesystem::path& path) const
+{
+    std::vector<AnalyzeExportFile> files;
+    for (const File& f : m_files) {
+        if (f.content->kind != AnalyzeFileKind::Project) {
+            files.push_back(AnalyzeExportFile{f.content->path, analyze_role_of_kind(f.content->kind)});
+        }
+    }
+    const std::shared_ptr<const Project> opened = project();
+    const bool embed = to_lower(utf8_from_path(path.extension())) == ".mnx";
+    const Project written = build_analyze_export_project(opened ? *opened : Project(), files, path, embed, m_subject.empty() ? std::string("subject") : m_subject.name);
+    return MnaFile::write(written, path);
+}
+
+//=============================================================================================================
+
+JSONObject AnalyzeSession::to_json() const
+{
+    JSONArray fileList;
+    for (const File& f : m_files) {
+        if (f.project.empty()) {
+            fileList.append(JSONObject{{"path", utf8_from_path(f.content->path)}, {"kind", std::string(analyze_file_kind_name(f.content->kind))}});
+        }
+    }
+    JSONObject json{{"subject", JSONObject{{"subjects_dir", utf8_from_path(m_subject.subjects_dir)}, {"name", m_subject.name}}},
+                    {"files", fileList},
+                    {"view", m_view.to_json()},
+                    {"step", m_step}};
+    if (m_estimate && m_estimate->method != "file") {
+        json.insert("estimate", JSONObject{{"method", m_estimate->method}, {"snr", m_estimate->snr}, {"condition", m_view.condition}});
+    }
+    if (m_pick) {
+        json.insert("pick", JSONObject{{"hemisphere", m_pick->hemisphere}, {"vertex", m_pick->vertex}});
+    }
+    return json;
+}
+
+//=============================================================================================================
+
+std::vector<std::string> AnalyzeSession::from_json(const JSONObject& json)
+{
+    clear();
+    std::vector<std::string> problems;
+    const JSONObject subject = json["subject"].to_object(JSONObject());
+    if (!subject["name"].to_std_string().empty()) {
+        if (Expected<void> opened = open_subject(path_from_utf8(subject["subjects_dir"].to_std_string()), subject["name"].to_std_string()); !opened) {
+            problems.push_back(opened.error().what());
+        }
+    }
+    for (const JSONValue& entry : json["files"].to_array(JSONArray())) {
+        const std::string path = entry["path"].to_std_string();
+        const AnalyzeFileKind kind = analyze_file_kind_from_name(entry["kind"].to_std_string()).value_or(AnalyzeFileKind::Unknown);
+        if (Expected<std::vector<std::string>> opened = open_file(path_from_utf8(path), kind); !opened) {
+            problems.push_back(std::format("{}: {}", path, opened.error().what()));
+        }
+    }
+    AnalyzeViewState view;
+    view.merge(json["view"].to_object(JSONObject()));
+    if (const JSONObject estimate = json["estimate"].to_object(JSONObject()); !estimate.empty()) {
+        if (auto made = apply_inverse(std::string(estimate["method"].to_string("dSPM")), estimate["snr"].to_double(3.0), static_cast<int>(estimate["condition"].to_integer(0))); !made) {
+            problems.push_back(made.error().what());
+        }
+    }
+    set_view(view);
+    if (const JSONObject picked = json["pick"].to_object(JSONObject()); !picked.empty()) {
+        static_cast<void>(pick(static_cast<int>(picked["hemisphere"].to_integer(0)), static_cast<int>(picked["vertex"].to_integer(0))));
+        set_view(view);
+    }
+    set_step(std::string(json["step"].to_string("data")));
+    return problems;
+}
+
+//=============================================================================================================
+
+JSONObject AnalyzeSession::status() const
+{
+    JSONArray fileList;
+    for (const File& f : m_files) {
+        fileList.append(JSONObject{{"id", f.id},
+                                   {"path", utf8_from_path(f.content->path)},
+                                   {"name", utf8_from_path(f.content->path.filename())},
+                                   {"kind", std::string(analyze_file_kind_name(f.content->kind))},
+                                   {"project", f.project}});
+    }
+    JSONObject json{{"subject", JSONObject{{"subjects_dir", utf8_from_path(m_subject.subjects_dir)}, {"name", m_subject.name}, {"surfaces", static_cast<std::int64_t>(m_subject.surfaces.size())}, {"parcellation", m_subject.aparc[0] != nullptr || m_subject.aparc[1] != nullptr}}},
+                    {"files", fileList},
+                    {"selected", m_selected},
+                    {"step", m_step},
+                    {"view", m_view.to_json()},
+                    {"head_to_mri", head_to_mri_source()}};
+    if (m_estimate) {
+        const std::array<double, 3> limits = effective_thresholds();
+        json.insert("estimate", JSONObject{{"method", m_estimate->method}, {"condition", m_estimate->condition}, {"snr", m_estimate->snr}, {"sources", static_cast<std::int64_t>(m_estimate->stc.data.rows())}, {"samples", static_cast<std::int64_t>(m_estimate->stc.data.cols())}, {"thresholds", JSONArray{limits[0], limits[1], limits[2]}}});
+    }
+    if (const std::optional<AnalyzePeak> top = peak()) {
+        json.insert("peak", top->to_json());
+    }
+    if (m_pick) {
+        json.insert("pick", m_pick->to_json());
+    }
+    return json;
+}

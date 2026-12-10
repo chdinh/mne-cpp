@@ -1,0 +1,151 @@
+{
+  "mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif": {
+    "kind": "raw",
+    "nchan": 376,
+    "sfreq": 300.307495,
+    "n_times": 6007,
+    "first_samp": 12900,
+    "dig": 146,
+    "bads": 2,
+    "dig_cardinal": 3,
+    "dig_hpi": 4,
+    "dig_eeg": 61,
+    "dig_extra": 78
+  },
+  "mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif": {
+    "kind": "evoked",
+    "nchan": 376,
+    "conditions": [
+      "Left Auditory",
+      "Right Auditory",
+      "Left visual",
+      "Right visual"
+    ],
+    "nave": [
+      55,
+      61,
+      67,
+      58
+    ],
+    "tmin_ms": -199.795213,
+    "tmax_ms": 499.488033
+  },
+  "mne-cpp-test-data/MEG/sample/sample_audvis-cov.fif": {
+    "kind": "covariance",
+    "nchan": 366,
+    "nfree": 15972
+  },
+  "mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif": {
+    "kind": "forward",
+    "nsource": 7928,
+    "nchan": 366
+  },
+  "MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-inv.fif": {
+    "kind": "inverse",
+    "nsource": 7498,
+    "nchan": 305
+  },
+  "mne-cpp-test-data/subjects/sample/bem/sample-oct-6-src.fif": {
+    "kind": "source_space",
+    "nuse": [
+      4098,
+      4098
+    ],
+    "np": [
+      155407,
+      156866
+    ]
+  },
+  "mne-cpp-test-data/Result/parity/compute_raw_inverse/ref-lh.stc": {
+    "kind": "source_estimate",
+    "lh_vertices": 3732,
+    "rh_vertices": 3766,
+    "n_times": 421,
+    "tmin_ms": -199.795212,
+    "tstep_ms": 1.66496015
+  },
+  "mne-cpp-test-data/subjects/sample/surf/lh.white": {
+    "kind": "surface",
+    "vertices": 155407,
+    "triangles": 310810
+  },
+  "mne-cpp-test-data/subjects/sample/label/lh.aparc.annot": {
+    "kind": "annotation",
+    "vertices": 155407,
+    "labels": 36
+  },
+  "mne-cpp-test-data/subjects/sample/label/lh.V1.label": {
+    "kind": "label",
+    "vertices": 5638
+  },
+  "mne-cpp-test-data/subjects/sample/bem/sample-5120-bem.fif": {
+    "kind": "bem",
+    "np": [
+      2562
+    ],
+    "ntri": [
+      5120
+    ]
+  },
+  "mne-cpp-test-data/subjects/sample/bem/sample-5120-bem-sol.fif": {
+    "kind": "bem_solution",
+    "np": [
+      2562
+    ],
+    "ntri": [
+      5120
+    ]
+  },
+  "mne-cpp-test-data/subjects/sample/bem/sample-1280-1280-1280-bem.fif": {
+    "kind": "bem",
+    "np": [
+      642,
+      642,
+      642
+    ],
+    "ntri": [
+      1280,
+      1280,
+      1280
+    ]
+  },
+  "MNE-sample-data/MEG/sample/sample_audvis_raw-trans.fif": {
+    "kind": "transform",
+    "from": 4,
+    "to": 5,
+    "translation_mm": [
+      2.06990982,
+      11.3021433,
+      -27.5552198
+    ]
+  },
+  "MNE-sample-data/MEG/sample/sample_audvis_set1.dip": {
+    "kind": "dipoles",
+    "count": 34,
+    "first_ms": 40.0,
+    "best_gof": 60.9
+  },
+  "MNE-sample-data/subjects/sample/mri/T1.mgz": {
+    "kind": "mri",
+    "shape": [
+      256,
+      256,
+      256
+    ],
+    "frames": 1,
+    "zooms": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "c_ras_mm": [
+      -5.27361298,
+      9.03908539,
+      -27.2879639
+    ]
+  },
+  "mne-cpp-test-data/BIDS/sub-01/ses-01/ieeg/sub-01_ses-01_electrodes.tsv": {
+    "kind": "electrodes",
+    "contacts": 10
+  }
+}

@@ -1,0 +1,210 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     analyze_views.h
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The views of MNE Analyze besides the brain scenes: the MRI viewer (three planes with the crosshair of
+ *           the pick), the evoked responses with the time shown, the steps of the cookbook and the structure of the
+ *           file in the inspector.
+ */
+
+#ifndef MNE_ANALYZE_VIEWS_H
+#define MNE_ANALYZE_VIEWS_H
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include <analyze_mri_planes.h>
+#include <analyze_session.h>
+
+#include <mne/viz/viz.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <array>
+#include <functional>
+#include <memory>
+#include <string>
+
+//=============================================================================================================
+// DEFINE NAMESPACE mne
+//=============================================================================================================
+
+namespace mne
+{
+
+//=============================================================================================================
+/**
+ * @brief The MRI viewer: the axial, coronal and sagittal planes of the session's MRI through the crosshair, in the
+ * neurological convention with their directions written at the edges, the crosshair in the accent colour and its
+ * position in MRI surface RAS, scanner RAS and voxels. A click in a plane moves the crosshair there.
+ *
+ * @since 3.0.0
+ */
+class AnalyzeMriFigure : public viz::SceneFigure
+{
+public:
+    /** @param[in] session  The session; it outlives the figure. */
+    explicit AnalyzeMriFigure(AnalyzeSession& session);
+
+    /** @param[in] theme    The window's theme. */
+    void set_theme(const viz::Theme& theme);
+
+    /** @param[in] clicked  Called with the point of surface RAS (metres) a click picked. */
+    void set_click_handler(std::function<void(const Eigen::Vector3d& point)> clicked);
+
+    /** Reads the session's MRI and crosshair again. */
+    void refresh();
+
+    /** @return The planes; nullptr before an MRI. */
+    [[nodiscard]] const AnalyzeMriPlanes* planes() const
+    {
+        return m_planes.get();
+    }
+
+    /** @return Where each plane was drawn last: axial, coronal, sagittal. */
+    [[nodiscard]] const std::array<viz::Rect, 3>& plane_rects() const
+    {
+        return m_rects;
+    }
+
+    viz::Rect bounds() const override;
+    void draw(viz::Canvas& canvas, const viz::TextMetrics& metrics, const viz::Font& font) const override;
+    void resize(double width, double height) override;
+    bool press(viz::Point point, viz::Modifier modifiers) override;
+
+private:
+    [[nodiscard]] std::array<viz::Rect, 3> layout() const;
+
+    AnalyzeSession& m_session;
+    viz::Theme m_theme;
+    std::unique_ptr<AnalyzeMriPlanes> m_planes;
+    std::array<std::shared_ptr<const viz::Image>, 3> m_images;
+    std::array<double, 3> m_imagedAt{1e9, 1e9, 1e9};
+    mutable std::array<viz::Rect, 3> m_rects;
+    std::function<void(const Eigen::Vector3d&)> m_clicked;
+    double m_width = 600.0;
+    double m_height = 300.0;
+};
+
+//=============================================================================================================
+/**
+ * @brief The evoked responses of one channel type as a butterfly plot, with the time the views show and the peak
+ * of the estimate marked. The mean before the stimulus is subtracted, as for the estimate and in MNE-Python's
+ * mne.read_evokeds(baseline=(None, 0)).
+ *
+ * @since 3.0.0
+ */
+class AnalyzeEvokedFigure : public viz::ButterflyFigure
+{
+public:
+    /** @param[in] session  The session; it outlives the figure. */
+    explicit AnalyzeEvokedFigure(AnalyzeSession& session);
+
+    /** @param[in] theme    The window's theme. */
+    void set_theme(const viz::Theme& theme);
+
+    /** @param[in] type     The channel type shown: 0 gradiometers, 1 magnetometers, 2 EEG. */
+    void set_channel_type(int type);
+
+    /** Reads the session's evoked responses, condition and time again. */
+    void refresh();
+
+    /** @return The x of the time cursor in a canvas of @p width x @p height; nothing without responses. */
+    [[nodiscard]] std::optional<double> cursor_x(double width, double height) const;
+
+    void draw(viz::Canvas& canvas, const viz::TextMetrics& metrics, const viz::Font& font) const override;
+
+private:
+    AnalyzeSession& m_session;
+    viz::Theme m_theme;
+    std::shared_ptr<const EvokedSet> m_evoked;
+    Eigen::MatrixXd m_data; /**< The condition shown with the mean before the stimulus subtracted, as the estimate. */
+    int m_type = 0;
+    double m_time = 0.0;
+    std::optional<double> m_peak;
+    std::string m_comment;
+};
+
+//=============================================================================================================
+/**
+ * @brief The steps of the cookbook as a side panel: all seven as a timeline with what each does, its MNE-Python
+ * functions and whether it works or which package brings it; or one step of a later package, which says what it will
+ * do and what to do until then. A click on a step of the timeline goes there.
+ *
+ * @since 3.0.0
+ */
+class AnalyzeCookbookFigure : public viz::SceneFigure
+{
+public:
+    /** @param[in] session  The session; it outlives the figure. */
+    explicit AnalyzeCookbookFigure(AnalyzeSession& session);
+
+    /** @param[in] theme    The window's theme. */
+    void set_theme(const viz::Theme& theme);
+
+    /** @param[in] step     The step shown alone; empty for the timeline of all steps. */
+    void set_step(std::string step);
+
+    /** @param[in] clicked  Called with the id of a step clicked in the timeline. */
+    void set_click_handler(std::function<void(const std::string& step)> clicked);
+
+    /** @return The step shown alone; empty for the timeline. */
+    [[nodiscard]] const std::string& step() const
+    {
+        return m_step;
+    }
+
+    viz::Rect bounds() const override;
+    void draw(viz::Canvas& canvas, const viz::TextMetrics& metrics, const viz::Font& font) const override;
+    void resize(double width, double height) override;
+    bool press(viz::Point point, viz::Modifier modifiers) override;
+
+private:
+    void draw_step(viz::Canvas& canvas, const viz::TextMetrics& metrics, const AnalyzeStep& step, std::size_t index) const;
+    void draw_timeline(viz::Canvas& canvas, const viz::TextMetrics& metrics) const;
+
+    AnalyzeSession& m_session;
+    viz::Theme m_theme;
+    std::string m_step;
+    std::function<void(const std::string&)> m_clicked;
+    mutable std::vector<std::pair<viz::Rect, std::string>> m_rows;
+    double m_width = 300.0;
+    double m_height = 600.0;
+};
+
+//=============================================================================================================
+/**
+ * @brief The structure of the file shown in the file inspector: the FIFF block and tag tree, the MNA document or the
+ * parts of the file, as an expandable tree.
+ *
+ * @since 3.0.0
+ */
+class AnalyzeStructurePanel : public viz::Panel
+{
+public:
+    AnalyzeStructurePanel();
+
+    /** @param[in] content  The file; nullptr empties the tree. */
+    void set_file(const AnalyzeFileContent* content);
+
+    /** @return The tree. */
+    [[nodiscard]] viz::ItemTree& items()
+    {
+        return *m_items;
+    }
+
+private:
+    std::shared_ptr<viz::ItemTree> m_items;
+};
+
+} // namespace mne
+
+#endif // MNE_ANALYZE_VIEWS_H

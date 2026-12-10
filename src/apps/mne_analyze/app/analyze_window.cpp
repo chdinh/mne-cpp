@@ -1,0 +1,909 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     analyze_window.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    AnalyzeWindow: the chrome and views of MNE Analyze on the shared application frame.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "analyze_window.h"
+
+#include <mne/base/base.h>
+#include <mne/engine/engine.h>
+#include <mne/io/io.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <format>
+#include <utility>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+using namespace mne::viz;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+/** The layout of the views: the file inspector, the brain with the multimodal scene, the MRI over the responses. */
+constexpr const char* kLayout = R"({"version": 1, "focus": "brain", "maximised": "", "detached": [],
+ "root": {"split": "horizontal", "weights": [0.2, 0.47, 0.33], "children": [
+   {"tabs": ["files"], "active": 0},
+   {"tabs": ["brain", "inspect", "raw"], "active": 0},
+   {"split": "vertical", "weights": [0.52, 0.48], "children": [{"tabs": ["mri"], "active": 0}, {"tabs": ["evoked"], "active": 0}]}]}})";
+
+/** The view form's key of a layer. */
+constexpr const char* kLayerPrefix = "layer:";
+
+/** The commands of the view form, in their order. */
+constexpr std::array<const char*, 6> kViewCommands = {"analyze.view.surface", "analyze.view.hemisphere", "analyze.view.preset",
+                                                      "analyze.view.colormap", "analyze.view.time", "analyze.view.condition"};
+
+/** The layers the view form switches. */
+constexpr std::array<const char*, 10> kFormLayers = {"annotation", "estimate", "dipoles", "sensors", "digitizer", "helmet", "bem", "source_space", "mri", "electrodes"};
+
+std::string layer_label(const std::string& layer)
+{
+    if (layer == "source_space") {
+        return "Source space";
+    }
+    if (layer == "mri") {
+        return "MRI slices (multimodal)";
+    }
+    if (layer == "bem") {
+        return "BEM surfaces";
+    }
+    if (layer == "annotation") {
+        return "Parcellation (aparc)";
+    }
+    if (layer == "estimate") {
+        return "Source estimate";
+    }
+    std::string label = layer;
+    label.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(label.front())));
+    return label;
+}
+
+Theme inspector_theme(const Theme& theme)
+{
+    Theme panel = theme;
+    panel.background = theme.surface;
+    panel.padding = 10.0;
+    return panel;
+}
+
+} // namespace
+
+//=============================================================================================================
+// DEFINE MEMBER METHODS
+//=============================================================================================================
+
+AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, AnalyzeSession& session)
+: m_frame(frame)
+, m_application(application)
+, m_session(session)
+, m_theme(frame.theme())
+{
+    const Dispatcher dispatcher = [&application](std::function<void()> task) {
+        application.post(std::move(task));
+    };
+    m_brain = std::make_unique<AnalyzeBrainScene>(session, AnalyzeBrainScene::Mode::Cortex, dispatcher);
+    m_multimodal = std::make_unique<AnalyzeBrainScene>(session, AnalyzeBrainScene::Mode::Multimodal, dispatcher);
+    m_mriFigure = std::make_unique<AnalyzeMriFigure>(session);
+    m_mriView = std::make_unique<FigureView>(*m_mriFigure, m_theme);
+    m_evokedFigure = std::make_unique<AnalyzeEvokedFigure>(session);
+    m_evokedView = std::make_unique<FigureView>(*m_evokedFigure, m_theme);
+    m_cookbook = std::make_unique<AnalyzeCookbookFigure>(session);
+    m_cookbookView = std::make_unique<FigureView>(*m_cookbook, m_theme);
+    m_structure = std::make_shared<AnalyzeStructurePanel>();
+    m_structureView = std::make_unique<PanelView>(m_structure, inspector_theme(m_theme));
+    for (RenderSurfaceClient* client : std::initializer_list<RenderSurfaceClient*>{m_mriView.get(), m_evokedView.get(), m_structureView.get(), m_cookbookView.get()}) {
+        client->set_text_metrics(&frame.text_metrics());
+    }
+
+    // A pick on the cortex or in the MRI is a command, as an agent would run it
+    const auto picked = [this](const PickResult& pick) {
+        if (pick.kind == PickKind::CorticalVertex && pick.objectId >= 0 && pick.hemisphere >= 0) {
+            run("analyze.pick", JSONObject{{"hemisphere", std::string(pick.hemisphere == 0 ? "lh" : "rh")}, {"vertex", pick.objectId}});
+        } else if (pick.kind == PickKind::MriVoxel || pick.kind == PickKind::ElectrodeContact) {
+            run("analyze.view.crosshair", JSONObject{{"x", pick.world.x() * 1000.0}, {"y", pick.world.y() * 1000.0}, {"z", pick.world.z() * 1000.0}});
+        }
+    };
+    m_brain->view().callbacks().picked = picked;
+    m_multimodal->view().callbacks().picked = picked;
+    m_cookbook->set_click_handler([this](const std::string& step) { run("analyze.step", JSONObject{{"step", step}}); });
+    m_mriFigure->set_click_handler([this](const Eigen::Vector3d& point) {
+        run("analyze.view.crosshair", JSONObject{{"x", point.x() * 1000.0}, {"y", point.y() * 1000.0}, {"z", point.z() * 1000.0}});
+    });
+    // The file inspector's tree selects nothing; a double click on nothing. The evoked tile switches channel types.
+    TileWorkspace::Callbacks callbacks = frame.workspace().callbacks();
+    callbacks.view_kind_changed = [this](const std::string& tile, int kind) {
+        if (tile == "evoked") {
+            m_evokedFigure->set_channel_type(kind);
+            if (const WorkbenchTile* current = m_frame.workspace().tile("evoked")) {
+                WorkbenchTile updated = *current;
+                updated.view_kind = kind;
+                m_frame.workspace().update_tile(updated);
+            }
+        }
+    };
+    frame.workspace().set_callbacks(callbacks);
+
+    frame.set_chrome_handler([this](const std::string& command) { return chrome_command(command); });
+    frame.set_inspect_handler([this]() { return inspect(); });
+    frame.set_theme_listener([this](const Theme& theme) { apply_theme(theme); });
+    m_listener = session.add_listener([this](AnalyzeSession::Change change) { on_change(change); });
+
+    frame.shell().set_rail(rail_entries(), {});
+    frame.workspace().set_empty_text("Nothing open", "Open a subject, a file or the MNE sample data (File menu or Ctrl+K).");
+    build_view_form();
+    apply_theme(m_theme);
+    show_tiles(!session.files().empty() || !session.subject().empty());
+    update_identity();
+    update_steps();
+    update_welcome();
+    update_status();
+    update_health();
+    update_inspector();
+}
+
+//=============================================================================================================
+
+AnalyzeWindow::~AnalyzeWindow()
+{
+    m_session.remove_listener(m_listener);
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::run(const std::string& id, const JSONObject& params)
+{
+    const CommandOutcome done = m_application.run(id, params);
+    if (!done) {
+        const CommandError& error = done.error();
+        m_frame.notify(std::format("{} failed", id), error.hint.empty() ? error.message : error.message + ". " + error.hint, StatusSeverity::Negative);
+    }
+}
+
+//=============================================================================================================
+
+bool AnalyzeWindow::chrome_command(const std::string& command)
+{
+    if (command.starts_with("step.")) {
+        run("analyze.step", JSONObject{{"step", command.substr(5)}});
+        return true;
+    }
+    if (command == "welcome.preset.sample") {
+        run("analyze.sample.open");
+        return true;
+    }
+    if (command == "welcome.preset.subject") {
+        m_frame.trigger("analyze.subject.open");
+        return true;
+    }
+    if (command == "welcome.preset.file") {
+        m_frame.trigger("analyze.file.open");
+        return true;
+    }
+    if (command == "welcome.preset.session") {
+        m_frame.trigger("app.open");
+        return true;
+    }
+    if (command.starts_with("welcome.recent.")) {
+        const std::size_t index = static_cast<std::size_t>(std::atoi(command.substr(15).c_str()));
+        if (index < m_recent.size()) {
+            run("app.open", JSONObject{{"file", m_recent[index]}});
+        }
+        return true;
+    }
+    if (command.starts_with("rail.")) {
+        show_side_panel(command.substr(5));
+        return true;
+    }
+    if (command == "status.theme") {
+        run("view.theme");
+        return true;
+    }
+    if (command.starts_with("file.")) {
+        run("analyze.file.select", JSONObject{{"id", command.substr(5)}});
+        return true;
+    }
+    return false;
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::on_change(AnalyzeSession::Change change)
+{
+    m_brain->update(change);
+    m_multimodal->update(change);
+    switch (change) {
+        case AnalyzeSession::Change::Subject:
+        case AnalyzeSession::Change::Files:
+            show_tiles(!m_session.files().empty() || !m_session.subject().empty());
+            m_mriFigure->refresh();
+            m_evokedFigure->refresh();
+            open_raw();
+            m_structure->set_file(m_session.file(m_session.selected_file()) ? m_session.file(m_session.selected_file())->content.get() : nullptr);
+            build_view_form();
+            update_rail();
+            focus_view_of_selection();
+            break;
+        case AnalyzeSession::Change::Estimate:
+        case AnalyzeSession::Change::View:
+        case AnalyzeSession::Change::Pick:
+            m_mriFigure->refresh();
+            m_evokedFigure->refresh();
+            read_view_form();
+            break;
+        case AnalyzeSession::Change::Selection:
+            m_structure->set_file(m_session.file(m_session.selected_file()) ? m_session.file(m_session.selected_file())->content.get() : nullptr);
+            focus_view_of_selection();
+            update_rail();
+            break;
+        case AnalyzeSession::Change::Step:
+            if (m_session.step() == "results" && m_tilesShown) {
+                m_frame.workspace().focus_tile("brain");
+            } else if (m_session.step() == "data" && m_tilesShown) {
+                m_frame.workspace().focus_tile("files");
+            }
+            build_step_form();
+            break;
+    }
+    update_identity();
+    update_steps();
+    update_welcome();
+    update_status();
+    update_health();
+    update_inspector();
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::apply_theme(const Theme& theme)
+{
+    m_theme = theme;
+    m_mriView->set_theme(theme);
+    m_mriFigure->set_theme(theme);
+    m_evokedView->set_theme(theme);
+    m_evokedFigure->set_theme(theme);
+    m_structureView->set_theme(inspector_theme(theme));
+    if (m_viewFormView) {
+        m_viewFormView->set_theme(inspector_theme(theme));
+    }
+    m_cookbookView->set_theme(theme);
+    m_cookbook->set_theme(theme);
+    for (FigureView* view : {m_mriView.get(), m_evokedView.get(), m_cookbookView.get()}) {
+        view->set_background(theme.surface);
+    }
+    if (m_filesFormView) {
+        m_filesFormView->set_theme(inspector_theme(theme));
+    }
+    if (m_rawBrowser) {
+        m_rawBrowser->set_background_color(theme.surface);
+    }
+    update_status();
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::show_tiles(bool shown)
+{
+    if (shown == m_tilesShown) {
+        return;
+    }
+    m_tilesShown = shown;
+    TileWorkspace& workspace = m_frame.workspace();
+    if (!shown) {
+        for (const char* id : {"files", "brain", "inspect", "raw", "mri", "evoked"}) {
+            workspace.remove_tile(id);
+        }
+        return;
+    }
+    m_frame.add_view(WorkbenchTile{.id = "files", .title = "File inspector", .icon = Icon::Layers, .client = m_structureView.get(), .closable = false});
+    m_frame.add_view(WorkbenchTile{.id = "brain", .title = "Brain", .icon = Icon::Brain, .client = &m_brain->view(), .closable = false}, "files", DockSide::Right);
+    m_frame.add_view(WorkbenchTile{.id = "inspect", .title = "Multimodal", .icon = Icon::Cube, .client = &m_multimodal->view(), .closable = false}, "brain", DockSide::Center);
+    m_frame.add_view(WorkbenchTile{.id = "raw", .title = "Raw data", .icon = Icon::Wave, .client = nullptr, .closable = false}, "brain", DockSide::Center);
+    m_frame.add_view(WorkbenchTile{.id = "mri", .title = "MRI", .icon = Icon::Image, .client = m_mriView.get(), .closable = false}, "brain", DockSide::Right);
+    m_frame.add_view(WorkbenchTile{.id = "evoked",
+                                   .title = "Evoked responses",
+                                   .icon = Icon::Activity,
+                                   .view_kinds = {"Gradiometers", "Magnetometers", "EEG"},
+                                   .client = m_evokedView.get(),
+                                   .closable = false},
+                     "mri", DockSide::Bottom);
+    if (std::optional<TileLayout> layout = TileLayout::from_json(kLayout)) {
+        workspace.set_layout(std::move(*layout));
+    }
+    workspace.focus_tile("brain");
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::open_raw()
+{
+    const AnalyzeSession::File* file = m_session.latest(AnalyzeFileKind::Raw);
+    const std::string path = file != nullptr ? utf8_from_path(file->content->path) : std::string();
+    if (path == m_rawFile) {
+        return;
+    }
+    m_rawFile = path;
+    const WorkbenchTile* tile = m_frame.workspace().tile("raw");
+    if (tile == nullptr) {
+        return;
+    }
+    WorkbenchTile updated = *tile;
+    updated.client = nullptr;
+    updated.badge.clear();
+    m_frame.workspace().update_tile(updated);
+    m_rawBrowser.reset();
+    m_rawBuffer.reset();
+    if (path.empty()) {
+        return;
+    }
+    Expected<Raw> raw = read_raw(file->content->path);
+    if (!raw) {
+        return;
+    }
+    // At most a minute and about 100 MB of samples in memory
+    const auto channels = static_cast<std::int64_t>(raw->info.chs.size());
+    const std::int64_t available = raw->last_samp - raw->first_samp + 1;
+    const std::int64_t samples = std::min<std::int64_t>({available, static_cast<std::int64_t>(60.0 * raw->info.sfreq), std::max<std::int64_t>(1000, 12'000'000 / std::max<std::int64_t>(1, channels))});
+    Eigen::MatrixXd data;
+    Eigen::MatrixXd times;
+    if (samples <= 0 || !raw->read_raw_segment(data, times, raw->first_samp, static_cast<std::int32_t>(raw->first_samp + samples - 1))) {
+        return;
+    }
+    m_rawBuffer = std::make_unique<TraceBuffer>();
+    std::vector<TraceBuffer::ChannelSpec> specs;
+    for (const ChannelInfo& ch : raw->info.chs) {
+        TraceBuffer::ChannelSpec spec;
+        spec.name = ch.ch_name;
+        const std::string type = analyze_channel_type(ch.kind, ch.unit);
+        spec.type_label = type == "grad" || type == "mag" ? "MEG" : (type == "stim" ? "STIM" : (type == "eeg" || type == "eog" || type == "ecg" ? "EEG" : "MISC"));
+        spec.default_scale = type == "grad" ? 1.2e-10f : (type == "mag" ? 5.0e-12f : (type == "eeg" ? 1.2e-4f : (type == "stim" ? 5.0f : 3.0e-4f)));
+        const Theme::TraceType trace = type == "grad" ? Theme::TraceType::MEGGradiometer
+                                                      : (type == "mag" ? Theme::TraceType::MEGMagnetometer
+                                                                       : (type == "eeg" ? Theme::TraceType::EEG : (type == "stim" ? Theme::TraceType::Stimulus : Theme::TraceType::Misc)));
+        spec.color = m_theme.trace_color(trace);
+        spec.bad = std::ranges::find(raw->info.bads, ch.ch_name) != raw->info.bads.end();
+        specs.push_back(std::move(spec));
+    }
+    m_rawBuffer->set_spec_provider([specs]() { return specs; });
+    m_rawBuffer->reload_channels(true);
+    m_rawBuffer->set_sample_rate(raw->info.sfreq);
+    m_rawBuffer->set_data(data, raw->first_samp);
+    m_rawBrowser = std::make_unique<TraceBrowserClient>();
+    m_rawBrowser->set_source(m_rawBuffer.get());
+    m_rawBrowser->set_sfreq(raw->info.sfreq);
+    m_rawBrowser->set_window_seconds(10.0);
+    m_rawBrowser->set_file_bounds(raw->first_samp, static_cast<int>(raw->first_samp + samples - 1));
+    m_rawBrowser->scroll_to_sample(raw->first_samp, false);
+    m_rawBrowser->set_text_metrics(&m_frame.text_metrics());
+    m_rawBrowser->set_background_color(m_theme.surface);
+    updated.client = m_rawBrowser.get();
+    updated.badge = std::format("{} \xC2\xB7 {:.0f} s", utf8_from_path(file->content->path.filename()), static_cast<double>(available) / raw->info.sfreq);
+    m_frame.workspace().update_tile(updated);
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::focus_view_of_selection()
+{
+    const AnalyzeSession::File* file = m_session.file(m_session.selected_file());
+    if (file == nullptr || !m_tilesShown) {
+        return;
+    }
+    switch (file->content->kind) {
+        case AnalyzeFileKind::Evoked:
+            m_frame.workspace().focus_tile("evoked");
+            break;
+        case AnalyzeFileKind::MriVolume:
+            m_frame.workspace().focus_tile("mri");
+            break;
+        case AnalyzeFileKind::Raw:
+            m_frame.workspace().focus_tile("raw");
+            break;
+        case AnalyzeFileKind::Electrodes:
+        case AnalyzeFileKind::ContactValues:
+        case AnalyzeFileKind::Image:
+            m_frame.workspace().focus_tile("inspect");
+            break;
+        case AnalyzeFileKind::Surface:
+        case AnalyzeFileKind::Annotation:
+        case AnalyzeFileKind::Label:
+        case AnalyzeFileKind::SourceEstimate:
+        case AnalyzeFileKind::SourceSpace:
+        case AnalyzeFileKind::Bem:
+        case AnalyzeFileKind::BemSolution:
+        case AnalyzeFileKind::Dipoles:
+        case AnalyzeFileKind::Transform:
+        case AnalyzeFileKind::Inverse:
+        case AnalyzeFileKind::Forward:
+            m_frame.workspace().focus_tile("brain");
+            break;
+        default:
+            m_frame.workspace().focus_tile("files");
+            break;
+    }
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::update_identity()
+{
+    const AnalyzeSubject& subject = m_session.subject();
+    std::string who = subject.empty() ? std::string() : std::format("Subject {}", subject.name);
+    std::string what;
+    if (const AnalyzeEstimate* estimate = m_session.estimate()) {
+        what = estimate->method == "file" ? std::string("Source estimate from file") : std::format("{} \xC2\xB7 {}", estimate->method, estimate->condition);
+    } else if (!m_session.files().empty()) {
+        what = std::format("{} file{} open", m_session.files().size(), m_session.files().size() == 1 ? "" : "s");
+    }
+    m_frame.shell().set_identity("MNE Analyze", who, what);
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::update_steps()
+{
+    std::vector<WorkflowStep> steps;
+    const std::vector<AnalyzeStep>& all = analyze_steps();
+    const auto current = std::ranges::find(all, m_session.step(), &AnalyzeStep::id);
+    const bool hasData = !m_session.files().empty() || !m_session.subject().empty();
+    for (auto it = all.begin(); it != all.end(); ++it) {
+        WorkflowStep step;
+        step.id = it->id;
+        step.label = it->label;
+        if (it == current) {
+            step.state = WorkflowStep::State::Current;
+        } else if (it->id == "data" && hasData) {
+            step.state = WorkflowStep::State::Done;
+        } else if (it->id == "results" && m_session.estimate() != nullptr) {
+            step.state = WorkflowStep::State::Done;
+        } else {
+            step.state = WorkflowStep::State::Upcoming;
+        }
+        steps.push_back(std::move(step));
+    }
+    m_frame.shell().set_steps(std::move(steps));
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::update_welcome()
+{
+    if (m_tilesShown) {
+        m_frame.shell().set_welcome(std::nullopt);
+        return;
+    }
+    WelcomeContent welcome;
+    welcome.title = "Welcome to MNE Analyze";
+    welcome.subtitle = "Source analysis of MEG and EEG along the MNE cookbook - from the subject's anatomy to source estimates on the cortex - and an inspector of every file MNE reads.";
+    const auto card = [](std::string id, std::string title, std::string description, Icon icon, bool primary, std::string action) {
+        PresetCard c;
+        c.id = std::move(id);
+        c.title = std::move(title);
+        c.description = std::move(description);
+        c.icon = icon;
+        c.primary = primary;
+        c.action_label = std::move(action);
+        return c;
+    };
+    welcome.presets = {card("sample", "Open the MNE sample data", "Subject 'sample' with the auditory and visual responses and the dSPM of the left auditory response on the cortex.",
+                            Icon::Sparkle, true, "Open sample data"),
+                       card("subject", "Open a subject", "A FreeSurfer subject of SUBJECTS_DIR: its surfaces, the aparc parcellation and the T1.", Icon::Brain, false, "Choose subject"),
+                       card("file", "Open a measurement or result", "FIFF of every kind, MNA projects, FreeSurfer files, estimates, dipoles, electrodes - each one inspected.",
+                            Icon::Folder, false, "Open file"),
+                       card("session", "Open a session", "A session of MNE Analyze: its subject, files, estimate and views.", Icon::Bookmark, false, "Open session")};
+    m_recent.clear();
+    for (const std::filesystem::path& file : m_application.session().recent_files()) {
+        if (m_recent.size() >= 4) {
+            break;
+        }
+        RecentSetup recent;
+        recent.id = std::to_string(m_recent.size());
+        recent.title = utf8_from_path(file.stem());
+        recent.subtitle = utf8_from_path(file.parent_path());
+        recent.tags = {"Session"};
+        recent.icon = Icon::Bookmark;
+        m_recent.push_back(utf8_from_path(file));
+        welcome.recent.push_back(std::move(recent));
+    }
+    welcome.footer = "Every action is also a command: press Ctrl+K for the palette";
+    m_frame.shell().set_welcome(std::move(welcome));
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::update_status()
+{
+    std::vector<StatusItem> items;
+    const AnalyzeSubject& subject = m_session.subject();
+    items.push_back(StatusItem{.id = "subject",
+                               .text = subject.empty() ? std::string("No subject") : std::format("{} \xC2\xB7 {} surfaces", subject.name, subject.surfaces.size()),
+                               .icon = Icon::Brain,
+                               .severity = subject.empty() ? StatusSeverity::Neutral : StatusSeverity::Positive,
+                               .tooltip = utf8_from_path(subject.subjects_dir)});
+    items.push_back(StatusItem{.id = "files", .text = std::format("{} file{}", m_session.files().size(), m_session.files().size() == 1 ? "" : "s"), .icon = Icon::Folder});
+    const std::string trans = m_session.head_to_mri_source();
+    items.push_back(StatusItem{.id = "trans",
+                               .text = trans.empty() ? std::string("No head \xE2\x86\x92 MRI transform") : std::format("Head \xE2\x86\x92 MRI: {}", trans),
+                               .icon = Icon::Head,
+                               .severity = trans.empty() ? StatusSeverity::Neutral : StatusSeverity::Positive,
+                               .tooltip = "Objects in head coordinates are placed on the MRI only with this transform"});
+    items.push_back(StatusItem{.id = "theme", .text = m_theme.name, .icon = m_theme.is_dark ? std::optional(Icon::Moon) : std::optional(Icon::Sun), .right = true, .tooltip = "Switch theme"});
+    items.push_back(StatusItem{.id = "version", .text = "MNE Analyze " + m_application.description().version, .right = true});
+    m_frame.shell().set_status(std::move(items));
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::update_health()
+{
+    std::vector<HealthIndicator> health;
+    if (const AnalyzeEstimate* estimate = m_session.estimate()) {
+        health.push_back(HealthIndicator{"estimate", estimate->method == "file" ? "STC" : estimate->method, estimate->method == "file" ? std::string("file") : std::format("SNR {:g}", estimate->snr),
+                                         StatusSeverity::Info, estimate->condition});
+    }
+    if (const std::optional<AnalyzePeak> peak = m_session.peak()) {
+        health.push_back(HealthIndicator{"peak", "Peak", std::format("{:.0f} ms \xC2\xB7 {}", peak->time * 1000.0, peak->label), StatusSeverity::Positive,
+                                         std::format("{} vertex {}, value {:.1f}", peak->hemisphere == 0 ? "lh" : "rh", peak->vertex, peak->value)});
+    }
+    health.push_back(HealthIndicator{"time", "Time", std::format("{:.0f} ms", m_session.view().time * 1000.0), StatusSeverity::Neutral, "The time the views show"});
+    m_frame.shell().set_health(std::move(health));
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::build_view_form()
+{
+    // The view's controls, generated from the schemas of the analyze.view.* commands
+    const auto previous = std::move(m_viewFormView);
+    const auto previousForm = std::move(m_viewForm);
+    m_viewForm = std::make_unique<SettingsForm>();
+    std::vector<ControlDescription> controls;
+    for (const char* id : kViewCommands) {
+        const RegistryCommand* command = m_frame.commands().find(id);
+        if (command == nullptr) {
+            continue;
+        }
+        std::vector<ControlDescription> arguments = CommandModel::argument_controls(*command);
+        if (arguments.empty()) {
+            continue;
+        }
+        ControlDescription control = arguments.front();
+        control.id = id;
+        control.label = command->label;
+        control.description = command->description;
+        if (std::string(id) == "analyze.view.time") {
+            control.minimum = -0.2;
+            control.maximum = 0.5;
+            control.step = 0.001;
+            control.decimals = 3;
+            if (const AnalyzeEstimate* estimate = m_session.estimate(); estimate != nullptr && estimate->stc.times.size() > 1) {
+                control.minimum = estimate->stc.times(0);
+                control.maximum = estimate->stc.times(estimate->stc.times.size() - 1);
+            }
+        }
+        if (std::string(id) == "analyze.view.condition") {
+            control.kind = ControlDescription::Kind::Choice;
+            control.choices.clear();
+            if (const AnalyzeSession::File* evoked = m_session.latest(AnalyzeFileKind::Evoked)) {
+                for (std::size_t i = 0; i < evoked->content->evoked->evoked.size(); ++i) {
+                    control.choices.push_back(SettingChoice{std::to_string(i), evoked->content->evoked->evoked[i].comment});
+                }
+            }
+            if (control.choices.empty()) {
+                continue;
+            }
+        }
+        controls.push_back(std::move(control));
+    }
+    for (const char* layer : kFormLayers) {
+        ControlDescription control;
+        control.id = std::string(kLayerPrefix) + layer;
+        control.kind = ControlDescription::Kind::Bool;
+        control.label = layer_label(layer);
+        control.group = "Layers";
+        controls.push_back(std::move(control));
+    }
+    add_controls(*m_viewForm, controls);
+    m_viewForm->add_listener([this](const std::string& key, const std::optional<SettingValue>& value) {
+        if (m_applyingForm || !value) {
+            return;
+        }
+        if (key.starts_with(kLayerPrefix)) {
+            if (const bool* visible = std::get_if<bool>(&*value)) {
+                run("analyze.view.layer", JSONObject{{"layer", key.substr(std::string_view(kLayerPrefix).size())}, {"visible", *visible}});
+            }
+            return;
+        }
+        const RegistryCommand* command = m_frame.commands().find(key);
+        if (command == nullptr) {
+            return;
+        }
+        const JSONObject properties = command->params["properties"].to_object(JSONObject());
+        if (properties.empty()) {
+            return;
+        }
+        const auto& [name, schema] = *properties.begin();
+        JSONValue json;
+        if (const std::string* text = std::get_if<std::string>(&*value)) {
+            json = key == "analyze.view.condition" ? JSONValue(std::atoi(text->c_str())) : JSONValue(*text);
+        } else if (const double* number = std::get_if<double>(&*value)) {
+            json = JSONValue(*number);
+        } else if (const int* whole = std::get_if<int>(&*value)) {
+            json = JSONValue(*whole);
+        }
+        run(key, JSONObject{{name, json}});
+    });
+    m_viewFormView = std::make_unique<FormView>(*m_viewForm, inspector_theme(m_theme));
+    m_viewFormView->set_text_metrics(&m_frame.text_metrics());
+    read_view_form();
+    // The inspector may still show the previous view; it is replaced in update_inspector()
+    update_inspector();
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::read_view_form()
+{
+    if (!m_viewForm) {
+        return;
+    }
+    const AnalyzeViewState& view = m_session.view();
+    m_applyingForm = true;
+    m_viewForm->set_value("analyze.view.surface", view.surface);
+    m_viewForm->set_value("analyze.view.hemisphere", view.hemisphere);
+    m_viewForm->set_value("analyze.view.preset", view.preset);
+    m_viewForm->set_value("analyze.view.colormap", view.colormap);
+    m_viewForm->set_value("analyze.view.time", view.time);
+    m_viewForm->set_value("analyze.view.condition", std::to_string(view.condition));
+    for (const char* layer : kFormLayers) {
+        const auto found = view.layers.find(layer);
+        m_viewForm->set_value(std::string(kLayerPrefix) + layer, found != view.layers.end() && found->second);
+    }
+    m_applyingForm = false;
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::build_step_form()
+{
+    const auto found = std::ranges::find(analyze_steps(), m_session.step(), &AnalyzeStep::id);
+    if (found == analyze_steps().end() || found->available) {
+        if (m_sidePanel == "step") {
+            m_sidePanel.clear();
+            m_frame.shell().set_side_panel({}, nullptr);
+            m_frame.shell().set_rail(rail_entries(), {});
+        }
+        return;
+    }
+    // A step of a later package says what it will do, and does nothing yet
+    m_cookbook->set_step(found->id);
+    m_sidePanel = "step";
+    m_frame.shell().set_rail(rail_entries(), {});
+    m_frame.shell().set_side_panel("The MNE cookbook", m_cookbookView.get());
+}
+
+//=============================================================================================================
+
+std::vector<RailEntry> AnalyzeWindow::rail_entries() const
+{
+    return {RailEntry{"files", Icon::Folder, "Files", static_cast<int>(std::min<std::size_t>(m_session.files().size(), 99)), false},
+            RailEntry{"cookbook", Icon::Protocol, "Cookbook", 0, false}, RailEntry{"help", Icon::Help, "Help", 0, true}};
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::update_rail()
+{
+    if (m_sidePanel == "files") {
+        // The list of files follows the session
+        m_sidePanel.clear();
+        show_side_panel("files");
+        return;
+    }
+    m_frame.shell().set_rail(rail_entries(), m_sidePanel == "step" ? std::string() : m_sidePanel);
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::show_side_panel(const std::string& id)
+{
+    if (id == m_sidePanel && id != "step") {
+        m_sidePanel.clear();
+        m_frame.shell().set_side_panel({}, nullptr);
+        m_frame.shell().set_rail(rail_entries(), {});
+        return;
+    }
+    m_sidePanel = id;
+    auto form = std::make_unique<SettingsForm>();
+    std::string title;
+    if (id == "files") {
+        title = "Opened files";
+        for (const AnalyzeSession::File& file : m_session.files()) {
+            form->add_action("file." + file.id, std::format("{}{}", file.id == m_session.selected_file() ? "\xE2\x96\xB8 " : "", utf8_from_path(file.content->path.filename())),
+                             std::string(analyze_file_kind_label(file.content->kind)));
+        }
+        if (m_session.files().empty()) {
+            form->add_info("none", "No files", "Open a file with File \xE2\x80\xBA Open File (Ctrl+Shift+O)");
+        }
+        form->add_listener([this](const std::string& key, const std::optional<SettingValue>&) {
+            if (key.starts_with("file.")) {
+                m_application.post([this, key]() { chrome_command(key); });
+            }
+        });
+    } else if (id == "cookbook") {
+        m_cookbook->set_step({});
+        m_frame.shell().set_rail(rail_entries(), id);
+        m_frame.shell().set_side_panel("The MNE cookbook", m_cookbookView.get());
+        return;
+    } else if (id == "help") {
+        title = "About MNE Analyze";
+        form->add_info("version", "Version", m_application.description().version);
+        form->add_info("what", "MNE Analyze", "Source analysis of MEG and EEG on the shared application frame of MNE-CPP: every action is a command (Ctrl+K), "
+                                              "reachable over the control channel and by agents through mne_mcp.");
+        form->add_info("license", "License", "BSD-3-Clause \xC2\xB7 MNE-CPP Authors");
+    } else if (id == "step") {
+        build_step_form();
+        return;
+    } else {
+        return;
+    }
+    m_filesForm = std::move(form);
+    m_filesFormView = std::make_unique<FormView>(*m_filesForm, inspector_theme(m_theme));
+    m_filesFormView->set_text_metrics(&m_frame.text_metrics());
+    m_frame.shell().set_rail(rail_entries(), id);
+    m_frame.shell().set_side_panel(title, m_filesFormView.get());
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::update_inspector()
+{
+    if (!m_tilesShown) {
+        m_frame.shell().set_inspector({}, {}, false);
+        return;
+    }
+    std::map<std::string, bool> expanded;
+    for (const InspectorSection& section : m_frame.shell().inspector_sections()) {
+        expanded[section.id] = section.expanded;
+    }
+    std::vector<InspectorSection> sections;
+    // The file shown in the file inspector: its metadata and frames
+    if (const AnalyzeSession::File* file = m_session.file(m_session.selected_file())) {
+        const AnalyzeFileReport& report = file->content->report;
+        InspectorSection section;
+        section.id = "file";
+        section.title = utf8_from_path(file->content->path.filename());
+        section.chip = std::string(analyze_file_kind_label(file->content->kind));
+        section.chip_severity = file->content->kind == AnalyzeFileKind::Unknown ? StatusSeverity::Neutral : StatusSeverity::Info;
+        for (std::size_t i = 0; i < report.facts.size() && i < 12; ++i) {
+            const auto& [label, value] = report.facts[i];
+            section.rows.push_back(InspectorRow{label, value.size() > 46 ? value.substr(0, 44) + "\xE2\x80\xA6" : value, StatusSeverity::Neutral, false, -1.0});
+        }
+        for (const auto& [what, frame] : report.frames) {
+            section.rows.push_back(InspectorRow{what, frame, StatusSeverity::Info, false, -1.0});
+        }
+        sections.push_back(std::move(section));
+    }
+    // The estimate and its peak
+    if (const AnalyzeEstimate* estimate = m_session.estimate()) {
+        InspectorSection section;
+        section.id = "estimate";
+        section.title = "Source estimate";
+        section.chip = estimate->method == "file" ? std::string("file") : estimate->method;
+        section.chip_severity = StatusSeverity::Positive;
+        if (estimate->method != "file") {
+            section.rows.push_back(InspectorRow{"Condition", estimate->condition, StatusSeverity::Neutral, false, -1.0});
+            section.rows.push_back(InspectorRow{"SNR, \xCE\xBB\xC2\xB2", std::format("{:g}, {:.4f}", estimate->snr, 1.0 / (estimate->snr * estimate->snr)), StatusSeverity::Neutral, true, -1.0});
+        }
+        section.rows.push_back(InspectorRow{"Sources", std::to_string(estimate->stc.data.rows()), StatusSeverity::Neutral, true, -1.0});
+        if (const std::optional<AnalyzePeak> peak = m_session.peak()) {
+            section.rows.push_back(InspectorRow{"Peak", std::format("{:.1f} ms \xC2\xB7 {:.2f}", peak->time * 1000.0, peak->value), StatusSeverity::Positive, true, -1.0});
+            section.rows.push_back(InspectorRow{"Peak source", std::format("{} vertex {}", peak->hemisphere == 0 ? "lh" : "rh", peak->vertex), StatusSeverity::Neutral, true, -1.0});
+            section.rows.push_back(InspectorRow{"Peak label", peak->label, StatusSeverity::Neutral, false, -1.0});
+            section.rows.push_back(InspectorRow{"Peak (surface RAS)", std::format("{:.1f}, {:.1f}, {:.1f} mm", peak->position.x() * 1000.0, peak->position.y() * 1000.0, peak->position.z() * 1000.0),
+                                                StatusSeverity::Neutral, true, -1.0});
+        }
+        const std::array<double, 3> limits = m_session.effective_thresholds();
+        section.rows.push_back(InspectorRow{m_session.view().auto_thresholds ? "Thresholds (auto)" : "Thresholds", std::format("{:.2f} / {:.2f} / {:.2f}", limits[0], limits[1], limits[2]),
+                                            StatusSeverity::Neutral, true, -1.0});
+        sections.push_back(std::move(section));
+    }
+    // The pick, with the frame of each position named
+    if (const std::optional<AnalyzePick>& pick = m_session.last_pick()) {
+        InspectorSection section;
+        section.id = "pick";
+        section.title = "Pick";
+        section.chip = pick->label;
+        section.chip_severity = StatusSeverity::Info;
+        section.rows = {InspectorRow{"Vertex", std::format("{} {}", pick->hemisphere == 0 ? "lh" : "rh", pick->vertex), StatusSeverity::Neutral, true, -1.0},
+                        InspectorRow{"Label", pick->label, StatusSeverity::Neutral, false, -1.0},
+                        InspectorRow{"MRI surface RAS", std::format("{:.1f}, {:.1f}, {:.1f} mm", pick->position.x() * 1000.0, pick->position.y() * 1000.0, pick->position.z() * 1000.0),
+                                     StatusSeverity::Neutral, true, -1.0}};
+        if (pick->scanner) {
+            section.rows.push_back(InspectorRow{"Scanner RAS", std::format("{:.1f}, {:.1f}, {:.1f} mm", pick->scanner->x() * 1000.0, pick->scanner->y() * 1000.0, pick->scanner->z() * 1000.0),
+                                                StatusSeverity::Neutral, true, -1.0});
+        }
+        if (pick->voxel) {
+            section.rows.push_back(InspectorRow{"T1 voxel", std::format("{}, {}, {}", pick->voxel->x(), pick->voxel->y(), pick->voxel->z()), StatusSeverity::Neutral, true, -1.0});
+        }
+        if (pick->value) {
+            section.rows.push_back(InspectorRow{"Value", std::format("{:.3f}", *pick->value), StatusSeverity::Neutral, true, -1.0});
+        }
+        sections.push_back(std::move(section));
+    }
+    // The view, generated from the commands
+    if (m_viewFormView) {
+        InspectorSection section;
+        section.id = "view";
+        section.title = "View";
+        section.chip = m_session.view().surface;
+        section.client = m_viewFormView.get();
+        section.client_height = 16.0 + 46.0 * static_cast<double>(m_viewForm->fields().size());
+        sections.push_back(std::move(section));
+    }
+    // Where objects are placed: the frames and what stays out (D45)
+    InspectorSection placement;
+    placement.id = "placement";
+    placement.title = "Coordinate frames";
+    const std::string trans = m_session.head_to_mri_source();
+    placement.chip = trans.empty() ? "No transform" : "Head \xE2\x86\x92 MRI";
+    placement.chip_severity = trans.empty() ? StatusSeverity::Warning : StatusSeverity::Positive;
+    placement.rows.push_back(InspectorRow{"Scene", "MRI surface RAS", StatusSeverity::Neutral, false, -1.0});
+    placement.rows.push_back(InspectorRow{"Head \xE2\x86\x92 MRI", trans.empty() ? std::string("none") : trans, trans.empty() ? StatusSeverity::Warning : StatusSeverity::Positive, false, -1.0});
+    for (const std::string& note : m_brain->notes()) {
+        placement.rows.push_back(InspectorRow{"Not shown", note, StatusSeverity::Warning, false, -1.0});
+    }
+    sections.push_back(std::move(placement));
+    for (InspectorSection& section : sections) {
+        if (expanded.contains(section.id)) {
+            section.expanded = expanded[section.id];
+        } else {
+            section.expanded = section.id != "placement";
+        }
+    }
+    const std::string title = m_session.step() == "results" ? "Results" : "Data";
+    m_frame.shell().set_inspector(title, std::move(sections), true);
+}
+
+//=============================================================================================================
+
+JSONObject AnalyzeWindow::inspect() const
+{
+    JSONArray sections;
+    for (const InspectorSection& section : m_frame.shell().inspector_sections()) {
+        sections.append(section.id);
+    }
+    JSONObject mri{{"loaded", m_mriFigure->planes() != nullptr && m_mriFigure->planes()->valid()}};
+    return JSONObject{{"tiles_shown", m_tilesShown},
+                      {"step", m_session.step()},
+                      {"brain", m_brain->inspect()},
+                      {"multimodal", m_multimodal->inspect()},
+                      {"mri", mri},
+                      {"evoked", JSONObject{{"title", m_evokedFigure->title()}, {"channels", static_cast<std::int64_t>(m_evokedFigure->channels().size())}}},
+                      {"raw", !m_rawFile.empty()},
+                      {"structure_nodes", m_structure->items().count()},
+                      {"inspector", sections},
+                      {"side_panel", m_sidePanel}};
+}

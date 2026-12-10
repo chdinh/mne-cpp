@@ -1,0 +1,134 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     analyze_brain_scene.h
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    AnalyzeBrainScene: a brain scene of MNE Analyze that follows the session - the cortex with its
+ *           parcellation and source estimate, or the multimodal scene of MNE Inspect with the MRI slices,
+ *           electrodes and a camera frame - and places every object in MRI coordinates or leaves it out (D45).
+ */
+
+#ifndef MNE_ANALYZE_BRAIN_SCENE_H
+#define MNE_ANALYZE_BRAIN_SCENE_H
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include <analyze_session.h>
+
+#include <mne/viz/viz.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+//=============================================================================================================
+// DEFINE NAMESPACE mne
+//=============================================================================================================
+
+namespace mne
+{
+
+//=============================================================================================================
+/**
+ * @brief A BrainSceneView that shows what the session holds and how the view state says.
+ *
+ * Objects in head coordinates - sensors, digitizer points, dipoles, the field on the helmet - enter the scene only
+ * with the session's head to MRI transform; without it they stay out and notes() says why. The multimodal scene
+ * shows the pial surface (an inflated surface has no place in the MRI), half transparent, with the three MRI slices
+ * through the crosshair, the electrode contacts and the camera frame.
+ *
+ * @since 3.0.0
+ */
+class AnalyzeBrainScene
+{
+public:
+    /** @brief What the scene shows. */
+    enum class Mode
+    {
+        Cortex,    /**< The cortex with parcellation, estimate, dipoles, sensors, BEM and source space. */
+        Multimodal /**< MNE Inspect's scene: MRI slices, electrodes and the camera frame around the pial surface. */
+    };
+
+    //=========================================================================================================
+    /**
+     * @param[in] session       The session; it outlives the scene.
+     * @param[in] mode          What it shows.
+     * @param[in] dispatcher    Runs worker results on the thread that draws.
+     */
+    AnalyzeBrainScene(AnalyzeSession& session, Mode mode, viz::Dispatcher dispatcher);
+
+    ~AnalyzeBrainScene();
+
+    AnalyzeBrainScene(const AnalyzeBrainScene&) = delete;
+    AnalyzeBrainScene& operator=(const AnalyzeBrainScene&) = delete;
+
+    /** @return The view, a render surface client for a tile. */
+    [[nodiscard]] viz::BrainSceneView& view()
+    {
+        return *m_view;
+    }
+
+    /** @param[in] change   What changed in the session; the scene follows. */
+    void update(AnalyzeSession::Change change);
+
+    /** @return Why objects of the session are not in the scene, e.g. "Sensors need a head to MRI transform". */
+    [[nodiscard]] const std::vector<std::string>& notes() const
+    {
+        return m_notes;
+    }
+
+    /** @return What the scene shows: surface, layers in the scene, estimate, slices, electrodes, notes. */
+    [[nodiscard]] JSONObject inspect() const;
+
+    /** @return Whether the estimate's colours are on the cortex (its loading finished). */
+    [[nodiscard]] bool estimate_shown() const
+    {
+        return m_estimateShown;
+    }
+
+    /** @return The number of objects of the session placed in the scene. */
+    [[nodiscard]] int placed() const
+    {
+        return static_cast<int>(m_placed.size());
+    }
+
+private:
+    void rebuild();
+    void load_estimate();
+    void slice_mri();
+    void apply_view();
+
+    AnalyzeSession& m_session;
+    Mode m_mode;
+    std::unique_ptr<viz::BrainSceneTree> m_tree;
+    std::unique_ptr<viz::BrainSceneView> m_view;
+    std::vector<viz::MRISliceObject> m_slices;
+    std::unique_ptr<viz::ElectrodeObject> m_electrodes;
+    std::shared_ptr<const MRIVolume> m_slicedVolume;
+    std::array<double, 3> m_slicedAt{1e9, 1e9, 1e9};
+    std::vector<std::string> m_notes;
+    std::vector<std::string> m_placed;
+    std::vector<std::string> m_bemNames;
+    std::string m_preset;
+    std::string m_hemisphere;
+    bool m_hasSensors = false;
+    bool m_hasField = false;
+    bool m_hasVideo = false;
+    bool m_estimateShown = false;
+    int m_fieldCondition = -1;
+};
+
+} // namespace mne
+
+#endif // MNE_ANALYZE_BRAIN_SCENE_H

@@ -1,0 +1,772 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     analyze_views.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The MRI viewer, the evoked responses, the cookbook and the file structure of MNE Analyze.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "analyze_views.h"
+
+#include <mne/base/base.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <set>
+#include <utility>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+using namespace mne::viz;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+constexpr std::array<AnalyzeMriPlanes::Plane, 3> kPlanes = {AnalyzeMriPlanes::Plane::Axial, AnalyzeMriPlanes::Plane::Coronal, AnalyzeMriPlanes::Plane::Sagittal};
+
+/** The directions at the left, right, top and bottom edge of a plane's image. */
+std::array<const char*, 4> edges(AnalyzeMriPlanes::Plane plane)
+{
+    switch (plane) {
+        case AnalyzeMriPlanes::Plane::Axial:
+            return {"L", "R", "A", "P"};
+        case AnalyzeMriPlanes::Plane::Coronal:
+            return {"L", "R", "S", "I"};
+        case AnalyzeMriPlanes::Plane::Sagittal:
+            return {"A", "P", "S", "I"};
+    }
+    return {"", "", "", ""};
+}
+
+/** @return @p text broken into lines no wider than @p width at spaces. */
+std::vector<std::string> wrap_text(const std::string& text, const TextMetrics& metrics, const Font& font, double width)
+{
+    std::vector<std::string> lines;
+    std::string line;
+    std::size_t start = 0;
+    while (start < text.size()) {
+        std::size_t end = text.find(' ', start);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        const std::string word = text.substr(start, end - start);
+        const std::string candidate = line.empty() ? word : line + " " + word;
+        if (!line.empty() && metrics.advance(font, candidate) > width) {
+            lines.push_back(line);
+            line = word;
+        } else {
+            line = candidate;
+        }
+        start = end + 1;
+    }
+    if (!line.empty()) {
+        lines.push_back(line);
+    }
+    return lines;
+}
+
+/** Draws @p lines from @p y down with @p spacing between their tops; @return the y below them. */
+double draw_lines(Canvas& canvas, const std::vector<std::string>& lines, double x, double y, double width, double spacing)
+{
+    for (const std::string& line : lines) {
+        canvas.draw_text(Rect{x, y, width, spacing}, Align::Left | Align::VCenter, line);
+        y += spacing;
+    }
+    return y;
+}
+
+/** Tree nodes of a file's structure shown at first: two levels open. */
+void add_nodes(const AnalyzeTreeNode& node, int parent, int depth, std::vector<ItemTree::Item>& items)
+{
+    ItemTree::Item item;
+    item.id = static_cast<int>(items.size());
+    item.parent = parent;
+    item.text = node.detail.empty() ? node.text : node.text + "    " + node.detail;
+    item.expanded = depth < 2;
+    items.push_back(item);
+    const int id = item.id;
+    // Very long lists stay readable: the first ones and a count of the rest
+    constexpr std::size_t kShown = 400;
+    for (std::size_t i = 0; i < node.children.size() && i < kShown; ++i) {
+        add_nodes(node.children[i], id, depth + 1, items);
+    }
+    if (node.children.size() > kShown) {
+        items.push_back(ItemTree::Item{static_cast<int>(items.size()), std::format("\xE2\x80\xA6 {} more", node.children.size() - kShown), id, false});
+    }
+}
+
+} // namespace
+
+//=============================================================================================================
+// DEFINE MEMBER METHODS
+//=============================================================================================================
+
+AnalyzeMriFigure::AnalyzeMriFigure(AnalyzeSession& session)
+: m_session(session)
+, m_theme(Theme::light(ThemeAccent::Magenta))
+{
+}
+
+//=============================================================================================================
+
+void AnalyzeMriFigure::set_theme(const Theme& theme)
+{
+    m_theme = theme;
+    changed();
+}
+
+//=============================================================================================================
+
+void AnalyzeMriFigure::set_click_handler(std::function<void(const Eigen::Vector3d& point)> clicked)
+{
+    m_clicked = std::move(clicked);
+}
+
+//=============================================================================================================
+
+void AnalyzeMriFigure::refresh()
+{
+    const std::shared_ptr<const MRIVolume> volume = m_session.mri();
+    if (!volume) {
+        m_planes.reset();
+        m_images = {};
+        changed();
+        return;
+    }
+    if (!m_planes || m_planes->volume() != volume) {
+        m_planes = std::make_unique<AnalyzeMriPlanes>(volume);
+        m_imagedAt = {1e9, 1e9, 1e9};
+    }
+    const std::array<double, 3>& at = m_session.view().crosshair;
+    if (at != m_imagedAt && m_planes->valid()) {
+        m_imagedAt = at;
+        const Eigen::Vector3d point(at[0], at[1], at[2]);
+        for (std::size_t i = 0; i < kPlanes.size(); ++i) {
+            const AnalyzeMriPlanes::Slice slice = m_planes->sample(kPlanes.at(i), point, 256);
+            auto image = std::make_shared<Image>(Image::transparent(slice.size, slice.size));
+            for (int y = 0; y < slice.size; ++y) {
+                for (int x = 0; x < slice.size; ++x) {
+                    const std::uint8_t g = slice.grey[static_cast<std::size_t>(y) * static_cast<std::size_t>(slice.size) + static_cast<std::size_t>(x)];
+                    image->set_pixel(x, y, Color{g, g, g, 255});
+                }
+            }
+            m_images.at(i) = std::move(image);
+        }
+    }
+    changed();
+}
+
+//=============================================================================================================
+
+Rect AnalyzeMriFigure::bounds() const
+{
+    return {0.0, 0.0, m_width, m_height};
+}
+
+//=============================================================================================================
+
+void AnalyzeMriFigure::resize(double width, double height)
+{
+    if (width != m_width || height != m_height) {
+        m_width = width;
+        m_height = height;
+        changed(Change::Bounds);
+    }
+}
+
+//=============================================================================================================
+
+std::array<Rect, 3> AnalyzeMriFigure::layout() const
+{
+    // Three squares in a row when the tile is wide, else two by two with the readout of the crosshair
+    constexpr double kGap = 8.0;
+    constexpr double kFooter = 26.0;
+    const double width = m_width - 2.0 * kGap;
+    const double height = m_height - kFooter - 2.0 * kGap;
+    const double row = std::min((width - 2.0 * kGap) / 3.0, height);
+    // Two by two squares need no footer: the readout is the fourth
+    const double grid = std::min((width - kGap) / 2.0, (m_height - 3.0 * kGap) / 2.0);
+    std::array<Rect, 3> rects;
+    if (row >= grid) {
+        const double left = kGap + (width - 3.0 * row - 2.0 * kGap) / 2.0;
+        for (std::size_t i = 0; i < 3; ++i) {
+            rects.at(i) = Rect{left + static_cast<double>(i) * (row + kGap), kGap + (height - row) / 2.0, row, row};
+        }
+    } else {
+        const double left = kGap + (width - 2.0 * grid - kGap) / 2.0;
+        // The readout of the crosshair takes the fourth square
+        rects[0] = Rect{left, kGap, grid, grid};
+        rects[1] = Rect{left + grid + kGap, kGap, grid, grid};
+        rects[2] = Rect{left, kGap + grid + kGap, grid, grid};
+    }
+    return rects;
+}
+
+//=============================================================================================================
+
+void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Font& font) const
+{
+    canvas.set_antialiasing(true);
+    canvas.fill_rect(Rect{0.0, 0.0, m_width, m_height}, Brush::solid(m_theme.surface));
+    const Font small = m_theme.font(m_theme.small_font_size, true);
+    const Font caption = m_theme.mono_font(m_theme.caption_font_size);
+    m_rects = layout();
+    if (!m_planes || !m_planes->valid()) {
+        canvas.set_font(m_theme.font(m_theme.title_font_size, true));
+        canvas.set_pen(m_theme.muted_text);
+        canvas.draw_text(Rect{0.0, m_height / 2.0 - 30.0, m_width, 24.0}, Align::Center, "No MRI");
+        canvas.set_font(m_theme.font(m_theme.font_size));
+        canvas.set_pen(m_theme.subtle_text);
+        canvas.draw_text(Rect{0.0, m_height / 2.0, m_width, 20.0}, Align::Center, "Open a subject (its mri/T1.mgz) or an MRI volume");
+        return;
+    }
+    const std::array<double, 3>& at = m_session.view().crosshair;
+    const Eigen::Vector3d point(at[0], at[1], at[2]);
+    const Color crosshair = m_theme.ice;
+    for (std::size_t i = 0; i < kPlanes.size(); ++i) {
+        const Rect& r = m_rects.at(i);
+        canvas.save();
+        canvas.set_pen(Pen{m_theme.border, 1.0});
+        canvas.set_brush(Brush::solid(Color{6, 6, 8}));
+        canvas.draw_rounded_rect(r, m_theme.radius_medium, m_theme.radius_medium);
+        canvas.clip_rect(r.adjusted(1.0, 1.0, -1.0, -1.0));
+        if (m_images.at(i)) {
+            canvas.draw_image(r, m_images.at(i), true);
+        }
+        const Eigen::Vector2d uv = m_planes->image_position(kPlanes.at(i), point);
+        const double x = r.x + uv.x() * r.width;
+        const double y = r.y + uv.y() * r.height;
+        // Crosshair: two hairlines with a gap at the point, and a ring around it
+        canvas.set_pen(Pen{with_alpha(crosshair, 200), 1.0});
+        constexpr double kGap = 7.0;
+        canvas.draw_line(Point{r.x, y}, Point{x - kGap, y});
+        canvas.draw_line(Point{x + kGap, y}, Point{r.right(), y});
+        canvas.draw_line(Point{x, r.y}, Point{x, y - kGap});
+        canvas.draw_line(Point{x, y + kGap}, Point{x, r.bottom()});
+        canvas.set_brush(Brush());
+        canvas.set_pen(Pen{m_theme.accent_hover, 1.6});
+        canvas.draw_ellipse(Point{x, y}, 4.0, 4.0);
+        // Name, the coordinate of the plane, and the directions at the edges
+        const std::array<const char*, 4> sides = edges(kPlanes.at(i));
+        canvas.set_font(small);
+        canvas.set_pen(Color{235, 228, 238});
+        const double through = kPlanes.at(i) == AnalyzeMriPlanes::Plane::Axial ? at[2] : (kPlanes.at(i) == AnalyzeMriPlanes::Plane::Coronal ? at[1] : at[0]);
+        const char* axis = kPlanes.at(i) == AnalyzeMriPlanes::Plane::Axial ? "z" : (kPlanes.at(i) == AnalyzeMriPlanes::Plane::Coronal ? "y" : "x");
+        const std::string name(AnalyzeMriPlanes::name(kPlanes.at(i)));
+        canvas.draw_text(Rect{r.x + 10.0, r.y + 6.0, r.width - 20.0, 18.0}, Align::Left | Align::VCenter, name);
+        // The coordinate of the plane where it fits beside the name; the readout has it in any case
+        const std::string coordinate = std::format("{} = {:.1f} mm", axis, through * 1000.0);
+        if (metrics.advance(small, name) + metrics.advance(caption, coordinate) + 32.0 < r.width) {
+            canvas.set_font(caption);
+            canvas.set_pen(Color{190, 180, 196});
+            canvas.draw_text(Rect{r.x + 10.0, r.y + 6.0, r.width - 20.0, 18.0}, Align::Right | Align::VCenter, coordinate);
+        }
+        canvas.set_font(small);
+        canvas.set_pen(with_alpha(crosshair, 230));
+        canvas.draw_text(Rect{r.x + 6.0, r.y, 16.0, r.height}, Align::Left | Align::VCenter, sides[0]);
+        canvas.draw_text(Rect{r.right() - 22.0, r.y, 16.0, r.height}, Align::Right | Align::VCenter, sides[1]);
+        canvas.draw_text(Rect{r.x, r.y + 24.0, r.width, 16.0}, Align::HCenter | Align::Top, sides[2]);
+        canvas.draw_text(Rect{r.x, r.bottom() - 20.0, r.width, 16.0}, Align::HCenter | Align::Bottom, sides[3]);
+        canvas.restore();
+    }
+    // The crosshair in every frame it has: surface RAS, scanner RAS of the volume and its voxel
+    std::vector<std::pair<std::string, std::string>> rows{
+        {"MRI surface RAS (mm)", std::format("{:.1f}, {:.1f}, {:.1f}", at[0] * 1000.0, at[1] * 1000.0, at[2] * 1000.0)}};
+    if (const std::optional<Eigen::Vector3i> voxel = m_planes->voxel_of(point)) {
+        const Eigen::Vector4d scanner = m_planes->volume()->computeVox2Ras().cast<double>() * voxel->cast<double>().homogeneous();
+        rows.emplace_back("Scanner RAS (mm)", std::format("{:.1f}, {:.1f}, {:.1f}", scanner.x() * 1000.0, scanner.y() * 1000.0, scanner.z() * 1000.0));
+        rows.emplace_back("Voxel", std::format("{}, {}, {}", voxel->x(), voxel->y(), voxel->z()));
+        if (const std::optional<std::uint8_t> grey = m_planes->grey_at(point)) {
+            rows.emplace_back("Grey value", std::format("{}", *grey));
+        }
+    }
+    const Rect& sagittal = m_rects[2];
+    const Rect& coronal = m_rects[1];
+    if (sagittal.y > coronal.y + 1.0) {
+        // A card in the free square: the readout with each frame named
+        const Rect card{coronal.x, sagittal.y, coronal.width, sagittal.height};
+        canvas.set_pen(Pen{m_theme.border, 1.0});
+        canvas.set_brush(Brush::solid(m_theme.surface_sunken));
+        canvas.draw_rounded_rect(card, m_theme.radius_medium, m_theme.radius_medium);
+        canvas.set_font(small);
+        canvas.set_pen(m_theme.text);
+        canvas.draw_text(Rect{card.x + 14.0, card.y + 10.0, card.width - 28.0, 20.0}, Align::Left | Align::VCenter, "Crosshair");
+        double y = card.y + 38.0;
+        for (const auto& [label, value] : rows) {
+            if (y + 34.0 > card.bottom()) {
+                break;
+            }
+            canvas.set_font(m_theme.font(m_theme.caption_font_size));
+            canvas.set_pen(m_theme.muted_text);
+            canvas.draw_text(Rect{card.x + 14.0, y, card.width - 28.0, 14.0}, Align::Left | Align::VCenter, label);
+            // The value in a smaller type where the card is narrow
+            Font valueFont = caption;
+            while (valueFont.pixel_size > 8.0 && metrics.advance(valueFont, value) > card.width - 28.0) {
+                valueFont = m_theme.mono_font(valueFont.pixel_size - 1.0);
+            }
+            canvas.set_font(valueFont);
+            canvas.set_pen(m_theme.text);
+            canvas.draw_text(Rect{card.x + 14.0, y + 15.0, card.width - 28.0, 16.0}, Align::Left | Align::VCenter, value);
+            y += 38.0;
+        }
+    } else {
+        // One line below the planes, as much of it as fits
+        std::string text;
+        for (const auto& [label, value] : rows) {
+            std::string next = text.empty() ? std::string() : text + "   \xC2\xB7   ";
+            next += label + " " + value;
+            if (!text.empty() && metrics.advance(caption, next) > m_width - 16.0) {
+                break;
+            }
+            text = std::move(next);
+        }
+        canvas.set_font(caption);
+        canvas.set_pen(m_theme.muted_text);
+        canvas.draw_text(Rect{8.0, m_height - 26.0, m_width - 16.0, 22.0}, Align::HCenter | Align::VCenter, text);
+    }
+    static_cast<void>(font);
+}
+
+//=============================================================================================================
+
+bool AnalyzeMriFigure::press(Point point, Modifier /*modifiers*/)
+{
+    if (!m_planes || !m_planes->valid() || !m_clicked) {
+        return false;
+    }
+    // The planes where they were drawn last, as the user sees them
+    const std::array<double, 3>& at = m_session.view().crosshair;
+    const std::array<Rect, 3>& rects = m_rects;
+    for (std::size_t i = 0; i < rects.size(); ++i) {
+        if (rects.at(i).contains(point)) {
+            const Rect& r = rects.at(i);
+            m_clicked(m_planes->point_at(kPlanes.at(i), Eigen::Vector3d(at[0], at[1], at[2]), (point.x - r.x) / r.width, (point.y - r.y) / r.height));
+            return true;
+        }
+    }
+    return false;
+}
+
+//=============================================================================================================
+
+AnalyzeEvokedFigure::AnalyzeEvokedFigure(AnalyzeSession& session)
+: m_session(session)
+, m_theme(Theme::light(ThemeAccent::Magenta))
+{
+    set_axes(true);
+}
+
+//=============================================================================================================
+
+void AnalyzeEvokedFigure::set_theme(const Theme& theme)
+{
+    m_theme = theme;
+    set_background(theme.surface);
+    set_foreground(theme.muted_text);
+    refresh();
+}
+
+//=============================================================================================================
+
+void AnalyzeEvokedFigure::set_channel_type(int type)
+{
+    m_type = std::clamp(type, 0, 2);
+    refresh();
+}
+
+//=============================================================================================================
+
+void AnalyzeEvokedFigure::refresh()
+{
+    const AnalyzeSession::File* file = m_session.latest(AnalyzeFileKind::Evoked);
+    m_evoked = file != nullptr ? file->content->evoked : nullptr;
+    m_time = m_session.view().time;
+    m_peak.reset();
+    if (const std::optional<AnalyzePeak> peak = m_session.peak()) {
+        m_peak = peak->time;
+    }
+    std::vector<Channel> channels;
+    if (!m_evoked || m_evoked->evoked.empty()) {
+        set_channels({});
+        set_timing({});
+        set_title({});
+        return;
+    }
+    const int condition = std::clamp(m_session.view().condition, 0, static_cast<int>(m_evoked->evoked.size()) - 1);
+    const Evoked& evoked = m_evoked->evoked[static_cast<std::size_t>(condition)];
+    m_comment = evoked.comment;
+    // The mean before the stimulus subtracted, as the estimate is computed
+    m_data = evoked.data;
+    const auto preStim = static_cast<Eigen::Index>(std::count_if(evoked.times.begin(), evoked.times.end(), [](float t) { return t < 0.0f; }));
+    if (preStim > 0) {
+        m_data.colwise() -= m_data.leftCols(preStim).rowwise().mean();
+    }
+    const Info& info = evoked.info;
+    const std::set<std::string> bads(info.bads.begin(), info.bads.end());
+    const Color color = m_type == 0 ? m_theme.trace_color(Theme::TraceType::MEGGradiometer)
+                                    : (m_type == 1 ? m_theme.trace_color(Theme::TraceType::MEGMagnetometer) : m_theme.trace_color(Theme::TraceType::EEG));
+    int shown = 0;
+    for (std::size_t row = 0; row < info.chs.size() && static_cast<Eigen::Index>(row) < m_data.rows(); ++row) {
+        const ChannelInfo& ch = info.chs[row];
+        Channel channel;
+        channel.kind = ch.kind;
+        channel.unit = ch.unit;
+        channel.bad = bads.contains(ch.ch_name);
+        channel.color = with_alpha(color, 150);
+        channel.averages.push_back(Average{evoked.comment, m_data.data() + row, static_cast<int>(m_data.cols()), static_cast<int>(m_data.rows())});
+        const std::string type = analyze_channel_type(ch.kind, ch.unit);
+        shown += (m_type == 0 && type == "grad") || (m_type == 1 && type == "mag") || (m_type == 2 && type == "eeg") ? 1 : 0;
+        channels.push_back(std::move(channel));
+    }
+    // The top edge a little above the largest value of the good channels of each type, as MNE-Python's evoked plots
+    std::map<int, float> scales{{FIFF_UNIT_T_M, 2.0e-10f}, {FIFF_UNIT_T, 5.0e-12f}, {FIFFV_EEG_CH, 1.5e-5f}, {FIFFV_EOG_CH, 1.5e-4f}};
+    std::map<int, double> largest;
+    for (std::size_t row = 0; row < info.chs.size() && static_cast<Eigen::Index>(row) < m_data.rows(); ++row) {
+        const ChannelInfo& ch = info.chs[row];
+        if (bads.contains(ch.ch_name) || (ch.kind != FIFFV_MEG_CH && ch.kind != FIFFV_EEG_CH)) {
+            continue;
+        }
+        const int key = ch.kind == FIFFV_MEG_CH ? (ch.unit == FIFF_UNIT_T_M ? FIFF_UNIT_T_M : FIFF_UNIT_T) : FIFFV_EEG_CH;
+        largest[key] = std::max(largest[key], m_data.row(static_cast<Eigen::Index>(row)).cwiseAbs().maxCoeff());
+    }
+    for (const auto& [key, value] : largest) {
+        if (value > 0.0) {
+            scales[key] = static_cast<float>(value * 1.1);
+        }
+    }
+    set_scale_map(std::move(scales));
+    std::vector<int> rows(channels.size());
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        rows[i] = static_cast<int>(i);
+    }
+    set_channels(std::move(channels));
+    set_selected_channels(std::move(rows));
+    set_modality_map({{"GRAD", m_type == 0}, {"MAG", m_type == 1}, {"EEG", m_type == 2}, {"EOG", false}, {"MISC", false}});
+    set_average_activation({{evoked.comment, true}});
+    set_average_colors({{evoked.comment, m_theme.accent}});
+    Timing timing;
+    timing.samples = static_cast<int>(m_data.cols());
+    timing.pre_stim_samples = static_cast<int>(preStim);
+    timing.sfreq = info.sfreq;
+    timing.baseline_from = preStim > 0 ? evoked.times(0) : 0.0f;
+    timing.baseline_to = 0.0f;
+    timing.time_spacers = false;
+    set_timing(timing);
+    const char* names[] = {"Gradiometers", "Magnetometers", "EEG"};
+    set_title(std::format("{}  \xC2\xB7  {} ({} channels, {} averaged)", evoked.comment, names[m_type], shown, evoked.nave));
+}
+
+//=============================================================================================================
+
+std::optional<double> AnalyzeEvokedFigure::cursor_x(double width, double height) const
+{
+    if (!m_evoked || timing().samples <= 1) {
+        return std::nullopt;
+    }
+    const ButterflyPlot drawn = plot();
+    const Rect area = drawn.plot_area(width, height);
+    const double left = drawn.time_at(area.left(), width, height);
+    const double right = drawn.time_at(area.right(), width, height);
+    if (right <= left) {
+        return std::nullopt;
+    }
+    return area.left() + (m_time - left) / (right - left) * area.width;
+}
+
+//=============================================================================================================
+
+void AnalyzeEvokedFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Font& font) const
+{
+    ButterflyFigure::draw(canvas, metrics, font);
+    if (!m_evoked) {
+        canvas.set_font(m_theme.font(m_theme.title_font_size, true));
+        canvas.set_pen(m_theme.muted_text);
+        canvas.draw_text(Rect{0.0, canvas.height() / 2.0 - 30.0, canvas.width(), 24.0}, Align::Center, "No evoked responses");
+        canvas.set_font(m_theme.font(m_theme.font_size));
+        canvas.set_pen(m_theme.subtle_text);
+        canvas.draw_text(Rect{0.0, canvas.height() / 2.0, canvas.width(), 20.0}, Align::Center, "Open an -ave.fif file");
+        return;
+    }
+    const Rect area = plot().plot_area(canvas.width(), canvas.height());
+    const auto x_of = [&](double time) -> std::optional<double> {
+        const double left = plot().time_at(area.left(), canvas.width(), canvas.height());
+        const double right = plot().time_at(area.right(), canvas.width(), canvas.height());
+        if (right <= left || time < left || time > right) {
+            return std::nullopt;
+        }
+        return area.left() + (time - left) / (right - left) * area.width;
+    };
+    canvas.set_font(m_theme.mono_font(m_theme.caption_font_size));
+    if (m_peak) {
+        if (const std::optional<double> x = x_of(*m_peak)) {
+            canvas.set_pen(Pen{with_alpha(m_theme.lime, 200), 1.0, LineStyle::Dash});
+            canvas.draw_line(Point{*x, area.top()}, Point{*x, area.bottom()});
+        }
+    }
+    if (const std::optional<double> x = x_of(m_time)) {
+        canvas.set_pen(Pen{m_theme.accent, 1.5});
+        canvas.draw_line(Point{*x, area.top()}, Point{*x, area.bottom()});
+        const std::string label = std::format("{:.0f} ms", m_time * 1000.0);
+        const double width = metrics.advance(m_theme.mono_font(m_theme.caption_font_size), label) + 10.0;
+        const Rect chip{std::min(*x + 4.0, area.right() - width), area.top() + 2.0, width, 16.0};
+        canvas.set_pen(Pen{m_theme.accent, 0.0, LineStyle::None});
+        canvas.set_brush(Brush::solid(m_theme.accent));
+        canvas.draw_rounded_rect(chip, 3.0, 3.0);
+        canvas.set_pen(m_theme.accent_text);
+        canvas.draw_text(chip, Align::Center, label);
+    }
+}
+
+//=============================================================================================================
+
+AnalyzeCookbookFigure::AnalyzeCookbookFigure(AnalyzeSession& session)
+: m_session(session)
+, m_theme(Theme::light(ThemeAccent::Magenta))
+{
+}
+
+//=============================================================================================================
+
+void AnalyzeCookbookFigure::set_theme(const Theme& theme)
+{
+    m_theme = theme;
+    changed();
+}
+
+//=============================================================================================================
+
+void AnalyzeCookbookFigure::set_step(std::string step)
+{
+    m_step = std::move(step);
+    changed();
+}
+
+//=============================================================================================================
+
+void AnalyzeCookbookFigure::set_click_handler(std::function<void(const std::string& step)> clicked)
+{
+    m_clicked = std::move(clicked);
+}
+
+//=============================================================================================================
+
+Rect AnalyzeCookbookFigure::bounds() const
+{
+    return {0.0, 0.0, m_width, m_height};
+}
+
+//=============================================================================================================
+
+void AnalyzeCookbookFigure::resize(double width, double height)
+{
+    if (width != m_width || height != m_height) {
+        m_width = width;
+        m_height = height;
+        changed(Change::Bounds);
+    }
+}
+
+//=============================================================================================================
+
+bool AnalyzeCookbookFigure::press(Point point, Modifier /*modifiers*/)
+{
+    for (const auto& [rect, id] : m_rows) {
+        if (rect.contains(point) && m_clicked) {
+            m_clicked(id);
+            return true;
+        }
+    }
+    return false;
+}
+
+//=============================================================================================================
+
+void AnalyzeCookbookFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Font& /*font*/) const
+{
+    canvas.set_antialiasing(true);
+    canvas.fill_rect(Rect{0.0, 0.0, m_width, m_height}, Brush::solid(m_theme.surface));
+    m_rows.clear();
+    const std::vector<AnalyzeStep>& steps = analyze_steps();
+    const auto found = std::ranges::find(steps, m_step, &AnalyzeStep::id);
+    if (found != steps.end()) {
+        draw_step(canvas, metrics, *found, static_cast<std::size_t>(found - steps.begin()));
+    } else {
+        draw_timeline(canvas, metrics);
+    }
+}
+
+//=============================================================================================================
+
+void AnalyzeCookbookFigure::draw_step(Canvas& canvas, const TextMetrics& metrics, const AnalyzeStep& step, std::size_t index) const
+{
+    const Theme& t = m_theme;
+    constexpr double kPad = 18.0;
+    const double width = m_width - 2.0 * kPad;
+    double y = 18.0;
+    // Step n of 7, the name and when it arrives
+    canvas.set_font(t.font(t.caption_font_size, true));
+    canvas.set_pen(t.subtle_text);
+    canvas.draw_text(Rect{kPad, y, width, 16.0}, Align::Left | Align::VCenter, std::format("STEP {} OF {}", index + 1, analyze_steps().size()));
+    y += 22.0;
+    canvas.set_font(t.font(t.title_font_size + 4.0, true));
+    canvas.set_pen(t.text);
+    canvas.draw_text(Rect{kPad, y, width, 30.0}, Align::Left | Align::VCenter, step.label);
+    y += 38.0;
+    const std::string chip = step.available ? std::string("Ready") : "Coming in package " + step.package;
+    const Font chipFont = t.font(t.small_font_size, true);
+    const double chipWidth = metrics.advance(chipFont, chip) + 22.0;
+    canvas.set_pen(Pen::none());
+    canvas.set_brush(Brush::solid(step.available ? with_alpha(t.positive, 30) : t.accent_subtle));
+    canvas.draw_rounded_rect(Rect{kPad, y, chipWidth, 22.0}, 11.0, 11.0);
+    canvas.set_font(chipFont);
+    canvas.set_pen(step.available ? t.positive : t.accent_foreground);
+    canvas.draw_text(Rect{kPad, y, chipWidth, 22.0}, Align::Center, chip);
+    y += 38.0;
+    // What it does
+    const Font body = t.font(t.font_size);
+    canvas.set_font(body);
+    canvas.set_pen(t.text);
+    y = draw_lines(canvas, wrap_text(step.summary, metrics, body, width), kPad, y, width, 21.0) + 18.0;
+    // Its functions in MNE-Python, one per line
+    const auto section = [&](const std::string& title) {
+        canvas.set_pen(Pen{t.separator, 1.0});
+        canvas.draw_line(Point{kPad, y}, Point{kPad + width, y});
+        y += 14.0;
+        canvas.set_font(t.font(t.caption_font_size, true));
+        canvas.set_pen(t.muted_text);
+        canvas.draw_text(Rect{kPad, y, width, 16.0}, Align::Left | Align::VCenter, title);
+        y += 24.0;
+    };
+    if (!step.python.empty()) {
+        section("IN MNE-PYTHON");
+        const Font mono = t.mono_font(t.small_font_size);
+        canvas.set_font(mono);
+        canvas.set_pen(t.accent_foreground);
+        std::size_t start = 0;
+        while (start < step.python.size()) {
+            std::size_t end = step.python.find(", ", start);
+            if (end == std::string::npos) {
+                end = step.python.size();
+            }
+            canvas.draw_text(Rect{kPad, y, width, 18.0}, Align::Left | Align::VCenter, step.python.substr(start, end - start));
+            y += 20.0;
+            start = end + 2;
+        }
+        y += 14.0;
+    }
+    if (!step.available) {
+        section("UNTIL THEN");
+        canvas.set_font(body);
+        canvas.set_pen(t.muted_text);
+        const std::string until = "Open the files of this step - source spaces, BEM surfaces, -trans.fif, -fwd.fif, -cov.fif, -inv.fif - in the Data step: "
+                                  "MNE Analyze shows their structure, metadata and coordinate frames, and places them in the views.";
+        draw_lines(canvas, wrap_text(until, metrics, body, width), kPad, y, width, 21.0);
+    }
+}
+
+//=============================================================================================================
+
+void AnalyzeCookbookFigure::draw_timeline(Canvas& canvas, const TextMetrics& metrics) const
+{
+    const Theme& t = m_theme;
+    constexpr double kLeft = 18.0;
+    constexpr double kDot = 22.0;
+    const double textLeft = kLeft + kDot + 14.0;
+    const double width = m_width - textLeft - 16.0;
+    const Font title = t.font(t.font_size, true);
+    const Font body = t.font(t.small_font_size);
+    const Font mono = t.mono_font(t.caption_font_size);
+    const std::vector<AnalyzeStep>& steps = analyze_steps();
+    // Each step's block: its height first, so the line between the dots can be drawn below them
+    std::vector<double> tops;
+    double y = 16.0;
+    for (const AnalyzeStep& step : steps) {
+        tops.push_back(y);
+        y += 26.0 + 17.0 * static_cast<double>(wrap_text(step.summary, metrics, body, width).size()) + 18.0 + 16.0;
+    }
+    canvas.set_pen(Pen{t.border_strong, 1.5});
+    canvas.draw_line(Point{kLeft + kDot / 2.0, tops.front() + kDot}, Point{kLeft + kDot / 2.0, tops.back()});
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        const AnalyzeStep& step = steps[i];
+        const double top = tops[i];
+        const bool current = step.id == m_session.step();
+        const double bottom = i + 1 < tops.size() ? tops[i + 1] : y;
+        m_rows.emplace_back(Rect{0.0, top - 6.0, m_width, bottom - top}, step.id);
+        if (current) {
+            canvas.set_pen(Pen::none());
+            canvas.set_brush(Brush::solid(t.selection));
+            canvas.draw_rounded_rect(Rect{6.0, top - 8.0, m_width - 12.0, bottom - top - 2.0}, t.radius_medium, t.radius_medium);
+        }
+        // The dot: the number in the accent when it works, a ring when it is to come
+        const Rect dot{kLeft, top, kDot, kDot};
+        canvas.set_pen(step.available ? Pen::none() : Pen{t.border_strong, 1.5});
+        canvas.set_brush(Brush::solid(step.available ? t.accent : t.surface));
+        canvas.draw_ellipse(dot.center(), kDot / 2.0, kDot / 2.0);
+        canvas.set_font(t.font(t.caption_font_size, true));
+        canvas.set_pen(step.available ? t.accent_text : t.muted_text);
+        canvas.draw_text(dot, Align::Center, std::to_string(i + 1));
+        // Name and state
+        canvas.set_font(title);
+        canvas.set_pen(step.available ? t.text : t.muted_text);
+        canvas.draw_text(Rect{textLeft, top, width, kDot}, Align::Left | Align::VCenter, step.label);
+        const std::string chip = step.available ? std::string("Ready") : step.package;
+        const Font chipFont = t.font(t.caption_font_size, true);
+        const double chipWidth = metrics.advance(chipFont, chip) + 16.0;
+        const Rect chipRect{textLeft + width - chipWidth, top + 2.0, chipWidth, 18.0};
+        canvas.set_pen(Pen::none());
+        canvas.set_brush(Brush::solid(step.available ? with_alpha(t.positive, 30) : t.accent_subtle));
+        canvas.draw_rounded_rect(chipRect, 9.0, 9.0);
+        canvas.set_font(chipFont);
+        canvas.set_pen(step.available ? t.positive : t.accent_foreground);
+        canvas.draw_text(chipRect, Align::Center, chip);
+        // What it does and its MNE-Python functions
+        canvas.set_font(body);
+        canvas.set_pen(t.muted_text);
+        const double below = draw_lines(canvas, wrap_text(step.summary, metrics, body, width), textLeft, top + 26.0, width, 17.0);
+        canvas.set_font(mono);
+        canvas.set_pen(step.available ? t.accent_foreground : t.subtle_text);
+        const std::string python = step.python.substr(0, step.python.find(", "));
+        canvas.draw_text(Rect{textLeft, below + 2.0, width, 16.0}, Align::Left | Align::VCenter, python);
+    }
+}
+
+//=============================================================================================================
+
+AnalyzeStructurePanel::AnalyzeStructurePanel()
+: Panel("AnalyzeStructure", "Structure")
+, m_items(std::make_shared<ItemTree>())
+{
+    m_items->set_visible_rows(18);
+    add_tree("structure", {}, m_items);
+}
+
+//=============================================================================================================
+
+void AnalyzeStructurePanel::set_file(const AnalyzeFileContent* content)
+{
+    std::vector<ItemTree::Item> items;
+    if (content != nullptr) {
+        add_nodes(content->report.structure, -1, 0, items);
+    }
+    m_items->set_items(items);
+}

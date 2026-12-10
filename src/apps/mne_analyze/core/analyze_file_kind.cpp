@@ -1,0 +1,301 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     analyze_file_kind.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The kinds of files MNE Analyze opens and how a file's kind is found.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "analyze_file_kind.h"
+
+#include <mne/base/base.h>
+#include <mne/io/io.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <string>
+#include <utility>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+struct KindNames
+{
+    AnalyzeFileKind kind;
+    std::string_view name;
+    std::string_view label;
+};
+
+constexpr std::array<KindNames, 21> kKinds = {{
+    {AnalyzeFileKind::Unknown, "unknown", "Other file"},
+    {AnalyzeFileKind::Project, "project", "MNA project"},
+    {AnalyzeFileKind::Raw, "raw", "Raw data"},
+    {AnalyzeFileKind::Evoked, "evoked", "Evoked responses"},
+    {AnalyzeFileKind::Covariance, "covariance", "Noise covariance"},
+    {AnalyzeFileKind::Forward, "forward", "Forward solution"},
+    {AnalyzeFileKind::Inverse, "inverse", "Inverse operator"},
+    {AnalyzeFileKind::SourceSpace, "source_space", "Source spaces"},
+    {AnalyzeFileKind::SourceEstimate, "source_estimate", "Source estimate"},
+    {AnalyzeFileKind::Surface, "surface", "FreeSurfer surface"},
+    {AnalyzeFileKind::Annotation, "annotation", "FreeSurfer parcellation"},
+    {AnalyzeFileKind::Label, "label", "FreeSurfer label"},
+    {AnalyzeFileKind::Bem, "bem", "BEM surfaces"},
+    {AnalyzeFileKind::BemSolution, "bem_solution", "BEM solution"},
+    {AnalyzeFileKind::Transform, "transform", "Coordinate transform"},
+    {AnalyzeFileKind::Digitizer, "digitizer", "Digitizer points"},
+    {AnalyzeFileKind::Dipoles, "dipoles", "Dipoles"},
+    {AnalyzeFileKind::MriVolume, "mri", "MRI volume"},
+    {AnalyzeFileKind::Electrodes, "electrodes", "Electrode contacts"},
+    {AnalyzeFileKind::ContactValues, "contact_values", "Contact values"},
+    {AnalyzeFileKind::Image, "image", "Camera frame"},
+}};
+
+/** The FreeSurfer surfaces of a subject's surf folder, as lh.<name> and rh.<name>. */
+constexpr std::array<std::string_view, 10> kSurfaceNames = {"pial", "white", "inflated", "orig", "smoothwm", "sphere", "sphere.reg", "inflated_pre", "pial-outer-smoothed", "seghead"};
+
+/** @return The kind of a FIFF file by the blocks it holds. */
+AnalyzeFileKind fiff_kind_by_content(const std::filesystem::path& path)
+{
+    Expected<FIFFStream> stream = FIFFStream::open(path);
+    if (!stream || !stream->dirtree()) {
+        return AnalyzeFileKind::Unknown;
+    }
+    const std::shared_ptr<FIFFDirNode>& tree = stream->dirtree();
+    const auto has = [&tree](int kind) {
+        return !tree->dir_tree_find(kind).empty();
+    };
+    const auto anyTag = [](const std::shared_ptr<FIFFDirNode>& node, int kind, const auto& self) -> bool {
+        if (std::ranges::any_of(node->dir, [kind](const FIFFDirEntry& entry) { return entry.kind == kind; })) {
+            return true;
+        }
+        return std::ranges::any_of(node->children, [&](const std::shared_ptr<FIFFDirNode>& child) { return self(child, kind, self); });
+    };
+
+    if (has(FIFFB_MNE_INVERSE_SOLUTION)) {
+        return AnalyzeFileKind::Inverse;
+    }
+    if (has(FIFFB_MNE_FORWARD_SOLUTION)) {
+        return AnalyzeFileKind::Forward;
+    }
+    if (has(FIFFB_EVOKED)) {
+        return AnalyzeFileKind::Evoked;
+    }
+    if (has(FIFFB_RAW_DATA) || has(FIFFB_CONTINUOUS_DATA) || has(FIFFB_SMSH_RAW_DATA)) {
+        return AnalyzeFileKind::Raw;
+    }
+    if (has(FIFFB_MNE_COV)) {
+        return AnalyzeFileKind::Covariance;
+    }
+    if (has(FIFFB_BEM)) {
+        return anyTag(tree, FIFF_BEM_POT_SOLUTION, anyTag) ? AnalyzeFileKind::BemSolution : AnalyzeFileKind::Bem;
+    }
+    if (has(FIFFB_MNE_SOURCE_SPACE)) {
+        return AnalyzeFileKind::SourceSpace;
+    }
+    if (has(FIFFB_ISOTRAK)) {
+        return AnalyzeFileKind::Digitizer;
+    }
+    if (anyTag(tree, FIFF_COORD_TRANS, anyTag)) {
+        return AnalyzeFileKind::Transform;
+    }
+    return AnalyzeFileKind::Unknown;
+}
+
+/** @return The kind of a CSV or TSV by the columns of its first row of numbers. */
+AnalyzeFileKind table_kind(const std::filesystem::path& path)
+{
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) {
+        const std::string_view text = trimmed(line);
+        if (text.empty() || text.front() == '#') {
+            continue;
+        }
+        const StringList parts = split(text, text.find('\t') != std::string_view::npos ? '\t' : ',');
+        if (parts.size() >= 4 && to_double(parts[1]) && to_double(parts[2]) && to_double(parts[3])) {
+            return AnalyzeFileKind::Electrodes;
+        }
+        if (parts.size() == 2 && to_double(parts[1])) {
+            return AnalyzeFileKind::ContactValues;
+        }
+    }
+    return AnalyzeFileKind::Unknown;
+}
+
+bool has_suffix(const std::string& name, std::initializer_list<std::string_view> suffixes)
+{
+    return std::ranges::any_of(suffixes, [&name](std::string_view suffix) { return name.ends_with(suffix); });
+}
+
+} // namespace
+
+//=============================================================================================================
+// DEFINE GLOBAL METHODS
+//=============================================================================================================
+
+std::string_view mne::analyze_file_kind_name(AnalyzeFileKind kind) noexcept
+{
+    const auto* found = std::ranges::find(kKinds, kind, &KindNames::kind);
+    return found != kKinds.end() ? found->name : "unknown";
+}
+
+//=============================================================================================================
+
+std::string_view mne::analyze_file_kind_label(AnalyzeFileKind kind) noexcept
+{
+    const auto* found = std::ranges::find(kKinds, kind, &KindNames::kind);
+    return found != kKinds.end() ? found->label : "Other file";
+}
+
+//=============================================================================================================
+
+std::optional<AnalyzeFileKind> mne::analyze_file_kind_from_name(std::string_view name) noexcept
+{
+    const auto* found = std::ranges::find(kKinds, name, &KindNames::name);
+    if (found == kKinds.end()) {
+        return std::nullopt;
+    }
+    return found->kind;
+}
+
+//=============================================================================================================
+
+std::vector<AnalyzeFileKind> mne::analyze_file_kinds()
+{
+    std::vector<AnalyzeFileKind> kinds;
+    for (const KindNames& entry : kKinds) {
+        if (entry.kind != AnalyzeFileKind::Unknown) {
+            kinds.push_back(entry.kind);
+        }
+    }
+    return kinds;
+}
+
+//=============================================================================================================
+
+int mne::analyze_hemisphere_of(const std::filesystem::path& path)
+{
+    const std::string name = to_lower(utf8_from_path(path.filename()));
+    if (name.starts_with("lh.") || name.contains("-lh.") || name.contains("_lh.") || name.contains(".lh.")) {
+        return 0;
+    }
+    if (name.starts_with("rh.") || name.contains("-rh.") || name.contains("_rh.") || name.contains(".rh.")) {
+        return 1;
+    }
+    return -1;
+}
+
+//=============================================================================================================
+
+AnalyzeFileKind mne::detect_analyze_file_kind(const std::filesystem::path& path)
+{
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(path, error)) {
+        return AnalyzeFileKind::Unknown;
+    }
+    const std::string name = to_lower(utf8_from_path(path.filename()));
+    if (has_suffix(name, {".mna", ".mnx"})) {
+        return AnalyzeFileKind::Project;
+    }
+    if (has_suffix(name, {".stc"})) {
+        return AnalyzeFileKind::SourceEstimate;
+    }
+    if (has_suffix(name, {".dip"})) {
+        return AnalyzeFileKind::Dipoles;
+    }
+    if (has_suffix(name, {".mgz", ".mgh", ".nii", ".nii.gz"})) {
+        return AnalyzeFileKind::MriVolume;
+    }
+    if (has_suffix(name, {".annot"})) {
+        return AnalyzeFileKind::Annotation;
+    }
+    if (has_suffix(name, {".label"})) {
+        return AnalyzeFileKind::Label;
+    }
+    if (has_suffix(name, {".png"})) {
+        return AnalyzeFileKind::Image;
+    }
+    if (has_suffix(name, {"_electrodes.tsv"})) {
+        return AnalyzeFileKind::Electrodes;
+    }
+    if (has_suffix(name, {".csv", ".tsv", ".txt"})) {
+        return table_kind(path);
+    }
+    if (has_suffix(name, {".surf"})) {
+        return AnalyzeFileKind::Surface;
+    }
+    if (name.starts_with("lh.") || name.starts_with("rh.")) {
+        const std::string_view surface = std::string_view(name).substr(3);
+        if (std::ranges::find(kSurfaceNames, surface) != kSurfaceNames.end()) {
+            return AnalyzeFileKind::Surface;
+        }
+    }
+    if (!has_suffix(name, {".fif", ".fiff"})) {
+        return AnalyzeFileKind::Unknown;
+    }
+    // MNE's names first, as mne.read_* checks them, then what the file holds
+    if (has_suffix(name, {"-bem-sol.fif", "_bem-sol.fif", "-sol.fif"})) {
+        return AnalyzeFileKind::BemSolution;
+    }
+    if (has_suffix(name, {"-bem.fif", "_bem.fif", "-head.fif", "-head-dense.fif", "-head-sparse.fif"})) {
+        return AnalyzeFileKind::Bem;
+    }
+    if (has_suffix(name, {"-trans.fif", "_trans.fif"})) {
+        return AnalyzeFileKind::Transform;
+    }
+    if (has_suffix(name, {"-inv.fif", "_inv.fif"})) {
+        return AnalyzeFileKind::Inverse;
+    }
+    if (has_suffix(name, {"-fwd.fif", "_fwd.fif"})) {
+        return AnalyzeFileKind::Forward;
+    }
+    if (has_suffix(name, {"-cov.fif", "_cov.fif"})) {
+        return AnalyzeFileKind::Covariance;
+    }
+    if (has_suffix(name, {"-src.fif", "_src.fif"})) {
+        return AnalyzeFileKind::SourceSpace;
+    }
+    if (has_suffix(name, {"-ave.fif", "_ave.fif"})) {
+        return AnalyzeFileKind::Evoked;
+    }
+    if (has_suffix(name, {"-dig.fif", "_dig.fif"})) {
+        return AnalyzeFileKind::Digitizer;
+    }
+    return fiff_kind_by_content(path);
+}
+
+//=============================================================================================================
+
+std::filesystem::path mne::analyze_stc_partner(const std::filesystem::path& path)
+{
+    const std::string name = utf8_from_path(path.filename());
+    for (const auto& [from, to] : {std::pair{"-lh.stc", "-rh.stc"}, std::pair{"-rh.stc", "-lh.stc"}}) {
+        if (name.ends_with(from)) {
+            return path.parent_path() / path_from_utf8(name.substr(0, name.size() - std::string_view(from).size()) + to);
+        }
+    }
+    return {};
+}

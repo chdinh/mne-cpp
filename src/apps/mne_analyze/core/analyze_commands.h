@@ -1,0 +1,120 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     analyze_commands.h
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The analyze.* commands of MNE Analyze on the shared application frame (D49, D50): opening subjects,
+ *           files, projects and the MNE sample data, inspecting files, the workflow step, source estimates, picks
+ *           and the undoable view changes, and the session document.
+ */
+
+#ifndef MNE_ANALYZE_COMMANDS_H
+#define MNE_ANALYZE_COMMANDS_H
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "analyze_session.h"
+
+#include <mne/viz/viz.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <filesystem>
+#include <string>
+
+//=============================================================================================================
+// DEFINE NAMESPACE mne
+//=============================================================================================================
+
+namespace mne
+{
+
+//=============================================================================================================
+/**
+ * @return The MNE sample data: $MNE_DATASETS_SAMPLE_PATH/MNE-sample-data, resources/data/MNE-sample-data next to
+ *         the executable, $MNE_DATA/MNE-sample-data or ~/mne_data/MNE-sample-data, the first that exists; empty for
+ *         none.
+ *
+ * @since 3.0.0
+ */
+std::filesystem::path analyze_sample_data_dir();
+
+//=============================================================================================================
+/**
+ * @return The description of MNE Analyze: its program, title, version, icon and the magenta accent of its icon.
+ *
+ * @since 3.0.0
+ */
+viz::ApplicationDescription analyze_application_description();
+
+//=============================================================================================================
+/**
+ * @brief Registers the analyze.* commands of an application on a session, and the session's place in the session
+ * document (section "analyze").
+ *
+ * | Id | Does |
+ * |---|---|
+ * | analyze.file.open, analyze.file.close, analyze.file.select | Opens a file of any kind (projects with their files), closes it, shows it in the file inspector |
+ * | analyze.files, analyze.file.inspect | The opened files; the structure, metadata, channels and frames of one |
+ * | analyze.subject.open, analyze.sample.open | Opens a FreeSurfer subject; the MNE sample data with the dSPM of the auditory response |
+ * | analyze.project.write | Writes an MNA project of the opened files |
+ * | analyze.step | Goes to a step of the cookbook |
+ * | analyze.results.apply_inverse, analyze.results.peak | Makes a source estimate; where it is largest |
+ * | analyze.pick | Picks a vertex: label, position in the MRI, value |
+ * | analyze.view.* | Surface, hemisphere, preset, time, thresholds, colour map, layers, condition, crosshair (undoable) |
+ * | analyze.status, analyze.view.state | The session's state |
+ *
+ * @since 3.0.0
+ */
+class AnalyzeCommands
+{
+public:
+    //=========================================================================================================
+    /**
+     * Registers the commands.
+     *
+     * @param[in] application   The application; it outlives the commands.
+     * @param[in] session       The session; it outlives the commands.
+     * @param[in] sample_data   The MNE sample data; empty for analyze_sample_data_dir().
+     */
+    AnalyzeCommands(viz::Application& application, AnalyzeSession& session, std::filesystem::path sample_data = {});
+
+    AnalyzeCommands(const AnalyzeCommands&) = delete;
+    AnalyzeCommands& operator=(const AnalyzeCommands&) = delete;
+
+    /** @return The MNE sample data used; empty if there is none. */
+    [[nodiscard]] const std::filesystem::path& sample_data() const
+    {
+        return m_sampleData;
+    }
+
+    /** @return The errors of registering the commands; empty when every command registered. */
+    [[nodiscard]] const std::vector<std::string>& errors() const
+    {
+        return m_errors;
+    }
+
+private:
+    void add(CommandEntry entry);
+    void add_view(CommandEntry entry, std::function<std::expected<AnalyzeViewState, CommandError>(const JSONObject& params, AnalyzeViewState view)> change);
+    void register_file_commands();
+    void register_workflow_commands();
+    void register_view_commands();
+
+    viz::Application& m_application;
+    AnalyzeSession& m_session;
+    std::filesystem::path m_sampleData;
+    std::vector<std::string> m_errors;
+};
+
+} // namespace mne
+
+#endif // MNE_ANALYZE_COMMANDS_H

@@ -1,0 +1,430 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     analyze_session.h
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    AnalyzeSession: the document of MNE Analyze without a window - the subject, the opened files, the
+ *           source estimate shown, the view state and the pick - with the operations of its commands.
+ */
+
+#ifndef MNE_ANALYZE_SESSION_H
+#define MNE_ANALYZE_SESSION_H
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "analyze_file_content.h"
+#include "analyze_project.h"
+
+#include <mne/base/base.h>
+
+//=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <array>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+//=============================================================================================================
+// DEFINE NAMESPACE mne
+//=============================================================================================================
+
+namespace mne
+{
+
+//=============================================================================================================
+/**
+ * @brief The steps of the cookbook (MNE manual, "The Cookbook") as MNE Analyze walks them.
+ *
+ * @since 3.0.0
+ */
+struct AnalyzeStep
+{
+    std::string id;         /**< "data", "anatomy", "alignment", "forward", "covariance", "inverse", "results". */
+    std::string label;      /**< Shown name. */
+    std::string summary;    /**< What the step does. */
+    std::string package;    /**< "A1" while it works, else the package that brings it ("A2" to "A5"). */
+    bool available = false; /**< Whether it works in this version. */
+    std::string python;     /**< The functions of MNE-Python's cookbook for the step, e.g. "mne.make_forward_solution". */
+};
+
+//=============================================================================================================
+/**
+ * @return The seven steps, Data to Results.
+ *
+ * @since 3.0.0
+ */
+const std::vector<AnalyzeStep>& analyze_steps();
+
+//=============================================================================================================
+/**
+ * @brief What the views show and how: the state the analyze.view.* commands change, undoably.
+ *
+ * @since 3.0.0
+ */
+struct AnalyzeViewState
+{
+    std::string surface = "inflated";          /**< "pial", "white" or "inflated". */
+    std::string hemisphere = "both";           /**< "both", "lh" or "rh". */
+    std::string preset = "lateral";            /**< "lateral", "medial", "dorsal", "ventral", "rostral" or "caudal". */
+    double time = 0.0;                         /**< Time shown, in seconds. */
+    bool auto_thresholds = true;               /**< Thresholds at the 96th, 97.5th and 99.95th percentile of |estimate|, as MNE-Python's clim "auto". */
+    std::array<double, 3> thresholds{0, 0, 0}; /**< Colour thresholds of the estimate: lower, middle, upper. */
+    std::string colormap = "hot";              /**< "hot", "mne", "viridis", "jet", "cool", "bone" or "redblue". */
+    std::map<std::string, bool> layers;        /**< Shown layers by name (analyze_layer_names()). */
+    std::array<double, 3> crosshair{0, 0, 0};  /**< MRI crosshair in surface RAS, metres. */
+    int condition = 0;                         /**< Condition of the evoked responses shown. */
+
+    /** A view state with every layer of analyze_layer_names() at its default. */
+    AnalyzeViewState();
+
+    /** @return The state as JSON. */
+    [[nodiscard]] JSONObject to_json() const;
+
+    /** @param[in] json State as to_json() writes it; missing keys keep their value. */
+    void merge(const JSONObject& json);
+};
+
+//=============================================================================================================
+/**
+ * @return The layers of the brain scene: "cortex", "annotation", "estimate", "dipoles", "sensors", "digitizer",
+ *         "helmet", "bem", "source_space", "field", "mri", "electrodes" and "video".
+ *
+ * @since 3.0.0
+ */
+const std::vector<std::string>& analyze_layer_names();
+
+//=============================================================================================================
+/**
+ * @brief The subject of a session: its FreeSurfer surfaces and parcellation.
+ *
+ * @since 3.0.0
+ */
+struct AnalyzeSubject
+{
+    std::filesystem::path subjects_dir;                                       /**< SUBJECTS_DIR. */
+    std::string name;                                                         /**< The subject, a folder of SUBJECTS_DIR. */
+    std::map<std::string, std::shared_ptr<const FreeSurferSurface>> surfaces; /**< By "<hemi>_<type>", e.g. "lh_pial". */
+    std::array<std::shared_ptr<const FreeSurferAnnotation>, 2> aparc;         /**< The aparc parcellation per hemisphere; empty if the subject has none. */
+
+    /** @return Whether a subject is open. */
+    [[nodiscard]] bool empty() const
+    {
+        return name.empty();
+    }
+
+    /** @return Its T1 volume, mri/T1.mgz; empty without a subject. */
+    [[nodiscard]] std::filesystem::path t1() const;
+};
+
+//=============================================================================================================
+/**
+ * @brief A source estimate shown on the cortex.
+ *
+ * @since 3.0.0
+ */
+struct AnalyzeEstimate
+{
+    SourceEstimate stc;                         /**< Both hemispheres, the left first. */
+    Eigen::Index left_rows = 0;                 /**< Rows of the left hemisphere. */
+    std::shared_ptr<const SourceSpaces> src;    /**< The source spaces of a computed estimate; empty for one read from files. */
+    std::array<std::filesystem::path, 2> files; /**< The files of an estimate read from them, left and right. */
+    std::string method;                         /**< "dSPM", "sLORETA", "MNE", "eLORETA", or "file". */
+    std::string condition;                      /**< The evoked condition it was computed from. */
+    double snr = 3.0;                           /**< The SNR it was computed with (lambda2 = 1 / SNR^2). */
+    std::string inverse_id;                     /**< The file id of the inverse operator. */
+    std::string evoked_id;                      /**< The file id of the evoked responses. */
+};
+
+//=============================================================================================================
+/**
+ * @brief Where the estimate is largest after the stimulus, and on what.
+ *
+ * @since 3.0.0
+ */
+struct AnalyzePeak
+{
+    double time = 0.0;                                  /**< Its time in seconds. */
+    int sample = 0;                                     /**< Its sample. */
+    int hemisphere = 0;                                 /**< 0 left, 1 right. */
+    int vertex = 0;                                     /**< Its vertex of the subject's surfaces. */
+    double value = 0.0;                                 /**< Its value. */
+    std::string label;                                  /**< Its aparc label; "unknown" without a parcellation. */
+    Eigen::Vector3d position = Eigen::Vector3d::Zero(); /**< Position of the source in MRI surface RAS, metres. */
+
+    /** @return The peak as JSON, positions in mm with their frame. */
+    [[nodiscard]] JSONObject to_json() const;
+};
+
+//=============================================================================================================
+/**
+ * @brief What a pick on the cortex names: the vertex, its label and where it lies in the MRI.
+ *
+ * @since 3.0.0
+ */
+struct AnalyzePick
+{
+    int hemisphere = -1;                                /**< 0 left, 1 right. */
+    int vertex = -1;                                    /**< Vertex of the subject's surfaces. */
+    std::string surface;                                /**< The surface whose vertex position is given: pial or white (also for a pick on inflated). */
+    std::string label;                                  /**< aparc label; "unknown" without a parcellation. */
+    Eigen::Vector3d position = Eigen::Vector3d::Zero(); /**< MRI surface RAS, metres. */
+    std::optional<Eigen::Vector3d> scanner;             /**< Scanner RAS of the subject's T1, metres, when the T1 is loaded. */
+    std::optional<Eigen::Vector3i> voxel;               /**< Voxel of the T1 when it is loaded. */
+    std::optional<double> value;                        /**< The estimate at this vertex at the time shown, if it has one. */
+
+    /** @return The pick as JSON, positions in mm with their frame named. */
+    [[nodiscard]] JSONObject to_json() const;
+};
+
+//=============================================================================================================
+/**
+ * @brief The document of MNE Analyze: subject, opened files, estimate, view and pick, and their operations.
+ *
+ * Every operation changes the document and tells the listeners what changed, so the window redraws; the commands
+ * of analyze_commands.h call these. Qt-free and without a window, so tests and the headless runner use it alike.
+ *
+ * @since 3.0.0
+ */
+class AnalyzeSession
+{
+public:
+    /** @brief What changed. */
+    enum class Change
+    {
+        Subject,  /**< The subject or its surfaces. */
+        Files,    /**< A file was opened or closed. */
+        Estimate, /**< The source estimate. */
+        View,     /**< The view state. */
+        Step,     /**< The workflow step. */
+        Pick,     /**< The pick. */
+        Selection /**< The file shown in the file inspector. */
+    };
+
+    /** @brief A file of the session. */
+    struct File
+    {
+        std::string id;                                    /**< "f1", "f2", ... */
+        std::shared_ptr<const AnalyzeFileContent> content; /**< What it holds. */
+        std::string project;                               /**< The id of the project it came from; empty if opened alone. */
+    };
+
+    AnalyzeSession();
+
+    //=========================================================================================================
+    /**
+     * @param[in] listener  Called after a change.
+     *
+     * @return Its id for remove_listener().
+     */
+    int add_listener(std::function<void(Change change)> listener);
+
+    /** @param[in] id   A listener. */
+    void remove_listener(int id);
+
+    //=========================================================================================================
+    /**
+     * Opens a FreeSurfer subject: its pial, white and inflated surfaces and the aparc parcellation of both
+     * hemispheres.
+     *
+     * @param[in] subjects_dir  SUBJECTS_DIR.
+     * @param[in] subject       The subject.
+     *
+     * @return Nothing, or why it does not open (NotFound without surfaces).
+     */
+    Expected<void> open_subject(const std::filesystem::path& subjects_dir, const std::string& subject);
+
+    /** @return The subject. */
+    [[nodiscard]] const AnalyzeSubject& subject() const
+    {
+        return m_subject;
+    }
+
+    //=========================================================================================================
+    /**
+     * Opens a file: reads it with the reader of its kind; a project opens every file it holds or names, a source
+     * estimate of one hemisphere the other one too.
+     *
+     * @param[in] path  The file.
+     * @param[in] kind  Its kind; Unknown to find it.
+     *
+     * @return The ids of the opened files, the file itself first; or why it does not open.
+     */
+    Expected<std::vector<std::string>> open_file(const std::filesystem::path& path, AnalyzeFileKind kind = AnalyzeFileKind::Unknown);
+
+    /** @param[in] id   A file. @return Whether it was open. */
+    bool close_file(const std::string& id);
+
+    /** Closes every file, the subject and the estimate, and resets the view. */
+    void clear();
+
+    /** @return The opened files, in the order they were opened. */
+    [[nodiscard]] const std::vector<File>& files() const
+    {
+        return m_files;
+    }
+
+    /** @param[in] id   A file id. @return The file, or nullptr. */
+    [[nodiscard]] const File* file(const std::string& id) const;
+
+    /** @param[in] kind  A kind. @return The file of that kind opened last, or nullptr. */
+    [[nodiscard]] const File* latest(AnalyzeFileKind kind) const;
+
+    /** @param[in] id   The file the file inspector shows. @return Whether it is open. */
+    bool select_file(const std::string& id);
+
+    /** @return The file the file inspector shows; empty for none. */
+    [[nodiscard]] const std::string& selected_file() const
+    {
+        return m_selected;
+    }
+
+    //=========================================================================================================
+    /**
+     * Applies the inverse operator opened last to a condition of the evoked responses opened last, as
+     * mne.minimum_norm.apply_inverse with pick_ori=None: the mean of @p baseline subtracted, lambda2 = 1 / SNR^2.
+     *
+     * @param[in] method        "dSPM", "sLORETA", "MNE" or "eLORETA".
+     * @param[in] snr           The SNR; lambda2 = 1 / snr^2.
+     * @param[in] condition     Index of the condition.
+     * @param[in] baseline      Whether the mean of the pre-stimulus interval is subtracted first.
+     *
+     * @return The estimate, or why there is none (NotFound without an inverse or evoked responses).
+     */
+    Expected<const AnalyzeEstimate*> apply_inverse(const std::string& method, double snr, int condition, bool baseline = true);
+
+    /** @return The estimate shown; nullptr for none. */
+    [[nodiscard]] const AnalyzeEstimate* estimate() const
+    {
+        return m_estimate ? &*m_estimate : nullptr;
+    }
+
+    /** @return Where the estimate shown is largest after the stimulus; nothing without an estimate. */
+    [[nodiscard]] std::optional<AnalyzePeak> peak() const;
+
+    //=========================================================================================================
+    /**
+     * Picks a vertex of the subject's cortex: its label, position and MRI voxel; the crosshair moves there.
+     *
+     * @param[in] hemisphere    0 left, 1 right.
+     * @param[in] vertex        The vertex.
+     *
+     * @return The pick, or why it is no vertex of the subject (InvalidArgument, NotFound without a subject).
+     */
+    Expected<AnalyzePick> pick(int hemisphere, int vertex);
+
+    /** @return The last pick; nothing before one. */
+    [[nodiscard]] const std::optional<AnalyzePick>& last_pick() const
+    {
+        return m_pick;
+    }
+
+    //=========================================================================================================
+    /** @return The view state. */
+    [[nodiscard]] const AnalyzeViewState& view() const
+    {
+        return m_view;
+    }
+
+    /** @param[in] view  The new view state; listeners hear View. */
+    void set_view(AnalyzeViewState view);
+
+    /** @return The thresholds the views use: the automatic ones of the estimate, or the view's. */
+    [[nodiscard]] std::array<double, 3> effective_thresholds() const;
+
+    /** @return The workflow step. */
+    [[nodiscard]] const std::string& step() const
+    {
+        return m_step;
+    }
+
+    /** @param[in] step  A step id of analyze_steps(). @return Whether it is one. */
+    bool set_step(const std::string& step);
+
+    //=========================================================================================================
+    /**
+     * @return The head to MRI transform: of a transform file opened, else of the inverse operator or forward
+     *         solution opened (inverted); nothing if none is open.
+     */
+    [[nodiscard]] std::optional<Transform> head_to_mri() const;
+
+    /** @return Where head_to_mri() comes from, e.g. "sample_audvis_raw-trans.fif"; empty without one. */
+    [[nodiscard]] std::string head_to_mri_source() const;
+
+    //=========================================================================================================
+    /**
+     * @return The MRI volume of the session: the volume opened last, else the T1 of the subject, read once.
+     *         nullptr without either.
+     */
+    [[nodiscard]] std::shared_ptr<const MRIVolume> mri() const;
+
+    /** @return The opened MNA project the files came from, the last one; nullptr for none. */
+    [[nodiscard]] std::shared_ptr<const Project> project() const;
+
+    //=========================================================================================================
+    /**
+     * Writes an MNA project of the opened files, as MNE Inspect exported one.
+     *
+     * @param[in] path      The project file: .mna references the files, .mnx embeds them.
+     *
+     * @return Nothing, or why it was not written.
+     */
+    Expected<void> write_project(const std::filesystem::path& path) const;
+
+    //=========================================================================================================
+    /** @return The session as JSON, for the session document: subject, files, estimate, view and step. */
+    [[nodiscard]] JSONObject to_json() const;
+
+    /**
+     * Opens what a document of to_json() names; files that do not open are reported, the rest opens.
+     *
+     * @param[in] json  The document.
+     *
+     * @return The files that did not open, with why.
+     */
+    std::vector<std::string> from_json(const JSONObject& json);
+
+    /** @return The state for status commands and ui.inspect: subject, files, step, estimate, peak, pick, view. */
+    [[nodiscard]] JSONObject status() const;
+
+private:
+    void notify(Change change);
+    std::string add_file(std::shared_ptr<const AnalyzeFileContent> content, const std::string& project);
+    Expected<void> load_estimate_files(const File& file);
+    [[nodiscard]] std::string label_of(int hemisphere, int vertex) const;
+    [[nodiscard]] std::optional<Eigen::Vector3d> vertex_position(int hemisphere, int vertex, const std::string& surface) const;
+
+    AnalyzeSubject m_subject;
+    std::vector<File> m_files;
+    std::optional<AnalyzeEstimate> m_estimate;
+    std::optional<AnalyzePick> m_pick;
+    AnalyzeViewState m_view;
+    std::string m_step{"data"};
+    std::string m_selected;
+    int m_nextFile = 1;
+    std::map<int, std::function<void(Change)>> m_listeners;
+    int m_nextListener = 1;
+    mutable std::shared_ptr<const MRIVolume> m_t1;
+    mutable std::filesystem::path m_t1Path;
+};
+
+} // namespace mne
+
+#endif // MNE_ANALYZE_SESSION_H

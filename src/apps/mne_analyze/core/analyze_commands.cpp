@@ -1,0 +1,658 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     analyze_commands.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The analyze.* commands of MNE Analyze.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "analyze_commands.h"
+
+#include <mne/engine/engine.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <cstdlib>
+#include <format>
+#include <utility>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+JSONObject object_schema(JSONObject properties = {}, const std::vector<std::string>& required = {})
+{
+    JSONObject schema{{"type", "object"}, {"properties", std::move(properties)}, {"additionalProperties", false}};
+    if (!required.empty()) {
+        schema.insert("required", JSONArray::from_string_list(required));
+    }
+    return schema;
+}
+
+JSONObject result_schema(std::string_view description)
+{
+    return JSONObject{{"type", "object"}, {"description", std::string(description)}};
+}
+
+JSONObject enum_schema(const std::vector<std::string>& values, const std::string& description, const std::string& fallback = {})
+{
+    JSONObject schema{{"type", "string"}, {"enum", JSONArray::from_string_list(values)}, {"description", description}};
+    if (!fallback.empty()) {
+        schema.insert("default", fallback);
+    }
+    return schema;
+}
+
+CommandError error_of(const Error& error, std::string hint = {})
+{
+    const std::string code = error.code == ErrorCode::NotFound ? "not_found" : (error.code == ErrorCode::InvalidArgument ? "invalid_params" : (error.code == ErrorCode::Io ? "io_error" : "failed"));
+    return CommandError{code, error.what(), std::move(hint)};
+}
+
+std::vector<std::string> kind_names()
+{
+    std::vector<std::string> names{"auto"};
+    for (const AnalyzeFileKind kind : analyze_file_kinds()) {
+        names.emplace_back(analyze_file_kind_name(kind));
+    }
+    return names;
+}
+
+std::vector<std::string> step_ids()
+{
+    std::vector<std::string> ids;
+    for (const AnalyzeStep& step : analyze_steps()) {
+        ids.push_back(step.id);
+    }
+    return ids;
+}
+
+/** The file dialog's filters of analyze.file.open. */
+JSONObject open_hints()
+{
+    JSONArray filters;
+    for (const auto& [name, pattern] : std::vector<std::pair<std::string, std::string>>{
+             {"Every file MNE Analyze opens", "fif;fiff;mna;mnx;stc;dip;mgz;mgh;nii;gz;annot;label;surf;pial;white;inflated;orig;tsv;csv;png"},
+             {"FIFF files", "fif;fiff"},
+             {"MNA projects", "mna;mnx"},
+             {"FreeSurfer", "pial;white;inflated;orig;surf;annot;label;mgz;mgh"},
+             {"Source estimates", "stc"},
+             {"Dipoles", "dip"},
+             {"All files", "*"}}) {
+        filters.append(JSONObject{{"name", name}, {"pattern", pattern}});
+    }
+    return JSONObject{{"file_filters", filters}};
+}
+
+std::string surface_label(const std::string& surface)
+{
+    return surface == "pial" ? "pial" : (surface == "white" ? "white matter" : "inflated");
+}
+
+} // namespace
+
+//=============================================================================================================
+// DEFINE GLOBAL METHODS
+//=============================================================================================================
+
+std::filesystem::path mne::analyze_sample_data_dir()
+{
+    std::vector<std::filesystem::path> candidates;
+    if (const char* sample = std::getenv("MNE_DATASETS_SAMPLE_PATH"); sample != nullptr && *sample != '\0') {
+        candidates.push_back(path_from_utf8(sample) / "MNE-sample-data");
+        candidates.push_back(path_from_utf8(sample));
+    }
+    candidates.push_back(resource_path("data/MNE-sample-data"));
+    if (const char* data = std::getenv("MNE_DATA"); data != nullptr && *data != '\0') {
+        candidates.push_back(path_from_utf8(data) / "MNE-sample-data");
+    }
+    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        candidates.push_back(path_from_utf8(home) / "mne_data" / "MNE-sample-data");
+    }
+    std::error_code error;
+    for (const std::filesystem::path& candidate : candidates) {
+        if (std::filesystem::exists(candidate / "MEG" / "sample" / "sample_audvis-ave.fif", error)) {
+            return candidate;
+        }
+    }
+    return {};
+}
+
+//=============================================================================================================
+
+viz::ApplicationDescription mne::analyze_application_description()
+{
+    viz::ApplicationDescription description;
+    description.program = "mne_analyze";
+    description.title = "MNE Analyze";
+    description.version = "3.0.0";
+    description.summary = "  Source analysis of MEG and EEG along the MNE cookbook: subjects, measurements, source estimates, dipoles and the MRI,\n"
+                          "  and an inspector of every file MNE reads.\n";
+    description.icon = resource_path("mne_analyze/images/mne_analyze_logo_128.png");
+    description.project_argument = "session.json";
+    description.project_help = "open this session (app.save writes one)";
+    description.accent = viz::ThemeAccent::Magenta;
+    return description;
+}
+
+//=============================================================================================================
+// DEFINE MEMBER METHODS
+//=============================================================================================================
+
+AnalyzeCommands::AnalyzeCommands(viz::Application& application, AnalyzeSession& session, std::filesystem::path sample_data)
+: m_application(application)
+, m_session(session)
+, m_sampleData(sample_data.empty() ? analyze_sample_data_dir() : std::move(sample_data))
+{
+    register_file_commands();
+    register_workflow_commands();
+    register_view_commands();
+    m_application.set_session_handlers([this](viz::ApplicationSession& document) { document.set_section("analyze", m_session.to_json()); },
+                                       [this](viz::ApplicationSession& document) {
+                                           const JSONObject section = document.section("analyze");
+                                           if (!section.empty()) {
+                                               static_cast<void>(m_session.from_json(section));
+                                           }
+                                       });
+}
+
+//=============================================================================================================
+
+void AnalyzeCommands::add(CommandEntry entry)
+{
+    const std::string id = entry.id;
+    if (EngineExpected<void> added = m_application.add_command(std::move(entry)); !added) {
+        m_errors.push_back(std::format("{}: {}", id, added.error().message));
+    }
+}
+
+//=============================================================================================================
+
+void AnalyzeCommands::add_view(CommandEntry entry, std::function<std::expected<AnalyzeViewState, CommandError>(const JSONObject& params, AnalyzeViewState view)> change)
+{
+    const std::string id = entry.id;
+    entry.group = "View";
+    entry.effects = EffectConfigure;
+    const std::string label = entry.label;
+    auto apply = [this, change = std::move(change), label](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+        const AnalyzeViewState before = m_session.view();
+        std::expected<AnalyzeViewState, CommandError> after = change(params, before);
+        if (!after) {
+            return std::unexpected(after.error());
+        }
+        m_session.set_view(*after);
+        return viz::UndoableChange{.label = label,
+                                   .undo = [this, before]() { m_session.set_view(before); },
+                                   .redo = [this, state = *after]() { m_session.set_view(state); }};
+    };
+    if (EngineExpected<void> added = m_application.add_undoable_command(std::move(entry), std::move(apply)); !added) {
+        m_errors.push_back(std::format("{}: {}", id, added.error().message));
+    }
+}
+
+//=============================================================================================================
+
+void AnalyzeCommands::register_file_commands()
+{
+    add(CommandEntry{
+        .id = "analyze.file.open",
+        .label = "Open file",
+        .group = "File",
+        .menu_path = "File/Open File\xE2\x80\xA6",
+        .default_shortcut = "Ctrl+Shift+O",
+        .description = "Opens a file of any kind MNE Analyze reads - FIFF (raw, evoked, covariance, forward, inverse, source spaces, BEM, transforms, digitizer), "
+                       "MNA projects with every file they hold or name, FreeSurfer surfaces, parcellations, labels and volumes, source estimates, dipoles, "
+                       "electrodes and camera frames - and shows it in the file inspector and its view.",
+        .kind = CommandKind::Dialog,
+        .params = object_schema(JSONObject{{"file", JSONObject{{"type", "string"}, {"description", "The file."}}},
+                                           {"kind", enum_schema(kind_names(), "Its kind; auto finds it from its name and content.", "auto")}},
+                                {"file"}),
+        .result = result_schema("{\"ids\": [...], \"kind\"}: the opened files, a project's members after it"),
+        .ui_hints = open_hints(),
+        .effects = EffectConfigure,
+        .examples = {JSONObject{{"file", "MEG/sample/sample_audvis-ave.fif"}}, JSONObject{{"file", "study.mna"}, {"kind", "project"}}},
+        .handler = [this](const JSONObject& params) -> CommandOutcome {
+            const std::string kindName = std::string(params["kind"].to_string("auto"));
+            const AnalyzeFileKind kind = analyze_file_kind_from_name(kindName).value_or(AnalyzeFileKind::Unknown);
+            Expected<std::vector<std::string>> opened = m_session.open_file(path_from_utf8(params["file"].to_std_string()), kind);
+            if (!opened) {
+                return std::unexpected(error_of(opened.error(), "analyze.file.open reads the kinds of analyze.file.inspect; give kind for a file named otherwise"));
+            }
+            const AnalyzeSession::File* first = m_session.file(opened->front());
+            return JSONValue(JSONObject{{"ids", JSONArray::from_string_list(*opened)},
+                                        {"kind", std::string(analyze_file_kind_name(first != nullptr ? first->content->kind : AnalyzeFileKind::Unknown))}});
+        },
+    });
+    add(CommandEntry{
+        .id = "analyze.file.close",
+        .label = "Close file",
+        .group = "File",
+        .description = "Closes an opened file (a project with its files); an estimate made from it goes too.",
+        .kind = CommandKind::Command,
+        .params = object_schema(JSONObject{{"id", JSONObject{{"type", "string"}, {"description", "The file's id (analyze.files)."}}}}, {"id"}),
+        .result = result_schema("{\"closed\"}"),
+        .effects = EffectConfigure,
+        .examples = {JSONObject{{"id", "f1"}}},
+        .handler = [this](const JSONObject& params) -> CommandOutcome {
+            const std::string id = params["id"].to_std_string();
+            if (!m_session.close_file(id)) {
+                return std::unexpected(CommandError{"not_found", std::format("no file '{}' is open", id), "analyze.files lists the opened files"});
+            }
+            return JSONValue(JSONObject{{"closed", id}});
+        },
+    });
+    add(CommandEntry{
+        .id = "analyze.file.select",
+        .label = "Inspect file",
+        .group = "File",
+        .description = "Shows an opened file in the file inspector: its structure, metadata, channels and coordinate frames.",
+        .kind = CommandKind::Command,
+        .params = object_schema(JSONObject{{"id", JSONObject{{"type", "string"}, {"description", "The file's id (analyze.files)."}}}}, {"id"}),
+        .result = result_schema("{\"selected\"}"),
+        .effects = EffectConfigure,
+        .examples = {JSONObject{{"id", "f1"}}},
+        .handler = [this](const JSONObject& params) -> CommandOutcome {
+            const std::string id = params["id"].to_std_string();
+            if (!m_session.select_file(id)) {
+                return std::unexpected(CommandError{"not_found", std::format("no file '{}' is open", id), "analyze.files lists the opened files"});
+            }
+            return JSONValue(JSONObject{{"selected", id}});
+        },
+    });
+    add(CommandEntry{
+        .id = "analyze.files",
+        .label = "Opened files",
+        .group = "File",
+        .description = "The opened files with their ids, kinds and the project they came from.",
+        .kind = CommandKind::Status,
+        .params = object_schema(),
+        .result = result_schema("{\"files\": [{\"id\", \"path\", \"name\", \"kind\", \"project\"}], \"selected\"}"),
+        .effects = EffectObserve,
+        .handler = [this](const JSONObject&) -> CommandOutcome {
+            const JSONObject status = m_session.status();
+            return JSONValue(JSONObject{{"files", status["files"]}, {"selected", status["selected"]}});
+        },
+    });
+    add(CommandEntry{
+        .id = "analyze.file.inspect",
+        .label = "File report",
+        .group = "File",
+        .description = "What the file inspector shows of an opened file: its format, metadata, channels, coordinate frames and structure (the FIFF block and "
+                       "tag tree, the MNA document tree or the parts of the file).",
+        .kind = CommandKind::Status,
+        .params = object_schema(JSONObject{{"id", JSONObject{{"type", "string"}, {"description", "The file's id; empty for the one shown."}, {"default", ""}}},
+                                           {"structure", JSONObject{{"type", "boolean"}, {"description", "Whether the structure is included."}, {"default", true}}}}),
+        .result = result_schema("{\"id\", \"path\", \"kind\", \"format\", \"facts\", \"frames\", \"channels\", \"structure\"}"),
+        .effects = EffectObserve,
+        .examples = {JSONObject{}, JSONObject{{"id", "f1"}, {"structure", false}}},
+        .handler = [this](const JSONObject& params) -> CommandOutcome {
+            std::string id = params["id"].to_std_string();
+            if (id.empty()) {
+                id = m_session.selected_file();
+            }
+            const AnalyzeSession::File* file = m_session.file(id);
+            if (file == nullptr) {
+                return std::unexpected(CommandError{"not_found", id.empty() ? "no file is open" : std::format("no file '{}' is open", id), "analyze.file.open opens one"});
+            }
+            JSONObject report = file->content->report.to_json(params["structure"].to_bool(true));
+            report.insert("id", id);
+            report.insert("path", utf8_from_path(file->content->path));
+            return JSONValue(report);
+        },
+    });
+    add(CommandEntry{
+        .id = "analyze.subject.open",
+        .label = "Open subject",
+        .group = "File",
+        .menu_path = "File/Open Subject\xE2\x80\xA6",
+        .description = "Opens a FreeSurfer subject of SUBJECTS_DIR: its pial, white and inflated surfaces and the aparc parcellation; its T1 is read when the MRI "
+                       "viewer first shows it.",
+        .kind = CommandKind::Dialog,
+        .params = object_schema(JSONObject{{"subjects_dir", JSONObject{{"type", "string"}, {"description", "SUBJECTS_DIR, the folder of the subjects."}}},
+                                           {"subject", JSONObject{{"type", "string"}, {"description", "The subject, a folder of SUBJECTS_DIR."}}}},
+                                {"subjects_dir", "subject"}),
+        .result = result_schema("{\"subject\", \"surfaces\", \"parcellation\"}"),
+        .effects = EffectConfigure,
+        .examples = {JSONObject{{"subjects_dir", "MNE-sample-data/subjects"}, {"subject", "sample"}}},
+        .handler = [this](const JSONObject& params) -> CommandOutcome {
+            if (Expected<void> opened = m_session.open_subject(path_from_utf8(params["subjects_dir"].to_std_string()), params["subject"].to_std_string()); !opened) {
+                return std::unexpected(error_of(opened.error(), "SUBJECTS_DIR holds one folder per subject with surf/ and label/"));
+            }
+            const AnalyzeSubject& subject = m_session.subject();
+            return JSONValue(JSONObject{{"subject", subject.name},
+                                        {"surfaces", static_cast<std::int64_t>(subject.surfaces.size())},
+                                        {"parcellation", subject.aparc[0] != nullptr && subject.aparc[1] != nullptr}});
+        },
+    });
+    add(CommandEntry{
+        .id = "analyze.sample.open",
+        .label = "Open the MNE sample data",
+        .group = "File",
+        .menu_path = "File/Open the MNE Sample Data",
+        .description = "Opens the subject 'sample' of the MNE sample data with its auditory and visual responses, the MEG inverse operator and the head to MRI "
+                       "transform, and shows the dSPM estimate (SNR 3) of the left auditory response at its peak, as the MNE-Python tutorial does.",
+        .kind = CommandKind::Instant,
+        .params = object_schema(),
+        .result = result_schema("{\"sample_data\", \"files\", \"peak\"}"),
+        .effects = EffectConfigure,
+        .handler = [this](const JSONObject&) -> CommandOutcome {
+            if (m_sampleData.empty()) {
+                return std::unexpected(CommandError{"not_found", "the MNE sample data is not installed",
+                                                    "Download it with mne.datasets.sample.data_path() or into resources/data/MNE-sample-data"});
+            }
+            m_session.clear();
+            if (Expected<void> subject = m_session.open_subject(m_sampleData / "subjects", "sample"); !subject) {
+                return std::unexpected(error_of(subject.error()));
+            }
+            const std::filesystem::path meg = m_sampleData / "MEG" / "sample";
+            JSONArray files;
+            for (const char* name : {"sample_audvis-ave.fif", "sample_audvis-meg-oct-6-meg-inv.fif", "sample_audvis_raw-trans.fif"}) {
+                Expected<std::vector<std::string>> opened = m_session.open_file(meg / name);
+                if (!opened) {
+                    return std::unexpected(error_of(opened.error()));
+                }
+                files.append(opened->front());
+            }
+            Expected<const AnalyzeEstimate*> estimate = m_session.apply_inverse("dSPM", 3.0, 0);
+            if (!estimate) {
+                return std::unexpected(error_of(estimate.error()));
+            }
+            m_session.set_step("results");
+            const std::optional<AnalyzePeak> peak = m_session.peak();
+            return JSONValue(JSONObject{{"sample_data", utf8_from_path(m_sampleData)}, {"files", files}, {"peak", peak ? JSONValue(peak->to_json()) : JSONValue(nullptr)}});
+        },
+    });
+    add(CommandEntry{
+        .id = "analyze.project.write",
+        .label = "Write project",
+        .group = "File",
+        .menu_path = "File/Write MNA Project\xE2\x80\xA6",
+        .description = "Writes an MNA project of the opened files: a .mna file references them, a .mnx container embeds them. An opened project keeps its "
+                       "metadata and the files MNE Analyze does not show.",
+        .kind = CommandKind::Command,
+        .params = object_schema(JSONObject{{"file", JSONObject{{"type", "string"}, {"description", "The project file, .mna or .mnx."}}}}, {"file"}),
+        .result = result_schema("{\"file\", \"files\"}"),
+        .ui_hints = JSONObject{{"file_filters", JSONArray{JSONObject{{"name", "MNA projects"}, {"pattern", "mna;mnx"}}}}},
+        .effects = EffectWriteFile,
+        .examples = {JSONObject{{"file", "session.mna"}}},
+        .handler = [this](const JSONObject& params) -> CommandOutcome {
+            const std::string file = params["file"].to_std_string();
+            if (Expected<void> written = m_session.write_project(path_from_utf8(file)); !written) {
+                return std::unexpected(error_of(written.error()));
+            }
+            return JSONValue(JSONObject{{"file", file}, {"files", static_cast<std::int64_t>(m_session.files().size())}});
+        },
+    });
+}
+
+//=============================================================================================================
+
+void AnalyzeCommands::register_workflow_commands()
+{
+    add(CommandEntry{
+        .id = "analyze.step",
+        .label = "Go to step",
+        .group = "Workflow",
+        .description = "Goes to a step of the cookbook: Data, Anatomy, Alignment, Forward, Covariance, Inverse or Results. Data and Results work in this "
+                       "version; the others say what they will do.",
+        .kind = CommandKind::Command,
+        .params = object_schema(JSONObject{{"step", enum_schema(step_ids(), "The step.")}}, {"step"}),
+        .result = result_schema("{\"step\", \"available\", \"package\", \"summary\", \"python\"}"),
+        .effects = EffectConfigure,
+        .examples = {JSONObject{{"step", "results"}}},
+        .handler = [this](const JSONObject& params) -> CommandOutcome {
+            const std::string step = params["step"].to_std_string();
+            if (!m_session.set_step(step)) {
+                return std::unexpected(CommandError{"invalid_params", std::format("'{}' is no step", step), {}});
+            }
+            const auto found = std::ranges::find(analyze_steps(), step, &AnalyzeStep::id);
+            return JSONValue(JSONObject{
+                {"step", step}, {"available", found->available}, {"package", found->package}, {"summary", found->summary}, {"python", found->python}});
+        },
+    });
+    add(CommandEntry{
+        .id = "analyze.results.apply_inverse",
+        .label = "Compute source estimate",
+        .group = "Results",
+        .menu_path = "Results/Compute Source Estimate\xE2\x80\xA6",
+        .description = "Applies the inverse operator opened last to a condition of the evoked responses opened last, as mne.minimum_norm.apply_inverse "
+                       "(pick_ori=None, lambda2 = 1/SNR^2, the pre-stimulus mean subtracted), and shows the estimate on the cortex at its peak.",
+        .kind = CommandKind::Command,
+        .params = object_schema(JSONObject{{"method", enum_schema({"dSPM", "sLORETA", "MNE", "eLORETA"}, "The method.", "dSPM")},
+                                           {"snr", JSONObject{{"type", "number"}, {"minimum", 0.1}, {"maximum", 100.0}, {"default", 3.0}, {"description", "The SNR; lambda2 = 1 / SNR^2."}}},
+                                           {"condition", JSONObject{{"type", "integer"}, {"minimum", 0}, {"default", 0}, {"description", "The condition of the evoked responses."}}},
+                                           {"baseline", JSONObject{{"type", "boolean"}, {"default", true}, {"description", "Subtract the mean before the stimulus."}}}}),
+        .result = result_schema("{\"method\", \"condition\", \"sources\", \"samples\", \"peak\"}"),
+        .effects = EffectConfigure,
+        .examples = {JSONObject{}, JSONObject{{"method", "sLORETA"}, {"snr", 3.0}, {"condition", 1}}},
+        .handler = [this](const JSONObject& params) -> CommandOutcome {
+            Expected<const AnalyzeEstimate*> estimate = m_session.apply_inverse(std::string(params["method"].to_string("dSPM")), params["snr"].to_double(3.0),
+                                                                                static_cast<int>(params["condition"].to_integer(0)), params["baseline"].to_bool(true));
+            if (!estimate) {
+                return std::unexpected(error_of(estimate.error(), "open an -inv.fif and an -ave.fif first (analyze.file.open)"));
+            }
+            m_session.set_step("results");
+            const std::optional<AnalyzePeak> peak = m_session.peak();
+            return JSONValue(JSONObject{{"method", (*estimate)->method},
+                                        {"condition", (*estimate)->condition},
+                                        {"sources", static_cast<std::int64_t>((*estimate)->stc.data.rows())},
+                                        {"samples", static_cast<std::int64_t>((*estimate)->stc.data.cols())},
+                                        {"peak", peak ? JSONValue(peak->to_json()) : JSONValue(nullptr)}});
+        },
+    });
+    add(CommandEntry{
+        .id = "analyze.results.peak",
+        .label = "Peak of the estimate",
+        .group = "Results",
+        .description = "Where the source estimate shown is largest after the stimulus: time, hemisphere, vertex, aparc label and position in MRI surface RAS.",
+        .kind = CommandKind::Status,
+        .params = object_schema(),
+        .result = result_schema("{\"time\", \"sample\", \"hemisphere\", \"vertex\", \"value\", \"label\", \"position_mm\", \"frame\"}"),
+        .effects = EffectObserve,
+        .handler = [this](const JSONObject&) -> CommandOutcome {
+            const std::optional<AnalyzePeak> peak = m_session.peak();
+            if (!peak) {
+                return std::unexpected(CommandError{"not_found", "no source estimate is shown", "analyze.results.apply_inverse makes one"});
+            }
+            return JSONValue(peak->to_json());
+        },
+    });
+    add(CommandEntry{
+        .id = "analyze.pick",
+        .label = "Pick a vertex",
+        .group = "Results",
+        .description = "Picks a vertex of the subject's cortex, as a click on the brain does: its aparc label, its position in MRI surface RAS and scanner RAS, "
+                       "its voxel of the T1 and the value of the estimate there; the MRI crosshair moves to it.",
+        .kind = CommandKind::Interactive,
+        .params = object_schema(JSONObject{{"hemisphere", enum_schema({"lh", "rh"}, "The hemisphere.")},
+                                           {"vertex", JSONObject{{"type", "integer"}, {"minimum", 0}, {"description", "The vertex of the subject's surfaces."}}}},
+                                {"hemisphere", "vertex"}),
+        .result = result_schema("{\"hemisphere\", \"vertex\", \"surface\", \"label\", \"position_mm\", \"frame\", \"scanner_ras_mm\", \"voxel\", \"value\"}"),
+        .effects = EffectConfigure,
+        .examples = {JSONObject{{"hemisphere", "lh"}, {"vertex", 0}}},
+        .handler = [this](const JSONObject& params) -> CommandOutcome {
+            Expected<AnalyzePick> picked = m_session.pick(params["hemisphere"].to_std_string() == "rh" ? 1 : 0, static_cast<int>(params["vertex"].to_integer(0)));
+            if (!picked) {
+                return std::unexpected(error_of(picked.error(), "open a subject first (analyze.subject.open)"));
+            }
+            return JSONValue(picked->to_json());
+        },
+    });
+    add(CommandEntry{
+        .id = "analyze.status",
+        .label = "Session status",
+        .group = "Workflow",
+        .description = "The session: subject, opened files, step, the estimate with its peak, the pick and the view state.",
+        .kind = CommandKind::Status,
+        .params = object_schema(),
+        .result = result_schema("{\"subject\", \"files\", \"selected\", \"step\", \"view\", \"head_to_mri\", \"estimate\", \"peak\", \"pick\"}"),
+        .effects = EffectObserve,
+        .handler = [this](const JSONObject&) -> CommandOutcome { return JSONValue(m_session.status()); },
+    });
+}
+
+//=============================================================================================================
+
+void AnalyzeCommands::register_view_commands()
+{
+    add_view(CommandEntry{.id = "analyze.view.surface",
+                          .label = "Cortical surface",
+                          .menu_path = "View/Surface",
+                          .description = "Shows the cortex as the pial, white matter or inflated surface.",
+                          .kind = CommandKind::Command,
+                          .params = object_schema(JSONObject{{"surface", enum_schema({"pial", "white", "inflated"}, "The surface.")}}, {"surface"}),
+                          .examples = {JSONObject{{"surface", "pial"}}}},
+             [](const JSONObject& params, AnalyzeViewState view) -> std::expected<AnalyzeViewState, CommandError> {
+                 view.surface = params["surface"].to_std_string();
+                 return view;
+             });
+    add_view(CommandEntry{.id = "analyze.view.hemisphere",
+                          .label = "Hemispheres",
+                          .menu_path = "View/Hemispheres",
+                          .description = "Shows both hemispheres, or the left or right one alone.",
+                          .kind = CommandKind::Command,
+                          .params = object_schema(JSONObject{{"hemisphere", enum_schema({"both", "lh", "rh"}, "What is shown.")}}, {"hemisphere"}),
+                          .examples = {JSONObject{{"hemisphere", "lh"}}}},
+             [](const JSONObject& params, AnalyzeViewState view) -> std::expected<AnalyzeViewState, CommandError> {
+                 view.hemisphere = params["hemisphere"].to_std_string();
+                 return view;
+             });
+    add_view(CommandEntry{.id = "analyze.view.preset",
+                          .label = "View direction",
+                          .menu_path = "View/Direction",
+                          .description = "Looks at the brain from a direction, as MNE-Python's views: lateral and medial of the hemisphere shown (the left one for "
+                                         "both), dorsal, ventral, rostral or caudal.",
+                          .kind = CommandKind::Command,
+                          .params = object_schema(JSONObject{{"preset", enum_schema({"lateral", "medial", "dorsal", "ventral", "rostral", "caudal"}, "The direction.")}}, {"preset"}),
+                          .examples = {JSONObject{{"preset", "lateral"}}}},
+             [](const JSONObject& params, AnalyzeViewState view) -> std::expected<AnalyzeViewState, CommandError> {
+                 view.preset = params["preset"].to_std_string();
+                 return view;
+             });
+    add_view(CommandEntry{.id = "analyze.view.time",
+                          .label = "Time point",
+                          .description = "Shows the estimate, the evoked responses and the field at a time, in seconds after the stimulus.",
+                          .kind = CommandKind::Command,
+                          .params = object_schema(JSONObject{{"time", JSONObject{{"type", "number"}, {"minimum", -10.0}, {"maximum", 1000.0}, {"x-unit", "s"}, {"description", "The time."}}}},
+                                                  {"time"}),
+                          .ui_hints = JSONObject{{"time", JSONObject{{"widget", "slider"}, {"minimum", -0.2}, {"maximum", 0.5}, {"step", 0.001}}}},
+                          .examples = {JSONObject{{"time", 0.1}}}},
+             [](const JSONObject& params, AnalyzeViewState view) -> std::expected<AnalyzeViewState, CommandError> {
+                 view.time = params["time"].to_double(view.time);
+                 return view;
+             });
+    add_view(CommandEntry{.id = "analyze.view.thresholds",
+                          .label = "Colour thresholds",
+                          .description = "Sets the thresholds of the estimate's colours (lower, middle, upper), or makes them automatic: the 96th, 97.5th and "
+                                         "99.95th percentile of |estimate|, as MNE-Python's clim='auto'.",
+                          .kind = CommandKind::Command,
+                          .params = object_schema(JSONObject{{"auto", JSONObject{{"type", "boolean"}, {"default", false}, {"description", "Automatic thresholds."}}},
+                                                             {"min", JSONObject{{"type", "number"}, {"minimum", 0.0}, {"default", 0.0}, {"description", "Lower threshold."}}},
+                                                             {"mid", JSONObject{{"type", "number"}, {"minimum", 0.0}, {"default", 0.0}, {"description", "Middle threshold."}}},
+                                                             {"max", JSONObject{{"type", "number"}, {"minimum", 0.0}, {"default", 0.0}, {"description", "Upper threshold."}}}}),
+                          .examples = {JSONObject{{"auto", true}}, JSONObject{{"min", 3.0}, {"mid", 6.0}, {"max", 12.0}}}},
+             [](const JSONObject& params, AnalyzeViewState view) -> std::expected<AnalyzeViewState, CommandError> {
+                 if (params["auto"].to_bool(false)) {
+                     view.auto_thresholds = true;
+                     return view;
+                 }
+                 const double low = params["min"].to_double(0.0);
+                 const double mid = params["mid"].to_double(0.0);
+                 const double high = params["max"].to_double(0.0);
+                 if (!(low <= mid && mid <= high && high > 0.0)) {
+                     return std::unexpected(CommandError{"invalid_params", "the thresholds must rise: min <= mid <= max, max > 0", {}});
+                 }
+                 view.auto_thresholds = false;
+                 view.thresholds = {low, mid, high};
+                 return view;
+             });
+    add_view(CommandEntry{.id = "analyze.view.colormap",
+                          .label = "Colour map",
+                          .menu_path = "View/Colour Map",
+                          .description = "The colour map of the source estimate.",
+                          .kind = CommandKind::Command,
+                          .params = object_schema(JSONObject{{"colormap", enum_schema({"hot", "mne", "viridis", "jet", "cool", "bone", "redblue"}, "The colour map.")}}, {"colormap"}),
+                          .examples = {JSONObject{{"colormap", "mne"}}}},
+             [](const JSONObject& params, AnalyzeViewState view) -> std::expected<AnalyzeViewState, CommandError> {
+                 view.colormap = params["colormap"].to_std_string();
+                 return view;
+             });
+    add_view(CommandEntry{.id = "analyze.view.layer",
+                          .label = "Show or hide a layer",
+                          .description = "Shows or hides a layer of the brain scene: cortex, annotation, estimate, dipoles, sensors, digitizer, helmet, bem, "
+                                         "source_space, field, mri, electrodes or video. Objects in head coordinates appear only with a head to MRI transform.",
+                          .kind = CommandKind::Command,
+                          .params = object_schema(JSONObject{{"layer", enum_schema(analyze_layer_names(), "The layer.")},
+                                                             {"visible", JSONObject{{"type", "boolean"}, {"description", "Whether it is shown."}}}},
+                                                  {"layer", "visible"}),
+                          .examples = {JSONObject{{"layer", "annotation"}, {"visible", true}}}},
+             [](const JSONObject& params, AnalyzeViewState view) -> std::expected<AnalyzeViewState, CommandError> {
+                 view.layers[params["layer"].to_std_string()] = params["visible"].to_bool(true);
+                 return view;
+             });
+    add_view(CommandEntry{.id = "analyze.view.condition",
+                          .label = "Evoked condition",
+                          .description = "The condition of the evoked responses shown.",
+                          .kind = CommandKind::Command,
+                          .params = object_schema(JSONObject{{"condition", JSONObject{{"type", "integer"}, {"minimum", 0}, {"description", "Its index."}}}}, {"condition"}),
+                          .examples = {JSONObject{{"condition", 1}}}},
+             [this](const JSONObject& params, AnalyzeViewState view) -> std::expected<AnalyzeViewState, CommandError> {
+                 const int condition = static_cast<int>(params["condition"].to_integer(0));
+                 const AnalyzeSession::File* evoked = m_session.latest(AnalyzeFileKind::Evoked);
+                 if (evoked == nullptr || condition >= std::ssize(evoked->content->evoked->evoked)) {
+                     return std::unexpected(CommandError{"invalid_params", std::format("there is no condition {}", condition), "analyze.file.inspect lists them"});
+                 }
+                 view.condition = condition;
+                 return view;
+             });
+    add_view(CommandEntry{.id = "analyze.view.crosshair",
+                          .label = "MRI crosshair",
+                          .description = "Moves the crosshair of the MRI viewer to a point in MRI surface RAS, in millimetres.",
+                          .kind = CommandKind::Command,
+                          .params = object_schema(JSONObject{{"x", JSONObject{{"type", "number"}, {"x-unit", "mm"}, {"description", "Right."}}},
+                                                             {"y", JSONObject{{"type", "number"}, {"x-unit", "mm"}, {"description", "Anterior."}}},
+                                                             {"z", JSONObject{{"type", "number"}, {"x-unit", "mm"}, {"description", "Superior."}}}},
+                                                  {"x", "y", "z"}),
+                          .examples = {JSONObject{{"x", -50.0}, {"y", -20.0}, {"z", 5.0}}}},
+             [](const JSONObject& params, AnalyzeViewState view) -> std::expected<AnalyzeViewState, CommandError> {
+                 view.crosshair = {params["x"].to_double(0.0) / 1000.0, params["y"].to_double(0.0) / 1000.0, params["z"].to_double(0.0) / 1000.0};
+                 return view;
+             });
+    add(CommandEntry{
+        .id = "analyze.view.state",
+        .label = "View state",
+        .group = "View",
+        .description = "What the views show: surface, hemispheres, direction, time, thresholds in effect, colour map, layers, condition and crosshair.",
+        .kind = CommandKind::Status,
+        .params = object_schema(),
+        .result = result_schema("{\"surface\", \"hemisphere\", \"preset\", \"time\", \"thresholds\", \"colormap\", \"layers\", \"crosshair\", \"condition\"}"),
+        .effects = EffectObserve,
+        .handler = [this](const JSONObject&) -> CommandOutcome {
+            JSONObject state = m_session.view().to_json();
+            const std::array<double, 3> limits = m_session.effective_thresholds();
+            state.insert("thresholds_in_effect", JSONArray{limits[0], limits[1], limits[2]});
+            state.insert("surface_label", surface_label(m_session.view().surface));
+            return JSONValue(state);
+        },
+    });
+}
