@@ -220,8 +220,8 @@ RecentSetup mne::scan_describe_setup(const std::string& file)
         for (const JSONValue& node : first["graph"]["nodes"].to_array()) {
             types += std::string(node["op_type"].to_string()) + " ";
         }
-        const auto has = [](const std::string& text, std::string_view what) {
-            return text.find(what) != std::string::npos;
+        const auto has = [](const std::string& haystack, std::string_view what) {
+            return haystack.find(what) != std::string::npos;
         };
         const std::string modality = scan_setup_modality(first);
         if (modality == "mri") {

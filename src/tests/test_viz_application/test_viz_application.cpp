@@ -954,13 +954,19 @@ void test_root()
     RenderSurfaceSize resized;
     WorkbenchRoot::Callbacks callbacks;
     callbacks.menus = []() {
-        MenuItemDescription file{.label = "File"};
-        file.children.push_back(MenuItemDescription{.id = "app.quit", .label = "Quit"});
-        MenuItemDescription recent{.label = "Recent"};
-        recent.children.push_back(MenuItemDescription{.id = "recent.0", .label = "a.json"});
+        const auto item = [](std::string id, std::string label) {
+            MenuItemDescription entry;
+            entry.id = std::move(id);
+            entry.label = std::move(label);
+            return entry;
+        };
+        MenuItemDescription file = item({}, "File");
+        file.children.push_back(item("app.quit", "Quit"));
+        MenuItemDescription recent = item({}, "Recent");
+        recent.children.push_back(item("recent.0", "a.json"));
         file.children.push_back(recent);
-        MenuItemDescription help{.label = "Help"};
-        help.children.push_back(MenuItemDescription{.id = "app.about", .label = "About"});
+        MenuItemDescription help = item({}, "Help");
+        help.children.push_back(item("app.about", "About"));
         return std::vector<MenuItemDescription>{file, help};
     };
     callbacks.trigger = [&chosen](const std::string& id) {

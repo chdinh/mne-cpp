@@ -263,6 +263,22 @@ long long mutex_locks()
 }
 
 /** @return The voluntary context switches of the calling thread so far (it slept or waited), or -1 where unknown. */
+/** Whether ThreadSanitizer instruments this build: its runtime takes internal locks that may block. */
+constexpr bool thread_sanitizer()
+{
+#if defined(__SANITIZE_THREAD__)
+    return true;
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+    return true;
+#else
+    return false;
+#endif
+#else
+    return false;
+#endif
+}
+
 long long voluntary_switches()
 {
 #if defined(__linux__)
@@ -804,8 +820,10 @@ void TestUtilsThreadPool::realtimeCallerSpinsPastTheDeadline()
     QVERIFY(where[1] != caller);
     QVERIFY(!onTime);
     QVERIFY(took >= std::chrono::milliseconds(30)); // it did not leave before the worker returned
-    if (switchesBefore >= 0) {
-        // Spinning, never sleeping: the scheduler may take the core away, but the caller never gives it up
+    if (switchesBefore >= 0 && !thread_sanitizer()) {
+        // Spinning, never sleeping: the scheduler may take the core away, but the caller never gives it up. Under
+        // ThreadSanitizer its runtime's own locks may block the instrumented atomics, so the count says nothing
+        // about the pool there; RealtimeSanitizer checks the wait for blocking calls instead
         QCOMPARE(switchesAfter - switchesBefore, 0LL);
     }
 
