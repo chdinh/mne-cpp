@@ -33,6 +33,7 @@
 #include <numbers>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -198,6 +199,43 @@ int main(int argc, char* argv[])
     };
     //! [application_usage]
 
+    //! [job_usage]
+    // A long command: planned on the application's thread, its work on a thread of its own with progress and
+    // cancellation, its result applied on the application's thread again; app.job reports it, app.cancel cancels it
+    CommandEntry sweep;
+    sweep.id = "example.sweep";
+    sweep.label = "Sweep the frequency";
+    sweep.group = "Example";
+    sweep.description = "Counts the zero crossings of every whole frequency up to 'to' Hz (2 f - 1 each) and sets the last one.";
+    sweep.params = JSONObject{{"type", "object"},
+                              {"properties", JSONObject{{"to", JSONObject{{"type", "integer"}, {"minimum", 1}, {"maximum", 50}, {"default", 10}}}}},
+                              {"additionalProperties", false}};
+    sweep.effects = EffectConfigure;
+    const EngineExpected<void> addedSweep = application.add_job_command(std::move(sweep), [&](const JSONObject& params) -> std::expected<viz::JobPlan, CommandError> {
+        const auto to = static_cast<int>(params["to"].to_integer(10));
+        viz::JobPlan plan;
+        plan.label = std::format("Sweeping 1 to {} Hz", to);
+        plan.work = [to](const viz::JobContext& job) -> CommandOutcome {
+            std::int64_t crossings = 0;
+            for (int hz = 1; hz <= to && !job.cancelled(); ++hz) {
+                crossings += zero_crossings(sine(hz));
+                job.progress(static_cast<double>(hz) / to, std::format("{} Hz", hz));
+            }
+            return JSONValue(JSONObject{{"to", to}, {"crossings", crossings}});
+        };
+        plan.finish = [&](const JSONValue& result) -> CommandOutcome {
+            frequency = result["to"].to_double();
+            redraw();
+            return result;
+        };
+        return plan;
+    });
+    //! [job_usage]
+    if (!addedSweep) {
+        std::fputs("ex_viz_application: the sweep could not be registered\n", stderr);
+        return 1;
+    }
+
     if (viz::FigureWriter::enabled()) {
         //! [frame_usage]
         // The figure of the gallery: a frame that is never shown, driven through the registry as the control channel drives it
@@ -235,6 +273,19 @@ int main(int argc, char* argv[])
         statistics.add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(), "screenshot");
         std::fputs(statistics.summary(window.title(), "software renderer").c_str(), stdout);
         //! [screenshot_usage]
+
+        // The sweep as a job: its result arrives with the updates of the application's thread
+        const CommandOutcome sweeping = application.run("example.sweep", JSONObject{{"to", 8}});
+        const std::string job = sweeping ? (*sweeping)["job"].to_std_string() : std::string();
+        for (int i = 0; i < 1000 && application.job(job) && application.job(job)->state == viz::JobState::Running; ++i) {
+            application.process_posted();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        if (const std::optional<viz::JobStatus> swept = application.job(job)) {
+            // Each whole frequency f crosses zero 2 f - 1 times within the second: 1 + 3 + ... + 15 = 64 up to 8 Hz
+            std::printf("%s: %s, %lld zero crossings (closed form 64)\n", swept->label.c_str(), std::string(viz::job_state_name(swept->state)).c_str(),
+                        static_cast<long long>(swept->result["crossings"].to_integer()));
+        }
 
         const CommandOutcome signal = application.run("example.signal");
         if (!signal || !image) {

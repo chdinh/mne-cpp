@@ -106,6 +106,14 @@
         "src/tests/test_fiff_stream_python/data/tag_types.fif": "9752535ee9f1591d73b2e992dd130cb01df73f732d2fa77e748f46c5b69b5bc2"
       }
     },
+    "test_fwd_anatomy_setup": {
+      "generators": [
+        "src/tests/test_fwd_anatomy_setup/data/make_anatomy_oracle.py"
+      ],
+      "fixtures": {
+        "src/tests/test_fwd_anatomy_setup/data/anatomy_oracle.json": "943b508c23d997bdbc1af4ca66a0d1812eeff1a5b0247861a46ef4bc77e3c284"
+      }
+    },
     "test_fwd_bem_driver_python": {
       "generators": [
         "src/tests/test_fwd_bem_driver_python/make_bem_driver_fixtures.py"

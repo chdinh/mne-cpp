@@ -438,6 +438,25 @@ int main(int argc, char* argv[])
     ok &= expect(white && white->np == 155407 && white->ntri == 310810 && geometry.rasGood && geometry.width == 256 && geometry.depth == 256 && near(geometry.c_ras[0], -5.27361298, 1e-3) && near(geometry.c_ras[2], -27.28796387, 1e-3) && near(white->curv.cast<double>().sum(), -5976.4834, 1e-5),
                  "SourceSpace::load_surface reads lh.white like nibabel read_geometry");
 
+    //! [mne_source_space_setup_usage]
+    // The points of an oct-6 source space: a subdivided octahedron, as mne.setup_source_space(spacing="oct6") maps
+    // onto ?h.sphere; and the nearest source of every vertex of lh.white along the surface (the patches)
+    const Expected<SourceSpacing> oct6 = SourceSpacing::parse("oct6");
+    Eigen::MatrixX3d octahedron;
+    Eigen::MatrixX3i octTris;
+    tessellate_octahedron(oct6->grade, octahedron, octTris);
+    std::vector<int> sources;
+    for (const VertexIndex v : vertno[0]) {
+        sources.push_back(v.value());
+    }
+    VectorXi nearest;
+    VectorXd along;
+    nearest_sources_on_surface(white->rr.cast<double>(), white->itris, sources, nearest, along);
+    //! [mne_source_space_setup_usage]
+    // 4^6 + 2 = 4098 points and 8 * 4^5 = 8192 triangles; the nearest sources equal those of the file's patches
+    ok &= expect(octahedron.rows() == oct6->sources_per_hemisphere() && octahedron.rows() == 4098 && octTris.rows() == 8192 && nearest == lh.nearestVertIdx(),
+                 "tessellate_octahedron and nearest_sources_on_surface give the points and patches of the oct-6 source space");
+
     //! [mne_source_space_filter]
     // Drop sources outside the inner skull or closer than 5 mm to it (mne make_forward_solution(mindist=5))
     std::vector<std::unique_ptr<SourceSpace>> spaces;

@@ -71,6 +71,8 @@ VIZSHARED_EXPORT std::string_view job_state_name(JobState state);
 /**
  * @brief A job as app.jobs and app.job report it.
  *
+ * @snippet ex_viz_application/main.cpp job_usage
+ *
  * @since 3.0.0
  */
 struct VIZSHARED_EXPORT JobStatus
@@ -94,6 +96,8 @@ struct VIZSHARED_EXPORT JobStatus
 /**
  * @brief What the work of a job sees: where it reports progress and whether it was cancelled. Any thread may use
  * it.
+ *
+ * @snippet ex_viz_application/main.cpp job_usage
  *
  * @since 3.0.0
  */
@@ -134,6 +138,8 @@ private:
 /**
  * @brief The plan of a job, made on the application's thread by the command: the work that runs on a thread of
  * its own and what is done with its result on the application's thread.
+ *
+ * @snippet ex_viz_application/main.cpp job_usage
  *
  * @since 3.0.0
  */

@@ -62,6 +62,8 @@ using SetupProgress = std::function<bool(double fraction, std::string_view messa
  * @brief The spacing of a cortical source space: a subdivided icosahedron ("ico4"), a subdivided octahedron
  * ("oct6") or every vertex ("all"), as the spacing of mne.setup_source_space.
  *
+ * @snippet ex_bem_source_spaces/main.cpp mne_source_space_setup_usage
+ *
  * @since 3.0.0
  */
 struct FWDSHARED_EXPORT SourceSpacing
