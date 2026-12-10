@@ -239,63 +239,9 @@ public:
 
 private:
     class DocumentBuilder;
+    class Machine; // the grammar state machine with its buffers and the queue of documents
 
-    /** Where the parser is in the grammar. */
-    enum class State : std::uint8_t
-    {
-        Root,               /**< Between documents: whitespace or '{' or '['. */
-        Done,               /**< After the document with Options::singleDocument: whitespace only. */
-        Value,              /**< A value after ':' or after ',' in an array. */
-        ValueOrEndArray,    /**< A value or ']' after '['. */
-        KeyOrEndObject,     /**< A key or '}' after '{'. */
-        Key,                /**< A key after ',' in an object. */
-        Colon,              /**< ':' after a key. */
-        CommaOrEnd,         /**< ',' or the closing bracket after a value in an array or object. */
-        String,             /**< Inside a string or key. */
-        Escape,             /**< After '\\' in a string. */
-        Unicode,            /**< Inside the four hex digits of \\uXXXX. */
-        SurrogateBackslash, /**< After a high surrogate: '\\' of the low surrogate. */
-        SurrogateU,         /**< After a high surrogate and '\\': 'u' of the low surrogate. */
-        Number,             /**< Inside a number. */
-        Literal,            /**< Inside true, false or null. */
-        Error               /**< After an error, until reset(). */
-    };
-
-    bool fail(JSONParseError::ParseError error, std::size_t offset);
-    bool open_container(bool object, std::size_t offset);
-    void close_container();
-    void end_value();
-    bool append_token(const char* begin, const char* end);
-    bool take_token(const char* end, std::string_view& token);
-    bool emit_number(std::string_view text);
-    bool append_code_point(std::uint32_t codePoint);
-    bool decode_code_unit();
-    bool accept_utf8(unsigned char byte) noexcept;
-
-    Options m_options;                          /**< Limits and stream layout. */
-    std::unique_ptr<DocumentBuilder> m_builder; /**< Builds documents unless a handler is set. */
-    JSONHandler* m_handler = nullptr;           /**< Receives the tokens: the user's handler or m_builder. */
-    DocumentCallback m_callback;                /**< Receives completed documents if set. */
-    std::vector<JSONDocument> m_documents;      /**< Completed documents not taken yet, from m_firstDocument on. */
-    std::size_t m_firstDocument = 0;            /**< Index of the oldest document not taken in m_documents. */
-
-    std::vector<bool> m_containers;     /**< Open containers from the root inward: true for objects. */
-    std::string m_token;                /**< A string or number spanning chunks or unescaped, reused. */
-    JSONParseError m_error;             /**< The error, if any. */
-    std::size_t m_offset = 0;           /**< Bytes fed before the current chunk. */
-    std::size_t m_documentStart = 0;    /**< Offset of the root bracket of the current document. */
-    const char* m_tokenStart = nullptr; /**< Start of the current token's bytes in the current chunk. */
-    std::string_view m_literal;         /**< The literal being matched: "true", "false" or "null". */
-    std::uint32_t m_codeUnit = 0;       /**< The UTF-16 code unit of \\uXXXX read so far. */
-    std::uint32_t m_highSurrogate = 0;  /**< A high surrogate waiting for its low surrogate, or 0. */
-    std::uint8_t m_literalPos = 0;      /**< Characters of m_literal matched. */
-    std::uint8_t m_hexDigits = 0;       /**< Hex digits of \\uXXXX read. */
-    std::uint8_t m_utf8Pending = 0;     /**< Continuation bytes still due in the current UTF-8 sequence. */
-    std::uint8_t m_utf8Lower = 0x80;    /**< Smallest valid next continuation byte. */
-    std::uint8_t m_utf8Upper = 0xBF;    /**< Largest valid next continuation byte. */
-    State m_state = State::Root;        /**< Where the parser is. */
-    bool m_inKey = false;               /**< Whether the current string is a key. */
-    bool m_tokenBuffered = false;       /**< Whether part of the current token is in m_token. */
+    std::unique_ptr<Machine> m_machine; /**< Never null, except in a parser moved from. */
 };
 
 } // namespace mne

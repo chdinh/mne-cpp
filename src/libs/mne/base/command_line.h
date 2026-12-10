@@ -37,6 +37,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -152,6 +153,10 @@ public:
      */
     explicit CommandLineParser(std::string description = {});
 
+    ~CommandLineParser();
+    CommandLineParser(CommandLineParser&& other) noexcept;            /**< Moves; @p other may only be destroyed or assigned to. */
+    CommandLineParser& operator=(CommandLineParser&& other) noexcept; /**< Moves; @p other may only be destroyed or assigned to. */
+
     /** Adds -h and --help, which print the help text. */
     void add_help_option();
 
@@ -260,16 +265,10 @@ public:
     std::vector<std::string> values(std::string_view name) const;
 
     /** @return The arguments that are not options, in order. */
-    const std::vector<std::string>& positional_arguments() const
-    {
-        return m_positional;
-    }
+    const std::vector<std::string>& positional_arguments() const;
 
     /** @return Why the last parse() failed; empty if it did not. */
-    const std::string& error_text() const
-    {
-        return m_error;
-    }
+    const std::string& error_text() const;
 
     /**
      * @param[in] name   The tool's name, for the usage line.
@@ -279,10 +278,7 @@ public:
     std::string help_text(std::string_view name) const;
 
     /** @return Whether the last parse() saw --describe-json; a tool that calls parse() itself prints describe_json() then. @since 3.0.0 */
-    [[nodiscard]] bool describe_requested() const noexcept
-    {
-        return m_describe;
-    }
+    [[nodiscard]] bool describe_requested() const noexcept;
 
     //=========================================================================================================
     /**
@@ -361,27 +357,8 @@ public:
     void progress(double fraction, std::string_view message = {}) const;
 
 private:
-    // Index into m_options of the option named @p name, or npos
-    std::size_t find(std::string_view name) const;
-
-    struct Positional
-    {
-        std::string name;
-        std::string description;
-        CommandLineValueInfo info;
-    };
-
-    std::string m_description;
-    std::vector<std::string> m_effects;
-    JSONObject m_resultSchema;
-    bool m_json = false;
-    bool m_progress = false;
-    bool m_describe = false;
-    std::vector<CommandLineOption> m_options;
-    std::vector<Positional> m_positionalHelp;
-    std::vector<std::vector<std::string>> m_values; // per option, the values given; a flag gets one empty value
-    std::vector<std::string> m_positional;
-    std::string m_error;
+    struct Data;
+    std::unique_ptr<Data> m_data; /**< The options, arguments and what parse() found. */
 };
 
 } // namespace mne

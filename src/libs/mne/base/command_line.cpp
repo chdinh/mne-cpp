@@ -204,9 +204,78 @@ CommandLineValueInfo CommandLineValueInfo::one_of(std::vector<std::string> value
 
 //=============================================================================================================
 
-CommandLineParser::CommandLineParser(std::string description)
-: m_description(std::move(description))
+//=============================================================================================================
+/**
+ * @brief The state of a CommandLineParser: its options and arguments, and what the last parse() found.
+ */
+struct CommandLineParser::Data
 {
+    /** @brief A positional argument, for the help text and --describe-json. */
+    struct Positional
+    {
+        std::string name;
+        std::string description;
+        CommandLineValueInfo info;
+    };
+
+    /** @return The index into m_options of the option named @p name, or npos. */
+    std::size_t find(std::string_view name) const
+    {
+        for (std::size_t i = 0; i < m_options.size(); ++i) {
+            if (std::ranges::find(m_options[i].names, name) != m_options[i].names.end())
+                return i;
+        }
+        return std::string::npos;
+    }
+
+    std::string m_description;
+    std::vector<std::string> m_effects;
+    JSONObject m_resultSchema;
+    bool m_json = false;
+    bool m_progress = false;
+    bool m_describe = false;
+    std::vector<CommandLineOption> m_options;
+    std::vector<Positional> m_positionalHelp;
+    std::vector<std::vector<std::string>> m_values; // per option, the values given; a flag gets one empty value
+    std::vector<std::string> m_positional;
+    std::string m_error;
+};
+
+//=============================================================================================================
+
+CommandLineParser::CommandLineParser(std::string description)
+: m_data(std::make_unique<Data>())
+{
+    m_data->m_description = std::move(description);
+}
+
+//=============================================================================================================
+
+CommandLineParser::~CommandLineParser() = default;
+
+CommandLineParser::CommandLineParser(CommandLineParser&& other) noexcept = default;
+
+CommandLineParser& CommandLineParser::operator=(CommandLineParser&& other) noexcept = default;
+
+//=============================================================================================================
+
+const std::vector<std::string>& CommandLineParser::positional_arguments() const
+{
+    return m_data->m_positional;
+}
+
+//=============================================================================================================
+
+const std::string& CommandLineParser::error_text() const
+{
+    return m_data->m_error;
+}
+
+//=============================================================================================================
+
+bool CommandLineParser::describe_requested() const noexcept
+{
+    return m_data->m_describe;
 }
 
 //=============================================================================================================
@@ -230,11 +299,11 @@ bool CommandLineParser::add_option(CommandLineOption option)
     if (option.names.empty())
         return false;
     for (const std::string& name : option.names) {
-        if (name.empty() || name.front() == '-' || find(name) != std::string::npos)
+        if (name.empty() || name.front() == '-' || m_data->find(name) != std::string::npos)
             return false;
     }
-    m_options.push_back(std::move(option));
-    m_values.emplace_back();
+    m_data->m_options.push_back(std::move(option));
+    m_data->m_values.emplace_back();
     return true;
 }
 
@@ -242,7 +311,7 @@ bool CommandLineParser::add_option(CommandLineOption option)
 
 void CommandLineParser::add_positional_argument(std::string name, std::string description, CommandLineValueInfo info)
 {
-    m_positionalHelp.push_back({std::move(name), std::move(description), std::move(info)});
+    m_data->m_positionalHelp.push_back({std::move(name), std::move(description), std::move(info)});
 }
 
 //=============================================================================================================
@@ -250,8 +319,8 @@ void CommandLineParser::add_positional_argument(std::string name, std::string de
 void CommandLineParser::add_json_option(JSONObject result_schema)
 {
     if (add_option({{"json"}, "Writes the result as JSON to standard output, errors as JSON to standard error.", {}, {}})) {
-        m_json = true;
-        m_resultSchema = std::move(result_schema);
+        m_data->m_json = true;
+        m_data->m_resultSchema = std::move(result_schema);
     }
 }
 
@@ -260,7 +329,7 @@ void CommandLineParser::add_json_option(JSONObject result_schema)
 void CommandLineParser::add_progress_option()
 {
     if (add_option({{"progress"}, "How progress is reported: text, json (JSON lines on standard error) or none.", "mode", "text", CommandLineValueInfo::one_of({"text", "json", "none"})})) {
-        m_progress = true;
+        m_data->m_progress = true;
     }
 }
 
@@ -268,35 +337,24 @@ void CommandLineParser::add_progress_option()
 
 void CommandLineParser::set_effects(std::vector<std::string> effects)
 {
-    m_effects = std::move(effects);
-}
-
-//=============================================================================================================
-
-std::size_t CommandLineParser::find(std::string_view name) const
-{
-    for (std::size_t i = 0; i < m_options.size(); ++i) {
-        if (std::ranges::find(m_options[i].names, name) != m_options[i].names.end())
-            return i;
-    }
-    return std::string::npos;
+    m_data->m_effects = std::move(effects);
 }
 
 //=============================================================================================================
 
 bool CommandLineParser::parse(std::span<const std::string> args)
 {
-    for (auto& given : m_values)
+    for (auto& given : m_data->m_values)
         given.clear();
-    m_positional.clear();
-    m_error.clear();
-    m_describe = false;
+    m_data->m_positional.clear();
+    m_data->m_error.clear();
+    m_data->m_describe = false;
 
     bool optionsEnded = false;
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string& arg = args[i];
         if (optionsEnded || arg.size() < 2 || arg.front() != '-') {
-            m_positional.push_back(arg);
+            m_data->m_positional.push_back(arg);
             continue;
         }
         if (arg == "--") {
@@ -305,29 +363,29 @@ bool CommandLineParser::parse(std::span<const std::string> args)
         }
         const std::string_view body = std::string_view(arg).substr(arg.starts_with("--") ? 2 : 1);
         if (body == kDescribe) {
-            m_describe = true;
+            m_data->m_describe = true;
             continue;
         }
         const std::size_t equals = body.find('=');
         const std::string_view name = body.substr(0, equals);
-        const std::size_t index = find(name);
+        const std::size_t index = m_data->find(name);
         if (index == std::string::npos) {
-            m_error = "Unknown option '" + std::string(name) + "'.";
+            m_data->m_error = "Unknown option '" + std::string(name) + "'.";
             return false;
         }
-        const CommandLineOption& option = m_options[index];
+        const CommandLineOption& option = m_data->m_options[index];
         if (option.valueName.empty()) {
             if (equals != std::string_view::npos) {
-                m_error = "Unexpected value after '" + std::string(name) + "'.";
+                m_data->m_error = "Unexpected value after '" + std::string(name) + "'.";
                 return false;
             }
-            m_values[index].emplace_back();
+            m_data->m_values[index].emplace_back();
         } else if (equals != std::string_view::npos) {
-            m_values[index].emplace_back(body.substr(equals + 1));
+            m_data->m_values[index].emplace_back(body.substr(equals + 1));
         } else if (i + 1 < args.size()) {
-            m_values[index].push_back(args[++i]);
+            m_data->m_values[index].push_back(args[++i]);
         } else {
-            m_error = "Missing value after '" + arg + "'.";
+            m_data->m_error = "Missing value after '" + arg + "'.";
             return false;
         }
     }
@@ -349,7 +407,7 @@ void CommandLineParser::process(int argc, const char* const* argv, std::string_v
     const bool parsed = parse(argc, argv);
     // The description is asked for whatever else the command line holds
     const std::span<const char* const> given(argv, static_cast<std::size_t>(std::max(argc, 0)));
-    if (m_describe || std::ranges::any_of(given.subspan(given.empty() ? 0 : 1), [](const char* arg) {
+    if (m_data->m_describe || std::ranges::any_of(given.subspan(given.empty() ? 0 : 1), [](const char* arg) {
             const std::string_view text(arg);
             return text == "--describe-json" || text == "-describe-json";
         })) {
@@ -357,19 +415,19 @@ void CommandLineParser::process(int argc, const char* const* argv, std::string_v
         std::exit(0);
     }
     if (!parsed) {
-        if (m_json && std::ranges::any_of(given, [](const char* arg) { return std::string_view(arg) == "--json"; })) {
-            const JSONObject error{{"type", "error"}, {"code", "usage"}, {"message", m_error}, {"hint", std::format("{} --help lists the options.", name)}, {"exit_code", 1}};
+        if (m_data->m_json && std::ranges::any_of(given, [](const char* arg) { return std::string_view(arg) == "--json"; })) {
+            const JSONObject error{{"type", "error"}, {"code", "usage"}, {"message", m_data->m_error}, {"hint", std::format("{} --help lists the options.", name)}, {"exit_code", 1}};
             std::println(stderr, "{}", JSONDocument(error).to_json(JSONDocument::Compact));
             std::exit(1);
         }
-        std::println(stderr, "{}", m_error);
+        std::println(stderr, "{}", m_data->m_error);
         std::exit(1);
     }
-    if (find("help") != std::string::npos && is_set("help")) {
+    if (m_data->find("help") != std::string::npos && is_set("help")) {
         std::print("{}", help_text(name));
         std::exit(0);
     }
-    if (find("version") != std::string::npos && is_set("version")) {
+    if (m_data->find("version") != std::string::npos && is_set("version")) {
         std::println("{} {}", name, version);
         std::exit(0);
     }
@@ -383,33 +441,33 @@ void CommandLineParser::process(int argc, const char* const* argv, std::string_v
 
 bool CommandLineParser::is_set(std::string_view name) const
 {
-    const std::size_t index = find(name);
-    return index != std::string::npos && !m_values[index].empty();
+    const std::size_t index = m_data->find(name);
+    return index != std::string::npos && !m_data->m_values[index].empty();
 }
 
 //=============================================================================================================
 
 std::string CommandLineParser::value(std::string_view name) const
 {
-    const std::size_t index = find(name);
+    const std::size_t index = m_data->find(name);
     if (index == std::string::npos)
         return {};
-    return m_values[index].empty() ? m_options[index].defaultValue : m_values[index].back();
+    return m_data->m_values[index].empty() ? m_data->m_options[index].defaultValue : m_data->m_values[index].back();
 }
 
 //=============================================================================================================
 
 std::vector<std::string> CommandLineParser::values(std::string_view name) const
 {
-    const std::size_t index = find(name);
+    const std::size_t index = m_data->find(name);
     if (index == std::string::npos)
         return {};
-    if (m_values[index].empty()) {
-        if (m_options[index].defaultValue.empty())
+    if (m_data->m_values[index].empty()) {
+        if (m_data->m_options[index].defaultValue.empty())
             return {};
-        return {m_options[index].defaultValue};
+        return {m_data->m_options[index].defaultValue};
     }
-    return m_values[index];
+    return m_data->m_values[index];
 }
 
 //=============================================================================================================
@@ -417,16 +475,16 @@ std::vector<std::string> CommandLineParser::values(std::string_view name) const
 std::string CommandLineParser::help_text(std::string_view name) const
 {
     std::string usage = "Usage: " + std::string(name);
-    if (!m_options.empty())
+    if (!m_data->m_options.empty())
         usage += " [options]";
-    for (const Positional& positional : m_positionalHelp)
+    for (const Data::Positional& positional : m_data->m_positionalHelp)
         usage += " " + positional.name;
     std::string text = usage + "\n";
-    if (!m_description.empty())
-        text += m_description + "\n";
+    if (!m_data->m_description.empty())
+        text += m_data->m_description + "\n";
 
     std::vector<std::pair<std::string, std::string>> rows;
-    for (const CommandLineOption& option : m_options) {
+    for (const CommandLineOption& option : m_data->m_options) {
         std::string spelled;
         for (const std::string& optionName : option.names) {
             if (!spelled.empty())
@@ -448,7 +506,7 @@ std::string CommandLineParser::help_text(std::string_view name) const
     std::size_t width = 0;
     for (const auto& row : rows)
         width = std::max(width, row.first.size());
-    for (const Positional& positional : m_positionalHelp)
+    for (const Data::Positional& positional : m_data->m_positionalHelp)
         width = std::max(width, positional.name.size());
 
     const auto table = [&](std::string_view heading, const std::vector<std::pair<std::string, std::string>>& entries) {
@@ -462,8 +520,8 @@ std::string CommandLineParser::help_text(std::string_view name) const
     width = std::max(width, rows.back().first.size());
     table("Options", rows);
     std::vector<std::pair<std::string, std::string>> arguments;
-    arguments.reserve(m_positionalHelp.size());
-    for (const Positional& positional : m_positionalHelp)
+    arguments.reserve(m_data->m_positionalHelp.size());
+    for (const Data::Positional& positional : m_data->m_positionalHelp)
         arguments.emplace_back(positional.name, positional.description);
     table("Arguments", arguments);
     return text;
@@ -477,7 +535,7 @@ JSONObject CommandLineParser::describe_json(std::string_view name, std::string_v
     JSONArray required;
     JSONArray options;
     bool writes = false;
-    for (const CommandLineOption& option : m_options) {
+    for (const CommandLineOption& option : m_data->m_options) {
         const std::string key = property_name(option);
         const bool flag = option.valueName.empty();
         JSONArray spelled;
@@ -490,7 +548,7 @@ JSONObject CommandLineParser::describe_json(std::string_view name, std::string_v
                                   {"default", option.defaultValue},
                                   {"description", option.description}});
         // What a client of the description sets itself is no property of the input
-        if (key == "help" || key == "version" || (m_json && key == "json") || (m_progress && key == "progress")) {
+        if (key == "help" || key == "version" || (m_data->m_json && key == "json") || (m_data->m_progress && key == "progress")) {
             continue;
         }
         JSONObject schema = value_schema(option.info, option.description, option.defaultValue, flag);
@@ -502,8 +560,8 @@ JSONObject CommandLineParser::describe_json(std::string_view name, std::string_v
         writes = writes || option.info.path == CommandLinePathRole::Output;
     }
     JSONArray arguments;
-    for (std::size_t i = 0; i < m_positionalHelp.size(); ++i) {
-        const Positional& positional = m_positionalHelp[i];
+    for (std::size_t i = 0; i < m_data->m_positionalHelp.size(); ++i) {
+        const Data::Positional& positional = m_data->m_positionalHelp[i];
         std::string key = positional_property(positional.name);
         if (properties.contains(key)) {
             key += "_argument";
@@ -524,7 +582,7 @@ JSONObject CommandLineParser::describe_json(std::string_view name, std::string_v
     if (!required.empty()) {
         input.insert("required", required);
     }
-    std::vector<std::string> effects = m_effects;
+    std::vector<std::string> effects = m_data->m_effects;
     if (effects.empty()) {
         // Undeclared: what the paths say, else the tool may write
         effects = {"write_file"};
@@ -532,15 +590,15 @@ JSONObject CommandLineParser::describe_json(std::string_view name, std::string_v
     JSONObject description{{"schema", "mne-cpp.tool-description/1"},
                            {"name", name},
                            {"version", version},
-                           {"description", m_description},
+                           {"description", m_data->m_description},
                            {"effects", JSONArray::from_string_list(effects)},
-                           {"effects_declared", !m_effects.empty()},
+                           {"effects_declared", !m_data->m_effects.empty()},
                            {"writes_files", writes || std::ranges::find(effects, "write_file") != effects.end()},
-                           {"json_result", m_json},
-                           {"progress", m_progress},
+                           {"json_result", m_data->m_json},
+                           {"progress", m_data->m_progress},
                            {"input_schema", input}};
-    if (m_json) {
-        JSONObject result = m_resultSchema.empty() ? JSONObject{{"type", "object"}} : m_resultSchema;
+    if (m_data->m_json) {
+        JSONObject result = m_data->m_resultSchema.empty() ? JSONObject{{"type", "object"}} : m_data->m_resultSchema;
         if (!result.contains("$schema")) {
             result.insert("$schema", "https://json-schema.org/draft/2020-12/schema");
         }
@@ -555,14 +613,14 @@ JSONObject CommandLineParser::describe_json(std::string_view name, std::string_v
 
 bool CommandLineParser::json_output() const
 {
-    return m_json && is_set("json");
+    return m_data->m_json && is_set("json");
 }
 
 //=============================================================================================================
 
 std::string CommandLineParser::progress_mode() const
 {
-    if (!m_progress) {
+    if (!m_data->m_progress) {
         return "text";
     }
     const std::string mode = value("progress");
