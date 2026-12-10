@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026 MNE-CPP Authors
+#
+# SHA-256 of the toolchain archives that scripts/ci/download_toolchain.sh and .bat download, one line per asset in
+# the format of sha256sum and of the SHA256SUMS asset that buildonnxruntimeartifacts.yml uploads:
+#   <64 hex digits>  <asset name>
+# An asset with a line here is verified after every download and refused on a mismatch (fail closed); an asset
+# without a line is downloaded unverified, with a notice. Add the lines of a toolchain release's SHA256SUMS once
+# its archives are built from the pinned sources, and replace them when the archives are rebuilt.

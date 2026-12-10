@@ -4,6 +4,7 @@ REM Copyright (c) 2010-2026 MNE-CPP Authors
 rem   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
 setlocal EnableDelayedExpansion
+set "SCRIPT_DIR=%~dp0"
 
 set "KIND="
 set "VERSION="
@@ -116,6 +117,8 @@ mkdir "%DOWNLOAD_DIR%" || exit /b 1
 echo Downloading %ASSET_NAME% from release %RELEASE_TAG% (%REPOSITORY%)...
 call :download_asset
 if errorlevel 1 goto fail
+call :verify_checksum
+if errorlevel 1 goto fail
 
 if exist "%OUTPUT_DIR%" rmdir /s /q "%OUTPUT_DIR%"
 mkdir "%OUTPUT_DIR%" || goto fail
@@ -193,6 +196,29 @@ if %DL_ATTEMPT% lss 4 (
 echo ERROR: Failed to download %ASSET_NAME% after 4 attempts.
 exit /b 1
 
+:verify_checksum
+rem Verifies the asset against its SHA-256 in toolchain_checksums.sha256, a hash and an asset name per line; fails closed on a mismatch
+set "EXPECTED_SHA256="
+set "ACTUAL_SHA256="
+set "CHECKSUMS_FILE=%SCRIPT_DIR%toolchain_checksums.sha256"
+if exist "%CHECKSUMS_FILE%" (
+    for /f "usebackq eol=# tokens=1,2" %%a in ("%CHECKSUMS_FILE%") do (
+        if /I "%%b"=="%ASSET_NAME%" set "EXPECTED_SHA256=%%a"
+        if /I "%%b"=="*%ASSET_NAME%" set "EXPECTED_SHA256=%%a"
+    )
+)
+if not defined EXPECTED_SHA256 (
+    echo Notice: no SHA-256 recorded for %ASSET_NAME% in scripts\ci\toolchain_checksums.sha256; not verified.
+    exit /b 0
+)
+for /f "usebackq delims=" %%h in (`powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 -LiteralPath '%DOWNLOAD_DIR%\%ASSET_NAME%').Hash"`) do set "ACTUAL_SHA256=%%h"
+if /I not "%ACTUAL_SHA256%"=="%EXPECTED_SHA256%" (
+    echo ERROR: %ASSET_NAME% has SHA-256 %ACTUAL_SHA256%, but scripts\ci\toolchain_checksums.sha256 records %EXPECTED_SHA256%. 1>&2
+    exit /b 1
+)
+echo Verified %ASSET_NAME%: SHA-256 %ACTUAL_SHA256%
+exit /b 0
+
 :persist_env
 if defined GITHUB_ENV (
     >> "%GITHUB_ENV%" echo %~1=%~2
@@ -216,7 +242,7 @@ call :usage
 exit /b 1
 
 :usage
-echo Usage: scripts\ci\download_toolchain.bat --kind ^<qt^|ifw^|eigen^> --version ^<version^> --output-dir ^<dir^> [--linkage ^<dynamic^|static^>] [--release-tag ^<tag^>] [--repository ^<owner/repo^>]
+echo Usage: scripts\ci\download_toolchain.bat --kind ^<qt^|ifw^|eigen^|onnxruntime^> --version ^<version^> --output-dir ^<dir^> [--linkage ^<dynamic^|static^>] [--release-tag ^<tag^>] [--repository ^<owner/repo^>]
 exit /b 0
 
 :fail

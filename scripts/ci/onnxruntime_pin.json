@@ -1,0 +1,98 @@
+{
+  "$comment": "The pinned ONNX Runtime source of MNE-CPP (D47, D52, T20.1). buildonnxruntimeartifacts.yml builds the archives onnxruntime_<token>_<platform> from the mirror at mirror.commit, never from Microsoft's binaries, and fails unless the checked-out commit, every submodule (recursively) and the SHA-256 of cmake/deps.txt (ONNX Runtime's FetchContent dependencies, each with its own SHA-1 in that file) equal this pin. The archives are uploaded to the toolchain release only once review.status is \"approved\". After the first upload, copy the lines of its SHA256SUMS asset into scripts/ci/toolchain_checksums.sha256, which download_toolchain.sh/.bat enforce. To move to a new release: sync the mirror, set version, tag, commit, submodules and deps_txt_sha256 (scripts/ci/onnxruntime_build.py pin-check prints the values found upstream), review the diff between the two commits, record the review and run the workflow.",
+  "component": "onnxruntime",
+  "version": "1.31.0",
+  "upstream": {
+    "repository": "https://github.com/microsoft/onnxruntime",
+    "tag": "v1.31.0",
+    "commit": "402979ac1bef89dcd55add41eaa7277c407599eb"
+  },
+  "mirror": {
+    "repository": "https://github.com/mne-cpp/onnxruntime",
+    "commit": "402979ac1bef89dcd55add41eaa7277c407599eb"
+  },
+  "source": {
+    "submodules": {
+      "cmake/external/emsdk": "c0bb220cb6e6f4e0fabb6f6db9efd53390ef5e56",
+      "cmake/external/libprotobuf-mutator": "7a2ed51a6b682a83e345ff49fc4cfd7ca47550db",
+      "cmake/external/onnx": "2bb50465112feca9003e1ed654d77f01ff1415ca"
+    },
+    "deps_txt_sha256": "ff3ae70274f3f4e1c8dec41acde16fffa2b904965e390795f771100b20646c2c"
+  },
+  "review": {
+    "status": "pending",
+    "prepared": {
+      "by": "Copilot coding agent for T20.1",
+      "date": "2026-12-10",
+      "checked": [
+        "The tag v1.31.0 of microsoft/onnxruntime is the lightweight tag of commit 402979ac1bef89dcd55add41eaa7277c407599eb (git ls-remote), the commit of the GIT_COMMIT_ID in Microsoft's 1.31.0 release archives.",
+        "The commit has three gitlinks (GitHub tree API, recursive): cmake/external/emsdk, cmake/external/libprotobuf-mutator and cmake/external/onnx at the SHAs above; none of them has submodules of its own.",
+        "cmake/deps.txt lists the FetchContent dependencies with a SHA-1 each; its SHA-256 is recorded above, so a changed dependency list fails the build.",
+        "Native builds of 1.31.0 enable telemetry by default (1DS backend, tools/ci_build/build.py: use_telemetry); the build options pass --no_telemetry."
+      ]
+    },
+    "reviewed": {
+      "by": "",
+      "date": "",
+      "scope": "",
+      "findings": ""
+    },
+    "to_review": [
+      "The mirror's commit equals the upstream commit (no local patches), or each patch on top of it.",
+      "The diff from the previously reviewed commit: build scripts (tools/ci_build, cmake), network access during the build (cmake/deps.txt, FetchContent, vcpkg), telemetry and logging, and the execution providers built (CPU, CoreML).",
+      "The URLs and hashes of cmake/deps.txt that the selected providers use.",
+      "The workflow buildonnxruntimeartifacts.yml and scripts/ci/onnxruntime_build.py at the commit that publishes the archives."
+    ]
+  },
+  "build": {
+    "$comment": "Arguments of tools/ci_build/build.py. CPU everywhere, Core ML on macOS. Further providers are options for builds on matching runners, not built here: CUDA (--use_cuda --cuda_home <dir> --cudnn_home <dir>), TensorRT (additionally --use_tensorrt --tensorrt_home <dir>), DirectML (--use_dml, Windows), WebGPU (--use_webgpu); mne_ml_onnx appends a provider only when the runtime offers it and otherwise falls back to the CPU. CMAKE_POLICY_VERSION_MINIMUM lets CMake 4 configure dependencies that still require CMake < 3.5 (psimd).",
+    "common": [
+      "--config", "Release",
+      "--build_shared_lib",
+      "--parallel",
+      "--skip_tests",
+      "--skip_submodule_sync",
+      "--compile_no_warning_as_error",
+      "--no_telemetry",
+      "--cmake_extra_defines", "onnxruntime_BUILD_UNIT_TESTS=OFF", "CMAKE_POLICY_VERSION_MINIMUM=3.5"
+    ],
+    "platforms": {
+      "linux": {
+        "runner": "ubuntu-24.04",
+        "asset": "onnxruntime_{token}_linux.tar.gz",
+        "providers": ["CPU"],
+        "arguments": ["--cmake_generator", "Ninja"]
+      },
+      "macos_arm64": {
+        "runner": "macos-26",
+        "asset": "onnxruntime_{token}_macos_arm64.tar.gz",
+        "providers": ["CPU", "CoreML"],
+        "arguments": ["--cmake_generator", "Ninja", "--use_coreml", "--osx_arch", "arm64", "--apple_deploy_target", "26.0"]
+      },
+      "windows": {
+        "runner": "windows-2025-vs2026",
+        "asset": "onnxruntime_{token}_windows.zip",
+        "providers": ["CPU"],
+        "arguments": ["--cmake_generator", "Visual Studio 18 2026"]
+      },
+      "wasm": {
+        "runner": "ubuntu-24.04",
+        "asset": "onnxruntime_{token}_wasm.tar.gz",
+        "providers": ["CPU"],
+        "replace_common": true,
+        "arguments": [
+          "--config", "Release",
+          "--build_wasm_static_lib",
+          "--emsdk_version", "{emscripten_version}",
+          "--parallel",
+          "--skip_tests",
+          "--skip_submodule_sync",
+          "--compile_no_warning_as_error",
+          "--disable_wasm_exception_catching",
+          "--disable_rtti",
+          "--cmake_extra_defines", "onnxruntime_BUILD_UNIT_TESTS=OFF", "CMAKE_POLICY_VERSION_MINIMUM=3.5"
+        ]
+      }
+    }
+  }
+}

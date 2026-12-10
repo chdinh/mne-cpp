@@ -69,6 +69,39 @@ download_release_asset()
     return 1
 }
 
+# SHA-256 of an asset recorded in toolchain_checksums.sha256, or nothing
+recorded_checksum()
+{
+    local asset_name="$1"
+    local checksums
+    checksums="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/toolchain_checksums.sha256"
+    [[ -f "${checksums}" ]] || return 0
+    awk -v name="${asset_name}" '$1 !~ /^#/ && NF >= 2 && ($2 == name || $2 == "*" name) { print tolower($1); exit }' "${checksums}"
+}
+
+# Verifies a downloaded asset against its recorded SHA-256; fails closed on a mismatch
+verify_checksum()
+{
+    local asset_name="$1"
+    local file="$2"
+    local expected actual
+    expected="$(recorded_checksum "${asset_name}")"
+    if [[ -z "${expected}" ]]; then
+        echo "Notice: no SHA-256 recorded for ${asset_name} in scripts/ci/toolchain_checksums.sha256; not verified."
+        return 0
+    fi
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual="$(sha256sum "${file}" | awk '{ print tolower($1) }')"
+    else
+        actual="$(shasum -a 256 "${file}" | awk '{ print tolower($1) }')"
+    fi
+    if [[ "${actual}" != "${expected}" ]]; then
+        echo "ERROR: ${asset_name} has SHA-256 ${actual}, but scripts/ci/toolchain_checksums.sha256 records ${expected}." >&2
+        return 1
+    fi
+    echo "Verified ${asset_name}: SHA-256 ${actual}"
+}
+
 KIND=""
 VERSION=""
 LINKAGE=""
@@ -172,10 +205,9 @@ case "${KIND}" in
         ASSET_NAME="eigen_${VERSION_TOKEN}_any.${ARCHIVE_EXTENSION}"
         ;;
     onnxruntime)
-        # Re-hosted on mne-tools/mne-cpp releases (same as Qt/Eigen).
-        # The buildonnxruntimeartifacts.yml workflow fetches the official
-        # Microsoft binaries, verifies them and re-packages under our
-        # naming convention: onnxruntime_<ver>_<platform>[_<arch>].<ext>
+        # Built from the pinned mirror (scripts/ci/onnxruntime_pin.json) by the
+        # buildonnxruntimeartifacts.yml workflow and hosted on mne-tools/mne-cpp
+        # releases (same as Qt/Eigen): onnxruntime_<ver>_<platform>[_<arch>].<ext>
         if [[ -z "${RELEASE_TAG}" ]]; then
             RELEASE_TAG="${ONNXRUNTIME_TOOLCHAIN_RELEASE_TAG:-onnxruntime_artifacts}"
         fi
@@ -209,6 +241,7 @@ trap 'rm -rf "${DOWNLOAD_DIR}"' EXIT
 
 echo "Downloading ${ASSET_NAME} from release ${RELEASE_TAG} (${REPOSITORY})..."
 download_release_asset "${ASSET_NAME}" "${DOWNLOAD_DIR}"
+verify_checksum "${ASSET_NAME}" "${DOWNLOAD_DIR}/${ASSET_NAME}"
 
 # Safety: the extraction below wipes OUTPUT_DIR with `rm -rf`. Refuse to do that
 # on a user-managed Qt install (online installer / MaintenanceTool layout), so a
