@@ -45,6 +45,7 @@
 
 #include <QtTest>
 #include <QCoreApplication>
+#include <QTemporaryDir>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -126,6 +127,7 @@ private slots:
     void initTestCase();
     void testUnclusteredPeak();
     void testClusteredPlacement();
+    void testClusteredForwardWritten();
 
 private:
     /** The dSPM estimate of the examples on a forward solution. */
@@ -283,6 +285,42 @@ void TestInvSourcePlacement::testClusteredPlacement()
               (position - expectedPosition).norm(), expectedLabel.c_str());
         QVERIFY2(near, qPrintable(QString::fromStdString(std::format("{} is neither {} nor next to it", label, expectedLabel))));
         QVERIFY((position - expectedPosition).norm() < 30.0f);
+    }
+}
+
+//=============================================================================================================
+
+void TestInvSourcePlacement::testClusteredForwardWritten()
+{
+    // A clustered solution keeps its centroids in the order of their labels; written, every gain column must stay on
+    // its centroid: a reader finds the centroids (in vertex order) as the sources of the file, with their clustered gains
+    const Forward clustered = m_fwd.cluster_forward_solution(m_aparc, 20);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const std::filesystem::path path = (dir.path() + QStringLiteral("/clustered-fwd.fif")).toStdU16String();
+    QVERIFY(clustered.write(path).has_value());
+    const Forward read(path);
+    QVERIFY(!read.empty());
+    QCOMPARE(read.nsource, clustered.nsource);
+    QCOMPARE(read.sol.data.rows(), clustered.sol.data.rows());
+    Index offset = 0;
+    Index readOffset = 0;
+    for (int h = 0; h < 2; ++h) {
+        const std::vector<VertexIndex>& centroids = clustered.src[h].vertno;
+        std::vector<VertexIndex> sorted = centroids;
+        std::ranges::sort(sorted);
+        QVERIFY(read.src[h].vertno == sorted);
+        QCOMPARE(read.src[h].nuse, static_cast<int>(centroids.size()));
+        QCOMPARE(static_cast<std::size_t>(read.src[h].inuse.sum()), centroids.size());
+        for (std::size_t k = 0; k < centroids.size(); ++k) {
+            const auto at = std::ranges::find(read.src[h].vertno, centroids[k]) - read.src[h].vertno.begin();
+            const MatrixXd written = read.sol.data.middleCols(3 * (readOffset + at), 3);
+            const MatrixXd gain = clustered.sol.data.middleCols(3 * (offset + static_cast<Index>(k)), 3);
+            QVERIFY2((written - gain).cwiseAbs().maxCoeff() <= 1e-6 * gain.cwiseAbs().maxCoeff(),
+                     qPrintable(QString::fromStdString(std::format("{} centroid {} does not carry its gain", h == 0 ? "lh" : "rh", centroids[k].value()))));
+        }
+        offset += std::ssize(centroids);
+        readOffset += std::ssize(read.src[h].vertno);
     }
 }
 

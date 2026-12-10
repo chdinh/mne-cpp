@@ -58,6 +58,7 @@
 #include <memory>
 #include <vector>
 #include <algorithm>
+#include <numeric>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -219,11 +220,51 @@ Expected<void> Forward::write(const std::filesystem::path& path) const
     int neeg = static_cast<int>(eegIdx.size());
 
     //
+    //   A file lists the sources of each source space in ascending vertex order, flagged in its selection (inuse). A
+    //   clustered solution keeps its sources, the centroids of its clusters, in the order of their labels, and the
+    //   selection of the sources it was clustered from: its sources and their gain columns are written in vertex order
+    //   with the selection of its own sources, so that a reader puts every gain column on its centroid.
+    //
+    SourceSpaces spaces = src;
+    std::vector<Index> sourceOrder; // the source of this solution each source of the file is
+    for (int k = 0; k < spaces.size(); ++k) {
+        SourceSpace& space = spaces[k];
+        std::vector<Index> order(space.vertno.size());
+        std::iota(order.begin(), order.end(), Index(0));
+        std::ranges::stable_sort(order, {}, [&space](Index i) { return space.vertno[static_cast<std::size_t>(i)]; });
+        const Index offset = std::ssize(sourceOrder);
+        for (const Index i : order)
+            sourceOrder.push_back(offset + i);
+        if (space.np > 0 && !space.vertno.empty()) {
+            VectorXi selection = VectorXi::Zero(space.np);
+            for (const VertexIndex vertex : space.vertno)
+                selection[vertex.value()] = 1;
+            space.update_inuse(std::move(selection));
+        }
+    }
+    const auto inFileOrder = [&sourceOrder](const NamedMatrix& matrix) {
+        if (sourceOrder.empty() || matrix.data.cols() % std::ssize(sourceOrder) != 0)
+            return matrix;
+        const Index perSource = matrix.data.cols() / std::ssize(sourceOrder);
+        NamedMatrix ordered = matrix;
+        const bool named = std::ssize(matrix.col_names) == matrix.data.cols();
+        for (Index s = 0; s < std::ssize(sourceOrder); ++s) {
+            const Index from = sourceOrder[static_cast<std::size_t>(s)] * perSource;
+            ordered.data.middleCols(s * perSource, perSource) = matrix.data.middleCols(from, perSource);
+            for (Index c = 0; named && c < perSource; ++c)
+                ordered.col_names[static_cast<std::size_t>(s * perSource + c)] = matrix.col_names[static_cast<std::size_t>(from + c)];
+        }
+        return ordered;
+    };
+    const NamedMatrix fileSol = inFileOrder(sol);
+    const NamedMatrix fileSolGrad = inFileOrder(sol_grad);
+
+    //
     //   Compute the total number of active source vertices
     //
     int nvert = 0;
-    for (int k = 0; k < src.size(); ++k)
-        nvert += src[k].nuse;
+    for (int k = 0; k < spaces.size(); ++k)
+        nvert += spaces[k].nuse;
 
     //
     //   Open the file, create the directory
@@ -285,8 +326,8 @@ Expected<void> Forward::write(const std::filesystem::path& path) const
     //
     //   Write the source spaces
     //
-    for (int k = 0; k < src.size(); ++k) {
-        if (src[k].writeToStream(*t_pStream, false) == FIFF_FAIL) {
+    for (int k = 0; k < spaces.size(); ++k) {
+        if (spaces[k].writeToStream(*t_pStream, false) == FIFF_FAIL) {
             t_pStream->close();
             return fail(ErrorCode::Io, "cannot write the source spaces to {}", name);
         }
@@ -330,12 +371,12 @@ Expected<void> Forward::write(const std::filesystem::path& path) const
         t_pStream->write_int(FIFF_MNE_SOURCE_SPACE_NPOINTS, &nvert);
         t_pStream->write_int(FIFF_NCHAN, &nmeg);
 
-        NamedMatrix megSol = extractRows(sol, megIdx);
+        NamedMatrix megSol = extractRows(fileSol, megIdx);
         megSol.transpose_named_matrix();
         t_pStream->write_named_matrix(FIFF_MNE_FORWARD_SOLUTION, megSol);
 
-        if (!sol_grad.empty()) {
-            NamedMatrix megGrad = extractRows(sol_grad, megIdx);
+        if (!fileSolGrad.empty()) {
+            NamedMatrix megGrad = extractRows(fileSolGrad, megIdx);
             megGrad.transpose_named_matrix();
             t_pStream->write_named_matrix(FIFF_MNE_FORWARD_SOLUTION_GRAD, megGrad);
         }
@@ -355,12 +396,12 @@ Expected<void> Forward::write(const std::filesystem::path& path) const
         t_pStream->write_int(FIFF_NCHAN, &neeg);
         t_pStream->write_int(FIFF_MNE_SOURCE_SPACE_NPOINTS, &nvert);
 
-        NamedMatrix eegSol = extractRows(sol, eegIdx);
+        NamedMatrix eegSol = extractRows(fileSol, eegIdx);
         eegSol.transpose_named_matrix();
         t_pStream->write_named_matrix(FIFF_MNE_FORWARD_SOLUTION, eegSol);
 
-        if (!sol_grad.empty()) {
-            NamedMatrix eegGrad = extractRows(sol_grad, eegIdx);
+        if (!fileSolGrad.empty()) {
+            NamedMatrix eegGrad = extractRows(fileSolGrad, eegIdx);
             eegGrad.transpose_named_matrix();
             t_pStream->write_named_matrix(FIFF_MNE_FORWARD_SOLUTION_GRAD, eegGrad);
         }

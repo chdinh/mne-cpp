@@ -317,6 +317,12 @@ public:
      * for FIFF storage, writes source spaces, coordinate transforms, and
      * parent file provenance.
      *
+     * The sources of each source space are written in ascending vertex order with the selection (inuse) of the
+     * solution's own sources, the gain columns in the same order, as readers expect (since 3.0.0; before, a clustered
+     * solution was written with the selection of the sources it was clustered from, so its gain columns did not
+     * match the sources a reader found). A clustered solution is thus read back as the solution on the centroids of its
+     * clusters with their clustered gains; the clusters themselves are not written.
+     *
      * @param[in] path   The -fwd.fif file.
      *
      * @return Nothing, or why the file cannot be written (Io).
