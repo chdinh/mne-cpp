@@ -678,11 +678,13 @@ Expected<void> read_kind(AnalyzeFileContent& content)
             return {};
         }
         case AnalyzeFileKind::Dipoles: {
-            auto dipoles = std::make_shared<Dipole>(Dipole::read_dipoles_dip(path));
+            // xfit's binary records or the text of MNE-C and MNE-Python
+            const bool binary = path.extension() == ".bdip";
+            auto dipoles = std::make_shared<Dipole>(binary ? Dipole::read_dipoles_bdip(path) : Dipole::read_dipoles_dip(path));
             if (dipoles->size() == 0) {
                 return fail(ErrorCode::Format, "{} holds no dipoles", utf8_from_path(path));
             }
-            report.format = "Dipoles (.dip)";
+            report.format = binary ? "Dipoles (.bdip, xfit)" : "Dipoles (.dip)";
             float best = 0.0f;
             for (int i = 0; i < dipoles->size(); ++i) {
                 best = std::max(best, (*dipoles)[i].good);

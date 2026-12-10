@@ -54,7 +54,7 @@ enum class AnalyzeFileKind
     BemSolution,    /**< A BEM solution (-bem-sol.fif). */
     Transform,      /**< A coordinate transform (-trans.fif). */
     Digitizer,      /**< Digitizer points only (FIFF with an Isotrak block). */
-    Dipoles,        /**< Fitted dipoles (.dip). */
+    Dipoles,        /**< Fitted dipoles (.dip text, .bdip binary of xfit). */
     MriVolume,      /**< An MRI volume (.mgz, .mgh, .nii, .nii.gz). */
     Electrodes,     /**< Intracranial electrode contacts (BIDS _electrodes.tsv, a CSV of name, x, y, z). */
     ContactValues,  /**< One value per electrode contact (a CSV or TSV of name, value). */

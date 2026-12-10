@@ -97,6 +97,14 @@ oracle[f"{SAMPLE}/MEG/sample/sample_audvis_raw-trans.fif"] = {
 dip = mne.read_dipole(DATA / SAMPLE / "MEG/sample/sample_audvis_set1.dip")
 oracle[f"{SAMPLE}/MEG/sample/sample_audvis_set1.dip"] = {"kind": "dipoles", "count": len(dip.times), "first_ms": number(dip.times[0] * 1000.0),
                                                         "best_gof": number(np.max(dip.gof))}
+# The same dipoles in xfit's binary format, written and read back by MNE-Python (sample_audvis_set1.bdip next to this file)
+# (with zero confidence limits: the .dip file has none, and Dipole.save() of MNE-Python 1.11 needs them as arrays)
+zeros = {key: np.zeros(len(dip.times)) for key in ("depth", "long", "trans", "qlong", "qtrans", "vol")}
+mne.Dipole(dip.times, dip.pos, dip.amplitude, dip.ori, dip.gof, conf=zeros, khi2=dip.khi2).save(HERE / "sample_audvis_set1.bdip", overwrite=True)
+bdip = mne.read_dipole(HERE / "sample_audvis_set1.bdip")
+oracle["sample_audvis_set1.bdip"] = {"kind": "dipoles", "count": len(bdip.times), "first_ms": number(bdip.times[0] * 1000.0),
+                                     "best_gof": number(np.max(bdip.gof)), "first_pos_mm": [number(v * 1000.0) for v in bdip.pos[0]],
+                                     "first_amplitude_nam": number(bdip.amplitude[0] * 1e9), "first_khi2": number(bdip.khi2[0])}
 
 # The MGH header (FreeSurfer's mghformat): version, width, height, depth, frames, type, dof, RAS flag, voxel sizes,
 # direction cosines and c_ras - scanner RAS minus surface RAS

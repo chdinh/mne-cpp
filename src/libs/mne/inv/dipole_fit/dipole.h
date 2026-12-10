@@ -77,6 +77,19 @@ public:
 
     //=========================================================================================================
     /**
+     * Reads dipoles from the binary bdip format of xfit, as save_dipoles_bdip() and MNE-Python's Dipole.save()
+     * write it: big-endian records of time, position, moment, goodness of fit and khi^2.
+     *
+     * @param[in] path   File to read from.
+     *
+     * @return The dipole set read from the file; empty if the file could not be read or is no whole number of records.
+     *
+     * @since 3.0.0
+     */
+    static Dipole read_dipoles_bdip(const std::filesystem::path& path);
+
+    //=========================================================================================================
+    /**
      * Save dipoles in the bdip format employed by xfit
      *
      * @param[in] path   File to save to.

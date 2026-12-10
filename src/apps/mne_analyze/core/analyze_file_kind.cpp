@@ -223,7 +223,7 @@ AnalyzeFileKind mne::detect_analyze_file_kind(const std::filesystem::path& path)
     if (has_suffix(name, {".stc"})) {
         return AnalyzeFileKind::SourceEstimate;
     }
-    if (has_suffix(name, {".dip"})) {
+    if (has_suffix(name, {".dip", ".bdip"})) {
         return AnalyzeFileKind::Dipoles;
     }
     if (has_suffix(name, {".mgz", ".mgh", ".nii", ".nii.gz"})) {

@@ -74,6 +74,7 @@ struct bdipEcdRec
     float prob;               /* Probability to exceed khi^2 by chance */
     float noise_est;          /* Total noise estimate */
 };
+static_assert(sizeof(bdipEcdRec) == 196, "a bdip record of xfit has 196 bytes");
 
 } // Namespace
 
@@ -177,6 +178,40 @@ Dipole Dipole::read_dipoles_dip(const std::filesystem::path& path)
     }
 
     mne::Log::info("Read {} dipoles in dip format from {}", set.size(), path.string());
+    return set;
+}
+
+//=============================================================================================================
+
+Dipole Dipole::read_dipoles_bdip(const std::filesystem::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        mne::Log::critical("Not able to read from: {}", path.string());
+        return {};
+    }
+    in.seekg(0, std::ios::end);
+    const std::streamoff size = in.tellg();
+    in.seekg(0, std::ios::beg);
+    if (size <= 0 || size % static_cast<std::streamoff>(sizeof(bdipEcdRec)) != 0) {
+        mne::Log::critical("{} is no file of whole bdip records", path.string());
+        return {};
+    }
+    Dipole set;
+    bdipEcdRec record{};
+    while (in.read(reinterpret_cast<char*>(&record), sizeof(bdipEcdRec))) {
+        ECD one;
+        one.valid = true;
+        one.time = mne::swap_float(record.begin);
+        for (int p = 0; p < 3; p++) {
+            one.rd[p] = mne::swap_float(record.rd[p]);
+            one.Q[p] = mne::swap_float(record.Q[p]);
+        }
+        one.good = mne::swap_float(record.goodness);
+        one.khi2 = mne::swap_float(record.khi2);
+        set.push_back(one);
+    }
+    mne::Log::info("Read {} dipoles in bdip format from {}", set.size(), path.string());
     return set;
 }
 

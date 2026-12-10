@@ -92,12 +92,12 @@ JSONObject open_hints()
 {
     JSONArray filters;
     for (const auto& [name, pattern] : std::vector<std::pair<std::string, std::string>>{
-             {"Every file MNE Analyze opens", "fif;fiff;mna;mnx;stc;dip;mgz;mgh;nii;gz;annot;label;surf;pial;white;inflated;orig;tsv;csv;png"},
+             {"Every file MNE Analyze opens", "fif;fiff;mna;mnx;stc;dip;bdip;mgz;mgh;nii;gz;annot;label;surf;pial;white;inflated;orig;tsv;csv;png"},
              {"FIFF files", "fif;fiff"},
              {"MNA projects", "mna;mnx"},
              {"FreeSurfer", "pial;white;inflated;orig;surf;annot;label;mgz;mgh"},
              {"Source estimates", "stc"},
-             {"Dipoles", "dip"},
+             {"Dipoles", "dip;bdip"},
              {"All files", "*"}}) {
         filters.append(JSONObject{{"name", name}, {"pattern", pattern}});
     }

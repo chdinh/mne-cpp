@@ -125,6 +125,19 @@
     "first_ms": 40.0,
     "best_gof": 60.9
   },
+  "sample_audvis_set1.bdip": {
+    "kind": "dipoles",
+    "count": 34,
+    "first_ms": 40.0,
+    "best_gof": 60.9000015,
+    "first_pos_mm": [
+      44.5600014,
+      16.4899998,
+      64.1399994
+    ],
+    "first_amplitude_nam": 16.3633347,
+    "first_khi2": 0.0
+  },
   "MNE-sample-data/subjects/sample/mri/T1.mgz": {
     "kind": "mri",
     "shape": [

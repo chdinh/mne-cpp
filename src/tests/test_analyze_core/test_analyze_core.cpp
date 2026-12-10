@@ -29,6 +29,7 @@
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 #include <mne/engine/command_registry.h>
+#include <mne/inv/dipole_fit/dipole.h>
 #include <mne/viz/app/application.h>
 #include <mne/viz/app/application_session.h>
 
@@ -290,6 +291,25 @@ void test_reports(const std::filesystem::path& dir)
         CHECK(dip.dipoles && near((*dip.dipoles)[0].time * 1000.0, want["first_ms"].to_double(), 1e-3));
         CHECK(dip.report.fact("Best goodness of fit") == std::format("{:.1f} %", want["best_gof"].to_double()));
         CHECK(dip.report.frames.front().second == "head");
+        // The same dipoles in xfit's binary format, written by MNE-Python, read as MNE-Python reads them back
+        const JSONObject bin = expect("sample_audvis_set1.bdip");
+        CHECK(detect_analyze_file_kind(std::filesystem::path(DATA_DIR) / "sample_audvis_set1.bdip") == AnalyzeFileKind::Dipoles);
+        Expected<AnalyzeFileContent> bdip = read_analyze_file(std::filesystem::path(DATA_DIR) / "sample_audvis_set1.bdip");
+        CHECK(bdip && bdip->dipoles && bdip->dipoles->size() == bin["count"].to_integer() && bdip->report.format == "Dipoles (.bdip, xfit)");
+        if (bdip && bdip->dipoles && bdip->dipoles->size() > 0) {
+            const ECD& first = (*bdip->dipoles)[0];
+            CHECK(near(first.time * 1000.0, bin["first_ms"].to_double(), 1e-3));
+            for (int k = 0; k < 3; ++k) {
+                CHECK(near(first.rd[k] * 1000.0, bin["first_pos_mm"].to_array().at(static_cast<std::size_t>(k)).to_double(), 1e-3));
+            }
+            CHECK(near(first.Q.norm() * 1e9, bin["first_amplitude_nam"].to_double(), 1e-3));
+            CHECK(bdip->report.fact("Best goodness of fit") == std::format("{:.1f} %", bin["best_gof"].to_double()));
+            // Equal to the text file it was written from
+            for (int i = 0; dip.dipoles && i < dip.dipoles->size() && i < bdip->dipoles->size(); ++i) {
+                CHECK(((*dip.dipoles)[i].rd - (*bdip->dipoles)[i].rd).norm() < 1e-6f && std::abs((*dip.dipoles)[i].good - (*bdip->dipoles)[i].good) < 1e-6f);
+            }
+        }
+        CHECK(Dipole::read_dipoles_bdip(std::filesystem::path(DATA_DIR) / "file_oracle.json").size() == 0);
     }
     {
         const std::string file = "MNE-sample-data/subjects/sample/mri/T1.mgz";
