@@ -80,6 +80,15 @@ set_property(GLOBAL PROPERTY MNE_TESTING_TIMEOUT_MAX "${_mne_testing_timeout_max
 set_property(GLOBAL PROPERTY MNE_TESTING_DEFAULT_DATA_DIR "${_mne_testing_repo_root}/resources/data")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_mne_testing_policy_file}")
 
+# An empty submodule directory makes every test that looks for data skip without a word. A link to a
+# local clone is replaced by such a directory on 'git reset --hard' unless it is marked skip-worktree.
+set(_mne_testing_data_probe "${_mne_testing_repo_root}/resources/data/mne-cpp-test-data")
+if(IS_DIRECTORY "${_mne_testing_data_probe}" AND NOT EXISTS "${_mne_testing_data_probe}/MEG/sample")
+    message(WARNING "resources/data/mne-cpp-test-data holds no test data, so the tests that need it will skip. "
+                    "Run 'python3 scripts/data/link_test_data.py' (link a local clone) or "
+                    "'git submodule update --init resources/data/mne-cpp-test-data'.")
+endif()
+
 function(mne_add_test name)
     cmake_parse_arguments(PARSE_ARGV 1 arg
         ""

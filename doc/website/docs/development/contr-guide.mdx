@@ -54,6 +54,9 @@ Make sure your changes do not break existing functionality:
 ```bash
 # Ensure the test data submodule is available
 git submodule update --init resources/data/mne-cpp-test-data
+# ... or link a clone you already have (marked skip-worktree, so 'git reset --hard' keeps the link)
+python3 scripts/data/link_test_data.py --clone ../mne-cpp-test-data
+python3 scripts/data/link_test_data.py --check
 
 # Bootstrap dependencies (Qt, Eigen) and configure
 ./init.sh

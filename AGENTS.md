@@ -90,6 +90,13 @@ not enough (decision D45 in [v3.0.0-requirements.md](doc/dev-notes/v3.0.0-requir
 - Keep vertex indices, source indices and cluster or label ids apart, and know the coordinate frame (device, head,
   MRI) of every position you combine.
 
+## Test data
+
+Tests that need data skip without a word when `resources/data/mne-cpp-test-data` is empty. Run
+`python3 scripts/data/link_test_data.py --check` before trusting a test run. A link to a local clone made by
+`link_test_data.py` is marked skip-worktree; without that mark `git reset --hard`, `git checkout -- .` and
+`git stash` replace the link with an empty directory.
+
 ## Commits
 
 Prefix commit messages and PR titles with `FIX:`, `ENH:`, `MAINT:`, `DOC:`, `TEST:` or `CI:`.
