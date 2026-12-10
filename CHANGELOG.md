@@ -3139,6 +3139,34 @@ screenshots and frame statistics); `ex_viz_application` shows a minimal applicat
 | traceability floor `viz` | 241 | 258 |
 | access header `mne_viz` lines | 15000 | 16000 (14585 -> 15808 measured, new public API) |
 
+### One MCP gateway for every tool and application (T15.1, T15.2, T15.3, D50; N11)
+
+- Every command-line tool describes itself: `CommandLineParser` answers `--describe-json` (name, version, options and
+  positional arguments as JSON Schema 2020-12 with types, defaults, enums, required, read/write effects), writes `--json`
+  results, `--progress json` on stderr and structured errors that name the `ErrorCode`. 85 of 85 tools validate
+  (`scripts/validate_tool_descriptions.py` in `test_tool_smoke` and the Qt-free CI job); the information tools
+  `mne_check_eeg_locations`, `mne_check_surface`, `mne_compare_fif_files`, `mne_evoked_data_summary`,
+  `mne_list_coil_def`, `mne_list_proj`, `mne_make_morph_maps`, `mne_show_fiff` and `mne_show_mna` write `--json`
+  results.
+- `mne_mcp` is the one gateway: the command-line tools beside it are MCP tools `mne_tool_*` (from `--describe-json`,
+  cached by path and modification time, run with a timeout, writing only into granted write roots); the applications
+  of `mne_mcp.json` are listed as `mne_app_*` from `--registry-json` before they run, started on demand with
+  `--headless --control --grant-agents`, and stopped when idle and at exit if the gateway started them (an instance the
+  user started is never stopped); long jobs run as MCP Tasks, else with progress notifications.
+  `mne_scan --headless --registry-json` writes the service's registry and exits.
+- `process.h`: cancellation and `terminate_process()`. A moved-from `JSONStreamParser` may only be destroyed or
+  assigned to (its state moved behind the header, mne_base access header 2230 -> 2158 lines).
+- Documentation: [automation architecture](doc/website/docs/development/automation-architecture.mdx) and the `mne_mcp`
+  manual page with "Connect your MCP client".
+
+### Fixes for staging CI (10 Dec 2026)
+
+- MNE Scan: a live value read of a node form wrote into a form replaced meanwhile (SIGSEGV in `test_scan_window` under
+  load); the answer goes to the node's form of that time.
+- GCC 14 and MSVC: `WorkbenchTile` without designated initializers, a registry kept alive in its loop, a shadowed
+  parameter in the clustered RAP-MUSIC examples, command registration results checked; MNE Scan's Qt-usage ceiling is
+  `qt_free`.
+
 ### Test data and toolchain links (N11)
 
 - `scripts/data/link_test_data.py` links `resources/data/mne-cpp-test-data` to a local clone and marks it skip-worktree;
