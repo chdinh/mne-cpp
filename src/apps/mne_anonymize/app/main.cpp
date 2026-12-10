@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <print>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -76,7 +77,7 @@ int main(int argc, char* argv[])
     mne::viz::Application application(mne::anonymize_application_description());
     mne::AnonymizeSession session;
     if (const mne::EngineExpected<void> registered = mne::register_anonymize_commands(application, session); !registered) {
-        std::fprintf(stderr, "mne_anonymize_gui: the commands cannot be registered: %s\n", registered.error().message.c_str());
+        std::println(stderr, "mne_anonymize_gui: the commands cannot be registered: {}", registered.error().message);
         return 1;
     }
     // The window lives as long as the session it follows; each frame (window, headless, --registry-json) gets one

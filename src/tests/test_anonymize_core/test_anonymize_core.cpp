@@ -7,8 +7,9 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    The Qt-free core of MNE Anonymize: options and dates, the fields before and after against the values
- *           MNE-Python wrote into phi_raw.fif (test_mne_anonymize/data/anonymize_oracle.json), anonymize_stream()
+ * @brief    The Qt-free core of MNE Anonymize: options and dates, the fields before and after against reference
+ *           values generated with MNE-Python 1.11, which wrote phi_raw.fif and test_mne_anonymize/data/
+ *           anonymize_oracle.json (make_anonymize_oracle.py), anonymize_stream()
  *           in memory equal to the file written, the session (open, select, close, options, output, write over the
  *           input, log, session document), the anonymize.* commands through a CommandRegistry, and a session whose
  *           files live in memory only, as in a browser (D51).

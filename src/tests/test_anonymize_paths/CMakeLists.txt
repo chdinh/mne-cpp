@@ -14,7 +14,7 @@ find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
 
 mne_add_test(${PROJECT_NAME}
-    LABELS integration parity
+    LABELS integration
     TIMEOUT 900
     ENVIRONMENT TZ=UTC
     REQUIRES_TARGETS mne_anonymize mne_anonymize_gui mne_mcp
