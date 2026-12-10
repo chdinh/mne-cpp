@@ -365,11 +365,13 @@ struct PresetCard
  */
 struct WelcomeContent
 {
-    std::string title;               /**< Headline, e.g. "Welcome to MNE Scan". */
-    std::string subtitle;            /**< A line below it. */
-    std::vector<RecentSetup> recent; /**< Recent setups. */
-    std::vector<PresetCard> presets; /**< Preset cards. */
-    std::string footer;              /**< A hint at the bottom, e.g. about the palette. */
+    std::string title;                                /**< Headline, e.g. "Welcome to MNE Scan". */
+    std::string subtitle;                             /**< A line below it. */
+    std::vector<RecentSetup> recent;                  /**< Recent setups. */
+    std::vector<PresetCard> presets;                  /**< Preset cards. */
+    std::string footer;                               /**< A hint at the bottom, e.g. about the palette. */
+    std::string recent_title{"Recent setups"};        /**< Heading of the recent entries, e.g. "Recent sessions". @since 3.0.0 */
+    std::string recent_empty{"No recent setups yet"}; /**< Shown without recent entries. @since 3.0.0 */
 };
 
 //=============================================================================================================

@@ -41,6 +41,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -184,8 +185,11 @@ int main()
     const AnalyzeCommands commands(application, session, resource_path("data/MNE-sample-data"));
     CHECK(commands.errors().empty() && !commands.sample_data().empty());
 
+    // The window outlives its frame, as in mne_analyze
+    std::unique_ptr<AnalyzeWindow> owner;
     ApplicationFrame frame(application, ApplicationFrame::Options{});
-    AnalyzeWindow window(frame, application, session);
+    owner = std::make_unique<AnalyzeWindow>(frame, application, session);
+    AnalyzeWindow& window = *owner;
     frame.start();
     frame.update(now_ms());
 

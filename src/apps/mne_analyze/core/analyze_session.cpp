@@ -322,6 +322,12 @@ Expected<std::vector<std::string>> AnalyzeSession::open_file(const std::filesyst
         Project project = *content->project;
         std::vector<std::string> missing;
         for (const AnalyzeProjectFile& member : resolve_analyze_project_files(project, absolute, analyze_project_extraction_root(project), &missing)) {
+            // A file already open stays as it is, once
+            const std::filesystem::path memberPath = std::filesystem::absolute(member.path, error).lexically_normal();
+            if (const auto open = std::ranges::find(m_files, memberPath, [](const File& f) { return f.content->path; }); open != m_files.end()) {
+                ids.push_back(open->id);
+                continue;
+            }
             Expected<AnalyzeFileContent> part = read_analyze_file(member.path, analyze_kind_of_role(member.role));
             if (!part) {
                 part = read_analyze_file(member.path);

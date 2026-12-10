@@ -472,8 +472,8 @@ void AnalyzeEvokedFigure::refresh()
     timing.baseline_to = 0.0f;
     timing.time_spacers = false;
     set_timing(timing);
-    const char* names[] = {"Gradiometers", "Magnetometers", "EEG"};
-    set_title(std::format("{}  \xC2\xB7  {} ({} channels, {} averaged)", evoked.comment, names[m_type], shown, evoked.nave));
+    const char* names[] = {"gradiometers", "magnetometers", "EEG channels"};
+    set_title(std::format("{}  \xC2\xB7  {} {}  \xC2\xB7  {} averages", evoked.comment, shown, names[m_type], evoked.nave));
 }
 
 //=============================================================================================================

@@ -26,6 +26,8 @@
 
 #include <algorithm>
 #include <format>
+#include <optional>
+#include <string>
 #include <utility>
 
 //=============================================================================================================
@@ -44,7 +46,7 @@ namespace
 
 /** The layout of the views: the file inspector, the brain with the multimodal scene, the MRI over the responses. */
 constexpr const char* kLayout = R"({"version": 1, "focus": "brain", "maximised": "", "detached": [],
- "root": {"split": "horizontal", "weights": [0.2, 0.47, 0.33], "children": [
+ "root": {"split": "horizontal", "weights": [0.24, 0.43, 0.33], "children": [
    {"tabs": ["files"], "active": 0},
    {"tabs": ["brain", "inspect", "raw"], "active": 0},
    {"split": "vertical", "weights": [0.52, 0.48], "children": [{"tabs": ["mri"], "active": 0}, {"tabs": ["evoked"], "active": 0}]}]}})";
@@ -79,6 +81,32 @@ std::string layer_label(const std::string& layer)
     std::string label = layer;
     label.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(label.front())));
     return label;
+}
+
+/** @return A tile of the window that cannot be closed; built by assignment, so every other member keeps its default. */
+WorkbenchTile tile_of(std::string id, std::string title, Icon icon, RenderSurfaceClient* client)
+{
+    WorkbenchTile tile;
+    tile.id = std::move(id);
+    tile.title = std::move(title);
+    tile.icon = icon;
+    tile.client = client;
+    tile.closable = false;
+    return tile;
+}
+
+/** @return A field of the status bar. */
+StatusItem status_of(std::string id, std::string text, std::optional<Icon> icon, StatusSeverity severity = StatusSeverity::Neutral, bool right = false,
+                     std::string tooltip = {})
+{
+    StatusItem item;
+    item.id = std::move(id);
+    item.text = std::move(text);
+    item.icon = icon;
+    item.severity = severity;
+    item.right = right;
+    item.tooltip = std::move(tooltip);
+    return item;
 }
 
 Theme inspector_theme(const Theme& theme)
@@ -317,18 +345,14 @@ void AnalyzeWindow::show_tiles(bool shown)
         }
         return;
     }
-    m_frame.add_view(WorkbenchTile{.id = "files", .title = "File inspector", .icon = Icon::Layers, .client = m_structureView.get(), .closable = false});
-    m_frame.add_view(WorkbenchTile{.id = "brain", .title = "Brain", .icon = Icon::Brain, .client = &m_brain->view(), .closable = false}, "files", DockSide::Right);
-    m_frame.add_view(WorkbenchTile{.id = "inspect", .title = "Multimodal", .icon = Icon::Cube, .client = &m_multimodal->view(), .closable = false}, "brain", DockSide::Center);
-    m_frame.add_view(WorkbenchTile{.id = "raw", .title = "Raw data", .icon = Icon::Wave, .client = nullptr, .closable = false}, "brain", DockSide::Center);
-    m_frame.add_view(WorkbenchTile{.id = "mri", .title = "MRI", .icon = Icon::Image, .client = m_mriView.get(), .closable = false}, "brain", DockSide::Right);
-    m_frame.add_view(WorkbenchTile{.id = "evoked",
-                                   .title = "Evoked responses",
-                                   .icon = Icon::Activity,
-                                   .view_kinds = {"Gradiometers", "Magnetometers", "EEG"},
-                                   .client = m_evokedView.get(),
-                                   .closable = false},
-                     "mri", DockSide::Bottom);
+    m_frame.add_view(tile_of("files", "File inspector", Icon::Layers, m_structureView.get()));
+    m_frame.add_view(tile_of("brain", "Brain", Icon::Brain, &m_brain->view()), "files", DockSide::Right);
+    m_frame.add_view(tile_of("inspect", "Multimodal", Icon::Cube, &m_multimodal->view()), "brain", DockSide::Center);
+    m_frame.add_view(tile_of("raw", "Raw data", Icon::Wave, nullptr), "brain", DockSide::Center);
+    m_frame.add_view(tile_of("mri", "MRI", Icon::Image, m_mriView.get()), "brain", DockSide::Right);
+    WorkbenchTile evoked = tile_of("evoked", "Evoked responses", Icon::Activity, m_evokedView.get());
+    evoked.view_kinds = {"Gradiometers", "Magnetometers", "EEG"};
+    m_frame.add_view(evoked, "mri", DockSide::Bottom);
     if (std::optional<TileLayout> layout = TileLayout::from_json(kLayout)) {
         workspace.set_layout(std::move(*layout));
     }
@@ -507,7 +531,7 @@ void AnalyzeWindow::update_welcome()
         c.action_label = std::move(action);
         return c;
     };
-    welcome.presets = {card("sample", "Open the MNE sample data", "Subject 'sample' with the auditory and visual responses and the dSPM of the left auditory response on the cortex.",
+    welcome.presets = {card("sample", "Open the MNE sample data", "The subject 'sample', its evoked responses and the dSPM of the left auditory response.",
                             Icon::Sparkle, true, "Open sample data"),
                        card("subject", "Open a subject", "A FreeSurfer subject of SUBJECTS_DIR: its surfaces, the aparc parcellation and the T1.", Icon::Brain, false, "Choose subject"),
                        card("file", "Open a measurement or result", "FIFF of every kind, MNA projects, FreeSurfer files, estimates, dipoles, electrodes - each one inspected.",
@@ -528,6 +552,8 @@ void AnalyzeWindow::update_welcome()
         welcome.recent.push_back(std::move(recent));
     }
     welcome.footer = "Every action is also a command: press Ctrl+K for the palette";
+    welcome.recent_title = "Recent sessions";
+    welcome.recent_empty = "No recent sessions yet";
     m_frame.shell().set_welcome(std::move(welcome));
 }
 
@@ -537,20 +563,14 @@ void AnalyzeWindow::update_status()
 {
     std::vector<StatusItem> items;
     const AnalyzeSubject& subject = m_session.subject();
-    items.push_back(StatusItem{.id = "subject",
-                               .text = subject.empty() ? std::string("No subject") : std::format("{} \xC2\xB7 {} surfaces", subject.name, subject.surfaces.size()),
-                               .icon = Icon::Brain,
-                               .severity = subject.empty() ? StatusSeverity::Neutral : StatusSeverity::Positive,
-                               .tooltip = utf8_from_path(subject.subjects_dir)});
-    items.push_back(StatusItem{.id = "files", .text = std::format("{} file{}", m_session.files().size(), m_session.files().size() == 1 ? "" : "s"), .icon = Icon::Folder});
+    items.push_back(status_of("subject", subject.empty() ? std::string("No subject") : std::format("{} \xC2\xB7 {} surfaces", subject.name, subject.surfaces.size()), Icon::Brain,
+                              subject.empty() ? StatusSeverity::Neutral : StatusSeverity::Positive, false, utf8_from_path(subject.subjects_dir)));
+    items.push_back(status_of("files", std::format("{} file{}", m_session.files().size(), m_session.files().size() == 1 ? "" : "s"), Icon::Folder));
     const std::string trans = m_session.head_to_mri_source();
-    items.push_back(StatusItem{.id = "trans",
-                               .text = trans.empty() ? std::string("No head \xE2\x86\x92 MRI transform") : std::format("Head \xE2\x86\x92 MRI: {}", trans),
-                               .icon = Icon::Head,
-                               .severity = trans.empty() ? StatusSeverity::Neutral : StatusSeverity::Positive,
-                               .tooltip = "Objects in head coordinates are placed on the MRI only with this transform"});
-    items.push_back(StatusItem{.id = "theme", .text = m_theme.name, .icon = m_theme.is_dark ? std::optional(Icon::Moon) : std::optional(Icon::Sun), .right = true, .tooltip = "Switch theme"});
-    items.push_back(StatusItem{.id = "version", .text = "MNE Analyze " + m_application.description().version, .right = true});
+    items.push_back(status_of("trans", trans.empty() ? std::string("No head \xE2\x86\x92 MRI transform") : std::format("Head \xE2\x86\x92 MRI: {}", trans), Icon::Head,
+                              trans.empty() ? StatusSeverity::Neutral : StatusSeverity::Positive, false, "Objects in head coordinates are placed on the MRI only with this transform"));
+    items.push_back(status_of("theme", m_theme.name, m_theme.is_dark ? Icon::Moon : Icon::Sun, StatusSeverity::Neutral, true, "Switch theme"));
+    items.push_back(status_of("version", "MNE Analyze " + m_application.description().version, std::nullopt, StatusSeverity::Neutral, true));
     m_frame.shell().set_status(std::move(items));
 }
 

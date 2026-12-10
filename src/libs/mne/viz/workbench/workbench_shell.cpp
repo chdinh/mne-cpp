@@ -2227,7 +2227,7 @@ DisplayList WorkbenchShell::draw_welcome(const Rect& r)
     const double rightWidth = std::round(columnWidth * 0.38);
     const double leftWidth = columnWidth - rightWidth - gap;
     painter.text(Rect{x0, y, leftWidth, 20.0}, "Start", t.font(t.caption_font_size + 1.0, true), t.muted_text);
-    painter.text(Rect{x0 + leftWidth + gap, y, rightWidth, 20.0}, "Recent setups", t.font(t.caption_font_size + 1.0, true), t.muted_text);
+    painter.text(Rect{x0 + leftWidth + gap, y, rightWidth, 20.0}, w.recent_title, t.font(t.caption_font_size + 1.0, true), t.muted_text);
     y += 28.0;
     const double cardWidth = (leftWidth - cardGap) / 2.0;
     for (std::size_t i = 0; i < w.presets.size(); ++i) {
@@ -2268,7 +2268,7 @@ DisplayList WorkbenchShell::draw_welcome(const Rect& r)
     const Rect list{rx, y, rightWidth, listHeight};
     painter.surface(list, t.radius_large, t.surface, t.border, Theme::Elevation::Raised);
     if (w.recent.empty()) {
-        painter.text(list, "No recent setups yet", t.font(t.font_size), t.subtle_text, Align::Center);
+        painter.text(list, w.recent_empty, t.font(t.font_size), t.subtle_text, Align::Center);
     }
     double ry = list.y + 4.0;
     for (std::size_t i = 0; i < w.recent.size(); ++i) {

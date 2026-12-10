@@ -324,7 +324,7 @@ void test_reports(const std::filesystem::path& dir)
         CHECK(electrodes.electrodes && std::ssize(electrodes.electrodes->contacts()) == expect(file)["contacts"].to_integer());
         CHECK(!electrodes.electrode_frame.empty());
     }
-    // Contact values and a CSV of electrodes, as MNE Inspect read them
+    // Contact values and a CSV of electrodes, as the former MNE Inspect read them
     {
         std::ofstream(dir / "values.csv") << "name,value\nLA1,1.5\nLA2,-2\n";
         std::ofstream(dir / "contacts.csv") << "# name,x,y,z,lead,type\nLA1,0.01,0.02,0.03,LA,depth\nLA2,0.012,0.02,0.03,LA,depth\nG1,0.05,0,0.06,G,grid\n";
@@ -589,6 +589,12 @@ void test_sample(const std::filesystem::path& dir)
     CHECK(session.peak() && session.peak()->vertex == want["vertex"].to_integer());
     CHECK(application.run("analyze.project.write", JSONObject{{"file", utf8_from_path(dir / "sample.mna")}}).has_value());
     CHECK(std::filesystem::exists(dir / "sample.mna"));
+    // The project opens beside the files it names, which stay open once, with the estimate
+    const std::size_t before_project = session.files().size();
+    const CommandOutcome project = application.run("analyze.file.open", JSONObject{{"file", utf8_from_path(dir / "sample.mna")}});
+    CHECK(project && (*project)["kind"].to_std_string() == "project");
+    std::printf("project: %zu files before, %zu after, estimate %s\n", before_project, session.files().size(), session.estimate() ? "kept" : "gone");
+    CHECK(session.files().size() == before_project + 1 && session.estimate() != nullptr);
 
     // The other methods run too
     CHECK(application.run("analyze.results.apply_inverse", JSONObject{{"method", "sLORETA"}, {"condition", 1}}).has_value());

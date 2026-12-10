@@ -197,9 +197,9 @@ void add_fiff_node(FIFFStream& stream, const FIFFDirNode& node, AnalyzeTreeNode&
         i += run;
     }
     for (const std::shared_ptr<FIFFDirNode>& child : node.children) {
-        AnalyzeTreeNode block;
-        add_fiff_node(stream, *child, block, values);
-        out.children.push_back(std::move(block));
+        AnalyzeTreeNode childNode;
+        add_fiff_node(stream, *child, childNode, values);
+        out.children.push_back(std::move(childNode));
     }
 }
 

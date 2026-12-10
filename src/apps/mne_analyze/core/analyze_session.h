@@ -259,8 +259,8 @@ public:
 
     //=========================================================================================================
     /**
-     * Opens a file: reads it with the reader of its kind; a project opens every file it holds or names, a source
-     * estimate of one hemisphere the other one too.
+     * Opens a file: reads it with the reader of its kind; a project opens every file it holds or names (a file
+     * already open stays open once), a source estimate of one hemisphere the other one too.
      *
      * @param[in] path  The file.
      * @param[in] kind  Its kind; Unknown to find it.
