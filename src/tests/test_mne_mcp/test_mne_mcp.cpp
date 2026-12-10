@@ -661,7 +661,7 @@ void TestMneMcp::listsToolsWithoutApplications()
     Gateway noScan;
     QVERIFY(noScan.start({"--no-cache", "--scan", QString::fromStdString((std::filesystem::path(m_dir.path().toStdString()) / "missing").string())}));
     QCOMPARE(error_code(noScan.call("mne_instances", JSONObject{{"action", "launch"}})), std::string("not_found"));
-    QCOMPARE(error_code(noScan.call("mne_instances", JSONObject{{"action", "launch"}, {"application", "mne_browse"}})), std::string("invalid_params"));
+    QCOMPARE(error_code(noScan.call("mne_instances", JSONObject{{"action", "launch"}, {"application", "mne_align"}})), std::string("invalid_params"));
     QCOMPARE(noScan.call("mne_instances", JSONObject{{"action", "list"}})["structuredContent"]["result"]["instances"].to_array().size(), std::size_t{0});
     QCOMPARE(gateway.finish(), 0);
     QCOMPARE(noScan.finish(), 0);
@@ -674,6 +674,15 @@ void TestMneMcp::listsToolsWithoutApplications()
         const std::string about = tool_named(described, "mne_acquisition")["description"].to_std_string();
         QVERIFY2(about.find("[recording.start;") != std::string::npos, about.c_str());
         QVERIFY(tool_named(described, "mne_app_scan").empty());
+    }
+    // MNE Browse on the shared frame: its browse.* commands are a tool before it runs (mne_browse --registry-json)
+    if (std::filesystem::exists(executable("mne_browse"))) {
+        const ToolRun exported = run_tool({"--list-tools", "--no-tools", "--no-cache"}, true);
+        QCOMPARE(exported.exit_code, 0);
+        const JSONObject browse = tool_named(JSONDocument::from_json(exported.out).object()["tools"].to_array(), "mne_app_browse");
+        QVERIFY2(!browse.empty(), "mne_browse is offered as mne_app_browse");
+        const JSONArray commands = browse["inputSchema"]["properties"]["command"]["enum"].to_array();
+        QVERIFY(commands.contains(JSONValue("browse.average")) && commands.contains(JSONValue("browse.filter")));
     }
 }
 
@@ -1453,7 +1462,7 @@ void TestMneMcp::startsApplicationsOnDemand()
     QVERIFY2(!launched["isError"].to_bool(true), text_of(launched).c_str());
     const std::string again = gateway.call("mne_instances", JSONObject{{"action", "launch"}, {"application", "ex_viz_application"}})["structuredContent"]["result"]["instance"]["id"].to_std_string();
     QCOMPARE(again, launched["structuredContent"]["result"]["instance"]["id"].to_std_string());
-    QCOMPARE(error_code(gateway.call("mne_instances", JSONObject{{"action", "launch"}, {"application", "mne_browse"}})), std::string("invalid_params"));
+    QCOMPARE(error_code(gateway.call("mne_instances", JSONObject{{"action", "launch"}, {"application", "mne_align"}})), std::string("invalid_params"));
     const std::int64_t relaunched = launched["structuredContent"]["result"]["instance"]["pid"].to_integer();
     QCOMPARE(gateway.finish(), 0);
     QVERIFY2(eventually([relaunched] { return !process_running(relaunched); }, 20s), "the gateway stopped what it launched when it ended");

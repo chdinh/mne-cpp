@@ -30,12 +30,10 @@
     {
       "application": "mne_browse",
       "title": "MNE Browse",
-      "description": "Browses raw MEG and EEG recordings.",
+      "description": "Raw MEG and EEG as MNE-C's mne_browse_raw: bad channels, filtering, events, annotations, SSP, averages and the noise covariance, each computed as MNE-Python computes it.",
       "registry": ["--registry-json"],
       "launch": ["--headless", "--control", "--grant-agents"],
-      "quit": "app.quit",
-      "enabled": false,
-      "note": "Enabled once MNE Browse runs on the shared frame (TASK 21)."
+      "quit": "app.quit"
     },
     {
       "application": "mne_anonymize_gui",
