@@ -194,7 +194,6 @@ SettingsControllerCl::SettingsControllerCl()
 , m_sBuildDate(mne::build_date_time())
 , m_sBuildHash(mne::build_hash())
 , m_sProgramName("mne_anonymize")
-, m_bGuiMode(false)
 , m_bDeleteInputFileAfter(false)
 , m_bDeleteInputFileConfirmation(true)
 , m_bHisIdSpecified(false)
@@ -340,26 +339,20 @@ int SettingsControllerCl::parseInOutFiles()
     if (m_parser.is_set("in")) {
         m_fiInFile = mne::path_from_utf8(m_parser.value("in"));
         std::error_code error;
-        if (std::filesystem::is_regular_file(m_fiInFile, error)) {
-            if (m_pAnonymizer->setInFile(mne::utf8_from_path(absolutePath(m_fiInFile)))) {
-                mne::Log::critical("Error while setting the input file.");
-                return 1;
-            }
-        } else {
+        if (!std::filesystem::is_regular_file(m_fiInFile, error)) {
             mne::Log::critical("Input file is not a file.");
             return 1;
         }
+        m_pAnonymizer->setInFile(mne::utf8_from_path(absolutePath(m_fiInFile)));
     } else {
-        if (!m_bGuiMode) {
-            mne::Log::critical("No valid input file specified.");
-            if (!m_parser.is_set("no-gui")) {
-                // Without --no-gui, mne_anonymize used to open its graphical user interface
-                mne::Log::critical("{}", kGuiHint);
-                std::print("{}", m_parser.help_text(m_sProgramName));
-                std::exit(1);
-            }
-            showHelp(1);
+        mne::Log::critical("No valid input file specified.");
+        if (!m_parser.is_set("no-gui")) {
+            // Without --no-gui, mne_anonymize used to open its graphical user interface
+            mne::Log::critical("{}", kGuiHint);
+            std::print("{}", m_parser.help_text(m_sProgramName));
+            std::exit(1);
         }
+        showHelp(1);
     }
 
     if (m_parser.is_set("out")) {
@@ -368,26 +361,16 @@ int SettingsControllerCl::parseInOutFiles()
         if (std::filesystem::is_directory(m_fiOutFile, error)) {
             mne::Log::critical("Error. Output file is infact a folder.");
             return 1;
-        } else {
-            if (absolutePath(m_fiInFile) == absolutePath(m_fiOutFile)) {
-                m_bInOutFileNamesEqual = true;
-                m_fiOutFile = absolutePath(m_fiInFile).parent_path() / mne::path_from_utf8(generateRandomFileName());
-            }
-            if (m_pAnonymizer->setOutFile(mne::utf8_from_path(absolutePath(m_fiOutFile)))) {
-                mne::Log::critical("Error while setting the output file.");
-                return 1;
-            }
+        }
+        if (absolutePath(m_fiInFile) == absolutePath(m_fiOutFile)) {
+            m_bInOutFileNamesEqual = true;
+            m_fiOutFile = absolutePath(m_fiInFile).parent_path() / mne::path_from_utf8(generateRandomFileName());
         }
     } else {
-        if (!m_bGuiMode) {
-            generateDefaultOutputFileName();
-            if (m_pAnonymizer->setOutFile(mne::utf8_from_path(absolutePath(m_fiOutFile)))) {
-                mne::Log::critical("Error while setting the output file.");
-                return 1;
-            }
-        }
+        generateDefaultOutputFileName();
     }
-    return 0;
+    // The output differs from the input here (a random name replaces an equal one), so FiffAnonymizer accepts it
+    return m_pAnonymizer->setOutFile(mne::utf8_from_path(absolutePath(m_fiOutFile)));
 }
 
 //=============================================================================================================
@@ -408,14 +391,14 @@ int SettingsControllerCl::run()
     // The command the window of MNE Anonymize and agents run, on a session of its own
     mne::AnonymizeSession session;
     mne::CommandRegistry registry;
-    if (const mne::EngineExpected<void> added = mne::add_anonymize_commands(registry, session); !added) {
-        mne::Log::critical("The commands of MNE Anonymize cannot be registered: {}", added.error().message);
-        return 1;
-    }
+    const mne::EngineExpected<void> added = mne::add_anonymize_commands(registry, session);
     mne::JSONObject params = m_options.to_json();
     params.insert("file", m_pAnonymizer->getFileNameIn());
     params.insert("output", m_pAnonymizer->getFileNameOut());
-    if (const mne::CommandOutcome done = registry.invoke("anonymize.run", params); !done) {
+    // A registry that refuses the commands fails like the command itself
+    const mne::CommandOutcome done = added ? registry.invoke("anonymize.run", params)
+                                           : mne::CommandOutcome(std::unexpected(mne::CommandError{"failed", added.error().message, ""}));
+    if (!done) {
         mne::Log::critical("Error. Program ends now.");
         return 1;
     }
@@ -499,7 +482,8 @@ bool SettingsControllerCl::checkRenameOutputFile()
             m_bDeleteInputFileAfter = true;
             if (checkDeleteInputFile()) {
                 deleteInputFile();
-                return true;
+                // Renaming over an input that could not be deleted would fail
+                return m_bInputFileDeleted;
             } else {
                 if (!m_bSilentMode) {
                     mne::Log::warning("You have requested to save the output file with the same name as the input file.");
@@ -518,14 +502,10 @@ void SettingsControllerCl::renameOutputFileAsInputFile()
 {
     const std::filesystem::path auxFile = absolutePath(m_fiOutFile);
     const std::filesystem::path inFile = absolutePath(m_fiInFile);
+    // Called once the input is deleted (checkRenameOutputFile), so the rename does not replace a file
     std::error_code error;
-    // Like QFile::rename, which does not overwrite an existing file
-    if (!std::filesystem::exists(inFile, error)) {
-        std::filesystem::rename(auxFile, inFile, error);
-        m_bOutFileRenamed = !error;
-    } else {
-        m_bOutFileRenamed = false;
-    }
+    std::filesystem::rename(auxFile, inFile, error);
+    m_bOutFileRenamed = !error;
     if (m_bOutFileRenamed) {
         if (m_bVerboseMode) {
             mne::Log::info("Output file named: {} --> renamed as: {}", fileName(m_fiOutFile), fileName(m_fiInFile));

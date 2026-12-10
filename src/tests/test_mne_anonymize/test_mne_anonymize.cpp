@@ -386,6 +386,7 @@ private slots:
     void testMeasurementDateOffsetAcrossDst();
     void testDefaultOutput();
     void testDeleteInputFile();
+    void testDeleteInputFileFails();
     void testInPlace();
     void testNonAsciiHisId();
     void testHelpNamesValueKinds();
@@ -764,7 +765,56 @@ void TestMneAnonymize::testInPlace()
     controller.run();
     QVERIFY(QFile::exists(sFileOutTest));
 
+    // Asked to delete the input as well: deleted first, then the output takes its name
+    QFile::remove(sFileInTest);
+    QVERIFY(QFile::copy(sFileIn, sFileInTest));
+    arguments << "--delete_input_file_after";
+    MNEANONYMIZE::SettingsControllerCl deletingController(toArgs(arguments));
+    QCOMPARE(deletingController.run(), 0);
+    QVERIFY(QFile::exists(sFileOutTest));
+    QCOMPARE(QDir(tempDir.path()).entryList(QDir::Files).size(), 1);
+    QFile original(sFileIn);
+    QFile anonymized(sFileOutTest);
+    QVERIFY(original.open(QIODevice::ReadOnly) && anonymized.open(QIODevice::ReadOnly));
+    QVERIFY(original.readAll() != anonymized.readAll());
+
     QFile::remove(sFileOutTest);
+}
+
+//=============================================================================================================
+
+void TestMneAnonymize::testDeleteInputFileFails()
+{
+    // An input in a folder that refuses deletions stays, and the output is written all the same
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const std::filesystem::path locked = std::filesystem::path(tempDir.path().toStdU16String()) / "locked";
+    std::filesystem::create_directory(locked);
+    const QString sFileInTest = QString::fromStdU16String((locked / "testing2.fif").u16string());
+    const QString sFileOutTest(tempDir.filePath("testing2_anonymized.fif"));
+    QVERIFY(QFile::copy(sampleRawFile(), sFileInTest));
+    std::filesystem::permissions(locked, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+    const auto unlock = [&locked] {
+        std::filesystem::permissions(locked, std::filesystem::perms::owner_all);
+    };
+    {
+        // Administrators (and Windows, where folder permissions do not guard deletions) delete regardless
+        QFile probe(QString::fromStdU16String((locked / "probe").u16string()));
+        if (probe.open(QIODevice::WriteOnly)) {
+            probe.close();
+            probe.remove();
+            unlock();
+            QSKIP("This account can delete files in a read-only folder.");
+        }
+    }
+
+    MNEANONYMIZE::SettingsControllerCl controller(
+        toArgs({"mne_anonymize", "--in", sFileInTest, "--out", sFileOutTest, "--no-gui", "--delete_input_file_after", "--avoid_delete_confirmation"}));
+    const int code = controller.run();
+    unlock();
+    QCOMPARE(code, 0);
+    QVERIFY(QFile::exists(sFileInTest));
+    QVERIFY(QFile::exists(sFileOutTest));
 }
 
 //=============================================================================================================
