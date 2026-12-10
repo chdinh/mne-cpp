@@ -145,7 +145,15 @@ its icon, instead of the drawn wave mark.
 **Parameters:**
 
 - **image** : *std::shared_ptr&lt; const [Image](/docs/api/viz/image) &gt;*
-  A square image, drawn with rounded corners; nullptr restores the wave mark.
+  A square image, drawn with rounded corners at brand_mark_size; one of twice that side in pixels is sharp at device pixel ratios 1 and 2. nullptr restores the wave mark.
+
+---
+
+### brand_image()
+
+**Returns:**
+
+- *const std::shared_ptr&lt; const [Image](/docs/api/viz/image) &gt; &* — The application's logo in the top bar; nullptr for the drawn wave mark.
 
 ---
 
