@@ -36,8 +36,10 @@ extension), what must hold for the record:
     }
 
 An expectation selects points by ``points`` (role), optionally ``hemi``, ``name``, ``at_ms`` ([lo, hi] of the point's
-time) and ``select`` (``all``, ``largest`` or ``smallest`` by value), checks ``count`` ([min, max] selected points) and
-requires every predicate for at least ``min_fraction`` (default 1) of them:
+time), ``with_value`` ([lo, hi] of the point's value, e.g. the strong dipoles of a figure) and ``select`` (``all``,
+``largest`` or ``smallest`` by value), checks ``count`` ([min, max] selected points) and requires every predicate for at
+least ``min_fraction`` (default 1) of them; with ``"per_name": "any"`` the points are taken in groups of the same name
+(the two dipoles of a pair) and a group meets the predicates when one of its points does:
 
 ``label``         ``{"atlas", "in": [...], "surface"}``: the annotation label of the point's vertex, or for a point
                   without vertex the label of the nearest vertex of ``surface`` (default ``pial``), is one of ``in``.
@@ -651,7 +653,8 @@ def check_figure(record: dict, expectation: dict, anatomy: Anatomy) -> list[str]
         window = spec.get("at_ms")
         selected = [p for p in points if p.role == spec["points"] and (spec.get("hemi") is None or p.hemi == spec["hemi"])
                     and (spec.get("name") is None or p.name == spec["name"])
-                    and (window is None or (p.time_ms is not None and in_range(p.time_ms, window)))]
+                    and (window is None or (p.time_ms is not None and in_range(p.time_ms, window)))
+                    and ("with_value" not in spec or (p.value is not None and in_range(p.value, spec["with_value"])))]
         selection = spec.get("select", "all")
         if selection in ("largest", "smallest") and selected:
             pick = max if selection == "largest" else min
@@ -662,11 +665,16 @@ def check_figure(record: dict, expectation: dict, anatomy: Anatomy) -> list[str]
             problems.append(f"{len(selected)} point(s) '{label}', expected {low} to {high}")
             continue
         failures = [(p, predicate_problems(p, spec, points)) for p in selected]
+        if spec.get("per_name") == "any":
+            groups: dict[str, list] = {}
+            for p, f in failures:
+                groups.setdefault(p.name, []).append((p, f))
+            failures = [(members[0][0], [m for _, f in members for m in f] if all(f for _, f in members) else []) for members in groups.values()]
         failed = [(p, f) for p, f in failures if f]
-        if selected and (len(selected) - len(failed)) / len(selected) < spec.get("min_fraction", 1.0):
+        if failures and (len(failures) - len(failed)) / len(failures) < spec.get("min_fraction", 1.0):
             shown = [m for _, f in failed[:3] for m in f]
             more = f" (and {len(failed) - 3} more)" if len(failed) > 3 else ""
-            problems.append(f"{len(failed)} of {len(selected)} '{label}' fail: " + "; ".join(shown) + more)
+            problems.append(f"{len(failed)} of {len(failures)} '{label}'{' groups' if spec.get('per_name') == 'any' else ''} fail: " + "; ".join(shown) + more)
     return problems
 
 

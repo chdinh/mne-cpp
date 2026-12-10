@@ -247,6 +247,31 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(self.check(points, [{"points": "fit", "select": "largest", "distance_mm": near}], frame="head"), [])
         self.assert_fails(self.check(points, [{"points": "fit", "select": "smallest", "distance_mm": near}], frame="head"), "from points:true_dipole")
 
+    def test_strong_points_only_where_simulated(self):
+        # Every strong dipole lies at a simulated source; weak ones may lie anywhere
+        truth = [{"role": "true_source", "hemi": "lh", "vertex": 0}, {"role": "true_source", "hemi": "rh", "vertex": 0}]
+        found = [{"role": "dipole", "hemi": "lh", "vertex": 1, "value": 0.97}, {"role": "dipole", "hemi": "rh", "vertex": 2, "value": 0.97},
+                 {"role": "dipole", "hemi": "lh", "vertex": 4, "value": 0.4}]
+        expect = [{"points": "dipole", "with_value": [0.8, 1.0], "count": [2, 2], "distance_mm": {"to": "points:true_source", "range": [0, 10]}}]
+        self.assertEqual(self.check(truth + found, expect), [])
+        # A strong dipole on the frontal pole, where nothing was simulated
+        strong = found[:2] + [dict(found[2], value=0.9)]
+        self.assert_fails(self.check(truth + strong, expect), "3 point(s) 'dipole', expected 2 to 2")
+        self.assert_fails(self.check(truth + strong, [dict(expect[0], count=[2, 3])]), "from points:true_source")
+
+    def test_one_point_of_each_pair(self):
+        # Each pair has a dipole at a simulated source; its partner may lie elsewhere
+        truth = [{"role": "true_source", "hemi": "lh", "vertex": 0}]
+        pairs = [{"role": "dipole", "hemi": "lh", "vertex": 1, "name": "pair 1"}, {"role": "dipole", "hemi": "lh", "vertex": 4, "name": "pair 1"},
+                 {"role": "dipole", "hemi": "lh", "vertex": 2, "name": "pair 2"}, {"role": "dipole", "hemi": "lh", "vertex": 5, "name": "pair 2"}]
+        expect = [{"points": "dipole", "per_name": "any", "distance_mm": {"to": "points:true_source", "range": [0, 10]}}]
+        self.assertEqual(self.check(truth + pairs, expect), [])
+        # Pair 2 on the frontal pole, both of its dipoles far from the source
+        moved = pairs[:2] + [dict(pairs[2], vertex=3), pairs[3]]
+        self.assert_fails(self.check(truth + moved, expect), "1 of 2 'dipole' groups fail")
+        # Without per_name every dipole has to be near
+        self.assert_fails(self.check(truth + pairs, [{"points": "dipole", "distance_mm": expect[0]["distance_mm"]}]), "2 of 4 'dipole' fail")
+
     # -- Frames and transforms: sensors over the helmet region, a missing transform --------------------------------------
 
     def test_sensors_over_the_scalp(self):
