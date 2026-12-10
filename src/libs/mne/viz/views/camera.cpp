@@ -201,7 +201,9 @@ CameraMatrices OrbitCamera::compute(const Eigen::Quaternionf& rotation, float zo
     const float far_plane = std::max(m_scene_size * 20.0f, 100.0f);
     result.projection = perspective_matrix(45.0f, aspect, m_scene_size * 0.01f, far_plane);
 
-    const float base_distance = m_scene_size * 1.5f;
+    // The scene fits the height of a wide view and the width of a narrow one
+    const float fit = aspect > 0.0f && aspect < 1.0f ? 1.0f / aspect : 1.0f;
+    const float base_distance = m_scene_size * 1.5f * fit;
     result.distance = base_distance - zoom * (m_scene_size * 0.05f);
     result.eye = rotation * Eigen::Vector3f(0.0f, 0.0f, result.distance);
     result.up = rotation * Eigen::Vector3f::UnitY();

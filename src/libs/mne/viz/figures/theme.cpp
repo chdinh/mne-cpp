@@ -33,14 +33,45 @@ using namespace mne::viz;
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
-Theme Theme::light()
+Theme Theme::light(ThemeAccent accent)
 {
-    return Theme{};
+    Theme theme;
+    if (accent == ThemeAccent::Magenta) {
+        // Pantone Rubine Red C (5.7:1 on white) is the accent, 219 C its hover, 220 C pressed, 218 C the brand
+        // waves and the focus halo; 347 C green replaces lime. The greys lean a little towards the magenta.
+        theme.name = "Analyze Light";
+        theme.background = Color{240, 237, 242};
+        theme.surface_sunken = Color{247, 244, 248};
+        theme.border = Color{224, 218, 227};
+        theme.border_strong = Color{196, 186, 201};
+        theme.separator = Color{236, 231, 238};
+        theme.field_border = Color{201, 191, 206};
+        theme.hover = Color{80, 16, 56, 14};
+        theme.pressed = Color{80, 16, 56, 28};
+        theme.text = Color{34, 24, 38};
+        theme.muted_text = Color{98, 84, 104};
+        theme.subtle_text = Color{140, 126, 146};
+        theme.accent = Color{206, 0, 88};
+        theme.accent_hover = Color{218, 24, 132};
+        theme.accent_pressed = Color{165, 0, 80};
+        theme.accent_foreground = Color{190, 0, 84};
+        theme.accent_subtle = Color{252, 233, 242};
+        theme.ice = Color{232, 111, 184};
+        theme.lime = Color{0, 154, 68};
+        theme.lime_light = Color{70, 186, 118};
+        theme.positive = Color{0, 122, 54};
+        theme.selection = Color{251, 226, 239};
+        theme.focus_ring = Color{232, 111, 184};
+        theme.shadow_raised = ThemeShadow{{48, 16, 40, 24}, 1.0, 4.0};
+        theme.shadow_overlay = ThemeShadow{{48, 16, 40, 32}, 6.0, 18.0};
+        theme.shadow_modal = ThemeShadow{{48, 16, 40, 44}, 12.0, 32.0};
+    }
+    return theme;
 }
 
 //=============================================================================================================
 
-Theme Theme::dark()
+Theme Theme::dark(ThemeAccent accent)
 {
     Theme theme;
     theme.name = "Recording Dark";
@@ -83,6 +114,37 @@ Theme Theme::dark()
     theme.shadow_raised = ThemeShadow{{0, 0, 0, 90}, 1.0, 4.0};
     theme.shadow_overlay = ThemeShadow{{0, 0, 0, 120}, 6.0, 18.0};
     theme.shadow_modal = ThemeShadow{{0, 0, 0, 150}, 12.0, 32.0};
+    if (accent == ThemeAccent::Magenta) {
+        // The accent of Analyze Light on plum surfaces; 218 C is readable on them (5.8:1), 222 C tints the selection
+        theme.name = "Analyze Dark";
+        theme.background = Color{14, 11, 16};
+        theme.surface = Color{25, 20, 28};
+        theme.surface_sunken = Color{19, 15, 22};
+        theme.surface_raised = Color{34, 28, 38};
+        theme.chrome = Color{21, 17, 24};
+        theme.field = Color{18, 14, 21};
+        theme.field_border = Color{70, 58, 76};
+        theme.hover = Color{245, 210, 232, 16};
+        theme.pressed = Color{245, 210, 232, 30};
+        theme.border = Color{46, 37, 51};
+        theme.border_strong = Color{74, 61, 80};
+        theme.separator = Color{38, 31, 42};
+        theme.text = Color{234, 226, 237};
+        theme.muted_text = Color{170, 156, 176};
+        theme.subtle_text = Color{122, 109, 128};
+        theme.accent = Color{206, 0, 88};
+        theme.accent_hover = Color{218, 24, 132};
+        theme.accent_pressed = Color{165, 0, 80};
+        theme.accent_text = Color{255, 245, 250};
+        theme.accent_foreground = Color{238, 128, 192};
+        theme.accent_subtle = Color{62, 22, 44};
+        theme.ice = Color{232, 111, 184};
+        theme.lime = Color{46, 184, 108};
+        theme.lime_light = Color{96, 204, 140};
+        theme.positive = Color{86, 204, 136};
+        theme.selection = Color{74, 26, 54};
+        theme.focus_ring = Color{232, 111, 184};
+    }
     return theme;
 }
 

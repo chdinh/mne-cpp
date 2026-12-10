@@ -131,6 +131,25 @@ public:
 
     //=========================================================================================================
     /**
+     * @param[in] handler   Called with each command of the window that is no registry command - a step
+     *                      ("step.<id>"), a rail entry ("rail.<id>"), a card or recent file of the welcome screen
+     *                      ("welcome.preset.<id>", "welcome.recent.<id>"), a status field or a toast action - so the
+     *                      application runs its registry command for it; returns whether it handled it. Empty for none.
+     *
+     * @since 3.0.0
+     */
+    void set_chrome_handler(std::function<bool(const std::string& command)> handler);
+
+    //=========================================================================================================
+    /**
+     * @param[in] handler   Adds the application's state to ui.inspect under "state"; empty for none.
+     *
+     * @since 3.0.0
+     */
+    void set_inspect_handler(std::function<JSONObject()> handler);
+
+    //=========================================================================================================
+    /**
      * @param[in] listener  Called after the theme changed, so the application redraws its views; empty for none.
      *
      * @since 3.0.0
@@ -220,6 +239,8 @@ private:
     std::unique_ptr<FormView> m_formView;
     std::string m_formCommand;
     std::function<void(const Theme&)> m_themeListener;
+    std::function<bool(const std::string&)> m_chromeHandler;
+    std::function<JSONObject()> m_inspectHandler;
     std::shared_ptr<std::atomic<bool>> m_commandsChanged;
     std::uint64_t m_registryListener = 0;
     bool m_started = false;

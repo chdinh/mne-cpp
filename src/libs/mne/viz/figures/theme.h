@@ -49,6 +49,18 @@ struct ThemeShadow
 
 //=============================================================================================================
 /**
+ * @brief The interactive colour of the Clinical Calm themes: the hue of an application's icon.
+ *
+ * @since 3.0.0
+ */
+enum class ThemeAccent
+{
+    Blue,   /**< MNE blue with brand ice and lime, the colours of MNE Scan and of the toolkit-free views. */
+    Magenta /**< The colours of the MNE Analyze icon: Pantone 218 C to 222 C and Rubine Red, with 347 C green. */
+};
+
+//=============================================================================================================
+/**
  * @brief The look of toolkit-free views: the "Clinical Calm" design tokens of MNE Scan and MNE Analyze.
  *
  * One interactive accent (MNE blue), brand ice for selection and focus, lime for ready and good signal quality,
@@ -179,20 +191,25 @@ struct VIZSHARED_EXPORT Theme
 
     //=========================================================================================================
     /**
-     * @return Clinic Light, the default theme: white surfaces on a cool grey canvas.
+     * @param[in] accent  The interactive colour; MNE blue by default.
+     *
+     * @return Clinic Light, the default theme: white surfaces on a cool grey canvas; with ThemeAccent::Magenta
+     *         "Analyze Light", the same surfaces faintly warmed towards the magenta of MNE Analyze.
      *
      * @since 3.0.0
      */
-    static Theme light();
+    static Theme light(ThemeAccent accent = ThemeAccent::Blue);
 
     //=========================================================================================================
     /**
      * @return Recording Dark: the hues of Clinic Light on low-glare dark surfaces for dim MEG and MR rooms; no
-     *         pure white text.
+     *         pure white text; with ThemeAccent::Magenta "Analyze Dark" on plum-tinted surfaces.
+     *
+     * @param[in] accent  The interactive colour; MNE blue by default.
      *
      * @since 3.0.0
      */
-    static Theme dark();
+    static Theme dark(ThemeAccent accent = ThemeAccent::Blue);
 
     //=========================================================================================================
     /**

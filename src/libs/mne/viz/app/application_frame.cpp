@@ -62,11 +62,32 @@ Theme form_theme(const Theme& theme)
     return panel;
 }
 
-/** @return Whether a command's only parameter is a file. */
+/** @return Whether a command's only parameter without a default is a file. */
 bool takes_a_file(const RegistryCommand& command)
 {
     const JSONObject properties = command.params["properties"].to_object(JSONObject());
-    return properties.size() == 1 && properties.contains("file");
+    if (!properties.contains("file")) {
+        return false;
+    }
+    for (const auto& [name, schema] : properties) {
+        if (name != "file" && !schema.to_object(JSONObject()).contains("default")) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** @return The file filters of a command's file dialog: ui_hints "file_filters" ([{"name", "pattern"}]), else sessions. */
+std::vector<FileDialogFilter> file_filters(const RegistryCommand& command)
+{
+    std::vector<FileDialogFilter> filters;
+    for (const JSONValue& filter : command.ui_hints["file_filters"].to_array(JSONArray())) {
+        filters.push_back(FileDialogFilter{filter["name"].to_std_string(), filter["pattern"].to_std_string()});
+    }
+    if (filters.empty()) {
+        filters = {FileDialogFilter{"Sessions", "json"}, FileDialogFilter{"All files", "*"}};
+    }
+    return filters;
 }
 
 } // namespace
@@ -78,7 +99,7 @@ bool takes_a_file(const RegistryCommand& command)
 ApplicationFrame::ApplicationFrame(Application& application, Options options)
 : m_application(application)
 , m_options(std::move(options))
-, m_theme(m_options.dark ? Theme::dark() : Theme::light())
+, m_theme(m_options.dark ? Theme::dark(application.description().accent) : Theme::light(application.description().accent))
 , m_workspace(m_theme)
 , m_shell(m_workspace, m_theme)
 , m_metrics(std::make_unique<FontTextMetrics>(FontLibrary::shared()))
@@ -171,6 +192,20 @@ void ApplicationFrame::notify(const std::string& title, const std::string& messa
 void ApplicationFrame::set_theme_listener(std::function<void(const Theme& theme)> listener)
 {
     m_themeListener = std::move(listener);
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::set_chrome_handler(std::function<bool(const std::string& command)> handler)
+{
+    m_chromeHandler = std::move(handler);
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::set_inspect_handler(std::function<JSONObject()> handler)
+{
+    m_inspectHandler = std::move(handler);
 }
 
 //=============================================================================================================
@@ -312,11 +347,15 @@ void ApplicationFrame::start()
 
 //=============================================================================================================
 
-void ApplicationFrame::update(std::int64_t /*now_ms*/)
+void ApplicationFrame::update(std::int64_t now_ms)
 {
     m_application.process_posted();
     if (m_commandsChanged->load()) {
         refresh_commands();
+    }
+    // Without a window no host ticks the chrome: panels slide in all the same, so ui.screenshot shows them at rest
+    if (m_options.host == "headless") {
+        m_root->tick(now_ms);
     }
 }
 
@@ -359,6 +398,9 @@ void ApplicationFrame::on_command(const std::string& command)
     }
     const RegistryCommand* entry = m_commands.find(command);
     if (entry == nullptr) {
+        if (m_chromeHandler) {
+            m_chromeHandler(command);
+        }
         return;
     }
     if (!entry->enabled) {
@@ -419,7 +461,7 @@ void ApplicationFrame::ask_arguments(const RegistryCommand& command)
         const bool writes = std::ranges::find(command.effects, "write_file") != command.effects.end();
         request.kind = writes ? FileDialogRequest::Kind::Save : FileDialogRequest::Kind::Open;
         request.title = command.label;
-        request.filters = {FileDialogFilter{"Sessions", "json"}, FileDialogFilter{"All files", "*"}};
+        request.filters = file_filters(command);
         RenderSurface* host = m_root->surface();
         const bool shown = host != nullptr && host->show_file_dialog(request, [this, id = command.id](const std::vector<std::string>& paths) {
             if (!paths.empty()) {
@@ -536,7 +578,8 @@ void ApplicationFrame::set_dark(bool dark)
     if (dark == m_theme.is_dark) {
         return;
     }
-    m_theme = dark ? Theme::dark() : Theme::light();
+    const ThemeAccent accent = m_application.description().accent;
+    m_theme = dark ? Theme::dark(accent) : Theme::light(accent);
     m_shell.set_theme(m_theme);
     if (m_formView) {
         m_formView->set_theme(form_theme(m_theme));
@@ -563,19 +606,23 @@ JSONObject ApplicationFrame::inspect()
     const ConfirmationDialog* dialog = m_shell.dialog();
     const ControlServer* server = m_endpoint->server();
     const ApplicationSession& session = m_application.session();
-    return JSONObject{{"application", m_application.description().program},
-                      {"title", title()},
-                      {"host", m_options.host},
-                      {"theme", std::string(m_theme.is_dark ? "dark" : "light")},
-                      {"tiles", tiles},
-                      {"palette_open", m_shell.palette().is_open()},
-                      {"menu_open", m_root->menu_open()},
-                      {"dialog", dialog ? JSONValue(JSONObject{{"id", dialog->id}, {"title", dialog->title}}) : JSONValue(nullptr)},
-                      {"form", m_formCommand},
-                      {"toasts", toasts},
-                      {"session", JSONObject{{"file", utf8_from_path(session.file())}, {"dirty", session.dirty()}}},
-                      {"history", m_application.history().to_json()},
-                      {"control", JSONObject{{"open", server != nullptr}, {"agents_may_act", server != nullptr && server->agents_may_act()}}}};
+    JSONObject inspected{{"application", m_application.description().program},
+                         {"title", title()},
+                         {"host", m_options.host},
+                         {"theme", std::string(m_theme.is_dark ? "dark" : "light")},
+                         {"tiles", tiles},
+                         {"palette_open", m_shell.palette().is_open()},
+                         {"menu_open", m_root->menu_open()},
+                         {"dialog", dialog ? JSONValue(JSONObject{{"id", dialog->id}, {"title", dialog->title}}) : JSONValue(nullptr)},
+                         {"form", m_formCommand},
+                         {"toasts", toasts},
+                         {"session", JSONObject{{"file", utf8_from_path(session.file())}, {"dirty", session.dirty()}}},
+                         {"history", m_application.history().to_json()},
+                         {"control", JSONObject{{"open", server != nullptr}, {"agents_may_act", server != nullptr && server->agents_may_act()}}}};
+    if (m_inspectHandler) {
+        inspected.insert("state", m_inspectHandler());
+    }
+    return inspected;
 }
 
 //=============================================================================================================

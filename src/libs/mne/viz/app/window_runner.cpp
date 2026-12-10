@@ -149,7 +149,7 @@ std::string mne::viz::window_usage(const ApplicationDescription& description, st
                        "{}"
                        "  {:<15} {}\n"
                        "  --backend NAME  the toolkit of the window, qt or sdl (built: {})\n"
-                       "  --dark          Recording Dark instead of Clinic Light\n"
+                       "  --dark          {} instead of {}\n"
                        "{}"
                        "{}"
                        "  --size WxH      initial window size (1600x1000)\n"
@@ -163,6 +163,8 @@ std::string mne::viz::window_usage(const ApplicationDescription& description, st
                        "<" + description.project_argument + ">",
                        description.project_help,
                        built,
+                       Theme::dark(description.accent).name,
+                       Theme::light(description.accent).name,
                        description.options_help,
                        controlHelp);
 }

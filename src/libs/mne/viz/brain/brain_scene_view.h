@@ -505,6 +505,19 @@ public:
     /** @param[in] transPath Head-to-MRI transform file. @return Whether it was loaded. @since 3.0.0 */
     bool loadTransformation(const std::filesystem::path& transPath);
 
+    //=========================================================================================================
+    /**
+     * Places the objects in head coordinates (sensors, digitizer points, dipoles, the helmet) in MRI coordinates, as
+     * loadTransformation() does with a transform already read, e.g. that of an inverse operator.
+     *
+     * @param[in] headToMri  The head to MRI transform; one from MRI to head is inverted.
+     *
+     * @return Whether it was taken: false for a transform between other frames.
+     *
+     * @since 3.0.0
+     */
+    bool setTransformation(const mne::Transform& headToMri);
+
     /** @param[in] index   Sample of the source estimate to show. @since 3.0.0 */
     void setTimePoint(int index);
 

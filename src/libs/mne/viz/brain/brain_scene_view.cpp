@@ -1770,10 +1770,11 @@ mne::Expected<void> BrainSceneView::loadSourceEstimate(const mne::SourceEstimate
 void BrainSceneView::onSourceEstimateLoaded(int numTimePoints)
 {
     setVisualizationMode("Source Estimate");
+    // The first time point before the callback, so the callback can show another one
+    setTimePoint(0);
     if (m_callbacks.source_estimate_loaded) {
         m_callbacks.source_estimate_loaded(numTimePoints);
     }
-    setTimePoint(0);
 }
 
 //=============================================================================================================
@@ -2334,6 +2335,20 @@ bool BrainSceneView::loadTransformation(const std::filesystem::path& transPath)
 {
     mne::Transform trans;
     if (!BrainDataLoader::loadHeadToMriTransform(transPath, trans)) {
+        return false;
+    }
+    return setTransformation(trans);
+}
+
+//=============================================================================================================
+
+bool BrainSceneView::setTransformation(const mne::Transform& headToMri)
+{
+    mne::Transform trans = headToMri;
+    if (trans.from == FIFFV_COORD_MRI && trans.to == FIFFV_COORD_HEAD) {
+        trans = trans.inverted();
+    }
+    if (trans.from != FIFFV_COORD_HEAD || trans.to != FIFFV_COORD_MRI) {
         return false;
     }
     m_headToMriTrans = trans;
