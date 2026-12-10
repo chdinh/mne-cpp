@@ -203,12 +203,33 @@ of a workspace once for every backend.
 | `viz_qt` | `qt::QtWorkbenchHost`: a `qt::WorkbenchWindow` with the Qt event loop | native (the global menu on macOS) |
 | `viz_sdl` | `sdl::SDLHost` | drawn by the application's shell |
 
-An application writes its window logic once against the interface and adds one small
-source file per backend that makes the host; the build generates the table of the
-backends it was built with, so the logic has no `#ifdef` and a build without Qt or
-without SDL3 simply has one backend fewer. MNE Scan is the first user
-(`mne_scan --backend qt|sdl`, `run_scan_window()` in `src/apps/mne_scan/ui`); MNE
-Inspect and the other applications of the workbench (T18.5) follow the same pattern.
+An application writes its window logic once against the interface; each backend library
+makes its host with `make_workbench_host()` (`qt::`, `sdl::`), and `mne_add_application()`
+(`cmake/MneApplication.cmake`) compiles one registration file per backend built and the
+table `viz::application_backends()`, so the logic has no `#ifdef` and a build without Qt
+or without SDL3 simply has one backend fewer.
+
+### The shared application frame
+
+`viz/app` (namespace `mne::viz`, Qt-free, D49 and D50) is the frame every application runs
+on: MNE Scan now, MNE Analyze, MNE Browse and MNE Anonymize next.
+
+| Class | Role |
+|---|---|
+| `ApplicationWindow` | The interface of an application's window: root client, workspace, menus, `trigger()`, close request, `update()`, `inspect()`, `screenshot()`, `post()`, kinds of frames |
+| `ApplicationDescription`, `WindowArguments`, `ApplicationBackend` | The application's names and usage; the window's command line (`--backend qt\|sdl`, `--size`, `--frames`, `--stats`, `--dark`, `--control`/`--no-control`, a project, the application's own options); the backends built |
+| `run_application_window()`, `FrameStatistics` | The window in a `WorkbenchHost`: menus, detached tiles, close request, `--frames`, the frame times of `--stats` by the kinds the window tells apart |
+| `CommandModel`, `RegistryCommand`, `WindowCommand` | Palette, menus with check marks and the controls of generated panels and argument forms from a `CommandRegistry` |
+| `WindowEndpoint` | `ui.inspect`, `ui.screenshot`, `ui.invoke`, `ui.commands`, `ui.menus`, `ui.tiles` on a `ControlServer` with an instance file |
+| `WorkbenchRoot` | The root client: the shell and, without native menus, the menu bar drawn under the brand |
+| `Application`, `ApplicationFrame` | An application whose every action is a command of its registry: `app.*`, `view.*`, `ui.*`, `edit.undo`/`edit.redo`, the control channel (off by default, `--control`; agents observe until the operator grants acting, a headless instance started with `--grant-agents` may act), `--registry-json` and `--headless --control` |
+| `CommandHistory`, `UndoableChange` | Undo and redo of the undoable commands |
+| `ApplicationSession` | The session document (workspace layout, theme, a section per application) as JSON, with the recent files |
+
+MNE Scan's window implements `ApplicationWindow` and keeps only what is its own: the
+service it starts (`--service`, `--attach`), its views and its workflow.
+`ex_viz_application` is the smallest application on the frame: three commands of its own
+next to the common ones, in Qt, SDL and headless.
 
 ### The parts of a backend and its shaders
 

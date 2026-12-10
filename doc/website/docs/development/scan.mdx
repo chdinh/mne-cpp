@@ -11,14 +11,19 @@ runs as nodes of the engine, and the window is drawn by `mne_viz`. MNE Scan itse
 | Directory | Target | Role |
 |---|---|---|
 | `src/apps/mne_scan/core` | `mne_scan_core` (Qt-free) | `ScanSession`: engine, devices by URI or preset, the loaded setup on its executor, recording, event log and the `CommandRegistry`; `ScanClient` for clients of the service; presets |
-| `src/apps/mne_scan/ui` | `mne_scan_ui` (Qt-free) | `ScanWindow`: workflow, views per modality, palette and panels generated from the service's registry, workspace; `run_scan_window()` (`scan_window_host.h`): the command line of the window and its wiring to a `viz::WorkbenchHost` (menus, detached tiles, close request while recording, `--frames`, `--stats`), once for every backend |
-| `src/apps/mne_scan/app` | `mne_scan` | `--headless`: the acquisition service; otherwise the window in the backend chosen with `--backend qt\|sdl`. One file per backend built (`scan_backend_qt.cpp`, `scan_backend_sdl.cpp`) makes its host; CMake generates the table of the backends (`scan_backends.cpp.in`), the default first |
+| `src/apps/mne_scan/ui` | `mne_scan_ui` (Qt-free) | `ScanWindow`, a `viz::ApplicationWindow` of the shared frame: workflow, views per modality, palette and panels generated from the service's registry by `ScanCommandModel` (on `viz::CommandModel`), workspace, the `ui.*` endpoint (`viz::WindowEndpoint`); `run_scan_window()` (`scan_window_host.h`): MNE Scan's own options (`--service`, `--attach`) and the start of its service, the rest of the command line and the run loop in `viz::run_application_window()` |
+| `src/apps/mne_scan/app` | `mne_scan` | `--headless`: the acquisition service; otherwise the window in the backend chosen with `--backend qt\|sdl`. Built with `mne_add_application()` (`cmake/MneApplication.cmake`), which compiles one registration file per backend built and the table `viz::application_backends()`, the default first; icon, app bundle and install rules come from there too |
 | `resources/mne_scan` | — | `presets.json`, `setups/`, `contributors.json`, images |
 
 The window and the service talk only through the service's command registry, over the control channel (JSON-RPC on
 loopback TCP) with live data in shared memory. Every command therefore exists once, with its parameters as JSON
 Schema, its effects and the states it applies in, and the palette, menus, panels, scripts and the MCP gateway are
 generated from it. The design is described on the [Automation Architecture](automation-architecture.mdx) page.
+
+The application frame of the window - command line, choice of the backend, run loop with detached tiles, close
+request and frame statistics, the commands generated from a registry, the `ui.*` control endpoint and offscreen
+screenshots - is not MNE Scan's: it is the module `viz/app` of `mne_viz` (D49), which MNE Analyze, MNE Browse and MNE
+Anonymize use as well ([Library Architecture](library-architecture.mdx#the-shared-application-frame)).
 
 ## Guides
 
@@ -36,6 +41,7 @@ generated from it. The design is described on the [Automation Architecture](auto
 | `test_engine_scan_nodes` | The processing nodes: parameters, allocation-free processing (also under RealtimeSanitizer) |
 | `test_engine_scan2x_equivalence` | Each node against the output of its 2.x plugin, captured in `test_scan2x_references` |
 | `test_mne_mcp` | The MCP gateway on a running service |
+| `test_viz_application` | The shared application frame of `mne_viz` the window runs on: command line, run loop, `CommandModel`, `WindowEndpoint` |
 
 The QtFreeSDK CI job builds the service without Qt and runs a setup headless with a recording.
 
