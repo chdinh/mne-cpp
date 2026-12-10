@@ -425,6 +425,147 @@
                     {"wait_s": 12}
                 ]
             }
+        },
+        {
+            "id": "mne-browse/welcome",
+            "kind": "mne_browse_window",
+            "size": [1440, 900],
+            "setup": {"actions": [{"wait_s": 1}]}
+        },
+        {
+            "id": "mne-browse/raw",
+            "kind": "mne_browse_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "browse.sample.open"},
+                    {"run": "browse.view", "params": {"start": 40.0, "duration": 10.0}},
+                    {"wait_s": 1}
+                ]
+            }
+        },
+        {
+            "id": "mne-browse/channels",
+            "kind": "mne_browse_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "browse.sample.open"},
+                    {"run": "browse.view", "params": {"start": 40.0, "duration": 10.0}},
+                    {"run": "browse.bads.set", "params": {"channel": "MEG 1332", "bad": true}},
+                    {"chrome": "step.channels"},
+                    {"wait_s": 1}
+                ]
+            }
+        },
+        {
+            "id": "mne-browse/filter",
+            "kind": "mne_browse_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "browse.sample.open"},
+                    {"run": "browse.view", "params": {"start": 40.0, "duration": 10.0}},
+                    {"run": "browse.filter", "params": {"highpass": 1.0, "lowpass": 40.0, "notch": [60.0], "active": true}},
+                    {"chrome": "step.filter"},
+                    {"wait_s": 1}
+                ]
+            }
+        },
+        {
+            "id": "mne-browse/events",
+            "kind": "mne_browse_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "browse.sample.open"},
+                    {"run": "browse.view", "params": {"start": 40.0, "duration": 10.0}},
+                    {"run": "browse.annotations.add", "params": {"onset": 42.0, "duration": 1.0, "description": "BAD_blink"}},
+                    {"chrome": "step.events"},
+                    {"wait_s": 1}
+                ]
+            }
+        },
+        {
+            "id": "mne-browse/ssp",
+            "kind": "mne_browse_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "browse.sample.open"},
+                    {"run": "browse.view", "params": {"start": 40.0, "duration": 10.0}},
+                    {"chrome": "step.ssp"},
+                    {"wait_s": 1}
+                ]
+            }
+        },
+        {
+            "id": "mne-browse/average",
+            "kind": "mne_browse_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "browse.sample.open"},
+                    {"run": "browse.view", "params": {"start": 40.0, "duration": 10.0}},
+                    {"run": "browse.filter", "params": {"highpass": 1.0, "lowpass": 40.0, "notch": [60.0], "active": true}},
+                    {"run": "browse.average", "params": {"conditions": [{"name": "auditory/left", "id": 1}, {"name": "auditory/right", "id": 2}, {"name": "visual/left", "id": 3}, {"name": "visual/right", "id": 4}]}},
+                    {"chrome": "step.average"},
+                    {"wait_s": 1}
+                ]
+            }
+        },
+        {
+            "id": "mne-browse/average-topography",
+            "kind": "mne_browse_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "tile": "averages",
+                "actions": [
+                    {"run": "browse.sample.open"},
+                    {"run": "browse.average", "params": {"conditions": [{"name": "auditory/left", "id": 1}, {"name": "auditory/right", "id": 2}, {"name": "visual/left", "id": 3}, {"name": "visual/right", "id": 4}]}},
+                    {"run": "browse.average.show", "params": {"type": "grad", "layout": "topography"}},
+                    {"wait_s": 1}
+                ]
+            }
+        },
+        {
+            "id": "mne-browse/covariance",
+            "kind": "mne_browse_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "browse.sample.open"},
+                    {"run": "browse.view", "params": {"start": 40.0, "duration": 10.0}},
+                    {"run": "browse.covariance.epochs", "params": {"event_ids": [1, 2, 3, 4], "tmax": 0.0}},
+                    {"chrome": "step.covariance"},
+                    {"wait_s": 1}
+                ]
+            }
+        },
+        {
+            "id": "mne-browse/average-dark",
+            "kind": "mne_browse_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "dark": true,
+                "actions": [
+                    {"run": "browse.sample.open"},
+                    {"run": "browse.view", "params": {"start": 40.0, "duration": 10.0}},
+                    {"run": "browse.filter", "params": {"highpass": 1.0, "lowpass": 40.0, "notch": [60.0], "active": true}},
+                    {"run": "browse.average", "params": {"conditions": [{"name": "auditory/left", "id": 1}, {"name": "auditory/right", "id": 2}, {"name": "visual/left", "id": 3}, {"name": "visual/right", "id": 4}]}},
+                    {"chrome": "step.average"},
+                    {"wait_s": 1}
+                ]
+            }
         }
     ]
 }

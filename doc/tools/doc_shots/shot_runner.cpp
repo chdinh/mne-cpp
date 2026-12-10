@@ -41,6 +41,9 @@
 #ifdef MNE_DOC_SHOTS_HAVE_SCAN
 #include "shot_mne_scan_window.h"
 #endif
+#ifdef MNE_DOC_SHOTS_HAVE_BROWSE
+#include "shot_mne_browse_window.h"
+#endif
 
 #include <QByteArray>
 #include <QDir>
@@ -137,6 +140,11 @@ bool ShotRunner::renderShot(const ShotSpec& spec, const QString& outPath,
 #ifdef MNE_DOC_SHOTS_HAVE_ANALYZE
     if (spec.kind == QLatin1String("mne_analyze_window")) {
         return DOCSHOTS::renderMneAnalyzeWindow(spec, outPath, skipped, err);
+    }
+#endif
+#ifdef MNE_DOC_SHOTS_HAVE_BROWSE
+    if (spec.kind == QLatin1String("mne_browse_window")) {
+        return DOCSHOTS::renderMneBrowseWindow(spec, outPath, skipped, err);
     }
 #endif
 #ifdef MNE_DOC_SHOTS_HAVE_SCAN
