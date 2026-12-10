@@ -22,8 +22,10 @@ mne_check_eeg_locations [options]
 | Option | Description |
 |---|---|
 | `--meas <name>` | Measurement FIFF file |
+| `--json` | Writes the result as JSON to standard output: `{"file", "eeg_channels", "valid", "problems": [{"problem", "channel", "other", "distance_mm"}]}` (exit code 1 when a problem is found); errors as JSON on standard error |
 | `--help` | Print help |
 | `--version` | Print version |
+| `--describe-json` | Describes the tool as JSON (options, arguments, effects, result schema) and exits |
 
 ## Checks Performed
 

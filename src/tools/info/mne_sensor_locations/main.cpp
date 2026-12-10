@@ -59,9 +59,9 @@ int main(int argc, char* argv[])
                              "channel_name x y z (one per line) for MEG and EEG channels.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"meas"}, "Measurement FIFF file.", "file", {}});
-    parser.add_option({{"out"}, "Output text file.", "file", {}});
-    parser.add_option({{"frame"}, "Coordinate frame: \"head\" (default) or \"device\".", "frame", "head"});
+    parser.add_option({{"meas"}, "Measurement FIFF file.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"out"}, "Output text file.", "file", {}, CommandLineValueInfo::output_file(true)});
+    parser.add_option({{"frame"}, "Coordinate frame: \"head\" (default) or \"device\".", "frame", "head", CommandLineValueInfo::one_of({"head", "device"})});
     parser.process(argc, argv, "mne_sensor_locations", PROGRAM_VERSION);
 
     const std::string measFile = parser.value("meas");

@@ -68,12 +68,31 @@ int main(int argc, char* argv[])
     CommandLineParser parser("List SSP projectors from a FIFF file.\n\nReads measurement info and prints projector details.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"meas"}, "Measurement FIFF file.", "name", {}});
+    parser.add_option({{"meas"}, "Measurement FIFF file.", "name", {}, CommandLineValueInfo::input_file(true)});
+    const JSONObject projector{{"type", "object"},
+                               {"properties",
+                                JSONObject{{"index", JSONObject{{"type", "integer"}, {"description", "1-based position in the file."}}},
+                                           {"kind", JSONObject{{"type", "integer"}}},
+                                           {"kind_name", JSONObject{{"type", "string"}}},
+                                           {"vectors", JSONObject{{"type", "integer"}, {"description", "Number of projection vectors."}}},
+                                           {"channels", JSONObject{{"type", "integer"}, {"description", "Number of channels a vector spans."}}},
+                                           {"active", JSONObject{{"type", "boolean"}}},
+                                           {"description", JSONObject{{"type", "string"}}}}}};
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"file", JSONObject{{"type", "string"}}},
+                                                  {"channels", JSONObject{{"type", "integer"}}},
+                                                  {"projectors", JSONObject{{"type", "array"}, {"items", projector}}}}},
+                                      {"required", JSONArray{"file", "channels", "projectors"}}});
+    parser.set_effects({"observe"});
     parser.process(argc, argv, "mne_list_proj", PROGRAM_VERSION);
 
     const std::string measName = parser.value("meas");
 
     if (measName.empty()) {
+        if (parser.json_output()) {
+            return parser.fail("usage", "The --meas option is required.", "mne_list_proj --help lists the options.");
+        }
         Log::critical("The --meas option is required.");
         std::print("{}", parser.help_text("mne_list_proj"));
         return 1;
@@ -82,19 +101,29 @@ int main(int argc, char* argv[])
     // Read measurement info
     auto rawRead = read_raw_fif(path_from_utf8(measName));
     if (!rawRead) {
-        Log::critical("Cannot read {}: {}", measName, rawRead.error().what());
-        return 1;
+        return parser.fail(rawRead.error());
     }
     Raw& raw = *rawRead;
 
     if (raw.info.chs.empty()) {
-        Log::critical("No channel information found in {}", measName);
-        return 1;
+        return parser.fail("not_found", std::format("No channel information found in {}", measName));
     }
 
     Log::info("Opened {} : {} channels", measName, raw.info.nchan);
 
     const std::vector<Projection>& projs = raw.info.projs;
+    JSONArray listed;
+    for (int k = 0; k < std::ssize(projs); ++k) {
+        const Projection& proj = projs[k];
+        listed.append(JSONObject{{"index", k + 1},
+                                 {"kind", proj.kind},
+                                 {"kind_name", projKindName(proj.kind)},
+                                 {"vectors", proj.data.empty() ? 0 : proj.data.nrow},
+                                 {"channels", proj.data.empty() ? 0 : proj.data.ncol},
+                                 {"active", proj.active},
+                                 {"description", proj.desc}});
+    }
+    parser.print_result(JSONObject{{"file", measName}, {"channels", raw.info.nchan}, {"projectors", listed}});
 
     if (projs.empty()) {
         Log::info("No SSP projectors found.");

@@ -32,6 +32,7 @@
 //=============================================================================================================
 
 #include <cmath>
+#include <format>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -104,7 +105,7 @@ static double sumSolids(const Vector3f& from, const BEMSurface& surf)
 
 //=============================================================================================================
 
-static bool isCompleteSurface(const BEMSurface& surf)
+static bool isCompleteSurface(const BEMSurface& surf, JSONObject& report)
 {
     Vector3f cm = Vector3f::Zero();
     for (int k = 0; k < surf.np; ++k)
@@ -114,6 +115,9 @@ static bool isCompleteSurface(const BEMSurface& surf)
     Log::info("{} CM is {:6.2f} {:6.2f} {:6.2f} mm", nameOf(surf.id), 1000.0f * cm(0), 1000.0f * cm(1), 1000.0f * cm(2));
 
     double totAngle = sumSolids(cm, surf) / (4.0 * std::numbers::pi);
+    report.insert("center_mm", JSONArray{1000.0 * cm(0), 1000.0 * cm(1), 1000.0 * cm(2)});
+    report.insert("solid_angle", totAngle);
+    report.insert("complete", fabs(totAngle - 1.0) <= 1e-5);
     if (fabs(totAngle - 1.0) > 1e-5) {
         Log::info("Surface {} is NOT complete (solid angle = {:g} * 4*PI instead of 1.0)", nameOf(surf.id), totAngle);
         return false;
@@ -124,7 +128,7 @@ static bool isCompleteSurface(const BEMSurface& surf)
 
 //=============================================================================================================
 
-static bool checkNesting(const std::vector<BEMSurface>& surfs)
+static bool checkNesting(const std::vector<BEMSurface>& surfs, JSONArray& report)
 {
     for (std::size_t j = 0; j + 1 < surfs.size(); ++j) {
         const std::string inner = nameOf(surfs[j + 1].id);
@@ -133,7 +137,9 @@ static bool checkNesting(const std::vector<BEMSurface>& surfs)
         // Test first vertex of inner surface against outer
         Vector3f pt = surfs[j + 1].rr.row(0);
         double totAngle = sumSolids(pt, surfs[j]) / (4.0 * std::numbers::pi);
-        if (fabs(totAngle - 1.0) > 1e-5) {
+        const bool inside = fabs(totAngle - 1.0) <= 1e-5;
+        report.append(JSONObject{{"inner", surfs[j + 1].id}, {"outer", surfs[j].id}, {"inside", inside}});
+        if (!inside) {
             Log::info("Checking that {} is inside {}... [FAILED]", inner, outer);
             return false;
         }
@@ -144,7 +150,7 @@ static bool checkNesting(const std::vector<BEMSurface>& surfs)
 
 //=============================================================================================================
 
-static void reportTriangleAreas(const BEMSurface& surf, const std::string& name)
+static void reportTriangleAreas(const BEMSurface& surf, const std::string& name, JSONObject& report)
 {
     double minArea = 1e30, maxArea = 0.0, totalArea = 0.0;
     for (int k = 0; k < surf.ntri; ++k) {
@@ -159,6 +165,9 @@ static void reportTriangleAreas(const BEMSurface& surf, const std::string& name)
         totalArea += area;
     }
     Log::info("{}: {} triangles, area {:7.1f} ... {:7.1f} mm^2 (total {:10.1f} mm^2)", name, surf.ntri, 1e6 * minArea, 1e6 * maxArea, 1e6 * totalArea);
+    report.insert("area_min_mm2", 1e6 * minArea);
+    report.insert("area_max_mm2", 1e6 * maxArea);
+    report.insert("area_total_mm2", 1e6 * totalArea);
 }
 
 //=============================================================================================================
@@ -186,10 +195,32 @@ int main(int argc, char* argv[])
     parser.add_help_option();
     parser.add_version_option();
 
-    parser.add_option({{"bem"}, "BEM FIFF file to check.", "file", ""});
-    parser.add_option({{"surf"}, "FreeSurfer surface file to check (standalone).", "file", ""});
-    parser.add_option({{"id"}, "Surface ID for --surf: 4=head, 3=skull, 1=brain.", "id", "1"});
+    parser.add_option({{"bem"}, "BEM FIFF file to check.", "file", "", CommandLineValueInfo::input_file()});
+    parser.add_option({{"surf"}, "FreeSurfer surface file to check (standalone).", "file", "", CommandLineValueInfo::input_file()});
+    parser.add_option({{"id"}, "Surface ID for --surf: 4=head, 3=skull, 1=brain.", "id", "1", CommandLineValueInfo::integer(1, 4)});
     parser.add_option({{"thickness"}, "Also check inter-surface distances.", "", ""});
+    const JSONObject surfaceSchema{{"type", "object"},
+                                   {"properties",
+                                    JSONObject{{"id", JSONObject{{"type", "integer"}, {"description", "BEM surface id: 4 head, 3 outer skull, 1 inner skull."}}},
+                                               {"name", JSONObject{{"type", "string"}}},
+                                               {"vertices", JSONObject{{"type", "integer"}}},
+                                               {"triangles", JSONObject{{"type", "integer"}}},
+                                               {"complete", JSONObject{{"type", "boolean"}, {"description", "Whether the solid angle seen from its centre is 4 pi."}}},
+                                               {"solid_angle", JSONObject{{"type", "number"}, {"description", "Solid angle from its centre in units of 4 pi."}}},
+                                               {"center_mm", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"x-unit", "mm"}}},
+                                               {"area_min_mm2", JSONObject{{"type", "number"}, {"x-unit", "mm^2"}}},
+                                               {"area_max_mm2", JSONObject{{"type", "number"}, {"x-unit", "mm^2"}}},
+                                               {"area_total_mm2", JSONObject{{"type", "number"}, {"x-unit", "mm^2"}}}}}};
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"description", "The checks; the tool exits with 1 when one fails."},
+                                      {"properties",
+                                       JSONObject{{"file", JSONObject{{"type", "string"}}},
+                                                  {"surfaces", JSONObject{{"type", "array"}, {"items", surfaceSchema}}},
+                                                  {"nesting", JSONObject{{"type", "array"}, {"description", "{\"inner\", \"outer\", \"inside\"} per pair of surfaces."}}},
+                                                  {"distances", JSONObject{{"type", "array"}, {"description", "{\"outer\", \"inner\", \"min_mm\"} with --thickness."}}},
+                                                  {"passed", JSONObject{{"type", "boolean"}}}}},
+                                      {"required", JSONArray{"file", "surfaces", "passed"}}});
+    parser.set_effects({"observe"});
 
     parser.process(argc, argv, "mne_check_surface", PROGRAM_VERSION);
 
@@ -199,8 +230,7 @@ int main(int argc, char* argv[])
     const bool doThickness = parser.is_set("thickness");
 
     if (bemFile.empty() && surfFile.empty()) {
-        Log::critical("Either --bem or --surf is required.");
-        return 1;
+        return parser.fail("usage", "Either --bem or --surf is required.");
     }
 
     std::vector<BEMSurface> surfs;
@@ -209,8 +239,7 @@ int main(int argc, char* argv[])
         // Read BEM from FIFF
         auto bemRead = BEMSurfaceSet::read(path_from_utf8(bemFile));
         if (!bemRead || bemRead->size() == 0) {
-            Log::critical("Cannot read BEM from: {}", bemFile);
-            return 1;
+            return parser.fail(bemRead ? "not_found" : "format", std::format("Cannot read BEM from: {}", bemFile));
         }
         const BEMSurfaceSet& bem = *bemRead;
         Log::info("Read {} surfaces from {}\n", bem.size(), bemFile);
@@ -220,8 +249,7 @@ int main(int argc, char* argv[])
         // Read single FreeSurfer surface
         FreeSurferSurface surface;
         if (!FreeSurferSurface::read(path_from_utf8(surfFile), surface)) {
-            Log::critical("Cannot read surface: {}", surfFile);
-            return 1;
+            return parser.fail("format", std::format("Cannot read surface: {}", surfFile));
         }
         BEMSurface bemSurf;
         bemSurf.id = surfId;
@@ -237,18 +265,23 @@ int main(int argc, char* argv[])
 
     // Check completeness
     bool allOk = true;
+    JSONArray surfaces;
     for (std::size_t k = 0; k < surfs.size(); ++k) {
-        if (!isCompleteSurface(surfs[k]))
+        JSONObject report{{"id", surfs[k].id}, {"name", std::string(trimmed(nameOf(surfs[k].id)))}, {"vertices", surfs[k].np}, {"triangles", surfs[k].ntri}};
+        if (!isCompleteSurface(surfs[k], report))
             allOk = false;
-        reportTriangleAreas(surfs[k], nameOf(surfs[k].id));
+        reportTriangleAreas(surfs[k], nameOf(surfs[k].id), report);
+        surfaces.append(report);
     }
     Log::info("{}", "");
 
     // Check nesting if multiple surfaces
+    JSONArray nesting;
     if (surfs.size() > 1) {
-        if (!checkNesting(surfs))
+        if (!checkNesting(surfs, nesting))
             allOk = false;
     }
+    JSONArray distances;
 
     // Check inter-surface distances
     if (doThickness && surfs.size() > 1) {
@@ -256,9 +289,15 @@ int main(int argc, char* argv[])
         for (std::size_t k = 0; k + 1 < surfs.size(); ++k) {
             float dist = minSurfaceDist(surfs[k], surfs[k + 1]);
             Log::info("Minimum distance between {} and {}: {:6.1f} mm", nameOf(surfs[k].id), nameOf(surfs[k + 1].id), 1000.0f * dist);
+            distances.append(JSONObject{{"outer", surfs[k].id}, {"inner", surfs[k + 1].id}, {"min_mm", 1000.0 * dist}});
         }
     }
 
+    parser.print_result(JSONObject{{"file", bemFile.empty() ? surfFile : bemFile},
+                                   {"surfaces", surfaces},
+                                   {"nesting", nesting},
+                                   {"distances", distances},
+                                   {"passed", allOk}});
     if (allOk)
         Log::info("\nAll surface checks passed.");
     else

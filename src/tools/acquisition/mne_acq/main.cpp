@@ -387,6 +387,8 @@ int main(int argc, char* argv[])
                        "-1"});
     parser.add_option({{"window"}, "Visible time window of view in seconds (default 10).", "s", "10"});
     parser.add_option({{"screenshot"}, "PNG of the view window when it closes (view).", "file", ""});
+    // It acquires from devices and records: acquisition goes through MNE Scan, observe-only for agents (D23)
+    parser.set_effects({"acquire", "record", "write_file"});
     parser.process(argc, argv, "mne_acq", MNE_CPP_VERSION);
 
     const std::vector<std::string>& args = parser.positional_arguments();

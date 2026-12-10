@@ -554,6 +554,21 @@ static void printUsage(std::FILE* out)
                "  --version   Show version\n");
 }
 
+/** @return The command line as --describe-json describes it. */
+static CommandLineParser described_command_line()
+{
+    CommandLineParser parser("Converts between MNA/MNX projects and BIDS directories: extract a project's files into a BIDS tree, pack a "
+                             "BIDS tree into a project, or convert between MNA (JSON) and MNX (CBOR).");
+    parser.add_help_option();
+    parser.add_version_option();
+    parser.add_option({{"embed"}, "(pack) Embed file data into the output (default for .mnx).", {}, {}});
+    parser.add_option({{"no-embed"}, "(pack) Store file references only (default for .mna).", {}, {}});
+    parser.add_positional_argument("command", "extract, pack or convert.", CommandLineValueInfo{.type = CommandLineType::String, .choices = {"extract", "pack", "convert"}, .required = true});
+    parser.add_positional_argument("input", "The project (extract, convert) or the BIDS directory (pack).", CommandLineValueInfo::input_file(true));
+    parser.add_positional_argument("output", "The BIDS directory (extract) or the project (pack, convert).", CommandLineValueInfo::output_file(true));
+    return parser;
+}
+
 int main(int argc, char* argv[])
 {
     StringList args(argv + std::min(argc, 1), argv + argc); // without the program name
@@ -561,6 +576,11 @@ int main(int argc, char* argv[])
     const auto contains = [&args](std::string_view arg) {
         return std::ranges::find(args, arg) != args.end();
     };
+
+    if (contains("--describe-json")) {
+        std::println("{}", JSONDocument(described_command_line().describe_json("mne_mna_bids_converter", MNE_CPP_VERSION)).to_json());
+        return 0;
+    }
 
     // Check for help/version flags
     if (args.empty() || contains("-h") || contains("--help")) {
@@ -573,12 +593,16 @@ int main(int argc, char* argv[])
         return 0;
     }
 
-    const std::string cmd = args.front();
-    args.erase(args.begin());
-
-    // Parse optional flags
+    // The flags may stand anywhere, also before the command
     bool forceEmbed = std::erase(args, "--embed") > 0;
     bool forceNoEmbed = std::erase(args, "--no-embed") > 0;
+    if (args.empty()) {
+        printUsage(stderr);
+        return 1;
+    }
+
+    const std::string cmd = args.front();
+    args.erase(args.begin());
 
     if (cmd == "extract") {
         if (args.size() < 2) {

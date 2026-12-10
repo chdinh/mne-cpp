@@ -27,6 +27,8 @@
 //=============================================================================================================
 
 #include <cstdio>
+#include <format>
+#include <optional>
 
 
 //=============================================================================================================
@@ -51,9 +53,19 @@ using namespace SHOWFIFF;
 int main(int argc, char* argv[])
 {
     MNEShowFiffSettings settings(&argc, argv);
-    if (settings.inname.empty()) {
-        mne::Log::critical("No input file: specify --in.");
+    if (!settings.valid) {
         return 1;
+    }
+    if (settings.inname.empty()) {
+        return settings.parser.fail("usage", "No input file: specify --in.");
+    }
+    if (settings.parser.json_output()) {
+        const std::optional<mne::JSONObject> contents = MNEFiffContents::contents_json(settings);
+        if (!contents) {
+            return settings.parser.fail("format", std::format("Cannot read {}", settings.inname));
+        }
+        settings.parser.print_result(*contents);
+        return 0;
     }
     if (!MNEFiffContents::show_fiff_contents(stdout, settings)) {
         mne::Log::critical("Cannot read {}", settings.inname);

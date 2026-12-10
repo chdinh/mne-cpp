@@ -28,12 +28,14 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <format>
 #include <limits>
+#include <optional>
 #include <print>
 #include <string>
 #include <vector>
@@ -456,4 +458,147 @@ bool MNEFiffContents::show_fiff_contents(std::FILE* out, const std::string& name
     stream.close();
 
     return true;
+}
+
+
+//=============================================================================================================
+
+namespace
+{
+
+/** @brief Consecutive tags of one kind, for the JSON contents. */
+struct TagRun
+{
+    int kind = 0;
+    int type = 0;
+    std::int64_t count = 0;
+    std::int64_t bytes = 0;
+    std::optional<JSONValue> value;
+};
+
+/** @brief A block with its tags and blocks, for the JSON contents. */
+struct BlockNode
+{
+    int block = -1;
+    std::vector<TagRun> tags;
+    std::vector<BlockNode> blocks;
+};
+
+JSONArray tags_json(const std::vector<TagRun>& runs)
+{
+    JSONArray list;
+    for (const TagRun& run : runs) {
+        JSONObject entry{{"kind", run.kind}, {"name", explained(FIFFExplain::tag(run.kind))}, {"type", run.type}, {"count", run.count}, {"bytes", run.bytes}};
+        if (run.value) {
+            entry.insert("value", *run.value);
+        }
+        list.append(entry);
+    }
+    return list;
+}
+
+JSONObject block_json(const BlockNode& node)
+{
+    JSONArray blocks;
+    for (const BlockNode& child : node.blocks) {
+        blocks.append(block_json(child));
+    }
+    return JSONObject{{"block", node.block}, {"name", explained(FIFFExplain::block(node.block))}, {"tags", tags_json(node.tags)}, {"blocks", blocks}};
+}
+
+/** @return The value of a single number or text, or nullopt for anything else. */
+std::optional<JSONValue> scalar_value(FIFFStream& stream, const FIFFDirEntry& entry, bool long_strings)
+{
+    if (FIFFTag::fiff_type_fundamental(entry.type) == FIFFTS_FS_MATRIX) {
+        return std::nullopt;
+    }
+    const std::optional<FIFFTag> tag = stream.read_tag(entry.pos);
+    if (!tag) {
+        return std::nullopt;
+    }
+    switch (entry.type) {
+        case FIFFT_INT:
+            if (tag->size() == sizeof(fiff_int_t)) {
+                if (entry.kind == FIFF_MEAS_DATE) {
+                    return JSONValue(textDate(static_cast<std::time_t>(*tag->to_int())));
+                }
+                return JSONValue(*tag->to_int());
+            }
+            break;
+        case FIFFT_FLOAT:
+            if (tag->size() == sizeof(fiff_float_t)) {
+                return JSONValue(static_cast<double>(*tag->to_float()));
+            }
+            break;
+        case FIFFT_DOUBLE:
+            if (tag->size() == sizeof(fiff_double_t)) {
+                return JSONValue(*tag->to_double());
+            }
+            break;
+        case FIFFT_STRING:
+            return JSONValue(long_strings ? tag->to_string() : shortened(tag->to_string(), LONG_LINE));
+        default:
+            break;
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+//=============================================================================================================
+
+std::optional<JSONObject> MNEFiffContents::contents_json(const MNEShowFiffSettings& settings)
+{
+    FIFFStream stream(mne::path_from_utf8(settings.inname));
+    if (!stream.open()) {
+        return std::nullopt;
+    }
+    std::vector<BlockNode> stack(1);
+    for (const FIFFDirEntry& entry : stream.dir()) {
+        if (entry.pos < 0) {
+            continue;
+        }
+        if (entry.kind == FIFF_BLOCK_START) {
+            BlockNode node;
+            if (const std::optional<FIFFTag> tag = stream.read_tag(entry.pos); tag && tag->to_int() != nullptr) {
+                node.block = *tag->to_int();
+            }
+            stack.push_back(std::move(node));
+            continue;
+        }
+        if (entry.kind == FIFF_BLOCK_END) {
+            if (stack.size() > 1) {
+                BlockNode done = std::move(stack.back());
+                stack.pop_back();
+                stack.back().blocks.push_back(std::move(done));
+            }
+            continue;
+        }
+        if (settings.blocks_only || (!settings.tags.empty() && std::ranges::find(settings.tags, entry.kind) == settings.tags.end())) {
+            continue;
+        }
+        std::vector<TagRun>& runs = stack.back().tags;
+        if (!settings.verbose && !runs.empty() && runs.back().kind == entry.kind) {
+            ++runs.back().count;
+            runs.back().bytes += entry.size;
+            continue;
+        }
+        runs.push_back(TagRun{entry.kind, entry.type, 1, entry.size, settings.verbose ? scalar_value(stream, entry, settings.long_strings) : std::nullopt});
+    }
+    // A file cut short leaves blocks open: they belong to their parents as they are
+    while (stack.size() > 1) {
+        BlockNode done = std::move(stack.back());
+        stack.pop_back();
+        stack.back().blocks.push_back(std::move(done));
+    }
+    const auto entries = static_cast<std::int64_t>(stream.dir().size());
+    stream.close();
+    JSONArray blocks;
+    for (const BlockNode& child : stack.front().blocks) {
+        blocks.append(block_json(child));
+    }
+    return JSONObject{{"file", settings.inname},
+                      {"entries", entries},
+                      {"tags", tags_json(stack.front().tags)},
+                      {"blocks", blocks}};
 }

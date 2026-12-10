@@ -25,8 +25,10 @@ mne_compare_fif_files [options]
 | `--file1 <file>` | First FIFF file |
 | `--file2 <file>` | Second FIFF file |
 | `--verbose` | Show matching tags too |
+| `--json` | Writes the result as JSON to standard output: `{"file1", "file2", "entries1", "entries2", "matching", "different", "extra", "identical", "differences"}` (exit code 1 when the files differ); errors as JSON on standard error |
 | `--help` | Print help |
 | `--version` | Print version |
+| `--describe-json` | Describes the tool as JSON (options, arguments, effects, result schema) and exits |
 
 ## Description
 

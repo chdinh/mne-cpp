@@ -25,6 +25,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <optional>
 
 
@@ -67,8 +68,10 @@ MNEShowFiffSettings::MNEShowFiffSettings(int* argc, char** argv)
 , long_strings(false)
 , blocks_only(false)
 {
-    if (!check_args(argc, argv))
+    if (!check_args(*argc, argv)) {
+        valid = false;
         return;
+    }
 
     mne::Log::info("{} version {} compiled at {}", argv[0], PROGRAM_VERSION, mne::build_date_time());
 
@@ -95,112 +98,63 @@ void MNEShowFiffSettings::checkIntegrity()
 
 //=============================================================================================================
 
-void MNEShowFiffSettings::usage(char* name)
+bool MNEShowFiffSettings::check_args(int argc, char** argv)
 {
-    mne::Log::info("usage: {} [options]", name);
-    mne::Log::info("List contents of a fif file to stdout");
-    mne::Log::info("\t--in name         The input file.");
-    mne::Log::info("\t--fif name        Synonym for the above.");
-    mne::Log::info("\t--blocks          Only list the blocks (the tree structure)");
-    mne::Log::info("\t--verbose         Verbose output.");
-    mne::Log::info("\t--indent no       Number of spaces to use in indentation (default {} in terse and 0 in verbose output)", indent);
-    mne::Log::info("\t--tag no          Provide information about these tags (can have multiple of these).");
-    mne::Log::info("\t--long            Print long strings in full?");
-    mne::Log::info("\t--help            print this info.");
-    mne::Log::info("\t--version         print version info.\n");
-}
+    parser = mne::CommandLineParser("List the contents of a FIFF file: its blocks and tags, named after the FIFF dictionary.");
+    parser.add_help_option();
+    parser.add_version_option();
+    parser.add_option({{"in", "fif"}, "The input file.", "name", {}, mne::CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"blocks"}, "Only list the blocks (the tree structure).", {}, {}});
+    parser.add_option({{"verbose"}, "Verbose output: every tag with its value.", {}, {}});
+    parser.add_option({{"indent"}, "Number of spaces to use in indentation (default 3 in terse and 0 in verbose output).", "no", {}, mne::CommandLineValueInfo::integer(0)});
+    parser.add_option({{"tag"}, "Provide information about these tags (can have multiple of these).", "no", {}, mne::CommandLineValueInfo{.type = mne::CommandLineType::Integer, .repeatable = true}});
+    parser.add_option({{"long"}, "Print long strings in full.", {}, {}});
+    const mne::JSONObject tagRun{{"type", "object"},
+                                 {"properties",
+                                  mne::JSONObject{{"kind", mne::JSONObject{{"type", "integer"}}},
+                                                  {"name", mne::JSONObject{{"type", "string"}}},
+                                                  {"type", mne::JSONObject{{"type", "integer"}, {"description", "FIFF data type of the first tag."}}},
+                                                  {"count", mne::JSONObject{{"type", "integer"}, {"description", "Consecutive tags of this kind."}}},
+                                                  {"bytes", mne::JSONObject{{"type", "integer"}}},
+                                                  {"value", mne::JSONObject{{"anyOf", mne::JSONArray{mne::JSONObject{{"type", "number"}}, mne::JSONObject{{"type", "string"}}}}, {"description", "The value of a single number or text (with --verbose)."}}}}}};
+    parser.add_json_option(mne::JSONObject{{"type", "object"},
+                                           {"description", "The block tree: each block with its tags (runs of one kind merged) and its blocks."},
+                                           {"properties",
+                                            mne::JSONObject{{"file", mne::JSONObject{{"type", "string"}}},
+                                                            {"entries", mne::JSONObject{{"type", "integer"}, {"description", "Entries of the tag directory."}}},
+                                                            {"tags", mne::JSONObject{{"type", "array"}, {"items", tagRun}}},
+                                                            {"blocks", mne::JSONObject{{"type", "array"}, {"items", mne::JSONObject{{"type", "object"}, {"description", "{\"block\", \"name\", \"tags\", \"blocks\"}"}}}}}}},
+                                           {"required", mne::JSONArray{"file", "entries", "tags", "blocks"}}});
+    parser.set_effects({"observe"});
+    parser.process(argc, argv, "mne_show_fiff", PROGRAM_VERSION);
 
-
-//=============================================================================================================
-
-bool MNEShowFiffSettings::check_unrecognized_args(int argc, char** argv)
-{
-    if (argc > 1) {
-        mne::StringList unrecognized;
-        for (int k = 1; k < argc; k++)
-            unrecognized.emplace_back(argv[k]);
-        mne::Log::critical("Unrecognized arguments : {}", mne::join(unrecognized, " "));
-        mne::Log::critical("Check the command line.");
+    if (!parser.positional_arguments().empty()) {
+        parser.fail("usage", std::format("Unrecognized arguments : {}", mne::join(parser.positional_arguments(), " ")), "Check the command line.");
         return false;
     }
-    return true;
-}
-
-
-//=============================================================================================================
-
-bool MNEShowFiffSettings::check_args(int* argc, char** argv)
-{
-    int k;
-    int p;
-    int found, val;
-
-    for (k = 0; k < *argc; k++) {
-        found = 0;
-        if (strcmp(argv[k], "--version") == 0) {
-            mne::Log::info("{} version {} compiled at {}", argv[0], PROGRAM_VERSION, mne::build_date_time());
-            exit(0);
-        } else if (strcmp(argv[k], "--help") == 0) {
-            usage(argv[0]);
-            exit(0);
-        } else if (strcmp(argv[k], "--in") == 0) {
-            found = 2;
-            if (k == *argc - 1) {
-                mne::Log::critical("--in: argument required.");
-                return false;
-            }
-            inname = argv[k + 1];
-        } else if (strcmp(argv[k], "--fif") == 0) {
-            found = 2;
-            if (k == *argc - 1) {
-                mne::Log::critical("--fif: argument required.");
-                return false;
-            }
-            inname = argv[k + 1];
-        } else if (strcmp(argv[k], "--tag") == 0) {
-            found = 2;
-            if (k == *argc - 1) {
-                mne::Log::critical("--tag: argument required.");
-                return false;
-            }
-            const std::optional<int> parsed = mne::to_int(argv[k + 1]);
-            if (!parsed) {
-                mne::Log::critical("Incomprehensible tag number : {}", argv[k + 1]);
-                return false;
-            }
-            val = *parsed;
-            tags.push_back(val);
-        } else if (strcmp(argv[k], "--indent") == 0) {
-            found = 2;
-            if (k == *argc - 1) {
-                mne::Log::critical("--indent: argument required.");
-                return false;
-            }
-            const std::optional<int> parsed = mne::to_int(argv[k + 1]);
-            if (!parsed) {
-                mne::Log::critical("Incomprehensible number : {}", argv[k + 1]);
-                return false;
-            }
-            val = *parsed;
-            if (val >= 0)
-                indent = val;
-        } else if (strcmp(argv[k], "--verbose") == 0) {
-            found = 1;
-            verbose = true;
-        } else if (strcmp(argv[k], "--long") == 0) {
-            found = 1;
-            long_strings = true;
-        } else if (strcmp(argv[k], "--blocks") == 0) {
-            found = 1;
-            blocks_only = true;
-            verbose = false;
-        }
-        if (found) {
-            for (p = k; p < *argc - found; p++)
-                argv[p] = argv[p + found];
-            *argc = *argc - found;
-            k = k - found;
-        }
+    inname = parser.value("in");
+    verbose = parser.is_set("verbose");
+    long_strings = parser.is_set("long");
+    if (parser.is_set("blocks")) {
+        blocks_only = true;
+        verbose = false;
     }
-    return check_unrecognized_args(*argc, argv);
+    if (parser.is_set("indent")) {
+        const std::optional<int> parsed = mne::to_int(parser.value("indent"));
+        if (!parsed) {
+            parser.fail("usage", std::format("Incomprehensible number : {}", parser.value("indent")));
+            return false;
+        }
+        if (*parsed >= 0)
+            indent = *parsed;
+    }
+    for (const std::string& value : parser.values("tag")) {
+        const std::optional<int> parsed = mne::to_int(value);
+        if (!parsed) {
+            parser.fail("usage", std::format("Incomprehensible tag number : {}", value));
+            return false;
+        }
+        tags.push_back(*parsed);
+    }
+    return true;
 }

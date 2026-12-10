@@ -22,8 +22,10 @@ mne_evoked_data_summary [options]
 | Option | Description |
 |---|---|
 | `--meas <file>` | Evoked FIFF file |
+| `--json` | Writes the result as JSON to standard output: `{"file", "sets": [{"index", "comment", "aspect", "nave", "tmin", "tmax", "samples", "sfreq", "channels", "channel_types"}]}`; errors as JSON on standard error |
 | `--help` | Print help |
 | `--version` | Print version |
+| `--describe-json` | Describes the tool as JSON (options, arguments, effects, result schema) and exits |
 
 ## Example
 

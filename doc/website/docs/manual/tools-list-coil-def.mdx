@@ -22,8 +22,10 @@ mne_list_coil_def [options]
 | Option | Description |
 |---|---|
 | `--coildef <name>` | Custom coil definition file (optional; uses default `coil_def.dat` if omitted) |
+| `--json` | Writes the result as JSON to standard output: `{"file", "coils": [{"type", "class", "accuracy", "points", "size", "base", "description"}]}`; errors as JSON on standard error |
 | `--help` | Print help |
 | `--version` | Print version |
+| `--describe-json` | Describes the tool as JSON (options, arguments, effects, result schema) and exits |
 
 ## Example
 

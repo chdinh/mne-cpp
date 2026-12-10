@@ -22,8 +22,10 @@ mne_list_proj [options]
 | Option | Description |
 |---|---|
 | `--meas <name>` | Measurement FIFF file |
+| `--json` | Writes the result as JSON to standard output: `{"file", "channels", "projectors": [{"index", "kind", "kind_name", "vectors", "channels", "active", "description"}]}`; errors as JSON on standard error |
 | `--help` | Print help |
 | `--version` | Print version |
+| `--describe-json` | Describes the tool as JSON (options, arguments, effects, result schema) and exits |
 
 ## Example
 

@@ -81,7 +81,20 @@ int main(int argc, char* argv[])
     CommandLineParser parser("List all available coil definitions.\n\nReads a coil definition file and prints a table of coil types.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"coildef"}, "Custom coil definition file (optional).", "name", {}});
+    parser.add_option({{"coildef"}, "Custom coil definition file (optional).", "name", {}, CommandLineValueInfo::input_file()});
+    const JSONObject coilSchema{{"type", "object"},
+                                {"properties",
+                                 JSONObject{{"type", JSONObject{{"type", "integer"}, {"description", "Coil type id."}}},
+                                            {"class", JSONObject{{"type", "string"}, {"enum", JSONArray{"MAG", "AXIAL_GRAD", "PLANAR_GRAD", "AXIAL_GRAD2", "EEG", "UNKNOWN"}}}},
+                                            {"accuracy", JSONObject{{"type", "string"}, {"enum", JSONArray{"point", "normal", "accurate", "unknown"}}}},
+                                            {"points", JSONObject{{"type", "integer"}, {"description", "Integration points."}}},
+                                            {"size", JSONObject{{"type", "number"}, {"x-unit", "m"}}},
+                                            {"base", JSONObject{{"type", "number"}, {"x-unit", "m"}, {"description", "Baseline of a gradiometer."}}},
+                                            {"description", JSONObject{{"type", "string"}}}}}};
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties", JSONObject{{"file", JSONObject{{"type", "string"}}}, {"coils", JSONObject{{"type", "array"}, {"items", coilSchema}}}}},
+                                      {"required", JSONArray{"file", "coils"}}});
+    parser.set_effects({"observe"});
     parser.process(argc, argv, "mne_list_coil_def", PROGRAM_VERSION);
 
     std::string coildefName = parser.value("coildef");
@@ -103,8 +116,7 @@ int main(int argc, char* argv[])
         }
 
         if (coildefName.empty()) {
-            Log::critical("No coil definition file found. Use --coildef to specify one.");
-            return 1;
+            return parser.fail("not_found", "No coil definition file found.", "Use --coildef to specify one.");
         }
     }
 
@@ -112,8 +124,7 @@ int main(int argc, char* argv[])
 
     std::unique_ptr<SensorCoilSet> coilSet = SensorCoilSet::read_coil_defs(path_from_utf8(coildefName));
     if (!coilSet) {
-        Log::critical("Cannot read coil definitions from: {}", coildefName);
-        return 1;
+        return parser.fail("format", std::format("Cannot read coil definitions from: {}", coildefName));
     }
 
     int ncoils = coilSet->ncoil();
@@ -123,10 +134,19 @@ int main(int argc, char* argv[])
     Log::info("{:<8} {:<14} {:<10} {:<6} {:<10} {}", "Type", "Class", "Accuracy", "NP", "Size(m)", "Description");
     Log::info("{:<8} {:<14} {:<10} {:<6} {:<10} {}", "--------", "--------------", "----------", "------", "----------", "--------------------");
 
+    JSONArray coils;
     for (int k = 0; k < ncoils; ++k) {
         const SensorCoil& coil = *(coilSet->coils[k]);
         Log::info("{:<8} {:<14} {:<10} {:<6} {:<10.4f} {}", coil.type, coilClassName(coil.coil_class), accuracyName(coil.accuracy), coil.np, coil.size, coil.desc);
+        coils.append(JSONObject{{"type", coil.type},
+                                {"class", coilClassName(coil.coil_class)},
+                                {"accuracy", accuracyName(coil.accuracy)},
+                                {"points", coil.np},
+                                {"size", static_cast<double>(coil.size)},
+                                {"base", static_cast<double>(coil.base)},
+                                {"description", coil.desc}});
     }
+    parser.print_result(JSONObject{{"file", coildefName}, {"coils", coils}});
 
     return 0;
 }

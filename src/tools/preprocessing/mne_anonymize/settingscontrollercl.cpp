@@ -248,6 +248,11 @@ int SettingsControllerCl::parseInputs(const std::vector<std::string>& arguments)
         std::exit(1);
     }
 
+    if (m_parser.describe_requested()) {
+        std::println("{}", mne::JSONDocument(m_parser.describe_json("mne_anonymize", m_sAppVer)).to_json());
+        std::exit(0);
+    }
+
     if (m_parser.is_set("help")) {
         showHelp();
     }

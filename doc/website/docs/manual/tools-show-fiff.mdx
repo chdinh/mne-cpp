@@ -27,8 +27,10 @@ mne_show_fiff [options]
 | `--indent <no>` | Number of indentation spaces (default: 3 for terse, 0 for verbose) |
 | `--tag <no>` | Show information about specific tag numbers (can be specified multiple times) |
 | `--long` | Print long strings in full (normally truncated) |
+| `--json` | Writes the result as JSON to standard output: `{"file", "entries", "tags", "blocks"}`: the block tree, each block with its tags (runs of one kind merged, with `--verbose` the values of single numbers and texts) and its blocks; errors as JSON on standard error |
 | `--help` | Print usage help |
 | `--version` | Print version information |
+| `--describe-json` | Describes the tool as JSON (options, arguments, effects, result schema) and exits |
 
 ## Description
 

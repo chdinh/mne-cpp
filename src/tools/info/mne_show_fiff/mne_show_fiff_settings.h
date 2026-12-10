@@ -20,6 +20,12 @@
 
 #include <Eigen/Core>
 
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include <mne/base/base.h>
+
 
 //=============================================================================================================
 // STL INCLUDES
@@ -82,17 +88,17 @@ public:
     void checkIntegrity();
 
 public:
-    std::string inname;    /**< The input file. */
-    int indent;            /**< Number of spaces to use in indentation (default %d in terse and 0 in verbose output). */
-    bool verbose;          /**< Verbose output. */
-    std::vector<int> tags; /**< Provide information about these tags (can have multiple of these). */
-    bool long_strings;     /**< Print long strings in full? */
-    bool blocks_only;      /**< Only list the blocks (the tree structure). */
+    mne::CommandLineParser parser; /**< The command line, for --json results and errors. */
+    std::string inname;            /**< The input file. */
+    int indent;                    /**< Number of spaces to use in indentation (default %d in terse and 0 in verbose output). */
+    bool verbose;                  /**< Verbose output. */
+    std::vector<int> tags;         /**< Provide information about these tags (can have multiple of these). */
+    bool long_strings;             /**< Print long strings in full? */
+    bool blocks_only;              /**< Only list the blocks (the tree structure). */
+    bool valid = true;             /**< Whether the command line was understood. */
 
 private:
-    void usage(char* name);
-    bool check_unrecognized_args(int argc, char** argv);
-    bool check_args(int* argc, char** argv);
+    bool check_args(int argc, char** argv);
 };
 
 

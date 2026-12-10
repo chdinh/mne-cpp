@@ -56,9 +56,9 @@ int main(int argc, char* argv[])
     CommandLineParser parser("Produce ASCII data from a BEM FIFF file.\n\nLists vertices and triangles of specified BEM surfaces.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"bem"}, "BEM model file.", "name", {}});
-    parser.add_option({{"out"}, "Output text file.", "name", {}});
-    parser.add_option({{"id"}, "Surface id to list.", "id", "4"});
+    parser.add_option({{"bem"}, "BEM model file.", "name", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"out"}, "Output text file.", "name", {}, CommandLineValueInfo::output_file(true)});
+    parser.add_option({{"id"}, "Surface id to list.", "id", "4", CommandLineValueInfo::integer(1, 4)});
     parser.add_option({{"gdipoli"}, "Oostendorp format (vertices + triangles).", {}, {}});
     parser.add_option({{"xfit"}, "xfit format (same as --gdipoli --meters).", {}, {}});
     parser.add_option({{"old"}, "Old stream format.", {}, {}});

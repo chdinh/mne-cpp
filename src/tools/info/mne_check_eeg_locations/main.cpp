@@ -53,12 +53,30 @@ int main(int argc, char* argv[])
     CommandLineParser parser("Validate EEG electrode positions in a FIFF file.\n\nChecks for undefined, duplicate, and out-of-range electrode locations.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"meas"}, "Measurement FIFF file.", "name", {}});
+    parser.add_option({{"meas"}, "Measurement FIFF file.", "name", {}, CommandLineValueInfo::input_file(true)});
+    const JSONObject problem{{"type", "object"},
+                             {"properties",
+                              JSONObject{{"problem", JSONObject{{"type", "string"}, {"enum", JSONArray{"undefined", "duplicate", "distance"}}}},
+                                         {"channel", JSONObject{{"type", "string"}}},
+                                         {"other", JSONObject{{"type", "string"}, {"description", "The other channel of a duplicate."}}},
+                                         {"distance_mm", JSONObject{{"type", "number"}, {"x-unit", "mm"}, {"description", "Between the duplicates, or from the origin of the head frame."}}}}}};
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"description", "The checks; the tool exits with 1 when it found a problem."},
+                                      {"properties",
+                                       JSONObject{{"file", JSONObject{{"type", "string"}}},
+                                                  {"eeg_channels", JSONObject{{"type", "integer"}}},
+                                                  {"valid", JSONObject{{"type", "boolean"}}},
+                                                  {"problems", JSONObject{{"type", "array"}, {"items", problem}}}}},
+                                      {"required", JSONArray{"file", "eeg_channels", "valid", "problems"}}});
+    parser.set_effects({"observe"});
     parser.process(argc, argv, "mne_check_eeg_locations", PROGRAM_VERSION);
 
     const std::string measName = parser.value("meas");
 
     if (measName.empty()) {
+        if (parser.json_output()) {
+            return parser.fail("usage", "The --meas option is required.", "mne_check_eeg_locations --help lists the options.");
+        }
         Log::critical("The --meas option is required.");
         std::print("{}", parser.help_text("mne_check_eeg_locations"));
         return 1;
@@ -67,15 +85,14 @@ int main(int argc, char* argv[])
     // Read measurement info
     auto rawRead = read_raw_fif(path_from_utf8(measName));
     if (!rawRead) {
-        Log::critical("Cannot read {}: {}", measName, rawRead.error().what());
-        return 1;
+        return parser.fail(rawRead.error());
     }
     Raw& raw = *rawRead;
 
     if (raw.info.chs.empty()) {
-        Log::critical("No channel information found in {}", measName);
-        return 1;
+        return parser.fail("not_found", std::format("No channel information found in {}", measName));
     }
+    JSONArray problems;
 
     Log::info("Opened {} : {} channels", measName, raw.info.nchan);
 
@@ -101,6 +118,7 @@ int main(int argc, char* argv[])
 
     if (eegChannels.empty()) {
         Log::info("No EEG channels found.");
+        parser.print_result(JSONObject{{"file", measName}, {"eeg_channels", 0}, {"valid", true}, {"problems", problems}});
         return 0;
     }
 
@@ -112,6 +130,7 @@ int main(int argc, char* argv[])
     for (const auto& e : eegChannels) {
         if (e.pos.norm() < 1e-10f) {
             Log::warning("WARNING: {} (ch {}): location is undefined (all zeros).", e.name, e.index + 1);
+            problems.append(JSONObject{{"problem", "undefined"}, {"channel", e.name}});
             ++nProblems;
         }
     }
@@ -127,6 +146,7 @@ int main(int argc, char* argv[])
             float dist = (eegChannels[i].pos - eegChannels[j].pos).norm();
             if (dist < dupTol) {
                 Log::warning("WARNING: {} and {} have duplicate positions (distance = {:.4f} mm).", eegChannels[i].name, eegChannels[j].name, dist * 1000.0f);
+                problems.append(JSONObject{{"problem", "duplicate"}, {"channel", eegChannels[i].name}, {"other", eegChannels[j].name}, {"distance_mm", dist * 1000.0}});
                 ++nProblems;
             }
         }
@@ -141,9 +161,12 @@ int main(int argc, char* argv[])
         float r = e.pos.norm();
         if (r < minRadius || r > maxRadius) {
             Log::warning("WARNING: {} (ch {}): distance from origin = {:.1f} mm (expected {:.0f}-{:.0f} mm).", e.name, e.index + 1, r * 1000.0f, minRadius * 1000.0f, maxRadius * 1000.0f);
+            problems.append(JSONObject{{"problem", "distance"}, {"channel", e.name}, {"distance_mm", r * 1000.0}});
             ++nProblems;
         }
     }
+
+    parser.print_result(JSONObject{{"file", measName}, {"eeg_channels", static_cast<std::int64_t>(eegChannels.size())}, {"valid", nProblems == 0}, {"problems", problems}});
 
     // Summary
     if (nProblems == 0) {

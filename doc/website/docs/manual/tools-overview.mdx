@@ -8,6 +8,29 @@ sidebar_position: 6
 
 MNE-CPP includes a comprehensive set of command-line tools for MEG/EEG data processing, BEM model creation, forward solution computation, and inverse estimation. These tools are C++ ports of the original MNE-C tools created by Matti Hämäläinen.
 
+## Options Every Tool Has
+
+Every tool answers `--help`, `--version` and `--describe-json`. `--describe-json` prints a description of the tool as
+JSON (schema `mne-cpp.tool-description/1`): its options and positional arguments as a JSON Schema 2020-12 object with
+types, defaults, choices, ranges and the role of each path (`x-path`: `input` or `output`), what running it may do
+(`effects`: `observe` for a tool that only reads and prints, `write_file` for one that writes), and whether it writes a
+structured result. The [MCP gateway](tools-mcp.mdx) turns these descriptions into tools for agents.
+
+The information tools also take `--json`: they write their result as one JSON object on standard output instead of
+text, and an error as one line `{"type": "error", "code", "message", "hint", "exit_code"}` on standard error, with the
+codes of the readers (`io`, `format`, `not_found`, `unsupported`, `invalid_argument`) or `usage`. These are
+[mne_show_fiff](tools-show-fiff.mdx), [mne_list_proj](tools-list-proj.mdx),
+[mne_evoked_data_summary](tools-evoked-data-summary.mdx), [mne_compare_fif_files](tools-compare-fif-files.mdx),
+[mne_check_eeg_locations](tools-check-eeg-locations.mdx), [mne_list_coil_def](tools-list-coil-def.mdx),
+[mne_check_surface](tools-check-surface.mdx) and [mne_show_mna](tools-show-mna.mdx). Long-running tools such as [mne_make_morph_maps](tools-make-morph-maps.mdx) take
+`--progress json` and report progress as JSON lines `{"type": "progress", "progress", "total", "message"}` on standard
+error.
+
+```bash
+mne_list_proj --meas sample_audvis_raw.fif --json
+mne_list_proj --describe-json
+```
+
 ## Typical Processing Pipeline
 
 The tools below are organized by their role in a typical MEG/EEG analysis workflow:
@@ -161,4 +184,4 @@ The tools below are organized by their role in a typical MEG/EEG analysis workfl
 | [mne_acq](tools-acq.mdx) | Lists, inspects, records and re-publishes acquisition sources |
 | [mne_acq_bench](tools-acq-bench.mdx) | Performance suite of the acquisition library, soak runs of its sources that check every sample, and the engine's amplifier-to-output latency |
 | [mne_rt_server](tools-rt-server.mdx) | Real-time FIFF data streaming server |
-| [mne_mcp](tools-mcp.mdx) | The MCP gateway (`mne mcp`): agents observe and, when the operator grants it, control the running MNE-CPP applications |
+| [mne_mcp](tools-mcp.mdx) | The MCP gateway (`mne mcp`): agents reach the command-line tools, the applications (started headless on demand) and, observing until the operator grants more, the running MNE-CPP applications |

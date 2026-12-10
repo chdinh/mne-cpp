@@ -60,13 +60,18 @@ int main(int argc, char* argv[])
                              "referenced/embedded files, pipeline nodes, and metadata.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_positional_argument("file", "Path to a .mna or .mnx project file.");
+    parser.add_positional_argument("file", "Path to a .mna or .mnx project file.", CommandLineValueInfo::input_file(true));
     parser.add_option({{"V", "verbose"}, "Show extended details (SHA-256, format, size).", {}, {}});
-    parser.add_option({{"json"}, "Output the project as formatted JSON to stdout.", {}, {}});
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"description", "The project as its MNA document (subjects, sessions, recordings, files, pipeline, metadata), formatted."}});
+    parser.set_effects({"observe"});
     parser.process(argc, argv, "mne_show_mna", MNE_CPP_VERSION);
 
     const StringList& args = parser.positional_arguments();
     if (args.empty()) {
+        if (parser.json_output()) {
+            return parser.fail("usage", "no input file specified", "mne_show_mna --help lists the options.");
+        }
         Log::critical("Error: no input file specified.");
         std::print("{}", parser.help_text("mne_show_mna"));
         return 1;
@@ -75,13 +80,16 @@ int main(int argc, char* argv[])
     const std::filesystem::path filePath = path_from_utf8(args.front());
     const Expected<Project> read = MnaFile::read(filePath);
     if (!read) {
+        if (parser.json_output()) {
+            return parser.fail(read.error());
+        }
         std::println(stderr, "Error: {}", read.error().what());
         return 1;
     }
     const Project& proj = *read;
 
     // ── JSON dump mode ──────────────────────────────────────────────────
-    if (parser.is_set("json")) {
+    if (parser.json_output()) {
         std::print("{}", JSONDocument(proj.to_json()).to_json(JSONDocument::Indented));
         return 0;
     }

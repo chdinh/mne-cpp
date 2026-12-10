@@ -88,9 +88,34 @@ int main(int argc, char* argv[])
     CommandLineParser parser("Compare two FIFF files tag by tag.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"file1"}, "First FIFF file.", "file", {}});
-    parser.add_option({{"file2"}, "Second FIFF file.", "file", {}});
+    parser.add_option({{"file1"}, "First FIFF file.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"file2"}, "Second FIFF file.", "file", {}, CommandLineValueInfo::input_file(true)});
     parser.add_option({{"verbose"}, "Show matching tags too.", {}, {}});
+    const JSONObject difference{{"type", "object"},
+                                {"properties",
+                                 JSONObject{{"index", JSONObject{{"type", "integer"}, {"description", "Position in the tag directory."}}},
+                                            {"kind", JSONObject{{"type", "integer"}}},
+                                            {"kind_name", JSONObject{{"type", "string"}}},
+                                            {"kind2", JSONObject{{"type", "integer"}, {"description", "The kind in file 2, where it differs."}}},
+                                            {"type1", JSONObject{{"type", "integer"}}},
+                                            {"type2", JSONObject{{"type", "integer"}}},
+                                            {"size1", JSONObject{{"type", "integer"}}},
+                                            {"size2", JSONObject{{"type", "integer"}}},
+                                            {"data_differs", JSONObject{{"type", "boolean"}}}}}};
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"description", "The comparison; the tool exits with 1 when the files differ."},
+                                      {"properties",
+                                       JSONObject{{"file1", JSONObject{{"type", "string"}}},
+                                                  {"file2", JSONObject{{"type", "string"}}},
+                                                  {"entries1", JSONObject{{"type", "integer"}}},
+                                                  {"entries2", JSONObject{{"type", "integer"}}},
+                                                  {"matching", JSONObject{{"type", "integer"}}},
+                                                  {"different", JSONObject{{"type", "integer"}}},
+                                                  {"extra", JSONObject{{"type", "integer"}, {"description", "Directory entries only one file has."}}},
+                                                  {"identical", JSONObject{{"type", "boolean"}}},
+                                                  {"differences", JSONObject{{"type", "array"}, {"items", difference}, {"description", "The first 1000 differences."}}}}},
+                                      {"required", JSONArray{"file1", "file2", "identical"}}});
+    parser.set_effects({"observe"});
     parser.process(argc, argv, "mne_compare_fif_files", PROGRAM_VERSION);
 
     const std::string file1 = parser.value("file1");
@@ -98,8 +123,7 @@ int main(int argc, char* argv[])
     bool verbose = parser.is_set("verbose");
 
     if (file1.empty() || file2.empty()) {
-        Log::critical("Both --file1 and --file2 are required.");
-        return 1;
+        return parser.fail("usage", "Both --file1 and --file2 are required.");
     }
 
     // Open both files
@@ -107,14 +131,14 @@ int main(int argc, char* argv[])
     FIFFStream stream2(path_from_utf8(file2));
 
     if (!stream1.open()) {
-        Log::critical("Cannot parse FIFF: {}", file1);
-        return 1;
+        return parser.fail("format", std::format("Cannot parse FIFF: {}", file1));
     }
 
     if (!stream2.open()) {
-        Log::critical("Cannot parse FIFF: {}", file2);
-        return 1;
+        return parser.fail("format", std::format("Cannot parse FIFF: {}", file2));
     }
+    constexpr int kMostDifferences = 1000;
+    JSONArray differences;
 
     const std::vector<FIFFDirEntry>& dir1 = stream1.dir();
     const std::vector<FIFFDirEntry>& dir2 = stream2.dir();
@@ -151,6 +175,20 @@ int main(int argc, char* argv[])
                 Log::info("  [{:4}] {} : MATCH (size={})", i, tagName(dir1[i].kind), dir1[i].size);
         } else {
             nDiff++;
+            if (nDiff <= kMostDifferences) {
+                JSONObject entry{{"index", i},
+                                 {"kind", dir1[i].kind},
+                                 {"kind_name", tagName(dir1[i].kind)},
+                                 {"type1", dir1[i].type},
+                                 {"type2", dir2[i].type},
+                                 {"size1", dir1[i].size},
+                                 {"size2", dir2[i].size},
+                                 {"data_differs", sizeMatch && !dataMatch}};
+                if (!kindMatch) {
+                    entry.insert("kind2", dir2[i].kind);
+                }
+                differences.append(entry);
+            }
             std::string line = std::format("  [{:4}] DIFF:", i);
             if (!kindMatch)
                 line += std::format(" kind={} vs {}", dir1[i].kind, dir2[i].kind);
@@ -178,6 +216,15 @@ int main(int argc, char* argv[])
 
     stream1.close();
     stream2.close();
+    parser.print_result(JSONObject{{"file1", file1},
+                                   {"file2", file2},
+                                   {"entries1", static_cast<std::int64_t>(dir1.size())},
+                                   {"entries2", static_cast<std::int64_t>(dir2.size())},
+                                   {"matching", nMatch},
+                                   {"different", nDiff},
+                                   {"extra", nMissing},
+                                   {"identical", identical},
+                                   {"differences", differences}});
 
     return identical ? 0 : 1;
 }

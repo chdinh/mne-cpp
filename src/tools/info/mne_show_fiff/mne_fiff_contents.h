@@ -18,6 +18,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include <mne/base/base.h>
 #include <mne/io/io.h>
 
 //=============================================================================================================
@@ -25,6 +26,7 @@
 //=============================================================================================================
 
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -71,6 +73,18 @@ public:
      * @return true if succeeded
      */
     static bool show_fiff_contents(std::FILE* out, const std::string& name, bool verbose, const std::vector<int>& tags, int indent_step, bool long_strings, bool blocks_only);
+
+    /**
+     * The contents of a fif file as data, for --json: the block tree, each block with its tags (consecutive tags of
+     * one kind merged into a run with a count) and its blocks; with verbose the values of single numbers and texts.
+     *
+     * @param[in] settings       Show Fiff Settings object
+     *
+     * @return The contents, or nullopt if the file cannot be read.
+     *
+     * @since 3.0.0
+     */
+    static std::optional<mne::JSONObject> contents_json(const MNEShowFiffSettings& settings);
 
 private:
     static void print_file_id(std::FILE* out, const mne::FIFFTag& tag);

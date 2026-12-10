@@ -68,10 +68,10 @@ int main(int argc, char* argv[])
                              "chain of an MRI set or of an mgh/mgz volume with its transforms/talairach.xfm.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"meas"}, "MEG measurement file (device->head transform).", "name", {}});
-    parser.add_option({{"mri"}, "FIFF MRI description or -trans.fif file (MRI->head transform and, without --mgh, the Talairach chain).", "name", {}});
-    parser.add_option({{"mgh"}, "mgh/mgz MRI volume; its centre and transforms/talairach.xfm give the Talairach chain.", "name", {}});
-    parser.add_option({{"out"}, "Output file name.", "name", {}});
+    parser.add_option({{"meas"}, "MEG measurement file (device->head transform).", "name", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"mri"}, "FIFF MRI description or -trans.fif file (MRI->head transform and, without --mgh, the Talairach chain).", "name", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"mgh"}, "mgh/mgz MRI volume; its centre and transforms/talairach.xfm give the Talairach chain.", "name", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"out"}, "Output file name.", "name", {}, CommandLineValueInfo::output_file(true)});
     parser.process(argc, argv, "mne_collect_transforms", PROGRAM_VERSION);
 
     const std::string measName = parser.value("meas");

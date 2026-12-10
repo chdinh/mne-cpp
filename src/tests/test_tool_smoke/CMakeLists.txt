@@ -3,8 +3,9 @@
 #   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
 # Smoke test of every command-line tool, with or without Qt: --help and --version exit 0 and name the tool and the
-# release. It needs neither Qt nor a test framework, so it is the tool test of the Qt-free build; with Qt,
-# test_tool_exit_codes checks the full command-line contract as well.
+# release, and --describe-json prints a valid description (T15.1), checked in depth by
+# scripts/validate_tool_descriptions.py where Python 3 is installed. It needs neither Qt nor a test framework, so it is
+# the tool test of the Qt-free build; with Qt, test_tool_exit_codes checks the full command-line contract as well.
 
 cmake_minimum_required(VERSION 3.19)
 project(test_tool_smoke LANGUAGES NONE)
@@ -22,12 +23,21 @@ foreach(tool_target IN LISTS tool_targets)
 endforeach()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/tools_$<CONFIG>.txt" CONTENT "${tool_lines}")
 
+# Where Python 3 is installed, scripts/validate_tool_descriptions.py validates the descriptions in depth
+find_program(MNE_TOOL_SMOKE_PYTHON NAMES python3 python)
+set(validator_args "")
+if(MNE_TOOL_SMOKE_PYTHON)
+    cmake_path(SET validator NORMALIZE "${CMAKE_CURRENT_SOURCE_DIR}/../../../scripts/validate_tool_descriptions.py")
+    set(validator_args "-DPYTHON=${MNE_TOOL_SMOKE_PYTHON}" "-DVALIDATOR=${validator}")
+endif()
+
 mne_add_test(${PROJECT_NAME}
     LABELS unit
     TIMEOUT 300
     COMMAND "${CMAKE_COMMAND}"
             "-DTOOL_LIST=${CMAKE_CURRENT_BINARY_DIR}/tools_$<CONFIG>.txt"
             "-DVERSION=${MNE_CPP_VERSION}"
+            ${validator_args}
             -P "${CMAKE_CURRENT_SOURCE_DIR}/run_tool_smoke.cmake"
 )
 # A configuration without tools (BUILD_TOOLS=OFF, WASM) has nothing to run

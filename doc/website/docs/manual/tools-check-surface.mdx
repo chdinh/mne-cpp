@@ -26,8 +26,10 @@ mne_check_surface [options]
 | `--surf <file>` | FreeSurfer surface file to check (standalone) |
 | `--id <id>` | Surface ID for `--surf`: 4=head, 3=skull, 1=brain (default: 1) |
 | `--thickness` | Also check inter-surface distances |
+| `--json` | Writes the result as JSON to standard output: `{"file", "surfaces": [{"id", "name", "vertices", "triangles", "complete", "solid_angle", "center_mm", "area_min_mm2", "area_max_mm2", "area_total_mm2"}], "nesting", "distances", "passed"}`; errors as JSON on standard error |
 | `--help` | Print help |
 | `--version` | Print version |
+| `--describe-json` | Describes the tool as JSON (options, arguments, effects, result schema) and exits |
 
 ## Description
 

@@ -98,11 +98,30 @@ int main(int argc, char* argv[])
                              "and channel type breakdown.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"meas"}, "Evoked FIFF file.", "file", {}});
+    parser.add_option({{"meas"}, "Evoked FIFF file.", "file", {}, CommandLineValueInfo::input_file(true)});
+    const JSONObject set{{"type", "object"},
+                         {"properties",
+                          JSONObject{{"index", JSONObject{{"type", "integer"}, {"description", "1-based position in the file."}}},
+                                     {"comment", JSONObject{{"type", "string"}}},
+                                     {"aspect", JSONObject{{"type", "string"}, {"description", "What the set is, e.g. average or standard error."}}},
+                                     {"nave", JSONObject{{"type", "integer"}, {"description", "Number of averaged epochs."}}},
+                                     {"tmin", JSONObject{{"type", "number"}, {"x-unit", "s"}}},
+                                     {"tmax", JSONObject{{"type", "number"}, {"x-unit", "s"}}},
+                                     {"samples", JSONObject{{"type", "integer"}}},
+                                     {"sfreq", JSONObject{{"type", "number"}, {"x-unit", "Hz"}}},
+                                     {"channels", JSONObject{{"type", "integer"}}},
+                                     {"channel_types", JSONObject{{"type", "object"}, {"description", "Channels per type: MEG_GRAD, MEG_MAG, EEG, STIM, EOG, ..."}}}}}};
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties", JSONObject{{"file", JSONObject{{"type", "string"}}}, {"sets", JSONObject{{"type", "array"}, {"items", set}}}}},
+                                      {"required", JSONArray{"file", "sets"}}});
+    parser.set_effects({"observe"});
     parser.process(argc, argv, "mne_evoked_data_summary", PROGRAM_VERSION);
 
     const std::string measFile = parser.value("meas");
     if (measFile.empty()) {
+        if (parser.json_output()) {
+            return parser.fail("usage", "--meas is required.", "mne_evoked_data_summary --help lists the options.");
+        }
         Log::critical("--meas is required.");
         std::print("{}", parser.help_text("mne_evoked_data_summary"));
         return 1;
@@ -111,10 +130,10 @@ int main(int argc, char* argv[])
     // Read evoked data
     auto read = read_evokeds(path_from_utf8(measFile), {}, {}, false);
     if (!read) {
-        Log::critical("{}", read.error().what());
-        return 1;
+        return parser.fail(read.error());
     }
     EvokedSet& evokedSet = *read;
+    JSONArray sets;
 
     Log::info("File: {}", measFile);
     Log::info("Number of evoked data sets: {}\n", static_cast<long long>(evokedSet.evoked.size()));
@@ -141,11 +160,24 @@ int main(int argc, char* argv[])
         }
 
         Log::info("  Channel types:");
+        JSONObject types;
         for (const auto& [typeName, count] : typeCounts) {
             Log::info("    {:<12} : {}", typeName, count);
+            types.insert(typeName, count);
         }
         Log::info("{}", "");
+        sets.append(JSONObject{{"index", i + 1},
+                               {"comment", evoked.comment},
+                               {"aspect", evoked.aspectKindToString()},
+                               {"nave", evoked.nave},
+                               {"tmin", static_cast<double>(tmin)},
+                               {"tmax", static_cast<double>(tmax)},
+                               {"samples", static_cast<std::int64_t>(evoked.times.size())},
+                               {"sfreq", static_cast<double>(evoked.info.sfreq)},
+                               {"channels", evoked.info.nchan},
+                               {"channel_types", types}});
     }
+    parser.print_result(JSONObject{{"file", measFile}, {"sets", sets}});
 
     return 0;
 }

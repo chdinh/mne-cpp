@@ -57,6 +57,8 @@ int main(int argc, char* argv[])
     parser.add_version_option();
     parser.add_option({{"f", "file"}, "File to stream.", "filePath", {}});
     parser.add_option({{"p", "port"}, "Command port; the fiff data port is the next one. 0 picks a free pair.", "port", "4217"});
+    // It serves recordings to clients over the network: never a tool the MCP gateway runs for agents
+    parser.set_effects({"network"});
     parser.process(argc, argv, "mne_rt_server", MNE_CPP_VERSION);
 
     const std::optional<int> t_iPort = mne::to_int(parser.value("port"));

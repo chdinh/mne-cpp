@@ -1000,6 +1000,8 @@ int main(int argc, char* argv[])
                        "paired or a sample was lost. --json writes the report. Needs a build with mne_engine.",
                        "source",
                        {}});
+    // It acquires from devices to measure them: acquisition goes through MNE Scan, observe-only for agents (D23)
+    parser.set_effects({"acquire", "write_file"});
     parser.process(argc, argv, "mne_acq_bench", MNE_CPP_VERSION);
 
     Settings settings;

@@ -341,6 +341,10 @@ int main(int argc, char* argv[])
         return 1;
     }
 
+    if (parser.describe_requested()) {
+        std::println("{}", JSONDocument(parser.describe_json("mne_process_raw", PROGRAM_VERSION)).to_json());
+        return 0;
+    }
     if (parser.is_set("help")) {
         printHelp();
         return 0;

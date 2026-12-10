@@ -90,12 +90,12 @@ int main(int argc, char* argv[])
     CommandLineParser parser("List source space information in various output formats.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"src"}, "Source space FIFF file.", "file", {}});
-    parser.add_option({{"pnt"}, "Output point file (MRIlab format).", "file", {}});
-    parser.add_option({{"dip"}, "Output dipole file (MRIlab format).", "file", {}});
-    parser.add_option({{"vert"}, "Output vertex file (text).", "file", {}});
+    parser.add_option({{"src"}, "Source space FIFF file.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"pnt"}, "Output point file (MRIlab format).", "file", {}, CommandLineValueInfo::output_file()});
+    parser.add_option({{"dip"}, "Output dipole file (MRIlab format).", "file", {}, CommandLineValueInfo::output_file()});
+    parser.add_option({{"vert"}, "Output vertex file (text).", "file", {}, CommandLineValueInfo::output_file()});
     parser.add_option({{"all"}, "List all vertices (not just active).", {}, {}});
-    parser.add_option({{"coord"}, "Coordinate frame: head or mri.", "name", "mri"});
+    parser.add_option({{"coord"}, "Coordinate frame: head or mri.", "name", "mri", CommandLineValueInfo::one_of({"head", "mri"})});
     parser.process(argc, argv, "mne_list_source_space", PROGRAM_VERSION);
 
     const std::string srcName = parser.value("src");
