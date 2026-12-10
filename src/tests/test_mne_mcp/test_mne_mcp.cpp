@@ -8,8 +8,9 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    Tests of mne_mcp, the MCP gateway: the protocol over stdio (both eras) against fake applications in this
- *           process, and an agent session against the MNE Scan acquisition service whose changes end up annotated in
- *           the recording.
+ *           process, an agent session against the MNE Scan acquisition service whose changes end up annotated in the
+ *           recording, the command-line tools as MCP tools (descriptions, consent, --json results, progress and the
+ *           Tasks extension) and ex_viz_application started headless on demand and stopped when idle (D50).
  */
 
 //=============================================================================================================
@@ -40,6 +41,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <chrono>
 #include <filesystem>
 #include <format>
@@ -86,6 +88,59 @@ std::filesystem::path executable(std::string_view name)
 #else
     return bin_dir() / std::string(name);
 #endif
+}
+
+/** @return The folder of the test, where mne_mcp_fake_tool is built too. */
+std::filesystem::path test_dir()
+{
+    return path_from_utf8(QCoreApplication::applicationDirPath().toStdString());
+}
+
+/** @return The folder of the examples. */
+std::filesystem::path examples_dir()
+{
+#if defined(_WIN32)
+    return bin_dir();
+#else
+    return test_dir() / ".." / "examples";
+#endif
+}
+
+/** @return The fake tool next to the test. */
+std::filesystem::path fake_tool()
+{
+#if defined(_WIN32)
+    return test_dir() / "mne_mcp_fake_tool.exe";
+#else
+    return test_dir() / "mne_mcp_fake_tool";
+#endif
+}
+
+/** @return ex_viz_application, plain or in its macOS bundle; empty if it is not built. */
+std::filesystem::path viz_application()
+{
+    const std::filesystem::path dir = examples_dir();
+    std::error_code error;
+    for (const std::filesystem::path& candidate : {dir / "ex_viz_application", dir / "ex_viz_application.exe",
+                                                   dir / "ex_viz_application.app" / "Contents" / "MacOS" / "ex_viz_application"}) {
+        if (std::filesystem::is_regular_file(candidate, error)) {
+            return candidate;
+        }
+    }
+    return {};
+}
+
+/** Waits until @p predicate holds or @p timeout passes; @return whether it held. */
+bool eventually(const std::function<bool()>& predicate, std::chrono::milliseconds timeout)
+{
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (!predicate()) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        QTest::qWait(50);
+    }
+    return true;
 }
 
 /** @return Compact JSON of an object. */
@@ -313,9 +368,14 @@ public:
     Gateway(Gateway&&) = delete;
     Gateway& operator=(Gateway&&) = delete;
 
-    [[nodiscard]] bool start(const QStringList& arguments = {})
+    /** Starts the gateway; without @p everything without the command-line tools and the applications of its manifest. */
+    [[nodiscard]] bool start(const QStringList& arguments = {}, bool everything = false)
     {
-        m_process.start(QString::fromStdString(executable("mne_mcp").string()), arguments);
+        QStringList all = arguments;
+        if (!everything) {
+            all << "--no-tools" << "--no-apps";
+        }
+        m_process.start(QString::fromStdString(executable("mne_mcp").string()), all);
         return m_process.waitForStarted(10000);
     }
 
@@ -429,10 +489,14 @@ struct ToolRun
     std::string err;
 };
 
-ToolRun run_tool(const QStringList& arguments)
+ToolRun run_tool(const QStringList& arguments, bool everything = false)
 {
     QProcess process;
-    process.start(QString::fromStdString(executable("mne_mcp").string()), arguments);
+    QStringList all = arguments;
+    if (!everything) {
+        all << "--no-tools" << "--no-apps";
+    }
+    process.start(QString::fromStdString(executable("mne_mcp").string()), all);
     process.closeWriteChannel();
     ToolRun run;
     if (!process.waitForFinished(60000)) {
@@ -496,6 +560,12 @@ private slots:
     void choosesAmongSeveralApplications();
     void remembersRegistries();
     void agentControlsTheScanService();
+    void describesItselfAndOffersTheTools();
+    void refusesToolsWithoutConsent();
+    void reportsProgressAndServesTasks();
+    void startsApplicationsOnDemand();
+    void leavesTheUsersInstanceAlone();
+    void reportsBrokenToolsAndApplications();
 
 private:
     [[nodiscard]] static std::filesystem::path resources();
@@ -546,6 +616,9 @@ void TestMneMcp::commandLine()
     QCOMPARE(run_tool({"--colour"}).exit_code, 2);
     QCOMPARE(run_tool({"extra"}).exit_code, 2);
     QCOMPARE(run_tool({"--poll", "soon"}).exit_code, 2);
+    QCOMPARE(run_tool({"--idle", "0"}).exit_code, 2);
+    QCOMPARE(run_tool({"--tool-timeout", "never"}).exit_code, 2);
+    QCOMPARE(run_tool({"--write-root", QString::fromStdString((std::filesystem::path(m_dir.path().toStdString()) / "missing").string())}).exit_code, 2);
     const ToolRun tooFast = run_tool({"--poll", "1"});
     QCOMPARE(tooFast.exit_code, 2);
     QVERIFY(tooFast.err.find("error (usage)") != std::string::npos);
@@ -592,6 +665,16 @@ void TestMneMcp::listsToolsWithoutApplications()
     QCOMPARE(noScan.call("mne_instances", JSONObject{{"action", "list"}})["structuredContent"]["result"]["instances"].to_array().size(), std::size_t{0});
     QCOMPARE(gateway.finish(), 0);
     QCOMPARE(noScan.finish(), 0);
+
+    // Before MNE Scan ever ran, its registry export (mne_scan --headless --registry-json <file>) describes the tools
+    if (std::filesystem::exists(executable("mne_scan"))) {
+        const ToolRun exported = run_tool({"--list-tools", "--no-tools", "--no-cache"}, true);
+        QCOMPARE(exported.exit_code, 0);
+        const JSONArray described = JSONDocument::from_json(exported.out).object()["tools"].to_array();
+        const std::string about = tool_named(described, "mne_acquisition")["description"].to_std_string();
+        QVERIFY2(about.find("[recording.start;") != std::string::npos, about.c_str());
+        QVERIFY(tool_named(described, "mne_app_scan").empty());
+    }
 }
 
 //=============================================================================================================
@@ -1087,6 +1170,415 @@ void TestMneMcp::agentControlsTheScanService()
     QTRY_VERIFY_WITH_TIMEOUT(gateway.call("mne_instances", JSONObject{{"action", "list"}})["structuredContent"]["result"]["instances"].to_array().empty(), 20000);
     QCOMPARE(gateway.finish(), 0);
 }
+
+//=============================================================================================================
+
+void TestMneMcp::describesItselfAndOffersTheTools()
+{
+    // The gateway describes itself like every tool
+    const ToolRun described = run_tool({"--describe-json"});
+    QCOMPARE(described.exit_code, 0);
+    const JSONObject self = JSONDocument::from_json(described.out).object();
+    QCOMPARE(self["schema"].to_std_string(), std::string("mne-cpp.tool-description/1"));
+    QCOMPARE(self["name"].to_std_string(), std::string("mne_mcp"));
+    QCOMPARE(self["input_schema"]["properties"]["write-root"]["type"].to_std_string(), std::string("array"));
+
+    const std::filesystem::path sample = resources() / "data" / "mne-cpp-test-data" / "MEG" / "sample";
+    const std::filesystem::path raw = sample / "sample_audvis_trunc_raw.fif";
+    const std::filesystem::path evoked = sample / "sample_audvis-ave.fif";
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(raw, error) || !std::filesystem::is_regular_file(evoked, error)) {
+        QSKIP("mne-cpp-test-data is missing");
+    }
+    // The tools next to the gateway, as its manifest lists them, read within the read root
+    Gateway gateway;
+    QVERIFY(gateway.start({"--no-apps", "--read-root", QString::fromStdString(sample.string())}, true));
+    const JSONArray tools = gateway.request("tools/list")["result"]["tools"].to_array();
+    const JSONObject listProj = tool_named(tools, "mne_tool_list_proj");
+    QVERIFY2(!listProj.empty(), "mne_list_proj is offered as mne_tool_list_proj");
+    QCOMPARE(listProj["inputSchema"]["properties"]["meas"]["x-path"].to_std_string(), std::string("input"));
+    QVERIFY(listProj["inputSchema"]["required"].to_array().contains(JSONValue("meas")));
+    QVERIFY(!listProj["inputSchema"]["properties"].to_object().contains("json"));
+    QCOMPARE(listProj["annotations"]["readOnlyHint"].to_bool(false), true);
+    QCOMPARE(listProj["annotations"]["destructiveHint"].to_bool(true), false);
+    QVERIFY(listProj["outputSchema"]["properties"]["result"]["properties"].to_object().contains("projectors"));
+    QVERIFY(!tool_named(tools, "mne_tool_evoked_data_summary").empty());
+    QVERIFY(!tool_named(tools, "mne_tool_show_fiff").empty());
+    // Tools that write may destroy; acquisition, servers and the gateway itself are not offered
+    if (const JSONObject sensors = tool_named(tools, "mne_tool_sensor_locations"); !sensors.empty()) {
+        QCOMPARE(sensors["annotations"]["destructiveHint"].to_bool(false), true);
+    }
+    QVERIFY(tool_named(tools, "mne_tool_acq").empty());
+    QVERIFY(tool_named(tools, "mne_tool_rt_server").empty());
+    QVERIFY(tool_named(tools, "mne_tool_mcp").empty());
+
+    // mne_list_proj: the projectors as MNE-Python reads them (mne.io.read_info: three PCA vectors over the 102
+    // magnetometers and the average EEG reference over the 60 EEG channels)
+    const JSONObject projectors = gateway.call("mne_tool_list_proj", JSONObject{{"meas", raw.string()}});
+    QVERIFY2(!projectors["isError"].to_bool(true), text_of(projectors).c_str());
+    const JSONObject listed = projectors["structuredContent"]["result"].to_object();
+    QCOMPARE(listed["channels"].to_integer(), std::int64_t{376});
+    QCOMPARE(listed["projectors"].to_array().size(), std::size_t{4});
+    QCOMPARE(listed["projectors"][0]["description"].to_std_string(), std::string("PCA-v1"));
+    QCOMPARE(listed["projectors"][0]["vectors"].to_integer(), std::int64_t{1});
+    QCOMPARE(listed["projectors"][0]["channels"].to_integer(), std::int64_t{102});
+    QCOMPARE(listed["projectors"][3]["kind"].to_integer(), std::int64_t{10});
+    QCOMPARE(listed["projectors"][3]["channels"].to_integer(), std::int64_t{60});
+    QCOMPARE(projectors["structuredContent"]["exit_code"].to_integer(), std::int64_t{0});
+
+    // mne_evoked_data_summary: the sets as mne.read_evokeds() reads them
+    const JSONObject summary = gateway.call("mne_tool_evoked_data_summary", JSONObject{{"meas", evoked.string()}});
+    QVERIFY2(!summary["isError"].to_bool(true), text_of(summary).c_str());
+    const JSONArray sets = summary["structuredContent"]["result"]["sets"].to_array();
+    QCOMPARE(sets.size(), std::size_t{4});
+    const std::vector<std::int64_t> naves{55, 61, 67, 58};
+    for (std::size_t i = 0; i < sets.size(); ++i) {
+        QCOMPARE(sets[i]["nave"].to_integer(), naves[i]);
+        QCOMPARE(sets[i]["samples"].to_integer(), std::int64_t{421});
+        QVERIFY(std::abs(sets[i]["sfreq"].to_double() - 600.614990234375) < 1e-3);
+        QVERIFY(std::abs(sets[i]["tmin"].to_double() + 0.1998) < 1e-3);
+        QCOMPARE(sets[i]["channel_types"]["MEG_GRAD"].to_integer(), std::int64_t{204});
+        QCOMPARE(sets[i]["channel_types"]["MEG_MAG"].to_integer(), std::int64_t{102});
+        QCOMPARE(sets[i]["channel_types"]["EEG"].to_integer(), std::int64_t{60});
+        QCOMPARE(sets[i]["channel_types"]["STIM"].to_integer(), std::int64_t{9});
+        QCOMPARE(sets[i]["channel_types"]["EOG"].to_integer(), std::int64_t{1});
+    }
+    QCOMPARE(sets[0]["comment"].to_std_string(), std::string("Left Auditory"));
+
+    // mne_show_fiff: the block tree of the file
+    const JSONObject contents = gateway.call("mne_tool_show_fiff", JSONObject{{"in", evoked.string()}, {"blocks", true}});
+    QVERIFY2(!contents["isError"].to_bool(true), text_of(contents).c_str());
+    QVERIFY(contents["structuredContent"]["result"]["entries"].to_integer() > 0);
+    QVERIFY(!contents["structuredContent"]["result"]["blocks"].to_array().empty());
+
+    // Arguments are checked against the tool's input schema before it runs
+    QCOMPARE(gateway.call("mne_tool_list_proj", JSONObject{{"meas", 5}})["structuredContent"]["error"]["code"].to_std_string(), std::string("invalid_params"));
+    QCOMPARE(gateway.call("mne_tool_list_proj", JSONObject{{"nothing", 1}})["structuredContent"]["error"]["code"].to_std_string(), std::string("invalid_params"));
+    // A file the tool cannot read is the tool's structured error
+    const JSONObject missing = gateway.call("mne_tool_list_proj", JSONObject{{"meas", (sample / "missing_raw.fif").string()}});
+    QCOMPARE(missing["isError"].to_bool(false), true);
+    QVERIFY(!missing["structuredContent"]["error"]["code"].to_string().empty());
+    QCOMPARE(gateway.finish(), 0);
+}
+
+//=============================================================================================================
+
+void TestMneMcp::refusesToolsWithoutConsent()
+{
+    if (!std::filesystem::exists(fake_tool())) {
+        QSKIP("mne_mcp_fake_tool is not built");
+    }
+    QTemporaryDir writable;
+    QTemporaryDir elsewhere;
+    QVERIFY(writable.isValid() && elsewhere.isValid());
+    const std::filesystem::path outside = path_from_utf8(elsewhere.path().toStdString()) / "data.bin";
+    {
+        std::ofstream file(outside, std::ios::binary);
+        file << "1234";
+    }
+    const QString tool = QString::fromStdString(fake_tool().string());
+
+    // Without a write root no tool that writes runs
+    Gateway readOnly;
+    QVERIFY(readOnly.start({"--no-apps", "--no-tools", "--tool", tool, "--read-root", m_dir.path()}, true));
+    const JSONObject fake = tool_named(readOnly.request("tools/list")["result"]["tools"].to_array(), "mne_tool_mcp_fake_tool");
+    QVERIFY(!fake.empty());
+    QCOMPARE(fake["annotations"]["destructiveHint"].to_bool(false), true);
+    QCOMPARE(fake["inputSchema"]["properties"]["out"]["x-path"].to_std_string(), std::string("output"));
+    QCOMPARE(fake["inputSchema"]["properties"]["label"]["x-positional"].to_integer(-1), std::int64_t{0});
+    QVERIFY(fake["description"].to_string().find("--write-root") != std::string::npos);
+    const JSONObject refused = readOnly.call("mne_tool_mcp_fake_tool", JSONObject{{"steps", 1}});
+    QCOMPARE(refused["isError"].to_bool(false), true);
+    QCOMPARE(refused["structuredContent"]["error"]["code"].to_std_string(), std::string("forbidden"));
+    QVERIFY(refused["content"][0]["text"].to_string().find("--write-root") != std::string::npos);
+    // Only the user accepts a licence (D53)
+    const JSONObject licence = readOnly.call("mne_tool_mcp_fake_tool", JSONObject{{"accept-license", "tribe-v2"}});
+    QCOMPARE(licence["structuredContent"]["error"]["code"].to_std_string(), std::string("forbidden"));
+    QVERIFY(licence["structuredContent"]["error"]["message"].to_string().find("licence") != std::string::npos);
+    QCOMPARE(readOnly.finish(), 0);
+
+    // With a write root: outputs within it, inputs within the read roots
+    Gateway granted;
+    QVERIFY(granted.start({"--no-apps", "--no-tools", "--tool", tool, "--read-root", m_dir.path(), "--write-root", writable.path()}, true));
+    const std::filesystem::path written = path_from_utf8(writable.path().toStdString()) / "steps.txt";
+    const JSONObject ran = granted.call("mne_tool_mcp_fake_tool", JSONObject{{"steps", 2}, {"delay", 0}, {"out", written.string()}, {"label", "-dashed"}});
+    QVERIFY2(!ran["isError"].to_bool(true), text_of(ran).c_str());
+    QCOMPARE(ran["structuredContent"]["result"]["steps"].to_integer(), std::int64_t{2});
+    QCOMPARE(ran["structuredContent"]["result"]["label"].to_std_string(), std::string("-dashed"));
+    // A repeated option takes an array
+    QCOMPARE(granted.call("mne_tool_mcp_fake_tool", JSONObject{{"delay", 0}, {"weight", JSONArray{0.25, 1, 2.5}}})["structuredContent"]["result"]["weights"].to_double(), 3.75);
+    std::ifstream content(written);
+    std::string line;
+    std::getline(content, line);
+    QCOMPARE(line, std::string("steps 2"));
+    // A relative output lands in the write root, where the tool runs
+    QVERIFY(!granted.call("mne_tool_mcp_fake_tool", JSONObject{{"delay", 0}, {"out", "relative.txt"}})["isError"].to_bool(true));
+    QVERIFY(std::filesystem::exists(path_from_utf8(writable.path().toStdString()) / "relative.txt"));
+    const std::filesystem::path notWritable = path_from_utf8(m_dir.path().toStdString()) / "not_here.txt";
+    const JSONObject outsideWrite = granted.call("mne_tool_mcp_fake_tool", JSONObject{{"delay", 0}, {"out", notWritable.string()}});
+    QCOMPARE(outsideWrite["structuredContent"]["error"]["code"].to_std_string(), std::string("forbidden"));
+    QVERIFY(!std::filesystem::exists(notWritable));
+    const JSONObject outsideRead = granted.call("mne_tool_mcp_fake_tool", JSONObject{{"delay", 0}, {"in", outside.string()}});
+    QCOMPARE(outsideRead["structuredContent"]["error"]["code"].to_std_string(), std::string("forbidden"));
+    QCOMPARE(granted.call("mne_tool_mcp_fake_tool", JSONObject{{"steps", 0}})["structuredContent"]["error"]["code"].to_std_string(), std::string("invalid_params"));
+    QCOMPARE(granted.call("mne_tool_mcp_fake_tool", JSONObject{{"mode", "sometimes"}})["structuredContent"]["error"]["code"].to_std_string(), std::string("invalid_params"));
+    // A tool that fails reports its structured error and exit code
+    const JSONObject failed = granted.call("mne_tool_mcp_fake_tool", JSONObject{{"mode", "fail"}});
+    QCOMPARE(failed["isError"].to_bool(false), true);
+    QCOMPARE(failed["structuredContent"]["exit_code"].to_integer(), std::int64_t{2});
+    QCOMPARE(failed["structuredContent"]["error"]["code"].to_std_string(), std::string("io"));
+    QVERIFY(failed["content"][0]["text"].to_string().find("--mode succeed") != std::string::npos);
+    QCOMPARE(granted.finish(), 0);
+}
+
+//=============================================================================================================
+
+void TestMneMcp::reportsProgressAndServesTasks()
+{
+    if (!std::filesystem::exists(fake_tool())) {
+        QSKIP("mne_mcp_fake_tool is not built");
+    }
+    QTemporaryDir writable;
+    QVERIFY(writable.isValid());
+    Gateway gateway;
+    QVERIFY(gateway.start({"--no-apps", "--no-tools", "--tool", QString::fromStdString(fake_tool().string()), "--write-root", writable.path()}, true));
+    QVERIFY(gateway.request("server/discover")["result"]["capabilities"]["extensions"].to_object().contains("io.modelcontextprotocol/tasks"));
+
+    // A client without the Tasks extension waits for the result and hears the progress of its token
+    const std::int64_t waited =
+        gateway.send("tools/call", JSONObject{{"name", "mne_tool_mcp_fake_tool"}, {"arguments", JSONObject{{"steps", 3}, {"delay", 50}}}, {"_meta", JSONObject{{"progressToken", "p1"}}}});
+    const JSONObject answer = gateway.response(waited);
+    QCOMPARE(answer["result"]["resultType"].to_std_string(), std::string("complete"));
+    QCOMPARE(answer["result"]["structuredContent"]["result"]["steps"].to_integer(), std::int64_t{3});
+    std::vector<double> progress;
+    for (JSONObject note = gateway.notification("notifications/progress", 1s); !note.empty(); note = gateway.notification("notifications/progress", 1s)) {
+        QCOMPARE(note["params"]["progressToken"].to_std_string(), std::string("p1"));
+        progress.push_back(note["params"]["progress"].to_double());
+    }
+    QVERIFY2(progress.size() >= 3, std::format("{} progress notifications", progress.size()).c_str());
+    QVERIFY(std::ranges::is_sorted(progress));
+    QCOMPARE(progress.back(), 1.0);
+
+    // A client with the Tasks extension gets a task at once and polls it
+    JSONObject tasksMeta = modern_meta();
+    tasksMeta.insert("io.modelcontextprotocol/clientCapabilities", JSONObject{{"extensions", JSONObject{{"io.modelcontextprotocol/tasks", JSONObject()}}}});
+    const JSONObject created =
+        gateway.request("tools/call", JSONObject{{"name", "mne_tool_mcp_fake_tool"}, {"arguments", JSONObject{{"steps", 5}, {"delay", 100}}}, {"_meta", tasksMeta}})["result"].to_object();
+    QCOMPARE(created["resultType"].to_std_string(), std::string("task"));
+    QCOMPARE(created["status"].to_std_string(), std::string("working"));
+    QVERIFY(created["pollIntervalMs"].to_integer() > 0);
+    QVERIFY(!created["createdAt"].to_string().empty());
+    const std::string taskId = created["taskId"].to_std_string();
+    JSONObject state;
+    QVERIFY(eventually(
+        [&] {
+            state = gateway.request("tasks/get", JSONObject{{"taskId", taskId}})["result"].to_object();
+            return state["status"].to_string() != "working";
+        },
+        30s));
+    QCOMPARE(state["status"].to_std_string(), std::string("completed"));
+    QCOMPARE(state["resultType"].to_std_string(), std::string("complete"));
+    QCOMPARE(state["result"]["structuredContent"]["result"]["steps"].to_integer(), std::int64_t{5});
+    QVERIFY(state["statusMessage"].to_string().find("finished") != std::string::npos);
+    QVERIFY(gateway.request("tasks/update", JSONObject{{"taskId", taskId}, {"inputResponses", JSONObject()}}).contains("result"));
+
+    // A long task is cancelled
+    const std::string longTask = gateway.request("tools/call", JSONObject{{"name", "mne_tool_mcp_fake_tool"}, {"arguments", JSONObject{{"steps", 1000}, {"delay", 100}}}, {"_meta", tasksMeta}})["result"]["taskId"].to_std_string();
+    QVERIFY(eventually([&] { return gateway.request("tasks/get", JSONObject{{"taskId", longTask}})["result"]["statusMessage"].to_string().find("step") != std::string::npos; }, 10s));
+    QVERIFY(gateway.request("tasks/cancel", JSONObject{{"taskId", longTask}}).contains("result"));
+    QCOMPARE(gateway.request("tasks/get", JSONObject{{"taskId", longTask}})["result"]["status"].to_std_string(), std::string("cancelled"));
+    QCOMPARE(gateway.request("tasks/get", JSONObject{{"taskId", "task-none"}})["error"]["code"].to_integer(), std::int64_t{-32602});
+    // Tools that answer at once stay ordinary calls
+    QCOMPARE(gateway.request("tools/call", JSONObject{{"name", "mne_instances"}, {"arguments", JSONObject{{"action", "list"}}}, {"_meta", tasksMeta}})["result"]["resultType"].to_std_string(),
+             std::string("complete"));
+    QCOMPARE(gateway.finish(), 0);
+}
+
+//=============================================================================================================
+
+void TestMneMcp::startsApplicationsOnDemand()
+{
+    if (viz_application().empty()) {
+        QSKIP("ex_viz_application is not built");
+    }
+    Gateway gateway;
+    QVERIFY(gateway.start({"--no-tools", "--apps-dir", QString::fromStdString(viz_application().parent_path().string()), "--idle", "3", "--poll", "100"}, true));
+
+    // Its commands are tools before it runs, from its --registry-json
+    const JSONObject tool = tool_named(gateway.request("tools/list")["result"]["tools"].to_array(), "mne_app_ex_viz_application");
+    QVERIFY2(!tool.empty(), "ex_viz_application is offered as mne_app_ex_viz_application");
+    const JSONArray commands = tool["inputSchema"]["properties"]["command"]["enum"].to_array();
+    QVERIFY(commands.contains(JSONValue("example.frequency")));
+    QVERIFY(commands.contains(JSONValue("edit.undo")));
+    QVERIFY(!commands.contains(JSONValue("control.grant")));
+    QVERIFY(tool["description"].to_string().find("Sets the frequency of the sine") != std::string::npos);
+    QCOMPARE(tool["annotations"]["readOnlyHint"].to_bool(true), false);
+    QCOMPARE(gateway.call("mne_instances", JSONObject{{"action", "list"}})["structuredContent"]["result"]["instances"].to_array().size(), std::size_t{0});
+    QCOMPARE(error_code(gateway.call("mne_app_ex_viz_application", JSONObject{{"command", "example.nothing"}})), std::string("unknown_command"));
+
+    // The first call starts it headless; it may act there
+    const JSONObject set = gateway.call("mne_app_ex_viz_application", JSONObject{{"command", "example.frequency"}, {"params", JSONObject{{"hz", 4.0}}}});
+    QVERIFY2(!set["isError"].to_bool(true), text_of(set).c_str());
+    QCOMPARE(set["structuredContent"]["launched"].to_bool(false), true);
+    const std::string id = set["structuredContent"]["instance"].to_std_string();
+    QVERIFY(id.starts_with("ex_viz_application-"));
+    // 4 Hz over one second: 8 half periods, 2 f - 1 = 7 sign changes
+    JSONObject signal = gateway.call("mne_app_ex_viz_application", JSONObject{{"command", "example.signal"}});
+    QCOMPARE(signal["structuredContent"]["instance"].to_std_string(), id);
+    QVERIFY(!signal["structuredContent"].to_object().contains("launched"));
+    QCOMPARE(signal["structuredContent"]["result"]["frequency"].to_double(), 4.0);
+    QCOMPARE(signal["structuredContent"]["result"]["zero_crossings"].to_integer(), std::int64_t{7});
+    // Undo through the registry: back to 10 Hz, 19 sign changes
+    QVERIFY(!gateway.call("mne_app_ex_viz_application", JSONObject{{"command", "edit.undo"}})["isError"].to_bool(true));
+    signal = gateway.call("mne_app_ex_viz_application", JSONObject{{"command", "example.signal"}});
+    QCOMPARE(signal["structuredContent"]["result"]["frequency"].to_double(), 10.0);
+    QCOMPARE(signal["structuredContent"]["result"]["zero_crossings"].to_integer(), std::int64_t{19});
+    // The application checks the parameters
+    QCOMPARE(error_code(gateway.call("mne_app_ex_viz_application", JSONObject{{"command", "example.frequency"}, {"params", JSONObject{{"hz", 100.0}}}})),
+             std::string("invalid_params"));
+
+    const JSONObject running = gateway.call("mne_instances", JSONObject{{"action", "list"}})["structuredContent"]["result"]["instances"][0].to_object();
+    QCOMPARE(running["id"].to_std_string(), id);
+    QCOMPARE(running["started_by_gateway"].to_bool(false), true);
+    QCOMPARE(running["access"].to_std_string(), std::string("act"));
+    const std::int64_t pid = running["pid"].to_integer();
+    QVERIFY(process_running(pid));
+
+    // Idle for longer than --idle: the gateway stops what it started
+    QVERIFY2(eventually([pid] { return !process_running(pid); }, 30s), "the idle instance was stopped");
+    QVERIFY(eventually([&] { return gateway.call("mne_instances", JSONObject{{"action", "list"}})["structuredContent"]["result"]["instances"].to_array().empty(); }, 10s));
+
+    // mne_instances launches it too, once: a second launch finds the running instance
+    const JSONObject launched = gateway.call("mne_instances", JSONObject{{"action", "launch"}, {"application", "ex_viz_application"}});
+    QVERIFY2(!launched["isError"].to_bool(true), text_of(launched).c_str());
+    const std::string again = gateway.call("mne_instances", JSONObject{{"action", "launch"}, {"application", "ex_viz_application"}})["structuredContent"]["result"]["instance"]["id"].to_std_string();
+    QCOMPARE(again, launched["structuredContent"]["result"]["instance"]["id"].to_std_string());
+    QCOMPARE(error_code(gateway.call("mne_instances", JSONObject{{"action", "launch"}, {"application", "mne_browse"}})), std::string("invalid_params"));
+    const std::int64_t relaunched = launched["structuredContent"]["result"]["instance"]["pid"].to_integer();
+    QCOMPARE(gateway.finish(), 0);
+    QVERIFY2(eventually([relaunched] { return !process_running(relaunched); }, 20s), "the gateway stopped what it launched when it ended");
+}
+
+//=============================================================================================================
+
+void TestMneMcp::leavesTheUsersInstanceAlone()
+{
+    if (viz_application().empty()) {
+        QSKIP("ex_viz_application is not built");
+    }
+    const QString apps = QString::fromStdString(viz_application().parent_path().string());
+    // The user's own instance, without granting agents to act
+    QProcess user;
+    user.start(QString::fromStdString(viz_application().string()), {"--headless", "--control"});
+    QVERIFY(user.waitForStarted(10000));
+    const auto userPid = static_cast<std::int64_t>(user.processId());
+    QVERIFY(eventually([&] { return std::ranges::any_of(find_instances("ex_viz_application"), [&](const ApplicationInstance& found) { return found.pid == userPid; }); }, 60s));
+    {
+        Gateway gateway;
+        QVERIFY(gateway.start({"--no-tools", "--apps-dir", apps, "--idle", "1", "--poll", "100"}, true));
+        // The gateway uses it as it is: observing works, acting needs the user's consent
+        const JSONObject signal = gateway.call("mne_app_ex_viz_application", JSONObject{{"command", "example.signal"}});
+        QVERIFY2(!signal["isError"].to_bool(true), text_of(signal).c_str());
+        QCOMPARE(signal["structuredContent"]["instance"].to_std_string(), std::format("ex_viz_application-{}", userPid));
+        QVERIFY(!signal["structuredContent"].to_object().contains("launched"));
+        const JSONObject refused = gateway.call("mne_app_ex_viz_application", JSONObject{{"command", "example.frequency"}, {"params", JSONObject{{"hz", 4.0}}}});
+        QCOMPARE(error_code(refused), std::string("forbidden"));
+        QVERIFY(refused["content"][0]["text"].to_string().find("grants them to act") != std::string::npos);
+        QCOMPARE(gateway.call("mne_instances", JSONObject{{"action", "list"}})["structuredContent"]["result"]["instances"][0]["started_by_gateway"].to_bool(true), false);
+        // Named instances, the channel's own methods and malformed parameters
+        const std::string userId = std::format("ex_viz_application-{}", userPid);
+        QVERIFY(!gateway.call("mne_app_ex_viz_application", JSONObject{{"command", "app.about"}, {"instance", userId}})["isError"].to_bool(true));
+        QCOMPARE(error_code(gateway.call("mne_app_ex_viz_application", JSONObject{{"command", "app.about"}, {"instance", "ex_viz_application-1"}})), std::string("unknown_instance"));
+        QCOMPARE(error_code(gateway.call("mne_app_ex_viz_application", JSONObject{{"command", "control.grant"}})), std::string("forbidden"));
+        QCOMPARE(error_code(gateway.call("mne_app_ex_viz_application", JSONObject{{"command", "example.signal"}, {"params", "none"}})), std::string("invalid_params"));
+        QCOMPARE(error_code(gateway.call("mne_app_ex_viz_application", JSONObject{{"params", JSONObject()}})), std::string("invalid_params"));
+        // Idle longer than --idle, and the gateway ends: the user's instance runs on
+        QTest::qWait(3000);
+        QCOMPARE(user.state(), QProcess::Running);
+        QCOMPARE(gateway.finish(), 0);
+    }
+    QTest::qWait(500);
+    QCOMPARE(user.state(), QProcess::Running);
+    user.terminate();
+    QVERIFY(user.waitForFinished(20000));
+
+    // What the gateway started ends with it
+    Gateway gateway;
+    QVERIFY(gateway.start({"--no-tools", "--apps-dir", apps}, true));
+    const JSONObject started = gateway.call("mne_app_ex_viz_application", JSONObject{{"command", "example.signal"}});
+    QVERIFY2(!started["isError"].to_bool(true), text_of(started).c_str());
+    QCOMPARE(started["structuredContent"]["launched"].to_bool(false), true);
+    const std::int64_t pid = gateway.call("mne_instances", JSONObject{{"action", "list"}})["structuredContent"]["result"]["instances"][0]["pid"].to_integer();
+    QVERIFY(process_running(pid));
+    QCOMPARE(gateway.finish(), 0);
+    QVERIFY2(eventually([pid] { return !process_running(pid); }, 20s), "the instance the gateway started ended with it");
+}
+
+//=============================================================================================================
+
+void TestMneMcp::reportsBrokenToolsAndApplications()
+{
+#if defined(_WIN32)
+    QSKIP("the broken tools and applications are shell scripts");
+#else
+    // Executables that do not describe themselves are not offered; the gateway says why on standard error
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const std::filesystem::path folder = path_from_utf8(dir.path().toStdString());
+    const auto script = [&](const std::string& name, const std::string& body) {
+        const std::filesystem::path file = folder / name;
+        {
+            std::ofstream out(file, std::ios::binary);
+            out << "#!/bin/sh\n"
+                << body << "\n";
+        }
+        std::filesystem::permissions(file, std::filesystem::perms::owner_all, std::filesystem::perm_options::add);
+        return file;
+    };
+    script("mne_fails", "exit 3");
+    script("mne_prints_text", "echo hello");
+    script("mne_other_schema", R"(echo '{"schema": "other/1", "name": "mne_other_schema"}')");
+    script("mne_wrong_name", R"(echo '{"schema": "mne-cpp.tool-description/1", "name": "mne_someone", "input_schema": {"type": "object", "properties": {}}}')");
+    script("mne_no_schema", R"(echo '{"schema": "mne-cpp.tool-description/1", "name": "mne_no_schema", "input_schema": {"type": "string"}}')");
+    std::ofstream(folder / "mne_not_executable") << "#!/bin/sh\n";
+    std::ofstream(folder / "readme.txt") << "not a tool\n";
+    // An application whose registry export fails and one that ends before it opens its channel
+    script("mne_app_broken", R"(if [ "$1" = "--registry-json" ]; then exit 4; fi)");
+    script("mne_app_short", R"(if [ "$1" = "--registry-json" ]; then echo '{"commands": [{"id": "short.run", "label": "Run", "effects": ["observe"]}]}'; fi; exit 0)");
+    const std::filesystem::path manifest = folder / "manifest.json";
+    std::ofstream(manifest) << R"({"applications": [
+        {"application": "mne_app_broken", "registry": ["--registry-json"], "launch": ["--headless"]},
+        {"application": "mne_app_short", "title": "Short", "registry": ["--registry-json"], "launch": ["--headless"]},
+        {"application": "mne_app_missing", "registry": ["--registry-json"]},
+        {"title": "no name"}]})";
+
+    const ToolRun run = run_tool({"--list-tools", "--tools-dir", dir.path(), "--manifest", QString::fromStdString(manifest.string()), "--apps-dir", dir.path()}, true);
+    QCOMPARE(run.exit_code, 0);
+    for (const char* reason : {"mne_fails: --describe-json failed (exit code 3)", "mne_prints_text: --describe-json wrote no JSON object",
+                               "mne_other_schema: its --describe-json is not mne-cpp.tool-description/1", "mne_wrong_name: it describes itself as 'mne_someone'",
+                               "mne_no_schema: its input schema is no object schema", "mne_app_broken is not described: its registry export failed (exit code 4)"}) {
+        QVERIFY2(run.err.find(reason) != std::string::npos, (std::string(reason) + "\n" + run.err).c_str());
+    }
+    const JSONArray tools = JSONDocument::from_json(run.out).object()["tools"].to_array();
+    // The applications are no tools of the folder; only the one with a registry has a tool of its own
+    for (const char* name : {"mne_tool_fails", "mne_tool_app_short", "mne_tool_not_executable", "mne_app_app_broken", "mne_app_app_missing"}) {
+        QVERIFY2(tool_named(tools, name).empty(), name);
+    }
+    QVERIFY(!tool_named(tools, "mne_app_app_short").empty());
+
+    Gateway gateway;
+    QVERIFY(gateway.start({"--tools-dir", dir.path(), "--manifest", QString::fromStdString(manifest.string()), "--apps-dir", dir.path()}, true));
+    const JSONObject ended = gateway.call("mne_app_app_short", JSONObject{{"command", "short.run"}});
+    QCOMPARE(error_code(ended), std::string("failed"));
+    QVERIFY(ended["structuredContent"]["error"]["message"].to_string().find("ended before it opened its control channel") != std::string::npos);
+    QCOMPARE(error_code(gateway.call("mne_instances", JSONObject{{"action", "launch"}, {"application", "mne_app_missing"}})), std::string("invalid_params"));
+    QCOMPARE(gateway.finish(), 0);
+#endif
+}
+
+//=============================================================================================================
+// MAIN
+//=============================================================================================================
 
 QTEST_GUILESS_MAIN(TestMneMcp)
 

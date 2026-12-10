@@ -407,6 +407,14 @@ std::optional<MCPInstanceView> MCPInstanceHub::instance(std::string_view id) con
 
 //=============================================================================================================
 
+void MCPInstanceHub::remember_registry(const std::string& application, std::vector<JSONObject> commands)
+{
+    const std::lock_guard lock(m_mutex);
+    m_cache[application] = std::move(commands);
+}
+
+//=============================================================================================================
+
 std::map<std::string, std::vector<JSONObject>> MCPInstanceHub::cached_registries() const
 {
     std::set<std::string> running;

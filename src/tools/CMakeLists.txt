@@ -458,5 +458,26 @@ endfunction()
 set_property(GLOBAL PROPERTY MNE_CLI_TOOL_TARGETS "")
 mne_collect_tool_executables("${CMAKE_CURRENT_SOURCE_DIR}")
 
+## The manifest of the MCP gateway next to it: the applications on the shared frame and the command-line tools it
+## offers as MCP tools (T15.1, D50), so it never runs an executable that is not a tool
+if(TARGET mne_mcp)
+  get_property(mcp_tool_targets GLOBAL PROPERTY MNE_CLI_TOOL_TARGETS)
+  set(mcp_tool_names "")
+  foreach(tool_target IN LISTS mcp_tool_targets)
+    get_target_property(tool_name ${tool_target} OUTPUT_NAME)
+    if(NOT tool_name)
+      set(tool_name ${tool_target})
+    endif()
+    if(NOT tool_name STREQUAL "mne_mcp")
+      list(APPEND mcp_tool_names "\"${tool_name}\"")
+    endif()
+  endforeach()
+  list(SORT mcp_tool_names)
+  list(JOIN mcp_tool_names ",\n    " MNE_MCP_TOOLS)
+  configure_file(server/mne_mcp/mne_mcp.json.in "${CMAKE_CURRENT_BINARY_DIR}/mne_mcp.json" @ONLY)
+  file(GENERATE OUTPUT "$<TARGET_FILE_DIR:mne_mcp>/mne_mcp.json" INPUT "${CMAKE_CURRENT_BINARY_DIR}/mne_mcp.json")
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/mne_mcp.json" DESTINATION bin COMPONENT applications)
+endif()
+
 # One access header per library each file uses (T11.4); multi-file targets precompile them
 mne_precompile_consumer_headers(${CMAKE_CURRENT_SOURCE_DIR})

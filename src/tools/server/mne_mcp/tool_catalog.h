@@ -15,6 +15,10 @@
  * tool's annotations from the effects of all entries it can run. Device controls and node parameters, which come and
  * go at run time, are addressed by name through mne_device and mne_pipeline, and every entry of every registry is
  * reachable through mne_command, so every command of MNE Scan is an MCP tool call.
+ *
+ * Next to these the catalog serves, through one gateway (D50), a tool mne_app_<name> per application of the manifest
+ * on the shared frame (its commands known from --registry-json before it runs; a call starts it headless on demand,
+ * MCPApplications) and a tool mne_tool_<name> per command-line tool (MCPToolDirectory).
  */
 
 #ifndef MNE_MCP_TOOL_CATALOG_H
@@ -24,6 +28,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "applications.h"
+#include "cli_tools.h"
 #include "instance_hub.h"
 
 //=============================================================================================================
@@ -74,6 +80,9 @@ public:
         std::chrono::milliseconds call_timeout{std::chrono::seconds(30)};        /**< Longest wait for an application's reply. */
         std::chrono::milliseconds launch_timeout{std::chrono::seconds(60)};      /**< Longest wait for a launched service. */
         std::chrono::milliseconds poll_interval{std::chrono::milliseconds(200)}; /**< Interval of mne_observe wait. */
+        std::chrono::milliseconds idle_timeout{std::chrono::seconds(600)};       /**< Idle time after which a started instance stops, for descriptions. */
+        MCPApplications* applications = nullptr;                                 /**< The applications of the manifest; null for none. */
+        MCPToolDirectory* cli_tools = nullptr;                                   /**< The command-line tools; null for none. */
     };
 
     //=========================================================================================================
@@ -92,12 +101,15 @@ public:
      *
      * @param[in] name        The tool.
      * @param[in] arguments   Its arguments.
-     * @param[in] cancelled   Set when the client cancels the request; long actions stop then.
+     * @param[in] context     Set cancelled when the client cancels the request (long actions stop then); receives progress.
      *
      * @return The CallToolResult ({"content", "structuredContent", "isError"}), or a protocol error (an unknown tool).
      */
     [[nodiscard]] std::expected<mne::JSONObject, MCPProtocolError> call(std::string_view name, const mne::JSONObject& arguments,
-                                                                        const std::atomic<bool>& cancelled);
+                                                                        const MCPCallContext& context);
+
+    /** @param[in] name   A tool. @return Whether its calls are long jobs, served as tasks where the client supports them. */
+    [[nodiscard]] bool is_job(std::string_view name) const;
 
     /** @return The resources: the list of applications and the status, alerts and results of each. */
     [[nodiscard]] mne::JSONArray resources() const;

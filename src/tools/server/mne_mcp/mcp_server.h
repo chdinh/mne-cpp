@@ -18,6 +18,11 @@
  * resources/list, resources/templates/list, resources/read, subscriptions/listen (2026-07-28), resources/subscribe and
  * resources/unsubscribe (earlier revisions), notifications/cancelled. tools/call and resources/read run on threads of
  * their own, so a long call (mne_observe wait) does not hold the others and can be cancelled.
+ *
+ * Long jobs (the runs of command-line tools) use the Tasks extension (io.modelcontextprotocol/tasks) when a
+ * 2026-07-28 client declares it in its per-request capabilities: tools/call returns a task at once, and tasks/get,
+ * tasks/update and tasks/cancel follow it. Otherwise the call answers when it is done; a request with a progressToken
+ * receives notifications/progress meanwhile, in both eras.
  */
 
 #ifndef MNE_MCP_MCP_SERVER_H
@@ -34,6 +39,8 @@
 //=============================================================================================================
 
 #include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <istream>
 #include <map>
@@ -114,11 +121,28 @@ private:
         std::shared_ptr<std::atomic<bool>> done;
     };
 
+    /** @brief A task of the Tasks extension: a tools/call that runs while the client polls. */
+    struct Task
+    {
+        std::string id;
+        std::string status{"working"};
+        std::string message;
+        std::string created;
+        std::string updated;
+        std::chrono::steady_clock::time_point expires;
+        mne::JSONObject result;
+        mne::JSONObject error;
+        std::shared_ptr<std::atomic<bool>> cancelled;
+    };
+
     void handle_line(std::string_view line);
     void handle_request(const mne::JSONValue& id, const std::string& method, const mne::JSONObject& params);
     void handle_notification(const std::string& method, const mne::JSONObject& params);
     void serve(const mne::JSONValue& id, const std::string& method, const mne::JSONObject& params);
     void listen(const mne::JSONValue& id, const mne::JSONObject& params);
+    void call_tool(const mne::JSONValue& id, const mne::JSONObject& params);
+    void serve_task(const mne::JSONValue& id, const std::string& method, const mne::JSONObject& params);
+    [[nodiscard]] mne::JSONObject task_json(const Task& task) const;
     void on_hub(MCPHubEvent event, const std::string& instance);
     void send(const mne::JSONObject& message);
     void send_result(const mne::JSONValue& id, mne::JSONObject result);
@@ -143,6 +167,8 @@ private:
     std::string m_resourcesText;
     std::map<std::string, std::shared_ptr<std::atomic<bool>>> m_active;
     std::vector<Worker> m_workers;
+    std::map<std::string, Task> m_tasks;
+    std::uint64_t m_taskCounter = 0;
 };
 
 } // namespace mcpgateway

@@ -134,6 +134,16 @@ public:
     /** @param[in] id   An application id. @return It, or nullopt. */
     [[nodiscard]] std::optional<MCPInstanceView> instance(std::string_view id) const;
 
+    //=========================================================================================================
+    /**
+     * Remembers the static registry of an application that is not running, e.g. read from its --registry-json, so
+     * the tools are described before it runs; only in memory.
+     *
+     * @param[in] application   The application.
+     * @param[in] commands      Its static registry entries.
+     */
+    void remember_registry(const std::string& application, std::vector<mne::JSONObject> commands);
+
     /** @return The remembered static registry entries per application, of applications without a running instance. */
     [[nodiscard]] std::map<std::string, std::vector<mne::JSONObject>> cached_registries() const;
 

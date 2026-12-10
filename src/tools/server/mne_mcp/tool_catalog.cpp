@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <format>
 #include <map>
@@ -582,6 +583,86 @@ JSONObject tool_json(const ToolSpec& tool, const Known& known)
                       {"annotations", JSONObject{{"title", tool.title}, {"readOnlyHint", readOnly}, {"destructiveHint", !readOnly && (effects & (EffectRecord | EffectStimulate | EffectWriteFile)) != 0}, {"idempotentHint", idempotent}, {"openWorldHint", false}}}};
 }
 
+/** @return The description line of one command of an application's tool. */
+std::string command_line_text(const JSONObject& entry)
+{
+    std::string line = std::format("- {}: {}.", entry["id"].to_string(), entry["label"].to_string());
+    if (const std::string_view about = entry["description"].to_string(); !about.empty() && about != entry["label"].to_string()) {
+        line += std::format(" {}", about);
+    }
+    line += std::format(" [{}", effect_text(effects_of(entry)));
+    if (const std::string_view when = entry["when"].to_string(); !when.empty()) {
+        line += std::format("; when {}", when);
+    }
+    line += "]";
+    if (const std::string params = parameter_text(entry["params"].to_object(), JSONObject()); !params.empty()) {
+        line += std::format(" Parameters: {}.", params);
+    }
+    if (const JSONArray& examples = entry["examples"].to_array(); !examples.empty() && !examples.first().to_object().empty()) {
+        line += std::format(" Example params: {}", json_text(examples.first()));
+    }
+    return line;
+}
+
+/** @return The MCP tool of an application of the manifest, or an empty object if its registry is unknown. */
+JSONObject application_tool_json(const MCPApplicationSpec& spec, std::chrono::milliseconds idle)
+{
+    if (!spec.enabled || spec.path.empty() || spec.commands.empty()) {
+        return {};
+    }
+    std::uint32_t effects = 0;
+    JSONArray ids;
+    JSONArray typed;
+    std::string lines;
+    for (const JSONObject& entry : spec.commands) {
+        const std::string id = entry["id"].to_std_string();
+        if (id.starts_with("control.")) {
+            continue;
+        }
+        effects |= effects_of(entry);
+        ids.append(id);
+        lines += command_line_text(entry) + "\n";
+        if (const JSONObject& params = entry["params"].to_object(); !params["properties"].to_object().empty()) {
+            typed.append(JSONObject{{"if", JSONObject{{"properties", JSONObject{{"command", JSONObject{{"const", id}}}}}, {"required", JSONArray{"command"}}}},
+                                    {"then", JSONObject{{"properties", JSONObject{{"params", params}}}}}});
+        }
+    }
+    const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(idle).count();
+    std::string description = spec.description.empty() ? spec.title : spec.description;
+    description += std::format("\n\nRuns a command of {} ('command', with its 'params'). If {} does not run, the gateway starts it without a window "
+                               "and stops it again after {} idle; agents may act in an instance the gateway started. An instance the user started is "
+                               "used as it is ('instance' names one if several run): there agents observe until the user grants them to act.\n\nCommands:\n{}",
+                               spec.title, spec.title, minutes > 0 ? std::format("{} min", minutes) : std::format("{} s", std::chrono::duration_cast<std::chrono::seconds>(idle).count()),
+                               lines);
+    JSONObject input{{"type", "object"},
+                     {"properties",
+                      JSONObject{{"command", JSONObject{{"type", "string"}, {"enum", ids}, {"description", "The command to run; see the description."}}},
+                                 {"params", JSONObject{{"type", "object"}, {"description", "Its parameters, as the command's schema says."}}},
+                                 {"instance", string_property(std::format("Id of a running {} (mne_instances list); left out: the one running, else a new one.", spec.title))},
+                                 {"detail", JSONObject{{"type", "string"}, {"enum", JSONArray{"summary", "normal", "full"}}, {"default", "normal"}, {"description", "How much of long lists and texts the result keeps."}}}}},
+                     {"required", JSONArray{"command"}},
+                     {"additionalProperties", false}};
+    if (!typed.empty()) {
+        input.insert("allOf", typed);
+    }
+    const JSONObject outputSchema{
+        {"type", "object"},
+        {"properties",
+         JSONObject{{"instance", string_property("The instance that ran it.")},
+                    {"command", string_property("The command.")},
+                    {"launched", JSONObject{{"type", "boolean"}, {"description", "Whether the gateway started the instance for this call."}}},
+                    {"result", JSONObject{{"description", "The command's result, as its result schema says."}}},
+                    {"error", JSONObject{{"type", "object"}, {"description", "Why it failed or was refused: code, message, hint."}}},
+                    {"truncated", JSONObject{{"type", "boolean"}, {"description", "Whether long lists or texts were shortened (detail)."}}}}}};
+    const bool readOnly = effects == EffectObserve;
+    return JSONObject{{"name", spec.tool_name()},
+                      {"title", spec.title},
+                      {"description", description},
+                      {"inputSchema", input},
+                      {"outputSchema", outputSchema},
+                      {"annotations", JSONObject{{"title", spec.title}, {"readOnlyHint", readOnly}, {"destructiveHint", !readOnly && (effects & (EffectRecord | EffectStimulate | EffectWriteFile)) != 0}, {"idempotentHint", readOnly}, {"openWorldHint", false}}}};
+}
+
 /** @return @p value with lists and texts shortened to @p items elements and @p chars bytes. */
 JSONValue trimmed(const JSONValue& value, std::size_t items, std::size_t chars, bool& truncated)
 {
@@ -671,9 +752,9 @@ std::string lower(std::string_view text)
 std::string error_text(const CommandError& error, std::string_view instance, std::string_view command)
 {
     if (error.code == "forbidden") {
-        return std::format("Refused by {}: {}. Agents only observe until the operator at the acquisition computer grants them to act in this "
-                           "session (in MNE Scan the operator allows agent control; an operator client calls control.grant). Observing "
-                           "(mne_observe, list and get actions) keeps working; ask the operator, then try again. Hint: {}",
+        return std::format("Refused by {}: {}. Agents only observe until the operator at the application grants them to act in this "
+                           "session (in the window the operator allows agent control, app.grant_agents; an operator client calls control.grant). "
+                           "Observing (mne_observe, list and get actions) keeps working; ask the operator, then try again. Hint: {}",
                            instance.empty() ? std::string_view("the application") : instance, error.message, error.hint);
     }
     std::string text = std::format("{} failed ({}): {}", command.empty() ? std::string_view("the action") : command, error.code, error.message);
@@ -688,17 +769,19 @@ class ToolCall
 {
 public:
     ToolCall(MCPInstanceHub& hub, const MCPToolCatalog::Options& options, std::string_view action, const JSONObject& arguments,
-             const std::atomic<bool>& cancelled)
+             const std::atomic<bool>& cancelled, const MCPCallContext* context = nullptr)
     : m_hub(hub)
     , m_options(options)
     , m_action(action)
     , m_arguments(arguments)
     , m_cancelled(cancelled)
     , m_detail(arguments["detail"].to_string("normal"))
+    , m_context(context)
     {
     }
 
     [[nodiscard]] JSONObject run(const ActionSpec& spec);
+    [[nodiscard]] JSONObject run_application(const MCPApplicationSpec& spec);
 
 private:
     [[nodiscard]] JSONObject succeed(const JSONValue& result) const;
@@ -724,8 +807,10 @@ private:
     const JSONObject& m_arguments;
     const std::atomic<bool>& m_cancelled;
     std::string m_detail;
+    const MCPCallContext* m_context;
     std::string m_instance;
     std::string m_command;
+    bool m_launched = false;
 };
 
 JSONObject ToolCall::succeed(const JSONValue& result) const
@@ -740,6 +825,9 @@ JSONObject ToolCall::succeed(const JSONValue& result) const
     }
     if (truncated) {
         structured.insert("truncated", true);
+    }
+    if (m_launched) {
+        structured.insert("launched", true);
     }
     return JSONObject{{"content", JSONArray{JSONObject{{"type", "text"}, {"text", json_text(structured)}}}}, {"structuredContent", structured}, {"isError", false}};
 }
@@ -906,15 +994,27 @@ JSONObject ToolCall::list_instances()
     m_hub.refresh();
     JSONArray list;
     for (const MCPInstanceView& view : m_hub.instances()) {
-        list.append(view.to_json());
+        JSONObject entry = view.to_json();
+        entry.insert("started_by_gateway", m_options.applications != nullptr && m_options.applications->started_here(view.id));
+        list.append(entry);
     }
     return succeed(JSONObject{{"instances", list}});
 }
 
 JSONObject ToolCall::launch()
 {
-    if (const std::string_view application = m_arguments["application"].to_string("mne_scan"); application != "mne_scan") {
-        return fail(CommandError{"invalid_params", std::format("cannot launch '{}'", application), "Only mne_scan can be launched."});
+    if (const std::string application(m_arguments["application"].to_string("mne_scan")); application != "mne_scan") {
+        const std::optional<MCPApplicationSpec> spec = m_options.applications ? m_options.applications->find(application) : std::nullopt;
+        if (!spec || !spec->enabled || spec->path.empty()) {
+            return fail(CommandError{"invalid_params", std::format("cannot launch '{}'", application), "mne_scan and the installed applications of mne_mcp.json can be launched."});
+        }
+        const auto started = m_options.applications->launch(application, &m_cancelled);
+        if (!started) {
+            return fail(started.error());
+        }
+        m_instance = *started;
+        const std::optional<MCPInstanceView> view = m_hub.instance(*started);
+        return succeed(JSONObject{{"instance", view ? view->to_json() : JSONObject{{"id", *started}}}});
     }
     std::error_code error;
     if (m_options.scan_executable.empty() || !std::filesystem::exists(m_options.scan_executable, error)) {
@@ -1081,6 +1181,77 @@ JSONObject ToolCall::wait()
     }
 }
 
+JSONObject ToolCall::run_application(const MCPApplicationSpec& spec)
+{
+    const auto command = text_argument("command");
+    if (!command) {
+        return fail(command.error());
+    }
+    m_command = *command;
+    if (m_command.starts_with("control.")) {
+        return fail(CommandError{"forbidden", std::format("'{}' belongs to the control channel itself", m_command), "Use the application's commands."});
+    }
+    if (m_arguments.contains("params") && !m_arguments["params"].is_object()) {
+        return fail(CommandError{"invalid_params", "'params' must be an object", {}});
+    }
+    MCPApplications& applications = *m_options.applications;
+    std::vector<MCPInstanceView> views;
+    if (m_arguments.contains("instance")) {
+        const std::string id = m_arguments["instance"].to_std_string();
+        std::optional<MCPInstanceView> view = m_hub.instance(id);
+        if (!view) {
+            m_hub.refresh();
+            view = m_hub.instance(id);
+        }
+        if (!view || view->instance.application != spec.application) {
+            return fail(CommandError{"unknown_instance", std::format("no running {} '{}'", spec.title, id), "mne_instances list shows the running applications."});
+        }
+        views.push_back(std::move(*view));
+    } else {
+        m_hub.refresh();
+        for (MCPInstanceView& view : m_hub.instances()) {
+            if (view.instance.application == spec.application) {
+                views.push_back(std::move(view));
+            }
+        }
+        // An instance the gateway started serves first; the user's own instance otherwise
+        if (const auto own = std::ranges::find_if(views, [&](const MCPInstanceView& view) { return applications.started_here(view.id); }); own != views.end()) {
+            views = {*own};
+        }
+    }
+    if (views.size() > 1) {
+        std::string ids;
+        for (const MCPInstanceView& view : views) {
+            ids += (ids.empty() ? "" : ", ") + view.id;
+        }
+        return fail(CommandError{"ambiguous_instance", std::format("{} instances of {} run: {}", views.size(), spec.title, ids), "Name one with 'instance'."});
+    }
+    const bool knownStatic = std::ranges::any_of(spec.commands, [&](const JSONObject& entry) { return entry["id"].to_string() == m_command; });
+    if (views.empty()) {
+        if (!knownStatic) {
+            return fail(CommandError{"unknown_command", std::format("{} has no command '{}'", spec.title, m_command), "The tool's description lists its commands."});
+        }
+        if (m_context != nullptr) {
+            m_context->report(0.0, 1.0, std::format("starting {} headless", spec.title));
+        }
+        const auto started = applications.launch(spec.application, &m_cancelled);
+        if (!started) {
+            return fail(started.error());
+        }
+        const std::optional<MCPInstanceView> view = m_hub.instance(*started);
+        if (!view) {
+            return fail(CommandError{"disconnected", std::format("{} ended right after it started", spec.title), {}});
+        }
+        views.push_back(*view);
+        m_launched = true;
+    }
+    m_instance = views.front().id;
+    applications.touch(m_instance);
+    const CommandOutcome outcome = m_hub.call(m_instance, m_command, m_arguments["params"].to_object(JSONObject()), m_options.call_timeout);
+    applications.touch(m_instance);
+    return finish(outcome);
+}
+
 /** @return The parts of a resource URI mne://instances/<id>/<what>: id and what, or nullopt. */
 std::optional<std::pair<std::string, std::string>> instance_resource(std::string_view uri)
 {
@@ -1132,18 +1303,48 @@ JSONArray MCPToolCatalog::tools() const
             list.append(std::move(json));
         }
     }
+    if (m_options.applications != nullptr) {
+        for (const MCPApplicationSpec& spec : m_options.applications->applications()) {
+            if (JSONObject json = spec.own_tool ? application_tool_json(spec, m_options.idle_timeout) : JSONObject(); !json.empty()) {
+                list.append(std::move(json));
+            }
+        }
+    }
+    if (m_options.cli_tools != nullptr) {
+        for (const JSONValue& tool : m_options.cli_tools->tools()) {
+            list.append(tool);
+        }
+    }
     return list;
 }
 
 //=============================================================================================================
 
-std::expected<JSONObject, MCPProtocolError> MCPToolCatalog::call(std::string_view name, const JSONObject& arguments, const std::atomic<bool>& cancelled)
+bool MCPToolCatalog::is_job(std::string_view name) const
 {
+    return m_options.cli_tools != nullptr && m_options.cli_tools->has(name);
+}
+
+//=============================================================================================================
+
+std::expected<JSONObject, MCPProtocolError> MCPToolCatalog::call(std::string_view name, const JSONObject& arguments, const MCPCallContext& context)
+{
+    static const std::atomic<bool> never{false};
+    const std::atomic<bool>& cancelled = context.cancelled != nullptr ? *context.cancelled : never;
+    if (m_options.cli_tools != nullptr && m_options.cli_tools->has(name)) {
+        return m_options.cli_tools->call(name, arguments, context);
+    }
+    if (m_options.applications != nullptr) {
+        if (const std::optional<MCPApplicationSpec> spec = m_options.applications->find_tool(name); spec && !application_tool_json(*spec, m_options.idle_timeout).empty()) {
+            ToolCall running(m_hub, m_options, "run", arguments, cancelled, &context);
+            return running.run_application(*spec);
+        }
+    }
     if (std::ranges::none_of(kTools, [&](const ToolSpec& tool) { return name == tool.name; })) {
         return std::unexpected(MCPProtocolError{-32602, std::format("Unknown tool: {}", name), JSONObject()});
     }
     const std::string action = arguments["action"].to_std_string();
-    ToolCall running(m_hub, m_options, action, arguments, cancelled);
+    ToolCall running(m_hub, m_options, action, arguments, cancelled, &context);
     for (const ActionSpec& spec : kActions) {
         if (name == spec.tool && action == spec.action) {
             return running.run(spec);

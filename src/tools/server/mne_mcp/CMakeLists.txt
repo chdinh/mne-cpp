@@ -2,12 +2,17 @@
 # Copyright (c) 2026 MNE-CPP Authors
 #   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-# mne_mcp: the MCP gateway (`mne mcp` once the mne dispatcher exists, T15.1). Qt-free.
+# mne_mcp: the MCP gateway (`mne mcp` once the mne dispatcher exists, T15.1). Qt-free. Its manifest mne_mcp.json (the
+# applications and the command-line tools it serves) is generated next to it by src/tools/CMakeLists.txt.
 cmake_minimum_required(VERSION 3.14)
 project(mne_mcp LANGUAGES CXX)
 
 add_executable(${PROJECT_NAME}
     main.cpp
+    applications.cpp
+    applications.h
+    cli_tools.cpp
+    cli_tools.h
     instance_hub.cpp
     instance_hub.h
     mcp_server.cpp
