@@ -164,6 +164,22 @@ using namespace mne;
 namespace
 {
 
+// The inverse of a square matrix: one LU decomposition, the columns of the identity solved in parallel blocks
+Eigen::MatrixXf parallel_inverse(const Eigen::MatrixXf& matrix)
+{
+    const Eigen::PartialPivLU<Eigen::MatrixXf> lu(matrix);
+    const Eigen::Index n = matrix.rows();
+    constexpr Eigen::Index kBlock = 64;
+    Eigen::MatrixXf inverse(n, n);
+    const auto blocks = static_cast<std::size_t>((n + kBlock - 1) / kBlock);
+    ThreadPool::global().parallel_for(0, blocks, [&](std::size_t block) {
+        const Eigen::Index first = static_cast<Eigen::Index>(block) * kBlock;
+        const Eigen::Index width = std::min(kBlock, n - first);
+        inverse.middleCols(first, width) = lu.solve(Eigen::MatrixXf::Identity(n, n).middleCols(first, width));
+    });
+    return inverse;
+}
+
 struct ForwardThreadArg
 {
     //=========================================================================================================
@@ -976,22 +992,16 @@ Eigen::MatrixXf ConductorModel::fwd_bem_lin_pot_coeff(const std::vector<MeshSurf
  * Calculate the coefficients for linear collocation approach
  */
 {
-    int np1, np2, ntri, np_tot, np_max;
-    MeshTriangle* tri;
-    Eigen::Vector3d omega;
-    int j, k, p, q, c;
+    int np1, np2, ntri, np_tot;
+    int p, q;
     int joff, koff;
     MeshSurface* surf1;
     MeshSurface* surf2;
 
-    for (p = 0, np_tot = np_max = 0; p < static_cast<int>(surfs.size()); p++) {
+    for (p = 0, np_tot = 0; p < static_cast<int>(surfs.size()); p++)
         np_tot += surfs[p]->np;
-        if (surfs[p]->np > np_max)
-            np_max = surfs[p]->np;
-    }
 
     Eigen::MatrixXf mat = Eigen::MatrixXf::Zero(np_tot, np_tot);
-    Eigen::VectorXd row(np_max);
     for (p = 0, joff = 0; p < static_cast<int>(surfs.size()); p++, joff = joff + np1) {
         surf1 = surfs[p];
         np1 = surf1->np;
@@ -1002,26 +1012,23 @@ Eigen::MatrixXf ConductorModel::fwd_bem_lin_pot_coeff(const std::vector<MeshSurf
 
             mne::Log::info("\t\t{} ({}) -> {} ({}) ... ", fwd_bem_explain_surface(surf1->id), np1, fwd_bem_explain_surface(surf2->id), np2);
 
-            for (j = 0; j < np1; j++) {
-                for (k = 0; k < np2; k++)
-                    row[k] = 0.0;
-                for (k = 0, tri = surf2->tris.data(); k < ntri; k++, tri++) {
-                    /*
-               * No contribution from a triangle that
-               * this vertex belongs to
-               */
-                    if (p == q && (tri->vert[0] == j || tri->vert[1] == j || tri->vert[2] == j))
+            // The rows are independent: each vertex of the first surface against every triangle of the second
+            ThreadPool::global().parallel_for(0, static_cast<std::size_t>(np1), [&](std::size_t vertex) {
+                const int jv = static_cast<int>(vertex);
+                Eigen::VectorXd values = Eigen::VectorXd::Zero(np2);
+                Eigen::Vector3d coeffs;
+                for (int t = 0; t < ntri; t++) {
+                    MeshTriangle& triangle = surf2->tris[static_cast<std::size_t>(t)];
+                    // No contribution from a triangle that this vertex belongs to
+                    if (p == q && (triangle.vert[0] == jv || triangle.vert[1] == jv || triangle.vert[2] == jv))
                         continue;
-                    /*
-               * Otherwise do the hard job
-               */
-                    lin_pot_coeff(surf1->point(j), *tri, omega);
-                    for (c = 0; c < 3; c++)
-                        row[tri->vert[c]] = row[tri->vert[c]] - omega[c];
+                    lin_pot_coeff(surf1->point(jv), triangle, coeffs);
+                    for (int corner = 0; corner < 3; corner++)
+                        values[triangle.vert[corner]] -= coeffs[corner];
                 }
-                for (k = 0; k < np2; k++)
-                    mat(j + joff, k + koff) = row[k];
-            }
+                for (int v = 0; v < np2; v++)
+                    mat(jv + joff, v + koff) = static_cast<float>(values[v]);
+            });
             if (p == q) {
                 Eigen::MatrixXf sub_mat = mat.block(joff, koff, np1, np1);
                 correct_auto_elements(*surf1, sub_mat);
@@ -1140,8 +1147,7 @@ Eigen::MatrixXf ConductorModel::fwd_bem_multi_solution(Eigen::MatrixXf& solids, 
     for (k = 0; k < ntot; k++)
         solids(k, k) = solids(k, k) + 1.0;
 
-    Eigen::MatrixXf result = solids.inverse();
-    return result;
+    return parallel_inverse(solids);
 }
 
 //=============================================================================================================
@@ -1172,32 +1178,17 @@ void ConductorModel::fwd_bem_ip_modify_solution(Eigen::MatrixXf& solution, Eigen
         koff = koff + ntri[s];
     nlast = ntri[nsurf - 1];
 
-    Eigen::VectorXf row(nlast);
     mult = (1.0 + ip_mult) / ip_mult;
 
     mne::Log::info("\t\tCombining...");
-    mne::Log::info("t ");
-    ip_solution.transposeInPlace();
-
     for (s = 0, joff = 0; s < nsurf; s++) {
-        mne::Log::info("{}3 ", s + 1);
-        /*
-         * For each row in this surface block, compute dot products
-         * with the transposed ip_solution and subtract 2x the result
-         */
-        for (j = 0; j < ntri[s]; j++) {
-            for (k = 0; k < nlast; k++) {
-                row[k] = solution.row(j + joff).segment(koff, nlast).dot(ip_solution.row(k).head(nlast));
-            }
-            solution.row(j + joff).segment(koff, nlast) -= 2.0f * row.transpose();
-        }
+        // Each row of this surface block times the IP solution, subtracted twice
+        auto block = solution.block(joff, koff, ntri[s], nlast);
+        const Eigen::MatrixXf product = block * ip_solution;
+        block -= 2.0f * product;
         joff = joff + ntri[s];
     }
 
-    mne::Log::info("t ");
-    ip_solution.transposeInPlace();
-
-    mne::Log::info("33 ");
     /*
      * The lower right corner is a special case
      */
