@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026 MNE-CPP Authors
+#   Christoph Dinh <christoph.dinh@mne-cpp.org>
+
+#[=======================================================================[.rst:
+MneApplication
+--------------
+
+Builds an MNE-CPP application on the shared application frame of ``mne_viz``
+(``viz/app``, D49): one executable whose window runs in the backend chosen at
+run time (``--backend qt|sdl``, D43).
+
+.. command:: mne_add_application
+
+  ::
+
+    mne_add_application(<target>
+        SOURCES <file>...
+        [WINDOWS_ICON <file.ico>] [MACOS_ICON <file.icns>]
+        [BUNDLE_NAME <name> BUNDLE_IDENTIFIER <id>]
+        [INSTALL_DESTINATION <dir> | NO_INSTALL])
+
+  Makes the console executable ``<target>`` from ``SOURCES``, links ``mne_viz``
+  and the window backends that are built - ``mne_viz_qt`` with Qt
+  (``MNE_BUILD_QT``), then ``mne_viz_sdl`` - and compiles one registration file
+  per backend, generated from ``MneApplicationBackend.cpp.in``, plus the table
+  ``mne::viz::application_backends()`` of them (``MneApplicationBackends.cpp.in``,
+  the default first). The registrations call the generic
+  ``mne::viz::<backend>::make_workbench_host()`` of the backend library, so the
+  logic of an application has no conditional on the backends. The generated
+  files lie in ``${CMAKE_BINARY_DIR}/generated/<target>``, outside ``src/``, so
+  the coverage report does not count them. Without any backend the executable
+  runs headless only.
+
+  ``WINDOWS_ICON`` is the icon resource of the Windows executable and
+  ``MACOS_ICON`` the icon of the macOS bundle. With
+  ``BUNDLE_NAME`` and ``BUNDLE_IDENTIFIER``, an application built with Qt is the
+  app bundle ``<target>.app`` on macOS (``BUILD_MAC_APP_BUNDLE``) with the
+  Info.plist of ``MneApplicationInfo.plist.in``, and ``bin/<target>`` links to
+  its executable, also when installed. The executable is installed into
+  ``INSTALL_DESTINATION`` (``bin`` by default) unless ``NO_INSTALL`` is given.
+  The target property ``MNE_APPLICATION_BACKENDS`` lists the backends built.
+#]=======================================================================]
+
+set(_MNE_APPLICATION_TEMPLATES "${CMAKE_CURRENT_LIST_DIR}")
+
+function(mne_add_application target)
+    cmake_parse_arguments(APP "NO_INSTALL" "WINDOWS_ICON;MACOS_ICON;BUNDLE_NAME;BUNDLE_IDENTIFIER;INSTALL_DESTINATION" "SOURCES" ${ARGN})
+    if(NOT APP_SOURCES)
+        message(FATAL_ERROR "mne_add_application(${target}): SOURCES are missing")
+    endif()
+    add_executable(${target} ${APP_SOURCES})
+    target_link_libraries(${target} PRIVATE mne_viz)
+
+    # The default backend comes first: qt when built with Qt, else sdl
+    set(backends)
+    if(MNE_BUILD_QT AND TARGET mne_viz_qt)
+        list(APPEND backends qt)
+        target_link_libraries(${target} PRIVATE mne_viz_qt)
+    endif()
+    if(TARGET mne_viz_sdl)
+        list(APPEND backends sdl)
+        target_link_libraries(${target} PRIVATE mne_viz_sdl)
+    endif()
+    set(generated "${CMAKE_BINARY_DIR}/generated/${target}")
+    set(MNE_APPLICATION_TARGET ${target})
+    set(MNE_APPLICATION_BACKEND_DECLARATIONS "")
+    set(MNE_APPLICATION_BACKEND_ENTRIES "")
+    foreach(MNE_APPLICATION_BACKEND IN LISTS backends)
+        configure_file("${_MNE_APPLICATION_TEMPLATES}/MneApplicationBackend.cpp.in"
+                       "${generated}/application_backend_${MNE_APPLICATION_BACKEND}.cpp" @ONLY)
+        target_sources(${target} PRIVATE "${generated}/application_backend_${MNE_APPLICATION_BACKEND}.cpp")
+        string(APPEND MNE_APPLICATION_BACKEND_DECLARATIONS "mne::viz::ApplicationBackend mne_application_backend_${MNE_APPLICATION_BACKEND}();\n")
+        string(APPEND MNE_APPLICATION_BACKEND_ENTRIES "mne_application_backend_${MNE_APPLICATION_BACKEND}(), ")
+    endforeach()
+    list(LENGTH backends MNE_APPLICATION_BACKEND_COUNT)
+    configure_file("${_MNE_APPLICATION_TEMPLATES}/MneApplicationBackends.cpp.in" "${generated}/application_backends.cpp" @ONLY)
+    target_sources(${target} PRIVATE "${generated}/application_backends.cpp")
+    message(STATUS "${target} window backends: ${backends}")
+
+    # A console program, also on Windows: it runs headless too and writes its usage to the console
+    set_target_properties(${target} PROPERTIES WIN32_EXECUTABLE FALSE MNE_APPLICATION_BACKENDS "${backends}")
+    if(NOT BUILD_SHARED_LIBS)
+        target_compile_definitions(${target} PRIVATE STATICBUILD)
+    endif()
+    if(WIN32 AND APP_WINDOWS_ICON)
+        file(TO_CMAKE_PATH "${APP_WINDOWS_ICON}" ico)
+        file(WRITE "${generated}/${target}_icon.rc" "IDI_ICON1 ICON \"${ico}\"\n")
+        target_sources(${target} PRIVATE "${generated}/${target}_icon.rc")
+    endif()
+
+    # With Qt the application is the app bundle <target>.app on macOS; bin/<target> links to its executable, so the
+    # command line and the tests find it beside the other programs
+    set(bundle OFF)
+    if(APPLE AND BUILD_MAC_APP_BUNDLE AND "qt" IN_LIST backends AND APP_BUNDLE_NAME AND APP_BUNDLE_IDENTIFIER)
+        set(bundle ON)
+    endif()
+    if(bundle)
+        set(MNE_APPLICATION_MINIMUM_MACOS ${CMAKE_OSX_DEPLOYMENT_TARGET})
+        if(NOT MNE_APPLICATION_MINIMUM_MACOS)
+            set(MNE_APPLICATION_MINIMUM_MACOS 12.0)
+        endif()
+        set(MACOSX_BUNDLE_EXECUTABLE_NAME ${target})
+        set(MACOSX_BUNDLE_BUNDLE_NAME "${APP_BUNDLE_NAME}")
+        set(MACOSX_BUNDLE_GUI_IDENTIFIER ${APP_BUNDLE_IDENTIFIER})
+        set(MACOSX_BUNDLE_SHORT_VERSION_STRING ${MNE_CPP_VERSION})
+        set(MACOSX_BUNDLE_BUNDLE_VERSION ${MNE_CPP_VERSION})
+        set(MACOSX_BUNDLE_COPYRIGHT "Copyright (c) MNE-CPP Authors. BSD-3-Clause.")
+        set(MACOSX_BUNDLE_ICON_FILE "")
+        if(APP_MACOS_ICON)
+            get_filename_component(MACOSX_BUNDLE_ICON_FILE "${APP_MACOS_ICON}" NAME)
+            target_sources(${target} PRIVATE "${APP_MACOS_ICON}")
+            set_source_files_properties("${APP_MACOS_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+        endif()
+        configure_file("${_MNE_APPLICATION_TEMPLATES}/MneApplicationInfo.plist.in" "${generated}/Info.plist")
+        set_target_properties(${target} PROPERTIES
+            MACOSX_BUNDLE TRUE
+            MACOSX_BUNDLE_INFO_PLIST "${generated}/Info.plist"
+            MACOSX_BUNDLE_BUNDLE_NAME "${APP_BUNDLE_NAME}"
+            MACOSX_BUNDLE_GUI_IDENTIFIER ${APP_BUNDLE_IDENTIFIER}
+            MACOSX_BUNDLE_ICON_FILE "${MACOSX_BUNDLE_ICON_FILE}"
+            MACOSX_BUNDLE_SHORT_VERSION_STRING ${MNE_CPP_VERSION}
+            MACOSX_BUNDLE_BUNDLE_VERSION ${MNE_CPP_VERSION}
+            MACOSX_BUNDLE_COPYRIGHT "${MACOSX_BUNDLE_COPYRIGHT}")
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E create_symlink ${target}.app/Contents/MacOS/${target} $<TARGET_BUNDLE_DIR:${target}>/../${target}
+            COMMENT "bin/${target} -> ${target}.app/Contents/MacOS/${target}"
+            VERBATIM)
+    else()
+        set_target_properties(${target} PROPERTIES MACOSX_BUNDLE FALSE)
+    endif()
+
+    if(NOT APP_NO_INSTALL)
+        if(NOT APP_INSTALL_DESTINATION)
+            set(APP_INSTALL_DESTINATION bin)
+        endif()
+        install(TARGETS ${target}
+            BUNDLE DESTINATION ${APP_INSTALL_DESTINATION} COMPONENT applications
+            RUNTIME DESTINATION ${APP_INSTALL_DESTINATION} COMPONENT applications
+            LIBRARY DESTINATION lib COMPONENT applications)
+        if(bundle)
+            install(CODE "execute_process(COMMAND \${CMAKE_COMMAND} -E create_symlink ${target}.app/Contents/MacOS/${target} \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${APP_INSTALL_DESTINATION}/${target}\")"
+                COMPONENT applications)
+        endif()
+    endif()
+endfunction()

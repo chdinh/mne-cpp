@@ -915,3 +915,16 @@ void SDLHost::remove_closed_windows()
         return extra->closed;
     });
 }
+
+//=============================================================================================================
+// DEFINE GLOBAL METHODS
+//=============================================================================================================
+
+std::unique_ptr<WorkbenchHost> mne::viz::sdl::make_workbench_host(const WorkbenchHostOptions& options)
+{
+    SDLHost::Options sdl;
+    sdl.title = options.title;
+    sdl.width = options.width;
+    sdl.height = options.height;
+    return std::make_unique<SDLHost>(std::move(sdl));
+}

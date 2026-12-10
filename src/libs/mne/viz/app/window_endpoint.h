@@ -1,0 +1,174 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     window_endpoint.h
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    WindowEndpoint: the control endpoint of an application window (T15.6, D50): ui.inspect, ui.screenshot,
+ *           ui.invoke, ui.commands, ui.menus and ui.tiles on the ControlServer of mne_engine, with an instance file,
+ *           so scripts, tests and the MCP gateway reach the user interface of every application.
+ */
+
+#ifndef VIZ_WINDOW_ENDPOINT_H
+#define VIZ_WINDOW_ENDPOINT_H
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include <mne/base/json.h>
+#include <mne/engine/engine_error.h>
+#include <mne/viz/viz_global.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <chrono>
+#include <expected>
+#include <functional>
+#include <memory>
+#include <string>
+#include <thread>
+
+//=============================================================================================================
+// DEFINE NAMESPACE mne::viz
+//=============================================================================================================
+
+namespace mne
+{
+class CommandRegistry;
+class ControlServer;
+struct ApplicationInstance;
+struct CommandError;
+} // namespace mne
+
+namespace mne::viz
+{
+
+class ApplicationWindow;
+
+//=============================================================================================================
+/**
+ * @brief The control endpoint of an application window: ui.* entries in a CommandRegistry, served by a
+ * ControlServer on loopback with an instance file "<application>-<pid>.json". The handlers run on the window's
+ * thread (ApplicationWindow::post()); a call from another thread waits for the window's next update(), a call on the
+ * window's thread (e.g. from its palette) runs at once.
+ *
+ * | Id | Does |
+ * |---|---|
+ * | ui.inspect | The window as JSON (ApplicationWindow::inspect()), or one of its tiles |
+ * | ui.screenshot | The window or a tile drawn offscreen as PNG (base64, or written to a file) |
+ * | ui.invoke | Runs a command of the window, the palette or a menu, as the user would |
+ * | ui.commands | The commands ui.invoke runs: the palette's entries |
+ * | ui.menus | The menu bar |
+ * | ui.tiles | The tiles of the workspace and their layout |
+ *
+ * The endpoint either owns its registry (MNE Scan's window, whose application commands live in the acquisition
+ * service) or adds the ui.* entries to the registry of an Application, which serves them with its own commands.
+ * Agents are observe-only until the operator grants acting (ControlServer, D40).
+ *
+ * @snippet ex_viz_application/main.cpp frame_usage
+ *
+ * @since 3.0.0
+ */
+class VIZSHARED_EXPORT WindowEndpoint
+{
+public:
+    //=========================================================================================================
+    /**
+     * Fills a registry of its own with the ui.* entries; the channel opens with open().
+     *
+     * @param[in] window        The window; it outlives the endpoint.
+     * @param[in] application   Name of the instance files, e.g. "mne_scan_window".
+     *
+     * @since 3.0.0
+     */
+    WindowEndpoint(ApplicationWindow& window, std::string application);
+
+    //=========================================================================================================
+    /**
+     * Adds the ui.* entries to @p registry; the channel opens with open() and serves the whole registry.
+     *
+     * @param[in] window        The window; it outlives the endpoint.
+     * @param[in] registry      The application's registry; it outlives the endpoint.
+     * @param[in] application   Name of the instance files, e.g. "mne_analyze".
+     *
+     * @since 3.0.0
+     */
+    WindowEndpoint(ApplicationWindow& window, CommandRegistry& registry, std::string application);
+
+    //=========================================================================================================
+    /**
+     * Closes the channel, removes the instance file and the ui.* entries of a registry it does not own.
+     *
+     * @since 3.0.0
+     */
+    ~WindowEndpoint();
+
+    WindowEndpoint(const WindowEndpoint&) = delete;
+    WindowEndpoint& operator=(const WindowEndpoint&) = delete;
+    WindowEndpoint(WindowEndpoint&&) = delete;
+    WindowEndpoint& operator=(WindowEndpoint&&) = delete;
+
+    //=========================================================================================================
+    /**
+     * Opens the control channel and writes the instance file.
+     *
+     * @param[in] version           The application's version.
+     * @param[in] agents_may_act    Whether agents may act from the start (a headless instance an agent's gateway
+     *                              started); otherwise they observe until the operator grants acting.
+     *
+     * @return The instance, or Failed.
+     *
+     * @since 3.0.0
+     */
+    EngineExpected<ApplicationInstance> open(const std::string& version, bool agents_may_act = false);
+
+    /** Closes the channel and removes the instance file; idempotent. @since 3.0.0 */
+    void close();
+
+    /** @return The registry the endpoint serves. @since 3.0.0 */
+    [[nodiscard]] CommandRegistry& registry() noexcept;
+
+    /** @return The name of the instance files. @since 3.0.0 */
+    [[nodiscard]] const std::string& application() const noexcept;
+
+    /** @return The instance once open. @since 3.0.0 */
+    [[nodiscard]] const ApplicationInstance& instance() const noexcept;
+
+    /** @return The server once open; nullptr before. @since 3.0.0 */
+    [[nodiscard]] ControlServer* server() noexcept;
+
+    //=========================================================================================================
+    /**
+     * Runs a task on the window's thread: at once on that thread, else at the window's next update().
+     *
+     * @param[in] task      The task.
+     * @param[in] timeout   How long to wait for the window.
+     *
+     * @return The task's outcome, or "timeout" if the window did not update in time.
+     *
+     * @since 3.0.0
+     */
+    std::expected<JSONValue, CommandError> on_window(const std::function<std::expected<JSONValue, CommandError>()>& task,
+                                                     std::chrono::milliseconds timeout = std::chrono::seconds(20));
+
+private:
+    void register_commands();
+
+    ApplicationWindow& m_window;
+    std::unique_ptr<CommandRegistry> m_ownRegistry;
+    CommandRegistry& m_registry;
+    std::string m_application;
+    std::thread::id m_windowThread;
+    std::unique_ptr<ControlServer> m_server;
+    std::unique_ptr<ApplicationInstance> m_instance;
+};
+
+} // namespace mne::viz
+
+#endif // VIZ_WINDOW_ENDPOINT_H

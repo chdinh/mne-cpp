@@ -372,6 +372,14 @@ void WorkbenchShell::set_record_enabled(bool enabled)
 
 //=============================================================================================================
 
+void WorkbenchShell::set_record_shown(bool shown)
+{
+    m_recordShown = shown;
+    invalidate("top");
+}
+
+//=============================================================================================================
+
 void WorkbenchShell::set_rail(std::vector<RailEntry> entries, std::string active)
 {
     m_rail = std::move(entries);
@@ -1489,7 +1497,7 @@ DisplayList WorkbenchShell::draw_top(const Rect& r)
 
     // Right side first: Record control, health chips, search
     double right = r.right() - 16.0;
-    {
+    if (m_recordShown) {
         const Font timeFont = t.mono_font(t.font_size + 1.0);
         const Font labelFont = t.font(t.label_font_size, true);
         switch (m_recording) {

@@ -1,0 +1,337 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     application.h
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    Application: an MNE-CPP application whose every action is a command of its registry (D49, D50): the
+ *           common commands (app.*, view.*, ui.*, edit.undo, edit.redo), undo and redo, the session document, the
+ *           control channel, --registry-json, the headless runner and the window in Qt or SDL.
+ */
+
+#ifndef VIZ_APPLICATION_H
+#define VIZ_APPLICATION_H
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "application_session.h"
+#include "command_history.h"
+#include "window_runner.h"
+
+#include <mne/base/json.h>
+#include <mne/engine/engine_error.h>
+#include <mne/viz/viz_global.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <atomic>
+#include <chrono>
+#include <deque>
+#include <expected>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <span>
+#include <string>
+#include <string_view>
+#include <thread>
+
+//=============================================================================================================
+// DEFINE NAMESPACE mne::viz
+//=============================================================================================================
+
+namespace mne
+{
+class CommandRegistry;
+class ControlServer;
+struct ApplicationInstance;
+struct CommandEntry;
+struct CommandError;
+} // namespace mne
+
+namespace mne::viz
+{
+
+class ApplicationFrame;
+
+//=============================================================================================================
+/**
+ * @brief The command line of an Application: the window's (parse_window_arguments()) and --headless,
+ * --grant-agents and --registry-json.
+ *
+ * @snippet ex_viz_application/main.cpp window_usage
+ *
+ * @since 3.0.0
+ */
+struct ApplicationArguments
+{
+    WindowArguments window{};   /**< The window's arguments; --control opens the control channel, --frames ends a headless run too. */
+    bool headless = false;      /**< --headless: serve the registry over the control channel without a window. */
+    bool grant_agents = false;  /**< --grant-agents: agents may act from the start (a headless instance started by the MCP gateway). */
+    bool registry_json = false; /**< --registry-json: print the registry as JSON and exit. */
+};
+
+//=============================================================================================================
+/**
+ * @brief An MNE-CPP application in one process whose every action is a command of its CommandRegistry, so menus,
+ * the palette, shortcuts, the control channel, scripts and agents (mne_mcp) run the same commands (D50).
+ *
+ * The application registers its own namespace (e.g. "analyze.*"); the Application adds the commands every
+ * application has:
+ *
+ * | Id | Does |
+ * |---|---|
+ * | app.open, app.save | Reads and writes the session document (ApplicationSession) |
+ * | app.project | The document, its file, whether it changed and the recent files |
+ * | app.quit, app.about | Ends the application; its name and version |
+ * | app.grant_agents, app.revoke_agents | Lets agents on the control channel act in this session, or makes them observe again |
+ * | edit.undo, edit.redo | Walks the CommandHistory of the undoable commands |
+ * | view.theme, view.palette, view.focus, view.maximise, view.layout, view.reset_layout | The window's theme, palette and tiles |
+ * | ui.inspect, ui.screenshot, ui.invoke, ui.commands, ui.menus, ui.tiles | The window's control endpoint (WindowEndpoint) |
+ *
+ * Commands run on the application's thread (the thread that made it): a call from the control channel waits for
+ * the next update of the frame. The control channel is off by default (--control); agents observe until the operator
+ * grants acting (app.grant_agents, control.grant), except in a headless instance started with --grant-agents by the
+ * gateway an agent uses.
+ *
+ * @snippet ex_viz_application/main.cpp application_usage
+ *
+ * @since 3.0.0
+ */
+class VIZSHARED_EXPORT Application
+{
+public:
+    /** Makes an undoable change: applies it and returns how to take it back and make it again. @since 3.0.0 */
+    using UndoableHandler = std::function<std::expected<UndoableChange, CommandError>(const JSONObject& params)>;
+
+    /** Fills a new frame with the application's views. @since 3.0.0 */
+    using FrameSetup = std::function<void(ApplicationFrame& frame)>;
+
+    /** Writes the application's state into the session before it is saved, or reads it after it was opened. @since 3.0.0 */
+    using SessionHandler = std::function<void(ApplicationSession& session)>;
+
+    //=========================================================================================================
+    /**
+     * Registers the common commands.
+     *
+     * @param[in] description   The application.
+     * @param[in] settings      Where its settings (recent files) are kept; empty for user_settings_dir()/<program>.
+     *
+     * @since 3.0.0
+     */
+    explicit Application(ApplicationDescription description, std::filesystem::path settings = {});
+
+    ~Application();
+
+    Application(const Application&) = delete;
+    Application& operator=(const Application&) = delete;
+    Application(Application&&) = delete;
+    Application& operator=(Application&&) = delete;
+
+    /** @return The application. @since 3.0.0 */
+    [[nodiscard]] const ApplicationDescription& description() const noexcept;
+
+    /** @return The registry of every command. @since 3.0.0 */
+    [[nodiscard]] CommandRegistry& registry() noexcept;
+
+    /** @return The undo and redo history. @since 3.0.0 */
+    [[nodiscard]] CommandHistory& history() noexcept;
+
+    /** @return The session document. @since 3.0.0 */
+    [[nodiscard]] ApplicationSession& session() noexcept;
+
+    //=========================================================================================================
+    /**
+     * Adds a command of the application; its handler runs on the application's thread.
+     *
+     * @param[in] entry     The entry with its handler; source "application" if empty.
+     *
+     * @return Nothing, or the registry's error (a clash, an invalid schema or example).
+     *
+     * @since 3.0.0
+     */
+    EngineExpected<void> add_command(CommandEntry entry);
+
+    //=========================================================================================================
+    /**
+     * Adds an undoable command: running it records its change in the history, marks the session as changed and
+     * returns {"done": <label>}.
+     *
+     * @param[in] entry     The entry; its handler is ignored.
+     * @param[in] apply     Makes the change.
+     *
+     * @return Nothing, or the registry's error.
+     *
+     * @since 3.0.0
+     */
+    EngineExpected<void> add_undoable_command(CommandEntry entry, UndoableHandler apply);
+
+    //=========================================================================================================
+    /**
+     * Runs a command through the registry, as menus, the palette and the control channel do.
+     *
+     * @param[in] id        The command.
+     * @param[in] params    Its parameters.
+     *
+     * @return Its result or error.
+     *
+     * @since 3.0.0
+     */
+    std::expected<JSONValue, CommandError> run(std::string_view id, const JSONObject& params = {});
+
+    //=========================================================================================================
+    /**
+     * @param[in] save  Writes the application's state into the session before app.save writes it.
+     * @param[in] open  Reads the application's state from the session after app.open read it.
+     *
+     * @since 3.0.0
+     */
+    void set_session_handlers(SessionHandler save, SessionHandler open);
+
+    //=========================================================================================================
+    /**
+     * Runs a task on the application's thread at the next update of its frame; any thread may call it.
+     *
+     * @param[in] task  The task.
+     *
+     * @since 3.0.0
+     */
+    void post(std::function<void()> task);
+
+    /** Runs the posted tasks; ApplicationFrame::update() calls it on the application's thread. @since 3.0.0 */
+    void process_posted();
+
+    //=========================================================================================================
+    /**
+     * Runs a task on the application's thread: at once there, else posted, waiting for it.
+     *
+     * @param[in] task      The task.
+     * @param[in] timeout   How long to wait.
+     *
+     * @return The task's outcome, or "timeout".
+     *
+     * @since 3.0.0
+     */
+    std::expected<JSONValue, CommandError> on_application_thread(const std::function<std::expected<JSONValue, CommandError>()>& task,
+                                                                 std::chrono::milliseconds timeout = std::chrono::seconds(30));
+
+    /** @return The frame, while one exists (with a window or headless); nullptr otherwise. @since 3.0.0 */
+    [[nodiscard]] ApplicationFrame* frame() noexcept;
+
+    //=========================================================================================================
+    /**
+     * Opens the control channel of the frame (WindowEndpoint) over the whole registry and writes the instance file
+     * "<program>-<pid>.json".
+     *
+     * @param[in] agents_may_act    Whether agents may act from the start.
+     *
+     * @return The instance, or Failed (also without a frame).
+     *
+     * @since 3.0.0
+     */
+    EngineExpected<ApplicationInstance> open_control(bool agents_may_act = false);
+
+    /** Closes the control channel; idempotent. @since 3.0.0 */
+    void close_control();
+
+    /** @return The control server while the channel is open; nullptr otherwise. @since 3.0.0 */
+    [[nodiscard]] ControlServer* control_server() noexcept;
+
+    /** Asks the application to end: the window closes (it may ask first), the headless runner returns. @since 3.0.0 */
+    void request_quit();
+
+    /** @return Whether the application was asked to end. @since 3.0.0 */
+    [[nodiscard]] bool quit_requested() const noexcept;
+
+    //=========================================================================================================
+    /**
+     * Reads the command line of an Application.
+     *
+     * @param[in] argc  Argument count.
+     * @param[in] argv  Arguments.
+     *
+     * @return The arguments; ApplicationArguments::window.error says what is wrong.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] ApplicationArguments parse_arguments(int argc, char* argv[]) const;
+
+    //=========================================================================================================
+    /**
+     * @param[in] backends  The backends the executable is built with.
+     *
+     * @return The usage text: the window's and --headless, --grant-agents, --registry-json.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] std::string usage(std::span<const ApplicationBackend> backends) const;
+
+    //=========================================================================================================
+    /**
+     * Runs the application by its command line: --help prints the usage, --registry-json the registry,
+     * --headless --control serves the registry without a window until app.quit, a signal or --frames updates, and
+     * otherwise the window opens in the chosen backend.
+     *
+     * @param[in] argc      Argument count.
+     * @param[in] argv      Arguments.
+     * @param[in] backends  The backends of the executable (application_backends()).
+     * @param[in] setup     Fills the frame with the application's views.
+     *
+     * @return An ApplicationExitCode.
+     *
+     * @since 3.0.0
+     */
+    int run(int argc, char* argv[], std::span<const ApplicationBackend> backends, const FrameSetup& setup = {});
+
+    //=========================================================================================================
+    /**
+     * Serves the registry without a window (--headless): makes a frame that is never shown, so ui.inspect and
+     * ui.screenshot work, opens the control channel and updates the frame until app.quit, SIGINT, SIGTERM or
+     * --frames updates.
+     *
+     * @param[in] arguments     The command line.
+     * @param[in] setup         Fills the frame with the application's views.
+     *
+     * @return ApplicationExitSuccess, or ApplicationExitControl if the channel cannot be opened.
+     *
+     * @since 3.0.0
+     */
+    int run_headless(const ApplicationArguments& arguments, const FrameSetup& setup = {});
+
+    //=========================================================================================================
+    /** @return The registry as JSON, with the ui.* entries of a frame: what --registry-json prints. @since 3.0.0 */
+    [[nodiscard]] JSONObject registry_json();
+
+private:
+    friend class ApplicationFrame;
+
+    void register_common_commands();
+    void attach_frame(ApplicationFrame* frame);
+    void save_session_state();
+    void apply_session_state();
+    [[nodiscard]] CommandEntry on_thread(CommandEntry entry);
+
+    ApplicationDescription m_description;
+    std::unique_ptr<CommandRegistry> m_registry;
+    CommandHistory m_history;
+    ApplicationSession m_session;
+    SessionHandler m_saveHandler;
+    SessionHandler m_openHandler;
+    ApplicationFrame* m_frame = nullptr;
+    std::thread::id m_thread;
+    std::mutex m_postMutex;
+    std::deque<std::function<void()>> m_posted;
+    std::atomic<bool> m_quit{false};
+};
+
+} // namespace mne::viz
+
+#endif // VIZ_APPLICATION_H

@@ -369,6 +369,19 @@ private:
     std::vector<std::unique_ptr<PendingDialog>> m_dialogs;
 };
 
+//=============================================================================================================
+/**
+ * Makes the SDL host of an application window (`--backend sdl`): the registration of the sdl backend that
+ * mne_add_application() compiles into every application built with SDL3 (D43, D49).
+ *
+ * @param[in] options   Title and size of the main window.
+ *
+ * @return The host; SDLHost::is_open() says whether its window opened.
+ *
+ * @since 3.0.0
+ */
+VIZSDLSHARED_EXPORT std::unique_ptr<WorkbenchHost> make_workbench_host(const WorkbenchHostOptions& options);
+
 } // namespace mne::viz::sdl
 
 #endif // VIZ_SDL_SDL_HOST_H

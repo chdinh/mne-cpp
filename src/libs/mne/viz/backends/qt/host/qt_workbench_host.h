@@ -201,6 +201,19 @@ private:
     std::unique_ptr<Private> m_impl;
 };
 
+//=============================================================================================================
+/**
+ * Makes the Qt host of an application window (`--backend qt`): the registration of the qt backend that
+ * mne_add_application() compiles into every application built with Qt (D43, D49).
+ *
+ * @param[in] options   Application name, title, size and icon of the main window.
+ *
+ * @return The host; it makes the QApplication.
+ *
+ * @since 3.0.0
+ */
+VIZQTSHARED_EXPORT std::unique_ptr<viz::WorkbenchHost> make_workbench_host(const viz::WorkbenchHostOptions& options);
+
 } // namespace mne::viz::qt
 
 #endif // VIZ_QT_QT_WORKBENCH_HOST_H

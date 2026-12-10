@@ -113,6 +113,7 @@ if(NOT WASM)
   add_subdirectory(ex_read_write_raw)
   add_subdirectory(ex_spectral)
   add_subdirectory(ex_tf_plot)
+  add_subdirectory(ex_viz_application)
   add_subdirectory(ex_viz_figures)
   add_subdirectory(ex_viz_workbench)
   # A trace view in an SDL3 window instead of Qt, through mne_viz_sdl

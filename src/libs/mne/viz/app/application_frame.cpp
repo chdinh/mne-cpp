@@ -1,0 +1,603 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     application_frame.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    ApplicationFrame: the window of an Application, every action dispatched through its registry.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "application_frame.h"
+
+#include "application.h"
+#include "window_endpoint.h"
+#include "workbench_root.h"
+
+#include <mne/base/raster_image.h>
+#include <mne/base/string_utils.h>
+#include <mne/engine/application_instance.h>
+#include <mne/engine/command_registry.h>
+#include <mne/engine/control_channel.h>
+#include <mne/viz/figures/font_library.h>
+#include <mne/viz/figures/font_text_metrics.h>
+#include <mne/viz/forms/control_description.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <utility>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+using namespace mne::viz;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+/** The id of the button that runs the command of a generated form. */
+constexpr const char* kRunControl = "__run";
+
+/** @return The theme of a form in the side panel: on the panel's surface. */
+Theme form_theme(const Theme& theme)
+{
+    Theme panel = theme;
+    panel.background = theme.surface;
+    panel.padding = 12.0;
+    return panel;
+}
+
+/** @return Whether a command's only parameter is a file. */
+bool takes_a_file(const RegistryCommand& command)
+{
+    const JSONObject properties = command.params["properties"].to_object(JSONObject());
+    return properties.size() == 1 && properties.contains("file");
+}
+
+} // namespace
+
+//=============================================================================================================
+// DEFINE MEMBER METHODS
+//=============================================================================================================
+
+ApplicationFrame::ApplicationFrame(Application& application, Options options)
+: m_application(application)
+, m_options(std::move(options))
+, m_theme(m_options.dark ? Theme::dark() : Theme::light())
+, m_workspace(m_theme)
+, m_shell(m_workspace, m_theme)
+, m_metrics(std::make_unique<FontTextMetrics>(FontLibrary::shared()))
+, m_commandsChanged(std::make_shared<std::atomic<bool>>(true))
+{
+    WorkbenchRoot::Callbacks callbacks;
+    callbacks.menus = [this]() {
+        return menus();
+    };
+    callbacks.trigger = [this](const std::string& command) {
+        trigger(command);
+    };
+    callbacks.resized = [this](const RenderSurfaceSize& size) {
+        m_hostSize = size;
+    };
+    m_root = std::make_unique<WorkbenchRoot>(m_shell, std::move(callbacks));
+    m_root->set_drawn_menus(m_options.drawn_menus);
+    m_root->set_text_metrics(m_metrics.get());
+
+    const ApplicationDescription& description = m_application.description();
+    m_shell.set_identity(description.title, "", "");
+    m_shell.set_record_shown(false);
+    if (!description.icon.empty()) {
+        if (auto logo = RasterImage::load_png(description.icon)) {
+            auto image = std::make_shared<Image>(Image::transparent(logo->width(), logo->height()));
+            for (int y = 0; y < logo->height(); ++y) {
+                for (int x = 0; x < logo->width(); ++x) {
+                    const RGB c = logo->pixel(x, y);
+                    image->set_pixel(x, y, Color{c.r, c.g, c.b, 255});
+                }
+            }
+            m_shell.set_brand_image(image);
+        }
+    }
+    WorkbenchShell::Callbacks shell;
+    shell.command = [this](const std::string& command) {
+        on_command(command);
+    };
+    m_shell.set_callbacks(shell);
+    m_workspace.set_empty_text("No views open", "Every command of " + description.title + " is in the palette (Ctrl+K).");
+
+    m_commands.set_palette_filter([](const RegistryCommand& command) {
+        // The ui.* entries are the window's control endpoint, for scripts and agents
+        return command.kind != "status" && command.kind != "parameter" && !command.id.starts_with("ui.");
+    });
+    m_application.attach_frame(this);
+    m_endpoint = std::make_unique<WindowEndpoint>(*this, m_application.registry(), description.program);
+    // Registry changes and the history (which entries apply) reach the palette and the menus at the next update
+    const std::shared_ptr<std::atomic<bool>> changed = m_commandsChanged;
+    m_registryListener = m_application.registry().subscribe([changed](std::uint64_t) { changed->store(true); });
+    m_application.history().set_listener([changed]() { changed->store(true); });
+    refresh_commands();
+}
+
+//=============================================================================================================
+
+ApplicationFrame::~ApplicationFrame()
+{
+    m_application.history().set_listener({});
+    m_application.registry().unsubscribe(m_registryListener);
+    m_endpoint.reset();
+    m_shell.set_side_panel({}, nullptr, false);
+    m_formView.reset();
+    m_form.reset();
+    m_root.reset();
+    m_application.attach_frame(nullptr);
+}
+
+//=============================================================================================================
+
+bool ApplicationFrame::add_view(WorkbenchTile tile, const std::string& target, DockSide side)
+{
+    return m_workspace.add_tile(std::move(tile), target, side);
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::notify(const std::string& title, const std::string& message, StatusSeverity severity)
+{
+    ToastMessage toast;
+    toast.id = "notice";
+    toast.title = title;
+    toast.message = message.size() > 240 ? message.substr(0, 240) + "\xE2\x80\xA6" : message;
+    toast.severity = severity;
+    m_shell.show_toast(toast);
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::set_theme_listener(std::function<void(const Theme& theme)> listener)
+{
+    m_themeListener = std::move(listener);
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::refresh_commands()
+{
+    m_commandsChanged->store(false);
+    m_commands.set_registry(m_application.registry().to_json());
+    m_shell.palette().set_entries(m_commands.palette_entries());
+    if (m_host.menus_changed) {
+        m_host.menus_changed();
+    }
+}
+
+//=============================================================================================================
+
+Application& ApplicationFrame::application() noexcept
+{
+    return m_application;
+}
+
+//=============================================================================================================
+
+WorkbenchShell& ApplicationFrame::shell() noexcept
+{
+    return m_shell;
+}
+
+//=============================================================================================================
+
+const CommandModel& ApplicationFrame::commands() const noexcept
+{
+    return m_commands;
+}
+
+//=============================================================================================================
+
+WindowEndpoint& ApplicationFrame::endpoint() noexcept
+{
+    return *m_endpoint;
+}
+
+//=============================================================================================================
+
+const TextMetrics& ApplicationFrame::text_metrics() const noexcept
+{
+    return *m_metrics;
+}
+
+//=============================================================================================================
+
+const std::string& ApplicationFrame::form_command() const noexcept
+{
+    return m_formCommand;
+}
+
+//=============================================================================================================
+
+SettingsForm* ApplicationFrame::command_form() noexcept
+{
+    return m_form.get();
+}
+
+//=============================================================================================================
+
+JSONObject ApplicationFrame::layout_json() const
+{
+    return JSONDocument::from_json(m_workspace.layout().to_json()).object();
+}
+
+//=============================================================================================================
+
+bool ApplicationFrame::apply_layout(const JSONObject& layout)
+{
+    if (layout.empty()) {
+        return false;
+    }
+    std::optional<TileLayout> parsed = TileLayout::from_json(JSONDocument(layout).to_json(JSONDocument::Compact));
+    return parsed && m_workspace.set_layout(std::move(*parsed));
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::reset_layout()
+{
+    if (m_initialLayout) {
+        m_workspace.set_layout(*m_initialLayout);
+    }
+}
+
+//=============================================================================================================
+
+RenderSurfaceClient& ApplicationFrame::root()
+{
+    return *m_root;
+}
+
+//=============================================================================================================
+
+TileWorkspace& ApplicationFrame::workspace()
+{
+    return m_workspace;
+}
+
+//=============================================================================================================
+
+std::string ApplicationFrame::title() const
+{
+    return m_application.description().title;
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::set_host(ApplicationHostHooks hooks)
+{
+    m_host = std::move(hooks);
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::start()
+{
+    if (m_started) {
+        return;
+    }
+    m_started = true;
+    m_initialLayout = m_workspace.layout();
+    if (m_options.control) {
+        if (auto opened = m_application.open_control(m_options.agents_may_act); !opened) {
+            notify("No control channel", opened.error().message, StatusSeverity::Warning);
+        }
+    }
+    if (!m_options.project.empty()) {
+        if (const CommandOutcome opened = m_application.run("app.open", JSONObject{{"file", m_options.project}}); !opened) {
+            notify("The session does not open", opened.error().message, StatusSeverity::Negative);
+        }
+    }
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::update(std::int64_t /*now_ms*/)
+{
+    m_application.process_posted();
+    if (m_commandsChanged->load()) {
+        refresh_commands();
+    }
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::trigger(const std::string& command)
+{
+    // The shell handles its chrome (palette, toasts, dialogs) and reports every command
+    m_shell.trigger(command);
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::on_command(const std::string& command)
+{
+    if (command == "window.close") {
+        if (request_close()) {
+            close_window();
+        }
+        return;
+    }
+    if (command == "dialog.confirm.close") {
+        m_closing = true;
+        close_window();
+        return;
+    }
+    if (command == "dialog.confirm.grant") {
+        if (const RegistryCommand* grant = m_commands.find("app.grant_agents")) {
+            run_command(*grant, {});
+        }
+        return;
+    }
+    if (command == "side.close") {
+        close_form();
+        return;
+    }
+    if (m_commandsChanged->load()) {
+        // Whether a command applies may have changed since the last update, e.g. edit.redo after edit.undo
+        refresh_commands();
+    }
+    const RegistryCommand* entry = m_commands.find(command);
+    if (entry == nullptr) {
+        return;
+    }
+    if (!entry->enabled) {
+        notify(entry->label + " is not available now", entry->description);
+        return;
+    }
+    if (command == "app.grant_agents") {
+        ConfirmationDialog dialog;
+        dialog.id = "grant";
+        dialog.title = "Allow agents to act in this session?";
+        dialog.message = "Agents connected through mne_mcp may then run every command of " + title() + ", not only observe. You can revoke it at any time.";
+        dialog.severity = StatusSeverity::Warning;
+        dialog.confirm_label = "Allow agents to act";
+        m_shell.show_dialog(dialog);
+        return;
+    }
+    if (entry->needs_arguments()) {
+        ask_arguments(*entry);
+        return;
+    }
+    run_command(*entry, {});
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::run_command(const RegistryCommand& command, const JSONObject& params)
+{
+    const std::string id = command.id;
+    const std::string label = command.label.empty() ? command.id : command.label;
+    const bool observe = command.observe_only();
+    const bool file = takes_a_file(command);
+    const CommandOutcome outcome = m_application.run(id, params);
+    if (!outcome) {
+        // A command whose file is optional asks for one when it has none, e.g. the first app.save
+        if (outcome.error().code == "invalid_params" && file && params.empty()) {
+            if (const RegistryCommand* again = m_commands.find(id)) {
+                ask_arguments(*again);
+            }
+            return;
+        }
+        const CommandError& error = outcome.error();
+        notify(label + " failed", error.hint.empty() ? error.message : error.message + ". " + error.hint, StatusSeverity::Negative);
+        return;
+    }
+    if (observe) {
+        const std::string text = JSONDocument(outcome->is_object() ? outcome->to_object() : JSONObject{{"result", *outcome}}).to_json(JSONDocument::Compact);
+        notify(label, text);
+    }
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::ask_arguments(const RegistryCommand& command)
+{
+    if (takes_a_file(command)) {
+        // The host's file dialog where it has one; otherwise the generated form with a text field
+        FileDialogRequest request;
+        const bool writes = std::ranges::find(command.effects, "write_file") != command.effects.end();
+        request.kind = writes ? FileDialogRequest::Kind::Save : FileDialogRequest::Kind::Open;
+        request.title = command.label;
+        request.filters = {FileDialogFilter{"Sessions", "json"}, FileDialogFilter{"All files", "*"}};
+        RenderSurface* host = m_root->surface();
+        const bool shown = host != nullptr && host->show_file_dialog(request, [this, id = command.id](const std::vector<std::string>& paths) {
+            if (!paths.empty()) {
+                post([this, id, file = paths.front()]() {
+                    if (const RegistryCommand* chosen = m_commands.find(id)) {
+                        run_command(*chosen, JSONObject{{"file", file}});
+                    }
+                });
+            }
+        });
+        if (shown) {
+            return;
+        }
+    }
+    // The command's parameters as a generated form in the side panel, with a button that runs it
+    close_form();
+    m_formCommand = command.id;
+    m_form = std::make_unique<SettingsForm>();
+    std::vector<ControlDescription> controls = CommandModel::argument_controls(command);
+    ControlDescription run;
+    run.id = kRunControl;
+    run.kind = ControlDescription::Kind::Command;
+    run.label = command.label.empty() ? command.id : command.label;
+    controls.push_back(run);
+    add_controls(*m_form, controls);
+    m_form->add_listener([this](const std::string& key, const std::optional<SettingValue>&) {
+        if (key != kRunControl) {
+            return;
+        }
+        // The form goes once the command ran, so the command runs after its listener returned
+        post([this, id = m_formCommand]() {
+            const RegistryCommand* target = m_commands.find(id);
+            if (target == nullptr || m_form == nullptr) {
+                return;
+            }
+            const JSONObject params = CommandModel::arguments_of(*target, m_form->values());
+            close_form();
+            run_command(*target, params);
+        });
+    });
+    m_formView = std::make_unique<FormView>(*m_form, form_theme(m_theme));
+    m_formView->set_text_metrics(m_metrics.get());
+    m_shell.set_side_panel(run.label, m_formView.get());
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::close_form()
+{
+    if (!m_form) {
+        return;
+    }
+    m_shell.set_side_panel({}, nullptr, false);
+    m_formView.reset();
+    m_form.reset();
+    m_formCommand.clear();
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::close_window()
+{
+    if (m_host.close) {
+        m_host.close();
+    } else {
+        // Without a host the frame belongs to the headless runner, which ends
+        m_application.request_quit();
+    }
+}
+
+//=============================================================================================================
+
+std::vector<MenuItemDescription> ApplicationFrame::menus() const
+{
+    return m_commands.menus();
+}
+
+//=============================================================================================================
+
+std::vector<PaletteEntry> ApplicationFrame::palette_entries() const
+{
+    return m_commands.palette_entries();
+}
+
+//=============================================================================================================
+
+bool ApplicationFrame::request_close()
+{
+    if (m_closing || !m_application.session().dirty()) {
+        return true;
+    }
+    ConfirmationDialog dialog;
+    dialog.id = "close";
+    dialog.title = "Close without saving?";
+    dialog.message = "The session has changes that are not saved; app.save writes them.";
+    dialog.severity = StatusSeverity::Warning;
+    dialog.confirm_label = "Close without saving";
+    dialog.destructive = true;
+    m_shell.show_dialog(dialog);
+    return false;
+}
+
+//=============================================================================================================
+
+const Theme& ApplicationFrame::theme() const
+{
+    return m_theme;
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::set_dark(bool dark)
+{
+    if (dark == m_theme.is_dark) {
+        return;
+    }
+    m_theme = dark ? Theme::dark() : Theme::light();
+    m_shell.set_theme(m_theme);
+    if (m_formView) {
+        m_formView->set_theme(form_theme(m_theme));
+    }
+    if (m_themeListener) {
+        m_themeListener(m_theme);
+    }
+}
+
+//=============================================================================================================
+
+JSONObject ApplicationFrame::inspect()
+{
+    JSONArray tiles;
+    for (const std::string& id : m_workspace.layout().tiles()) {
+        if (const WorkbenchTile* tile = m_workspace.tile(id)) {
+            tiles.append(JSONObject{{"id", id}, {"title", tile->title}, {"view_kind", tile->view_kind}});
+        }
+    }
+    JSONArray toasts;
+    for (const std::string& toast : m_shell.toasts()) {
+        toasts.append(toast);
+    }
+    const ConfirmationDialog* dialog = m_shell.dialog();
+    const ControlServer* server = m_endpoint->server();
+    const ApplicationSession& session = m_application.session();
+    return JSONObject{{"application", m_application.description().program},
+                      {"title", title()},
+                      {"host", m_options.host},
+                      {"theme", std::string(m_theme.is_dark ? "dark" : "light")},
+                      {"tiles", tiles},
+                      {"palette_open", m_shell.palette().is_open()},
+                      {"menu_open", m_root->menu_open()},
+                      {"dialog", dialog ? JSONValue(JSONObject{{"id", dialog->id}, {"title", dialog->title}}) : JSONValue(nullptr)},
+                      {"form", m_formCommand},
+                      {"toasts", toasts},
+                      {"session", JSONObject{{"file", utf8_from_path(session.file())}, {"dirty", session.dirty()}}},
+                      {"history", m_application.history().to_json()},
+                      {"control", JSONObject{{"open", server != nullptr}, {"agents_may_act", server != nullptr && server->agents_may_act()}}}};
+}
+
+//=============================================================================================================
+
+std::optional<Image> ApplicationFrame::screenshot(const std::string& tile, int width, int height, double ratio)
+{
+    const RenderSurfaceSize host = m_hostSize;
+    std::optional<Image> image = render_window_image(*m_root, m_workspace, *m_metrics, host, tile, width, height, ratio);
+    m_hostSize = host;
+    return image;
+}
+
+//=============================================================================================================
+
+void ApplicationFrame::post(std::function<void()> task)
+{
+    m_application.post(std::move(task));
+}
+
+//=============================================================================================================
+
+bool ApplicationFrame::last_frame_unchanged() const
+{
+    return m_root->unchanged();
+}

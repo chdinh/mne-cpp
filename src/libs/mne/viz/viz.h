@@ -7,8 +7,8 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     November 2026
- * @brief    Access header of mne_viz: figures, views, panels, GPU frames, forms, view models and reports without a GUI
- *           toolkit.
+ * @brief    Access header of mne_viz: figures, views, panels, GPU frames, forms, view models, reports and the
+ *           application frame without a GUI toolkit.
  *
  * mne_viz builds on no GUI toolkit, so this header includes no Qt and no SDL; the backends that show its figures and
  * views have access headers of their own, mne/viz/backends/qt/viz_qt.h and mne/viz/backends/sdl/viz_sdl.h.
@@ -22,6 +22,16 @@
 //=============================================================================================================
 
 #include "viz_global.h"
+
+#include "app/application.h"
+#include "app/application_frame.h"
+#include "app/application_session.h"
+#include "app/application_window.h"
+#include "app/command_history.h"
+#include "app/command_model.h"
+#include "app/window_endpoint.h"
+#include "app/window_runner.h"
+#include "app/workbench_root.h"
 
 #include "brain/brain_data_loader.h"
 #include "brain/brain_scene_tree.h"

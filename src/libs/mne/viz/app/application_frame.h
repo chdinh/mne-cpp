@@ -1,0 +1,231 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     application_frame.h
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    ApplicationFrame: the window of an Application (D49): the workbench (WorkbenchShell, TileWorkspace),
+ *           palette, menus, shortcuts and forms generated from the application's registry, every action dispatched
+ *           through it, and the ui.* control endpoint.
+ */
+
+#ifndef VIZ_APPLICATION_FRAME_H
+#define VIZ_APPLICATION_FRAME_H
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "application_window.h"
+#include "command_model.h"
+
+#include <mne/base/json.h>
+#include <mne/viz/figures/theme.h>
+#include <mne/viz/forms/settings_form.h>
+#include <mne/viz/panels/form_view.h>
+#include <mne/viz/viz_global.h>
+#include <mne/viz/workbench/tile_layout.h>
+#include <mne/viz/workbench/tile_workspace.h>
+#include <mne/viz/workbench/workbench_shell.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+//=============================================================================================================
+// DEFINE NAMESPACE mne::viz
+//=============================================================================================================
+
+namespace mne::viz
+{
+
+class Application;
+class FontTextMetrics;
+class WindowEndpoint;
+class WorkbenchRoot;
+
+//=============================================================================================================
+/**
+ * @brief The window of an Application, drawn entirely by mne_viz: a WorkbenchShell with the application's tiles,
+ * the palette, menus and shortcuts generated from its registry (CommandModel), and a form generated from the schema
+ * of a command that needs arguments. Every action of the user runs the command of the same id through the
+ * registry; results of observing commands and errors appear as toasts. Its WindowEndpoint adds ui.* to the registry; a
+ * frame without a host (the headless runner) still answers ui.inspect and ui.screenshot.
+ *
+ * @snippet ex_viz_application/main.cpp frame_usage
+ *
+ * @since 3.0.0
+ */
+class VIZSHARED_EXPORT ApplicationFrame : public ApplicationWindow
+{
+public:
+    /**
+     * @brief How the frame starts.
+     *
+     * @since 3.0.0
+     */
+    struct Options
+    {
+        bool dark = false;            /**< The dark theme. */
+        bool drawn_menus = true;      /**< Draw the menu bar (hosts without native menus). */
+        bool control = false;         /**< Open the control channel when the frame starts. */
+        bool agents_may_act = false;  /**< Agents may act from the start (headless instances of the gateway). */
+        std::string project{};        /**< A session file opened when the frame starts; empty for none. */
+        std::string host{"headless"}; /**< The host, e.g. "qt", "sdl" or "headless", for ui.inspect. */
+    };
+
+    //=========================================================================================================
+    /**
+     * Makes the frame of @p application and registers it there (Application::frame()).
+     *
+     * @param[in] application   The application; it outlives the frame.
+     * @param[in] options       How the frame starts.
+     *
+     * @since 3.0.0
+     */
+    ApplicationFrame(Application& application, Options options);
+
+    ~ApplicationFrame() override;
+
+    ApplicationFrame(const ApplicationFrame&) = delete;
+    ApplicationFrame& operator=(const ApplicationFrame&) = delete;
+    ApplicationFrame(ApplicationFrame&&) = delete;
+    ApplicationFrame& operator=(ApplicationFrame&&) = delete;
+
+    //=========================================================================================================
+    /**
+     * Adds a view of the application as a tile; the first layout of the tiles is what view.reset_layout restores.
+     *
+     * @param[in] tile      The tile with its client; the client outlives the frame.
+     * @param[in] target    A tile to dock next to; empty for the workspace.
+     * @param[in] side      Where next to the target.
+     *
+     * @return Whether it was added (false for a duplicate id).
+     *
+     * @since 3.0.0
+     */
+    bool add_view(WorkbenchTile tile, const std::string& target = {}, DockSide side = DockSide::Center);
+
+    //=========================================================================================================
+    /**
+     * Shows a short message in the window.
+     *
+     * @param[in] title     Headline.
+     * @param[in] message   One or two lines.
+     * @param[in] severity  Severity.
+     *
+     * @since 3.0.0
+     */
+    void notify(const std::string& title, const std::string& message, StatusSeverity severity = StatusSeverity::Info);
+
+    //=========================================================================================================
+    /**
+     * @param[in] listener  Called after the theme changed, so the application redraws its views; empty for none.
+     *
+     * @since 3.0.0
+     */
+    void set_theme_listener(std::function<void(const Theme& theme)> listener);
+
+    /** Reads the registry again: palette, menus and shortcuts. @since 3.0.0 */
+    void refresh_commands();
+
+    /** @return The application. @since 3.0.0 */
+    [[nodiscard]] Application& application() noexcept;
+
+    /** @return The shell. @since 3.0.0 */
+    [[nodiscard]] WorkbenchShell& shell() noexcept;
+
+    /** @return The commands as the window shows them. @since 3.0.0 */
+    [[nodiscard]] const CommandModel& commands() const noexcept;
+
+    /** @return The control endpoint (ui.*). @since 3.0.0 */
+    [[nodiscard]] WindowEndpoint& endpoint() noexcept;
+
+    /** @return The text metrics the frame draws with. @since 3.0.0 */
+    [[nodiscard]] const TextMetrics& text_metrics() const noexcept;
+
+    /** @return The id of the command whose generated form is open; empty if none. @since 3.0.0 */
+    [[nodiscard]] const std::string& form_command() const noexcept;
+
+    /** @return The generated form of the command that needs arguments; nullptr if none is open. @since 3.0.0 */
+    [[nodiscard]] SettingsForm* command_form() noexcept;
+
+    /** @return The layout of the tiles as JSON (TileLayout::to_json()). @since 3.0.0 */
+    [[nodiscard]] JSONObject layout_json() const;
+
+    //=========================================================================================================
+    /**
+     * Applies a layout of the same tiles.
+     *
+     * @param[in] layout    A layout as written by layout_json().
+     *
+     * @return Whether it was applied (false for another set of tiles or no layout).
+     *
+     * @since 3.0.0
+     */
+    bool apply_layout(const JSONObject& layout);
+
+    /** Restores the first layout of the tiles. @since 3.0.0 */
+    void reset_layout();
+
+    // ApplicationWindow
+    [[nodiscard]] RenderSurfaceClient& root() override;
+    [[nodiscard]] TileWorkspace& workspace() override;
+    [[nodiscard]] std::string title() const override;
+    void set_host(ApplicationHostHooks hooks) override;
+    void start() override;
+    void update(std::int64_t now_ms) override;
+    void trigger(const std::string& command) override;
+    [[nodiscard]] std::vector<MenuItemDescription> menus() const override;
+    [[nodiscard]] std::vector<PaletteEntry> palette_entries() const override;
+    bool request_close() override;
+    [[nodiscard]] const Theme& theme() const override;
+    void set_dark(bool dark) override;
+    [[nodiscard]] JSONObject inspect() override;
+    [[nodiscard]] std::optional<Image> screenshot(const std::string& tile = {}, int width = 0, int height = 0, double ratio = 1.0) override;
+    void post(std::function<void()> task) override;
+    [[nodiscard]] bool last_frame_unchanged() const override;
+
+private:
+    void on_command(const std::string& command);
+    void run_command(const RegistryCommand& command, const JSONObject& params);
+    void ask_arguments(const RegistryCommand& command);
+    void close_form();
+    void close_window();
+
+    Application& m_application;
+    Options m_options;
+    Theme m_theme;
+    TileWorkspace m_workspace;
+    WorkbenchShell m_shell;
+    std::unique_ptr<FontTextMetrics> m_metrics;
+    std::unique_ptr<WorkbenchRoot> m_root;
+    std::unique_ptr<WindowEndpoint> m_endpoint;
+    CommandModel m_commands;
+    ApplicationHostHooks m_host;
+    RenderSurfaceSize m_hostSize;
+    std::optional<TileLayout> m_initialLayout;
+    std::unique_ptr<SettingsForm> m_form;
+    std::unique_ptr<FormView> m_formView;
+    std::string m_formCommand;
+    std::function<void(const Theme&)> m_themeListener;
+    std::shared_ptr<std::atomic<bool>> m_commandsChanged;
+    std::uint64_t m_registryListener = 0;
+    bool m_started = false;
+    bool m_closing = false;
+};
+
+} // namespace mne::viz
+
+#endif // VIZ_APPLICATION_FRAME_H

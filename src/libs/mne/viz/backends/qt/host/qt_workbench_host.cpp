@@ -224,3 +224,12 @@ std::int64_t QtWorkbenchHost::frame_count() const
 {
     return m_impl->window->view()->frameCount();
 }
+
+//=============================================================================================================
+// DEFINE GLOBAL METHODS
+//=============================================================================================================
+
+std::unique_ptr<WorkbenchHost> mne::viz::qt::make_workbench_host(const WorkbenchHostOptions& options)
+{
+    return std::make_unique<QtWorkbenchHost>(options);
+}

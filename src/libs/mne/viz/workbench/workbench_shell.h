@@ -535,6 +535,16 @@ public:
 
     //=========================================================================================================
     /**
+     * Shows or hides the Record control, e.g. hidden in applications that do not record.
+     *
+     * @param[in] shown     Whether the top bar shows it; shown by default.
+     *
+     * @since 3.0.0
+     */
+    void set_record_shown(bool shown);
+
+    //=========================================================================================================
+    /**
      * @return The state of the Record control.
      *
      * @since 3.0.0
@@ -877,6 +887,7 @@ private:
     std::vector<HealthIndicator> m_health;
     RecordingState m_recording = RecordingState::Idle;
     bool m_recordEnabled = true;
+    bool m_recordShown = true;
     std::int64_t m_elapsedMs = 0;
     std::string m_recordDetail;
     std::vector<RailEntry> m_rail;

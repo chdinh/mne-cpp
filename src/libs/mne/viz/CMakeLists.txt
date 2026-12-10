@@ -8,6 +8,15 @@ project(mne_viz
 )
 
 set(SOURCES
+  app/application.cpp
+  app/application_frame.cpp
+  app/application_session.cpp
+  app/application_window.cpp
+  app/command_history.cpp
+  app/command_model.cpp
+  app/window_endpoint.cpp
+  app/window_runner.cpp
+  app/workbench_root.cpp
   brain/brain_scene_tree.cpp
   brain/brain_scene_view.cpp
   brain/brain_snapshot.cpp
@@ -142,6 +151,15 @@ set(SOURCES
 )
 
 set(HEADERS
+  app/application.h
+  app/application_frame.h
+  app/application_session.h
+  app/application_window.h
+  app/command_history.h
+  app/command_model.h
+  app/window_endpoint.h
+  app/window_runner.h
+  app/workbench_root.h
   brain/brain_scene_tree.h
   brain/brain_scene_view.h
   brain/brain_snapshot.h
