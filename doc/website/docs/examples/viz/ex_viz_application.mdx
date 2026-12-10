@@ -200,48 +200,53 @@ int main(int argc, char* argv[])
                                        redraw(); }};
     };
     const JSONObject frequencySchema{{"type", "number"}, {"minimum", 0.5}, {"maximum", 40.0}, {"x-unit", "Hz"}, {"description", "The frequency of the sine."}};
-    application.add_undoable_command(CommandEntry{.id = "example.frequency",
-                                                  .label = "Set the frequency",
-                                                  .group = "Example",
-                                                  .menu_path = "Example/Set Frequency",
-                                                  .description = "Sets the frequency of the sine, 0.5 to 40 Hz.",
-                                                  .kind = CommandKind::Command,
-                                                  .params = JSONObject{{"type", "object"},
-                                                                       {"properties", JSONObject{{"hz", frequencySchema}}},
-                                                                       {"required", JSONArray{"hz"}},
-                                                                       {"additionalProperties", false}},
-                                                  .effects = EffectConfigure,
-                                                  .examples = {JSONObject{{"hz", 4.0}}}},
-                                     [&](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
-                                         return set_frequency(params["hz"].to_double(frequency));
-                                     });
-    application.add_undoable_command(CommandEntry{.id = "example.double",
-                                                  .label = "Double the frequency",
-                                                  .group = "Example",
-                                                  .menu_path = "Example/Double Frequency",
-                                                  .default_shortcut = "Ctrl+D",
-                                                  .description = "Doubles the frequency of the sine, up to 40 Hz.",
-                                                  .kind = CommandKind::Instant,
-                                                  .params = JSONObject{{"type", "object"}, {"properties", JSONObject()}, {"additionalProperties", false}},
-                                                  .effects = EffectConfigure},
-                                     [&](const JSONObject&) -> std::expected<viz::UndoableChange, CommandError> {
-                                         if (2.0 * frequency > 40.0) {
-                                             return std::unexpected(CommandError{"invalid_params", "the frequency would exceed 40 Hz", "Halve it first."});
-                                         }
-                                         return set_frequency(2.0 * frequency);
-                                     });
-    application.add_command(CommandEntry{.id = "example.signal",
-                                         .label = "Signal",
-                                         .group = "Example",
-                                         .menu_path = "Example/Signal",
-                                         .description = "The frequency of the sine and its zero crossings within the second shown (2 f - 1 for a whole number of periods).",
-                                         .kind = CommandKind::Status,
-                                         .params = JSONObject{{"type", "object"}, {"properties", JSONObject()}, {"additionalProperties", false}},
-                                         .result = JSONObject{{"type", "object"}, {"description", "{\"frequency\", \"zero_crossings\"}"}},
-                                         .effects = EffectObserve,
-                                         .handler = [&](const JSONObject&) -> CommandOutcome {
-                                             return JSONValue(JSONObject{{"frequency", frequency}, {"zero_crossings", zero_crossings(sine(frequency))}});
-                                         }});
+    const EngineExpected<void> addedFrequency = application.add_undoable_command(CommandEntry{.id = "example.frequency",
+                                                                                              .label = "Set the frequency",
+                                                                                              .group = "Example",
+                                                                                              .menu_path = "Example/Set Frequency",
+                                                                                              .description = "Sets the frequency of the sine, 0.5 to 40 Hz.",
+                                                                                              .kind = CommandKind::Command,
+                                                                                              .params = JSONObject{{"type", "object"},
+                                                                                                                   {"properties", JSONObject{{"hz", frequencySchema}}},
+                                                                                                                   {"required", JSONArray{"hz"}},
+                                                                                                                   {"additionalProperties", false}},
+                                                                                              .effects = EffectConfigure,
+                                                                                              .examples = {JSONObject{{"hz", 4.0}}}},
+                                                                                 [&](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
+                                                                                     return set_frequency(params["hz"].to_double(frequency));
+                                                                                 });
+    const EngineExpected<void> addedDouble = application.add_undoable_command(CommandEntry{.id = "example.double",
+                                                                                           .label = "Double the frequency",
+                                                                                           .group = "Example",
+                                                                                           .menu_path = "Example/Double Frequency",
+                                                                                           .default_shortcut = "Ctrl+D",
+                                                                                           .description = "Doubles the frequency of the sine, up to 40 Hz.",
+                                                                                           .kind = CommandKind::Instant,
+                                                                                           .params = JSONObject{{"type", "object"}, {"properties", JSONObject()}, {"additionalProperties", false}},
+                                                                                           .effects = EffectConfigure},
+                                                                              [&](const JSONObject&) -> std::expected<viz::UndoableChange, CommandError> {
+                                                                                  if (2.0 * frequency > 40.0) {
+                                                                                      return std::unexpected(CommandError{"invalid_params", "the frequency would exceed 40 Hz", "Halve it first."});
+                                                                                  }
+                                                                                  return set_frequency(2.0 * frequency);
+                                                                              });
+    const EngineExpected<void> addedSignal = application.add_command(CommandEntry{.id = "example.signal",
+                                                                                  .label = "Signal",
+                                                                                  .group = "Example",
+                                                                                  .menu_path = "Example/Signal",
+                                                                                  .description = "The frequency of the sine and its zero crossings within the second shown (2 f - 1 for a whole number of periods).",
+                                                                                  .kind = CommandKind::Status,
+                                                                                  .params = JSONObject{{"type", "object"}, {"properties", JSONObject()}, {"additionalProperties", false}},
+                                                                                  .result = JSONObject{{"type", "object"}, {"description", "{\"frequency\", \"zero_crossings\"}"}},
+                                                                                  .effects = EffectObserve,
+                                                                                  .handler = [&](const JSONObject&) -> CommandOutcome {
+                                                                                      return JSONValue(JSONObject{{"frequency", frequency}, {"zero_crossings", zero_crossings(sine(frequency))}});
+                                                                                  }});
+
+    if (!addedFrequency || !addedDouble || !addedSignal) {
+        std::fputs("ex_viz_application: the example's commands could not be registered\n", stderr);
+        return 1;
+    }
 
     // The frequency is part of the session document
     application.set_session_handlers([&](viz::ApplicationSession& session) { session.set_section("example", JSONObject{{"frequency", frequency}}); },
@@ -252,7 +257,13 @@ int main(int argc, char* argv[])
 
     // The frame shows the chart in a tile and follows the theme
     const auto setup = [&](viz::ApplicationFrame& frame) {
-        frame.add_view(viz::WorkbenchTile{.id = "signal", .title = "Signal", .icon = viz::Icon::Wave, .client = &view, .closable = false});
+        viz::WorkbenchTile tile;
+        tile.id = "signal";
+        tile.title = "Signal";
+        tile.icon = viz::Icon::Wave;
+        tile.client = &view;
+        tile.closable = false;
+        frame.add_view(tile);
         view.set_theme(frame.theme());
         frame.set_theme_listener([&](const viz::Theme& theme) { view.set_theme(theme); });
     };
@@ -323,7 +334,7 @@ int main(int argc, char* argv[])
 
 ## Related examples
 
-- [Build a 3D scene of sensors, electrodes and MRI slices](../viz/ex_brain_scene.mdx) — 3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend.
+- [Build a 3D scene of sensors, electrodes and MRI slices](../viz/ex_brain_scene.mdx) — 3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and the multimodal scene of MNE Analyze in a window of either backend.
 - [sEEG leads, bipolar montages and surface painting](../viz/ex_ieeg.mdx) — iEEG in channels (channels/ieeg): group sEEG contacts into a lead, derive a bipolar montage and paint contact values onto a surface.
 - [Interpolate sensor values onto a surface](../viz/ex_interpolation.mdx) — Map evoked MEG values onto a surface mesh with surface-constrained distances (GeometryInfo) and interpolation weights.
 - [Make a 2D channel layout from sensor positions](../viz/ex_make_layout.mdx) — Project the 3D sensor positions of a FIFF file onto a 2D channel layout.

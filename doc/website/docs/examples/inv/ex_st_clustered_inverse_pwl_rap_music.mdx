@@ -348,12 +348,12 @@ std::array<double, 2> distances_mm(const Forward& fwd, int index)
  * @param[in] surfaces       Surfaces of the hemispheres the dipoles are shown on.
  * @param[in] what           What was localized, for the caption.
  * @param[in] sourcesOn      Which simulated sources are on in the data.
- * @param[in] truth          Where the simulated sources are, for the legend.
+ * @param[in] truthLabel     Where the simulated sources are, for the legend.
  *
  * @return Whether the figure was written.
  */
 bool writeDipolePairFigure(const std::vector<MUSICDipolePair<double>>& pairs, const Forward& fwd, FreeSurferSurfaceSet& surfaces, const std::string& what,
-                           const std::array<bool, 2>& sourcesOn, const std::string& truth)
+                           const std::array<bool, 2>& sourcesOn, const std::string& truthLabel)
 {
     // The dipoles on their vertices, the moments turned from the coordinate frame of the forward solution into MRI coordinates
     Eigen::Matrix3f toMri = Eigen::Matrix3f::Identity();
@@ -509,7 +509,7 @@ bool writeDipolePairFigure(const std::vector<MUSICDipolePair<double>>& pairs, co
     canvas.set_brush(Brush::solid(kTruthColor));
     canvas.draw_ellipse({40.0, truthRow + kRow / 2.0}, 6.0, 6.0);
     canvas.set_pen(Color::black());
-    canvas.draw_text(Rect{54.0, truthRow, 2 * kWidth - 60.0, kRow}, Align::Left | Align::VCenter, std::format("simulated sources: {}", truth));
+    canvas.draw_text(Rect{54.0, truthRow, 2 * kWidth - 60.0, kRow}, Align::Left | Align::VCenter, std::format("simulated sources: {}", truthLabel));
     const std::filesystem::path figure = FigureWriter::save(canvas.take(), "dipole_pairs",
                                                             std::format("RAP-MUSIC localized {} dipole pair{} in {}; on the {} surfaces, the cluster of each dipole is coloured by "
                                                                         "pair, an arrow in a darker shade of that colour points along each dipole moment, sized by the subspace "

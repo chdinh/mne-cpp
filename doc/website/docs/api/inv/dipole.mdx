@@ -159,6 +159,21 @@ Read dipoles from the dip format compatible with mrilab, as written by save_dipo
 
 ---
 
+### read_dipoles_bdip(path)
+
+Reads dipoles from the binary bdip format of xfit, as `save_dipoles_bdip()` and MNE-Python's Dipole.save() write it: big-endian records of time, position, moment, goodness of fit and khi^2.
+
+**Parameters:**
+
+- **path** : *const std::filesystem::path &*
+  File to read from.
+
+**Returns:**
+
+- *[Dipole](/docs/api/inv/dipole)* — The dipole set read from the file; empty if the file could not be read or is no whole number of records.
+
+---
+
 ## Example
 
 - Start here: [ex_inv_dipole_fit](../../examples/inv/ex_inv_dipole_fit.mdx) — Inverse library: equivalent current dipole fitting in a sphere model.
@@ -183,7 +198,7 @@ Inverse library: equivalent current dipole fitting in a sphere model.
 
 ### [ex_brain_scene](../../examples/viz/ex_brain_scene.mdx)
 
-3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend.
+3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and the multimodal scene of MNE Analyze in a window of either backend.
 
 ````cpp title="src/examples/ex_brain_scene/main.cpp, line 542"
 Dipole dipoles;

@@ -17,7 +17,7 @@ Minimal include: `#include <mne/viz/brain/brain_scene_view.h>`
 class mne::viz::BrainSceneView
 ```
 
-The interactive 3-D brain scene of MNE Inspect, MNE `Align` and MNE Analyze, drawn by any host.
+The interactive 3-D brain scene of MNE Analyze and MNE `Align`, drawn by any host.
 
 It shows the objects of a [`BrainSceneTree`](/docs/api/viz/brain-scene-tree) (cortical surfaces with annotations, BEM, sensors, digitizers, dipoles, source spaces, networks) plus intracranial electrodes, up to three MRI slices, a video overlay or decal and transient markers, in one view or in two to four panes with a camera and render state each (surface type, shaders, overlay mode, visibility of every kind of object). A drag turns the camera of the pane under the pointer, the right button pans, the wheel zooms, a drag on a splitter resizes the panes; hovering names the region, contact or object under the pointer and a click picks it (cortical vertex, electrode contact, MRI voxel, sensor, BEM, dipole). Source estimates and sensor fields play from files or real-time streams.
 
@@ -60,10 +60,10 @@ videoView.pushVideoOverlayFrame(videoFrame(64, 48));
 videoView.pushVideoOverlayFrame(Image{}); // empty frames are ignored
 ```
 
-The multimodal scene of MNE Inspect, shown by ex_brain_scene show qt|sdl:
+The multimodal scene of MNE Analyze, shown by ex_brain_scene show qt|sdl:
 
 ```cpp title="src/examples/ex_brain_scene/main.cpp"
-// The scene of MNE Inspect: the slices of an MRI volume, intracranial electrodes and a video overlay
+// The multimodal scene of MNE Analyze: the slices of an MRI volume, intracranial electrodes and a video overlay
 const std::unique_ptr<MRIVolume> volume = phantomVolume();
 const std::vector<MRISliceObject> slices = MRISliceObject::orthogonal(*volume, Vector3f::Zero());
 ElectrodeObject electrodes;
@@ -993,6 +993,23 @@ Shows a source estimate on the brain surfaces of the active type as `map_source_
 
 ---
 
+### setTransformation(headToMri)
+
+Places the objects in head coordinates (sensors, digitizer points, dipoles, the helmet) in MRI coordinates, as `loadTransformation()` does with a transform already read, e.g.
+
+that of an inverse operator.
+
+**Parameters:**
+
+- **headToMri** : *const [Transform](/docs/api/core/transform) &*
+  The head to MRI transform; one from MRI to head is inverted.
+
+**Returns:**
+
+- *bool* — Whether it was taken: false for a transform between other frames.
+
+---
+
 ### setTimePoint(index)
 
 **Parameters:**
@@ -1642,7 +1659,7 @@ Intersects a world ray with the BEM head (even when hidden), else with the visib
 
 ## Example
 
-- Start here: [ex_brain_scene](../../examples/viz/ex_brain_scene.mdx) — 3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend.
+- Start here: [ex_brain_scene](../../examples/viz/ex_brain_scene.mdx) — 3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and the multimodal scene of MNE Analyze in a window of either backend.
 - Full source: [`src/examples/ex_brain_scene/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_brain_scene/main.cpp)
 - Build target: `ex_brain_scene` (runs under CTest)
 
@@ -1650,7 +1667,7 @@ Intersects a world ray with the BEM head (even when hidden), else with the visib
 
 ### [ex_brain_scene](../../examples/viz/ex_brain_scene.mdx)
 
-3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend.
+3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and the multimodal scene of MNE Analyze in a window of either backend.
 
 ````cpp title="src/examples/ex_brain_scene/brain_scene_window.cpp, line 140"
 int show_brain_scene(const std::string& backend, mne::viz::BrainSceneView& view, int frames)

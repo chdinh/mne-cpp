@@ -6685,6 +6685,27 @@
       "python_url": null
     },
     {
+      "name": "CommandLineValueInfo",
+      "module": "base",
+      "header": "base/command_line.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_base_command_line",
+      "example": "ex_base",
+      "example_snippet": [
+        "ex_base/main.cpp#command_line_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 108,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
       "name": "JSONDocument",
       "module": "base",
       "header": "base/json.h",
@@ -19793,9 +19814,7 @@
         "id": "filtering",
         "title": "Digital filtering",
         "summary": "FIR filter design and zero-phase application to continuous MEG/EEG data.",
-        "manual": [
-          "manual/analyze-filter.mdx"
-        ],
+        "manual": [],
         "tools": [
           "manual/tools-process-raw.mdx"
         ],

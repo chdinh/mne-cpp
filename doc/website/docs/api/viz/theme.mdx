@@ -95,19 +95,29 @@ One interactive accent (MNE blue), brand ice for selection and focus, lime for r
 
 ## Static Methods
 
-### light()
+### light(accent)
+
+**Parameters:**
+
+- **accent** : *ThemeAccent*
+  The interactive colour; MNE blue by default.
 
 **Returns:**
 
-- *[Theme](/docs/api/viz/theme)* — Clinic Light, the default theme: white surfaces on a cool grey canvas.
+- *[Theme](/docs/api/viz/theme)* — Clinic Light, the default theme: white surfaces on a cool grey canvas; with `ThemeAccent::Magenta` "Analyze Light", the same surfaces faintly warmed towards the magenta of MNE Analyze.
 
 ---
 
-### dark()
+### dark(accent)
+
+**Parameters:**
+
+- **accent** : *ThemeAccent*
+  The interactive colour; MNE blue by default.
 
 **Returns:**
 
-- *[Theme](/docs/api/viz/theme)* — [`Recording`](/docs/api/mna/recording) Dark: the hues of Clinic Light on low-glare dark surfaces for dim MEG and MR rooms; no pure white text.
+- *[Theme](/docs/api/viz/theme)* — [`Recording`](/docs/api/mna/recording) Dark: the hues of Clinic Light on low-glare dark surfaces for dim MEG and MR rooms; no pure white text; with `ThemeAccent::Magenta` "Analyze Dark" on plum-tinted surfaces.
 
 ---
 
@@ -142,8 +152,9 @@ shell.resize(size);
 
 A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
 
-````cpp title="src/examples/ex_viz_application/main.cpp, line 184"
-    frame.add_view(viz::WorkbenchTile{.id = "signal", .title = "Signal", .icon = viz::Icon::Wave, .client = &view, .closable = false});
+````cpp title="src/examples/ex_viz_application/main.cpp, line 194"
+    tile.closable = false;
+    frame.add_view(tile);
     view.set_theme(frame.theme());
     frame.set_theme_listener([&](const viz::Theme& theme) { view.set_theme(theme); });
 };

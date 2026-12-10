@@ -442,7 +442,8 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/base/strong-index',
         'api/base/vertex-index',
         'api/base/source-index',
-        'api/base/label-id'
+        'api/base/label-id',
+        'api/base/command-line-value-info'
       ],
     },
     {

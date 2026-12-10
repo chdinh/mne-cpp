@@ -6,10 +6,10 @@
     "commit": "4e4bef9ad10ee33ccfe778c84d332be8477def8c"
   },
   "summary": {
-    "directories": 341,
+    "directories": 324,
     "registration": {
-      "unconditional": 329,
-      "conditional": 9,
+      "unconditional": 313,
+      "conditional": 8,
       "unregistered": 3
     },
     "missing_directories": [],
@@ -19,11 +19,11 @@
     "requirements": {
       "freesurfer": 3,
       "python": 14,
-      "sample-data": 25,
-      "test-data": 129
+      "sample-data": 26,
+      "test-data": 119
     },
-    "gui": 38,
-    "with_qskip": 112,
+    "gui": 24,
+    "with_qskip": 98,
     "ci_excluded": {},
     "retry_paths": [],
     "ci": {
@@ -43,6 +43,9 @@
           "test_acq_stream_error",
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
+          "test_analyze_core",
+          "test_analyze_headless",
+          "test_analyze_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -212,8 +215,22 @@
           "test_acq_stream",
           "test_acq_thread",
           "test_acq_timebase",
+          "test_analyze_averaging",
+          "test_analyze_channelselection",
+          "test_analyze_controlmanager",
+          "test_analyze_coregistration",
+          "test_analyze_dataloader",
+          "test_analyze_datamanager",
+          "test_analyze_dipolefit",
+          "test_analyze_events",
+          "test_analyze_rawdataviewer",
+          "test_anshared_models",
           "test_conn_network",
           "test_connectivity_aec",
+          "test_cortical_surface_inverse",
+          "test_cortical_surface_labels",
+          "test_cortical_surface_picking",
+          "test_cortical_surface_stc",
           "test_dsp_artifact_detect",
           "test_dsp_bad_channel_detect",
           "test_dsp_channel_derivation",
@@ -228,6 +245,8 @@
           "test_dsp_rt_raw_display",
           "test_dsp_sss",
           "test_dsp_welch_psd",
+          "test_electrodes_plugin",
+          "test_events",
           "test_fiff_annotation_event_utils",
           "test_fiff_annotations",
           "test_fiff_coord_trans",
@@ -262,6 +281,7 @@
           "test_mna_io",
           "test_mna_registry_loader",
           "test_mna_skill_graph_equivalence",
+          "test_mne_analyze_app",
           "test_mne_analyze_studio_core_capabilities",
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
@@ -272,6 +292,8 @@
           "test_mne_ctf_comp_python",
           "test_mne_description_parser",
           "test_mne_forward_solution",
+          "test_mne_inspect_app",
+          "test_mne_inspect_multimodal",
           "test_mne_msh_display_surface_set",
           "test_mne_project_to_surface",
           "test_mne_raw_data_python",
@@ -280,6 +302,7 @@
           "test_mne_source_space_ops_python",
           "test_mne_source_space_python",
           "test_mri_nifti_io",
+          "test_mri_slices_plugin",
           "test_mri_vol_data",
           "test_rt_source_streaming",
           "test_scdisp_widgets",
@@ -320,6 +343,9 @@
           "test_acq_stream_error",
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
+          "test_analyze_core",
+          "test_analyze_headless",
+          "test_analyze_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -489,8 +515,22 @@
           "test_acq_stream",
           "test_acq_thread",
           "test_acq_timebase",
+          "test_analyze_averaging",
+          "test_analyze_channelselection",
+          "test_analyze_controlmanager",
+          "test_analyze_coregistration",
+          "test_analyze_dataloader",
+          "test_analyze_datamanager",
+          "test_analyze_dipolefit",
+          "test_analyze_events",
+          "test_analyze_rawdataviewer",
+          "test_anshared_models",
           "test_conn_network",
           "test_connectivity_aec",
+          "test_cortical_surface_inverse",
+          "test_cortical_surface_labels",
+          "test_cortical_surface_picking",
+          "test_cortical_surface_stc",
           "test_dsp_artifact_detect",
           "test_dsp_bad_channel_detect",
           "test_dsp_channel_derivation",
@@ -505,6 +545,8 @@
           "test_dsp_rt_raw_display",
           "test_dsp_sss",
           "test_dsp_welch_psd",
+          "test_electrodes_plugin",
+          "test_events",
           "test_fiff_annotation_event_utils",
           "test_fiff_annotations",
           "test_fiff_coord_trans",
@@ -539,6 +581,7 @@
           "test_mna_io",
           "test_mna_registry_loader",
           "test_mna_skill_graph_equivalence",
+          "test_mne_analyze_app",
           "test_mne_analyze_studio_core_capabilities",
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
@@ -549,6 +592,8 @@
           "test_mne_ctf_comp_python",
           "test_mne_description_parser",
           "test_mne_forward_solution",
+          "test_mne_inspect_app",
+          "test_mne_inspect_multimodal",
           "test_mne_msh_display_surface_set",
           "test_mne_project_to_surface",
           "test_mne_raw_data_python",
@@ -557,6 +602,7 @@
           "test_mne_source_space_ops_python",
           "test_mne_source_space_python",
           "test_mri_nifti_io",
+          "test_mri_slices_plugin",
           "test_mri_vol_data",
           "test_rt_source_streaming",
           "test_scdisp_widgets",
@@ -597,6 +643,9 @@
           "test_acq_stream_error",
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
+          "test_analyze_core",
+          "test_analyze_headless",
+          "test_analyze_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -766,8 +815,22 @@
           "test_acq_stream",
           "test_acq_thread",
           "test_acq_timebase",
+          "test_analyze_averaging",
+          "test_analyze_channelselection",
+          "test_analyze_controlmanager",
+          "test_analyze_coregistration",
+          "test_analyze_dataloader",
+          "test_analyze_datamanager",
+          "test_analyze_dipolefit",
+          "test_analyze_events",
+          "test_analyze_rawdataviewer",
+          "test_anshared_models",
           "test_conn_network",
           "test_connectivity_aec",
+          "test_cortical_surface_inverse",
+          "test_cortical_surface_labels",
+          "test_cortical_surface_picking",
+          "test_cortical_surface_stc",
           "test_dsp_artifact_detect",
           "test_dsp_bad_channel_detect",
           "test_dsp_channel_derivation",
@@ -782,6 +845,8 @@
           "test_dsp_rt_raw_display",
           "test_dsp_sss",
           "test_dsp_welch_psd",
+          "test_electrodes_plugin",
+          "test_events",
           "test_fiff_annotation_event_utils",
           "test_fiff_annotations",
           "test_fiff_coord_trans",
@@ -816,6 +881,7 @@
           "test_mna_io",
           "test_mna_registry_loader",
           "test_mna_skill_graph_equivalence",
+          "test_mne_analyze_app",
           "test_mne_analyze_studio_core_capabilities",
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
@@ -826,6 +892,8 @@
           "test_mne_ctf_comp_python",
           "test_mne_description_parser",
           "test_mne_forward_solution",
+          "test_mne_inspect_app",
+          "test_mne_inspect_multimodal",
           "test_mne_msh_display_surface_set",
           "test_mne_project_to_surface",
           "test_mne_raw_data_python",
@@ -834,6 +902,7 @@
           "test_mne_source_space_ops_python",
           "test_mne_source_space_python",
           "test_mri_nifti_io",
+          "test_mri_slices_plugin",
           "test_mri_vol_data",
           "test_rt_source_streaming",
           "test_scdisp_widgets",
@@ -874,6 +943,9 @@
           "test_acq_stream_error",
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
+          "test_analyze_core",
+          "test_analyze_headless",
+          "test_analyze_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -1043,8 +1115,22 @@
           "test_acq_stream",
           "test_acq_thread",
           "test_acq_timebase",
+          "test_analyze_averaging",
+          "test_analyze_channelselection",
+          "test_analyze_controlmanager",
+          "test_analyze_coregistration",
+          "test_analyze_dataloader",
+          "test_analyze_datamanager",
+          "test_analyze_dipolefit",
+          "test_analyze_events",
+          "test_analyze_rawdataviewer",
+          "test_anshared_models",
           "test_conn_network",
           "test_connectivity_aec",
+          "test_cortical_surface_inverse",
+          "test_cortical_surface_labels",
+          "test_cortical_surface_picking",
+          "test_cortical_surface_stc",
           "test_dsp_artifact_detect",
           "test_dsp_bad_channel_detect",
           "test_dsp_channel_derivation",
@@ -1059,6 +1145,8 @@
           "test_dsp_rt_raw_display",
           "test_dsp_sss",
           "test_dsp_welch_psd",
+          "test_electrodes_plugin",
+          "test_events",
           "test_fiff_annotation_event_utils",
           "test_fiff_annotations",
           "test_fiff_coord_trans",
@@ -1093,6 +1181,7 @@
           "test_mna_io",
           "test_mna_registry_loader",
           "test_mna_skill_graph_equivalence",
+          "test_mne_analyze_app",
           "test_mne_analyze_studio_core_capabilities",
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
@@ -1103,6 +1192,8 @@
           "test_mne_ctf_comp_python",
           "test_mne_description_parser",
           "test_mne_forward_solution",
+          "test_mne_inspect_app",
+          "test_mne_inspect_multimodal",
           "test_mne_msh_display_surface_set",
           "test_mne_project_to_surface",
           "test_mne_raw_data_python",
@@ -1111,6 +1202,7 @@
           "test_mne_source_space_ops_python",
           "test_mne_source_space_python",
           "test_mri_nifti_io",
+          "test_mri_slices_plugin",
           "test_mri_vol_data",
           "test_rt_source_streaming",
           "test_scdisp_widgets",
@@ -1151,6 +1243,9 @@
           "test_acq_stream_error",
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
+          "test_analyze_core",
+          "test_analyze_headless",
+          "test_analyze_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -1320,8 +1415,22 @@
           "test_acq_stream",
           "test_acq_thread",
           "test_acq_timebase",
+          "test_analyze_averaging",
+          "test_analyze_channelselection",
+          "test_analyze_controlmanager",
+          "test_analyze_coregistration",
+          "test_analyze_dataloader",
+          "test_analyze_datamanager",
+          "test_analyze_dipolefit",
+          "test_analyze_events",
+          "test_analyze_rawdataviewer",
+          "test_anshared_models",
           "test_conn_network",
           "test_connectivity_aec",
+          "test_cortical_surface_inverse",
+          "test_cortical_surface_labels",
+          "test_cortical_surface_picking",
+          "test_cortical_surface_stc",
           "test_dsp_artifact_detect",
           "test_dsp_bad_channel_detect",
           "test_dsp_channel_derivation",
@@ -1336,6 +1445,8 @@
           "test_dsp_rt_raw_display",
           "test_dsp_sss",
           "test_dsp_welch_psd",
+          "test_electrodes_plugin",
+          "test_events",
           "test_fiff_annotation_event_utils",
           "test_fiff_annotations",
           "test_fiff_coord_trans",
@@ -1370,6 +1481,7 @@
           "test_mna_io",
           "test_mna_registry_loader",
           "test_mna_skill_graph_equivalence",
+          "test_mne_analyze_app",
           "test_mne_analyze_studio_core_capabilities",
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
@@ -1380,6 +1492,8 @@
           "test_mne_ctf_comp_python",
           "test_mne_description_parser",
           "test_mne_forward_solution",
+          "test_mne_inspect_app",
+          "test_mne_inspect_multimodal",
           "test_mne_msh_display_surface_set",
           "test_mne_project_to_surface",
           "test_mne_raw_data_python",
@@ -1388,6 +1502,7 @@
           "test_mne_source_space_ops_python",
           "test_mne_source_space_python",
           "test_mri_nifti_io",
+          "test_mri_slices_plugin",
           "test_mri_vol_data",
           "test_rt_source_streaming",
           "test_scdisp_widgets",
@@ -1428,6 +1543,9 @@
           "test_acq_stream_error",
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
+          "test_analyze_core",
+          "test_analyze_headless",
+          "test_analyze_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -1597,8 +1715,22 @@
           "test_acq_stream",
           "test_acq_thread",
           "test_acq_timebase",
+          "test_analyze_averaging",
+          "test_analyze_channelselection",
+          "test_analyze_controlmanager",
+          "test_analyze_coregistration",
+          "test_analyze_dataloader",
+          "test_analyze_datamanager",
+          "test_analyze_dipolefit",
+          "test_analyze_events",
+          "test_analyze_rawdataviewer",
+          "test_anshared_models",
           "test_conn_network",
           "test_connectivity_aec",
+          "test_cortical_surface_inverse",
+          "test_cortical_surface_labels",
+          "test_cortical_surface_picking",
+          "test_cortical_surface_stc",
           "test_dsp_artifact_detect",
           "test_dsp_bad_channel_detect",
           "test_dsp_channel_derivation",
@@ -1613,6 +1745,8 @@
           "test_dsp_rt_raw_display",
           "test_dsp_sss",
           "test_dsp_welch_psd",
+          "test_electrodes_plugin",
+          "test_events",
           "test_fiff_annotation_event_utils",
           "test_fiff_annotations",
           "test_fiff_coord_trans",
@@ -1647,6 +1781,7 @@
           "test_mna_io",
           "test_mna_registry_loader",
           "test_mna_skill_graph_equivalence",
+          "test_mne_analyze_app",
           "test_mne_analyze_studio_core_capabilities",
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
@@ -1657,6 +1792,8 @@
           "test_mne_ctf_comp_python",
           "test_mne_description_parser",
           "test_mne_forward_solution",
+          "test_mne_inspect_app",
+          "test_mne_inspect_multimodal",
           "test_mne_msh_display_surface_set",
           "test_mne_project_to_surface",
           "test_mne_raw_data_python",
@@ -1665,6 +1802,7 @@
           "test_mne_source_space_ops_python",
           "test_mne_source_space_python",
           "test_mri_nifti_io",
+          "test_mri_slices_plugin",
           "test_mri_vol_data",
           "test_rt_source_streaming",
           "test_scdisp_widgets",
@@ -2216,8 +2354,8 @@
       ]
     },
     {
-      "name": "test_analyze_averaging",
-      "cmake": "src/tests/test_analyze_averaging/CMakeLists.txt",
+      "name": "test_analyze_core",
+      "cmake": "src/tests/test_analyze_core/CMakeLists.txt",
       "registration": {
         "state": "unconditional",
         "via": "src/tests/CMakeLists.txt",
@@ -2226,354 +2364,106 @@
         "unregistered_reason": null
       },
       "add_test_names": [
-        "test_analyze_averaging"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "parity",
-        "requires-data"
-      ],
-      "timeout": 120,
-      "requirements": [
-        "test-data"
-      ],
-      "gui": true,
-      "qskip_sites": 1,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_analyze_channelselection",
-      "cmake": "src/tests/test_analyze_channelselection/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_analyze_channelselection"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "requires-data"
-      ],
-      "timeout": 120,
-      "requirements": [
-        "test-data"
-      ],
-      "gui": true,
-      "qskip_sites": 1,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_analyze_controlmanager",
-      "cmake": "src/tests/test_analyze_controlmanager/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_analyze_controlmanager"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "requires-data"
-      ],
-      "timeout": 120,
-      "requirements": [
-        "test-data"
-      ],
-      "gui": true,
-      "qskip_sites": 1,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_analyze_coregistration",
-      "cmake": "src/tests/test_analyze_coregistration/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_analyze_coregistration"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "requires-data"
-      ],
-      "timeout": 120,
-      "requirements": [
-        "test-data"
-      ],
-      "gui": true,
-      "qskip_sites": 1,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_analyze_dataloader",
-      "cmake": "src/tests/test_analyze_dataloader/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_analyze_dataloader"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "requires-data"
-      ],
-      "timeout": 120,
-      "requirements": [
-        "test-data"
-      ],
-      "gui": true,
-      "qskip_sites": 1,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_analyze_datamanager",
-      "cmake": "src/tests/test_analyze_datamanager/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_analyze_datamanager"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "requires-data"
-      ],
-      "timeout": 120,
-      "requirements": [
-        "test-data"
-      ],
-      "gui": true,
-      "qskip_sites": 1,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_analyze_dipolefit",
-      "cmake": "src/tests/test_analyze_dipolefit/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_analyze_dipolefit"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "parity",
-        "requires-data"
-      ],
-      "timeout": 120,
-      "requirements": [
-        "test-data"
-      ],
-      "gui": true,
-      "qskip_sites": 1,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_analyze_events",
-      "cmake": "src/tests/test_analyze_events/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_analyze_events"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "requires-data"
-      ],
-      "timeout": 120,
-      "requirements": [
-        "test-data"
-      ],
-      "gui": true,
-      "qskip_sites": 1,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_analyze_rawdataviewer",
-      "cmake": "src/tests/test_analyze_rawdataviewer/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_analyze_rawdataviewer"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "requires-data"
-      ],
-      "timeout": 120,
-      "requirements": [
-        "test-data"
-      ],
-      "gui": true,
-      "qskip_sites": 1,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_anshared_models",
-      "cmake": "src/tests/test_anshared_models/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_anshared_models"
+        "test_analyze_core"
       ],
       "labels": [
         "integration",
         "parity",
         "requires-data"
       ],
-      "timeout": 60,
+      "timeout": 600,
       "requirements": [
+        "sample-data",
         "test-data"
       ],
       "gui": false,
-      "qskip_sites": 1,
+      "qskip_sites": 0,
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": []
+    },
+    {
+      "name": "test_analyze_headless",
+      "cmake": "src/tests/test_analyze_headless/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "mne_analyze_registry",
+        "mne_analyze_headless",
+        "mne_analyze_qt",
+        "mne_analyze_sdl",
+        "test_analyze_headless"
+      ],
+      "labels": [
+        "integration",
+        "parity",
+        "requires-data",
+        "unit"
+      ],
+      "timeout": 900,
+      "requirements": [
+        "sample-data"
+      ],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": []
+    },
+    {
+      "name": "test_analyze_window",
+      "cmake": "src/tests/test_analyze_window/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_analyze_window"
+      ],
+      "labels": [
+        "integration",
+        "requires-data"
+      ],
+      "timeout": 900,
+      "requirements": [
+        "sample-data",
+        "test-data"
+      ],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
       },
       "registry_classes": []
     },
@@ -2785,7 +2675,8 @@
       },
       "registry_classes": [
         "CommandLineOption",
-        "CommandLineParser"
+        "CommandLineParser",
+        "CommandLineValueInfo"
       ]
     },
     {
@@ -2948,7 +2839,7 @@
       "timeout": 60,
       "requirements": [],
       "gui": false,
-      "qskip_sites": 3,
+      "qskip_sites": 4,
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
@@ -4314,143 +4205,6 @@
       "registry_classes": []
     },
     {
-      "name": "test_cortical_surface_inverse",
-      "cmake": "src/tests/test_cortical_surface_inverse/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_cortical_surface_inverse"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "requires-data"
-      ],
-      "timeout": 120,
-      "requirements": [
-        "sample-data"
-      ],
-      "gui": true,
-      "qskip_sites": 2,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_cortical_surface_labels",
-      "cmake": "src/tests/test_cortical_surface_labels/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_cortical_surface_labels"
-      ],
-      "labels": [
-        "gui",
-        "unit"
-      ],
-      "timeout": 60,
-      "requirements": [],
-      "gui": true,
-      "qskip_sites": 0,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_cortical_surface_picking",
-      "cmake": "src/tests/test_cortical_surface_picking/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_cortical_surface_picking"
-      ],
-      "labels": [
-        "gui",
-        "integration"
-      ],
-      "timeout": 60,
-      "requirements": [
-        "sample-data"
-      ],
-      "gui": true,
-      "qskip_sites": 1,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_cortical_surface_stc",
-      "cmake": "src/tests/test_cortical_surface_stc/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_cortical_surface_stc"
-      ],
-      "labels": [
-        "gui",
-        "unit"
-      ],
-      "timeout": 60,
-      "requirements": [],
-      "gui": true,
-      "qskip_sites": 0,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
       "name": "test_crossval_covariance",
       "cmake": "src/tests/test_crossval_covariance/CMakeLists.txt",
       "registration": {
@@ -4618,7 +4372,7 @@
       "timeout": 300,
       "requirements": [],
       "gui": false,
-      "qskip_sites": 1,
+      "qskip_sites": 2,
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
@@ -5752,38 +5506,6 @@
       ]
     },
     {
-      "name": "test_electrodes_plugin",
-      "cmake": "src/tests/test_electrodes_plugin/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_electrodes_plugin"
-      ],
-      "labels": [
-        "unit"
-      ],
-      "timeout": 60,
-      "requirements": [],
-      "gui": false,
-      "qskip_sites": 0,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
       "name": "test_engine_api",
       "cmake": "src/tests/test_engine_api/CMakeLists.txt",
       "registration": {
@@ -6585,38 +6307,6 @@
       "registry_classes": [
         "Epochs"
       ]
-    },
-    {
-      "name": "test_events",
-      "cmake": "src/tests/test_events/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_events"
-      ],
-      "labels": [
-        "unit"
-      ],
-      "timeout": 60,
-      "requirements": [],
-      "gui": false,
-      "qskip_sites": 0,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
     },
     {
       "name": "test_field_map",
@@ -9783,44 +9473,6 @@
       "registry_classes": []
     },
     {
-      "name": "test_mne_analyze_app",
-      "cmake": "src/tests/test_mne_analyze_app/CMakeLists.txt",
-      "registration": {
-        "state": "conditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [
-          "BUILD_MNE_ANALYZE"
-        ],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_mne_analyze_app"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "requires-data"
-      ],
-      "timeout": 120,
-      "requirements": [
-        "test-data"
-      ],
-      "gui": false,
-      "qskip_sites": 2,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
       "name": "test_mne_anonymize",
       "cmake": "src/tests/test_mne_anonymize/CMakeLists.txt",
       "registration": {
@@ -10189,74 +9841,6 @@
       "registry_classes": []
     },
     {
-      "name": "test_mne_inspect_app",
-      "cmake": "src/tests/test_mne_inspect_app/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_mne_inspect_app"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "requires-data"
-      ],
-      "timeout": 120,
-      "requirements": [
-        "test-data"
-      ],
-      "gui": true,
-      "qskip_sites": 3,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_mne_inspect_multimodal",
-      "cmake": "src/tests/test_mne_inspect_multimodal/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_mne_inspect_multimodal"
-      ],
-      "labels": [
-        "unit"
-      ],
-      "timeout": 60,
-      "requirements": [],
-      "gui": false,
-      "qskip_sites": 0,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
       "name": "test_mne_inv_coverage",
       "cmake": "src/tests/test_mne_inv_coverage/CMakeLists.txt",
       "registration": {
@@ -10419,7 +10003,7 @@
         "test-data"
       ],
       "gui": false,
-      "qskip_sites": 3,
+      "qskip_sites": 9,
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
@@ -10751,38 +10335,6 @@
         "MRISliceImage",
         "MRISlicer"
       ]
-    },
-    {
-      "name": "test_mri_slices_plugin",
-      "cmake": "src/tests/test_mri_slices_plugin/CMakeLists.txt",
-      "registration": {
-        "state": "unconditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_mri_slices_plugin"
-      ],
-      "labels": [
-        "unit"
-      ],
-      "timeout": 60,
-      "requirements": [],
-      "gui": false,
-      "qskip_sites": 0,
-      "spawns_processes": false,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
     },
     {
       "name": "test_mri_volume",

@@ -46,6 +46,36 @@ Command-line parser for the tools, without Qt.
 
 ---
 
+### ~CommandLineParser()
+
+---
+
+### CommandLineParser(other)
+
+Moves.
+
+**Parameters:**
+
+- **other** : *CommandLineParser &&*
+  The parser moved from; it may only be destroyed or assigned to.
+
+---
+
+### operator=(other)
+
+Moves.
+
+**Parameters:**
+
+- **other** : *[CommandLineParser](/docs/api/base/command-line-parser) &&*
+  The parser moved from; it may only be destroyed or assigned to.
+
+**Returns:**
+
+- *[CommandLineParser](/docs/api/base/command-line-parser) &* — This parser.
+
+---
+
 ### add_help_option()
 
 Adds -h and help, which print the help text.
@@ -73,7 +103,7 @@ Declares an option.
 
 ---
 
-### add_positional_argument(name, description)
+### add_positional_argument(name, description, info)
 
 Names a positional argument in the help text.
 
@@ -84,6 +114,41 @@ Names a positional argument in the help text.
 
 - **description** : *std::string*
   One line for the help text.
+
+- **info** : *[CommandLineValueInfo](/docs/api/base/command-line-value-info)*
+  Its type, path role and whether it is required or repeated, for describe-json.
+
+---
+
+### add_json_option(result_schema)
+
+Adds json: the tool writes its result as one JSON object on standard output (`print_result()`) instead of text, and its errors as JSON on standard error (`fail()`).
+
+`process()` keeps [`Log`](/docs/api/base/log)'s results off standard output while json is given.
+
+**Parameters:**
+
+- **result_schema** : *[JSONObject](/docs/api/base/json-object)*
+  The JSON Schema of the result; empty for an object without one.
+
+---
+
+### add_progress_option()
+
+Adds progress &lt;text|json|none&gt;: how `progress()` reports, json as JSON lines on standard error.
+
+---
+
+### set_effects(effects)
+
+Declares what running the tool may do, for describe-json and the MCP gateway's consent: the effect names of the command registry ("observe" for a tool that only reads and prints, "write_file", "network", ...).
+
+A tool that declares none is described by its output paths, or as "write_file" when it has none: it may write.
+
+**Parameters:**
+
+- **effects** : *std::vector&lt; std::string &gt;*
+  The effect names.
 
 ---
 
@@ -207,6 +272,117 @@ Parses main()'s arguments like QCommandLineParser::process(): prints the help or
 **Returns:**
 
 - *std::string* — The help text.
+
+---
+
+### describe_requested()
+
+**Returns:**
+
+- *bool* — Whether the last `parse()` saw describe-json; a tool that calls `parse()` itself prints `describe_json()` then.
+
+---
+
+### describe_json(name, version)
+
+The description describe-json prints: \{"schema": "mne-cpp.tool-description/1", "name", "version", "description", "effects", "effects_declared", "json_result", "progress", "input_schema" (the options and positional arguments as a JSON Schema 2020-12 object; each property names its option in "x-option" or its position in "x-positional", a path its role in "x-path"), "result_schema" (with json), "options", "arguments"\}.
+
+help, version and describe-json, json and progress are not properties: a client sets them itself.
+
+**Parameters:**
+
+- **name** : *std::string_view*
+  The tool's name.
+
+- **version** : *std::string_view*
+  The tool's version.
+
+**Returns:**
+
+- *[JSONObject](/docs/api/base/json-object)* — The description.
+
+---
+
+### json_output()
+
+**Returns:**
+
+- *bool* — Whether json was given (and declared with `add_json_option()`).
+
+---
+
+### progress_mode()
+
+**Returns:**
+
+- *std::string* — The progress mode: "json", "none" or "text" (also when the tool has no progress).
+
+---
+
+### print_result(result)
+
+Writes the tool's result as one line of compact JSON on standard output; does nothing without json.
+
+**Parameters:**
+
+- **result** : *const [JSONObject](/docs/api/base/json-object) &*
+  The result, matching the schema given to `add_json_option()`.
+
+---
+
+### fail(code, message, hint, exit_code)
+
+Reports an error and returns the exit code: with json one line \{"type": "error", "code", "message", "hint", "exit_code"\} on standard error, otherwise the message (and hint) as `Log::critical`.
+
+**Parameters:**
+
+- **code** : *std::string_view*
+  A short code: "usage", or the name of an `ErrorCode` ("io", "format", "not_found", "unsupported", "invalid_argument").
+
+- **message** : *std::string_view*
+  What went wrong.
+
+- **hint** : *std::string_view*
+  How to fix it; empty for none.
+
+- **exit_code** : *int*
+  The exit code to return.
+
+**Returns:**
+
+- *int* — `exit_code`.
+
+---
+
+### fail(error, exit_code)
+
+Reports an [`Error`](/docs/api/base/error) of a reader or writer, with the name of its `ErrorCode` as code; see `fail()`.
+
+**Parameters:**
+
+- **error** : *const [Error](/docs/api/base/error) &*
+  The error.
+
+- **exit_code** : *int*
+  The exit code to return.
+
+**Returns:**
+
+- *int* — `exit_code`.
+
+---
+
+### progress(fraction, message)
+
+Reports progress: with progress json one line \{"type": "progress", "progress", "total": 1, "message"\} on standard error, with text (the default) "[ 42%] message" on standard error, with none nothing.
+
+**Parameters:**
+
+- **fraction** : *double*
+  Done so far, 0 to 1.
+
+- **message** : *std::string_view*
+  What the tool does now.
 
 ---
 

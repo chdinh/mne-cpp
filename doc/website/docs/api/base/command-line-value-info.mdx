@@ -1,0 +1,121 @@
+---
+id: command-line-value-info
+title: "mne::CommandLineValueInfo"
+sidebar_label: CommandLineValueInfo
+sidebar_position: 108
+---
+
+# CommandLineValueInfo
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Base Library &nbsp;·&nbsp; **Source:** [`base/command_line.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/base/command_line.h)
+
+`#include <mne/base/base.h>`
+
+Minimal include: `#include <mne/base/command_line.h>`
+
+```cpp
+struct mne::CommandLineValueInfo
+```
+
+What describe-json says about a value beyond its name: its type, choices, range, path role and whether it is required or may be repeated.
+
+Only describes; the tool still checks its arguments itself.
+
+```cpp title="src/examples/ex_base/main.cpp"
+// Qt:   QCommandLineParser parser; parser.addOption({{"r", "repeats"}, "Runs.", "n", "3"}); parser.process(app);
+CommandLineParser parser("Averages the epochs of a raw file.");
+parser.add_help_option();
+parser.add_option({{"r", "repeats"}, "Runs per measurement.", "n", "3"});
+parser.add_option({{"proj"}, "Apply the SSP projectors.", {}, {}});
+parser.add_positional_argument("raw", "Raw data file.");
+const std::vector<std::string> args{"mne_average", "--proj", "-r", "5", "sample_raw.fif"};
+const bool parsed = parser.parse(args); // in main(): parser.process(argc, argv, "mne_average", version);
+const std::optional<int> repeats = to_int(parser.value("repeats"));
+```
+
+The type information of an option's value or of a positional argument.
+
+---
+
+## Static Methods
+
+### input_file(needed)
+
+**Parameters:**
+
+- **needed** : *bool*
+  Whether it is required.
+
+**Returns:**
+
+- *[CommandLineValueInfo](/docs/api/base/command-line-value-info)* — A file the tool reads.
+
+---
+
+### output_file(needed)
+
+**Parameters:**
+
+- **needed** : *bool*
+  Whether it is required.
+
+**Returns:**
+
+- *[CommandLineValueInfo](/docs/api/base/command-line-value-info)* — A file the tool writes.
+
+---
+
+### integer(low, high)
+
+**Parameters:**
+
+- **low** : *std::optional&lt; double &gt;*
+  Smallest value, if any.
+
+- **high** : *std::optional&lt; double &gt;*
+  Largest value, if any.
+
+**Returns:**
+
+- *[CommandLineValueInfo](/docs/api/base/command-line-value-info)* — A whole number in [`low`, `high`].
+
+---
+
+### number(low, high)
+
+**Parameters:**
+
+- **low** : *std::optional&lt; double &gt;*
+  Smallest value, if any.
+
+- **high** : *std::optional&lt; double &gt;*
+  Largest value, if any.
+
+**Returns:**
+
+- *[CommandLineValueInfo](/docs/api/base/command-line-value-info)* — A number in [`low`, `high`].
+
+---
+
+### one_of(values)
+
+**Parameters:**
+
+- **values** : *std::vector&lt; std::string &gt;*
+  The allowed values.
+
+**Returns:**
+
+- *[CommandLineValueInfo](/docs/api/base/command-line-value-info)* — One of `values`.
+
+---
+
+## Example
+
+- Start here: [ex_base](../../examples/base/ex_base.mdx) — Base library: logging, byte streams, string and path helpers, JSON, CBOR, SHA-256, processes, the thread pool, the circular buffer and timing.
+- Full source: [`src/examples/ex_base/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_base/main.cpp)
+- Build target: `ex_base` (runs under CTest)
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

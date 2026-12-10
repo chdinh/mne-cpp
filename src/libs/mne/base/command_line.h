@@ -85,6 +85,8 @@ enum class CommandLinePathRole : std::uint8_t
  * What --describe-json says about a value beyond its name: its type, choices, range, path role and whether it is
  * required or may be repeated. Only describes; the tool still checks its arguments itself.
  *
+ * @snippet ex_base/main.cpp command_line_usage
+ *
  * @brief The type information of an option's value or of a positional argument.
  *
  * @since 3.0.0
@@ -105,13 +107,13 @@ struct CommandLineValueInfo
     /** @return A file the tool writes. @param[in] needed Whether it is required. @since 3.0.0 */
     [[nodiscard]] static CommandLineValueInfo output_file(bool needed = false);
 
-    /** @return A whole number in [@p low, @p high], if given. @since 3.0.0 */
+    /** @param[in] low Smallest value, if any. @param[in] high Largest value, if any. @return A whole number in [@p low, @p high]. @since 3.0.0 */
     [[nodiscard]] static CommandLineValueInfo integer(std::optional<double> low = std::nullopt, std::optional<double> high = std::nullopt);
 
-    /** @return A number in [@p low, @p high], if given. @since 3.0.0 */
+    /** @param[in] low Smallest value, if any. @param[in] high Largest value, if any. @return A number in [@p low, @p high]. @since 3.0.0 */
     [[nodiscard]] static CommandLineValueInfo number(std::optional<double> low = std::nullopt, std::optional<double> high = std::nullopt);
 
-    /** @return One of @p values. @since 3.0.0 */
+    /** @param[in] values The allowed values. @return One of @p values. @since 3.0.0 */
     [[nodiscard]] static CommandLineValueInfo one_of(std::vector<std::string> values);
 };
 
@@ -154,8 +156,11 @@ public:
     explicit CommandLineParser(std::string description = {});
 
     ~CommandLineParser();
-    CommandLineParser(CommandLineParser&& other) noexcept;            /**< Moves; @p other may only be destroyed or assigned to. */
-    CommandLineParser& operator=(CommandLineParser&& other) noexcept; /**< Moves; @p other may only be destroyed or assigned to. */
+    /** Moves. @param[in] other The parser moved from; it may only be destroyed or assigned to. @since 3.0.0 */
+    CommandLineParser(CommandLineParser&& other) noexcept;
+
+    /** Moves. @param[in] other The parser moved from; it may only be destroyed or assigned to. @return This parser. @since 3.0.0 */
+    CommandLineParser& operator=(CommandLineParser&& other) noexcept;
 
     /** Adds -h and --help, which print the help text. */
     void add_help_option();

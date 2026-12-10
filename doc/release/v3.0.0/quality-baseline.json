@@ -14,8 +14,8 @@
   },
   "gates": {
     "G1_test_integrity": {
-      "registered": 338,
-      "conditional": 9,
+      "registered": 321,
+      "conditional": 8,
       "unregistered": 3,
       "without_labels": 0,
       "without_timeout": 0,
@@ -48,6 +48,9 @@
           "test_acq_stream_error",
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
+          "test_analyze_core",
+          "test_analyze_headless",
+          "test_analyze_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -175,6 +178,9 @@
           "test_acq_stream_error",
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
+          "test_analyze_core",
+          "test_analyze_headless",
+          "test_analyze_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -302,6 +308,9 @@
           "test_acq_stream_error",
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
+          "test_analyze_core",
+          "test_analyze_headless",
+          "test_analyze_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -429,6 +438,9 @@
           "test_acq_stream_error",
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
+          "test_analyze_core",
+          "test_analyze_headless",
+          "test_analyze_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -556,6 +568,9 @@
           "test_acq_stream_error",
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
+          "test_analyze_core",
+          "test_analyze_headless",
+          "test_analyze_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -683,6 +698,9 @@
           "test_acq_stream_error",
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
+          "test_analyze_core",
+          "test_analyze_headless",
+          "test_analyze_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -820,19 +838,19 @@
       }
     },
     "G3_api_documentation": {
-      "public_api_units": 780,
+      "public_api_units": 781,
       "exported_not_registered": 5,
-      "example_eligible": 590,
+      "example_eligible": 591,
       "eligible_backed_percent": 99.15,
-      "snippets": 622,
-      "registered_test_percent": 88.13
+      "snippets": 623,
+      "registered_test_percent": 88.14
     },
     "G4_screenshots": {
-      "referenced_images": 24,
+      "referenced_images": 31,
       "referenced_without_producer": 0,
       "doc_shots_run_in_ci": true,
       "placeholder_workflows": 0,
-      "golden_comparisons": 12
+      "golden_comparisons": 8
     },
     "G5_maintainability": {
       "compiler_warnings": 0,
@@ -894,14 +912,12 @@
         "with_qt_outside_window": []
       },
       "applications": {
-        "count": 7,
-        "tokens": 9348,
-        "non_ui_tokens": 332,
-        "ui_files": 127,
-        "non_ui_files": 36,
-        "with_non_ui_qt": [
-          "mne_analyze"
-        ]
+        "count": 6,
+        "tokens": 4975,
+        "non_ui_tokens": 0,
+        "ui_files": 63,
+        "non_ui_files": 0,
+        "with_non_ui_qt": []
       },
       "examples": {
         "count": 93,

@@ -2,15 +2,14 @@
   "schema_version": 1,
   "generated_by": "scripts/quality/audit_visual_assets.py",
   "summary": {
-    "manifest_shots": 24,
-    "referenced_images": 24,
+    "manifest_shots": 31,
+    "referenced_images": 31,
     "referenced_without_producer": 0,
     "produced_without_consumer": 0,
     "implemented_kinds": [
       "mne_align_app",
-      "mne_inspect_app",
+      "mne_analyze_window",
       "mne_scan_window",
-      "scene_only",
       "widget_mockup"
     ],
     "placeholder_workflows": [],
@@ -22,69 +21,9 @@
         "compares_to_golden": false
       }
     ],
-    "golden_references": 12
+    "golden_references": 8
   },
   "images": [
-    {
-      "id": "inspect-multimodal/load-electrodes",
-      "kind": "mne_inspect_app",
-      "size": [
-        1440,
-        900
-      ],
-      "producer": "implemented",
-      "consumers": [
-        "doc/website/docs/manual/mne-inspect-multimodal.mdx"
-      ]
-    },
-    {
-      "id": "inspect-multimodal/load-mri",
-      "kind": "mne_inspect_app",
-      "size": [
-        1440,
-        900
-      ],
-      "producer": "implemented",
-      "consumers": [
-        "doc/website/docs/manual/mne-inspect-multimodal.mdx"
-      ]
-    },
-    {
-      "id": "inspect-multimodal/overview",
-      "kind": "mne_inspect_app",
-      "size": [
-        1440,
-        900
-      ],
-      "producer": "implemented",
-      "consumers": [
-        "doc/website/docs/manual/mne-inspect-multimodal.mdx"
-      ]
-    },
-    {
-      "id": "inspect-multimodal/pick-dock",
-      "kind": "mne_inspect_app",
-      "size": [
-        1440,
-        900
-      ],
-      "producer": "implemented",
-      "consumers": [
-        "doc/website/docs/manual/mne-inspect-multimodal.mdx"
-      ]
-    },
-    {
-      "id": "inspect-multimodal/scene",
-      "kind": "scene_only",
-      "size": [
-        1200,
-        800
-      ],
-      "producer": "implemented",
-      "consumers": [
-        "doc/website/docs/manual/mne-inspect-multimodal.mdx"
-      ]
-    },
     {
       "id": "mne-align/overview",
       "kind": "mne_align_app",
@@ -179,6 +118,150 @@
       "producer": "implemented",
       "consumers": [
         "doc/website/docs/manual/mne-align.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/brain",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        700
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/brain-aparc",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        700
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/cookbook",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/data",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze-files.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/evoked",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        420
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/mri",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        360
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/multimodal",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        700
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/project",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze-files.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/results",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/results-dark",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/step-anatomy",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/welcome",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
       ]
     },
     {

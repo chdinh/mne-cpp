@@ -132,6 +132,24 @@ Shows a short message in the window.
 
 ---
 
+### set_chrome_handler(handler)
+
+**Parameters:**
+
+- **handler** : *std::function&lt; bool(const std::string &command)&gt;*
+  Called with each command of the window that is no registry command - a step ("step.&lt;id&gt;"), a rail entry ("rail.&lt;id&gt;"), a card or recent file of the welcome screen ("welcome.preset.&lt;id&gt;", "welcome.recent.&lt;id&gt;"), a status field or a toast action - so the application runs its registry command for it; returns whether it handled it. Empty for none.
+
+---
+
+### set_inspect_handler(handler)
+
+**Parameters:**
+
+- **handler** : *std::function&lt; [JSONObject](/docs/api/base/json-object)()&gt;*
+  Adds the application's state to ui.inspect under "state"; empty for none.
+
+---
+
 ### set_theme_listener(listener)
 
 **Parameters:**
@@ -405,10 +423,16 @@ Runs a task on the window's thread at its next `update()`; any thread may call i
 
 A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
 
-````cpp title="src/examples/ex_viz_application/main.cpp, line 182"
+````cpp title="src/examples/ex_viz_application/main.cpp, line 187"
 // The frame shows the chart in a tile and follows the theme
 const auto setup = [&](viz::ApplicationFrame& frame) {
-    frame.add_view(viz::WorkbenchTile{.id = "signal", .title = "Signal", .icon = viz::Icon::Wave, .client = &view, .closable = false});
+    viz::WorkbenchTile tile;
+    tile.id = "signal";
+    tile.title = "Signal";
+    tile.icon = viz::Icon::Wave;
+    tile.client = &view;
+    tile.closable = false;
+    frame.add_view(tile);
     view.set_theme(frame.theme());
     frame.set_theme_listener([&](const viz::Theme& theme) { view.set_theme(theme); });
 };

@@ -59,7 +59,7 @@ Qt identifiers in code with comments, string literals and `#include` lines remov
 
 Units under `src/tools`. UI files include a Qt Widgets/Gui/OpenGL/Svg header, use such a class, have a Qt Designer form or host a `viz_qt` class (a header and its source count together); non-UI files use Qt for anything else. "Replaceable in UI files" counts Qt containers, files, threads, JSON, network, random numbers, regular expressions and smart pointers inside UI files. Tokens, non-UI tokens and non-UI files may only fall; a Qt-free unit stays Qt-free (G13, T10.8).
 
-86 units, 1 with Qt: 7 Qt tokens, 0 of them in non-UI files; 1 UI and 0 non-UI files with Qt of 166 source files.
+86 units, 1 with Qt: 7 Qt tokens, 0 of them in non-UI files; 1 UI and 0 non-UI files with Qt of 170 source files.
 
 | Unit | Qt modules | Tokens | Non-UI tokens | Replaceable in UI files | UI files | Non-UI files | Source files | objects_signals | other | strings | time |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -71,18 +71,16 @@ Qt-free (85): `acquisition/mne_acq_bench`, `conversion/mne_brain_vision2fiff`, `
 
 Units under `src/apps`. UI files include a Qt Widgets/Gui/OpenGL/Svg header, use such a class, have a Qt Designer form or host a `viz_qt` class (a header and its source count together); non-UI files use Qt for anything else. "Replaceable in UI files" counts Qt containers, files, threads, JSON, network, random numbers, regular expressions and smart pointers inside UI files. Tokens, non-UI tokens and non-UI files may only fall; a Qt-free unit stays Qt-free (G13, T10.8).
 
-7 units, 6 with Qt: 9,348 Qt tokens, 332 of them in non-UI files; 127 UI and 36 non-UI files with Qt of 248 source files.
+6 units, 4 with Qt: 4,975 Qt tokens, 0 of them in non-UI files; 63 UI and 0 non-UI files with Qt of 141 source files.
 
 | Unit | Qt modules | Tokens | Non-UI tokens | Replaceable in UI files | UI files | Non-UI files | Source files | containers | files | global | gui | json | objects_signals | other | random | regex | smart_pointers | strings | threads | time |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `mne_align` | Core Gui Widgets | 603 | 0 | 24 | 8 | 0 | 14 | 9 | 15 | 18 | 72 | 0 | 65 | 165 | 0 | 0 | 0 | 255 | 0 | 4 |
-| `mne_analyze` | Core Widgets | 3,214 | 332 | 535 | 55 | 36 | 111 | 156 | 91 | 475 | 243 | 0 | 428 | 861 | 0 | 0 | 321 | 595 | 35 | 9 |
 | `mne_anonymize_gui` | Core Widgets | 191 | 0 | 19 | 3 | 0 | 5 | 0 | 19 | 19 | 0 | 0 | 35 | 28 | 0 | 0 | 0 | 62 | 0 | 28 |
 | `mne_browse` | Core Widgets | 4,180 | 0 | 491 | 51 | 0 | 65 | 194 | 198 | 584 | 326 | 65 | 350 | 1,265 | 3 | 2 | 25 | 1,151 | 4 | 13 |
 | `mne_dipole_fit` | Widgets | 1 | 0 | 0 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `mne_inspect` | Core Gui Widgets | 1,159 | 0 | 86 | 9 | 0 | 15 | 9 | 77 | 46 | 45 | 0 | 43 | 571 | 0 | 0 | 0 | 363 | 0 | 5 |
 
-Qt-free (1): `mne_scan`.
+Qt-free (2): `mne_analyze`, `mne_scan`.
 
 | Unit | Kept use | Reason |
 |---|---|---|

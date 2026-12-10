@@ -19,7 +19,7 @@ class mne::viz::MRISliceObject
 
 One slice of an MRI volume in the brain scene: its grey values as an image, the four world corners of the quad it is drawn on, its intensity window and opacity, and where a world point lies in the volume's voxels.
 
-A view draws it with the slice shader ([`BrainSliceLayer`](/docs/api/viz/brain-slice-layer) of [`BrainFrameComposer`](/docs/api/viz/brain-frame-composer)); `orthogonal()` cuts the three slices through a point of a volume, as MNE Inspect shows them.
+A view draws it with the slice shader ([`BrainSliceLayer`](/docs/api/viz/brain-slice-layer) of [`BrainFrameComposer`](/docs/api/viz/brain-frame-composer)); `orthogonal()` cuts the three slices through a point of a volume, as MNE Analyze shows them.
 
 ```cpp
 mne::MRIVolume volume;
@@ -289,7 +289,7 @@ Cuts the axial, coronal and sagittal slices of `volume` through `crosshair`.
 
 ## Example
 
-- Start here: [ex_brain_scene](../../examples/viz/ex_brain_scene.mdx) — 3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend.
+- Start here: [ex_brain_scene](../../examples/viz/ex_brain_scene.mdx) — 3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and the multimodal scene of MNE Analyze in a window of either backend.
 - Full source: [`src/examples/ex_brain_scene/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_brain_scene/main.cpp)
 - Build target: `ex_brain_scene` (runs under CTest)
 
@@ -297,7 +297,7 @@ Cuts the axial, coronal and sagittal slices of `volume` through `crosshair`.
 
 ### [ex_brain_scene](../../examples/viz/ex_brain_scene.mdx)
 
-3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend.
+3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and the multimodal scene of MNE Analyze in a window of either backend.
 
 ````cpp title="src/examples/ex_brain_scene/main.cpp, line 102"
  * @param[in] slice       The axial MRI slice.

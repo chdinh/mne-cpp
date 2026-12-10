@@ -7,7 +7,7 @@ sidebar_position: 6
 
 # Namespace Members
 
-Index of 529 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
+Index of 532 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
 
 - **acq_build_date_time** `[fn]` in [mne](/docs/api/core/)
 - **acq_build_hash** `[fn]` in [mne](/docs/api/core/)
@@ -68,6 +68,8 @@ Index of 529 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **command_error** `[fn]` in [mne](/docs/api/core/)
 - **CommandEffect** `[enum]` in [mne](/docs/api/core/) — What invoking an entry may do, as bits of `CommandEntry::effects`; agents are granted effects (D40).
 - **CommandKind** `[enum]` in [mne](/docs/api/core/) — What an entry is.
+- **CommandLinePathRole** `[enum]` in [mne](/docs/api/core/) — Whether a path the tool takes is read or written, so a client can check it against its read and write roots.
+- **CommandLineType** `[enum]` in [mne](/docs/api/core/) — The type of an option's value or of a positional argument, as describe-json reports it.
 - **CommandOutcome** `[type]` in [mne](/docs/api/core/) — The result of an invocation: a JSON value matching the entry's result schema, or a [`CommandError`](/docs/api/engine/command-error).
 - **Compression** `[enum]` in [mne](/docs/api/core/) — How the bytes of a file are stored.
 - **compute_bridged_electrodes** `[fn]` in [mne](/docs/api/core/) — Detect bridged EEG electrodes.
@@ -474,6 +476,7 @@ Index of 529 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **symmetric_rank_one_update** `[fn]` in [mne](/docs/api/core/) — Adds alpha * x * xᵀ to the lower triangle of `lower`; the strictly upper triangle is not touched.
 - **symmetric_rank_update** `[fn]` in [mne](/docs/api/core/) — Adds columns * columnsᵀ to the lower triangle of `lower`, one column at a time; the strictly upper triangle is not touched.
 - **TensorElement** `[enum]` in [mne](/docs/api/core/) — Element type of a tensor.
+- **terminate_process** `[fn]` in [mne](/docs/api/core/) — Asks a process to end (SIGTERM on POSIX, so it can close its files and instance file) or ends it at once (`force:` SIGKILL; on Windows always TerminateProcess).
 - **TestTail** `[enum]` in [mne](/docs/api/core/) — Tail type for statistical tests.
 - **ThreadPriority** `[enum]` in [mne](/docs/api/core/) — Scheduling class of an acquisition thread.
 - **tie_away_from_zero** `[fn]` in [mne](/docs/api/core/) — Moves a decimal tie to the neighbouring double away from zero.

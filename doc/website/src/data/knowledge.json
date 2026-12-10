@@ -302,7 +302,7 @@
     {
       "name": "ex_brain_scene",
       "title": "Build a 3D scene of sensors, electrodes and MRI slices",
-      "brief": "3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend",
+      "brief": "3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and the multimodal scene of MNE Analyze in a window of either backend",
       "url": "/docs/examples/viz/ex_brain_scene/",
       "library": "viz",
       "libraries": [
@@ -2507,12 +2507,7 @@
       "id": "filtering",
       "title": "Digital filtering",
       "summary": "FIR filter design and zero-phase application to continuous MEG/EEG data.",
-      "manual": [
-        {
-          "label": "Filtering in MNE Browse",
-          "url": "/docs/manual/browse-raw/"
-        }
-      ],
+      "manual": [],
       "tools": [
         {
           "label": "mne_process_raw",

@@ -79,7 +79,7 @@ static WorkbenchTile tile(std::string id, std::string title, std::string badge, 
 
 ### [ex_brain_scene](../../examples/viz/ex_brain_scene.mdx)
 
-3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and MNE Inspect's multimodal scene in a window of either backend.
+3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers, and the multimodal scene of MNE Analyze in a window of either backend.
 
 ````cpp title="src/examples/ex_brain_scene/brain_scene_window.cpp, line 108"
         mne::viz::WorkbenchTile tile;
@@ -97,8 +97,14 @@ static WorkbenchTile tile(std::string id, std::string title, std::string badge, 
 
 A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
 
-````cpp title="src/examples/ex_viz_application/main.cpp, line 184"
-    frame.add_view(viz::WorkbenchTile{.id = "signal", .title = "Signal", .icon = viz::Icon::Wave, .client = &view, .closable = false});
+````cpp title="src/examples/ex_viz_application/main.cpp, line 189"
+    viz::WorkbenchTile tile;
+    tile.id = "signal";
+    tile.title = "Signal";
+    tile.icon = viz::Icon::Wave;
+    tile.client = &view;
+    tile.closable = false;
+    frame.add_view(tile);
     view.set_theme(frame.theme());
     frame.set_theme_listener([&](const viz::Theme& theme) { view.set_theme(theme); });
 };

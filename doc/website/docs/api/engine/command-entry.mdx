@@ -94,17 +94,17 @@ A minimal application on the shared frame of mne_viz (D49, D50): three commands 
                                    redraw(); }};
 };
 const JSONObject frequencySchema{{"type", "number"}, {"minimum", 0.5}, {"maximum", 40.0}, {"x-unit", "Hz"}, {"description", "The frequency of the sine."}};
-application.add_undoable_command(CommandEntry{.id = "example.frequency",
-                                              .label = "Set the frequency",
-                                              .group = "Example",
-                                              .menu_path = "Example/Set Frequency",
-                                              .description = "Sets the frequency of the sine, 0.5 to 40 Hz.",
-                                              .kind = CommandKind::Command,
-                                              .params = JSONObject{{"type", "object"},
-                                                                   {"properties", JSONObject{{"hz", frequencySchema}}},
-                                                                   {"required", JSONArray{"hz"}},
-                                                                   {"additionalProperties", false}},
-                                              .effects = EffectConfigure,
+const EngineExpected<void> addedFrequency = application.add_undoable_command(CommandEntry{.id = "example.frequency",
+                                                                                          .label = "Set the frequency",
+                                                                                          .group = "Example",
+                                                                                          .menu_path = "Example/Set Frequency",
+                                                                                          .description = "Sets the frequency of the sine, 0.5 to 40 Hz.",
+                                                                                          .kind = CommandKind::Command,
+                                                                                          .params = JSONObject{{"type", "object"},
+                                                                                                               {"properties", JSONObject{{"hz", frequencySchema}}},
+                                                                                                               {"required", JSONArray{"hz"}},
+                                                                                                               {"additionalProperties", false}},
+                                                                                          .effects = EffectConfigure,
 ````
 
 ### [ex_engine_live](../../examples/engine/ex_engine_live.mdx)

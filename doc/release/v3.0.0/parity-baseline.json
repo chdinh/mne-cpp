@@ -55,9 +55,7 @@
     },
     "tests_by_relation": {
       "cross-validated-static": [
-        "test_analyze_averaging",
-        "test_analyze_dipolefit",
-        "test_anshared_models",
+        "test_analyze_core",
         "test_beamformer_python",
         "test_bids",
         "test_channels_standard_montage",
