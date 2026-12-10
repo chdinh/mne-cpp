@@ -64,6 +64,11 @@ PYTHON="$(command -v python3 || command -v python)"
 grep -q '"type":"result"' "$WORK_DIR/scan.jsonl" || { echo "error: mne_scan --headless reported no result" >&2; exit 1; }
 [[ -s "$WORK_DIR/scan/default_raw.fif" ]] || { echo "error: mne_scan --headless recorded nothing" >&2; exit 1; }
 "$PYTHON" "$REPO_ROOT/scripts/validate_command_registry.py" "$WORK_DIR/scan-registry.json"
+# MNE Anonymize builds without Qt too (TASK 22): its registry, which the command-line tool mne_anonymize runs, is valid
+ANONYMIZE="$BUILD_DIR/out/bin/mne_anonymize_gui"
+[[ -x "$ANONYMIZE" ]] || ANONYMIZE="$BUILD_DIR/out/bin/mne_anonymize_gui.exe"
+"$ANONYMIZE" --registry-json > "$WORK_DIR/anonymize-registry.json"
+"$PYTHON" "$REPO_ROOT/scripts/validate_command_registry.py" "$WORK_DIR/anonymize-registry.json"
 # Every command-line tool describes itself for the MCP gateway (T15.1)
 "$PYTHON" "$REPO_ROOT/scripts/validate_tool_descriptions.py" "$BUILD_DIR/out/bin" --list-json
 

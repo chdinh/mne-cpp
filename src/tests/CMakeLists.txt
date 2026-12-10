@@ -78,8 +78,10 @@ add_subdirectory(test_analyze_window)
 add_subdirectory(test_browse_core)
 add_subdirectory(test_browse_headless)
 add_subdirectory(test_browse_window)
-# MNE Anonymize (TASK 22), also without Qt: its core
+# MNE Anonymize (TASK 22), also without Qt: its core, its window and its control channel
 add_subdirectory(test_anonymize_core)
+add_subdirectory(test_anonymize_window)
+add_subdirectory(test_anonymize_headless)
 
 # The tests below are QtTest programs. Without Qt, the Qt-free examples registered as tests in
 # src/examples and test_tool_smoke cover the libraries and the tools.

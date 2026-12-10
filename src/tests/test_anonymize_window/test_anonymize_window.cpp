@@ -1,0 +1,241 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     test_anonymize_window.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The window of MNE Anonymize without a toolkit: the welcome screen, files opened, the fields, the options
+ *           and output generated from the registry and their undo, the Write button, the confirmation before the
+ *           inputs are replaced, the chrome (steps, rail, theme) and the screenshots of ui.screenshot (written to
+ *           MNE_CPP_FIGURE_DIR when it is set).
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include <anonymize_commands.h>
+#include <anonymize_session.h>
+#include <anonymize_window.h>
+
+#include <mne/base/json.h>
+#include <mne/base/sha256.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/viz/app/application.h>
+#include <mne/viz/app/application_frame.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <vector>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+int g_failures = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): counted by CHECK
+
+#define CHECK(condition)                                                                       \
+    do {                                                                                       \
+        if (!(condition)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #condition); \
+            ++g_failures;                                                                      \
+        }                                                                                      \
+    } while (false)
+
+std::filesystem::path phi_file()
+{
+    return std::filesystem::path(ANONYMIZE_DATA_DIR) / "phi_raw.fif";
+}
+
+std::filesystem::path sample_file()
+{
+    return resource_path("data") / "mne-cpp-test-data" / "MEG" / "sample" / "sample_audvis_trunc_raw.fif";
+}
+
+std::string sha256_of(const std::filesystem::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return to_hex(SHA256::hash(text));
+}
+
+/** Writes a screenshot of the window into MNE_CPP_FIGURE_DIR, or into @p fallback. */
+void screenshot(viz::ApplicationFrame& frame, const std::filesystem::path& fallback, const std::string& name)
+{
+    const char* figures = std::getenv("MNE_CPP_FIGURE_DIR");
+    const std::filesystem::path dir = figures != nullptr && *figures != '\0' ? path_from_utf8(figures) : fallback;
+    std::filesystem::create_directories(dir);
+    const std::optional<viz::Image> image = frame.screenshot({}, 1600, 1000, 1.0);
+    CHECK(image.has_value());
+    if (!image) {
+        return;
+    }
+    const std::vector<std::uint8_t> png = viz::png_of(*image, "MNE Anonymize");
+    std::ofstream(dir / (name + ".png"), std::ios::binary).write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    std::printf("wrote %s\n", utf8_from_path(dir / (name + ".png")).c_str());
+}
+
+/** Lets the frame run what the window posted and its panels slide in. */
+void settle(viz::ApplicationFrame& frame)
+{
+    static std::int64_t now = 0;
+    for (int i = 0; i < 4; ++i) {
+        now += 400;
+        frame.update(now);
+    }
+}
+
+} // namespace
+
+//=============================================================================================================
+// MAIN
+//=============================================================================================================
+
+int main()
+{
+    const TemporaryDirectory dir("test_anonymize_window");
+    viz::Application application(anonymize_application_description(), dir.path() / "settings");
+    AnonymizeSession session;
+    CHECK(register_anonymize_commands(application, session).has_value());
+    CHECK(application.description().accent == viz::ThemeAccent::Violet);
+
+    // The window outlives its frame, as in mne_anonymize_gui: the frame lets go of its views first
+    std::unique_ptr<AnonymizeWindow> owned;
+    viz::ApplicationFrame frame(application, viz::ApplicationFrame::Options{});
+    owned = std::make_unique<AnonymizeWindow>(frame, application, session);
+    AnonymizeWindow& window = *owned;
+    frame.start();
+    settle(frame);
+
+    // The welcome screen while nothing is open
+    CHECK(!window.inspect()["tiles_shown"].to_bool(true));
+    CHECK(frame.theme().name == "Anonymize Light");
+    screenshot(frame, dir.path(), "mne_anonymize_welcome");
+    CHECK(window.chrome_command("welcome.preset.fields"));
+    settle(frame);
+    CHECK(window.inspect()["side_panel"].to_std_string() == "fields");
+    CHECK(window.chrome_command("rail.fields"));
+    CHECK(window.inspect()["side_panel"].to_std_string().empty());
+    CHECK(window.chrome_command("rail.help"));
+    CHECK(window.inspect()["side_panel"].to_std_string() == "help");
+    CHECK(window.chrome_command("rail.help"));
+    CHECK(!window.chrome_command("unknown.command"));
+
+    // Files opened as the file dialog opens them
+    const CommandOutcome opened = application.run("anonymize.open", JSONObject{{"file", utf8_from_path(phi_file())}, {"files", JSONArray{utf8_from_path(sample_file())}}});
+    CHECK(opened.has_value());
+    settle(frame);
+    const JSONObject inspected = frame.inspect();
+    CHECK(inspected["state"]["tiles_shown"].to_bool());
+    CHECK(inspected["tiles"].to_array().size() == 3);
+    CHECK(inspected["state"]["inspector"].to_array().size() == 3);
+    // A click on the first file shows it
+    CHECK(window.chrome_command("step.review"));
+    screenshot(frame, dir.path(), "mne_anonymize_sample");
+    CHECK(window.files().press(viz::Point{60.0, 40.0}, viz::Modifier{}));
+    settle(frame);
+    CHECK(session.selected() == "1");
+    CHECK(window.inspect()["fields_shown"].to_integer() > 15);
+
+    // The options generated from anonymize.options, with undo and redo
+    CHECK(window.options_form().field("brute") != nullptr && window.options_form().field("measurement_date_offset") != nullptr);
+    CHECK(!window.options_form().is_enabled("measurement_date_offset"));
+    window.options_form().set_value("brute", true);
+    settle(frame);
+    CHECK(session.options().brute);
+    window.options_form().set_value("shift_measurement_date", true);
+    settle(frame);
+    window.options_form().set_value("measurement_date_offset", 35);
+    settle(frame);
+    CHECK(session.options().shift_measurement_date && session.options().measurement_date_offset == 35);
+    CHECK(window.options_form().is_enabled("measurement_date_offset") && !window.options_form().is_enabled("measurement_date"));
+    CHECK(application.history().undo_label() == "Change the options");
+    CHECK(application.run("edit.undo").has_value());
+    settle(frame);
+    CHECK(session.options().measurement_date_offset == 0);
+    CHECK(application.run("edit.redo").has_value());
+    settle(frame);
+    CHECK(session.options().measurement_date_offset == 35);
+    screenshot(frame, dir.path(), "mne_anonymize_phi_light");
+
+    // The output generated from anonymize.output; the Write button writes every file
+    const std::filesystem::path folder = dir.path() / "written";
+    std::filesystem::create_directories(folder);
+    window.output_form().set_value("folder", utf8_from_path(folder));
+    settle(frame);
+    window.output_form().set_value("mode", std::string("folder"));
+    settle(frame);
+    CHECK(session.output().mode == AnonymizeOutput::Mode::Folder && session.output().folder == utf8_from_path(folder));
+    window.write_form().trigger("write");
+    settle(frame);
+    const std::filesystem::path phiOut = folder / "phi_raw_anonymized.fif";
+    CHECK(std::filesystem::exists(phiOut) && std::filesystem::exists(folder / "sample_audvis_trunc_raw_anonymized.fif"));
+    // The bytes of the core with the same options
+    const AnonymizeReport expected = anonymize_stream(FileByteStream::open(phi_file(), FileByteStream::Mode::Read), nullptr, session.options(), "phi");
+    CHECK(sha256_of(phiOut) == expected.sha256);
+    CHECK(window.inspect()["inspector"].to_array().size() == 4);
+    CHECK(window.chrome_command("status.theme"));
+    settle(frame);
+    CHECK(frame.theme().is_dark && frame.theme().name == "Anonymize Dark");
+    screenshot(frame, dir.path(), "mne_anonymize_written_dark");
+    CHECK(window.chrome_command("status.theme"));
+    settle(frame);
+
+    // Over the inputs: only after a confirmation
+    const std::filesystem::path copy = dir.path() / "copy_raw.fif";
+    std::filesystem::copy_file(phi_file(), copy);
+    CHECK(application.run("anonymize.close").has_value());
+    settle(frame);
+    CHECK(!window.inspect()["tiles_shown"].to_bool(true));
+    CHECK(application.run("anonymize.open", JSONObject{{"file", utf8_from_path(copy)}}).has_value());
+    CHECK(application.run("anonymize.output", JSONObject{{"mode", "overwrite"}}).has_value());
+    settle(frame);
+    const std::string before = sha256_of(copy);
+    CHECK(window.chrome_command("step.write"));
+    settle(frame);
+    CHECK(frame.inspect()["dialog"]["id"].to_std_string() == "overwrite");
+    CHECK(sha256_of(copy) == before);
+    screenshot(frame, dir.path(), "mne_anonymize_overwrite");
+    CHECK(window.chrome_command("dialog.confirm.overwrite"));
+    settle(frame);
+    CHECK(sha256_of(copy) == expected.sha256);
+    CHECK(session.files().front().state() == "written");
+
+    // The session document keeps files, options and output
+    const std::filesystem::path document = dir.path() / "anonymize_session.json";
+    CHECK(application.run("app.save", JSONObject{{"file", utf8_from_path(document)}}).has_value());
+    CHECK(application.run("anonymize.close").has_value());
+    CHECK(application.run("app.open", JSONObject{{"file", utf8_from_path(document)}}).has_value());
+    settle(frame);
+    CHECK(session.files().size() == 1 && session.options().brute && session.output().mode == AnonymizeOutput::Mode::Overwrite);
+
+    if (g_failures > 0) {
+        std::fprintf(stderr, "%d check(s) failed\n", g_failures);
+        return 1;
+    }
+    std::printf("test_anonymize_window: all checks passed\n");
+    return 0;
+}

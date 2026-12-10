@@ -38,12 +38,10 @@
     {
       "application": "mne_anonymize_gui",
       "title": "MNE Anonymize",
-      "description": "Removes identifying information from recordings.",
+      "description": "Removes personal information from FIFF files (subject, dates, experimenter, site and device): opens files, shows each field before and after, writes the anonymized files - the anonymize.* commands of the command-line tool mne_anonymize.",
       "registry": ["--registry-json"],
       "launch": ["--headless", "--control", "--grant-agents"],
-      "quit": "app.quit",
-      "enabled": false,
-      "note": "Enabled once MNE Anonymize runs on the shared frame (TASK 22)."
+      "quit": "app.quit"
     },
     {"application": "mne_align", "title": "MNE Align", "enabled": false, "note": "Absorbed by MNE Analyze (TASK 16)."},
     {"application": "mne_dipole_fit", "title": "MNE Dipole Fit", "enabled": false, "note": "Absorbed by MNE Analyze (TASK 16)."}
