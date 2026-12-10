@@ -1530,7 +1530,7 @@
         "mne-cpp-test-data"
       ],
       "status": "done",
-      "notes": "CMNE (Dinh et al. 2021) \u2014 MNE-CPP original; deep-learning-enhanced inverse",
+      "notes": "CMNE (Dinh et al. 2021) — MNE-CPP original; deep-learning-enhanced inverse",
       "documented": true,
       "sidebar_position": 2,
       "guide": null,
@@ -2464,7 +2464,7 @@
       ],
       "example_mode": "run",
       "status": "done",
-      "notes": "SPHARA \u2014 MNE-CPP original; surface harmonics for MEG",
+      "notes": "SPHARA — MNE-CPP original; surface harmonics for MEG",
       "documented": true,
       "sidebar_position": 26,
       "guide": null,
@@ -2723,7 +2723,7 @@
       ],
       "example_mode": "run",
       "status": "done",
-      "notes": "ICA label classification \u2014 neuroscience-specific, stays in decoding",
+      "notes": "ICA label classification — neuroscience-specific, stays in decoding",
       "documented": true,
       "sidebar_position": 9,
       "guide": null,
@@ -2888,14 +2888,14 @@
       "mne_c_tool": null,
       "mne_python": null,
       "sklearn": null,
-      "test": "test_ml_inference_backends",
+      "test": "test_ml_models",
       "example": "ex_ml",
       "example_snippet": [
         "ex_ml/main.cpp#inference_backend_usage"
       ],
       "example_mode": "run",
       "status": "done",
-      "notes": "Explicitly registered inference backends (ONNX: mne_ml_onnx) with their descriptions; loads a model file, or the best variant of a model for the hardware, as InferenceModel",
+      "notes": "Explicitly registered inference backends (ONNX: mne_ml_onnx), by name and file extension; loads models as InferenceModel",
       "documented": true,
       "sidebar_position": 5,
       "guide": null,
@@ -2961,7 +2961,7 @@
       ],
       "example_mode": "run",
       "status": "done",
-      "notes": "Ledoit-Wolf, OAS shrinkage, PCA cov, Factor Analysis, auto-select via cross-validation \u2014 all reimplemented from sklearn; core algorithms should move to skigen",
+      "notes": "Ledoit-Wolf, OAS shrinkage, PCA cov, Factor Analysis, auto-select via cross-validation — all reimplemented from sklearn; core algorithms should move to skigen",
       "documented": true,
       "sidebar_position": 1,
       "guide": null,
@@ -3027,7 +3027,7 @@
       ],
       "example_mode": "run",
       "status": "done",
-      "notes": "Cluster permutation testing \u2014 neuroscience-specific statistical method",
+      "notes": "Cluster permutation testing — neuroscience-specific statistical method",
       "documented": true,
       "sidebar_position": 2,
       "guide": null,
@@ -16229,136 +16229,355 @@
       "python_url": null
     },
     {
-      "name": "BackendDescription",
-      "module": "ml",
-      "header": "ml/backend_description.h",
+      "name": "Application",
+      "module": "viz",
+      "header": "viz/app/application.h",
       "origin": "custom",
       "mne_c_tool": null,
       "mne_python": null,
       "sklearn": null,
-      "test": "test_ml_inference_backends",
-      "example": "ex_ml",
-      "example_snippet": [
-        "ex_ml/main.cpp#model_variant_usage"
-      ],
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
       "example_mode": "run",
       "status": "documented",
-      "notes": "Name, version, formats, devices with their availability in the loaded runtime, precisions and capabilities of an inference backend",
       "documented": true,
-      "sidebar_position": 14,
+      "sidebar_position": 266,
       "guide": null,
       "python_equiv": null,
-      "python_url": null
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#application_usage"
+      ]
     },
     {
-      "name": "DeviceSupport",
-      "module": "ml",
-      "header": "ml/backend_description.h",
+      "name": "ApplicationArguments",
+      "module": "viz",
+      "header": "viz/app/application.h",
       "origin": "custom",
       "mne_c_tool": null,
       "mne_python": null,
       "sklearn": null,
-      "test": "test_ml_inference_backends",
-      "example": "ex_ml",
-      "example_snippet": [
-        "ex_ml/main.cpp#model_variant_usage"
-      ],
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
       "example_mode": "run",
       "status": "documented",
-      "notes": "A device an inference backend can run on and whether the loaded runtime offers it",
       "documented": true,
-      "sidebar_position": 15,
+      "sidebar_position": 267,
       "guide": null,
       "python_equiv": null,
-      "python_url": null
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#window_usage"
+      ]
     },
     {
-      "name": "LoadedModel",
-      "module": "ml",
-      "header": "ml/inference_backend_registry.h",
+      "name": "ApplicationFrame",
+      "module": "viz",
+      "header": "viz/app/application_frame.h",
       "origin": "custom",
       "mne_c_tool": null,
       "mne_python": null,
       "sklearn": null,
-      "test": "test_ml_inference_backends",
-      "example": "ex_ml",
-      "example_snippet": [
-        "ex_ml/main.cpp#model_variant_usage"
-      ],
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
       "example_mode": "run",
       "status": "documented",
-      "notes": "A model loaded by InferenceBackendRegistry with the choice of its variant, backend and device and the reason",
       "documented": true,
-      "sidebar_position": 19,
+      "sidebar_position": 268,
       "guide": null,
       "python_equiv": null,
-      "python_url": null
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#frame_usage"
+      ]
     },
     {
-      "name": "ModelVariant",
-      "module": "ml",
-      "header": "ml/model_variant.h",
+      "name": "ApplicationSession",
+      "module": "viz",
+      "header": "viz/app/application_session.h",
       "origin": "custom",
       "mne_c_tool": null,
       "mne_python": null,
       "sklearn": null,
-      "test": "test_ml_inference_backends",
-      "example": "ex_ml",
-      "example_snippet": [
-        "ex_ml/main.cpp#model_variant_usage"
-      ],
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
       "example_mode": "run",
       "status": "documented",
-      "notes": "One file of a model: format or backend, the device it is made for, precision",
       "documented": true,
-      "sidebar_position": 16,
+      "sidebar_position": 269,
       "guide": null,
       "python_equiv": null,
-      "python_url": null
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#application_usage"
+      ]
     },
     {
-      "name": "VariantChoice",
-      "module": "ml",
-      "header": "ml/model_variant.h",
+      "name": "ApplicationWindow",
+      "module": "viz",
+      "header": "viz/app/application_window.h",
       "origin": "custom",
       "mne_c_tool": null,
       "mne_python": null,
       "sklearn": null,
-      "test": "test_ml_inference_backends",
-      "example": "ex_ml",
-      "example_snippet": [
-        "ex_ml/main.cpp#model_variant_usage"
-      ],
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
       "example_mode": "run",
       "status": "documented",
-      "notes": "A way to run a model variant: backend, device and the reason of the choice",
       "documented": true,
-      "sidebar_position": 18,
+      "sidebar_position": 270,
       "guide": null,
       "python_equiv": null,
-      "python_url": null
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#screenshot_usage"
+      ]
     },
     {
-      "name": "VariantPreferences",
-      "module": "ml",
-      "header": "ml/model_variant.h",
+      "name": "ApplicationHostHooks",
+      "module": "viz",
+      "header": "viz/app/application_window.h",
       "origin": "custom",
       "mne_c_tool": null,
       "mne_python": null,
       "sklearn": null,
-      "test": "test_ml_inference_backends",
-      "example": "ex_ml",
-      "example_snippet": [
-        "ex_ml/main.cpp#model_variant_usage"
-      ],
-      "example_mode": "run",
+      "test": "test_viz_application",
+      "example": null,
       "status": "documented",
-      "notes": "Order of devices and backends that ranks the variants of a model",
       "documented": true,
-      "sidebar_position": 17,
+      "sidebar_position": 271,
       "guide": null,
       "python_equiv": null,
-      "python_url": null
+      "python_url": null,
+      "example_exempt": true,
+      "example_exempt_reason": "The wiring of run_application_window() to an application window (menus changed, close); exercised by test_viz_application and test_scan_window."
+    },
+    {
+      "name": "UndoableChange",
+      "module": "viz",
+      "header": "viz/app/command_history.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 272,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#application_usage"
+      ]
+    },
+    {
+      "name": "CommandHistory",
+      "module": "viz",
+      "header": "viz/app/command_history.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 273,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#frame_usage"
+      ]
+    },
+    {
+      "name": "RegistryCommand",
+      "module": "viz",
+      "header": "viz/app/command_model.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 274,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#frame_usage"
+      ]
+    },
+    {
+      "name": "WindowCommand",
+      "module": "viz",
+      "header": "viz/app/command_model.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_application",
+      "example": null,
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 275,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_exempt": true,
+      "example_exempt_reason": "A window's own command with its menu path and check mark, as MNE Scan's ScanWindow lists its views and layouts; exercised by test_viz_application and test_scan_window."
+    },
+    {
+      "name": "CommandModel",
+      "module": "viz",
+      "header": "viz/app/command_model.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 276,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#frame_usage"
+      ]
+    },
+    {
+      "name": "WindowEndpoint",
+      "module": "viz",
+      "header": "viz/app/window_endpoint.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 277,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#frame_usage"
+      ]
+    },
+    {
+      "name": "ApplicationDescription",
+      "module": "viz",
+      "header": "viz/app/window_runner.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 278,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#application_usage"
+      ]
+    },
+    {
+      "name": "WindowArguments",
+      "module": "viz",
+      "header": "viz/app/window_runner.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 279,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#window_usage"
+      ]
+    },
+    {
+      "name": "ApplicationBackend",
+      "module": "viz",
+      "header": "viz/app/window_runner.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 280,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#window_usage"
+      ]
+    },
+    {
+      "name": "FrameStatistics",
+      "module": "viz",
+      "header": "viz/app/window_runner.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_application",
+      "example": "ex_viz_application",
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 281,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#screenshot_usage"
+      ]
+    },
+    {
+      "name": "WorkbenchRoot",
+      "module": "viz",
+      "header": "viz/app/workbench_root.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_application",
+      "example": null,
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 282,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_exempt": true,
+      "example_exempt_reason": "The root client of an application window (shell and drawn menu bar) inside ApplicationFrame and MNE Scan's ScanWindow; exercised by test_viz_application and test_scan_window."
     }
   ],
   "parity": {
@@ -16615,7 +16834,7 @@
         "python": "mne.channels.DigMontage",
         "status": "partial",
         "mne_cpp": "mne::DigPointSet",
-        "note": "no channel-name\u2192position montage API",
+        "note": "no channel-name→position montage API",
         "test": "test_core_dig_point_python"
       },
       {
@@ -17001,7 +17220,7 @@
         "python": "mne.decoding.LinearModel",
         "status": "missing",
         "mne_cpp": "",
-        "note": "no coef\u2192patterns (Haufe) wrapper"
+        "note": "no coef→patterns (Haufe) wrapper"
       },
       {
         "python": "mne.decoding.PSDEstimator",
@@ -17368,7 +17587,7 @@
         "python": "mne.inverse_sparse.make_stc_from_dipoles",
         "status": "missing",
         "mne_cpp": "",
-        "note": "no dipole-list\u2192STC conversion"
+        "note": "no dipole-list→STC conversion"
       },
       {
         "python": "mne.inverse_sparse.mixed_norm",
@@ -17416,7 +17635,7 @@
         "python": "mne.io.get_channel_type_constants",
         "status": "partial",
         "mne_cpp": "FIFFV_MEG_CH",
-        "note": "macros only; no name\u2192constants map",
+        "note": "macros only; no name→constants map",
         "test": "test_fiff_core_python"
       },
       {
@@ -17827,7 +18046,7 @@
         "python": "mne.minimum_norm.compute_source_psd",
         "status": "partial",
         "mne_cpp": "mne::compute_source_psd",
-        "note": "takes an STC; no raw\u2192inverse\u2192PSD pipeline",
+        "note": "takes an STC; no raw→inverse→PSD pipeline",
         "test": "test_inv_convenience"
       },
       {
@@ -17978,7 +18197,7 @@
         "python": "mne.pick_types",
         "status": "partial",
         "mne_cpp": "InfoBase::pick_types",
-        "note": "only meg/eeg/stim flags; no eog/ecg/seeg\u2026",
+        "note": "only meg/eeg/stim flags; no eog/ecg/seeg…",
         "test": "test_core_info"
       },
       {
@@ -20784,6 +21003,18 @@
         ],
         "level": "advanced",
         "library": "engine"
+      },
+      "ex_viz_application": {
+        "title": "A minimal application on the shared frame: commands, undo, session, Qt, SDL and headless",
+        "tasks": [
+          "visualization",
+          "infrastructure"
+        ],
+        "modalities": [
+          "generic"
+        ],
+        "level": "intermediate",
+        "library": "viz"
       }
     }
   }

@@ -216,8 +216,8 @@
       "missing_tests": []
     },
     "viz": {
-      "classes": 242,
-      "tested": 241,
+      "classes": 259,
+      "tested": 258,
       "untested": [
         "VertexData"
       ],

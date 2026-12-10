@@ -1,0 +1,1236 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     test_viz_application.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The shared application frame of mne_viz (viz/app, D49, D50) without a toolkit: the window's command line
+ *           and run loop, CommandModel, CommandHistory, the session document, the common commands of an Application
+ *           with undo and redo, its frame, the registry export and the ui.* control endpoint over a loopback
+ *           ControlClient, in a window and headless.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include <mne/base/json.h>
+#include <mne/base/process.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/engine/application_instance.h>
+#include <mne/engine/command_registry.h>
+#include <mne/engine/control_channel.h>
+#include <mne/viz/app/application.h>
+#include <mne/viz/app/application_frame.h>
+#include <mne/viz/app/application_session.h>
+#include <mne/viz/app/application_window.h>
+#include <mne/viz/app/command_history.h>
+#include <mne/viz/app/command_model.h>
+#include <mne/viz/app/window_endpoint.h>
+#include <mne/viz/app/window_runner.h>
+#include <mne/viz/app/workbench_root.h>
+#include <mne/viz/forms/settings_form.h>
+#include <mne/viz/gpu/gpu_frame.h>
+#include <mne/viz/host/render_surface.h>
+#include <mne/viz/workbench/tile_workspace.h>
+#include <mne/viz/workbench/workbench_host.h>
+#include <mne/viz/workbench/workbench_shell.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <future>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <thread>
+#include <vector>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+using namespace mne::viz;
+using namespace std::chrono_literals;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+int g_failures = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): counted by CHECK
+
+#define CHECK(condition)                                                                       \
+    do {                                                                                       \
+        if (!(condition)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #condition); \
+            ++g_failures;                                                                      \
+        }                                                                                      \
+    } while (false)
+
+std::int64_t steady_now_ms()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+/** A surface of a window: counts frame requests and answers file dialogs with a fixed file, if it has one. */
+class FakeSurface : public RenderSurface
+{
+public:
+    void request_update() override
+    {
+        ++updates;
+    }
+
+    std::int64_t now_ms() const override
+    {
+        return 0;
+    }
+
+    bool show_file_dialog(const FileDialogRequest& request, FileDialogCallback done) override
+    {
+        if (file.empty()) {
+            return false;
+        }
+        dialogs.push_back(request);
+        done({file});
+        return true;
+    }
+
+    int updates = 0;
+    std::string file;
+    std::vector<FileDialogRequest> dialogs;
+};
+
+/** A window host without a toolkit: runs the frame loop a number of times, records the menus. */
+class FakeHost : public WorkbenchHost
+{
+public:
+    explicit FakeHost(bool native = true)
+    : m_native(native)
+    {
+    }
+
+    bool is_open() const override
+    {
+        return open;
+    }
+
+    const std::string& error() const override
+    {
+        return m_error;
+    }
+
+    std::string renderer_name() const override
+    {
+        return "fake renderer";
+    }
+
+    bool native_menus() const override
+    {
+        return m_native;
+    }
+
+    void set_menus(const std::vector<MenuItemDescription>& items) override
+    {
+        menus = items;
+    }
+
+    int run(RenderSurfaceClient& root, const std::function<void(std::int64_t)>& tick) override
+    {
+        root.attach(&surface);
+        root.resize(RenderSurfaceSize{1024, 640, 1024, 640, 1.0});
+        int drawn = 0;
+        while (!m_closed && drawn < 500) {
+            if (before_tick) {
+                before_tick(drawn);
+            }
+            tick(steady_now_ms());
+            static_cast<void>(root.frame(GPUFrameTarget{1024, 640, 1.0}));
+            ++drawn;
+            ++frames;
+            if (drawn == ask_close_after && may_close()) {
+                break;
+            }
+        }
+        m_closed = false;
+        root.attach(nullptr);
+        return drawn;
+    }
+
+    void close() override
+    {
+        m_closed = true;
+    }
+
+    int open_window(RenderSurfaceClient& /*client*/, const std::string& /*title*/, int /*width*/, int /*height*/) override
+    {
+        return ++windows;
+    }
+
+    void close_window(int /*id*/) override
+    {
+    }
+
+    void post(std::function<void()> task) override
+    {
+        task();
+    }
+
+    double last_frame_ms() const override
+    {
+        return 2.0;
+    }
+
+    std::int64_t frame_count() const override
+    {
+        return frames;
+    }
+
+    /** Runs a command as a native menu would. */
+    void choose(const std::string& id)
+    {
+        run_command(id);
+    }
+
+    FakeSurface surface;
+    std::vector<MenuItemDescription> menus;
+    std::function<void(int)> before_tick;
+    int ask_close_after = -1;
+    int windows = 0;
+    std::int64_t frames = 0;
+    bool open = true;
+
+private:
+    bool m_native;
+    bool m_closed = false;
+    std::string m_error;
+};
+
+/** The fake hosts the backends of the tests made. */
+int g_hostsMade = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): a backend's make is a plain function
+
+std::unique_ptr<WorkbenchHost> make_fake_host(const WorkbenchHostOptions& /*options*/)
+{
+    auto host = std::make_unique<FakeHost>(false);
+    host->ask_close_after = 4;
+    ++g_hostsMade;
+    return host;
+}
+
+std::unique_ptr<WorkbenchHost> make_no_host(const WorkbenchHostOptions& /*options*/)
+{
+    return nullptr;
+}
+
+std::unique_ptr<WorkbenchHost> make_closed_host(const WorkbenchHostOptions& /*options*/)
+{
+    auto host = std::make_unique<FakeHost>();
+    host->open = false;
+    return host;
+}
+
+/** @return argv of @p words, which outlive it. */
+std::vector<char*> argv_of(std::vector<std::string>& words)
+{
+    std::vector<char*> argv;
+    argv.reserve(words.size());
+    for (std::string& word : words) {
+        argv.push_back(word.data());
+    }
+    return argv;
+}
+
+/** @return Whether @p menus has a top-level menu @p label. */
+bool has_menu(const std::vector<MenuItemDescription>& menus, const std::string& label)
+{
+    return std::ranges::any_of(menus, [&](const MenuItemDescription& m) { return m.label == label; });
+}
+
+/** @return The item @p id anywhere in @p menus. */
+const MenuItemDescription* find_item(const std::vector<MenuItemDescription>& menus, const std::string& id)
+{
+    for (const MenuItemDescription& item : menus) {
+        if (item.id == id) {
+            return &item;
+        }
+        if (const MenuItemDescription* child = find_item(item.children, id)) {
+            return child;
+        }
+    }
+    return nullptr;
+}
+
+/** An application with a counter: example.add and example.set (undoable) and example.count (status), two tiles. */
+struct CounterApplication
+{
+    explicit CounterApplication(const std::filesystem::path& settings, std::string program = "test_viz_application")
+    : application(description(std::move(program)), settings)
+    {
+        const auto change = [this](int to) {
+            const int before = count;
+            count = to;
+            return UndoableChange{.label = "Count " + std::to_string(to), .undo = [this, before]() { count = before; }, .redo = [this, to]() { count = to; }};
+        };
+        CHECK(application
+                  .add_undoable_command(
+                      CommandEntry{.id = "example.add",
+                                   .label = "Add",
+                                   .group = "Example",
+                                   .menu_path = "Example/Add",
+                                   .default_shortcut = "Ctrl+D",
+                                   .kind = CommandKind::Command,
+                                   .params = JSONObject{{"type", "object"},
+                                                        {"properties", JSONObject{{"by", JSONObject{{"type", "integer"}, {"minimum", 1}, {"maximum", 100}, {"default", 1}}}}},
+                                                        {"additionalProperties", false}},
+                                   .effects = EffectConfigure},
+                      [this, change](const JSONObject& params) -> std::expected<UndoableChange, CommandError> { return change(count + static_cast<int>(params["by"].to_integer(1))); })
+                  .has_value());
+        CHECK(application
+                  .add_undoable_command(CommandEntry{.id = "example.set",
+                                                     .label = "Set",
+                                                     .group = "Example",
+                                                     .menu_path = "Example/Set",
+                                                     .kind = CommandKind::Dialog,
+                                                     .params = JSONObject{{"type", "object"},
+                                                                          {"properties", JSONObject{{"value", JSONObject{{"type", "integer"}, {"minimum", -1000}, {"maximum", 1000}}}}},
+                                                                          {"required", JSONArray{"value"}},
+                                                                          {"additionalProperties", false}},
+                                                     .effects = EffectConfigure},
+                                        [change](const JSONObject& params) -> std::expected<UndoableChange, CommandError> {
+                                            if (params["value"].to_integer() == 13) {
+                                                return std::unexpected(CommandError{"invalid_params", "13 is not allowed", {}});
+                                            }
+                                            return change(static_cast<int>(params["value"].to_integer()));
+                                        })
+                  .has_value());
+        CHECK(application
+                  .add_command(CommandEntry{.id = "example.count",
+                                            .label = "Count",
+                                            .group = "Example",
+                                            .menu_path = "Example/Count",
+                                            .kind = CommandKind::Status,
+                                            .params = JSONObject{{"type", "object"}, {"properties", JSONObject()}, {"additionalProperties", false}},
+                                            .effects = EffectObserve,
+                                            .handler = [this](const JSONObject&) -> CommandOutcome { return JSONValue(JSONObject{{"count", count}}); }})
+                  .has_value());
+        application.set_session_handlers([this](ApplicationSession& session) { session.set_section("example", JSONObject{{"count", count}}); },
+                                         [this](ApplicationSession& session) { count = static_cast<int>(session.section("example")["count"].to_integer(0)); });
+    }
+
+    static ApplicationDescription description(std::string program)
+    {
+        ApplicationDescription d;
+        d.program = std::move(program);
+        d.title = "Counter";
+        d.summary = "  A counter.\n";
+        d.project_argument = "session.json";
+        return d;
+    }
+
+    /** Two views in tiles side by side. */
+    void setup(ApplicationFrame& frame)
+    {
+        frame.add_view(WorkbenchTile{.id = "a", .title = "First", .client = &view_a});
+        frame.add_view(WorkbenchTile{.id = "b", .title = "Second", .client = &view_b}, "a", DockSide::Right);
+    }
+
+    TileWorkspace view_a;
+    TileWorkspace view_b;
+    Application application;
+    int count = 0;
+};
+
+/** Pumps @p frame while @p call runs on another thread; @return its outcome. */
+CommandOutcome call_while_pumping(ApplicationFrame& frame, const std::function<CommandOutcome()>& call)
+{
+    auto future = std::async(std::launch::async, call);
+    while (future.wait_for(5ms) != std::future_status::ready) {
+        frame.update(steady_now_ms());
+    }
+    return future.get();
+}
+
+/** @return The instance of this process's application @p program, waiting for its file. */
+std::optional<ApplicationInstance> own_instance(const std::string& program)
+{
+    for (int i = 0; i < 500; ++i) {
+        for (const ApplicationInstance& instance : find_instances(program)) {
+            if (instance.pid == current_process_id()) {
+                return instance;
+            }
+        }
+        std::this_thread::sleep_for(10ms);
+    }
+    return std::nullopt;
+}
+
+//=============================================================================================================
+// Tests
+//=============================================================================================================
+
+void test_window_arguments()
+{
+    ApplicationDescription description = CounterApplication::description("app");
+    description.options_synopsis = "[--level N]";
+    description.options_help = "  --level N       a level\n";
+    int level = 0;
+    const WindowOptionHandler handler = [&level](std::string_view option, std::span<char* const> following) -> std::size_t {
+        if (option == "--level" && !following.empty()) {
+            level = std::stoi(following.front());
+            return 2;
+        }
+        return 0;
+    };
+    std::vector<std::string> words{"app", "s.json", "--backend", "sdl", "--dark", "--control", "--size", "800x600", "--frames", "7", "--stats", "--level", "3"};
+    std::vector<char*> argv = argv_of(words);
+    const WindowArguments arguments = parse_window_arguments(static_cast<int>(argv.size()), argv.data(), description, handler);
+    CHECK(arguments.error.empty());
+    CHECK(arguments.project == "s.json");
+    CHECK(arguments.backend == "sdl");
+    CHECK(arguments.dark && arguments.control && arguments.stats);
+    CHECK(arguments.width == 800 && arguments.height == 600);
+    CHECK(arguments.frames == 7);
+    CHECK(level == 3);
+
+    // Control by default or not; errors
+    description.control_by_default = true;
+    words = {"app", "--no-control", "--help"};
+    argv = argv_of(words);
+    const WindowArguments off = parse_window_arguments(static_cast<int>(argv.size()), argv.data(), description);
+    CHECK(!off.control && off.help);
+    words = {"app"};
+    argv = argv_of(words);
+    CHECK(parse_window_arguments(static_cast<int>(argv.size()), argv.data(), description).control);
+    words = {"app", "--size", "100x50"};
+    argv = argv_of(words);
+    CHECK(parse_window_arguments(static_cast<int>(argv.size()), argv.data(), description).error.find("--size") != std::string::npos);
+    words = {"app", "a", "b"};
+    argv = argv_of(words);
+    CHECK(parse_window_arguments(static_cast<int>(argv.size()), argv.data(), description).error == "unknown option 'b'");
+
+    // The usage: synopsis, the application's options, the backends built and the control switch
+    const std::array<ApplicationBackend, 1> backends{ApplicationBackend{"sdl", &make_fake_host}};
+    const std::string usage = window_usage(description, backends);
+    CHECK(usage.starts_with("app [<session.json>] [--backend qt|sdl] [--dark] [--level N] [--no-control]"));
+    CHECK(usage.find("  <session.json>  open this file\n") != std::string::npos);
+    CHECK(usage.find("--level N       a level") != std::string::npos);
+    CHECK(usage.find("built: sdl; default sdl") != std::string::npos);
+    description.control_by_default = false;
+    CHECK(window_usage(description, {}).find("--control       open the control endpoint") != std::string::npos);
+    CHECK(window_usage(description, {}).find("built: none") != std::string::npos);
+
+    // Frame statistics: the kinds in their order, an unknown one after them
+    FrameStatistics statistics({"unchanged", "live", "other"});
+    for (int i = 1; i <= 100; ++i) {
+        statistics.add(i, "live");
+    }
+    statistics.add(3.0, "surprise");
+    CHECK(statistics.count("live") == 100);
+    CHECK(statistics.count("unchanged") == 0);
+    const std::string summary = statistics.summary("Counter", "fake host, fake renderer");
+    CHECK(summary.starts_with("Counter frame times, fake host, fake renderer:\n"));
+    CHECK(summary.find("unchanged                  no frames") != std::string::npos);
+    CHECK(summary.find("p50   51.00 ms") != std::string::npos);
+    CHECK(summary.find("surprise") > summary.find("other"));
+}
+
+//=============================================================================================================
+
+void test_command_model()
+{
+    const auto entry = [](std::string id, std::string kind, JSONObject value, std::string menu = {}, JSONArray effects = JSONArray{"configure"}) {
+        return JSONObject{{"id", id},
+                          {"label", id.substr(id.rfind('.') + 1)},
+                          {"group", "Group"},
+                          {"kind", kind},
+                          {"params", value.empty() ? JSONObject{{"type", "object"}} : JSONObject{{"type", "object"}, {"properties", JSONObject{{"value", value}}}}},
+                          {"effects", effects},
+                          {"enabled", true},
+                          {"menu_path", menu},
+                          {"default_shortcut", ""}};
+    };
+    JSONArray commands{entry("app.gain", "parameter", JSONObject{{"type", "number"}, {"minimum", 0}, {"maximum", 2e-6}, {"x-unit", "V"}}),
+                       entry("app.tags", "parameter", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"x-unit", "T"}}),
+                       entry("app.mode", "parameter", JSONObject{{"type", "string"}, {"enum", JSONArray{"fast", "exact"}}, {"default", "fast"}}),
+                       entry("app.name", "parameter", JSONObject{{"type", "string"}, {"default", "x"}}),
+                       entry("app.on", "parameter", JSONObject{{"type", "boolean"}, {"default", true}}),
+                       entry("app.steps", "parameter", JSONObject{{"type", "integer"}, {"minimum", 1}}),
+                       entry("app.state", "status", {}),
+                       entry("app.run", "instant", {}, "Run/Go"),
+                       entry("app.stop", "command", {}, "Run/Stop", JSONArray{"record"}),
+                       entry("app.about", "status", {}, "Help", JSONArray{"observe"}),
+                       JSONObject{{"id", "file.open"},
+                                  {"label", "Open"},
+                                  {"kind", "dialog"},
+                                  {"menu_path", "File/Open"},
+                                  {"effects", JSONArray{"configure"}},
+                                  {"enabled", false},
+                                  {"params",
+                                   JSONObject{{"type", "object"},
+                                              {"properties", JSONObject{{"file", JSONObject{{"type", "string"}}}, {"level", JSONObject{{"type", "integer"}, {"default", 2}}}}},
+                                              {"required", JSONArray{"file", "level"}}}}},
+                       JSONObject{{"label", "no id"}}};
+    CommandModel model;
+    model.set_registry(JSONObject{{"version", 3}, {"commands", commands}});
+    CHECK(model.version() == 3);
+    CHECK(model.registry_commands().size() == 11);
+    CHECK(model.find("app.run") != nullptr && model.find("app.nothing") == nullptr);
+    CHECK(model.find("file.open")->needs_arguments());
+    CHECK(!model.find("app.run")->needs_arguments());
+    CHECK(!model.find("app.state")->observe_only() && model.find("app.about")->observe_only());
+    CHECK(model.find("app.gain")->value_schema()["x-unit"].to_string() == "V");
+
+    // Window commands come first and replace registry entries of the same id in the menus; check marks
+    WindowCommand dark;
+    dark.entry.id = "theme.dark";
+    dark.entry.label = "Dark";
+    dark.menu_path = "View/Theme/Dark";
+    dark.checkable = true;
+    dark.checked = true;
+    WindowCommand run;
+    run.entry.id = "app.run";
+    run.entry.label = "Run now";
+    run.menu_path = "Run/Now";
+    model.set_window_commands({dark, run});
+    CHECK(model.window_commands().size() == 2);
+    CHECK(model.find_window_command("theme.dark") != nullptr && model.find_window_command("x") == nullptr);
+    const std::vector<PaletteEntry> palette = model.palette_entries();
+    CHECK(palette.front().id == "theme.dark");
+    CHECK(std::ranges::none_of(palette, [](const PaletteEntry& e) { return e.id == "app.state" || e.id == "app.gain"; }));
+    CHECK(std::ranges::count_if(palette, [](const PaletteEntry& e) { return e.id == "app.run"; }) == 1);
+    CHECK(std::ranges::any_of(palette, [](const PaletteEntry& e) { return e.id == "file.open" && e.label.ends_with("\xE2\x80\xA6") && !e.enabled; }));
+    std::vector<MenuItemDescription> menus = model.menus();
+    // File, then the others (Run), then View and Help
+    CHECK(menus.size() == 4);
+    CHECK(menus.size() == 4 && menus[0].label == "File" && menus[1].label == "Run" && menus[2].label == "View" && menus[3].label == "Help");
+    const MenuItemDescription* checked = find_item(menus, "theme.dark");
+    CHECK(checked != nullptr && checked->checkable && checked->checked);
+    CHECK(find_item(menus, "app.run") != nullptr && find_item(menus, "app.run")->label == "Now");
+    CHECK(find_item(menus, "app.stop") != nullptr && find_item(menus, "app.stop")->destructive);
+    CHECK(find_item(menus, "app.about") != nullptr && find_item(menus, "app.about")->label == "about");
+
+    // A menu order, a palette filter and icons of the application
+    model.set_menu_order({"Help", "*", "File"});
+    model.set_palette_filter([](const RegistryCommand& c) { return c.kind == "status"; });
+    model.set_icon_resolver([](const RegistryCommand&) { return Icon::Flag; });
+    menus = model.menus();
+    CHECK(menus.front().label == "Help" && menus.back().label == "File");
+    const std::vector<PaletteEntry> statuses = model.palette_entries();
+    CHECK(std::ranges::any_of(statuses, [](const PaletteEntry& e) { return e.id == "app.state" && e.icon == Icon::Flag; }));
+
+    // Controls of generated panels from the value schemas, in display units, and back
+    const ControlDescription gain = CommandModel::control_of(*model.find("app.gain"), JSONValue(1e-6));
+    CHECK(gain.kind == ControlDescription::Kind::Double && gain.unit == "\xC2\xB5V");
+    CHECK(std::abs(std::get<double>(gain.value) - 1.0) < 1e-9 && std::abs(gain.maximum - 2.0) < 1e-9);
+    CHECK(std::abs(CommandModel::json_of(*model.find("app.gain"), SettingValue(0.5)).to_double() - 5e-7) < 1e-15);
+    const ControlDescription tags = CommandModel::control_of(*model.find("app.tags"), JSONValue(JSONArray{1e-15, 2e-15}));
+    CHECK(tags.kind == ControlDescription::Kind::Text && std::get<std::string>(tags.value) == "1, 2" && tags.unit == "fT");
+    CHECK(CommandModel::json_of(*model.find("app.tags"), SettingValue(std::string("3; 4"))).to_array().size() == 2);
+    CHECK(CommandModel::control_of(*model.find("app.mode"), JSONValue()).kind == ControlDescription::Kind::Choice);
+    CHECK(std::get<std::string>(CommandModel::control_of(*model.find("app.name"), JSONValue()).value) == "x");
+    CHECK(CommandModel::json_of(*model.find("app.name"), SettingValue(std::string("y"))).to_string() == "y");
+    CHECK(std::get<bool>(CommandModel::control_of(*model.find("app.on"), JSONValue()).value));
+    CHECK(!CommandModel::json_of(*model.find("app.on"), SettingValue(false)).to_bool(true));
+    const ControlDescription steps = CommandModel::control_of(*model.find("app.steps"), JSONValue(5));
+    CHECK(steps.kind == ControlDescription::Kind::Int && std::get<int>(steps.value) == 5 && steps.maximum >= 20.0);
+    CHECK(CommandModel::json_of(*model.find("app.steps"), SettingValue(7.6)).to_integer() == 8);
+    CHECK(CommandModel::control_of(*model.find("app.run"), JSONValue()).kind == ControlDescription::Kind::Command);
+    for (const auto& [value, text] : std::vector<std::pair<JSONValue, std::string>>{{JSONValue("busy"), "busy"},
+                                                                                    {JSONValue(true), "on"},
+                                                                                    {JSONValue(42), "42"},
+                                                                                    {JSONValue(0.125), "0.125"},
+                                                                                    {JSONValue(nullptr), "\xE2\x80\x94"},
+                                                                                    {JSONValue(JSONObject{{"a", 1}}), "{\"a\":1}"}}) {
+        const ControlDescription status = CommandModel::control_of(*model.find("app.state"), value);
+        CHECK(status.kind == ControlDescription::Kind::Status && std::get<std::string>(status.value) == text);
+    }
+    CHECK(CommandModel::display_unit("M").second == "\xC2\xB5M" && CommandModel::display_unit("T/m").first == 1e13 && CommandModel::display_unit("s").first == 1.0);
+    CHECK(CommandModel::value_of_result(JSONValue(JSONObject{{"value", 5}})).to_integer() == 5);
+    CHECK(CommandModel::value_of_result(JSONValue(6)).to_integer() == 6);
+
+    // A form that asks for a command's arguments, and the arguments it gives
+    const std::vector<ControlDescription> arguments = CommandModel::argument_controls(*model.find("file.open"));
+    CHECK(arguments.size() == 2);
+    CHECK(std::ranges::any_of(arguments, [](const ControlDescription& c) { return c.id == "file" && c.kind == ControlDescription::Kind::Text; }));
+    const JSONObject params = CommandModel::arguments_of(*model.find("file.open"), {{"file", std::string("a.json")}, {"level", 3}, {"other", 1}});
+    CHECK(params["file"].to_string() == "a.json" && params["level"].to_integer() == 3 && !params.contains("other"));
+    CHECK(!CommandModel::arguments_of(*model.find("file.open"), {{"file", std::string()}}).contains("file"));
+}
+
+//=============================================================================================================
+
+void test_command_history()
+{
+    CommandHistory history(2);
+    int value = 0;
+    int notified = 0;
+    history.set_listener([&notified]() { ++notified; });
+    CHECK(!history.undo() && !history.redo());
+    for (int i = 1; i <= 3; ++i) {
+        const int before = value;
+        value = i;
+        history.push(UndoableChange{.command = "test.set", .label = std::to_string(i), .undo = [&value, before]() { value = before; }, .redo = [&value, i]() { value = i; }});
+    }
+    // The oldest change went: two undos take 3 and 2 back
+    CHECK(history.can_undo() && !history.can_redo());
+    CHECK(history.undo_label() == "3" && history.redo_label().empty());
+    CHECK(history.to_json()["undo"].to_array().size() == 2);
+    CHECK(history.undo() == std::optional<std::string>("3") && value == 2);
+    CHECK(history.undo() == std::optional<std::string>("2") && value == 1);
+    CHECK(!history.can_undo() && history.redo_label() == "2");
+    CHECK(history.redo() == std::optional<std::string>("2") && value == 2);
+    CHECK(history.to_json()["redo"].to_array().at(0).to_string() == "3");
+    // A new change drops what could be redone
+    history.push(UndoableChange{.label = "9", .undo = [&value]() { value = 2; }, .redo = [&value]() { value = 9; }});
+    CHECK(!history.can_redo());
+    history.clear();
+    CHECK(!history.can_undo() && !history.can_redo());
+    CHECK(notified == 8);
+    history.set_listener({});
+}
+
+//=============================================================================================================
+
+void test_session(const std::filesystem::path& dir)
+{
+    ApplicationSession session("test_viz_application", dir / "settings");
+    CHECK(session.application() == "test_viz_application");
+    CHECK(session.file().empty() && !session.dirty() && session.theme() == "light");
+    CHECK(session.write().error().code == "invalid_params");
+    session.set_theme("dark");
+    session.set_workspace(JSONObject{{"layout", JSONObject{{"a", 1}}}});
+    session.set_section("example", JSONObject{{"count", 4}});
+    CHECK(session.dirty());
+    const std::filesystem::path file = dir / "session.json";
+    CHECK(session.write(file).has_value());
+    CHECK(!session.dirty() && session.file() == file);
+    CHECK(session.to_json()["schema"].to_string() == ApplicationSession::kSchema);
+
+    ApplicationSession other("test_viz_application", dir / "settings");
+    CHECK(other.read(file).has_value());
+    CHECK(other.theme() == "dark" && other.section("example")["count"].to_integer() == 4 && other.section("none").empty());
+    CHECK(other.workspace()["layout"]["a"].to_integer() == 1);
+    CHECK(!other.recent_files().empty() && std::filesystem::equivalent(other.recent_files().front(), file));
+    other.reset();
+    CHECK(other.file().empty() && other.theme() == "light" && other.workspace().empty());
+
+    // Wrong files are refused with a reason
+    CHECK(other.read(dir / "missing.json").error().code == "not_found");
+    {
+        std::ofstream(dir / "broken.json") << "{ nope";
+        std::ofstream(dir / "foreign.json") << R"({"schema": "mne-cpp.application-session/1", "application": "mne_browse"})";
+        std::ofstream(dir / "other.json") << R"({"schema": "something/1"})";
+    }
+    CHECK(other.read(dir / "broken.json").error().code == "invalid_document");
+    CHECK(other.read(dir / "foreign.json").error().message.find("mne_browse") != std::string::npos);
+    CHECK(other.read(dir / "other.json").error().code == "invalid_document");
+    CHECK(other.write(dir / "no" / "such" / "folder" / "s.json").error().code == "failed");
+
+    // Recent files: the last used first, each once, at most ten, only existing ones
+    for (int i = 0; i < 12; ++i) {
+        CHECK(session.write(dir / ("s" + std::to_string(i) + ".json")).has_value());
+    }
+    CHECK(session.write(dir / "s3.json").has_value());
+    std::vector<std::filesystem::path> recent = session.recent_files();
+    CHECK(recent.size() == ApplicationSession::kRecentFiles);
+    CHECK(!recent.empty() && recent.front().filename() == "s3.json");
+    CHECK(std::ranges::count_if(recent, [](const std::filesystem::path& p) { return p.filename() == "s3.json"; }) == 1);
+    std::filesystem::remove(dir / "s11.json");
+    recent = session.recent_files();
+    CHECK(std::ranges::none_of(recent, [](const std::filesystem::path& p) { return p.filename() == "s11.json"; }));
+}
+
+//=============================================================================================================
+
+void test_application(const std::filesystem::path& dir)
+{
+    CounterApplication counter(dir / "settings");
+    Application& application = counter.application;
+    CHECK(application.description().title == "Counter");
+    CHECK(application.frame() == nullptr);
+    for (const char* id : {"app.open", "app.save", "app.project", "app.quit", "app.about", "app.grant_agents", "app.revoke_agents", "edit.undo", "edit.redo", "view.theme",
+                           "view.palette", "view.focus", "view.maximise", "view.layout", "view.reset_layout"}) {
+        CHECK(application.registry().find(id).has_value());
+    }
+
+    // The registry as JSON with the ui.* entries of a frame that is never shown; without a frame they are gone again
+    const JSONObject exported = application.registry_json();
+    CHECK(exported["schema"].to_string() == "mne-cpp.command-registry/1");
+    const JSONArray& entries = exported["commands"].to_array();
+    CHECK(std::ranges::any_of(entries, [](const JSONValue& e) { return e["id"].to_string() == "ui.screenshot"; }));
+    CHECK(std::ranges::any_of(entries, [](const JSONValue& e) { return e["id"].to_string() == "example.add" && e["source"].to_string() == "application"; }));
+    CHECK(!application.registry().find("ui.screenshot").has_value());
+
+    // Undoable commands through the registry, edit.undo and edit.redo, and whether they apply
+    CHECK(application.run("example.add", JSONObject{{"by", 5}}).has_value() && counter.count == 5);
+    CHECK(application.run("example.add").has_value() && counter.count == 6);
+    CHECK(application.run("example.set", JSONObject{{"value", 13}}).error().message == "13 is not allowed");
+    CHECK(application.session().dirty());
+    const auto enabled = [&](const char* id) {
+        for (const JSONValue& e : application.registry().to_json()["commands"].to_array()) {
+            if (e["id"].to_string() == id) {
+                return e["enabled"].to_bool();
+            }
+        }
+        return false;
+    };
+    CHECK(enabled("edit.undo") && !enabled("edit.redo"));
+    CHECK(application.run("edit.undo")->to_object()["undone"].to_string() == "Count 6" && counter.count == 5);
+    CHECK(application.run("edit.undo").has_value() && counter.count == 0);
+    CHECK(application.run("edit.undo").error().code == "disabled");
+    CHECK(application.run("edit.redo")->to_object()["redone"].to_string() == "Count 5" && counter.count == 5);
+    CHECK(enabled("edit.redo"));
+
+    // The session: save needs a file first, open restores the application's state and forgets the history
+    CHECK(application.run("app.save").error().code == "invalid_params");
+    const std::string file = utf8_from_path(dir / "counter.json");
+    CHECK(application.run("app.save", JSONObject{{"file", file}})->to_object()["file"].to_string() == file);
+    CHECK(!application.session().dirty());
+    CHECK(application.run("app.save").has_value());
+    CHECK(application.run("example.add", JSONObject{{"by", 10}}).has_value() && counter.count == 15);
+    CHECK(application.run("app.open", JSONObject{{"file", file}}).has_value() && counter.count == 5);
+    CHECK(!application.history().can_undo());
+    CHECK(application.run("app.open", JSONObject{{"file", "missing.json"}}).error().code == "not_found");
+    const JSONObject project = application.run("app.project")->to_object();
+    CHECK(project["file"].to_string() == file && !project["dirty"].to_bool(true));
+    CHECK(project["document"]["sections"]["example"]["count"].to_integer() == 5);
+    CHECK(!project["recent"].to_array().empty());
+    CHECK(application.run("app.about")->to_object()["title"].to_string() == "Counter");
+
+    // Without a frame the view commands and the control channel are not there
+    CHECK(application.run("view.theme").error().code == "no_window");
+    CHECK(application.run("view.palette").error().code == "no_window");
+    CHECK(application.run("view.focus", JSONObject{{"tile", "a"}}).error().code == "no_window");
+    CHECK(application.run("view.maximise", JSONObject{{"tile", "a"}}).error().code == "no_window");
+    CHECK(application.run("view.layout", JSONObject{{"layout", JSONObject()}}).error().code == "no_window");
+    CHECK(application.run("view.reset_layout").error().code == "no_window");
+    CHECK(application.run("app.grant_agents").error().code == "disabled");
+    CHECK(application.run("app.revoke_agents").has_value());
+    CHECK(!application.open_control().has_value());
+    CHECK(application.control_server() == nullptr);
+
+    // The command line of an Application
+    const auto parse = [&application](std::vector<std::string> words) {
+        std::vector<char*> argv = argv_of(words);
+        return application.parse_arguments(static_cast<int>(argv.size()), argv.data());
+    };
+    const ApplicationArguments headless = parse({"counter", "--headless", "--control", "--grant-agents", "--frames", "3"});
+    CHECK(headless.headless && headless.grant_agents && headless.window.control && headless.window.frames == 3 && headless.window.error.empty());
+    CHECK(parse({"counter", "--registry-json"}).registry_json);
+    CHECK(parse({"counter", "--headless"}).window.error.find("--control") != std::string::npos);
+    CHECK(parse({"counter", "--grant-agents"}).window.error.find("--headless") != std::string::npos);
+    CHECK(application.usage({}).find("--registry-json print the command registry") != std::string::npos);
+
+    // Commands from another thread run on the application's thread, once it processes its posted tasks
+    auto later = std::async(std::launch::async, [&application]() { return application.run("example.count"); });
+    while (later.wait_for(5ms) != std::future_status::ready) {
+        application.process_posted();
+    }
+    CHECK(later.get()->to_object()["count"].to_integer() == 5);
+    const CommandOutcome late =
+        std::async(std::launch::async, [&application]() { return application.on_application_thread([]() -> CommandOutcome { return JSONValue(1); }, 20ms); }).get();
+    CHECK(!late && late.error().code == "timeout");
+    application.process_posted();
+}
+
+//=============================================================================================================
+
+void test_frame(const std::filesystem::path& dir)
+{
+    CounterApplication counter(dir / "settings");
+    Application& application = counter.application;
+    ApplicationFrame frame(application, ApplicationFrame::Options{});
+    counter.setup(frame);
+    CHECK(application.frame() == &frame);
+    CHECK(&frame.application() == &application);
+    CHECK(frame.title() == "Counter");
+    CHECK(frame.endpoint().application() == "test_viz_application");
+    CHECK(&frame.shell().workspace() == &frame.workspace());
+    CHECK(frame.text_metrics().advance(Font{}, "MNE") > 0.0);
+    Theme listened = Theme::light();
+    frame.set_theme_listener([&listened](const Theme& theme) { listened = theme; });
+    frame.start();
+    frame.start();
+
+    // Palette and menus generated from the registry: the application's and the common commands, not ui.* or statuses
+    const std::vector<PaletteEntry> palette = frame.palette_entries();
+    CHECK(std::ranges::any_of(palette, [](const PaletteEntry& e) { return e.id == "example.add"; }));
+    CHECK(std::ranges::none_of(palette, [](const PaletteEntry& e) { return e.id.starts_with("ui.") || e.id == "example.count"; }));
+    const std::vector<MenuItemDescription> menus = frame.menus();
+    CHECK(has_menu(menus, "File") && has_menu(menus, "Edit") && has_menu(menus, "View") && has_menu(menus, "Example") && has_menu(menus, "Help"));
+    CHECK(menus.front().label == "File" && menus[1].label == "Edit" && menus.back().label == "Help");
+    CHECK(find_item(menus, "edit.undo") != nullptr && !find_item(menus, "edit.undo")->enabled);
+
+    // Every action dispatches through the registry; the history updates the menus at the next update
+    frame.trigger("example.add");
+    CHECK(counter.count == 1);
+    frame.update(steady_now_ms());
+    CHECK(find_item(frame.menus(), "edit.undo") != nullptr && find_item(frame.menus(), "edit.undo")->enabled);
+    frame.trigger("edit.undo");
+    CHECK(counter.count == 0);
+    frame.trigger("edit.redo");
+    CHECK(counter.count == 1);
+    frame.trigger("no.such.command");
+    // An observing command shows its result, a failing one its error
+    frame.trigger("app.about");
+    CHECK(!frame.inspect()["toasts"].to_array().empty());
+    frame.trigger("view.palette");
+    CHECK(frame.inspect()["palette_open"].to_bool());
+    frame.shell().palette().close();
+
+    // A command with arguments asks for them in a form generated from its schema, then runs from the form's button
+    frame.trigger("example.set");
+    CHECK(frame.form_command() == "example.set");
+    CHECK(frame.command_form() != nullptr);
+    if (frame.command_form() != nullptr) {
+        frame.command_form()->set_value("value", 42);
+        frame.command_form()->trigger("__run");
+    }
+    frame.update(steady_now_ms());
+    CHECK(counter.count == 42 && frame.command_form() == nullptr);
+    frame.trigger("example.set");
+    frame.trigger("side.close");
+    CHECK(frame.command_form() == nullptr);
+    // app.save without a file asks for one: by the host's file dialog, else in the form
+    frame.trigger("app.save");
+    CHECK(frame.form_command() == "app.save");
+    if (frame.command_form() != nullptr) {
+        frame.command_form()->set_value("file", utf8_from_path(dir / "frame.json"));
+        frame.command_form()->trigger("__run");
+    }
+    frame.update(steady_now_ms());
+    CHECK(application.session().file() == dir / "frame.json");
+    CHECK(std::filesystem::exists(dir / "frame.json"));
+
+    // Theme and layout through the view commands, kept in the session
+    CHECK(application.run("view.theme", JSONObject{{"theme", "dark"}})->to_object()["theme"].to_string() == "dark");
+    CHECK(frame.theme().is_dark && listened.is_dark && frame.inspect()["theme"].to_string() == "dark");
+    CHECK(application.run("view.theme").has_value() && !frame.theme().is_dark);
+    const JSONObject layout = frame.layout_json();
+    CHECK(application.run("view.maximise", JSONObject{{"tile", "b"}}).has_value());
+    CHECK(application.run("view.focus", JSONObject{{"tile", "a"}}).has_value());
+    CHECK(application.run("view.focus", JSONObject{{"tile", "zz"}}).error().code == "unknown_tile");
+    CHECK(application.run("view.maximise", JSONObject{{"tile", "zz"}}).error().code == "unknown_tile");
+    CHECK(application.run("view.layout", JSONObject{{"layout", JSONObject{{"nonsense", 1}}}}).error().code == "invalid_params");
+    CHECK(application.run("view.layout", JSONObject{{"layout", layout}}).has_value());
+    CHECK(application.run("view.reset_layout").has_value());
+    CHECK(!frame.apply_layout(JSONObject()));
+    CHECK(application.run("view.theme", JSONObject{{"theme", "dark"}}).has_value());
+    CHECK(application.run("app.save").has_value());
+    CHECK(application.run("view.theme", JSONObject{{"theme", "light"}}).has_value());
+    CHECK(application.run("app.open", JSONObject{{"file", utf8_from_path(dir / "frame.json")}}).has_value());
+    CHECK(frame.theme().is_dark);
+
+    // ui.inspect material and screenshots of the window and of a tile, drawn offscreen
+    const JSONObject inspected = frame.inspect();
+    CHECK(inspected["application"].to_string() == "test_viz_application" && inspected["host"].to_string() == "headless");
+    CHECK(inspected["tiles"].to_array().size() == 2);
+    CHECK(!inspected["control"]["open"].to_bool(true));
+    const std::optional<Image> window = frame.screenshot({}, 640, 400, 1.0);
+    CHECK(window && window->width == 640 && window->height == 400);
+    const std::optional<Image> tile = frame.screenshot("a", 0, 0, 2.0);
+    CHECK(tile && tile->width > 0);
+    CHECK(!frame.screenshot("zz"));
+    if (window) {
+        CHECK(png_of(*window, "Counter").size() > 100);
+    }
+
+    // Granting agents asks first; without a control channel the grant fails and says so
+    frame.trigger("app.grant_agents");
+    CHECK(frame.inspect()["dialog"]["id"].to_string() == "grant");
+    frame.trigger("dialog.confirm.grant");
+    // A command that does not apply says so instead of running
+    application.history().clear();
+    frame.update(steady_now_ms());
+    frame.trigger("edit.undo");
+    CHECK(counter.count == 42);
+
+    // Registry changes reach the palette at the next update
+    CHECK(application
+              .add_command(CommandEntry{.id = "example.later",
+                                        .label = "Later",
+                                        .group = "Example",
+                                        .kind = CommandKind::Instant,
+                                        .effects = EffectObserve,
+                                        .handler = [](const JSONObject&) -> CommandOutcome { return JSONValue(JSONObject()); }})
+              .has_value());
+    frame.update(steady_now_ms());
+    CHECK(std::ranges::any_of(frame.palette_entries(), [](const PaletteEntry& e) { return e.id == "example.later"; }));
+    frame.refresh_commands();
+    CHECK(frame.commands().find("example.later") != nullptr);
+    frame.notify("Hello", std::string(300, 'x'), StatusSeverity::Positive);
+
+    // Closing with unsaved changes asks first; without a host the frame's runner ends
+    CHECK(application.run("example.add").has_value());
+    CHECK(!frame.request_close());
+    CHECK(frame.inspect()["dialog"]["id"].to_string() == "close");
+    frame.trigger("dialog.confirm.close");
+    CHECK(application.quit_requested());
+    CHECK(frame.request_close());
+}
+
+//=============================================================================================================
+
+void test_root()
+{
+    // The root of a window: the shell, and the drawn menu bar for hosts without native menus
+    TileWorkspace workspace;
+    WorkbenchShell shell(workspace);
+    std::vector<std::string> chosen;
+    RenderSurfaceSize resized;
+    WorkbenchRoot::Callbacks callbacks;
+    callbacks.menus = []() {
+        MenuItemDescription file{.label = "File"};
+        file.children.push_back(MenuItemDescription{.id = "app.quit", .label = "Quit"});
+        MenuItemDescription recent{.label = "Recent"};
+        recent.children.push_back(MenuItemDescription{.id = "recent.0", .label = "a.json"});
+        file.children.push_back(recent);
+        MenuItemDescription help{.label = "Help"};
+        help.children.push_back(MenuItemDescription{.id = "app.about", .label = "About"});
+        return std::vector<MenuItemDescription>{file, help};
+    };
+    callbacks.trigger = [&chosen](const std::string& id) {
+        chosen.push_back(id);
+    };
+    callbacks.resized = [&resized](const RenderSurfaceSize& size) {
+        resized = size;
+    };
+    WorkbenchRoot root(shell, callbacks);
+    FakeSurface surface;
+    root.attach(&surface);
+    // The first frame sizes the shell when no size was given yet
+    static_cast<void>(root.frame(GPUFrameTarget{800, 500, 1.0}));
+    root.resize(RenderSurfaceSize{800, 500, 800, 500, 1.0});
+    CHECK(resized.width == 800);
+    static_cast<void>(root.frame(GPUFrameTarget{800, 500, 1.0}));
+    static_cast<void>(root.resources());
+
+    // A click on the brand opens the menu bar; Escape closes it, a chosen entry runs
+    const PointerEvent press{.type = PointerEvent::Type::Press, .x = 40.0, .y = 30.0, .button = MouseButton::Left};
+    CHECK(root.handle_pointer(press));
+    CHECK(root.menu_open());
+    CHECK(root.tooltip(40.0, 30.0).empty());
+    CHECK(!root.handle_wheel(WheelEvent{}));
+    static_cast<void>(root.frame(GPUFrameTarget{800, 500, 1.0}));
+    CHECK(!root.unchanged());
+    const KeyEvent escape{.key = Key::Escape};
+    CHECK(root.handle_key(escape));
+    CHECK(!root.menu_open());
+    root.open_menu();
+    CHECK(root.handle_key(KeyEvent{.key = Key::Down}));
+    CHECK(root.handle_key(KeyEvent{.key = Key::Return}));
+    CHECK(!chosen.empty());
+    root.open_menu();
+    root.handle_pointer(PointerEvent{.type = PointerEvent::Type::Move, .x = 60.0, .y = 70.0});
+    root.handle_pointer(PointerEvent{.type = PointerEvent::Type::Press, .x = 700.0, .y = 450.0, .button = MouseButton::Left});
+    // Without drawn menus the brand is the shell's; an unused Escape stays with the window
+    root.open_menu();
+    root.set_drawn_menus(false);
+    CHECK(!root.menu_open());
+    root.handle_pointer(press);
+    CHECK(!root.menu_open());
+    CHECK(root.handle_key(escape));
+    root.handle_text_editing(TextEditingEvent{});
+    root.tick(1000);
+    root.set_text_metrics(nullptr);
+    root.attach(nullptr);
+}
+
+//=============================================================================================================
+
+void test_run_window(const std::filesystem::path& dir)
+{
+    CounterApplication counter(dir / "settings");
+    Application& application = counter.application;
+
+    // In a host with native menus: the host gets the menus and runs commands, --frames ends the loop, --stats reports
+    {
+        ApplicationFrame frame(application, ApplicationFrame::Options{.drawn_menus = false});
+        counter.setup(frame);
+        FakeHost host(true);
+        host.before_tick = [&host](int tick) {
+            if (tick == 1) {
+                host.choose("example.add");
+            }
+        };
+        WindowArguments arguments;
+        arguments.frames = 6;
+        arguments.stats = true;
+        arguments.backend = "fake";
+        CHECK(run_application_window(host, frame, arguments) == ApplicationExitSuccess);
+        CHECK(host.frames == 6);
+        CHECK(has_menu(host.menus, "Example"));
+        CHECK(counter.count == 1);
+        CHECK(host.surface.updates > 0);
+    }
+    // Closing with unsaved changes asks; the host closes once the user confirmed
+    {
+        ApplicationFrame frame(application, ApplicationFrame::Options{});
+        FakeHost host(false);
+        host.ask_close_after = 2;
+        host.before_tick = [&frame](int tick) {
+            if (tick == 4) {
+                frame.trigger("dialog.confirm.close");
+            }
+        };
+        CHECK(application.session().dirty());
+        CHECK(run_application_window(host, frame, WindowArguments{}) == ApplicationExitSuccess);
+        CHECK(host.frames == 5);
+    }
+    // A session opened at the start; app.open asks the host's file dialog; app.quit closes the window through its host
+    {
+        CHECK(application.run("app.save", JSONObject{{"file", utf8_from_path(dir / "run.json")}}).has_value());
+        CHECK(application.run("example.add").has_value());
+        ApplicationFrame frame(application, ApplicationFrame::Options{.project = utf8_from_path(dir / "run.json")});
+        FakeHost host(true);
+        host.surface.file = utf8_from_path(dir / "run.json");
+        host.before_tick = [&host, &counter](int tick) {
+            if (tick == 1) {
+                CHECK(counter.count == 1);
+                host.choose("example.add");
+            }
+            if (tick == 2) {
+                host.choose("app.open");
+            }
+            if (tick == 3) {
+                CHECK(counter.count == 1);
+                host.choose("app.quit");
+            }
+        };
+        CHECK(run_application_window(host, frame, WindowArguments{}) == ApplicationExitSuccess);
+        CHECK(host.frames == 4);
+        CHECK(host.surface.dialogs.size() == 1);
+    }
+
+    // The frame's choice of the backend and the host, by the command line
+    const ApplicationDescription description = application.description();
+    const std::array<ApplicationBackend, 1> fake{ApplicationBackend{"sdl", &make_fake_host}};
+    const std::array<ApplicationBackend, 1> none{ApplicationBackend{"sdl", &make_no_host}};
+    const std::array<ApplicationBackend, 1> closed{ApplicationBackend{"qt", &make_closed_host}};
+    const auto factory = [&application](WorkbenchHost& host, const WindowArguments& chosen) -> std::unique_ptr<ApplicationWindow> {
+        CHECK(!host.native_menus());
+        return std::make_unique<ApplicationFrame>(application, ApplicationFrame::Options{.drawn_menus = !host.native_menus(), .host = chosen.backend});
+    };
+    WindowArguments arguments;
+    const int made = g_hostsMade;
+    CHECK(run_application_window(description, arguments, fake, factory) == ApplicationExitSuccess);
+    CHECK(g_hostsMade == made + 1);
+    arguments.help = true;
+    CHECK(run_application_window(description, arguments, fake, factory) == ApplicationExitSuccess);
+    arguments.help = false;
+    arguments.backend = "gtk";
+    CHECK(run_application_window(description, arguments, fake, factory) == ApplicationExitUsage);
+    arguments.backend = "qt";
+    CHECK(run_application_window(description, arguments, fake, factory) == ApplicationExitUsage);
+    arguments.backend.clear();
+    ApplicationDescription headlessOnly = description;
+    headlessOnly.without_window = "run it with --headless";
+    CHECK(run_application_window(headlessOnly, arguments, {}, factory) == ApplicationExitUsage);
+    arguments.error = "wrong";
+    CHECK(run_application_window(description, arguments, fake, factory) == ApplicationExitUsage);
+    arguments.error.clear();
+    CHECK(run_application_window(description, arguments, none, factory) == ApplicationExitFailure);
+    CHECK(run_application_window(description, arguments, closed, factory) == ApplicationExitFailure);
+    CHECK(run_application_window(description, arguments, fake, {}) == ApplicationExitFailure);
+
+    // Application::run: usage, a wrong command line, the registry, the window in the chosen backend
+    const auto run = [&counter](std::vector<std::string> words, std::span<const ApplicationBackend> backends) {
+        std::vector<char*> argv = argv_of(words);
+        return counter.application.run(static_cast<int>(argv.size()), argv.data(), backends, [&counter](ApplicationFrame& frame) { counter.setup(frame); });
+    };
+    CHECK(run({"counter", "--help"}, fake) == ApplicationExitSuccess);
+    CHECK(run({"counter", "--bogus"}, fake) == ApplicationExitUsage);
+    CHECK(run({"counter", "--registry-json"}, fake) == ApplicationExitSuccess);
+    CHECK(run({"counter", "--dark", "--frames", "3"}, fake) == ApplicationExitSuccess);
+}
+
+//=============================================================================================================
+
+void test_control_channel(const std::filesystem::path& dir)
+{
+    // The ui.* endpoint and the common commands over a loopback ControlClient, the window's thread pumped meanwhile
+    CounterApplication counter(dir / "settings");
+    Application& application = counter.application;
+    ApplicationFrame frame(application, ApplicationFrame::Options{.control = true});
+    counter.setup(frame);
+    frame.start();
+    CHECK(application.control_server() != nullptr);
+    CHECK(application.open_control().has_value());
+    const std::optional<ApplicationInstance> instance = own_instance("test_viz_application");
+    CHECK(instance.has_value());
+    if (!instance) {
+        return;
+    }
+    auto agent = ControlClient::connect(*instance, "test agent", ControlClientKind::Agent);
+    auto person = ControlClient::connect(*instance, "test operator", ControlClientKind::Operator);
+    CHECK(agent.has_value() && person.has_value());
+    if (!agent || !person) {
+        return;
+    }
+    ControlClient& a = **agent;
+    ControlClient& o = **person;
+
+    // Agents observe: ui.inspect, ui.tiles, ui.menus and ui.commands, not ui.invoke or the application's commands
+    const CommandOutcome inspected = call_while_pumping(frame, [&]() { return a.call("ui.inspect"); });
+    CHECK(inspected && (*inspected)["control"]["open"].to_bool());
+    const CommandOutcome second = call_while_pumping(frame, [&]() { return a.call("ui.inspect", JSONObject{{"tile", "b"}}); });
+    CHECK(second && (*second)["title"].to_string() == "Second");
+    CHECK(call_while_pumping(frame, [&]() { return a.call("ui.inspect", JSONObject{{"tile", "zz"}}); }).error().code == "unknown_tile");
+    const CommandOutcome tiles = call_while_pumping(frame, [&]() { return a.call("ui.tiles"); });
+    CHECK(tiles && (*tiles)["tiles"].to_array().size() == 2);
+    const CommandOutcome menus = call_while_pumping(frame, [&]() { return a.call("ui.menus"); });
+    CHECK(menus && (*menus)["menus"].to_array().size() >= 4);
+    const CommandOutcome commands = call_while_pumping(frame, [&]() { return a.call("ui.commands"); });
+    CHECK(commands && (*commands)["commands"].to_array().size() > 5);
+    CHECK(call_while_pumping(frame, [&]() { return a.call("ui.invoke", JSONObject{{"command", "example.add"}}); }).error().code == "forbidden");
+    CHECK(call_while_pumping(frame, [&]() { return a.call("example.add"); }).error().code == "forbidden");
+    CHECK(counter.count == 0);
+
+    // The operator acts: ui.invoke runs a command as the user would, edit.undo takes it back
+    const CommandOutcome invoked = call_while_pumping(frame, [&]() { return o.call("ui.invoke", JSONObject{{"command", "example.add"}}); });
+    CHECK(invoked && (*invoked)["command"].to_string() == "example.add");
+    CHECK(counter.count == 1);
+    CHECK(call_while_pumping(frame, [&]() { return o.call("example.add", JSONObject{{"by", 4}}); }).has_value() && counter.count == 5);
+    const CommandOutcome undone = call_while_pumping(frame, [&]() { return o.call("edit.undo"); });
+    CHECK(undone && (*undone)["undone"].to_string() == "Count 5");
+    CHECK(counter.count == 1);
+    CHECK(call_while_pumping(frame, [&]() { return o.call("ui.invoke", JSONObject{{"command", "edit.redo"}}); }).has_value() && counter.count == 5);
+
+    // Screenshots as base64 or into a file, in a theme of their own
+    const CommandOutcome shot = call_while_pumping(frame, [&]() { return a.call("ui.screenshot", JSONObject{{"width", 400}, {"height", 300}, {"theme", "dark"}}); });
+    CHECK(shot && (*shot)["width"].to_integer() == 400 && (*shot)["png"].to_string().size() > 100);
+    CHECK(!frame.theme().is_dark);
+    const std::string png = utf8_from_path(dir / "tile.png");
+    CHECK(call_while_pumping(frame, [&]() { return a.call("ui.screenshot", JSONObject{{"tile", "a"}, {"file", png}}); }).has_value());
+    CHECK(std::filesystem::exists(dir / "tile.png") && std::filesystem::file_size(dir / "tile.png") > 100);
+    CHECK(call_while_pumping(frame, [&]() { return a.call("ui.screenshot", JSONObject{{"tile", "zz"}}); }).error().code == "unknown_tile");
+    CHECK(call_while_pumping(frame, [&]() { return a.call("ui.screenshot", JSONObject{{"file", utf8_from_path(dir / "no" / "dir" / "x.png")}}); }).error().code == "failed");
+
+    // The operator grants acting for the session; then agents may act, until it is revoked
+    CHECK(call_while_pumping(frame, [&]() { return o.call("app.grant_agents"); }).has_value());
+    CHECK(frame.inspect()["control"]["agents_may_act"].to_bool());
+    CHECK(call_while_pumping(frame, [&]() { return a.call("example.add"); }).has_value() && counter.count == 6);
+    CHECK(call_while_pumping(frame, [&]() { return a.call("app.revoke_agents"); }).has_value());
+    CHECK(call_while_pumping(frame, [&]() { return a.call("example.add"); }).error().code == "forbidden");
+
+    // A window that does not update does not answer
+    CHECK(frame.endpoint().on_window([]() -> CommandOutcome { return JSONValue(1); }).value().to_integer() == 1);
+    const CommandOutcome frozen =
+        std::async(std::launch::async, [&frame]() { return frame.endpoint().on_window([]() -> CommandOutcome { return JSONValue(1); }, 20ms); }).get();
+    CHECK(!frozen && frozen.error().code == "timeout");
+    frame.update(steady_now_ms());
+    a.close();
+    o.close();
+    application.close_control();
+    CHECK(application.control_server() == nullptr);
+    CHECK(std::ranges::none_of(find_instances("test_viz_application"), [](const ApplicationInstance& i) { return i.pid == current_process_id(); }));
+
+    // An endpoint with a registry of its own, as MNE Scan's window has
+    WindowEndpoint own(frame, "test_viz_application_window");
+    CHECK(own.registry().find("ui.inspect").has_value() && !own.registry().find("app.open").has_value());
+    CHECK(own.server() == nullptr && own.instance().port == 0);
+    CHECK(own.open("3.0.0").has_value() && own.open("3.0.0").has_value());
+    CHECK(own.server() != nullptr && own.instance().application == "test_viz_application_window");
+    own.close();
+    own.close();
+}
+
+//=============================================================================================================
+
+void test_headless(const std::filesystem::path& dir, bool grant)
+{
+    // --headless --control: the registry served without a window until app.quit; with --grant-agents agents act
+    const std::string program = grant ? "test_viz_application_agents" : "test_viz_application_headless";
+    CounterApplication counter(dir / "settings", program);
+    auto client = std::async(std::launch::async, [&]() -> std::string {
+        const std::optional<ApplicationInstance> instance = own_instance(program);
+        if (!instance) {
+            return "no instance";
+        }
+        auto agent = ControlClient::connect(*instance, "test agent", ControlClientKind::Agent);
+        if (!agent) {
+            return "no connection";
+        }
+        const CommandOutcome shot = (*agent)->call("ui.screenshot", JSONObject{{"width", 320}, {"height", 240}});
+        if (!shot || (*shot)["width"].to_integer() != 320) {
+            return "no screenshot";
+        }
+        const CommandOutcome added = (*agent)->call("example.add");
+        if (grant != added.has_value()) {
+            return "agents act without the grant, or not with it";
+        }
+        auto person = ControlClient::connect(*instance, "test operator", ControlClientKind::Operator);
+        if (!person || !(*person)->call("app.quit")) {
+            return "app.quit failed";
+        }
+        return {};
+    });
+    std::vector<std::string> words{program, "--headless", "--control"};
+    if (grant) {
+        words.emplace_back("--grant-agents");
+    }
+    std::vector<char*> argv = argv_of(words);
+    const std::array<ApplicationBackend, 1> backends{ApplicationBackend{"sdl", &make_fake_host}};
+    const int result = counter.application.run(static_cast<int>(argv.size()), argv.data(), backends, [&counter](ApplicationFrame& frame) { counter.setup(frame); });
+    const std::string problem = client.get();
+    if (!problem.empty()) {
+        std::fprintf(stderr, "headless: %s\n", problem.c_str());
+    }
+    CHECK(problem.empty());
+    CHECK(result == ApplicationExitSuccess);
+    CHECK(counter.count == (grant ? 1 : 0));
+    CHECK(counter.application.quit_requested());
+    // A headless run also ends after --frames updates
+    std::vector<std::string> bounded{program, "--headless", "--control", "--frames", "3"};
+    std::vector<char*> boundedArgv = argv_of(bounded);
+    CounterApplication again(dir / "settings", program);
+    CHECK(again.application.run(static_cast<int>(boundedArgv.size()), boundedArgv.data(), backends) == ApplicationExitSuccess);
+}
+
+} // namespace
+
+//=============================================================================================================
+// MAIN
+//=============================================================================================================
+
+int main()
+{
+    const TemporaryDirectory dir("test_viz_application");
+    CHECK(dir.is_valid());
+    test_window_arguments();
+    test_command_model();
+    test_command_history();
+    test_session(dir.path());
+    test_application(dir.path());
+    test_frame(dir.path());
+    test_root();
+    test_run_window(dir.path());
+    test_control_channel(dir.path());
+    test_headless(dir.path(), false);
+    test_headless(dir.path(), true);
+    if (g_failures != 0) {
+        std::fprintf(stderr, "%d check(s) failed\n", g_failures);
+        return 1;
+    }
+    std::puts("test_viz_application: all checks passed");
+    return 0;
+}
