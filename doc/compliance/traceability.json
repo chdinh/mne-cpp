@@ -90,8 +90,8 @@
       "missing_tests": []
     },
     "fwd": {
-      "classes": 27,
-      "tested": 8,
+      "classes": 31,
+      "tested": 12,
       "untested": [
         "BEMCoilSolution",
         "BEMSurface",
@@ -216,8 +216,8 @@
       "missing_tests": []
     },
     "viz": {
-      "classes": 259,
-      "tested": 258,
+      "classes": 262,
+      "tested": 261,
       "untested": [
         "VertexData"
       ],
