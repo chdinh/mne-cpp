@@ -64,11 +64,11 @@ Makefile
 mne-cpp.pro.user*
 compile_commands.json
 
-/src/3rdparty/qt/
-/src/3rdparty/eigen/
+/src/3rdparty/qt
+/src/3rdparty/eigen
 /src/3rdparty/eigen-*/
 /src/3rdparty/eigen-*-install/
-/src/3rdparty/onnxruntime/
+/src/3rdparty/onnxruntime
 
 # Generated docu Docker files
 /_site
