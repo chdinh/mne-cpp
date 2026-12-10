@@ -327,7 +327,7 @@ private:
     void open_selected_preset();
     void show_device_panels();
     NodeForm& node_form(const std::string& prefix, bool inspector);
-    void read_live_values(const std::string& prefix, viz::SettingsForm& form);
+    void read_live_values(const std::string& prefix);
     [[nodiscard]] viz::InspectorSection quality_section() const;
     [[nodiscard]] std::string node_type(const std::string& node) const;
     void measure_impedances();

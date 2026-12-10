@@ -606,7 +606,8 @@ void TestScanWindow::takesTheTriggersOfAStreamWithoutAStimulusChannel()
     QCOMPARE(stream.triggers()[1].duration, std::int64_t{150});
 
     // The block average fills from them, with the block length they give
-    ScanBlockAverageView average(Theme::light(), stream);
+    const Theme theme = Theme::light(); // the view keeps a reference to it
+    ScanBlockAverageView average(theme, stream);
     const FontTextMetrics metrics(FontLibrary::shared());
     average.set_text_metrics(&metrics);
     average.resize(RenderSurfaceSize{640, 480, 640, 480, 1.0});

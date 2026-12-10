@@ -522,34 +522,29 @@ ScanWindow::NodeForm& ScanWindow::node_form(const std::string& prefix, bool insp
             return;
         }
         if (!value) {
-            call(key, {}, [this, key](const JSONValue&) { read_live_values(key, *m_nodeForms[std::string(key.substr(0, key.rfind('/') + 1))]->form); });
+            call(key, {}, [this, key](const JSONValue&) { read_live_values(key.substr(0, key.rfind('/') + 1)); });
             return;
         }
         call(key, JSONObject{{"value", ScanCommandModel::json_of(*command, *value)}}, [](const JSONValue&) {});
     });
     slot->view = std::make_unique<FormView>(*slot->form, scan_panel_theme(m_theme, inspector));
     slot->view->set_text_metrics(m_metrics.get());
-    read_live_values(prefix, *slot->form);
+    read_live_values(prefix);
     return *slot;
 }
 
 //=============================================================================================================
 
-void ScanWindow::read_live_values(const std::string& prefix, SettingsForm& form)
+void ScanWindow::read_live_values(const std::string& prefix)
 {
     for (const std::string& id : m_commands.live_entries(prefix)) {
         const RegistryCommand* command = m_commands.find(id);
         if (command == nullptr || (command->kind != "parameter" && command->kind != "status")) {
             continue;
         }
-        call(
-            id, {},
-            [this, id, &form](const JSONValue& result) {
-                if (form.field(id) != nullptr) {
-                    apply_live_value(id, ScanCommandModel::value_of_result(result));
-                }
-            },
-            true);
+        // The form that asked may be replaced and destroyed before the answer arrives (a setup loaded, the registry
+        // changed): the value goes to the node's form of that time, if it shows the entry
+        call(id, {}, [this, id](const JSONValue& result) { apply_live_value(id, ScanCommandModel::value_of_result(result)); }, true);
     }
 }
 
