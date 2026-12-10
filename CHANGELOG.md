@@ -3167,6 +3167,41 @@ screenshots and frame statistics); `ex_viz_application` shows a minimal applicat
   parameter in the clustered RAP-MUSIC examples, command registration results checked; MNE Scan's Qt-usage ceiling is
   `qt_free`.
 
+### MNE Analyze 3.0 on the shared frame; MNE Inspect absorbed (TASK 16 A1, D46, D55; N11)
+
+The 2.x MNE Analyze (`anShared`, `mne_events`, its 13 plugins and their tests) and MNE Inspect are retired. The new
+`mne_analyze` runs on the shared frame (Qt, SDL, headless, `--registry-json`; Qt-free core, `qt_free` in the Qt-usage
+policy) with the look of the MNE Scan hub in the colours of its icon (Analyze Light and Analyze Dark, its "An" icon as
+the brand mark): a welcome screen (the MNE sample data in one click, a subject, a measurement or result, a session),
+the steps of the MNE cookbook (Data and Results work, Anatomy to Inverse follow in A2-A5), 44 `analyze.*` commands, and
+tiles for the brain (estimate, parcellation, sensors and digitizer in the head frame through the transform, dipoles),
+the MRI in three planes linked to the brain pick, evoked responses, raw data and MNE Inspect's multimodal scene. It
+opens MNA projects (`.mna`, `.mnx`) with every file they hold or name, and inspects every file MNE reads (FIFF of every
+kind as a tag tree, FreeSurfer surfaces, annotations, labels and volumes, STC, `.dip` and `.bdip`, electrodes): its
+structure, its metadata and coordinate frames, and a view. `mne_mcp` serves it and starts it on demand.
+
+| dSPM, SNR 3, 'Left Auditory' | Peak (MNE Analyze = MNE-Python) |
+|---|---|
+| `sample_audvis-meg-oct-6-meg-inv.fif` | lh vertex 70819, superior temporal, 99.9 ms, 33.1681, MRI (-42.7, -20.7, 29.9) mm |
+| `sample_audvis-meg-eeg-oct-6-meg-eeg-inv.fif` | lh vertex 66907, superior temporal, 104.9 ms, 28.9157, MRI (-40.9, -24.5, 31.6) mm |
+
+The evoked tile equals MNE-Python's `Evoked.plot()`: 203 gradiometers with the bad MEG 2443 left out, the baseline
+including t = 0 (it left that sample out, 0.24 % off), values at 99.9 ms equal to 4.7e-21 T/m.
+
+- Fixed in `mne_viz`: butterfly plots drew only as many samples as the plot had pixels, so traces ended early.
+- New: `Dipole::read_dipoles_bdip()` (xfit's binary dipoles); `ThemeAccent` and `ApplicationDescription::accent`;
+  `ApplicationDescription::icon_png` with `mne_embed_resource()` (the brand mark compiled in, averaged to 2x);
+  `ApplicationFrame::set_chrome_handler()`/`set_inspect_handler()`; `BrainSceneView::setTransformation()`.
+- Retired with them: `test_events` and the `mne_events` link of `mne_dipole_fit`; the MNE Inspect browser build.
+  Migration: [MNE Analyze 2.x and MNE Inspect](doc/website/docs/manual/mne-analyze-migration.mdx).
+
+| Ratchet | Before | Now |
+|---|---|---|
+| Qt usage `mne_inspect` | 1,159 tokens | removed |
+| Qt usage `mne_analyze` | 2.x ceilings | `qt_free` |
+| coverage floor `src/apps/mne_inspect` | 67 % | removed |
+| coverage floor `src/apps/mne_analyze` | 65 % (2.x) | 80 % (measured 89.7 % locally) |
+
 ### Test data and toolchain links (N11)
 
 - `scripts/data/link_test_data.py` links `resources/data/mne-cpp-test-data` to a local clone and marks it skip-worktree;
