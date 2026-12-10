@@ -497,12 +497,18 @@ void ApplicationFrame::ask_arguments(const RegistryCommand& command)
         request.kind = writes ? FileDialogRequest::Kind::Save : FileDialogRequest::Kind::Open;
         request.title = command.label;
         request.filters = file_filters(command);
+        // ui_hints "file_many": several files may be chosen, the first as "file", the others as "files"
+        request.many = request.kind == FileDialogRequest::Kind::Open && command.ui_hints["file_many"].to_bool(false);
         RenderSurface* host = m_root->surface();
         const bool shown = host != nullptr && host->show_file_dialog(request, [this, id = command.id](const std::vector<std::string>& paths) {
             if (!paths.empty()) {
-                post([this, id, file = paths.front()]() {
+                JSONObject params{{"file", paths.front()}};
+                if (paths.size() > 1) {
+                    params.insert("files", JSONArray::from_string_list(std::vector<std::string>(paths.begin() + 1, paths.end())));
+                }
+                post([this, id, params]() {
                     if (const RegistryCommand* chosen = m_commands.find(id)) {
-                        run_command(*chosen, JSONObject{{"file", file}});
+                        run_command(*chosen, params);
                     }
                 });
             }

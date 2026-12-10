@@ -91,6 +91,32 @@ Theme Theme::light(ThemeAccent accent)
         theme.shadow_raised = ThemeShadow{{16, 48, 24, 24}, 1.0, 4.0};
         theme.shadow_overlay = ThemeShadow{{16, 48, 24, 32}, 6.0, 18.0};
         theme.shadow_modal = ThemeShadow{{16, 48, 24, 44}, 12.0, 32.0};
+    } else if (accent == ThemeAccent::Violet) {
+        // The icon's violet (8.3:1 on white) is the accent, its lavender the brand waves and the halo. The greys
+        // lean a little towards the violet.
+        theme.name = "Anonymize Light";
+        theme.background = Color{238, 237, 244};
+        theme.surface_sunken = Color{246, 245, 250};
+        theme.border = Color{222, 220, 231};
+        theme.border_strong = Color{194, 190, 208};
+        theme.separator = Color{234, 232, 240};
+        theme.field_border = Color{199, 195, 212};
+        theme.hover = Color{40, 20, 80, 14};
+        theme.pressed = Color{40, 20, 80, 28};
+        theme.text = Color{26, 24, 42};
+        theme.muted_text = Color{90, 86, 110};
+        theme.subtle_text = Color{132, 128, 150};
+        theme.accent = Color{94, 53, 177};
+        theme.accent_hover = Color{113, 72, 196};
+        theme.accent_pressed = Color{78, 40, 156};
+        theme.accent_foreground = Color{94, 53, 177};
+        theme.accent_subtle = Color{240, 235, 250};
+        theme.ice = Color{168, 136, 230};
+        theme.selection = Color{236, 230, 251};
+        theme.focus_ring = Color{168, 136, 230};
+        theme.shadow_raised = ThemeShadow{{32, 16, 64, 24}, 1.0, 4.0};
+        theme.shadow_overlay = ThemeShadow{{32, 16, 64, 32}, 6.0, 18.0};
+        theme.shadow_modal = ThemeShadow{{32, 16, 64, 44}, 12.0, 32.0};
     }
     return theme;
 }
@@ -197,6 +223,33 @@ Theme Theme::dark(ThemeAccent accent)
         theme.ice = Color{88, 186, 71};
         theme.selection = Color{26, 60, 34};
         theme.focus_ring = Color{110, 200, 95};
+    } else if (accent == ThemeAccent::Violet) {
+        // The accent of Anonymize Light, a little lighter, on violet-tinted surfaces; the lavender is readable on them (7:1)
+        theme.name = "Anonymize Dark";
+        theme.background = Color{13, 12, 18};
+        theme.surface = Color{23, 21, 31};
+        theme.surface_sunken = Color{18, 16, 24};
+        theme.surface_raised = Color{32, 29, 42};
+        theme.chrome = Color{19, 17, 26};
+        theme.field = Color{16, 14, 22};
+        theme.field_border = Color{64, 58, 82};
+        theme.hover = Color{225, 215, 250, 16};
+        theme.pressed = Color{225, 215, 250, 30};
+        theme.border = Color{42, 38, 55};
+        theme.border_strong = Color{68, 62, 88};
+        theme.separator = Color{35, 32, 46};
+        theme.text = Color{228, 225, 238};
+        theme.muted_text = Color{162, 156, 182};
+        theme.subtle_text = Color{114, 108, 134};
+        theme.accent = Color{111, 72, 204};
+        theme.accent_hover = Color{124, 86, 214};
+        theme.accent_pressed = Color{92, 56, 176};
+        theme.accent_text = Color{248, 245, 255};
+        theme.accent_foreground = Color{184, 160, 245};
+        theme.accent_subtle = Color{44, 34, 74};
+        theme.ice = Color{168, 136, 230};
+        theme.selection = Color{50, 38, 86};
+        theme.focus_ring = Color{168, 136, 230};
     }
     return theme;
 }

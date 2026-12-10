@@ -60,7 +60,9 @@ class WorkbenchRoot;
  * @brief The window of an Application, drawn entirely by mne_viz: a WorkbenchShell with the application's tiles,
  * the palette, menus and shortcuts generated from its registry (CommandModel), and a form generated from the schema
  * of a command that needs arguments. Every action of the user runs the command of the same id through the
- * registry; results of observing commands and errors appear as toasts. Its WindowEndpoint adds ui.* to the registry; a
+ * registry; results of observing commands and errors appear as toasts. A command whose only parameter without a
+ * default is "file" opens the host's file dialog with the filters of its ui_hints "file_filters" ([{"name",
+ * "pattern"}]) and, with "file_many": true, passes further files chosen as "files". Its WindowEndpoint adds ui.* to the registry; a
  * frame without a host (the headless runner) still answers ui.inspect and ui.screenshot.
  *
  * @snippet ex_viz_application/main.cpp frame_usage
