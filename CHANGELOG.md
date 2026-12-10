@@ -3062,6 +3062,39 @@ The new figure review found the gallery of macOS differing from the one of Linux
   exactly symmetric. `ex_viz_figures` uses MNE's projected 10-20 positions and equals MNE-Python's map to 4.2e-4 of
   the range (`test_viz_topomap_python`).
 
+### Ground truth for the clustered RAP-MUSIC examples (T19.1, D54; N11)
+
+`ex_st_clustered_inverse_pwl_rap_music` and `ex_roi_clustered_inverse_pwl_rap_music` run on noise drawn from the noise
+covariance of the sample data plus sources simulated at known vertices through the example's forward solution (both
+transverse temporal gyri; left precentral and right precuneus with nothing in the other six ROI labels), in four phases
+(both, left, right, none). `expected_anatomy.json` requires a dipole of every strong pair within 10 mm of a source that is
+on (the nearest cluster centres are 4.8-7.9 mm away) and no strong pair where none is; `check_example_placement.py`
+rebuilds the same data in MNE-Python (`apply_forward` equal to 1e-7) and runs `mne.beamformer.rap_music` on the same
+grid.
+
+| Source | mne-cpp to truth (median) | MNE-Python to truth | mne-cpp vs MNE-Python (figure window) |
+|---|---|---|---|
+| left Heschl's gyrus | 4.8 mm | 4.8 mm | 0.0 mm |
+| right Heschl's gyrus | 7.9 mm | 7.9 mm | 0.0 mm |
+| left precentral | 7.9 mm | 7.9 mm | 0.0 mm |
+| right precuneus | 6.3 mm | 6.3 mm | 0.0 mm |
+
+Defects found on the way and fixed at the root:
+
+- `simulate_stc()` and `simulate_stc_from_waveforms()` put a right-hemisphere source on the left hemisphere when its
+  vertex number also exists there, and dropped a vertex missing from the source space without a word. They take one
+  vertex list per hemisphere now and refuse a vertex that is not in its hemisphere
+  (`[placement/vertex-not-in-source-space]`); `apply_forward()` splits an estimate by `row_hemispheres()`.
+- `Forward::write()` of a clustered forward solution wrote all original sources against the clustered gain columns, so
+  MNE-Python read an inconsistent file; it writes the cluster centroids with their own columns.
+
+| Before | Now |
+|---|---|
+| `simulate_stc(activeVertices, allVertices, params)` (flat lists) | `simulate_stc({lhActive, rhActive}, {lhVertno, rhVertno}, params)` |
+| `simulate_stc_from_waveforms(waveforms, activeVertices, allVertices, tmin, tstep)` (flat lists) | `simulate_stc_from_waveforms(waveforms, {lhActive, rhActive}, {lhVertno, rhVertno}, tmin, tstep)` |
+
+`placement.py` selects points by value (`with_value`) and checks the dipoles of a pair as one group (`per_name`).
+
 ### Backend-neutral inference in mne_ml (T20.1, D47, D52; N11)
 
 - `BackendDescription` per backend (formats, devices with run-time availability: CPU, CUDA, TensorRT, Core ML, Metal,
