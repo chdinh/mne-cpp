@@ -2,7 +2,7 @@
 # Copyright (c) 2026 MNE-CPP Authors
 #   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-# Builds ONNX Runtime from source: from the mirror https://github.com/mne-cpp/onnxruntime at the commit pinned in
+# Builds ONNX Runtime from source: from the mirror https://github.com/chdinh/onnxruntime at the commit pinned in
 # scripts/ci/onnxruntime_pin.json (D47, D52, T20.1), never from Microsoft's binaries. scripts/ci/onnxruntime_build.py
 # fails unless the commit, every submodule and cmake/deps.txt equal the pin, builds with the pinned options (CPU
 # everywhere, Core ML on macOS, telemetry off), lays the archives out like Microsoft's and names them

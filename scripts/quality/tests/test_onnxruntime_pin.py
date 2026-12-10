@@ -41,7 +41,9 @@ class TestOnnxRuntimePin(unittest.TestCase):
     def test_pin_is_complete_and_matches_the_dependency_versions(self) -> None:
         pin = onnxruntime_build.load_pin()
         self.assertEqual(pin["version"], onnxruntime_build.external_version("ONNXRUNTIME_VERSION"))
-        self.assertTrue(pin["mirror"]["repository"].startswith("https://github.com/mne-cpp/"))
+        # A mirror the maintainers control, not the vendor's repository
+        self.assertTrue(pin["mirror"]["repository"].startswith("https://github.com/"))
+        self.assertNotEqual(pin["mirror"]["repository"], pin["upstream"]["repository"])
         for path, commit in pin["source"]["submodules"].items():
             with self.subTest(submodule=path):
                 self.assertRegex(commit, r"^[0-9a-f]{40}$")

@@ -8,7 +8,7 @@
     "commit": "402979ac1bef89dcd55add41eaa7277c407599eb"
   },
   "mirror": {
-    "repository": "https://github.com/mne-cpp/onnxruntime",
+    "repository": "https://github.com/chdinh/onnxruntime",
     "commit": "402979ac1bef89dcd55add41eaa7277c407599eb"
   },
   "source": {
