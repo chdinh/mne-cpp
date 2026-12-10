@@ -15,6 +15,10 @@ command of the registry, and the window, the palette, the control channel and ag
 | **Window and views** (`mne_analyze_app`) | `src/apps/mne_analyze/app` | none; drawn by `mne_viz` |
 | **Executable** (`mne_analyze`) | `src/apps/mne_analyze/app/main.cpp` | the Qt host of `mne_viz_qt` when Qt is built; SDL3 and headless without it |
 
+The application icon (`app/resources/images/appIcons/icon_mne-analyze_256x256.png`) is compiled into the core with
+`mne_embed_resource()` (`analyze_icon_png()`); `ApplicationDescription::icon_png` hands it to the frame, which draws it
+as the brand mark of the top bar, resampled by area to twice the mark's side so it is sharp at 1x and 2x.
+
 ## Core
 
 | Class | Role |

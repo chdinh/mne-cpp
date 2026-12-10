@@ -19,6 +19,7 @@
 
 #include <mne/base/json.h>
 #include <mne/base/process.h>
+#include <mne/base/raster_image.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 #include <mne/engine/application_instance.h>
@@ -899,6 +900,51 @@ void test_frame(const std::filesystem::path& dir)
 
 //=============================================================================================================
 
+/** The brand mark: the application's icon from embedded PNG bytes or a file, resampled by area to twice the mark. */
+void test_brand_mark(const std::filesystem::path& dir)
+{
+    // Red left, blue right of x = 128; green above y = 100
+    RasterImage icon(256, 256);
+    for (int y = 0; y < 256; ++y) {
+        for (int x = 0; x < 256; ++x) {
+            icon.set_pixel(x, y, RGB{static_cast<std::uint8_t>(x < 128 ? 200 : 0), static_cast<std::uint8_t>(y < 100 ? 255 : 0), static_cast<std::uint8_t>(x < 128 ? 0 : 200)});
+        }
+    }
+    const std::vector<std::uint8_t> png = icon.encode_png();
+    ApplicationDescription description = CounterApplication::description("test_viz_application");
+    description.icon_png = png;
+    {
+        Application application(description, dir / "brand");
+        ApplicationFrame frame(application, ApplicationFrame::Options{});
+        const std::shared_ptr<const Image>& mark = frame.shell().brand_image();
+        const int side = static_cast<int>(2.0 * WorkbenchShell::brand_mark_size);
+        CHECK(mark && mark->width == side && mark->height == side);
+        if (mark && mark->width == side) {
+            // Pixel 29 covers source columns 123.7 to 128, pixel 30 columns 128 to 132.3: the edge stays sharp
+            CHECK(mark->pixel(29, 0).r == 200 && mark->pixel(29, 0).b == 0);
+            CHECK(mark->pixel(30, 0).r == 0 && mark->pixel(30, 0).b == 200);
+            // Row 23 covers source rows 98.13 to 102.4, 1.87 of them green: 255 * 1.8667 / 4.2667 = 111.6
+            CHECK(mark->pixel(0, 23).g == 112);
+            CHECK(mark->pixel(0, 22).g == 255 && mark->pixel(0, 24).g == 0 && mark->pixel(0, 0).a == 255);
+        }
+    }
+    // A file serves as well; without an icon the drawn mark stays
+    CHECK(icon.save_png(dir / "icon.png").has_value());
+    description.icon_png = {};
+    description.icon = dir / "icon.png";
+    {
+        Application application(description, dir / "brand_file");
+        ApplicationFrame frame(application, ApplicationFrame::Options{});
+        CHECK(frame.shell().brand_image() != nullptr);
+    }
+    description.icon.clear();
+    {
+        Application application(description, dir / "brand_none");
+        ApplicationFrame frame(application, ApplicationFrame::Options{});
+        CHECK(frame.shell().brand_image() == nullptr);
+    }
+}
+
 void test_root()
 {
     // The root of a window: the shell, and the drawn menu bar for hosts without native menus
@@ -1231,6 +1277,7 @@ int main()
     test_session(dir.path());
     test_application(dir.path());
     test_frame(dir.path());
+    test_brand_mark(dir.path());
     test_root();
     test_run_window(dir.path());
     test_control_channel(dir.path());

@@ -27,6 +27,9 @@ set(HEADERS
 
 add_library(${PROJECT_NAME} STATIC ${SOURCES} ${HEADERS})
 target_include_directories(${PROJECT_NAME} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# The application icon, compiled in: the brand mark of the window needs no resource file
+mne_embed_resource(${PROJECT_NAME} FILE ${CMAKE_CURRENT_SOURCE_DIR}/../app/resources/images/appIcons/icon_mne-analyze_256x256.png
+                   FUNCTION mne::analyze_icon_png)
 target_link_libraries(${PROJECT_NAME} PUBLIC
     mne_viz
     mne_engine

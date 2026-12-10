@@ -36,6 +36,3 @@ mne_add_application(${PROJECT_NAME}
     BUNDLE_NAME "MNE Analyze"
     BUNDLE_IDENTIFIER org.mne-cpp.mne-analyze)
 target_link_libraries(${PROJECT_NAME} PRIVATE mne_analyze_app)
-
-install(DIRECTORY ${PROJECT_RESOURCES_DIR}/mne_analyze/
-    DESTINATION resources/mne_analyze COMPONENT applications)

@@ -199,6 +199,17 @@ int main()
     frame.start();
     frame.update(now_ms());
 
+    // The brand mark is the application icon compiled into the program: its "An" and wave in the magenta of the icon
+    const std::shared_ptr<const Image>& mark = frame.shell().brand_image();
+    CHECK(mark && mark->width == static_cast<int>(2.0 * WorkbenchShell::brand_mark_size));
+    int magenta = 0;
+    for (int y = 0; mark && y < mark->height; ++y) {
+        for (int x = 0; x < mark->width; ++x) {
+            const Color c = mark->pixel(x, y);
+            magenta += c.r > 170 && c.g < 90 && c.b > 60 && c.b < 160 ? 1 : 0;
+        }
+    }
+    CHECK(magenta > 100);
     // The magenta accent of the MNE Analyze icon
     CHECK(frame.theme().name == "Analyze Light" && frame.theme().accent.r == 206 && frame.theme().accent.b == 88);
 
@@ -207,6 +218,15 @@ int main()
     CHECK(!inspected["state"]["tiles_shown"].to_bool(true) && inspected["tiles"].to_array().empty());
     CHECK(inspected["state"]["step"].to_string() == "data");
     shoot(application, frame, "mne_analyze_welcome");
+    // At a device pixel ratio of 2 the brand mark takes its 60 pixels one to one
+    {
+        const std::optional<Image> sharp = frame.screenshot({}, 800, 500, 2.0);
+        CHECK(sharp && sharp->width == 1600 && sharp->height == 1000);
+        if (const char* figures = std::getenv("MNE_CPP_FIGURE_DIR"); figures != nullptr && *figures != '\0') {
+            const std::string file = utf8_from_path(path_from_utf8(figures) / "mne_analyze_welcome_2x.png");
+            CHECK(application.run("ui.screenshot", JSONObject{{"width", 800}, {"height", 500}, {"scale", 2.0}, {"file", file}}).has_value());
+        }
+    }
     CHECK(window.chrome_command("rail.cookbook") && frame.inspect()["state"]["side_panel"].to_string() == "cookbook");
     shoot(application, frame, "mne_analyze_cookbook");
     CHECK(window.chrome_command("rail.cookbook") && frame.inspect()["state"]["side_panel"].to_string().empty());

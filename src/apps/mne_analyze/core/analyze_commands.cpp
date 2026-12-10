@@ -148,7 +148,7 @@ viz::ApplicationDescription mne::analyze_application_description()
     description.version = "3.0.0";
     description.summary = "  Source analysis of MEG and EEG along the MNE cookbook: subjects, measurements, source estimates, dipoles and the MRI,\n"
                           "  and an inspector of every file MNE reads.\n";
-    description.icon = resource_path("mne_analyze/images/mne_analyze_logo_128.png");
+    description.icon_png = analyze_icon_png();
     description.project_argument = "session.json";
     description.project_help = "open this session (app.save writes one)";
     description.accent = viz::ThemeAccent::Magenta;

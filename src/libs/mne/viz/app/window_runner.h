@@ -29,6 +29,7 @@
 //=============================================================================================================
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -76,6 +77,7 @@ struct ApplicationDescription
     std::string version{"3.0.0"};               /**< The version shown and written into instance files. */
     std::string summary{};                      /**< Lines below the synopsis, each starting with two spaces. */
     std::filesystem::path icon{};               /**< A PNG of the application's icon; empty for none. */
+    std::span<const std::uint8_t> icon_png{};   /**< The icon as PNG bytes compiled into the program (mne_embed_resource()); wins over icon. @since 3.0.0 */
     std::string project_argument{"project"};    /**< Name of the positional argument, e.g. "project.mna". */
     std::string project_help{"open this file"}; /**< What the positional argument does. */
     std::string options_synopsis{};             /**< The application's own options in the synopsis, e.g. "[--attach]". */

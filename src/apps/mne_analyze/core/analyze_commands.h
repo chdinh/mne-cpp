@@ -27,7 +27,9 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 
 //=============================================================================================================
@@ -46,6 +48,15 @@ namespace mne
  * @since 3.0.0
  */
 std::filesystem::path analyze_sample_data_dir();
+
+//=============================================================================================================
+/**
+ * @return The application icon of MNE Analyze ("An" with the magenta wave), 256 x 256 PNG compiled into the program
+ *         by mne_embed_resource() from app/resources/images/appIcons/icon_mne-analyze_256x256.png.
+ *
+ * @since 3.0.0
+ */
+std::span<const std::uint8_t> analyze_icon_png();
 
 //=============================================================================================================
 /**

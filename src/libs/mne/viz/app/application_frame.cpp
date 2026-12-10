@@ -34,6 +34,8 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <utility>
 
 //=============================================================================================================
@@ -60,6 +62,44 @@ Theme form_theme(const Theme& theme)
     panel.background = theme.surface;
     panel.padding = 12.0;
     return panel;
+}
+
+/**
+ * @return @p icon resampled to @p side x @p side pixels by area: each pixel is the mean of the part of the icon it
+ *         covers, so the mark stays sharp where a bilinear lookup would skip pixels of a large icon.
+ */
+Image brand_image_of(const RasterImage& icon, int side)
+{
+    Image image = Image::transparent(side, side);
+    const double sx = static_cast<double>(icon.width()) / side;
+    const double sy = static_cast<double>(icon.height()) / side;
+    for (int y = 0; y < side; ++y) {
+        for (int x = 0; x < side; ++x) {
+            double r = 0.0;
+            double g = 0.0;
+            double b = 0.0;
+            double area = 0.0;
+            const double x0 = x * sx;
+            const double x1 = (x + 1) * sx;
+            const double y0 = y * sy;
+            const double y1 = (y + 1) * sy;
+            for (int v = static_cast<int>(y0); v < std::min(icon.height(), static_cast<int>(std::ceil(y1))); ++v) {
+                const double wy = std::min(y1, v + 1.0) - std::max(y0, static_cast<double>(v));
+                for (int u = static_cast<int>(x0); u < std::min(icon.width(), static_cast<int>(std::ceil(x1))); ++u) {
+                    const double w = wy * (std::min(x1, u + 1.0) - std::max(x0, static_cast<double>(u)));
+                    const RGB c = icon.pixel(u, v);
+                    r += w * c.r;
+                    g += w * c.g;
+                    b += w * c.b;
+                    area += w;
+                }
+            }
+            if (area > 0.0) {
+                image.set_pixel(x, y, Color{static_cast<std::uint8_t>(std::lround(r / area)), static_cast<std::uint8_t>(std::lround(g / area)), static_cast<std::uint8_t>(std::lround(b / area)), 255});
+            }
+        }
+    }
+    return image;
 }
 
 /** @return Whether a command's only parameter without a default is a file. */
@@ -122,16 +162,11 @@ ApplicationFrame::ApplicationFrame(Application& application, Options options)
     const ApplicationDescription& description = m_application.description();
     m_shell.set_identity(description.title, "", "");
     m_shell.set_record_shown(false);
-    if (!description.icon.empty()) {
-        if (auto logo = RasterImage::load_png(description.icon)) {
-            auto image = std::make_shared<Image>(Image::transparent(logo->width(), logo->height()));
-            for (int y = 0; y < logo->height(); ++y) {
-                for (int x = 0; x < logo->width(); ++x) {
-                    const RGB c = logo->pixel(x, y);
-                    image->set_pixel(x, y, Color{c.r, c.g, c.b, 255});
-                }
-            }
-            m_shell.set_brand_image(image);
+    // The icon compiled into the program, else the one of the resources, at twice the side of the mark
+    if (!description.icon_png.empty() || !description.icon.empty()) {
+        const Expected<RasterImage> logo = !description.icon_png.empty() ? RasterImage::decode_png(description.icon_png) : RasterImage::load_png(description.icon);
+        if (logo) {
+            m_shell.set_brand_image(std::make_shared<Image>(brand_image_of(*logo, static_cast<int>(2.0 * WorkbenchShell::brand_mark_size))));
         }
     }
     WorkbenchShell::Callbacks shell;

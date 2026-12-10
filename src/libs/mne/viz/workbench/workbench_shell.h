@@ -483,15 +483,25 @@ public:
      */
     void set_identity(std::string application, std::string subject, std::string protocol);
 
+    /** Side of the brand mark at the left of the top bar, in logical pixels. @since 3.0.0 */
+    static constexpr double brand_mark_size = 30.0;
+
     //=========================================================================================================
     /**
      * Sets the application's logo in the top bar, e.g. its icon, instead of the drawn wave mark.
      *
-     * @param[in] image     A square image, drawn with rounded corners; nullptr restores the wave mark.
+     * @param[in] image     A square image, drawn with rounded corners at brand_mark_size; one of twice that side in
+     *                      pixels is sharp at device pixel ratios 1 and 2. nullptr restores the wave mark.
      *
      * @since 3.0.0
      */
     void set_brand_image(std::shared_ptr<const Image> image);
+
+    /** @return The application's logo in the top bar; nullptr for the drawn wave mark. @since 3.0.0 */
+    [[nodiscard]] const std::shared_ptr<const Image>& brand_image() const
+    {
+        return m_brandImage;
+    }
 
     //=========================================================================================================
     /**
