@@ -2057,6 +2057,26 @@ private slots:
         QVERIFY(result.data.rows() > 0);
         QCOMPARE(result.data.cols(), 1);
         QVERIFY(result.data.isConstant(2.5));
+
+        // One row per in-use vertex of the source space, in its order
+        auto spaces = mne::SourceSpaces::read(sourceFile.toStdString());
+        QVERIFY(spaces.has_value());
+        QVERIFY(result.vertices == spaces->all_vertices());
+    }
+
+    void testMakeUniformStcRejectsBadInput()
+    {
+        if (!toolExists("mne_make_uniform_stc"))
+            QSKIP("mne_make_uniform_stc not found");
+        const QString sourceFile =
+            m_sResourcePath + "subjects/sample/bem/sample-oct-6-src.fif";
+        if (!QFile::exists(sourceFile))
+            QSKIP("Source-space data not available");
+
+        QCOMPARE(runToolExitCode("mne_make_uniform_stc", {"--src", sourceFile, "--out", m_tempDir.filePath("no-val.stc"), "--val", "abc"}), 1);
+        QCOMPARE(runToolExitCode("mne_make_uniform_stc", {"--src", sourceFile}), 1);
+        QCOMPARE(runToolExitCode("mne_make_uniform_stc", {"--src", m_tempDir.filePath("missing-src.fif"), "--out", m_tempDir.filePath("missing.stc")}), 1);
+        QCOMPARE(runToolExitCode("mne_make_uniform_stc", {"--src", sourceFile, "--out", m_tempDir.filePath("no-such-dir/uniform.stc")}), 1);
     }
 
     void testProcessStc()
