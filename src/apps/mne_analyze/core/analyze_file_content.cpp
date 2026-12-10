@@ -374,15 +374,18 @@ Expected<std::map<std::string, float>> read_contact_values(const std::filesystem
             continue;
         }
         const StringList parts = split(line, line.find('\t') != std::string_view::npos ? '\t' : ',');
-        const std::optional<double> value = parts.size() >= 2 ? to_double(parts[1]) : std::nullopt;
+        double value = std::numeric_limits<double>::quiet_NaN();
+        if (parts.size() >= 2) {
+            value = to_double(parts[1]).value_or(value);
+        }
         const std::string name = parts.empty() ? std::string() : std::string(trimmed(parts[0]));
-        if (name.empty() || !value || !std::isfinite(*value)) {
+        if (name.empty() || !std::isfinite(value)) {
             if (values.empty() && parts.size() >= 2) {
                 continue; // a header
             }
             return fail(ErrorCode::Format, "line {} is not 'name, value': {}", lineNumber, line);
         }
-        values[name] = static_cast<float>(*value);
+        values[name] = static_cast<float>(value);
     }
     if (values.empty()) {
         return fail(ErrorCode::Format, "no values in {}", utf8_from_path(path));

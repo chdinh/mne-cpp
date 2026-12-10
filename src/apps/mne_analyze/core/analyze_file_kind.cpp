@@ -158,7 +158,7 @@ bool has_suffix(const std::string& name, std::initializer_list<std::string_view>
 
 std::string_view mne::analyze_file_kind_name(AnalyzeFileKind kind) noexcept
 {
-    const auto* found = std::ranges::find(kKinds, kind, &KindNames::kind);
+    const auto found = std::ranges::find(kKinds, kind, &KindNames::kind);
     return found != kKinds.end() ? found->name : "unknown";
 }
 
@@ -166,7 +166,7 @@ std::string_view mne::analyze_file_kind_name(AnalyzeFileKind kind) noexcept
 
 std::string_view mne::analyze_file_kind_label(AnalyzeFileKind kind) noexcept
 {
-    const auto* found = std::ranges::find(kKinds, kind, &KindNames::kind);
+    const auto found = std::ranges::find(kKinds, kind, &KindNames::kind);
     return found != kKinds.end() ? found->label : "Other file";
 }
 
@@ -174,7 +174,7 @@ std::string_view mne::analyze_file_kind_label(AnalyzeFileKind kind) noexcept
 
 std::optional<AnalyzeFileKind> mne::analyze_file_kind_from_name(std::string_view name) noexcept
 {
-    const auto* found = std::ranges::find(kKinds, name, &KindNames::name);
+    const auto found = std::ranges::find(kKinds, name, &KindNames::name);
     if (found == kKinds.end()) {
         return std::nullopt;
     }
