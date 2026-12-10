@@ -47,6 +47,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -232,6 +233,22 @@ int main()
     CHECK(inspected["state"]["tiles_shown"].to_bool());
     CHECK(inspected["tiles"].to_array().size() == 3);
     CHECK(inspected["state"]["inspector"].to_array().size() == 3);
+    // On a laptop screen the form of the options reaches below the inspector; its top is drawn in the first frame,
+    // before any scroll (it was left out until a scroll made the whole section fit)
+    for (const double ratio : {1.0, 2.0}) {
+        const std::optional<viz::Image> laptop = frame.screenshot({}, 1280, 720, ratio);
+        CHECK(laptop.has_value());
+        if (laptop) {
+            std::set<std::uint32_t> colors;
+            for (int y = static_cast<int>(480.0 * ratio); y < static_cast<int>(680.0 * ratio); ++y) {
+                for (int x = static_cast<int>(990.0 * ratio); x < static_cast<int>(1270.0 * ratio); ++x) {
+                    const viz::Color c = laptop->pixel(x, y);
+                    colors.insert((static_cast<std::uint32_t>(c.r) << 16) | (static_cast<std::uint32_t>(c.g) << 8) | c.b);
+                }
+            }
+            CHECK(colors.size() > 20);
+        }
+    }
     // A click on the first file shows it
     CHECK(window.chrome_command("step.review"));
     screenshot(frame, dir.path(), "mne_anonymize_sample");

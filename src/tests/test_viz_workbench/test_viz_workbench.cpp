@@ -1365,6 +1365,48 @@ void test_shell_damage()
 
 //=============================================================================================================
 
+void test_inspector_tall_section()
+{
+    // A section taller than the space the inspector has left shows its top in the first frame, clipped to the
+    // inspector; it used to be left out until a scroll made it fit
+    const FontTextMetrics metrics(FontLibrary::shared());
+    SolidView view(Color{250, 250, 250});
+    const Color magenta{200, 30, 120, 255};
+    SolidView tall(magenta);
+    TileWorkspace workspace;
+    WorkbenchShell shell(workspace);
+    shell.set_text_metrics(&metrics);
+    build_shell(shell, workspace, view);
+    InspectorSection section;
+    section.id = "tall";
+    section.title = "Tall";
+    section.client = &tall;
+    section.client_height = 2000.0;
+    shell.set_inspector("Inspector", {section}, true);
+    shell.set_view_size(900.0, 560.0);
+    for (const double ratio : {1.0, 2.0}) {
+        SoftwareRenderer renderer;
+        renderer.set_fonts(FontLibrary::shared());
+        const Image image = renderer.render(shell.frame(target_of(900, 560, ratio)), shell.resources());
+        int inside = 0;
+        int lowest = -1;
+        for (int y = 0; y < image.height; ++y) {
+            for (int x = 0; x < image.width; ++x) {
+                if (image.pixel(x, y) == magenta) {
+                    ++inside;
+                    lowest = std::max(lowest, y);
+                    CHECK(x >= static_cast<int>((900.0 - 330.0) * ratio));
+                }
+            }
+        }
+        CHECK(inside > static_cast<int>(200.0 * 200.0 * ratio * ratio));
+        // Not over the status bar below the inspector
+        CHECK(lowest >= 0 && lowest < image.height - static_cast<int>(20.0 * ratio));
+    }
+}
+
+//=============================================================================================================
+
 void test_goldens()
 {
     const FontTextMetrics metrics(FontLibrary::shared());
@@ -1601,6 +1643,7 @@ int main()
     test_shell_text_input();
     test_event_strip_ticks();
     test_narrow_headers();
+    test_inspector_tall_section();
     test_goldens();
     if (g_failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);

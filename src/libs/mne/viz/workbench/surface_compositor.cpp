@@ -305,9 +305,18 @@ GpuHandle SurfaceCompositor::copy_of(const RenderSurfaceClient& client, const GP
 
 void SurfaceCompositor::add_client(RenderSurfaceClient& client, const Rect& rect)
 {
+    add_client(client, rect, rect);
+}
+
+//=============================================================================================================
+
+void SurfaceCompositor::add_client(RenderSurfaceClient& client, const Rect& rect, const Rect& clip)
+{
     const double ratio = m_target.device_pixel_ratio;
     const GPURect area = pixel_rect(rect, ratio);
-    if (area.width <= 0 || area.height <= 0) {
+    // The pixels of the child that are shown
+    const GPURect shown = rect_intersection(area, pixel_rect(clip, ratio));
+    if (area.width <= 0 || area.height <= 0 || shown.width <= 0 || shown.height <= 0) {
         return;
     }
     if (auto* embedded = dynamic_cast<EmbeddedSurface*>(client.surface())) {
@@ -319,18 +328,18 @@ void SurfaceCompositor::add_client(RenderSurfaceClient& client, const Rect& rect
     const GPUFrame frame = client.frame(target);
     const GPUResources& source = client.resources();
 
-    Item item{"C" + std::to_string(std::hash<const RenderSurfaceClient*>{}(&client)), area, {}};
+    Item item{"C" + std::to_string(std::hash<const RenderSurfaceClient*>{}(&client)), shown, {}};
     if (frame.damage) {
         m_signatures.erase(&client);
         for (const GPURect& damaged : *frame.damage) {
-            item.changed.push_back(rect_intersection(GPURect{damaged.x + area.x, damaged.y + area.y, damaged.width, damaged.height}, area));
+            item.changed.push_back(rect_intersection(GPURect{damaged.x + area.x, damaged.y + area.y, damaged.width, damaged.height}, shown));
         }
     } else {
         // A child that does not know its damage changed where its frame differs from its last one
         std::vector<std::uint64_t> now = signature(frame, source, area);
         std::vector<std::uint64_t>& last = m_signatures[&client];
         if (now != last) {
-            item.changed.push_back(area);
+            item.changed.push_back(shown);
             last = std::move(now);
         }
     }
@@ -349,7 +358,7 @@ void SurfaceCompositor::add_client(RenderSurfaceClient& client, const Rect& rect
             m_frame.passes.push_back(std::move(next));
         }
         if (pass.clear_color) {
-            fill_quad(area, Color{pass.clear_color->r, pass.clear_color->g, pass.clear_color->b, 255});
+            fill_quad(shown, Color{pass.clear_color->r, pass.clear_color->g, pass.clear_color->b, 255});
         }
         for (const GPUDraw& draw : pass.draws) {
             GPUDraw mapped = draw;
@@ -363,9 +372,9 @@ void SurfaceCompositor::add_client(RenderSurfaceClient& client, const Rect& rect
             }
             const GPURect viewport = draw.viewport.value_or(GPURect{0, 0, area.width, area.height});
             mapped.viewport = GPURect{viewport.x + area.x, viewport.y + area.y, viewport.width, viewport.height};
-            GPURect scissor = area;
+            GPURect scissor = shown;
             if (draw.scissor) {
-                scissor = rect_intersection(area, GPURect{draw.scissor->x + area.x, draw.scissor->y + area.y, draw.scissor->width, draw.scissor->height});
+                scissor = rect_intersection(shown, GPURect{draw.scissor->x + area.x, draw.scissor->y + area.y, draw.scissor->width, draw.scissor->height});
             }
             mapped.scissor = rect_intersection(scissor, GPURect{0, 0, m_target.pixel_width, m_target.pixel_height});
             if (mapped.scissor->width > 0 && mapped.scissor->height > 0 && mapped.pipeline != 0) {

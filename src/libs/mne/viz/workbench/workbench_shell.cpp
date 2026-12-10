@@ -1349,10 +1349,12 @@ GPUFrame WorkbenchShell::frame(const GPUFrameTarget& target)
             continue;
         }
         if (starts_with(key, "section:")) {
+            // Clipped to the inspector below its header: a section taller than what is left of it shows its top
             const Rect visible = a.inspector.adjusted(1.0, kPanelHeader, 0.0, 0.0);
-            if (m_inspectorOpen < 1.0 || c.rect.y < visible.y || c.rect.bottom() > visible.bottom()) {
-                continue;
+            if (m_inspectorOpen >= 1.0 && c.rect.bottom() > visible.y && c.rect.y < visible.bottom()) {
+                m_compositor.add_client(*c.client, c.rect, visible);
             }
+            continue;
         }
         m_compositor.add_client(*c.client, c.rect);
     }

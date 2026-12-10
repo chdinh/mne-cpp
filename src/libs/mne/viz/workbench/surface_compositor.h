@@ -253,6 +253,19 @@ public:
 
     //=========================================================================================================
     /**
+     * Embeds the next frame of a child client of which only a part is shown, e.g. a child scrolled partly out of
+     * a panel: the child draws at its full size and the compositor keeps what lies inside @p clip.
+     *
+     * @param[in] client    The child; call forget() before it is destroyed.
+     * @param[in] rect      Its rectangle in logical units; the child was resized to it.
+     * @param[in] clip      The part of the target the child may draw into, in logical units.
+     *
+     * @since 3.0.0
+     */
+    void add_client(RenderSurfaceClient& client, const Rect& rect, const Rect& clip);
+
+    //=========================================================================================================
+    /**
      * @return The frame composed since begin().
      *
      * @since 3.0.0
