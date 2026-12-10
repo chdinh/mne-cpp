@@ -35,7 +35,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = REPO_ROOT / "scripts" / "packaging" / "installer"
 ICONS = REPO_ROOT / "doc" / "website" / "static" / "img"
 
-GUI_APPS = {"mne_scan", "mne_analyze", "mne_browse", "mne_inspect", "mne_align", "mne_anonymize_gui"}
+GUI_APPS = {"mne_scan", "mne_analyze", "mne_browse", "mne_align", "mne_anonymize_gui"}
 APP_PLUGINS = {"mne_analyze_plugins"}
 # Developer utilities that are built and deployed but are of no use to installer users
 EXCLUDED = {"mne_screenshot_regression"}
@@ -43,7 +43,6 @@ LINUX_ICONS = {
     "mne_scan": "icon_mne_scan_256x256.png",
     "mne_analyze": "icon_mne-analyze_256x256.png",
     "mne_browse": "icon_mne-browse_256x256.png",
-    "mne_inspect": "icon_mne_inspect_256x256.png",
 }
 ARCHIVES = {
     "linux": "{prefix}-linux-dynamic-x86_64.tar.gz",

@@ -528,26 +528,6 @@
           "other": 1
         }
       },
-      "mne_inspect": {
-        "tokens": 1159,
-        "non_ui_tokens": 0,
-        "non_ui_files": 0,
-        "modules": [
-          "Core",
-          "Gui",
-          "Widgets"
-        ],
-        "by_category": {
-          "containers": 9,
-          "files": 77,
-          "global": 46,
-          "gui": 45,
-          "objects_signals": 43,
-          "other": 571,
-          "strings": 363,
-          "time": 5
-        }
-      },
       "mne_scan": {
         "qt_free": true
       }
@@ -588,19 +568,6 @@
       "src/apps/mne_dipole_fit": [
         "Core",
         "Widgets"
-      ],
-      "src/apps/mne_inspect": [
-        "Core",
-        "Gui",
-        "Widgets"
-      ],
-      "src/apps/mne_inspect/app/plugins/electrodes": [
-        "Core",
-        "Gui"
-      ],
-      "src/apps/mne_inspect/app/plugins/mri_slices": [
-        "Core",
-        "Gui"
       ],
       "src/libs/mne/viz/backends/qt": [
         "Core",

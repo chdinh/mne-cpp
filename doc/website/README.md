@@ -76,18 +76,16 @@ window can actually take. A failed shot exits non-zero and leaves no PNG
 behind. Every run prints the capture environment, so two differing images
 can be traced to their environment.
 
-`mne_inspect_app` builds the mne_inspect main window. Its `setup` schema:
+`mne_analyze_window` draws the MNE Analyze window offscreen through the software renderer of `mne_viz`, after
+the commands of its `setup`:
 
-| Key                     | Type / values                                | Effect |
-|-------------------------|----------------------------------------------|--------|
-| `load_demo_electrodes`  | bool                                         | Loads the synthetic depth-strip montage via `inspect_demo_fixtures::demoOneDepthStrip()`. |
-| `load_demo_mri`         | bool                                         | Loads the synthetic Gaussian-blob volume via `inspect_demo_fixtures::demoMriSlab()`. |
-| `focus_dock`            | `"pick"` \| `"layers"` \| `"overlay"`        | Raises the requested dock before the grab. |
-| `simulate_pick`         | `{ kind: "contact"\|"voxel"\|"vertex", target: [...] }` | Injects a synthetic pick event into the scene so the pick dock shows a populated readout. |
-| `fixtures`              | array of named fixture ids                   | Reserved for future named fixtures registered via `AppFixtureLoaders`. |
+| Key       | Type / values                                   | Effect |
+|-----------|-------------------------------------------------|--------|
+| `dark`    | bool                                            | Analyze Dark instead of Analyze Light. |
+| `tile`    | tile id (`brain`, `inspect`, `mri`, `evoked`, `files`, `raw`) | Draws that tile alone; the whole window without it. |
+| `actions` | array of `{"run": "<command>", "params": {...}}`, `{"chrome": "<command>"}`, `{"wait_s": s}`, `{"wait_for": "estimate"}` | Registry commands (a `file` in `{tmp}/` goes to a temporary folder, another relative one is resolved against the repository), commands of the window's chrome such as `rail.cookbook` or `step.anatomy`, waits. |
 
-The four `inspect-multimodal/{overview,load-mri,load-electrodes,pick-dock}`
-entries in `screenshots/manifest.json` are the current real grabs.
+The `mne-analyze/*` entries in `screenshots/manifest.json` use it.
 
 `mne_align_app` drives the seven-step coregistration wizard. Its `setup` schema:
 
@@ -98,16 +96,15 @@ entries in `screenshots/manifest.json` are the current real grabs.
 | `load_demo_cap`           | `"10-20"` \| null                                          | Hints which synthetic EEG montage to associate with the EEG-cap page. |
 | `load_demo_digitisation`  | `"demo"` \| null                                           | Pushes the full demo digitisation session (3 fiducials + 8-electrode cap + 40 HSP points) into the shared `DigitizedPointSet` store before the grab. |
 | `simulate_capture`        | `{ kind: "fiducial"\|"eeg"\|"hsp", count: N }`             | Appends only the requested subset to the point store — used to show partial progress on each capture page. |
-| `fixtures`                | array of named fixture ids                                 | Same `AppFixtureLoaders` escape hatch as `mne_inspect_app`. |
+| `fixtures`                | array of named fixture ids                                 | Named fixtures registered via `AppFixtureLoaders`. |
 
 The eight `mne-align/{overview,step1-setup,step2-fiducials,step3-eeg-cap,step4-head-shape,step5-verify,step6-save,step7-done}`
 entries in `screenshots/manifest.json` are the corresponding real grabs.
 
-MNE Scan renders its own screenshots through its control channel (`ui.screenshot`, T15.6), not through
-`mne_doc_shots`.
+`mne_scan_window` draws the MNE Scan window on an acquisition service it starts (see
+`doc/tools/doc_shots/shot_mne_scan_window.h`).
 
-Each app exposes its window through a static `*_app_core` library
-(`mne_inspect_app_core`, `mne_align_app_core`).
+MNE Align exposes its window through the static library `mne_align_app_core`, MNE Analyze through `mne_analyze_app`.
 
 ## Documentation gate (local and CI)
 

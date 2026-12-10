@@ -13,7 +13,6 @@ var profiles = {
     developer: ["org.mnecpp.apps", "org.mnecpp.tools", "org.mnecpp.sdk", "org.mnecpp.pathconfig"]
 };
 var launchers = {
-    launchInspect: "mne_inspect",
     launchScan: "mne_scan",
     launchBrowse: "mne_browse",
     launchAnalyze: "mne_analyze"

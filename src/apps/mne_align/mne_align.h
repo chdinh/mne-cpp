@@ -8,7 +8,7 @@
  * @since    2.3.0
  * @date     May, 2026
  * @brief    Top-level window for the MNE Align app — a stripped-down
- *           variant of `mne_inspect` focused on Polhemus Fastrak
+ *           variant of the former `mne_inspect` focused on Polhemus Fastrak
  *           digitisation against a head BEM and an EEG cap.
  */
 

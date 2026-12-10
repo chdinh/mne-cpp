@@ -8,10 +8,10 @@
  * @since    2.4.0
  * @date     October 2026
  * @brief    3D scene data of the brain view: sensor-to-surface interpolation, electrodes, MRI slices, video overlay and layers,
- *           and MNE Inspect's multimodal scene in a window of either backend.
+ *           and the multimodal scene of MNE Analyze in a window of either backend.
  *
  * Runs without a GPU: it exercises the CPU side that feeds the renderer. With --show qt or --show sdl it opens the
- * multimodal scene of MNE Inspect - the orthogonal slices of an MRI volume, intracranial electrodes, a video overlay
+ * multimodal scene of MNE Analyze - the orthogonal slices of an MRI volume, intracranial electrodes, a video overlay
  * and picking - in the toolkit-free brain scene view (BrainSceneView), hosted by a Qt RenderSurfaceView or an SDL
  * window; --frames N closes it after N frames, --png PATH writes a snapshot of it.
  * Geodesic distances on a 4 x 4 grid equal scipy.sparse.csgraph.dijkstra
@@ -296,7 +296,7 @@ Image videoFrame(int width, int height)
 
 //=============================================================================================================
 /**
- * Shows MNE Inspect's multimodal scene in a window of one backend.
+ * Shows the multimodal scene of MNE Analyze in a window of one backend.
  *
  * @param[in] backend   "qt" or "sdl".
  * @param[in] frames    Frames to draw before closing; -1 to run until the window closes.
@@ -307,7 +307,7 @@ Image videoFrame(int width, int height)
 int showMultimodalScene(const std::string& backend, int frames, const std::filesystem::path& png)
 {
     //! [brain_scene_view_window_usage]
-    // The scene of MNE Inspect: the slices of an MRI volume, intracranial electrodes and a video overlay
+    // The multimodal scene of MNE Analyze: the slices of an MRI volume, intracranial electrodes and a video overlay
     const std::unique_ptr<MRIVolume> volume = phantomVolume();
     const std::vector<MRISliceObject> slices = MRISliceObject::orthogonal(*volume, Vector3f::Zero());
     ElectrodeObject electrodes;
@@ -451,7 +451,7 @@ int main(int argc, char* argv[])
                  "BrainSceneView draws the video overlay of the first frame and ignores the empty one");
 
     //! [multimodal_scene_usage]
-    SceneState scene; // the layers, time cursor and picks MNE Inspect's docks share
+    SceneState scene; // the layers, time cursor and picks the views share
     scene.registerBoundsFn(SceneLayerKind::Electrode, [](const SceneLayer& layer, Vector3f& bbMin, Vector3f& bbMax) {
         const auto* object = static_cast<const ElectrodeObject*>(layer.payload.get());
         const Eigen::MatrixX3f positions = object->implantation().positions();

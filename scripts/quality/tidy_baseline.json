@@ -136,12 +136,6 @@
     "src/apps/mne_browse/main.cpp": {
       "performance-unnecessary-copy-initialization": 1
     },
-    "src/apps/mne_inspect/app/mainwindow.cpp": {
-      "performance-unnecessary-copy-initialization": 2
-    },
-    "src/apps/mne_inspect/app/plugins/mri_slices/mri_slices.cpp": {
-      "bugprone-incorrect-roundings": 1
-    },
     "src/examples/ex_clustered_inverse_mne_raw/main.cpp": {
       "modernize-use-nullptr": 1
     },
@@ -629,10 +623,6 @@
     },
     "src/tests/test_mne_hemisphere_epoch/test_mne_hemisphere_epoch.cpp": {
       "performance-unnecessary-copy-initialization": 3
-    },
-    "src/tests/test_mne_inspect_multimodal/test_mne_inspect_multimodal.cpp": {
-      "clang-analyzer-core.NullDereference": 1,
-      "performance-unnecessary-copy-initialization": 1
     },
     "src/tests/test_mne_io_coverage/test_mne_io_coverage.cpp": {
       "performance-unnecessary-copy-initialization": 1

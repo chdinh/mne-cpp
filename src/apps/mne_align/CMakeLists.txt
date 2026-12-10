@@ -33,7 +33,7 @@ set(MNE_LIBS_REQUIRED
 # mne_align_app_core: the wizard + 3-D view + main window as a STATIC
 # library so the executable, the mne_doc_shots screenshot tool, and any
 # future test frame can all link against the live widget tree without
-# rebuilding the sources multiple times. Mirrors the mne_inspect_app_core
+# rebuilding the sources multiple times. Mirrors the former mne_inspect_app_core
 # pattern.
 #---------------------------------------------------------------------------
 set(MNE_ALIGN_CORE_SOURCES

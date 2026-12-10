@@ -128,6 +128,7 @@ private slots:
     void producesDeclaredSizeDeterministically();
     void failsWithDiagnostics();
     void drivesTheScanWindow();
+    void drivesTheAnalyzeWindow();
 };
 
 void TestDocShots::waitsForTimerDrivenRepaints()
@@ -221,14 +222,10 @@ void TestDocShots::producesDeclaredSizeDeterministically()
         {"id": "mockup", "kind": "widget_mockup", "size": [800, 600],
          "setup": {"toolbar": ["Open", "Run"], "canvas_title": "Scene", "status": "Ready"}},
         {"id": "align/fiducials", "kind": "mne_align_app", "size": [1100, 700],
-         "setup": {"wizard_step": 1, "simulate_capture": {"kind": "fiducial", "count": 2}}},
-        {"id": "inspect/pick", "kind": "mne_inspect_app", "size": [1440, 900],
-         "setup": {"load_demo_electrodes": true, "focus_dock": "pick",
-                   "simulate_pick": {"kind": "contact", "target": ["LA", "LA2"]}}}
+         "setup": {"wizard_step": 1, "simulate_capture": {"kind": "fiducial", "count": 2}}}
     ])"));
     const QList<QPair<QString, QSize>> shots{{QStringLiteral("mockup"), QSize(800, 600)},
-                                             {QStringLiteral("align/fiducials"), QSize(1100, 700)},
-                                             {QStringLiteral("inspect/pick"), QSize(1440, 900)}};
+                                             {QStringLiteral("align/fiducials"), QSize(1100, 700)}};
 
     // Concurrent runs must not read each other's saved pipelines, so nothing may persist.
     QStandardPaths::setTestModeEnabled(true);
@@ -309,6 +306,33 @@ void TestDocShots::drivesTheScanWindow()
     // Recording Dark: the corner is the dark background
     QVERIFY(image.pixelColor(2, 2).lightness() < 80);
     QVERIFY(!QFileInfo::exists(out + QStringLiteral("/scan/unknown.png")));
+}
+
+void TestDocShots::drivesTheAnalyzeWindow()
+{
+    // The welcome screen with the cookbook in Analyze Dark, and shots whose action or command fails
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString manifest = tmp.filePath(QStringLiteral("manifest.json"));
+    QVERIFY(writeManifest(manifest, R"([
+        {"id": "analyze/cookbook", "kind": "mne_analyze_window", "size": [1280, 800], "setup": {"dark": true, "actions": [{"chrome": "rail.cookbook"}]}},
+        {"id": "analyze/unknown", "kind": "mne_analyze_window", "size": [1280, 800], "setup": {"actions": [{"jump": "results"}]}},
+        {"id": "analyze/step", "kind": "mne_analyze_window", "size": [1280, 800], "setup": {"actions": [{"run": "analyze.step", "params": {"step": "nowhere"}}]}}
+    ])"));
+    const QString out = tmp.filePath(QStringLiteral("out"));
+    const ToolRun run = runTool(manifest, out);
+    if ((run.out + run.err).contains(QStringLiteral("Unknown shot kind: mne_analyze_window"))) {
+        QSKIP("mne_doc_shots is built without MNE Analyze");
+    }
+    QCOMPARE(run.exitCode, 1);
+    QVERIFY2((run.out + run.err).contains(QStringLiteral("FAIL    analyze/unknown: unknown action {\"jump\":\"results\"}")), qPrintable(run.out + run.err));
+    QVERIFY2((run.out + run.err).contains(QStringLiteral("FAIL    analyze/step: analyze.step failed")), qPrintable(run.out + run.err));
+    const QImage image(out + QStringLiteral("/analyze/cookbook.png"));
+    QCOMPARE(image.size(), QSize(1280, 800));
+    QVERIFY(!image.hasAlphaChannel());
+    // Analyze Dark: the corner is the dark background
+    QVERIFY(image.pixelColor(2, 2).lightness() < 80);
+    QVERIFY(!QFileInfo::exists(out + QStringLiteral("/analyze/unknown.png")));
 }
 
 int main(int argc, char* argv[])

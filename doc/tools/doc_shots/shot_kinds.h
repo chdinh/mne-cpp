@@ -24,12 +24,6 @@ namespace DOCSHOTS
  *  and docks driven entirely from the manifest's "setup" block. */
 bool renderWidgetMockup(const ShotSpec& spec, const QString& outPath, QString& err);
 
-/** Render a 3D scene-only shot. Currently produces a labelled placeholder
- *  image via QPainter; sets @p skipped = true if a real Metal/QRhi readback
- *  is requested but no GPU device is available. */
-bool renderSceneOnly(const ShotSpec& spec, const QString& outPath,
-                     bool& skipped, QString& err);
-
 }  // namespace DOCSHOTS
 
 #endif  // DOCSHOTS_SHOT_KINDS_H

@@ -20,16 +20,6 @@
     </widget>
    </item>
    <item>
-    <widget class="QCheckBox" name="launchInspect">
-     <property name="text">
-      <string>Open MNE Inspect, the 3-D viewer for brain surfaces and source estimates</string>
-     </property>
-     <property name="checked">
-      <bool>true</bool>
-     </property>
-    </widget>
-   </item>
-   <item>
     <widget class="QCheckBox" name="launchScan">
      <property name="text">
       <string>Open MNE Scan for real-time acquisition and processing</string>
@@ -46,7 +36,10 @@
    <item>
     <widget class="QCheckBox" name="launchAnalyze">
      <property name="text">
-      <string>Open MNE Analyze for offline analysis</string>
+      <string>Open MNE Analyze for source analysis and to inspect any MNE file</string>
+     </property>
+     <property name="checked">
+      <bool>true</bool>
      </property>
     </widget>
    </item>

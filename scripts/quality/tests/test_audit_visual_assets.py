@@ -81,7 +81,7 @@ class RepositoryTests(unittest.TestCase):
         report = audit.build_report()
         referenced = set(audit.consumers(audit.DOCS_DIR))
         self.assertTrue(referenced <= {record["id"] for record in report["images"]})
-        self.assertIn("mne_inspect_app", report["summary"]["implemented_kinds"])
+        self.assertIn("mne_analyze_window", report["summary"]["implemented_kinds"])
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@
  * Validates that multiple beginPass()/endPass() cycles with
  * PreserveColorContents each support one drawIndexed() on the
  * QRhi GLES2/WebGL backend — the prerequisite for per-category
- * rendering in mne_inspect on WASM.
+ * rendering of the brain scene on WASM.
  *
  * Uses two render targets sharing the same color texture:
  *   - m_rtClear:    no PreserveColorContents (clears, for pass 1)

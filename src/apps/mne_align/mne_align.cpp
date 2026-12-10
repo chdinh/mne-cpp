@@ -456,7 +456,7 @@ void MneAlign::onAbout()
     QMessageBox::about(this, windowTitle(),
                        QStringLiteral(
                            "<h3>MNE Align</h3>"
-                           "<p>Stripped-down <b>mne_inspect</b> variant for Polhemus Fastrak "
+                           "<p>Stripped-down variant of the former <b>mne_inspect</b> for Polhemus Fastrak "
                            "digitisation against a head BEM and an EEG cap.</p>"
                            "<p>v" MNE_CPP_VERSION "</p>"));
 }

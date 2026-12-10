@@ -59,7 +59,7 @@ namespace mne::viz
  * quad it is drawn on, its intensity window and opacity, and where a world point lies in the volume's voxels.
  *
  * A view draws it with the slice shader (BrainSliceLayer of BrainFrameComposer); orthogonal() cuts the three slices
- * through a point of a volume, as MNE Inspect shows them.
+ * through a point of a volume, as MNE Analyze shows them.
  *
  * @code
  * mne::MRIVolume volume;

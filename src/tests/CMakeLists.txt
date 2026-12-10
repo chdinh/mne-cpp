@@ -29,8 +29,8 @@ set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 # ── Code-coverage instrumentation ───────────────────────────────────────
-# Some tests link coverage-instrumented application/plugin static libraries
-# (e.g. the mne_inspect electrodes/mri_slices plugins). The final test
+# Some tests link coverage-instrumented application static libraries
+# (e.g. the core of MNE Analyze). The final test
 # executables must therefore link with --coverage so that the gcov runtime
 # (__gcov_init/__gcov_exit/__gcov_merge_add) is pulled in; otherwise the
 # link fails with undefined references to those symbols.
@@ -447,12 +447,6 @@ add_subdirectory(test_connectivity_amplitude_envelope_correlation)
 add_subdirectory(test_ml_csp)
 add_subdirectory(test_ml_spoc)
 add_subdirectory(test_ml_ssd)
-
-# GUI integration tests (mne_inspect multimodal)
-add_subdirectory(test_electrodes_plugin)
-add_subdirectory(test_mri_slices_plugin)
-add_subdirectory(test_mne_inspect_multimodal)
-add_subdirectory(test_mne_inspect_app)
 
 # Reference outputs of the 2.x processing plugins for the engine nodes (T4.2), captured before the plugins were removed (T4.6)
 add_subdirectory(test_scan2x_references)

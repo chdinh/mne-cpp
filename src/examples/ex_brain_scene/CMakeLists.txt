@@ -5,7 +5,7 @@
 cmake_minimum_required(VERSION 3.14)
 project(ex_brain_scene LANGUAGES CXX)
 
-# The checks are toolkit-free; --show qt|sdl opens MNE Inspect's multimodal scene in the backends that are built.
+# The checks are toolkit-free; --show qt|sdl opens the multimodal scene of MNE Analyze in the backends that are built.
 # ex_brain_scene_window makes the window host of either backend (viz::WorkbenchHost), one source file per backend (or
 # one that reports it missing), for this and the other examples with a window: the examples link no toolkit, only this
 # library links the backends.

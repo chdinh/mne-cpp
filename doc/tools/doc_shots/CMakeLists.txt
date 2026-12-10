@@ -14,7 +14,7 @@ cmake_minimum_required(VERSION 3.15)
 project(mne_doc_shots LANGUAGES CXX)
 
 # On Windows, emit the executable next to the MNE runtime DLLs it links against
-# (mne_viz_qt, mne_io, mne_inspect_app_core, …) so the loader can resolve
+# (mne_viz_qt, mne_io, mne_align_app_core, …) so the loader can resolve
 # them. Without this the tool lands in its own build subtree with no DLLs
 # beside it and not on PATH; the missing-DLL loader dialog then blocks the
 # process forever on headless CI, and test_doc_shots — which spawns the tool —
@@ -45,10 +45,8 @@ set(SOURCES
     main.cpp
     shot_runner.cpp
     shot_widget_mockup.cpp
-    shot_scene_only.cpp
     shot_app_common.cpp
     shot_capture.cpp
-    shot_mne_inspect_app.cpp
     shot_mne_align_app.cpp
     fonts/doc_shots_fonts.qrc
 )
@@ -58,7 +56,6 @@ set(HEADERS
     shot_kinds.h
     shot_app_common.h
     shot_capture.h
-    shot_mne_inspect_app.h
     shot_mne_align_app.h
 )
 
@@ -73,12 +70,8 @@ list(TRANSFORM QT_REQUIRED_COMPONENT_LIBS PREPEND "Qt${QT_VERSION_MAJOR}::")
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
     ${QT_REQUIRED_COMPONENT_LIBS}
-    mne_inspect_app_core
-    mne_inspect_demo_fixtures
     mne_align_app_core
     mne_align_demo_fixtures
-    inspect_electrodes
-    inspect_mri_slices
     mne_viz_qt
     mne_mri
     mne_io
@@ -90,6 +83,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_SOURCE_DIR}/src/apps)
 
 # Optional kinds: each app can be switched off, and the manifest then fails with "Unknown shot kind".
+target_compile_definitions(${PROJECT_NAME} PRIVATE MNE_DOC_SHOTS_REPO_ROOT="${CMAKE_SOURCE_DIR}")
 
 # The MNE Scan window on its acquisition service, started from the mne_scan built here
 if(TARGET mne_scan_ui AND TARGET mne_scan)
@@ -98,8 +92,14 @@ if(TARGET mne_scan_ui AND TARGET mne_scan)
     add_dependencies(${PROJECT_NAME} mne_scan)
     target_compile_definitions(${PROJECT_NAME} PRIVATE
         MNE_DOC_SHOTS_HAVE_SCAN
-        MNE_DOC_SHOTS_SCAN_SERVICE="$<TARGET_FILE:mne_scan>"
-        MNE_DOC_SHOTS_REPO_ROOT="${CMAKE_SOURCE_DIR}")
+        MNE_DOC_SHOTS_SCAN_SERVICE="$<TARGET_FILE:mne_scan>")
+endif()
+
+# The MNE Analyze window, drawn without a host
+if(TARGET mne_analyze_app)
+    target_sources(${PROJECT_NAME} PRIVATE shot_mne_analyze_window.cpp shot_mne_analyze_window.h)
+    target_link_libraries(${PROJECT_NAME} PRIVATE mne_analyze_app)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE MNE_DOC_SHOTS_HAVE_ANALYZE)
 endif()
 
 # Match the runtime library used by src/ libraries (dynamic CRT on MSVC)

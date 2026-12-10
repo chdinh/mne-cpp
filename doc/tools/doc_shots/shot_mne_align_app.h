@@ -35,7 +35,7 @@ namespace DOCSHOTS
  *                            digitisation session into the point store)
  *  - `simulate_capture`     ({ "kind": "fiducial"|"eeg"|"hsp", "count": N })
  *  - `fixtures`             (array of registered fixture names — generic
- *                            escape hatch identical to mne_inspect_app)
+ *                            escape hatch)
  *
  * Sets @p skipped only if a hard precondition cannot be met (e.g. missing
  * QApplication). All rendering happens against the QRhi `Null` backend.

@@ -72,8 +72,6 @@
       "mne_viz",
       "mne_viz_qt"
     ],
-    "single_class_exceptions": {
-      "src/apps/mne_inspect/app/pickreadoutmodel.h": "keeps <mne/viz/brain/pickresult.h> instead of the viz access header"
-    }
+    "single_class_exceptions": {}
   }
 }

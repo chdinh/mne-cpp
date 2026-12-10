@@ -57,8 +57,8 @@ toolkit-free interface of an application window - run loop, windows of detached 
 tasks, frame times - implemented by `qt::QtWorkbenchHost` (Qt, native menus) and `sdl::SDLHost` (SDL3, menus drawn by
 the application). An application writes its window logic once against it and chooses the backend at run time, e.g.
 `mne_scan --backend qt|sdl`; one source file per backend makes the host, and the build generates the table of the
-backends built, so no `#ifdef` is needed (see `src/apps/mne_scan/app`). MNE Inspect and the other workbench
-applications reuse it.
+backends built, so no `#ifdef` is needed (see `src/apps/mne_scan/app`). MNE Analyze and the other applications on the
+shared frame (`viz/app`) reuse it.
 
 Rules, enforced by `scripts/quality/audit_dependencies.py` through `scripts/quality/dependency_policy.json`:
 
