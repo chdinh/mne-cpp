@@ -33,6 +33,7 @@
 //=============================================================================================================
 
 #include "kmeans.h"
+#include <mne/base/portable_random.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -190,7 +191,11 @@ bool KMeans::calculate(const MatrixXd& X_in,
     VectorXd sumDBest;
     MatrixXd Dbest;
 
-    std::uniform_int_distribution<std::int32_t> sampleDist(0, n - 1);
+    // The distributions of <random> and std::shuffle differ between the standard libraries; the portable ones keep
+    // the starting centroids, and so the clusters, of a seed the same on every platform
+    const auto sampleRow = [this]() {
+        return static_cast<Eigen::Index>(random_index(m_rng, static_cast<std::uint64_t>(n)));
+    };
 
     for (std::int32_t rep = 0; rep < m_iReps; ++rep) {
         // --- Initialize centroids ---
@@ -198,20 +203,19 @@ bool KMeans::calculate(const MatrixXd& X_in,
         if (m_start == KMeansStart::Uniform) {
             for (std::int32_t i = 0; i < k; ++i) {
                 for (std::int32_t j = 0; j < p; ++j) {
-                    std::uniform_real_distribution<double> dist(Xmins[j], Xmaxs[j]);
-                    C(i, j) = dist(m_rng);
+                    C(i, j) = random_uniform(m_rng, Xmins[j], Xmaxs[j]);
                 }
             }
             if (m_distance == KMeansDistance::Correlation)
                 C.array() -= (C.array().rowwise().sum() / p).replicate(1, p).array();
         } else if (m_start == KMeansStart::Sample) {
             for (std::int32_t i = 0; i < k; ++i)
-                C.row(i) = X.row(sampleDist(m_rng));
+                C.row(i) = X.row(sampleRow());
         } else {
             // MATLAB 'cluster': seed from a 'sample'-initialized clustering of a random 10 % subsample
             std::vector<std::int32_t> order(n);
             std::iota(order.begin(), order.end(), 0);
-            std::shuffle(order.begin(), order.end(), m_rng);
+            portable_shuffle(order.begin(), order.end(), m_rng);
             const std::int32_t nSub = std::max(k, static_cast<std::int32_t>(std::floor(0.1 * n)));
             MatrixXd Xsub(nSub, p);
             for (std::int32_t i = 0; i < nSub; ++i)
@@ -230,7 +234,7 @@ bool KMeans::calculate(const MatrixXd& X_in,
             // Dropped preliminary clusters restart from a sample point
             for (std::int32_t i = 0; i < k; ++i)
                 if (!C.row(i).allFinite())
-                    C.row(i) = X.row(sampleDist(m_rng));
+                    C.row(i) = X.row(sampleRow());
         }
 
         if (!runReplicate(X, C, idx, sumD, D, rep)) {

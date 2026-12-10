@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "extended_infomax.h"
+#include <mne/base/portable_random.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -93,11 +94,10 @@ ICA ExtendedInfomax::compute(
 
     if (seed != 0) {
         std::mt19937 gen(seed);
-        std::normal_distribution<double> dist(0.0, 0.01);
         for (int i = 0; i < nComponents; ++i) {
             for (int j = 0; j < nComponents; ++j) {
                 if (i != j) {
-                    matW(i, j) = dist(gen);
+                    matW(i, j) = random_normal(gen, 0.0, 0.01);
                 }
             }
         }

@@ -60,6 +60,8 @@ add_subdirectory(test_viz_brain_placement_renderers)
 add_subdirectory(test_viz_source_surface_mapping)
 # Vertex, source and label indices that cannot be mixed up, and positions that carry their coordinate frame (T19.2)
 add_subdirectory(test_base_strong_index)
+# Seeded random values that are the same with every standard library, e.g. the starting centroids of k-means
+add_subdirectory(test_base_portable_random)
 add_subdirectory(test_core_position_set)
 # Backend descriptions, the variant chooser and one model through every registered inference backend (T20.1)
 add_subdirectory(test_ml_inference_backends)

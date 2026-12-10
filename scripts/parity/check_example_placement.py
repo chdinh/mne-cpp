@@ -18,6 +18,8 @@ depth, condition, baseline and epochs:
     The estimate the example writes with ``--stcOut`` is compared value by value with
     ``mne.minimum_norm.apply_inverse``; the largest source after the stimulus, its hemisphere, aparc label and MRI
     position must agree.
+``ex_plot_source_estimate --doClust false``
+    The peak the figure's placement record names (value, source vertex, time) must be MNE-Python's.
 ``ex_clustered_inverse_mne``, ``ex_plot_source_estimate``, ``ex_clustered_inverse_mne_raw``
     A clustered estimate has no MNE-Python counterpart. The aparc.a2009s label of the cluster with the largest value,
     which the figure caption names, must be the label of MNE-Python's largest unclustered source of that hemisphere at
@@ -35,6 +37,7 @@ Usage
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -178,6 +181,19 @@ def compare_cluster(name, figures, stc, anatomy, results):
                                 f"there: {where} ({'same label' if label == expected else 'adjacent label' if near else 'NOT adjacent'})"))
 
 
+def compare_record(name, figures, stc, anatomy, results):
+    """The peak source of the placement record of the figure against MNE-Python's peak after the stimulus."""
+    record = json.loads(next(figures.glob("*source_estimate.placement.json")).read_text(encoding="utf-8"))
+    point = next(p for p in record["points"] if p["role"] == "peak_source")
+    row, col, _ = peak(stc)
+    hemi, vertex, where = describe(stc, anatomy, row)
+    value = abs(float(stc.data[row, col]))
+    same = (point["hemi"] == ("lh", "rh")[hemi] and point["vertex"] == vertex and abs(point["value"] - value) <= 1e-5 * value
+            and abs(record["time_ms"] - 1000.0 * stc.times[col]) < 0.5)
+    results.append((name, same, f"MNE-Python peak {value:.6f} at {1000 * stc.times[col]:.2f} ms, {where}; MNE-CPP's figure "
+                                f"{point['value']:.6f} at {record['time_ms']:.2f} ms, {point['hemi']} vertex {point['vertex']}"))
+
+
 def epochs_average(event, tmin, tmax):
     raw = mne.io.read_raw_fif(MEG / "sample_audvis_raw.fif")
     # MNE-CPP's inverse operator adds the average EEG reference projector, as MNE-C does
@@ -212,6 +228,11 @@ def main() -> int:
     run(args.bin, "ex_inverse_mne_raw", args.work, "--stcOut", str(stc_path))
     average = epochs_average(1, -0.2, 0.5)
     compare_values("ex_inverse_mne_raw", stc_path, mne.minimum_norm.apply_inverse(average, inverse(average.info, fwd, cov, 1.0), 1.0, "dSPM"), anatomy, results)
+
+    # ex_plot_source_estimate without clustering: the peak of its figure is MNE-Python's
+    figures = run(args.bin, "ex_plot_source_estimate", args.work / "unclustered", "--doClust", "false")
+    compare_record("ex_plot_source_estimate --doClust false", figures,
+                   mne.minimum_norm.apply_inverse(evokeds[1], inverse(evokeds[1].info, fwd, cov, 3.0), 1.0 / 9.0, "dSPM"), anatomy, results)
 
     # The clustered examples against the unclustered estimate of the same data
     for name, evoked, snr in (("ex_clustered_inverse_mne", evokeds[0], 1.0), ("ex_plot_source_estimate", evokeds[1], 3.0)):

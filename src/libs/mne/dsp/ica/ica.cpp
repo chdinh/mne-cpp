@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "ica.h"
+#include <mne/base/portable_random.h>
 
 #include <mne/base/log.h>
 
@@ -105,7 +106,6 @@ ICA ICA::run(const MatrixXd& matData,
     //      Convergence: |w_new · w_old| ≥ 1 - tol
     //----------------------------------------------------------------------------------------------------------
     std::mt19937 rng(static_cast<unsigned>(randomSeed));
-    std::normal_distribution<double> dist(0.0, 1.0);
 
     MatrixXd W_ica(nComponents, nComponents); // unmixing in whitened space
     result.bConverged = true;
@@ -114,7 +114,7 @@ ICA ICA::run(const MatrixXd& matData,
         // Random unit-vector initialisation
         VectorXd w(nComponents);
         for (int k = 0; k < nComponents; ++k) {
-            w(k) = dist(rng);
+            w(k) = random_normal(rng);
         }
         w.normalize();
 
@@ -136,7 +136,7 @@ ICA ICA::run(const MatrixXd& matData,
             if (norm < 1e-12) {
                 // Degenerate — reinitialise randomly and restart this component
                 for (int k = 0; k < nComponents; ++k) {
-                    w(k) = dist(rng);
+                    w(k) = random_normal(rng);
                 }
                 w.normalize();
                 continue;

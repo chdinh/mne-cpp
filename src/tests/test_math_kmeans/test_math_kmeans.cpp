@@ -162,6 +162,51 @@ private slots:
         QCOMPARE(idx.size(), 45);
     }
 
+    void testSameClustersOnEveryPlatform_data()
+    {
+        QTest::addColumn<QString>("distance");
+        QTest::addColumn<QString>("start");
+        QTest::addColumn<int>("replicates");
+        QTest::addColumn<int>("k");
+        QTest::addColumn<uint>("seed");
+        QTest::addColumn<QString>("labels");
+        // Computed with libc++ and libstdc++ alike; before the starts used portable_random.h the two gave other
+        // clusters for "sample" and "cluster" (the clustered forward solutions of ex_plot_source_estimate differed
+        // between macOS and Linux)
+        QTest::newRow("cityblock sample") << "cityblock" << "sample" << 5 << 6 << 42u << "1021305031552215022000101000345431552215";
+        QTest::newRow("sqeuclidean uniform") << "sqeuclidean" << "uniform" << 3 << 4 << 7u << "0330201320112201322133030333211320112201";
+        QTest::newRow("cityblock cluster") << "cityblock" << "cluster" << 2 << 5 << 3u << "2042103012334423044300202000133012334423";
+    }
+
+    void testSameClustersOnEveryPlatform()
+    {
+        QFETCH(QString, distance);
+        QFETCH(QString, start);
+        QFETCH(int, replicates);
+        QFETCH(int, k);
+        QFETCH(uint, seed);
+        QFETCH(QString, labels);
+        // Four overlapping groups, so that the clusters depend on the starting centroids
+        MatrixXd X(200, 3);
+        for (int i = 0; i < 200; ++i) {
+            for (int j = 0; j < 3; ++j) {
+                X(i, j) = std::fmod(std::sin(1.3 * i + 0.7 * j) * 1000.0, 1.0) + (i % 4) * 0.35;
+            }
+        }
+        KMeans kmeans(distance.toStdString(), start.toStdString(), replicates);
+        kmeans.seed(seed);
+        VectorXi idx;
+        MatrixXd C;
+        VectorXd sumD;
+        MatrixXd D;
+        QVERIFY(kmeans.calculate(X, k, idx, C, sumD, D));
+        QString first;
+        for (int i = 0; i < labels.size(); ++i) {
+            first += QString::number(idx[i]);
+        }
+        QCOMPARE(first, labels);
+    }
+
     void testClusterAssignmentCorrectness()
     {
         // 3 well-separated clusters

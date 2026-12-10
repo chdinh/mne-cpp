@@ -7,7 +7,7 @@ sidebar_position: 6
 
 # Namespace Members
 
-Index of 525 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
+Index of 522 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
 
 - **acq_build_date_time** `[fn]` in [mne](/docs/api/core/)
 - **acq_build_hash** `[fn]` in [mne](/docs/api/core/)
@@ -213,9 +213,6 @@ Index of 525 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **index_of** `[fn]` in [mne](/docs/api/core/)
 - **index_range** `[fn]` in [mne](/docs/api/core/)
 - **index_values** `[fn]` in [mne](/docs/api/core/) — The ints of a list of indices, e.g.
-- **inference_device_from_name** `[fn]` in [mne](/docs/api/core/)
-- **inference_device_name** `[fn]` in [mne](/docs/api/core/)
-- **InferenceDevice** `[enum]` in [mne](/docs/api/core/) — Where a model runs: the processor, or an accelerator reached through a runtime's device API.
 - **instances_dir** `[fn]` in [mne](/docs/api/core/)
 - **inverse_rank_one_update** `[fn]` in [mne](/docs/api/core/) — Turns the inverse of a symmetric matrix A into the inverse of A + alpha u uᵀ in place, by the Sherman-Morrison formula: A⁻¹ - alpha (A⁻¹u)(A⁻¹u)ᵀ / (1 + alpha uᵀA⁻¹u).
 - **InverseMethod** `[enum]` in [mne](/docs/api/core/) — Enumerates the inverse estimation method that produced a source estimate.
@@ -268,9 +265,6 @@ Index of 525 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **MNE_SOURCE_SPACE_SURFACE** `[var]` in [mne](/docs/api/core/) — FreeSurferSurface-based source space.
 - **MNE_SOURCE_SPACE_UNKNOWN** `[var]` in [mne](/docs/api/core/) — Type not yet determined.
 - **MNE_SOURCE_SPACE_VOLUME** `[var]` in [mne](/docs/api/core/) — Volumetric (3-D grid) source space.
-- **model_precision_from_name** `[fn]` in [mne](/docs/api/core/)
-- **model_precision_name** `[fn]` in [mne](/docs/api/core/)
-- **ModelPrecision** `[enum]` in [mne](/docs/api/core/) — Element type of a model's weights and operators.
 - **ModelStimulationRule** `[enum]` in [mne](/docs/api/core/) — What compile() does with a path from a model node to a stimulation output.
 - **ModelTask** `[enum]` in [mne](/docs/api/core/) — ML task categories.
 - **mr_readout_schema** `[var]` in [mne](/docs/api/core/) — `StreamSegmentation::headerSchema` of streams whose segment payload is an [`MRReadoutHeader`](/docs/api/acq/mr-readout-header).
@@ -336,6 +330,7 @@ Index of 525 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **pin_this_thread** `[fn]` in [mne](/docs/api/core/) — Restricts the calling thread to `cpus`.
 - **placement_issue_tag** `[fn]` in [mne](/docs/api/core/)
 - **PlacementIssue** `[enum]` in [mne](/docs/api/core/) — Why data may be placed at a wrong position.
+- **portable_shuffle** `[fn]` in [mne](/docs/api/core/) — Shuffles a range (Fisher-Yates from the back, with `random_index()`), the same on every platform.
 - **PortDataKind** `[enum]` in [mne](/docs/api/core/) — Describes the kind of data flowing through a graph port.
 - **PortDirection** `[enum]` in [mne](/docs/api/core/) — Direction of a port on a graph node.
 - **PortValues** `[type]` in [mne](/docs/api/core/) — Run-time values flowing between graph nodes, keyed by port name (or "nodeId::portName" in an execution context).
@@ -345,7 +340,9 @@ Index of 525 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **PythonChannel** `[enum]` in [mne](/docs/api/core/) — Output stream of the child process a line came from.
 - **PythonLineCallback** `[type]` in [mne](/docs/api/core/) — Called for every output line (without the trailing newline).
 - **PythonProgressCallback** `[type]` in [mne](/docs/api/core/) — Called for every `"[progress] &lt;pct&gt;% [message]"` line, with pct in 0 to 100.
-- **rank_variants** `[fn]` in [mne](/docs/api/core/) — Ranks every way to run `variants` on `backends` (see the file description for the ranking); the first is the best, the CPU comes last.
+- **random_index** `[fn]` in [mne](/docs/api/core/) — A uniformly distributed index in [0, count), the same on every platform for the same engine state: rejection of the draws beyond the largest multiple of count, then the remainder.
+- **random_normal** `[fn]` in [mne](/docs/api/core/) — A normally distributed value (Box-Muller, one value per call).
+- **random_uniform** `[fn]` in [mne](/docs/api/core/) — A uniformly distributed value in [low, high): 53 random bits of a 64-bit word scaled to [0, 1).
 - **reaches_person** `[fn]` in [mne](/docs/api/core/)
 - **reaches_person** `[fn]` in [mne](/docs/api/core/) — An output stream that reaches a person underruns to zero unless the application declares otherwise (T14.6, D36): `StreamWriter::create()`, `DeviceBackend::addOutputStream()` and `StreamWriter::updateInfo()` reject an implicit `UnderrunFill::HoldLast` for it, and accept one with `StreamInfo::holdLastDeclared`.
 - **read** `[fn]` in [mne](/docs/api/core/) — Reads samples into an Eigen matrix, resizing it only when its shape differs (so a reused matrix does not allocate).
@@ -405,7 +402,7 @@ Index of 525 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **register_lsl_scheme** `[fn]` in [mne](/docs/api/core/) — Registers the lsl:// scheme with `DeviceRegistry::instance()`.
 - **register_natus_scheme** `[fn]` in [mne](/docs/api/core/) — Registers the natus:// scheme (a Natus Quantum amplifier through the datagrams of its streaming machine) with `DeviceRegistry::instance()`, as `register_brainamp_scheme()` does for brainamp://.
 - **register_neuromag_scheme** `[fn]` in [mne](/docs/api/core/) — Registers the neuromag:// scheme (the data acquisition of Neuromag/MEGIN MEG systems) with `DeviceRegistry::instance()`, as `register_brainamp_scheme()` does for brainamp://.
-- **register_onnx_backend** `[fn]` in [mne](/docs/api/core/) — Registers [`ONNXModel`](/docs/api/ml-onnx/onnx-model) as the inference backend "onnx" for .onnx files with `InferenceBackendRegistry::instance()`, described by `ONNXModel::backend_description()`: the execution providers of the loaded runtime are probed once, here.
+- **register_onnx_backend** `[fn]` in [mne](/docs/api/core/) — Registers [`ONNXModel`](/docs/api/ml-onnx/onnx-model) as the inference backend "onnx" for .onnx files with `InferenceBackendRegistry::instance()`.
 - **register_polhemus_scheme** `[fn]` in [mne](/docs/api/core/) — Registers the polhemus:// scheme (Polhemus Fastrak and FastSCAN digitizers on a serial port) with `DeviceRegistry::instance()`, as `register_brainamp_scheme()` does for brainamp://.
 - **register_rtserver_scheme** `[fn]` in [mne](/docs/api/core/) — Registers the rtserver:// scheme (the active connector of an mne_rt_server) with `DeviceRegistry::instance()`, as `register_brainamp_scheme()` does for brainamp://.
 - **register_simulated_audio_scheme** `[fn]` in [mne](/docs/api/core/) — Registers the simulated-audio:// scheme (a clocked audio output simulated in software, optionally played into a file) with `DeviceRegistry::instance()`, as `register_brainamp_scheme()` does for brainamp://.

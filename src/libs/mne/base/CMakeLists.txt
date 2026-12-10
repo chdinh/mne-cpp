@@ -90,6 +90,7 @@ set(HEADERS
   xml.h
   log.h
   placement_issue.h
+  portable_random.h
   process.h
   raster_image.h
   realtime.h

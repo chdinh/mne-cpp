@@ -27,6 +27,7 @@
 //=============================================================================================================
 
 #include "t_test.h"
+#include <mne/base/portable_random.h>
 
 #include <mne/base/log.h>
 
@@ -117,10 +118,9 @@ TTest TTest::permutation(const MatrixXd& data, int nPermutations, TestTail tail,
             orders.push_back(s);
     } else {
         std::mt19937_64 gen(seed);
-        std::uniform_int_distribution<std::uint64_t> pick(1, maxPerms);
         std::set<std::uint64_t> seen;
         while (static_cast<int>(orders.size()) < nPermutations - 1) {
-            const std::uint64_t s = pick(gen);
+            const std::uint64_t s = 1 + random_index(gen, maxPerms);
             if (seen.insert(s).second)
                 orders.push_back(s);
         }

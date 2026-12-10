@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "simulate.h"
+#include <mne/base/portable_random.h>
 #include <mne/base/placement_issue.h>
 
 #include <mne/base/log.h>
@@ -87,11 +88,10 @@ SourceEstimate mne::simulate_stc(
     MatrixXd data = MatrixXd::Zero(nAll, nTimes);
 
     std::mt19937 gen(params.seed);
-    std::uniform_real_distribution<double> timeDist(0.2, 0.8);
 
     for (int a = 0; a < nActive; ++a) {
         // Center the Gaussian at a random fraction of the duration
-        double centerFrac = timeDist(gen);
+        double centerFrac = random_uniform(gen, 0.2, 0.8);
         double centerSample = centerFrac * nTimes;
         double sigma = nTimes * 0.1; // 10% of duration
 
@@ -167,12 +167,10 @@ Evoked mne::simulate_evoked(
         const MatrixXd sqrtCov = prepared.eigvec.transpose() * prepared.eig.cwiseMax(0.0).cwiseSqrt().asDiagonal();
 
         std::mt19937 gen(seed);
-        std::normal_distribution<double> dist(0.0, 1.0);
-
         MatrixXd noise(nChan, nTimes);
         for (int i = 0; i < nChan; ++i) {
             for (int j = 0; j < nTimes; ++j) {
-                noise(i, j) = dist(gen);
+                noise(i, j) = random_normal(gen);
             }
         }
 

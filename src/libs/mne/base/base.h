@@ -35,6 +35,7 @@
 #include "latest_value.h"
 #include "log.h"
 #include "placement_issue.h"
+#include "portable_random.h"
 #include "process.h"
 #include "raster_image.h"
 #include "realtime.h"

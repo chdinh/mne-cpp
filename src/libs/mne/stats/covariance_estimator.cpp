@@ -33,6 +33,7 @@
 //=============================================================================================================
 
 #include "covariance_estimator.h"
+#include <mne/base/portable_random.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -195,7 +196,7 @@ std::pair<MatrixXd, double> CovarianceEstimator::autoSelect(const MatrixXd& matD
 
     // Shuffle for randomised folds
     std::mt19937 gen(42);
-    std::shuffle(indices.begin(), indices.end(), gen);
+    portable_shuffle(indices.begin(), indices.end(), gen);
 
     // Method names for indexing: 0=empirical, 1=shrunk, 2=oas, 3=diag_fixed, 4=pca, 5=fa
     const int nMethods = 6;

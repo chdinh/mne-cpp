@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "picard_ica.h"
+#include <mne/base/portable_random.h>
 
 #include <mne/base/log.h>
 
@@ -114,12 +115,10 @@ ICA PicardICA::run(const MatrixXd& matData,
 
     // --- 3. Initialise the unmixing matrix W as random orthogonal ---
     std::mt19937 gen(static_cast<unsigned>(randomSeed));
-    std::normal_distribution<double> dist(0.0, 1.0);
-
     MatrixXd W(nComponents, nComponents);
     for (int i = 0; i < nComponents; ++i)
         for (int j = 0; j < nComponents; ++j)
-            W(i, j) = dist(gen);
+            W(i, j) = random_normal(gen);
 
     // Orthogonalise W via QR
     HouseholderQR<MatrixXd> qr(W);
