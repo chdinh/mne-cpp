@@ -145,10 +145,10 @@ component_management:
       name: apps/mne_analyze
       paths:
         - src/apps/mne_analyze/**
-    - component_id: apps_mne_anonymize_gui
-      name: apps/mne_anonymize_gui
+    - component_id: apps_mne_anonymize
+      name: apps/mne_anonymize
       paths:
-        - src/apps/mne_anonymize_gui/**
+        - src/apps/mne_anonymize/**
     - component_id: apps_mne_browse
       name: apps/mne_browse
       paths:

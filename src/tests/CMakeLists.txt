@@ -78,6 +78,8 @@ add_subdirectory(test_analyze_window)
 add_subdirectory(test_browse_core)
 add_subdirectory(test_browse_headless)
 add_subdirectory(test_browse_window)
+# MNE Anonymize (TASK 22), also without Qt: its core
+add_subdirectory(test_anonymize_core)
 
 # The tests below are QtTest programs. Without Qt, the Qt-free examples registered as tests in
 # src/examples and test_tool_smoke cover the libraries and the tools.
@@ -177,9 +179,6 @@ add_subdirectory(test_spectral_connectivity)
 add_subdirectory(test_network_visualization)
 add_subdirectory(test_sensor_streaming)
 add_subdirectory(test_mne_anonymize)
-if(BUILD_MNE_ANONYMIZE_GUI AND NOT WASM)
-  add_subdirectory(test_mne_anonymize_gui)
-endif()
 add_subdirectory(test_edf2fiff_rwr)
 add_subdirectory(test_compute_raw_inverse)
 add_subdirectory(test_mne_compute_raw_inverse)

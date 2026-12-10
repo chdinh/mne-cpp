@@ -476,22 +476,8 @@
       "mne_analyze": {
         "qt_free": true
       },
-      "mne_anonymize_gui": {
-        "tokens": 191,
-        "non_ui_tokens": 0,
-        "non_ui_files": 0,
-        "modules": [
-          "Core",
-          "Widgets"
-        ],
-        "by_category": {
-          "files": 19,
-          "global": 19,
-          "objects_signals": 35,
-          "other": 28,
-          "strings": 62,
-          "time": 28
-        }
+      "mne_anonymize": {
+        "qt_free": true
       },
       "mne_browse": {
         "qt_free": true

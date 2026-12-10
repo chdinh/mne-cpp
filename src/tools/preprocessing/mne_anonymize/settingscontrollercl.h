@@ -23,7 +23,10 @@
 //=============================================================================================================
 
 #include "mne_anonymize.h"
-#include "fiffanonymizer.h"
+
+#include <anonymize_options.h>
+#include <fiffanonymizer.h>
+
 #include <mne/base/base.h>
 
 //=============================================================================================================
@@ -96,7 +99,8 @@ public:
 
     //=========================================================================================================
     /**
-     * Signals the FiffAnonymizer method handling both the multi-parallel setup and the single-thread setup.
+     * Anonymizes the input file with the command anonymize.run of MNE Anonymize - the command its window and agents
+     * run - then deletes or replaces the input as asked.
      *
      * @return 0 on success, 1 otherwise.
      */
@@ -216,7 +220,8 @@ private:
     void printIfVerbose(const std::string& str) const;
 
 protected:
-    FiffAnonymizer::SPtr m_pAnonymizer; /**< Local pointer to a Fiffanonyzer object to configure and use.*/
+    FiffAnonymizer::SPtr m_pAnonymizer; /**< The FiffAnonymizer as the options configure it, with the input and output files.*/
+    mne::AnonymizeOptions m_options;    /**< The options of anonymize.run, from the command line.*/
     std::string m_sAppName;             /**< Application name.*/
     std::string m_sAppVer;              /**< Application version number.*/
     std::string m_sBuildDate;           /**< Application build date.*/

@@ -5,6 +5,13 @@
     "src/libs/mne/ml/decoding/"
   ],
   "findings": {
+    "src/apps/mne_anonymize/core/fiffanonymizer.cpp": {
+      "performance-move-constructor-init": 1,
+      "performance-noexcept-move-constructor": 1
+    },
+    "src/apps/mne_anonymize/core/fiffanonymizer.h": {
+      "performance-noexcept-move-constructor": 1
+    },
     "src/examples/ex_clustered_inverse_mne_raw/main.cpp": {
       "modernize-use-nullptr": 1
     },
@@ -544,13 +551,6 @@
     },
     "src/tools/inverse/mne_compute_mne/main.cpp": {
       "bugprone-switch-missing-default-case": 1
-    },
-    "src/tools/preprocessing/mne_anonymize/fiffanonymizer.cpp": {
-      "performance-move-constructor-init": 1,
-      "performance-noexcept-move-constructor": 1
-    },
-    "src/tools/preprocessing/mne_anonymize/fiffanonymizer.h": {
-      "performance-noexcept-move-constructor": 1
     },
     "src/tools/preprocessing/mne_anonymize/settingscontrollercl.cpp": {
       "bugprone-assignment-in-if-condition": 2

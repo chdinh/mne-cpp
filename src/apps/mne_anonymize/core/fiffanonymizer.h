@@ -82,6 +82,8 @@ struct FiffAnonymizerCallbacks
     std::function<void(const std::string&)> readingMNEWorkingDir;     /**< Working directory of the MNE toolbox that modified the file. */
     std::function<void(const std::string&)> readingMNECommandLine;    /**< Command line of the MNE toolbox that modified the file. */
     std::function<void()> outFileReady;                               /**< The anonymization finished and the output file is ready. */
+    /** A tag the FiffAnonymizer censors, before and after, with the type of the block it is in (-1 at the top). @since 3.0.0 */
+    std::function<void(std::int32_t block, const mne::FIFFTag& before, const mne::FIFFTag& after)> censoredTag;
 };
 
 //=============================================================================================================
@@ -173,6 +175,28 @@ public:
      * @return 1 if it is the input file, 0 otherwise.
      */
     int setOutFile(const std::string& sFilePathOut);
+
+    //=========================================================================================================
+    /**
+     * Reads the input from a stream instead of the input file, e.g. bytes a browser read into memory.
+     *
+     * @param[in] stream    The FIFF bytes, positioned at 0.
+     * @param[in] name      Its name in messages.
+     *
+     * @since 3.0.0
+     */
+    void setInStream(std::unique_ptr<mne::ByteStream> stream, const std::string& name);
+
+    //=========================================================================================================
+    /**
+     * Writes the output to a stream instead of the output file.
+     *
+     * @param[in] stream    An empty stream the anonymized FIFF is written to; closed when anonymizeFile() ends.
+     * @param[in] name      Its name in messages.
+     *
+     * @since 3.0.0
+     */
+    void setOutStream(std::unique_ptr<mne::ByteStream> stream, const std::string& name);
 
     //=========================================================================================================
     /**
@@ -404,6 +428,12 @@ private:
 
     //=========================================================================================================
     /**
+     * Censors the tag like censorTag() and reports it to FiffAnonymizerCallbacks::censoredTag before and after.
+     */
+    void censorAndReportTag();
+
+    //=========================================================================================================
+    /**
      * Replaces the measurement date in seconds since the epoch, as configured: by the offset or by the date.
      *
      * @param[in] inSecs   The date found in the file.
@@ -514,6 +544,12 @@ private:
 
     bool m_bFileInSet;  /**< Input file set.*/
     bool m_bFileOutSet; /**< Output file set.*/
+
+    std::unique_ptr<mne::ByteStream> m_inBytes;  /**< Input stream instead of the input file; nullptr for the file. */
+    std::unique_ptr<mne::ByteStream> m_outBytes; /**< Output stream instead of the output file; nullptr for the file. */
+    std::string m_sInName;                       /**< Name of the input stream. */
+    std::string m_sOutName;                      /**< Name of the output stream. */
+    bool m_bReadFailed = false;                  /**< A tag of the input could not be read. */
 
     bool m_bVerboseMode;                /**< Verbosity mode enabler.*/
     bool m_bBruteMode;                  /**< Advanced anonymization. Anonymize also weight, height and some other fields.*/

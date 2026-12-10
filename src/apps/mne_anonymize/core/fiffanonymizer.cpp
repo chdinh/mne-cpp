@@ -77,6 +77,46 @@ void warnUnexpectedType(const mne::FIFFTag& tag)
     mne::Log::warning("Tag {} has the unexpected data type {}; it is copied unchanged.", tag.kind, tag.data_type());
 }
 
+// The kinds censorTag() may change and reports, all but the MRI pixel data it only warns about
+bool isReportedKind(mne::fiff_int_t kind)
+{
+    switch (kind) {
+        case FIFF_FILE_ID:
+        case FIFF_BLOCK_ID:
+        case FIFF_PARENT_FILE_ID:
+        case FIFF_PARENT_BLOCK_ID:
+        case FIFF_REF_FILE_ID:
+        case FIFF_REF_BLOCK_ID:
+        case FIFF_MEAS_DATE:
+        case FIFF_COMMENT:
+        case FIFF_EXPERIMENTER:
+        case FIFF_SUBJ_ID:
+        case FIFF_SUBJ_FIRST_NAME:
+        case FIFF_SUBJ_MIDDLE_NAME:
+        case FIFF_SUBJ_LAST_NAME:
+        case FIFF_SUBJ_BIRTH_DAY:
+        case FIFF_SUBJ_SEX:
+        case FIFF_SUBJ_HAND:
+        case FIFF_SUBJ_WEIGHT:
+        case FIFF_SUBJ_HEIGHT:
+        case FIFF_SUBJ_COMMENT:
+        case FIFF_SUBJ_HIS_ID:
+        case FIFF_PROJ_ID:
+        case FIFF_PROJ_NAME:
+        case FIFF_PROJ_AIM:
+        case FIFF_PROJ_PERSONS:
+        case FIFF_PROJ_COMMENT:
+        case FIFF_DEVICE_SERIAL:
+        case FIFF_DEVICE_SITE:
+        case kFiffOrigFileGuid:
+        case FIFF_MNE_ENV_WORKING_DIR:
+        case FIFF_MNE_ENV_COMMAND_LINE:
+            return true;
+        default:
+            return false;
+    }
+}
+
 template<typename Function, typename... Args>
 void notify(const Function& function, Args&&... args)
 {
@@ -257,7 +297,7 @@ FiffAnonymizer::FiffAnonymizer()
 , m_bVerboseMode(false)
 , m_bBruteMode(false)
 , m_bMNEEnvironmentMode(false)
-, m_dMaxValidFiffVerion(1.3)
+, m_dMaxValidFiffVerion(1.4) // FIFF 1.4 is what MNE-Python writes; the tags are copied alike
 , m_sDefaultString("mne_anonymize")
 , m_sDefaultShortString("mne-cpp")
 , m_dDefaultDate(std::chrono::year{2000} / 1 / 1)
@@ -390,12 +430,12 @@ FiffAnonymizer::FiffAnonymizer(FiffAnonymizer&& obj) noexcept
 
 int FiffAnonymizer::anonymizeFile()
 {
-    if (!m_bFileInSet) {
+    if (!m_bFileInSet && !m_inBytes) {
         mne::Log::critical("Input file has not been specified.");
         return 1;
     }
 
-    if (!m_bFileOutSet) {
+    if (!m_bFileOutSet && !m_outBytes) {
         mne::Log::critical("Output file has not been specified.");
         return 1;
     }
@@ -410,15 +450,24 @@ int FiffAnonymizer::anonymizeFile()
 
     printIfVerbose("Reading info in the file.");
     m_blockTypeList.clear();
+    m_bReadFailed = false;
     processHeaderTags();
 
-    while ((m_pTag->next != -1) && (!m_pInStream->byte_stream().at_end())) {
+    while (!m_bReadFailed && (m_pTag->next != -1) && (!m_pInStream->byte_stream().at_end())) {
         readTag();
-        censorTag();
+        if (m_bReadFailed) {
+            break;
+        }
+        censorAndReportTag();
         writeTag();
     }
 
     closeInOutStreams();
+
+    if (m_bReadFailed) {
+        mne::Log::critical("The input file is no FIFF file or ends within a tag.");
+        return 1;
+    }
 
     notify(m_callbacks.outFileReady);
 
@@ -774,9 +823,29 @@ void FiffAnonymizer::censorTag()
 
 //=============================================================================================================
 
+void FiffAnonymizer::censorAndReportTag()
+{
+    if (!m_callbacks.censoredTag || !isReportedKind(m_pTag->kind)) {
+        censorTag();
+        return;
+    }
+    const mne::FIFFTag before = *m_pTag;
+    censorTag();
+    m_callbacks.censoredTag(m_blockTypeList.empty() ? -1 : m_blockTypeList.back(), before, *m_pTag);
+}
+
+//=============================================================================================================
+
 void FiffAnonymizer::readTag()
 {
     m_pTag = m_pInStream->read_tag(-1);
+    if (!m_pTag) {
+        // No FIFF file, or one that ends within a tag: nothing more is read
+        m_bReadFailed = true;
+        m_pTag = mne::FIFFTag{};
+        m_pTag->next = -1;
+        return;
+    }
     updateBlockTypeList();
 }
 
@@ -797,6 +866,9 @@ void FiffAnonymizer::writeTag()
 void FiffAnonymizer::processHeaderTags()
 {
     readTag();
+    if (m_bReadFailed) {
+        return;
+    }
 
     if (checkValidFiffFormatVersion()) {
         printIfVerbose("Input file compatible with this version.");
@@ -804,11 +876,14 @@ void FiffAnonymizer::processHeaderTags()
         mne::Log::critical("This file may not be compatible with this application. First tag is not a valid ID tag.");
     }
 
-    censorTag();
+    censorAndReportTag();
     writeTag();
 
     // pointer to tag directory
     readTag();
+    if (m_bReadFailed) {
+        return;
+    }
 
     if (m_pTag->kind != FIFF_DIR_POINTER) {
         mne::Log::critical("This file may not be compatible with this application. Second tag is not a valid Tag directory pointer tag.");
@@ -816,17 +891,20 @@ void FiffAnonymizer::processHeaderTags()
     int32_t newTagDirLoc(-1);
     memcpy(m_pTag->data(), &newTagDirLoc, sizeof(int32_t));
 
-    censorTag();
+    censorAndReportTag();
     writeTag();
 
     //free list
     readTag();
+    if (m_bReadFailed) {
+        return;
+    }
 
     if ((m_pTag->kind == FIFF_FREE_LIST) && (*m_pTag->to_int() > 0)) {
         mne::Log::warning("This file contains a Free List of tags. It will not be copied to the output file.");
     } else {
         // output this tag, whatever kind it is, to the oupput file.
-        censorTag();
+        censorAndReportTag();
         writeTag();
     }
 }
@@ -1030,10 +1108,26 @@ void FiffAnonymizer::setSubjectHisId(const std::string& sSubjectHisId)
 
 //=============================================================================================================
 
+void FiffAnonymizer::setInStream(std::unique_ptr<mne::ByteStream> stream, const std::string& name)
+{
+    m_inBytes = std::move(stream);
+    m_sInName = name;
+}
+
+//=============================================================================================================
+
+void FiffAnonymizer::setOutStream(std::unique_ptr<mne::ByteStream> stream, const std::string& name)
+{
+    m_outBytes = std::move(stream);
+    m_sOutName = name;
+}
+
+//=============================================================================================================
+
 int FiffAnonymizer::openInOutStreams()
 {
-    const std::string fileIn = getFileNameIn();
-    auto in = mne::FileByteStream::open(m_fFileIn, mne::FileByteStream::Mode::Read);
+    const std::string fileIn = m_inBytes ? m_sInName : getFileNameIn();
+    std::unique_ptr<mne::ByteStream> in = m_inBytes ? std::move(m_inBytes) : mne::FileByteStream::open(m_fFileIn, mne::FileByteStream::Mode::Read);
     if (!in) {
         mne::Log::critical("Problem opening the input file: {}", fileIn);
         return 1;
@@ -1041,8 +1135,8 @@ int FiffAnonymizer::openInOutStreams()
     printIfVerbose("Input file opened correctly: " + fileIn);
     m_pInStream = std::make_unique<mne::FIFFStream>(std::move(in), fileIn);
 
-    const std::string fileOut = getFileNameOut();
-    auto out = mne::FileByteStream::open(m_fFileOut, mne::FileByteStream::Mode::Write);
+    const std::string fileOut = m_outBytes ? m_sOutName : getFileNameOut();
+    std::unique_ptr<mne::ByteStream> out = m_outBytes ? std::move(m_outBytes) : mne::FileByteStream::open(m_fFileOut, mne::FileByteStream::Mode::Write);
     if (!out) {
         mne::Log::critical("Problem opening the output file: {}", fileOut);
         return 1;

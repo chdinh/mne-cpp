@@ -19,7 +19,7 @@
 // INCLUDES
 //=============================================================================================================
 
-#include "../../tools/preprocessing/mne_anonymize/fiffanonymizer.h"
+#include "../../apps/mne_anonymize/core/fiffanonymizer.h"
 #include "../../tools/preprocessing/mne_anonymize/settingscontrollercl.h"
 #include <mne/base/byte_stream.h>
 #include <mne/base/log.h>

@@ -16,12 +16,11 @@ set(QT_REQUIRED_COMPONENTS Core Test)
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
 
+# The command line of mne_anonymize on the core of MNE Anonymize (src/apps/mne_anonymize/core)
 set(SOURCES
     test_mne_anonymize.cpp
     ../../tools/preprocessing/mne_anonymize/settingscontrollercl.cpp
-    ../../tools/preprocessing/mne_anonymize/fiffanonymizer.cpp
     ../../tools/preprocessing/mne_anonymize/settingscontrollercl.h
-    ../../tools/preprocessing/mne_anonymize/fiffanonymizer.h
 )
 
 if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
@@ -38,6 +37,8 @@ set(QT_REQUIRED_COMPONENT_LIBS ${QT_REQUIRED_COMPONENTS})
 list(TRANSFORM QT_REQUIRED_COMPONENT_LIBS PREPEND "Qt${QT_VERSION_MAJOR}::")
 
 set(MNE_LIBS_REQUIRED
+  mne_anonymize_core
+  mne_engine
   mne_io
   mne_base
 )

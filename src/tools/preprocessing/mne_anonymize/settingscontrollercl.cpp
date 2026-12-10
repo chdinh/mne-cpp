@@ -20,8 +20,12 @@
 //=============================================================================================================
 
 #include "settingscontrollercl.h"
-#include "fiffanonymizer.h"
+
+#include <anonymize_commands.h>
+#include <anonymize_session.h>
+
 #include <mne/base/base.h>
+#include <mne/engine/engine.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -268,17 +272,17 @@ int SettingsControllerCl::parseInputs(const std::vector<std::string>& arguments)
 
     if (m_parser.is_set("verbose")) {
         m_bVerboseMode = true;
-        m_pAnonymizer->setVerboseMode(true);
+        m_options.verbose = true;
     }
 
     if (m_parser.is_set("silent")) {
         m_bSilentMode = true;
         m_bVerboseMode = false;
-        m_pAnonymizer->setVerboseMode(false);
+        m_options.verbose = false;
     }
 
     if (m_parser.is_set("brute")) {
-        m_pAnonymizer->setBruteMode(true);
+        m_options.brute = true;
     }
 
     if (m_parser.is_set("delete_input_file_after")) {
@@ -294,12 +298,12 @@ int SettingsControllerCl::parseInputs(const std::vector<std::string>& arguments)
             mne::Log::critical("You cannot specify the measurement date and the measurement date offset at the same time.");
             showHelp(1);
         }
-        m_pAnonymizer->setMeasurementDate(m_parser.value("measurement_date"));
+        m_options.measurement_date = m_parser.value("measurement_date");
     }
 
     if (m_parser.is_set("measurement_date_offset")) {
-        m_pAnonymizer->setUseMeasurementDateOffset(true);
-        m_pAnonymizer->setMeasurementDateOffset(mne::to_int(m_parser.value("measurement_date_offset")).value_or(0));
+        m_options.shift_measurement_date = true;
+        m_options.measurement_date_offset = mne::to_int(m_parser.value("measurement_date_offset")).value_or(0);
     }
 
     if (m_parser.is_set("subject_birthday")) {
@@ -307,22 +311,24 @@ int SettingsControllerCl::parseInputs(const std::vector<std::string>& arguments)
             mne::Log::critical("You cannot specify the subject's birthday and the subject's birthday offset at the same time.");
             showHelp(1);
         }
-        m_pAnonymizer->setSubjectBirthday(m_parser.value("subject_birthday"));
+        m_options.subject_birthday = m_parser.value("subject_birthday");
     }
 
     if (m_parser.is_set("subject_birthday_offset")) {
-        m_pAnonymizer->setUseSubjectBirthdayOffset(true);
-        m_pAnonymizer->setSubjectBirthdayOffset(mne::to_int(m_parser.value("subject_birthday_offset")).value_or(0));
+        m_options.shift_subject_birthday = true;
+        m_options.subject_birthday_offset = mne::to_int(m_parser.value("subject_birthday_offset")).value_or(0);
     }
 
     if (m_parser.is_set("his")) {
         m_bHisIdSpecified = true;
-        m_pAnonymizer->setSubjectHisId(m_parser.value("his"));
+        m_options.his_id = m_parser.value("his");
     }
 
     if (m_parser.is_set("mne_environment")) {
-        m_pAnonymizer->setMNEEnvironmentMode(true);
+        m_options.mne_environment = true;
     }
+
+    m_options.configure(*m_pAnonymizer);
 
     return 0;
 }
@@ -388,7 +394,28 @@ int SettingsControllerCl::parseInOutFiles()
 
 int SettingsControllerCl::run()
 {
-    if (m_pAnonymizer->anonymizeFile()) {
+    if (!m_pAnonymizer->isFileInSet()) {
+        mne::Log::critical("Input file has not been specified.");
+        mne::Log::critical("Error. Program ends now.");
+        return 1;
+    }
+    if (!m_pAnonymizer->isFileOutSet()) {
+        mne::Log::critical("Output file has not been specified.");
+        mne::Log::critical("Error. Program ends now.");
+        return 1;
+    }
+
+    // The command the window of MNE Anonymize and agents run, on a session of its own
+    mne::AnonymizeSession session;
+    mne::CommandRegistry registry;
+    if (const mne::EngineExpected<void> added = mne::add_anonymize_commands(registry, session); !added) {
+        mne::Log::critical("The commands of MNE Anonymize cannot be registered: {}", added.error().message);
+        return 1;
+    }
+    mne::JSONObject params = m_options.to_json();
+    params.insert("file", m_pAnonymizer->getFileNameIn());
+    params.insert("output", m_pAnonymizer->getFileNameOut());
+    if (const mne::CommandOutcome done = registry.invoke("anonymize.run", params); !done) {
         mne::Log::critical("Error. Program ends now.");
         return 1;
     }
