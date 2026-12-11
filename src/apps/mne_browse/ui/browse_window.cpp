@@ -869,10 +869,16 @@ void BrowseWindow::build_projector_form()
     });
     auto view = std::make_unique<FormView>(*form, panel_theme(m_theme));
     view->set_text_metrics(&m_frame.text_metrics());
-    // The old view may still be shown until the inspector takes the new one
+    // The inspector takes the new view before the old one goes: it must never keep the old one
     std::swap(m_projectorForm, form);
     std::swap(m_projectorView, view);
-    m_frame.shell().set_inspector("Recording", m_frame.shell().inspector_sections(), true);
+    std::vector<InspectorSection> sections = m_frame.shell().inspector_sections();
+    for (InspectorSection& section : sections) {
+        if (section.client != nullptr && section.client == view.get()) {
+            section.client = m_projectorView.get();
+        }
+    }
+    m_frame.shell().set_inspector("Recording", std::move(sections), true);
 }
 
 //=============================================================================================================
