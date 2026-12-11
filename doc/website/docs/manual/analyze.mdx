@@ -88,8 +88,8 @@ A step of a later package says what it will do, its functions in MNE-Python and 
 
 Sensors, digitizer points, dipoles and the helmet are measured in head coordinates; surfaces, the source space and the
 MRI are in MRI coordinates (surface RAS). MNE Analyze draws everything in MRI coordinates and moves the objects in head
-coordinates there with the head to MRI transform of a `-trans.fif` file, or with that of an inverse operator or
-forward solution when no transform file is open. Without a transform they stay out of the scene, and the inspector's
+coordinates there with the head to MRI transform of the coregistration of the [Alignment](#alignment) step while there
+is one, else of a `-trans.fif` file, else of an inverse operator or forward solution. Without a transform they stay out of the scene, and the inspector's
 **Coordinate frames** section says which. On the inflated surface, which has no place in the head, they are hidden.
 
 ## Anatomy
@@ -136,6 +136,63 @@ ico-4 BEM models have the same surfaces, and their solutions agree to 3·10⁻�
 
 ![The Anatomy step in Analyze Dark](/img/manual/auto/mne-analyze/anatomy-dark.png)
 
+## Alignment
+
+The **Alignment** step aligns the head coordinate frame of a measurement with the MRI of the subject, as the cookbook's
+section *Aligning the coordinate frames* and MNE-Python's coregistration (`mne coreg`, `mne.coreg.Coregistration`) do,
+and writes the head to MRI transform as `-trans.fif` for the forward solution. Its side panel holds every part of it,
+generated from the commands:
+
+| Part | Command | As in MNE-Python |
+|---|---|---|
+| Digitized points | `analyze.coreg.digitization` | `Coregistration(info, subject, fiducials="auto")`: the cardinal points, head shape, EEG and HPI points of a raw, evoked or digitizer file, on the scalp `bem/<subject>-head-dense.fif` or `surf/lh.seghead` |
+| MRI fiducials | `analyze.coreg.fiducials` | `bem/<subject>-fiducials.fif`, else estimated through fsaverage (`mne.coreg.get_mni_fiducials`) |
+| Pick a fiducial | `analyze.coreg.fiducial`; **Click sets** in the panel | a click on the scalp or in the MRI sets LPA, nasion or RPA |
+| Fit to the fiducials | `analyze.coreg.fit_fiducials` | `fit_fiducials(lpa_weight, nasion_weight=10, rpa_weight)` |
+| Fit to the head shape | `analyze.coreg.fit_icp` (a job) | `fit_icp(n_iterations=20, nasion_weight=10, ...)`; **Fiducials to** `matched` is `set_fid_match("matched")` |
+| Omit distant points | `analyze.coreg.omit` | `omit_head_shape_points(distance)`; 0 takes every point again |
+| Adjust | `analyze.coreg.nudge`, `.trans`, `.reset` | the rotation and translation of `mne coreg`; a `-trans.fif` as the start; `reset()` |
+| Save | `analyze.coreg.save`, `.fiducials.save` | `mne.write_trans`; `mne.io.write_fiducials` to `bem/<subject>-fiducials.fif` |
+
+Every change can be undone (`Ctrl+Z`). The brain tile shows the scalp with the digitized points coloured by their
+distance to it - green on the skin, yellow at 2.5 mm, red from 5 mm, grey the points left out - the digitized
+fiducials as larger spheres (LPA red, nasion green, RPA blue), the MRI fiducials as glass spheres around where they
+should land, and the MEG helmet and sensors around the head; the MRI shows the scalp and the points within 4 mm of each
+plane. The inspector's **Coregistration** section lists the distances of the points to the scalp (mean, median and
+largest, per kind, as `compute_dig_mri_distances`), how far the fiducials are from the MRI fiducials, the parameters of
+the transform and where the digitized fiducials land in the MRI.
+
+![The Alignment step with the automated fit of the MNE sample data](/img/manual/auto/mne-analyze/step-alignment.png)
+
+For the MNE sample subject the automated fit of MNE-Python's tutorial - fiducials estimated through fsaverage,
+`fit_fiducials()`, `fit_icp(n_iterations=20, nasion_weight=2)`, the 4 head shape points more than 5 mm off the scalp left
+out, `fit_icp` again - gives in MNE Analyze what it gives in MNE-Python 1.11: the same transform to 4·10⁻¹¹, the same 11
+and 3 iterations, the points 1.90 mm from the scalp on average (median 1.69 mm, at most 5.67 mm). The tests
+`test_fwd_head_to_mri_fit` and `test_analyze_headless` check this on every run.
+
+![The automated fit: the points on the scalp, the helmet around the head](/img/manual/auto/mne-analyze/alignment-fit.png)
+
+![The automated fit on the MRI planes through the digitized nasion](/img/manual/auto/mne-analyze/alignment-fit-mri.png)
+
+The points lie on the skin, but the head is turned 11.3° about the left-right axis against the transform shipped with
+the sample data (`sample_audvis_raw-trans.fif`): the points move 15 mm between the two on average, and the digitized
+nasion lands 21 mm below the bridge of the nose, on the side of the nose. The head shape of the sample data leaves this
+turn nearly free (the shipped transform puts the points 2.03 mm from the scalp, the fit 1.90 mm), and the fiducials
+estimated through fsaverage are a centimetre off: the estimated nasion floats 6 mm in front of the forehead. Pick the
+fiducials on the scalp or in the MRI before the fit and save them for the subject; with the nasion picked at the
+deepest point of the bridge, the fiducials matched (**Fiducials to** `matched`) and a nasion weight of 10, the fit
+comes within 3.4° and 5 mm of the shipped transform. Check where the fiducials land: the nasion at the bridge of the
+nose, the LPA and RPA in front of the ears. With the shipped transform (`analyze.coreg.trans`) they lie there:
+
+![The shipped transform: the nasion at the bridge of the nose, the LPA at the ear](/img/manual/auto/mne-analyze/alignment-shipped.png)
+
+![The shipped transform from the front: the LPA (red) and RPA (blue) at the ears](/img/manual/auto/mne-analyze/alignment-shipped-front.png)
+
+![The shipped transform on the MRI planes through the digitized nasion](/img/manual/auto/mne-analyze/alignment-shipped-mri.png)
+
+MNE Analyze replaces MNE Align, which recorded the digitization with a Polhemus digitizer and aligned it in a wizard;
+the [migration notes](mne-analyze-migration.mdx#from-mne-align) say where its parts went.
+
 ## Results
 
 **Results › Compute Source Estimate** (`analyze.results.apply_inverse`) applies the inverse operator opened last to a
@@ -176,6 +233,10 @@ headless.
 | `analyze.anatomy.source_space`, `.bem_model`, `.bem_solution`, `.head` | Sets up the source space, the BEM model and its solution, the head surface (jobs) |
 | `analyze.anatomy.watershed`, `.recon_all` | Runs FreeSurfer's `mri_watershed` and `recon-all` (jobs) |
 | `analyze.anatomy.status` | What the subject has for the Anatomy step and what is open |
+| `analyze.coreg.digitization`, `.fiducials`, `.fiducial` | Loads the digitized points of a measurement; sets the MRI fiducials of a file, estimated or picked |
+| `analyze.coreg.fit_fiducials`, `.fit_icp`, `.omit` | Fits the head to MRI transform to the fiducials and to the head shape (a job); leaves out distant head shape points |
+| `analyze.coreg.nudge`, `.trans`, `.reset` | Moves and turns the transform; takes a `-trans.fif`; resets it (all undoable) |
+| `analyze.coreg.save`, `.fiducials.save`, `.status` | Writes the `-trans.fif` and the MRI fiducials; the transform with the distances of the points to the scalp |
 | `app.jobs`, `app.job`, `app.cancel` | The jobs and their progress; waits for one (`wait_s`); cancels one |
 | `analyze.results.apply_inverse`, `analyze.results.peak` | Computes a source estimate; where it is largest |
 | `analyze.pick` | Picks a vertex: label, position in the MRI, value |

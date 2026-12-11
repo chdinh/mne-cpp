@@ -1,17 +1,18 @@
 ---
-title: Migrating from MNE Analyze 2.x and MNE Inspect
+title: Migrating from MNE Analyze 2.x, MNE Inspect and MNE Align
 sidebar_label: Migrating from 2.x
 ---
 
-# Migrating from MNE Analyze 2.x and MNE Inspect
+# Migrating from MNE Analyze 2.x, MNE Inspect and MNE Align
 
-MNE Analyze 3.0 is a new application (decision D55). It replaces two applications of 2.x:
+MNE Analyze 3.0 is a new application (decision D55). It replaces three applications of 2.x:
 
 - **MNE Analyze 2.x**, a Qt Widgets application with the libraries `anShared` and `events` and eleven plugins;
 - **MNE Inspect**, the 3-D viewer of brain surfaces, source estimates, MRI slices and intracranial electrodes,
-  and its WebAssembly build.
+  and its WebAssembly build;
+- **MNE Align**, the coregistration wizard with live Polhemus digitization.
 
-Both are removed in 3.0; nothing of them is kept for compatibility. The new MNE Analyze is built on the shared
+All three are removed in 3.0; nothing of them is kept for compatibility. The new MNE Analyze is built on the shared
 application frame of `mne_viz` (`viz/app`), like MNE Scan: a Qt-free core (`src/apps/mne_analyze/core`), a window drawn
 by `mne_viz` in Qt or SDL3, every action a command of the registry, and the same commands headless for scripts and
 agents. It grows package by package along the MNE cookbook; the [MNE Analyze](analyze.mdx) page says what works today.
@@ -35,7 +36,7 @@ agents. It grows package by package along the MNE cookbook; the [MNE Analyze](an
 | Raw Data Viewer | The **Raw data** tile; [MNE Browse](browse-raw.mdx) for bad channels, filtering and events |
 | Averaging | The **Evoked responses** tile shows averages; averaging is a part of [MNE Browse](browse-raw.mdx) (TASK 21) |
 | Filtering, Channel Selection, Scaling, Annotation Manager | [MNE Browse](browse-raw.mdx) |
-| Co-registration | The **Alignment** step (package A3, which absorbs [MNE Align](mne-align.mdx)) |
+| Co-registration | The [**Alignment**](analyze.mdx#alignment) step |
 | Dipole Fit | Dipole files open now; fitting arrives with package A5, which absorbs the GUI of [`mne_dipole_fit`](dipole-fit.mdx) |
 | Real-time | [MNE Scan](scan.mdx) |
 | Source Localization | **Results › Compute Source Estimate** (`analyze.results.apply_inverse`), equal to `mne.minimum_norm.apply_inverse` |
@@ -53,6 +54,34 @@ agents. It grows package by package along the MNE cookbook; the [MNE Analyze](an
 | Pick dock | The inspector's **Pick** section: vertex, aparc label, MRI surface RAS, scanner RAS, T1 voxel, value |
 | **File › Import/Export MNA project** | `analyze.file.open` and `analyze.project.write` (`.mna` references the files, `.mnx` embeds them) |
 | Several viewports | Tiles: split, tab, maximise and detach |
+
+## From MNE Align
+
+MNE Align (`mne_align`) is removed in 3.0; its coregistration is the [Alignment](analyze.mdx#alignment) step of MNE
+Analyze, which fits as MNE-Python's `mne coreg` does and gives MNE-Python's transform.
+
+| MNE Align | MNE Analyze 3.0 |
+|---|---|
+| Step 1, **Setup**: load the head BEM | The scalp of the subject is found: the fit measures on `bem/<subject>-head-dense.fif` or `surf/lh.seghead`, the views show `bem/<subject>-head.fif` (make them in the [Anatomy](analyze.mdx#anatomy) step) |
+| Step 1: twin fiducials by a double click on the BEM | MRI fiducials of `bem/<subject>-fiducials.fif`, estimated through fsaverage, or picked: **Click sets** LPA, nasion or RPA, then a click on the scalp or in the MRI (`analyze.coreg.fiducial`); **Save the MRI fiducials** writes them for the subject |
+| Step 2, **Load FIFF…** | **Load digitized points** (`analyze.coreg.digitization`) from a raw, evoked or digitizer file |
+| Steps 2-4: live capture of fiducials, EEG cap and head shape with a Polhemus FASTRAK | Not in MNE Analyze 3.0: digitize with the acquisition software and load the file. The digitizer of MNE Align is `mne::PolhemusDigitizer` of `mne_acq`, used with `PolhemusCoregistration` |
+| Step 5, **Run ICP Fit** (point to triangle, RMSE, fiducial residuals) | **Fit to the fiducials** and **Fit to the head shape** (`analyze.coreg.fit_fiducials`, `analyze.coreg.fit_icp`, the latter a job), **Omit distant points**; the inspector's **Coregistration** section lists the distances per kind and the fiducials' distances |
+| — | **Adjust**: nudge the rotation and translation, start from a `-trans.fif`, reset; every change undoable |
+| Step 6, **Save -trans.fif…** | **Save the transform** (`analyze.coreg.save`), opened at once for the forward solution |
+| Step 6, **Save digitisation FIFF…** | Not needed: the points come from a file |
+| Step 7, **Done** | The steps bar; the session (`app.save`) keeps the coregistration |
+
+For developers:
+
+| MNE Align | 3.0 |
+|---|---|
+| `src/apps/mne_align/digitizer.{h,cpp}` (`MNEALIGN::Digitizer`) | `mne::PolhemusDigitizer` in `src/libs/mne/acq/devices/polhemus/polhemus_digitizer.h` |
+| `align_session.{h,cpp}`: `computeAlignment`, `refineByIcp` | `mne::HeadToMriFit` in `src/libs/mne/fwd/surface/head_to_mri_fit.h` (`fitFiducials`, `fitIcp`, `omitHeadShapePoints`), as `mne.coreg.Coregistration` |
+| `align_session.{h,cpp}`: `loadDigitisation`, `saveDigitisation`, `saveTrans` | `mne::read_dig_fif`, `mne::write_dig`, `mne::write_trans` of `mne_io` |
+| `mne_align.{h,cpp}`, `align_wizard.{h,cpp}`, `align_3d_view.{h,cpp}` | The Alignment panel of `AnalyzeWindow` and `AnalyzeBrainScene` in `src/apps/mne_analyze/app`, the commands in `src/apps/mne_analyze/core/analyze_coreg.{h,cpp}` |
+| `mne::viz::CoregistrationPanel` of `mne_viz` (the unused settings panel of the wizard) | Removed; the Alignment panel is generated from the `analyze.coreg.*` commands |
+| `fixtures/align_demo_fixtures.{h,cpp}`, the `mne_align_app` shots of `mne_doc_shots` | Removed; the shots of the step are `mne-analyze/step-alignment` and `mne-analyze/alignment-*` of the `mne_analyze_window` kind |
 
 ## For developers
 
