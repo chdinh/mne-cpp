@@ -89,6 +89,17 @@ public:
         Align align = Align::Left | Align::VCenter; /**< Text alignment in the padded box. */
     };
 
+    /** One row of the legend: a marker of the scene and what it stands for. */
+    struct LegendEntry
+    {
+        std::string text;             /**< What the marker stands for. */
+        Color color = Color::white(); /**< Colour of the marker. */
+        bool ring = false;            /**< Drawn as a ring, for a glass marker; else as a dot. */
+        double size = 1.0;            /**< Size of the symbol relative to the others, 0.5 to 1. */
+
+        friend bool operator==(const LegendEntry&, const LegendEntry&) = default;
+    };
+
     /** Font families of the labels; the defaults are the generic families. */
     struct Fonts
     {
@@ -166,6 +177,36 @@ public:
 
     //=========================================================================================================
     /**
+     * Sets the legend, drawn bottom left in a box; an empty legend is not drawn.
+     *
+     * @param[in] entries   The rows, from the top.
+     *
+     * @return Whether the legend changed.
+     *
+     * @since 3.0.0
+     */
+    bool set_legend(std::vector<LegendEntry> entries);
+
+    /** @return The rows of the legend. @since 3.0.0 */
+    const std::vector<LegendEntry>& legend() const
+    {
+        return m_legend;
+    }
+
+    //=========================================================================================================
+    /**
+     * @param[in] width     Width of the view in logical pixels.
+     * @param[in] height    Height of the view in logical pixels.
+     * @param[in] metrics   Text measurement.
+     *
+     * @return The box of the legend in logical pixels; empty without a legend.
+     *
+     * @since 3.0.0
+     */
+    PixelRect legend_geometry(int width, int height, const TextMetrics& metrics) const;
+
+    //=========================================================================================================
+    /**
      * @param[in] item       Label.
      * @param[in] selected   Whether a pane name is selected.
      *
@@ -205,6 +246,8 @@ public:
 private:
     Label* item_mut(Item item, int viewport);
     void draw_label(Canvas& canvas, const LabelStyle& style, const Label& label, const TextMetrics& metrics) const;
+    void draw_legend(Canvas& canvas, int width, int height, const TextMetrics& metrics) const;
+    Font legend_font() const;
 
     Fonts m_fonts;
     Color m_separator_color{160, 160, 160, 180};
@@ -215,6 +258,7 @@ private:
     std::vector<Label> m_infos;
     Label m_vertical;
     Label m_horizontal;
+    std::vector<LegendEntry> m_legend;
 };
 
 } // namespace mne::viz

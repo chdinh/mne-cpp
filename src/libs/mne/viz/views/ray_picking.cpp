@@ -64,6 +64,19 @@ std::optional<Ray> ray_from_pixel(Point pixel, const Rect& pane, const Eigen::Ma
 
 //=============================================================================================================
 
+std::optional<Point> pixel_from_model(const Eigen::Vector3f& point, const Rect& pane, const Eigen::Matrix4f& pvm)
+{
+    const Eigen::Vector4d clip = pvm.cast<double>() * Eigen::Vector4d(point.x(), point.y(), point.z(), 1.0);
+    if (!(clip.w() > 0.0)) {
+        return std::nullopt;
+    }
+    const double width = std::max(1.0, pane.width);
+    const double height = std::max(1.0, pane.height);
+    return Point{pane.x + (clip.x() / clip.w() + 1.0) * 0.5 * width, pane.y + (1.0 - clip.y() / clip.w()) * 0.5 * height};
+}
+
+//=============================================================================================================
+
 std::optional<double> intersect_ray_triangle(const Ray& ray, const Eigen::Vector3f& v0, const Eigen::Vector3f& v1,
                                              const Eigen::Vector3f& v2)
 {

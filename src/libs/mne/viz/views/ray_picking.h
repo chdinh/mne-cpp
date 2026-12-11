@@ -88,6 +88,21 @@ VIZSHARED_EXPORT std::optional<Ray> ray_from_pixel(Point pixel, const Rect& pane
 
 //=============================================================================================================
 /**
+ * The pixel a point of model space is drawn at, the inverse of ray_from_pixel().
+ *
+ * @param[in] point   Point in model space.
+ * @param[in] pane    Pane rectangle; widths and heights below 1 count as 1.
+ * @param[in] pvm     Projection * view * model matrix of the pane (OpenGL clip space).
+ *
+ * @return The pixel in the coordinates of @p pane (y growing downwards), or nothing when the point lies behind the
+ *         camera.
+ *
+ * @since 3.0.0
+ */
+VIZSHARED_EXPORT std::optional<Point> pixel_from_model(const Eigen::Vector3f& point, const Rect& pane, const Eigen::Matrix4f& pvm);
+
+//=============================================================================================================
+/**
  * Möller–Trumbore ray–triangle intersection in double precision; edges and vertices count as inside with a
  * tolerance of 1e-7 in barycentric coordinates.
  *

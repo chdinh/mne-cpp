@@ -2362,8 +2362,12 @@ bool BrainSceneView::setTransformation(const mne::Transform& headToMri)
 void BrainSceneView::refreshSensorTransforms()
 {
     const Eigen::Matrix4f headToMri = (m_applySensorTrans && !m_headToMriTrans.empty()) ? Eigen::Matrix4f(m_headToMriTrans.trans) : Eigen::Matrix4f::Identity();
+    // Markers, rays and the probe are in world coordinates already (BrainMarker): they stay where they are put
+    const auto in_world = [](const std::string& key) {
+        return key.starts_with("dig_static_") || key.starts_with("dig_live_") || key.starts_with("dig_ray_") || key.starts_with("dig_probe_");
+    };
     for (const auto& [key, surface] : m_surfaces) {
-        if ((key.starts_with("sens_") || key.starts_with("dig_")) && surface) {
+        if ((key.starts_with("sens_") || key.starts_with("dig_")) && !in_world(key) && surface) {
             const int node = nodeForSurface(surface);
             surface->applyTransform(node >= 0 ? nodeTransform(node) : headToMri);
         }
@@ -2918,6 +2922,29 @@ void BrainSceneView::clearStaticMarkers()
     if (std::erase_if(m_surfaces, [](const auto& entry) { return entry.first.starts_with("dig_static_"); }) > 0) {
         requestUpdate();
     }
+}
+
+//=============================================================================================================
+
+void BrainSceneView::setLegend(std::vector<BrainViewOverlay::LegendEntry> entries)
+{
+    if (m_overlay.set_legend(std::move(entries))) {
+        markOverlayDirty();
+        requestUpdate();
+    }
+}
+
+//=============================================================================================================
+
+std::optional<Point> BrainSceneView::projectToPixel(const Eigen::Vector3f& position, int pixelWidth, int pixelHeight) const
+{
+    const std::vector<BrainScenePane> all = panes(pixelWidth, pixelHeight);
+    if (all.empty()) {
+        return std::nullopt;
+    }
+    const GPURect& viewport = all.front().viewport;
+    return pixel_from_model(position, Rect{static_cast<double>(viewport.x), static_cast<double>(viewport.y), static_cast<double>(viewport.width), static_cast<double>(viewport.height)},
+                            all.front().camera.pvm());
 }
 
 //=============================================================================================================

@@ -302,6 +302,16 @@ void test_ray_picking()
     const std::optional<SphereCrossing> inside = intersect_ray_sphere(Ray{{0, 0, -3}, {0, 0, -1}}, {0, 0, -3}, 1.0f);
     CHECK(inside && near(inside->entry, -1.0) && near(inside->exit, 1.0));
     CHECK(!intersect_ray_sphere(Ray{{2, 0, 0}, {0, 0, -1}}, {0, 0, -3}, 1.0f));
+
+    // pixel_from_model() inverts ray_from_pixel(): the point where the ray through a pixel crosses z = 1 projects back
+    const std::optional<Ray> through_pixel = ray_from_pixel({250, 170}, {100, 50, 800, 600}, straight);
+    CHECK(through_pixel.has_value());
+    if (through_pixel) {
+        const Eigen::Vector3f at = through_pixel->origin + through_pixel->direction * ((1.0f - through_pixel->origin.z()) / through_pixel->direction.z());
+        const std::optional<Point> back = pixel_from_model(at, {100, 50, 800, 600}, straight);
+        CHECK(back && near(back->x, 250.0, 1e-3) && near(back->y, 170.0, 1e-3));
+    }
+    CHECK(!pixel_from_model({0, 0, 10}, {0, 0, 800, 600}, straight)); // behind the camera
 }
 
 //=============================================================================================================
@@ -647,6 +657,16 @@ void test_overlay()
     CHECK(!overlay.item(BrainViewOverlay::Item::FpsLabel)->visible);
     CHECK(!overlay.item(BrainViewOverlay::Item::ViewportInfoLabel, 2)->visible);
     CHECK(to_svg(overlay.draw(640, 480, metrics)).find("Vertices") == std::string::npos);
+
+    // A legend: bottom left, a row per entry, gone again when it is emptied
+    CHECK(overlay.legend_geometry(640, 480, metrics) == PixelRect{});
+    CHECK(overlay.set_legend({{"point on the scalp", Color{0, 154, 68}, false, 0.5}, {"MRI fiducials (glass)", Color{220, 220, 220}, true, 1.0}}));
+    CHECK(!overlay.set_legend(overlay.legend()));
+    const PixelRect legend = overlay.legend_geometry(640, 480, metrics);
+    CHECK(legend.x == 10 && legend.y + legend.height == 470 && legend.width > 100 && legend.height > 2 * static_cast<int>(metrics.height(Font{"", 0.0, 12.0})));
+    const std::string with_legend = to_svg(overlay.draw(640, 480, metrics));
+    CHECK(with_legend.find("MRI fiducials (glass)") != std::string::npos && with_legend.find("point on the scalp") != std::string::npos);
+    CHECK(overlay.set_legend({}) && to_svg(overlay.draw(640, 480, metrics)).find("MRI fiducials") == std::string::npos);
 }
 
 /** An icosphere of radius @p radius: six floats (position, normal) per vertex and 32-bit triangle indices. */

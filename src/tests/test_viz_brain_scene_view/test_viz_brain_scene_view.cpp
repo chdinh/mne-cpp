@@ -24,6 +24,7 @@
 #include <mne/viz/host/settings_store.h>
 #include <mne/connectivity/network/connectivity_network.h>
 #include <mne/core/dig_point.h>
+#include <mne/core/transform.h>
 #include <mne/fs/freesurfer_annotation.h>
 #include <mne/fs/freesurfer_surface.h>
 #include <mne/fwd/bem/bem_surface.h>
@@ -603,6 +604,27 @@ void test_frames_picking_and_overlay(const ScratchFolder& folder)
     view.clearLiveRay();
     view.clearProbeVisualization();
     CHECK(std::ranges::none_of(view.surfaces(), [](const auto& entry) { return entry.first.starts_with("dig_"); }));
+
+    // Static markers are in world coordinates: a head to MRI transform set after them does not move them, and the
+    // camera framing them projects their centre to the centre of a frame
+    const Eigen::Vector3f markerAt(0.01f, 0.02f, 0.06f);
+    view.setStaticMarkers({BrainMarker{markerAt, Color{40, 180, 70}, 0.005f, false}});
+    view.setTransformation(mne::Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, Eigen::Matrix3f::Identity(), Eigen::Vector3f(0.0f, 0.03f, 0.0f)));
+    Eigen::Vector3f low;
+    Eigen::Vector3f high;
+    view.surfaces().at("dig_static_0")->boundingBox(low, high);
+    CHECK(((low + high) * 0.5f - markerAt).norm() < 1e-6f);
+    view.clearTransformation();
+    view.setCameraFocusOverride(markerAt, 0.1f);
+    const std::optional<Point> projected = view.projectToPixel(markerAt, 320, 240);
+    CHECK(projected && std::abs(projected->x - 160.0) < 0.5 && std::abs(projected->y - 120.0) < 0.5);
+    view.clearCameraFocusOverride();
+    view.clearStaticMarkers();
+    // The legend goes to the overlay; an empty one removes it
+    view.setLegend({{"nasion, digitized", Color{40, 180, 70}, false, 0.8}, {"MRI fiducials (glass)", Color{220, 220, 220}, true, 1.0}});
+    CHECK(view.legend().size() == 2 && view.legend()[1].ring);
+    view.setLegend({});
+    CHECK(view.legend().empty());
 
     // The automated rotation turns the single view's camera while the host ticks
     const Eigen::Quaternionf before = view.cameraRotation();

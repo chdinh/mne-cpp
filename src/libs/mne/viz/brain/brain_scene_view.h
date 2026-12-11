@@ -672,6 +672,32 @@ public:
     /** The cameras frame the scene again. @since 3.0.0 */
     void clearCameraFocusOverride();
 
+    /**
+     * Where a point of the scene is drawn in a frame of the view: through the camera of the first pane.
+     *
+     * @param[in] position      Position in world coordinates, as BrainMarker::position (MRI surface RAS, m).
+     * @param[in] pixelWidth    Width of the frame, pixels.
+     * @param[in] pixelHeight   Height of the frame, pixels.
+     *
+     * @return The pixel from the top left, or nothing when the point lies behind the camera.
+     *
+     * @since 3.0.0
+     */
+    std::optional<Point> projectToPixel(const Eigen::Vector3f& position, int pixelWidth, int pixelHeight) const;
+
+    /**
+     * @param[in] entries   The legend of what the scene shows, drawn bottom left over the panes; empty for none.
+     *
+     * @since 3.0.0
+     */
+    void setLegend(std::vector<BrainViewOverlay::LegendEntry> entries);
+
+    /** @return The legend. @since 3.0.0 */
+    const std::vector<BrainViewOverlay::LegendEntry>& legend() const
+    {
+        return m_overlay.legend();
+    }
+
     /** Removes the sensor field and stops the sensor stream. @since 3.0.0 */
     void clearEvoked();
 

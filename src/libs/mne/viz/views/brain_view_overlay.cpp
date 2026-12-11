@@ -300,6 +300,82 @@ void BrainViewOverlay::draw_label(Canvas& canvas, const LabelStyle& style, const
 
 //=============================================================================================================
 
+bool BrainViewOverlay::set_legend(std::vector<LegendEntry> entries)
+{
+    if (entries == m_legend) {
+        return false;
+    }
+    m_legend = std::move(entries);
+    return true;
+}
+
+//=============================================================================================================
+
+Font BrainViewOverlay::legend_font() const
+{
+    return label_font(m_fonts.sans_serif, 12, false);
+}
+
+//=============================================================================================================
+
+PixelRect BrainViewOverlay::legend_geometry(int width, int height, const TextMetrics& metrics) const
+{
+    if (m_legend.empty()) {
+        return {};
+    }
+    // A symbol column, the texts, padding around; bottom left with a margin
+    const Font font = legend_font();
+    const double row = std::ceil(metrics.height(font) + 4.0);
+    double text = 0.0;
+    for (const LegendEntry& entry : m_legend) {
+        text = std::max(text, metrics.advance(font, entry.text));
+    }
+    constexpr int kMargin = 10;
+    constexpr int kPad = 8;
+    const int boxWidth = std::min(width - 2 * kMargin, static_cast<int>(std::ceil(kPad + row + 6.0 + text + kPad)));
+    const int boxHeight = static_cast<int>(std::ceil(2.0 * kPad + row * static_cast<double>(m_legend.size())));
+    return PixelRect{kMargin, std::max(0, height - kMargin - boxHeight), std::max(0, boxWidth), boxHeight};
+}
+
+//=============================================================================================================
+
+void BrainViewOverlay::draw_legend(Canvas& canvas, int width, int height, const TextMetrics& metrics) const
+{
+    const PixelRect geometry = legend_geometry(width, height, metrics);
+    if (m_legend.empty() || geometry.width <= 0) {
+        return;
+    }
+    const Font font = legend_font();
+    const double row = std::ceil(metrics.height(font) + 4.0);
+    constexpr double kPad = 8.0;
+    const Rect box = geometry.to_rect();
+    canvas.save();
+    canvas.clip_rect(box);
+    canvas.set_pen(Pen{Color{255, 255, 255, 60}, 1.0});
+    canvas.set_brush(Brush::solid(Color{0, 0, 0, 150}));
+    canvas.draw_rounded_rect(box.adjusted(0.5, 0.5, -0.5, -0.5), 4.0, 4.0);
+    canvas.set_font(font);
+    for (std::size_t i = 0; i < m_legend.size(); ++i) {
+        const LegendEntry& entry = m_legend[i];
+        const double top = box.y + kPad + static_cast<double>(i) * row;
+        const Point centre{box.x + kPad + row * 0.5, top + row * 0.5};
+        const double radius = row * 0.32 * std::clamp(entry.size, 0.5, 1.0);
+        if (entry.ring) {
+            canvas.set_pen(Pen{entry.color, 1.6});
+            canvas.set_brush(Brush::solid(Color{entry.color.r, entry.color.g, entry.color.b, 60}));
+        } else {
+            canvas.set_pen(Pen::none());
+            canvas.set_brush(Brush::solid(entry.color));
+        }
+        canvas.draw_ellipse(centre, radius, radius);
+        canvas.set_pen(Color{235, 235, 235, 255});
+        canvas.draw_text(Rect{box.x + kPad + row + 6.0, top, box.width - 2.0 * kPad - row - 6.0, row}, Align::Left | Align::VCenter, entry.text);
+    }
+    canvas.restore();
+}
+
+//=============================================================================================================
+
 DisplayList BrainViewOverlay::draw(int width, int height, const TextMetrics& metrics) const
 {
     Canvas canvas(width, height);
@@ -328,6 +404,7 @@ DisplayList BrainViewOverlay::draw(int width, int height, const TextMetrics& met
             draw_label(canvas, style(Item::ViewportInfoLabel), m_infos[i], metrics);
         }
     }
+    draw_legend(canvas, width, height, metrics);
     return canvas.take();
 }
 
