@@ -39,6 +39,8 @@ if(WITH_CODE_COV)
 endif()
 
 add_subdirectory(test_mne_testing_helper)
+# The test framework of MNE-CPP (D60), without Qt
+add_subdirectory(test_mne_test)
 # Every command-line tool, also without Qt
 add_subdirectory(test_tool_smoke)
 # The minimal acquisition program, without Qt; CI builds it statically and tracks its size (G15)

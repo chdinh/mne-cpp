@@ -1,0 +1,223 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     test_mne_test.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    The test framework of MNE-CPP (src/tests/common/mne_test.h, T26.1): its checks, data tables and hooks in
+ *           a passing suite, and a failing suite run as a second process whose output and exit code are checked.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "../common/mne_test.h"
+
+#include <mne/base/process.h>
+#include <mne/base/string_utils.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <cstdlib>
+#include <limits>
+#include <string>
+#include <vector>
+
+//=============================================================================================================
+// DEFINE LOCAL CLASSES
+//=============================================================================================================
+
+namespace
+{
+
+#ifdef _WIN32
+constexpr const char* kSelf = "test_mne_test.exe";
+#else
+constexpr const char* kSelf = "test_mne_test";
+#endif
+
+/** Every check that passes, the hooks in their order and the data tables. */
+class TestFramework
+{
+public:
+    void initTestCase()
+    {
+        m_events.emplace_back("initTestCase");
+    }
+
+    void init()
+    {
+        m_events.emplace_back("init");
+    }
+
+    void cleanup()
+    {
+        m_events.emplace_back("cleanup");
+    }
+
+    /** Qt Test's comparison of floating-point values: relative 1e-12 (double) and 1e-5 (float), absolute near zero. */
+    void floatingPoint()
+    {
+        MNE_VERIFY(mne::test::detail::equal(1.0, 1.0 + 1e-13));
+        MNE_VERIFY(!mne::test::detail::equal(1.0, 1.0 + 1e-11));
+        MNE_VERIFY(mne::test::detail::equal(1.0f, 1.0f + 1e-6f));
+        MNE_VERIFY(!mne::test::detail::equal(1.0f, 1.0f + 1e-4f));
+        MNE_VERIFY(mne::test::detail::equal(0.0, 1e-13));
+        MNE_VERIFY(!mne::test::detail::equal(0.0, 1e-11));
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        MNE_VERIFY(mne::test::detail::equal(nan, nan));
+        MNE_VERIFY(mne::test::detail::equal(inf, inf));
+        MNE_VERIFY(!mne::test::detail::equal(-inf, inf));
+        MNE_VERIFY(!mne::test::detail::equal(1.0, nan));
+        MNE_COMPARE(0.1 + 0.2, 0.3);
+    }
+
+    void stringsAndIntegers()
+    {
+        const std::string text = "abc";
+        MNE_COMPARE(text, "abc");
+        MNE_COMPARE(std::string_view("x"), std::string("x"));
+        MNE_COMPARE(static_cast<int>(text.size()), 3);
+        MNE_VERIFY2(text.size() == 3, "three letters");
+        MNE_VERIFY2(text.size() == 3, std::string("three letters"));
+    }
+
+    void square_data()
+    {
+        mne::test::add_column<double>("x");
+        mne::test::add_column<double>("expected");
+        mne::test::add_column<std::string>("name");
+        // Integer literals become doubles in a double column
+        mne::test::new_row("two") << 2 << 4.0 << "two";
+        mne::test::add_row("x=%d", 3) << 3.0 << 9 << std::string("three");
+    }
+
+    void square()
+    {
+        MNE_FETCH(double, x);
+        MNE_FETCH(double, expected);
+        MNE_FETCH(std::string, name);
+        MNE_COMPARE(x * x, expected);
+        MNE_VERIFY(!name.empty());
+        MNE_VERIFY(mne::test::current_data_tag() == name || mne::test::current_data_tag() == "x=3");
+        m_rows.push_back(mne::test::current_data_tag());
+    }
+
+    void skipped()
+    {
+        MNE_SKIP("the framework's skip");
+    }
+
+    void hooksAndRows()
+    {
+        // initTestCase, then init and cleanup around every function and row before this one
+        MNE_COMPARE(m_events.front(), std::string("initTestCase"));
+        MNE_COMPARE(static_cast<int>(m_events.size()), 1 + 2 * 5 + 1);
+        MNE_COMPARE(m_rows, (std::vector<std::string>{"two", "x=3"}));
+    }
+
+    /** The failing suite as a second process: its output lines and its exit code. */
+    void failingSuite()
+    {
+        const std::filesystem::path self = mne::executable_dir() / kSelf;
+        mne::ProcessOptions options;
+        options.environment = {{"MNE_TEST_RUN_FAILING", "1"}};
+        options.timeout = std::chrono::seconds(60);
+        const mne::ProcessResult run = mne::run_process(self, std::vector<std::string>{}, options);
+        MNE_VERIFY2(run.started, run.error);
+        MNE_COMPARE(run.exit_code, 4);
+        const std::string& out = run.std_out;
+        MNE_VERIFY2(out.find("FAIL!  : TestFailing::comparison() Compared values are not the same") != std::string::npos, out);
+        MNE_VERIFY2(out.find("Actual   (1 + 1): 2") != std::string::npos, out);
+        MNE_VERIFY2(out.find("FAIL!  : TestFailing::verified() 'false' returned FALSE. (with a reason)") != std::string::npos, out);
+        MNE_VERIFY2(out.find("FAIL!  : TestFailing::rows(bad)") != std::string::npos, out);
+        MNE_VERIFY2(out.find("PASS   : TestFailing::rows(good)") != std::string::npos, out);
+        MNE_VERIFY2(out.find("FAIL!  : TestFailing::checked() CHECK(false) failed") != std::string::npos, out);
+        MNE_VERIFY2(out.find("SKIP   : TestFailing::skipped() why") != std::string::npos, out);
+        MNE_VERIFY2(out.find("Totals: 2 passed, 4 failed, 1 skipped") != std::string::npos, out);
+        // A failed check ends the function: the line after it never ran
+        MNE_VERIFY2(out.find("after the failure") == std::string::npos, out);
+    }
+
+private:
+    std::vector<std::string> m_events;
+    std::vector<std::string> m_rows;
+};
+
+bool helper_that_checks()
+{
+    MNE_CHECK(false);
+    return true;
+}
+
+/** Fails in every way the framework reports. */
+class TestFailing
+{
+public:
+    void comparison()
+    {
+        MNE_COMPARE(1 + 1, 3);
+        std::printf("after the failure\n");
+    }
+
+    void verified()
+    {
+        MNE_VERIFY2(false, "with a reason");
+    }
+
+    void rows_data()
+    {
+        mne::test::add_column<int>("value");
+        mne::test::new_row("good") << 1;
+        mne::test::new_row("bad") << 2;
+    }
+
+    void rows()
+    {
+        MNE_FETCH(int, value);
+        MNE_COMPARE(value, 1);
+    }
+
+    void checked()
+    {
+        MNE_VERIFY(helper_that_checks());
+    }
+
+    void skipped()
+    {
+        MNE_SKIP("why");
+    }
+
+    void passes()
+    {
+        MNE_VERIFY(true);
+    }
+};
+
+} // namespace
+
+//=============================================================================================================
+// MAIN
+//=============================================================================================================
+
+int main(int argc, char** argv)
+{
+    if (std::getenv("MNE_TEST_RUN_FAILING") != nullptr) {
+        using MneTestSuite = TestFailing;
+        return mne::test::run<TestFailing>("TestFailing",
+                                           {MNE_TEST(comparison), MNE_TEST(verified), MNE_TEST_DATA(rows), MNE_TEST(checked), MNE_TEST(skipped), MNE_TEST(passes)},
+                                           argc, argv);
+    }
+    using MneTestSuite = TestFramework;
+    return mne::test::run<TestFramework>("TestFramework",
+                                         {MNE_TEST(floatingPoint), MNE_TEST(stringsAndIntegers), MNE_TEST_DATA(square), MNE_TEST(skipped),
+                                          MNE_TEST(hooksAndRows), MNE_TEST(failingSuite)},
+                                         argc, argv);
+}
