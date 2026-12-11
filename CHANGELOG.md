@@ -3232,6 +3232,16 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 | Qt usage `mne_browse` | 4,180 tokens | `qt_free` |
 | coverage floor `src/apps/mne_browse` | 64 % | 80 % (measured 90.9 % locally) |
 
+### Workflow scenarios (TASK 23, T23.1, D56; N11)
+
+Documented workflows of the applications become tests: `src/tests/workflows/<application>/<name>.scenario.json`
+with a JSON Schema (`scenario.schema.json`): the application, the data, the MNE-Python oracles and ordered steps,
+each with a goal in user words, the reference command and expectations (values against the oracle, placement and
+frame, UI state, screenshots with the expected anatomy, undo and redo, structured errors with hints, time budgets).
+`scripts/quality/validate_workflow_scenarios.py` checks them in the Quality jobs (and with `--registry` against the
+registries of the built applications). The first scenario is the MNE Analyze cookbook on the auditory responses of
+the sample data (forward to movie, 11 steps). Documented in "Writing a Unit Test".
+
 ### MNE Analyze: Forward, Covariance, Inverse, Labels, Morph and Movie (TASK 16, A4; N11)
 
 The cookbook of MNE Analyze continues after Alignment with six steps, each as undoable `analyze.*` commands with
