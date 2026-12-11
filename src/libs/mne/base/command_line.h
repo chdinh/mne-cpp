@@ -91,7 +91,7 @@ enum class CommandLinePathRole : std::uint8_t
  *
  * @since 3.0.0
  */
-struct CommandLineValueInfo
+struct BASESHARED_EXPORT CommandLineValueInfo
 {
     CommandLineType type = CommandLineType::Unspecified;  /**< The type of the value. */
     CommandLinePathRole path = CommandLinePathRole::None; /**< Whether a path is read or written; implies type Path. */
