@@ -235,6 +235,13 @@ JSONObject limits_json(const std::map<std::string, double>& limits)
     return json;
 }
 
+// GCC 14 with --coverage -O1 reports moving a JSONValue into a JSONArray as reading the uninitialized storage of the
+// variant's inactive vector alternatives (a false positive);
+// no other compiler or optimisation level does
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 /** @return The filter as JSON. */
 JSONObject filter_json(const BrowseFilter& filter)
 {
@@ -244,6 +251,9 @@ JSONObject filter_json(const BrowseFilter& filter)
     }
     return JSONObject{{"highpass", filter.highpass}, {"lowpass", filter.lowpass}, {"notch", notch}, {"active", filter.active}};
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 /** @return The projectors as JSON. */
 JSONArray projectors_json(const std::vector<Projection>& projs)
@@ -403,6 +413,11 @@ void BrowseCommands::add_undoable(CommandEntry entry, viz::Application::Undoable
 
 //=============================================================================================================
 
+// The JSON arrays of the data read below: the same false positive of GCC 14 as filter_json()
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 void BrowseCommands::add_recording_commands()
 {
     BrowseSession& session = m_session;
@@ -598,6 +613,9 @@ void BrowseCommands::add_recording_commands()
                          return JSONValue(JSONObject{{"file", path}});
                      }});
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 //=============================================================================================================
 

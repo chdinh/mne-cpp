@@ -686,12 +686,15 @@ void BrowseFilterFigure::refresh()
     }
     plot.set_response(std::move(magnitude), nyquist);
     std::vector<double> cutoffs;
+    cutoffs.reserve(2 + filter.notch.size());
     for (const double f : {filter.highpass, filter.lowpass}) {
         if (f > 0.0) {
             cutoffs.push_back(f);
         }
     }
-    cutoffs.insert(cutoffs.end(), filter.notch.begin(), filter.notch.end());
+    for (const double f : filter.notch) {
+        cutoffs.push_back(f);
+    }
     plot.set_cutoffs(std::move(cutoffs));
     plot.set_floor_db(-80.0);
     std::string band = filter.highpass > 0.0 && filter.lowpass > 0.0 ? std::format("{:g}\xE2\x80\x93{:g} Hz", filter.highpass, filter.lowpass)
