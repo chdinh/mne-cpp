@@ -17,6 +17,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include <analyze_brain_scene.h>
 #include <analyze_commands.h>
 #include <analyze_session.h>
 #include <analyze_window.h>
@@ -27,6 +28,8 @@
 #include <mne/engine/command_registry.h>
 #include <mne/viz/app/application.h>
 #include <mne/viz/app/application_frame.h>
+#include <mne/viz/brain/brain_scene_view.h>
+#include <mne/viz/brain/brainsurface.h>
 #include <mne/viz/forms/settings_form.h>
 #include <mne/viz/panels/form_view.h>
 #include <mne/viz/workbench/tile_workspace.h>
@@ -42,13 +45,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -142,6 +148,51 @@ std::pair<double, double> warm_centre(const Image& image)
         }
     }
     return n > 0.0 ? std::pair{sx / n / image.width, sy / n / image.height} : std::pair{-1.0, -1.0};
+}
+
+/**
+ * Where the brain tile draws the fiducials of the coregistration (D45): the centre of each marker's sphere against
+ * its position in the MRI, and the pixel the camera projects the position to in a frame of the tile, with the
+ * colour drawn there. Prints a row per fiducial; returns the largest offset of a drawn marker of any kind, m.
+ */
+double coreg_marker_placement(AnalyzeWindow& window, ApplicationFrame& frame, const std::string& label, int width, int height, std::vector<std::pair<std::string, Color>>& seen)
+{
+    AnalyzeBrainScene& brain = window.brain();
+    const std::vector<BrainMarker>& markers = brain.coreg_markers();
+    const std::optional<Image> image = frame.screenshot("brain", width, height, 1.0);
+    double worst = markers.empty() ? 1.0 : 0.0;
+    seen.clear();
+    for (std::size_t i = 0; i < markers.size(); ++i) {
+        const auto found = brain.view().surfaces().find(std::format("{}{}", markers[i].transparent ? "dig_static_t_" : "dig_static_", i));
+        if (found == brain.view().surfaces().end() || !found->second) {
+            worst = 1.0;
+            continue;
+        }
+        Eigen::Vector3f low;
+        Eigen::Vector3f high;
+        found->second->boundingBox(low, high);
+        const Eigen::Vector3f centre = (low + high) * 0.5f;
+        worst = std::max(worst, static_cast<double>((centre - markers[i].position).norm()));
+        // The fiducials: digitized ones are opaque 5 mm spheres, the MRI fiducials glass 8 mm spheres
+        const bool digitized = !markers[i].transparent && markers[i].radius == 0.005f;
+        const bool mri = markers[i].transparent && markers[i].radius == 0.008f;
+        if (!digitized && !mri) {
+            continue;
+        }
+        const std::optional<Point> at = brain.view().projectToPixel(markers[i].position, width, height);
+        const std::optional<Point> drawnAt = brain.view().projectToPixel(centre, width, height);
+        Color colour{};
+        if (image && at && at->x >= 0 && at->y >= 0 && at->x < image->width && at->y < image->height) {
+            colour = image->pixel(static_cast<int>(at->x), static_cast<int>(at->y));
+        }
+        const char* name = markers[i].color.r > markers[i].color.g && markers[i].color.r > markers[i].color.b ? "LPA" : (markers[i].color.g > markers[i].color.b ? "nasion" : "RPA");
+        seen.emplace_back(std::format("{} {}", digitized ? "digitized" : "MRI", name), colour);
+        std::printf("%s: %-9s %-6s MRI (%7.2f %7.2f %7.2f) mm, drawn (%7.2f %7.2f %7.2f) mm, pixel (%6.1f %6.1f), drawn at (%6.1f %6.1f), colour there %3d %3d %3d\n",
+                    label.c_str(), digitized ? "digitized" : "MRI", name, 1000.0 * markers[i].position.x(), 1000.0 * markers[i].position.y(),
+                    1000.0 * markers[i].position.z(), 1000.0 * centre.x(), 1000.0 * centre.y(), 1000.0 * centre.z(), at ? at->x : -1.0, at ? at->y : -1.0,
+                    drawnAt ? drawnAt->x : -1.0, drawnAt ? drawnAt->y : -1.0, colour.r, colour.g, colour.b);
+    }
+    return worst;
 }
 
 /** Draws the window or a tile through ui.screenshot; into MNE_CPP_FIGURE_DIR if it is set. */
@@ -421,6 +472,40 @@ int main()
     CHECK(window.picking_fiducial().empty());
     shoot(application, frame, "mne_analyze_step_alignment");
     shoot(application, frame, "mne_analyze_alignment_brain", "brain", 900, 700);
+    // The 3-D view draws every point where the MRI views put it (D45), after the fit and with the shipped transform:
+    // each marker's sphere is centred on its MRI position, and the frame shows the fiducials' colours at the pixels
+    // the camera projects them to (the MRI nasion's glass from the side, the digitized nasion from the front)
+    {
+        const auto colour_of = [](const std::vector<std::pair<std::string, Color>>& seen, const std::string& name) {
+            const auto found = std::ranges::find(seen, name, &std::pair<std::string, Color>::first);
+            return found == seen.end() ? Color{} : found->second;
+        };
+        const auto greenish = [](Color c, int margin) {
+            return c.g > c.r + margin && c.g > c.b + margin;
+        };
+        std::vector<std::pair<std::string, Color>> seen;
+        for (const char* preset : {"lateral", "rostral"}) {
+            CHECK(application.run("analyze.view.preset", JSONObject{{"preset", preset}}).has_value());
+            frame.update(now_ms());
+            CHECK(coreg_marker_placement(window, frame, std::format("fit {}", preset), 900, 700, seen) < 1e-4);
+            CHECK(seen.size() == 6);
+            if (std::string_view(preset) == "lateral") {
+                CHECK(greenish(colour_of(seen, "MRI nasion"), 10));
+            }
+            shoot(application, frame, std::format("mne_analyze_alignment_fit_{}", preset), "brain", 900, 700);
+        }
+        CHECK(window.brain().view().legend().size() >= 6);
+        CHECK(application.run("analyze.coreg.trans", JSONObject{{"file", utf8_from_path(resource_path("data/MNE-sample-data/MEG/sample/sample_audvis_raw-trans.fif"))}}).has_value());
+        for (const char* preset : {"lateral", "rostral"}) {
+            CHECK(application.run("analyze.view.preset", JSONObject{{"preset", preset}}).has_value());
+            frame.update(now_ms());
+            CHECK(coreg_marker_placement(window, frame, std::format("shipped {}", preset), 900, 700, seen) < 1e-4);
+            if (std::string_view(preset) == "rostral") {
+                CHECK(greenish(colour_of(seen, "digitized nasion"), 40));
+            }
+            shoot(application, frame, std::format("mne_analyze_alignment_shipped_{}", preset), "brain", 900, 700);
+        }
+    }
 
     // Steps of later packages say what they will do
     CHECK(window.chrome_command("step.forward") && frame.inspect()["state"]["side_panel"].to_string() == "step");
