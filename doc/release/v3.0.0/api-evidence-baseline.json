@@ -3,24 +3,24 @@
   "generated_by": "scripts/quality/audit_api_evidence.py",
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
-    "exported_classes": 557,
-    "exported_free_functions": 415,
-    "registered_classes": 820,
+    "exported_classes": 558,
+    "exported_free_functions": 417,
+    "registered_classes": 822,
     "exported_not_registered": 5,
     "registered_function_modules": 13,
-    "registered_header_only": 255,
+    "registered_header_only": 256,
     "registered_stale": 0,
-    "registered_with_test": 729,
+    "registered_with_test": 731,
     "registered_test_unresolved": 0,
-    "registered_with_example": 614,
+    "registered_with_example": 616,
     "registered_example_not_built": 0,
     "registered_with_python_equiv": 124,
     "registered_without_api_page": 0,
-    "with_snippet": 651,
-    "public_api_units": 825,
-    "example_eligible": 616,
+    "with_snippet": 653,
+    "public_api_units": 827,
+    "example_eligible": 618,
     "example_exempt": 209,
-    "eligible_backed_by_registry_example": 611,
+    "eligible_backed_by_registry_example": 613,
     "eligible_used_by_some_example": 13,
     "examples_on_disk": 95,
     "examples_built": 95
@@ -189,13 +189,13 @@
       "with_snippet": 8
     },
     "viz": {
-      "public": 283,
-      "registered": 283,
-      "with_test": 281,
-      "eligible": 129,
-      "eligible_with_registry_example": 129,
+      "public": 285,
+      "registered": 285,
+      "with_test": 283,
+      "eligible": 131,
+      "eligible_with_registry_example": 131,
       "eligible_used_by_example": 0,
-      "with_snippet": 148
+      "with_snippet": 150
     }
   },
   "exported_free_functions": [
@@ -2267,6 +2267,16 @@
     {
       "name": "icon_from_name",
       "header": "viz/workbench/icons.h",
+      "library": "viz"
+    },
+    {
+      "name": "inspector_mode_name",
+      "header": "viz/workbench/workbench_shell.h",
+      "library": "viz"
+    },
+    {
+      "name": "inspector_mode_from_name",
+      "header": "viz/workbench/workbench_shell.h",
       "library": "viz"
     },
     {
@@ -19698,6 +19708,50 @@
         "ex_viz_workbench/main.cpp#detached_tiles_usage"
       ],
       "api_page": "doc/website/docs/api/viz/workbench-tile.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "StepLayout",
+      "header": "viz/workbench/window_layout.h",
+      "library": "viz",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_workbench",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#window_layout_usage",
+        "ex_viz_application/main.cpp#window_layout_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/step-layout.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "WindowLayout",
+      "header": "viz/workbench/window_layout.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_workbench",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#window_layout_usage",
+        "ex_viz_application/main.cpp#window_layout_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/window-layout.mdx",
       "python_equiv": null,
       "example_eligible": true,
       "exempt_reason": null
