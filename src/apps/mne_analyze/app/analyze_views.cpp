@@ -391,7 +391,7 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
         }
         // The digitized points with a dark rim, the MRI fiducials as rings
         for (const PointMark& mark : m_points.at(i)) {
-            const Point at{r.x + mark.at.x() * r.width, r.y + mark.at.y() * r.height};
+            const Point center{r.x + mark.at.x() * r.width, r.y + mark.at.y() * r.height};
             if (mark.mri_fiducial) {
                 canvas.set_brush(Brush());
                 canvas.set_pen(Pen{mark.color, 2.0});
@@ -399,7 +399,7 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
                 canvas.set_brush(Brush::solid(mark.color));
                 canvas.set_pen(Pen{Color{20, 16, 24, 220}, 1.0});
             }
-            canvas.draw_ellipse(at, mark.radius, mark.radius);
+            canvas.draw_ellipse(center, mark.radius, mark.radius);
         }
         canvas.set_brush(Brush());
         const Eigen::Vector2d uv = m_planes->image_position(kPlanes.at(i), point);
