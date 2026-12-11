@@ -50,6 +50,7 @@
 #include <mne/inv/minimum_norm/minimum_norm.h>
 #include <mne/fwd/forward.h>
 #include <mne/inv/inverse_operator.h>
+#include <mne/inv/source_estimate.h>
 #include <mne/core/covariance.h>
 #include <mne/io/fiff/fiff_cov_io.h>
 #include <mne/core/evoked.h>
@@ -510,6 +511,21 @@ void TestInvEloretaPython::kernel_matchesPython()
     // the sums by percent.
     const double gotK = K.cwiseAbs().sum();
     QVERIFY2(std::fabs(gotK - kernelAbsSum) <= 1e-4 * kernelAbsSum, qPrintable(QString("|K| sum %1, mne-python %2").arg(gotK, 0, 'g', 17).arg(kernelAbsSum, 0, 'g', 17)));
+
+    // The estimate is the kernel applied, the three components of a free source combined; dSPM and sLORETA are
+    // noise-normalised, MNE and eLORETA are not (mne.minimum_norm.apply_inverse)
+    if (method == QLatin1String("eLORETA") || method == QLatin1String("MNE")) {
+        const MatrixXd data = MatrixXd::Random(364, 4);
+        const SourceEstimate estimate = mn.calculateInverse(data, 0.0f, 0.001f, false);
+        const MatrixXd applied = K * data;
+        const int nOri = rows / 70;
+        MatrixXd expected(70, 4);
+        for (int s = 0; s < 70; ++s) {
+            expected.row(s) = nOri == 1 ? MatrixXd(applied.row(s)) : MatrixXd(applied.middleRows(s * nOri, nOri).colwise().norm());
+        }
+        QCOMPARE(estimate.data.rows(), expected.rows());
+        QVERIFY((estimate.data - expected).cwiseAbs().maxCoeff() <= 1e-12 * expected.cwiseAbs().maxCoeff());
+    }
 
     if (method == QLatin1String("eLORETA")) {
         // Two iterations are not enough: mne-python warns as well and keeps the unconverged weights.

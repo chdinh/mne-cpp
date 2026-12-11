@@ -149,9 +149,6 @@ SourceEstimate MinimumNorm::calculateInverse(const MatrixXd& data, float tmin, f
     } else if (m_bsLORETA) {
         Log::info("(sLORETA)...");
         sol = inv.noisenorm * sol;
-    } else if (m_beLoreta) {
-        Log::info("(eLORETA)...");
-        sol = inv.noisenorm * sol;
     }
     Log::info("[done]");
 
@@ -187,7 +184,8 @@ void MinimumNorm::doInverseSetup(int nave, bool pick_normal)
     //
     //   Set up the inverse according to the parameters
     //
-    inv = m_inverseOperator.prepare_inverse_operator(nave, m_fLambda, m_bdSPM || m_beLoreta, m_bsLORETA);
+    // eLORETA, like MNE, is not noise-normalised (mne.minimum_norm.prepare_inverse_operator computes no noisenorm for it)
+    inv = m_inverseOperator.prepare_inverse_operator(nave, m_fLambda, m_bdSPM, m_bsLORETA);
 
     // For eLORETA: recompute source covariance weights before assembling kernel
     if (m_beLoreta) {

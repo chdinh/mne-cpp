@@ -141,7 +141,9 @@ bool InverseOperator::assemble_kernel(const Label& label,
 {
     MatrixXd t_eigen_leads = eigen_leads.data;
     MatrixXd t_source_cov = source_cov.data;
-    if (method != "MNE")
+    // As mne.minimum_norm: only dSPM and sLORETA are noise-normalised, eLORETA is a current estimate like MNE
+    const bool normalized = method == "dSPM" || method == "sLORETA";
+    if (normalized)
         noise_norm = noisenorm;
 
     vertno = src.get_vertno();
@@ -154,7 +156,7 @@ bool InverseOperator::assemble_kernel(const Label& label,
         vertno = src.label_src_vertno_sel(label, sources);
         VectorXi src_sel = index_values<VectorXi>(sources);
 
-        if (method != "MNE" && noise_norm.rows() > 0) {
+        if (normalized && noise_norm.rows() > 0) {
             // noisenorm is diagonal, one entry per source.
             tripletList.clear();
             tripletList.reserve(src_sel.size());
