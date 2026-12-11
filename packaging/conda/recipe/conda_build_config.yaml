@@ -1,0 +1,14 @@
+# The platform requirements of MNE-CPP's libraries, above conda-forge's defaults:
+# - macOS 26, the deployment target of MNE-CPP on macOS: mne_base starts processes with
+#   posix_spawn_file_actions_addchdir and mne_io parses floating-point numbers with std::from_chars
+# - glibc 2.34: mne_base uses posix_spawn_file_actions_addchdir_np (glibc 2.29), mne_acq memfd_create (2.27)
+# - Visual Studio 2026, the compiler of MNE-CPP's Windows builds (C++23)
+c_stdlib_version:  # [osx or linux]
+  - "26.0"         # [osx]
+  - "2.34"         # [linux]
+MACOSX_SDK_VERSION:  # [osx]
+  - "26.0"           # [osx]
+c_compiler_version:  # [win]
+  - "2026"           # [win]
+cxx_compiler_version:  # [win]
+  - "2026"             # [win]

@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026 MNE-CPP Authors
+#   Christoph Dinh <christoph.dinh@mne-cpp.org>
+#
+# conda-forge recipe (rattler-build, recipe format v1) of the MNE-CPP C++ SDK: the Qt-free libraries of the SDK
+# profile full (scripts/packaging/sdk_profiles.json), built from the release tag, whose sha256
+# scripts/packaging/update_package_hashes.py writes. With MNE_CPP_SOURCE_DIR set, rattler-build builds that checkout
+# instead (the SDK Packages workflow tests the recipe this way before a release; the recipe submitted to conda-forge
+# has the url source only).
+schema_version: 1
+
+context:
+  version: "3.0.0"
+  local_source: ${{ env.get("MNE_CPP_SOURCE_DIR", default="") }}
+
+package:
+  name: mne-cpp
+  version: ${{ version }}
+
+source:
+  - if: local_source != ""
+    then:
+      path: ${{ local_source }}
+      filter:
+        include:
+          - CMakeLists.txt
+          - LICENSE
+          - cmake/**
+          - doc/CMakeLists.txt
+          - resources/fonts/**
+          - scripts/ci/sdk_consumer/**
+          - scripts/packaging/**
+          - src/**
+        exclude:
+          - src/3rdparty/qt/**
+          - src/3rdparty/eigen/**
+          - src/3rdparty/onnxruntime/**
+    else:
+      url: https://github.com/mne-tools/mne-cpp/archive/refs/tags/v${{ version }}.tar.gz
+      sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+
+build:
+  number: 0
+  script:
+    - if: unix
+      then: build.sh
+      else: bld.bat
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+  host:
+    # Eigen types are part of the public headers (case B of the eigen feedstock)
+    - eigen-abi-devel
+    - zlib
+  run:
+    - eigen
+
+tests:
+  # The downstream consumer of the SDK (T5.2) with the components of the full profile
+  - files:
+      source:
+        - scripts/ci/sdk_consumer/
+    requirements:
+      run:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+    script:
+      - if: unix
+        then:
+          - cmake -G Ninja -S scripts/ci/sdk_consumer -B consumer -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PREFIX" -DCMAKE_DISABLE_FIND_PACKAGE_Qt6=ON "-DMNE_CONSUMER_COMPONENTS=core;io;inv;dsp;acq"
+          - cmake --build consumer
+          - ctest --test-dir consumer --output-on-failure --no-tests=error
+        else:
+          - cmake -G Ninja -S scripts/ci/sdk_consumer -B consumer -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="%LIBRARY_PREFIX%" -DCMAKE_DISABLE_FIND_PACKAGE_Qt6=ON "-DMNE_CONSUMER_COMPONENTS=core;io;inv;dsp;acq"
+          - if errorlevel 1 exit 1
+          - cmake --build consumer
+          - if errorlevel 1 exit 1
+          - ctest --test-dir consumer --output-on-failure --no-tests=error
+          - if errorlevel 1 exit 1
+  # Qt-free: the package neither looks for Qt nor holds the Qt backend of viz
+  - script:
+      - if: unix
+        then:
+          - test -f "$PREFIX/lib/cmake/MNE-CPP/MNE-CPPConfig.cmake"
+          - test ! -e "$PREFIX/include/mne/viz/backends/qt"
+          - if grep -rqE 'Qt[56]?::|find_dependency\(Qt' "$PREFIX/lib/cmake/MNE-CPP"; then exit 1; fi
+        else:
+          - if not exist "%LIBRARY_PREFIX%\\lib\\cmake\\MNE-CPP\\MNE-CPPConfig.cmake" exit 1
+          - if exist "%LIBRARY_PREFIX%\\include\\mne\\viz\\backends\\qt" exit 1
+
+about:
+  homepage: https://mne-cpp.github.io
+  repository: https://github.com/mne-tools/mne-cpp
+  documentation: https://mne-cpp.github.io/docs/get-started
+  license: BSD-3-Clause
+  license_file: LICENSE
+  summary: C++ libraries for MEG/EEG data, acquisition, forward and inverse modelling and signal processing
+  description: |
+    MNE-CPP's C++ SDK without Qt: the libraries of the SDK profile full (data model and file formats, acquisition,
+    forward and inverse modelling, connectivity, statistics, signal processing, MNA graphs and their engine, and
+    the toolkit-free visualization core), found with find_package(MNE-CPP COMPONENTS ...).
+
+extra:
+  recipe-maintainers:
+    - chdinh

@@ -1,0 +1,53 @@
+{
+  "name": "mne-cpp",
+  "version": "3.0.0",
+  "description": "MNE-CPP: C++ libraries for MEG/EEG data, acquisition, forward and inverse modelling and signal processing, without Qt.",
+  "homepage": "https://mne-cpp.github.io",
+  "license": "BSD-3-Clause",
+  "supports": "!(uwp | x86 | arm32 | emscripten)",
+  "dependencies": [
+    "eigen3",
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    },
+    "zlib"
+  ],
+  "features": {
+    "acquisition": {
+      "description": "SDK profile acquisition: mne_network, mne_acq (devices, LSL, simulators) and mne_acq_fiff."
+    },
+    "full": {
+      "description": "SDK profile full: every Qt-free library (adds mne_mna, mne_engine and mne_viz to signal and acquisition).",
+      "dependencies": [
+        {
+          "name": "mne-cpp",
+          "default-features": false,
+          "features": [
+            "acquisition",
+            "signal"
+          ]
+        }
+      ]
+    },
+    "neuro": {
+      "description": "SDK profile neuro: anatomy, forward and inverse modelling, connectivity, statistics and mne_ml."
+    },
+    "signal": {
+      "description": "SDK profile signal: mne_dsp with the neuro libraries it links.",
+      "dependencies": [
+        {
+          "name": "mne-cpp",
+          "default-features": false,
+          "features": [
+            "neuro"
+          ]
+        }
+      ]
+    }
+  }
+}

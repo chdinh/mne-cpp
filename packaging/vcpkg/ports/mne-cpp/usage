@@ -1,0 +1,6 @@
+mne-cpp provides CMake targets, one per library and component (core, io, channels, acq, dsp, inv, ...):
+
+    find_package(MNE-CPP CONFIG REQUIRED COMPONENTS io dsp)
+    target_link_libraries(main PRIVATE MNE-CPP::io MNE-CPP::dsp)
+
+The features select the SDK profile: none (core), acquisition, neuro, signal or full.

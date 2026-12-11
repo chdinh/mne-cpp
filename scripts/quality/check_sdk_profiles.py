@@ -24,8 +24,8 @@ libraries it links are installed. This script checks the profile file against th
   profile is tested with are libraries of the profile.
 
 With ``--installed <prefix> --profile <name>`` it checks an installed profile instead: the prefix holds the targets
-file of every library of the profile (optional ones may be missing) and no targets file, header directory or library
-binary of a library outside it.
+file of every library of the profile (optional ones may be missing; in ``lib/cmake/MNE-CPP``, or ``share/mne-cpp``
+where vcpkg moved them) and no targets file, header directory or library binary of a library outside it.
 
 Usage
 -----
@@ -156,7 +156,9 @@ def check_installed(prefix: Path, profiles: list[dict[str, Any]], graph: dict[st
     libraries, optional = resolve(profiles, name)
     errors: list[str] = []
 
-    config = prefix / "lib" / "cmake" / "MNE-CPP"
+    # vcpkg moves the package files to share/<port>
+    candidates = [prefix / "lib" / "cmake" / "MNE-CPP", prefix / "share" / "mne-cpp"]
+    config = next((c for c in candidates if (c / "MNE-CPPConfig.cmake").is_file()), candidates[0])
     if not (config / "MNE-CPPConfig.cmake").is_file():
         errors.append(f"{config / 'MNE-CPPConfig.cmake'} is missing")
     installed = {m.group(1) for f in config.glob("*Targets.cmake") if (m := _TARGETS_RE.match(f.name))}

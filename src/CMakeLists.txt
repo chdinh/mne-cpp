@@ -480,7 +480,11 @@ if(NOT WASM)
 
 include(CMakePackageConfigHelpers)
 
-if(DEFINED MNE_CPP_EIGEN_PACKAGE_ROOT)
+# The SDK archives bring the Eigen package MNE-CPP was built with; package managers (vcpkg, conda) provide Eigen
+# as a package of its own and turn this off.
+option(MNE_CPP_INSTALL_EIGEN "Install the Eigen package MNE-CPP is built with into the SDK (component sdk)" ON)
+
+if(MNE_CPP_INSTALL_EIGEN AND DEFINED MNE_CPP_EIGEN_PACKAGE_ROOT)
     if(EXISTS "${MNE_CPP_EIGEN_PACKAGE_ROOT}/include/eigen3")
         install(DIRECTORY "${MNE_CPP_EIGEN_PACKAGE_ROOT}/include/eigen3"
             DESTINATION include
