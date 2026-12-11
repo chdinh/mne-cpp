@@ -91,8 +91,11 @@ const std::vector<AnalyzeStep>& mne::analyze_steps()
          "The source space on the white matter surface and the BEM model and solution of the subject's skull and scalp, from the FreeSurfer "
          "reconstruction (mne_setup_source_space, mne_watershed_bem, mne_setup_forward_model).",
          "A2", true, "mne.setup_source_space, mne.make_bem_model, mne.make_bem_solution, mne.bem.make_watershed_bem, mne.bem.make_scalp_surfaces"},
-        {"alignment", "Alignment", "The MRI and the head coordinate frame aligned on the fiducials and the head shape, written as -trans.fif (mne_analyze, MNE Align).", "A3",
-         false, "mne.gui.coregistration, mne.coreg.Coregistration"},
+        {"alignment", "Alignment",
+         "The head and MRI coordinate frames aligned as mne coreg does: the digitized points of a measurement fitted to the fiducials and the scalp "
+         "(MRI fiducials of the subject, picked, or estimated through fsaverage), head shape points far from the scalp left out, nudged, and written "
+         "as -trans.fif (the coordinate alignment of mne_analyze, MNE Align).",
+         "A3", true, "mne.coreg.Coregistration, mne.coreg.get_mni_fiducials, mne.gui.coregistration, mne.write_trans"},
         {"forward", "Forward", "The forward solution of the measurement on the source space and BEM (mne_forward_solution).", "A4", false, "mne.make_forward_solution"},
         {"covariance", "Covariance", "The noise covariance of empty-room or pre-stimulus data, regularised (mne_process_raw --cov).", "A4", false,
          "mne.compute_raw_covariance, mne.compute_covariance"},
@@ -456,7 +459,8 @@ void AnalyzeSession::clear()
     m_selected.clear();
     m_t1.reset();
     m_t1Path.clear();
-    for (const Change change : {Change::Subject, Change::Files, Change::Estimate, Change::View, Change::Step, Change::Pick}) {
+    m_coreg = AnalyzeCoregistration();
+    for (const Change change : {Change::Subject, Change::Files, Change::Estimate, Change::View, Change::Step, Change::Pick, Change::Coregistration}) {
         notify(change);
     }
 }
@@ -738,8 +742,19 @@ bool AnalyzeSession::set_step(const std::string& step)
 
 //=============================================================================================================
 
+void AnalyzeSession::set_coregistration(AnalyzeCoregistration coreg)
+{
+    m_coreg = std::move(coreg);
+    notify(Change::Coregistration);
+}
+
+//=============================================================================================================
+
 std::optional<Transform> AnalyzeSession::head_to_mri() const
 {
+    if (m_coreg.active()) {
+        return m_coreg.fit->headToMriTransform();
+    }
     if (const File* trans = latest(AnalyzeFileKind::Transform)) {
         if (Expected<Transform> read = read_trans(trans->content->path, FIFFV_COORD_HEAD, FIFFV_COORD_MRI)) {
             return *read;
@@ -763,6 +778,9 @@ std::optional<Transform> AnalyzeSession::head_to_mri() const
 
 std::string AnalyzeSession::head_to_mri_source() const
 {
+    if (m_coreg.active()) {
+        return "coregistration";
+    }
     if (const File* trans = latest(AnalyzeFileKind::Transform)) {
         return utf8_from_path(trans->content->path.filename());
     }
@@ -841,6 +859,9 @@ JSONObject AnalyzeSession::to_json() const
     if (m_pick) {
         json.insert("pick", JSONObject{{"hemisphere", m_pick->hemisphere}, {"vertex", m_pick->vertex}});
     }
+    if (m_coreg.active() || m_coreg.mri_fiducials) {
+        json.insert("coregistration", m_coreg.to_json());
+    }
     return json;
 }
 
@@ -875,6 +896,13 @@ std::vector<std::string> AnalyzeSession::from_json(const JSONObject& json)
         static_cast<void>(pick(static_cast<int>(picked["hemisphere"].to_integer(0)), static_cast<int>(picked["vertex"].to_integer(0))));
         set_view(view);
     }
+    if (const JSONObject coreg = json["coregistration"].to_object(JSONObject()); !coreg.empty()) {
+        if (Expected<AnalyzeCoregistration> restored = analyze_coreg_from_json(m_subject.subjects_dir, m_subject.name, coreg); restored) {
+            set_coregistration(std::move(*restored));
+        } else {
+            problems.push_back(std::format("coregistration: {}", restored.error().what()));
+        }
+    }
     set_step(std::string(json["step"].to_string("data")));
     return problems;
 }
@@ -906,6 +934,9 @@ JSONObject AnalyzeSession::status() const
     }
     if (m_pick) {
         json.insert("pick", m_pick->to_json());
+    }
+    if (m_coreg.active() || m_coreg.mri_fiducials) {
+        json.insert("coregistration", m_coreg.status());
     }
     return json;
 }

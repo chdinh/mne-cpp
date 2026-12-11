@@ -29,6 +29,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <span>
 #include <string>
 
@@ -80,6 +81,9 @@ viz::ApplicationDescription analyze_application_description();
  * | analyze.step | Goes to a step of the cookbook |
  * | analyze.anatomy.source_space, .bem_model, .bem_solution, .head | Sets up the source space, the BEM model and solution, the head surface (jobs) |
  * | analyze.anatomy.watershed, .recon_all, .status | Runs FreeSurfer's mri_watershed and recon-all (jobs); what the step has and can do |
+ * | analyze.coreg.digitization, .fiducials, .fiducial | Loads the digitized points of a measurement; sets the MRI fiducials (file, estimated, picked) (undoable) |
+ * | analyze.coreg.fit_fiducials, .fit_icp, .omit, .nudge, .trans, .reset | Fits the head to MRI transform as mne coreg does (the ICP as a job), adjusts it (undoable) |
+ * | analyze.coreg.save, .fiducials.save, .status | Writes the -trans.fif and the MRI fiducials; the transform with the distances of the points to the scalp |
  * | analyze.results.apply_inverse, analyze.results.peak | Makes a source estimate; where it is largest |
  * | analyze.pick | Picks a vertex: label, position in the MRI, value |
  * | analyze.view.* | Surface, hemisphere, preset, time, thresholds, colour map, layers, condition, crosshair (undoable) |
@@ -118,9 +122,14 @@ public:
 private:
     void add(CommandEntry entry);
     void add_view(CommandEntry entry, std::function<std::expected<AnalyzeViewState, CommandError>(const JSONObject& params, AnalyzeViewState view)> change);
+    using CoregChange = std::function<std::expected<JSONValue, CommandError>(const JSONObject& params, AnalyzeCoregistration& coreg)>;
+
     void add_job(CommandEntry entry, viz::Application::JobHandler plan);
+    void add_coreg(CommandEntry entry, std::string label, CoregChange change);
+    void push_coreg_undo(const std::string& id, const std::string& label, const AnalyzeCoregistration& before, const AnalyzeCoregistration& after);
     void show_anatomy(const std::filesystem::path& file, const std::string& layer, JSONObject& result);
     void register_anatomy_commands();
+    void register_coreg_commands();
     void register_file_commands();
     void register_workflow_commands();
     void register_view_commands();

@@ -167,6 +167,7 @@ AnalyzeCommands::AnalyzeCommands(viz::Application& application, AnalyzeSession& 
     register_file_commands();
     register_workflow_commands();
     register_anatomy_commands();
+    register_coreg_commands();
     register_view_commands();
     m_application.set_session_handlers([this](viz::ApplicationSession& document) { document.set_section("analyze", m_session.to_json()); },
                                        [this](viz::ApplicationSession& document) {

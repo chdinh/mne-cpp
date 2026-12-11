@@ -18,6 +18,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "analyze_coreg.h"
 #include "analyze_file_content.h"
 #include "analyze_project.h"
 
@@ -209,13 +210,14 @@ public:
     /** @brief What changed. */
     enum class Change
     {
-        Subject,  /**< The subject or its surfaces. */
-        Files,    /**< A file was opened or closed. */
-        Estimate, /**< The source estimate. */
-        View,     /**< The view state. */
-        Step,     /**< The workflow step. */
-        Pick,     /**< The pick. */
-        Selection /**< The file shown in the file inspector. */
+        Subject,       /**< The subject or its surfaces. */
+        Files,         /**< A file was opened or closed. */
+        Estimate,      /**< The source estimate. */
+        View,          /**< The view state. */
+        Step,          /**< The workflow step. */
+        Pick,          /**< The pick. */
+        Selection,     /**< The file shown in the file inspector. */
+        Coregistration /**< The coregistration of the Alignment step. */
     };
 
     /** @brief A file of the session. */
@@ -359,13 +361,23 @@ public:
     bool set_step(const std::string& step);
 
     //=========================================================================================================
+    /** @return The coregistration of the Alignment step. */
+    [[nodiscard]] const AnalyzeCoregistration& coregistration() const
+    {
+        return m_coreg;
+    }
+
+    /** @param[in] coreg   The new coregistration; listeners hear Coregistration. */
+    void set_coregistration(AnalyzeCoregistration coreg);
+
+    //=========================================================================================================
     /**
-     * @return The head to MRI transform: of a transform file opened, else of the inverse operator or forward
-     *         solution opened (inverted); nothing if none is open.
+     * @return The head to MRI transform: of the coregistration of the Alignment step, else of a transform file
+     *         opened, else of the inverse operator or forward solution opened (inverted); nothing if none is there.
      */
     [[nodiscard]] std::optional<Transform> head_to_mri() const;
 
-    /** @return Where head_to_mri() comes from, e.g. "sample_audvis_raw-trans.fif"; empty without one. */
+    /** @return Where head_to_mri() comes from, e.g. "sample_audvis_raw-trans.fif" or "coregistration"; empty without one. */
     [[nodiscard]] std::string head_to_mri_source() const;
 
     //=========================================================================================================
@@ -416,6 +428,7 @@ private:
     std::optional<AnalyzeEstimate> m_estimate;
     std::optional<AnalyzePick> m_pick;
     AnalyzeViewState m_view;
+    AnalyzeCoregistration m_coreg;
     std::string m_step{"data"};
     std::string m_selected;
     int m_nextFile = 1;
