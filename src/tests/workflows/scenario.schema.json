@@ -198,7 +198,12 @@
       "required": ["kind"],
       "properties": {
         "kind": {"const": "undo_redo"},
-        "state_command": {"type": "string"}
+        "state_command": {"type": "string"},
+        "ignore": {
+          "description": "JSON pointers of the state that undo does not restore by design (navigation such as the step shown).",
+          "type": "array",
+          "items": {"$ref": "#/$defs/pointer"}
+        }
       }
     },
     "error": {

@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026 MNE-CPP Authors
+#   Christoph Dinh <christoph.dinh@mne-cpp.org>
+
+#
+# @since    3.0.0
+# @date     December, 2026
+#
+#
+# @brief    Fixtures for the expectation checks of scripts/workflows/run_scenarios.py (T23.2).
+"""Fixtures for the expectation checks of ``scripts/workflows/run_scenarios.py`` (TASK 23, T23.2)."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_spec = importlib.util.spec_from_file_location("run_scenarios", _REPO_ROOT / "scripts" / "workflows" / "run_scenarios.py")
+assert _spec is not None and _spec.loader is not None
+runner = importlib.util.module_from_spec(_spec)
+sys.modules["run_scenarios"] = runner
+_spec.loader.exec_module(runner)
+
+ORACLES = {"o": {"peak": {"vertex": 70819, "label": "superiortemporal", "value": 33.1681, "position_mm": [-42.66, -20.73, 29.87]}}}
+RESULT = {
+    "files": ["f1", "f2", "f3"],
+    "peak": {"frame": "MRI (surface RAS)", "hemisphere": "lh", "label": "superiortemporal", "vertex": 70819, "value": 33.16812, "position_mm": [-42.662, -20.733, 29.873]},
+}
+
+
+class TestChecks(unittest.TestCase):
+    def test_value_against_the_oracle_within_tolerance(self) -> None:
+        self.assertEqual(runner.check_value({"pointer": "/peak/value", "equals": {"oracle": "o:/peak/value"}, "rel_tol": 1e-4}, RESULT, ORACLES), [])
+        failures = runner.check_value({"pointer": "/peak/value", "equals": {"oracle": "o:/peak/value"}, "rel_tol": 1e-7}, RESULT, ORACLES)
+        self.assertEqual(len(failures), 1)
+        self.assertIn("/peak/value is 33.16812, expected 33.1681", failures[0])
+
+    def test_value_length_range_and_missing_pointer(self) -> None:
+        self.assertEqual(runner.check_value({"pointer": "/files", "length": 3}, RESULT, ORACLES), [])
+        self.assertEqual(len(runner.check_value({"pointer": "/peak/value", "min": 40}, RESULT, ORACLES)), 1)
+        self.assertEqual(runner.check_value({"pointer": "/nothing", "length": 1}, RESULT, ORACLES), ["/nothing is not in the result"])
+
+    def test_placement(self) -> None:
+        expectation = {"pointer": "/peak", "frame": "mri_surface_ras", "hemisphere": "lh", "vertex": {"oracle": "o:/peak/vertex"},
+                       "label": {"oracle": "o:/peak/label"}, "position_mm": {"oracle": "o:/peak/position_mm"}, "position_tol_mm": 0.01}
+        self.assertEqual(runner.check_placement(expectation, RESULT, ORACLES), [])
+        wrong = dict(expectation, hemisphere="rh", frame="head", vertex=1)
+        failures = runner.check_placement(wrong, RESULT, ORACLES)
+        self.assertEqual(len(failures), 3)
+        self.assertTrue(any("frame" in failure for failure in failures))
+
+    def test_ui(self) -> None:
+        inspected = {"state": {"step": "labels"}, "tiles": [{"id": "brain"}, {"id": "labels"}, {"id": "mri", "hidden": True}]}
+        self.assertEqual(runner.check_ui({"step": "labels", "tiles_visible": ["brain", "labels"], "tiles_hidden": ["mri"]}, inspected), [])
+        failures = runner.check_ui({"step": "results", "tiles_visible": ["mri"]}, inspected)
+        self.assertEqual(len(failures), 2)
+
+    def test_comparable_ignores_volatile_and_named_pointers(self) -> None:
+        before = {"step": "results", "job": {"seconds": 1}, "labels": None}
+        after = {"step": "labels", "job": {"seconds": 9}, "labels": None}
+        self.assertEqual(runner.differences(runner.comparable(before, ("/step",)), runner.comparable(after, ("/step",))), [])
+        self.assertEqual(runner.differences(runner.comparable(before), runner.comparable(after)), ['/step "labels" instead of "results"'])
+
+    def test_substitute(self) -> None:
+        out = Path("/tmp/out")
+        value = runner.substitute({"file": "${out}/a.fif", "raw": "${data:raw}"}, {"raw": "resources/data/x.fif"}, out)
+        self.assertEqual(value["file"], "/tmp/out/a.fif")
+        self.assertEqual(value["raw"], str(runner.REPO_ROOT / "resources/data/x.fif"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -182,7 +182,7 @@
       "budget_s": 60,
       "expect": [
         {"kind": "value", "pointer": "/courses", "length": 16},
-        {"kind": "undo_redo", "state_command": "analyze.status"},
+        {"kind": "undo_redo", "state_command": "analyze.status", "ignore": ["/step"]},
         {
           "kind": "error",
           "params": {"labels": ["nowhere-lh"]},
