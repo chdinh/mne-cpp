@@ -17,6 +17,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include <mne/base/byte_stream.h>
 #include <mne/base/json.h>
 #include <mne/base/process.h>
 #include <mne/base/string_utils.h>
@@ -489,9 +490,10 @@ struct ToolRun
     std::string err;
 };
 
-ToolRun run_tool(const QStringList& arguments, bool everything = false)
+ToolRun run_tool(const QStringList& arguments, bool everything = false, const QProcessEnvironment& environment = QProcessEnvironment::systemEnvironment())
 {
     QProcess process;
+    process.setProcessEnvironment(environment);
     QStringList all = arguments;
     if (!everything) {
         all << "--no-tools" << "--no-apps";
@@ -549,6 +551,7 @@ private slots:
     void initTestCase();
     void init();
     void commandLine();
+    void configuresClients();
     void listsToolsWithoutApplications();
     void checksProtocolVersionsAndMessages();
     void servesTheInitializeHandshake();
@@ -624,6 +627,76 @@ void TestMneMcp::commandLine()
     QVERIFY(tooFast.err.find("error (usage)") != std::string::npos);
     // Standard input closed at once: the gateway ends cleanly
     QCOMPARE(run_tool({"--no-cache"}).exit_code, 0);
+}
+
+//=============================================================================================================
+
+void TestMneMcp::configuresClients()
+{
+    // The clients' files in a home folder of the test, never the user's
+    const std::filesystem::path home = path_from_utf8(m_dir.path().toStdString()) / "home";
+    std::filesystem::create_directories(home / ".cursor");
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    const QString homeText = QString::fromStdString(utf8_from_path(home));
+    environment.insert("HOME", homeText);
+    environment.insert("USERPROFILE", homeText);
+    environment.insert("APPDATA", QString::fromStdString(utf8_from_path(home / "AppData" / "Roaming")));
+    environment.insert("XDG_CONFIG_HOME", QString::fromStdString(utf8_from_path(home / ".config")));
+    const std::filesystem::path cursor = home / ".cursor" / "mcp.json";
+    const auto run = [&environment](const QStringList& arguments) {
+        return run_tool(arguments, false, environment);
+    };
+    const auto report = [](const ToolRun& done) {
+        const JSONDocument document = JSONDocument::from_json(done.out);
+        return document.is_object() ? document.object() : JSONObject{};
+    };
+
+    ToolRun done = run({"--clients"});
+    QCOMPARE(done.exit_code, 0);
+    JSONObject result = report(done);
+    QCOMPARE(result["clients"].to_array().size(), std::size_t(5));
+    QVERIFY(result["agents"]["allowed"].is_null());
+
+    // A dry run writes nothing; the entry starts this mne_mcp with the roots given
+    const QString root = QString::fromStdString(utf8_from_path(std::filesystem::absolute(path_from_utf8(m_dir.path().toStdString()))));
+    done = run({"--add-to", "cursor", "--write-root", root, "--dry-run"});
+    QCOMPARE(done.exit_code, 0);
+    result = report(done);
+    QCOMPARE(result["changes"][0]["change"].to_std_string(), std::string("added"));
+    QVERIFY(!result["changes"][0]["written"].to_bool() && result["dry_run"].to_bool());
+    QVERIFY(!std::filesystem::exists(cursor));
+
+    done = run({"--add-to", "cursor", "--write-root", root});
+    QCOMPARE(done.exit_code, 0);
+    JSONObject written = JSONDocument::from_json(read_text_file(cursor).value_or("")).object();
+    QVERIFY(std::filesystem::equivalent(path_from_utf8(written["mcpServers"]["mne"]["command"].to_std_string()), executable("mne_mcp")));
+    QCOMPARE(written["mcpServers"]["mne"]["args"].to_array().to_string_list(), (std::vector<std::string>{"--write-root", root.toStdString()}));
+    done = run({"--add-to", "all", "--write-root", root});
+    QCOMPARE(done.exit_code, 0);
+    QCOMPARE(report(done)["changes"][0]["change"].to_std_string(), std::string("unchanged"));
+    QCOMPARE(report(run({"--clients"}))["clients"].to_array().size(), std::size_t(5));
+
+    QCOMPARE(run({"--add-to", "chatgpt"}).exit_code, 2);
+    QCOMPARE(run({"--agents", "maybe"}).exit_code, 2);
+    QCOMPARE(run({"--dry-run"}).exit_code, 2);
+
+    // Refusing agents removes the entry, refuses new ones and stops the gateway from serving
+    done = run({"--agents", "refuse"});
+    QCOMPARE(done.exit_code, 0);
+    QVERIFY(!JSONDocument::from_json(read_text_file(cursor).value_or("")).object()["mcpServers"].to_object().contains("mne"));
+    QVERIFY(std::filesystem::exists(path_from_utf8(utf8_from_path(cursor) + ".mne-cpp.bak")));
+    done = run({"--add-to", "cursor"});
+    QCOMPARE(done.exit_code, 1);
+    QVERIFY(done.err.find("--agents allow") != std::string::npos);
+    done = run({"--no-cache"});
+    QCOMPARE(done.exit_code, 1);
+    QVERIFY(done.err.find("not serving") != std::string::npos);
+
+    done = run({"--agents", "allow"});
+    QCOMPARE(done.exit_code, 0);
+    QVERIFY(report(done)["agents"]["allowed"].to_bool());
+    QCOMPARE(run({"--no-cache"}).exit_code, 0);
+    std::filesystem::remove(path_from_utf8(m_settings.path().toStdString()) / "settings.json");
 }
 
 //=============================================================================================================
