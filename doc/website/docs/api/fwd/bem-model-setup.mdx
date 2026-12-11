@@ -1,0 +1,30 @@
+---
+id: bem-model-setup
+title: "mne::BEMModelSetup"
+sidebar_label: BEMModelSetup
+sidebar_position: 285
+---
+
+# BEMModelSetup
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Forward Library &nbsp;·&nbsp; **Source:** [`fwd/bem/bem_model_setup.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/fwd/bem/bem_model_setup.h)
+
+`#include <mne/fwd/fwd.h>`
+
+Minimal include: `#include <mne/fwd/bem/bem_model_setup.h>`
+
+```cpp
+struct mne::BEMModelSetup
+```
+
+How `make_bem_model()` works.
+
+---
+
+## Example
+
+No example of its own: make_bem_model() needs the watershed or FLASH surfaces bem/inner_skull.surf, outer_skull.surf and outer_skin.surf of a subject, which the MNE-CPP test data lacks; test_fwd_anatomy_setup and mne_analyze run it on the MNE sample subject against MNE-Python.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

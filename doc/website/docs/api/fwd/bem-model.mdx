@@ -1,0 +1,30 @@
+---
+id: bem-model
+title: "mne::BEMModel"
+sidebar_label: BEMModel
+sidebar_position: 286
+---
+
+# BEMModel
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Forward Library &nbsp;·&nbsp; **Source:** [`fwd/bem/bem_model_setup.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/fwd/bem/bem_model_setup.h)
+
+`#include <mne/fwd/fwd.h>`
+
+Minimal include: `#include <mne/fwd/bem/bem_model_setup.h>`
+
+```cpp
+struct mne::BEMModel
+```
+
+The BEM model of `make_bem_model()`: its surfaces and the smallest distance between neighbouring surfaces.
+
+---
+
+## Example
+
+No example of its own: The result of make_bem_model(), which needs the BEM surfaces of a subject that the MNE-CPP test data lacks; test_fwd_anatomy_setup and mne_analyze use it on the MNE sample subject.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

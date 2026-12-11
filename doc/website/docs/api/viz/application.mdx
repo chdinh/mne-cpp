@@ -27,11 +27,12 @@ The application registers its own namespace (e.g. "analyze.*"); the [`Applicatio
 | app.project | The document, its file, whether it changed and the recent files |
 | app.quit, app.about | Ends the application; its name and version |
 | app.grant_agents, app.revoke_agents | Lets agents on the control channel act in this session, or makes them observe again |
+| app.jobs, app.job, app.cancel | The long commands (`add_job_command()`): their progress and result; cancels one |
 | edit.undo, edit.redo | Walks the [`CommandHistory`](/docs/api/viz/command-history) of the undoable commands |
 | view.theme, view.palette, view.focus, view.maximise, view.layout, view.reset_layout | The window's theme, palette and tiles |
 | ui.inspect, ui.screenshot, ui.invoke, ui.commands, ui.menus, ui.tiles | The window's control endpoint ([`WindowEndpoint`](/docs/api/viz/window-endpoint)) |
 
-Commands run on the application's thread (the thread that made it): a call from the control channel waits for the next update of the frame. The control channel is off by default (control); agents observe until the operator grants acting (app.grant_agents, control.grant), except in a headless instance started with grant-agents by the gateway an agent uses.
+Commands run on the application's thread (the thread that made it): a call from the control channel waits for the next update of the frame. A long command (a job) plans its work there and returns \{"job": id\} at once; the work runs on a thread of its own with progress and cancellation, and its result is applied on the application's thread again. The control channel is off by default (control); agents observe until the operator grants acting (app.grant_agents, control.grant), except in a headless instance started with grant-agents by the gateway an agent uses.
 
 ```cpp title="src/examples/ex_viz_application/main.cpp"
 // The application's name and command line; the frame adds app.*, view.*, ui.*, edit.undo and edit.redo
@@ -247,6 +248,90 @@ Adds an undoable command: running it records its change in the history, marks th
 
 ---
 
+### add_job_command(entry, plan)
+
+Adds a long command (`CommandKind::Job`): running it plans the job on the application's thread, starts its work on a thread of its own and returns \{"job": id, "label"\} at once; app.job reports its progress and result, app.cancel cancels it.
+
+**Parameters:**
+
+- **entry** : *[CommandEntry](/docs/api/engine/command-entry)*
+  The entry; its handler is ignored, its kind becomes Job.
+
+- **plan** : *JobHandler*
+  Plans the job from the parameters.
+
+**Returns:**
+
+- *EngineExpected&lt; void &gt;* — Nothing, or the registry's error.
+
+---
+
+### jobs()
+
+**Returns:**
+
+- *std::vector&lt; [JobStatus](/docs/api/viz/job-status) &gt;* — Every job of this session, oldest first (the last 32 that ended are kept).
+
+---
+
+### job(id)
+
+**Parameters:**
+
+- **id** : *std::string_view*
+  A job.
+
+**Returns:**
+
+- *std::optional&lt; [JobStatus](/docs/api/viz/job-status) &gt;* — The job, if there is one of that id.
+
+---
+
+### cancel_job(id)
+
+Cancels a running job: its work is asked to end, and its result is not applied.
+
+**Parameters:**
+
+- **id** : *std::string_view*
+  The job.
+
+**Returns:**
+
+- *bool* — Whether a running job of that id was cancelled.
+
+---
+
+### jobs_version()
+
+**Returns:**
+
+- *std::uint64_t* — A number that grows with every change of a job (started, progress, ended), for views to redraw.
+
+---
+
+### add_job_listener(listener)
+
+**Parameters:**
+
+- **listener** : *std::function&lt; void(const [JobStatus](/docs/api/viz/job-status) &job)&gt;*
+  Called on the application's thread when a job started, made progress or ended.
+
+**Returns:**
+
+- *int* — Its id for `remove_job_listener()`.
+
+---
+
+### remove_job_listener(id)
+
+**Parameters:**
+
+- **id** : *int*
+  A listener of `add_job_listener()`.
+
+---
+
 ### run(id, params)
 
 Runs a command through the registry, as menus, the palette and the control channel do.
@@ -456,7 +541,7 @@ Serves the registry without a window (headless): makes a frame that is never sho
 
 A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
 
-````cpp title="src/examples/ex_viz_application/main.cpp, line 91"
+````cpp title="src/examples/ex_viz_application/main.cpp, line 92"
 // The application's name and command line; the frame adds app.*, view.*, ui.*, edit.undo and edit.redo
 viz::ApplicationDescription description;
 description.program = "ex_viz_application";

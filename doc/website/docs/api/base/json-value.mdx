@@ -411,6 +411,15 @@ Pointers other than text would silently become booleans.
 
 ## Used in examples
 
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 173"
+    return JSONValue(JSONObject{{"frequency", frequency}, {"zero_crossings", zero_crossings(sine(frequency))}});
+}});
+````
+
 ### [ex_base](../../examples/base/ex_base.mdx)
 
 Base library: logging, byte streams, string and path helpers, JSON, CBOR, SHA-256, processes, the thread pool, the circular buffer and timing.
@@ -443,15 +452,6 @@ ok &= expect(operations && controls && parameters && changes.load() == 4,
              std::format("Registry: {} operations, {} device controls, {} node parameters and results; {} notifications, version {}",
                          operations.value_or(0), controls.value_or(0), parameters.value_or(0), changes.load(), registry.version()));
 const CommandOutcome gain = registry.invoke("devices/amp/gain", JSONObject{{"value", 2.0}});
-````
-
-### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
-
-A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
-
-````cpp title="src/examples/ex_viz_application/main.cpp, line 172"
-    return JSONValue(JSONObject{{"frequency", frequency}, {"zero_crossings", zero_crossings(sine(frequency))}});
-}});
 ````
 
 ## Authors of this file

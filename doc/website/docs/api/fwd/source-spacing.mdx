@@ -1,0 +1,104 @@
+---
+id: source-spacing
+title: "mne::SourceSpacing"
+sidebar_label: SourceSpacing
+sidebar_position: 283
+---
+
+# SourceSpacing
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Forward Library &nbsp;·&nbsp; **Source:** [`fwd/source_space/source_space_setup.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/fwd/source_space/source_space_setup.h)
+
+`#include <mne/fwd/fwd.h>`
+
+Minimal include: `#include <mne/fwd/source_space/source_space_setup.h>`
+
+```cpp
+struct mne::SourceSpacing
+```
+
+The spacing of a cortical source space: a subdivided icosahedron ("ico4"), a subdivided octahedron ("oct6") or every vertex ("all"), as the spacing of `mne.setup_source_space`.
+
+```cpp title="src/examples/ex_bem_source_spaces/main.cpp"
+// The points of an oct-6 source space: a subdivided octahedron, as mne.setup_source_space(spacing="oct6") maps
+// onto ?h.sphere; and the nearest source of every vertex of lh.white along the surface (the patches)
+const Expected<SourceSpacing> oct6 = SourceSpacing::parse("oct6");
+Eigen::MatrixX3d octahedron;
+Eigen::MatrixX3i octTris;
+tessellate_octahedron(oct6->grade, octahedron, octTris);
+std::vector<int> sources;
+for (const VertexIndex v : vertno[0]) {
+    sources.push_back(v.value());
+}
+VectorXi nearest;
+VectorXd along;
+nearest_sources_on_surface(white->rr.cast<double>(), white->itris, sources, nearest, along);
+```
+
+---
+
+## Public Methods
+
+### name()
+
+**Returns:**
+
+- *std::string* — The spacing as text, e.g. "oct6".
+
+---
+
+### sources_per_hemisphere()
+
+**Returns:**
+
+- *int* — The number of sources of one hemisphere: 10 * 4^grade + 2 for ico, 4^grade + 2 for oct; 0 for all.
+
+---
+
+## Static Methods
+
+### parse(text)
+
+**Parameters:**
+
+- **text** : *std::string_view*
+  "ico#", "oct#" or "all".
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [SourceSpacing](/docs/api/fwd/source-spacing) &gt;* — The spacing, or InvalidArgument.
+
+---
+
+## Example
+
+- Start here: [ex_bem_source_spaces](../../examples/inv/ex_bem_source_spaces.mdx) — BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
+- Full source: [`src/examples/ex_bem_source_spaces/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_bem_source_spaces/main.cpp)
+- Build target: `ex_bem_source_spaces` (runs under CTest)
+- Data: [mne-cpp-test-data](https://github.com/mne-tools/mne-cpp-test-data)
+
+## Used in examples
+
+### [ex_bem_source_spaces](../../examples/inv/ex_bem_source_spaces.mdx)
+
+BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
+
+````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 342"
+// The points of an oct-6 source space: a subdivided octahedron, as mne.setup_source_space(spacing="oct6") maps
+// onto ?h.sphere; and the nearest source of every vertex of lh.white along the surface (the patches)
+const Expected<SourceSpacing> oct6 = SourceSpacing::parse("oct6");
+Eigen::MatrixX3d octahedron;
+Eigen::MatrixX3i octTris;
+tessellate_octahedron(oct6->grade, octahedron, octTris);
+std::vector<int> sources;
+for (const VertexIndex v : vertno[0]) {
+    sources.push_back(v.value());
+}
+VectorXi nearest;
+VectorXd along;
+nearest_sources_on_surface(white->rr.cast<double>(), white->itris, sources, nearest, along);
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

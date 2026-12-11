@@ -132,7 +132,11 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/fwd/morph-map',
         'api/fwd/mesh-triangle',
         'api/fwd/forward-cluster-info',
-        'api/fwd/source-location'
+        'api/fwd/source-location',
+        'api/fwd/source-spacing',
+        'api/fwd/source-space-setup',
+        'api/fwd/bem-model-setup',
+        'api/fwd/bem-model'
       ],
     },
     {
@@ -876,7 +880,10 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/viz/window-arguments',
         'api/viz/application-backend',
         'api/viz/frame-statistics',
-        'api/viz/workbench-root'
+        'api/viz/workbench-root',
+        'api/viz/job-plan',
+        'api/viz/job-context',
+        'api/viz/job-status'
       ],
     },
     {

@@ -1,0 +1,134 @@
+---
+id: job-context
+title: "mne::viz::JobContext"
+sidebar_label: JobContext
+sidebar_position: 288
+---
+
+# JobContext
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/app/application_job.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/app/application_job.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/app/application_job.h>`
+
+```cpp
+class mne::viz::JobContext
+```
+
+What the work of a job sees: where it reports progress and whether it was cancelled.
+
+Any thread may use it.
+
+```cpp title="src/examples/ex_viz_application/main.cpp"
+// A long command: planned on the application's thread, its work on a thread of its own with progress and
+// cancellation, its result applied on the application's thread again; app.job reports it, app.cancel cancels it
+CommandEntry sweep;
+sweep.id = "example.sweep";
+sweep.label = "Sweep the frequency";
+sweep.group = "Example";
+sweep.description = "Counts the zero crossings of every whole frequency up to 'to' Hz (2 f - 1 each) and sets the last one.";
+sweep.params = JSONObject{{"type", "object"},
+                          {"properties", JSONObject{{"to", JSONObject{{"type", "integer"}, {"minimum", 1}, {"maximum", 50}, {"default", 10}}}}},
+                          {"additionalProperties", false}};
+sweep.effects = EffectConfigure;
+const EngineExpected<void> addedSweep = application.add_job_command(std::move(sweep), [&](const JSONObject& params) -> std::expected<viz::JobPlan, CommandError> {
+    const auto to = static_cast<int>(params["to"].to_integer(10));
+    viz::JobPlan plan;
+    plan.label = std::format("Sweeping 1 to {} Hz", to);
+    plan.work = [to](const viz::JobContext& job) -> CommandOutcome {
+        std::int64_t crossings = 0;
+        for (int hz = 1; hz <= to && !job.cancelled(); ++hz) {
+            crossings += zero_crossings(sine(hz));
+            job.progress(static_cast<double>(hz) / to, std::format("{} Hz", hz));
+        }
+        return JSONValue(JSONObject{{"to", to}, {"crossings", crossings}});
+    };
+    plan.finish = [&](const JSONValue& result) -> CommandOutcome {
+        frequency = result["to"].to_double();
+        redraw();
+        return result;
+    };
+    return plan;
+});
+```
+
+---
+
+## Public Methods
+
+### JobContext(cancelled, sink)
+
+**Parameters:**
+
+- **cancelled** : *const std::atomic&lt; bool &gt; &*
+  Set when the job is cancelled.
+
+- **sink** : *Sink*
+  Receives the progress.
+
+---
+
+### progress(fraction, message)
+
+Reports progress.
+
+**Parameters:**
+
+- **fraction** : *double*
+  How much is done, 0 to 1.
+
+- **message** : *std::string_view*
+  What is being done; empty keeps the last message.
+
+---
+
+### cancelled()
+
+**Returns:**
+
+- *bool* — Whether the job was cancelled; the work should end soon after.
+
+---
+
+### reporter()
+
+**Returns:**
+
+- *std::function&lt; bool(double, std::string_view)&gt;* — A progress callback that reports and returns false once the job is cancelled (`mne::SetupProgress`).
+
+---
+
+## Example
+
+- Start here: [ex_viz_application](../../examples/viz/ex_viz_application.mdx) — A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+- Full source: [`src/examples/ex_viz_application/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_application/main.cpp)
+- Build target: `ex_viz_application` (runs under CTest)
+
+## Used in examples
+
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 215"
+const auto to = static_cast<int>(params["to"].to_integer(10));
+viz::JobPlan plan;
+plan.label = std::format("Sweeping 1 to {} Hz", to);
+plan.work = [to](const viz::JobContext& job) -> CommandOutcome {
+    std::int64_t crossings = 0;
+    for (int hz = 1; hz <= to && !job.cancelled(); ++hz) {
+        crossings += zero_crossings(sine(hz));
+        job.progress(static_cast<double>(hz) / to, std::format("{} Hz", hz));
+    }
+    return JSONValue(JSONObject{{"to", to}, {"crossings", crossings}});
+};
+plan.finish = [&](const JSONValue& result) -> CommandOutcome {
+    frequency = result["to"].to_double();
+    redraw();
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

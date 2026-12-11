@@ -3232,6 +3232,35 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 | Qt usage `mne_browse` | 4,180 tokens | `qt_free` |
 | coverage floor `src/apps/mne_browse` | 64 % | 80 % (measured 90.9 % locally) |
 
+### MNE Analyze: the Anatomy step (TASK 16, A2; N11)
+
+The cookbook steps "Setting up the source space", "Creating the BEM model meshes", "Setting up the head surface" and
+"Setting up the boundary-element model" are `analyze.anatomy.*` commands of MNE Analyze with panels generated from
+their schemas. They run as background jobs with progress and Cancel, write into the subject's `bem` folder (an existing
+file only with `overwrite`) and open the result: sources on the white surface and the BEM as glass around the brain in
+the brain tile, the BEM outlines and the nearby sources on the MRI planes. `analyze.anatomy.watershed` and `recon_all`
+run FreeSurfer when `FREESURFER_HOME` is set and explain why not otherwise; `analyze.anatomy.status` lists what the
+subject has. On the sample subject, against MNE-Python 1.11:
+
+| Step | mne-cpp vs MNE-Python |
+|---|---|
+| `setup_source_space` oct6 and ico4, lh and rh | 4098 / 2562 sources per hemisphere; sources, triangles, nearest source per vertex and patches identical |
+| `make_bem_solution`, ico4, one layer | Frobenius norm 51.8775224 vs 51.8775226, max entry difference 1.7e-7 |
+| `make_bem_solution`, ico4, three layers (0.3 / 0.006 / 0.3 S/m) | 51.7859321 vs 51.7859334, max entry difference 2.7e-8 |
+| Dense head surface | 267122 vertices and 539108 triangles, identical |
+
+- Placement: for 2477 of 2562 scalp vertices the T1 is brighter 4 mm inside than outside; scalp, outer and inner skull
+  lie on the skin and the tables of the skull in the MRI, the sources in the cortex.
+- Library (`mne_fwd`): `setup_source_space()`, `tessellate_octahedron()`, `nearest_sources_on_surface()`,
+  `surface_vertex_normals()`, `make_bem_model()`, `make_bem_solution()`, `make_head_surface()`, with progress and
+  cancellation (`ErrorCode::Cancelled`). The linear collocation BEM solution runs in parallel: the three-layer ico4
+  solution takes 20 s instead of 463 s, with the same result.
+- Shared frame: `Application::add_job_command()` runs a long command as a job; `app.jobs`, `app.job` (optionally
+  waiting) and `app.cancel`; views hear of job progress. Long butterfly titles drop trailing parts and end in an
+  ellipsis instead of being clipped.
+- The MNE-Python reference environment adds nibabel 5.4.2, which reads the FreeSurfer surfaces for the anatomy oracles.
+- Open: the medium and sparse head surfaces; the FreeSurfer steps are tested with a stand-in FreeSurfer only.
+
 ### MNE Anonymize 3.0 on the shared frame (TASK 22, D46, D48; N11)
 
 The Qt Widgets `mne_anonymize_gui` is retired. MNE Anonymize now has a Qt-free core in `src/apps/mne_anonymize/core`
