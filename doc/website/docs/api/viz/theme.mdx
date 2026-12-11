@@ -19,7 +19,7 @@ struct mne::viz::Theme
 
 The look of toolkit-free views: the "Clinical Calm" design tokens of MNE Scan and MNE Analyze.
 
-One interactive accent (MNE blue), brand ice for selection and focus, lime for ready and good signal quality, cool neutral greys and alarm colours after IEC 60601-1-8 (red high, amber medium, teal low). Clinic Light (`light()`, the default) and [`Recording`](/docs/api/mna/recording) Dark (`dark()`, for dim MEG and MR rooms) share hues and metrics. All lengths are in logical units on a 4 px grid. Backends draw the same [`Theme`](/docs/api/viz/theme), so a panel looks alike in every window.
+One interactive accent (MNE blue), brand ice for selection and focus, lime for ready and good signal quality, cool neutral greys and alarm colours after IEC 60601-1-8 (red high, amber medium, teal low). Light (`light()`, the default) and Dark (`dark()`, for dim MEG and MR rooms) share hues and metrics; every application calls its themes Light and Dark and keeps the accent of its icon (`ThemeAccent`). All lengths are in logical units on a 4 px grid. Backends draw the same [`Theme`](/docs/api/viz/theme), so a panel looks alike in every window.
 
 ---
 
@@ -104,7 +104,7 @@ One interactive accent (MNE blue), brand ice for selection and focus, lime for r
 
 **Returns:**
 
-- *[Theme](/docs/api/viz/theme)* — Clinic Light, the default theme: white surfaces on a cool grey canvas; with `ThemeAccent::Magenta` "Analyze Light", the same surfaces faintly warmed towards the magenta of MNE Analyze; with `ThemeAccent::Green` "Browse Light", faintly tinted towards the green of MNE Browse; with `ThemeAccent::Violet` "Anonymize Light", faintly tinted towards the violet of MNE Anonymize.
+- *[Theme](/docs/api/viz/theme)* — Light, the default theme: white surfaces on a cool grey canvas; with `ThemeAccent::Magenta` the same surfaces faintly warmed towards the magenta of MNE Analyze, with `ThemeAccent::Green` faintly tinted towards the green of MNE Browse, with `ThemeAccent::Violet` towards the violet of MNE Anonymize.
 
 ---
 
@@ -117,7 +117,7 @@ One interactive accent (MNE blue), brand ice for selection and focus, lime for r
 
 **Returns:**
 
-- *[Theme](/docs/api/viz/theme)* — [`Recording`](/docs/api/mna/recording) Dark: the hues of Clinic Light on low-glare dark surfaces for dim MEG and MR rooms; no pure white text; with `ThemeAccent::Magenta` "Analyze Dark" on plum-tinted surfaces, with `ThemeAccent::Green` "Browse Dark" on green-tinted ones, with `ThemeAccent::Violet` "Anonymize Dark" on violet-tinted ones.
+- *[Theme](/docs/api/viz/theme)* — Dark: the hues of Light on low-glare dark surfaces for dim MEG and MR rooms; no pure white text; with `ThemeAccent::Magenta` on plum-tinted surfaces, with `ThemeAccent::Green` on green-tinted ones, with `ThemeAccent::Violet` on violet-tinted ones.
 
 ---
 
@@ -129,7 +129,7 @@ No example of its own: Plain style values (colours, sizes, spacing) handed to Fo
 
 ### [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx)
 
-The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in Clinic Light and Recording Dark.
+The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in the Light and Dark themes.
 
 ````cpp title="src/examples/ex_viz_workbench/main.cpp, line 171"
 renderer.set_fonts(FontLibrary::shared());

@@ -19,7 +19,9 @@ class mne::viz::WorkbenchShell
 
 The application chrome of the workbench around a [`TileWorkspace`](/docs/api/viz/tile-workspace), drawn entirely by mne_viz.
 
-Top bar (brand, session identity, workflow stepper, command search, health chips, the Record control), icon rail with a side panel, the workspace or a welcome screen, an inspector with collapsible sections, an event strip with marker keys, a status bar, toasts, an alert centre, modal confirmations and the command palette. Every user action is reported as a command id through `Callbacks::command` (also those of palette entries and shortcuts), so the same actions are available to menus, scripts and agents. Side panel, inspector sections and tiles are child render-surface clients composed into one frame.
+Top bar (brand, session identity, workflow stepper, the layout button, command search, health chips, the Record control), icon rail with a side panel, the workspace or a welcome screen, an inspector with collapsible sections, an event strip with marker keys, a status bar, toasts, an alert centre, modal confirmations and the command palette. Every user action is reported as a command id through `Callbacks::command` (also those of palette entries and shortcuts), so the same actions are available to menus, scripts and agents. Side panel, inspector sections and tiles are child render-surface clients composed into one frame.
+
+Window management: a click on the active rail entry collapses the side panel and another click opens it again (reported as "arrange.side_panel"); the close button of the side panel collapses it too. The layout button ("arrange.open") opens a popover with every tile of the workspace and both side panels, each with a show/hide toggle ("arrange.tile.&lt;id&gt;", "arrange.side_panel", "arrange.inspector"), the inspector mode ("arrange.inspector_mode.&lt;name&gt;", `InspectorMode`) and "arrange.reset", which the shell reports for the owner of the step layouts ([`WindowLayout`](/docs/api/viz/window-layout)) to reset. The shell carries out the others itself and reports them afterwards.
 
 Keys: Ctrl+K (or Cmd+K) opens the palette; Tab and Shift+Tab move the focus through the chrome and Return or Space activate it; a click into a view gives that view the keys, Escape returns them to the chrome; the shortcuts of enabled palette entries run their commands; marker keys add events while the chrome has the keys.
 
@@ -246,7 +248,7 @@ Sets the rail.
 
 ### set_side_panel(title, client, animate)
 
-Shows or hides the side panel.
+Shows or hides the side panel; while the person keeps it collapsed (`set_side_collapsed()`) a new panel waits collapsed.
 
 **Parameters:**
 
@@ -263,18 +265,18 @@ Shows or hides the side panel.
 
 ### set_inspector(title, sections, open)
 
-Shows or hides the inspector.
+Sets the inspector.
 
 **Parameters:**
 
 - **title** : *std::string*
-  Its heading, e.g. the name of the selected node.
+  Its heading: what it shows, e.g. the name of the selected node.
 
 - **sections** : *std::vector&lt; [InspectorSection](/docs/api/viz/inspector-section) &gt;*
   Its sections.
 
 - **open** : *bool*
-  Whether it is shown.
+  Whether it is asked for (something is picked or the step shows details); it is shown so in `InspectorMode::Automatic`, `InspectorMode::Always` shows it with sections, Hidden never.
 
 ---
 
@@ -283,6 +285,103 @@ Shows or hides the inspector.
 **Returns:**
 
 - *const std::vector&lt; [InspectorSection](/docs/api/viz/inspector-section) &gt; &* — The inspector's sections, with their expanded state.
+
+---
+
+### inspector_title()
+
+**Returns:**
+
+- *const std::string &* — The inspector's heading.
+
+---
+
+### set_inspector_mode(mode)
+
+Sets when the inspector is shown; `set_inspector()` asks for it to be open or closed in `InspectorMode::Automatic`.
+
+**Parameters:**
+
+- **mode** : *InspectorMode*
+  The mode.
+
+---
+
+### inspector_mode()
+
+**Returns:**
+
+- *InspectorMode* — When the inspector is shown.
+
+---
+
+### inspector_shown()
+
+**Returns:**
+
+- *bool* — Whether the inspector is shown or opening.
+
+---
+
+### set_side_collapsed(collapsed)
+
+Collapses or opens the side panel; a collapsed panel keeps its content and opens again where it was, and the panels the application shows next stay collapsed until the person opens one (a rail entry, the layout popover).
+
+**Parameters:**
+
+- **collapsed** : *bool*
+  Whether the side panel is collapsed.
+
+---
+
+### side_collapsed()
+
+**Returns:**
+
+- *bool* — Whether the side panel is collapsed.
+
+---
+
+### has_side_panel()
+
+**Returns:**
+
+- *bool* — Whether the application shows a side panel, collapsed or not.
+
+---
+
+### side_panel_shown()
+
+**Returns:**
+
+- *bool* — Whether the side panel is shown or opening.
+
+---
+
+### side_panel_title()
+
+**Returns:**
+
+- *const std::string &* — The heading of the side panel the application shows; empty for none.
+
+---
+
+### set_layout_popover_open(open)
+
+Opens or closes the layout popover of the top bar.
+
+**Parameters:**
+
+- **open** : *bool*
+  Whether it is shown.
+
+---
+
+### layout_popover_open()
+
+**Returns:**
+
+- *bool* — Whether the layout popover is open.
 
 ---
 
@@ -633,7 +732,7 @@ Describes the next frame.
 
 ## Example
 
-- Start here: [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx) — The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in Clinic Light and Recording Dark.
+- Start here: [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx) — The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in the Light and Dark themes.
 - Full source: [`src/examples/ex_viz_workbench/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_workbench/main.cpp)
 - Build target: `ex_viz_workbench` (runs under CTest)
 
@@ -641,7 +740,7 @@ Describes the next frame.
 
 ### [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx)
 
-The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in Clinic Light and Recording Dark.
+The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in the Light and Dark themes.
 
 ````cpp title="src/examples/ex_viz_workbench/main.cpp, line 100"
 WorkbenchShell& shell = screen.shell();

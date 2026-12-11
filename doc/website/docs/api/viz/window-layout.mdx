@@ -1,0 +1,281 @@
+---
+id: window-layout
+title: "mne::viz::WindowLayout"
+sidebar_label: WindowLayout
+sidebar_position: 290
+---
+
+# WindowLayout
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/workbench/window_layout.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/workbench/window_layout.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/workbench/window_layout.h>`
+
+```cpp
+class mne::viz::WindowLayout
+```
+
+The window management of a [`WorkbenchShell`](/docs/api/viz/workbench-shell) (D57): every workflow step shows only the tiles it needs, and what a person changes - tiles hidden, shown, moved or resized, the side panel collapsed - is remembered per step and kept with the inspector mode in a JSON file of the person's settings, e.g.
+
+`user_settings_dir()`/mne_analyze/layout.json:
+
+```cpp
+{"schema": "mne-cpp.window-layout/1", "inspector": "automatic",
+ "steps": {"labels": {"layout": {"version": 1, "root": ..., "hidden": [...]}, "side_panel": false}}}
+```
+
+The application gives the base layout of every tile (`set_base()`), declares its steps (`set_steps()`) and enters a step whenever it changes (`enter()`); a step without a declaration shows every tile. `reset()` forgets the person's changes of the current step. The shell's layout popover and the hide buttons of the tiles end here through `handle_command()` and the workspace's callbacks; `hide()`, `show()`, `reset()`, `set_inspector_mode()` and `set_side_panel_shown()` are what the ui.tiles.*, ui.layout.reset, ui.inspector.mode and ui.sidebar.toggle commands run. Each of them, also from the popover, is handed to the undo hook with how to take it back.
+
+```cpp title="src/examples/ex_viz_application/main.cpp"
+// The window management (D57): the tiles a step shows, what a person changes in it, the inspector mode; the
+// ui.tiles.*, ui.layout.reset, ui.inspector.mode and ui.sidebar.toggle commands do the same, undoably
+viz::WindowLayout& layout = frame.window_layout();
+viz::StepLayout signalStep;
+signalStep.step = "signal";
+signalStep.tiles = {"signal"};
+layout.set_steps({signalStep});
+layout.enter("signal");
+const bool hidden = application.run("ui.tiles.hide", JSONObject{{"tile", "signal"}}).has_value() && frame.workspace().is_hidden("signal");
+const bool shown = application.run("edit.undo").has_value() && !frame.workspace().is_hidden("signal");
+const CommandOutcome always = application.run("ui.inspector.mode", JSONObject{{"mode", "always"}});
+const std::string mode = always ? (*always)["mode"].to_std_string() : std::string("?");
+static_cast<void>(application.run("edit.undo"));
+std::printf("step '%s': the signal hidden %s and shown again %s by edit.undo; inspector mode '%s' undone to '%s'\n", layout.step().c_str(), hidden ? "yes" : "no",
+            shown ? "yes" : "no", mode.c_str(), std::string(viz::inspector_mode_name(frame.shell().inspector_mode())).c_str());
+```
+
+---
+
+## Public Methods
+
+### WindowLayout(shell, file)
+
+Takes over the window management of a shell and reads the person's settings.
+
+**Parameters:**
+
+- **shell** : *[WorkbenchShell](/docs/api/viz/workbench-shell) &*
+  The shell; it outlives the layout. The workspace's callbacks hide_requested and arranged are chained to the ones it has.
+
+- **file** : *std::filesystem::path*
+  Where the person's changes are kept; empty to keep them only while the window lives.
+
+---
+
+### ~WindowLayout()
+
+---
+
+### WindowLayout()
+
+---
+
+### operator=()
+
+---
+
+### WindowLayout()
+
+---
+
+### operator=()
+
+---
+
+### shell()
+
+**Returns:**
+
+- *[WorkbenchShell](/docs/api/viz/workbench-shell) &* — The shell.
+
+---
+
+### file()
+
+**Returns:**
+
+- *const std::filesystem::path &* — The settings file; empty for none.
+
+---
+
+### set_steps(steps)
+
+**Parameters:**
+
+- **steps** : *std::vector&lt; [StepLayout](/docs/api/viz/step-layout) &gt;*
+  What each step shows.
+
+---
+
+### set_base(layout)
+
+Sets the arrangement of every tile the steps hide some of; the workspace is changed by `enter()`.
+
+**Parameters:**
+
+- **layout** : *[TileLayout](/docs/api/viz/tile-layout)*
+  A layout of every tile of the workspace.
+
+---
+
+### has_base()
+
+**Returns:**
+
+- *bool* — Whether a base layout was set.
+
+---
+
+### enter(step)
+
+Shows a step: the person's layout of it, else its declaration on the base layout, and its side panel as the person left it.
+
+**Parameters:**
+
+- **step** : *const std::string &*
+  The step; empty for none (every tile, nothing remembered).
+
+---
+
+### apply()
+
+Shows the current step again, e.g.
+
+after the tiles were made anew.
+
+---
+
+### step()
+
+**Returns:**
+
+- *const std::string &* — The current step; empty for none.
+
+---
+
+### hide(tile)
+
+Hides a tile in the current step.
+
+**Parameters:**
+
+- **tile** : *const std::string &*
+  The tile.
+
+**Returns:**
+
+- *bool* — Whether it was shown in the layout.
+
+---
+
+### show(tile)
+
+Shows a hidden tile in the current step.
+
+**Parameters:**
+
+- **tile** : *const std::string &*
+  The tile.
+
+**Returns:**
+
+- *bool* — Whether it was hidden.
+
+---
+
+### reset()
+
+Shows the current step as declared, forgetting the person's changes of it.
+
+---
+
+### set_inspector_mode(mode)
+
+**Parameters:**
+
+- **mode** : *InspectorMode*
+  When the inspector opens; kept in the settings.
+
+---
+
+### set_side_panel_shown(shown)
+
+Opens or collapses the side panel of the current step.
+
+**Parameters:**
+
+- **shown** : *bool*
+  Whether it is shown.
+
+**Returns:**
+
+- *bool* — Whether the step has a side panel.
+
+---
+
+### handle_command(command)
+
+Takes a command of the shell: "arrange.reset" resets the step; the other "arrange.*" commands, "side.close", "inspector.close" and "rail.*", which the shell carried out, are remembered.
+
+**Parameters:**
+
+- **command** : *const std::string &*
+  A command the shell reported.
+
+**Returns:**
+
+- *bool* — Whether the command was a layout command and is done ("arrange.*").
+
+---
+
+### set_undo_hook(hook)
+
+**Parameters:**
+
+- **hook** : *UndoHook*
+  Receives every change a person or a command made with how to take it back; empty for none.
+
+---
+
+### to_json()
+
+**Returns:**
+
+- *[JSONObject](/docs/api/base/json-object)* — The window's layout as JSON: \{"step", "tiles": [\{"id", "title", "visible", "hidden", "detached", "focused", "maximised", "in_step"\}], "side_panel": \{"available", "shown", "title"\}, "inspector": \{"mode", "shown", "title"\}, "changed" (whether the person changed the step), "layout"\}.
+
+---
+
+## Example
+
+- Start here: [ex_viz_application](../../examples/viz/ex_viz_application.mdx) — A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+- Full source: [`src/examples/ex_viz_application/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_application/main.cpp)
+- Build target: `ex_viz_application` (runs under CTest)
+
+## Used in examples
+
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 278"
+// The window management (D57): the tiles a step shows, what a person changes in it, the inspector mode; the
+// ui.tiles.*, ui.layout.reset, ui.inspector.mode and ui.sidebar.toggle commands do the same, undoably
+viz::WindowLayout& layout = frame.window_layout();
+viz::StepLayout signalStep;
+signalStep.step = "signal";
+signalStep.tiles = {"signal"};
+layout.set_steps({signalStep});
+layout.enter("signal");
+const bool hidden = application.run("ui.tiles.hide", JSONObject{{"tile", "signal"}}).has_value() && frame.workspace().is_hidden("signal");
+const bool shown = application.run("edit.undo").has_value() && !frame.workspace().is_hidden("signal");
+const CommandOutcome always = application.run("ui.inspector.mode", JSONObject{{"mode", "always"}});
+const std::string mode = always ? (*always)["mode"].to_std_string() : std::string("?");
+static_cast<void>(application.run("edit.undo"));
+std::printf("step '%s': the signal hidden %s and shown again %s by edit.undo; inspector mode '%s' undone to '%s'\n", layout.step().c_str(), hidden ? "yes" : "no",
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

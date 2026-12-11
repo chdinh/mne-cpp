@@ -28,7 +28,11 @@ The control endpoint of an application window: ui.
 | ui.invoke | Runs a command of the window, the palette or a menu, as the user would |
 | ui.commands | The commands ui.invoke runs: the palette's entries |
 | ui.menus | The menu bar |
-| ui.tiles | The tiles of the workspace and their layout |
+| ui.tiles.list | Every tile shown or hidden, the step, the side panel, the inspector mode and the layout |
+| ui.tiles.show, ui.tiles.hide | Shows or hides a tile in the current step ([`WindowLayout`](/docs/api/viz/window-layout), undoable) |
+| ui.layout.reset | The current step's layout as the application declared it (View menu, palette) |
+| ui.inspector.mode | When the inspector opens: automatic, always or hidden |
+| ui.sidebar.toggle | Collapses or opens the side panel (View menu, palette) |
 
 The endpoint either owns its registry (MNE Scan's window, whose application commands live in the acquisition service) or adds the ui.* entries to the registry of an [`Application`](/docs/api/viz/application), which serves them with its own commands. Agents are observe-only until the operator grants acting ([`ControlServer`](/docs/api/engine/control-server), D40).
 

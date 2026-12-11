@@ -19,7 +19,7 @@ class mne::viz::TileWorkspace
 
 Shows child render-surface clients as tiles of a [`TileLayout`](/docs/api/viz/tile-layout): splits with draggable dividers, tab stacks whose tabs are reordered and docked by dragging, maximise and restore, close, and detach into a window of the host.
 
-Every tile has a header (icon, title, stream badge, status chip, view-kind switcher, maximise and overflow menu) and optional quick-control groups floating over its content. A narrow header keeps the icon and gives up the rest in order of importance: the maximise button (the overflow menu maximises too), the title (to its first part, its short title, a few letters, then the tooltip), the badge (to its short form; a tile with a short badge keeps it before its title) and last the view-kind switcher, whose kinds the overflow menu then lists. A tab stack whose tabs do not fit shows its active tile with a switcher that lists the others. The workspace composes the frames of its children with a [`SurfaceCompositor`](/docs/api/viz/surface-compositor), routes input to the tile under the pointer (or the focused tile for keys) and gives each child an [`EmbeddedSurface`](/docs/api/viz/embedded-surface). Detaching asks the host (`Callbacks::detach_requested`) to show `detached_view()` in a window of its own; docking asks it (`Callbacks::redock_requested`) to close that window.
+Every tile has a header (icon, title, stream badge, status chip, view-kind switcher, hide, maximise and overflow menu) and optional quick-control groups floating over its content. A hidden tile stays in the workspace and returns where it was (`show_tile()`). A narrow header keeps the icon and gives up the rest in order of importance: the hide button, the maximise button (the overflow menu hides and maximises too), the title (to its first part, its short title, a few letters, then the tooltip), the badge (to its short form; a tile with a short badge keeps it before its title) and last the view-kind switcher, whose kinds the overflow menu then lists. A tab stack whose tabs do not fit shows its active tile with a switcher that lists the others. The workspace composes the frames of its children with a [`SurfaceCompositor`](/docs/api/viz/surface-compositor), routes input to the tile under the pointer (or the focused tile for keys) and gives each child an [`EmbeddedSurface`](/docs/api/viz/embedded-surface). Detaching asks the host (`Callbacks::detach_requested`) to show `detached_view()` in a window of its own; docking asks it (`Callbacks::redock_requested`) to close that window.
 
 ```cpp title="src/examples/ex_viz_workbench/mockups.cpp"
 WorkbenchTile rawTile = tile("raw", "Raw data", "MEG 306 \xC2\xB7 EEG 60 \xC2\xB7 600 Hz", Icon::Wave, raw);
@@ -269,6 +269,57 @@ Maximises a tile, or restores the layout if it is maximised.
 **Returns:**
 
 - *bool* — Whether it is in the layout.
+
+---
+
+### hide_tile(id)
+
+Hides a tile: it leaves the layout and keeps its place to return to.
+
+**Parameters:**
+
+- **id** : *const std::string &*
+  The tile.
+
+**Returns:**
+
+- *bool* — Whether it was in the layout.
+
+---
+
+### show_tile(id)
+
+Shows a hidden tile where it was.
+
+**Parameters:**
+
+- **id** : *const std::string &*
+  The tile.
+
+**Returns:**
+
+- *bool* — Whether it was hidden.
+
+---
+
+### is_hidden(id)
+
+**Parameters:**
+
+- **id** : *const std::string &*
+  A tile.
+
+**Returns:**
+
+- *bool* — Whether it is hidden.
+
+---
+
+### tile_ids()
+
+**Returns:**
+
+- *const std::vector&lt; std::string &gt; &* — Every tile of the workspace - in the layout, hidden or detached - in the order they were added.
 
 ---
 
@@ -545,7 +596,7 @@ Describes the next frame.
 
 ## Example
 
-- Start here: [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx) — The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in Clinic Light and Recording Dark.
+- Start here: [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx) — The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in the Light and Dark themes.
 - Full source: [`src/examples/ex_viz_workbench/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_workbench/main.cpp)
 - Build target: `ex_viz_workbench` (runs under CTest)
 
@@ -573,7 +624,7 @@ void add_tiles(mne::viz::TileWorkspace& workspace, const std::vector<std::pair<s
 
 ### [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx)
 
-The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in Clinic Light and Recording Dark.
+The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in the Light and Dark themes.
 
 ````cpp title="src/examples/ex_viz_workbench/main.cpp, line 418"
 const Theme theme = dark ? Theme::dark() : Theme::light();

@@ -22,7 +22,7 @@ The document of an application session: what the user arranged (the workspace la
 \{"schema": "mne-cpp.application-session/1", "application": "mne_analyze", "version": "3.0.0",
  "theme": "light", "workspace": \{"layout": \{...\}\}, "sections": \{"&lt;name&gt;": \{...\}\}\}
 
-A file of another application or another schema is refused. Opening or saving a file adds it to the recent files of the application, kept in "&lt;settings&gt;/recent.json". The document lives on the application's thread.
+A file of another application or another schema is refused. Opening or saving a file adds it to the recent files of the application, kept in "&lt;settings&gt;/recent.json"; the window keeps its layout in "&lt;settings&gt;/layout.json". The document lives on the application's thread.
 
 ```cpp title="src/examples/ex_viz_application/main.cpp"
 // The application's name and command line; the frame adds app.*, view.*, ui.*, edit.undo and edit.redo
@@ -156,6 +156,14 @@ const auto setup = [&](viz::ApplicationFrame& frame) {
 **Returns:**
 
 - *const std::string &* — The application.
+
+---
+
+### settings_dir()
+
+**Returns:**
+
+- *const std::filesystem::path &* — The folder of the application's settings: the recent files, the window's layout.
 
 ---
 

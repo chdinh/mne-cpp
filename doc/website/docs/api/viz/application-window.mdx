@@ -19,7 +19,7 @@ class mne::viz::ApplicationWindow
 
 The window of an MNE-CPP application as the shared frame sees it (D49): a root surface client with a workspace of tiles, menus and commands, a close request, a frame loop and the queries of its control endpoint (inspect, screenshot).
 
-`run_application_window()` hosts it in a [`WorkbenchHost`](/docs/api/viz/workbench-host) of any backend; [`WindowEndpoint`](/docs/api/viz/window-endpoint) serves ui.inspect, ui.screenshot, ui.invoke and ui.commands on it. MNE Scan's ScanWindow and the generic [`ApplicationFrame`](/docs/api/viz/application-frame) implement it.
+`run_application_window()` hosts it in a [`WorkbenchHost`](/docs/api/viz/workbench-host) of any backend; [`WindowEndpoint`](/docs/api/viz/window-endpoint) serves ui.inspect, ui.screenshot, ui.invoke, ui.commands and the layout commands (ui.tiles.*) on it. MNE Scan's ScanWindow and the generic [`ApplicationFrame`](/docs/api/viz/application-frame) implement it.
 
 Every method is called on the window's thread (the host's run loop), except `post()`, which any thread may call.
 
@@ -82,6 +82,14 @@ classDiagram
 **Returns:**
 
 - *[TileWorkspace](/docs/api/viz/tile-workspace) &* — The workspace of tiles; the host shows detached tiles in windows of their own.
+
+---
+
+### window_layout()
+
+**Returns:**
+
+- *[WindowLayout](/docs/api/viz/window-layout) &* — The window management: the tiles of each step, hidden tiles, side panel and inspector mode.
 
 ---
 

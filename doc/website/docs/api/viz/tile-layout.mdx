@@ -19,13 +19,14 @@ class mne::viz::TileLayout
 
 The layout tree of a workbench: splits (horizontal or vertical, with weights) whose leaves are tab stacks of tiles named by id.
 
-Tiles are added beside or onto other tiles, moved, closed, maximised and detached into windows of their own and docked again where they were. Empty stacks and splits with one child collapse. The layout is stored as JSON, e.g. in the application section of an MNA project:
+Tiles are added beside or onto other tiles, moved, closed, maximised, detached into windows of their own and docked again where they were, and hidden and shown again where they were. Empty stacks and splits with one child collapse. The layout is stored as JSON, e.g. in the application section of an MNA project ("hidden" may be left out):
 
 ```cpp
 {"version": 1, "focus": "raw", "maximised": "",
  "root": {"split": "horizontal", "weights": [0.62, 0.38],
           "children": [{"tabs": ["raw"], "active": 0}, {"tabs": ["butterfly", "topo"], "active": 1}]},
- "detached": [{"tile": "hpi", "anchor": "raw", "side": "bottom"}]}
+ "detached": [{"tile": "hpi", "anchor": "raw", "side": "bottom"}],
+ "hidden": [{"tile": "spectrum", "anchor": "butterfly", "side": "center"}]}
 ```
 
 ```cpp title="src/examples/ex_viz_workbench/main.cpp"
@@ -218,7 +219,58 @@ Docks a detached tile where it was, or at the right of the layout if its neighbo
 
 **Returns:**
 
-- *const std::vector&lt; DetachedTile &gt; &* — The detached tiles.
+- *const std::vector&lt; ParkedTile &gt; &* — The detached tiles.
+
+---
+
+### hide(tile)
+
+Takes a tile out of the layout without a window of its own, remembering where it is shown again.
+
+**Parameters:**
+
+- **tile** : *const std::string &*
+  The tile.
+
+**Returns:**
+
+- *bool* — Whether it was in the layout.
+
+---
+
+### show(tile)
+
+Shows a hidden tile where it was: beside or onto the tile it was next to, or the tile that one returns to if it is hidden too, else at the right of the layout.
+
+**Parameters:**
+
+- **tile** : *const std::string &*
+  The tile.
+
+**Returns:**
+
+- *bool* — Whether it was hidden.
+
+---
+
+### hidden()
+
+**Returns:**
+
+- *const std::vector&lt; ParkedTile &gt; &* — The hidden tiles, the last hidden last.
+
+---
+
+### is_hidden(tile)
+
+**Parameters:**
+
+- **tile** : *const std::string &*
+  A tile id.
+
+**Returns:**
+
+- *bool* — Whether the tile is hidden.
 
 ---
 
@@ -301,7 +353,7 @@ Reads a layout written by `to_json()`.
 
 ## Example
 
-- Start here: [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx) — The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in Clinic Light and Recording Dark.
+- Start here: [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx) — The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in the Light and Dark themes.
 - Full source: [`src/examples/ex_viz_workbench/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_workbench/main.cpp)
 - Build target: `ex_viz_workbench` (runs under CTest)
 
@@ -309,7 +361,7 @@ Reads a layout written by `to_json()`.
 
 ### [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx)
 
-The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in Clinic Light and Recording Dark.
+The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in the Light and Dark themes.
 
 ````cpp title="src/examples/ex_viz_workbench/main.cpp, line 376"
     // The arrangement of the tiles is saved with the session and restored from its JSON
@@ -319,7 +371,7 @@ The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palett
         std::fprintf(stderr, "The layout did not survive its JSON\n");
         return 1;
     }
-    FigureWriter::save(first, "workbench_record", "The Record screen of the new MNE Scan in Clinic Light, drawn by mne_viz's workbench.");
+    FigureWriter::save(first, "workbench_record", "The Record screen of the new MNE Scan in Light, drawn by mne_viz's workbench.");
     shell.attach(nullptr);
     return first.width == 3200 && first.height == 2000 ? 0 : 1;
 }

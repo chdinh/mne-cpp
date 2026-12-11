@@ -1,0 +1,73 @@
+---
+id: step-layout
+title: "mne::viz::StepLayout"
+sidebar_label: StepLayout
+sidebar_position: 291
+---
+
+# StepLayout
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/workbench/window_layout.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/workbench/window_layout.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/workbench/window_layout.h>`
+
+```cpp
+struct mne::viz::StepLayout
+```
+
+What a workflow step shows: the tiles it needs, the one brought forward and a maximised one.
+
+```cpp title="src/examples/ex_viz_application/main.cpp"
+// The window management (D57): the tiles a step shows, what a person changes in it, the inspector mode; the
+// ui.tiles.*, ui.layout.reset, ui.inspector.mode and ui.sidebar.toggle commands do the same, undoably
+viz::WindowLayout& layout = frame.window_layout();
+viz::StepLayout signalStep;
+signalStep.step = "signal";
+signalStep.tiles = {"signal"};
+layout.set_steps({signalStep});
+layout.enter("signal");
+const bool hidden = application.run("ui.tiles.hide", JSONObject{{"tile", "signal"}}).has_value() && frame.workspace().is_hidden("signal");
+const bool shown = application.run("edit.undo").has_value() && !frame.workspace().is_hidden("signal");
+const CommandOutcome always = application.run("ui.inspector.mode", JSONObject{{"mode", "always"}});
+const std::string mode = always ? (*always)["mode"].to_std_string() : std::string("?");
+static_cast<void>(application.run("edit.undo"));
+std::printf("step '%s': the signal hidden %s and shown again %s by edit.undo; inspector mode '%s' undone to '%s'\n", layout.step().c_str(), hidden ? "yes" : "no",
+            shown ? "yes" : "no", mode.c_str(), std::string(viz::inspector_mode_name(frame.shell().inspector_mode())).c_str());
+```
+
+---
+
+## Example
+
+- Start here: [ex_viz_application](../../examples/viz/ex_viz_application.mdx) — A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+- Full source: [`src/examples/ex_viz_application/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_application/main.cpp)
+- Build target: `ex_viz_application` (runs under CTest)
+
+## Used in examples
+
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 278"
+// The window management (D57): the tiles a step shows, what a person changes in it, the inspector mode; the
+// ui.tiles.*, ui.layout.reset, ui.inspector.mode and ui.sidebar.toggle commands do the same, undoably
+viz::WindowLayout& layout = frame.window_layout();
+viz::StepLayout signalStep;
+signalStep.step = "signal";
+signalStep.tiles = {"signal"};
+layout.set_steps({signalStep});
+layout.enter("signal");
+const bool hidden = application.run("ui.tiles.hide", JSONObject{{"tile", "signal"}}).has_value() && frame.workspace().is_hidden("signal");
+const bool shown = application.run("edit.undo").has_value() && !frame.workspace().is_hidden("signal");
+const CommandOutcome always = application.run("ui.inspector.mode", JSONObject{{"mode", "always"}});
+const std::string mode = always ? (*always)["mode"].to_std_string() : std::string("?");
+static_cast<void>(application.run("edit.undo"));
+std::printf("step '%s': the signal hidden %s and shown again %s by edit.undo; inspector mode '%s' undone to '%s'\n", layout.step().c_str(), hidden ? "yes" : "no",
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;
