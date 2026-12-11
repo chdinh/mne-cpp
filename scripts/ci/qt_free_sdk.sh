@@ -11,7 +11,9 @@
 #      Inspector CLI where Node.js is installed, which also lists the tools mne_mcp generates from the registry export
 #      of MNE Scan and from the tools' descriptions before anything runs),
 #   3. installs the SDK and checks that neither its CMake package nor its libraries refer to Qt,
-#   4. builds and runs scripts/ci/sdk_consumer against the install tree alone.
+#   4. builds and runs scripts/ci/sdk_consumer against the install tree alone,
+#   5. installs each SDK profile (scripts/packaging/sdk_profiles.json) on its own, checks that it holds its libraries
+#      only and builds and runs scripts/ci/sdk_consumer with the profile's components against it.
 #
 # Usage: scripts/ci/qt_free_sdk.sh [work dir] [extra CMake arguments...]
 #   The work dir (default: build/qt-free) receives build/, sdk/ and consumer/.
@@ -136,4 +138,31 @@ cmake -S "$REPO_ROOT/scripts/ci/sdk_consumer" -B "$CONSUMER_DIR" \
 cmake --build "$CONSUMER_DIR" --config Release
 ctest --test-dir "$CONSUMER_DIR" -C Release --output-on-failure --no-tests=error
 
-echo "Qt-free SDK: built, tested, installed to $SDK_DIR and consumed."
+# Each SDK profile (T5.3) installed on its own holds its libraries only and serves the consumer its components
+"$PYTHON" "$REPO_ROOT/scripts/quality/check_sdk_profiles.py"
+for profile in $("$PYTHON" "$REPO_ROOT/scripts/quality/check_sdk_profiles.py" --names); do
+    components="$("$PYTHON" "$REPO_ROOT/scripts/quality/check_sdk_profiles.py" --consumer "$profile")"
+    rm -rf "$WORK_DIR/profiles/$profile"
+    cmake -DBUILD_DIR="$BUILD_DIR" -DPREFIX="$WORK_DIR/profiles/$profile/sdk" -DPROFILE="$profile" -DCONFIG=Release \
+        -P "$REPO_ROOT/scripts/packaging/install_sdk_profile.cmake"
+    "$PYTHON" "$REPO_ROOT/scripts/quality/check_sdk_profiles.py" --installed "$WORK_DIR/profiles/$profile/sdk" --profile "$profile"
+    cmake -S "$REPO_ROOT/scripts/ci/sdk_consumer" -B "$WORK_DIR/profiles/$profile/consumer" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_PREFIX_PATH="$WORK_DIR/profiles/$profile/sdk" \
+        -DCMAKE_DISABLE_FIND_PACKAGE_Qt6=ON \
+        "-DMNE_CONSUMER_COMPONENTS=$components"
+    cmake --build "$WORK_DIR/profiles/$profile/consumer" --config Release
+    ctest --test-dir "$WORK_DIR/profiles/$profile/consumer" -C Release --output-on-failure --no-tests=error
+done
+
+# A component outside a profile is reported by name, not silently missing
+if cmake -S "$REPO_ROOT/scripts/ci/sdk_consumer" -B "$WORK_DIR/profiles/core/consumer-dsp" \
+       -DCMAKE_PREFIX_PATH="$WORK_DIR/profiles/core/sdk" "-DMNE_CONSUMER_COMPONENTS=core;io;dsp" \
+       > "$WORK_DIR/profiles/core/consumer-dsp.log" 2>&1 ||
+   ! grep -q "MNE-CPP component dsp is not part of this SDK" "$WORK_DIR/profiles/core/consumer-dsp.log"; then
+    cat "$WORK_DIR/profiles/core/consumer-dsp.log"
+    echo "error: find_package(MNE-CPP COMPONENTS dsp) against the core profile did not report dsp as missing" >&2
+    exit 1
+fi
+
+echo "Qt-free SDK: built, tested, installed to $SDK_DIR and consumed, and each SDK profile installed and consumed."

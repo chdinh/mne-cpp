@@ -7,26 +7,85 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     November 2026
- * @brief    Downstream consumer of an installed MNE-CPP SDK: acquire, filter and describe one second of data.
+ * @brief    Downstream consumer of an installed MNE-CPP SDK: acquire, filter, describe and store one second of data.
  *
- * Reads one second of the seeded synthetic source (mne_acq), low-pass filters every channel (mne_dsp) and
- * builds FIFF measurement info for it (mne_io). Exits non-zero when any step fails.
+ * Uses the components it is built with (MNE_CONSUMER_COMPONENTS in CMakeLists.txt), so that each SDK profile is
+ * tested with its own: one second of the seeded synthetic source (acq) or of two sines, measurement info for it
+ * (core), an event file written and read back (io), a 30 Hz zero-phase low-pass that keeps a 10 Hz sine and removes
+ * a 60 Hz one as the closed form says (dsp), and the data as a source estimate written to an .stc file and
+ * read back (inv). Exits non-zero when any step fails.
  */
 
+#include <mne/core/core.h>
+#include <mne/io/io.h>
+#ifdef MNE_CONSUMER_ACQ
 #include <mne/acq/acq.h>
 #include <mne/acq/eigen_adapters.h>
-#include <mne/dsp/filter/iir_filter.h>
-#include <mne/core/info.h>
+#endif
+#ifdef MNE_CONSUMER_DSP
+#include <mne/dsp/dsp.h>
+#endif
+#ifdef MNE_CONSUMER_INV
+#include <mne/inv/inv.h>
+#endif
 
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <numbers>
+#include <string>
+
+namespace
+{
+
+constexpr double kSfreq = 250.0;
+constexpr int kSamples = 250;
+
+[[maybe_unused]] std::string number(double value)
+{
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.3g", value);
+    return text;
+}
+
+bool check(bool ok, const char* step, const std::string& detail)
+{
+    std::printf("%s %s: %s\n", ok ? "OK    " : "FAILED", step, detail.c_str());
+    return ok;
+}
+
+// One second of five channels: a 10 Hz sine plus a 60 Hz sine of a third of its amplitude, each scaled by a gain
+[[maybe_unused]] Eigen::MatrixXd two_sines(double gain10, double gain60)
+{
+    Eigen::MatrixXd data(5, kSamples);
+    for (Eigen::Index c = 0; c < data.rows(); ++c) {
+        for (Eigen::Index s = 0; s < data.cols(); ++s) {
+            const double t = static_cast<double>(s) / kSfreq;
+            data(c, s) = gain10 * std::sin(2.0 * std::numbers::pi * 10.0 * t + 0.3 * static_cast<double>(c)) +
+                gain60 * std::sin(2.0 * std::numbers::pi * 60.0 * t) / 3.0;
+        }
+    }
+    return data;
+}
+
+#ifdef MNE_CONSUMER_DSP
+// Gain of a zero-phase (forward and backward) digital Butterworth low-pass of the given order designed by the
+// bilinear transform: the squared magnitude 1/(1 + (tan(pi f/fs)/tan(pi fc/fs))^(2 order))
+double zero_phase_butterworth_gain(double f, double fc, int order, double fs)
+{
+    return 1.0 / (1.0 + std::pow(std::tan(std::numbers::pi * f / fs) / std::tan(std::numbers::pi * fc / fs), 2 * order));
+}
+#endif
+
+} // namespace
 
 int main()
 {
-    using namespace std::chrono_literals;
+    bool ok = true;
 
+#ifdef MNE_CONSUMER_ACQ
+    using namespace std::chrono_literals;
     auto device = mne::AcquisitionDevice::open("synthetic://?eeg=4&sfreq=250&duration=1&realtime=0&seed=3");
     if (!device) {
         std::fprintf(stderr, "open: %s\n", device.error().text().c_str());
@@ -38,24 +97,63 @@ int main()
         return EXIT_FAILURE;
     }
     const auto info = reader->stream().info();
-    Eigen::MatrixXd data(static_cast<Eigen::Index>(info->channels.size()), 250);
-    auto view = reader->acquire(250, 5s, 250);
+    Eigen::MatrixXd data(static_cast<Eigen::Index>(info->channels.size()), kSamples);
+    auto view = reader->acquire(kSamples, 5s, kSamples);
     if (!view || !mne::decode(*view, mne::ref(data)).ok()) {
         std::fprintf(stderr, "cannot read one second\n");
         return EXIT_FAILURE;
     }
     static_cast<void>(reader->release(*view));
     device->close();
-
-    const auto sos = mne::IIRFilter::designButterworth(4, mne::IIRFilter::LowPass, 30.0, 0.0, info->sfreq);
-    const Eigen::MatrixXd filtered = mne::IIRFilter::applyZeroPhaseMatrix(data, sos);
+    ok &= check(data.allFinite() && data.row(0).cwiseAbs().maxCoeff() > 0.0, "acq",
+                std::to_string(data.rows()) + " channels from synthetic://");
+    const double sfreq = info->sfreq;
+#else
+    const Eigen::MatrixXd data = two_sines(1.0, 1.0);
+    const double sfreq = kSfreq;
+#endif
 
     mne::Info fiffInfo;
-    fiffInfo.sfreq = static_cast<float>(info->sfreq);
-    fiffInfo.nchan = static_cast<int>(info->channels.size());
+    fiffInfo.sfreq = static_cast<float>(sfreq);
+    fiffInfo.nchan = static_cast<int>(data.rows());
+    ok &= check(fiffInfo.nchan == 5 && fiffInfo.sfreq == 250.0f, "core", std::to_string(fiffInfo.nchan) + " channels at 250 Hz");
 
-    const bool ok = filtered.allFinite() && filtered.rows() == data.rows() && fiffInfo.nchan == 5 && filtered.row(0).cwiseAbs().maxCoeff() > 0.0;
-    std::printf("%s: %d channels at %g Hz, peak %g after a 30 Hz low-pass\n", ok ? "OK" : "FAILED", fiffInfo.nchan,
-                static_cast<double>(fiffInfo.sfreq), filtered.row(0).cwiseAbs().maxCoeff());
+    Eigen::MatrixXi eventRows(3, 3);
+    eventRows << 25, 0, 1, 125, 0, 2, 200, 0, 1;
+    const mne::Events events(eventRows);
+    const auto written = mne::write_events_fif("sdk_consumer-eve.fif", events);
+    const auto readBack = written ? mne::read_events_fif("sdk_consumer-eve.fif") : mne::Expected<mne::Events>(std::unexpected(written.error()));
+    ok &= check(readBack && readBack->events == eventRows, "io", readBack ? "3 events written to and read from FIFF" : readBack.error().what());
+
+#ifdef MNE_CONSUMER_DSP
+    // Away from the edges a zero-phase filter scales each sine by its gain: 0.99989 at 10 Hz, 0.00100 at 60 Hz
+    const auto sos = mne::IIRFilter::designButterworth(4, mne::IIRFilter::LowPass, 30.0, 0.0, sfreq);
+    const Eigen::MatrixXd filtered = mne::IIRFilter::applyZeroPhaseMatrix(two_sines(1.0, 1.0), sos);
+    const Eigen::MatrixXd expected =
+        two_sines(zero_phase_butterworth_gain(10.0, 30.0, 4, kSfreq), zero_phase_butterworth_gain(60.0, 30.0, 4, kSfreq));
+    const double filterError = (filtered - expected).middleCols(kSamples / 4, kSamples / 2).cwiseAbs().maxCoeff();
+    ok &= check(filterError < 1e-5, "dsp", "30 Hz low-pass of 10 and 60 Hz sines against the closed form, error " + number(filterError));
+    const Eigen::MatrixXd filteredData = mne::IIRFilter::applyZeroPhaseMatrix(data, sos);
+    ok &= check(filteredData.allFinite() && filteredData.rows() == data.rows(), "dsp", "every channel filtered");
+#endif
+
+#ifdef MNE_CONSUMER_INV
+    std::vector<mne::VertexIndex> vertices;
+    for (int v = 0; v < static_cast<int>(data.rows()); ++v) {
+        vertices.emplace_back(v * 10);
+    }
+    const mne::SourceEstimate stc(data, vertices, 0.0f, static_cast<float>(1.0 / sfreq));
+    const auto stored = stc.write("sdk_consumer.stc");
+    const auto loaded = stored ? mne::SourceEstimate::read("sdk_consumer.stc")
+                               : mne::Expected<mne::SourceEstimate>(std::unexpected(stored.error()));
+    // An .stc file holds single-precision amplitudes
+    const double stcError = loaded && loaded->data.rows() == data.rows() && loaded->data.cols() == data.cols()
+        ? (loaded->data - data).cwiseAbs().maxCoeff() / data.cwiseAbs().maxCoeff()
+        : 1.0;
+    ok &= check(loaded && stcError < 1e-6 && loaded->vertices == vertices, "inv",
+                loaded ? "source estimate written to and read from .stc, relative error " + number(stcError) : loaded.error().what());
+#endif
+
+    std::printf("%s\n", ok ? "OK" : "FAILED");
     return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
