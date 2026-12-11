@@ -60,6 +60,10 @@ available. Only `viz_qt`, the Qt backend of `viz`, uses Qt; every other componen
 without Qt, so your program does not need Qt unless it shows MNE-CPP's widgets. Without `COMPONENTS`,
 every library is available.
 
+Instead of building it, you can take the SDK from a release archive, from vcpkg or from conda, and install only
+the libraries you need: the [C++ SDK](sdk.mdx) page describes its profiles (`core`, `acquisition`, `neuro`,
+`signal`, `full`), the Debug/Release and static/shared combinations it supports, and the package managers.
+
 :::tip[Libraries without Qt]
 To build and install only the Qt-free libraries, configure without Qt: pass `-DMNE_BUILD_QT=OFF`, or
 simply leave Qt off `CMAKE_PREFIX_PATH` and CMake switches it off itself. See

@@ -23,6 +23,7 @@ const sidebars: SidebarsConfig = {
     docsSidebar: [
         'overview',
         'get-started',
+        'sdk',
         'performance',
         {
             type: 'category',

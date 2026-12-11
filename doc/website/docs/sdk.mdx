@@ -1,0 +1,156 @@
+---
+title: C++ SDK
+sidebar_label: C++ SDK
+description: The MNE-CPP C++ SDK - its profiles, the Debug/Release and static/shared combinations it supports, and how to install it with vcpkg or conda.
+---
+
+# C++ SDK
+
+The SDK is what a C++ project needs to use MNE-CPP's libraries: their headers, the libraries themselves and the
+CMake package `MNE-CPP`, which defines one imported target and one component per library (`MNE-CPP::io`,
+`MNE-CPP::dsp`, ...). [Get Started](get-started.mdx) builds and installs it from source and writes a first program
+against it; this page describes the parts of the SDK, the build combinations it supports, and the package managers
+that install it.
+
+```cmake
+find_package(MNE-CPP 3.0 REQUIRED COMPONENTS io dsp)
+target_link_libraries(my_app PRIVATE MNE-CPP::io MNE-CPP::dsp)
+```
+
+A component brings the libraries it links. Only `viz_qt`, the Qt backend of `viz`, uses Qt; every other component is
+found and linked without Qt.
+
+## Profiles
+
+Not every project needs every library. The SDK comes in five **profiles**, each a set of libraries closed under
+their dependencies, so a profile installed on its own is a complete SDK for its components:
+
+| Profile | Adds the libraries | Extends | For |
+|---------|--------------------|---------|-----|
+| `core` | `base`, `math`, `core`, `io`, `channels` | | Reading, writing and describing recordings: the data model, FIFF, EDF, BrainVision, BIDS, channel layouts |
+| `acquisition` | `network`, `acq`, `acq_fiff` | `core` | Acquiring from devices and streams (LSL, the device sources, simulators) and recording to FIFF |
+| `neuro` | `pybridge`, `ml`, `fs`, `mri`, `stats`, `fwd`, `inv`, `connectivity` | `core` | Anatomy, forward and inverse modelling, connectivity and statistics |
+| `signal` | `dsp` | `neuro` | Signal processing: filters, artifacts, Maxwell filtering, real-time averaging |
+| `full` | `mna`, `engine`, `viz`, and where their packages are found `viz_sdl` (SDL3), `viz_qt` (Qt) and `ml_onnx` (ONNX Runtime) | `signal`, `acquisition` | Everything, including MNA graphs, their execution engine and visualization |
+
+The profiles follow the [library layering](development/library-architecture.mdx): `signal` extends `neuro` because
+`dsp`, in the processing layer, orchestrates the forward and inverse libraries of the analysis layer below it. The
+mapping is [`scripts/packaging/sdk_profiles.json`](https://github.com/mne-tools/mne-cpp/blob/staging/scripts/packaging/sdk_profiles.json);
+`scripts/quality/check_sdk_profiles.py` checks it against the dependency graph that the CMake files declare (every
+library in exactly one profile, every profile closed under the libraries its libraries link) and checks an installed
+profile for libraries, headers and targets files of other profiles.
+
+A component outside the installed profile is reported by name:
+
+```text
+MNE-CPP component dsp is not part of this SDK, which holds base math channels core io.
+```
+
+### Archives
+
+Each release has one SDK archive per profile and platform, `mne-cpp-sdk-<profile>-<version>-<os>` (Linux x64, macOS
+arm64, Windows x64), built with Qt so that `full` holds `viz_qt`. Unpack it and put its `sdk` folder on
+`CMAKE_PREFIX_PATH`. CI unpacks every archive on a fresh runner and builds and runs a consumer project with the
+profile's components against it.
+
+### Installing a profile from a build
+
+Every library is installed as two CMake install components: `mne_<library>` (the shared library) and
+`mne_<library>_sdk` (headers, import or static library and its targets file `mne_<library>Targets.cmake`); the
+component `sdk` holds `MNE-CPPConfig.cmake` and the Eigen package. `install_sdk_profile.cmake` installs a profile
+from a configured and built tree:
+
+```bash
+cmake -DBUILD_DIR=build -DPREFIX="$HOME/mne-cpp-sdk" -DPROFILE=signal [-DCONFIG=Release] \
+      -P scripts/packaging/install_sdk_profile.cmake
+```
+
+Installing several profiles into one prefix gives their union. `cmake --install build` without a component
+installs everything, as before.
+
+## Build configurations
+
+The SDK can be built as shared or static libraries (`BUILD_SHARED_LIBS`) and in any build type. Which combinations a
+consumer can use:
+
+| SDK | Consumer | Linux | macOS | Windows |
+|-----|----------|-------|-------|---------|
+| Release, shared | Release | Supported | Supported | Supported |
+| Release, shared | Debug | Supported | Supported | Unsupported: MSVC's Debug and Release C++ runtimes differ (`/MDd` vs `/MD`, `_ITERATOR_DEBUG_LEVEL`), and the API passes standard-library types |
+| Debug, shared | Debug | Supported | Supported | Supported |
+| Debug, shared | Release | Not tested | Not tested | Unsupported: as above |
+| Release, static | Release | Supported | Supported | Supported |
+| Debug, static | Debug | Not tested | Not tested | Not tested |
+| Debug and Release in one prefix | Both | Unsupported: the libraries have no debug postfix, so the second install overwrites the first; install each to its own prefix (vcpkg does: `debug/lib`) | Unsupported: as Linux | Unsupported: as Linux |
+
+Notes on the supported combinations:
+
+- **Release archives** are Release builds of shared libraries. To debug into MNE-CPP on Windows, build the SDK in
+  Debug yourself (`-DCMAKE_BUILD_TYPE=Debug`, or `--config Debug` with Visual Studio) and install it with
+  `-DCONFIG=Debug`.
+- **Static SDKs** pass `STATICBUILD` to their consumers, so the headers declare nothing for DLL import, and look up
+  the packages static libraries link privately: zlib (`find_dependency(ZLIB)`; on Windows without a system zlib the
+  SDK contains `mnecpp_zlib`) and SDL3 for `viz_sdl`.
+- **Qt** is needed only for `viz_qt`; a consumer of the other components needs no Qt, also against an SDK built
+  with Qt.
+
+The workflow **SDK Packages** (`.github/workflows/sdk-packages.yml`, run manually and on release tags) builds each
+supported combination on Linux, macOS and Windows with `scripts/ci/sdk_consumption.sh` and runs the consumer
+against it; the per-push **Qt-free SDK** job covers Release shared builds and every profile.
+
+## vcpkg
+
+The repository holds a vcpkg overlay port, `packaging/vcpkg/ports/mne-cpp`. Its features are the profiles: no
+feature installs `core`, and `acquisition`, `neuro`, `signal` and `full` add theirs. The port builds the Qt-free
+libraries (no `viz_qt`, `viz_sdl` or `ml_onnx`) with vcpkg's Eigen and zlib, shared or static as the triplet says,
+in Release and Debug.
+
+```bash
+git clone https://github.com/mne-tools/mne-cpp.git
+vcpkg install "mne-cpp[full]" --overlay-ports=mne-cpp/packaging/vcpkg/ports
+```
+
+On macOS, vcpkg needs `pkg-config` for the Eigen and zlib ports (`brew install pkgconf`). Then use the SDK through
+the vcpkg toolchain:
+
+```bash
+cmake -S my_app -B my_app/build -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+```
+
+The port builds the release tag `v<version>`. Before the tag exists, or to try changes, it builds a local checkout
+instead: `MNE_CPP_SOURCE_DIR=<checkout> VCPKG_KEEP_ENV_VARS=MNE_CPP_SOURCE_DIR vcpkg install ...` (add
+`--binarysource=clear`, since vcpkg does not see changes in that checkout).
+
+## conda
+
+`packaging/conda/recipe` is a conda-forge recipe ([rattler-build](https://rattler.build) format) for the package
+`mne-cpp`: the Qt-free libraries of the profile `full`, shared, with conda-forge's Eigen and zlib. Its tests build and
+run the consumer project against the package. To build it locally against conda-forge:
+
+```bash
+mkdir -p pinning
+curl -fsSL -o pinning/conda_build_config.yaml \
+     https://raw.githubusercontent.com/conda-forge/conda-forge-pinning-feedstock/main/recipe/conda_build_config.yaml
+MNE_CPP_SOURCE_DIR=$PWD rattler-build build --recipe packaging/conda/recipe \
+    --variant-config pinning/conda_build_config.yaml --variant-config packaging/conda/recipe/conda_build_config.yaml
+```
+
+The pinning file has to be called `conda_build_config.yaml`: only in files of that name does rattler-build read the
+`# [osx]` selectors of conda-build. The recipe's own `conda_build_config.yaml` raises conda-forge's defaults to what
+the libraries need: macOS 26 (the deployment target of the installers too), glibc 2.34 and Visual Studio 2026.
+
+Without `MNE_CPP_SOURCE_DIR`, the recipe builds the release tag.
+
+## Releasing the packages
+
+The port and the recipe carry the version of `src/CMakeLists.txt` (a quality test checks this). After tagging a
+release, `python3 scripts/packaging/update_package_hashes.py` downloads the tag's source archive and writes its
+SHA512 into the port and its sha256 into the recipe. What remains for the public package indexes:
+
+- **vcpkg** (`microsoft/vcpkg`): copy the port to `ports/mne-cpp` without the `MNE_CPP_SOURCE_DIR` branch, run
+  `vcpkg format-manifest` and `vcpkg x-add-version mne-cpp`, and open the pull request; vcpkg's CI then builds the
+  port on all its triplets, including the ones the SDK Packages workflow does not build (`x64-windows-static`,
+  `arm64-windows`, `x64-linux-dynamic`).
+- **conda-forge** (`conda-forge/staged-recipes`): copy the recipe to `recipes/mne-cpp` with the url source only, lint
+  it with `conda-smithy recipe-lint`, and open the pull request; once merged, conda-forge creates the
+  `mne-cpp-feedstock`, whose maintainers update it for later releases.
