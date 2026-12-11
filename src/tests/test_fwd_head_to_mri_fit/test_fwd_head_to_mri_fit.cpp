@@ -326,6 +326,13 @@ void test_sample(const JSONObject& oracle)
     CHECK(fit->headShapeCount() == points["hsp"].to_integer());
     CHECK(fit->eegHpiCount()[0] == points["eeg"].to_integer());
     CHECK(fit->eegHpiCount()[1] == points["hpi"].to_integer());
+    // The estimated MRI fiducials are not on the subject's scalp: how far off, as MNE-Python measures it
+    const JSONObject wantOff = oracle["mri_fiducials_off_scalp_mm"].to_object();
+    for (int f = 0; f < 3; ++f) {
+        const double got = fit->scalpDistances(fit->mriFiducials())(f) * 1000.0;
+        std::printf("MRI %-6s %6.3f mm off the scalp (MNE-Python %6.3f mm)\n", names[f], got, wantOff[names[f]].to_double());
+        CHECK(std::abs(got - wantOff[names[f]].to_double()) < 1e-6);
+    }
 
     const JSONObject stages = oracle["stages"].to_object();
     check_stage(*fit, stages["start"].to_object(), "start");

@@ -308,6 +308,15 @@ public:
     /** @return The distances of the digitized LPA, nasion and RPA from the MRI fiducials through the transform, m. @since 3.0.0 */
     Eigen::Vector3d fiducialDistances() const;
 
+    /**
+     * @param[in] points   Positions in MRI surface RAS as rows, m.
+     *
+     * @return The distance of each to the nearest scalp vertex, m; e.g. how far the MRI fiducials lie off the scalp.
+     *
+     * @since 3.0.0
+     */
+    Eigen::VectorXd scalpDistances(const Eigen::MatrixX3d& points) const;
+
     /** @return The number of head shape points. @since 3.0.0 */
     int headShapeCount() const
     {

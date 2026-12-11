@@ -1093,6 +1093,11 @@
    "iterations": 3
   }
  },
+ "mri_fiducials_off_scalp_mm": {
+  "lpa": 3.011928586,
+  "nasion": 5.798434191,
+  "rpa": 3.041317398
+ },
  "omit": {
   "distance_mm": 5.0,
   "omitted": 4,

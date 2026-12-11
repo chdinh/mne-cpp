@@ -119,6 +119,10 @@ oracle = {
     },
     "stages": {},
 }
+# How far the MRI fiducials lie off the scalp, measured to the nearest scalp vertex as compute_dig_mri_distances does
+mri_fid = np.array([coreg.fiducials.dig[i]["r"] for i in range(3)])
+off = np.linalg.norm(coreg._processed_high_res_mri_points[coreg._nearest_calc.query(mri_fid)[1]] - mri_fid, axis=1) * 1000.0
+oracle["mri_fiducials_off_scalp_mm"] = {name: number(off[i]) for i, name in enumerate(("lpa", "nasion", "rpa"))}
 oracle["stages"]["start"] = stage(coreg)
 coreg.fit_fiducials()
 oracle["stages"]["fit_fiducials"] = stage(coreg)

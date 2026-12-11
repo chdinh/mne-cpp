@@ -508,6 +508,17 @@ Eigen::Vector3d HeadToMriFit::fiducialDistances() const
 
 //=============================================================================================================
 
+Eigen::VectorXd HeadToMriFit::scalpDistances(const Eigen::MatrixX3d& points) const
+{
+    Eigen::VectorXd result(points.rows());
+    for (Eigen::Index i = 0; i < points.rows(); ++i) {
+        result(i) = std::sqrt(m_scalp->nearest(points.row(i).transpose()).second);
+    }
+    return result;
+}
+
+//=============================================================================================================
+
 std::vector<HeadPoint> HeadToMriFit::points() const
 {
     const Eigen::Matrix4d toMri = headToMri();
