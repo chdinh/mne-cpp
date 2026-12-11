@@ -1,0 +1,57 @@
+{
+  "$comment": "Environment and inputs of the Universal Brain Model (UBM) export (scripts/ml/export_ubm_onnx.py) and of its parity oracle (src/tests/test_ml_ubm_encoder_python/data/make_ubm_encoder_oracle.py). The export checks the installed packages against these versions (exactly) and each size's config.json against its revision and SHA-256. Only config.json is read from the Hugging Face Hub: the weights (model.safetensors, CC-BY-NC-4.0) are never downloaded by the script (D53); a human who accepted their licence passes a local folder with --weights.",
+  "python": "3.13",
+  "packages": {
+    "universal-brain": "0.1.1",
+    "neuralset": "0.5.0",
+    "neuraltrain": "0.5.0",
+    "torch": "2.15.0",
+    "torchtitan": "0.2.2",
+    "onnx": "1.23.2",
+    "onnxscript": "0.7.2",
+    "onnxruntime": "1.31.0",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.10.0",
+    "mne": "1.13.2",
+    "huggingface_hub": "2.7.0",
+    "safetensors": "0.8.0"
+  },
+  "install": "python3.13 -m venv ~/.mnecpp-agent/ubmenv && ~/.mnecpp-agent/ubmenv/bin/pip install universal-brain==0.1.1 torch==2.15.0 onnx==1.23.2 onnxscript==0.7.2 onnxruntime==1.31.0",
+  "export": {
+    "opset": 21,
+    "seed": 33,
+    "batch": 1,
+    "samples": 1600,
+    "channels": {
+      "eeg": 129,
+      "meg": 306
+    },
+    "features": {
+      "eeg": 3,
+      "meg": 8
+    }
+  },
+  "configs": {
+    "xtiny": {
+      "repo": "facebook/universal-brain-xtiny",
+      "revision": "7efc94d6b562e96b2ac4f0c1746153bc999e8488",
+      "sha256": "4216eee2d228796e5fb1a997e6bd32ad3995369b46a2864a93559e411a5667fb"
+    },
+    "tiny": {
+      "repo": "facebook/universal-brain-tiny",
+      "revision": "ff11aae548ba58e318f041e2aed581ee69f85383",
+      "sha256": "9536e5d5d472cd0af1983162c87916c95147444831162b947540f628f3e7abfa"
+    },
+    "small": {
+      "repo": "facebook/universal-brain-small",
+      "revision": "06466d9424becca14997151837f888865ccfa0f7",
+      "sha256": "58dcf746269195ad181af1ae387fb6576a8205ff67982d54a1454dd8cd67a100"
+    },
+    "base": {
+      "repo": "facebook/universal-brain-base",
+      "revision": "dacd78fe5461a94a094c3fbba84858eff74de3a7",
+      "sha256": "e60b67f7346927e7e781cdba48a7d1071793f8095f23703b0cd9bbc25a21b8fb"
+    }
+  }
+}
