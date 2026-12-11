@@ -27,6 +27,8 @@
 #include <mne/mna/recording.h>
 #include <mne/mna/project_file_ref.h>
 #include <mne/mna/mna_types.h>
+#include <mne/mna/pipeline_node.h>
+#include <mne/mna/pipeline_port.h>
 #include <mne/base/string_utils.h>
 
 //=============================================================================================================
@@ -41,6 +43,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QCoreApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMap>
 
 //=============================================================================================================
@@ -95,6 +100,8 @@ private slots:
     void testShowMnaVerbose();
     void testShowMnaJsonOutput();
     void testShowMnaInvalidFile();
+    void testShowMnaPipelineAndSizes();
+    void testShowMnaJsonErrors();
 
     // ── CLI: mne_mna_bids_converter ─────────────────────────────────
     void testConverterHelp();
@@ -627,6 +634,119 @@ void TestMnaBids::testShowMnaInvalidFile()
     proc.start(m_showMnaPath, QStringList() << "/nonexistent/file.mnx");
     QVERIFY(proc.waitForFinished(5000));
     QVERIFY(proc.exitCode() != 0);
+}
+
+void TestMnaBids::testShowMnaPipelineAndSizes()
+{
+    if (m_showMnaPath.isEmpty())
+        QSKIP("mne_show_mna not found");
+
+    // Referenced files of every size unit, and a pipeline of two nodes with their ports
+    Project proj = createTestProject(false);
+    std::vector<ProjectFileRef>& files = proj.subjects[0].sessions[0].recordings[0].files;
+    const std::int64_t sizes[] = {100, 2048, 5LL * 1024 * 1024, 3LL * 1024 * 1024 * 1024};
+    for (std::size_t i = 0; i < 4; ++i) {
+        files[i].size_bytes = sizes[i];
+    }
+    PipelineNode filter;
+    filter.id = "filter";
+    filter.op_type = "mne.filter";
+    filter.tool_version = "3.0.0";
+    PipelinePort in;
+    in.name = "raw";
+    in.data_kind = PortDataKind::FiffRaw;
+    PipelinePort out;
+    out.name = "filtered";
+    out.data_kind = PortDataKind::FiffRaw;
+    out.direction = PortDirection::Output;
+    filter.inputs.push_back(in);
+    filter.outputs.push_back(out);
+    PipelineNode average;
+    average.id = "average";
+    average.op_type = "mne.average";
+    proj.pipeline = {filter, average};
+    const QString mnaPath = m_tempDir.filePath("show_pipeline.mna");
+    QVERIFY(write(proj, mnaPath));
+
+    QProcess proc;
+    proc.start(m_showMnaPath, QStringList() << "--verbose" << mnaPath);
+    QVERIFY(proc.waitForFinished(5000));
+    QCOMPARE(proc.exitCode(), 0);
+    const QString output = proc.readAllStandardOutput();
+    QVERIFY2(output.contains("Format:      MNA (JSON)"), qPrintable(output));
+    QVERIFY(output.contains("Description: Test project for BIDS integration tests"));
+    QVERIFY(output.contains("size: 100 B"));
+    QVERIFY(output.contains("size: 2.0 KB"));
+    QVERIFY(output.contains("size: 5.0 MB"));
+    QVERIFY(output.contains("size: 3.00 GB"));
+    QVERIFY(output.contains("Pipeline: 2 node(s)"));
+    QVERIFY(output.contains("[1] filter  op=mne.filter  v3.0.0"));
+    QVERIFY(output.contains("[2] average  op=mne.average\n"));
+    QVERIFY(output.contains("IN  raw ("));
+    QVERIFY(output.contains("OUT filtered ("));
+    QVERIFY(output.contains("Total files:    5"));
+    QVERIFY(!output.contains("Embedded:"));
+    QVERIFY(output.contains("Pipeline nodes: 2"));
+
+    // --json writes the project document with the pipeline
+    QProcess json;
+    json.start(m_showMnaPath, QStringList() << "--json" << mnaPath);
+    QVERIFY(json.waitForFinished(5000));
+    QCOMPARE(json.exitCode(), 0);
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(json.readAllStandardOutput(), &err);
+    QCOMPARE(err.error, QJsonParseError::NoError);
+    QCOMPARE(doc.object()["name"].toString(), QString("BIDS Test Project"));
+    QCOMPARE(doc.object()["pipeline"].toArray().size(), 2);
+}
+
+void TestMnaBids::testShowMnaJsonErrors()
+{
+    if (m_showMnaPath.isEmpty())
+        QSKIP("mne_show_mna not found");
+
+    // The last line on standard error is the error object; nothing goes to standard output
+    const auto errorOf = [this](const QStringList& args, int& exitCode, QByteArray& out) {
+        QProcess proc;
+        proc.start(m_showMnaPath, args);
+        if (!proc.waitForFinished(5000)) {
+            return QJsonObject();
+        }
+        exitCode = proc.exitCode();
+        out = proc.readAllStandardOutput();
+        const QList<QByteArray> lines = proc.readAllStandardError().trimmed().split('\n');
+        return QJsonDocument::fromJson(lines.last()).object();
+    };
+
+    int exitCode = -1;
+    QByteArray out;
+    QJsonObject error = errorOf({"--json"}, exitCode, out);
+    QCOMPARE(exitCode, 1);
+    QVERIFY(out.isEmpty());
+    QCOMPARE(error["type"].toString(), QString("error"));
+    QCOMPARE(error["code"].toString(), QString("usage"));
+    QCOMPARE(error["exit_code"].toInt(), 1);
+    QVERIFY(!error["hint"].toString().isEmpty());
+
+    error = errorOf({"--json", m_tempDir.filePath("missing.mna")}, exitCode, out);
+    QCOMPARE(exitCode, 1);
+    QVERIFY(out.isEmpty());
+    QCOMPARE(error["type"].toString(), QString("error"));
+    QCOMPARE(error["code"].toString(), QString("io"));
+    QVERIFY(error["message"].toString().contains("missing.mna"));
+
+    const QString broken = m_tempDir.filePath("broken.mna");
+    {
+        QFile file(broken);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("{ not json");
+    }
+    error = errorOf({"--json", broken}, exitCode, out);
+    QCOMPARE(exitCode, 1);
+    QVERIFY(out.isEmpty());
+    QCOMPARE(error["type"].toString(), QString("error"));
+    QCOMPARE(error["code"].toString(), QString("format"));
+    QVERIFY(error["message"].toString().contains("not valid JSON"));
 }
 
 //=============================================================================================================
