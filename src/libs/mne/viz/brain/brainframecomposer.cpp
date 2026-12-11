@@ -344,7 +344,7 @@ void BrainFrameComposer::draw_pane(const BrainScene& scene, const BrainScenePane
             continue;
         }
         if (key.starts_with("srcsp_") || key.starts_with("dig_")) {
-            if (key.starts_with("dig_live_t_") || key.starts_with("dig_ray_") || key.starts_with("dig_probe_")) {
+            if (key.starts_with("dig_live_t_") || key.starts_with("dig_static_t_") || key.starts_with("dig_ray_") || key.starts_with("dig_probe_")) {
                 translucent.push_back({surface.get(), ShaderMode::Holographic, scientific, distanceTo(*surface)});
             } else {
                 drawSurface(*surface, view.brainShader, scientific);

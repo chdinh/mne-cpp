@@ -2906,7 +2906,7 @@ void BrainSceneView::setStaticMarkers(const std::vector<BrainMarker>& markers)
     for (std::size_t i = 0; i < markers.size(); ++i) {
         auto surface = MeshFactory::createBatchedSpheres({markers[i].position}, markers[i].radius, markers[i].color);
         surface->setVisible(true);
-        m_surfaces[std::format("dig_static_{}", i)] = surface;
+        m_surfaces[std::format("{}{}", markers[i].transparent ? "dig_static_t_" : "dig_static_", i)] = surface;
     }
     requestUpdate();
 }
