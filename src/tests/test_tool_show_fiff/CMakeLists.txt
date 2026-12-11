@@ -25,7 +25,13 @@ set(QT_REQUIRED_COMPONENT_LIBS ${QT_REQUIRED_COMPONENTS})
 list(TRANSFORM QT_REQUIRED_COMPONENT_LIBS PREPEND "Qt${QT_VERSION_MAJOR}::")
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-  ${QT_REQUIRED_COMPONENT_LIBS})
+  ${QT_REQUIRED_COMPONENT_LIBS}
+  mne_io
+  Eigen3::Eigen)
+
+if(TARGET mne_show_fiff)
+    add_dependencies(${PROJECT_NAME} mne_show_fiff)
+endif()
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
   WIN32_EXECUTABLE FALSE
