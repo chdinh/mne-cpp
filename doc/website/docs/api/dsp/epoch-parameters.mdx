@@ -1,0 +1,34 @@
+---
+id: epoch-parameters
+title: "mne::EpochParameters"
+sidebar_label: EpochParameters
+sidebar_position: 88
+---
+
+# EpochParameters
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** DSP Library &nbsp;·&nbsp; **Source:** [`dsp/raw_processing.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/dsp/raw_processing.h)
+
+:::info[Python equivalent]
+`mne.Epochs` in MNE-Python.
+:::
+
+`#include <mne/dsp/dsp.h>`
+
+Minimal include: `#include <mne/dsp/raw_processing.h>`
+
+```cpp
+struct mne::EpochParameters
+```
+
+How epochs are cut around events, as the parameters of `mne.Epochs`: the time window, the baseline, the peak-to-peak rejection and flatness limits per channel type and the SSP projection.
+
+---
+
+## Example
+
+No example of its own: Settings of cut_epochs() and epochs_covariance() (window, baseline, rejection, projection as mne.Epochs); a plain struct filled by the caller.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

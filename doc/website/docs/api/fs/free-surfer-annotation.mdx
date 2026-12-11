@@ -198,7 +198,7 @@ Converts annotation to a label list and colortable, like mne.read_labels_from_an
   the converted labels are appended to a given list. Stored data are not affected.
 
 - **p_qListLabelRGBAs** : *std::vector&lt; Eigen::RowVector4i &gt; &*
-  the converted label RGBAs are appended to a given list. Stored data are not affected.
+  the converted label RGBAs are appended to a given list, in the order of the labels appended; it may hold another number of entries than `p_qListLabels`. Stored data are not affected.
 
 - **lLabelPicks** : *const mne::StringList &*
   the label names which should be picked.

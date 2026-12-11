@@ -99,6 +99,70 @@ Get the number of target vertices.
 
 ---
 
+### verticesTo()
+
+**Returns:**
+
+- *const std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt; &* — The target vertices, those of the left hemisphere first.
+
+---
+
+### nVerticesToLh()
+
+**Returns:**
+
+- *int* — The number of target vertices of the left hemisphere; -1 for a morph of `compute()`.
+
+---
+
+### smoothSteps()
+
+**Returns:**
+
+- *const std::array&lt; int, 2 &gt; &* — The smoothing steps `computeSurface()` made per hemisphere, left and right; zeros for `compute()`.
+
+---
+
+### matrix()
+
+**Returns:**
+
+- *const Eigen::SparseMatrix&lt; double &gt; &* — The morph matrix (target vertices x source vertices).
+
+---
+
+## Static Methods
+
+### computeSurface(verticesFrom, subjectsDir, subjectFrom, subjectTo, spacing, smooth)
+
+The morph of surface source estimates from one subject to another, as mne.compute_source_morph(src, subject_from, subject_to, subjects_dir=subjectsDir, spacing=spacing, smooth=smooth): per hemisphere the data are spread over the surface of `subjectFrom` by smoothing steps on the triangulation of its ?h.sphere.reg (each vertex the mean of its neighbours and itself among the vertices reached, until every vertex is reached or for `smooth` steps), then taken to the vertices of `subjectTo` nearest to an icosahedron of grade `spacing` by the morph map of the registered spheres: as mne.read_morph_map, the one of `morph-maps/<from>-<to>-morph.fif` (or `<to>-<from>`) in `subjectsDir` if there is one, else one computed (`MorphMap::compute`).
+
+**Parameters:**
+
+- **verticesFrom** : *const std::array&lt; std::vector&lt; [VertexIndex](/docs/api/base/vertex-index) &gt;, 2 &gt; &*
+  The vertices of the estimates to morph, left and right hemisphere (of the source space of the inverse operator).
+
+- **subjectsDir** : *const std::filesystem::path &*
+  The FreeSurfer subjects directory with both subjects.
+
+- **subjectFrom** : *const std::string &*
+  The subject of the estimates.
+
+- **subjectTo** : *const std::string &*
+  The subject to morph to, e.g. "fsaverage".
+
+- **spacing** : *int*
+  The icosahedron grade of the target vertices; 5 gives the 10242 vertices per hemisphere of fsaverage's ico-5.
+
+- **smooth** : *std::optional&lt; int &gt;*
+  The number of smoothing steps; nothing for as many as it takes to reach every vertex.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; SourceMorph &gt;* — The morph, or why there is none (NotFound for a sphere that cannot be read, InvalidArgument for no vertices).
+
+---
+
 ## Example
 
 - Start here: [ex_inv_api](../../examples/inv/ex_inv_api.mdx) — Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.

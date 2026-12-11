@@ -23,62 +23,67 @@ class mne::LabelTimeCourse
 
 Extract ROI-level time courses from vertex-level source estimates.
 
-Provides the five standard aggregation modes used in MNE-Python's `extract_label_time_course()`:
+The modes of MNE-Python's `extract_label_time_course()` for an estimate of the two cortical hemispheres of a source space:
 
-- **mean**: Simple average across vertices in the label.
-- **mean_flip**: Mean with sign-flip so that dominant orientation is positive.
-- **pca_flip**: First PCA component, flipped to align with dominant sign.
-- **max**: Maximum absolute value at each time point.
-- **auto**: mean_flip for scalar STCs.
+- **mean**: the average over the sources of the label.
+- **mean_flip**: the average with the sign of every source whose normal points against the dominant normal of the label flipped (mne.label_sign_flip).
+- **pca_flip**: the first right singular vector of the label's data, its sign by the flip of mean_flip and scaled by the norm of the singular values over the square root of the number of sources.
+- **max**: the largest absolute value at each time.
+- **auto**: mean_flip.
 
 ```cpp title="src/examples/ex_inv_api/main.cpp"
-const MatrixXd labelMean = LabelTimeCourse::extract(stc, {v1}, "mean");      // 1 x 421
-const MatrixXd labelMax = LabelTimeCourse::extract(stc, {v1}, "max");        // the largest |value| per sample
-const MatrixXd labelFlip = LabelTimeCourse::extract(stc, {v1}, "mean_flip"); // signs flipped by the patch normals
+const MatrixXd labelMean = LabelTimeCourse::extract(stc, {v1}, inverse.src, "mean").value();      // 1 x 421
+const MatrixXd labelMax = LabelTimeCourse::extract(stc, {v1}, inverse.src, "max").value();        // the largest |value| per sample
+const MatrixXd labelFlip = LabelTimeCourse::extract(stc, {v1}, inverse.src, "mean_flip").value(); // signs flipped by the source normals
 ```
 
 ---
 
 ## Static Methods
 
-### extract(stc, labels, sMode, bAllowEmpty)
+### extract(stc, labels, src, sMode, bAllowEmpty)
 
-Extract label time courses from a source estimate.
+Extract label time courses from a source estimate, as mne.extract_label_time_course(stc, labels, src, mode,
+allow_empty).
 
 **Parameters:**
 
 - **stc** : *const [SourceEstimate](/docs/api/inv/source-estimate) &*
-  Source estimate (vertices × times).
+  Source estimate whose rows are the sources of `src`, its first hemisphere first.
 
 - **labels** : *const std::vector&lt; [Label](/docs/api/fs/label) &gt; &*
-  List of labels defining ROIs.
+  Labels of the subject of `src`.
+
+- **src** : *const [SourceSpaces](/docs/api/fwd/source-spaces) &*
+  The source spaces of the estimate (of the inverse operator or forward solution): its normals give the flips.
 
 - **sMode** : *std::string_view*
-  Aggregation mode: "mean", "mean_flip", "pca_flip", "max", "auto".
+  "mean", "mean_flip", "pca_flip", "max" or "auto".
 
 - **bAllowEmpty** : *bool*
-  If true, empty labels produce zero rows; if false, skip them.
+  If true, a label without a source of the estimate gives a row of zeros; if false, it is an error.
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Matrix of shape (n_labels × n_times).
+- *[Expected](/docs/api/base/expected)&lt; Eigen::MatrixXd &gt;* — The time courses, one row per label (n_labels x n_times); InvalidArgument for an unknown mode, an estimate whose rows are not the sources of `src`, or an empty label not allowed.
 
 ---
 
-### computeSignFlip(stcData)
+### signFlip(label, src)
 
-Compute sign-flip vector for a label based on vertex normals.
-
-For surface source spaces, the sign of each vertex's contribution should be flipped if its normal opposes the dominant direction in the label. This ensures coherent averaging.
+The sign flip of the sources of a label, as mne.label_sign_flip: +1 for a source whose normal points along the first right singular vector of the normals of the label's sources (oriented outward, to the side of their mean), -1 otherwise.
 
 **Parameters:**
 
-- **stcData** : *const Eigen::MatrixXd &*
-  Source data for the label vertices (n_verts × n_times).
+- **label** : *const [Label](/docs/api/fs/label) &*
+  A label of one hemisphere.
+
+- **src** : *const [SourceSpaces](/docs/api/fwd/source-spaces) &*
+  The source spaces; the sources of the label are those of its hemisphere inside it.
 
 **Returns:**
 
-- *Eigen::VectorXd* — Sign vector (+1 or -1 per vertex).
+- *Eigen::VectorXd* — One sign per source of the label, in the order of the vertices of the source space; empty if the label holds none.
 
 ---
 

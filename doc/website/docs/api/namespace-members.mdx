@@ -7,7 +7,7 @@ sidebar_position: 6
 
 # Namespace Members
 
-Index of 593 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
+Index of 605 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
 
 - **acq_build_date_time** `[fn]` in [mne](/docs/api/core/)
 - **acq_build_hash** `[fn]` in [mne](/docs/api/core/)
@@ -28,6 +28,7 @@ Index of 593 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **apply_inverse_raw** `[fn]` in [mne](/docs/api/core/) — Apply inverse operator to raw data.
 - **apply_schema_defaults** `[fn]` in [mne](/docs/api/core/)
 - **apply_thread_policy** `[fn]` in [mne](/docs/api/core/) — Applies `policy` to the calling thread: CPUs first, then priority.
+- **average_epochs** `[fn]` in [mne](/docs/api/core/)
 - **BeamformerInversion** `[enum]` in [mne](/docs/api/core/) — Method for inverting the beamformer denominator matrix G^H Cm^\{-1\} G.
 - **BeamformerPickOri** `[enum]` in [mne](/docs/api/core/) — Orientation picking mode for beamformer filters.
 - **BeamformerWeightNorm** `[enum]` in [mne](/docs/api/core/) — Weight normalization strategy for beamformer spatial filters.
@@ -99,6 +100,8 @@ Index of 593 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **cpu_architecture** `[fn]` in [mne](/docs/api/core/)
 - **current_cpu** `[fn]` in [mne](/docs/api/core/)
 - **current_process_id** `[fn]` in [mne](/docs/api/core/)
+- **cut_epochs** `[fn]` in [mne](/docs/api/core/) — Cuts the epochs of one event id as `mne.Epochs`(raw, events, \{id\}, tmin, tmax, baseline, reject, flat, proj): an epoch spans round(tmin sfreq) to round(tmax sfreq) samples around its event, is dropped if it leaves the data, has the baseline mean subtracted and the projector applied, and is rejected when the peak-to-peak value of a good channel of a type exceeds its reject limit or stays below its flat limit.
+- **data_channel_picks** `[fn]` in [mne](/docs/api/core/)
 - **data_kind_from_string** `[fn]` in [mne](/docs/api/core/)
 - **data_kind_key** `[fn]` in [mne](/docs/api/core/)
 - **DATA_TYPE** `[var]` in [mne](/docs/api/core/) — DATA_TYPE encoding 0000ffff.
@@ -107,6 +110,7 @@ Index of 593 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **decode** `[fn]` in [mne](/docs/api/core/) — Decodes all samples of `view` into `out`.    Real formats yield a zero imaginary part.
 - **decode_bits** `[fn]` in [mne](/docs/api/core/) — Extracts the `StreamInfo::bitFields` of `view`; row f of `out` holds field f for every sample.
 - **decode_part** `[fn]` in [mne](/docs/api/core/) — Decodes one raw run, for adopted device buffers that are not read through a [`StreamReader`](/docs/api/acq/stream-reader).
+- **default_stim_channel** `[fn]` in [mne](/docs/api/core/)
 - **default_update_repository** `[fn]` in [mne](/docs/api/core/)
 - **defaultConstMatrixXd** `[fn]` in [mne](/docs/api/core/)
 - **defaultCov** `[var]` in [mne](/docs/api/core/)
@@ -139,6 +143,7 @@ Index of 593 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **engine_error** `[fn]` in [mne](/docs/api/core/)
 - **EngineErrorCode** `[enum]` in [mne](/docs/api/core/) — What went wrong, so callers can react without parsing a message.
 - **EngineExpected** `[type]` in [mne](/docs/api/core/) — A value or the [`EngineError`](/docs/api/engine/engine-error) why there is none (control path).
+- **epochs_covariance** `[fn]` in [mne](/docs/api/core/)
 - **ErrorCode** `[enum]` in [mne](/docs/api/core/) — What went wrong, so callers can react without parsing the message.
 - **estimate_mri_fiducials** `[fn]` in [mne](/docs/api/core/) — Estimates the MRI fiducials of a subject through fsaverage, as mne.coreg.get_mni_fiducials: the fiducials of fsaverage (MNI305) mapped by the inverse of the subject's MRI to MNI transform (mri/transforms/talairach.xfm and the scanner RAS of mri/orig.mgz, else mri/T1.mgz).
 - **estimate_snr** `[fn]` in [mne](/docs/api/core/) — Estimate the SNR of evoked data as a function of time.
@@ -180,6 +185,7 @@ Index of 593 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **filter_data_block** `[fn]` in [mne](/docs/api/core/) — Calculates the filtered version of the raw input data block.
 - **filter_file** `[fn]` in [mne](/docs/api/core/) — Creates a user designed filter kernel, filters data from an input file and writes the filtered data to a file.
 - **filter_file** `[fn]` in [mne](/docs/api/core/) — Filters data from an input file based on an existing filter kernel and writes the filtered data to a file.
+- **filter_raw** `[fn]` in [mne](/docs/api/core/)
 - **find_bad_channels_lof** `[fn]` in [mne](/docs/api/core/) — Detect bad channels using Local Outlier Factor (LOF).
 - **find_head_surface** `[fn]` in [mne](/docs/api/core/) — Finds the head surface of a subject as MNE-Python's coregistration does: the high-resolution one is bem/&lt;subject&gt;-head-dense.fif, surf/lh.seghead or surf/lh.smseghead, the low-resolution one bem/outer_skin.surf, bem/&lt;subject&gt;-head-sparse.fif or bem/&lt;subject&gt;-head.fif, the first that exists.
 - **find_instances** `[fn]` in [mne](/docs/api/core/) — Reads the instance files of running applications, newest first; removes files whose process no longer runs and skips files that cannot be read.
@@ -188,6 +194,7 @@ Index of 593 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **find_trigger_flanks_max** `[fn]` in [mne](/docs/api/core/) — Finds the samples of one channel whose value reaches a threshold, into caller-owned storage; allocates nothing.
 - **fir_filter_causal** `[fn]` in [mne](/docs/api/core/) — Filters every row of `data` causally with `coefficients` over the whole recording, starting at rest: y[n] = sum over k of h[k] x[n - k], with x[n] = 0 before the first sample.
 - **fix_stim_artifact** `[fn]` in [mne](/docs/api/core/) — Repair stimulus artifacts by interpolating or zeroing data around events.
+- **fixed_length_events** `[fn]` in [mne](/docs/api/core/)
 - **flush_denormals** `[fn]` in [mne](/docs/api/core/) — Switches flushing denormals to zero on or off for the calling thread; does nothing where the platform has no such mode.
 - **format_iso8601** `[fn]` in [mne](/docs/api/core/)
 - **format_number** `[fn]` in [mne](/docs/api/core/)
@@ -387,6 +394,10 @@ Index of 593 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **random_normal** `[fn]` in [mne](/docs/api/core/) — A normally distributed value (Box-Muller, one value per call).
 - **random_uniform** `[fn]` in [mne](/docs/api/core/) — A uniformly distributed value in [low, high): 53 random bits of a 64-bit word scaled to [0, 1).
 - **rank_variants** `[fn]` in [mne](/docs/api/core/) — Ranks every way to run `variants` on `backends` (see the file description for the ranking); the first is the best, the CPU comes last.
+- **raw_covariance** `[fn]` in [mne](/docs/api/core/)
+- **raw_filter_kernel** `[fn]` in [mne](/docs/api/core/)
+- **raw_filter_problem** `[fn]` in [mne](/docs/api/core/)
+- **raw_projectors** `[fn]` in [mne](/docs/api/core/)
 - **reaches_person** `[fn]` in [mne](/docs/api/core/)
 - **reaches_person** `[fn]` in [mne](/docs/api/core/) — An output stream that reaches a person underruns to zero unless the application declares otherwise (T14.6, D36): `StreamWriter::create()`, `DeviceBackend::addOutputStream()` and `StreamWriter::updateInfo()` reject an implicit `UnderrunFill::HoldLast` for it, and accept one with `StreamInfo::holdLastDeclared`.
 - **read** `[fn]` in [mne](/docs/api/core/) — Reads samples into an Eigen matrix, resizing it only when its shape differs (so a reused matrix does not allocate).
@@ -497,6 +508,7 @@ Index of 593 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **SourceTokenId** `[enum]` in [mne](/docs/api/core/) — Token vocabulary for the [`SourceEstimate`](/docs/api/inv/source-estimate) tokenization format.
 - **split** `[fn]` in [mne](/docs/api/core/)
 - **split_whitespace** `[fn]` in [mne](/docs/api/core/)
+- **ssp_projector** `[fn]` in [mne](/docs/api/core/)
 - **start_detached_process** `[fn]` in [mne](/docs/api/core/) — Starts a program that outlives the caller, e.g.
 - **start_thread** `[fn]` in [mne](/docs/api/core/) — Starts a thread that applies `policy` and then runs `body`, e.g.
 - **StimArtifactMode** `[enum]` in [mne](/docs/api/core/) — Mode for stimulus artifact repair.

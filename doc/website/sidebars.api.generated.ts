@@ -263,6 +263,10 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/dsp/universal-brain-preprocessor',
         'api/dsp/universal-brain-recording',
         'api/dsp/universal-brain-settings',
+        'api/dsp/raw-filter',
+        'api/dsp/epoch-parameters',
+        'api/dsp/epoch-group',
+        'api/dsp/bad-span',
         'api/dsp/trigger-edge'
       ],
     },

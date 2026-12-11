@@ -1,0 +1,36 @@
+---
+id: bad-span
+title: "mne::BadSpan"
+sidebar_label: BadSpan
+sidebar_position: 90
+---
+
+# BadSpan
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** DSP Library &nbsp;·&nbsp; **Source:** [`dsp/raw_processing.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/dsp/raw_processing.h)
+
+:::info[Python equivalent]
+`mne.Annotations` in MNE-Python.
+:::
+
+`#include <mne/dsp/dsp.h>`
+
+Minimal include: `#include <mne/dsp/raw_processing.h>`
+
+```cpp
+struct mne::BadSpan
+```
+
+A segment of the recording marked bad, e.g.
+
+by an annotation "BAD_...", in seconds from the first sample. An epoch of samples [start, stop) overlaps it when onset &lt; stop / sfreq and end &gt; start / sfreq, as MNE-Python's reject_by_annotation decides.
+
+---
+
+## Example
+
+No example of its own: A bad interval (BAD_ annotation) that cut_epochs(), raw_covariance() and raw_projectors() skip; a plain struct.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

@@ -1,0 +1,52 @@
+---
+id: raw-filter
+title: "mne::RawFilter"
+sidebar_label: RawFilter
+sidebar_position: 87
+---
+
+# RawFilter
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** DSP Library &nbsp;·&nbsp; **Source:** [`dsp/raw_processing.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/dsp/raw_processing.h)
+
+:::info[Python equivalent]
+`mne.io.Raw.filter` in MNE-Python.
+:::
+
+`#include <mne/dsp/dsp.h>`
+
+Minimal include: `#include <mne/dsp/raw_processing.h>`
+
+```cpp
+struct mne::RawFilter
+```
+
+A filter of raw data: MNE-Python's FIR filter with its defaults - firwin design, Hamming window, zero phase, automatic transition bands and length - as a high-pass, low-pass or band-pass, followed by a notch filter at the line frequencies.
+
+---
+
+## Public Methods
+
+### empty()
+
+**Returns:**
+
+- *bool* — Whether it filters nothing (no band and no notch).
+
+---
+
+### applies()
+
+**Returns:**
+
+- *bool* — Whether it is active and filters something.
+
+---
+
+## Example
+
+No example of its own: Settings of filter_raw() (high-pass, low-pass, notch frequencies, FIR design as raw.filter); a plain struct filled by the caller.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

@@ -1,0 +1,34 @@
+---
+id: epoch-group
+title: "mne::EpochGroup"
+sidebar_label: EpochGroup
+sidebar_position: 89
+---
+
+# EpochGroup
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** DSP Library &nbsp;·&nbsp; **Source:** [`dsp/raw_processing.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/dsp/raw_processing.h)
+
+:::info[Python equivalent]
+`mne.Epochs` in MNE-Python.
+:::
+
+`#include <mne/dsp/dsp.h>`
+
+Minimal include: `#include <mne/dsp/raw_processing.h>`
+
+```cpp
+struct mne::EpochGroup
+```
+
+The epochs of one event id: the sum of the good epochs, their events, why the others were dropped and, when asked for, the good epochs themselves.
+
+---
+
+## Example
+
+No example of its own: The epochs cut_epochs() returns (data, events, dropped epochs); read by average_epochs() and the covariance.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

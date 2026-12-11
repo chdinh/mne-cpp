@@ -237,6 +237,27 @@ Each text chunk is written before the image data, as tEXt when its value is Lati
 
 ## Static Methods
 
+### encode_apng(frames, delay_ms, text)
+
+Encodes images of one size as an animated PNG (APNG) that plays them in a loop, one after the other; viewers without APNG support show the first.
+
+**Parameters:**
+
+- **frames** : *std::span&lt; const [RasterImage](/docs/api/base/raster-image) &gt;*
+  The frames, all of the same size.
+
+- **delay_ms** : *int*
+  How long each frame is shown, in milliseconds (1 to 65535).
+
+- **text** : *const std::vector&lt; [PNGText](/docs/api/base/png-text) &gt; &*
+  Text chunks written before the image data, as `encode_png()` does.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; std::vector&lt; std::uint8_t &gt; &gt;* — The file contents, or InvalidArgument for no frames, frames of different sizes or a delay out of range.
+
+---
+
 ### png_text(png)
 
 Reads the text chunks of a PNG file: tEXt, zTXt and iTXt (compressed or not), in file order.
