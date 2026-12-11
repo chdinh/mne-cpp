@@ -151,6 +151,10 @@ AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, 
 
     // A pick on the cortex or in the MRI is a command, as an agent would run it
     const auto picked = [this](const PickResult& pick) {
+        // While the Alignment panel picks a fiducial, a click on the scalp (or anything in the scene) sets it there
+        if (pick.kind != PickKind::None && pick_fiducial(pick.world.cast<double>())) {
+            return;
+        }
         if (pick.kind == PickKind::CorticalVertex && pick.objectId >= 0 && pick.hemisphere >= 0) {
             run("analyze.pick", JSONObject{{"hemisphere", std::string(pick.hemisphere == 0 ? "lh" : "rh")}, {"vertex", pick.objectId}});
         } else if (pick.kind == PickKind::MriVoxel || pick.kind == PickKind::ElectrodeContact) {
@@ -161,6 +165,9 @@ AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, 
     m_multimodal->view().callbacks().picked = picked;
     m_cookbook->set_click_handler([this](const std::string& step) { run("analyze.step", JSONObject{{"step", step}}); });
     m_mriFigure->set_click_handler([this](const Eigen::Vector3d& point) {
+        if (pick_fiducial(point)) {
+            return;
+        }
         run("analyze.view.crosshair", JSONObject{{"x", point.x() * 1000.0}, {"y", point.y() * 1000.0}, {"z", point.z() * 1000.0}});
     });
     // The file inspector's tree selects nothing; a double click on nothing. The evoked tile switches channel types.
@@ -291,8 +298,18 @@ void AnalyzeWindow::on_change(AnalyzeSession::Change change)
             focus_view_of_selection();
             update_rail();
             break;
+        case AnalyzeSession::Change::Coregistration:
+            m_mriFigure->refresh();
+            if (m_sidePanel == "alignment") {
+                // A coregistration that started or ended changes what the panel can do
+                if (m_alignmentForm && m_alignmentForm->is_enabled("analyze.coreg.fit_fiducials|run") != m_session.coregistration().active()) {
+                    build_alignment_form();
+                }
+                update_alignment_form();
+            }
+            break;
         case AnalyzeSession::Change::Step:
-            if (m_session.step() == "results" && m_tilesShown) {
+            if ((m_session.step() == "results" || m_session.step() == "alignment") && m_tilesShown) {
                 m_frame.workspace().focus_tile("brain");
             } else if (m_session.step() == "data" && m_tilesShown) {
                 m_frame.workspace().focus_tile("files");
@@ -331,6 +348,9 @@ void AnalyzeWindow::apply_theme(const Theme& theme)
     }
     if (m_anatomyFormView) {
         m_anatomyFormView->set_theme(inspector_theme(theme));
+    }
+    if (m_alignmentFormView) {
+        m_alignmentFormView->set_theme(inspector_theme(theme));
     }
     if (m_rawBrowser) {
         m_rawBrowser->set_background_color(theme.surface);
@@ -726,8 +746,12 @@ void AnalyzeWindow::build_step_form()
         build_anatomy_form();
         return;
     }
+    if (found != analyze_steps().end() && found->id == "alignment") {
+        build_alignment_form();
+        return;
+    }
     if (found == analyze_steps().end() || found->available) {
-        if (m_sidePanel == "step" || m_sidePanel == "anatomy") {
+        if (m_sidePanel == "step" || m_sidePanel == "anatomy" || m_sidePanel == "alignment") {
             m_sidePanel.clear();
             m_frame.shell().set_side_panel({}, nullptr);
             m_frame.shell().set_rail(rail_entries(), {});
@@ -790,34 +814,7 @@ void AnalyzeWindow::build_anatomy_form()
     form.add_action("anatomy.cancel", "Cancel", "Running");
 
     const auto add_command = [&](const std::string& id, const std::string& group, const std::string& result) {
-        const RegistryCommand* command = m_frame.commands().find(id);
-        if (command == nullptr) {
-            return;
-        }
-        std::vector<ControlDescription> controls = CommandModel::argument_controls(*command);
-        for (ControlDescription& control : controls) {
-            control.id = id + "|" + control.id;
-            control.group = group;
-        }
-        if (!result.empty()) {
-            ControlDescription done;
-            done.id = id + "|result";
-            done.kind = ControlDescription::Kind::Status;
-            done.label = "Open";
-            done.group = group;
-            done.value = result;
-            done.severity = SettingField::Tone::Positive;
-            controls.insert(controls.begin(), done);
-        }
-        ControlDescription run;
-        run.id = id + "|run";
-        run.kind = ControlDescription::Kind::Command;
-        run.label = command->label;
-        run.group = group;
-        run.description = command->description;
-        run.enabled = !m_session.subject().empty() || id == "analyze.anatomy.recon_all" || id == "analyze.anatomy.bem_solution";
-        controls.push_back(run);
-        add_controls(form, controls);
+        add_command_controls(form, id, group, result, !m_session.subject().empty() || id == "analyze.anatomy.recon_all" || id == "analyze.anatomy.bem_solution");
     };
     const auto opened = [&state](const char* key) {
         const JSONObject file = state[key].to_object(JSONObject());
@@ -847,20 +844,8 @@ void AnalyzeWindow::build_anatomy_form()
             m_application.post([this]() { run("app.cancel"); });
             return;
         }
-        if (!key.ends_with("|run") || m_anatomyForm == nullptr) {
-            return;
-        }
-        const std::string id = key.substr(0, key.size() - 4);
-        std::map<std::string, SettingValue> values;
-        for (const auto& [name, value] : m_anatomyForm->values()) {
-            if (name.starts_with(id + "|")) {
-                values[name.substr(id.size() + 1)] = value;
-            }
-        }
-        if (const RegistryCommand* command = m_frame.commands().find(id)) {
-            const JSONObject params = CommandModel::arguments_of(*command, values);
-            // The command runs after the form's listener returned
-            m_application.post([this, id, params]() { run(id, params); });
+        if (m_anatomyForm != nullptr) {
+            run_form_command(*m_anatomyForm, key);
         }
     });
     m_anatomyFormView = std::make_unique<FormView>(form, inspector_theme(m_theme));
@@ -878,10 +863,162 @@ void AnalyzeWindow::update_anatomy_form()
     if (!m_anatomyForm || m_sidePanel != "anatomy") {
         return;
     }
+    show_job(*m_anatomyForm, "anatomy.job", "anatomy.cancel");
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::build_alignment_form()
+{
+    // The Alignment step: the points, MRI fiducials, fits and adjustments of the coregistration, each generated from
+    // the schema of its analyze.coreg.* command with a button that runs it; the distances; the job running
+    // The old view unregisters from its form when it goes, so it must go first: locals end in reverse order
+    const auto previousForm = std::move(m_alignmentForm);
+    const auto previousView = std::move(m_alignmentFormView);
+    std::map<std::string, SettingValue> entered;
+    if (previousForm) {
+        for (const auto& [key, value] : previousForm->values()) {
+            if (key.contains('|') && !key.ends_with("|run") && !key.ends_with("|result")) {
+                entered[key] = value;
+            }
+        }
+    }
+    m_alignmentForm = std::make_unique<SettingsForm>();
+    SettingsForm& form = *m_alignmentForm;
+    const AnalyzeCoregistration& coreg = m_session.coregistration();
+    const bool subject = !m_session.subject().empty();
+
+    const std::string pointsGroup = "Digitized points";
+    if (!subject) {
+        form.add_info("coreg.subject", "Subject", "No subject is open: open one (File \xE2\x80\xBA Open Subject) or the MNE sample data", pointsGroup);
+        form.set_tone("coreg.subject", SettingField::Tone::Warning);
+    }
+    form.add_info("coreg.points", "Points", "None loaded", pointsGroup);
+    form.add_info("coreg.scalp", "Scalp", "", pointsGroup);
+    add_command_controls(form, "analyze.coreg.digitization", pointsGroup, {}, subject);
+
+    const std::string fiducialsGroup = "MRI fiducials";
+    form.add_info("coreg.fiducials", "Fiducials", "", fiducialsGroup);
+    add_command_controls(form, "analyze.coreg.fiducials", fiducialsGroup, {}, subject);
+    form.add_choice("coreg.pick", "Click sets",
+                    {SettingChoice{"", "Nothing"}, SettingChoice{"lpa", "LPA"}, SettingChoice{"nasion", "Nasion"}, SettingChoice{"rpa", "RPA"}}, m_pickFiducial, fiducialsGroup);
+    add_command_controls(form, "analyze.coreg.fiducials.save", fiducialsGroup, {}, coreg.mri_fiducials.has_value());
+
+    add_command_controls(form, "analyze.coreg.fit_fiducials", "1 \xC2\xB7 Fit to the fiducials", {}, coreg.active());
+    add_command_controls(form, "analyze.coreg.fit_icp", "2 \xC2\xB7 Fit to the head shape", {}, coreg.active());
+    add_command_controls(form, "analyze.coreg.omit", "3 \xC2\xB7 Omit distant points", {}, coreg.active());
+    form.add_info("coreg.job", "Job", "Idle", "2 \xC2\xB7 Fit to the head shape");
+    form.add_action("coreg.cancel", "Cancel", "2 \xC2\xB7 Fit to the head shape");
+
+    const std::string distancesGroup = "Distances to the scalp";
+    for (const auto& [key, label] : std::vector<std::pair<std::string, std::string>>{{"coreg.distances", "All points"},
+                                                                                     {"coreg.hsp", "Head shape"},
+                                                                                     {"coreg.eeg", "EEG"},
+                                                                                     {"coreg.hpi", "HPI"},
+                                                                                     {"coreg.fid", "Fiducials to MRI fiducials"}}) {
+        form.add_info(key, label, "", distancesGroup);
+    }
+
+    const std::string adjustGroup = "Adjust";
+    add_command_controls(form, "analyze.coreg.nudge", adjustGroup, {}, coreg.active());
+    add_command_controls(form, "analyze.coreg.trans", adjustGroup, {}, coreg.active());
+    add_command_controls(form, "analyze.coreg.reset", adjustGroup, {}, coreg.active());
+    add_command_controls(form, "analyze.coreg.save", "Save", {}, coreg.active());
+
+    for (const auto& [key, value] : entered) {
+        if (form.field(key) != nullptr) {
+            form.set_value(key, value);
+        }
+    }
+    form.add_listener([this](const std::string& key, const std::optional<SettingValue>& value) {
+        if (key == "coreg.cancel") {
+            m_application.post([this]() { run("app.cancel"); });
+            return;
+        }
+        if (key == "coreg.pick") {
+            const std::string* picked = value ? std::get_if<std::string>(&*value) : nullptr;
+            m_pickFiducial = picked != nullptr ? *picked : std::string();
+            return;
+        }
+        if (m_alignmentForm != nullptr) {
+            run_form_command(*m_alignmentForm, key);
+        }
+    });
+    m_alignmentFormView = std::make_unique<FormView>(form, inspector_theme(m_theme));
+    m_alignmentFormView->set_text_metrics(&m_frame.text_metrics());
+    m_sidePanel = "alignment";
+    m_frame.shell().set_rail(rail_entries(), {});
+    m_frame.shell().set_side_panel("Alignment", m_alignmentFormView.get());
+    update_alignment_form();
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::update_alignment_form()
+{
+    if (!m_alignmentForm || m_sidePanel != "alignment") {
+        return;
+    }
+    SettingsForm& form = *m_alignmentForm;
+    show_job(form, "coreg.job", "coreg.cancel");
+    const AnalyzeCoregistration& coreg = m_session.coregistration();
+    const JSONObject status = coreg.status();
+    const JSONObject points = status["points"].to_object(JSONObject());
+    if (coreg.active()) {
+        form.set_value("coreg.points", std::format("{} \xC2\xB7 {} head shape ({} left out), {} EEG, {} HPI", utf8_from_path(coreg.digitization.filename()), points["hsp"].to_integer(), points["omitted"].to_integer(), points["eeg"].to_integer(), points["hpi"].to_integer()));
+        form.set_tone("coreg.points", SettingField::Tone::Positive);
+        form.set_value("coreg.scalp", std::format("{} ({} vertices) \xC2\xB7 shown: {}", utf8_from_path(coreg.scalp.filename()), coreg.fit->scalp().rows(), utf8_from_path(coreg.head_file.filename())));
+    }
+    if (coreg.mri_fiducials) {
+        const std::string source = coreg.fiducials_source == "estimated" ? std::string("estimated through fsaverage")
+            : coreg.fiducials_source == "picked"                         ? std::string("picked")
+                                                                         : utf8_from_path(coreg.fiducials_file.filename());
+        form.set_value("coreg.fiducials", source);
+        form.set_tone("coreg.fiducials", coreg.fiducials_source == "estimated" ? SettingField::Tone::Warning : SettingField::Tone::Positive);
+    }
+    const auto stats = [](const JSONObject& json) {
+        return json["n"].to_integer() == 0 ? std::string("\xE2\x80\x94")
+                                           : std::format("{:.1f} / {:.1f} / {:.1f} mm (n = {})", json["mean"].to_double(), json["median"].to_double(), json["max"].to_double(),
+                                                         json["n"].to_integer());
+    };
+    if (coreg.active()) {
+        const JSONObject all = status["distances_mm"].to_object(JSONObject());
+        const JSONObject kinds = status["distances_by_kind_mm"].to_object(JSONObject());
+        form.set_value("coreg.distances", "mean / median / max: " + stats(all));
+        const double mean = all["mean"].to_double();
+        form.set_tone("coreg.distances", mean <= 2.5 ? SettingField::Tone::Positive : (mean <= 5.0 ? SettingField::Tone::Normal : SettingField::Tone::Warning));
+        form.set_value("coreg.hsp", stats(kinds["hsp"].to_object(JSONObject())));
+        form.set_value("coreg.eeg", stats(kinds["eeg"].to_object(JSONObject())));
+        form.set_value("coreg.hpi", stats(kinds["hpi"].to_object(JSONObject())));
+        const JSONObject fid = status["fiducial_distances_mm"].to_object(JSONObject());
+        form.set_value("coreg.fid", std::format("LPA {:.1f}, nasion {:.1f}, RPA {:.1f} mm", fid["lpa"].to_double(), fid["nasion"].to_double(), fid["rpa"].to_double()));
+    }
+    for (const char* id : {"analyze.coreg.fit_fiducials", "analyze.coreg.fit_icp", "analyze.coreg.omit", "analyze.coreg.nudge", "analyze.coreg.trans", "analyze.coreg.reset",
+                           "analyze.coreg.save"}) {
+        form.set_enabled(std::string(id) + "|run", coreg.active() && !(m_job && m_job->state == JobState::Running));
+    }
+    form.set_enabled("analyze.coreg.fiducials.save|run", coreg.mri_fiducials.has_value());
+}
+
+//=============================================================================================================
+
+bool AnalyzeWindow::pick_fiducial(const Eigen::Vector3d& point)
+{
+    if (m_pickFiducial.empty() || m_session.step() != "alignment") {
+        return false;
+    }
+    run("analyze.coreg.fiducial", JSONObject{{"fiducial", m_pickFiducial}, {"x", point.x() * 1000.0}, {"y", point.y() * 1000.0}, {"z", point.z() * 1000.0}});
+    return true;
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::show_job(SettingsForm& form, const std::string& key, const std::string& cancel)
+{
     const bool running = m_job && m_job->state == JobState::Running;
     if (!m_job) {
-        m_anatomyForm->set_value("anatomy.job", std::string("Idle"));
-        m_anatomyForm->set_tone("anatomy.job", SettingField::Tone::Normal);
+        form.set_value(key, std::string("Idle"));
+        form.set_tone(key, SettingField::Tone::Normal);
     } else if (running) {
         constexpr int kBar = 12;
         const int filled = static_cast<int>(std::lround(m_job->fraction * kBar));
@@ -889,15 +1026,72 @@ void AnalyzeWindow::update_anatomy_form()
         for (int i = 0; i < kBar; ++i) {
             bar += i < filled ? "\xE2\x96\xB0" : "\xE2\x96\xB1";
         }
-        m_anatomyForm->set_value("anatomy.job", std::format("{}\n{} {:.0f} % \xC2\xB7 {:.0f} s\n{}", m_job->label, bar, m_job->fraction * 100.0, m_job->seconds, m_job->message));
-        m_anatomyForm->set_tone("anatomy.job", SettingField::Tone::Normal);
+        form.set_value(key, std::format("{}\n{} {:.0f} % \xC2\xB7 {:.0f} s\n{}", m_job->label, bar, m_job->fraction * 100.0, m_job->seconds, m_job->message));
+        form.set_tone(key, SettingField::Tone::Normal);
     } else {
         const bool done = m_job->state == JobState::Done;
         const std::string state = done ? "Done" : (m_job->state == JobState::Cancelled ? "Cancelled" : "Failed");
-        m_anatomyForm->set_value("anatomy.job", std::format("{} in {:.1f} s \xC2\xB7 {}{}", state, m_job->seconds, m_job->label, done ? std::string() : "\n" + m_job->error_message));
-        m_anatomyForm->set_tone("anatomy.job", done ? SettingField::Tone::Positive : (m_job->state == JobState::Cancelled ? SettingField::Tone::Warning : SettingField::Tone::Negative));
+        form.set_value(key, std::format("{} in {:.1f} s \xC2\xB7 {}{}", state, m_job->seconds, m_job->label, done ? std::string() : "\n" + m_job->error_message));
+        form.set_tone(key, done ? SettingField::Tone::Positive : (m_job->state == JobState::Cancelled ? SettingField::Tone::Warning : SettingField::Tone::Negative));
     }
-    m_anatomyForm->set_enabled("anatomy.cancel", running);
+    form.set_enabled(cancel, running);
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::add_command_controls(SettingsForm& form, const std::string& id, const std::string& group, const std::string& result, bool enabled)
+{
+    // The controls of a command generated from its schema, what it made, and a button that runs it
+    const RegistryCommand* command = m_frame.commands().find(id);
+    if (command == nullptr) {
+        return;
+    }
+    std::vector<ControlDescription> controls = CommandModel::argument_controls(*command);
+    for (ControlDescription& control : controls) {
+        control.id = id + "|" + control.id;
+        control.group = group;
+    }
+    if (!result.empty()) {
+        ControlDescription done;
+        done.id = id + "|result";
+        done.kind = ControlDescription::Kind::Status;
+        done.label = "Open";
+        done.group = group;
+        done.value = result;
+        done.severity = SettingField::Tone::Positive;
+        controls.insert(controls.begin(), done);
+    }
+    ControlDescription runButton;
+    runButton.id = id + "|run";
+    runButton.kind = ControlDescription::Kind::Command;
+    runButton.label = command->label;
+    runButton.group = group;
+    runButton.description = command->description;
+    runButton.enabled = enabled;
+    controls.push_back(runButton);
+    add_controls(form, controls);
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::run_form_command(const SettingsForm& form, const std::string& key)
+{
+    // A button "<command>|run" runs the command with the values of its controls "<command>|<argument>"
+    if (!key.ends_with("|run")) {
+        return;
+    }
+    const std::string id = key.substr(0, key.size() - 4);
+    std::map<std::string, SettingValue> values;
+    for (const auto& [name, value] : form.values()) {
+        if (name.starts_with(id + "|")) {
+            values[name.substr(id.size() + 1)] = value;
+        }
+    }
+    if (const RegistryCommand* command = m_frame.commands().find(id)) {
+        const JSONObject params = CommandModel::arguments_of(*command, values);
+        // The command runs after the form's listener returned
+        m_application.post([this, id, params]() { run(id, params); });
+    }
 }
 
 //=============================================================================================================
@@ -918,6 +1112,7 @@ void AnalyzeWindow::on_job(const JobStatus& job)
         }
     }
     update_anatomy_form();
+    update_alignment_form();
     update_status();
 }
 
@@ -1073,6 +1268,43 @@ void AnalyzeWindow::update_inspector()
         }
         sections.push_back(std::move(section));
     }
+    // The coregistration: how well the points fit the scalp, and the transform, each position's frame named
+    if (const AnalyzeCoregistration& coreg = m_session.coregistration(); coreg.active()) {
+        const JSONObject status = coreg.status();
+        const JSONObject all = status["distances_mm"].to_object(JSONObject());
+        const JSONObject kinds = status["distances_by_kind_mm"].to_object(JSONObject());
+        const JSONObject fid = status["fiducial_distances_mm"].to_object(JSONObject());
+        const JSONObject parameters = status["parameters"].to_object(JSONObject());
+        const auto triple = [](const JSONValue& value, const char* unit) {
+            const JSONArray a = value.to_array(JSONArray());
+            return a.size() == 3 ? std::format("{:.2f}, {:.2f}, {:.2f} {}", a.at(0).to_double(), a.at(1).to_double(), a.at(2).to_double(), unit) : std::string();
+        };
+        const auto stats = [](const JSONObject& json) {
+            return json["n"].to_integer() == 0 ? std::string("\xE2\x80\x94") : std::format("{:.2f} / {:.2f} / {:.2f} mm", json["mean"].to_double(), json["median"].to_double(), json["max"].to_double());
+        };
+        const double mean = all["mean"].to_double();
+        InspectorSection section;
+        section.id = "coreg";
+        section.title = "Coregistration";
+        section.chip = std::format("{:.1f} mm", mean);
+        section.chip_severity = mean <= 2.5 ? StatusSeverity::Positive : (mean <= 5.0 ? StatusSeverity::Info : StatusSeverity::Warning);
+        section.rows = {InspectorRow{"Points to scalp (mean / median / max)", stats(all), section.chip_severity, true, -1.0},
+                        InspectorRow{"Head shape", stats(kinds["hsp"].to_object(JSONObject())), StatusSeverity::Neutral, true, -1.0},
+                        InspectorRow{"EEG", stats(kinds["eeg"].to_object(JSONObject())), StatusSeverity::Neutral, true, -1.0},
+                        InspectorRow{"HPI", stats(kinds["hpi"].to_object(JSONObject())), StatusSeverity::Neutral, true, -1.0},
+                        InspectorRow{"Left out", std::format("{} of {} head shape points", coreg.fit->omittedCount(), coreg.fit->headShapeCount()), StatusSeverity::Neutral, false, -1.0},
+                        InspectorRow{"Fiducials to MRI fiducials",
+                                     std::format("{:.1f}, {:.1f}, {:.1f} mm", fid["lpa"].to_double(), fid["nasion"].to_double(), fid["rpa"].to_double()), StatusSeverity::Neutral, true, -1.0},
+                        InspectorRow{"MRI fiducials", coreg.fiducials_source, coreg.fiducials_source == "estimated" ? StatusSeverity::Warning : StatusSeverity::Neutral, false, -1.0},
+                        InspectorRow{"Rotation (MRI \xE2\x86\x92 head)", triple(parameters["rotation_deg"], "\xC2\xB0"), StatusSeverity::Neutral, true, -1.0},
+                        InspectorRow{"Translation (MRI \xE2\x86\x92 head)", triple(parameters["translation_mm"], "mm"), StatusSeverity::Neutral, true, -1.0},
+                        InspectorRow{"Last change", coreg.last_fit.empty() ? std::string("none") : coreg.last_fit, StatusSeverity::Neutral, false, -1.0}};
+        const JSONObject landing = status["fiducials_in_mri_mm"].to_object(JSONObject());
+        for (const auto& [name, label] : std::vector<std::pair<std::string, std::string>>{{"lpa", "LPA in MRI surface RAS"}, {"nasion", "Nasion in MRI surface RAS"}, {"rpa", "RPA in MRI surface RAS"}}) {
+            section.rows.push_back(InspectorRow{label, triple(landing[name], "mm"), StatusSeverity::Neutral, true, -1.0});
+        }
+        sections.push_back(std::move(section));
+    }
     // The view, generated from the commands
     if (m_viewFormView) {
         InspectorSection section;
@@ -1103,7 +1335,7 @@ void AnalyzeWindow::update_inspector()
             section.expanded = section.id != "placement";
         }
     }
-    const std::string title = m_session.step() == "results" ? "Results" : "Data";
+    const std::string title = m_session.step() == "results" ? "Results" : (m_session.step() == "alignment" ? "Alignment" : "Data");
     m_frame.shell().set_inspector(title, std::move(sections), true);
 }
 
@@ -1121,7 +1353,8 @@ JSONObject AnalyzeWindow::inspect() const
     }
     JSONObject mri{{"loaded", m_mriFigure->planes() != nullptr && m_mriFigure->planes()->valid()},
                    {"contours", contours},
-                   {"sources", static_cast<std::int64_t>(m_mriFigure->sources()[0].size() + m_mriFigure->sources()[1].size() + m_mriFigure->sources()[2].size())}};
+                   {"sources", static_cast<std::int64_t>(m_mriFigure->sources()[0].size() + m_mriFigure->sources()[1].size() + m_mriFigure->sources()[2].size())},
+                   {"points", static_cast<std::int64_t>(m_mriFigure->points()[0].size() + m_mriFigure->points()[1].size() + m_mriFigure->points()[2].size())}};
     return JSONObject{{"tiles_shown", m_tilesShown},
                       {"step", m_session.step()},
                       {"brain", m_brain->inspect()},

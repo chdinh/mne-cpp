@@ -27,6 +27,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <string>
@@ -44,7 +45,9 @@ namespace mne
  * @brief A BrainSceneView that shows what the session holds and how the view state says.
  *
  * Objects in head coordinates - sensors, digitizer points, dipoles, the field on the helmet - enter the scene only
- * with the session's head to MRI transform; without it they stay out and notes() says why. The multimodal scene
+ * with the session's head to MRI transform; without it they stay out and notes() says why. In the Alignment step the
+ * scene shows the scalp of the coregistration with its digitized points coloured by their distance to the scalp, the
+ * digitized and MRI fiducials, the MEG helmet and sensors, all placed by the coregistration's transform. The multimodal scene
  * shows the pial surface (an inflated surface has no place in the MRI), half transparent, with the three MRI slices
  * through the crosshair, the electrode contacts and the camera frame.
  *
@@ -103,10 +106,17 @@ public:
         return static_cast<int>(m_placed.size());
     }
 
+    /** @return The markers of the coregistration in the scene: digitized points coloured by their distance to the scalp, and the fiducials. */
+    [[nodiscard]] const std::vector<viz::BrainMarker>& coreg_markers() const
+    {
+        return m_coregMarkers;
+    }
+
 private:
     void rebuild();
     void load_estimate();
     void slice_mri();
+    void place_coreg();
     void apply_view();
 
     AnalyzeSession& m_session;
@@ -120,6 +130,9 @@ private:
     std::vector<std::string> m_notes;
     std::vector<std::string> m_placed;
     std::vector<std::string> m_bemNames;
+    std::vector<viz::BrainMarker> m_coregMarkers;
+    std::filesystem::path m_coregHead;
+    int m_headNode = -1;
     std::string m_preset;
     std::string m_hemisphere;
     bool m_hasSensors = false;

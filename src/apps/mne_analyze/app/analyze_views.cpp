@@ -185,6 +185,9 @@ void AnalyzeMriFigure::cut_overlays()
     for (auto& plane : m_sources) {
         plane.clear();
     }
+    for (auto& plane : m_points) {
+        plane.clear();
+    }
     if (!m_planes || !m_planes->valid()) {
         return;
     }
@@ -216,6 +219,20 @@ void AnalyzeMriFigure::cut_overlays()
                 m_contours.push_back(std::move(contour));
             }
         }
+    }
+    // The scalp of the coregistration in its step, unless a BEM file brought one
+    const AnalyzeCoregistration& coreg = m_session.coregistration();
+    const bool alignment = m_session.step() == "alignment" && coreg.active();
+    if (alignment && coreg.head && std::ranges::none_of(m_contours, [](const Contour& c) { return c.name == "scalp"; })) {
+        Contour contour;
+        contour.name = "scalp";
+        contour.color = Color{232, 111, 184};
+        for (std::size_t i = 0; i < kPlanes.size(); ++i) {
+            contour.segments.at(i) = analyze_plane_contour(*m_planes, kPlanes.at(i), point, coreg.head->rr, coreg.head->itris);
+        }
+        m_contours.push_back(std::move(contour));
+    }
+    if (!m_contours.empty()) {
         // Outermost first, so the inner surfaces are drawn over it
         std::ranges::sort(m_contours, [](const Contour& a, const Contour& b) {
             const auto rank = [](const std::string& name) {
@@ -223,6 +240,28 @@ void AnalyzeMriFigure::cut_overlays()
             };
             return rank(a.name) < rank(b.name);
         });
+    }
+    if (coreg.active() && shown("digitizer")) {
+        // The points where the coregistration puts them in the MRI, within 4 mm of each plane
+        const auto add = [&](const Eigen::Vector3d& r, Color color, double radius, bool fiducial) {
+            for (std::size_t i = 0; i < kPlanes.size(); ++i) {
+                const int axis = kPlanes.at(i) == AnalyzeMriPlanes::Plane::Axial ? 2 : (kPlanes.at(i) == AnalyzeMriPlanes::Plane::Coronal ? 1 : 0);
+                if (std::abs(r[axis] - point[axis]) <= 0.004) {
+                    m_points.at(i).push_back(PointMark{m_planes->image_position(kPlanes.at(i), r), color, radius, fiducial});
+                }
+            }
+        };
+        for (const HeadPoint& p : coreg.fit->points()) {
+            const bool fiducial = p.kind == HeadPointKind::Lpa || p.kind == HeadPointKind::Nasion || p.kind == HeadPointKind::Rpa;
+            const std::array<std::uint8_t, 3> rgb = fiducial ? analyze_fiducial_color(p.kind) : analyze_distance_color(p.distance);
+            add(p.mri, p.omitted ? Color{150, 150, 150, 200} : Color{rgb[0], rgb[1], rgb[2], 245}, fiducial ? 4.5 : 3.0, false);
+        }
+        if (coreg.mri_fiducials) {
+            for (int f = 0; f < 3; ++f) {
+                const std::array<std::uint8_t, 3> rgb = analyze_fiducial_color(f == 0 ? HeadPointKind::Lpa : (f == 1 ? HeadPointKind::Nasion : HeadPointKind::Rpa));
+                add(coreg.mri_fiducials->row(f).transpose(), Color{rgb[0], rgb[1], rgb[2], 255}, 6.5, true);
+            }
+        }
     }
     if (shown("source_space")) {
         if (const AnalyzeSession::File* spaces = m_session.latest(AnalyzeFileKind::SourceSpace); spaces != nullptr && spaces->content->source_spaces) {
@@ -244,6 +283,16 @@ void AnalyzeMriFigure::cut_overlays()
             }
         }
     }
+}
+
+//=============================================================================================================
+
+bool AnalyzeMriFigure::has_legend() const
+{
+    const auto any = [](const auto& planes) {
+        return std::ranges::any_of(planes, [](const auto& plane) { return !plane.empty(); });
+    };
+    return !m_contours.empty() || any(m_sources) || any(m_points);
 }
 
 //=============================================================================================================
@@ -271,8 +320,7 @@ std::array<Rect, 3> AnalyzeMriFigure::layout() const
     // Three squares in a row when the tile is wide, else two by two with the readout of the crosshair
     constexpr double kGap = 8.0;
     // The footer holds the readout, and the legend of the BEM and the sources below it
-    const bool legend = !m_contours.empty() || !m_sources[0].empty() || !m_sources[1].empty() || !m_sources[2].empty();
-    const double kFooter = legend ? 46.0 : 26.0;
+    const double kFooter = has_legend() ? 46.0 : 26.0;
     const double width = m_width - 2.0 * kGap;
     const double height = m_height - kFooter - 2.0 * kGap;
     const double row = std::min((width - 2.0 * kGap) / 3.0, height);
@@ -341,6 +389,19 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
             }
             canvas.set_brush(Brush());
         }
+        // The digitized points with a dark rim, the MRI fiducials as rings
+        for (const PointMark& mark : m_points.at(i)) {
+            const Point at{r.x + mark.at.x() * r.width, r.y + mark.at.y() * r.height};
+            if (mark.mri_fiducial) {
+                canvas.set_brush(Brush());
+                canvas.set_pen(Pen{mark.color, 2.0});
+            } else {
+                canvas.set_brush(Brush::solid(mark.color));
+                canvas.set_pen(Pen{Color{20, 16, 24, 220}, 1.0});
+            }
+            canvas.draw_ellipse(at, mark.radius, mark.radius);
+        }
+        canvas.set_brush(Brush());
         const Eigen::Vector2d uv = m_planes->image_position(kPlanes.at(i), point);
         const double x = r.x + uv.x() * r.width;
         const double y = r.y + uv.y() * r.height;
@@ -401,7 +462,7 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
         canvas.draw_text(Rect{card.x + 14.0, card.y + 10.0, card.width - 28.0, 20.0}, Align::Left | Align::VCenter, "Crosshair");
         double y = card.y + 38.0;
         double reserved = 0.0;
-        if (!m_contours.empty() || !m_sources[0].empty() || !m_sources[1].empty() || !m_sources[2].empty()) {
+        if (has_legend()) {
             // As many rows as the legend below needs in the card's width
             const Font legendFont = m_theme.font(m_theme.caption_font_size);
             int lines = 1;
@@ -411,6 +472,8 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
                 names.push_back(contour.name);
             }
             names.emplace_back("sources");
+            names.emplace_back("point on the scalp");
+            names.emplace_back("5 mm off");
             for (const std::string& name : names) {
                 const double w = 32.0 + metrics.advance(legendFont, name);
                 if (used + w > card.width - 28.0 && used > 0.0) {
@@ -451,11 +514,10 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
         }
         canvas.set_font(caption);
         canvas.set_pen(m_theme.muted_text);
-        const bool legend = !m_contours.empty() || !m_sources[0].empty() || !m_sources[1].empty() || !m_sources[2].empty();
-        canvas.draw_text(Rect{8.0, m_height - (legend ? 46.0 : 26.0), m_width - 16.0, 22.0}, Align::HCenter | Align::VCenter, text);
+        canvas.draw_text(Rect{8.0, m_height - (has_legend() ? 46.0 : 26.0), m_width - 16.0, 22.0}, Align::HCenter | Align::VCenter, text);
     }
     // What the lines and dots are: in the free square under the readout, else in the footer under it
-    if (!m_contours.empty() || !m_sources[0].empty() || !m_sources[1].empty() || !m_sources[2].empty()) {
+    if (has_legend()) {
         const Font legendFont = m_theme.font(m_theme.caption_font_size);
         std::vector<std::pair<std::string, Color>> entries;
         for (const Contour& contour : m_contours) {
@@ -463,6 +525,12 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
         }
         if (!m_sources[0].empty() || !m_sources[1].empty() || !m_sources[2].empty()) {
             entries.emplace_back("sources", Color{255, 214, 92});
+        }
+        if (std::ranges::any_of(m_points, [](const auto& plane) { return !plane.empty(); })) {
+            const std::array<std::uint8_t, 3> near = analyze_distance_color(0.0);
+            const std::array<std::uint8_t, 3> far = analyze_distance_color(0.005);
+            entries.emplace_back("point on the scalp", Color{near[0], near[1], near[2]});
+            entries.emplace_back("5 mm off", Color{far[0], far[1], far[2]});
         }
         // Entries in rows that fit: under the readout in the free square, else centred in the footer
         const bool grid = m_rects[2].y > m_rects[1].y + 1.0;
@@ -484,7 +552,7 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
             const double y = grid ? m_rects[2].bottom() - 14.0 - 16.0 * static_cast<double>(lines.size() - 1 - line) : m_height - 14.0;
             double x = grid ? left : left + (room - widths[line]) / 2.0;
             for (const auto& [name, color] : lines[line]) {
-                if (name == "sources") {
+                if (name == "sources" || name == "point on the scalp" || name == "5 mm off") {
                     canvas.set_pen(Pen());
                     canvas.set_brush(Brush::solid(color));
                     canvas.draw_ellipse(Point{x + 6.0, y}, 2.6, 2.6);

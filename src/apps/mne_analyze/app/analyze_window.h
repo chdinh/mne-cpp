@@ -97,6 +97,18 @@ public:
         return m_sidePanel == "anatomy" ? m_anatomyForm.get() : nullptr;
     }
 
+    /** @return The form of the Alignment step's side panel; nullptr while it is not shown. */
+    [[nodiscard]] viz::SettingsForm* alignment_form()
+    {
+        return m_sidePanel == "alignment" ? m_alignmentForm.get() : nullptr;
+    }
+
+    /** @return The MRI fiducial a click on the scalp or in the MRI sets: "lpa", "nasion", "rpa", or empty for none. */
+    [[nodiscard]] const std::string& picking_fiducial() const
+    {
+        return m_pickFiducial;
+    }
+
     /** @return The evoked responses. */
     [[nodiscard]] AnalyzeEvokedFigure& evoked()
     {
@@ -132,6 +144,12 @@ private:
     void build_step_form();
     void build_anatomy_form();
     void update_anatomy_form();
+    void build_alignment_form();
+    void update_alignment_form();
+    void add_command_controls(viz::SettingsForm& form, const std::string& id, const std::string& group, const std::string& result, bool enabled);
+    void run_form_command(const viz::SettingsForm& form, const std::string& key);
+    void show_job(viz::SettingsForm& form, const std::string& key, const std::string& cancel);
+    bool pick_fiducial(const Eigen::Vector3d& point);
     void on_job(const viz::JobStatus& job);
     void focus_view_of_selection();
     [[nodiscard]] std::vector<viz::RailEntry> rail_entries() const;
@@ -160,6 +178,9 @@ private:
     std::unique_ptr<viz::FigureView> m_cookbookView;
     std::unique_ptr<viz::SettingsForm> m_anatomyForm;
     std::unique_ptr<viz::FormView> m_anatomyFormView;
+    std::unique_ptr<viz::SettingsForm> m_alignmentForm;
+    std::unique_ptr<viz::FormView> m_alignmentFormView;
+    std::string m_pickFiducial;
     std::optional<viz::JobStatus> m_job;
     int m_jobListener = 0;
     std::unique_ptr<viz::SettingsForm> m_filesForm;

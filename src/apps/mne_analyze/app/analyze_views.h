@@ -45,7 +45,9 @@ namespace mne
 /**
  * @brief The MRI viewer: the axial, coronal and sagittal planes of the session's MRI through the crosshair, in the
  * neurological convention with their directions written at the edges, the crosshair in the accent colour and its
- * position in MRI surface RAS, scanner RAS and voxels. A click in a plane moves the crosshair there.
+ * position in MRI surface RAS, scanner RAS and voxels. A click in a plane moves the crosshair there. The BEM surfaces
+ * and the scalp of the coregistration are drawn where they cut the planes, the sources and the digitized points near
+ * them.
  *
  * @since 3.0.0
  */
@@ -90,6 +92,21 @@ public:
         return m_contours;
     }
 
+    /** @brief A digitized point or MRI fiducial of the coregistration near a plane. */
+    struct PointMark
+    {
+        Eigen::Vector2d at;        /**< Where it lies in the image of the plane: u across, v down, 0 to 1. */
+        viz::Color color;          /**< Its colour: by its distance to the scalp, or the fiducial's. */
+        double radius = 3.0;       /**< Its radius in pixels. */
+        bool mri_fiducial = false; /**< Whether it is an MRI fiducial, drawn as a ring. */
+    };
+
+    /** @return The digitized points and MRI fiducials within 4 mm of each plane, when the coregistration has points and "digitizer" is shown. */
+    [[nodiscard]] const std::array<std::vector<PointMark>, 3>& points() const
+    {
+        return m_points;
+    }
+
     /** @return The sources of the source space within 1.5 mm of each plane, in its image, when "source_space" is shown. */
     [[nodiscard]] const std::array<std::vector<Eigen::Vector2d>, 3>& sources() const
     {
@@ -103,6 +120,7 @@ public:
 
 private:
     [[nodiscard]] std::array<viz::Rect, 3> layout() const;
+    [[nodiscard]] bool has_legend() const;
     void cut_overlays();
 
     AnalyzeSession& m_session;
@@ -110,6 +128,7 @@ private:
     std::unique_ptr<AnalyzeMriPlanes> m_planes;
     std::vector<Contour> m_contours;
     std::array<std::vector<Eigen::Vector2d>, 3> m_sources;
+    std::array<std::vector<PointMark>, 3> m_points;
     std::array<std::shared_ptr<const viz::Image>, 3> m_images;
     std::array<double, 3> m_imagedAt{1e9, 1e9, 1e9};
     mutable std::array<viz::Rect, 3> m_rects;

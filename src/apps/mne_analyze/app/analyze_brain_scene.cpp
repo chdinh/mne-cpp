@@ -178,6 +178,21 @@ void AnalyzeBrainScene::update(AnalyzeSession::Change change)
             break;
         case AnalyzeSession::Change::Selection:
             break;
+        case AnalyzeSession::Change::Coregistration: {
+            // A new scalp or the first points rebuild the scene; a new transform moves what is in head coordinates
+            const AnalyzeCoregistration& coreg = m_session.coregistration();
+            const std::filesystem::path head = coreg.active() ? coreg.head_file : std::filesystem::path();
+            if (head != m_coregHead) {
+                rebuild();
+                break;
+            }
+            if (const std::optional<Transform> headToMri = m_session.head_to_mri()) {
+                m_view->setTransformation(*headToMri);
+            }
+            place_coreg();
+            apply_view();
+            break;
+        }
     }
 }
 
@@ -194,6 +209,10 @@ void AnalyzeBrainScene::rebuild()
     m_notes.clear();
     m_placed.clear();
     m_bemNames.clear();
+    m_coregMarkers.clear();
+    m_coregHead.clear();
+    m_headNode = -1;
+    m_view->clearStaticMarkers();
     m_hasSensors = false;
     m_hasField = false;
     m_hasVideo = false;
@@ -231,17 +250,18 @@ void AnalyzeBrainScene::rebuild()
     const auto needs_transform = [&](const std::string& what) {
         m_notes.push_back(std::format("{} are in head coordinates: open a -trans.fif (or an inverse operator) to place them on the MRI", what));
     };
-    const AnalyzeSession::File* measurement = m_session.latest(AnalyzeFileKind::Evoked);
-    if (measurement == nullptr) {
-        measurement = m_session.latest(AnalyzeFileKind::Raw);
+    // The sensors of the coregistration's measurement while there is one, else of the measurement opened last
+    const AnalyzeCoregistration& coreg = m_session.coregistration();
+    std::filesystem::path measurement = coreg.active() ? coreg.digitization : std::filesystem::path();
+    for (const AnalyzeFileKind kind : {AnalyzeFileKind::Evoked, AnalyzeFileKind::Raw, AnalyzeFileKind::Digitizer}) {
+        if (const AnalyzeSession::File* file = m_session.latest(kind); file != nullptr && measurement.empty()) {
+            measurement = file->content->path;
+        }
     }
-    if (measurement == nullptr) {
-        measurement = m_session.latest(AnalyzeFileKind::Digitizer);
-    }
-    if (measurement != nullptr) {
+    if (!measurement.empty()) {
         if (!headToMri) {
             needs_transform("Sensors and digitizer points");
-        } else if (m_view->loadSensors(measurement->content->path)) {
+        } else if (m_view->loadSensors(measurement)) {
             m_hasSensors = true;
             m_placed.push_back("sensors");
         }
@@ -266,13 +286,23 @@ void AnalyzeBrainScene::rebuild()
             }
             const std::string bemName = bem_name(surface.id);
             if (std::ranges::find(m_bemNames, bemName) == m_bemNames.end()) {
-                m_tree->addBemSurface(name, bemName, surface);
+                const int node = m_tree->addBemSurface(name, bemName, surface);
+                m_headNode = bemName == "head" ? node : m_headNode;
                 m_bemNames.push_back(bemName);
             }
         }
         if (std::ranges::find(m_placed, "bem") == m_placed.end()) {
             m_placed.push_back("bem");
         }
+    }
+    // The scalp of the coregistration, unless a head surface of a file is there
+    if (coreg.active() && coreg.head && m_mode == Mode::Cortex) {
+        m_coregHead = coreg.head_file;
+        if (std::ranges::find(m_bemNames, "head") == m_bemNames.end()) {
+            m_headNode = m_tree->addBemSurface(name, "head", *coreg.head);
+            m_bemNames.emplace_back("head");
+        }
+        m_placed.emplace_back("scalp");
     }
     if (const AnalyzeSession::File* spaces = m_session.latest(AnalyzeFileKind::SourceSpace)) {
         const SourceSpaceHemisphere* first = spaces->content->source_spaces->hemisphereAt(0);
@@ -322,7 +352,60 @@ void AnalyzeBrainScene::rebuild()
     m_slicedAt = {1e9, 1e9, 1e9};
     slice_mri();
     load_estimate();
+    place_coreg();
     apply_view();
+}
+
+//=============================================================================================================
+
+void AnalyzeBrainScene::place_coreg()
+{
+    // The digitized points where the coregistration puts them in the MRI, coloured by their distance to the scalp;
+    // the digitized fiducials larger, the MRI fiducials as glass spheres around where they should land
+    m_coregMarkers.clear();
+    const AnalyzeCoregistration& coreg = m_session.coregistration();
+    if (!coreg.active() || m_mode != Mode::Cortex) {
+        return;
+    }
+    const auto color_of = [](const std::array<std::uint8_t, 3>& rgb, std::uint8_t alpha = 255) {
+        return viz::Color{rgb[0], rgb[1], rgb[2], alpha};
+    };
+    for (const HeadPoint& point : coreg.fit->points()) {
+        viz::BrainMarker marker;
+        marker.position = point.mri.cast<float>();
+        switch (point.kind) {
+            case HeadPointKind::Lpa:
+            case HeadPointKind::Nasion:
+            case HeadPointKind::Rpa:
+                marker.color = color_of(analyze_fiducial_color(point.kind));
+                marker.radius = 0.005f;
+                break;
+            case HeadPointKind::Hpi:
+                marker.color = color_of(analyze_distance_color(point.distance));
+                marker.radius = 0.0035f;
+                break;
+            case HeadPointKind::Eeg:
+                marker.color = color_of(analyze_distance_color(point.distance));
+                marker.radius = 0.0028f;
+                break;
+            case HeadPointKind::HeadShape:
+                marker.color = point.omitted ? viz::Color{150, 150, 150, 140} : color_of(analyze_distance_color(point.distance));
+                marker.radius = 0.0025f;
+                marker.transparent = point.omitted;
+                break;
+        }
+        m_coregMarkers.push_back(marker);
+    }
+    if (coreg.mri_fiducials) {
+        for (int f = 0; f < 3; ++f) {
+            viz::BrainMarker marker;
+            marker.position = coreg.mri_fiducials->row(f).transpose().cast<float>();
+            marker.color = color_of(analyze_fiducial_color(f == 0 ? HeadPointKind::Lpa : (f == 1 ? HeadPointKind::Nasion : HeadPointKind::Rpa)), 110);
+            marker.radius = 0.008f;
+            marker.transparent = true;
+            m_coregMarkers.push_back(marker);
+        }
+    }
 }
 
 //=============================================================================================================
@@ -385,11 +468,15 @@ void AnalyzeBrainScene::apply_view()
     };
     const std::string surface = m_mode == Mode::Multimodal ? (state.surface == "white" ? "white" : "pial") : state.surface;
     m_view->setActiveSurface(surface);
-    m_view->setHemiVisible(0, shown("cortex") && state.hemisphere != "rh");
-    m_view->setHemiVisible(1, shown("cortex") && state.hemisphere != "lh");
+    // The Alignment step shows the scalp with the digitized points, the helmet and the sensors: the cortex lies hidden
+    // under the opaque scalp, and what lies in the head is placed whatever cortical surface is chosen
+    const AnalyzeCoregistration& coreg = m_session.coregistration();
+    const bool alignment = m_session.step() == "alignment" && coreg.active() && m_mode == Mode::Cortex;
+    m_view->setHemiVisible(0, shown("cortex") && !alignment && state.hemisphere != "rh");
+    m_view->setHemiVisible(1, shown("cortex") && !alignment && state.hemisphere != "lh");
     // The Anatomy step shows the anatomy alone: the source space, the BEM and the cortex, not what was measured
     const bool anatomy = m_session.step() == "anatomy";
-    const bool estimate = !anatomy && shown("estimate") && m_session.estimate() != nullptr;
+    const bool estimate = !anatomy && !alignment && shown("estimate") && m_session.estimate() != nullptr;
     m_view->setVisualizationMode(estimate ? "Source Estimate" : (shown("annotation") ? "Annotation" : "Surface"));
     m_view->setSourceColormap(colormap_name(state.colormap));
     const std::array<double, 3> limits = m_session.effective_thresholds();
@@ -400,14 +487,20 @@ void AnalyzeBrainScene::apply_view()
         m_view->setTimePoint(m_view->closestStcIndex(static_cast<float>(state.time)));
     }
     // The inflated cortex has no place in the head: what lies in the MRI is shown with the pial and white surfaces only
-    const bool inHead = surface != "inflated";
-    m_view->setDipoleVisible(!anatomy && inHead && shown("dipoles"));
+    const bool inHead = alignment || surface != "inflated";
+    m_view->setDipoleVisible(!anatomy && !alignment && inHead && shown("dipoles"));
     m_view->setSensorVisible("MEG", !anatomy && inHead && shown("sensors"));
     m_view->setSensorVisible("EEG", !anatomy && inHead && shown("sensors"));
-    m_view->setSensorVisible("Digitizer", !anatomy && inHead && shown("digitizer"));
+    // The coregistration draws the digitized points itself, coloured by their distance to the scalp
+    m_view->setSensorVisible("Digitizer", !anatomy && inHead && shown("digitizer") && !coreg.active());
     m_view->setSensorVisible("MEG Helmet", !anatomy && inHead && shown("helmet"));
+    if (!anatomy && inHead && shown("digitizer") && !m_coregMarkers.empty()) {
+        m_view->setStaticMarkers(m_coregMarkers);
+    } else {
+        m_view->clearStaticMarkers();
+    }
     for (const std::string& name : m_bemNames) {
-        m_view->setBemVisible(name, inHead && shown("bem"));
+        m_view->setBemVisible(name, (alignment && name == "head") || (inHead && shown("bem")));
     }
     m_view->setSourceSpaceVisible(inHead && shown("source_space"));
     m_view->setMriSlicesVisible(m_mode == Mode::Multimodal && shown("mri"));
@@ -432,8 +525,11 @@ void AnalyzeBrainScene::apply_view()
     } else if (m_hasField) {
         m_view->setSensorFieldVisible("MEG", false);
     }
-    // The BEM surfaces are glass around the brain
-    m_view->setBemShaderMode("Holographic");
+    // The BEM surfaces are glass around the brain; the scalp of the Alignment step is skin the points sit on
+    m_view->setBemShaderMode(alignment ? "Standard" : "Holographic");
+    if (m_headNode >= 0) {
+        m_tree->setColor(m_headNode, alignment ? viz::Color{214, 176, 152} : viz::Color{128, 77, 77});
+    }
     // The multimodal scene shows the cortex as a glass shell around the slices and contacts
     if (m_mode == Mode::Multimodal) {
         for (const int id : m_tree->nodes()) {
@@ -443,7 +539,15 @@ void AnalyzeBrainScene::apply_view()
         }
     }
     // The camera frames the hemispheres shown of the surface shown
-    if (m_mode == Mode::Cortex) {
+    if (alignment) {
+        // The scalp with room for the helmet around it
+        if (const auto found = m_view->surfaces().find("bem_head"); found != m_view->surfaces().end() && found->second) {
+            Eigen::Vector3f low;
+            Eigen::Vector3f high;
+            found->second->boundingBox(low, high);
+            m_view->setCameraFocusOverride((low + high) * 0.5f, (high - low).maxCoeff() * 1.15f);
+        }
+    } else if (m_mode == Mode::Cortex) {
         Eigen::Vector3f low = Eigen::Vector3f::Constant(std::numeric_limits<float>::max());
         Eigen::Vector3f high = Eigen::Vector3f::Constant(std::numeric_limits<float>::lowest());
         for (const char* hemi : {"lh", "rh"}) {
@@ -499,5 +603,6 @@ JSONObject AnalyzeBrainScene::inspect() const
                       {"estimate_shown", m_estimateShown},
                       {"slices", static_cast<std::int64_t>(m_slices.size())},
                       {"electrodes", m_electrodes ? m_electrodes->totalContactCount() : 0},
+                      {"coreg_markers", static_cast<std::int64_t>(m_coregMarkers.size())},
                       {"notes", notes}};
 }
