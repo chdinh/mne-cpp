@@ -124,6 +124,7 @@ struct AnalyzeSubject
     std::string name;                                                         /**< The subject, a folder of SUBJECTS_DIR. */
     std::map<std::string, std::shared_ptr<const FreeSurferSurface>> surfaces; /**< By "<hemi>_<type>", e.g. "lh_pial". */
     std::array<std::shared_ptr<const FreeSurferAnnotation>, 2> aparc;         /**< The aparc parcellation per hemisphere; empty if the subject has none. */
+    Eigen::Matrix3d talairach_rotation = Eigen::Matrix3d::Identity();         /**< MRI surface RAS to the Talairach-aligned axes the views face, as mne.viz.Brain's (estimate_talairach_rigid()); the identity without mri/transforms/talairach.xfm. @since 3.0.0 */
 
     /** @return Whether a subject is open. */
     [[nodiscard]] bool empty() const
@@ -137,8 +138,8 @@ struct AnalyzeSubject
 
 //=============================================================================================================
 /**
- * Reads a FreeSurfer subject as MNE Analyze shows it: its pial, white and inflated surfaces and the aparc
- * parcellation of both hemispheres.
+ * Reads a FreeSurfer subject as MNE Analyze shows it: its pial, white and inflated surfaces, the aparc
+ * parcellation of both hemispheres and the rotation of its Talairach alignment.
  *
  * @param[in] subjects_dir  SUBJECTS_DIR.
  * @param[in] subject       The subject.

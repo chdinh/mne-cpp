@@ -149,7 +149,7 @@
         "src/tests/test_fwd_head_to_mri_fit/data/make_coreg_oracle.py"
       ],
       "fixtures": {
-        "src/tests/test_fwd_head_to_mri_fit/data/coreg_oracle.json": "56a5791ed47d4dbaa7cb717690f92c16235bd017744db259cff3fed1fbc9cbb5"
+        "src/tests/test_fwd_head_to_mri_fit/data/coreg_oracle.json": "8ef86bde68be8c50d0cfbf74a4da1986fc3247503585f9aa57131d1e24a435f0"
       }
     },
     "test_fwd_python": {

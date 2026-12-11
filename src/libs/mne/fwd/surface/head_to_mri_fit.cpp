@@ -716,6 +716,17 @@ Expected<Eigen::Matrix3d> mne::estimate_mri_fiducials(const std::filesystem::pat
     if (subject == "fsaverage") {
         return fsaverage;
     }
+    Expected<Eigen::Matrix4d> mriToMni = read_mri_to_mni(subjects_dir, subject);
+    if (!mriToMni) {
+        return std::unexpected(mriToMni.error());
+    }
+    return transformed(mriToMni->inverse(), *fsaverage);
+}
+
+//=============================================================================================================
+
+Expected<Eigen::Matrix4d> mne::read_mri_to_mni(const std::filesystem::path& subjects_dir, const std::string& subject)
+{
     const std::filesystem::path mriDir = subjects_dir / path_from_utf8(subject) / "mri";
     const std::filesystem::path xfm = mriDir / "transforms" / "talairach.xfm";
     std::error_code error;
@@ -760,6 +771,87 @@ Expected<Eigen::Matrix3d> mne::estimate_mri_fiducials(const std::filesystem::pat
     voxToRas.block<3, 1>(0, 3) = volume.c_ras.cast<double>() - mdc * delta.cwiseProduct(centre);
     Eigen::Matrix4d mriToRas = voxToRas * voxToMri.inverse();
     mriToRas.block<3, 1>(0, 3) *= 1e-3;
-    const Eigen::Matrix4d mniToMri = (*rasToMni * mriToRas).inverse();
-    return transformed(mniToMri, *fsaverage);
+    return Eigen::Matrix4d(*rasToMni * mriToRas);
+}
+
+//=============================================================================================================
+
+Expected<Eigen::Matrix4d> mne::estimate_talairach_rigid(const std::filesystem::path& subjects_dir, const std::string& subject)
+{
+    Expected<Eigen::Matrix4d> mriToMni = read_mri_to_mni(subjects_dir, subject);
+    if (!mriToMni) {
+        return std::unexpected(mriToMni.error());
+    }
+    // The unit axes, the origin and the half unit axes of MNI, as MNE-Python takes them, and where they lie in the MRI
+    Eigen::Matrix<double, 7, 3> mni;
+    mni << 1.0, 0.0, 0.0, //
+        0.0, 1.0, 0.0,    //
+        0.0, 0.0, 1.0,    //
+        0.0, 0.0, 0.0,    //
+        0.5, 0.0, 0.0,    //
+        0.0, 0.5, 0.0,    //
+        0.0, 0.0, 0.5;
+    const Eigen::Matrix4d mniToMri = mriToMni->inverse();
+    const Eigen::Matrix<double, 7, 3> mri = ((mni * mniToMri.topLeftCorner<3, 3>().transpose()).rowwise() + mniToMri.topRightCorner<3, 1>().transpose()).eval();
+    // MRI -> MNI fitted as translation * rotation * scaling, the rotation about z, y and x as mne.transforms.rotation,
+    // by Levenberg-Marquardt from the identity, as mne.coreg.fit_matched_points(scale=3) with scipy's leastsq
+    using Params = Eigen::Matrix<double, 9, 1>;
+    const auto transform_of = [](const Params& p) {
+        Eigen::Matrix4d t = Eigen::Matrix4d::Identity();
+        const Eigen::Matrix3d rotation =
+            (Eigen::AngleAxisd(p(2), Eigen::Vector3d::UnitZ()) * Eigen::AngleAxisd(p(1), Eigen::Vector3d::UnitY()) * Eigen::AngleAxisd(p(0), Eigen::Vector3d::UnitX()))
+                .toRotationMatrix();
+        t.topLeftCorner<3, 3>() = rotation * p.tail<3>().asDiagonal();
+        t.topRightCorner<3, 1>() = p.segment<3>(3);
+        return t;
+    };
+    const auto residuals = [&](const Params& p) {
+        const Eigen::Matrix4d t = transform_of(p);
+        Eigen::Matrix<double, 21, 1> r;
+        for (Eigen::Index i = 0; i < 7; ++i) {
+            r.segment<3>(3 * i) = mni.row(i).transpose() - (t.topLeftCorner<3, 3>() * mri.row(i).transpose() + t.topRightCorner<3, 1>());
+        }
+        return r;
+    };
+    Params p;
+    p << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0;
+    Eigen::Matrix<double, 21, 1> r = residuals(p);
+    double cost = r.squaredNorm();
+    double damping = 1e-3;
+    for (int iteration = 0; iteration < 200 && cost > 0.0; ++iteration) {
+        Eigen::Matrix<double, 21, 9> jacobian;
+        for (Eigen::Index j = 0; j < 9; ++j) {
+            const double h = 1e-7 * std::max(1.0, std::abs(p(j)));
+            Params up = p;
+            Params down = p;
+            up(j) += h;
+            down(j) -= h;
+            jacobian.col(j) = (residuals(up) - residuals(down)) / (2.0 * h);
+        }
+        const Eigen::Matrix<double, 9, 9> normal = jacobian.transpose() * jacobian;
+        const Params gradient = jacobian.transpose() * r;
+        bool improved = false;
+        Params step = Params::Zero();
+        while (!improved && damping < 1e12) {
+            Eigen::Matrix<double, 9, 9> damped = normal;
+            damped.diagonal() *= 1.0 + damping;
+            step = damped.ldlt().solve(-gradient);
+            const Eigen::Matrix<double, 21, 1> candidate = residuals(p + step);
+            if (candidate.squaredNorm() < cost) {
+                p += step;
+                r = candidate;
+                cost = candidate.squaredNorm();
+                damping = std::max(damping / 10.0, 1e-12);
+                improved = true;
+            } else {
+                damping *= 10.0;
+            }
+        }
+        if (!improved || step.norm() < 1e-13) {
+            break;
+        }
+    }
+    Params rigid = p;
+    rigid.tail<3>().setOnes();
+    return transform_of(rigid);
 }

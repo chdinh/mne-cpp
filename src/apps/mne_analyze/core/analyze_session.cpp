@@ -17,6 +17,7 @@
 #include "analyze_session.h"
 
 #include <mne/fs/fs.h>
+#include <mne/fwd/fwd.h>
 #include <mne/inv/inv.h>
 #include <mne/io/io.h>
 
@@ -167,6 +168,10 @@ Expected<AnalyzeSubject> mne::load_analyze_subject(const std::filesystem::path& 
     }
     if (opened.surfaces.empty()) {
         return fail(ErrorCode::NotFound, "{} has no pial, white or inflated surface", utf8_from_path(folder / "surf"));
+    }
+    // The views face the subject's Talairach-aligned axes, as mne.viz.Brain's; the MRI axes without talairach.xfm
+    if (const Expected<Eigen::Matrix4d> rigid = estimate_talairach_rigid(subjects_dir, subject)) {
+        opened.talairach_rotation = rigid->topLeftCorner<3, 3>();
     }
     return opened;
 }

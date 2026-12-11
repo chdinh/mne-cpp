@@ -124,6 +124,17 @@ viz::Image image_of(const RasterImage& raster)
 } // namespace
 
 //=============================================================================================================
+// DEFINE GLOBAL METHODS
+//=============================================================================================================
+
+Eigen::Quaternionf mne::analyze_view_rotation(const std::string& direction, const std::string& hemisphere, const Eigen::Matrix3d& talairach)
+{
+    // The preset in the Talairach-aligned axes, taken back to the MRI as mne's _set_3d_view(rigid=...) does
+    const Eigen::Quaternionf aligned(Eigen::Matrix3f(talairach.transpose().cast<float>()));
+    return (aligned * viz::view_preset_rotation(preset_of(direction, hemisphere))).normalized();
+}
+
+//=============================================================================================================
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
@@ -641,7 +652,7 @@ void AnalyzeBrainScene::apply_view()
     if (state.preset != m_preset || state.hemisphere != m_hemisphere) {
         m_preset = state.preset;
         m_hemisphere = state.hemisphere;
-        const Eigen::Quaternionf target = viz::view_preset_rotation(preset_of(state.preset, state.hemisphere));
+        const Eigen::Quaternionf target = analyze_view_rotation(state.preset, state.hemisphere, m_session.subject().talairach_rotation);
         m_view->setInitialCameraRotation(target * viz::perspective_preset_rotation().inverse());
     }
 }

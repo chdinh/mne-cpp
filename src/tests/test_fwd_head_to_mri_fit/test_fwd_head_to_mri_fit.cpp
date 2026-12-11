@@ -11,7 +11,7 @@
  *           sample_audvis_raw.fif (data/coreg_oracle.json, generated with MNE-Python by data/make_coreg_oracle.py): the
  *           fiducials estimated through fsaverage, fit_fiducials, fit_icp, omit_head_shape_points and fit_icp again, with
  *           the transform, iterations, distances and where the fiducials land; the nasion picked on the scalp with the
- *           fiducials matched; and the fit on a sphere in closed form.
+ *           fiducials matched; the Talairach alignment of mne.viz.Brain's views; and the fit on a sphere in closed form.
  */
 
 //=============================================================================================================
@@ -306,6 +306,25 @@ void test_sample(const JSONObject& oracle)
                     vector_of(wantFid[names[f]]).y(), vector_of(wantFid[names[f]]).z());
         CHECK((got - vector_of(wantFid[names[f]])).cwiseAbs().maxCoeff() < 1e-6);
     }
+
+    // The Talairach alignment of mne.viz.Brain's views: mne.read_talxfm and its rigid part, and where the lateral view
+    // of the left hemisphere looks from and its up in the MRI - the sample subject's head is pitched by about 23 degrees
+    const JSONObject talairach = oracle["talairach"].to_object();
+    const Expected<Eigen::Matrix4d> mriToMni = read_mri_to_mni(subjects, "sample");
+    CHECK(mriToMni.has_value() && (*mriToMni - matrix_of(talairach["mri_mni_t"])).cwiseAbs().maxCoeff() < 1e-8);
+    const Expected<Eigen::Matrix4d> rigid = estimate_talairach_rigid(subjects, "sample");
+    CHECK(rigid.has_value());
+    if (rigid) {
+        const Eigen::Matrix4d wantRigid = matrix_of(talairach["rigid"]);
+        std::printf("Talairach rigid rotation off by %.2e, translation by %.2e m (MNE-Python)\n", (rigid->topLeftCorner<3, 3>() - wantRigid.topLeftCorner<3, 3>()).cwiseAbs().maxCoeff(),
+                    (rigid->topRightCorner<3, 1>() - wantRigid.topRightCorner<3, 1>()).cwiseAbs().maxCoeff());
+        CHECK((rigid->topLeftCorner<3, 3>() - wantRigid.topLeftCorner<3, 3>()).cwiseAbs().maxCoeff() < 1e-6);
+        CHECK((rigid->topRightCorner<3, 1>() - wantRigid.topRightCorner<3, 1>()).cwiseAbs().maxCoeff() < 1e-6);
+        const Eigen::Matrix3d toMri = rigid->topLeftCorner<3, 3>().transpose();
+        CHECK((toMri * Eigen::Vector3d(-1.0, 0.0, 0.0) - vector_of(talairach["lateral_lh_from"])).cwiseAbs().maxCoeff() < 1e-6);
+        CHECK((toMri * Eigen::Vector3d::UnitZ() - vector_of(talairach["lateral_lh_up"])).cwiseAbs().maxCoeff() < 1e-6);
+    }
+    CHECK(!estimate_talairach_rigid(subjects, "nobody").has_value());
 
     const Expected<DigPointSet> dig = read_dig_fif(sample / "MEG" / "sample" / "sample_audvis_raw.fif");
     CHECK(dig.has_value());

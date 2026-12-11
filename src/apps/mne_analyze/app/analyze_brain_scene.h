@@ -24,6 +24,13 @@
 #include <mne/viz/viz.h>
 
 //=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Core>
+#include <Eigen/Geometry>
+
+//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -39,6 +46,22 @@
 
 namespace mne
 {
+
+//=============================================================================================================
+/**
+ * The rotation of the brain camera for a view direction, as mne.viz.Brain places its camera with align=True: the
+ * direction (lateral and medial of the hemisphere shown, the left one for both) in the subject's Talairach-aligned
+ * axes, so a head tilted in the scanner is seen from the side and not along the axes of the MRI.
+ *
+ * @param[in] direction     lateral, medial, dorsal, ventral, rostral or caudal (analyze.view.preset).
+ * @param[in] hemisphere    The hemispheres shown: both, lh or rh.
+ * @param[in] talairach     MRI surface RAS to the subject's Talairach-aligned axes (AnalyzeSubject::talairach_rotation).
+ *
+ * @return The rotation: the camera looks from rotation * +z towards the brain with rotation * +y up, in MRI surface RAS.
+ *
+ * @since 3.0.0
+ */
+Eigen::Quaternionf analyze_view_rotation(const std::string& direction, const std::string& hemisphere, const Eigen::Matrix3d& talairach);
 
 //=============================================================================================================
 /**

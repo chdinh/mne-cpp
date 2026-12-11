@@ -289,7 +289,11 @@ at 99.9 ms on vertex 70819 of the left superior temporal gyrus (dSPM 33.17) with
 
 The **View** section of the inspector sets the surface, hemisphere, direction, colour map, time and condition, and
 switches the layers; the thresholds follow MNE-Python's automatic limits (96th, 97.5th and 99.95th percentile of the
-estimate) until you set them. Every change is a command and is undone with `Ctrl+Z`.
+estimate) until you set them. Every change is a command and is undone with `Ctrl+Z`, a computed estimate too: undo
+brings back the estimate shown before with its label time courses and view. The directions are MNE-Python's
+(`mne.viz.Brain(views=...)`), aligned with the subject's Talairach transform as `Brain` aligns them: the lateral view
+of the left hemisphere shows it level with anterior to the left, also for the sample subject, whose head is pitched by
+23.5° in the MRI.
 
 A click on the cortex **picks** a vertex: the inspector shows its hemisphere and vertex, its aparc label, its position
 in MRI surface RAS and in scanner RAS of the T1, its T1 voxel and the value of the estimate there, and the MRI's

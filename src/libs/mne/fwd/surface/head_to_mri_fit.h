@@ -459,6 +459,36 @@ FWDSHARED_EXPORT Expected<void> write_mri_fiducials(const std::filesystem::path&
  */
 FWDSHARED_EXPORT Expected<Eigen::Matrix3d> estimate_mri_fiducials(const std::filesystem::path& subjects_dir, const std::string& subject);
 
+//=============================================================================================================
+/**
+ * Reads the MRI to MNI Talairach transform of a subject as mne.read_talxfm: MRI surface RAS to the scanner RAS of
+ * mri/orig.mgz (else mri/T1.mgz) by its header, then to MNI Talairach (MNI305) by mri/transforms/talairach.xfm.
+ *
+ * @param[in] subjects_dir  SUBJECTS_DIR.
+ * @param[in] subject       The subject.
+ *
+ * @return The transform, metres to metres; or why not (NotFound without the transform or volume).
+ *
+ * @since 3.0.0
+ */
+FWDSHARED_EXPORT Expected<Eigen::Matrix4d> read_mri_to_mni(const std::filesystem::path& subjects_dir, const std::string& subject);
+
+//=============================================================================================================
+/**
+ * Estimates the rigid part of the MRI to MNI Talairach transform of a subject as MNE-Python's _estimate_talxfm_rigid:
+ * a translation, rotation and three scalings fitted by least squares to the MNI origin, unit axes and half unit axes
+ * mapped into the MRI, without the scalings. mne.viz.Brain aligns its views (lateral, dorsal, ...) with it, so they
+ * look at the anatomy of a head tilted in the scanner from the same side as at any other.
+ *
+ * @param[in] subjects_dir  SUBJECTS_DIR.
+ * @param[in] subject       The subject.
+ *
+ * @return The rigid transform, MRI surface RAS to the Talairach-aligned axes, metres; or why not (as read_mri_to_mni()).
+ *
+ * @since 3.0.0
+ */
+FWDSHARED_EXPORT Expected<Eigen::Matrix4d> estimate_talairach_rigid(const std::filesystem::path& subjects_dir, const std::string& subject);
+
 } // namespace mne
 
 #endif // FWD_HEAD_TO_MRI_FIT_H

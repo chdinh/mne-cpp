@@ -39,6 +39,7 @@ from pathlib import Path
 import numpy as np
 
 import mne
+from mne._freesurfer import _estimate_talxfm_rigid
 from mne.transforms import _angle_between_quats, apply_trans, rot_to_quat
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts" / "parity"))
@@ -177,6 +178,16 @@ oracle["picked_nasion"]["shipped"] = {
     "angle_deg": number(np.rad2deg(_angle_between_quats(rot_to_quat(pf[:3, :3]), rot_to_quat(shipped[:3, :3])))),
     "translation_mm": number(np.linalg.norm(pf[:3, 3] - shipped[:3, 3]) * 1000.0),
     "points_moved_mm": {"mean": number(moved.mean()), "max": number(moved.max())},
+}
+# The Talairach alignment mne.viz.Brain gives its views (align=True): mne.read_talxfm and the rigid part of it,
+# with the direction its lateral view of the left hemisphere looks from and its view up, in MRI surface RAS
+mri_mni_t = mne.read_talxfm("sample", SUBJECTS)["trans"]
+rigid = _estimate_talxfm_rigid("sample", SUBJECTS)
+oracle["talairach"] = {
+    "mri_mni_t": matrix(mri_mni_t),
+    "rigid": matrix(rigid),
+    "lateral_lh_from": [number(v) for v in np.linalg.inv(rigid)[:3, :3] @ [-1.0, 0.0, 0.0]],
+    "lateral_lh_up": [number(v) for v in np.linalg.inv(rigid)[:3, :3] @ [0.0, 0.0, 1.0]],
 }
 (HERE / "coreg_oracle.json").write_text(json.dumps(oracle, indent=1) + "\n")
 print("wrote", HERE / "coreg_oracle.json")
