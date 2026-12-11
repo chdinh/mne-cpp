@@ -11,7 +11,8 @@
  *
  * mne_dsp processes signals, as mne.preprocessing and mne.time_frequency do: filters (dsp/filter), artifact detection
  * and repair (dsp/artifacts), independent component analysis (dsp/ica), Maxwell filtering (dsp/sss) and spectra and
- * time-frequency representations (dsp/tfr), with re-referencing, SPHARA, xDAWN and simulation at the root.
+ * time-frequency representations (dsp/tfr), with re-referencing, SPHARA, xDAWN, simulation and the preprocessing of the
+ * Universal Brain Model (UniversalBrainPreprocessor) at the root.
  */
 
 #ifndef DSP_DSP_H
@@ -30,6 +31,7 @@
 #include "sphara.h"
 #include "surface_laplacian.h"
 #include "trigger_edge.h"
+#include "universal_brain_preprocessor.h"
 #include "xdawn.h"
 
 #include "artifacts/annotate_artifact.h"

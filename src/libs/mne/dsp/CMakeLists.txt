@@ -16,6 +16,7 @@ set(SOURCES
   sphara.cpp
   surface_laplacian.cpp
   trigger_edge.cpp
+  universal_brain_preprocessor.cpp
   xdawn.cpp
   artifacts/annotate_artifact.cpp
   artifacts/artifact_detector.cpp
@@ -59,6 +60,7 @@ set(HEADERS
   sphara.h
   surface_laplacian.h
   trigger_edge.h
+  universal_brain_preprocessor.h
   xdawn.h
   artifacts/annotate_artifact.h
   artifacts/artifact_detector.h
@@ -102,6 +104,7 @@ set(MNE_LIBS_REQUIRED
     mne_connectivity
     mne_fwd
     mne_inv
+    mne_ml
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
