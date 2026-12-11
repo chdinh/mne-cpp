@@ -199,11 +199,15 @@ public:
      * @param[in] height    Height of the view in logical pixels.
      * @param[in] metrics   Text measurement.
      *
-     * @return The box of the legend in logical pixels; empty without a legend.
+     * @return The box of the legend in logical pixels; empty without a legend or in a view narrower than
+     *         kLegendMinWidth or lower than kLegendMinHeight.
      *
      * @since 3.0.0
      */
     PixelRect legend_geometry(int width, int height, const TextMetrics& metrics) const;
+
+    static constexpr int kLegendMinWidth = 420;  /**< The narrowest view that shows the legend, logical pixels. */
+    static constexpr int kLegendMinHeight = 360; /**< The lowest view that shows the legend, logical pixels. */
 
     //=========================================================================================================
     /**

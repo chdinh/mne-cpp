@@ -320,7 +320,8 @@ Font BrainViewOverlay::legend_font() const
 
 PixelRect BrainViewOverlay::legend_geometry(int width, int height, const TextMetrics& metrics) const
 {
-    if (m_legend.empty()) {
+    // A view too small for the legend and the scene shows the scene alone
+    if (m_legend.empty() || width < kLegendMinWidth || height < kLegendMinHeight) {
         return {};
     }
     // A symbol column, the texts, padding around; bottom left with a margin

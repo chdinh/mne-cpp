@@ -664,6 +664,7 @@ void test_overlay()
     CHECK(!overlay.set_legend(overlay.legend()));
     const PixelRect legend = overlay.legend_geometry(640, 480, metrics);
     CHECK(legend.x == 10 && legend.y + legend.height == 470 && legend.width > 100 && legend.height > 2 * static_cast<int>(metrics.height(Font{"", 0.0, 12.0})));
+    CHECK(overlay.legend_geometry(BrainViewOverlay::kLegendMinWidth - 1, 480, metrics) == PixelRect{});
     const std::string with_legend = to_svg(overlay.draw(640, 480, metrics));
     CHECK(with_legend.find("MRI fiducials (glass)") != std::string::npos && with_legend.find("point on the scalp") != std::string::npos);
     CHECK(overlay.set_legend({}) && to_svg(overlay.draw(640, 480, metrics)).find("MRI fiducials") == std::string::npos);
