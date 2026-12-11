@@ -33,7 +33,8 @@ import zipfile
 from pathlib import Path
 
 REQUIRED = {
-    "linux": ["linux-dynamic-x86_64.tar.gz", "linux-static-x86_64.tar.gz", "linux-installer-x86_64.run"],
+    "linux": ["linux-dynamic-x86_64.tar.gz", "linux-static-x86_64.tar.gz", "linux-installer-x86_64.run",
+              "linux-x86_64.AppImage", "linux-x86_64.deb", "linux-x86_64.rpm"],
     "macos": ["macos-dynamic-arm64.tar.gz", "macos-static-arm64.tar.gz", "macos-dynamic-arm64.dmg",
               "macos-installer-arm64.dmg"],
     "windows": ["windows-dynamic-x86_64.zip", "windows-static-x86_64.zip", "windows-installer-x86_64.exe"],

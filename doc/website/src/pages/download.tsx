@@ -85,11 +85,14 @@ const INSTALLER_PLATFORMS: PlatformDef[] = [
     asset('Windows (x86_64, .exe)', 'windows-installer-x86_64.exe'),
     asset('macOS (ARM64, .dmg)', 'macos-installer-arm64.dmg'),
     asset('Linux (x86_64, .run)', 'linux-installer-x86_64.run'),
+    asset('Linux (x86_64, .deb)', 'linux-x86_64.deb'),
+    asset('Linux (x86_64, .rpm)', 'linux-x86_64.rpm'),
 ];
 
 const DYNAMIC_PLATFORMS: PlatformDef[] = [
     asset('Windows (x86_64)', 'windows-dynamic-x86_64.zip'),
     asset('Linux (x86_64)', 'linux-dynamic-x86_64.tar.gz'),
+    asset('Linux (x86_64, .AppImage)', 'linux-x86_64.AppImage'),
     asset('macOS (ARM64, .dmg)', 'macos-dynamic-arm64.dmg'),
     asset('macOS (ARM64, .tar.gz)', 'macos-dynamic-arm64.tar.gz'),
 ];
