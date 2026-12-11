@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mne-cpp.org/schemas/workflow-scenario-1.json",
+  "title": "MNE-CPP workflow scenario",
+  "description": "One documented workflow of an application (TASK 23, D56): the application and its start options, the data and the MNE-Python oracle, and ordered steps with a goal in user words, the reference command and expectations. The replay runner runs the reference commands; the agent runner gets only the goals. scripts/quality/validate_workflow_scenarios.py checks every *.scenario.json against this schema and the rules the schema cannot express.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "title", "application", "steps"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "schema": {"const": "mne-cpp.workflow-scenario/1"},
+    "id": {
+      "description": "<application folder>/<file name without .scenario.json>, e.g. mne-analyze/cookbook-auditory.",
+      "type": "string",
+      "pattern": "^[a-z0-9-]+/[a-z0-9-]+$"
+    },
+    "title": {"type": "string", "minLength": 1},
+    "description": {"type": "string"},
+    "application": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {"enum": ["mne_analyze", "mne_browse", "mne_anonymize", "mne_scan", "mne_digitize"]},
+        "options": {
+          "description": "Extra command-line options; the runner adds --headless and the control channel itself.",
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "theme": {"enum": ["light", "dark"]},
+        "size": {
+          "type": "array",
+          "prefixItems": [{"type": "integer", "minimum": 320}, {"type": "integer", "minimum": 240}],
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requires": {
+          "description": "Data sets that must be present; without them the scenario is skipped and says so.",
+          "type": "array",
+          "items": {"enum": ["MNE-sample-data", "mne-cpp-test-data", "fsaverage"]}
+        },
+        "files": {
+          "description": "Named files the steps refer to as ${data:<name>}, relative to the repository root.",
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        }
+      }
+    },
+    "oracles": {
+      "description": "The MNE-Python oracles by name; expectations refer to a value as {\"oracle\": \"<name>:<JSON pointer>\"}.",
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "generator", "mne_python"],
+        "properties": {
+          "file": {"description": "The oracle JSON, relative to the repository root.", "type": "string"},
+          "generator": {"description": "The script that wrote it with MNE-Python.", "type": "string"},
+          "mne_python": {"description": "The MNE-Python version of the oracle.", "type": "string", "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"}
+        }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "goal": {"description": "The whole task in user words, given to the agent before the step goals.", "type": "string"},
+        "shortest_path": {"description": "Fewest commands that reach every goal; defaults to the number of steps.", "type": "integer", "minimum": 1}
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/step"}
+    }
+  },
+  "$defs": {
+    "pointer": {"type": "string", "pattern": "^(/[^/]*)*$"},
+    "oracle_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["oracle"],
+      "properties": {"oracle": {"type": "string", "pattern": "^[a-z][a-z0-9_]*:(/[^/]*)+$"}}
+    },
+    "literal_or_oracle": {
+      "oneOf": [
+        {"type": "number"},
+        {"type": "string"},
+        {"type": "boolean"},
+        {"$ref": "#/$defs/oracle_reference"}
+      ]
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "goal", "command"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"},
+        "goal": {"description": "What a person wants, in their words, without command names.", "type": "string", "minLength": 8},
+        "command": {"description": "The reference command of the registry.", "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$"},
+        "params": {"type": "object"},
+        "wait": {"description": "For a job: wait for it (app.job) and check the expectations against its result.", "type": "boolean"},
+        "budget_s": {"description": "Time budget of the step, s, including the job.", "type": "number", "exclusiveMinimum": 0},
+        "expect": {"type": "array", "items": {"$ref": "#/$defs/expectation"}}
+      }
+    },
+    "expectation": {
+      "description": "One check after the step, chosen by its kind.",
+      "type": "object",
+      "required": ["kind"],
+      "properties": {"kind": {"enum": ["value", "placement", "ui", "screenshot", "undo_redo", "error"]}},
+      "allOf": [
+        {"if": {"properties": {"kind": {"const": "value"}}}, "then": {"$ref": "#/$defs/value"}},
+        {"if": {"properties": {"kind": {"const": "placement"}}}, "then": {"$ref": "#/$defs/placement"}},
+        {"if": {"properties": {"kind": {"const": "ui"}}}, "then": {"$ref": "#/$defs/ui"}},
+        {"if": {"properties": {"kind": {"const": "screenshot"}}}, "then": {"$ref": "#/$defs/screenshot"}},
+        {"if": {"properties": {"kind": {"const": "undo_redo"}}}, "then": {"$ref": "#/$defs/undo_redo"}},
+        {"if": {"properties": {"kind": {"const": "error"}}}, "then": {"$ref": "#/$defs/error"}}
+      ]
+    },
+    "value": {
+      "description": "A value of the result (JSON pointer) equal to a literal or the oracle within tolerances, or inside a range.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "pointer"],
+      "properties": {
+        "kind": {"const": "value"},
+        "pointer": {"$ref": "#/$defs/pointer"},
+        "equals": {"$ref": "#/$defs/literal_or_oracle"},
+        "abs_tol": {"type": "number", "minimum": 0},
+        "rel_tol": {"type": "number", "minimum": 0},
+        "min": {"type": "number"},
+        "max": {"type": "number"},
+        "contains": {"type": "string"},
+        "length": {"type": "integer", "minimum": 0}
+      }
+    },
+    "placement": {
+      "description": "Where a result lands. A placement or frame warning in the log fails the step whatever the fields say.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "pointer", "frame"],
+      "properties": {
+        "kind": {"const": "placement"},
+        "pointer": {"description": "The object that holds the placement (e.g. /peak).", "$ref": "#/$defs/pointer"},
+        "frame": {"enum": ["head", "mri", "mri_surface_ras", "scanner_ras", "device", "fsaverage", "mni"]},
+        "hemisphere": {"enum": ["lh", "rh"]},
+        "vertex": {"oneOf": [{"type": "integer", "minimum": 0}, {"$ref": "#/$defs/oracle_reference"}]},
+        "label": {"oneOf": [{"type": "string"}, {"$ref": "#/$defs/oracle_reference"}]},
+        "position_mm": {
+          "oneOf": [
+            {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+            {"$ref": "#/$defs/oracle_reference"}
+          ]
+        },
+        "position_tol_mm": {"type": "number", "minimum": 0}
+      }
+    },
+    "ui": {
+      "description": "The state ui.inspect reports after the step.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {"const": "ui"},
+        "step": {"type": "string"},
+        "panel": {"type": "string"},
+        "tiles_visible": {"type": "array", "items": {"type": "string"}},
+        "tiles_hidden": {"type": "array", "items": {"type": "string"}},
+        "actions_enabled": {"type": "array", "items": {"type": "string"}},
+        "actions_disabled": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "screenshot": {
+      "description": "A screenshot (ui.screenshot) for the figure review (T19.7), with what a reviewer must see.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "expected_anatomy"],
+      "properties": {
+        "kind": {"const": "screenshot"},
+        "name": {"type": "string", "pattern": "^[a-z0-9-]+$"},
+        "tile": {"type": "string"},
+        "theme": {"enum": ["light", "dark"]},
+        "expected_anatomy": {"description": "What the figure must show and where, e.g. 'dSPM peak on the left superior temporal gyrus'.", "type": "string", "minLength": 12}
+      }
+    },
+    "undo_redo": {
+      "description": "edit.undo returns the state before the step and edit.redo the state after it (state_command, default <app>.status).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {"const": "undo_redo"},
+        "state_command": {"type": "string"}
+      }
+    },
+    "error": {
+      "description": "Invalid input gives a structured error with a hint and changes nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "params", "code", "hint_contains"],
+      "properties": {
+        "kind": {"const": "error"},
+        "command": {"description": "Defaults to the step's command.", "type": "string"},
+        "params": {"type": "object"},
+        "code": {"type": "string"},
+        "hint_contains": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

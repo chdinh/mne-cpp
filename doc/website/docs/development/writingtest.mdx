@@ -111,3 +111,44 @@ Please follow the following naming conventions when naming your test project and
 | --------------- | ------------------- |
 | Project name 	  |`test_something_meaningful`|
 | Class name 	  |`TestSomethingMeaningful`  |
+
+## Workflow Scenarios
+
+A documented workflow of an application (the MNE Analyze cookbook, filtering and averaging in MNE Browse, a batch in
+MNE Anonymize) is also a test: a scenario in `src/tests/workflows/<application>/<name>.scenario.json` (TASK 23, D56).
+It names the application, the data and the MNE-Python oracles, and ordered steps. Each step has:
+
+- a **goal** in the words of a person, without command names: an agent gets only the goals;
+- the **reference command** of the registry and its parameters (`${out}` for the output folder, `${data:<name>}` for
+  a file of `data.files`; a job is run with `"wait": true`);
+- **expectations**: `value` (a JSON pointer into the result, equal to a literal or to `{"oracle": "<name>:<pointer>"}`
+  within `abs_tol`/`rel_tol`, or `min`, `max`, `contains`, `length`), `placement` (peak vertex, label, hemisphere,
+  position and coordinate frame; a placement or frame warning fails the step), `ui` (the step, panel and tiles
+  `ui.inspect` reports), `screenshot` (with the `expected_anatomy` the figure review checks), `undo_redo` (undo
+  returns the state before the step, redo the state after it), `error` (invalid input gives a structured error with
+  a hint) and a time budget `budget_s`.
+
+```json
+{
+  "id": "dspm",
+  "goal": "Show the dSPM estimate of the left auditory responses and where it peaks",
+  "command": "analyze.results.apply_inverse",
+  "params": {"method": "dSPM", "condition": 0},
+  "expect": [
+    {"kind": "placement", "pointer": "/peak", "frame": "mri_surface_ras", "hemisphere": "lh",
+     "vertex": {"oracle": "cookbook:/estimates/dSPM_0/peak/vertex"},
+     "label": {"oracle": "cookbook:/estimates/dSPM_0/peak/label"}},
+    {"kind": "screenshot", "name": "cookbook-dspm", "tile": "brain",
+     "expected_anatomy": "dSPM peaking on the left superior temporal gyrus at about 103 ms"}
+  ]
+}
+```
+
+The schema is `src/tests/workflows/scenario.schema.json`; the Quality job checks every scenario with
+`python3 scripts/quality/validate_workflow_scenarios.py` (schema, oracle references, placeholders, goals in user
+words). With the registries of the built applications it also checks the commands and their parameters:
+
+```bash
+mne_analyze --registry-json > analyze.json
+python3 scripts/quality/validate_workflow_scenarios.py --registry mne_analyze=analyze.json
+```
