@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstdio>
 #include <format>
+#include <functional>
 #include <utility>
 
 //=============================================================================================================
@@ -50,6 +51,7 @@ constexpr double kRowHeight = 30.0;
 constexpr double kToastWidth = 384.0;
 constexpr double kOverlayMargin = 40.0;
 constexpr int kTooltipDelayMs = 550;
+constexpr double kArrangeRoom = 40.0; // The layout button of the top bar with its gap
 
 constexpr std::array<std::string_view, 7> kLayers = {"top", "rail", "side", "inspector", "strip", "status", "welcome"};
 
@@ -213,6 +215,33 @@ std::vector<EventStripTick> mne::viz::event_strip_ticks(const EventStripContent&
         ticks.push_back(std::move(tick));
     }
     return ticks;
+}
+
+//=============================================================================================================
+
+std::string_view mne::viz::inspector_mode_name(InspectorMode mode)
+{
+    switch (mode) {
+        case InspectorMode::Always:
+            return "always";
+        case InspectorMode::Hidden:
+            return "hidden";
+        case InspectorMode::Automatic:
+            break;
+    }
+    return "automatic";
+}
+
+//=============================================================================================================
+
+std::optional<InspectorMode> mne::viz::inspector_mode_from_name(std::string_view name)
+{
+    for (const InspectorMode mode : {InspectorMode::Automatic, InspectorMode::Always, InspectorMode::Hidden}) {
+        if (inspector_mode_name(mode) == name) {
+            return mode;
+        }
+    }
+    return std::nullopt;
 }
 
 //=============================================================================================================
@@ -392,11 +421,12 @@ void WorkbenchShell::set_rail(std::vector<RailEntry> entries, std::string active
 void WorkbenchShell::set_side_panel(std::string title, RenderSurfaceClient* client, bool animate)
 {
     m_sideTitle = std::move(title);
+    m_sideRequested = client != nullptr;
     if (client) {
         m_sideClient = client;
         set_child("side", client);
     }
-    m_sideTarget = client ? 1.0 : 0.0;
+    update_side_target();
     if (!animate) {
         m_sideOpen = m_sideTarget;
     }
@@ -432,11 +462,73 @@ void WorkbenchShell::set_inspector(std::string title, std::vector<InspectorSecti
             set_child("section:" + section.id, section.client);
         }
     }
-    m_inspectorTarget = open ? 1.0 : 0.0;
+    m_inspectorRequested = open;
+    update_inspector_target();
+    invalidate("inspector");
+}
+
+//=============================================================================================================
+
+void WorkbenchShell::update_inspector_target()
+{
+    bool shown = m_inspectorRequested;
+    if (m_inspectorMode == InspectorMode::Always) {
+        shown = shown || !m_sections.empty();
+    } else if (m_inspectorMode == InspectorMode::Hidden) {
+        shown = false;
+    }
+    m_inspectorTarget = shown ? 1.0 : 0.0;
     if (m_lastTick < 0) {
         m_inspectorOpen = m_inspectorTarget;
     }
+    ++m_overlayRevision;
     invalidate("inspector");
+}
+
+//=============================================================================================================
+
+void WorkbenchShell::set_inspector_mode(InspectorMode mode)
+{
+    m_inspectorMode = mode;
+    update_inspector_target();
+}
+
+//=============================================================================================================
+
+void WorkbenchShell::update_side_target()
+{
+    m_sideTarget = m_sideRequested && !m_sideCollapsed ? 1.0 : 0.0;
+    ++m_overlayRevision;
+    invalidate("side");
+    invalidate("rail");
+}
+
+//=============================================================================================================
+
+void WorkbenchShell::set_side_collapsed(bool collapsed)
+{
+    m_sideCollapsed = collapsed;
+    update_side_target();
+}
+
+//=============================================================================================================
+
+void WorkbenchShell::set_layout_popover_open(bool open)
+{
+    m_arrangeOpen = open;
+    if (!open) {
+        m_arrangeRegions.clear();
+    }
+    ++m_overlayRevision;
+    invalidate("top");
+}
+
+//=============================================================================================================
+
+bool WorkbenchShell::showing_welcome() const
+{
+    const TileLayout& layout = m_workspace.layout();
+    return m_welcome && layout.empty() && layout.detached().empty() && layout.hidden().empty();
 }
 
 //=============================================================================================================
@@ -714,7 +806,7 @@ DisplayList WorkbenchShell::draw_layer(const std::string& layer, const Areas& a)
     if (layer == "status") {
         return draw_status(a.status);
     }
-    if (m_welcome && m_workspace.layout().empty() && m_workspace.layout().detached().empty()) {
+    if (showing_welcome()) {
         return draw_welcome(a.center);
     }
     m_layerRegions["welcome"].clear();
@@ -763,7 +855,7 @@ double WorkbenchShell::inspector_content_height() const
 void WorkbenchShell::layout_children(double ratio)
 {
     const Areas a = areas();
-    const bool welcome = m_welcome && m_workspace.layout().empty() && m_workspace.layout().detached().empty();
+    const bool welcome = showing_welcome();
     for (auto& [key, c] : m_children) {
         c.rect = Rect{};
         if (key == "workspace") {
@@ -832,8 +924,43 @@ WorkbenchShell::Child* WorkbenchShell::child_at(Point p)
 
 void WorkbenchShell::trigger(const std::string& command)
 {
+    if (starts_with(command, "rail.") && command.substr(5) == m_railActive && m_sideRequested) {
+        // The active rail entry collapses its panel and opens it again, as in VS Code
+        set_side_collapsed(!m_sideCollapsed);
+        report_command("arrange.side_panel");
+        return;
+    }
+    if (starts_with(command, "rail.") && m_sideCollapsed) {
+        // Another rail entry opens its panel
+        set_side_collapsed(false);
+    }
     if (command == "palette.open") {
         open_palette();
+    } else if (command == "arrange.open") {
+        set_layout_popover_open(!m_arrangeOpen);
+    } else if (command == "arrange.close") {
+        set_layout_popover_open(false);
+    } else if (starts_with(command, "arrange.tile.")) {
+        const std::string tile = command.substr(13);
+        if (m_workspace.is_hidden(tile)) {
+            m_workspace.show_tile(tile);
+        } else {
+            m_workspace.hide_tile(tile);
+        }
+        ++m_overlayRevision;
+    } else if (command == "arrange.side_panel") {
+        if (!m_sideRequested) {
+            return;
+        }
+        set_side_collapsed(!m_sideCollapsed);
+    } else if (command == "arrange.inspector") {
+        set_inspector_mode(m_inspectorTarget > 0.0 ? InspectorMode::Hidden : InspectorMode::Always);
+    } else if (starts_with(command, "arrange.inspector_mode.")) {
+        const std::optional<InspectorMode> mode = inspector_mode_from_name(command.substr(23));
+        if (!mode) {
+            return;
+        }
+        set_inspector_mode(*mode);
     } else if (command == "alerts.toggle") {
         set_alert_centre_open(!m_alertsOpen);
     } else if (starts_with(command, "inspector.toggle.")) {
@@ -845,13 +972,14 @@ void WorkbenchShell::trigger(const std::string& command)
         }
         invalidate("inspector");
     } else if (command == "inspector.close") {
-        m_inspectorTarget = 0.0;
-        invalidate("inspector");
+        // Closed until the application asks for it again; a person who closes it does not want it always
+        if (m_inspectorMode == InspectorMode::Always) {
+            m_inspectorMode = InspectorMode::Automatic;
+        }
+        m_inspectorRequested = false;
+        update_inspector_target();
     } else if (command == "side.close") {
-        m_sideTarget = 0.0;
-        m_railActive.clear();
-        invalidate("side");
-        invalidate("rail");
+        set_side_collapsed(true);
     } else if (starts_with(command, "toast.close.")) {
         dismiss_toast(command.substr(12));
     } else if (starts_with(command, "toast.action.")) {
@@ -997,6 +1125,9 @@ bool WorkbenchShell::handle_pointer(const PointerEvent& event)
         case PointerEvent::Type::DoubleClick:
             if (m_alertsOpen && !(region && (starts_with(region->id, "alert.") || region->id == "alerts.toggle"))) {
                 set_alert_centre_open(false);
+            }
+            if (m_arrangeOpen && !(region && starts_with(region->id, "arrange."))) {
+                set_layout_popover_open(false);
             }
             if (region) {
                 m_pressed = region->id;
@@ -1148,6 +1279,10 @@ bool WorkbenchShell::handle_key(const KeyEvent& event)
         set_alert_centre_open(false);
         return true;
     }
+    if (m_arrangeOpen && event.key == Key::Escape) {
+        set_layout_popover_open(false);
+        return true;
+    }
 
     // A view that was clicked has the keys until Escape
     if (!m_keyChild.empty()) {
@@ -1232,7 +1367,7 @@ bool WorkbenchShell::tick(std::int64_t now_ms)
         running = true;
     };
     approach(m_sideOpen, m_sideTarget);
-    if (m_sideOpen <= 0.0 && m_sideTarget <= 0.0 && m_sideClient) {
+    if (m_sideOpen <= 0.0 && m_sideTarget <= 0.0 && m_sideClient && !m_sideRequested) {
         m_sideClient = nullptr;
         set_child("side", nullptr);
     }
@@ -1305,7 +1440,7 @@ GPUFrame WorkbenchShell::frame(const GPUFrameTarget& target)
     }
     layout_children(ratio);
     const Areas a = areas();
-    const bool welcome = m_welcome && m_workspace.layout().empty() && m_workspace.layout().detached().empty();
+    const bool welcome = showing_welcome();
 
     m_compositor.begin(target, m_theme.background);
     const auto layer = [this](const std::string& key, const Rect& rect, const std::function<DisplayList()>& draw) {
@@ -1389,6 +1524,24 @@ GPUFrame WorkbenchShell::frame(const GPUFrameTarget& target)
         }
     } else {
         m_compositor.forget_layer("alerts");
+    }
+    if (m_arrangeOpen) {
+        const Rect card = arrange_rect();
+        const Rect layerRect = card.adjusted(-kOverlayMargin, -kOverlayMargin, kOverlayMargin, kOverlayMargin);
+        // Drawn again when what it shows changes, also by commands that did not go through the popover
+        std::string shown = std::format("{}|{}|{}|{}|{}|{}|{}|{}|{}", m_overlayRevision, m_layerRevisions["top"], m_sideRequested, m_sideCollapsed, m_sideTitle,
+                                        m_inspectorTarget, static_cast<int>(m_inspectorMode), m_inspectorTitle, m_sections.size());
+        for (const std::string& id : m_workspace.tile_ids()) {
+            shown += id + (m_workspace.is_hidden(id) ? "-" : "+");
+        }
+        m_compositor.add_layer("arrange", layerRect, std::hash<std::string>{}(shown), [&, layerRect, card]() {
+            return draw_arrange(layerRect, card);
+        });
+        for (const HitRegion& region : m_arrangeRegions.regions()) {
+            m_overlayRegions.add(region);
+        }
+    } else {
+        m_compositor.forget_layer("arrange");
     }
     if (m_palette.is_open()) {
         m_compositor.add_fill(window, with_alpha(m_theme.scrim, static_cast<std::uint8_t>(m_theme.scrim.a * 3 / 4)));
@@ -1608,6 +1761,18 @@ DisplayList WorkbenchShell::draw_top(const Rect& r)
         }
     }
 
+    // The layout button has room unless the current step would lose its place in the stepper
+    double currentEnd = x + identityWidth;
+    for (const WorkflowStep& step : m_steps) {
+        const bool current = step.state == WorkflowStep::State::Current;
+        currentEnd += 22.0 + 8.0 + painter.text_width(t.font(t.font_size, current), step.label);
+        if (current) {
+            break;
+        }
+        currentEnd += 24.0;
+    }
+    const double arrangeRoom = currentEnd + kArrangeRoom + 12.0 <= right ? kArrangeRoom : 0.0;
+
     // Health chips, from the right; the ones that do not fit are left out
     {
         const Font labelFont = t.font(t.caption_font_size + 0.5, true);
@@ -1615,7 +1780,7 @@ DisplayList WorkbenchShell::draw_top(const Rect& r)
             const bool numeric = !it->value.empty() && std::isdigit(static_cast<unsigned char>(it->value.front())) != 0;
             const Font valueFont = numeric ? t.mono_font(t.caption_font_size + 0.5) : t.font(t.caption_font_size + 0.5);
             const double w = std::ceil(painter.text_width(labelFont, it->label) + painter.text_width(valueFont, it->value) + 46.0);
-            if (right - w - 84.0 < needed) {
+            if (right - w - 84.0 - arrangeRoom < needed) {
                 break;
             }
             const Rect chip{right - w, cy - 14.0, w, 28.0};
@@ -1638,6 +1803,25 @@ DisplayList WorkbenchShell::draw_top(const Rect& r)
             regions.add(HitRegion{chip, id, it->tooltip.empty() ? it->label + ": " + it->value : it->tooltip, true});
             right = chip.x - 8.0;
         }
+    }
+
+    // The layout button keeps its room before the stepper: hidden views and panels can always be shown again
+    m_arrangeButton = Rect{};
+    if (arrangeRoom > 0.0) {
+        const Rect button{right - 32.0, cy - 16.0, 32.0, 32.0};
+        ControlState s = control_state("arrange.open");
+        s.active = m_arrangeOpen;
+        const bool hidden = !m_workspace.layout().hidden().empty();
+        painter.icon_button(button, Icon::Panels, s);
+        if (hidden) {
+            // A dot tells that views are hidden
+            canvas.set_pen(Pen{t.chrome, 2.0});
+            canvas.set_brush(Brush::solid(t.accent));
+            canvas.draw_ellipse({button.right() - 7.0, button.y + 7.0}, 4.0, 4.0);
+        }
+        m_arrangeButton = button;
+        regions.add(HitRegion{button, "arrange.open", hidden ? "Layout: some views are hidden" : "Layout: show or hide views and panels", true});
+        right = button.x - 8.0;
     }
 
     // Command search: a field when there is room, otherwise a button with the shortcut
@@ -1711,6 +1895,10 @@ DisplayList WorkbenchShell::draw_top(const Rect& r)
         canvas.draw_line({x - 11.5, cy - 14.0}, {x - 11.5, cy + 14.0});
         const Font currentFont = t.font(t.font_size, true);
         const Font stepFont = t.font(t.font_size);
+        // Shorter connectors when the steps do not fit as they are
+        const bool compact = x + stepsWidth > right;
+        const double connector = compact ? 8.0 : 16.0;
+        const double after = compact ? 8.0 : 12.0;
         for (std::size_t i = 0; i < m_steps.size(); ++i) {
             const WorkflowStep& step = m_steps[i];
             const bool current = step.state == WorkflowStep::State::Current;
@@ -1766,12 +1954,12 @@ DisplayList WorkbenchShell::draw_top(const Rect& r)
                 painter.focus_ring(cell, 16.0);
             }
             regions.add(HitRegion{cell, id, step.label, true});
-            x += w + 12.0;
+            x += w + after;
             if (i + 1 < m_steps.size()) {
                 const bool done = step.state == WorkflowStep::State::Done;
                 canvas.set_pen(Pen{done ? with_alpha(t.is_dark ? t.lime : t.positive, 150) : t.field_border, 1.5});
-                canvas.draw_line({x, cy}, {x + 16.0, cy});
-                x += 28.0;
+                canvas.draw_line({x, cy}, {x + connector, cy});
+                x += connector + after;
             }
         }
     }
@@ -2572,6 +2760,185 @@ DisplayList WorkbenchShell::draw_dialog(const Rect& layer, const Rect& card)
 
 //=============================================================================================================
 
+namespace
+{
+
+constexpr double kArrangeWidth = 348.0;
+constexpr double kArrangeHeader = 64.0;
+constexpr double kArrangeSection = 30.0;
+constexpr double kArrangeTileRow = 36.0;
+constexpr double kArrangePanelRow = 46.0;
+constexpr double kArrangeModes = 62.0;
+constexpr double kArrangeFooter = 66.0;
+
+/** @return What an inspector mode does, for people. */
+std::string_view inspector_mode_hint(InspectorMode mode)
+{
+    switch (mode) {
+        case InspectorMode::Always:
+            return "Stays open while it has something to show.";
+        case InspectorMode::Hidden:
+            return "Stays closed; the eye opens it again.";
+        case InspectorMode::Automatic:
+            break;
+    }
+    return "Opens when you pick something or a step has details.";
+}
+
+} // namespace
+
+Rect WorkbenchShell::arrange_rect() const
+{
+    const double h = kArrangeHeader + kArrangeSection + static_cast<double>(m_workspace.tile_ids().size()) * kArrangeTileRow + 8.0 + kArrangeSection +
+        2.0 * kArrangePanelRow + kArrangeModes + kArrangeFooter;
+    const double right = m_arrangeButton.width > 0.0 ? m_arrangeButton.right() + 6.0 : m_width - 16.0;
+    const double x = std::clamp(right - kArrangeWidth, 8.0, std::max(8.0, m_width - kArrangeWidth - 8.0));
+    const double top = kTopHeight + 4.0;
+    return Rect{std::round(x), top, kArrangeWidth, std::min(h, std::max(160.0, m_height - top - kStatusHeight - 8.0))};
+}
+
+//=============================================================================================================
+
+DisplayList WorkbenchShell::draw_arrange(const Rect& layer, const Rect& card)
+{
+    const Theme& t = m_theme;
+    Canvas canvas(layer.width, layer.height);
+    canvas.set_antialiasing(true);
+    canvas.translate(-layer.x, -layer.y);
+    const ChromePainter painter(canvas, t, *m_metrics);
+    m_arrangeRegions.clear();
+    // The card lies below its controls and swallows clicks on its body
+    m_arrangeRegions.add(HitRegion{card, "arrange.card", {}, false});
+    painter.surface(card, t.radius_large, t.surface_raised, t.border, Theme::Elevation::Overlay);
+    canvas.save();
+    canvas.clip_rect(card);
+
+    // Heading: what the popover is about and for which step
+    std::string step;
+    for (const WorkflowStep& s : m_steps) {
+        if (s.state == WorkflowStep::State::Current) {
+            step = s.label;
+        }
+    }
+    const double inset = 18.0;
+    painter.text(Rect{card.x + inset, card.y + 14.0, card.width - 2.0 * inset - 32.0, 22.0}, "Layout", t.font(t.title_font_size, true), t.text);
+    painter.text(Rect{card.x + inset, card.y + 36.0, card.width - 2.0 * inset - 32.0, 18.0},
+                 step.empty() ? std::string("Show what you need, hide the rest") : std::format("What the {} step shows", step), t.font(t.caption_font_size + 0.5),
+                 t.muted_text);
+    const Rect close{card.right() - 12.0 - 28.0, card.y + 12.0, 28.0, 28.0};
+    painter.icon_button(close, Icon::Close, control_state("arrange.close"));
+    m_arrangeRegions.add(HitRegion{close, "arrange.close", "Close", true});
+    double y = card.y + kArrangeHeader;
+    canvas.set_pen(Pen{t.separator, 1.0});
+    canvas.draw_line({card.x + 1.0, y - 0.5}, {card.right() - 1.0, y - 0.5});
+
+    const Font sectionFont = t.font(t.caption_font_size, true);
+    const Font rowFont = t.font(t.font_size, true);
+    const Font detailFont = t.font(t.caption_font_size + 0.5);
+    const auto section = [&](std::string_view title) {
+        painter.text(Rect{card.x + inset, y + 8.0, card.width - 2.0 * inset, kArrangeSection - 8.0}, title, sectionFont, t.subtle_text);
+        y += kArrangeSection;
+    };
+    // A row with an icon, a name, a line under it and an eye that shows or hides what it names
+    const auto row = [&](const std::string& id, Icon icon, const std::string& name, const std::string& detail, bool shown, bool enabled, double height) {
+        const Rect r{card.x + 8.0, y, card.width - 16.0, height};
+        const ControlState s = control_state(id, enabled);
+        if (s.hovered && enabled) {
+            canvas.set_pen(Pen::none());
+            canvas.set_brush(Brush::solid(t.hover));
+            canvas.draw_rounded_rect(r.adjusted(0.0, 2.0, 0.0, -2.0), t.radius_medium, t.radius_medium);
+        }
+        const Color ink = shown ? t.text : t.muted_text;
+        painter.icon(icon, Rect{r.x + 10.0, r.center().y - 9.0, 18.0, 18.0}, shown ? t.muted_text : t.subtle_text);
+        const double textX = r.x + 38.0;
+        const double textW = r.width - 38.0 - 44.0;
+        if (detail.empty()) {
+            painter.text(Rect{textX, r.y, textW, r.height}, name, rowFont, ink);
+        } else {
+            painter.text(Rect{textX, r.y + 5.0, textW, 20.0}, name, rowFont, ink);
+            painter.text(Rect{textX, r.y + 24.0, textW, 16.0}, painter.elided(detail, detailFont, textW), detailFont, t.subtle_text);
+        }
+        // The eye: open in the accent while shown, struck through while hidden
+        const Rect eye{r.right() - 6.0 - 30.0, r.center().y - 15.0, 30.0, 30.0};
+        canvas.save();
+        if (!enabled) {
+            canvas.set_opacity(0.4);
+        }
+        if (shown) {
+            canvas.set_pen(Pen::none());
+            canvas.set_brush(Brush::solid(t.accent_subtle));
+            canvas.draw_rounded_rect(eye, t.radius_medium, t.radius_medium);
+        }
+        painter.icon(shown ? Icon::Eye : Icon::EyeOff, eye.adjusted(6.0, 6.0, -6.0, -6.0), shown ? t.accent_foreground : t.subtle_text);
+        canvas.restore();
+        if (s.focused) {
+            painter.focus_ring(r, t.radius_medium);
+        }
+        if (enabled) {
+            m_arrangeRegions.add(HitRegion{r, id, (shown ? "Hide " : "Show ") + name, true});
+        }
+        y += height;
+    };
+
+    section("VIEWS");
+    for (const std::string& id : m_workspace.tile_ids()) {
+        const WorkbenchTile* tile = m_workspace.tile(id);
+        if (tile == nullptr) {
+            continue;
+        }
+        const bool detached = std::ranges::any_of(m_workspace.layout().detached(), [&id](const TileLayout::ParkedTile& d) { return d.tile == id; });
+        row("arrange.tile." + id, tile->icon, tile->title, detached ? std::string("In a window of its own") : std::string(), !m_workspace.is_hidden(id), !detached,
+            kArrangeTileRow);
+    }
+    y += 8.0;
+    section("SIDE PANELS");
+    row("arrange.side_panel", Icon::PanelLeft, "Side panel", m_sideRequested ? m_sideTitle : std::string("None in this step"), m_sideRequested && !m_sideCollapsed,
+        m_sideRequested, kArrangePanelRow);
+    std::string inspector = m_inspectorTitle;
+    if (m_sections.empty()) {
+        inspector = "Nothing to show yet";
+    } else if (m_inspectorTarget <= 0.0) {
+        inspector = m_inspectorMode == InspectorMode::Hidden ? "Hidden in every step" : "Closed until you pick something";
+    }
+    row("arrange.inspector", Icon::PanelRight, "Inspector", inspector, m_inspectorTarget > 0.0, true, kArrangePanelRow);
+    // When the inspector opens
+    {
+        const std::array<InspectorMode, 3> modes{InspectorMode::Automatic, InspectorMode::Always, InspectorMode::Hidden};
+        const std::vector<std::string> labels{"Automatic", "Always", "Hidden"};
+        const Rect control{card.x + inset + 30.0, y + 4.0, card.width - 2.0 * inset - 30.0, 30.0};
+        int selected = 0;
+        int hovered = -1;
+        const double w = control.width / 3.0;
+        for (std::size_t i = 0; i < modes.size(); ++i) {
+            const std::string id = "arrange.inspector_mode." + std::string(inspector_mode_name(modes[i]));
+            if (modes[i] == m_inspectorMode) {
+                selected = static_cast<int>(i);
+            }
+            if (m_hovered == id) {
+                hovered = static_cast<int>(i);
+            }
+            m_arrangeRegions.add(HitRegion{Rect{control.x + w * static_cast<double>(i), control.y, w, control.height}, id,
+                                           std::format("Inspector: {}", inspector_mode_hint(modes[i])), true});
+        }
+        ControlState s;
+        s.focused = starts_with(m_focus, "arrange.inspector_mode.");
+        painter.segmented(control, labels, selected, hovered, s);
+        painter.text(Rect{control.x + 2.0, control.bottom() + 4.0, control.width, 18.0}, inspector_mode_hint(m_inspectorMode), detailFont, t.muted_text);
+        y += kArrangeModes;
+    }
+
+    // Reset: the layout the step had at first
+    canvas.set_pen(Pen{t.separator, 1.0});
+    canvas.draw_line({card.x + 1.0, y + 0.5}, {card.right() - 1.0, y + 0.5});
+    const Rect reset{card.x + inset, y + 16.0, card.width - 2.0 * inset, 34.0};
+    painter.button(reset, "Reset layout", ButtonKind::Secondary, control_state("arrange.reset"), Icon::Refresh);
+    m_arrangeRegions.add(HitRegion{reset, "arrange.reset", step.empty() ? std::string("Show the views as at first") : std::format("Show the views of {} as at first", step), true});
+    canvas.restore();
+    return canvas.take();
+}
+
+//=============================================================================================================
+
 DisplayList WorkbenchShell::draw_tooltip(const Rect& layer, const std::string& text) const
 {
     const Theme& t = m_theme;
@@ -2586,4 +2953,123 @@ DisplayList WorkbenchShell::draw_tooltip(const Rect& layer, const std::string& t
     canvas.draw_rounded_rect(tip, t.radius_medium, t.radius_medium);
     painter.text(tip.adjusted(10.0, 0.0, -10.0, 0.0), text, t.font(t.caption_font_size + 0.5), t.is_dark ? Color{20, 26, 33} : Color{236, 242, 248});
     return canvas.take();
+}
+
+//=============================================================================================================
+
+TileWorkspace& WorkbenchShell::workspace() const
+{
+    return m_workspace;
+}
+
+//=============================================================================================================
+
+const Theme& WorkbenchShell::theme() const
+{
+    return m_theme;
+}
+
+//=============================================================================================================
+
+RecordingState WorkbenchShell::recording() const
+{
+    return m_recording;
+}
+
+//=============================================================================================================
+
+const std::vector<InspectorSection>& WorkbenchShell::inspector_sections() const
+{
+    return m_sections;
+}
+
+//=============================================================================================================
+
+bool WorkbenchShell::alert_centre_open() const
+{
+    return m_alertsOpen;
+}
+
+//=============================================================================================================
+
+const ConfirmationDialog* WorkbenchShell::dialog() const
+{
+    return m_dialog ? &*m_dialog : nullptr;
+}
+
+//=============================================================================================================
+
+const std::string& WorkbenchShell::focused_control() const
+{
+    return m_focus;
+}
+
+//=============================================================================================================
+
+const std::shared_ptr<const Image>& WorkbenchShell::brand_image() const
+{
+    return m_brandImage;
+}
+
+//=============================================================================================================
+
+const std::string& WorkbenchShell::inspector_title() const
+{
+    return m_inspectorTitle;
+}
+
+//=============================================================================================================
+
+InspectorMode WorkbenchShell::inspector_mode() const
+{
+    return m_inspectorMode;
+}
+
+//=============================================================================================================
+
+bool WorkbenchShell::inspector_shown() const
+{
+    return m_inspectorTarget > 0.0;
+}
+
+//=============================================================================================================
+
+bool WorkbenchShell::side_collapsed() const
+{
+    return m_sideCollapsed;
+}
+
+//=============================================================================================================
+
+bool WorkbenchShell::has_side_panel() const
+{
+    return m_sideRequested;
+}
+
+//=============================================================================================================
+
+bool WorkbenchShell::side_panel_shown() const
+{
+    return m_sideTarget > 0.0;
+}
+
+//=============================================================================================================
+
+const std::string& WorkbenchShell::side_panel_title() const
+{
+    return m_sideTitle;
+}
+
+//=============================================================================================================
+
+bool WorkbenchShell::layout_popover_open() const
+{
+    return m_arrangeOpen;
+}
+
+//=============================================================================================================
+
+CommandPalette& WorkbenchShell::palette()
+{
+    return m_palette;
 }

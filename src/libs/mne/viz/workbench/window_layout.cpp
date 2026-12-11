@@ -1,0 +1,541 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     window_layout.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    Definition of the WindowLayout.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "window_layout.h"
+#include "tile_workspace.h"
+#include <mne/base/byte_stream.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <set>
+#include <system_error>
+#include <utility>
+
+//=============================================================================================================
+// USED NAMESPACES
+//=============================================================================================================
+
+using namespace mne;
+using namespace mne::viz;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+/** @return Whether a layout names every tile of the workspace and no other, in the layout, hidden or detached. */
+bool names_every_tile(const TileLayout& layout, const std::vector<std::string>& tiles)
+{
+    std::set<std::string> named;
+    for (const std::string& tile : layout.tiles()) {
+        named.insert(tile);
+    }
+    for (const TileLayout::ParkedTile& parked : layout.hidden()) {
+        named.insert(parked.tile);
+    }
+    for (const TileLayout::ParkedTile& parked : layout.detached()) {
+        named.insert(parked.tile);
+    }
+    return named == std::set<std::string>(tiles.begin(), tiles.end());
+}
+
+/** @return Whether a tile is in a window of its own. */
+bool is_detached(const TileLayout& layout, const std::string& tile)
+{
+    return std::ranges::any_of(layout.detached(), [&tile](const TileLayout::ParkedTile& d) { return d.tile == tile; });
+}
+
+} // namespace
+
+//=============================================================================================================
+// DEFINE MEMBER METHODS
+//=============================================================================================================
+
+WindowLayout::WindowLayout(WorkbenchShell& shell, std::filesystem::path file)
+: m_shell(shell)
+, m_file(std::move(file))
+, m_alive(std::make_shared<bool>(true))
+{
+    load();
+    m_shell.set_inspector_mode(m_mode);
+    TileWorkspace& workspace = m_shell.workspace();
+    TileWorkspace::Callbacks callbacks = workspace.callbacks();
+    callbacks.arranged = [this, chained = callbacks.arranged]() {
+        if (chained) {
+            chained();
+        }
+        remember();
+    };
+    callbacks.hide_requested = [this](const std::string& tile) {
+        hide(tile);
+    };
+    workspace.set_callbacks(std::move(callbacks));
+}
+
+//=============================================================================================================
+
+WindowLayout::~WindowLayout()
+{
+    // The workspace may outlive the layout: it calls nothing of it any more
+    TileWorkspace::Callbacks callbacks = m_shell.workspace().callbacks();
+    callbacks.arranged = {};
+    callbacks.hide_requested = {};
+    m_shell.workspace().set_callbacks(std::move(callbacks));
+}
+
+//=============================================================================================================
+
+void WindowLayout::set_steps(std::vector<StepLayout> steps)
+{
+    m_steps = std::move(steps);
+}
+
+//=============================================================================================================
+
+void WindowLayout::set_base(TileLayout layout)
+{
+    m_base = std::move(layout);
+}
+
+//=============================================================================================================
+
+void WindowLayout::set_undo_hook(UndoHook hook)
+{
+    m_undo = std::move(hook);
+}
+
+//=============================================================================================================
+
+const StepLayout* WindowLayout::declaration() const
+{
+    const auto found = std::ranges::find(m_steps, m_step, &StepLayout::step);
+    return found == m_steps.end() ? nullptr : &*found;
+}
+
+//=============================================================================================================
+
+TileLayout WindowLayout::declared() const
+{
+    const TileWorkspace& workspace = m_shell.workspace();
+    const std::vector<std::string>& ids = workspace.tile_ids();
+    TileLayout layout;
+    if (m_base) {
+        layout = *m_base;
+    } else {
+        // Without a base, the workspace's tiles where they are, every hidden one shown again
+        layout = workspace.layout();
+        for (const TileLayout::ParkedTile& hidden : std::vector<TileLayout::ParkedTile>(layout.hidden())) {
+            layout.show(hidden.tile);
+        }
+    }
+    // The base names the tiles of the workspace: others go, new ones come at the right
+    for (const std::string& tile : layout.tiles()) {
+        if (std::ranges::find(ids, tile) == ids.end()) {
+            layout.remove_tile(tile);
+        }
+    }
+    for (const std::string& tile : ids) {
+        if (!layout.contains(tile) && !layout.is_hidden(tile) && !is_detached(layout, tile)) {
+            layout.add_tile(tile, {}, layout.empty() ? DockSide::Center : DockSide::Right);
+        }
+    }
+    if (const StepLayout* step = declaration()) {
+        if (!step->tiles.empty()) {
+            for (const std::string& tile : layout.tiles()) {
+                if (std::ranges::find(step->tiles, tile) == step->tiles.end()) {
+                    layout.hide(tile);
+                }
+            }
+        }
+        if (!step->active.empty()) {
+            layout.activate(step->active);
+        }
+        if (!step->maximised.empty()) {
+            layout.maximise(step->maximised);
+        }
+    }
+    return layout;
+}
+
+//=============================================================================================================
+
+void WindowLayout::enter(const std::string& step)
+{
+    m_step = step;
+    apply();
+}
+
+//=============================================================================================================
+
+void WindowLayout::apply()
+{
+    TileWorkspace& workspace = m_shell.workspace();
+    const std::vector<std::string> ids = workspace.tile_ids();
+    const auto found = m_step.empty() ? m_memory.end() : m_memory.find(m_step);
+    const Memory memory = found == m_memory.end() ? Memory{} : found->second;
+    m_applying = true;
+    if (!ids.empty()) {
+        TileLayout layout = declared();
+        if (memory.layout) {
+            if (std::optional<TileLayout> saved = TileLayout::from_json(*memory.layout)) {
+                if (names_every_tile(*saved, ids)) {
+                    layout = std::move(*saved);
+                } else {
+                    // The tiles changed since, e.g. a stream came: what the person hid and showed, on the declaration
+                    for (const TileLayout::ParkedTile& hidden : saved->hidden()) {
+                        layout.hide(hidden.tile);
+                    }
+                    for (const std::string& tile : saved->tiles()) {
+                        layout.show(tile);
+                    }
+                }
+            }
+        }
+        // Tiles in windows of their own stay there
+        for (const TileLayout::ParkedTile& detached : workspace.layout().detached()) {
+            layout.show(detached.tile);
+            layout.detach(detached.tile);
+        }
+        for (const TileLayout::ParkedTile& detached : std::vector<TileLayout::ParkedTile>(layout.detached())) {
+            if (!is_detached(workspace.layout(), detached.tile)) {
+                layout.redock(detached.tile);
+            }
+        }
+        workspace.set_layout(std::move(layout));
+    }
+    m_shell.set_side_collapsed(memory.side_panel.has_value() && !*memory.side_panel);
+    m_applying = false;
+}
+
+//=============================================================================================================
+
+void WindowLayout::remember()
+{
+    const TileWorkspace& workspace = m_shell.workspace();
+    if (m_applying || m_step.empty() || workspace.tile_ids().empty()) {
+        return;
+    }
+    Memory& memory = m_memory[m_step];
+    const std::string layout = workspace.layout().to_json();
+    // A layout as declared is no change of the person
+    if (layout == declared().to_json()) {
+        memory.layout.reset();
+    } else {
+        memory.layout = layout;
+    }
+    if (memory == Memory{}) {
+        m_memory.erase(m_step);
+    }
+    save();
+}
+
+//=============================================================================================================
+
+void WindowLayout::remember_side_panel()
+{
+    if (m_applying || m_step.empty()) {
+        return;
+    }
+    Memory& memory = m_memory[m_step];
+    if (m_shell.side_collapsed()) {
+        memory.side_panel = false;
+    } else {
+        memory.side_panel.reset();
+    }
+    if (memory == Memory{}) {
+        m_memory.erase(m_step);
+    }
+    save();
+}
+
+//=============================================================================================================
+
+void WindowLayout::note(const std::string& label, const std::string& step, const Memory& before)
+{
+    const auto found = m_memory.find(step);
+    const Memory after = found == m_memory.end() ? Memory{} : found->second;
+    if (!m_undo || m_applying || before == after) {
+        return;
+    }
+    const std::weak_ptr<bool> alive = m_alive;
+    const auto restore = [this, alive, step](const Memory& memory) {
+        if (alive.expired()) {
+            return;
+        }
+        if (memory == Memory{}) {
+            m_memory.erase(step);
+        } else {
+            m_memory[step] = memory;
+        }
+        save();
+        if (step == m_step) {
+            apply();
+        }
+    };
+    m_undo(label, [restore, before]() { restore(before); }, [restore, after]() { restore(after); });
+}
+
+//=============================================================================================================
+
+void WindowLayout::note_mode(InspectorMode before)
+{
+    if (!m_undo || before == m_mode) {
+        return;
+    }
+    const std::weak_ptr<bool> alive = m_alive;
+    const auto restore = [this, alive](InspectorMode mode) {
+        if (alive.expired()) {
+            return;
+        }
+        m_mode = mode;
+        m_shell.set_inspector_mode(mode);
+        save();
+    };
+    const std::string label = "Inspector " + std::string(inspector_mode_name(m_mode));
+    m_undo(label, [restore, before]() { restore(before); }, [restore, after = m_mode]() { restore(after); });
+}
+
+//=============================================================================================================
+
+bool WindowLayout::hide(const std::string& tile)
+{
+    const Memory before = m_memory.contains(m_step) ? m_memory.at(m_step) : Memory{};
+    const WorkbenchTile* shown = m_shell.workspace().tile(tile);
+    if (shown == nullptr || !m_shell.workspace().hide_tile(tile)) {
+        return false;
+    }
+    remember();
+    note("Hide " + shown->title, m_step, before);
+    return true;
+}
+
+//=============================================================================================================
+
+bool WindowLayout::show(const std::string& tile)
+{
+    const Memory before = m_memory.contains(m_step) ? m_memory.at(m_step) : Memory{};
+    const WorkbenchTile* hidden = m_shell.workspace().tile(tile);
+    if (hidden == nullptr || !m_shell.workspace().show_tile(tile)) {
+        return false;
+    }
+    m_shell.workspace().focus_tile(tile);
+    remember();
+    note("Show " + hidden->title, m_step, before);
+    return true;
+}
+
+//=============================================================================================================
+
+void WindowLayout::reset()
+{
+    const Memory before = m_memory.contains(m_step) ? m_memory.at(m_step) : Memory{};
+    m_memory.erase(m_step);
+    save();
+    apply();
+    note("Reset the layout", m_step, before);
+}
+
+//=============================================================================================================
+
+void WindowLayout::set_inspector_mode(InspectorMode mode)
+{
+    const InspectorMode before = m_mode;
+    m_mode = mode;
+    m_shell.set_inspector_mode(mode);
+    save();
+    note_mode(before);
+}
+
+//=============================================================================================================
+
+bool WindowLayout::set_side_panel_shown(bool shown)
+{
+    if (!m_shell.has_side_panel()) {
+        return false;
+    }
+    const Memory before = m_memory.contains(m_step) ? m_memory.at(m_step) : Memory{};
+    m_shell.set_side_collapsed(!shown);
+    remember_side_panel();
+    note(shown ? "Open the side panel" : "Collapse the side panel", m_step, before);
+    return true;
+}
+
+//=============================================================================================================
+
+bool WindowLayout::handle_command(const std::string& command)
+{
+    if (command == "arrange.reset") {
+        reset();
+        return true;
+    }
+    const Memory before = m_memory.contains(m_step) ? m_memory.at(m_step) : Memory{};
+    if (command.starts_with("arrange.tile.")) {
+        // The shell showed or hid the tile
+        const std::string tile = command.substr(13);
+        const WorkbenchTile* changed = m_shell.workspace().tile(tile);
+        remember();
+        if (changed != nullptr) {
+            note((m_shell.workspace().is_hidden(tile) ? "Hide " : "Show ") + changed->title, m_step, before);
+        }
+        return true;
+    }
+    if (command == "arrange.side_panel" || command == "side.close" || command.starts_with("rail.")) {
+        remember_side_panel();
+        if (!command.starts_with("rail.")) {
+            note(m_shell.side_collapsed() ? "Collapse the side panel" : "Open the side panel", m_step, before);
+        }
+        return command.starts_with("arrange.");
+    }
+    if (command == "arrange.inspector" || command.starts_with("arrange.inspector_mode.") || command == "inspector.close") {
+        const InspectorMode mode = m_mode;
+        if (m_shell.inspector_mode() != mode) {
+            m_mode = m_shell.inspector_mode();
+            save();
+            note_mode(mode);
+        }
+        return command.starts_with("arrange.");
+    }
+    return command.starts_with("arrange.");
+}
+
+//=============================================================================================================
+
+void WindowLayout::load()
+{
+    if (m_file.empty()) {
+        return;
+    }
+    const Expected<std::string> text = read_text_file(m_file);
+    if (!text) {
+        return;
+    }
+    JSONParseError error;
+    const JSONDocument document = JSONDocument::from_json(*text, &error);
+    if (error.error != JSONParseError::NoError || !document.is_object() || document["schema"].to_string() != kSchema) {
+        return;
+    }
+    m_mode = inspector_mode_from_name(document["inspector"].to_string()).value_or(InspectorMode::Automatic);
+    for (const auto& member : document["steps"].to_object(JSONObject())) {
+        Memory memory;
+        if (member.value()["layout"].is_object()) {
+            memory.layout = JSONDocument(member.value()["layout"].to_object()).to_json(JSONDocument::Compact);
+        }
+        if (member.value()["side_panel"].is_bool()) {
+            memory.side_panel = member.value()["side_panel"].to_bool();
+        }
+        if (memory != Memory{}) {
+            m_memory[member.key()] = std::move(memory);
+        }
+    }
+}
+
+//=============================================================================================================
+
+void WindowLayout::save() const
+{
+    if (m_file.empty()) {
+        return;
+    }
+    JSONObject steps;
+    for (const auto& [step, memory] : m_memory) {
+        JSONObject entry;
+        if (memory.layout) {
+            entry.insert("layout", JSONDocument::from_json(*memory.layout).object());
+        }
+        if (memory.side_panel) {
+            entry.insert("side_panel", *memory.side_panel);
+        }
+        steps.insert(step, std::move(entry));
+    }
+    const JSONObject document{{"schema", std::string(kSchema)}, {"inspector", std::string(inspector_mode_name(m_mode))}, {"steps", std::move(steps)}};
+    std::error_code ignored;
+    std::filesystem::create_directories(m_file.parent_path(), ignored);
+    // The layout is a convenience: a settings folder that cannot be written loses it, nothing else
+    static_cast<void>(write_text_file(m_file, JSONDocument(document).to_json()));
+}
+
+//=============================================================================================================
+
+JSONObject WindowLayout::to_json() const
+{
+    const TileWorkspace& workspace = m_shell.workspace();
+    const TileLayout& layout = workspace.layout();
+    const StepLayout* step = declaration();
+    // The tiles drawn: the shown tab of each stack, or the maximised one
+    std::set<std::string> front;
+    for (const TileStackSlot& stack : layout.arrange(Rect{0.0, 0.0, 1000.0, 1000.0}, 8.0).stacks) {
+        if (!stack.tiles.empty()) {
+            front.insert(stack.tiles[static_cast<std::size_t>(stack.active)]);
+        }
+    }
+    JSONArray tiles;
+    for (const std::string& id : workspace.tile_ids()) {
+        const WorkbenchTile* tile = workspace.tile(id);
+        if (tile == nullptr) {
+            continue;
+        }
+        const bool inStep = step == nullptr || step->tiles.empty() || std::ranges::find(step->tiles, id) != step->tiles.end();
+        tiles.append(JSONObject{{"id", id},
+                                {"title", tile->title},
+                                {"visible", layout.contains(id)},
+                                {"front", front.contains(id)},
+                                {"hidden", layout.is_hidden(id)},
+                                {"detached", is_detached(layout, id)},
+                                {"focused", layout.focused_tile() == id},
+                                {"maximised", layout.maximised() == id},
+                                {"in_step", inStep}});
+    }
+    const auto found = m_memory.find(m_step);
+    return JSONObject{{"step", m_step},
+                      {"tiles", tiles},
+                      {"side_panel", JSONObject{{"available", m_shell.has_side_panel()}, {"shown", m_shell.side_panel_shown()}, {"title", m_shell.side_panel_title()}}},
+                      {"inspector", JSONObject{{"mode", std::string(inspector_mode_name(m_shell.inspector_mode()))}, {"shown", m_shell.inspector_shown()}, {"title", m_shell.inspector_title()}}},
+                      {"changed", found != m_memory.end()},
+                      {"layout", JSONDocument::from_json(layout.to_json()).object()}};
+}
+
+//=============================================================================================================
+
+WorkbenchShell& WindowLayout::shell() noexcept
+{
+    return m_shell;
+}
+
+//=============================================================================================================
+
+const std::filesystem::path& WindowLayout::file() const noexcept
+{
+    return m_file;
+}
+
+//=============================================================================================================
+
+bool WindowLayout::has_base() const noexcept
+{
+    return m_base.has_value();
+}
+
+//=============================================================================================================
+
+const std::string& WindowLayout::step() const noexcept
+{
+    return m_step;
+}

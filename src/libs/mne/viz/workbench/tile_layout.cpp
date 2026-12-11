@@ -286,9 +286,13 @@ bool TileLayout::add_tile(const std::string& tile, const std::string& target, Do
 
 bool TileLayout::remove_tile(const std::string& tile)
 {
+    // A parked tile is forgotten
+    const bool parked = std::erase_if(m_detached, [&tile](const ParkedTile& d) { return d.tile == tile; }) +
+            std::erase_if(m_hidden, [&tile](const ParkedTile& d) { return d.tile == tile; }) >
+        0;
     std::vector<int> path;
     if (!m_root || !find(*m_root, tile, path)) {
-        return false;
+        return parked;
     }
     Node* node = node_at(path);
     const auto it = std::ranges::find(node->tiles, tile);
@@ -416,17 +420,17 @@ void TileLayout::restore()
 
 //=============================================================================================================
 
-bool TileLayout::detach(const std::string& tile)
+std::optional<TileLayout::ParkedTile> TileLayout::park(const std::string& tile)
 {
     std::vector<int> path;
     if (!m_root || !find(*m_root, tile, path)) {
-        return false;
+        return std::nullopt;
     }
-    DetachedTile record;
+    ParkedTile record;
     record.tile = tile;
     const Node* stack = node_at(path);
     if (stack->tiles.size() > 1) {
-        // A tab docks back onto its stack
+        // A tab returns onto its stack
         for (const std::string& other : stack->tiles) {
             if (other != tile) {
                 record.anchor = other;
@@ -435,7 +439,7 @@ bool TileLayout::detach(const std::string& tile)
         }
         record.side = DockSide::Center;
     } else if (!path.empty()) {
-        // A stack docks back beside its neighbour in the parent split
+        // A stack returns beside its neighbour in the parent split
         const Node* parent = node_at(std::vector<int>(path.begin(), path.end() - 1));
         const int at = path.back();
         const int neighbour = at > 0 ? at - 1 : at + 1;
@@ -447,10 +451,40 @@ bool TileLayout::detach(const std::string& tile)
         record.side = at > 0 ? after : opposite(after);
     }
     remove_tile(tile);
-    std::erase_if(m_detached, [&tile](const DetachedTile& d) {
-        return d.tile == tile;
-    });
-    m_detached.push_back(std::move(record));
+    return record;
+}
+
+//=============================================================================================================
+
+bool TileLayout::unpark(const ParkedTile& record, const std::vector<ParkedTile>& others)
+{
+    // An anchor that is parked itself stands for the tile it returns to
+    std::string anchor = record.anchor;
+    DockSide side = record.side;
+    for (std::size_t hops = 0; !anchor.empty() && !contains(anchor) && hops <= others.size(); ++hops) {
+        const auto next = std::ranges::find(others, anchor, &ParkedTile::tile);
+        if (next == others.end()) {
+            anchor.clear();
+            break;
+        }
+        anchor = next->anchor;
+        side = side == DockSide::Center ? next->side : side;
+    }
+    if (!anchor.empty() && contains(anchor)) {
+        return add_tile(record.tile, anchor, side);
+    }
+    return add_tile(record.tile, {}, m_root ? DockSide::Right : DockSide::Center);
+}
+
+//=============================================================================================================
+
+bool TileLayout::detach(const std::string& tile)
+{
+    std::optional<ParkedTile> record = park(tile);
+    if (!record) {
+        return false;
+    }
+    m_detached.push_back(std::move(*record));
     return true;
 }
 
@@ -458,16 +492,45 @@ bool TileLayout::detach(const std::string& tile)
 
 bool TileLayout::redock(const std::string& tile)
 {
-    const auto it = std::ranges::find(m_detached, tile, &DetachedTile::tile);
+    const auto it = std::ranges::find(m_detached, tile, &ParkedTile::tile);
     if (it == m_detached.end()) {
         return false;
     }
-    const DetachedTile record = std::move(*it);
+    const ParkedTile record = std::move(*it);
     m_detached.erase(it);
-    if (!record.anchor.empty() && contains(record.anchor)) {
-        return add_tile(tile, record.anchor, record.side);
+    return unpark(record, m_hidden);
+}
+
+//=============================================================================================================
+
+bool TileLayout::hide(const std::string& tile)
+{
+    std::optional<ParkedTile> record = park(tile);
+    if (!record) {
+        return false;
     }
-    return add_tile(tile, {}, m_root ? DockSide::Right : DockSide::Center);
+    m_hidden.push_back(std::move(*record));
+    return true;
+}
+
+//=============================================================================================================
+
+bool TileLayout::show(const std::string& tile)
+{
+    const auto it = std::ranges::find(m_hidden, tile, &ParkedTile::tile);
+    if (it == m_hidden.end()) {
+        return false;
+    }
+    const ParkedTile record = std::move(*it);
+    m_hidden.erase(it);
+    return unpark(record, m_hidden);
+}
+
+//=============================================================================================================
+
+bool TileLayout::is_hidden(const std::string& tile) const
+{
+    return std::ranges::find(m_hidden, tile, &ParkedTile::tile) != m_hidden.end();
 }
 
 //=============================================================================================================
@@ -600,15 +663,19 @@ std::string TileLayout::to_json() const
     } else {
         document.insert("root", JSONValue(nullptr));
     }
-    JSONArray detached;
-    for (const DetachedTile& d : m_detached) {
-        JSONObject entry;
-        entry.insert("tile", d.tile);
-        entry.insert("anchor", d.anchor);
-        entry.insert("side", std::string(side_name(d.side)));
-        detached.append(std::move(entry));
-    }
-    document.insert("detached", std::move(detached));
+    const auto parked = [](const std::vector<ParkedTile>& records) {
+        JSONArray list;
+        for (const ParkedTile& d : records) {
+            JSONObject entry;
+            entry.insert("tile", d.tile);
+            entry.insert("anchor", d.anchor);
+            entry.insert("side", std::string(side_name(d.side)));
+            list.append(std::move(entry));
+        }
+        return list;
+    };
+    document.insert("detached", parked(m_detached));
+    document.insert("hidden", parked(m_hidden));
     return JSONDocument(std::move(document)).to_json(JSONDocument::Compact);
 }
 
@@ -663,15 +730,25 @@ std::optional<TileLayout> TileLayout::from_json(std::string_view json)
     if (!layout.m_maximised.empty() && !layout.contains(layout.m_maximised)) {
         layout.m_maximised.clear();
     }
-    for (const JSONValue& entry : document["detached"].to_array()) {
-        DetachedTile d;
-        d.tile = entry["tile"].to_std_string();
-        d.anchor = entry["anchor"].to_std_string();
-        d.side = side_from(entry["side"].to_string());
-        if (d.tile.empty() || layout.contains(d.tile)) {
-            return std::nullopt;
+    for (const auto& [key, records] : {std::pair{"detached", &layout.m_detached}, std::pair{"hidden", &layout.m_hidden}}) {
+        for (const JSONValue& entry : document[key].to_array(JSONArray())) {
+            ParkedTile d;
+            d.tile = entry["tile"].to_std_string();
+            d.anchor = entry["anchor"].to_std_string();
+            d.side = side_from(entry["side"].to_string());
+            if (d.tile.empty() || layout.contains(d.tile) || std::ranges::find(seen, d.tile) != seen.end()) {
+                return std::nullopt;
+            }
+            seen.push_back(d.tile);
+            records->push_back(std::move(d));
         }
-        layout.m_detached.push_back(std::move(d));
     }
     return layout;
+}
+
+//=============================================================================================================
+
+const std::vector<TileLayout::ParkedTile>& TileLayout::hidden() const
+{
+    return m_hidden;
 }

@@ -7,8 +7,8 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    WindowEndpoint: ui.inspect, ui.screenshot, ui.invoke, ui.commands, ui.menus and ui.tiles of an application
- *           window.
+ * @brief    WindowEndpoint: ui.inspect, ui.screenshot, ui.invoke, ui.commands, ui.menus, ui.tiles.*, ui.layout.reset,
+ *           ui.inspector.mode and ui.sidebar.toggle of an application window.
  */
 
 //=============================================================================================================
@@ -26,11 +26,13 @@
 #include <mne/base/process.h>
 #include <mne/base/string_utils.h>
 #include <mne/viz/workbench/tile_workspace.h>
+#include <mne/viz/workbench/window_layout.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <cstdio>
 #include <format>
 #include <future>
@@ -53,7 +55,8 @@ using namespace mne::viz;
 namespace
 {
 
-constexpr const char* kIds[] = {"ui.inspect", "ui.screenshot", "ui.invoke", "ui.commands", "ui.menus", "ui.tiles"};
+constexpr const char* kIds[] = {"ui.inspect", "ui.screenshot", "ui.invoke", "ui.commands", "ui.menus", "ui.tiles.list",
+                                "ui.tiles.show", "ui.tiles.hide", "ui.layout.reset", "ui.inspector.mode", "ui.sidebar.toggle"};
 
 JSONObject object_schema(JSONObject properties, const std::vector<std::string>& required = {})
 {
@@ -67,6 +70,24 @@ JSONObject object_schema(JSONObject properties, const std::vector<std::string>& 
 JSONObject result_schema(std::string_view description)
 {
     return JSONObject{{"type", "object"}, {"description", std::string(description)}};
+}
+
+/** @return The schema of a command with one tile. */
+JSONObject tile_params()
+{
+    return object_schema(JSONObject{{"tile", JSONObject{{"type", "string"}, {"description", "The tile's id (ui.tiles.list)."}}}}, {"tile"});
+}
+
+/** @return Nothing if the window has the tile, else why a tile command cannot show or hide it. */
+std::optional<CommandError> tile_error(const TileWorkspace& workspace, const std::string& tile)
+{
+    if (workspace.tile(tile) == nullptr) {
+        return CommandError{"unknown_tile", std::format("the window has no tile '{}'", tile), "ui.tiles.list lists the tiles of the window"};
+    }
+    if (std::ranges::any_of(workspace.layout().detached(), [&tile](const TileLayout::ParkedTile& d) { return d.tile == tile; })) {
+        return CommandError{"detached", std::format("the tile '{}' is in a window of its own", tile), "dock it first: the Dock button of its window"};
+    }
+    return std::nullopt;
 }
 
 /** @return The menu bar as JSON. */
@@ -237,8 +258,9 @@ void WindowEndpoint::register_commands()
         .id = "ui.inspect",
         .label = "Inspect the window",
         .group = "Window",
-        .description = std::format("The {} window as JSON: theme, tiles with what their views show, dialog, toasts and what the application adds (in MNE Scan the "
-                                   "connection, workflow step, setup, side panel, inspector, alerts, recording and agent access).",
+        .description = std::format("The {} window as JSON: theme, tiles with what their views show, dialog, toasts, the layout (\"layout\": the step, every "
+                                   "tile shown or hidden, the side panel and the inspector with its mode, as ui.tiles.list) and what the application adds (in "
+                                   "MNE Scan the connection, workflow step, setup, side panel, inspector, alerts, recording and agent access).",
                                    title),
         .kind = CommandKind::Status,
         .params = object_schema(JSONObject{{"tile", JSONObject{{"type", "string"}, {"description", "Only this tile; empty for the whole window."}}}}),
@@ -248,8 +270,10 @@ void WindowEndpoint::register_commands()
         .handler = [this](const JSONObject& params) -> CommandOutcome {
             const std::string tile(params["tile"].to_string());
             return on_window([this, tile]() -> CommandOutcome {
-                const JSONObject all = m_window.inspect();
+                JSONObject all = m_window.inspect();
                 if (tile.empty()) {
+                    // Which tiles are shown and hidden, the side panel and the inspector
+                    all.insert("layout", m_window.window_layout().to_json());
                     return JSONValue(all);
                 }
                 for (const JSONValue& t : all["tiles"].to_array()) {
@@ -372,24 +396,137 @@ void WindowEndpoint::register_commands()
         },
     });
     entries.push_back(CommandEntry{
-        .id = "ui.tiles",
+        .id = "ui.tiles.list",
         .label = "Window tiles",
         .group = "Window",
-        .description = "The tiles of the window's workspace with their titles and the layout (stacks, splits, the focused and the maximised tile).",
+        .description = "Every tile of the window - shown, hidden by the step or the person, or in a window of its own - with the step, the side panel, the "
+                       "inspector and its mode, and the layout (stacks, splits, the focused and the maximised tile).",
         .kind = CommandKind::Status,
         .params = object_schema(JSONObject()),
-        .result = result_schema("{\"tiles\": [{\"id\", \"title\", \"view_kind\"}], \"layout\": {...}}"),
+        .result = result_schema("{\"step\", \"tiles\": [{\"id\", \"title\", \"visible\", \"front\", \"hidden\", \"detached\", \"focused\", \"maximised\", \"in_step\"}], "
+                                "\"side_panel\": {\"available\", \"shown\", \"title\"}, \"inspector\": {\"mode\", \"shown\", \"title\"}, \"changed\", \"layout\"}"),
         .effects = EffectObserve,
         .handler = [this](const JSONObject&) -> CommandOutcome {
-            return on_window([this]() -> CommandOutcome {
-                TileWorkspace& workspace = m_window.workspace();
-                JSONArray tiles;
-                for (const std::string& id : workspace.layout().tiles()) {
-                    if (const WorkbenchTile* tile = workspace.tile(id)) {
-                        tiles.append(JSONObject{{"id", id}, {"title", tile->title}, {"view_kind", tile->view_kind}});
-                    }
+            return on_window([this]() -> CommandOutcome { return JSONValue(m_window.window_layout().to_json()); });
+        },
+    });
+    entries.push_back(CommandEntry{
+        .id = "ui.tiles.hide",
+        .label = "Hide a view",
+        .group = "Layout",
+        .description = "Hides a tile in the current step, as its hide button does; the step keeps it hidden until it is shown again (ui.tiles.show, the layout "
+                       "popover) or the layout is reset. Undoable.",
+        .kind = CommandKind::Command,
+        .params = tile_params(),
+        .result = result_schema("{\"tile\", \"visible\": false, \"changed\", \"step\"}"),
+        .effects = EffectConfigure,
+        .examples = {JSONObject{{"tile", "raw"}}},
+        .handler = [this](const JSONObject& params) -> CommandOutcome {
+            const std::string tile = params["tile"].to_std_string();
+            return on_window([this, tile]() -> CommandOutcome {
+                WindowLayout& layout = m_window.window_layout();
+                if (const std::optional<CommandError> error = tile_error(layout.shell().workspace(), tile)) {
+                    return std::unexpected(*error);
                 }
-                return JSONValue(JSONObject{{"tiles", tiles}, {"layout", JSONDocument::from_json(workspace.layout().to_json()).object()}});
+                const bool changed = layout.hide(tile);
+                return JSONValue(JSONObject{{"tile", tile}, {"visible", false}, {"changed", changed}, {"step", layout.step()}});
+            });
+        },
+    });
+    entries.push_back(CommandEntry{
+        .id = "ui.tiles.show",
+        .label = "Show a view",
+        .group = "Layout",
+        .description = "Shows a hidden tile in the current step where it was and brings it forward; the step keeps it shown. Undoable.",
+        .kind = CommandKind::Command,
+        .params = tile_params(),
+        .result = result_schema("{\"tile\", \"visible\": true, \"changed\", \"step\"}"),
+        .effects = EffectConfigure,
+        .examples = {JSONObject{{"tile", "raw"}}},
+        .handler = [this](const JSONObject& params) -> CommandOutcome {
+            const std::string tile = params["tile"].to_std_string();
+            return on_window([this, tile]() -> CommandOutcome {
+                WindowLayout& layout = m_window.window_layout();
+                if (const std::optional<CommandError> error = tile_error(layout.shell().workspace(), tile)) {
+                    return std::unexpected(*error);
+                }
+                const bool changed = layout.show(tile);
+                if (!changed) {
+                    layout.shell().workspace().focus_tile(tile);
+                }
+                return JSONValue(JSONObject{{"tile", tile}, {"visible", true}, {"changed", changed}, {"step", layout.step()}});
+            });
+        },
+    });
+    entries.push_back(CommandEntry{
+        .id = "ui.layout.reset",
+        .label = "Reset layout",
+        .group = "Layout",
+        .menu_path = "View/Reset Layout",
+        .description = "Shows the tiles of the current step as the application first arranges them and opens its side panel: forgets what the person hid, showed, "
+                       "moved and resized in this step. Undoable.",
+        .kind = CommandKind::Instant,
+        .params = object_schema(JSONObject()),
+        .result = result_schema("{\"step\", \"layout\"}"),
+        .ui_hints = JSONObject{{"palette", true}},
+        .effects = EffectConfigure,
+        .handler = [this](const JSONObject&) -> CommandOutcome {
+            return on_window([this]() -> CommandOutcome {
+                WindowLayout& layout = m_window.window_layout();
+                layout.reset();
+                return JSONValue(JSONObject{{"step", layout.step()}, {"layout", JSONDocument::from_json(layout.shell().workspace().layout().to_json()).object()}});
+            });
+        },
+    });
+    entries.push_back(CommandEntry{
+        .id = "ui.inspector.mode",
+        .label = "Inspector mode",
+        .group = "Layout",
+        .description = "When the inspector at the right opens: \"automatic\" (when something is picked or the step shows details, the default), \"always\" or "
+                       "\"hidden\"; kept in the person's settings. Undoable.",
+        .kind = CommandKind::Command,
+        .params = object_schema(JSONObject{{"mode", JSONObject{{"type", "string"}, {"enum", JSONArray{"automatic", "always", "hidden"}}, {"description", "When the inspector opens."}}}},
+                                {"mode"}),
+        .result = result_schema("{\"mode\", \"shown\"}"),
+        .effects = EffectConfigure,
+        .examples = {JSONObject{{"mode", "always"}}},
+        .handler = [this](const JSONObject& params) -> CommandOutcome {
+            const std::optional<InspectorMode> mode = inspector_mode_from_name(params["mode"].to_string());
+            if (!mode) {
+                return std::unexpected(CommandError{"invalid_params", std::format("no inspector mode '{}'", params["mode"].to_string()), "automatic, always or hidden"});
+            }
+            return on_window([this, mode = *mode]() -> CommandOutcome {
+                WindowLayout& layout = m_window.window_layout();
+                layout.set_inspector_mode(mode);
+                return JSONValue(JSONObject{{"mode", std::string(inspector_mode_name(mode))}, {"shown", layout.shell().inspector_shown()}});
+            });
+        },
+    });
+    entries.push_back(CommandEntry{
+        .id = "ui.sidebar.toggle",
+        .label = "Toggle side panel",
+        .group = "Layout",
+        .menu_path = "View/Toggle Side Panel",
+        .description = "Collapses the side panel at the left or opens it again, as a click on its active rail entry does; with \"shown\" sets it. The step keeps "
+                       "it so. Undoable.",
+        .kind = CommandKind::Command,
+        .params = object_schema(JSONObject{{"shown", JSONObject{{"type", "boolean"}, {"description", "Whether it is shown; left out to toggle."}}}}),
+        .result = result_schema("{\"shown\", \"title\"}"),
+        .ui_hints = JSONObject{{"palette", true}},
+        .effects = EffectConfigure,
+        .examples = {JSONObject{}, JSONObject{{"shown", false}}},
+        .handler = [this](const JSONObject& params) -> CommandOutcome {
+            // Two flags, not an optional: GCC 14 takes the optional in the task for uninitialized at -O3
+            const bool toggle = !params["shown"].is_bool();
+            const bool wanted = params["shown"].to_bool(false);
+            return on_window([this, toggle, wanted]() -> CommandOutcome {
+                WindowLayout& layout = m_window.window_layout();
+                WorkbenchShell& shell = layout.shell();
+                if (!layout.set_side_panel_shown(toggle ? shell.side_collapsed() : wanted)) {
+                    return std::unexpected(CommandError{"no_side_panel", "the step shows no side panel",
+                                                        "a rail entry opens one (ui.invoke \"rail.<id>\"); ui.tiles.list reports the side panel"});
+                }
+                return JSONValue(JSONObject{{"shown", shell.side_panel_shown()}, {"title", shell.side_panel_title()}});
             });
         },
     });

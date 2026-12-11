@@ -562,6 +562,7 @@ void ScanWindow::apply_layout(const std::string& modality)
     }
     m_layoutApplied = true;
     m_layoutChangedAt = m_now;
+    enter_layout();
 }
 
 //=============================================================================================================
@@ -578,6 +579,7 @@ void ScanWindow::add_view(const std::string& kind, const std::string& target, Do
     }
     TileSpec spec{id, kind == "butterfly" || kind == "layout" ? "evoked" : kind, anchor, anchor.empty() ? DockSide::Center : side, 0, kind == "layout" ? 1 : 0};
     if (add_tile(spec)) {
+        enter_layout();
         m_workspace.focus_tile(id);
         for (const auto& [key, result] : m_results) {
             apply_result(result);
@@ -1013,6 +1015,7 @@ void ScanWindow::restore_workspace(const JSONObject& workspace)
         apply_result(result);
     }
     m_layoutApplied = true;
+    enter_layout();
 }
 
 //=============================================================================================================

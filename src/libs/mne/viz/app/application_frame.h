@@ -29,6 +29,7 @@
 #include <mne/viz/viz_global.h>
 #include <mne/viz/workbench/tile_layout.h>
 #include <mne/viz/workbench/tile_workspace.h>
+#include <mne/viz/workbench/window_layout.h>
 #include <mne/viz/workbench/workbench_shell.h>
 
 //=============================================================================================================
@@ -63,7 +64,10 @@ class WorkbenchRoot;
  * registry; results of observing commands and errors appear as toasts. A command whose only parameter without a
  * default is "file" opens the host's file dialog with the filters of its ui_hints "file_filters" ([{"name",
  * "pattern"}]) and, with "file_many": true, passes further files chosen as "files". Its WindowEndpoint adds ui.* to the registry; a
- * frame without a host (the headless runner) still answers ui.inspect and ui.screenshot.
+ * frame without a host (the headless runner) still answers ui.inspect and ui.screenshot. Its WindowLayout shows the tiles
+ * each step of the application needs and keeps what a person changes per step in "layout.json" of the application's
+ * settings (ApplicationSession::settings_dir(), user_settings_dir()/\<program\> by default); the changes are undoable
+ * (edit.undo).
  *
  * @snippet ex_viz_application/main.cpp frame_usage
  *
@@ -107,7 +111,8 @@ public:
 
     //=========================================================================================================
     /**
-     * Adds a view of the application as a tile; the first layout of the tiles is what view.reset_layout restores.
+     * Adds a view of the application as a tile; without a base layout of the application's steps
+     * (WindowLayout::set_base()) the layout of the tiles when the frame starts is what ui.layout.reset restores.
      *
      * @param[in] tile      The tile with its client; the client outlives the frame.
      * @param[in] target    A tile to dock next to; empty for the workspace.
@@ -197,12 +202,13 @@ public:
      */
     bool apply_layout(const JSONObject& layout);
 
-    /** Restores the first layout of the tiles. @since 3.0.0 */
+    /** Shows the current step's tiles as the application declared them (WindowLayout::reset()). @since 3.0.0 */
     void reset_layout();
 
     // ApplicationWindow
     [[nodiscard]] RenderSurfaceClient& root() override;
     [[nodiscard]] TileWorkspace& workspace() override;
+    [[nodiscard]] WindowLayout& window_layout() override;
     [[nodiscard]] std::string title() const override;
     void set_host(ApplicationHostHooks hooks) override;
     void start() override;
@@ -230,13 +236,13 @@ private:
     Theme m_theme;
     TileWorkspace m_workspace;
     WorkbenchShell m_shell;
+    WindowLayout m_windowLayout;
     std::unique_ptr<FontTextMetrics> m_metrics;
     std::unique_ptr<WorkbenchRoot> m_root;
     std::unique_ptr<WindowEndpoint> m_endpoint;
     CommandModel m_commands;
     ApplicationHostHooks m_host;
     RenderSurfaceSize m_hostSize;
-    std::optional<TileLayout> m_initialLayout;
     std::unique_ptr<SettingsForm> m_form;
     std::unique_ptr<FormView> m_formView;
     std::string m_formCommand;

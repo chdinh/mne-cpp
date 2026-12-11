@@ -507,7 +507,9 @@ void AnalyzeBrainScene::apply_view()
         const auto found = state.layers.find(layer);
         return found != state.layers.end() && found->second;
     };
-    const std::string surface = m_mode == Mode::Multimodal ? (state.surface == "white" ? "white" : "pial") : state.surface;
+    // The Forward step shows what the gain connects: the sources on the white matter surface and the sensors, in the head
+    const bool forward = m_mode == Mode::Cortex && m_session.step() == "forward";
+    const std::string surface = m_mode == Mode::Multimodal ? (state.surface == "white" ? "white" : "pial") : (forward ? std::string("white") : state.surface);
     m_view->setActiveSurface(surface);
     // The Alignment step shows the scalp with the digitized points, the helmet and the sensors: the cortex lies hidden
     // under the opaque scalp, and what lies in the head is placed whatever cortical surface is chosen
@@ -517,7 +519,9 @@ void AnalyzeBrainScene::apply_view()
     m_view->setHemiVisible(1, shown("cortex") && !alignment && state.hemisphere != "lh");
     // The Anatomy step shows the anatomy alone: the source space, the BEM and the cortex, not what was measured
     const bool anatomy = m_session.step() == "anatomy";
-    const bool estimate = !anatomy && !alignment && shown("estimate") && m_session.estimate() != nullptr;
+    // Labels, Morph and Movie show the estimate on the cortex with the parcellation, not the head of the Alignment
+    const bool cortex = m_mode == Mode::Cortex && (m_session.step() == "labels" || m_session.step() == "morph" || m_session.step() == "movie");
+    const bool estimate = !anatomy && !alignment && !forward && shown("estimate") && m_session.estimate() != nullptr;
     m_view->setVisualizationMode(estimate ? "Source Estimate" : (shown("annotation") ? "Annotation" : "Surface"));
     m_view->setSourceColormap(colormap_name(state.colormap));
     const std::array<double, 3> limits = m_session.effective_thresholds();
@@ -528,14 +532,14 @@ void AnalyzeBrainScene::apply_view()
         m_view->setTimePoint(m_view->closestStcIndex(static_cast<float>(state.time)));
     }
     // The inflated cortex has no place in the head: what lies in the MRI is shown with the pial and white surfaces only
-    const bool inHead = alignment || surface != "inflated";
-    m_view->setDipoleVisible(!anatomy && !alignment && inHead && shown("dipoles"));
-    m_view->setSensorVisible("MEG", !anatomy && inHead && shown("sensors"));
-    m_view->setSensorVisible("EEG", !anatomy && inHead && shown("sensors"));
+    const bool inHead = (alignment || surface != "inflated") && !cortex;
+    m_view->setDipoleVisible(!anatomy && !alignment && !forward && inHead && shown("dipoles"));
+    m_view->setSensorVisible("MEG", forward || (!anatomy && inHead && shown("sensors")));
+    m_view->setSensorVisible("EEG", forward || (!anatomy && inHead && shown("sensors")));
     // The coregistration draws the digitized points itself, coloured by their distance to the scalp
-    m_view->setSensorVisible("Digitizer", !anatomy && inHead && shown("digitizer") && !coreg.active());
-    m_view->setSensorVisible("MEG Helmet", !anatomy && inHead && shown("helmet"));
-    if (!anatomy && inHead && shown("digitizer") && !m_coregMarkers.empty()) {
+    m_view->setSensorVisible("Digitizer", !anatomy && !forward && inHead && shown("digitizer") && !coreg.active());
+    m_view->setSensorVisible("MEG Helmet", forward || (!anatomy && inHead && shown("helmet")));
+    if (!anatomy && !forward && inHead && shown("digitizer") && !m_coregMarkers.empty()) {
         m_view->setStaticMarkers(m_coregMarkers);
         m_view->setLegend(coreg_legend());
     } else {
@@ -543,9 +547,9 @@ void AnalyzeBrainScene::apply_view()
         m_view->setLegend({});
     }
     for (const std::string& name : m_bemNames) {
-        m_view->setBemVisible(name, (alignment && name == "head") || (inHead && shown("bem")));
+        m_view->setBemVisible(name, (alignment && name == "head") || (!forward && inHead && shown("bem")));
     }
-    m_view->setSourceSpaceVisible(inHead && shown("source_space"));
+    m_view->setSourceSpaceVisible(forward || (inHead && shown("source_space")));
     m_view->setMriSlicesVisible(m_mode == Mode::Multimodal && shown("mri"));
     if (m_electrodes) {
         m_electrodes->setVisible(shown("electrodes"));
@@ -553,7 +557,7 @@ void AnalyzeBrainScene::apply_view()
     m_view->setVideoOverlayEnabled(m_hasVideo && shown("video"));
     // The field of the evoked responses on the helmet, at the time shown
     const AnalyzeSession::File* evoked = m_session.latest(AnalyzeFileKind::Evoked);
-    if (!anatomy && shown("field") && evoked != nullptr && m_session.head_to_mri() && m_mode == Mode::Cortex) {
+    if (!anatomy && !cortex && shown("field") && evoked != nullptr && m_session.head_to_mri() && m_mode == Mode::Cortex) {
         if (m_fieldCondition != state.condition) {
             m_hasField = m_view->loadSensorField(evoked->content->path, state.condition);
             m_fieldCondition = state.condition;

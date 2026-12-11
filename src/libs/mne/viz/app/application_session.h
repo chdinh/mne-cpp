@@ -53,7 +53,7 @@ namespace mne::viz
  *      "theme": "light", "workspace": {"layout": {...}}, "sections": {"<name>": {...}}}
  *
  * A file of another application or another schema is refused. Opening or saving a file adds it to the recent files
- * of the application, kept in "<settings>/recent.json". The document lives on the application's thread.
+ * of the application, kept in "<settings>/recent.json"; the window keeps its layout in "<settings>/layout.json". The document lives on the application's thread.
  *
  * @snippet ex_viz_application/main.cpp application_usage
  *
@@ -81,6 +81,12 @@ public:
     [[nodiscard]] const std::string& application() const noexcept
     {
         return m_application;
+    }
+
+    /** @return The folder of the application's settings: the recent files, the window's layout. @since 3.0.0 */
+    [[nodiscard]] const std::filesystem::path& settings_dir() const noexcept
+    {
+        return m_settings;
     }
 
     /** @return The file last read or written; empty for a new document. @since 3.0.0 */

@@ -7,8 +7,8 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    TileLayout: the layout tree of a workbench (splits and tab stacks of tiles), with maximise, detach and a
- *           JSON form.
+ * @brief    TileLayout: the layout tree of a workbench (splits and tab stacks of tiles), with maximise, detach, hide and
+ *           a JSON form.
  */
 
 #ifndef VIZ_TILE_LAYOUT_H
@@ -117,15 +117,17 @@ struct TileArrangement
  * @brief The layout tree of a workbench: splits (horizontal or vertical, with weights) whose leaves are tab stacks
  * of tiles named by id.
  *
- * Tiles are added beside or onto other tiles, moved, closed, maximised and detached into windows of their own and
- * docked again where they were. Empty stacks and splits with one child collapse. The layout is stored as JSON,
- * e.g. in the application section of an MNA project:
+ * Tiles are added beside or onto other tiles, moved, closed, maximised, detached into windows of their own and
+ * docked again where they were, and hidden and shown again where they were. Empty stacks and splits with one child
+ * collapse. The layout is stored as JSON, e.g. in the application section of an MNA project ("hidden" may be left
+ * out):
  *
  * @code
  * {"version": 1, "focus": "raw", "maximised": "",
  *  "root": {"split": "horizontal", "weights": [0.62, 0.38],
  *           "children": [{"tabs": ["raw"], "active": 0}, {"tabs": ["butterfly", "topo"], "active": 1}]},
- *  "detached": [{"tile": "hpi", "anchor": "raw", "side": "bottom"}]}
+ *  "detached": [{"tile": "hpi", "anchor": "raw", "side": "bottom"}],
+ *  "hidden": [{"tile": "spectrum", "anchor": "butterfly", "side": "center"}]}
  * @endcode
  *
  * @snippet ex_viz_workbench/main.cpp tile_layout_usage
@@ -137,15 +139,15 @@ class VIZSHARED_EXPORT TileLayout
 public:
     //=========================================================================================================
     /**
-     * @brief A detached tile and where it docks again.
+     * @brief A tile out of the layout, detached into a window of its own or hidden, and where it returns.
      *
      * @since 3.0.0
      */
-    struct DetachedTile
+    struct ParkedTile
     {
         std::string tile;                /**< The tile. */
         std::string anchor;              /**< Tile it was next to, empty for none. */
-        DockSide side = DockSide::Right; /**< Side of the anchor it docks to. */
+        DockSide side = DockSide::Right; /**< Side of the anchor it returns to. */
     };
 
     //=========================================================================================================
@@ -303,10 +305,53 @@ public:
      *
      * @since 3.0.0
      */
-    const std::vector<DetachedTile>& detached() const
+    const std::vector<ParkedTile>& detached() const
     {
         return m_detached;
     }
+
+    //=========================================================================================================
+    /**
+     * Takes a tile out of the layout without a window of its own, remembering where it is shown again.
+     *
+     * @param[in] tile  The tile.
+     *
+     * @return Whether it was in the layout.
+     *
+     * @since 3.0.0
+     */
+    bool hide(const std::string& tile);
+
+    //=========================================================================================================
+    /**
+     * Shows a hidden tile where it was: beside or onto the tile it was next to, or the tile that one returns to
+     * if it is hidden too, else at the right of the layout.
+     *
+     * @param[in] tile  The tile.
+     *
+     * @return Whether it was hidden.
+     *
+     * @since 3.0.0
+     */
+    bool show(const std::string& tile);
+
+    //=========================================================================================================
+    /**
+     * @return The hidden tiles, the last hidden last.
+     *
+     * @since 3.0.0
+     */
+    const std::vector<ParkedTile>& hidden() const;
+
+    //=========================================================================================================
+    /**
+     * @param[in] tile  A tile id.
+     *
+     * @return Whether the tile is hidden.
+     *
+     * @since 3.0.0
+     */
+    bool is_hidden(const std::string& tile) const;
 
     //=========================================================================================================
     /**
@@ -377,6 +422,8 @@ private:
     };
 
     static bool find(const Node& node, const std::string& tile, std::vector<int>& path);
+    std::optional<ParkedTile> park(const std::string& tile);
+    bool unpark(const ParkedTile& record, const std::vector<ParkedTile>& others);
     Node* node_at(const std::vector<int>& path);
     const Node* node_at(const std::vector<int>& path) const;
     static void collect(const Node& node, std::vector<std::string>& tiles);
@@ -387,7 +434,8 @@ private:
     std::optional<Node> m_root;
     std::string m_focus;
     std::string m_maximised;
-    std::vector<DetachedTile> m_detached;
+    std::vector<ParkedTile> m_detached;
+    std::vector<ParkedTile> m_hidden;
 };
 
 } // namespace mne::viz

@@ -28,6 +28,7 @@
 
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
+#include <mne/viz/workbench/tile_workspace.h>
 #include <mne/viz/workbench/workbench_shell.h>
 
 //=============================================================================================================
@@ -40,6 +41,7 @@
 #include <format>
 #include <future>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -81,7 +83,16 @@ JSONObject result_schema(std::string_view description)
 
 JSONObject tile_schema()
 {
-    return object_schema(JSONObject{{"tile", JSONObject{{"type", "string"}, {"description", "The tile's id (ui.tiles)."}}}}, {"tile"});
+    return object_schema(JSONObject{{"tile", JSONObject{{"type", "string"}, {"description", "The tile's id (ui.tiles.list)."}}}}, {"tile"});
+}
+
+/** @return Why a command cannot reach a hidden tile; nothing for a tile that is not hidden. */
+std::optional<CommandError> hidden_tile(const TileWorkspace& workspace, const std::string& tile)
+{
+    if (workspace.tile(tile) != nullptr && workspace.is_hidden(tile)) {
+        return CommandError{"hidden", std::format("the tile '{}' is hidden in this step", tile), "ui.tiles.show shows it"};
+    }
+    return std::nullopt;
 }
 
 CommandError no_window()
@@ -953,7 +964,7 @@ void Application::register_common_commands()
         .label = "Toggle theme",
         .group = "View",
         .menu_path = "View/Toggle Theme",
-        .description = "Switches between Clinic Light and Recording Dark, or sets one.",
+        .description = "Switches between Light and Dark, or sets one.",
         .kind = CommandKind::Command,
         .params = object_schema(JSONObject{{"theme", JSONObject{{"type", "string"}, {"enum", JSONArray{"toggle", "light", "dark"}}, {"default", "toggle"}}}}),
         .result = result_schema("{\"theme\"}"),
@@ -1003,8 +1014,11 @@ void Application::register_common_commands()
                 return std::unexpected(no_window());
             }
             const std::string tile = params["tile"].to_std_string();
+            if (const std::optional<CommandError> hidden = hidden_tile(m_frame->workspace(), tile)) {
+                return std::unexpected(*hidden);
+            }
             if (!m_frame->workspace().focus_tile(tile)) {
-                return std::unexpected(CommandError{"unknown_tile", std::format("the window has no tile '{}'", tile), "ui.tiles lists the tiles"});
+                return std::unexpected(CommandError{"unknown_tile", std::format("the window has no tile '{}'", tile), "ui.tiles.list lists the tiles"});
             }
             return JSONValue(JSONObject{{"tile", tile}});
         },
@@ -1023,8 +1037,11 @@ void Application::register_common_commands()
                 return std::unexpected(no_window());
             }
             const std::string tile = params["tile"].to_std_string();
+            if (const std::optional<CommandError> hidden = hidden_tile(m_frame->workspace(), tile)) {
+                return std::unexpected(*hidden);
+            }
             if (!m_frame->workspace().toggle_maximised(tile)) {
-                return std::unexpected(CommandError{"unknown_tile", std::format("the window has no tile '{}'", tile), "ui.tiles lists the tiles"});
+                return std::unexpected(CommandError{"unknown_tile", std::format("the window has no tile '{}'", tile), "ui.tiles.list lists the tiles"});
             }
             return JSONValue(JSONObject{{"tile", tile}});
         },
@@ -1033,9 +1050,9 @@ void Application::register_common_commands()
         .id = "view.layout",
         .label = "Apply a layout",
         .group = "View",
-        .description = "Arranges the tiles by a layout of the same tiles, as ui.tiles reports it.",
+        .description = "Arranges the tiles by a layout of the same tiles, as ui.tiles.list reports it.",
         .kind = CommandKind::Command,
-        .params = object_schema(JSONObject{{"layout", JSONObject{{"type", "object"}, {"description", "The layout (ui.tiles)."}}}}, {"layout"}),
+        .params = object_schema(JSONObject{{"layout", JSONObject{{"type", "object"}, {"description", "The layout (ui.tiles.list)."}}}}, {"layout"}),
         .result = result_schema("{\"layout\"}"),
         .effects = EffectConfigure,
         .handler = [this](const JSONObject& params) -> CommandOutcome {
@@ -1043,27 +1060,9 @@ void Application::register_common_commands()
                 return std::unexpected(no_window());
             }
             if (!m_frame->apply_layout(params["layout"].to_object(JSONObject()))) {
-                return std::unexpected(CommandError{"invalid_params", "the layout does not fit the window's tiles", "ui.tiles reports the layout of the current tiles"});
+                return std::unexpected(CommandError{"invalid_params", "the layout does not fit the window's tiles", "ui.tiles.list reports the layout of the current tiles"});
             }
             m_session.set_dirty();
-            return JSONValue(JSONObject{{"layout", m_frame->layout_json()}});
-        },
-    });
-    entries.push_back(CommandEntry{
-        .id = "view.reset_layout",
-        .label = "Reset layout",
-        .group = "View",
-        .menu_path = "View/Reset Layout",
-        .description = "Arranges the tiles as the application first did.",
-        .kind = CommandKind::Instant,
-        .params = object_schema(),
-        .result = result_schema("{\"layout\"}"),
-        .effects = EffectConfigure,
-        .handler = [this](const JSONObject&) -> CommandOutcome {
-            if (m_frame == nullptr) {
-                return std::unexpected(no_window());
-            }
-            m_frame->reset_layout();
             return JSONValue(JSONObject{{"layout", m_frame->layout_json()}});
         },
     });

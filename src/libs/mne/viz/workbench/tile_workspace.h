@@ -8,7 +8,7 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    TileWorkspace: a render-surface client that shows child clients as tiles in a TileLayout, with tile
- *           chrome, quick-control groups, dragging, maximise and detach.
+ *           chrome, quick-control groups, dragging, maximise, hide and detach.
  */
 
 #ifndef VIZ_TILE_WORKSPACE_H
@@ -129,9 +129,10 @@ struct WorkbenchTile
  * @brief Shows child render-surface clients as tiles of a TileLayout: splits with draggable dividers, tab stacks
  * whose tabs are reordered and docked by dragging, maximise and restore, close, and detach into a window of the host.
  *
- * Every tile has a header (icon, title, stream badge, status chip, view-kind switcher, maximise and overflow menu)
- * and optional quick-control groups floating over its content. A narrow header keeps the icon and gives up the rest
- * in order of importance: the maximise button (the overflow menu maximises too), the title (to its first part, its
+ * Every tile has a header (icon, title, stream badge, status chip, view-kind switcher, hide, maximise and overflow
+ * menu) and optional quick-control groups floating over its content. A hidden tile stays in the workspace and returns
+ * where it was (show_tile()). A narrow header keeps the icon and gives up the rest in order of importance: the hide
+ * button, the maximise button (the overflow menu hides and maximises too), the title (to its first part, its
  * short title, a few letters, then the tooltip), the badge (to its short form; a tile with a short badge keeps it
  * before its title) and last the view-kind switcher, whose kinds the overflow menu then lists. A tab stack whose tabs do not fit shows its active tile with a switcher that
  * lists the others. The workspace composes the frames of its children
@@ -160,7 +161,9 @@ public:
         std::function<void(const std::string& tile)> detach_requested;                                                                /**< Show detached_view(tile) in a window of its own. */
         std::function<void(const std::string& tile)> redock_requested;                                                                /**< Close the tile's window; the tile is docked again. */
         std::function<void(const std::string& tile, const std::string& item)> menu_item;                                              /**< A custom overflow entry was chosen. */
-        std::function<void()> layout_changed;                                                                                         /**< Tiles were moved, resized, maximised or closed. */
+        std::function<void()> layout_changed;                                                                                         /**< Tiles were moved, resized, maximised, hidden or closed. */
+        std::function<void(const std::string& tile)> hide_requested;                                                                  /**< The hide button or menu entry of a tile was used; without it the tile hides at once. @since 3.0.0 */
+        std::function<void()> arranged;                                                                                               /**< The person changed the layout with the workspace's controls (after layout_changed). @since 3.0.0 */
     };
 
     //=========================================================================================================
@@ -338,6 +341,48 @@ public:
 
     //=========================================================================================================
     /**
+     * Hides a tile: it leaves the layout and keeps its place to return to.
+     *
+     * @param[in] id    The tile.
+     *
+     * @return Whether it was in the layout.
+     *
+     * @since 3.0.0
+     */
+    bool hide_tile(const std::string& id);
+
+    //=========================================================================================================
+    /**
+     * Shows a hidden tile where it was.
+     *
+     * @param[in] id    The tile.
+     *
+     * @return Whether it was hidden.
+     *
+     * @since 3.0.0
+     */
+    bool show_tile(const std::string& id);
+
+    //=========================================================================================================
+    /**
+     * @param[in] id    A tile.
+     *
+     * @return Whether it is hidden.
+     *
+     * @since 3.0.0
+     */
+    bool is_hidden(const std::string& id) const;
+
+    //=========================================================================================================
+    /**
+     * @return Every tile of the workspace - in the layout, hidden or detached - in the order they were added.
+     *
+     * @since 3.0.0
+     */
+    const std::vector<std::string>& tile_ids() const;
+
+    //=========================================================================================================
+    /**
      * Takes a tile out of the layout and asks the host to show it in a window of its own.
      *
      * @param[in] id    The tile.
@@ -493,6 +538,7 @@ private:
     DisplayList draw_drag_overlay(const Rect& layer) const;
     ControlState control_state(const std::string& id, bool enabled = true) const;
     void activate_region(const std::string& id);
+    void request_hide(const std::string& tile);
     void open_tile_menu(const std::string& tile, const Rect& anchor);
     void open_stack_menu(const std::string& tile, const Rect& anchor);
     void choose_menu_item(const std::string& chosen);
@@ -500,11 +546,14 @@ private:
     void changed_layout();
     std::string child_at(Point p) const;
     void forward_pointer(const std::string& tile, const PointerEvent& event);
+    bool handle_pointer_event(const PointerEvent& event);
+    bool handle_key_event(const KeyEvent& event);
 
     Theme m_theme;
     Callbacks m_callbacks;
     TileLayout m_layout;
     std::map<std::string, TileState> m_tiles;
+    std::vector<std::string> m_order;
     ApproximateTextMetrics m_approximateMetrics;
     const TextMetrics* m_metrics = &m_approximateMetrics;
     SurfaceCompositor m_compositor;
@@ -523,6 +572,7 @@ private:
     double m_height = 0.0;
     std::uint64_t m_revision = 1;
     bool m_laidOut = false;
+    bool m_byUser = false;
 };
 
 //=============================================================================================================

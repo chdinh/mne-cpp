@@ -142,6 +142,7 @@ ApplicationFrame::ApplicationFrame(Application& application, Options options)
 , m_theme(m_options.dark ? Theme::dark(application.description().accent) : Theme::light(application.description().accent))
 , m_workspace(m_theme)
 , m_shell(m_workspace, m_theme)
+, m_windowLayout(m_shell, application.session().settings_dir() / "layout.json")
 , m_metrics(std::make_unique<FontTextMetrics>(FontLibrary::shared()))
 , m_commandsChanged(std::make_shared<std::atomic<bool>>(true))
 {
@@ -177,8 +178,12 @@ ApplicationFrame::ApplicationFrame(Application& application, Options options)
     m_workspace.set_empty_text("No views open", "Every command of " + description.title + " is in the palette (Ctrl+K).");
 
     m_commands.set_palette_filter([](const RegistryCommand& command) {
-        // The ui.* entries are the window's control endpoint, for scripts and agents
-        return command.kind != "status" && command.kind != "parameter" && !command.id.starts_with("ui.");
+        // The ui.* entries are the window's control endpoint, for scripts and agents; the layout's are for people too
+        return command.kind != "status" && command.kind != "parameter" && (!command.id.starts_with("ui.") || command.ui_hints["palette"].to_bool(false));
+    });
+    // Hiding, showing and resetting tiles, the side panel and the inspector mode are undoable
+    m_windowLayout.set_undo_hook([this](const std::string& label, std::function<void()> undo, std::function<void()> redo) {
+        m_application.history().push(UndoableChange{"ui.layout", label, std::move(undo), std::move(redo)});
     });
     m_application.attach_frame(this);
     m_endpoint = std::make_unique<WindowEndpoint>(*this, m_application.registry(), description.program);
@@ -193,6 +198,7 @@ ApplicationFrame::ApplicationFrame(Application& application, Options options)
 
 ApplicationFrame::~ApplicationFrame()
 {
+    m_windowLayout.set_undo_hook({});
     m_application.history().set_listener({});
     m_application.registry().unsubscribe(m_registryListener);
     m_endpoint.reset();
@@ -326,9 +332,7 @@ bool ApplicationFrame::apply_layout(const JSONObject& layout)
 
 void ApplicationFrame::reset_layout()
 {
-    if (m_initialLayout) {
-        m_workspace.set_layout(*m_initialLayout);
-    }
+    m_windowLayout.reset();
 }
 
 //=============================================================================================================
@@ -343,6 +347,13 @@ RenderSurfaceClient& ApplicationFrame::root()
 TileWorkspace& ApplicationFrame::workspace()
 {
     return m_workspace;
+}
+
+//=============================================================================================================
+
+WindowLayout& ApplicationFrame::window_layout()
+{
+    return m_windowLayout;
 }
 
 //=============================================================================================================
@@ -367,7 +378,9 @@ void ApplicationFrame::start()
         return;
     }
     m_started = true;
-    m_initialLayout = m_workspace.layout();
+    if (!m_windowLayout.has_base()) {
+        m_windowLayout.set_base(m_workspace.layout());
+    }
     if (m_options.control) {
         if (auto opened = m_application.open_control(m_options.agents_may_act); !opened) {
             notify("No control channel", opened.error().message, StatusSeverity::Warning);
@@ -423,8 +436,13 @@ void ApplicationFrame::on_command(const std::string& command)
         }
         return;
     }
-    if (command == "side.close") {
+    if (command == "side.close" && m_form) {
+        // The form of a command goes; the next panel opens as usual
         close_form();
+        m_shell.set_side_collapsed(false);
+        return;
+    }
+    if (m_windowLayout.handle_command(command) || command == "side.close" || command == "inspector.close") {
         return;
     }
     if (m_commandsChanged->load()) {

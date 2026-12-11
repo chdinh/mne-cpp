@@ -146,6 +146,7 @@ set(SOURCES
   workbench/tile_workspace.cpp
   workbench/command_palette.cpp
   workbench/workbench_shell.cpp
+  workbench/window_layout.cpp
   workbench/workbench_host.cpp
 )
 
@@ -298,6 +299,7 @@ set(HEADERS
   workbench/tile_workspace.h
   workbench/command_palette.h
   workbench/workbench_shell.h
+  workbench/window_layout.h
   workbench/workbench_host.h
   viz.h
   viz_global.h

@@ -8,8 +8,9 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    WindowEndpoint: the control endpoint of an application window (T15.6, D50): ui.inspect, ui.screenshot,
- *           ui.invoke, ui.commands, ui.menus and ui.tiles on the ControlServer of mne_engine, with an instance file,
- *           so scripts, tests and the MCP gateway reach the user interface of every application.
+ *           ui.invoke, ui.commands, ui.menus, the tiles and side panels (ui.tiles.*, ui.layout.reset, ui.inspector.mode,
+ *           ui.sidebar.toggle) on the ControlServer of mne_engine, with an instance file, so scripts, tests and the MCP
+ *           gateway reach the user interface of every application.
  */
 
 #ifndef VIZ_WINDOW_ENDPOINT_H
@@ -65,7 +66,11 @@ class ApplicationWindow;
  * | ui.invoke | Runs a command of the window, the palette or a menu, as the user would |
  * | ui.commands | The commands ui.invoke runs: the palette's entries |
  * | ui.menus | The menu bar |
- * | ui.tiles | The tiles of the workspace and their layout |
+ * | ui.tiles.list | Every tile shown or hidden, the step, the side panel, the inspector mode and the layout |
+ * | ui.tiles.show, ui.tiles.hide | Shows or hides a tile in the current step (WindowLayout, undoable) |
+ * | ui.layout.reset | The current step's layout as the application declared it (View menu, palette) |
+ * | ui.inspector.mode | When the inspector opens: automatic, always or hidden |
+ * | ui.sidebar.toggle | Collapses or opens the side panel (View menu, palette) |
  *
  * The endpoint either owns its registry (MNE Scan's window, whose application commands live in the acquisition
  * service) or adds the ui.* entries to the registry of an Application, which serves them with its own commands.

@@ -138,6 +138,7 @@ private:
     void run(const std::string& id, const JSONObject& params = {});
     void write();
     void show_tiles(bool shown);
+    [[nodiscard]] std::string layout_step() const;
     void build_forms();
     void read_forms();
     void update_identity();

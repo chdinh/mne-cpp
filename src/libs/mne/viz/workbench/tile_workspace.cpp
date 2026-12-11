@@ -229,6 +229,7 @@ bool TileWorkspace::add_tile(WorkbenchTile tile, const std::string& target, Dock
     }
     TileState& s = m_tiles[id];
     s.tile = std::move(tile);
+    m_order.push_back(id);
     attach_child(s);
     changed_layout();
     return true;
@@ -248,6 +249,7 @@ bool TileWorkspace::remove_tile(const std::string& id)
     m_compositor.forget_layer("corner:" + id);
     m_layout.remove_tile(id);
     m_tiles.erase(id);
+    std::erase(m_order, id);
     changed_layout();
     return true;
 }
@@ -289,6 +291,11 @@ bool TileWorkspace::set_layout(TileLayout layout)
             return false;
         }
     }
+    for (const TileLayout::ParkedTile& hidden : layout.hidden()) {
+        if (!m_tiles.contains(hidden.tile)) {
+            return false;
+        }
+    }
     m_layout = std::move(layout);
     changed_layout();
     return true;
@@ -301,6 +308,9 @@ void TileWorkspace::changed_layout()
     invalidate();
     if (m_callbacks.layout_changed) {
         m_callbacks.layout_changed();
+    }
+    if (m_byUser && m_callbacks.arranged) {
+        m_callbacks.arranged();
     }
 }
 
@@ -343,6 +353,41 @@ bool TileWorkspace::toggle_maximised(const std::string& id)
     }
     changed_layout();
     return true;
+}
+
+//=============================================================================================================
+
+bool TileWorkspace::hide_tile(const std::string& id)
+{
+    TileState* s = state(id);
+    if (!s || !m_layout.hide(id)) {
+        return false;
+    }
+    m_compositor.forget_layer("qc:" + id);
+    m_compositor.forget_layer("corner:" + id);
+    if (m_pointerChild == id) {
+        m_pointerChild.clear();
+    }
+    changed_layout();
+    return true;
+}
+
+//=============================================================================================================
+
+bool TileWorkspace::show_tile(const std::string& id)
+{
+    if (!state(id) || !m_layout.show(id)) {
+        return false;
+    }
+    changed_layout();
+    return true;
+}
+
+//=============================================================================================================
+
+bool TileWorkspace::is_hidden(const std::string& id) const
+{
+    return m_layout.is_hidden(id);
 }
 
 //=============================================================================================================
@@ -511,9 +556,13 @@ void TileWorkspace::draw_base(Canvas& canvas)
         canvas.set_pen(Pen::none());
         canvas.set_brush(Brush::solid(t.accent_subtle));
         canvas.draw_ellipse({card.center().x, card.y + 44.0}, icon / 2.0 + 8.0, icon / 2.0 + 8.0);
-        painter.icon(Icon::Grid, Rect{card.center().x - 12.0, card.y + 32.0, 24.0, 24.0}, t.accent_foreground);
-        painter.text(Rect{card.x, card.y + 78.0, card.width, 24.0}, m_emptyTitle, t.font(t.title_font_size, true), t.text, Align::Center);
-        painter.text(Rect{card.x + 24.0, card.y + 104.0, card.width - 48.0, 20.0}, m_emptyHint, t.font(t.font_size), t.muted_text, Align::Center);
+        // Views that are only hidden come back from the layout button of the top bar
+        const bool hidden = !m_layout.hidden().empty();
+        painter.icon(hidden ? Icon::EyeOff : Icon::Grid, Rect{card.center().x - 12.0, card.y + 32.0, 24.0, 24.0}, t.accent_foreground);
+        painter.text(Rect{card.x, card.y + 78.0, card.width, 24.0}, hidden ? std::string("Every view is hidden") : m_emptyTitle, t.font(t.title_font_size, true), t.text,
+                     Align::Center);
+        painter.text(Rect{card.x + 24.0, card.y + 104.0, card.width - 48.0, 20.0}, hidden ? std::string("Show them with the layout button next to the search.") : m_emptyHint,
+                     t.font(t.font_size), t.muted_text, Align::Center);
         return;
     }
 
@@ -573,7 +622,7 @@ void TileWorkspace::draw_header(const ChromePainter& painter, const TileStackSlo
     canvas.set_pen(Pen{t.separator, 1.0});
     canvas.draw_line({r.x + 1.0, header.bottom() - 0.5}, {r.right() - 1.0, header.bottom() - 0.5});
 
-    // The overflow menu is always there; maximise and the view kinds only with room
+    // The overflow menu is always there; hide, maximise and the view kinds only with room
     const double by = header.center().y - kHeaderButton / 2.0;
     const Rect menu{header.right() - 6.0 - kHeaderButton, by, kHeaderButton, kHeaderButton};
     painter.icon_button(menu, Icon::More, control_state("tile:" + activeId + ":menu"));
@@ -588,8 +637,10 @@ void TileWorkspace::draw_header(const ChromePainter& painter, const TileStackSlo
     }
     const double kindsWidth = std::ceil(kindCell * static_cast<double>(tile.view_kinds.size()) + 4.0);
     const bool kindsFit = tile.view_kinds.size() > 1 && kindsWidth < r.width * 0.45;
-    const auto furniture_right = [&](bool withMaximise, bool withKinds) {
-        return (withMaximise ? menu.x - 2.0 - kHeaderButton - 8.0 : menu.x - 6.0) - (withKinds ? kindsWidth + 10.0 : 0.0);
+    // Buttons: 2 for hide and maximise, 1 for maximise alone, 0 for none
+    const auto furniture_right = [&](int buttons, bool withKinds) {
+        const double room = buttons > 0 ? menu.x - 2.0 - buttons * kHeaderButton - (buttons - 1) * 2.0 - 8.0 : menu.x - 6.0;
+        return room - (withKinds ? kindsWidth + 10.0 : 0.0);
     };
 
     const double left = header.x + 12.0;
@@ -604,9 +655,9 @@ void TileWorkspace::draw_header(const ChromePainter& painter, const TileStackSlo
     const std::string& shortestBadge = tile.short_badge.empty() ? tile.badge : tile.short_badge;
     const double tabsRoom = tabsWidth + 6.0 + (shortestBadge.empty() ? 0.0 : painter.text_width(badgeFont, shortestBadge) + 14.0 + 8.0) +
         (tile.status_text.empty() ? 0.0 : painter.chip_width(tile.status_text) + 1.0);
-    const bool tabs = stack.tiles.size() > 1 && left + tabsRoom <= furniture_right(true, kindsFit);
+    const bool tabs = stack.tiles.size() > 1 && left + tabsRoom <= furniture_right(2, kindsFit);
 
-    // The header that keeps the most, by the cost of what it gives up: the maximise button first, then the title
+    // The header that keeps the most, by the cost of what it gives up: the hide button first, the maximise button, then the title
     // (to its first part, its short title, a few letters, nothing), the badge (to its short form, then nothing) and
     // the view kinds
     struct Level
@@ -645,14 +696,16 @@ void TileWorkspace::draw_header(const ChromePainter& painter, const TileStackSlo
     }
     struct Furniture
     {
-        bool maximise = true;
+        int buttons = 2;
         bool kinds = false;
         double cost = 0.0;
     };
-    std::vector<Furniture> furnitures{{true, kindsFit, 0.0}};
-    furnitures.push_back({maximised, kindsFit, 0.5});
+    // A maximised tile keeps its restore button
+    const int least = maximised ? 1 : 0;
+    std::vector<Furniture> furnitures{{2, kindsFit, 0.0}, {1, kindsFit, 0.25}};
+    furnitures.push_back({least, kindsFit, 0.5});
     if (kindsFit) {
-        furnitures.push_back({maximised, false, 7.0});
+        furnitures.push_back({least, false, 7.0});
     }
     // A stack whose tabs do not fit shows its active tile with a switcher of the others
     const std::string stackText = tabs || stack.tiles.size() < 2 ? std::string() : std::format("{}/{}", stack.active + 1, stack.tiles.size());
@@ -663,12 +716,12 @@ void TileWorkspace::draw_header(const ChromePainter& painter, const TileStackSlo
         return text.empty() ? 0.0 : painter.text_width(font, text) + 1.0;
     };
     double best = std::numeric_limits<double>::infinity();
-    Furniture chosenFurniture{true, kindsFit, 0.0};
+    Furniture chosenFurniture{2, kindsFit, 0.0};
     std::string shown;
     std::string badge;
     std::string chip;
     for (const Furniture& f : furnitures) {
-        const double room = furniture_right(f.maximise, f.kinds) - left - (tabs ? 0.0 : iconRoom);
+        const double room = furniture_right(f.buttons, f.kinds) - left - (tabs ? 0.0 : iconRoom);
         for (const Level& title : titles) {
             for (const Level& b : badges) {
                 for (const Level& c : chips) {
@@ -704,19 +757,25 @@ void TileWorkspace::draw_header(const ChromePainter& painter, const TileStackSlo
     }
     if (!std::isfinite(best)) {
         // Not even the icon has room beside the overflow menu
-        chosenFurniture = Furniture{maximised, false, 0.0};
+        chosenFurniture = Furniture{least, false, 0.0};
         shown.clear();
         badge.clear();
         chip.clear();
     }
 
-    // Right side: maximise, view kinds
+    // Right side: hide, maximise, view kinds
     double right = menu.x - 2.0;
-    if (chosenFurniture.maximise) {
+    if (chosenFurniture.buttons > 0) {
         const Rect maximise{right - kHeaderButton, by, kHeaderButton, kHeaderButton};
         painter.icon_button(maximise, maximised ? Icon::Restore : Icon::Maximize, control_state("tile:" + activeId + ":maximise"));
         m_regions.add(HitRegion{maximise, "tile:" + activeId + ":maximise", maximised ? "Restore" : "Maximise", true});
         right = maximise.x - 8.0;
+        if (chosenFurniture.buttons > 1) {
+            const Rect hide{maximise.x - 2.0 - kHeaderButton, by, kHeaderButton, kHeaderButton};
+            painter.icon_button(hide, Icon::EyeOff, control_state("tile:" + activeId + ":hide"));
+            m_regions.add(HitRegion{hide, "tile:" + activeId + ":hide", "Hide", true});
+            right = hide.x - 8.0;
+        }
     } else {
         right = menu.x - 6.0;
     }
@@ -1107,7 +1166,10 @@ void TileWorkspace::forward_pointer(const std::string& id, const PointerEvent& e
 {
     TileState* s = state(id);
     if (s && s->tile.client) {
+        // What the view does with the event is no arrangement by the person
+        const bool byUser = std::exchange(m_byUser, false);
         s->tile.client->handle_pointer(translated(event, s->content));
+        m_byUser = byUser;
     }
 }
 
@@ -1177,6 +1239,8 @@ void TileWorkspace::activate_region(const std::string& id)
         const std::string& tile = parts[1];
         if (parts[2] == "maximise") {
             toggle_maximised(tile);
+        } else if (parts[2] == "hide") {
+            request_hide(tile);
         } else if (parts[2] == "menu") {
             if (const HitRegion* r = m_regions.find(id)) {
                 open_tile_menu(tile, r->rect);
@@ -1231,6 +1295,17 @@ void TileWorkspace::activate_region(const std::string& id)
 
 //=============================================================================================================
 
+void TileWorkspace::request_hide(const std::string& id)
+{
+    if (m_callbacks.hide_requested) {
+        m_callbacks.hide_requested(id);
+    } else {
+        hide_tile(id);
+    }
+}
+
+//=============================================================================================================
+
 void TileWorkspace::open_tile_menu(const std::string& id, const Rect& anchor)
 {
     const TileState* s = state(id);
@@ -1254,6 +1329,7 @@ void TileWorkspace::open_tile_menu(const std::string& id, const Rect& anchor)
         items.push_back(menu_separator());
     }
     const bool maximised = m_layout.maximised() == id;
+    items.push_back(menu_item("@hide", "Hide", Icon::EyeOff));
     items.push_back(menu_item("@maximise", maximised ? "Restore" : "Maximise", maximised ? Icon::Restore : Icon::Maximize));
     items.push_back(menu_item("@detach", "Open in new window", Icon::Detach));
     items.push_back(menu_item("@split_right", "Move to the right", Icon::SplitHorizontal));
@@ -1298,6 +1374,8 @@ void TileWorkspace::choose_menu_item(const std::string& chosen)
     const std::string tile = m_menuTile;
     if (chosen == "@maximise") {
         toggle_maximised(tile);
+    } else if (chosen == "@hide") {
+        request_hide(tile);
     } else if (chosen == "@detach") {
         detach(tile);
     } else if (chosen == "@close") {
@@ -1322,6 +1400,17 @@ void TileWorkspace::choose_menu_item(const std::string& chosen)
 //=============================================================================================================
 
 bool TileWorkspace::handle_pointer(const PointerEvent& event)
+{
+    // Layout changes while the workspace handles the person's input are arrangements by the person
+    const bool byUser = std::exchange(m_byUser, true);
+    const bool handled = handle_pointer_event(event);
+    m_byUser = byUser;
+    return handled;
+}
+
+//=============================================================================================================
+
+bool TileWorkspace::handle_pointer_event(const PointerEvent& event)
 {
     layout_children();
     const Point p{event.x, event.y};
@@ -1488,6 +1577,16 @@ bool TileWorkspace::handle_text_editing(const TextEditingEvent& event)
 
 bool TileWorkspace::handle_key(const KeyEvent& event)
 {
+    const bool byUser = std::exchange(m_byUser, true);
+    const bool handled = handle_key_event(event);
+    m_byUser = byUser;
+    return handled;
+}
+
+//=============================================================================================================
+
+bool TileWorkspace::handle_key_event(const KeyEvent& event)
+{
     layout_children();
     if (m_menu.is_open()) {
         const std::string chosen = m_menu.handle_key(event);
@@ -1521,8 +1620,13 @@ bool TileWorkspace::handle_key(const KeyEvent& event)
         return true;
     }
     TileState* s = state(m_layout.focused_tile());
-    if (m_focusRegion.empty() && s && s->tile.client && !s->detached && s->tile.client->handle_key(event)) {
-        return true;
+    if (m_focusRegion.empty() && s && s->tile.client && !s->detached) {
+        const bool byUser = std::exchange(m_byUser, false);
+        const bool used = s->tile.client->handle_key(event);
+        m_byUser = byUser;
+        if (used) {
+            return true;
+        }
     }
     if (event.key == Key::Tab) {
         m_focusRegion = m_regions.next_focus(m_focusRegion, has_flag(event.modifiers, Modifier::Shift));
@@ -1816,4 +1920,11 @@ GPUFrame DetachedTileView::frame(const GPUFrameTarget& target)
 const GPUResources& DetachedTileView::resources() const
 {
     return m_compositor.resources();
+}
+
+//=============================================================================================================
+
+const std::vector<std::string>& TileWorkspace::tile_ids() const
+{
+    return m_order;
 }

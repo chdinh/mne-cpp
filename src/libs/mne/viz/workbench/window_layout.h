@@ -1,0 +1,265 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     window_layout.h
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    WindowLayout: the tiles each workflow step shows, the changes a person made to them per step, the side
+ *           panel and the inspector mode of a WorkbenchShell, kept in the person's settings (D57).
+ */
+
+#ifndef VIZ_WINDOW_LAYOUT_H
+#define VIZ_WINDOW_LAYOUT_H
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "tile_layout.h"
+#include "workbench_shell.h"
+#include <mne/base/json.h>
+#include <mne/viz/viz_global.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+//=============================================================================================================
+// DEFINE NAMESPACE mne::viz
+//=============================================================================================================
+
+namespace mne::viz
+{
+
+//=============================================================================================================
+/**
+ * @brief What a workflow step shows: the tiles it needs, the one brought forward and a maximised one.
+ *
+ * @snippet ex_viz_application/main.cpp window_layout_usage
+ *
+ * @since 3.0.0
+ */
+struct StepLayout
+{
+    std::string step;               /**< The step, e.g. "labels"; as the stepper reports it ("step.<id>"). */
+    std::vector<std::string> tiles; /**< The tiles it shows; the others are hidden. Empty for every tile. */
+    std::string active;             /**< The tile brought forward and given the focus; empty to keep the base layout's. */
+    std::string maximised;          /**< A tile shown alone; empty for none. */
+};
+
+//=============================================================================================================
+/**
+ * @brief The window management of a WorkbenchShell (D57): every workflow step shows only the tiles it needs, and
+ * what a person changes - tiles hidden, shown, moved or resized, the side panel collapsed - is remembered per step
+ * and kept with the inspector mode in a JSON file of the person's settings, e.g.
+ * user_settings_dir()/mne_analyze/layout.json:
+ *
+ * @code
+ * {"schema": "mne-cpp.window-layout/1", "inspector": "automatic",
+ *  "steps": {"labels": {"layout": {"version": 1, "root": ..., "hidden": [...]}, "side_panel": false}}}
+ * @endcode
+ *
+ * The application gives the base layout of every tile (set_base()), declares its steps (set_steps()) and enters
+ * a step whenever it changes (enter()); a step without a declaration shows every tile. reset() forgets the person's
+ * changes of the current step. The shell's layout popover and the hide buttons of the tiles end here through
+ * handle_command() and the workspace's callbacks; hide(), show(), reset(), set_inspector_mode() and
+ * set_side_panel_shown() are what the ui.tiles.*, ui.layout.reset, ui.inspector.mode and ui.sidebar.toggle commands
+ * run. Each of them, also from the popover, is handed to the undo hook with how to take it back.
+ *
+ * @snippet ex_viz_application/main.cpp window_layout_usage
+ *
+ * @since 3.0.0
+ */
+class VIZSHARED_EXPORT WindowLayout
+{
+public:
+    /** Receives an undoable change: its label, how to take it back and how to make it again. */
+    using UndoHook = std::function<void(const std::string& label, std::function<void()> undo, std::function<void()> redo)>;
+
+    /** The schema of the settings file. @since 3.0.0 */
+    static constexpr std::string_view kSchema = "mne-cpp.window-layout/1";
+
+    //=========================================================================================================
+    /**
+     * Takes over the window management of a shell and reads the person's settings.
+     *
+     * @param[in] shell     The shell; it outlives the layout. The workspace's callbacks hide_requested and arranged
+     *                      are chained to the ones it has.
+     * @param[in] file      Where the person's changes are kept; empty to keep them only while the window lives.
+     *
+     * @since 3.0.0
+     */
+    explicit WindowLayout(WorkbenchShell& shell, std::filesystem::path file = {});
+
+    ~WindowLayout();
+
+    WindowLayout(const WindowLayout&) = delete;
+    WindowLayout& operator=(const WindowLayout&) = delete;
+    WindowLayout(WindowLayout&&) = delete;
+    WindowLayout& operator=(WindowLayout&&) = delete;
+
+    /** @return The shell. @since 3.0.0 */
+    [[nodiscard]] WorkbenchShell& shell() noexcept;
+
+    /** @return The settings file; empty for none. @since 3.0.0 */
+    [[nodiscard]] const std::filesystem::path& file() const noexcept;
+
+    //=========================================================================================================
+    /**
+     * @param[in] steps     What each step shows.
+     *
+     * @since 3.0.0
+     */
+    void set_steps(std::vector<StepLayout> steps);
+
+    //=========================================================================================================
+    /**
+     * Sets the arrangement of every tile the steps hide some of; the workspace is changed by enter().
+     *
+     * @param[in] layout    A layout of every tile of the workspace.
+     *
+     * @since 3.0.0
+     */
+    void set_base(TileLayout layout);
+
+    /** @return Whether a base layout was set. @since 3.0.0 */
+    [[nodiscard]] bool has_base() const noexcept;
+
+    //=========================================================================================================
+    /**
+     * Shows a step: the person's layout of it, else its declaration on the base layout, and its side panel as the
+     * person left it.
+     *
+     * @param[in] step  The step; empty for none (every tile, nothing remembered).
+     *
+     * @since 3.0.0
+     */
+    void enter(const std::string& step);
+
+    /** Shows the current step again, e.g. after the tiles were made anew. @since 3.0.0 */
+    void apply();
+
+    /** @return The current step; empty for none. @since 3.0.0 */
+    [[nodiscard]] const std::string& step() const noexcept;
+
+    //=========================================================================================================
+    /**
+     * Hides a tile in the current step.
+     *
+     * @param[in] tile  The tile.
+     *
+     * @return Whether it was shown in the layout.
+     *
+     * @since 3.0.0
+     */
+    bool hide(const std::string& tile);
+
+    //=========================================================================================================
+    /**
+     * Shows a hidden tile in the current step.
+     *
+     * @param[in] tile  The tile.
+     *
+     * @return Whether it was hidden.
+     *
+     * @since 3.0.0
+     */
+    bool show(const std::string& tile);
+
+    /** Shows the current step as declared, forgetting the person's changes of it. @since 3.0.0 */
+    void reset();
+
+    //=========================================================================================================
+    /**
+     * @param[in] mode  When the inspector opens; kept in the settings.
+     *
+     * @since 3.0.0
+     */
+    void set_inspector_mode(InspectorMode mode);
+
+    //=========================================================================================================
+    /**
+     * Opens or collapses the side panel of the current step.
+     *
+     * @param[in] shown     Whether it is shown.
+     *
+     * @return Whether the step has a side panel.
+     *
+     * @since 3.0.0
+     */
+    bool set_side_panel_shown(bool shown);
+
+    //=========================================================================================================
+    /**
+     * Takes a command of the shell: "arrange.reset" resets the step; the other "arrange.*" commands, "side.close",
+     * "inspector.close" and "rail.*", which the shell carried out, are remembered.
+     *
+     * @param[in] command   A command the shell reported.
+     *
+     * @return Whether the command was a layout command and is done ("arrange.*").
+     *
+     * @since 3.0.0
+     */
+    bool handle_command(const std::string& command);
+
+    //=========================================================================================================
+    /**
+     * @param[in] hook  Receives every change a person or a command made with how to take it back; empty for none.
+     *
+     * @since 3.0.0
+     */
+    void set_undo_hook(UndoHook hook);
+
+    //=========================================================================================================
+    /**
+     * @return The window's layout as JSON: {"step", "tiles": [{"id", "title", "visible", "hidden", "detached",
+     *         "focused", "maximised", "in_step"}], "side_panel": {"available", "shown", "title"}, "inspector":
+     *         {"mode", "shown", "title"}, "changed" (whether the person changed the step), "layout"}.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] JSONObject to_json() const;
+
+private:
+    struct Memory
+    {
+        std::optional<std::string> layout;
+        std::optional<bool> side_panel;
+        bool operator==(const Memory&) const = default;
+    };
+
+    TileLayout declared() const;
+    const StepLayout* declaration() const;
+    void remember();
+    void remember_side_panel();
+    void load();
+    void save() const;
+    void note(const std::string& label, const std::string& step, const Memory& before);
+    void note_mode(InspectorMode before);
+
+    WorkbenchShell& m_shell;
+    std::filesystem::path m_file;
+    std::vector<StepLayout> m_steps;
+    std::optional<TileLayout> m_base;
+    std::string m_step;
+    std::map<std::string, Memory> m_memory;
+    InspectorMode m_mode = InspectorMode::Automatic;
+    UndoHook m_undo;
+    std::shared_ptr<bool> m_alive;
+    bool m_applying = false;
+};
+
+} // namespace mne::viz
+
+#endif // VIZ_WINDOW_LAYOUT_H

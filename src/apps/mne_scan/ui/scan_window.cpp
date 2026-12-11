@@ -52,6 +52,7 @@ ScanWindow::ScanWindow(Options options)
 , m_theme(m_options.dark ? Theme::dark() : Theme::light())
 , m_workspace(m_theme)
 , m_shell(m_workspace, m_theme)
+, m_windowLayout(m_shell, user_settings_dir() / "mne_scan" / "layout.json")
 , m_link(m_options.service)
 {
     if (m_options.resources.empty()) {
@@ -112,7 +113,7 @@ ScanWindow::ScanWindow(Options options)
         theme.kind = ControlDescription::Kind::Choice;
         theme.label = "Theme";
         theme.group = "Display";
-        theme.choices = {SettingChoice{"light", "Clinic Light"}, SettingChoice{"dark", "Recording Dark"}};
+        theme.choices = {SettingChoice{"light", "Light"}, SettingChoice{"dark", "Dark"}};
         theme.value = std::string(m_theme.is_dark ? "dark" : "light");
         ControlDescription line;
         line.id = "line";
@@ -245,6 +246,13 @@ WorkbenchShell& ScanWindow::shell()
 TileWorkspace& ScanWindow::workspace()
 {
     return m_workspace;
+}
+
+//=============================================================================================================
+
+WindowLayout& ScanWindow::window_layout()
+{
+    return m_windowLayout;
 }
 
 //=============================================================================================================
@@ -690,6 +698,10 @@ void ScanWindow::trigger(const std::string& command)
 
 void ScanWindow::on_command(const std::string& command)
 {
+    // The layout popover, the side panel and the inspector: kept per step
+    if (m_windowLayout.handle_command(command) || command == "side.close" || command == "inspector.close") {
+        return;
+    }
     if (command.starts_with("step.")) {
         go_to_step(command.substr(5));
     } else if (command == "welcome.preset.replay" || command == "session.replay") {
@@ -758,14 +770,12 @@ void ScanWindow::on_command(const std::string& command)
         set_dark(command == "theme.dark");
     } else if (command.starts_with("rail.")) {
         show_rail_panel(command.substr(5));
-    } else if (command == "side.close") {
-        m_railActive.clear();
-        m_shell.set_rail(rail_entries(), {});
     } else if (command.starts_with("view.add.")) {
         add_view(command.substr(9));
+    } else if (command == "layout.reset") {
+        m_windowLayout.reset();
     } else if (command.starts_with("layout.")) {
-        const std::string layout = command.substr(7);
-        apply_layout(layout == "reset" ? m_modality : layout);
+        apply_layout(command.substr(7));
     } else if (command == "agent.grant") {
         ConfirmationDialog dialog;
         dialog.id = "grant";
@@ -922,8 +932,22 @@ void ScanWindow::go_to_step(const std::string& step)
     } else if (step == "review") {
         open_review();
     }
+    enter_layout();
     update_inspector();
     update_chrome();
+}
+
+//=============================================================================================================
+
+void ScanWindow::enter_layout()
+{
+    // The tiles the step made are its declaration; what the person hid or moved in it comes back
+    TileLayout base = m_workspace.layout();
+    for (const TileLayout::ParkedTile& hidden : std::vector<TileLayout::ParkedTile>(base.hidden())) {
+        base.show(hidden.tile);
+    }
+    m_windowLayout.set_base(std::move(base));
+    m_windowLayout.enter(m_step == "record" ? "record." + m_modality : m_step);
 }
 
 //=============================================================================================================
@@ -1359,7 +1383,7 @@ void ScanWindow::build_window_commands()
         command("layout.rtfmri", "Layout: Real-time fMRI", "Layouts", "", "", Icon::Grid, "View/Layout/Real-time fMRI"),
         command("layout.fnirs", "Layout: fNIRS", "Layouts", "", "", Icon::Grid, "View/Layout/fNIRS"),
         command("layout.fus", "Layout: Functional ultrasound", "Layouts", "", "", Icon::Grid, "View/Layout/Functional Ultrasound"),
-        command("theme.toggle", m_theme.is_dark ? "Switch to Clinic Light" : "Switch to Recording Dark", "Display", "", "Low glare for dim rooms", m_theme.is_dark ? Icon::Sun : Icon::Moon,
+        command("theme.toggle", m_theme.is_dark ? "Switch to Light" : "Switch to Dark", "Display", "", "Low glare for dim rooms", m_theme.is_dark ? Icon::Sun : Icon::Moon,
                 "View/Toggle Theme"),
         command("device.impedances", "Measure impedances", "Devices", "", "Not while acquiring", Icon::Target, ""),
         command(m_agentsMayAct ? "agent.revoke" : "agent.grant", m_agentsMayAct ? "Make agents observe only" : "Allow agents to act in this session\xE2\x80\xA6", "Automation", "",

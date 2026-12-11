@@ -245,6 +245,17 @@ AnonymizeWindow::AnonymizeWindow(ApplicationFrame& frame, Application& applicati
     m_listener = session.add_listener([this](AnonymizeSession::Change change) { on_change(change); });
 
     frame.shell().set_rail(rail_entries(), {});
+    // Review shows the personal information first, Write the log of what was written (D57)
+    StepLayout review;
+    review.step = "review";
+    review.active = "fields";
+    StepLayout written;
+    written.step = "write";
+    written.active = "log";
+    frame.window_layout().set_steps({review, written});
+    if (std::optional<TileLayout> layout = TileLayout::from_json(kLayout)) {
+        frame.window_layout().set_base(std::move(*layout));
+    }
     frame.workspace().set_empty_text("No file open", "Open FIFF files with File \xE2\x80\xBA Open FIFF Files (Ctrl+Shift+O) or the palette (Ctrl+K).");
     build_forms();
     apply_theme(m_theme);
@@ -420,10 +431,15 @@ void AnonymizeWindow::show_tiles(bool shown)
     m_frame.add_view(tile_of("files", "Files", Icon::Folder, m_filesView.get()));
     m_frame.add_view(tile_of("fields", "Personal information", Icon::Lock, m_fieldsView.get()), "files", DockSide::Right);
     m_frame.add_view(tile_of("log", "Log", Icon::Notes, m_logView.get()), "fields", DockSide::Bottom);
-    if (std::optional<TileLayout> layout = TileLayout::from_json(kLayout)) {
-        workspace.set_layout(std::move(*layout));
-    }
-    workspace.focus_tile("fields");
+    m_frame.window_layout().enter(layout_step());
+}
+
+//=============================================================================================================
+
+std::string AnonymizeWindow::layout_step() const
+{
+    const bool written = !m_session.files().empty() && std::ranges::all_of(m_session.files(), [](const AnonymizeSession::File& file) { return file.state() == "written"; });
+    return written ? "write" : "review";
 }
 
 //=============================================================================================================
@@ -560,6 +576,9 @@ void AnonymizeWindow::update_steps()
     steps[2].label = "Write";
     steps[2].state = written ? WorkflowStep::State::Done : WorkflowStep::State::Upcoming;
     m_frame.shell().set_steps(std::move(steps));
+    if (m_tilesShown && layout_step() != m_frame.window_layout().step()) {
+        m_frame.window_layout().enter(layout_step());
+    }
 }
 
 //=============================================================================================================
@@ -714,12 +733,7 @@ std::vector<RailEntry> AnonymizeWindow::rail_entries() const
 
 void AnonymizeWindow::show_side_panel(const std::string& id)
 {
-    if (id == m_sidePanel) {
-        m_sidePanel.clear();
-        m_frame.shell().set_side_panel({}, nullptr);
-        m_frame.shell().set_rail(rail_entries(), {});
-        return;
-    }
+    // A click on the active rail entry collapses its panel in the shell; this one opens a panel
     auto form = std::make_unique<SettingsForm>();
     std::string title;
     if (id == "fields") {

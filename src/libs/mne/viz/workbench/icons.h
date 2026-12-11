@@ -111,7 +111,11 @@ enum class Icon
     Database,        /**< Sources, recordings. */
     Sparkle,         /**< Something new, an agent. */
     Monitor,         /**< A display, a window. */
-    Brain            /**< The cortex: source estimates. @since 3.0.0 */
+    Brain,           /**< The cortex: source estimates. @since 3.0.0 */
+    EyeOff,          /**< Hidden; hide. @since 3.0.0 */
+    Panels,          /**< The window's layout: side panel, views and inspector. @since 3.0.0 */
+    PanelLeft,       /**< The side panel at the left. @since 3.0.0 */
+    PanelRight       /**< The inspector at the right. @since 3.0.0 */
 };
 
 //=============================================================================================================

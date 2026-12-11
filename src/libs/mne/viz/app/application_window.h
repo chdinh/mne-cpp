@@ -46,6 +46,7 @@ namespace mne::viz
 {
 
 class TileWorkspace;
+class WindowLayout;
 
 //=============================================================================================================
 /**
@@ -64,7 +65,7 @@ struct ApplicationHostHooks
  * @brief The window of an MNE-CPP application as the shared frame sees it (D49): a root surface client with a
  * workspace of tiles, menus and commands, a close request, a frame loop and the queries of its control endpoint
  * (inspect, screenshot). run_application_window() hosts it in a viz::WorkbenchHost of any backend; WindowEndpoint serves
- * ui.inspect, ui.screenshot, ui.invoke and ui.commands on it. MNE Scan's ScanWindow and the generic ApplicationFrame
+ * ui.inspect, ui.screenshot, ui.invoke, ui.commands and the layout commands (ui.tiles.*) on it. MNE Scan's ScanWindow and the generic ApplicationFrame
  * implement it.
  *
  * Every method is called on the window's thread (the host's run loop), except post(), which any thread may call.
@@ -91,6 +92,10 @@ public:
     //=========================================================================================================
     /** @return The workspace of tiles; the host shows detached tiles in windows of their own. @since 3.0.0 */
     [[nodiscard]] virtual TileWorkspace& workspace() = 0;
+
+    //=========================================================================================================
+    /** @return The window management: the tiles of each step, hidden tiles, side panel and inspector mode. @since 3.0.0 */
+    [[nodiscard]] virtual WindowLayout& window_layout() = 0;
 
     //=========================================================================================================
     /** @return The application's name in titles and reports, e.g. "MNE Scan". @since 3.0.0 */

@@ -103,8 +103,9 @@ struct ApplicationArguments
  * | app.grant_agents, app.revoke_agents | Lets agents on the control channel act in this session, or makes them observe again |
  * | app.jobs, app.job, app.cancel | The long commands (add_job_command()): their progress and result; cancels one |
  * | edit.undo, edit.redo | Walks the CommandHistory of the undoable commands |
- * | view.theme, view.palette, view.focus, view.maximise, view.layout, view.reset_layout | The window's theme, palette and tiles |
- * | ui.inspect, ui.screenshot, ui.invoke, ui.commands, ui.menus, ui.tiles | The window's control endpoint (WindowEndpoint) |
+ * | view.theme, view.palette, view.focus, view.maximise, view.layout | The window's theme (Light or Dark), palette and tiles |
+ * | ui.inspect, ui.screenshot, ui.invoke, ui.commands, ui.menus, ui.tiles.list | The window's control endpoint (WindowEndpoint) |
+ * | ui.tiles.show, ui.tiles.hide, ui.layout.reset, ui.inspector.mode, ui.sidebar.toggle | The window's layout per step (WindowLayout), undoable |
  *
  * Commands run on the application's thread (the thread that made it): a call from the control channel waits for
  * the next update of the frame. A long command (a job) plans its work there and returns {"job": id} at once; the

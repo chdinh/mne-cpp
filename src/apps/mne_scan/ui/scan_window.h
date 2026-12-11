@@ -78,7 +78,7 @@ public:
     struct Options
     {
         ScanServiceLink::Options service{};  /**< Where the service is and how it is started. */
-        bool dark = false;                   /**< Recording Dark instead of Clinic Light. */
+        bool dark = false;                   /**< Dark instead of Light. */
         bool drawn_menus = true;             /**< Draw the application menu (SDL); hosts with native menus turn it off. */
         bool control = false;                /**< Open the window's control endpoint (ui.*) with its instance file. */
         std::filesystem::path resources{};   /**< resources/mne_scan; empty for the one next to the executable. */
@@ -128,6 +128,9 @@ public:
 
     /** @return The workspace of tiles. @since 3.0.0 */
     [[nodiscard]] viz::TileWorkspace& workspace() override;
+
+    /** @return The window management: hidden tiles per step, the side panel and the inspector mode. @since 3.0.0 */
+    [[nodiscard]] viz::WindowLayout& window_layout() override;
 
     /** @return "MNE Scan". @since 3.0.0 */
     [[nodiscard]] std::string title() const override;
@@ -184,7 +187,7 @@ public:
      */
     bool request_close() override;
 
-    /** @param[in] dark  Recording Dark or Clinic Light. @since 3.0.0 */
+    /** @param[in] dark  Dark or Light. @since 3.0.0 */
     void set_dark(bool dark) override;
 
     /** @return The theme. @since 3.0.0 */
@@ -291,6 +294,7 @@ private:
     void on_command(const std::string& command);
     bool run_service_command(const std::string& id);
     void go_to_step(const std::string& step);
+    void enter_layout();
     void load_setup(const std::string& file, const std::string& uri = {}, const std::string& next_step = "record");
     void replay_sample_data();
     void open_project();
@@ -362,6 +366,7 @@ private:
     viz::Theme m_theme;
     viz::TileWorkspace m_workspace;
     viz::WorkbenchShell m_shell;
+    viz::WindowLayout m_windowLayout;
     std::unique_ptr<viz::WorkbenchRoot> m_root;
     std::unique_ptr<viz::FontTextMetrics> m_metrics;
     ScanServiceLink m_link;

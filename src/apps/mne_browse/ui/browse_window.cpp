@@ -50,6 +50,26 @@ constexpr const char* kLayout = R"({"version": 1, "focus": "raw", "maximised": "
    {"tabs": ["raw"], "active": 0},
    {"split": "vertical", "weights": [0.58, 0.42], "children": [{"tabs": ["averages", "covariance"], "active": 0}, {"tabs": ["filter", "events"], "active": 0}]}]}})";
 
+/** @return What each step shows (D57); the Data step shows every tile. */
+std::vector<StepLayout> step_layouts()
+{
+    const auto step = [](std::string id, std::vector<std::string> tiles, std::string active) {
+        StepLayout layout;
+        layout.step = std::move(id);
+        layout.tiles = std::move(tiles);
+        layout.active = std::move(active);
+        return layout;
+    };
+    return {step("data", {}, "raw"),
+            step("channels", {"raw"}, "raw"),
+            step("filter", {"raw", "filter"}, "filter"),
+            step("events", {"raw", "events"}, "events"),
+            step("ssp", {"raw"}, "raw"),
+            step("average", {"raw", "averages"}, "averages"),
+            step("covariance", {"raw", "covariance"}, "covariance"),
+            step("save", {}, "raw")};
+}
+
 /** The tile ids. */
 constexpr std::array<const char*, 5> kTiles = {"raw", "averages", "covariance", "filter", "events"};
 
@@ -237,6 +257,10 @@ BrowseWindow::BrowseWindow(ApplicationFrame& frame, Application& application, Br
 
     frame.shell().set_rail(rail_entries(), {});
     frame.workspace().set_empty_text("No recording open", "Open a raw data file or the MNE sample data (File menu or Ctrl+K).");
+    frame.window_layout().set_steps(step_layouts());
+    if (std::optional<TileLayout> layout = TileLayout::from_json(kLayout)) {
+        frame.window_layout().set_base(std::move(*layout));
+    }
     apply_theme(m_theme);
     show_tiles(session.is_open());
     if (session.is_open()) {
@@ -385,10 +409,8 @@ void BrowseWindow::on_change(BrowseSession::Change change)
 
 void BrowseWindow::on_step(const std::string& step)
 {
-    const auto found = std::ranges::find(browse_steps(), step, &BrowseStep::id);
-    if (found != browse_steps().end() && m_tilesShown) {
-        m_frame.workspace().focus_tile(found->tile);
-    }
+    // The tiles the step needs, as the person left them in it
+    m_frame.window_layout().enter(step);
     update_steps();
     show_side_panel("step", false);
 }
@@ -439,10 +461,7 @@ void BrowseWindow::show_tiles(bool shown)
     m_frame.add_view(tile_of("covariance", "Noise covariance", Icon::Grid, m_covarianceView.get(), "Cov"), "averages", DockSide::Center);
     m_frame.add_view(tile_of("filter", "Filter", Icon::Filter, m_filterView.get()), "averages", DockSide::Bottom);
     m_frame.add_view(tile_of("events", "Events", Icon::Flag, m_eventsView.get()), "filter", DockSide::Center);
-    if (std::optional<TileLayout> layout = TileLayout::from_json(kLayout)) {
-        workspace.set_layout(std::move(*layout));
-    }
-    workspace.focus_tile("raw");
+    m_frame.window_layout().enter(m_commands.step());
 }
 
 //=============================================================================================================
@@ -935,7 +954,7 @@ void BrowseWindow::build_events_form()
 
 std::vector<RailEntry> BrowseWindow::rail_entries() const
 {
-    return {RailEntry{"recording", Icon::Folder, "Recording", 0, false},
+    return {RailEntry{"step", Icon::Sliders, "Step", 0, false}, RailEntry{"recording", Icon::Folder, "Recording", 0, false},
             RailEntry{"selections", Icon::Layers, "Channels", static_cast<int>(std::min<std::size_t>(m_session.bads().size(), 99)), false},
             RailEntry{"events", Icon::Flag, "Events", 0, false},
             RailEntry{"projectors", Icon::Magnet, "SSP", 0, false},
@@ -1175,7 +1194,7 @@ void BrowseWindow::show_side_panel(const std::string& id, bool toggle)
     m_sidePanel = id;
     auto view = std::make_unique<FormView>(*form, panel_theme(m_theme));
     view->set_text_metrics(&m_frame.text_metrics());
-    m_frame.shell().set_rail(rail_entries(), id == "step" ? std::string() : id);
+    m_frame.shell().set_rail(rail_entries(), id);
     m_frame.shell().set_side_panel(title, view.get());
     // The shell shows the new view; the old one may go now
     std::swap(m_sideForm, form);

@@ -50,12 +50,55 @@ using namespace mne::viz;
 namespace
 {
 
-/** The layout of the views: the file inspector, the brain with the multimodal scene, the MRI over the responses. */
+/** The layout of every view: the file inspector, the brain with the multimodal scene, the MRI over the responses; each
+ *  step shows some of them (step_layouts()). */
 constexpr const char* kLayout = R"({"version": 1, "focus": "brain", "maximised": "", "detached": [],
  "root": {"split": "horizontal", "weights": [0.24, 0.43, 0.33], "children": [
    {"tabs": ["files"], "active": 0},
    {"tabs": ["brain", "inspect", "raw"], "active": 0},
    {"split": "vertical", "weights": [0.52, 0.48], "children": [{"tabs": ["mri"], "active": 0}, {"tabs": ["evoked", "labels"], "active": 0}]}]}})";
+
+/** @return What each step shows: what it works on and what it produces (D57). */
+std::vector<StepLayout> step_layouts()
+{
+    const auto step = [](std::string id, std::vector<std::string> tiles, std::string active) {
+        StepLayout layout;
+        layout.step = std::move(id);
+        layout.tiles = std::move(tiles);
+        layout.active = std::move(active);
+        return layout;
+    };
+    // The file inspector, the brain, the multimodal scene, the raw data, the MRI and the responses of what is open
+    return {step("data", {"files", "brain", "inspect", "raw", "mri", "evoked"}, "files"),
+            // The source space and the BEM on the cortex and in the MRI
+            step("anatomy", {"brain", "mri"}, "brain"),
+            // The scalp with the digitized points and the helmet, the fiducials in the MRI
+            step("alignment", {"brain", "mri"}, "brain"),
+            // The source space and the sensors the gain connects, the solution's structure
+            step("forward", {"brain", "files"}, "brain"),
+            // The covariance's structure next to the raw data it comes from
+            step("covariance", {"files", "raw"}, "files"),
+            // The operator's structure, and the estimate it gives with the responses it explains
+            step("inverse", {"files", "brain", "evoked"}, "brain"),
+            step("results", {"brain", "mri", "evoked", "inspect"}, "brain"),
+            // The estimate on the cortex with the parcellation, and the time courses of the labels
+            step("labels", {"brain", "labels"}, "labels"),
+            step("morph", {"brain", "evoked"}, "brain"),
+            step("movie", {"brain"}, "brain")};
+}
+
+/** @return The steps a job of a command belongs to: its panel shows it. */
+std::vector<std::string> job_steps(std::string_view command)
+{
+    static const std::vector<std::pair<std::string_view, std::vector<std::string>>> steps = {
+        {"analyze.anatomy.", {"anatomy"}}, {"analyze.coreg.", {"alignment"}}, {"analyze.forward.", {"forward"}}, {"analyze.covariance.", {"covariance"}}, {"analyze.inverse.", {"inverse"}}, {"analyze.results.", {"results", "inverse"}}, {"analyze.labels.", {"labels"}}, {"analyze.morph.", {"morph"}}, {"analyze.movie.", {"movie"}}};
+    for (const auto& [prefix, of] : steps) {
+        if (command.starts_with(prefix)) {
+            return of;
+        }
+    }
+    return {};
+}
 
 /** The view form's key of a layer. */
 constexpr const char* kLayerPrefix = "layer:";
@@ -198,6 +241,10 @@ AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, 
 
     frame.shell().set_rail(rail_entries(), {});
     frame.workspace().set_empty_text("Nothing open", "Open a subject, a file or the MNE sample data (File menu or Ctrl+K).");
+    frame.window_layout().set_steps(step_layouts());
+    if (std::optional<TileLayout> layout = TileLayout::from_json(kLayout)) {
+        frame.window_layout().set_base(std::move(*layout));
+    }
     build_view_form();
     apply_theme(m_theme);
     show_tiles(!session.files().empty() || !session.subject().empty());
@@ -323,15 +370,8 @@ void AnalyzeWindow::on_change(AnalyzeSession::Change change)
             }
             break;
         case AnalyzeSession::Change::Step:
-            if ((m_session.step() == "results" || m_session.step() == "alignment" || m_session.step() == "forward" || m_session.step() == "inverse" ||
-                 m_session.step() == "morph" || m_session.step() == "movie") &&
-                m_tilesShown) {
-                m_frame.workspace().focus_tile("brain");
-            } else if (m_session.step() == "labels" && m_tilesShown) {
-                m_frame.workspace().focus_tile("labels");
-            } else if (m_session.step() == "data" && m_tilesShown) {
-                m_frame.workspace().focus_tile("files");
-            }
+            // The tiles the step needs, as the person left them in it
+            m_frame.window_layout().enter(m_session.step());
             build_step_form();
             break;
     }
@@ -405,10 +445,7 @@ void AnalyzeWindow::show_tiles(bool shown)
     evoked.view_kinds = {"Gradiometers", "Magnetometers", "EEG"};
     m_frame.add_view(evoked, "mri", DockSide::Bottom);
     m_frame.add_view(tile_of("labels", "Label time courses", Icon::Topomap, m_labelView.get()), "evoked", DockSide::Center);
-    if (std::optional<TileLayout> layout = TileLayout::from_json(kLayout)) {
-        workspace.set_layout(std::move(*layout));
-    }
-    workspace.focus_tile("brain");
+    m_frame.window_layout().enter(m_session.step());
 }
 
 //=============================================================================================================
@@ -782,17 +819,17 @@ void AnalyzeWindow::build_step_form()
         return;
     }
     if (found == analyze_steps().end() || found->available) {
-        if (m_sidePanel == "step" || m_sidePanel == "anatomy" || m_sidePanel == "alignment" || m_sidePanel.starts_with("cookbook.")) {
+        if (is_step_panel(m_sidePanel)) {
             m_sidePanel.clear();
             m_frame.shell().set_side_panel({}, nullptr);
-            m_frame.shell().set_rail(rail_entries(), {});
         }
+        m_frame.shell().set_rail(rail_entries(), rail_active());
         return;
     }
     // A step of a later package says what it will do, and does nothing yet
     m_cookbook->set_step(found->id);
     m_sidePanel = "step";
-    m_frame.shell().set_rail(rail_entries(), {});
+    m_frame.shell().set_rail(rail_entries(), rail_active());
     m_frame.shell().set_side_panel("The MNE cookbook", m_cookbookView.get());
 }
 
@@ -882,7 +919,7 @@ void AnalyzeWindow::build_anatomy_form()
     m_anatomyFormView = std::make_unique<FormView>(form, inspector_theme(m_theme));
     m_anatomyFormView->set_text_metrics(&m_frame.text_metrics());
     m_sidePanel = "anatomy";
-    m_frame.shell().set_rail(rail_entries(), {});
+    m_frame.shell().set_rail(rail_entries(), rail_active());
     m_frame.shell().set_side_panel("Anatomy", m_anatomyFormView.get());
     update_anatomy_form();
 }
@@ -894,7 +931,7 @@ void AnalyzeWindow::update_anatomy_form()
     if (!m_anatomyForm || m_sidePanel != "anatomy") {
         return;
     }
-    show_job(*m_anatomyForm, "anatomy.job", "anatomy.cancel");
+    show_job(*m_anatomyForm, "anatomy.job", "anatomy.cancel", "anatomy");
 }
 
 //=============================================================================================================
@@ -980,7 +1017,7 @@ void AnalyzeWindow::build_alignment_form()
     m_alignmentFormView = std::make_unique<FormView>(form, inspector_theme(m_theme));
     m_alignmentFormView->set_text_metrics(&m_frame.text_metrics());
     m_sidePanel = "alignment";
-    m_frame.shell().set_rail(rail_entries(), {});
+    m_frame.shell().set_rail(rail_entries(), rail_active());
     m_frame.shell().set_side_panel("Alignment", m_alignmentFormView.get());
     update_alignment_form();
 }
@@ -993,7 +1030,7 @@ void AnalyzeWindow::update_alignment_form()
         return;
     }
     SettingsForm& form = *m_alignmentForm;
-    show_job(form, "coreg.job", "coreg.cancel");
+    show_job(form, "coreg.job", "coreg.cancel", "alignment");
     const AnalyzeCoregistration& coreg = m_session.coregistration();
     const JSONObject status = coreg.status();
     const JSONObject points = status["points"].to_object(JSONObject());
@@ -1151,7 +1188,7 @@ void AnalyzeWindow::build_cookbook_form(const std::string& step)
     m_stepFormView = std::make_unique<FormView>(form, inspector_theme(m_theme));
     m_stepFormView->set_text_metrics(&m_frame.text_metrics());
     m_sidePanel = "cookbook." + step;
-    m_frame.shell().set_rail(rail_entries(), {});
+    m_frame.shell().set_rail(rail_entries(), rail_active());
     m_frame.shell().set_side_panel(title, m_stepFormView.get());
     update_cookbook_form();
 }
@@ -1163,7 +1200,7 @@ void AnalyzeWindow::update_cookbook_form()
     if (!m_stepForm || !m_sidePanel.starts_with("cookbook.")) {
         return;
     }
-    show_job(*m_stepForm, "cookbook.job", "cookbook.cancel");
+    show_job(*m_stepForm, "cookbook.job", "cookbook.cancel", m_sidePanel.substr(9));
 }
 
 //=============================================================================================================
@@ -1315,26 +1352,29 @@ void AnalyzeWindow::register_movie_command()
 
 //=============================================================================================================
 
-void AnalyzeWindow::show_job(SettingsForm& form, const std::string& key, const std::string& cancel)
+void AnalyzeWindow::show_job(SettingsForm& form, const std::string& key, const std::string& cancel, const std::string& step)
 {
-    const bool running = m_job && m_job->state == JobState::Running;
-    if (!m_job) {
+    // The last job of this step: a step does not show what another one ran
+    const auto found = m_stepJobs.find(step);
+    const JobStatus* job = found == m_stepJobs.end() ? nullptr : &found->second;
+    const bool running = job != nullptr && job->state == JobState::Running;
+    if (job == nullptr) {
         form.set_value(key, std::string("Idle"));
         form.set_tone(key, SettingField::Tone::Normal);
     } else if (running) {
         constexpr int kBar = 12;
-        const int filled = static_cast<int>(std::lround(m_job->fraction * kBar));
+        const int filled = static_cast<int>(std::lround(job->fraction * kBar));
         std::string bar;
         for (int i = 0; i < kBar; ++i) {
             bar += i < filled ? "\xE2\x96\xB0" : "\xE2\x96\xB1";
         }
-        form.set_value(key, std::format("{}\n{} {:.0f} % \xC2\xB7 {:.0f} s\n{}", m_job->label, bar, m_job->fraction * 100.0, m_job->seconds, m_job->message));
+        form.set_value(key, std::format("{}\n{} {:.0f} % \xC2\xB7 {:.0f} s\n{}", job->label, bar, job->fraction * 100.0, job->seconds, job->message));
         form.set_tone(key, SettingField::Tone::Normal);
     } else {
-        const bool done = m_job->state == JobState::Done;
-        const std::string state = done ? "Done" : (m_job->state == JobState::Cancelled ? "Cancelled" : "Failed");
-        form.set_value(key, std::format("{} in {:.1f} s \xC2\xB7 {}{}", state, m_job->seconds, m_job->label, done ? std::string() : "\n" + m_job->error_message));
-        form.set_tone(key, done ? SettingField::Tone::Positive : (m_job->state == JobState::Cancelled ? SettingField::Tone::Warning : SettingField::Tone::Negative));
+        const bool done = job->state == JobState::Done;
+        const std::string state = done ? "Done" : (job->state == JobState::Cancelled ? "Cancelled" : "Failed");
+        form.set_value(key, std::format("{} in {:.1f} s \xC2\xB7 {}{}", state, job->seconds, job->label, done ? std::string() : "\n" + job->error_message));
+        form.set_tone(key, done ? SettingField::Tone::Positive : (job->state == JobState::Cancelled ? SettingField::Tone::Warning : SettingField::Tone::Negative));
     }
     form.set_enabled(cancel, running);
 }
@@ -1402,6 +1442,9 @@ void AnalyzeWindow::on_job(const JobStatus& job)
 {
     const bool ended = job.state != JobState::Running && (!m_job || m_job->id != job.id || m_job->state == JobState::Running);
     m_job = job;
+    for (const std::string& step : job_steps(job.command)) {
+        m_stepJobs[step] = job;
+    }
     if (ended) {
         if (job.state == JobState::Done) {
             m_frame.notify(job.label, std::format("Done in {:.1f} s", job.seconds), StatusSeverity::Positive);
@@ -1426,8 +1469,30 @@ void AnalyzeWindow::on_job(const JobStatus& job)
 
 std::vector<RailEntry> AnalyzeWindow::rail_entries() const
 {
-    return {RailEntry{"files", Icon::Folder, "Files", static_cast<int>(std::min<std::size_t>(m_session.files().size(), 99)), false},
-            RailEntry{"cookbook", Icon::Protocol, "Cookbook", 0, false}, RailEntry{"help", Icon::Help, "Help", 0, true}};
+    std::vector<RailEntry> entries;
+    // The panel of the current step, if it has one: a click on it collapses the panel and opens it again
+    const auto found = std::ranges::find(analyze_steps(), m_session.step(), &AnalyzeStep::id);
+    if (found != analyze_steps().end() && (!found->available || (found->id != "data" && found->id != "results"))) {
+        entries.push_back(RailEntry{"step", Icon::Sliders, "Step", 0, false});
+    }
+    entries.push_back(RailEntry{"files", Icon::Folder, "Files", static_cast<int>(std::min<std::size_t>(m_session.files().size(), 99)), false});
+    entries.push_back(RailEntry{"cookbook", Icon::Protocol, "Cookbook", 0, false});
+    entries.push_back(RailEntry{"help", Icon::Help, "Help", 0, true});
+    return entries;
+}
+
+//=============================================================================================================
+
+bool AnalyzeWindow::is_step_panel(const std::string& panel)
+{
+    return panel == "step" || panel == "anatomy" || panel == "alignment" || panel.starts_with("cookbook.");
+}
+
+//=============================================================================================================
+
+std::string AnalyzeWindow::rail_active() const
+{
+    return is_step_panel(m_sidePanel) ? std::string("step") : m_sidePanel;
 }
 
 //=============================================================================================================
@@ -1440,20 +1505,17 @@ void AnalyzeWindow::update_rail()
         show_side_panel("files");
         return;
     }
-    m_frame.shell().set_rail(rail_entries(), m_sidePanel == "step" ? std::string() : m_sidePanel);
+    m_frame.shell().set_rail(rail_entries(), rail_active());
 }
 
 //=============================================================================================================
 
 void AnalyzeWindow::show_side_panel(const std::string& id)
 {
-    if (id == m_sidePanel && id != "step") {
-        m_sidePanel.clear();
-        m_frame.shell().set_side_panel({}, nullptr);
-        m_frame.shell().set_rail(rail_entries(), {});
-        return;
+    // A click on the active rail entry collapses its panel in the shell; this one opens a panel
+    if (id != "step") {
+        m_sidePanel = id;
     }
-    m_sidePanel = id;
     auto form = std::make_unique<SettingsForm>();
     std::string title;
     if (id == "files") {
@@ -1641,9 +1703,23 @@ void AnalyzeWindow::update_inspector()
             section.expanded = section.id != "placement";
         }
     }
-    const auto current = std::ranges::find(analyze_steps(), m_session.step(), &AnalyzeStep::id);
-    const std::string title = current != analyze_steps().end() && current->id != "anatomy" ? current->label : "Data";
-    m_frame.shell().set_inspector(title, std::move(sections), true);
+    // Titled by what it shows, never by the step (the side panel is); it opens by itself for a pick and in the steps
+    // with details: the files of Data, the fit of Alignment, the estimate of Results
+    const std::string& step = m_session.step();
+    const std::optional<AnalyzePick>& pick = m_session.last_pick();
+    const AnalyzeSession::File* selected = m_session.file(m_session.selected_file());
+    std::string title = "Inspector";
+    if (pick) {
+        title = pick->label.empty() ? std::format("{} vertex {}", pick->hemisphere == 0 ? "lh" : "rh", pick->vertex) : pick->label;
+    } else if (step == "alignment" && m_session.coregistration().active()) {
+        title = "Coregistration";
+    } else if (step == "results" && m_session.estimate() != nullptr) {
+        title = "Source estimate";
+    } else if (step == "data" && selected != nullptr) {
+        title = utf8_from_path(selected->content->path.filename());
+    }
+    const bool details = step == "data" || step == "alignment" || step == "results";
+    m_frame.shell().set_inspector(title, std::move(sections), details || pick.has_value());
 }
 
 //=============================================================================================================

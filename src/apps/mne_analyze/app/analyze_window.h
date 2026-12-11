@@ -31,6 +31,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -168,11 +169,13 @@ private:
     void register_movie_command();
     void add_command_controls(viz::SettingsForm& form, const std::string& id, const std::string& group, const std::string& result, bool enabled);
     void run_form_command(const viz::SettingsForm& form, const std::string& key);
-    void show_job(viz::SettingsForm& form, const std::string& key, const std::string& cancel);
+    void show_job(viz::SettingsForm& form, const std::string& key, const std::string& cancel, const std::string& step);
     bool pick_fiducial(const Eigen::Vector3d& point);
     void on_job(const viz::JobStatus& job);
     void focus_view_of_selection();
     [[nodiscard]] std::vector<viz::RailEntry> rail_entries() const;
+    [[nodiscard]] std::string rail_active() const;
+    [[nodiscard]] static bool is_step_panel(const std::string& panel);
 
     viz::ApplicationFrame& m_frame;
     viz::Application& m_application;
@@ -208,6 +211,7 @@ private:
     std::optional<JSONObject> m_lastMovie;
     std::string m_pickFiducial;
     std::optional<viz::JobStatus> m_job;
+    std::map<std::string, viz::JobStatus> m_stepJobs;
     int m_jobListener = 0;
     std::unique_ptr<viz::SettingsForm> m_filesForm;
     std::unique_ptr<viz::FormView> m_filesFormView;

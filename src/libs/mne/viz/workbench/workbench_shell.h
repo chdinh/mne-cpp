@@ -40,6 +40,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 //=============================================================================================================
@@ -159,6 +160,39 @@ struct InspectorSection
     RenderSurfaceClient* client = nullptr;                  /**< Content drawn by a child client below the rows; it outlives the shell. */
     double client_height = 0.0;                             /**< Height of the child client. */
 };
+
+//=============================================================================================================
+/**
+ * @brief When the inspector at the right of the shell is shown.
+ *
+ * @since 3.0.0
+ */
+enum class InspectorMode
+{
+    Automatic, /**< When the application asks for it: something is picked or a step shows details (the default). */
+    Always,    /**< Whenever it has sections. */
+    Hidden     /**< Never. */
+};
+
+//=============================================================================================================
+/**
+ * @param[in] mode  An inspector mode.
+ *
+ * @return Its name: "automatic", "always" or "hidden".
+ *
+ * @since 3.0.0
+ */
+VIZSHARED_EXPORT std::string_view inspector_mode_name(InspectorMode mode);
+
+//=============================================================================================================
+/**
+ * @param[in] name  A name as inspector_mode_name() returns it.
+ *
+ * @return The mode of that name, or none.
+ *
+ * @since 3.0.0
+ */
+VIZSHARED_EXPORT std::optional<InspectorMode> inspector_mode_from_name(std::string_view name);
 
 //=============================================================================================================
 /**
@@ -378,12 +412,19 @@ struct WelcomeContent
 /**
  * @brief The application chrome of the workbench around a TileWorkspace, drawn entirely by mne_viz.
  *
- * Top bar (brand, session identity, workflow stepper, command search, health chips, the Record control), icon rail
- * with a side panel, the workspace or a welcome screen, an inspector with collapsible sections, an event strip with
- * marker keys, a status bar, toasts, an alert centre, modal confirmations and the command palette. Every user action
- * is reported as a command id through Callbacks::command (also those of palette entries and shortcuts), so the
- * same actions are available to menus, scripts and agents. Side panel, inspector sections and tiles are child
- * render-surface clients composed into one frame.
+ * Top bar (brand, session identity, workflow stepper, the layout button, command search, health chips, the Record
+ * control), icon rail with a side panel, the workspace or a welcome screen, an inspector with collapsible sections,
+ * an event strip with marker keys, a status bar, toasts, an alert centre, modal confirmations and the command
+ * palette. Every user action is reported as a command id through Callbacks::command (also those of palette entries
+ * and shortcuts), so the same actions are available to menus, scripts and agents. Side panel, inspector sections and
+ * tiles are child render-surface clients composed into one frame.
+ *
+ * Window management: a click on the active rail entry collapses the side panel and another click opens it again
+ * (reported as "arrange.side_panel"); the close button of the side panel collapses it too. The layout button
+ * ("arrange.open") opens a popover with every tile of the workspace and both side panels, each with a show/hide
+ * toggle ("arrange.tile.<id>", "arrange.side_panel", "arrange.inspector"), the inspector mode
+ * ("arrange.inspector_mode.<name>", InspectorMode) and "arrange.reset", which the shell reports for the owner of
+ * the step layouts (WindowLayout) to reset. The shell carries out the others itself and reports them afterwards.
  *
  * Keys: Ctrl+K (or Cmd+K) opens the palette; Tab and Shift+Tab move the focus through the chrome and Return or
  * Space activate it; a click into a view gives that view the keys, Escape returns them to the chrome; the shortcuts
@@ -435,10 +476,7 @@ public:
      *
      * @since 3.0.0
      */
-    TileWorkspace& workspace() const
-    {
-        return m_workspace;
-    }
+    TileWorkspace& workspace() const;
 
     //=========================================================================================================
     /**
@@ -456,10 +494,7 @@ public:
      *
      * @since 3.0.0
      */
-    const Theme& theme() const
-    {
-        return m_theme;
-    }
+    const Theme& theme() const;
 
     //=========================================================================================================
     /**
@@ -498,10 +533,7 @@ public:
     void set_brand_image(std::shared_ptr<const Image> image);
 
     /** @return The application's logo in the top bar; nullptr for the drawn wave mark. @since 3.0.0 */
-    [[nodiscard]] const std::shared_ptr<const Image>& brand_image() const
-    {
-        return m_brandImage;
-    }
+    [[nodiscard]] const std::shared_ptr<const Image>& brand_image() const;
 
     //=========================================================================================================
     /**
@@ -561,10 +593,7 @@ public:
      *
      * @since 3.0.0
      */
-    RecordingState recording() const
-    {
-        return m_recording;
-    }
+    RecordingState recording() const;
 
     //=========================================================================================================
     /**
@@ -579,7 +608,8 @@ public:
 
     //=========================================================================================================
     /**
-     * Shows or hides the side panel.
+     * Shows or hides the side panel; while the person keeps it collapsed (set_side_collapsed()) a new panel waits
+     * collapsed.
      *
      * @param[in] title     Its heading.
      * @param[in] client    Its content; it outlives the shell or is replaced first; nullptr closes the panel.
@@ -591,11 +621,12 @@ public:
 
     //=========================================================================================================
     /**
-     * Shows or hides the inspector.
+     * Sets the inspector.
      *
-     * @param[in] title     Its heading, e.g. the name of the selected node.
+     * @param[in] title     Its heading: what it shows, e.g. the name of the selected node.
      * @param[in] sections  Its sections.
-     * @param[in] open      Whether it is shown.
+     * @param[in] open      Whether it is asked for (something is picked or the step shows details); it is shown so
+     *                      in InspectorMode::Automatic, InspectorMode::Always shows it with sections, Hidden never.
      *
      * @since 3.0.0
      */
@@ -607,10 +638,62 @@ public:
      *
      * @since 3.0.0
      */
-    const std::vector<InspectorSection>& inspector_sections() const
-    {
-        return m_sections;
-    }
+    const std::vector<InspectorSection>& inspector_sections() const;
+
+    /** @return The inspector's heading. @since 3.0.0 */
+    [[nodiscard]] const std::string& inspector_title() const;
+
+    //=========================================================================================================
+    /**
+     * Sets when the inspector is shown; set_inspector() asks for it to be open or closed in InspectorMode::Automatic.
+     *
+     * @param[in] mode  The mode.
+     *
+     * @since 3.0.0
+     */
+    void set_inspector_mode(InspectorMode mode);
+
+    /** @return When the inspector is shown. @since 3.0.0 */
+    [[nodiscard]] InspectorMode inspector_mode() const;
+
+    /** @return Whether the inspector is shown or opening. @since 3.0.0 */
+    [[nodiscard]] bool inspector_shown() const;
+
+    //=========================================================================================================
+    /**
+     * Collapses or opens the side panel; a collapsed panel keeps its content and opens again where it was, and the
+     * panels the application shows next stay collapsed until the person opens one (a rail entry, the layout popover).
+     *
+     * @param[in] collapsed     Whether the side panel is collapsed.
+     *
+     * @since 3.0.0
+     */
+    void set_side_collapsed(bool collapsed);
+
+    /** @return Whether the side panel is collapsed. @since 3.0.0 */
+    [[nodiscard]] bool side_collapsed() const;
+
+    /** @return Whether the application shows a side panel, collapsed or not. @since 3.0.0 */
+    [[nodiscard]] bool has_side_panel() const;
+
+    /** @return Whether the side panel is shown or opening. @since 3.0.0 */
+    [[nodiscard]] bool side_panel_shown() const;
+
+    /** @return The heading of the side panel the application shows; empty for none. @since 3.0.0 */
+    [[nodiscard]] const std::string& side_panel_title() const;
+
+    //=========================================================================================================
+    /**
+     * Opens or closes the layout popover of the top bar.
+     *
+     * @param[in] open  Whether it is shown.
+     *
+     * @since 3.0.0
+     */
+    void set_layout_popover_open(bool open);
+
+    /** @return Whether the layout popover is open. @since 3.0.0 */
+    [[nodiscard]] bool layout_popover_open() const;
 
     //=========================================================================================================
     /**
@@ -689,10 +772,7 @@ public:
      *
      * @since 3.0.0
      */
-    bool alert_centre_open() const
-    {
-        return m_alertsOpen;
-    }
+    bool alert_centre_open() const;
 
     //=========================================================================================================
     /**
@@ -718,10 +798,7 @@ public:
      *
      * @since 3.0.0
      */
-    const ConfirmationDialog* dialog() const
-    {
-        return m_dialog ? &*m_dialog : nullptr;
-    }
+    const ConfirmationDialog* dialog() const;
 
     //=========================================================================================================
     /**
@@ -729,10 +806,7 @@ public:
      *
      * @since 3.0.0
      */
-    CommandPalette& palette()
-    {
-        return m_palette;
-    }
+    CommandPalette& palette();
 
     //=========================================================================================================
     /**
@@ -790,10 +864,7 @@ public:
      *
      * @since 3.0.0
      */
-    const std::string& focused_control() const
-    {
-        return m_focus;
-    }
+    const std::string& focused_control() const;
 
     //=========================================================================================================
     /**
@@ -869,6 +940,11 @@ private:
     DisplayList draw_toast(const ShownToast& toast, const Rect& layer, const Rect& card);
     DisplayList draw_alerts(const Rect& layer, const Rect& card);
     DisplayList draw_dialog(const Rect& layer, const Rect& card);
+    DisplayList draw_arrange(const Rect& layer, const Rect& card);
+    Rect arrange_rect() const;
+    bool showing_welcome() const;
+    void update_inspector_target();
+    void update_side_target();
     DisplayList draw_tooltip(const Rect& layer, const std::string& text) const;
     Rect toast_rect(std::size_t index) const;
     Rect alerts_rect() const;
@@ -906,12 +982,19 @@ private:
     std::string m_railActive;
     std::string m_sideTitle;
     RenderSurfaceClient* m_sideClient = nullptr;
+    bool m_sideRequested = false;
+    bool m_sideCollapsed = false;
     double m_sideOpen = 0.0;
     double m_sideTarget = 0.0;
     std::string m_inspectorTitle;
     std::vector<InspectorSection> m_sections;
+    InspectorMode m_inspectorMode = InspectorMode::Automatic;
+    bool m_inspectorRequested = false;
     double m_inspectorOpen = 0.0;
     double m_inspectorTarget = 0.0;
+    bool m_arrangeOpen = false;
+    HitRegions m_arrangeRegions;
+    Rect m_arrangeButton;
     double m_inspectorScroll = 0.0;
     std::optional<EventStripContent> m_strip;
     std::vector<StatusItem> m_status;
