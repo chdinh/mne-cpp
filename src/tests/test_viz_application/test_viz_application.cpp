@@ -25,6 +25,7 @@
 #include <mne/engine/application_instance.h>
 #include <mne/engine/command_registry.h>
 #include <mne/engine/control_channel.h>
+#include <mne/engine/update_check.h>
 #include <mne/viz/app/application.h>
 #include <mne/viz/app/application_frame.h>
 #include <mne/viz/app/application_session.h>
@@ -901,6 +902,50 @@ void test_frame(const std::filesystem::path& dir)
 //=============================================================================================================
 
 /** The brand mark: the application's icon from embedded PNG bytes or a file, resampled by area to twice the mark. */
+void test_update_check(const std::filesystem::path& dir)
+{
+    CounterApplication counter(dir / "updates");
+    Application& application = counter.application;
+    for (const char* id : {"app.update.status", "app.update.check", "app.update.settings"}) {
+        CHECK(application.registry().find(id).has_value());
+    }
+    UpdateChecker& checker = application.update_checker();
+    std::atomic<int> fetched{0};
+    checker.set_fetcher([&fetched](const std::string&, std::chrono::milliseconds, const std::function<bool()>&) -> Expected<std::string> {
+        ++fetched;
+        return std::string(R"({"tag_name": "v99.0.0", "html_url": "https://example.invalid/v99.0.0"})");
+    });
+    std::atomic<bool> recording{true};
+    checker.set_lockout([&recording]() { return recording ? std::string("a recording runs") : std::string(); });
+
+    ApplicationFrame frame(application, ApplicationFrame::Options{});
+    counter.setup(frame);
+    frame.start();
+    CHECK(find_item(frame.menus(), "app.update.check") != nullptr);
+    const auto toast_shown = [&frame](std::string_view id) {
+        const std::vector<std::string> shown = frame.shell().toasts();
+        return std::ranges::find(shown, id) != shown.end();
+    };
+
+    // During a recording Help > Check for Updates is refused with a notice and reads nothing
+    frame.trigger("app.update.check");
+    CHECK(fetched == 0 && toast_shown("notice") && !toast_shown("app.update"));
+
+    // Afterwards the check runs in the background; a newer version shows as a toast at the next update
+    recording = false;
+    frame.trigger("app.update.check");
+    CHECK(checker.wait(std::chrono::seconds(10)) && fetched == 1);
+    CHECK(checker.status().state == UpdateState::Available && checker.status().available_version == "99.0.0");
+    frame.update(steady_now_ms());
+    CHECK(toast_shown("app.update"));
+    const auto status = application.run("app.update.status");
+    CHECK(status.has_value() && (*status)["show_notice"].to_bool());
+
+    // A newer version found while a recording starts is not shown
+    recording = true;
+    CHECK(!(*application.run("app.update.status"))["show_notice"].to_bool());
+}
+
 void test_brand_mark(const std::filesystem::path& dir)
 {
     // Red left, blue right of x = 128; green above y = 100
@@ -1410,6 +1455,7 @@ int main()
     test_session(dir.path());
     test_application(dir.path());
     test_frame(dir.path());
+    test_update_check(dir.path());
     test_brand_mark(dir.path());
     test_root();
     test_run_window(dir.path());

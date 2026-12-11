@@ -119,7 +119,6 @@ EngineExpected<std::size_t> mne::add_update_check(CommandRegistry& registry, std
     settings.id = "app.update.settings";
     settings.label = "Update settings";
     settings.group = "Updates";
-    settings.menu_path = "Help/Update Settings";
     settings.description = "Reads or changes the person's update settings (settings.json): whether to check once at startup (at most daily) and the "
                            "channel to follow (\"installation\": the one it was installed from). Without parameters it only reports the policy in "
                            "effect. Refused when the administrator's policy or a variable decides the setting.";

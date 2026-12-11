@@ -58,6 +58,7 @@ namespace mne
 {
 class CommandRegistry;
 class ControlServer;
+class UpdateChecker;
 struct ApplicationInstance;
 struct CommandEntry;
 struct CommandError;
@@ -98,6 +99,7 @@ struct ApplicationArguments
  * | app.open, app.save | Reads and writes the session document (ApplicationSession) |
  * | app.project | The document, its file, whether it changed and the recent files |
  * | app.quit, app.about | Ends the application; its name and version |
+ * | app.update.status, app.update.check, app.update.settings | The update check (add_update_check() of mne_engine) |
  * | app.grant_agents, app.revoke_agents | Lets agents on the control channel act in this session, or makes them observe again |
  * | app.jobs, app.job, app.cancel | The long commands (add_job_command()): their progress and result; cancels one |
  * | edit.undo, edit.redo | Walks the CommandHistory of the undoable commands |
@@ -110,6 +112,11 @@ struct ApplicationArguments
  * thread again. The control channel is off by default (--control); agents observe until the operator
  * grants acting (app.grant_agents, control.grant), except in a headless instance started with --grant-agents by the
  * gateway an agent uses.
+ *
+ * A window checks for a newer MNE-CPP once at startup in the background (update_checker(); at most daily, never in a
+ * headless instance, switched off in settings.json or by the administrator's policy) and shows a toast when one is
+ * available. An application that opens devices or records sets the checker's lockout, so nothing is checked or shown
+ * while a device is open or a recording runs.
  *
  * @snippet ex_viz_application/main.cpp application_usage
  *
@@ -159,6 +166,15 @@ public:
 
     /** @return The session document. @since 3.0.0 */
     [[nodiscard]] ApplicationSession& session() noexcept;
+
+    //=========================================================================================================
+    /**
+     * @return The update check of this application: UpdateChecker::set_lockout() says when a device is open or a
+     *         recording runs, so no check runs and no notice shows then.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] UpdateChecker& update_checker() noexcept;
 
     //=========================================================================================================
     /**
@@ -378,6 +394,8 @@ private:
 
     void register_common_commands();
     void register_job_commands();
+    void register_update_check();
+    void start_update_check();
     void end_job(const std::shared_ptr<Job>& job, std::expected<JSONValue, CommandError> outcome);
     void notify_job(const std::shared_ptr<Job>& job);
     void attach_frame(ApplicationFrame* frame);
@@ -403,6 +421,8 @@ private:
     std::atomic<std::uint64_t> m_jobsVersion{0};
     std::map<int, std::function<void(const JobStatus&)>> m_jobListeners;
     int m_nextJobListener = 1;
+    std::shared_ptr<UpdateChecker> m_updates;
+    std::atomic<bool> m_quietUpdateCheck{false};
 };
 
 } // namespace mne::viz

@@ -23,9 +23,12 @@
 #include <mne/engine/application_instance.h>
 #include <mne/engine/command_registry.h>
 #include <mne/engine/control_channel.h>
+#include <mne/engine/update_check.h>
+#include <mne/engine/update_commands.h>
 
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
+#include <mne/viz/workbench/workbench_shell.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -186,12 +189,16 @@ Application::Application(ApplicationDescription description, std::filesystem::pa
 {
     register_common_commands();
     register_job_commands();
+    register_update_check();
 }
 
 //=============================================================================================================
 
 Application::~Application()
 {
+    // A check still running ends first, so its listener never posts to an application that is gone
+    m_updates->set_listener({});
+    m_updates->stop();
     close_control();
     // The work of running jobs ends before the application does; their results are not applied
     std::vector<std::shared_ptr<Job>> jobs;
@@ -228,6 +235,69 @@ CommandRegistry& Application::registry() noexcept
 CommandHistory& Application::history() noexcept
 {
     return m_history;
+}
+
+//=============================================================================================================
+
+UpdateChecker& Application::update_checker() noexcept
+{
+    return *m_updates;
+}
+
+//=============================================================================================================
+
+void Application::register_update_check()
+{
+    m_updates = UpdateChecker::for_this_program(m_description.version);
+    if (auto added = add_update_check(*m_registry, m_updates); !added) {
+        mne::Log::warning("app.update.*: {}", added.error().message);
+    }
+    // The outcome of a check as a toast on the application's thread: a newer version always (unless a device is open
+    // or a recording runs by then), the other outcomes only of a check the person asked for
+    m_updates->set_listener([this](const UpdateStatus& status) {
+        const bool quiet = m_quietUpdateCheck.exchange(false);
+        if (status.state != UpdateState::Available && (quiet || status.state == UpdateState::LockedOut || status.state == UpdateState::Disabled)) {
+            return;
+        }
+        post([this, status]() {
+            if (m_frame == nullptr || (status.state == UpdateState::Available && !m_updates->locked_out().empty())) {
+                return;
+            }
+            ToastMessage toast;
+            toast.id = "app.update";
+            switch (status.state) {
+                case UpdateState::Available:
+                    toast.title = "Update available";
+                    toast.message = std::format("{} {}", status.message, status.how_to_update);
+                    toast.duration_ms = 0; // stays until the person closes it
+                    break;
+                case UpdateState::Failed:
+                    toast.title = "Update check failed";
+                    toast.message = status.message;
+                    toast.severity = StatusSeverity::Warning;
+                    break;
+                default:
+                    toast.title = "Check for updates";
+                    toast.message = status.message;
+                    toast.severity = StatusSeverity::Positive;
+                    break;
+            }
+            if (toast.message.size() > 320) {
+                toast.message = toast.message.substr(0, 320) + "\xE2\x80\xA6";
+            }
+            m_frame->shell().show_toast(std::move(toast));
+        });
+    });
+}
+
+//=============================================================================================================
+
+void Application::start_update_check()
+{
+    m_quietUpdateCheck = true;
+    if (!m_updates->start_startup_check()) {
+        m_quietUpdateCheck = false;
+    }
 }
 
 //=============================================================================================================
@@ -1091,6 +1161,8 @@ int Application::run(int argc, char* argv[], std::span<const ApplicationBackend>
         if (setup) {
             setup(*frame);
         }
+        // Only a window checks for updates at startup; the setup has set the lockout of the application's devices
+        start_update_check();
         return std::unique_ptr<ApplicationWindow>(std::move(frame));
     });
 }
