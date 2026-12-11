@@ -37,6 +37,10 @@ mne_mcp [--name <text>] [--read-root <dir>]... [--write-root <dir>]... [--idle <
         [--tools-dir <dir> | --no-tools] [--tool <file>]... [--manifest <file>] [--apps-dir <dir>]... [--no-apps]
         [--scan <mne_scan>] [--poll <ms>] [--timeout <s>] [--no-cache]
 mne_mcp --list-tools
+mne_mcp --clients
+mne_mcp --add-to <client>... [--read-root <dir>]... [--write-root <dir>]... [--dry-run]
+mne_mcp --remove-from <client>... [--dry-run]
+mne_mcp --agents allow|refuse [--dry-run]
 ```
 
 The MCP client starts `mne_mcp` and speaks to it over standard input and output; it serves until its standard input
@@ -62,16 +66,37 @@ closes. Logs go to standard error.
 | `--no-apps` | Neither describes nor starts the applications of the manifest |
 | `--list-tools` | Writes the tools, as `tools/list` returns them, as JSON to standard output and exits |
 | `--no-cache` | Neither reads nor writes the remembered registries and tool descriptions (see [Tools](#tools)) |
+| `--clients` | Writes the MCP clients (their configuration files and whether they have the server `mne`) and the agent consent as JSON and exits |
+| `--add-to <client>` | Writes the server `mne` (this `mne_mcp`, with the `--read-root` and `--write-root` given) into the configuration file of a client and exits: `claude-desktop`, `claude-code`, `vscode`, `cursor`, `lmstudio` or `all` (every client found); may be repeated |
+| `--remove-from <client>` | Removes the server `mne` of MNE-CPP from the configuration file of a client and exits; may be repeated |
+| `--agents allow\|refuse` | The consent switch: allows or refuses AI agents the use of MNE-CPP (`agents.allowed` of `settings.json`); `refuse` also removes the server from every client, and the gateway does not serve while agents are refused |
+| `--dry-run` | With `--add-to`, `--remove-from` or `--agents`: reports what would change and writes nothing |
 | `-h, --help` | Displays help |
 | `-v, --version` | Displays the version |
 | `--describe-json` | Describes the gateway as JSON, as every tool does, and exits |
 
-Exit codes: 0 when standard input closes (or after `--help`, `--version`, `--describe-json`, `--list-tools`), 2 on a
-usage error. When standard input closes, the gateway stops the applications it started.
+Exit codes: 0 when standard input closes (or after `--help`, `--version`, `--describe-json`, `--list-tools`, or when
+the clients were configured), 1 when AI agents are refused or a client's file could not be changed, 2 on a usage error.
+When standard input closes, the gateway stops the applications it started.
 
 ## Connect your MCP client
 
-Give the client the command `mne_mcp` (with its full path if the MNE-CPP `bin` folder is not on `PATH`). Without
+`mne_mcp` writes itself into the configuration file of Claude Desktop, Claude Code, VS Code, Cursor or LM Studio:
+
+```bash
+mne_mcp --add-to claude-desktop --read-root /data/study --write-root /data/study/derivatives --dry-run   # see the change
+mne_mcp --add-to claude-desktop --read-root /data/study --write-root /data/study/derivatives
+mne_mcp --remove-from claude-desktop
+```
+
+Only the server `mne` changes: every other server and setting of the file stays, the first change keeps the original
+as `<file>.mne-cpp.bak`, and an entry that is already the same is not written again. A file with comments (VS Code's
+`mcp.json` may have them) and a server `mne` that does not start `mne_mcp` are left alone; the error then shows the
+entry to paste by hand. An administrator can refuse agents for every user of a computer with
+`{"agents": {"allowed": false}}` in the policy file (`MNE_CPP_POLICY`, else `%ProgramData%\MNE-CPP\policy.json`,
+`/Library/Application Support/MNE-CPP/policy.json` or `/etc/mne-cpp/policy.json`).
+
+To configure a client by hand, give it the command `mne_mcp` (with its full path if the MNE-CPP `bin` folder is not on `PATH`). Without
 arguments agents can use the running applications (observing until the operator grants more), the applications of
 the manifest and the command-line tools that only read, within the working folder. To let agents read your data and
 write results, give the folders: `--read-root` for the data, `--write-root` for the results, e.g.

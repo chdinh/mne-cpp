@@ -820,12 +820,18 @@ Each release publishes, with a `SHA256SUMS.txt` covering every file:
 The [Qt Installer Framework](https://doc.qt.io/qtinstallerframework/) installer in
 [`scripts/packaging/installer`](https://github.com/mne-cpp/mne-cpp/tree/staging/scripts/packaging/installer) is already split
 into components (`org.mnecpp.apps`, `tools`, `sdk`, `runtime`, `sampledata`,
-`mnepython`, …). Today it is an offline installer. The change is to make it an online
+`mnepython`, …). The offline installer stays offline (`binarycreator --offline-only`, so a
+lab without network installs without waiting for one); next to it comes an online
 installer:
 
-1. CI publishes an IFW repository per channel (generated with `repogen`) to GitHub
-   Pages, e.g. `https://mne-cpp.github.io/repository/stable/<platform>/`, and adds it
-   as `<RemoteRepositories>` in `config.xml`.
+1. CI publishes an IFW repository per channel (generated with `repogen` from the
+   packages the installer is built of) to GitHub Pages,
+   `https://mne-cpp.github.io/installer/<channel>/<platform>`, and names it in
+   `<RemoteRepositories>` of `config.xml` (`stage_installer.py --channel`). The
+   components of the preview and dev channels are versioned `<version>-<build stamp>`,
+   so every build is newer than the last. `resources/installation.json` tells the
+   applications the channel and the repository of every channel; the maintenance tool
+   of an offline installation updates with `--add-repository <repository>`.
 2. The installer downloads only the selected components. Sample data, the
    MNE-Python environment and device drivers become optional components fetched on
    demand, so a lab installs only the devices it has.
@@ -844,12 +850,19 @@ Each application checks for a newer version once at startup in the background:
 - On a newer version, show a non-modal notice with *Update now*, which starts the
   maintenance tool in updater mode after the application has closed, and *Release
   notes*.
-- *Help › Check for Updates* runs the same check on demand; the preferences can
-  switch the automatic check off. Package-managed installations (`.deb`, `.rpm`)
-  only show the notice.
+- *Help › Check for Updates* runs the same check on demand; the check at startup runs
+  at most once a day and can be switched off (`app.update.settings`, `updates.check_at_startup`
+  of `settings.json`, `MNE_CPP_UPDATE_CHECK=0`; never under `CI`). Package-managed
+  installations (`.deb`, `.rpm`) and AppImages only show the notice with the command
+  that updates them.
 - **Never during acquisition.** While a device is open or a recording runs, no
-  notice is shown and nothing is downloaded; acquisition computers can pin a version
-  and turn checks off centrally.
+  notice is shown and nothing is downloaded (`app.update.check` answers `locked_out`
+  with a hint); acquisition computers pin the channel or the version, set a mirror or
+  turn checks off centrally in the administrator's `policy.json`, which wins over the
+  person's settings.
+
+`UpdateChecker` and `add_update_check()` of `mne_engine` hold the check and its commands;
+`viz::Application` registers them for every application on the shared frame.
 
 ### Release flow
 
