@@ -34,6 +34,7 @@
 #include "engine_global.h"
 #include "execution_event.h"
 #include "graph_executor.h"
+#include "model_store_commands.h"
 #include "node.h"
 #include "node_parameter.h"
 #include "node_policy.h"

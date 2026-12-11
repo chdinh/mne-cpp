@@ -18,6 +18,7 @@ set(SOURCES
   engine_error.cpp
   execution_event.cpp
   graph_executor.cpp
+  model_store_commands.cpp
   node.cpp
   node_parameter.cpp
   node_policy.cpp
@@ -63,6 +64,7 @@ set(HEADERS
   engine_global.h
   execution_event.h
   graph_executor.h
+  model_store_commands.h
   node.h
   node_parameter.h
   node_policy.h
