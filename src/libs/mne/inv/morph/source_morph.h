@@ -31,12 +31,24 @@
 #include "../inv_global.h"
 #include "../source_estimate.h"
 
+#include <mne/base/error.h>
+
 //=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
 #include <Eigen/Core>
 #include <Eigen/Sparse>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <array>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
 
 //=============================================================================================================
 // DEFINE NAMESPACE mne
@@ -75,6 +87,38 @@ public:
 
     //=========================================================================================================
     /**
+     * The morph of surface source estimates from one subject to another, as mne.compute_source_morph(src,
+     * subject_from, subject_to, subjects_dir=subjectsDir, spacing=spacing, smooth=smooth): per hemisphere the data
+     * are spread over the surface of @p subjectFrom by smoothing steps on the triangulation of its ?h.sphere.reg (each
+     * vertex the mean of its neighbours and itself among the vertices reached, until every vertex is reached or for
+     * @p smooth steps), then taken to the vertices of @p subjectTo nearest to an icosahedron of grade @p spacing by
+     * the morph map of the registered spheres: as mne.read_morph_map, the one of
+     * @c morph-maps/<from>-<to>-morph.fif (or @c <to>-<from>) in @p subjectsDir if there is one, else one computed
+     * (MorphMap::compute).
+     *
+     * @param[in] verticesFrom  The vertices of the estimates to morph, left and right hemisphere (of the source space
+     *                          of the inverse operator).
+     * @param[in] subjectsDir   The FreeSurfer subjects directory with both subjects.
+     * @param[in] subjectFrom   The subject of the estimates.
+     * @param[in] subjectTo     The subject to morph to, e.g. "fsaverage".
+     * @param[in] spacing       The icosahedron grade of the target vertices; 5 gives the 10242 vertices per hemisphere
+     *                          of fsaverage's ico-5.
+     * @param[in] smooth        The number of smoothing steps; nothing for as many as it takes to reach every vertex.
+     *
+     * @return The morph, or why there is none (NotFound for a sphere that cannot be read, InvalidArgument for no
+     *         vertices).
+     *
+     * @since 3.0.0
+     */
+    static mne::Expected<SourceMorph> computeSurface(const std::array<std::vector<mne::VertexIndex>, 2>& verticesFrom,
+                                                     const std::filesystem::path& subjectsDir,
+                                                     const std::string& subjectFrom,
+                                                     const std::string& subjectTo,
+                                                     int spacing = 5,
+                                                     std::optional<int> smooth = std::nullopt);
+
+    //=========================================================================================================
+    /**
      * @brief Apply the morphing to a source estimate.
      *
      * @param[in] stcFrom  Source estimate in the "from" subject's space.
@@ -105,8 +149,54 @@ public:
         return static_cast<int>(m_verticesTo.size());
     }
 
+    //=========================================================================================================
+    /**
+     * @return The target vertices, those of the left hemisphere first.
+     *
+     * @since 3.0.0
+     */
+    const std::vector<mne::VertexIndex>& verticesTo() const
+    {
+        return m_verticesTo;
+    }
+
+    //=========================================================================================================
+    /**
+     * @return The number of target vertices of the left hemisphere; -1 for a morph of compute().
+     *
+     * @since 3.0.0
+     */
+    int nVerticesToLh() const
+    {
+        return m_nVerticesToLh;
+    }
+
+    //=========================================================================================================
+    /**
+     * @return The smoothing steps computeSurface() made per hemisphere, left and right; zeros for compute().
+     *
+     * @since 3.0.0
+     */
+    const std::array<int, 2>& smoothSteps() const
+    {
+        return m_smoothSteps;
+    }
+
+    //=========================================================================================================
+    /**
+     * @return The morph matrix (target vertices x source vertices).
+     *
+     * @since 3.0.0
+     */
+    const Eigen::SparseMatrix<double>& matrix() const
+    {
+        return m_morphMatrix;
+    }
+
 private:
     bool m_bComputed = false;
+    int m_nVerticesToLh = -1;
+    std::array<int, 2> m_smoothSteps{0, 0};
     std::vector<mne::VertexIndex> m_verticesFrom;
     std::vector<mne::VertexIndex> m_verticesTo;
     Eigen::SparseMatrix<double> m_morphMatrix; /**< (nTo x nFrom) interpolation matrix. */

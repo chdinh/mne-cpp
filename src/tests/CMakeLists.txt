@@ -79,6 +79,8 @@ add_subdirectory(test_fwd_anatomy_setup)
 add_subdirectory(test_fwd_head_to_mri_fit)
 # The forward solution of the sample subject (MEG and EEG, mindist 5 mm) against mne.make_forward_solution
 add_subdirectory(test_fwd_sample_forward)
+# Label time courses and the morph to fsaverage of the sample dSPM against mne.extract_label_time_course and mne.compute_source_morph
+add_subdirectory(test_inv_sample_results)
 
 # The shared application frame of mne_viz (viz/app): command line, run loop, registry, undo, session and control channel
 add_subdirectory(test_viz_application)

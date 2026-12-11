@@ -18179,9 +18179,10 @@
       {
         "python": "mne.compute_source_morph",
         "status": "partial",
-        "mne_cpp": "mne::SourceMorph::compute, MorphMap::compute",
-        "note": "nearest-neighbour surface only; no smoothing/volume",
-        "test": "test_source_morph"
+        "mne_cpp": "mne::SourceMorph::computeSurface, MorphMap::compute",
+        "note": "surface source spaces (spacing, smooth, morph maps); no volume or xhemi morph",
+        "test": "test_inv_sample_results",
+        "equivalence": "equivalent"
       },
       {
         "python": "mne.concatenate_epochs",
@@ -18973,7 +18974,8 @@
         "status": "implemented",
         "mne_cpp": "LabelTimeCourse::signFlip",
         "note": "from the source normals as MNE-Python",
-        "test": "test_label_time_course"
+        "test": "test_inv_sample_results",
+        "equivalence": "equivalent"
       },
       {
         "python": "mne.labels_to_stc",
