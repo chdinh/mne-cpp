@@ -37,6 +37,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -154,6 +155,147 @@ void test_manifest(const std::string& sha256)
     for (const char* file : {"sub/file.onnx", "..", ""}) {
         CHECK(!ModelManifest::from_json(fake_manifest(fake_variant(file, sha256, 1))).has_value());
     }
+
+    // Refusals of the model and tensor entries and of the bundle, each with its reason
+    const JSONObject& model = json["models"][0].to_object();
+    auto with_model = [&json](const JSONObject& changed) {
+        JSONObject bundle = json;
+        bundle["models"] = JSONArray{changed};
+        return bundle;
+    };
+    auto with_tensor = [&model, &with_model](const JSONObject& tensor) {
+        JSONObject changed = model;
+        changed["inputs"] = JSONArray{tensor};
+        return with_model(changed);
+    };
+    auto with_variant = [&model, &with_model](const char* key, const JSONValue& value) {
+        JSONObject variant = model["variants"][0].to_object();
+        variant[key] = value;
+        JSONObject changed = model;
+        changed["variants"] = JSONArray{variant};
+        return with_model(changed);
+    };
+    auto refusal = [](const JSONObject& bundle) {
+        auto parsed = ModelManifest::from_json(bundle);
+        return parsed ? std::string() : std::string(parsed.error().what());
+    };
+    const auto contains = [](const std::string& text, std::string_view part) {
+        return text.find(part) != std::string::npos;
+    };
+    CHECK(contains(refusal(with_tensor(JSONObject{{"shape", JSONArray{1, 4}}})), "a tensor without a name"));
+    CHECK(contains(refusal(with_tensor(JSONObject{{"name", "x"}, {"shape", JSONArray{1, 0, 100}}})), "tensor 'x': dimensions are positive integers or -1"));
+    CHECK(contains(refusal(with_tensor(JSONObject{{"name", "x"}, {"shape", JSONArray{1, "4"}}})), "dimensions are positive integers or -1"));
+    CHECK(contains(refusal(with_tensor(JSONObject{{"name", "x"}, {"shape", JSONArray{1, 4, 100}}, {"axes", JSONArray{"batch", "channel"}}})), "2 axes for 3 dimensions"));
+    CHECK(contains(refusal(with_variant("devices", JSONArray{"cpu", "tpu"})), "unknown device 'tpu'"));
+    CHECK(contains(refusal(with_variant("precision", "int4")), "unknown precision 'int4'"));
+    JSONObject measuredText = model;
+    measuredText["parity"] = JSONObject{{"reference", "closed form"}, {"measured", JSONObject{{"max_abs", "small"}}}};
+    CHECK(contains(refusal(with_model(measuredText)), "parity.measured.max_abs is not a number"));
+    JSONObject noVariants = model;
+    noVariants["variants"] = JSONArray{};
+    CHECK(contains(refusal(with_model(noVariants)), "model 'fake-encoder' has no variants"));
+    JSONObject noVersion = json;
+    noVersion["version"] = "";
+    CHECK(contains(refusal(noVersion), "a model manifest needs an id and a version"));
+    JSONObject noLicence = json;
+    noLicence.remove("licence");
+    CHECK(contains(refusal(noLicence), "names no licence of its files"));
+    JSONObject twice = json;
+    twice["models"] = JSONArray{model, model};
+    CHECK(contains(refusal(twice), "the model id 'fake-encoder' appears twice"));
+    JSONObject sameFile = model;
+    sameFile["id"] = "other-encoder";
+    twice["models"] = JSONArray{model, sameFile};
+    CHECK(contains(refusal(twice), "the file 'fake-encoder.onnx' appears twice"));
+    JSONObject noModels = json;
+    noModels["models"] = JSONArray{};
+    CHECK(contains(refusal(noModels), "manifest 'fake' has no models"));
+
+    // A variant without devices runs on the CPU; measured parity survives the round trip
+    JSONObject measured = model;
+    measured["parity"] = JSONObject{{"reference", "closed form"}, {"max_abs", 1e-6}, {"measured", JSONObject{{"max_abs", 2.5e-7}, {"min_cosine", 0.999999}}}};
+    JSONObject anyDevice = measured;
+    JSONObject cpuVariant = model["variants"][0].to_object();
+    cpuVariant.remove("devices");
+    anyDevice["variants"] = JSONArray{cpuVariant};
+    auto parsed = ModelManifest::from_json(with_model(anyDevice));
+    CHECK(parsed && parsed->models[0].variants[0].devices == std::vector<InferenceDevice>{InferenceDevice::Cpu});
+    CHECK(parsed && parsed->models[0].parity.measured == (std::map<std::string, double>{{"max_abs", 2.5e-7}, {"min_cosine", 0.999999}}));
+    auto reparsed = parsed ? ModelManifest::from_json(parsed->to_json()) : parsed;
+    CHECK(reparsed && parsed && reparsed->models[0].parity.measured == parsed->models[0].parity.measured);
+
+    // The variants of the installed files only, one per device
+    JSONObject twoFiles = model;
+    JSONObject second = model["variants"][0].to_object();
+    second["file"] = "fake-encoder-fp16.onnx";
+    second["devices"] = JSONArray{"coreml"};
+    second["precision"] = "float16";
+    twoFiles["variants"] = JSONArray{model["variants"][0], second};
+    auto both = ModelManifest::from_json(with_model(twoFiles));
+    CHECK(both.has_value());
+    if (both) {
+        const std::filesystem::path folder = path_from_utf8("store/fake-encoder");
+        const std::vector<ModelVariant> all = model_variants(both->models[0], folder, {});
+        const std::vector<ModelVariant> installed = model_variants(both->models[0], folder, {"fake-encoder-fp16.onnx"});
+        CHECK(all.size() == 3);
+        CHECK(installed.size() == 1 && path_from_utf8(installed[0].file) == folder / "fake-encoder-fp16.onnx");
+        CHECK(installed.size() == 1 && installed[0].device == InferenceDevice::CoreMl && installed[0].precision == ModelPrecision::Float16);
+    }
+}
+
+//=============================================================================================================
+
+void test_manifest_file(const std::filesystem::path& dir)
+{
+    const auto missing = ModelManifest::read(dir / "missing.json");
+    CHECK(!missing.has_value() && missing.error().code == ErrorCode::Io);
+    write_bytes(dir / "broken.json", "{\"schema\":", 10);
+    const auto broken = ModelManifest::read(dir / "broken.json");
+    CHECK(!broken.has_value() && broken.error().code == ErrorCode::Format && std::string(broken.error().what()).find("not a JSON object") != std::string::npos);
+    write_bytes(dir / "other.json", "{\"schema\": \"other\"}", 19);
+    const auto other = ModelManifest::read(dir / "other.json");
+    CHECK(!other.has_value() && other.error().code == ErrorCode::Format && std::string(other.error().what()).find("other.json: not a model manifest") != std::string::npos);
+}
+
+//=============================================================================================================
+
+/** @return A file URL of @p path, also for a drive letter. */
+std::string file_url(const std::filesystem::path& path)
+{
+    std::string text = utf8_from_path(path);
+    std::ranges::replace(text, '\\', '/');
+    if (!text.starts_with('/')) {
+        text.insert(text.begin(), '/');
+    }
+    return "file://" + text;
+}
+
+/** The fetcher of the store, curl, on file URLs: a download, a resumed download and a missing file. */
+void test_curl_fetcher(const std::filesystem::path& source, const std::vector<char>& content, const std::string& sha256)
+{
+    const ModelStore::Fetcher curl = ModelStore::curlFetcher();
+    const std::filesystem::path dir = source / "curl";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const std::filesystem::path part = dir / "fake-encoder.onnx.part";
+    const std::string url = file_url(source / "fake-encoder.onnx");
+
+    const auto fresh = curl(url, part, InstallOptions{});
+    if (!fresh && fresh.error().code == ErrorCode::Unsupported) {
+        std::printf("curl cannot run here (%s): its fetcher is not tested\n", fresh.error().what());
+        return;
+    }
+    CHECK(fresh.has_value());
+    CHECK(file_sha256(part).value_or("") == sha256);
+
+    // The bytes the partial file holds are kept and the rest is appended
+    write_bytes(part, content.data(), kPartialBytes);
+    const auto resumed = curl(url, part, InstallOptions{});
+    CHECK(resumed.has_value());
+    CHECK(file_sha256(part).value_or("") == sha256);
+
+    const auto missing = curl(file_url(source / "missing.onnx"), dir / "missing.onnx.part", InstallOptions{});
+    CHECK(!missing.has_value() && missing.error().code == ErrorCode::Io && std::string(missing.error().what()).find("cannot download") != std::string::npos);
 }
 
 void test_universal_brain_manifest(const std::filesystem::path& root)
@@ -212,6 +354,8 @@ int main()
     CHECK(file_sha256(source / "fake-encoder.onnx").value_or("") == sha256);
 
     test_manifest(sha256);
+    test_manifest_file(source);
+    test_curl_fetcher(source, content, sha256);
     test_universal_brain_manifest(settings);
 
     auto manifest = ModelManifest::from_json(fake_manifest(fake_variant("fake-encoder.onnx", sha256, static_cast<std::int64_t>(kFileBytes))));
