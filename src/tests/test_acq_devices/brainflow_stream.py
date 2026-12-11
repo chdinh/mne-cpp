@@ -9,6 +9,11 @@ The board streams to streaming_board://ADDRESS:PORT, and to FILE with BrainFlow'
 inserts marker 7 after a second. OUT holds the number of rows
 and samples as two int64 values, then the rows x samples array in row-major float64. Exit code 2 when BrainFlow is
 not installed.
+
+BrainFlow's streaming_board streamer queues the samples and sends them in whole batches of BRAINFLOW_BATCH_SIZE
+(default 3) from its own thread, which release_session ends without sending what it still holds: on a busy machine
+whole batches were lost at the end. After stop_stream the script gives that thread half a second to send every whole
+batch, so the stream holds all of BrainFlow's samples but a last partial batch.
 """
 
 import sys
@@ -33,6 +38,7 @@ time.sleep(1.0)
 board.insert_marker(7)
 time.sleep(float(seconds) - 1.0)
 board.stop_stream()
+time.sleep(0.5)
 data = board.get_board_data()
 board.release_session()
 with open(out, "wb") as file:

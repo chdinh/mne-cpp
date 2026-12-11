@@ -36,6 +36,7 @@
 //=============================================================================================================
 
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -3296,7 +3297,12 @@ void TestAcqDevices::testStreamingBoardMatchesBrainFlow()
 
     QTemporaryDir dir;
     const QString out = dir.filePath(QStringLiteral("brainflow.f64"));
+    // BrainFlow sends whole batches of this many samples; the script lets it send all of them before it ends
+    constexpr std::size_t batch = 3;
     QProcess process;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("BRAINFLOW_BATCH_SIZE"), QString::number(batch));
+    process.setProcessEnvironment(environment);
     process.start(python, {QStringLiteral(BRAINFLOW_STREAM_SCRIPT), address, QString::number(port), QStringLiteral("3"), out});
     QVERIFY(process.waitForStarted());
     std::vector<double> got;
@@ -3340,8 +3346,8 @@ void TestAcqDevices::testStreamingBoardMatchesBrainFlow()
     file.read(reinterpret_cast<char*>(brainflow.data()), static_cast<std::streamsize>(brainflow.size() * sizeof(double)));
     QVERIFY(file);
 
-    // BrainFlow streams whole batches, so its copy may hold a last partial batch more
-    QVERIFY2(got.size() / 32 <= samples && got.size() / 32 + 3 > samples, qPrintable(QString("%1 of %2").arg(got.size() / 32).arg(samples)));
+    // Every whole batch arrived; BrainFlow's copy holds the last partial batch more, which it never sends
+    QVERIFY2(got.size() == 32 * (samples - samples % batch), qPrintable(QString("%1 of %2").arg(got.size() / 32).arg(samples)));
     for (std::size_t s = 0; s < got.size() / 32; ++s) {
         for (std::size_t r = 0; r < 32; ++r) {
             QCOMPARE(got[s * 32 + r], brainflow[r * samples + s]);
