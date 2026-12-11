@@ -32,7 +32,8 @@ long it may run, and what it needs.
   output location are not touched.
 
   Tests labelled ``gui`` run on the ``offscreen`` Qt platform unless
-  ``ENVIRONMENT`` sets ``QT_QPA_PLATFORM`` itself.
+  ``ENVIRONMENT`` sets ``QT_QPA_PLATFORM`` itself. Every test gets a settings
+  folder of its own (``MNE_CPP_SETTINGS_DIR``) unless ``ENVIRONMENT`` sets it.
 
   ``REQUIRES_DATA`` paths are relative to ``MNE_TEST_DATA_DIR`` (default:
   ``resources/data``). They become ``REQUIRED_FILES``, so a missing file makes
@@ -200,6 +201,12 @@ function(mne_add_test name)
         set(environment ${arg_ENVIRONMENT})
         if("gui" IN_LIST arg_LABELS AND NOT environment MATCHES "QT_QPA_PLATFORM=")
             list(APPEND environment QT_QPA_PLATFORM=offscreen)
+        endif()
+        # Settings, recent files and the instance files of applications with a control channel go to a folder of
+        # the test's own, so a test neither reads nor changes the user's and parallel tests do not find each other's
+        # applications (mne_mcp connects to every instance file it finds)
+        if(NOT environment MATCHES "MNE_CPP_SETTINGS_DIR=")
+            list(APPEND environment "MNE_CPP_SETTINGS_DIR=${CMAKE_BINARY_DIR}/test-settings/${name}")
         endif()
         if(environment)
             set_property(TEST ${name} PROPERTY ENVIRONMENT ${environment})

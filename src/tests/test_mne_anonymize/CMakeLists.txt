@@ -7,6 +7,17 @@
 cmake_minimum_required(VERSION 3.14)
 project(test_mne_anonymize LANGUAGES CXX)
 
+enable_testing()
+mne_add_test(${PROJECT_NAME}
+    LABELS integration parity
+    TIMEOUT 60
+    REQUIRES_TARGETS mne_anonymize_core mne_anonymize
+    REQUIRES_DATA
+        mne-cpp-test-data/MEG/sample)
+if(MNE_TEST_SKIPPED)
+    return()
+endif()
+
 #Handle qt uic, moc, rrc automatically
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -50,9 +61,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 )
 
 # The tests run the mne_anonymize binary and read the fixtures of data/make_anonymize_oracle.py
-if(TARGET mne_anonymize)
-  add_dependencies(${PROJECT_NAME} mne_anonymize)
-endif()
+add_dependencies(${PROJECT_NAME} mne_anonymize)
 target_compile_definitions(${PROJECT_NAME} PRIVATE ANONYMIZE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
@@ -64,14 +73,6 @@ if(QT_VERSION_MAJOR EQUAL 6)
     qt_finalize_executable(${PROJECT_NAME})
 endif()
 
-
-# Register with CTest
-enable_testing()
-mne_add_test(${PROJECT_NAME}
-    LABELS integration parity
-    TIMEOUT 60
-    REQUIRES_DATA
-        mne-cpp-test-data/MEG/sample)
 if(NOT BUILD_SHARED_LIBS)
     target_compile_definitions(${PROJECT_NAME} PRIVATE STATICBUILD)
 endif()

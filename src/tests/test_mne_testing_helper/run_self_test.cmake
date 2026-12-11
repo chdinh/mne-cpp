@@ -263,7 +263,8 @@ else()
             # The declared metadata is visible to CTest.
             _expect_property(metadata "${helper}" LABELS "requires-data;unit")
             _expect_property(metadata "${helper}" TIMEOUT 120)
-            _expect_property(metadata "${helper}" ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MNE_FIXTURE=1")
+            _expect_property(metadata "${helper}" ENVIRONMENT
+                "QT_QPA_PLATFORM=offscreen;MNE_FIXTURE=1;MNE_CPP_SETTINGS_DIR=${binary_dir}/test-settings/test_helper")
             _expect_property(metadata "${helper}" WORKING_DIRECTORY "${binary_dir}")
             _expect_property(metadata "${helper}" REQUIRED_FILES "${DATA_DIR}/sample/raw.fif")
             _expect_property(metadata "${helper}" MNE_REQUIRES_DATA "sample/raw.fif")

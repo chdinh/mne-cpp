@@ -29,7 +29,7 @@ mne_add_test(${PROJECT_NAME}
     LABELS integration
     TIMEOUT 300
     ENVIRONMENT TZ=UTC
-    REQUIRES_TARGETS mne_anonymize_gui
+    REQUIRES_TARGETS mne_anonymize_gui mne_anonymize_core
     REQUIRES_DATA
         mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif)
 if(MNE_TEST_SKIPPED)
