@@ -89,6 +89,9 @@ jobs:
     - name: Prepare WASM artifacts
       run: |
         rm -rf resources/data
+        # No application builds with Qt for WebAssembly any more (MNE Inspect and the 2.x MNE Browse are retired);
+        # the applications return to the browser without Qt (D51), so bin/ may be empty until then
+        mkdir -p out/wasm/bin
         cp resources/design/logos/qtlogo.svg out/wasm/bin/qtlogo.svg
         if [ -d "out/wasm/examples" ]; then
           cp resources/design/logos/qtlogo.svg out/wasm/examples/qtlogo.svg
