@@ -12982,6 +12982,48 @@
       "sidebar_position": 214
     },
     {
+      "name": "WindowLayout",
+      "module": "viz",
+      "header": "viz/workbench/window_layout.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_workbench",
+      "example": "ex_viz_application",
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 290,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#window_layout_usage"
+      ]
+    },
+    {
+      "name": "StepLayout",
+      "module": "viz",
+      "header": "viz/workbench/window_layout.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_workbench",
+      "example": "ex_viz_application",
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 291,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_snippet": [
+        "ex_viz_application/main.cpp#window_layout_usage"
+      ]
+    },
+    {
       "origin": "custom",
       "mne_c_tool": null,
       "mne_python": null,
