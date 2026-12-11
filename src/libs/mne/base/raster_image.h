@@ -238,6 +238,21 @@ public:
 
     //=========================================================================================================
     /**
+     * Encodes images of one size as an animated PNG (APNG) that plays them in a loop, one after the other; viewers
+     * without APNG support show the first.
+     *
+     * @param[in] frames     The frames, all of the same size.
+     * @param[in] delay_ms   How long each frame is shown, in milliseconds (1 to 65535).
+     * @param[in] text       Text chunks written before the image data, as encode_png() does.
+     *
+     * @return The file contents, or InvalidArgument for no frames, frames of different sizes or a delay out of range.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] static Expected<std::vector<std::uint8_t>> encode_apng(std::span<const RasterImage> frames, int delay_ms, const std::vector<PNGText>& text = {});
+
+    //=========================================================================================================
+    /**
      * Reads the text chunks of a PNG file: tEXt, zTXt and iTXt (compressed or not), in file order.
      *
      * @param[in] png   The file contents.

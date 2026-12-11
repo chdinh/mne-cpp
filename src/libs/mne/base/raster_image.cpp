@@ -30,6 +30,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <string_view>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -182,6 +183,27 @@ void appendChunk(std::vector<std::uint8_t>& out, const char (&type)[5], std::spa
 std::uint32_t readBig32(std::span<const std::uint8_t> bytes, std::size_t at)
 {
     return (std::uint32_t{bytes[at]} << 24) | (std::uint32_t{bytes[at + 1]} << 16) | (std::uint32_t{bytes[at + 2]} << 8) | std::uint32_t{bytes[at + 3]};
+}
+
+// The image data of a PNG: rows of RGB pixels, each with filter "Sub" (1) storing the difference to the pixel on the
+// left, compressed with deflate
+std::vector<std::uint8_t> compressedRows(std::span<const std::uint8_t> rgb, int width, int height)
+{
+    const std::size_t stride = static_cast<std::size_t>(width) * 3;
+    std::vector<std::uint8_t> filtered((stride + 1) * static_cast<std::size_t>(height));
+    for (std::size_t y = 0; y < static_cast<std::size_t>(height); ++y) {
+        std::uint8_t* out = filtered.data() + y * (stride + 1);
+        const std::uint8_t* in = rgb.data() + y * stride;
+        out[0] = 1;
+        for (std::size_t i = 0; i < stride; ++i) {
+            out[i + 1] = static_cast<std::uint8_t>(in[i] - (i >= 3 ? in[i - 3] : 0));
+        }
+    }
+    uLongf compressedSize = compressBound(static_cast<uLong>(filtered.size()));
+    std::vector<std::uint8_t> compressed(compressedSize);
+    compress2(compressed.data(), &compressedSize, filtered.data(), static_cast<uLong>(filtered.size()), Z_DEFAULT_COMPRESSION);
+    compressed.resize(compressedSize);
+    return compressed;
 }
 
 constexpr std::array<std::uint8_t, 8> kPngSignature = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
@@ -605,22 +627,65 @@ std::vector<std::uint8_t> RasterImage::encode_png(const std::vector<PNGText>& te
         }
     }
 
-    // Every row starts with its filter type; "Sub" (1) stores the difference to the pixel on the left
-    const std::size_t stride = static_cast<std::size_t>(m_width) * 3;
-    std::vector<std::uint8_t> filtered((stride + 1) * static_cast<std::size_t>(m_height));
-    for (std::size_t y = 0; y < static_cast<std::size_t>(m_height); ++y) {
-        std::uint8_t* out = filtered.data() + y * (stride + 1);
-        const std::uint8_t* in = m_rgb.data() + y * stride;
-        out[0] = 1;
-        for (std::size_t i = 0; i < stride; ++i) {
-            out[i + 1] = static_cast<std::uint8_t>(in[i] - (i >= 3 ? in[i - 3] : 0));
+    appendChunk(png, "IDAT", compressedRows(m_rgb, m_width, m_height));
+    appendChunk(png, "IEND", {});
+    return png;
+}
+
+//=============================================================================================================
+
+Expected<std::vector<std::uint8_t>> RasterImage::encode_apng(std::span<const RasterImage> frames, int delay_ms, const std::vector<PNGText>& text)
+{
+    if (frames.empty()) {
+        return fail(ErrorCode::InvalidArgument, "an animated PNG needs at least one frame");
+    }
+    if (delay_ms < 1 || delay_ms > 65535) {
+        return fail(ErrorCode::InvalidArgument, "the delay of a frame must be 1 to 65535 ms, not {}", delay_ms);
+    }
+    const int width = frames.front().width();
+    const int height = frames.front().height();
+    for (const RasterImage& frame : frames) {
+        if (frame.width() != width || frame.height() != height) {
+            return fail(ErrorCode::InvalidArgument, "the frames of an animated PNG must have one size: {} x {} and {} x {}", width, height, frame.width(), frame.height());
         }
     }
-    uLongf compressedSize = compressBound(static_cast<uLong>(filtered.size()));
-    std::vector<std::uint8_t> compressed(compressedSize);
-    compress2(compressed.data(), &compressedSize, filtered.data(), static_cast<uLong>(filtered.size()), Z_DEFAULT_COMPRESSION);
-    compressed.resize(compressedSize);
-    appendChunk(png, "IDAT", compressed);
+    // The chunks of the first frame before its image data (IHDR, text), the animation control, then every frame with
+    // its frame control; the image data of the first frame is the default image
+    const std::vector<std::uint8_t> first = frames.front().encode_png(text);
+    std::size_t idat = kPngSignature.size();
+    while (idat + 8 <= first.size() && std::string_view(reinterpret_cast<const char*>(first.data() + idat + 4), 4) != "IDAT") {
+        idat += 12 + readBig32(first, idat);
+    }
+    std::vector<std::uint8_t> png(first.begin(), first.begin() + static_cast<std::ptrdiff_t>(idat));
+    std::vector<std::uint8_t> control;
+    appendBig32(control, static_cast<std::uint32_t>(frames.size()));
+    appendBig32(control, 0); // loop forever
+    appendChunk(png, "acTL", control);
+    std::uint32_t sequence = 0;
+    for (std::size_t f = 0; f < frames.size(); ++f) {
+        std::vector<std::uint8_t> frameControl;
+        appendBig32(frameControl, sequence++);
+        appendBig32(frameControl, static_cast<std::uint32_t>(width));
+        appendBig32(frameControl, static_cast<std::uint32_t>(height));
+        appendBig32(frameControl, 0);
+        appendBig32(frameControl, 0);
+        frameControl.push_back(static_cast<std::uint8_t>(delay_ms >> 8));
+        frameControl.push_back(static_cast<std::uint8_t>(delay_ms & 0xFF));
+        frameControl.push_back(1000 >> 8);
+        frameControl.push_back(1000 & 0xFF);
+        frameControl.push_back(0); // dispose: none
+        frameControl.push_back(0); // blend: source
+        appendChunk(png, "fcTL", frameControl);
+        const std::vector<std::uint8_t> data = compressedRows(frames[f].m_rgb, width, height);
+        if (f == 0) {
+            appendChunk(png, "IDAT", data);
+        } else {
+            std::vector<std::uint8_t> frameData;
+            appendBig32(frameData, sequence++);
+            frameData.insert(frameData.end(), data.begin(), data.end());
+            appendChunk(png, "fdAT", frameData);
+        }
+    }
     appendChunk(png, "IEND", {});
     return png;
 }

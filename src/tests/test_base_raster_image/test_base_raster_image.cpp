@@ -65,6 +65,7 @@ private slots:
     void savePngReportsUnwritablePaths();
     void pngTextRoundTripsAndQtReadsIt();
     void pngTextReadsQtWrittenChunks();
+    void animatedPngHoldsEveryFrame();
 };
 
 //=============================================================================================================
@@ -335,6 +336,84 @@ void TestBaseRasterImage::pngTextReadsQtWrittenChunks()
     QCOMPARE(valueOf("Short"), shortText);
     QCOMPARE(valueOf("LongLatin"), longLatin1);
     QCOMPARE(valueOf("LongUnicode"), longUnicode);
+}
+
+//=============================================================================================================
+
+void TestBaseRasterImage::animatedPngHoldsEveryFrame()
+{
+    // Three frames of one colour each, a pixel marking where they differ
+    std::vector<RasterImage> frames;
+    for (const RGB color : {RGB{200, 30, 40}, RGB{20, 160, 60}, RGB{10, 20, 230}}) {
+        RasterImage frame(7, 4, color);
+        frame.set_pixel(static_cast<int>(frames.size()), 1, {255, 255, 255});
+        frames.push_back(std::move(frame));
+    }
+    const Expected<std::vector<std::uint8_t>> apng = RasterImage::encode_apng(frames, 125, {{"Description", "movie"}});
+    QVERIFY(apng.has_value());
+
+    // The chunks: header and text, the animation control, a frame control before every frame, the first frame's data
+    // the default image and the others' in fdAT with increasing sequence numbers
+    const auto big32 = [&apng](std::size_t at) {
+        return (std::uint32_t{(*apng)[at]} << 24) | (std::uint32_t{(*apng)[at + 1]} << 16) | (std::uint32_t{(*apng)[at + 2]} << 8) | std::uint32_t{(*apng)[at + 3]};
+    };
+    std::vector<std::string> types;
+    std::vector<std::vector<std::uint8_t>> frameData;
+    std::vector<std::uint32_t> sequence;
+    std::vector<std::uint8_t> header;
+    for (std::size_t at = 8; at + 12 <= apng->size();) {
+        const std::uint32_t length = big32(at);
+        const std::string type(reinterpret_cast<const char*>(apng->data() + at + 4), 4);
+        const auto body = apng->begin() + static_cast<std::ptrdiff_t>(at + 8);
+        types.push_back(type);
+        if (type == "IHDR") {
+            header.assign(apng->begin() + static_cast<std::ptrdiff_t>(at), body + length + 4);
+        } else if (type == "acTL") {
+            QCOMPARE(big32(at + 8), std::uint32_t{3});
+            QCOMPARE(big32(at + 12), std::uint32_t{0});
+        } else if (type == "fcTL") {
+            sequence.push_back(big32(at + 8));
+            QCOMPARE(big32(at + 12), std::uint32_t{7});
+            QCOMPARE(big32(at + 16), std::uint32_t{4});
+            QCOMPARE((std::uint32_t{(*apng)[at + 28]} << 8) | (*apng)[at + 29], std::uint32_t{125});
+            QCOMPARE((std::uint32_t{(*apng)[at + 30]} << 8) | (*apng)[at + 31], std::uint32_t{1000});
+        } else if (type == "IDAT") {
+            frameData.emplace_back(body, body + length);
+        } else if (type == "fdAT") {
+            sequence.push_back(big32(at + 8));
+            frameData.emplace_back(body + 4, body + length);
+        }
+        at += 12 + length;
+    }
+    QCOMPARE(types, (std::vector<std::string>{"IHDR", "tEXt", "acTL", "fcTL", "IDAT", "fcTL", "fdAT", "fcTL", "fdAT", "IEND"}));
+    QCOMPARE(sequence, (std::vector<std::uint32_t>{0, 1, 2, 3, 4}));
+
+    // Every frame's data decodes to its pixels; viewers without animation show the first frame
+    const Expected<RasterImage> still = RasterImage::decode_png(*apng);
+    QVERIFY(still.has_value());
+    QVERIFY(std::ranges::equal(still->rgb(), frames[0].rgb()));
+    QImage qt;
+    QVERIFY(qt.loadFromData(apng->data(), static_cast<int>(apng->size()), "PNG"));
+    QCOMPARE(qt.pixel(0, 0), qRgb(200, 30, 40));
+    for (std::size_t f = 0; f < frames.size(); ++f) {
+        std::vector<std::uint8_t> png{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+        png.insert(png.end(), header.begin(), header.end());
+        const auto length = static_cast<std::uint32_t>(frameData[f].size());
+        png.insert(png.end(), {static_cast<std::uint8_t>(length >> 24), static_cast<std::uint8_t>(length >> 16), static_cast<std::uint8_t>(length >> 8), static_cast<std::uint8_t>(length)});
+        png.insert(png.end(), {'I', 'D', 'A', 'T'});
+        png.insert(png.end(), frameData[f].begin(), frameData[f].end());
+        png.insert(png.end(), {0, 0, 0, 0, 0, 0, 0, 0, 'I', 'E', 'N', 'D', 0, 0, 0, 0});
+        const Expected<RasterImage> decoded = RasterImage::decode_png(png);
+        QVERIFY(decoded.has_value());
+        QVERIFY(std::ranges::equal(decoded->rgb(), frames[f].rgb()));
+    }
+
+    // No frames, frames of two sizes or a delay out of range are refused
+    QVERIFY(!RasterImage::encode_apng({}, 100).has_value());
+    frames.emplace_back(3, 3);
+    QVERIFY(!RasterImage::encode_apng(frames, 100).has_value());
+    frames.pop_back();
+    QVERIFY(!RasterImage::encode_apng(frames, 0).has_value());
 }
 
 //=============================================================================================================
