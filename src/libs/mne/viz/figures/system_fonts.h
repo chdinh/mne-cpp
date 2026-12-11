@@ -10,7 +10,8 @@
  * @brief    SystemFonts finds the TrueType fonts installed on the system, without a font service.
  *
  * The platform font directories are scanned once, on first use; of every face only the table directory, the
- * name table and the OS/2 table are read. Faces are loaded when they are first drawn.
+ * name table and the OS/2 table are read, and an index file keeps them for the next process, which opens only the
+ * font files that changed. Faces are loaded when they are first drawn.
  */
 
 #ifndef VIZ_SYSTEM_FONTS_H
@@ -79,18 +80,32 @@ public:
     /**
      * @param[in] directories          Directories scanned recursively for .ttf, .ttc and .otf files.
      * @param[in] preferred_families   Families tried in order for fonts without family.
+     * @param[in] index_file           File that keeps the index between processes, one per set of directories;
+     *                                 empty for none. A font file whose size and modification time match its
+     *                                 record is not opened again: with an on-access virus scanner every open waits
+     *                                 for a verdict, which under load makes a scan of hundreds of fonts take minutes.
      *
      * @since 3.0.0
      */
-    explicit SystemFonts(std::vector<std::filesystem::path> directories, std::vector<std::string> preferred_families = default_families());
+    explicit SystemFonts(std::vector<std::filesystem::path> directories, std::vector<std::string> preferred_families = default_families(),
+                         std::filesystem::path index_file = {});
 
     //=========================================================================================================
     /**
-     * @return The fonts of default_directories(), shared by the whole process.
+     * @return The fonts of default_directories(), shared by the whole process, with the index file
+     *         default_index_file().
      *
      * @since 3.0.0
      */
     static std::shared_ptr<const SystemFonts> shared();
+
+    //=========================================================================================================
+    /**
+     * @return The index file of shared(): system_fonts.index in mne::user_settings_dir().
+     *
+     * @since 3.0.0
+     */
+    static std::filesystem::path default_index_file();
 
     //=========================================================================================================
     /**
@@ -111,7 +126,8 @@ public:
 
     //=========================================================================================================
     /**
-     * @return Every installed TrueType face, sorted by path; scanned on the first call.
+     * @return Every installed TrueType face, sorted by path; scanned on the first call, from the index file where
+     *         a font file is unchanged.
      *
      * @since 3.0.0
      */
@@ -137,6 +153,7 @@ private:
 
     std::vector<std::filesystem::path> m_directories;
     std::vector<std::string> m_preferredFamilies;
+    std::filesystem::path m_indexFile;
 
     mutable std::once_flag m_indexed;
     mutable std::vector<SystemFontInfo> m_faces;

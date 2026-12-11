@@ -16,14 +16,20 @@
 
 #include "system_fonts.h"
 #include "detail/font_names.h"
+#include <mne/base/process.h>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <algorithm>
+#include <charconv>
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
+#include <locale>
+#include <optional>
 #include <set>
 #include <system_error>
 #include <tuple>
@@ -146,6 +152,147 @@ void indexFile(const fs::path& path, std::vector<SystemFontInfo>& out)
     }
 }
 
+// The size and modification time of a font file; a record of the index file whose stamp still matches is current
+struct FileStamp
+{
+    std::uintmax_t size = 0;
+    std::int64_t modified = 0; // nanoseconds since the epoch of the file clock
+
+    bool operator==(const FileStamp&) const = default;
+};
+
+std::optional<FileStamp> file_stamp(const fs::path& file)
+{
+    std::error_code error;
+    const std::uintmax_t size = fs::file_size(file, error);
+    if (error) {
+        return std::nullopt;
+    }
+    const fs::file_time_type modified = fs::last_write_time(file, error);
+    if (error) {
+        return std::nullopt;
+    }
+    FileStamp stamp;
+    stamp.size = size;
+    stamp.modified = std::chrono::duration_cast<std::chrono::nanoseconds>(modified.time_since_epoch()).count();
+    return stamp;
+}
+
+// The faces of one font file as the index file keeps them
+struct IndexedFile
+{
+    FileStamp stamp;
+    std::vector<SystemFontInfo> faces;
+};
+
+constexpr std::string_view kIndexHeader = "mne-cpp system font index 1";
+
+std::vector<std::string_view> split_tabs(std::string_view line)
+{
+    std::vector<std::string_view> fields;
+    for (;;) {
+        const std::size_t tab = line.find('\t');
+        fields.push_back(line.substr(0, tab));
+        if (tab == std::string_view::npos) {
+            return fields;
+        }
+        line.remove_prefix(tab + 1);
+    }
+}
+
+template<typename T>
+bool parse_number(std::string_view text, T& value)
+{
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    return error == std::errc{} && end == text.data() + text.size();
+}
+
+// The records of an index file by the UTF-8 path of the font file; empty if there is none or it is damaged
+std::map<std::string, IndexedFile> read_index(const fs::path& file)
+{
+    std::ifstream in(file, std::ios::binary);
+    std::string line;
+    if (!in || !std::getline(in, line) || line != kIndexHeader) {
+        return {};
+    }
+    std::map<std::string, IndexedFile> index;
+    IndexedFile* current = nullptr;
+    while (std::getline(in, line)) {
+        const std::vector<std::string_view> fields = split_tabs(line);
+        if (fields.size() == 4 && fields[0] == "file") {
+            IndexedFile entry;
+            if (!parse_number(fields[2], entry.stamp.size) || !parse_number(fields[3], entry.stamp.modified)) {
+                return {};
+            }
+            current = &(index[std::string(fields[1])] = std::move(entry));
+        } else if (fields.size() == 10 && fields[0] == "face" && current != nullptr) {
+            SystemFontInfo info;
+            int italic = 0;
+            bool valid = parse_number(fields[1], info.face_index) && parse_number(fields[2], info.weight) && parse_number(fields[3], italic);
+            for (std::size_t k = 0; k < 4; ++k) {
+                valid = valid && parse_number(fields[4 + k], info.unicode_ranges[k]);
+            }
+            if (!valid) {
+                return {};
+            }
+            info.italic = italic != 0;
+            info.family = fields[8];
+            info.style = fields[9];
+            current->faces.push_back(std::move(info));
+        } else {
+            return {};
+        }
+    }
+    return index;
+}
+
+bool fits_index(std::string_view text)
+{
+    return text.find_first_of("\t\n\r") == std::string_view::npos;
+}
+
+// Replaces the index file in one step, so a process that reads it at the same time sees the old or the new one
+void write_index(const fs::path& file, const std::vector<std::pair<std::string, IndexedFile>>& records, const void* writer)
+{
+    std::error_code error;
+    if (file.has_parent_path()) {
+        fs::create_directories(file.parent_path(), error);
+    }
+    fs::path temporary = file;
+    temporary += ".tmp" + std::to_string(mne::current_process_id()) + "-" + std::to_string(reinterpret_cast<std::uintptr_t>(writer));
+    bool written = false;
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        out.imbue(std::locale::classic());
+        out << kIndexHeader << '\n';
+        for (const auto& [path, entry] : records) {
+            const bool fits = fits_index(path) && std::all_of(entry.faces.begin(), entry.faces.end(), [](const SystemFontInfo& info) {
+                                  return fits_index(info.family) && fits_index(info.style);
+                              });
+            if (!fits) {
+                continue; // indexed anew in the next process
+            }
+            out << "file\t" << path << '\t' << entry.stamp.size << '\t' << entry.stamp.modified << '\n';
+            for (const SystemFontInfo& info : entry.faces) {
+                out << "face\t" << info.face_index << '\t' << info.weight << '\t' << (info.italic ? 1 : 0);
+                for (const std::uint32_t range : info.unicode_ranges) {
+                    out << '\t' << range;
+                }
+                out << '\t' << info.family << '\t' << info.style << '\n';
+            }
+        }
+        out.flush();
+        written = static_cast<bool>(out);
+    }
+    if (written) {
+        fs::rename(temporary, file, error);
+        written = !error;
+    }
+    if (!written) {
+        fs::remove(temporary, error);
+    }
+}
+
 // The OS/2 Unicode range bit of a code point, -1 if not in the table
 int unicodeRangeBit(char32_t c)
 {
@@ -235,9 +382,10 @@ int matchScore(const SystemFontInfo& info, bool bold, bool italic, bool hasHeavy
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
-SystemFonts::SystemFonts(std::vector<fs::path> directories, std::vector<std::string> preferred_families)
+SystemFonts::SystemFonts(std::vector<fs::path> directories, std::vector<std::string> preferred_families, fs::path index_file)
 : m_directories(std::move(directories))
 , m_preferredFamilies(std::move(preferred_families))
+, m_indexFile(std::move(index_file))
 {
 }
 
@@ -245,8 +393,15 @@ SystemFonts::SystemFonts(std::vector<fs::path> directories, std::vector<std::str
 
 std::shared_ptr<const SystemFonts> SystemFonts::shared()
 {
-    static const std::shared_ptr<const SystemFonts> instance = std::make_shared<SystemFonts>(default_directories());
+    static const std::shared_ptr<const SystemFonts> instance = std::make_shared<SystemFonts>(default_directories(), default_families(), default_index_file());
     return instance;
+}
+
+//=============================================================================================================
+
+fs::path SystemFonts::default_index_file()
+{
+    return mne::user_settings_dir() / "system_fonts.index";
 }
 
 //=============================================================================================================
@@ -323,8 +478,34 @@ const std::vector<SystemFontInfo>& SystemFonts::faces() const
                 }
             }
         }
+        // A font file with the size and modification time of its record is taken from the index file and not opened:
+        // an on-access virus scanner makes every open wait for its verdict, and there may be hundreds of font files
+        const std::map<std::string, IndexedFile> stored = m_indexFile.empty() ? std::map<std::string, IndexedFile>{} : read_index(m_indexFile);
+        std::vector<std::pair<std::string, IndexedFile>> records;
+        bool opened = false;
         for (const fs::path& file : files) {
-            indexFile(file, m_faces);
+            const std::optional<FileStamp> stamp = file_stamp(file);
+            const std::string key = mne::utf8_from_path(file);
+            const auto known = stamp ? stored.find(key) : stored.end();
+            const auto first = static_cast<std::ptrdiff_t>(m_faces.size());
+            if (known != stored.end() && known->second.stamp == *stamp) {
+                for (SystemFontInfo info : known->second.faces) {
+                    info.path = file;
+                    m_faces.push_back(std::move(info));
+                }
+            } else {
+                indexFile(file, m_faces);
+                opened = true;
+            }
+            if (stamp) {
+                IndexedFile entry;
+                entry.stamp = *stamp;
+                entry.faces.assign(m_faces.begin() + first, m_faces.end());
+                records.emplace_back(key, std::move(entry));
+            }
+        }
+        if (!m_indexFile.empty() && (opened || records.size() != stored.size())) {
+            write_index(m_indexFile, records, this);
         }
     });
     return m_faces;
