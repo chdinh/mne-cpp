@@ -71,7 +71,7 @@ Qt-free (85): `acquisition/mne_acq_bench`, `conversion/mne_brain_vision2fiff`, `
 
 Units under `src/apps`. UI files include a Qt Widgets/Gui/OpenGL/Svg header, use such a class, have a Qt Designer form or host a `viz_qt` class (a header and its source count together); non-UI files use Qt for anything else. "Replaceable in UI files" counts Qt containers, files, threads, JSON, network, random numbers, regular expressions and smart pointers inside UI files. Tokens, non-UI tokens and non-UI files may only fall; a Qt-free unit stays Qt-free (G13, T10.8).
 
-6 units, 2 with Qt: 604 Qt tokens, 0 of them in non-UI files; 9 UI and 0 non-UI files with Qt of 99 source files.
+6 units, 2 with Qt: 604 Qt tokens, 0 of them in non-UI files; 9 UI and 0 non-UI files with Qt of 101 source files.
 
 | Unit | Qt modules | Tokens | Non-UI tokens | Replaceable in UI files | UI files | Non-UI files | Source files | containers | files | global | gui | objects_signals | other | strings | time |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|

@@ -14,7 +14,7 @@
   },
   "gates": {
     "G1_test_integrity": {
-      "registered": 324,
+      "registered": 325,
       "conditional": 6,
       "unregistered": 3,
       "without_labels": 0,
@@ -117,6 +117,7 @@
           "test_engine_setup",
           "test_engine_signal_output",
           "test_engine_volume_folder_source",
+          "test_fwd_anatomy_setup",
           "test_fwd_coregistration",
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
@@ -254,6 +255,7 @@
           "test_engine_setup",
           "test_engine_signal_output",
           "test_engine_volume_folder_source",
+          "test_fwd_anatomy_setup",
           "test_fwd_coregistration",
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
@@ -391,6 +393,7 @@
           "test_engine_setup",
           "test_engine_signal_output",
           "test_engine_volume_folder_source",
+          "test_fwd_anatomy_setup",
           "test_fwd_coregistration",
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
@@ -528,6 +531,7 @@
           "test_engine_setup",
           "test_engine_signal_output",
           "test_engine_volume_folder_source",
+          "test_fwd_anatomy_setup",
           "test_fwd_coregistration",
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
@@ -665,6 +669,7 @@
           "test_engine_setup",
           "test_engine_signal_output",
           "test_engine_volume_folder_source",
+          "test_fwd_anatomy_setup",
           "test_fwd_coregistration",
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
@@ -802,6 +807,7 @@
           "test_engine_setup",
           "test_engine_signal_output",
           "test_engine_volume_folder_source",
+          "test_fwd_anatomy_setup",
           "test_fwd_coregistration",
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
@@ -880,15 +886,15 @@
       }
     },
     "G3_api_documentation": {
-      "public_api_units": 781,
+      "public_api_units": 788,
       "exported_not_registered": 5,
-      "example_eligible": 591,
-      "eligible_backed_percent": 99.15,
-      "snippets": 623,
-      "registered_test_percent": 88.14
+      "example_eligible": 595,
+      "eligible_backed_percent": 99.16,
+      "snippets": 628,
+      "registered_test_percent": 88.25
     },
     "G4_screenshots": {
-      "referenced_images": 48,
+      "referenced_images": 52,
       "referenced_without_producer": 0,
       "doc_shots_run_in_ci": true,
       "placeholder_workflows": 0,
@@ -917,9 +923,9 @@
         "missing": 145,
         "not-applicable": 8
       },
-      "claims": 375,
+      "claims": 379,
       "claims_by_evidence": {
-        "cross-validated-static": 189,
+        "cross-validated-static": 193,
         "cross-validated-live": 1,
         "tested": 183,
         "unverified": 2
@@ -927,7 +933,7 @@
       "claims_by_status": {
         "equivalent": 135,
         "exceeds": 0,
-        "implemented": 145,
+        "implemented": 149,
         "partial": 95
       },
       "equivalence_without_static_evidence": []

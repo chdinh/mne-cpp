@@ -6,9 +6,9 @@
     "commit": "4e4bef9ad10ee33ccfe778c84d332be8477def8c"
   },
   "summary": {
-    "directories": 327,
+    "directories": 328,
     "registration": {
-      "unconditional": 318,
+      "unconditional": 319,
       "conditional": 6,
       "unregistered": 3
     },
@@ -17,9 +17,9 @@
     "without_labels": 0,
     "without_timeout": 0,
     "requirements": {
-      "freesurfer": 3,
+      "freesurfer": 4,
       "python": 14,
-      "sample-data": 28,
+      "sample-data": 29,
       "test-data": 122
     },
     "gui": 21,
@@ -112,6 +112,7 @@
           "test_engine_setup",
           "test_engine_signal_output",
           "test_engine_volume_folder_source",
+          "test_fwd_anatomy_setup",
           "test_fwd_coregistration",
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
@@ -423,6 +424,7 @@
           "test_engine_setup",
           "test_engine_signal_output",
           "test_engine_volume_folder_source",
+          "test_fwd_anatomy_setup",
           "test_fwd_coregistration",
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
@@ -734,6 +736,7 @@
           "test_engine_setup",
           "test_engine_signal_output",
           "test_engine_volume_folder_source",
+          "test_fwd_anatomy_setup",
           "test_fwd_coregistration",
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
@@ -1045,6 +1048,7 @@
           "test_engine_setup",
           "test_engine_signal_output",
           "test_engine_volume_folder_source",
+          "test_fwd_anatomy_setup",
           "test_fwd_coregistration",
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
@@ -1356,6 +1360,7 @@
           "test_engine_setup",
           "test_engine_signal_output",
           "test_engine_volume_folder_source",
+          "test_fwd_anatomy_setup",
           "test_fwd_coregistration",
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
@@ -1667,6 +1672,7 @@
           "test_engine_setup",
           "test_engine_signal_output",
           "test_engine_volume_folder_source",
+          "test_fwd_anatomy_setup",
           "test_fwd_coregistration",
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
@@ -2439,6 +2445,7 @@
       ],
       "timeout": 600,
       "requirements": [
+        "freesurfer",
         "sample-data",
         "test-data"
       ],
@@ -7415,6 +7422,47 @@
         "windows-2025-vs2026-qt-min": "run"
       },
       "registry_classes": []
+    },
+    {
+      "name": "test_fwd_anatomy_setup",
+      "cmake": "src/tests/test_fwd_anatomy_setup/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_fwd_anatomy_setup"
+      ],
+      "labels": [
+        "integration",
+        "parity",
+        "requires-data"
+      ],
+      "timeout": 900,
+      "requirements": [
+        "sample-data"
+      ],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": [
+        "BEMModel",
+        "BEMModelSetup",
+        "SourceSpaceSetup",
+        "SourceSpacing"
+      ]
     },
     {
       "name": "test_fwd_bem_data",
@@ -12444,6 +12492,9 @@
         "CommandHistory",
         "CommandModel",
         "FrameStatistics",
+        "JobContext",
+        "JobPlan",
+        "JobStatus",
         "RegistryCommand",
         "UndoableChange",
         "WindowArguments",

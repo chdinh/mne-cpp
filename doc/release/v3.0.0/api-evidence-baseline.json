@@ -3,24 +3,24 @@
   "generated_by": "scripts/quality/audit_api_evidence.py",
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
-    "exported_classes": 529,
-    "exported_free_functions": 364,
-    "registered_classes": 776,
+    "exported_classes": 536,
+    "exported_free_functions": 373,
+    "registered_classes": 783,
     "exported_not_registered": 5,
     "registered_function_modules": 13,
     "registered_header_only": 239,
     "registered_stale": 0,
-    "registered_with_test": 684,
+    "registered_with_test": 691,
     "registered_test_unresolved": 0,
-    "registered_with_example": 588,
+    "registered_with_example": 592,
     "registered_example_not_built": 0,
-    "registered_with_python_equiv": 112,
+    "registered_with_python_equiv": 116,
     "registered_without_api_page": 0,
-    "with_snippet": 623,
-    "public_api_units": 781,
-    "example_eligible": 591,
-    "example_exempt": 190,
-    "eligible_backed_by_registry_example": 586,
+    "with_snippet": 628,
+    "public_api_units": 788,
+    "example_eligible": 595,
+    "example_exempt": 193,
+    "eligible_backed_by_registry_example": 590,
     "eligible_used_by_some_example": 3,
     "examples_on_disk": 93,
     "examples_built": 93
@@ -99,13 +99,13 @@
       "with_snippet": 8
     },
     "fwd": {
-      "public": 27,
-      "registered": 27,
-      "with_test": 8,
-      "eligible": 21,
-      "eligible_with_registry_example": 21,
+      "public": 31,
+      "registered": 31,
+      "with_test": 12,
+      "eligible": 22,
+      "eligible_with_registry_example": 22,
       "eligible_used_by_example": 0,
-      "with_snippet": 21
+      "with_snippet": 23
     },
     "inv": {
       "public": 50,
@@ -189,13 +189,13 @@
       "with_snippet": 8
     },
     "viz": {
-      "public": 281,
-      "registered": 281,
-      "with_test": 279,
-      "eligible": 126,
-      "eligible_with_registry_example": 126,
+      "public": 284,
+      "registered": 284,
+      "with_test": 282,
+      "eligible": 129,
+      "eligible_with_registry_example": 129,
       "eligible_used_by_example": 0,
-      "with_snippet": 145
+      "with_snippet": 148
     }
   },
   "exported_free_functions": [
@@ -1360,6 +1360,46 @@
       "library": "engine"
     },
     {
+      "name": "make_bem_model",
+      "header": "fwd/bem/bem_model_setup.h",
+      "library": "fwd"
+    },
+    {
+      "name": "make_bem_solution",
+      "header": "fwd/bem/bem_model_setup.h",
+      "library": "fwd"
+    },
+    {
+      "name": "make_head_surface",
+      "header": "fwd/bem/bem_model_setup.h",
+      "library": "fwd"
+    },
+    {
+      "name": "bem_model_file_name",
+      "header": "fwd/bem/bem_model_setup.h",
+      "library": "fwd"
+    },
+    {
+      "name": "setup_source_space",
+      "header": "fwd/source_space/source_space_setup.h",
+      "library": "fwd"
+    },
+    {
+      "name": "tessellate_octahedron",
+      "header": "fwd/source_space/source_space_setup.h",
+      "library": "fwd"
+    },
+    {
+      "name": "nearest_sources_on_surface",
+      "header": "fwd/source_space/source_space_setup.h",
+      "library": "fwd"
+    },
+    {
+      "name": "surface_vertex_normals",
+      "header": "fwd/source_space/source_space_setup.h",
+      "library": "fwd"
+    },
+    {
       "name": "adjust_baseline",
       "header": "inv/dipole_fit/detail/evoked_values.h",
       "library": "inv"
@@ -1563,6 +1603,11 @@
       "name": "parse_progress_line",
       "header": "pybridge/python_runner.h",
       "library": "pybridge"
+    },
+    {
+      "name": "job_state_name",
+      "header": "viz/app/application_job.h",
+      "library": "viz"
     },
     {
       "name": "render_window_image",
@@ -9291,6 +9336,44 @@
       "exempt_reason": null
     },
     {
+      "name": "BEMModel",
+      "header": "fwd/bem/bem_model_setup.h",
+      "library": "fwd",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_fwd_anatomy_setup",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/fwd/bem-model.mdx",
+      "python_equiv": "mne.make_bem_model",
+      "example_eligible": false,
+      "exempt_reason": "registry: The result of make_bem_model(), which needs the BEM surfaces of a subject that the MNE-CPP test data lacks; test_fwd_anatomy_setup and mne_analyze use it on the MNE sample subject."
+    },
+    {
+      "name": "BEMModelSetup",
+      "header": "fwd/bem/bem_model_setup.h",
+      "library": "fwd",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_fwd_anatomy_setup",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/fwd/bem-model-setup.mdx",
+      "python_equiv": "mne.make_bem_model",
+      "example_eligible": false,
+      "exempt_reason": "registry: make_bem_model() needs the watershed or FLASH surfaces bem/inner_skull.surf, outer_skull.surf and outer_skin.surf of a subject, which the MNE-CPP test data lacks; test_fwd_anatomy_setup and mne_analyze run it on the MNE sample subject against MNE-Python."
+    },
+    {
       "name": "BEMSurface",
       "header": "fwd/bem/bem_surface.h",
       "library": "fwd",
@@ -9658,6 +9741,48 @@
       ],
       "api_page": "doc/website/docs/api/fwd/source-space-hemisphere.mdx",
       "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "SourceSpaceSetup",
+      "header": "fwd/source_space/source_space_setup.h",
+      "library": "fwd",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_fwd_anatomy_setup",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [
+        "ex_bem_source_spaces/main.cpp#mne_source_space_setup_usage"
+      ],
+      "api_page": "doc/website/docs/api/fwd/source-space-setup.mdx",
+      "python_equiv": "mne.setup_source_space",
+      "example_eligible": false,
+      "exempt_reason": "registry: setup_source_space() needs a FreeSurfer subject with ?h.sphere, which the MNE-CPP test data lacks; test_fwd_anatomy_setup and the Anatomy step of mne_analyze run it on the MNE sample subject against MNE-Python."
+    },
+    {
+      "name": "SourceSpacing",
+      "header": "fwd/source_space/source_space_setup.h",
+      "library": "fwd",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_fwd_anatomy_setup",
+      "test_resolves": true,
+      "example": "ex_bem_source_spaces",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_bem_source_spaces/main.cpp#mne_source_space_setup_usage"
+      ],
+      "api_page": "doc/website/docs/api/fwd/source-spacing.mdx",
+      "python_equiv": "mne.setup_source_space",
       "example_eligible": true,
       "exempt_reason": null
     },
@@ -13184,6 +13309,75 @@
         "ex_viz_application/main.cpp#frame_usage"
       ],
       "api_page": "doc/website/docs/api/viz/application-frame.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "JobContext",
+      "header": "viz/app/application_job.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#job_usage",
+        "ex_viz_application/main.cpp#job_usage",
+        "ex_viz_application/main.cpp#job_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/job-context.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "JobPlan",
+      "header": "viz/app/application_job.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#job_usage",
+        "ex_viz_application/main.cpp#job_usage",
+        "ex_viz_application/main.cpp#job_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/job-plan.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "JobStatus",
+      "header": "viz/app/application_job.h",
+      "library": "viz",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_viz_application",
+      "test_resolves": true,
+      "example": "ex_viz_application",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_viz_application/main.cpp#job_usage",
+        "ex_viz_application/main.cpp#job_usage",
+        "ex_viz_application/main.cpp#job_usage"
+      ],
+      "api_page": "doc/website/docs/api/viz/job-status.mdx",
       "python_equiv": null,
       "example_eligible": true,
       "exempt_reason": null

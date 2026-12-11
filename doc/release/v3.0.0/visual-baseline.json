@@ -2,8 +2,8 @@
   "schema_version": 1,
   "generated_by": "scripts/quality/audit_visual_assets.py",
   "summary": {
-    "manifest_shots": 48,
-    "referenced_images": 48,
+    "manifest_shots": 52,
+    "referenced_images": 52,
     "referenced_without_producer": 0,
     "produced_without_consumer": 0,
     "implemented_kinds": [
@@ -120,6 +120,54 @@
       "producer": "implemented",
       "consumers": [
         "doc/website/docs/manual/mne-align.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/anatomy-bem-brain",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        700
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/anatomy-bem-mri",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        360
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/anatomy-dark",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/anatomy-source-space",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        700
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
       ]
     },
     {
