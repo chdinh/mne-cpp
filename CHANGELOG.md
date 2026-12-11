@@ -3232,6 +3232,24 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 | Qt usage `mne_browse` | 4,180 tokens | `qt_free` |
 | coverage floor `src/apps/mne_browse` | 64 % | 80 % (measured 90.9 % locally) |
 
+### Window management of the shared frame; themes called Light and Dark (D57; N11)
+
+- Every step of an application on the shared frame opens only the tiles it needs (`StepLayout`, `WindowLayout`); a
+  person's changes are kept per application and step (`layout.json` in the application's settings folder) and can be
+  undone. MNE Analyze: Labels shows the brain with the estimate and the label time courses, the coregistration scene
+  only Alignment; each step panel shows its own last job; the inspector is titled by what it shows.
+- A layout button next to the search opens a popover with an eye per tile and side panel, the inspector mode
+  (*Automatic*, *Always*, *Hidden*) and *Reset layout*; a dot tells that views are hidden. Every tile header has a
+  *Hide* button next to maximise. Clicking the active rail icon collapses the side panel.
+- Commands: `ui.tiles.show`, `ui.tiles.hide`, `ui.inspector.mode`, `ui.sidebar.toggle`; `ui.inspect` reports the
+  layout. **Renamed without aliases (D28):** `ui.tiles` -> `ui.tiles.list`, `view.reset_layout` -> `ui.layout.reset`.
+- The themes are called *Light* and *Dark* in every application (before: Clinic Light, Recording Dark, Analyze, Browse
+  and Anonymize Light and Dark); the accent colours per application are unchanged.
+- `TileLayout::DetachedTile` is renamed `ParkedTile`; new icons EyeOff, Panels, PanelLeft, PanelRight; new manual page
+  "The application window".
+- The command search stays in the top bar when the stepper is long (it gives way only when the current step would lose
+  its place, as the layout button).
+
 ### Workflow scenarios (TASK 23, T23.1, D56; N11)
 
 Documented workflows of the applications become tests: `src/tests/workflows/<application>/<name>.scenario.json`
