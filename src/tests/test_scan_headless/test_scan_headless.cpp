@@ -170,7 +170,7 @@ void TestScanHeadless::initTestCase()
 void TestScanHeadless::reportsUsageErrors()
 {
     const auto run = [](std::vector<std::string> args) {
-        return run_process(mne_scan(), args, ProcessOptions{.working_dir = {}, .environment = {}, .timeout = 60s, .on_output = {}});
+        return run_process(mne_scan(), args, ProcessOptions{.working_dir = {}, .environment = {}, .timeout = 60s, .on_output = {}, .cancelled = {}});
     };
     QCOMPARE(run({"--size", "1x1"}).exit_code, 2);                             // a wrong option of the window
     QCOMPARE(run({"--headless"}).exit_code, 2);                                // neither a project nor --control
@@ -201,7 +201,7 @@ void TestScanHeadless::averagesTheSampleRecordingLikeTheFile()
 
     // The whole recording replayed as fast as the setup computes, headless
     const ProcessResult run = run_process(mne_scan(), std::vector<std::string>{"--headless", setup.string(), "--uri", uri, "--output", output.string(), "--json"},
-                                          ProcessOptions{.working_dir = {}, .environment = {}, .timeout = 600s, .on_output = {}});
+                                          ProcessOptions{.working_dir = {}, .environment = {}, .timeout = 600s, .on_output = {}, .cancelled = {}});
     QVERIFY2(run.ok(), (run.std_out + run.std_err).c_str());
     const auto lines = json_lines(run.std_out);
     QVERIFY(lines.contains("loaded"));
