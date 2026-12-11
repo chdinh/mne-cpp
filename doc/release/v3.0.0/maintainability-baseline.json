@@ -3,7 +3,7 @@
   "generated_by": "scripts/quality/audit_maintainability.py",
   "policy": "scripts/quality/maintainability_policy.json",
   "scanned_files": 1449,
-  "scanned_lines": 415175,
+  "scanned_lines": 415373,
   "metrics": {
     "null_macro": {
       "total": 0,
