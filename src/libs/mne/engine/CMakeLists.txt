@@ -129,9 +129,9 @@ if(NOT BUILD_SHARED_LIBS)
 endif()
 
 install(TARGETS ${PROJECT_NAME} ${MNE_CPP_EXPORT_SET}
-    RUNTIME DESTINATION bin COMPONENT runtime
-    LIBRARY DESTINATION lib COMPONENT runtime
-    ARCHIVE DESTINATION lib COMPONENT sdk
+    RUNTIME DESTINATION bin COMPONENT ${PROJECT_NAME}
+    LIBRARY DESTINATION lib COMPONENT ${PROJECT_NAME}
+    ARCHIVE DESTINATION lib COMPONENT ${PROJECT_NAME}_sdk
 )
 
 # Install public headers for SDK
@@ -139,6 +139,6 @@ foreach(_header ${HEADERS})
     get_filename_component(_dir "${_header}" DIRECTORY)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${_header}"
         DESTINATION include/mne/engine/${_dir}
-        COMPONENT sdk
+        COMPONENT ${PROJECT_NAME}_sdk
     )
 endforeach()

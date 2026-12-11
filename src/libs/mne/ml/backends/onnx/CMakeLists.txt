@@ -70,19 +70,19 @@ if(_ort_loc)
       COMMENT "Copying ONNX Runtime: ${_ort_lib}")
   endforeach()
   if(_ort_libs)
-    install(FILES ${_ort_libs} DESTINATION ${_ort_destination} COMPONENT runtime)
+    install(FILES ${_ort_libs} DESTINATION ${_ort_destination} COMPONENT ${PROJECT_NAME})
   endif()
 endif()
 
 install(TARGETS ${PROJECT_NAME} ${MNE_CPP_EXPORT_SET}
-  RUNTIME DESTINATION bin COMPONENT runtime
-  LIBRARY DESTINATION lib COMPONENT runtime
-  ARCHIVE DESTINATION lib COMPONENT sdk
+  RUNTIME DESTINATION bin COMPONENT ${PROJECT_NAME}
+  LIBRARY DESTINATION lib COMPONENT ${PROJECT_NAME}
+  ARCHIVE DESTINATION lib COMPONENT ${PROJECT_NAME}_sdk
 )
 
 foreach(_header ${HEADERS})
   install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${_header}"
     DESTINATION include/mne/ml/backends/onnx
-    COMPONENT sdk
+    COMPONENT ${PROJECT_NAME}_sdk
   )
 endforeach()

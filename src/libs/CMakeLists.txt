@@ -45,6 +45,9 @@ else()
   set(CMAKE_INSTALL_RPATH "\${ORIGIN}/")
 endif()
 
+# One export set and two install components per library (cmake/MneLibraryExport.cmake)
+set(CMAKE_PROJECT_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/MneLibraryExport.cmake")
+
 set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 

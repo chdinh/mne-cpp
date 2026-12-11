@@ -15,7 +15,12 @@
 #  dependencies use are looked up; only viz_qt, the Qt backend of viz, uses Qt, so every other component is
 #  found without Qt. An SDK built with MNE_BUILD_QT=OFF contains no Qt-based library at all. viz_sdl, the
 #  SDL3 backend of viz, is part of SDKs built where SDL3 was found; a static viz_sdl looks SDL3 up for its
-#  consumers, who link only MNE-CPP::viz_sdl. Without COMPONENTS every library is requested.
+#  consumers, who link only MNE-CPP::viz_sdl.
+#
+#  Every library has its own targets file (mne_<library>Targets.cmake). An SDK profile (core, acquisition, neuro,
+#  signal, full; scripts/packaging/sdk_profiles.json) installs a subset of the libraries above: a component is
+#  found when its library and the libraries it links are installed. Without COMPONENTS every installed library
+#  is requested.
 #
 #  Legacy variables (for compatibility with non-target-based projects):
 #    MNE_CPP_FOUND          - TRUE
@@ -29,32 +34,57 @@ include(CMakeFindDependencyMacro)
 
 # Generated from each library's link libraries: MNE-CPP libraries, Qt modules and Eigen it uses.
 @MNECPP_COMPONENT_MAP@
-set(_mnecpp_all @MNECPP_LIBRARIES@)
 set(_mnecpp_qt_package "@MNECPP_QT_PACKAGE@")
 set(_mnecpp_static @MNECPP_STATIC_SDK@)
 
-set(_mnecpp_queue "")
-foreach(_c IN LISTS ${CMAKE_FIND_PACKAGE_NAME}_FIND_COMPONENTS)
-    if(_c IN_LIST _mnecpp_all)
-        set(${CMAKE_FIND_PACKAGE_NAME}_${_c}_FOUND TRUE)
-        list(APPEND _mnecpp_queue ${_c})
-    else()
-        set(${CMAKE_FIND_PACKAGE_NAME}_${_c}_FOUND FALSE)
+# The libraries of the build that this SDK holds: all of them, or those of a profile
+set(_mnecpp_all "")
+foreach(_lib IN ITEMS @MNECPP_LIBRARIES@)
+    if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/mne_${_lib}Targets.cmake")
+        list(APPEND _mnecpp_all ${_lib})
     endif()
 endforeach()
-if(NOT ${CMAKE_FIND_PACKAGE_NAME}_FIND_COMPONENTS)
-    set(_mnecpp_queue ${_mnecpp_all})
-endif()
 
-# The requested libraries with everything they link
+# A component is found when its library and every library it links (transitively) are installed
+function(_mnecpp_closure _lib _out)
+    set(_queue ${_lib})
+    set(_closure "")
+    while(_queue)
+        list(POP_FRONT _queue _l)
+        if(NOT _l IN_LIST _closure)
+            list(APPEND _closure ${_l})
+            list(APPEND _queue ${_mnecpp_libs_${_l}})
+        endif()
+    endwhile()
+    set(${_out} ${_closure} PARENT_SCOPE)
+endfunction()
+
+set(_mnecpp_requested ${${CMAKE_FIND_PACKAGE_NAME}_FIND_COMPONENTS})
+if(NOT _mnecpp_requested)
+    set(_mnecpp_requested ${_mnecpp_all})
+endif()
 set(_mnecpp_needed "")
-while(_mnecpp_queue)
-    list(POP_FRONT _mnecpp_queue _lib)
-    if(NOT _lib IN_LIST _mnecpp_needed)
-        list(APPEND _mnecpp_needed ${_lib})
-        list(APPEND _mnecpp_queue ${_mnecpp_libs_${_lib}})
+foreach(_c IN LISTS _mnecpp_requested)
+    set(${CMAKE_FIND_PACKAGE_NAME}_${_c}_FOUND FALSE)
+    if(NOT _c IN_LIST _mnecpp_all)
+        list(JOIN _mnecpp_all " " _holds)
+        string(APPEND ${CMAKE_FIND_PACKAGE_NAME}_NOT_FOUND_MESSAGE
+            "MNE-CPP component ${_c} is not part of this SDK, which holds ${_holds}. ")
+        continue()
     endif()
-endwhile()
+    _mnecpp_closure(${_c} _closure)
+    set(_missing ${_closure})
+    list(REMOVE_ITEM _missing ${_mnecpp_all})
+    if(_missing)
+        list(JOIN _missing " " _missing)
+        string(APPEND ${CMAKE_FIND_PACKAGE_NAME}_NOT_FOUND_MESSAGE
+            "MNE-CPP component ${_c} needs ${_missing}, which this SDK does not contain. ")
+        continue()
+    endif()
+    set(${CMAKE_FIND_PACKAGE_NAME}_${_c}_FOUND TRUE)
+    list(APPEND _mnecpp_needed ${_closure})
+endforeach()
+list(REMOVE_DUPLICATES _mnecpp_needed)
 
 set(_mnecpp_qt "")
 set(_mnecpp_eigen OFF)
@@ -90,7 +120,31 @@ if(_mnecpp_static)
     endif()
 endif()
 
-include("${CMAKE_CURRENT_LIST_DIR}/MNECPPTargets.cmake")
+# Each library's targets file after those of the libraries it links: a static library refers to their targets
+set(_mnecpp_pending ${_mnecpp_needed})
+set(_mnecpp_loaded "")
+while(_mnecpp_pending)
+    set(_progress FALSE)
+    foreach(_lib IN LISTS _mnecpp_pending)
+        set(_ready TRUE)
+        foreach(_dep IN LISTS _mnecpp_libs_${_lib})
+            if(NOT _dep IN_LIST _mnecpp_loaded)
+                set(_ready FALSE)
+            endif()
+        endforeach()
+        if(_ready)
+            if(NOT TARGET MNE-CPP::${_lib})
+                include("${CMAKE_CURRENT_LIST_DIR}/mne_${_lib}Targets.cmake")
+            endif()
+            list(APPEND _mnecpp_loaded ${_lib})
+            list(REMOVE_ITEM _mnecpp_pending ${_lib})
+            set(_progress TRUE)
+        endif()
+    endforeach()
+    if(NOT _progress)
+        message(FATAL_ERROR "MNE-CPP: the libraries ${_mnecpp_pending} link each other in a cycle")
+    endif()
+endwhile()
 
 # Public headers include the MNE-CPP libraries, Qt modules and Eigen a library links privately (InverseOperator
 # holds a SourceSpaces of fwd), so consumers get them too.
@@ -108,6 +162,10 @@ foreach(_lib IN LISTS _mnecpp_needed)
     if(_iface)
         set_property(TARGET MNE-CPP::${_lib} APPEND PROPERTY INTERFACE_LINK_LIBRARIES ${_iface})
     endif()
+    # The export macros of a static library's headers declare nothing for import (no __declspec(dllimport))
+    if(_mnecpp_static)
+        set_property(TARGET MNE-CPP::${_lib} APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS STATICBUILD)
+    endif()
 endforeach()
 
 # Legacy variables for downstream projects that don't use targets
@@ -118,8 +176,15 @@ set(MNE_CPP_LIBRARY_DIRS "${PACKAGE_PREFIX_DIR}/lib")
 list(TRANSFORM _mnecpp_needed PREPEND mne_ OUTPUT_VARIABLE MNE_CPP_LIBRARIES)
 
 unset(_mnecpp_all)
-unset(_mnecpp_queue)
+unset(_mnecpp_requested)
 unset(_mnecpp_needed)
+unset(_mnecpp_pending)
+unset(_mnecpp_loaded)
+unset(_closure)
+unset(_missing)
+unset(_holds)
+unset(_progress)
+unset(_ready)
 unset(_mnecpp_qt)
 unset(_mnecpp_qt_package)
 unset(_mnecpp_eigen)

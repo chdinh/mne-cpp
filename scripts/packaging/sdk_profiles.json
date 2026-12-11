@@ -1,0 +1,42 @@
+{
+  "$comment": "SDK distribution profiles (T5.3): which libraries each SDK archive, vcpkg feature and conda package holds. A profile is the libraries it lists plus those of the profiles it extends; each library belongs to exactly one profile's list. The layering of scripts/quality/dependency_policy.json decides the content: a profile holds every library its libraries link, so mne_dsp (processing layer) brings the forward and inverse libraries (analysis layer) it orchestrates and 'signal' extends 'neuro'. 'optional' libraries are built only where their third-party package is found (Qt, SDL3, ONNX Runtime). 'components' are further install components of the profile, 'consumer' the find_package components scripts/ci/sdk_consumer uses to test the profile. scripts/quality/check_sdk_profiles.py checks this file against the dependency graph and an installed profile against this file; scripts/packaging/install_sdk_profile.cmake installs a profile from a build tree.",
+  "profiles": [
+    {
+      "name": "core",
+      "description": "Data model, file formats (FIFF, EDF, BrainVision, BIDS) and channel layouts.",
+      "extends": [],
+      "libraries": ["mne_base", "mne_math", "mne_core", "mne_io", "mne_channels"],
+      "consumer": ["core", "io"]
+    },
+    {
+      "name": "acquisition",
+      "description": "Acquisition from devices and streams (mne_acq with LSL and the device sources), the network transports and recording to FIFF.",
+      "extends": ["core"],
+      "libraries": ["mne_network", "mne_acq", "mne_acq_fiff"],
+      "consumer": ["core", "io", "acq"]
+    },
+    {
+      "name": "neuro",
+      "description": "Anatomy, forward and inverse modelling, connectivity, statistics and the machine-learning core they use.",
+      "extends": ["core"],
+      "libraries": ["mne_pybridge", "mne_ml", "mne_fs", "mne_mri", "mne_stats", "mne_fwd", "mne_inv", "mne_connectivity"],
+      "consumer": ["core", "io", "inv"]
+    },
+    {
+      "name": "signal",
+      "description": "Signal processing (filters, artifact handling, Maxwell filtering, real-time averaging) on top of the neuro profile it orchestrates.",
+      "extends": ["neuro"],
+      "libraries": ["mne_dsp"],
+      "consumer": ["core", "io", "inv", "dsp"]
+    },
+    {
+      "name": "full",
+      "description": "Every library: MNA graphs and their execution engine, the visualization core and its backends, the ONNX Runtime backend of ml, and the command-line programs installed with the SDK.",
+      "extends": ["signal", "acquisition"],
+      "libraries": ["mne_mna", "mne_engine", "mne_viz", "mne_viz_sdl", "mne_viz_qt", "mne_ml_onnx"],
+      "optional": ["mne_viz_sdl", "mne_viz_qt", "mne_ml_onnx"],
+      "components": ["runtime"],
+      "consumer": ["core", "io", "inv", "dsp", "acq"]
+    }
+  ]
+}

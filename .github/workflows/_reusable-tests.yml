@@ -372,9 +372,8 @@ jobs:
     - name: Build and run an SDK consumer (Linux|MacOS)
       if: runner.os != 'Windows'
       run: |
-        for component in runtime sdk; do
-          cmake --install build --prefix "$RUNNER_TEMP/mne-cpp-sdk" --component "$component"
-        done
+        cmake -DBUILD_DIR=build -DPREFIX="$RUNNER_TEMP/mne-cpp-sdk" -DPROFILE=full \
+          -P scripts/packaging/install_sdk_profile.cmake
         env -u CMAKE_PREFIX_PATH cmake -S scripts/ci/sdk_consumer -B "$RUNNER_TEMP/sdk-consumer" \
           -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/mne-cpp-sdk"
         cmake --build "$RUNNER_TEMP/sdk-consumer"
@@ -390,10 +389,8 @@ jobs:
         Get-Content "$env:temp\vcvars.txt" | Foreach-Object { if ($_ -match "^(.*?)=(.*)$") { Set-Content "env:\$($matches[1])" $matches[2] } }
         $sdk = Join-Path $env:RUNNER_TEMP 'mne-cpp-sdk'
         $consumer = Join-Path $env:RUNNER_TEMP 'sdk-consumer'
-        foreach ($component in 'runtime', 'sdk') {
-          cmake --install build --config Release --prefix $sdk --component $component
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        }
+        cmake -DBUILD_DIR=build "-DPREFIX=$sdk" -DPROFILE=full -DCONFIG=Release -P scripts/packaging/install_sdk_profile.cmake
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         $env:CMAKE_PREFIX_PATH = $null
         cmake -S scripts/ci/sdk_consumer -B $consumer "-DCMAKE_PREFIX_PATH=$sdk"
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -47,7 +47,7 @@ else()
         $<IF:$<C_COMPILER_ID:MSVC>,_CRT_SECURE_NO_DEPRECATE;_CRT_NONSTDC_NO_DEPRECATE,Z_HAVE_UNISTD_H>)
     target_include_directories(mnecpp_zlib PUBLIC "$<BUILD_INTERFACE:${mnecpp_zlib_SOURCE_DIR}>")
     # A static mne_base passes zlib on to its users, so the archive is part of the SDK.
-    install(TARGETS mnecpp_zlib ${MNE_CPP_EXPORT_SET} ARCHIVE DESTINATION lib COMPONENT sdk)
+    install(TARGETS mnecpp_zlib ${MNE_CPP_EXPORT_SET} ARCHIVE DESTINATION lib COMPONENT ${PROJECT_NAME}_sdk)
     set(ZLIB_TARGET mnecpp_zlib)
     message(STATUS "mne_base: Using zlib ${MNE_CPP_ZLIB_VERSION} built from source (no system zlib)")
 endif()
@@ -135,15 +135,15 @@ if(NOT BUILD_SHARED_LIBS)
 endif()
 
 install(TARGETS ${PROJECT_NAME} ${MNE_CPP_EXPORT_SET}
-    RUNTIME DESTINATION bin COMPONENT runtime
-    LIBRARY DESTINATION lib COMPONENT runtime
-    ARCHIVE DESTINATION lib COMPONENT sdk
+    RUNTIME DESTINATION bin COMPONENT ${PROJECT_NAME}
+    LIBRARY DESTINATION lib COMPONENT ${PROJECT_NAME}
+    ARCHIVE DESTINATION lib COMPONENT ${PROJECT_NAME}_sdk
 )
 
 # Install public headers for SDK
 foreach(_header ${HEADERS})
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${_header}"
         DESTINATION include/mne/base
-        COMPONENT sdk
+        COMPONENT ${PROJECT_NAME}_sdk
     )
 endforeach()

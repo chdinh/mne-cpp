@@ -109,9 +109,8 @@ if [[ "$OSTYPE" != msys* && "$OSTYPE" != cygwin* ]]; then
     [[ $mcp_status -eq 0 ]] || exit 1
 fi
 
-for component in runtime sdk; do
-    cmake --install "$BUILD_DIR" --config Release --prefix "$SDK_DIR" --component "$component"
-done
+cmake -DBUILD_DIR="$BUILD_DIR" -DPREFIX="$SDK_DIR" -DPROFILE=full -DCONFIG=Release \
+    -P "$REPO_ROOT/scripts/packaging/install_sdk_profile.cmake"
 
 # The installed package must neither look for Qt nor hand it to its users.
 if grep -rIlE "Qt[56]?::|find_dependency\(Qt" "$SDK_DIR/lib/cmake/MNE-CPP"; then

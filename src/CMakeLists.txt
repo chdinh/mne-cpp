@@ -354,12 +354,6 @@ execute_process(
 set(PROJECT_RESOURCES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../resources)
 
 ##==============================================================================
-## SDK export set — disabled for WASM (Qt resource targets cannot be exported).
-if(NOT WASM)
-    set(MNE_CPP_EXPORT_SET EXPORT MNECPPTargets)
-endif()
-
-##==============================================================================
 ## Eigen dependency
 
 set(MNE_CPP_EIGEN_VERSION "5.0.1" CACHE STRING "Preferred Eigen package version for MNE-CPP.")
@@ -511,7 +505,7 @@ endif()
 
 # Per library (by its name without the mne_ prefix, which is also its component and its imported target
 # MNE-CPP::<name>): the MNE-CPP libraries, Qt modules and Eigen it links, so that MNE-CPPConfig.cmake finds only
-# what the requested COMPONENTS need. Libraries outside the export set (MNE_NOT_EXPORTED) are no components.
+# what the requested COMPONENTS need. Libraries that are not exported (MNE_NOT_EXPORTED) are no components.
 set(MNECPP_LIBRARIES "")
 set(MNECPP_COMPONENT_MAP "")
 get_property(_mnecpp_dirs DIRECTORY libs PROPERTY SUBDIRECTORIES)
@@ -547,6 +541,13 @@ foreach(_dir IN LISTS _mnecpp_dirs)
         list(REMOVE_DUPLICATES _mne)
         list(REMOVE_DUPLICATES _qt)
         list(APPEND MNECPP_LIBRARIES ${_name})
+        # Each library's own targets file, in the component of its headers (cmake/MneLibraryExport.cmake)
+        install(EXPORT ${_t}Targets
+            FILE ${_t}Targets.cmake
+            NAMESPACE MNE-CPP::
+            DESTINATION lib/cmake/MNE-CPP
+            COMPONENT ${_t}_sdk
+        )
         string(APPEND MNECPP_COMPONENT_MAP
             "set(_mnecpp_libs_${_name} ${_mne})\nset(_mnecpp_qt_${_name} ${_qt})\nset(_mnecpp_eigen_${_name} ${_eigen})\nset(_mnecpp_packages_${_name} ${_packages})\n")
     endforeach()
@@ -575,14 +576,6 @@ write_basic_package_version_file(
     "${CMAKE_CURRENT_BINARY_DIR}/MNE-CPPConfigVersion.cmake"
     VERSION ${MNE_CPP_VERSION}
     COMPATIBILITY SameMajorVersion
-)
-
-# Install the export set (MNECPPTargets.cmake with imported targets)
-install(EXPORT MNECPPTargets
-    FILE MNECPPTargets.cmake
-    NAMESPACE MNE-CPP::
-    DESTINATION lib/cmake/MNE-CPP
-    COMPONENT sdk
 )
 
 # Install the config and version files

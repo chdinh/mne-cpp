@@ -380,7 +380,7 @@ if [[ ${LinkOption} == "dynamic" ]]; then
         # Install SDK components (headers + CMake config) into the output tree
         echo ""
         echo "=== Installing SDK components (headers + CMake config) ==="
-        ${MockText}cmake --install ${BasePath}/build/${BuildName} --prefix ${BasePath}/out/${BuildName} --component sdk
+        ${MockText}cmake -DBUILD_DIR=${BasePath}/build/${BuildName} -DPREFIX=${BasePath}/out/${BuildName} -DPROFILE=full -DDEVELOPMENT_ONLY=ON -P ${BasePath}/scripts/packaging/install_sdk_profile.cmake
         # Install Eigen headers and CMake config (used by MNE-CPP public headers)
         ${MockText}cmake --install ${BasePath}/build/${BuildName} --prefix ${BasePath}/out/${BuildName} --component Devel
         echo "SDK headers:"
@@ -704,7 +704,7 @@ if [[ ${LinkOption} == "dynamic" ]]; then
             # Install SDK components (headers + CMake config) into the output tree
             echo ""
             echo "=== Installing SDK components (headers + CMake config) ==="
-            ${MockText}cmake --install ${BasePath}/build/${BuildName} --prefix ${BasePath}/out/${BuildName} --component sdk
+            ${MockText}cmake -DBUILD_DIR=${BasePath}/build/${BuildName} -DPREFIX=${BasePath}/out/${BuildName} -DPROFILE=full -DDEVELOPMENT_ONLY=ON -P ${BasePath}/scripts/packaging/install_sdk_profile.cmake
             # Install Eigen headers and CMake config (used by MNE-CPP public headers)
             ${MockText}cmake --install ${BasePath}/build/${BuildName} --prefix ${BasePath}/out/${BuildName} --component Devel
 

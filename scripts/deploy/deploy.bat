@@ -129,7 +129,7 @@ IF "%LINK_OPTION%"=="dynamic" (
         REM Install SDK components (headers + CMake config) into the output tree
         ECHO.
         ECHO === Installing SDK components (headers + CMake config) ===
-        %MOCK_TEXT%cmake --install %BASE_PATH%\build\%BUILD_NAME% --prefix %OUT_DIR_NAME% --component sdk
+        %MOCK_TEXT%cmake -DBUILD_DIR=%BASE_PATH%\build\%BUILD_NAME% -DPREFIX=%OUT_DIR_NAME% -DPROFILE=full -DDEVELOPMENT_ONLY=ON -P %BASE_PATH%\scripts\packaging\install_sdk_profile.cmake
         REM Install Eigen headers and CMake config (used by MNE-CPP public headers)
         %MOCK_TEXT%cmake --install %BASE_PATH%\build\%BUILD_NAME% --prefix %OUT_DIR_NAME% --component Devel
 
