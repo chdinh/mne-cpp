@@ -44,6 +44,8 @@
 #include "operation_schema.h"
 #include "registry_loader.h"
 #include "shared_display_memory.h"
+#include "update_check.h"
+#include "update_commands.h"
 #include "user_settings.h"
 
 #include "nodes/connectivity_stream.h"

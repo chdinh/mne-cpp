@@ -28,6 +28,8 @@ set(SOURCES
   operation_schema.cpp
   registry_loader.cpp
   shared_display_memory.cpp
+  update_check.cpp
+  update_commands.cpp
   user_settings.cpp
   nodes/connectivity_stream.cpp
   nodes/covariance_stream.cpp
@@ -76,6 +78,8 @@ set(HEADERS
   operation_schema.h
   registry_loader.h
   shared_display_memory.h
+  update_check.h
+  update_commands.h
   user_settings.h
   nodes/connectivity_stream.h
   nodes/covariance_stream.h
