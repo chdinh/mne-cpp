@@ -6,9 +6,9 @@
     "commit": "4e4bef9ad10ee33ccfe778c84d332be8477def8c"
   },
   "summary": {
-    "directories": 335,
+    "directories": 336,
     "registration": {
-      "unconditional": 326,
+      "unconditional": 327,
       "conditional": 6,
       "unregistered": 3
     },
@@ -146,6 +146,7 @@
           "test_ml_model_trainer",
           "test_ml_spoc",
           "test_ml_ssd",
+          "test_ml_ubm_encoder",
           "test_ml_ubm_encoder_python",
           "test_mna_file",
           "test_mne_acq_latency",
@@ -465,6 +466,7 @@
           "test_ml_model_trainer",
           "test_ml_spoc",
           "test_ml_ssd",
+          "test_ml_ubm_encoder",
           "test_ml_ubm_encoder_python",
           "test_mna_file",
           "test_mne_acq_latency",
@@ -784,6 +786,7 @@
           "test_ml_model_trainer",
           "test_ml_spoc",
           "test_ml_ssd",
+          "test_ml_ubm_encoder",
           "test_ml_ubm_encoder_python",
           "test_mna_file",
           "test_mne_acq_latency",
@@ -1103,6 +1106,7 @@
           "test_ml_model_trainer",
           "test_ml_spoc",
           "test_ml_ssd",
+          "test_ml_ubm_encoder",
           "test_ml_ubm_encoder_python",
           "test_mna_file",
           "test_mne_acq_latency",
@@ -1422,6 +1426,7 @@
           "test_ml_model_trainer",
           "test_ml_spoc",
           "test_ml_ssd",
+          "test_ml_ubm_encoder",
           "test_ml_ubm_encoder_python",
           "test_mna_file",
           "test_mne_acq_latency",
@@ -1741,6 +1746,7 @@
           "test_ml_model_trainer",
           "test_ml_spoc",
           "test_ml_ssd",
+          "test_ml_ubm_encoder",
           "test_ml_ubm_encoder_python",
           "test_mna_file",
           "test_mne_acq_latency",
@@ -9699,6 +9705,38 @@
       "registry_classes": [
         "SSD"
       ]
+    },
+    {
+      "name": "test_ml_ubm_encoder",
+      "cmake": "src/tests/test_ml_ubm_encoder/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_ml_ubm_encoder"
+      ],
+      "labels": [
+        "unit"
+      ],
+      "timeout": 60,
+      "requirements": [],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": []
     },
     {
       "name": "test_ml_ubm_encoder_python",
