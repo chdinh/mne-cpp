@@ -1821,7 +1821,12 @@ void test_window_layout()
         StepLayout three;
         three.step = "three";
         three.maximised = "a";
-        return std::vector<StepLayout>{one, two, three};
+        // A step with an arrangement of its own: c left of a, a narrower
+        StepLayout four;
+        four.step = "four";
+        four.tiles = {"a", "c"};
+        four.arrangement = R"({"version": 1, "root": {"split": "horizontal", "weights": [0.7, 0.3], "children": [{"tabs": ["c"]}, {"tabs": ["a"]}]}})";
+        return std::vector<StepLayout>{one, two, three, four};
     };
     const auto build = [&view](TileWorkspace& workspace) {
         workspace.set_view_size(1200.0, 700.0);
@@ -1853,6 +1858,9 @@ void test_window_layout()
         CHECK(workspace.layout().tiles() == std::vector<std::string>{"c"} && workspace.is_hidden("a") && workspace.is_hidden("b"));
         layout.enter("three");
         CHECK(workspace.layout().tiles().size() == 3 && workspace.layout().maximised() == "a");
+        layout.enter("four");
+        CHECK(workspace.layout().tiles() == (std::vector<std::string>{"c", "a"}) && workspace.is_hidden("b"));
+        CHECK(std::abs(workspace.layout().weights({}).front() - 0.7) < 1e-9);
         layout.enter("nothing declared");
         CHECK(workspace.layout().tiles().size() == 3 && workspace.layout().maximised().empty());
         CHECK(labels.empty());
