@@ -994,6 +994,16 @@ void TestScanWindow::walksTheWorkflowOnTheSampleReplay()
     QVERIFY(!tile_of(m_window->inspect(), "raw").empty());
     m_window->trigger("step.record");
     QVERIFY(pump(*m_window, [&]() { return !tile_of(m_window->inspect(), "spectrum").empty(); }, 10s));
+    // A tile the person hides stays hidden in the Record step, after another step and back; Reset shows it (D57)
+    QVERIFY(m_window->window_layout().hide("topo"));
+    QCOMPARE(m_window->window_layout().step(), std::string("record.meg"));
+    m_window->trigger("step.check");
+    QVERIFY(!m_window->workspace().is_hidden("topo"));
+    m_window->trigger("step.record");
+    QVERIFY(pump(*m_window, [&]() { return !tile_of(m_window->inspect(), "spectrum").empty(); }, 10s));
+    QVERIFY(m_window->workspace().is_hidden("topo"));
+    m_window->trigger("layout.reset");
+    QVERIFY(!m_window->workspace().is_hidden("topo") && m_window->workspace().layout().contains("topo"));
 }
 
 //=============================================================================================================

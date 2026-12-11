@@ -17,6 +17,8 @@
 //=============================================================================================================
 
 #include "../common/scene_golden.h"
+#include <mne/base/byte_stream.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/viz/figures/canvas.h>
 #include <mne/viz/figures/font_library.h>
 #include <mne/viz/figures/font_text_metrics.h>
@@ -33,6 +35,7 @@
 #include <mne/viz/workbench/surface_compositor.h>
 #include <mne/viz/workbench/tile_layout.h>
 #include <mne/viz/workbench/tile_workspace.h>
+#include <mne/viz/workbench/window_layout.h>
 #include <mne/viz/workbench/workbench_host.h>
 #include <mne/viz/workbench/workbench_shell.h>
 
@@ -44,6 +47,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <optional>
@@ -978,7 +982,7 @@ void test_theme_contrast()
 
 void test_icons_and_painter()
 {
-    for (int i = 0; i <= static_cast<int>(Icon::Brain); ++i) {
+    for (int i = 0; i <= static_cast<int>(Icon::PanelRight); ++i) {
         const auto icon = static_cast<Icon>(i);
         CHECK(!icon_name(icon).empty());
         CHECK(icon_from_name(icon_name(icon)) == icon);
@@ -1620,6 +1624,324 @@ void test_event_strip_ticks()
     CHECK(event_strip_ticks(empty, 400.0, measure).empty());
 }
 
+
+//=============================================================================================================
+
+void test_layout_hide_show()
+{
+    // a | b+c (tabs) over d
+    TileLayout layout;
+    layout.add_tile("a");
+    layout.add_tile("b", "a", DockSide::Right);
+    layout.add_tile("c", "b", DockSide::Center);
+    layout.add_tile("d", "b", DockSide::Bottom);
+    // A hidden tab returns onto its stack, a hidden stack beside its neighbour
+    CHECK(layout.hide("c"));
+    CHECK(!layout.contains("c") && layout.is_hidden("c") && layout.hidden().size() == 1);
+    CHECK(layout.hidden().front().anchor == "b" && layout.hidden().front().side == DockSide::Center);
+    CHECK(!layout.hide("c") && !layout.hide("zz"));
+    CHECK(layout.hide("b"));
+    CHECK(layout.tiles() == (std::vector<std::string>{"a", "d"}));
+    // c returns to where b, its anchor, returns: beside d
+    CHECK(layout.show("c"));
+    CHECK(layout.contains("c") && layout.tiles().size() == 3);
+    CHECK(layout.show("b") && layout.contains("b") && layout.hidden().empty());
+    CHECK(!layout.show("b") && !layout.show("zz"));
+    CHECK(layout.tiles().size() == 4 && layout.arrange(Rect{0.0, 0.0, 1000.0, 600.0}, 8.0).stacks.size() == 4);
+
+    // The hidden tiles are part of the JSON; layouts without them are read as before
+    CHECK(layout.hide("d"));
+    const std::string json = layout.to_json();
+    std::optional<TileLayout> read = TileLayout::from_json(json);
+    CHECK(read && read->to_json() == json && read->is_hidden("d") && !read->contains("d"));
+    CHECK(read && read->show("d") && read->contains("d"));
+    const std::optional<TileLayout> old = TileLayout::from_json(R"({"version": 1, "focus": "a", "maximised": "", "root": {"tabs": ["a"], "active": 0}, "detached": []})");
+    CHECK(old && old->hidden().empty());
+    // A tile both shown and hidden is rejected
+    CHECK(!TileLayout::from_json(R"({"version": 1, "root": {"tabs": ["a"], "active": 0}, "hidden": [{"tile": "a", "anchor": "", "side": "right"}]})"));
+    // A removed tile is forgotten, hidden or not
+    CHECK(layout.remove_tile("d") && !layout.is_hidden("d"));
+}
+
+//=============================================================================================================
+
+void test_workspace_hide()
+{
+    SolidView a(Color{200, 0, 0});
+    SolidView b(Color{0, 200, 0});
+    TileWorkspace workspace;
+    workspace.set_view_size(1000.0, 600.0);
+    workspace.add_tile(tile("a", a));
+    workspace.add_tile(tile("b", b), "a", DockSide::Right);
+    int arranged = 0;
+    TileWorkspace::Callbacks callbacks;
+    callbacks.arranged = [&arranged]() {
+        ++arranged;
+    };
+    workspace.set_callbacks(callbacks);
+
+    // The hide button next to maximise hides the tile; it stays in the workspace
+    CHECK(workspace.region_rect("tile:b:hide").has_value() && workspace.region_rect("tile:b:maximise").has_value());
+    CHECK(workspace.region_rect("tile:b:hide")->right() < workspace.region_rect("tile:b:maximise")->x);
+    click(workspace, workspace.region_rect("tile:b:hide")->center());
+    CHECK(workspace.is_hidden("b") && workspace.tile("b") != nullptr && arranged == 1);
+    CHECK(workspace.tile_ids() == (std::vector<std::string>{"a", "b"}));
+    CHECK(!workspace.content_rect("b").has_value() && workspace.content_rect("a")->width > 900.0);
+    // Shown again where it was; what the program does is no arrangement of the person
+    CHECK(workspace.show_tile("b") && !workspace.is_hidden("b") && workspace.content_rect("b").has_value());
+    CHECK(workspace.hide_tile("b") && workspace.show_tile("b") && arranged == 1);
+    CHECK(!workspace.show_tile("b") && !workspace.hide_tile("zz"));
+
+    // With a hide_requested callback the owner hides it, e.g. undoably; the overflow menu offers Hide first
+    std::vector<std::string> requested;
+    callbacks.hide_requested = [&requested](const std::string& id) {
+        requested.push_back(id);
+    };
+    workspace.set_callbacks(callbacks);
+    click(workspace, workspace.region_rect("tile:a:hide")->center());
+    click(workspace, workspace.region_rect("tile:a:menu")->center());
+    workspace.handle_key(key(Key::Home));
+    workspace.handle_key(key(Key::Return));
+    CHECK((requested == std::vector<std::string>{"a", "a"}) && !workspace.is_hidden("a"));
+
+    // A narrow header gives up the hide button before maximise
+    workspace.set_view_size(250.0, 600.0);
+    CHECK(!workspace.region_rect("tile:a:hide").has_value() || workspace.region_rect("tile:a:maximise").has_value());
+}
+
+//=============================================================================================================
+
+void test_shell_window_management()
+{
+    SolidView view(Color{255, 255, 255});
+    SolidView panel(Color{240, 240, 240});
+    TileWorkspace workspace;
+    WorkbenchShell shell(workspace);
+    CountingSurface surface;
+    shell.attach(&surface);
+    shell.set_view_size(1280.0, 800.0);
+    std::vector<std::string> commands;
+    WorkbenchShell::Callbacks callbacks;
+    callbacks.command = [&commands](const std::string& command) {
+        commands.push_back(command);
+    };
+    shell.set_callbacks(callbacks);
+    workspace.add_tile(tile("raw", view));
+    workspace.add_tile(tile("spectrum", view), "raw", DockSide::Right);
+    shell.set_rail({RailEntry{"files", Icon::Folder, "Files", 0, false}, RailEntry{"notes", Icon::Notes, "Notes", 0, false}}, "files");
+    shell.set_side_panel("Files", &panel, false);
+    InspectorSection section;
+    section.id = "pick";
+    section.title = "Pick";
+    section.rows = {InspectorRow{"Vertex", "lh 70819", StatusSeverity::Neutral, true, -1.0}};
+
+    // The layout button opens a popover with every tile and both side panels
+    click(shell, shell.region_rect("arrange.open")->center());
+    CHECK(shell.layout_popover_open() && commands.back() == "arrange.open");
+    static_cast<void>(shell.frame(target_of(1280, 800)));
+    for (const char* id : {"arrange.tile.raw", "arrange.tile.spectrum", "arrange.side_panel", "arrange.inspector", "arrange.inspector_mode.automatic",
+                           "arrange.inspector_mode.always", "arrange.inspector_mode.hidden", "arrange.reset", "arrange.close"}) {
+        CHECK(shell.region_rect(id).has_value());
+    }
+    // Its eye hides a tile and shows it again; the shell reports what it did
+    click(shell, shell.region_rect("arrange.tile.spectrum")->center());
+    CHECK(workspace.is_hidden("spectrum") && commands.back() == "arrange.tile.spectrum");
+    static_cast<void>(shell.frame(target_of(1280, 800)));
+    click(shell, shell.region_rect("arrange.tile.spectrum")->center());
+    CHECK(!workspace.is_hidden("spectrum"));
+    // Reset is left to the owner of the step layouts
+    click(shell, shell.region_rect("arrange.reset")->center());
+    CHECK(commands.back() == "arrange.reset");
+
+    // The inspector: Automatic opens it when asked, Always with sections, Hidden never
+    shell.set_inspector("Pick", {section}, false);
+    CHECK(shell.inspector_mode() == InspectorMode::Automatic && !shell.inspector_shown());
+    static_cast<void>(shell.frame(target_of(1280, 800)));
+    click(shell, shell.region_rect("arrange.inspector_mode.always")->center());
+    CHECK(shell.inspector_mode() == InspectorMode::Always && shell.inspector_shown());
+    static_cast<void>(shell.frame(target_of(1280, 800)));
+    click(shell, shell.region_rect("arrange.inspector_mode.hidden")->center());
+    shell.set_inspector("Pick", {section}, true);
+    CHECK(shell.inspector_mode() == InspectorMode::Hidden && !shell.inspector_shown());
+    // The eye shows a hidden inspector: always
+    static_cast<void>(shell.frame(target_of(1280, 800)));
+    click(shell, shell.region_rect("arrange.inspector")->center());
+    CHECK(shell.inspector_mode() == InspectorMode::Always && shell.inspector_shown());
+    // Its close button closes it until it is asked for again
+    click(shell, shell.region_rect("inspector.close")->center());
+    CHECK(shell.inspector_mode() == InspectorMode::Automatic && !shell.inspector_shown());
+    shell.set_inspector("Pick", {section}, true);
+    CHECK(shell.inspector_shown() && shell.inspector_title() == "Pick");
+    CHECK(inspector_mode_from_name("always") == InspectorMode::Always && !inspector_mode_from_name("sometimes"));
+    CHECK(inspector_mode_name(InspectorMode::Hidden) == "hidden");
+
+    // A click elsewhere closes the popover
+    static_cast<void>(shell.frame(target_of(1280, 800)));
+    click(shell, Point{640.0, 500.0});
+    CHECK(!shell.layout_popover_open());
+
+    // The active rail entry collapses its side panel and opens it again, as in VS Code
+    commands.clear();
+    click(shell, shell.region_rect("rail.files")->center());
+    CHECK(shell.side_collapsed() && !shell.side_panel_shown() && shell.has_side_panel());
+    CHECK(commands == std::vector<std::string>{"arrange.side_panel"});
+    click(shell, shell.region_rect("rail.files")->center());
+    CHECK(!shell.side_collapsed() && shell.side_panel_shown());
+    // Its close button collapses it too; another rail entry opens its own panel
+    for (std::int64_t t = 0; t < 600; t += 50) {
+        shell.tick(t);
+    }
+    click(shell, shell.region_rect("side.close")->center());
+    CHECK(shell.side_collapsed() && shell.side_panel_title() == "Files");
+    click(shell, shell.region_rect("rail.notes")->center());
+    CHECK(!shell.side_collapsed() && commands.back() == "rail.notes");
+    // The panels the application shows while it is collapsed wait collapsed
+    shell.set_side_collapsed(true);
+    shell.set_side_panel("Notes", &panel, false);
+    CHECK(shell.has_side_panel() && !shell.side_panel_shown());
+    shell.attach(nullptr);
+}
+
+//=============================================================================================================
+
+void test_window_layout()
+{
+    const mne::TemporaryDirectory dir("test_viz_workbench");
+    const std::filesystem::path file = dir.path() / "app" / "layout.json";
+    SolidView view(Color{255, 255, 255});
+    SolidView panel(Color{240, 240, 240});
+    const auto steps = []() {
+        StepLayout one;
+        one.step = "one";
+        one.tiles = {"a", "b"};
+        one.active = "b";
+        StepLayout two;
+        two.step = "two";
+        two.tiles = {"c"};
+        StepLayout three;
+        three.step = "three";
+        three.maximised = "a";
+        return std::vector<StepLayout>{one, two, three};
+    };
+    const auto build = [&view](TileWorkspace& workspace) {
+        workspace.set_view_size(1200.0, 700.0);
+        workspace.add_tile(tile("a", view));
+        workspace.add_tile(tile("b", view), "a", DockSide::Right);
+        workspace.add_tile(tile("c", view), "b", DockSide::Bottom);
+    };
+    {
+        TileWorkspace workspace;
+        WorkbenchShell shell(workspace);
+        WindowLayout layout(shell, file);
+        std::vector<std::string> labels;
+        std::vector<std::function<void()>> undos;
+        std::vector<std::function<void()>> redos;
+        layout.set_undo_hook([&](const std::string& label, std::function<void()> undo, std::function<void()> redo) {
+            labels.push_back(label);
+            undos.push_back(std::move(undo));
+            redos.push_back(std::move(redo));
+        });
+        build(workspace);
+        layout.set_base(workspace.layout());
+        layout.set_steps(steps());
+
+        // Each step shows its tiles; one it does not declare shows every tile
+        layout.enter("one");
+        CHECK(workspace.layout().tiles() == (std::vector<std::string>{"a", "b"}) && workspace.is_hidden("c"));
+        CHECK(workspace.layout().focused_tile() == "b");
+        layout.enter("two");
+        CHECK(workspace.layout().tiles() == std::vector<std::string>{"c"} && workspace.is_hidden("a") && workspace.is_hidden("b"));
+        layout.enter("three");
+        CHECK(workspace.layout().tiles().size() == 3 && workspace.layout().maximised() == "a");
+        layout.enter("nothing declared");
+        CHECK(workspace.layout().tiles().size() == 3 && workspace.layout().maximised().empty());
+        CHECK(labels.empty());
+
+        // The person hides b in step one (the hide button of its header): it stays hidden after another step and back
+        layout.enter("one");
+        click(workspace, workspace.region_rect("tile:b:hide")->center());
+        CHECK(workspace.is_hidden("b") && labels.back() == "Hide Tile b");
+        CHECK(layout.to_json()["changed"].to_bool());
+        layout.enter("two");
+        CHECK(!workspace.is_hidden("c") && workspace.is_hidden("b"));
+        CHECK(!layout.to_json()["changed"].to_bool());
+        layout.enter("one");
+        CHECK(workspace.is_hidden("b") && !workspace.is_hidden("a"));
+        // Undo shows it again, redo hides it
+        undos.back()();
+        CHECK(!workspace.is_hidden("b"));
+        redos.back()();
+        CHECK(workspace.is_hidden("b"));
+        // show() brings c into step one, hide() takes it out again
+        CHECK(layout.show("c") && !workspace.is_hidden("c") && workspace.layout().focused_tile() == "c");
+        CHECK(layout.hide("c") && !layout.hide("c") && !layout.show("zz"));
+        CHECK(labels.back() == "Hide Tile c");
+
+        // The side panel is kept collapsed per step
+        shell.set_rail({RailEntry{"step", Icon::Sliders, "Step", 0, false}}, "step");
+        shell.set_side_panel("Step one", &panel, false);
+        CHECK(layout.set_side_panel_shown(false) && shell.side_collapsed());
+        layout.enter("two");
+        CHECK(!shell.side_collapsed());
+        layout.enter("one");
+        CHECK(shell.side_collapsed());
+        // as a click on the active rail entry collapses and opens it
+        shell.trigger("rail.step");
+        CHECK(!shell.side_collapsed());
+        CHECK(!layout.handle_command("rail.step") && layout.handle_command("arrange.side_panel"));
+        shell.trigger("rail.step");
+        layout.handle_command("arrange.side_panel");
+        CHECK(shell.side_collapsed() && labels.back() == "Collapse the side panel");
+
+        // The inspector mode is kept for every step
+        layout.set_inspector_mode(InspectorMode::Always);
+        CHECK(shell.inspector_mode() == InspectorMode::Always && labels.back() == "Inspector always");
+        shell.trigger("arrange.inspector_mode.hidden");
+        CHECK(layout.handle_command("arrange.inspector_mode.hidden") && labels.back() == "Inspector hidden");
+        undos.back()();
+        CHECK(shell.inspector_mode() == InspectorMode::Always);
+
+        // What ui.tiles.list reports
+        const mne::JSONObject listed = layout.to_json();
+        CHECK(listed["step"].to_string() == "one" && listed["changed"].to_bool());
+        CHECK(listed["inspector"]["mode"].to_string() == "always" && !listed["side_panel"]["shown"].to_bool() && listed["side_panel"]["title"].to_string() == "Step one");
+        const mne::JSONArray& tiles = listed["tiles"].to_array();
+        CHECK(tiles.size() == 3 && tiles[1]["id"].to_string() == "b" && tiles[1]["hidden"].to_bool() && !tiles[1]["visible"].to_bool() && tiles[1]["in_step"].to_bool());
+        CHECK(tiles[2]["hidden"].to_bool() && !tiles[2]["in_step"].to_bool() && tiles[0]["front"].to_bool());
+        CHECK(std::filesystem::exists(file));
+    }
+    {
+        // A new window reads what the person changed
+        TileWorkspace workspace;
+        WorkbenchShell shell(workspace);
+        WindowLayout layout(shell, file);
+        build(workspace);
+        layout.set_base(workspace.layout());
+        layout.set_steps(steps());
+        CHECK(shell.inspector_mode() == InspectorMode::Always);
+        shell.set_side_panel("Step one", &panel, false);
+        layout.enter("one");
+        CHECK(workspace.is_hidden("b") && workspace.is_hidden("c") && shell.side_collapsed());
+        // Reset forgets the person's changes of the step, not of the others: a restored in step three stays so
+        layout.enter("three");
+        CHECK(workspace.layout().maximised() == "a");
+        click(workspace, workspace.region_rect("tile:a:maximise")->center());
+        CHECK(workspace.layout().maximised().empty());
+        layout.enter("one");
+        layout.reset();
+        CHECK(!workspace.is_hidden("b") && workspace.is_hidden("c") && !shell.side_collapsed() && !layout.to_json()["changed"].to_bool());
+        CHECK(layout.handle_command("arrange.reset") && !workspace.is_hidden("b"));
+        layout.enter("three");
+        CHECK(workspace.layout().maximised().empty() && layout.to_json()["changed"].to_bool());
+    }
+    // A broken file is ignored
+    static_cast<void>(mne::write_text_file(file, "not json"));
+    TileWorkspace workspace;
+    WorkbenchShell shell(workspace);
+    const WindowLayout layout(shell, file);
+    CHECK(shell.inspector_mode() == InspectorMode::Automatic && layout.file() == file);
+}
+
 //=============================================================================================================
 
 int main()
@@ -1644,6 +1966,10 @@ int main()
     test_event_strip_ticks();
     test_narrow_headers();
     test_inspector_tall_section();
+    test_layout_hide_show();
+    test_workspace_hide();
+    test_shell_window_management();
+    test_window_layout();
     test_goldens();
     if (g_failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);

@@ -213,13 +213,16 @@ int main()
 
     // The welcome screen while nothing is open
     CHECK(!window.inspect()["tiles_shown"].to_bool(true));
-    CHECK(frame.theme().name == "Anonymize Light");
+    CHECK(frame.theme().name == "Light");
     screenshot(frame, dir.path(), "mne_anonymize_welcome");
     CHECK(window.chrome_command("welcome.preset.fields"));
     settle(frame);
     CHECK(window.inspect()["side_panel"].to_std_string() == "fields");
-    CHECK(window.chrome_command("rail.fields"));
-    CHECK(window.inspect()["side_panel"].to_std_string().empty());
+    // A click on the active rail entry collapses the panel in the frame and opens it again
+    frame.trigger("rail.fields");
+    CHECK(frame.shell().side_collapsed() && window.inspect()["side_panel"].to_std_string() == "fields");
+    frame.trigger("rail.fields");
+    CHECK(!frame.shell().side_collapsed() && frame.shell().side_panel_shown());
     CHECK(window.chrome_command("rail.help"));
     CHECK(window.inspect()["side_panel"].to_std_string() == "help");
     CHECK(window.chrome_command("rail.help"));
@@ -296,7 +299,7 @@ int main()
     CHECK(window.inspect()["inspector"].to_array().size() == 4);
     CHECK(window.chrome_command("status.theme"));
     settle(frame);
-    CHECK(frame.theme().is_dark && frame.theme().name == "Anonymize Dark");
+    CHECK(frame.theme().is_dark && frame.theme().name == "Dark");
     screenshot(frame, dir.path(), "mne_anonymize_written_dark");
     CHECK(window.chrome_command("status.theme"));
     settle(frame);

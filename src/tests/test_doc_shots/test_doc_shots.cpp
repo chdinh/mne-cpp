@@ -302,14 +302,14 @@ void TestDocShots::drivesTheScanWindow()
     const QImage image(out + QStringLiteral("/scan/session.png"));
     QCOMPARE(image.size(), QSize(1280, 800));
     QVERIFY(!image.hasAlphaChannel());
-    // Recording Dark: the corner is the dark background
+    // Dark: the corner is the dark background
     QVERIFY(image.pixelColor(2, 2).lightness() < 80);
     QVERIFY(!QFileInfo::exists(out + QStringLiteral("/scan/unknown.png")));
 }
 
 void TestDocShots::drivesTheAnalyzeWindow()
 {
-    // The welcome screen with the cookbook in Analyze Dark, and shots whose action or command fails
+    // The welcome screen with the cookbook in Dark, and shots whose action or command fails
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
     const QString manifest = tmp.filePath(QStringLiteral("manifest.json"));
@@ -329,7 +329,7 @@ void TestDocShots::drivesTheAnalyzeWindow()
     const QImage image(out + QStringLiteral("/analyze/cookbook.png"));
     QCOMPARE(image.size(), QSize(1280, 800));
     QVERIFY(!image.hasAlphaChannel());
-    // Analyze Dark: the corner is the dark background
+    // Dark: the corner is the dark background
     QVERIFY(image.pixelColor(2, 2).lightness() < 80);
     QVERIFY(!QFileInfo::exists(out + QStringLiteral("/analyze/unknown.png")));
 }

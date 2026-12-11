@@ -39,6 +39,7 @@
 #include <mne/viz/gpu/gpu_frame.h>
 #include <mne/viz/host/render_surface.h>
 #include <mne/viz/workbench/tile_workspace.h>
+#include <mne/viz/workbench/window_layout.h>
 #include <mne/viz/workbench/workbench_host.h>
 #include <mne/viz/workbench/workbench_shell.h>
 
@@ -684,7 +685,7 @@ void test_application(const std::filesystem::path& dir)
     CHECK(application.description().title == "Counter");
     CHECK(application.frame() == nullptr);
     for (const char* id : {"app.open", "app.save", "app.project", "app.quit", "app.about", "app.grant_agents", "app.revoke_agents", "edit.undo", "edit.redo", "view.theme",
-                           "view.palette", "view.focus", "view.maximise", "view.layout", "view.reset_layout"}) {
+                           "view.palette", "view.focus", "view.maximise", "view.layout"}) {
         CHECK(application.registry().find(id).has_value());
     }
 
@@ -739,7 +740,6 @@ void test_application(const std::filesystem::path& dir)
     CHECK(application.run("view.focus", JSONObject{{"tile", "a"}}).error().code == "no_window");
     CHECK(application.run("view.maximise", JSONObject{{"tile", "a"}}).error().code == "no_window");
     CHECK(application.run("view.layout", JSONObject{{"layout", JSONObject()}}).error().code == "no_window");
-    CHECK(application.run("view.reset_layout").error().code == "no_window");
     CHECK(application.run("app.grant_agents").error().code == "disabled");
     CHECK(application.run("app.revoke_agents").has_value());
     CHECK(!application.open_control().has_value());
@@ -788,14 +788,19 @@ void test_frame(const std::filesystem::path& dir)
     frame.start();
     frame.start();
 
-    // Palette and menus generated from the registry: the application's and the common commands, not ui.* or statuses
+    // Palette and menus generated from the registry: the application's and the common commands, of ui.* only the
+    // layout's, not statuses
     const std::vector<PaletteEntry> palette = frame.palette_entries();
     CHECK(std::ranges::any_of(palette, [](const PaletteEntry& e) { return e.id == "example.add"; }));
-    CHECK(std::ranges::none_of(palette, [](const PaletteEntry& e) { return e.id.starts_with("ui.") || e.id == "example.count"; }));
+    CHECK(std::ranges::none_of(palette, [](const PaletteEntry& e) {
+        return (e.id.starts_with("ui.") && e.id != "ui.layout.reset" && e.id != "ui.sidebar.toggle") || e.id == "example.count";
+    }));
+    CHECK(std::ranges::any_of(palette, [](const PaletteEntry& e) { return e.id == "ui.layout.reset"; }));
     const std::vector<MenuItemDescription> menus = frame.menus();
     CHECK(has_menu(menus, "File") && has_menu(menus, "Edit") && has_menu(menus, "View") && has_menu(menus, "Example") && has_menu(menus, "Help"));
     CHECK(menus.front().label == "File" && menus[1].label == "Edit" && menus.back().label == "Help");
     CHECK(find_item(menus, "edit.undo") != nullptr && !find_item(menus, "edit.undo")->enabled);
+    CHECK(find_item(menus, "ui.layout.reset") != nullptr && find_item(menus, "ui.sidebar.toggle") != nullptr);
 
     // Every action dispatches through the registry; the history updates the menus at the next update
     frame.trigger("example.add");
@@ -849,7 +854,7 @@ void test_frame(const std::filesystem::path& dir)
     CHECK(application.run("view.maximise", JSONObject{{"tile", "zz"}}).error().code == "unknown_tile");
     CHECK(application.run("view.layout", JSONObject{{"layout", JSONObject{{"nonsense", 1}}}}).error().code == "invalid_params");
     CHECK(application.run("view.layout", JSONObject{{"layout", layout}}).has_value());
-    CHECK(application.run("view.reset_layout").has_value());
+    CHECK(application.run("ui.layout.reset").has_value());
     CHECK(!frame.apply_layout(JSONObject()));
     CHECK(application.run("view.theme", JSONObject{{"theme", "dark"}}).has_value());
     CHECK(application.run("app.save").has_value());
@@ -903,6 +908,128 @@ void test_frame(const std::filesystem::path& dir)
     frame.trigger("dialog.confirm.close");
     CHECK(application.quit_requested());
     CHECK(frame.request_close());
+}
+
+//=============================================================================================================
+
+void test_window_layout(const std::filesystem::path& dir)
+{
+    // The steps of the window, what a person changes in them, kept in the application's settings
+    const std::filesystem::path settings = dir / "layout_settings";
+    TileWorkspace view_c;
+    const auto open = [&view_c](CounterApplication& counter, ApplicationFrame& frame) {
+        counter.setup(frame);
+        WorkbenchTile c;
+        c.id = "c";
+        c.title = "Third";
+        c.client = &view_c;
+        frame.add_view(c, "b", DockSide::Bottom);
+        WindowLayout& layout = frame.window_layout();
+        layout.set_base(frame.workspace().layout());
+        StepLayout one;
+        one.step = "one";
+        one.tiles = {"a", "b"};
+        StepLayout two;
+        two.step = "two";
+        two.tiles = {"c"};
+        layout.set_steps({one, two});
+        frame.start();
+        layout.enter("one");
+    };
+    {
+        CounterApplication counter(settings);
+        Application& application = counter.application;
+        ApplicationFrame frame(application, ApplicationFrame::Options{});
+        open(counter, frame);
+        TileWorkspace& workspace = frame.workspace();
+        WindowLayout& layout = frame.window_layout();
+        CHECK(layout.file() == settings / "layout.json");
+        CHECK(workspace.layout().tiles() == (std::vector<std::string>{"a", "b"}) && workspace.is_hidden("c"));
+
+        // ui.tiles.hide hides a tile in the step, undoably; another step and back keep it hidden
+        const CommandOutcome hidden = application.run("ui.tiles.hide", JSONObject{{"tile", "b"}});
+        CHECK(hidden && (*hidden)["changed"].to_bool() && (*hidden)["step"].to_string() == "one" && workspace.is_hidden("b"));
+        CHECK(!(*application.run("ui.tiles.hide", JSONObject{{"tile", "b"}}))["changed"].to_bool());
+        layout.enter("two");
+        CHECK(workspace.layout().tiles() == std::vector<std::string>{"c"});
+        layout.enter("one");
+        CHECK(workspace.is_hidden("b") && !workspace.is_hidden("a"));
+        CHECK(application.history().undo_label() == "Hide Second");
+        CHECK(application.run("edit.undo").has_value() && !workspace.is_hidden("b"));
+        CHECK(application.run("edit.redo").has_value() && workspace.is_hidden("b"));
+        // Structured errors with hints
+        const CommandOutcome unknown = application.run("ui.tiles.show", JSONObject{{"tile", "zz"}});
+        CHECK(!unknown && unknown.error().code == "unknown_tile" && unknown.error().hint.find("ui.tiles.list") != std::string::npos);
+        CHECK(application.run("ui.tiles.hide", JSONObject()).error().code == "invalid_params");
+        const CommandOutcome focus = application.run("view.focus", JSONObject{{"tile", "b"}});
+        CHECK(!focus && focus.error().code == "hidden" && focus.error().hint == "ui.tiles.show shows it");
+        CHECK(application.run("view.maximise", JSONObject{{"tile", "b"}}).error().code == "hidden");
+        CHECK(application.run("ui.sidebar.toggle").error().code == "no_side_panel");
+        CHECK(application.run("ui.inspector.mode", JSONObject{{"mode", "sometimes"}}).error().code == "invalid_params");
+        // A detached tile is shown and hidden in its own window
+        CHECK(workspace.detach("a"));
+        CHECK(application.run("ui.tiles.hide", JSONObject{{"tile", "a"}}).error().code == "detached");
+        CHECK(workspace.redock("a"));
+        // ui.tiles.show brings a tile of another step into this one
+        const CommandOutcome shown = application.run("ui.tiles.show", JSONObject{{"tile", "c"}});
+        CHECK(shown && (*shown)["visible"].to_bool() && !workspace.is_hidden("c") && workspace.layout().focused_tile() == "c");
+
+        // ui.inspect and ui.tiles.list report every tile shown or hidden, the side panel and the inspector
+        const JSONObject inspected = application.run("ui.inspect")->to_object();
+        const JSONObject& listed = inspected["layout"].to_object();
+        CHECK(listed["step"].to_string() == "one" && listed["changed"].to_bool() && listed["inspector"]["mode"].to_string() == "automatic");
+        CHECK(listed["tiles"].to_array().size() == 3 && listed["tiles"].to_array()[1]["hidden"].to_bool() && !listed["side_panel"]["available"].to_bool());
+        CHECK(application.run("ui.tiles.list")->to_object()["tiles"].to_array().size() == 3);
+
+        // The popover's eye and reset, undoable as the commands
+        frame.trigger("arrange.open");
+        CHECK(frame.shell().layout_popover_open());
+        frame.trigger("arrange.tile.c");
+        CHECK(workspace.is_hidden("c") && application.history().undo_label() == "Hide Third");
+        frame.trigger("arrange.reset");
+        CHECK(!workspace.is_hidden("b") && workspace.is_hidden("c") && !layout.to_json()["changed"].to_bool());
+        CHECK(application.run("edit.undo").has_value() && workspace.is_hidden("b"));
+        frame.trigger("arrange.close");
+        CHECK(!frame.shell().layout_popover_open());
+
+        // The inspector mode, kept in the settings
+        InspectorSection section;
+        section.id = "pick";
+        section.title = "Pick";
+        frame.shell().set_inspector("Pick", {section}, false);
+        CHECK(!frame.shell().inspector_shown());
+        const CommandOutcome always = application.run("ui.inspector.mode", JSONObject{{"mode", "always"}});
+        CHECK(always && (*always)["shown"].to_bool() && frame.shell().inspector_mode() == InspectorMode::Always);
+        CHECK(application.run("edit.undo").has_value() && frame.shell().inspector_mode() == InspectorMode::Automatic);
+        CHECK(application.run("edit.redo").has_value() && frame.shell().inspector_mode() == InspectorMode::Always);
+        frame.trigger("arrange.inspector_mode.hidden");
+        frame.shell().set_inspector("Pick", {section}, true);
+        CHECK(!frame.shell().inspector_shown() && application.history().undo_label() == "Inspector hidden");
+
+        // The side panel collapses by its rail entry and ui.sidebar.toggle, per step
+        TileWorkspace panel;
+        frame.shell().set_rail({RailEntry{"step", Icon::Sliders, "Step", 0, false}}, "step");
+        frame.shell().set_side_panel("Step one", &panel, false);
+        frame.trigger("rail.step");
+        CHECK(frame.shell().side_collapsed() && application.history().undo_label() == "Collapse the side panel");
+        const CommandOutcome toggled = application.run("ui.sidebar.toggle");
+        CHECK(toggled && (*toggled)["shown"].to_bool() && (*toggled)["title"].to_string() == "Step one");
+        CHECK(application.run("ui.sidebar.toggle", JSONObject{{"shown", false}}).has_value() && frame.shell().side_collapsed());
+        layout.enter("two");
+        CHECK(!frame.shell().side_collapsed());
+        layout.enter("one");
+        CHECK(frame.shell().side_collapsed());
+        frame.shell().set_side_panel({}, nullptr, false);
+    }
+    {
+        // The next window of the application shows the step as the person left it
+        CounterApplication counter(settings);
+        ApplicationFrame frame(counter.application, ApplicationFrame::Options{});
+        open(counter, frame);
+        CHECK(frame.workspace().is_hidden("b") && frame.shell().inspector_mode() == InspectorMode::Hidden);
+        frame.reset_layout();
+        CHECK(!frame.workspace().is_hidden("b"));
+    }
 }
 
 //=============================================================================================================
@@ -1201,14 +1328,15 @@ void test_control_channel(const std::filesystem::path& dir)
     ControlClient& a = **agent;
     ControlClient& o = **person;
 
-    // Agents observe: ui.inspect, ui.tiles, ui.menus and ui.commands, not ui.invoke or the application's commands
+    // Agents observe: ui.inspect, ui.tiles.list, ui.menus and ui.commands, not ui.invoke or the application's commands
     const CommandOutcome inspected = call_while_pumping(frame, [&]() { return a.call("ui.inspect"); });
     CHECK(inspected && (*inspected)["control"]["open"].to_bool());
     const CommandOutcome second = call_while_pumping(frame, [&]() { return a.call("ui.inspect", JSONObject{{"tile", "b"}}); });
     CHECK(second && (*second)["title"].to_string() == "Second");
     CHECK(call_while_pumping(frame, [&]() { return a.call("ui.inspect", JSONObject{{"tile", "zz"}}); }).error().code == "unknown_tile");
-    const CommandOutcome tiles = call_while_pumping(frame, [&]() { return a.call("ui.tiles"); });
+    const CommandOutcome tiles = call_while_pumping(frame, [&]() { return a.call("ui.tiles.list"); });
     CHECK(tiles && (*tiles)["tiles"].to_array().size() == 2);
+    CHECK(call_while_pumping(frame, [&]() { return a.call("ui.tiles.hide", JSONObject{{"tile", "a"}}); }).error().code == "forbidden");
     const CommandOutcome menus = call_while_pumping(frame, [&]() { return a.call("ui.menus"); });
     CHECK(menus && (*menus)["menus"].to_array().size() >= 4);
     const CommandOutcome commands = call_while_pumping(frame, [&]() { return a.call("ui.commands"); });
@@ -1461,6 +1589,7 @@ int main()
     test_session(dir.path());
     test_application(dir.path());
     test_frame(dir.path());
+    test_window_layout(dir.path());
     test_update_check(dir.path());
     test_brand_mark(dir.path());
     test_root();

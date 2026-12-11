@@ -262,7 +262,7 @@ int main()
     }
     CHECK(magenta > 100);
     // The magenta accent of the MNE Analyze icon
-    CHECK(frame.theme().name == "Analyze Light" && frame.theme().accent.r == 206 && frame.theme().accent.b == 88);
+    CHECK(frame.theme().name == "Light" && frame.theme().accent.r == 206 && frame.theme().accent.b == 88);
 
     // The welcome screen: no tiles, the steps of the cookbook
     JSONObject inspected = frame.inspect();
@@ -280,7 +280,11 @@ int main()
     }
     CHECK(window.chrome_command("rail.cookbook") && frame.inspect()["state"]["side_panel"].to_string() == "cookbook");
     shoot(application, frame, "mne_analyze_cookbook");
-    CHECK(window.chrome_command("rail.cookbook") && frame.inspect()["state"]["side_panel"].to_string().empty());
+    // A click on the active rail entry collapses its panel and opens it again
+    frame.trigger("rail.cookbook");
+    CHECK(frame.shell().side_collapsed() && !frame.shell().side_panel_shown() && frame.inspect()["state"]["side_panel"].to_string() == "cookbook");
+    frame.trigger("rail.cookbook");
+    CHECK(!frame.shell().side_collapsed() && frame.shell().side_panel_shown());
     CHECK(window.chrome_command("rail.help") && window.chrome_command("rail.help"));
     CHECK(!window.chrome_command("nothing.of.mine"));
 
@@ -290,7 +294,9 @@ int main()
     CHECK(pump(frame, [&]() { return window.brain().estimate_shown(); }));
     frame.update(now_ms());
     inspected = frame.inspect();
-    CHECK(inspected["state"]["tiles_shown"].to_bool() && inspected["tiles"].to_array().size() == 7);
+    // The Results step shows the brain, the MRI, the responses and the multimodal scene; the others are hidden
+    CHECK(inspected["state"]["tiles_shown"].to_bool() && inspected["tiles"].to_array().size() == 4);
+    CHECK(frame.workspace().tile_ids().size() == 7 && frame.workspace().is_hidden("files") && frame.workspace().is_hidden("labels"));
     CHECK(inspected["state"]["brain"]["estimate_shown"].to_bool());
     const JSONArray placed = inspected["state"]["brain"]["placed"].to_array();
     CHECK(std::ranges::any_of(placed, [](const JSONValue& v) { return v.to_string() == "sensors"; }));
@@ -524,6 +530,25 @@ int main()
     }
     CHECK(window.labels().lines().size() == 3);
     frame.update(now_ms());
+    // The Labels step shows the estimate on the cortex and the label time courses, not the head, the points and the
+    // helmet of the Alignment, whose coregistration is still active (D57)
+    CHECK(frame.workspace().layout().tiles() == (std::vector<std::string>{"brain", "labels"}));
+    CHECK(session.coregistration().active() && window.brain().estimate_shown() && window.brain().view().legend().empty());
+    // The inspector is titled by what it shows, never like the step's panel
+    CHECK(frame.shell().side_panel_title() == "Labels" && frame.shell().inspector_title() != "Labels");
+    // The panel shows the step's own last job, not the fit of the Alignment
+    CHECK(window.cookbook_form() != nullptr && window.cookbook_form()->get<std::string>("cookbook.job") == "Idle");
+    // A tile the person hides stays hidden after another step and back
+    CHECK(application.run("ui.tiles.hide", JSONObject{{"tile", "brain"}}).has_value() && frame.workspace().is_hidden("brain"));
+    CHECK(window.chrome_command("step.alignment") && !frame.workspace().is_hidden("brain") && !window.brain().view().legend().empty());
+    CHECK(window.chrome_command("step.labels") && frame.workspace().is_hidden("brain") && !frame.workspace().is_hidden("labels"));
+    const JSONObject listed = application.run("ui.tiles.list")->to_object();
+    CHECK(listed["step"].to_string() == "labels" && listed["changed"].to_bool());
+    CHECK(application.run("ui.layout.reset").has_value() && !frame.workspace().is_hidden("brain"));
+    // The layout's changes are undone like every other: the reset, then the hiding
+    CHECK(application.history().undo_label() == "Reset the layout");
+    CHECK(application.run("edit.undo").has_value() && frame.workspace().is_hidden("brain"));
+    CHECK(application.run("edit.undo").has_value() && !frame.workspace().is_hidden("brain"));
     shoot(application, frame, "mne_analyze_step_labels");
     shoot(application, frame, "mne_analyze_labels", "labels", 900, 520);
     CHECK(application.run("edit.undo").has_value() && session.label_courses() == nullptr);
@@ -543,7 +568,7 @@ int main()
     shoot(application, frame, "mne_analyze_raw", "raw", 900, 600);
 
     // The dark theme
-    CHECK(application.run("view.theme", JSONObject{{"theme", "dark"}}).has_value() && frame.theme().name == "Analyze Dark");
+    CHECK(application.run("view.theme", JSONObject{{"theme", "dark"}}).has_value() && frame.theme().name == "Dark");
     CHECK(window.chrome_command("step.results"));
     frame.update(now_ms());
     shoot(application, frame, "mne_analyze_results_dark");

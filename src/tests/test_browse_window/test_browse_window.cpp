@@ -154,7 +154,7 @@ int main()
     frame.update(now_ms());
 
     // The green accent of the MNE Browse icon
-    CHECK(frame.theme().name == "Browse Light" && frame.theme().accent.r == 33 && frame.theme().accent.g == 118 && frame.theme().accent.b == 44);
+    CHECK(frame.theme().name == "Light" && frame.theme().accent.r == 33 && frame.theme().accent.g == 118 && frame.theme().accent.b == 44);
 
     // The welcome screen: no tiles, the steps of mne_browse_raw
     JSONObject inspected = frame.inspect();
@@ -199,6 +199,8 @@ int main()
     CHECK(application.run("browse.filter", JSONObject{{"highpass", 1.0}, {"lowpass", 40.0}, {"notch", JSONArray{60.0}}, {"active", true}}).has_value());
     frame.update(now_ms());
     CHECK(tile_shown(frame.inspect(), "filter"));
+    // The Filter step shows the traces and the filter's response only (D57)
+    CHECK(frame.workspace().layout().tiles() == (std::vector<std::string>{"raw", "filter"}) && frame.workspace().is_hidden("averages"));
     shoot(application, frame, "mne_browse_filter");
     shoot(application, frame, "mne_browse_filter_response", "filter", 900, 500);
 
@@ -218,6 +220,12 @@ int main()
               .has_value());
     frame.update(now_ms());
     CHECK(tile_shown(frame.inspect(), "averages"));
+    CHECK(frame.workspace().layout().tiles() == (std::vector<std::string>{"raw", "averages"}) && frame.workspace().layout().focused_tile() == "averages");
+    // A tile the person hides stays hidden in the step, after another step and back; Reset shows it again
+    CHECK(application.run("ui.tiles.hide", JSONObject{{"tile", "raw"}}).has_value() && frame.workspace().is_hidden("raw"));
+    CHECK(window.chrome_command("step.filter") && !frame.workspace().is_hidden("raw"));
+    CHECK(window.chrome_command("step.average") && frame.workspace().is_hidden("raw") && !frame.workspace().is_hidden("averages"));
+    CHECK(application.run("ui.layout.reset").has_value() && !frame.workspace().is_hidden("raw"));
     shoot(application, frame, "mne_browse_average");
     shoot(application, frame, "mne_browse_average_butterfly", "averages", 900, 600);
     for (const char* type : {"mag", "eeg"}) {
@@ -246,7 +254,7 @@ int main()
     }
     CHECK(window.chrome_command("status.theme"));
     pump(frame, [] { return false; }, 200ms);
-    CHECK(frame.theme().name == "Browse Dark");
+    CHECK(frame.theme().name == "Dark");
     CHECK(application.run("browse.step", JSONObject{{"step", "average"}}).has_value());
     shoot(application, frame, "mne_browse_average_dark");
     CHECK(application.run("browse.step", JSONObject{{"step", "data"}}).has_value());

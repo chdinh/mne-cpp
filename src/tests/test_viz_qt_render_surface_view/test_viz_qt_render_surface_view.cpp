@@ -613,7 +613,7 @@ void TestVizQtSurfaceView::window_buildsNativeMenus()
     file.children = {open, separator, recent};
     MenuItemDescription dark;
     dark.id = "view.dark";
-    dark.label = "Recording Dark";
+    dark.label = "Dark";
     dark.checkable = true;
     dark.checked = true;
     MenuItemDescription inspector;
@@ -738,7 +738,7 @@ void TestVizQtSurfaceView::host_runsTheWindow()
     // The menus are native; choosing an entry reaches the command handler
     MenuItemDescription dark;
     dark.id = "view.dark";
-    dark.label = "Recording Dark";
+    dark.label = "Dark";
     MenuItemDescription view;
     view.label = "View";
     view.children = {dark};
