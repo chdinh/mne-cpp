@@ -3232,6 +3232,14 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 | Qt usage `mne_browse` | 4,180 tokens | `qt_free` |
 | coverage floor `src/apps/mne_browse` | 64 % | 80 % (measured 90.9 % locally) |
 
+### Tests of the --json results of the information tools (N11)
+
+- `test_tool_check_eeg_locations` (new), `test_tool_show_fiff` and `test_mna_bids` check the `--json` results and error
+  objects of `mne_check_eeg_locations`, `mne_show_fiff` and `mne_show_mna`; `mne_show_fiff`'s counts agree with
+  `mne.io.show_fiff`. Line coverage on Linux CI was below the floors (76.5 %, 77.0 %, 81.9 % against 78/82/82 %).
+- The BrainFlow streaming test waits for BrainFlow's streamer after `stop_stream`, pins its batch size and requires
+  exactly the whole batches; every sample is still compared exactly.
+
 ### SDK profiles, consumption matrix, vcpkg and conda (T5.3-T5.5; N11)
 
 - Every library installs as components of its own; the profiles `core`, `acquisition`, `neuro`, `signal` (contains
