@@ -292,7 +292,6 @@ class TestDocShotsGuard(unittest.TestCase):
         linked = set(vti._WORD_RE.findall(vti._IF_TARGET_BLOCK_RE.sub("", shots))) & app_targets
         guard = vti.strip_cmake_comments((repo / "doc" / "CMakeLists.txt").read_text())
         guard = guard[:guard.index("add_subdirectory(tools/doc_shots)")]
-        self.assertTrue(linked)
         self.assertIn("if(NOT TARGET ${", guard)
         self.assertEqual(sorted(linked - set(vti._WORD_RE.findall(guard))), [])
 

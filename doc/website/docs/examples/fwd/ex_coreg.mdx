@@ -51,13 +51,13 @@ The documented classes this example uses most:
 | Class | Library |
 |---|---|
 | [`Color`](../../api/viz/color.mdx) | Visualization |
-| [`Transform`](../../api/core/transform.mdx) | Data Model |
 | [`Log`](../../api/base/log.mdx) | Base |
+| [`Transform`](../../api/core/transform.mdx) | Data Model |
 | [`DigPointSet`](../../api/core/dig-point-set.mdx) | Data Model |
 | [`Coregistration`](../../api/fwd/coregistration.mdx) | Forward |
+| [`Expected`](../../api/base/expected.mdx) | Base |
 | [`Rect`](../../api/viz/rect.mdx) | Visualization |
 | [`SurfaceProjector`](../../api/fwd/surface-projector.mdx) | Forward |
-| [`BEMSurface`](../../api/fwd/bem-surface.mdx) | Forward |
 
 ## Used in the API reference
 
@@ -405,6 +405,31 @@ int main(int argc, char* argv[])
     transHeadMri.print();
     Log::info("transHeadMriRef:");
     transHeadMriRef.print();
+
+    //! [head_to_mri_fit_usage]
+    // The automated alignment of mne.coreg.Coregistration on the subject of the BEM file: the subject's high-resolution
+    // scalp, its MRI fiducials (estimated through fsaverage without bem/<subject>-fiducials.fif), the fit to the
+    // fiducials, ICP, the head shape points more than 5 mm off the scalp left out, and ICP again
+    const std::filesystem::path subjectDir = path_from_utf8(parser.value("bem")).parent_path().parent_path();
+    const std::filesystem::path subjectsDir = subjectDir.parent_path();
+    const std::string subject = utf8_from_path(subjectDir.filename());
+    const std::filesystem::path fiducialsFile = find_mri_fiducials(subjectsDir, subject);
+    const Expected<Eigen::MatrixX3d> scalp = read_scalp_vertices(find_head_surface(subjectsDir, subject, true));
+    const Expected<Eigen::Matrix3d> mriFiducials = fiducialsFile.empty() ? estimate_mri_fiducials(subjectsDir, subject) : read_mri_fiducials(fiducialsFile);
+    if (scalp && mriFiducials) {
+        if (Expected<HeadToMriFit> fit = HeadToMriFit::create(*scalp, dig, *mriFiducials)) {
+            HeadToMriWeights weights;
+            weights.nasion = 2.0;
+            fit->fitFiducials();
+            fit->fitIcp(20, weights);
+            fit->omitHeadShapePoints(0.005);
+            const int iterations = fit->fitIcp(20, weights);
+            const Eigen::VectorXd distances = fit->distances() * 1000.0;
+            Log::info("mne coreg fit: {} iterations, {} of {} head shape points kept, mean distance to the scalp {:.2f} mm, largest {:.2f} mm", iterations,
+                      fit->headShapeCount() - fit->omittedCount(), fit->headShapeCount(), distances.mean(), distances.maxCoeff());
+        }
+    }
+    //! [head_to_mri_fit_usage]
 
     // Figures for the documentation: rendered without a window, then the example ends
     if (FigureWriter::enabled()) {

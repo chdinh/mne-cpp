@@ -78,6 +78,8 @@ enum class HeadPointKind
 /**
  * @brief The relative weights of the points in a fit, as the weights of mne.coreg.Coregistration.fit_icp.
  *
+ * @snippet ex_coreg/main.cpp head_to_mri_fit_usage
+ *
  * @since 3.0.0
  */
 struct HeadToMriWeights

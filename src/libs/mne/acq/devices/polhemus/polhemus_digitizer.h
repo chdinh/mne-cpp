@@ -38,6 +38,8 @@
 namespace mne
 {
 
+ACQ_STD_MEMBERS_BEGIN
+
 //=============================================================================================================
 /**
  * Reads a Polhemus Fastrak or its simulator through polhemus://, in standard C++: the owner calls poll()
@@ -45,6 +47,8 @@ namespace mne
  * tracker (station 2) through a Listener, e.g. to feed a PolhemusCoregistration.
  *
  * @brief Reads a Polhemus Fastrak through polhemus:// and delivers its poses and button presses to callbacks.
+ *
+ * @snippet ex_acq_polhemus/main.cpp polhemus_digitizer_usage
  *
  * @since 3.0.0
  */
@@ -110,6 +114,8 @@ private:
     Listener m_listener;
     bool m_connected = false;
 };
+
+ACQ_STD_MEMBERS_END
 
 } // namespace mne
 
