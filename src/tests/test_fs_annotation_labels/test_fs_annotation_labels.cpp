@@ -284,6 +284,26 @@ private slots:
         for (int k = 1; k < std::ssize(labels); ++k) {
             QVERIFY2(labels[k - 1].name < labels[k].name, labels[k].name.c_str());
         }
+
+        // Lists of different lengths: the right hemisphere's labels appended to the left's, its colours to a list that
+        // holds two entries of its own; each colour follows its label and nothing before the new entries is touched
+        const QString rhSurfFile = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/surf/rh.white";
+        const QString rhAnnotFile = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/label/rh.aparc.annot";
+        FreeSurferSurface rhSurf(rhSurfFile.toStdU16String());
+        FreeSurferAnnotation rhAnnot(rhAnnotFile.toStdU16String());
+        std::vector<Label> alone;
+        std::vector<RowVector4i> aloneRgbas;
+        QVERIFY(rhAnnot.toLabels(rhSurf, alone, aloneRgbas));
+        std::vector<RowVector4i> rhRgbas{RowVector4i(1, 2, 3, 4), RowVector4i(5, 6, 7, 8)};
+        QVERIFY(rhAnnot.toLabels(rhSurf, labels, rhRgbas));
+        QCOMPARE(labels.size(), std::size_t{34} + alone.size());
+        QCOMPARE(rhRgbas.size(), std::size_t{2} + alone.size());
+        QCOMPARE(rhRgbas[0], RowVector4i(1, 2, 3, 4));
+        QCOMPARE(rhRgbas[1], RowVector4i(5, 6, 7, 8));
+        for (std::size_t k = 0; k < alone.size(); ++k) {
+            QCOMPARE(labels[34 + k].name, alone[k].name);
+            QCOMPARE(rhRgbas[2 + k], aloneRgbas[k]);
+        }
     }
 
     //=========================================================================

@@ -249,7 +249,9 @@ public:
      *
      * @param[in] p_surf                 the surface to read the vertex positions from.
      * @param[out] p_qListLabels         the converted labels are appended to a given list. Stored data are not affected.
-     * @param[out] p_qListLabelRGBAs     the converted label RGBAs are appended to a given list. Stored data are not affected.
+     * @param[out] p_qListLabelRGBAs     the converted label RGBAs are appended to a given list, in the order of the labels
+     *                                   appended; it may hold another number of entries than @p p_qListLabels. Stored data
+     *                                   are not affected.
      * @param[out] lLabelPicks           the label names which should be picked.
      *
      * @return true if successful, false otherwise.

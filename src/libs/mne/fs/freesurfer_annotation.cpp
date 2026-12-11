@@ -255,7 +255,9 @@ bool FreeSurferAnnotation::toLabels(const FreeSurferSurface& p_surf,
 
     //    std::cout << label_ids;
 
+    // Both lists are appended to; each may hold entries of earlier calls, and not necessarily as many
     const std::size_t firstNew = p_qListLabels.size();
+    const std::size_t firstNewRgba = p_qListLabelRGBAs.size();
     std::int32_t label_id, count;
     RowVector4i label_rgba;
     VectorXi vertices;
@@ -337,10 +339,10 @@ bool FreeSurferAnnotation::toLabels(const FreeSurferSurface& p_surf,
     rgbas.reserve(order.size());
     for (const std::size_t k : order) {
         labels.push_back(std::move(p_qListLabels[k]));
-        rgbas.push_back(p_qListLabelRGBAs[k]);
+        rgbas.push_back(p_qListLabelRGBAs[firstNewRgba + (k - firstNew)]);
     }
     std::ranges::move(labels, p_qListLabels.begin() + static_cast<std::ptrdiff_t>(firstNew));
-    std::ranges::copy(rgbas, p_qListLabelRGBAs.begin() + static_cast<std::ptrdiff_t>(firstNew));
+    std::ranges::copy(rgbas, p_qListLabelRGBAs.begin() + static_cast<std::ptrdiff_t>(firstNewRgba));
 
     mne::Log::info("[done]\n");
 
