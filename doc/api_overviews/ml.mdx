@@ -35,6 +35,9 @@ Dependencies: `mne_base`, `mne_math`, `mne_pybridge` (except on WebAssembly), Ei
 | `SSD` | `ml/decoding/ssd.h` | Spatio-Spectral Decomposition (`mne.decoding.SSD`) |
 | `ICALabel`, `ICAComponentLabel` | `ml/decoding/ica_label.h` | ICA component labelling: a label and a confidence per component (`mne_icalabel.label_components`) |
 | `RobustScaler` | `ml/robust_scaler.h` | Median and interquartile range per channel (`sklearn.preprocessing.RobustScaler`) |
+| `UniversalBrainEncoder` (opt-in header) | `ml/universal_brain_encoder.h` | The encoder of the Universal Brain Model on any inference backend, window by window |
+| `ModelManifest`, `ManifestModel`, `ManifestVariant`, `ModelLicence`, `TensorSchema`, `ParityReference`, `model_variants` | `ml/model_manifest.h` (opt-in) | The manifest of a model bundle (`mne-cpp.model-manifest/1`) |
+| `ModelStore`, `HumanConsent`, `UnattendedScope`, `LicenceAcceptance`, `InstallOptions`, `InstallProgress`, `InstalledFile`, `InstalledModel`, `file_sha256` | `ml/model_store.h` (opt-in) | The per-user model store: install with resume and SHA-256 check, licence acceptance by a person, offline use, removal |
 
 ### Enumerations (`ml/ml_types.h`)
 
@@ -122,8 +125,8 @@ A model comes in variants (`ModelVariant`): files of one format made for a devic
 `load(variants)` tries the choices in turn until one loads, so a device that fails to start falls back to the next and finally to the CPU. `VariantChoice::reason` names the chosen variant, backend and device, the device order, every variant passed over and why (unknown format, unavailable device, unsupported precision), and the attempts that failed, for logs and the Models panel.
 
 ```cpp
-#include <mne/ml/ml.h>
 #include <mne/ml/backends/onnx/ml_onnx.h>
+#include <mne/ml/universal_brain_encoder.h>   // opt-in, not in <mne/ml/ml.h>
 
 mne::register_onnx_backend();
 const std::vector<mne::ModelVariant> variants{
@@ -277,6 +280,95 @@ a too-long filter dropped instead of refused, tokens of 250 samples, contact pos
 on fs_LR 32k grayordinates resampled to 1 Hz, patches with MNI centroids, no channel scaling) and fNIRS (HbO and HbR of
 each source-detector pair side by side at 5 Hz, tokens of 2 s, optode positions in MNE's head frame).
 
+## Universal Brain Model encoder
+
+`scripts/ml/export_ubm_onnx.py` builds the encoder of each size (xtiny, tiny, small, base) and device (EEG, MEG) with the
+MIT-licensed reference code (`universal_brain` 0.1.1, `neuraltrain` 0.5.0) from the release's `config.json` and exports
+it with `torch.onnx.export` (dynamo, opset 21), in the environment pinned by `scripts/ml/ubm_lock.json`. The script never
+downloads weights: by default the encoder keeps `neuraltrain`'s deterministic random initialisation (seed 33), which tests
+the conversion and the runtime path exactly as the trained weights would; a person who accepted the CC-BY-NC-4.0 licence
+of the weights passes them with `--weights <folder>` (the export then carries the licence and attribution in its
+metadata). The export is byte-for-byte reproducible.
+
+Shapes are fixed: batch 1, 1600 samples (8 s at 200 Hz) and a channel capacity of 129 (EEG) or 306 (MEG), the channel
+counts of pretraining. The reference computes its patch indices and reshapes from Python integers, so `torch.export`
+specialises every axis; a recording with fewer channels is padded instead, exactly as in pretraining: samples 0 and
+every feature -0.1, which the model treats as no channel (no token, no attention, tokens 0). Two patches apply while
+exporting only and are checked against the unpatched code on every export: attention within each window with a key
+mask instead of packing the valid tokens of a batch (data-dependent shapes), and no read-back of the patch indices.
+
+`mne::UniversalBrainEncoder` loads the best variant through `InferenceBackendRegistry`, binds its buffers once and pads,
+runs and unpads each window; tokens are channel-major (token `c * 16 + t` is channel `c` in the `t`-th 0.5 s):
+
+```cpp
+#include <mne/ml/ml.h>
+#include <mne/ml/backends/onnx/ml_onnx.h>
+
+mne::register_onnx_backend();
+const mne::ModelVariant variant{.file = "universal-brain-small-meg-fp32.onnx", .format = "onnx", .backend = "",
+                                .device = mne::InferenceDevice::Cpu, .precision = mne::ModelPrecision::Float32};
+auto encoder = mne::UniversalBrainEncoder::load(std::span(&variant, 1));
+auto tokens = encoder->encode(*x, positions);   // (windows, 306 * 16, 384), from UniversalBrainPreprocessor
+```
+
+Parity with PyTorch on the four 8-s windows of the preprocessing oracle (`test_ml_ubm_encoder_python`, oracle
+`make_ubm_encoder_oracle.py`, ONNX Runtime 1.31.0 on the CPU, maximum over all tokens; cosine per token):
+
+| Size | Modality | Tokens | Same inputs: max abs / max rel | C++ preprocessing: max abs / max rel | 1 - min cosine |
+|---|---|---|---|---|---|
+| xtiny | EEG | 960 x 128 | 1.7e-6 / 5.2e-7 | 8.8e-6 / 2.6e-6 | < 2e-12 |
+| tiny | EEG | 960 x 192 | 1.9e-6 / 5.5e-7 | 8.8e-6 / 2.5e-6 | < 2e-12 |
+| small | EEG | 960 x 384 | 2.1e-6 / 6.3e-7 | 9.1e-6 / 2.7e-6 | < 2e-12 |
+| base | EEG | 960 x 768 | 2.4e-6 / 6.8e-7 | 8.9e-6 / 2.6e-6 | < 2e-12 |
+| xtiny | MEG | 4896 x 128 | 2.0e-6 / 5.6e-7 | 2.0e-5 / 5.5e-6 | < 9e-12 |
+| tiny | MEG | 4896 x 192 | 1.9e-6 / 5.4e-7 | 2.3e-5 / 6.5e-6 | < 9e-12 |
+| small | MEG | 4896 x 384 | 2.4e-6 / 6.5e-7 | 2.1e-5 / 5.6e-6 | < 9e-12 |
+| base | MEG | 4896 x 768 | 2.9e-6 / 7.0e-7 | 2.3e-5 / 5.7e-6 | < 9e-12 |
+
+The C++ preprocessing gives the same signals (0 difference for EEG, 1e-13 for MEG) and positions within float32
+rounding (7e-9 m, 1.2e-7 m), which the position embedding amplifies to the differences above. Core ML (opt-in,
+`MNE_CPP_UBM_PARITY_COREML`) stays within 3.4e-4 to 4.0e-4 (a scale of about 1e-4 per token; 1 - cosine below 5e-10)
+for EEG of every size and MEG xtiny and tiny. Latency and memory: `doc/dev-notes/ubm-encoder-benchmark.md`
+(`ex_ubm_encoder --runs`, `scripts/ml/benchmark_ubm.py`).
+
+## Model bundles and the model store
+
+A model bundle is a JSON manifest (`mne::ModelManifest`, schema `mne-cpp.model-manifest/1`): the bundle's id, version,
+publisher and the licence of its files (SPDX id, URL, required notice, non-commercial, whether a person must accept it)
+and of its code; per model its id, task, parameters, preprocessing id, input and output tensors (shape, element type,
+axes, unit, coordinate frame) and parity reference (reference implementation, inputs, weights, tolerances, measured
+values); per variant the file, format, backend, devices, precision, URLs (primary, then mirrors), size, SHA-256 and
+whether it is published. `resources/models/universal-brain.json` (`scripts/ml/make_ubm_manifest.py`) lists the eight
+UBM encoders under the planned release URLs of `github.com/mne-cpp/models` (D52); none is published yet, so they have
+no size and no SHA-256 and cannot be installed.
+
+`mne::ModelStore` keeps installed files under `user_settings_dir()/models` (`MNE_CPP_SETTINGS_DIR` moves it), one
+folder per model with `installed.json` (the model's manifest entry, licence and files with SHA-256), so installed models
+run offline (`resolve()`, which hashes the files again by default and refuses a corrupted one). `install()` copies a
+local file or folder or downloads a URL (the system's `curl`, or a fetcher the application sets) into `<file>.part`,
+resumes it after an interruption or cancellation, and keeps the file only if its size and SHA-256 equal the manifest's.
+
+Licences that require acceptance (D53) are accepted by a person only: `acceptLicence()` takes a `HumanConsent` that a
+dialog makes after showing the licence, notice and restriction, or the command line from `--accept-license <model>`;
+it is refused inside an `UnattendedScope` (code running for an agent, a script or the control channel). The acceptance
+is recorded per user and file (model, licence, SHA-256, time, origin) in `licence_acceptances.json`, and `install()`
+refuses a file without one. `mne::add_model_store()` (`mne_engine`) adds `models.list`, `models.install`,
+`models.verify` and `models.remove` to the command registry for applications and agents; there is no command that
+accepts a licence, and its handlers run in an `UnattendedScope`.
+
+```cpp
+#include <mne/ml/model_store.h>               // opt-in, with model_manifest.h; not in <mne/ml/ml.h>
+#include <mne/ml/universal_brain_encoder.h>
+
+auto manifest = mne::ModelManifest::read(mne::resource_path("models/universal-brain.json"));
+mne::ModelStore store;                                        // user_settings_dir()/models
+// in the Models panel, after the person confirmed the licence dialog:
+store.acceptLicence(*manifest, "universal-brain-small-meg", mne::HumanConsent::fromDialog("universal-brain-small-meg", "CC-BY-NC-4.0"));
+auto file = store.install(*manifest, "universal-brain-small-meg");   // resumes, checks the SHA-256
+auto variants = store.resolve("universal-brain-small-meg");          // offline, the files checked again
+auto encoder = mne::UniversalBrainEncoder::load(*variants);
+```
+
 ## MNE-Python Cross-Reference
 
 | MNE-CPP (mne_ml) | Python Equivalent |
@@ -286,6 +378,7 @@ each source-detector pair side by side at 5 Hz, tokens of 2 s, optode positions 
 | `ModelTrainer` | Direct Python execution (no equivalent needed) |
 | `RobustScaler` | `sklearn.preprocessing.RobustScaler` |
 | `UniversalBrainPreprocessor` (`mne_dsp`) | `universal_brain.load_processor` |
+| `UniversalBrainEncoder` | `universal_brain.load_encoder` (PyTorch) |
 
 ## See Also
 

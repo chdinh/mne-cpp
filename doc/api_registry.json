@@ -16823,6 +16823,336 @@
       "python_url": null
     },
     {
+      "name": "UniversalBrainEncoder",
+      "module": "ml",
+      "header": "ml/universal_brain_encoder.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_ubm_encoder_python",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#universal_brain_encoder_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "The encoder of Meta FAIR's Universal Brain Model on any inference backend: pads to the model's channels, binds the buffers once, encodes 8-s windows; equal to PyTorch within 2.9e-6 on the MNE sample data (all sizes)",
+      "documented": true,
+      "sidebar_position": 21,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "ModelManifest",
+      "module": "ml",
+      "header": "ml/model_manifest.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_model_store",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "Manifest of a model bundle (mne-cpp.model-manifest/1): models, tensors with units and frames, preprocessing, parity, files per backend and device with SHA-256 and URLs, licence",
+      "documented": true,
+      "sidebar_position": 22,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "ManifestModel",
+      "module": "ml",
+      "header": "ml/model_manifest.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_model_store",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "One model of a bundle: tensors, preprocessing, parity reference and variants",
+      "documented": true,
+      "sidebar_position": 23,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "ManifestVariant",
+      "module": "ml",
+      "header": "ml/model_manifest.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_model_store",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "One file of a model: format, backend, devices, precision, URLs, size, SHA-256, published",
+      "documented": true,
+      "sidebar_position": 24,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "ModelLicence",
+      "module": "ml",
+      "header": "ml/model_manifest.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_model_store",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "Licence of a bundle's files: id, URL, required notice, non-commercial, whether a person must accept it (D53)",
+      "documented": true,
+      "sidebar_position": 25,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "TensorSchema",
+      "module": "ml",
+      "header": "ml/model_manifest.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_model_store",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "An input or output tensor of a model: shape, element type, axes, unit, coordinate frame",
+      "documented": true,
+      "sidebar_position": 26,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "ParityReference",
+      "module": "ml",
+      "header": "ml/model_manifest.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_model_store",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "How a model's conversion was checked: reference, inputs, weights, tolerances, measured values",
+      "documented": true,
+      "sidebar_position": 27,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "ModelStore",
+      "module": "ml",
+      "header": "ml/model_store.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_model_store",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "Per-user store of model files (user_settings_dir()/models): install from a URL or local file with resume and SHA-256 check, licence acceptance records, offline resolution that refuses a corrupted file, removal, disk use",
+      "documented": true,
+      "sidebar_position": 28,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "HumanConsent",
+      "module": "ml",
+      "header": "ml/model_store.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_model_store",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "A person's consent to a model's licence from a dialog or --accept-license; refused inside an UnattendedScope",
+      "documented": true,
+      "sidebar_position": 29,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "UnattendedScope",
+      "module": "ml",
+      "header": "ml/model_store.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_engine_model_store_commands",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "Marks a thread as running for an agent, a script or the control channel; no licence can be accepted there",
+      "documented": true,
+      "sidebar_position": 30,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "LicenceAcceptance",
+      "module": "ml",
+      "header": "ml/model_store.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_model_store",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "A recorded acceptance: model, licence, file, SHA-256, time, origin",
+      "documented": true,
+      "sidebar_position": 31,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "InstallProgress",
+      "module": "ml",
+      "header": "ml/model_store.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_model_store",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "Bytes of a file installed so far",
+      "documented": true,
+      "sidebar_position": 32,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "InstallOptions",
+      "module": "ml",
+      "header": "ml/model_store.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_model_store",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "Source, progress and cancellation of an installation",
+      "documented": true,
+      "sidebar_position": 33,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "InstalledFile",
+      "module": "ml",
+      "header": "ml/model_store.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_model_store",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "An installed file with its size, SHA-256, devices, source and time",
+      "documented": true,
+      "sidebar_position": 34,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "InstalledModel",
+      "module": "ml",
+      "header": "ml/model_store.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_ml_model_store",
+      "example": "ex_ubm_encoder",
+      "example_snippet": [
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "A model in the store: files, licence, bytes and partial downloads",
+      "documented": true,
+      "sidebar_position": 35,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
       "name": "SourceSpacing",
       "module": "fwd",
       "header": "fwd/source_space/source_space_setup.h",
@@ -21481,6 +21811,17 @@
           "meg"
         ],
         "level": "intermediate"
+      },
+      "ex_ubm_encoder": {
+        "title": "Encode EEG and MEG with the Universal Brain Model",
+        "tasks": [
+          "statistics-ml"
+        ],
+        "modalities": [
+          "eeg",
+          "meg"
+        ],
+        "level": "advanced"
       }
     }
   }

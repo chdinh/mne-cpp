@@ -170,8 +170,8 @@
       "missing_tests": []
     },
     "ml": {
-      "classes": 19,
-      "tested": 19,
+      "classes": 34,
+      "tested": 34,
       "untested": [],
       "missing_tests": []
     },

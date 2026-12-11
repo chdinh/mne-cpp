@@ -2126,6 +2126,31 @@
       ]
     },
     {
+      "name": "ex_ubm_encoder",
+      "title": "Encode EEG and MEG with the Universal Brain Model",
+      "brief": "Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency",
+      "url": "/docs/examples/ml/ex_ubm_encoder/",
+      "library": "ml",
+      "libraries": [
+        "ml",
+        "viz",
+        "dsp",
+        "io",
+        "core",
+        "base",
+        "ml_onnx"
+      ],
+      "tasks": [
+        "statistics-ml"
+      ],
+      "modalities": [
+        "eeg",
+        "meg"
+      ],
+      "level": "advanced",
+      "topics": []
+    },
+    {
       "name": "ex_ubm_preprocessing",
       "title": "Prepare EEG and MEG for the Universal Brain Model",
       "brief": "Prepare the EEG and MEG of a recording for the Universal Brain Model",
