@@ -7231,6 +7231,27 @@
       "python_url": null
     },
     {
+      "name": "PolhemusDigitizer",
+      "module": "acq",
+      "header": "acq/devices/polhemus/polhemus_digitizer.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_polhemus_coregistration",
+      "example": "ex_acq_polhemus",
+      "example_snippet": [
+        "ex_acq_polhemus/main.cpp#polhemus_digitizer_usage"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 53,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
       "name": "PythonRunner",
       "module": "pybridge",
       "header": "pybridge/python_runner.h",
@@ -14221,25 +14242,6 @@
       "example_exempt": true,
       "example_exempt_reason": "Figure of FilterDesignPanel, shown by the panel hosts; it draws FilterResponsePlot, whose example shows the plot.",
       "sidebar_position": 184
-    },
-    {
-      "origin": "custom",
-      "mne_c_tool": null,
-      "mne_python": null,
-      "sklearn": null,
-      "status": "documented",
-      "documented": true,
-      "guide": null,
-      "python_equiv": null,
-      "python_url": null,
-      "name": "CoregistrationPanel",
-      "module": "viz",
-      "header": "viz/panels/coregistration_panel.h",
-      "test": "test_viz_settings_form",
-      "example": null,
-      "example_exempt": true,
-      "example_exempt_reason": "Tool panel of an MNE Scan or MNE Analyze plugin, shown by the backends' panel hosts; works like CompensatorPanel, whose example shows the pattern.",
-      "sidebar_position": 187
     },
     {
       "origin": "custom",

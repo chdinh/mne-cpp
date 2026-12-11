@@ -116,7 +116,7 @@ struct BrainMarker
 
 //=============================================================================================================
 /**
- * @brief The interactive 3-D brain scene of MNE Analyze and MNE Align, drawn by any host.
+ * @brief The interactive 3-D brain scene of MNE Analyze, drawn by any host.
  *
  * It shows the objects of a BrainSceneTree (cortical surfaces with annotations, BEM, sensors, digitizers, dipoles,
  * source spaces, networks) plus intracranial electrodes, up to three MRI slices, a video overlay or decal and

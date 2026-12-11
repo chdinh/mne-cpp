@@ -94,7 +94,6 @@ set(SOURCES
   panels/time_frequency_panel.cpp
   panels/filter_design_panel.cpp
   panels/filter_settings_panel.cpp
-  panels/coregistration_panel.cpp
   panels/dipole_fit_panel.cpp
   panels/scaling_panel.cpp
   panels/modality_selection_panel.cpp
@@ -245,7 +244,6 @@ set(HEADERS
   panels/time_frequency_panel.h
   panels/filter_design_panel.h
   panels/filter_settings_panel.h
-  panels/coregistration_panel.h
   panels/dipole_fit_panel.h
   panels/scaling_panel.h
   panels/modality_selection_panel.h

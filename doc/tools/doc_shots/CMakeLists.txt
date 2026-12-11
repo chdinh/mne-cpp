@@ -14,7 +14,7 @@ cmake_minimum_required(VERSION 3.15)
 project(mne_doc_shots LANGUAGES CXX)
 
 # On Windows, emit the executable next to the MNE runtime DLLs it links against
-# (mne_viz_qt, mne_io, mne_align_app_core, …) so the loader can resolve
+# (mne_viz_qt, mne_io, mne_analyze_app, …) so the loader can resolve
 # them. Without this the tool lands in its own build subtree with no DLLs
 # beside it and not on PATH; the missing-DLL loader dialog then blocks the
 # process forever on headless CI, and test_doc_shots — which spawns the tool —
@@ -43,7 +43,7 @@ find_package(Eigen3 REQUIRED)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-set(QT_REQUIRED_COMPONENTS Core Gui Widgets SerialPort)
+set(QT_REQUIRED_COMPONENTS Core Gui Widgets)
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
 
@@ -51,18 +51,14 @@ set(SOURCES
     main.cpp
     shot_runner.cpp
     shot_widget_mockup.cpp
-    shot_app_common.cpp
     shot_capture.cpp
-    shot_mne_align_app.cpp
     fonts/doc_shots_fonts.qrc
 )
 
 set(HEADERS
     shot_runner.h
     shot_kinds.h
-    shot_app_common.h
     shot_capture.h
-    shot_mne_align_app.h
 )
 
 if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
@@ -76,8 +72,6 @@ list(TRANSFORM QT_REQUIRED_COMPONENT_LIBS PREPEND "Qt${QT_VERSION_MAJOR}::")
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
     ${QT_REQUIRED_COMPONENT_LIBS}
-    mne_align_app_core
-    mne_align_demo_fixtures
     mne_viz_qt
     mne_mri
     mne_io

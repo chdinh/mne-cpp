@@ -221,11 +221,10 @@ void TestDocShots::producesDeclaredSizeDeterministically()
     QVERIFY(writeManifest(manifest, R"([
         {"id": "mockup", "kind": "widget_mockup", "size": [800, 600],
          "setup": {"toolbar": ["Open", "Run"], "canvas_title": "Scene", "status": "Ready"}},
-        {"id": "align/fiducials", "kind": "mne_align_app", "size": [1100, 700],
-         "setup": {"wizard_step": 1, "simulate_capture": {"kind": "fiducial", "count": 2}}}
+        {"id": "analyze/welcome", "kind": "mne_analyze_window", "size": [1100, 700], "setup": {}}
     ])"));
     const QList<QPair<QString, QSize>> shots{{QStringLiteral("mockup"), QSize(800, 600)},
-                                             {QStringLiteral("align/fiducials"), QSize(1100, 700)}};
+                                             {QStringLiteral("analyze/welcome"), QSize(1100, 700)}};
 
     // Concurrent runs must not read each other's saved pipelines, so nothing may persist.
     QStandardPaths::setTestModeEnabled(true);
@@ -258,7 +257,7 @@ void TestDocShots::failsWithDiagnostics()
     QVERIFY(writeManifest(manifest, R"([
         {"id": "too-small", "kind": "widget_mockup", "size": [320, 200], "setup": {}},
         {"id": "no-kind", "kind": "does_not_exist", "size": [800, 600]},
-        {"id": "no-fixture", "kind": "mne_align_app", "size": [1100, 700], "setup": {"fixtures": ["nope"]}},
+        {"id": "bad-command", "kind": "mne_analyze_window", "size": [1100, 700], "setup": {"actions": [{"run": "analyze.no_such_command"}]}},
         {"id": "fine", "kind": "widget_mockup", "size": [800, 600], "setup": {}}
     ])"));
     const QString out = tmp.filePath(QStringLiteral("out"));
@@ -273,12 +272,12 @@ void TestDocShots::failsWithDiagnostics()
                                     QStringLiteral("requested 320x200"),
                                     QStringLiteral("has minimum size 640x480"),
                                     QStringLiteral("Unknown shot kind: does_not_exist"),
-                                    QStringLiteral("unknown fixture 'nope'"),
+                                    QStringLiteral("analyze.no_such_command failed"),
                                     QStringLiteral("1 generated, 0 cached, 0 skipped, 3 failed")}) {
         QVERIFY2((run.out + run.err).contains(expected), qPrintable(expected + QStringLiteral(" missing in:\n") + run.out + run.err));
     }
     QVERIFY(!QFileInfo::exists(out + QStringLiteral("/too-small.png")));
-    QVERIFY(!QFileInfo::exists(out + QStringLiteral("/no-fixture.png")));
+    QVERIFY(!QFileInfo::exists(out + QStringLiteral("/bad-command.png")));
     QCOMPARE(QImage(out + QStringLiteral("/fine.png")).size(), QSize(800, 600));
     QCOMPARE(QDir(out).entryList(QDir::Files), QStringList{QStringLiteral("fine.png")});
 }

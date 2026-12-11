@@ -34,7 +34,6 @@
 
 #include "shot_runner.h"
 #include "shot_kinds.h"
-#include "shot_mne_align_app.h"
 #ifdef MNE_DOC_SHOTS_HAVE_ANALYZE
 #include "shot_mne_analyze_window.h"
 #endif
@@ -136,9 +135,6 @@ bool ShotRunner::renderShot(const ShotSpec& spec, const QString& outPath,
 
     if (spec.kind == QLatin1String("widget_mockup")) {
         return DOCSHOTS::renderWidgetMockup(spec, outPath, err);
-    }
-    if (spec.kind == QLatin1String("mne_align_app")) {
-        return DOCSHOTS::renderMneAlignApp(spec, outPath, skipped, err);
     }
 #ifdef MNE_DOC_SHOTS_HAVE_ANALYZE
     if (spec.kind == QLatin1String("mne_analyze_window")) {

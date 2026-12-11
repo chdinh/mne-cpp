@@ -453,26 +453,6 @@
       }
     },
     "ceilings": {
-      "mne_align": {
-        "tokens": 603,
-        "non_ui_tokens": 0,
-        "non_ui_files": 0,
-        "modules": [
-          "Core",
-          "Gui",
-          "Widgets"
-        ],
-        "by_category": {
-          "containers": 9,
-          "files": 15,
-          "global": 18,
-          "gui": 72,
-          "objects_signals": 65,
-          "other": 165,
-          "strings": 255,
-          "time": 4
-        }
-      },
       "mne_analyze": {
         "qt_free": true
       },
@@ -520,11 +500,6 @@
       "Widgets"
     ],
     "targets": {
-      "src/apps/mne_align": [
-        "Core",
-        "Gui",
-        "Widgets"
-      ],
       "src/apps/mne_dipole_fit": [
         "Core",
         "Widgets"

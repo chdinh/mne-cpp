@@ -84,7 +84,6 @@ const sidebars: SidebarsConfig = {
                                 'manual/mne-analyze-migration',
                             ],
                         },
-                        'manual/mne-align',
                         {
                             type: 'category',
                             label: 'MNE Browse',

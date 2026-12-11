@@ -3,8 +3,8 @@
   "source": "doc/api_registry.json",
   "modules": {
     "acq": {
-      "classes": 65,
-      "tested": 65,
+      "classes": 66,
+      "tested": 66,
       "untested": [],
       "missing_tests": []
     },
@@ -216,8 +216,8 @@
       "missing_tests": []
     },
     "viz": {
-      "classes": 262,
-      "tested": 261,
+      "classes": 261,
+      "tested": 260,
       "untested": [
         "VertexData"
       ],

@@ -20,7 +20,6 @@
 #include <mne/viz/models/item_list.h>
 #include <mne/viz/models/item_tree.h>
 #include <mne/viz/panels/bids_panel.h>
-#include <mne/viz/panels/coregistration_panel.h>
 #include <mne/viz/panels/dipole_fit_panel.h>
 #include <mne/viz/panels/averaging_panel.h>
 #include <mne/viz/panels/apply_to_panel.h>
@@ -603,39 +602,6 @@ void test_filter_settings_panel()
     CHECK(restored.form().get<double>(FilterSettingsPanel::to_key) == 60.0);
 }
 
-
-void test_coregistration_panel()
-{
-    CoregistrationPanel panel;
-    std::vector<std::filesystem::path> stored;
-    CoregistrationPanel::Callbacks callbacks;
-    callbacks.transformation_stored = [&stored](const std::filesystem::path& file) {
-        stored.push_back(file);
-    };
-    panel.set_callbacks(std::move(callbacks));
-    // The same file can be stored twice
-    panel.form().set_value("transStoreFile", std::string("a-trans.fif"));
-    panel.form().set_value("transStoreFile", std::string("a-trans.fif"));
-    CHECK(stored.size() == 2 && panel.form().get<std::string>("transStoreFile").empty());
-
-    // Rotation is kept in Euler order (z, y, x); scaling follows the mode
-    panel.set_transformation(Eigen::Vector3f(0.01f, 0.0f, 0.0f), Eigen::Vector3f(0.5f, 0.0f, 0.0f), Eigen::Vector3f(2.0f, 3.0f, 4.0f));
-    CHECK(panel.form().get<double>("translationX") > 9.99 && panel.form().get<double>("rotationZ") > 28.6);
-    Eigen::Vector3f rotation;
-    Eigen::Vector3f translation;
-    Eigen::Vector3f scaling;
-    panel.transformation(rotation, translation, scaling);
-    CHECK(rotation.isApprox(Eigen::Vector3f(0.5f, 0.0f, 0.0f), 1e-3f) && scaling.isApprox(Eigen::Vector3f::Ones()));
-    panel.form().set_value("scalingMode", std::string("Uniform"));
-    panel.transformation(rotation, translation, scaling);
-    CHECK(scaling.isApprox(Eigen::Vector3f::Constant(2.0f)) && panel.form().is_enabled("scaleX") && !panel.form().is_enabled("scaleY"));
-
-    // Picked fiducials step LPA -> nasion -> RPA
-    panel.set_fiducial(Eigen::Vector3f(0.001f, 0.002f, 0.003f));
-    CHECK(panel.fiducial() == FIFFV_POINT_NASION && panel.form().get<std::string>("fiducialX") == "0.00 mm");
-    CHECK(panel.bem().empty() && panel.omit_distance() > 0.0f && panel.max_iterations() == 20);
-}
-
 void test_dipole_fit_panel()
 {
     CHECK(DipoleFitPanel::measurement_name("sample_audvis-ave.fif") == "sample_audvis");
@@ -1079,7 +1045,6 @@ int main()
         {"averaging_panel", test_averaging_panel},
         {"filter_design_panel", test_filter_design_panel},
         {"filter_settings_panel", test_filter_settings_panel},
-        {"coregistration_panel", test_coregistration_panel},
         {"dipole_fit_panel", test_dipole_fit_panel},
         {"store_keys_and_colors", test_store_keys_and_colors},
         {"file_settings_store", test_file_settings_store},

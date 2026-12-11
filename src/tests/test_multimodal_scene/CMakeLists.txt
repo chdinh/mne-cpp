@@ -5,7 +5,7 @@
 cmake_minimum_required(VERSION 3.14)
 project(test_multimodal_scene LANGUAGES CXX)
 
-# Qt-free: the scene state shared by the views of MNE Analyze and MNE Align
+# Qt-free: the scene state of the views of MNE Analyze
 add_executable(${PROJECT_NAME} test_multimodal_scene.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE

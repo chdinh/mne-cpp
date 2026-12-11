@@ -137,10 +137,6 @@ component_management:
       name: libs/mne/pybridge
       paths:
         - src/libs/mne/pybridge/**
-    - component_id: apps_mne_align
-      name: apps/mne_align
-      paths:
-        - src/apps/mne_align/**
     - component_id: apps_mne_analyze
       name: apps/mne_analyze
       paths:

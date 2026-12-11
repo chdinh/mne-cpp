@@ -45,9 +45,8 @@ Applications
 |---|---|
 | **MNE Browse** | Raw data browsing, filtering, event detection, averaging, ICA, and covariance computation |
 | **MNE Scan** | Real-time acquisition and processing of MEG, EEG, fNIRS and imaging streams, as a service with a window, headless or driven by agents — MEGIN, BabyMEG, BrainAmp, eego, g.USBamp, TMSi, Natus, BrainFlow, LSL, FieldTrip buffer |
-| **MNE Analyze** | Source analysis along the MNE cookbook (source estimates on the cortex, the MRI, evoked responses) and an inspector of every file MNE reads; replaces MNE Inspect |
+| **MNE Analyze** | Source analysis along the MNE cookbook (the anatomy, the coregistration of head and MRI, source estimates on the cortex, the MRI, evoked responses) and an inspector of every file MNE reads; replaces MNE Inspect and MNE Align |
 | **MNE Dipole Fit** | Sequential equivalent current dipole fitting for focal brain activity |
-| **MNE Align** | Co-registration wizard: head shape from a recorded or live Polhemus digitization to a head→MRI transform |
 | **MNE Anonymize** | Removing personal information from FIFF files, in a window, on the command line and by agents |
 
 MNE Analyze Studio is retired in 3.0: its agent workflows move to the command registry, MNA pipelines and the MCP gateway of the [engine](https://mne-cpp.github.io/docs/development/automation-architecture).

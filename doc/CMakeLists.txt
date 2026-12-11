@@ -29,12 +29,12 @@ else()
 endif()
 
 # Documentation screenshot generator (compiled C++ tool, NOT a user-facing CLI
-# tool — lives here rather than src/tools/).  It links the MNE Align application
-# core, so it is built only where that is (not without applications or without
-# Qt, MNE_BUILD_QT=OFF); the windows of MNE Scan and MNE Analyze are added when
+# tool — lives here rather than src/tools/).  It is a Qt tool that links
+# mne_viz_qt, so it is built only with Qt (not with MNE_BUILD_QT=OFF); the
+# windows of MNE Scan, MNE Analyze, MNE Browse and MNE Anonymize are added when
 # they are built.
 option(BUILD_MNE_DOC_SHOTS "Build MNE documentation screenshot generator" ON)
-set(_mne_doc_shots_apps mne_align_app_core mne_align_demo_fixtures)
+set(_mne_doc_shots_apps mne_viz_qt)
 set(_mne_doc_shots_ready ON)
 foreach(_mne_doc_shots_app IN LISTS _mne_doc_shots_apps)
     if(NOT TARGET ${_mne_doc_shots_app})

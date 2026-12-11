@@ -87,24 +87,10 @@ the commands of its `setup`:
 
 The `mne-analyze/*` entries in `screenshots/manifest.json` use it.
 
-`mne_align_app` drives the seven-step coregistration wizard. Its `setup` schema:
-
-| Key                       | Type / values                                              | Effect |
-|---------------------------|------------------------------------------------------------|--------|
-| `wizard_step`             | int 0..6 (Setup, Fiducials, EegCap, HeadShape, Verify, Save, Done) | `AlignWizard::goToStep()` is called with the matching `AlignStep` before the grab. |
-| `load_demo_bem`           | bool                                                       | Sets a synthetic BEM path on the wizard so the Setup page reads as "BEM loaded" (no on-disk surfaces are touched). |
-| `load_demo_cap`           | `"10-20"` \| null                                          | Hints which synthetic EEG montage to associate with the EEG-cap page. |
-| `load_demo_digitisation`  | `"demo"` \| null                                           | Pushes the full demo digitisation session (3 fiducials + 8-electrode cap + 40 HSP points) into the shared `DigitizedPointSet` store before the grab. |
-| `simulate_capture`        | `{ kind: "fiducial"\|"eeg"\|"hsp", count: N }`             | Appends only the requested subset to the point store — used to show partial progress on each capture page. |
-| `fixtures`                | array of named fixture ids                                 | Named fixtures registered via `AppFixtureLoaders`. |
-
-The eight `mne-align/{overview,step1-setup,step2-fiducials,step3-eeg-cap,step4-head-shape,step5-verify,step6-save,step7-done}`
-entries in `screenshots/manifest.json` are the corresponding real grabs.
-
 `mne_scan_window` draws the MNE Scan window on an acquisition service it starts (see
 `doc/tools/doc_shots/shot_mne_scan_window.h`).
 
-MNE Align exposes its window through the static library `mne_align_app_core`, MNE Analyze through `mne_analyze_app`.
+MNE Analyze exposes its window through the static library `mne_analyze_app`.
 
 ## Documentation gate (local and CI)
 

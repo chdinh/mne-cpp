@@ -43,7 +43,6 @@
       "launch": ["--headless", "--control", "--grant-agents"],
       "quit": "app.quit"
     },
-    {"application": "mne_align", "title": "MNE Align", "enabled": false, "note": "Absorbed by MNE Analyze (TASK 16)."},
     {"application": "mne_dipole_fit", "title": "MNE Dipole Fit", "enabled": false, "note": "Absorbed by MNE Analyze (TASK 16)."}
   ],
   "tools": [

@@ -25,6 +25,11 @@
       "reason": "A QWidget view or model that only the 2.x MNE Analyze used (retired on 10 Dec 2026, D55); deleted with the rest of T18.10, which retires the QWidget forms and views for FormView and the item lists and trees of mne_viz."
     },
     {
+      "name": "QtSettingsStore",
+      "header": "src/libs/mne/viz/backends/qt/services/qtsettingsstore.h",
+      "reason": "The QSettings store of the view state, which only MNE Align used for its 3-D view (retired with T16 A3, D55) and the unreached PanelWidget uses; used once MNE Analyze persists its view state, else deleted with PanelWidget in T18.10."
+    },
+    {
       "name": "SceneViewport",
       "header": "src/libs/mne/viz/backends/qt/kit/sceneviewport.h",
       "reason": "A QWidget view or model that only the 2.x MNE Analyze used (retired on 10 Dec 2026, D55); deleted with the rest of T18.10, which retires the QWidget forms and views for FormView and the item lists and trees of mne_viz."
@@ -98,11 +103,6 @@
       "name": "Control3DPanel",
       "header": "src/libs/mne/viz/panels/control_3d_panel.h",
       "reason": "A toolkit-free panel of the 2.x MNE Analyze, which was retired on 10 Dec 2026 (D55); it is to be used by MNE Analyze (TASK 16) brain view controls, or deleted with that package."
-    },
-    {
-      "name": "CoregistrationPanel",
-      "header": "src/libs/mne/viz/panels/coregistration_panel.h",
-      "reason": "A toolkit-free panel of the 2.x MNE Analyze, which was retired on 10 Dec 2026 (D55); it is to be used by MNE Analyze A3, coregistration (MNE Align absorbed), or deleted with that package."
     },
     {
       "name": "DipoleFitPanel",

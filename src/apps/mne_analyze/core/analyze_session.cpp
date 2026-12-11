@@ -94,7 +94,7 @@ const std::vector<AnalyzeStep>& mne::analyze_steps()
         {"alignment", "Alignment",
          "The head and MRI coordinate frames aligned as mne coreg does: the digitized points of a measurement fitted to the fiducials and the scalp "
          "(MRI fiducials of the subject, picked, or estimated through fsaverage), head shape points far from the scalp left out, nudged, and written "
-         "as -trans.fif (the coordinate alignment of mne_analyze, MNE Align).",
+         "as -trans.fif (the coordinate alignment of MNE-C's mne_analyze; it replaces MNE Align).",
          "A3", true, "mne.coreg.Coregistration, mne.coreg.get_mni_fiducials, mne.gui.coregistration, mne.write_trans"},
         {"forward", "Forward", "The forward solution of the measurement on the source space and BEM (mne_forward_solution).", "A4", false, "mne.make_forward_solution"},
         {"covariance", "Covariance", "The noise covariance of empty-room or pre-stimulus data, regularised (mne_process_raw --cov).", "A4", false,

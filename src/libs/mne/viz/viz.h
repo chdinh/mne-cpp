@@ -140,7 +140,6 @@
 #include "panels/compensator_panel.h"
 #include "panels/connectivity_panel.h"
 #include "panels/control_3d_panel.h"
-#include "panels/coregistration_panel.h"
 #include "panels/dipole_fit_panel.h"
 #include "panels/figure_view.h"
 #include "panels/filter_design_panel.h"

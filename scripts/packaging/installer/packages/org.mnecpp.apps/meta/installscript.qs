@@ -8,7 +8,6 @@ var applications = [
     { binary: "mne_scan", name: "MNE Scan", comment: "Real-time MEG/EEG acquisition and processing" },
     { binary: "mne_analyze", name: "MNE Analyze", comment: "Source analysis of MEG/EEG and an inspector of every MNE file" },
     { binary: "mne_browse", name: "MNE Browse", comment: "Browse raw MEG/EEG recordings" },
-    { binary: "mne_align", name: "MNE Align", comment: "Coregister digitiser points with the MRI head surface" },
     { binary: "mne_anonymize_gui", name: "MNE Anonymize", comment: "Remove personal information from FIFF files" }
 ];
 
