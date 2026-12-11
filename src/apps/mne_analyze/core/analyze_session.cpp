@@ -1095,8 +1095,8 @@ std::optional<Transform> AnalyzeSession::head_to_mri() const
     if (m_morphShown) {
         return std::nullopt;
     }
-    if (m_coreg.active()) {
-        return m_coreg.fit->headToMriTransform();
+    if (std::optional<Transform> coregistered = m_coreg.head_to_mri()) {
+        return coregistered;
     }
     if (const File* trans = latest(AnalyzeFileKind::Transform)) {
         if (Expected<Transform> read = read_trans(trans->content->path, FIFFV_COORD_HEAD, FIFFV_COORD_MRI)) {
@@ -1126,6 +1126,9 @@ std::string AnalyzeSession::head_to_mri_source() const
     }
     if (m_coreg.active()) {
         return "coregistration";
+    }
+    if (m_coreg.transform) {
+        return utf8_from_path(m_coreg.transform_file.filename());
     }
     if (const File* trans = latest(AnalyzeFileKind::Transform)) {
         return utf8_from_path(trans->content->path.filename());
@@ -1206,7 +1209,7 @@ JSONObject AnalyzeSession::to_json() const
     if (m_pick) {
         json.insert("pick", JSONObject{{"hemisphere", m_pick->hemisphere}, {"vertex", m_pick->vertex}});
     }
-    if (m_coreg.active() || m_coreg.mri_fiducials) {
+    if (m_coreg.active() || m_coreg.transform || m_coreg.mri_fiducials) {
         json.insert("coregistration", m_coreg.to_json());
     }
     return json;
@@ -1290,7 +1293,7 @@ JSONObject AnalyzeSession::status() const
     if (m_pick) {
         json.insert("pick", m_pick->to_json());
     }
-    if (m_coreg.active() || m_coreg.mri_fiducials) {
+    if (m_coreg.active() || m_coreg.transform || m_coreg.mri_fiducials) {
         json.insert("coregistration", m_coreg.status());
     }
     return json;

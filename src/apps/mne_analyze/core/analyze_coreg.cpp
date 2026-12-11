@@ -103,6 +103,11 @@ CommandError not_started()
     return CommandError{"not_found", "no digitized points are loaded", "load them from a measurement first (analyze.coreg.digitization)"};
 }
 
+CommandError no_transform()
+{
+    return CommandError{"not_found", "no head to MRI transform", "load digitized points (analyze.coreg.digitization) or take a -trans.fif (analyze.coreg.trans)"};
+}
+
 JSONArray mm(const Eigen::Vector3d& v)
 {
     return JSONArray{v.x() * 1000.0, v.y() * 1000.0, v.z() * 1000.0};
@@ -224,6 +229,19 @@ std::array<std::uint8_t, 3> mne::analyze_fiducial_color(HeadPointKind kind)
 
 //=============================================================================================================
 
+std::optional<Transform> AnalyzeCoregistration::head_to_mri() const
+{
+    if (fit) {
+        return fit->headToMriTransform();
+    }
+    if (transform) {
+        return Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, transform->cast<float>());
+    }
+    return std::nullopt;
+}
+
+//=============================================================================================================
+
 JSONObject AnalyzeCoregistration::status(bool points) const
 {
     JSONObject json{{"active", active()},
@@ -235,7 +253,8 @@ JSONObject AnalyzeCoregistration::status(bool points) const
                     {"fiducials_file", utf8_from_path(fiducials_file)},
                     {"last_fit", last_fit},
                     {"iterations", iterations},
-                    {"omit_distance_mm", omit_distance * 1000.0}};
+                    {"omit_distance_mm", omit_distance * 1000.0},
+                    {"transform_file", utf8_from_path(transform_file)}};
     if (mri_fiducials) {
         JSONObject fiducials;
         for (int f = 0; f < 3; ++f) {
@@ -243,15 +262,19 @@ JSONObject AnalyzeCoregistration::status(bool points) const
         }
         json.insert("mri_fiducials_mm", fiducials);
     }
-    if (!fit) {
+    if (!fit && !transform) {
         return json;
     }
-    const Eigen::Matrix4d t = fit->headToMri();
+    const Eigen::Matrix4d t = fit ? fit->headToMri() : *transform;
     JSONArray rows;
     for (int r = 0; r < 4; ++r) {
         rows.append(JSONArray{t(r, 0), t(r, 1), t(r, 2), t(r, 3)});
     }
     json.insert("head_to_mri", rows);
+    // The distances need the digitized points
+    if (!fit) {
+        return json;
+    }
     json.insert("parameters", JSONObject{{"rotation_deg", JSONArray{fit->rotation().x() / kDegree, fit->rotation().y() / kDegree, fit->rotation().z() / kDegree}}, {"translation_mm", mm(fit->translation())}});
     json.insert("points", JSONObject{{"hsp", fit->headShapeCount()}, {"omitted", fit->omittedCount()}, {"eeg", fit->eegHpiCount()[0]}, {"hpi", fit->eegHpiCount()[1]}});
     const Eigen::VectorXd all = fit->distances();
@@ -302,7 +325,11 @@ JSONObject AnalyzeCoregistration::status(bool points) const
 #endif
 JSONObject AnalyzeCoregistration::to_json() const
 {
-    JSONObject json{{"digitization", utf8_from_path(digitization)}, {"fiducials_source", fiducials_source}, {"fiducials_file", utf8_from_path(fiducials_file)}, {"omit_distance", omit_distance}};
+    JSONObject json{{"digitization", utf8_from_path(digitization)},
+                    {"fiducials_source", fiducials_source},
+                    {"fiducials_file", utf8_from_path(fiducials_file)},
+                    {"omit_distance", omit_distance},
+                    {"transform_file", utf8_from_path(transform_file)}};
     if (mri_fiducials) {
         JSONArray rows;
         for (int f = 0; f < 3; ++f) {
@@ -318,6 +345,12 @@ JSONObject AnalyzeCoregistration::to_json() const
             omitted.append(index);
         }
         json.insert("omitted", omitted);
+    } else if (transform) {
+        JSONArray rows;
+        for (int r = 0; r < 4; ++r) {
+            rows.append(JSONArray{(*transform)(r, 0), (*transform)(r, 1), (*transform)(r, 2), (*transform)(r, 3)});
+        }
+        json.insert("head_to_mri", rows);
     }
     return json;
 }
@@ -404,6 +437,12 @@ Expected<AnalyzeCoregistration> mne::analyze_coreg_start(const std::filesystem::
     }
     coreg.fit = std::move(*fit);
     coreg.digitization = measurement;
+    // A -trans.fif taken before the points is where the fit starts
+    coreg.transform_file = previous.transform_file;
+    if (previous.transform) {
+        coreg.fit->setHeadToMri(*previous.transform);
+        coreg.last_fit = "trans";
+    }
     return coreg;
 }
 
@@ -424,6 +463,17 @@ Expected<AnalyzeCoregistration> mne::analyze_coreg_from_json(const std::filesyst
         seed.fiducials_source = json["fiducials_source"].to_std_string();
         seed.fiducials_file = path_from_utf8(json["fiducials_file"].to_std_string());
     }
+    // A transform taken before points were loaded
+    if (const JSONArray transform = json["head_to_mri"].to_array(JSONArray()); transform.size() == 4) {
+        Eigen::Matrix4d matrix;
+        for (int r = 0; r < 4; ++r) {
+            for (int c = 0; c < 4; ++c) {
+                matrix(r, c) = transform.at(static_cast<std::size_t>(r)).to_array(JSONArray()).at(static_cast<std::size_t>(c)).to_double();
+            }
+        }
+        seed.transform = matrix;
+    }
+    seed.transform_file = path_from_utf8(json["transform_file"].to_std_string());
     const std::string digitization = json["digitization"].to_std_string();
     if (digitization.empty()) {
         return seed;
@@ -747,7 +797,7 @@ void AnalyzeCommands::register_coreg_commands()
     fromTrans.id = "analyze.coreg.trans";
     fromTrans.label = "Start from a transform";
     fromTrans.description = "Takes the head to MRI transform of a -trans.fif (or of the transform opened last) as the current one, e.g. to compare a fit with it "
-                            "or to refine it.";
+                            "or to refine it; without digitized points it places what lies in head coordinates, and the points loaded later start from it.";
     fromTrans.kind = CommandKind::Dialog;
     fromTrans.params = object_schema(JSONObject{{"file", file_property("A -trans.fif; empty for the transform file opened last.")}});
     fromTrans.result = result_schema("{\"file\", \"distances_mm\"}");
@@ -755,9 +805,6 @@ void AnalyzeCommands::register_coreg_commands()
     fromTrans.effects = EffectConfigure;
     fromTrans.examples = {JSONObject{{"file", "MEG/sample/sample_audvis_raw-trans.fif"}}};
     add_coreg(std::move(fromTrans), "Start from a transform", [this](const JSONObject& params, AnalyzeCoregistration& coreg) -> Outcome {
-        if (!coreg.fit) {
-            return std::unexpected(not_started());
-        }
         std::filesystem::path file = path_from_utf8(params["file"].to_std_string());
         if (file.empty()) {
             if (const AnalyzeSession::File* trans = m_session.latest(AnalyzeFileKind::Transform)) {
@@ -771,22 +818,35 @@ void AnalyzeCommands::register_coreg_commands()
         if (!trans) {
             return std::unexpected(error_of(trans.error(), "a -trans.fif holds the head to MRI transform"));
         }
-        coreg.fit->setHeadToMri(trans->trans.cast<double>());
+        // The fit holds the transform while points are loaded; the distances need them
+        if (coreg.fit) {
+            coreg.fit->setHeadToMri(trans->trans.cast<double>());
+        } else {
+            coreg.transform = trans->trans.cast<double>();
+        }
+        coreg.transform_file = file;
         coreg.last_fit = "trans";
-        return JSONValue(JSONObject{{"file", utf8_from_path(file)}, {"distances_mm", coreg.status()["distances_mm"]}});
+        return JSONValue(JSONObject{{"file", utf8_from_path(file)}, {"distances_mm", coreg.fit ? coreg.status()["distances_mm"] : JSONValue(nullptr)}});
     });
 
     CommandEntry reset;
     reset.id = "analyze.coreg.reset";
     reset.label = "Reset the transform";
-    reset.description = "Resets the head to MRI transform to the identity and takes every head shape point again, as mne.coreg.Coregistration.reset.";
+    reset.description = "Resets the head to MRI transform to the identity and takes every head shape point again, as mne.coreg.Coregistration.reset; without "
+                        "points it drops the transform taken from a -trans.fif.";
     reset.kind = CommandKind::Command;
     reset.params = object_schema();
     reset.result = result_schema("{\"done\"}");
     reset.effects = EffectConfigure;
     add_coreg(std::move(reset), "Reset the transform", [](const JSONObject&, AnalyzeCoregistration& coreg) -> Outcome {
+        if (!coreg.fit && !coreg.transform) {
+            return std::unexpected(no_transform());
+        }
+        coreg.transform.reset();
+        coreg.transform_file.clear();
         if (!coreg.fit) {
-            return std::unexpected(not_started());
+            coreg.last_fit.clear();
+            return JSONValue(JSONObject());
         }
         coreg.fit->reset();
         coreg.omit_distance = 0.0;
@@ -810,18 +870,22 @@ void AnalyzeCommands::register_coreg_commands()
     save.examples = {JSONObject{{"file", "sample-trans.fif"}, {"overwrite", true}}};
     save.handler = [this](const JSONObject& params) -> CommandOutcome {
         const AnalyzeCoregistration& coreg = m_session.coregistration();
-        if (!coreg.fit) {
-            return std::unexpected(not_started());
+        const std::optional<Transform> headToMri = coreg.head_to_mri();
+        if (!headToMri) {
+            return std::unexpected(no_transform());
         }
         std::filesystem::path file = path_from_utf8(params["file"].to_std_string());
         if (file.empty()) {
+            if (coreg.digitization.empty()) {
+                return std::unexpected(CommandError{"invalid_params", "no digitized points are loaded to write the transform next to", "give the file"});
+            }
             file = coreg.digitization.parent_path() / path_from_utf8(m_session.subject().name + "-trans.fif");
         }
         std::error_code error;
         if (std::filesystem::exists(file, error) && !params["overwrite"].to_bool(false)) {
             return std::unexpected(CommandError{"exists", std::format("{} exists", utf8_from_path(file)), "Allow overwrite, or give another file."});
         }
-        if (Expected<void> written = write_trans(file, coreg.fit->headToMriTransform()); !written) {
+        if (Expected<void> written = write_trans(file, *headToMri); !written) {
             return std::unexpected(error_of(written.error()));
         }
         JSONObject json{{"file", utf8_from_path(file)}};

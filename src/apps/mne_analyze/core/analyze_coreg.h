@@ -68,12 +68,22 @@ struct AnalyzeCoregistration
     int iterations = 0;                           /**< The iterations of the last ICP fit. */
     double omit_distance = 0.0;                   /**< The distance of the last omission, m; 0 for none. */
     std::string last_fit;                         /**< What fitted the transform last: "", "fiducials", "icp", "nudge", "trans". */
+    std::optional<Eigen::Matrix4d> transform;     /**< The head to MRI transform of a -trans.fif taken before points are loaded (m); the fit holds it once they are. @since 3.0.0 */
+    std::filesystem::path transform_file;         /**< The -trans.fif taken last; empty for none. @since 3.0.0 */
 
     /** @return Whether points are loaded. */
     [[nodiscard]] bool active() const
     {
         return fit.has_value();
     }
+
+    /**
+     * @return The head to MRI transform: of the fit while points are loaded, else of the -trans.fif taken; nothing
+     *         before either.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] std::optional<Transform> head_to_mri() const;
 
     /**
      * @param[in] points    Whether every point is listed with its kind, position in the MRI and distance.

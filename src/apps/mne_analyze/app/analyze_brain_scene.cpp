@@ -183,7 +183,7 @@ void AnalyzeBrainScene::update(AnalyzeSession::Change change)
             // A new scalp or the first points rebuild the scene; a new transform moves what is in head coordinates
             const AnalyzeCoregistration& coreg = m_session.coregistration();
             const std::filesystem::path head = coreg.active() ? coreg.head_file : std::filesystem::path();
-            if (head != m_coregHead) {
+            if (head != m_coregHead || m_session.head_to_mri().has_value() != m_headToMri) {
                 rebuild();
                 break;
             }
@@ -219,6 +219,7 @@ void AnalyzeBrainScene::rebuild()
     m_hasVideo = false;
     m_fieldCondition = -1;
     m_estimateShown = false;
+    m_headToMri = m_session.head_to_mri().has_value();
     m_preset.clear();
     m_hemisphere.clear();
     m_electrodes.reset();

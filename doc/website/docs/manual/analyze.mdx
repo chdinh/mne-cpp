@@ -366,7 +366,7 @@ headless.
 | `analyze.anatomy.status` | What the subject has for the Anatomy step and what is open |
 | `analyze.coreg.digitization`, `.fiducials`, `.fiducial` | Loads the digitized points of a measurement; sets the MRI fiducials of a file, estimated or picked |
 | `analyze.coreg.fit_fiducials`, `.fit_icp`, `.omit` | Fits the head to MRI transform to the fiducials and to the head shape (a job); leaves out distant head shape points |
-| `analyze.coreg.nudge`, `.trans`, `.reset` | Moves and turns the transform; takes a `-trans.fif`; resets it (all undoable) |
+| `analyze.coreg.nudge`, `.trans`, `.reset` | Moves and turns the transform; takes a `-trans.fif`, also before digitized points are loaded; resets it (all undoable) |
 | `analyze.coreg.save`, `.fiducials.save`, `.status` | Writes the `-trans.fif` and the MRI fiducials; the transform with the distances of the points to the scalp |
 | `analyze.forward.compute`, `.status` | Computes the forward solution (a job); what the step would use |
 | `analyze.covariance.compute` | Computes the noise covariance of epochs or empty-room data, regularised (a job) |

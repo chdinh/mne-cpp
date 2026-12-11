@@ -141,6 +141,7 @@ private:
     bool m_hasField = false;
     bool m_hasVideo = false;
     bool m_estimateShown = false;
+    bool m_headToMri = false;
     int m_fieldCondition = -1;
 };
 
