@@ -42,6 +42,7 @@ check_fixtures = _load("check_fixtures")
 # Generators that do not produce MNE-Python reference fixtures, with the reason
 NOT_MNE_PYTHON = {
     "src/tests/test_cmne/data/make_cmne_reference.py": "reference output of the cmne package, not MNE-Python",
+    "src/tests/test_dsp_universal_brain_python/data/make_ubm_preprocessing_oracle.py": "reference output of universal_brain 0.1.1, whose NeuralSet 0.5 needs mne >= 1.13 and Python >= 3.12 (pinned in the script)",
     "src/tests/test_engine_inference_stream/data/make_stateful_integrator.py": "writes ONNX test models with the onnx package, not MNE-Python",
     "src/tests/test_ml_inference_backends/data/make_linear.py": "writes the ONNX linear layer with the onnx package, not MNE-Python",
 }

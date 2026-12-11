@@ -54,6 +54,14 @@
         "src/tests/test_core_evoked_python/data/old_style-ave.fif": "7fa9cfe4b3c82a9bd1a0ce8445070fdbca2f592a71ecc4b4c3fd58473918d502"
       }
     },
+    "test_dsp_universal_brain_python": {
+      "generators": [
+        "src/tests/test_dsp_universal_brain_python/data/make_ubm_preprocessing_oracle.py"
+      ],
+      "fixtures": {
+        "src/tests/test_dsp_universal_brain_python/data/ubm_preprocessing_oracle.json": "6f27513e9dc81127cf1d0a8540fb896910351a7a0816c55b7cbecd2096afece4"
+      }
+    },
     "test_engine_inference_stream": {
       "generators": [
         "src/tests/test_engine_inference_stream/data/make_stateful_integrator.py"
