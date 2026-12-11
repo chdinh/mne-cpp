@@ -9,13 +9,10 @@
  * @date     May 2026
  * @brief    Implementation of the label-aggregation modes and sign-flip computation declared in @c label_time_course.h.
  *
- * Implements per-label slicing of the vertex index list, the four
- * aggregation kernels (simple mean, sign-flipped mean, PCA-flip via
- * Eigen's SVD, and absolute-max), and the @c computeSignFlip helper
- * that derives the per-vertex ±1 alignment from the first singular
- * vector of the label's data block — the same recipe used by
- * mne-python so that downstream ROI averages stay numerically
- * comparable across the two stacks.
+ * Implements the sources of a label among those of the source space, the
+ * four aggregation kernels (mean, sign-flipped mean, PCA-flip and the
+ * largest absolute value) and the sign flips of mne.label_sign_flip from
+ * the source normals, as mne.extract_label_time_course computes them.
  */
 
 //=============================================================================================================
@@ -24,7 +21,7 @@
 
 #include "label_time_course.h"
 
-#include <mne/base/log.h>
+#include <mne/fwd/source_space/source_space_hemisphere.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -37,10 +34,10 @@
 // STL INCLUDES
 //=============================================================================================================
 
-#include <cmath>
 #include <algorithm>
 #include <array>
-#include <unordered_map>
+#include <cmath>
+#include <cstdint>
 #include <vector>
 
 //=============================================================================================================
@@ -51,138 +48,139 @@ using namespace mne;
 using namespace Eigen;
 
 //=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+/** The source space of a hemisphere (0 left, 1 right) and the row of its first source in an estimate. */
+struct HemisphereRows
+{
+    const SourceSpaceHemisphere* hemisphere = nullptr;
+    Index first_row = 0;
+};
+
+/** @return The sources of @p label among the sources of its hemisphere: their indices into vertno, ascending. */
+std::vector<Index> label_sources(const Label& label, const SourceSpaceHemisphere& hemisphere)
+{
+    std::vector<int> wanted(label.vertices.data(), label.vertices.data() + label.vertices.size());
+    std::ranges::sort(wanted);
+    std::vector<Index> sources;
+    for (Index k = 0; k < std::ssize(hemisphere.vertno); ++k) {
+        if (std::ranges::binary_search(wanted, hemisphere.vertno[static_cast<std::size_t>(k)].value())) {
+            sources.push_back(k);
+        }
+    }
+    return sources;
+}
+
+/** @return The flips of sources with these normals, as mne.label_sign_flip computes them. */
+VectorXd flips_of(const MatrixX3d& normals)
+{
+    if (normals.rows() == 0) {
+        return VectorXd();
+    }
+    const JacobiSVD<MatrixX3d, ComputeThinV> svd(normals);
+    VectorXd dots = normals * svd.matrixV().col(0);
+    // The sign of the singular vector is arbitrary: it points to the side of the mean normal (outward)
+    if (dots.mean() < 0.0) {
+        dots = -dots;
+    }
+    return dots.unaryExpr([](double d) { return d > 0.0 ? 1.0 : (d < 0.0 ? -1.0 : 0.0); });
+}
+
+/** @return The normals of the given sources of a hemisphere. */
+MatrixX3d normals_of(const SourceSpaceHemisphere& hemisphere, const std::vector<Index>& sources)
+{
+    MatrixX3d normals(std::ssize(sources), 3);
+    for (Index i = 0; i < std::ssize(sources); ++i) {
+        const Index vertex = hemisphere.vertno[static_cast<std::size_t>(sources[static_cast<std::size_t>(i)])].value();
+        normals.row(i) = hemisphere.nn.row(vertex).cast<double>();
+    }
+    return normals;
+}
+
+double sign_of(double value)
+{
+    return value > 0.0 ? 1.0 : (value < 0.0 ? -1.0 : 0.0);
+}
+
+} // namespace
+
+//=============================================================================================================
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
-VectorXd LabelTimeCourse::computeSignFlip(const MatrixXd& stcData)
+VectorXd LabelTimeCourse::signFlip(const Label& label, const SourceSpaces& src)
 {
-    const int nVerts = static_cast<int>(stcData.rows());
-    if (nVerts == 0)
-        return VectorXd();
-
-    // Use SVD to find the dominant temporal pattern
-    // Then flip each vertex to align with it
-    JacobiSVD<MatrixXd> svd(stcData, ComputeThinU);
-    VectorXd u1 = svd.matrixU().col(0);
-
-    VectorXd signs(nVerts);
-    for (int i = 0; i < nVerts; ++i)
-        signs[i] = (u1[i] >= 0.0) ? 1.0 : -1.0;
-
-    return signs;
+    for (std::int32_t s = 0; s < src.size(); ++s) {
+        const SourceSpaceHemisphere* hemisphere = src.hemisphereAt(s);
+        if (hemisphere != nullptr && src.hemiOf(s) == label.hemi) {
+            return flips_of(normals_of(*hemisphere, label_sources(label, *hemisphere)));
+        }
+    }
+    return VectorXd();
 }
 
 //=============================================================================================================
 
-MatrixXd LabelTimeCourse::extract(const SourceEstimate& stc,
-                                  const std::vector<Label>& labels,
-                                  std::string_view sMode,
-                                  bool bAllowEmpty)
+Expected<MatrixXd> LabelTimeCourse::extract(const SourceEstimate& stc, const std::vector<Label>& labels, const SourceSpaces& src, std::string_view sMode, bool bAllowEmpty)
 {
-    if (stc.empty() || labels.empty()) {
-        mne::Log::warning("[LabelTimeCourse::extract] Empty stc or labels.");
-        return MatrixXd();
-    }
-
-    const int nTimes = static_cast<int>(stc.data.cols());
-    const int nLabels = static_cast<int>(labels.size());
-
-    // Resolve "auto" mode
     const std::string_view mode = sMode == "auto" ? std::string_view("mean_flip") : sMode;
-
-    // The row of each vertex in stc.data, per hemisphere: both hemispheres number their vertices from 0, so a label
-    // only finds the rows of its own hemisphere
-    std::array<std::unordered_map<VertexIndex, int>, 2> vertexToRow;
-    const std::vector<int> rowHemis = stc.row_hemispheres();
-    for (std::size_t i = 0; i < stc.vertices.size(); ++i)
-        vertexToRow[static_cast<std::size_t>(rowHemis[i])].emplace(stc.vertices[i], static_cast<int>(i));
-    const auto rowsOf = [&](const Label& label) -> const std::unordered_map<VertexIndex, int>& {
-        return vertexToRow[label.hemi == 1 ? 1 : 0];
-    };
-
-    // Count output labels (skip empty if !bAllowEmpty)
-    std::vector<int> outputLabelIndices;
-    for (int li = 0; li < nLabels; ++li) {
-        int count = 0;
-        for (int vi = 0; vi < labels[li].vertices.size(); ++vi) {
-            if (rowsOf(labels[li]).contains(VertexIndex(labels[li].vertices[vi])))
-                ++count;
-        }
-        if (count > 0 || bAllowEmpty)
-            outputLabelIndices.push_back(li);
+    if (mode != "mean" && mode != "mean_flip" && mode != "pca_flip" && mode != "max") {
+        return fail(ErrorCode::InvalidArgument, "unknown mode '{}': mean, mean_flip, pca_flip, max or auto", sMode);
     }
 
-    MatrixXd result = MatrixXd::Zero(std::ssize(outputLabelIndices), nTimes);
-
-    for (int oi = 0; oi < std::ssize(outputLabelIndices); ++oi) {
-        const Label& label = labels[outputLabelIndices[oi]];
-
-        // Find matching vertex rows
-        std::vector<int> rows;
-        const std::unordered_map<VertexIndex, int>& hemiRows = rowsOf(label);
-        for (int vi = 0; vi < label.vertices.size(); ++vi) {
-            auto it = hemiRows.find(VertexIndex(label.vertices[vi]));
-            if (it != hemiRows.end())
-                rows.push_back(it->second);
+    // The rows of the estimate are the sources of the source spaces, one hemisphere after the other
+    std::array<HemisphereRows, 2> rows;
+    Index nSources = 0;
+    std::vector<VertexIndex> vertices;
+    for (std::int32_t s = 0; s < src.size(); ++s) {
+        const SourceSpaceHemisphere* hemisphere = src.hemisphereAt(s);
+        const int hemi = src.hemiOf(s);
+        if (hemisphere == nullptr || hemi < 0) {
+            return fail(ErrorCode::InvalidArgument, "source space {} is no cortical hemisphere", s);
         }
+        rows[static_cast<std::size_t>(hemi)] = HemisphereRows{hemisphere, nSources};
+        nSources += std::ssize(hemisphere->vertno);
+        vertices.insert(vertices.end(), hemisphere->vertno.begin(), hemisphere->vertno.end());
+    }
+    if (stc.data.rows() != nSources || (!stc.vertices.empty() && stc.vertices != vertices)) {
+        return fail(ErrorCode::InvalidArgument, "the estimate's {} sources are not the {} sources of the source space", stc.data.rows(), nSources);
+    }
 
-        if (rows.empty())
-            continue;
-
-        const int nVerts = static_cast<int>(rows.size());
-
-        // Extract sub-matrix for this label
-        MatrixXd labelData(nVerts, nTimes);
-        for (int i = 0; i < nVerts; ++i)
-            labelData.row(i) = stc.data.row(rows[i]);
-
-        if (mode == "mean") {
-            result.row(oi) = labelData.colwise().mean();
-        } else if (mode == "mean_flip") {
-            VectorXd signs = computeSignFlip(labelData);
-            MatrixXd flipped = labelData;
-            for (int i = 0; i < nVerts; ++i)
-                flipped.row(i) *= signs[i];
-            result.row(oi) = flipped.colwise().mean();
-        } else if (mode == "pca_flip") {
-            // Demean across time
-            RowVectorXd meanTime = labelData.colwise().mean();
-            MatrixXd centered = labelData.rowwise() - meanTime;
-
-            JacobiSVD<MatrixXd> svd(centered, ComputeThinV);
-            // First PC time course
-            RowVectorXd pc1 = svd.matrixV().col(0).transpose();
-
-            // Scale by singular value and sign
-            double sv1 = svd.singularValues()[0];
-            pc1 *= sv1 / std::sqrt(static_cast<double>(nVerts));
-
-            // Flip sign to match the dominant sign of the data
-            // Check correlation with mean
-            double corr = (meanTime.array() * pc1.array()).sum();
-            if (corr < 0.0)
-                pc1 = -pc1;
-
-            result.row(oi) = pc1;
-        } else if (mode == "max") {
-            // Maximum absolute value at each time point
-            for (int t = 0; t < nTimes; ++t) {
-                double maxVal = 0.0;
-                double maxAbsVal = 0.0;
-                for (int i = 0; i < nVerts; ++i) {
-                    double absVal = std::abs(labelData(i, t));
-                    if (absVal > maxAbsVal) {
-                        maxAbsVal = absVal;
-                        maxVal = labelData(i, t);
-                    }
-                }
-                result(oi, t) = maxVal;
+    MatrixXd result = MatrixXd::Zero(std::ssize(labels), stc.data.cols());
+    for (Index li = 0; li < std::ssize(labels); ++li) {
+        const Label& label = labels[static_cast<std::size_t>(li)];
+        const HemisphereRows& hemiRows = rows[label.hemi == 1 ? 1 : 0];
+        const std::vector<Index> sources = hemiRows.hemisphere != nullptr ? label_sources(label, *hemiRows.hemisphere) : std::vector<Index>();
+        if (sources.empty()) {
+            if (!bAllowEmpty) {
+                return fail(ErrorCode::InvalidArgument, "the source space holds no source of label '{}'", label.name);
             }
+            continue;
+        }
+        MatrixXd labelData(std::ssize(sources), stc.data.cols());
+        for (Index i = 0; i < std::ssize(sources); ++i) {
+            labelData.row(i) = stc.data.row(hemiRows.first_row + sources[static_cast<std::size_t>(i)]);
+        }
+        if (mode == "mean") {
+            result.row(li) = labelData.colwise().mean();
+        } else if (mode == "max") {
+            result.row(li) = labelData.cwiseAbs().colwise().maxCoeff();
         } else {
-            mne::Log::warning("[LabelTimeCourse::extract] Unknown mode: {} — using mean.", mode);
-            result.row(oi) = labelData.colwise().mean();
+            const VectorXd flip = flips_of(normals_of(*hemiRows.hemisphere, sources));
+            if (mode == "mean_flip") {
+                result.row(li) = (labelData.array().colwise() * flip.array()).colwise().mean();
+            } else {
+                // pca_flip: the first right singular vector, signed by the flips, scaled by the mean power
+                const BDCSVD<MatrixXd, ComputeThinU | ComputeThinV> svd(labelData);
+                const double sign = sign_of(svd.matrixU().col(0).dot(flip));
+                const double scale = svd.singularValues().norm() / std::sqrt(static_cast<double>(sources.size()));
+                result.row(li) = sign * scale * svd.matrixV().col(0).transpose();
+            }
         }
     }
-
     return result;
 }

@@ -7,7 +7,8 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    2.3.0
  * @date     May, 2026
- * @brief    Tests for LabelTimeCourse.
+ * @brief    Tests for LabelTimeCourse against the closed form of mne.extract_label_time_course: sources whose normals
+ *           point alternately out of and into the cortex, carrying the same signal with the sign of their normal.
  */
 
 //=============================================================================================================
@@ -16,7 +17,10 @@
 
 #include <mne/inv/label_time_course.h>
 #include <mne/inv/source_estimate.h>
+#include <mne/core/constants.h>
 #include <mne/fs/label.h>
+#include <mne/fwd/source_space/source_space_hemisphere.h>
+#include <mne/fwd/source_space/source_spaces.h>
 
 //=============================================================================================================
 // QT INCLUDES
@@ -24,7 +28,6 @@
 
 #include <QtTest>
 #include <QObject>
-#include <QList>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -41,255 +44,171 @@ using namespace Eigen;
 
 //=============================================================================================================
 
+namespace
+{
+
+constexpr int kSources = 20;
+
+/** @return A hemisphere of kSources sources, all used; the normal of an odd vertex points along -z, else along +z. */
+SourceSpaceHemisphere hemisphere(int id)
+{
+    SourceSpaceHemisphere h;
+    h.id = id;
+    h.np = kSources;
+    h.nuse = kSources;
+    h.rr = SourceSpaceHemisphere::PointsT::Zero(kSources, 3);
+    h.nn = SourceSpaceHemisphere::NormalsT::Zero(kSources, 3);
+    for (int v = 0; v < kSources; ++v) {
+        h.nn(v, 2) = v % 2 == 0 ? 1.0F : -1.0F;
+        h.vertno.emplace_back(v);
+    }
+    h.inuse = VectorXi::Ones(kSources);
+    return h;
+}
+
+Label label_of(int first, int count, int hemi, const std::string& name)
+{
+    Label label;
+    label.vertices = VectorXi::LinSpaced(count, first, first + count - 1);
+    label.pos = MatrixX3f::Zero(count, 3);
+    label.values = VectorXd::Ones(count);
+    label.hemi = hemi;
+    label.name = name;
+    return label;
+}
+
+} // namespace
+
+//=============================================================================================================
+
 class TestLabelTimeCourse : public QObject
 {
     Q_OBJECT
 
 private slots:
     void initTestCase();
-    void testMeanMode();
-    void testMeanFlipMode();
-    void testPcaFlipMode();
-    void testMaxMode();
-    void testAutoMode();
-    void testOutputDimensions();
-    void testMultipleLabels();
-    void testEmptyLabel();
-    void testAllowEmpty();
-    void testNoOverlap();
+    void testModes();
+    void testRightHemisphere();
     void testSignFlip();
-    void cleanupTestCase();
+    void testEmptyLabel();
+    void testRefused();
 
 private:
+    SourceSpaces m_src;
     SourceEstimate m_stc;
+    RowVectorXd m_signal;
     std::vector<Label> m_labels;
-    int m_nVerts;
-    int m_nTimes;
 };
 
 //=============================================================================================================
 
 void TestLabelTimeCourse::initTestCase()
 {
-    m_nVerts = 20;
-    m_nTimes = 50;
+    m_src.append(hemisphere(FIFFV_MNE_SURF_LEFT_HEMI));
+    m_src.append(hemisphere(FIFFV_MNE_SURF_RIGHT_HEMI));
 
-    // Create synthetic source estimate
-    m_stc.data = MatrixXd::Random(m_nVerts, m_nTimes);
-    m_stc.vertices = index_range<VertexIndex>(m_nVerts);
+    // Every source carries the signal with the sign of its normal: the mean cancels, the flipped mean does not
+    const int nTimes = 50;
+    m_signal = RowVectorXd::LinSpaced(nTimes, -1.0, 2.0).array().sin();
+    m_stc.data = MatrixXd::Zero(2 * kSources, nTimes);
+    for (int r = 0; r < 2 * kSources; ++r) {
+        m_stc.data.row(r) = ((r % kSources) % 2 == 0 ? 1.0 : -1.0) * m_signal;
+    }
+    std::vector<VertexIndex> vertices = index_range<VertexIndex>(kSources);
+    vertices.insert(vertices.end(), vertices.begin(), vertices.end());
+    m_stc.vertices = vertices;
     m_stc.tmin = 0.0f;
     m_stc.tstep = 0.001f;
-    m_stc.times = RowVectorXf::LinSpaced(m_nTimes, 0.0f, 0.049f);
+    m_stc.times = RowVectorXf::LinSpaced(nTimes, 0.0f, 0.049f);
 
-    // Create two labels covering different vertex subsets
-    Label label1;
-    label1.vertices = VectorXi::LinSpaced(5, 0, 4); // vertices 0-4
-    label1.pos = MatrixX3f::Zero(5, 3);
-    label1.values = VectorXd::Ones(5);
-    label1.hemi = 0;
-    label1.name = "label1";
-
-    Label label2;
-    label2.vertices = VectorXi::LinSpaced(8, 10, 17); // vertices 10-17
-    label2.pos = MatrixX3f::Zero(8, 3);
-    label2.values = VectorXd::Ones(8);
-    label2.hemi = 0;
-    label2.name = "label2";
-
-    m_labels.push_back(label1);
-    m_labels.push_back(label2);
+    // Vertices 0-4: three outward normals, two inward; 10-17 four of each, 3-7 three inward, two outward
+    m_labels = {label_of(0, 5, 0, "first"), label_of(3, 5, 0, "second")};
 }
 
 //=============================================================================================================
 
-void TestLabelTimeCourse::testMeanMode()
+void TestLabelTimeCourse::testModes()
 {
-    MatrixXd tc = LabelTimeCourse::extract(m_stc, m_labels, "mean");
-    QCOMPARE(static_cast<int>(tc.rows()), 2);
-    QCOMPARE(static_cast<int>(tc.cols()), m_nTimes);
+    const Expected<MatrixXd> mean = LabelTimeCourse::extract(m_stc, m_labels, m_src, "mean");
+    QVERIFY(mean.has_value());
+    QCOMPARE(mean->rows(), 2);
+    // mean: (3 - 2) / 5 of the signal for the first label, (2 - 3) / 5 for the second
+    QVERIFY((mean->row(0) - m_signal / 5.0).cwiseAbs().maxCoeff() < 1e-12);
+    QVERIFY((mean->row(1) + m_signal / 5.0).cwiseAbs().maxCoeff() < 1e-12);
 
-    // Verify mean manually for label 1 (vertices 0-4)
-    RowVectorXd expected = m_stc.data.topRows(5).colwise().mean();
-    double diff = (tc.row(0) - expected).norm();
-    QVERIFY2(diff < 1e-10, "Mean mode doesn't match manual computation.");
+    // mean_flip: the flips follow the normals, oriented to the majority, so the signal comes back whole - signed by
+    // the side most normals of the label point to
+    const Expected<MatrixXd> meanFlip = LabelTimeCourse::extract(m_stc, m_labels, m_src, "mean_flip");
+    QVERIFY(meanFlip.has_value());
+    QVERIFY((meanFlip->row(0) - m_signal).cwiseAbs().maxCoeff() < 1e-12);
+    QVERIFY((meanFlip->row(1) + m_signal).cwiseAbs().maxCoeff() < 1e-12);
+    const Expected<MatrixXd> automatic = LabelTimeCourse::extract(m_stc, m_labels, m_src);
+    QVERIFY(automatic.has_value() && *automatic == *meanFlip);
+
+    // pca_flip of rank-one data: the signal itself (norm of the singular values over sqrt(n) = |signal|)
+    const Expected<MatrixXd> pcaFlip = LabelTimeCourse::extract(m_stc, m_labels, m_src, "pca_flip");
+    QVERIFY(pcaFlip.has_value());
+    QVERIFY((pcaFlip->row(0) - m_signal).cwiseAbs().maxCoeff() < 1e-12);
+    QVERIFY((pcaFlip->row(1) + m_signal).cwiseAbs().maxCoeff() < 1e-12);
+
+    // max: the largest absolute value, unsigned as in MNE-Python
+    const Expected<MatrixXd> max = LabelTimeCourse::extract(m_stc, m_labels, m_src, "max");
+    QVERIFY(max.has_value());
+    QVERIFY((max->row(0) - m_signal.cwiseAbs()).cwiseAbs().maxCoeff() < 1e-12);
 }
 
 //=============================================================================================================
 
-void TestLabelTimeCourse::testMeanFlipMode()
+void TestLabelTimeCourse::testRightHemisphere()
 {
-    MatrixXd tc = LabelTimeCourse::extract(m_stc, m_labels, "mean_flip");
-    QCOMPARE(static_cast<int>(tc.rows()), 2);
-    QCOMPARE(static_cast<int>(tc.cols()), m_nTimes);
-
-    // Output should be finite
-    QVERIFY(tc.allFinite());
-}
-
-//=============================================================================================================
-
-void TestLabelTimeCourse::testPcaFlipMode()
-{
-    MatrixXd tc = LabelTimeCourse::extract(m_stc, m_labels, "pca_flip");
-    QCOMPARE(static_cast<int>(tc.rows()), 2);
-    QCOMPARE(static_cast<int>(tc.cols()), m_nTimes);
-    QVERIFY(tc.allFinite());
-}
-
-//=============================================================================================================
-
-void TestLabelTimeCourse::testMaxMode()
-{
-    MatrixXd tc = LabelTimeCourse::extract(m_stc, m_labels, "max");
-    QCOMPARE(static_cast<int>(tc.rows()), 2);
-    QCOMPARE(static_cast<int>(tc.cols()), m_nTimes);
-
-    // At each time point, max mode should return the value with the largest absolute value
-    for (int t = 0; t < m_nTimes; ++t) {
-        double maxAbsVal = 0.0;
-        double maxVal = 0.0;
-        for (int v = 0; v < 5; ++v) {
-            double absVal = std::abs(m_stc.data(v, t));
-            if (absVal > maxAbsVal) {
-                maxAbsVal = absVal;
-                maxVal = m_stc.data(v, t);
-            }
-        }
-        QVERIFY2(std::abs(tc(0, t) - maxVal) < 1e-10,
-                 qPrintable(QString("Max mode mismatch at t=%1").arg(t)));
-    }
-}
-
-//=============================================================================================================
-
-void TestLabelTimeCourse::testAutoMode()
-{
-    // "auto" should behave like "mean_flip"
-    MatrixXd tcAuto = LabelTimeCourse::extract(m_stc, m_labels, "auto");
-    MatrixXd tcMeanFlip = LabelTimeCourse::extract(m_stc, m_labels, "mean_flip");
-
-    double diff = (tcAuto - tcMeanFlip).norm();
-    QVERIFY2(diff < 1e-10, "auto mode doesn't match mean_flip.");
-}
-
-//=============================================================================================================
-
-void TestLabelTimeCourse::testOutputDimensions()
-{
-    std::vector<Label> singleLabel;
-    singleLabel.push_back(m_labels[0]);
-
-    MatrixXd tc = LabelTimeCourse::extract(m_stc, singleLabel, "mean");
-    QCOMPARE(static_cast<int>(tc.rows()), 1);
-    QCOMPARE(static_cast<int>(tc.cols()), m_nTimes);
-}
-
-//=============================================================================================================
-
-void TestLabelTimeCourse::testMultipleLabels()
-{
-    // Add a third label
-    std::vector<Label> labels = m_labels;
-    Label label3;
-    label3.vertices = VectorXi::LinSpaced(3, 5, 7);
-    label3.pos = MatrixX3f::Zero(3, 3);
-    label3.values = VectorXd::Ones(3);
-    label3.hemi = 0;
-    label3.name = "label3";
-    labels.push_back(label3);
-
-    MatrixXd tc = LabelTimeCourse::extract(m_stc, labels, "mean");
-    QCOMPARE(static_cast<int>(tc.rows()), 3);
-}
-
-//=============================================================================================================
-
-void TestLabelTimeCourse::testEmptyLabel()
-{
-    // Label with vertices not in the STC
-    Label emptyLabel;
-    emptyLabel.vertices = VectorXi::LinSpaced(3, 100, 102); // out of range
-    emptyLabel.pos = MatrixX3f::Zero(3, 3);
-    emptyLabel.values = VectorXd::Ones(3);
-    emptyLabel.hemi = 0;
-    emptyLabel.name = "empty";
-
-    std::vector<Label> labels;
-    labels.push_back(emptyLabel);
-
-    // Without allowEmpty, should skip the label → 0 rows
-    MatrixXd tc = LabelTimeCourse::extract(m_stc, labels, "mean", false);
-    QCOMPARE(static_cast<int>(tc.rows()), 0);
-}
-
-//=============================================================================================================
-
-void TestLabelTimeCourse::testAllowEmpty()
-{
-    Label emptyLabel;
-    emptyLabel.vertices = VectorXi::LinSpaced(3, 100, 102);
-    emptyLabel.pos = MatrixX3f::Zero(3, 3);
-    emptyLabel.values = VectorXd::Ones(3);
-    emptyLabel.hemi = 0;
-    emptyLabel.name = "empty";
-
-    std::vector<Label> labels;
-    labels.push_back(m_labels[0]);
-    labels.push_back(emptyLabel);
-
-    MatrixXd tc = LabelTimeCourse::extract(m_stc, labels, "mean", true);
-    QCOMPARE(static_cast<int>(tc.rows()), 2);
-
-    // The empty label row should be all zeros
-    QVERIFY(tc.row(1).norm() < 1e-15);
-}
-
-//=============================================================================================================
-
-void TestLabelTimeCourse::testNoOverlap()
-{
-    // Labels don't overlap, so independent computations should hold
-    MatrixXd tc = LabelTimeCourse::extract(m_stc, m_labels, "mean");
-
-    // Label 1 mean and label 2 mean should be independent
-    RowVectorXd mean1 = m_stc.data.block(0, 0, 5, m_nTimes).colwise().mean();
-    RowVectorXd mean2 = m_stc.data.block(10, 0, 8, m_nTimes).colwise().mean();
-
-    QVERIFY((tc.row(0) - mean1).norm() < 1e-10);
-    QVERIFY((tc.row(1) - mean2).norm() < 1e-10);
+    // A label of the right hemisphere reads the rows after the left hemisphere's
+    MatrixXd data = m_stc.data;
+    data.bottomRows(kSources) *= 3.0;
+    SourceEstimate stc = m_stc;
+    stc.data = data;
+    const Expected<MatrixXd> tc = LabelTimeCourse::extract(stc, {label_of(0, 5, 0, "lh"), label_of(0, 5, 1, "rh")}, m_src, "mean_flip");
+    QVERIFY(tc.has_value());
+    QVERIFY((tc->row(0) - m_signal).cwiseAbs().maxCoeff() < 1e-12);
+    QVERIFY((tc->row(1) - 3.0 * m_signal).cwiseAbs().maxCoeff() < 1e-12);
 }
 
 //=============================================================================================================
 
 void TestLabelTimeCourse::testSignFlip()
 {
-    // Create data where all vertices have the same sign pattern
-    MatrixXd data(5, 10);
-    for (int i = 0; i < 5; ++i)
-        data.row(i) = RowVectorXd::LinSpaced(10, 1.0, 10.0) * (1.0 + 0.1 * i);
-
-    VectorXd signs = LabelTimeCourse::computeSignFlip(data);
-    QCOMPARE(static_cast<int>(signs.size()), 5);
-
-    // All signs should be the same (all coherent), either all +1 or all -1
-    double firstSign = signs[0];
-    for (int i = 1; i < 5; ++i)
-        QVERIFY2(signs[i] == firstSign,
-                 qPrintable(QString("Sign[%1]=%2 differs from sign[0]=%3 for coherent data.")
-                                .arg(i)
-                                .arg(signs[i])
-                                .arg(firstSign)));
-
-    // All values should be exactly +1 or -1
-    for (int i = 0; i < 5; ++i)
-        QVERIFY(std::abs(signs[i]) == 1.0);
+    const VectorXd flip = LabelTimeCourse::signFlip(m_labels[0], m_src);
+    QCOMPARE(flip.size(), 5);
+    QCOMPARE(flip, (VectorXd(5) << 1, -1, 1, -1, 1).finished());
+    // The majority points inward: the inward normals get +1
+    const VectorXd inward = LabelTimeCourse::signFlip(m_labels[1], m_src);
+    QCOMPARE(inward, (VectorXd(5) << 1, -1, 1, -1, 1).finished());
+    QCOMPARE(LabelTimeCourse::signFlip(label_of(100, 3, 0, "outside"), m_src).size(), 0);
 }
 
 //=============================================================================================================
 
-void TestLabelTimeCourse::cleanupTestCase()
+void TestLabelTimeCourse::testEmptyLabel()
 {
+    const std::vector<Label> labels{m_labels[0], label_of(100, 3, 0, "outside")};
+    QVERIFY(!LabelTimeCourse::extract(m_stc, labels, m_src, "mean").has_value());
+    const Expected<MatrixXd> allowed = LabelTimeCourse::extract(m_stc, labels, m_src, "mean", true);
+    QVERIFY(allowed.has_value());
+    QCOMPARE(allowed->rows(), 2);
+    QCOMPARE(allowed->row(1).norm(), 0.0);
 }
+
+//=============================================================================================================
+
+void TestLabelTimeCourse::testRefused()
+{
+    QVERIFY(!LabelTimeCourse::extract(m_stc, m_labels, m_src, "median").has_value());
+    SourceEstimate fewer = m_stc;
+    fewer.data = m_stc.data.topRows(kSources);
+    fewer.vertices.resize(kSources);
+    QVERIFY(!LabelTimeCourse::extract(fewer, m_labels, m_src, "mean").has_value());
+}
+
+//=============================================================================================================
 
 QTEST_GUILESS_MAIN(TestLabelTimeCourse)
 #include "test_label_time_course.moc"

@@ -486,9 +486,9 @@ int main(int argc, char* argv[])
                  "SourceMorph: the morph matrix maps every time sample");
 
     //! [inv_label_time_course_usage]
-    const MatrixXd labelMean = LabelTimeCourse::extract(stc, {v1}, "mean");      // 1 x 421
-    const MatrixXd labelMax = LabelTimeCourse::extract(stc, {v1}, "max");        // the largest |value| per sample
-    const MatrixXd labelFlip = LabelTimeCourse::extract(stc, {v1}, "mean_flip"); // signs flipped by the patch normals
+    const MatrixXd labelMean = LabelTimeCourse::extract(stc, {v1}, inverse.src, "mean").value();      // 1 x 421
+    const MatrixXd labelMax = LabelTimeCourse::extract(stc, {v1}, inverse.src, "max").value();        // the largest |value| per sample
+    const MatrixXd labelFlip = LabelTimeCourse::extract(stc, {v1}, inverse.src, "mean_flip").value(); // signs flipped by the source normals
     //! [inv_label_time_course_usage]
     // mne.extract_label_time_course(stc, v1, src, mode=...): sum |tc| for "mean" 5321.19 and "max" 18182.6
     ok &= expect(labelMean.rows() == 1 && near(labelMean.cwiseAbs().sum(), 5321.1945389237135, 1e-4) && near(labelMax.cwiseAbs().sum(), 18182.625800623755, 1e-4) && labelFlip.cols() == 421,

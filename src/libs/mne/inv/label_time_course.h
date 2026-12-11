@@ -9,14 +9,13 @@
  * @date     May 2026
  * @brief    ROI-level aggregation of vertex-wise source estimates — the C++ peer of MNE-Python's @c extract_label_time_course.
  *
- * @ref mne::LabelTimeCourse provides the five standard aggregation
- * modes used by mne-python — @c mean, @c mean_flip, @c pca_flip, @c max
+ * @ref mne::LabelTimeCourse provides the modes of mne-python's
+ * @c extract_label_time_course — @c mean, @c mean_flip, @c pca_flip, @c max
  * and @c auto — to collapse a per-vertex @ref mne::SourceEstimate into one
- * time-course per FreeSurfer label. Sign-flip vectors are derived from
- * the dominant orientation of the vertices in the label so that
- * phase-locked averaging works on signed surface data without
- * cancellation. The output matrix is @c (n_labels × n_times) and feeds
- * directly into the connectivity, statistics and plotting libraries.
+ * time-course per FreeSurfer label. The sign flips come from the source
+ * normals of the label as in @c mne.label_sign_flip, so that averaging
+ * signed estimates on the folded cortex does not cancel. The output matrix
+ * is @c (n_labels × n_times).
  */
 
 #ifndef INV_LABEL_TIME_COURSE_H
@@ -29,7 +28,9 @@
 #include "inv_global.h"
 #include "source_estimate.h"
 
+#include <mne/base/error.h>
 #include <mne/fs/label.h>
+#include <mne/fwd/source_space/source_spaces.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -54,13 +55,15 @@ namespace mne
 /**
  * @brief Extract ROI-level time courses from vertex-level source estimates.
  *
- * Provides the five standard aggregation modes used in MNE-Python's
- * `extract_label_time_course()`:
- * - **mean**: Simple average across vertices in the label.
- * - **mean_flip**: Mean with sign-flip so that dominant orientation is positive.
- * - **pca_flip**: First PCA component, flipped to align with dominant sign.
- * - **max**: Maximum absolute value at each time point.
- * - **auto**: mean_flip for scalar STCs.
+ * The modes of MNE-Python's `extract_label_time_course()` for an estimate of the two cortical hemispheres of a source
+ * space:
+ * - **mean**: the average over the sources of the label.
+ * - **mean_flip**: the average with the sign of every source whose normal points against the dominant normal of the
+ *   label flipped (mne.label_sign_flip).
+ * - **pca_flip**: the first right singular vector of the label's data, its sign by the flip of mean_flip and scaled
+ *   by the norm of the singular values over the square root of the number of sources.
+ * - **max**: the largest absolute value at each time.
+ * - **auto**: mean_flip.
  *
  * @snippet ex_inv_api/main.cpp inv_label_time_course_usage
  */
@@ -69,31 +72,43 @@ class INVSHARED_EXPORT LabelTimeCourse
 public:
     //=========================================================================================================
     /**
-     * Extract label time courses from a source estimate.
+     * Extract label time courses from a source estimate, as mne.extract_label_time_course(stc, labels, src, mode,
+     * allow_empty).
      *
-     * @param[in] stc              Source estimate (vertices × times).
-     * @param[in] labels           List of labels defining ROIs.
-     * @param[in] sMode            Aggregation mode: "mean", "mean_flip", "pca_flip", "max", "auto".
-     * @param[in] bAllowEmpty      If true, empty labels produce zero rows; if false, skip them.
-     * @return                     Matrix of shape (n_labels × n_times).
+     * @param[in] stc              Source estimate whose rows are the sources of @p src, its first hemisphere first.
+     * @param[in] labels           Labels of the subject of @p src.
+     * @param[in] src              The source spaces of the estimate (of the inverse operator or forward solution): its
+     *                             normals give the flips.
+     * @param[in] sMode            "mean", "mean_flip", "pca_flip", "max" or "auto".
+     * @param[in] bAllowEmpty      If true, a label without a source of the estimate gives a row of zeros; if false, it is
+     *                             an error.
+     *
+     * @return The time courses, one row per label (n_labels x n_times); InvalidArgument for an unknown mode, an
+     *         estimate whose rows are not the sources of @p src, or an empty label not allowed.
+     *
+     * @since 3.0.0
      */
-    static Eigen::MatrixXd extract(const SourceEstimate& stc,
-                                   const std::vector<mne::Label>& labels,
-                                   std::string_view sMode = "mean_flip",
-                                   bool bAllowEmpty = false);
+    static mne::Expected<Eigen::MatrixXd> extract(const SourceEstimate& stc,
+                                                  const std::vector<mne::Label>& labels,
+                                                  const mne::SourceSpaces& src,
+                                                  std::string_view sMode = "auto",
+                                                  bool bAllowEmpty = false);
 
     //=========================================================================================================
     /**
-     * Compute sign-flip vector for a label based on vertex normals.
+     * The sign flip of the sources of a label, as mne.label_sign_flip: +1 for a source whose normal points along the
+     * first right singular vector of the normals of the label's sources (oriented outward, to the side of their
+     * mean), -1 otherwise.
      *
-     * For surface source spaces, the sign of each vertex's contribution
-     * should be flipped if its normal opposes the dominant direction in
-     * the label. This ensures coherent averaging.
+     * @param[in] label     A label of one hemisphere.
+     * @param[in] src       The source spaces; the sources of the label are those of its hemisphere inside it.
      *
-     * @param[in] stcData          Source data for the label vertices (n_verts × n_times).
-     * @return                     Sign vector (+1 or -1 per vertex).
+     * @return One sign per source of the label, in the order of the vertices of the source space; empty if the label
+     *         holds none.
+     *
+     * @since 3.0.0
      */
-    static Eigen::VectorXd computeSignFlip(const Eigen::MatrixXd& stcData);
+    static Eigen::VectorXd signFlip(const mne::Label& label, const mne::SourceSpaces& src);
 };
 
 } // namespace mne

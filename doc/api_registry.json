@@ -18970,9 +18970,9 @@
       },
       {
         "python": "mne.label_sign_flip",
-        "status": "partial",
-        "mne_cpp": "LabelTimeCourse::computeSignFlip",
-        "note": "signs from data SVD, not source normals",
+        "status": "implemented",
+        "mne_cpp": "LabelTimeCourse::signFlip",
+        "note": "from the source normals as MNE-Python",
         "test": "test_label_time_course"
       },
       {
