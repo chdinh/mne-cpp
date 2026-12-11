@@ -2,8 +2,8 @@
   "schema_version": 1,
   "generated_by": "scripts/quality/audit_visual_assets.py",
   "summary": {
-    "manifest_shots": 50,
-    "referenced_images": 50,
+    "manifest_shots": 59,
+    "referenced_images": 59,
     "referenced_without_producer": 0,
     "produced_without_consumer": 0,
     "implemented_kinds": [
@@ -170,6 +170,18 @@
       ]
     },
     {
+      "id": "mne-analyze/cookbook-dspm",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        700
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
       "id": "mne-analyze/data",
       "kind": "mne_analyze_window",
       "size": [
@@ -187,6 +199,30 @@
       "size": [
         900,
         420
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/labels",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        520
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/morph-brain",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        700
       ],
       "producer": "implemented",
       "consumers": [
@@ -267,6 +303,78 @@
     },
     {
       "id": "mne-analyze/step-anatomy",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/step-covariance",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/step-forward",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/step-inverse",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/step-labels",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/step-morph",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/step-movie",
       "kind": "mne_analyze_window",
       "size": [
         1440,

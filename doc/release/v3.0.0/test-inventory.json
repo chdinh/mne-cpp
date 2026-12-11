@@ -6,9 +6,9 @@
     "commit": "4e4bef9ad10ee33ccfe778c84d332be8477def8c"
   },
   "summary": {
-    "directories": 338,
+    "directories": 340,
     "registration": {
-      "unconditional": 329,
+      "unconditional": 331,
       "conditional": 6,
       "unregistered": 3
     },
@@ -19,7 +19,7 @@
     "requirements": {
       "freesurfer": 4,
       "python": 14,
-      "sample-data": 32,
+      "sample-data": 34,
       "test-data": 124
     },
     "gui": 21,
@@ -122,6 +122,7 @@
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
           "test_fwd_head_to_mri_fit",
+          "test_fwd_sample_forward",
           "test_fwd_source_space_ops_python",
           "test_fwd_source_space_python",
           "test_fwd_surface_projector",
@@ -136,6 +137,7 @@
           "test_inv_noise_whitener",
           "test_inv_raw_data_python",
           "test_inv_raw_proj_comp",
+          "test_inv_sample_results",
           "test_inv_source_placement",
           "test_io_dicom",
           "test_io_read_raw",
@@ -444,6 +446,7 @@
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
           "test_fwd_head_to_mri_fit",
+          "test_fwd_sample_forward",
           "test_fwd_source_space_ops_python",
           "test_fwd_source_space_python",
           "test_fwd_surface_projector",
@@ -458,6 +461,7 @@
           "test_inv_noise_whitener",
           "test_inv_raw_data_python",
           "test_inv_raw_proj_comp",
+          "test_inv_sample_results",
           "test_inv_source_placement",
           "test_io_dicom",
           "test_io_read_raw",
@@ -766,6 +770,7 @@
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
           "test_fwd_head_to_mri_fit",
+          "test_fwd_sample_forward",
           "test_fwd_source_space_ops_python",
           "test_fwd_source_space_python",
           "test_fwd_surface_projector",
@@ -780,6 +785,7 @@
           "test_inv_noise_whitener",
           "test_inv_raw_data_python",
           "test_inv_raw_proj_comp",
+          "test_inv_sample_results",
           "test_inv_source_placement",
           "test_io_dicom",
           "test_io_read_raw",
@@ -1088,6 +1094,7 @@
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
           "test_fwd_head_to_mri_fit",
+          "test_fwd_sample_forward",
           "test_fwd_source_space_ops_python",
           "test_fwd_source_space_python",
           "test_fwd_surface_projector",
@@ -1102,6 +1109,7 @@
           "test_inv_noise_whitener",
           "test_inv_raw_data_python",
           "test_inv_raw_proj_comp",
+          "test_inv_sample_results",
           "test_inv_source_placement",
           "test_io_dicom",
           "test_io_read_raw",
@@ -1410,6 +1418,7 @@
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
           "test_fwd_head_to_mri_fit",
+          "test_fwd_sample_forward",
           "test_fwd_source_space_ops_python",
           "test_fwd_source_space_python",
           "test_fwd_surface_projector",
@@ -1424,6 +1433,7 @@
           "test_inv_noise_whitener",
           "test_inv_raw_data_python",
           "test_inv_raw_proj_comp",
+          "test_inv_sample_results",
           "test_inv_source_placement",
           "test_io_dicom",
           "test_io_read_raw",
@@ -1732,6 +1742,7 @@
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
           "test_fwd_head_to_mri_fit",
+          "test_fwd_sample_forward",
           "test_fwd_source_space_ops_python",
           "test_fwd_source_space_python",
           "test_fwd_surface_projector",
@@ -1746,6 +1757,7 @@
           "test_inv_noise_whitener",
           "test_inv_raw_data_python",
           "test_inv_raw_proj_comp",
+          "test_inv_sample_results",
           "test_inv_source_placement",
           "test_io_dicom",
           "test_io_read_raw",
@@ -3660,7 +3672,12 @@
         "windows-2025-vs2026": "absent",
         "windows-2025-vs2026-qt-min": "absent"
       },
-      "registry_classes": []
+      "registry_classes": [
+        "BadSpan",
+        "EpochGroup",
+        "EpochParameters",
+        "RawFilter"
+      ]
     },
     {
       "name": "test_browse_headless",
@@ -8139,6 +8156,44 @@
       ]
     },
     {
+      "name": "test_fwd_sample_forward",
+      "cmake": "src/tests/test_fwd_sample_forward/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_fwd_sample_forward"
+      ],
+      "labels": [
+        "integration",
+        "parity",
+        "requires-data"
+      ],
+      "timeout": 900,
+      "requirements": [
+        "sample-data"
+      ],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": [
+        "ForwardSolverSettings"
+      ]
+    },
+    {
       "name": "test_fwd_source_space_ops_python",
       "cmake": "src/tests/test_fwd_source_space_ops_python/CMakeLists.txt",
       "registration": {
@@ -8927,6 +8982,42 @@
         "NoisePSDStream",
         "SourceEstimateStream"
       ]
+    },
+    {
+      "name": "test_inv_sample_results",
+      "cmake": "src/tests/test_inv_sample_results/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_inv_sample_results"
+      ],
+      "labels": [
+        "integration",
+        "parity",
+        "requires-data"
+      ],
+      "timeout": 600,
+      "requirements": [
+        "sample-data"
+      ],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": []
     },
     {
       "name": "test_inv_source_placement",

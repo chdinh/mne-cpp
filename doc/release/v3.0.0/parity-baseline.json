@@ -26,31 +26,33 @@
     "lock_mismatch": []
   },
   "summary": {
-    "claims": 383,
+    "claims": 387,
     "by_evidence": {
-      "cross-validated-static": 196,
+      "cross-validated-static": 201,
       "cross-validated-live": 1,
-      "tested": 184,
+      "tested": 183,
       "unverified": 2
     },
     "by_claim": {
-      "equivalent": 135,
+      "equivalent": 137,
       "exceeds": 0,
-      "implemented": 153,
-      "partial": 95
+      "implemented": 157,
+      "partial": 94
     },
-    "equivalence_without_static_evidence": [],
+    "equivalence_without_static_evidence": [
+      "LabelTimeCourse::signFlip (mne.label_sign_flip)"
+    ],
     "by_source": {
       "classes": {
-        "cross-validated-static": 44,
+        "cross-validated-static": 48,
         "cross-validated-live": 0,
         "tested": 74,
         "unverified": 2
       },
       "parity": {
-        "cross-validated-static": 152,
+        "cross-validated-static": 153,
         "cross-validated-live": 1,
-        "tested": 110,
+        "tested": 109,
         "unverified": 0
       }
     },
@@ -101,11 +103,13 @@
         "test_fwd_ctf_comp_python",
         "test_fwd_head_to_mri_fit",
         "test_fwd_python",
+        "test_fwd_sample_forward",
         "test_fwd_source_space_ops_python",
         "test_fwd_source_space_python",
         "test_inv_cov_python",
         "test_inv_eloreta_python",
         "test_inv_raw_data_python",
+        "test_inv_sample_results",
         "test_inv_source_placement",
         "test_inv_sparse",
         "test_io_read_raw",
@@ -1181,6 +1185,46 @@
     },
     {
       "source": "classes",
+      "mne_cpp": "RawFilter",
+      "python": "mne.io.Raw.filter",
+      "claimed": "implemented",
+      "equivalence": null,
+      "test": "test_browse_core",
+      "evidence": "cross-validated-static",
+      "tolerance": "1e-25 to 0.1"
+    },
+    {
+      "source": "classes",
+      "mne_cpp": "EpochParameters",
+      "python": "mne.Epochs",
+      "claimed": "implemented",
+      "equivalence": null,
+      "test": "test_browse_core",
+      "evidence": "cross-validated-static",
+      "tolerance": "1e-25 to 0.1"
+    },
+    {
+      "source": "classes",
+      "mne_cpp": "EpochGroup",
+      "python": "mne.Epochs",
+      "claimed": "implemented",
+      "equivalence": null,
+      "test": "test_browse_core",
+      "evidence": "cross-validated-static",
+      "tolerance": "1e-25 to 0.1"
+    },
+    {
+      "source": "classes",
+      "mne_cpp": "BadSpan",
+      "python": "mne.Annotations",
+      "claimed": "implemented",
+      "equivalence": null,
+      "test": "test_browse_core",
+      "evidence": "cross-validated-static",
+      "tolerance": "1e-25 to 0.1"
+    },
+    {
+      "source": "classes",
       "mne_cpp": "FilterResponsePlot",
       "python": "mne.viz.plot_filter",
       "claimed": "implemented",
@@ -1819,12 +1863,13 @@
     },
     {
       "source": "parity",
-      "mne_cpp": "mne::SourceMorph::compute, MorphMap::compute",
+      "mne_cpp": "mne::SourceMorph::computeSurface, MorphMap::compute",
       "python": "mne.compute_source_morph",
       "claimed": "partial",
-      "equivalence": null,
-      "test": "test_source_morph",
-      "evidence": "tested"
+      "equivalence": "equivalent",
+      "test": "test_inv_sample_results",
+      "evidence": "cross-validated-static",
+      "tolerance": "1e-06 to 0.0001"
     },
     {
       "source": "parity",
@@ -2418,11 +2463,11 @@
     },
     {
       "source": "parity",
-      "mne_cpp": "LabelTimeCourse::computeSignFlip",
+      "mne_cpp": "LabelTimeCourse::signFlip",
       "python": "mne.label_sign_flip",
-      "claimed": "partial",
-      "equivalence": null,
-      "test": "test_label_time_course",
+      "claimed": "implemented",
+      "equivalence": "equivalent",
+      "test": "test_inv_sample_results",
       "evidence": "tested"
     },
     {

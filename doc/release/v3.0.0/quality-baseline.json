@@ -14,7 +14,7 @@
   },
   "gates": {
     "G1_test_integrity": {
-      "registered": 335,
+      "registered": 337,
       "conditional": 6,
       "unregistered": 3,
       "without_labels": 0,
@@ -127,6 +127,7 @@
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
           "test_fwd_head_to_mri_fit",
+          "test_fwd_sample_forward",
           "test_fwd_source_space_ops_python",
           "test_fwd_source_space_python",
           "test_fwd_surface_projector",
@@ -141,6 +142,7 @@
           "test_inv_noise_whitener",
           "test_inv_raw_data_python",
           "test_inv_raw_proj_comp",
+          "test_inv_sample_results",
           "test_inv_source_placement",
           "test_io_dicom",
           "test_io_read_raw",
@@ -275,6 +277,7 @@
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
           "test_fwd_head_to_mri_fit",
+          "test_fwd_sample_forward",
           "test_fwd_source_space_ops_python",
           "test_fwd_source_space_python",
           "test_fwd_surface_projector",
@@ -289,6 +292,7 @@
           "test_inv_noise_whitener",
           "test_inv_raw_data_python",
           "test_inv_raw_proj_comp",
+          "test_inv_sample_results",
           "test_inv_source_placement",
           "test_io_dicom",
           "test_io_read_raw",
@@ -423,6 +427,7 @@
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
           "test_fwd_head_to_mri_fit",
+          "test_fwd_sample_forward",
           "test_fwd_source_space_ops_python",
           "test_fwd_source_space_python",
           "test_fwd_surface_projector",
@@ -437,6 +442,7 @@
           "test_inv_noise_whitener",
           "test_inv_raw_data_python",
           "test_inv_raw_proj_comp",
+          "test_inv_sample_results",
           "test_inv_source_placement",
           "test_io_dicom",
           "test_io_read_raw",
@@ -571,6 +577,7 @@
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
           "test_fwd_head_to_mri_fit",
+          "test_fwd_sample_forward",
           "test_fwd_source_space_ops_python",
           "test_fwd_source_space_python",
           "test_fwd_surface_projector",
@@ -585,6 +592,7 @@
           "test_inv_noise_whitener",
           "test_inv_raw_data_python",
           "test_inv_raw_proj_comp",
+          "test_inv_sample_results",
           "test_inv_source_placement",
           "test_io_dicom",
           "test_io_read_raw",
@@ -719,6 +727,7 @@
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
           "test_fwd_head_to_mri_fit",
+          "test_fwd_sample_forward",
           "test_fwd_source_space_ops_python",
           "test_fwd_source_space_python",
           "test_fwd_surface_projector",
@@ -733,6 +742,7 @@
           "test_inv_noise_whitener",
           "test_inv_raw_data_python",
           "test_inv_raw_proj_comp",
+          "test_inv_sample_results",
           "test_inv_source_placement",
           "test_io_dicom",
           "test_io_read_raw",
@@ -867,6 +877,7 @@
           "test_fwd_ctf_comp_python",
           "test_fwd_forward",
           "test_fwd_head_to_mri_fit",
+          "test_fwd_sample_forward",
           "test_fwd_source_space_ops_python",
           "test_fwd_source_space_python",
           "test_fwd_surface_projector",
@@ -881,6 +892,7 @@
           "test_inv_noise_whitener",
           "test_inv_raw_data_python",
           "test_inv_raw_proj_comp",
+          "test_inv_sample_results",
           "test_inv_source_placement",
           "test_io_dicom",
           "test_io_read_raw",
@@ -946,15 +958,15 @@
       }
     },
     "G3_api_documentation": {
-      "public_api_units": 821,
+      "public_api_units": 825,
       "exported_not_registered": 5,
       "example_eligible": 616,
       "eligible_backed_percent": 99.19,
       "snippets": 651,
-      "registered_test_percent": 88.73
+      "registered_test_percent": 88.9
     },
     "G4_screenshots": {
-      "referenced_images": 50,
+      "referenced_images": 59,
       "referenced_without_producer": 0,
       "doc_shots_run_in_ci": true,
       "placeholder_workflows": 0,
@@ -983,20 +995,22 @@
         "missing": 145,
         "not-applicable": 8
       },
-      "claims": 383,
+      "claims": 387,
       "claims_by_evidence": {
-        "cross-validated-static": 196,
+        "cross-validated-static": 201,
         "cross-validated-live": 1,
-        "tested": 184,
+        "tested": 183,
         "unverified": 2
       },
       "claims_by_status": {
-        "equivalent": 135,
+        "equivalent": 137,
         "exceeds": 0,
-        "implemented": 153,
-        "partial": 95
+        "implemented": 157,
+        "partial": 94
       },
-      "equivalence_without_static_evidence": []
+      "equivalence_without_static_evidence": [
+        "LabelTimeCourse::signFlip (mne.label_sign_flip)"
+      ]
     },
     "G13_less_qt": {
       "libraries": {
