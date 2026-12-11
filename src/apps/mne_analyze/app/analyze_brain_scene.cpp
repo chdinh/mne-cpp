@@ -177,6 +177,7 @@ void AnalyzeBrainScene::update(AnalyzeSession::Change change)
             apply_view();
             break;
         case AnalyzeSession::Change::Selection:
+        case AnalyzeSession::Change::Labels:
             break;
         case AnalyzeSession::Change::Coregistration: {
             // A new scalp or the first points rebuild the scene; a new transform moves what is in head coordinates
@@ -242,6 +243,25 @@ void AnalyzeBrainScene::rebuild()
         m_placed.push_back("cortex");
     }
 
+    // An estimate morphed to another subject is shown on that subject's cortex alone: the measurement, the BEM, the
+    // alignment and the source space belong to the subject it came from (D45)
+    if (m_session.morph_shown()) {
+        m_notes.push_back(std::format("The estimate is morphed to {}: the measurement, BEM and alignment of {} are not shown on it", name, m_session.morph_other_subject()));
+    } else {
+        place_subject_data(name);
+    }
+    m_slicedVolume.reset();
+    m_slicedAt = {1e9, 1e9, 1e9};
+    slice_mri();
+    load_estimate();
+    place_coreg();
+    apply_view();
+}
+
+//=============================================================================================================
+
+void AnalyzeBrainScene::place_subject_data(const std::string& name)
+{
     // Head coordinates move to the MRI with the session's transform, or stay out
     const std::optional<Transform> headToMri = m_session.head_to_mri();
     if (headToMri) {
@@ -348,12 +368,6 @@ void AnalyzeBrainScene::rebuild()
             m_placed.push_back("video");
         }
     }
-    m_slicedVolume.reset();
-    m_slicedAt = {1e9, 1e9, 1e9};
-    slice_mri();
-    load_estimate();
-    place_coreg();
-    apply_view();
 }
 
 //=============================================================================================================
@@ -364,7 +378,7 @@ void AnalyzeBrainScene::place_coreg()
     // the digitized fiducials larger, the MRI fiducials as glass spheres around where they should land
     m_coregMarkers.clear();
     const AnalyzeCoregistration& coreg = m_session.coregistration();
-    if (!coreg.active() || m_mode != Mode::Cortex) {
+    if (!coreg.active() || m_mode != Mode::Cortex || m_session.morph_shown()) {
         return;
     }
     const auto color_of = [](const std::array<std::uint8_t, 3>& rgb, std::uint8_t alpha = 255) {

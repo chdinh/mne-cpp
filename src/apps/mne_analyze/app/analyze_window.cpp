@@ -16,6 +16,7 @@
 
 #include "analyze_window.h"
 #include <analyze_anatomy.h>
+#include <analyze_results.h>
 
 #include <mne/base/base.h>
 #include <mne/engine/engine.h>
@@ -26,8 +27,10 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <format>
+#include <future>
 #include <map>
 #include <optional>
 #include <string>
@@ -52,7 +55,7 @@ constexpr const char* kLayout = R"({"version": 1, "focus": "brain", "maximised":
  "root": {"split": "horizontal", "weights": [0.24, 0.43, 0.33], "children": [
    {"tabs": ["files"], "active": 0},
    {"tabs": ["brain", "inspect", "raw"], "active": 0},
-   {"split": "vertical", "weights": [0.52, 0.48], "children": [{"tabs": ["mri"], "active": 0}, {"tabs": ["evoked"], "active": 0}]}]}})";
+   {"split": "vertical", "weights": [0.52, 0.48], "children": [{"tabs": ["mri"], "active": 0}, {"tabs": ["evoked", "labels"], "active": 0}]}]}})";
 
 /** The view form's key of a layer. */
 constexpr const char* kLayerPrefix = "layer:";
@@ -141,11 +144,13 @@ AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, 
     m_mriView = std::make_unique<FigureView>(*m_mriFigure, m_theme);
     m_evokedFigure = std::make_unique<AnalyzeEvokedFigure>(session);
     m_evokedView = std::make_unique<FigureView>(*m_evokedFigure, m_theme);
+    m_labelFigure = std::make_unique<AnalyzeLabelFigure>(session);
+    m_labelView = std::make_unique<FigureView>(*m_labelFigure, m_theme);
     m_cookbook = std::make_unique<AnalyzeCookbookFigure>(session);
     m_cookbookView = std::make_unique<FigureView>(*m_cookbook, m_theme);
     m_structure = std::make_shared<AnalyzeStructurePanel>();
     m_structureView = std::make_unique<PanelView>(m_structure, inspector_theme(m_theme));
-    for (RenderSurfaceClient* client : std::initializer_list<RenderSurfaceClient*>{m_mriView.get(), m_evokedView.get(), m_structureView.get(), m_cookbookView.get()}) {
+    for (RenderSurfaceClient* client : std::initializer_list<RenderSurfaceClient*>{m_mriView.get(), m_evokedView.get(), m_labelView.get(), m_structureView.get(), m_cookbookView.get()}) {
         client->set_text_metrics(&frame.text_metrics());
     }
 
@@ -189,6 +194,7 @@ AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, 
     frame.set_theme_listener([this](const Theme& theme) { apply_theme(theme); });
     m_listener = session.add_listener([this](AnalyzeSession::Change change) { on_change(change); });
     m_jobListener = application.add_job_listener([this](const JobStatus& job) { on_job(job); });
+    register_movie_command();
 
     frame.shell().set_rail(rail_entries(), {});
     frame.workspace().set_empty_text("Nothing open", "Open a subject, a file or the MNE sample data (File menu or Ctrl+K).");
@@ -207,6 +213,7 @@ AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, 
 
 AnalyzeWindow::~AnalyzeWindow()
 {
+    m_alive.reset();
     m_application.remove_job_listener(m_jobListener);
     m_session.remove_listener(m_listener);
 }
@@ -291,7 +298,14 @@ void AnalyzeWindow::on_change(AnalyzeSession::Change change)
         case AnalyzeSession::Change::Pick:
             m_mriFigure->refresh();
             m_evokedFigure->refresh();
+            m_labelFigure->refresh();
             read_view_form();
+            break;
+        case AnalyzeSession::Change::Labels:
+            m_labelFigure->refresh();
+            if (m_session.label_courses() != nullptr && m_tilesShown) {
+                m_frame.workspace().focus_tile("labels");
+            }
             break;
         case AnalyzeSession::Change::Selection:
             m_structure->set_file(m_session.file(m_session.selected_file()) ? m_session.file(m_session.selected_file())->content.get() : nullptr);
@@ -309,8 +323,12 @@ void AnalyzeWindow::on_change(AnalyzeSession::Change change)
             }
             break;
         case AnalyzeSession::Change::Step:
-            if ((m_session.step() == "results" || m_session.step() == "alignment") && m_tilesShown) {
+            if ((m_session.step() == "results" || m_session.step() == "alignment" || m_session.step() == "forward" || m_session.step() == "inverse" ||
+                 m_session.step() == "morph" || m_session.step() == "movie") &&
+                m_tilesShown) {
                 m_frame.workspace().focus_tile("brain");
+            } else if (m_session.step() == "labels" && m_tilesShown) {
+                m_frame.workspace().focus_tile("labels");
             } else if (m_session.step() == "data" && m_tilesShown) {
                 m_frame.workspace().focus_tile("files");
             }
@@ -334,13 +352,15 @@ void AnalyzeWindow::apply_theme(const Theme& theme)
     m_mriFigure->set_theme(theme);
     m_evokedView->set_theme(theme);
     m_evokedFigure->set_theme(theme);
+    m_labelView->set_theme(theme);
+    m_labelFigure->set_theme(theme);
     m_structureView->set_theme(inspector_theme(theme));
     if (m_viewFormView) {
         m_viewFormView->set_theme(inspector_theme(theme));
     }
     m_cookbookView->set_theme(theme);
     m_cookbook->set_theme(theme);
-    for (FigureView* view : {m_mriView.get(), m_evokedView.get(), m_cookbookView.get()}) {
+    for (FigureView* view : {m_mriView.get(), m_evokedView.get(), m_labelView.get(), m_cookbookView.get()}) {
         view->set_background(theme.surface);
     }
     if (m_filesFormView) {
@@ -351,6 +371,9 @@ void AnalyzeWindow::apply_theme(const Theme& theme)
     }
     if (m_alignmentFormView) {
         m_alignmentFormView->set_theme(inspector_theme(theme));
+    }
+    if (m_stepFormView) {
+        m_stepFormView->set_theme(inspector_theme(theme));
     }
     if (m_rawBrowser) {
         m_rawBrowser->set_background_color(theme.surface);
@@ -368,7 +391,7 @@ void AnalyzeWindow::show_tiles(bool shown)
     m_tilesShown = shown;
     TileWorkspace& workspace = m_frame.workspace();
     if (!shown) {
-        for (const char* id : {"files", "brain", "inspect", "raw", "mri", "evoked"}) {
+        for (const char* id : {"files", "brain", "inspect", "raw", "mri", "evoked", "labels"}) {
             workspace.remove_tile(id);
         }
         return;
@@ -381,6 +404,7 @@ void AnalyzeWindow::show_tiles(bool shown)
     WorkbenchTile evoked = tile_of("evoked", "Evoked responses", Icon::Activity, m_evokedView.get());
     evoked.view_kinds = {"Gradiometers", "Magnetometers", "EEG"};
     m_frame.add_view(evoked, "mri", DockSide::Bottom);
+    m_frame.add_view(tile_of("labels", "Label time courses", Icon::Topomap, m_labelView.get()), "evoked", DockSide::Center);
     if (std::optional<TileLayout> layout = TileLayout::from_json(kLayout)) {
         workspace.set_layout(std::move(*layout));
     }
@@ -528,7 +552,10 @@ void AnalyzeWindow::update_steps()
             step.state = WorkflowStep::State::Current;
         } else if (it->id == "data" && hasData) {
             step.state = WorkflowStep::State::Done;
-        } else if (it->id == "results" && m_session.estimate() != nullptr) {
+        } else if ((it->id == "results" && m_session.estimate() != nullptr) || (it->id == "forward" && m_session.latest(AnalyzeFileKind::Forward) != nullptr) ||
+                   (it->id == "covariance" && m_session.latest(AnalyzeFileKind::Covariance) != nullptr) ||
+                   (it->id == "inverse" && m_session.latest(AnalyzeFileKind::Inverse) != nullptr) || (it->id == "labels" && m_session.label_courses() != nullptr) ||
+                   (it->id == "morph" && !m_session.morph_other_subject().empty()) || (it->id == "movie" && m_lastMovie)) {
             step.state = WorkflowStep::State::Done;
         } else {
             step.state = WorkflowStep::State::Upcoming;
@@ -750,8 +777,12 @@ void AnalyzeWindow::build_step_form()
         build_alignment_form();
         return;
     }
+    if (found != analyze_steps().end() && (found->id == "forward" || found->id == "covariance" || found->id == "inverse" || found->id == "labels" || found->id == "morph" || found->id == "movie")) {
+        build_cookbook_form(found->id);
+        return;
+    }
     if (found == analyze_steps().end() || found->available) {
-        if (m_sidePanel == "step" || m_sidePanel == "anatomy" || m_sidePanel == "alignment") {
+        if (m_sidePanel == "step" || m_sidePanel == "anatomy" || m_sidePanel == "alignment" || m_sidePanel.starts_with("cookbook.")) {
             m_sidePanel.clear();
             m_frame.shell().set_side_panel({}, nullptr);
             m_frame.shell().set_rail(rail_entries(), {});
@@ -1027,6 +1058,263 @@ bool AnalyzeWindow::pick_fiducial(const Eigen::Vector3d& point)
 
 //=============================================================================================================
 
+void AnalyzeWindow::build_cookbook_form(const std::string& step)
+{
+    // A step of A4: what it would use or has made, the controls of its commands generated from their schemas with a
+    // button that runs each, and the job running. The old view goes before its form (locals end in reverse order).
+    const auto previousForm = std::move(m_stepForm);
+    const auto previousView = std::move(m_stepFormView);
+    std::map<std::string, SettingValue> entered;
+    if (previousForm && m_sidePanel == "cookbook." + step) {
+        for (const auto& [key, value] : previousForm->values()) {
+            if (key.contains('|') && !key.ends_with("|run") && !key.ends_with("|result")) {
+                entered[key] = value;
+            }
+        }
+    }
+    m_stepForm = std::make_unique<SettingsForm>();
+    SettingsForm& form = *m_stepForm;
+    const auto file_text = [](const JSONValue& file) {
+        const JSONObject object = file.to_object(JSONObject());
+        return object.empty() ? std::string() : std::format("{} ({})", utf8_from_path(path_from_utf8(object["file"].to_std_string()).filename()), object["id"].to_std_string());
+    };
+    const auto info = [&form](const std::string& key, const std::string& label, const std::string& value, const std::string& missing, const std::string& group) {
+        form.add_info(key, label, value.empty() ? missing : value, group);
+        form.set_tone(key, value.empty() ? SettingField::Tone::Warning : SettingField::Tone::Positive);
+    };
+    const AnalyzeEstimate* estimate = m_session.estimate();
+    const std::string estimateText =
+        estimate ? std::format("{} \xC2\xB7 {} \xC2\xB7 {}{}", estimate->method, estimate->condition, estimate->subject.empty() ? std::string("from files") : estimate->subject,
+                               estimate->normal ? " \xC2\xB7 normal" : "")
+                 : std::string();
+    std::string title;
+    if (step == "forward") {
+        title = "Forward solution";
+        const CommandOutcome status = m_application.run("analyze.forward.status");
+        const JSONValue state = status ? *status : JSONValue();
+        const std::string inputs = "Inputs";
+        info("forward.src", "Source space", file_text(state["source_space"]), "None: set one up in the Anatomy step", inputs);
+        info("forward.bem", "BEM solution", file_text(state["bem_solution"]), "None: compute one in the Anatomy step", inputs);
+        info("forward.meas", "Measurement", file_text(state["measurement"]), "None: open the raw data or the evoked responses", inputs);
+        info("forward.trans", "Head \xE2\x86\x92 MRI", state["transform"].to_std_string(), "None: align in the Alignment step or open a -trans.fif", inputs);
+        add_command_controls(form, "analyze.forward.compute", "Compute", file_text(state["forward"]), true);
+    } else if (step == "covariance") {
+        title = "Noise covariance";
+        const AnalyzeSession::File* raw = m_session.latest(AnalyzeFileKind::Raw);
+        info("covariance.raw", "Raw data", raw ? utf8_from_path(raw->content->path.filename()) : std::string(), "None: open the raw data or an empty-room recording", "Inputs");
+        const AnalyzeSession::File* cov = m_session.latest(AnalyzeFileKind::Covariance);
+        add_command_controls(form, "analyze.covariance.compute", "Compute", cov ? std::format("{} ({})", utf8_from_path(cov->content->path.filename()), cov->id) : std::string(),
+                             raw != nullptr);
+    } else if (step == "inverse") {
+        title = "Inverse operator";
+        const AnalyzeSession::File* fwd = m_session.latest(AnalyzeFileKind::Forward);
+        const AnalyzeSession::File* cov = m_session.latest(AnalyzeFileKind::Covariance);
+        const AnalyzeSession::File* inv = m_session.latest(AnalyzeFileKind::Inverse);
+        info("inverse.fwd", "Forward solution", fwd ? utf8_from_path(fwd->content->path.filename()) : std::string(), "None: compute one in the Forward step", "Inputs");
+        info("inverse.cov", "Noise covariance", cov ? utf8_from_path(cov->content->path.filename()) : std::string(), "None: compute one in the Covariance step", "Inputs");
+        add_command_controls(form, "analyze.inverse.make", "Make", inv ? std::format("{} ({})", utf8_from_path(inv->content->path.filename()), inv->id) : std::string(),
+                             fwd != nullptr && cov != nullptr);
+        add_command_controls(form, "analyze.results.apply_inverse", "Apply", estimateText, inv != nullptr);
+    } else if (step == "labels") {
+        title = "Labels";
+        info("labels.estimate", "Estimate", estimateText, "None: compute one (pick_ori normal for the flips)", "Inputs");
+        const AnalyzeLabelCourses* courses = m_session.label_courses();
+        add_command_controls(form, "analyze.labels.time_courses", "Time courses",
+                             courses ? std::format("{} label(s) \xC2\xB7 {}", courses->labels.size(), courses->modes.size()) : std::string(), estimate != nullptr);
+    } else if (step == "morph") {
+        title = "Morph";
+        info("morph.estimate", "Estimate", estimateText, "None: compute one in the Inverse or Results step", "Inputs");
+        add_command_controls(form, "analyze.morph.compute", "Morph", m_session.morph_other_subject().empty() ? std::string() : std::format("shown on {}", m_session.subject().name),
+                             estimate != nullptr && estimate->src != nullptr && !m_session.morph_shown());
+        add_command_controls(form, "analyze.morph.show", "Show", {}, !m_session.morph_other_subject().empty());
+    } else if (step == "movie") {
+        title = "Movie";
+        info("movie.estimate", "Estimate", estimateText, "None: compute one in the Inverse or Results step", "Inputs");
+        add_command_controls(form, "analyze.movie.export", "Export", m_lastMovie ? (*m_lastMovie)["animation"].to_std_string() : std::string(), estimate != nullptr);
+    }
+    form.add_info("cookbook.job", "Job", "Idle", "Running");
+    form.add_action("cookbook.cancel", "Cancel", "Running");
+    for (const auto& [key, value] : entered) {
+        if (form.field(key) != nullptr) {
+            form.set_value(key, value);
+        }
+    }
+    form.add_listener([this](const std::string& key, const std::optional<SettingValue>&) {
+        if (key == "cookbook.cancel") {
+            m_application.post([this]() { run("app.cancel"); });
+            return;
+        }
+        if (m_stepForm != nullptr) {
+            run_form_command(*m_stepForm, key);
+        }
+    });
+    m_stepFormView = std::make_unique<FormView>(form, inspector_theme(m_theme));
+    m_stepFormView->set_text_metrics(&m_frame.text_metrics());
+    m_sidePanel = "cookbook." + step;
+    m_frame.shell().set_rail(rail_entries(), {});
+    m_frame.shell().set_side_panel(title, m_stepFormView.get());
+    update_cookbook_form();
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::update_cookbook_form()
+{
+    if (!m_stepForm || !m_sidePanel.starts_with("cookbook.")) {
+        return;
+    }
+    show_job(*m_stepForm, "cookbook.job", "cookbook.cancel");
+}
+
+//=============================================================================================================
+
+void AnalyzeWindow::register_movie_command()
+{
+    // The estimate over time on the brain: every frame drawn by the window on its own thread, written by the job
+    CommandEntry movie;
+    movie.id = "analyze.movie.export";
+    movie.label = "Export a movie";
+    movie.group = "Movie";
+    movie.menu_path = "Movie/Export Movie\xE2\x80\xA6";
+    movie.description = "Draws the estimate on the brain tile over time, as mne.viz.Brain.save_movie does: one frame every step from tmin to tmax (the "
+                        "sample nearest each time), written as numbered PNG frames and an animated PNG that plays them in a loop, into a folder next to the "
+                        "evoked responses (<stem>-<method>-<condition>-<subject>-movie). The view keeps its time.";
+    movie.params = JSONObject{
+        {"type", "object"},
+        {"properties",
+         JSONObject{{"tmin", JSONObject{{"type", "number"}, {"title", "Start"}, {"default", 0.0}, {"minimum", -5.0}, {"maximum", 60.0}, {"x-unit", "s"}, {"description", "Time of the first frame, s."}}},
+                    {"tmax", JSONObject{{"type", "number"}, {"title", "End"}, {"default", 0.2}, {"minimum", -5.0}, {"maximum", 60.0}, {"x-unit", "s"}, {"description", "Time of the last frame, s."}}},
+                    {"step", JSONObject{{"type", "number"}, {"title", "Step"}, {"default", 0.01}, {"minimum", 0.001}, {"maximum", 10.0}, {"x-unit", "s"}, {"description", "Time between frames, s."}}},
+                    {"width", JSONObject{{"type", "integer"}, {"title", "Width"}, {"default", 800}, {"minimum", 64}, {"maximum", 3840}, {"description", "Width of a frame in pixels."}}},
+                    {"height", JSONObject{{"type", "integer"}, {"title", "Height"}, {"default", 600}, {"minimum", 64}, {"maximum", 2160}, {"description", "Height of a frame in pixels."}}},
+                    {"delay_ms",
+                     JSONObject{{"type", "integer"}, {"title", "Frame time"}, {"default", 100}, {"minimum", 10}, {"maximum", 5000}, {"x-unit", "ms"}, {"description", "How long the animation shows each frame."}}},
+                    {"folder", JSONObject{{"type", "string"}, {"title", "Folder"}, {"default", ""}, {"description", "Where to write it; empty for a folder next to the evoked responses."}}},
+                    {"overwrite", JSONObject{{"type", "boolean"}, {"title", "Overwrite"}, {"default", false}, {"description", "Replace a movie that exists."}}}}},
+        {"additionalProperties", false}};
+    movie.result = JSONObject{{"type", "object"}, {"description", "{\"job\", \"label\"}; the job's result: {\"folder\", \"frames\", \"times_ms\", \"files\", \"animation\"}"}};
+    movie.effects = EffectWriteFile;
+    movie.examples = {JSONObject{}, JSONObject{{"tmin", 0.05}, {"tmax", 0.15}, {"step", 0.005}, {"width", 640}, {"height", 480}, {"overwrite", true}}};
+    const auto plan = [this](const JSONObject& params) -> std::expected<JobPlan, CommandError> {
+        const AnalyzeEstimate* estimate = m_session.estimate();
+        if (estimate == nullptr || !m_tilesShown) {
+            return std::unexpected(CommandError{"not_found", "no source estimate is shown", "compute one (analyze.results.apply_inverse)"});
+        }
+        const std::vector<Eigen::Index> samples = analyze_movie_samples(estimate->stc.times, params["tmin"].to_double(0.0), params["tmax"].to_double(0.2), params["step"].to_double(0.01));
+        if (samples.empty() || samples.size() > 600) {
+            return std::unexpected(CommandError{"invalid_params", std::format("the window gives {} frames", samples.size()), "1 to 600 frames: choose tmin, tmax and step within the estimate"});
+        }
+        const AnalyzeSession::File* evoked = m_session.file(estimate->evoked_id);
+        const std::filesystem::path near = evoked ? evoked->content->path : (estimate->files[0].empty() ? std::filesystem::current_path() : estimate->files[0]);
+        const std::string given = params["folder"].to_std_string();
+        const std::filesystem::path folder =
+            given.empty() ? path_from_utf8(utf8_from_path(analyze_morph_file(near, estimate->method, estimate->condition.empty() ? "estimate" : estimate->condition,
+                                                                             estimate->subject.empty() ? "files" : estimate->subject)) +
+                                           "-movie")
+                          : path_from_utf8(given);
+        std::error_code error;
+        if (std::filesystem::exists(folder / "movie.png", error) && !params["overwrite"].to_bool(false)) {
+            return std::unexpected(CommandError{"exists", std::format("{} holds a movie", utf8_from_path(folder)), "Allow overwrite, or give another folder."});
+        }
+        std::filesystem::create_directories(folder, error);
+        if (!std::filesystem::is_directory(folder, error)) {
+            return std::unexpected(CommandError{"io_error", std::format("cannot make {}", utf8_from_path(folder)), {}});
+        }
+        std::vector<double> times;
+        for (const Eigen::Index sample : samples) {
+            times.push_back(estimate->stc.times(sample));
+        }
+        const int width = static_cast<int>(params["width"].to_integer(800));
+        const int height = static_cast<int>(params["height"].to_integer(600));
+        const int delay = static_cast<int>(params["delay_ms"].to_integer(100));
+        const std::string caption = std::format("{} {} on {}", estimate->method, estimate->condition, estimate->subject.empty() ? std::string("the cortex") : estimate->subject);
+        const double shownTime = m_session.view().time;
+        JobPlan job;
+        job.label = std::format("Exporting a movie of {} frames", times.size());
+        // A frame: the view goes to its time on the window's thread and the brain tile is drawn there
+        job.work = [this, application = &m_application, alive = std::weak_ptr<bool>(m_alive), times, width, height, delay, folder, caption](
+                       const JobContext& context) -> std::expected<JSONValue, CommandError> {
+            std::vector<RasterImage> frames;
+            JSONArray files;
+            JSONArray times_ms;
+            for (std::size_t f = 0; f < times.size(); ++f) {
+                auto promise = std::make_shared<std::promise<std::optional<Image>>>();
+                std::future<std::optional<Image>> drawn = promise->get_future();
+                // The window is only touched on its thread while it is there
+                application->post([this, alive, promise, time = times[f], width, height]() {
+                    if (alive.expired()) {
+                        promise->set_value(std::nullopt);
+                        return;
+                    }
+                    AnalyzeViewState view = m_session.view();
+                    view.time = time;
+                    m_session.set_view(std::move(view));
+                    promise->set_value(m_frame.screenshot("brain", width, height));
+                });
+                // The window draws at its next update; the job waits for it unless it is cancelled
+                while (drawn.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready) {
+                    if (context.cancelled() || alive.expired()) {
+                        return std::unexpected(CommandError{"cancelled", "cancelled", {}});
+                    }
+                }
+                const std::optional<Image> image = drawn.get();
+                if (!image || image->width <= 0) {
+                    return std::unexpected(CommandError{"failed", "the brain tile could not be drawn", "show the tiles (open a subject or a file)"});
+                }
+                RasterImage frame(image->width, image->height);
+                for (int y = 0; y < image->height; ++y) {
+                    for (int x = 0; x < image->width; ++x) {
+                        const Color c = image->pixel(x, y);
+                        frame.set_pixel(x, y, {c.r, c.g, c.b});
+                    }
+                }
+                // The time of the frame in its corner, as Brain.save_movie labels it
+                const std::string stamp = std::format("{:.1f} ms", times[f] * 1000.0);
+                frame.draw_text(13, 31, stamp, {0, 0, 0}, 3);
+                frame.draw_text(12, 30, stamp, {255, 255, 255}, 3);
+                const std::filesystem::path file = folder / path_from_utf8(std::format("frame-{:03d}.png", f));
+                if (Expected<void> saved = frame.save_png(file, {{"Description", std::format("{} at {:.1f} ms", caption, times[f] * 1000.0)}, {"Software", "MNE Analyze"}}); !saved) {
+                    return std::unexpected(CommandError{"io_error", saved.error().what(), {}});
+                }
+                files.append(utf8_from_path(file));
+                times_ms.append(times[f] * 1000.0);
+                frames.push_back(std::move(frame));
+                context.progress(0.95 * static_cast<double>(f + 1) / static_cast<double>(times.size()), std::format("Frame {} of {} at {:.0f} ms", f + 1, times.size(), times[f] * 1000.0));
+            }
+            context.progress(0.97, "Writing the animated PNG");
+            const Expected<std::vector<std::uint8_t>> animated = RasterImage::encode_apng(frames, delay, {{"Description", caption}, {"Software", "MNE Analyze"}});
+            if (!animated) {
+                return std::unexpected(CommandError{"failed", animated.error().what(), {}});
+            }
+            const std::filesystem::path animation = folder / "movie.png";
+            if (Expected<void> written = write_file_bytes(animation, std::as_bytes(std::span(*animated))); !written) {
+                return std::unexpected(CommandError{"io_error", written.error().what(), {}});
+            }
+            return JSONValue(JSONObject{{"folder", utf8_from_path(folder)},
+                                        {"frames", static_cast<std::int64_t>(frames.size())},
+                                        {"times_ms", times_ms},
+                                        {"files", files},
+                                        {"animation", utf8_from_path(animation)},
+                                        {"width", frames.front().width()},
+                                        {"height", frames.front().height()}});
+        };
+        job.finish = [this, shownTime](const JSONValue& result) -> std::expected<JSONValue, CommandError> {
+            AnalyzeViewState view = m_session.view();
+            view.time = shownTime;
+            m_session.set_view(std::move(view));
+            m_lastMovie = result.to_object(JSONObject());
+            m_session.set_step("movie");
+            return result;
+        };
+        return job;
+    };
+    if (EngineExpected<void> added = m_application.add_job_command(std::move(movie), plan); !added) {
+        m_frame.notify("analyze.movie.export", added.error().message, StatusSeverity::Negative);
+    }
+}
+
+//=============================================================================================================
+
 void AnalyzeWindow::show_job(SettingsForm& form, const std::string& key, const std::string& cancel)
 {
     const bool running = m_job && m_job->state == JobState::Running;
@@ -1124,9 +1412,13 @@ void AnalyzeWindow::on_job(const JobStatus& job)
         if (m_sidePanel == "anatomy") {
             build_anatomy_form();
         }
+        if (m_sidePanel.starts_with("cookbook.")) {
+            build_cookbook_form(m_sidePanel.substr(9));
+        }
     }
     update_anatomy_form();
     update_alignment_form();
+    update_cookbook_form();
     update_status();
 }
 
@@ -1349,7 +1641,8 @@ void AnalyzeWindow::update_inspector()
             section.expanded = section.id != "placement";
         }
     }
-    const std::string title = m_session.step() == "results" ? "Results" : (m_session.step() == "alignment" ? "Alignment" : "Data");
+    const auto current = std::ranges::find(analyze_steps(), m_session.step(), &AnalyzeStep::id);
+    const std::string title = current != analyze_steps().end() && current->id != "anatomy" ? current->label : "Data";
     m_frame.shell().set_inspector(title, std::move(sections), true);
 }
 
@@ -1375,6 +1668,8 @@ JSONObject AnalyzeWindow::inspect() const
                       {"multimodal", m_multimodal->inspect()},
                       {"mri", mri},
                       {"evoked", JSONObject{{"title", m_evokedFigure->title()}, {"channels", static_cast<std::int64_t>(m_evokedFigure->channels().size())}}},
+                      {"labels", JSONObject{{"lines", JSONArray::from_string_list(m_labelFigure->lines())}}},
+                      {"movie", m_lastMovie ? JSONValue(*m_lastMovie) : JSONValue(nullptr)},
                       {"raw", !m_rawFile.empty()},
                       {"structure_nodes", m_structure->items().count()},
                       {"inspector", sections},

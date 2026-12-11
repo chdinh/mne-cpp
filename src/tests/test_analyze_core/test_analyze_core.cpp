@@ -23,7 +23,9 @@
 #include <analyze_file_content.h>
 #include <analyze_file_kind.h>
 #include <analyze_mri_planes.h>
+#include <analyze_inverse.h>
 #include <analyze_project.h>
+#include <analyze_results.h>
 #include <analyze_session.h>
 
 #include <mne/base/json.h>
@@ -40,6 +42,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <chrono>
@@ -683,6 +686,19 @@ void test_sample(const std::filesystem::path& dir)
     CHECK(changes > 0 && session.step() == "results" && session.subject().name == "sample");
     CHECK(session.head_to_mri() && session.head_to_mri_source() == "sample_audvis_raw-trans.fif");
 
+    // The labels of both hemispheres, read into one list as mne.read_labels_from_annot does (the right hemisphere's
+    // colours once overflowed a list that held only its own); the estimate in labels of either hemisphere
+    const CommandOutcome names = application.run("analyze.labels.list");
+    const JSONArray labelNames = names ? (*names)["labels"].to_array(JSONArray()) : JSONArray();
+    CHECK(labelNames.size() == 68 && labelNames.at(0).to_std_string() == "bankssts-lh" && labelNames.at(1).to_std_string() == "bankssts-rh" &&
+          labelNames.at(67).to_std_string() == "transversetemporal-rh");
+    const CommandOutcome courses = application.run("analyze.labels.time_courses", JSONObject{{"labels", JSONArray{"superiortemporal-lh", "superiortemporal-rh"}}, {"modes", JSONArray{"mean", "max"}}});
+    CHECK(courses && (*courses)["courses"].to_array(JSONArray()).size() == 4 && session.label_courses() != nullptr && session.label_courses()->courses.allFinite());
+    CHECK(session.label_courses() != nullptr && session.label_courses()->sources.size() == 2 && session.label_courses()->sources[0] > 0 && session.label_courses()->sources[1] > 0);
+    CHECK(application.run("analyze.labels.time_courses", JSONObject{{"labels", JSONArray{"nowhere-lh"}}}).error().code == "invalid_params");
+    CHECK(application.run("edit.undo").has_value() && session.label_courses() == nullptr);
+    CHECK(application.run("analyze.step", JSONObject{{"step", "results"}}).has_value());
+
     // The peak equals MNE-Python's: sample, time, hemisphere, vertex, aparc label, position and value
     const CommandOutcome peak = application.run("analyze.results.peak");
     CHECK(peak.has_value());
@@ -776,11 +792,12 @@ void test_sample(const std::filesystem::path& dir)
     const CommandOutcome state = application.run("analyze.view.state");
     CHECK(state && (*state)["surface"].to_std_string() == "pial" && (*state)["thresholds_in_effect"].to_array(JSONArray()).size() == 3);
 
-    // Steps: each one says whether it works in this version
+    // Steps: each one says whether it works in this version; every step of the cookbook to the movie does
     CHECK(application.run("analyze.step", JSONObject{{"step", "anatomy"}}) && (*application.run("analyze.step", JSONObject{{"step", "anatomy"}}))["available"].to_bool(false));
-    CHECK(application.run("analyze.step", JSONObject{{"step", "forward"}}) && !(*application.run("analyze.step", JSONObject{{"step", "forward"}}))["available"].to_bool(true));
+    CHECK(application.run("analyze.step", JSONObject{{"step", "forward"}}) && (*application.run("analyze.step", JSONObject{{"step", "forward"}}))["available"].to_bool(false));
     CHECK(application.run("analyze.step", JSONObject{{"step", "nowhere"}}).error().code == "invalid_params");
-    CHECK(analyze_steps().size() == 7 && analyze_steps().front().id == "data" && analyze_steps().back().id == "results");
+    CHECK(analyze_steps().size() == 10 && analyze_steps().front().id == "data" && analyze_steps().back().id == "movie");
+    CHECK(std::ranges::all_of(analyze_steps(), &AnalyzeStep::available));
 
     // Files: listed, inspected, selected, closed
     const CommandOutcome files = application.run("analyze.files");
@@ -840,6 +857,24 @@ void test_estimate_files()
     CHECK(session.to_json()["files"].to_array().empty());
 }
 
+/** The names of the files of the A4 steps and the frames of a movie. */
+void test_results_names()
+{
+    CHECK(analyze_fiff_stem("sample_audvis_raw.fif") == "sample_audvis" && analyze_fiff_stem("sample_audvis-ave.fif") == "sample_audvis");
+    CHECK(analyze_source_space_spacing("sample-oct-6-src.fif") == "oct-6" && analyze_source_space_spacing("sample-all-src.fif") == "all");
+    CHECK(analyze_forward_file("/d/sample_audvis_raw.fif", "/s/sample-oct-6-src.fif", true, true) == std::filesystem::path("/d/sample_audvis-meg-eeg-oct-6-fwd.fif"));
+    CHECK(analyze_forward_file("/d/sample_audvis_raw.fif", "/s/sample-ico-4-src.fif", true, false) == std::filesystem::path("/d/sample_audvis-meg-ico-4-fwd.fif"));
+    CHECK(analyze_inverse_file("/d/sample_audvis-meg-eeg-oct-6-fwd.fif", true) == std::filesystem::path("/d/sample_audvis-meg-eeg-oct-6-fixed-inv.fif"));
+    CHECK(analyze_file_slug("Left Auditory") == "left_auditory" && analyze_file_slug("  a--b ") == "a_b");
+    CHECK(analyze_morph_file("/d/sample_audvis-ave.fif", "dSPM", "Left Auditory", "fsaverage") == std::filesystem::path("/d/sample_audvis-dspm-left_auditory-fsaverage"));
+    // Frames every 20 ms from 50 to 150 ms of samples every 10 ms from -0.1 s: the nearest samples, none twice
+    const Eigen::RowVectorXf times = Eigen::RowVectorXf::LinSpaced(41, -0.1f, 0.3f);
+    const std::vector<Eigen::Index> samples = analyze_movie_samples(times, 0.05, 0.15, 0.02);
+    CHECK((samples == std::vector<Eigen::Index>{15, 17, 19, 21, 23, 25}));
+    CHECK(analyze_movie_samples(times, 0.0, 0.02, 0.001).size() == 3);
+    CHECK(analyze_movie_samples(times, 1.0, 2.0, 0.1).empty() && analyze_movie_samples(times, 0.2, 0.1, 0.01).empty());
+}
+
 } // namespace
 
 //=============================================================================================================
@@ -850,6 +885,7 @@ int main()
 {
     const TemporaryDirectory dir("test_analyze_core");
     test_kinds();
+    test_results_names();
     test_reports(dir.path());
     test_projects(dir.path());
     test_mri_planes();

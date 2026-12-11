@@ -290,7 +290,7 @@ int main()
     CHECK(pump(frame, [&]() { return window.brain().estimate_shown(); }));
     frame.update(now_ms());
     inspected = frame.inspect();
-    CHECK(inspected["state"]["tiles_shown"].to_bool() && inspected["tiles"].to_array().size() == 6);
+    CHECK(inspected["state"]["tiles_shown"].to_bool() && inspected["tiles"].to_array().size() == 7);
     CHECK(inspected["state"]["brain"]["estimate_shown"].to_bool());
     const JSONArray placed = inspected["state"]["brain"]["placed"].to_array();
     CHECK(std::ranges::any_of(placed, [](const JSONValue& v) { return v.to_string() == "sensors"; }));
@@ -507,8 +507,26 @@ int main()
         }
     }
 
-    // Steps of later packages say what they will do
-    CHECK(window.chrome_command("step.forward") && frame.inspect()["state"]["side_panel"].to_string() == "step");
+    // The steps of A4 have their panels, generated from their commands; the step of a later package says what it will do
+    for (const char* step : {"forward", "covariance", "inverse", "labels", "morph", "movie"}) {
+        CHECK(window.chrome_command(std::format("step.{}", step)) && frame.inspect()["state"]["side_panel"].to_string() == std::format("cookbook.{}", step));
+        CHECK(window.cookbook_form() != nullptr && window.cookbook_form()->field("cookbook.job") != nullptr);
+    }
+    CHECK(window.cookbook_form() != nullptr && window.cookbook_form()->field("analyze.movie.export|run") != nullptr);
+    CHECK(window.chrome_command("step.inverse") && window.cookbook_form() != nullptr && window.cookbook_form()->field("analyze.inverse.make|run") != nullptr &&
+          window.cookbook_form()->field("analyze.results.apply_inverse|run") != nullptr);
+    // The labels of the estimate shown in the labels tile, from the panel's button; undone
+    CHECK(application.run("analyze.results.apply_inverse", JSONObject{{"method", "dSPM"}, {"pick_ori", "normal"}}).has_value());
+    CHECK(window.chrome_command("step.labels") && window.cookbook_form() != nullptr);
+    if (window.cookbook_form() != nullptr) {
+        window.cookbook_form()->trigger("analyze.labels.time_courses|run");
+        CHECK(pump(frame, [&]() { return session.label_courses() != nullptr; }));
+    }
+    CHECK(window.labels().lines().size() == 3);
+    frame.update(now_ms());
+    shoot(application, frame, "mne_analyze_step_labels");
+    shoot(application, frame, "mne_analyze_labels", "labels", 900, 520);
+    CHECK(application.run("edit.undo").has_value() && session.label_courses() == nullptr);
     CHECK(window.chrome_command("step.data") && session.step() == "data");
     // The files side panel lists the files; a click shows one in the file inspector
     CHECK(window.chrome_command("rail.files") && frame.inspect()["state"]["side_panel"].to_string() == "files");

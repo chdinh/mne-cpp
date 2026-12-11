@@ -16,6 +16,8 @@
 
 #include "analyze_session.h"
 
+#include <mne/fs/fs.h>
+#include <mne/inv/inv.h>
 #include <mne/io/io.h>
 
 //=============================================================================================================
@@ -96,13 +98,27 @@ const std::vector<AnalyzeStep>& mne::analyze_steps()
          "(MRI fiducials of the subject, picked, or estimated through fsaverage), head shape points far from the scalp left out, nudged, and written "
          "as -trans.fif (the coordinate alignment of MNE-C's mne_analyze; it replaces MNE Align).",
          "A3", true, "mne.coreg.Coregistration, mne.coreg.get_mni_fiducials, mne.gui.coregistration, mne.write_trans"},
-        {"forward", "Forward", "The forward solution of the measurement on the source space and BEM (mne_forward_solution).", "A4", false, "mne.make_forward_solution"},
-        {"covariance", "Covariance", "The noise covariance of empty-room or pre-stimulus data, regularised (mne_process_raw --cov).", "A4", false,
-         "mne.compute_raw_covariance, mne.compute_covariance"},
-        {"inverse", "Inverse", "The inverse operator from the forward solution and the noise covariance (mne_inverse_operator).", "A4", false,
-         "mne.minimum_norm.make_inverse_operator"},
-        {"results", "Results", "Source estimates (MNE, dSPM, sLORETA) on the cortex, evoked responses, dipoles and the MRI, picked and compared.", "A1", true,
-         "mne.minimum_norm.apply_inverse, mne.fit_dipole"},
+        {"forward", "Forward",
+         "The forward solution: the MEG and EEG fields of every source of the source space through the BEM, sources closer than 5 mm to the inner "
+         "skull omitted (mne_forward_solution, mne_do_forward_solution).",
+         "A4", true, "mne.make_forward_solution"},
+        {"covariance", "Covariance",
+         "The noise covariance of the pre-stimulus part of epochs or of an empty-room recording, regularised (mne_process_raw --cov, mne_inverse_operator --magreg).",
+         "A4", true, "mne.compute_covariance, mne.compute_raw_covariance, mne.cov.regularize"},
+        {"inverse", "Inverse", "The inverse operator from the forward solution and the noise covariance: loose orientations, depth weighting (mne_inverse_operator).",
+         "A4", true, "mne.minimum_norm.make_inverse_operator"},
+        {"results", "Results", "Source estimates (MNE, dSPM, sLORETA, eLORETA) on the cortex, evoked responses, dipoles and the MRI, picked and compared.", "A1",
+         true, "mne.minimum_norm.apply_inverse, mne.fit_dipole"},
+        {"labels", "Labels",
+         "The estimate in labels of a parcellation (aparc): the time course of each label as the mean, the mean with the signs of the sources flipped "
+         "by their normals, the first principal component or the largest value (mne_label_tc).",
+         "A4", true, "mne.read_labels_from_annot, mne.extract_label_time_course"},
+        {"morph", "Morph",
+         "The estimate morphed to another subject, fsaverage by default: smoothed on the subject's surface and taken to the icosahedron vertices of "
+         "the other subject through their registered spheres (mne_make_movie --morph).",
+         "A4", true, "mne.compute_source_morph, mne.SourceMorph.apply"},
+        {"movie", "Movie", "The estimate over time on the cortex, frame by frame from a start to an end time, written as PNG frames and an animated PNG (mne_make_movie).",
+         "A4", true, "mne.viz.Brain.save_movie"},
     };
     return steps;
 }
@@ -119,6 +135,75 @@ const std::vector<std::string>& mne::analyze_layer_names()
         return list;
     }();
     return names;
+}
+
+Expected<AnalyzeSubject> mne::load_analyze_subject(const std::filesystem::path& subjects_dir, const std::string& subject)
+{
+    const std::filesystem::path folder = subjects_dir / path_from_utf8(subject);
+    std::error_code error;
+    if (subject.empty() || !std::filesystem::is_directory(folder / "surf", error)) {
+        return fail(ErrorCode::NotFound, "{} is no FreeSurfer subject (it has no surf folder)", utf8_from_path(folder));
+    }
+    AnalyzeSubject opened;
+    opened.subjects_dir = subjects_dir;
+    opened.name = subject;
+    for (int hemi = 0; hemi < 2; ++hemi) {
+        const std::string prefix = hemi == 0 ? "lh" : "rh";
+        for (const char* type : {"pial", "white", "inflated"}) {
+            const std::filesystem::path file = folder / "surf" / path_from_utf8(prefix + "." + type);
+            if (!std::filesystem::exists(file, error)) {
+                continue;
+            }
+            auto surface = std::make_shared<FreeSurferSurface>();
+            if (FreeSurferSurface::read(file, *surface, true) && !surface->empty()) {
+                opened.surfaces[prefix + "_" + type] = std::move(surface);
+            }
+        }
+        const std::filesystem::path aparc = folder / "label" / path_from_utf8(prefix + ".aparc.annot");
+        auto annotation = std::make_shared<FreeSurferAnnotation>();
+        if (std::filesystem::exists(aparc, error) && FreeSurferAnnotation::read(aparc, *annotation) && !annotation->empty()) {
+            opened.aparc.at(static_cast<std::size_t>(hemi)) = std::move(annotation);
+        }
+    }
+    if (opened.surfaces.empty()) {
+        return fail(ErrorCode::NotFound, "{} has no pial, white or inflated surface", utf8_from_path(folder / "surf"));
+    }
+    return opened;
+}
+
+//=============================================================================================================
+
+JSONObject AnalyzeLabelCourses::to_json() const
+{
+    JSONArray list;
+    for (std::size_t l = 0; l < labels.size(); ++l) {
+        for (std::size_t m = 0; m < modes.size(); ++m) {
+            const Eigen::RowVectorXd values = course(l, m);
+            Eigen::Index first = 0;
+            while (first < times.size() && times(first) < 0.0f) {
+                ++first;
+            }
+            Eigen::Index at = first;
+            if (first < values.size()) {
+                values.tail(values.size() - first).cwiseAbs().maxCoeff(&at);
+                at += first;
+            }
+            list.append(JSONObject{{"label", labels[l]},
+                                   {"mode", modes[m]},
+                                   {"sources", l < sources.size() ? sources[l] : 0},
+                                   {"peak_sample", static_cast<std::int64_t>(at)},
+                                   {"peak_time", at < times.size() ? static_cast<double>(times(at)) : 0.0},
+                                   {"peak_value", at < values.size() ? values(at) : 0.0}});
+        }
+    }
+    return JSONObject{{"parcellation", parcellation},
+                      {"labels", JSONArray::from_string_list(labels)},
+                      {"modes", JSONArray::from_string_list(modes)},
+                      {"method", method},
+                      {"condition", condition},
+                      {"pick_ori", normal ? "normal" : "none"},
+                      {"samples", static_cast<std::int64_t>(courses.cols())},
+                      {"courses", list}};
 }
 
 //=============================================================================================================
@@ -255,39 +340,26 @@ void AnalyzeSession::notify(Change change)
 
 Expected<void> AnalyzeSession::open_subject(const std::filesystem::path& subjects_dir, const std::string& subject)
 {
-    const std::filesystem::path folder = subjects_dir / path_from_utf8(subject);
-    std::error_code error;
-    if (subject.empty() || !std::filesystem::is_directory(folder / "surf", error)) {
-        return fail(ErrorCode::NotFound, "{} is no FreeSurfer subject (it has no surf folder)", utf8_from_path(folder));
+    Expected<AnalyzeSubject> opened = load_analyze_subject(subjects_dir, subject);
+    if (!opened) {
+        return std::unexpected(opened.error());
     }
-    AnalyzeSubject opened;
-    opened.subjects_dir = subjects_dir;
-    opened.name = subject;
-    for (int hemi = 0; hemi < 2; ++hemi) {
-        const std::string prefix = hemi == 0 ? "lh" : "rh";
-        for (const char* type : {"pial", "white", "inflated"}) {
-            const std::filesystem::path file = folder / "surf" / path_from_utf8(prefix + "." + type);
-            if (!std::filesystem::exists(file, error)) {
-                continue;
-            }
-            auto surface = std::make_shared<FreeSurferSurface>();
-            if (FreeSurferSurface::read(file, *surface, true) && !surface->empty()) {
-                opened.surfaces[prefix + "_" + type] = std::move(surface);
-            }
-        }
-        const std::filesystem::path aparc = folder / "label" / path_from_utf8(prefix + ".aparc.annot");
-        auto annotation = std::make_shared<FreeSurferAnnotation>();
-        if (std::filesystem::exists(aparc, error) && FreeSurferAnnotation::read(aparc, *annotation) && !annotation->empty()) {
-            opened.aparc.at(static_cast<std::size_t>(hemi)) = std::move(annotation);
-        }
-    }
-    if (opened.surfaces.empty()) {
-        return fail(ErrorCode::NotFound, "{} has no pial, white or inflated surface", utf8_from_path(folder / "surf"));
-    }
-    m_subject = std::move(opened);
+    m_subject = std::move(*opened);
     m_t1.reset();
     m_t1Path.clear();
+    m_morphOther.reset();
+    m_morphShown = false;
+    // An estimate on another subject's cortex is not shown on this one (D45)
+    const bool otherCortex = m_estimate && !m_estimate->subject.empty() && m_estimate->subject != m_subject.name;
+    if (otherCortex) {
+        m_estimate.reset();
+        m_labels.reset();
+    }
     notify(Change::Subject);
+    if (otherCortex) {
+        notify(Change::Estimate);
+        notify(Change::Labels);
+    }
     return {};
 }
 
@@ -414,6 +486,7 @@ Expected<void> AnalyzeSession::load_estimate_files(const File& file)
     }
     estimate.stc.vertices = std::move(vertices);
     m_estimate = std::move(estimate);
+    m_labels.reset();
     if (const std::optional<AnalyzePeak> top = peak()) {
         m_view.time = top->time;
     }
@@ -437,7 +510,9 @@ bool AnalyzeSession::close_file(const std::string& id)
         (closed == m_estimate->files[0] || closed == m_estimate->files[1]);
     if (m_estimate && (m_estimate->inverse_id == id || m_estimate->evoked_id == id || filesGone)) {
         m_estimate.reset();
+        m_labels.reset();
         notify(Change::Estimate);
+        notify(Change::Labels);
     }
     if (m_selected == id || !file(m_selected)) {
         m_selected = m_files.empty() ? std::string() : m_files.back().id;
@@ -453,6 +528,9 @@ void AnalyzeSession::clear()
     m_files.clear();
     m_subject = AnalyzeSubject();
     m_estimate.reset();
+    m_labels.reset();
+    m_morphOther.reset();
+    m_morphShown = false;
     m_pick.reset();
     m_view = AnalyzeViewState();
     m_step = "data";
@@ -460,7 +538,7 @@ void AnalyzeSession::clear()
     m_t1.reset();
     m_t1Path.clear();
     m_coreg = AnalyzeCoregistration();
-    for (const Change change : {Change::Subject, Change::Files, Change::Estimate, Change::View, Change::Step, Change::Pick, Change::Coregistration}) {
+    for (const Change change : {Change::Subject, Change::Files, Change::Estimate, Change::View, Change::Step, Change::Pick, Change::Coregistration, Change::Labels}) {
         notify(change);
     }
 }
@@ -499,7 +577,7 @@ bool AnalyzeSession::select_file(const std::string& id)
 
 //=============================================================================================================
 
-Expected<const AnalyzeEstimate*> AnalyzeSession::apply_inverse(const std::string& method, double snr, int condition, bool baseline)
+Expected<const AnalyzeEstimate*> AnalyzeSession::apply_inverse(const std::string& method, double snr, int condition, bool baseline, bool normal)
 {
     const File* inverseFile = latest(AnalyzeFileKind::Inverse);
     const File* evokedFile = latest(AnalyzeFileKind::Evoked);
@@ -524,9 +602,26 @@ Expected<const AnalyzeEstimate*> AnalyzeSession::apply_inverse(const std::string
         return std::unexpected(evoked.error());
     }
     const InverseOperator& inverse = *inverseFile->content->inverse;
+    // The estimate goes on the cortex of the subject the inverse operator was made for, not on a morph's
+    if (m_morphShown) {
+        swap_morph();
+    }
+    // Its source space must lie on the open subject's surfaces: as many vertices per hemisphere (D45)
+    for (std::int32_t s = 0; s < inverse.src.size() && !m_subject.empty(); ++s) {
+        const SourceSpaceHemisphere* hemisphere = inverse.src.hemisphereAt(s);
+        const int hemi = inverse.src.hemiOf(s);
+        if (hemisphere == nullptr || hemi < 0) {
+            continue;
+        }
+        const auto surface = m_subject.surfaces.find(std::string(hemi == 0 ? "lh" : "rh") + "_white");
+        if (surface != m_subject.surfaces.end() && surface->second->rr().rows() != hemisphere->np) {
+            return fail(ErrorCode::InvalidArgument, "{} the source space of the inverse operator has {} vertices in the {} hemisphere, the white surface of {} has {}: it was made for another subject",
+                        placement_issue_tag(PlacementIssue::SourceOffMesh), hemisphere->np, hemi == 0 ? "left" : "right", m_subject.name, surface->second->rr().rows());
+        }
+    }
     const auto lambda2 = static_cast<float>(1.0 / (snr * snr));
     MinimumNorm minimumNorm(inverse, lambda2, method);
-    SourceEstimate stc = minimumNorm.calculateInverse(*evoked);
+    SourceEstimate stc = minimumNorm.calculateInverse(*evoked, normal);
     if (stc.empty()) {
         return fail(ErrorCode::InvalidArgument, "the inverse operator does not apply to {}", stored.comment);
     }
@@ -553,7 +648,11 @@ Expected<const AnalyzeEstimate*> AnalyzeSession::apply_inverse(const std::string
     estimate.snr = snr;
     estimate.inverse_id = inverseFile->id;
     estimate.evoked_id = evokedFile->id;
+    estimate.subject = m_subject.name;
+    estimate.normal = normal;
     m_estimate = std::move(estimate);
+    const bool hadLabels = m_labels.has_value();
+    m_labels.reset();
     // The views go to the peak: its time and, in the MRI, its source
     if (const std::optional<AnalyzePeak> top = peak()) {
         m_view.time = top->time;
@@ -562,6 +661,9 @@ Expected<const AnalyzeEstimate*> AnalyzeSession::apply_inverse(const std::string
     }
     notify(Change::Estimate);
     notify(Change::View);
+    if (hadLabels) {
+        notify(Change::Labels);
+    }
     return &*m_estimate;
 }
 
@@ -614,6 +716,203 @@ std::optional<AnalyzePeak> AnalyzeSession::peak() const
         }
     }
     return top;
+}
+
+//=============================================================================================================
+
+Expected<std::vector<std::string>> AnalyzeSession::label_names(const std::string& parcellation) const
+{
+    Expected<std::vector<Label>> labels = parcellation_labels(parcellation);
+    if (!labels) {
+        return std::unexpected(labels.error());
+    }
+    std::vector<std::string> names;
+    for (const Label& label : *labels) {
+        names.push_back(label.name);
+    }
+    return names;
+}
+
+//=============================================================================================================
+
+Expected<std::vector<Label>> AnalyzeSession::parcellation_labels(const std::string& parcellation) const
+{
+    if (m_subject.empty()) {
+        return fail(ErrorCode::NotFound, "no subject is open");
+    }
+    std::vector<Label> labels;
+    std::vector<Eigen::RowVector4i> colors;
+    for (int hemi = 0; hemi < 2; ++hemi) {
+        const std::string prefix = hemi == 0 ? "lh" : "rh";
+        const auto white = m_subject.surfaces.find(prefix + "_white");
+        if (white == m_subject.surfaces.end()) {
+            return fail(ErrorCode::NotFound, "{} has no {}.white", m_subject.name, prefix);
+        }
+        FreeSurferAnnotation annotation;
+        const std::filesystem::path file = m_subject.subjects_dir / path_from_utf8(m_subject.name) / "label" / path_from_utf8(std::format("{}.{}.annot", prefix, parcellation));
+        if (parcellation == "aparc" && m_subject.aparc.at(static_cast<std::size_t>(hemi))) {
+            annotation = *m_subject.aparc.at(static_cast<std::size_t>(hemi));
+        } else if (!FreeSurferAnnotation::read(file, annotation)) {
+            return fail(ErrorCode::NotFound, "{} cannot be read", utf8_from_path(file));
+        }
+        if (!annotation.toLabels(*white->second, labels, colors)) {
+            return fail(ErrorCode::Format, "{} holds no labels", utf8_from_path(file));
+        }
+    }
+    // As mne.read_labels_from_annot: sorted by name
+    std::ranges::stable_sort(labels, {}, &Label::name);
+    return labels;
+}
+
+//=============================================================================================================
+
+Expected<const AnalyzeLabelCourses*> AnalyzeSession::extract_label_courses(const std::vector<std::string>& labels, const std::vector<std::string>& modes, const std::string& parcellation)
+{
+    if (!m_estimate || m_estimate->stc.data.size() == 0) {
+        return fail(ErrorCode::NotFound, "no source estimate is shown");
+    }
+    if (modes.empty()) {
+        return fail(ErrorCode::InvalidArgument, "no mode");
+    }
+    for (const std::string& mode : modes) {
+        if (mode != "mean" && mode != "mean_flip" && mode != "pca_flip" && mode != "max" && mode != "auto") {
+            return fail(ErrorCode::InvalidArgument, "unknown mode '{}': mean, mean_flip, pca_flip, max or auto", mode);
+        }
+        if ((mode == "mean_flip" || mode == "pca_flip" || mode == "auto") && !m_estimate->src) {
+            return fail(ErrorCode::InvalidArgument, "mode '{}' flips signs by the source normals, and the estimate shown has no source space (read from files or morphed)", mode);
+        }
+    }
+    Expected<std::vector<Label>> parcels = parcellation_labels(parcellation);
+    if (!parcels) {
+        return std::unexpected(parcels.error());
+    }
+    std::vector<std::string> wanted = labels;
+    if (wanted.empty()) {
+        const std::optional<AnalyzePeak> top = peak();
+        if (!top || top->label == "unknown") {
+            return fail(ErrorCode::NotFound, "the peak lies in no label; name the labels");
+        }
+        wanted.push_back(std::format("{}-{}", top->label, top->hemisphere == 0 ? "lh" : "rh"));
+    }
+    std::vector<Label> picked;
+    for (const std::string& name : wanted) {
+        const auto found = std::ranges::find(*parcels, name, &Label::name);
+        if (found == parcels->end()) {
+            return fail(ErrorCode::InvalidArgument, "{} has no label '{}' in {}", m_subject.name, name, parcellation);
+        }
+        picked.push_back(*found);
+    }
+    const SourceEstimate& stc = m_estimate->stc;
+    // The sources of the estimate inside each label
+    AnalyzeLabelCourses result;
+    result.parcellation = parcellation;
+    result.labels = wanted;
+    result.method = m_estimate->method;
+    result.condition = m_estimate->condition;
+    result.normal = m_estimate->normal;
+    result.times = stc.times;
+    std::vector<std::vector<Eigen::Index>> rowsOf;
+    for (const Label& label : picked) {
+        std::vector<Eigen::Index> rows;
+        const Eigen::Index begin = label.hemi == 0 ? 0 : m_estimate->left_rows;
+        const Eigen::Index end = label.hemi == 0 ? m_estimate->left_rows : std::ssize(stc.vertices);
+        for (Eigen::Index r = begin; r < end; ++r) {
+            if ((label.vertices.array() == stc.vertices[static_cast<std::size_t>(r)].value()).any()) {
+                rows.push_back(r);
+            }
+        }
+        if (rows.empty()) {
+            return fail(ErrorCode::InvalidArgument, "{} label '{}' holds no source of the estimate", placement_issue_tag(PlacementIssue::EmptyCluster), label.name);
+        }
+        result.sources.push_back(static_cast<int>(rows.size()));
+        rowsOf.push_back(std::move(rows));
+    }
+    for (const std::string& mode : modes) {
+        result.modes.push_back(mode == "auto" ? std::string("mean_flip") : mode);
+    }
+    result.courses = Eigen::MatrixXd::Zero(std::ssize(picked) * std::ssize(result.modes), stc.data.cols());
+    for (std::size_t m = 0; m < result.modes.size(); ++m) {
+        const std::string& mode = result.modes[m];
+        Eigen::MatrixXd courses;
+        if (m_estimate->src) {
+            Expected<Eigen::MatrixXd> extracted = LabelTimeCourse::extract(stc, picked, *m_estimate->src, mode);
+            if (!extracted) {
+                return std::unexpected(extracted.error());
+            }
+            courses = std::move(*extracted);
+        } else {
+            // mean and max need no source space, as in MNE-Python
+            courses = Eigen::MatrixXd::Zero(std::ssize(picked), stc.data.cols());
+            for (std::size_t l = 0; l < picked.size(); ++l) {
+                Eigen::MatrixXd block(std::ssize(rowsOf[l]), stc.data.cols());
+                for (Eigen::Index i = 0; i < block.rows(); ++i) {
+                    block.row(i) = stc.data.row(rowsOf[l][static_cast<std::size_t>(i)]);
+                }
+                courses.row(static_cast<Eigen::Index>(l)) = mode == "max" ? Eigen::RowVectorXd(block.cwiseAbs().colwise().maxCoeff()) : Eigen::RowVectorXd(block.colwise().mean());
+            }
+        }
+        for (std::size_t l = 0; l < picked.size(); ++l) {
+            result.courses.row(static_cast<Eigen::Index>(l * result.modes.size() + m)) = courses.row(static_cast<Eigen::Index>(l));
+        }
+    }
+    m_labels = std::move(result);
+    notify(Change::Labels);
+    return &*m_labels;
+}
+
+//=============================================================================================================
+
+void AnalyzeSession::set_label_courses(std::optional<AnalyzeLabelCourses> courses)
+{
+    m_labels = std::move(courses);
+    notify(Change::Labels);
+}
+
+//=============================================================================================================
+
+void AnalyzeSession::show_morph(AnalyzeSubject subject, AnalyzeEstimate estimate)
+{
+    if (!m_morphShown) {
+        m_morphOther = std::pair<AnalyzeSubject, std::optional<AnalyzeEstimate>>{std::move(m_subject), std::move(m_estimate)};
+    }
+    m_subject = std::move(subject);
+    m_estimate = std::move(estimate);
+    m_morphShown = true;
+    m_labels.reset();
+    m_pick.reset();
+    m_t1.reset();
+    m_t1Path.clear();
+    if (const std::optional<AnalyzePeak> top = peak()) {
+        m_view.time = top->time;
+        m_view.crosshair = {top->position.x(), top->position.y(), top->position.z()};
+    }
+    for (const Change change : {Change::Subject, Change::Estimate, Change::Labels, Change::Pick, Change::View}) {
+        notify(change);
+    }
+}
+
+//=============================================================================================================
+
+bool AnalyzeSession::swap_morph()
+{
+    if (!m_morphOther) {
+        return false;
+    }
+    std::swap(m_subject, m_morphOther->first);
+    std::swap(m_estimate, m_morphOther->second);
+    m_morphShown = !m_morphShown;
+    m_labels.reset();
+    m_pick.reset();
+    m_t1.reset();
+    m_t1Path.clear();
+    if (const std::optional<AnalyzePeak> top = peak()) {
+        m_view.time = top->time;
+        m_view.crosshair = {top->position.x(), top->position.y(), top->position.z()};
+    }
+    for (const Change change : {Change::Subject, Change::Estimate, Change::Labels, Change::Pick, Change::View}) {
+        notify(change);
+    }
+    return true;
 }
 
 //=============================================================================================================
@@ -752,6 +1051,10 @@ void AnalyzeSession::set_coregistration(AnalyzeCoregistration coreg)
 
 std::optional<Transform> AnalyzeSession::head_to_mri() const
 {
+    // The head of the measurement belongs to the subject a morph came from, not to the one it is shown on
+    if (m_morphShown) {
+        return std::nullopt;
+    }
     if (m_coreg.active()) {
         return m_coreg.fit->headToMriTransform();
     }
@@ -778,6 +1081,9 @@ std::optional<Transform> AnalyzeSession::head_to_mri() const
 
 std::string AnalyzeSession::head_to_mri_source() const
 {
+    if (m_morphShown) {
+        return {};
+    }
     if (m_coreg.active()) {
         return "coregistration";
     }
@@ -799,7 +1105,8 @@ std::string AnalyzeSession::head_to_mri_source() const
 
 std::shared_ptr<const MRIVolume> AnalyzeSession::mri() const
 {
-    if (const File* volume = latest(AnalyzeFileKind::MriVolume)) {
+    // A morph is shown on its subject's own T1, not on a volume opened for the subject it came from
+    if (const File* volume = latest(AnalyzeFileKind::MriVolume); volume != nullptr && !m_morphShown) {
         return volume->content->volume;
     }
     const std::filesystem::path t1 = m_subject.t1();
@@ -854,7 +1161,7 @@ JSONObject AnalyzeSession::to_json() const
                     {"view", m_view.to_json()},
                     {"step", m_step}};
     if (m_estimate && m_estimate->method != "file") {
-        json.insert("estimate", JSONObject{{"method", m_estimate->method}, {"snr", m_estimate->snr}, {"condition", m_view.condition}});
+        json.insert("estimate", JSONObject{{"method", m_estimate->method}, {"snr", m_estimate->snr}, {"condition", m_view.condition}, {"pick_ori", m_estimate->normal ? "normal" : "none"}});
     }
     if (m_pick) {
         json.insert("pick", JSONObject{{"hemisphere", m_pick->hemisphere}, {"vertex", m_pick->vertex}});
@@ -887,7 +1194,9 @@ std::vector<std::string> AnalyzeSession::from_json(const JSONObject& json)
     AnalyzeViewState view;
     view.merge(json["view"].to_object(JSONObject()));
     if (const JSONObject estimate = json["estimate"].to_object(JSONObject()); !estimate.empty()) {
-        if (auto made = apply_inverse(std::string(estimate["method"].to_string("dSPM")), estimate["snr"].to_double(3.0), static_cast<int>(estimate["condition"].to_integer(0))); !made) {
+        if (auto made = apply_inverse(std::string(estimate["method"].to_string("dSPM")), estimate["snr"].to_double(3.0), static_cast<int>(estimate["condition"].to_integer(0)), true,
+                                      estimate["pick_ori"].to_std_string() == "normal");
+            !made) {
             problems.push_back(made.error().what());
         }
     }
@@ -927,7 +1236,13 @@ JSONObject AnalyzeSession::status() const
                     {"head_to_mri", head_to_mri_source()}};
     if (m_estimate) {
         const std::array<double, 3> limits = effective_thresholds();
-        json.insert("estimate", JSONObject{{"method", m_estimate->method}, {"condition", m_estimate->condition}, {"snr", m_estimate->snr}, {"sources", static_cast<std::int64_t>(m_estimate->stc.data.rows())}, {"samples", static_cast<std::int64_t>(m_estimate->stc.data.cols())}, {"thresholds", JSONArray{limits[0], limits[1], limits[2]}}});
+        json.insert("estimate", JSONObject{{"method", m_estimate->method}, {"condition", m_estimate->condition}, {"snr", m_estimate->snr}, {"pick_ori", m_estimate->normal ? "normal" : "none"}, {"subject", m_estimate->subject}, {"sources", static_cast<std::int64_t>(m_estimate->stc.data.rows())}, {"samples", static_cast<std::int64_t>(m_estimate->stc.data.cols())}, {"thresholds", JSONArray{limits[0], limits[1], limits[2]}}});
+    }
+    if (m_labels) {
+        json.insert("labels", m_labels->to_json());
+    }
+    if (m_morphOther) {
+        json.insert("morph", JSONObject{{"shown", m_morphShown}, {"other_subject", m_morphOther->first.name}});
     }
     if (const std::optional<AnalyzePeak> top = peak()) {
         json.insert("peak", top->to_json());

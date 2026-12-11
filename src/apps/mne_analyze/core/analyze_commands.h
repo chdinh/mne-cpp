@@ -84,7 +84,12 @@ viz::ApplicationDescription analyze_application_description();
  * | analyze.coreg.digitization, .fiducials, .fiducial | Loads the digitized points of a measurement; sets the MRI fiducials (file, estimated, picked) (undoable) |
  * | analyze.coreg.fit_fiducials, .fit_icp, .omit, .nudge, .trans, .reset | Fits the head to MRI transform as mne coreg does (the ICP as a job), adjusts it (undoable) |
  * | analyze.coreg.save, .fiducials.save, .status | Writes the -trans.fif and the MRI fiducials; the transform with the distances of the points to the scalp |
- * | analyze.results.apply_inverse, analyze.results.peak | Makes a source estimate; where it is largest |
+ * | analyze.forward.compute, .status | Computes the forward solution of a measurement on the source space and BEM (a job); what the step would use |
+ * | analyze.covariance.compute | Computes the noise covariance of pre-stimulus epochs or empty-room data, regularised (a job) |
+ * | analyze.inverse.make | Makes the inverse operator of a forward solution and a noise covariance (a job) |
+ * | analyze.results.apply_inverse, analyze.results.peak | Makes a source estimate (MNE, dSPM, sLORETA, eLORETA; norm or normal); where it is largest |
+ * | analyze.labels.list, analyze.labels.time_courses | The labels of a parcellation; the estimate's time course in labels (undoable) |
+ * | analyze.morph.compute, analyze.morph.show | Morphs the estimate to fsaverage or another subject (a job) and shows it there; goes back (undoable) |
  * | analyze.pick | Picks a vertex: label, position in the MRI, value |
  * | analyze.view.* | Surface, hemisphere, preset, time, thresholds, colour map, layers, condition, crosshair (undoable) |
  * | analyze.status, analyze.view.state | The session's state |
@@ -130,6 +135,8 @@ private:
     void show_anatomy(const std::filesystem::path& file, const std::string& layer, JSONObject& result);
     void register_anatomy_commands();
     void register_coreg_commands();
+    void register_inverse_commands();
+    void register_results_commands();
     void register_file_commands();
     void register_workflow_commands();
     void register_view_commands();

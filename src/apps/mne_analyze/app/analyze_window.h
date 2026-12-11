@@ -103,6 +103,23 @@ public:
         return m_sidePanel == "alignment" ? m_alignmentForm.get() : nullptr;
     }
 
+    /**
+     * @return The form of the side panel of a step of A4 (Forward, Covariance, Inverse, Labels, Morph, Movie);
+     *         nullptr while none is shown.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] viz::SettingsForm* cookbook_form()
+    {
+        return m_sidePanel.starts_with("cookbook.") ? m_stepForm.get() : nullptr;
+    }
+
+    /** @return The label time courses tile. @since 3.0.0 */
+    [[nodiscard]] const AnalyzeLabelFigure& labels() const
+    {
+        return *m_labelFigure;
+    }
+
     /** @return The MRI fiducial a click on the scalp or in the MRI sets: "lpa", "nasion", "rpa", or empty for none. */
     [[nodiscard]] const std::string& picking_fiducial() const
     {
@@ -146,6 +163,9 @@ private:
     void update_anatomy_form();
     void build_alignment_form();
     void update_alignment_form();
+    void build_cookbook_form(const std::string& step);
+    void update_cookbook_form();
+    void register_movie_command();
     void add_command_controls(viz::SettingsForm& form, const std::string& id, const std::string& group, const std::string& result, bool enabled);
     void run_form_command(const viz::SettingsForm& form, const std::string& key);
     void show_job(viz::SettingsForm& form, const std::string& key, const std::string& cancel);
@@ -166,6 +186,8 @@ private:
     std::unique_ptr<viz::FigureView> m_mriView;
     std::unique_ptr<AnalyzeEvokedFigure> m_evokedFigure;
     std::unique_ptr<viz::FigureView> m_evokedView;
+    std::unique_ptr<AnalyzeLabelFigure> m_labelFigure;
+    std::unique_ptr<viz::FigureView> m_labelView;
     std::shared_ptr<AnalyzeStructurePanel> m_structure;
     std::unique_ptr<viz::PanelView> m_structureView;
     std::unique_ptr<viz::TraceBuffer> m_rawBuffer;
@@ -180,6 +202,10 @@ private:
     std::unique_ptr<viz::FormView> m_anatomyFormView;
     std::unique_ptr<viz::SettingsForm> m_alignmentForm;
     std::unique_ptr<viz::FormView> m_alignmentFormView;
+    std::unique_ptr<viz::SettingsForm> m_stepForm;
+    std::unique_ptr<viz::FormView> m_stepFormView;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); /**< Tells the frames of a movie job whether the window is still there. */
+    std::optional<JSONObject> m_lastMovie;
     std::string m_pickFiducial;
     std::optional<viz::JobStatus> m_job;
     int m_jobListener = 0;

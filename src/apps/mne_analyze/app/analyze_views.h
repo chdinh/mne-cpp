@@ -191,6 +191,39 @@ private:
 
 //=============================================================================================================
 /**
+ * @brief The label time courses of the Labels step: one line per label and mode over time, the time shown and the
+ * stimulus marked, a legend of the labels and modes.
+ *
+ * @since 3.0.0
+ */
+class AnalyzeLabelFigure : public viz::SceneFigure
+{
+public:
+    /** @param[in] session  The session; it outlives the figure. */
+    explicit AnalyzeLabelFigure(AnalyzeSession& session);
+
+    /** @param[in] theme    The window's theme. */
+    void set_theme(const viz::Theme& theme);
+
+    /** Reads the session's label time courses and time again. */
+    void refresh();
+
+    /** @return The lines drawn: label and mode of each. */
+    [[nodiscard]] std::vector<std::string> lines() const;
+
+    viz::Rect bounds() const override;
+    void draw(viz::Canvas& canvas, const viz::TextMetrics& metrics, const viz::Font& font) const override;
+    void resize(double width, double height) override;
+
+private:
+    AnalyzeSession& m_session;
+    viz::Theme m_theme;
+    double m_width = 600.0;
+    double m_height = 400.0;
+};
+
+//=============================================================================================================
+/**
  * @brief The steps of the cookbook as a side panel: all seven as a timeline with what each does, its MNE-Python
  * functions and whether it works or which package brings it; or one step of a later package, which says what it will
  * do and what to do until then. A click on a step of the timeline goes there.

@@ -188,7 +188,8 @@ void AnalyzeMriFigure::cut_overlays()
     for (auto& plane : m_points) {
         plane.clear();
     }
-    if (!m_planes || !m_planes->valid()) {
+    // On a morph's MRI nothing of the subject it came from is cut (D45)
+    if (!m_planes || !m_planes->valid() || m_session.morph_shown()) {
         return;
     }
     const AnalyzeViewState& view = m_session.view();
@@ -792,6 +793,164 @@ void AnalyzeEvokedFigure::draw(Canvas& canvas, const TextMetrics& metrics, const
         const std::string label = std::format("{:.0f} ms", m_time * 1000.0);
         const double width = metrics.advance(m_theme.mono_font(m_theme.caption_font_size), label) + 10.0;
         const Rect chip{std::min(*x + 4.0, area.right() - width), area.top() + 2.0, width, 16.0};
+        canvas.set_pen(Pen{m_theme.accent, 0.0, LineStyle::None});
+        canvas.set_brush(Brush::solid(m_theme.accent));
+        canvas.draw_rounded_rect(chip, 3.0, 3.0);
+        canvas.set_pen(m_theme.accent_text);
+        canvas.draw_text(chip, Align::Center, label);
+    }
+}
+
+//=============================================================================================================
+
+AnalyzeLabelFigure::AnalyzeLabelFigure(AnalyzeSession& session)
+: m_session(session)
+, m_theme(Theme::light(ThemeAccent::Magenta))
+{
+}
+
+//=============================================================================================================
+
+void AnalyzeLabelFigure::set_theme(const Theme& theme)
+{
+    m_theme = theme;
+    changed();
+}
+
+//=============================================================================================================
+
+void AnalyzeLabelFigure::refresh()
+{
+    changed();
+}
+
+//=============================================================================================================
+
+std::vector<std::string> AnalyzeLabelFigure::lines() const
+{
+    std::vector<std::string> out;
+    if (const AnalyzeLabelCourses* courses = m_session.label_courses()) {
+        for (const std::string& label : courses->labels) {
+            for (const std::string& mode : courses->modes) {
+                out.push_back(std::format("{} {}", label, mode));
+            }
+        }
+    }
+    return out;
+}
+
+//=============================================================================================================
+
+Rect AnalyzeLabelFigure::bounds() const
+{
+    return {0.0, 0.0, m_width, m_height};
+}
+
+//=============================================================================================================
+
+void AnalyzeLabelFigure::resize(double width, double height)
+{
+    if (width != m_width || height != m_height) {
+        m_width = width;
+        m_height = height;
+        changed(Change::Bounds);
+    }
+}
+
+//=============================================================================================================
+
+void AnalyzeLabelFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Font& /*font*/) const
+{
+    canvas.set_antialiasing(true);
+    canvas.fill_rect(Rect{0.0, 0.0, m_width, m_height}, Brush::solid(m_theme.surface));
+    const AnalyzeLabelCourses* courses = m_session.label_courses();
+    if (courses == nullptr || courses->courses.size() == 0 || courses->times.size() < 2) {
+        canvas.set_font(m_theme.font(m_theme.title_font_size, true));
+        canvas.set_pen(m_theme.muted_text);
+        canvas.draw_text(Rect{0.0, m_height / 2.0 - 30.0, m_width, 24.0}, Align::Center, "No label time courses");
+        canvas.set_font(m_theme.font(m_theme.font_size));
+        canvas.set_pen(m_theme.subtle_text);
+        canvas.draw_text(Rect{0.0, m_height / 2.0, m_width, 20.0}, Align::Center, "Labels \xE2\x80\xBA Label Time Courses reduces the estimate to labels");
+        return;
+    }
+    // The plot area with room for the axes, the title and the legend
+    const double left = 64.0;
+    const double right = m_width - 16.0;
+    const double top = 40.0;
+    // The legend in two columns where there is room for them, else in one
+    const std::size_t columns = m_width >= 640.0 ? 2 : 1;
+    const double legendRows = static_cast<double>((courses->labels.size() * courses->modes.size() + columns - 1) / columns);
+    const double bottom = m_height - 44.0 - 18.0 * legendRows;
+    if (right - left < 40.0 || bottom - top < 40.0) {
+        return;
+    }
+    const double tmin = courses->times(0);
+    const double tmax = courses->times(courses->times.size() - 1);
+    const double low = std::min(0.0, courses->courses.minCoeff());
+    const double high = std::max(0.0, courses->courses.maxCoeff());
+    const double span = high > low ? high - low : 1.0;
+    const auto x_of = [&](double t) {
+        return left + (t - tmin) / (tmax - tmin) * (right - left);
+    };
+    const auto y_of = [&](double v) {
+        return bottom - (v - (low - 0.05 * span)) / (1.1 * span) * (bottom - top);
+    };
+
+    canvas.set_font(m_theme.font(m_theme.font_size, true));
+    canvas.set_pen(m_theme.text);
+    canvas.draw_text(Rect{left, 8.0, right - left, 22.0}, Align::Left | Align::VCenter,
+                     std::format("{} {} \xC2\xB7 {} \xC2\xB7 {}", courses->method, courses->condition, courses->normal ? "normal" : "norm", m_session.subject().name));
+    // Axes: zero line, stimulus, ticks
+    canvas.set_font(m_theme.mono_font(m_theme.caption_font_size));
+    canvas.set_pen(Pen{m_theme.separator, 1.0});
+    canvas.draw_rect(Rect{left, top, right - left, bottom - top});
+    canvas.set_pen(Pen{m_theme.border_strong, 1.0});
+    canvas.draw_line(Point{left, y_of(0.0)}, Point{right, y_of(0.0)});
+    if (tmin < 0.0 && tmax > 0.0) {
+        canvas.set_pen(Pen{m_theme.border_strong, 1.0, LineStyle::Dash});
+        canvas.draw_line(Point{x_of(0.0), top}, Point{x_of(0.0), bottom});
+    }
+    canvas.set_pen(m_theme.muted_text);
+    for (double t = std::ceil(tmin * 10.0) / 10.0; t <= tmax + 1e-9; t += 0.1) {
+        canvas.draw_text(Rect{x_of(t) - 30.0, bottom + 4.0, 60.0, 14.0}, Align::Center, std::format("{:.0f}", t * 1000.0));
+    }
+    canvas.draw_text(Rect{left, bottom + 18.0, right - left, 14.0}, Align::Center, "time (ms)");
+    for (const double v : {low, 0.0, high}) {
+        canvas.draw_text(Rect{0.0, y_of(v) - 7.0, left - 6.0, 14.0}, Align::Right | Align::VCenter, std::format("{:.3g}", v));
+    }
+    // One colour per label, one dash per mode
+    const std::array<Color, 6> colors = {m_theme.accent, Color{31, 119, 180}, Color{44, 160, 44}, Color{230, 130, 20}, Color{120, 80, 180}, Color{20, 150, 170}};
+    const std::array<LineStyle, 4> styles = {LineStyle::Solid, LineStyle::Dash, LineStyle::Dot, LineStyle::DashDot};
+    std::size_t entry = 0;
+    for (std::size_t l = 0; l < courses->labels.size(); ++l) {
+        for (std::size_t m = 0; m < courses->modes.size(); ++m, ++entry) {
+            const Eigen::RowVectorXd values = courses->course(l, m);
+            std::vector<Point> points;
+            points.reserve(static_cast<std::size_t>(values.size()));
+            for (Eigen::Index k = 0; k < values.size() && k < courses->times.size(); ++k) {
+                points.push_back(Point{x_of(courses->times(k)), y_of(values(k))});
+            }
+            const Pen pen{colors[l % colors.size()], 1.6, styles[m % styles.size()]};
+            canvas.set_pen(pen);
+            canvas.draw_polyline(points);
+            const double column = (right - left) / static_cast<double>(columns);
+            const double lx = left + static_cast<double>(entry % columns) * column;
+            const double ly = bottom + 38.0 + 18.0 * static_cast<double>(entry / columns);
+            canvas.draw_line(Point{lx, ly + 7.0}, Point{lx + 26.0, ly + 7.0});
+            canvas.set_pen(m_theme.text);
+            const std::string text = std::format("{} \xC2\xB7 {} ({} sources)", courses->labels[l], courses->modes[m], l < courses->sources.size() ? courses->sources[l] : 0);
+            canvas.draw_text(Rect{lx + 32.0, ly, column - 36.0, 14.0}, Align::Left | Align::VCenter, text);
+        }
+    }
+    // The time shown
+    const double time = m_session.view().time;
+    if (time >= tmin && time <= tmax) {
+        const double x = x_of(time);
+        canvas.set_pen(Pen{m_theme.accent, 1.5});
+        canvas.draw_line(Point{x, top}, Point{x, bottom});
+        const std::string label = std::format("{:.0f} ms", time * 1000.0);
+        const double width = metrics.advance(m_theme.mono_font(m_theme.caption_font_size), label) + 10.0;
+        const Rect chip{std::min(x + 4.0, right - width), top + 2.0, width, 16.0};
         canvas.set_pen(Pen{m_theme.accent, 0.0, LineStyle::None});
         canvas.set_brush(Brush::solid(m_theme.accent));
         canvas.draw_rounded_rect(chip, 3.0, 3.0);

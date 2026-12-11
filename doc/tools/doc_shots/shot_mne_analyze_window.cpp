@@ -80,15 +80,18 @@ std::filesystem::path sample_data()
     return std::filesystem::path(MNE_DOC_SHOTS_REPO_ROOT) / "resources" / "data" / "MNE-sample-data";
 }
 
-/** @return @p object as the JSON of mne_base; a "file" in "{tmp}/" goes to @p temporary, another relative one is
- *  resolved against the repository. */
+/** @return @p object as the JSON of mne_base; a file or folder parameter in "{tmp}/" goes to @p temporary, another
+ *  relative one is resolved against the repository. */
 mne::JSONObject json_of(QJsonObject object, const QString& temporary)
 {
-    QString file = object.value(QStringLiteral("file")).toString();
-    if (file.startsWith(QLatin1String("{tmp}/"))) {
-        object.insert(QStringLiteral("file"), QDir(temporary).filePath(file.mid(6)));
-    } else if (!file.isEmpty() && QDir::isRelativePath(file)) {
-        object.insert(QStringLiteral("file"), QDir(QStringLiteral(MNE_DOC_SHOTS_REPO_ROOT)).filePath(file));
+    for (const char* key : {"file", "folder", "measurement", "source_space", "bem_solution", "forward", "covariance"}) {
+        const QString name = QString::fromLatin1(key);
+        const QString path = object.value(name).toString();
+        if (path.startsWith(QLatin1String("{tmp}/"))) {
+            object.insert(name, QDir(temporary).filePath(path.mid(6)));
+        } else if (!path.isEmpty() && QDir::isRelativePath(path)) {
+            object.insert(name, QDir(QStringLiteral(MNE_DOC_SHOTS_REPO_ROOT)).filePath(path));
+        }
     }
     return mne::JSONDocument::from_json(QJsonDocument(object).toJson(QJsonDocument::Compact).toStdString()).object();
 }

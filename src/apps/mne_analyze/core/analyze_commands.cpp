@@ -168,6 +168,8 @@ AnalyzeCommands::AnalyzeCommands(viz::Application& application, AnalyzeSession& 
     register_workflow_commands();
     register_anatomy_commands();
     register_coreg_commands();
+    register_inverse_commands();
+    register_results_commands();
     register_view_commands();
     m_application.set_session_handlers([this](viz::ApplicationSession& document) { document.set_section("analyze", m_session.to_json()); },
                                        [this](viz::ApplicationSession& document) {
@@ -415,8 +417,7 @@ void AnalyzeCommands::register_workflow_commands()
         .id = "analyze.step",
         .label = "Go to step",
         .group = "Workflow",
-        .description = "Goes to a step of the cookbook: Data, Anatomy, Alignment, Forward, Covariance, Inverse or Results. Data, Anatomy and Results work in this "
-                       "version; the others say what they will do.",
+        .description = "Goes to a step of the cookbook: Data, Anatomy, Alignment, Forward, Covariance, Inverse or Results.",
         .kind = CommandKind::Command,
         .params = object_schema(JSONObject{{"step", enum_schema(step_ids(), "The step.")}}, {"step"}),
         .result = result_schema("{\"step\", \"available\", \"package\", \"summary\", \"python\"}"),
@@ -438,18 +439,21 @@ void AnalyzeCommands::register_workflow_commands()
         .group = "Results",
         .menu_path = "Results/Compute Source Estimate\xE2\x80\xA6",
         .description = "Applies the inverse operator opened last to a condition of the evoked responses opened last, as mne.minimum_norm.apply_inverse "
-                       "(pick_ori=None, lambda2 = 1/SNR^2, the pre-stimulus mean subtracted), and shows the estimate on the cortex at its peak.",
+                       "(pick_ori None for the norm of the orientations or \"normal\" for the component normal to the cortex, lambda2 = 1/SNR^2, the "
+                       "pre-stimulus mean subtracted), and shows the estimate on the cortex at its peak.",
         .kind = CommandKind::Command,
         .params = object_schema(JSONObject{{"method", enum_schema({"dSPM", "sLORETA", "MNE", "eLORETA"}, "The method.", "dSPM")},
                                            {"snr", JSONObject{{"type", "number"}, {"minimum", 0.1}, {"maximum", 100.0}, {"default", 3.0}, {"description", "The SNR; lambda2 = 1 / SNR^2."}}},
                                            {"condition", JSONObject{{"type", "integer"}, {"minimum", 0}, {"default", 0}, {"description", "The condition of the evoked responses."}}},
-                                           {"baseline", JSONObject{{"type", "boolean"}, {"default", true}, {"description", "Subtract the mean before the stimulus."}}}}),
-        .result = result_schema("{\"method\", \"condition\", \"sources\", \"samples\", \"peak\"}"),
+                                           {"baseline", JSONObject{{"type", "boolean"}, {"default", true}, {"description", "Subtract the mean before the stimulus."}}},
+                                           {"pick_ori", enum_schema({"none", "normal"}, "none: the norm of the source orientations; normal: the component normal to the cortex (signed).", "none")}}),
+        .result = result_schema("{\"method\", \"condition\", \"pick_ori\", \"sources\", \"samples\", \"peak\"}"),
         .effects = EffectConfigure,
-        .examples = {JSONObject{}, JSONObject{{"method", "sLORETA"}, {"snr", 3.0}, {"condition", 1}}},
+        .examples = {JSONObject{}, JSONObject{{"method", "sLORETA"}, {"snr", 3.0}, {"condition", 1}}, JSONObject{{"method", "dSPM"}, {"pick_ori", "normal"}}},
         .handler = [this](const JSONObject& params) -> CommandOutcome {
-            Expected<const AnalyzeEstimate*> estimate = m_session.apply_inverse(std::string(params["method"].to_string("dSPM")), params["snr"].to_double(3.0),
-                                                                                static_cast<int>(params["condition"].to_integer(0)), params["baseline"].to_bool(true));
+            Expected<const AnalyzeEstimate*> estimate =
+                m_session.apply_inverse(std::string(params["method"].to_string("dSPM")), params["snr"].to_double(3.0), static_cast<int>(params["condition"].to_integer(0)),
+                                        params["baseline"].to_bool(true), params["pick_ori"].to_std_string() == "normal");
             if (!estimate) {
                 return std::unexpected(error_of(estimate.error(), "open an -inv.fif and an -ave.fif first (analyze.file.open)"));
             }
@@ -457,6 +461,7 @@ void AnalyzeCommands::register_workflow_commands()
             const std::optional<AnalyzePeak> peak = m_session.peak();
             return JSONValue(JSONObject{{"method", (*estimate)->method},
                                         {"condition", (*estimate)->condition},
+                                        {"pick_ori", (*estimate)->normal ? "normal" : "none"},
                                         {"sources", static_cast<std::int64_t>((*estimate)->stc.data.rows())},
                                         {"samples", static_cast<std::int64_t>((*estimate)->stc.data.cols())},
                                         {"peak", peak ? JSONValue(peak->to_json()) : JSONValue(nullptr)}});

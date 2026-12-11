@@ -13,8 +13,11 @@ set(SOURCES
     analyze_coreg.cpp
     analyze_file_content.cpp
     analyze_file_kind.cpp
+    analyze_inverse.cpp
     analyze_mri_planes.cpp
     analyze_project.cpp
+    analyze_results.cpp
+    analyze_schema.cpp
     analyze_session.cpp
 )
 
@@ -24,8 +27,11 @@ set(HEADERS
     analyze_coreg.h
     analyze_file_content.h
     analyze_file_kind.h
+    analyze_inverse.h
     analyze_mri_planes.h
     analyze_project.h
+    analyze_results.h
+    analyze_schema.h
     analyze_session.h
 )
 
@@ -39,6 +45,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
     mne_engine
     mne_mna
     mne_inv
+    mne_dsp
     mne_fwd
     mne_fs
     mne_mri

@@ -137,6 +137,20 @@ struct AnalyzeSubject
 
 //=============================================================================================================
 /**
+ * Reads a FreeSurfer subject as MNE Analyze shows it: its pial, white and inflated surfaces and the aparc
+ * parcellation of both hemispheres.
+ *
+ * @param[in] subjects_dir  SUBJECTS_DIR.
+ * @param[in] subject       The subject.
+ *
+ * @return The subject, or why it does not open (NotFound without surfaces).
+ *
+ * @since 3.0.0
+ */
+Expected<AnalyzeSubject> load_analyze_subject(const std::filesystem::path& subjects_dir, const std::string& subject);
+
+//=============================================================================================================
+/**
  * @brief A source estimate shown on the cortex.
  *
  * @since 3.0.0
@@ -152,6 +166,37 @@ struct AnalyzeEstimate
     double snr = 3.0;                           /**< The SNR it was computed with (lambda2 = 1 / SNR^2). */
     std::string inverse_id;                     /**< The file id of the inverse operator. */
     std::string evoked_id;                      /**< The file id of the evoked responses. */
+    std::string subject;                        /**< The subject whose cortex it lies on; empty for one read from files. @since 3.0.0 */
+    bool normal = false;                        /**< Whether it is the component normal to the cortex (pick_ori="normal"), else the norm. @since 3.0.0 */
+};
+
+//=============================================================================================================
+/**
+ * @brief Label time courses of the Labels step: the estimate shown reduced to labels of a parcellation, as
+ * mne.extract_label_time_course(stc, labels, src, mode) for every mode.
+ *
+ * @since 3.0.0
+ */
+struct AnalyzeLabelCourses
+{
+    std::string parcellation = "aparc"; /**< The parcellation of the labels. */
+    std::vector<std::string> labels;    /**< The labels, e.g. "superiortemporal-lh". */
+    std::vector<std::string> modes;     /**< The modes: "mean", "mean_flip", "pca_flip" or "max". */
+    std::vector<int> sources;           /**< The sources of the estimate inside each label. */
+    Eigen::MatrixXd courses;            /**< One row per label and mode, row label * modes.size() + mode; one column per sample. */
+    Eigen::RowVectorXf times;           /**< The times of the samples, s. */
+    std::string method;                 /**< The method of the estimate, e.g. "dSPM". */
+    std::string condition;              /**< Its condition. */
+    bool normal = false;                /**< Whether the estimate is the normal component. */
+
+    /** @param[in] label  A row of labels. @param[in] mode  A row of modes. @return Its time course. */
+    [[nodiscard]] Eigen::RowVectorXd course(std::size_t label, std::size_t mode) const
+    {
+        return courses.row(static_cast<Eigen::Index>(label * modes.size() + mode));
+    }
+
+    /** @return {"parcellation", "labels", "modes", "method", "condition", "pick_ori", "courses": [{"label", "mode", "sources", "peak_time", "peak_value"}]}. */
+    [[nodiscard]] JSONObject to_json() const;
 };
 
 //=============================================================================================================
@@ -210,14 +255,15 @@ public:
     /** @brief What changed. */
     enum class Change
     {
-        Subject,       /**< The subject or its surfaces. */
-        Files,         /**< A file was opened or closed. */
-        Estimate,      /**< The source estimate. */
-        View,          /**< The view state. */
-        Step,          /**< The workflow step. */
-        Pick,          /**< The pick. */
-        Selection,     /**< The file shown in the file inspector. */
-        Coregistration /**< The coregistration of the Alignment step. */
+        Subject,        /**< The subject or its surfaces. */
+        Files,          /**< A file was opened or closed. */
+        Estimate,       /**< The source estimate. */
+        View,           /**< The view state. */
+        Step,           /**< The workflow step. */
+        Pick,           /**< The pick. */
+        Selection,      /**< The file shown in the file inspector. */
+        Coregistration, /**< The coregistration of the Alignment step. */
+        Labels          /**< The label time courses of the Labels step. @since 3.0.0 */
     };
 
     /** @brief A file of the session. */
@@ -307,10 +353,64 @@ public:
      * @param[in] snr           The SNR; lambda2 = 1 / snr^2.
      * @param[in] condition     Index of the condition.
      * @param[in] baseline      Whether the mean of the pre-stimulus interval is subtracted first.
+     * @param[in] normal        Whether the component normal to the cortex is kept (pick_ori="normal"), else the norm of
+     *                          the orientations (pick_ori=None).
      *
-     * @return The estimate, or why there is none (NotFound without an inverse or evoked responses).
+     * @return The estimate, or why there is none (NotFound without an inverse or evoked responses; InvalidArgument for
+     *         an inverse operator whose source space is not on the cortex of the open subject). A morph shown goes
+     *         back to the subject first.
      */
-    Expected<const AnalyzeEstimate*> apply_inverse(const std::string& method, double snr, int condition, bool baseline = true);
+    Expected<const AnalyzeEstimate*> apply_inverse(const std::string& method, double snr, int condition, bool baseline = true, bool normal = false);
+
+    //=========================================================================================================
+    /**
+     * Reduces the estimate shown to labels of a parcellation of the subject, as
+     * mne.extract_label_time_course(stc, labels, src, mode) for each mode; listeners hear Labels.
+     *
+     * @param[in] labels        Labels of the parcellation, e.g. "superiortemporal-lh"; empty for the label of the peak.
+     * @param[in] modes         "mean", "mean_flip", "pca_flip", "max" or "auto"; mean_flip and pca_flip need the
+     *                          source space of a computed estimate.
+     * @param[in] parcellation  The parcellation, e.g. "aparc": label/<hemi>.<parcellation>.annot of the subject.
+     *
+     * @return The time courses, or why there are none (NotFound without an estimate or the parcellation,
+     *         InvalidArgument for an unknown label or mode).
+     */
+    Expected<const AnalyzeLabelCourses*> extract_label_courses(const std::vector<std::string>& labels, const std::vector<std::string>& modes, const std::string& parcellation = "aparc");
+    /** @return The label time courses; nullptr for none. */
+    [[nodiscard]] const AnalyzeLabelCourses* label_courses() const
+    {
+        return m_labels ? &*m_labels : nullptr;
+    }
+    /** @param[in] courses  Label time courses to show, or none (undo); listeners hear Labels. */
+    void set_label_courses(std::optional<AnalyzeLabelCourses> courses);
+    /**
+     * @param[in] parcellation  A parcellation of the subject, e.g. "aparc".
+     *
+     * @return The names of its labels, as mne.read_labels_from_annot names and sorts them; NotFound without it.
+     */
+    [[nodiscard]] Expected<std::vector<std::string>> label_names(const std::string& parcellation = "aparc") const;
+
+    //=========================================================================================================
+    /**
+     * Shows an estimate morphed to another subject on that subject's cortex; the subject and estimate shown so far
+     * are kept to go back to (swap_morph()). Listeners hear Subject and Estimate.
+     *
+     * @param[in] subject   The subject morphed to, e.g. fsaverage, as load_analyze_subject() reads it.
+     * @param[in] estimate  The morphed estimate, on the vertices of @p subject.
+     */
+    void show_morph(AnalyzeSubject subject, AnalyzeEstimate estimate);
+    /** Swaps the subject and estimate shown with the ones kept by show_morph(). @return Whether there was a morph. */
+    bool swap_morph();
+    /** @return Whether the estimate shown is a morph of show_morph(). */
+    [[nodiscard]] bool morph_shown() const
+    {
+        return m_morphShown;
+    }
+    /** @return The subject of the side not shown, of show_morph(); empty without a morph. */
+    [[nodiscard]] std::string morph_other_subject() const
+    {
+        return m_morphOther ? m_morphOther->first.name : std::string();
+    }
 
     /** @return The estimate shown; nullptr for none. */
     [[nodiscard]] const AnalyzeEstimate* estimate() const
@@ -421,11 +521,15 @@ private:
     std::string add_file(std::shared_ptr<const AnalyzeFileContent> content, const std::string& project);
     Expected<void> load_estimate_files(const File& file);
     [[nodiscard]] std::string label_of(int hemisphere, int vertex) const;
+    [[nodiscard]] Expected<std::vector<Label>> parcellation_labels(const std::string& parcellation) const;
     [[nodiscard]] std::optional<Eigen::Vector3d> vertex_position(int hemisphere, int vertex, const std::string& surface) const;
 
     AnalyzeSubject m_subject;
     std::vector<File> m_files;
     std::optional<AnalyzeEstimate> m_estimate;
+    std::optional<AnalyzeLabelCourses> m_labels;
+    std::optional<std::pair<AnalyzeSubject, std::optional<AnalyzeEstimate>>> m_morphOther;
+    bool m_morphShown = false;
     std::optional<AnalyzePick> m_pick;
     AnalyzeViewState m_view;
     AnalyzeCoregistration m_coreg;

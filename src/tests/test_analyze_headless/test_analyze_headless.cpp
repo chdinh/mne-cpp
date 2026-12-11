@@ -22,6 +22,7 @@
 
 #include <mne/base/json.h>
 #include <mne/base/process.h>
+#include <mne/base/raster_image.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 #include <mne/engine/application_instance.h>
@@ -31,12 +32,15 @@
 #include <mne/core/constants.h>
 #include <mne/fwd/fwd.h>
 #include <mne/fwd/surface/head_to_mri_fit.h>
+#include <mne/inv/source_estimate.h>
+#include <mne/io/fiff/fiff_cov_io.h>
 #include <mne/io/fiff/fiff_trans_io.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -115,12 +119,16 @@ JSONValue call(ControlClient& client, const std::string& method, const JSONObjec
     return *outcome;
 }
 
-/** Compares a peak of analyze.* with the estimate @p want of the oracle, whose values were generated with MNE-Python (mne.minimum_norm.apply_inverse); @p name says which in the output. */
-void check_peak(const std::string& name, const JSONValue& got, const JSONValue& want)
+/**
+ * Compares a peak of analyze.* with the estimate @p want of the oracle, whose values were generated with MNE-Python
+ * (mne.minimum_norm.apply_inverse); @p name says which in the output. With @p auditory the peak must also lie where the
+ * N100 of the left auditory cortex lies.
+ */
+void check_peak(const std::string& name, const JSONValue& got, const JSONValue& want, bool auditory = true)
 {
     const JSONValue& peak = want["peak"];
     const JSONArray position = got["position_mm"].to_array(JSONArray());
-    std::printf("%s: MNE-CPP %s vertex %lld '%s' %.1f ms dSPM %.4f at (%.2f, %.2f, %.2f) mm; MNE-Python %s vertex %lld '%s' %.1f ms dSPM %.4f\n", name.c_str(),
+    std::printf("%s: MNE-CPP %s vertex %lld '%s' %.1f ms %.6g at (%.2f, %.2f, %.2f) mm; MNE-Python %s vertex %lld '%s' %.1f ms %.6g\n", name.c_str(),
                 got["hemisphere"].to_std_string().c_str(), static_cast<long long>(got["vertex"].to_integer()), got["label"].to_std_string().c_str(),
                 got["time"].to_double() * 1000.0, got["value"].to_double(), position.size() == 3 ? position.at(0).to_double() : 0.0,
                 position.size() == 3 ? position.at(1).to_double() : 0.0, position.size() == 3 ? position.at(2).to_double() : 0.0, peak["hemi"].to_integer() == 0 ? "lh" : "rh",
@@ -136,6 +144,9 @@ void check_peak(const std::string& name, const JSONValue& got, const JSONValue& 
         CHECK(near(position.at(k).to_double(), peak["position_mm"].to_array().at(k).to_double(), 0.01));
     }
     CHECK(got["frame"].to_std_string() == "MRI (surface RAS)");
+    if (!auditory) {
+        return;
+    }
     // Where it lands: the auditory cortex of the left hemisphere about 100 ms after the tone
     CHECK(got["hemisphere"].to_std_string() == "lh");
     CHECK(got["label"].to_std_string() == "superiortemporal" || got["label"].to_std_string() == "transversetemporal");
@@ -371,6 +382,254 @@ void check_coreg(ControlClient& client, const std::filesystem::path& sample, con
     std::printf("wrote %s and %s\n", utf8_from_path(shot).c_str(), utf8_from_path(brain).c_str());
 }
 
+
+/** @return The numbers of a JSON array. */
+std::vector<double> doubles_of(const JSONValue& value)
+{
+    std::vector<double> out;
+    for (const JSONValue& entry : value.to_array(JSONArray())) {
+        out.push_back(entry.to_double());
+    }
+    return out;
+}
+
+/** Compares a covariance file with one of the oracle, by channel name: the diagonal and the rows of a few channels. */
+void check_covariance(const char* name, const std::filesystem::path& file, const JSONValue& want)
+{
+    const Expected<Covariance> cov = read_cov(file);
+    CHECK(cov.has_value());
+    if (!cov) {
+        return;
+    }
+    const JSONArray channels = want["channels"].to_array();
+    const std::vector<double> diag = doubles_of(want["diag"]);
+    CHECK(cov->names.size() == channels.size() && cov->nfree == want["nfree"].to_integer());
+    double worst = 0.0;
+    for (std::size_t c = 0; c < channels.size() && c < cov->names.size(); ++c) {
+        CHECK(cov->names[c] == channels.at(c).to_std_string());
+        worst = std::max(worst, std::abs(cov->data(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(c)) - diag[c]) / std::abs(diag[c]));
+    }
+    double worstRow = 0.0;
+    for (const auto& [channel, row] : want["rows"].to_object(JSONObject())) {
+        const auto found = std::ranges::find(cov->names, channel);
+        const std::vector<double> values = doubles_of(row);
+        if (found == cov->names.end() || values.size() != cov->names.size()) {
+            CHECK(false);
+            continue;
+        }
+        const Eigen::Index r = std::distance(cov->names.begin(), found);
+        const Eigen::VectorXd reference = Eigen::Map<const Eigen::VectorXd>(values.data(), std::ssize(values));
+        worstRow = std::max(worstRow, (cov->data.row(r).transpose() - reference).cwiseAbs().maxCoeff() / reference.cwiseAbs().maxCoeff());
+    }
+    std::printf("%s: %zu channels, nfree %d (MNE-Python %lld); diagonal worst relative %.1e, rows %.1e\n", name, cov->names.size(), cov->nfree,
+                static_cast<long long>(want["nfree"].to_integer()), worst, worstRow);
+    CHECK(worst < 1e-6 && worstRow < 1e-6);
+}
+
+/** The Forward, Covariance, Inverse, Results, Labels and Morph steps over the control channel against MNE-Python (cookbook_oracle.json). */
+void check_cookbook(ControlClient& client, const std::filesystem::path& sample, const std::filesystem::path& dir, const std::filesystem::path& shots)
+{
+    const JSONDocument cookbook = read_json(COOKBOOK_ORACLE_FILE);
+    const JSONDocument forwardOracle = read_json(FORWARD_ORACLE_FILE);
+    const std::filesystem::path meg = sample / "MEG" / "sample";
+    const std::filesystem::path bem = sample / "subjects" / "sample" / "bem";
+
+    // The head to MRI transform of the tutorial
+    CHECK(!call(client, "analyze.coreg.trans", JSONObject{{"file", utf8_from_path(meg / "sample_audvis_raw-trans.fif")}}).is_null());
+
+    // Forward: as mne.make_forward_solution(raw.info, trans, src, bem, meg=True, eeg=True, mindist=5.0)
+    CHECK(call(client, "analyze.step", JSONObject{{"step", "forward"}})["available"].to_bool());
+    const std::filesystem::path fwdFile = dir / "sample_audvis-meg-eeg-oct-6-fwd.fif";
+    const JSONValue forward = run_job(client, "analyze.forward.compute",
+                                      JSONObject{{"source_space", utf8_from_path(bem / "sample-oct-6-src.fif")},
+                                                 {"bem_solution", utf8_from_path(bem / "sample-5120-5120-5120-bem-sol.fif")},
+                                                 {"measurement", utf8_from_path(meg / "sample_audvis_raw.fif")},
+                                                 {"file", utf8_from_path(fwdFile)}});
+    CHECK(forward["state"].to_std_string() == "done");
+    const JSONValue fwdResult = forward["result"];
+    CHECK(fwdResult["channels"]["meg"].to_integer() == forwardOracle["nmeg"].to_integer() && fwdResult["channels"]["eeg"].to_integer() == forwardOracle["neeg"].to_integer());
+    for (std::size_t h = 0; h < 2; ++h) {
+        CHECK(fwdResult["sources"].to_array(JSONArray()).at(h).to_integer() == forwardOracle["nsource"].to_array().at(h).to_integer());
+        CHECK(fwdResult["omitted"].to_array(JSONArray()).at(h).to_integer() == static_cast<std::int64_t>(forwardOracle["excluded"].to_array().at(h).to_array().size()));
+    }
+    const Expected<Forward> fwd = Forward::read(fwdFile);
+    CHECK(fwd.has_value());
+    if (fwd) {
+        double worst = 0.0;
+        const auto nmeg = static_cast<Eigen::Index>(forwardOracle["nmeg"].to_integer());
+        for (const JSONValue& column : forwardOracle["columns"].to_array()) {
+            const auto source = static_cast<Eigen::Index>(column["source"].to_integer());
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::vector<double> values = doubles_of(column["gain"].to_array().at(k));
+                const Eigen::VectorXd reference = Eigen::Map<const Eigen::VectorXd>(values.data(), std::ssize(values));
+                const Eigen::VectorXd got = fwd->sol.data.col(3 * source + static_cast<Eigen::Index>(k));
+                if (got.size() != reference.size()) {
+                    CHECK(false);
+                    continue;
+                }
+                worst = std::max(worst, (got.head(nmeg) - reference.head(nmeg)).cwiseAbs().maxCoeff() / reference.head(nmeg).cwiseAbs().maxCoeff());
+                worst = std::max(worst, (got.tail(got.size() - nmeg) - reference.tail(got.size() - nmeg)).cwiseAbs().maxCoeff() / reference.tail(got.size() - nmeg).cwiseAbs().maxCoeff());
+            }
+        }
+        std::printf("forward step: %lld x %lld gain, columns of %zu sources to %.1e of the largest entry of MNE-Python's\n", static_cast<long long>(fwd->sol.data.rows()),
+                    static_cast<long long>(fwd->sol.data.cols()), forwardOracle["columns"].to_array().size(), worst);
+        CHECK(worst < 2e-5);
+    }
+
+    // Covariance: the pre-stimulus part of the epochs of events 1 to 4, regularised; the empty-room recording
+    const std::filesystem::path covFile = dir / "sample_audvis-cov.fif";
+    const JSONValue covariance = run_job(client, "analyze.covariance.compute",
+                                         JSONObject{{"measurement", utf8_from_path(meg / "sample_audvis_raw.fif")}, {"events", JSONArray{1, 2, 3, 4}}, {"file", utf8_from_path(covFile)}});
+    CHECK(covariance["state"].to_std_string() == "done" && covariance["result"]["epochs"].to_integer() == cookbook["covariance"]["epochs"].to_integer());
+    check_covariance("covariance step (epochs, regularised)", covFile, cookbook["covariance_regularized"]);
+    const std::filesystem::path ermFile = dir / "ernoise-cov.fif";
+    const JSONValue emptyRoom = run_job(client, "analyze.covariance.compute",
+                                        JSONObject{{"measurement", utf8_from_path(meg / "ernoise_raw.fif")},
+                                                   {"source", "raw"},
+                                                   {"regularize", false},
+                                                   {"reject", JSONObject{{"grad", 4000e-13}, {"mag", 4e-12}}},
+                                                   {"file", utf8_from_path(ermFile)}});
+    CHECK(emptyRoom["state"].to_std_string() == "done");
+    check_covariance("covariance step (empty room)", ermFile, cookbook["covariance_empty_room"]);
+
+    // Inverse: fixed, then loose 0.2 with depth 0.8, for the channels of the evoked responses
+    const auto check_operator = [](const char* name, const JSONValue& got, const JSONValue& want) {
+        const std::vector<double> sing = doubles_of(got["singular_values"]);
+        const std::vector<double> wanted = doubles_of(want["sing"]);
+        double worst = 0.0;
+        for (std::size_t i = 0; i < sing.size() && i < wanted.size(); ++i) {
+            worst = std::max(worst, std::abs(sing[i] - wanted[i]) / wanted[i]);
+        }
+        std::printf("%s: %lld channels, %lld sources, largest singular values to %.1e of MNE-Python's\n", name, static_cast<long long>(got["channels"].to_integer()),
+                    static_cast<long long>(got["sources"].to_integer()), worst);
+        CHECK(got["channels"].to_integer() == want["nchan"].to_integer() && got["sources"].to_integer() == want["nsource"].to_integer());
+        CHECK(sing.size() == 5 && worst < 1e-5);
+    };
+    const JSONValue fixedOperator = run_job(client, "analyze.inverse.make",
+                                            JSONObject{{"forward", utf8_from_path(fwdFile)},
+                                                       {"covariance", utf8_from_path(covFile)},
+                                                       {"measurement", utf8_from_path(meg / "sample_audvis-ave.fif")},
+                                                       {"fixed", true}});
+    CHECK(fixedOperator["state"].to_std_string() == "done");
+    check_operator("inverse step (fixed)", fixedOperator["result"], cookbook["inverse_fixed"]);
+    const JSONValue fixedApplied = call(client, "analyze.results.apply_inverse", JSONObject{{"method", "dSPM"}, {"condition", 0}});
+    check_peak("dSPM, fixed operator", fixedApplied["peak"], cookbook["estimates"]["dSPM_fixed_0"]);
+    const JSONValue looseOperator = run_job(client, "analyze.inverse.make",
+                                            JSONObject{{"forward", utf8_from_path(fwdFile)},
+                                                       {"covariance", utf8_from_path(covFile)},
+                                                       {"measurement", utf8_from_path(meg / "sample_audvis-ave.fif")}});
+    CHECK(looseOperator["state"].to_std_string() == "done");
+    check_operator("inverse step (loose 0.2, depth 0.8)", looseOperator["result"], cookbook["inverse"]);
+
+    // Results: every method on both auditory conditions; the dSPM peaks where the N100 is
+    for (const int condition : {0, 1}) {
+        for (const char* method : {"MNE", "dSPM", "sLORETA", "eLORETA"}) {
+            const JSONValue applied = call(client, "analyze.results.apply_inverse", JSONObject{{"method", method}, {"condition", condition}});
+            CHECK(applied["sources"].to_integer() == cookbook["inverse"]["nsource"].to_integer());
+            check_peak(std::format("{} of condition {}", method, condition), applied["peak"], cookbook["estimates"][std::format("{}_{}", method, condition)],
+                       std::string(method) == "dSPM" && condition == 0);
+        }
+    }
+    const JSONValue dspm = call(client, "analyze.results.apply_inverse", JSONObject{{"method", "dSPM"}, {"condition", 0}});
+    check_peak("dSPM of the cookbook", dspm["peak"], cookbook["estimates"]["dSPM_0"]);
+    CHECK(!call(client, "analyze.view.surface", JSONObject{{"surface", "inflated"}}).is_null());
+    const std::filesystem::path peakShot = shots / "mne_analyze_headless_cookbook_dspm.png";
+    CHECK(call(client, "ui.screenshot", JSONObject{{"tile", "brain"}, {"width", 900}, {"height", 700}, {"file", utf8_from_path(peakShot)}})["width"].to_integer() == 900);
+
+    // Labels: the signed dSPM in four aparc labels, every mode, against mne.extract_label_time_course
+    CHECK(call(client, "analyze.results.apply_inverse", JSONObject{{"method", "dSPM"}, {"condition", 0}, {"pick_ori", "normal"}})["pick_ori"].to_std_string() == "normal");
+    const JSONValue names = call(client, "analyze.labels.list");
+    CHECK(names["labels"].to_array(JSONArray()).size() == 68);
+    const JSONArray wantedLabels = cookbook["labels"]["names"].to_array();
+    const JSONValue courses = call(client, "analyze.labels.time_courses", JSONObject{{"labels", wantedLabels}, {"modes", JSONArray{"mean", "mean_flip", "pca_flip", "max"}}});
+    const JSONArray got = courses["courses"].to_array(JSONArray());
+    CHECK(got.size() == 16);
+    for (const JSONValue& course : got) {
+        const std::vector<double> want = doubles_of(cookbook["labels"]["courses"][course["mode"].to_std_string()][course["label"].to_std_string()]);
+        // The peak from 0 s of MNE-Python's time course
+        const auto first = static_cast<std::size_t>(cookbook["labels"]["first_sample"].to_integer());
+        std::size_t at = first;
+        for (std::size_t k = first; k < want.size(); ++k) {
+            at = std::abs(want[k]) > std::abs(want[at]) ? k : at;
+        }
+        std::printf("label %-22s %-9s peak %.1f ms %.5f (MNE-Python sample %zu %.5f)\n", course["label"].to_std_string().c_str(), course["mode"].to_std_string().c_str(),
+                    1000.0 * course["peak_time"].to_double(), course["peak_value"].to_double(), at, want.empty() ? 0.0 : want[at]);
+        CHECK(static_cast<std::size_t>(course["peak_sample"].to_integer()) == at);
+        CHECK(!want.empty() && std::abs(course["peak_value"].to_double() - want[at]) < 1e-5 * std::max(1.0, std::abs(want[at])));
+    }
+    CHECK(!call(client, "edit.undo").is_null());
+    CHECK(!call(client, "analyze.status")["labels"].is_object());
+    CHECK(!call(client, "edit.redo").is_null());
+    CHECK(call(client, "analyze.status")["labels"]["courses"].to_array(JSONArray()).size() == 16);
+    const std::filesystem::path labelShot = shots / "mne_analyze_headless_labels.png";
+    CHECK(call(client, "ui.screenshot", JSONObject{{"tile", "labels"}, {"width", 900}, {"height", 520}, {"file", utf8_from_path(labelShot)}})["width"].to_integer() == 900);
+
+    // Morph: the dSPM to fsaverage, as mne.compute_source_morph(spacing=5, smooth=None).apply(stc)
+    CHECK(!call(client, "analyze.results.apply_inverse", JSONObject{{"method", "dSPM"}, {"condition", 0}}).is_null());
+    const std::filesystem::path morphBase = dir / "sample_audvis-dspm-left_auditory-fsaverage";
+    const JSONValue morphed = run_job(client, "analyze.morph.compute", JSONObject{{"file", utf8_from_path(morphBase)}});
+    CHECK(morphed["state"].to_std_string() == "done");
+    const JSONValue wantMorph = cookbook["morph"];
+    const JSONValue morphPeak = morphed["result"]["peak"];
+    const JSONValue wantPeak = wantMorph["peak"];
+    const JSONArray position = morphPeak["position_mm"].to_array(JSONArray());
+    std::printf("morph step: fsaverage %s vertex %lld '%s' %.1f ms dSPM %.4f at (%.2f, %.2f, %.2f) mm; MNE-Python %s vertex %lld '%s' %.1f ms %.4f\n",
+                morphPeak["hemisphere"].to_std_string().c_str(), static_cast<long long>(morphPeak["vertex"].to_integer()), morphPeak["label"].to_std_string().c_str(),
+                1000.0 * morphPeak["time"].to_double(), morphPeak["value"].to_double(), position.size() == 3 ? position.at(0).to_double() : 0.0,
+                position.size() == 3 ? position.at(1).to_double() : 0.0, position.size() == 3 ? position.at(2).to_double() : 0.0, wantPeak["hemi"].to_integer() == 0 ? "lh" : "rh",
+                static_cast<long long>(wantPeak["vertex"].to_integer()), wantPeak["label"].to_std_string().c_str(), 1000.0 * wantMorph["peak_time"].to_double(),
+                wantPeak["value"].to_double());
+    CHECK(morphPeak["sample"].to_integer() == wantMorph["peak_sample"].to_integer());
+    CHECK(morphPeak["hemisphere"].to_std_string() == (wantPeak["hemi"].to_integer() == 0 ? "lh" : "rh") && morphPeak["vertex"].to_integer() == wantPeak["vertex"].to_integer());
+    CHECK(morphPeak["label"].to_std_string() == wantPeak["label"].to_std_string());
+    CHECK(morphPeak["label"].to_std_string() == "superiortemporal" || morphPeak["label"].to_std_string() == "transversetemporal");
+    CHECK(near(morphPeak["value"].to_double(), wantPeak["value"].to_double(), 1e-4 * std::abs(wantPeak["value"].to_double())));
+    for (std::size_t k = 0; k < 3 && position.size() == 3; ++k) {
+        CHECK(near(position.at(k).to_double(), wantPeak["position_mm"].to_array().at(k).to_double(), 0.01));
+    }
+    const Expected<SourceEstimate> lh = SourceEstimate::read(path_from_utf8(utf8_from_path(morphBase) + "-lh.stc"));
+    const Expected<SourceEstimate> rh = SourceEstimate::read(path_from_utf8(utf8_from_path(morphBase) + "-rh.stc"));
+    CHECK(lh.has_value() && rh.has_value() && lh->data.rows() + rh->data.rows() == wantMorph["nsource"].to_integer());
+    if (lh && rh && lh->data.rows() + rh->data.rows() == wantMorph["nsource"].to_integer()) {
+        Eigen::MatrixXd both(lh->data.rows() + rh->data.rows(), lh->data.cols());
+        both << lh->data, rh->data;
+        const std::vector<double> values = doubles_of(wantMorph["values_at_peak"]);
+        double worst = 0.0;
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            worst = std::max(worst, std::abs(both(static_cast<Eigen::Index>(100 * i), static_cast<Eigen::Index>(wantMorph["peak_sample"].to_integer())) - values[i]));
+        }
+        std::printf("morph step: the written estimate, every 100th vertex at the peak to %.1e (largest %.4f)\n", worst, std::abs(wantPeak["value"].to_double()));
+        CHECK(worst < 1e-4 * std::abs(wantPeak["value"].to_double()));
+    }
+    CHECK(call(client, "analyze.status")["subject"]["name"].to_std_string() == "fsaverage");
+    const std::filesystem::path morphShot = shots / "mne_analyze_headless_morph.png";
+    CHECK(call(client, "ui.screenshot", JSONObject{{"tile", "brain"}, {"width", 900}, {"height", 700}, {"file", utf8_from_path(morphShot)}})["width"].to_integer() == 900);
+    // Back to the subject's own estimate, and undone
+    const JSONValue native = call(client, "analyze.morph.show", JSONObject{{"subject", "native"}});
+    CHECK(native["subject"].to_std_string() == "sample" && native["peak"]["vertex"].to_integer() == cookbook["estimates"]["dSPM_0"]["peak"]["vertex"].to_integer());
+    CHECK(!call(client, "edit.undo").is_null());
+    CHECK(call(client, "analyze.status")["subject"]["name"].to_std_string() == "fsaverage");
+    CHECK(!call(client, "analyze.morph.show", JSONObject{{"subject", "native"}}).is_null());
+    std::printf("wrote %s, %s and %s\n", utf8_from_path(peakShot).c_str(), utf8_from_path(labelShot).c_str(), utf8_from_path(morphShot).c_str());
+
+    // Movie: the dSPM from 50 to 150 ms in frames of 10 ms, as PNG frames and an animated PNG; the view keeps its time
+    const double shownTime = call(client, "analyze.view.state")["time"].to_double();
+    const std::filesystem::path movieFolder = shots / "mne_analyze_headless_movie";
+    const JSONValue movie = run_job(client, "analyze.movie.export",
+                                    JSONObject{{"tmin", 0.05}, {"tmax", 0.15}, {"step", 0.01}, {"width", 640}, {"height", 480}, {"folder", utf8_from_path(movieFolder)}, {"overwrite", true}});
+    CHECK(movie["state"].to_std_string() == "done" && movie["result"]["frames"].to_integer() == 11);
+    const JSONArray frames = movie["result"]["files"].to_array(JSONArray());
+    CHECK(frames.size() == 11);
+    for (const JSONValue& frame : frames) {
+        const Expected<RasterImage> image = RasterImage::load_png(path_from_utf8(frame.to_std_string()));
+        CHECK(image.has_value() && image->width() == 640 && image->height() == 480);
+    }
+    const Expected<RasterImage> animation = RasterImage::load_png(path_from_utf8(movie["result"]["animation"].to_std_string()));
+    CHECK(animation.has_value() && animation->width() == 640);
+    CHECK(near(call(client, "analyze.view.state")["time"].to_double(), shownTime, 1e-9));
+    CHECK(call(client, "ui.inspect")["state"]["movie"]["frames"].to_integer() == 11);
+    std::printf("movie step: %lld frames in %s\n", static_cast<long long>(movie["result"]["frames"].to_integer()), utf8_from_path(movieFolder).c_str());
+}
 } // namespace
 
 //=============================================================================================================
@@ -448,6 +707,7 @@ int main()
 
     check_anatomy(client, dir.path(), shots);
     check_coreg(client, sample, dir.path(), shots);
+    check_cookbook(client, sample, dir.path(), shots);
 
     // app.quit ends the process
     CHECK(!call(client, "app.quit").is_null());

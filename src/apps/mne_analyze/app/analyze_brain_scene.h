@@ -116,6 +116,7 @@ private:
     void rebuild();
     void load_estimate();
     void slice_mri();
+    void place_subject_data(const std::string& name);
     void place_coreg();
     void apply_view();
     std::vector<viz::BrainViewOverlay::LegendEntry> coreg_legend() const;
