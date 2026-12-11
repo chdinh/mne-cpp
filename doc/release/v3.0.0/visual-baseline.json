@@ -2,12 +2,11 @@
   "schema_version": 1,
   "generated_by": "scripts/quality/audit_visual_assets.py",
   "summary": {
-    "manifest_shots": 52,
-    "referenced_images": 52,
+    "manifest_shots": 50,
+    "referenced_images": 50,
     "referenced_without_producer": 0,
     "produced_without_consumer": 0,
     "implemented_kinds": [
-      "mne_align_app",
       "mne_analyze_window",
       "mne_anonymize_window",
       "mne_browse_window",
@@ -23,103 +22,67 @@
         "compares_to_golden": false
       }
     ],
-    "golden_references": 8
+    "golden_references": 0
   },
   "images": [
     {
-      "id": "mne-align/overview",
-      "kind": "mne_align_app",
+      "id": "mne-analyze/alignment-fit",
+      "kind": "mne_analyze_window",
       "size": [
-        1280,
-        800
+        900,
+        700
       ],
       "producer": "implemented",
       "consumers": [
-        "doc/website/docs/manual/mne-align.mdx"
+        "doc/website/docs/manual/analyze.mdx"
       ]
     },
     {
-      "id": "mne-align/step1-setup",
-      "kind": "mne_align_app",
+      "id": "mne-analyze/alignment-fit-mri",
+      "kind": "mne_analyze_window",
       "size": [
-        1280,
-        800
+        900,
+        360
       ],
       "producer": "implemented",
       "consumers": [
-        "doc/website/docs/manual/mne-align.mdx"
+        "doc/website/docs/manual/analyze.mdx"
       ]
     },
     {
-      "id": "mne-align/step2-fiducials",
-      "kind": "mne_align_app",
+      "id": "mne-analyze/alignment-shipped",
+      "kind": "mne_analyze_window",
       "size": [
-        1280,
-        800
+        900,
+        700
       ],
       "producer": "implemented",
       "consumers": [
-        "doc/website/docs/manual/mne-align.mdx"
+        "doc/website/docs/manual/analyze.mdx"
       ]
     },
     {
-      "id": "mne-align/step3-eeg-cap",
-      "kind": "mne_align_app",
+      "id": "mne-analyze/alignment-shipped-front",
+      "kind": "mne_analyze_window",
       "size": [
-        1280,
-        800
+        900,
+        700
       ],
       "producer": "implemented",
       "consumers": [
-        "doc/website/docs/manual/mne-align.mdx"
+        "doc/website/docs/manual/analyze.mdx"
       ]
     },
     {
-      "id": "mne-align/step4-head-shape",
-      "kind": "mne_align_app",
+      "id": "mne-analyze/alignment-shipped-mri",
+      "kind": "mne_analyze_window",
       "size": [
-        1280,
-        800
+        900,
+        360
       ],
       "producer": "implemented",
       "consumers": [
-        "doc/website/docs/manual/mne-align.mdx"
-      ]
-    },
-    {
-      "id": "mne-align/step5-verify",
-      "kind": "mne_align_app",
-      "size": [
-        1280,
-        800
-      ],
-      "producer": "implemented",
-      "consumers": [
-        "doc/website/docs/manual/mne-align.mdx"
-      ]
-    },
-    {
-      "id": "mne-align/step6-save",
-      "kind": "mne_align_app",
-      "size": [
-        1280,
-        800
-      ],
-      "producer": "implemented",
-      "consumers": [
-        "doc/website/docs/manual/mne-align.mdx"
-      ]
-    },
-    {
-      "id": "mne-align/step7-done",
-      "kind": "mne_align_app",
-      "size": [
-        1280,
-        800
-      ],
-      "producer": "implemented",
-      "consumers": [
-        "doc/website/docs/manual/mne-align.mdx"
+        "doc/website/docs/manual/analyze.mdx"
       ]
     },
     {
@@ -280,6 +243,18 @@
     },
     {
       "id": "mne-analyze/results-dark",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/step-alignment",
       "kind": "mne_analyze_window",
       "size": [
         1440,

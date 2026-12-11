@@ -3,37 +3,37 @@
   "generated_by": "scripts/quality/audit_api_evidence.py",
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
-    "exported_classes": 540,
-    "exported_free_functions": 373,
-    "registered_classes": 787,
+    "exported_classes": 546,
+    "exported_free_functions": 385,
+    "registered_classes": 805,
     "exported_not_registered": 5,
     "registered_function_modules": 13,
-    "registered_header_only": 239,
+    "registered_header_only": 251,
     "registered_stale": 0,
-    "registered_with_test": 695,
+    "registered_with_test": 713,
     "registered_test_unresolved": 0,
-    "registered_with_example": 596,
+    "registered_with_example": 614,
     "registered_example_not_built": 0,
-    "registered_with_python_equiv": 117,
+    "registered_with_python_equiv": 120,
     "registered_without_api_page": 0,
-    "with_snippet": 632,
-    "public_api_units": 792,
-    "example_eligible": 598,
+    "with_snippet": 651,
+    "public_api_units": 810,
+    "example_eligible": 616,
     "example_exempt": 194,
-    "eligible_backed_by_registry_example": 593,
-    "eligible_used_by_some_example": 3,
-    "examples_on_disk": 94,
-    "examples_built": 94
+    "eligible_backed_by_registry_example": 611,
+    "eligible_used_by_some_example": 13,
+    "examples_on_disk": 95,
+    "examples_built": 95
   },
   "by_library": {
     "acq": {
-      "public": 67,
-      "registered": 65,
-      "with_test": 65,
-      "eligible": 50,
-      "eligible_with_registry_example": 48,
-      "eligible_used_by_example": 3,
-      "with_snippet": 61
+      "public": 68,
+      "registered": 66,
+      "with_test": 66,
+      "eligible": 51,
+      "eligible_with_registry_example": 49,
+      "eligible_used_by_example": 4,
+      "with_snippet": 62
     },
     "base": {
       "public": 43,
@@ -99,13 +99,13 @@
       "with_snippet": 8
     },
     "fwd": {
-      "public": 31,
-      "registered": 31,
-      "with_test": 12,
-      "eligible": 22,
-      "eligible_with_registry_example": 22,
+      "public": 34,
+      "registered": 34,
+      "with_test": 15,
+      "eligible": 24,
+      "eligible_with_registry_example": 24,
       "eligible_used_by_example": 0,
-      "with_snippet": 23
+      "with_snippet": 26
     },
     "inv": {
       "public": 50,
@@ -135,13 +135,13 @@
       "with_snippet": 10
     },
     "ml": {
-      "public": 20,
-      "registered": 20,
-      "with_test": 20,
-      "eligible": 20,
-      "eligible_with_registry_example": 20,
-      "eligible_used_by_example": 0,
-      "with_snippet": 20
+      "public": 35,
+      "registered": 35,
+      "with_test": 35,
+      "eligible": 35,
+      "eligible_with_registry_example": 35,
+      "eligible_used_by_example": 9,
+      "with_snippet": 35
     },
     "mna": {
       "public": 20,
@@ -189,9 +189,9 @@
       "with_snippet": 8
     },
     "viz": {
-      "public": 284,
-      "registered": 284,
-      "with_test": 282,
+      "public": 283,
+      "registered": 283,
+      "with_test": 281,
       "eligible": 129,
       "eligible_with_registry_example": 129,
       "eligible_used_by_example": 0,
@@ -835,6 +835,11 @@
       "library": "base"
     },
     {
+      "name": "peak_memory_bytes",
+      "header": "base/process.h",
+      "library": "base"
+    },
+    {
       "name": "hardware_addresses",
       "header": "base/process.h",
       "library": "base"
@@ -1285,6 +1290,11 @@
       "library": "engine"
     },
     {
+      "name": "add_model_store",
+      "header": "engine/model_store_commands.h",
+      "library": "engine"
+    },
+    {
       "name": "to_string",
       "header": "engine/node.h",
       "library": "engine"
@@ -1397,6 +1407,41 @@
     {
       "name": "surface_vertex_normals",
       "header": "fwd/source_space/source_space_setup.h",
+      "library": "fwd"
+    },
+    {
+      "name": "find_head_surface",
+      "header": "fwd/surface/head_to_mri_fit.h",
+      "library": "fwd"
+    },
+    {
+      "name": "read_head_surface",
+      "header": "fwd/surface/head_to_mri_fit.h",
+      "library": "fwd"
+    },
+    {
+      "name": "read_scalp_vertices",
+      "header": "fwd/surface/head_to_mri_fit.h",
+      "library": "fwd"
+    },
+    {
+      "name": "find_mri_fiducials",
+      "header": "fwd/surface/head_to_mri_fit.h",
+      "library": "fwd"
+    },
+    {
+      "name": "read_mri_fiducials",
+      "header": "fwd/surface/head_to_mri_fit.h",
+      "library": "fwd"
+    },
+    {
+      "name": "write_mri_fiducials",
+      "header": "fwd/surface/head_to_mri_fit.h",
+      "library": "fwd"
+    },
+    {
+      "name": "estimate_mri_fiducials",
+      "header": "fwd/surface/head_to_mri_fit.h",
       "library": "fwd"
     },
     {
@@ -1567,6 +1612,16 @@
     {
       "name": "register_onnx_backend",
       "header": "ml/backends/onnx/onnx_backend.h",
+      "library": "ml"
+    },
+    {
+      "name": "model_variants",
+      "header": "ml/model_manifest.h",
+      "library": "ml"
+    },
+    {
+      "name": "file_sha256",
+      "header": "ml/model_store.h",
       "library": "ml"
     },
     {
@@ -1976,6 +2031,11 @@
     },
     {
       "name": "ray_from_pixel",
+      "header": "viz/views/ray_picking.h",
+      "library": "viz"
+    },
+    {
+      "name": "pixel_from_model",
       "header": "viz/views/ray_picking.h",
       "library": "viz"
     },
@@ -2464,6 +2524,29 @@
         "ex_acq_polhemus/main.cpp#polhemus_coregistration_usage"
       ],
       "api_page": "doc/website/docs/api/acq/polhemus-coregistration.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "PolhemusDigitizer",
+      "header": "acq/devices/polhemus/polhemus_digitizer.h",
+      "library": "acq",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_polhemus_coregistration",
+      "test_resolves": true,
+      "example": "ex_acq_polhemus",
+      "example_state": "built",
+      "including_examples": [
+        "ex_acq_polhemus"
+      ],
+      "snippets": [
+        "ex_acq_polhemus/main.cpp#polhemus_digitizer_usage"
+      ],
+      "api_page": "doc/website/docs/api/acq/polhemus-digitizer.mdx",
       "python_equiv": null,
       "example_eligible": true,
       "exempt_reason": null
@@ -9921,6 +10004,72 @@
       "exempt_reason": null
     },
     {
+      "name": "HeadPoint",
+      "header": "fwd/surface/head_to_mri_fit.h",
+      "library": "fwd",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_fwd_head_to_mri_fit",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [
+        "ex_coreg/main.cpp#head_to_mri_fit_usage",
+        "ex_coreg/main.cpp#head_to_mri_fit_usage"
+      ],
+      "api_page": "doc/website/docs/api/fwd/head-point.mdx",
+      "python_equiv": "mne.coreg.Coregistration.compute_dig_mri_distances",
+      "example_eligible": false,
+      "exempt_reason": "registry: The points of a HeadToMriFit with their distances; test_fwd_head_to_mri_fit compares them with MNE-Python and the Alignment step of mne_analyze shows them on the scalp."
+    },
+    {
+      "name": "HeadToMriFit",
+      "header": "fwd/surface/head_to_mri_fit.h",
+      "library": "fwd",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_fwd_head_to_mri_fit",
+      "test_resolves": true,
+      "example": "ex_coreg",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_coreg/main.cpp#head_to_mri_fit_usage",
+        "ex_coreg/main.cpp#head_to_mri_fit_usage"
+      ],
+      "api_page": "doc/website/docs/api/fwd/head-to-mri-fit.mdx",
+      "python_equiv": "mne.coreg.Coregistration",
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "HeadToMriWeights",
+      "header": "fwd/surface/head_to_mri_fit.h",
+      "library": "fwd",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_fwd_head_to_mri_fit",
+      "test_resolves": true,
+      "example": "ex_coreg",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_coreg/main.cpp#head_to_mri_fit_usage",
+        "ex_coreg/main.cpp#head_to_mri_fit_usage"
+      ],
+      "api_page": "doc/website/docs/api/fwd/head-to-mri-weights.mdx",
+      "python_equiv": "mne.coreg.Coregistration.fit_icp",
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
       "name": "MeshSurface",
       "header": "fwd/surface/mesh_surface.h",
       "library": "fwd",
@@ -12262,6 +12411,402 @@
       "exempt_reason": null
     },
     {
+      "name": "ManifestModel",
+      "header": "ml/model_manifest.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_model_store",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/manifest-model.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "ManifestVariant",
+      "header": "ml/model_manifest.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_model_store",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/manifest-variant.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "ModelLicence",
+      "header": "ml/model_manifest.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_model_store",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/model-licence.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "ModelManifest",
+      "header": "ml/model_manifest.h",
+      "library": "ml",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_model_store",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/model-manifest.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "ParityReference",
+      "header": "ml/model_manifest.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_model_store",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/parity-reference.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "TensorSchema",
+      "header": "ml/model_manifest.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_model_store",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/tensor-schema.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "HumanConsent",
+      "header": "ml/model_store.h",
+      "library": "ml",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_model_store",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [
+        "ex_ubm_encoder"
+      ],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/human-consent.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "InstallOptions",
+      "header": "ml/model_store.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_model_store",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [
+        "ex_ubm_encoder"
+      ],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/install-options.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "InstallProgress",
+      "header": "ml/model_store.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_model_store",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [
+        "ex_ubm_encoder"
+      ],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/install-progress.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "InstalledFile",
+      "header": "ml/model_store.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_model_store",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [
+        "ex_ubm_encoder"
+      ],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/installed-file.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "InstalledModel",
+      "header": "ml/model_store.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_model_store",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [
+        "ex_ubm_encoder"
+      ],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/installed-model.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "LicenceAcceptance",
+      "header": "ml/model_store.h",
+      "library": "ml",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_model_store",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [
+        "ex_ubm_encoder"
+      ],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/licence-acceptance.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "ModelStore",
+      "header": "ml/model_store.h",
+      "library": "ml",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_model_store",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [
+        "ex_ubm_encoder"
+      ],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/model-store.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "UnattendedScope",
+      "header": "ml/model_store.h",
+      "library": "ml",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_engine_model_store_commands",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [
+        "ex_ubm_encoder"
+      ],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage",
+        "ex_ubm_encoder/main.cpp#model_store_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/unattended-scope.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
       "name": "ModelTrainer",
       "header": "ml/model_trainer.h",
       "library": "ml",
@@ -12369,6 +12914,29 @@
       ],
       "api_page": "doc/website/docs/api/ml/robust-scaler.mdx",
       "python_equiv": "sklearn.preprocessing.RobustScaler",
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "UniversalBrainEncoder",
+      "header": "ml/universal_brain_encoder.h",
+      "library": "ml",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_ubm_encoder_python",
+      "test_resolves": true,
+      "example": "ex_ubm_encoder",
+      "example_state": "built",
+      "including_examples": [
+        "ex_ubm_encoder"
+      ],
+      "snippets": [
+        "ex_ubm_encoder/main.cpp#universal_brain_encoder_usage"
+      ],
+      "api_page": "doc/website/docs/api/ml/universal-brain-encoder.mdx",
+      "python_equiv": null,
       "example_eligible": true,
       "exempt_reason": null
     },
@@ -17404,25 +17972,6 @@
       "python_equiv": null,
       "example_eligible": false,
       "exempt_reason": "registry: Tool panel of the MNE Analyze and MNE Scan 3D views, shown by the backends' panel hosts; works like CompensatorPanel, whose example shows the pattern."
-    },
-    {
-      "name": "CoregistrationPanel",
-      "header": "viz/panels/coregistration_panel.h",
-      "library": "viz",
-      "kind": "exported-class",
-      "exported": true,
-      "registered": true,
-      "registry_status": "documented",
-      "test": "test_viz_settings_form",
-      "test_resolves": true,
-      "example": null,
-      "example_state": "none",
-      "including_examples": [],
-      "snippets": [],
-      "api_page": "doc/website/docs/api/viz/coregistration-panel.mdx",
-      "python_equiv": null,
-      "example_eligible": false,
-      "exempt_reason": "registry: Tool panel of an MNE Scan or MNE Analyze plugin, shown by the backends' panel hosts; works like CompensatorPanel, whose example shows the pattern."
     },
     {
       "name": "DipoleFitPanel",

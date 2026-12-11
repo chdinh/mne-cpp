@@ -26,9 +26,9 @@
     "lock_mismatch": []
   },
   "summary": {
-    "claims": 380,
+    "claims": 383,
     "by_evidence": {
-      "cross-validated-static": 193,
+      "cross-validated-static": 196,
       "cross-validated-live": 1,
       "tested": 184,
       "unverified": 2
@@ -36,13 +36,13 @@
     "by_claim": {
       "equivalent": 135,
       "exceeds": 0,
-      "implemented": 150,
+      "implemented": 153,
       "partial": 95
     },
     "equivalence_without_static_evidence": [],
     "by_source": {
       "classes": {
-        "cross-validated-static": 41,
+        "cross-validated-static": 44,
         "cross-validated-live": 0,
         "tested": 74,
         "unverified": 2
@@ -99,6 +99,7 @@
         "test_fwd_anatomy_setup",
         "test_fwd_bem_driver_python",
         "test_fwd_ctf_comp_python",
+        "test_fwd_head_to_mri_fit",
         "test_fwd_python",
         "test_fwd_source_space_ops_python",
         "test_fwd_source_space_python",
@@ -110,6 +111,7 @@
         "test_io_read_raw",
         "test_lcmv_python",
         "test_math_multitaper",
+        "test_ml_ubm_encoder_python",
         "test_mne_acq_tool_oracle",
         "test_mne_anonymize",
         "test_mne_flash_bem",
@@ -1270,6 +1272,36 @@
       "test": "test_fwd_anatomy_setup",
       "evidence": "cross-validated-static",
       "tolerance": "1e-12 to 0.02"
+    },
+    {
+      "source": "classes",
+      "mne_cpp": "HeadToMriFit",
+      "python": "mne.coreg.Coregistration",
+      "claimed": "implemented",
+      "equivalence": null,
+      "test": "test_fwd_head_to_mri_fit",
+      "evidence": "cross-validated-static",
+      "tolerance": "1e-12 to 0.05"
+    },
+    {
+      "source": "classes",
+      "mne_cpp": "HeadToMriWeights",
+      "python": "mne.coreg.Coregistration.fit_icp",
+      "claimed": "implemented",
+      "equivalence": null,
+      "test": "test_fwd_head_to_mri_fit",
+      "evidence": "cross-validated-static",
+      "tolerance": "1e-12 to 0.05"
+    },
+    {
+      "source": "classes",
+      "mne_cpp": "HeadPoint",
+      "python": "mne.coreg.Coregistration.compute_dig_mri_distances",
+      "claimed": "implemented",
+      "equivalence": null,
+      "test": "test_fwd_head_to_mri_fit",
+      "evidence": "cross-validated-static",
+      "tolerance": "1e-12 to 0.05"
     },
     {
       "source": "parity",

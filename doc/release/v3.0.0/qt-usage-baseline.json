@@ -63,7 +63,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 127,
+      "files": 129,
       "modules": []
     },
     "acq/fiff": {
@@ -119,7 +119,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 82,
+      "files": 84,
       "modules": []
     },
     "fs": {
@@ -135,7 +135,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 59,
+      "files": 61,
       "modules": []
     },
     "inv": {
@@ -167,7 +167,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 27,
+      "files": 33,
       "modules": []
     },
     "ml/backends/onnx": {
@@ -223,7 +223,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 296,
+      "files": 294,
       "modules": []
     },
     "viz/backends/qt": {
@@ -1149,48 +1149,24 @@
       }
     },
     "summary": {
-      "units": 6,
+      "units": 5,
       "with_qt": [
-        "mne_align",
         "mne_dipole_fit"
       ],
-      "tokens": 604,
+      "tokens": 1,
       "non_ui_tokens": 0,
-      "ui_replaceable_tokens": 24,
-      "ui_files": 9,
+      "ui_replaceable_tokens": 0,
+      "ui_files": 1,
       "non_ui_files": 0,
-      "files": 101
+      "files": 89
     },
     "units": {
-      "mne_align": {
-        "tokens": 603,
-        "by_category": {
-          "containers": 9,
-          "files": 15,
-          "global": 18,
-          "gui": 72,
-          "objects_signals": 65,
-          "other": 165,
-          "strings": 255,
-          "time": 4
-        },
-        "non_ui_tokens": 0,
-        "ui_replaceable_tokens": 24,
-        "files": 14,
-        "ui_files": 8,
-        "non_ui_files": 0,
-        "modules": [
-          "Core",
-          "Gui",
-          "Widgets"
-        ]
-      },
       "mne_analyze": {
         "tokens": 0,
         "by_category": {},
         "non_ui_tokens": 0,
         "ui_replaceable_tokens": 0,
-        "files": 21,
+        "files": 23,
         "ui_files": 0,
         "non_ui_files": 0,
         "modules": []
@@ -1245,14 +1221,14 @@
     "scan_root": "src/examples",
     "kept": {},
     "summary": {
-      "units": 94,
+      "units": 95,
       "with_qt": [],
       "tokens": 0,
       "non_ui_tokens": 0,
       "ui_replaceable_tokens": 0,
       "ui_files": 0,
       "non_ui_files": 0,
-      "files": 103
+      "files": 104
     },
     "units": {
       "ex_acq_devices": {
@@ -2126,6 +2102,16 @@
         "modules": []
       },
       "ex_tf_plot": {
+        "tokens": 0,
+        "by_category": {},
+        "non_ui_tokens": 0,
+        "ui_replaceable_tokens": 0,
+        "files": 1,
+        "ui_files": 0,
+        "non_ui_files": 0,
+        "modules": []
+      },
+      "ex_ubm_encoder": {
         "tokens": 0,
         "by_category": {},
         "non_ui_tokens": 0,
