@@ -200,6 +200,14 @@
         "src/tests/test_ml_inference_backends/data/linear.onnx": "d1c24919bc5781997bd8b72a21151af6d5205369f16249cdd9cac33a715e5272"
       }
     },
+    "test_ml_ubm_encoder_python": {
+      "generators": [
+        "src/tests/test_ml_ubm_encoder_python/data/make_ubm_encoder_oracle.py"
+      ],
+      "fixtures": {
+        "src/tests/test_ml_ubm_encoder_python/data/ubm_encoder_oracle.json": "790d8b9203c9f61e44a03eba7a4bcd38657e1cdf584230321e6377b75ecb5d90"
+      }
+    },
     "test_mne_acq_tool_oracle": {
       "generators": [
         "src/tests/test_mne_acq_tool_oracle/data/make_acq_fixtures.py"
