@@ -3232,6 +3232,26 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 | Qt usage `mne_browse` | 4,180 tokens | `qt_free` |
 | coverage floor `src/apps/mne_browse` | 64 % | 80 % (measured 90.9 % locally) |
 
+### SDK profiles, consumption matrix, vcpkg and conda (T5.3-T5.5; N11)
+
+- Every library installs as components of its own; the profiles `core`, `acquisition`, `neuro`, `signal` (contains
+  `neuro`, as `mne_dsp` links `mne_inv`, `mne_fwd` and `mne_connectivity`) and `full` are defined in
+  `scripts/packaging/sdk_profiles.json`, checked against the dependency graph by `check_sdk_profiles.py` and installed
+  by `install_sdk_profile.cmake`. `MNE-CPPConfig.cmake` finds a component only when it and everything it links are
+  installed and names a missing one; a static SDK passes `STATICBUILD` to its consumers. `qt_free_sdk.sh` installs,
+  checks and consumes every profile; `release-sdk.yml` builds one archive per profile and OS
+  (`mne-cpp-sdk-<profile>-<version>-<os>`), each consumed on a fresh runner. `MNECPPTargets.cmake` is replaced by
+  `mne_<library>Targets.cmake`.
+- The Debug/Release and shared/static matrix is recorded in the new SDK guide (`doc/website/docs/sdk.mdx`); Debug and
+  Release cannot share a prefix.
+- A vcpkg overlay port (`packaging/vcpkg/ports/mne-cpp`, features per profile) and a conda-forge recipe
+  (`packaging/conda/recipe`, rattler-build) build the Qt-free SDK without bundling Eigen (`MNE_CPP_INSTALL_EIGEN`);
+  `update_package_hashes.py` writes the hashes of a release tag into both. `sdk-packages.yml` runs the consumption
+  matrix, vcpkg and conda on three OSes on dispatch and on `v*` tags. Built and consumed on macOS; the submissions to
+  microsoft/vcpkg and conda-forge are open.
+- The topomap interpolator uses `std::numeric_limits` instead of `DBL_EPSILON`, which conda-forge's clang lacks with the
+  macOS 26 SDK.
+
 ### Universal Brain Model preprocessing in C++ (TASK 20, T20.5; N11)
 
 `UniversalBrainPreprocessor` (mne_dsp) turns EEG and MEG recordings into the inputs of the Universal Brain Model as
