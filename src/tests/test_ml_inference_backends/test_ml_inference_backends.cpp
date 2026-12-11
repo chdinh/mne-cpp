@@ -40,10 +40,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -531,6 +534,48 @@ void test_onnx_devices()
 
     // A failed load keeps the session that was loaded
     CHECK(!model.load_variant(ModelVariant{.file = file}, InferenceDevice::Vulkan) && model.isLoaded() && prediction_error(model) < 1e-6);
+
+    // The ports as the file declares them: the batch is left open (-1)
+    const std::vector<TensorPort> inputPorts = model.input_ports();
+    const std::vector<TensorPort> outputPorts = model.output_ports();
+    CHECK(inputPorts.size() == 1 && inputPorts[0].name == "x" && inputPorts[0].shape == (std::vector<std::int64_t>{-1, 3}) && inputPorts[0].element == TensorElement::Float32);
+    CHECK(outputPorts.size() == 1 && outputPorts[0].name == "y" && outputPorts[0].shape == (std::vector<std::int64_t>{-1, 2}) && outputPorts[0].element == TensorElement::Float32);
+    CHECK(model.metadata("mne_cpp.model").empty());
+
+    // Buffers that do not fit the model are refused with the reason, before a session is made
+    std::array<float, 6> x = kInput;
+    std::array<float, 4> y{};
+    std::array<double, 6> x64{};
+    const TensorBinding input{"x", {2, 3}, TensorElement::Float32, x.data()};
+    const TensorBinding output{"y", {2, 2}, TensorElement::Float32, y.data()};
+    auto refusal = [&model](std::span<const TensorBinding> in, std::span<const TensorBinding> out) {
+        auto bound = model.bind(in, out, InferencePlacement{});
+        return bound ? std::string() : std::string(bound.error().what());
+    };
+    const std::array<TensorBinding, 1> outputs{output};
+    CHECK(contains(refusal({}, outputs), "binds 0 inputs; the model has 1"));
+    CHECK(contains(refusal(std::array{input}, {}), "no output of"));
+    CHECK(contains(refusal(std::array{TensorBinding{"z", {2, 3}, TensorElement::Float32, x.data()}}, outputs), "has no input 'z'"));
+    CHECK(contains(refusal(std::array{input}, std::array{TensorBinding{"w", {2, 2}, TensorElement::Float32, y.data()}}), "has no output 'w'"));
+    for (const TensorBinding& unfit : {TensorBinding{"x", {2, 4}, TensorElement::Float32, x.data()}, TensorBinding{"x", {2, 3, 1}, TensorElement::Float32, x.data()},
+                                       TensorBinding{"x", {-1, 3}, TensorElement::Float32, x.data()}, TensorBinding{"x", {2, 3}, TensorElement::Float64, x64.data()},
+                                       TensorBinding{"x", {2, 3}, TensorElement::Float32, nullptr}}) {
+        CHECK(contains(refusal(std::array{unfit}, outputs), "the buffer of input 'x' does not match its shape or element type"));
+    }
+    CHECK(refusal(std::array{input}, outputs).empty());
+
+    // A model without a file has no ports, no metadata, binds nothing and predicts nothing
+    const ONNXModel empty;
+    CHECK(!empty.isLoaded() && empty.input_ports().empty() && empty.output_ports().empty() && empty.metadata("mne_cpp.model").empty());
+    const auto unbound = empty.bind(std::array{input}, outputs, InferencePlacement{});
+    CHECK(!unbound && unbound.error().code == ErrorCode::Unsupported);
+    bool threw = false;
+    try {
+        static_cast<void>(empty.predict(InferenceTensor::view(x.data(), {2, 3})));
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    CHECK(threw);
 }
 #endif
 
