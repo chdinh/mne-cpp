@@ -1508,7 +1508,12 @@ void TestMneMcp::leavesTheUsersInstanceAlone()
     }
     QTest::qWait(500);
     QCOMPARE(user.state(), QProcess::Running);
+#ifdef Q_OS_WIN
+    // QProcess::terminate() only closes windows on Windows, and a headless instance has none
+    user.kill();
+#else
     user.terminate();
+#endif
     QVERIFY(user.waitForFinished(20000));
 
     // What the gateway started ends with it

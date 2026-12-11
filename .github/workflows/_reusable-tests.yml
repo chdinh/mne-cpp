@@ -191,6 +191,17 @@ jobs:
       run: |
         python -c "import mne; mne.datasets.sample.data_path()"
 
+    # Tests that name MNE-sample-data files in REQUIRES_DATA read them from resources/data
+    - name: Link MNE sample data into resources/data
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          # shellcheck disable=SC2016
+          powershell -NoProfile -Command 'New-Item -ItemType Junction -Path "$env:GITHUB_WORKSPACE\resources\data\MNE-sample-data" -Target "$env:GITHUB_WORKSPACE\mne_data\MNE-sample-data" | Out-Null'
+        else
+          ln -sfn "$GITHUB_WORKSPACE/mne_data/MNE-sample-data" resources/data/MNE-sample-data
+        fi
+
     # ── Compiler cache ─────────────────────────────────────────────────────
     # One entry per OS/Qt/coverage configuration, capped by CCACHE_MAXSIZE.
     # Only callers that pass save_ccache write it, and then delete the entries
