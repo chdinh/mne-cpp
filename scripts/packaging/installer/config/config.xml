@@ -32,4 +32,13 @@
     <StyleSheet>style.qss</StyleSheet>
 
     <ControlScript>controller.qs</ControlScript>
+
+    <!-- The online repository of the channel (stable, preview or dev; T17.1): the maintenance tool updates from it -->
+    <RemoteRepositories>
+        <Repository>
+            <Url>@MNE_CPP_REPOSITORY@</Url>
+            <Enabled>1</Enabled>
+            <DisplayName>MNE-CPP (@MNE_CPP_CHANNEL@)</DisplayName>
+        </Repository>
+    </RemoteRepositories>
 </Installer>

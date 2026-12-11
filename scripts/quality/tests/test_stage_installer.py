@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import tarfile
 import tempfile
@@ -70,11 +71,43 @@ class StageInstallerTest(unittest.TestCase):
         self.assertEqual(got["tools"], {"bin/mne_show_fiff"})
         self.assertEqual(got["sdk"], {"lib/cmake/MNE-CPP/MNECPPConfig.cmake", "include/fiff/fiff.h"})
         self.assertEqual(got["runtime"], {"bin/resources/a.txt", "lib/libmne_fiff.dylib", "lib/QtCore.framework/QtCore",
-                                          "resources/mne_scan/x.json"})
+                                          "resources/mne_scan/x.json", "resources/installation.json"})
         self.assertEqual(got["pathconfig"], {"scripts/configure_environment.sh"})
         self.assertEqual(xml.findtext("Version"), stage.project_version())
         self.assertEqual(xml.findtext("ReleaseDate"), "2026-10-20")
         self.assertNotIn("@MNE_CPP_", config)
+
+    def test_channels_repositories_and_installation(self) -> None:
+        """Stable keeps the release version; preview and dev builds are newer than the last; the installation knows its channel."""
+        self.assertEqual(stage.channel_for_tag("v3.0.0"), "stable")
+        self.assertEqual(stage.channel_for_tag("latest"), "preview")
+        self.assertEqual(stage.channel_for_tag("dev_build"), "dev")
+        self.assertEqual(stage.package_version("3.0.0", "stable", "202612110213"), "3.0.0")
+        self.assertEqual(stage.package_version("3.0.0", "dev", "202612110213"), "3.0.0-202612110213")
+        with self.assertRaises(SystemExit):
+            stage.package_version("3.0.0", "preview", "")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            archive = tmp / "win.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                for rel in WINDOWS:
+                    z.writestr(rel, rel)
+            stage.stage(archive, "windows", tmp / "out", "2026-12-11", "dev", "202612110213", "https://example.org/repo/")
+            config = ET.parse(tmp / "out" / "config" / "config.xml").getroot()
+            runtime = ET.parse(tmp / "out" / "packages" / "org.mnecpp.runtime" / "meta" / "package.xml").getroot()
+            installation = json.loads((tmp / "out" / "packages" / "org.mnecpp.runtime" / "data" / "resources"
+                                       / "installation.json").read_text())
+        version = stage.project_version()
+        self.assertEqual(config.findtext("Version"), version)
+        self.assertEqual(config.findtext("RemoteRepositories/Repository/Url"), "https://example.org/repo/dev/windows")
+        self.assertEqual(config.findtext("RemoteRepositories/Repository/DisplayName"), "MNE-CPP (dev)")
+        self.assertEqual(runtime.findtext("Version"), f"{version}-202612110213")
+        self.assertEqual(installation["kind"], "installer")
+        self.assertEqual(installation["channel"], "dev")
+        self.assertEqual(installation["version"], f"{version}-202612110213")
+        self.assertEqual(installation["repositories"], {"stable": "https://example.org/repo/stable/windows",
+                                                        "preview": "https://example.org/repo/preview/windows",
+                                                        "dev": "https://example.org/repo/dev/windows"})
 
     def test_stage_windows_zip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -87,7 +120,8 @@ class StageInstallerTest(unittest.TestCase):
             got = _components(tmp / "out" / "packages")
         self.assertEqual(got["apps"], {"bin/mne_scan.exe"})
         self.assertEqual(got["tools"], {"bin/mne_show_fiff.exe", "bin/mne_rt_server_plugins/a.dll"})
-        self.assertEqual(got["runtime"], {"bin/mne_fiff.dll", "bin/platforms/qwindows.dll", "lib/mne_fiff.lib"})
+        self.assertEqual(got["runtime"], {"bin/mne_fiff.dll", "bin/platforms/qwindows.dll", "lib/mne_fiff.lib",
+                                          "resources/installation.json"})
         self.assertEqual(got["pathconfig"], {"scripts/configure_environment.ps1"})
 
     def test_package_metadata_is_consistent(self) -> None:

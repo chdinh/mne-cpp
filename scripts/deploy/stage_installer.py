@@ -11,17 +11,28 @@ The archive is split by path into the installer components: desktop applications
 command-line tools, the C++ SDK and the shared runtime. Without --archive the
 archive of --release-tag is downloaded with the GitHub CLI.
 
+Every installation follows a channel (T17.1): stable (tags v*), preview (main) or
+dev (staging). The installer's <RemoteRepositories> name the channel's online
+repository (<repository base>/<channel>/<platform>, published with repogen), so
+the maintenance tool updates from it; resources/installation.json of the runtime
+tells the in-app update check (UpdateInstallation of mne_engine) the channel and
+the repository of every channel. The components of the preview and dev channels
+are versioned <version>-<build stamp>, so each build is newer than the one before
+and than its release.
+
 Usage
 -----
     python3 scripts/deploy/stage_installer.py --platform macos --archive mne-cpp-macos-dynamic-arm64.tar.gz
-    python3 scripts/deploy/stage_installer.py --platform linux --release-tag dev_build
+    python3 scripts/deploy/stage_installer.py --platform linux --release-tag dev_build --channel dev
     binarycreator -c build_installer/staging/config/config.xml -p build_installer/staging/packages MNE-CPP-Installer
+    repogen -p build_installer/staging/packages repository/dev/linux
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import re
 import shutil
 import subprocess
@@ -49,12 +60,45 @@ ARCHIVES = {
     "macos": "{prefix}-macos-dynamic-arm64.tar.gz",
     "windows": "{prefix}-windows-dynamic-x86_64.zip",
 }
+CHANNELS = ("stable", "preview", "dev")
+# The online repositories, published by release-installer.yml; default_update_repository() of mne_engine agrees
+REPOSITORY_BASE = "https://mne-cpp.github.io/installer"
+RELEASE_NOTES = "https://github.com/mne-tools/mne-cpp/releases"
 
 
 def project_version() -> str:
     text = (REPO_ROOT / "src" / "CMakeLists.txt").read_text(encoding="utf-8")
     parts = [re.search(rf"^set\(MNE_CPP_VERSION_{p} (\d+)\)", text, re.M).group(1) for p in ("MAJOR", "MINOR", "PATCH")]
     return ".".join(parts)
+
+
+def channel_for_tag(tag: str) -> str:
+    """The channel of a release tag: dev_build is dev, latest is preview, a version tag is stable."""
+    return {"dev_build": "dev", "latest": "preview"}.get(tag, "stable")
+
+
+def package_version(version: str, channel: str, build_stamp: str) -> str:
+    """The version of the components: the release on stable, the release and the build stamp on the other channels."""
+    if channel == "stable":
+        return version
+    if not re.fullmatch(r"\d{8,14}", build_stamp):
+        raise SystemExit(f"error: the {channel} channel needs a build stamp of digits (YYYYMMDDhhmm), not {build_stamp!r}")
+    return f"{version}-{build_stamp}"
+
+
+def repository_url(base: str, channel: str, platform: str) -> str:
+    return f"{base.rstrip('/')}/{channel}/{platform}"
+
+
+def installation_description(platform: str, channel: str, version: str, base: str) -> dict:
+    """resources/installation.json of an installation made by the installer."""
+    return {
+        "kind": "installer",
+        "channel": channel,
+        "version": version,
+        "repositories": {name: repository_url(base, name, platform) for name in CHANNELS},
+        "release_notes": RELEASE_NOTES,
+    }
 
 
 def asset_prefix(tag: str) -> str:
@@ -122,15 +166,23 @@ def split_payload(root: Path, packages: Path) -> dict[str, int]:
     return counts
 
 
-def render(staging: Path, version: str, date: str) -> None:
+def render(staging: Path, values: dict[str, str], package_values: dict[str, str]) -> None:
+    """Fill the placeholders: *values* in the config, *package_values* over them in the packages."""
     for path in staging.rglob("*"):
-        if path.suffix in {".xml", ".qs", ".ui"} and "data" not in path.relative_to(staging).parts:
+        parts = path.relative_to(staging).parts
+        if path.suffix in {".xml", ".qs", ".ui"} and "data" not in parts:
             text = path.read_text(encoding="utf-8")
-            path.write_text(text.replace("@MNE_CPP_VERSION@", version).replace("@MNE_CPP_RELEASE_DATE@", date),
-                            encoding="utf-8")
+            for key, value in ({**values, **package_values} if parts[0] == "packages" else values).items():
+                text = text.replace(f"@{key}@", value)
+            path.write_text(text, encoding="utf-8")
 
 
-def stage(archive: Path, platform: str, output: Path, date: str) -> dict[str, int]:
+def stage(archive: Path, platform: str, output: Path, date: str, channel: str = "stable", build_stamp: str = "",
+          repository_base: str = REPOSITORY_BASE) -> dict[str, int]:
+    if channel not in CHANNELS:
+        raise SystemExit(f"error: unknown channel {channel!r} (one of {', '.join(CHANNELS)})")
+    version = project_version()
+    components_version = package_version(version, channel, build_stamp)
     if output.exists():
         shutil.rmtree(output)
     shutil.copytree(TEMPLATE / "config", output / "config")
@@ -156,7 +208,14 @@ def stage(archive: Path, platform: str, output: Path, date: str) -> dict[str, in
     for empty in ("org.mnecpp.pathconfig", "org.mnecpp.downloads", "org.mnecpp.sampledata", "org.mnecpp.mnepython"):
         (packages / empty / "data").mkdir(exist_ok=True)
 
-    render(output, project_version(), date)
+    description = installation_description(platform, channel, components_version, repository_base)
+    resources = packages / "org.mnecpp.runtime" / "data" / "resources"
+    resources.mkdir(parents=True, exist_ok=True)
+    (resources / "installation.json").write_text(json.dumps(description, indent=2) + "\n", encoding="utf-8")
+
+    values = {"MNE_CPP_VERSION": version, "MNE_CPP_RELEASE_DATE": date, "MNE_CPP_CHANNEL": channel,
+              "MNE_CPP_REPOSITORY": repository_url(repository_base, channel, platform)}
+    render(output, values, {"MNE_CPP_VERSION": components_version})
     for junk in output.rglob(".DS_Store"):
         junk.unlink()
     return counts
@@ -176,13 +235,21 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--release-tag", help="download the dynamic archive of this GitHub release")
     parser.add_argument("--output-dir", type=Path, default=REPO_ROOT / "build_installer" / "staging")
     parser.add_argument("--release-date", default=datetime.date.today().isoformat())
+    parser.add_argument("--channel", choices=CHANNELS,
+                        help="the channel the installation follows (default: from --release-tag, else stable)")
+    parser.add_argument("--build-stamp", default=datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d%H%M"),
+                        help="appended to the version of the components on the preview and dev channels (default: now, UTC)")
+    parser.add_argument("--repository-base", default=REPOSITORY_BASE,
+                        help=f"where the online repositories are published (default {REPOSITORY_BASE})")
     args = parser.parse_args(argv)
 
+    channel = args.channel or (channel_for_tag(args.release_tag) if args.release_tag else "stable")
     output = args.output_dir.resolve()
     with tempfile.TemporaryDirectory() as tmp:
         archive = args.archive.resolve() if args.archive else download(args.release_tag, args.platform, Path(tmp))
-        counts = stage(archive, args.platform, output, args.release_date)
-    print(f"Staged MNE-CPP {project_version()} for {args.platform} in {output}")
+        counts = stage(archive, args.platform, output, args.release_date, channel, args.build_stamp, args.repository_base)
+    print(f"Staged MNE-CPP {package_version(project_version(), channel, args.build_stamp)} ({channel}) for {args.platform} in {output}")
+    print(f"  repository: {repository_url(args.repository_base, channel, args.platform)}")
     for component in sorted(counts):
         print(f"  org.mnecpp.{component}: {counts[component]} files")
     return 0
