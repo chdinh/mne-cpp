@@ -20,14 +20,17 @@ mne_add_test(${PROJECT_NAME}
         MNE-sample-data/MEG/sample/sample_audvis_raw.fif
         MNE-sample-data/subjects/sample/surf/lh.seghead
         MNE-sample-data/subjects/sample/surf/lh.inflated
-        MNE-sample-data/subjects/sample/mri/T1.mgz)
+        MNE-sample-data/subjects/sample/mri/T1.mgz
+        MNE-sample-data/subjects/sample/mri/orig.mgz
+        MNE-sample-data/subjects/sample/mri/transforms/talairach.xfm)
 if(MNE_TEST_SKIPPED)
     return()
 endif()
 
 add_executable(${PROJECT_NAME} test_analyze_window.cpp)
 target_link_libraries(${PROJECT_NAME} PRIVATE mne_analyze_app)
-target_compile_definitions(${PROJECT_NAME} PRIVATE ORACLE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../test_analyze_core/data/analyze_oracle.json")
+target_compile_definitions(${PROJECT_NAME} PRIVATE ORACLE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../test_analyze_core/data/analyze_oracle.json"
+                                                   COREG_ORACLE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../test_fwd_head_to_mri_fit/data/coreg_oracle.json")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
   WIN32_EXECUTABLE FALSE

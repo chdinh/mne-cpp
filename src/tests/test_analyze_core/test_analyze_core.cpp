@@ -35,6 +35,7 @@
 #include <mne/fwd/bem/bem_model_setup.h>
 #include <mne/fwd/source_space/source_space_setup.h>
 #include <mne/inv/dipole_fit/dipole.h>
+#include <mne/io/fiff/fiff_trans_io.h>
 #include <mne/viz/app/application.h>
 #include <mne/viz/app/application_session.h>
 
@@ -44,6 +45,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <cstdio>
 #include <chrono>
 #include <thread>
@@ -669,8 +671,11 @@ void test_sample(const std::filesystem::path& dir)
     int changes = 0;
     session.add_listener([&changes](AnalyzeSession::Change) { ++changes; });
 
-    // Nothing to compute yet; a pick without a subject is refused
-    CHECK(application.run("analyze.results.apply_inverse").error().code == "not_found");
+    // Nothing to compute yet, and the hints say what is missing; a pick without a subject is refused
+    const CommandOutcome nothing = application.run("analyze.results.apply_inverse");
+    CHECK(!nothing && nothing.error().code == "not_found" && nothing.error().hint.contains("analyze.file.open"));
+    const CommandOutcome noCourses = application.run("analyze.labels.time_courses", JSONObject{{"labels", JSONArray{"superiortemporal-lh"}}});
+    CHECK(!noCourses && noCourses.error().code == "not_found" && noCourses.error().hint.contains("analyze.results.apply_inverse"));
     CHECK(application.run("analyze.pick", JSONObject{{"hemisphere", "lh"}, {"vertex", 1}}).error().code == "not_found");
     CHECK(application.run("analyze.results.peak").error().code == "not_found");
     CHECK(application.run("analyze.file.inspect").error().code == "not_found");
@@ -695,9 +700,21 @@ void test_sample(const std::filesystem::path& dir)
     const CommandOutcome courses = application.run("analyze.labels.time_courses", JSONObject{{"labels", JSONArray{"superiortemporal-lh", "superiortemporal-rh"}}, {"modes", JSONArray{"mean", "max"}}});
     CHECK(courses && (*courses)["courses"].to_array(JSONArray()).size() == 4 && session.label_courses() != nullptr && session.label_courses()->courses.allFinite());
     CHECK(session.label_courses() != nullptr && session.label_courses()->sources.size() == 2 && session.label_courses()->sources[0] > 0 && session.label_courses()->sources[1] > 0);
-    CHECK(application.run("analyze.labels.time_courses", JSONObject{{"labels", JSONArray{"nowhere-lh"}}}).error().code == "invalid_params");
+    // An unknown label points to the list of labels, an unknown parcellation or mode says so; nothing changes
+    const CommandOutcome nowhere = application.run("analyze.labels.time_courses", JSONObject{{"labels", JSONArray{"nowhere-lh"}}});
+    CHECK(!nowhere && nowhere.error().code == "invalid_params" && nowhere.error().hint.contains("analyze.labels.list") && nowhere.error().hint.contains("nowhere-lh"));
+    const CommandOutcome noParcellation = application.run("analyze.labels.time_courses", JSONObject{{"labels", JSONArray{"superiortemporal-lh"}}, {"parcellation", "nothing"}});
+    CHECK(!noParcellation && noParcellation.error().code == "not_found" && noParcellation.error().hint.contains("parcellation nothing"));
+    CHECK(session.label_courses() != nullptr && session.label_courses()->labels.size() == 2);
     CHECK(application.run("edit.undo").has_value() && session.label_courses() == nullptr);
     CHECK(application.run("analyze.step", JSONObject{{"step", "results"}}).has_value());
+    // The views face the subject's Talairach-aligned axes, as mne.viz.Brain's: the sample subject's head is pitched by
+    // about 23 degrees in the MRI (test_fwd_head_to_mri_fit compares the rotation with MNE-Python's)
+    const Eigen::Matrix3d& aligned = session.subject().talairach_rotation;
+    CHECK((aligned * aligned.transpose()).isIdentity(1e-9) && aligned.determinant() > 0.0);
+    const double pitch = std::atan2(aligned(1, 2), aligned(2, 2)) * 180.0 / std::numbers::pi;
+    std::printf("Talairach alignment of sample: pitched by %.1f degrees\n", pitch);
+    CHECK(pitch > 20.0 && pitch < 27.0);
 
     // The peak equals MNE-Python's: sample, time, hemisphere, vertex, aparc label, position and value
     const CommandOutcome peak = application.run("analyze.results.peak");
@@ -828,7 +845,54 @@ void test_sample(const std::filesystem::path& dir)
     // The other methods run too
     CHECK(application.run("analyze.results.apply_inverse", JSONObject{{"method", "sLORETA"}, {"condition", 1}}).has_value());
     CHECK(session.estimate()->method == "sLORETA" && session.estimate()->condition == "Right Auditory");
-    CHECK(application.run("analyze.results.apply_inverse", JSONObject{{"condition", 7}}).error().code == "invalid_params");
+    // A condition the evoked responses do not have is refused with the conditions there are, and nothing changes
+    const CommandOutcome statusShown = application.run("analyze.status");
+    const CommandOutcome seventh = application.run("analyze.results.apply_inverse", JSONObject{{"condition", 7}});
+    CHECK(!seventh && seventh.error().code == "invalid_params" && seventh.error().hint.contains("condition") && seventh.error().hint.contains("0 'Left Auditory'"));
+    std::printf("condition 7: %s (%s)\n", seventh ? "" : seventh.error().message.c_str(), seventh ? "" : seventh.error().hint.c_str());
+    CHECK(statusShown && application.run("analyze.status")->to_object() == statusShown->to_object());
+
+    // Computing an estimate is undone and redone: the estimate, its label time courses, the view and the step come
+    // back as analyze.status saw them
+    CHECK(application.run("analyze.labels.time_courses", JSONObject{{"labels", JSONArray{"superiortemporal-lh"}}, {"modes", JSONArray{"mean"}}}).has_value());
+    CHECK(application.run("analyze.view.time", JSONObject{{"time", 0.05}}).has_value());
+    const CommandOutcome beforeApply = application.run("analyze.status");
+    const double* valuesBefore = session.estimate()->stc.data.data();
+    CHECK(application.run("analyze.results.apply_inverse", JSONObject{{"method", "dSPM"}, {"condition", 0}}).has_value());
+    const CommandOutcome afterApply = application.run("analyze.status");
+    CHECK(session.label_courses() == nullptr && session.step() == "results" && session.view().time > 0.08);
+    CHECK(application.run("edit.undo").has_value());
+    CHECK(beforeApply && application.run("analyze.status")->to_object() == beforeApply->to_object());
+    CHECK(session.estimate()->method == "sLORETA" && session.label_courses() != nullptr && session.step() == "labels" && near(session.view().time, 0.05, 1e-12));
+    // The estimate moved back, not copied
+    CHECK(session.estimate()->stc.data.data() == valuesBefore);
+    CHECK(application.run("edit.redo").has_value());
+    CHECK(afterApply && application.run("analyze.status")->to_object() == afterApply->to_object());
+    CHECK(session.estimate()->method == "dSPM" && session.label_courses() == nullptr);
+
+    // A head to MRI transform taken without digitized points places what lies in head coordinates; the distances
+    // need the points, which start from it once loaded
+    const std::filesystem::path transFile = data("MNE-sample-data") / "MEG" / "sample" / "sample_audvis_raw-trans.fif";
+    CHECK(application.run("analyze.coreg.reset").error().code == "not_found");
+    const CommandOutcome taken = application.run("analyze.coreg.trans", JSONObject{{"file", utf8_from_path(transFile)}});
+    CHECK(taken && (*taken)["distances_mm"].is_null() && !session.coregistration().active() && session.coregistration().transform.has_value());
+    const Expected<Transform> shipped = read_trans(transFile, FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
+    const std::optional<Transform> headToMri = session.head_to_mri();
+    CHECK(shipped && headToMri && (headToMri->trans - shipped->trans).cwiseAbs().maxCoeff() < 1e-6 && session.head_to_mri_source() == "sample_audvis_raw-trans.fif");
+    const CommandOutcome coregStatus = application.run("analyze.coreg.status");
+    CHECK(coregStatus && (*coregStatus)["head_to_mri"].to_array(JSONArray()).size() == 4 && !coregStatus->to_object().contains("distances_mm"));
+    const std::filesystem::path written = dir / "taken-trans.fif";
+    CHECK(application.run("analyze.coreg.save", JSONObject{{"file", utf8_from_path(written)}}).has_value());
+    const Expected<Transform> reread = read_trans(written, FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
+    CHECK(shipped && reread && (reread->trans - shipped->trans).cwiseAbs().maxCoeff() < 1e-6);
+    const CommandOutcome points = application.run("analyze.coreg.digitization", JSONObject{{"file", utf8_from_path(data("MNE-sample-data") / "MEG" / "sample" / "sample_audvis_raw.fif")}});
+    CHECK(points && session.coregistration().active() && session.coregistration().last_fit == "trans" && !session.coregistration().transform);
+    CHECK(shipped && session.coregistration().active() && (session.coregistration().fit->headToMri().cast<float>() - shipped->trans).cwiseAbs().maxCoeff() < 1e-6);
+    CHECK(application.run("analyze.coreg.status") && application.run("analyze.coreg.status")->to_object().contains("distances_mm"));
+    // Undone, the transform alone is back; reset drops it
+    CHECK(application.run("edit.undo").has_value() && !session.coregistration().active() && session.coregistration().transform.has_value());
+    // (analyze.coreg.save opened the transform it wrote)
+    CHECK(application.run("analyze.coreg.reset").has_value() && !session.coregistration().transform && session.head_to_mri_source() == "taken-trans.fif");
 }
 
 //=============================================================================================================

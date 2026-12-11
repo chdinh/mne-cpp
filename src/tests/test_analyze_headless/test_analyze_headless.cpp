@@ -383,6 +383,20 @@ void check_coreg(ControlClient& client, const std::filesystem::path& sample, con
 }
 
 
+/** @return The pixels of a screenshot in the colours of the hot colour map of an estimate: red to orange, not grey. */
+int estimate_pixels(const std::filesystem::path& png)
+{
+    const Expected<RasterImage> image = RasterImage::load_png(png);
+    int count = 0;
+    for (int y = 0; image && y < image->height(); ++y) {
+        for (int x = 0; x < image->width(); ++x) {
+            const RGB c = image->pixel(x, y);
+            count += c.r > 150 && c.g < 0.8 * c.r && c.b < 0.5 * c.r ? 1 : 0;
+        }
+    }
+    return count;
+}
+
 /** @return The numbers of a JSON array. */
 std::vector<double> doubles_of(const JSONValue& value)
 {
@@ -609,6 +623,18 @@ void check_cookbook(ControlClient& client, const std::filesystem::path& sample, 
     CHECK(native["subject"].to_std_string() == "sample" && native["peak"]["vertex"].to_integer() == cookbook["estimates"]["dSPM_0"]["peak"]["vertex"].to_integer());
     CHECK(!call(client, "edit.undo").is_null());
     CHECK(call(client, "analyze.status")["subject"]["name"].to_std_string() == "fsaverage");
+    // An estimate computed while the morph is shown goes on the subject's own cortex; undone, the morph is shown
+    // again as before, redone, the estimate is back
+    const JSONValue morphShown = call(client, "analyze.status");
+    const JSONValue sloreta = call(client, "analyze.results.apply_inverse", JSONObject{{"method", "sLORETA"}, {"condition", 0}});
+    check_peak("sLORETA after the morph", sloreta["peak"], cookbook["estimates"]["sLORETA_0"], false);
+    const JSONValue nativeShown = call(client, "analyze.status");
+    CHECK(nativeShown["subject"]["name"].to_std_string() == "sample" && !nativeShown["morph"]["shown"].to_bool(true));
+    CHECK(!call(client, "edit.undo").is_null());
+    CHECK(call(client, "analyze.status") == morphShown);
+    CHECK(!call(client, "edit.redo").is_null());
+    CHECK(call(client, "analyze.status") == nativeShown);
+    CHECK(!call(client, "edit.undo").is_null());
     CHECK(!call(client, "analyze.morph.show", JSONObject{{"subject", "native"}}).is_null());
     std::printf("wrote %s, %s and %s\n", utf8_from_path(peakShot).c_str(), utf8_from_path(labelShot).c_str(), utf8_from_path(morphShot).c_str());
 
@@ -672,9 +698,19 @@ int main()
     }
     CHECK(served);
 
-    // The sample data with the dSPM of the MEG inverse operator
+    const char* figures = std::getenv("MNE_CPP_FIGURE_DIR");
+    const std::filesystem::path shots = figures != nullptr && *figures != '\0' ? path_from_utf8(figures) : dir.path();
+    std::filesystem::create_directories(shots);
+
+    // The sample data with the dSPM of the MEG inverse operator; the brain drawn at once shows it (the estimate loads
+    // on its own thread, and a screenshot waits for it rather than drawing the bare cortex)
     const JSONValue opened = call(client, "analyze.sample.open");
     check_peak("MEG inverse", opened["peak"], JSONValue(oracle.object()));
+    const std::filesystem::path openedShot = shots / "mne_analyze_headless_sample_open.png";
+    CHECK(call(client, "ui.screenshot", JSONObject{{"tile", "brain"}, {"width", 900}, {"height", 700}, {"file", utf8_from_path(openedShot)}})["width"].to_integer() == 900);
+    const int coloured = estimate_pixels(openedShot);
+    std::printf("brain right after analyze.sample.open: %d pixels of the estimate's colours\n", coloured);
+    CHECK(coloured > 5000);
     const JSONValue status = call(client, "analyze.status");
     CHECK(status["head_to_mri"].to_std_string() == "sample_audvis_raw-trans.fif");
 
@@ -697,9 +733,6 @@ int main()
     const JSONValue inspected = call(client, "ui.inspect");
     CHECK(inspected["application"].to_std_string() == "mne_analyze" && inspected["state"]["step"].to_std_string() == "results");
     CHECK(inspected["state"]["tiles_shown"].to_bool());
-    const char* figures = std::getenv("MNE_CPP_FIGURE_DIR");
-    const std::filesystem::path shots = figures != nullptr && *figures != '\0' ? path_from_utf8(figures) : dir.path();
-    std::filesystem::create_directories(shots);
     const std::filesystem::path shot = shots / "mne_analyze_headless_meg_eeg.png";
     const JSONValue screenshot = call(client, "ui.screenshot", JSONObject{{"width", 1600}, {"height", 1000}, {"file", utf8_from_path(shot)}});
     CHECK(screenshot["width"].to_integer() == 1600 && std::filesystem::exists(shot) && std::filesystem::file_size(shot) > 10000);

@@ -36,6 +36,13 @@
 #include <mne/viz/workbench/workbench_shell.h>
 
 //=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Core>
+#include <Eigen/Geometry>
+
+//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -50,6 +57,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -291,6 +299,10 @@ int main()
     // The sample data through its card: the dSPM of the left auditory response at its peak
     CHECK(window.chrome_command("welcome.preset.sample"));
     CHECK(session.estimate() != nullptr && session.step() == "results");
+    // Drawn at once, the brain shows the estimate: a screenshot waits for the estimate that loads on its own thread
+    const std::optional<Image> atOnce = frame.screenshot("brain", 800, 600, 1.0);
+    std::printf("brain drawn at once: %.2f %% warm pixels\n", atOnce ? 100.0 * warm_share(*atOnce) : 0.0);
+    CHECK(atOnce && warm_share(*atOnce) > 0.002 && window.brain().estimate_shown());
     CHECK(pump(frame, [&]() { return window.brain().estimate_shown(); }));
     frame.update(now_ms());
     inspected = frame.inspect();
@@ -348,6 +360,36 @@ int main()
     const auto [cx, cy] = brain ? warm_centre(*brain) : std::pair{-1.0, -1.0};
     std::printf("brain: %.2f %% warm pixels, centred at (%.2f, %.2f) of the tile\n", brain ? 100.0 * warm_share(*brain) : 0.0, cx, cy);
     CHECK(cx > 0.3 && cx < 0.75 && cy > 0.45);
+    // The camera of that view is MNE-Python's (mne.viz.Brain(views="lateral", hemi="lh"), aligned with the subject's
+    // Talairach transform): it looks from and up where the oracle generated with MNE-Python by make_coreg_oracle.py
+    // says, so anterior lies straight to the left of the tile and superior straight up - the sample head is pitched by
+    // about 23 degrees in the MRI, which a camera along the axes of the MRI shows as a rolled brain
+    {
+        std::ifstream in(COREG_ORACLE_FILE);
+        const JSONDocument coreg = JSONDocument::from_json(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
+        const auto vector_of = [](const JSONValue& value) {
+            const JSONArray a = value.to_array(JSONArray());
+            return a.size() == 3 ? Eigen::Vector3f(static_cast<float>(a.at(0).to_double()), static_cast<float>(a.at(1).to_double()), static_cast<float>(a.at(2).to_double()))
+                                 : Eigen::Vector3f::Zero();
+        };
+        const Eigen::Quaternionf lateral = analyze_view_rotation("lateral", "lh", session.subject().talairach_rotation);
+        const float fromOff = (lateral * Eigen::Vector3f::UnitZ() - vector_of(coreg["talairach"]["lateral_lh_from"])).cwiseAbs().maxCoeff();
+        const float upOff = (lateral * Eigen::Vector3f::UnitY() - vector_of(coreg["talairach"]["lateral_lh_up"])).cwiseAbs().maxCoeff();
+        CHECK(fromOff < 1e-5f && upOff < 1e-5f);
+        const Eigen::Matrix3f toMri = session.subject().talairach_rotation.transpose().cast<float>();
+        const Eigen::Vector3f at = session.peak() ? Eigen::Vector3f(session.peak()->position.cast<float>()) : Eigen::Vector3f::Zero();
+        const std::optional<Point> centre = window.brain().view().projectToPixel(at, 800, 600);
+        const std::optional<Point> anterior = window.brain().view().projectToPixel(at + toMri * Eigen::Vector3f(0.0f, 0.03f, 0.0f), 800, 600);
+        const std::optional<Point> superior = window.brain().view().projectToPixel(at + toMri * Eigen::Vector3f(0.0f, 0.0f, 0.03f), 800, 600);
+        CHECK(centre && anterior && superior);
+        if (centre && anterior && superior) {
+            const double roll = std::atan2(anterior->y - centre->y, centre->x - anterior->x) * 180.0 / std::numbers::pi;
+            const double lean = std::atan2(superior->x - centre->x, centre->y - superior->y) * 180.0 / std::numbers::pi;
+            std::printf("left lateral view: from and up off MNE-Python's by %.1e and %.1e; anterior %.2f degrees off the left, superior %.2f degrees off the top\n",
+                        fromOff, upOff, roll, lean);
+            CHECK(anterior->x < centre->x && superior->y < centre->y && std::abs(roll) < 0.5 && std::abs(lean) < 0.5);
+        }
+    }
     shoot(application, frame, "mne_analyze_results");
     shoot(application, frame, "mne_analyze_brain", "brain", 900, 700);
     shoot(application, frame, "mne_analyze_mri", "mri", 900, 360);
@@ -533,6 +575,8 @@ int main()
     // The Labels step shows the estimate on the cortex and the label time courses, not the head, the points and the
     // helmet of the Alignment, whose coregistration is still active (D57)
     CHECK(frame.workspace().layout().tiles() == (std::vector<std::string>{"brain", "labels"}));
+    // The estimate loads on its own thread, which takes longer than the label time courses on a slow (sanitized) build
+    CHECK(pump(frame, [&]() { return window.brain().estimate_shown(); }));
     CHECK(session.coregistration().active() && window.brain().estimate_shown() && window.brain().view().legend().empty());
     // The inspector is titled by what it shows, never like the step's panel
     CHECK(frame.shell().side_panel_title() == "Labels" && frame.shell().inspector_title() != "Labels");
