@@ -200,6 +200,17 @@
         "src/tests/test_ml_inference_backends/data/linear.onnx": "d1c24919bc5781997bd8b72a21151af6d5205369f16249cdd9cac33a715e5272"
       }
     },
+    "test_ml_ubm_encoder": {
+      "generators": [
+        "src/tests/test_ml_ubm_encoder/data/make_ubm_test_encoder.py"
+      ],
+      "fixtures": {
+        "src/tests/test_ml_ubm_encoder/data/ubm_dynamic_channels.onnx": "22f8361214a737a43b19bb9b8ed9b9cc4f0e097612f28261e7beaca270c907ac",
+        "src/tests/test_ml_ubm_encoder/data/ubm_test_encoder.onnx": "65975d28ee827baf50e85a40ab29f27be7fa9344a1f9c587d8e6de1b3cbe1691",
+        "src/tests/test_ml_ubm_encoder/data/ubm_wrong_names.onnx": "9ef307ee638a61ade6c0e782e359e043f6219bee363a522a76905ab2bb380b4c",
+        "src/tests/test_ml_ubm_encoder/data/ubm_wrong_token_count.onnx": "6079293f4a509d5fc48a7eaa68b6801fbb2c66d324700e3b2ad8758957fd7369"
+      }
+    },
     "test_ml_ubm_encoder_python": {
       "generators": [
         "src/tests/test_ml_ubm_encoder_python/data/make_ubm_encoder_oracle.py"
