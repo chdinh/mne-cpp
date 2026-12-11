@@ -69,6 +69,8 @@ add_subdirectory(test_core_position_set)
 add_subdirectory(test_ml_inference_backends)
 # Source spaces, BEM models and solutions and the head surface of the sample subject against MNE-Python
 add_subdirectory(test_fwd_anatomy_setup)
+# The coregistration of the sample digitization with the scalp against MNE-Python's mne.coreg.Coregistration
+add_subdirectory(test_fwd_head_to_mri_fit)
 
 # The shared application frame of mne_viz (viz/app): command line, run loop, registry, undo, session and control channel
 add_subdirectory(test_viz_application)

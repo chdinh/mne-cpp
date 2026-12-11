@@ -90,8 +90,8 @@
       "missing_tests": []
     },
     "fwd": {
-      "classes": 31,
-      "tested": 12,
+      "classes": 34,
+      "tested": 15,
       "untested": [
         "BEMCoilSolution",
         "BEMSurface",

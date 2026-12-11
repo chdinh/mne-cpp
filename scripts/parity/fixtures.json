@@ -142,6 +142,14 @@
         "src/tests/test_fwd_ctf_comp_python/data/ctf_grade3_raw.fif": "66a014728d64722458ff98197f5cb4fb83369587e97f0e3ae5f3612977095c72"
       }
     },
+    "test_fwd_head_to_mri_fit": {
+      "generators": [
+        "src/tests/test_fwd_head_to_mri_fit/data/make_coreg_oracle.py"
+      ],
+      "fixtures": {
+        "src/tests/test_fwd_head_to_mri_fit/data/coreg_oracle.json": "889989f027007b27608c5472009afdbda5a8deec5f03b768c3a810c7cbbc3a91"
+      }
+    },
     "test_fwd_python": {
       "generators": [
         "src/tests/test_fwd_python/make_ctf_fwd_fixture.py"
