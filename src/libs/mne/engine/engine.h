@@ -34,6 +34,7 @@
 #include "engine_global.h"
 #include "execution_event.h"
 #include "graph_executor.h"
+#include "mcp_clients.h"
 #include "model_store_commands.h"
 #include "node.h"
 #include "node_parameter.h"
@@ -43,6 +44,7 @@
 #include "operation_schema.h"
 #include "registry_loader.h"
 #include "shared_display_memory.h"
+#include "user_settings.h"
 
 #include "nodes/connectivity_stream.h"
 #include "nodes/covariance_stream.h"

@@ -18,6 +18,7 @@ set(SOURCES
   engine_error.cpp
   execution_event.cpp
   graph_executor.cpp
+  mcp_clients.cpp
   model_store_commands.cpp
   node.cpp
   node_parameter.cpp
@@ -27,6 +28,7 @@ set(SOURCES
   operation_schema.cpp
   registry_loader.cpp
   shared_display_memory.cpp
+  user_settings.cpp
   nodes/connectivity_stream.cpp
   nodes/covariance_stream.cpp
   nodes/display_correction.cpp
@@ -64,6 +66,7 @@ set(HEADERS
   engine_global.h
   execution_event.h
   graph_executor.h
+  mcp_clients.h
   model_store_commands.h
   node.h
   node_parameter.h
@@ -73,6 +76,7 @@ set(HEADERS
   operation_schema.h
   registry_loader.h
   shared_display_memory.h
+  user_settings.h
   nodes/connectivity_stream.h
   nodes/covariance_stream.h
   nodes/display_correction.h

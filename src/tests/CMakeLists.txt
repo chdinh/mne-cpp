@@ -69,6 +69,8 @@ add_subdirectory(test_core_position_set)
 add_subdirectory(test_ml_inference_backends)
 add_subdirectory(test_ml_model_store)
 add_subdirectory(test_engine_model_store_commands)
+# The `mne mcp` entry of MCP clients and the agent consent switch (T17.4)
+add_subdirectory(test_engine_mcp_clients)
 # Source spaces, BEM models and solutions and the head surface of the sample subject against MNE-Python
 add_subdirectory(test_fwd_anatomy_setup)
 # The coregistration of the sample digitization with the scalp against MNE-Python's mne.coreg.Coregistration
