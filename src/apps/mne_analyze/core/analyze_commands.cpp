@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include <format>
+#include <memory>
+#include <string_view>
 #include <utility>
 
 //=============================================================================================================
@@ -67,6 +69,45 @@ CommandError error_of(const Error& error, std::string hint = {})
 {
     const std::string code = error.code == ErrorCode::NotFound ? "not_found" : (error.code == ErrorCode::InvalidArgument ? "invalid_params" : (error.code == ErrorCode::Io ? "io_error" : "failed"));
     return CommandError{code, error.what(), std::move(hint)};
+}
+
+/** The hint of a failed analyze.results.apply_inverse: what to do about the failure, from the session's state. */
+std::string apply_inverse_hint(const AnalyzeSession& session, const Error& error, int condition, double snr)
+{
+    const AnalyzeSession::File* inverse = session.latest(AnalyzeFileKind::Inverse);
+    const AnalyzeSession::File* evoked = session.latest(AnalyzeFileKind::Evoked);
+    if (inverse == nullptr && evoked == nullptr) {
+        return "open an -inv.fif and an -ave.fif (analyze.file.open), or make the inverse operator (analyze.inverse.make)";
+    }
+    if (inverse == nullptr) {
+        return "open an -inv.fif (analyze.file.open) or make one for these evoked responses (analyze.inverse.make)";
+    }
+    if (evoked == nullptr) {
+        return "open the -ave.fif of the evoked responses (analyze.file.open)";
+    }
+    const std::vector<Evoked>& conditions = evoked->content->evoked->evoked;
+    if (condition < 0 || condition >= std::ssize(conditions)) {
+        std::string names;
+        for (std::size_t c = 0; c < conditions.size(); ++c) {
+            names += std::format("{}{} '{}'", c == 0 ? "" : ", ", c, conditions[c].comment);
+        }
+        return std::format("condition is the index of a condition of {}: 0 to {} ({})", utf8_from_path(evoked->content->path.filename()), std::ssize(conditions) - 1, names);
+    }
+    if (snr <= 0.0) {
+        return "snr is the signal to noise ratio of the evoked responses, e.g. 3 for lambda2 = 1/9";
+    }
+    const std::string_view message = error.what();
+    if (message.find(placement_issue_tag(PlacementIssue::SourceOffMesh)) != std::string_view::npos) {
+        const std::string subject = session.morph_shown() ? session.morph_other_subject() : session.subject().name;
+        return std::format("the inverse operator was made for another subject: open its subject (analyze.subject.open), or make one on the source space of {} "
+                           "(analyze.inverse.make)",
+                           subject);
+    }
+    if (error.code == ErrorCode::InvalidArgument) {
+        return "the inverse operator and the evoked responses must share their channels: open the -ave.fif it was made for, or make one for these "
+               "responses (analyze.inverse.make)";
+    }
+    return std::format("open {} again (analyze.file.open)", utf8_from_path(evoked->content->path.filename()));
 }
 
 std::vector<std::string> kind_names()
@@ -377,9 +418,8 @@ void AnalyzeCommands::register_file_commands()
                 }
                 files.append(opened->front());
             }
-            Expected<const AnalyzeEstimate*> estimate = m_session.apply_inverse("dSPM", 3.0, 0);
-            if (!estimate) {
-                return std::unexpected(error_of(estimate.error()));
+            if (Expected<AnalyzeSession::EstimateState> shown = m_session.apply_inverse("dSPM", 3.0, 0); !shown) {
+                return std::unexpected(error_of(shown.error(), apply_inverse_hint(m_session, shown.error(), 0, 3.0)));
             }
             m_session.set_step("results");
             const std::optional<AnalyzePeak> peak = m_session.peak();
@@ -451,19 +491,39 @@ void AnalyzeCommands::register_workflow_commands()
         .effects = EffectConfigure,
         .examples = {JSONObject{}, JSONObject{{"method", "sLORETA"}, {"snr", 3.0}, {"condition", 1}}, JSONObject{{"method", "dSPM"}, {"pick_ori", "normal"}}},
         .handler = [this](const JSONObject& params) -> CommandOutcome {
-            Expected<const AnalyzeEstimate*> estimate =
-                m_session.apply_inverse(std::string(params["method"].to_string("dSPM")), params["snr"].to_double(3.0), static_cast<int>(params["condition"].to_integer(0)),
-                                        params["baseline"].to_bool(true), params["pick_ori"].to_std_string() == "normal");
-            if (!estimate) {
-                return std::unexpected(error_of(estimate.error(), "open an -inv.fif and an -ave.fif first (analyze.file.open)"));
+            const int condition = static_cast<int>(params["condition"].to_integer(0));
+            const double snr = params["snr"].to_double(3.0);
+            Expected<AnalyzeSession::EstimateState> replaced = m_session.apply_inverse(std::string(params["method"].to_string("dSPM")), snr, condition,
+                                                                                       params["baseline"].to_bool(true), params["pick_ori"].to_std_string() == "normal");
+            if (!replaced) {
+                return std::unexpected(error_of(replaced.error(), apply_inverse_hint(m_session, replaced.error(), condition, snr)));
             }
+            const std::string stepBefore = m_session.step();
             m_session.set_step("results");
+            // Undo and redo swap the estimate shown with the one kept here, with what goes with it
+            auto kept = std::make_shared<AnalyzeSession::EstimateState>(std::move(*replaced));
+            m_application.history().push(viz::UndoableChange{.command = "analyze.results.apply_inverse",
+                                                             .label = "Compute source estimate",
+                                                             .undo =
+                                                                 [this, kept, stepBefore]() {
+                                                                     m_session.exchange_estimate(*kept);
+                                                                     m_session.set_step(stepBefore);
+                                                                     m_application.session().set_dirty();
+                                                                 },
+                                                             .redo =
+                                                                 [this, kept]() {
+                                                                     m_session.exchange_estimate(*kept);
+                                                                     m_session.set_step("results");
+                                                                     m_application.session().set_dirty();
+                                                                 }});
+            m_application.session().set_dirty();
+            const AnalyzeEstimate& estimate = *m_session.estimate();
             const std::optional<AnalyzePeak> peak = m_session.peak();
-            return JSONValue(JSONObject{{"method", (*estimate)->method},
-                                        {"condition", (*estimate)->condition},
-                                        {"pick_ori", (*estimate)->normal ? "normal" : "none"},
-                                        {"sources", static_cast<std::int64_t>((*estimate)->stc.data.rows())},
-                                        {"samples", static_cast<std::int64_t>((*estimate)->stc.data.cols())},
+            return JSONValue(JSONObject{{"method", estimate.method},
+                                        {"condition", estimate.condition},
+                                        {"pick_ori", estimate.normal ? "normal" : "none"},
+                                        {"sources", static_cast<std::int64_t>(estimate.stc.data.rows())},
+                                        {"samples", static_cast<std::int64_t>(estimate.stc.data.cols())},
                                         {"peak", peak ? JSONValue(peak->to_json()) : JSONValue(nullptr)}});
         },
     });

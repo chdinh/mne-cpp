@@ -577,7 +577,7 @@ bool AnalyzeSession::select_file(const std::string& id)
 
 //=============================================================================================================
 
-Expected<const AnalyzeEstimate*> AnalyzeSession::apply_inverse(const std::string& method, double snr, int condition, bool baseline, bool normal)
+Expected<AnalyzeSession::EstimateState> AnalyzeSession::apply_inverse(const std::string& method, double snr, int condition, bool baseline, bool normal)
 {
     const File* inverseFile = latest(AnalyzeFileKind::Inverse);
     const File* evokedFile = latest(AnalyzeFileKind::Evoked);
@@ -603,20 +603,18 @@ Expected<const AnalyzeEstimate*> AnalyzeSession::apply_inverse(const std::string
     }
     const InverseOperator& inverse = *inverseFile->content->inverse;
     // The estimate goes on the cortex of the subject the inverse operator was made for, not on a morph's
-    if (m_morphShown) {
-        swap_morph();
-    }
-    // Its source space must lie on the open subject's surfaces: as many vertices per hemisphere (D45)
-    for (std::int32_t s = 0; s < inverse.src.size() && !m_subject.empty(); ++s) {
+    const AnalyzeSubject& subject = m_morphShown && m_morphOther ? m_morphOther->first : m_subject;
+    // Its source space must lie on the subject's surfaces: as many vertices per hemisphere (D45)
+    for (std::int32_t s = 0; s < inverse.src.size() && !subject.empty(); ++s) {
         const SourceSpaceHemisphere* hemisphere = inverse.src.hemisphereAt(s);
         const int hemi = inverse.src.hemiOf(s);
         if (hemisphere == nullptr || hemi < 0) {
             continue;
         }
-        const auto surface = m_subject.surfaces.find(std::string(hemi == 0 ? "lh" : "rh") + "_white");
-        if (surface != m_subject.surfaces.end() && surface->second->rr().rows() != hemisphere->np) {
+        const auto surface = subject.surfaces.find(std::string(hemi == 0 ? "lh" : "rh") + "_white");
+        if (surface != subject.surfaces.end() && surface->second->rr().rows() != hemisphere->np) {
             return fail(ErrorCode::InvalidArgument, "{} the source space of the inverse operator has {} vertices in the {} hemisphere, the white surface of {} has {}: it was made for another subject",
-                        placement_issue_tag(PlacementIssue::SourceOffMesh), hemisphere->np, hemi == 0 ? "left" : "right", m_subject.name, surface->second->rr().rows());
+                        placement_issue_tag(PlacementIssue::SourceOffMesh), hemisphere->np, hemi == 0 ? "left" : "right", subject.name, surface->second->rr().rows());
         }
     }
     const auto lambda2 = static_cast<float>(1.0 / (snr * snr));
@@ -648,23 +646,58 @@ Expected<const AnalyzeEstimate*> AnalyzeSession::apply_inverse(const std::string
     estimate.snr = snr;
     estimate.inverse_id = inverseFile->id;
     estimate.evoked_id = evokedFile->id;
-    estimate.subject = m_subject.name;
+    estimate.subject = subject.name;
     estimate.normal = normal;
-    m_estimate = std::move(estimate);
-    const bool hadLabels = m_labels.has_value();
-    m_labels.reset();
+    // Nothing has changed so far: what the estimate replaces goes to the caller, moved, not copied
+    EstimateState replaced;
+    replaced.labels = std::exchange(m_labels, std::nullopt);
+    replaced.pick = m_pick;
+    replaced.view = m_view;
+    replaced.morph_shown = m_morphShown;
+    const bool sides = m_morphShown && m_morphOther;
+    if (sides) {
+        // The pick was on the morph's subject
+        swap_morph_sides();
+        m_pick.reset();
+    }
+    replaced.estimate = std::exchange(m_estimate, std::optional<AnalyzeEstimate>(std::move(estimate)));
     // The views go to the peak: its time and, in the MRI, its source
     if (const std::optional<AnalyzePeak> top = peak()) {
         m_view.time = top->time;
         m_view.crosshair = {top->position.x(), top->position.y(), top->position.z()};
         m_view.condition = condition;
     }
+    if (sides) {
+        notify(Change::Subject);
+        notify(Change::Pick);
+    }
     notify(Change::Estimate);
     notify(Change::View);
-    if (hadLabels) {
+    if (replaced.labels) {
         notify(Change::Labels);
     }
-    return &*m_estimate;
+    return replaced;
+}
+
+//=============================================================================================================
+
+void AnalyzeSession::exchange_estimate(EstimateState& state)
+{
+    // The subject's own estimate lies on the side not shown while a morph is
+    std::optional<AnalyzeEstimate>& own = m_morphShown && m_morphOther ? m_morphOther->second : m_estimate;
+    std::swap(own, state.estimate);
+    std::swap(m_labels, state.labels);
+    std::swap(m_pick, state.pick);
+    std::swap(m_view, state.view);
+    const bool sides = state.morph_shown != m_morphShown && m_morphOther.has_value();
+    if (sides) {
+        swap_morph_sides();
+        state.morph_shown = !state.morph_shown;
+        notify(Change::Subject);
+    }
+    for (const Change change : {Change::Estimate, Change::Labels, Change::Pick, Change::View}) {
+        notify(change);
+    }
 }
 
 //=============================================================================================================
@@ -893,18 +926,25 @@ void AnalyzeSession::show_morph(AnalyzeSubject subject, AnalyzeEstimate estimate
 
 //=============================================================================================================
 
+void AnalyzeSession::swap_morph_sides()
+{
+    std::swap(m_subject, m_morphOther->first);
+    std::swap(m_estimate, m_morphOther->second);
+    m_morphShown = !m_morphShown;
+    m_t1.reset();
+    m_t1Path.clear();
+}
+
+//=============================================================================================================
+
 bool AnalyzeSession::swap_morph()
 {
     if (!m_morphOther) {
         return false;
     }
-    std::swap(m_subject, m_morphOther->first);
-    std::swap(m_estimate, m_morphOther->second);
-    m_morphShown = !m_morphShown;
+    swap_morph_sides();
     m_labels.reset();
     m_pick.reset();
-    m_t1.reset();
-    m_t1Path.clear();
     if (const std::optional<AnalyzePeak> top = peak()) {
         m_view.time = top->time;
         m_view.crosshair = {top->position.x(), top->position.y(), top->position.z()};

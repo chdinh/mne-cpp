@@ -37,6 +37,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <utility>
 
 //=============================================================================================================
@@ -68,6 +69,46 @@ std::vector<std::string> strings_of(const JSONValue& value)
         out.push_back(entry.to_std_string());
     }
     return out;
+}
+
+/** The hint of a failed analyze.labels.time_courses: what to do about the failure, from the session's state. */
+std::string label_courses_hint(const AnalyzeSession& session, const Error& error, const std::vector<std::string>& labels, const std::vector<std::string>& modes,
+                               const std::string& parcellation)
+{
+    const AnalyzeEstimate* estimate = session.estimate();
+    if (estimate == nullptr) {
+        return "show an estimate first (analyze.results.apply_inverse, pick_ori normal for the flips)";
+    }
+    constexpr std::array<std::string_view, 5> kModes{"mean", "mean_flip", "pca_flip", "max", "auto"};
+    for (const std::string& mode : modes) {
+        if (std::ranges::find(kModes, mode) == kModes.end()) {
+            return "the modes are mean, mean_flip, pca_flip, max and auto";
+        }
+        if (mode != "mean" && mode != "max" && !estimate->src) {
+            return "mean_flip and pca_flip need an estimate computed here (analyze.results.apply_inverse, pick_ori normal); mean and max work on any";
+        }
+    }
+    if (session.subject().empty()) {
+        return "open the subject of the estimate (analyze.subject.open)";
+    }
+    Expected<std::vector<std::string>> names = session.label_names(parcellation);
+    if (!names) {
+        return std::format("{} has no parcellation {} (label/<hemi>.{}.annot): give one it has, e.g. aparc, and analyze.labels.list lists its labels", session.subject().name,
+                           parcellation, parcellation);
+    }
+    for (const std::string& label : labels) {
+        if (std::ranges::find(*names, label) == names->end()) {
+            return std::format("'{}' is no label of {}: analyze.labels.list names its labels (parcellation {}), e.g. superiortemporal-lh", label, parcellation,
+                               parcellation);
+        }
+    }
+    if (labels.empty()) {
+        return "the peak lies in no label: name the labels (analyze.labels.list lists them)";
+    }
+    if (std::string_view(error.what()).find(placement_issue_tag(PlacementIssue::EmptyCluster)) != std::string_view::npos) {
+        return "the label holds no source of the estimate's source space: choose a larger one (analyze.labels.list lists them)";
+    }
+    return "pick_ori normal (analyze.results.apply_inverse) gives the signed estimate the flips are for";
 }
 
 } // namespace
@@ -189,9 +230,10 @@ void AnalyzeCommands::register_results_commands()
         if (modes.empty()) {
             modes = {"mean", "mean_flip", "pca_flip"};
         }
-        Expected<const AnalyzeLabelCourses*> made = m_session.extract_label_courses(strings_of(params["labels"]), modes, std::string(params["parcellation"].to_string("aparc")));
+        const std::string parcellation(params["parcellation"].to_string("aparc"));
+        Expected<const AnalyzeLabelCourses*> made = m_session.extract_label_courses(strings_of(params["labels"]), modes, parcellation);
         if (!made) {
-            return std::unexpected(analyze_error_of(made.error(), "show an estimate first (analyze.results.apply_inverse, pick_ori normal for the flips)"));
+            return std::unexpected(analyze_error_of(made.error(), label_courses_hint(m_session, made.error(), strings_of(params["labels"]), modes, parcellation)));
         }
         const AnalyzeLabelCourses after = **made;
         m_session.set_step("labels");

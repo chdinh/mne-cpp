@@ -274,6 +274,21 @@ public:
         std::string project;                               /**< The id of the project it came from; empty if opened alone. */
     };
 
+    /**
+     * @brief What apply_inverse() replaces and exchange_estimate() brings back: the estimate on the subject's own
+     * cortex with the label time courses, the pick, the view and whether a morph was shown instead.
+     *
+     * @since 3.0.0
+     */
+    struct EstimateState
+    {
+        std::optional<AnalyzeEstimate> estimate;   /**< The estimate on the cortex of the subject's own; none before one. */
+        std::optional<AnalyzeLabelCourses> labels; /**< The label time courses shown. */
+        std::optional<AnalyzePick> pick;           /**< The pick. */
+        AnalyzeViewState view;                     /**< The view. */
+        bool morph_shown = false;                  /**< Whether the morph of show_morph() was shown. */
+    };
+
     AnalyzeSession();
 
     //=========================================================================================================
@@ -356,11 +371,24 @@ public:
      * @param[in] normal        Whether the component normal to the cortex is kept (pick_ori="normal"), else the norm of
      *                          the orientations (pick_ori=None).
      *
-     * @return The estimate, or why there is none (NotFound without an inverse or evoked responses; InvalidArgument for
-     *         an inverse operator whose source space is not on the cortex of the open subject). A morph shown goes
-     *         back to the subject first.
+     * @return What the estimate replaced, for exchange_estimate() to bring back; or why there is none (NotFound
+     *         without an inverse or evoked responses; InvalidArgument for a condition the evoked responses do not have,
+     *         an SNR that is not positive or an inverse operator whose source space is not on the cortex of the
+     *         subject), and nothing changed. A morph shown goes back to the subject. estimate() is the new estimate.
      */
-    Expected<const AnalyzeEstimate*> apply_inverse(const std::string& method, double snr, int condition, bool baseline = true, bool normal = false);
+    Expected<EstimateState> apply_inverse(const std::string& method, double snr, int condition, bool baseline = true, bool normal = false);
+
+    /**
+     * Swaps the estimate on the subject's own cortex, the label time courses, the pick, the view and whether a morph
+     * is shown with @p state: what apply_inverse() replaced comes back and @p state then holds what was shown, so
+     * the same call undoes and redoes it. Nothing is copied. Listeners hear Subject (when a morph comes or goes),
+     * Estimate, Labels, Pick and View.
+     *
+     * @param[in, out] state    What apply_inverse() returned, or what the call before left.
+     *
+     * @since 3.0.0
+     */
+    void exchange_estimate(EstimateState& state);
 
     //=========================================================================================================
     /**
@@ -518,6 +546,7 @@ public:
 
 private:
     void notify(Change change);
+    void swap_morph_sides();
     std::string add_file(std::shared_ptr<const AnalyzeFileContent> content, const std::string& project);
     Expected<void> load_estimate_files(const File& file);
     [[nodiscard]] std::string label_of(int hemisphere, int vertex) const;
