@@ -57,6 +57,7 @@
       "cross-validated-static": [
         "test_analyze_core",
         "test_analyze_headless",
+        "test_anonymize_core",
         "test_beamformer_python",
         "test_bids",
         "test_browse_core",
@@ -108,7 +109,6 @@
         "test_math_multitaper",
         "test_mne_acq_tool_oracle",
         "test_mne_anonymize",
-        "test_mne_anonymize_gui",
         "test_mne_flash_bem",
         "test_mne_forward_ops",
         "test_mne_label_python",

@@ -2,13 +2,14 @@
   "schema_version": 1,
   "generated_by": "scripts/quality/audit_visual_assets.py",
   "summary": {
-    "manifest_shots": 41,
-    "referenced_images": 41,
+    "manifest_shots": 48,
+    "referenced_images": 48,
     "referenced_without_producer": 0,
     "produced_without_consumer": 0,
     "implemented_kinds": [
       "mne_align_app",
       "mne_analyze_window",
+      "mne_anonymize_window",
       "mne_browse_window",
       "mne_scan_window",
       "widget_mockup"
@@ -263,6 +264,91 @@
       "producer": "implemented",
       "consumers": [
         "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-anonymize/fields",
+      "kind": "mne_anonymize_window",
+      "size": [
+        900,
+        1100
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/anonymize.mdx",
+        "doc/website/docs/manual/tools-anonymize.mdx"
+      ]
+    },
+    {
+      "id": "mne-anonymize/options",
+      "kind": "mne_anonymize_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/anonymize.mdx"
+      ]
+    },
+    {
+      "id": "mne-anonymize/overwrite",
+      "kind": "mne_anonymize_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/anonymize.mdx"
+      ]
+    },
+    {
+      "id": "mne-anonymize/review",
+      "kind": "mne_anonymize_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/anonymize.mdx"
+      ]
+    },
+    {
+      "id": "mne-anonymize/welcome",
+      "kind": "mne_anonymize_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/anonymize.mdx"
+      ]
+    },
+    {
+      "id": "mne-anonymize/what-changes",
+      "kind": "mne_anonymize_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/anonymize.mdx"
+      ]
+    },
+    {
+      "id": "mne-anonymize/written",
+      "kind": "mne_anonymize_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/anonymize.mdx"
       ]
     },
     {

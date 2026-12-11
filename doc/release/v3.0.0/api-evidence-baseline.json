@@ -3,12 +3,12 @@
   "generated_by": "scripts/quality/audit_api_evidence.py",
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
-    "exported_classes": 528,
-    "exported_free_functions": 363,
+    "exported_classes": 529,
+    "exported_free_functions": 364,
     "registered_classes": 776,
     "exported_not_registered": 5,
     "registered_function_modules": 13,
-    "registered_header_only": 240,
+    "registered_header_only": 239,
     "registered_stale": 0,
     "registered_with_test": 684,
     "registered_test_unresolved": 0,
@@ -1651,6 +1651,11 @@
     },
     {
       "name": "apply_theme",
+      "header": "viz/backends/qt/services/qttheme.h",
+      "library": "viz"
+    },
+    {
+      "name": "register_bundled_fonts",
       "header": "viz/backends/qt/services/qttheme.h",
       "library": "viz"
     },
@@ -3799,8 +3804,8 @@
       "name": "CommandLineValueInfo",
       "header": "base/command_line.h",
       "library": "base",
-      "kind": "header-only",
-      "exported": false,
+      "kind": "exported-class",
+      "exported": true,
       "registered": true,
       "registry_status": "documented",
       "test": "test_base_command_line",

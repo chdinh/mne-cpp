@@ -269,7 +269,7 @@
       "ui_replaceable_tokens": 0,
       "ui_files": 1,
       "non_ui_files": 0,
-      "files": 170
+      "files": 168
     },
     "units": {
       "acquisition/mne_acq": {
@@ -874,7 +874,7 @@
         "by_category": {},
         "non_ui_tokens": 0,
         "ui_replaceable_tokens": 0,
-        "files": 6,
+        "files": 4,
         "ui_files": 0,
         "non_ui_files": 0,
         "modules": []
@@ -1152,15 +1152,14 @@
       "units": 6,
       "with_qt": [
         "mne_align",
-        "mne_anonymize_gui",
         "mne_dipole_fit"
       ],
-      "tokens": 795,
+      "tokens": 604,
       "non_ui_tokens": 0,
-      "ui_replaceable_tokens": 43,
-      "ui_files": 12,
+      "ui_replaceable_tokens": 24,
+      "ui_files": 9,
       "non_ui_files": 0,
-      "files": 87
+      "files": 99
     },
     "units": {
       "mne_align": {
@@ -1196,25 +1195,15 @@
         "non_ui_files": 0,
         "modules": []
       },
-      "mne_anonymize_gui": {
-        "tokens": 191,
-        "by_category": {
-          "files": 19,
-          "global": 19,
-          "objects_signals": 35,
-          "other": 28,
-          "strings": 62,
-          "time": 28
-        },
+      "mne_anonymize": {
+        "tokens": 0,
+        "by_category": {},
         "non_ui_tokens": 0,
-        "ui_replaceable_tokens": 19,
-        "files": 5,
-        "ui_files": 3,
+        "ui_replaceable_tokens": 0,
+        "files": 17,
+        "ui_files": 0,
         "non_ui_files": 0,
-        "modules": [
-          "Core",
-          "Widgets"
-        ]
+        "modules": []
       },
       "mne_browse": {
         "tokens": 0,

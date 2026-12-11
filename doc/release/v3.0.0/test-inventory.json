@@ -6,10 +6,10 @@
     "commit": "4e4bef9ad10ee33ccfe778c84d332be8477def8c"
   },
   "summary": {
-    "directories": 324,
+    "directories": 327,
     "registration": {
-      "unconditional": 314,
-      "conditional": 7,
+      "unconditional": 318,
+      "conditional": 6,
       "unregistered": 3
     },
     "missing_directories": [],
@@ -20,10 +20,10 @@
       "freesurfer": 3,
       "python": 14,
       "sample-data": 28,
-      "test-data": 118
+      "test-data": 122
     },
-    "gui": 22,
-    "with_qskip": 96,
+    "gui": 21,
+    "with_qskip": 97,
     "ci_excluded": {},
     "retry_paths": [],
     "ci": {
@@ -46,6 +46,10 @@
           "test_analyze_core",
           "test_analyze_headless",
           "test_analyze_window",
+          "test_anonymize_core",
+          "test_anonymize_headless",
+          "test_anonymize_paths",
+          "test_anonymize_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -290,6 +294,7 @@
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
           "test_mne_analyze_studio_workflow_integration",
+          "test_mne_anonymize_gui",
           "test_mne_browse_app",
           "test_mne_browse_data",
           "test_mne_channel_selection",
@@ -352,6 +357,10 @@
           "test_analyze_core",
           "test_analyze_headless",
           "test_analyze_window",
+          "test_anonymize_core",
+          "test_anonymize_headless",
+          "test_anonymize_paths",
+          "test_anonymize_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -596,6 +605,7 @@
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
           "test_mne_analyze_studio_workflow_integration",
+          "test_mne_anonymize_gui",
           "test_mne_browse_app",
           "test_mne_browse_data",
           "test_mne_channel_selection",
@@ -658,6 +668,10 @@
           "test_analyze_core",
           "test_analyze_headless",
           "test_analyze_window",
+          "test_anonymize_core",
+          "test_anonymize_headless",
+          "test_anonymize_paths",
+          "test_anonymize_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -902,6 +916,7 @@
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
           "test_mne_analyze_studio_workflow_integration",
+          "test_mne_anonymize_gui",
           "test_mne_browse_app",
           "test_mne_browse_data",
           "test_mne_channel_selection",
@@ -964,6 +979,10 @@
           "test_analyze_core",
           "test_analyze_headless",
           "test_analyze_window",
+          "test_anonymize_core",
+          "test_anonymize_headless",
+          "test_anonymize_paths",
+          "test_anonymize_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -1208,6 +1227,7 @@
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
           "test_mne_analyze_studio_workflow_integration",
+          "test_mne_anonymize_gui",
           "test_mne_browse_app",
           "test_mne_browse_data",
           "test_mne_channel_selection",
@@ -1270,6 +1290,10 @@
           "test_analyze_core",
           "test_analyze_headless",
           "test_analyze_window",
+          "test_anonymize_core",
+          "test_anonymize_headless",
+          "test_anonymize_paths",
+          "test_anonymize_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -1514,6 +1538,7 @@
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
           "test_mne_analyze_studio_workflow_integration",
+          "test_mne_anonymize_gui",
           "test_mne_browse_app",
           "test_mne_browse_data",
           "test_mne_channel_selection",
@@ -1576,6 +1601,10 @@
           "test_analyze_core",
           "test_analyze_headless",
           "test_analyze_window",
+          "test_anonymize_core",
+          "test_anonymize_headless",
+          "test_anonymize_paths",
+          "test_anonymize_window",
           "test_atlas_lookup",
           "test_base_latest_value",
           "test_base_portable_random",
@@ -1820,6 +1849,7 @@
           "test_mne_analyze_studio_scene_jsonrpc",
           "test_mne_analyze_studio_workbench",
           "test_mne_analyze_studio_workflow_integration",
+          "test_mne_anonymize_gui",
           "test_mne_browse_app",
           "test_mne_browse_data",
           "test_mne_channel_selection",
@@ -2487,6 +2517,152 @@
       "timeout": 900,
       "requirements": [
         "sample-data",
+        "test-data"
+      ],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": []
+    },
+    {
+      "name": "test_anonymize_core",
+      "cmake": "src/tests/test_anonymize_core/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_anonymize_core"
+      ],
+      "labels": [
+        "parity",
+        "requires-data",
+        "unit"
+      ],
+      "timeout": 300,
+      "requirements": [
+        "test-data"
+      ],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": []
+    },
+    {
+      "name": "test_anonymize_headless",
+      "cmake": "src/tests/test_anonymize_headless/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "mne_anonymize_gui_registry",
+        "mne_anonymize_gui_headless",
+        "mne_anonymize_gui_qt",
+        "mne_anonymize_gui_sdl",
+        "test_anonymize_headless"
+      ],
+      "labels": [
+        "integration",
+        "requires-data",
+        "unit"
+      ],
+      "timeout": 300,
+      "requirements": [
+        "test-data"
+      ],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": []
+    },
+    {
+      "name": "test_anonymize_paths",
+      "cmake": "src/tests/test_anonymize_paths/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_anonymize_paths"
+      ],
+      "labels": [
+        "integration",
+        "requires-data"
+      ],
+      "timeout": 900,
+      "requirements": [
+        "test-data"
+      ],
+      "gui": false,
+      "qskip_sites": 3,
+      "spawns_processes": true,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": []
+    },
+    {
+      "name": "test_anonymize_window",
+      "cmake": "src/tests/test_anonymize_window/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_anonymize_window"
+      ],
+      "labels": [
+        "integration",
+        "requires-data"
+      ],
+      "timeout": 300,
+      "requirements": [
         "test-data"
       ],
       "gui": false,
@@ -9610,43 +9786,6 @@
         "test-data"
       ],
       "gui": false,
-      "qskip_sites": 0,
-      "spawns_processes": true,
-      "ci_excluded_on": [],
-      "ci": {
-        "macos-26": "run",
-        "macos-26-qt-min": "run",
-        "ubuntu-24.04": "run",
-        "ubuntu-24.04-qt-min": "run",
-        "windows-2025-vs2026": "run",
-        "windows-2025-vs2026-qt-min": "run"
-      },
-      "registry_classes": []
-    },
-    {
-      "name": "test_mne_anonymize_gui",
-      "cmake": "src/tests/test_mne_anonymize_gui/CMakeLists.txt",
-      "registration": {
-        "state": "conditional",
-        "via": "src/tests/CMakeLists.txt",
-        "conditions": [
-          "BUILD_MNE_ANONYMIZE_GUI AND NOT WASM"
-        ],
-        "early_return_guard": null,
-        "unregistered_reason": null
-      },
-      "add_test_names": [
-        "test_mne_anonymize_gui"
-      ],
-      "labels": [
-        "gui",
-        "integration",
-        "parity",
-        "requires-data"
-      ],
-      "timeout": 120,
-      "requirements": [],
-      "gui": true,
       "qskip_sites": 1,
       "spawns_processes": true,
       "ci_excluded_on": [],
