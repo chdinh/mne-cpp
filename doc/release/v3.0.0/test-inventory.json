@@ -6,9 +6,9 @@
     "commit": "4e4bef9ad10ee33ccfe778c84d332be8477def8c"
   },
   "summary": {
-    "directories": 330,
+    "directories": 331,
     "registration": {
-      "unconditional": 321,
+      "unconditional": 322,
       "conditional": 6,
       "unregistered": 3
     },
@@ -20,10 +20,10 @@
       "freesurfer": 4,
       "python": 14,
       "sample-data": 30,
-      "test-data": 123
+      "test-data": 124
     },
     "gui": 21,
-    "with_qskip": 97,
+    "with_qskip": 98,
     "ci_excluded": {},
     "retry_paths": [],
     "ci": {
@@ -158,6 +158,7 @@
           "test_source_token",
           "test_stats_cluster_permutation_test",
           "test_stats_covariance_estimator",
+          "test_tool_check_eeg_locations",
           "test_viz_application",
           "test_viz_backend_conformance",
           "test_viz_brain_placement",
@@ -472,6 +473,7 @@
           "test_source_token",
           "test_stats_cluster_permutation_test",
           "test_stats_covariance_estimator",
+          "test_tool_check_eeg_locations",
           "test_viz_application",
           "test_viz_backend_conformance",
           "test_viz_brain_placement",
@@ -786,6 +788,7 @@
           "test_source_token",
           "test_stats_cluster_permutation_test",
           "test_stats_covariance_estimator",
+          "test_tool_check_eeg_locations",
           "test_viz_application",
           "test_viz_backend_conformance",
           "test_viz_brain_placement",
@@ -1100,6 +1103,7 @@
           "test_source_token",
           "test_stats_cluster_permutation_test",
           "test_stats_covariance_estimator",
+          "test_tool_check_eeg_locations",
           "test_viz_application",
           "test_viz_backend_conformance",
           "test_viz_brain_placement",
@@ -1414,6 +1418,7 @@
           "test_source_token",
           "test_stats_cluster_permutation_test",
           "test_stats_covariance_estimator",
+          "test_tool_check_eeg_locations",
           "test_viz_application",
           "test_viz_backend_conformance",
           "test_viz_brain_placement",
@@ -1728,6 +1733,7 @@
           "test_source_token",
           "test_stats_cluster_permutation_test",
           "test_stats_covariance_estimator",
+          "test_tool_check_eeg_locations",
           "test_viz_application",
           "test_viz_backend_conformance",
           "test_viz_brain_placement",
@@ -9569,7 +9575,7 @@
       "timeout": 60,
       "requirements": [],
       "gui": false,
-      "qskip_sites": 16,
+      "qskip_sites": 18,
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
@@ -11872,6 +11878,41 @@
       ]
     },
     {
+      "name": "test_tool_check_eeg_locations",
+      "cmake": "src/tests/test_tool_check_eeg_locations/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_tool_check_eeg_locations"
+      ],
+      "labels": [
+        "integration",
+        "requires-data"
+      ],
+      "timeout": 120,
+      "requirements": [
+        "test-data"
+      ],
+      "gui": false,
+      "qskip_sites": 5,
+      "spawns_processes": true,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": []
+    },
+    {
       "name": "test_tool_compute_pipeline",
       "cmake": "src/tests/test_tool_compute_pipeline/CMakeLists.txt",
       "registration": {
@@ -12424,7 +12465,7 @@
         "test-data"
       ],
       "gui": false,
-      "qskip_sites": 14,
+      "qskip_sites": 18,
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
