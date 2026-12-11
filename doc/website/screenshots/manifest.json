@@ -251,6 +251,151 @@
             }
         },
         {
+            "id": "mne-analyze/step-forward",
+            "kind": "mne_analyze_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.forward.compute", "params": {"file": "{tmp}/sample_audvis-meg-eeg-oct-6-fwd.fif"}},
+                    {"wait_for": "jobs"}
+                ]
+            }
+        },
+        {
+            "id": "mne-analyze/step-covariance",
+            "kind": "mne_analyze_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.covariance.compute", "params": {"measurement": "resources/data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif", "events": [1, 2, 3, 4], "file": "{tmp}/sample_audvis-cov.fif"}},
+                    {"wait_for": "jobs"}
+                ]
+            }
+        },
+        {
+            "id": "mne-analyze/step-inverse",
+            "kind": "mne_analyze_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.forward.compute", "params": {"file": "{tmp}/sample_audvis-meg-eeg-oct-6-fwd.fif"}},
+                    {"wait_for": "jobs"},
+                    {"run": "analyze.covariance.compute", "params": {"measurement": "resources/data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif", "events": [1, 2, 3, 4], "file": "{tmp}/sample_audvis-cov.fif"}},
+                    {"wait_for": "jobs"},
+                    {"run": "analyze.inverse.make", "params": {"file": "{tmp}/sample_audvis-meg-eeg-oct-6-inv.fif"}},
+                    {"wait_for": "jobs"},
+                    {"run": "analyze.results.apply_inverse", "params": {"method": "dSPM"}},
+                    {"wait_for": "estimate"}
+                ]
+            }
+        },
+        {
+            "id": "mne-analyze/cookbook-dspm",
+            "kind": "mne_analyze_window",
+            "size": [900, 700],
+            "requires_sample_data": true,
+            "setup": {
+                "tile": "brain",
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.forward.compute", "params": {"file": "{tmp}/sample_audvis-meg-eeg-oct-6-fwd.fif"}},
+                    {"wait_for": "jobs"},
+                    {"run": "analyze.covariance.compute", "params": {"measurement": "resources/data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif", "events": [1, 2, 3, 4], "file": "{tmp}/sample_audvis-cov.fif"}},
+                    {"wait_for": "jobs"},
+                    {"run": "analyze.inverse.make", "params": {"file": "{tmp}/sample_audvis-meg-eeg-oct-6-inv.fif"}},
+                    {"wait_for": "jobs"},
+                    {"run": "analyze.results.apply_inverse", "params": {"method": "dSPM"}},
+                    {"wait_for": "estimate"}
+                ]
+            }
+        },
+        {
+            "id": "mne-analyze/step-labels",
+            "kind": "mne_analyze_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.results.apply_inverse", "params": {"method": "dSPM", "pick_ori": "normal"}},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.labels.time_courses", "params": {"labels": ["superiortemporal-lh", "transversetemporal-lh", "superiortemporal-rh"], "modes": ["mean", "mean_flip", "pca_flip"]}}
+                ]
+            }
+        },
+        {
+            "id": "mne-analyze/labels",
+            "kind": "mne_analyze_window",
+            "size": [900, 520],
+            "requires_sample_data": true,
+            "setup": {
+                "tile": "labels",
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.results.apply_inverse", "params": {"method": "dSPM", "pick_ori": "normal"}},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.labels.time_courses", "params": {"labels": ["superiortemporal-lh", "transversetemporal-lh", "superiortemporal-rh"], "modes": ["mean", "mean_flip", "pca_flip"]}}
+                ]
+            }
+        },
+        {
+            "id": "mne-analyze/step-morph",
+            "kind": "mne_analyze_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.morph.compute", "params": {"file": "{tmp}/sample_audvis-dspm-left_auditory-fsaverage"}},
+                    {"wait_for": "jobs"},
+                    {"wait_for": "estimate"}
+                ]
+            }
+        },
+        {
+            "id": "mne-analyze/morph-brain",
+            "kind": "mne_analyze_window",
+            "size": [900, 700],
+            "requires_sample_data": true,
+            "setup": {
+                "tile": "brain",
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.morph.compute", "params": {"file": "{tmp}/sample_audvis-dspm-left_auditory-fsaverage"}},
+                    {"wait_for": "jobs"},
+                    {"wait_for": "estimate"}
+                ]
+            }
+        },
+        {
+            "id": "mne-analyze/step-movie",
+            "kind": "mne_analyze_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.movie.export", "params": {"tmin": 0.06, "tmax": 0.12, "step": 0.02, "width": 640, "height": 480, "folder": "{tmp}/movie"}},
+                    {"wait_for": "jobs"}
+                ]
+            }
+        },
+        {
             "id": "mne-analyze/brain",
             "kind": "mne_analyze_window",
             "size": [900, 700],

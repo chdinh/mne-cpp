@@ -11,12 +11,13 @@ surfaces, parcellations, labels and volumes, source estimates, dipoles and intra
 ![MNE Analyze with the dSPM of the left auditory response of the MNE sample data](/img/manual/auto/mne-analyze/results.png)
 
 :::info MNE Analyze 3.0 grows package by package
-MNE Analyze 3.0 is a new application (decision D55). This version works in the **Data**, **Anatomy** and **Results**
-steps: it opens subjects, measurements, results and projects, inspects them, sets up the source space, the BEM model
-and solution and the head surface of a subject, computes and shows source estimates with MNE, dSPM, sLORETA and
-eLORETA, and picks on the cortex and in the MRI. The steps **Alignment**, **Forward**, **Covariance** and **Inverse**
-say what they will do; they arrive with the next packages of the makeover, together with dipole fitting, labels,
-morphing and movies. It replaces the 2.x MNE Analyze and MNE Inspect;
+MNE Analyze 3.0 is a new application (decision D55). This version works in every step of the cookbook from the data to
+the source estimates: it opens subjects, measurements, results and projects and inspects them (**Data**), sets up the
+source space, the BEM model and solution and the head surface (**Anatomy**), aligns the head with the MRI
+(**Alignment**), computes the forward solution (**Forward**), the noise covariance (**Covariance**) and the inverse
+operator (**Inverse**), shows source estimates with MNE, dSPM, sLORETA and eLORETA and picks on the cortex and in the
+MRI (**Results**), reduces them to labels (**Labels**), morphs them to fsaverage (**Morph**) and writes them as movies
+(**Movie**). Dipole fitting arrives with the next package. It replaces the 2.x MNE Analyze and MNE Inspect;
 see [Migrating from 2.x](mne-analyze-migration.mdx).
 :::
 
@@ -50,7 +51,7 @@ The window is the window of MNE Scan in the colours of the MNE Analyze icon, lig
 
 | Part | What it shows |
 |---|---|
-| **Steps** (top) | The steps of the cookbook: Data, Anatomy, Alignment, Forward, Covariance, Inverse, Results. A click goes there; a step of a later package says what it will do. |
+| **Steps** (top) | The steps of the cookbook: Data, Anatomy, Alignment, Forward, Covariance, Inverse, Results, Labels, Morph, Movie. A click goes there and opens the step's panel. |
 | **Rail** (left) | **Files** lists the opened files (a click shows one in the file inspector), **Cookbook** the steps with their MNE-Python functions, **Help** the version. |
 | **Tiles** (centre) | The views below; each tile can be split, tabbed, maximised and detached. |
 | **Inspector** (right) | The metadata and coordinate frames of the file shown, the source estimate and its peak, the last pick, the view controls and where objects are placed. |
@@ -59,7 +60,8 @@ The window is the window of MNE Scan in the colours of the MNE Analyze icon, lig
 
 ![The steps of the cookbook in the side panel](/img/manual/auto/mne-analyze/cookbook.png)
 
-A step of a later package says what it will do, its functions in MNE-Python and what to do until then.
+The panel of each step holds the controls of its commands, generated from the commands, with a button that runs each,
+what the step would use and what it made, and the job running with its progress and a **Cancel** button.
 
 **Analyze Dark** (`--dark`, the theme field of the status bar or `view.theme`) suits dim rooms:
 
@@ -203,11 +205,58 @@ nose, the LPA and RPA in front of the ears. With the shipped transform (`analyze
 MNE Analyze replaces MNE Align, which recorded the digitization with a Polhemus digitizer and aligned it in a wizard;
 the [migration notes](mne-analyze-migration.mdx#from-mne-align) say where its parts went.
 
+## Forward
+
+The **Forward** step computes the forward solution as `mne.make_forward_solution(info, trans, src, bem, meg=True,
+eeg=True, mindist=5.0)` does: the MEG fields (accurate coil definitions) and the EEG potentials of free dipoles at every
+source of the source space, through the BEM solution, sources closer than 5 mm to the inner skull left out, in head
+coordinates (`analyze.forward.compute`, a job). It takes the source space and BEM solution opened last (else
+`bem/<subject>-oct-6-src.fif` and the subject's three-layer solution), the sensors of the measurement opened last and
+the head to MRI transform of the Alignment step (or a `-trans.fif` or operator opened); `analyze.forward.status` says
+which. It writes `<stem>-meg-eeg-oct-6-fwd.fif` next to the measurement and opens it.
+
+![The Forward step](/img/manual/auto/mne-analyze/step-forward.png)
+
+For the MNE sample data (`sample_audvis_raw.fif`, `sample-oct-6-src.fif`, the 5120-5120-5120 BEM solution,
+`sample_audvis_raw-trans.fif`) MNE Analyze keeps the same 3732 and 3766 sources as MNE-Python 1.11, leaves out the same
+366 and 332, and its 366 × 22494 gain matrix equals MNE-Python's to 6·10⁻⁶ of the largest entry
+(`test_fwd_sample_forward`, `test_analyze_headless`).
+
+## Covariance
+
+The **Covariance** step computes the noise covariance (`analyze.covariance.compute`, a job) of the pre-stimulus part of
+epochs, as `mne.compute_covariance(mne.Epochs(raw, events, event_id, tmin=-0.2, tmax=0.5, baseline=(None, 0),
+reject=dict(grad=4000e-13, mag=4e-12, eog=150e-6), proj=True), tmax=0, method="empirical")`, or of a whole empty-room
+recording, as `mne.compute_raw_covariance(raw, tstep=0.2, reject)`; it regularises it as `mne.cov.regularize(cov, info,
+mag=0.1, grad=0.1, eeg=0.1, proj=True)` unless **Regularize** is off, writes `<stem>-cov.fif` and opens it.
+
+![The Covariance step](/img/manual/auto/mne-analyze/step-covariance.png)
+
+For events 1 to 4 of the sample data MNE Analyze keeps the same 234 of 289 epochs as MNE-Python (nfree 28313); the 364
+channels of the regularised covariance equal MNE-Python's to 4·10⁻⁹, and the empty-room covariance of
+`ernoise_raw.fif` (305 channels, nfree 65999) to 5·10⁻⁹.
+
+## Inverse
+
+The **Inverse** step makes the inverse operator of the forward solution and the noise covariance opened last for the
+channels, bad channels and projectors of the evoked responses opened last, as
+`mne.minimum_norm.make_inverse_operator(info, fwd, cov, loose=0.2, depth=0.8)` (or `fixed=True`) does
+(`analyze.inverse.make`, a job), writes `<stem>-inv.fif` and opens it; **Compute Source Estimate** in the same panel
+applies it. For the sample data its 364 channels, 7498 sources and singular values equal MNE-Python's to 4·10⁻⁷, and
+the estimates of the left auditory response peak where MNE-Python's do: dSPM at 103.2 ms on vertex 66907 of the left
+superior temporal gyrus (16.46), sLORETA and eLORETA at 104.9 ms on vertex 61817 and MNE at 104.9 ms on vertex 60696,
+both in the bank of the superior temporal sulcus; the dSPM of the fixed operator peaks on vertex 66907 too.
+
+![The Inverse step with the dSPM of the left auditory response](/img/manual/auto/mne-analyze/step-inverse.png)
+
+![The dSPM of the operator made in MNE Analyze: the left superior temporal gyrus at 103 ms](/img/manual/auto/mne-analyze/cookbook-dspm.png)
+
 ## Results
 
 **Results › Compute Source Estimate** (`analyze.results.apply_inverse`) applies the inverse operator opened last to a
 condition of the evoked responses opened last, as `mne.minimum_norm.apply_inverse` does: the mean before the stimulus
-subtracted, λ² = 1 / SNR², `pick_ori=None`, with MNE, dSPM, sLORETA or eLORETA. The views go to the peak of the
+subtracted, λ² = 1 / SNR², `pick_ori=None` (the norm of the orientations) or `"normal"` (the signed component normal to
+the cortex), with MNE, dSPM, sLORETA or eLORETA. The views go to the peak of the
 estimate after the stimulus; the inspector names its time, vertex, aparc label and position.
 
 For the left auditory response of the MNE sample data (dSPM, SNR 3), MNE Analyze and MNE-Python agree: the peak lies
@@ -224,6 +273,53 @@ in MRI surface RAS and in scanner RAS of the T1, its T1 voxel and the value of t
 crosshair moves to it.
 
 ![The MRI at the peak of the estimate](/img/manual/auto/mne-analyze/mri.png)
+
+## Labels
+
+The **Labels** step reduces the estimate shown to labels of a parcellation of the subject (`aparc` by default;
+`analyze.labels.list` names them as `mne.read_labels_from_annot` does), as `mne.extract_label_time_course(stc, labels,
+src, mode)` does (`analyze.labels.time_courses`, undoable): **mean** over the label's sources, **mean_flip** with the
+sign of the sources whose normals point against the label's dominant normal flipped (`mne.label_sign_flip`),
+**pca_flip** the first principal component signed the same way and scaled by the power in the label, **max** the
+largest absolute value. The flips are for signed estimates: compute the estimate with `pick_ori` `normal`. The
+**Label time courses** tile shows one line per label and mode, coloured by label, dashed by mode.
+
+![The Labels step](/img/manual/auto/mne-analyze/step-labels.png)
+
+![The signed dSPM of the left auditory response in three aparc labels](/img/manual/auto/mne-analyze/labels.png)
+
+For the signed dSPM of the left auditory response the time courses of every aparc label and mode equal MNE-Python's to
+3·10⁻⁸ (`test_inv_sample_results`, `test_analyze_headless`): the superior temporal gyrus of the left hemisphere has its
+negative N100 at 95 to 103 ms.
+
+## Morph
+
+The **Morph** step morphs the estimate shown to another subject, fsaverage by default, as
+`mne.compute_source_morph(src, subject, "fsaverage", spacing=5, smooth=None).apply(stc)` does
+(`analyze.morph.compute`, a job): the estimate is spread over the subject's surface by smoothing steps until every
+vertex is reached, then taken to the 10242 ico-5 vertices per hemisphere of fsaverage through the morph map of the
+registered spheres (`morph-maps/sample-fsaverage-morph.fif` when it is there, else computed). It writes the morphed
+estimate as `-lh.stc` and `-rh.stc` and shows it on fsaverage's cortex; the measurement, BEM and alignment of the
+subject it came from are not shown on fsaverage. `analyze.morph.show` goes back to the subject's own estimate and
+forth (undoable). fsaverage has to be in the subjects folder: `mne.datasets.fetch_fsaverage(subjects_dir)` puts it there.
+
+![The Morph step: the dSPM on fsaverage](/img/manual/auto/mne-analyze/step-morph.png)
+
+![The dSPM of the left auditory response morphed to fsaverage](/img/manual/auto/mne-analyze/morph-brain.png)
+
+For the sample data the morph matrix has the same 20484 × 7498 shape, 668249 non-zeros and 17 and 14 smoothing steps
+as MNE-Python's, and the morphed dSPM peaks where MNE-Python's does: at 101.6 ms on vertex 7718 of fsaverage's left
+superior temporal gyrus (13.72) for the operator made in MNE Analyze, at 103.2 ms on the same vertex for the MEG
+operator of the sample data; the values agree to 10⁻⁵ of the peak.
+
+## Movie
+
+The **Movie** step writes the estimate on the brain tile over time, as `Brain.save_movie` does
+(`analyze.movie.export`, a job): one frame every step from the start to the end time (the sample nearest each time),
+each with its time in the corner, as numbered PNG frames and an animated PNG (`movie.png`) that plays them in a loop,
+into a folder next to the evoked responses. The view keeps the time it had.
+
+![The Movie step](/img/manual/auto/mne-analyze/step-movie.png)
 
 ## Commands, scripts and agents
 
@@ -247,8 +343,14 @@ headless.
 | `analyze.coreg.fit_fiducials`, `.fit_icp`, `.omit` | Fits the head to MRI transform to the fiducials and to the head shape (a job); leaves out distant head shape points |
 | `analyze.coreg.nudge`, `.trans`, `.reset` | Moves and turns the transform; takes a `-trans.fif`; resets it (all undoable) |
 | `analyze.coreg.save`, `.fiducials.save`, `.status` | Writes the `-trans.fif` and the MRI fiducials; the transform with the distances of the points to the scalp |
+| `analyze.forward.compute`, `.status` | Computes the forward solution (a job); what the step would use |
+| `analyze.covariance.compute` | Computes the noise covariance of epochs or empty-room data, regularised (a job) |
+| `analyze.inverse.make` | Makes the inverse operator (a job) |
 | `app.jobs`, `app.job`, `app.cancel` | The jobs and their progress; waits for one (`wait_s`); cancels one |
-| `analyze.results.apply_inverse`, `analyze.results.peak` | Computes a source estimate; where it is largest |
+| `analyze.results.apply_inverse`, `analyze.results.peak` | Computes a source estimate (norm or normal); where it is largest |
+| `analyze.labels.list`, `analyze.labels.time_courses` | The labels of a parcellation; the time courses of the estimate in labels (undoable) |
+| `analyze.morph.compute`, `analyze.morph.show` | Morphs the estimate to fsaverage (a job); shows the morphed or the subject's estimate (undoable) |
+| `analyze.movie.export` | Writes the estimate on the brain over time as PNG frames and an animated PNG (a job) |
 | `analyze.pick` | Picks a vertex: label, position in the MRI, value |
 | `analyze.view.*` | Surface, hemisphere, direction, time, thresholds, colour map, layers, condition, crosshair (undoable) |
 | `analyze.status`, `analyze.view.state` | The state of the session and of the view |
