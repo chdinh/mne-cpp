@@ -150,6 +150,17 @@ public:
     void cancelLoading();
 
     /**
+     * Waits for the loading in progress and takes its result now, on the owner's thread, rather than when the
+     * dispatcher hands it over: the loaded callback has run when this returns, and the result the loading thread
+     * handed to the dispatcher is dropped.
+     *
+     * @return Whether a source estimate is loaded.
+     *
+     * @since 3.0.0
+     */
+    bool finishLoading();
+
+    /**
      * @return true while an async STC load is in progress.
      */
     bool isLoading() const
@@ -330,6 +341,7 @@ private:
     std::unique_ptr<STCLoadingWorker> m_stcWorker;    /**< Worker performing the async STC load. */
     int m_currentTimePoint = 0;                       /**< Current time-point index. */
     bool m_isLoading = false;                         /**< True while async load is in progress. */
+    bool m_loadSucceeded = false;                     /**< Whether the loading thread succeeded; read once it is joined. */
     bool m_isStreaming = false;                       /**< True while real-time streaming is active. */
 
     std::function<void(int)> m_loadedCallback;                                                                         /**< Receives loaded. */

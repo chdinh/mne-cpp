@@ -94,6 +94,14 @@ public:
     /** @return What the scene shows: surface, layers in the scene, estimate, slices, electrodes, notes. */
     [[nodiscard]] JSONObject inspect() const;
 
+    /**
+     * Finishes loading the estimate that is being loaded on its thread and shows it now, as its loading would on a
+     * later frame, so a screenshot drawn next shows the estimate the session holds.
+     *
+     * @since 3.0.0
+     */
+    void settle();
+
     /** @return Whether the estimate's colours are on the cortex (its loading finished). */
     [[nodiscard]] bool estimate_shown() const
     {

@@ -1767,6 +1767,13 @@ mne::Expected<void> BrainSceneView::loadSourceEstimate(const mne::SourceEstimate
 
 //=============================================================================================================
 
+bool BrainSceneView::finishSourceEstimateLoading()
+{
+    return m_sourceSession.finishLoading();
+}
+
+//=============================================================================================================
+
 void BrainSceneView::onSourceEstimateLoaded(int numTimePoints)
 {
     setVisualizationMode("Source Estimate");

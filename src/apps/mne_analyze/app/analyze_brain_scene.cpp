@@ -473,6 +473,13 @@ void AnalyzeBrainScene::load_estimate()
 
 //=============================================================================================================
 
+void AnalyzeBrainScene::settle()
+{
+    m_view->finishSourceEstimateLoading();
+}
+
+//=============================================================================================================
+
 void AnalyzeBrainScene::slice_mri()
 {
     if (m_mode != Mode::Multimodal) {

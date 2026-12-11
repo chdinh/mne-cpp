@@ -155,7 +155,10 @@ bool SourceEstimateSession::startLoading(const std::map<std::string, std::shared
             }
         });
     });
+    m_loadSucceeded = false;
     m_stcWorker->setFinishedCallback([this, generation](bool success) {
+        // Read by finishLoading() only after the thread is joined
+        m_loadSucceeded = success;
         m_dispatcher([this, generation, success] {
             if (generation == m_loadGeneration)
                 onStcLoadingFinished(success);
@@ -166,6 +169,22 @@ bool SourceEstimateSession::startLoading(const std::map<std::string, std::shared
     m_loadingThread = std::jthread([worker = m_stcWorker.get()] { worker->process(); });
 
     return true;
+}
+
+//=============================================================================================================
+
+bool SourceEstimateSession::finishLoading()
+{
+    if (!m_isLoading) {
+        return isLoaded();
+    }
+    if (m_loadingThread.joinable()) {
+        m_loadingThread.join();
+    }
+    // The result the thread handed to the dispatcher is of an older generation now and dropped
+    ++m_loadGeneration;
+    onStcLoadingFinished(m_loadSucceeded);
+    return isLoaded();
 }
 
 //=============================================================================================================

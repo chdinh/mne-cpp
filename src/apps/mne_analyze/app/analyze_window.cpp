@@ -234,6 +234,11 @@ AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, 
 
     frame.set_chrome_handler([this](const std::string& command) { return chrome_command(command); });
     frame.set_inspect_handler([this]() { return inspect(); });
+    // An estimate loads on its own thread; a screenshot waits for it rather than drawing the cortex without it
+    frame.set_settle_handler([this]() {
+        m_brain->settle();
+        m_multimodal->settle();
+    });
     frame.set_theme_listener([this](const Theme& theme) { apply_theme(theme); });
     m_listener = session.add_listener([this](AnalyzeSession::Change change) { on_change(change); });
     m_jobListener = application.add_job_listener([this](const JobStatus& job) { on_job(job); });

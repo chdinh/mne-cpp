@@ -251,6 +251,13 @@ void ApplicationFrame::set_inspect_handler(std::function<JSONObject()> handler)
 
 //=============================================================================================================
 
+void ApplicationFrame::set_settle_handler(std::function<void()> handler)
+{
+    m_settleHandler = std::move(handler);
+}
+
+//=============================================================================================================
+
 void ApplicationFrame::refresh_commands()
 {
     m_commandsChanged->store(false);
@@ -688,6 +695,9 @@ JSONObject ApplicationFrame::inspect()
 
 std::optional<Image> ApplicationFrame::screenshot(const std::string& tile, int width, int height, double ratio)
 {
+    if (m_settleHandler) {
+        m_settleHandler();
+    }
     const RenderSurfaceSize host = m_hostSize;
     std::optional<Image> image = render_window_image(*m_root, m_workspace, *m_metrics, host, tile, width, height, ratio);
     m_hostSize = host;

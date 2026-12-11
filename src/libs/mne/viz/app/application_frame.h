@@ -157,6 +157,16 @@ public:
 
     //=========================================================================================================
     /**
+     * @param[in] handler   Called before screenshot() draws: brings what the application's views still compute on
+     *                      other threads (e.g. a source estimate being loaded) into them, so the image shows the
+     *                      state its commands report; empty for none.
+     *
+     * @since 3.0.0
+     */
+    void set_settle_handler(std::function<void()> handler);
+
+    //=========================================================================================================
+    /**
      * @param[in] listener  Called after the theme changed, so the application redraws its views; empty for none.
      *
      * @since 3.0.0
@@ -249,6 +259,7 @@ private:
     std::function<void(const Theme&)> m_themeListener;
     std::function<bool(const std::string&)> m_chromeHandler;
     std::function<JSONObject()> m_inspectHandler;
+    std::function<void()> m_settleHandler;
     std::shared_ptr<std::atomic<bool>> m_commandsChanged;
     std::uint64_t m_registryListener = 0;
     bool m_started = false;

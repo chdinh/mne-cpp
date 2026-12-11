@@ -473,6 +473,17 @@ public:
     [[nodiscard]] mne::Expected<void> loadSourceEstimate(const mne::SourceEstimate& stc, const mne::SourceSpaces& src,
                                                          const SurfaceSpread& spread = SurfaceSpread::fill_then_smooth(5));
 
+    /**
+     * Finishes the loading of a source estimate in progress now: waits for its thread and shows the estimate, with the
+     * source_estimate_loaded callback, before it returns rather than on a later frame. A screenshot drawn next shows
+     * it.
+     *
+     * @return Whether a source estimate is loaded.
+     *
+     * @since 3.0.0
+     */
+    bool finishSourceEstimateLoading();
+
     /** @param[in] fifPath Measurement file. @return Whether sensors or digitizers were added to the tree. @since 3.0.0 */
     bool loadSensors(const std::filesystem::path& fifPath);
 
