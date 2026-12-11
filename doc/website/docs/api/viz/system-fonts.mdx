@@ -38,7 +38,7 @@ classDiagram
 
 ## Public Methods
 
-### SystemFonts(directories, preferred_families)
+### SystemFonts(directories, preferred_families, index_file)
 
 **Parameters:**
 
@@ -48,13 +48,16 @@ classDiagram
 - **preferred_families** : *std::vector&lt; std::string &gt;*
   Families tried in order for fonts without family.
 
+- **index_file** : *std::filesystem::path*
+  File that keeps the index between processes, one per set of directories; empty for none. A font file whose size and modification time match its record is not opened again: with an on-access virus scanner every open waits for a verdict, which under load makes a scan of hundreds of fonts take minutes.
+
 ---
 
 ### faces()
 
 **Returns:**
 
-- *const std::vector&lt; [SystemFontInfo](/docs/api/viz/system-font-info) &gt; &* — Every installed TrueType face, sorted by path; scanned on the first call.
+- *const std::vector&lt; [SystemFontInfo](/docs/api/viz/system-font-info) &gt; &* — Every installed TrueType face, sorted by path; scanned on the first call, from the index file where a font file is unchanged.
 
 ---
 
@@ -112,7 +115,15 @@ classDiagram
 
 **Returns:**
 
-- *std::shared_ptr&lt; const [SystemFonts](/docs/api/viz/system-fonts) &gt;* — The fonts of `default_directories()`, shared by the whole process.
+- *std::shared_ptr&lt; const [SystemFonts](/docs/api/viz/system-fonts) &gt;* — The fonts of `default_directories()`, shared by the whole process, with the index file `default_index_file()`.
+
+---
+
+### default_index_file()
+
+**Returns:**
+
+- *std::filesystem::path* — The index file of `shared()`: system_fonts.index in `mne::user_settings_dir()`.
 
 ---
 
