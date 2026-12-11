@@ -15,6 +15,8 @@
  * BackendDescription with InferenceBackendRegistry, which loads the best ModelVariant of a model for the hardware;
  * the ONNX Runtime backend is the library mne_ml_onnx (<mne/ml/backends/onnx/ml_onnx.h>), so mne_ml links no
  * inference runtime.
+ *
+ * Opt-in, included directly where it is used: the Universal Brain Model encoder (<mne/ml/universal_brain_encoder.h>).
  */
 
 #ifndef ML_ML_H

@@ -22,6 +22,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <iphlpapi.h>
+#include <psapi.h>
 #elif !defined(__EMSCRIPTEN__)
 #include <cerrno>
 #include <csignal>
@@ -30,6 +31,7 @@
 #include <net/if.h>
 #include <poll.h>
 #include <spawn.h>
+#include <sys/resource.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -727,6 +729,29 @@ std::string_view mne::cpu_architecture()
     return "riscv64";
 #else
     return "unknown";
+#endif
+}
+
+//=============================================================================================================
+
+std::uint64_t mne::peak_memory_bytes() noexcept
+{
+#if defined(_WIN32)
+    PROCESS_MEMORY_COUNTERS counters{};
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)) == 0)
+        return 0;
+    return static_cast<std::uint64_t>(counters.PeakWorkingSetSize);
+#elif defined(__EMSCRIPTEN__)
+    return 0;
+#else
+    rusage usage{};
+    if (getrusage(RUSAGE_SELF, &usage) != 0)
+        return 0;
+#if defined(__APPLE__)
+    return static_cast<std::uint64_t>(usage.ru_maxrss); // bytes on macOS
+#else
+    return static_cast<std::uint64_t>(usage.ru_maxrss) * 1024U; // KiB on Linux
+#endif
 #endif
 }
 

@@ -14,6 +14,7 @@ set(SOURCES
   model_variant.cpp
   model_trainer.cpp
   robust_scaler.cpp
+  universal_brain_encoder.cpp
   decoding/csp.cpp
   decoding/spoc.cpp
   decoding/ssd.cpp
@@ -32,6 +33,7 @@ set(HEADERS
   model_variant.h
   model_trainer.h
   robust_scaler.h
+  universal_brain_encoder.h
   decoding/csp.h
   decoding/spoc.h
   decoding/ssd.h

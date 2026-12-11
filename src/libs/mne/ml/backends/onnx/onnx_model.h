@@ -161,18 +161,18 @@ public:
 
     //=========================================================================================================
     /**
-     * Creates a session of its own for per-block inference, on the CPU whatever device load_variant() chose (other
-     * devices join the measured placements later): CPU execution provider with @p placement.threads
-     * operator threads (one runs on the caller's thread alone), memory arena and memory pattern on, and the buffers
-     * bound once through an ONNX Runtime IoBinding, so run() passes no arguments and copies nothing. ONNX Runtime
-     * still allocates inside Run (its execution frame), so BoundInference::allocation_free() is false.
+     * Creates a session of its own for per-block inference, on the device load_variant() chose (its execution
+     * provider as there, nodes it does not take on the CPU; load() runs on the CPU): @p placement.threads operator
+     * threads of the CPU provider (one runs on the caller's thread alone), memory arena and memory pattern on, and the
+     * buffers bound once through an ONNX Runtime IoBinding, so run() passes no arguments and copies nothing. ONNX
+     * Runtime still allocates inside Run (its execution frame), so BoundInference::allocation_free() is false.
      *
      * @param[in] inputs      One buffer per input of the model.
      * @param[in] outputs     Buffers of the outputs to keep.
      * @param[in] placement   Operator threads and spinning.
      *
-     * @return The bound model, or Unsupported (no model loaded), Format (a name, shape or element type that does not
-     *         match, no output bound, or an ONNX Runtime error).
+     * @return The bound model, or Unsupported (no model loaded, or the device's provider cannot start), Format (a
+     *         name, shape or element type that does not match, no output bound, or an ONNX Runtime error).
      * @since 3.0.0
      */
     [[nodiscard]] Expected<std::unique_ptr<BoundInference>> bind(std::span<const TensorBinding> inputs, std::span<const TensorBinding> outputs,
@@ -187,6 +187,7 @@ private:
     std::string m_modelPath;                          /**< Path to ONNX model file. */
     ModelTask m_taskType = ModelTask::Classification; /**< Task type.               */
     InferenceDevice m_device{};                       /**< Device of the session's execution provider; {} is the CPU. */
+    ModelPrecision m_precision{};                     /**< Precision of the loaded variant; {} is float64. */
 
     std::unique_ptr<Ort::Session> m_session;         /**< ORT inference session.              */
     std::unique_ptr<Ort::MemoryInfo> m_memoryInfo;   /**< CPU memory info (reused).            */

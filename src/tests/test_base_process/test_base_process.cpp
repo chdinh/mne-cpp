@@ -144,6 +144,7 @@ private slots:
     void findsTheSettingsFolder();
     void opensOnlyAPathThatExists();
     void describesTheHostLikeQSysInfo();
+    void measuresThePeakMemory();
     void listsTheHardwareAddressesTheSystemReports();
 };
 
@@ -386,6 +387,23 @@ void TestBaseProcess::describesTheHostLikeQSysInfo()
     // "Windows Server 2025 (10.0.26100)" vs "Windows Server 2025 Version 24H2"
     QVERIFY2(qt.starts_with(ours.substr(0, ours.find(" ("))), (ours + " vs " + qt).c_str());
 #endif
+}
+
+//=============================================================================================================
+
+void TestBaseProcess::measuresThePeakMemory()
+{
+    // 64 MiB written page by page are resident at once, so the peak is at least that and never decreases
+    constexpr std::size_t bytes = std::size_t{64} << 20U;
+    const std::uint64_t before = peak_memory_bytes();
+    std::vector<char> block(bytes);
+    for (std::size_t i = 0; i < block.size(); i += 4096) {
+        block[i] = static_cast<char>(i);
+    }
+    const std::uint64_t after = peak_memory_bytes();
+    QVERIFY(after >= before);
+    QVERIFY2(after >= bytes, std::to_string(after).c_str());
+    QVERIFY(block[4096] == static_cast<char>(4096));
 }
 
 //=============================================================================================================

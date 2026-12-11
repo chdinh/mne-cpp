@@ -202,6 +202,17 @@ BASESHARED_EXPORT std::string os_pretty_name();
  */
 BASESHARED_EXPORT std::string_view cpu_architecture();
 
+//=============================================================================================================
+/**
+ * The most physical memory this process has held at once: the peak resident set size (getrusage on macOS and Linux)
+ * or peak working set (Windows), e.g. to measure what loading and running a model costs.
+ *
+ * @return Bytes; 0 where the platform does not tell (WebAssembly).
+ *
+ * @since 3.0.0
+ */
+BASESHARED_EXPORT std::uint64_t peak_memory_bytes() noexcept;
+
 /** A 48-bit hardware (MAC) address, most significant byte first. */
 using HardwareAddress = std::array<std::uint8_t, 6>;
 

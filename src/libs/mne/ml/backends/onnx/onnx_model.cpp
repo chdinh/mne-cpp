@@ -444,6 +444,7 @@ Expected<void> ONNXModel::open(const std::string& path, InferenceDevice device, 
         m_memoryInfo = std::make_unique<Ort::MemoryInfo>(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault));
         m_modelPath = path;
         m_device = device;
+        m_precision = precision;
         m_inputNames = std::move(inputNames);
         m_inputShapes = std::move(inputShapes);
         m_outputNames = std::move(outputNames);
@@ -540,6 +541,7 @@ Expected<std::unique_ptr<BoundInference>> ONNXModel::bind(std::span<const Tensor
         options.EnableMemPattern();
         options.AddConfigEntry("session.intra_op.allow_spinning", placement.spinning ? "1" : "0");
         options.AddConfigEntry("session.inter_op.allow_spinning", "0");
+        append_provider(options, m_device, m_precision);
         auto bound = std::make_unique<ONNXBoundInference>(Ort::Session(ortEnv(), mne::path_from_utf8(m_modelPath).c_str(), options), placement);
         bound->reserve(inputs.size() + outputs.size());
         for (const TensorBinding& binding : inputs) {
@@ -550,6 +552,8 @@ Expected<std::unique_ptr<BoundInference>> ONNXModel::bind(std::span<const Tensor
         }
         return std::unique_ptr<BoundInference>(std::move(bound));
     } catch (const Ort::Exception& e) {
-        return fail(ErrorCode::Format, "ONNX Runtime cannot bind {}: {}", m_modelPath, e.what());
+        return fail(ErrorCode::Format, "ONNX Runtime cannot bind {} on {}: {}", m_modelPath, inference_device_name(m_device), e.what());
+    } catch (const Error& e) {
+        return std::unexpected(e);
     }
 }
