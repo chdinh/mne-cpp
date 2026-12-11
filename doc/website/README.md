@@ -81,9 +81,9 @@ the commands of its `setup`:
 
 | Key       | Type / values                                   | Effect |
 |-----------|-------------------------------------------------|--------|
-| `dark`    | bool                                            | Analyze Dark instead of Analyze Light. |
+| `dark`    | bool                                            | Dark instead of Light. |
 | `tile`    | tile id (`brain`, `inspect`, `mri`, `evoked`, `files`, `raw`) | Draws that tile alone; the whole window without it. |
-| `actions` | array of `{"run": "<command>", "params": {...}}`, `{"chrome": "<command>"}`, `{"wait_s": s}`, `{"wait_for": "estimate"}` | Registry commands (a `file` in `{tmp}/` goes to a temporary folder, another relative one is resolved against the repository), commands of the window's chrome such as `rail.cookbook` or `step.anatomy`, waits. |
+| `actions` | array of `{"run": "<command>", "params": {...}}`, `{"chrome": "<command>"}`, `{"trigger": "<command>"}`, `{"wait_s": s}`, `{"wait_for": "estimate"}` | Registry commands (a `file` in `{tmp}/` goes to a temporary folder, another relative one is resolved against the repository), commands of the window's chrome such as `rail.cookbook` or `step.anatomy`, controls of the frame as a click on them such as `arrange.open` (the layout popover), waits. |
 
 The `mne-analyze/*` entries in `screenshots/manifest.json` use it.
 

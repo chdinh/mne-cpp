@@ -2239,8 +2239,8 @@
     },
     {
       "name": "ex_viz_workbench",
-      "title": "Draw the MNE Scan workbench in Clinic Light and Recording Dark, headless or in SDL windows",
-      "brief": "The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in Clinic Light and Recording Dark",
+      "title": "Draw the MNE Scan workbench in its Light and Dark themes, headless or in SDL windows",
+      "brief": "The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in the Light and Dark themes",
       "url": "/docs/examples/viz/ex_viz_workbench/",
       "library": "viz",
       "libraries": [

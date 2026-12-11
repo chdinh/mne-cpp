@@ -583,8 +583,8 @@
     "test_viz_workbench": {
       "generators": [],
       "fixtures": {
-        "src/tests/test_viz_workbench/data/workbench_dark.png": "85d81ebd66e1c60c5c8185918a669cb5853455b8968c2e019b440c3bc312262c",
-        "src/tests/test_viz_workbench/data/workbench_light.png": "a2709449f065be10015414dcc845a54b6a9a4accde7b498e2d94c765ec01140d"
+        "src/tests/test_viz_workbench/data/workbench_dark.png": "b7bfb9ba503db3f21fcba3ae357111a440fa34a6d8c7d5bd3e4e1c74d20bc6a3",
+        "src/tests/test_viz_workbench/data/workbench_light.png": "572e974afa446bae990b3ba99ee57803a7371c50c407b2f125f7f737228edfa9"
       }
     }
   }

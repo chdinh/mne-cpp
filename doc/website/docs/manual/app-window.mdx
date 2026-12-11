@@ -1,0 +1,81 @@
+---
+title: The Application Window
+sidebar_label: The Application Window
+---
+# The Application Window
+
+MNE Scan, MNE Analyze, MNE Browse and MNE Anonymize share one window, drawn by `mne_viz` alone: the same parts, the
+same controls and the same commands, in the colours of each application's icon.
+
+| Part | What it is |
+|---|---|
+| **Top bar** | The application and the subject, the **steps** of its workflow (a click goes there), the **layout button**, the command search (`Ctrl+K`, `⌘K` on macOS) and the health chips. |
+| **Rail and side panel** (left) | The icons of the side panels; the panel of the active one opens beside the rail. **Step** holds the controls of the current step. |
+| **Tiles** (centre) | The views of the current step, split, tabbed, maximised or in windows of their own. |
+| **Inspector** (right) | Details of what is picked or of the step, named by what it shows. |
+| **Status bar** | What the application works on, its jobs, the theme (**Light** or **Dark**) and the alerts. |
+
+## Steps show what they need
+
+Each step of the workflow opens only the tiles it works with and what it produces; the others are hidden, not closed,
+and come back in a step that needs them. In MNE Analyze, for example, **Labels** shows the brain with the source
+estimate beside the label time courses, **Alignment** the head with the digitized points beside the MRI. The pages of
+the applications list their steps.
+
+## Hide and show tiles
+
+- **Hide** a tile with the eye button in its header, next to **Maximise**, or with **Hide** in its **⋯** menu.
+- **Show** it again with the **layout button** in the top bar, next to the search: its popover lists every tile of the
+  window and both side panels, each with an eye. An open eye shows, a struck-through eye hides. The button has a dot
+  while tiles are hidden.
+
+![The layout popover in MNE Analyze: every tile and both side panels with their eyes, the inspector mode and Reset layout](/img/manual/auto/mne-analyze/layout-popover.png)
+
+What you change - tiles hidden or shown, moved, resized or maximised, the side panel collapsed - is remembered for the
+step and the application, also after the application is closed (in `layout.json` of the application's settings folder,
+e.g. `~/Library/Application Support/MNE-CPP/mne_analyze/` on macOS, `%APPDATA%\MNE-CPP\mne_analyze\` on Windows,
+`~/.config/mne-cpp/mne_analyze/` on Linux). **Reset layout** in the popover (also in the **View** menu and the palette)
+shows the step as the application arranges it. Every change can be undone with `Ctrl+Z`.
+
+## Side panel
+
+A click on the active icon of the rail collapses its panel and gives its room to the tiles; another click opens it
+again, as in VS Code. The **×** of the panel collapses it too, and the panel's eye in the layout popover does both.
+In MNE Analyze, MNE Browse and MNE Anonymize **View › Toggle Side Panel** does it from the menu or the palette.
+
+## Inspector
+
+The inspector at the right follows a setting in the layout popover:
+
+| Mode | The inspector |
+|---|---|
+| **Automatic** (default) | opens when you pick something or a step shows details (the files of MNE Analyze's Data step, its coregistration, its source estimate) and closes when nothing is selected. |
+| **Always** | stays open while it has something to show. |
+| **Hidden** | stays closed; the eye in the popover opens it again. |
+
+The mode is kept for every step and the next start. The **×** of the inspector closes it until you pick something again.
+
+## Light and Dark
+
+Every application has two themes, **Light** and **Dark** (for dim MEG and MR rooms), in the accent colour of its icon:
+the field in the status bar, **View › Toggle Theme**, `view.theme` or `--dark` at the start switch them.
+
+![The layout popover in Dark](/img/manual/auto/mne-analyze/layout-popover-dark.png)
+
+## Commands
+
+The same operations are commands of the window's control endpoint, for scripts, agents and the workflow scenarios
+(`ui.*`, see [`mne_mcp`](tools-mcp.mdx)):
+
+| Command | Does |
+|---|---|
+| `ui.tiles.list` | Every tile with whether it is shown, hidden or in a window of its own and whether the step declares it; the step, the side panel, the inspector and its mode, the layout |
+| `ui.tiles.hide`, `ui.tiles.show` | Hides or shows a tile (`{"tile": "brain"}`) in the current step; undoable |
+| `ui.layout.reset` | The current step as the application arranges it; undoable |
+| `ui.inspector.mode` | `{"mode": "automatic"}`, `"always"` or `"hidden"`; undoable |
+| `ui.sidebar.toggle` | Collapses or opens the side panel, or sets it (`{"shown": false}`); undoable |
+| `ui.inspect` | The window as JSON, with `"layout"` as `ui.tiles.list` reports it |
+
+A command for a tile the window does not have fails with `unknown_tile`, one for a tile in a window of its own with
+`detached`, `ui.sidebar.toggle` without a side panel with `no_side_panel`; `view.focus` and `view.maximise` of a hidden
+tile fail with `hidden`. Each error says how to go on.

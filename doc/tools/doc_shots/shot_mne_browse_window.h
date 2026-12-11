@@ -27,10 +27,12 @@ struct ShotSpec;
  * browse.* commands of the setup as a user or an agent would, and draw the window (or one of its tiles) offscreen
  * through mne_viz's software renderer.
  *
- * Setup keys: `dark` (bool; Browse Dark instead of Browse Light), `tile` (a tile id to draw alone, e.g. "averages")
+ * Setup keys: `dark` (bool; Dark instead of Light), `tile` (a tile id to draw alone, e.g. "averages")
  * and `actions`, run in order, each one of
  *     {"run": "<command>", "params": {...}}  a registry command, e.g. "browse.sample.open" or "browse.average";
  *     {"chrome": "<command>"}                a window control, e.g. "step.average" or "rail.events";
+ *     {"trigger": "<command>"}               a control of the frame as a click on it, e.g. "arrange.open" (the layout
+ *                                            popover) or "arrange.tile.raw";
  *     {"wait_s": <seconds>}                  let the window run (side panels slide in).
  * A command that fails fails the shot.
  *

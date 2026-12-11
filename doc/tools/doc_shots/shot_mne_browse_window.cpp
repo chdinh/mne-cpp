@@ -112,6 +112,10 @@ bool renderMneBrowseWindow(const ShotSpec& spec, const QString& outPath, bool& s
                     break;
                 }
                 pump(frame, std::chrono::milliseconds(50));
+            } else if (action.contains(QStringLiteral("trigger"))) {
+                // A control of the window's chrome as a click on it, e.g. "arrange.open" for the layout popover
+                frame.trigger(action.value(QStringLiteral("trigger")).toString().toStdString());
+                pump(frame, std::chrono::milliseconds(50));
             } else if (action.contains(QStringLiteral("wait_s"))) {
                 pump(frame, std::chrono::milliseconds(static_cast<std::int64_t>(action.value(QStringLiteral("wait_s")).toDouble() * 1000.0)));
             } else {

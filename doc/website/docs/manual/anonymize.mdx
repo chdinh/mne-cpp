@@ -22,16 +22,17 @@ MNE Anonymize has three faces that run the same commands, so they write byte-ide
 ```bash
 mne_anonymize_gui                          # the window, with a welcome screen
 mne_anonymize_gui sample_audvis_raw.fif    # the window with this file open (several files may be given)
-mne_anonymize_gui --dark                   # Anonymize Dark instead of Anonymize Light
+mne_anonymize_gui --dark                   # Dark instead of Light
 mne_anonymize_gui --backend sdl            # the window drawn through SDL instead of Qt
 mne_anonymize_gui --headless --control     # no window: the commands over the control channel
 mne_anonymize_gui --registry-json          # the commands as JSON
 ```
 
-The window looks like MNE Scan and MNE Analyze, in the violet of the MNE Anonymize icon: the steps **Open**,
-**Review** and **Write** across the top, the files on the left, the personal information in the middle, the log
-below it, and the inspector with the options and the output on the right. Every action is also in the command
-palette (Ctrl+K).
+The window is the [application window](app-window.mdx) of MNE Scan and MNE Analyze, in the violet of the MNE Anonymize
+icon, Light or Dark: the steps **Open**, **Review** and **Write** across the top, the files on the left, the personal
+information in the middle, the log below it, and the inspector with the options and the output on the right. Review
+brings the personal information forward, Write the log; the layout button beside the search hides and shows tiles and
+side panels, and each step keeps what you change. Every action is also in the command palette (Ctrl+K).
 
 ![The welcome screen](/img/manual/auto/mne-anonymize/welcome.png)
 
@@ -84,7 +85,7 @@ Dates are given as YYYY-MM-DD (or as DDMMYYYY, like on the command line). A date
 file IDs, the helium info and the annotations with the measurement date. **Edit › Undo** (Ctrl+Z) takes a change of
 the options back.
 
-![Brute mode and shifted dates in Anonymize Dark](/img/manual/auto/mne-anonymize/options.png)
+![Brute mode and shifted dates in Dark](/img/manual/auto/mne-anonymize/options.png)
 
 ## Writing the anonymized files
 

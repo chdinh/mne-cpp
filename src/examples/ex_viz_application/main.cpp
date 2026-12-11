@@ -274,6 +274,24 @@ int main(int argc, char* argv[])
         std::fputs(statistics.summary(window.title(), "software renderer").c_str(), stdout);
         //! [screenshot_usage]
 
+        //! [window_layout_usage]
+        // The window management (D57): the tiles a step shows, what a person changes in it, the inspector mode; the
+        // ui.tiles.*, ui.layout.reset, ui.inspector.mode and ui.sidebar.toggle commands do the same, undoably
+        viz::WindowLayout& layout = frame.window_layout();
+        viz::StepLayout signalStep;
+        signalStep.step = "signal";
+        signalStep.tiles = {"signal"};
+        layout.set_steps({signalStep});
+        layout.enter("signal");
+        const bool hidden = application.run("ui.tiles.hide", JSONObject{{"tile", "signal"}}).has_value() && frame.workspace().is_hidden("signal");
+        const bool shown = application.run("edit.undo").has_value() && !frame.workspace().is_hidden("signal");
+        const CommandOutcome always = application.run("ui.inspector.mode", JSONObject{{"mode", "always"}});
+        const std::string mode = always ? (*always)["mode"].to_std_string() : std::string("?");
+        static_cast<void>(application.run("edit.undo"));
+        std::printf("step '%s': the signal hidden %s and shown again %s by edit.undo; inspector mode '%s' undone to '%s'\n", layout.step().c_str(), hidden ? "yes" : "no",
+                    shown ? "yes" : "no", mode.c_str(), std::string(viz::inspector_mode_name(frame.shell().inspector_mode())).c_str());
+        //! [window_layout_usage]
+
         // The sweep as a job: its result arrives with the updates of the application's thread
         const CommandOutcome sweeping = application.run("example.sweep", JSONObject{{"to", 8}});
         const std::string job = sweeping ? (*sweeping)["job"].to_std_string() : std::string();

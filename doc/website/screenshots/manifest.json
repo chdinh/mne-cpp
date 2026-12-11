@@ -351,6 +351,39 @@
             }
         },
         {
+            "id": "mne-analyze/layout-popover",
+            "kind": "mne_analyze_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.results.apply_inverse", "params": {"method": "dSPM", "pick_ori": "normal"}},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.labels.time_courses", "params": {"labels": ["superiortemporal-lh", "transversetemporal-lh", "superiortemporal-rh"], "modes": ["mean", "mean_flip", "pca_flip"]}},
+                    {"trigger": "arrange.open"}
+                ]
+            }
+        },
+        {
+            "id": "mne-analyze/layout-popover-dark",
+            "kind": "mne_analyze_window",
+            "size": [1440, 900],
+            "requires_sample_data": true,
+            "setup": {
+                "dark": true,
+                "actions": [
+                    {"run": "analyze.sample.open"},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.results.apply_inverse", "params": {"method": "dSPM", "pick_ori": "normal"}},
+                    {"wait_for": "estimate"},
+                    {"run": "analyze.labels.time_courses", "params": {"labels": ["superiortemporal-lh", "transversetemporal-lh", "superiortemporal-rh"], "modes": ["mean", "mean_flip", "pca_flip"]}},
+                    {"trigger": "arrange.open"}
+                ]
+            }
+        },
+        {
             "id": "mne-analyze/step-morph",
             "kind": "mne_analyze_window",
             "size": [1440, 900],

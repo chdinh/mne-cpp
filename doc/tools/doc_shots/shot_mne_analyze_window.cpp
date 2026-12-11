@@ -142,6 +142,10 @@ bool renderMneAnalyzeWindow(const ShotSpec& spec, const QString& outPath, bool& 
                     ok = false;
                 }
                 pump(frame, []() { return false; }, std::chrono::milliseconds(100));
+            } else if (action.contains(QStringLiteral("trigger"))) {
+                // A control of the window's chrome as a click on it, e.g. "arrange.open" for the layout popover
+                frame.trigger(action.value(QStringLiteral("trigger")).toString().toStdString());
+                pump(frame, []() { return false; }, std::chrono::milliseconds(100));
             } else if (action.contains(QStringLiteral("wait_s"))) {
                 pump(frame, []() { return false; }, std::chrono::milliseconds(static_cast<std::int64_t>(action.value(QStringLiteral("wait_s")).toDouble() * 1000.0)));
             } else if (action.value(QStringLiteral("wait_for")).toString() == QLatin1String("estimate")) {

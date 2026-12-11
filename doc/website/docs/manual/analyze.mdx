@@ -26,7 +26,7 @@ see [Migrating from 2.x](mne-analyze-migration.mdx).
 ```bash
 mne_analyze                       # the window (Qt; --backend sdl for SDL3)
 mne_analyze session.json          # open a session written by File > Save
-mne_analyze --dark                # Analyze Dark instead of Analyze Light
+mne_analyze --dark                # Dark instead of Light
 mne_analyze --headless --control  # no window: serve the commands to scripts and agents
 mne_analyze --registry-json       # print every command with its parameters as JSON
 ```
@@ -47,14 +47,16 @@ The welcome screen opens what you work on:
 
 ## The window
 
-The window is the window of MNE Scan in the colours of the MNE Analyze icon, light or dark:
+The window is the [application window](app-window.mdx) of MNE Scan in the colours of the MNE Analyze icon, Light or
+Dark:
 
 | Part | What it shows |
 |---|---|
-| **Steps** (top) | The steps of the cookbook: Data, Anatomy, Alignment, Forward, Covariance, Inverse, Results, Labels, Morph, Movie. A click goes there and opens the step's panel. |
-| **Rail** (left) | **Files** lists the opened files (a click shows one in the file inspector), **Cookbook** the steps with their MNE-Python functions, **Help** the version. |
-| **Tiles** (centre) | The views below; each tile can be split, tabbed, maximised and detached. |
-| **Inspector** (right) | The metadata and coordinate frames of the file shown, the source estimate and its peak, the last pick, the view controls and where objects are placed. |
+| **Steps** (top) | The steps of the cookbook: Data, Anatomy, Alignment, Forward, Covariance, Inverse, Results, Labels, Morph, Movie. A click goes there, opens the step's panel and the tiles the step needs. |
+| **Layout button** (top, beside the search) | Every tile and both side panels with an eye that shows or hides them, the inspector mode and **Reset layout** of the step. |
+| **Rail** (left) | **Step** opens the panel of the current step (a second click collapses it), **Files** lists the opened files (a click shows one in the file inspector), **Cookbook** the steps with their MNE-Python functions, **Help** the version. |
+| **Tiles** (centre) | The views below; each tile can be split, tabbed, maximised, hidden and detached. |
+| **Inspector** (right) | Titled by what it shows: the metadata and coordinate frames of the file shown, the source estimate and its peak, the last pick, the coregistration, the view controls and where objects are placed. It opens by itself when you pick on the cortex and in the Data, Alignment and Results steps. |
 | **Status bar** | The subject, the files, the head to MRI transform in use, the job running with its progress, and the theme. |
 | **Command palette** | `Ctrl+K` (`⌘K`): every command of the window by name. |
 
@@ -63,9 +65,30 @@ The window is the window of MNE Scan in the colours of the MNE Analyze icon, lig
 The panel of each step holds the controls of its commands, generated from the commands, with a button that runs each,
 what the step would use and what it made, and the job running with its progress and a **Cancel** button.
 
-**Analyze Dark** (`--dark`, the theme field of the status bar or `view.theme`) suits dim rooms:
+**Dark** (`--dark`, the theme field of the status bar or `view.theme`) suits dim rooms:
 
-![MNE Analyze in Analyze Dark](/img/manual/auto/mne-analyze/results-dark.png)
+![MNE Analyze in Dark](/img/manual/auto/mne-analyze/results-dark.png)
+
+### What each step shows
+
+Each step opens the tiles it works with and what it produces; the others are hidden until a step needs them or you show
+them with the layout button. What you hide, show or move stays with the step (see [the application
+window](app-window.mdx)).
+
+| Step | Tiles | The brain shows |
+|---|---|---|
+| Data | File inspector, Brain, Multimodal, Raw data, MRI, Evoked responses | what the view's layers switch on |
+| Anatomy | Brain, MRI | the source space, the BEM and the cortex |
+| Alignment | Brain, MRI | the scalp with the digitized points, the MRI fiducials, the helmet and the sensors |
+| Forward | Brain, File inspector (the solution) | the white matter surface the sources lie on (with the source space when one is open), and the MEG and EEG sensors in the helmet |
+| Covariance | File inspector (the covariance), Raw data | |
+| Inverse | File inspector (the operator), Brain, Evoked responses | the estimate shown |
+| Results | Brain, MRI, Evoked responses, Multimodal | the estimate and what the view's layers switch on |
+| Labels | Brain, Label time courses | the estimate on the cortex, not the head, points or helmet of the Alignment |
+| Morph | Brain, Evoked responses | the morphed estimate on the cortex |
+| Movie | Brain | the estimate on the cortex, as the movie draws it |
+
+The panel of a step shows the last job of that step, or **Idle** if it ran none.
 
 ### Views
 
@@ -136,7 +159,7 @@ same 4098 and 2562 sources per hemisphere, the same triangulation, nearest sourc
 ico-4 BEM models have the same surfaces, and their solutions agree to 3·10⁻⁸ (entries up to 1.2). The tests
 `test_fwd_anatomy_setup` and `test_analyze_headless` check this on every run.
 
-![The Anatomy step in Analyze Dark](/img/manual/auto/mne-analyze/anatomy-dark.png)
+![The Anatomy step in Dark](/img/manual/auto/mne-analyze/anatomy-dark.png)
 
 ## Alignment
 
@@ -324,7 +347,9 @@ into a folder next to the evoked responses. The view keeps the time it had.
 ## Commands, scripts and agents
 
 Every action of the window is a command of the registry (`analyze.*` and the common `app.*`, `edit.*`, `view.*` and
-`ui.*`); the menus, the palette, the panels and the picks run them, and so can scripts and agents. Started with
+`ui.*`, with the layout commands `ui.tiles.list`, `ui.tiles.show`, `ui.tiles.hide`, `ui.layout.reset`,
+`ui.inspector.mode` and `ui.sidebar.toggle` of [the application window](app-window.mdx#commands)); the menus, the
+palette, the panels and the picks run them, and so can scripts and agents. Started with
 `--control`, MNE Analyze opens the control channel; `mne_analyze --headless --control` runs without a window, and
 agents reach it through the MCP gateway [`mne_mcp`](tools-mcp.mdx). `ui.screenshot` draws the window or a tile, also
 headless.

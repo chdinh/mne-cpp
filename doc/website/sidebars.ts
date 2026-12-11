@@ -49,6 +49,7 @@ const sidebars: SidebarsConfig = {
                     type: 'category',
                     label: 'Applications',
                     items: [
+                        'manual/app-window',
                         {
                             type: 'category',
                             label: 'MNE Scan',

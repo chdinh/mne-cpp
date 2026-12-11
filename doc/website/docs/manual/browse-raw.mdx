@@ -25,7 +25,7 @@ without a window for scripts and agents. It replaces the 2.x MNE Browse; see
 mne_browse                                # the window (Qt; --backend sdl for SDL3)
 mne_browse sample_audvis_raw.fif          # open a raw data file (.fif, .edf, .bdf, .vhdr)
 mne_browse session.json                   # open a session written by File > Save
-mne_browse --dark                         # Browse Dark instead of Browse Light
+mne_browse --dark                         # Dark instead of Light
 mne_browse --headless --control           # no window: serve the commands to scripts and agents
 mne_browse --registry-json                # print every command with its parameters as JSON
 ```
@@ -44,11 +44,16 @@ The welcome screen opens what you work on:
 
 ## The window
 
-The steps in the top bar follow the workflow of `mne_browse_raw`; each opens its side panel and focuses the tile it
-works on. The rail on the left opens the recording, the channel selections, the events and the projectors from every
-step; the inspector on the right sums up the recording, its bad channels, filter, projectors, events, averages and
-covariance. The status bar shows the time window, the filter, the projectors and the bad channels; a click on a chip
-opens its step. Every tile can be split, tabbed, maximised and detached; `Ctrl+K` opens the command palette.
+The [application window](app-window.mdx) in the green of the MNE Browse icon, Light or Dark. The steps in the top bar
+follow the workflow of `mne_browse_raw`; each opens its side panel and the tiles it works on: **Data** and **Save**
+every tile, **Channels** and **SSP** the raw data alone, **Filter** the raw data with the filter's response, **Events**
+with the events, **Average** with the averages and **Covariance** with the noise covariance. The layout button beside
+the search shows and hides tiles and side panels, and each step keeps what you change in it. The rail on the left opens
+the panel of the step (**Step**; a second click collapses it), the recording, the channel selections, the events and
+the projectors from every step; the inspector on the right sums up the recording, its bad channels, filter,
+projectors, events, averages and covariance. The status bar shows the time window, the filter, the projectors and the
+bad channels; a click on a chip opens its step. Every tile can be split, tabbed, maximised, hidden and detached;
+`Ctrl+K` opens the command palette.
 
 | Tile | What it shows |
 |---|---|
@@ -129,7 +134,7 @@ averages are saved as `-ave.fif` with one evoked response per condition.
 `tstep` seconds, the empirical estimate); `browse.covariance.epochs` from the epochs of the averaging as
 `mne.compute_covariance(epochs, tmax=0)`. The covariance is saved as `-cov.fif` with its projectors and bad channels.
 
-![MNE Browse in Browse Dark](/img/manual/auto/mne-browse/average-dark.png)
+![MNE Browse in Dark](/img/manual/auto/mne-browse/average-dark.png)
 
 ## Equal to MNE-Python
 

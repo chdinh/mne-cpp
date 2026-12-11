@@ -30,13 +30,15 @@ struct ShotSpec;
  * Make the MNE Anonymize window without a host, with private settings, run the commands of the setup as a user or
  * an agent would, and draw the window or one of its tiles offscreen through mne_viz's software renderer.
  *
- * Setup keys: `dark` (bool; Anonymize Dark instead of Anonymize Light), `tile` (a tile id; the whole window without
+ * Setup keys: `dark` (bool; Dark instead of Light), `tile` (a tile id; the whole window without
  * it) and `actions`, run in order, each one of
  *     {"run": "<command>", "params": {...}}  a registry command, e.g. "anonymize.open" or "anonymize.options"; a
  *                                            "file", "files", "output" or "folder" in "{tmp}/" goes to a temporary
  *                                            folder of the shot, another relative one is resolved against the
  *                                            repository;
  *     {"chrome": "<command>"}                a command of the window's chrome, e.g. "rail.fields" or "step.write";
+ *     {"trigger": "<command>"}               a control of the frame as a click on it, e.g. "arrange.open" (the layout
+ *                                            popover) or "arrange.tile.raw";
  *     {"wait_s": <seconds>}                  let the window run.
  * A failing command fails the shot.
  *

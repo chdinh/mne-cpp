@@ -27,7 +27,7 @@ struct ShotSpec;
  * to it without a host, run the window commands of the setup as a user would, and draw the window offscreen
  * through mne_viz's software renderer. The service is asked to quit afterwards.
  *
- * Setup keys: `dark` (bool; Recording Dark instead of Clinic Light) and `actions`, run in order, each one of
+ * Setup keys: `dark` (bool; Dark instead of Light) and `actions`, run in order, each one of
  *     {"trigger": "<command>"}               a window, palette or service command, e.g. "example.scan_mri";
  *     {"wait_s": <seconds>}                  let the window and the service run;
  *     {"wait_for": {...}, "timeout_s": <s>}  wait until every given fact holds: "step", "modality", "state"
