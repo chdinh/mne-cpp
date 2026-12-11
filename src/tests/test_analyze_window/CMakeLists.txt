@@ -17,6 +17,8 @@ mne_add_test(${PROJECT_NAME}
         MNE-sample-data/MEG/sample/sample_audvis-ave.fif
         MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-inv.fif
         MNE-sample-data/MEG/sample/sample_audvis_raw-trans.fif
+        MNE-sample-data/MEG/sample/sample_audvis_raw.fif
+        MNE-sample-data/subjects/sample/surf/lh.seghead
         MNE-sample-data/subjects/sample/surf/lh.inflated
         MNE-sample-data/subjects/sample/mri/T1.mgz)
 if(MNE_TEST_SKIPPED)

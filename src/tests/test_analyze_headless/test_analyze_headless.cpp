@@ -11,7 +11,9 @@
  *           data opened with analyze.sample.open, the dSPM of the 'Left Auditory' response with the MEG inverse
  *           operator and with the MEG and EEG inverse operator, each equal to mne.minimum_norm.apply_inverse (peak
  *           time, vertex, aparc label on the auditory cortex, position in MRI surface RAS, value), undo of a view
- *           command, ui.inspect, ui.screenshot (into MNE_CPP_FIGURE_DIR when it is set) and app.quit.
+ *           command, ui.inspect, ui.screenshot (into MNE_CPP_FIGURE_DIR when it is set) and app.quit; the Anatomy step
+ *           against MNE-Python; the Alignment step (analyze.coreg.*) against mne.coreg.Coregistration (MNE-Python 1.11,
+ *           test_fwd_head_to_mri_fit/data/coreg_oracle.json): the fits, omission, undo, the saved -trans.fif and the views.
  */
 
 //=============================================================================================================
@@ -26,7 +28,10 @@
 #include <mne/engine/command_registry.h>
 #include <mne/engine/control_channel.h>
 #include <mne/base/sha256.h>
+#include <mne/core/constants.h>
 #include <mne/fwd/fwd.h>
+#include <mne/fwd/surface/head_to_mri_fit.h>
+#include <mne/io/fiff/fiff_trans_io.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -252,6 +257,120 @@ void check_anatomy(ControlClient& client, const std::filesystem::path& dir, cons
     CHECK(inspected["state"]["step"].to_std_string() == "anatomy");
 }
 
+/** @return The 4 x 4 matrix of rows of JSON numbers. */
+Eigen::Matrix4d matrix_of(const JSONValue& value)
+{
+    Eigen::Matrix4d m = Eigen::Matrix4d::Zero();
+    const JSONArray rows = value.to_array(JSONArray());
+    for (std::size_t r = 0; r < 4 && r < rows.size(); ++r) {
+        const JSONArray row = rows.at(r).to_array(JSONArray());
+        for (std::size_t c = 0; c < 4 && c < row.size(); ++c) {
+            m(static_cast<Eigen::Index>(r), static_cast<Eigen::Index>(c)) = row.at(c).to_double();
+        }
+    }
+    return m;
+}
+
+/** Compares the coregistration's transform and distances with a stage of coreg_oracle.json. */
+void check_coreg_stage(const JSONValue& status, const JSONValue& want, const char* name)
+{
+    const double transform = (matrix_of(status["head_to_mri"]) - matrix_of(want["head_mri_t"])).cwiseAbs().maxCoeff();
+    const JSONValue got = status["distances_mm"];
+    const JSONValue expected = want["distances_mm"];
+    std::printf("%-14s |dT| %.1e, distances mean %.4f median %.4f max %.4f mm (MNE-Python %.4f %.4f %.4f)\n", name, transform, got["mean"].to_double(), got["median"].to_double(),
+                got["max"].to_double(), expected["mean"].to_double(), expected["median"].to_double(), expected["max"].to_double());
+    CHECK(transform < 1e-8);
+    CHECK(got["n"].to_integer() == expected["n"].to_integer());
+    for (const char* stat : {"mean", "median", "max"}) {
+        CHECK(near(got[stat].to_double(), expected[stat].to_double(), 1e-6));
+    }
+}
+
+/** The Alignment step driven over the control channel against MNE-Python's mne.coreg.Coregistration (coreg_oracle.json). */
+void check_coreg(ControlClient& client, const std::filesystem::path& sample, const std::filesystem::path& dir, const std::filesystem::path& shots)
+{
+    const JSONDocument coreg = read_json(COREG_ORACLE_FILE);
+    const JSONValue stages = coreg["stages"];
+    const JSONValue loaded = call(client, "analyze.coreg.digitization", JSONObject{{"file", utf8_from_path(sample / "MEG" / "sample" / "sample_audvis_raw.fif")}});
+    CHECK(loaded["points"]["hsp"].to_integer() == coreg["points"]["hsp"].to_integer());
+    CHECK(loaded["points"]["eeg"].to_integer() == coreg["points"]["eeg"].to_integer() && loaded["points"]["hpi"].to_integer() == coreg["points"]["hpi"].to_integer());
+    CHECK(loaded["scalp_vertices"].to_integer() == coreg["scalp_vertices"].to_integer() && loaded["fiducials_source"].to_std_string() == "estimated");
+    JSONValue status = call(client, "analyze.coreg.status");
+    for (const char* name : {"lpa", "nasion", "rpa"}) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            CHECK(near(status["mri_fiducials_mm"][name].to_array(JSONArray()).at(c).to_double(), coreg["mri_fiducials_mm"][name].to_array(JSONArray()).at(c).to_double(), 1e-6));
+        }
+    }
+    check_coreg_stage(status, stages["start"], "start");
+    CHECK(call(client, "analyze.status")["head_to_mri"].to_std_string() == "coregistration");
+
+    // fit_fiducials(), fit_icp(nasion_weight=2) as a job, omit_head_shape_points(5 mm), fit_icp again
+    CHECK(!call(client, "analyze.coreg.fit_fiducials").is_null());
+    check_coreg_stage(call(client, "analyze.coreg.status"), stages["fit_fiducials"], "fit_fiducials");
+    JSONValue fitted = run_job(client, "analyze.coreg.fit_icp", JSONObject{{"nasion_weight", 2.0}});
+    CHECK(fitted["state"].to_std_string() == "done" && fitted["result"]["iterations"].to_integer() == stages["fit_icp"]["iterations"].to_integer());
+    check_coreg_stage(fitted["result"], stages["fit_icp"], "fit_icp");
+    const JSONValue omitted = call(client, "analyze.coreg.omit", JSONObject{{"distance", 5.0}});
+    CHECK(omitted["omitted"].to_integer() == coreg["omit"]["omitted"].to_integer());
+    check_coreg_stage(call(client, "analyze.coreg.status"), stages["omit"], "omit");
+    fitted = run_job(client, "analyze.coreg.fit_icp", JSONObject{{"nasion_weight", 2.0}});
+    CHECK(fitted["state"].to_std_string() == "done" && fitted["result"]["iterations"].to_integer() == stages["refit_icp"]["iterations"].to_integer());
+    check_coreg_stage(fitted["result"], stages["refit_icp"], "refit_icp");
+    status = call(client, "analyze.coreg.status");
+    for (const char* name : {"lpa", "nasion", "rpa"}) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            CHECK(near(status["fiducials_in_mri_mm"][name].to_array(JSONArray()).at(c).to_double(),
+                       stages["refit_icp"]["fiducials_in_mri_mm"][name].to_array(JSONArray()).at(c).to_double(), 1e-6));
+        }
+    }
+
+    // Undo takes the second fit back, redo makes it again; a nudge moves the translation by its millimetres
+    CHECK(!call(client, "edit.undo").is_null());
+    check_coreg_stage(call(client, "analyze.coreg.status"), stages["omit"], "undo");
+    CHECK(!call(client, "edit.redo").is_null());
+    check_coreg_stage(call(client, "analyze.coreg.status"), stages["refit_icp"], "redo");
+    const double z = status["parameters"]["translation_mm"].to_array(JSONArray()).at(2).to_double();
+    const JSONValue nudged = call(client, "analyze.coreg.nudge", JSONObject{{"dz", 1.0}});
+    CHECK(near(nudged["parameters"]["translation_mm"].to_array(JSONArray()).at(2).to_double(), z + 1.0, 1e-9));
+    CHECK(!call(client, "edit.undo").is_null());
+
+    // The shipped transform, as far from the fit as MNE-Python's is
+    const JSONValue shipped = call(client, "analyze.coreg.trans", JSONObject{{"file", utf8_from_path(sample / "MEG" / "sample" / "sample_audvis_raw-trans.fif")}});
+    for (const char* stat : {"mean", "median", "max"}) {
+        CHECK(near(shipped["distances_mm"][stat].to_double(), coreg["shipped"]["distances_mm"][stat].to_double(), 1e-4));
+    }
+    CHECK(!call(client, "edit.undo").is_null());
+
+    // The transform and the MRI fiducials written and read back
+    const std::filesystem::path transFile = dir / "sample-trans.fif";
+    const JSONValue saved = call(client, "analyze.coreg.save", JSONObject{{"file", utf8_from_path(transFile)}});
+    CHECK(!saved["id"].to_std_string().empty());
+    const Expected<Transform> written = read_trans(transFile, FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
+    CHECK(written.has_value() && (written->trans.cast<double>() - matrix_of(stages["refit_icp"]["head_mri_t"])).cwiseAbs().maxCoeff() < 1e-6);
+    CHECK(client.call("analyze.coreg.save", JSONObject{{"file", utf8_from_path(transFile)}}).error().code == "exists");
+    const std::filesystem::path fiducialsFile = dir / "sample-fiducials.fif";
+    CHECK(!call(client, "analyze.coreg.fiducials.save", JSONObject{{"file", utf8_from_path(fiducialsFile)}}).is_null());
+    const Expected<Eigen::Matrix3d> fiducials = read_mri_fiducials(fiducialsFile);
+    CHECK(fiducials.has_value() && near(fiducials->row(1).x() * 1000.0, coreg["mri_fiducials_mm"]["nasion"].to_array(JSONArray()).at(0).to_double(), 1e-3));
+    // A picked fiducial, undone
+    CHECK(call(client, "analyze.coreg.fiducial", JSONObject{{"fiducial", "nasion"}, {"x", -0.4}, {"y", 92.5}, {"z", 35.5}})["fiducial"].to_std_string() == "nasion");
+    CHECK(call(client, "analyze.coreg.status")["fiducials_source"].to_std_string() == "picked");
+    CHECK(!call(client, "edit.undo").is_null());
+
+    // The views: every point and fiducial in the brain, points near the planes of the MRI
+    CHECK(!call(client, "analyze.view.crosshair", JSONObject{{"x", 7.2}, {"y", 95.2}, {"z", 14.6}}).is_null());
+    const JSONValue inspected = call(client, "ui.inspect");
+    CHECK(inspected["state"]["step"].to_std_string() == "alignment" && inspected["state"]["side_panel"].to_std_string() == "alignment");
+    const std::int64_t points = coreg["points"]["hsp"].to_integer() + 3 + coreg["points"]["eeg"].to_integer() + coreg["points"]["hpi"].to_integer();
+    CHECK(inspected["state"]["brain"]["coreg_markers"].to_integer() == points + 3);
+    CHECK(inspected["state"]["mri"]["points"].to_integer() > 0);
+    const std::filesystem::path shot = shots / "mne_analyze_headless_alignment.png";
+    CHECK(call(client, "ui.screenshot", JSONObject{{"width", 1600}, {"height", 1000}, {"file", utf8_from_path(shot)}})["width"].to_integer() == 1600);
+    const std::filesystem::path brain = shots / "mne_analyze_headless_alignment_brain.png";
+    CHECK(call(client, "ui.screenshot", JSONObject{{"tile", "brain"}, {"width", 900}, {"height", 700}, {"file", utf8_from_path(brain)}})["width"].to_integer() == 900);
+    std::printf("wrote %s and %s\n", utf8_from_path(shot).c_str(), utf8_from_path(brain).c_str());
+}
+
 } // namespace
 
 //=============================================================================================================
@@ -328,6 +447,7 @@ int main()
     std::printf("wrote %s\n", utf8_from_path(shot).c_str());
 
     check_anatomy(client, dir.path(), shots);
+    check_coreg(client, sample, dir.path(), shots);
 
     // app.quit ends the process
     CHECK(!call(client, "app.quit").is_null());

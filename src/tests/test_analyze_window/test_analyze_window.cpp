@@ -382,6 +382,46 @@ int main()
     shoot(application, frame, "mne_analyze_step_anatomy");
     shoot(application, frame, "mne_analyze_anatomy_mri", "mri", 900, 360);
     shoot(application, frame, "mne_analyze_anatomy_brain", "brain", 900, 700);
+    // The Alignment step: its panel loads the digitized points and fits them, the ICP as a job; while it picks a
+    // fiducial a click in the MRI sets it instead of moving the crosshair
+    CHECK(window.chrome_command("step.alignment") && session.step() == "alignment" && frame.inspect()["state"]["side_panel"].to_string() == "alignment");
+    SettingsForm* alignment = window.alignment_form();
+    CHECK(alignment != nullptr && alignment->field("analyze.coreg.digitization|run") != nullptr && !alignment->is_enabled("analyze.coreg.fit_icp|run"));
+    if (alignment != nullptr) {
+        alignment->set_value("analyze.coreg.digitization|file", utf8_from_path(resource_path("data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif")));
+        alignment->trigger("analyze.coreg.digitization|run");
+        CHECK(pump(frame, [&]() { return session.coregistration().active(); }));
+    }
+    alignment = window.alignment_form();
+    CHECK(alignment != nullptr && alignment->is_enabled("analyze.coreg.fit_icp|run"));
+    if (alignment != nullptr) {
+        alignment->trigger("analyze.coreg.fit_fiducials|run");
+        CHECK(pump(frame, [&]() { return session.coregistration().last_fit == "fiducials"; }));
+        window.alignment_form()->trigger("analyze.coreg.fit_icp|run");
+        CHECK(pump(frame, [&]() { return session.coregistration().last_fit == "icp" && job_ended(); }));
+    }
+    const AnalyzeCoregistration& coreg = session.coregistration();
+    CHECK(coreg.active() && coreg.fit->distances().mean() < 0.003);
+    const std::size_t points = static_cast<std::size_t>(coreg.fit->headShapeCount() + 3 + coreg.fit->eegHpiCount()[0] + coreg.fit->eegHpiCount()[1]);
+    CHECK(window.brain().coreg_markers().size() == points + 3);
+    CHECK(std::ranges::any_of(frame.inspect()["state"]["inspector"].to_array(), [](const JSONValue& v) { return v.to_string() == "coreg"; }));
+    if (window.alignment_form() != nullptr) {
+        window.alignment_form()->set_value("coreg.pick", std::string("nasion"));
+    }
+    CHECK(window.picking_fiducial() == "nasion");
+    const std::array<double, 3> crosshair = session.view().crosshair;
+    const std::array<Rect, 3> planes = window.mri().plane_rects();
+    CHECK(window.mri().press(Point{planes[2].x + planes[2].width * 0.2, planes[2].y + planes[2].height * 0.4}, Modifier{}));
+    frame.update(now_ms());
+    CHECK(coreg.fiducials_source == "picked" && session.view().crosshair == crosshair);
+    CHECK(application.run("edit.undo").has_value() && session.coregistration().fiducials_source == "estimated");
+    if (window.alignment_form() != nullptr) {
+        window.alignment_form()->set_value("coreg.pick", std::string());
+    }
+    CHECK(window.picking_fiducial().empty());
+    shoot(application, frame, "mne_analyze_step_alignment");
+    shoot(application, frame, "mne_analyze_alignment_brain", "brain", 900, 700);
+
     // Steps of later packages say what they will do
     CHECK(window.chrome_command("step.forward") && frame.inspect()["state"]["side_panel"].to_string() == "step");
     CHECK(window.chrome_command("step.data") && session.step() == "data");
