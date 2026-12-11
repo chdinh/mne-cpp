@@ -93,7 +93,7 @@ public:
      * vertex the mean of its neighbours and itself among the vertices reached, until every vertex is reached or for
      * @p smooth steps), then taken to the vertices of @p subjectTo nearest to an icosahedron of grade @p spacing by
      * the morph map of the registered spheres: as mne.read_morph_map, the one of
-     * @c morph-maps/<from>-<to>-morph.fif (or @c <to>-<from>) in @p subjectsDir if there is one, else one computed
+     * <tt>morph-maps/&lt;from&gt;-&lt;to&gt;-morph.fif</tt> (or <tt>&lt;to&gt;-&lt;from&gt;</tt>) in @p subjectsDir if there is one, else one computed
      * (MorphMap::compute).
      *
      * @param[in] verticesFrom  The vertices of the estimates to morph, left and right hemisphere (of the source space
