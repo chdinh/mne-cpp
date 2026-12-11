@@ -283,6 +283,9 @@ JSONObject AnalyzeCoregistration::status(bool points) const
     json.insert("fiducials_in_mri_mm", landing);
     const Eigen::Vector3d fid = fit->fiducialDistances();
     json.insert("fiducial_distances_mm", JSONObject{{"lpa", fid(0) * 1000.0}, {"nasion", fid(1) * 1000.0}, {"rpa", fid(2) * 1000.0}});
+    // An MRI fiducial estimated through fsaverage need not lie on the subject's scalp
+    const Eigen::VectorXd off = fit->scalpDistances(fit->mriFiducials());
+    json.insert("mri_fiducials_off_scalp_mm", JSONObject{{"lpa", off(0) * 1000.0}, {"nasion", off(1) * 1000.0}, {"rpa", off(2) * 1000.0}});
     if (points) {
         json.insert("point_list", list);
     }
@@ -878,7 +881,7 @@ void AnalyzeCommands::register_coreg_commands()
     status.kind = CommandKind::Status;
     status.params = object_schema(JSONObject{{"points", JSONObject{{"type", "boolean"}, {"default", false}, {"description", "Whether every point is listed."}}}});
     status.result = result_schema("{\"active\", \"digitization\", \"scalp\", \"head_to_mri\", \"parameters\", \"points\", \"distances_mm\", \"distances_by_kind_mm\", "
-                                  "\"mri_fiducials_mm\", \"fiducials_in_mri_mm\", \"fiducial_distances_mm\", \"point_list\"}");
+                                  "\"mri_fiducials_mm\", \"fiducials_in_mri_mm\", \"fiducial_distances_mm\", \"mri_fiducials_off_scalp_mm\", \"point_list\"}");
     status.effects = EffectObserve;
     status.examples = {JSONObject{}, JSONObject{{"points", true}}};
     status.handler = [this](const JSONObject& params) -> CommandOutcome {

@@ -899,6 +899,8 @@ void AnalyzeWindow::build_alignment_form()
 
     const std::string fiducialsGroup = "MRI fiducials";
     form.add_info("coreg.fiducials", "Fiducials", "", fiducialsGroup);
+    form.add_info("coreg.fid", "To digitized", "", fiducialsGroup);
+    form.add_info("coreg.fid_scalp", "Off the scalp", "", fiducialsGroup);
     add_command_controls(form, "analyze.coreg.fiducials", fiducialsGroup, {}, subject);
     form.add_choice("coreg.pick", "Click sets",
                     {SettingChoice{"", "Nothing"}, SettingChoice{"lpa", "LPA"}, SettingChoice{"nasion", "Nasion"}, SettingChoice{"rpa", "RPA"}}, m_pickFiducial, fiducialsGroup);
@@ -915,7 +917,7 @@ void AnalyzeWindow::build_alignment_form()
                                                                                      {"coreg.hsp", "Head shape"},
                                                                                      {"coreg.eeg", "EEG"},
                                                                                      {"coreg.hpi", "HPI"},
-                                                                                     {"coreg.fid", "Fiducials to MRI fiducials"}}) {
+                                                                                     {"coreg.fid_digitized", "Fiducials"}}) {
         form.add_info(key, label, "", distancesGroup);
     }
 
@@ -976,6 +978,13 @@ void AnalyzeWindow::update_alignment_form()
         form.set_value("coreg.fiducials", source);
         form.set_tone("coreg.fiducials", coreg.fiducials_source == "estimated" ? SettingField::Tone::Warning : SettingField::Tone::Positive);
     }
+    // LPA, nasion and RPA in a line that fits the panel: whole millimetres from 10 mm on
+    const auto fiducial_mm = [](double lpa, double nasion, double rpa) {
+        const auto mm = [](double v) {
+            return v >= 10.0 ? std::format("{:.0f}", v) : std::format("{:.1f}", v);
+        };
+        return std::format("LPA {}, nasion {}, RPA {} mm", mm(lpa), mm(nasion), mm(rpa));
+    };
     const auto stats = [](const JSONObject& json) {
         return json["n"].to_integer() == 0 ? std::string("\xE2\x80\x94")
                                            : std::format("{:.1f} / {:.1f} / {:.1f} mm (n = {})", json["mean"].to_double(), json["median"].to_double(), json["max"].to_double(),
@@ -990,8 +999,13 @@ void AnalyzeWindow::update_alignment_form()
         form.set_value("coreg.hsp", stats(kinds["hsp"].to_object(JSONObject())));
         form.set_value("coreg.eeg", stats(kinds["eeg"].to_object(JSONObject())));
         form.set_value("coreg.hpi", stats(kinds["hpi"].to_object(JSONObject())));
+        // The digitized fiducials: how far each lies from the scalp, and from its MRI fiducial through the transform
+        form.set_value("coreg.fid_digitized", fiducial_mm(kinds["lpa"]["mean"].to_double(), kinds["nasion"]["mean"].to_double(), kinds["rpa"]["mean"].to_double()));
         const JSONObject fid = status["fiducial_distances_mm"].to_object(JSONObject());
-        form.set_value("coreg.fid", std::format("LPA {:.1f}, nasion {:.1f}, RPA {:.1f} mm", fid["lpa"].to_double(), fid["nasion"].to_double(), fid["rpa"].to_double()));
+        form.set_value("coreg.fid", fiducial_mm(fid["lpa"].to_double(), fid["nasion"].to_double(), fid["rpa"].to_double()));
+    }
+    if (const JSONObject off = status["mri_fiducials_off_scalp_mm"].to_object(JSONObject()); !off.empty()) {
+        form.set_value("coreg.fid_scalp", fiducial_mm(off["lpa"].to_double(), off["nasion"].to_double(), off["rpa"].to_double()));
     }
     for (const char* id : {"analyze.coreg.fit_fiducials", "analyze.coreg.fit_icp", "analyze.coreg.omit", "analyze.coreg.nudge", "analyze.coreg.trans", "analyze.coreg.reset",
                            "analyze.coreg.save"}) {

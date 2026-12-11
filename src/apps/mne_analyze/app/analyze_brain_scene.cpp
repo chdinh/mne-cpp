@@ -410,6 +410,33 @@ void AnalyzeBrainScene::place_coreg()
 
 //=============================================================================================================
 
+std::vector<viz::BrainViewOverlay::LegendEntry> AnalyzeBrainScene::coreg_legend() const
+{
+    // What the markers of place_coreg() are, with their colours and sizes
+    const AnalyzeCoregistration& coreg = m_session.coregistration();
+    const auto color_of = [](const std::array<std::uint8_t, 3>& rgb) {
+        return viz::Color{rgb[0], rgb[1], rgb[2]};
+    };
+    std::vector<viz::BrainViewOverlay::LegendEntry> legend;
+    legend.push_back({"point on the scalp", color_of(analyze_distance_color(0.0)), false, 0.5});
+    legend.push_back({"5 mm off", color_of(analyze_distance_color(0.005)), false, 0.5});
+    if (coreg.fit && coreg.fit->omittedCount() > 0) {
+        legend.push_back({"omitted", viz::Color{150, 150, 150}, false, 0.5});
+    }
+    legend.push_back({"digitized LPA", color_of(analyze_fiducial_color(HeadPointKind::Lpa)), false, 0.8});
+    legend.push_back({"digitized nasion", color_of(analyze_fiducial_color(HeadPointKind::Nasion)), false, 0.8});
+    legend.push_back({"digitized RPA", color_of(analyze_fiducial_color(HeadPointKind::Rpa)), false, 0.8});
+    if (coreg.mri_fiducials) {
+        const std::string text = coreg.fiducials_source == "estimated" ? "MRI fiducials, fsaverage estimate"
+            : coreg.fiducials_source == "picked"                       ? "MRI fiducials, picked"
+                                                                       : "MRI fiducials of the subject";
+        legend.push_back({text, viz::Color{220, 220, 220}, true, 1.0});
+    }
+    return legend;
+}
+
+//=============================================================================================================
+
 void AnalyzeBrainScene::load_estimate()
 {
     m_estimateShown = false;
@@ -496,8 +523,10 @@ void AnalyzeBrainScene::apply_view()
     m_view->setSensorVisible("MEG Helmet", !anatomy && inHead && shown("helmet"));
     if (!anatomy && inHead && shown("digitizer") && !m_coregMarkers.empty()) {
         m_view->setStaticMarkers(m_coregMarkers);
+        m_view->setLegend(coreg_legend());
     } else {
         m_view->clearStaticMarkers();
+        m_view->setLegend({});
     }
     for (const std::string& name : m_bemNames) {
         m_view->setBemVisible(name, (alignment && name == "head") || (inHead && shown("bem")));

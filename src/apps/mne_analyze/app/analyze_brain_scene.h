@@ -118,6 +118,7 @@ private:
     void slice_mri();
     void place_coreg();
     void apply_view();
+    std::vector<viz::BrainViewOverlay::LegendEntry> coreg_legend() const;
 
     AnalyzeSession& m_session;
     Mode m_mode;
