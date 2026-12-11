@@ -90,6 +90,14 @@ Maps MEG head coordinates to MNI Talairach coordinates, as `mne.head_to_mni` doe
 
 ---
 
+### headToMniTransform()
+
+**Returns:**
+
+- *[Transform](/docs/api/core/transform)* — The transform `headToMni()` applies, from MEG head (FIFFV_COORD_HEAD) to MNI Talairach (FIFFV_MNE_COORD_MNI_TAL, MNI305) coordinates, as one affine transform; empty if a link of the chain is missing.
+
+---
+
 ### mniToTalairach(rr)
 
 Maps MNI Talairach coordinates to FreeSurfer Talairach coordinates, using the transform for points above or below the AC-PC plane (MNI z &gt; 0 or not).

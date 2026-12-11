@@ -1,0 +1,105 @@
+---
+id: universal-brain-recording
+title: "mne::UniversalBrainRecording"
+sidebar_label: UniversalBrainRecording
+sidebar_position: 85
+---
+
+# UniversalBrainRecording
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** DSP Library &nbsp;·&nbsp; **Source:** [`dsp/universal_brain_preprocessor.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/dsp/universal_brain_preprocessor.h)
+
+`#include <mne/dsp/dsp.h>`
+
+Minimal include: `#include <mne/dsp/universal_brain_preprocessor.h>`
+
+```cpp
+class mne::UniversalBrainRecording
+```
+
+A recording after the steps that run on the whole of it (filters, resampling, robust scaling) and the description of its channels; `windows()` cuts the model inputs from it.
+
+A recording prepared for the Universal Brain Model.
+
+```cpp title="src/examples/ex_ubm_preprocessing/main.cpp"
+const UniversalBrainPreprocessor eegPreprocessor(UniversalBrainDevice::Eeg);
+const UniversalBrainPreprocessor megPreprocessor(UniversalBrainDevice::Meg);
+auto eeg = eegPreprocessor.prepare(raw->info, data); // head -> MNI305 by fsaverage-trans.fif, as in pretraining
+auto meg = megPreprocessor.prepare(raw->info, data); // device -> head (dev_head_t) -> MNI305
+if (!eeg || !meg) {
+    Log::critical("{}", (eeg ? meg.error() : eeg.error()).what());
+    return 1;
+}
+auto eegX = eeg->windows({start}, kWindow); // x: (windows, channels, samples)
+auto megX = meg->windows({start}, kWindow);
+const InferenceTensor eegPositions = eeg->channelPositions(1); // channel_positions: (windows, channels, 3)
+const InferenceTensor megPositions = meg->channelPositions(1); // (windows, channels, 8)
+```
+
+---
+
+## Public Methods
+
+### windows(starts, duration)
+
+Cuts windows, as `universal_brain.Processor` does with `starts` and `duration:` the window at start s begins at sample round(s * sfreq) of data and holds round(duration * sfreq) samples, clipped to +/- clamp.
+
+**Parameters:**
+
+- **starts** : *const std::vector&lt; double &gt; &*
+  Window starts in s from the first sample of the recording.
+
+- **duration** : *double*
+  Window length in s; a multiple of the 0.5-s token (8 s in pretraining).
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [InferenceTensor](/docs/api/ml/inference-tensor) &gt;* — The tensor x of shape (windows, channels, samples); InvalidArgument for a window outside the recording or a length that is no multiple of tokenSamples.
+
+---
+
+### channelPositions(nWindows)
+
+**Parameters:**
+
+- **nWindows** : *Eigen::Index*
+  Number of windows.
+
+**Returns:**
+
+- *[InferenceTensor](/docs/api/ml/inference-tensor)* — The tensor channel_positions of shape (nWindows, channels, features): channelFeatures repeated.
+
+---
+
+## Example
+
+- Start here: [ex_ubm_preprocessing](../../examples/ml/ex_ubm_preprocessing.mdx) — Prepare the EEG and MEG of a recording for the Universal Brain Model.
+- Full source: [`src/examples/ex_ubm_preprocessing/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_ubm_preprocessing/main.cpp)
+- Build target: `ex_ubm_preprocessing` (runs under CTest)
+
+## Used in examples
+
+### [ex_ubm_preprocessing](../../examples/ml/ex_ubm_preprocessing.mdx)
+
+Prepare the EEG and MEG of a recording for the Universal Brain Model.
+
+````cpp title="src/examples/ex_ubm_preprocessing/main.cpp, line 71"
+/**
+ * Draws a few channels of the first window of @p eeg and @p meg, stacked, with the stimulus at @p onset.
+ */
+void write_window_figure(const UniversalBrainRecording& eeg, const UniversalBrainRecording& meg, const InferenceTensor& eegX,
+                         const InferenceTensor& megX, double start, double onset)
+{
+    LineChart chart;
+    chart.set_title(std::format("Universal Brain Model inputs: the 8-s window from {:.2f} s (16 tokens of 0.5 s per channel)", start));
+    chart.set_x_label("time in the window (s)");
+    chart.set_y_label("robust-scaled value, channels 8 apart");
+    const Index nSamples = eegX.shape(2);
+    std::vector<double> time(static_cast<std::size_t>(nSamples));
+    for (Index t = 0; t < nSamples; ++t) {
+        time[static_cast<std::size_t>(t)] = static_cast<double>(t) / eeg.sfreq;
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

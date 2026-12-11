@@ -3232,6 +3232,40 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 | Qt usage `mne_browse` | 4,180 tokens | `qt_free` |
 | coverage floor `src/apps/mne_browse` | 64 % | 80 % (measured 90.9 % locally) |
 
+### Universal Brain Model preprocessing in C++ (TASK 20, T20.5; N11)
+
+`UniversalBrainPreprocessor` (mne_dsp) turns EEG and MEG recordings into the inputs of the Universal Brain Model as
+`universal_brain.load_processor` gives them: FIR notches at 50 and 60 Hz and their harmonics, a 0.1-75 Hz FIR band-pass,
+frequency-domain resampling to 200 Hz, median/IQR scaling per channel over the recording, windows clipped at +/-20 in
+0.5-s tokens, and per channel the position, direction (gradiometer gradient or magnetometer normal) and type in MNI305.
+Positions go device -> head -> MNI305 through frame-tagged transforms; by default through MNE-Python's
+`fsaverage-trans.fif` as UBM does, optionally through the subject's `talairach.xfm` chain; mismatched frames are refused.
+Against universal_brain 0.1.1 (NeuralSet 0.5, MNE-Python 1.13) on the MNE sample data:
+
+| Stage | EEG | MEG |
+|---|---|---|
+| Notch / band-pass / resampled, max relative difference | 7.4e-13 / 3.3e-12 / 2.1e-12 | 1.6e-12 / 2.8e-12 / 2.1e-12 |
+| Model input, max absolute difference | 5e-9 | 5e-9 |
+| Positions in MNI305 | 8e-6 mm | 1.2e-4 mm |
+
+- EEG electrodes lie -4.5 to +6.8 mm from the fsaverage scalp, MEG sensors 21-40 mm outside it; the subject's own
+  chain equals `mne.head_to_mni` to 4e-5 mm and lies about 2 cm from the model's fiducial alignment.
+- New: `Resample::resampleFft` (as `mne.io.Raw.resample`), `RobustScaler` (mne_ml, as scikit-learn's),
+  `TransformSet::headToMniTransform`; the example `ex_ubm_preprocessing`; tests
+  `test_dsp_universal_brain_preprocessor` and `test_dsp_universal_brain_python` (oracle from its own pinned
+  environment, as neuralset needs MNE-Python 1.13). No weights are used or shipped.
+
+| Ratchet | Before | Now |
+|---|---|---|
+| traceability floor dsp | 52 | 57 |
+| traceability floor ml | 18 | 19 |
+
+### Use-after-free of replaced form views (N11)
+
+MNE Analyze, MNE Anonymize and MNE Browse replaced a generated form while its old view still listened to it, or left
+the inspector holding a freed view; `mne_doc_shots` crashed on Linux. Found with AddressSanitizer on `mne_doc_shots`;
+the old view now goes before its form and the inspector gets the new view first.
+
 ### MNE Analyze: the Anatomy step (TASK 16, A2; N11)
 
 The cookbook steps "Setting up the source space", "Creating the BEM model meshes", "Setting up the head surface" and

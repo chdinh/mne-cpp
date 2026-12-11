@@ -1,0 +1,47 @@
+---
+id: universal-brain-settings
+title: "mne::UniversalBrainSettings"
+sidebar_label: UniversalBrainSettings
+sidebar_position: 86
+---
+
+# UniversalBrainSettings
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** DSP Library &nbsp;·&nbsp; **Source:** [`dsp/universal_brain_preprocessor.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/dsp/universal_brain_preprocessor.h)
+
+`#include <mne/dsp/dsp.h>`
+
+Minimal include: `#include <mne/dsp/universal_brain_preprocessor.h>`
+
+```cpp
+struct mne::UniversalBrainSettings
+```
+
+The preprocessing parameters of the Universal Brain Model, the NeuralSet presets eeg_200hz and meg_200hz.
+
+```cpp title="src/examples/ex_ubm_preprocessing/main.cpp"
+const UniversalBrainPreprocessor eegPreprocessor(UniversalBrainDevice::Eeg);
+const UniversalBrainPreprocessor megPreprocessor(UniversalBrainDevice::Meg);
+auto eeg = eegPreprocessor.prepare(raw->info, data); // head -> MNI305 by fsaverage-trans.fif, as in pretraining
+auto meg = megPreprocessor.prepare(raw->info, data); // device -> head (dev_head_t) -> MNI305
+if (!eeg || !meg) {
+    Log::critical("{}", (eeg ? meg.error() : eeg.error()).what());
+    return 1;
+}
+auto eegX = eeg->windows({start}, kWindow); // x: (windows, channels, samples)
+auto megX = meg->windows({start}, kWindow);
+const InferenceTensor eegPositions = eeg->channelPositions(1); // channel_positions: (windows, channels, 3)
+const InferenceTensor megPositions = meg->channelPositions(1); // (windows, channels, 8)
+```
+
+---
+
+## Example
+
+- Start here: [ex_ubm_preprocessing](../../examples/ml/ex_ubm_preprocessing.mdx) — Prepare the EEG and MEG of a recording for the Universal Brain Model.
+- Full source: [`src/examples/ex_ubm_preprocessing/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_ubm_preprocessing/main.cpp)
+- Build target: `ex_ubm_preprocessing` (runs under CTest)
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

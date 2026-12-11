@@ -84,6 +84,48 @@ The ratio is reduced to its lowest terms p/q via GCD, then a polyphase Hamming-w
 
 ---
 
+### resampleFft(matData, dNewSFreq, dOldSFreq)
+
+Resamples every row in the frequency domain, as `mne.io.Raw.resample` and `mne.filter.resample` do with their defaults (method "fft", npad "auto", window "auto" = boxcar, pad "auto" = "reflect_limited"): each row is padded by odd reflection about its end samples to a power of two (at least min(n / 8, 100) samples on each side), transformed, cut or zero-padded to the new length in the frequency domain and transformed back, and the padding is removed.
+
+Unlike `resample()`, the ratio need not be rational.
+
+**Parameters:**
+
+- **matData** : *const Eigen::MatrixXd &*
+  Input matrix (n_channels × n_samples).
+
+- **dNewSFreq** : *double*
+  Target sampling frequency in Hz.
+
+- **dOldSFreq** : *double*
+  Original sampling frequency in Hz.
+
+**Returns:**
+
+- *Eigen::MatrixXd* — The resampled matrix (n_channels × `resampledLength()`); `matData` if the rates are equal.
+
+---
+
+### resampledLength(nSamples, dNewSFreq, dOldSFreq)
+
+**Parameters:**
+
+- **nSamples** : *Eigen::Index*
+  Number of samples at the original rate.
+
+- **dNewSFreq** : *double*
+  Target sampling frequency in Hz.
+
+- **dOldSFreq** : *double*
+  Original sampling frequency in Hz.
+
+**Returns:**
+
+- *Eigen::Index* — The number of samples `resampleFft()` returns, max(round(nSamples · dNewSFreq / dOldSFreq), 1), as in MNE-Python.
+
+---
+
 ## Example
 
 - Start here: [ex_dsp_spectral](../../examples/dsp/ex_dsp_spectral.mdx) — Spectral and filtering tools of the dsp library on signals with known content.

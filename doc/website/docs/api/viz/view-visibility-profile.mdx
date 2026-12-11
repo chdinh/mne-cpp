@@ -117,6 +117,20 @@ const Color text{230, 230, 230};
 snapshot.set_camera(center / static_cast<float>(std::max(magnetometers, 1)), 0.3f);
 ````
 
+### [ex_ubm_preprocessing](../../examples/ml/ex_ubm_preprocessing.mdx)
+
+Prepare the EEG and MEG of a recording for the Universal Brain Model.
+
+````cpp title="src/examples/ex_ubm_preprocessing/main.cpp, line 155"
+ViewVisibilityProfile& visible = snapshot.view().visibility;
+visible.sensMeg = visible.sensMegMag = visible.sensEeg = true;
+snapshot.view().bemShader = ShaderMode::Holographic;
+Eigen::Vector3f low;
+Eigen::Vector3f high;
+scalp->boundingBox(low, high);
+snapshot.set_camera((low + high) * 0.5f, (high - low).maxCoeff() * 1.2f);
+````
+
 ## Authors of this file
 
 - Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

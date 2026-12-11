@@ -257,6 +257,9 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/dsp/bad-channel-detector-params',
         'api/dsp/fir-stream-filter',
         'api/dsp/recursive-covariance',
+        'api/dsp/universal-brain-preprocessor',
+        'api/dsp/universal-brain-recording',
+        'api/dsp/universal-brain-settings',
         'api/dsp/trigger-edge'
       ],
     },
@@ -314,7 +317,8 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/ml/model-variant',
         'api/ml/variant-preferences',
         'api/ml/variant-choice',
-        'api/ml/loaded-model'
+        'api/ml/loaded-model',
+        'api/ml/robust-scaler'
       ],
     },
     {
