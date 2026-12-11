@@ -14,7 +14,7 @@
   },
   "gates": {
     "G1_test_integrity": {
-      "registered": 325,
+      "registered": 327,
       "conditional": 6,
       "unregistered": 3,
       "without_labels": 0,
@@ -97,6 +97,8 @@
           "test_dsp_movement_compensation",
           "test_dsp_spectrum",
           "test_dsp_streaming_kernels",
+          "test_dsp_universal_brain_preprocessor",
+          "test_dsp_universal_brain_python",
           "test_engine_api",
           "test_engine_command_registry",
           "test_engine_control_channel",
@@ -235,6 +237,8 @@
           "test_dsp_movement_compensation",
           "test_dsp_spectrum",
           "test_dsp_streaming_kernels",
+          "test_dsp_universal_brain_preprocessor",
+          "test_dsp_universal_brain_python",
           "test_engine_api",
           "test_engine_command_registry",
           "test_engine_control_channel",
@@ -373,6 +377,8 @@
           "test_dsp_movement_compensation",
           "test_dsp_spectrum",
           "test_dsp_streaming_kernels",
+          "test_dsp_universal_brain_preprocessor",
+          "test_dsp_universal_brain_python",
           "test_engine_api",
           "test_engine_command_registry",
           "test_engine_control_channel",
@@ -511,6 +517,8 @@
           "test_dsp_movement_compensation",
           "test_dsp_spectrum",
           "test_dsp_streaming_kernels",
+          "test_dsp_universal_brain_preprocessor",
+          "test_dsp_universal_brain_python",
           "test_engine_api",
           "test_engine_command_registry",
           "test_engine_control_channel",
@@ -649,6 +657,8 @@
           "test_dsp_movement_compensation",
           "test_dsp_spectrum",
           "test_dsp_streaming_kernels",
+          "test_dsp_universal_brain_preprocessor",
+          "test_dsp_universal_brain_python",
           "test_engine_api",
           "test_engine_command_registry",
           "test_engine_control_channel",
@@ -787,6 +797,8 @@
           "test_dsp_movement_compensation",
           "test_dsp_spectrum",
           "test_dsp_streaming_kernels",
+          "test_dsp_universal_brain_preprocessor",
+          "test_dsp_universal_brain_python",
           "test_engine_api",
           "test_engine_command_registry",
           "test_engine_control_channel",
@@ -886,12 +898,12 @@
       }
     },
     "G3_api_documentation": {
-      "public_api_units": 788,
+      "public_api_units": 792,
       "exported_not_registered": 5,
-      "example_eligible": 595,
+      "example_eligible": 598,
       "eligible_backed_percent": 99.16,
-      "snippets": 628,
-      "registered_test_percent": 88.25
+      "snippets": 632,
+      "registered_test_percent": 88.31
     },
     "G4_screenshots": {
       "referenced_images": 52,
@@ -923,17 +935,17 @@
         "missing": 145,
         "not-applicable": 8
       },
-      "claims": 379,
+      "claims": 380,
       "claims_by_evidence": {
         "cross-validated-static": 193,
         "cross-validated-live": 1,
-        "tested": 183,
+        "tested": 184,
         "unverified": 2
       },
       "claims_by_status": {
         "equivalent": 135,
         "exceeds": 0,
-        "implemented": 149,
+        "implemented": 150,
         "partial": 95
       },
       "equivalence_without_static_evidence": []
@@ -968,13 +980,13 @@
         "with_non_ui_qt": []
       },
       "examples": {
-        "count": 93,
+        "count": 94,
         "with_qt": [],
         "tokens": 0
       }
     },
     "G11_example_gallery": {
-      "examples": 93,
+      "examples": 94,
       "without_figure": 1,
       "ratchet_ceiling": 1
     },

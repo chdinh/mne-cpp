@@ -111,7 +111,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 78,
+      "files": 80,
       "modules": []
     },
     "engine": {
@@ -167,7 +167,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 25,
+      "files": 27,
       "modules": []
     },
     "ml/backends/onnx": {
@@ -1245,14 +1245,14 @@
     "scan_root": "src/examples",
     "kept": {},
     "summary": {
-      "units": 93,
+      "units": 94,
       "with_qt": [],
       "tokens": 0,
       "non_ui_tokens": 0,
       "ui_replaceable_tokens": 0,
       "ui_files": 0,
       "non_ui_files": 0,
-      "files": 102
+      "files": 103
     },
     "units": {
       "ex_acq_devices": {
@@ -2126,6 +2126,16 @@
         "modules": []
       },
       "ex_tf_plot": {
+        "tokens": 0,
+        "by_category": {},
+        "non_ui_tokens": 0,
+        "ui_replaceable_tokens": 0,
+        "files": 1,
+        "ui_files": 0,
+        "non_ui_files": 0,
+        "modules": []
+      },
+      "ex_ubm_preprocessing": {
         "tokens": 0,
         "by_category": {},
         "non_ui_tokens": 0,

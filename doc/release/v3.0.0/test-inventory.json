@@ -6,9 +6,9 @@
     "commit": "4e4bef9ad10ee33ccfe778c84d332be8477def8c"
   },
   "summary": {
-    "directories": 328,
+    "directories": 330,
     "registration": {
-      "unconditional": 319,
+      "unconditional": 321,
       "conditional": 6,
       "unregistered": 3
     },
@@ -19,8 +19,8 @@
     "requirements": {
       "freesurfer": 4,
       "python": 14,
-      "sample-data": 29,
-      "test-data": 122
+      "sample-data": 30,
+      "test-data": 123
     },
     "gui": 21,
     "with_qskip": 97,
@@ -92,6 +92,8 @@
           "test_dsp_movement_compensation",
           "test_dsp_spectrum",
           "test_dsp_streaming_kernels",
+          "test_dsp_universal_brain_preprocessor",
+          "test_dsp_universal_brain_python",
           "test_engine_api",
           "test_engine_command_registry",
           "test_engine_control_channel",
@@ -404,6 +406,8 @@
           "test_dsp_movement_compensation",
           "test_dsp_spectrum",
           "test_dsp_streaming_kernels",
+          "test_dsp_universal_brain_preprocessor",
+          "test_dsp_universal_brain_python",
           "test_engine_api",
           "test_engine_command_registry",
           "test_engine_control_channel",
@@ -716,6 +720,8 @@
           "test_dsp_movement_compensation",
           "test_dsp_spectrum",
           "test_dsp_streaming_kernels",
+          "test_dsp_universal_brain_preprocessor",
+          "test_dsp_universal_brain_python",
           "test_engine_api",
           "test_engine_command_registry",
           "test_engine_control_channel",
@@ -1028,6 +1034,8 @@
           "test_dsp_movement_compensation",
           "test_dsp_spectrum",
           "test_dsp_streaming_kernels",
+          "test_dsp_universal_brain_preprocessor",
+          "test_dsp_universal_brain_python",
           "test_engine_api",
           "test_engine_command_registry",
           "test_engine_control_channel",
@@ -1340,6 +1348,8 @@
           "test_dsp_movement_compensation",
           "test_dsp_spectrum",
           "test_dsp_streaming_kernels",
+          "test_dsp_universal_brain_preprocessor",
+          "test_dsp_universal_brain_python",
           "test_engine_api",
           "test_engine_command_registry",
           "test_engine_control_channel",
@@ -1652,6 +1662,8 @@
           "test_dsp_movement_compensation",
           "test_dsp_spectrum",
           "test_dsp_streaming_kernels",
+          "test_dsp_universal_brain_preprocessor",
+          "test_dsp_universal_brain_python",
           "test_engine_api",
           "test_engine_command_registry",
           "test_engine_control_channel",
@@ -5697,6 +5709,81 @@
         "DenormalFlushScope",
         "FIRStreamFilter",
         "RecursiveCovariance"
+      ]
+    },
+    {
+      "name": "test_dsp_universal_brain_preprocessor",
+      "cmake": "src/tests/test_dsp_universal_brain_preprocessor/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_dsp_universal_brain_preprocessor"
+      ],
+      "labels": [
+        "unit"
+      ],
+      "timeout": 120,
+      "requirements": [],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": [
+        "RobustScaler",
+        "UniversalBrainRecording",
+        "UniversalBrainSettings"
+      ]
+    },
+    {
+      "name": "test_dsp_universal_brain_python",
+      "cmake": "src/tests/test_dsp_universal_brain_python/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_dsp_universal_brain_python"
+      ],
+      "labels": [
+        "integration",
+        "parity",
+        "requires-data"
+      ],
+      "timeout": 600,
+      "requirements": [
+        "sample-data",
+        "test-data"
+      ],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "macos-26-qt-min": "absent",
+        "ubuntu-24.04": "absent",
+        "ubuntu-24.04-qt-min": "absent",
+        "windows-2025-vs2026": "absent",
+        "windows-2025-vs2026-qt-min": "absent"
+      },
+      "registry_classes": [
+        "UniversalBrainPreprocessor"
       ]
     },
     {

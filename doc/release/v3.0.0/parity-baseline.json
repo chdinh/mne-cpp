@@ -26,17 +26,17 @@
     "lock_mismatch": []
   },
   "summary": {
-    "claims": 379,
+    "claims": 380,
     "by_evidence": {
       "cross-validated-static": 193,
       "cross-validated-live": 1,
-      "tested": 183,
+      "tested": 184,
       "unverified": 2
     },
     "by_claim": {
       "equivalent": 135,
       "exceeds": 0,
-      "implemented": 149,
+      "implemented": 150,
       "partial": 95
     },
     "equivalence_without_static_evidence": [],
@@ -44,7 +44,7 @@
       "classes": {
         "cross-validated-static": 41,
         "cross-validated-live": 0,
-        "tested": 73,
+        "tested": 74,
         "unverified": 2
       },
       "parity": {
@@ -82,6 +82,7 @@
         "test_dsp_multitaper",
         "test_dsp_simulate",
         "test_dsp_spectrum",
+        "test_dsp_universal_brain_python",
         "test_edf2fiff_rwr",
         "test_epochs",
         "test_field_map",
@@ -1219,6 +1220,15 @@
       "claimed": "implemented",
       "equivalence": null,
       "test": "test_engine_scan2x_equivalence",
+      "evidence": "tested"
+    },
+    {
+      "source": "classes",
+      "mne_cpp": "RobustScaler",
+      "python": "sklearn.preprocessing.RobustScaler",
+      "claimed": "implemented",
+      "equivalence": null,
+      "test": "test_dsp_universal_brain_preprocessor",
       "evidence": "tested"
     },
     {
