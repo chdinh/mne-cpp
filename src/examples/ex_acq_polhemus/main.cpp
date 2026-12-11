@@ -10,8 +10,9 @@
  * @brief    Polhemus digitiser: stream stylus poses, register fiducials captured with the button, collect points.
  *
  * Streams a simulated Fastrak through polhemus:// (no hardware needed), captures three fiducials at stylus
- * button presses, registers them onto known model positions, and keeps a list of digitised points. Every step
- * checks its result and the example exits non-zero on a mismatch.
+ * button presses, registers them onto known model positions, receives the poses through the callbacks of
+ * PolhemusDigitizer, and keeps a list of digitised points. Every step checks its result and the example exits
+ * non-zero on a mismatch.
  */
 
 //=============================================================================================================
@@ -21,6 +22,7 @@
 #include <mne/acq/acq.h>
 #include <mne/acq/devices/polhemus/digitized_point_set.h>
 #include <mne/acq/devices/polhemus/polhemus_coregistration.h>
+#include <mne/acq/devices/polhemus/polhemus_digitizer.h>
 #include <mne/acq/eigen_adapters.h>
 #include <mne/core/core.h>
 #include <mne/viz/viz.h>
@@ -43,6 +45,7 @@
 #include <format>
 #include <limits>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -333,6 +336,26 @@ int main()
                                                            penTrack.size())));
     }
     //! [polhemus_figure]
+
+    //! [polhemus_digitizer_usage]
+    // PolhemusDigitizer wraps the device for an application: poses and stylus presses arrive through callbacks from
+    // poll(), which the application calls every PolhemusDigitizer::poll_interval; an empty port simulates a Fastrak.
+    PolhemusDigitizer digitizer;
+    int poses = 0;
+    std::vector<bool> connections;
+    digitizer.set_listener({.point_received = [&poses](int, const std::array<float, 3>&, const std::array<float, 4>&) { ++poses; },
+                            .pen_button_pressed = {},
+                            .connected_changed = [&connections](bool is_connected) { connections.push_back(is_connected); },
+                            .error_occurred = [](const std::string& message) { std::fprintf(stderr, "%s\n", message.c_str()); }});
+    if (digitizer.open("")) {
+        for (int i = 0; i < 200 && poses < 20; ++i) {
+            std::this_thread::sleep_for(PolhemusDigitizer::poll_interval);
+            digitizer.poll();
+        }
+        digitizer.close();
+    }
+    //! [polhemus_digitizer_usage]
+    ok &= expect(poses >= 20 && connections == std::vector<bool>{true, false}, "PolhemusDigitizer reports the poses of a simulated Fastrak between open and close");
 
     //! [digitized_point_set_usage]
     DigitizedPointSet points;

@@ -57,6 +57,7 @@ set(SOURCES
   devices/polhemus/polhemus_backend.cpp
   devices/polhemus/polhemus_simulator.cpp
   devices/polhemus/polhemus_coregistration.cpp
+  devices/polhemus/polhemus_digitizer.cpp
   devices/ftbuffer/ftbuffer_backend.cpp
   devices/ftbuffer/ftbuffer_client.cpp
   devices/ftbuffer/ftbuffer_simulator.cpp
@@ -147,6 +148,7 @@ set(HEADERS
   devices/serial_port.h
   devices/polhemus/digitized_point_set.h
   devices/polhemus/polhemus_coregistration.h
+  devices/polhemus/polhemus_digitizer.h
   lsl/lsl_stream_info.h
   lsl/lsl_stream_inlet.h
   lsl/lsl_stream_outlet.h
