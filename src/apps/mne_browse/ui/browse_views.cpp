@@ -657,9 +657,9 @@ void BrowseFilterFigure::refresh()
         set_plot(plot);
         return;
     }
-    const BrowseFilter& filter = m_session.filter();
+    const RawFilter& filter = m_session.filter();
     const double nyquist = m_session.sfreq() / 2.0;
-    const Eigen::RowVectorXd h = browse_filter_kernel(m_session.sfreq(), filter);
+    const Eigen::RowVectorXd h = raw_filter_kernel(m_session.sfreq(), filter);
     m_taps = static_cast<int>(h.size());
     // |H(f)| of the zero-phase kernel from an FFT long enough for the narrow notch bands, reduced to 2048 bins by
     // their smallest value so that the stop bands stay visible

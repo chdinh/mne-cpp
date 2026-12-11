@@ -11,6 +11,7 @@ set(SOURCES
   eeg_reference.cpp
   peak_finder.cpp
   rank_one_update.cpp
+  raw_processing.cpp
   recursive_covariance.cpp
   simulate.cpp
   sphara.cpp
@@ -55,6 +56,7 @@ set(HEADERS
   eeg_reference.h
   peak_finder.h
   rank_one_update.h
+  raw_processing.h
   recursive_covariance.h
   simulate.h
   sphara.h

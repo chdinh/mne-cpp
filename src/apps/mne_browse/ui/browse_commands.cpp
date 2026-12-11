@@ -243,7 +243,7 @@ JSONObject limits_json(const std::map<std::string, double>& limits)
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
 #endif
 /** @return The filter as JSON. */
-JSONObject filter_json(const BrowseFilter& filter)
+JSONObject filter_json(const RawFilter& filter)
 {
     JSONArray notch;
     for (const double f : filter.notch) {
@@ -272,7 +272,7 @@ JSONArray projectors_json(const std::vector<Projection>& projs)
 }
 
 /** @return The epoch parameters as JSON in display units. */
-JSONObject parameters_json(const BrowseEpochParameters& parameters)
+JSONObject parameters_json(const EpochParameters& parameters)
 {
     JSONObject json{{"tmin", parameters.tmin},
                     {"tmax", parameters.tmax},
@@ -928,8 +928,8 @@ void BrowseCommands::add_filter_commands()
     const auto open = [&session]() {
         return session.is_open();
     };
-    const auto change = [this](std::string label, BrowseFilter before) {
-        BrowseFilter after = m_session.filter();
+    const auto change = [this](std::string label, RawFilter before) {
+        RawFilter after = m_session.filter();
         return viz::UndoableChange{.label = std::move(label),
                                    .undo = [this, before = std::move(before)]() { std::ignore = m_session.set_filter(before); },
                                    .redo = [this, after = std::move(after)]() { std::ignore = m_session.set_filter(after); }};
@@ -952,8 +952,8 @@ void BrowseCommands::add_filter_commands()
                               .effects = EffectConfigure,
                               .examples = {JSONObject{{"highpass", 1.0}, {"lowpass", 40.0}, {"active", true}}}},
                  [this, change](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
-                     BrowseFilter filter = m_session.filter();
-                     BrowseFilter before = filter;
+                     RawFilter filter = m_session.filter();
+                     RawFilter before = filter;
                      filter.highpass = params["highpass"].to_double(filter.highpass);
                      filter.lowpass = params["lowpass"].to_double(filter.lowpass);
                      if (params.contains("notch")) {
@@ -968,7 +968,7 @@ void BrowseCommands::add_filter_commands()
                      if (Expected<void> set = m_session.set_filter(filter); !set) {
                          return std::unexpected(failed(set.error(), "Keep the edges between 0 and Nyquist and the high-pass below the low-pass."));
                      }
-                     const BrowseFilter& now = m_session.filter();
+                     const RawFilter& now = m_session.filter();
                      std::string label = now.active ? "Filter" : "Filter (off)";
                      label += now.highpass > 0.0 ? std::format(" {:g}", now.highpass) : std::string(" DC");
                      label += now.lowpass > 0.0 ? std::format("-{:g} Hz", now.lowpass) : std::string(" Hz high-pass");
@@ -988,8 +988,8 @@ void BrowseCommands::add_filter_commands()
                               .enabled = open,
                               .effects = EffectConfigure},
                  [this, change](const JSONObject&) -> std::expected<viz::UndoableChange, CommandError> {
-                     BrowseFilter filter = m_session.filter();
-                     BrowseFilter before = filter;
+                     RawFilter filter = m_session.filter();
+                     RawFilter before = filter;
                      filter.active = !filter.active;
                      if (Expected<void> set = m_session.set_filter(filter); !set) {
                          return std::unexpected(failed(set.error()));
@@ -1006,8 +1006,8 @@ void BrowseCommands::add_filter_commands()
                      .enabled = open,
                      .effects = EffectObserve,
                      .handler = [this](const JSONObject&) -> CommandOutcome {
-                         const BrowseFilter& filter = m_session.filter();
-                         const Eigen::RowVectorXd h = browse_filter_kernel(m_session.sfreq(), filter);
+                         const RawFilter& filter = m_session.filter();
+                         const Eigen::RowVectorXd h = raw_filter_kernel(m_session.sfreq(), filter);
                          // The gain of the zero-phase kernel at a frequency: |sum h[n] e^{-i w n}|
                          const auto gain_db = [&](double f) {
                              double re = 0.0;
@@ -1591,7 +1591,7 @@ void BrowseCommands::add_average_commands()
         return session.is_open();
     };
 
-    const BrowseEpochParameters defaults;
+    const EpochParameters defaults;
     std::vector<Property> parameters{{"tmin", number("Start", "Start of the epoch relative to the event.", "s", {}, {}, defaults.tmin)},
                                      {"tmax", number("End", "End of the epoch relative to the event.", "s", {}, {}, defaults.tmax)},
                                      {"baseline", boolean("Baseline", "Subtract the mean of the baseline.", true)},
@@ -1617,8 +1617,8 @@ void BrowseCommands::add_average_commands()
                               .effects = EffectConfigure,
                               .examples = {JSONObject{{"tmin", -0.2}, {"tmax", 0.5}, {"reject_grad", 4000.0}, {"reject_mag", 4000.0}, {"reject_eog", 150.0}}}},
                  [this](const JSONObject& params) -> std::expected<viz::UndoableChange, CommandError> {
-                     BrowseEpochParameters next = m_session.epoch_parameters();
-                     const BrowseEpochParameters before = next;
+                     EpochParameters next = m_session.epoch_parameters();
+                     const EpochParameters before = next;
                      next.tmin = params["tmin"].to_double(next.tmin);
                      next.tmax = params["tmax"].to_double(next.tmax);
                      if (next.tmax <= next.tmin) {
@@ -1947,7 +1947,7 @@ void BrowseCommands::add_session_handlers()
             }
             std::ignore = m_session.set_bads(strings_of(section["bads"]));
             const JSONValue& filter = section["filter"];
-            BrowseFilter restored;
+            RawFilter restored;
             restored.highpass = filter["highpass"].to_double();
             restored.lowpass = filter["lowpass"].to_double();
             for (const JSONValue& f : filter["notch"].to_array(JSONArray())) {

@@ -46,9 +46,9 @@ namespace
 {
 
 /** Data samples of the margin filtered beyond a displayed segment: the kernel's half length rounded up. */
-int filter_margin(double sfreq, const BrowseFilter& filter)
+int filter_margin(double sfreq, const RawFilter& filter)
 {
-    return static_cast<int>(browse_filter_kernel(sfreq, filter).size());
+    return static_cast<int>(raw_filter_kernel(sfreq, filter).size());
 }
 
 /** @return @p events sorted by sample (stable, so events of the same sample keep their order). */
@@ -185,7 +185,7 @@ void BrowseSession::reset()
     m_raw.reset();
     m_info = Info();
     m_data.resize(0, 0);
-    m_filter = BrowseFilter();
+    m_filter = RawFilter();
     m_events.resize(0, 3);
     m_annotations.clear();
     m_averages.clear();
@@ -468,12 +468,12 @@ MatrixXd BrowseSession::segment(int first, int last) const
         const int margin = filter_margin(sfreq(), m_filter);
         const int from = std::max(first - margin, first_sample());
         const int to = std::min(last + margin, last_sample());
-        const std::vector<int> picks = browse_data_channels(m_info, true);
+        const std::vector<int> picks = data_channel_picks(m_info, true);
         MatrixXd block(static_cast<Index>(picks.size()), to - from + 1);
         for (Index i = 0; i < block.rows(); ++i) {
             block.row(i) = m_data.row(picks[static_cast<std::size_t>(i)]).segment(from - first_sample(), block.cols());
         }
-        const MatrixXd filtered = browse_filter(block, sfreq(), m_filter);
+        const MatrixXd filtered = filter_raw(block, sfreq(), m_filter);
         for (Index i = 0; i < block.rows(); ++i) {
             out.row(picks[static_cast<std::size_t>(i)]) = filtered.row(i).segment(first - from, count);
         }
@@ -492,12 +492,12 @@ const MatrixXd& BrowseSession::processed_data()
         return m_data;
     }
     if (!m_processedFilter || !(*m_processedFilter == m_filter)) {
-        const std::vector<int> picks = browse_data_channels(m_info, true);
+        const std::vector<int> picks = data_channel_picks(m_info, true);
         MatrixXd block(static_cast<Index>(picks.size()), m_data.cols());
         for (Index i = 0; i < block.rows(); ++i) {
             block.row(i) = m_data.row(picks[static_cast<std::size_t>(i)]);
         }
-        const MatrixXd filtered = browse_filter(block, sfreq(), m_filter);
+        const MatrixXd filtered = filter_raw(block, sfreq(), m_filter);
         m_processed = m_data;
         for (Index i = 0; i < block.rows(); ++i) {
             m_processed.row(picks[static_cast<std::size_t>(i)]) = filtered.row(i);
@@ -601,21 +601,21 @@ Expected<StringList> BrowseSession::read_bads(const std::filesystem::path& path)
 
 //=============================================================================================================
 
-const BrowseFilter& BrowseSession::filter() const noexcept
+const RawFilter& BrowseSession::filter() const noexcept
 {
     return m_filter;
 }
 
 //=============================================================================================================
 
-Expected<void> BrowseSession::set_filter(const BrowseFilter& filter)
+Expected<void> BrowseSession::set_filter(const RawFilter& filter)
 {
     if (is_open()) {
-        if (const std::string problem = browse_filter_problem(sfreq(), filter); !problem.empty()) {
+        if (const std::string problem = raw_filter_problem(sfreq(), filter); !problem.empty()) {
             return fail(ErrorCode::InvalidArgument, "{}", problem);
         }
     }
-    BrowseFilter sorted = filter;
+    RawFilter sorted = filter;
     std::ranges::sort(sorted.notch);
     if (sorted == m_filter) {
         return {};
@@ -636,18 +636,7 @@ const MatrixXi& BrowseSession::events() const noexcept
 
 std::string BrowseSession::default_stim_channel() const
 {
-    // mne.find_events(stim_channel=None): STI101, STI 101, STI 014, STI014, then any stim channel
-    for (const char* name : {"STI101", "STI 101", "STI 014", "STI014"}) {
-        if (const int index = m_info.channelIndex(name); index >= 0 && m_info.ch_names[static_cast<std::size_t>(index)] == name) {
-            return name;
-        }
-    }
-    for (int k = 0; k < m_info.nchan; ++k) {
-        if (m_info.chs[static_cast<std::size_t>(k)].kind == FIFFV_STIM_CH) {
-            return m_info.ch_names[static_cast<std::size_t>(k)];
-        }
-    }
-    return {};
+    return mne::default_stim_channel(m_info);
 }
 
 //=============================================================================================================
@@ -751,12 +740,12 @@ void BrowseSession::set_annotations(Annotations annotations)
 
 //=============================================================================================================
 
-std::vector<BrowseBadSpan> BrowseSession::bad_spans() const
+std::vector<BadSpan> BrowseSession::bad_spans() const
 {
-    std::vector<BrowseBadSpan> spans;
+    std::vector<BadSpan> spans;
     for (const Annotation& annotation : m_annotations) {
         if (is_bad_description(annotation.description)) {
-            spans.push_back(BrowseBadSpan{annotation.onset, annotation.onset + annotation.duration, annotation.description});
+            spans.push_back(BadSpan{annotation.onset, annotation.onset + annotation.duration, annotation.description});
         }
     }
     return spans;
@@ -800,7 +789,7 @@ void BrowseSession::set_projectors(std::vector<Projection> projectors)
 const MatrixXd& BrowseSession::projector() const
 {
     if (!m_projector) {
-        m_projector = browse_projector(m_info);
+        m_projector = ssp_projector(m_info);
     }
     return *m_projector;
 }
@@ -866,14 +855,14 @@ std::optional<Projection> BrowseSession::eeg_reference_projector() const
 
 //=============================================================================================================
 
-const BrowseEpochParameters& BrowseSession::epoch_parameters() const noexcept
+const EpochParameters& BrowseSession::epoch_parameters() const noexcept
 {
     return m_epochParameters;
 }
 
 //=============================================================================================================
 
-void BrowseSession::set_epoch_parameters(const BrowseEpochParameters& parameters)
+void BrowseSession::set_epoch_parameters(const EpochParameters& parameters)
 {
     m_epochParameters = parameters;
     notify(Change::Averages);
@@ -893,16 +882,16 @@ Expected<int> BrowseSession::average(const std::vector<std::pair<std::string, in
         return fail(ErrorCode::InvalidArgument, "the epoch ends ({} s) before it starts ({} s)", m_epochParameters.tmax, m_epochParameters.tmin);
     }
     const MatrixXd& data = processed_data();
-    const std::vector<BrowseBadSpan> spans = bad_spans();
+    const std::vector<BadSpan> spans = bad_spans();
     std::vector<BrowseAverage> averages;
     for (const auto& [name, id] : conditions) {
-        const BrowseEpochs epochs = browse_epochs(data, m_info, first_sample(), m_events, id, m_epochParameters, projector(), spans);
+        const EpochGroup epochs = cut_epochs(data, m_info, first_sample(), m_events, id, m_epochParameters, projector(), spans);
         BrowseAverage average;
         average.name = name;
         average.event_id = id;
         average.events = static_cast<int>(epochs.events.size() + epochs.dropped.size());
         average.dropped = epochs.dropped;
-        average.evoked = browse_evoked(epochs, m_info, m_epochParameters, name);
+        average.evoked = average_epochs(epochs, m_info, m_epochParameters, name);
         if (m_filter.applies()) {
             average.evoked.info.highpass = static_cast<float>(std::max<double>(m_info.highpass, m_filter.highpass));
             if (m_filter.lowpass > 0.0) {
@@ -954,8 +943,8 @@ Expected<void> BrowseSession::compute_epochs_covariance(const std::vector<int>& 
         return fail(ErrorCode::NotFound, "no recording is open");
     }
     int epochs = 0;
-    std::optional<Covariance> cov = browse_epochs_covariance(processed_data(), m_info, first_sample(), m_events, event_ids, m_epochParameters, projector(),
-                                                             bad_spans(), tmin, tmax, &epochs);
+    std::optional<Covariance> cov = epochs_covariance(processed_data(), m_info, first_sample(), m_events, event_ids, m_epochParameters, projector(),
+                                                      bad_spans(), tmin, tmax, &epochs);
     if (!cov) {
         return fail(ErrorCode::NotFound, "no good epoch of the events to compute a covariance from");
     }
@@ -979,7 +968,7 @@ Expected<void> BrowseSession::compute_raw_covariance(double tmin,
         return fail(ErrorCode::InvalidArgument, "the segment length must be positive");
     }
     int segments = 0;
-    std::optional<Covariance> cov = browse_raw_covariance(processed_data(), m_info, first_sample(), tmin, tmax, tstep, reject, flat, bad_spans(), &segments);
+    std::optional<Covariance> cov = raw_covariance(processed_data(), m_info, first_sample(), tmin, tmax, tstep, reject, flat, bad_spans(), &segments);
     if (!cov) {
         return fail(ErrorCode::NotFound, "no good segment to compute a covariance from");
     }
@@ -1026,7 +1015,7 @@ Expected<int> BrowseSession::compute_projectors(double start,
         return fail(ErrorCode::InvalidArgument, "the segment length must be positive");
     }
     std::optional<std::vector<Projection>> projs =
-        browse_raw_projectors(processed_data(), m_info, first_sample(), start, stop, duration, n_grad, n_mag, n_eeg, reject, flat, bad_spans());
+        raw_projectors(processed_data(), m_info, first_sample(), start, stop, duration, n_grad, n_mag, n_eeg, reject, flat, bad_spans());
     if (!projs) {
         return fail(ErrorCode::NotFound, "no good segment to compute projectors from");
     }
@@ -1068,12 +1057,12 @@ Expected<void> BrowseSession::write_raw(const std::filesystem::path& path, bool 
 
     MatrixXd data = m_data;
     if (filtered && !m_filter.empty()) {
-        const std::vector<int> picks = browse_data_channels(m_info, true);
+        const std::vector<int> picks = data_channel_picks(m_info, true);
         MatrixXd block(static_cast<Index>(picks.size()), data.cols());
         for (Index i = 0; i < block.rows(); ++i) {
             block.row(i) = data.row(picks[static_cast<std::size_t>(i)]);
         }
-        block = browse_filter(block, sfreq(), m_filter);
+        block = filter_raw(block, sfreq(), m_filter);
         for (Index i = 0; i < block.rows(); ++i) {
             data.row(picks[static_cast<std::size_t>(i)]) = block.row(i);
         }

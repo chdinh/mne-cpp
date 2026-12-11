@@ -18,12 +18,12 @@
 //=============================================================================================================
 
 #include <browse_commands.h>
-#include <browse_processing.h>
 #include <browse_session.h>
 
 #include <mne/base/json.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
+#include <mne/dsp/raw_processing.h>
 #include <mne/engine/command_registry.h>
 #include <mne/viz/app/application.h>
 
@@ -164,31 +164,31 @@ void test_processing()
         data(1, k) = std::sin(2.0 * std::numbers::pi * 60.0 * t);
         data(2, k) = 1.0;
     }
-    BrowseFilter filter{.highpass = 1.0, .lowpass = 40.0, .notch = {60.0}, .active = true};
-    CHECK(browse_filter_problem(sfreq, filter).empty());
-    const Eigen::MatrixXd filtered = browse_filter(data, sfreq, filter);
+    RawFilter filter{.highpass = 1.0, .lowpass = 40.0, .notch = {60.0}, .active = true};
+    CHECK(raw_filter_problem(sfreq, filter).empty());
+    const Eigen::MatrixXd filtered = filter_raw(data, sfreq, filter);
     const Eigen::Index mid = n / 4;
     const Eigen::Index len = n / 2;
     CHECK((filtered.row(0).segment(mid, len) - data.row(0).segment(mid, len)).cwiseAbs().maxCoeff() < 0.01);
     CHECK(filtered.row(1).segment(mid, len).cwiseAbs().maxCoeff() < 0.01);
     CHECK(filtered.row(2).segment(mid, len).cwiseAbs().maxCoeff() < 0.01);
-    const Eigen::RowVectorXd kernel = browse_filter_kernel(sfreq, filter);
+    const Eigen::RowVectorXd kernel = raw_filter_kernel(sfreq, filter);
     CHECK(kernel.size() % 2 == 1 && kernel.size() > 1000);
     CHECK((kernel - kernel.reverse()).cwiseAbs().maxCoeff() < 1e-15); // zero phase
 
     // What cannot be realised
-    CHECK(!browse_filter_problem(sfreq, BrowseFilter{.highpass = 40.0, .lowpass = 10.0}).empty());
-    CHECK(!browse_filter_problem(sfreq, BrowseFilter{.lowpass = 600.0}).empty());
-    CHECK(!browse_filter_problem(sfreq, BrowseFilter{.notch = {700.0}}).empty());
-    CHECK(browse_filter_problem(sfreq, BrowseFilter{}).empty());
-    const Eigen::MatrixXd unchanged = browse_filter(data, sfreq, BrowseFilter{});
+    CHECK(!raw_filter_problem(sfreq, RawFilter{.highpass = 40.0, .lowpass = 10.0}).empty());
+    CHECK(!raw_filter_problem(sfreq, RawFilter{.lowpass = 600.0}).empty());
+    CHECK(!raw_filter_problem(sfreq, RawFilter{.notch = {700.0}}).empty());
+    CHECK(raw_filter_problem(sfreq, RawFilter{}).empty());
+    const Eigen::MatrixXd unchanged = filter_raw(data, sfreq, RawFilter{});
     CHECK(unchanged == data);
 
     // Fixed-length events as mne.make_fixed_length_events: start, step and the last full segment
-    const Eigen::MatrixXi events = browse_fixed_length_events(100, 1099, 100.0, 7, 0.0, std::nullopt, 2.0);
+    const Eigen::MatrixXi events = fixed_length_events(100, 1099, 100.0, 7, 0.0, std::nullopt, 2.0);
     CHECK(events.rows() == 5 && events.cols() == 3);
     CHECK(events(0, 0) == 100 && events(4, 0) == 900 && events(2, 2) == 7);
-    const Eigen::MatrixXi stopped = browse_fixed_length_events(100, 1099, 100.0, 1, 1.0, 5.0, 1.0);
+    const Eigen::MatrixXi stopped = fixed_length_events(100, 1099, 100.0, 1, 1.0, 5.0, 1.0);
     CHECK(stopped.rows() == 4 && stopped(0, 0) == 200);
 }
 

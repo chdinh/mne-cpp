@@ -13,7 +13,7 @@
  * The session is what MNE-C's mne_browse_raw keeps of a raw data file: the data in memory (as MNE-Python's
  * preload), the bad channels, the filter, the events of the stimulus channel and those added by hand, annotations,
  * the SSP projectors and which are on, the averages and the noise covariance computed from it. Every computation is
- * defined as its MNE-Python counterpart (browse_processing.h); the window, the control channel and the headless
+ * defined as its MNE-Python counterpart (raw_processing.h of mne_dsp); the window, the control channel and the headless
  * runner of mne_browse change the session only through the browse.* commands.
  */
 
@@ -24,10 +24,10 @@
 // INCLUDES
 //=============================================================================================================
 
-#include "browse_processing.h"
 
 #include <mne/base/base.h>
 #include <mne/core/core.h>
+#include <mne/dsp/dsp.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -330,17 +330,17 @@ public:
     // Filter
 
     /** @return The filter. @since 3.0.0 */
-    [[nodiscard]] const BrowseFilter& filter() const noexcept;
+    [[nodiscard]] const RawFilter& filter() const noexcept;
 
     //=========================================================================================================
     /**
      * @param[in] filter    The new filter.
      *
-     * @return Nothing, or InvalidArgument if it cannot be realised (browse_filter_problem()).
+     * @return Nothing, or InvalidArgument if it cannot be realised (raw_filter_problem()).
      *
      * @since 3.0.0
      */
-    Expected<void> set_filter(const BrowseFilter& filter);
+    Expected<void> set_filter(const RawFilter& filter);
 
     // Events
 
@@ -419,7 +419,7 @@ public:
     void set_annotations(Annotations annotations);
 
     /** @return The segments of the annotations whose description starts with "bad" (any case). @since 3.0.0 */
-    [[nodiscard]] std::vector<BrowseBadSpan> bad_spans() const;
+    [[nodiscard]] std::vector<BadSpan> bad_spans() const;
 
     // Projectors
 
@@ -442,7 +442,7 @@ public:
     /** @param[in] projectors  Replaces the projectors (their active flags say which are on). @since 3.0.0 */
     void set_projectors(std::vector<Projection> projectors);
 
-    /** @return The SSP operator of the projectors that are on (browse_projector()). @since 3.0.0 */
+    /** @return The SSP operator of the projectors that are on (ssp_projector()). @since 3.0.0 */
     [[nodiscard]] const Eigen::MatrixXd& projector() const;
 
     //=========================================================================================================
@@ -479,10 +479,10 @@ public:
     // Averaging and covariance
 
     /** @return The epoch parameters of averaging and the epochs covariance. @since 3.0.0 */
-    [[nodiscard]] const BrowseEpochParameters& epoch_parameters() const noexcept;
+    [[nodiscard]] const EpochParameters& epoch_parameters() const noexcept;
 
     /** @param[in] parameters  The epoch parameters. @since 3.0.0 */
-    void set_epoch_parameters(const BrowseEpochParameters& parameters);
+    void set_epoch_parameters(const EpochParameters& parameters);
 
     //=========================================================================================================
     /**
@@ -621,13 +621,13 @@ private:
     std::unique_ptr<Raw> m_raw;
     Info m_info;
     Eigen::MatrixXd m_data;
-    BrowseFilter m_filter;
-    std::optional<BrowseFilter> m_processedFilter;
+    RawFilter m_filter;
+    std::optional<RawFilter> m_processedFilter;
     Eigen::MatrixXd m_processed;
     Eigen::MatrixXi m_events;
     Annotations m_annotations;
     mutable std::optional<Eigen::MatrixXd> m_projector;
-    BrowseEpochParameters m_epochParameters;
+    EpochParameters m_epochParameters;
     std::vector<BrowseAverage> m_averages;
     std::optional<BrowseCovariance> m_covariance;
     BrowseView m_view;

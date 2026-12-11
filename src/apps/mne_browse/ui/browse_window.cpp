@@ -84,7 +84,7 @@ std::string duration_text(double seconds)
 }
 
 /** @return The filter in a few words: "1–40 Hz", "0.1 Hz HP", "off". */
-std::string filter_text(const BrowseFilter& filter)
+std::string filter_text(const RawFilter& filter)
 {
     if (filter.empty()) {
         return "none";
@@ -768,7 +768,7 @@ void BrowseWindow::update_inspector()
     filter.title = "Filter";
     filter.chip = m_session.filter().applies() ? "On" : "Off";
     filter.chip_severity = m_session.filter().applies() ? StatusSeverity::Positive : StatusSeverity::Neutral;
-    const BrowseFilter& current = m_session.filter();
+    const RawFilter& current = m_session.filter();
     filter.rows.push_back(InspectorRow{"High-pass", current.highpass > 0.0 ? std::format("{:g} Hz", current.highpass) : std::string("none"), StatusSeverity::Neutral, true, -1.0});
     filter.rows.push_back(InspectorRow{"Low-pass", current.lowpass > 0.0 ? std::format("{:g} Hz", current.lowpass) : std::string("none"), StatusSeverity::Neutral, true, -1.0});
     std::string notch;
@@ -777,7 +777,7 @@ void BrowseWindow::update_inspector()
     }
     filter.rows.push_back(InspectorRow{"Notch", notch.empty() ? std::string("none") : notch + " Hz", StatusSeverity::Neutral, true, -1.0});
     if (!current.empty()) {
-        filter.rows.push_back(InspectorRow{"Kernel", std::format("{} taps", browse_filter_kernel(m_session.sfreq(), current).size()), StatusSeverity::Neutral, true, -1.0});
+        filter.rows.push_back(InspectorRow{"Kernel", std::format("{} taps", raw_filter_kernel(m_session.sfreq(), current).size()), StatusSeverity::Neutral, true, -1.0});
     }
     keep(filter, true);
     sections.push_back(std::move(filter));
@@ -824,7 +824,7 @@ void BrowseWindow::update_inspector()
             const double level = average.events > 0 ? static_cast<double>(average.evoked.nave) / average.events : -1.0;
             averages.rows.push_back(InspectorRow{average.name, std::format("N {} of {}", average.evoked.nave, average.events), StatusSeverity::Neutral, true, level});
         }
-        const BrowseEpochParameters& parameters = m_session.epoch_parameters();
+        const EpochParameters& parameters = m_session.epoch_parameters();
         averages.rows.push_back(InspectorRow{"Epochs", std::format("{:g} to {:g} s", parameters.tmin, parameters.tmax), StatusSeverity::Neutral, true, -1.0});
         keep(averages, true);
         sections.push_back(std::move(averages));
@@ -1014,7 +1014,7 @@ std::unique_ptr<SettingsForm> BrowseWindow::side_form(const std::string& id, std
         add_secondary(*form, "proj.save", "Save projectors\xE2\x80\xA6", "Files");
     } else if (step == "filter") {
         title = "Filter";
-        const BrowseFilter& filter = m_session.filter();
+        const RawFilter& filter = m_session.filter();
         const double nyquist = m_session.is_open() ? m_session.sfreq() / 2.0 : 500.0;
         control("filter.highpass", "High-pass", filter.highpass, 0.0, nyquist - 1.0, 0.1, 2, "Hz", "Band", "High-pass edge; 0 for none.");
         control("filter.lowpass", "Low-pass", filter.lowpass, 0.0, nyquist - 1.0, 1.0, 1, "Hz", "Band", "Low-pass edge; 0 for none.");
@@ -1027,7 +1027,7 @@ std::unique_ptr<SettingsForm> BrowseWindow::side_form(const std::string& id, std
         form->add_info("design", "Design", "MNE-Python's FIR defaults: firwin, Hamming window, zero phase, automatic transition bands and length.", "Band");
     } else if (step == "average") {
         title = "Averaging";
-        const BrowseEpochParameters& parameters = m_session.epoch_parameters();
+        const EpochParameters& parameters = m_session.epoch_parameters();
         control("average.tmin", "Epoch start", parameters.tmin, -5.0, 0.0, 0.01, 3, "s", "Epochs", "Start relative to the event.");
         control("average.tmax", "Epoch end", parameters.tmax, 0.0, 10.0, 0.01, 3, "s", "Epochs", "End relative to the event.");
         form->add_bool("average.baseline", "Baseline to 0 s", parameters.baseline, "Epochs");
@@ -1117,7 +1117,7 @@ std::unique_ptr<SettingsForm> BrowseWindow::side_form(const std::string& id, std
             } else if (key == "filter.active" && value && std::get_if<bool>(&*value)) {
                 run("browse.filter", JSONObject{{"active", *std::get_if<bool>(&*value)}});
             } else if (key.starts_with("average.") && key != "average.run" && key != "average.save") {
-                const BrowseEpochParameters& now = m_session.epoch_parameters();
+                const EpochParameters& now = m_session.epoch_parameters();
                 JSONObject params{{"tmin", now.tmin}, {"tmax", now.tmax}, {"baseline", now.baseline}, {"proj", now.proj}};
                 for (const auto& [type, limit] : now.reject) {
                     params.insert("reject_" + type, limit / browse_display_unit(type));

@@ -3,36 +3,37 @@
  * SPDX-License-Identifier: BSD-3-Clause
  * Copyright (c) 2026 MNE-CPP Authors
  *
- * @file     browse_processing.h
+ * @file     raw_processing.h
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    The computations of MNE Browse on raw data in memory - filter, projector, epochs, evoked responses,
- *           noise covariance and SSP projectors - each defined as its MNE-Python counterpart computes it.
+ * @brief    Computations on raw data in memory - filter, projector, epochs, evoked responses, noise covariance and SSP
+ *           projectors - each defined as its MNE-Python counterpart computes it (MNE Browse, MNE Analyze).
  *
  * Every function works on the whole recording held in memory (channels x samples, column 0 the first sample of the
  * file) and its measurement info, so the result equals MNE-Python's on a preloaded Raw:
  *
  * | Function | MNE-Python |
  * |---|---|
- * | browse_filter() | raw.filter(l_freq, h_freq) then raw.notch_filter(freqs), FIR defaults (firwin, Hamming, zero phase) |
- * | browse_projector() | the SSP operator of mne.Epochs(proj=True) and raw.apply_proj() |
- * | browse_epochs() | mne.Epochs(raw, events, id, tmin, tmax, baseline, reject, flat, proj) |
- * | browse_evoked() | Epochs.average() |
- * | browse_epochs_covariance() | mne.compute_covariance(epochs, tmin, tmax, method="empirical") |
- * | browse_raw_covariance() | mne.compute_raw_covariance(raw, tmin, tmax, tstep, reject, flat, method="empirical") |
- * | browse_raw_projectors() | mne.compute_proj_raw(raw, start, stop, duration, n_grad, n_mag, n_eeg, reject, flat) |
+ * | filter_raw() | raw.filter(l_freq, h_freq) then raw.notch_filter(freqs), FIR defaults (firwin, Hamming, zero phase) |
+ * | ssp_projector() | the SSP operator of mne.Epochs(proj=True) and raw.apply_proj() |
+ * | cut_epochs() | mne.Epochs(raw, events, id, tmin, tmax, baseline, reject, flat, proj) |
+ * | average_epochs() | Epochs.average() |
+ * | epochs_covariance() | mne.compute_covariance(epochs, tmin, tmax, method="empirical") |
+ * | raw_covariance() | mne.compute_raw_covariance(raw, tmin, tmax, tstep, reject, flat, method="empirical") |
+ * | raw_projectors() | mne.compute_proj_raw(raw, start, stop, duration, n_grad, n_mag, n_eeg, reject, flat) |
+ * | default_stim_channel() | the stim_channel=None of mne.find_events |
+ * | fixed_length_events() | mne.make_fixed_length_events(raw, id, start, stop, duration) |
  */
 
-#ifndef MNE_BROWSE_PROCESSING_H
-#define MNE_BROWSE_PROCESSING_H
+#ifndef DSP_RAW_PROCESSING_H
+#define DSP_RAW_PROCESSING_H
 
 //=============================================================================================================
 // INCLUDES
 //=============================================================================================================
 
-#include <mne/base/base.h>
-#include <mne/core/core.h>
+#include "dsp_global.h"
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -57,15 +58,20 @@
 namespace mne
 {
 
+class Covariance;
+class Evoked;
+class Info;
+class Projection;
+
 //=============================================================================================================
 /**
- * @brief The filter of MNE Browse: MNE-Python's FIR filter with its defaults - firwin design, Hamming window,
+ * @brief A filter of raw data: MNE-Python's FIR filter with its defaults - firwin design, Hamming window,
  * zero phase, automatic transition bands and length - as a high-pass, low-pass or band-pass, followed by a notch
  * filter at the line frequencies.
  *
  * @since 3.0.0
  */
-struct BrowseFilter
+struct RawFilter
 {
     double highpass = 0.0;       /**< High-pass edge in Hz; 0 for none. */
     double lowpass = 0.0;        /**< Low-pass edge in Hz; 0 for none. */
@@ -84,7 +90,7 @@ struct BrowseFilter
         return active && !empty();
     }
 
-    friend bool operator==(const BrowseFilter&, const BrowseFilter&) = default;
+    friend bool operator==(const RawFilter&, const RawFilter&) = default;
 };
 
 //=============================================================================================================
@@ -94,7 +100,7 @@ struct BrowseFilter
  *
  * @since 3.0.0
  */
-struct BrowseEpochParameters
+struct EpochParameters
 {
     double tmin = -0.2;                                                                        /**< Start of the epoch relative to the event in s. */
     double tmax = 0.5;                                                                         /**< End of the epoch relative to the event in s (inclusive). */
@@ -113,7 +119,7 @@ struct BrowseEpochParameters
  *
  * @since 3.0.0
  */
-struct BrowseEpochs
+struct EpochGroup
 {
     int event_id = 0;                                 /**< The event id. */
     int first = 0;                                    /**< The first sample of the window relative to the event, round(tmin sfreq). */
@@ -133,7 +139,7 @@ struct BrowseEpochs
  *
  * @since 3.0.0
  */
-struct BrowseBadSpan
+struct BadSpan
 {
     double onset = 0.0;      /**< Start in s from the first sample. */
     double end = 0.0;        /**< End in s from the first sample. */
@@ -150,7 +156,7 @@ struct BrowseBadSpan
  *
  * @since 3.0.0
  */
-[[nodiscard]] std::vector<int> browse_data_channels(const Info& info, bool with_bads);
+[[nodiscard]] DSPSHARED_EXPORT std::vector<int> data_channel_picks(const Info& info, bool with_bads);
 
 //=============================================================================================================
 /**
@@ -164,7 +170,7 @@ struct BrowseBadSpan
  *
  * @since 3.0.0
  */
-[[nodiscard]] Eigen::MatrixXd browse_filter(const Eigen::MatrixXd& data, double sfreq, const BrowseFilter& filter);
+[[nodiscard]] DSPSHARED_EXPORT Eigen::MatrixXd filter_raw(const Eigen::MatrixXd& data, double sfreq, const RawFilter& filter);
 
 //=============================================================================================================
 /**
@@ -176,7 +182,7 @@ struct BrowseBadSpan
  *
  * @since 3.0.0
  */
-[[nodiscard]] Eigen::RowVectorXd browse_filter_kernel(double sfreq, const BrowseFilter& filter);
+[[nodiscard]] DSPSHARED_EXPORT Eigen::RowVectorXd raw_filter_kernel(double sfreq, const RawFilter& filter);
 
 //=============================================================================================================
 /**
@@ -188,7 +194,7 @@ struct BrowseBadSpan
  *
  * @since 3.0.0
  */
-[[nodiscard]] std::string browse_filter_problem(double sfreq, const BrowseFilter& filter);
+[[nodiscard]] DSPSHARED_EXPORT std::string raw_filter_problem(double sfreq, const RawFilter& filter);
 
 //=============================================================================================================
 /**
@@ -199,7 +205,7 @@ struct BrowseBadSpan
  *
  * @since 3.0.0
  */
-[[nodiscard]] Eigen::MatrixXd browse_projector(const Info& info);
+[[nodiscard]] DSPSHARED_EXPORT Eigen::MatrixXd ssp_projector(const Info& info);
 
 //=============================================================================================================
 /**
@@ -214,7 +220,7 @@ struct BrowseBadSpan
  * @param[in] events        The events [sample, before, id].
  * @param[in] event_id      The event id.
  * @param[in] parameters    The epoch parameters.
- * @param[in] projector     The SSP operator applied when parameters.proj is set (browse_projector()).
+ * @param[in] projector     The SSP operator applied when parameters.proj is set (ssp_projector()).
  * @param[in] bad_spans     Segments marked bad; an epoch overlapping one is dropped (reject_by_annotation).
  * @param[in] keep          Whether the good epochs are kept besides their sum.
  *
@@ -222,15 +228,15 @@ struct BrowseBadSpan
  *
  * @since 3.0.0
  */
-[[nodiscard]] BrowseEpochs browse_epochs(const Eigen::MatrixXd& data,
-                                         const Info& info,
-                                         int first_samp,
-                                         const Eigen::MatrixXi& events,
-                                         int event_id,
-                                         const BrowseEpochParameters& parameters,
-                                         const Eigen::MatrixXd& projector,
-                                         const std::vector<BrowseBadSpan>& bad_spans = {},
-                                         bool keep = false);
+[[nodiscard]] DSPSHARED_EXPORT EpochGroup cut_epochs(const Eigen::MatrixXd& data,
+                                                     const Info& info,
+                                                     int first_samp,
+                                                     const Eigen::MatrixXi& events,
+                                                     int event_id,
+                                                     const EpochParameters& parameters,
+                                                     const Eigen::MatrixXd& projector,
+                                                     const std::vector<BadSpan>& bad_spans = {},
+                                                     bool keep = false);
 
 //=============================================================================================================
 /**
@@ -245,7 +251,7 @@ struct BrowseBadSpan
  *
  * @since 3.0.0
  */
-[[nodiscard]] Evoked browse_evoked(const BrowseEpochs& epochs, const Info& info, const BrowseEpochParameters& parameters, const std::string& comment);
+[[nodiscard]] DSPSHARED_EXPORT Evoked average_epochs(const EpochGroup& epochs, const Info& info, const EpochParameters& parameters, const std::string& comment);
 
 //=============================================================================================================
 /**
@@ -268,17 +274,17 @@ struct BrowseBadSpan
  *
  * @since 3.0.0
  */
-[[nodiscard]] std::optional<Covariance> browse_epochs_covariance(const Eigen::MatrixXd& data,
-                                                                 const Info& info,
-                                                                 int first_samp,
-                                                                 const Eigen::MatrixXi& events,
-                                                                 const std::vector<int>& event_ids,
-                                                                 const BrowseEpochParameters& parameters,
-                                                                 const Eigen::MatrixXd& projector,
-                                                                 const std::vector<BrowseBadSpan>& bad_spans,
-                                                                 std::optional<double> tmin,
-                                                                 std::optional<double> tmax,
-                                                                 int* epochs = nullptr);
+[[nodiscard]] DSPSHARED_EXPORT std::optional<Covariance> epochs_covariance(const Eigen::MatrixXd& data,
+                                                                           const Info& info,
+                                                                           int first_samp,
+                                                                           const Eigen::MatrixXi& events,
+                                                                           const std::vector<int>& event_ids,
+                                                                           const EpochParameters& parameters,
+                                                                           const Eigen::MatrixXd& projector,
+                                                                           const std::vector<BadSpan>& bad_spans,
+                                                                           std::optional<double> tmin,
+                                                                           std::optional<double> tmax,
+                                                                           int* epochs = nullptr);
 
 //=============================================================================================================
 /**
@@ -300,16 +306,16 @@ struct BrowseBadSpan
  *
  * @since 3.0.0
  */
-[[nodiscard]] std::optional<Covariance> browse_raw_covariance(const Eigen::MatrixXd& data,
-                                                              const Info& info,
-                                                              int first_samp,
-                                                              double tmin,
-                                                              std::optional<double> tmax,
-                                                              double tstep,
-                                                              const std::map<std::string, double>& reject,
-                                                              const std::map<std::string, double>& flat,
-                                                              const std::vector<BrowseBadSpan>& bad_spans = {},
-                                                              int* segments = nullptr);
+[[nodiscard]] DSPSHARED_EXPORT std::optional<Covariance> raw_covariance(const Eigen::MatrixXd& data,
+                                                                        const Info& info,
+                                                                        int first_samp,
+                                                                        double tmin,
+                                                                        std::optional<double> tmax,
+                                                                        double tstep,
+                                                                        const std::map<std::string, double>& reject,
+                                                                        const std::map<std::string, double>& flat,
+                                                                        const std::vector<BadSpan>& bad_spans = {},
+                                                                        int* segments = nullptr);
 
 //=============================================================================================================
 /**
@@ -333,18 +339,29 @@ struct BrowseBadSpan
  *
  * @since 3.0.0
  */
-[[nodiscard]] std::optional<std::vector<Projection>> browse_raw_projectors(const Eigen::MatrixXd& data,
-                                                                           const Info& info,
-                                                                           int first_samp,
-                                                                           double start,
-                                                                           std::optional<double> stop,
-                                                                           double duration,
-                                                                           int n_grad,
-                                                                           int n_mag,
-                                                                           int n_eeg,
-                                                                           const std::map<std::string, double>& reject,
-                                                                           const std::map<std::string, double>& flat,
-                                                                           const std::vector<BrowseBadSpan>& bad_spans = {});
+[[nodiscard]] DSPSHARED_EXPORT std::optional<std::vector<Projection>> raw_projectors(const Eigen::MatrixXd& data,
+                                                                                     const Info& info,
+                                                                                     int first_samp,
+                                                                                     double start,
+                                                                                     std::optional<double> stop,
+                                                                                     double duration,
+                                                                                     int n_grad,
+                                                                                     int n_mag,
+                                                                                     int n_eeg,
+                                                                                     const std::map<std::string, double>& reject,
+                                                                                     const std::map<std::string, double>& flat,
+                                                                                     const std::vector<BadSpan>& bad_spans = {});
+
+//=============================================================================================================
+/**
+ * @return The stimulus channel mne.find_events(stim_channel=None) reads: STI101, STI 101, STI 014 or STI014, else the
+ *         first stimulus channel; empty if @p info has none.
+ *
+ * @param[in] info  The measurement info.
+ *
+ * @since 3.0.0
+ */
+[[nodiscard]] DSPSHARED_EXPORT std::string default_stim_channel(const Info& info);
 
 //=============================================================================================================
 /**
@@ -362,8 +379,8 @@ struct BrowseBadSpan
  *
  * @since 3.0.0
  */
-[[nodiscard]] Eigen::MatrixXi browse_fixed_length_events(int first_samp, int last_samp, double sfreq, int id, double start, std::optional<double> stop, double duration);
+[[nodiscard]] DSPSHARED_EXPORT Eigen::MatrixXi fixed_length_events(int first_samp, int last_samp, double sfreq, int id, double start, std::optional<double> stop, double duration);
 
 } // namespace mne
 
-#endif // MNE_BROWSE_PROCESSING_H
+#endif // DSP_RAW_PROCESSING_H

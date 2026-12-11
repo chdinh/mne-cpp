@@ -3,20 +3,27 @@
  * SPDX-License-Identifier: BSD-3-Clause
  * Copyright (c) 2026 MNE-CPP Authors
  *
- * @file     browse_processing.cpp
+ * @file     raw_processing.cpp
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    The computations of MNE Browse on raw data in memory, defined as their MNE-Python counterparts.
+ * @brief    Computations on raw data in memory, defined as their MNE-Python counterparts.
  */
 
 //=============================================================================================================
 // INCLUDES
 //=============================================================================================================
 
-#include "browse_processing.h"
+#include "raw_processing.h"
+#include "filter/fir_filter.h"
 
-#include <mne/dsp/dsp.h>
+#include <mne/base/string_utils.h>
+#include <mne/core/constants.h>
+#include <mne/core/covariance.h>
+#include <mne/core/evoked.h>
+#include <mne/core/info.h>
+#include <mne/core/named_matrix.h>
+#include <mne/core/projection.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -123,9 +130,9 @@ std::string rejected(const MatrixXd& epoch, const Rejection& rejection, const In
 }
 
 /** @return The bad span the samples [start, stop) from the first sample overlap, as mne's _check_bad_segment; nullptr if none. */
-const BrowseBadSpan* overlapping(const std::vector<BrowseBadSpan>& spans, int start, int stop, double sfreq)
+const BadSpan* overlapping(const std::vector<BadSpan>& spans, int start, int stop, double sfreq)
 {
-    for (const BrowseBadSpan& span : spans) {
+    for (const BadSpan& span : spans) {
         if (span.onset < stop / sfreq && span.end > start / sfreq) {
             return &span;
         }
@@ -167,18 +174,18 @@ std::pair<Index, Index> time_slice(const RowVectorXd& times, double sfreq, std::
  * Cuts the epochs of the events @p samples from @p data over the rows @p rows, as mne.Epochs does, and hands each
  * good one to @p good.
  */
-void cut_epochs(const MatrixXd& data,
-                const Info& info,
-                int first_samp,
-                const std::vector<int>& samples,
-                int start_idx,
-                int n_times,
-                const std::vector<int>& rows,
-                const BrowseEpochParameters& parameters,
-                const MatrixXd* projector,
-                const std::vector<BrowseBadSpan>& bad_spans,
-                const std::function<void(int sample, const MatrixXd& epoch)>& good,
-                std::vector<std::pair<int, std::string>>& dropped)
+void for_each_epoch(const MatrixXd& data,
+                    const Info& info,
+                    int first_samp,
+                    const std::vector<int>& samples,
+                    int start_idx,
+                    int n_times,
+                    const std::vector<int>& rows,
+                    const EpochParameters& parameters,
+                    const MatrixXd* projector,
+                    const std::vector<BadSpan>& bad_spans,
+                    const std::function<void(int sample, const MatrixXd& epoch)>& good,
+                    std::vector<std::pair<int, std::string>>& dropped)
 {
     const double sfreq = info.sfreq;
     // The baseline of mne.baseline.rescale: from the first time >= bmin to the last time <= bmax
@@ -211,7 +218,7 @@ void cut_epochs(const MatrixXd& data,
             dropped.emplace_back(sample, "NO_DATA");
             continue;
         }
-        if (const BrowseBadSpan* span = overlapping(bad_spans, start, start + n_times, sfreq)) {
+        if (const BadSpan* span = overlapping(bad_spans, start, start + n_times, sfreq)) {
             dropped.emplace_back(sample, span->description);
             continue;
         }
@@ -280,7 +287,7 @@ Covariance make_covariance(MatrixXd data, StringList names, std::vector<Projecti
 // DEFINE GLOBAL METHODS
 //=============================================================================================================
 
-std::vector<int> mne::browse_data_channels(const Info& info, bool with_bads)
+std::vector<int> mne::data_channel_picks(const Info& info, bool with_bads)
 {
     std::vector<int> picks;
     for (int k = 0; k < info.nchan; ++k) {
@@ -293,7 +300,7 @@ std::vector<int> mne::browse_data_channels(const Info& info, bool with_bads)
 
 //=============================================================================================================
 
-MatrixXd mne::browse_filter(const MatrixXd& data, double sfreq, const BrowseFilter& filter)
+MatrixXd mne::filter_raw(const MatrixXd& data, double sfreq, const RawFilter& filter)
 {
     MatrixXd out = data;
     if (filter.highpass > 0.0 || filter.lowpass > 0.0) {
@@ -307,7 +314,7 @@ MatrixXd mne::browse_filter(const MatrixXd& data, double sfreq, const BrowseFilt
 
 //=============================================================================================================
 
-RowVectorXd mne::browse_filter_kernel(double sfreq, const BrowseFilter& filter)
+RowVectorXd mne::raw_filter_kernel(double sfreq, const RawFilter& filter)
 {
     RowVectorXd h = RowVectorXd::Ones(1);
     if (filter.highpass > 0.0 || filter.lowpass > 0.0) {
@@ -326,7 +333,7 @@ RowVectorXd mne::browse_filter_kernel(double sfreq, const BrowseFilter& filter)
 
 //=============================================================================================================
 
-std::string mne::browse_filter_problem(double sfreq, const BrowseFilter& filter)
+std::string mne::raw_filter_problem(double sfreq, const RawFilter& filter)
 {
     const double nyquist = sfreq / 2.0;
     if (filter.highpass < 0.0 || filter.lowpass < 0.0) {
@@ -351,7 +358,7 @@ std::string mne::browse_filter_problem(double sfreq, const BrowseFilter& filter)
 
 //=============================================================================================================
 
-MatrixXd mne::browse_projector(const Info& info)
+MatrixXd mne::ssp_projector(const Info& info)
 {
     MatrixXd projector;
     if (std::ranges::none_of(info.projs, [](const Projection& p) { return p.active; }) ||
@@ -363,18 +370,18 @@ MatrixXd mne::browse_projector(const Info& info)
 
 //=============================================================================================================
 
-BrowseEpochs mne::browse_epochs(const MatrixXd& data,
-                                const Info& info,
-                                int first_samp,
-                                const MatrixXi& events,
-                                int event_id,
-                                const BrowseEpochParameters& parameters,
-                                const MatrixXd& projector,
-                                const std::vector<BrowseBadSpan>& bad_spans,
-                                bool keep)
+EpochGroup mne::cut_epochs(const MatrixXd& data,
+                           const Info& info,
+                           int first_samp,
+                           const MatrixXi& events,
+                           int event_id,
+                           const EpochParameters& parameters,
+                           const MatrixXd& projector,
+                           const std::vector<BadSpan>& bad_spans,
+                           bool keep)
 {
     const double sfreq = info.sfreq;
-    BrowseEpochs epochs;
+    EpochGroup epochs;
     epochs.event_id = event_id;
     epochs.first = round_samples(parameters.tmin * sfreq);
     const int n_times = round_samples(parameters.tmax * sfreq) - epochs.first + 1;
@@ -387,7 +394,7 @@ BrowseEpochs mne::browse_epochs(const MatrixXd& data,
     }
     epochs.sum = MatrixXd::Zero(info.nchan, n_times);
     epochs.projected = parameters.proj;
-    cut_epochs(
+    for_each_epoch(
         data, info, first_samp, samples_of(events, event_id), epochs.first, n_times, rows_of_all(info), parameters,
         parameters.proj ? &projector : nullptr, bad_spans,
         [&](int sample, const MatrixXd& epoch) {
@@ -403,9 +410,9 @@ BrowseEpochs mne::browse_epochs(const MatrixXd& data,
 
 //=============================================================================================================
 
-Evoked mne::browse_evoked(const BrowseEpochs& epochs, const Info& info, const BrowseEpochParameters& parameters, const std::string& comment)
+Evoked mne::average_epochs(const EpochGroup& epochs, const Info& info, const EpochParameters& parameters, const std::string& comment)
 {
-    const std::vector<int> picks = browse_data_channels(info, true);
+    const std::vector<int> picks = data_channel_picks(info, true);
     RowVectorXi sel(static_cast<Index>(picks.size()));
     for (Index i = 0; i < sel.size(); ++i) {
         sel(i) = picks[static_cast<std::size_t>(i)];
@@ -436,17 +443,17 @@ Evoked mne::browse_evoked(const BrowseEpochs& epochs, const Info& info, const Br
 
 //=============================================================================================================
 
-std::optional<Covariance> mne::browse_epochs_covariance(const MatrixXd& data,
-                                                        const Info& info,
-                                                        int first_samp,
-                                                        const MatrixXi& events,
-                                                        const std::vector<int>& event_ids,
-                                                        const BrowseEpochParameters& parameters,
-                                                        const MatrixXd& projector,
-                                                        const std::vector<BrowseBadSpan>& bad_spans,
-                                                        std::optional<double> tmin,
-                                                        std::optional<double> tmax,
-                                                        int* epochs)
+std::optional<Covariance> mne::epochs_covariance(const MatrixXd& data,
+                                                 const Info& info,
+                                                 int first_samp,
+                                                 const MatrixXi& events,
+                                                 const std::vector<int>& event_ids,
+                                                 const EpochParameters& parameters,
+                                                 const MatrixXd& projector,
+                                                 const std::vector<BadSpan>& bad_spans,
+                                                 std::optional<double> tmin,
+                                                 std::optional<double> tmax,
+                                                 int* epochs)
 {
     const double sfreq = info.sfreq;
     const int start_idx = round_samples(parameters.tmin * sfreq);
@@ -459,7 +466,7 @@ std::optional<Covariance> mne::browse_epochs_covariance(const MatrixXd& data,
         times(i) = (start_idx + i) / sfreq;
     }
     const auto [sliceFirst, sliceCount] = time_slice(times, sfreq, tmin, tmax);
-    const std::vector<int> picks = browse_data_channels(info, false);
+    const std::vector<int> picks = data_channel_picks(info, false);
     const Index n = static_cast<Index>(picks.size());
     if (sliceCount <= 0 || n == 0) {
         return std::nullopt;
@@ -470,7 +477,7 @@ std::optional<Covariance> mne::browse_epochs_covariance(const MatrixXd& data,
     int used = 0;
     std::vector<std::pair<int, std::string>> dropped;
     for (const int id : event_ids) {
-        cut_epochs(
+        for_each_epoch(
             data, info, first_samp, samples_of(events, id), start_idx, n_times, rows_of_all(info), parameters,
             parameters.proj ? &projector : nullptr, bad_spans,
             [&](int, const MatrixXd& epoch) {
@@ -501,30 +508,30 @@ std::optional<Covariance> mne::browse_epochs_covariance(const MatrixXd& data,
 
 //=============================================================================================================
 
-std::optional<Covariance> mne::browse_raw_covariance(const MatrixXd& data,
-                                                     const Info& info,
-                                                     int first_samp,
-                                                     double tmin,
-                                                     std::optional<double> tmax,
-                                                     double tstep,
-                                                     const std::map<std::string, double>& reject,
-                                                     const std::map<std::string, double>& flat,
-                                                     const std::vector<BrowseBadSpan>& bad_spans,
-                                                     int* segments)
+std::optional<Covariance> mne::raw_covariance(const MatrixXd& data,
+                                              const Info& info,
+                                              int first_samp,
+                                              double tmin,
+                                              std::optional<double> tmax,
+                                              double tstep,
+                                              const std::map<std::string, double>& reject,
+                                              const std::map<std::string, double>& flat,
+                                              const std::vector<BadSpan>& bad_spans,
+                                              int* segments)
 {
     const double sfreq = info.sfreq;
     const int last_samp = first_samp + static_cast<int>(data.cols()) - 1;
     // mne.compute_raw_covariance: tmax defaults to the end of the data, segments of tstep - 1/sfreq inclusive
     const double end = tmax.value_or(static_cast<double>(data.cols()) / sfreq);
-    const MatrixXi events = browse_fixed_length_events(first_samp, last_samp, sfreq, 1, tmin, end, tstep);
+    const MatrixXi events = fixed_length_events(first_samp, last_samp, sfreq, 1, tmin, end, tstep);
     const int n_times = round_samples((tstep - 1.0 / sfreq) * sfreq) + 1;
-    BrowseEpochParameters parameters;
+    EpochParameters parameters;
     parameters.tmin = 0.0;
     parameters.baseline = false;
     parameters.reject = reject;
     parameters.flat = flat;
     parameters.proj = false;
-    const std::vector<int> picks = browse_data_channels(info, false);
+    const std::vector<int> picks = data_channel_picks(info, false);
     const Index n = static_cast<Index>(picks.size());
     if (n == 0 || n_times <= 0) {
         return std::nullopt;
@@ -535,7 +542,7 @@ std::optional<Covariance> mne::browse_raw_covariance(const MatrixXd& data,
     long long samples = 0;
     int used = 0;
     std::vector<std::pair<int, std::string>> dropped;
-    cut_epochs(
+    for_each_epoch(
         data, info, first_samp, samples_of(events, 1), 0, n_times, rows_of_all(info), parameters, nullptr, bad_spans,
         [&](int, const MatrixXd& epoch) {
             for (Index i = 0; i < n; ++i) {
@@ -562,24 +569,24 @@ std::optional<Covariance> mne::browse_raw_covariance(const MatrixXd& data,
 
 //=============================================================================================================
 
-std::optional<std::vector<Projection>> mne::browse_raw_projectors(const MatrixXd& data,
-                                                                  const Info& info,
-                                                                  int first_samp,
-                                                                  double start,
-                                                                  std::optional<double> stop,
-                                                                  double duration,
-                                                                  int n_grad,
-                                                                  int n_mag,
-                                                                  int n_eeg,
-                                                                  const std::map<std::string, double>& reject,
-                                                                  const std::map<std::string, double>& flat,
-                                                                  const std::vector<BrowseBadSpan>& bad_spans)
+std::optional<std::vector<Projection>> mne::raw_projectors(const MatrixXd& data,
+                                                           const Info& info,
+                                                           int first_samp,
+                                                           double start,
+                                                           std::optional<double> stop,
+                                                           double duration,
+                                                           int n_grad,
+                                                           int n_mag,
+                                                           int n_eeg,
+                                                           const std::map<std::string, double>& reject,
+                                                           const std::map<std::string, double>& flat,
+                                                           const std::vector<BadSpan>& bad_spans)
 {
     const double sfreq = info.sfreq;
     const int last_samp = first_samp + static_cast<int>(data.cols()) - 1;
     // mne.compute_proj_raw: the duration rounded to samples, segments of duration - 1/sfreq inclusive
     duration = std::nearbyint(duration * sfreq) / sfreq;
-    const MatrixXi events = browse_fixed_length_events(first_samp, last_samp, sfreq, 999, start, stop, duration);
+    const MatrixXi events = fixed_length_events(first_samp, last_samp, sfreq, 999, start, stop, duration);
     const int n_times = round_samples((duration - 1.0 / sfreq) * sfreq) + 1;
     // pick_types(meg=True, eeg=True, eog=True, ecg=True, emg=True, exclude="bads")
     std::vector<int> rows;
@@ -593,7 +600,7 @@ std::optional<std::vector<Projection>> mne::browse_raw_projectors(const MatrixXd
     if (rows.empty() || n_times <= 0) {
         return std::nullopt;
     }
-    BrowseEpochParameters parameters;
+    EpochParameters parameters;
     parameters.tmin = 0.0;
     parameters.baseline = false;
     parameters.reject = reject;
@@ -603,7 +610,7 @@ std::optional<std::vector<Projection>> mne::browse_raw_projectors(const MatrixXd
     MatrixXd sum = MatrixXd::Zero(n, n);
     int used = 0;
     std::vector<std::pair<int, std::string>> dropped;
-    cut_epochs(
+    for_each_epoch(
         data, info, first_samp, samples_of(events, 999), 0, n_times, rows, parameters, nullptr, bad_spans,
         [&](int, const MatrixXd& epoch) {
             sum.selfadjointView<Lower>().rankUpdate(epoch);
@@ -649,7 +656,24 @@ std::optional<std::vector<Projection>> mne::browse_raw_projectors(const MatrixXd
 
 //=============================================================================================================
 
-MatrixXi mne::browse_fixed_length_events(int first_samp, int last_samp, double sfreq, int id, double start, std::optional<double> stop, double duration)
+std::string mne::default_stim_channel(const Info& info)
+{
+    for (const char* name : {"STI101", "STI 101", "STI 014", "STI014"}) {
+        if (const int index = info.channelIndex(name); index >= 0 && info.ch_names[static_cast<std::size_t>(index)] == name) {
+            return name;
+        }
+    }
+    for (int k = 0; k < info.nchan; ++k) {
+        if (info.chs[static_cast<std::size_t>(k)].kind == FIFFV_STIM_CH) {
+            return info.ch_names[static_cast<std::size_t>(k)];
+        }
+    }
+    return {};
+}
+
+//=============================================================================================================
+
+MatrixXi mne::fixed_length_events(int first_samp, int last_samp, double sfreq, int id, double start, std::optional<double> stop, double duration)
 {
     // mne.make_fixed_length_events(raw, id, start, stop, duration, first_samp=True)
     const long long startSample = round_samples(start * sfreq) + static_cast<long long>(first_samp);

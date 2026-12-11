@@ -7,12 +7,10 @@ cmake_minimum_required(VERSION 3.14)
 project(mne_browse_core LANGUAGES CXX)
 
 set(SOURCES
-    browse_processing.cpp
     browse_session.cpp
 )
 
 set(HEADERS
-    browse_processing.h
     browse_session.h
 )
 
