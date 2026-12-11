@@ -156,11 +156,15 @@ generated from the commands:
 
 Every change can be undone (`Ctrl+Z`). The brain tile shows the scalp with the digitized points coloured by their
 distance to it - green on the skin, yellow at 2.5 mm, red from 5 mm, grey the points left out - the digitized
-fiducials as larger spheres (LPA red, nasion green, RPA blue), the MRI fiducials as glass spheres around where they
-should land, and the MEG helmet and sensors around the head; the MRI shows the scalp and the points within 4 mm of each
-plane. The inspector's **Coregistration** section lists the distances of the points to the scalp (mean, median and
-largest, per kind, as `compute_dig_mri_distances`), how far the fiducials are from the MRI fiducials, the parameters of
-the transform and where the digitized fiducials land in the MRI.
+fiducials as larger opaque spheres (5 mm; LPA red, nasion green, RPA blue), the MRI fiducials as larger glass spheres
+(8 mm) in the same colours, and the MEG helmet and sensors around the head; a legend in the corner of the tile names them (in a tile of at least 420 by 360 pixels).
+Every marker sits where the transform puts the point in the MRI (surface RAS), the same position the MRI planes show; a
+point under the skin is hidden in the brain tile and shows only on the MRI planes. The MRI shows the scalp and the
+points within 4 mm of each plane. The panel's **MRI fiducials** part tells how far each digitized fiducial lands from
+its MRI fiducial (**To digitized**) and how far the MRI fiducials lie off the scalp (**Off the scalp**); its
+**Distances to the scalp** part gives the distances of the points (mean, median and largest, per kind, as
+`compute_dig_mri_distances`) and of the digitized fiducials. The inspector's **Coregistration** section lists them too,
+with the parameters of the transform and where the digitized fiducials land in the MRI.
 
 ![The Alignment step with the automated fit of the MNE sample data](/img/manual/auto/mne-analyze/step-alignment.png)
 
@@ -176,9 +180,15 @@ and 3 iterations, the points 1.90 mm from the scalp on average (median 1.69 mm, 
 
 The points lie on the skin, but the head is turned 11.3° about the left-right axis against the transform shipped with
 the sample data (`sample_audvis_raw-trans.fif`): the points move 15 mm between the two on average, and the digitized
-nasion lands 21 mm below the bridge of the nose, on the side of the nose. The head shape of the sample data leaves this
-turn nearly free (the shipped transform puts the points 2.03 mm from the scalp, the fit 1.90 mm), and the fiducials
-estimated through fsaverage are a centimetre off: the estimated nasion floats 6 mm in front of the forehead. Pick the
+nasion lands 21 mm below the bridge of the nose, at (7.2, 95.2, 14.6) mm on the right of the nose dorsum and 4.3 mm
+under the skin - the MRI planes show it there, the brain tile hides it under the scalp. The head shape of the sample
+data leaves this turn nearly free (the shipped transform puts the points 2.03 mm from the scalp, the fit 1.90 mm), and
+the fiducials estimated through fsaverage are not on the subject's skin: MNE-Python's `get_mni_fiducials` maps the
+fiducials of fsaverage through the subject's Talairach transform, which puts the nasion at (2.6, 99.8, 40.8) mm, 5.8 mm
+in front of the skin at the height of the glabella, and the LPA and RPA 3.0 mm off the skin. The large green glass ring
+in front of the forehead in the brain tile is this estimated nasion; the red dot inside it is head shape point 49,
+4.9 mm off the skin. After the fit the digitized LPA, nasion and RPA are 22, 27 and 21 mm from these estimates: with a
+nasion weight of 2 the head shape decides the fit. Pick the
 fiducials on the scalp or in the MRI before the fit and save them for the subject; with the nasion picked at the
 deepest point of the bridge, the fiducials matched (**Fiducials to** `matched`) and a nasion weight of 10, the fit
 comes within 3.4° and 5 mm of the shipped transform. Check where the fiducials land: the nasion at the bridge of the
