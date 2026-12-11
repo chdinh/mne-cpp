@@ -10,7 +10,8 @@
  * @brief    Label time courses and the morph to fsaverage of the dSPM of the 'Left Auditory' response of the sample
  *           data against MNE-Python (data/results_oracle.json; the expected values were generated with MNE-Python by
  *           data/make_results_oracle.py): LabelTimeCourse in every mode on the aparc labels of sample against
- *           mne.extract_label_time_course, SourceMorph::computeSurface against mne.compute_source_morph(spacing=5,
+ *           mne.extract_label_time_course (the sign flips of mne.label_sign_flip through the mean_flip and pca_flip
+ *           courses), SourceMorph::computeSurface against mne.compute_source_morph(spacing=5,
  *           smooth=None) - the morph matrix, the values and where the peak lands before and after morphing.
  */
 

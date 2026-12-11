@@ -18181,8 +18181,7 @@
         "status": "partial",
         "mne_cpp": "mne::SourceMorph::computeSurface, MorphMap::compute",
         "note": "surface source spaces (spacing, smooth, morph maps); no volume or xhemi morph",
-        "test": "test_inv_sample_results",
-        "equivalence": "equivalent"
+        "test": "test_inv_sample_results"
       },
       {
         "python": "mne.concatenate_epochs",
