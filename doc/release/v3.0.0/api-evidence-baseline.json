@@ -3,23 +3,23 @@
   "generated_by": "scripts/quality/audit_api_evidence.py",
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
-    "exported_classes": 546,
-    "exported_free_functions": 385,
-    "registered_classes": 805,
+    "exported_classes": 557,
+    "exported_free_functions": 415,
+    "registered_classes": 816,
     "exported_not_registered": 5,
     "registered_function_modules": 13,
     "registered_header_only": 251,
     "registered_stale": 0,
-    "registered_with_test": 713,
+    "registered_with_test": 724,
     "registered_test_unresolved": 0,
     "registered_with_example": 614,
     "registered_example_not_built": 0,
     "registered_with_python_equiv": 120,
     "registered_without_api_page": 0,
     "with_snippet": 651,
-    "public_api_units": 810,
+    "public_api_units": 821,
     "example_eligible": 616,
-    "example_exempt": 194,
+    "example_exempt": 205,
     "eligible_backed_by_registry_example": 611,
     "eligible_used_by_some_example": 13,
     "examples_on_disk": 95,
@@ -81,9 +81,9 @@
       "with_snippet": 59
     },
     "engine": {
-      "public": 79,
-      "registered": 79,
-      "with_test": 79,
+      "public": 90,
+      "registered": 90,
+      "with_test": 90,
       "eligible": 76,
       "eligible_with_registry_example": 76,
       "eligible_used_by_example": 0,
@@ -1290,6 +1290,66 @@
       "library": "engine"
     },
     {
+      "name": "mcp_clients",
+      "header": "engine/mcp_clients.h",
+      "library": "engine"
+    },
+    {
+      "name": "mcp_client_id",
+      "header": "engine/mcp_clients.h",
+      "library": "engine"
+    },
+    {
+      "name": "mcp_client_name",
+      "header": "engine/mcp_clients.h",
+      "library": "engine"
+    },
+    {
+      "name": "parse_mcp_client",
+      "header": "engine/mcp_clients.h",
+      "library": "engine"
+    },
+    {
+      "name": "mcp_entry_change_name",
+      "header": "engine/mcp_clients.h",
+      "library": "engine"
+    },
+    {
+      "name": "mcp_client_config_file",
+      "header": "engine/mcp_clients.h",
+      "library": "engine"
+    },
+    {
+      "name": "mcp_client_state",
+      "header": "engine/mcp_clients.h",
+      "library": "engine"
+    },
+    {
+      "name": "mcp_client_snippet",
+      "header": "engine/mcp_clients.h",
+      "library": "engine"
+    },
+    {
+      "name": "add_mcp_client_entry",
+      "header": "engine/mcp_clients.h",
+      "library": "engine"
+    },
+    {
+      "name": "remove_mcp_client_entry",
+      "header": "engine/mcp_clients.h",
+      "library": "engine"
+    },
+    {
+      "name": "read_agent_consent",
+      "header": "engine/mcp_clients.h",
+      "library": "engine"
+    },
+    {
+      "name": "write_agent_consent",
+      "header": "engine/mcp_clients.h",
+      "library": "engine"
+    },
+    {
       "name": "add_model_store",
       "header": "engine/model_store_commands.h",
       "library": "engine"
@@ -1367,6 +1427,96 @@
     {
       "name": "person_output_of",
       "header": "engine/nodes/signal_output.h",
+      "library": "engine"
+    },
+    {
+      "name": "update_channel_name",
+      "header": "engine/update_check.h",
+      "library": "engine"
+    },
+    {
+      "name": "parse_update_channel",
+      "header": "engine/update_check.h",
+      "library": "engine"
+    },
+    {
+      "name": "compare_versions",
+      "header": "engine/update_check.h",
+      "library": "engine"
+    },
+    {
+      "name": "is_prerelease",
+      "header": "engine/update_check.h",
+      "library": "engine"
+    },
+    {
+      "name": "version_within_pin",
+      "header": "engine/update_check.h",
+      "library": "engine"
+    },
+    {
+      "name": "installation_kind_name",
+      "header": "engine/update_check.h",
+      "library": "engine"
+    },
+    {
+      "name": "default_update_repository",
+      "header": "engine/update_check.h",
+      "library": "engine"
+    },
+    {
+      "name": "update_channel",
+      "header": "engine/update_check.h",
+      "library": "engine"
+    },
+    {
+      "name": "update_feed_url",
+      "header": "engine/update_check.h",
+      "library": "engine"
+    },
+    {
+      "name": "update_state_name",
+      "header": "engine/update_check.h",
+      "library": "engine"
+    },
+    {
+      "name": "add_update_check",
+      "header": "engine/update_commands.h",
+      "library": "engine"
+    },
+    {
+      "name": "user_settings_file",
+      "header": "engine/user_settings.h",
+      "library": "engine"
+    },
+    {
+      "name": "policy_files",
+      "header": "engine/user_settings.h",
+      "library": "engine"
+    },
+    {
+      "name": "read_settings_object",
+      "header": "engine/user_settings.h",
+      "library": "engine"
+    },
+    {
+      "name": "read_setting",
+      "header": "engine/user_settings.h",
+      "library": "engine"
+    },
+    {
+      "name": "write_setting",
+      "header": "engine/user_settings.h",
+      "library": "engine"
+    },
+    {
+      "name": "read_policy",
+      "header": "engine/user_settings.h",
+      "library": "engine"
+    },
+    {
+      "name": "write_json_object_file",
+      "header": "engine/user_settings.h",
       "library": "engine"
     },
     {
@@ -8003,6 +8153,101 @@
       "exempt_reason": null
     },
     {
+      "name": "AgentConsent",
+      "header": "engine/mcp_clients.h",
+      "library": "engine",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_engine_mcp_clients",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/engine/agent-consent.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: Edits the configuration files of the MCP clients in the user's home folder, which no example may touch; mne_mcp --add-to, --remove-from, --clients and --agents use it, and test_engine_mcp_clients exercises it in temporary home folders."
+    },
+    {
+      "name": "McpClientEdit",
+      "header": "engine/mcp_clients.h",
+      "library": "engine",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_engine_mcp_clients",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/engine/mcp-client-edit.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: Edits the configuration files of the MCP clients in the user's home folder, which no example may touch; mne_mcp --add-to, --remove-from, --clients and --agents use it, and test_engine_mcp_clients exercises it in temporary home folders."
+    },
+    {
+      "name": "McpClientHome",
+      "header": "engine/mcp_clients.h",
+      "library": "engine",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_engine_mcp_clients",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/engine/mcp-client-home.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: Edits the configuration files of the MCP clients in the user's home folder, which no example may touch; mne_mcp --add-to, --remove-from, --clients and --agents use it, and test_engine_mcp_clients exercises it in temporary home folders."
+    },
+    {
+      "name": "McpClientState",
+      "header": "engine/mcp_clients.h",
+      "library": "engine",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_engine_mcp_clients",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/engine/mcp-client-state.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: Edits the configuration files of the MCP clients in the user's home folder, which no example may touch; mne_mcp --add-to, --remove-from, --clients and --agents use it, and test_engine_mcp_clients exercises it in temporary home folders."
+    },
+    {
+      "name": "McpServerCommand",
+      "header": "engine/mcp_clients.h",
+      "library": "engine",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_engine_mcp_clients",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/engine/mcp-server-command.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: Edits the configuration files of the MCP clients in the user's home folder, which no example may touch; mne_mcp --add-to, --remove-from, --clients and --agents use it, and test_engine_mcp_clients exercises it in temporary home folders."
+    },
+    {
       "name": "BlockView",
       "header": "engine/node.h",
       "library": "engine",
@@ -9297,6 +9542,120 @@
       "python_equiv": null,
       "example_eligible": true,
       "exempt_reason": null
+    },
+    {
+      "name": "UpdateChecker",
+      "header": "engine/update_check.h",
+      "library": "engine",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_engine_update_check",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/engine/update-checker.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: The update check of the installation a program runs from: it reads the person's settings, the administrator's policy and a feed over the network, so a standalone example would change the user's settings or need the network. viz::Application uses it for every application (Help > Check for Updates); test_engine_update_check exercises it against fixture feeds."
+    },
+    {
+      "name": "UpdateInstallation",
+      "header": "engine/update_check.h",
+      "library": "engine",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_engine_update_check",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/engine/update-installation.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: The update check of the installation a program runs from: it reads the person's settings, the administrator's policy and a feed over the network, so a standalone example would change the user's settings or need the network. viz::Application uses it for every application (Help > Check for Updates); test_engine_update_check exercises it against fixture feeds."
+    },
+    {
+      "name": "UpdatePolicy",
+      "header": "engine/update_check.h",
+      "library": "engine",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_engine_update_check",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/engine/update-policy.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: The update check of the installation a program runs from: it reads the person's settings, the administrator's policy and a feed over the network, so a standalone example would change the user's settings or need the network. viz::Application uses it for every application (Help > Check for Updates); test_engine_update_check exercises it against fixture feeds."
+    },
+    {
+      "name": "UpdatePolicySources",
+      "header": "engine/update_check.h",
+      "library": "engine",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_engine_update_check",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/engine/update-policy-sources.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: The update check of the installation a program runs from: it reads the person's settings, the administrator's policy and a feed over the network, so a standalone example would change the user's settings or need the network. viz::Application uses it for every application (Help > Check for Updates); test_engine_update_check exercises it against fixture feeds."
+    },
+    {
+      "name": "UpdateStatus",
+      "header": "engine/update_check.h",
+      "library": "engine",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_engine_update_check",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/engine/update-status.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: The update check of the installation a program runs from: it reads the person's settings, the administrator's policy and a feed over the network, so a standalone example would change the user's settings or need the network. viz::Application uses it for every application (Help > Check for Updates); test_engine_update_check exercises it against fixture feeds."
+    },
+    {
+      "name": "PolicyValue",
+      "header": "engine/user_settings.h",
+      "library": "engine",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_engine_mcp_clients",
+      "test_resolves": true,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": "doc/website/docs/api/engine/policy-value.mdx",
+      "python_equiv": null,
+      "example_eligible": false,
+      "exempt_reason": "registry: The settings file every MNE-CPP program shares and the administrator's policy; an example would change the user's settings. UpdateChecker and the agent consent switch use it; test_engine_mcp_clients and test_engine_update_check exercise it."
     },
     {
       "name": "AtlasLookup",
