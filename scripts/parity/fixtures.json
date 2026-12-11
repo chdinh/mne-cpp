@@ -165,6 +165,14 @@
         "src/tests/test_fwd_python/data/two-dipole-src.fif": "6ac4a88daf06ca471a8c919d7f88dd54fa4b8038896e1f0fcdd7eace2b8a975d"
       }
     },
+    "test_fwd_sample_forward": {
+      "generators": [
+        "src/tests/test_fwd_sample_forward/data/make_forward_oracle.py"
+      ],
+      "fixtures": {
+        "src/tests/test_fwd_sample_forward/data/forward_oracle.json": "15b3b094d7d44bd9bae65d2148db0282d9732975d47b091daf90cf103838d3b1"
+      }
+    },
     "test_fwd_source_space_ops_python": {
       "generators": [
         "src/tests/test_fwd_source_space_ops_python/make_bem_normals_fixture.py",

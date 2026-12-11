@@ -71,7 +71,7 @@ bool ForwardSolverSettings::checkIntegrity() const
         mne::Log::critical("Source space name is missing. Use the --src option to specify it.");
         return false;
     }
-    if (!mri_head_ident) {
+    if (!mri_head_ident && mri_head_t.empty()) {
         if (mriname.empty() && transname.empty()) {
             mne::Log::critical("{} MRI <-> head coordinate transformation is missing. Use the --mri or --trans option to specify it.", mne::placement_issue_tag(mne::PlacementIssue::MissingTransform));
             return false;
@@ -121,4 +121,5 @@ void ForwardSolverSettings::initMembers()
 
     pInfo = nullptr;
     meg_head_t = mne::Transform();
+    mri_head_t = mne::Transform();
 }

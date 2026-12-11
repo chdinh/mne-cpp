@@ -127,6 +127,7 @@ public:
 
     std::shared_ptr<mne::Info> pInfo; /**< The Info file from the measurement.*/
     mne::Transform meg_head_t;        /**< The meg <-> head transformation.*/
+    mne::Transform mri_head_t;        /**< The MRI -> head transform, e.g. of a coregistration in memory; when set, mriname and transname are not read. @since 3.0.0 */
 
 private:
     void initMembers();

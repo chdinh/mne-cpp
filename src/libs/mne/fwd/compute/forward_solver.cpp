@@ -110,7 +110,9 @@ void ForwardSolver::initFwd()
 
     // Report the setup
     mne::Log::info("Source space                 : {}", m_pSettings->srcname);
-    if (!(m_pSettings->transname.empty()) || !(m_pSettings->mriname.empty())) {
+    if (!m_pSettings->mri_head_t.empty()) {
+        mne::Log::info("MRI -> head transform source : given");
+    } else if (!(m_pSettings->transname.empty()) || !(m_pSettings->mriname.empty())) {
         mne::Log::info("MRI -> head transform source : {}", m_pSettings->mriname.empty() ? m_pSettings->transname : m_pSettings->mriname);
     } else {
         mne::Log::info("MRI and head coordinates are assumed to be identical.");
@@ -181,7 +183,13 @@ void ForwardSolver::initFwd()
     }
 
     // Read the MRI -> head coordinate transformation
-    if (!m_pSettings->mriname.empty()) {
+    if (!m_pSettings->mri_head_t.empty()) {
+        if (m_pSettings->mri_head_t.from != FIFFV_COORD_MRI || m_pSettings->mri_head_t.to != FIFFV_COORD_HEAD) {
+            mne::Log::critical("{} The given transform is not MRI -> head.", mne::placement_issue_tag(mne::PlacementIssue::FrameMismatch));
+            return;
+        }
+        m_mri_head_t = m_pSettings->mri_head_t;
+    } else if (!m_pSettings->mriname.empty()) {
         const auto mriHead = read_trans(mne::path_from_utf8(m_pSettings->mriname), FIFFV_COORD_MRI, FIFFV_COORD_HEAD);
         if (!mriHead) {
             mne::Log::critical("{}", mriHead.error().what());

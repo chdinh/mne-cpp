@@ -91,7 +91,7 @@
     },
     "fwd": {
       "classes": 34,
-      "tested": 15,
+      "tested": 16,
       "untested": [
         "BEMCoilSolution",
         "BEMSurface",
@@ -100,7 +100,6 @@
         "FieldMap",
         "ForwardClusterInfo",
         "ForwardCompensator",
-        "ForwardSolverSettings",
         "MeshSurface",
         "MeshTriangle",
         "MorphMap",

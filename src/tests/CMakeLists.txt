@@ -77,6 +77,8 @@ add_subdirectory(test_engine_mcp_clients)
 add_subdirectory(test_fwd_anatomy_setup)
 # The coregistration of the sample digitization with the scalp against MNE-Python's mne.coreg.Coregistration
 add_subdirectory(test_fwd_head_to_mri_fit)
+# The forward solution of the sample subject (MEG and EEG, mindist 5 mm) against mne.make_forward_solution
+add_subdirectory(test_fwd_sample_forward)
 
 # The shared application frame of mne_viz (viz/app): command line, run loop, registry, undo, session and control channel
 add_subdirectory(test_viz_application)

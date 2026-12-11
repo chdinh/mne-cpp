@@ -8,7 +8,7 @@ sidebar_label: Traceability
 
 # Class-to-test traceability
 
-728 of 820 public classes name the test that covers them in [`doc/api_registry.json`](https://github.com/mne-tools/mne-cpp/blob/staging/doc/api_registry.json). CI checks that every named test exists and that no library's count falls below its floor in `scripts/compliance/traceability_policy.json`. Libraries in the acquisition, processing and file path are marked safety-relevant and come first.
+729 of 820 public classes name the test that covers them in [`doc/api_registry.json`](https://github.com/mne-tools/mne-cpp/blob/staging/doc/api_registry.json). CI checks that every named test exists and that no library's count falls below its floor in `scripts/compliance/traceability_policy.json`. Libraries in the acquisition, processing and file path are marked safety-relevant and come first.
 
 | Library | Safety-relevant | Classes | With a test | Share |
 |---|---|---:|---:|---:|
@@ -18,7 +18,7 @@ sidebar_label: Traceability
 | core | yes | 32 | 14 | 44 % |
 | dsp | yes | 63 | 61 | 97 % |
 | engine | yes | 90 | 90 | 100 % |
-| fwd | yes | 34 | 15 | 44 % |
+| fwd | yes | 34 | 16 | 47 % |
 | inv | yes | 47 | 31 | 66 % |
 | io | yes | 30 | 12 | 40 % |
 | math | yes | 10 | 10 | 100 % |
@@ -40,7 +40,7 @@ sidebar_label: Traceability
 - **channels**: `LayoutPort`
 - **core**: `Annotation`, `AverageCategory`, `AverageDescription`, `ChannelInfo`, `ChannelPosition`, `Compensation`, `CovDefinition`, `CovDescription`, `DigPoint`, `DigPointSet`, `DigitizerData`, `Events`, `EvokedSet`, `InfoBase`, `InfoId`, `NamedMatrix`, `RejectionParams`, `TransformSet`
 - **dsp**: `BadChannelDetectorParams`, `MaxwellFilterParams`
-- **fwd**: `BEMCoilSolution`, `BEMSurface`, `EEGSphereLayer`, `EEGSphereModelSet`, `FieldMap`, `ForwardClusterInfo`, `ForwardCompensator`, `ForwardSolverSettings`, `MeshSurface`, `MeshTriangle`, `MorphMap`, `NearestSource`, `SensorCoil`, `SensorCoilSet`, `SourcePatch`, `SourceSpaceHemisphere`, `SourceSpaces`, `SurfaceOrVolume`, `SurfaceProjector`
+- **fwd**: `BEMCoilSolution`, `BEMSurface`, `EEGSphereLayer`, `EEGSphereModelSet`, `FieldMap`, `ForwardClusterInfo`, `ForwardCompensator`, `MeshSurface`, `MeshTriangle`, `MorphMap`, `NearestSource`, `SensorCoil`, `SensorCoilSet`, `SourcePatch`, `SourceSpaceHemisphere`, `SourceSpaces`, `SurfaceOrVolume`, `SurfaceProjector`
 - **inv**: `DipoleFitFilterSettings`, `DipoleFitSettings`, `DipoleForward`, `ECD`, `FocalDipole`, `HPICoilFit`, `HPIDipoleFitter`, `HPISensorSetCreator`, `HPISignalModel`, `MUSICDipole`, `MUSICDipolePair`, `PowellRAPMUSIC`, `SSSInfo`, `SourceConnectivity`, `SourceCoupling`, `SourceTokenizeOptions`
 - **io**: `BIDSChannel`, `BIDSCoordinateSystem`, `BIDSDatasetDescription`, `BIDSElectrode`, `BIDSEvent`, `BIDSTSVFile`, `BrainVisionChannelInfo`, `BrainVisionMarker`, `FIFFDataRef`, `FIFFDirEntry`, `FIFFDirNode`, `FIFFFile`, `FIFFFileSharer`, `FIFFId`, `FIFFRawDir`, `FIFFSparseMatrix`, `FIFFTag`, `FIFFTime`
 - **connectivity**: `Coherency`, `ConnectivityData`, `ConnectivityMetric`, `Correlation`, `CrossCorrelation`, `DebiasedSquaredWeightedPhaseLagIndex`, `ImagCoherence`, `MVARModel`, `UnbiasedSquaredPhaseLagIndex`, `WeightedPhaseLagIndex`

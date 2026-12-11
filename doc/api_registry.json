@@ -5030,7 +5030,7 @@
       "mne_c_tool": null,
       "mne_python": null,
       "sklearn": null,
-      "test": null,
+      "test": "test_fwd_sample_forward",
       "example": null,
       "status": "documented",
       "documented": true,
