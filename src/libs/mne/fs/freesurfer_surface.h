@@ -215,8 +215,9 @@ public:
     /** Vertices and triangles of a FreeSurfer surface file. */
     struct Geometry
     {
-        Eigen::MatrixX3f rr;   /**< Vertex positions in meters. */
-        Eigen::MatrixX3i tris; /**< Triangles, zero-based vertex indices. */
+        Eigen::MatrixX3f rr;    /**< Vertex positions in meters. */
+        Eigen::MatrixX3d rr_mm; /**< Vertex positions in mm as the file stores them, in double precision, as nibabel reads them. */
+        Eigen::MatrixX3i tris;  /**< Triangles, zero-based vertex indices. */
     };
 
     //=========================================================================================================

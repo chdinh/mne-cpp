@@ -30,6 +30,7 @@ set(SOURCES
     source_space/source_space_setup.cpp
     source_space/source_spaces.cpp
     surface/coregistration.cpp
+    surface/head_to_mri_fit.cpp
     surface/morph_map.cpp
     surface/mesh_surface.cpp
     surface/surface_or_volume.cpp
@@ -64,6 +65,7 @@ set(HEADERS
     source_space/source_space_setup.h
     source_space/source_spaces.h
     surface/coregistration.h
+    surface/head_to_mri_fit.h
     surface/morph_map.h
     surface/mesh_surface.h
     surface/surface_or_volume.h

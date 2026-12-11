@@ -174,11 +174,11 @@ mne::Expected<void> mne::write_trans(const std::filesystem::path& path, const Tr
 
 //=============================================================================================================
 
-Transform mne::read_mni_transform(const std::filesystem::path& path)
+mne::Expected<Eigen::Matrix4d> mne::read_xfm(const std::filesystem::path& path)
 {
     std::ifstream file(path);
     if (!file) {
-        return Transform();
+        return fail(ErrorCode::Io, "cannot read {}", mne::utf8_from_path(path));
     }
     // "Transform_Type = Linear; Linear_Transform = <3 x 4 matrix, translation in mm> ;"
     std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
@@ -186,26 +186,33 @@ Transform mne::read_mni_transform(const std::filesystem::path& path)
     static const std::regex linear(R"(transform_type\s*=\s*linear\s*;\s*linear_transform\s*=([^;]*);)");
     std::smatch match;
     if (!std::regex_search(text, match, linear)) {
-        return Transform();
+        return fail(ErrorCode::Format, "{} holds no linear transform", mne::utf8_from_path(path));
     }
     std::istringstream values(match[1].str());
-    float value[12];
-    for (float& v : value) {
-        if (!(values >> v)) {
-            return Transform();
+    Eigen::Matrix4d xfm = Eigen::Matrix4d::Identity();
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 4; ++col) {
+            if (!(values >> xfm(row, col))) {
+                return fail(ErrorCode::Format, "the linear transform of {} has fewer than 12 values", mne::utf8_from_path(path));
+            }
         }
     }
-    if (float extra; values >> extra) {
+    if (double extra = 0.0; values >> extra) {
+        return fail(ErrorCode::Format, "the linear transform of {} has more than 12 values", mne::utf8_from_path(path));
+    }
+    return xfm;
+}
+
+//=============================================================================================================
+
+Transform mne::read_mni_transform(const std::filesystem::path& path)
+{
+    const mne::Expected<Eigen::Matrix4d> xfm = read_xfm(path);
+    if (!xfm) {
         return Transform();
     }
-    Matrix3f rot;
-    Vector3f move;
-    for (int row = 0; row < 3; ++row) {
-        for (int col = 0; col < 3; ++col) {
-            rot(row, col) = value[4 * row + col];
-        }
-        move[row] = value[4 * row + 3] / 1000.0f;
-    }
+    const Matrix3f rot = xfm->block<3, 3>(0, 0).cast<float>();
+    const Vector3f move = (xfm->block<3, 1>(0, 3) / 1000.0).cast<float>();
     return Transform(FIFFV_MNE_COORD_RAS, FIFFV_MNE_COORD_MNI_TAL, rot, move);
 }
 

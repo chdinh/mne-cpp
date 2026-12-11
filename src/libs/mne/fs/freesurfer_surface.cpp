@@ -188,6 +188,7 @@ Expected<FreeSurferSurface::Geometry> FreeSurferSurface::read_geometry(const std
     const std::int32_t magic = FreeSurferSurface::fread3(stream);
     std::int32_t nvert = 0;
     MatrixXf verts;
+    MatrixXd vertsMm;
     MatrixXi faces;
 
     if (magic == QUAD_FILE_MAGIC_NUMBER || magic == NEW_QUAD_FILE_MAGIC_NUMBER) {
@@ -202,8 +203,11 @@ Expected<FreeSurferSurface::Geometry> FreeSurferSurface::read_geometry(const std
         if (magic == QUAD_FILE_MAGIC_NUMBER) {
             std::vector<std::int16_t> coords(3 * static_cast<std::size_t>(nvert));
             stream.read_big_endian(coords.data(), coords.size());
-            for (std::size_t i = 0; i < coords.size(); ++i)
+            vertsMm.resize(3, nvert);
+            for (std::size_t i = 0; i < coords.size(); ++i) {
                 verts.data()[i] = static_cast<float>(coords[i]) / 100;
+                vertsMm.data()[i] = static_cast<double>(coords[i]) / 100.0;
+            }
         } else {
             stream.read_big_endian(verts.data(), 3 * static_cast<std::size_t>(nvert));
         }
@@ -248,6 +252,7 @@ Expected<FreeSurferSurface::Geometry> FreeSurferSurface::read_geometry(const std
 
     Geometry geometry;
     geometry.rr = verts.transpose() * 0.001f;
+    geometry.rr_mm = vertsMm.size() > 0 ? MatrixX3d(vertsMm.transpose()) : MatrixX3d(verts.transpose().cast<double>());
     geometry.tris = faces;
     return geometry;
 }

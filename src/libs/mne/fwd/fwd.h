@@ -53,6 +53,7 @@
 #include "source_space/source_spaces.h"
 
 #include "surface/coregistration.h"
+#include "surface/head_to_mri_fit.h"
 #include "surface/mesh_surface.h"
 #include "surface/mesh_triangle.h"
 #include "surface/morph_map.h"

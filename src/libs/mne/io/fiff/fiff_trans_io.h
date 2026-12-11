@@ -25,6 +25,12 @@
 #include <mne/core/transform.h>
 
 //=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Core>
+
+//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -118,6 +124,20 @@ class TransformSet;
  * @since 3.0.0
  */
 [[nodiscard]] IOSHARED_EXPORT mne::Expected<void> write_trans(const std::filesystem::path& path, const Transform& trans);
+
+//=============================================================================================================
+/**
+ * Reads the linear transform of a FreeSurfer/MNI @c .xfm file as it is stored, in double precision, as MNE-Python's
+ * _read_fs_xfm does.
+ *
+ * @param[in] path   Path to the @c .xfm file, e.g. @c mri/transforms/talairach.xfm (scanner RAS -> MNI Talairach).
+ *
+ * @return The 4 x 4 transform with its translation in mm, or why not: Io if the file cannot be read, Format if it
+ *         holds no linear transform of 12 values.
+ *
+ * @since 3.0.0
+ */
+[[nodiscard]] IOSHARED_EXPORT mne::Expected<Eigen::Matrix4d> read_xfm(const std::filesystem::path& path);
 
 //=============================================================================================================
 /**
