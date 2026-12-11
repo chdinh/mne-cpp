@@ -634,7 +634,18 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/engine/sequence-feedback-output',
         'api/engine/volume-folder-source',
         'api/engine/noise-reduction-stream',
-        'api/engine/forward-stream'
+        'api/engine/forward-stream',
+        'api/engine/update-checker',
+        'api/engine/update-installation',
+        'api/engine/update-policy',
+        'api/engine/update-policy-sources',
+        'api/engine/update-status',
+        'api/engine/mcp-client-edit',
+        'api/engine/mcp-client-home',
+        'api/engine/mcp-client-state',
+        'api/engine/mcp-server-command',
+        'api/engine/agent-consent',
+        'api/engine/policy-value'
       ],
     },
     {

@@ -1,0 +1,40 @@
+---
+id: update-policy-sources
+title: "mne::UpdatePolicySources"
+sidebar_label: UpdatePolicySources
+sidebar_position: 254
+---
+
+# UpdatePolicySources
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Engine Library &nbsp;·&nbsp; **Source:** [`engine/update_check.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/engine/update_check.h)
+
+`#include <mne/engine/engine.h>`
+
+Minimal include: `#include <mne/engine/update_check.h>`
+
+```cpp
+struct mne::UpdatePolicySources
+```
+
+Where the update policy is read from (`UpdatePolicy::resolve()`).
+
+---
+
+## Static Methods
+
+### detect()
+
+**Returns:**
+
+- *[UpdatePolicySources](/docs/api/engine/update-policy-sources)* — The sources of this process: `user_settings_file()`, `policy_files()` and the variables.
+
+---
+
+## Example
+
+No example of its own: The update check of the installation a program runs from: it reads the person's settings, the administrator's policy and a feed over the network, so a standalone example would change the user's settings or need the network. viz::Application uses it for every application (Help &gt; Check for Updates); test_engine_update_check exercises it against fixture feeds.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

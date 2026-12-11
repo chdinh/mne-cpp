@@ -1,0 +1,30 @@
+---
+id: mcp-server-command
+title: "mne::McpServerCommand"
+sidebar_label: McpServerCommand
+sidebar_position: 259
+---
+
+# McpServerCommand
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Engine Library &nbsp;·&nbsp; **Source:** [`engine/mcp_clients.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/engine/mcp_clients.h)
+
+`#include <mne/engine/engine.h>`
+
+Minimal include: `#include <mne/engine/mcp_clients.h>`
+
+```cpp
+struct mne::McpServerCommand
+```
+
+The command an MCP client starts for the server "mne".
+
+---
+
+## Example
+
+No example of its own: Edits the configuration files of the MCP clients in the user's home folder, which no example may touch; mne_mcp --add-to, --remove-from, --clients and --agents use it, and test_engine_mcp_clients exercises it in temporary home folders.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

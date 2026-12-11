@@ -1,0 +1,270 @@
+---
+id: update-checker
+title: "mne::UpdateChecker"
+sidebar_label: UpdateChecker
+sidebar_position: 251
+---
+
+# UpdateChecker
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Engine Library &nbsp;·&nbsp; **Source:** [`engine/update_check.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/engine/update_check.h)
+
+`#include <mne/engine/engine.h>`
+
+Minimal include: `#include <mne/engine/update_check.h>`
+
+```cpp
+class mne::UpdateChecker
+```
+
+Checks for a newer MNE-CPP: once at startup in the background, or on request; never while the application's lockout says that a device is open or a recording runs.
+
+Thread-safe. The check runs the fetcher on a thread of its own; the destructor cancels it and waits.
+
+---
+
+## Public Methods
+
+### UpdateChecker(installation, sources)
+
+**Parameters:**
+
+- **installation** : *[UpdateInstallation](/docs/api/engine/update-installation)*
+  The installation (`UpdateInstallation::detect()`).
+
+- **sources** : *[UpdatePolicySources](/docs/api/engine/update-policy-sources)*
+  Where the policy is read; read again at every check, so changes apply at once.
+
+---
+
+### ~UpdateChecker()
+
+Cancels a running check and waits for it.
+
+---
+
+### UpdateChecker()
+
+---
+
+### operator=()
+
+---
+
+### UpdateChecker()
+
+---
+
+### operator=()
+
+---
+
+### set_fetcher(fetcher)
+
+**Parameters:**
+
+- **fetcher** : *Fetcher*
+  How URLs are read; the default runs curl (`curl_fetcher()`).
+
+---
+
+### set_lockout(lockout)
+
+**Parameters:**
+
+- **lockout** : *Lockout*
+  The application's acquisition lockout; null: never locked out.
+
+---
+
+### set_timeout(timeout)
+
+**Parameters:**
+
+- **timeout** : *std::chrono::milliseconds*
+  How long a check may take (default 10 s).
+
+---
+
+### set_clock(clock)
+
+**Parameters:**
+
+- **clock** : *Clock*
+  The current time; null: the system clock.
+
+---
+
+### set_listener(listener)
+
+**Parameters:**
+
+- **listener** : *Listener*
+  Called on the checking thread when a check ended; null: nobody.
+
+---
+
+### stop()
+
+Cancels a running check and waits for it; no check starts afterwards.
+
+---
+
+### last_check()
+
+**Returns:**
+
+- *std::optional&lt; std::chrono::system_clock::time_point &gt;* — When the last check that read the feed began (updates.last_check of the settings); nothing if never.
+
+---
+
+### installation()
+
+**Returns:**
+
+- *const [UpdateInstallation](/docs/api/engine/update-installation) &* — The installation.
+
+---
+
+### policy()
+
+**Returns:**
+
+- *[UpdatePolicy](/docs/api/engine/update-policy)* — The policy in effect now.
+
+---
+
+### locked_out()
+
+**Returns:**
+
+- *std::string* — Why no check may run now (the lockout's reason); empty if one may.
+
+---
+
+### set_check_at_startup(enabled)
+
+Switches the check at startup on or off in the person's settings (updates.check_at_startup).
+
+**Parameters:**
+
+- **enabled** : *bool*
+  Whether to check at startup.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Nothing, or InvalidArgument (an administrator or a variable decides it) or the settings file's error.
+
+---
+
+### set_channel(channel)
+
+Chooses the channel to follow in the person's settings (updates.channel).
+
+**Parameters:**
+
+- **channel** : *std::optional&lt; UpdateChannel &gt;*
+  The channel; nothing: the installation's.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Nothing, or InvalidArgument (the administrator's policy decides the channel) or the settings file's error.
+
+---
+
+### check()
+
+Checks now and waits: refused while the lockout says no (LockedOut) and when the policy forbids checks (Disabled); otherwise reads the channel's Updates.xml or the latest release and compares the versions.
+
+**Returns:**
+
+- *[UpdateStatus](/docs/api/engine/update-status)* — The status, also kept for `status()`.
+
+---
+
+### start_check()
+
+Starts `check()` on a thread of its own, unless one runs.
+
+**Returns:**
+
+- *bool* — Whether a check was started.
+
+---
+
+### start_startup_check()
+
+The one check at startup: `start_check()` if the policy's check_at_startup is on, the last check is at least the policy's startup_interval ago (a day by default) and the lockout allows it (a locked-out startup is recorded as LockedOut, not retried).
+
+Only the first call of a checker does anything.
+
+**Returns:**
+
+- *bool* — Whether a check was started.
+
+---
+
+### wait(timeout)
+
+**Parameters:**
+
+- **timeout** : *std::chrono::milliseconds*
+  How long to wait.
+
+**Returns:**
+
+- *bool* — Whether no check runs (any more).
+
+---
+
+### status()
+
+**Returns:**
+
+- *[UpdateStatus](/docs/api/engine/update-status)* — The status of the last check.
+
+---
+
+### to_json()
+
+**Returns:**
+
+- *[JSONObject](/docs/api/base/json-object)* — The status, the installation and the policy as JSON, with "show_notice": whether an application may show its update notice now (a newer version is available and no device is open nor a recording runs).
+
+---
+
+## Static Methods
+
+### for_this_program(build_version)
+
+**Parameters:**
+
+- **build_version** : *std::string_view*
+  The version the program was built as.
+
+**Returns:**
+
+- *std::shared_ptr&lt; [UpdateChecker](/docs/api/engine/update-checker) &gt;* — A checker of the running program: `UpdateInstallation::detect()` above `executable_dir()` and `UpdatePolicySources::detect()`.
+
+---
+
+### curl_fetcher(user_agent)
+
+**Parameters:**
+
+- **user_agent** : *std::string*
+  The User-Agent, e.g. "MNE-CPP/3.0.0".
+
+**Returns:**
+
+- *Fetcher* — A fetcher that runs curl (Windows 10 and later, macOS and Linux have it) with HTTPS, redirects, the timeout and the User-Agent "MNE-CPP/\&lt;version\&gt;"; it also reads file URLs.
+
+---
+
+## Example
+
+No example of its own: The update check of the installation a program runs from: it reads the person's settings, the administrator's policy and a feed over the network, so a standalone example would change the user's settings or need the network. viz::Application uses it for every application (Help &gt; Check for Updates); test_engine_update_check exercises it against fixture feeds.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

@@ -1,0 +1,42 @@
+---
+id: mcp-client-home
+title: "mne::McpClientHome"
+sidebar_label: McpClientHome
+sidebar_position: 257
+---
+
+# McpClientHome
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Engine Library &nbsp;·&nbsp; **Source:** [`engine/mcp_clients.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/engine/mcp_clients.h)
+
+`#include <mne/engine/engine.h>`
+
+Minimal include: `#include <mne/engine/mcp_clients.h>`
+
+```cpp
+struct mne::McpClientHome
+```
+
+The folders the client configuration files are found in: the home folder, APPDATA% on Windows and the XDG configuration folder on Linux.
+
+Tests point them at temporary folders.
+
+---
+
+## Static Methods
+
+### detect()
+
+**Returns:**
+
+- *[McpClientHome](/docs/api/engine/mcp-client-home)* — The folders of this user on this computer.
+
+---
+
+## Example
+
+No example of its own: Edits the configuration files of the MCP clients in the user's home folder, which no example may touch; mne_mcp --add-to, --remove-from, --clients and --agents use it, and test_engine_mcp_clients exercises it in temporary home folders.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

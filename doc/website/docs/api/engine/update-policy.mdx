@@ -1,0 +1,55 @@
+---
+id: update-policy
+title: "mne::UpdatePolicy"
+sidebar_label: UpdatePolicy
+sidebar_position: 253
+---
+
+# UpdatePolicy
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Engine Library &nbsp;·&nbsp; **Source:** [`engine/update_check.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/engine/update_check.h)
+
+`#include <mne/engine/engine.h>`
+
+Minimal include: `#include <mne/engine/update_check.h>`
+
+```cpp
+struct mne::UpdatePolicy
+```
+
+The update policy in effect: whether to check, at startup and on request, the pin and a mirror.
+
+---
+
+## Public Methods
+
+### to_json()
+
+**Returns:**
+
+- *[JSONObject](/docs/api/base/json-object)* — \{"check_allowed", "check_at_startup", "channel", "channel_managed", "pin", "url", "startup_interval_hours", "managed", "source", "policy_file"\}.
+
+---
+
+## Static Methods
+
+### resolve(sources)
+
+**Parameters:**
+
+- **sources** : *const [UpdatePolicySources](/docs/api/engine/update-policy-sources) &*
+  Where to read the policy.
+
+**Returns:**
+
+- *[UpdatePolicy](/docs/api/engine/update-policy)* — The policy in effect.
+
+---
+
+## Example
+
+No example of its own: The update check of the installation a program runs from: it reads the person's settings, the administrator's policy and a feed over the network, so a standalone example would change the user's settings or need the network. viz::Application uses it for every application (Help &gt; Check for Updates); test_engine_update_check exercises it against fixture feeds.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

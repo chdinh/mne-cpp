@@ -26,6 +26,7 @@ The application registers its own namespace (e.g. "analyze.*"); the [`Applicatio
 | app.open, app.save | Reads and writes the session document ([`ApplicationSession`](/docs/api/viz/application-session)) |
 | app.project | The document, its file, whether it changed and the recent files |
 | app.quit, app.about | Ends the application; its name and version |
+| app.update.status, app.update.check, app.update.settings | The update check (`add_update_check()` of mne_engine) |
 | app.grant_agents, app.revoke_agents | Lets agents on the control channel act in this session, or makes them observe again |
 | app.jobs, app.job, app.cancel | The long commands (`add_job_command()`): their progress and result; cancels one |
 | edit.undo, edit.redo | Walks the [`CommandHistory`](/docs/api/viz/command-history) of the undoable commands |
@@ -33,6 +34,8 @@ The application registers its own namespace (e.g. "analyze.*"); the [`Applicatio
 | ui.inspect, ui.screenshot, ui.invoke, ui.commands, ui.menus, ui.tiles | The window's control endpoint ([`WindowEndpoint`](/docs/api/viz/window-endpoint)) |
 
 Commands run on the application's thread (the thread that made it): a call from the control channel waits for the next update of the frame. A long command (a job) plans its work there and returns \{"job": id\} at once; the work runs on a thread of its own with progress and cancellation, and its result is applied on the application's thread again. The control channel is off by default (control); agents observe until the operator grants acting (app.grant_agents, control.grant), except in a headless instance started with grant-agents by the gateway an agent uses.
+
+A window checks for a newer MNE-CPP once at startup in the background (`update_checker()`; at most daily, never in a headless instance, switched off in settings.json or by the administrator's policy) and shows a toast when one is available. An application that opens devices or records sets the checker's lockout, so nothing is checked or shown while a device is open or a recording runs.
 
 ```cpp title="src/examples/ex_viz_application/main.cpp"
 // The application's name and command line; the frame adds app.*, view.*, ui.*, edit.undo and edit.redo
@@ -212,6 +215,14 @@ Registers the common commands.
 **Returns:**
 
 - *[ApplicationSession](/docs/api/viz/application-session) &* — The session document.
+
+---
+
+### update_checker()
+
+**Returns:**
+
+- *[UpdateChecker](/docs/api/engine/update-checker) &* — The update check of this application: `UpdateChecker::set_lockout()` says when a device is open or a recording runs, so no check runs and no notice shows then.
 
 ---
 

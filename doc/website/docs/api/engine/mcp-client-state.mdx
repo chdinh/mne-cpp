@@ -1,0 +1,40 @@
+---
+id: mcp-client-state
+title: "mne::McpClientState"
+sidebar_label: McpClientState
+sidebar_position: 258
+---
+
+# McpClientState
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Engine Library &nbsp;·&nbsp; **Source:** [`engine/mcp_clients.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/engine/mcp_clients.h)
+
+`#include <mne/engine/engine.h>`
+
+Minimal include: `#include <mne/engine/mcp_clients.h>`
+
+```cpp
+struct mne::McpClientState
+```
+
+Whether a client is installed and has the server "mne".
+
+---
+
+## Public Methods
+
+### to_json()
+
+**Returns:**
+
+- *[JSONObject](/docs/api/base/json-object)* — \{"client", "name", "config_file", "detected", "has_entry", "entry_is_ours", "command"\}.
+
+---
+
+## Example
+
+No example of its own: Edits the configuration files of the MCP clients in the user's home folder, which no example may touch; mne_mcp --add-to, --remove-from, --clients and --agents use it, and test_engine_mcp_clients exercises it in temporary home folders.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

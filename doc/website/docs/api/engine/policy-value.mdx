@@ -1,0 +1,30 @@
+---
+id: policy-value
+title: "mne::PolicyValue"
+sidebar_label: PolicyValue
+sidebar_position: 261
+---
+
+# PolicyValue
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Engine Library &nbsp;·&nbsp; **Source:** [`engine/user_settings.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/engine/user_settings.h)
+
+`#include <mne/engine/engine.h>`
+
+Minimal include: `#include <mne/engine/user_settings.h>`
+
+```cpp
+struct mne::PolicyValue
+```
+
+A value of a policy file and the file it came from.
+
+---
+
+## Example
+
+No example of its own: The settings file every MNE-CPP program shares and the administrator's policy; an example would change the user's settings. UpdateChecker and the agent consent switch use it; test_engine_mcp_clients and test_engine_update_check exercise it.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;
