@@ -115,6 +115,21 @@ MatrixX3f TransformSet::headToMni(const MatrixX3f& rr) const
 
 //=============================================================================================================
 
+mne::Transform TransformSet::headToMniTransform() const
+{
+    if (head_surf_RAS_t.empty() || surf_RAS_RAS_t.empty() || RAS_MNI_tal_t.empty()) {
+        return mne::Transform();
+    }
+    if (head_surf_RAS_t.from != FIFFV_COORD_HEAD || head_surf_RAS_t.to != surf_RAS_RAS_t.from || surf_RAS_RAS_t.to != RAS_MNI_tal_t.from ||
+        RAS_MNI_tal_t.to != FIFFV_MNE_COORD_MNI_TAL) {
+        return mne::Transform();
+    }
+    const Matrix4f trans = RAS_MNI_tal_t.trans * surf_RAS_RAS_t.trans * head_surf_RAS_t.trans;
+    return mne::Transform(FIFFV_COORD_HEAD, FIFFV_MNE_COORD_MNI_TAL, trans);
+}
+
+//=============================================================================================================
+
 MatrixX3f TransformSet::mniToTalairach(const MatrixX3f& rr) const
 {
     if (MNI_tal_tal_gtz_t.empty() || MNI_tal_tal_ltz_t.empty()) {

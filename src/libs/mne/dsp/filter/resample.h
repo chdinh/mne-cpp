@@ -24,6 +24,9 @@
  *   the output indexing so that the first output sample corresponds to the first input sample.
  *
  * Reference: similar approach to scipy.signal.resample_poly.
+ *
+ * resampleFft() resamples in the frequency domain as mne.io.Raw.resample does with its defaults, for results equal
+ * to MNE-Python's.
  */
 
 #ifndef RESAMPLE_DSP_H
@@ -96,6 +99,37 @@ public:
                                           double dOldSFreq,
                                           const Eigen::RowVectorXi& vecPicks = Eigen::RowVectorXi(),
                                           int iNZeros = 10);
+
+    //=========================================================================================================
+    /**
+     * Resamples every row in the frequency domain, as @c mne.io.Raw.resample and @c mne.filter.resample do with
+     * their defaults (method "fft", npad "auto", window "auto" = boxcar, pad "auto" = "reflect_limited"): each
+     * row is padded by odd reflection about its end samples to a power of two (at least min(n / 8, 100) samples
+     * on each side), transformed, cut or zero-padded to the new length in the frequency domain and transformed
+     * back, and the padding is removed. Unlike resample(), the ratio need not be rational.
+     *
+     * @param[in] matData    Input matrix (n_channels × n_samples).
+     * @param[in] dNewSFreq  Target sampling frequency in Hz.
+     * @param[in] dOldSFreq  Original sampling frequency in Hz.
+     *
+     * @return The resampled matrix (n_channels × resampledLength()); @p matData if the rates are equal.
+     *
+     * @since 3.0.0
+     */
+    static Eigen::MatrixXd resampleFft(const Eigen::MatrixXd& matData, double dNewSFreq, double dOldSFreq);
+
+    //=========================================================================================================
+    /**
+     * @param[in] nSamples   Number of samples at the original rate.
+     * @param[in] dNewSFreq  Target sampling frequency in Hz.
+     * @param[in] dOldSFreq  Original sampling frequency in Hz.
+     *
+     * @return The number of samples resampleFft() returns, max(round(nSamples · dNewSFreq / dOldSFreq), 1), as
+     *         in MNE-Python.
+     *
+     * @since 3.0.0
+     */
+    static Eigen::Index resampledLength(Eigen::Index nSamples, double dNewSFreq, double dOldSFreq);
 
 private:
     //=========================================================================================================

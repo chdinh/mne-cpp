@@ -13,6 +13,7 @@ set(SOURCES
   inference_model.cpp
   model_variant.cpp
   model_trainer.cpp
+  robust_scaler.cpp
   decoding/csp.cpp
   decoding/spoc.cpp
   decoding/ssd.cpp
@@ -30,6 +31,7 @@ set(HEADERS
   inference_backend_registry.h
   model_variant.h
   model_trainer.h
+  robust_scaler.h
   decoding/csp.h
   decoding/spoc.h
   decoding/ssd.h

@@ -108,6 +108,16 @@ public:
 
     //=========================================================================================================
     /**
+     * @return The transform headToMni() applies, from MEG head (FIFFV_COORD_HEAD) to MNI Talairach
+     *         (FIFFV_MNE_COORD_MNI_TAL, MNI305) coordinates, as one affine transform; empty if a link of the chain
+     *         is missing.
+     *
+     * @since 3.0.0
+     */
+    Transform headToMniTransform() const;
+
+    //=========================================================================================================
+    /**
      * Maps MNI Talairach coordinates to FreeSurfer Talairach coordinates, using the transform
      * for points above or below the AC-PC plane (MNI z > 0 or not).
      *

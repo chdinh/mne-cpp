@@ -23,13 +23,15 @@
 //=============================================================================================================
 
 #include <Eigen/Core>
+#include <unsupported/Eigen/FFT>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
-#include <cmath>
 #include <algorithm>
+#include <cmath>
+#include <complex>
 #include <numbers>
 
 //=============================================================================================================
@@ -38,6 +40,88 @@
 
 using namespace mne;
 using namespace Eigen;
+
+//=============================================================================================================
+// DEFINE STATICS AND LOCAL METHODS
+//=============================================================================================================
+
+namespace
+{
+
+Index largest_prime_factor(Index n)
+{
+    Index largest = 1;
+    for (Index d = 2; d * d <= n; ++d) {
+        while (n % d == 0) {
+            largest = d;
+            n /= d;
+        }
+    }
+    return std::max(largest, n);
+}
+
+/**
+ * The unscaled inverse DFT of one length: kissfft for lengths with small prime factors, Bluestein's chirp-z
+ * transform through power-of-two FFTs otherwise (kissfft's generic butterflies take O(n p) for a prime factor p).
+ */
+class InverseDft
+{
+public:
+    explicit InverseDft(Index n)
+    : m_n(n)
+    {
+        m_fft.SetFlag(FFT<double>::Unscaled);
+        if (largest_prime_factor(n) <= 7) {
+            return;
+        }
+        m_bluestein = true;
+        m_m = 1;
+        while (m_m < 2 * n - 1) {
+            m_m <<= 1;
+        }
+        // w_k = exp(i pi k^2 / n), with k^2 taken modulo 2 n to keep the phase exact for long transforms
+        m_chirp.resize(n);
+        for (Index k = 0; k < n; ++k) {
+            const auto k2 = static_cast<long long>(k) * static_cast<long long>(k) % (2LL * static_cast<long long>(n));
+            const double phase = std::numbers::pi * static_cast<double>(k2) / static_cast<double>(n);
+            m_chirp(k) = std::complex<double>(std::cos(phase), std::sin(phase));
+        }
+        VectorXcd kernel = VectorXcd::Zero(m_m);
+        kernel(0) = std::conj(m_chirp(0));
+        for (Index k = 1; k < n; ++k) {
+            kernel(k) = std::conj(m_chirp(k));
+            kernel(m_m - k) = std::conj(m_chirp(k));
+        }
+        m_fft.fwd(m_kernelSpectrum, kernel);
+    }
+
+    /** y_t = sum_k z_k exp(2 pi i k t / n), without the 1 / n. */
+    void apply(const VectorXcd& z, VectorXcd& y)
+    {
+        if (!m_bluestein) {
+            m_fft.inv(y, z);
+            return;
+        }
+        VectorXcd a = VectorXcd::Zero(m_m);
+        a.head(m_n) = z.cwiseProduct(m_chirp);
+        VectorXcd spectrum;
+        m_fft.fwd(spectrum, a);
+        spectrum = spectrum.cwiseProduct(m_kernelSpectrum);
+        VectorXcd convolved;
+        m_fft.inv(convolved, spectrum);
+        y = convolved.head(m_n).cwiseProduct(m_chirp) / static_cast<double>(m_m);
+    }
+
+private:
+    Index m_n;
+    Index m_m = 0;
+    bool m_bluestein = false;
+    VectorXcd m_chirp;
+    VectorXcd m_kernelSpectrum;
+    FFT<double> m_fft;
+};
+
+} // namespace
 
 //=============================================================================================================
 // PRIVATE
@@ -217,5 +301,96 @@ MatrixXd Resample::resampleMatrix(const MatrixXd& matData,
         }
     }
 
+    return result;
+}
+
+//=============================================================================================================
+
+Index Resample::resampledLength(Index nSamples, double dNewSFreq, double dOldSFreq)
+{
+    // Python round(): half to even
+    return std::max<Index>(static_cast<Index>(std::nearbyint(dNewSFreq / dOldSFreq * static_cast<double>(nSamples))), 1);
+}
+
+//=============================================================================================================
+
+MatrixXd Resample::resampleFft(const MatrixXd& matData, double dNewSFreq, double dOldSFreq)
+{
+    // Adapted from mne.filter.resample / _resample_fft and mne.cuda._fft_resample / _smart_pad
+    // (MNE-Python, BSD-3-Clause) with the defaults of mne.io.Raw.resample.
+    const Index nIn = matData.cols();
+    if (nIn == 0 || matData.rows() == 0 || dNewSFreq == dOldSFreq || dNewSFreq <= 0.0 || dOldSFreq <= 0.0) {
+        return matData;
+    }
+    const double ratio = dNewSFreq / dOldSFreq;
+    const Index finalLen = resampledLength(nIn, dNewSFreq, dOldSFreq);
+
+    // npad "auto": pad to the next power of two, at least min(n / 8, 100) samples on each side
+    const Index minAdd = std::min<Index>(nIn / 8, 100) * 2;
+    Index origLen = 1;
+    while (origLen < nIn + minAdd) {
+        origLen <<= 1;
+    }
+    const Index npadFront = (origLen - nIn) / 2;
+    const Index npadBack = origLen - nIn - npadFront;
+    const Index newLen = std::max<Index>(static_cast<Index>(std::nearbyint(ratio * static_cast<double>(origLen))), 1);
+    const Index removeFront = static_cast<Index>(std::nearbyint(ratio * static_cast<double>(npadFront)));
+
+    // Window "auto" = boxcar: one gain new / old length. The Nyquist bin of the shorter length is doubled when
+    // downsampling and halved when upsampling, as in MNE-Python.
+    const double gain = static_cast<double>(newLen) / static_cast<double>(origLen);
+    const bool shorter = newLen < origLen;
+    const Index useLen = shorter ? newLen : origLen;
+    const Index nyquistBin = useLen % 2 == 0 ? useLen / 2 : -1;
+
+    FFT<double> fft;
+    fft.SetFlag(FFT<double>::HalfSpectrum);
+    InverseDft inverse(newLen);
+
+    MatrixXd result(matData.rows(), finalLen);
+    RowVectorXd padded(origLen);
+    RowVectorXcd spectrum;
+    VectorXcd full(newLen);
+    VectorXcd back;
+    for (Index r = 0; r < matData.rows(); ++r) {
+        const RowVectorXd x = matData.row(r);
+        // "reflect_limited": odd reflection about the end samples, zeros where the row is shorter than the padding
+        padded.setZero();
+        for (Index i = 0; i < npadFront; ++i) {
+            const Index source = npadFront - i;
+            padded(i) = source < nIn ? 2.0 * x(0) - x(source) : 0.0;
+        }
+        padded.segment(npadFront, nIn) = x;
+        for (Index i = 0; i < npadBack; ++i) {
+            const Index source = nIn - 2 - i;
+            padded(npadFront + nIn + i) = source >= 0 ? 2.0 * x(nIn - 1) - x(source) : 0.0;
+        }
+        fft.fwd(spectrum, padded);
+        if (nyquistBin >= 0 && nyquistBin < spectrum.size()) {
+            spectrum(nyquistBin) *= shorter ? 2.0 : 0.5;
+        }
+        // irfft of length newLen: the first newLen / 2 + 1 bins with their Hermitian mirror; the imaginary parts
+        // of the zero and (for an even length) the Nyquist bin are dropped
+        full.setZero();
+        const Index nHalf = newLen / 2 + 1;
+        const Index nCopy = std::min<Index>(nHalf, spectrum.size());
+        for (Index k = 0; k < nCopy; ++k) {
+            full(k) = spectrum(k);
+        }
+        full(0) = full(0).real();
+        if (newLen % 2 == 0) {
+            full(newLen / 2) = full(newLen / 2).real();
+        }
+        for (Index k = 1; k < nHalf; ++k) {
+            if (newLen - k != k) {
+                full(newLen - k) = std::conj(full(k));
+            }
+        }
+        inverse.apply(full, back);
+        const double scale = gain / static_cast<double>(newLen);
+        for (Index t = 0; t < finalLen; ++t) {
+            result(r, t) = back(removeFront + t).real() * scale;
+        }
+    }
     return result;
 }
