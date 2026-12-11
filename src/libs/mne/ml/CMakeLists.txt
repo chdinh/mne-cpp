@@ -11,6 +11,8 @@ set(SOURCES
   inference_tensor.cpp
   inference_backend_registry.cpp
   inference_model.cpp
+  model_manifest.cpp
+  model_store.cpp
   model_variant.cpp
   model_trainer.cpp
   robust_scaler.cpp
@@ -30,6 +32,8 @@ set(HEADERS
   inference_tensor.h
   inference_model.h
   inference_backend_registry.h
+  model_manifest.h
+  model_store.h
   model_variant.h
   model_trainer.h
   robust_scaler.h

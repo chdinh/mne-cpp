@@ -39,6 +39,8 @@
       "devices/polhemus/polhemus_digitizer.h": "Opt-in Polhemus digitizer of an application (the live digitization of the retired MNE Align), next to the Polhemus coregistration it feeds; only programs that digitize include it."
     },
     "mne_ml": {
+      "model_manifest.h": "Opt-in model bundles: the manifest of the model store, which only the programs that install or list models need; it keeps the access header within its ceiling (T20.4).",
+      "model_store.h": "Opt-in per-user model store (download, SHA-256 check, licence acceptance), which only the programs that install or list models need; it keeps the access header within its ceiling (T20.4).",
       "universal_brain_encoder.h": "Opt-in Universal Brain Model encoder, which only the programs that run the model need; it keeps the access header within its ceiling (T20.6)."
     }
   },

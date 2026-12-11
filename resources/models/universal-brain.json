@@ -1,0 +1,760 @@
+{
+  "schema": "mne-cpp.model-manifest/1",
+  "id": "universal-brain",
+  "version": "0.1.1",
+  "title": "Universal Brain Model",
+  "publisher": "Meta FAIR",
+  "homepage": "https://github.com/facebookresearch/universal-brain",
+  "licence": {
+    "id": "CC-BY-NC-4.0",
+    "url": "https://creativecommons.org/licenses/by-nc/4.0/",
+    "notice": "Universal Brain Model by Meta FAIR (facebookresearch/universal-brain, huggingface.co/facebook/universal-brain-<size>), weights under the Creative Commons Attribution-NonCommercial 4.0 International licence. Converted to ONNX by MNE-CPP (scripts/ml/export_ubm_onnx.py); the converted files are adaptations under the same licence. Non-commercial use only; results made with the model carry its id and licence.",
+    "non_commercial": true,
+    "requires_acceptance": true
+  },
+  "code_licence": {
+    "id": "MIT AND BSD-3-Clause",
+    "url": "https://github.com/facebookresearch/universal-brain/blob/main/LICENSE",
+    "notice": "Model code MIT (universal_brain, neuraltrain); MNE-CPP's export script and runtime BSD-3-Clause.",
+    "non_commercial": false,
+    "requires_acceptance": false
+  },
+  "models": [
+    {
+      "id": "universal-brain-xtiny-eeg",
+      "title": "Universal Brain Model xtiny, EEG encoder",
+      "description": "Encodes 8-s windows of EEG at 200 Hz into one 128-dimensional token per channel and 0.5 s (Meta FAIR, universal_brain 0.1.1).",
+      "task": "feature-extraction",
+      "parameters": 1823872,
+      "preprocessing": "universal-brain-eeg-200hz",
+      "inputs": [
+        {
+          "name": "x",
+          "shape": [
+            1,
+            129,
+            1600
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "sample"
+          ],
+          "unit": "1 (robust-scaled per channel, clipped to +/-20)",
+          "coordinate_frame": "",
+          "description": "8 s at 200 Hz after mne::UniversalBrainPreprocessor; fewer than 129 channels are padded with 0 (with channel_positions -0.1, which the model treats as no channel)"
+        },
+        {
+          "name": "channel_positions",
+          "shape": [
+            1,
+            129,
+            3
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "feature"
+          ],
+          "unit": "m",
+          "coordinate_frame": "MNI305",
+          "description": "Per channel: position (x, y, z); -0.1 in every feature where unknown or padded"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "tokens",
+          "shape": [
+            1,
+            2064,
+            128
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "token",
+            "feature"
+          ],
+          "unit": "1",
+          "coordinate_frame": "",
+          "description": "Channel-major: token c * 16 + t is channel c in the t-th 0.5 s; 0 for padded channels"
+        }
+      ],
+      "parity": {
+        "reference": "PyTorch 2.15.0, universal_brain 0.1.1, neuraltrain 0.5.0; ONNX Runtime 1.31.0, opset 21",
+        "inputs": "4 windows of 8 s of MNE-sample-data/MEG/sample/sample_audvis_raw.fif, universal_brain.load_processor",
+        "weights": "random initialisation, seed 33 (the conversion and the runtime path; the released weights are not converted yet)",
+        "max_abs": 2e-05,
+        "min_cosine": 0.99999,
+        "measured": {
+          "onnxruntime_max_abs": 1.72853e-06,
+          "onnxruntime_max_rel": 5.17414e-07,
+          "onnxruntime_min_cosine": 0.999999821186
+        }
+      },
+      "variants": [
+        {
+          "file": "universal-brain-xtiny-eeg-fp32.onnx",
+          "format": "onnx",
+          "backend": "onnx",
+          "devices": [
+            "cpu"
+          ],
+          "precision": "float32",
+          "urls": [
+            "https://github.com/mne-cpp/models/releases/download/universal-brain-0.1.1/universal-brain-xtiny-eeg-fp32.onnx"
+          ],
+          "bytes": null,
+          "sha256": null,
+          "published": false
+        }
+      ]
+    },
+    {
+      "id": "universal-brain-tiny-eeg",
+      "title": "Universal Brain Model tiny, EEG encoder",
+      "description": "Encodes 8-s windows of EEG at 200 Hz into one 192-dimensional token per channel and 0.5 s (Meta FAIR, universal_brain 0.1.1).",
+      "task": "feature-extraction",
+      "parameters": 5579392,
+      "preprocessing": "universal-brain-eeg-200hz",
+      "inputs": [
+        {
+          "name": "x",
+          "shape": [
+            1,
+            129,
+            1600
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "sample"
+          ],
+          "unit": "1 (robust-scaled per channel, clipped to +/-20)",
+          "coordinate_frame": "",
+          "description": "8 s at 200 Hz after mne::UniversalBrainPreprocessor; fewer than 129 channels are padded with 0 (with channel_positions -0.1, which the model treats as no channel)"
+        },
+        {
+          "name": "channel_positions",
+          "shape": [
+            1,
+            129,
+            3
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "feature"
+          ],
+          "unit": "m",
+          "coordinate_frame": "MNI305",
+          "description": "Per channel: position (x, y, z); -0.1 in every feature where unknown or padded"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "tokens",
+          "shape": [
+            1,
+            2064,
+            192
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "token",
+            "feature"
+          ],
+          "unit": "1",
+          "coordinate_frame": "",
+          "description": "Channel-major: token c * 16 + t is channel c in the t-th 0.5 s; 0 for padded channels"
+        }
+      ],
+      "parity": {
+        "reference": "PyTorch 2.15.0, universal_brain 0.1.1, neuraltrain 0.5.0; ONNX Runtime 1.31.0, opset 21",
+        "inputs": "4 windows of 8 s of MNE-sample-data/MEG/sample/sample_audvis_raw.fif, universal_brain.load_processor",
+        "weights": "random initialisation, seed 33 (the conversion and the runtime path; the released weights are not converted yet)",
+        "max_abs": 2e-05,
+        "min_cosine": 0.99999,
+        "measured": {
+          "onnxruntime_max_abs": 1.90735e-06,
+          "onnxruntime_max_rel": 5.52516e-07,
+          "onnxruntime_min_cosine": 0.999999761581
+        }
+      },
+      "variants": [
+        {
+          "file": "universal-brain-tiny-eeg-fp32.onnx",
+          "format": "onnx",
+          "backend": "onnx",
+          "devices": [
+            "cpu"
+          ],
+          "precision": "float32",
+          "urls": [
+            "https://github.com/mne-cpp/models/releases/download/universal-brain-0.1.1/universal-brain-tiny-eeg-fp32.onnx"
+          ],
+          "bytes": null,
+          "sha256": null,
+          "published": false
+        }
+      ]
+    },
+    {
+      "id": "universal-brain-small-eeg",
+      "title": "Universal Brain Model small, EEG encoder",
+      "description": "Encodes 8-s windows of EEG at 200 Hz into one 384-dimensional token per channel and 0.5 s (Meta FAIR, universal_brain 0.1.1).",
+      "task": "feature-extraction",
+      "parameters": 21559936,
+      "preprocessing": "universal-brain-eeg-200hz",
+      "inputs": [
+        {
+          "name": "x",
+          "shape": [
+            1,
+            129,
+            1600
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "sample"
+          ],
+          "unit": "1 (robust-scaled per channel, clipped to +/-20)",
+          "coordinate_frame": "",
+          "description": "8 s at 200 Hz after mne::UniversalBrainPreprocessor; fewer than 129 channels are padded with 0 (with channel_positions -0.1, which the model treats as no channel)"
+        },
+        {
+          "name": "channel_positions",
+          "shape": [
+            1,
+            129,
+            3
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "feature"
+          ],
+          "unit": "m",
+          "coordinate_frame": "MNI305",
+          "description": "Per channel: position (x, y, z); -0.1 in every feature where unknown or padded"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "tokens",
+          "shape": [
+            1,
+            2064,
+            384
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "token",
+            "feature"
+          ],
+          "unit": "1",
+          "coordinate_frame": "",
+          "description": "Channel-major: token c * 16 + t is channel c in the t-th 0.5 s; 0 for padded channels"
+        }
+      ],
+      "parity": {
+        "reference": "PyTorch 2.15.0, universal_brain 0.1.1, neuraltrain 0.5.0; ONNX Runtime 1.31.0, opset 21",
+        "inputs": "4 windows of 8 s of MNE-sample-data/MEG/sample/sample_audvis_raw.fif, universal_brain.load_processor",
+        "weights": "random initialisation, seed 33 (the conversion and the runtime path; the released weights are not converted yet)",
+        "max_abs": 2e-05,
+        "min_cosine": 0.99999,
+        "measured": {
+          "onnxruntime_max_abs": 2.08616e-06,
+          "onnxruntime_max_rel": 6.27918e-07,
+          "onnxruntime_min_cosine": 0.999999821186
+        }
+      },
+      "variants": [
+        {
+          "file": "universal-brain-small-eeg-fp32.onnx",
+          "format": "onnx",
+          "backend": "onnx",
+          "devices": [
+            "cpu"
+          ],
+          "precision": "float32",
+          "urls": [
+            "https://github.com/mne-cpp/models/releases/download/universal-brain-0.1.1/universal-brain-small-eeg-fp32.onnx"
+          ],
+          "bytes": null,
+          "sha256": null,
+          "published": false
+        }
+      ]
+    },
+    {
+      "id": "universal-brain-base-eeg",
+      "title": "Universal Brain Model base, EEG encoder",
+      "description": "Encodes 8-s windows of EEG at 200 Hz into one 768-dimensional token per channel and 0.5 s (Meta FAIR, universal_brain 0.1.1).",
+      "task": "feature-extraction",
+      "parameters": 85371520,
+      "preprocessing": "universal-brain-eeg-200hz",
+      "inputs": [
+        {
+          "name": "x",
+          "shape": [
+            1,
+            129,
+            1600
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "sample"
+          ],
+          "unit": "1 (robust-scaled per channel, clipped to +/-20)",
+          "coordinate_frame": "",
+          "description": "8 s at 200 Hz after mne::UniversalBrainPreprocessor; fewer than 129 channels are padded with 0 (with channel_positions -0.1, which the model treats as no channel)"
+        },
+        {
+          "name": "channel_positions",
+          "shape": [
+            1,
+            129,
+            3
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "feature"
+          ],
+          "unit": "m",
+          "coordinate_frame": "MNI305",
+          "description": "Per channel: position (x, y, z); -0.1 in every feature where unknown or padded"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "tokens",
+          "shape": [
+            1,
+            2064,
+            768
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "token",
+            "feature"
+          ],
+          "unit": "1",
+          "coordinate_frame": "",
+          "description": "Channel-major: token c * 16 + t is channel c in the t-th 0.5 s; 0 for padded channels"
+        }
+      ],
+      "parity": {
+        "reference": "PyTorch 2.15.0, universal_brain 0.1.1, neuraltrain 0.5.0; ONNX Runtime 1.31.0, opset 21",
+        "inputs": "4 windows of 8 s of MNE-sample-data/MEG/sample/sample_audvis_raw.fif, universal_brain.load_processor",
+        "weights": "random initialisation, seed 33 (the conversion and the runtime path; the released weights are not converted yet)",
+        "max_abs": 2e-05,
+        "min_cosine": 0.99999,
+        "measured": {
+          "onnxruntime_max_abs": 2.38419e-06,
+          "onnxruntime_max_rel": 6.82868e-07,
+          "onnxruntime_min_cosine": 0.999999821186
+        }
+      },
+      "variants": [
+        {
+          "file": "universal-brain-base-eeg-fp32.onnx",
+          "format": "onnx",
+          "backend": "onnx",
+          "devices": [
+            "cpu"
+          ],
+          "precision": "float32",
+          "urls": [
+            "https://github.com/mne-cpp/models/releases/download/universal-brain-0.1.1/universal-brain-base-eeg-fp32.onnx"
+          ],
+          "bytes": null,
+          "sha256": null,
+          "published": false
+        }
+      ]
+    },
+    {
+      "id": "universal-brain-xtiny-meg",
+      "title": "Universal Brain Model xtiny, MEG encoder",
+      "description": "Encodes 8-s windows of MEG at 200 Hz into one 128-dimensional token per channel and 0.5 s (Meta FAIR, universal_brain 0.1.1).",
+      "task": "feature-extraction",
+      "parameters": 1824512,
+      "preprocessing": "universal-brain-meg-200hz",
+      "inputs": [
+        {
+          "name": "x",
+          "shape": [
+            1,
+            306,
+            1600
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "sample"
+          ],
+          "unit": "1 (robust-scaled per channel, clipped to +/-20)",
+          "coordinate_frame": "",
+          "description": "8 s at 200 Hz after mne::UniversalBrainPreprocessor; fewer than 306 channels are padded with 0 (with channel_positions -0.1, which the model treats as no channel)"
+        },
+        {
+          "name": "channel_positions",
+          "shape": [
+            1,
+            306,
+            8
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "feature"
+          ],
+          "unit": "m (position), 1 (direction, type)",
+          "coordinate_frame": "MNI305",
+          "description": "Per channel: position (x, y, z), direction (unit vector), type (one-hot magnetometer, gradiometer); -0.1 in every feature where unknown or padded"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "tokens",
+          "shape": [
+            1,
+            4896,
+            128
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "token",
+            "feature"
+          ],
+          "unit": "1",
+          "coordinate_frame": "",
+          "description": "Channel-major: token c * 16 + t is channel c in the t-th 0.5 s; 0 for padded channels"
+        }
+      ],
+      "parity": {
+        "reference": "PyTorch 2.15.0, universal_brain 0.1.1, neuraltrain 0.5.0; ONNX Runtime 1.31.0, opset 21",
+        "inputs": "4 windows of 8 s of MNE-sample-data/MEG/sample/sample_audvis_raw.fif, universal_brain.load_processor",
+        "weights": "random initialisation, seed 33 (the conversion and the runtime path; the released weights are not converted yet)",
+        "max_abs": 2e-05,
+        "min_cosine": 0.99999,
+        "measured": {
+          "onnxruntime_max_abs": 2.02656e-06,
+          "onnxruntime_max_rel": 5.58192e-07,
+          "onnxruntime_min_cosine": 0.999999761581
+        }
+      },
+      "variants": [
+        {
+          "file": "universal-brain-xtiny-meg-fp32.onnx",
+          "format": "onnx",
+          "backend": "onnx",
+          "devices": [
+            "cpu"
+          ],
+          "precision": "float32",
+          "urls": [
+            "https://github.com/mne-cpp/models/releases/download/universal-brain-0.1.1/universal-brain-xtiny-meg-fp32.onnx"
+          ],
+          "bytes": null,
+          "sha256": null,
+          "published": false
+        }
+      ]
+    },
+    {
+      "id": "universal-brain-tiny-meg",
+      "title": "Universal Brain Model tiny, MEG encoder",
+      "description": "Encodes 8-s windows of MEG at 200 Hz into one 192-dimensional token per channel and 0.5 s (Meta FAIR, universal_brain 0.1.1).",
+      "task": "feature-extraction",
+      "parameters": 5580352,
+      "preprocessing": "universal-brain-meg-200hz",
+      "inputs": [
+        {
+          "name": "x",
+          "shape": [
+            1,
+            306,
+            1600
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "sample"
+          ],
+          "unit": "1 (robust-scaled per channel, clipped to +/-20)",
+          "coordinate_frame": "",
+          "description": "8 s at 200 Hz after mne::UniversalBrainPreprocessor; fewer than 306 channels are padded with 0 (with channel_positions -0.1, which the model treats as no channel)"
+        },
+        {
+          "name": "channel_positions",
+          "shape": [
+            1,
+            306,
+            8
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "feature"
+          ],
+          "unit": "m (position), 1 (direction, type)",
+          "coordinate_frame": "MNI305",
+          "description": "Per channel: position (x, y, z), direction (unit vector), type (one-hot magnetometer, gradiometer); -0.1 in every feature where unknown or padded"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "tokens",
+          "shape": [
+            1,
+            4896,
+            192
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "token",
+            "feature"
+          ],
+          "unit": "1",
+          "coordinate_frame": "",
+          "description": "Channel-major: token c * 16 + t is channel c in the t-th 0.5 s; 0 for padded channels"
+        }
+      ],
+      "parity": {
+        "reference": "PyTorch 2.15.0, universal_brain 0.1.1, neuraltrain 0.5.0; ONNX Runtime 1.31.0, opset 21",
+        "inputs": "4 windows of 8 s of MNE-sample-data/MEG/sample/sample_audvis_raw.fif, universal_brain.load_processor",
+        "weights": "random initialisation, seed 33 (the conversion and the runtime path; the released weights are not converted yet)",
+        "max_abs": 2e-05,
+        "min_cosine": 0.99999,
+        "measured": {
+          "onnxruntime_max_abs": 1.90735e-06,
+          "onnxruntime_max_rel": 5.40301e-07,
+          "onnxruntime_min_cosine": 0.999999761581
+        }
+      },
+      "variants": [
+        {
+          "file": "universal-brain-tiny-meg-fp32.onnx",
+          "format": "onnx",
+          "backend": "onnx",
+          "devices": [
+            "cpu"
+          ],
+          "precision": "float32",
+          "urls": [
+            "https://github.com/mne-cpp/models/releases/download/universal-brain-0.1.1/universal-brain-tiny-meg-fp32.onnx"
+          ],
+          "bytes": null,
+          "sha256": null,
+          "published": false
+        }
+      ]
+    },
+    {
+      "id": "universal-brain-small-meg",
+      "title": "Universal Brain Model small, MEG encoder",
+      "description": "Encodes 8-s windows of MEG at 200 Hz into one 384-dimensional token per channel and 0.5 s (Meta FAIR, universal_brain 0.1.1).",
+      "task": "feature-extraction",
+      "parameters": 21561856,
+      "preprocessing": "universal-brain-meg-200hz",
+      "inputs": [
+        {
+          "name": "x",
+          "shape": [
+            1,
+            306,
+            1600
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "sample"
+          ],
+          "unit": "1 (robust-scaled per channel, clipped to +/-20)",
+          "coordinate_frame": "",
+          "description": "8 s at 200 Hz after mne::UniversalBrainPreprocessor; fewer than 306 channels are padded with 0 (with channel_positions -0.1, which the model treats as no channel)"
+        },
+        {
+          "name": "channel_positions",
+          "shape": [
+            1,
+            306,
+            8
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "feature"
+          ],
+          "unit": "m (position), 1 (direction, type)",
+          "coordinate_frame": "MNI305",
+          "description": "Per channel: position (x, y, z), direction (unit vector), type (one-hot magnetometer, gradiometer); -0.1 in every feature where unknown or padded"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "tokens",
+          "shape": [
+            1,
+            4896,
+            384
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "token",
+            "feature"
+          ],
+          "unit": "1",
+          "coordinate_frame": "",
+          "description": "Channel-major: token c * 16 + t is channel c in the t-th 0.5 s; 0 for padded channels"
+        }
+      ],
+      "parity": {
+        "reference": "PyTorch 2.15.0, universal_brain 0.1.1, neuraltrain 0.5.0; ONNX Runtime 1.31.0, opset 21",
+        "inputs": "4 windows of 8 s of MNE-sample-data/MEG/sample/sample_audvis_raw.fif, universal_brain.load_processor",
+        "weights": "random initialisation, seed 33 (the conversion and the runtime path; the released weights are not converted yet)",
+        "max_abs": 2e-05,
+        "min_cosine": 0.99999,
+        "measured": {
+          "onnxruntime_max_abs": 2.38419e-06,
+          "onnxruntime_max_rel": 6.48785e-07,
+          "onnxruntime_min_cosine": 0.999999761581
+        }
+      },
+      "variants": [
+        {
+          "file": "universal-brain-small-meg-fp32.onnx",
+          "format": "onnx",
+          "backend": "onnx",
+          "devices": [
+            "cpu"
+          ],
+          "precision": "float32",
+          "urls": [
+            "https://github.com/mne-cpp/models/releases/download/universal-brain-0.1.1/universal-brain-small-meg-fp32.onnx"
+          ],
+          "bytes": null,
+          "sha256": null,
+          "published": false
+        }
+      ]
+    },
+    {
+      "id": "universal-brain-base-meg",
+      "title": "Universal Brain Model base, MEG encoder",
+      "description": "Encodes 8-s windows of MEG at 200 Hz into one 768-dimensional token per channel and 0.5 s (Meta FAIR, universal_brain 0.1.1).",
+      "task": "feature-extraction",
+      "parameters": 85375360,
+      "preprocessing": "universal-brain-meg-200hz",
+      "inputs": [
+        {
+          "name": "x",
+          "shape": [
+            1,
+            306,
+            1600
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "sample"
+          ],
+          "unit": "1 (robust-scaled per channel, clipped to +/-20)",
+          "coordinate_frame": "",
+          "description": "8 s at 200 Hz after mne::UniversalBrainPreprocessor; fewer than 306 channels are padded with 0 (with channel_positions -0.1, which the model treats as no channel)"
+        },
+        {
+          "name": "channel_positions",
+          "shape": [
+            1,
+            306,
+            8
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "channel",
+            "feature"
+          ],
+          "unit": "m (position), 1 (direction, type)",
+          "coordinate_frame": "MNI305",
+          "description": "Per channel: position (x, y, z), direction (unit vector), type (one-hot magnetometer, gradiometer); -0.1 in every feature where unknown or padded"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "tokens",
+          "shape": [
+            1,
+            4896,
+            768
+          ],
+          "element": "float32",
+          "axes": [
+            "batch",
+            "token",
+            "feature"
+          ],
+          "unit": "1",
+          "coordinate_frame": "",
+          "description": "Channel-major: token c * 16 + t is channel c in the t-th 0.5 s; 0 for padded channels"
+        }
+      ],
+      "parity": {
+        "reference": "PyTorch 2.15.0, universal_brain 0.1.1, neuraltrain 0.5.0; ONNX Runtime 1.31.0, opset 21",
+        "inputs": "4 windows of 8 s of MNE-sample-data/MEG/sample/sample_audvis_raw.fif, universal_brain.load_processor",
+        "weights": "random initialisation, seed 33 (the conversion and the runtime path; the released weights are not converted yet)",
+        "max_abs": 2e-05,
+        "min_cosine": 0.99999,
+        "measured": {
+          "onnxruntime_max_abs": 2.86102e-06,
+          "onnxruntime_max_rel": 7.03302e-07,
+          "onnxruntime_min_cosine": 0.999999761581
+        }
+      },
+      "variants": [
+        {
+          "file": "universal-brain-base-meg-fp32.onnx",
+          "format": "onnx",
+          "backend": "onnx",
+          "devices": [
+            "cpu"
+          ],
+          "precision": "float32",
+          "urls": [
+            "https://github.com/mne-cpp/models/releases/download/universal-brain-0.1.1/universal-brain-base-meg-fp32.onnx"
+          ],
+          "bytes": null,
+          "sha256": null,
+          "published": false
+        }
+      ]
+    }
+  ]
+}
