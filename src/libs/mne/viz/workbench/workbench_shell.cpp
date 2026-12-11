@@ -481,7 +481,6 @@ void WorkbenchShell::update_inspector_target()
     if (m_lastTick < 0) {
         m_inspectorOpen = m_inspectorTarget;
     }
-    ++m_overlayRevision;
     invalidate("inspector");
 }
 
@@ -498,7 +497,6 @@ void WorkbenchShell::set_inspector_mode(InspectorMode mode)
 void WorkbenchShell::update_side_target()
 {
     m_sideTarget = m_sideRequested && !m_sideCollapsed ? 1.0 : 0.0;
-    ++m_overlayRevision;
     invalidate("side");
     invalidate("rail");
 }
