@@ -3232,6 +3232,33 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 | Qt usage `mne_browse` | 4,180 tokens | `qt_free` |
 | coverage floor `src/apps/mne_browse` | 64 % | 80 % (measured 90.9 % locally) |
 
+### MNE Analyze: Forward, Covariance, Inverse, Labels, Morph and Movie (TASK 16, A4; N11)
+
+The cookbook of MNE Analyze continues after Alignment with six steps, each as undoable `analyze.*` commands with
+background jobs: the forward solution (from the transform in memory, `ForwardSolverSettings::mri_head_t`), the noise
+covariance, the inverse operator and estimates (MNE, dSPM, sLORETA, eLORETA), label time courses of the aparc labels
+(`mean`, `mean_flip`, `pca_flip`, `max`), the morph to fsaverage (`SourceMorph::computeSurface`, as
+`mne.compute_source_morph`) and movies (PNG frames and an animated PNG, `RasterImage::encode_apng`). Against MNE-Python
+1.11 on the sample data: forward gain within 6e-6 of the largest entry with the same 3732/3766 sources; covariances
+within 5e-9; the operator's singular values within 4e-7; every method with the same peak sample, vertex and label;
+label time courses within 3e-8; the morph matrix with the same 668249 non-zeros. The auditory N100 (Left Auditory,
+dSPM, shipped MEG operator) peaks at lh vertex 70819 in the superior temporal gyrus at 99.9 ms, and on fsaverage at
+lh vertex 7718, superior temporal, as in MNE-Python.
+
+**Breaking changes and fixes**
+- eLORETA estimates are no longer noise-normalised (they came out like dSPM), as `mne.minimum_norm.apply_inverse`.
+- `LabelTimeCourse::extract`: sign flips from the source normals (`mne.label_sign_flip`), `pca_flip` scaled by the
+  singular values, `max` unsigned, as `mne.extract_label_time_course`.
+- `FreeSurferAnnotation::toLabels` indexed the colour list from the label list's position and wrote past its end when
+  appending to a list that already held labels (heap overflow, crashed MNE Analyze).
+- The raw processing of MNE Browse moved into `mne_dsp` (`raw_processing.h`); generated forms edit lists of names.
+- New tests: `test_fwd_sample_forward`, `test_inv_sample_results`; new cases in `test_analyze_core`,
+  `test_fs_annotation_labels`; nine doc shots of the new steps.
+
+| Ratchet | Before | Now |
+|---|---|---|
+| access header `mne_dsp` (`raw_processing.h`, new public API, core types forward-declared) | 65 headers, 2700 lines | 66 headers, 2800 lines (measured 2771) |
+
 ### Online installer, Linux packages, in-app update check and MCP client entries (TASK 17; N11)
 
 - `mne_engine` checks for updates (`UpdateChecker`, `UpdatePolicy`, `UpdateInstallation`): the commands
