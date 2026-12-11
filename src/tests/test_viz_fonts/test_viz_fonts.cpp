@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "../common/scene_golden.h"
+#include <mne/base/process.h>
 #include <mne/viz/figures/canvas.h>
 #include <mne/viz/figures/font_face.h>
 #include <mne/viz/figures/font_library.h>
@@ -32,11 +33,13 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
 #include <random>
 #include <string>
+#include <system_error>
 #include <vector>
 
 //=============================================================================================================
@@ -371,6 +374,54 @@ void test_system_fonts()
     CHECK(ink(to_raster(canvas.take(), options)).partial > 20);
 }
 
+bool same_faces(const std::vector<SystemFontInfo>& a, const std::vector<SystemFontInfo>& b)
+{
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const SystemFontInfo& x, const SystemFontInfo& y) {
+        return x.path == y.path && x.face_index == y.face_index && x.family == y.family && x.style == y.style && x.weight == y.weight &&
+            x.italic == y.italic && x.unicode_ranges == y.unicode_ranges;
+    });
+}
+
+// A process that finds the index file opens only the font files that changed; the ex_viz_figures example timed out
+// under load while it opened all 666 installed fonts, each open waiting for the verdict of the virus scanner
+void test_system_fonts_index()
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / ("mne_cpp_test_viz_fonts_" + std::to_string(current_process_id()));
+    std::error_code error;
+    fs::remove_all(dir, error);
+    fs::create_directories(dir / "fonts");
+    const fs::path regular = dir / "fonts" / "a.ttf";
+    const fs::path semibold = dir / "fonts" / "b.ttf";
+    fs::copy_file(FONT_DIR "/SourceSans3-Regular.ttf", regular);
+    fs::copy_file(FONT_DIR "/SourceSans3-Semibold.ttf", semibold);
+    const fs::path index = dir / "settings" / "system_fonts.index";
+
+    const std::vector<SystemFontInfo> scanned = SystemFonts({dir / "fonts"}, {}, index).faces();
+    CHECK(scanned.size() == 2 && fs::exists(index));
+    CHECK(same_faces(SystemFonts({dir / "fonts"}).faces(), scanned)); // the same faces without an index file
+
+    // The same size and modification time with other bytes: a process that opened the file would find no face in it
+    const fs::file_time_type modified = fs::last_write_time(semibold);
+    const std::uintmax_t size = fs::file_size(semibold);
+    std::ofstream(semibold, std::ios::binary | std::ios::trunc) << std::string(size, '\0');
+    fs::last_write_time(semibold, modified);
+    const SystemFonts indexed({dir / "fonts"}, {}, index);
+    CHECK(same_faces(indexed.faces(), scanned));
+    CHECK(indexed.find("Source Sans 3", true, false) != nullptr);
+
+    // A changed file is read again, and the index file follows it
+    fs::last_write_time(semibold, modified + std::chrono::seconds(2));
+    const std::vector<SystemFontInfo> changed = SystemFonts({dir / "fonts"}, {}, index).faces();
+    CHECK(changed.size() == 1 && changed.front().path == fs::weakly_canonical(regular));
+    CHECK(same_faces(SystemFonts({dir / "fonts"}, {}, index).faces(), changed));
+
+    // A damaged index file is ignored
+    std::ofstream(index, std::ios::binary | std::ios::trunc) << "mne-cpp system font index 1\nfile\tx\tnot a number\t0\n";
+    CHECK(same_faces(SystemFonts({dir / "fonts"}, {}, index).faces(), changed));
+    fs::remove_all(dir, error);
+}
+
 } // namespace
 
 //=============================================================================================================
@@ -385,6 +436,7 @@ int main()
     test_rendering();
     test_vertical_centring();
     test_golden();
+    test_system_fonts_index();
     test_system_fonts();
     if (g_failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);
