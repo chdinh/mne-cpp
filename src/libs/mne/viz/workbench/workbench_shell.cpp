@@ -1822,10 +1822,11 @@ DisplayList WorkbenchShell::draw_top(const Rect& r)
         right = button.x - 8.0;
     }
 
-    // Command search: a field when there is room, otherwise a button with the shortcut
+    // Command search: a field when there is room, otherwise a button with the shortcut that, like the layout button,
+    // gives way only when the current step would lose its place (the stepper compacts first)
     {
         const double w = right - 212.0 - 18.0 > needed ? 212.0 : 66.0;
-        if (w < 100.0 && right - w - 18.0 > needed) {
+        if (w < 100.0 && right - w - 18.0 > currentEnd) {
             const Rect field{right - w - 6.0, cy - 16.0, w, 32.0};
             const ControlState s = control_state("palette.open");
             canvas.set_pen(Pen{s.hovered ? t.border_strong : t.border, 1.0});
