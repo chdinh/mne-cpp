@@ -56,6 +56,7 @@ struct StepLayout
     std::vector<std::string> tiles; /**< The tiles it shows; the others are hidden. Empty for every tile. */
     std::string active;             /**< The tile brought forward and given the focus; empty to keep the base layout's. */
     std::string maximised;          /**< A tile shown alone; empty for none. */
+    std::string arrangement;        /**< Where the step's tiles go as TileLayout JSON, e.g. other weights; empty for the base layout. */
 };
 
 //=============================================================================================================

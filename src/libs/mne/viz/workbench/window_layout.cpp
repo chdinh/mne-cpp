@@ -137,7 +137,12 @@ TileLayout WindowLayout::declared() const
     const TileWorkspace& workspace = m_shell.workspace();
     const std::vector<std::string>& ids = workspace.tile_ids();
     TileLayout layout;
-    if (m_base) {
+    const StepLayout* own = declaration();
+    std::optional<TileLayout> arranged = own != nullptr && !own->arrangement.empty() ? TileLayout::from_json(own->arrangement) : std::nullopt;
+    if (arranged) {
+        // The step's own arrangement; the tiles it leaves out come at the right, hidden
+        layout = std::move(*arranged);
+    } else if (m_base) {
         layout = *m_base;
     } else {
         // Without a base, the workspace's tiles where they are, every hidden one shown again

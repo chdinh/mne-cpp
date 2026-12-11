@@ -622,7 +622,8 @@ void AnalyzeBrainScene::apply_view()
             }
         }
         if ((high - low).minCoeff() > 0.0f) {
-            m_view->setCameraFocusOverride((low + high) * 0.5f, (high - low).maxCoeff());
+            // The sensors of the Forward step lie in the helmet, about 1.6 times as wide as the cortex
+            m_view->setCameraFocusOverride((low + high) * 0.5f, (high - low).maxCoeff() * (forward ? 1.6f : 1.0f));
         } else {
             m_view->clearCameraFocusOverride();
         }

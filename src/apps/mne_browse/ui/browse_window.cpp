@@ -53,20 +53,25 @@ constexpr const char* kLayout = R"({"version": 1, "focus": "raw", "maximised": "
 /** @return What each step shows (D57); the Data step shows every tile. */
 std::vector<StepLayout> step_layouts()
 {
-    const auto step = [](std::string id, std::vector<std::string> tiles, std::string active) {
+    // The traces beside what the step makes of them, each with the room it needs
+    const auto step = [](std::string id, std::vector<std::string> tiles, std::string active, double share = 0.0) {
         StepLayout layout;
         layout.step = std::move(id);
+        if (share > 0.0 && tiles.size() == 2) {
+            layout.arrangement = std::format(R"({{"version": 1, "focus": "{}", "root": {{"split": "horizontal", "weights": [{}, {}], "children": [{{"tabs": ["{}"]}}, {{"tabs": ["{}"]}}]}}}})",
+                                             tiles[1], 1.0 - share, share, tiles[0], tiles[1]);
+        }
         layout.tiles = std::move(tiles);
         layout.active = std::move(active);
         return layout;
     };
     return {step("data", {}, "raw"),
             step("channels", {"raw"}, "raw"),
-            step("filter", {"raw", "filter"}, "filter"),
-            step("events", {"raw", "events"}, "events"),
+            step("filter", {"raw", "filter"}, "filter", 0.45),
+            step("events", {"raw", "events"}, "events", 0.38),
             step("ssp", {"raw"}, "raw"),
-            step("average", {"raw", "averages"}, "averages"),
-            step("covariance", {"raw", "covariance"}, "covariance"),
+            step("average", {"raw", "averages"}, "averages", 0.55),
+            step("covariance", {"raw", "covariance"}, "covariance", 0.5),
             step("save", {}, "raw")};
 }
 
