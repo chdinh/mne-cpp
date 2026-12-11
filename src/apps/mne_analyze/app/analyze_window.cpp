@@ -608,8 +608,9 @@ void AnalyzeWindow::update_health()
 void AnalyzeWindow::build_view_form()
 {
     // The view's controls, generated from the schemas of the analyze.view.* commands
-    const auto previous = std::move(m_viewFormView);
+    // The old view unregisters from its form when it goes, so it must go first: locals end in reverse order
     const auto previousForm = std::move(m_viewForm);
+    const auto previous = std::move(m_viewFormView);
     m_viewForm = std::make_unique<SettingsForm>();
     std::vector<ControlDescription> controls;
     for (const char* id : kViewCommands) {
@@ -746,8 +747,9 @@ void AnalyzeWindow::build_anatomy_form()
 {
     // The Anatomy step: what the subject has, the controls of every analyze.anatomy.* command generated from its schema
     // with a button that runs it, and the job running
-    const auto previousView = std::move(m_anatomyFormView);
+    // The old view unregisters from its form when it goes, so it must go first: locals end in reverse order
     const auto previousForm = std::move(m_anatomyForm);
+    const auto previousView = std::move(m_anatomyFormView);
     // What was entered stays when the panel is made again
     std::map<std::string, SettingValue> entered;
     if (previousForm) {
@@ -984,6 +986,9 @@ void AnalyzeWindow::show_side_panel(const std::string& id)
     } else {
         return;
     }
+    // The old view unregisters from its form when it goes, so it must go before the form: locals end in reverse order
+    const auto previousForm = std::move(m_filesForm);
+    const auto previousView = std::move(m_filesFormView);
     m_filesForm = std::move(form);
     m_filesFormView = std::make_unique<FormView>(*m_filesForm, inspector_theme(m_theme));
     m_filesFormView->set_text_metrics(&m_frame.text_metrics());

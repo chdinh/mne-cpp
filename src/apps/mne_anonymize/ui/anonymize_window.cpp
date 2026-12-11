@@ -748,6 +748,9 @@ void AnonymizeWindow::show_side_panel(const std::string& id)
         return;
     }
     m_sidePanel = id;
+    // The old view unregisters from its form when it goes, so it must go before the form: locals end in reverse order
+    const auto previousForm = std::move(m_panelForm);
+    const auto previousView = std::move(m_panelView);
     m_panelForm = std::move(form);
     m_panelView = std::make_unique<FormView>(*m_panelForm, inspector_theme(m_theme));
     m_panelView->set_text_metrics(&m_frame.text_metrics());
