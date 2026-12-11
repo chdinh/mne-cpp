@@ -233,18 +233,19 @@ std::string without_trailing_slash(std::string_view url)
 std::string how_to_update(const UpdateInstallation& installation, std::string_view page, UpdateChannel channel)
 {
     switch (installation.kind) {
-        case InstallationKind::Installer:
-            if (channel != installation.channel) {
-                const auto repository = installation.repositories.find(channel);
-                return std::format("Quit MNE-CPP, open the MNE-CPP Maintenance Tool, replace the repository under Settings > Repositories with {} and "
-                                   "update the components.",
-                                   repository == installation.repositories.end() ? default_update_repository(channel) : repository->second);
+        case InstallationKind::Installer: {
+            // An offline installation's maintenance tool knows no repository; --add-repository names the channel's
+            const auto repository = installation.repositories.find(channel);
+            const std::string url = repository == installation.repositories.end() ? default_update_repository(channel) : repository->second;
+            if (installation.maintenance_tool.empty()) {
+                return std::format("Quit MNE-CPP, then update it with the MNE-CPP Maintenance Tool in the installation folder from the repository {}.", url);
             }
-            if (!installation.maintenance_tool.empty()) {
-                return std::format("Quit MNE-CPP, then open \"{}\" and update the components (or start it with --start-updater).",
-                                   utf8_from_path(installation.maintenance_tool));
+            std::filesystem::path tool = installation.maintenance_tool;
+            if (tool.extension() == ".app") {
+                tool = tool / "Contents" / "MacOS" / tool.stem();
             }
-            return "Quit MNE-CPP, then update it with the MNE-CPP Maintenance Tool in the installation folder.";
+            return std::format("Quit MNE-CPP, then run \"{}\" --add-repository {} --start-updater and update the components.", utf8_from_path(tool), url);
+        }
         case InstallationKind::Package:
             return "Update it with the package manager (apt upgrade mne-cpp, dnf upgrade mne-cpp).";
         case InstallationKind::AppImage:

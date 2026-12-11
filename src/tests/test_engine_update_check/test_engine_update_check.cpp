@@ -262,7 +262,7 @@ void test_checks(const std::filesystem::path& dir)
     const std::string previewFeed = std::string(kPreviewRepository) + "/Updates.xml";
     const std::string stableFeed = std::string(kStableRepository) + "/Updates.xml";
     const std::string releases = "https://example.invalid/releases/latest";
-    FixtureFeeds feeds({{previewFeed, updates}, {releases, release}, {"https://example.invalid/broken", "<Updates><PackageUpdate><Name>x</Name></PackageUpdate></Updates>"}});
+    FixtureFeeds feeds({{previewFeed, updates}, {stableFeed, updates}, {releases, release}, {"https://example.invalid/broken", "<Updates><PackageUpdate><Name>x</Name></PackageUpdate></Updates>"}});
     std::error_code ec;
     std::filesystem::create_directories(dir / "settings", ec);
 
@@ -275,7 +275,7 @@ void test_checks(const std::filesystem::path& dir)
     CHECK(status.installed_version == "3.0.0" && status.available_version == "3.0.1");
     CHECK(status.release_date == "2026-12-20" && status.release_notes == "Fixes the head position of the BabyMEG preset.");
     CHECK(status.release_notes_url == "https://github.com/mne-tools/mne-cpp/releases");
-    CHECK(status.how_to_update.find("MNE-CPP Maintenance Tool") != std::string::npos);
+    CHECK(status.how_to_update.find("MNE-CPP Maintenance Tool\" --add-repository " + std::string(kPreviewRepository) + " --start-updater") != std::string::npos);
     CHECK(checker.to_json()["show_notice"].to_bool());
     if (status.state != UpdateState::Available) {
         std::fprintf(stderr, "check: %s\n", status.message.c_str());
@@ -290,10 +290,11 @@ void test_checks(const std::filesystem::path& dir)
     CHECK(feeds.requests() == before);
     checker.set_lockout({});
 
-    // The person follows the stable channel: its repository is read, which this fixture lacks (an error, no exception)
+    // The person follows the stable channel: its repository is read, and updating adds it to the maintenance tool
     CHECK(checker.set_channel(UpdateChannel::Stable).has_value());
     status = checker.check();
-    CHECK(status.source_url == stableFeed && status.state == UpdateState::Failed && status.message.find("404") != std::string::npos);
+    CHECK(status.source_url == stableFeed && status.channel == "stable" && status.state == UpdateState::Available);
+    CHECK(status.how_to_update.find("--add-repository " + std::string(kStableRepository) + " ") != std::string::npos);
 
     // The administrator's channel wins over the person's, and the person cannot change it
     std::ignore = write_text_file(dir / "settings" / "policy.json", R"({"updates": {"channel": "preview"}})");
