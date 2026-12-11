@@ -15,7 +15,7 @@
     "registered_with_example": 614,
     "registered_example_not_built": 0,
     "registered_with_python_equiv": 124,
-    "registered_without_api_page": 4,
+    "registered_without_api_page": 0,
     "with_snippet": 651,
     "public_api_units": 825,
     "example_eligible": 616,
@@ -7064,7 +7064,7 @@
       "example_state": "none",
       "including_examples": [],
       "snippets": [],
-      "api_page": null,
+      "api_page": "doc/website/docs/api/dsp/bad-span.mdx",
       "python_equiv": "mne.Annotations",
       "example_eligible": false,
       "exempt_reason": "registry: A bad interval (BAD_ annotation) that cut_epochs(), raw_covariance() and raw_projectors() skip; a plain struct."
@@ -7083,7 +7083,7 @@
       "example_state": "none",
       "including_examples": [],
       "snippets": [],
-      "api_page": null,
+      "api_page": "doc/website/docs/api/dsp/epoch-group.mdx",
       "python_equiv": "mne.Epochs",
       "example_eligible": false,
       "exempt_reason": "registry: The epochs cut_epochs() returns (data, events, dropped epochs); read by average_epochs() and the covariance."
@@ -7102,7 +7102,7 @@
       "example_state": "none",
       "including_examples": [],
       "snippets": [],
-      "api_page": null,
+      "api_page": "doc/website/docs/api/dsp/epoch-parameters.mdx",
       "python_equiv": "mne.Epochs",
       "example_eligible": false,
       "exempt_reason": "registry: Settings of cut_epochs() and epochs_covariance() (window, baseline, rejection, projection as mne.Epochs); a plain struct filled by the caller."
@@ -7121,7 +7121,7 @@
       "example_state": "none",
       "including_examples": [],
       "snippets": [],
-      "api_page": null,
+      "api_page": "doc/website/docs/api/dsp/raw-filter.mdx",
       "python_equiv": "mne.io.Raw.filter",
       "example_eligible": false,
       "exempt_reason": "registry: Settings of filter_raw() (high-pass, low-pass, notch frequencies, FIR design as raw.filter); a plain struct filled by the caller."
