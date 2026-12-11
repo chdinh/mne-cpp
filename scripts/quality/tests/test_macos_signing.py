@@ -281,7 +281,7 @@ class Workflows(unittest.TestCase):
         self.assertIn("mode: production", dynamic)
         installer = self.text("release-installer.yml")
         mac = installer[installer.index("MacOSInstaller:"):installer.index("WindowsInstaller:")]
-        order = ["check-credentials --mode production", "Installer payload is signed", "binarycreator \\",
+        order = ["check-credentials --mode production", "Installer payload is signed", "binarycreator --offline-only \\",
                  "Codesign installer app", "Notarize and staple installer app", "Create DMG",
                  "require-production-evidence", "gh release upload"]
         self.assertEqual(order, sorted(order, key=mac.index))

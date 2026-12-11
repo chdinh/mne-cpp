@@ -5,8 +5,13 @@
 name: Release Installer
 
 # Build platform installers with the Qt Installer Framework.
-# Each installer is self-contained (offline) and bundles the MNE-CPP
-# dynamic & static release archives directly.
+# Each installer is self-contained (offline, binarycreator --offline-only: it
+# never waits for a network a lab may not have) and bundles the MNE-CPP dynamic
+# release archive. The same packages become the online repository of the
+# channel (repogen; T17.1): stable from tags, dev from staging. PublishRepositories
+# puts them on https://mne-cpp.github.io/installer/<channel>/<platform>, where
+# the online installer installs from and the applications' update check and the
+# maintenance tool look for updates.
 
 on:
   workflow_call:
@@ -54,17 +59,23 @@ jobs:
       run: |
         if [[ "$GITHUB_REF" == refs/tags/* ]]; then
           TAG="${GITHUB_REF#refs/tags/}"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "asset_prefix=mne-cpp-${TAG#v}" >> "$GITHUB_OUTPUT"
+          PREFIX="mne-cpp-${TAG#v}" CHANNEL=stable
         elif [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
-          echo "tag=latest" >> "$GITHUB_OUTPUT"
-          echo "asset_prefix=mne-cpp-latest" >> "$GITHUB_OUTPUT"
+          TAG=latest PREFIX=mne-cpp-latest CHANNEL=preview
         else
-          echo "tag=dev_build" >> "$GITHUB_OUTPUT"
-          echo "asset_prefix=mne-cpp-dev" >> "$GITHUB_OUTPUT"
+          TAG=dev_build PREFIX=mne-cpp-dev CHANNEL=dev
         fi
+        {
+          echo "tag=${TAG}"
+          echo "asset_prefix=${PREFIX}"
+          echo "channel=${CHANNEL}"
+        } >> "$GITHUB_OUTPUT"
         VERSION=$(sed -nE 's/^set\(MNE_CPP_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)\)/\2/p' src/CMakeLists.txt | paste -sd. -)
-        echo "MNE_CPP_VERSION=${VERSION}" >> "$GITHUB_ENV"
+        # The components of the preview and dev channels are <version>-<stamp>: every build is newer than the last
+        {
+          echo "MNE_CPP_VERSION=${VERSION}"
+          echo "BUILD_STAMP=$(date -u +%Y%m%d%H%M)"
+        } >> "$GITHUB_ENV"
 
     - name: Prepare installer payload
       shell: bash
@@ -74,23 +85,47 @@ jobs:
         python3 scripts/deploy/stage_installer.py \
           --platform linux \
           --release-tag "${{ steps.tag.outputs.tag }}" \
+          --channel "${{ steps.tag.outputs.channel }}" \
+          --build-stamp "$BUILD_STAMP" \
           --output-dir build_installer/staging
 
     - name: Build installer with binarycreator
       run: |
-        binarycreator \
+        binarycreator --offline-only \
           -r build_installer/staging/config/hero.qrc \
           -c build_installer/staging/config/config.xml \
           -p build_installer/staging/packages \
           MNE-CPP-${{ env.MNE_CPP_VERSION }}-Linux.run
+        # The online installer: small, installs the chosen components from the channel's repository
+        binarycreator --online-only \
+          -r build_installer/staging/config/hero.qrc \
+          -c build_installer/staging/config/config.xml \
+          -p build_installer/staging/packages \
+          MNE-CPP-${{ env.MNE_CPP_VERSION }}-Linux-online.run
         ls -lh MNE-CPP-*.run
+
+    - name: Build the online repository
+      shell: bash
+      run: |
+        repogen -p build_installer/staging/packages "build_installer/repository/${{ steps.tag.outputs.channel }}/linux"
+        ls "build_installer/repository/${{ steps.tag.outputs.channel }}/linux"
+
+    - name: Upload the online repository
+      uses: actions/upload-artifact@v7
+      with:
+        name: ifw-repository-linux
+        path: build_installer/repository
+        retention-days: 7
 
     - name: Upload installer
       env:
         GH_TOKEN: ${{ secrets.GH_PAT || secrets.GITHUB_TOKEN }}
       run: |
         cp MNE-CPP-*-Linux.run "${{ steps.tag.outputs.asset_prefix }}-linux-installer-x86_64.run"
-        gh release upload "${{ steps.tag.outputs.tag }}" "${{ steps.tag.outputs.asset_prefix }}-linux-installer-x86_64.run" --clobber
+        cp MNE-CPP-*-Linux-online.run "${{ steps.tag.outputs.asset_prefix }}-linux-online-installer-x86_64.run"
+        gh release upload "${{ steps.tag.outputs.tag }}" --clobber \
+          "${{ steps.tag.outputs.asset_prefix }}-linux-installer-x86_64.run" \
+          "${{ steps.tag.outputs.asset_prefix }}-linux-online-installer-x86_64.run"
 
   MacOSInstaller:
     runs-on: macos-26
@@ -114,17 +149,23 @@ jobs:
       run: |
         if [[ "$GITHUB_REF" == refs/tags/* ]]; then
           TAG="${GITHUB_REF#refs/tags/}"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "asset_prefix=mne-cpp-${TAG#v}" >> "$GITHUB_OUTPUT"
+          PREFIX="mne-cpp-${TAG#v}" CHANNEL=stable
         elif [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
-          echo "tag=latest" >> "$GITHUB_OUTPUT"
-          echo "asset_prefix=mne-cpp-latest" >> "$GITHUB_OUTPUT"
+          TAG=latest PREFIX=mne-cpp-latest CHANNEL=preview
         else
-          echo "tag=dev_build" >> "$GITHUB_OUTPUT"
-          echo "asset_prefix=mne-cpp-dev" >> "$GITHUB_OUTPUT"
+          TAG=dev_build PREFIX=mne-cpp-dev CHANNEL=dev
         fi
+        {
+          echo "tag=${TAG}"
+          echo "asset_prefix=${PREFIX}"
+          echo "channel=${CHANNEL}"
+        } >> "$GITHUB_OUTPUT"
         VERSION=$(sed -nE 's/^set\(MNE_CPP_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)\)/\2/p' src/CMakeLists.txt | paste -sd. -)
-        echo "MNE_CPP_VERSION=${VERSION}" >> "$GITHUB_ENV"
+        # The components of the preview and dev channels are <version>-<stamp>: every build is newer than the last
+        {
+          echo "MNE_CPP_VERSION=${VERSION}"
+          echo "BUILD_STAMP=$(date -u +%Y%m%d%H%M)"
+        } >> "$GITHUB_ENV"
 
     - name: Prepare installer payload
       shell: bash
@@ -134,6 +175,8 @@ jobs:
         python3 scripts/deploy/stage_installer.py \
           --platform macos \
           --release-tag "${{ steps.tag.outputs.tag }}" \
+          --channel "${{ steps.tag.outputs.channel }}" \
+          --build-stamp "$BUILD_STAMP" \
           --output-dir build_installer/staging
 
     # -----------------------------------------------------------------
@@ -179,11 +222,24 @@ jobs:
 
     - name: Build installer with binarycreator
       run: |
-        binarycreator \
+        binarycreator --offline-only \
           -r build_installer/staging/config/hero.qrc \
           -c build_installer/staging/config/config.xml \
           -p build_installer/staging/packages \
           MNE-CPP-${{ env.MNE_CPP_VERSION }}-Darwin
+
+    - name: Build the online repository
+      shell: bash
+      run: |
+        repogen -p build_installer/staging/packages "build_installer/repository/${{ steps.tag.outputs.channel }}/macos"
+        ls "build_installer/repository/${{ steps.tag.outputs.channel }}/macos"
+
+    - name: Upload the online repository
+      uses: actions/upload-artifact@v7
+      with:
+        name: ifw-repository-macos
+        path: build_installer/repository
+        retention-days: 7
 
     - name: Codesign installer app
       if: env.MACOS_SIGNING_MODE != ''
@@ -295,17 +351,23 @@ jobs:
       run: |
         if [[ "$GITHUB_REF" == refs/tags/* ]]; then
           TAG="${GITHUB_REF#refs/tags/}"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "asset_prefix=mne-cpp-${TAG#v}" >> "$GITHUB_OUTPUT"
+          PREFIX="mne-cpp-${TAG#v}" CHANNEL=stable
         elif [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
-          echo "tag=latest" >> "$GITHUB_OUTPUT"
-          echo "asset_prefix=mne-cpp-latest" >> "$GITHUB_OUTPUT"
+          TAG=latest PREFIX=mne-cpp-latest CHANNEL=preview
         else
-          echo "tag=dev_build" >> "$GITHUB_OUTPUT"
-          echo "asset_prefix=mne-cpp-dev" >> "$GITHUB_OUTPUT"
+          TAG=dev_build PREFIX=mne-cpp-dev CHANNEL=dev
         fi
+        {
+          echo "tag=${TAG}"
+          echo "asset_prefix=${PREFIX}"
+          echo "channel=${CHANNEL}"
+        } >> "$GITHUB_OUTPUT"
         VERSION=$(sed -nE 's/^set\(MNE_CPP_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)\)/\2/p' src/CMakeLists.txt | paste -sd. -)
-        echo "MNE_CPP_VERSION=${VERSION}" >> "$GITHUB_ENV"
+        # The components of the preview and dev channels are <version>-<stamp>: every build is newer than the last
+        {
+          echo "MNE_CPP_VERSION=${VERSION}"
+          echo "BUILD_STAMP=$(date -u +%Y%m%d%H%M)"
+        } >> "$GITHUB_ENV"
 
     - name: Prepare installer payload
       shell: bash
@@ -315,6 +377,8 @@ jobs:
         python scripts/deploy/stage_installer.py \
           --platform windows \
           --release-tag "${{ steps.tag.outputs.tag }}" \
+          --channel "${{ steps.tag.outputs.channel }}" \
+          --build-stamp "$BUILD_STAMP" \
           --output-dir build_installer/staging
 
     # The installer is installerbase.exe plus payload; its version resource must name MNE-CPP for SignPath.
@@ -326,7 +390,7 @@ jobs:
 
     - name: Build installer with binarycreator
       run: |
-        binarycreator `
+        binarycreator --offline-only `
           -t build_installer/installerbase.exe `
           -r build_installer/staging/config/hero.qrc `
           -c build_installer/staging/config/config.xml `
@@ -334,6 +398,19 @@ jobs:
           MNE-CPP-${{ env.MNE_CPP_VERSION }}-win64.exe
 
         Get-ChildItem MNE-CPP-*-win64.exe
+
+    - name: Build the online repository
+      shell: bash
+      run: |
+        repogen -p build_installer/staging/packages "build_installer/repository/${{ steps.tag.outputs.channel }}/windows"
+        ls "build_installer/repository/${{ steps.tag.outputs.channel }}/windows"
+
+    - name: Upload the online repository
+      uses: actions/upload-artifact@v7
+      with:
+        name: ifw-repository-windows
+        path: build_installer/repository
+        retention-days: 7
 
     - name: Check product metadata
       shell: bash
@@ -362,3 +439,51 @@ jobs:
       with:
         name: signing-evidence-windows-installer
         path: evidence-windows-installer.json
+
+  # ── The online repositories (T17.1) ──────────────────────────────────────
+  # One commit without history in mne-cpp/installer (GitHub Pages: https://mne-cpp.github.io/installer), so the
+  # repository of every channel and platform is replaced and nothing accumulates; one publication at a time.
+  PublishRepositories:
+    needs: [LinuxInstaller, MacOSInstaller, WindowsInstaller]
+    if: github.repository == 'mne-tools/mne-cpp' && (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-installer-repositories
+      cancel-in-progress: false
+
+    steps:
+    - name: Download the repositories
+      uses: actions/download-artifact@v8
+      with:
+        pattern: ifw-repository-*
+        path: repository
+        merge-multiple: true
+
+    - name: Publish to mne-cpp/installer
+      env:
+        GH_TOKEN: ${{ secrets.GH_PAT }}
+      run: |
+        if [ -z "$GH_TOKEN" ]; then
+          echo "::warning::GH_PAT is not set; the online repositories are not published"
+          exit 0
+        fi
+        git config --global user.email christoph.dinh@mne-cpp.org
+        git config --global user.name chdinh
+        git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/mne-cpp/installer.git" pages
+        for channel_dir in repository/*/; do
+          channel=$(basename "$channel_dir")
+          for platform_dir in "$channel_dir"*/; do
+            platform=$(basename "$platform_dir")
+            test -f "$platform_dir/Updates.xml"
+            rm -rf "pages/$channel/$platform"
+            mkdir -p "pages/$channel"
+            cp -R "$platform_dir" "pages/$channel/$platform"
+            echo "Published $channel/$platform"
+          done
+        done
+        touch pages/.nojekyll
+        cd pages
+        git checkout --orphan published
+        git add -A
+        git commit -q -m "Online repositories (${GITHUB_REF_NAME} ${GITHUB_SHA::7})"
+        git push -f origin published:main
