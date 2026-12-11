@@ -103,6 +103,25 @@ Embeds the next frame of a child client.
 
 ---
 
+### add_client(client, rect, clip)
+
+Embeds the next frame of a child client of which only a part is shown, e.g.
+
+a child scrolled partly out of a panel: the child draws at its full size and the compositor keeps what lies inside `clip`.
+
+**Parameters:**
+
+- **client** : *[RenderSurfaceClient](/docs/api/viz/render-surface-client) &*
+  The child; call `forget()` before it is destroyed.
+
+- **rect** : *const [Rect](/docs/api/viz/rect) &*
+  Its rectangle in logical units; the child was resized to it.
+
+- **clip** : *const [Rect](/docs/api/viz/rect) &*
+  The part of the target the child may draw into, in logical units.
+
+---
+
 ### finish()
 
 **Returns:**

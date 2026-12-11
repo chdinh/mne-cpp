@@ -3232,6 +3232,35 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 | Qt usage `mne_browse` | 4,180 tokens | `qt_free` |
 | coverage floor `src/apps/mne_browse` | 64 % | 80 % (measured 90.9 % locally) |
 
+### MNE Anonymize 3.0 on the shared frame (TASK 22, D46, D48; N11)
+
+The Qt Widgets `mne_anonymize_gui` is retired. MNE Anonymize now has a Qt-free core in `src/apps/mne_anonymize/core`
+(`FiffAnonymizer`, moved from the tool, the options, the catalogue of replaced fields, file access through an
+interface for native and later browser files, the session and ten `anonymize.*` registry commands) and a window on the
+shared frame (Qt, SDL, headless, `--registry-json`): the Scan hub look in violet, open one or several FIFF files, review
+every field as before -> after, options from the `anonymize.options` schema, output by suffix, folder or overwrite after
+confirmation, and a log. The command-line `mne_anonymize` keeps its options and writes through `anonymize.run`;
+`mne_mcp` serves the window as `mne_app_anonymize_gui`.
+
+- The window, the command line and an MCP session write byte-identical files (`test_anonymize_paths`);
+  `scripts/parity/check_anonymize.py` has MNE-Python 1.11 read every output and finds the identifying fields removed or
+  shifted as the options say, equal to `anonymize_info(daysback=N)` where the conventions overlap.
+- `FiffAnonymizer` reports every censored tag, works on byte streams, fails cleanly on a file that ends within a tag and
+  accepts FIFF 1.4, the version MNE-Python writes.
+- Shared frame: an inspector section taller than the space left is drawn clipped in the first frame instead of being
+  skipped until the user scrolls; the Qt host registers the bundled fonts (Source Sans 3, Source Code Pro).
+- Tests: every test registered with `mne_add_test` gets a settings folder of its own (`MNE_CPP_SETTINGS_DIR` under
+  `<build>/test-settings/<test>`), so tests do not touch the user's settings and `mne_mcp` in one test does not connect
+  to an application another test started in parallel.
+- Migration: [MNE Anonymize](doc/website/docs/manual/anonymize-migration.mdx); a user guide with screenshots rendered
+  by `mne_doc_shots`.
+
+| Ratchet | Before | Now |
+|---|---|---|
+| Qt usage `mne_anonymize_gui` | 191 tokens | removed; unit `mne_anonymize` `qt_free` |
+| coverage floor `src/apps/mne_anonymize_gui/` | 98 % (a 19-file Widgets dialog) | removed |
+| coverage floor `src/apps/mne_anonymize/` | - | 94 % (core and window) |
+
 ### macOS application icons with rounded corners (N11)
 
 `scripts/packaging/make_macos_app_icon.py` turns the square icon of an application into a macOS icon on Apple's grid
