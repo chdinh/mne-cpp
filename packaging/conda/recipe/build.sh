@@ -10,9 +10,6 @@ osx_args=()
 if [[ "${target_platform}" == osx-* ]]; then
     # The deployment target of the recipe (conda_build_config.yaml), not the default of src/CMakeLists.txt
     osx_args=(-DCMAKE_OSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET}")
-    # The macOS 26 SDK's <math.h> includes <float.h> for INFINITY and NAN only; with conda-forge's clang and
-    # libc++, whose <float.h> is then not read again, <cfloat> would lack DBL_EPSILON and the other macros
-    export CXXFLAGS="${CXXFLAGS} -include float.h"
 fi
 
 cmake -S . -B build -G Ninja ${CMAKE_ARGS} \

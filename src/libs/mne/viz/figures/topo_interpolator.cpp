@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cfloat>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -704,7 +703,7 @@ TopoInterpolator::Location TopoInterpolator::locate(Point point) const
         return location;
     }
     // The tolerance of scipy's find_simplex, so points on an edge of the hull are inside
-    constexpr double kEps = 100 * DBL_EPSILON;
+    constexpr double kEps = 100 * std::numeric_limits<double>::epsilon();
     for (std::size_t t = 0; t < m_triangles.size(); ++t) {
         const std::array<int, 3>& v = m_triangles[t];
         const std::array<double, 3> b = barycentric(m_points[static_cast<std::size_t>(v[0])],
