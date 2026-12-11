@@ -330,11 +330,12 @@ ControlDescription CommandModel::control_of(const RegistryCommand& command, cons
     }
     control.unit = unit;
     if (type == "array") {
-        // A list of numbers is edited as text, e.g. "-0.2, 0"
+        // A list of numbers or names is edited as text, e.g. "-0.2, 0" or "mean, mean_flip"
         control.kind = ControlDescription::Kind::Text;
+        const bool names = schema["items"]["type"].to_string() == "string";
         std::string text;
-        for (const JSONValue& item : value.to_array(JSONArray())) {
-            text += (text.empty() ? "" : ", ") + std::format("{:g}", item.to_double() * factor);
+        for (const JSONValue& item : (value.is_array() ? value : schema["default"]).to_array(JSONArray())) {
+            text += (text.empty() ? "" : ", ") + (names ? item.to_std_string() : std::format("{:g}", item.to_double() * factor));
         }
         control.value = text;
     } else if (type == "boolean") {
@@ -389,6 +390,24 @@ JSONValue CommandModel::json_of(const RegistryCommand& command, const SettingVal
                     return JSONValue(v);
                 }
                 JSONArray list;
+                if (schema["items"]["type"].to_string() == "string") {
+                    // Names are separated by commas or semicolons, the spaces around them dropped
+                    std::size_t from = 0;
+                    while (from <= v.size()) {
+                        const std::size_t end = v.find_first_of(",;", from);
+                        std::string item = v.substr(from, end == std::string::npos ? std::string::npos : end - from);
+                        item.erase(0, item.find_first_not_of(" \t"));
+                        item.erase(item.find_last_not_of(" \t") + 1);
+                        if (!item.empty()) {
+                            list.append(item);
+                        }
+                        if (end == std::string::npos) {
+                            break;
+                        }
+                        from = end + 1;
+                    }
+                    return JSONValue(list);
+                }
                 std::size_t start = 0;
                 while (start < v.size()) {
                     const std::size_t comma = v.find_first_of(",; ", start);

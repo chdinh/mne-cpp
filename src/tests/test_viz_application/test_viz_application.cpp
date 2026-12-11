@@ -480,6 +480,7 @@ void test_command_model()
     };
     JSONArray commands{entry("app.gain", "parameter", JSONObject{{"type", "number"}, {"minimum", 0}, {"maximum", 2e-6}, {"x-unit", "V"}}),
                        entry("app.tags", "parameter", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"x-unit", "T"}}),
+                       entry("app.labels", "parameter", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}}),
                        entry("app.mode", "parameter", JSONObject{{"type", "string"}, {"enum", JSONArray{"fast", "exact"}}, {"default", "fast"}}),
                        entry("app.name", "parameter", JSONObject{{"type", "string"}, {"default", "x"}}),
                        entry("app.on", "parameter", JSONObject{{"type", "boolean"}, {"default", true}}),
@@ -502,7 +503,7 @@ void test_command_model()
     CommandModel model;
     model.set_registry(JSONObject{{"version", 3}, {"commands", commands}});
     CHECK(model.version() == 3);
-    CHECK(model.registry_commands().size() == 11);
+    CHECK(model.registry_commands().size() == 12);
     CHECK(model.find("app.run") != nullptr && model.find("app.nothing") == nullptr);
     CHECK(model.find("file.open")->needs_arguments());
     CHECK(!model.find("app.run")->needs_arguments());
@@ -555,6 +556,11 @@ void test_command_model()
     const ControlDescription tags = CommandModel::control_of(*model.find("app.tags"), JSONValue(JSONArray{1e-15, 2e-15}));
     CHECK(tags.kind == ControlDescription::Kind::Text && std::get<std::string>(tags.value) == "1, 2" && tags.unit == "fT");
     CHECK(CommandModel::json_of(*model.find("app.tags"), SettingValue(std::string("3; 4"))).to_array().size() == 2);
+    // A list of names is edited as names, separated by commas or semicolons
+    const ControlDescription labels = CommandModel::control_of(*model.find("app.labels"), JSONValue(JSONArray{"superiortemporal-lh", "mean flip"}));
+    CHECK(labels.kind == ControlDescription::Kind::Text && std::get<std::string>(labels.value) == "superiortemporal-lh, mean flip");
+    const JSONArray names = CommandModel::json_of(*model.find("app.labels"), SettingValue(std::string(" bankssts-lh ; mean flip,,x "))).to_array();
+    CHECK(names.size() == 3 && names.at(0).to_string() == "bankssts-lh" && names.at(1).to_string() == "mean flip" && names.at(2).to_string() == "x");
     CHECK(CommandModel::control_of(*model.find("app.mode"), JSONValue()).kind == ControlDescription::Kind::Choice);
     CHECK(std::get<std::string>(CommandModel::control_of(*model.find("app.name"), JSONValue()).value) == "x");
     CHECK(CommandModel::json_of(*model.find("app.name"), SettingValue(std::string("y"))).to_string() == "y");
