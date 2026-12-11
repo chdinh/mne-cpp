@@ -3232,6 +3232,42 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 | Qt usage `mne_browse` | 4,180 tokens | `qt_free` |
 | coverage floor `src/apps/mne_browse` | 64 % | 80 % (measured 90.9 % locally) |
 
+### Online installer, Linux packages, in-app update check and MCP client entries (TASK 17; N11)
+
+- `mne_engine` checks for updates (`UpdateChecker`, `UpdatePolicy`, `UpdateInstallation`): the commands
+  `app.update.status`, `app.update.check` and `app.update.settings` in the command registry; every application on the
+  shared frame offers *Help > Check for Updates* and checks at startup at most once a day, never headless, never under
+  `CI` or `MNE_CPP_UPDATE_CHECK=0`, and never while a device is open or a recording runs (`locked_out` with a hint).
+  Nothing is installed by the check: the notice names the maintenance tool command with the channel's repository.
+- Settings shared by the applications under `user_settings_dir()` and an administrator's `policy.json` that overrides
+  them (disable the check, channel, version pin, mirror, interval).
+- `mne_mcp --add-to`, `--remove-from`, `--clients` and `--agents allow|refuse` (each with `--dry-run`) write and remove
+  the `mne_mcp` entry in the configuration of MCP clients; other entries are kept, the original is backed up once and
+  an unchanged file is not rewritten (`McpClientEdit`, `AgentConsent`).
+- The installer follows a channel and names its online repository; CI publishes an IFW repository per channel next to
+  the offline installers (offline installers are built with `--offline-only`).
+- Linux: AppImage with `.zsync`, `.deb` and `.rpm` from the dynamic archive, smoke-tested and published by the release
+  workflow and covered by `SHA256SUMS`.
+- `mne_add_test` sets `MNE_CPP_UPDATE_CHECK=0`. New tests: `test_engine_update_check` (injected fetcher, no network),
+  `test_engine_mcp_clients`; new cases in `test_mne_mcp` and `test_viz_application`.
+
+### Fixes for staging CI (11 Dec 2026)
+
+- `ex_viz_figures` timed out under heavy load: to find the default font it opened every installed font file (666 on
+  macOS), and each open waited for the on-access virus scan. `SystemFonts` keeps an index file
+  (`SystemFonts::default_index_file()`, in `user_settings_dir()`) and reads a font file only when its size or
+  modification time changed; the faces equal a full scan (944), the example opens 1 font file instead of 666
+  (`test_viz_fonts`). The thread pool was not the cause (34 million nested rounds and ThreadSanitizer clean).
+- MSVC C4456 in the MRI view of MNE Analyze.
+- `test_ml_ubm_encoder` checks `UniversalBrainEncoder` on every ONNX Runtime build against a closed-form stand-in of
+  the exported encoder (token order, padding, refusals); with new cases in `test_ml_model_store` and
+  `test_ml_inference_backends`, `src/libs/mne/ml/` is back above its 92 % coverage floor (86.6 % in CI before).
+
+| Ratchet | Before | Now |
+|---|---|---|
+| relative includes `mne_viz` | 206 | 205 |
+| traceability `mne_engine` classes | 79 | 90 |
+
 ### MNE Analyze: the Alignment step, MNE Align retired (TASK 16, A3; N11)
 
 Coregistration is the Alignment step of MNE Analyze: `analyze.coreg.*` commands (undoable; the ICP fit as a job) load
