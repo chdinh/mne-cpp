@@ -1,0 +1,197 @@
+---
+id: universal-brain-encoder
+title: "mne::UniversalBrainEncoder"
+sidebar_label: UniversalBrainEncoder
+sidebar_position: 21
+---
+
+# UniversalBrainEncoder
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Machine Learning Library &nbsp;·&nbsp; **Source:** [`ml/universal_brain_encoder.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/ml/universal_brain_encoder.h)
+
+`#include <mne/ml/universal_brain_encoder.h>`
+
+```cpp
+class mne::UniversalBrainEncoder
+```
+
+Loads an exported encoder of the Universal Brain Model through [`InferenceBackendRegistry`](/docs/api/ml/inference-backend-registry) (the best variant for the hardware, the CPU as fallback), binds its inputs and output once (`InferenceModel::bind()`) and encodes windows one at a time.
+
+The model has the inputs `x` (1, channels, samples) and `channel_positions` (1, channels, features) and the output `tokens` (1, channels * samples / 100, width), all float32 with fixed shapes.
+
+Tokens are channel-major: token c * `tokensPerChannel()` + t is channel c (in the order of the input) in the t-th 0.5 s of the window.
+
+The encoder of the Universal Brain Model, on any inference backend.
+
+```cpp title="src/examples/ex_ubm_encoder/main.cpp"
+auto encoder = UniversalBrainEncoder::load(variants, preferences, InferencePlacement{.threads = threads, .spinning = false});
+```
+
+---
+
+## Public Methods
+
+### UniversalBrainEncoder(other)
+
+---
+
+### operator=(other)
+
+---
+
+### UniversalBrainEncoder()
+
+---
+
+### operator=()
+
+---
+
+### ~UniversalBrainEncoder()
+
+---
+
+### encode(x, channelPositions)
+
+Encodes windows one at a time.
+
+**Parameters:**
+
+- **x** : *const [InferenceTensor](/docs/api/ml/inference-tensor) &*
+  (windows, channels, `samples()`): `UniversalBrainRecording::windows()`.
+
+- **channelPositions** : *const [InferenceTensor](/docs/api/ml/inference-tensor) &*
+  (windows, channels, `features()`) or (1, channels, `features()`): `UniversalBrainRecording::channelPositions()`.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [InferenceTensor](/docs/api/ml/inference-tensor) &gt;* — The tokens (windows, channels * `tokensPerChannel()`, `width()`), or `ErrorCode::InvalidArgument` for shapes that do not fit the model (more channels than `channels()`, another window length or feature count), `ErrorCode::Format` if the backend fails to run.
+
+---
+
+### run()
+
+Encodes the window in the bound buffers again, for timing: the run of `encode()` without copies.
+
+**Returns:**
+
+- *bool* — Whether the backend ran.
+
+---
+
+### channels()
+
+**Returns:**
+
+- *std::int64_t* — The channel capacity of the model; fewer channels are padded.
+
+---
+
+### samples()
+
+**Returns:**
+
+- *std::int64_t* — Samples of a window (1600: 8 s at 200 Hz).
+
+---
+
+### features()
+
+**Returns:**
+
+- *std::int64_t* — Features of a channel: 3 (EEG position) or 8 (MEG position, direction, type).
+
+---
+
+### width()
+
+**Returns:**
+
+- *std::int64_t* — Width of a token (128 for xtiny to 768 for base).
+
+---
+
+### tokensPerChannel()
+
+**Returns:**
+
+- *std::int64_t* — Tokens of a channel per window: `samples()` / tokenSamples.
+
+---
+
+### choice()
+
+**Returns:**
+
+- *const [VariantChoice](/docs/api/ml/variant-choice) &* — The variant that runs, its backend and device, and why.
+
+---
+
+### metadata(key)
+
+**Parameters:**
+
+- **key** : *const std::string &*
+  A metadata key the export writes (mne_cpp.size, mne_cpp.device, mne_cpp.weights, mne_cpp.weights_licence, mne_cpp.attribution).
+
+**Returns:**
+
+- *std::string* — Its value in the model file, or an empty string.
+
+---
+
+## Static Methods
+
+### load(variants, preferences, placement)
+
+Loads the best variant of an exported encoder and binds its buffers.
+
+**Parameters:**
+
+- **variants** : *std::span&lt; const [ModelVariant](/docs/api/ml/model-variant) &gt;*
+  The variants of the encoder (files of the same model for different backends or devices).
+
+- **preferences** : *const [VariantPreferences](/docs/api/ml/variant-preferences) &*
+  Order of devices and backends.
+
+- **placement** : *const [InferencePlacement](/docs/api/ml/inference-placement) &*
+  Threads of the operators.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; UniversalBrainEncoder &gt;* — The encoder, or the [`Error`](/docs/api/base/error) of `InferenceBackendRegistry::load()` or `InferenceModel::bind()`, or `ErrorCode::Format` if the model's inputs and output are not those of an exported encoder.
+
+---
+
+## Example
+
+- Start here: [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx) — Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+- Full source: [`src/examples/ex_ubm_encoder/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_ubm_encoder/main.cpp)
+- Build target: `ex_ubm_encoder` (runs under CTest)
+
+## Used in examples
+
+### [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx)
+
+Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+
+````cpp title="src/examples/ex_ubm_encoder/main.cpp, line 173"
+/** Measures single-window latency over @p runs runs after @p warmup runs; @return the summary as JSON, empty on failure. */
+JSONObject benchmark(UniversalBrainEncoder& encoder, int warmup, int runs, double loadSeconds, std::uint64_t peakBeforeLoad)
+{
+    // Inputs of the model's shape: every channel used, clipped noise at positions on a 9-cm sphere
+    std::mt19937 generator(2026);
+    std::normal_distribution<float> noise(0.0f, 3.0f);
+    const std::int64_t channels = encoder.channels();
+    const std::int64_t features = encoder.features();
+    std::vector<float> x(static_cast<std::size_t>(channels * encoder.samples()));
+    for (float& value : x) {
+        value = std::clamp(noise(generator), -20.0f, 20.0f);
+    }
+    std::vector<float> positions(static_cast<std::size_t>(channels * features), 0.0f);
+    for (std::int64_t c = 0; c < channels; ++c) {
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

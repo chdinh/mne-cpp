@@ -53,6 +53,27 @@ while ((*compiled)->acquire(0ns) && (*compiled)->process()) {
 - Full source: [`src/examples/ex_engine_inference/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_engine_inference/main.cpp)
 - Build target: `ex_engine_inference` (runs under CTest)
 
+## Used in examples
+
+### [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx)
+
+Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+
+````cpp title="src/examples/ex_ubm_encoder/main.cpp, line 368"
+preferences.devices = {*device, InferenceDevice::Cpu};
+const auto loadStart = std::chrono::steady_clock::now();
+auto encoder = UniversalBrainEncoder::load(variants, preferences, InferencePlacement{.threads = threads, .spinning = false});
+const double loadSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - loadStart).count();
+if (!encoder) {
+    Log::critical("{}", encoder.error().what());
+    return 1;
+}
+std::println("Encoder {} on {}: {} channels x {} samples -> {} tokens of width {} per channel; weights: {}; licence of the weights: {}",
+             encoder->metadata("mne_cpp.size"),
+             inference_device_name(encoder->choice().device),
+             encoder->channels(),
+````
+
 ## Authors of this file
 
 - Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

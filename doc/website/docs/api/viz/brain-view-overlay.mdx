@@ -117,6 +117,48 @@ Shows the hovered region, or hides the region label for an empty name (keeping t
 
 ---
 
+### set_legend(entries)
+
+Sets the legend, drawn bottom left in a box; an empty legend is not drawn.
+
+**Parameters:**
+
+- **entries** : *std::vector&lt; LegendEntry &gt;*
+  The rows, from the top.
+
+**Returns:**
+
+- *bool* — Whether the legend changed.
+
+---
+
+### legend()
+
+**Returns:**
+
+- *const std::vector&lt; LegendEntry &gt; &* — The rows of the legend.
+
+---
+
+### legend_geometry(width, height, metrics)
+
+**Parameters:**
+
+- **width** : *int*
+  Width of the view in logical pixels.
+
+- **height** : *int*
+  Height of the view in logical pixels.
+
+- **metrics** : *const [TextMetrics](/docs/api/viz/text-metrics) &*
+  Text measurement.
+
+**Returns:**
+
+- *[PixelRect](/docs/api/viz/pixel-rect)* — The box of the legend in logical pixels; empty without a legend or in a view narrower than kLegendMinWidth or lower than kLegendMinHeight.
+
+---
+
 ### style(item, selected)
 
 **Parameters:**

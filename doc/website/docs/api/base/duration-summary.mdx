@@ -67,6 +67,26 @@ ok &= expect(loopStats && filterTime.timing.count == loopStats->blocks && 2 * en
                          static_cast<double>(endToEnd.p99.count()) / 1e6));
 ````
 
+### [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx)
+
+Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+
+````cpp title="src/examples/ex_ubm_encoder/main.cpp, line 214"
+const DurationSummary summary = latency.summary();
+const std::uint64_t peak = peak_memory_bytes();
+std::println("{} runs after {} warm-up runs on {} with {}: p50 {:.2f} ms, p99 {:.2f} ms, p99.9 {:.2f} ms, max {:.2f} ms, mean {:.2f} ms",
+             summary.count,
+             warmup,
+             inference_device_name(encoder.choice().device),
+             encoder.choice().backend,
+             ms(summary.p50),
+             ms(summary.p99),
+             ms(summary.p999),
+             ms(summary.max),
+             ms(summary.mean));
+std::println("Load {:.2f} s; peak memory {:.1f} MiB ({:.1f} MiB before the model was loaded)", loadSeconds, mib(peak), mib(peakBeforeLoad));
+````
+
 ## Authors of this file
 
 - Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

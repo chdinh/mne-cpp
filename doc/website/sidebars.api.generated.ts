@@ -136,7 +136,10 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/fwd/source-spacing',
         'api/fwd/source-space-setup',
         'api/fwd/bem-model-setup',
-        'api/fwd/bem-model'
+        'api/fwd/bem-model',
+        'api/fwd/head-to-mri-fit',
+        'api/fwd/head-to-mri-weights',
+        'api/fwd/head-point'
       ],
     },
     {
@@ -318,7 +321,22 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/ml/variant-preferences',
         'api/ml/variant-choice',
         'api/ml/loaded-model',
-        'api/ml/robust-scaler'
+        'api/ml/robust-scaler',
+        'api/ml/universal-brain-encoder',
+        'api/ml/model-manifest',
+        'api/ml/manifest-model',
+        'api/ml/manifest-variant',
+        'api/ml/model-licence',
+        'api/ml/tensor-schema',
+        'api/ml/parity-reference',
+        'api/ml/model-store',
+        'api/ml/human-consent',
+        'api/ml/unattended-scope',
+        'api/ml/licence-acceptance',
+        'api/ml/install-progress',
+        'api/ml/install-options',
+        'api/ml/installed-file',
+        'api/ml/installed-model'
       ],
     },
     {
@@ -789,7 +807,6 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/viz/filter-design-panel',
         'api/viz/filter-settings-panel',
         'api/viz/filter-response-figure',
-        'api/viz/coregistration-panel',
         'api/viz/dipole-fit-panel',
         'api/viz/scaling-panel',
         'api/viz/modality-selection-panel',
@@ -987,6 +1004,7 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/acq/fiff-recorder-options',
         'api/acq/fiff-recorder-stats',
         'api/acq/polhemus-coregistration',
+        'api/acq/polhemus-digitizer',
         'api/acq/digitized-point-set',
         'api/acq/digitized-point',
         'api/acq/device-control-info',

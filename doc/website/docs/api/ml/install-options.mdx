@@ -1,0 +1,47 @@
+---
+id: install-options
+title: "mne::InstallOptions"
+sidebar_label: InstallOptions
+sidebar_position: 33
+---
+
+# InstallOptions
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Machine Learning Library &nbsp;·&nbsp; **Source:** [`ml/model_store.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/ml/model_store.h)
+
+`#include <mne/ml/model_store.h>`
+
+```cpp
+struct mne::InstallOptions
+```
+
+Where install() gets a file and how it reports.
+
+```cpp title="src/examples/ex_ubm_encoder/main.cpp"
+auto manifest = ModelManifest::read(path_from_utf8(parser.value("manifest")));
+if (!manifest) {
+    Log::critical("{}", manifest.error().what());
+    return 1;
+}
+ModelStore store; // user_settings_dir()/models; it installs a file only after a person accepted its licence
+list_store(*manifest, store);
+{
+    // Code that runs for an agent, a script or the control channel can never accept a licence for a person (D53)
+    const UnattendedScope agent;
+    const std::string& id = manifest->models.front().id;
+    auto refused = store.acceptLicence(*manifest, id, HumanConsent::fromDialog(id, manifest->licence.id));
+    std::println("An agent accepting the licence of {}: {}", id, refused ? "accepted" : refused.error().what());
+}
+```
+
+---
+
+## Example
+
+- Start here: [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx) — Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+- Full source: [`src/examples/ex_ubm_encoder/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_ubm_encoder/main.cpp)
+- Build target: `ex_ubm_encoder` (runs under CTest)
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

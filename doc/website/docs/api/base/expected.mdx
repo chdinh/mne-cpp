@@ -88,6 +88,27 @@ ok &= expect(montage && montage->ch_names == std::vector<std::string>{"Fz", "Cz"
              "DigMontage: the Neuroscan .dat file holds Fz and Cz after LPA, nasion and RPA");
 ````
 
+### [ex_coreg](../../examples/fwd/ex_coreg.mdx)
+
+Coregistration workflow: fit digitizer points to the head surface with ICP.
+
+````cpp title="src/examples/ex_coreg/main.cpp, line 339"
+const std::filesystem::path subjectsDir = subjectDir.parent_path();
+const std::string subject = utf8_from_path(subjectDir.filename());
+const std::filesystem::path fiducialsFile = find_mri_fiducials(subjectsDir, subject);
+const Expected<Eigen::MatrixX3d> scalp = read_scalp_vertices(find_head_surface(subjectsDir, subject, true));
+const Expected<Eigen::Matrix3d> mriFiducials = fiducialsFile.empty() ? estimate_mri_fiducials(subjectsDir, subject) : read_mri_fiducials(fiducialsFile);
+if (scalp && mriFiducials) {
+    if (Expected<HeadToMriFit> fit = HeadToMriFit::create(*scalp, dig, *mriFiducials)) {
+        HeadToMriWeights weights;
+        weights.nasion = 2.0;
+        fit->fitFiducials();
+        fit->fitIcp(20, weights);
+        fit->omitHeadShapePoints(0.005);
+        const int iterations = fit->fitIcp(20, weights);
+        const Eigen::VectorXd distances = fit->distances() * 1000.0;
+````
+
 ### [ex_ml](../../examples/ml/ex_ml.mdx)
 
 ML library: tensors, ONNX inference through the InferenceModel interface, and the Python trainer.
@@ -100,28 +121,7 @@ ML library: tensors, ONNX inference through the InferenceModel interface, and th
                  "InferenceBackendRegistry: after register_onnx_backend(), .onnx files load as InferenceModel");
 ````
 
-### [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx)
-
-The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in Clinic Light and Recording Dark.
-
-````cpp title="src/examples/ex_viz_workbench/mockups.cpp, line 156"
-mne::Expected<mne::Raw> raw = mne::read_raw_fif(file);
-if (!raw) {
-    return false;
-}
-const std::vector<std::pair<std::string, Theme::TraceType>> megNames = {
-    {"MEG 0113", Theme::TraceType::MEGGradiometer}, {"MEG 0112", Theme::TraceType::MEGGradiometer}, {"MEG 0122", Theme::TraceType::MEGGradiometer}, {"MEG 0123", Theme::TraceType::MEGGradiometer}, {"MEG 0132", Theme::TraceType::MEGGradiometer}, {"MEG 0133", Theme::TraceType::MEGGradiometer}, {"MEG 0143", Theme::TraceType::MEGGradiometer}, {"MEG 0142", Theme::TraceType::MEGGradiometer}, {"MEG 0213", Theme::TraceType::MEGGradiometer}, {"MEG 0212", Theme::TraceType::MEGGradiometer}, {"MEG 0111", Theme::TraceType::MEGMagnetometer}, {"MEG 0121", Theme::TraceType::MEGMagnetometer}, {"MEG 0131", Theme::TraceType::MEGMagnetometer}, {"MEG 0141", Theme::TraceType::MEGMagnetometer}, {"EEG 001", Theme::TraceType::EEG}, {"EEG 002", Theme::TraceType::EEG}, {"EEG 003", Theme::TraceType::EEG}, {"EEG 004", Theme::TraceType::EEG}, {"EEG 005", Theme::TraceType::EEG}, {"EEG 006", Theme::TraceType::EEG}, {"EEG 053", Theme::TraceType::EEG}, {"EOG 061", Theme::TraceType::EOG}, {"STI 014", Theme::TraceType::Stimulus}};
-std::vector<int> picks;
-std::vector<std::pair<std::string, Theme::TraceType>> found;
-for (const auto& [name, type] : megNames) {
-    const auto it = std::ranges::find(raw->info.ch_names, name);
-    if (it != raw->info.ch_names.end()) {
-        picks.push_back(static_cast<int>(it - raw->info.ch_names.begin()));
-        found.emplace_back(name, type);
-    }
-````
-
-Also used in [ex_base](../../examples/base/ex_base.mdx), [ex_bem_source_spaces](../../examples/inv/ex_bem_source_spaces.mdx), [ex_bids](../../examples/viz/ex_bids.mdx).
+Also used in [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx), [ex_base](../../examples/base/ex_base.mdx), [ex_bem_source_spaces](../../examples/inv/ex_bem_source_spaces.mdx), [ex_bids](../../examples/viz/ex_bids.mdx).
 
 ## Authors of this file
 

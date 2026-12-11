@@ -3232,6 +3232,61 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 | Qt usage `mne_browse` | 4,180 tokens | `qt_free` |
 | coverage floor `src/apps/mne_browse` | 64 % | 80 % (measured 90.9 % locally) |
 
+### MNE Analyze: the Alignment step, MNE Align retired (TASK 16, A3; N11)
+
+Coregistration is the Alignment step of MNE Analyze: `analyze.coreg.*` commands (undoable; the ICP fit as a job) load
+the digitization, take the MRI fiducials from `bem/<subject>-fiducials.fif` or estimate them through fsaverage as
+MNE-Python does, fit to the fiducials, fit the head shape by ICP, omit points by distance, nudge, show the distances and
+save `-trans.fif`. The brain tile shows the scalp with the points coloured by distance, the digitized and MRI fiducials
+and the helmet, with a legend; the MRI planes show the points near each plane. `HeadToMriFit` (mne_fwd) works as
+`mne.coreg.Coregistration`. On the sample subject against MNE-Python 1.11 (estimated fiducials):
+
+| Stage | mean / median / max distance (mm), equal in both |
+|---|---|
+| Start | 16.2049 / 17.2878 / 32.8336 |
+| `fit_fiducials` | 12.1600 / 11.1143 / 32.3756 |
+| `fit_icp` (11 iterations) | 2.2606 / 1.5927 / 27.8903 |
+| omit 5 mm (4 points), `fit_icp` (3 iterations) | 1.8980 / 1.6917 / 5.6726 |
+| the shipped `sample_audvis_raw-trans.fif` | 2.0275 / 1.5487 / 9.6614 |
+
+- Transforms agree to 4e-11 rad and 5e-12 m. The automated fit lies 11.4 degrees and 9.3 mm from the shipped transform
+  (MNE-Python's own result): it puts the digitized nasion 4.3 mm under the skin of the nose, about 2 cm below the bridge,
+  while the shipped transform puts it on the bridge. MNE-Python's fsaverage estimate of the MRI nasion lies 5.8 mm in
+  front of the skin; the panel shows these distances and the guide explains them. With a nasion picked on the scalp the
+  fit comes within 3.4 degrees and 5.0 mm of the shipped transform.
+- The window test checks that every marker is drawn where its MRI position projects.
+- `mne::PolhemusDigitizer` moves from MNE Align to mne_acq (opt-in header, `ex_acq_polhemus`); MNE Align, its fixtures,
+  installer, deploy and `mne_mcp` entries and the unused `CoregistrationPanel` are removed. Migration: "From MNE Align".
+
+| Ratchet | Before | Now |
+|---|---|---|
+| traceability floor fwd | 8 | 15 |
+| coverage floor `src/apps/mne_align/` | 48 % | removed with the unit |
+| Qt usage `mne_align` | ceilings | removed with the unit |
+
+### Universal Brain Model encoder on ONNX Runtime and the model store (TASK 20, T20.6 and T20.4; N11)
+
+- `scripts/ml/export_ubm_onnx.py` (pinned in `ubm_lock.json`) exports the encoders of every size for EEG and MEG to ONNX
+  (opset 21, byte-reproducible) from the MIT code with deterministic weights; the CC-BY-NC weights are neither
+  downloaded nor shipped. Shapes are fixed (batch 1, 1600 samples, 129 EEG / 306 MEG channels padded as in pretraining).
+- `UniversalBrainEncoder` (mne_ml, opt-in header) runs them through `InferenceBackendRegistry`; `ONNXModel::bind()` runs
+  on the device `load_variant()` chose; `peak_memory_bytes()` in mne_base. Against PyTorch on the MNE sample data:
+  1.7e-6 to 2.9e-6 on the same inputs, 8.8e-6 to 2.3e-5 from the C++ preprocessing (float32 positions), 1 - cosine
+  below 9e-12; Core ML within 4e-4 (`test_ml_ubm_encoder_python`, skips without its generated cache).
+- `ex_ubm_encoder` is the benchmark harness (`DurationHistogram` p50/p99/p99.9, peak memory); the report
+  `doc/dev-notes/ubm-encoder-benchmark.md` (Apple M4, measured under load, so upper bounds): EEG xtiny p50 0.62 s on CPU,
+  MEG xtiny 1.6 s with 4 threads, base sizes offline only; Core ML is slower except for EEG xtiny, so the CPU is the
+  default on macOS.
+- `ModelManifest` (`mne-cpp.model-manifest/1`) and `ModelStore` (mne_ml, opt-in headers): install from a URL or file with
+  resume and SHA-256 check, offline use, removal and disk use; a licence is accepted only through a person's
+  `HumanConsent` and refused inside an `UnattendedScope` (D53); `add_model_store()` exposes `models.list`,
+  `models.install`, `models.verify` and `models.remove` without a licence command. The manifest of the eight UBM
+  encoders names `github.com/mne-cpp/models` (D52) and marks them unpublished.
+
+| Ratchet | Before | Now |
+|---|---|---|
+| traceability floor ml | 19 | 34 |
+
 ### Tests of the --json results of the information tools (N11)
 
 - `test_tool_check_eeg_locations` (new), `test_tool_show_fiff` and `test_mna_bids` check the `--json` results and error

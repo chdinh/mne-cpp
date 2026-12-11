@@ -1,0 +1,126 @@
+---
+id: human-consent
+title: "mne::HumanConsent"
+sidebar_label: HumanConsent
+sidebar_position: 29
+---
+
+# HumanConsent
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Machine Learning Library &nbsp;·&nbsp; **Source:** [`ml/model_store.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/ml/model_store.h)
+
+`#include <mne/ml/model_store.h>`
+
+```cpp
+class mne::HumanConsent
+```
+
+A person's consent to the licence of one model, as a user interface or the command line obtained it.
+
+There is no way to make one for an agent: `ModelStore::acceptLicence()` refuses consent on a thread inside an [`UnattendedScope`](/docs/api/ml/unattended-scope), and the command registry has no entry that accepts a licence.
+
+A person's consent to a model's licence.
+
+```cpp title="src/examples/ex_ubm_encoder/main.cpp"
+auto manifest = ModelManifest::read(path_from_utf8(parser.value("manifest")));
+if (!manifest) {
+    Log::critical("{}", manifest.error().what());
+    return 1;
+}
+ModelStore store; // user_settings_dir()/models; it installs a file only after a person accepted its licence
+list_store(*manifest, store);
+{
+    // Code that runs for an agent, a script or the control channel can never accept a licence for a person (D53)
+    const UnattendedScope agent;
+    const std::string& id = manifest->models.front().id;
+    auto refused = store.acceptLicence(*manifest, id, HumanConsent::fromDialog(id, manifest->licence.id));
+    std::println("An agent accepting the licence of {}: {}", id, refused ? "accepted" : refused.error().what());
+}
+```
+
+---
+
+## Public Methods
+
+### modelId()
+
+**Returns:**
+
+- *const std::string &* — The model it accepts the licence of.
+
+---
+
+### licenceId()
+
+**Returns:**
+
+- *const std::string &* — The licence that was shown.
+
+---
+
+### origin()
+
+**Returns:**
+
+- *ConsentOrigin* — Where it was given.
+
+---
+
+## Static Methods
+
+### fromDialog(modelId, licenceId)
+
+**Parameters:**
+
+- **modelId** : *std::string*
+  The model whose licence the dialog showed.
+
+- **licenceId** : *std::string*
+  The licence the dialog showed, e.g. "CC-BY-NC-4.0".
+
+**Returns:**
+
+- *HumanConsent* — The consent the person gave by confirming the dialog.
+
+---
+
+### fromCommandLine(acceptedModelId, licenceId)
+
+**Parameters:**
+
+- **acceptedModelId** : *std::string*
+  The value of accept-license, which must name the model.
+
+- **licenceId** : *std::string*
+  The licence the program printed before, e.g. "CC-BY-NC-4.0".
+
+**Returns:**
+
+- *HumanConsent* — The consent the person gave on the command line.
+
+---
+
+## Example
+
+- Start here: [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx) — Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+- Full source: [`src/examples/ex_ubm_encoder/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_ubm_encoder/main.cpp)
+- Build target: `ex_ubm_encoder` (runs under CTest)
+
+## Used in examples
+
+### [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx)
+
+Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+
+````cpp title="src/examples/ex_ubm_encoder/main.cpp, line 281"
+    // Code that runs for an agent, a script or the control channel can never accept a licence for a person (D53)
+    const UnattendedScope agent;
+    const std::string& id = manifest->models.front().id;
+    auto refused = store.acceptLicence(*manifest, id, HumanConsent::fromDialog(id, manifest->licence.id));
+    std::println("An agent accepting the licence of {}: {}", id, refused ? "accepted" : refused.error().what());
+}
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

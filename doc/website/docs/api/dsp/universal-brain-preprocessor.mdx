@@ -217,6 +217,27 @@ const InferenceTensor megPositions = meg->channelPositions(1); // (windows, chan
 if (!eegX || !megX) {
 ````
 
+### [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx)
+
+Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+
+````cpp title="src/examples/ex_ubm_encoder/main.cpp, line 330"
+starts = {event_after(*raw, 1, 20.0, 22.0) - 2.0, event_after(*raw, 4, 120.0, 122.0) - 2.0};
+const UniversalBrainPreprocessor preprocessor(modality == "eeg" ? UniversalBrainDevice::Eeg : UniversalBrainDevice::Meg);
+auto prepared = preprocessor.prepare(raw->info, data);
+if (!prepared) {
+    Log::critical("{}", prepared.error().what());
+    return 1;
+}
+auto windows = prepared->windows(starts, kWindow);
+if (!windows) {
+    Log::critical("{}", windows.error().what());
+    return 1;
+}
+recording = std::move(*prepared);
+x = std::move(*windows);
+````
+
 ## Authors of this file
 
 - Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

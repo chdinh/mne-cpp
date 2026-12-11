@@ -1,0 +1,376 @@
+---
+id: head-to-mri-fit
+title: "mne::HeadToMriFit"
+sidebar_label: HeadToMriFit
+sidebar_position: 287
+---
+
+# HeadToMriFit
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Forward Library &nbsp;·&nbsp; **Source:** [`fwd/surface/head_to_mri_fit.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/fwd/surface/head_to_mri_fit.h)
+
+:::info[Python equivalent]
+`mne.coreg.Coregistration` in MNE-Python.
+:::
+
+`#include <mne/fwd/fwd.h>`
+
+Minimal include: `#include <mne/fwd/surface/head_to_mri_fit.h>`
+
+```cpp
+class mne::HeadToMriFit
+```
+
+Fits the head to MRI transform of a coregistration to the scalp of a subject, as mne.coreg.[Coregistration](/docs/api/fwd/coregistration) does with scaling off.
+
+The transform is held as MNE-Python holds it: a rotation (Euler angles about x, y and z, radians) and a translation (m) that map MRI surface RAS to head coordinates, so head = R mri + t and the head to MRI transform is [R^T, -R^T t]. Distances are measured to the nearest vertex of the scalp, as MNE-Python's _DistanceQuery does. `fitFiducials()` aligns the digitized LPA, nasion and RPA with the MRI fiducials; `fitIcp()` then iterates the closed form of Horn (1987) over every point and its nearest scalp vertex (the fiducials matched to the nearest vertex or to the MRI fiducials) until a step moves less than 0.2 mm and turns less than 0.2 degrees; `omitHeadShapePoints()` leaves out the head shape points farther from the scalp than a distance.
+
+Copies share the scalp, so a copy is cheap (an undo step).
+
+```cpp title="src/examples/ex_coreg/main.cpp"
+// The automated alignment of mne.coreg.Coregistration on the subject of the BEM file: the subject's high-resolution
+// scalp, its MRI fiducials (estimated through fsaverage without bem/<subject>-fiducials.fif), the fit to the
+// fiducials, ICP, the head shape points more than 5 mm off the scalp left out, and ICP again
+const std::filesystem::path subjectDir = path_from_utf8(parser.value("bem")).parent_path().parent_path();
+const std::filesystem::path subjectsDir = subjectDir.parent_path();
+const std::string subject = utf8_from_path(subjectDir.filename());
+const std::filesystem::path fiducialsFile = find_mri_fiducials(subjectsDir, subject);
+const Expected<Eigen::MatrixX3d> scalp = read_scalp_vertices(find_head_surface(subjectsDir, subject, true));
+const Expected<Eigen::Matrix3d> mriFiducials = fiducialsFile.empty() ? estimate_mri_fiducials(subjectsDir, subject) : read_mri_fiducials(fiducialsFile);
+if (scalp && mriFiducials) {
+    if (Expected<HeadToMriFit> fit = HeadToMriFit::create(*scalp, dig, *mriFiducials)) {
+        HeadToMriWeights weights;
+        weights.nasion = 2.0;
+        fit->fitFiducials();
+        fit->fitIcp(20, weights);
+        fit->omitHeadShapePoints(0.005);
+        const int iterations = fit->fitIcp(20, weights);
+        const Eigen::VectorXd distances = fit->distances() * 1000.0;
+        Log::info("mne coreg fit: {} iterations, {} of {} head shape points kept, mean distance to the scalp {:.2f} mm, largest {:.2f} mm", iterations,
+                  fit->headShapeCount() - fit->omittedCount(), fit->headShapeCount(), distances.mean(), distances.maxCoeff());
+    }
+}
+```
+
+---
+
+## Public Methods
+
+### scalp()
+
+**Returns:**
+
+- *const Eigen::MatrixX3d &* — The scalp vertices, MRI surface RAS in m.
+
+---
+
+### mriFiducials()
+
+**Returns:**
+
+- *const Eigen::Matrix3d &* — The MRI fiducials LPA, nasion and RPA as rows, MRI surface RAS in m.
+
+---
+
+### setMriFiducials(fiducials)
+
+**Parameters:**
+
+- **fiducials** : *const Eigen::Matrix3d &*
+  The MRI fiducials LPA, nasion and RPA as rows, MRI surface RAS in m.
+
+---
+
+### headFiducials()
+
+**Returns:**
+
+- *const Eigen::Matrix3d &* — The digitized LPA, nasion and RPA as rows, head coordinates in m.
+
+---
+
+### fiducialMatch()
+
+**Returns:**
+
+- *FiducialMatch* — What `fitIcp()` fits the digitized fiducials to.
+
+---
+
+### setFiducialMatch(match)
+
+**Parameters:**
+
+- **match** : *FiducialMatch*
+  What `fitIcp()` fits the digitized fiducials to.
+
+---
+
+### weights()
+
+**Returns:**
+
+- *const [HeadToMriWeights](/docs/api/fwd/head-to-mri-weights) &* — The weights of the last fit; `distances()` measures the points they include.
+
+---
+
+### rotation()
+
+**Returns:**
+
+- *const Eigen::Vector3d &* — The rotation of MRI to head coordinates: Euler angles about x, y and z in radians.
+
+---
+
+### translation()
+
+**Returns:**
+
+- *const Eigen::Vector3d &* — The translation of MRI to head coordinates, m.
+
+---
+
+### setParameters(rotation, translation)
+
+Sets the transform by its parameters, as [Coregistration](/docs/api/fwd/coregistration).set_rotation and set_translation.
+
+**Parameters:**
+
+- **rotation** : *const Eigen::Vector3d &*
+  Euler angles about x, y and z in radians (MRI to head).
+
+- **translation** : *const Eigen::Vector3d &*
+  Translation in m (MRI to head).
+
+---
+
+### setHeadToMri(head_to_mri)
+
+Sets the transform from a head to MRI transform, e.g.
+
+one read from a -trans.fif.
+
+**Parameters:**
+
+- **head_to_mri** : *const Eigen::Matrix4d &*
+  A rigid transform from head coordinates to MRI surface RAS.
+
+---
+
+### headToMri()
+
+**Returns:**
+
+- *Eigen::Matrix4d* — The head to MRI transform, [R^T, -R^T t].
+
+---
+
+### headToMriTransform()
+
+**Returns:**
+
+- *[Transform](/docs/api/core/transform)* — The head to MRI transform with its inverse, from FIFFV_COORD_HEAD to FIFFV_COORD_MRI.
+
+---
+
+### fitFiducials(lpa, nasion, rpa)
+
+Fits the transform to the three fiducials, as [Coregistration](/docs/api/fwd/coregistration).fit_fiducials: the weighted closed form of Horn (1987) maps the MRI fiducials onto the digitized ones.
+
+**Parameters:**
+
+- **lpa** : *double*
+  Weight of the LPA.
+
+- **nasion** : *double*
+  Weight of the nasion.
+
+- **rpa** : *double*
+  Weight of the RPA.
+
+---
+
+### fitIcp(iterations, weights, progress)
+
+Fits the transform to the head shape, as [Coregistration](/docs/api/fwd/coregistration).fit_icp: every iteration fits the points to their nearest scalp vertices (the fiducials as `fiducialMatch()` says) and stops once a step moves at most 0.2 mm and turns at most 0.2 degrees.
+
+**Parameters:**
+
+- **iterations** : *int*
+  The most iterations.
+
+- **weights** : *const [HeadToMriWeights](/docs/api/fwd/head-to-mri-weights) &*
+  The weights of the points.
+
+- **progress** : *const std::function&lt; bool(int iteration, int iterations)&gt; &*
+  Called after every iteration with its number (from 1) and `iterations`; returning false stops the fit there. Empty for none.
+
+**Returns:**
+
+- *int* — The iterations done.
+
+---
+
+### omitHeadShapePoints(distance)
+
+Leaves out the head shape points farther from the scalp than a distance, as [Coregistration](/docs/api/fwd/coregistration).omit_head_shape_points: every head shape point is measured again, so a larger distance brings points back.
+
+**Parameters:**
+
+- **distance** : *double*
+  The distance in m; 0 or less changes nothing.
+
+**Returns:**
+
+- *int* — The head shape points left out.
+
+---
+
+### includeAllHeadShapePoints()
+
+Takes every head shape point into the fit again.
+
+---
+
+### omittedHeadShapePoints()
+
+**Returns:**
+
+- *std::vector&lt; int &gt;* — The head shape points left out, by their number among the head shape points.
+
+---
+
+### setOmittedHeadShapePoints(indices)
+
+Leaves out exactly these head shape points, e.g.
+
+those of a saved session.
+
+**Parameters:**
+
+- **indices** : *const std::vector&lt; int &gt; &*
+  Numbers among the head shape points; others are ignored.
+
+---
+
+### reset()
+
+Resets the transform to the identity and takes every head shape point again, as [Coregistration](/docs/api/fwd/coregistration).reset.
+
+---
+
+### points()
+
+**Returns:**
+
+- *std::vector&lt; [HeadPoint](/docs/api/fwd/head-point) &gt;* — Every digitized point: the head shape points (those left out marked), LPA, nasion, RPA, the EEG and HPI points, each with where it lies in the MRI and its distance from the scalp.
+
+---
+
+### distances()
+
+**Returns:**
+
+- *Eigen::VectorXd* — The distances of the points to the scalp, m, as Coregistration.compute_dig_mri_distances: the head shape points kept, the LPA, nasion and RPA, the EEG and the HPI points (those whose weight is not 0).
+
+---
+
+### fiducialDistances()
+
+**Returns:**
+
+- *Eigen::Vector3d* — The distances of the digitized LPA, nasion and RPA from the MRI fiducials through the transform, m.
+
+---
+
+### scalpDistances(points)
+
+**Parameters:**
+
+- **points** : *const Eigen::MatrixX3d &*
+  Positions in MRI surface RAS as rows, m.
+
+**Returns:**
+
+- *Eigen::VectorXd* — The distance of each to the nearest scalp vertex, m; e.g. how far the MRI fiducials lie off the scalp.
+
+---
+
+### headShapeCount()
+
+**Returns:**
+
+- *int* — The number of head shape points.
+
+---
+
+### omittedCount()
+
+**Returns:**
+
+- *int* — The number of head shape points left out.
+
+---
+
+### eegHpiCount()
+
+**Returns:**
+
+- *std::array&lt; int, 2 &gt;* — The number of EEG and of HPI points.
+
+---
+
+## Static Methods
+
+### create(scalp, digitization, mri_fiducials)
+
+Makes a fit of the digitized points of a measurement to a scalp, starting from the identity.
+
+**Parameters:**
+
+- **scalp** : *const Eigen::MatrixX3d &*
+  The vertices of the scalp in MRI surface RAS, m: the high-resolution head of `find_head_surface()`.
+
+- **digitization** : *const [DigPointSet](/docs/api/core/dig-point-set) &*
+  The digitized points in head coordinates: the cardinal points, head shape, EEG and HPI points; others are skipped.
+
+- **mri_fiducials** : *const Eigen::Matrix3d &*
+  The MRI fiducials LPA, nasion and RPA as rows, MRI surface RAS in m.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; HeadToMriFit &gt;* — The fit, or why there is none: InvalidArgument for an empty scalp, a point in another frame than the head frame or a missing cardinal point.
+
+---
+
+## Example
+
+- Start here: [ex_coreg](../../examples/fwd/ex_coreg.mdx) — Coregistration workflow: fit digitizer points to the head surface with ICP.
+- Full source: [`src/examples/ex_coreg/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_coreg/main.cpp)
+- Build target: `ex_coreg` (runs under CTest)
+- Data: [MNE sample data](https://mne.tools/stable/documentation/datasets.html#sample)
+
+## Used in examples
+
+### [ex_coreg](../../examples/fwd/ex_coreg.mdx)
+
+Coregistration workflow: fit digitizer points to the head surface with ICP.
+
+````cpp title="src/examples/ex_coreg/main.cpp, line 345"
+    if (Expected<HeadToMriFit> fit = HeadToMriFit::create(*scalp, dig, *mriFiducials)) {
+        HeadToMriWeights weights;
+        weights.nasion = 2.0;
+        fit->fitFiducials();
+        fit->fitIcp(20, weights);
+        fit->omitHeadShapePoints(0.005);
+        const int iterations = fit->fitIcp(20, weights);
+        const Eigen::VectorXd distances = fit->distances() * 1000.0;
+        Log::info("mne coreg fit: {} iterations, {} of {} head shape points kept, mean distance to the scalp {:.2f} mm, largest {:.2f} mm", iterations,
+                  fit->headShapeCount() - fit->omittedCount(), fit->headShapeCount(), distances.mean(), distances.maxCoeff());
+    }
+}
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

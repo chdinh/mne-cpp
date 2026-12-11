@@ -7,7 +7,7 @@ sidebar_position: 2
 
 # Class List
 
-All 787 documented public classes in MNE-CPP, sorted alphabetically.
+All 805 documented public classes in MNE-CPP, sorted alphabetically.
 
 | Class | Library | Header |
 |-------|---------|--------|
@@ -167,7 +167,6 @@ All 787 documented public classes in MNE-CPP, sorted alphabetically.
 | [ControlServer](/docs/api/engine/control-server) | Engine Library | `engine/control_channel.h` |
 | [ControlState](/docs/api/viz/control-state) | Visualization Library | `viz/workbench/chrome_painter.h` |
 | [Coregistration](/docs/api/fwd/coregistration) | Forward Library | `fwd/surface/coregistration.h` |
-| [CoregistrationPanel](/docs/api/viz/coregistration-panel) | Visualization Library | `viz/panels/coregistration_panel.h` |
 | [CORFIFFWriter](/docs/api/mri/corfiff-writer) | MRI Library | `mri/cor_fiff_writer.h` |
 | [Correlation](/docs/api/connectivity/correlation) | Connectivity Library | `connectivity/metrics/correlation.h` |
 | [CosineFilter](/docs/api/dsp/cosine-filter) | DSP Library | `dsp/filter/cosine_filter.h` |
@@ -338,9 +337,12 @@ All 787 documented public classes in MNE-CPP, sorted alphabetically.
 | [GradientStop](/docs/api/viz/gradient-stop) | Visualization Library | `viz/figures/style.h` |
 | [GrangerCausality](/docs/api/connectivity/granger-causality) | Connectivity Library | `connectivity/metrics/granger_causality.h` |
 | [GraphExecutor](/docs/api/engine/graph-executor) | Engine Library | `engine/graph_executor.h` |
+| [HeadPoint](/docs/api/fwd/head-point) | Forward Library | `fwd/surface/head_to_mri_fit.h` |
 | [HeadPosition](/docs/api/dsp/head-position) | DSP Library | `dsp/sss/movement_compensation.h` |
 | [HeadPositionFit](/docs/api/engine/head-position-fit) | Engine Library | `engine/nodes/head_position_stream.h` |
 | [HeadPositionStream](/docs/api/engine/head-position-stream) | Engine Library | `engine/nodes/head_position_stream.h` |
+| [HeadToMriFit](/docs/api/fwd/head-to-mri-fit) | Forward Library | `fwd/surface/head_to_mri_fit.h` |
+| [HeadToMriWeights](/docs/api/fwd/head-to-mri-weights) | Forward Library | `fwd/surface/head_to_mri_fit.h` |
 | [HealthIndicator](/docs/api/viz/health-indicator) | Visualization Library | `viz/workbench/workbench_shell.h` |
 | [HitRegion](/docs/api/viz/hit-region) | Visualization Library | `viz/workbench/hit_regions.h` |
 | [HitRegions](/docs/api/viz/hit-regions) | Visualization Library | `viz/workbench/hit_regions.h` |
@@ -352,6 +354,7 @@ All 787 documented public classes in MNE-CPP, sorted alphabetically.
 | [HPISensorSet](/docs/api/inv/hpi-sensor-set) | Inverse Library | `inv/hpi/hpi_sensor_set.h` |
 | [HPISensorSetCreator](/docs/api/inv/hpi-sensor-set-creator) | Inverse Library | `inv/hpi/hpi_sensor_set.h` |
 | [HPISignalModel](/docs/api/inv/hpi-signal-model) | Inverse Library | `inv/hpi/hpi_signal_model.h` |
+| [HumanConsent](/docs/api/ml/human-consent) | Machine Learning Library | `ml/model_store.h` |
 | [ICA](/docs/api/dsp/ica) | DSP Library | `dsp/ica/ica.h` |
 | [ICALabel](/docs/api/ml/ica-label) | Machine Learning Library | `ml/decoding/ica_label.h` |
 | [IEEGContact](/docs/api/channels/ieeg-contact) | Channels Library | `channels/ieeg/ieeg_implantation.h` |
@@ -375,6 +378,10 @@ All 787 documented public classes in MNE-CPP, sorted alphabetically.
 | [InfoId](/docs/api/core/info-id) | Core Library | `core/info_id.h` |
 | [InspectorRow](/docs/api/viz/inspector-row) | Visualization Library | `viz/workbench/workbench_shell.h` |
 | [InspectorSection](/docs/api/viz/inspector-section) | Visualization Library | `viz/workbench/workbench_shell.h` |
+| [InstalledFile](/docs/api/ml/installed-file) | Machine Learning Library | `ml/model_store.h` |
+| [InstalledModel](/docs/api/ml/installed-model) | Machine Learning Library | `ml/model_store.h` |
+| [InstallOptions](/docs/api/ml/install-options) | Machine Learning Library | `ml/model_store.h` |
+| [InstallProgress](/docs/api/ml/install-progress) | Machine Learning Library | `ml/model_store.h` |
 | [InstancedStreams](/docs/api/viz/instanced-streams) | Visualization Library | `viz/brain/rendertypes.h` |
 | [Int24](/docs/api/acq/int24) | Acquisition Library | `acq/sample_format.h` |
 | [InvConvenience](/docs/api/inv/inv-convenience) | Inverse Library | `inv/inv_convenience.h` |
@@ -406,6 +413,7 @@ All 787 documented public classes in MNE-CPP, sorted alphabetically.
 | [LayoutOptions](/docs/api/channels/layout-options) | Channels Library | `channels/layout_maker.h` |
 | [LayoutPort](/docs/api/channels/layout-port) | Channels Library | `channels/layout_port.h` |
 | [LCMV](/docs/api/inv/lcmv) | Inverse Library | `inv/beamformer/lcmv.h` |
+| [LicenceAcceptance](/docs/api/ml/licence-acceptance) | Machine Learning Library | `ml/model_store.h` |
 | [Linalg](/docs/api/math/linalg) | Math Library | `math/linalg.h` |
 | [LineChart](/docs/api/viz/line-chart) | Visualization Library | `viz/figures/line_chart.h` |
 | [LineShape](/docs/api/viz/line-shape) | Visualization Library | `viz/figures/display_list.h` |
@@ -416,6 +424,8 @@ All 787 documented public classes in MNE-CPP, sorted alphabetically.
 | [LSLStreamInfo](/docs/api/acq/lsl-stream-info) | Acquisition Library | `acq/lsl/lsl_stream_info.h` |
 | [LSLStreamInlet](/docs/api/acq/lsl-stream-inlet) | Acquisition Library | `acq/lsl/lsl_stream_inlet.h` |
 | [LSLStreamOutlet](/docs/api/acq/lsl-stream-outlet) | Acquisition Library | `acq/lsl/lsl_stream_outlet.h` |
+| [ManifestModel](/docs/api/ml/manifest-model) | Machine Learning Library | `ml/model_manifest.h` |
+| [ManifestVariant](/docs/api/ml/manifest-variant) | Machine Learning Library | `ml/model_manifest.h` |
 | [MarkerKey](/docs/api/viz/marker-key) | Visualization Library | `viz/workbench/workbench_shell.h` |
 | [MatFile](/docs/api/math/mat-file) | Math Library | `math/mat_file.h` |
 | [MatrixIo](/docs/api/math/matrix-io) | Math Library | `math/matrix_io.h` |
@@ -433,6 +443,9 @@ All 787 documented public classes in MNE-CPP, sorted alphabetically.
 | [MinimumNorm](/docs/api/inv/minimum-norm) | Inverse Library | `inv/minimum_norm/minimum_norm.h` |
 | [MnaFile](/docs/api/mna/mna-file) | MNA Library | `mna/mna_file.h` |
 | [ModalitySelectionPanel](/docs/api/viz/modality-selection-panel) | Visualization Library | `viz/panels/modality_selection_panel.h` |
+| [ModelLicence](/docs/api/ml/model-licence) | Machine Learning Library | `ml/model_manifest.h` |
+| [ModelManifest](/docs/api/ml/model-manifest) | Machine Learning Library | `ml/model_manifest.h` |
+| [ModelStore](/docs/api/ml/model-store) | Machine Learning Library | `ml/model_store.h` |
 | [ModelTrainer](/docs/api/ml/model-trainer) | Machine Learning Library | `ml/model_trainer.h` |
 | [ModelVariant](/docs/api/ml/model-variant) | Machine Learning Library | `ml/model_variant.h` |
 | [MorphMap](/docs/api/fwd/morph-map) | Forward Library | `fwd/surface/morph_map.h` |
@@ -495,6 +508,7 @@ All 787 documented public classes in MNE-CPP, sorted alphabetically.
 | [ParameterCommit](/docs/api/engine/parameter-commit) | Engine Library | `engine/compiled_graph.h` |
 | [ParameterSwap](/docs/api/engine/parameter-swap) | Engine Library | `engine/node_parameter.h` |
 | [ParameterTree](/docs/api/mna/parameter-tree) | MNA Library | `mna/parameter_tree.h` |
+| [ParityReference](/docs/api/ml/parity-reference) | Machine Learning Library | `ml/model_manifest.h` |
 | [ParksMcClellan](/docs/api/dsp/parks-mc-clellan) | DSP Library | `dsp/filter/parks_mcclellan.h` |
 | [PartialDirectedCoherence](/docs/api/connectivity/partial-directed-coherence) | Connectivity Library | `connectivity/metrics/partial_directed_coherence.h` |
 | [PathShape](/docs/api/viz/path-shape) | Visualization Library | `viz/figures/display_list.h` |
@@ -519,6 +533,7 @@ All 787 documented public classes in MNE-CPP, sorted alphabetically.
 | [PointerEvent](/docs/api/viz/pointer-event) | Visualization Library | `viz/views/input_event.h` |
 | [PointF](/docs/api/base/point-f) | Base Library | `base/raster_image.h` |
 | [PolhemusCoregistration](/docs/api/acq/polhemus-coregistration) | Acquisition Library | `acq/devices/polhemus/polhemus_coregistration.h` |
+| [PolhemusDigitizer](/docs/api/acq/polhemus-digitizer) | Acquisition Library | `acq/devices/polhemus/polhemus_digitizer.h` |
 | [PolylineObject](/docs/api/viz/polyline-object) | Visualization Library | `viz/brain/polylineobject.h` |
 | [PopupMenu](/docs/api/viz/popup-menu) | Visualization Library | `viz/workbench/popup_menu.h` |
 | [Position](/docs/api/core/position) | Core Library | `core/position_set.h` |
@@ -720,6 +735,7 @@ All 787 documented public classes in MNE-CPP, sorted alphabetically.
 | [TemporaryDirectory](/docs/api/base/temporary-directory) | Base Library | `base/temporary_directory.h` |
 | [TensorBinding](/docs/api/ml/tensor-binding) | Machine Learning Library | `ml/bound_inference.h` |
 | [TensorPort](/docs/api/ml/tensor-port) | Machine Learning Library | `ml/bound_inference.h` |
+| [TensorSchema](/docs/api/ml/tensor-schema) | Machine Learning Library | `ml/model_manifest.h` |
 | [TextEditingEvent](/docs/api/viz/text-editing-event) | Visualization Library | `viz/views/input_event.h` |
 | [TextMetrics](/docs/api/viz/text-metrics) | Visualization Library | `viz/figures/text_metrics.h` |
 | [TextShape](/docs/api/viz/text-shape) | Visualization Library | `viz/figures/display_list.h` |
@@ -767,8 +783,10 @@ All 787 documented public classes in MNE-CPP, sorted alphabetically.
 | [TTest](/docs/api/stats/t-test) | Statistics Library | `stats/t_test.h` |
 | [UDPDatagram](/docs/api/network/udp-datagram) | Network Library | `network/udp_socket.h` |
 | [UDPSocket](/docs/api/network/udp-socket) | Network Library | `network/udp_socket.h` |
+| [UnattendedScope](/docs/api/ml/unattended-scope) | Machine Learning Library | `ml/model_store.h` |
 | [UnbiasedSquaredPhaseLagIndex](/docs/api/connectivity/unbiased-squared-phase-lag-index) | Connectivity Library | `connectivity/metrics/unbiased_squared_phase_lag_index.h` |
 | [UndoableChange](/docs/api/viz/undoable-change) | Visualization Library | `viz/app/command_history.h` |
+| [UniversalBrainEncoder](/docs/api/ml/universal-brain-encoder) | Machine Learning Library | `ml/universal_brain_encoder.h` |
 | [UniversalBrainPreprocessor](/docs/api/dsp/universal-brain-preprocessor) | DSP Library | `dsp/universal_brain_preprocessor.h` |
 | [UniversalBrainRecording](/docs/api/dsp/universal-brain-recording) | DSP Library | `dsp/universal_brain_preprocessor.h` |
 | [UniversalBrainSettings](/docs/api/dsp/universal-brain-settings) | DSP Library | `dsp/universal_brain_preprocessor.h` |

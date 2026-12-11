@@ -41,6 +41,24 @@ const std::optional<BackendDescription> onnx = InferenceBackendRegistry::instanc
 
 ## Used in examples
 
+### [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx)
+
+Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+
+````cpp title="src/examples/ex_ubm_encoder/main.cpp, line 295"
+std::vector<ModelVariant> variants;
+if (!parser.value("model").empty()) {
+    variants.push_back(ModelVariant{.file = parser.value("model"), .format = "onnx", .backend = "", .device = *device, .precision = ModelPrecision::Float32});
+} else if (!parser.value("store-model").empty()) {
+    auto installed = store.resolve(parser.value("store-model")); // offline; the files' SHA-256 checked again
+    if (!installed) {
+        Log::critical("{}", installed.error().what());
+        return 1;
+    }
+    variants = std::move(*installed);
+}
+````
+
 ### [ex_ml](../../examples/ml/ex_ml.mdx)
 
 ML library: tensors, ONNX inference through the InferenceModel interface, and the Python trainer.

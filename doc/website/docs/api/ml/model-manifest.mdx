@@ -1,0 +1,125 @@
+---
+id: model-manifest
+title: "mne::ModelManifest"
+sidebar_label: ModelManifest
+sidebar_position: 22
+---
+
+# ModelManifest
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Machine Learning Library &nbsp;·&nbsp; **Source:** [`ml/model_manifest.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/ml/model_manifest.h)
+
+`#include <mne/ml/model_manifest.h>`
+
+```cpp
+class mne::ModelManifest
+```
+
+The manifest of a model bundle, schema "mne-cpp.model-manifest/1": a JSON object with "schema", "id", "version", "title", "publisher", "homepage", "licence" ([`ModelLicence`](/docs/api/ml/model-licence) of the files), "code_licence" (of the code that runs and converts them) and "models" ([`ManifestModel`](/docs/api/ml/manifest-model)).
+
+`from_json()` checks the schema, unique model ids and file names, SHA-256 of 64 hex digits, a published file with a size, a URL and a SHA-256, and known devices and precisions.
+
+The manifest of a model bundle.
+
+```cpp title="src/examples/ex_ubm_encoder/main.cpp"
+auto manifest = ModelManifest::read(path_from_utf8(parser.value("manifest")));
+if (!manifest) {
+    Log::critical("{}", manifest.error().what());
+    return 1;
+}
+ModelStore store; // user_settings_dir()/models; it installs a file only after a person accepted its licence
+list_store(*manifest, store);
+{
+    // Code that runs for an agent, a script or the control channel can never accept a licence for a person (D53)
+    const UnattendedScope agent;
+    const std::string& id = manifest->models.front().id;
+    auto refused = store.acceptLicence(*manifest, id, HumanConsent::fromDialog(id, manifest->licence.id));
+    std::println("An agent accepting the licence of {}: {}", id, refused ? "accepted" : refused.error().what());
+}
+```
+
+---
+
+## Public Methods
+
+### to_json()
+
+**Returns:**
+
+- *[JSONObject](/docs/api/base/json-object)* — The manifest as JSON; `from_json()` of it gives the same manifest.
+
+---
+
+### findModel(modelId)
+
+**Parameters:**
+
+- **modelId** : *std::string_view*
+  A model id.
+
+**Returns:**
+
+- *const [ManifestModel](/docs/api/ml/manifest-model) ** — The model, or nullptr.
+
+---
+
+## Static Methods
+
+### from_json(json)
+
+**Parameters:**
+
+- **json** : *const [JSONObject](/docs/api/base/json-object) &*
+  A manifest.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [ModelManifest](/docs/api/ml/model-manifest) &gt;* — The manifest, or `ErrorCode::Format` naming the first problem.
+
+---
+
+### read(path)
+
+**Parameters:**
+
+- **path** : *const std::filesystem::path &*
+  A manifest file (UTF-8 JSON).
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [ModelManifest](/docs/api/ml/model-manifest) &gt;* — The manifest, or `ErrorCode::Io` (unreadable), `ErrorCode::Format` (not a valid manifest).
+
+---
+
+## Example
+
+- Start here: [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx) — Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+- Full source: [`src/examples/ex_ubm_encoder/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_ubm_encoder/main.cpp)
+- Build target: `ex_ubm_encoder` (runs under CTest)
+
+## Used in examples
+
+### [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx)
+
+Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+
+````cpp title="src/examples/ex_ubm_encoder/main.cpp, line 151"
+/** Lists the models of @p manifest with what @p store holds of them. */
+void list_store(const ModelManifest& manifest, const ModelStore& store)
+{
+    std::println("{} {} by {}: files under {}{}",
+                 manifest.title,
+                 manifest.version,
+                 manifest.publisher,
+                 manifest.licence.id,
+                 manifest.licence.non_commercial ? " (non-commercial use only)" : "");
+    std::println("Store {}: {:.1f} MiB in use", utf8_from_path(store.root()), mib(store.diskUsage()));
+    for (const ManifestModel& model : manifest.models) {
+        const std::optional<InstalledModel> installed = store.find(model.id);
+        const ManifestVariant& variant = model.variants.front();
+        std::println("  {:<28} {:>11} parameters  {:<17}  {:<13}  licence {}",
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

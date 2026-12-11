@@ -17,7 +17,7 @@ Minimal include: `#include <mne/viz/brain/brain_scene_view.h>`
 class mne::viz::BrainSceneView
 ```
 
-The interactive 3-D brain scene of MNE Analyze and MNE `Align`, drawn by any host.
+The interactive 3-D brain scene of MNE Analyze, drawn by any host.
 
 It shows the objects of a [`BrainSceneTree`](/docs/api/viz/brain-scene-tree) (cortical surfaces with annotations, BEM, sensors, digitizers, dipoles, source spaces, networks) plus intracranial electrodes, up to three MRI slices, a video overlay or decal and transient markers, in one view or in two to four panes with a camera and render state each (surface type, shaders, overlay mode, visibility of every kind of object). A drag turns the camera of the pane under the pointer, the right button pans, the wheel zooms, a drag on a splitter resizes the panes; hovering names the region, contact or object under the pointer and a click picks it (cortical vertex, electrode contact, MRI voxel, sensor, BEM, dipole). Source estimates and sensor fields play from files or real-time streams.
 
@@ -1429,6 +1429,44 @@ Removes the static markers.
 ### clearCameraFocusOverride()
 
 The cameras frame the scene again.
+
+---
+
+### projectToPixel(position, pixelWidth, pixelHeight)
+
+Where a point of the scene is drawn in a frame of the view: through the camera of the first pane.
+
+**Parameters:**
+
+- **position** : *const Eigen::Vector3f &*
+  [`Position`](/docs/api/core/position) in world coordinates, as `BrainMarker::position` (MRI surface RAS, m).
+
+- **pixelWidth** : *int*
+  Width of the frame, pixels.
+
+- **pixelHeight** : *int*
+  Height of the frame, pixels.
+
+**Returns:**
+
+- *std::optional&lt; [Point](/docs/api/viz/point) &gt;* — The pixel from the top left, or nothing when the point lies behind the camera.
+
+---
+
+### setLegend(entries)
+
+**Parameters:**
+
+- **entries** : *std::vector&lt; [BrainViewOverlay](/docs/api/viz/brain-view-overlay)::LegendEntry &gt;*
+  The legend of what the scene shows, drawn bottom left over the panes; empty for none.
+
+---
+
+### legend()
+
+**Returns:**
+
+- *const std::vector&lt; [BrainViewOverlay](/docs/api/viz/brain-view-overlay)::LegendEntry &gt; &* — The legend.
 
 ---
 

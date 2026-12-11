@@ -7,12 +7,13 @@ sidebar_position: 6
 
 # Namespace Members
 
-Index of 542 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
+Index of 556 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
 
 - **acq_build_date_time** `[fn]` in [mne](/docs/api/core/)
 - **acq_build_hash** `[fn]` in [mne](/docs/api/core/)
 - **acq_build_hash_long** `[fn]` in [mne](/docs/api/core/)
 - **add_device_controls** `[fn]` in [mne](/docs/api/core/) — Adds one entry per control of an opened device, "devices/&lt;device&gt;/&lt;control id&gt;": a parameter is read when invoked without "value" and written with it, a command takes "arguments", a status is read.
+- **add_model_store** `[fn]` in [mne](/docs/api/core/) — Adds the commands of a model store to a registry: "models.list" (observe), "models.install" (network, write file), "models.verify" (observe) and "models.remove" (write file).
 - **add_node_parameters** `[fn]` in [mne](/docs/api/core/) — Adds one entry per live parameter of every node of the graph an executor runs, "&lt;prefix&gt;/&lt;node&gt;/&lt;parameter&gt;": read when invoked without "value", set with it through the graph's mailbox at a block boundary or, for a restart parameter, by a rebuilt graph (`BlockExecutor::set_parameter()`), from the sample "at" ("now" or a sample index).
 - **add_operations** `[fn]` in [mne](/docs/api/core/) — Adds one entry per operation of an [`OperationRegistry`](/docs/api/engine/operation-registry), "operations/&lt;op_type&gt;", run through `engine` (`Engine::dispatch()`): parameters \{"attributes": \{...\}, "inputs": \{"&lt;port&gt;": "&lt;data handle&gt;"\}, "id"\}, result \{"id", "outputs": \{"&lt;port&gt;": "&lt;data handle&gt;"\}\}.
 - **add_reference_channels** `[fn]` in [mne](/docs/api/core/) — Add reference channel(s) back as zero-filled rows.
@@ -81,6 +82,7 @@ Index of 542 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **compute_source_band_power** `[fn]` in [mne](/docs/api/core/) — Compute band power for source estimate.
 - **compute_source_psd** `[fn]` in [mne](/docs/api/core/) — Compute PSD for a source estimate using Welch's method.
 - **compute_whitener** `[fn]` in [mne](/docs/api/core/) — Compute whitening matrix from a noise covariance.
+- **ConsentOrigin** `[enum]` in [mne](/docs/api/core/) — Where a person gave consent to a licence.
 - **ControlClientKind** `[enum]` in [mne](/docs/api/core/) — Who is on the other side of a control connection.
 - **ControlSeverity** `[enum]` in [mne](/docs/api/core/) — Severity of an alert.
 - **ControlValue** `[type]` in [mne](/docs/api/core/) — A control's value: nothing, a flag, an integer, a number or a text (enum values are texts).
@@ -134,6 +136,7 @@ Index of 542 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **EngineErrorCode** `[enum]` in [mne](/docs/api/core/) — What went wrong, so callers can react without parsing a message.
 - **EngineExpected** `[type]` in [mne](/docs/api/core/) — A value or the [`EngineError`](/docs/api/engine/engine-error) why there is none (control path).
 - **ErrorCode** `[enum]` in [mne](/docs/api/core/) — What went wrong, so callers can react without parsing the message.
+- **estimate_mri_fiducials** `[fn]` in [mne](/docs/api/core/) — Estimates the MRI fiducials of a subject through fsaverage, as mne.coreg.get_mni_fiducials: the fiducials of fsaverage (MNI305) mapped by the inverse of the subject's MRI to MNI transform (mri/transforms/talairach.xfm and the scanner RAS of mri/orig.mgz, else mri/T1.mgz).
 - **estimate_snr** `[fn]` in [mne](/docs/api/core/) — Estimate the SNR of evoked data as a function of time.
 - **events_from_annotations** `[fn]` in [mne](/docs/api/core/) — Converts annotations to events, like `mne.events_from_annotations`.
 - **executable_dir** `[fn]` in [mne](/docs/api/core/)
@@ -165,6 +168,7 @@ Index of 542 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **fiff_ulong_t** `[type]` in [mne](/docs/api/core/)
 - **fiff_ushort_t** `[type]` in [mne](/docs/api/core/)
 - **file_role_from_string** `[fn]` in [mne](/docs/api/core/)
+- **file_sha256** `[fn]` in [mne](/docs/api/core/)
 - **filter_chpi** `[fn]` in [mne](/docs/api/core/) — Remove cHPI excitation signals from MEG data by notch filtering.
 - **filter_chpi** `[fn]` in [mne](/docs/api/core/) — Removes the excitation frequencies of the HPI coils in the measurement info.
 - **filter_data** `[fn]` in [mne](/docs/api/core/) — Creates a user designed filter kernel and filters the raw input data.
@@ -173,7 +177,9 @@ Index of 542 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **filter_file** `[fn]` in [mne](/docs/api/core/) — Creates a user designed filter kernel, filters data from an input file and writes the filtered data to a file.
 - **filter_file** `[fn]` in [mne](/docs/api/core/) — Filters data from an input file based on an existing filter kernel and writes the filtered data to a file.
 - **find_bad_channels_lof** `[fn]` in [mne](/docs/api/core/) — Detect bad channels using Local Outlier Factor (LOF).
+- **find_head_surface** `[fn]` in [mne](/docs/api/core/) — Finds the head surface of a subject as MNE-Python's coregistration does: the high-resolution one is bem/&lt;subject&gt;-head-dense.fif, surf/lh.seghead or surf/lh.smseghead, the low-resolution one bem/outer_skin.surf, bem/&lt;subject&gt;-head-sparse.fif or bem/&lt;subject&gt;-head.fif, the first that exists.
 - **find_instances** `[fn]` in [mne](/docs/api/core/) — Reads the instance files of running applications, newest first; removes files whose process no longer runs and skips files that cannot be read.
+- **find_mri_fiducials** `[fn]` in [mne](/docs/api/core/)
 - **find_trigger_flanks_grad** `[fn]` in [mne](/docs/api/core/) — Finds the samples of one channel whose change from the previous sample reaches a threshold, into caller-owned storage; allocates nothing.
 - **find_trigger_flanks_max** `[fn]` in [mne](/docs/api/core/) — Finds the samples of one channel whose value reaches a threshold, into caller-owned storage; allocates nothing.
 - **fir_filter_causal** `[fn]` in [mne](/docs/api/core/) — Filters every row of `data` causally with `coefficients` over the whole recording, starting at rest: y[n] = sum over k of h[k] x[n - k], with x[n] = 0 before the first sample.
@@ -208,6 +214,7 @@ Index of 542 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **hardware_addresses** `[fn]` in [mne](/docs/api/core/) — Lists the hardware addresses of the network interfaces that are up and running and are neither loopback nor point-to-point, in interface order, as the operating system lists them.
 - **HardwareAddress** `[type]` in [mne](/docs/api/core/) — A 48-bit hardware (MAC) address, most significant byte first.
 - **has_channel** `[fn]` in [mne](/docs/api/core/)
+- **HeadPointKind** `[enum]` in [mne](/docs/api/core/) — The kinds of digitized points a [`HeadToMriFit`](/docs/api/fwd/head-to-mri-fit) uses.
 - **host_name** `[fn]` in [mne](/docs/api/core/)
 - **ICAComponentLabel** `[enum]` in [mne](/docs/api/core/) — Categorical label assigned to a single [`ICA`](/docs/api/dsp/ica) component.
 - **IEEGLeadType** `[enum]` in [mne](/docs/api/core/) — Kind of lead a contact sits on.
@@ -276,6 +283,7 @@ Index of 542 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **MNE_SOURCE_SPACE_VOLUME** `[var]` in [mne](/docs/api/core/) — Volumetric (3-D grid) source space.
 - **model_precision_from_name** `[fn]` in [mne](/docs/api/core/)
 - **model_precision_name** `[fn]` in [mne](/docs/api/core/)
+- **model_variants** `[fn]` in [mne](/docs/api/core/) — The variants `InferenceBackendRegistry::load()` takes for files of `model` in `folder:` one per variant and device it runs on.
 - **ModelPrecision** `[enum]` in [mne](/docs/api/core/) — Element type of a model's weights and operators.
 - **ModelStimulationRule** `[enum]` in [mne](/docs/api/core/) — What compile() does with a path from a model node to a stimulation output.
 - **ModelTask** `[enum]` in [mne](/docs/api/core/) — ML task categories.
@@ -336,6 +344,7 @@ Index of 542 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **path_from_utf8** `[fn]` in [mne](/docs/api/core/)
 - **peak_finder** `[fn]` in [mne](/docs/api/core/) — Find peaks in a 1D signal.
 - **peak_finder_mne** `[fn]` in [mne](/docs/api/core/) — Noise-tolerant extrema search of `mne.preprocessing.peak_finder`.
+- **peak_memory_bytes** `[fn]` in [mne](/docs/api/core/) — The most physical memory this process has held at once: the peak resident set size (getrusage on macOS and Linux) or peak working set (Windows), e.g.
 - **peak_prominences** `[fn]` in [mne](/docs/api/core/) — Compute prominence of each peak.
 - **person_output_of** `[fn]` in [mne](/docs/api/core/)
 - **PersonOutput** `[enum]` in [mne](/docs/api/core/) — What a node delivers to a person, for the safety rules of graph validation (T14.6).
@@ -380,12 +389,14 @@ Index of 542 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **read_evoked** `[fn]` in [mne](/docs/api/core/) — Reads one evoked data set of a FIFF file, like `mne.read_evokeds`.
 - **read_evokeds** `[fn]` in [mne](/docs/api/core/) — Reads evoked data sets of a FIFF file in one pass, like `mne.read_evokeds`.
 - **read_file_bytes** `[fn]` in [mne](/docs/api/core/) — Reads a whole file, decompressing it if asked to.
+- **read_head_surface** `[fn]` in [mne](/docs/api/core/) — Reads a head surface: the head surface of a BEM file (.fif), or a FreeSurfer surface in mm (lh.seghead, outer_skin.surf), as a BEM surface of the head (id 4) in MRI surface RAS, m.
 - **read_implantation_bids** `[fn]` in [mne](/docs/api/core/) — Read a BIDS iEEG `*_electrodes.tsv` into an implantation.
 - **read_info** `[fn]` in [mne](/docs/api/core/) — Reads the measurement info of a FIFF file, as mne.io.read_info: the FIFFB_MEAS_INFO block of its first measurement, without the data.
 - **read_matrix** `[fn]` in [mne](/docs/api/core/) — Reads a matrix written by `write_matrix` (or `numpy.savetxt`).
 - **read_matrix** `[fn]` in [mne](/docs/api/core/) — Reads a matrix in the same text layout from a stream, e.g.
 - **read_meg_eeg_channels** `[fn]` in [mne](/docs/api/core/) — Read MEG and EEG channel information from a FIFF file, excluding bad channels.
 - **read_mni_transform** `[fn]` in [mne](/docs/api/core/) — Reads the scanner RAS -&gt; MNI Talairach transform of a FreeSurfer/MNI .xfm file (MNE-C read_mni_coord_transform_file).
+- **read_mri_fiducials** `[fn]` in [mne](/docs/api/core/) — Reads MRI fiducials, as mne.io.read_fiducials.
 - **read_polhemus_fastscan** `[fn]` in [mne](/docs/api/core/) — Reads the points of a Polhemus FastSCAN .txt file, as mne.channels.read_polhemus_fastscan does.
 - **read_raw** `[fn]` in [mne](/docs/api/core/) — Opens raw data in any format of mne_io, like mne.io.read_raw(path, preload=False): the reader is chosen from the extension of the file name (in any letter case):
 - **read_raw_bdf** `[fn]` in [mne](/docs/api/core/) — Opens a BDF (BioSemi 24-bit) file, like mne.io.read_raw_bdf(path, preload=False).
@@ -393,12 +404,14 @@ Index of 542 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **read_raw_edf** `[fn]` in [mne](/docs/api/core/) — Opens an EDF or EDF+ file, like mne.io.read_raw_edf(path, preload=False): reads the header and keeps the file for reading segments through a [`RawReaderSource`](/docs/api/io/raw-reader-source).
 - **read_raw_fif** `[fn]` in [mne](/docs/api/core/) — Opens a raw FIFF file, like mne.io.read_raw_fif(path, preload=False): reads the measurement info and the directory of data buffers, and keeps the file for reading segments.
 - **read_raw_fif** `[fn]` in [mne](/docs/api/core/) — Opens raw FIFF data held in bytes that are not a file, e.g.
+- **read_scalp_vertices** `[fn]` in [mne](/docs/api/core/) — Reads the vertices of a head surface for a [`HeadToMriFit`](/docs/api/fwd/head-to-mri-fit) as MNE-Python's coregistration reads them: a FreeSurfer surface's millimetres in double precision times 1e-3, a BEM file's stored metres.
 - **read_text_file** `[fn]` in [mne](/docs/api/core/) — Reads a whole file as text, byte for byte (no line-ending or encoding conversion).
 - **read_trans** `[fn]` in [mne](/docs/api/core/) — Reads the first coordinate transform of a FIFF file, as `mne.read_trans`.
 - **read_trans** `[fn]` in [mne](/docs/api/core/) — Reads the transform between two coordinate frames from a FIFF file; one stored the other way round is returned inverted.
 - **read_trans** `[fn]` in [mne](/docs/api/core/) — Reads the transform between two coordinate frames from a block of an open FIFF stream; one stored the other way round is returned inverted.
 - **read_trans_ascii** `[fn]` in [mne](/docs/api/core/) — Reads a transform from a text file of four rows, rotation and translation in mm, as MNE-C writes it.
 - **read_trans_chain** `[fn]` in [mne](/docs/api/core/) — Takes every transform of the chain stored in a FIFF file, such as a `-trans.fif` file or a `COR.fif` MRI set (MNE-C mne_collect_transforms), into a transform set.
+- **read_xfm** `[fn]` in [mne](/docs/api/core/) — Reads the linear transform of a FreeSurfer/MNI .xfm file as it is stored, in double precision, as MNE-Python's _read_fs_xfm does.
 - **read_xml_file** `[fn]` in [mne](/docs/api/core/) — Reads and parses an XML file.
 - **RecordingOutputState** `[enum]` in [mne](/docs/api/core/) — What a [`RecordingOutput`](/docs/api/engine/recording-output) does now.
 - **ref** `[fn]` in [mne](/docs/api/core/)
@@ -547,6 +560,7 @@ Index of 542 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **write_mat_file** `[fn]` in [mne](/docs/api/core/) — Writes matrices as double arrays to an uncompressed MATLAB Level 5 MAT-file.
 - **write_matrix** `[fn]` in [mne](/docs/api/core/) — Writes a dense matrix as whitespace-separated text, one row per line.
 - **write_meas_info** `[fn]` in [mne](/docs/api/core/) — Writes the measurement info to a FIFF stream: the FIFFB_MEAS block with its FIFFB_MEAS_INFO, as mne._fiff.meas_info.write_meas_info.
+- **write_mri_fiducials** `[fn]` in [mne](/docs/api/core/) — Writes MRI fiducials, as mne.io.write_fiducials with coord_frame "mri".
 - **write_raw_fif** `[fn]` in [mne](/docs/api/core/) — Save raw data to a FIFF file, optionally with decimation and channel picking.
 - **write_text_file** `[fn]` in [mne](/docs/api/core/) — Replaces a file with the given text, byte for byte, so "\n" stays LF on every platform.
 - **write_trans** `[fn]` in [mne](/docs/api/core/) — Writes a transform to a new FIFF file, as `mne.write_trans`.

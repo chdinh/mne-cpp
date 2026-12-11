@@ -1,0 +1,256 @@
+---
+id: model-store
+title: "mne::ModelStore"
+sidebar_label: ModelStore
+sidebar_position: 28
+---
+
+# ModelStore
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Machine Learning Library &nbsp;·&nbsp; **Source:** [`ml/model_store.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/ml/model_store.h)
+
+`#include <mne/ml/model_store.h>`
+
+```cpp
+class mne::ModelStore
+```
+
+The per-user store of model files.
+
+Not thread-safe; one store object per thread, or the caller serialises.
+
+The per-user store of model files: install with resume and hash check, licence records, offline use.
+
+```cpp title="src/examples/ex_ubm_encoder/main.cpp"
+auto manifest = ModelManifest::read(path_from_utf8(parser.value("manifest")));
+if (!manifest) {
+    Log::critical("{}", manifest.error().what());
+    return 1;
+}
+ModelStore store; // user_settings_dir()/models; it installs a file only after a person accepted its licence
+list_store(*manifest, store);
+{
+    // Code that runs for an agent, a script or the control channel can never accept a licence for a person (D53)
+    const UnattendedScope agent;
+    const std::string& id = manifest->models.front().id;
+    auto refused = store.acceptLicence(*manifest, id, HumanConsent::fromDialog(id, manifest->licence.id));
+    std::println("An agent accepting the licence of {}: {}", id, refused ? "accepted" : refused.error().what());
+}
+```
+
+---
+
+## Public Methods
+
+### ModelStore(root)
+
+**Parameters:**
+
+- **root** : *std::filesystem::path*
+  Folder of the store; created when the first file is installed.
+
+---
+
+### root()
+
+**Returns:**
+
+- *const std::filesystem::path &* — The folder of the store.
+
+---
+
+### setFetcher(fetcher)
+
+**Parameters:**
+
+- **fetcher** : *Fetcher*
+  How http and https URLs are downloaded; the default runs the system's curl (`curlFetcher()`). File URLs and local paths are copied by the store.
+
+---
+
+### list()
+
+**Returns:**
+
+- *std::vector&lt; [InstalledModel](/docs/api/ml/installed-model) &gt;* — The installed models, in ascending order of their ids; offline.
+
+---
+
+### find(modelId)
+
+**Parameters:**
+
+- **modelId** : *std::string_view*
+  A model id.
+
+**Returns:**
+
+- *std::optional&lt; [InstalledModel](/docs/api/ml/installed-model) &gt;* — The installed model, or none.
+
+---
+
+### install(manifest, modelId, file, options)
+
+Installs one file of a model: copies or downloads it into &lt;file&gt;.part (resuming one that exists), checks its size and SHA-256 against `manifest` and moves it into the model's folder.
+
+A file already installed with the same SHA-256 is kept as it is.
+
+**Parameters:**
+
+- **manifest** : *const [ModelManifest](/docs/api/ml/model-manifest) &*
+  The bundle.
+
+- **modelId** : *std::string_view*
+  A model of the bundle.
+
+- **file** : *std::string_view*
+  One of its variants' files; empty: the first variant with a SHA-256.
+
+- **options** : *const [InstallOptions](/docs/api/ml/install-options) &*
+  Source, progress and cancellation.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [InstalledFile](/docs/api/ml/installed-file) &gt;* — The installed file, or `ErrorCode::NotFound` (no such model or file), `ErrorCode::InvalidArgument` (the licence requires acceptance and the person has not accepted it; the file has no SHA-256 in the manifest, i.e. it is not yet published), `ErrorCode::Io` (the source cannot be read or downloaded), `ErrorCode::Format` (size or SHA-256 differ: the partial file is removed), `ErrorCode::Cancelled` (the partial file stays), `ErrorCode::Unsupported` (an http URL without a fetcher or curl).
+
+---
+
+### acceptLicence(manifest, modelId, consent)
+
+Records that a person accepted the licence of `modelId:` one record per file of the model with a SHA-256.
+
+**Parameters:**
+
+- **manifest** : *const [ModelManifest](/docs/api/ml/model-manifest) &*
+  The bundle.
+
+- **modelId** : *std::string_view*
+  A model of the bundle.
+
+- **consent** : *const [HumanConsent](/docs/api/ml/human-consent) &*
+  The person's consent, for this model and the bundle's licence.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Nothing, or `ErrorCode::Unsupported` (called inside an [`UnattendedScope`](/docs/api/ml/unattended-scope): agents, scripts and the control channel cannot accept a licence for a person), `ErrorCode::InvalidArgument` (the consent names another model or licence; no file of the model has a SHA-256 yet), `ErrorCode::NotFound` (no such model), `ErrorCode::Io` (the record cannot be written).
+
+---
+
+### licenceAccepted(manifest, modelId, file)
+
+**Parameters:**
+
+- **manifest** : *const [ModelManifest](/docs/api/ml/model-manifest) &*
+  The bundle.
+
+- **modelId** : *std::string_view*
+  A model of the bundle.
+
+- **file** : *std::string_view*
+  One of its files; empty: every file of the model with a SHA-256.
+
+**Returns:**
+
+- *bool* — Whether the files may be installed: their licence requires no acceptance, or a person accepted it for this model, licence and SHA-256.
+
+---
+
+### acceptances()
+
+**Returns:**
+
+- *std::vector&lt; [LicenceAcceptance](/docs/api/ml/licence-acceptance) &gt;* — The recorded acceptances, oldest first.
+
+---
+
+### resolve(modelId, verifyHashes)
+
+The variants of an installed model for `InferenceBackendRegistry::load()` or `UniversalBrainEncoder::load()`, offline: one per file and device it runs on, after checking that each file still has its size and, if `verifyHashes`, its SHA-256.
+
+**Parameters:**
+
+- **modelId** : *std::string_view*
+  An installed model.
+
+- **verifyHashes** : *bool*
+  Whether to hash every file again (default; a corrupted file is refused).
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; std::vector&lt; [ModelVariant](/docs/api/ml/model-variant) &gt; &gt;* — The variants, or `ErrorCode::NotFound` (not installed), `ErrorCode::Format` (a file is missing, has another size or SHA-256: reinstall it).
+
+---
+
+### remove(modelId)
+
+Removes a model: its files, partial downloads and record; the licence acceptances stay.
+
+**Parameters:**
+
+- **modelId** : *std::string_view*
+  A model id.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; std::uint64_t &gt;* — Bytes freed, or `ErrorCode::NotFound` (nothing of it in the store), `ErrorCode::Io`.
+
+---
+
+### diskUsage()
+
+**Returns:**
+
+- *std::uint64_t* — Bytes of everything in the store.
+
+---
+
+## Static Methods
+
+### defaultRoot()
+
+**Returns:**
+
+- *std::filesystem::path* — `user_settings_dir()` / "models".
+
+---
+
+### curlFetcher()
+
+**Returns:**
+
+- *Fetcher* — A fetcher that runs curl (on PATH; Windows 10 and later, macOS and Linux have it): HTTPS with the system's certificates, redirects followed, resumed with a byte range, failing on HTTP errors.
+
+---
+
+## Example
+
+- Start here: [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx) — Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+- Full source: [`src/examples/ex_ubm_encoder/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_ubm_encoder/main.cpp)
+- Build target: `ex_ubm_encoder` (runs under CTest)
+
+## Used in examples
+
+### [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx)
+
+Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+
+````cpp title="src/examples/ex_ubm_encoder/main.cpp, line 151"
+/** Lists the models of @p manifest with what @p store holds of them. */
+void list_store(const ModelManifest& manifest, const ModelStore& store)
+{
+    std::println("{} {} by {}: files under {}{}",
+                 manifest.title,
+                 manifest.version,
+                 manifest.publisher,
+                 manifest.licence.id,
+                 manifest.licence.non_commercial ? " (non-commercial use only)" : "");
+    std::println("Store {}: {:.1f} MiB in use", utf8_from_path(store.root()), mib(store.diskUsage()));
+    for (const ManifestModel& model : manifest.models) {
+        const std::optional<InstalledModel> installed = store.find(model.id);
+        const ManifestVariant& variant = model.variants.front();
+        std::println("  {:<28} {:>11} parameters  {:<17}  {:<13}  licence {}",
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

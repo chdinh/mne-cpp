@@ -65,7 +65,7 @@ canvas.draw_line({cursor, 12.0}, {cursor, scopeHeight + 4.0});
 
 Polhemus digitiser: stream stylus poses, register fiducials captured with the button, collect points.
 
-````cpp title="src/examples/ex_acq_polhemus/main.cpp, line 132"
+````cpp title="src/examples/ex_acq_polhemus/main.cpp, line 135"
     return viz::Point{left + 0.5 * plotWidth + (p.x() - centre.x()) * scale, top + 0.5 * plotHeight - (p.y() - centre.y()) * scale};
 };
 const double xMin = centre.x() - 0.5 * plotWidth / scale;

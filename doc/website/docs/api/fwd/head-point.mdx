@@ -1,0 +1,30 @@
+---
+id: head-point
+title: "mne::HeadPoint"
+sidebar_label: HeadPoint
+sidebar_position: 289
+---
+
+# HeadPoint
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Forward Library &nbsp;·&nbsp; **Source:** [`fwd/surface/head_to_mri_fit.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/fwd/surface/head_to_mri_fit.h)
+
+`#include <mne/fwd/fwd.h>`
+
+Minimal include: `#include <mne/fwd/surface/head_to_mri_fit.h>`
+
+```cpp
+struct mne::HeadPoint
+```
+
+A digitized point with where the current transform puts it in the MRI and how far it lies from the scalp.
+
+---
+
+## Example
+
+No example of its own: The points of a HeadToMriFit with their distances; test_fwd_head_to_mri_fit compares them with MNE-Python and the Alignment step of mne_analyze shows them on the scalp.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

@@ -178,7 +178,7 @@ Loads `variant` to run on `device` through the matching execution provider: Core
 
 ### bind(inputs, outputs, placement)
 
-Creates a session of its own for per-block inference, on the CPU whatever device `load_variant()` chose (other devices join the measured placements later): CPU execution provider with `placement.threads` operator threads (one runs on the caller's thread alone), memory arena and memory pattern on, and the buffers bound once through an ONNX Runtime IoBinding, so run() passes no arguments and copies nothing.
+Creates a session of its own for per-block inference, on the device `load_variant()` chose (its execution provider as there, nodes it does not take on the CPU; `load()` runs on the CPU): `placement.threads` operator threads of the CPU provider (one runs on the caller's thread alone), memory arena and memory pattern on, and the buffers bound once through an ONNX Runtime IoBinding, so run() passes no arguments and copies nothing.
 
 ONNX Runtime still allocates inside Run (its execution frame), so `BoundInference::allocation_free()` is false.
 
@@ -195,7 +195,7 @@ ONNX Runtime still allocates inside Run (its execution frame), so `BoundInferenc
 
 **Returns:**
 
-- *[Expected](/docs/api/base/expected)&lt; std::unique_ptr&lt; [BoundInference](/docs/api/ml/bound-inference) &gt; &gt;* — The bound model, or Unsupported (no model loaded), Format (a name, shape or element type that does not match, no output bound, or an ONNX Runtime error).
+- *[Expected](/docs/api/base/expected)&lt; std::unique_ptr&lt; [BoundInference](/docs/api/ml/bound-inference) &gt; &gt;* — The bound model, or Unsupported (no model loaded, or the device's provider cannot start), Format (a name, shape or element type that does not match, no output bound, or an ONNX Runtime error).
 
 ---
 

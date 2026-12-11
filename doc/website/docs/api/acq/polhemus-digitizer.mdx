@@ -1,0 +1,156 @@
+---
+id: polhemus-digitizer
+title: "mne::PolhemusDigitizer"
+sidebar_label: PolhemusDigitizer
+sidebar_position: 53
+---
+
+# PolhemusDigitizer
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Acquisition Library &nbsp;·&nbsp; **Source:** [`acq/devices/polhemus/polhemus_digitizer.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/acq/devices/polhemus/polhemus_digitizer.h)
+
+`#include <mne/acq/devices/polhemus/polhemus_digitizer.h>`
+
+```cpp
+class mne::PolhemusDigitizer
+```
+
+Reads a Polhemus Fastrak or its simulator through polhemus://, in standard C++: the owner calls `poll()` regularly (every poll_interval on its event loop) and receives the poses of the stylus (station 1) and the head tracker (station 2) through a `Listener`, e.g.
+
+to feed a [`PolhemusCoregistration`](/docs/api/acq/polhemus-coregistration).
+
+Reads a Polhemus Fastrak through polhemus:// and delivers its poses and button presses to callbacks.
+
+```cpp title="src/examples/ex_acq_polhemus/main.cpp"
+// PolhemusDigitizer wraps the device for an application: poses and stylus presses arrive through callbacks from
+// poll(), which the application calls every PolhemusDigitizer::poll_interval; an empty port simulates a Fastrak.
+PolhemusDigitizer digitizer;
+int poses = 0;
+std::vector<bool> connections;
+digitizer.set_listener({.point_received = [&poses](int, const std::array<float, 3>&, const std::array<float, 4>&) { ++poses; },
+                        .pen_button_pressed = {},
+                        .connected_changed = [&connections](bool is_connected) { connections.push_back(is_connected); },
+                        .error_occurred = [](const std::string& message) { std::fprintf(stderr, "%s\n", message.c_str()); }});
+if (digitizer.open("")) {
+    for (int i = 0; i < 200 && poses < 20; ++i) {
+        std::this_thread::sleep_for(PolhemusDigitizer::poll_interval);
+        digitizer.poll();
+    }
+    digitizer.close();
+}
+```
+
+---
+
+## Public Methods
+
+### PolhemusDigitizer()
+
+---
+
+### ~PolhemusDigitizer()
+
+---
+
+### PolhemusDigitizer()
+
+---
+
+### operator=()
+
+---
+
+### set_listener(listener)
+
+**Parameters:**
+
+- **listener** : *Listener*
+  The callbacks for the events of the digitizer.
+
+---
+
+### open(port)
+
+Opens the digitizer with stylus (1) and tracker (2) and starts its output.
+
+**Parameters:**
+
+- **port** : *const std::string &*
+  Serial port of a Fastrak; empty for the simulator.
+
+**Returns:**
+
+- *bool* — Whether the digitizer is streaming; the error_occurred callback tells why not.
+
+---
+
+### close()
+
+Stops and closes the digitizer.
+
+---
+
+### is_connected()
+
+**Returns:**
+
+- *bool* — Whether the digitizer is open.
+
+---
+
+### description()
+
+**Returns:**
+
+- *std::string* — The digitizer, e.g. "Polhemus Fastrak on /dev/cu.usbserial-1".
+
+---
+
+### poll()
+
+Delivers the poses and button presses received since the last call; closes the digitizer on an error.
+
+---
+
+## Static Methods
+
+### available_ports()
+
+**Returns:**
+
+- *std::vector&lt; std::string &gt;* — The serial ports of this machine, USB-serial adapters first.
+
+---
+
+## Example
+
+- Start here: [ex_acq_polhemus](../../examples/acq/ex_acq_polhemus.mdx) — Polhemus digitiser: stream stylus poses, register fiducials captured with the button, collect points.
+- Full source: [`src/examples/ex_acq_polhemus/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_acq_polhemus/main.cpp)
+- Build target: `ex_acq_polhemus` (runs under CTest)
+
+## Used in examples
+
+### [ex_acq_polhemus](../../examples/acq/ex_acq_polhemus.mdx)
+
+Polhemus digitiser: stream stylus poses, register fiducials captured with the button, collect points.
+
+````cpp title="src/examples/ex_acq_polhemus/main.cpp, line 341"
+// PolhemusDigitizer wraps the device for an application: poses and stylus presses arrive through callbacks from
+// poll(), which the application calls every PolhemusDigitizer::poll_interval; an empty port simulates a Fastrak.
+PolhemusDigitizer digitizer;
+int poses = 0;
+std::vector<bool> connections;
+digitizer.set_listener({.point_received = [&poses](int, const std::array<float, 3>&, const std::array<float, 4>&) { ++poses; },
+                        .pen_button_pressed = {},
+                        .connected_changed = [&connections](bool is_connected) { connections.push_back(is_connected); },
+                        .error_occurred = [](const std::string& message) { std::fprintf(stderr, "%s\n", message.c_str()); }});
+if (digitizer.open("")) {
+    for (int i = 0; i < 200 && poses < 20; ++i) {
+        std::this_thread::sleep_for(PolhemusDigitizer::poll_interval);
+        digitizer.poll();
+    }
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

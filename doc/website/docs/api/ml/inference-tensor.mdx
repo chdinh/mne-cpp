@@ -333,6 +333,26 @@ void write_window_figure(const UniversalBrainRecording& eeg, const UniversalBrai
         time[static_cast<std::size_t>(t)] = static_cast<double>(t) / eeg.sfreq;
 ````
 
+### [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx)
+
+Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+
+````cpp title="src/examples/ex_ubm_encoder/main.cpp, line 87"
+/** @return The mean token of each window of @p tokens (windows, tokens, width), as columns. */
+Eigen::MatrixXd mean_tokens(const InferenceTensor& tokens)
+{
+    const Index windows = tokens.shape(0);
+    const Index count = tokens.shape(1);
+    const Index width = tokens.shape(2);
+    Eigen::MatrixXd means(width, windows);
+    for (Index w = 0; w < windows; ++w) {
+        const Eigen::Map<const Eigen::MatrixXf> window(tokens.data() + w * count * width, width, count);
+        means.col(w) = window.cast<double>().rowwise().mean();
+    }
+    return means;
+}
+````
+
 ## Authors of this file
 
 - Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

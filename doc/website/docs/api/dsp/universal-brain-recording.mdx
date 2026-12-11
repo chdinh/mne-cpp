@@ -100,6 +100,27 @@ void write_window_figure(const UniversalBrainRecording& eeg, const UniversalBrai
         time[static_cast<std::size_t>(t)] = static_cast<double>(t) / eeg.sfreq;
 ````
 
+### [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx)
+
+Encode EEG or MEG with the Universal Brain Model in ONNX Runtime, and measure its latency.
+
+````cpp title="src/examples/ex_ubm_encoder/main.cpp, line 314"
+// The inputs: two windows of the sample data, and what each 0.5-s token of the first one reads
+std::optional<UniversalBrainRecording> recording;
+std::optional<InferenceTensor> x;
+std::vector<double> starts;
+if (runs == 0) {
+    auto raw = read_raw(path_from_utf8(parser.value("raw")));
+    if (!raw) {
+        Log::critical("{}", raw.error().what());
+        return 1;
+    }
+    Eigen::MatrixXd data;
+    Eigen::MatrixXd times;
+    if (!raw->read_raw_segment(data, times)) {
+        Log::critical("Cannot read the data of {}", parser.value("raw"));
+````
+
 ## Authors of this file
 
 - Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;
