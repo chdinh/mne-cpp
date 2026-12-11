@@ -5,13 +5,16 @@
 name: Release SDK
 
 # Cross-platform SDK packaging workflow.
-# Produces platform-specific SDK archives containing:
-#   - Headers (public API)
-#   - Libraries (shared + static)
-#   - CMake config files
-#   - Example .mna files
-# and builds and runs scripts/ci/sdk_consumer against each archive, unpacked
-# elsewhere, with only the unpacked SDK on the prefix path (G9).
+# Produces platform-specific SDK archives, one per SDK profile (T5.3, scripts/packaging/sdk_profiles.json:
+# core, acquisition, neuro, signal, full), each containing:
+#   - Headers (public API) of the profile's libraries
+#   - Their libraries (shared, with import libraries on Windows)
+#   - CMake config files (find_package(MNE-CPP) with the profile's components)
+#   - Example .mna files (full)
+# installed with scripts/packaging/install_sdk_profile.cmake and checked with
+# scripts/quality/check_sdk_profiles.py, and builds and runs scripts/ci/sdk_consumer
+# with each profile's components against its archive, unpacked elsewhere, with
+# only the unpacked SDK on the prefix path (G9).
 
 on:
   workflow_call:
@@ -83,27 +86,34 @@ jobs:
     - name: Build
       run: cmake --build build --parallel "$(nproc)"
 
-    - name: Install SDK
+    - name: Install SDK profiles
+      shell: bash
       run: |
-        for component in runtime sdk; do
-          cmake --install build --component "$component"
+        python scripts/quality/check_sdk_profiles.py
+        for profile in $(python scripts/quality/check_sdk_profiles.py --names); do
+          cmake -DBUILD_DIR=build -DPREFIX="$RUNNER_TEMP/profiles/$profile/sdk" -DPROFILE="$profile" \
+            -P scripts/packaging/install_sdk_profile.cmake
+          python scripts/quality/check_sdk_profiles.py --installed "$RUNNER_TEMP/profiles/$profile/sdk" --profile "$profile"
         done
 
     - name: Copy examples
       run: |
-        mkdir -p "$RUNNER_TEMP/sdk/share/mne-cpp/examples"
-        cp -r resources/examples/*.mna "$RUNNER_TEMP/sdk/share/mne-cpp/examples/" 2>/dev/null || true
+        mkdir -p "$RUNNER_TEMP/profiles/full/sdk/share/mne-cpp/examples"
+        cp -r resources/examples/*.mna "$RUNNER_TEMP/profiles/full/sdk/share/mne-cpp/examples/" 2>/dev/null || true
 
     - name: Package
       run: |
-        cd "$RUNNER_TEMP"
-        tar czf "mne-cpp-sdk-${MNE_CPP_VERSION}-linux-x64.tar.gz" sdk/
+        mkdir -p "$RUNNER_TEMP/archives"
+        for profile in $(python scripts/quality/check_sdk_profiles.py --names); do
+          tar czf "$RUNNER_TEMP/archives/mne-cpp-sdk-$profile-${MNE_CPP_VERSION}-linux-x64.tar.gz" \
+            -C "$RUNNER_TEMP/profiles/$profile" sdk/
+        done
 
     - name: Upload artifact
       uses: actions/upload-artifact@v7
       with:
         name: mne-cpp-sdk-linux-x64
-        path: ${{ runner.temp }}/mne-cpp-sdk-${{ env.MNE_CPP_VERSION }}-linux-x64.tar.gz
+        path: ${{ runner.temp }}/archives/
 
   macOSSDK:
     runs-on: macos-26
@@ -149,27 +159,34 @@ jobs:
     - name: Build
       run: cmake --build build --parallel "$(sysctl -n hw.ncpu)"
 
-    - name: Install SDK
+    - name: Install SDK profiles
+      shell: bash
       run: |
-        for component in runtime sdk; do
-          cmake --install build --component "$component"
+        python scripts/quality/check_sdk_profiles.py
+        for profile in $(python scripts/quality/check_sdk_profiles.py --names); do
+          cmake -DBUILD_DIR=build -DPREFIX="$RUNNER_TEMP/profiles/$profile/sdk" -DPROFILE="$profile" \
+            -P scripts/packaging/install_sdk_profile.cmake
+          python scripts/quality/check_sdk_profiles.py --installed "$RUNNER_TEMP/profiles/$profile/sdk" --profile "$profile"
         done
 
     - name: Copy examples
       run: |
-        mkdir -p "$RUNNER_TEMP/sdk/share/mne-cpp/examples"
-        cp -r resources/examples/*.mna "$RUNNER_TEMP/sdk/share/mne-cpp/examples/" 2>/dev/null || true
+        mkdir -p "$RUNNER_TEMP/profiles/full/sdk/share/mne-cpp/examples"
+        cp -r resources/examples/*.mna "$RUNNER_TEMP/profiles/full/sdk/share/mne-cpp/examples/" 2>/dev/null || true
 
     - name: Package
       run: |
-        cd "$RUNNER_TEMP"
-        tar czf "mne-cpp-sdk-${MNE_CPP_VERSION}-macos-arm64.tar.gz" sdk/
+        mkdir -p "$RUNNER_TEMP/archives"
+        for profile in $(python scripts/quality/check_sdk_profiles.py --names); do
+          tar czf "$RUNNER_TEMP/archives/mne-cpp-sdk-$profile-${MNE_CPP_VERSION}-macos-arm64.tar.gz" \
+            -C "$RUNNER_TEMP/profiles/$profile" sdk/
+        done
 
     - name: Upload artifact
       uses: actions/upload-artifact@v7
       with:
         name: mne-cpp-sdk-macos-arm64
-        path: ${{ runner.temp }}/mne-cpp-sdk-${{ env.MNE_CPP_VERSION }}-macos-arm64.tar.gz
+        path: ${{ runner.temp }}/archives/
 
   WindowsSDK:
     runs-on: windows-2025-vs2026
@@ -212,26 +229,31 @@ jobs:
     - name: Build
       run: cmake --build build --config Release --parallel $env:NUMBER_OF_PROCESSORS
 
-    - name: Install SDK
+    - name: Install SDK profiles
       shell: bash
       run: |
-        for component in runtime sdk; do
-          cmake --install build --component "$component" --config Release
+        python scripts/quality/check_sdk_profiles.py
+        for profile in $(python scripts/quality/check_sdk_profiles.py --names); do
+          cmake -DBUILD_DIR=build -DPREFIX="$RUNNER_TEMP/profiles/$profile/sdk" -DPROFILE="$profile" -DCONFIG=Release \
+            -P scripts/packaging/install_sdk_profile.cmake
+          python scripts/quality/check_sdk_profiles.py --installed "$RUNNER_TEMP/profiles/$profile/sdk" --profile "$profile"
         done
 
     - name: Package
       shell: bash
       run: |
-        cd "$RUNNER_TEMP"
-        7z a "mne-cpp-sdk-${MNE_CPP_VERSION}-windows-x64.zip" sdk/
+        mkdir -p "$RUNNER_TEMP/archives"
+        for profile in $(python scripts/quality/check_sdk_profiles.py --names); do
+          (cd "$RUNNER_TEMP/profiles/$profile" && 7z a "$RUNNER_TEMP/archives/mne-cpp-sdk-$profile-${MNE_CPP_VERSION}-windows-x64.zip" sdk/)
+        done
 
     - name: Upload artifact
       uses: actions/upload-artifact@v7
       with:
         name: mne-cpp-sdk-windows-x64
-        path: ${{ runner.temp }}/mne-cpp-sdk-${{ env.MNE_CPP_VERSION }}-windows-x64.zip
+        path: ${{ runner.temp }}/archives/
 
-  # ── The archives as a user gets them: unpack and build a consumer ─────────
+  # ── The archives as a user gets them: unpack each profile and build a consumer with its components ──
   ConsumeSDK:
     needs: [LinuxSDK, macOSSDK, WindowsSDK]
     strategy:
@@ -255,32 +277,46 @@ jobs:
         echo "CC=gcc-14" >> "$GITHUB_ENV"
         echo "CXX=g++-14" >> "$GITHUB_ENV"
 
-    - name: Download SDK archive
+    - name: Install Python 3.10
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.10'
+
+    - name: Download SDK archives
       uses: actions/download-artifact@v8
       with:
         name: ${{ matrix.artifact }}
         path: ${{ runner.temp }}/archive
 
-    - name: Unpack SDK
+    - name: Unpack SDK archives
       shell: bash
       run: |
-        mkdir -p "$RUNNER_TEMP/unpacked"
-        cd "$RUNNER_TEMP/unpacked"
-        for archive in "$RUNNER_TEMP"/archive/*; do
-          case "$archive" in
-            *.zip) 7z x -y "$archive" > /dev/null ;;
-            *) tar xzf "$archive" ;;
-          esac
+        for profile in $(python scripts/quality/check_sdk_profiles.py --names); do
+          mkdir -p "$RUNNER_TEMP/unpacked/$profile"
+          cd "$RUNNER_TEMP/unpacked/$profile"
+          for archive in "$RUNNER_TEMP"/archive/mne-cpp-sdk-"$profile"-*; do
+            case "$archive" in
+              *.zip) 7z x -y "$archive" > /dev/null ;;
+              *) tar xzf "$archive" ;;
+            esac
+          done
+          test -d sdk/lib/cmake
+          cd "$GITHUB_WORKSPACE"
+          python scripts/quality/check_sdk_profiles.py --installed "$RUNNER_TEMP/unpacked/$profile/sdk" --profile "$profile"
         done
-        test -d sdk/lib/cmake
 
     - name: Build and run the SDK consumer (Linux|MacOS)
       if: runner.os != 'Windows'
       run: |
-        env -u CMAKE_PREFIX_PATH cmake -S scripts/ci/sdk_consumer -B "$RUNNER_TEMP/sdk-consumer" \
-          -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/unpacked/sdk"
-        cmake --build "$RUNNER_TEMP/sdk-consumer"
-        ctest --test-dir "$RUNNER_TEMP/sdk-consumer" --output-on-failure --no-tests=error
+        for profile in $(python scripts/quality/check_sdk_profiles.py --names); do
+          components="$(python scripts/quality/check_sdk_profiles.py --consumer "$profile")"
+          consumer="$RUNNER_TEMP/sdk-consumer/$profile"
+          env -u CMAKE_PREFIX_PATH cmake -S scripts/ci/sdk_consumer -B "$consumer" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/unpacked/$profile/sdk" \
+            "-DMNE_CONSUMER_COMPONENTS=$components"
+          cmake --build "$consumer"
+          ctest --test-dir "$consumer" --output-on-failure --no-tests=error
+        done
 
     - name: Build and run the SDK consumer (Windows)
       if: runner.os == 'Windows'
@@ -290,12 +326,15 @@ jobs:
         $vcvarsPath = Join-Path $vsInstallPath 'VC\Auxiliary\Build\vcvars64.bat'
         cmd.exe /c "call `"$vcvarsPath`" && set > %temp%\vcvars.txt"
         Get-Content "$env:temp\vcvars.txt" | Foreach-Object { if ($_ -match "^(.*?)=(.*)$") { Set-Content "env:\$($matches[1])" $matches[2] } }
-        $sdk = Join-Path $env:RUNNER_TEMP 'unpacked\sdk'
-        $consumer = Join-Path $env:RUNNER_TEMP 'sdk-consumer'
         $env:CMAKE_PREFIX_PATH = $null
-        cmake -S scripts/ci/sdk_consumer -B $consumer "-DCMAKE_PREFIX_PATH=$sdk"
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        cmake --build $consumer --config Release
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        ctest --test-dir $consumer -C Release --output-on-failure --no-tests=error
-        exit $LASTEXITCODE
+        foreach ($profile in (python scripts/quality/check_sdk_profiles.py --names).Split(' ')) {
+          $components = python scripts/quality/check_sdk_profiles.py --consumer $profile
+          $sdk = Join-Path $env:RUNNER_TEMP "unpacked\$profile\sdk"
+          $consumer = Join-Path $env:RUNNER_TEMP "sdk-consumer\$profile"
+          cmake -S scripts/ci/sdk_consumer -B $consumer "-DCMAKE_PREFIX_PATH=$sdk" "-DMNE_CONSUMER_COMPONENTS=$components"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build $consumer --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir $consumer -C Release --output-on-failure --no-tests=error
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
