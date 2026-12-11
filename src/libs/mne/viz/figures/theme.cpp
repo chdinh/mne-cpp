@@ -39,7 +39,6 @@ Theme Theme::light(ThemeAccent accent)
     if (accent == ThemeAccent::Magenta) {
         // Pantone Rubine Red C (5.7:1 on white) is the accent, 219 C its hover, 220 C pressed, 218 C the brand
         // waves and the focus halo; 347 C green replaces lime. The greys lean a little towards the magenta.
-        theme.name = "Analyze Light";
         theme.background = Color{240, 237, 242};
         theme.surface_sunken = Color{247, 244, 248};
         theme.border = Color{224, 218, 227};
@@ -68,7 +67,6 @@ Theme Theme::light(ThemeAccent accent)
     } else if (accent == ThemeAccent::Green) {
         // The icon's green (88, 186, 71) is the brand waves and the halo; darkened to 5.7:1 on white it is the accent.
         // The greys lean a little towards the green.
-        theme.name = "Browse Light";
         theme.background = Color{236, 241, 237};
         theme.surface_sunken = Color{245, 248, 245};
         theme.border = Color{217, 225, 219};
@@ -94,7 +92,6 @@ Theme Theme::light(ThemeAccent accent)
     } else if (accent == ThemeAccent::Violet) {
         // The icon's violet (8.3:1 on white) is the accent, its lavender the brand waves and the halo. The greys
         // lean a little towards the violet.
-        theme.name = "Anonymize Light";
         theme.background = Color{238, 237, 244};
         theme.surface_sunken = Color{246, 245, 250};
         theme.border = Color{222, 220, 231};
@@ -126,7 +123,7 @@ Theme Theme::light(ThemeAccent accent)
 Theme Theme::dark(ThemeAccent accent)
 {
     Theme theme;
-    theme.name = "Recording Dark";
+    theme.name = "Dark";
     theme.is_dark = true;
     theme.background = Color{11, 15, 20};
     theme.surface = Color{20, 26, 33};
@@ -167,8 +164,7 @@ Theme Theme::dark(ThemeAccent accent)
     theme.shadow_overlay = ThemeShadow{{0, 0, 0, 120}, 6.0, 18.0};
     theme.shadow_modal = ThemeShadow{{0, 0, 0, 150}, 12.0, 32.0};
     if (accent == ThemeAccent::Magenta) {
-        // The accent of Analyze Light on plum surfaces; 218 C is readable on them (5.8:1), 222 C tints the selection
-        theme.name = "Analyze Dark";
+        // The accent of the light theme of MNE Analyze on plum surfaces; 218 C is readable on them (5.8:1), 222 C tints the selection
         theme.background = Color{14, 11, 16};
         theme.surface = Color{25, 20, 28};
         theme.surface_sunken = Color{19, 15, 22};
@@ -197,8 +193,7 @@ Theme Theme::dark(ThemeAccent accent)
         theme.selection = Color{74, 26, 54};
         theme.focus_ring = Color{232, 111, 184};
     } else if (accent == ThemeAccent::Green) {
-        // The accent of Browse Light on green-tinted surfaces; a light green is readable on them (9:1)
-        theme.name = "Browse Dark";
+        // The accent of the light theme of MNE Browse on green-tinted surfaces; a light green is readable on them (9:1)
         theme.background = Color{11, 16, 13};
         theme.surface = Color{20, 28, 23};
         theme.surface_sunken = Color{16, 22, 18};
@@ -224,8 +219,7 @@ Theme Theme::dark(ThemeAccent accent)
         theme.selection = Color{26, 60, 34};
         theme.focus_ring = Color{110, 200, 95};
     } else if (accent == ThemeAccent::Violet) {
-        // The accent of Anonymize Light, a little lighter, on violet-tinted surfaces; the lavender is readable on them (7:1)
-        theme.name = "Anonymize Dark";
+        // The accent of the light theme of MNE Anonymize, a little lighter, on violet-tinted surfaces; the lavender is readable on them (7:1)
         theme.background = Color{13, 12, 18};
         theme.surface = Color{23, 21, 31};
         theme.surface_sunken = Color{18, 16, 24};

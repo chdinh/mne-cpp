@@ -22017,7 +22017,7 @@
         "library": "engine"
       },
       "ex_viz_workbench": {
-        "title": "Draw the MNE Scan workbench in Clinic Light and Recording Dark, headless or in SDL windows",
+        "title": "Draw the MNE Scan workbench in its Light and Dark themes, headless or in SDL windows",
         "tasks": [
           "visualization",
           "real-time"

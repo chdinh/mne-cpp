@@ -1498,7 +1498,7 @@ std::vector<PaletteEntry> scan_commands()
             entry("filter.toggle", "Toggle display filter", "Display", "F", "1\xE2\x80\x93"
                                                                             "40 Hz",
                   Icon::Filter),
-            entry("theme.dark", "Switch to Recording Dark", "Display", "", "Low glare for dim rooms", Icon::Moon),
+            entry("theme.dark", "Switch to Dark", "Display", "", "Low glare for dim rooms", Icon::Moon),
             entry("layout.reset", "Reset layout", "Display", "", "MEG/EEG layout", Icon::Grid),
             entry("device.impedance", "Measure impedances", "Devices", "", "Not available while recording", Icon::Plug, false),
             entry("agent.grant", "Allow agent to act in this session\xE2\x80\xA6", "Automation", "", "Observe-only by default", Icon::Sparkle)};

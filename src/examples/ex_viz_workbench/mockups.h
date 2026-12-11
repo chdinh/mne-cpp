@@ -98,7 +98,7 @@ std::unique_ptr<ScanScreen> make_screen(Screen screen, const mne::viz::Theme& th
  *
  * @param[in] host      The host.
  * @param[in] which     Screen to show.
- * @param[in] dark      Recording Dark instead of Clinic Light.
+ * @param[in] dark      Dark instead of Light.
  * @param[in] frames    Frames after which the window closes; 0 or less keeps it open until it is closed.
  * @param[in] data      MNE-sample-data directory.
  * @param[in] detach    A tile to detach at the start; empty for none.

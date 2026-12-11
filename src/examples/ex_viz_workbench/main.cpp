@@ -8,7 +8,7 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in
- *           Clinic Light and Recording Dark.
+ *           the Light and Dark themes.
  *
  * Without arguments the Record screen is drawn headless, its frame times are measured and the picture is published
  * through FigureWriter (MNE_CPP_FIGURE_DIR). --mockups DIR renders every screen in both themes at 1600 x 1000 with a
@@ -381,7 +381,7 @@ int run_headless(const std::filesystem::path& data)
         std::fprintf(stderr, "The layout did not survive its JSON\n");
         return 1;
     }
-    FigureWriter::save(first, "workbench_record", "The Record screen of the new MNE Scan in Clinic Light, drawn by mne_viz's workbench.");
+    FigureWriter::save(first, "workbench_record", "The Record screen of the new MNE Scan in Light, drawn by mne_viz's workbench.");
     shell.attach(nullptr);
     return first.width == 3200 && first.height == 2000 ? 0 : 1;
 }

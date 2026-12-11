@@ -87,7 +87,7 @@ struct VIZSHARED_EXPORT RegistryCommand
 struct WindowCommand
 {
     PaletteEntry entry;     /**< Id, label, group, shortcut, description and icon. */
-    std::string menu_path;  /**< E.g. "View/Theme/Recording Dark"; empty for no menu entry. */
+    std::string menu_path;  /**< E.g. "View/Theme/Dark"; empty for no menu entry. */
     bool checkable = false; /**< Whether its menu entry shows a check mark. */
     bool checked = false;   /**< Its check mark. */
 };

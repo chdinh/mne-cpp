@@ -66,9 +66,9 @@ enum class ThemeAccent
  * @brief The look of toolkit-free views: the "Clinical Calm" design tokens of MNE Scan and MNE Analyze.
  *
  * One interactive accent (MNE blue), brand ice for selection and focus, lime for ready and good signal quality,
- * cool neutral greys and alarm colours after IEC 60601-1-8 (red high, amber medium, teal low). Clinic Light
- * (light(), the default) and Recording Dark (dark(), for dim MEG and MR rooms) share hues and metrics. All lengths
- * are in logical units on a 4 px grid. Backends draw the same Theme, so a panel looks alike in every window.
+ * cool neutral greys and alarm colours after IEC 60601-1-8 (red high, amber medium, teal low). Light (light(), the
+ * default) and Dark (dark(), for dim MEG and MR rooms) share hues and metrics; every application calls its themes Light
+ * and Dark and keeps the accent of its icon (ThemeAccent). All lengths are in logical units on a 4 px grid. Backends draw the same Theme, so a panel looks alike in every window.
  *
  * @since 3.0.0
  */
@@ -98,8 +98,8 @@ struct VIZSHARED_EXPORT Theme
         Modal    /**< Dialogs over a dimmed window. */
     };
 
-    std::string name = "Clinic Light"; /**< Name shown in menus. */
-    bool is_dark = false;              /**< Whether the surfaces are dark. */
+    std::string name = "Light"; /**< Name shown in menus and the status bar: "Light" or "Dark". */
+    bool is_dark = false;       /**< Whether the surfaces are dark. */
 
     // Surfaces
     Color background{236, 240, 244};     /**< Behind everything: the canvas between tiles. */
@@ -195,10 +195,9 @@ struct VIZSHARED_EXPORT Theme
     /**
      * @param[in] accent  The interactive colour; MNE blue by default.
      *
-     * @return Clinic Light, the default theme: white surfaces on a cool grey canvas; with ThemeAccent::Magenta
-     *         "Analyze Light", the same surfaces faintly warmed towards the magenta of MNE Analyze; with
-     *         ThemeAccent::Green "Browse Light", faintly tinted towards the green of MNE Browse; with
-     *         ThemeAccent::Violet "Anonymize Light", faintly tinted towards the violet of MNE Anonymize.
+     * @return Light, the default theme: white surfaces on a cool grey canvas; with ThemeAccent::Magenta the same
+     *         surfaces faintly warmed towards the magenta of MNE Analyze, with ThemeAccent::Green faintly tinted
+     *         towards the green of MNE Browse, with ThemeAccent::Violet towards the violet of MNE Anonymize.
      *
      * @since 3.0.0
      */
@@ -206,10 +205,9 @@ struct VIZSHARED_EXPORT Theme
 
     //=========================================================================================================
     /**
-     * @return Recording Dark: the hues of Clinic Light on low-glare dark surfaces for dim MEG and MR rooms; no
-     *         pure white text; with ThemeAccent::Magenta "Analyze Dark" on plum-tinted surfaces, with
-     *         ThemeAccent::Green "Browse Dark" on green-tinted ones, with ThemeAccent::Violet "Anonymize Dark" on
-     *         violet-tinted ones.
+     * @return Dark: the hues of Light on low-glare dark surfaces for dim MEG and MR rooms; no pure white text; with
+     *         ThemeAccent::Magenta on plum-tinted surfaces, with ThemeAccent::Green on green-tinted ones, with
+     *         ThemeAccent::Violet on violet-tinted ones.
      *
      * @param[in] accent  The interactive colour; MNE blue by default.
      *
