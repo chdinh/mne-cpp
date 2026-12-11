@@ -8,11 +8,11 @@
 ## Summary
 
 - **Total public MNE-Python APIs inventoried:** 443
-- Implemented: **195**, of which **114** cross-validated against embedded MNE-Python values (`equivalent`/`exceeds`)
-- Partial: **95**
+- Implemented: **196**, of which **115** cross-validated against embedded MNE-Python values (`equivalent`/`exceeds`)
+- Partial: **94**
 - Missing: **145**
 - Not-applicable: **8**
-- **Parity** (implemented + ½·partial, excluding not-applicable): **55.7%** of 435 in-scope APIs
+- **Parity** (implemented + ½·partial, excluding not-applicable): **55.9%** of 435 in-scope APIs
 
 Every parity figure exposes its denominator (in-scope = implemented + partial + missing; not-applicable excluded) and the pinned reference version.
 
@@ -21,7 +21,7 @@ Every parity figure exposes its denominator (in-scope = implemented + partial + 
 | Domain | Implemented | of which equivalent | Partial | Missing | N/A | Total |
 |---|---:|---:|---:|---:|---:|---:|
 | I/O & Readers | 18 | 7 | 2 | 39 | 0 | 59 |
-| Core Data Containers | 39 | 24 | 15 | 4 | 3 | 61 |
+| Core Data Containers | 40 | 25 | 14 | 4 | 3 | 61 |
 | Preprocessing & Artifacts | 16 | 8 | 9 | 17 | 1 | 43 |
 | Channels & Montages | 15 | 8 | 10 | 16 | 1 | 42 |
 | Epochs & Evoked | 13 | 10 | 2 | 1 | 0 | 16 |
@@ -95,7 +95,6 @@ Every parity figure exposes its denominator (in-scope = implemented + partial + 
 | `mne.grow_labels` | partial | LabelUtils::growCircularLabel | one seed set per call; no overlap=False or colors |
 | `mne.head_to_mni` | partial | mne (partial) | MNI transform limited |
 | `mne.head_to_mri` | partial | Transform::apply_inverse_trans (head -> MRI) x 1000 | kind='mri' only; kind='ras' and unscale are not ported. |
-| `mne.label_sign_flip` | partial | LabelTimeCourse::computeSignFlip | signs from data SVD, not source normals |
 | `mne.labels_to_stc` | partial | LabelUtils::labelsToStc | binary mask only; no per-label values |
 | `mne.pick_types` | partial | InfoBase::pick_types | only meg/eeg/stim flags; no eog/ecg/seeg… |
 | `mne.read_freesurfer_lut` | partial | AtlasLookup::initLookupTable | hard-coded subset; no LUT file parser |
@@ -237,7 +236,7 @@ Every parity figure exposes its denominator (in-scope = implemented + partial + 
 
 | Python API | Status | MNE-CPP | Notes |
 |---|---|---|---|
-| `mne.compute_source_morph` | partial | mne::SourceMorph::compute, MorphMap::compute | nearest-neighbour surface only; no smoothing/volume |
+| `mne.compute_source_morph` | partial | mne::SourceMorph::computeSurface, MorphMap::compute | surface source spaces (spacing, smooth, morph maps); no volume or xhemi morph |
 | `mne.decimate_surface` | partial | BEMSurface::makeScalpSurfaces | BEMSurface input only; vertex (not triangle) target |
 | `mne.get_head_surf` | partial | BEMSurfaceSet(QIODevice&) | readable via BEMSurfaceSet; no subject/path lookup |
 | `mne.write_surface` | partial | mne_flash_bem, mne_setup_forward_model (tool-private FreeSurfer writers) | tool-private FreeSurfer writers; no FreeSurferSurface write |
@@ -345,5 +344,5 @@ Every parity figure exposes its denominator (in-scope = implemented + partial + 
 
 ## Already implemented (do not re-implement)
 
-195 MNE-Python APIs already have an MNE-CPP equivalent. See `mne-python-gap.json` (`status == "implemented"`) for the full mapping. New parity work must not target any API listed there.
+196 MNE-Python APIs already have an MNE-CPP equivalent. See `mne-python-gap.json` (`status == "implemented"`) for the full mapping. New parity work must not target any API listed there.
 

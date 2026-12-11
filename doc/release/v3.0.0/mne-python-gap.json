@@ -9,12 +9,12 @@
   "summary": {
     "total": 443,
     "by_status": {
-      "implemented": 195,
-      "partial": 95,
+      "implemented": 196,
+      "partial": 94,
       "missing": 145,
       "not-applicable": 8
     },
-    "equivalent": 114,
+    "equivalent": 115,
     "by_domain": {
       "io": {
         "implemented": 18,
@@ -24,11 +24,11 @@
         "equivalent": 7
       },
       "core": {
-        "implemented": 39,
-        "partial": 15,
+        "implemented": 40,
+        "partial": 14,
         "missing": 4,
         "not-applicable": 3,
-        "equivalent": 24
+        "equivalent": 25
       },
       "preprocessing": {
         "implemented": 16,
@@ -131,7 +131,7 @@
       }
     },
     "denominator_excludes_not_applicable": 435,
-    "parity_percent": 55.7
+    "parity_percent": 55.9
   },
   "apis": [
     {
@@ -1047,6 +1047,18 @@
       "equivalence": ""
     },
     {
+      "python": "mne.label_sign_flip",
+      "name": "label_sign_flip",
+      "submodule": "(top-level)",
+      "kind": "function",
+      "domain": "core",
+      "status": "implemented",
+      "mne_cpp": "LabelTimeCourse::signFlip",
+      "note": "from the source normals as MNE-Python",
+      "evidence": "parity-record",
+      "equivalence": "equivalent"
+    },
+    {
       "python": "mne.morph_labels",
       "name": "morph_labels",
       "submodule": "(top-level)",
@@ -1391,18 +1403,6 @@
       "status": "partial",
       "mne_cpp": "Transform::apply_inverse_trans (head -> MRI) x 1000",
       "note": "kind='mri' only; kind='ras' and unscale are not ported.",
-      "evidence": "parity-record",
-      "equivalence": ""
-    },
-    {
-      "python": "mne.label_sign_flip",
-      "name": "label_sign_flip",
-      "submodule": "(top-level)",
-      "kind": "function",
-      "domain": "core",
-      "status": "partial",
-      "mne_cpp": "LabelTimeCourse::computeSignFlip",
-      "note": "signs from data SVD, not source normals",
       "evidence": "parity-record",
       "equivalence": ""
     },
@@ -4197,8 +4197,8 @@
       "kind": "function",
       "domain": "source_space",
       "status": "partial",
-      "mne_cpp": "mne::SourceMorph::compute, MorphMap::compute",
-      "note": "nearest-neighbour surface only; no smoothing/volume",
+      "mne_cpp": "mne::SourceMorph::computeSurface, MorphMap::compute",
+      "note": "surface source spaces (spacing, smooth, morph maps); no volume or xhemi morph",
       "evidence": "parity-record",
       "equivalence": ""
     },

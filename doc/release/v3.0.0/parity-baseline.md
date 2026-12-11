@@ -18,20 +18,20 @@ tested, not that its output was compared with MNE-Python.
 
 | Claim | Count |
 |---|---:|
-| equivalent | 137 |
+| equivalent | 136 |
 | exceeds | 0 |
 | implemented | 157 |
 | partial | 94 |
 
-Equivalence claims without static cross-validation: LabelTimeCourse::signFlip (mne.label_sign_flip)
+Equivalence claims without static cross-validation: none
 
 ## Evidence behind parity claims
 
 | Evidence | classes (`python_equiv`) | parity records (implemented/partial) | Total |
 |---|---:|---:|---:|
-| cross-validated-static | 48 | 153 | 201 |
+| cross-validated-static | 48 | 154 | 202 |
 | cross-validated-live | 0 | 1 | 1 |
-| tested | 74 | 109 | 183 |
+| tested | 74 | 108 | 182 |
 | unverified | 2 | 0 | 2 |
 | **all claims** | 124 | 263 | 387 |
 
@@ -90,7 +90,6 @@ Tolerance is the range of comparison thresholds the test asserts (`exact` when i
 | `mne.combine_evoked` | `Evoked::combine` | equivalent | `test_fiff_io_evoked_info` | 1e-06 to 0.01 |
 | `mne.compute_proj_epochs` | `Projection::compute_from_raw` | equivalent | `test_fiff_core_python` | 1e-12 to 1e-09 |
 | `mne.compute_proj_evoked` | `Projection::compute_from_evoked` | equivalent | `test_fiff_core_python` | 1e-12 to 1e-09 |
-| `mne.compute_source_morph` | `mne::SourceMorph::computeSurface, MorphMap::compute` | equivalent | `test_inv_sample_results` | 1e-06 to 0.0001 |
 | `mne.concatenate_epochs` | `mne::Epochs::concatenateEpochs` | equivalent | `test_epochs` | 1e-10 |
 | `mne.concatenate_events` | `Events::concatenate` | equivalent | `test_fiff_core_python` | 1e-12 to 1e-09 |
 | `mne.convert_forward_solution` | `Forward` | equivalent | `test_fwd_python` | 1e-06 to 0.001 |
@@ -118,7 +117,7 @@ Tolerance is the range of comparison thresholds the test asserts (`exact` when i
 | `mne.io.read_raw_edf` | `read_raw_edf (EDFReader) / mne_edf2fiff (CLI)` | equivalent | `test_io_read_raw` | 1e-15 to 1e-06 |
 | `mne.io.read_raw_eximia` | `mne_eximia2fiff (CLI)` | equivalent | `test_tool_data_pipeline` | 1e-07 to 1e-06 |
 | `mne.io.read_raw_fif` | `read_raw_fif` | equivalent | `test_fiff_raw_formats_python` | 1e-12 to 1e-06 |
-| `mne.label_sign_flip` | `LabelTimeCourse::signFlip` | equivalent | `test_inv_sample_results` | - |
+| `mne.label_sign_flip` | `LabelTimeCourse::signFlip` | equivalent | `test_inv_sample_results` | 1e-06 to 0.0001 |
 | `mne.make_bem_solution` | `mne_setup_forward_model (CLI)` | equivalent | `test_fwd_bem_driver_python` | 1e-06 to 0.02 |
 | `mne.make_fixed_length_epochs` | `mne::Epochs::makeFixedLengthEpochs` | equivalent | `test_epochs` | 1e-10 |
 | `mne.make_fixed_length_events` | `Events::make_fixed_length` | equivalent | `test_fiff_core_python` | 1e-12 to 1e-09 |

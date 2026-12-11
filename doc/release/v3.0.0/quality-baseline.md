@@ -20,8 +20,8 @@ Coverage from `4e4bef9ad` (https://github.com/mne-tools/mne-cpp/actions/runs/463
 | G5 | Zero compiler warnings | enforced by -Werror on every matrix entry | met |
 | G5 | Debt metrics ratcheted | null_macro 0, typedef_struct 0, c_style_cast 0, raw_new 0, raw_delete 0, console_io 0, numeric_define 0, qt_new_unparented 0 | baseline recorded |
 | G6 | Pinned reference environment | MNE-Python 1.11.0; lock `scripts/parity/reference_lock.json`; CI installs exactly the lock | met |
-| G6 | Equivalent/exceeds claims are cross-validated | equivalent 137, exceeds 0, implemented 157, partial 94; 1 without embedded MNE-Python values | **open** |
-| G6 | Every claim has evidence, none compares live | cross-validated-static 201, cross-validated-live 1, tested 183, unverified 2 | **open** |
+| G6 | Equivalent/exceeds claims are cross-validated | equivalent 136, exceeds 0, implemented 157, partial 94; 0 without embedded MNE-Python values | met |
+| G6 | Every claim has evidence, none compares live | cross-validated-static 202, cross-validated-live 1, tested 182, unverified 2 | **open** |
 | G11 | Every example publishes a figure | 1 of 95 examples without a figure (ratchet ceiling 1, may only fall) | **open** |
 | G8 | Documented setup works on linux | passed in 31 min, checkout 0.8 GiB; setup minutes over pinned runs: 22 -> 20 -> 18 -> 16 -> 31 | met |
 | G8 | Documented setup works on macos | passed in 26 min, checkout 1.0 GiB; setup minutes over pinned runs: 27 -> 31 -> 23 -> 29 -> 26 | met |

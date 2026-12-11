@@ -990,27 +990,25 @@
       "lock_mismatch": [],
       "inventoried_apis": 443,
       "by_status": {
-        "implemented": 195,
-        "partial": 95,
+        "implemented": 196,
+        "partial": 94,
         "missing": 145,
         "not-applicable": 8
       },
       "claims": 387,
       "claims_by_evidence": {
-        "cross-validated-static": 201,
+        "cross-validated-static": 202,
         "cross-validated-live": 1,
-        "tested": 183,
+        "tested": 182,
         "unverified": 2
       },
       "claims_by_status": {
-        "equivalent": 137,
+        "equivalent": 136,
         "exceeds": 0,
         "implemented": 157,
         "partial": 94
       },
-      "equivalence_without_static_evidence": [
-        "LabelTimeCourse::signFlip (mne.label_sign_flip)"
-      ]
+      "equivalence_without_static_evidence": []
     },
     "G13_less_qt": {
       "libraries": {

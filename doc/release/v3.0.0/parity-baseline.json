@@ -28,20 +28,18 @@
   "summary": {
     "claims": 387,
     "by_evidence": {
-      "cross-validated-static": 201,
+      "cross-validated-static": 202,
       "cross-validated-live": 1,
-      "tested": 183,
+      "tested": 182,
       "unverified": 2
     },
     "by_claim": {
-      "equivalent": 137,
+      "equivalent": 136,
       "exceeds": 0,
       "implemented": 157,
       "partial": 94
     },
-    "equivalence_without_static_evidence": [
-      "LabelTimeCourse::signFlip (mne.label_sign_flip)"
-    ],
+    "equivalence_without_static_evidence": [],
     "by_source": {
       "classes": {
         "cross-validated-static": 48,
@@ -50,9 +48,9 @@
         "unverified": 2
       },
       "parity": {
-        "cross-validated-static": 153,
+        "cross-validated-static": 154,
         "cross-validated-live": 1,
-        "tested": 109,
+        "tested": 108,
         "unverified": 0
       }
     },
@@ -1866,7 +1864,7 @@
       "mne_cpp": "mne::SourceMorph::computeSurface, MorphMap::compute",
       "python": "mne.compute_source_morph",
       "claimed": "partial",
-      "equivalence": "equivalent",
+      "equivalence": null,
       "test": "test_inv_sample_results",
       "evidence": "cross-validated-static",
       "tolerance": "1e-06 to 0.0001"
@@ -2468,7 +2466,8 @@
       "claimed": "implemented",
       "equivalence": "equivalent",
       "test": "test_inv_sample_results",
-      "evidence": "tested"
+      "evidence": "cross-validated-static",
+      "tolerance": "1e-06 to 0.0001"
     },
     {
       "source": "parity",
