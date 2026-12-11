@@ -1,0 +1,218 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026 MNE-CPP Authors
+#   Christoph Dinh <christoph.dinh@mne-cpp.org>
+
+# ---------------------------------------------------------------------------
+# SDK packages: how a downstream project gets MNE-CPP's C++ SDK (T5.4, T5.5)
+#
+# Consumption: the SDK consumption matrix of the SDK guide (doc/website/docs/sdk.mdx): the Qt-free libraries
+#   built shared (Release and Debug) and static (Release), installed as the profile full and consumed by
+#   scripts/ci/sdk_consumer in the configurations the guide lists as supported (scripts/ci/sdk_consumption.sh).
+# Vcpkg: `vcpkg install mne-cpp[full]` with the overlay port packaging/vcpkg/ports on each OS's default triplet,
+#   then the consumer through the vcpkg toolchain.
+# Conda: the conda-forge recipe packaging/conda/recipe built with rattler-build against the conda-forge pinning;
+#   its tests build and run the consumer against the package.
+#
+# The port and the recipe build this checkout (MNE_CPP_SOURCE_DIR): before a release the tag they name does not
+# exist yet, and scripts/packaging/update_package_hashes.py writes its hashes once it does.
+#
+# Each job builds the libraries from scratch (vcpkg twice, Release and Debug), so this workflow runs on manual
+# dispatch and on release tags, not on every push to staging.
+# ---------------------------------------------------------------------------
+name: SDK Packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+  VCPKG_COMMIT: '2026.10.16'
+  RATTLER_BUILD_VERSION: 'v0.81.0'
+
+jobs:
+  Consumption:
+    name: Consumption (${{ matrix.os }}, ${{ matrix.sdk }} ${{ matrix.linkage }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # A Release SDK in a Debug consumer works where both use the same C++ runtime (Linux, macOS); MSVC has a
+          # debug runtime of its own, so on Windows a Debug consumer needs the Debug SDK
+          - {os: ubuntu-24.04, sdk: Release, linkage: shared, consumers: 'Release Debug'}
+          - {os: macos-26, sdk: Release, linkage: shared, consumers: 'Release Debug'}
+          - {os: windows-2025-vs2026, sdk: Release, linkage: shared, consumers: 'Release'}
+          - {os: ubuntu-24.04, sdk: Debug, linkage: shared, consumers: 'Debug'}
+          - {os: macos-26, sdk: Debug, linkage: shared, consumers: 'Debug'}
+          - {os: windows-2025-vs2026, sdk: Debug, linkage: shared, consumers: 'Debug'}
+          - {os: ubuntu-24.04, sdk: Release, linkage: static, consumers: 'Release'}
+          - {os: macos-26, sdk: Release, linkage: static, consumers: 'Release'}
+          - {os: windows-2025-vs2026, sdk: Release, linkage: static, consumers: 'Release'}
+    steps:
+    - name: Clone repository
+      uses: actions/checkout@v5
+
+    # <print> needs libstdc++ 14; the runner defaults to GCC 13.
+    - name: Use GCC 14 (Linux)
+      if: runner.os == 'Linux'
+      run: |
+        echo "CC=gcc-14" >> "$GITHUB_ENV"
+        echo "CXX=g++-14" >> "$GITHUB_ENV"
+
+    - name: Install Python 3.10
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.10'
+
+    - name: Load external dependency versions
+      shell: bash
+      run: ./scripts/ci/load_external_deps.sh
+
+    - name: Download Eigen package (Linux|MacOS)
+      if: runner.os != 'Windows'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        ./scripts/ci/download_toolchain.sh \
+          --kind eigen \
+          --version "$EIGEN_VERSION" \
+          --output-dir "$GITHUB_WORKSPACE/src/3rdparty/eigen"
+
+    - name: Download Eigen package (Windows)
+      if: runner.os == 'Windows'
+      shell: cmd
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        call scripts\ci\download_toolchain.bat --kind eigen --version "%EIGEN_VERSION%" --output-dir "%GITHUB_WORKSPACE%\src\3rdparty\eigen"
+
+    - name: Build, install and consume the SDK
+      shell: bash
+      env:
+        CONSUMERS: ${{ matrix.consumers }}
+      run: |
+        read -ra consumers <<< "$CONSUMERS"
+        ./scripts/ci/sdk_consumption.sh "$RUNNER_TEMP/consumption" "${{ matrix.sdk }}" "${{ matrix.linkage }}" "${consumers[@]}"
+
+  Vcpkg:
+    name: vcpkg (${{ matrix.triplet }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            triplet: x64-linux
+          - os: macos-26
+            triplet: arm64-osx
+          - os: windows-2025-vs2026
+            triplet: x64-windows
+    steps:
+    - name: Clone repository
+      uses: actions/checkout@v5
+
+    - name: Use GCC 14 (Linux)
+      if: runner.os == 'Linux'
+      run: |
+        echo "CC=gcc-14" >> "$GITHUB_ENV"
+        echo "CXX=g++-14" >> "$GITHUB_ENV"
+
+    - name: Install Python 3.10
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.10'
+
+    # vcpkg fixes the pkg-config files of eigen3 and zlib with pkg-config, which it does not download on macOS
+    - name: Install pkg-config (macOS)
+      if: runner.os == 'macOS'
+      run: command -v pkg-config || brew install pkgconf
+
+    - name: Bootstrap vcpkg
+      shell: bash
+      run: |
+        git clone --quiet https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+        git -C "$RUNNER_TEMP/vcpkg" checkout --quiet "$VCPKG_COMMIT"
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.bat" -disableMetrics
+        else
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+        fi
+
+    - name: vcpkg install mne-cpp[full]
+      shell: bash
+      env:
+        MNE_CPP_SOURCE_DIR: ${{ github.workspace }}
+        VCPKG_KEEP_ENV_VARS: MNE_CPP_SOURCE_DIR
+      run: |
+        "$RUNNER_TEMP/vcpkg/vcpkg" install "mne-cpp[full]" --triplet "${{ matrix.triplet }}" \
+          --overlay-ports="$GITHUB_WORKSPACE/packaging/vcpkg/ports" --binarysource=clear ||
+          { find "$RUNNER_TEMP/vcpkg/buildtrees/mne-cpp" -name '*.log' -exec tail -n 60 {} + ; exit 1; }
+
+    - name: Build and run the SDK consumer through the vcpkg toolchain
+      shell: bash
+      run: |
+        components="$(python scripts/quality/check_sdk_profiles.py --consumer full)"
+        python scripts/quality/check_sdk_profiles.py --installed "$RUNNER_TEMP/vcpkg/installed/${{ matrix.triplet }}" \
+          --profile full
+        # vcpkg installs Release and Debug libraries (lib, debug/lib); its toolchain links the configuration's own
+        for config in Release Debug; do
+          cmake -S scripts/ci/sdk_consumer -B "$RUNNER_TEMP/consumer-$config" -DCMAKE_BUILD_TYPE="$config" \
+            -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/vcpkg/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_TARGET_TRIPLET="${{ matrix.triplet }}" "-DMNE_CONSUMER_COMPONENTS=$components"
+          cmake --build "$RUNNER_TEMP/consumer-$config" --config "$config"
+          ctest --test-dir "$RUNNER_TEMP/consumer-$config" -C "$config" --output-on-failure --no-tests=error
+        done
+
+  Conda:
+    name: conda (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # The recipe builds with conda-forge's vs2026 compiler, whose activation needs Visual Studio 2026
+        os: [ubuntu-24.04, macos-26, windows-2025-vs2026]
+    steps:
+    - name: Clone repository
+      uses: actions/checkout@v5
+
+    - name: Install rattler-build and the conda-forge pinning
+      shell: bash
+      run: |
+        case "$RUNNER_OS" in
+          Linux) asset=rattler-build-x86_64-unknown-linux-musl; exe=rattler-build ;;
+          macOS) asset=rattler-build-aarch64-apple-darwin; exe=rattler-build ;;
+          Windows) asset=rattler-build-x86_64-pc-windows-msvc.exe; exe=rattler-build.exe ;;
+        esac
+        mkdir -p "$RUNNER_TEMP/bin"
+        curl -fsSL -o "$RUNNER_TEMP/bin/$exe" \
+          "https://github.com/prefix-dev/rattler-build/releases/download/$RATTLER_BUILD_VERSION/$asset"
+        chmod +x "$RUNNER_TEMP/bin/$exe"
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+        # rattler-build reads the selectors of conda-build ("# [osx]") only in files named conda_build_config.yaml
+        mkdir -p "$RUNNER_TEMP/pinning"
+        curl -fsSL -o "$RUNNER_TEMP/pinning/conda_build_config.yaml" \
+          https://raw.githubusercontent.com/conda-forge/conda-forge-pinning-feedstock/main/recipe/conda_build_config.yaml
+
+    - name: Build and test the conda package
+      shell: bash
+      env:
+        MNE_CPP_SOURCE_DIR: ${{ github.workspace }}
+      run: |
+        # The pinning names conda-forge as the channel
+        rattler-build build --recipe packaging/conda/recipe \
+          --variant-config "$RUNNER_TEMP/pinning/conda_build_config.yaml" \
+          --variant-config packaging/conda/recipe/conda_build_config.yaml \
+          --output-dir "$RUNNER_TEMP/conda-output"
