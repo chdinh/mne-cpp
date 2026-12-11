@@ -34,8 +34,14 @@ The tables below list every algorithm implemented in MNE-CPP's DSP library, with
 | `ParksMcClellan` | Parks-McClellan equiripple FIR design (Remez exchange) | `scipy.signal.remez` (via `create_filter`) | — |
 | `FilterKernelFile` | Read/write filter coefficients to text files | — | — |
 | `OverlapAddFilter` | FIR filtering via FFT overlap-add convolution, also block by block | `mne.io.Raw.filter` | `mne_process_raw` |
-| `Resample` | Polyphase anti-aliased rational resampling | `mne.filter.resample` | — |
+| `Resample` | Polyphase anti-aliased rational resampling; `resampleFft()` resamples in the frequency domain as MNE-Python does | `mne.filter.resample` | — |
 | `filter_chpi()` | Removes the cHPI coil frequencies and line noise | `mne.chpi.filter_chpi` | — |
+
+### Foundation-model inputs
+
+| Class | Description | Reference | MNE-C |
+|---|---|---|---|
+| `UniversalBrainPreprocessor`, `UniversalBrainRecording` | The inputs of the Universal Brain Model encoder from EEG and MEG: notches, band-pass, 200 Hz, robust scaling, windows and channel descriptions in MNI305 (see the [ML library](../ml/index.mdx#universal-brain-model-preprocessing)) | `universal_brain.load_processor` | — |
 
 ### Time-Frequency Analysis (`dsp/tfr`)
 

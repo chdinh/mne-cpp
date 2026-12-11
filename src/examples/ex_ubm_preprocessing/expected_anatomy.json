@@ -1,0 +1,27 @@
+{
+  "$comment": "Expected anatomy of the figures of this example (T19.4, T19.6), checked by scripts/doxy2mdx/run_examples.py --check; see scripts/doxy2mdx/placement.py. The positions are in MNI305, which is the surface RAS (MRI frame) of fsaverage.",
+  "anatomy": {
+    "subjects_dir": "resources/data/MNE-sample-data/subjects",
+    "subject": "fsaverage"
+  },
+  "figures": {
+    "sensors_mni305": {
+      "why": "The Universal Brain Model places the head frame on fsaverage by MNE-Python's fsaverage-trans.fif. Then the 60 EEG electrodes of 'sample' lie on the fsaverage scalp, 16 to 30 mm from its white surfaces, and the 306 MEG sensors (moved with dev_head_t) 41 to 64 mm from them, 2 to 4 cm over the scalp (MNE-Python with universal_brain's channel_positions, test_dsp_universal_brain_python).",
+      "expect": [
+        {
+          "points": "electrode",
+          "count": [60, 60],
+          "distance_mm": {"to": "white", "range": [10, 40]}
+        },
+        {
+          "points": "meg_sensor",
+          "count": [306, 306],
+          "distance_mm": {"to": "white", "range": [30, 80]}
+        }
+      ]
+    }
+  },
+  "no_expectation": {
+    "ubm_window": "time courses of one window of the model inputs; nothing is placed in space"
+  }
+}

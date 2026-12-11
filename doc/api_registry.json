@@ -10015,6 +10015,72 @@
       "python_url": "https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfilt.html"
     },
     {
+      "name": "UniversalBrainPreprocessor",
+      "module": "dsp",
+      "header": "dsp/universal_brain_preprocessor.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_dsp_universal_brain_python",
+      "example": "ex_ubm_preprocessing",
+      "example_snippet": [
+        "ex_ubm_preprocessing/main.cpp#universal_brain_preprocessor_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "Inputs of Meta FAIR's Universal Brain Model from EEG and MEG, equal to universal_brain.load_processor (NeuralSet 0.5) on the MNE sample data",
+      "documented": true,
+      "sidebar_position": 84,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "UniversalBrainRecording",
+      "module": "dsp",
+      "header": "dsp/universal_brain_preprocessor.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_dsp_universal_brain_preprocessor",
+      "example": "ex_ubm_preprocessing",
+      "example_snippet": [
+        "ex_ubm_preprocessing/main.cpp#universal_brain_preprocessor_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "A recording prepared for the Universal Brain Model; windows() and channelPositions() give the encoder's x and channel_positions tensors",
+      "documented": true,
+      "sidebar_position": 85,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
+      "name": "UniversalBrainSettings",
+      "module": "dsp",
+      "header": "dsp/universal_brain_preprocessor.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_dsp_universal_brain_preprocessor",
+      "example": "ex_ubm_preprocessing",
+      "example_snippet": [
+        "ex_ubm_preprocessing/main.cpp#universal_brain_preprocessor_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "The preprocessing parameters of the Universal Brain Model (NeuralSet presets eeg_200hz and meg_200hz): 200 Hz, 0.1-75 Hz, notches at 50 and 60 Hz, clipping at 20",
+      "documented": true,
+      "sidebar_position": 86,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null
+    },
+    {
       "name": "DisplayCorrection",
       "module": "engine",
       "header": "engine/nodes/display_correction.h",
@@ -16733,6 +16799,28 @@
       "python_url": null
     },
     {
+      "name": "RobustScaler",
+      "module": "ml",
+      "header": "ml/robust_scaler.h",
+      "origin": "scikit-learn",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": "sklearn.preprocessing.RobustScaler",
+      "test": "test_dsp_universal_brain_preprocessor",
+      "example": "ex_ubm_preprocessing",
+      "example_snippet": [
+        "ex_ubm_preprocessing/main.cpp#robust_scaler_usage"
+      ],
+      "example_mode": "run",
+      "status": "done",
+      "notes": "Median and interquartile range per channel (rows), as scikit-learn on the transposed matrix",
+      "documented": true,
+      "sidebar_position": 20,
+      "guide": null,
+      "python_equiv": "sklearn.preprocessing.RobustScaler",
+      "python_url": null
+    },
+    {
       "name": "SourceSpacing",
       "module": "fwd",
       "header": "fwd/source_space/source_space_setup.h",
@@ -21312,6 +21400,18 @@
         ],
         "level": "intermediate",
         "library": "viz"
+      },
+      "ex_ubm_preprocessing": {
+        "title": "Prepare EEG and MEG for the Universal Brain Model",
+        "tasks": [
+          "preprocessing",
+          "statistics-ml"
+        ],
+        "modalities": [
+          "eeg",
+          "meg"
+        ],
+        "level": "intermediate"
       }
     }
   }

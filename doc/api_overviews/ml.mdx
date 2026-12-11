@@ -34,6 +34,7 @@ Dependencies: `mne_base`, `mne_math`, `mne_pybridge` (except on WebAssembly), Ei
 | `SPoC` | `ml/decoding/spoc.h` | Source Power Comodulation (`mne.decoding.SPoC`) |
 | `SSD` | `ml/decoding/ssd.h` | Spatio-Spectral Decomposition (`mne.decoding.SSD`) |
 | `ICALabel`, `ICAComponentLabel` | `ml/decoding/ica_label.h` | ICA component labelling: a label and a confidence per component (`mne_icalabel.label_components`) |
+| `RobustScaler` | `ml/robust_scaler.h` | Median and interquartile range per channel (`sklearn.preprocessing.RobustScaler`) |
 
 ### Enumerations (`ml/ml_types.h`)
 
@@ -216,6 +217,66 @@ if (trainer.check_prerequisites({"torch", "mne", "numpy"}).empty()) {
 
 CMNE is implemented by `mne::CMNE` in the inverse library: it z-scores the dSPM estimate and re-weights each time point with the prediction of an LSTM from the previous contextual estimates (Dinh et al. 2021); see the [Inverse Estimation API](/docs/api/inv/). It loads the model through `InferenceBackendRegistry`, so `mne_inv` links no ONNX Runtime: a program that runs CMNE with an ONNX model links `mne_ml_onnx` and calls `mne::register_onnx_backend()`. Without it, CMNE reports that no backend loads `.onnx` files and returns the dSPM estimate only.
 
+## Universal Brain Model preprocessing
+
+Meta FAIR's Universal Brain Model (UBM, `facebookresearch/universal-brain`, code MIT, weights CC-BY-NC-4.0) reads a
+recording as its pretraining prepared it with NeuralSet. `mne::UniversalBrainPreprocessor` (in `mne_dsp`, which holds the
+filters it needs; `#include <mne/dsp/dsp.h>`) gives the same encoder inputs as `universal_brain.load_processor` for EEG
+and MEG, without Python and without the weights:
+
+1. the device's channels: EEG electrodes, or MEG magnetometers and gradiometers; bad channels are kept, as in the reference;
+2. FIR notch filters at 50 and 60 Hz and their harmonics up to 300 Hz whose stop band ends below Nyquist
+   (`mne.io.Raw.notch_filter`);
+3. a 0.1-75 Hz FIR band-pass (`mne.io.Raw.filter`; the low-pass is dropped at or above Nyquist, a recording shorter than
+   the 33-s high-pass is refused);
+4. resampling to 200 Hz in the frequency domain (`mne.io.Raw.resample`, `mne::Resample::resampleFft`);
+5. `RobustScaler` per channel over the whole recording, stored as float32;
+6. windows of 8 s (any multiple of the 0.5-s token of 100 samples) clipped to +/-20: `x` of shape (windows, channels, samples);
+7. `channel_positions` of shape (windows, channels, features): EEG (x, y, z), MEG (x, y, z, direction, magnetometer,
+   gradiometer), in MNI305 m; -0.1 for a channel without a position, 0 for a recording without any (MEG without a device
+   to head transform).
+
+Positions are frame-tagged (`PositionSet`, T19.2): MEG sensors go from device to head coordinates with `dev_head_t`, and
+head coordinates reach MNI305 by MNE-Python's `fsaverage-trans.fif`, which puts the head frame's fiducials on
+fsaverage's - not by the subject's MRI. This is how the model was trained, so it is the default
+(`UniversalBrainPreprocessor::fsaverageHeadToMni305()`); the subject's own chain head -> MRI -> MNI305
+(`talairach.xfm`, `TransformSet::headToMniTransform()`, `mne.head_to_mni`) can be passed instead. A transform or a
+channel in another frame is refused (D45).
+
+```cpp
+#include <mne/dsp/dsp.h>
+
+const mne::UniversalBrainPreprocessor preprocessor(mne::UniversalBrainDevice::Meg);
+auto recording = preprocessor.prepare(raw.info, data);        // data: all channels x samples, SI units
+auto x = recording->windows({10.0, 50.0});                    // (2, 306, 1600)
+const mne::InferenceTensor positions = recording->channelPositions(2); // (2, 306, 8)
+```
+
+Parity with `universal_brain` 0.1.1 (NeuralSet 0.5.0, MNE-Python 1.13.2, scikit-learn 1.10, torch 2.15) on
+`sample_audvis_raw.fif`, four 8-s windows including the first and last of the recording
+(`test_dsp_universal_brain_python`, oracle `make_ubm_preprocessing_oracle.py`; the same for every released size):
+
+| Stage | EEG (60 channels) | MEG (306 channels) |
+|---|---|---|
+| notch, max relative difference | 7.4e-13 | 1.6e-12 |
+| band-pass | 3.3e-12 | 2.8e-12 |
+| resampled to 200 Hz | 2.1e-12 | 2.1e-12 |
+| robust centre / scale | 1.7e-12 / 2.1e-12 | 9.4e-13 / 9.6e-13 |
+| `x` (float32), max absolute difference | 5e-9 (equal floats) | 5e-9 (equal floats) |
+| positions in MNI305 | 8e-6 mm | 1.2e-4 mm |
+
+In MNI305 the electrodes lie on the fsaverage scalp (-4.5 to 6.8 mm from it) and the MEG sensors 21 to 40 mm over it;
+the topmost electrode (EEG 031) is at (15, -25, 104) mm. The subject's own chain matches `mne.head_to_mni` to 4e-5 mm
+and places the channels 21 mm (EEG) and 24 mm (MEG) away from the fiducial alignment on average: the model's MNI305 is
+an approximation of the subject's. MNE-Python's FFT resampling, and so the model input, puts window sample m at
+m / 200 s - 2.1 ms of the recording (0.44 ms drift over the 277 s): reproduced, not corrected.
+
+The other devices of the model follow the same pattern with other NeuralSet presets and are not implemented yet: iEEG
+(`ieeg_500hz`: sEEG, ECoG and DBS contacts at 500 Hz, 0.1-200 Hz, the same notches, scaling and clipping, NaN set to 0,
+a too-long filter dropped instead of refused, tokens of 250 samples, contact positions in MNI305), fMRI (CIFTI dtseries
+on fs_LR 32k grayordinates resampled to 1 Hz, patches with MNI centroids, no channel scaling) and fNIRS (HbO and HbR of
+each source-detector pair side by side at 5 Hz, tokens of 2 s, optode positions in MNE's head frame).
+
 ## MNE-Python Cross-Reference
 
 | MNE-CPP (mne_ml) | Python Equivalent |
@@ -223,6 +284,8 @@ CMNE is implemented by `mne::CMNE` in the inverse library: it z-scores the dSPM 
 | `InferenceModel` (with `mne_ml_onnx`) | `onnxruntime.InferenceSession` |
 | `InferenceTensor` | `numpy.ndarray` / `torch.Tensor` |
 | `ModelTrainer` | Direct Python execution (no equivalent needed) |
+| `RobustScaler` | `sklearn.preprocessing.RobustScaler` |
+| `UniversalBrainPreprocessor` (`mne_dsp`) | `universal_brain.load_processor` |
 
 ## See Also
 
