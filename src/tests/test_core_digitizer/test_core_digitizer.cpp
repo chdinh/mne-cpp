@@ -16,24 +16,20 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/core/dig_point.h>
 #include <mne/core/digitizer_data.h>
 #include <mne/io/fiff/fiff_trans_io.h>
 #include <mne/io/fiff/fiff_dig_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QFile>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <stdexcept>
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -48,14 +44,12 @@ using namespace mne;
  * @brief The TestCoreDigitizer class provides digitizer data reading verification tests
  *
  */
-class TestCoreDigitizer : public QObject
+class TestCoreDigitizer
 {
-    Q_OBJECT
-
 public:
     TestCoreDigitizer();
 
-private slots:
+public:
     void initTestCase();
     void comparePoints();
     void compareCoordFrame();
@@ -83,16 +77,16 @@ TestCoreDigitizer::TestCoreDigitizer()
 void TestCoreDigitizer::initTestCase()
 {
     //Read the results produced with MNE-CPP
-    const QString dataDir = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/";
-    digDataLoaded = read_digitizer_data((dataDir + "sample_audvis_trunc_raw.fif").toStdString()).value();
-    QVERIFY_THROWS_EXCEPTION(mne::Error, std::ignore = read_digitizer_data((dataDir + "missing.fif").toStdString()).value());
-    QCOMPARE(read_digitizer_data((dataDir + "sample_audvis-cov.fif").toStdString()).error().code, mne::ErrorCode::NotFound);
+    const std::string dataDir = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/";
+    digDataLoaded = read_digitizer_data(dataDir + "sample_audvis_trunc_raw.fif").value();
+    MNE_VERIFY_THROWS_EXCEPTION(mne::Error, std::ignore = read_digitizer_data(dataDir + "missing.fif").value());
+    MNE_COMPARE(read_digitizer_data(dataDir + "sample_audvis-cov.fif").error().code, mne::ErrorCode::NotFound);
     // Copies keep the source file and the transforms
-    digDataLoaded.head_mri_t_adj = read_trans((dataDir + "all-trans.fif").toStdU16String(), FIFFV_COORD_HEAD, FIFFV_COORD_MRI).value();
+    digDataLoaded.head_mri_t_adj = read_trans((dataDir + "all-trans.fif"), FIFFV_COORD_HEAD, FIFFV_COORD_MRI).value();
     const DigitizerData copy = digDataLoaded;
-    QCOMPARE(copy.filename, digDataLoaded.filename);
-    QVERIFY(!copy.filename.empty());
-    QVERIFY(copy.head_mri_t_adj.has_value());
+    MNE_COMPARE(copy.filename, digDataLoaded.filename);
+    MNE_VERIFY(!copy.filename.empty());
+    MNE_VERIFY(copy.head_mri_t_adj.has_value());
     //Prepare reference result
     m_iCoordFrameDigDataResult = FIFFV_COORD_HEAD;
     m_iNPointDigDataResult = 146;
@@ -112,21 +106,21 @@ void TestCoreDigitizer::comparePoints()
 
     double dDiff = dSum - m_dSumPointsDigDataResult;
 
-    QVERIFY(dDiff < m_dEpsilon);
+    MNE_VERIFY(dDiff < m_dEpsilon);
 }
 
 //=============================================================================================================
 
 void TestCoreDigitizer::compareCoordFrame()
 {
-    QVERIFY(m_iCoordFrameDigDataResult == digDataLoaded.coord_frame);
+    MNE_VERIFY(m_iCoordFrameDigDataResult == digDataLoaded.coord_frame);
 }
 
 //=============================================================================================================
 
 void TestCoreDigitizer::compareNPoint()
 {
-    QCOMPARE(static_cast<int>(digDataLoaded.points.size()), m_iNPointDigDataResult);
+    MNE_COMPARE(static_cast<int>(digDataLoaded.points.size()), m_iNPointDigDataResult);
 }
 
 //=============================================================================================================
@@ -139,5 +133,4 @@ void TestCoreDigitizer::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestCoreDigitizer)
-#include "test_core_digitizer.moc"
+MNE_TEST_MAIN(TestCoreDigitizer, MNE_TEST(comparePoints), MNE_TEST(compareCoordFrame), MNE_TEST(compareNPoint))

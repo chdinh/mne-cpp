@@ -14,20 +14,24 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/core/epochs.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QVector>
 
 //=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
 #include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <format>
+#include <vector>
+#include <cmath>
+#include <utility>
+#include <optional>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -40,11 +44,9 @@ using namespace Eigen;
 // TEST CLASS
 //=============================================================================================================
 
-class TestCoreEpochExtraction : public QObject
+class TestCoreEpochExtraction
 {
-    Q_OBJECT
-
-private slots:
+public:
     /** Basic extraction: correct number of epochs and correct dimensions. */
     void extract_basicDimensions();
 
@@ -91,13 +93,13 @@ void TestCoreEpochExtraction::extract_basicDimensions()
     std::vector<int> events = {500, 1000, 1500, 2000}; // 4 events
 
     auto epochs = Epochs::extractEpochs(raw, events, sFreq, -0.2, 0.5, std::nullopt, 0.0);
-    QCOMPARE(epochs.size(), 4);
+    MNE_COMPARE(epochs.size(), 4);
 
     // Each epoch should be nCh × epochLen
     int expectedLen = static_cast<int>(std::round((0.5 + 0.2) * sFreq)) + 1;
     for (const auto& ep : epochs) {
-        QCOMPARE(ep.data.rows(), nCh);
-        QCOMPARE(ep.data.cols(), expectedLen);
+        MNE_COMPARE(ep.data.rows(), nCh);
+        MNE_COMPARE(ep.data.cols(), expectedLen);
     }
 }
 
@@ -113,12 +115,12 @@ void TestCoreEpochExtraction::extract_dataValues_matchRaw()
     // Single event at sample 500, epoch [0, 0.1] s (no pre-stimulus)
     std::vector<int> events = {500};
     auto epochs = Epochs::extractEpochs(raw, events, sFreq, 0.0, 0.1, std::nullopt, 0.0);
-    QCOMPARE(epochs.size(), 1);
+    MNE_COMPARE(epochs.size(), 1);
 
     // Expected: columns 500..550 from raw
     int epochLen = static_cast<int>(std::round(0.1 * sFreq)) + 1;
     MatrixXd expected = raw.block(0, 500, nCh, epochLen);
-    QVERIFY((epochs[0].data - expected).norm() < 1e-10);
+    MNE_VERIFY((epochs[0].data - expected).norm() < 1e-10);
 }
 
 //=============================================================================================================
@@ -134,7 +136,7 @@ void TestCoreEpochExtraction::extract_outOfBounds_skipped()
     // event at 1900: s1 = 1900+500 = 2400 >= 2000 → out of bounds (skipped)
     std::vector<int> events = {100, 1000, 1900};
     auto epochs = Epochs::extractEpochs(raw, events, sFreq, -0.5, 0.5, std::nullopt, 0.0);
-    QCOMPARE(epochs.size(), 1);
+    MNE_COMPARE(epochs.size(), 1);
 }
 
 //=============================================================================================================
@@ -152,12 +154,12 @@ void TestCoreEpochExtraction::extract_baselineCorrection_zerosMean()
 
     std::vector<int> events = {2000};
     auto epochs = Epochs::extractEpochs(raw, events, sFreq, -0.5, 0.5, std::pair(-0.5, 0.0), 0.0);
-    QCOMPARE(epochs.size(), 1);
+    MNE_COMPARE(epochs.size(), 1);
 
     // After baseline correction the per-channel mean should be ~0
     for (int ch = 0; ch < nCh; ++ch) {
         double m = std::abs(epochs[0].data.row(ch).mean());
-        QVERIFY2(m < 1e-10, qPrintable(QString("Channel %1 mean not zeroed: %2").arg(ch).arg(m)));
+        MNE_VERIFY2(m < 1e-10, std::format("Channel {} mean not zeroed: {}", ch, m));
     }
 }
 
@@ -175,8 +177,8 @@ void TestCoreEpochExtraction::extract_rejection_marksHighAmplitude()
 
     std::vector<int> events = {2000};
     auto epochs = Epochs::extractEpochs(raw, events, sFreq, -0.5, 0.5, std::nullopt, 0.5);
-    QCOMPARE(epochs.size(), 1);
-    QVERIFY(epochs[0].bReject);
+    MNE_COMPARE(epochs.size(), 1);
+    MNE_VERIFY(epochs[0].bReject);
 }
 
 //=============================================================================================================
@@ -192,8 +194,8 @@ void TestCoreEpochExtraction::extract_rejection_keepsgoodEpochs()
 
     std::vector<int> events = {2000};
     auto epochs = Epochs::extractEpochs(raw, events, sFreq, -0.5, 0.5, std::nullopt, 150e-6);
-    QCOMPARE(epochs.size(), 1);
-    QVERIFY(!epochs[0].bReject);
+    MNE_COMPARE(epochs.size(), 1);
+    MNE_VERIFY(!epochs[0].bReject);
 }
 
 //=============================================================================================================
@@ -207,10 +209,10 @@ void TestCoreEpochExtraction::extract_eventCodes_stored()
     std::vector<int> codes = {1, 2, 3};
 
     auto epochs = Epochs::extractEpochs(raw, events, sFreq, -0.1, 0.1, std::nullopt, 0.0, codes);
-    QCOMPARE(epochs.size(), 3);
-    QCOMPARE(epochs[0].event, 1);
-    QCOMPARE(epochs[1].event, 2);
-    QCOMPARE(epochs[2].event, 3);
+    MNE_COMPARE(epochs.size(), 3);
+    MNE_COMPARE(epochs[0].event, 1);
+    MNE_COMPARE(epochs[1].event, 2);
+    MNE_COMPARE(epochs[2].event, 3);
 }
 
 //=============================================================================================================
@@ -225,9 +227,9 @@ void TestCoreEpochExtraction::rejectMarked_returnsGoodOnly()
     std::vector<EpochData> all = {good1, bad1, good2};
     auto clean = Epochs::rejectMarked(all);
 
-    QCOMPARE(clean.size(), 2);
+    MNE_COMPARE(clean.size(), 2);
     for (const auto& ep : clean)
-        QVERIFY(!ep.bReject);
+        MNE_VERIFY(!ep.bReject);
 }
 
 //=============================================================================================================
@@ -245,9 +247,9 @@ void TestCoreEpochExtraction::average_correctGrandAverage()
 
     auto avg = Epochs::averageData({ep1, ep2});
 
-    QCOMPARE(avg.rows(), nCh);
-    QCOMPARE(avg.cols(), nSamp);
-    QVERIFY((avg.array() - 1.5).abs().maxCoeff() < 1e-10);
+    MNE_COMPARE(avg.rows(), nCh);
+    MNE_COMPARE(avg.cols(), nSamp);
+    MNE_VERIFY((avg.array() - 1.5).abs().maxCoeff() < 1e-10);
 }
 
 //=============================================================================================================
@@ -259,7 +261,7 @@ void TestCoreEpochExtraction::average_allRejected_returnsEmpty()
     ep.data = MatrixXd::Ones(3, 100);
 
     auto avg = Epochs::averageData({ep});
-    QVERIFY(avg.size() == 0);
+    MNE_VERIFY(avg.size() == 0);
 }
 
 //=============================================================================================================
@@ -269,10 +271,9 @@ void TestCoreEpochExtraction::extract_emptyInput_returnsEmpty()
     MatrixXd raw;
     std::vector<int> events = {100};
     auto epochs = Epochs::extractEpochs(raw, events, 1000.0);
-    QVERIFY(epochs.empty());
+    MNE_VERIFY(epochs.empty());
 }
 
 //=============================================================================================================
 
-QTEST_MAIN(TestCoreEpochExtraction)
-#include "test_core_epoch_extraction.moc"
+MNE_TEST_MAIN(TestCoreEpochExtraction, MNE_TEST(extract_basicDimensions), MNE_TEST(extract_dataValues_matchRaw), MNE_TEST(extract_outOfBounds_skipped), MNE_TEST(extract_baselineCorrection_zerosMean), MNE_TEST(extract_rejection_marksHighAmplitude), MNE_TEST(extract_rejection_keepsgoodEpochs), MNE_TEST(extract_eventCodes_stored), MNE_TEST(rejectMarked_returnsGoodOnly), MNE_TEST(average_correctGrandAverage), MNE_TEST(average_allRejected_returnsEmpty), MNE_TEST(extract_emptyInput_returnsEmpty))

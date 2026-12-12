@@ -505,7 +505,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 101,
+    "max_qt_test": 89,
     "ceilings": {
       "test_acq_acquisition_device": {
         "tokens": 492,
@@ -780,103 +780,43 @@
         "qt_free": true
       },
       "test_core_annotation_event_utils": {
-        "tokens": 54,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_core_annotations": {
-        "tokens": 65,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_core_covariance": {
-        "tokens": 75,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_core_covariance_python": {
-        "tokens": 89,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_core_dig_point_python": {
-        "tokens": 245,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_core_digitizer": {
-        "tokens": 14,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_core_epoch_extraction": {
-        "tokens": 29,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_core_evoked_python": {
-        "tokens": 101,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_core_info": {
-        "tokens": 157,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_core_position_set": {
         "qt_free": true
       },
       "test_core_projection_python": {
-        "tokens": 67,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_core_transform": {
-        "tokens": 63,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_core_transform_ops": {
-        "tokens": 61,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_coregistration": {
         "qt_free": true

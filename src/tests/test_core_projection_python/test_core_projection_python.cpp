@@ -29,24 +29,28 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/core/raw.h>
 #include <mne/core/projection.h>
 #include <mne/core/info.h>
 #include <mne/io/fiff/fiff_raw_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QCoreApplication>
-#include <QFile>
-#include <QtTest>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
 #include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <format>
+#include <string>
+#include <cmath>
+#include <filesystem>
+#include <cstdint>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -61,19 +65,17 @@ using namespace Eigen;
  *
  * @brief Compares Projection against mne-python reference values.
  */
-class TestProjectionPython : public QObject
+class TestProjectionPython
 {
-    Q_OBJECT
-
 public:
     TestProjectionPython() = default;
 
 private:
-    static QString rawPath();
+    static std::string rawPath();
 
     Info m_info;
 
-private slots:
+public:
     void initTestCase();
 
     void projections_matchPython_data();
@@ -89,79 +91,76 @@ private slots:
 // DEFINE METHODS
 //=============================================================================================================
 
-QString TestProjectionPython::rawPath()
+std::string TestProjectionPython::rawPath()
 {
-    return QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
+    return mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
 }
 
 //=============================================================================================================
 
 void TestProjectionPython::initTestCase()
 {
-    if (!QFile::exists(rawPath())) {
-        QSKIP("Raw test data not found");
+    if (!std::filesystem::exists(mne::path_from_utf8(rawPath()))) {
+        MNE_SKIP("Raw test data not found");
     }
 
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+    Raw raw = read_raw_fif(rawPath()).value();
     m_info = raw.info;
 
     // mne-python reports four projections and 376 channels for this file.
-    QCOMPARE(m_info.projs.size(), 4);
-    QCOMPARE(m_info.ch_names.size(), 376);
+    MNE_COMPARE(m_info.projs.size(), 4);
+    MNE_COMPARE(m_info.ch_names.size(), 376);
 }
 
 //=============================================================================================================
 
 void TestProjectionPython::projections_matchPython_data()
 {
-    QTest::addColumn<int>("index");
-    QTest::addColumn<QString>("desc");
-    QTest::addColumn<int>("kind");
-    QTest::addColumn<int>("ncol");
-    QTest::addColumn<double>("dataSum");
+    mne::test::add_column<int>("index");
+    mne::test::add_column<std::string>("desc");
+    mne::test::add_column<int>("kind");
+    mne::test::add_column<int>("ncol");
+    mne::test::add_column<double>("dataSum");
 
     // Straight from mne-python. The sum pins all 102 or 60 weights of each
     // vector, so a reader that dropped or reordered entries still fails.
-    QTest::newRow("PCA-v1") << 0 << "PCA-v1" << 1 << 102 << 2.479997158;
-    QTest::newRow("PCA-v2") << 1 << "PCA-v2" << 1 << 102 << -7.375615597;
-    QTest::newRow("PCA-v3") << 2 << "PCA-v3" << 1 << 102 << 1.150934458;
-    QTest::newRow("EEG ref") << 3 << "Average EEG reference" << 10 << 60 << 7.745965958;
+    mne::test::new_row("PCA-v1") << 0 << "PCA-v1" << 1 << 102 << 2.479997158;
+    mne::test::new_row("PCA-v2") << 1 << "PCA-v2" << 1 << 102 << -7.375615597;
+    mne::test::new_row("PCA-v3") << 2 << "PCA-v3" << 1 << 102 << 1.150934458;
+    mne::test::new_row("EEG ref") << 3 << "Average EEG reference" << 10 << 60 << 7.745965958;
 }
 
 //=============================================================================================================
 
 void TestProjectionPython::projections_matchPython()
 {
-    QFETCH(int, index);
-    QFETCH(QString, desc);
-    QFETCH(int, kind);
-    QFETCH(int, ncol);
-    QFETCH(double, dataSum);
+    MNE_FETCH(int, index);
+    MNE_FETCH(std::string, desc);
+    MNE_FETCH(int, kind);
+    MNE_FETCH(int, ncol);
+    MNE_FETCH(double, dataSum);
 
     const Projection& p = m_info.projs.at(index);
 
-    QCOMPARE(p.desc, desc);
-    QCOMPARE(static_cast<int>(p.kind), kind);
-    QVERIFY2(!p.data.empty(), "projection carries no data");
-    QCOMPARE(static_cast<int>(p.data.ncol), ncol);
-    QCOMPARE(static_cast<int>(p.data.nrow), 1);
+    MNE_COMPARE(p.desc, desc);
+    MNE_COMPARE(static_cast<int>(p.kind), kind);
+    MNE_VERIFY2(!p.data.empty(), "projection carries no data");
+    MNE_COMPARE(static_cast<int>(p.data.ncol), ncol);
+    MNE_COMPARE(static_cast<int>(p.data.nrow), 1);
 
-    QCOMPARE(static_cast<int>(p.data.data.cols()), ncol);
-    QCOMPARE(static_cast<int>(p.data.data.rows()), 1);
+    MNE_COMPARE(static_cast<int>(p.data.data.cols()), ncol);
+    MNE_COMPARE(static_cast<int>(p.data.data.rows()), 1);
 
     const double sum = p.data.data.sum();
-    QVERIFY2(std::fabs(sum - dataSum) < 1.0e-6,
-             qPrintable(QString("%1 weights sum to %2, mne-python says %3")
-                            .arg(desc)
-                            .arg(sum, 0, 'g', 12)
-                            .arg(dataSum, 0, 'g', 12)));
+    MNE_VERIFY2(std::fabs(sum - dataSum) < 1.0e-6,
+                std::format("{} weights sum to {:.12g}, mne-python says {:.12g}", desc, sum, dataSum));
 
     // The vector names have to line up with the weights, otherwise the
     // projector is applied to the wrong channels.
-    QCOMPARE(p.data.col_names.size(), ncol);
+    MNE_COMPARE(p.data.col_names.size(), ncol);
 
     // Projections come out of the file inactive; activation is a later step.
-    QCOMPARE(p.active, false);
+    MNE_COMPARE(p.active, false);
 }
 
 //=============================================================================================================
@@ -178,25 +177,23 @@ void TestProjectionPython::projector_matchesPython()
     Projection::activate_projs(info.projs);
 
     MatrixXd proj;
-    const qint32 nproj = info.make_projector(proj);
+    const std::int32_t nproj = info.make_projector(proj);
 
     // mne-python: nproj 4, shape 376x376, trace 372, sum 255.125263745.
-    QCOMPARE(static_cast<int>(nproj), 4);
-    QCOMPARE(static_cast<int>(proj.rows()), 376);
-    QCOMPARE(static_cast<int>(proj.cols()), 376);
+    MNE_COMPARE(static_cast<int>(nproj), 4);
+    MNE_COMPARE(static_cast<int>(proj.rows()), 376);
+    MNE_COMPARE(static_cast<int>(proj.cols()), 376);
 
     // The trace of a projector is its rank. Removing four vectors from 376
     // channels has to leave 372, so this single number confirms the projector
     // removes exactly as much as it should, no more and no less.
     const double trace = proj.trace();
-    QVERIFY2(std::fabs(trace - 372.0) < 1.0e-6,
-             qPrintable(QString("projector trace is %1, expected 372 (376 channels minus 4 projections)")
-                            .arg(trace, 0, 'g', 12)));
+    MNE_VERIFY2(std::fabs(trace - 372.0) < 1.0e-6,
+                std::format("projector trace is {:.12g}, expected 372 (376 channels minus 4 projections)", trace));
 
     const double sum = proj.sum();
-    QVERIFY2(std::fabs(sum - 255.125263745) < 1.0e-5,
-             qPrintable(QString("projector sums to %1, mne-python says 255.125263745")
-                            .arg(sum, 0, 'g', 12)));
+    MNE_VERIFY2(std::fabs(sum - 255.125263745) < 1.0e-5,
+                std::format("projector sums to {:.12g}, mne-python says 255.125263745", sum));
 }
 
 //=============================================================================================================
@@ -207,26 +204,26 @@ void TestProjectionPython::projector_isIdempotentAndSymmetric()
     Projection::activate_projs(info.projs);
 
     MatrixXd proj;
-    QCOMPARE(static_cast<int>(info.make_projector(proj)), 4);
+    MNE_COMPARE(static_cast<int>(info.make_projector(proj)), 4);
 
     // These are the defining properties of an orthogonal projector and they
     // hold whatever the data is, so they catch an error the reference numbers
     // above could only catch on this one file.
     const double idem = (proj * proj - proj).cwiseAbs().maxCoeff();
-    QVERIFY2(idem < 1.0e-10,
-             qPrintable(QString("P*P differs from P by up to %1, projector is not idempotent").arg(idem)));
+    MNE_VERIFY2(idem < 1.0e-10,
+                std::format("P*P differs from P by up to {}, projector is not idempotent", idem));
 
     const double asym = (proj - proj.transpose()).cwiseAbs().maxCoeff();
-    QVERIFY2(asym < 1.0e-12,
-             qPrintable(QString("P differs from its transpose by up to %1").arg(asym)));
+    MNE_VERIFY2(asym < 1.0e-12,
+                std::format("P differs from its transpose by up to {}", asym));
 
     // Applying the projector twice must equal applying it once, on real data
     // rather than on the matrix alone.
     VectorXd v = VectorXd::LinSpaced(proj.cols(), -1.0, 1.0);
     const VectorXd once = proj * v;
     const VectorXd twice = proj * once;
-    QVERIFY2((once - twice).cwiseAbs().maxCoeff() < 1.0e-10,
-             "projecting twice differs from projecting once");
+    MNE_VERIFY2((once - twice).cwiseAbs().maxCoeff() < 1.0e-10,
+                "projecting twice differs from projecting once");
 }
 
 //=============================================================================================================
@@ -237,16 +234,16 @@ void TestProjectionPython::projector_withoutProjsIsIdentity()
     info.projs.clear();
 
     MatrixXd proj;
-    const qint32 nproj = info.make_projector(proj);
+    const std::int32_t nproj = info.make_projector(proj);
 
     // With nothing to remove the projector has to be the identity, otherwise
     // it would alter data it was never asked to touch.
-    QCOMPARE(static_cast<int>(nproj), 0);
-    QCOMPARE(static_cast<int>(proj.rows()), 376);
+    MNE_COMPARE(static_cast<int>(nproj), 0);
+    MNE_COMPARE(static_cast<int>(proj.rows()), 376);
 
     const double err = (proj - MatrixXd::Identity(proj.rows(), proj.cols())).cwiseAbs().maxCoeff();
-    QVERIFY2(err < 1.0e-12,
-             qPrintable(QString("empty projector differs from identity by up to %1").arg(err)));
+    MNE_VERIFY2(err < 1.0e-12,
+                std::format("empty projector differs from identity by up to {}", err));
 }
 
 //=============================================================================================================
@@ -257,24 +254,23 @@ void TestProjectionPython::projector_ignoresInactiveProjections()
     // to it is a deliberate decision rather than an accident. As loaded, the
     // projections are inactive and MNE-CPP builds no projector from them.
     for (const Projection& p : m_info.projs) {
-        QCOMPARE(p.active, false);
+        MNE_COMPARE(p.active, false);
     }
 
     MatrixXd proj;
     Info info = m_info;
-    QCOMPARE(static_cast<int>(info.make_projector(proj)), 0);
+    MNE_COMPARE(static_cast<int>(info.make_projector(proj)), 0);
 
     // Activating them is what makes the projector real.
     Projection::activate_projs(info.projs);
     for (const Projection& p : info.projs) {
-        QCOMPARE(p.active, true);
+        MNE_COMPARE(p.active, true);
     }
-    QCOMPARE(static_cast<int>(info.make_projector(proj)), 4);
+    MNE_COMPARE(static_cast<int>(info.make_projector(proj)), 4);
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestProjectionPython)
-#include "test_core_projection_python.moc"
+MNE_TEST_MAIN(TestProjectionPython, MNE_TEST_DATA(projections_matchPython), MNE_TEST(projector_matchesPython), MNE_TEST(projector_isIdempotentAndSymmetric), MNE_TEST(projector_withoutProjsIsIdentity), MNE_TEST(projector_ignoresInactiveProjections))

@@ -37,19 +37,13 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/core/evoked_set.h>
 #include <mne/core/evoked.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QCoreApplication>
-#include <QFile>
-#include <QTemporaryDir>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -62,6 +56,11 @@
 //=============================================================================================================
 
 #include <cmath>
+#include <format>
+#include <vector>
+#include <string>
+#include <filesystem>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -76,19 +75,17 @@ using namespace Eigen;
  *
  * @brief The TestCoreEvokedPython class checks the evoked reader against mne-python.
  */
-class TestCoreEvokedPython : public QObject
+class TestCoreEvokedPython
 {
-    Q_OBJECT
-
 public:
     TestCoreEvokedPython() = default;
 
 private:
-    static QString avePath();
+    static std::string avePath();
 
     EvokedSet m_set;
 
-private slots:
+public:
     void initTestCase();
     void conditions_matchPython_data();
     void conditions_matchPython();
@@ -104,59 +101,59 @@ private slots:
 // DEFINE METHODS
 //=============================================================================================================
 
-QString TestCoreEvokedPython::avePath()
+std::string TestCoreEvokedPython::avePath()
 {
-    return QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif";
+    return mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif";
 }
 
 //=============================================================================================================
 
 void TestCoreEvokedPython::initTestCase()
 {
-    if (!QFile::exists(avePath())) {
-        QSKIP("Averaged test data not found");
+    if (!std::filesystem::exists(mne::path_from_utf8(avePath()))) {
+        MNE_SKIP("Averaged test data not found");
     }
 
-    m_set = read_evokeds(avePath().toStdString()).value();
+    m_set = read_evokeds(avePath()).value();
 
-    QCOMPARE(m_set.evoked.size(), 4);
+    MNE_COMPARE(m_set.evoked.size(), 4);
 }
 
 //=============================================================================================================
 
 void TestCoreEvokedPython::conditions_matchPython_data()
 {
-    QTest::addColumn<int>("index");
-    QTest::addColumn<QString>("comment");
-    QTest::addColumn<int>("nave");
-    QTest::addColumn<double>("dataSum");
+    mne::test::add_column<int>("index");
+    mne::test::add_column<std::string>("comment");
+    mne::test::add_column<int>("nave");
+    mne::test::add_column<double>("dataSum");
 
     // nave and the data sum are checked together on the same row, which is what
     // makes a mismatched pairing visible. Checking them in separate tests would
     // let a set with swapped naves pass both.
-    QTest::newRow("left auditory") << 0 << "Left Auditory" << 55 << 5.710164498347e+01;
-    QTest::newRow("right auditory") << 1 << "Right Auditory" << 61 << 7.910733502294e+01;
-    QTest::newRow("left visual") << 2 << "Left visual" << 67 << 1.142761471304e+02;
-    QTest::newRow("right visual") << 3 << "Right visual" << 58 << 9.442361010079e+01;
+    mne::test::new_row("left auditory") << 0 << "Left Auditory" << 55 << 5.710164498347e+01;
+    mne::test::new_row("right auditory") << 1 << "Right Auditory" << 61 << 7.910733502294e+01;
+    mne::test::new_row("left visual") << 2 << "Left visual" << 67 << 1.142761471304e+02;
+    mne::test::new_row("right visual") << 3 << "Right visual" << 58 << 9.442361010079e+01;
 }
 
 //=============================================================================================================
 
 void TestCoreEvokedPython::conditions_matchPython()
 {
-    QFETCH(int, index);
-    QFETCH(QString, comment);
-    QFETCH(int, nave);
-    QFETCH(double, dataSum);
+    MNE_FETCH(int, index);
+    MNE_FETCH(std::string, comment);
+    MNE_FETCH(int, nave);
+    MNE_FETCH(double, dataSum);
 
     const Evoked& e = m_set.evoked.at(index);
 
-    QCOMPARE(e.comment, comment);
-    QCOMPARE(static_cast<int>(e.nave), nave);
-    QCOMPARE(static_cast<int>(e.aspect_kind), static_cast<int>(FIFFV_ASPECT_AVERAGE));
+    MNE_COMPARE(e.comment, comment);
+    MNE_COMPARE(static_cast<int>(e.nave), nave);
+    MNE_COMPARE(static_cast<int>(e.aspect_kind), static_cast<int>(FIFFV_ASPECT_AVERAGE));
 
-    QCOMPARE(static_cast<int>(e.data.rows()), 376);
-    QCOMPARE(static_cast<int>(e.data.cols()), 421);
+    MNE_COMPARE(static_cast<int>(e.data.rows()), 376);
+    MNE_COMPARE(static_cast<int>(e.data.cols()), 421);
 
     // Summing the whole 376 by 421 block pins every sample rather than a few
     // spot values, so a channel read at the wrong offset shows up here.
@@ -170,44 +167,41 @@ void TestCoreEvokedPython::conditions_matchPython()
     // keeps a wide margin over that while staying far below the size of any
     // real error: a single misread channel moves this sum by orders more.
     const double sum = e.data.sum();
-    QVERIFY2(std::fabs(sum - dataSum) / std::fabs(dataSum) < 1.0e-7,
-             qPrintable(QString("%1 data sums to %2, mne-python says %3")
-                            .arg(comment)
-                            .arg(sum, 0, 'e', 12)
-                            .arg(dataSum, 0, 'e', 12)));
+    MNE_VERIFY2(std::fabs(sum - dataSum) / std::fabs(dataSum) < 1.0e-7,
+                std::format("{} data sums to {:.12e}, mne-python says {:.12e}", comment, sum, dataSum));
 }
 
 //=============================================================================================================
 
 void TestCoreEvokedPython::readSelectors_matchPython()
 {
-    const auto path = avePath().toStdU16String();
+    const auto path = avePath();
 
     // mne.read_evokeds(..., condition="Right visual", proj=False / True, baseline=None): the file's
     // projectors are already active, so both give 94.42361010079253.
     for (const bool proj : {false, true}) {
         const Evoked e = read_evoked(path, "Right visual", {}, proj).value();
-        QCOMPARE(static_cast<int>(e.nave), 58);
-        QVERIFY(std::fabs(e.data.sum() - 94.42361010079253) < 1e-7 * 94.42361010079253);
-        QCOMPARE(e.proj.rows() > 0, proj);
+        MNE_COMPARE(static_cast<int>(e.nave), 58);
+        MNE_VERIFY(std::fabs(e.data.sum() - 94.42361010079253) < 1e-7 * 94.42361010079253);
+        MNE_COMPARE(e.proj.rows() > 0, proj);
     }
 
     // condition=1, baseline=(-0.2, 0.0): sum 4.109845103910902, data[0, 0] 4.086686400793876e-13.
     const Evoked e = read_evoked(path, 1, {{-0.2f, 0.0f}}).value();
-    QCOMPARE(e.comment, QString("Right Auditory"));
-    QCOMPARE(e.baseline, QPair(-0.2f, 0.0f));
-    QVERIFY2(std::fabs(e.data.sum() - 4.109845103910902) < 1e-6 * 4.109845103910902, qPrintable(QString::number(e.data.sum(), 'g', 17)));
-    QVERIFY(std::fabs(e.data(0, 0) - 4.086686400793876e-13) < 1e-6 * 4.086686400793876e-13);
+    MNE_COMPARE(e.comment, std::string("Right Auditory"));
+    MNE_COMPARE(e.baseline, std::pair(-0.2f, 0.0f));
+    MNE_VERIFY2(std::fabs(e.data.sum() - 4.109845103910902) < 1e-6 * 4.109845103910902, std::format("{:.17g}", e.data.sum()));
+    MNE_VERIFY(std::fabs(e.data(0, 0) - 4.086686400793876e-13) < 1e-6 * 4.086686400793876e-13);
 
     // Selectors that mne-python rejects too.
     for (const auto& bad : {read_evoked(path, "Left Auditory", {}, true, FIFFV_ASPECT_STD_ERR),
                             read_evoked(path, "Left Auditory", {}, true, 99),
                             read_evoked(path, 4),
                             read_evoked(path, -1)}) {
-        QVERIFY(!bad);
-        QCOMPARE(bad.error().code, mne::ErrorCode::NotFound);
+        MNE_VERIFY(!bad);
+        MNE_COMPARE(bad.error().code, mne::ErrorCode::NotFound);
     }
-    QVERIFY_THROWS_EXCEPTION(mne::Error, std::ignore = read_evoked(path, "No such condition").value());
+    MNE_VERIFY_THROWS_EXCEPTION(mne::Error, std::ignore = read_evoked(path, "No such condition").value());
 }
 
 //=============================================================================================================
@@ -217,24 +211,20 @@ void TestCoreEvokedPython::times_matchPython()
     // Every condition shares one time axis. If it were off, the whole response
     // would be shifted in time while still looking like a clean evoked field.
     for (const Evoked& e : m_set.evoked) {
-        QCOMPARE(static_cast<int>(e.times.size()), 421);
+        MNE_COMPARE(static_cast<int>(e.times.size()), 421);
 
         const double tmin = static_cast<double>(e.times(0));
         const double tmax = static_cast<double>(e.times(e.times.size() - 1));
 
         // times is stored as float, so these are compared at float precision
         // rather than as exact doubles.
-        QVERIFY2(std::fabs(tmin - (-0.19979521315838786)) < 1.0e-7,
-                 qPrintable(QString("%1 starts at %2, mne-python says -0.19979521315838786")
-                                .arg(e.comment)
-                                .arg(tmin, 0, 'g', 17)));
-        QVERIFY2(std::fabs(tmax - 0.49948803289596966) < 1.0e-7,
-                 qPrintable(QString("%1 ends at %2, mne-python says 0.49948803289596966")
-                                .arg(e.comment)
-                                .arg(tmax, 0, 'g', 17)));
+        MNE_VERIFY2(std::fabs(tmin - (-0.19979521315838786)) < 1.0e-7,
+                    std::format("{} starts at {:.17g}, mne-python says -0.19979521315838786", e.comment, tmin));
+        MNE_VERIFY2(std::fabs(tmax - 0.49948803289596966) < 1.0e-7,
+                    std::format("{} ends at {:.17g}, mne-python says 0.49948803289596966", e.comment, tmax));
 
         // The time axis has to line up with the data it labels.
-        QCOMPARE(static_cast<int>(e.times.size()), static_cast<int>(e.data.cols()));
+        MNE_COMPARE(static_cast<int>(e.times.size()), static_cast<int>(e.data.cols()));
     }
 }
 
@@ -244,14 +234,14 @@ void TestCoreEvokedPython::conditionOrder_matchesPython()
 {
     // Order matters because callers index into this list. mne-python returns
     // the conditions in file order and so must this.
-    const QStringList expected{"Left Auditory", "Right Auditory", "Left visual", "Right visual"};
+    const mne::StringList expected{"Left Auditory", "Right Auditory", "Left visual", "Right visual"};
 
-    QStringList actual;
+    mne::StringList actual;
     for (const Evoked& e : m_set.evoked) {
-        actual << QString::fromStdString(e.comment);
+        actual.push_back(e.comment);
     }
 
-    QCOMPARE(actual, expected);
+    MNE_COMPARE(actual, expected);
 }
 
 //=============================================================================================================
@@ -262,18 +252,15 @@ void TestCoreEvokedPython::dataSumsAreDistinct()
     // only meaningful while the four sums differ from one another, so if new
     // data ever made two conditions identical the check would quietly weaken
     // and this states that assumption out loud.
-    QList<double> sums;
+    std::vector<double> sums;
     for (const Evoked& e : m_set.evoked) {
-        sums << e.data.sum();
+        sums.push_back(e.data.sum());
     }
 
-    for (int i = 0; i < sums.size(); ++i) {
-        for (int j = i + 1; j < sums.size(); ++j) {
-            QVERIFY2(std::fabs(sums.at(i) - sums.at(j)) > 1.0,
-                     qPrintable(QString("conditions %1 and %2 have near identical data sums, "
-                                        "which makes the pairing check meaningless")
-                                    .arg(i)
-                                    .arg(j)));
+    for (std::size_t i = 0; i < sums.size(); ++i) {
+        for (std::size_t j = i + 1; j < sums.size(); ++j) {
+            MNE_VERIFY2(std::fabs(sums.at(i) - sums.at(j)) > 1.0,
+                        std::format("conditions {} and {} have near identical data sums, which makes the pairing check meaningless", i, j));
         }
     }
 }
@@ -286,62 +273,63 @@ void TestCoreEvokedPython::oldStyleEvoked_matchesPython()
 
     // mne.read_evokeds(..., baseline=None, proj=False): the local 200 Hz channel
     // definitions and calibrations replace the measurement info's.
-    QCOMPARE(e.info.nchan, 6);
-    QCOMPARE(e.info.sfreq, 200.0);
-    QCOMPARE(e.info.chs[5].ch_name, QString("EEG 3"));
-    QCOMPARE(e.nave, 1);
-    QCOMPARE(e.aspect_kind, FIFFV_ASPECT_STD_ERR);
-    QCOMPARE(e.comment, QString("aspect comment"));
-    QCOMPARE(static_cast<int>(e.data.rows()), 6);
-    QCOMPARE(static_cast<int>(e.data.cols()), 20);
-    QVERIFY(std::fabs(e.times[0] + 0.02f) < 1e-7f);
-    QVERIFY(std::fabs(e.data(0, 0) - 0.2766302824020386) < 1e-12);
-    QVERIFY(std::fabs(e.data(5, 19) + 0.12329661194235086) < 1e-12);
-    QVERIFY2(std::fabs(e.data.cwiseAbs().sum() - 304.2275329530239) < 1e-9,
-             qPrintable(QString("abs sum %1").arg(e.data.cwiseAbs().sum(), 0, 'g', 17)));
+    MNE_COMPARE(e.info.nchan, 6);
+    MNE_COMPARE(e.info.sfreq, 200.0);
+    MNE_COMPARE(e.info.chs[5].ch_name, std::string("EEG 3"));
+    MNE_COMPARE(e.nave, 1);
+    MNE_COMPARE(e.aspect_kind, FIFFV_ASPECT_STD_ERR);
+    MNE_COMPARE(e.comment, std::string("aspect comment"));
+    MNE_COMPARE(static_cast<int>(e.data.rows()), 6);
+    MNE_COMPARE(static_cast<int>(e.data.cols()), 20);
+    MNE_VERIFY(std::fabs(e.times[0] + 0.02f) < 1e-7f);
+    MNE_VERIFY(std::fabs(e.data(0, 0) - 0.2766302824020386) < 1e-12);
+    MNE_VERIFY(std::fabs(e.data(5, 19) + 0.12329661194235086) < 1e-12);
+    MNE_VERIFY2(std::fabs(e.data.cwiseAbs().sum() - 304.2275329530239) < 1e-9,
+                std::format("abs sum {:.17g}", e.data.cwiseAbs().sum()));
 }
 
 void TestCoreEvokedPython::readsAndSavesByPath()
 {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const std::string out = dir.filePath("set-ave.fif").toStdString();
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path out = dir.file_path("set-ave.fif");
 
-    QVERIFY(write_evokeds(out, m_set));
+    MNE_VERIFY(write_evokeds(out, m_set));
     const EvokedSet back = read_evokeds(out).value();
-    QCOMPARE(back.evoked.size(), m_set.evoked.size());
-    for (qsizetype i = 0; i < std::ssize(back.evoked); ++i) {
-        QCOMPARE(back.evoked[i].comment, m_set.evoked[i].comment);
-        QVERIFY(back.evoked[i].data.isApprox(m_set.evoked[i].data, 1e-6));
+    MNE_COMPARE(back.evoked.size(), m_set.evoked.size());
+    for (std::ptrdiff_t i = 0; i < std::ssize(back.evoked); ++i) {
+        MNE_COMPARE(back.evoked[i].comment, m_set.evoked[i].comment);
+        MNE_VERIFY(back.evoked[i].data.isApprox(m_set.evoked[i].data, 1e-6));
     }
 
-    QCOMPARE(read_evoked(out, 2).value().comment, m_set.evoked[2].comment);
+    MNE_COMPARE(read_evoked(out, 2).value().comment, m_set.evoked[2].comment);
 
     // The baseline reaches every condition of the set.
     const EvokedSet corrected = read_evokeds(out, {}, {{-0.2f, 0.0f}}).value();
-    QCOMPARE(corrected.evoked[3].baseline, QPair(-0.2f, 0.0f));
-    QVERIFY(corrected.evoked[3].data.isApprox(read_evoked(out, 3, {{-0.2f, 0.0f}}).value().data));
+    MNE_COMPARE(corrected.evoked[3].baseline, std::pair(-0.2f, 0.0f));
+    MNE_VERIFY(corrected.evoked[3].data.isApprox(read_evoked(out, 3, {{-0.2f, 0.0f}}).value().data));
 
     // mne.read_evokeds(fname, condition=["Right visual", 0]) keeps the requested order.
     const EvokedSet picked = read_evokeds(out, {"Right visual", 0}).value();
-    QCOMPARE(picked.evoked.size(), 2);
-    QCOMPARE(picked.evoked[0].comment, QString("Right visual"));
-    QCOMPARE(picked.evoked[1].comment, m_set.evoked[0].comment);
-    QVERIFY(picked.evoked[1].data.isApprox(back.evoked[0].data));
-    QCOMPARE(read_evokeds(out, {0, 4}).error().code, mne::ErrorCode::NotFound);
+    MNE_COMPARE(picked.evoked.size(), 2);
+    MNE_COMPARE(picked.evoked[0].comment, std::string("Right visual"));
+    MNE_COMPARE(picked.evoked[1].comment, m_set.evoked[0].comment);
+    MNE_VERIFY(picked.evoked[1].data.isApprox(back.evoked[0].data));
+    MNE_COMPARE(read_evokeds(out, {0, 4}).error().code, mne::ErrorCode::NotFound);
 
-    const std::string missing = dir.filePath("missing-ave.fif").toStdString();
-    QCOMPARE(read_evokeds(missing).error().code, mne::ErrorCode::Io);
-    QCOMPARE(read_evoked(missing).error().code, mne::ErrorCode::Io);
-    QVERIFY_THROWS_EXCEPTION(mne::Error, read_evokeds(missing).value());
-    const auto covariance = read_evokeds(QString(avePath()).replace("-ave.fif", "-cov.fif").toStdU16String());
-    QCOMPARE(covariance.error().code, mne::ErrorCode::NotFound);
-    QCOMPARE(write_evokeds(dir.filePath("no/dir/set-ave.fif").toStdString(), m_set).error().code, mne::ErrorCode::Io);
+    const std::filesystem::path missing = dir.file_path("missing-ave.fif");
+    MNE_COMPARE(read_evokeds(missing).error().code, mne::ErrorCode::Io);
+    MNE_COMPARE(read_evoked(missing).error().code, mne::ErrorCode::Io);
+    MNE_VERIFY_THROWS_EXCEPTION(mne::Error, read_evokeds(missing).value());
+    std::string covariancePath = avePath();
+    covariancePath.replace(covariancePath.find("-ave.fif"), 8, "-cov.fif");
+    const auto covariance = read_evokeds(covariancePath);
+    MNE_COMPARE(covariance.error().code, mne::ErrorCode::NotFound);
+    MNE_COMPARE(write_evokeds(dir.file_path("no/dir/set-ave.fif"), m_set).error().code, mne::ErrorCode::Io);
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestCoreEvokedPython)
-#include "test_core_evoked_python.moc"
+MNE_TEST_MAIN(TestCoreEvokedPython, MNE_TEST_DATA(conditions_matchPython), MNE_TEST(times_matchPython), MNE_TEST(conditionOrder_matchesPython), MNE_TEST(dataSumsAreDistinct), MNE_TEST(oldStyleEvoked_matchesPython), MNE_TEST(readSelectors_matchPython), MNE_TEST(readsAndSavesByPath))

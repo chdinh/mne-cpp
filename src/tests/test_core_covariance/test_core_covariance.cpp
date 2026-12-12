@@ -17,6 +17,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 #include <mne/core/covariance.h>
@@ -25,19 +26,19 @@
 #include <mne/core/evoked_set.h>
 #include <mne/math/matrix_io.h>
 #include <mne/io/fiff/fiff_raw_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QTemporaryDir>
+#include <mne/base/temporary_directory.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <iostream>
+#include <format>
+#include <vector>
+#include <string>
+#include <cmath>
+#include <algorithm>
+#include <filesystem>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -49,9 +50,9 @@ using namespace Eigen;
 namespace
 {
 
-QString sampleDataPath()
+std::string sampleDataPath()
 {
-    return QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample";
+    return mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample";
 }
 
 MatrixXi deriveStimEvents(const Raw& raw)
@@ -79,23 +80,23 @@ MatrixXi deriveStimEvents(const Raw& raw)
         return MatrixXi();
     }
 
-    QVector<Vector3i> detectedEvents;
+    std::vector<Vector3i> detectedEvents;
     int previousValue = 0;
     for (int sampleOffset = 0; sampleOffset < stimData.cols(); ++sampleOffset) {
-        const int currentValue = qRound(stimData(0, sampleOffset));
+        const int currentValue = static_cast<int>(std::lround(stimData(0, sampleOffset)));
         if (currentValue != previousValue && currentValue != 0) {
-            detectedEvents.append(Vector3i(raw.first_samp + sampleOffset,
-                                           previousValue,
-                                           currentValue));
+            detectedEvents.push_back(Vector3i(raw.first_samp + sampleOffset,
+                                              previousValue,
+                                              currentValue));
         }
         previousValue = currentValue;
     }
 
-    MatrixXi events(detectedEvents.size(), 3);
-    for (int row = 0; row < detectedEvents.size(); ++row) {
-        events(row, 0) = detectedEvents.at(row)(0);
-        events(row, 1) = detectedEvents.at(row)(1);
-        events(row, 2) = detectedEvents.at(row)(2);
+    MatrixXi events(std::ssize(detectedEvents), 3);
+    for (Eigen::Index row = 0; row < events.rows(); ++row) {
+        events(row, 0) = detectedEvents.at(static_cast<std::size_t>(row))(0);
+        events(row, 1) = detectedEvents.at(static_cast<std::size_t>(row))(1);
+        events(row, 2) = detectedEvents.at(static_cast<std::size_t>(row))(2);
     }
 
     return events;
@@ -128,14 +129,12 @@ std::vector<int> uniqueEventCodes(const MatrixXi& events, int maxCodes = -1)
  * @brief The TestCoreCovariance class provides covariance reading verification tests
  *
  */
-class TestCoreCovariance : public QObject
+class TestCoreCovariance
 {
-    Q_OBJECT
-
 public:
     TestCoreCovariance();
 
-private slots:
+public:
     void initTestCase();
     void compareData();
     void compareKind();
@@ -168,11 +167,11 @@ void TestCoreCovariance::initTestCase()
 {
     Log::debug("Epsilon {}", dEpsilon);
     //Read the results produced with MNE-CPP
-    covLoaded = read_cov((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-cov.fif").toStdU16String()).value();
+    covLoaded = read_cov(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-cov.fif").value();
 
     //Read the result data produced with mne_matlab
     MatrixXd data;
-    mne::read_matrix(data, (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref_data_sample_audvis-cov.dat").toStdString());
+    mne::read_matrix(data, mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref_data_sample_audvis-cov.dat");
     covResult.data = data;
 
     covResult.kind = 1;
@@ -193,52 +192,52 @@ void TestCoreCovariance::compareData()
     //    qDebug()<<"abs(mDataDiff.sum()) "<<abs(mDataDiff.sum());
     //    qDebug()<<"epsilon "<<epsilon;
 
-    QVERIFY(std::abs(mDataDiff.sum()) < dEpsilon);
+    MNE_VERIFY(std::abs(mDataDiff.sum()) < dEpsilon);
 }
 
 //=============================================================================================================
 
 void TestCoreCovariance::compareKind()
 {
-    QVERIFY(covResult.kind == covLoaded.kind);
+    MNE_VERIFY(covResult.kind == covLoaded.kind);
 }
 
 //=============================================================================================================
 
 void TestCoreCovariance::compareDiag()
 {
-    QVERIFY(covResult.diag == covLoaded.diag);
+    MNE_VERIFY(covResult.diag == covLoaded.diag);
 }
 
 //=============================================================================================================
 
 void TestCoreCovariance::compareDim()
 {
-    QVERIFY(covResult.dim == covLoaded.dim);
+    MNE_VERIFY(covResult.dim == covLoaded.dim);
 }
 
 //=============================================================================================================
 
 void TestCoreCovariance::compareNfree()
 {
-    QVERIFY(covResult.nfree == covLoaded.nfree);
+    MNE_VERIFY(covResult.nfree == covLoaded.nfree);
 }
 
 //=============================================================================================================
 
 void TestCoreCovariance::computeFromEpochs_sampleRaw()
 {
-    QFile rawFile(sampleDataPath() + "/sample_audvis_trunc_raw.fif");
-    if (!rawFile.exists()) {
-        QSKIP("Sample raw file not found");
+    const std::filesystem::path rawFile = mne::path_from_utf8(sampleDataPath() + "/sample_audvis_trunc_raw.fif");
+    if (!std::filesystem::exists(rawFile)) {
+        MNE_SKIP("Sample raw file not found");
     }
 
-    Raw raw = read_raw_fif((sampleDataPath() + "/sample_audvis_trunc_raw.fif").toStdString()).value();
+    Raw raw = read_raw_fif(sampleDataPath() + "/sample_audvis_trunc_raw.fif").value();
     const MatrixXi events = deriveStimEvents(raw);
-    QVERIFY(events.rows() > 0);
+    MNE_VERIFY(events.rows() > 0);
 
     const std::vector<int> codes = uniqueEventCodes(events, 4);
-    QVERIFY(!codes.empty());
+    MNE_VERIFY(!codes.empty());
 
     const Covariance cov = Covariance::compute_from_epochs(raw,
                                                            events,
@@ -250,11 +249,11 @@ void TestCoreCovariance::computeFromEpochs_sampleRaw()
                                                            true,
                                                            true);
 
-    QVERIFY(!cov.empty());
-    QCOMPARE(cov.dim, raw.info.nchan);
-    QCOMPARE(cov.data.rows(), static_cast<Index>(raw.info.nchan));
-    QCOMPARE(cov.data.cols(), static_cast<Index>(raw.info.nchan));
-    QVERIFY(cov.nfree > 0);
+    MNE_VERIFY(!cov.empty());
+    MNE_COMPARE(cov.dim, raw.info.nchan);
+    MNE_COMPARE(cov.data.rows(), static_cast<Index>(raw.info.nchan));
+    MNE_COMPARE(cov.data.cols(), static_cast<Index>(raw.info.nchan));
+    MNE_VERIFY(cov.nfree > 0);
 }
 
 //=============================================================================================================
@@ -264,74 +263,74 @@ void TestCoreCovariance::computeFromEpochs_matchesPython_data()
     // mne.compute_covariance(mne.Epochs(raw, find_events(raw), event_id=codes, tmin, tmax, baseline, proj=False,
     // reject) with events shifted by round(delay * sfreq), keep_sample_mean=not removeMean, method="empirical",
     // rank="full") (mne 1.11.0). C[MEG0113], C[EEG001], C[MEG0113,EEG001].
-    QTest::addColumn<std::vector<int>>("codes");
-    QTest::addColumn<float>("tmin");
-    QTest::addColumn<float>("tmax");
-    QTest::addColumn<bool>("baseline");
-    QTest::addColumn<float>("bmax");
-    QTest::addColumn<bool>("removeMean");
-    QTest::addColumn<float>("delay");
-    QTest::addColumn<int>("nfree");
-    QTest::addColumn<Vector3d>("ref");
-    QTest::addColumn<double>("eegReject");
-    QTest::newRow("baseline whole window") << std::vector<int>{1, 2} << -0.2f << 0.0f << true << 0.0f << true << 0.0f << 731
-                                           << Vector3d(2.6601752968048106e-30, 6.996080895615044e-17, 5.42158928127522e-24) << 0.0;
-    QTest::newRow("pre-stimulus baseline, mean kept") << std::vector<int>{3} << -0.1f << 0.1f << true << 0.0f << false << 0.0f << 365
-                                                      << Vector3d(1.4593490861834027e-30, 6.011250385749755e-18, 2.5599899614022574e-25) << 0.0;
-    QTest::newRow("no baseline, 50 ms delay") << std::vector<int>{1, 2, 3, 4} << -0.2f << 0.0f << false << 0.0f << true << 0.05f << 1402
-                                              << Vector3d(2.9895179185798132e-30, 1.660296559341988e-16, 9.214041994032018e-24) << 0.0;
+    mne::test::add_column<std::vector<int>>("codes");
+    mne::test::add_column<float>("tmin");
+    mne::test::add_column<float>("tmax");
+    mne::test::add_column<bool>("baseline");
+    mne::test::add_column<float>("bmax");
+    mne::test::add_column<bool>("removeMean");
+    mne::test::add_column<float>("delay");
+    mne::test::add_column<int>("nfree");
+    mne::test::add_column<Vector3d>("ref");
+    mne::test::add_column<double>("eegReject");
+    mne::test::new_row("baseline whole window") << std::vector<int>{1, 2} << -0.2f << 0.0f << true << 0.0f << true << 0.0f << 731
+                                                << Vector3d(2.6601752968048106e-30, 6.996080895615044e-17, 5.42158928127522e-24) << 0.0;
+    mne::test::new_row("pre-stimulus baseline, mean kept") << std::vector<int>{3} << -0.1f << 0.1f << true << 0.0f << false << 0.0f << 365
+                                                           << Vector3d(1.4593490861834027e-30, 6.011250385749755e-18, 2.5599899614022574e-25) << 0.0;
+    mne::test::new_row("no baseline, 50 ms delay") << std::vector<int>{1, 2, 3, 4} << -0.2f << 0.0f << false << 0.0f << true << 0.05f << 1402
+                                                   << Vector3d(2.9895179185798132e-30, 1.660296559341988e-16, 9.214041994032018e-24) << 0.0;
     // reject=dict(eeg=1.4230782369752743e-08), the median EEG peak-to-peak: 6 of 12 epochs kept
-    QTest::newRow("EEG rejection") << std::vector<int>{1, 2} << -0.2f << 0.0f << false << 0.0f << true << 0.0f << 365
-                                   << Vector3d(1.9540370059529494e-30, 8.784207369943824e-18, -2.2173673269083468e-25) << 1.4230782369752743e-08;
+    mne::test::new_row("EEG rejection") << std::vector<int>{1, 2} << -0.2f << 0.0f << false << 0.0f << true << 0.0f << 365
+                                        << Vector3d(1.9540370059529494e-30, 8.784207369943824e-18, -2.2173673269083468e-25) << 1.4230782369752743e-08;
 }
 
 void TestCoreCovariance::computeFromEpochs_matchesPython()
 {
-    QFETCH(std::vector<int>, codes);
-    QFETCH(float, tmin);
-    QFETCH(float, tmax);
-    QFETCH(bool, baseline);
-    QFETCH(float, bmax);
-    QFETCH(bool, removeMean);
-    QFETCH(float, delay);
-    QFETCH(int, nfree);
-    QFETCH(Vector3d, ref);
-    QFETCH(double, eegReject);
+    MNE_FETCH(std::vector<int>, codes);
+    MNE_FETCH(float, tmin);
+    MNE_FETCH(float, tmax);
+    MNE_FETCH(bool, baseline);
+    MNE_FETCH(float, bmax);
+    MNE_FETCH(bool, removeMean);
+    MNE_FETCH(float, delay);
+    MNE_FETCH(int, nfree);
+    MNE_FETCH(Vector3d, ref);
+    MNE_FETCH(double, eegReject);
 
-    QFile rawFile(sampleDataPath() + "/sample_audvis_trunc_raw.fif");
-    if (!rawFile.exists()) {
-        QSKIP("Sample raw file not found");
+    const std::filesystem::path rawFile = mne::path_from_utf8(sampleDataPath() + "/sample_audvis_trunc_raw.fif");
+    if (!std::filesystem::exists(rawFile)) {
+        MNE_SKIP("Sample raw file not found");
     }
-    Raw raw = read_raw_fif((sampleDataPath() + "/sample_audvis_trunc_raw.fif").toStdString()).value();
+    Raw raw = read_raw_fif(sampleDataPath() + "/sample_audvis_trunc_raw.fif").value();
     const MatrixXi events = deriveStimEvents(raw);
 
     RejectionParams rej; // 0 turns a limit off; only the EEG one is under test
     rej.megGradReject = rej.megMagReject = rej.eegReject = rej.eogReject = 0.0f;
     rej.eegReject = static_cast<float>(eegReject);
     const Covariance cov = Covariance::compute_from_epochs(raw, events, codes, tmin, tmax, tmin, bmax, baseline, removeMean, 0, delay, eegReject > 0.0 ? &rej : nullptr);
-    QCOMPARE(cov.nfree, nfree);
+    MNE_COMPARE(cov.nfree, nfree);
     const int i = mne::index_of(cov.names, "MEG 0113");
     const int e = mne::index_of(cov.names, "EEG 001");
     const Vector3d got(cov.data(i, i), cov.data(e, e), cov.data(i, e));
     for (int k = 0; k < 3; ++k)
-        QVERIFY2(std::abs(got[k] - ref[k]) <= 1e-6 * std::abs(ref[k]), qPrintable(QString("entry %1: %2 vs %3").arg(k).arg(got[k], 0, 'g', 17).arg(ref[k], 0, 'g', 17)));
+        MNE_VERIFY2(std::abs(got[k] - ref[k]) <= 1e-6 * std::abs(ref[k]), std::format("entry {}: {:.17g} vs {:.17g}", k, got[k], ref[k]));
 }
 
 //=============================================================================================================
 
 void TestCoreCovariance::saveRoundTrip_computedCovariance()
 {
-    QFile rawFile(sampleDataPath() + "/sample_audvis_trunc_raw.fif");
-    if (!rawFile.exists()) {
-        QSKIP("Sample raw file not found");
+    const std::filesystem::path rawFile = mne::path_from_utf8(sampleDataPath() + "/sample_audvis_trunc_raw.fif");
+    if (!std::filesystem::exists(rawFile)) {
+        MNE_SKIP("Sample raw file not found");
     }
 
-    Raw raw = read_raw_fif((sampleDataPath() + "/sample_audvis_trunc_raw.fif").toStdString()).value();
+    Raw raw = read_raw_fif(sampleDataPath() + "/sample_audvis_trunc_raw.fif").value();
     const MatrixXi events = deriveStimEvents(raw);
-    QVERIFY(events.rows() > 0);
+    MNE_VERIFY(events.rows() > 0);
 
     const std::vector<int> codes = uniqueEventCodes(events, 4);
-    QVERIFY(!codes.empty());
+    MNE_VERIFY(!codes.empty());
 
     const Covariance cov = Covariance::compute_from_epochs(raw,
                                                            events,
@@ -342,33 +341,33 @@ void TestCoreCovariance::saveRoundTrip_computedCovariance()
                                                            0.0f,
                                                            true,
                                                            true);
-    QVERIFY(!cov.empty());
+    MNE_VERIFY(!cov.empty());
 
-    QTemporaryDir tempDir;
-    QVERIFY(tempDir.isValid());
+    mne::TemporaryDirectory tempDir;
+    MNE_VERIFY(tempDir.is_valid());
 
-    const std::string outPath = (tempDir.path() + "/computed-cov.fif").toStdString();
-    QVERIFY(write_cov(outPath, cov));
+    const std::string outPath = mne::utf8_from_path(tempDir.file_path("computed-cov.fif"));
+    MNE_VERIFY(write_cov(outPath, cov));
 
     const auto roundTrip = read_cov(outPath);
-    QVERIFY(roundTrip);
-    QVERIFY(!roundTrip->empty());
-    QCOMPARE(roundTrip->dim, cov.dim);
-    QCOMPARE(roundTrip->names, cov.names);
-    QVERIFY(roundTrip->data.isApprox(cov.data, 1e-9));
+    MNE_VERIFY(roundTrip);
+    MNE_VERIFY(!roundTrip->empty());
+    MNE_COMPARE(roundTrip->dim, cov.dim);
+    MNE_COMPARE(roundTrip->names, cov.names);
+    MNE_VERIFY(roundTrip->data.isApprox(cov.data, 1e-9));
 
     // A raw file is FIFF but holds no covariance.
-    const auto noCov = read_cov(rawFile.fileName().toStdString());
-    QVERIFY(!noCov);
-    QCOMPARE(noCov.error().code, mne::ErrorCode::NotFound);
-    QVERIFY(std::string_view(noCov.error().what()).contains(rawFile.fileName().toStdString()));
-    QVERIFY_THROWS_EXCEPTION(mne::Error, read_cov(rawFile.fileName().toStdU16String()).value());
-    const auto missing = read_cov(tempDir.filePath("missing-cov.fif").toStdString());
-    QVERIFY(!missing);
-    QCOMPARE(missing.error().code, mne::ErrorCode::Io);
-    const auto unwritable = write_cov(tempDir.filePath("no/dir/cov.fif").toStdString(), cov);
-    QVERIFY(!unwritable);
-    QCOMPARE(unwritable.error().code, mne::ErrorCode::Io);
+    const auto noCov = read_cov(mne::utf8_from_path(rawFile));
+    MNE_VERIFY(!noCov);
+    MNE_COMPARE(noCov.error().code, mne::ErrorCode::NotFound);
+    MNE_VERIFY(std::string_view(noCov.error().what()).contains(mne::utf8_from_path(rawFile)));
+    MNE_VERIFY_THROWS_EXCEPTION(mne::Error, read_cov(mne::utf8_from_path(rawFile)).value());
+    const auto missing = read_cov(tempDir.file_path("missing-cov.fif"));
+    MNE_VERIFY(!missing);
+    MNE_COMPARE(missing.error().code, mne::ErrorCode::Io);
+    const auto unwritable = write_cov(tempDir.file_path("no/dir/cov.fif"), cov);
+    MNE_VERIFY(!unwritable);
+    MNE_COMPARE(unwritable.error().code, mne::ErrorCode::Io);
 }
 
 //=============================================================================================================
@@ -381,5 +380,4 @@ void TestCoreCovariance::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestCoreCovariance)
-#include "test_core_covariance.moc"
+MNE_TEST_MAIN(TestCoreCovariance, MNE_TEST(compareData), MNE_TEST(compareKind), MNE_TEST(compareDiag), MNE_TEST(compareDim), MNE_TEST(compareNfree), MNE_TEST(computeFromEpochs_sampleRaw), MNE_TEST_DATA(computeFromEpochs_matchesPython), MNE_TEST(saveRoundTrip_computedCovariance))

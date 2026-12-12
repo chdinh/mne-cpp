@@ -34,6 +34,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/core/covariance.h>
 #include <mne/io/fiff/fiff_cov_io.h>
 #include <mne/base/string_utils.h>
@@ -43,15 +44,6 @@
 #include <mne/io/fiff/fiff_dir_node.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/io/fiff/fiff_raw_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QCoreApplication>
-#include <QFile>
-#include <QRegularExpression>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -65,6 +57,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
+#include <string>
+#include <filesystem>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -79,19 +74,17 @@ using namespace Eigen;
  *
  * @brief The TestCoreCovariancePython class checks the covariance reader against mne-python.
  */
-class TestCoreCovariancePython : public QObject
+class TestCoreCovariancePython
 {
-    Q_OBJECT
-
 public:
     TestCoreCovariancePython() = default;
 
 private:
-    static QString covPath();
+    static std::string covPath();
 
     Covariance m_cov;
 
-private slots:
+public:
     void initTestCase();
     void scalars_matchPython_data();
     void scalars_matchPython();
@@ -107,48 +100,48 @@ private slots:
 // DEFINE METHODS
 //=============================================================================================================
 
-QString TestCoreCovariancePython::covPath()
+std::string TestCoreCovariancePython::covPath()
 {
-    return QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-cov.fif";
+    return mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-cov.fif";
 }
 
 //=============================================================================================================
 
 void TestCoreCovariancePython::initTestCase()
 {
-    if (!QFile::exists(covPath())) {
-        QSKIP("Covariance test data not found");
+    if (!std::filesystem::exists(mne::path_from_utf8(covPath()))) {
+        MNE_SKIP("Covariance test data not found");
     }
 
-    m_cov = read_cov(covPath().toStdU16String()).value();
+    m_cov = read_cov(covPath()).value();
 
-    QVERIFY2(m_cov.dim > 0, "covariance did not load");
+    MNE_VERIFY2(m_cov.dim > 0, "covariance did not load");
 }
 
 //=============================================================================================================
 
 void TestCoreCovariancePython::scalars_matchPython_data()
 {
-    QTest::addColumn<QString>("field");
-    QTest::addColumn<int>("expected");
+    mne::test::add_column<std::string>("field");
+    mne::test::add_column<int>("expected");
 
-    QTest::newRow("kind") << "kind" << 1; // FIFFV_MNE_NOISE_COV
-    QTest::newRow("dim") << "dim" << 366;
-    QTest::newRow("nfree") << "nfree" << 15972;
-    QTest::newRow("diag") << "diag" << int{0}; // stored full, not diagonal
-    QTest::newRow("n_names") << "n_names" << 366;
-    QTest::newRow("n_bads") << "n_bads" << 2;
-    QTest::newRow("n_projs") << "n_projs" << 4;
-    QTest::newRow("rows") << "rows" << 366;
-    QTest::newRow("cols") << "cols" << 366;
+    mne::test::new_row("kind") << "kind" << 1; // FIFFV_MNE_NOISE_COV
+    mne::test::new_row("dim") << "dim" << 366;
+    mne::test::new_row("nfree") << "nfree" << 15972;
+    mne::test::new_row("diag") << "diag" << int{0}; // stored full, not diagonal
+    mne::test::new_row("n_names") << "n_names" << 366;
+    mne::test::new_row("n_bads") << "n_bads" << 2;
+    mne::test::new_row("n_projs") << "n_projs" << 4;
+    mne::test::new_row("rows") << "rows" << 366;
+    mne::test::new_row("cols") << "cols" << 366;
 }
 
 //=============================================================================================================
 
 void TestCoreCovariancePython::scalars_matchPython()
 {
-    QFETCH(QString, field);
-    QFETCH(int, expected);
+    MNE_FETCH(std::string, field);
+    MNE_FETCH(int, expected);
 
     int actual = -1;
     if (field == "kind")
@@ -170,9 +163,9 @@ void TestCoreCovariancePython::scalars_matchPython()
     else if (field == "cols")
         actual = static_cast<int>(m_cov.data.cols());
     else
-        QFAIL("unknown field");
+        MNE_FAIL("unknown field");
 
-    QCOMPARE(actual, expected);
+    MNE_COMPARE(actual, expected);
 }
 
 //=============================================================================================================
@@ -182,17 +175,17 @@ void TestCoreCovariancePython::channelNames_matchPython()
     // The names order is what maps a covariance entry onto a channel. If it
     // slips, every row and column refers to the wrong sensor while the matrix
     // still looks perfectly well formed.
-    QCOMPARE(m_cov.names.size(), 366);
+    MNE_COMPARE(m_cov.names.size(), 366);
 
     // Names as stored in the file, as mne-python reads them.
-    QCOMPARE(m_cov.names.front(), QString("MEG 0113"));
-    QCOMPARE(m_cov.names.back(), QString("EEG 060"));
-    QCOMPARE(m_cov.bads.size(), 2);
-    QVERIFY(std::ranges::contains(m_cov.bads, "MEG 2443"));
-    QVERIFY(std::ranges::contains(m_cov.bads, "EEG 053"));
+    MNE_COMPARE(m_cov.names.front(), std::string("MEG 0113"));
+    MNE_COMPARE(m_cov.names.back(), std::string("EEG 060"));
+    MNE_COMPARE(m_cov.bads.size(), 2);
+    MNE_VERIFY(std::ranges::contains(m_cov.bads, "MEG 2443"));
+    MNE_VERIFY(std::ranges::contains(m_cov.bads, "EEG 053"));
 
     // The name list has to line up with the matrix it describes.
-    QCOMPARE(m_cov.names.size(), static_cast<int>(m_cov.data.rows()));
+    MNE_COMPARE(m_cov.names.size(), static_cast<int>(m_cov.data.rows()));
 }
 
 //=============================================================================================================
@@ -211,21 +204,15 @@ void TestCoreCovariancePython::data_matchesPython()
     const double expSum = 2.229105787152e-13;
     const double expD00 = 2.272355891907e-23;
 
-    QVERIFY2(std::fabs(trace - expTrace) / std::fabs(expTrace) < 1.0e-9,
-             qPrintable(QString("trace is %1, mne-python says %2")
-                            .arg(trace, 0, 'e', 12)
-                            .arg(expTrace, 0, 'e', 12)));
+    MNE_VERIFY2(std::fabs(trace - expTrace) / std::fabs(expTrace) < 1.0e-9,
+                std::format("trace is {:.12e}, mne-python says {:.12e}", trace, expTrace));
 
     // Summing every entry pins all 366x366 values rather than a chosen few.
-    QVERIFY2(std::fabs(sum - expSum) / std::fabs(expSum) < 1.0e-9,
-             qPrintable(QString("sum is %1, mne-python says %2")
-                            .arg(sum, 0, 'e', 12)
-                            .arg(expSum, 0, 'e', 12)));
+    MNE_VERIFY2(std::fabs(sum - expSum) / std::fabs(expSum) < 1.0e-9,
+                std::format("sum is {:.12e}, mne-python says {:.12e}", sum, expSum));
 
-    QVERIFY2(std::fabs(d00 - expD00) / std::fabs(expD00) < 1.0e-9,
-             qPrintable(QString("data(0,0) is %1, mne-python says %2")
-                            .arg(d00, 0, 'e', 12)
-                            .arg(expD00, 0, 'e', 12)));
+    MNE_VERIFY2(std::fabs(d00 - expD00) / std::fabs(expD00) < 1.0e-9,
+                std::format("data(0,0) is {:.12e}, mne-python says {:.12e}", d00, expD00));
 }
 
 //=============================================================================================================
@@ -236,27 +223,26 @@ void TestCoreCovariancePython::data_isSymmetric()
     // lower triangle, so this checks that the reader mirrored it correctly
     // rather than leaving half the matrix at zero.
     const MatrixXd& d = m_cov.data;
-    QCOMPARE(d.rows(), d.cols());
+    MNE_COMPARE(d.rows(), d.cols());
 
     const double asym = (d - d.transpose()).cwiseAbs().maxCoeff();
-    QVERIFY2(asym == 0.0,
-             qPrintable(QString("covariance is not symmetric, max |C - C^T| = %1")
-                            .arg(asym, 0, 'e', 3)));
+    MNE_VERIFY2(asym == 0.0,
+                std::format("covariance is not symmetric, max |C - C^T| = {:.3e}", asym));
 
     // The diagonal holds variances, which cannot be negative.
-    QVERIFY2(d.diagonal().minCoeff() > 0.0, "covariance has a non positive variance on its diagonal");
+    MNE_VERIFY2(d.diagonal().minCoeff() > 0.0, "covariance has a non positive variance on its diagonal");
 
     // The grand average weights each covariance by its degrees of freedom; mismatched sizes give none
     Covariance twice = m_cov;
     twice.data *= 2.0;
     twice.nfree = 3 * m_cov.nfree;
     const Covariance grand = Covariance::compute_grand_average({m_cov, twice});
-    QCOMPARE(grand.nfree, 4 * m_cov.nfree);
-    QVERIFY(grand.data.isApprox(1.75 * d));
-    QCOMPARE(Covariance::compute_grand_average({}).dim, -1);
+    MNE_COMPARE(grand.nfree, 4 * m_cov.nfree);
+    MNE_VERIFY(grand.data.isApprox(1.75 * d));
+    MNE_COMPARE(Covariance::compute_grand_average({}).dim, -1);
     Covariance smaller = m_cov.pick_channels(StringList(m_cov.names.begin() + 0, m_cov.names.begin() + 0 + 3));
-    QCOMPARE(Covariance::compute_grand_average({m_cov, smaller}).dim, -1);
-    QCOMPARE(write_cov({}, m_cov).error().code, mne::ErrorCode::Io);
+    MNE_COMPARE(Covariance::compute_grand_average({m_cov, smaller}).dim, -1);
+    MNE_COMPARE(write_cov({}, m_cov).error().code, mne::ErrorCode::Io);
 }
 
 //=============================================================================================================
@@ -265,12 +251,12 @@ void TestCoreCovariancePython::missingKind_isReported()
 {
     // Asking for a kind the file does not contain has to fail rather than
     // return whatever covariance happens to be there first.
-    FIFFStream stream(covPath().toStdU16String());
-    QVERIFY(stream.open());
+    FIFFStream stream(covPath());
+    MNE_VERIFY(stream.open());
 
     Covariance cov;
     const bool ok = stream.read_cov(stream.dirtree(), FIFFV_MNE_FMRI_PRIOR_COV, cov);
-    QVERIFY2(!ok, "reading an absent covariance kind reported success");
+    MNE_VERIFY2(!ok, "reading an absent covariance kind reported success");
 
     stream.close();
 }
@@ -281,26 +267,26 @@ void TestCoreCovariancePython::regularize_matchesPython_data()
 {
     // mne.cov.regularize(cov, read_info(sample_audvis_trunc_raw.fif), mag=0.1, grad=0.05, eeg=0.2,
     // proj=..., rank="full"): trace, sum |C|, C[MEG0111,MEG0111], C[EEG001,EEG001], C[MEG0112,MEG0112].
-    QTest::addColumn<bool>("proj");
-    QTest::addColumn<double>("trace");
-    QTest::addColumn<double>("absSum");
-    QTest::addColumn<double>("grad11");
-    QTest::addColumn<double>("eeg1");
-    QTest::addColumn<double>("mag12");
-    QTest::newRow("with SSP") << true << 1.386792121597564e-09 << 2.0671792043092587e-08 << 6.036611780302426e-26 << 4.648008748962221e-11 << 6.1608397326172324e-24;
-    QTest::newRow("without SSP") << false << 1.3867921217721483e-09 << 2.0640104718027955e-08 << 6.03548239156651e-26 << 4.648008832222862e-11 << 6.1608397326172324e-24;
+    mne::test::add_column<bool>("proj");
+    mne::test::add_column<double>("trace");
+    mne::test::add_column<double>("absSum");
+    mne::test::add_column<double>("grad11");
+    mne::test::add_column<double>("eeg1");
+    mne::test::add_column<double>("mag12");
+    mne::test::new_row("with SSP") << true << 1.386792121597564e-09 << 2.0671792043092587e-08 << 6.036611780302426e-26 << 4.648008748962221e-11 << 6.1608397326172324e-24;
+    mne::test::new_row("without SSP") << false << 1.3867921217721483e-09 << 2.0640104718027955e-08 << 6.03548239156651e-26 << 4.648008832222862e-11 << 6.1608397326172324e-24;
 }
 
 void TestCoreCovariancePython::regularize_matchesPython()
 {
-    QFETCH(bool, proj);
-    QFETCH(double, trace);
-    QFETCH(double, absSum);
-    QFETCH(double, grad11);
-    QFETCH(double, eeg1);
-    QFETCH(double, mag12);
+    MNE_FETCH(bool, proj);
+    MNE_FETCH(double, trace);
+    MNE_FETCH(double, absSum);
+    MNE_FETCH(double, grad11);
+    MNE_FETCH(double, eeg1);
+    MNE_FETCH(double, mag12);
 
-    const Raw raw = read_raw_fif((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+    const Raw raw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").value();
     // The covariance names channels as stored ("MEG 0111"); MNE-CPP's info strips the space.
     Info info = raw.info;
     const Covariance& cov = m_cov;
@@ -312,27 +298,26 @@ void TestCoreCovariancePython::regularize_matchesPython()
     auto close = [](double got, double want) {
         return std::abs(got - want) <= 1e-9 * std::abs(want);
     };
-    QVERIFY2(close(reg.data.trace(), trace), qPrintable(QString("trace %1").arg(reg.data.trace(), 0, 'g', 17)));
-    QVERIFY2(close(reg.data.cwiseAbs().sum(), absSum), qPrintable(QString("sum %1").arg(reg.data.cwiseAbs().sum(), 0, 'g', 17)));
-    QVERIFY2(close(at("MEG 0111", "MEG 0111"), grad11), qPrintable(QString("grad %1").arg(at("MEG 0111", "MEG 0111"), 0, 'g', 17)));
-    QVERIFY2(close(at("EEG 001", "EEG 001"), eeg1), qPrintable(QString("eeg %1").arg(at("EEG 001", "EEG 001"), 0, 'g', 17)));
-    QVERIFY2(close(at("MEG 0112", "MEG 0112"), mag12), qPrintable(QString("mag %1").arg(at("MEG 0112", "MEG 0112"), 0, 'g', 17)));
+    MNE_VERIFY2(close(reg.data.trace(), trace), std::format("trace {:.17g}", reg.data.trace()));
+    MNE_VERIFY2(close(reg.data.cwiseAbs().sum(), absSum), std::format("sum {:.17g}", reg.data.cwiseAbs().sum()));
+    MNE_VERIFY2(close(at("MEG 0111", "MEG 0111"), grad11), std::format("grad {:.17g}", at("MEG 0111", "MEG 0111")));
+    MNE_VERIFY2(close(at("EEG 001", "EEG 001"), eeg1), std::format("eeg {:.17g}", at("EEG 001", "EEG 001")));
+    MNE_VERIFY2(close(at("MEG 0112", "MEG 0112"), mag12), std::format("mag {:.17g}", at("MEG 0112", "MEG 0112")));
 
     // A zero amount leaves that channel type alone; excluding every EEG channel leaves EEG untouched too
     const Covariance noEeg = cov.regularize(info, 0.1, 0.05, 0.0, proj);
-    QCOMPARE(noEeg.data(mne::index_of(noEeg.names, "EEG 001"), mne::index_of(noEeg.names, "EEG 001")), cov.data(mne::index_of(cov.names, "EEG 001"), mne::index_of(cov.names, "EEG 001")));
+    MNE_COMPARE(noEeg.data(mne::index_of(noEeg.names, "EEG 001"), mne::index_of(noEeg.names, "EEG 001")), cov.data(mne::index_of(cov.names, "EEG 001"), mne::index_of(cov.names, "EEG 001")));
     StringList eegNames;
     for (const ChannelInfo& ch : info.chs) {
         if (ch.kind == FIFFV_EEG_CH)
             eegNames.push_back(ch.ch_name);
     }
     const Covariance excluded = cov.regularize(info, 0.1, 0.05, 0.2, proj, eegNames);
-    QCOMPARE(excluded.data(mne::index_of(excluded.names, "EEG 001"), mne::index_of(excluded.names, "EEG 001")), cov.data(mne::index_of(cov.names, "EEG 001"), mne::index_of(cov.names, "EEG 001")));
+    MNE_COMPARE(excluded.data(mne::index_of(excluded.names, "EEG 001"), mne::index_of(excluded.names, "EEG 001")), cov.data(mne::index_of(cov.names, "EEG 001"), mne::index_of(cov.names, "EEG 001")));
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestCoreCovariancePython)
-#include "test_core_covariance_python.moc"
+MNE_TEST_MAIN(TestCoreCovariancePython, MNE_TEST_DATA(scalars_matchPython), MNE_TEST(channelNames_matchPython), MNE_TEST(data_matchesPython), MNE_TEST(data_isSymmetric), MNE_TEST(missingKind_isReported), MNE_TEST_DATA(regularize_matchesPython))
