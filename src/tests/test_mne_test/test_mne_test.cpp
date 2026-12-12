@@ -81,6 +81,15 @@ public:
         MNE_VERIFY(!mne::test::detail::equal(-inf, inf));
         MNE_VERIFY(!mne::test::detail::equal(1.0, nan));
         MNE_COMPARE(0.1 + 0.2, 0.3);
+        // Qt's qFuzzyCompare and qFuzzyIsNull
+        MNE_VERIFY(mne::test::fuzzy_compare(1.0, 1.0 + 1e-13));
+        MNE_VERIFY(!mne::test::fuzzy_compare(1.0, 1.0 + 1e-11));
+        MNE_VERIFY(mne::test::fuzzy_compare(-59.5238f, -59.5238f * (1.0f + 1e-6f)));
+        MNE_VERIFY(!mne::test::fuzzy_compare(0.0, 1e-300));
+        MNE_VERIFY(mne::test::fuzzy_is_null(1e-13));
+        MNE_VERIFY(!mne::test::fuzzy_is_null(1e-11));
+        MNE_VERIFY(mne::test::fuzzy_is_null(-1e-6f));
+        MNE_VERIFY(!mne::test::fuzzy_is_null(1e-4f));
     }
 
     void stringsAndIntegers()

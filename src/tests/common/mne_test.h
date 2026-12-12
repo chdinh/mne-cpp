@@ -441,6 +441,39 @@ inline bool current_test_failed()
 
 //=============================================================================================================
 /**
+ * Qt's qFuzzyCompare: equal up to a relative 1e-12 (double) or 1e-5 (float); not for values near zero.
+ *
+ * @param[in] a   A value.
+ * @param[in] b   The value it is compared with.
+ *
+ * @return Whether @p a and @p b are equal up to the relative tolerance.
+ *
+ * @since 3.0.0
+ */
+template<std::floating_point T>
+bool fuzzy_compare(T a, T b)
+{
+    return detail::fuzzy_compare(a, b);
+}
+
+//=============================================================================================================
+/**
+ * Qt's qFuzzyIsNull: at most 1e-12 (double) or 1e-5 (float) from zero.
+ *
+ * @param[in] value   A value.
+ *
+ * @return Whether @p value is zero up to the absolute tolerance.
+ *
+ * @since 3.0.0
+ */
+template<std::floating_point T>
+bool fuzzy_is_null(T value)
+{
+    return detail::fuzzy_is_null(value);
+}
+
+//=============================================================================================================
+/**
  * Runs the functions of a suite; MNE_TEST_MAIN calls it.
  *
  * @since 3.0.0
