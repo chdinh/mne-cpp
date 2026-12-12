@@ -15,6 +15,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/child_process.h"
 #include "../common/mne_test.h"
 
 #include <mne/base/process.h>
@@ -26,6 +27,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
@@ -204,6 +206,46 @@ public:
         MNE_VERIFY2(out.find("after the failure") == std::string::npos, out);
     }
 
+    /** A child process the test talks to while it runs (QProcess): its output as it arrives, kill() and its result. */
+    void childProcess()
+    {
+        mne::ProcessOptions options;
+        options.environment = {{"MNE_TEST_RUN_CHILD", "1"}};
+        mne::test::ChildProcess child(mne::test::sibling_executable("test_mne_test"), {}, options);
+        MNE_VERIFY(child.wait_for_started());
+        MNE_VERIFY2(child.wait_for_output("ready", std::chrono::seconds(30)), child.output());
+        MNE_VERIFY(child.running());
+        MNE_VERIFY(child.wait_for_more_output(0, std::chrono::milliseconds(10)));
+        MNE_VERIFY(!child.wait_for_finished(std::chrono::milliseconds(50)));
+        child.kill();
+        MNE_VERIFY(!child.running());
+        const mne::ProcessResult result = child.result();
+        MNE_VERIFY(result.started);
+        MNE_VERIFY(result.cancelled);
+        MNE_COMPARE(result.std_out, std::string("ready\n"));
+        MNE_COMPARE(child.std_err(), std::string("error output\n"));
+        MNE_COMPARE(child.output().size(), std::string("ready\nerror output\n").size());
+
+        mne::test::ChildProcess missing(mne::executable_dir() / "no_such_program", {});
+        MNE_VERIFY(!missing.wait_for_started());
+        MNE_VERIFY(!missing.result().started);
+    }
+
+    /** QStandardPaths::findExecutable() and the programs beside the test. */
+    void executables()
+    {
+        MNE_COMPARE(mne::test::sibling_executable("test_mne_test"), mne::executable_dir() / kSelf);
+        MNE_VERIFY(std::filesystem::exists(mne::test::sibling_executable("test_mne_test")));
+#ifdef _WIN32
+        const std::filesystem::path shell = mne::test::find_executable("cmd");
+#else
+        const std::filesystem::path shell = mne::test::find_executable("sh");
+#endif
+        MNE_VERIFY(!shell.empty());
+        MNE_VERIFY(shell.is_absolute() || shell.has_parent_path());
+        MNE_VERIFY(mne::test::find_executable("no_such_program_of_mne_cpp").empty());
+    }
+
 private:
     std::vector<std::string> m_events;
     std::vector<std::string> m_rows;
@@ -277,6 +319,15 @@ public:
 
 int main(int argc, char** argv)
 {
+    if (std::getenv("MNE_TEST_RUN_CHILD") != nullptr) {
+        // Runs until the test kills it
+        std::printf("ready\n");
+        std::fflush(stdout);
+        std::fprintf(stderr, "error output\n");
+        std::fflush(stderr);
+        std::this_thread::sleep_for(std::chrono::seconds(60));
+        return 0;
+    }
     if (std::getenv("MNE_TEST_RUN_FAILING") != nullptr) {
         using MneTestSuite = TestFailing;
         return mne::test::run<TestFailing>("TestFailing",
@@ -287,6 +338,7 @@ int main(int argc, char** argv)
     using MneTestSuite = TestFramework;
     return mne::test::run<TestFramework>("TestFramework",
                                          {MNE_TEST(floatingPoint), MNE_TEST(stringsAndIntegers), MNE_TEST_DATA(square), MNE_TEST(skipped),
-                                          MNE_TEST(hooksAndRows), MNE_TEST(pollingAndExceptions), MNE_TEST(homePath), MNE_TEST(environment), MNE_TEST(failingSuite)},
+                                          MNE_TEST(hooksAndRows), MNE_TEST(pollingAndExceptions), MNE_TEST(homePath), MNE_TEST(environment), MNE_TEST(failingSuite),
+                                          MNE_TEST(childProcess), MNE_TEST(executables)},
                                          argc, argv);
 }
