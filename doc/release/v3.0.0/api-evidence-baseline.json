@@ -4,7 +4,7 @@
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
     "exported_classes": 558,
-    "exported_free_functions": 417,
+    "exported_free_functions": 419,
     "registered_classes": 822,
     "exported_not_registered": 5,
     "registered_function_modules": 13,
@@ -1591,6 +1591,16 @@
     },
     {
       "name": "estimate_mri_fiducials",
+      "header": "fwd/surface/head_to_mri_fit.h",
+      "library": "fwd"
+    },
+    {
+      "name": "read_mri_to_mni",
+      "header": "fwd/surface/head_to_mri_fit.h",
+      "library": "fwd"
+    },
+    {
+      "name": "estimate_talairach_rigid",
       "header": "fwd/surface/head_to_mri_fit.h",
       "library": "fwd"
     },
