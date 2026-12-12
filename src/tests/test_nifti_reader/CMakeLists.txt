@@ -5,14 +5,6 @@
 cmake_minimum_required(VERSION 3.14)
 project(test_nifti_reader LANGUAGES CXX)
 
-set(CMAKE_AUTOUIC ON)
-set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTORCC ON)
-
-set(QT_REQUIRED_COMPONENTS Core Test)
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
-
 # The zlib mne_base uses (re-used for synthesising a .nii.gz fixture inside the test).
 if(TARGET mnecpp_zlib)
     set(ZLIB_TARGET mnecpp_zlib)
@@ -23,21 +15,13 @@ endif()
 
 set(SOURCES test_nifti_reader.cpp)
 
-if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
-    qt_add_executable(${PROJECT_NAME} MANUAL_FINALIZATION ${SOURCES})
-else()
-    add_executable(${PROJECT_NAME} ${SOURCES})
-endif()
-
-set(QT_REQUIRED_COMPONENT_LIBS ${QT_REQUIRED_COMPONENTS})
-list(TRANSFORM QT_REQUIRED_COMPONENT_LIBS PREPEND "Qt${QT_VERSION_MAJOR}::")
+add_executable(${PROJECT_NAME} ${SOURCES})
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    ${QT_REQUIRED_COMPONENT_LIBS}
-    mne_mri
-    mne_io
     mne_base
-    mne_math
+    mne_core
+    mne_io
+    mne_mri
     Eigen3::Eigen
     ${ZLIB_TARGET}
 )
@@ -55,6 +39,3 @@ mne_add_test(${PROJECT_NAME}
     TIMEOUT 60
     ENVIRONMENT "DYLD_LIBRARY_PATH=${BINARY_OUTPUT_DIRECTORY}/lib")
 
-if(QT_VERSION_MAJOR EQUAL 6)
-    qt_finalize_executable(${PROJECT_NAME})
-endif()

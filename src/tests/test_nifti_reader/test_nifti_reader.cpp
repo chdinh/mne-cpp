@@ -21,6 +21,10 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
+#include <mne/base/endian.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/mri/nifti_reader.h>
 #include <mne/mri/mri_types.h>
 #include <mne/mri/mri_volume.h>
@@ -28,19 +32,18 @@
 #include <zlib.h>
 
 //=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QByteArray>
-#include <QFile>
-#include <QtEndian>
-#include <QtTest>
-#include <QTemporaryDir>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <system_error>
+#include <string>
+#include <vector>
+#include <cstdint>
+#include <utility>
+#include <cmath>
 #include <algorithm>
 #include <cstring>
 
@@ -49,35 +52,33 @@ using namespace mne;
 namespace
 {
 
-QByteArray makeSyntheticNifti(int nx, int ny, int nz, float dx, float dy, float dz)
+std::string makeSyntheticNifti(int nx, int ny, int nz, float dx, float dy, float dz)
 {
     // 348-byte header + 4-byte gap to vox_offset (352), then nx*ny*nz floats in fortran order.
     const int hdrSize = 348;
     const int dataOff = 352;
-    QByteArray buf;
-    buf.resize(dataOff + nx * ny * nz * 4);
-    std::memset(buf.data(), 0, buf.size());
+    std::string buf(static_cast<std::size_t>(dataOff + nx * ny * nz * 4), '\0');
 
-    auto putI32 = [&](int off, qint32 v) {
-        qint32 le = qToLittleEndian<qint32>(v);
+    auto putI32 = [&](int off, std::int32_t v) {
+        std::int32_t le = mne::to_little_endian<std::int32_t>(v);
         std::memcpy(buf.data() + off, &le, 4);
     };
-    auto putI16 = [&](int off, qint16 v) {
-        qint16 le = qToLittleEndian<qint16>(v);
+    auto putI16 = [&](int off, std::int16_t v) {
+        std::int16_t le = mne::to_little_endian<std::int16_t>(v);
         std::memcpy(buf.data() + off, &le, 2);
     };
     auto putF32 = [&](int off, float v) {
-        quint32 raw;
+        std::uint32_t raw;
         std::memcpy(&raw, &v, 4);
-        quint32 le = qToLittleEndian<quint32>(raw);
+        std::uint32_t le = mne::to_little_endian<std::uint32_t>(raw);
         std::memcpy(buf.data() + off, &le, 4);
     };
 
     putI32(0, hdrSize); // sizeof_hdr
     putI16(40, 3);      // dim[0] = ndim
-    putI16(42, static_cast<qint16>(nx));
-    putI16(44, static_cast<qint16>(ny));
-    putI16(46, static_cast<qint16>(nz));
+    putI16(42, static_cast<std::int16_t>(nx));
+    putI16(44, static_cast<std::int16_t>(ny));
+    putI16(46, static_cast<std::int16_t>(nz));
     putI16(48, 1);    // dim[4] = nt
     putI16(70, 16);   // datatype = DT_FLOAT32
     putI16(72, 32);   // bitpix
@@ -111,9 +112,9 @@ QByteArray makeSyntheticNifti(int nx, int ny, int nz, float dx, float dy, float 
             for (int ix = 0; ix < nx; ++ix) {
                 const int idx = ix + nx * (iy + ny * iz);
                 float v = static_cast<float>(ix + 10 * iy + 100 * iz);
-                quint32 raw;
+                std::uint32_t raw;
                 std::memcpy(&raw, &v, 4);
-                quint32 le = qToLittleEndian<quint32>(raw);
+                std::uint32_t le = mne::to_little_endian<std::uint32_t>(raw);
                 std::memcpy(data + idx * 4, &le, 4);
             }
         }
@@ -122,7 +123,15 @@ QByteArray makeSyntheticNifti(int nx, int ny, int nz, float dx, float dy, float 
     return buf;
 }
 
-bool writeGz(const QString& path, const QByteArray& raw)
+/** Writes @p bytes to the file @p path; true when all were written. */
+bool writeFile(const std::filesystem::path& path, const std::string& bytes)
+{
+    std::ofstream file(path, std::ios::binary);
+    file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    return file.good();
+}
+
+bool writeGz(const std::string& path, const std::string& raw)
 {
     // Compress in memory with a gzip wrapper (MAX_WBITS + 16), mirroring the
     // library's inflateInit2(&strm, MAX_WBITS + 16) decoder.
@@ -132,9 +141,8 @@ bool writeGz(const QString& path, const QByteArray& raw)
         return false;
     }
 
-    QByteArray out;
-    out.resize(static_cast<int>(deflateBound(&strm, static_cast<uLong>(raw.size()))));
-    strm.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(raw.constData()));
+    std::string out(deflateBound(&strm, static_cast<uLong>(raw.size())), '\0');
+    strm.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(raw.data()));
     strm.avail_in = static_cast<uInt>(raw.size());
     strm.next_out = reinterpret_cast<Bytef*>(out.data());
     strm.avail_out = static_cast<uInt>(out.size());
@@ -145,24 +153,15 @@ bool writeGz(const QString& path, const QByteArray& raw)
     if (ret != Z_STREAM_END) {
         return false;
     }
-    out.resize(static_cast<int>(produced));
-
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly)) {
-        return false;
-    }
-    const qint64 written = file.write(out);
-    file.close();
-    return written == out.size();
+    out.resize(produced);
+    return writeFile(mne::path_from_utf8(path), out);
 }
 
 } // namespace
 
-class TestNIfTIReader : public QObject
+class TestNIfTIReader
 {
-    Q_OBJECT
-
-private slots:
+public:
     void roundTripNii();
     void roundTripNiiGz();
     void readsEveryDatatypeAndForm_data();
@@ -174,83 +173,78 @@ void TestNIfTIReader::roundTripNii()
 {
     const int nx = 4, ny = 5, nz = 6;
     const float dx = 1.5f, dy = 1.25f, dz = 2.0f;
-    QByteArray buf = makeSyntheticNifti(nx, ny, nz, dx, dy, dz);
+    const std::string buf = makeSyntheticNifti(nx, ny, nz, dx, dy, dz);
 
-    QTemporaryFile tmp(QDir::tempPath() + QStringLiteral("/mne_nifti_XXXXXX.nii"));
-    QVERIFY(tmp.open());
-    tmp.write(buf);
-    tmp.flush();
-    const QString path = tmp.fileName();
-    tmp.close();
+    const mne::TemporaryDirectory dir{"test_nifti_reader"};
+    const std::string path = mne::utf8_from_path(dir.file_path("volume.nii"));
+    MNE_VERIFY(writeFile(mne::path_from_utf8(path), buf));
 
     MRIVolume vol;
-    QVERIFY(vol.read(path.toStdString()));
-    QVERIFY(vol.isValid());
-    QCOMPARE(vol.width, nx);
-    QCOMPARE(vol.height, ny);
-    QCOMPARE(vol.depth, nz);
-    QCOMPARE(vol.slices.size(), nz);
-    QVERIFY(std::abs(vol.xsize - dx) < 1e-4f);
-    QVERIFY(std::abs(vol.ysize - dy) < 1e-4f);
-    QVERIFY(std::abs(vol.zsize - dz) < 1e-4f);
+    MNE_VERIFY(vol.read(path));
+    MNE_VERIFY(vol.isValid());
+    MNE_COMPARE(vol.width, nx);
+    MNE_COMPARE(vol.height, ny);
+    MNE_COMPARE(vol.depth, nz);
+    MNE_COMPARE(vol.slices.size(), nz);
+    MNE_VERIFY(std::abs(vol.xsize - dx) < 1e-4f);
+    MNE_VERIFY(std::abs(vol.ysize - dy) < 1e-4f);
+    MNE_VERIFY(std::abs(vol.zsize - dz) < 1e-4f);
 
     const auto& sliceMid = vol.slices[nz / 2];
-    QCOMPARE(sliceMid.pixelFormat, FIFFV_MRI_PIXEL_FLOAT);
-    QCOMPARE(sliceMid.pixelsFloat.size(), nx * ny);
+    MNE_COMPARE(sliceMid.pixelFormat, FIFFV_MRI_PIXEL_FLOAT);
+    MNE_COMPARE(sliceMid.pixelsFloat.size(), nx * ny);
     const float expected = static_cast<float>(0 + 10 * 0 + 100 * (nz / 2));
-    QVERIFY(std::abs(sliceMid.pixelsFloat[0] - expected) < 1e-4f);
+    MNE_VERIFY(std::abs(sliceMid.pixelsFloat[0] - expected) < 1e-4f);
 
     const float expectedCorner = static_cast<float>((nx - 1) + 10 * (ny - 1) + 100 * (nz / 2));
-    QVERIFY(std::abs(sliceMid.pixelsFloat[nx * ny - 1] - expectedCorner) < 1e-4f);
+    MNE_VERIFY(std::abs(sliceMid.pixelsFloat[nx * ny - 1] - expectedCorner) < 1e-4f);
 }
 
 void TestNIfTIReader::roundTripNiiGz()
 {
     const int nx = 3, ny = 3, nz = 3;
-    QByteArray buf = makeSyntheticNifti(nx, ny, nz, 1.0f, 1.0f, 1.0f);
+    const std::string buf = makeSyntheticNifti(nx, ny, nz, 1.0f, 1.0f, 1.0f);
 
-    QTemporaryFile tmp(QDir::tempPath() + QStringLiteral("/mne_nifti_XXXXXX.nii.gz"));
-    QVERIFY(tmp.open());
-    const QString path = tmp.fileName();
-    tmp.close();
-    tmp.setAutoRemove(true);
-    QVERIFY2(writeGz(path, buf), "failed to gzip synthetic NIfTI");
+    const mne::TemporaryDirectory dir{"test_nifti_reader"};
+    MNE_VERIFY(dir.is_valid());
+    const std::string path = mne::utf8_from_path(dir.file_path("volume.nii.gz"));
+    MNE_VERIFY2(writeGz(path, buf), "failed to gzip synthetic NIfTI");
 
     MRIVolume vol;
-    QVERIFY(vol.read(path.toStdString()));
-    QCOMPARE(vol.width, nx);
-    QCOMPARE(vol.depth, nz);
-    QVERIFY(!vol.slices.empty());
-    QCOMPARE(vol.slices.back().pixelsFloat.size(), nx * ny);
+    MNE_VERIFY(vol.read(path));
+    MNE_COMPARE(vol.width, nx);
+    MNE_COMPARE(vol.depth, nz);
+    MNE_VERIFY(!vol.slices.empty());
+    MNE_COMPARE(vol.slices.back().pixelsFloat.size(), nx * ny);
 }
 
 namespace
 {
 
 // Rewrites the synthetic float volume as another datatype and byte order, with a qform instead of the sform
-QByteArray variant(qint16 datatype, int bytesPerVoxel, bool bigEndian, bool qform, float slope, float inter)
+std::string variant(std::int16_t datatype, int bytesPerVoxel, bool bigEndian, bool qform, float slope, float inter)
 {
     const int nx = 4, ny = 5, nz = 6, n = nx * ny * nz;
-    QByteArray buf = makeSyntheticNifti(nx, ny, nz, 1.5f, 1.25f, 2.0f);
-    buf.resize(352 + n * bytesPerVoxel);
+    std::string buf = makeSyntheticNifti(nx, ny, nz, 1.5f, 1.25f, 2.0f);
+    buf.resize(static_cast<std::size_t>(352 + n * bytesPerVoxel));
     const auto put = [&](int off, const void* le, int size) {
         char* dst = buf.data() + off;
         std::memcpy(dst, le, size);
         if (bigEndian)
             std::reverse(dst, dst + size);
     };
-    const auto putI16 = [&](int off, qint16 v) {
+    const auto putI16 = [&](int off, std::int16_t v) {
         put(off, &v, 2);
     };
     const auto putF32 = [&](int off, float v) {
         put(off, &v, 4);
     };
-    const qint32 hdr = 348;
+    const std::int32_t hdr = 348;
     put(0, &hdr, 4);
     for (const auto& [off, v] : {std::pair{40, 3}, std::pair{42, nx}, std::pair{44, ny}, std::pair{46, nz}, std::pair{48, 1}})
-        putI16(off, static_cast<qint16>(v));
+        putI16(off, static_cast<std::int16_t>(v));
     putI16(70, datatype);
-    putI16(72, static_cast<qint16>(8 * bytesPerVoxel));
+    putI16(72, static_cast<std::int16_t>(8 * bytesPerVoxel));
     putF32(76, qform ? -1.0f : 1.0f);
     putF32(80, 1.5f);
     putF32(84, 1.25f);
@@ -262,17 +256,17 @@ QByteArray variant(qint16 datatype, int bytesPerVoxel, bool bigEndian, bool qfor
     putI16(254, qform ? 0 : 1);
     for (int k = 0; k < 12; ++k) {
         float sform;
-        std::memcpy(&sform, buf.constData() + 280 + 4 * k, 4);
-        putF32(280 + 4 * k, qFromLittleEndian(sform));
+        std::memcpy(&sform, buf.data() + 280 + 4 * k, 4);
+        putF32(280 + 4 * k, mne::from_little_endian(sform));
     }
     for (const auto& [off, v] : {std::pair{256, 0.1f}, std::pair{260, 0.2f}, std::pair{264, 0.3f}, std::pair{268, 10.0f}, std::pair{272, -20.0f}, std::pair{276, 30.0f}})
         putF32(off, v);
     // Voxel i holds i - 30, so that the signed types see negative values
     for (int i = 0; i < n; ++i) {
-        const qint32 value = i - 30;
+        const std::int32_t value = i - 30;
         const float f = static_cast<float>(value);
-        const qint8 i8 = static_cast<qint8>(value);
-        const qint16 i16 = static_cast<qint16>(value);
+        const std::int8_t i8 = static_cast<std::int8_t>(value);
+        const std::int16_t i16 = static_cast<std::int16_t>(value);
         put(352 + i * bytesPerVoxel, datatype == 16 ? static_cast<const void*>(&f) : bytesPerVoxel == 1 ? static_cast<const void*>(&i8)
                 : bytesPerVoxel == 2                                                                    ? static_cast<const void*>(&i16)
                                                                                                         : static_cast<const void*>(&value),
@@ -281,45 +275,44 @@ QByteArray variant(qint16 datatype, int bytesPerVoxel, bool bigEndian, bool qfor
     return buf;
 }
 
-QString writeTemp(QTemporaryDir& dir, const QString& name, const QByteArray& bytes)
+std::string writeTemp(const mne::TemporaryDirectory& dir, const std::string& name, const std::string& bytes)
 {
-    QFile f(dir.filePath(name));
-    if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size())
+    if (!writeFile(dir.file_path(name), bytes))
         return {};
-    return f.fileName();
+    return mne::utf8_from_path(dir.file_path(name));
 }
 
 } // namespace
 
 void TestNIfTIReader::readsEveryDatatypeAndForm_data()
 {
-    QTest::addColumn<int>("datatype");
-    QTest::addColumn<int>("bytes");
-    QTest::addColumn<bool>("bigEndian");
-    QTest::addColumn<bool>("qform");
-    QTest::addColumn<float>("slope");
-    QTest::addColumn<float>("inter");
-    QTest::newRow("uint8") << 2 << 1 << false << false << 1.0f << 0.0f;
-    QTest::newRow("int8 big-endian") << 256 << 1 << true << false << 1.0f << 0.0f;
-    QTest::newRow("int16 big-endian qform") << 4 << 2 << true << true << 1.0f << 0.0f;
-    QTest::newRow("uint16") << 512 << 2 << false << true << 1.0f << 0.0f;
-    QTest::newRow("int32 scaled") << 8 << 4 << false << false << 2.0f << 1.0f;
-    QTest::newRow("float32 big-endian scaled") << 16 << 4 << true << true << 0.5f << -3.0f;
+    mne::test::add_column<int>("datatype");
+    mne::test::add_column<int>("bytes");
+    mne::test::add_column<bool>("bigEndian");
+    mne::test::add_column<bool>("qform");
+    mne::test::add_column<float>("slope");
+    mne::test::add_column<float>("inter");
+    mne::test::new_row("uint8") << 2 << 1 << false << false << 1.0f << 0.0f;
+    mne::test::new_row("int8 big-endian") << 256 << 1 << true << false << 1.0f << 0.0f;
+    mne::test::new_row("int16 big-endian qform") << 4 << 2 << true << true << 1.0f << 0.0f;
+    mne::test::new_row("uint16") << 512 << 2 << false << true << 1.0f << 0.0f;
+    mne::test::new_row("int32 scaled") << 8 << 4 << false << false << 2.0f << 1.0f;
+    mne::test::new_row("float32 big-endian scaled") << 16 << 4 << true << true << 0.5f << -3.0f;
 }
 
 void TestNIfTIReader::readsEveryDatatypeAndForm()
 {
-    QFETCH(int, datatype);
-    QFETCH(int, bytes);
-    QFETCH(bool, bigEndian);
-    QFETCH(bool, qform);
-    QFETCH(float, slope);
-    QFETCH(float, inter);
-    QTemporaryDir dir;
+    MNE_FETCH(int, datatype);
+    MNE_FETCH(int, bytes);
+    MNE_FETCH(bool, bigEndian);
+    MNE_FETCH(bool, qform);
+    MNE_FETCH(float, slope);
+    MNE_FETCH(float, inter);
+    const mne::TemporaryDirectory dir{"test_nifti_reader"};
     MRIVolume vol;
-    QVERIFY(vol.read(writeTemp(dir, "v.nii", variant(static_cast<qint16>(datatype), bytes, bigEndian, qform, slope, inter)).toStdString()));
-    QCOMPARE(vol.width, 4);
-    QCOMPARE(vol.depth, 6);
+    MNE_VERIFY(vol.read(writeTemp(dir, "v.nii", variant(static_cast<std::int16_t>(datatype), bytes, bigEndian, qform, slope, inter))));
+    MNE_COMPARE(vol.width, 4);
+    MNE_COMPARE(vol.depth, 6);
 
     // The affine is the one nibabel 5.3.3 reports (get_qform / get_sform), in metres
     Eigen::Matrix4f expected;
@@ -329,7 +322,7 @@ void TestNIfTIReader::readsEveryDatatypeAndForm()
     else
         expected << 1.5f, 0, 0, -3.0f, 0, 1.25f, 0, -3.125f, 0, 0, 2.0f, -6.0f, 0, 0, 0, 1;
     expected.topRows(3) /= 1000.0f;
-    QVERIFY2((vol.computeVox2Ras() - expected).cwiseAbs().maxCoeff() < 1e-6f, qPrintable(QString::number((vol.computeVox2Ras() - expected).cwiseAbs().maxCoeff())));
+    MNE_VERIFY2((vol.computeVox2Ras() - expected).cwiseAbs().maxCoeff() < 1e-6f, std::format("{}", (vol.computeVox2Ras() - expected).cwiseAbs().maxCoeff()));
 
     // Integer data stay as stored, negative values of signed types clamp to zero, and only real values are scaled
     for (const int i : {0, 29, 30, 119}) {
@@ -338,59 +331,62 @@ void TestNIfTIReader::readsEveryDatatypeAndForm()
         const int stored = i - 30;
         switch (datatype) {
             case 2:
-                QCOMPARE(int(slice.pixels[p]), stored & 0xff);
+                MNE_COMPARE(int(slice.pixels[p]), stored & 0xff);
                 break;
             case 256:
-                QCOMPARE(int(slice.pixels[p]), std::max(stored, 0));
+                MNE_COMPARE(int(slice.pixels[p]), std::max(stored, 0));
                 break;
             case 4:
-                QCOMPARE(int(slice.pixelsWord[p]), std::max(stored, 0));
+                MNE_COMPARE(int(slice.pixelsWord[p]), std::max(stored, 0));
                 break;
             case 512:
-                QCOMPARE(int(slice.pixelsWord[p]), stored & 0xffff);
+                MNE_COMPARE(int(slice.pixelsWord[p]), stored & 0xffff);
                 break;
             default:
-                QCOMPARE(slice.pixelsFloat[p], stored * slope + inter);
+                MNE_COMPARE(slice.pixelsFloat[p], stored * slope + inter);
         }
     }
 }
 
 void TestNIfTIReader::rejectsBrokenFiles()
 {
-    QTemporaryDir dir;
-    const QByteArray good = variant(16, 4, false, false, 1.0f, 0.0f);
+    const mne::TemporaryDirectory dir{"test_nifti_reader"};
+    const std::string good = variant(16, 4, false, false, 1.0f, 0.0f);
     MRIVolume vol;
-    QVERIFY(vol.read(writeTemp(dir, "good.nii", good).toStdString()));
-    const auto withI16 = [&good](int off, qint16 v) {
-        QByteArray b = good;
-        qToLittleEndian(v, b.data() + off);
+    MNE_VERIFY(vol.read(writeTemp(dir, "good.nii", good)));
+    const auto withI16 = [&good](int off, std::int16_t v) {
+        std::string b = good;
+        const std::int16_t le = mne::to_little_endian(v);
+        std::memcpy(b.data() + off, &le, 2);
         return b;
     };
-    QByteArray notNifti = good;
-    qToLittleEndian<qint32>(347, notNifti.data());
-    const QList<std::pair<QString, QByteArray>> broken = {
-        {"short.nii", good.left(100)},
+    std::string notNifti = good;
+    const std::int32_t size347 = mne::to_little_endian<std::int32_t>(347);
+    std::memcpy(notNifti.data(), &size347, 4);
+    const std::vector<std::pair<std::string, std::string>> broken = {
+        {"short.nii", good.substr(0, 100)},
         {"magic.nii", notNifti},
         {"flat.nii", withI16(40, 2)},
         {"double.nii", withI16(70, 64)},
-        {"truncated.nii", good.left(good.size() - 4)},
-        {"empty.nii.gz", QByteArray()},
-        {"garbage.nii.gz", QByteArray("not gzip at all")},
+        {"truncated.nii", good.substr(0, good.size() - 4)},
+        {"empty.nii.gz", std::string()},
+        {"garbage.nii.gz", std::string("not gzip at all")},
     };
     for (const auto& [name, bytes] : broken) {
-        QVERIFY2(!NIfTIReader::read(writeTemp(dir, name, bytes).toStdString(), vol), qPrintable(name));
+        MNE_VERIFY2(!NIfTIReader::read(writeTemp(dir, name, bytes), vol), name);
     }
-    QVERIFY(!NIfTIReader::read(dir.filePath("missing.nii").toStdString(), vol));
+    MNE_VERIFY(!NIfTIReader::read(dir.file_path("missing.nii"), vol));
 
     // A gzip stream cut short ends in an error, not an endless wait for more input
-    const QString gz = dir.filePath("cut.nii.gz");
-    QVERIFY(writeGz(gz, good));
-    QFile cut(gz);
-    QVERIFY(cut.open(QIODevice::ReadWrite));
-    QVERIFY(cut.resize(cut.size() / 2));
-    cut.close();
-    QVERIFY(!NIfTIReader::read(gz.toStdString(), vol));
+    const std::string gz = mne::utf8_from_path(dir.file_path("cut.nii.gz"));
+    MNE_VERIFY(writeGz(gz, good));
+    const std::filesystem::path cut = mne::path_from_utf8(gz);
+    std::error_code error;
+    const std::uintmax_t size = std::filesystem::file_size(cut, error);
+    MNE_VERIFY(!error);
+    std::filesystem::resize_file(cut, size / 2, error);
+    MNE_VERIFY(!error);
+    MNE_VERIFY(!NIfTIReader::read(gz, vol));
 }
 
-QTEST_APPLESS_MAIN(TestNIfTIReader)
-#include "test_nifti_reader.moc"
+MNE_TEST_MAIN(TestNIfTIReader, MNE_TEST(roundTripNii), MNE_TEST(roundTripNiiGz), MNE_TEST_DATA(readsEveryDatatypeAndForm), MNE_TEST(rejectsBrokenFiles))

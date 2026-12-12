@@ -513,7 +513,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 240,
+    "max_qt_test": 236,
     "ceilings": {
       "test_acq_acquisition_device": {
         "tokens": 492,
@@ -2153,28 +2153,13 @@
         "qt_test": true
       },
       "test_mri_io": {
-        "tokens": 359,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mri_slicer": {
-        "tokens": 77,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mri_volume": {
-        "tokens": 43,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_multimodal_scene": {
         "qt_free": true
@@ -2196,12 +2181,7 @@
         "qt_test": true
       },
       "test_nifti_reader": {
-        "tokens": 136,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_picard_ica": {
         "tokens": 29,
