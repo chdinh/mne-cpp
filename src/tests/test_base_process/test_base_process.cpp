@@ -32,6 +32,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <csignal>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -130,7 +131,8 @@ int child(int argc, char* argv[])
     } else if (mode == "sleep") {
         std::this_thread::sleep_for(10s);
     } else if (mode == "crash") {
-        std::abort();
+        // Ended by a signal without a crash report (std::abort() opens the system's crash dialog on macOS)
+        std::raise(SIGKILL);
     } else if (mode == "touch") {
         put(stdout, "touched\n");
         std::fflush(stdout);
