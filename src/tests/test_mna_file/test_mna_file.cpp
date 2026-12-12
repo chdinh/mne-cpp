@@ -14,26 +14,17 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/mna/mna_file.h>
 #include <mne/mna/project.h>
 #include <mne/mna/pipeline_node.h>
 #include <mne/mna/pipeline_port.h>
 #include <mne/mna/mna_types.h>
-
 #include <mne/base/string_utils.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QCborArray>
-#include <QCborMap>
-#include <QCborValue>
-#include <QDateTime>
-#include <QFile>
-#include <QtTest>
-#include <QObject>
-#include <QTemporaryDir>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/json.h>
+#include <mne/base/byte_stream.h>
+#include <mne/base/cbor.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -44,6 +35,9 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include <cstddef>
+#include <span>
+#include <string_view>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -57,11 +51,9 @@ using namespace mne;
  *
  * @brief The TestMnaFile class provides tests for MNA I/O and data model serialization.
  */
-class TestMnaFile : public QObject
+class TestMnaFile
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // Project construction
@@ -109,18 +101,18 @@ private slots:
 
 private:
     Project createSampleProject();
-    std::filesystem::path tempPath(const QString& name) const
+    std::filesystem::path tempPath(const std::string& name) const
     {
-        return path_from_utf8(m_tempDir.filePath(name).toStdString());
+        return m_tempDir.file_path(name);
     }
-    QTemporaryDir m_tempDir;
+    mne::TemporaryDirectory m_tempDir;
 };
 
 //=============================================================================================================
 
 void TestMnaFile::initTestCase()
 {
-    QVERIFY(m_tempDir.isValid());
+    MNE_VERIFY(m_tempDir.is_valid());
 }
 
 //=============================================================================================================
@@ -188,9 +180,9 @@ Project TestMnaFile::createSampleProject()
 void TestMnaFile::testProjectDefault()
 {
     Project project;
-    QVERIFY(project.name.empty());
-    QVERIFY(project.subjects.empty());
-    QVERIFY(project.pipeline.empty());
+    MNE_VERIFY(project.name.empty());
+    MNE_VERIFY(project.subjects.empty());
+    MNE_VERIFY(project.pipeline.empty());
 }
 
 //=============================================================================================================
@@ -200,8 +192,8 @@ void TestMnaFile::testProjectFieldAssignment()
     Project project;
     project.name = "MyProject";
     project.description = "Test description";
-    QCOMPARE(project.name, std::string("MyProject"));
-    QCOMPARE(project.description, std::string("Test description"));
+    MNE_COMPARE(project.name, std::string("MyProject"));
+    MNE_COMPARE(project.description, std::string("Test description"));
 }
 
 //=============================================================================================================
@@ -211,8 +203,8 @@ void TestMnaFile::testSubjectConstruction()
     Subject subject;
     subject.id = "sub-01";
     subject.freesurfer_dir = "/path/to/fs";
-    QCOMPARE(subject.id, std::string("sub-01"));
-    QVERIFY(subject.sessions.empty());
+    MNE_COMPARE(subject.id, std::string("sub-01"));
+    MNE_VERIFY(subject.sessions.empty());
 }
 
 //=============================================================================================================
@@ -221,8 +213,8 @@ void TestMnaFile::testSessionConstruction()
 {
     Session session;
     session.id = "ses-01";
-    QCOMPARE(session.id, std::string("ses-01"));
-    QVERIFY(session.recordings.empty());
+    MNE_COMPARE(session.id, std::string("ses-01"));
+    MNE_VERIFY(session.recordings.empty());
 }
 
 //=============================================================================================================
@@ -231,8 +223,8 @@ void TestMnaFile::testRecordingConstruction()
 {
     Recording recording;
     recording.id = "rec-01";
-    QCOMPARE(recording.id, std::string("rec-01"));
-    QVERIFY(recording.files.empty());
+    MNE_COMPARE(recording.id, std::string("rec-01"));
+    MNE_VERIFY(recording.files.empty());
 }
 
 //=============================================================================================================
@@ -246,10 +238,10 @@ void TestMnaFile::testFileRefConstruction()
     ref.format = "fif";
     ref.size_bytes = 42;
 
-    QCOMPARE(ref.role, ProjectFileRole::Forward);
-    QCOMPARE(ref.path, std::string("test.fif"));
-    QCOMPARE(ref.size_bytes, std::int64_t(42));
-    QVERIFY(!ref.embedded);
+    MNE_COMPARE(ref.role, ProjectFileRole::Forward);
+    MNE_COMPARE(ref.path, std::string("test.fif"));
+    MNE_COMPARE(ref.size_bytes, std::int64_t(42));
+    MNE_VERIFY(!ref.embedded);
 }
 
 //=============================================================================================================
@@ -265,9 +257,9 @@ void TestMnaFile::testFileRoleEnumRoundTrip()
 
     for (ProjectFileRole role : roles) {
         const std::string_view str = to_string(role);
-        QVERIFY(!str.empty());
+        MNE_VERIFY(!str.empty());
         ProjectFileRole restored = file_role_from_string(str);
-        QCOMPARE(restored, role);
+        MNE_COMPARE(restored, role);
     }
 }
 
@@ -293,10 +285,10 @@ void TestMnaFile::testNodeConstruction()
     outPort.direction = PortDirection::Output;
     node.outputs.push_back(outPort);
 
-    QCOMPARE(node.id, std::string("step-01"));
-    QCOMPARE(node.attributes["lowpass"].to_double(), 40.0);
-    QCOMPARE(node.inputs.size(), std::size_t(1));
-    QCOMPARE(node.outputs.size(), std::size_t(1));
+    MNE_COMPARE(node.id, std::string("step-01"));
+    MNE_COMPARE(node.attributes["lowpass"].to_double(), 40.0);
+    MNE_COMPARE(node.inputs.size(), std::size_t(1));
+    MNE_COMPARE(node.outputs.size(), std::size_t(1));
 }
 
 //=============================================================================================================
@@ -307,16 +299,16 @@ void TestMnaFile::testProjectJsonRoundTrip()
     JSONObject json = original.to_json();
     Project restored = Project::from_json(json);
 
-    QCOMPARE(restored.name, original.name);
-    QCOMPARE(restored.description, original.description);
-    QCOMPARE(restored.mna_version, original.mna_version);
-    QCOMPARE(restored.subjects.size(), original.subjects.size());
-    QCOMPARE(restored.pipeline.size(), original.pipeline.size());
+    MNE_COMPARE(restored.name, original.name);
+    MNE_COMPARE(restored.description, original.description);
+    MNE_COMPARE(restored.mna_version, original.mna_version);
+    MNE_COMPARE(restored.subjects.size(), original.subjects.size());
+    MNE_COMPARE(restored.pipeline.size(), original.pipeline.size());
 
     // Verify nested data survived
-    QCOMPARE(restored.subjects[0].id, original.subjects[0].id);
-    QCOMPARE(restored.subjects[0].sessions[0].id, original.subjects[0].sessions[0].id);
-    QCOMPARE(restored.pipeline[0].op_type, original.pipeline[0].op_type);
+    MNE_COMPARE(restored.subjects[0].id, original.subjects[0].id);
+    MNE_COMPARE(restored.subjects[0].sessions[0].id, original.subjects[0].sessions[0].id);
+    MNE_COMPARE(restored.pipeline[0].op_type, original.pipeline[0].op_type);
 }
 
 //=============================================================================================================
@@ -330,8 +322,8 @@ void TestMnaFile::testSubjectJsonRoundTrip()
     JSONObject json = original.to_json();
     Subject restored = Subject::from_json(json);
 
-    QCOMPARE(restored.id, original.id);
-    QCOMPARE(restored.freesurfer_dir, original.freesurfer_dir);
+    MNE_COMPARE(restored.id, original.id);
+    MNE_COMPARE(restored.freesurfer_dir, original.freesurfer_dir);
 }
 
 //=============================================================================================================
@@ -348,8 +340,8 @@ void TestMnaFile::testSessionJsonRoundTrip()
     JSONObject json = original.to_json();
     Session restored = Session::from_json(json);
 
-    QCOMPARE(restored.id, original.id);
-    QCOMPARE(restored.recordings.size(), std::size_t(1));
+    MNE_COMPARE(restored.id, original.id);
+    MNE_COMPARE(restored.recordings.size(), std::size_t(1));
 }
 
 //=============================================================================================================
@@ -367,9 +359,9 @@ void TestMnaFile::testRecordingJsonRoundTrip()
     JSONObject json = original.to_json();
     Recording restored = Recording::from_json(json);
 
-    QCOMPARE(restored.id, original.id);
-    QCOMPARE(restored.files.size(), std::size_t(1));
-    QCOMPARE(restored.files[0].role, ProjectFileRole::Covariance);
+    MNE_COMPARE(restored.id, original.id);
+    MNE_COMPARE(restored.files.size(), std::size_t(1));
+    MNE_COMPARE(restored.files[0].role, ProjectFileRole::Covariance);
 }
 
 //=============================================================================================================
@@ -387,10 +379,10 @@ void TestMnaFile::testFileRefJsonRoundTrip()
     JSONObject json = original.to_json();
     ProjectFileRef restored = ProjectFileRef::from_json(json);
 
-    QCOMPARE(restored.role, original.role);
-    QCOMPARE(restored.path, original.path);
-    QCOMPARE(restored.sha256, original.sha256);
-    QCOMPARE(restored.size_bytes, original.size_bytes);
+    MNE_COMPARE(restored.role, original.role);
+    MNE_COMPARE(restored.path, original.path);
+    MNE_COMPARE(restored.sha256, original.sha256);
+    MNE_COMPARE(restored.size_bytes, original.size_bytes);
 }
 
 //=============================================================================================================
@@ -427,11 +419,11 @@ void TestMnaFile::testNodeJsonRoundTrip()
     JSONObject json = original.to_json();
     PipelineNode restored = PipelineNode::from_json(json);
 
-    QCOMPARE(restored.id, original.id);
-    QCOMPARE(restored.op_type, original.op_type);
-    QCOMPARE(restored.inputs.size(), std::size_t(2));
-    QCOMPARE(restored.outputs.size(), std::size_t(1));
-    QCOMPARE(restored.attributes["fmin"].to_double(), 7.0);
+    MNE_COMPARE(restored.id, original.id);
+    MNE_COMPARE(restored.op_type, original.op_type);
+    MNE_COMPARE(restored.inputs.size(), std::size_t(2));
+    MNE_COMPARE(restored.outputs.size(), std::size_t(1));
+    MNE_COMPARE(restored.attributes["fmin"].to_double(), 7.0);
 }
 
 //=============================================================================================================
@@ -442,10 +434,10 @@ void TestMnaFile::testProjectCborRoundTrip()
     CBORMap cbor = original.to_cbor();
     Project restored = Project::from_cbor(cbor);
 
-    QCOMPARE(restored.name, original.name);
-    QCOMPARE(restored.description, original.description);
-    QCOMPARE(restored.subjects.size(), original.subjects.size());
-    QCOMPARE(restored.pipeline.size(), original.pipeline.size());
+    MNE_COMPARE(restored.name, original.name);
+    MNE_COMPARE(restored.description, original.description);
+    MNE_COMPARE(restored.subjects.size(), original.subjects.size());
+    MNE_COMPARE(restored.pipeline.size(), original.pipeline.size());
 }
 
 //=============================================================================================================
@@ -455,12 +447,12 @@ void TestMnaFile::testWriteReadJsonFile()
     Project original = createSampleProject();
     const std::filesystem::path filePath = tempPath("test_project.mna");
 
-    QVERIFY(original.write(filePath));
-    QVERIFY(std::filesystem::exists(filePath));
+    MNE_VERIFY(original.write(filePath));
+    MNE_VERIFY(std::filesystem::exists(filePath));
 
     const Project restored = Project::read(filePath).value();
-    QCOMPARE(restored.name, original.name);
-    QCOMPARE(restored.subjects.size(), original.subjects.size());
+    MNE_COMPARE(restored.name, original.name);
+    MNE_COMPARE(restored.subjects.size(), original.subjects.size());
 }
 
 //=============================================================================================================
@@ -470,12 +462,12 @@ void TestMnaFile::testWriteReadCborFile()
     Project original = createSampleProject();
     const std::filesystem::path filePath = tempPath("test_project.mnx");
 
-    QVERIFY(original.write(filePath));
-    QVERIFY(std::filesystem::exists(filePath));
+    MNE_VERIFY(original.write(filePath));
+    MNE_VERIFY(std::filesystem::exists(filePath));
 
     const Project restored = Project::read(filePath).value();
-    QCOMPARE(restored.name, original.name);
-    QCOMPARE(restored.subjects.size(), original.subjects.size());
+    MNE_COMPARE(restored.name, original.name);
+    MNE_COMPARE(restored.subjects.size(), original.subjects.size());
 }
 
 //=============================================================================================================
@@ -485,10 +477,10 @@ void TestMnaFile::testMnaIoStaticRead()
     // Write with Project, read with MnaFile
     Project original = createSampleProject();
     const std::filesystem::path filePath = tempPath("test_io_read.mna");
-    QVERIFY(original.write(filePath));
+    MNE_VERIFY(original.write(filePath));
 
     const Project restored = MnaFile::read(filePath).value();
-    QCOMPARE(restored.name, original.name);
+    MNE_COMPARE(restored.name, original.name);
 }
 
 //=============================================================================================================
@@ -499,10 +491,10 @@ void TestMnaFile::testMnaIoStaticWrite()
     Project original = createSampleProject();
     const std::filesystem::path filePath = tempPath("test_io_write.mna");
 
-    QVERIFY(MnaFile::write(original, filePath));
+    MNE_VERIFY(MnaFile::write(original, filePath));
 
     const Project restored = Project::read(filePath).value();
-    QCOMPARE(restored.name, original.name);
+    MNE_COMPARE(restored.name, original.name);
 }
 
 //=============================================================================================================
@@ -513,8 +505,8 @@ void TestMnaFile::testEmptyProject()
     JSONObject json = empty.to_json();
     Project restored = Project::from_json(json);
 
-    QVERIFY(restored.subjects.empty());
-    QVERIFY(restored.pipeline.empty());
+    MNE_VERIFY(restored.subjects.empty());
+    MNE_VERIFY(restored.pipeline.empty());
 }
 
 //=============================================================================================================
@@ -522,8 +514,8 @@ void TestMnaFile::testEmptyProject()
 void TestMnaFile::testReadNonexistentFile()
 {
     const Expected<Project> project = MnaFile::read("/nonexistent/path/file.mna");
-    QVERIFY(!project);
-    QCOMPARE(project.error().code, ErrorCode::Io);
+    MNE_VERIFY(!project);
+    MNE_COMPARE(project.error().code, ErrorCode::Io);
 }
 
 //=============================================================================================================
@@ -532,7 +524,7 @@ void TestMnaFile::testWriteInvalidPath()
 {
     Project project = createSampleProject();
     // Writing to an invalid path should return false
-    QVERIFY(!MnaFile::write(project, "/nonexistent/directory/file.mna"));
+    MNE_VERIFY(!MnaFile::write(project, "/nonexistent/directory/file.mna"));
 }
 
 //=============================================================================================================
@@ -545,49 +537,50 @@ void TestMnaFile::testCborFileIsReadableByQt()
     ref.embedded = true;
     ref.data = {std::byte{0}, std::byte{0xFF}, std::byte{'M'}};
     const std::filesystem::path path = tempPath("qt_reads.mnx");
-    QVERIFY(project.write(path));
+    MNE_VERIFY(project.write(path));
 
-    QFile file(QString::fromStdString(utf8_from_path(path)));
-    QVERIFY(file.open(QIODevice::ReadOnly));
-    QCOMPARE(file.read(4), QByteArray("MNX1"));
-    QCborParserError error;
-    const QCborMap root = QCborValue::fromCbor(file.readAll(), &error).toMap();
-    QCOMPARE(error.error, QCborError::NoError);
-    QCOMPARE(root[QLatin1String("name")].toString(), QStringLiteral("TestProject"));
-    QVERIFY(root[QLatin1String("created")].isDateTime());
-    QCOMPARE(root[QLatin1String("created")].toDateTime(), QDateTime::fromString("2026-11-15T09:30:05.250Z", Qt::ISODateWithMs));
-    const QCborValue data = root[QLatin1String("subjects")][0][QLatin1String("sessions")][0][QLatin1String("recordings")][0][QLatin1String("files")][0][QLatin1String("data")];
-    QVERIFY(data.isByteArray());
-    QCOMPARE(data.toByteArray(), QByteArray("\x00\xFFM", 3));
+    // What QCborValue::fromCbor() reads: the magic, then one CBOR map (RFC 8949) with the creation time as a tag 0
+    // date-time string and the embedded data as a byte string
+    const auto bytes = read_file_bytes(path);
+    MNE_VERIFY(bytes.has_value());
+    MNE_COMPARE(std::string(reinterpret_cast<const char*>(bytes->data()), 4), std::string("MNX1"));
+    CBORParseError error;
+    const CBORValue root = CBORValue::from_cbor(std::span<const std::byte>(*bytes).subspan(4), &error);
+    MNE_COMPARE(error.error, CBORParseError::NoError);
+    MNE_COMPARE(root["name"].to_string(), std::string_view("TestProject"));
+    MNE_VERIFY(root["created"].is_tag() && root["created"].tag() == 0 && root["created"].tagged_value().is_string());
+    MNE_COMPARE(parse_iso8601(root["created"].tagged_value().to_string()), parse_iso8601("2026-11-15T09:30:05.250Z"));
+    const CBORValue& data = root["subjects"][0]["sessions"][0]["recordings"][0]["files"][0]["data"];
+    MNE_VERIFY(data.is_byte_array());
+    MNE_VERIFY(data.to_byte_array() == (CborByteArray{std::byte{0}, std::byte{0xFF}, std::byte{'M'}}));
 }
 
 //=============================================================================================================
 
 void TestMnaFile::testReadsCborWrittenByQt()
 {
-    QCborMap file{{QLatin1String("role"), QStringLiteral("raw")}, {QLatin1String("path"), QStringLiteral("raw.fif")}, {QLatin1String("embedded"), true}, {QLatin1String("data"), QByteArray("\x01\x02", 2)}, {QLatin1String("size_bytes"), 2}};
-    QCborMap recording{{QLatin1String("id"), QStringLiteral("run-01")}, {QLatin1String("files"), QCborArray{file}}};
-    QCborMap session{{QLatin1String("id"), QStringLiteral("ses-01")}, {QLatin1String("recordings"), QCborArray{recording}}};
-    QCborMap subject{{QLatin1String("id"), QStringLiteral("sub-01")}, {QLatin1String("sessions"), QCborArray{session}}};
-    QCborMap root{{QLatin1String("mna_version"), QStringLiteral("1.0")},
-                  {QLatin1String("name"), QStringLiteral("from Qt")},
-                  {QLatin1String("created"), QCborValue(QDateTime::fromString("2025-01-02T03:04:05.006Z", Qt::ISODateWithMs))},
-                  {QLatin1String("subjects"), QCborArray{subject}},
-                  {QLatin1String("future_key"), 42}};
+    // The bytes Qt 6's QCborValue::toCbor() wrote, after the magic "MNX1", for a map of mna_version "1.0", name
+    // "from Qt", created (the QDateTime 2025-01-02T03:04:05.006Z), subjects (sub-01, session ses-01, recording
+    // run-01 with the embedded raw file raw.fif of the bytes 01 02 and size_bytes 2) and the unknown future_key 42
+    const std::string_view qtCbor = "a56b6d6e615f76657273696f6e63312e30646e616d656766726f6d2051746763726561746564c07818323032352d30312d"
+                                    "30325430333a30343a30352e3030365a687375626a6563747381a2626964667375622d30316873657373696f6e7381a2"
+                                    "626964667365732d30316a7265636f7264696e677381a26269646672756e2d30316566696c657381a564726f6c656372"
+                                    "61776470617468677261772e66696668656d626564646564f564646174614201026a73697a655f6279746573026a6675"
+                                    "747572655f6b6579182a";
+    std::vector<std::byte> bytes = {std::byte{'M'}, std::byte{'N'}, std::byte{'X'}, std::byte{'1'}};
+    for (std::size_t i = 0; i + 1 < qtCbor.size(); i += 2) {
+        bytes.push_back(static_cast<std::byte>(std::stoi(std::string(qtCbor.substr(i, 2)), nullptr, 16)));
+    }
     const std::filesystem::path path = tempPath("qt_wrote.mnx");
-    QFile out(QString::fromStdString(utf8_from_path(path)));
-    QVERIFY(out.open(QIODevice::WriteOnly));
-    out.write("MNX1");
-    out.write(QCborValue(root).toCbor());
-    out.close();
+    MNE_VERIFY(write_file_bytes(path, bytes).has_value());
 
     const Project project = Project::read(path).value();
-    QCOMPARE(project.name, std::string("from Qt"));
-    QCOMPARE(project.created, parse_iso8601("2025-01-02T03:04:05.006Z"));
-    QCOMPARE(project.extras["future_key"].to_int(), 42);
+    MNE_COMPARE(project.name, std::string("from Qt"));
+    MNE_COMPARE(project.created, parse_iso8601("2025-01-02T03:04:05.006Z"));
+    MNE_COMPARE(project.extras["future_key"].to_int(), 42);
     const ProjectFileRef& ref = project.subjects.at(0).sessions.at(0).recordings.at(0).files.at(0);
-    QCOMPARE(ref.path, std::string("raw.fif"));
-    QVERIFY(ref.data == (std::vector<std::byte>{std::byte{1}, std::byte{2}}));
+    MNE_COMPARE(ref.path, std::string("raw.fif"));
+    MNE_VERIFY(ref.data == (std::vector<std::byte>{std::byte{1}, std::byte{2}}));
 }
 
 //=============================================================================================================
@@ -599,10 +592,11 @@ void TestMnaFile::testEmbeddedDataJsonIsStandardBase64()
     for (int i = 0; i < 64; ++i) {
         ref.data.push_back(static_cast<std::byte>(250 + i)); // bytes that differ between base64 and base64url
     }
-    const QByteArray qtBytes(reinterpret_cast<const char*>(ref.data.data()), qsizetype(ref.data.size()));
-    QCOMPARE(std::string(ref.to_json()["data"].to_string()), qtBytes.toBase64().toStdString());
-    QVERIFY(ProjectFileRef::from_json(ref.to_json()).data == ref.data);
-    QVERIFY(ProjectFileRef::from_cbor(ref.to_cbor()).data == ref.data);
+    // The 64 bytes in standard base64 with padding, as QByteArray::toBase64() and Python's base64.b64encode write them
+    MNE_COMPARE(std::string(ref.to_json()["data"].to_string()),
+                std::string("+vv8/f7/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OQ=="));
+    MNE_VERIFY(ProjectFileRef::from_json(ref.to_json()).data == ref.data);
+    MNE_VERIFY(ProjectFileRef::from_cbor(ref.to_cbor()).data == ref.data);
 }
 
 //=============================================================================================================
@@ -615,5 +609,4 @@ void TestMnaFile::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMnaFile)
-#include "test_mna_file.moc"
+MNE_TEST_MAIN(TestMnaFile, MNE_TEST(testProjectDefault), MNE_TEST(testProjectFieldAssignment), MNE_TEST(testSubjectConstruction), MNE_TEST(testSessionConstruction), MNE_TEST(testRecordingConstruction), MNE_TEST(testFileRefConstruction), MNE_TEST(testFileRoleEnumRoundTrip), MNE_TEST(testNodeConstruction), MNE_TEST(testProjectJsonRoundTrip), MNE_TEST(testSubjectJsonRoundTrip), MNE_TEST(testSessionJsonRoundTrip), MNE_TEST(testRecordingJsonRoundTrip), MNE_TEST(testFileRefJsonRoundTrip), MNE_TEST(testNodeJsonRoundTrip), MNE_TEST(testProjectCborRoundTrip), MNE_TEST(testWriteReadJsonFile), MNE_TEST(testWriteReadCborFile), MNE_TEST(testMnaIoStaticRead), MNE_TEST(testMnaIoStaticWrite), MNE_TEST(testEmptyProject), MNE_TEST(testReadNonexistentFile), MNE_TEST(testWriteInvalidPath), MNE_TEST(testCborFileIsReadableByQt), MNE_TEST(testReadsCborWrittenByQt), MNE_TEST(testEmbeddedDataJsonIsStandardBase64))

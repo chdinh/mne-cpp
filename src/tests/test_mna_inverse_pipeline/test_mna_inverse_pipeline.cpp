@@ -25,6 +25,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/mna/pipeline_graph.h>
 #include <mne/engine/graph_executor.h>
@@ -46,17 +47,8 @@
 #include <mne/io/fiff/fiff_evoked_io.h>
 #include <mne/io/fiff/fiff_raw_io.h>
 #include <mne/io/fiff/fiff_cov_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
-#include <QFile>
-#include <QDir>
-#include <QTemporaryDir>
-#include <QCoreApplication>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -74,6 +66,8 @@
 #include <string>
 #include <string_view>
 #include <filesystem>
+#include <format>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -126,11 +120,9 @@ long position(const StringList& order, std::string_view id)
 /**
  * DECLARE CLASS TestMnaInversePipeline
  */
-class TestMnaInversePipeline : public QObject
+class TestMnaInversePipeline
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     void testLoadMnaFile();
@@ -142,13 +134,13 @@ private slots:
 
 private:
     void registerRealOps();
-    QString findMnaFile() const;
-    QString findTestDataPath() const;
+    std::string findMnaFile() const;
+    std::string findTestDataPath() const;
 
     Project m_project;
     PipelineGraph m_graph;
-    QString m_mnaFilePath;
-    QString m_testDataPath;
+    std::string m_mnaFilePath;
+    std::string m_testDataPath;
 };
 
 //=============================================================================================================
@@ -156,32 +148,32 @@ private:
 void TestMnaInversePipeline::initTestCase()
 {
     m_testDataPath = findTestDataPath();
-    QVERIFY2(!m_testDataPath.isEmpty(),
-             "Could not find mne-cpp-test-data (expected at ../resources/data/mne-cpp-test-data)");
+    MNE_VERIFY2(!m_testDataPath.empty(),
+                "Could not find mne-cpp-test-data (expected at ../resources/data/mne-cpp-test-data)");
 
     m_mnaFilePath = findMnaFile();
-    QVERIFY2(!m_mnaFilePath.isEmpty(),
-             "Could not find mna_inverse_dspm.mna next to the test sources");
+    MNE_VERIFY2(!m_mnaFilePath.empty(),
+                "Could not find mna_inverse_dspm.mna next to the test sources");
 
     registerRealOps();
 }
 
 //=============================================================================================================
 
-QString TestMnaInversePipeline::findTestDataPath() const
+std::string TestMnaInversePipeline::findTestDataPath() const
 {
-    QString base = QCoreApplication::applicationDirPath() + QStringLiteral("/../resources/data/mne-cpp-test-data");
-    if (QFile::exists(base + QStringLiteral("/MEG/sample/sample_audvis_trunc_raw.fif")))
+    std::string base = mne::utf8_from_path(mne::executable_dir()) + std::string("/../resources/data/mne-cpp-test-data");
+    if (std::filesystem::exists(mne::path_from_utf8(base + std::string("/MEG/sample/sample_audvis_trunc_raw.fif"))))
         return base;
     return {};
 }
 
 //=============================================================================================================
 
-QString TestMnaInversePipeline::findMnaFile() const
+std::string TestMnaInversePipeline::findMnaFile() const
 {
-    const QString path = QStringLiteral(MNA_INVERSE_DSPM_FILE);
-    return QFile::exists(path) ? path : QString();
+    const std::string path = std::string(MNA_INVERSE_DSPM_FILE);
+    return std::filesystem::exists(mne::path_from_utf8(path)) ? path : std::string();
 }
 
 //=============================================================================================================
@@ -189,7 +181,7 @@ QString TestMnaInversePipeline::findMnaFile() const
 void TestMnaInversePipeline::registerRealOps()
 {
     OperationRegistry& reg = OperationRegistry::instance();
-    const std::string dataPath = m_testDataPath.toStdString();
+    const std::string dataPath = m_testDataPath;
 
     // load_fiff_raw — reads raw FIFF and outputs Info
     reg.register_op_func("load_fiff_raw", [dataPath](const PortValues&, const JSONObject& attrs) -> PortValues {
@@ -199,7 +191,7 @@ void TestMnaInversePipeline::registerRealOps()
 
     // load_fiff_evoked — reads evoked response
     reg.register_op_func("load_fiff_evoked", [dataPath](const PortValues&, const JSONObject& attrs) -> PortValues {
-        const QPair<float, float> noBaseline(-1.0f, -1.0f);
+        const std::pair<float, float> noBaseline(-1.0f, -1.0f);
         return {{"evoked", std::make_shared<Evoked>(read_evoked(dataFile(attrs, "evoked_path", dataPath), attrs["setno"].to_int(0), noBaseline).value())}};
     });
 
@@ -248,29 +240,29 @@ void TestMnaInversePipeline::registerRealOps()
 
 void TestMnaInversePipeline::testLoadMnaFile()
 {
-    Log::info("Loading .mna file: {}", m_mnaFilePath.toStdString());
-    m_project = MnaFile::read(path_from_utf8(m_mnaFilePath.toStdString())).value();
+    Log::info("Loading .mna file: {}", m_mnaFilePath);
+    m_project = MnaFile::read(path_from_utf8(m_mnaFilePath)).value();
 
-    QCOMPARE(m_project.name, std::string("dSPM Inverse Pipeline"));
-    QVERIFY(!m_project.description.empty());
-    QCOMPARE(m_project.pipeline.size(), std::size_t(6));
+    MNE_COMPARE(m_project.name, std::string("dSPM Inverse Pipeline"));
+    MNE_VERIFY(!m_project.description.empty());
+    MNE_COMPARE(m_project.pipeline.size(), std::size_t(6));
 
     StringList nodeIds;
     for (const auto& node : m_project.pipeline)
         nodeIds.push_back(node.id);
-    QCOMPARE(nodeIds, (StringList{"load_raw", "load_evoked", "load_cov", "load_fwd", "make_inv", "apply_dspm"}));
+    MNE_COMPARE(nodeIds, (StringList{"load_raw", "load_evoked", "load_cov", "load_fwd", "make_inv", "apply_dspm"}));
 
     // Verify inverse parameters from the file
     const auto applyNode = std::ranges::find(m_project.pipeline, std::string_view("apply_dspm"), &PipelineNode::id);
-    QVERIFY(applyNode != m_project.pipeline.end());
-    QCOMPARE(applyNode->op_type, std::string("apply_inverse"));
-    QCOMPARE(applyNode->attributes["method"].to_string(), std::string_view("dSPM"));
-    QCOMPARE(applyNode->attributes["snr"].to_double(), 3.0);
+    MNE_VERIFY(applyNode != m_project.pipeline.end());
+    MNE_COMPARE(applyNode->op_type, std::string("apply_inverse"));
+    MNE_COMPARE(applyNode->attributes["method"].to_string(), std::string_view("dSPM"));
+    MNE_COMPARE(applyNode->attributes["snr"].to_double(), 3.0);
 
     // Build the execution graph directly from pipeline nodes
     for (const PipelineNode& node : m_project.pipeline)
         m_graph.add_node(node);
-    QCOMPARE(m_graph.nodes().size(), std::size_t(6));
+    MNE_COMPARE(m_graph.nodes().size(), std::size_t(6));
 }
 
 //=============================================================================================================
@@ -280,20 +272,20 @@ void TestMnaInversePipeline::testLoadMnaFile()
 void TestMnaInversePipeline::testGraphTopology()
 {
     if (m_graph.nodes().empty())
-        QSKIP("Graph not built — testLoadMnaFile must run first");
+        MNE_SKIP("Graph not built — testLoadMnaFile must run first");
 
     const StringList order = m_graph.topological_sort();
-    QCOMPARE(order.size(), std::size_t(6));
+    MNE_COMPARE(order.size(), std::size_t(6));
     for (const char* id : {"load_raw", "load_evoked", "load_cov", "load_fwd", "make_inv", "apply_dspm"}) {
-        QVERIFY2(position(order, id) >= 0, id);
+        MNE_VERIFY2(position(order, id) >= 0, id);
     }
 
     // Dependency ordering
-    QVERIFY(position(order, "load_raw") < position(order, "make_inv"));
-    QVERIFY(position(order, "load_fwd") < position(order, "make_inv"));
-    QVERIFY(position(order, "load_cov") < position(order, "make_inv"));
-    QVERIFY(position(order, "make_inv") < position(order, "apply_dspm"));
-    QVERIFY(position(order, "load_evoked") < position(order, "apply_dspm"));
+    MNE_VERIFY(position(order, "load_raw") < position(order, "make_inv"));
+    MNE_VERIFY(position(order, "load_fwd") < position(order, "make_inv"));
+    MNE_VERIFY(position(order, "load_cov") < position(order, "make_inv"));
+    MNE_VERIFY(position(order, "make_inv") < position(order, "apply_dspm"));
+    MNE_VERIFY(position(order, "load_evoked") < position(order, "apply_dspm"));
 }
 
 //=============================================================================================================
@@ -303,7 +295,7 @@ void TestMnaInversePipeline::testGraphTopology()
 void TestMnaInversePipeline::testExecuteRealPipeline()
 {
     if (m_graph.nodes().empty())
-        QSKIP("Graph not built — testLoadMnaFile must run first");
+        MNE_SKIP("Graph not built — testLoadMnaFile must run first");
 
     Log::info("Executing real dSPM inverse pipeline with sample_audvis data...");
     const GraphExecutor::Context ctx = GraphExecutor::execute(m_graph);
@@ -312,10 +304,10 @@ void TestMnaInversePipeline::testExecuteRealPipeline()
     Log::info("  [1/6] Verifying load_raw::info (Info)...");
     {
         const auto info = result<Info>(ctx.results, "load_raw::info");
-        QVERIFY2(info != nullptr, "Info is null");
-        QVERIFY2(info->nchan > 0,
-                 qPrintable(QString("nchan = %1, expected > 0").arg(info->nchan)));
-        QVERIFY(info->sfreq > 0.0);
+        MNE_VERIFY2(info != nullptr, "Info is null");
+        MNE_VERIFY2(info->nchan > 0,
+                    std::format("nchan = {}, expected > 0", info->nchan));
+        MNE_VERIFY(info->sfreq > 0.0);
         Log::info("        nchan = {} , sfreq = {} Hz", info->nchan, info->sfreq);
     }
 
@@ -323,13 +315,13 @@ void TestMnaInversePipeline::testExecuteRealPipeline()
     Log::info("  [2/6] Verifying load_evoked::evoked (Evoked)...");
     {
         const auto evoked = result<Evoked>(ctx.results, "load_evoked::evoked");
-        QVERIFY2(evoked != nullptr, "Evoked is null");
-        QVERIFY2(evoked->data.rows() > 0,
-                 qPrintable(QString("evoked rows = %1").arg(evoked->data.rows())));
-        QVERIFY2(evoked->data.cols() > 0,
-                 qPrintable(QString("evoked cols = %1").arg(evoked->data.cols())));
-        QVERIFY(evoked->times.size() > 0);
-        QVERIFY(evoked->nave > 0);
+        MNE_VERIFY2(evoked != nullptr, "Evoked is null");
+        MNE_VERIFY2(evoked->data.rows() > 0,
+                    std::format("evoked rows = {}", evoked->data.rows()));
+        MNE_VERIFY2(evoked->data.cols() > 0,
+                    std::format("evoked cols = {}", evoked->data.cols()));
+        MNE_VERIFY(evoked->times.size() > 0);
+        MNE_VERIFY(evoked->nave > 0);
         Log::info("        {} channels x {} time points, nave = {}", evoked->data.rows(), evoked->data.cols(), evoked->nave);
     }
 
@@ -337,12 +329,12 @@ void TestMnaInversePipeline::testExecuteRealPipeline()
     Log::info("  [3/6] Verifying load_cov::noise_cov (Covariance)...");
     {
         const auto cov = result<Covariance>(ctx.results, "load_cov::noise_cov");
-        QVERIFY2(cov != nullptr, "Covariance is null");
-        QVERIFY2(!cov->empty(), "Noise covariance is empty");
-        QVERIFY2(cov->data.rows() > 0, "Covariance matrix has 0 rows");
-        QCOMPARE(cov->data.rows(), cov->data.cols()); // must be square
-        QVERIFY(cov->names.size() > 0);
-        QCOMPARE(cov->names.size(), (int)cov->data.rows());
+        MNE_VERIFY2(cov != nullptr, "Covariance is null");
+        MNE_VERIFY2(!cov->empty(), "Noise covariance is empty");
+        MNE_VERIFY2(cov->data.rows() > 0, "Covariance matrix has 0 rows");
+        MNE_COMPARE(cov->data.rows(), cov->data.cols()); // must be square
+        MNE_VERIFY(cov->names.size() > 0);
+        MNE_COMPARE(cov->names.size(), (int)cov->data.rows());
         Log::info("        {} x {} , nfree = {}", cov->data.rows(), cov->data.cols(), cov->nfree);
     }
 
@@ -350,13 +342,13 @@ void TestMnaInversePipeline::testExecuteRealPipeline()
     Log::info("  [4/6] Verifying load_fwd::forward (Forward)...");
     {
         const auto fwd = result<Forward>(ctx.results, "load_fwd::forward");
-        QVERIFY2(fwd != nullptr, "Forward is null");
-        QVERIFY2(!fwd->empty(), "Forward solution is empty");
-        QVERIFY2(fwd->nsource > 0,
-                 qPrintable(QString("nsource = %1, expected > 0").arg(fwd->nsource)));
-        QVERIFY(fwd->sol.data.rows() > 0);
-        QVERIFY(fwd->sol.data.cols() > 0);
-        QVERIFY(fwd->src.size() > 0);
+        MNE_VERIFY2(fwd != nullptr, "Forward is null");
+        MNE_VERIFY2(!fwd->empty(), "Forward solution is empty");
+        MNE_VERIFY2(fwd->nsource > 0,
+                    std::format("nsource = {}, expected > 0", fwd->nsource));
+        MNE_VERIFY(fwd->sol.data.rows() > 0);
+        MNE_VERIFY(fwd->sol.data.cols() > 0);
+        MNE_VERIFY(fwd->src.size() > 0);
         Log::info("        {} channels, {} sources, {} hemispheres", fwd->sol.data.rows(), fwd->nsource, fwd->src.size());
     }
 
@@ -365,13 +357,13 @@ void TestMnaInversePipeline::testExecuteRealPipeline()
     int expectedNsource = 0;
     {
         const auto invOp = result<InverseOperator>(ctx.results, "make_inv::inverse_operator");
-        QVERIFY2(invOp != nullptr, "InverseOperator is null");
-        QVERIFY2(invOp->nchan > 0,
-                 qPrintable(QString("nchan = %1, expected > 0").arg(invOp->nchan)));
-        QVERIFY2(invOp->nsource > 0,
-                 qPrintable(QString("nsource = %1, expected > 0").arg(invOp->nsource)));
-        QVERIFY(invOp->sing.size() > 0);
-        QVERIFY(invOp->src.size() > 0);
+        MNE_VERIFY2(invOp != nullptr, "InverseOperator is null");
+        MNE_VERIFY2(invOp->nchan > 0,
+                    std::format("nchan = {}, expected > 0", invOp->nchan));
+        MNE_VERIFY2(invOp->nsource > 0,
+                    std::format("nsource = {}, expected > 0", invOp->nsource));
+        MNE_VERIFY(invOp->sing.size() > 0);
+        MNE_VERIFY(invOp->src.size() > 0);
         expectedNsource = invOp->nsource;
         Log::info("        nchan = {} , nsource = {} , singular values = {}", invOp->nchan, invOp->nsource, invOp->sing.size());
     }
@@ -380,21 +372,21 @@ void TestMnaInversePipeline::testExecuteRealPipeline()
     Log::info("  [6/6] Verifying apply_dspm::source_estimate (SourceEstimate)...");
     {
         const auto stc = result<SourceEstimate>(ctx.results, "apply_dspm::source_estimate");
-        QVERIFY2(stc != nullptr, "SourceEstimate is null");
-        QVERIFY2(!stc->empty(), "Source estimate is empty");
+        MNE_VERIFY2(stc != nullptr, "SourceEstimate is null");
+        MNE_VERIFY2(!stc->empty(), "Source estimate is empty");
 
         // Dimensions: nsources x ntimes
-        QCOMPARE((int)stc->data.rows(), expectedNsource);
-        QVERIFY2(stc->data.cols() > 0,
-                 qPrintable(QString("STC cols = %1").arg(stc->data.cols())));
+        MNE_COMPARE((int)stc->data.rows(), expectedNsource);
+        MNE_VERIFY2(stc->data.cols() > 0,
+                    std::format("STC cols = {}", stc->data.cols()));
 
         // dSPM values must be finite and non-negative (F-statistic)
-        QVERIFY2(stc->data.allFinite(), "Source estimate contains non-finite values");
-        QVERIFY2(stc->data.minCoeff() >= 0.0,
-                 qPrintable(QString("dSPM min = %1, expected >= 0").arg(stc->data.minCoeff())));
+        MNE_VERIFY2(stc->data.allFinite(), "Source estimate contains non-finite values");
+        MNE_VERIFY2(stc->data.minCoeff() >= 0.0,
+                    std::format("dSPM min = {}, expected >= 0", stc->data.minCoeff()));
 
         // Temporal parameters
-        QVERIFY(stc->tstep > 0.0f);
+        MNE_VERIFY(stc->tstep > 0.0f);
 
         Log::info("        {} sources x {} time points", stc->data.rows(), stc->data.cols());
         Log::info("        tmin = {} , tstep = {}", stc->tmin, stc->tstep);
@@ -410,23 +402,23 @@ void TestMnaInversePipeline::testExecuteRealPipeline()
 
 void TestMnaInversePipeline::testMnaFileRoundTrip()
 {
-    QTemporaryDir tmpDir;
-    QVERIFY(tmpDir.isValid());
-    const std::filesystem::path tmpPath = path_from_utf8(tmpDir.filePath(QStringLiteral("roundtrip.mna")).toStdString());
+    mne::TemporaryDirectory tmpDir;
+    MNE_VERIFY(tmpDir.is_valid());
+    const std::filesystem::path tmpPath = tmpDir.file_path("roundtrip.mna");
 
-    QVERIFY2(MnaFile::write(m_project, tmpPath), "Failed to write MNA project file");
+    MNE_VERIFY2(MnaFile::write(m_project, tmpPath), "Failed to write MNA project file");
 
     const Project loaded = MnaFile::read(tmpPath).value();
-    QCOMPARE(loaded.name, m_project.name);
-    QCOMPARE(loaded.description, m_project.description);
-    QCOMPARE(loaded.pipeline.size(), m_project.pipeline.size());
+    MNE_COMPARE(loaded.name, m_project.name);
+    MNE_COMPARE(loaded.description, m_project.description);
+    MNE_COMPARE(loaded.pipeline.size(), m_project.pipeline.size());
 
     for (std::size_t i = 0; i < m_project.pipeline.size(); ++i) {
-        QCOMPARE(loaded.pipeline[i].id, m_project.pipeline[i].id);
-        QCOMPARE(loaded.pipeline[i].op_type, m_project.pipeline[i].op_type);
-        QCOMPARE(loaded.pipeline[i].inputs.size(), m_project.pipeline[i].inputs.size());
-        QCOMPARE(loaded.pipeline[i].outputs.size(), m_project.pipeline[i].outputs.size());
-        QCOMPARE(loaded.pipeline[i].attributes, m_project.pipeline[i].attributes);
+        MNE_COMPARE(loaded.pipeline[i].id, m_project.pipeline[i].id);
+        MNE_COMPARE(loaded.pipeline[i].op_type, m_project.pipeline[i].op_type);
+        MNE_COMPARE(loaded.pipeline[i].inputs.size(), m_project.pipeline[i].inputs.size());
+        MNE_COMPARE(loaded.pipeline[i].outputs.size(), m_project.pipeline[i].outputs.size());
+        MNE_COMPARE(loaded.pipeline[i].attributes, m_project.pipeline[i].attributes);
     }
 }
 
@@ -438,5 +430,4 @@ void TestMnaInversePipeline::cleanupTestCase()
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMnaInversePipeline)
-#include "test_mna_inverse_pipeline.moc"
+MNE_TEST_MAIN(TestMnaInversePipeline, MNE_TEST(testLoadMnaFile), MNE_TEST(testGraphTopology), MNE_TEST(testExecuteRealPipeline), MNE_TEST(testMnaFileRoundTrip))

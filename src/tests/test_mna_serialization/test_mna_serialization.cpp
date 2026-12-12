@@ -16,6 +16,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/mna/mna_file.h>
 #include <mne/mna/project.h>
 #include <mne/mna/subject.h>
@@ -35,14 +36,7 @@
 #include <mne/base/json.h>
 #include <mne/base/cbor.h>
 #include <mne/base/string_utils.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
-#include <QTemporaryDir>
+#include <mne/base/temporary_directory.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -56,6 +50,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <filesystem>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -86,9 +81,9 @@ std::vector<std::byte> bytes(std::initializer_list<unsigned char> values)
     return out;
 }
 
-std::filesystem::path fs(const QString& path)
+std::filesystem::path fs(const std::string& path)
 {
-    return path_from_utf8(path.toStdString());
+    return path_from_utf8(path);
 }
 
 } // namespace
@@ -99,11 +94,9 @@ std::filesystem::path fs(const QString& path)
  *
  * @brief Serialization tests for all MNA library data model classes.
  */
-class TestMnaSerialization : public QObject
+class TestMnaSerialization
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // ── ProjectFileRole enum ─────────────────────────────────────────────
@@ -205,7 +198,7 @@ private slots:
     void cleanupTestCase();
 
 private:
-    QTemporaryDir m_tempDir;
+    mne::TemporaryDirectory m_tempDir;
 };
 
 //=============================================================================================================
@@ -214,7 +207,7 @@ private:
 
 void TestMnaSerialization::initTestCase()
 {
-    QVERIFY(m_tempDir.isValid());
+    MNE_VERIFY(m_tempDir.is_valid());
 }
 
 void TestMnaSerialization::cleanupTestCase()
@@ -227,61 +220,61 @@ void TestMnaSerialization::cleanupTestCase()
 
 void TestMnaSerialization::testFileRoleToString_data()
 {
-    QTest::addColumn<int>("role");
-    QTest::addColumn<QString>("expected");
+    mne::test::add_column<int>("role");
+    mne::test::add_column<std::string>("expected");
 
-    QTest::newRow("Raw") << static_cast<int>(ProjectFileRole::Raw) << "raw";
-    QTest::newRow("Forward") << static_cast<int>(ProjectFileRole::Forward) << "forward";
-    QTest::newRow("Inverse") << static_cast<int>(ProjectFileRole::Inverse) << "inverse";
-    QTest::newRow("Covariance") << static_cast<int>(ProjectFileRole::Covariance) << "covariance";
-    QTest::newRow("SourceEstimate") << static_cast<int>(ProjectFileRole::SourceEstimate) << "source_estimate";
-    QTest::newRow("Bem") << static_cast<int>(ProjectFileRole::Bem) << "bem";
-    QTest::newRow("Surface") << static_cast<int>(ProjectFileRole::Surface) << "surface";
-    QTest::newRow("Annotation") << static_cast<int>(ProjectFileRole::Annotation) << "annotation";
-    QTest::newRow("Digitizer") << static_cast<int>(ProjectFileRole::Digitizer) << "digitizer";
-    QTest::newRow("Transform") << static_cast<int>(ProjectFileRole::Transform) << "transform";
-    QTest::newRow("SourceSpace") << static_cast<int>(ProjectFileRole::SourceSpace) << "source_space";
-    QTest::newRow("Evoked") << static_cast<int>(ProjectFileRole::Evoked) << "evoked";
-    QTest::newRow("Custom") << static_cast<int>(ProjectFileRole::Custom) << "custom";
+    mne::test::new_row("Raw") << static_cast<int>(ProjectFileRole::Raw) << "raw";
+    mne::test::new_row("Forward") << static_cast<int>(ProjectFileRole::Forward) << "forward";
+    mne::test::new_row("Inverse") << static_cast<int>(ProjectFileRole::Inverse) << "inverse";
+    mne::test::new_row("Covariance") << static_cast<int>(ProjectFileRole::Covariance) << "covariance";
+    mne::test::new_row("SourceEstimate") << static_cast<int>(ProjectFileRole::SourceEstimate) << "source_estimate";
+    mne::test::new_row("Bem") << static_cast<int>(ProjectFileRole::Bem) << "bem";
+    mne::test::new_row("Surface") << static_cast<int>(ProjectFileRole::Surface) << "surface";
+    mne::test::new_row("Annotation") << static_cast<int>(ProjectFileRole::Annotation) << "annotation";
+    mne::test::new_row("Digitizer") << static_cast<int>(ProjectFileRole::Digitizer) << "digitizer";
+    mne::test::new_row("Transform") << static_cast<int>(ProjectFileRole::Transform) << "transform";
+    mne::test::new_row("SourceSpace") << static_cast<int>(ProjectFileRole::SourceSpace) << "source_space";
+    mne::test::new_row("Evoked") << static_cast<int>(ProjectFileRole::Evoked) << "evoked";
+    mne::test::new_row("Custom") << static_cast<int>(ProjectFileRole::Custom) << "custom";
 }
 
 void TestMnaSerialization::testFileRoleToString()
 {
-    QFETCH(int, role);
-    QFETCH(QString, expected);
-    QCOMPARE(to_string(static_cast<ProjectFileRole>(role)), expected.toStdString());
+    MNE_FETCH(int, role);
+    MNE_FETCH(std::string, expected);
+    MNE_COMPARE(to_string(static_cast<ProjectFileRole>(role)), expected);
 }
 
 void TestMnaSerialization::testFileRoleFromString_data()
 {
-    QTest::addColumn<QString>("input");
-    QTest::addColumn<int>("expected");
+    mne::test::add_column<std::string>("input");
+    mne::test::add_column<int>("expected");
 
-    QTest::newRow("Raw") << "raw" << static_cast<int>(ProjectFileRole::Raw);
-    QTest::newRow("Forward") << "forward" << static_cast<int>(ProjectFileRole::Forward);
-    QTest::newRow("Inverse") << "inverse" << static_cast<int>(ProjectFileRole::Inverse);
-    QTest::newRow("Covariance") << "covariance" << static_cast<int>(ProjectFileRole::Covariance);
-    QTest::newRow("SourceEstimate") << "source_estimate" << static_cast<int>(ProjectFileRole::SourceEstimate);
-    QTest::newRow("Bem") << "bem" << static_cast<int>(ProjectFileRole::Bem);
-    QTest::newRow("Surface") << "surface" << static_cast<int>(ProjectFileRole::Surface);
-    QTest::newRow("Annotation") << "annotation" << static_cast<int>(ProjectFileRole::Annotation);
-    QTest::newRow("Digitizer") << "digitizer" << static_cast<int>(ProjectFileRole::Digitizer);
-    QTest::newRow("Transform") << "transform" << static_cast<int>(ProjectFileRole::Transform);
-    QTest::newRow("SourceSpace") << "source_space" << static_cast<int>(ProjectFileRole::SourceSpace);
-    QTest::newRow("Evoked") << "evoked" << static_cast<int>(ProjectFileRole::Evoked);
-    QTest::newRow("Custom") << "custom" << static_cast<int>(ProjectFileRole::Custom);
+    mne::test::new_row("Raw") << "raw" << static_cast<int>(ProjectFileRole::Raw);
+    mne::test::new_row("Forward") << "forward" << static_cast<int>(ProjectFileRole::Forward);
+    mne::test::new_row("Inverse") << "inverse" << static_cast<int>(ProjectFileRole::Inverse);
+    mne::test::new_row("Covariance") << "covariance" << static_cast<int>(ProjectFileRole::Covariance);
+    mne::test::new_row("SourceEstimate") << "source_estimate" << static_cast<int>(ProjectFileRole::SourceEstimate);
+    mne::test::new_row("Bem") << "bem" << static_cast<int>(ProjectFileRole::Bem);
+    mne::test::new_row("Surface") << "surface" << static_cast<int>(ProjectFileRole::Surface);
+    mne::test::new_row("Annotation") << "annotation" << static_cast<int>(ProjectFileRole::Annotation);
+    mne::test::new_row("Digitizer") << "digitizer" << static_cast<int>(ProjectFileRole::Digitizer);
+    mne::test::new_row("Transform") << "transform" << static_cast<int>(ProjectFileRole::Transform);
+    mne::test::new_row("SourceSpace") << "source_space" << static_cast<int>(ProjectFileRole::SourceSpace);
+    mne::test::new_row("Evoked") << "evoked" << static_cast<int>(ProjectFileRole::Evoked);
+    mne::test::new_row("Custom") << "custom" << static_cast<int>(ProjectFileRole::Custom);
 }
 
 void TestMnaSerialization::testFileRoleFromString()
 {
-    QFETCH(QString, input);
-    QFETCH(int, expected);
-    QCOMPARE(static_cast<int>(file_role_from_string(input.toStdString())), expected);
+    MNE_FETCH(std::string, input);
+    MNE_FETCH(int, expected);
+    MNE_COMPARE(static_cast<int>(file_role_from_string(input)), expected);
 }
 
 void TestMnaSerialization::testFileRoleFromStringUnknown()
 {
-    QCOMPARE(file_role_from_string("NonExistentRole"), ProjectFileRole::Custom);
+    MNE_COMPARE(file_role_from_string("NonExistentRole"), ProjectFileRole::Custom);
 }
 
 //=============================================================================================================
@@ -290,77 +283,77 @@ void TestMnaSerialization::testFileRoleFromStringUnknown()
 
 void TestMnaSerialization::testDataKindToString_data()
 {
-    QTest::addColumn<int>("kind");
-    QTest::addColumn<QString>("expected");
+    mne::test::add_column<int>("kind");
+    mne::test::add_column<std::string>("expected");
 
-    QTest::newRow("FiffRaw") << static_cast<int>(PortDataKind::FiffRaw) << "FiffRaw";
-    QTest::newRow("Forward") << static_cast<int>(PortDataKind::Forward) << "Forward";
-    QTest::newRow("Inverse") << static_cast<int>(PortDataKind::Inverse) << "Inverse";
-    QTest::newRow("Covariance") << static_cast<int>(PortDataKind::Covariance) << "Covariance";
-    QTest::newRow("SourceEstimate") << static_cast<int>(PortDataKind::SourceEstimate) << "SourceEstimate";
-    QTest::newRow("Epochs") << static_cast<int>(PortDataKind::Epochs) << "Epochs";
-    QTest::newRow("Evoked") << static_cast<int>(PortDataKind::Evoked) << "Evoked";
-    QTest::newRow("Matrix") << static_cast<int>(PortDataKind::Matrix) << "Matrix";
-    QTest::newRow("Volume") << static_cast<int>(PortDataKind::Volume) << "Volume";
-    QTest::newRow("Surface") << static_cast<int>(PortDataKind::Surface) << "Surface";
-    QTest::newRow("Bem") << static_cast<int>(PortDataKind::Bem) << "Bem";
-    QTest::newRow("Annotation") << static_cast<int>(PortDataKind::Annotation) << "Annotation";
-    QTest::newRow("Label") << static_cast<int>(PortDataKind::Label) << "Label";
-    QTest::newRow("RealTimeStream") << static_cast<int>(PortDataKind::RealTimeStream) << "RealTimeStream";
-    QTest::newRow("Custom") << static_cast<int>(PortDataKind::Custom) << "Custom";
+    mne::test::new_row("FiffRaw") << static_cast<int>(PortDataKind::FiffRaw) << "FiffRaw";
+    mne::test::new_row("Forward") << static_cast<int>(PortDataKind::Forward) << "Forward";
+    mne::test::new_row("Inverse") << static_cast<int>(PortDataKind::Inverse) << "Inverse";
+    mne::test::new_row("Covariance") << static_cast<int>(PortDataKind::Covariance) << "Covariance";
+    mne::test::new_row("SourceEstimate") << static_cast<int>(PortDataKind::SourceEstimate) << "SourceEstimate";
+    mne::test::new_row("Epochs") << static_cast<int>(PortDataKind::Epochs) << "Epochs";
+    mne::test::new_row("Evoked") << static_cast<int>(PortDataKind::Evoked) << "Evoked";
+    mne::test::new_row("Matrix") << static_cast<int>(PortDataKind::Matrix) << "Matrix";
+    mne::test::new_row("Volume") << static_cast<int>(PortDataKind::Volume) << "Volume";
+    mne::test::new_row("Surface") << static_cast<int>(PortDataKind::Surface) << "Surface";
+    mne::test::new_row("Bem") << static_cast<int>(PortDataKind::Bem) << "Bem";
+    mne::test::new_row("Annotation") << static_cast<int>(PortDataKind::Annotation) << "Annotation";
+    mne::test::new_row("Label") << static_cast<int>(PortDataKind::Label) << "Label";
+    mne::test::new_row("RealTimeStream") << static_cast<int>(PortDataKind::RealTimeStream) << "RealTimeStream";
+    mne::test::new_row("Custom") << static_cast<int>(PortDataKind::Custom) << "Custom";
 }
 
 void TestMnaSerialization::testDataKindToString()
 {
-    QFETCH(int, kind);
-    QFETCH(QString, expected);
-    QCOMPARE(to_string(static_cast<PortDataKind>(kind)), expected.toStdString());
+    MNE_FETCH(int, kind);
+    MNE_FETCH(std::string, expected);
+    MNE_COMPARE(to_string(static_cast<PortDataKind>(kind)), expected);
 }
 
 void TestMnaSerialization::testDataKindFromString_data()
 {
-    QTest::addColumn<QString>("input");
-    QTest::addColumn<int>("expected");
+    mne::test::add_column<std::string>("input");
+    mne::test::add_column<int>("expected");
 
-    QTest::newRow("FiffRaw") << "FiffRaw" << static_cast<int>(PortDataKind::FiffRaw);
-    QTest::newRow("Forward") << "Forward" << static_cast<int>(PortDataKind::Forward);
-    QTest::newRow("Inverse") << "Inverse" << static_cast<int>(PortDataKind::Inverse);
-    QTest::newRow("Covariance") << "Covariance" << static_cast<int>(PortDataKind::Covariance);
-    QTest::newRow("SourceEstimate") << "SourceEstimate" << static_cast<int>(PortDataKind::SourceEstimate);
-    QTest::newRow("Epochs") << "Epochs" << static_cast<int>(PortDataKind::Epochs);
-    QTest::newRow("Evoked") << "Evoked" << static_cast<int>(PortDataKind::Evoked);
-    QTest::newRow("Matrix") << "Matrix" << static_cast<int>(PortDataKind::Matrix);
-    QTest::newRow("Volume") << "Volume" << static_cast<int>(PortDataKind::Volume);
-    QTest::newRow("Surface") << "Surface" << static_cast<int>(PortDataKind::Surface);
-    QTest::newRow("Bem") << "Bem" << static_cast<int>(PortDataKind::Bem);
-    QTest::newRow("Annotation") << "Annotation" << static_cast<int>(PortDataKind::Annotation);
-    QTest::newRow("Label") << "Label" << static_cast<int>(PortDataKind::Label);
-    QTest::newRow("RealTimeStream") << "RealTimeStream" << static_cast<int>(PortDataKind::RealTimeStream);
-    QTest::newRow("Custom") << "Custom" << static_cast<int>(PortDataKind::Custom);
+    mne::test::new_row("FiffRaw") << "FiffRaw" << static_cast<int>(PortDataKind::FiffRaw);
+    mne::test::new_row("Forward") << "Forward" << static_cast<int>(PortDataKind::Forward);
+    mne::test::new_row("Inverse") << "Inverse" << static_cast<int>(PortDataKind::Inverse);
+    mne::test::new_row("Covariance") << "Covariance" << static_cast<int>(PortDataKind::Covariance);
+    mne::test::new_row("SourceEstimate") << "SourceEstimate" << static_cast<int>(PortDataKind::SourceEstimate);
+    mne::test::new_row("Epochs") << "Epochs" << static_cast<int>(PortDataKind::Epochs);
+    mne::test::new_row("Evoked") << "Evoked" << static_cast<int>(PortDataKind::Evoked);
+    mne::test::new_row("Matrix") << "Matrix" << static_cast<int>(PortDataKind::Matrix);
+    mne::test::new_row("Volume") << "Volume" << static_cast<int>(PortDataKind::Volume);
+    mne::test::new_row("Surface") << "Surface" << static_cast<int>(PortDataKind::Surface);
+    mne::test::new_row("Bem") << "Bem" << static_cast<int>(PortDataKind::Bem);
+    mne::test::new_row("Annotation") << "Annotation" << static_cast<int>(PortDataKind::Annotation);
+    mne::test::new_row("Label") << "Label" << static_cast<int>(PortDataKind::Label);
+    mne::test::new_row("RealTimeStream") << "RealTimeStream" << static_cast<int>(PortDataKind::RealTimeStream);
+    mne::test::new_row("Custom") << "Custom" << static_cast<int>(PortDataKind::Custom);
 }
 
 void TestMnaSerialization::testDataKindFromString()
 {
-    QFETCH(QString, input);
-    QFETCH(int, expected);
-    QCOMPARE(static_cast<int>(data_kind_from_string(input.toStdString())), expected);
+    MNE_FETCH(std::string, input);
+    MNE_FETCH(int, expected);
+    MNE_COMPARE(static_cast<int>(data_kind_from_string(input)), expected);
 }
 
 void TestMnaSerialization::testDataKindFromStringUnknown()
 {
-    QCOMPARE(data_kind_from_string("NonExistentKind"), PortDataKind::Custom);
+    MNE_COMPARE(data_kind_from_string("NonExistentKind"), PortDataKind::Custom);
     for (const char* other : {"Info", "FilePath", "DirectoryPath"})
-        QCOMPARE(data_kind_from_string(other), PortDataKind::Custom);
+        MNE_COMPARE(data_kind_from_string(other), PortDataKind::Custom);
 
     // Every role and kind survives its string form; kinds also read back from their snake_case spelling
     for (int r = static_cast<int>(ProjectFileRole::Raw); r <= static_cast<int>(ProjectFileRole::Custom); ++r) {
         const auto role = static_cast<ProjectFileRole>(r);
-        QCOMPARE(file_role_from_string(to_string(role)), role);
+        MNE_COMPARE(file_role_from_string(to_string(role)), role);
     }
     for (int k = static_cast<int>(PortDataKind::FiffRaw); k <= static_cast<int>(PortDataKind::Custom); ++k) {
         const auto kind = static_cast<PortDataKind>(k);
-        QCOMPARE(data_kind_from_string(to_string(kind)), kind);
-        QCOMPARE(data_kind_from_string(data_kind_key(kind)), kind);
+        MNE_COMPARE(data_kind_from_string(to_string(kind)), kind);
+        MNE_COMPARE(data_kind_from_string(data_kind_key(kind)), kind);
     }
 }
 
@@ -380,16 +373,16 @@ void TestMnaSerialization::testFileRefEmbeddedJsonRoundTrip()
     original.sha256 = "abc123def456";
 
     JSONObject json = original.to_json();
-    QVERIFY(json.contains("data"));
-    QVERIFY(json["embedded"].to_bool());
+    MNE_VERIFY(json.contains("data"));
+    MNE_VERIFY(json["embedded"].to_bool());
 
     ProjectFileRef restored = ProjectFileRef::from_json(json);
-    QCOMPARE(restored.role, original.role);
-    QCOMPARE(restored.path, original.path);
-    QCOMPARE(restored.embedded, true);
-    QCOMPARE(restored.data, original.data);
-    QCOMPARE(restored.size_bytes, original.size_bytes);
-    QCOMPARE(restored.sha256, original.sha256);
+    MNE_COMPARE(restored.role, original.role);
+    MNE_COMPARE(restored.path, original.path);
+    MNE_COMPARE(restored.embedded, true);
+    MNE_COMPARE(restored.data, original.data);
+    MNE_COMPARE(restored.size_bytes, original.size_bytes);
+    MNE_COMPARE(restored.sha256, original.sha256);
 }
 
 void TestMnaSerialization::testFileRefEmbeddedCborRoundTrip()
@@ -404,11 +397,11 @@ void TestMnaSerialization::testFileRefEmbeddedCborRoundTrip()
 
     CBORMap cbor = original.to_cbor();
     ProjectFileRef restored = ProjectFileRef::from_cbor(cbor);
-    QCOMPARE(restored.role, original.role);
-    QCOMPARE(restored.path, original.path);
-    QCOMPARE(restored.embedded, true);
-    QCOMPARE(restored.data.size(), std::size_t(1024));
-    QCOMPARE(restored.data, original.data);
+    MNE_COMPARE(restored.role, original.role);
+    MNE_COMPARE(restored.path, original.path);
+    MNE_COMPARE(restored.embedded, true);
+    MNE_COMPARE(restored.data.size(), std::size_t(1024));
+    MNE_COMPARE(restored.data, original.data);
 }
 
 void TestMnaSerialization::testFileRefEmbeddedLargeData()
@@ -428,14 +421,14 @@ void TestMnaSerialization::testFileRefEmbeddedLargeData()
     // JSON round-trip
     JSONObject json = ref.to_json();
     ProjectFileRef fromJ = ProjectFileRef::from_json(json);
-    QCOMPARE(fromJ.data.size(), largeData.size());
-    QCOMPARE(fromJ.data, largeData);
+    MNE_COMPARE(fromJ.data.size(), largeData.size());
+    MNE_COMPARE(fromJ.data, largeData);
 
     // CBOR round-trip
     CBORMap cbor = ref.to_cbor();
     ProjectFileRef fromC = ProjectFileRef::from_cbor(cbor);
-    QCOMPARE(fromC.data.size(), largeData.size());
-    QCOMPARE(fromC.data, largeData);
+    MNE_COMPARE(fromC.data.size(), largeData.size());
+    MNE_COMPARE(fromC.data, largeData);
 }
 
 void TestMnaSerialization::testFileRefNonEmbeddedHasNoData()
@@ -447,11 +440,11 @@ void TestMnaSerialization::testFileRefNonEmbeddedHasNoData()
     ref.data.clear();
 
     JSONObject json = ref.to_json();
-    QVERIFY(!json.contains("data"));
+    MNE_VERIFY(!json.contains("data"));
 
     ProjectFileRef restored = ProjectFileRef::from_json(json);
-    QCOMPARE(restored.embedded, false);
-    QVERIFY(restored.data.empty());
+    MNE_COMPARE(restored.embedded, false);
+    MNE_VERIFY(restored.data.empty());
 }
 
 //=============================================================================================================
@@ -471,9 +464,9 @@ void TestMnaSerialization::testPortStreamFieldsJson()
     JSONObject json = port.to_json();
     PipelinePort restored = PipelinePort::from_json(json);
 
-    QCOMPARE(restored.stream_protocol, "lsl");
-    QCOMPARE(restored.stream_endpoint, "type='EEG'");
-    QCOMPARE(restored.stream_buffer_ms, 5000);
+    MNE_COMPARE(restored.stream_protocol, "lsl");
+    MNE_COMPARE(restored.stream_endpoint, "type='EEG'");
+    MNE_COMPARE(restored.stream_buffer_ms, 5000);
 }
 
 void TestMnaSerialization::testPortStreamFieldsCbor()
@@ -489,9 +482,9 @@ void TestMnaSerialization::testPortStreamFieldsCbor()
     CBORMap cbor = port.to_cbor();
     PipelinePort restored = PipelinePort::from_cbor(cbor);
 
-    QCOMPARE(restored.stream_protocol, "fiff-rt");
-    QCOMPARE(restored.stream_endpoint, "localhost:4217");
-    QCOMPARE(restored.stream_buffer_ms, 2000);
+    MNE_COMPARE(restored.stream_protocol, "fiff-rt");
+    MNE_COMPARE(restored.stream_endpoint, "localhost:4217");
+    MNE_COMPARE(restored.stream_buffer_ms, 2000);
 }
 
 void TestMnaSerialization::testPortCachedResultFields()
@@ -506,8 +499,8 @@ void TestMnaSerialization::testPortCachedResultFields()
     JSONObject json = port.to_json();
     PipelinePort restored = PipelinePort::from_json(json);
 
-    QCOMPARE(restored.cached_result_path, "/tmp/inv_cache.fif");
-    QCOMPARE(restored.cached_result_hash, "sha256:aabbccdd");
+    MNE_COMPARE(restored.cached_result_path, "/tmp/inv_cache.fif");
+    MNE_COMPARE(restored.cached_result_hash, "sha256:aabbccdd");
 }
 
 //=============================================================================================================
@@ -517,13 +510,13 @@ void TestMnaSerialization::testPortCachedResultFields()
 void TestMnaSerialization::testScriptDefaults()
 {
     PipelineScript script;
-    QVERIFY(script.language.empty());
-    QVERIFY(script.interpreter.empty());
-    QVERIFY(script.interpreter_args.empty());
-    QVERIFY(script.code.empty());
-    QVERIFY(script.source_uri.empty());
-    QVERIFY(script.code_sha256.empty());
-    QCOMPARE(script.keep_temp_file, false);
+    MNE_VERIFY(script.language.empty());
+    MNE_VERIFY(script.interpreter.empty());
+    MNE_VERIFY(script.interpreter_args.empty());
+    MNE_VERIFY(script.code.empty());
+    MNE_VERIFY(script.source_uri.empty());
+    MNE_VERIFY(script.code_sha256.empty());
+    MNE_COMPARE(script.keep_temp_file, false);
 }
 
 void TestMnaSerialization::testScriptJsonRoundTrip()
@@ -540,13 +533,13 @@ void TestMnaSerialization::testScriptJsonRoundTrip()
     JSONObject json = original.to_json();
     PipelineScript restored = PipelineScript::from_json(json);
 
-    QCOMPARE(restored.language, original.language);
-    QCOMPARE(restored.interpreter, original.interpreter);
-    QCOMPARE(restored.interpreter_args, original.interpreter_args);
-    QCOMPARE(restored.code, original.code);
-    QCOMPARE(restored.source_uri, original.source_uri);
-    QCOMPARE(restored.code_sha256, original.code_sha256);
-    QCOMPARE(restored.keep_temp_file, true);
+    MNE_COMPARE(restored.language, original.language);
+    MNE_COMPARE(restored.interpreter, original.interpreter);
+    MNE_COMPARE(restored.interpreter_args, original.interpreter_args);
+    MNE_COMPARE(restored.code, original.code);
+    MNE_COMPARE(restored.source_uri, original.source_uri);
+    MNE_COMPARE(restored.code_sha256, original.code_sha256);
+    MNE_COMPARE(restored.keep_temp_file, true);
 }
 
 void TestMnaSerialization::testScriptCborRoundTrip()
@@ -560,10 +553,10 @@ void TestMnaSerialization::testScriptCborRoundTrip()
     CBORMap cbor = original.to_cbor();
     PipelineScript restored = PipelineScript::from_cbor(cbor);
 
-    QCOMPARE(restored.language, original.language);
-    QCOMPARE(restored.interpreter, original.interpreter);
-    QCOMPARE(restored.code, original.code);
-    QCOMPARE(restored.keep_temp_file, false);
+    MNE_COMPARE(restored.language, original.language);
+    MNE_COMPARE(restored.interpreter, original.interpreter);
+    MNE_COMPARE(restored.code, original.code);
+    MNE_COMPARE(restored.keep_temp_file, false);
 }
 
 void TestMnaSerialization::testScriptWithAllFields()
@@ -580,15 +573,15 @@ void TestMnaSerialization::testScriptWithAllFields()
     // JSON
     JSONObject json = script.to_json();
     PipelineScript rJ = PipelineScript::from_json(json);
-    QCOMPARE(rJ.language, "r");
-    QCOMPARE(rJ.interpreter_args.size(), std::size_t(1));
-    QCOMPARE(rJ.interpreter_args.front(), "--vanilla");
+    MNE_COMPARE(rJ.language, "r");
+    MNE_COMPARE(rJ.interpreter_args.size(), std::size_t(1));
+    MNE_COMPARE(rJ.interpreter_args.front(), "--vanilla");
 
     // CBOR
     CBORMap cbor = script.to_cbor();
     PipelineScript rC = PipelineScript::from_cbor(cbor);
-    QCOMPARE(rC.language, "r");
-    QCOMPARE(rC.code_sha256, "abcdef0123456789");
+    MNE_COMPARE(rC.language, "r");
+    MNE_COMPARE(rC.code_sha256, "abcdef0123456789");
 }
 
 //=============================================================================================================
@@ -608,12 +601,12 @@ void TestMnaSerialization::testVerificationCheckJsonRoundTrip()
     JSONObject json = check.to_json();
     ProjectVerificationCheck restored = ProjectVerificationCheck::from_json(json);
 
-    QCOMPARE(restored.id, check.id);
-    QCOMPARE(restored.description, check.description);
-    QCOMPARE(restored.phase, "post");
-    QCOMPARE(restored.expression, check.expression);
-    QCOMPARE(restored.severity, "error");
-    QCOMPARE(restored.on_fail, check.on_fail);
+    MNE_COMPARE(restored.id, check.id);
+    MNE_COMPARE(restored.description, check.description);
+    MNE_COMPARE(restored.phase, "post");
+    MNE_COMPARE(restored.expression, check.expression);
+    MNE_COMPARE(restored.severity, "error");
+    MNE_COMPARE(restored.on_fail, check.on_fail);
 }
 
 void TestMnaSerialization::testVerificationCheckCborRoundTrip()
@@ -628,9 +621,9 @@ void TestMnaSerialization::testVerificationCheckCborRoundTrip()
     CBORMap cbor = check.to_cbor();
     ProjectVerificationCheck restored = ProjectVerificationCheck::from_cbor(cbor);
 
-    QCOMPARE(restored.id, "snr_threshold");
-    QCOMPARE(restored.severity, "warning");
-    QCOMPARE(restored.expression, "snr >= 3.0");
+    MNE_COMPARE(restored.id, "snr_threshold");
+    MNE_COMPARE(restored.severity, "warning");
+    MNE_COMPARE(restored.expression, "snr >= 3.0");
 }
 
 void TestMnaSerialization::testVerificationCheckWithScript()
@@ -645,8 +638,8 @@ void TestMnaSerialization::testVerificationCheckWithScript()
     JSONObject json = check.to_json();
     ProjectVerificationCheck restored = ProjectVerificationCheck::from_json(json);
 
-    QCOMPARE(restored.script.language, "python");
-    QCOMPARE(restored.script.code, "import sys; sys.exit(0)");
+    MNE_COMPARE(restored.script.language, "python");
+    MNE_COMPARE(restored.script.code, "import sys; sys.exit(0)");
 }
 
 //=============================================================================================================
@@ -666,11 +659,11 @@ void TestMnaSerialization::testVerificationResultJsonRoundTrip()
     JSONObject json = result.to_json();
     ProjectVerificationResult restored = ProjectVerificationResult::from_json(json);
 
-    QCOMPARE(restored.check_id, "cov_posdef");
-    QCOMPARE(restored.passed, true);
-    QCOMPARE(restored.severity, "error");
-    QCOMPARE(restored.message, result.message);
-    QCOMPARE(restored.actual_value.to_int(), 64);
+    MNE_COMPARE(restored.check_id, "cov_posdef");
+    MNE_COMPARE(restored.passed, true);
+    MNE_COMPARE(restored.severity, "error");
+    MNE_COMPARE(restored.message, result.message);
+    MNE_COMPARE(restored.actual_value.to_int(), 64);
 }
 
 void TestMnaSerialization::testVerificationResultCborRoundTrip()
@@ -686,9 +679,9 @@ void TestMnaSerialization::testVerificationResultCborRoundTrip()
     CBORMap cbor = result.to_cbor();
     ProjectVerificationResult restored = ProjectVerificationResult::from_cbor(cbor);
 
-    QCOMPARE(restored.check_id, "snr_check");
-    QCOMPARE(restored.passed, false);
-    QCOMPARE(restored.severity, "warning");
+    MNE_COMPARE(restored.check_id, "snr_check");
+    MNE_COMPARE(restored.passed, false);
+    MNE_COMPARE(restored.severity, "warning");
 }
 
 //=============================================================================================================
@@ -716,15 +709,15 @@ void TestMnaSerialization::testProvenanceJsonRoundTrip()
     JSONObject json = prov.to_json();
     Provenance restored = Provenance::from_json(json);
 
-    QCOMPARE(restored.mne_cpp_version, "2.2.0");
-    QCOMPARE(restored.compiler_info, "AppleClang 16.0.0");
-    QCOMPARE(restored.host_name, "lab-workstation");
-    QCOMPARE(restored.wall_time_ms, std::int64_t(12345));
-    QCOMPARE(restored.peak_memory_bytes, std::int64_t(256 * 1024 * 1024));
-    QCOMPARE(restored.random_seed, std::int64_t(42));
-    QCOMPARE(restored.input_hashes.size(), std::size_t(2));
-    QCOMPARE(restored.input_hashes["raw"], "sha256:aabb");
-    QCOMPARE(restored.resolved_attributes["method"].to_std_string(), std::string("dSPM"));
+    MNE_COMPARE(restored.mne_cpp_version, "2.2.0");
+    MNE_COMPARE(restored.compiler_info, "AppleClang 16.0.0");
+    MNE_COMPARE(restored.host_name, "lab-workstation");
+    MNE_COMPARE(restored.wall_time_ms, std::int64_t(12345));
+    MNE_COMPARE(restored.peak_memory_bytes, std::int64_t(256 * 1024 * 1024));
+    MNE_COMPARE(restored.random_seed, std::int64_t(42));
+    MNE_COMPARE(restored.input_hashes.size(), std::size_t(2));
+    MNE_COMPARE(restored.input_hashes["raw"], "sha256:aabb");
+    MNE_COMPARE(restored.resolved_attributes["method"].to_std_string(), std::string("dSPM"));
 }
 
 void TestMnaSerialization::testProvenanceCborRoundTrip()
@@ -737,9 +730,9 @@ void TestMnaSerialization::testProvenanceCborRoundTrip()
     CBORMap cbor = prov.to_cbor();
     Provenance restored = Provenance::from_cbor(cbor);
 
-    QCOMPARE(restored.mne_cpp_version, "2.2.0");
-    QCOMPARE(restored.wall_time_ms, std::int64_t(9876));
-    QCOMPARE(restored.external_tool_version, "FreeSurfer 7.4.1");
+    MNE_COMPARE(restored.mne_cpp_version, "2.2.0");
+    MNE_COMPARE(restored.wall_time_ms, std::int64_t(9876));
+    MNE_COMPARE(restored.external_tool_version, "FreeSurfer 7.4.1");
 }
 
 void TestMnaSerialization::testProvenanceAllFields()
@@ -761,15 +754,15 @@ void TestMnaSerialization::testProvenanceAllFields()
     // JSON round-trip
     JSONObject json = prov.to_json();
     Provenance rJ = Provenance::from_json(json);
-    QCOMPARE(rJ.host_name, "cluster-node-01");
-    QCOMPARE(rJ.external_tool_version, "Python 3.11.5");
-    QCOMPARE(rJ.peak_memory_bytes, std::int64_t(1024 * 1024 * 1024));
+    MNE_COMPARE(rJ.host_name, "cluster-node-01");
+    MNE_COMPARE(rJ.external_tool_version, "Python 3.11.5");
+    MNE_COMPARE(rJ.peak_memory_bytes, std::int64_t(1024 * 1024 * 1024));
 
     // CBOR round-trip
     CBORMap cbor = prov.to_cbor();
     Provenance rC = Provenance::from_cbor(cbor);
-    QCOMPARE(rC.os_info, "Ubuntu 24.04 x86_64");
-    QCOMPARE(rC.random_seed, std::int64_t(12345));
+    MNE_COMPARE(rC.os_info, "Ubuntu 24.04 x86_64");
+    MNE_COMPARE(rC.random_seed, std::int64_t(12345));
 }
 
 //=============================================================================================================
@@ -801,12 +794,12 @@ void TestMnaSerialization::testVerificationJsonRoundTrip()
     JSONObject json = verif.to_json();
     ProjectVerification restored = ProjectVerification::from_json(json);
 
-    QCOMPARE(restored.explanation, "Compute dSPM inverse solution");
-    QCOMPARE(restored.checks.size(), std::size_t(1));
-    QCOMPARE(restored.checks[0].id, "cov_check");
-    QCOMPARE(restored.pre_results.size(), std::size_t(1));
-    QCOMPARE(restored.pre_results[0].passed, true);
-    QCOMPARE(restored.provenance.mne_cpp_version, "2.2.0");
+    MNE_COMPARE(restored.explanation, "Compute dSPM inverse solution");
+    MNE_COMPARE(restored.checks.size(), std::size_t(1));
+    MNE_COMPARE(restored.checks[0].id, "cov_check");
+    MNE_COMPARE(restored.pre_results.size(), std::size_t(1));
+    MNE_COMPARE(restored.pre_results[0].passed, true);
+    MNE_COMPARE(restored.provenance.mne_cpp_version, "2.2.0");
 }
 
 void TestMnaSerialization::testVerificationCborRoundTrip()
@@ -829,9 +822,9 @@ void TestMnaSerialization::testVerificationCborRoundTrip()
     CBORMap cbor = verif.to_cbor();
     ProjectVerification restored = ProjectVerification::from_cbor(cbor);
 
-    QCOMPARE(restored.explanation, "BEM solution check");
-    QCOMPARE(restored.checks.size(), std::size_t(1));
-    QCOMPARE(restored.post_results.size(), std::size_t(1));
+    MNE_COMPARE(restored.explanation, "BEM solution check");
+    MNE_COMPARE(restored.checks.size(), std::size_t(1));
+    MNE_COMPARE(restored.post_results.size(), std::size_t(1));
 }
 
 void TestMnaSerialization::testVerificationRoundTripsEveryField()
@@ -882,56 +875,56 @@ void TestMnaSerialization::testVerificationRoundTripsEveryField()
     prov.random_seed = 0;
 
     const auto same = [](const ProjectVerification& a, const ProjectVerification& b) {
-        QCOMPARE(b.explanation, a.explanation);
-        QCOMPARE(b.checks.size(), a.checks.size());
+        MNE_COMPARE(b.explanation, a.explanation);
+        MNE_COMPARE(b.checks.size(), a.checks.size());
         for (std::size_t i = 0; i < a.checks.size(); ++i) {
             const ProjectVerificationCheck &x = a.checks[i], &y = b.checks[i];
-            QCOMPARE(y.id, x.id);
-            QCOMPARE(y.description, x.description);
-            QCOMPARE(y.phase, x.phase);
-            QCOMPARE(y.expression, x.expression);
-            QCOMPARE(y.severity, x.severity);
-            QCOMPARE(y.on_fail, x.on_fail);
-            QCOMPARE(y.script.language, x.script.language);
-            QCOMPARE(y.script.interpreter, x.script.interpreter);
-            QCOMPARE(y.script.interpreter_args, x.script.interpreter_args);
-            QCOMPARE(y.script.code, x.script.code);
-            QCOMPARE(y.script.source_uri, x.script.source_uri);
-            QCOMPARE(y.script.code_sha256, x.script.code_sha256);
-            QCOMPARE(y.script.keep_temp_file, x.script.keep_temp_file);
+            MNE_COMPARE(y.id, x.id);
+            MNE_COMPARE(y.description, x.description);
+            MNE_COMPARE(y.phase, x.phase);
+            MNE_COMPARE(y.expression, x.expression);
+            MNE_COMPARE(y.severity, x.severity);
+            MNE_COMPARE(y.on_fail, x.on_fail);
+            MNE_COMPARE(y.script.language, x.script.language);
+            MNE_COMPARE(y.script.interpreter, x.script.interpreter);
+            MNE_COMPARE(y.script.interpreter_args, x.script.interpreter_args);
+            MNE_COMPARE(y.script.code, x.script.code);
+            MNE_COMPARE(y.script.source_uri, x.script.source_uri);
+            MNE_COMPARE(y.script.code_sha256, x.script.code_sha256);
+            MNE_COMPARE(y.script.keep_temp_file, x.script.keep_temp_file);
         }
         for (const auto& [as, bs] : {std::pair{&a.pre_results, &b.pre_results}, std::pair{&a.post_results, &b.post_results}}) {
-            QCOMPARE(bs->size(), as->size());
+            MNE_COMPARE(bs->size(), as->size());
             for (std::size_t i = 0; i < as->size(); ++i) {
                 const ProjectVerificationResult &x = as->at(i), &y = bs->at(i);
-                QCOMPARE(y.check_id, x.check_id);
-                QCOMPARE(y.passed, x.passed);
-                QCOMPARE(y.severity, x.severity);
-                QCOMPARE(y.message, x.message);
-                QCOMPARE(y.actual_value, x.actual_value);
-                QCOMPARE(y.evaluated_at, x.evaluated_at);
+                MNE_COMPARE(y.check_id, x.check_id);
+                MNE_COMPARE(y.passed, x.passed);
+                MNE_COMPARE(y.severity, x.severity);
+                MNE_COMPARE(y.message, x.message);
+                MNE_COMPARE(y.actual_value, x.actual_value);
+                MNE_COMPARE(y.evaluated_at, x.evaluated_at);
             }
         }
         const Provenance &x = a.provenance, &y = b.provenance;
-        QCOMPARE(y.input_hashes, x.input_hashes);
-        QCOMPARE(y.resolved_attributes, x.resolved_attributes);
-        QCOMPARE(y.mne_cpp_version, x.mne_cpp_version);
-        QCOMPARE(y.compiler_info, x.compiler_info);
-        QCOMPARE(y.os_info, x.os_info);
-        QCOMPARE(y.host_name, x.host_name);
-        QCOMPARE(y.external_tool_version, x.external_tool_version);
-        QCOMPARE(y.started_at, x.started_at);
-        QCOMPARE(y.finished_at, x.finished_at);
-        QCOMPARE(y.wall_time_ms, x.wall_time_ms);
-        QCOMPARE(y.peak_memory_bytes, x.peak_memory_bytes);
-        QCOMPARE(y.random_seed, x.random_seed);
+        MNE_COMPARE(y.input_hashes, x.input_hashes);
+        MNE_COMPARE(y.resolved_attributes, x.resolved_attributes);
+        MNE_COMPARE(y.mne_cpp_version, x.mne_cpp_version);
+        MNE_COMPARE(y.compiler_info, x.compiler_info);
+        MNE_COMPARE(y.os_info, x.os_info);
+        MNE_COMPARE(y.host_name, x.host_name);
+        MNE_COMPARE(y.external_tool_version, x.external_tool_version);
+        MNE_COMPARE(y.started_at, x.started_at);
+        MNE_COMPARE(y.finished_at, x.finished_at);
+        MNE_COMPARE(y.wall_time_ms, x.wall_time_ms);
+        MNE_COMPARE(y.peak_memory_bytes, x.peak_memory_bytes);
+        MNE_COMPARE(y.random_seed, x.random_seed);
     };
     for (const ProjectVerification& v : {full, ProjectVerification()}) {
         same(v, ProjectVerification::from_json(v.to_json()));
-        if (QTest::currentTestFailed())
+        if (mne::test::current_test_failed())
             return;
         same(v, ProjectVerification::from_cbor(v.to_cbor()));
-        if (QTest::currentTestFailed())
+        if (mne::test::current_test_failed())
             return;
     }
 }
@@ -954,11 +947,11 @@ void TestMnaSerialization::testNodeExecModeIpcJson()
     JSONObject json = node.to_json();
     PipelineNode restored = PipelineNode::from_json(json);
 
-    QCOMPARE(restored.exec_mode, ExecutionMode::Ipc);
-    QCOMPARE(restored.ipc_command, "recon-all");
-    QCOMPARE(restored.ipc_args.size(), std::size_t(3));
-    QCOMPARE(restored.ipc_work_dir, "/data/freesurfer");
-    QCOMPARE(restored.ipc_transport, "subprocess");
+    MNE_COMPARE(restored.exec_mode, ExecutionMode::Ipc);
+    MNE_COMPARE(restored.ipc_command, "recon-all");
+    MNE_COMPARE(restored.ipc_args.size(), std::size_t(3));
+    MNE_COMPARE(restored.ipc_work_dir, "/data/freesurfer");
+    MNE_COMPARE(restored.ipc_transport, "subprocess");
 }
 
 void TestMnaSerialization::testNodeExecModeScriptJson()
@@ -974,25 +967,25 @@ void TestMnaSerialization::testNodeExecModeScriptJson()
     JSONObject json = node.to_json();
     PipelineNode restored = PipelineNode::from_json(json);
 
-    QCOMPARE(restored.exec_mode, ExecutionMode::Script);
-    QCOMPARE(restored.script.language, "python");
-    QCOMPARE(restored.script.code, "import mne\nraw.filter(1, 40)");
+    MNE_COMPARE(restored.exec_mode, ExecutionMode::Script);
+    MNE_COMPARE(restored.script.language, "python");
+    MNE_COMPARE(restored.script.code, "import mne\nraw.filter(1, 40)");
 }
 
 void TestMnaSerialization::testNodeExecModeCbor_data()
 {
-    QTest::addColumn<int>("exec_mode");
-    QTest::addColumn<QString>("label");
+    mne::test::add_column<int>("exec_mode");
+    mne::test::add_column<std::string>("label");
 
-    QTest::newRow("Batch") << static_cast<int>(ExecutionMode::Batch) << "Batch";
-    QTest::newRow("Stream") << static_cast<int>(ExecutionMode::Stream) << "Stream";
-    QTest::newRow("Ipc") << static_cast<int>(ExecutionMode::Ipc) << "Ipc";
-    QTest::newRow("Script") << static_cast<int>(ExecutionMode::Script) << "Script";
+    mne::test::new_row("Batch") << static_cast<int>(ExecutionMode::Batch) << "Batch";
+    mne::test::new_row("Stream") << static_cast<int>(ExecutionMode::Stream) << "Stream";
+    mne::test::new_row("Ipc") << static_cast<int>(ExecutionMode::Ipc) << "Ipc";
+    mne::test::new_row("Script") << static_cast<int>(ExecutionMode::Script) << "Script";
 }
 
 void TestMnaSerialization::testNodeExecModeCbor()
 {
-    QFETCH(int, exec_mode);
+    MNE_FETCH(int, exec_mode);
 
     PipelineNode node;
     node.id = "test_node";
@@ -1002,28 +995,28 @@ void TestMnaSerialization::testNodeExecModeCbor()
     CBORMap cbor = node.to_cbor();
     PipelineNode restored = PipelineNode::from_cbor(cbor);
 
-    QCOMPARE(static_cast<int>(restored.exec_mode), exec_mode);
+    MNE_COMPARE(static_cast<int>(restored.exec_mode), exec_mode);
 }
 
 void TestMnaSerialization::testNodeRoundTripsEveryField_data()
 {
-    QTest::addColumn<int>("exec_mode");
-    QTest::addColumn<bool>("cbor");
+    mne::test::add_column<int>("exec_mode");
+    mne::test::add_column<bool>("cbor");
 
     const std::pair<const char*, ExecutionMode> modes[] = {{"batch", ExecutionMode::Batch},
                                                            {"stream", ExecutionMode::Stream},
                                                            {"ipc", ExecutionMode::Ipc},
                                                            {"script", ExecutionMode::Script}};
     for (const auto& [name, mode] : modes) {
-        QTest::addRow("%s-json", name) << static_cast<int>(mode) << false;
-        QTest::addRow("%s-cbor", name) << static_cast<int>(mode) << true;
+        mne::test::add_row("%s-json", name) << static_cast<int>(mode) << false;
+        mne::test::add_row("%s-cbor", name) << static_cast<int>(mode) << true;
     }
 }
 
 void TestMnaSerialization::testNodeRoundTripsEveryField()
 {
-    QFETCH(int, exec_mode);
-    QFETCH(bool, cbor);
+    MNE_FETCH(int, exec_mode);
+    MNE_FETCH(bool, cbor);
 
     PipelineNode node;
     node.id = "node";
@@ -1062,17 +1055,17 @@ void TestMnaSerialization::testNodeRoundTripsEveryField()
 
     // Fields that are only written for the matching exec mode do not survive the others.
     const bool ipc = node.exec_mode == ExecutionMode::Ipc;
-    QCOMPARE(restored.ipc_args, ipc ? node.ipc_args : StringList());
-    QCOMPARE(restored.script.code, node.exec_mode == ExecutionMode::Script ? node.script.code : std::string());
-    QCOMPARE(restored.executed_at, node.executed_at);
-    QCOMPARE(restored.dirty, false);
-    QCOMPARE(restored.extras["x_custom"].to_int(), 42);
-    QCOMPARE(restored.attributes, node.attributes);
-    QCOMPARE(restored.inputs.size() + restored.outputs.size(), static_cast<std::size_t>(PortDataKind::Custom) + 1);
+    MNE_COMPARE(restored.ipc_args, ipc ? node.ipc_args : StringList());
+    MNE_COMPARE(restored.script.code, node.exec_mode == ExecutionMode::Script ? node.script.code : std::string());
+    MNE_COMPARE(restored.executed_at, node.executed_at);
+    MNE_COMPARE(restored.dirty, false);
+    MNE_COMPARE(restored.extras["x_custom"].to_int(), 42);
+    MNE_COMPARE(restored.attributes, node.attributes);
+    MNE_COMPARE(restored.inputs.size() + restored.outputs.size(), static_cast<std::size_t>(PortDataKind::Custom) + 1);
     for (const std::vector<PipelinePort>* ports : {&node.inputs, &node.outputs}) {
         const std::vector<PipelinePort>& got = ports == &node.inputs ? restored.inputs : restored.outputs;
         for (std::size_t i = 0; i < ports->size(); ++i)
-            QCOMPARE(got[i].to_json(), (*ports)[i].to_json());
+            MNE_COMPARE(got[i].to_json(), (*ports)[i].to_json());
     }
 }
 
@@ -1098,15 +1091,15 @@ void TestMnaSerialization::testNodeWithVerificationRoundTrip()
     // JSON
     JSONObject json = node.to_json();
     PipelineNode rJ = PipelineNode::from_json(json);
-    QCOMPARE(rJ.verification.explanation, "MNE inverse computation");
-    QCOMPARE(rJ.verification.checks.size(), std::size_t(1));
-    QCOMPARE(rJ.dirty, true);
+    MNE_COMPARE(rJ.verification.explanation, "MNE inverse computation");
+    MNE_COMPARE(rJ.verification.checks.size(), std::size_t(1));
+    MNE_COMPARE(rJ.dirty, true);
 
     // CBOR
     CBORMap cbor = node.to_cbor();
     PipelineNode rC = PipelineNode::from_cbor(cbor);
-    QCOMPARE(rC.verification.checks[0].id, "inv_rank");
-    QCOMPARE(rC.verification.provenance.mne_cpp_version, "2.2.0");
+    MNE_COMPARE(rC.verification.checks[0].id, "inv_rank");
+    MNE_COMPARE(rC.verification.provenance.mne_cpp_version, "2.2.0");
 }
 
 //=============================================================================================================
@@ -1116,11 +1109,11 @@ void TestMnaSerialization::testNodeWithVerificationRoundTrip()
 void TestMnaSerialization::testParamBindingDefaults()
 {
     ParameterBinding binding;
-    QVERIFY(binding.target_path.empty());
-    QVERIFY(binding.expression.empty());
-    QVERIFY(binding.trigger.empty());
-    QCOMPARE(binding.period_ms, 0);
-    QVERIFY(binding.dependencies.empty());
+    MNE_VERIFY(binding.target_path.empty());
+    MNE_VERIFY(binding.expression.empty());
+    MNE_VERIFY(binding.trigger.empty());
+    MNE_COMPARE(binding.period_ms, 0);
+    MNE_VERIFY(binding.dependencies.empty());
 }
 
 void TestMnaSerialization::testParamBindingJsonRoundTrip()
@@ -1135,11 +1128,11 @@ void TestMnaSerialization::testParamBindingJsonRoundTrip()
     JSONObject json = binding.to_json();
     ParameterBinding restored = ParameterBinding::from_json(json);
 
-    QCOMPARE(restored.target_path, binding.target_path);
-    QCOMPARE(restored.expression, binding.expression);
-    QCOMPARE(restored.trigger, "on_change");
-    QCOMPARE(restored.dependencies.size(), std::size_t(1));
-    QCOMPARE(restored.dependencies.front(), "noise_est/snr");
+    MNE_COMPARE(restored.target_path, binding.target_path);
+    MNE_COMPARE(restored.expression, binding.expression);
+    MNE_COMPARE(restored.trigger, "on_change");
+    MNE_COMPARE(restored.dependencies.size(), std::size_t(1));
+    MNE_COMPARE(restored.dependencies.front(), "noise_est/snr");
 }
 
 void TestMnaSerialization::testParamBindingCborRoundTrip()
@@ -1154,10 +1147,10 @@ void TestMnaSerialization::testParamBindingCborRoundTrip()
     CBORMap cbor = binding.to_cbor();
     ParameterBinding restored = ParameterBinding::from_cbor(cbor);
 
-    QCOMPARE(restored.target_path, "filter/cutoff_hz");
-    QCOMPARE(restored.trigger, "periodic");
-    QCOMPARE(restored.period_ms, 1000);
-    QCOMPARE(restored.dependencies.size(), std::size_t(2));
+    MNE_COMPARE(restored.target_path, "filter/cutoff_hz");
+    MNE_COMPARE(restored.trigger, "periodic");
+    MNE_COMPARE(restored.period_ms, 1000);
+    MNE_COMPARE(restored.dependencies.size(), std::size_t(2));
 
     // Both encodings store a period only for a periodic trigger with one, and dependencies only when there are some
     binding.dependencies.clear();
@@ -1166,12 +1159,12 @@ void TestMnaSerialization::testParamBindingCborRoundTrip()
         for (const int period : {0, 250}) {
             binding.period_ms = period;
             const int stored = trigger == "periodic" ? period : 0;
-            QCOMPARE(binding.to_cbor().contains("period_ms"), stored > 0);
-            QCOMPARE(binding.to_json().contains("period_ms"), stored > 0);
-            QCOMPARE(ParameterBinding::from_cbor(binding.to_cbor()).period_ms, stored);
-            QCOMPARE(ParameterBinding::from_json(binding.to_json()).period_ms, stored);
-            QVERIFY(!binding.to_cbor().contains("dependencies"));
-            QVERIFY(!binding.to_json().contains("dependencies"));
+            MNE_COMPARE(binding.to_cbor().contains("period_ms"), stored > 0);
+            MNE_COMPARE(binding.to_json().contains("period_ms"), stored > 0);
+            MNE_COMPARE(ParameterBinding::from_cbor(binding.to_cbor()).period_ms, stored);
+            MNE_COMPARE(ParameterBinding::from_json(binding.to_json()).period_ms, stored);
+            MNE_VERIFY(!binding.to_cbor().contains("dependencies"));
+            MNE_VERIFY(!binding.to_json().contains("dependencies"));
         }
     }
 }
@@ -1187,18 +1180,18 @@ void TestMnaSerialization::testParamTreeSetGet()
     tree.set_param("inverse/method", "dSPM");
     tree.set_param("filter/lfreq", 1.0);
 
-    QCOMPARE(tree.param("inverse/lambda2").to_double(), 0.111);
-    QCOMPARE(tree.param("inverse/method").to_std_string(), std::string("dSPM"));
-    QCOMPARE(tree.param("filter/lfreq").to_double(), 1.0);
-    QVERIFY(tree.param("nonexistent").is_undefined());
+    MNE_COMPARE(tree.param("inverse/lambda2").to_double(), 0.111);
+    MNE_COMPARE(tree.param("inverse/method").to_std_string(), std::string("dSPM"));
+    MNE_COMPARE(tree.param("filter/lfreq").to_double(), 1.0);
+    MNE_VERIFY(tree.param("nonexistent").is_undefined());
 }
 
 void TestMnaSerialization::testParamTreeHasParam()
 {
     ParameterTree tree;
-    QVERIFY(!tree.has_param("x"));
+    MNE_VERIFY(!tree.has_param("x"));
     tree.set_param("x", 42);
-    QVERIFY(tree.has_param("x"));
+    MNE_VERIFY(tree.has_param("x"));
 }
 
 void TestMnaSerialization::testParamTreeAllPaths()
@@ -1208,7 +1201,7 @@ void TestMnaSerialization::testParamTreeAllPaths()
     tree.set_param("a/c", 2);
     tree.set_param("d", 3);
 
-    QCOMPARE(tree.all_paths(), (StringList{"a/b", "a/c", "d"}));
+    MNE_COMPARE(tree.all_paths(), (StringList{"a/b", "a/c", "d"}));
 }
 
 void TestMnaSerialization::testParamTreeBindings()
@@ -1221,12 +1214,12 @@ void TestMnaSerialization::testParamTreeBindings()
     b1.trigger = "manual";
     tree.add_binding(b1);
 
-    QVERIFY(tree.has_binding("node1/attr1"));
-    QCOMPARE(tree.bindings().size(), 1);
+    MNE_VERIFY(tree.has_binding("node1/attr1"));
+    MNE_COMPARE(tree.bindings().size(), 1);
 
     tree.remove_binding("node1/attr1");
-    QVERIFY(!tree.has_binding("node1/attr1"));
-    QCOMPARE(tree.bindings().size(), 0);
+    MNE_VERIFY(!tree.has_binding("node1/attr1"));
+    MNE_COMPARE(tree.bindings().size(), 0);
 }
 
 void TestMnaSerialization::testParamTreeEvaluateExpression()
@@ -1238,10 +1231,10 @@ void TestMnaSerialization::testParamTreeEvaluateExpression()
     results["step1::output"] = 42;
 
     const JSONValue val = tree.evaluate_expression("ref('step1::output')", results);
-    QCOMPARE(val.to_int(), 42);
+    MNE_COMPARE(val.to_int(), 42);
 
     // An unresolved ref stays unresolved inside functions instead of evaluating as 0
-    QVERIFY(tree.evaluate_expression("clamp(ref('missing::out') * 2, 1, 5)", results).is_undefined());
+    MNE_VERIFY(tree.evaluate_expression("clamp(ref('missing::out') * 2, 1, 5)", results).is_undefined());
 
     tree.set_param("p/gain", 2.0);
     results["a::x"] = 3.0;
@@ -1254,24 +1247,24 @@ void TestMnaSerialization::testParamTreeEvaluateExpression()
         {"1 < 2", true}, {"4 < 3", false}, {"2 <= 2", true}, {"3 >= 4", false}, {"2 == 2", true}, {"2 != 2", false}, {"5 > 4", true}, {"ref('a::x') > 2", true}, {"p/gain >= 2.5", false}, {" true ", true}, {"false", false}};
     for (const auto& c : comparisons) {
         const JSONValue v = eval(c.first);
-        QVERIFY(v.is_bool());
-        QCOMPARE(v.to_bool(), c.second);
+        MNE_VERIFY(v.is_bool());
+        MNE_COMPARE(v.to_bool(), c.second);
     }
-    QVERIFY(eval("ref('nope') > 1").is_undefined());
-    QVERIFY(eval("1 < ref('nope')").is_undefined());
+    MNE_VERIFY(eval("ref('nope') > 1").is_undefined());
+    MNE_VERIFY(eval("1 < ref('nope')").is_undefined());
 
     const std::pair<std::string_view, double> numeric[] = {
         {"ref('p/gain')", 2.0}, {"clamp(ref('a::x'), 0, 1)", 1.0}, {"clamp(-5, 0, 1)", 0.0}, {"clamp(0.5, 0, 1)", 0.5}, {"scale(ref('a::x'), 0.5)", 1.5}, {"threshold(ref('a::x'), 2.5, 10, 20)", 10.0}, {"threshold(ref('a::x'), 3.5, 10, 20)", 20.0}, {"lerp(0, 10, 0.25)", 2.5}, {" 1e-3 ", 1e-3}, {"p/gain", 2.0}, {"a::x", 3.0}, {"ref('a::x') * 4", 12.0}, {"1 / (ref('a::x') + 1)", 0.25}, {"ref('a::x') + 0.5", 3.5}};
     for (const auto& n : numeric) {
         const JSONValue v = eval(n.first);
-        QVERIFY2(v.is_number(), n.first.data());
-        QCOMPARE(v.to_double(), n.second);
+        MNE_VERIFY2(v.is_number(), n.first.data());
+        MNE_COMPARE(v.to_double(), n.second);
     }
 
     const std::string_view invalid[] = {"scale(ref('nope'), 2)", "threshold(ref('nope'), 1, 2, 3)", "lerp(0, 10, ref('nope'))", "unknown_name",
                                         "ref('nope') * 4", "2 / (ref('zero'))", "2 / (ref('nope'))", "ref('nope') + 1", "foo bar"};
     for (const std::string_view expr : invalid) {
-        QVERIFY2(eval(expr).is_undefined(), expr.data());
+        MNE_VERIFY2(eval(expr).is_undefined(), expr.data());
     }
 }
 
@@ -1294,12 +1287,12 @@ void TestMnaSerialization::testParamTreeEvaluateBindings()
 
     JSONObject results;
     results["a::x"] = 3.0;
-    QCOMPARE(tree.evaluate(results), StringList{"out/a"});
-    QCOMPARE(tree.param("out/a").to_double(), 6.0);
-    QVERIFY(!tree.has_param("out/b"));
-    QVERIFY(!tree.has_param("out/c"));
-    QCOMPARE(tree.param("out/d").to_double(), 5.0);
-    QVERIFY(tree.evaluate(results).empty());
+    MNE_COMPARE(tree.evaluate(results), StringList{"out/a"});
+    MNE_COMPARE(tree.param("out/a").to_double(), 6.0);
+    MNE_VERIFY(!tree.has_param("out/b"));
+    MNE_VERIFY(!tree.has_param("out/c"));
+    MNE_COMPARE(tree.param("out/d").to_double(), 5.0);
+    MNE_VERIFY(tree.evaluate(results).empty());
 }
 
 void TestMnaSerialization::testParamTreeJsonRoundTrip()
@@ -1318,10 +1311,10 @@ void TestMnaSerialization::testParamTreeJsonRoundTrip()
     ParameterTree restored = ParameterTree::from_json(json);
 
     // Unbound params survive round-trip
-    QCOMPARE(restored.param("inverse/lambda2").to_double(), 0.111);
-    QCOMPARE(restored.param("inverse/method").to_std_string(), std::string("dSPM"));
+    MNE_COMPARE(restored.param("inverse/lambda2").to_double(), 0.111);
+    MNE_COMPARE(restored.param("inverse/method").to_std_string(), std::string("dSPM"));
     // Binding survives round-trip
-    QVERIFY(restored.has_binding("inverse/snr"));
+    MNE_VERIFY(restored.has_binding("inverse/snr"));
 }
 
 //=============================================================================================================
@@ -1366,7 +1359,7 @@ void TestMnaSerialization::testOpSchemaValidateValidNode()
     node.outputs.push_back(out);
     node.attributes["cutoff_hz"] = 40.0;
 
-    QCOMPARE(schema.validate(node), StringList());
+    MNE_COMPARE(schema.validate(node), StringList());
 }
 
 void TestMnaSerialization::testOpSchemaValidateMissingInput()
@@ -1384,7 +1377,7 @@ void TestMnaSerialization::testOpSchemaValidateMissingInput()
     node.op_type = "my_op";
     // No inputs
 
-    QVERIFY(!schema.validate(node).empty());
+    MNE_VERIFY(!schema.validate(node).empty());
 }
 
 void TestMnaSerialization::testOpSchemaValidateMissingAttribute()
@@ -1402,7 +1395,7 @@ void TestMnaSerialization::testOpSchemaValidateMissingAttribute()
     node.op_type = "my_op";
     // Missing required attribute
 
-    QVERIFY(!schema.validate(node).empty());
+    MNE_VERIFY(!schema.validate(node).empty());
 }
 
 void TestMnaSerialization::testOpSchemaValidateExtraInputOk()
@@ -1418,7 +1411,7 @@ void TestMnaSerialization::testOpSchemaValidateExtraInputOk()
     extra.direction = PortDirection::Input;
     node.inputs.push_back(extra);
 
-    QVERIFY(schema.validate(node).empty());
+    MNE_VERIFY(schema.validate(node).empty());
 }
 
 //=============================================================================================================
@@ -1459,9 +1452,9 @@ void TestMnaSerialization::testGraphJsonRoundTrip()
     JSONObject json = graph.to_json();
     PipelineGraph restored = PipelineGraph::from_json(json);
 
-    QCOMPARE(restored.nodes().size(), 2);
-    QVERIFY(restored.has_node("read_raw"));
-    QVERIFY(restored.has_node("filter"));
+    MNE_COMPARE(restored.nodes().size(), 2);
+    MNE_VERIFY(restored.has_node("read_raw"));
+    MNE_VERIFY(restored.has_node("filter"));
 }
 
 void TestMnaSerialization::testGraphCborRoundTrip()
@@ -1480,8 +1473,8 @@ void TestMnaSerialization::testGraphCborRoundTrip()
     CBORMap cbor = graph.to_cbor();
     PipelineGraph restored = PipelineGraph::from_cbor(cbor);
 
-    QCOMPARE(restored.nodes().size(), 1);
-    QVERIFY(restored.has_node("src"));
+    MNE_COMPARE(restored.nodes().size(), 1);
+    MNE_VERIFY(restored.has_node("src"));
 }
 
 void TestMnaSerialization::testGraphWithParamTree()
@@ -1505,12 +1498,12 @@ void TestMnaSerialization::testGraphWithParamTree()
 
     // The parameter tree and the graph ports survive both encodings
     for (const PipelineGraph& restored : {PipelineGraph::from_json(graph.to_json()), PipelineGraph::from_cbor(graph.to_cbor())}) {
-        QCOMPARE(restored.param_tree.param("global/sfreq").to_double(), 1000.0);
-        QCOMPARE(restored.param_tree.param("global/n_channels").to_int(), 306);
-        QCOMPARE(restored.graph_inputs.size(), std::size_t(1));
-        QCOMPARE(restored.graph_inputs[0].name, std::string("raw"));
-        QCOMPARE(restored.graph_outputs.size(), std::size_t(1));
-        QCOMPARE(restored.graph_outputs[0].name, std::string("stc"));
+        MNE_COMPARE(restored.param_tree.param("global/sfreq").to_double(), 1000.0);
+        MNE_COMPARE(restored.param_tree.param("global/n_channels").to_int(), 306);
+        MNE_COMPARE(restored.graph_inputs.size(), std::size_t(1));
+        MNE_COMPARE(restored.graph_inputs[0].name, std::string("raw"));
+        MNE_COMPARE(restored.graph_outputs.size(), std::size_t(1));
+        MNE_COMPARE(restored.graph_outputs[0].name, std::string("stc"));
     }
 }
 
@@ -1545,19 +1538,19 @@ void TestMnaSerialization::testProjectEmbeddedMnxRoundTrip()
     proj.subjects.push_back(subj);
 
     // Write as .mnx
-    const QString mnxPath = m_tempDir.filePath("embedded_test.mnx");
-    QVERIFY(MnaFile::write(proj, fs(mnxPath)));
+    const std::string mnxPath = mne::utf8_from_path(m_tempDir.file_path("embedded_test.mnx"));
+    MNE_VERIFY(MnaFile::write(proj, fs(mnxPath)));
 
     // Read back
     Project restored = MnaFile::read(fs(mnxPath)).value();
-    QCOMPARE(restored.name, "Embedded Test");
-    QCOMPARE(restored.subjects.size(), std::size_t(1));
-    QCOMPARE(restored.subjects[0].sessions[0].recordings[0].files.size(), std::size_t(1));
+    MNE_COMPARE(restored.name, "Embedded Test");
+    MNE_COMPARE(restored.subjects.size(), std::size_t(1));
+    MNE_COMPARE(restored.subjects[0].sessions[0].recordings[0].files.size(), std::size_t(1));
 
     const ProjectFileRef& rRef = restored.subjects[0].sessions[0].recordings[0].files[0];
-    QCOMPARE(rRef.embedded, true);
-    QCOMPARE(rRef.data, std::vector<std::byte>(512, std::byte{0xAA}));
-    QCOMPARE(rRef.role, ProjectFileRole::Surface);
+    MNE_COMPARE(rRef.embedded, true);
+    MNE_COMPARE(rRef.data, std::vector<std::byte>(512, std::byte{0xAA}));
+    MNE_COMPARE(rRef.role, ProjectFileRole::Surface);
 }
 
 void TestMnaSerialization::testProjectEmbeddedMnaRoundTrip()
@@ -1585,12 +1578,12 @@ void TestMnaSerialization::testProjectEmbeddedMnaRoundTrip()
     subj.sessions.push_back(sess);
     proj.subjects.push_back(subj);
 
-    const QString mnaPath = m_tempDir.filePath("embedded_test.mna");
-    QVERIFY(MnaFile::write(proj, fs(mnaPath)));
+    const std::string mnaPath = mne::utf8_from_path(m_tempDir.file_path("embedded_test.mna"));
+    MNE_VERIFY(MnaFile::write(proj, fs(mnaPath)));
 
     Project restored = MnaFile::read(fs(mnaPath)).value();
-    QCOMPARE(restored.subjects[0].sessions[0].recordings[0].files[0].embedded, true);
-    QCOMPARE(restored.subjects[0].sessions[0].recordings[0].files[0].data, bytes({0x00, 0x01, 0x02, 0x03, 0x04, 0x05}));
+    MNE_COMPARE(restored.subjects[0].sessions[0].recordings[0].files[0].embedded, true);
+    MNE_COMPARE(restored.subjects[0].sessions[0].recordings[0].files[0].data, bytes({0x00, 0x01, 0x02, 0x03, 0x04, 0x05}));
 }
 
 void TestMnaSerialization::testProjectMultiSubjectRoundTrip()
@@ -1633,20 +1626,20 @@ void TestMnaSerialization::testProjectMultiSubjectRoundTrip()
     }
 
     // MNX round-trip
-    const QString mnxPath = m_tempDir.filePath("multi_subj.mnx");
-    QVERIFY(MnaFile::write(proj, fs(mnxPath)));
+    const std::string mnxPath = mne::utf8_from_path(m_tempDir.file_path("multi_subj.mnx"));
+    MNE_VERIFY(MnaFile::write(proj, fs(mnxPath)));
     Project restored = MnaFile::read(fs(mnxPath)).value();
 
-    QCOMPARE(restored.subjects.size(), std::size_t(3));
+    MNE_COMPARE(restored.subjects.size(), std::size_t(3));
     for (std::size_t si = 0; si < 3; ++si) {
-        QCOMPARE(restored.subjects[si].sessions.size(), std::size_t(2));
+        MNE_COMPARE(restored.subjects[si].sessions.size(), std::size_t(2));
         for (std::size_t sei = 0; sei < 2; ++sei) {
-            QCOMPARE(restored.subjects[si].sessions[sei].recordings[0].files.size(), std::size_t(2));
+            MNE_COMPARE(restored.subjects[si].sessions[sei].recordings[0].files.size(), std::size_t(2));
             const auto& files = restored.subjects[si].sessions[sei].recordings[0].files;
-            QCOMPARE(files[0].role, ProjectFileRole::Raw);
-            QCOMPARE(files[0].data.size(), std::size_t(64));
-            QCOMPARE(files[1].role, ProjectFileRole::SourceEstimate);
-            QCOMPARE(files[1].data.size(), std::size_t(32));
+            MNE_COMPARE(files[0].role, ProjectFileRole::Raw);
+            MNE_COMPARE(files[0].data.size(), std::size_t(64));
+            MNE_COMPARE(files[1].role, ProjectFileRole::SourceEstimate);
+            MNE_COMPARE(files[1].data.size(), std::size_t(32));
         }
     }
 }
@@ -1660,13 +1653,13 @@ void TestMnaSerialization::testEmptyScriptRoundTrip()
     PipelineScript empty;
     JSONObject json = empty.to_json();
     PipelineScript restored = PipelineScript::from_json(json);
-    QVERIFY(restored.language.empty());
-    QVERIFY(restored.code.empty());
-    QCOMPARE(restored.keep_temp_file, false);
+    MNE_VERIFY(restored.language.empty());
+    MNE_VERIFY(restored.code.empty());
+    MNE_COMPARE(restored.keep_temp_file, false);
 
     CBORMap cbor = empty.to_cbor();
     PipelineScript rC = PipelineScript::from_cbor(cbor);
-    QVERIFY(rC.language.empty());
+    MNE_VERIFY(rC.language.empty());
 }
 
 void TestMnaSerialization::testEmptyVerificationRoundTrip()
@@ -1674,10 +1667,10 @@ void TestMnaSerialization::testEmptyVerificationRoundTrip()
     ProjectVerification empty;
     JSONObject json = empty.to_json();
     ProjectVerification restored = ProjectVerification::from_json(json);
-    QVERIFY(restored.explanation.empty());
-    QVERIFY(restored.checks.empty());
-    QVERIFY(restored.pre_results.empty());
-    QVERIFY(restored.post_results.empty());
+    MNE_VERIFY(restored.explanation.empty());
+    MNE_VERIFY(restored.checks.empty());
+    MNE_VERIFY(restored.pre_results.empty());
+    MNE_VERIFY(restored.post_results.empty());
 }
 
 void TestMnaSerialization::testEmptyProvenanceRoundTrip()
@@ -1685,26 +1678,26 @@ void TestMnaSerialization::testEmptyProvenanceRoundTrip()
     Provenance empty;
     JSONObject json = empty.to_json();
     Provenance restored = Provenance::from_json(json);
-    QVERIFY(restored.mne_cpp_version.empty());
-    QCOMPARE(restored.wall_time_ms, std::int64_t(0));
-    QCOMPARE(restored.peak_memory_bytes, std::int64_t(0));
-    QCOMPARE(restored.random_seed, std::int64_t(-1));
+    MNE_VERIFY(restored.mne_cpp_version.empty());
+    MNE_COMPARE(restored.wall_time_ms, std::int64_t(0));
+    MNE_COMPARE(restored.peak_memory_bytes, std::int64_t(0));
+    MNE_COMPARE(restored.random_seed, std::int64_t(-1));
 }
 
 void TestMnaSerialization::testNodeWithAllExecModes_data()
 {
-    QTest::addColumn<int>("mode");
-    QTest::addColumn<QString>("modeStr");
+    mne::test::add_column<int>("mode");
+    mne::test::add_column<std::string>("modeStr");
 
-    QTest::newRow("Batch") << static_cast<int>(ExecutionMode::Batch) << "Batch";
-    QTest::newRow("Stream") << static_cast<int>(ExecutionMode::Stream) << "Stream";
-    QTest::newRow("Ipc") << static_cast<int>(ExecutionMode::Ipc) << "Ipc";
-    QTest::newRow("Script") << static_cast<int>(ExecutionMode::Script) << "Script";
+    mne::test::new_row("Batch") << static_cast<int>(ExecutionMode::Batch) << "Batch";
+    mne::test::new_row("Stream") << static_cast<int>(ExecutionMode::Stream) << "Stream";
+    mne::test::new_row("Ipc") << static_cast<int>(ExecutionMode::Ipc) << "Ipc";
+    mne::test::new_row("Script") << static_cast<int>(ExecutionMode::Script) << "Script";
 }
 
 void TestMnaSerialization::testNodeWithAllExecModes()
 {
-    QFETCH(int, mode);
+    MNE_FETCH(int, mode);
 
     PipelineNode node;
     node.id = "test_node";
@@ -1714,17 +1707,16 @@ void TestMnaSerialization::testNodeWithAllExecModes()
     // JSON
     JSONObject json = node.to_json();
     PipelineNode rJ = PipelineNode::from_json(json);
-    QCOMPARE(static_cast<int>(rJ.exec_mode), mode);
+    MNE_COMPARE(static_cast<int>(rJ.exec_mode), mode);
 
     // CBOR
     CBORMap cbor = node.to_cbor();
     PipelineNode rC = PipelineNode::from_cbor(cbor);
-    QCOMPARE(static_cast<int>(rC.exec_mode), mode);
+    MNE_COMPARE(static_cast<int>(rC.exec_mode), mode);
 }
 
 //=============================================================================================================
 // TEST MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMnaSerialization)
-#include "test_mna_serialization.moc"
+MNE_TEST_MAIN(TestMnaSerialization, MNE_TEST_DATA(testFileRoleToString), MNE_TEST_DATA(testFileRoleFromString), MNE_TEST(testFileRoleFromStringUnknown), MNE_TEST_DATA(testDataKindToString), MNE_TEST_DATA(testDataKindFromString), MNE_TEST(testDataKindFromStringUnknown), MNE_TEST(testFileRefEmbeddedJsonRoundTrip), MNE_TEST(testFileRefEmbeddedCborRoundTrip), MNE_TEST(testFileRefEmbeddedLargeData), MNE_TEST(testFileRefNonEmbeddedHasNoData), MNE_TEST(testPortStreamFieldsJson), MNE_TEST(testPortStreamFieldsCbor), MNE_TEST(testPortCachedResultFields), MNE_TEST(testScriptDefaults), MNE_TEST(testScriptJsonRoundTrip), MNE_TEST(testScriptCborRoundTrip), MNE_TEST(testScriptWithAllFields), MNE_TEST(testVerificationCheckJsonRoundTrip), MNE_TEST(testVerificationCheckCborRoundTrip), MNE_TEST(testVerificationCheckWithScript), MNE_TEST(testVerificationResultJsonRoundTrip), MNE_TEST(testVerificationResultCborRoundTrip), MNE_TEST(testProvenanceJsonRoundTrip), MNE_TEST(testProvenanceCborRoundTrip), MNE_TEST(testProvenanceAllFields), MNE_TEST(testVerificationJsonRoundTrip), MNE_TEST(testVerificationCborRoundTrip), MNE_TEST(testVerificationRoundTripsEveryField), MNE_TEST(testNodeExecModeIpcJson), MNE_TEST(testNodeExecModeScriptJson), MNE_TEST_DATA(testNodeExecModeCbor), MNE_TEST(testNodeWithVerificationRoundTrip), MNE_TEST_DATA(testNodeRoundTripsEveryField), MNE_TEST(testParamBindingDefaults), MNE_TEST(testParamBindingJsonRoundTrip), MNE_TEST(testParamBindingCborRoundTrip), MNE_TEST(testParamTreeSetGet), MNE_TEST(testParamTreeHasParam), MNE_TEST(testParamTreeAllPaths), MNE_TEST(testParamTreeBindings), MNE_TEST(testParamTreeEvaluateExpression), MNE_TEST(testParamTreeEvaluateBindings), MNE_TEST(testParamTreeJsonRoundTrip), MNE_TEST(testOpSchemaValidateValidNode), MNE_TEST(testOpSchemaValidateMissingInput), MNE_TEST(testOpSchemaValidateMissingAttribute), MNE_TEST(testOpSchemaValidateExtraInputOk), MNE_TEST(testGraphJsonRoundTrip), MNE_TEST(testGraphCborRoundTrip), MNE_TEST(testGraphWithParamTree), MNE_TEST(testProjectEmbeddedMnxRoundTrip), MNE_TEST(testProjectEmbeddedMnaRoundTrip), MNE_TEST(testProjectMultiSubjectRoundTrip), MNE_TEST(testEmptyScriptRoundTrip), MNE_TEST(testEmptyVerificationRoundTrip), MNE_TEST(testEmptyProvenanceRoundTrip), MNE_TEST_DATA(testNodeWithAllExecModes))

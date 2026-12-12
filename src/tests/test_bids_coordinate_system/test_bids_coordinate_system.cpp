@@ -14,26 +14,26 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/io/bids/bids_coordinate_system.h>
 #include <mne/core/transform.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
-#include <QTemporaryDir>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QJsonArray>
-#include <QFile>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/byte_stream.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
 #include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <string>
+#include <filesystem>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -48,11 +48,9 @@ using namespace Eigen;
  *
  * @brief Tests for BIDS coordinate system JSON parsing and transform conversion.
  */
-class TestBIDSCoordinateSystem : public QObject
+class TestBIDSCoordinateSystem
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     void testReadJsonValid();
@@ -65,27 +63,27 @@ private slots:
     void cleanupTestCase();
 
 private:
-    QString writeSampleCoordSystemJson(const QString& dir) const;
-    QTemporaryDir m_tempDir;
+    std::string writeSampleCoordSystemJson(const std::string& dir) const;
+    mne::TemporaryDirectory m_tempDir;
 };
 
 //=============================================================================================================
 
 void TestBIDSCoordinateSystem::initTestCase()
 {
-    QVERIFY(m_tempDir.isValid());
+    MNE_VERIFY(m_tempDir.is_valid());
 }
 
 //=============================================================================================================
 
 void TestBIDSCoordinateSystem::testReadJsonValid()
 {
-    QString path = writeSampleCoordSystemJson(m_tempDir.path());
-    BIDSCoordinateSystem cs = BIDSCoordinateSystem::read_json(path.toStdString());
+    std::string path = writeSampleCoordSystemJson(mne::utf8_from_path(m_tempDir.path()));
+    BIDSCoordinateSystem cs = BIDSCoordinateSystem::read_json(path);
 
-    QCOMPARE(cs.system, std::string("Other"));
-    QCOMPARE(cs.units, std::string("mm"));
-    QVERIFY(!cs.description.empty());
+    MNE_COMPARE(cs.system, std::string("Other"));
+    MNE_COMPARE(cs.units, std::string("mm"));
+    MNE_VERIFY(!cs.description.empty());
 }
 
 //=============================================================================================================
@@ -103,16 +101,16 @@ void TestBIDSCoordinateSystem::testWriteJsonRoundTrip()
     cs.transform(2, 3) = 30.0;
     cs.transform(0, 0) = 0.1; // not exact in binary: must still come back bit for bit
 
-    const std::filesystem::path outPath = m_tempDir.filePath("test_coordsystem.json").toStdString();
-    QVERIFY(BIDSCoordinateSystem::write_json(outPath, cs));
+    const std::filesystem::path outPath = m_tempDir.file_path("test_coordsystem.json");
+    MNE_VERIFY(BIDSCoordinateSystem::write_json(outPath, cs));
 
     BIDSCoordinateSystem csRead = BIDSCoordinateSystem::read_json(outPath);
-    QCOMPARE(csRead.system, cs.system);
-    QCOMPARE(csRead.units, cs.units);
-    QCOMPARE(csRead.description, cs.description);
+    MNE_COMPARE(csRead.system, cs.system);
+    MNE_COMPARE(csRead.units, cs.units);
+    MNE_COMPARE(csRead.description, cs.description);
 
     // The 4x4 transform round-trips exactly
-    QVERIFY(csRead.transform == cs.transform);
+    MNE_VERIFY(csRead.transform == cs.transform);
 }
 
 //=============================================================================================================
@@ -129,8 +127,8 @@ void TestBIDSCoordinateSystem::testToTransform()
 
     mne::Transform trans = cs.to_fiff_coord_trans(FIFFV_COORD_MRI, FIFFV_COORD_HEAD);
 
-    QCOMPARE(trans.from, (int)FIFFV_COORD_MRI);
-    QCOMPARE(trans.to, (int)FIFFV_COORD_HEAD);
+    MNE_COMPARE(trans.from, (int)FIFFV_COORD_MRI);
+    MNE_COMPARE(trans.to, (int)FIFFV_COORD_HEAD);
 }
 
 //=============================================================================================================
@@ -160,8 +158,8 @@ void TestBIDSCoordinateSystem::testTransformValues()
 
     // Check translation component (may be in meters depending on units conversion)
     // The Transform stores data in its trans member
-    QVERIFY(trans.trans.rows() >= 3);
-    QVERIFY(trans.trans.cols() >= 4);
+    MNE_VERIFY(trans.trans.rows() >= 3);
+    MNE_VERIFY(trans.trans.cols() >= 4);
 }
 
 //=============================================================================================================
@@ -174,8 +172,8 @@ void TestBIDSCoordinateSystem::testIdentityTransform()
     cs.transform = Matrix4d::Identity();
 
     mne::Transform trans = cs.to_fiff_coord_trans(FIFFV_COORD_HEAD, FIFFV_COORD_HEAD);
-    QCOMPARE(trans.from, (int)FIFFV_COORD_HEAD);
-    QCOMPARE(trans.to, (int)FIFFV_COORD_HEAD);
+    MNE_COMPARE(trans.from, (int)FIFFV_COORD_HEAD);
+    MNE_COMPARE(trans.to, (int)FIFFV_COORD_HEAD);
 }
 
 //=============================================================================================================
@@ -185,7 +183,7 @@ void TestBIDSCoordinateSystem::testReadNonexistentFile()
     // Reading a nonexistent file should not crash — return default/empty struct
     BIDSCoordinateSystem cs = BIDSCoordinateSystem::read_json("/nonexistent/path/coordsystem.json");
     // Should have empty/default values, not crash
-    QVERIFY(cs.system.empty());
+    MNE_VERIFY(cs.system.empty());
 }
 
 //=============================================================================================================
@@ -196,36 +194,23 @@ void TestBIDSCoordinateSystem::cleanupTestCase()
 
 //=============================================================================================================
 
-QString TestBIDSCoordinateSystem::writeSampleCoordSystemJson(const QString& dir) const
+std::string TestBIDSCoordinateSystem::writeSampleCoordSystemJson(const std::string& dir) const
 {
-    QJsonObject obj;
+    mne::JSONObject obj;
     obj["iEEGCoordinateSystem"] = "Other";
     obj["iEEGCoordinateUnits"] = "mm";
     obj["iEEGCoordinateSystemDescription"] = "Native scanner RAS";
 
     // 4x4 identity + offset
-    QJsonArray transform;
-    QJsonArray row0;
-    row0 << 1.0 << 0.0 << 0.0 << 5.0;
-    QJsonArray row1;
-    row1 << 0.0 << 1.0 << 0.0 << 10.0;
-    QJsonArray row2;
-    row2 << 0.0 << 0.0 << 1.0 << 15.0;
-    QJsonArray row3;
-    row3 << 0.0 << 0.0 << 0.0 << 1.0;
-    transform << row0 << row1 << row2 << row3;
+    const mne::JSONArray transform{mne::JSONArray{1.0, 0.0, 0.0, 5.0}, mne::JSONArray{0.0, 1.0, 0.0, 10.0}, mne::JSONArray{0.0, 0.0, 1.0, 15.0},
+                                   mne::JSONArray{0.0, 0.0, 0.0, 1.0}};
     obj["iEEGCoordinateProcessingDescription"] = transform;
 
-    QString path = dir + "/sub-01_space-Other_coordsystem.json";
-    QFile file(path);
-    if (file.open(QIODevice::WriteOnly)) {
-        file.write(QJsonDocument(obj).toJson());
-        file.close();
-    }
+    std::string path = dir + "/sub-01_space-Other_coordsystem.json";
+    static_cast<void>(mne::write_text_file(mne::path_from_utf8(path), mne::JSONDocument(obj).to_json()));
     return path;
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestBIDSCoordinateSystem)
-#include "test_bids_coordinate_system.moc"
+MNE_TEST_MAIN(TestBIDSCoordinateSystem, MNE_TEST(testReadJsonValid), MNE_TEST(testWriteJsonRoundTrip), MNE_TEST(testToTransform), MNE_TEST(testTransformValues), MNE_TEST(testIdentityTransform), MNE_TEST(testReadNonexistentFile))

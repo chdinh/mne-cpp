@@ -505,7 +505,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 74,
+    "max_qt_test": 67,
     "ceilings": {
       "test_acq_acquisition_device": {
         "qt_free": true
@@ -663,20 +663,10 @@
         "qt_free": true
       },
       "test_bids": {
-        "tokens": 584,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_bids_coordinate_system": {
-        "tokens": 36,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_browse_core": {
         "qt_free": true
@@ -1252,44 +1242,19 @@
         "qt_free": true
       },
       "test_mna_bids": {
-        "tokens": 499,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mna_coverage": {
-        "tokens": 0,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mna_file": {
-        "tokens": 154,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mna_inverse_pipeline": {
-        "tokens": 100,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mna_serialization": {
-        "tokens": 372,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_acq_bench": {
         "tokens": 122,

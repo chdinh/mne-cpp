@@ -19,6 +19,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/mna/mna_file.h>
 #include <mne/mna/project.h>
@@ -30,23 +31,10 @@
 #include <mne/mna/pipeline_node.h>
 #include <mne/mna/pipeline_port.h>
 #include <mne/base/string_utils.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
-#include <QTemporaryDir>
-#include <QProcess>
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QCoreApplication>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QMap>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/process.h>
+#include <mne/base/byte_stream.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -58,6 +46,12 @@
 #include <format>
 #include <string>
 #include <vector>
+#include <chrono>
+#include <map>
+#include <span>
+#include <string_view>
+#include <system_error>
+#include <optional>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -66,16 +60,75 @@
 using namespace mne;
 
 //=============================================================================================================
+// DEFINE LOCAL FUNCTIONS
+//=============================================================================================================
+
+namespace
+{
+
+/** @p relative below @p dir (or @p relative if it is absolute), as QDir(dir).filePath(relative). */
+std::string join_path(const std::string& dir, const std::string& relative)
+{
+    return mne::utf8_from_path(mne::path_from_utf8(dir) / mne::path_from_utf8(relative));
+}
+
+/** Creates @p dir and its parents, as make_path(); whether it exists afterwards. */
+bool make_path(const std::string& dir)
+{
+    std::error_code error;
+    std::filesystem::create_directories(mne::path_from_utf8(dir), error);
+    return std::filesystem::is_directory(mne::path_from_utf8(dir), error);
+}
+
+/** Writes @p bytes to @p path, replacing the file, as QFile::write(). */
+bool write_bytes(const std::string& path, std::string_view bytes)
+{
+    return mne::write_file_bytes(mne::path_from_utf8(path), std::as_bytes(std::span(bytes.data(), bytes.size()))).has_value();
+}
+
+/** The bytes of @p path, or nothing if it cannot be read, as QFile::readAll(). */
+std::optional<std::string> read_bytes(const std::string& path)
+{
+    const auto bytes = mne::read_file_bytes(mne::path_from_utf8(path));
+    if (!bytes.has_value()) {
+        return std::nullopt;
+    }
+    return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+}
+
+/** The size of @p path in bytes, 0 if it does not exist, as QFileInfo::size(). */
+std::uintmax_t size_of(const std::string& path)
+{
+    std::error_code error;
+    const std::uintmax_t size = std::filesystem::file_size(mne::path_from_utf8(path), error);
+    return error ? 0 : size;
+}
+
+/** @p path made absolute and without "." and "..", as QFileInfo::absoluteFilePath(). */
+std::string absolute_path(const std::string& path)
+{
+    return mne::utf8_from_path(std::filesystem::absolute(mne::path_from_utf8(path)).lexically_normal());
+}
+
+/** Sets the permissions of @p path, replacing all of them, as QFile::setPermissions(). */
+bool set_permissions(const std::string& path, std::filesystem::perms permissions)
+{
+    std::error_code error;
+    std::filesystem::permissions(mne::path_from_utf8(path), permissions, std::filesystem::perm_options::replace, error);
+    return !error;
+}
+
+} // namespace
+
+//=============================================================================================================
 /**
  * DECLARE CLASS TestMnaBids
  *
  * @brief Integration tests for MNA/MNX ↔ BIDS operations and CLI tools.
  */
-class TestMnaBids : public QObject
+class TestMnaBids
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // ── BIDS-structured MNX round-trip ──────────────────────────────
@@ -125,27 +178,39 @@ private slots:
 
 private:
     Project createTestProject(bool embed = true);
-    static std::filesystem::path fs(const QString& path)
+    static std::filesystem::path fs(const std::string& path)
     {
-        return path_from_utf8(path.toStdString());
+        return path_from_utf8(path);
     }
-    static Project read(const QString& path)
+    static Project read(const std::string& path)
     {
         return MnaFile::read(fs(path)).value();
     }
-    static bool write(const Project& project, const QString& path)
+    static bool write(const Project& project, const std::string& path)
     {
         return MnaFile::write(project, fs(path)).has_value();
     }
-    static void extractAll(const Project& project, const QString& dir);
-    void createBidsTree(const QString& rootDir);
-    QString findTool(const QString& name);
+    static void extractAll(const Project& project, const std::string& dir);
+    void createBidsTree(const std::string& rootDir);
+    std::string findTool(const std::string& name);
+    /** A file in the temporary directory, as a UTF-8 path. */
+    std::string tmp(std::string_view name) const
+    {
+        return mne::utf8_from_path(m_tempDir.file_path(name));
+    }
+    /** Runs @p program with @p args for at most @p timeoutMs milliseconds. */
+    static mne::ProcessResult runTool(const std::string& program, const mne::StringList& args, int timeoutMs)
+    {
+        mne::ProcessOptions options;
+        options.timeout = std::chrono::milliseconds(timeoutMs);
+        return mne::run_process(mne::path_from_utf8(program), args, options);
+    }
     /** Runs mne_mna_bids_converter with @p args in @p workDir; returns its exit code, -1 if it did not finish. */
-    int runConverter(const QStringList& args, const QString& workDir = {}, QString* output = nullptr) const;
+    int runConverter(const mne::StringList& args, const std::string& workDir = {}, std::string* output = nullptr) const;
 
-    QTemporaryDir m_tempDir;
-    QString m_showMnaPath;
-    QString m_converterPath;
+    mne::TemporaryDirectory m_tempDir;
+    std::string m_showMnaPath;
+    std::string m_converterPath;
 };
 
 //=============================================================================================================
@@ -154,39 +219,39 @@ private:
 
 void TestMnaBids::initTestCase()
 {
-    QVERIFY(m_tempDir.isValid());
+    MNE_VERIFY(m_tempDir.is_valid());
 
     // Locate CLI tools relative to test binary
     m_showMnaPath = findTool("mne_show_mna");
     m_converterPath = findTool("mne_mna_bids_converter");
 
-    Log::info("mne_show_mna: {}", m_showMnaPath.toStdString());
-    Log::info("mne_mna_bids_converter: {}", m_converterPath.toStdString());
+    Log::info("mne_show_mna: {}", m_showMnaPath);
+    Log::info("mne_mna_bids_converter: {}", m_converterPath);
 }
 
 void TestMnaBids::cleanupTestCase()
 {
 }
 
-QString TestMnaBids::findTool(const QString& name)
+std::string TestMnaBids::findTool(const std::string& name)
 {
     // Look in same directory as the test binary
-    const QString appDir = QCoreApplication::applicationDirPath();
-    QString path = appDir + "/" + name;
-    if (QFile::exists(path))
+    const std::string appDir = mne::utf8_from_path(mne::executable_dir());
+    std::string path = appDir + "/" + name;
+    if (std::filesystem::exists(mne::path_from_utf8(path)))
         return path;
 
     // Look in sibling bin/ directory (tests/ → bin/)
     path = appDir + "/../bin/" + name;
-    if (QFile::exists(path))
-        return QFileInfo(path).absoluteFilePath();
+    if (std::filesystem::exists(mne::path_from_utf8(path)))
+        return absolute_path(path);
 
     // macOS app bundle: go up from .app/Contents/MacOS
     path = appDir + "/../../../" + name;
-    if (QFile::exists(path))
-        return QFileInfo(path).absoluteFilePath();
+    if (std::filesystem::exists(mne::path_from_utf8(path)))
+        return absolute_path(path);
 
-    return QString();
+    return std::string();
 }
 
 //=============================================================================================================
@@ -288,16 +353,16 @@ Project TestMnaBids::createTestProject(bool embed)
 // HELPER: write every embedded file of a project below a directory, at its relative path
 //=============================================================================================================
 
-void TestMnaBids::extractAll(const Project& project, const QString& dir)
+void TestMnaBids::extractAll(const Project& project, const std::string& dir)
 {
     for (const Subject& subj : project.subjects) {
         for (const Session& sess : subj.sessions) {
             for (const Recording& rec : sess.recordings) {
                 for (ProjectFileRef ref : rec.files) {
                     if (ref.embedded) {
-                        const QString fullPath = QDir(dir).filePath(QString::fromStdString(ref.path));
-                        QDir().mkpath(QFileInfo(fullPath).absolutePath());
-                        QVERIFY(ref.extract(fs(fullPath)));
+                        const std::string fullPath = join_path(dir, ref.path);
+                        make_path(mne::utf8_from_path(mne::path_from_utf8(fullPath).parent_path()));
+                        MNE_VERIFY(ref.extract(fs(fullPath)));
                     }
                 }
             }
@@ -309,29 +374,24 @@ void TestMnaBids::extractAll(const Project& project, const QString& dir)
 // HELPER: create a BIDS directory tree with sample files
 //=============================================================================================================
 
-void TestMnaBids::createBidsTree(const QString& rootDir)
+void TestMnaBids::createBidsTree(const std::string& rootDir)
 {
-    QDir root(rootDir);
-
     // sub-sample/ses-01/anat/
-    root.mkpath("sub-sample/ses-01/anat");
-    root.mkpath("sub-sample/ses-01/bem");
-    root.mkpath("sub-sample/ses-01/meg");
-    root.mkpath("sub-sample/ses-01/source");
+    make_path(join_path(rootDir, "sub-sample/ses-01/anat"));
+    make_path(join_path(rootDir, "sub-sample/ses-01/bem"));
+    make_path(join_path(rootDir, "sub-sample/ses-01/meg"));
+    make_path(join_path(rootDir, "sub-sample/ses-01/source"));
 
     // Write sample files
-    auto writeFile = [&](const QString& relPath, const QByteArray& data) {
-        QFile f(root.filePath(relPath));
-        QVERIFY(f.open(QIODevice::WriteOnly));
-        f.write(data);
-        f.close();
+    auto writeFile = [&](const std::string& relPath, const std::string& data) {
+        MNE_VERIFY(write_bytes(join_path(rootDir, relPath), data));
     };
 
-    writeFile("sub-sample/ses-01/anat/lh.pial", QByteArray(256, '\x11'));
-    writeFile("sub-sample/ses-01/anat/lh.aparc.annot", QByteArray(128, '\x22'));
-    writeFile("sub-sample/ses-01/bem/sample-bem.fif", QByteArray(512, '\x33'));
-    writeFile("sub-sample/ses-01/meg/sample_raw.fif", QByteArray(64, '\x44'));
-    writeFile("sub-sample/ses-01/source/result-lh.stc", QByteArray(1024, '\x55'));
+    writeFile("sub-sample/ses-01/anat/lh.pial", std::string(256, '\x11'));
+    writeFile("sub-sample/ses-01/anat/lh.aparc.annot", std::string(128, '\x22'));
+    writeFile("sub-sample/ses-01/bem/sample-bem.fif", std::string(512, '\x33'));
+    writeFile("sub-sample/ses-01/meg/sample_raw.fif", std::string(64, '\x44'));
+    writeFile("sub-sample/ses-01/source/result-lh.stc", std::string(1024, '\x55'));
 }
 
 //=============================================================================================================
@@ -341,79 +401,78 @@ void TestMnaBids::createBidsTree(const QString& rootDir)
 void TestMnaBids::testCreateBidsStructuredMnx()
 {
     Project proj = createTestProject(true);
-    const QString path = m_tempDir.filePath("bids_test.mnx");
-    QVERIFY(write(proj, path));
-    QVERIFY(QFile::exists(path));
-    QVERIFY(QFileInfo(path).size() > 0);
+    const std::string path = tmp("bids_test.mnx");
+    MNE_VERIFY(write(proj, path));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(path)));
+    MNE_VERIFY(size_of(path) > 0);
 }
 
 void TestMnaBids::testExtractMnxToBidsDir()
 {
     Project proj = createTestProject(true);
-    const QString mnxPath = m_tempDir.filePath("extract_test.mnx");
-    QVERIFY(write(proj, mnxPath));
+    const std::string mnxPath = tmp("extract_test.mnx");
+    MNE_VERIFY(write(proj, mnxPath));
 
     // Read and extract
     Project loaded = read(mnxPath);
-    const QString extractDir = m_tempDir.filePath("extracted");
-    QDir().mkpath(extractDir);
+    const std::string extractDir = tmp("extracted");
+    make_path(extractDir);
 
     extractAll(loaded, extractDir);
 
     // Verify files exist
-    QVERIFY(QFile::exists(extractDir + "/sub-sample/ses-01/anat/lh.pial"));
-    QVERIFY(QFile::exists(extractDir + "/sub-sample/ses-01/anat/lh.aparc.annot"));
-    QVERIFY(QFile::exists(extractDir + "/sub-sample/ses-01/bem/sample-bem.fif"));
-    QVERIFY(QFile::exists(extractDir + "/sub-sample/ses-01/meg/sample_raw.fif"));
-    QVERIFY(QFile::exists(extractDir + "/sub-sample/ses-01/source/result-lh.stc"));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(extractDir + "/sub-sample/ses-01/anat/lh.pial")));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(extractDir + "/sub-sample/ses-01/anat/lh.aparc.annot")));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(extractDir + "/sub-sample/ses-01/bem/sample-bem.fif")));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(extractDir + "/sub-sample/ses-01/meg/sample_raw.fif")));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(extractDir + "/sub-sample/ses-01/source/result-lh.stc")));
 }
 
 void TestMnaBids::testExtractPreservesDirStructure()
 {
     Project proj = createTestProject(true);
-    const QString mnxPath = m_tempDir.filePath("dir_structure_test.mnx");
-    QVERIFY(write(proj, mnxPath));
+    const std::string mnxPath = tmp("dir_structure_test.mnx");
+    MNE_VERIFY(write(proj, mnxPath));
 
     Project loaded = read(mnxPath);
-    const QString extractDir = m_tempDir.filePath("dir_structure");
-    QDir().mkpath(extractDir);
+    const std::string extractDir = tmp("dir_structure");
+    make_path(extractDir);
 
     extractAll(loaded, extractDir);
 
     // Verify directory structure
-    QDir extractRoot(extractDir);
-    QVERIFY(extractRoot.exists("sub-sample"));
-    QVERIFY(extractRoot.exists("sub-sample/ses-01"));
-    QVERIFY(extractRoot.exists("sub-sample/ses-01/anat"));
-    QVERIFY(extractRoot.exists("sub-sample/ses-01/bem"));
-    QVERIFY(extractRoot.exists("sub-sample/ses-01/meg"));
-    QVERIFY(extractRoot.exists("sub-sample/ses-01/source"));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(join_path(extractDir, "sub-sample"))));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(join_path(extractDir, "sub-sample/ses-01"))));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(join_path(extractDir, "sub-sample/ses-01/anat"))));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(join_path(extractDir, "sub-sample/ses-01/bem"))));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(join_path(extractDir, "sub-sample/ses-01/meg"))));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(join_path(extractDir, "sub-sample/ses-01/source"))));
 }
 
 void TestMnaBids::testExtractedDataIntegrity()
 {
     Project proj = createTestProject(true);
-    const QString mnxPath = m_tempDir.filePath("integrity_test.mnx");
-    QVERIFY(write(proj, mnxPath));
+    const std::string mnxPath = tmp("integrity_test.mnx");
+    MNE_VERIFY(write(proj, mnxPath));
 
     Project loaded = read(mnxPath);
-    const QString extractDir = m_tempDir.filePath("integrity");
-    QDir().mkpath(extractDir);
+    const std::string extractDir = tmp("integrity");
+    make_path(extractDir);
 
     extractAll(loaded, extractDir);
 
     // Read extracted files and verify data matches
-    QFile surface(extractDir + "/sub-sample/ses-01/anat/lh.pial");
-    QVERIFY(surface.open(QIODevice::ReadOnly));
-    QCOMPARE(surface.readAll(), QByteArray(256, '\x11'));
+    const auto surface = read_bytes(extractDir + "/sub-sample/ses-01/anat/lh.pial");
+    MNE_VERIFY(surface.has_value());
+    MNE_COMPARE(*surface, std::string(256, '\x11'));
 
-    QFile bem(extractDir + "/sub-sample/ses-01/bem/sample-bem.fif");
-    QVERIFY(bem.open(QIODevice::ReadOnly));
-    QCOMPARE(bem.readAll(), QByteArray(512, '\x33'));
+    const auto bem = read_bytes(extractDir + "/sub-sample/ses-01/bem/sample-bem.fif");
+    MNE_VERIFY(bem.has_value());
+    MNE_COMPARE(*bem, std::string(512, '\x33'));
 
-    QFile stc(extractDir + "/sub-sample/ses-01/source/result-lh.stc");
-    QVERIFY(stc.open(QIODevice::ReadOnly));
-    QCOMPARE(stc.readAll(), QByteArray(1024, '\x55'));
+    const auto stc = read_bytes(extractDir + "/sub-sample/ses-01/source/result-lh.stc");
+    MNE_VERIFY(stc.has_value());
+    MNE_COMPARE(*stc, std::string(1024, '\x55'));
 }
 
 //=============================================================================================================
@@ -422,12 +481,12 @@ void TestMnaBids::testExtractedDataIntegrity()
 
 void TestMnaBids::testPackBidsDirToMnx()
 {
-    const QString bidsDir = m_tempDir.filePath("bids_pack_mnx");
+    const std::string bidsDir = tmp("bids_pack_mnx");
     createBidsTree(bidsDir);
 
     // Create a sidecar .mna from the test project (non-embedded references)
     Project refProj = createTestProject(false);
-    QVERIFY(write(refProj, bidsDir + "/project.mna"));
+    MNE_VERIFY(write(refProj, bidsDir + "/project.mna"));
 
     // Read sidecar and embed
     Project loaded = read(bidsDir + "/project.mna");
@@ -436,36 +495,36 @@ void TestMnaBids::testPackBidsDirToMnx()
             for (Recording& rec : sess.recordings) {
                 for (ProjectFileRef& ref : rec.files) {
                     if (!ref.embedded) {
-                        QVERIFY(ref.embed(fs(QDir(bidsDir).filePath(QString::fromStdString(ref.path)))));
+                        MNE_VERIFY(ref.embed(fs(join_path(bidsDir, ref.path))));
                     }
                 }
             }
         }
     }
 
-    const QString mnxPath = m_tempDir.filePath("packed.mnx");
-    QVERIFY(write(loaded, mnxPath));
-    QVERIFY(QFileInfo(mnxPath).size() > 0);
+    const std::string mnxPath = tmp("packed.mnx");
+    MNE_VERIFY(write(loaded, mnxPath));
+    MNE_VERIFY(size_of(mnxPath) > 0);
 
     // Verify round-trip
     Project verify = read(mnxPath);
-    QCOMPARE(verify.subjects.size(), std::size_t(1));
+    MNE_COMPARE(verify.subjects.size(), std::size_t(1));
     int totalFiles = 0;
     for (const auto& s : verify.subjects)
         for (const auto& se : s.sessions)
             for (const auto& r : se.recordings)
                 totalFiles += static_cast<int>(r.files.size());
-    QCOMPARE(totalFiles, 5);
+    MNE_COMPARE(totalFiles, 5);
 }
 
 void TestMnaBids::testPackBidsDirToMna()
 {
-    const QString bidsDir = m_tempDir.filePath("bids_pack_mna");
+    const std::string bidsDir = tmp("bids_pack_mna");
     createBidsTree(bidsDir);
 
     Project refProj = createTestProject(false);
-    const QString mnaPath = bidsDir + "/project.mna";
-    QVERIFY(write(refProj, mnaPath));
+    const std::string mnaPath = bidsDir + "/project.mna";
+    MNE_VERIFY(write(refProj, mnaPath));
 
     // Read back and verify it's non-embedded
     Project loaded = read(mnaPath);
@@ -473,23 +532,23 @@ void TestMnaBids::testPackBidsDirToMna()
         for (const auto& sess : subj.sessions)
             for (const auto& rec : sess.recordings)
                 for (const auto& ref : rec.files)
-                    QCOMPARE(ref.embedded, false);
+                    MNE_COMPARE(ref.embedded, false);
 }
 
 void TestMnaBids::testPackWithSidecar()
 {
-    const QString bidsDir = m_tempDir.filePath("bids_sidecar");
+    const std::string bidsDir = tmp("bids_sidecar");
     createBidsTree(bidsDir);
 
     Project proj = createTestProject(false);
-    const QString sidecarPath = bidsDir + "/project.mna";
-    QVERIFY(write(proj, sidecarPath));
+    const std::string sidecarPath = bidsDir + "/project.mna";
+    MNE_VERIFY(write(proj, sidecarPath));
 
     // Verify sidecar has same structure
     Project loaded = read(sidecarPath);
-    QCOMPARE(loaded.name, std::string("BIDS Test Project"));
-    QCOMPARE(loaded.subjects[0].id, std::string("sample"));
-    QCOMPARE(loaded.subjects[0].sessions[0].recordings[0].files.size(), std::size_t(5));
+    MNE_COMPARE(loaded.name, std::string("BIDS Test Project"));
+    MNE_COMPARE(loaded.subjects[0].id, std::string("sample"));
+    MNE_COMPARE(loaded.subjects[0].sessions[0].recordings[0].files.size(), std::size_t(5));
 }
 
 //=============================================================================================================
@@ -499,32 +558,32 @@ void TestMnaBids::testPackWithSidecar()
 void TestMnaBids::testConvertMnaToMnx()
 {
     Project proj = createTestProject(false);
-    const QString mnaPath = m_tempDir.filePath("convert_src.mna");
-    QVERIFY(write(proj, mnaPath));
+    const std::string mnaPath = tmp("convert_src.mna");
+    MNE_VERIFY(write(proj, mnaPath));
 
     Project loaded = read(mnaPath);
-    const QString mnxPath = m_tempDir.filePath("convert_dst.mnx");
-    QVERIFY(write(loaded, mnxPath));
+    const std::string mnxPath = tmp("convert_dst.mnx");
+    MNE_VERIFY(write(loaded, mnxPath));
 
     Project verify = read(mnxPath);
-    QCOMPARE(verify.name, proj.name);
-    QCOMPARE(verify.subjects.size(), std::size_t(1));
+    MNE_COMPARE(verify.name, proj.name);
+    MNE_COMPARE(verify.subjects.size(), std::size_t(1));
 }
 
 void TestMnaBids::testConvertMnxToMna()
 {
     Project proj = createTestProject(true);
-    const QString mnxPath = m_tempDir.filePath("convert_src.mnx");
-    QVERIFY(write(proj, mnxPath));
+    const std::string mnxPath = tmp("convert_src.mnx");
+    MNE_VERIFY(write(proj, mnxPath));
 
     Project loaded = read(mnxPath);
-    const QString mnaPath = m_tempDir.filePath("convert_dst.mna");
-    QVERIFY(write(loaded, mnaPath));
+    const std::string mnaPath = tmp("convert_dst.mna");
+    MNE_VERIFY(write(loaded, mnaPath));
 
     Project verify = read(mnaPath);
-    QCOMPARE(verify.name, proj.name);
+    MNE_COMPARE(verify.name, proj.name);
     // Embedded data preserved in JSON (base64)
-    QCOMPARE(verify.subjects[0].sessions[0].recordings[0].files[0].embedded, true);
+    MNE_COMPARE(verify.subjects[0].sessions[0].recordings[0].files[0].embedded, true);
 }
 
 void TestMnaBids::testConvertMnaToMnxEmbedsData()
@@ -532,18 +591,18 @@ void TestMnaBids::testConvertMnaToMnxEmbedsData()
     // Create .mna with non-embedded refs, then verify converting to .mnx
     // doesn't lose structure
     Project proj = createTestProject(false);
-    const QString mnaPath = m_tempDir.filePath("embed_convert.mna");
-    QVERIFY(write(proj, mnaPath));
+    const std::string mnaPath = tmp("embed_convert.mna");
+    MNE_VERIFY(write(proj, mnaPath));
 
     Project loaded = read(mnaPath);
-    QCOMPARE(loaded.subjects[0].sessions[0].recordings[0].files[0].embedded, false);
+    MNE_COMPARE(loaded.subjects[0].sessions[0].recordings[0].files[0].embedded, false);
 
     // Write as .mnx (non-embedded refs pass through)
-    const QString mnxPath = m_tempDir.filePath("embed_convert.mnx");
-    QVERIFY(write(loaded, mnxPath));
+    const std::string mnxPath = tmp("embed_convert.mnx");
+    MNE_VERIFY(write(loaded, mnxPath));
 
     Project verify = read(mnxPath);
-    QCOMPARE(verify.subjects[0].sessions[0].recordings[0].files[0].embedded, false);
+    MNE_COMPARE(verify.subjects[0].sessions[0].recordings[0].files[0].embedded, false);
 }
 
 //=============================================================================================================
@@ -552,94 +611,89 @@ void TestMnaBids::testConvertMnaToMnxEmbedsData()
 
 void TestMnaBids::testShowMnaHelp()
 {
-    if (m_showMnaPath.isEmpty())
-        QSKIP("mne_show_mna not found");
+    if (m_showMnaPath.empty())
+        MNE_SKIP("mne_show_mna not found");
 
-    QProcess proc;
-    proc.start(m_showMnaPath, QStringList() << "--help");
-    QVERIFY(proc.waitForFinished(5000));
-    const QString output = proc.readAllStandardOutput();
-    QVERIFY(output.contains("Inspect MNA"));
-    QVERIFY(output.contains("--verbose"));
-    QVERIFY(output.contains("--json"));
+    const mne::ProcessResult proc = runTool(m_showMnaPath, {"--help"}, 5000);
+    MNE_VERIFY(proc.started && !proc.timed_out);
+    const std::string& output = proc.std_out;
+    MNE_VERIFY(output.contains("Inspect MNA"));
+    MNE_VERIFY(output.contains("--verbose"));
+    MNE_VERIFY(output.contains("--json"));
 }
 
 void TestMnaBids::testShowMnaDisplaysProject()
 {
-    if (m_showMnaPath.isEmpty())
-        QSKIP("mne_show_mna not found");
+    if (m_showMnaPath.empty())
+        MNE_SKIP("mne_show_mna not found");
 
     Project proj = createTestProject(true);
-    const QString mnxPath = m_tempDir.filePath("show_test.mnx");
+    const std::string mnxPath = tmp("show_test.mnx");
     write(proj, mnxPath);
 
-    QProcess proc;
-    proc.start(m_showMnaPath, QStringList() << mnxPath);
-    QVERIFY(proc.waitForFinished(5000));
+    const mne::ProcessResult proc = runTool(m_showMnaPath, {mnxPath}, 5000);
+    MNE_VERIFY(proc.started && !proc.timed_out);
 
-    const QString output = proc.readAllStandardOutput();
-    QVERIFY(output.contains("BIDS Test Project"));
-    QVERIFY(output.contains("surface"));
-    QVERIFY(output.contains("sample"));
-    QVERIFY(output.contains("[EMBEDDED]"));
+    const std::string& output = proc.std_out;
+    MNE_VERIFY(output.contains("BIDS Test Project"));
+    MNE_VERIFY(output.contains("surface"));
+    MNE_VERIFY(output.contains("sample"));
+    MNE_VERIFY(output.contains("[EMBEDDED]"));
 }
 
 void TestMnaBids::testShowMnaVerbose()
 {
-    if (m_showMnaPath.isEmpty())
-        QSKIP("mne_show_mna not found");
+    if (m_showMnaPath.empty())
+        MNE_SKIP("mne_show_mna not found");
 
     Project proj = createTestProject(true);
     proj.subjects[0].sessions[0].recordings[0].files[0].sha256 = "abcdef1234567890";
-    const QString mnxPath = m_tempDir.filePath("show_verbose.mnx");
+    const std::string mnxPath = tmp("show_verbose.mnx");
     write(proj, mnxPath);
 
-    QProcess proc;
-    proc.start(m_showMnaPath, QStringList() << "-V" << mnxPath);
-    QVERIFY(proc.waitForFinished(5000));
+    const mne::ProcessResult proc = runTool(m_showMnaPath, {"-V", mnxPath}, 5000);
+    MNE_VERIFY(proc.started && !proc.timed_out);
 
-    const QString output = proc.readAllStandardOutput();
-    QVERIFY(output.contains("format:"));
-    QVERIFY(output.contains("size:"));
+    const std::string& output = proc.std_out;
+    MNE_VERIFY(output.contains("format:"));
+    MNE_VERIFY(output.contains("size:"));
 }
 
 void TestMnaBids::testShowMnaJsonOutput()
 {
-    if (m_showMnaPath.isEmpty())
-        QSKIP("mne_show_mna not found");
+    if (m_showMnaPath.empty())
+        MNE_SKIP("mne_show_mna not found");
 
     Project proj = createTestProject(false);
-    const QString mnaPath = m_tempDir.filePath("show_json.mna");
+    const std::string mnaPath = tmp("show_json.mna");
     write(proj, mnaPath);
 
-    QProcess proc;
-    proc.start(m_showMnaPath, QStringList() << "--json" << mnaPath);
-    QVERIFY(proc.waitForFinished(5000));
+    const mne::ProcessResult proc = runTool(m_showMnaPath, {"--json", mnaPath}, 5000);
+    MNE_VERIFY(proc.started && !proc.timed_out);
 
-    const QString output = proc.readAllStandardOutput();
+    const std::string& output = proc.std_out;
     // Should be valid JSON
-    QJsonParseError err;
-    QJsonDocument doc = QJsonDocument::fromJson(output.toUtf8(), &err);
-    QCOMPARE(err.error, QJsonParseError::NoError);
-    QVERIFY(doc.isObject());
-    QVERIFY(doc.object().contains("name"));
+    JSONParseError err;
+    const JSONDocument doc = JSONDocument::from_json(output, &err);
+    MNE_COMPARE(err.error, JSONParseError::NoError);
+    MNE_VERIFY(doc.is_object());
+    MNE_VERIFY(doc.object().contains("name"));
 }
 
 void TestMnaBids::testShowMnaInvalidFile()
 {
-    if (m_showMnaPath.isEmpty())
-        QSKIP("mne_show_mna not found");
+    if (m_showMnaPath.empty())
+        MNE_SKIP("mne_show_mna not found");
 
-    QProcess proc;
-    proc.start(m_showMnaPath, QStringList() << "/nonexistent/file.mnx");
-    QVERIFY(proc.waitForFinished(5000));
-    QVERIFY(proc.exitCode() != 0);
+    const mne::ProcessResult proc = runTool(m_showMnaPath, {"/nonexistent/file.mnx"}, 5000);
+    MNE_VERIFY(proc.started && !proc.timed_out);
+    MNE_VERIFY(proc.exit_code != 0);
 }
 
 void TestMnaBids::testShowMnaPipelineAndSizes()
 {
-    if (m_showMnaPath.isEmpty())
-        QSKIP("mne_show_mna not found");
+    if (m_showMnaPath.empty())
+        MNE_SKIP("mne_show_mna not found");
 
     // Referenced files of every size unit, and a pipeline of two nodes with their ports
     Project proj = createTestProject(false);
@@ -665,88 +719,83 @@ void TestMnaBids::testShowMnaPipelineAndSizes()
     average.id = "average";
     average.op_type = "mne.average";
     proj.pipeline = {filter, average};
-    const QString mnaPath = m_tempDir.filePath("show_pipeline.mna");
-    QVERIFY(write(proj, mnaPath));
+    const std::string mnaPath = tmp("show_pipeline.mna");
+    MNE_VERIFY(write(proj, mnaPath));
 
-    QProcess proc;
-    proc.start(m_showMnaPath, QStringList() << "--verbose" << mnaPath);
-    QVERIFY(proc.waitForFinished(5000));
-    QCOMPARE(proc.exitCode(), 0);
-    const QString output = proc.readAllStandardOutput();
-    QVERIFY2(output.contains("Format:      MNA (JSON)"), qPrintable(output));
-    QVERIFY(output.contains("Description: Test project for BIDS integration tests"));
-    QVERIFY(output.contains("size: 100 B"));
-    QVERIFY(output.contains("size: 2.0 KB"));
-    QVERIFY(output.contains("size: 5.0 MB"));
-    QVERIFY(output.contains("size: 3.00 GB"));
-    QVERIFY(output.contains("Pipeline: 2 node(s)"));
-    QVERIFY(output.contains("[1] filter  op=mne.filter  v3.0.0"));
-    QVERIFY(output.contains("[2] average  op=mne.average\n"));
-    QVERIFY(output.contains("IN  raw ("));
-    QVERIFY(output.contains("OUT filtered ("));
-    QVERIFY(output.contains("Total files:    5"));
-    QVERIFY(!output.contains("Embedded:"));
-    QVERIFY(output.contains("Pipeline nodes: 2"));
+    const mne::ProcessResult proc = runTool(m_showMnaPath, {"--verbose", mnaPath}, 5000);
+    MNE_VERIFY(proc.started && !proc.timed_out);
+    MNE_COMPARE(proc.exit_code, 0);
+    const std::string& output = proc.std_out;
+    MNE_VERIFY2(output.contains("Format:      MNA (JSON)"), output);
+    MNE_VERIFY(output.contains("Description: Test project for BIDS integration tests"));
+    MNE_VERIFY(output.contains("size: 100 B"));
+    MNE_VERIFY(output.contains("size: 2.0 KB"));
+    MNE_VERIFY(output.contains("size: 5.0 MB"));
+    MNE_VERIFY(output.contains("size: 3.00 GB"));
+    MNE_VERIFY(output.contains("Pipeline: 2 node(s)"));
+    MNE_VERIFY(output.contains("[1] filter  op=mne.filter  v3.0.0"));
+    MNE_VERIFY(output.contains("[2] average  op=mne.average\n"));
+    MNE_VERIFY(output.contains("IN  raw ("));
+    MNE_VERIFY(output.contains("OUT filtered ("));
+    MNE_VERIFY(output.contains("Total files:    5"));
+    MNE_VERIFY(!output.contains("Embedded:"));
+    MNE_VERIFY(output.contains("Pipeline nodes: 2"));
 
     // --json writes the project document with the pipeline
-    QProcess json;
-    json.start(m_showMnaPath, QStringList() << "--json" << mnaPath);
-    QVERIFY(json.waitForFinished(5000));
-    QCOMPARE(json.exitCode(), 0);
-    QJsonParseError err;
-    const QJsonDocument doc = QJsonDocument::fromJson(json.readAllStandardOutput(), &err);
-    QCOMPARE(err.error, QJsonParseError::NoError);
-    QCOMPARE(doc.object()["name"].toString(), QString("BIDS Test Project"));
-    QCOMPARE(doc.object()["pipeline"].toArray().size(), 2);
+    const mne::ProcessResult json = runTool(m_showMnaPath, {"--json", mnaPath}, 5000);
+    MNE_VERIFY(json.started && !json.timed_out);
+    MNE_COMPARE(json.exit_code, 0);
+    JSONParseError err;
+    const JSONDocument doc = JSONDocument::from_json(json.std_out, &err);
+    MNE_COMPARE(err.error, JSONParseError::NoError);
+    MNE_COMPARE(doc.object()["name"].to_string(), std::string_view("BIDS Test Project"));
+    MNE_COMPARE(doc.object()["pipeline"].to_array().size(), std::size_t(2));
 }
 
 void TestMnaBids::testShowMnaJsonErrors()
 {
-    if (m_showMnaPath.isEmpty())
-        QSKIP("mne_show_mna not found");
+    if (m_showMnaPath.empty())
+        MNE_SKIP("mne_show_mna not found");
 
     // The last line on standard error is the error object; nothing goes to standard output
-    const auto errorOf = [this](const QStringList& args, int& exitCode, QByteArray& out) {
-        QProcess proc;
-        proc.start(m_showMnaPath, args);
-        if (!proc.waitForFinished(5000)) {
-            return QJsonObject();
+    const auto errorOf = [this](const mne::StringList& args, int& exitCode, std::string& out) {
+        const mne::ProcessResult proc = runTool(m_showMnaPath, args, 5000);
+        if (!proc.started || proc.timed_out) {
+            return JSONObject();
         }
-        exitCode = proc.exitCode();
-        out = proc.readAllStandardOutput();
-        const QList<QByteArray> lines = proc.readAllStandardError().trimmed().split('\n');
-        return QJsonDocument::fromJson(lines.last()).object();
+        exitCode = proc.exit_code;
+        out = proc.std_out;
+        const mne::StringList lines = mne::split(mne::trimmed(proc.std_err), '\n');
+        return JSONDocument::from_json(lines.back()).object();
     };
 
     int exitCode = -1;
-    QByteArray out;
-    QJsonObject error = errorOf({"--json"}, exitCode, out);
-    QCOMPARE(exitCode, 1);
-    QVERIFY(out.isEmpty());
-    QCOMPARE(error["type"].toString(), QString("error"));
-    QCOMPARE(error["code"].toString(), QString("usage"));
-    QCOMPARE(error["exit_code"].toInt(), 1);
-    QVERIFY(!error["hint"].toString().isEmpty());
+    std::string out;
+    JSONObject error = errorOf({"--json"}, exitCode, out);
+    MNE_COMPARE(exitCode, 1);
+    MNE_VERIFY(out.empty());
+    MNE_COMPARE(error["type"].to_string(), std::string_view("error"));
+    MNE_COMPARE(error["code"].to_string(), std::string_view("usage"));
+    MNE_COMPARE(error["exit_code"].to_int(), 1);
+    MNE_VERIFY(!error["hint"].to_string().empty());
 
-    error = errorOf({"--json", m_tempDir.filePath("missing.mna")}, exitCode, out);
-    QCOMPARE(exitCode, 1);
-    QVERIFY(out.isEmpty());
-    QCOMPARE(error["type"].toString(), QString("error"));
-    QCOMPARE(error["code"].toString(), QString("io"));
-    QVERIFY(error["message"].toString().contains("missing.mna"));
+    error = errorOf({"--json", tmp("missing.mna")}, exitCode, out);
+    MNE_COMPARE(exitCode, 1);
+    MNE_VERIFY(out.empty());
+    MNE_COMPARE(error["type"].to_string(), std::string_view("error"));
+    MNE_COMPARE(error["code"].to_string(), std::string_view("io"));
+    MNE_VERIFY(error["message"].to_string().contains("missing.mna"));
 
-    const QString broken = m_tempDir.filePath("broken.mna");
+    const std::string broken = tmp("broken.mna");
     {
-        QFile file(broken);
-        QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write("{ not json");
+        MNE_VERIFY(write_bytes(broken, "{ not json"));
     }
     error = errorOf({"--json", broken}, exitCode, out);
-    QCOMPARE(exitCode, 1);
-    QVERIFY(out.isEmpty());
-    QCOMPARE(error["type"].toString(), QString("error"));
-    QCOMPARE(error["code"].toString(), QString("format"));
-    QVERIFY(error["message"].toString().contains("not valid JSON"));
+    MNE_COMPARE(exitCode, 1);
+    MNE_VERIFY(out.empty());
+    MNE_COMPARE(error["type"].to_string(), std::string_view("error"));
+    MNE_COMPARE(error["code"].to_string(), std::string_view("format"));
+    MNE_VERIFY(error["message"].to_string().contains("not valid JSON"));
 }
 
 //=============================================================================================================
@@ -755,218 +804,204 @@ void TestMnaBids::testShowMnaJsonErrors()
 
 void TestMnaBids::testConverterHelp()
 {
-    if (m_converterPath.isEmpty())
-        QSKIP("mne_mna_bids_converter not found");
+    if (m_converterPath.empty())
+        MNE_SKIP("mne_mna_bids_converter not found");
 
-    QProcess proc;
-    proc.start(m_converterPath, QStringList() << "--help");
-    QVERIFY(proc.waitForFinished(5000));
+    const mne::ProcessResult proc = runTool(m_converterPath, {"--help"}, 5000);
+    MNE_VERIFY(proc.started && !proc.timed_out);
 
-    const QString output = proc.readAllStandardOutput();
-    QVERIFY(output.contains("extract"));
-    QVERIFY(output.contains("pack"));
-    QVERIFY(output.contains("convert"));
+    const std::string& output = proc.std_out;
+    MNE_VERIFY(output.contains("extract"));
+    MNE_VERIFY(output.contains("pack"));
+    MNE_VERIFY(output.contains("convert"));
 }
 
 void TestMnaBids::testConverterExtract()
 {
-    if (m_converterPath.isEmpty())
-        QSKIP("mne_mna_bids_converter not found");
+    if (m_converterPath.empty())
+        MNE_SKIP("mne_mna_bids_converter not found");
 
     Project proj = createTestProject(true);
-    const QString mnxPath = m_tempDir.filePath("cli_extract.mnx");
+    const std::string mnxPath = tmp("cli_extract.mnx");
     write(proj, mnxPath);
 
-    const QString outputDir = m_tempDir.filePath("cli_extracted");
+    const std::string outputDir = tmp("cli_extracted");
 
-    QProcess proc;
-    proc.start(m_converterPath, QStringList() << "extract" << mnxPath << outputDir);
-    QVERIFY(proc.waitForFinished(10000));
-    QCOMPARE(proc.exitCode(), 0);
+    const mne::ProcessResult proc = runTool(m_converterPath, {"extract", mnxPath, outputDir}, 10000);
+    MNE_VERIFY(proc.started && !proc.timed_out);
+    MNE_COMPARE(proc.exit_code, 0);
 
     // Verify extracted files
-    QVERIFY(QFile::exists(outputDir + "/sub-sample/ses-01/anat/lh.pial"));
-    QVERIFY(QFile::exists(outputDir + "/sub-sample/ses-01/bem/sample-bem.fif"));
-    QVERIFY(QFile::exists(outputDir + "/sub-sample/ses-01/source/result-lh.stc"));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(outputDir + "/sub-sample/ses-01/anat/lh.pial")));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(outputDir + "/sub-sample/ses-01/bem/sample-bem.fif")));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(outputDir + "/sub-sample/ses-01/source/result-lh.stc")));
 
     // Verify sidecar .mna was written
-    QVERIFY(QFile::exists(outputDir + "/project.mna"));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(outputDir + "/project.mna")));
 
     // Verify data integrity
-    QFile extracted(outputDir + "/sub-sample/ses-01/anat/lh.pial");
-    QVERIFY(extracted.open(QIODevice::ReadOnly));
-    QCOMPARE(extracted.readAll(), QByteArray(256, '\x11'));
+    const auto extracted = read_bytes(outputDir + "/sub-sample/ses-01/anat/lh.pial");
+    MNE_VERIFY(extracted.has_value());
+    MNE_COMPARE(*extracted, std::string(256, '\x11'));
 }
 
 void TestMnaBids::testConverterPack()
 {
-    if (m_converterPath.isEmpty())
-        QSKIP("mne_mna_bids_converter not found");
+    if (m_converterPath.empty())
+        MNE_SKIP("mne_mna_bids_converter not found");
 
     // Create a BIDS tree with sidecar
-    const QString bidsDir = m_tempDir.filePath("cli_pack_bids");
+    const std::string bidsDir = tmp("cli_pack_bids");
     createBidsTree(bidsDir);
     Project refProj = createTestProject(false);
     write(refProj, bidsDir + "/project.mna");
 
-    const QString mnxPath = m_tempDir.filePath("cli_packed.mnx");
+    const std::string mnxPath = tmp("cli_packed.mnx");
 
-    QProcess proc;
-    proc.start(m_converterPath, QStringList() << "pack" << bidsDir << mnxPath);
-    QVERIFY(proc.waitForFinished(10000));
-    QCOMPARE(proc.exitCode(), 0);
+    const mne::ProcessResult proc = runTool(m_converterPath, {"pack", bidsDir, mnxPath}, 10000);
+    MNE_VERIFY(proc.started && !proc.timed_out);
+    MNE_COMPARE(proc.exit_code, 0);
 
     // Verify packed file
-    QVERIFY(QFile::exists(mnxPath));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(mnxPath)));
     Project verify = read(mnxPath);
-    QCOMPARE(verify.subjects.size(), std::size_t(1));
+    MNE_COMPARE(verify.subjects.size(), std::size_t(1));
 
     // All files should be embedded (default for .mnx)
     for (const auto& subj : verify.subjects)
         for (const auto& sess : subj.sessions)
             for (const auto& rec : sess.recordings)
                 for (const auto& ref : rec.files)
-                    QCOMPARE(ref.embedded, true);
+                    MNE_COMPARE(ref.embedded, true);
 }
 
 void TestMnaBids::testConverterPackScansBidsTree()
 {
-    if (m_converterPath.isEmpty())
-        QSKIP("mne_mna_bids_converter not found");
+    if (m_converterPath.empty())
+        MNE_SKIP("mne_mna_bids_converter not found");
 
     // Without a project sidecar the converter scans sub-*/ses-*/<modality>/; it used to drop every session
-    const QString bidsDir = m_tempDir.filePath("cli_scan_bids");
+    const std::string bidsDir = tmp("cli_scan_bids");
     createBidsTree(bidsDir);
-    const QString mnxPath = m_tempDir.filePath("cli_scanned.mnx");
+    const std::string mnxPath = tmp("cli_scanned.mnx");
 
-    QProcess proc;
-    proc.start(m_converterPath, QStringList() << "pack" << bidsDir << mnxPath);
-    QVERIFY(proc.waitForFinished(10000));
-    QCOMPARE(proc.exitCode(), 0);
+    const mne::ProcessResult proc = runTool(m_converterPath, {"pack", bidsDir, mnxPath}, 10000);
+    MNE_VERIFY(proc.started && !proc.timed_out);
+    MNE_COMPARE(proc.exit_code, 0);
 
     Project packed = read(mnxPath);
-    QCOMPARE(packed.subjects.size(), std::size_t(1));
-    QCOMPARE(packed.subjects[0].id, std::string("sample"));
-    QCOMPARE(packed.subjects[0].sessions.size(), std::size_t(1));
-    QCOMPARE(packed.subjects[0].sessions[0].id, std::string("01"));
+    MNE_COMPARE(packed.subjects.size(), std::size_t(1));
+    MNE_COMPARE(packed.subjects[0].id, std::string("sample"));
+    MNE_COMPARE(packed.subjects[0].sessions.size(), std::size_t(1));
+    MNE_COMPARE(packed.subjects[0].sessions[0].id, std::string("01"));
     std::size_t files = 0;
     for (const auto& rec : packed.subjects[0].sessions[0].recordings)
         files += rec.files.size();
-    QCOMPARE(files, std::size_t(5));
+    MNE_COMPARE(files, std::size_t(5));
 }
 
 void TestMnaBids::testConverterConvert()
 {
-    if (m_converterPath.isEmpty())
-        QSKIP("mne_mna_bids_converter not found");
+    if (m_converterPath.empty())
+        MNE_SKIP("mne_mna_bids_converter not found");
 
     Project proj = createTestProject(false);
-    const QString mnaPath = m_tempDir.filePath("cli_convert_src.mna");
+    const std::string mnaPath = tmp("cli_convert_src.mna");
     write(proj, mnaPath);
 
-    const QString mnxPath = m_tempDir.filePath("cli_convert_dst.mnx");
+    const std::string mnxPath = tmp("cli_convert_dst.mnx");
 
-    QProcess proc;
-    proc.start(m_converterPath, QStringList() << "convert" << mnaPath << mnxPath);
-    QVERIFY(proc.waitForFinished(10000));
-    QCOMPARE(proc.exitCode(), 0);
+    const mne::ProcessResult proc = runTool(m_converterPath, {"convert", mnaPath, mnxPath}, 10000);
+    MNE_VERIFY(proc.started && !proc.timed_out);
+    MNE_COMPARE(proc.exit_code, 0);
 
-    QVERIFY(QFile::exists(mnxPath));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(mnxPath)));
     Project verify = read(mnxPath);
-    QCOMPARE(verify.name, "BIDS Test Project");
+    MNE_COMPARE(verify.name, "BIDS Test Project");
 
-#ifdef Q_OS_UNIX
+#ifndef _WIN32
     // A linked file outside a project folder reached through a symlink is still embedded
-    QDir root(m_tempDir.filePath("cli_convert_link"));
-    QVERIFY(root.mkpath("elsewhere/real"));
-    QVERIFY(QFile::link(root.filePath("elsewhere/real"), root.filePath("link")));
-    QFile outside(root.filePath("outside.fif"));
-    QVERIFY(outside.open(QIODevice::WriteOnly));
-    outside.write("payload");
-    outside.close();
+    const std::filesystem::path root = m_tempDir.file_path("cli_convert_link");
+    MNE_VERIFY(make_path(mne::utf8_from_path(root / "elsewhere/real")));
+    std::error_code linkError;
+    std::filesystem::create_directory_symlink(root / "elsewhere/real", root / "link", linkError);
+    MNE_VERIFY(!linkError);
+    MNE_VERIFY(write_bytes(mne::utf8_from_path(root / "outside.fif"), "payload"));
     Project linked = createTestProject(false);
     linked.subjects[0].sessions[0].recordings[0].files = {ProjectFileRef{}};
     linked.subjects[0].sessions[0].recordings[0].files[0].role = ProjectFileRole::Raw;
     linked.subjects[0].sessions[0].recordings[0].files[0].path = "../outside.fif";
-    const QString linkedMna = root.filePath("link/linked.mna");
-    QVERIFY(write(linked, linkedMna));
-    const QString linkedMnx = root.filePath("linked.mnx");
-    QProcess linkedProc;
-    linkedProc.start(m_converterPath, QStringList() << "convert" << linkedMna << linkedMnx);
-    QVERIFY(linkedProc.waitForFinished(10000));
-    QCOMPARE(linkedProc.exitCode(), 0);
+    const std::string linkedMna = mne::utf8_from_path((root / "link/linked.mna"));
+    MNE_VERIFY(write(linked, linkedMna));
+    const std::string linkedMnx = mne::utf8_from_path((root / "linked.mnx"));
+    const mne::ProcessResult linkedProc = runTool(m_converterPath, {"convert", linkedMna, linkedMnx}, 10000);
+    MNE_VERIFY(linkedProc.started && !linkedProc.timed_out);
+    MNE_COMPARE(linkedProc.exit_code, 0);
     const ProjectFileRef embedded = read(linkedMnx).subjects[0].sessions[0].recordings[0].files[0];
-    QVERIFY2(embedded.embedded, qPrintable(QString::fromUtf8(linkedProc.readAllStandardError())));
-    QCOMPARE(std::string(reinterpret_cast<const char*>(embedded.data.data()), embedded.data.size()), std::string("payload"));
+    MNE_VERIFY2(embedded.embedded, linkedProc.std_err);
+    MNE_COMPARE(std::string(reinterpret_cast<const char*>(embedded.data.data()), embedded.data.size()), std::string("payload"));
 #endif
 }
 
 void TestMnaBids::testConverterInvalidCommand()
 {
-    if (m_converterPath.isEmpty())
-        QSKIP("mne_mna_bids_converter not found");
+    if (m_converterPath.empty())
+        MNE_SKIP("mne_mna_bids_converter not found");
 
-    QProcess proc;
-    proc.start(m_converterPath, QStringList() << "foobar");
-    QVERIFY(proc.waitForFinished(5000));
-    QVERIFY(proc.exitCode() != 0);
+    const mne::ProcessResult proc = runTool(m_converterPath, {"foobar"}, 5000);
+    MNE_VERIFY(proc.started && !proc.timed_out);
+    MNE_VERIFY(proc.exit_code != 0);
 }
 
-int TestMnaBids::runConverter(const QStringList& args, const QString& workDir, QString* output) const
+int TestMnaBids::runConverter(const mne::StringList& args, const std::string& workDir, std::string* output) const
 {
-    QProcess proc;
-    proc.setProcessChannelMode(QProcess::MergedChannels);
-    if (!workDir.isEmpty())
-        proc.setWorkingDirectory(workDir);
-    proc.start(m_converterPath, args);
-    if (!proc.waitForFinished(10000) || proc.exitStatus() != QProcess::NormalExit)
+    mne::ProcessOptions options;
+    if (!workDir.empty())
+        options.working_dir = mne::path_from_utf8(workDir);
+    options.timeout = std::chrono::milliseconds(10000);
+    const mne::ProcessResult proc = mne::run_process(mne::path_from_utf8(m_converterPath), args, options);
+    if (!proc.started || proc.timed_out || proc.crashed)
         return -1;
     if (output)
-        *output = QString::fromUtf8(proc.readAll());
-    return proc.exitCode();
+        *output = proc.std_out + proc.std_err;
+    return proc.exit_code;
 }
 
 void TestMnaBids::testConverterVersionAndMissingArguments()
 {
-    if (m_converterPath.isEmpty())
-        QSKIP("mne_mna_bids_converter not found");
+    if (m_converterPath.empty())
+        MNE_SKIP("mne_mna_bids_converter not found");
 
-    QString output;
-    QCOMPARE(runConverter({"--version"}, {}, &output), 0);
-    QVERIFY2(output.contains("mne_mna_bids_converter " MNE_CPP_VERSION), qPrintable(output));
+    std::string output;
+    MNE_COMPARE(runConverter({"--version"}, {}, &output), 0);
+    MNE_VERIFY2(output.contains("mne_mna_bids_converter " MNE_CPP_VERSION), output);
     // Without arguments the usage goes to stderr with exit code 1
-    QCOMPARE(runConverter({}, {}, &output), 1);
-    QVERIFY(output.contains("Usage: mne_mna_bids_converter"));
+    MNE_COMPARE(runConverter({}, {}, &output), 1);
+    MNE_VERIFY(output.contains("Usage: mne_mna_bids_converter"));
     for (const char* command : {"extract", "pack", "convert"}) {
-        QCOMPARE(runConverter({QString::fromLatin1(command), m_tempDir.filePath("only-one")}), 1);
+        MNE_COMPARE(runConverter({std::string(command), tmp("only-one")}), 1);
     }
-    QCOMPARE(runConverter({"extract", m_tempDir.filePath("missing.mnx"), m_tempDir.filePath("x")}), 1);
-    QCOMPARE(runConverter({"convert", m_tempDir.filePath("missing.mna"), m_tempDir.filePath("x.mnx")}), 1);
+    MNE_COMPARE(runConverter({"extract", tmp("missing.mnx"), tmp("x")}), 1);
+    MNE_COMPARE(runConverter({"convert", tmp("missing.mna"), tmp("x.mnx")}), 1);
 }
 
 void TestMnaBids::testConverterExtractReferencesAndFallbacks()
 {
-    if (m_converterPath.isEmpty())
-        QSKIP("mne_mna_bids_converter not found");
+    if (m_converterPath.empty())
+        MNE_SKIP("mne_mna_bids_converter not found");
 
     // A project without subjects cannot be extracted
     Project empty;
     empty.name = "Empty";
-    QVERIFY(write(empty, m_tempDir.filePath("x_empty.mna")));
-    QCOMPARE(runConverter({"extract", m_tempDir.filePath("x_empty.mna"), m_tempDir.filePath("x_empty_out")}), 1);
+    MNE_VERIFY(write(empty, tmp("x_empty.mna")));
+    MNE_COMPARE(runConverter({"extract", tmp("x_empty.mna"), tmp("x_empty_out")}), 1);
 
     // Linked files are copied from beside the project (an absolute path stays absolute); embedded files without a
     // path go to sub-<subject>/ses-<session>/<anat|bem|meg|source|other>/file_<n>
-    const QString root = m_tempDir.filePath("x_refs");
-    QVERIFY(QDir().mkpath(root + "/src/data"));
-    QFile linked(root + "/src/data/linked.fif");
-    QVERIFY(linked.open(QIODevice::WriteOnly));
-    linked.write("linked bytes");
-    linked.close();
-    QFile absolute(root + "/absolute.bin");
-    QVERIFY(absolute.open(QIODevice::WriteOnly));
-    absolute.write("absolute bytes");
-    absolute.close();
+    const std::string root = tmp("x_refs");
+    MNE_VERIFY(make_path(root + "/src/data"));
+    MNE_VERIFY(write_bytes(root + "/src/data/linked.fif", "linked bytes"));
+    MNE_VERIFY(write_bytes(root + "/absolute.bin", "absolute bytes"));
 
     Project proj;
     proj.name = "Refs";
@@ -985,7 +1020,7 @@ void TestMnaBids::testConverterExtractReferencesAndFallbacks()
     };
     rec.files.push_back(linkedRef("data/linked.fif"));
     rec.files.push_back(linkedRef("data/missing.fif"));
-    rec.files.push_back(linkedRef(QDir(root).filePath("absolute.bin").toStdString()));
+    rec.files.push_back(linkedRef(join_path(root, "absolute.bin")));
     const std::vector<ProjectFileRole> roles = {ProjectFileRole::Surface, ProjectFileRole::Bem, ProjectFileRole::Digitizer,
                                                 ProjectFileRole::SourceEstimate, ProjectFileRole::Custom};
     for (std::size_t k = 0; k < roles.size(); ++k) {
@@ -1009,169 +1044,155 @@ void TestMnaBids::testConverterExtractReferencesAndFallbacks()
     sess.recordings.push_back(rec);
     subj.sessions.push_back(sess);
     proj.subjects.push_back(subj);
-    QVERIFY(write(proj, root + "/src/refs.mna"));
+    MNE_VERIFY(write(proj, root + "/src/refs.mna"));
 
-    const QString out = root + "/out";
-    QVERIFY(QDir().mkpath(out));
-    QFile blocker(out + "/blocker");
-    QVERIFY(blocker.open(QIODevice::WriteOnly));
-    blocker.close();
-    QString log;
-    QCOMPARE(runConverter({"extract", root + "/src/refs.mna", out + "/"}, {}, &log), 0);
+    const std::string out = root + "/out";
+    MNE_VERIFY(make_path(out));
+    MNE_VERIFY(write_bytes(out + "/blocker", {}));
+    std::string log;
+    MNE_COMPARE(runConverter({"extract", root + "/src/refs.mna", out + "/"}, {}, &log), 0);
     // An absolute path is its own target, which is not copied onto itself; the blocked file fails as well
-    QVERIFY2(log.contains("Extracted: 6  Skipped: 2"), qPrintable(log));
-    QVERIFY2(log.contains("(copy error)"), qPrintable(log));
+    MNE_VERIFY2(log.contains("Extracted: 6  Skipped: 2"), log);
+    MNE_VERIFY2(log.contains("(copy error)"), log);
 
-    const auto contents = [](const QString& path) {
-        QFile file(path);
-        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("<missing>");
+    const auto contents = [](const std::string& path) {
+        return read_bytes(path).value_or("<missing>");
     };
-    QCOMPARE(contents(out + "/data/linked.fif"), QByteArray("linked bytes"));
-    QCOMPARE(contents(QDir(root).filePath("absolute.bin")), QByteArray("absolute bytes"));
-    const QStringList dirs = {"anat", "bem", "meg", "source", "other"};
-    for (int k = 0; k < dirs.size(); ++k) {
+    MNE_COMPARE(contents(out + "/data/linked.fif"), std::string("linked bytes"));
+    MNE_COMPARE(contents(join_path(root, "absolute.bin")), std::string("absolute bytes"));
+    const mne::StringList dirs = {"anat", "bem", "meg", "source", "other"};
+    for (std::size_t k = 0; k < dirs.size(); ++k) {
         // file_<n> counts the files extracted before it, starting with the linked one
-        const QString path = QString("%1/sub-p1/ses-s1/%2/file_%3").arg(out, dirs[k]).arg(k + 1);
-        QCOMPARE(contents(path), QByteArray(k + 1, '\x5a'));
+        const std::string path = std::format("{}/sub-p1/ses-s1/{}/file_{}", out, dirs[k], k + 1);
+        MNE_COMPARE(contents(path), std::string(k + 1, '\x5a'));
     }
-    QVERIFY(!QFile::exists(out + "/empty.bin"));
+    MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(out + "/empty.bin")));
 
     // The sidecar keeps every reference, none embedded
     const Project sidecar = read(out + "/project.mna");
-    QCOMPARE(sidecar.subjects[0].sessions[0].recordings[0].files.size(), rec.files.size());
+    MNE_COMPARE(sidecar.subjects[0].sessions[0].recordings[0].files.size(), rec.files.size());
     for (const ProjectFileRef& ref : sidecar.subjects[0].sessions[0].recordings[0].files)
-        QVERIFY(!ref.embedded && ref.data.empty());
+        MNE_VERIFY(!ref.embedded && ref.data.empty());
 
     // A sidecar that cannot be written fails the extraction
-    const QString blockedOut = root + "/out2";
-    QVERIFY(QDir().mkpath(blockedOut + "/project.mna"));
-    QCOMPARE(runConverter({"extract", root + "/src/refs.mna", blockedOut}), 1);
+    const std::string blockedOut = root + "/out2";
+    MNE_VERIFY(make_path(blockedOut + "/project.mna"));
+    MNE_COMPARE(runConverter({"extract", root + "/src/refs.mna", blockedOut}), 1);
 }
 
 void TestMnaBids::testConverterPackFlatDirectoryRoles()
 {
-    if (m_converterPath.isEmpty())
-        QSKIP("mne_mna_bids_converter not found");
+    if (m_converterPath.empty())
+        MNE_SKIP("mne_mna_bids_converter not found");
 
     // A flat directory is one subject "." with session "01"; the roles follow the file names, hidden files are
     // skipped, and a file in an eeg/ directory of a BIDS tree defaults to Raw
-    const QString root = m_tempDir.filePath("x_flat");
-    QVERIFY(QDir().mkpath(root + "/flat"));
-    const QMap<QString, ProjectFileRole> expected = {
+    const std::string root = tmp("x_flat");
+    MNE_VERIFY(make_path(root + "/flat"));
+    const std::map<std::string, ProjectFileRole> expected = {
         {"lh.white", ProjectFileRole::Surface}, {"lh.aparc.annot", ProjectFileRole::Annotation}, {"brain.stc", ProjectFileRole::SourceEstimate}, {"sample-bem.fif", ProjectFileRole::Bem}, {"sample-oct-6-src.fif", ProjectFileRole::SourceSpace}, {"all-trans.fif", ProjectFileRole::Transform}, {"sample-ave.fif", ProjectFileRole::Evoked}, {"sample-fwd.fif", ProjectFileRole::Forward}, {"sample-inv.fif", ProjectFileRole::Inverse}, {"noise-cov.fif", ProjectFileRole::Covariance}, {"sample_raw.fif", ProjectFileRole::Raw}, {"head_dig.fif", ProjectFileRole::Digitizer}, {"README", ProjectFileRole::Custom}};
-    for (auto it = expected.begin(); it != expected.end(); ++it) {
-        QFile file(root + "/flat/" + it.key());
-        QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write(it.key().toUtf8());
+    for (const auto& [name, role] : expected) {
+        MNE_VERIFY(write_bytes(root + "/flat/" + name, name));
     }
-    QFile hidden(root + "/flat/.DS_Store");
-    QVERIFY(hidden.open(QIODevice::WriteOnly));
-    hidden.close();
+    MNE_VERIFY(write_bytes(root + "/flat/.DS_Store", {}));
 
     // Relative input with a trailing separator, run from the parent directory; --no-embed for an .mnx
-    QCOMPARE(runConverter({"pack", "flat/", "flat.mnx", "--no-embed"}, root), 0);
+    MNE_COMPARE(runConverter({"pack", "flat/", "flat.mnx", "--no-embed"}, root), 0);
     Project packed = read(root + "/flat.mnx");
-    QCOMPARE(packed.subjects.size(), std::size_t(1));
-    QCOMPARE(packed.subjects[0].id, std::string("."));
-    QCOMPARE(packed.subjects[0].sessions[0].id, std::string("01"));
+    MNE_COMPARE(packed.subjects.size(), std::size_t(1));
+    MNE_COMPARE(packed.subjects[0].id, std::string("."));
+    MNE_COMPARE(packed.subjects[0].sessions[0].id, std::string("01"));
     const std::vector<ProjectFileRef>& files = packed.subjects[0].sessions[0].recordings[0].files;
-    QCOMPARE(static_cast<qsizetype>(files.size()), expected.size());
+    MNE_COMPARE(files.size(), expected.size());
     for (const ProjectFileRef& ref : files) {
         // Relative to the packed directory, however it was given (it used to keep the "flat/" of the argument)
-        const QString name = QString::fromStdString(ref.path);
-        QVERIFY2(expected.contains(name), qPrintable(name));
-        QVERIFY2(ref.role == expected[name], qPrintable(name));
-        QVERIFY(!ref.embedded);
-        QCOMPARE(ref.size_bytes, static_cast<std::int64_t>(name.toUtf8().size()));
-        QCOMPARE(ref.format, name.contains('.') ? name.section('.', -1).toStdString() : std::string());
+        const std::string name = ref.path;
+        MNE_VERIFY2(expected.contains(name), name);
+        MNE_VERIFY2(ref.role == expected.at(name), name);
+        MNE_VERIFY(!ref.embedded);
+        MNE_COMPARE(ref.size_bytes, static_cast<std::int64_t>(name.size()));
+        MNE_COMPARE(ref.format, name.contains('.') ? name.substr(name.rfind('.') + 1) : std::string());
     }
 
     // --embed for an .mna; a BIDS eeg/ directory gives its unknown files the role Raw
-    QVERIFY(QDir().mkpath(root + "/bids/sub-x/ses-2/eeg"));
-    QFile eeg(root + "/bids/sub-x/ses-2/eeg/recording.bin");
-    QVERIFY(eeg.open(QIODevice::WriteOnly));
-    eeg.write("eeg");
-    eeg.close();
-    QCOMPARE(runConverter({"pack", root + "/bids", root + "/bids.mna", "--embed"}), 0);
+    MNE_VERIFY(make_path(root + "/bids/sub-x/ses-2/eeg"));
+    MNE_VERIFY(write_bytes(root + "/bids/sub-x/ses-2/eeg/recording.bin", "eeg"));
+    MNE_COMPARE(runConverter({"pack", root + "/bids", root + "/bids.mna", "--embed"}), 0);
     packed = read(root + "/bids.mna");
-    QCOMPARE(packed.subjects[0].id, std::string("x"));
-    QCOMPARE(packed.subjects[0].sessions[0].id, std::string("2"));
+    MNE_COMPARE(packed.subjects[0].id, std::string("x"));
+    MNE_COMPARE(packed.subjects[0].sessions[0].id, std::string("2"));
     const ProjectFileRef& raw = packed.subjects[0].sessions[0].recordings[0].files.at(0);
-    QVERIFY(raw.role == ProjectFileRole::Raw);
-    QCOMPARE(raw.path, std::string("sub-x/ses-2/eeg/recording.bin"));
+    MNE_VERIFY(raw.role == ProjectFileRole::Raw);
+    MNE_COMPARE(raw.path, std::string("sub-x/ses-2/eeg/recording.bin"));
 }
 
 void TestMnaBids::testConverterPackFailures()
 {
-    if (m_converterPath.isEmpty())
-        QSKIP("mne_mna_bids_converter not found");
+    if (m_converterPath.empty())
+        MNE_SKIP("mne_mna_bids_converter not found");
 
-    const QString root = m_tempDir.filePath("x_packfail");
+    const std::string root = tmp("x_packfail");
     createBidsTree(root);
 
     // An unreadable sidecar, an output that cannot be written
-    QFile sidecar(root + "/project.mna");
-    QVERIFY(sidecar.open(QIODevice::WriteOnly));
-    sidecar.write("not a project");
-    sidecar.close();
-    QCOMPARE(runConverter({"pack", root, m_tempDir.filePath("x_packfail.mnx")}), 1);
-    QVERIFY(QFile::remove(root + "/project.mna"));
-    QCOMPARE(runConverter({"pack", root, m_tempDir.filePath("no/such/dir/x.mnx")}), 1);
+    MNE_VERIFY(write_bytes(root + "/project.mna", "not a project"));
+    MNE_COMPARE(runConverter({"pack", root, tmp("x_packfail.mnx")}), 1);
+    MNE_VERIFY(std::filesystem::remove(mne::path_from_utf8(root + "/project.mna")));
+    MNE_COMPARE(runConverter({"pack", root, tmp("no/such/dir/x.mnx")}), 1);
 
     // A sidecar naming a file that is gone keeps the reference without data
     Project proj = createTestProject(false);
     proj.subjects[0].sessions[0].recordings[0].files[0].path = "sub-sample/ses-01/anat/gone.pial";
-    QVERIFY(write(proj, root + "/project.mna"));
-    QCOMPARE(runConverter({"pack", root, m_tempDir.filePath("x_packgone.mnx")}), 0);
-    const Project packed = read(m_tempDir.filePath("x_packgone.mnx"));
-    QVERIFY(!packed.subjects[0].sessions[0].recordings[0].files[0].embedded);
-    QVERIFY(packed.subjects[0].sessions[0].recordings[0].files[1].embedded);
+    MNE_VERIFY(write(proj, root + "/project.mna"));
+    MNE_COMPARE(runConverter({"pack", root, tmp("x_packgone.mnx")}), 0);
+    const Project packed = read(tmp("x_packgone.mnx"));
+    MNE_VERIFY(!packed.subjects[0].sessions[0].recordings[0].files[0].embedded);
+    MNE_VERIFY(packed.subjects[0].sessions[0].recordings[0].files[1].embedded);
 
-#ifdef Q_OS_UNIX
+#ifndef _WIN32
     // A file that cannot be read while scanning is listed without data
-    QVERIFY(QFile::remove(root + "/project.mna"));
-    const QString locked = root + "/sub-sample/ses-01/meg/sample_raw.fif";
-    QVERIFY(QFile::setPermissions(locked, QFileDevice::WriteOwner));
-    QFile probe(locked);
-    if (!probe.open(QIODevice::ReadOnly)) {
-        QCOMPARE(runConverter({"pack", root, m_tempDir.filePath("x_packlocked.mnx")}), 0);
-        const Project scanned = read(m_tempDir.filePath("x_packlocked.mnx"));
+    MNE_VERIFY(std::filesystem::remove(mne::path_from_utf8(root + "/project.mna")));
+    const std::string locked = root + "/sub-sample/ses-01/meg/sample_raw.fif";
+    MNE_VERIFY(set_permissions(locked, std::filesystem::perms::owner_write));
+    if (!read_bytes(locked).has_value()) {
+        MNE_COMPARE(runConverter({"pack", root, tmp("x_packlocked.mnx")}), 0);
+        const Project scanned = read(tmp("x_packlocked.mnx"));
         bool found = false;
         for (const ProjectFileRef& ref : scanned.subjects[0].sessions[0].recordings[0].files) {
             if (ref.path == "sub-sample/ses-01/meg/sample_raw.fif") {
                 found = true;
-                QVERIFY(ref.data.empty());
+                MNE_VERIFY(ref.data.empty());
             }
         }
-        QVERIFY(found);
+        MNE_VERIFY(found);
     }
-    QVERIFY(QFile::setPermissions(locked, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+    MNE_VERIFY(set_permissions(locked, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write));
 #endif
 }
 
 void TestMnaBids::testConverterConvertMnxToMnaAndErrors()
 {
-    if (m_converterPath.isEmpty())
-        QSKIP("mne_mna_bids_converter not found");
+    if (m_converterPath.empty())
+        MNE_SKIP("mne_mna_bids_converter not found");
 
     // .mnx -> .mna drops the embedded data and keeps the references
     const Project proj = createTestProject(true);
-    QVERIFY(write(proj, m_tempDir.filePath("x_conv.mnx")));
-    QString log;
-    QCOMPARE(runConverter({"convert", m_tempDir.filePath("x_conv.mnx"), m_tempDir.filePath("x_conv.mna")}, {}, &log), 0);
-    QVERIFY2(log.contains("embedded data will be dropped"), qPrintable(log));
-    const Project converted = read(m_tempDir.filePath("x_conv.mna"));
+    MNE_VERIFY(write(proj, tmp("x_conv.mnx")));
+    std::string log;
+    MNE_COMPARE(runConverter({"convert", tmp("x_conv.mnx"), tmp("x_conv.mna")}, {}, &log), 0);
+    MNE_VERIFY2(log.contains("embedded data will be dropped"), log);
+    const Project converted = read(tmp("x_conv.mna"));
     const auto& files = converted.subjects[0].sessions[0].recordings[0].files;
-    QCOMPARE(files.size(), proj.subjects[0].sessions[0].recordings[0].files.size());
+    MNE_COMPARE(files.size(), proj.subjects[0].sessions[0].recordings[0].files.size());
     for (std::size_t k = 0; k < files.size(); ++k) {
-        QVERIFY(!files[k].embedded && files[k].data.empty());
-        QCOMPARE(files[k].path, proj.subjects[0].sessions[0].recordings[0].files[k].path);
+        MNE_VERIFY(!files[k].embedded && files[k].data.empty());
+        MNE_COMPARE(files[k].path, proj.subjects[0].sessions[0].recordings[0].files[k].path);
     }
 
     // .mna -> .mnx keeps a reference whose file is missing; an output that cannot be written fails
-    QCOMPARE(runConverter({"convert", m_tempDir.filePath("x_conv.mna"), m_tempDir.filePath("x_conv2.mnx")}, {}, &log), 0);
-    QVERIFY2(log.contains("keeping as reference"), qPrintable(log));
-    QCOMPARE(runConverter({"convert", m_tempDir.filePath("x_conv.mna"), m_tempDir.filePath("no/such/dir/x.mnx")}), 1);
+    MNE_COMPARE(runConverter({"convert", tmp("x_conv.mna"), tmp("x_conv2.mnx")}, {}, &log), 0);
+    MNE_VERIFY2(log.contains("keeping as reference"), log);
+    MNE_COMPARE(runConverter({"convert", tmp("x_conv.mna"), tmp("no/such/dir/x.mnx")}), 1);
 }
 
 //=============================================================================================================
@@ -1183,28 +1204,28 @@ void TestMnaBids::testExtractEmptyProject()
     Project empty;
     empty.name = "Empty";
 
-    const QString mnxPath = m_tempDir.filePath("empty_extract.mnx");
-    QVERIFY(write(empty, mnxPath));
+    const std::string mnxPath = tmp("empty_extract.mnx");
+    MNE_VERIFY(write(empty, mnxPath));
 
     Project loaded = read(mnxPath);
-    QCOMPARE(loaded.subjects.size(), std::size_t(0));
+    MNE_COMPARE(loaded.subjects.size(), std::size_t(0));
 }
 
 void TestMnaBids::testPackEmptyDirectory()
 {
     // Pack an empty directory — should produce a project with no files
-    const QString emptyDir = m_tempDir.filePath("empty_bids");
-    QDir().mkpath(emptyDir);
+    const std::string emptyDir = tmp("empty_bids");
+    make_path(emptyDir);
 
     Project proj;
     proj.name = "Empty Pack";
 
-    const QString mnxPath = m_tempDir.filePath("empty_packed.mnx");
-    QVERIFY(write(proj, mnxPath));
+    const std::string mnxPath = tmp("empty_packed.mnx");
+    MNE_VERIFY(write(proj, mnxPath));
 
     Project verify = read(mnxPath);
-    QCOMPARE(verify.name, std::string("Empty Pack"));
-    QCOMPARE(verify.subjects.size(), std::size_t(0));
+    MNE_COMPARE(verify.name, std::string("Empty Pack"));
+    MNE_COMPARE(verify.subjects.size(), std::size_t(0));
 }
 
 void TestMnaBids::testMultiSubjectMultiSession()
@@ -1244,11 +1265,11 @@ void TestMnaBids::testMultiSubjectMultiSession()
     }
 
     // MNX round-trip
-    const QString mnxPath = m_tempDir.filePath("multi_bids.mnx");
-    QVERIFY(write(proj, mnxPath));
+    const std::string mnxPath = tmp("multi_bids.mnx");
+    MNE_VERIFY(write(proj, mnxPath));
 
     Project verify = read(mnxPath);
-    QCOMPARE(verify.subjects.size(), std::size_t(3));
+    MNE_COMPARE(verify.subjects.size(), std::size_t(3));
 
     int totalFiles = 0;
     for (const auto& s : verify.subjects)
@@ -1256,21 +1277,20 @@ void TestMnaBids::testMultiSubjectMultiSession()
             for (const auto& r : se.recordings)
                 totalFiles += static_cast<int>(r.files.size());
 
-    QCOMPARE(totalFiles, 3 * 2 * 5); // 3 subjects × 2 sessions × 5 files
+    MNE_COMPARE(totalFiles, 3 * 2 * 5); // 3 subjects × 2 sessions × 5 files
 
     // Verify data integrity of first and last file
     const auto& firstFile = verify.subjects[0].sessions[0].recordings[0].files[0];
-    QCOMPARE(firstFile.data.size(), std::size_t(32));
-    QCOMPARE(firstFile.data[0], std::byte{0});
+    MNE_COMPARE(firstFile.data.size(), std::size_t(32));
+    MNE_COMPARE(firstFile.data[0], std::byte{0});
 
     const auto& lastFile = verify.subjects[2].sessions[1].recordings[0].files[4];
-    QCOMPARE(lastFile.data.size(), std::size_t(160));
-    QCOMPARE(lastFile.data[0], static_cast<std::byte>(2 * 20 + 1 * 10 + 4));
+    MNE_COMPARE(lastFile.data.size(), std::size_t(160));
+    MNE_COMPARE(lastFile.data[0], static_cast<std::byte>(2 * 20 + 1 * 10 + 4));
 }
 
 //=============================================================================================================
 // TEST MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMnaBids)
-#include "test_mna_bids.moc"
+MNE_TEST_MAIN(TestMnaBids, MNE_TEST(testCreateBidsStructuredMnx), MNE_TEST(testExtractMnxToBidsDir), MNE_TEST(testExtractPreservesDirStructure), MNE_TEST(testExtractedDataIntegrity), MNE_TEST(testPackBidsDirToMnx), MNE_TEST(testPackBidsDirToMna), MNE_TEST(testPackWithSidecar), MNE_TEST(testConvertMnaToMnx), MNE_TEST(testConvertMnxToMna), MNE_TEST(testConvertMnaToMnxEmbedsData), MNE_TEST(testShowMnaHelp), MNE_TEST(testShowMnaDisplaysProject), MNE_TEST(testShowMnaVerbose), MNE_TEST(testShowMnaJsonOutput), MNE_TEST(testShowMnaInvalidFile), MNE_TEST(testShowMnaPipelineAndSizes), MNE_TEST(testShowMnaJsonErrors), MNE_TEST(testConverterHelp), MNE_TEST(testConverterExtract), MNE_TEST(testConverterPack), MNE_TEST(testConverterPackScansBidsTree), MNE_TEST(testConverterConvert), MNE_TEST(testConverterInvalidCommand), MNE_TEST(testConverterVersionAndMissingArguments), MNE_TEST(testConverterExtractReferencesAndFallbacks), MNE_TEST(testConverterPackFlatDirectoryRoles), MNE_TEST(testConverterPackFailures), MNE_TEST(testConverterConvertMnxToMnaAndErrors), MNE_TEST(testExtractEmptyProject), MNE_TEST(testPackEmptyDirectory), MNE_TEST(testMultiSubjectMultiSession))
