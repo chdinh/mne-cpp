@@ -56,7 +56,7 @@ constexpr const char* kLayout = R"({"version": 1, "focus": "brain", "maximised":
  "root": {"split": "horizontal", "weights": [0.24, 0.43, 0.33], "children": [
    {"tabs": ["files"], "active": 0},
    {"tabs": ["brain", "inspect", "raw"], "active": 0},
-   {"split": "vertical", "weights": [0.52, 0.48], "children": [{"tabs": ["mri"], "active": 0}, {"tabs": ["evoked", "labels"], "active": 0}]}]}})";
+   {"split": "vertical", "weights": [0.52, 0.48], "children": [{"tabs": ["mri"], "active": 0}, {"tabs": ["evoked", "labels", "dipoles"], "active": 0}]}]}})";
 
 /** @return What each step shows: what it works on and what it produces (D57). */
 std::vector<StepLayout> step_layouts()
@@ -84,14 +84,16 @@ std::vector<StepLayout> step_layouts()
             // The estimate on the cortex with the parcellation, and the time courses of the labels
             step("labels", {"brain", "labels"}, "labels"),
             step("morph", {"brain", "evoked"}, "brain"),
-            step("movie", {"brain"}, "brain")};
+            step("movie", {"brain"}, "brain"),
+            // The dipoles in the brain and at the MRI crosshair, and their goodness of fit and amplitude over time
+            step("dipoles", {"brain", "mri", "dipoles"}, "brain")};
 }
 
 /** @return The steps a job of a command belongs to: its panel shows it. */
 std::vector<std::string> job_steps(std::string_view command)
 {
     static const std::vector<std::pair<std::string_view, std::vector<std::string>>> steps = {
-        {"analyze.anatomy.", {"anatomy"}}, {"analyze.coreg.", {"alignment"}}, {"analyze.forward.", {"forward"}}, {"analyze.covariance.", {"covariance"}}, {"analyze.inverse.", {"inverse"}}, {"analyze.results.", {"results", "inverse"}}, {"analyze.labels.", {"labels"}}, {"analyze.morph.", {"morph"}}, {"analyze.movie.", {"movie"}}};
+        {"analyze.anatomy.", {"anatomy"}}, {"analyze.coreg.", {"alignment"}}, {"analyze.forward.", {"forward"}}, {"analyze.covariance.", {"covariance"}}, {"analyze.inverse.", {"inverse"}}, {"analyze.results.", {"results", "inverse"}}, {"analyze.labels.", {"labels"}}, {"analyze.morph.", {"morph"}}, {"analyze.movie.", {"movie"}}, {"analyze.dipoles.", {"dipoles"}}};
     for (const auto& [prefix, of] : steps) {
         if (command.starts_with(prefix)) {
             return of;
@@ -189,11 +191,13 @@ AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, 
     m_evokedView = std::make_unique<FigureView>(*m_evokedFigure, m_theme);
     m_labelFigure = std::make_unique<AnalyzeLabelFigure>(session);
     m_labelView = std::make_unique<FigureView>(*m_labelFigure, m_theme);
+    m_dipoleFigure = std::make_unique<AnalyzeDipoleFigure>(session);
+    m_dipoleView = std::make_unique<FigureView>(*m_dipoleFigure, m_theme);
     m_cookbook = std::make_unique<AnalyzeCookbookFigure>(session);
     m_cookbookView = std::make_unique<FigureView>(*m_cookbook, m_theme);
     m_structure = std::make_shared<AnalyzeStructurePanel>();
     m_structureView = std::make_unique<PanelView>(m_structure, inspector_theme(m_theme));
-    for (RenderSurfaceClient* client : std::initializer_list<RenderSurfaceClient*>{m_mriView.get(), m_evokedView.get(), m_labelView.get(), m_structureView.get(), m_cookbookView.get()}) {
+    for (RenderSurfaceClient* client : std::initializer_list<RenderSurfaceClient*>{m_mriView.get(), m_evokedView.get(), m_labelView.get(), m_dipoleView.get(), m_structureView.get(), m_cookbookView.get()}) {
         client->set_text_metrics(&frame.text_metrics());
     }
 
@@ -212,6 +216,7 @@ AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, 
     m_brain->view().callbacks().picked = picked;
     m_multimodal->view().callbacks().picked = picked;
     m_cookbook->set_click_handler([this](const std::string& step) { run("analyze.step", JSONObject{{"step", step}}); });
+    m_dipoleFigure->set_click_handler([this](int index) { run("analyze.dipoles.select", JSONObject{{"index", index}}); });
     m_mriFigure->set_click_handler([this](const Eigen::Vector3d& point) {
         if (pick_fiducial(point)) {
             return;
@@ -339,6 +344,7 @@ void AnalyzeWindow::on_change(AnalyzeSession::Change change)
             show_tiles(!m_session.files().empty() || !m_session.subject().empty());
             m_mriFigure->refresh();
             m_evokedFigure->refresh();
+            m_dipoleFigure->refresh();
             open_raw();
             m_structure->set_file(m_session.file(m_session.selected_file()) ? m_session.file(m_session.selected_file())->content.get() : nullptr);
             build_view_form();
@@ -351,12 +357,20 @@ void AnalyzeWindow::on_change(AnalyzeSession::Change change)
             m_mriFigure->refresh();
             m_evokedFigure->refresh();
             m_labelFigure->refresh();
+            m_dipoleFigure->refresh();
             read_view_form();
             break;
         case AnalyzeSession::Change::Labels:
             m_labelFigure->refresh();
             if (m_session.label_courses() != nullptr && m_tilesShown) {
                 m_frame.workspace().focus_tile("labels");
+            }
+            break;
+        case AnalyzeSession::Change::Dipoles:
+            m_dipoleFigure->refresh();
+            m_mriFigure->refresh();
+            if (m_sidePanel == "cookbook.dipoles") {
+                build_cookbook_form("dipoles");
             }
             break;
         case AnalyzeSession::Change::Selection:
@@ -399,13 +413,15 @@ void AnalyzeWindow::apply_theme(const Theme& theme)
     m_evokedFigure->set_theme(theme);
     m_labelView->set_theme(theme);
     m_labelFigure->set_theme(theme);
+    m_dipoleView->set_theme(theme);
+    m_dipoleFigure->set_theme(theme);
     m_structureView->set_theme(inspector_theme(theme));
     if (m_viewFormView) {
         m_viewFormView->set_theme(inspector_theme(theme));
     }
     m_cookbookView->set_theme(theme);
     m_cookbook->set_theme(theme);
-    for (FigureView* view : {m_mriView.get(), m_evokedView.get(), m_labelView.get(), m_cookbookView.get()}) {
+    for (FigureView* view : {m_mriView.get(), m_evokedView.get(), m_labelView.get(), m_dipoleView.get(), m_cookbookView.get()}) {
         view->set_background(theme.surface);
     }
     if (m_filesFormView) {
@@ -436,7 +452,7 @@ void AnalyzeWindow::show_tiles(bool shown)
     m_tilesShown = shown;
     TileWorkspace& workspace = m_frame.workspace();
     if (!shown) {
-        for (const char* id : {"files", "brain", "inspect", "raw", "mri", "evoked", "labels"}) {
+        for (const char* id : {"files", "brain", "inspect", "raw", "mri", "evoked", "labels", "dipoles"}) {
             workspace.remove_tile(id);
         }
         return;
@@ -450,6 +466,7 @@ void AnalyzeWindow::show_tiles(bool shown)
     evoked.view_kinds = {"Gradiometers", "Magnetometers", "EEG"};
     m_frame.add_view(evoked, "mri", DockSide::Bottom);
     m_frame.add_view(tile_of("labels", "Label time courses", Icon::Topomap, m_labelView.get()), "evoked", DockSide::Center);
+    m_frame.add_view(tile_of("dipoles", "Dipoles", Icon::Target, m_dipoleView.get()), "labels", DockSide::Center);
     m_frame.window_layout().enter(m_session.step());
 }
 
@@ -597,7 +614,8 @@ void AnalyzeWindow::update_steps()
         } else if ((it->id == "results" && m_session.estimate() != nullptr) || (it->id == "forward" && m_session.latest(AnalyzeFileKind::Forward) != nullptr) ||
                    (it->id == "covariance" && m_session.latest(AnalyzeFileKind::Covariance) != nullptr) ||
                    (it->id == "inverse" && m_session.latest(AnalyzeFileKind::Inverse) != nullptr) || (it->id == "labels" && m_session.label_courses() != nullptr) ||
-                   (it->id == "morph" && !m_session.morph_other_subject().empty()) || (it->id == "movie" && m_lastMovie)) {
+                   (it->id == "morph" && !m_session.morph_other_subject().empty()) || (it->id == "movie" && m_lastMovie) ||
+                   (it->id == "dipoles" && m_session.dipoles() != nullptr)) {
             step.state = WorkflowStep::State::Done;
         } else {
             step.state = WorkflowStep::State::Upcoming;
@@ -819,7 +837,8 @@ void AnalyzeWindow::build_step_form()
         build_alignment_form();
         return;
     }
-    if (found != analyze_steps().end() && (found->id == "forward" || found->id == "covariance" || found->id == "inverse" || found->id == "labels" || found->id == "morph" || found->id == "movie")) {
+    if (found != analyze_steps().end() &&
+        (found->id == "forward" || found->id == "covariance" || found->id == "inverse" || found->id == "labels" || found->id == "morph" || found->id == "movie" || found->id == "dipoles")) {
         build_cookbook_form(found->id);
         return;
     }
@@ -1169,6 +1188,24 @@ void AnalyzeWindow::build_cookbook_form(const std::string& step)
         add_command_controls(form, "analyze.morph.compute", "Morph", m_session.morph_other_subject().empty() ? std::string() : std::format("shown on {}", m_session.subject().name),
                              estimate != nullptr && estimate->src != nullptr && !m_session.morph_shown());
         add_command_controls(form, "analyze.morph.show", "Show", {}, !m_session.morph_other_subject().empty());
+    } else if (step == "dipoles") {
+        title = "Dipoles";
+        const AnalyzeSession::File* evoked = m_session.latest(AnalyzeFileKind::Evoked);
+        const AnalyzeSession::File* cov = m_session.latest(AnalyzeFileKind::Covariance);
+        const std::string inputs = "Inputs";
+        info("dipoles.evoked", "Evoked responses", evoked ? utf8_from_path(evoked->content->path.filename()) : std::string(), "None: open an -ave.fif or the sample data", inputs);
+        if (cov != nullptr) {
+            info("dipoles.cov", "Noise covariance", utf8_from_path(cov->content->path.filename()), {}, inputs);
+        } else {
+            form.add_info("dipoles.cov", "Noise covariance", "The one opened last, else <stem>-cov.fif next to the responses", inputs);
+        }
+        info("dipoles.trans", "Head \xE2\x86\x92 MRI", m_session.head_to_mri_source(), "None: align in the Alignment step or open a -trans.fif (needed for the BEM)", inputs);
+        const AnalyzeDipoles* dipoles = m_session.dipoles();
+        const std::string fitted = dipoles ? std::format("{} dipole{} \xC2\xB7 {}", dipoles->set.size(), dipoles->set.size() == 1 ? "" : "s", m_dipoleFigure->title()) : std::string();
+        add_command_controls(form, "analyze.dipoles.fit", "Fit", fitted, evoked != nullptr);
+        add_command_controls(form, "analyze.dipoles.select", "Select", {}, dipoles != nullptr);
+        add_command_controls(form, "analyze.dipoles.save", "Save", dipoles && !dipoles->file.empty() ? utf8_from_path(dipoles->file.filename()) : std::string(), dipoles != nullptr);
+        add_command_controls(form, "analyze.dipoles.load", "Load", {}, true);
     } else if (step == "movie") {
         title = "Movie";
         info("movie.estimate", "Estimate", estimateText, "None: compute one in the Inverse or Results step", "Inputs");
@@ -1678,6 +1715,41 @@ void AnalyzeWindow::update_inspector()
         }
         sections.push_back(std::move(section));
     }
+    // The selected dipole: its fit, where it lies in the head and the MRI, each frame named
+    const AnalyzeDipoles* dipoles = m_session.dipoles();
+    if (dipoles != nullptr && dipoles->selected >= 0 && dipoles->selected < dipoles->set.size()) {
+        const ECD& ecd = dipoles->set[dipoles->selected];
+        const std::optional<AnalyzeDipolePlace> place = m_session.dipole_place(dipoles->selected);
+        const Eigen::Vector3d moment = ecd.Q.cast<double>();
+        const Eigen::Vector3d orientation = moment.norm() > 0.0 ? Eigen::Vector3d(moment.normalized()) : Eigen::Vector3d::Zero();
+        InspectorSection section;
+        section.id = "dipole";
+        section.title = std::format("Dipole at {:.1f} ms", ecd.time * 1000.0f);
+        section.chip = place && place->vertex >= 0 ? place->label : std::format("{:.1f} %", ecd.good * 100.0f);
+        section.chip_severity = StatusSeverity::Info;
+        section.rows = {InspectorRow{"Goodness of fit", std::format("{:.1f} %", ecd.good * 100.0f), ecd.good >= 0.5f ? StatusSeverity::Positive : StatusSeverity::Neutral, true, -1.0},
+                        InspectorRow{"Amplitude", std::format("{:.1f} nAm", moment.norm() * 1e9), StatusSeverity::Neutral, true, -1.0},
+                        InspectorRow{"Orientation (head)", std::format("{:.2f}, {:.2f}, {:.2f}", orientation.x(), orientation.y(), orientation.z()), StatusSeverity::Neutral, true, -1.0},
+                        InspectorRow{"Head", std::format("{:.1f}, {:.1f}, {:.1f} mm", ecd.rd.x() * 1000.0f, ecd.rd.y() * 1000.0f, ecd.rd.z() * 1000.0f), StatusSeverity::Neutral, true, -1.0}};
+        if (place && place->mri) {
+            section.rows.push_back(InspectorRow{"MRI surface RAS", std::format("{:.1f}, {:.1f}, {:.1f} mm", place->mri->x() * 1000.0, place->mri->y() * 1000.0, place->mri->z() * 1000.0),
+                                                StatusSeverity::Neutral, true, -1.0});
+        } else {
+            section.rows.push_back(InspectorRow{"MRI surface RAS", "no head \xE2\x86\x92 MRI transform", StatusSeverity::Warning, false, -1.0});
+        }
+        if (place && place->vertex >= 0) {
+            section.rows.push_back(InspectorRow{"Nearest white matter", std::format("{} vertex {}, {:.1f} mm", place->hemisphere == 0 ? "lh" : "rh", place->vertex, place->distance * 1000.0),
+                                                StatusSeverity::Neutral, true, -1.0});
+            section.rows.push_back(InspectorRow{"Label (aparc)", place->label, StatusSeverity::Neutral, false, -1.0});
+        }
+        section.rows.push_back(InspectorRow{"khi\xC2\xB2 / dof", std::format("{:.1f} / {}", ecd.khi2, ecd.nfree), StatusSeverity::Neutral, true, -1.0});
+        section.rows.push_back(InspectorRow{"Confidence volume", ecd.conf_vol > 0.0f ? std::format("{:.1f} mm\xC2\xB3 (95 %)", ecd.conf_vol * 1e9f) : std::string("not computed"), StatusSeverity::Neutral,
+                                            ecd.conf_vol > 0.0f, -1.0});
+        section.rows.push_back(InspectorRow{"Fit", dipoles->method == "file" ? utf8_from_path(dipoles->file.filename()) : std::format("{} of {} (nave {})", dipoles->method, dipoles->condition, dipoles->nave),
+                                            StatusSeverity::Neutral, false, -1.0});
+        // First in the Dipoles step, after the file, the estimate and the pick elsewhere
+        sections.insert(m_session.step() == "dipoles" ? sections.begin() : sections.end(), std::move(section));
+    }
     // The view, generated from the commands
     if (m_viewFormView) {
         InspectorSection section;
@@ -1714,7 +1786,9 @@ void AnalyzeWindow::update_inspector()
     const std::optional<AnalyzePick>& pick = m_session.last_pick();
     const AnalyzeSession::File* selected = m_session.file(m_session.selected_file());
     std::string title = "Inspector";
-    if (pick) {
+    if (step == "dipoles" && dipoles != nullptr && dipoles->selected >= 0) {
+        title = "Dipole";
+    } else if (pick) {
         title = pick->label.empty() ? std::format("{} vertex {}", pick->hemisphere == 0 ? "lh" : "rh", pick->vertex) : pick->label;
     } else if (step == "alignment" && m_session.coregistration().active()) {
         title = "Coregistration";
@@ -1723,7 +1797,7 @@ void AnalyzeWindow::update_inspector()
     } else if (step == "data" && selected != nullptr) {
         title = utf8_from_path(selected->content->path.filename());
     }
-    const bool details = step == "data" || step == "alignment" || step == "results";
+    const bool details = step == "data" || step == "alignment" || step == "results" || (step == "dipoles" && dipoles != nullptr);
     m_frame.shell().set_inspector(title, std::move(sections), details || pick.has_value());
 }
 
@@ -1739,7 +1813,12 @@ JSONObject AnalyzeWindow::inspect() const
     for (const AnalyzeMriFigure::Contour& contour : m_mriFigure->contours()) {
         contours.append(contour.name);
     }
+    std::int64_t dipoleMarks = 0;
+    for (const auto& plane : m_mriFigure->dipoles()) {
+        dipoleMarks += static_cast<std::int64_t>(plane.size());
+    }
     JSONObject mri{{"loaded", m_mriFigure->planes() != nullptr && m_mriFigure->planes()->valid()},
+                   {"dipoles", dipoleMarks},
                    {"contours", contours},
                    {"sources", static_cast<std::int64_t>(m_mriFigure->sources()[0].size() + m_mriFigure->sources()[1].size() + m_mriFigure->sources()[2].size())},
                    {"points", static_cast<std::int64_t>(m_mriFigure->points()[0].size() + m_mriFigure->points()[1].size() + m_mriFigure->points()[2].size())}};
@@ -1750,6 +1829,7 @@ JSONObject AnalyzeWindow::inspect() const
                       {"mri", mri},
                       {"evoked", JSONObject{{"title", m_evokedFigure->title()}, {"channels", static_cast<std::int64_t>(m_evokedFigure->channels().size())}}},
                       {"labels", JSONObject{{"lines", JSONArray::from_string_list(m_labelFigure->lines())}}},
+                      {"dipoles", JSONObject{{"count", m_dipoleFigure->count()}, {"title", m_dipoleFigure->title()}}},
                       {"movie", m_lastMovie ? JSONValue(*m_lastMovie) : JSONValue(nullptr)},
                       {"raw", !m_rawFile.empty()},
                       {"structure_nodes", m_structure->items().count()},

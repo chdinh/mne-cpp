@@ -19,6 +19,7 @@
 //=============================================================================================================
 
 #include "analyze_coreg.h"
+#include "analyze_dipoles.h"
 #include "analyze_file_content.h"
 #include "analyze_project.h"
 
@@ -59,7 +60,7 @@ namespace mne
  */
 struct AnalyzeStep
 {
-    std::string id;         /**< "data", "anatomy", "alignment", "forward", "covariance", "inverse", "results". */
+    std::string id;         /**< "data", "anatomy", "alignment", "forward", "covariance", "inverse", "results", "labels", "morph", "movie", "dipoles". */
     std::string label;      /**< Shown name. */
     std::string summary;    /**< What the step does. */
     std::string package;    /**< "A1" while it works, else the package that brings it ("A2" to "A5"). */
@@ -69,7 +70,7 @@ struct AnalyzeStep
 
 //=============================================================================================================
 /**
- * @return The seven steps, Data to Results.
+ * @return The steps, Data to Dipoles.
  *
  * @since 3.0.0
  */
@@ -265,7 +266,8 @@ public:
         Pick,           /**< The pick. */
         Selection,      /**< The file shown in the file inspector. */
         Coregistration, /**< The coregistration of the Alignment step. */
-        Labels          /**< The label time courses of the Labels step. @since 3.0.0 */
+        Labels,         /**< The label time courses of the Labels step. @since 3.0.0 */
+        Dipoles         /**< The dipoles of the Dipoles step or the one selected. @since 3.0.0 */
     };
 
     /** @brief A file of the session. */
@@ -530,6 +532,36 @@ public:
     [[nodiscard]] std::optional<AnalyzePeak> peak() const;
 
     //=========================================================================================================
+    /** @return The dipoles of the Dipoles step; nullptr for none. @since 3.0.0 */
+    [[nodiscard]] const AnalyzeDipoles* dipoles() const
+    {
+        return m_dipoles ? &*m_dipoles : nullptr;
+    }
+
+    /** @param[in] dipoles  The dipoles to show, or none; listeners hear Dipoles. @since 3.0.0 */
+    void set_dipoles(std::optional<AnalyzeDipoles> dipoles);
+
+    /**
+     * @param[in] index     A dipole, or -1 for none.
+     *
+     * @return Whether it is one of the dipoles (or -1); listeners hear Dipoles.
+     *
+     * @since 3.0.0
+     */
+    bool select_dipole(int index);
+
+    /**
+     * @param[in] index     A dipole.
+     *
+     * @return Where it lies: in the head, in the MRI with the session's head to MRI transform and next to which vertex
+     *         of the subject's white matter surfaces (both hemispheres searched), with its aparc label; nothing for
+     *         no dipole.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] std::optional<AnalyzeDipolePlace> dipole_place(int index) const;
+
+    //=========================================================================================================
     /**
      * Picks a vertex of the subject's cortex: its label, position and MRI voxel; the crosshair moves there.
      *
@@ -637,6 +669,7 @@ private:
     std::vector<File> m_files;
     std::optional<AnalyzeEstimate> m_estimate;
     std::optional<AnalyzeLabelCourses> m_labels;
+    std::optional<AnalyzeDipoles> m_dipoles;
     std::optional<std::pair<AnalyzeSubject, std::optional<AnalyzeEstimate>>> m_morphOther;
     bool m_morphShown = false;
     std::optional<AnalyzePick> m_pick;

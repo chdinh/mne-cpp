@@ -11,6 +11,7 @@ set(SOURCES
     analyze_anatomy.cpp
     analyze_commands.cpp
     analyze_coreg.cpp
+    analyze_dipoles.cpp
     analyze_file_content.cpp
     analyze_file_kind.cpp
     analyze_inverse.cpp
@@ -25,6 +26,7 @@ set(HEADERS
     analyze_anatomy.h
     analyze_commands.h
     analyze_coreg.h
+    analyze_dipoles.h
     analyze_file_content.h
     analyze_file_kind.h
     analyze_inverse.h

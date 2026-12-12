@@ -33,6 +33,8 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 //=============================================================================================================
 // DEFINE NAMESPACE mne
@@ -107,6 +109,21 @@ public:
         return m_points;
     }
 
+    /** @brief A dipole near a plane: where it lies in the image and where its moment points. @since 3.0.0 */
+    struct DipoleMark
+    {
+        Eigen::Vector2d at;                                  /**< Where it lies in the image of the plane: u across, v down, 0 to 1. */
+        Eigen::Vector2d direction = Eigen::Vector2d::Zero(); /**< Its moment projected into the plane, in image units of u and v; zero across it. */
+        viz::Color color;                                    /**< The colour of its arrow in the brain. */
+        bool selected = false;                               /**< Whether it is the selected dipole. */
+    };
+
+    /** @return The dipoles within 3 mm of each plane, the selected one at the crosshair, when "dipoles" is shown. @since 3.0.0 */
+    [[nodiscard]] const std::array<std::vector<DipoleMark>, 3>& dipoles() const
+    {
+        return m_dipoles;
+    }
+
     /** @return The sources of the source space within 1.5 mm of each plane, in its image, when "source_space" is shown. */
     [[nodiscard]] const std::array<std::vector<Eigen::Vector2d>, 3>& sources() const
     {
@@ -129,6 +146,7 @@ private:
     std::vector<Contour> m_contours;
     std::array<std::vector<Eigen::Vector2d>, 3> m_sources;
     std::array<std::vector<PointMark>, 3> m_points;
+    std::array<std::vector<DipoleMark>, 3> m_dipoles;
     std::array<std::shared_ptr<const viz::Image>, 3> m_images;
     std::array<double, 3> m_imagedAt{1e9, 1e9, 1e9};
     mutable std::array<viz::Rect, 3> m_rects;
@@ -187,6 +205,48 @@ private:
     double m_time = 0.0;
     std::optional<double> m_peak;
     std::string m_comment;
+};
+
+//=============================================================================================================
+/**
+ * @brief The dipoles of the Dipoles step over time: the goodness of fit and the amplitude of each, in the colour of its
+ * arrow in the brain, the selected one ringed, the time shown marked; a click selects the dipole nearest in time.
+ *
+ * @since 3.0.0
+ */
+class AnalyzeDipoleFigure : public viz::SceneFigure
+{
+public:
+    /** @param[in] session  The session; it outlives the figure. */
+    explicit AnalyzeDipoleFigure(AnalyzeSession& session);
+
+    /** @param[in] theme    The window's theme. */
+    void set_theme(const viz::Theme& theme);
+
+    /** @param[in] clicked  Called with the index of the dipole a click selects. */
+    void set_click_handler(std::function<void(int index)> clicked);
+
+    /** Reads the session's dipoles and time again. */
+    void refresh();
+
+    /** @return The dipoles drawn; 0 without dipoles. */
+    [[nodiscard]] int count() const;
+
+    /** @return The title drawn: method, condition and the best fit; empty without dipoles. */
+    [[nodiscard]] std::string title() const;
+
+    viz::Rect bounds() const override;
+    void draw(viz::Canvas& canvas, const viz::TextMetrics& metrics, const viz::Font& font) const override;
+    void resize(double width, double height) override;
+    bool press(viz::Point point, viz::Modifier modifiers) override;
+
+private:
+    AnalyzeSession& m_session;
+    viz::Theme m_theme;
+    std::function<void(int)> m_clicked;
+    mutable std::vector<std::pair<double, int>> m_columns; /**< The x of each dipole where it was drawn last. */
+    double m_width = 600.0;
+    double m_height = 400.0;
 };
 
 //=============================================================================================================

@@ -308,7 +308,7 @@ int main()
     inspected = frame.inspect();
     // The Results step shows the brain, the MRI, the responses and the multimodal scene; the others are hidden
     CHECK(inspected["state"]["tiles_shown"].to_bool() && inspected["tiles"].to_array().size() == 4);
-    CHECK(frame.workspace().tile_ids().size() == 7 && frame.workspace().is_hidden("files") && frame.workspace().is_hidden("labels"));
+    CHECK(frame.workspace().tile_ids().size() == 8 && frame.workspace().is_hidden("files") && frame.workspace().is_hidden("labels") && frame.workspace().is_hidden("dipoles"));
     CHECK(inspected["state"]["brain"]["estimate_shown"].to_bool());
     const JSONArray placed = inspected["state"]["brain"]["placed"].to_array();
     CHECK(std::ranges::any_of(placed, [](const JSONValue& v) { return v.to_string() == "sensors"; }));
@@ -555,8 +555,8 @@ int main()
         }
     }
 
-    // The steps of A4 have their panels, generated from their commands; the step of a later package says what it will do
-    for (const char* step : {"forward", "covariance", "inverse", "labels", "morph", "movie"}) {
+    // The steps of A4 and A5 have their panels, generated from their commands
+    for (const char* step : {"forward", "covariance", "inverse", "labels", "morph", "dipoles", "movie"}) {
         CHECK(window.chrome_command(std::format("step.{}", step)) && frame.inspect()["state"]["side_panel"].to_string() == std::format("cookbook.{}", step));
         CHECK(window.cookbook_form() != nullptr && window.cookbook_form()->field("cookbook.job") != nullptr);
     }
@@ -596,6 +596,20 @@ int main()
     shoot(application, frame, "mne_analyze_step_labels");
     shoot(application, frame, "mne_analyze_labels", "labels", 900, 520);
     CHECK(application.run("edit.undo").has_value() && session.label_courses() == nullptr);
+    // The Dipoles step (A5): its panel fits the dipoles of the left auditory N100 as a job, placed in the MRI by the
+    // coregistration of the Alignment step; the step shows the brain, the MRI and the dipoles over time (D57)
+    CHECK(window.chrome_command("step.dipoles") && window.cookbook_form() != nullptr && window.cookbook_form()->field("analyze.dipoles.fit|run") != nullptr);
+    if (window.cookbook_form() != nullptr) {
+        window.cookbook_form()->trigger("analyze.dipoles.fit|run");
+        CHECK(pump(frame, [&]() { return session.dipoles() != nullptr; }));
+    }
+    frame.update(now_ms());
+    CHECK(frame.workspace().layout().tiles() == (std::vector<std::string>{"brain", "mri", "dipoles"}));
+    CHECK(window.dipole_courses().count() == 7 && session.dipoles() != nullptr && session.dipoles()->selected == session.dipoles()->best());
+    CHECK(frame.inspect()["state"]["mri"]["dipoles"].to_integer() > 0 && frame.shell().side_panel_title() == "Dipoles");
+    CHECK(std::ranges::any_of(frame.inspect()["state"]["brain"]["placed"].to_array(), [](const JSONValue& v) { return v.to_string() == "dipoles"; }));
+    shoot(application, frame, "mne_analyze_step_dipoles");
+    CHECK(application.run("edit.undo").has_value() && session.dipoles() == nullptr);
     CHECK(window.chrome_command("step.data") && session.step() == "data");
     // The files side panel lists the files; a click shows one in the file inspector
     CHECK(window.chrome_command("rail.files") && frame.inspect()["state"]["side_panel"].to_string() == "files");

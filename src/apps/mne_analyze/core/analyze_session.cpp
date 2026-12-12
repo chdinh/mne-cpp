@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <utility>
 
 //=============================================================================================================
@@ -108,8 +109,8 @@ const std::vector<AnalyzeStep>& mne::analyze_steps()
          "A4", true, "mne.compute_covariance, mne.compute_raw_covariance, mne.cov.regularize"},
         {"inverse", "Inverse", "The inverse operator from the forward solution and the noise covariance: loose orientations, depth weighting (mne_inverse_operator).",
          "A4", true, "mne.minimum_norm.make_inverse_operator"},
-        {"results", "Results", "Source estimates (MNE, dSPM, sLORETA, eLORETA) on the cortex, evoked responses, dipoles and the MRI, picked and compared.", "A1",
-         true, "mne.minimum_norm.apply_inverse, mne.fit_dipole"},
+        {"results", "Results", "Source estimates (MNE, dSPM, sLORETA, eLORETA) on the cortex, evoked responses and the MRI, picked and compared.", "A1", true,
+         "mne.minimum_norm.apply_inverse"},
         {"labels", "Labels",
          "The estimate in labels of a parcellation (aparc): the time course of each label as the mean, the mean with the signs of the sources flipped "
          "by their normals, the first principal component or the largest value (mne_label_tc).",
@@ -120,6 +121,11 @@ const std::vector<AnalyzeStep>& mne::analyze_steps()
          "A4", true, "mne.compute_source_morph, mne.SourceMorph.apply"},
         {"movie", "Movie", "The estimate over time on the cortex, frame by frame from a start to an end time, written as PNG frames and an animated PNG (mne_make_movie).",
          "A4", true, "mne.viz.Brain.save_movie"},
+        {"dipoles", "Dipoles",
+         "Equivalent current dipoles fitted to the evoked responses, one at each time of a window, through the BEM or a sphere with the noise covariance "
+         "(mne_dipole_fit); their place in the MRI, orientation, amplitude, goodness of fit and confidence volume; .dip and .bdip files; several dipoles "
+         "at once with RAP-MUSIC or TRAP-MUSIC.",
+         "A5", true, "mne.fit_dipole, mne.read_dipole, mne.Dipole.save, mne.beamformer.rap_music, mne.beamformer.trap_music"},
     };
     return steps;
 }
@@ -543,7 +549,8 @@ void AnalyzeSession::clear()
     m_t1.reset();
     m_t1Path.clear();
     m_coreg = AnalyzeCoregistration();
-    for (const Change change : {Change::Subject, Change::Files, Change::Estimate, Change::View, Change::Step, Change::Pick, Change::Coregistration, Change::Labels}) {
+    m_dipoles.reset();
+    for (const Change change : {Change::Subject, Change::Files, Change::Estimate, Change::View, Change::Step, Change::Pick, Change::Coregistration, Change::Labels, Change::Dipoles}) {
         notify(change);
     }
 }
@@ -1066,6 +1073,70 @@ std::optional<Eigen::Vector3d> AnalyzeSession::vertex_position(int hemisphere, i
 
 //=============================================================================================================
 
+void AnalyzeSession::set_dipoles(std::optional<AnalyzeDipoles> dipoles)
+{
+    m_dipoles = std::move(dipoles);
+    notify(Change::Dipoles);
+}
+
+//=============================================================================================================
+
+bool AnalyzeSession::select_dipole(int index)
+{
+    if (!m_dipoles || index < -1 || index >= m_dipoles->set.size()) {
+        return false;
+    }
+    m_dipoles->selected = index;
+    notify(Change::Dipoles);
+    return true;
+}
+
+//=============================================================================================================
+
+std::optional<AnalyzeDipolePlace> AnalyzeSession::dipole_place(int index) const
+{
+    if (!m_dipoles || index < 0 || index >= m_dipoles->set.size()) {
+        return std::nullopt;
+    }
+    const ECD& ecd = m_dipoles->set[index];
+    AnalyzeDipolePlace place;
+    place.head = ecd.rd.cast<double>();
+    const std::optional<Transform> headToMri = head_to_mri();
+    if (!headToMri || headToMri->from != FIFFV_COORD_HEAD || headToMri->to != FIFFV_COORD_MRI) {
+        return place;
+    }
+    const Eigen::Matrix4d trans = headToMri->trans.cast<double>();
+    place.mri = (trans * place.head.homogeneous()).head<3>();
+    const Eigen::Vector3d moment = trans.topLeftCorner<3, 3>() * ecd.Q.cast<double>();
+    if (moment.norm() > 0.0) {
+        place.mri_moment.emplace(moment.normalized());
+    }
+    // The nearest vertex of the white matter surfaces of both hemispheres, as MNE-Python's tutorial names the place
+    double best = std::numeric_limits<double>::max();
+    for (int hemi = 0; hemi < 2; ++hemi) {
+        const auto white = m_subject.surfaces.find(hemi == 0 ? "lh_white" : "rh_white");
+        if (white == m_subject.surfaces.end()) {
+            continue;
+        }
+        const Eigen::MatrixX3f& rr = white->second->rr();
+        const Eigen::Vector3f at = place.mri->cast<float>();
+        Eigen::Index nearest = 0;
+        const double squared = static_cast<double>((rr.rowwise() - at.transpose()).rowwise().squaredNorm().minCoeff(&nearest));
+        if (squared < best) {
+            best = squared;
+            place.hemisphere = hemi;
+            place.vertex = static_cast<int>(nearest);
+            place.distance = std::sqrt(squared);
+        }
+    }
+    if (place.vertex >= 0) {
+        place.label = label_of(place.hemisphere, place.vertex);
+    }
+    return place;
+}
+
+//=============================================================================================================
+
 Expected<AnalyzePick> AnalyzeSession::pick(int hemisphere, int vertex)
 {
     if (m_subject.empty()) {
@@ -1285,6 +1356,25 @@ JSONObject AnalyzeSession::to_json() const
     if (m_coreg.active() || m_coreg.transform || m_coreg.mri_fiducials) {
         json.insert("coregistration", m_coreg.to_json());
     }
+    if (m_dipoles) {
+        // Each dipole as a row: time, position, moment, goodness of fit, khi^2, degrees of freedom, confidence volume
+        JSONArray rows;
+        for (const ECD& ecd : m_dipoles->set) {
+            rows.append(JSONArray{static_cast<double>(ecd.time), static_cast<double>(ecd.rd.x()), static_cast<double>(ecd.rd.y()), static_cast<double>(ecd.rd.z()),
+                                  static_cast<double>(ecd.Q.x()), static_cast<double>(ecd.Q.y()), static_cast<double>(ecd.Q.z()), static_cast<double>(ecd.good),
+                                  static_cast<double>(ecd.khi2), static_cast<double>(ecd.nfree), static_cast<double>(ecd.conf_vol)});
+        }
+        // Member by member: GCC 14 at -O1 takes a temporary of an initializer list for uninitialized
+        JSONObject saved;
+        saved.insert("method", m_dipoles->method);
+        saved.insert("condition", m_dipoles->condition);
+        saved.insert("file", utf8_from_path(m_dipoles->file));
+        saved.insert("nave", m_dipoles->nave);
+        saved.insert("parameters", m_dipoles->parameters);
+        saved.insert("selected", m_dipoles->selected);
+        saved.insert("rows", rows);
+        json.insert("dipoles", saved);
+    }
     return json;
 }
 
@@ -1328,6 +1418,37 @@ std::vector<std::string> AnalyzeSession::from_json(const JSONObject& json)
             problems.push_back(std::format("coregistration: {}", restored.error().what()));
         }
     }
+    if (const JSONObject saved = json["dipoles"].to_object(JSONObject()); !saved.empty()) {
+        AnalyzeDipoles restored;
+        restored.method = saved["method"].to_std_string();
+        restored.condition = saved["condition"].to_std_string();
+        restored.file = path_from_utf8(saved["file"].to_std_string());
+        restored.nave = static_cast<int>(saved["nave"].to_integer(0));
+        restored.parameters = saved["parameters"].to_object(JSONObject());
+        for (const JSONValue& row : saved["rows"].to_array(JSONArray())) {
+            const JSONArray values = row.to_array(JSONArray());
+            if (values.size() != 11) {
+                problems.emplace_back("dipoles: a row has not 11 values");
+                continue;
+            }
+            const auto value = [&values](std::size_t i) {
+                return static_cast<float>(values.at(i).to_double());
+            };
+            ECD ecd;
+            ecd.valid = true;
+            ecd.time = value(0);
+            ecd.rd = Eigen::Vector3f(value(1), value(2), value(3));
+            ecd.Q = Eigen::Vector3f(value(4), value(5), value(6));
+            ecd.good = value(7);
+            ecd.khi2 = value(8);
+            ecd.nfree = static_cast<int>(std::lround(values.at(9).to_double()));
+            ecd.conf_vol = value(10);
+            restored.set.push_back(ecd);
+        }
+        const int selected = static_cast<int>(saved["selected"].to_integer(-1));
+        restored.selected = selected >= -1 && selected < restored.set.size() ? selected : -1;
+        set_dipoles(std::move(restored));
+    }
     set_step(std::string(json["step"].to_string("data")));
     return problems;
 }
@@ -1368,6 +1489,10 @@ JSONObject AnalyzeSession::status() const
     }
     if (m_coreg.active() || m_coreg.transform || m_coreg.mri_fiducials) {
         json.insert("coregistration", m_coreg.status());
+    }
+    if (m_dipoles) {
+        const int best = m_dipoles->best();
+        json.insert("dipoles", JSONObject{{"method", m_dipoles->method}, {"condition", m_dipoles->condition}, {"count", m_dipoles->set.size()}, {"selected", m_dipoles->selected}, {"best", best}, {"best_gof", best >= 0 ? JSONValue(100.0 * m_dipoles->set[best].good) : JSONValue(nullptr)}, {"file", utf8_from_path(m_dipoles->file)}});
     }
     return json;
 }

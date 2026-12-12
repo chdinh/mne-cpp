@@ -809,11 +809,11 @@ void test_sample(const std::filesystem::path& dir)
     const CommandOutcome state = application.run("analyze.view.state");
     CHECK(state && (*state)["surface"].to_std_string() == "pial" && (*state)["thresholds_in_effect"].to_array(JSONArray()).size() == 3);
 
-    // Steps: each one says whether it works in this version; every step of the cookbook to the movie does
+    // Steps: each one says whether it works in this version; every step of the cookbook to the dipoles does
     CHECK(application.run("analyze.step", JSONObject{{"step", "anatomy"}}) && (*application.run("analyze.step", JSONObject{{"step", "anatomy"}}))["available"].to_bool(false));
     CHECK(application.run("analyze.step", JSONObject{{"step", "forward"}}) && (*application.run("analyze.step", JSONObject{{"step", "forward"}}))["available"].to_bool(false));
     CHECK(application.run("analyze.step", JSONObject{{"step", "nowhere"}}).error().code == "invalid_params");
-    CHECK(analyze_steps().size() == 10 && analyze_steps().front().id == "data" && analyze_steps().back().id == "movie");
+    CHECK(analyze_steps().size() == 11 && analyze_steps().front().id == "data" && analyze_steps().back().id == "dipoles");
     CHECK(std::ranges::all_of(analyze_steps(), &AnalyzeStep::available));
 
     // Files: listed, inspected, selected, closed

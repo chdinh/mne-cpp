@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -90,6 +91,9 @@ viz::ApplicationDescription analyze_application_description();
  * | analyze.results.apply_inverse, analyze.results.peak | Makes a source estimate (MNE, dSPM, sLORETA, eLORETA; norm or normal); where it is largest |
  * | analyze.labels.list, analyze.labels.time_courses | The labels of a parcellation; the estimate's time course in labels (undoable) |
  * | analyze.morph.compute, analyze.morph.show | Morphs the estimate to fsaverage or another subject (a job) and shows it there; goes back (undoable) |
+ * | analyze.dipoles.fit | Fits dipoles to evoked responses over a window, as mne.fit_dipole (a job; undoable) |
+ * | analyze.dipoles.list, .inspect, .select | The dipoles with their place in the head and the MRI; one in detail; selects one (undoable) |
+ * | analyze.dipoles.save, .load | Writes and reads .dip and .bdip files (loading is undoable) |
  * | analyze.pick | Picks a vertex: label, position in the MRI, value |
  * | analyze.view.* | Surface, hemisphere, preset, time, thresholds, colour map, layers, condition, crosshair (undoable) |
  * | analyze.status, analyze.view.state | The session's state |
@@ -140,6 +144,9 @@ private:
     void register_coreg_commands();
     void register_inverse_commands();
     void register_results_commands();
+    void register_dipole_commands();
+    void push_dipoles_undo(const std::string& command, const std::string& label, std::optional<AnalyzeDipoles> before, AnalyzeViewState view_before);
+    void show_dipole(int index, bool face = false);
     void register_file_commands();
     void register_workflow_commands();
     void register_view_commands();

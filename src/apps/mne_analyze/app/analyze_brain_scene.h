@@ -72,7 +72,9 @@ Eigen::Quaternionf analyze_view_rotation(const std::string& direction, const std
  * scene shows the scalp of the coregistration with its digitized points coloured by their distance to the scalp, the
  * digitized and MRI fiducials, the MEG helmet and sensors, all placed by the coregistration's transform. The multimodal scene
  * shows the pial surface (an inflated surface has no place in the MRI), half transparent, with the three MRI slices
- * through the crosshair, the electrode contacts and the camera frame.
+ * through the crosshair, the electrode contacts and the camera frame. The Dipoles step shows the dipoles of the session
+ * as arrows in the colours of their time (DipoleObject::paletteColor()) inside the cortex made translucent and the glass
+ * inner skull, the selected one in a glass bubble, without the sensors and digitized points.
  *
  * @since 3.0.0
  */
@@ -149,8 +151,10 @@ private:
     void slice_mri();
     void place_subject_data(const std::string& name);
     void place_coreg();
+    void place_dipoles();
     void apply_view();
     std::vector<viz::BrainViewOverlay::LegendEntry> coreg_legend() const;
+    std::vector<viz::BrainViewOverlay::LegendEntry> dipole_legend() const;
 
     AnalyzeSession& m_session;
     Mode m_mode;
@@ -164,6 +168,8 @@ private:
     std::vector<std::string> m_placed;
     std::vector<std::string> m_bemNames;
     std::vector<viz::BrainMarker> m_coregMarkers;
+    std::vector<viz::BrainMarker> m_dipoleMarkers;
+    int m_dipoleNode = -1;
     std::filesystem::path m_coregHead;
     int m_headNode = -1;
     std::string m_preset;

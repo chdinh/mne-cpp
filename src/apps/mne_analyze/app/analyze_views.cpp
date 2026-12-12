@@ -26,6 +26,7 @@
 #include <cmath>
 #include <format>
 #include <set>
+#include <tuple>
 #include <utility>
 
 //=============================================================================================================
@@ -188,6 +189,9 @@ void AnalyzeMriFigure::cut_overlays()
     for (auto& plane : m_points) {
         plane.clear();
     }
+    for (auto& plane : m_dipoles) {
+        plane.clear();
+    }
     // On a morph's MRI nothing of the subject it came from is cut (D45)
     if (!m_planes || !m_planes->valid() || m_session.morph_shown()) {
         return;
@@ -264,6 +268,39 @@ void AnalyzeMriFigure::cut_overlays()
             }
         }
     }
+    // The dipoles within 3 mm of each plane, placed in the MRI by the session's transform: the selected one lies at the
+    // crosshair, which analyze.dipoles.select moves there
+    const AnalyzeDipoles* dipoles = m_session.dipoles();
+    const std::optional<Transform> headToMri = m_session.head_to_mri();
+    if (shown("dipoles") && dipoles != nullptr && headToMri && headToMri->from == FIFFV_COORD_HEAD && headToMri->to == FIFFV_COORD_MRI) {
+        const Eigen::Matrix4d trans = headToMri->trans.cast<double>();
+        for (int d = 0; d < dipoles->set.size(); ++d) {
+            const ECD& ecd = dipoles->set[d];
+            const Eigen::Vector3d r = (trans * ecd.rd.cast<double>().homogeneous()).head<3>();
+            const Eigen::Vector3d moment = trans.topLeftCorner<3, 3>() * ecd.Q.cast<double>();
+            for (std::size_t i = 0; i < kPlanes.size(); ++i) {
+                const int axis = kPlanes.at(i) == AnalyzeMriPlanes::Plane::Axial ? 2 : (kPlanes.at(i) == AnalyzeMriPlanes::Plane::Coronal ? 1 : 0);
+                if (std::abs(r[axis] - point[axis]) > 0.003) {
+                    continue;
+                }
+                DipoleMark mark;
+                mark.at = m_planes->image_position(kPlanes.at(i), r);
+                if (moment.norm() > 0.0) {
+                    // 12 mm along the moment, its part in the plane
+                    Eigen::Vector3d inPlane = moment.normalized() * 0.012;
+                    inPlane[axis] = 0.0;
+                    mark.direction = m_planes->image_position(kPlanes.at(i), r + inPlane) - mark.at;
+                }
+                mark.color = DipoleObject::paletteColor(static_cast<std::size_t>(d));
+                mark.selected = d == dipoles->selected;
+                m_dipoles.at(i).push_back(mark);
+            }
+        }
+        // The selected dipole is drawn last, over the others
+        for (auto& plane : m_dipoles) {
+            std::ranges::stable_partition(plane, [](const DipoleMark& mark) { return !mark.selected; });
+        }
+    }
     if (shown("source_space")) {
         if (const AnalyzeSession::File* spaces = m_session.latest(AnalyzeFileKind::SourceSpace); spaces != nullptr && spaces->content->source_spaces) {
             const SourceSpaces& src = *spaces->content->source_spaces;
@@ -293,7 +330,7 @@ bool AnalyzeMriFigure::has_legend() const
     const auto any = [](const auto& planes) {
         return std::ranges::any_of(planes, [](const auto& plane) { return !plane.empty(); });
     };
-    return !m_contours.empty() || any(m_sources) || any(m_points);
+    return !m_contours.empty() || any(m_sources) || any(m_points) || any(m_dipoles);
 }
 
 //=============================================================================================================
@@ -402,6 +439,31 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
             }
             canvas.draw_ellipse(center, mark.radius, mark.radius);
         }
+        // The dipoles as arrows along their moment from where they lie, the selected one larger with a white rim
+        for (const DipoleMark& mark : m_dipoles.at(i)) {
+            const Point center{r.x + mark.at.x() * r.width, r.y + mark.at.y() * r.height};
+            const Point tip{center.x + mark.direction.x() * r.width * (mark.selected ? 1.6 : 1.0), center.y + mark.direction.y() * r.height * (mark.selected ? 1.6 : 1.0)};
+            if (mark.selected) {
+                canvas.set_pen(Pen{Color{255, 255, 255, 235}, 5.0});
+                canvas.draw_line(center, tip);
+            }
+            canvas.set_pen(Pen{mark.color, mark.selected ? 2.6 : 1.6});
+            canvas.draw_line(center, tip);
+            // The head of the arrow where the moment points
+            const double dx = tip.x - center.x;
+            const double dy = tip.y - center.y;
+            const double length = std::hypot(dx, dy);
+            if (length > 8.0) {
+                const double ux = dx / length;
+                const double uy = dy / length;
+                const double size = mark.selected ? 6.0 : 4.0;
+                canvas.draw_line(tip, Point{tip.x - size * ux + 0.6 * size * uy, tip.y - size * uy - 0.6 * size * ux});
+                canvas.draw_line(tip, Point{tip.x - size * ux - 0.6 * size * uy, tip.y - size * uy + 0.6 * size * ux});
+            }
+            canvas.set_brush(Brush::solid(mark.color));
+            canvas.set_pen(Pen{mark.selected ? Color{255, 255, 255} : Color{20, 16, 24, 220}, mark.selected ? 1.8 : 1.0});
+            canvas.draw_ellipse(center, mark.selected ? 5.0 : 3.0, mark.selected ? 5.0 : 3.0);
+        }
         canvas.set_brush(Brush());
         const Eigen::Vector2d uv = m_planes->image_position(kPlanes.at(i), point);
         const double x = r.x + uv.x() * r.width;
@@ -475,6 +537,8 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
             names.emplace_back("sources");
             names.emplace_back("point on the scalp");
             names.emplace_back("5 mm off");
+            names.emplace_back("selected dipole");
+            names.emplace_back("dipoles near the plane");
             for (const std::string& name : names) {
                 const double w = 32.0 + metrics.advance(legendFont, name);
                 if (used + w > card.width - 28.0 && used > 0.0) {
@@ -527,6 +591,12 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
         if (!m_sources[0].empty() || !m_sources[1].empty() || !m_sources[2].empty()) {
             entries.emplace_back("sources", Color{255, 214, 92});
         }
+        if (std::ranges::any_of(m_dipoles, [](const auto& plane) { return std::ranges::any_of(plane, &DipoleMark::selected); })) {
+            entries.emplace_back("selected dipole", Color{255, 255, 255});
+        }
+        if (std::ranges::any_of(m_dipoles, [](const auto& plane) { return std::ranges::any_of(plane, [](const DipoleMark& mark) { return !mark.selected; }); })) {
+            entries.emplace_back("dipoles near the plane", DipoleObject::paletteColor(0));
+        }
         if (std::ranges::any_of(m_points, [](const auto& plane) { return !plane.empty(); })) {
             const std::array<std::uint8_t, 3> near = analyze_distance_color(0.0);
             const std::array<std::uint8_t, 3> far = analyze_distance_color(0.005);
@@ -553,7 +623,12 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
             const double y = grid ? m_rects[2].bottom() - 14.0 - 16.0 * static_cast<double>(lines.size() - 1 - line) : m_height - 14.0;
             double x = grid ? left : left + (room - widths[line]) / 2.0;
             for (const auto& [name, color] : lines[line]) {
-                if (name == "sources" || name == "point on the scalp" || name == "5 mm off") {
+                if (name == "selected dipole" || name == "dipoles near the plane") {
+                    canvas.set_pen(Pen{name == "selected dipole" ? Color{255, 255, 255} : Color{20, 16, 24, 220}, name == "selected dipole" ? 1.8 : 1.0});
+                    canvas.set_brush(Brush::solid(name == "selected dipole" ? Color{150, 150, 150} : color));
+                    canvas.draw_ellipse(Point{x + 6.0, y}, 3.6, 3.6);
+                    canvas.set_brush(Brush());
+                } else if (name == "sources" || name == "point on the scalp" || name == "5 mm off") {
                     canvas.set_pen(Pen());
                     canvas.set_brush(Brush::solid(color));
                     canvas.draw_ellipse(Point{x + 6.0, y}, 2.6, 2.6);
@@ -957,6 +1032,251 @@ void AnalyzeLabelFigure::draw(Canvas& canvas, const TextMetrics& metrics, const 
         canvas.set_pen(m_theme.accent_text);
         canvas.draw_text(chip, Align::Center, label);
     }
+}
+
+//=============================================================================================================
+
+AnalyzeDipoleFigure::AnalyzeDipoleFigure(AnalyzeSession& session)
+: m_session(session)
+, m_theme(Theme::light(ThemeAccent::Magenta))
+{
+}
+
+//=============================================================================================================
+
+void AnalyzeDipoleFigure::set_theme(const Theme& theme)
+{
+    m_theme = theme;
+    changed();
+}
+
+//=============================================================================================================
+
+void AnalyzeDipoleFigure::set_click_handler(std::function<void(int index)> clicked)
+{
+    m_clicked = std::move(clicked);
+}
+
+//=============================================================================================================
+
+void AnalyzeDipoleFigure::refresh()
+{
+    changed();
+}
+
+//=============================================================================================================
+
+int AnalyzeDipoleFigure::count() const
+{
+    const AnalyzeDipoles* dipoles = m_session.dipoles();
+    return dipoles != nullptr ? dipoles->set.size() : 0;
+}
+
+//=============================================================================================================
+
+std::string AnalyzeDipoleFigure::title() const
+{
+    const AnalyzeDipoles* dipoles = m_session.dipoles();
+    if (dipoles == nullptr || dipoles->set.empty()) {
+        return {};
+    }
+    const std::string what = dipoles->method == "file" ? utf8_from_path(dipoles->file.filename()) : dipoles->condition;
+    const int best = dipoles->best();
+    std::string text = std::format("{} \xC2\xB7 {} dipole{} \xC2\xB7 best {:.1f} % at {:.1f} ms", what, dipoles->set.size(), dipoles->set.size() == 1 ? "" : "s",
+                                   dipoles->set[best].good * 100.0f, dipoles->set[best].time * 1000.0f);
+    if (const std::optional<AnalyzeDipolePlace> place = m_session.dipole_place(best); place && place->vertex >= 0) {
+        text += std::format(" \xC2\xB7 {} {}", place->hemisphere == 0 ? "lh" : "rh", place->label);
+    }
+    return text;
+}
+
+//=============================================================================================================
+
+Rect AnalyzeDipoleFigure::bounds() const
+{
+    return {0.0, 0.0, m_width, m_height};
+}
+
+//=============================================================================================================
+
+void AnalyzeDipoleFigure::resize(double width, double height)
+{
+    if (width != m_width || height != m_height) {
+        m_width = width;
+        m_height = height;
+        changed(Change::Bounds);
+    }
+}
+
+//=============================================================================================================
+
+void AnalyzeDipoleFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Font& /*font*/) const
+{
+    canvas.set_antialiasing(true);
+    canvas.fill_rect(Rect{0.0, 0.0, m_width, m_height}, Brush::solid(m_theme.surface));
+    m_columns.clear();
+    const AnalyzeDipoles* dipoles = m_session.dipoles();
+    if (dipoles == nullptr || dipoles->set.empty()) {
+        canvas.set_font(m_theme.font(m_theme.title_font_size, true));
+        canvas.set_pen(m_theme.muted_text);
+        canvas.draw_text(Rect{0.0, m_height / 2.0 - 30.0, m_width, 24.0}, Align::Center, "No dipoles");
+        canvas.set_font(m_theme.font(m_theme.font_size));
+        canvas.set_pen(m_theme.subtle_text);
+        canvas.draw_text(Rect{0.0, m_height / 2.0, m_width, 20.0}, Align::Center, "Dipoles \xE2\x80\xBA Fit Dipoles fits them to the evoked responses");
+        return;
+    }
+    const Dipole& set = dipoles->set;
+    const double left = 64.0;
+    const double right = m_width - 18.0;
+    const double top = 40.0;
+    const double bottom = m_height - 40.0;
+    const double gap = 34.0;
+    if (right - left < 60.0 || bottom - top < 2.0 * gap + 60.0) {
+        return;
+    }
+    // Two panels over the same times: the goodness of fit above, the amplitude below
+    const double panel = (bottom - top - gap) / 2.0;
+    const Rect gofRect{left, top, right - left, panel};
+    const Rect ampRect{left, top + panel + gap, right - left, panel};
+    double tmin = set[0].time;
+    double tmax = set[0].time;
+    double gofLow = 100.0;
+    double gofHigh = 0.0;
+    double ampHigh = 0.0;
+    for (const ECD& ecd : set) {
+        tmin = std::min(tmin, static_cast<double>(ecd.time));
+        tmax = std::max(tmax, static_cast<double>(ecd.time));
+        gofLow = std::min(gofLow, 100.0 * ecd.good);
+        gofHigh = std::max(gofHigh, 100.0 * ecd.good);
+        ampHigh = std::max(ampHigh, 1e9 * static_cast<double>(ecd.Q.norm()));
+    }
+    // Half a step of room at either end; a single dipole gets 5 ms either side
+    const double pad = set.size() > 1 ? 0.5 * (tmax - tmin) / static_cast<double>(set.size() - 1) : 0.005;
+    tmin -= pad;
+    tmax += pad;
+    gofLow = std::max(0.0, std::floor((gofLow - 5.0) / 10.0) * 10.0);
+    gofHigh = std::min(100.0, std::ceil((gofHigh + 5.0) / 10.0) * 10.0);
+    const double ampTop = ampHigh > 0.0 ? ampHigh * 1.15 : 1.0;
+    const auto x_of = [&](double t) {
+        return left + (t - tmin) / (tmax - tmin) * (right - left);
+    };
+    const auto gof_y = [&](double g) {
+        return gofRect.bottom() - (g - gofLow) / std::max(gofHigh - gofLow, 1e-9) * gofRect.height;
+    };
+    const auto amp_y = [&](double a) {
+        return ampRect.bottom() - a / ampTop * ampRect.height;
+    };
+
+    const Font caption = m_theme.mono_font(m_theme.caption_font_size);
+    // The selected dipole in words at the right of the title row, the title elided before it
+    double chipLeft = right;
+    if (dipoles->selected >= 0 && dipoles->selected < set.size()) {
+        const ECD& ecd = set[dipoles->selected];
+        std::string text = std::format("{:.1f} ms \xC2\xB7 {:.1f} % \xC2\xB7 {:.1f} nAm", ecd.time * 1000.0f, ecd.good * 100.0f, ecd.Q.norm() * 1e9f);
+        if (ecd.conf_vol > 0.0f) {
+            text += std::format(" \xC2\xB7 {:.0f} mm\xC2\xB3", ecd.conf_vol * 1e9f);
+        }
+        const double width = metrics.advance(caption, text) + 14.0;
+        chipLeft = right - width;
+        const Rect chip{chipLeft, 10.0, width, 18.0};
+        canvas.set_pen(Pen{m_theme.accent, 0.0, LineStyle::None});
+        canvas.set_brush(Brush::solid(m_theme.accent));
+        canvas.draw_rounded_rect(chip, 3.0, 3.0);
+        canvas.set_brush(Brush());
+        canvas.set_font(caption);
+        canvas.set_pen(m_theme.accent_text);
+        canvas.draw_text(chip, Align::Center, text);
+    }
+    const Font heading = m_theme.font(m_theme.font_size, true);
+    std::string heading_text = title();
+    if (metrics.advance(heading, heading_text) > chipLeft - left - 12.0) {
+        // Whole UTF-8 characters off the end until it fits with an ellipsis
+        std::string base = heading_text;
+        do {
+            while (!base.empty() && (static_cast<unsigned char>(base.back()) & 0xC0) == 0x80) {
+                base.pop_back();
+            }
+            if (!base.empty()) {
+                base.pop_back();
+            }
+            heading_text = base + "\xE2\x80\xA6";
+        } while (!base.empty() && metrics.advance(heading, heading_text) > chipLeft - left - 12.0);
+    }
+    canvas.set_font(heading);
+    canvas.set_pen(m_theme.text);
+    canvas.draw_text(Rect{left, 8.0, chipLeft - left - 8.0, 22.0}, Align::Left | Align::VCenter, heading_text);
+    const Font label = m_theme.font(m_theme.caption_font_size, true);
+    for (const auto& [rect, name, low, high, unit] : {std::tuple<Rect, const char*, double, double, const char*>{gofRect, "Goodness of fit", gofLow, gofHigh, "%"},
+                                                      std::tuple<Rect, const char*, double, double, const char*>{ampRect, "Amplitude", 0.0, ampTop, "nAm"}}) {
+        canvas.set_pen(Pen{m_theme.separator, 1.0});
+        canvas.set_brush(Brush());
+        canvas.draw_rect(rect);
+        canvas.set_font(label);
+        canvas.set_pen(m_theme.muted_text);
+        canvas.draw_text(Rect{rect.x + 8.0, rect.y + 4.0, rect.width - 16.0, 16.0}, Align::Left | Align::VCenter, std::format("{} ({})", name, unit));
+        canvas.set_font(caption);
+        for (const double v : {low, 0.5 * (low + high), high}) {
+            const double y = rect.bottom() - (v - low) / std::max(high - low, 1e-9) * rect.height;
+            canvas.draw_text(Rect{0.0, y - 7.0, left - 6.0, 14.0}, Align::Right | Align::VCenter, std::format("{:.0f}", v));
+            canvas.set_pen(Pen{m_theme.separator, 1.0, LineStyle::Dot});
+            canvas.draw_line(Point{rect.x, y}, Point{rect.right(), y});
+            canvas.set_pen(m_theme.muted_text);
+        }
+    }
+    // Ticks of time every 5 or 10 ms under the lower panel
+    canvas.set_font(caption);
+    canvas.set_pen(m_theme.muted_text);
+    const double step = (tmax - tmin) > 0.06 ? 0.01 : 0.005;
+    for (double t = std::ceil(tmin / step) * step; t <= tmax + 1e-9; t += step) {
+        canvas.draw_text(Rect{x_of(t) - 30.0, ampRect.bottom() + 4.0, 60.0, 14.0}, Align::Center, std::format("{:.0f}", t * 1000.0));
+    }
+    canvas.draw_text(Rect{left, ampRect.bottom() + 18.0, right - left, 14.0}, Align::Center, "time (ms)");
+    // The time shown
+    const double time = m_session.view().time;
+    if (time >= tmin && time <= tmax) {
+        canvas.set_pen(Pen{with_alpha(m_theme.accent, 140), 1.2, LineStyle::Dash});
+        canvas.draw_line(Point{x_of(time), gofRect.y}, Point{x_of(time), gofRect.bottom()});
+        canvas.draw_line(Point{x_of(time), ampRect.y}, Point{x_of(time), ampRect.bottom()});
+    }
+    // The courses, and each dipole in the colour of its arrow
+    std::vector<Point> gofLine;
+    std::vector<Point> ampLine;
+    for (int i = 0; i < set.size(); ++i) {
+        gofLine.push_back(Point{x_of(set[i].time), gof_y(100.0 * set[i].good)});
+        ampLine.push_back(Point{x_of(set[i].time), amp_y(1e9 * static_cast<double>(set[i].Q.norm()))});
+        m_columns.emplace_back(x_of(set[i].time), i);
+    }
+    canvas.set_pen(Pen{m_theme.border_strong, 1.4});
+    canvas.draw_polyline(gofLine);
+    canvas.draw_polyline(ampLine);
+    for (int i = 0; i < set.size(); ++i) {
+        const bool selected = i == dipoles->selected;
+        const Color color = DipoleObject::paletteColor(static_cast<std::size_t>(i));
+        for (const Point& p : {gofLine[static_cast<std::size_t>(i)], ampLine[static_cast<std::size_t>(i)]}) {
+            if (selected) {
+                canvas.set_brush(Brush());
+                canvas.set_pen(Pen{m_theme.accent, 2.2});
+                canvas.draw_ellipse(p, 8.0, 8.0);
+            }
+            canvas.set_brush(Brush::solid(color));
+            canvas.set_pen(Pen{m_theme.surface, 1.2});
+            canvas.draw_ellipse(p, selected ? 5.0 : 4.0, selected ? 5.0 : 4.0);
+        }
+    }
+    canvas.set_brush(Brush());
+}
+
+//=============================================================================================================
+
+bool AnalyzeDipoleFigure::press(Point point, Modifier /*modifiers*/)
+{
+    if (m_columns.empty() || !m_clicked) {
+        return false;
+    }
+    // The dipole nearest in time to the click
+    const auto nearest = std::ranges::min_element(m_columns, {}, [&point](const std::pair<double, int>& column) { return std::abs(column.first - point.x); });
+    m_clicked(nearest->second);
+    return true;
 }
 
 //=============================================================================================================

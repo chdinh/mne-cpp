@@ -190,6 +190,10 @@ void AnalyzeBrainScene::update(AnalyzeSession::Change change)
         case AnalyzeSession::Change::Selection:
         case AnalyzeSession::Change::Labels:
             break;
+        case AnalyzeSession::Change::Dipoles:
+            place_dipoles();
+            apply_view();
+            break;
         case AnalyzeSession::Change::Coregistration: {
             // A new scalp or the first points rebuild the scene; a new transform moves what is in head coordinates
             const AnalyzeCoregistration& coreg = m_session.coregistration();
@@ -201,6 +205,7 @@ void AnalyzeBrainScene::update(AnalyzeSession::Change change)
             if (const std::optional<Transform> headToMri = m_session.head_to_mri()) {
                 m_view->setTransformation(*headToMri);
             }
+            place_dipoles();
             place_coreg();
             apply_view();
             break;
@@ -222,6 +227,8 @@ void AnalyzeBrainScene::rebuild()
     m_placed.clear();
     m_bemNames.clear();
     m_coregMarkers.clear();
+    m_dipoleMarkers.clear();
+    m_dipoleNode = -1;
     m_coregHead.clear();
     m_headNode = -1;
     m_view->clearStaticMarkers();
@@ -298,14 +305,10 @@ void AnalyzeBrainScene::place_subject_data(const std::string& name)
             m_placed.push_back("sensors");
         }
     }
-    if (const AnalyzeSession::File* dipoles = m_session.latest(AnalyzeFileKind::Dipoles)) {
-        if (!headToMri) {
-            needs_transform("Dipoles");
-        } else {
-            m_tree->addDipoles(*dipoles->content->dipoles);
-            m_placed.push_back("dipoles");
-        }
+    if (!headToMri && (m_session.dipoles() != nullptr || m_session.latest(AnalyzeFileKind::Dipoles) != nullptr)) {
+        needs_transform("Dipoles");
     }
+    place_dipoles();
     // Every BEM surface opened, the newest of each name: a model's three layers and a dense head surface together
     for (auto file = m_session.files().rbegin(); file != m_session.files().rend(); ++file) {
         if ((file->content->kind != AnalyzeFileKind::Bem && file->content->kind != AnalyzeFileKind::BemSolution) || !file->content->bem) {
@@ -519,6 +522,67 @@ void AnalyzeBrainScene::slice_mri()
 
 //=============================================================================================================
 
+void AnalyzeBrainScene::place_dipoles()
+{
+    // The dipoles of the Dipoles step, else those of the dipole file opened last; in head coordinates, placed in the
+    // MRI by the session's transform or not at all
+    if (m_dipoleNode >= 0) {
+        m_tree->remove(m_dipoleNode);
+        m_dipoleNode = -1;
+    }
+    std::erase(m_placed, std::string("dipoles"));
+    m_dipoleMarkers.clear();
+    if (m_session.morph_shown() || !m_session.head_to_mri()) {
+        return;
+    }
+    const AnalyzeDipoles* dipoles = m_session.dipoles();
+    const Dipole* set = dipoles != nullptr ? &dipoles->set : nullptr;
+    if (set == nullptr) {
+        if (const AnalyzeSession::File* file = m_session.latest(AnalyzeFileKind::Dipoles)) {
+            set = file->content->dipoles.get();
+        }
+    }
+    if (set == nullptr || set->empty()) {
+        return;
+    }
+    m_dipoleNode = m_tree->addDipoles(*set);
+    m_placed.emplace_back("dipoles");
+    // The selected dipole in a ring of glass, so it stands out among the arrows of the other times
+    if (dipoles != nullptr && dipoles->selected >= 0) {
+        if (const std::optional<AnalyzeDipolePlace> place = m_session.dipole_place(dipoles->selected); place && place->mri) {
+            viz::BrainMarker marker;
+            marker.position = place->mri->cast<float>();
+            marker.color = viz::Color{255, 255, 255, 90};
+            marker.radius = 0.008f;
+            marker.transparent = true;
+            m_dipoleMarkers.push_back(marker);
+        }
+    }
+}
+
+//=============================================================================================================
+
+std::vector<viz::BrainViewOverlay::LegendEntry> AnalyzeBrainScene::dipole_legend() const
+{
+    // The colour of each dipole's time, as the Dipoles tile draws them; up to ten, and the selected one
+    std::vector<viz::BrainViewOverlay::LegendEntry> legend;
+    const AnalyzeDipoles* dipoles = m_session.dipoles();
+    if (dipoles == nullptr) {
+        return legend;
+    }
+    if (dipoles->set.size() <= 10) {
+        for (int i = 0; i < dipoles->set.size(); ++i) {
+            legend.push_back({std::format("{:.1f} ms \xC2\xB7 {:.1f} %", dipoles->set[i].time * 1000.0f, dipoles->set[i].good * 100.0f), viz::DipoleObject::paletteColor(static_cast<std::size_t>(i)), false, 0.6});
+        }
+    }
+    if (dipoles->selected >= 0) {
+        legend.push_back({std::format("selected: {:.1f} ms", dipoles->set[dipoles->selected].time * 1000.0f), viz::Color{235, 235, 235}, true, 1.0});
+    }
+    return legend;
+}
+
+//=============================================================================================================
+
 void AnalyzeBrainScene::apply_view()
 {
     const AnalyzeViewState& state = m_session.view();
@@ -528,7 +592,12 @@ void AnalyzeBrainScene::apply_view()
     };
     // The Forward step shows what the gain connects: the sources on the white matter surface and the sensors, in the head
     const bool forward = m_mode == Mode::Cortex && m_session.step() == "forward";
-    const std::string surface = m_mode == Mode::Multimodal ? (state.surface == "white" ? "white" : "pial") : (forward ? std::string("white") : state.surface);
+    // The Dipoles step shows the arrows inside a glass cortex: the inflated surface has no place in the head
+    const bool dipoleStep = m_mode == Mode::Cortex && m_session.step() == "dipoles";
+    const std::string surface = m_mode == Mode::Multimodal ? (state.surface == "white" ? "white" : "pial")
+        : forward                                          ? std::string("white")
+        : dipoleStep && state.surface == "inflated"        ? std::string("pial")
+                                                           : state.surface;
     m_view->setActiveSurface(surface);
     // The Alignment step shows the scalp with the digitized points, the helmet and the sensors: the cortex lies hidden
     // under the opaque scalp, and what lies in the head is placed whatever cortical surface is chosen
@@ -540,7 +609,7 @@ void AnalyzeBrainScene::apply_view()
     const bool anatomy = m_session.step() == "anatomy";
     // Labels, Morph and Movie show the estimate on the cortex with the parcellation, not the head of the Alignment
     const bool cortex = m_mode == Mode::Cortex && (m_session.step() == "labels" || m_session.step() == "morph" || m_session.step() == "movie");
-    const bool estimate = !anatomy && !alignment && !forward && shown("estimate") && m_session.estimate() != nullptr;
+    const bool estimate = !anatomy && !alignment && !forward && !dipoleStep && shown("estimate") && m_session.estimate() != nullptr;
     m_view->setVisualizationMode(estimate ? "Source Estimate" : (shown("annotation") ? "Annotation" : "Surface"));
     m_view->setSourceColormap(colormap_name(state.colormap));
     const std::array<double, 3> limits = m_session.effective_thresholds();
@@ -553,20 +622,26 @@ void AnalyzeBrainScene::apply_view()
     // The inflated cortex has no place in the head: what lies in the MRI is shown with the pial and white surfaces only
     const bool inHead = (alignment || surface != "inflated") && !cortex;
     m_view->setDipoleVisible(!anatomy && !alignment && !forward && inHead && shown("dipoles"));
-    m_view->setSensorVisible("MEG", forward || (!anatomy && inHead && shown("sensors")));
-    m_view->setSensorVisible("EEG", forward || (!anatomy && inHead && shown("sensors")));
+    // The Dipoles step shows the dipoles in the brain alone, without the sensors and points of the measurement
+    m_view->setSensorVisible("MEG", forward || (!anatomy && !dipoleStep && inHead && shown("sensors")));
+    m_view->setSensorVisible("EEG", forward || (!anatomy && !dipoleStep && inHead && shown("sensors")));
     // The coregistration draws the digitized points itself, coloured by their distance to the scalp
-    m_view->setSensorVisible("Digitizer", !anatomy && !forward && inHead && shown("digitizer") && !coreg.active());
-    m_view->setSensorVisible("MEG Helmet", forward || (!anatomy && inHead && shown("helmet")));
-    if (!anatomy && !forward && inHead && shown("digitizer") && !m_coregMarkers.empty()) {
+    m_view->setSensorVisible("Digitizer", !anatomy && !forward && !dipoleStep && inHead && shown("digitizer") && !coreg.active());
+    m_view->setSensorVisible("MEG Helmet", forward || (!anatomy && !dipoleStep && inHead && shown("helmet")));
+    const bool dipolesShown = !anatomy && !alignment && !forward && inHead && shown("dipoles") && m_dipoleNode >= 0;
+    if (!anatomy && !forward && !dipoleStep && inHead && shown("digitizer") && !m_coregMarkers.empty()) {
         m_view->setStaticMarkers(m_coregMarkers);
         m_view->setLegend(coreg_legend());
+    } else if (dipolesShown && dipoleStep) {
+        m_view->setStaticMarkers(m_dipoleMarkers);
+        m_view->setLegend(dipole_legend());
     } else {
         m_view->clearStaticMarkers();
         m_view->setLegend({});
     }
+    // The dipoles of the step lie inside the inner skull: its glass is shown with them
     for (const std::string& name : m_bemNames) {
-        m_view->setBemVisible(name, (alignment && name == "head") || (!forward && inHead && shown("bem")));
+        m_view->setBemVisible(name, (alignment && name == "head") || (!forward && inHead && shown("bem")) || (dipoleStep && name == "inner_skull"));
     }
     m_view->setSourceSpaceVisible(forward || (inHead && shown("source_space")));
     m_view->setMriSlicesVisible(m_mode == Mode::Multimodal && shown("mri"));
@@ -603,6 +678,10 @@ void AnalyzeBrainScene::apply_view()
                 m_tree->setAlpha(id, shown("mri") && m_slicedVolume ? 0.35f : 1.0f);
             }
         }
+    }
+    // The Dipoles step sees through the cortex to the dipoles in its sulci
+    if (m_mode == Mode::Cortex) {
+        m_view->setShaderMode(dipoleStep && dipolesShown ? "XRay" : "Standard");
     }
     // The camera frames the hemispheres shown of the surface shown
     if (alignment) {

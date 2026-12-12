@@ -105,14 +105,20 @@ public:
     }
 
     /**
-     * @return The form of the side panel of a step of A4 (Forward, Covariance, Inverse, Labels, Morph, Movie);
-     *         nullptr while none is shown.
+     * @return The form of the side panel of a step of A4 and A5 (Forward, Covariance, Inverse, Labels, Morph, Movie,
+     *         Dipoles); nullptr while none is shown.
      *
      * @since 3.0.0
      */
     [[nodiscard]] viz::SettingsForm* cookbook_form()
     {
         return m_sidePanel.starts_with("cookbook.") ? m_stepForm.get() : nullptr;
+    }
+
+    /** @return The tile of the dipoles over time. @since 3.0.0 */
+    [[nodiscard]] const AnalyzeDipoleFigure& dipole_courses() const
+    {
+        return *m_dipoleFigure;
     }
 
     /** @return The label time courses tile. @since 3.0.0 */
@@ -191,6 +197,8 @@ private:
     std::unique_ptr<viz::FigureView> m_evokedView;
     std::unique_ptr<AnalyzeLabelFigure> m_labelFigure;
     std::unique_ptr<viz::FigureView> m_labelView;
+    std::unique_ptr<AnalyzeDipoleFigure> m_dipoleFigure;
+    std::unique_ptr<viz::FigureView> m_dipoleView;
     std::shared_ptr<AnalyzeStructurePanel> m_structure;
     std::unique_ptr<viz::PanelView> m_structureView;
     std::unique_ptr<viz::TraceBuffer> m_rawBuffer;
