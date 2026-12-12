@@ -25,19 +25,25 @@
 #undef main
 
 //=============================================================================================================
-// QT INCLUDES
+// INCLUDES
 //=============================================================================================================
 
-#include <QtTest>
-#include <QCoreApplication>
+#include "../common/mne_test.h"
+#include <mne/base/string_utils.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <vector>
+#include <string>
+#include <cmath>
 
 //=============================================================================================================
 
-class TestToolForwardGeneration : public QObject
+class TestToolForwardGeneration
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // --- makeIcosahedron tests ---
@@ -66,14 +72,14 @@ private slots:
     void cleanupTestCase();
 
 private:
-    QString m_sResourcePath;
+    std::string m_sResourcePath;
 };
 
 //=============================================================================================================
 
 void TestToolForwardGeneration::initTestCase()
 {
-    QString binDir = QCoreApplication::applicationDirPath();
+    std::string binDir = mne::utf8_from_path(mne::executable_dir());
     m_sResourcePath = binDir + "/../resources/data/mne-cpp-test-data/";
 }
 
@@ -84,51 +90,51 @@ void TestToolForwardGeneration::initTestCase()
 void TestToolForwardGeneration::testIcosahedronGrade0()
 {
     MatrixX3f verts;
-    QVERIFY(makeIcosahedron(0, verts));
-    QCOMPARE(verts.rows(), (Eigen::Index)12); // Base icosahedron
+    MNE_VERIFY(makeIcosahedron(0, verts));
+    MNE_COMPARE(verts.rows(), (Eigen::Index)12); // Base icosahedron
 }
 
 void TestToolForwardGeneration::testIcosahedronGrade1()
 {
     MatrixX3f verts;
-    QVERIFY(makeIcosahedron(1, verts));
+    MNE_VERIFY(makeIcosahedron(1, verts));
     // After 1 subdivision: 12 + 30 = 42 vertices
-    QCOMPARE(verts.rows(), (Eigen::Index)42);
+    MNE_COMPARE(verts.rows(), (Eigen::Index)42);
 }
 
 void TestToolForwardGeneration::testIcosahedronGrade2()
 {
     MatrixX3f verts;
-    QVERIFY(makeIcosahedron(2, verts));
+    MNE_VERIFY(makeIcosahedron(2, verts));
     // After 2 subdivisions: 162 vertices
-    QCOMPARE(verts.rows(), (Eigen::Index)162);
+    MNE_COMPARE(verts.rows(), (Eigen::Index)162);
 }
 
 void TestToolForwardGeneration::testIcosahedronGrade3()
 {
     MatrixX3f verts;
-    QVERIFY(makeIcosahedron(3, verts));
+    MNE_VERIFY(makeIcosahedron(3, verts));
     // After 3 subdivisions: 642 vertices
-    QCOMPARE(verts.rows(), (Eigen::Index)642);
+    MNE_COMPARE(verts.rows(), (Eigen::Index)642);
 }
 
 void TestToolForwardGeneration::testIcosahedronGrade4()
 {
     MatrixX3f verts;
-    QVERIFY(makeIcosahedron(4, verts));
+    MNE_VERIFY(makeIcosahedron(4, verts));
     // After 4 subdivisions: 2562 vertices
-    QCOMPARE(verts.rows(), (Eigen::Index)2562);
+    MNE_COMPARE(verts.rows(), (Eigen::Index)2562);
 }
 
 void TestToolForwardGeneration::testIcosahedronOnUnitSphere()
 {
     MatrixX3f verts;
-    QVERIFY(makeIcosahedron(2, verts));
+    MNE_VERIFY(makeIcosahedron(2, verts));
 
     // All vertices should be on the unit sphere
     for (int i = 0; i < verts.rows(); i++) {
         float norm = verts.row(i).norm();
-        QVERIFY(qAbs(norm - 1.0f) < 1e-4f);
+        MNE_VERIFY(std::abs(norm - 1.0f) < 1e-4f);
     }
 }
 
@@ -137,9 +143,9 @@ void TestToolForwardGeneration::testIcosahedronVertexCount()
     // Formula: V = 10 * 4^grade + 2
     for (int grade = 0; grade <= 4; grade++) {
         MatrixX3f verts;
-        QVERIFY(makeIcosahedron(grade, verts));
+        MNE_VERIFY(makeIcosahedron(grade, verts));
         int expected = 10 * (int)std::pow(4, grade) + 2;
-        QCOMPARE(verts.rows(), (Eigen::Index)expected);
+        MNE_COMPARE(verts.rows(), (Eigen::Index)expected);
     }
 }
 
@@ -151,45 +157,45 @@ void TestToolForwardGeneration::testSelectVerticesIcoBasic()
 {
     // Create a surface and icosphere, select vertices
     MatrixX3f surfVerts;
-    QVERIFY(makeIcosahedron(3, surfVerts)); // 642 surface vertices
+    MNE_VERIFY(makeIcosahedron(3, surfVerts)); // 642 surface vertices
 
     MatrixX3f icoVerts;
-    QVERIFY(makeIcosahedron(1, icoVerts)); // 42 ico points
+    MNE_VERIFY(makeIcosahedron(1, icoVerts)); // 42 ico points
 
     VectorXi inuse;
     std::vector<VertexIndex> vertno;
     int nSelected = selectVerticesIco(surfVerts, icoVerts, inuse, vertno);
 
-    QVERIFY(nSelected > 0);
-    QVERIFY(nSelected <= icoVerts.rows());
-    QCOMPARE(std::ssize(vertno), (Eigen::Index)nSelected);
-    QCOMPARE(inuse.size(), surfVerts.rows());
+    MNE_VERIFY(nSelected > 0);
+    MNE_VERIFY(nSelected <= icoVerts.rows());
+    MNE_COMPARE(std::ssize(vertno), (Eigen::Index)nSelected);
+    MNE_COMPARE(inuse.size(), surfVerts.rows());
 }
 
 void TestToolForwardGeneration::testSelectVerticesIcoCount()
 {
     MatrixX3f surfVerts;
-    QVERIFY(makeIcosahedron(4, surfVerts)); // 2562 surface vertices
+    MNE_VERIFY(makeIcosahedron(4, surfVerts)); // 2562 surface vertices
 
     MatrixX3f icoVerts;
-    QVERIFY(makeIcosahedron(2, icoVerts)); // 162 ico points
+    MNE_VERIFY(makeIcosahedron(2, icoVerts)); // 162 ico points
 
     VectorXi inuse;
     std::vector<VertexIndex> vertno;
     int nSelected = selectVerticesIco(surfVerts, icoVerts, inuse, vertno);
 
     // Should select roughly as many as ico points
-    QVERIFY(nSelected >= icoVerts.rows() * 0.8); // Some may overlap
-    QVERIFY(nSelected <= icoVerts.rows());
+    MNE_VERIFY(nSelected >= icoVerts.rows() * 0.8); // Some may overlap
+    MNE_VERIFY(nSelected <= icoVerts.rows());
 }
 
 void TestToolForwardGeneration::testSelectVerticesIcoInuseVector()
 {
     MatrixX3f surfVerts;
-    QVERIFY(makeIcosahedron(3, surfVerts));
+    MNE_VERIFY(makeIcosahedron(3, surfVerts));
 
     MatrixX3f icoVerts;
-    QVERIFY(makeIcosahedron(0, icoVerts)); // 12 ico points
+    MNE_VERIFY(makeIcosahedron(0, icoVerts)); // 12 ico points
 
     VectorXi inuse;
     std::vector<VertexIndex> vertno;
@@ -197,15 +203,15 @@ void TestToolForwardGeneration::testSelectVerticesIcoInuseVector()
 
     // inuse should be binary (0 or 1)
     for (int i = 0; i < inuse.size(); i++) {
-        QVERIFY(inuse(i) == 0 || inuse(i) == 1);
+        MNE_VERIFY(inuse(i) == 0 || inuse(i) == 1);
     }
 
     // Sum of inuse should equal nSelected
-    QCOMPARE(inuse.sum(), nSelected);
+    MNE_COMPARE(inuse.sum(), nSelected);
 
     // vertno entries should correspond to 1s in inuse
     for (const VertexIndex vertex : vertno) {
-        QCOMPARE(inuse(vertex.value()), 1);
+        MNE_COMPARE(inuse(vertex.value()), 1);
     }
 }
 
@@ -218,8 +224,8 @@ void TestToolForwardGeneration::testIcosphereGrade0()
     MatrixX3f verts;
     MatrixX3i tris;
     makeIcosphere(0, verts, tris);
-    QCOMPARE(verts.rows(), (Eigen::Index)12);
-    QCOMPARE(tris.rows(), (Eigen::Index)20);
+    MNE_COMPARE(verts.rows(), (Eigen::Index)12);
+    MNE_COMPARE(tris.rows(), (Eigen::Index)20);
 }
 
 void TestToolForwardGeneration::testIcosphereGrade1()
@@ -227,8 +233,8 @@ void TestToolForwardGeneration::testIcosphereGrade1()
     MatrixX3f verts;
     MatrixX3i tris;
     makeIcosphere(1, verts, tris);
-    QCOMPARE(verts.rows(), (Eigen::Index)42);
-    QCOMPARE(tris.rows(), (Eigen::Index)80);
+    MNE_COMPARE(verts.rows(), (Eigen::Index)42);
+    MNE_COMPARE(tris.rows(), (Eigen::Index)80);
 }
 
 void TestToolForwardGeneration::testIcosphereGrade2()
@@ -236,8 +242,8 @@ void TestToolForwardGeneration::testIcosphereGrade2()
     MatrixX3f verts;
     MatrixX3i tris;
     makeIcosphere(2, verts, tris);
-    QCOMPARE(verts.rows(), (Eigen::Index)162);
-    QCOMPARE(tris.rows(), (Eigen::Index)320);
+    MNE_COMPARE(verts.rows(), (Eigen::Index)162);
+    MNE_COMPARE(tris.rows(), (Eigen::Index)320);
 }
 
 void TestToolForwardGeneration::testIcosphereGrade3()
@@ -245,8 +251,8 @@ void TestToolForwardGeneration::testIcosphereGrade3()
     MatrixX3f verts;
     MatrixX3i tris;
     makeIcosphere(3, verts, tris);
-    QCOMPARE(verts.rows(), (Eigen::Index)642);
-    QCOMPARE(tris.rows(), (Eigen::Index)1280);
+    MNE_COMPARE(verts.rows(), (Eigen::Index)642);
+    MNE_COMPARE(tris.rows(), (Eigen::Index)1280);
 }
 
 void TestToolForwardGeneration::testIcosphereOnUnitSphere()
@@ -257,7 +263,7 @@ void TestToolForwardGeneration::testIcosphereOnUnitSphere()
 
     for (int i = 0; i < verts.rows(); i++) {
         float norm = verts.row(i).norm();
-        QVERIFY(qAbs(norm - 1.0f) < 1e-4f);
+        MNE_VERIFY(std::abs(norm - 1.0f) < 1e-4f);
     }
 }
 
@@ -269,7 +275,7 @@ void TestToolForwardGeneration::testIcosphereTriangleCount()
         MatrixX3i tris;
         makeIcosphere(level, verts, tris);
         int expectedFaces = 20 * (int)std::pow(4, level);
-        QCOMPARE(tris.rows(), (Eigen::Index)expectedFaces);
+        MNE_COMPARE(tris.rows(), (Eigen::Index)expectedFaces);
     }
 }
 
@@ -285,7 +291,7 @@ void TestToolForwardGeneration::testIcosphereClosedSurface()
     int F = tris.rows();
     int E = 3 * F / 2;
 
-    QCOMPARE(V - E + F, 2);
+    MNE_COMPARE(V - E + F, 2);
 }
 
 //=============================================================================================================
@@ -296,5 +302,4 @@ void TestToolForwardGeneration::cleanupTestCase()
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestToolForwardGeneration)
-#include "test_tool_forward_generation.moc"
+MNE_TEST_MAIN(TestToolForwardGeneration, MNE_TEST(testIcosahedronGrade0), MNE_TEST(testIcosahedronGrade1), MNE_TEST(testIcosahedronGrade2), MNE_TEST(testIcosahedronGrade3), MNE_TEST(testIcosahedronGrade4), MNE_TEST(testIcosahedronOnUnitSphere), MNE_TEST(testIcosahedronVertexCount), MNE_TEST(testSelectVerticesIcoBasic), MNE_TEST(testSelectVerticesIcoCount), MNE_TEST(testSelectVerticesIcoInuseVector), MNE_TEST(testIcosphereGrade0), MNE_TEST(testIcosphereGrade1), MNE_TEST(testIcosphereGrade2), MNE_TEST(testIcosphereGrade3), MNE_TEST(testIcosphereOnUnitSphere), MNE_TEST(testIcosphereTriangleCount), MNE_TEST(testIcosphereClosedSurface))

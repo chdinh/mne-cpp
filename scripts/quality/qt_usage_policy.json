@@ -505,7 +505,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 62,
+    "max_qt_test": 58,
     "ceilings": {
       "test_acq_acquisition_device": {
         "qt_free": true
@@ -1431,20 +1431,10 @@
         "qt_test": true
       },
       "test_rtserver_commands": {
-        "tokens": 196,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_rtserver_observer_pattern": {
-        "tokens": 27,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_scan2x_references": {
         "tokens": 71,
@@ -1599,12 +1589,7 @@
         "qt_test": true
       },
       "test_tool_forward_generation": {
-        "tokens": 49,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_tool_forward_surface": {
         "tokens": 222,
@@ -1690,12 +1675,7 @@
         "qt_free": true
       },
       "test_tool_surface_math": {
-        "tokens": 71,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_trap_music": {
         "qt_free": true

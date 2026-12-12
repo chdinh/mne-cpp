@@ -14,15 +14,9 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <rtserver_connector/command_pattern.h>
 #include <rtserver_connector/observer_pattern.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QObject>
-#include <QtTest>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -93,11 +87,9 @@ private:
 /**
  * @brief Tests for the Subject/IObserver pattern and the ICommand interface.
  */
-class TestRtServerObserverPattern : public QObject
+class TestRtServerObserverPattern
 {
-    Q_OBJECT
-
-private slots:
+public:
     void testAttachDetach();
     void testNotify();
     void testNotifyDisabled();
@@ -116,18 +108,18 @@ void TestRtServerObserverPattern::testAttachDetach()
     subject.attach(&observer);
     subject.attach(&observer); // twice: still one entry
     subject.attach(nullptr);
-    QCOMPARE(subject.observers().size(), std::size_t(1));
+    MNE_COMPARE(subject.observers().size(), std::size_t(1));
 
     TestObserver stranger;
     subject.detach(&stranger); // not attached: no effect
-    QCOMPARE(subject.observers().size(), std::size_t(1));
+    MNE_COMPARE(subject.observers().size(), std::size_t(1));
 
     subject.detach(&observer);
-    QVERIFY(subject.observers().empty());
+    MNE_VERIFY(subject.observers().empty());
 
     subject.attach(&observer);
     subject.notify();
-    QCOMPARE(observer.updateCount, 1);
+    MNE_COMPARE(observer.updateCount, 1);
 }
 
 //=============================================================================================================
@@ -139,11 +131,11 @@ void TestRtServerObserverPattern::testNotify()
 
     subject.attach(&observer);
     subject.notify();
-    QCOMPARE(observer.updateCount, 1);
-    QCOMPARE(observer.lastSubject, static_cast<Subject*>(&subject));
+    MNE_COMPARE(observer.updateCount, 1);
+    MNE_COMPARE(observer.lastSubject, static_cast<Subject*>(&subject));
 
     subject.notify();
-    QCOMPARE(observer.updateCount, 2);
+    MNE_COMPARE(observer.updateCount, 2);
 }
 
 //=============================================================================================================
@@ -156,17 +148,17 @@ void TestRtServerObserverPattern::testNotifyDisabled()
     subject.attach(&observer);
     other.attach(&observer);
 
-    QVERIFY(subject.notify_enabled());
+    MNE_VERIFY(subject.notify_enabled());
     subject.set_notify_enabled(false);
     subject.notify();
-    QCOMPARE(observer.updateCount, 0);
+    MNE_COMPARE(observer.updateCount, 0);
 
     other.notify(); // suspending one subject leaves the others alone
-    QCOMPARE(observer.updateCount, 1);
+    MNE_COMPARE(observer.updateCount, 1);
 
     subject.set_notify_enabled(true);
     subject.notify();
-    QCOMPARE(observer.updateCount, 2);
+    MNE_COMPARE(observer.updateCount, 2);
 }
 
 //=============================================================================================================
@@ -192,13 +184,13 @@ void TestRtServerObserverPattern::testMultipleObserversInOrder()
     subject.attach(&obs1);
     subject.attach(&obs2);
     subject.notify();
-    QCOMPARE(order, (std::vector<int>{3, 1, 2}));
+    MNE_COMPARE(order, (std::vector<int>{3, 1, 2}));
 
     subject.detach(&obs1);
     subject.notify();
-    QCOMPARE(obs1.updateCount, 1);
-    QCOMPARE(obs2.updateCount, 2);
-    QCOMPARE(obs3.updateCount, 2);
+    MNE_COMPARE(obs1.updateCount, 1);
+    MNE_COMPARE(obs2.updateCount, 2);
+    MNE_COMPARE(obs3.updateCount, 2);
 }
 
 //=============================================================================================================
@@ -219,14 +211,14 @@ void TestRtServerObserverPattern::testDetachDuringNotify()
     subject.attach(&second);
 
     subject.notify();
-    QCOMPARE(first.updateCount, 1);
-    QCOMPARE(second.updateCount, 1); // still notified in this round
-    QCOMPARE(late->updateCount, 0);  // joins from the next round on
+    MNE_COMPARE(first.updateCount, 1);
+    MNE_COMPARE(second.updateCount, 1); // still notified in this round
+    MNE_COMPARE(late->updateCount, 0);  // joins from the next round on
 
     subject.notify();
-    QCOMPARE(first.updateCount, 1);
-    QCOMPARE(second.updateCount, 2);
-    QCOMPARE(late->updateCount, 1);
+    MNE_COMPARE(first.updateCount, 1);
+    MNE_COMPARE(second.updateCount, 2);
+    MNE_COMPARE(late->updateCount, 1);
 }
 
 //=============================================================================================================
@@ -237,16 +229,15 @@ void TestRtServerObserverPattern::testCommand()
     std::vector<std::unique_ptr<ICommand>> queue;
     queue.push_back(std::make_unique<LogCommand>(log, 1));
     queue.push_back(std::make_unique<LogCommand>(log, 2));
-    QVERIFY(log.empty()); // nothing runs until executed
+    MNE_VERIFY(log.empty()); // nothing runs until executed
     for (const auto& command : queue) {
         command->execute();
     }
-    QCOMPARE(log, (std::vector<int>{1, 2}));
+    MNE_COMPARE(log, (std::vector<int>{1, 2}));
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestRtServerObserverPattern)
-#include "test_rtserver_observer_pattern.moc"
+MNE_TEST_MAIN(TestRtServerObserverPattern, MNE_TEST(testAttachDetach), MNE_TEST(testNotify), MNE_TEST(testNotifyDisabled), MNE_TEST(testMultipleObserversInOrder), MNE_TEST(testDetachDuringNotify), MNE_TEST(testCommand))

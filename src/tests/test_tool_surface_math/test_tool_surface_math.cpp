@@ -40,11 +40,19 @@
 #undef main
 
 //=============================================================================================================
-// QT INCLUDES
+// INCLUDES
 //=============================================================================================================
 
-#include <QtTest>
-#include <QCoreApplication>
+#include "../common/mne_test.h"
+#include <mne/base/string_utils.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <string>
+#include <cmath>
+#include <algorithm>
 
 //=============================================================================================================
 // Helper: build an icosahedron mesh for testing
@@ -77,11 +85,9 @@ static void buildTestIcosahedron(MatrixX3f& rr, MatrixX3i& tris, float radius = 
 
 //=============================================================================================================
 
-class TestToolSurfaceMath : public QObject
+class TestToolSurfaceMath
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // --- buildAdjacency tests ---
@@ -119,14 +125,14 @@ private slots:
     void cleanupTestCase();
 
 private:
-    QString m_sResourcePath;
+    std::string m_sResourcePath;
 };
 
 //=============================================================================================================
 
 void TestToolSurfaceMath::initTestCase()
 {
-    QString binDir = QCoreApplication::applicationDirPath();
+    std::string binDir = mne::utf8_from_path(mne::executable_dir());
     m_sResourcePath = binDir + "/../resources/data/mne-cpp-test-data/";
 }
 
@@ -141,11 +147,11 @@ void TestToolSurfaceMath::testBuildAdjacencyIcosahedron()
     buildTestIcosahedron(rr, tris);
 
     auto adj = buildAdjacency(rr, tris);
-    QCOMPARE((int)adj.size(), 12); // 12 vertices
+    MNE_COMPARE((int)adj.size(), 12); // 12 vertices
 
     // Each vertex of an icosahedron has exactly 5 neighbors
     for (int i = 0; i < 12; i++) {
-        QCOMPARE((int)adj[i].size(), 5);
+        MNE_COMPARE((int)adj[i].size(), 5);
     }
 }
 
@@ -158,11 +164,11 @@ void TestToolSurfaceMath::testBuildAdjacencyVertexDegrees()
     tris << 0, 1, 2;
 
     auto adj = buildAdjacency(rr, tris);
-    QCOMPARE((int)adj.size(), 3);
+    MNE_COMPARE((int)adj.size(), 3);
     // Each vertex connects to 2 others
-    QCOMPARE((int)adj[0].size(), 2);
-    QCOMPARE((int)adj[1].size(), 2);
-    QCOMPARE((int)adj[2].size(), 2);
+    MNE_COMPARE((int)adj[0].size(), 2);
+    MNE_COMPARE((int)adj[1].size(), 2);
+    MNE_COMPARE((int)adj[2].size(), 2);
 }
 
 void TestToolSurfaceMath::testBuildAdjacencyTriangle()
@@ -178,14 +184,14 @@ void TestToolSurfaceMath::testBuildAdjacencyTriangle()
     bool found01 = false;
     for (auto& [neighbor, dist] : adj[0]) {
         if (neighbor == 1) {
-            QVERIFY(qAbs(dist - 3.0f) < 1e-4f);
+            MNE_VERIFY(std::abs(dist - 3.0f) < 1e-4f);
             found01 = true;
         }
         if (neighbor == 2) {
-            QVERIFY(qAbs(dist - 4.0f) < 1e-4f);
+            MNE_VERIFY(std::abs(dist - 4.0f) < 1e-4f);
         }
     }
-    QVERIFY(found01);
+    MNE_VERIFY(found01);
 }
 
 //=============================================================================================================
@@ -206,15 +212,15 @@ void TestToolSurfaceMath::testDijkstraSingleSource()
     VectorXf dist;
     multiSourceDijkstra(adj, sourceVerts, 12, nearest, dist);
 
-    QCOMPARE(nearest.size(), (Eigen::Index)12);
-    QCOMPARE(dist.size(), (Eigen::Index)12);
+    MNE_COMPARE(nearest.size(), (Eigen::Index)12);
+    MNE_COMPARE(dist.size(), (Eigen::Index)12);
     // Source vertex should map to itself with distance 0
-    QCOMPARE(nearest(0), 0);
-    QVERIFY(dist(0) < 1e-6f);
+    MNE_COMPARE(nearest(0), 0);
+    MNE_VERIFY(dist(0) < 1e-6f);
     // All vertices should map to source 0
     for (int i = 0; i < 12; i++) {
-        QCOMPARE(nearest(i), 0);
-        QVERIFY(dist(i) >= 0.0f);
+        MNE_COMPARE(nearest(i), 0);
+        MNE_VERIFY(dist(i) >= 0.0f);
     }
 }
 
@@ -233,11 +239,11 @@ void TestToolSurfaceMath::testDijkstraMultipleSource()
     multiSourceDijkstra(adj, sourceVerts, 12, nearest, dist);
 
     // Each source vertex should map to itself
-    QCOMPARE(nearest(0), 0);
-    QCOMPARE(nearest(3), 3);
+    MNE_COMPARE(nearest(0), 0);
+    MNE_COMPARE(nearest(3), 3);
     // All vertices should map to either source 0 or 3
     for (int i = 0; i < 12; i++) {
-        QVERIFY(nearest(i) == 0 || nearest(i) == 3);
+        MNE_VERIFY(nearest(i) == 0 || nearest(i) == 3);
     }
 }
 
@@ -269,7 +275,7 @@ void TestToolSurfaceMath::testDijkstraDistances()
                 isNeighbor = true;
         }
         if (!isNeighbor && i != 0) {
-            QVERIFY(dist(i) >= maxNeighborDist - 1e-5f);
+            MNE_VERIFY(dist(i) >= maxNeighborDist - 1e-5f);
         }
     }
 }
@@ -291,8 +297,8 @@ void TestToolSurfaceMath::testDijkstraAllVertices()
     multiSourceDijkstra(adj, sourceVerts, 12, nearest, dist);
 
     for (int i = 0; i < 12; i++) {
-        QCOMPARE(nearest(i), i);
-        QVERIFY(dist(i) < 1e-6f);
+        MNE_COMPARE(nearest(i), i);
+        MNE_VERIFY(dist(i) < 1e-6f);
     }
 }
 
@@ -307,9 +313,9 @@ void TestToolSurfaceMath::testBuildNearestMapIdentity()
     sphere << 1, 0, 0, 0, 1, 0, 0, 0, 1, -1, 0, 0;
 
     VectorXi nearestMap = buildNearestMap(sphere, sphere);
-    QCOMPARE(nearestMap.size(), (Eigen::Index)4);
+    MNE_COMPARE(nearestMap.size(), (Eigen::Index)4);
     for (int i = 0; i < 4; i++) {
-        QCOMPARE(nearestMap(i), i);
+        MNE_COMPARE(nearestMap(i), i);
     }
 }
 
@@ -323,9 +329,9 @@ void TestToolSurfaceMath::testBuildNearestMapScaled()
     dst << 2, 0, 0, 0, 2, 0, 0, 0, 2; // Same directions, different magnitudes
 
     VectorXi nearestMap = buildNearestMap(src, dst);
-    QCOMPARE(nearestMap.size(), (Eigen::Index)3);
+    MNE_COMPARE(nearestMap.size(), (Eigen::Index)3);
     for (int i = 0; i < 3; i++) {
-        QCOMPARE(nearestMap(i), i);
+        MNE_COMPARE(nearestMap(i), i);
     }
 }
 
@@ -339,8 +345,8 @@ void TestToolSurfaceMath::testBuildNearestMapOffset()
 
     VectorXi nearestMap = buildNearestMap(src, dst);
     // dst[0] is closest to src[0], dst[1] to src[1]
-    QCOMPARE(nearestMap(0), 0);
-    QCOMPARE(nearestMap(1), 1);
+    MNE_COMPARE(nearestMap(0), 0);
+    MNE_COMPARE(nearestMap(1), 1);
 }
 
 //=============================================================================================================
@@ -355,9 +361,9 @@ void TestToolSurfaceMath::testComputeMorphMapIdentity()
     buildTestIcosahedron(rr, tris);
 
     SparseMatrix<double> M = MorphMap::compute(rr, tris, rr).toEigen();
-    QCOMPARE(M.rows(), (Eigen::Index)12);
-    QCOMPARE(M.cols(), (Eigen::Index)12);
-    QVERIFY((MatrixXd(M) - MatrixXd::Identity(12, 12)).cwiseAbs().maxCoeff() < 1e-5);
+    MNE_COMPARE(M.rows(), (Eigen::Index)12);
+    MNE_COMPARE(M.cols(), (Eigen::Index)12);
+    MNE_VERIFY((MatrixXd(M) - MatrixXd::Identity(12, 12)).cwiseAbs().maxCoeff() < 1e-5);
 }
 
 void TestToolSurfaceMath::testComputeMorphMapSparse()
@@ -372,15 +378,15 @@ void TestToolSurfaceMath::testComputeMorphMapSparse()
     dst.row(1) = (0.6f * rr.row(tris(9, 0)) + 0.3f * rr.row(tris(9, 1)) + 0.1f * rr.row(tris(9, 2))).normalized();
 
     MatrixXd M(MorphMap::compute(rr, tris, dst).toEigen());
-    QCOMPARE(M.rows(), (Eigen::Index)2);
-    QCOMPARE(M.cols(), (Eigen::Index)12);
+    MNE_COMPARE(M.rows(), (Eigen::Index)2);
+    MNE_COMPARE(M.cols(), (Eigen::Index)12);
     for (int c = 0; c < 3; ++c) {
-        QVERIFY(qAbs(M(0, tris(4, c)) - 1.0 / 3.0) < 1e-4);
+        MNE_VERIFY(std::abs(M(0, tris(4, c)) - 1.0 / 3.0) < 1e-4);
     }
-    QVERIFY(M(1, tris(9, 0)) > M(1, tris(9, 1)));
-    QVERIFY(M(1, tris(9, 1)) > M(1, tris(9, 2)));
-    QVERIFY(M(1, tris(9, 2)) > 0.0);
-    QCOMPARE((M.array() != 0.0).count(), (Eigen::Index)6);
+    MNE_VERIFY(M(1, tris(9, 0)) > M(1, tris(9, 1)));
+    MNE_VERIFY(M(1, tris(9, 1)) > M(1, tris(9, 2)));
+    MNE_VERIFY(M(1, tris(9, 2)) > 0.0);
+    MNE_COMPARE((M.array() != 0.0).count(), (Eigen::Index)6);
 }
 
 void TestToolSurfaceMath::testComputeMorphMapRowSum()
@@ -400,13 +406,13 @@ void TestToolSurfaceMath::testComputeMorphMapRowSum()
 
     SparseMatrix<double> M = MorphMap::compute(rr, tris, dst).toEigen();
     const VectorXd rowSums = M * VectorXd::Ones(12);
-    QVERIFY((rowSums.array() - 1.0).abs().maxCoeff() < 1e-5);
+    MNE_VERIFY((rowSums.array() - 1.0).abs().maxCoeff() < 1e-5);
 
     const MatrixXd mapped = M * rr.cast<double>();
     for (int i = 0; i < dst.rows(); ++i) {
         // Unit icosahedron inradius is 0.7947: the foot is at most 1 - 0.7947 away
-        QVERIFY((mapped.row(i) - dst.row(i).cast<double>()).norm() < 0.21);
-        QVERIFY(mapped.row(i).norm() > 0.79);
+        MNE_VERIFY((mapped.row(i) - dst.row(i).cast<double>()).norm() < 0.21);
+        MNE_VERIFY(mapped.row(i).norm() > 0.79);
     }
 }
 
@@ -420,12 +426,12 @@ void TestToolSurfaceMath::testAzimuthalProjectionNorthPole()
     Vector3f center(0, 0, 0);
     Vector3f pos(0, 0, 1); // Top of unit sphere
     float radius = 1.0f;
-    float x, y;
+    float x = 0.0f, y = 0.0f;
     azimuthalProjection(pos, center, radius, x, y);
 
     // North pole → center of projection
-    QVERIFY(qAbs(x) < 1e-4f);
-    QVERIFY(qAbs(y) < 1e-4f);
+    MNE_VERIFY(std::abs(x) < 1e-4f);
+    MNE_VERIFY(std::abs(y) < 1e-4f);
 }
 
 void TestToolSurfaceMath::testAzimuthalProjectionEquator()
@@ -434,7 +440,7 @@ void TestToolSurfaceMath::testAzimuthalProjectionEquator()
     Vector3f center(0, 0, 0);
     float radius = 1.0f;
 
-    float x1, y1, x2, y2;
+    float x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
     azimuthalProjection(Vector3f(1, 0, 0), center, radius, x1, y1);
     azimuthalProjection(Vector3f(0, 1, 0), center, radius, x2, y2);
 
@@ -442,8 +448,8 @@ void TestToolSurfaceMath::testAzimuthalProjectionEquator()
     float dist2 = std::sqrt(x2 * x2 + y2 * y2);
 
     // Both should be at the same distance from center (equidistant projection)
-    QVERIFY(qAbs(dist1 - dist2) < 0.1f);
-    QVERIFY(dist1 > 0);
+    MNE_VERIFY(std::abs(dist1 - dist2) < 0.1f);
+    MNE_VERIFY(dist1 > 0);
 }
 
 void TestToolSurfaceMath::testAzimuthalProjectionSymmetry()
@@ -451,14 +457,14 @@ void TestToolSurfaceMath::testAzimuthalProjectionSymmetry()
     // Symmetric points should project symmetrically
     Vector3f center(0, 0, 0);
     float radius = 1.0f;
-    float x1, y1, x2, y2;
+    float x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
 
     azimuthalProjection(Vector3f(1, 0, 0), center, radius, x1, y1);
     azimuthalProjection(Vector3f(-1, 0, 0), center, radius, x2, y2);
 
     // Should be symmetric about origin
-    QVERIFY(qAbs(x1 + x2) < 0.1f);
-    QVERIFY(qAbs(y1 + y2) < 0.1f);
+    MNE_VERIFY(std::abs(x1 + x2) < 0.1f);
+    MNE_VERIFY(std::abs(y1 + y2) < 0.1f);
 }
 
 //=============================================================================================================
@@ -472,8 +478,8 @@ void TestToolSurfaceMath::testSmoothingOperatorSize()
     buildTestIcosahedron(rr, tris);
 
     SparseMatrix<double> S = buildSmoothingOperator(tris, 12);
-    QCOMPARE(S.rows(), (Eigen::Index)12);
-    QCOMPARE(S.cols(), (Eigen::Index)12);
+    MNE_COMPARE(S.rows(), (Eigen::Index)12);
+    MNE_COMPARE(S.cols(), (Eigen::Index)12);
 }
 
 void TestToolSurfaceMath::testSmoothingOperatorRowSum()
@@ -490,7 +496,7 @@ void TestToolSurfaceMath::testSmoothingOperatorRowSum()
         for (SparseMatrix<double>::InnerIterator it(S, i); it; ++it) {
             rowSum += it.value();
         }
-        QVERIFY(qAbs(rowSum - 1.0) < 1e-10);
+        MNE_VERIFY(std::abs(rowSum - 1.0) < 1e-10);
     }
 }
 
@@ -504,11 +510,11 @@ void TestToolSurfaceMath::testSmoothingOperatorConnectivity()
     SparseMatrix<double> S = buildSmoothingOperator(tris, 12);
 
     for (int i = 0; i < 12; i++) {
-        QVERIFY(qAbs(S.coeff(i, i)) < 1e-10); // No self-weight
+        MNE_VERIFY(std::abs(S.coeff(i, i)) < 1e-10); // No self-weight
     }
 
     // Non-zero off-diagonals should correspond to mesh edges
-    QVERIFY(S.nonZeros() == 12 * 5); // 12 vertices × 5 neighbors each
+    MNE_VERIFY(S.nonZeros() == 12 * 5); // 12 vertices × 5 neighbors each
 }
 
 void TestToolSurfaceMath::testSmoothingOperatorIteration()
@@ -526,9 +532,9 @@ void TestToolSurfaceMath::testSmoothingOperatorIteration()
     VectorXd smoothed = S * data;
 
     // Vertex 0 should now be 0 (no self-weight)
-    QVERIFY(qAbs(smoothed(0)) < 1e-10);
+    MNE_VERIFY(std::abs(smoothed(0)) < 1e-10);
     // Neighbors of vertex 0 should have 1/5 each
-    QVERIFY(smoothed.sum() > 0.99); // Total mass preserved
+    MNE_VERIFY(smoothed.sum() > 0.99); // Total mass preserved
 }
 
 //=============================================================================================================
@@ -539,5 +545,4 @@ void TestToolSurfaceMath::cleanupTestCase()
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestToolSurfaceMath)
-#include "test_tool_surface_math.moc"
+MNE_TEST_MAIN(TestToolSurfaceMath, MNE_TEST(testBuildAdjacencyIcosahedron), MNE_TEST(testBuildAdjacencyVertexDegrees), MNE_TEST(testBuildAdjacencyTriangle), MNE_TEST(testDijkstraSingleSource), MNE_TEST(testDijkstraMultipleSource), MNE_TEST(testDijkstraDistances), MNE_TEST(testDijkstraAllVertices), MNE_TEST(testBuildNearestMapIdentity), MNE_TEST(testBuildNearestMapScaled), MNE_TEST(testBuildNearestMapOffset), MNE_TEST(testComputeMorphMapIdentity), MNE_TEST(testComputeMorphMapSparse), MNE_TEST(testComputeMorphMapRowSum), MNE_TEST(testAzimuthalProjectionNorthPole), MNE_TEST(testAzimuthalProjectionEquator), MNE_TEST(testAzimuthalProjectionSymmetry), MNE_TEST(testSmoothingOperatorSize), MNE_TEST(testSmoothingOperatorRowSum), MNE_TEST(testSmoothingOperatorConnectivity), MNE_TEST(testSmoothingOperatorIteration))
