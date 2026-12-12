@@ -24,9 +24,13 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <limits>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 //=============================================================================================================
@@ -123,6 +127,21 @@ public:
         MNE_COMPARE(m_rows, (std::vector<std::string>{"two", "x=3"}));
     }
 
+    /** Polling until a value arrives, and the statements that must throw. */
+    void pollingAndExceptions()
+    {
+        std::atomic<int> value = 0;
+        std::thread writer([&value] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            value = 3;
+        });
+        MNE_TRY_COMPARE(value.load(), 3);
+        writer.join();
+        MNE_TRY_COMPARE_WITH_TIMEOUT(value.load() * 0.5, 1.5, 100);
+        MNE_VERIFY_THROWS_EXCEPTION(std::out_of_range, (void)std::vector<int>().at(1));
+        MNE_VERIFY_THROWS_EXCEPTION(std::exception, throw std::runtime_error("any std::exception"));
+    }
+
     /** The failing suite as a second process: its output lines and its exit code. */
     void failingSuite()
     {
@@ -132,7 +151,7 @@ public:
         options.timeout = std::chrono::seconds(60);
         const mne::ProcessResult run = mne::run_process(self, std::vector<std::string>{}, options);
         MNE_VERIFY2(run.started, run.error);
-        MNE_COMPARE(run.exit_code, 4);
+        MNE_COMPARE(run.exit_code, 6);
         const std::string& out = run.std_out;
         MNE_VERIFY2(out.find("FAIL!  : TestFailing::comparison() Compared values are not the same") != std::string::npos, out);
         MNE_VERIFY2(out.find("Actual   (1 + 1): 2") != std::string::npos, out);
@@ -141,7 +160,13 @@ public:
         MNE_VERIFY2(out.find("PASS   : TestFailing::rows(good)") != std::string::npos, out);
         MNE_VERIFY2(out.find("FAIL!  : TestFailing::checked() CHECK(false) failed") != std::string::npos, out);
         MNE_VERIFY2(out.find("SKIP   : TestFailing::skipped() why") != std::string::npos, out);
-        MNE_VERIFY2(out.find("Totals: 2 passed, 4 failed, 1 skipped") != std::string::npos, out);
+        MNE_VERIFY2(out.find("FAIL!  : TestFailing::notThrown() Expected exception of type std::runtime_error to be thrown but no "
+                             "exception caught") != std::string::npos,
+                    out);
+        MNE_VERIFY2(out.find("FAIL!  : TestFailing::otherThrown() Expected exception of type std::runtime_error to be thrown but "
+                             "another exception caught") != std::string::npos,
+                    out);
+        MNE_VERIFY2(out.find("Totals: 2 passed, 6 failed, 1 skipped") != std::string::npos, out);
         // A failed check ends the function: the line after it never ran
         MNE_VERIFY2(out.find("after the failure") == std::string::npos, out);
     }
@@ -197,7 +222,17 @@ public:
 
     void passes()
     {
-        MNE_VERIFY(true);
+        MNE_COMPARE(1 + 1, 2);
+    }
+
+    void notThrown()
+    {
+        MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error, (void)0);
+    }
+
+    void otherThrown()
+    {
+        MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error, throw 1);
     }
 };
 
@@ -212,12 +247,13 @@ int main(int argc, char** argv)
     if (std::getenv("MNE_TEST_RUN_FAILING") != nullptr) {
         using MneTestSuite = TestFailing;
         return mne::test::run<TestFailing>("TestFailing",
-                                           {MNE_TEST(comparison), MNE_TEST(verified), MNE_TEST_DATA(rows), MNE_TEST(checked), MNE_TEST(skipped), MNE_TEST(passes)},
+                                           {MNE_TEST(comparison), MNE_TEST(verified), MNE_TEST_DATA(rows), MNE_TEST(checked), MNE_TEST(skipped), MNE_TEST(passes),
+                                            MNE_TEST(notThrown), MNE_TEST(otherThrown)},
                                            argc, argv);
     }
     using MneTestSuite = TestFramework;
     return mne::test::run<TestFramework>("TestFramework",
                                          {MNE_TEST(floatingPoint), MNE_TEST(stringsAndIntegers), MNE_TEST_DATA(square), MNE_TEST(skipped),
-                                          MNE_TEST(hooksAndRows), MNE_TEST(failingSuite)},
+                                          MNE_TEST(hooksAndRows), MNE_TEST(pollingAndExceptions), MNE_TEST(failingSuite)},
                                          argc, argv);
 }

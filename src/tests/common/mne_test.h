@@ -14,7 +14,8 @@
  * table names the function that fills it (MNE_TEST_DATA). The checks follow Qt Test, so a test ported from it keeps
  * its shape and its output: MNE_VERIFY, MNE_VERIFY2, MNE_COMPARE (with Qt Test's comparison of floating-point
  * values), MNE_SKIP, MNE_FAIL and MNE_FETCH end or read the current function; MNE_CHECK counts a failure and goes
- * on (for helpers that return a value). The output lines are Qt Test's (PASS, FAIL!, SKIP, Totals), which
+ * on (for helpers that return a value); MNE_TRY_VERIFY and MNE_TRY_COMPARE poll until a timeout and
+ * MNE_VERIFY_THROWS_EXCEPTION expects an exception. The output lines are Qt Test's (PASS, FAIL!, SKIP, Totals), which
  * scripts/quality/summarize_test_run.py reads.
  *
  * @code
@@ -649,5 +650,38 @@ int run(const char* suiteName, std::vector<detail::Function<Suite>> functions, i
 
 /** MNE_TRY_VERIFY_WITH_TIMEOUT with Qt Test's 5 s. @since 3.0.0 */
 #define MNE_TRY_VERIFY(condition) MNE_TRY_VERIFY_WITH_TIMEOUT(condition, 5000)
+
+/** Polls until @p actual equals @p expected or @p timeout_ms have passed; then as MNE_COMPARE. @since 3.0.0 */
+#define MNE_TRY_COMPARE_WITH_TIMEOUT(actual, expected, timeout_ms)                                                   \
+    do {                                                                                                             \
+        const auto mneTestUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);          \
+        while (!mne::test::detail::equal((actual), (expected)) && std::chrono::steady_clock::now() < mneTestUntil) { \
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));                                              \
+        }                                                                                                            \
+        MNE_COMPARE(actual, expected);                                                                               \
+    } while (false)
+
+/** MNE_TRY_COMPARE_WITH_TIMEOUT with Qt Test's 5 s. @since 3.0.0 */
+#define MNE_TRY_COMPARE(actual, expected) MNE_TRY_COMPARE_WITH_TIMEOUT(actual, expected, 5000)
+
+/** Ends the running function with a failure unless the statement after @p ExceptionType throws one. @since 3.0.0 */
+#define MNE_VERIFY_THROWS_EXCEPTION(ExceptionType, ...)                                                                        \
+    do {                                                                                                                       \
+        bool mneTestThrown = false;                                                                                            \
+        try {                                                                                                                  \
+            __VA_ARGS__;                                                                                                       \
+        } catch (const ExceptionType&) {                                                                                       \
+            mneTestThrown = true;                                                                                              \
+        } catch (...) {                                                                                                        \
+            mne::test::detail::fail("Expected exception of type " #ExceptionType " to be thrown but another exception caught", \
+                                    __FILE__, __LINE__);                                                                       \
+            return;                                                                                                            \
+        }                                                                                                                      \
+        if (!mneTestThrown) {                                                                                                  \
+            mne::test::detail::fail("Expected exception of type " #ExceptionType " to be thrown but no exception caught",      \
+                                    __FILE__, __LINE__);                                                                       \
+            return;                                                                                                            \
+        }                                                                                                                      \
+    } while (false)
 
 #endif // MNE_TESTS_MNE_TEST_H
