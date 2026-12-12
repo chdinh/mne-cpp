@@ -131,8 +131,13 @@ int child(int argc, char* argv[])
     } else if (mode == "sleep") {
         std::this_thread::sleep_for(10s);
     } else if (mode == "crash") {
-        // Ended by a signal without a crash report (std::abort() opens the system's crash dialog on macOS)
+        // Ended by a signal without a crash report (std::abort() opens the system's crash dialog on macOS); Windows has no
+        // SIGKILL and reportsACrash() is skipped there
+#ifdef _WIN32
+        std::_Exit(3);
+#else
         std::raise(SIGKILL);
+#endif
     } else if (mode == "touch") {
         put(stdout, "touched\n");
         std::fflush(stdout);
