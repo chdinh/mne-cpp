@@ -66,6 +66,7 @@
 #include <memory>
 #include <vector>
 #include <cassert>
+#include <limits>
 #include <cmath>
 #include <numbers>
 
@@ -1237,7 +1238,8 @@ bool DipoleFitData::fit_one(DipoleFitData* fit,
     int report_interval = verbose ? 1 : -1; /* How often to report the intermediate result */
 
     int best;
-    float good, final_val;
+    float good = 0.0f;
+    float final_val = std::numeric_limits<float>::max();
     Eigen::Vector3f rd_final, Q;
     FitDipUserRec user;
     int k, neval, neval_tot, nchan, ncomp;
