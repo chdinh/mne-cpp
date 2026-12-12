@@ -16,7 +16,9 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
+#include <mne/base/temporary_directory.h>
 #ifndef WASMBUILD
 #include <mne/ml/model_trainer.h>
 #include <mne/pybridge/python_runner.h>
@@ -26,20 +28,12 @@
 #endif
 
 //=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
-#include <QTemporaryDir>
-#include <QFile>
-#include <QTextStream>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <string>
 
 //=============================================================================================================
@@ -56,11 +50,9 @@ using namespace mne;
  *
  * @brief Tests for ModelTrainer Python bridge.
  */
-class TestMLModelTrainer : public QObject
+class TestMLModelTrainer
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     void testConstruction();
@@ -72,7 +64,7 @@ private slots:
     void cleanupTestCase();
 
 private:
-    QTemporaryDir m_tempDir;
+    mne::TemporaryDirectory m_tempDir{"test_ml_model_trainer"};
     bool m_pythonAvailable = false;
 };
 
@@ -85,7 +77,7 @@ void TestMLModelTrainer::initTestCase()
     m_pythonAvailable = trainer.runner().is_python_available();
     Log::debug("Python detection: available= {} MNE_REQUIRE_PYTHON= {}", m_pythonAvailable, PythonTestHelper::is_python_required());
 #endif
-    QVERIFY(m_tempDir.isValid());
+    MNE_VERIFY(m_tempDir.is_valid());
 }
 
 //=============================================================================================================
@@ -114,7 +106,7 @@ void TestMLModelTrainer::testCheckPrerequisitesStdlib()
 
     // "os" is always available in Python standard library
     const mne::StringList missing = trainer.check_prerequisites({"os"});
-    QVERIFY2(missing.empty(), ("Expected 'os' to be importable, missing: " + mne::join(missing, ", ")).c_str());
+    MNE_VERIFY2(missing.empty(), ("Expected 'os' to be importable, missing: " + mne::join(missing, ", ")).c_str());
 #endif
 }
 
@@ -129,8 +121,8 @@ void TestMLModelTrainer::testCheckPrerequisitesNonexistent()
 
     // A nonexistent package should appear in the missing list
     const mne::StringList missing = trainer.check_prerequisites({"os", "nonexistent_xyz_package_12345"});
-    QVERIFY2(missing == mne::StringList{"nonexistent_xyz_package_12345"},
-             "Nonexistent package should be reported as missing");
+    MNE_VERIFY2(missing == mne::StringList{"nonexistent_xyz_package_12345"},
+                "Nonexistent package should be reported as missing");
 #endif
 }
 
@@ -142,18 +134,17 @@ void TestMLModelTrainer::testRunTrivialScript()
     GUARD_PYTHON(m_pythonAvailable, "Python not available for ModelTrainer");
 
     // Write a trivial Python script
-    QString scriptPath = m_tempDir.filePath("trivial.py");
-    QFile file(scriptPath);
-    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
-    QTextStream out(&file);
-    out << "print('hello from trainer')\n";
+    const std::filesystem::path scriptPath = m_tempDir.file_path("trivial.py");
+    std::ofstream file(scriptPath);
+    MNE_VERIFY(file.is_open());
+    file << "print('hello from trainer')\n";
     file.close();
 
     ModelTrainer trainer;
-    const PythonRunnerResult result = trainer.run(scriptPath.toStdString(), {});
+    const PythonRunnerResult result = trainer.run(scriptPath, {});
 
-    QVERIFY2(result.success, std::format("Script failed: exit={}, stderr={}", result.exit_code, result.std_err).c_str());
-    QCOMPARE(result.std_out, std::string("hello from trainer"));
+    MNE_VERIFY2(result.success, std::format("Script failed: exit={}, stderr={}", result.exit_code, result.std_err).c_str());
+    MNE_COMPARE(result.std_out, std::string("hello from trainer"));
 #endif
 }
 
@@ -170,7 +161,7 @@ void TestMLModelTrainer::testRunnerAccess()
     PythonRunnerConfig config = runner.config();
     config.python_exe = "python-that-does-not-exist";
     runner.set_config(config);
-    QVERIFY(!trainer.run("unused.py").success);
+    MNE_VERIFY(!trainer.run("unused.py").success);
 #endif
 }
 
@@ -182,5 +173,4 @@ void TestMLModelTrainer::cleanupTestCase()
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMLModelTrainer)
-#include "test_ml_model_trainer.moc"
+MNE_TEST_MAIN(TestMLModelTrainer, MNE_TEST(testConstruction), MNE_TEST(testCheckPrerequisitesStdlib), MNE_TEST(testCheckPrerequisitesNonexistent), MNE_TEST(testRunTrivialScript), MNE_TEST(testRunnerAccess))

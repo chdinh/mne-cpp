@@ -7,12 +7,13 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     November 2026
- * @brief    QtTest guards that skip or fail a test slot when Python or a Python package is missing.
+ * @brief    Guards that skip or fail a test function when Python or a Python package is missing.
  *
- * @c GUARD_PYTHON / @c GUARD_PYTHON_PACKAGE @c QSKIP a test cleanly when Python is missing on developer machines but
- * escalate to @c QFAIL when @c MNE_REQUIRE_PYTHON=true, so CI runs can never silently skip cross-language regression
- * coverage. They lived in @c pybridge/python_test_helper.h until 3.0.0; they expand to QtTest macros, so they belong
- * to the QtTest test frames and keep @c mne_pybridge free of Qt.
+ * @c GUARD_PYTHON / @c GUARD_PYTHON_PACKAGE skip a test function (@c MNE_SKIP) with its reason when Python is missing
+ * on developer machines but fail it (@c MNE_FAIL) when @c MNE_REQUIRE_PYTHON=true, so CI runs can never silently skip
+ * cross-language regression coverage. They lived in @c pybridge/python_test_helper.h until 3.0.0; they expand to the
+ * macros of the test framework (@c mne_test.h, D60), so they belong to the tests and keep @c mne_pybridge free of
+ * any test framework.
  */
 
 #ifndef MNE_TESTFRAMES_PYTHON_GUARD_H
@@ -22,13 +23,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "mne_test.h"
 #include "python_test_helper.h"
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -41,26 +37,26 @@
 //=============================================================================================================
 
 /**
- * @brief Skips (or fails) the current QtTest slot if a condition does not hold.
+ * @brief Skips (or fails) the current test function if a condition does not hold.
  *
- * Without @c MNE_REQUIRE_PYTHON the slot is skipped with a clear message; with @c MNE_REQUIRE_PYTHON=true it fails,
+ * Without @c MNE_REQUIRE_PYTHON the function is skipped with a clear message; with @c MNE_REQUIRE_PYTHON=true it fails,
  * so a missing Python installation is never silently ignored in CI.
  *
  * @param available  Condition, e.g. @c helper.is_available().
  * @param reason     Message, anything a @c std::string can be constructed from.
  */
-#define GUARD_PYTHON(available, reason)                                                  \
-    do {                                                                                 \
-        if (!(available)) {                                                              \
-            const std::string guardReason_(reason);                                      \
-            if (mne::PythonTestHelper::is_python_required())                             \
-                QFAIL(("HARD FAIL (MNE_REQUIRE_PYTHON=true): " + guardReason_).c_str()); \
-            QSKIP(("SKIP: " + guardReason_).c_str());                                    \
-        }                                                                                \
+#define GUARD_PYTHON(available, reason)                                           \
+    do {                                                                          \
+        if (!(available)) {                                                       \
+            const std::string guardReason_(reason);                               \
+            if (mne::PythonTestHelper::is_python_required())                      \
+                MNE_FAIL("HARD FAIL (MNE_REQUIRE_PYTHON=true): " + guardReason_); \
+            MNE_SKIP("SKIP: " + guardReason_);                                    \
+        }                                                                         \
     } while (0)
 
 /**
- * @brief Skips (or fails) the current QtTest slot if a Python package is missing.
+ * @brief Skips (or fails) the current test function if a Python package is missing.
  *
  * @param helper       A @c mne::PythonTestHelper.
  * @param packageName  Module name, e.g. "sklearn".

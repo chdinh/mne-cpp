@@ -24,32 +24,24 @@
  *  -----------------------------------------------------------------
  *
  *  When Python / MNE-Python / scikit-learn are not available the test
- *  gracefully QSKIPs rather than failing CI.
+ *  gracefully skips rather than failing CI.
  */
 
 //=============================================================================================================
 // INCLUDES
 //=============================================================================================================
 
-#include <mne/base/log.h>
+#include "../common/mne_test.h"
 #include "../common/python_guard.h"
+#include "../common/python_test_helper.h"
+#include <mne/base/log.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/stats/covariance_estimator.h>
 #include <mne/io/io.h>
 #include <mne/core/raw.h>
 #include <mne/math/matrix_io.h>
-#include "../common/python_test_helper.h"
 #include <mne/base/string_utils.h>
 #include <mne/io/fiff/fiff_raw_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QDir>
-#include <QtTest>
-#include <QObject>
-#include <QFile>
-#include <QTemporaryDir>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -61,9 +53,13 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <filesystem>
 #include <format>
 #include <optional>
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -84,11 +80,9 @@ using namespace Eigen;
  *   - The comparison tolerance
  * to create new cross-validation tests for any algorithm.
  */
-class TestCrossvalCovariance : public QObject
+class TestCrossvalCovariance
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     //--- Cross-validation tests (require Python + mne + sklearn) ---
@@ -108,9 +102,9 @@ private:
     void computePythonCovariance();
 
     // Shared test state
-    QString m_sDataPath;
-    QString m_sRawFile;
-    QTemporaryDir m_tempDir;
+    std::string m_sDataPath;
+    std::string m_sRawFile;
+    TemporaryDirectory m_tempDir{"test_crossval_covariance"};
 
     PythonTestHelper m_pyHelper;
     bool m_bPythonAvailable = false;
@@ -133,12 +127,11 @@ void TestCrossvalCovariance::initTestCase()
 {
     // --- Paths ---
     // Forward slashes: the path goes into Python string literals, where a backslash starts an escape
-    m_sDataPath = QDir::fromNativeSeparators(QString::fromStdString(mne::utf8_from_path(PythonTestHelper::test_data_path()))) + "/";
+    m_sDataPath = mne::utf8_from_path(PythonTestHelper::test_data_path().generic_u8string()) + "/";
     m_sRawFile = m_sDataPath + "MEG/sample/sample_audvis_trunc_raw.fif";
 
-    QVERIFY2(QFile::exists(m_sRawFile),
-             qPrintable(QString("Test data not found: %1").arg(m_sRawFile)));
-    QVERIFY(m_tempDir.isValid());
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(m_sRawFile)), std::format("Test data not found: {}", m_sRawFile));
+    MNE_VERIFY(m_tempDir.is_valid());
 
     // --- Python availability ---
     // Report status explicitly so test output always shows what was found.
@@ -163,25 +156,24 @@ void TestCrossvalCovariance::initTestCase()
 void TestCrossvalCovariance::computeCppCovariance()
 {
     // 1. Load raw FIFF file
-    Raw raw = read_raw_fif(m_sRawFile.toStdString()).value();
+    Raw raw = read_raw_fif(mne::path_from_utf8(m_sRawFile)).value();
 
     // 2. Pick MEG channels only
     RowVectorXi picks = raw.info.pick_types(true /*meg*/,
                                             false /*eeg*/,
                                             false /*stim*/);
     m_nChannels = picks.size();
-    QVERIFY2(m_nChannels > 0, "No MEG channels found in raw file");
+    MNE_VERIFY2(m_nChannels > 0, "No MEG channels found in raw file");
 
     // 3. Read ~1 second of data (enough for stable covariance, fast in CI)
     fiff_int_t from = raw.first_samp;
-    fiff_int_t to = qMin(raw.first_samp + static_cast<fiff_int_t>(raw.info.sfreq),
-                         raw.last_samp);
+    fiff_int_t to = std::min(raw.first_samp + static_cast<fiff_int_t>(raw.info.sfreq), raw.last_samp);
 
     MatrixXd data, times;
     raw.read_raw_segment(data, times, from, to, picks);
 
-    QCOMPARE(data.rows(), static_cast<int>(m_nChannels));
-    QVERIFY(data.cols() > 0);
+    MNE_COMPARE(data.rows(), static_cast<int>(m_nChannels));
+    MNE_VERIFY(data.cols() > 0);
 
     // 4. Zero-mean the data (required by Ledoit-Wolf)
     data.colwise() -= data.rowwise().mean();
@@ -191,9 +183,9 @@ void TestCrossvalCovariance::computeCppCovariance()
     m_cppCov = cov;
     m_cppAlpha = alpha;
 
-    QCOMPARE(m_cppCov.rows(), m_nChannels);
-    QCOMPARE(m_cppCov.cols(), m_nChannels);
-    QVERIFY(m_cppAlpha >= 0.0 && m_cppAlpha <= 1.0);
+    MNE_COMPARE(m_cppCov.rows(), m_nChannels);
+    MNE_COMPARE(m_cppCov.cols(), m_nChannels);
+    MNE_VERIFY(m_cppAlpha >= 0.0 && m_cppAlpha <= 1.0);
 
     Log::debug("C++ Ledoit-Wolf: channels = {} , samples = {} , shrinkage = {}", m_nChannels, data.cols(), m_cppAlpha);
 }
@@ -202,7 +194,7 @@ void TestCrossvalCovariance::computeCppCovariance()
 
 void TestCrossvalCovariance::computePythonCovariance()
 {
-    QString covFilePath = m_tempDir.filePath("py_cov.txt");
+    const std::filesystem::path covFilePath = m_tempDir.file_path("py_cov.txt");
 
     //
     // Python snippet: use the same data reading approach as C++ side
@@ -215,47 +207,47 @@ void TestCrossvalCovariance::computePythonCovariance()
     // full double-precision round-trip. The shrinkage scalar is printed
     // to stdout for evalDouble-style capture.
     //
-    QString pyCode = QString(
-                         "import mne\n"
-                         "import numpy as np\n"
-                         "from sklearn.covariance import ledoit_wolf\n"
-                         "\n"
-                         "raw = mne.io.read_raw_fif('%1', preload=True, verbose=False)\n"
-                         "raw.pick('meg')\n"
-                         "sfreq = raw.info['sfreq']\n"
-                         "first = raw.first_samp\n"
-                         "last  = min(first + int(sfreq), raw.last_samp)\n"
-                         "\n"
-                         "# Extract the same segment as C++: first_samp .. first_samp + sfreq\n"
-                         "data = raw.get_data(start=0, stop=last - first + 1)\n"
-                         "\n"
-                         "# Zero-mean (row-wise, matching C++ convention)\n"
-                         "data = data - data.mean(axis=1, keepdims=True)\n"
-                         "\n"
-                         "# Ledoit-Wolf (sklearn expects samples x features)\n"
-                         "cov, shrinkage = ledoit_wolf(data.T)\n"
-                         "\n"
-                         "# Save covariance matrix to file (full precision)\n"
-                         "np.savetxt('%2', cov, fmt='%.17e')\n"
-                         "\n"
-                         "# Print shrinkage to stdout\n"
-                         "print(f'{shrinkage:.17e}')\n")
-                         .arg(m_sRawFile, covFilePath);
+    const std::string pyCode = std::format(
+        "import mne\n"
+        "import numpy as np\n"
+        "from sklearn.covariance import ledoit_wolf\n"
+        "\n"
+        "raw = mne.io.read_raw_fif('{}', preload=True, verbose=False)\n"
+        "raw.pick('meg')\n"
+        "sfreq = raw.info['sfreq']\n"
+        "first = raw.first_samp\n"
+        "last  = min(first + int(sfreq), raw.last_samp)\n"
+        "\n"
+        "# Extract the same segment as C++: first_samp .. first_samp + sfreq\n"
+        "data = raw.get_data(start=0, stop=last - first + 1)\n"
+        "\n"
+        "# Zero-mean (row-wise, matching C++ convention)\n"
+        "data = data - data.mean(axis=1, keepdims=True)\n"
+        "\n"
+        "# Ledoit-Wolf (sklearn expects samples x features)\n"
+        "cov, shrinkage = ledoit_wolf(data.T)\n"
+        "\n"
+        "# Save covariance matrix to file (full precision)\n"
+        "np.savetxt('{}', cov, fmt='%.17e')\n"
+        "\n"
+        "# Print shrinkage to stdout\n"
+        "print(f'{{shrinkage:.17e}}')\n",
+        m_sRawFile, mne::utf8_from_path(covFilePath.generic_u8string()));
 
     // Run Python and capture both the file and stdout
-    const PythonRunnerResult result = m_pyHelper.eval(pyCode.toStdString(), std::chrono::minutes(2));
-    QVERIFY2(result.success, std::format("Python failed (exit {}): {}", result.exit_code, result.std_err).c_str());
+    const PythonRunnerResult result = m_pyHelper.eval(pyCode, std::chrono::minutes(2));
+    MNE_VERIFY2(result.success, std::format("Python failed (exit {}): {}", result.exit_code, result.std_err).c_str());
 
     // Parse shrinkage from stdout
     const std::optional<double> alpha = mne::to_double(mne::trimmed(result.std_out));
-    QVERIFY2(alpha, std::format("Could not parse shrinkage: '{}'", result.std_out).c_str());
+    MNE_VERIFY2(alpha, std::format("Could not parse shrinkage: '{}'", result.std_out).c_str());
     m_pyAlpha = *alpha;
 
     // Read covariance matrix from file
-    QVERIFY2(mne::read_matrix(m_pyCov, covFilePath.toStdString()), "Failed to read Python covariance matrix from file");
+    MNE_VERIFY2(mne::read_matrix(m_pyCov, covFilePath), "Failed to read Python covariance matrix from file");
 
-    QCOMPARE(m_pyCov.rows(), m_nChannels);
-    QCOMPARE(m_pyCov.cols(), m_nChannels);
+    MNE_COMPARE(m_pyCov.rows(), m_nChannels);
+    MNE_COMPARE(m_pyCov.cols(), m_nChannels);
 
     Log::debug("Python Ledoit-Wolf: shrinkage = {}", m_pyAlpha);
 }
@@ -287,11 +279,8 @@ void TestCrossvalCovariance::testLedoitWolfCovarianceVsPython()
     // differences (e.g. normalization 1/n vs 1/(n-1)) but tight enough to
     // catch real bugs.
     const double kRelTol = 0.02;
-    QVERIFY2(relDiff < kRelTol,
-             qPrintable(QString("Covariance matrices differ by %1 relative "
-                                "(tolerance: %2)")
-                            .arg(relDiff)
-                            .arg(kRelTol)));
+    MNE_VERIFY2(relDiff < kRelTol,
+                std::format("Covariance matrices differ by {} relative (tolerance: {})", relDiff, kRelTol));
 }
 
 //=============================================================================================================
@@ -304,20 +293,16 @@ void TestCrossvalCovariance::testLedoitWolfShrinkageVsPython()
     //
     // Compare shrinkage coefficients.
     //
-    double absDiff = qAbs(m_cppAlpha - m_pyAlpha);
+    double absDiff = std::abs(m_cppAlpha - m_pyAlpha);
 
     Log::debug("Shrinkage C++: {} Python: {} |diff|: {}", m_cppAlpha, m_pyAlpha, absDiff);
 
     // Absolute tolerance: 0.02 — both should agree on the shrinkage
     // coefficient within 2 percentage points.
     const double kAbsTol = 0.02;
-    QVERIFY2(absDiff < kAbsTol,
-             qPrintable(QString("Shrinkage coefficients differ by %1 "
-                                "(C++=%2, Python=%3, tolerance=%4)")
-                            .arg(absDiff)
-                            .arg(m_cppAlpha)
-                            .arg(m_pyAlpha)
-                            .arg(kAbsTol)));
+    MNE_VERIFY2(absDiff < kAbsTol,
+                std::format("Shrinkage coefficients differ by {} (C++={}, Python={}, tolerance={})", absDiff, m_cppAlpha,
+                            m_pyAlpha, kAbsTol));
 }
 
 //=============================================================================================================
@@ -328,25 +313,23 @@ void TestCrossvalCovariance::testLedoitWolfSmokeTest()
     // This test always runs (no Python dependency).
     // Validates basic properties of the C++ computation.
     //
-    QVERIFY(m_cppCov.rows() == m_nChannels);
-    QVERIFY(m_cppCov.cols() == m_nChannels);
+    MNE_VERIFY(m_cppCov.rows() == m_nChannels);
+    MNE_VERIFY(m_cppCov.cols() == m_nChannels);
 
     // Symmetric
     double asymmetry = (m_cppCov - m_cppCov.transpose()).norm();
-    QVERIFY2(asymmetry < 1e-12,
-             qPrintable(QString("Covariance not symmetric: asym=%1").arg(asymmetry)));
+    MNE_VERIFY2(asymmetry < 1e-12,
+                std::format("Covariance not symmetric: asym={}", asymmetry));
 
     // Positive diagonal
     for (int i = 0; i < m_nChannels; ++i) {
-        QVERIFY2(m_cppCov(i, i) > 0.0,
-                 qPrintable(QString("Negative diagonal at index %1: %2")
-                                .arg(i)
-                                .arg(m_cppCov(i, i))));
+        MNE_VERIFY2(m_cppCov(i, i) > 0.0,
+                    std::format("Negative diagonal at index {}: {}", i, m_cppCov(i, i)));
     }
 
     // Shrinkage in [0, 1]
-    QVERIFY(m_cppAlpha >= 0.0);
-    QVERIFY(m_cppAlpha <= 1.0);
+    MNE_VERIFY(m_cppAlpha >= 0.0);
+    MNE_VERIFY(m_cppAlpha <= 1.0);
 }
 
 //=============================================================================================================
@@ -357,5 +340,4 @@ void TestCrossvalCovariance::cleanupTestCase()
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestCrossvalCovariance)
-#include "test_crossval_covariance.moc"
+MNE_TEST_MAIN(TestCrossvalCovariance, MNE_TEST(testLedoitWolfCovarianceVsPython), MNE_TEST(testLedoitWolfShrinkageVsPython), MNE_TEST(testLedoitWolfSmokeTest))

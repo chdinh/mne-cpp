@@ -14,18 +14,12 @@
 // INCLUDES
 //=============================================================================================================
 
-#include <mne/base/log.h>
-#include <mne/pybridge/python_runner.h>
+#include "../common/mne_test.h"
 #include "../common/python_test_helper.h"
-
 #include "../common/python_guard.h"
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
+#include <mne/base/log.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/pybridge/python_runner.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -50,11 +44,9 @@ using namespace std::chrono_literals;
 /**
  * @brief Tests for PythonRunner and PythonTestHelper.
  */
-class TestPythonRunner : public QObject
+class TestPythonRunner
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // PythonRunner
@@ -109,21 +101,21 @@ void TestPythonRunner::initTestCase()
 void TestPythonRunner::testParseProgressLine()
 {
     const auto plain = parse_progress_line("[progress] 42.5%");
-    QVERIFY(plain);
-    QCOMPARE(plain->first, 42.5f);
-    QVERIFY(plain->second.empty());
+    MNE_VERIFY(plain);
+    MNE_COMPARE(plain->first, 42.5f);
+    MNE_VERIFY(plain->second.empty());
 
     const auto message = parse_progress_line("  [PROGRESS]   7 %  Training epoch 10/50  ");
-    QVERIFY(message);
-    QCOMPARE(message->first, 7.0f);
-    QCOMPARE(message->second, std::string("Training epoch 10/50"));
+    MNE_VERIFY(message);
+    MNE_COMPARE(message->first, 7.0f);
+    MNE_COMPARE(message->second, std::string("Training epoch 10/50"));
 
-    QVERIFY(!parse_progress_line("progress 42%"));
-    QVERIFY(!parse_progress_line("[progress]42%"));
-    QVERIFY(!parse_progress_line("[progress] 42"));
-    QVERIFY(!parse_progress_line("[progress] -5%"));
-    QVERIFY(!parse_progress_line("[progress] half%"));
-    QVERIFY(!parse_progress_line(""));
+    MNE_VERIFY(!parse_progress_line("progress 42%"));
+    MNE_VERIFY(!parse_progress_line("[progress]42%"));
+    MNE_VERIFY(!parse_progress_line("[progress] 42"));
+    MNE_VERIFY(!parse_progress_line("[progress] -5%"));
+    MNE_VERIFY(!parse_progress_line("[progress] half%"));
+    MNE_VERIFY(!parse_progress_line(""));
 }
 
 //=============================================================================================================
@@ -133,8 +125,8 @@ void TestPythonRunner::testPythonVersion()
     GUARD_PYTHON(m_bPythonAvailable, "Python not available");
 
     const std::string version = PythonRunner().python_version();
-    QVERIFY(!version.empty());
-    QVERIFY(std::isdigit(static_cast<unsigned char>(version.front()))); // e.g. "3.12.4"
+    MNE_VERIFY(!version.empty());
+    MNE_VERIFY(std::isdigit(static_cast<unsigned char>(version.front()))); // e.g. "3.12.4"
 }
 
 //=============================================================================================================
@@ -144,9 +136,9 @@ void TestPythonRunner::testRunCodeHelloWorld()
     GUARD_PYTHON(m_bPythonAvailable, "Python not available");
 
     const PythonRunnerResult result = runner().run_code("print('Hello World')");
-    QVERIFY(result.success);
-    QCOMPARE(result.exit_code, 0);
-    QCOMPARE(result.std_out, std::string("Hello World"));
+    MNE_VERIFY(result.success);
+    MNE_COMPARE(result.exit_code, 0);
+    MNE_COMPARE(result.std_out, std::string("Hello World"));
 }
 
 //=============================================================================================================
@@ -156,8 +148,8 @@ void TestPythonRunner::testRunCodeStdErr()
     GUARD_PYTHON(m_bPythonAvailable, "Python not available");
 
     const PythonRunnerResult result = runner().run_code("import sys; sys.stderr.write('error msg\\n')");
-    QVERIFY(result.success);
-    QCOMPARE(result.std_err, std::string("error msg"));
+    MNE_VERIFY(result.success);
+    MNE_COMPARE(result.std_err, std::string("error msg"));
 }
 
 //=============================================================================================================
@@ -167,8 +159,8 @@ void TestPythonRunner::testRunCodeExitCode()
     GUARD_PYTHON(m_bPythonAvailable, "Python not available");
 
     const PythonRunnerResult result = runner().run_code("import sys; sys.exit(42)");
-    QVERIFY(!result.success);
-    QCOMPARE(result.exit_code, 42);
+    MNE_VERIFY(!result.success);
+    MNE_COMPARE(result.exit_code, 42);
 }
 
 //=============================================================================================================
@@ -180,9 +172,9 @@ void TestPythonRunner::testRunCodeTimeout()
     PythonRunnerConfig config;
     config.timeout = 500ms;
     const PythonRunnerResult result = PythonRunner(config).run_code("import time; time.sleep(30)");
-    QVERIFY(!result.success);
-    QVERIFY(result.timed_out);
-    QVERIFY(result.std_err.find("timed out") != std::string::npos);
+    MNE_VERIFY(!result.success);
+    MNE_VERIFY(result.timed_out);
+    MNE_VERIFY(result.std_err.find("timed out") != std::string::npos);
 }
 
 //=============================================================================================================
@@ -195,8 +187,8 @@ void TestPythonRunner::testRunCodeArgumentsAndMultiline()
                                                         "x = int(sys.argv[1])\n"
                                                         "print(x * 3, end='')", // no trailing newline
                                                         {"2"});
-    QVERIFY(result.success);
-    QCOMPARE(result.std_out, std::string("6"));
+    MNE_VERIFY(result.success);
+    MNE_COMPARE(result.std_out, std::string("6"));
 }
 
 //=============================================================================================================
@@ -213,11 +205,11 @@ void TestPythonRunner::testRunCodeWindowsLineEnds()
     const PythonRunnerResult result = python.run_code("import sys\n"
                                                       "sys.stdout.buffer.write(b'[progress] 50% half\\r\\n7\\r\\n')\n"
                                                       "sys.stderr.buffer.write(b'error msg\\r\\n')");
-    QVERIFY(result.success);
-    QCOMPARE(result.std_out, std::string("[progress] 50% half\n7"));
-    QCOMPARE(result.std_err, std::string("error msg"));
-    QCOMPARE(lines, (std::vector<std::string>{"[progress] 50% half", "7", "error msg"}));
-    QCOMPARE(result.progress_pct, 50.0f);
+    MNE_VERIFY(result.success);
+    MNE_COMPARE(result.std_out, std::string("[progress] 50% half\n7"));
+    MNE_COMPARE(result.std_err, std::string("error msg"));
+    MNE_COMPARE(lines, (std::vector<std::string>{"[progress] 50% half", "7", "error msg"}));
+    MNE_COMPARE(result.progress_pct, 50.0f);
 }
 
 //=============================================================================================================
@@ -230,8 +222,8 @@ void TestPythonRunner::testRunCodeEnvironmentVars()
     config.timeout = 10s;
     config.extra_env["MNE_CPP_TEST_VAR"] = "test_value_42";
     const PythonRunnerResult result = PythonRunner(config).run_code("import os; print(os.environ.get('MNE_CPP_TEST_VAR', 'missing'))");
-    QVERIFY(result.success);
-    QCOMPARE(result.std_out, std::string("test_value_42"));
+    MNE_VERIFY(result.success);
+    MNE_COMPARE(result.std_out, std::string("test_value_42"));
 }
 
 //=============================================================================================================
@@ -241,12 +233,12 @@ void TestPythonRunner::testIsPackageAvailable()
     GUARD_PYTHON(m_bPythonAvailable, "Python not available");
 
     const PythonRunner python;
-    QVERIFY(python.is_package_available("sys"));
-    QVERIFY(python.is_package_available("importlib.util"));
-    QVERIFY(!python.is_package_available("nonexistent_package_xyz_12345"));
-    QVERIFY(!python.is_package_available("nonexistent_package_xyz_12345.sub"));
-    QVERIFY(!python.is_package_available("os'); import shutil; ('")); // not an identifier: never executed
-    QVERIFY(!python.is_package_available(""));
+    MNE_VERIFY(python.is_package_available("sys"));
+    MNE_VERIFY(python.is_package_available("importlib.util"));
+    MNE_VERIFY(!python.is_package_available("nonexistent_package_xyz_12345"));
+    MNE_VERIFY(!python.is_package_available("nonexistent_package_xyz_12345.sub"));
+    MNE_VERIFY(!python.is_package_available("os'); import shutil; ('")); // not an identifier: never executed
+    MNE_VERIFY(!python.is_package_available(""));
 }
 
 //=============================================================================================================
@@ -274,30 +266,30 @@ void TestPythonRunner::testCallbacks()
                                                       "sys.stderr.write('warn\\n')\n"
                                                       "print('[progress] 100% finished')\n"
                                                       "print('done')");
-    QVERIFY(result.success);
-    QCOMPARE(progress, (std::vector<float>{25.0f, 50.0f, 100.0f}));
-    QCOMPARE(lastMessage, std::string("finished"));
-    QCOMPARE(result.progress_pct, 100.0f);
-    QCOMPARE(outLines.size(), std::size_t(4));
-    QCOMPARE(outLines.back(), std::string("done"));
-    QCOMPARE(errLines, (std::vector<std::string>{"warn"}));
+    MNE_VERIFY(result.success);
+    MNE_COMPARE(progress, (std::vector<float>{25.0f, 50.0f, 100.0f}));
+    MNE_COMPARE(lastMessage, std::string("finished"));
+    MNE_COMPARE(result.progress_pct, 100.0f);
+    MNE_COMPARE(outLines.size(), std::size_t(4));
+    MNE_COMPARE(outLines.back(), std::string("done"));
+    MNE_COMPARE(errLines, (std::vector<std::string>{"warn"}));
 }
 
 //=============================================================================================================
 
 void TestPythonRunner::testEnsureVenvStartFailure()
 {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
+    const TemporaryDirectory dir("test_pybridge_python_runner");
+    MNE_VERIFY(dir.is_valid());
     PythonRunnerConfig config;
-    config.python_exe = (std::filesystem::path(dir.path().toStdString()) / "no_such_python").string();
-    config.venv_dir = std::filesystem::path(dir.path().toStdString()) / "venv";
+    config.python_exe = (dir.path() / "no_such_python").string();
+    config.venv_dir = dir.path() / "venv";
     PythonRunner runner(config);
 
     const PythonRunnerResult result = runner.ensure_venv();
-    QVERIFY(!result.success);
-    QVERIFY(result.std_err.starts_with("Failed to start venv creation"));
-    QVERIFY(!runner.run_in_venv(std::filesystem::path(dir.path().toStdString()) / "script.py").success);
+    MNE_VERIFY(!result.success);
+    MNE_VERIFY(result.std_err.starts_with("Failed to start venv creation"));
+    MNE_VERIFY(!runner.run_in_venv(dir.path() / "script.py").success);
 }
 
 //=============================================================================================================
@@ -306,9 +298,9 @@ void TestPythonRunner::testEnsureVenvCreateInstallAndRun()
 {
     GUARD_PYTHON(m_bPythonAvailable, "Python not available");
 
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const std::filesystem::path root = dir.path().toStdString();
+    const TemporaryDirectory dir("test_pybridge_python_runner");
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path& root = dir.path();
     PythonRunnerConfig config;
     config.timeout = 60s;
     config.venv_dir = root / "venv";
@@ -318,15 +310,15 @@ void TestPythonRunner::testEnsureVenvCreateInstallAndRun()
 
     const PythonRunnerResult created = runner.ensure_venv();
     if (!created.success) {
-        QSKIP("The interpreter cannot create virtual environments (no ensurepip)");
+        MNE_SKIP("The interpreter cannot create virtual environments (no ensurepip)");
     }
-    QCOMPARE(std::filesystem::path(runner.config().python_exe), runner.venv_python_path());
+    MNE_COMPARE(std::filesystem::path(runner.config().python_exe), runner.venv_python_path());
 
     const std::filesystem::path script = root / "prefix.py";
     std::ofstream(script) << "import sys\nprint(sys.prefix != sys.base_prefix)\n";
     const PythonRunnerResult inVenv = runner.run_in_venv(script);
-    QVERIFY(inVenv.success);
-    QCOMPARE(inVenv.std_out, std::string("True"));
+    MNE_VERIFY(inVenv.success);
+    MNE_COMPARE(inVenv.std_out, std::string("True"));
 
     // The venv exists now; an unparsable requirement makes pip fail without touching the network.
     std::ofstream(root / "bad.txt") << "this is ==not a requirement\n";
@@ -335,8 +327,8 @@ void TestPythonRunner::testEnsureVenvCreateInstallAndRun()
     badConfig.requirements_file = root / "bad.txt";
     PythonRunner badRunner(badConfig);
     const PythonRunnerResult failed = badRunner.ensure_venv();
-    QVERIFY(!failed.success);
-    QVERIFY(failed.exit_code != 0);
+    MNE_VERIFY(!failed.success);
+    MNE_VERIFY(failed.exit_code != 0);
 }
 
 //=============================================================================================================
@@ -344,7 +336,7 @@ void TestPythonRunner::testEnsureVenvCreateInstallAndRun()
 void TestPythonRunner::testHelperIsAvailable()
 {
     // The test helper finds an interpreter exactly when the runner does
-    QCOMPARE(PythonTestHelper().is_python_available(), PythonRunner().is_python_available());
+    MNE_COMPARE(PythonTestHelper().is_python_available(), PythonRunner().is_python_available());
 }
 
 //=============================================================================================================
@@ -355,8 +347,8 @@ void TestPythonRunner::testHelperEval()
     GUARD_PYTHON(helper.is_python_available(), "Python not available");
 
     const PythonRunnerResult result = helper.eval("print(2 + 3)");
-    QVERIFY(result.success);
-    QCOMPARE(result.std_out, std::string("5"));
+    MNE_VERIFY(result.success);
+    MNE_COMPARE(result.std_out, std::string("5"));
 }
 
 //=============================================================================================================
@@ -367,8 +359,8 @@ void TestPythonRunner::testHelperEvalTimeout()
     GUARD_PYTHON(helper.is_python_available(), "Python not available");
 
     const PythonRunnerResult result = helper.eval("import time; time.sleep(30)", 500ms);
-    QVERIFY(result.timed_out);
-    QVERIFY(!helper.eval_double("import time; time.sleep(30); print(1)", 500ms));
+    MNE_VERIFY(result.timed_out);
+    MNE_VERIFY(!helper.eval_double("import time; time.sleep(30); print(1)", 500ms));
 }
 
 //=============================================================================================================
@@ -379,9 +371,9 @@ void TestPythonRunner::testHelperEvalDouble()
     GUARD_PYTHON(helper.is_python_available(), "Python not available");
 
     const std::optional<double> value = helper.eval_double("import math; print(repr(math.pi))");
-    QVERIFY(value);
-    QCOMPARE(*value, 3.141592653589793);
-    QVERIFY(!helper.eval_double("print('not a number')"));
+    MNE_VERIFY(value);
+    MNE_COMPARE(*value, 3.141592653589793);
+    MNE_VERIFY(!helper.eval_double("print('not a number')"));
 }
 
 //=============================================================================================================
@@ -392,16 +384,16 @@ void TestPythonRunner::testHelperEvalVector()
     GUARD_PYTHON(helper.is_python_available(), "Python not available");
 
     const std::optional<Eigen::VectorXd> lines = helper.eval_vector("for x in [1.0, 2.0, 3.0, 4.0, 5.0]: print(x)");
-    QVERIFY(lines);
-    QCOMPARE(lines->size(), Eigen::Index(5));
-    QCOMPARE((*lines)(0), 1.0);
-    QCOMPARE((*lines)(4), 5.0);
+    MNE_VERIFY(lines);
+    MNE_COMPARE(lines->size(), Eigen::Index(5));
+    MNE_COMPARE((*lines)(0), 1.0);
+    MNE_COMPARE((*lines)(4), 5.0);
 
     const std::optional<Eigen::VectorXd> mixed = helper.eval_vector("print('1 2 3')\nprint('4')");
-    QVERIFY(mixed);
-    QCOMPARE(mixed->size(), Eigen::Index(4));
+    MNE_VERIFY(mixed);
+    MNE_COMPARE(mixed->size(), Eigen::Index(4));
 
-    QVERIFY(!helper.eval_vector("print('')"));
+    MNE_VERIFY(!helper.eval_vector("print('')"));
 }
 
 //=============================================================================================================
@@ -413,13 +405,13 @@ void TestPythonRunner::testHelperEvalMatrix()
 
     const std::optional<Eigen::MatrixXd> mat = helper.eval_matrix("print('1.0 2.0 3.0')\n"
                                                                   "print('4.0 5.0 6.0')");
-    QVERIFY(mat);
-    QCOMPARE(mat->rows(), Eigen::Index(2));
-    QCOMPARE(mat->cols(), Eigen::Index(3));
-    QCOMPARE((*mat)(0, 0), 1.0);
-    QCOMPARE((*mat)(1, 2), 6.0);
+    MNE_VERIFY(mat);
+    MNE_COMPARE(mat->rows(), Eigen::Index(2));
+    MNE_COMPARE(mat->cols(), Eigen::Index(3));
+    MNE_COMPARE((*mat)(0, 0), 1.0);
+    MNE_COMPARE((*mat)(1, 2), 6.0);
 
-    QVERIFY(!helper.eval_matrix("print('1 2')\nprint('3')"));
+    MNE_VERIFY(!helper.eval_matrix("print('1 2')\nprint('3')"));
 }
 
 //=============================================================================================================
@@ -427,12 +419,11 @@ void TestPythonRunner::testHelperEvalMatrix()
 void TestPythonRunner::testHelperTestDataPath()
 {
     const std::filesystem::path path = PythonTestHelper::test_data_path();
-    QCOMPARE(path.filename().string(), std::string("mne-cpp-test-data"));
+    MNE_COMPARE(path.filename().string(), std::string("mne-cpp-test-data"));
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestPythonRunner)
-#include "test_pybridge_python_runner.moc"
+MNE_TEST_MAIN(TestPythonRunner, MNE_TEST(testParseProgressLine), MNE_TEST(testPythonVersion), MNE_TEST(testRunCodeHelloWorld), MNE_TEST(testRunCodeStdErr), MNE_TEST(testRunCodeExitCode), MNE_TEST(testRunCodeTimeout), MNE_TEST(testRunCodeArgumentsAndMultiline), MNE_TEST(testRunCodeWindowsLineEnds), MNE_TEST(testRunCodeEnvironmentVars), MNE_TEST(testIsPackageAvailable), MNE_TEST(testCallbacks), MNE_TEST(testEnsureVenvStartFailure), MNE_TEST(testEnsureVenvCreateInstallAndRun), MNE_TEST(testHelperIsAvailable), MNE_TEST(testHelperEval), MNE_TEST(testHelperEvalTimeout), MNE_TEST(testHelperEvalDouble), MNE_TEST(testHelperEvalVector), MNE_TEST(testHelperEvalMatrix), MNE_TEST(testHelperTestDataPath))
