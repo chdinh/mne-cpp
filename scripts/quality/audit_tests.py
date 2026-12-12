@@ -74,7 +74,7 @@ _REQUIREMENT_SIGNALS = {
     "freesurfer": re.compile(r"FREESURFER_HOME|mri_convert|mri_watershed"),
 }
 _GUI_RE = re.compile(r"\bQTEST_MAIN\s*\(")
-_QSKIP_RE = re.compile(r"\bQSKIP\s*\(")
+_QSKIP_RE = re.compile(r"\b(?:QSKIP|MNE_SKIP)\s*\(")
 _PROCESS_RE = re.compile(r"\bQProcess\b")
 
 

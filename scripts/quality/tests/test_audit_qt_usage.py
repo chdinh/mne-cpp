@@ -300,6 +300,88 @@ class UnitCeilingTests(unittest.TestCase):
                              ["src/tools/info/mne_b: no ceiling"])
 
 
+TEST_POLICY = {**POLICY, "tests": {"scan_root": "src/tests", "qt_by_design": {}, "max_qt_test": 0, "ceilings": {}}}
+QT_TEST_CMAKE = "set(QT_REQUIRED_COMPONENTS Core Test)\nadd_executable(test_a test_a.cpp)\n"
+QT_TEST_SOURCE = "#include <QtTest>\nclass TestA : public QObject {\n    Q_OBJECT\nprivate slots:\n    void a() { QVERIFY(true); }\n};\nQTEST_GUILESS_MAIN(TestA)\n"
+MNE_TEST_SOURCE = '#include "../common/mne_test.h"\nclass TestA {\npublic:\n    void a() { MNE_VERIFY(true); }\n};\nMNE_TEST_MAIN(TestA, MNE_TEST(a))\n'
+
+
+def seed_tests(root: Path) -> dict:
+    """TEST_POLICY with the test ceilings at today's counts of the synthetic tree under *root*."""
+    policy = copy.deepcopy(TEST_POLICY)
+    policy["tests"].update(audit.current_test_ceilings(audit.build_report(root, policy)["tests"]))
+    return policy
+
+
+class TestCeilingTests(unittest.TestCase):
+    """T26.2: Qt per test and the number of tests on Qt Test may only fall; a Qt-free test stays Qt-free."""
+
+    def make(self, root: Path) -> None:
+        make_repo(root, {"src/tests/test_a/CMakeLists.txt": QT_TEST_CMAKE, "src/tests/test_a/test_a.cpp": QT_TEST_SOURCE,
+                         "src/tests/test_b/CMakeLists.txt": "add_executable(test_b test_b.cpp)\n",
+                         "src/tests/test_b/test_b.cpp": MNE_TEST_SOURCE,
+                         "src/tests/common/helper.h": "QString helper();\n"})
+
+    def test_qt_test_macros_count_as_testing_tokens(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make(root)
+            report = audit.build_report(root, TEST_POLICY)["tests"]
+        self.assertEqual(list(report["units"]), ["test_a", "test_b"])
+        a = report["units"]["test_a"]
+        self.assertEqual((a["tokens"], a["qt_test"], a["modules"], a["qt_files"]), (5, True, ["Core", "Test"], 1))
+        self.assertEqual(a["by_category"], {"objects_signals": 3, "testing": 2})
+        self.assertEqual(report["summary"]["qt_test"], ["test_a"])
+        self.assertEqual(report["summary"]["with_qt"], ["test_a"])
+
+    def test_ceilings_hold_and_only_fall(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make(root)
+            policy = seed_tests(root)
+            self.assertEqual(policy["tests"]["max_qt_test"], 1)
+            self.assertEqual(policy["tests"]["ceilings"],
+                             {"test_a": {"tokens": 5, "modules": ["Core", "Test"], "qt_test": True},
+                              "test_b": {"qt_free": True}})
+            self.assertEqual(audit.check_ceilings(audit.build_report(root, policy), policy), [])
+
+            make_repo(root, {"src/tests/test_a/test_a.cpp": QT_TEST_SOURCE.replace("QVERIFY(true);", "QVERIFY(QString().isEmpty());"),
+                             "src/tests/test_b/test_b.cpp": MNE_TEST_SOURCE.replace("true", "QDir().exists()")})
+            self.assertEqual(audit.check_ceilings(audit.build_report(root, policy), policy),
+                             ["src/tests/test_a: tokens 6 > ceiling 5",
+                              "src/tests/test_b: was Qt-free, now 1 Qt tokens in 1 files"])
+
+    def test_a_ported_test_does_not_go_back_to_qt_test(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make(root)
+            make_repo(root, {"src/tests/test_a/test_a.cpp": MNE_TEST_SOURCE + "QString name;\n",
+                             "src/tests/test_a/CMakeLists.txt": "set(QT_REQUIRED_COMPONENTS Core)\n"})
+            policy = seed_tests(root)
+            self.assertEqual(policy["tests"]["max_qt_test"], 0)
+            self.assertEqual(policy["tests"]["ceilings"]["test_a"], {"tokens": 1, "modules": ["Core"], "qt_test": False})
+            make_repo(root, {"src/tests/test_a/test_a.cpp": "QString name;\nvoid f() { QTest::qWait(1); }\n"})
+            self.assertEqual(audit.check_ceilings(audit.build_report(root, policy), policy),
+                             ["src/tests/test_a: tokens 3 > ceiling 1",
+                              "src/tests/test_a: uses Qt Test again; it uses the test framework of MNE-CPP (mne_test.h)",
+                              "src/tests: 1 tests use Qt Test > ceiling 0"])
+
+    def test_new_tests_and_design_entries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make(root)
+            policy = seed_tests(root)
+            policy["tests"]["qt_by_design"] = {"test_a": "tests Qt code", "test_b": "was Qt", "test_gone": "removed"}
+            make_repo(root, {"src/tests/test_c/CMakeLists.txt": QT_TEST_CMAKE, "src/tests/test_c/test_c.cpp": QT_TEST_SOURCE,
+                             "src/tests/test_d/CMakeLists.txt": "add_executable(test_d d.cpp)\n"})
+            self.assertEqual(audit.check_ceilings(audit.build_report(root, policy), policy),
+                             ["src/tests/test_c: no ceiling (a test of Qt-free code is Qt-free: use mne_test.h, D60)",
+                              "src/tests/test_d: no ceiling",
+                              "src/tests: 2 tests use Qt Test > ceiling 1",
+                              "src/tests/test_b: listed under qt_by_design, but it is Qt-free",
+                              "src/tests/test_gone: listed under qt_by_design, but there is no such test"])
+
+
 class RepositoryTests(unittest.TestCase):
     def test_repository_is_within_ceilings_and_ceilings_are_tight(self) -> None:
         policy = json.loads(audit.POLICY_FILE.read_text(encoding="utf-8"))
@@ -313,6 +395,9 @@ class RepositoryTests(unittest.TestCase):
                 self.assertEqual(report[scope]["summary"]["with_qt"], [], scope)
                 continue
             self.assertEqual(policy[scope]["ceilings"], audit.current_unit_ceilings(report[scope]), scope)
+        tests = audit.current_test_ceilings(report["tests"])
+        self.assertEqual(policy["tests"]["ceilings"], tests["ceilings"])
+        self.assertEqual(policy["tests"]["max_qt_test"], tests["max_qt_test"])
 
     def test_every_tool_and_application_is_a_unit(self) -> None:
         report = audit.build_report()
@@ -323,6 +408,8 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn("mne_browse", report["applications"]["units"])
         examples = {path.parent.name for path in (audit.REPO_ROOT / "src/examples").glob("*/CMakeLists.txt")}
         self.assertEqual(set(report["examples"]["units"]), examples)
+        tests = {path.parent.name for path in (audit.REPO_ROOT / "src/tests").glob("test_*/CMakeLists.txt")}
+        self.assertEqual(set(report["tests"]["units"]), tests)
 
 
 if __name__ == "__main__":

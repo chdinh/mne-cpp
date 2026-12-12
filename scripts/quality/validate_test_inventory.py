@@ -127,11 +127,14 @@ _LABELS_RE = re.compile(r"\bLABELS\s+(\"[^\"]*\"|[^\s)]+)", re.IGNORECASE)
 _TIMEOUT_RE = re.compile(r"\bTIMEOUT\s+([0-9]+)", re.IGNORECASE)
 _OUTPUT_DIR_RE = re.compile(r"\bRUNTIME_OUTPUT_DIRECTORY(?:_[A-Z]+)?\b")
 _BARE_RETURN_RE = re.compile(r"^[ \t]*return[ \t]*\([ \t]*\)", re.MULTILINE | re.IGNORECASE)
-# Assertions that cannot fail: QVERIFY(true) and QVERIFY(x || !x)
-_PLACEHOLDER_ASSERT_RE = re.compile(r"QVERIFY\(\s*true\s*\)|QVERIFY\(\s*!?\s*(.+?)\s*\|\|\s*!?\s*\1\s*\)")
-# A fixed file name in a directory every test process shares; X-templates (QTemporaryFile) are unique.
+# Assertions that cannot fail: QVERIFY(true) and QVERIFY(x || !x), and the same with MNE_VERIFY (mne_test.h)
+_PLACEHOLDER_ASSERT_RE = re.compile(
+    r"\b(?:Q|MNE_)VERIFY\(\s*true\s*\)|\b(?:Q|MNE_)VERIFY\(\s*!?\s*(.+?)\s*\|\|\s*!?\s*\1\s*\)")
+# A fixed file name in a directory every test process shares; X-templates (QTemporaryFile) are unique. The same with
+# std::filesystem::temp_directory_path() and mne::executable_dir() in the tests ported from Qt (TASK 26).
 _SHARED_SCRATCH_RE = re.compile(
-    r'QDir::tempPath\(\)\s*\+\s*"/([^"/]+)"|QCoreApplication::applicationDirPath\(\)\s*\+\s*"/(?!\.\.)([^"/]*\.\w+)"')
+    r'QDir::tempPath\(\)\s*\+\s*"/([^"/]+)"|QCoreApplication::applicationDirPath\(\)\s*\+\s*"/(?!\.\.)([^"/]*\.\w+)"'
+    r'|temp_directory_path\(\)\s*/\s*"([^"/]+)"|executable_dir\(\)\s*/\s*"(?!\.\.)([^"/]*\.\w+)"')
 
 
 def strip_cmake_comments(text: str) -> str:
@@ -280,7 +283,7 @@ def parse_leaf(directory: Path) -> TestEntry:
         f"{source.name}: {name}"
         for source in sorted(directory.glob("*.cpp"))
         for match in _SHARED_SCRATCH_RE.findall(source.read_text(encoding="utf-8", errors="replace"))
-        if "XXXXXX" not in (name := match[0] or match[1])
+        if "XXXXXX" not in (name := next(group for group in match if group))
     ]
     cmake = directory / "CMakeLists.txt"
     if not cmake.is_file():

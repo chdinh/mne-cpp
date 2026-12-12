@@ -37,6 +37,8 @@ SKIP   : B::full() FreeSurfer not available
    Loc: [/src/b.cpp(12)]
 SKIP   : B::bare()
    Loc: [/src/b.cpp(20)]
+SKIP   : B::rows(sample) no data
+   Loc: [/src/b.cpp(30)]
 </system-out></testcase>
   <testcase name="test_target" status="notrun"><skipped message="SKIP_REGULAR_EXPRESSION_MATCHED"/>
     <system-out>MNE_TEST_SKIPPED: this configuration does not build scan_writetofile
@@ -74,14 +76,15 @@ class SummarizeTestRunTest(unittest.TestCase):
             run.not_run,
         )
         self.assertEqual(
-            [("test_qskip", "B::full()", "FreeSurfer not available"), ("test_qskip", "B::bare()", "")],
+            [("test_qskip", "B::full()", "FreeSurfer not available"), ("test_qskip", "B::bare()", ""),
+             ("test_qskip", "B::rows(sample)", "no data")],
             run.qskips,
         )
 
     def test_summary_names_the_counts(self) -> None:
         code, text = self.run_main()
         self.assertEqual(0, code)
-        self.assertIn("5 registered, 1 failed, 2 not run, 2 QSKIP'd functions in passing tests, 0 quarantined.", text)
+        self.assertIn("5 registered, 1 failed, 2 not run, 3 QSKIP'd functions in passing tests, 0 quarantined.", text)
         self.assertIn("**no reason given**", text)
 
     def test_a_skip_without_a_reason_fails_when_reasons_are_required(self) -> None:

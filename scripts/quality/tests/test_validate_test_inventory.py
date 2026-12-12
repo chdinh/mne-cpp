@@ -549,6 +549,16 @@ class TestSharedScratchFiles(ValidatorTestCase):
         entries, _ = self.fixture.collect()
         self.assertIn("TI014", self.codes(vti.check_shared_scratch_files(entries)))
 
+    def test_fixed_name_in_the_std_temp_directory_is_an_error(self) -> None:
+        self.write_source('const auto f = std::filesystem::temp_directory_path() / "test_roundtrip.fif";\n')
+        entries, _ = self.fixture.collect()
+        self.assertIn("TI014", self.codes(vti.check_shared_scratch_files(entries)))
+
+    def test_fixed_name_next_to_the_binary_in_the_std_spelling_is_an_error(self) -> None:
+        self.write_source('const auto f = mne::executable_dir() / "test_tmp.stc";\n')
+        entries, _ = self.fixture.collect()
+        self.assertIn("TI014", self.codes(vti.check_shared_scratch_files(entries)))
+
     def test_private_scratch_directory_passes(self) -> None:
         self.write_source(
             "QTemporaryDir dir;\n"
@@ -556,6 +566,8 @@ class TestSharedScratchFiles(ValidatorTestCase):
             'QTemporaryFile t(QDir::tempPath() + "/tst_XXXXXX.mne");\n'
             'QString data = QCoreApplication::applicationDirPath() + "/../resources/data";\n'
             'QString tool = QCoreApplication::applicationDirPath() + "/mne_anonymize";\n'
+            'const auto data2 = mne::executable_dir() / "../resources/data";\n'
+            'const auto tool2 = mne::executable_dir() / "mne_anonymize";\n'
         )
         entries, _ = self.fixture.collect()
         self.assertEqual([], vti.check_shared_scratch_files(entries))
@@ -613,13 +625,13 @@ class TestRatchet(ValidatorTestCase):
         # Assertions that cannot fail: QVERIFY(true) and "x || !x"
         self.fixture.add_test_dir("test_alpha", extra="mne_add_test(${PROJECT_NAME} LABELS unit TIMEOUT 60)")
         (self.fixture.testframes / "test_alpha" / "test_alpha.cpp").write_text(
-            "QVERIFY(true);\nQVERIFY( true );\nQVERIFY(a.isEmpty() || !a.isEmpty());\nQVERIFY(ok);\n",
+            "QVERIFY(true);\nQVERIFY( true );\nQVERIFY(a.isEmpty() || !a.isEmpty());\nQVERIFY(ok);\nMNE_VERIFY(true);\n",
             encoding="utf-8",
         )
         entries, _ = self.fixture.collect()
         self.policy["ratchet"] = {"max_tests_without_labels": 0, "max_tests_without_timeout": 0, "max_placeholder_assertions": 2}
         findings, actual = vti.check_ratchets(entries, self.policy)
-        self.assertEqual(3, actual["max_placeholder_assertions"])
+        self.assertEqual(4, actual["max_placeholder_assertions"])
         self.assertEqual(["TI051"], self.codes(findings))
 
     def test_slack_in_the_ratchet_only_warns(self) -> None:

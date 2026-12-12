@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include <mne/acq/devices/serial_port.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/network/tcp_server.h>
 #include <mne/network/tcp_socket.h>
 #include <mne/network/udp_socket.h>
@@ -491,10 +492,11 @@ void TestNetwork::serialOpenFails()
     QVERIFY(SerialPort::open("/no/such/port", 9600).error() == std::errc::no_such_file_or_directory);
 #ifndef _WIN32
     QVERIFY(SerialPort::open("/dev/null", 12345).error() == std::errc::invalid_argument);
-    const std::filesystem::path file = std::filesystem::temp_directory_path() / "test_com_not_a_port";
+    const mne::TemporaryDirectory directory("test_network");
+    QVERIFY(directory.is_valid());
+    const std::filesystem::path file = directory.file_path("not_a_port");
     std::ofstream(file) << "text";
     QVERIFY(SerialPort::open(file.string(), 9600).error() == std::errc::inappropriate_io_control_operation);
-    std::filesystem::remove(file);
 #endif
 }
 

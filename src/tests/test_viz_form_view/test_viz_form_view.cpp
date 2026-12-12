@@ -22,6 +22,7 @@
 #include <mne/viz/gpu/software_renderer.h>
 #include <mne/viz/host/render_surface.h>
 #include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/viz/models/bids_tree.h>
 #include <mne/viz/models/item_list.h>
@@ -474,11 +475,12 @@ void test_lists_in_form_view()
     CHECK(panel.selection_empty());
 
     // Saving and reading the groups back
-    const std::filesystem::path file = std::filesystem::temp_directory_path() / "test_viz_form_view_groups.sel";
+    const mne::TemporaryDirectory directory("test_viz_form_view");
+    CHECK(directory.is_valid());
+    const std::filesystem::path file = directory.file_path("groups.sel");
     CHECK(panel.save_selection_groups(file));
     CHECK(panel.load_selection_groups(mne::utf8_from_path(file)) && panel.selection_groups().contains("Mine"));
     CHECK(panel.group_file() == mne::utf8_from_path(file));
-    std::filesystem::remove(file);
     CHECK(!panel.load_layout("missing.lout") && panel.layout_map().empty());
     CHECK(panel.form().field("selectedLayoutFile")->choices.back().value == "missing.lout");
     CHECK(panel.load_layout("Vectorview-mag.lout") && !panel.layout_map().empty());

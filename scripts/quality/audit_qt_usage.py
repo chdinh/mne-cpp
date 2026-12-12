@@ -40,12 +40,19 @@ in the policy): every example, a new one included, has no Qt token, no Qt includ
 choose their backend through a host factory, one source file per backend; the Qt one names ``viz::qt`` and nothing of
 Qt, and is listed in ``backend_host_files`` so it does not count as Qt code.
 
+Tests (``src/tests/test_*``, T26.2) are units of their own: their Qt tokens (Qt Test's macros included, category
+``testing``) and Qt modules may only fall, a Qt-free test stays Qt-free, a test that left Qt Test does not go back
+(``"qt_test": false``), and the number of tests that use Qt Test (``max_qt_test``) may only fall. Tests of Qt code
+(``viz_qt``, the Qt hosts, the windows of the Qt applications) are listed under ``qt_by_design`` with their reason;
+the tests of Qt-free code drop Qt (D60, TASK 26).
+
 Usage
 -----
     python3 scripts/quality/audit_qt_usage.py --markdown /dev/stdout
     python3 scripts/quality/audit_qt_usage.py --ceilings
     python3 scripts/quality/audit_qt_usage.py --print-ceilings tools
     python3 scripts/quality/audit_qt_usage.py --print-ceilings examples
+    python3 scripts/quality/audit_qt_usage.py --print-ceilings tests
 """
 
 from __future__ import annotations
@@ -69,7 +76,8 @@ UNIT_SCOPES = ("tools", "applications", "examples")
 REPLACEABLE = ("containers", "files", "json", "network", "random", "regex", "smart_pointers", "threads")
 
 _TOKEN = re.compile(
-    r"\bQT?_[A-Z_]+\b|\bQ(?:FAIL|SKIP|VERIFY2?|COMPARE|TRY_\w+)\b|\bQt(?:Concurrent)?::\w+|\bQ[A-Z]+[a-z]\w*"
+    r"\bQT?_[A-Z_]+\b|\bQ(?:FAIL|SKIP|VERIFY2?|VERIFY_THROWS_\w+|COMPARE|TRY_\w+|FETCH|BENCHMARK\w*|EXPECT_FAIL|WARN"
+    r"|FINDTESTDATA)\b|\bQTEST_\w+|\bQt(?:Concurrent)?::\w+|\bQ[A-Z]+[a-z]\w*"
     r"|\bq[A-Z]\w*"
     r"|\bq(?:u?int(?:8|16|32|64)?|real|sizetype|ptrdiff|u?intptr)\b|\bemit\b|\b(?:signals|slots)\s*:")
 _INCLUDE = re.compile(r"^\s*#\s*include\s*<(Q\w*)", re.MULTILINE)
@@ -78,6 +86,8 @@ _MODULES = re.compile(r"QT_REQUIRED_COMPONENTS\s+([^)$]*)\)|Qt(?:\$\{QT_VERSION_
 
 # First match wins; the categories follow the replaced/kept split of G13.
 CATEGORIES: list[tuple[str, re.Pattern[str]]] = [(name, re.compile(pattern)) for name, pattern in [
+    ("testing", r"^(?:Q(?:FAIL|SKIP|VERIFY2?|VERIFY_THROWS_\w+|COMPARE|TRY_\w+|FETCH|BENCHMARK\w*|EXPECT_FAIL|WARN"
+                r"|FINDTESTDATA)|QTEST_\w+|QTest\w*|QSignalSpy)$"),
     ("objects_signals", r"^(?:Q_OBJECT|Q_GADGET|Q_SIGNALS|Q_SLOTS|Q_INVOKABLE|Q_PROPERTY|Q_ENUMS?|Q_DECLARE_METATYPE"
                         r"|QObject|QMetaObject|QMetaType|QVariant\w*|QEvent|QCoreApplication|QPointer|emit"
                         r"|signals\s*:|slots\s*:)$"),
@@ -298,6 +308,117 @@ def unit_is_qt_free(unit: dict[str, Any]) -> bool:
     return unit["tokens"] == 0 and not unit["modules"] and unit["ui_files"] == 0 and unit["non_ui_files"] == 0
 
 
+TEST_SCOPE = "tests"
+# A test uses Qt Test when it includes it, has its main or calls into QTest (or links the Test module).
+_QT_TEST_USE = re.compile(r"^\s*#\s*include\s*<(?:QtTest|QTest|QSignalSpy)\b|\bQTEST_\w*MAIN\b|\bQTest::", re.MULTILINE)
+
+
+def test_units(repo_root: Path, scope: dict[str, Any]) -> list[str]:
+    """The test directories of the scope: ``src/tests/test_*`` with a CMakeLists.txt."""
+    base = repo_root / scope["scan_root"]
+    if not base.is_dir():
+        return []
+    return sorted(path.name for path in base.glob(scope.get("pattern", "test_*"))
+                  if path.is_dir() and (path / "CMakeLists.txt").is_file())
+
+
+def test_is_qt_free(unit: dict[str, Any]) -> bool:
+    return unit["tokens"] == 0 and not unit["modules"] and unit["qt_files"] == 0
+
+
+def scan_tests(repo_root: Path, scope: dict[str, Any], excluded: tuple[str, ...]) -> dict[str, dict[str, Any]]:
+    """Qt usage per test: Qt tokens by category, Qt modules, files with Qt and whether it uses Qt Test."""
+    base = repo_root / scope["scan_root"]
+    units: dict[str, dict[str, Any]] = {}
+    for name in test_units(repo_root, scope):
+        entry: dict[str, Any] = {"tokens": 0, "by_category": {}, "files": 0, "qt_files": 0, "qt_test": False}
+        cmakes: list[str] = []
+        for path in sorted((base / name).rglob("*")):
+            relative = path.relative_to(base).as_posix()
+            if not path.is_file() or any(f in f"/{relative}" for f in excluded):
+                continue
+            if path.name == "CMakeLists.txt":
+                cmakes.append(path.read_text(encoding="utf-8", errors="replace"))
+            elif path.suffix in EXTENSIONS:
+                text = path.read_text(encoding="utf-8", errors="replace")
+                info = classify_source(text)
+                entry["files"] += 1
+                entry["qt_files"] += 1 if info["qt"] else 0
+                for group, value in info["tokens"].items():
+                    entry["by_category"][group] = entry["by_category"].get(group, 0) + value
+                    entry["tokens"] += value
+                entry["qt_test"] = entry["qt_test"] or bool(_QT_TEST_USE.search(strip_comments_and_strings(text)))
+        entry["by_category"] = dict(sorted(entry["by_category"].items()))
+        entry["modules"] = _cmake_modules(cmakes)
+        entry["qt_test"] = entry["qt_test"] or "Test" in entry["modules"]
+        units[name] = entry
+    return units
+
+
+def test_report(repo_root: Path, scope: dict[str, Any], excluded: tuple[str, ...]) -> dict[str, Any]:
+    units = scan_tests(repo_root, scope, excluded)
+    return {
+        "scan_root": scope["scan_root"],
+        "qt_by_design": {k: v for k, v in scope.get("qt_by_design", {}).items() if not k.startswith("$")},
+        "summary": {
+            "units": len(units),
+            "with_qt": sorted(name for name, unit in units.items() if not test_is_qt_free(unit)),
+            "qt_test": sorted(name for name, unit in units.items() if unit["qt_test"]),
+            "tokens": sum(unit["tokens"] for unit in units.values()),
+            "testing_tokens": sum(unit["by_category"].get("testing", 0) for unit in units.values()),
+        },
+        "units": units,
+    }
+
+
+def check_test_ceilings(scope_report: dict[str, Any], scope_policy: dict[str, Any]) -> list[str]:
+    """Fail a test above its ceiling, a Qt-free test with Qt, a test back on Qt Test, more tests on Qt Test than
+    ``max_qt_test``, and a ``qt_by_design`` entry that names no test or a Qt-free one."""
+    ceilings = {k: v for k, v in scope_policy.get("ceilings", {}).items() if not k.startswith("$")}
+    root = scope_report["scan_root"]
+    failures: list[str] = []
+    for name, unit in scope_report["units"].items():
+        label = f"{root}/{name}"
+        limit = ceilings.get(name)
+        if limit is None:
+            failures.append(f"{label}: no ceiling" + ("" if test_is_qt_free(unit) else
+                                                      " (a test of Qt-free code is Qt-free: use mne_test.h, D60)"))
+            continue
+        if limit.get("qt_free"):
+            if not test_is_qt_free(unit):
+                failures.append(f"{label}: was Qt-free, now {unit['tokens']} Qt tokens in {unit['qt_files']} files"
+                                + (f", links Qt {', '.join(unit['modules'])}" if unit["modules"] else ""))
+            continue
+        if unit["tokens"] > limit["tokens"]:
+            failures.append(f"{label}: tokens {unit['tokens']} > ceiling {limit['tokens']}")
+        gained = sorted(set(unit["modules"]) - set(limit["modules"]))
+        if gained:
+            failures.append(f"{label}: links Qt {', '.join(gained)}, not allowed by its ceiling")
+        if unit["qt_test"] and not limit.get("qt_test", True):
+            failures.append(f"{label}: uses Qt Test again; it uses the test framework of MNE-CPP (mne_test.h)")
+    using = scope_report["summary"]["qt_test"]
+    if len(using) > scope_policy.get("max_qt_test", 0):
+        failures.append(f"{root}: {len(using)} tests use Qt Test > ceiling {scope_policy.get('max_qt_test', 0)}")
+    for name in scope_report["qt_by_design"]:
+        unit = scope_report["units"].get(name)
+        if unit is None:
+            failures.append(f"{root}/{name}: listed under qt_by_design, but there is no such test")
+        elif test_is_qt_free(unit):
+            failures.append(f"{root}/{name}: listed under qt_by_design, but it is Qt-free")
+    return failures
+
+
+def current_test_ceilings(scope_report: dict[str, Any]) -> dict[str, Any]:
+    """Test ceilings equal to today's counts: ``max_qt_test`` and one ceiling per test."""
+    ceilings: dict[str, Any] = {}
+    for name, unit in scope_report["units"].items():
+        if test_is_qt_free(unit):
+            ceilings[name] = {"qt_free": True}
+            continue
+        ceilings[name] = {"tokens": unit["tokens"], "modules": unit["modules"], "qt_test": unit["qt_test"]}
+    return {"max_qt_test": len(scope_report["summary"]["qt_test"]), "ceilings": ceilings}
+
+
 def unit_report(repo_root: Path, scope: dict[str, Any], excluded: tuple[str, ...]) -> dict[str, Any]:
     units = scan_units(repo_root, scope, excluded)
     return {
@@ -340,6 +461,8 @@ def build_report(repo_root: Path = REPO_ROOT, policy: dict[str, Any] | None = No
     for name in UNIT_SCOPES:
         if name in policy:
             report[name] = unit_report(repo_root, policy[name], excluded)
+    if TEST_SCOPE in policy:
+        report[TEST_SCOPE] = test_report(repo_root, policy[TEST_SCOPE], excluded)
     return report
 
 
@@ -367,6 +490,8 @@ def check_ceilings(report: dict[str, Any], policy: dict[str, Any]) -> list[str]:
     for scope in UNIT_SCOPES:
         if scope in report:
             failures += check_unit_ceilings(report[scope], policy.get(scope, {}))
+    if TEST_SCOPE in report:
+        failures += check_test_ceilings(report[TEST_SCOPE], policy.get(TEST_SCOPE, {}))
     return failures
 
 
@@ -527,7 +652,36 @@ def render_markdown(report: dict[str, Any]) -> str:
     for scope, title in (("tools", "Command-line tools"), ("applications", "Applications"), ("examples", "Examples")):
         if scope in report:
             lines += render_units_markdown(report[scope], title)
+    if TEST_SCOPE in report:
+        lines += render_tests_markdown(report[TEST_SCOPE])
     return "\n".join(lines) + "\n"
+
+
+def render_tests_markdown(scope_report: dict[str, Any]) -> list[str]:
+    summary = scope_report["summary"]
+    units = scope_report["units"]
+    design = scope_report["qt_by_design"]
+    with_qt = summary["with_qt"]
+    lines = [
+        "", "## Tests", "",
+        f"Tests under `{scope_report['scan_root']}` (TASK 26, D60). The tests of Qt-free code use the test framework of"
+        " MNE-CPP (`src/tests/common/mne_test.h`) and no Qt; Qt tokens per test and the number of tests on Qt Test may"
+        " only fall, a Qt-free test stays Qt-free.",
+        "",
+        f"{summary['units']} tests, {len(summary['qt_test'])} on Qt Test, {len(with_qt)} with Qt"
+        f" ({len([n for n in with_qt if n in design])} of them testing Qt code by design):"
+        f" {summary['tokens']:,} Qt tokens, {summary['testing_tokens']:,} of them Qt Test's.",
+        "",
+        "| Test | Qt Test | Qt modules | Tokens | Files with Qt | By design |",
+        "|---|---|---|---:|---:|---|",
+    ]
+    for name in with_qt:
+        unit = units[name]
+        lines.append(f"| `{name}` | {'yes' if unit['qt_test'] else 'no'} | {' '.join(unit['modules']) or '—'} "
+                     f"| {unit['tokens']:,} | {unit['qt_files']:,} | {design.get(name, '')} |")
+    qt_free = [name for name in units if name not in with_qt]
+    lines += ["", f"Qt-free ({len(qt_free)}): " + (", ".join(f"`{name}`" for name in qt_free) or "none") + "."]
+    return lines
 
 
 def render_units_markdown(scope_report: dict[str, Any], title: str) -> list[str]:
@@ -575,8 +729,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", type=Path, dest="json_path", help="write the JSON report")
     parser.add_argument("--markdown", type=Path, help="write the Markdown summary")
     parser.add_argument("--ceilings", action="store_true",
-                        help="fail if a library, tool, application or example exceeds its policy ceiling")
-    parser.add_argument("--print-ceilings", nargs="?", const="libraries", choices=("libraries", *UNIT_SCOPES),
+                        help="fail if a library, tool, application, example or test exceeds its policy ceiling")
+    parser.add_argument("--print-ceilings", nargs="?", const="libraries",
+                        choices=("libraries", *UNIT_SCOPES, TEST_SCOPE),
                         help="print ceilings equal to today's counts (libraries by default)")
     args = parser.parse_args(argv)
 
@@ -585,11 +740,13 @@ def main(argv: list[str] | None = None) -> int:
         failures = check_ceilings(report, json.loads(POLICY_FILE.read_text(encoding="utf-8")))
         for failure in failures:
             print(f"ERROR {failure}")
-        print("OK: no library, tool, application or example uses more Qt than its ceiling." if not failures
+        print("OK: no library, tool, application, example or test uses more Qt than its ceiling." if not failures
               else f"{len(failures)} over ceiling")
         return 1 if failures else 0
     if args.print_ceilings == "libraries":
         print(json.dumps(current_ceilings(report), indent=2))
+    elif args.print_ceilings == TEST_SCOPE:
+        print(json.dumps(current_test_ceilings(report[TEST_SCOPE]), indent=2))
     elif args.print_ceilings:
         print(json.dumps(current_unit_ceilings(report[args.print_ceilings]), indent=2))
     if args.json_path:
