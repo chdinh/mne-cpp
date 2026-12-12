@@ -3265,6 +3265,12 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 |---|---|---|
 | tests on Qt Test | 235 | 234 (`test_inv_loreta`) |
 
+- The tests of `mne_dsp`, `mne_fwd`, `mne_inv`, `mne_stats`, `mne_connectivity`, `mne_ml`, `mne_engine` and
+  `mne_network` and `python_guard.h` run without Qt (133 more programs, every check kept); the framework gained
+  `fuzzy_compare`, `fuzzy_is_null`, `home_path()`, `set_environment()` and `unset_environment()` (T26.3). Tests on Qt
+  Test 234 -> 101, Qt tokens in tests 33,734 -> 21,742.
+- `test_base_process` ends its crashing child with `SIGKILL`, so no crash report and no crash dialog opens.
+
 ### Workflow replay in Staging, and what it found in MNE Analyze (TASK 23, T23.2; N11)
 
 - `scripts/workflows/run_scenarios.py` replays the workflow scenarios headless through `mne_mcp` and checks every
