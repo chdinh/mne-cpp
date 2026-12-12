@@ -3256,6 +3256,19 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 Test's floating-point comparison), `MNE_SKIP`, `MNE_FAIL`, `MNE_FETCH`, `MNE_CHECK`, `MNE_TRY_VERIFY` and Qt Test's
 output lines, without Qt; `test_mne_test` checks it with a passing and a failing suite.
 
+- `scripts/quality/port_qtest.py` converts a Qt Test program mechanically and lists the Qt types left; the `tests`
+  scope of `audit_qt_usage.py` keeps the tests from using more Qt (T26.2). `MNE_TRY_COMPARE` and
+  `MNE_VERIFY_THROWS_EXCEPTION`; `MNE_COMPARE` compares integers of different signedness by value.
+- The tests of `mne_base`, `mne_math`, `mne_io`, `mne_fs`, `mne_channels` and `mne_mri` run without Qt, also in the
+  Qt-free SDK (51 tests, every check kept; where Qt was the reference, its results are fixed values now) (T26.3).
+- The inventory gate counts `MNE_VERIFY(true)` as a placeholder and finds scratch files at fixed names under the
+  temporary directory (two fixed, in `test_network` and `test_viz_form_view`).
+
+| Ratchet | Before | Now |
+|---|---|---|
+| tests on Qt Test | 285 | 236 |
+| Qt tokens in tests | 40,304 | 33,912 |
+
 ### Window management of the shared frame; themes called Light and Dark (D57; N11)
 
 - Every step of an application on the shared frame opens only the tiles it needs (`StepLayout`, `WindowLayout`); a
