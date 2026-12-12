@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <format>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -233,6 +234,42 @@ void AnalyzeCommands::add(CommandEntry entry)
 
 //=============================================================================================================
 
+void AnalyzeCommands::add_compute(CommandEntry entry, viz::Application::ComputeHandler plan)
+{
+    const std::string id = entry.id;
+    if (EngineExpected<void> added = m_application.add_compute_command(std::move(entry), std::move(plan)); !added) {
+        m_errors.push_back(std::format("{}: {}", id, added.error().message));
+    }
+}
+
+//=============================================================================================================
+
+viz::ComputePlan AnalyzeCommands::estimate_plan(AnalyzeSession::EstimateRequest request, EstimateShown shown)
+{
+    // The computation's errors get their hint from the session at the commit, on the application's thread
+    auto planned = std::make_shared<const AnalyzeSession::EstimateRequest>(std::move(request));
+    auto computed = std::make_shared<std::optional<Expected<AnalyzeSession::ComputedEstimate>>>();
+    viz::ComputePlan plan;
+    plan.compute = [planned, computed]() -> std::expected<void, CommandError> {
+        computed->emplace(AnalyzeSession::compute_estimate(*planned));
+        return {};
+    };
+    plan.commit = [this, planned, computed, then = std::move(shown)]() -> CommandOutcome {
+        Expected<AnalyzeSession::ComputedEstimate>& made = **computed;
+        if (!made) {
+            return std::unexpected(error_of(made.error(), apply_inverse_hint(m_session, made.error(), planned->condition, planned->snr)));
+        }
+        Expected<AnalyzeSession::EstimateState> replaced = m_session.show_estimate(*planned, std::move(*made));
+        if (!replaced) {
+            return std::unexpected(error_of(replaced.error(), "compute it again"));
+        }
+        return then(std::move(*replaced));
+    };
+    return plan;
+}
+
+//=============================================================================================================
+
 void AnalyzeCommands::add_view(CommandEntry entry, std::function<std::expected<AnalyzeViewState, CommandError>(const JSONObject& params, AnalyzeViewState view)> change)
 {
     const std::string id = entry.id;
@@ -389,7 +426,7 @@ void AnalyzeCommands::register_file_commands()
                                         {"parcellation", subject.aparc[0] != nullptr && subject.aparc[1] != nullptr}});
         },
     });
-    add(CommandEntry{
+    CommandEntry sampleOpen{
         .id = "analyze.sample.open",
         .label = "Open the MNE sample data",
         .group = "File",
@@ -400,31 +437,35 @@ void AnalyzeCommands::register_file_commands()
         .params = object_schema(),
         .result = result_schema("{\"sample_data\", \"files\", \"peak\"}"),
         .effects = EffectConfigure,
-        .handler = [this](const JSONObject&) -> CommandOutcome {
-            if (m_sampleData.empty()) {
-                return std::unexpected(CommandError{"not_found", "the MNE sample data is not installed",
-                                                    "Download it with mne.datasets.sample.data_path() or into resources/data/MNE-sample-data"});
+    };
+    // The files open on the application's thread, the dSPM estimate is computed off it and shown on it
+    add_compute(std::move(sampleOpen), [this](const JSONObject&) -> std::expected<viz::ComputePlan, CommandError> {
+        if (m_sampleData.empty()) {
+            return std::unexpected(CommandError{"not_found", "the MNE sample data is not installed",
+                                                "Download it with mne.datasets.sample.data_path() or into resources/data/MNE-sample-data"});
+        }
+        m_session.clear();
+        if (Expected<void> subject = m_session.open_subject(m_sampleData / "subjects", "sample"); !subject) {
+            return std::unexpected(error_of(subject.error()));
+        }
+        const std::filesystem::path meg = m_sampleData / "MEG" / "sample";
+        JSONArray files;
+        for (const char* name : {"sample_audvis-ave.fif", "sample_audvis-meg-oct-6-meg-inv.fif", "sample_audvis_raw-trans.fif"}) {
+            Expected<std::vector<std::string>> opened = m_session.open_file(meg / name);
+            if (!opened) {
+                return std::unexpected(error_of(opened.error()));
             }
-            m_session.clear();
-            if (Expected<void> subject = m_session.open_subject(m_sampleData / "subjects", "sample"); !subject) {
-                return std::unexpected(error_of(subject.error()));
-            }
-            const std::filesystem::path meg = m_sampleData / "MEG" / "sample";
-            JSONArray files;
-            for (const char* name : {"sample_audvis-ave.fif", "sample_audvis-meg-oct-6-meg-inv.fif", "sample_audvis_raw-trans.fif"}) {
-                Expected<std::vector<std::string>> opened = m_session.open_file(meg / name);
-                if (!opened) {
-                    return std::unexpected(error_of(opened.error()));
-                }
-                files.append(opened->front());
-            }
-            if (Expected<AnalyzeSession::EstimateState> shown = m_session.apply_inverse("dSPM", 3.0, 0); !shown) {
-                return std::unexpected(error_of(shown.error(), apply_inverse_hint(m_session, shown.error(), 0, 3.0)));
-            }
+            files.append(opened->front());
+        }
+        Expected<AnalyzeSession::EstimateRequest> planned = m_session.plan_estimate("dSPM", 3.0, 0);
+        if (!planned) {
+            return std::unexpected(error_of(planned.error(), apply_inverse_hint(m_session, planned.error(), 0, 3.0)));
+        }
+        return estimate_plan(std::move(*planned), [this, files](AnalyzeSession::EstimateState) -> CommandOutcome {
             m_session.set_step("results");
             const std::optional<AnalyzePeak> peak = m_session.peak();
             return JSONValue(JSONObject{{"sample_data", utf8_from_path(m_sampleData)}, {"files", files}, {"peak", peak ? JSONValue(peak->to_json()) : JSONValue(nullptr)}});
-        },
+        });
     });
     add(CommandEntry{
         .id = "analyze.project.write",
@@ -473,7 +514,7 @@ void AnalyzeCommands::register_workflow_commands()
                 {"step", step}, {"available", found->available}, {"package", found->package}, {"summary", found->summary}, {"python", found->python}});
         },
     });
-    add(CommandEntry{
+    CommandEntry applyInverse{
         .id = "analyze.results.apply_inverse",
         .label = "Compute source estimate",
         .group = "Results",
@@ -490,18 +531,22 @@ void AnalyzeCommands::register_workflow_commands()
         .result = result_schema("{\"method\", \"condition\", \"pick_ori\", \"sources\", \"samples\", \"peak\"}"),
         .effects = EffectConfigure,
         .examples = {JSONObject{}, JSONObject{{"method", "sLORETA"}, {"snr", 3.0}, {"condition", 1}}, JSONObject{{"method", "dSPM"}, {"pick_ori", "normal"}}},
-        .handler = [this](const JSONObject& params) -> CommandOutcome {
-            const int condition = static_cast<int>(params["condition"].to_integer(0));
-            const double snr = params["snr"].to_double(3.0);
-            Expected<AnalyzeSession::EstimateState> replaced = m_session.apply_inverse(std::string(params["method"].to_string("dSPM")), snr, condition,
-                                                                                       params["baseline"].to_bool(true), params["pick_ori"].to_std_string() == "normal");
-            if (!replaced) {
-                return std::unexpected(error_of(replaced.error(), apply_inverse_hint(m_session, replaced.error(), condition, snr)));
-            }
+    };
+    // eLORETA iterates for seconds, longer in slow builds: computed off the application's thread, so the window keeps
+    // updating, and shown on it
+    add_compute(std::move(applyInverse), [this](const JSONObject& params) -> std::expected<viz::ComputePlan, CommandError> {
+        const int condition = static_cast<int>(params["condition"].to_integer(0));
+        const double snr = params["snr"].to_double(3.0);
+        Expected<AnalyzeSession::EstimateRequest> planned = m_session.plan_estimate(std::string(params["method"].to_string("dSPM")), snr, condition,
+                                                                                    params["baseline"].to_bool(true), params["pick_ori"].to_std_string() == "normal");
+        if (!planned) {
+            return std::unexpected(error_of(planned.error(), apply_inverse_hint(m_session, planned.error(), condition, snr)));
+        }
+        return estimate_plan(std::move(*planned), [this](AnalyzeSession::EstimateState replaced) -> CommandOutcome {
             const std::string stepBefore = m_session.step();
             m_session.set_step("results");
             // Undo and redo swap the estimate shown with the one kept here, with what goes with it
-            auto kept = std::make_shared<AnalyzeSession::EstimateState>(std::move(*replaced));
+            auto kept = std::make_shared<AnalyzeSession::EstimateState>(std::move(replaced));
             m_application.history().push(viz::UndoableChange{.command = "analyze.results.apply_inverse",
                                                              .label = "Compute source estimate",
                                                              .undo =
@@ -525,7 +570,7 @@ void AnalyzeCommands::register_workflow_commands()
                                         {"sources", static_cast<std::int64_t>(estimate.stc.data.rows())},
                                         {"samples", static_cast<std::int64_t>(estimate.stc.data.cols())},
                                         {"peak", peak ? JSONValue(peak->to_json()) : JSONValue(nullptr)}});
-        },
+        });
     });
     add(CommandEntry{
         .id = "analyze.results.peak",

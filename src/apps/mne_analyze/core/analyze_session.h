@@ -41,6 +41,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -290,6 +291,40 @@ public:
         bool morph_shown = false;                  /**< Whether the morph of show_morph() was shown. */
     };
 
+    /**
+     * @brief What apply_inverse() computes from, taken from the session by plan_estimate() so that
+     * compute_estimate() may run on another thread while the session changes: the inverse operator and the evoked
+     * responses opened last, the subject the estimate goes on, what to compute and eLORETA weights to reuse. Holds
+     * only immutable data shared with the session.
+     *
+     * @since 3.0.0
+     */
+    struct EstimateRequest
+    {
+        std::string method = "dSPM";                       /**< "dSPM", "sLORETA", "MNE" or "eLORETA". */
+        double snr = 3.0;                                  /**< The SNR; lambda2 = 1 / snr^2. */
+        int condition = 0;                                 /**< Index of the condition. */
+        bool baseline = true;                              /**< Whether the pre-stimulus mean is subtracted. */
+        bool normal = false;                               /**< Whether the normal component is kept (pick_ori="normal"). */
+        std::string inverse_id;                            /**< The file id of the inverse operator. */
+        std::shared_ptr<const AnalyzeFileContent> inverse; /**< The inverse operator. */
+        std::string evoked_id;                             /**< The file id of the evoked responses. */
+        std::shared_ptr<const AnalyzeFileContent> evoked;  /**< The evoked responses. */
+        AnalyzeSubject subject;                            /**< The subject the estimate goes on: the subject's own, also while a morph is shown. */
+        std::shared_ptr<const ELoretaWeights> eloreta;     /**< eLORETA weights of an earlier estimate of this operator and SNR; nullptr for none. */
+    };
+
+    /**
+     * @brief What compute_estimate() makes: the estimate and, for eLORETA, its source weights to reuse.
+     *
+     * @since 3.0.0
+     */
+    struct ComputedEstimate
+    {
+        AnalyzeEstimate estimate;                      /**< The estimate. */
+        std::shared_ptr<const ELoretaWeights> eloreta; /**< The eLORETA weights; nullptr for another method. */
+    };
+
     AnalyzeSession();
 
     //=========================================================================================================
@@ -378,6 +413,50 @@ public:
      *         subject), and nothing changed. A morph shown goes back to the subject. estimate() is the new estimate.
      */
     Expected<EstimateState> apply_inverse(const std::string& method, double snr, int condition, bool baseline = true, bool normal = false);
+
+    //=========================================================================================================
+    /**
+     * The first of the three parts of apply_inverse(): takes what the estimate is computed from out of the session.
+     *
+     * @param[in] method        "dSPM", "sLORETA", "MNE" or "eLORETA".
+     * @param[in] snr           The SNR; lambda2 = 1 / snr^2.
+     * @param[in] condition     Index of the condition.
+     * @param[in] baseline      Whether the mean of the pre-stimulus interval is subtracted first.
+     * @param[in] normal        Whether the normal component is kept, else the norm of the orientations.
+     *
+     * @return The request, or why there is none (NotFound, InvalidArgument as apply_inverse()).
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] Expected<EstimateRequest> plan_estimate(const std::string& method, double snr, int condition, bool baseline = true, bool normal = false) const;
+
+    //=========================================================================================================
+    /**
+     * The second part of apply_inverse(), on any thread: reads the condition, checks that the source space of the
+     * inverse operator lies on the subject's cortex and applies the operator. Touches no session.
+     *
+     * @param[in] request   What plan_estimate() took.
+     *
+     * @return The estimate, or why there is none (InvalidArgument as apply_inverse(), Io).
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] static Expected<ComputedEstimate> compute_estimate(const EstimateRequest& request);
+
+    //=========================================================================================================
+    /**
+     * The last part of apply_inverse(): shows the estimate computed, as apply_inverse() does, if what it was
+     * computed from is still open.
+     *
+     * @param[in] request   What plan_estimate() took.
+     * @param[in] computed  What compute_estimate() made of it.
+     *
+     * @return What the estimate replaced, for exchange_estimate(); or InvalidArgument if the inverse operator,
+     *         the evoked responses or the subject changed meanwhile, and nothing changed.
+     *
+     * @since 3.0.0
+     */
+    Expected<EstimateState> show_estimate(const EstimateRequest& request, ComputedEstimate computed);
 
     /**
      * Swaps the estimate on the subject's own cortex, the label time courses, the pick, the view and whether a morph
@@ -570,6 +649,7 @@ private:
     int m_nextListener = 1;
     mutable std::shared_ptr<const MRIVolume> m_t1;
     mutable std::filesystem::path m_t1Path;
+    std::vector<std::pair<std::weak_ptr<const AnalyzeFileContent>, std::shared_ptr<const ELoretaWeights>>> m_eloreta;
 };
 
 } // namespace mne

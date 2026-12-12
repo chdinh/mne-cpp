@@ -897,6 +897,55 @@ void test_sample(const std::filesystem::path& dir)
 
 //=============================================================================================================
 
+/**
+ * The parts of an estimate that analyze.results.apply_inverse runs on two threads: one computed while its inverse
+ * operator closed is not shown, and the eLORETA weights of one condition serve the next with the same estimate as
+ * fitted ones.
+ */
+void test_estimate_parts()
+{
+    AnalyzeSession session;
+    const std::filesystem::path meg = data("MNE-sample-data") / "MEG" / "sample";
+    const Expected<std::vector<std::string>> evoked = session.open_file(meg / "sample_audvis-ave.fif");
+    const Expected<std::vector<std::string>> inverse = session.open_file(meg / "sample_audvis-meg-oct-6-meg-inv.fif");
+    CHECK(evoked.has_value() && inverse.has_value());
+    if (!evoked || !inverse) {
+        return;
+    }
+
+    // Closed while the estimate was computed: refused, nothing shown
+    Expected<AnalyzeSession::EstimateRequest> request = session.plan_estimate("MNE", 3.0, 1);
+    CHECK(request.has_value() && request->eloreta == nullptr);
+    Expected<AnalyzeSession::ComputedEstimate> computed = AnalyzeSession::compute_estimate(*request);
+    CHECK(computed.has_value() && computed->eloreta == nullptr);
+    CHECK(session.close_file(inverse->front()));
+    const Expected<AnalyzeSession::EstimateState> closed = session.show_estimate(*request, std::move(*computed));
+    CHECK(!closed && closed.error().code == ErrorCode::InvalidArgument && session.estimate() == nullptr);
+    CHECK(session.open_file(meg / "sample_audvis-meg-oct-6-meg-inv.fif").has_value());
+
+    // eLORETA of the left auditory response keeps its weights; the right one reuses them (another nave) and gives the
+    // estimate fitting them anew gives
+    CHECK(session.apply_inverse("eLORETA", 3.0, 0).has_value());
+    Expected<AnalyzeSession::EstimateRequest> right = session.plan_estimate("eLORETA", 3.0, 1);
+    CHECK(right.has_value() && right->eloreta != nullptr);
+    CHECK(session.plan_estimate("eLORETA", 2.0, 1)->eloreta == nullptr);
+    if (!right || !right->eloreta) {
+        return;
+    }
+    const Expected<AnalyzeSession::ComputedEstimate> reused = AnalyzeSession::compute_estimate(*right);
+    right->eloreta = nullptr;
+    const Expected<AnalyzeSession::ComputedEstimate> fitted = AnalyzeSession::compute_estimate(*right);
+    CHECK(reused && fitted && reused->estimate.stc.data.rows() == fitted->estimate.stc.data.rows() && reused->estimate.stc.data.cols() == fitted->estimate.stc.data.cols());
+    if (reused && fitted && reused->estimate.stc.data.size() == fitted->estimate.stc.data.size()) {
+        const double scale = fitted->estimate.stc.data.cwiseAbs().maxCoeff();
+        const double worst = (reused->estimate.stc.data - fitted->estimate.stc.data).cwiseAbs().maxCoeff();
+        std::printf("eLORETA of the right auditory response with the weights of the left one: largest difference %.1e of %.4e\n", worst, scale);
+        CHECK(worst < 1e-8 * scale);
+    }
+}
+
+//=============================================================================================================
+
 /** A source estimate from files opens with its other hemisphere and peaks on it; the sample data is not needed. */
 void test_estimate_files()
 {
@@ -954,6 +1003,7 @@ int main()
     test_projects(dir.path());
     test_mri_planes();
     test_estimate_files();
+    test_estimate_parts();
     test_sample(dir.path());
     test_bem_on_mri();
     test_anatomy(dir.path());

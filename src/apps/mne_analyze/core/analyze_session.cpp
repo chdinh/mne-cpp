@@ -584,6 +584,21 @@ bool AnalyzeSession::select_file(const std::string& id)
 
 Expected<AnalyzeSession::EstimateState> AnalyzeSession::apply_inverse(const std::string& method, double snr, int condition, bool baseline, bool normal)
 {
+    Expected<EstimateRequest> request = plan_estimate(method, snr, condition, baseline, normal);
+    if (!request) {
+        return std::unexpected(request.error());
+    }
+    Expected<ComputedEstimate> computed = compute_estimate(*request);
+    if (!computed) {
+        return std::unexpected(computed.error());
+    }
+    return show_estimate(*request, std::move(*computed));
+}
+
+//=============================================================================================================
+
+Expected<AnalyzeSession::EstimateRequest> AnalyzeSession::plan_estimate(const std::string& method, double snr, int condition, bool baseline, bool normal) const
+{
     const File* inverseFile = latest(AnalyzeFileKind::Inverse);
     const File* evokedFile = latest(AnalyzeFileKind::Evoked);
     if (inverseFile == nullptr || evokedFile == nullptr) {
@@ -596,19 +611,44 @@ Expected<AnalyzeSession::EstimateState> AnalyzeSession::apply_inverse(const std:
     if (snr <= 0.0) {
         return fail(ErrorCode::InvalidArgument, "the SNR must be positive");
     }
+    EstimateRequest request;
+    request.method = method;
+    request.snr = snr;
+    request.condition = condition;
+    request.baseline = baseline;
+    request.normal = normal;
+    request.inverse_id = inverseFile->id;
+    request.inverse = inverseFile->content;
+    request.evoked_id = evokedFile->id;
+    request.evoked = evokedFile->content;
+    // The estimate goes on the cortex of the subject the inverse operator was made for, not on a morph's
+    request.subject = m_morphShown && m_morphOther ? m_morphOther->first : m_subject;
+    // eLORETA weights depend on the operator and lambda2 only, not on the condition
+    const auto lambda2 = static_cast<float>(1.0 / (snr * snr));
+    for (const auto& [content, weights] : m_eloreta) {
+        if (content.lock() == request.inverse && weights->lambda2 == lambda2) {
+            request.eloreta = weights;
+        }
+    }
+    return request;
+}
+
+//=============================================================================================================
+
+Expected<AnalyzeSession::ComputedEstimate> AnalyzeSession::compute_estimate(const EstimateRequest& request)
+{
     // As mne.read_evokeds(baseline=(None, 0)): the mean from the first sample to the stimulus is subtracted
-    const Evoked& stored = set.evoked[static_cast<std::size_t>(condition)];
+    const Evoked& stored = request.evoked->evoked->evoked[static_cast<std::size_t>(request.condition)];
     Evoked::Baseline interval;
-    if (baseline && stored.times.size() > 0 && stored.times(0) < 0.0f) {
+    if (request.baseline && stored.times.size() > 0 && stored.times(0) < 0.0f) {
         interval = std::pair<float, float>{stored.times(0), 0.0f};
     }
-    Expected<Evoked> evoked = read_evoked(evokedFile->content->path, condition, interval);
+    Expected<Evoked> evoked = read_evoked(request.evoked->path, request.condition, interval);
     if (!evoked) {
         return std::unexpected(evoked.error());
     }
-    const InverseOperator& inverse = *inverseFile->content->inverse;
-    // The estimate goes on the cortex of the subject the inverse operator was made for, not on a morph's
-    const AnalyzeSubject& subject = m_morphShown && m_morphOther ? m_morphOther->first : m_subject;
+    const InverseOperator& inverse = *request.inverse->inverse;
+    const AnalyzeSubject& subject = request.subject;
     // Its source space must lie on the subject's surfaces: as many vertices per hemisphere (D45)
     for (std::int32_t s = 0; s < inverse.src.size() && !subject.empty(); ++s) {
         const SourceSpaceHemisphere* hemisphere = inverse.src.hemisphereAt(s);
@@ -622,13 +662,16 @@ Expected<AnalyzeSession::EstimateState> AnalyzeSession::apply_inverse(const std:
                         placement_issue_tag(PlacementIssue::SourceOffMesh), hemisphere->np, hemi == 0 ? "left" : "right", subject.name, surface->second->rr().rows());
         }
     }
-    const auto lambda2 = static_cast<float>(1.0 / (snr * snr));
-    MinimumNorm minimumNorm(inverse, lambda2, method);
-    SourceEstimate stc = minimumNorm.calculateInverse(*evoked, normal);
+    const auto lambda2 = static_cast<float>(1.0 / (request.snr * request.snr));
+    MinimumNorm minimumNorm(inverse, lambda2, request.method);
+    minimumNorm.setELoretaWeights(request.eloreta);
+    SourceEstimate stc = minimumNorm.calculateInverse(*evoked, request.normal);
     if (stc.empty()) {
         return fail(ErrorCode::InvalidArgument, "the inverse operator does not apply to {}", stored.comment);
     }
-    AnalyzeEstimate estimate;
+    ComputedEstimate computed;
+    computed.eloreta = request.method == "eLORETA" ? minimumNorm.eLoretaWeights() : nullptr;
+    AnalyzeEstimate& estimate = computed.estimate;
     estimate.src = std::make_shared<const SourceSpaces>(inverse.src);
     // The vertices of the sources, the left hemisphere first, as the rows of the estimate
     std::vector<VertexIndex> vertices;
@@ -646,13 +689,38 @@ Expected<AnalyzeSession::EstimateState> AnalyzeSession::apply_inverse(const std:
         stc.vertices = std::move(vertices);
     }
     estimate.stc = std::move(stc);
-    estimate.method = method;
+    estimate.method = request.method;
     estimate.condition = stored.comment;
-    estimate.snr = snr;
-    estimate.inverse_id = inverseFile->id;
-    estimate.evoked_id = evokedFile->id;
+    estimate.snr = request.snr;
+    estimate.inverse_id = request.inverse_id;
+    estimate.evoked_id = request.evoked_id;
     estimate.subject = subject.name;
-    estimate.normal = normal;
+    estimate.normal = request.normal;
+    return computed;
+}
+
+//=============================================================================================================
+
+Expected<AnalyzeSession::EstimateState> AnalyzeSession::show_estimate(const EstimateRequest& request, ComputedEstimate computed)
+{
+    // What the estimate was computed from must still be what the session shows
+    const File* inverseFile = file(request.inverse_id);
+    const File* evokedFile = file(request.evoked_id);
+    if (inverseFile == nullptr || inverseFile->content != request.inverse || evokedFile == nullptr || evokedFile->content != request.evoked) {
+        return fail(ErrorCode::InvalidArgument, "the inverse operator or the evoked responses were closed while the estimate was computed");
+    }
+    const AnalyzeSubject& subject = m_morphShown && m_morphOther ? m_morphOther->first : m_subject;
+    if (subject.name != request.subject.name || subject.subjects_dir != request.subject.subjects_dir) {
+        return fail(ErrorCode::InvalidArgument, "the subject changed while the estimate was computed");
+    }
+    if (computed.eloreta) {
+        // One set of weights per operator and lambda2; those of closed operators go
+        std::erase_if(m_eloreta, [&](const auto& entry) {
+            const std::shared_ptr<const AnalyzeFileContent> content = entry.first.lock();
+            return !content || (content == request.inverse && entry.second->lambda2 == computed.eloreta->lambda2);
+        });
+        m_eloreta.emplace_back(request.inverse, std::move(computed.eloreta));
+    }
     // Nothing has changed so far: what the estimate replaces goes to the caller, moved, not copied
     EstimateState replaced;
     replaced.labels = std::exchange(m_labels, std::nullopt);
@@ -665,12 +733,12 @@ Expected<AnalyzeSession::EstimateState> AnalyzeSession::apply_inverse(const std:
         swap_morph_sides();
         m_pick.reset();
     }
-    replaced.estimate = std::exchange(m_estimate, std::optional<AnalyzeEstimate>(std::move(estimate)));
+    replaced.estimate = std::exchange(m_estimate, std::optional<AnalyzeEstimate>(std::move(computed.estimate)));
     // The views go to the peak: its time and, in the MRI, its source
     if (const std::optional<AnalyzePeak> top = peak()) {
         m_view.time = top->time;
         m_view.crosshair = {top->position.x(), top->position.y(), top->position.z()};
-        m_view.condition = condition;
+        m_view.condition = request.condition;
     }
     if (sides) {
         notify(Change::Subject);

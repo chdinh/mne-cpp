@@ -38,6 +38,13 @@ own on the libraries - `setup_source_space()`, `make_bem_model()`, `make_bem_sol
 `mne_fwd`, FreeSurfer's programs through `run_process()` - reporting progress through `JobContext::reporter()`, and the
 result's file is opened on the application's thread again, so the file inspector, the brain and the MRI show it.
 
+`analyze.results.apply_inverse` and `analyze.sample.open` answer with their estimate, as agents expect, but compute it
+off the application's thread (`Application::add_compute_command()`): `AnalyzeSession::plan_estimate()` takes the
+inverse operator, the evoked responses and the subject from the session, `compute_estimate()` applies the operator on
+the control channel's thread while the window keeps updating, and `show_estimate()` shows it (undoably) if they are
+still open. The eLORETA weights of an operator and SNR are kept (`ELoretaWeights`), so a further condition does not
+iterate for them again.
+
 ## Window
 
 `AnalyzeWindow` fills the `ApplicationFrame`: steps, rail, welcome screen, tiles, inspector and status bar. A step, a

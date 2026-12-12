@@ -130,6 +130,9 @@ private:
     using CoregChange = std::function<std::expected<JSONValue, CommandError>(const JSONObject& params, AnalyzeCoregistration& coreg)>;
 
     void add_job(CommandEntry entry, viz::Application::JobHandler plan);
+    void add_compute(CommandEntry entry, viz::Application::ComputeHandler plan);
+    using EstimateShown = std::function<std::expected<JSONValue, CommandError>(AnalyzeSession::EstimateState replaced)>;
+    [[nodiscard]] viz::ComputePlan estimate_plan(AnalyzeSession::EstimateRequest request, EstimateShown shown);
     void add_coreg(CommandEntry entry, std::string label, CoregChange change);
     void push_coreg_undo(const std::string& id, const std::string& label, const AnalyzeCoregistration& before, const AnalyzeCoregistration& after);
     void show_anatomy(const std::filesystem::path& file, const std::string& layer, JSONObject& result);
