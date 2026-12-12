@@ -134,7 +134,7 @@ private:
 void TestFiffStreamPython::initTestCase()
 {
     MNE_VERIFY(m_dir.is_valid());
-    m_path = m_dir.file_path("stream-roundtrip.fif");
+    m_path = utf8_from_path(m_dir.file_path("stream-roundtrip.fif"));
 
     m_rot = AngleAxisf(static_cast<float>(std::numbers::pi / 6.0), Vector3f::UnitZ()).toRotationMatrix();
     m_move = Vector3f(0.01f, 0.02f, 0.03f);
@@ -678,7 +678,7 @@ void TestFiffStreamPython::refusesUnwritablePath()
     MNE_COMPARE(raw1.info.ctf_head_t.trans, ctf);
 
     // A source file that has gone away only loses the blocks copied from it, not the measurement info.
-    info.filename = (dir.file_path(std::string("deleted_raw.fif")));
+    info.filename = utf8_from_path(dir.file_path(std::string("deleted_raw.fif")));
     const std::filesystem::path orphan = dir.file_path(std::string("orphan_raw.fif"));
     auto orphanStream = FIFFStream::start_writing_raw(dir.file_path(std::string("orphan_raw.fif")), info, cals);
     MNE_VERIFY(orphanStream);

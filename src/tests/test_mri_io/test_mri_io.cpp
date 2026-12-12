@@ -896,7 +896,7 @@ void TestMriIO::testMghFooterTalairachTag()
 
     MRIVolume vol;
     std::vector<mne::Transform> trans;
-    bool ok = MGHReader::read(path, vol, trans, m_tempDir.path());
+    bool ok = MGHReader::read(path, vol, trans, utf8_from_path(m_tempDir.path()));
     MNE_VERIFY(ok);
     MNE_VERIFY(!vol.talairachXfmPath.empty());
     MNE_COMPARE(vol.talairachXfmPath, std::string("talairach.xfm"));

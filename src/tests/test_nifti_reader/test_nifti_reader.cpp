@@ -375,7 +375,7 @@ void TestNIfTIReader::rejectsBrokenFiles()
     for (const auto& [name, bytes] : broken) {
         MNE_VERIFY2(!NIfTIReader::read(writeTemp(dir, name, bytes), vol), name);
     }
-    MNE_VERIFY(!NIfTIReader::read(dir.file_path("missing.nii"), vol));
+    MNE_VERIFY(!NIfTIReader::read(utf8_from_path(dir.file_path("missing.nii")), vol));
 
     // A gzip stream cut short ends in an error, not an endless wait for more input
     const std::string gz = mne::utf8_from_path(dir.file_path("cut.nii.gz"));
