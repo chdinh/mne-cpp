@@ -34,7 +34,7 @@ The application registers its own namespace (e.g. "analyze.*"); the [`Applicatio
 | ui.inspect, ui.screenshot, ui.invoke, ui.commands, ui.menus, ui.tiles.list | The window's control endpoint ([`WindowEndpoint`](/docs/api/viz/window-endpoint)) |
 | ui.tiles.show, ui.tiles.hide, ui.layout.reset, ui.inspector.mode, ui.sidebar.toggle | The window's layout per step ([`WindowLayout`](/docs/api/viz/window-layout)), undoable |
 
-Commands run on the application's thread (the thread that made it): a call from the control channel waits for the next update of the frame. A long command (a job) plans its work there and returns \{"job": id\} at once; the work runs on a thread of its own with progress and cancellation, and its result is applied on the application's thread again. The control channel is off by default (control); agents observe until the operator grants acting (app.grant_agents, control.grant), except in a headless instance started with grant-agents by the gateway an agent uses.
+Commands run on the application's thread (the thread that made it): a call from the control channel waits for the next update of the frame. A command that computes long (`add_compute_command()`) holds that thread only to plan and to commit; it computes on the caller's thread and answers with its result when done, while the window keeps updating. A long command (a job) plans its work there and returns \{"job": id\} at once; the work runs on a thread of its own with progress and cancellation, and its result is applied on the application's thread again. The control channel is off by default (control); agents observe until the operator grants acting (app.grant_agents, control.grant), except in a headless instance started with grant-agents by the gateway an agent uses.
 
 A window checks for a newer MNE-CPP once at startup in the background (`update_checker()`; at most daily, never in a headless instance, switched off in settings.json or by the administrator's policy) and shows a toast when one is available. An application that opens devices or records sets the checker's lockout, so nothing is checked or shown while a device is open or a recording runs.
 
@@ -278,6 +278,26 @@ Adds a long command (`CommandKind::Job`): running it plans the job on the applic
 
 ---
 
+### add_compute_command(entry, plan)
+
+Adds a command that computes long but answers with its result, like any other command: its plan is made on the application's thread, the computation runs on the thread that invoked the command (the control channel's) and the commit on the application's thread again.
+
+So the window keeps updating while it computes, the application's thread is held only for the plan and the commit, and a caller waits as long as its own call allows, not `wait_limit()`. Invoked on the application's thread (a menu, `Application::run()`), all three run there at once.
+
+**Parameters:**
+
+- **entry** : *[CommandEntry](/docs/api/engine/command-entry)*
+  The entry with its schemas; its handler is ignored.
+
+- **plan** : *ComputeHandler*
+  Plans the computation and the commit from the parameters.
+
+**Returns:**
+
+- *EngineExpected&lt; void &gt;* — Nothing, or the registry's error.
+
+---
+
 ### jobs()
 
 **Returns:**
@@ -395,17 +415,38 @@ Runs the posted tasks; `ApplicationFrame::update()` calls it on the application'
 
 Runs a task on the application's thread: at once there, else posted, waiting for it.
 
+A task that has not started when the wait ends never runs.
+
 **Parameters:**
 
 - **task** : *const std::function&lt; std::expected&lt; [JSONValue](/docs/api/base/json-value), [CommandError](/docs/api/engine/command-error) &gt;()&gt; &*
   The task.
 
 - **timeout** : *std::chrono::milliseconds*
-  How long to wait.
+  How long to wait for it to start.
 
 **Returns:**
 
-- *std::expected&lt; [JSONValue](/docs/api/base/json-value), [CommandError](/docs/api/engine/command-error) &gt;* — The task's outcome, or "timeout".
+- *std::expected&lt; [JSONValue](/docs/api/base/json-value), [CommandError](/docs/api/engine/command-error) &gt;* — The task's outcome, or "timeout", or "closing" while the control channel closes (`close_control()`).
+
+---
+
+### set_wait_limit(limit)
+
+Sets how long a command from another thread waits for the application's thread: for its handler, or for the plan and the commit of a computing command (`add_compute_command()`), not for its computation.
+
+**Parameters:**
+
+- **limit** : *std::chrono::milliseconds*
+  The limit; 30 s by default.
+
+---
+
+### wait_limit()
+
+**Returns:**
+
+- *std::chrono::milliseconds* — How long a command from another thread waits for the application's thread.
 
 ---
 
@@ -553,7 +594,7 @@ Serves the registry without a window (headless): makes a frame that is never sho
 
 A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
 
-````cpp title="src/examples/ex_viz_application/main.cpp, line 92"
+````cpp title="src/examples/ex_viz_application/main.cpp, line 93"
 // The application's name and command line; the frame adds app.*, view.*, ui.*, edit.undo and edit.redo
 viz::ApplicationDescription description;
 description.program = "ex_viz_application";

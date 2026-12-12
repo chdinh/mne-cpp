@@ -1,0 +1,84 @@
+---
+id: compute-plan
+title: "mne::viz::ComputePlan"
+sidebar_label: ComputePlan
+sidebar_position: 292
+---
+
+# ComputePlan
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/app/application_job.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/app/application_job.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/app/application_job.h>`
+
+```cpp
+struct mne::viz::ComputePlan
+```
+
+The plan of a command that computes long but answers with its result like any other (`Application::add_compute_command()`): made on the application's thread from the parameters and the state then, computed off that thread and committed on it again.
+
+The computation and the commit share what they need through the plan's captures (e.g. a std::shared_ptr to the result). The computation must read only what the plan captured - immutable snapshots of the application's state, such as std::shared_ptr&lt;const T&gt; - since the application's thread changes its state meanwhile; the commit sees the state then and may refuse a result that no longer fits.
+
+```cpp title="src/examples/ex_viz_application/main.cpp"
+// A command that computes long but answers with its result: planned on the application's thread from a copy of
+// the state, computed off it (the window keeps updating while an agent waits), committed on it again
+CommandEntry measure;
+measure.id = "example.measure";
+measure.label = "Measure the sine";
+measure.group = "Example";
+measure.description = "Counts the zero crossings of the sine shown, off the application's thread.";
+measure.params = JSONObject{{"type", "object"}, {"properties", JSONObject()}, {"additionalProperties", false}};
+measure.result = JSONObject{{"type", "object"}, {"description", "{\"frequency\", \"zero_crossings\"}"}};
+const EngineExpected<void> addedMeasure = application.add_compute_command(std::move(measure), [&](const JSONObject&) -> std::expected<viz::ComputePlan, CommandError> {
+    auto crossings = std::make_shared<int>(0);
+    viz::ComputePlan plan;
+    plan.compute = [crossings, hz = frequency]() -> std::expected<void, CommandError> {
+        *crossings = zero_crossings(sine(hz));
+        return {};
+    };
+    plan.commit = [&, crossings, hz = frequency]() -> CommandOutcome {
+        if (hz != frequency) {
+            return std::unexpected(CommandError{"failed", "the frequency changed while the sine was measured", "Measure again."});
+        }
+        return JSONValue(JSONObject{{"frequency", hz}, {"zero_crossings", *crossings}});
+    };
+    return plan;
+});
+```
+
+---
+
+## Example
+
+- Start here: [ex_viz_application](../../examples/viz/ex_viz_application.mdx) — A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+- Full source: [`src/examples/ex_viz_application/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_viz_application/main.cpp)
+- Build target: `ex_viz_application` (runs under CTest)
+
+## Used in examples
+
+### [ex_viz_application](../../examples/viz/ex_viz_application.mdx)
+
+A minimal application on the shared frame of mne_viz (D49, D50): three commands of its own next to the common ones, undo and redo, a session document, the window in Qt or SDL, headless with the control channel and the registry as JSON. With MNE_CPP_FIGURE_DIR set it writes a screenshot of its window through the frame instead of opening it.
+
+````cpp title="src/examples/ex_viz_application/main.cpp, line 247"
+measure.description = "Counts the zero crossings of the sine shown, off the application's thread.";
+measure.params = JSONObject{{"type", "object"}, {"properties", JSONObject()}, {"additionalProperties", false}};
+measure.result = JSONObject{{"type", "object"}, {"description", "{\"frequency\", \"zero_crossings\"}"}};
+const EngineExpected<void> addedMeasure = application.add_compute_command(std::move(measure), [&](const JSONObject&) -> std::expected<viz::ComputePlan, CommandError> {
+    auto crossings = std::make_shared<int>(0);
+    viz::ComputePlan plan;
+    plan.compute = [crossings, hz = frequency]() -> std::expected<void, CommandError> {
+        *crossings = zero_crossings(sine(hz));
+        return {};
+    };
+    plan.commit = [&, crossings, hz = frequency]() -> CommandOutcome {
+        if (hz != frequency) {
+            return std::unexpected(CommandError{"failed", "the frequency changed while the sine was measured", "Measure again."});
+        }
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

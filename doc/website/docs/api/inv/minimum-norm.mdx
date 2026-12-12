@@ -244,6 +244,27 @@ Get the assembled kernel.
 
 ---
 
+### eLoretaWeights()
+
+**Returns:**
+
+- *std::shared_ptr&lt; const [ELoretaWeights](/docs/api/inv/e-loreta-weights) &gt;* — The eLORETA source weights the next setup reuses: those of `setELoretaWeights()` or of the last setup (`doInverseSetup()`, `calculateInverse()`); nullptr if there are none.
+
+---
+
+### setELoretaWeights(weights)
+
+Lets the next setups reuse eLORETA source weights instead of iterating for them, e.g.
+
+those of another evoked response of the same inverse operator; weights of another operator, lambda2 or options are ignored.
+
+**Parameters:**
+
+- **weights** : *std::shared_ptr&lt; const [ELoretaWeights](/docs/api/inv/e-loreta-weights) &gt;*
+  Weights of `eLoretaWeights()`; nullptr to iterate again.
+
+---
+
 ## Example
 
 - Start here: [ex_inv_api](../../examples/inv/ex_inv_api.mdx) — Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.

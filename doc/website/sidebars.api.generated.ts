@@ -195,7 +195,8 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/inv/snr-estimate',
         'api/inv/dipole-fit-filter-settings',
         'api/inv/sss-info',
-        'api/inv/noise-whitener'
+        'api/inv/noise-whitener',
+        'api/inv/e-loreta-weights'
       ],
     },
     {
@@ -921,7 +922,8 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/viz/job-context',
         'api/viz/job-status',
         'api/viz/window-layout',
-        'api/viz/step-layout'
+        'api/viz/step-layout',
+        'api/viz/compute-plan'
       ],
     },
     {

@@ -66,19 +66,24 @@ Destructs the [`Dipole`](/docs/api/inv/dipole) Fit.
 
 ---
 
-### calculateFit()
+### calculateFit(progress)
 
 Execute the dipole fit using the stored settings.
 
+**Parameters:**
+
+- **progress** : *const DipoleFitProgress &*
+  Told how far the fit is, before each time point is fitted; it cancels the fit by returning false. Empty for no reports.
+
 **Returns:**
 
-- *[Dipole](/docs/api/inv/dipole)* — The fitted dipole set.
+- *[Dipole](/docs/api/inv/dipole)* — The fitted dipole set; empty if the fit failed or was cancelled.
 
 ---
 
 ## Static Methods
 
-### fit_dipoles(dataname, data, fit, guess, tmin, tmax, tstep, integ, verbose, p_set)
+### fit_dipoles(dataname, data, fit, guess, tmin, tmax, tstep, integ, verbose, p_set, progress)
 
 Fit a single dipole to each time point of averaged data.
 
@@ -116,9 +121,12 @@ Refactored: fit_dipoles (fit_dipoles.c)
 - **p_set** : *[Dipole](/docs/api/inv/dipole) &*
   The fitted dipole set.
 
+- **progress** : *const DipoleFitProgress &*
+  Told the fraction of the time points fitted; returning false cancels.
+
 **Returns:**
 
-- *bool* — true when successful.
+- *bool* — true when successful; false on an error or when cancelled.
 
 ---
 

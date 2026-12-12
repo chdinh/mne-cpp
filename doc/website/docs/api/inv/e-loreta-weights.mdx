@@ -1,0 +1,38 @@
+---
+id: e-loreta-weights
+title: "mne::ELoretaWeights"
+sidebar_label: ELoretaWeights
+sidebar_position: 78
+---
+
+# ELoretaWeights
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Inverse Library &nbsp;·&nbsp; **Source:** [`inv/minimum_norm/minimum_norm.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/inv/minimum_norm/minimum_norm.h)
+
+`#include <mne/inv/inv.h>`
+
+Minimal include: `#include <mne/inv/minimum_norm/minimum_norm.h>`
+
+```cpp
+struct mne::ELoretaWeights
+```
+
+The eLORETA source weights of an inverse operator for one lambda2 and the eLORETA options: what the weight iteration of mne.minimum_norm's _compute_eloreta() converges to.
+
+The iteration is invariant to the scale the number of averages gives the operator, so the weights of one evoked response serve every other of the same operator (`MinimumNorm::setELoretaWeights()`); only the closing renormalisation and decomposition are repeated.
+
+eLORETA source weights, to reuse for further data of the same inverse operator.
+
+---
+
+## Example
+
+No example of its own: The eLORETA weights MinimumNorm fitted, handed to the MinimumNorm of a further evoked response of the same inverse operator (setELoretaWeights()); test_inv_loreta compares the kernel with reused weights with the one fitted anew, and mne_analyze keeps them per inverse operator and SNR.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;
+- Matti Hamalainen &lt;msh@nmr.mgh.harvard.edu&gt;
+- Gabriel Motta &lt;gabrielbenmotta@gmail.com&gt;
+- Juan GPC &lt;jgarciaprieto@mgh.harvard.edu&gt;
+- Lorenz Esch &lt;lorenz.esch@tu-ilmenau.de&gt;
