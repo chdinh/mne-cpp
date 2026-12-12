@@ -14,14 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/ml/decoding/ica_label.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -36,6 +30,9 @@
 #include <cmath>
 #include <random>
 #include <numbers>
+#include <format>
+#include <vector>
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -46,11 +43,9 @@ using namespace Eigen;
 
 //=============================================================================================================
 
-class TestICALabel : public QObject
+class TestICALabel
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void testEmptyInput();
     void testEogDetection();
@@ -112,8 +107,8 @@ void TestICALabel::testEmptyInput()
 {
     MatrixXd empty;
     const ICALabel labels = ICALabel::classify(empty, m_eogRef, m_ecgRef, m_sFreq);
-    QCOMPARE(labels.size(), std::size_t(0));
-    QVERIFY(labels.artifactComponents().empty());
+    MNE_COMPARE(labels.size(), std::size_t(0));
+    MNE_VERIFY(labels.artifactComponents().empty());
 }
 
 //=============================================================================================================
@@ -121,11 +116,11 @@ void TestICALabel::testEmptyInput()
 void TestICALabel::testEogDetection()
 {
     const ICALabel labels = ICALabel::classify(m_sources, m_eogRef, m_ecgRef, m_sFreq);
-    QCOMPARE(labels.size(), std::size_t(3));
+    MNE_COMPARE(labels.size(), std::size_t(3));
 
     // Component 1 should be classified as EOG
-    QCOMPARE(labels.labels()[1], ICAComponentLabel::Eog);
-    QVERIFY(labels.confidences()[1] > 0.3);
+    MNE_COMPARE(labels.labels()[1], ICAComponentLabel::Eog);
+    MNE_VERIFY(labels.confidences()[1] > 0.3);
 }
 
 //=============================================================================================================
@@ -135,8 +130,8 @@ void TestICALabel::testEcgDetection()
     const ICALabel labels = ICALabel::classify(m_sources, m_eogRef, m_ecgRef, m_sFreq);
 
     // Component 2 should be classified as ECG
-    QCOMPARE(labels.labels()[2], ICAComponentLabel::Ecg);
-    QVERIFY(labels.confidences()[2] > 0.3);
+    MNE_COMPARE(labels.labels()[2], ICAComponentLabel::Ecg);
+    MNE_VERIFY(labels.confidences()[2] > 0.3);
 }
 
 //=============================================================================================================
@@ -146,7 +141,7 @@ void TestICALabel::testBrainDefault()
     const ICALabel labels = ICALabel::classify(m_sources, m_eogRef, m_ecgRef, m_sFreq);
 
     // Component 0 (10 Hz alpha) should be brain
-    QCOMPARE(labels.labels()[0], ICAComponentLabel::Brain);
+    MNE_COMPARE(labels.labels()[0], ICAComponentLabel::Brain);
 }
 
 //=============================================================================================================
@@ -157,7 +152,7 @@ void TestICALabel::testArtifactComponents()
     const std::vector<int> artifacts = labels.artifactComponents();
 
     // Should find components 1 (EOG) and 2 (ECG) as artifacts
-    QCOMPARE(artifacts, std::vector<int>({1, 2}));
+    MNE_COMPARE(artifacts, std::vector<int>({1, 2}));
 }
 
 //=============================================================================================================
@@ -174,7 +169,7 @@ void TestICALabel::testMaxAbsCorrelation()
     ref.row(0) = b.transpose();
 
     double corr = ICALabel::maxAbsCorrelation(a, ref);
-    QVERIFY2(corr > 0.99, qPrintable(QString("Correlation %1 < 0.99").arg(corr)));
+    MNE_VERIFY2(corr > 0.99, std::format("Correlation {} < 0.99", corr));
 }
 
 //=============================================================================================================
@@ -187,18 +182,18 @@ void TestICALabel::testMuscleScore()
         lowFreq[i] = std::sin(2.0 * std::numbers::pi * 5.0 * i / 250.0);
 
     double score = ICALabel::muscleScore(lowFreq, 250.0);
-    QVERIFY2(score < 0.5, qPrintable(QString("Muscle score %1 >= 0.5 for low freq").arg(score)));
+    MNE_VERIFY2(score < 0.5, std::format("Muscle score {} >= 0.5 for low freq", score));
 }
 
 //=============================================================================================================
 
 void TestICALabel::testLabelToString()
 {
-    QCOMPARE(ICALabel::labelToString(ICAComponentLabel::Brain), std::string("brain"));
-    QCOMPARE(ICALabel::labelToString(ICAComponentLabel::Eog), std::string("eog"));
-    QCOMPARE(ICALabel::labelToString(ICAComponentLabel::Ecg), std::string("ecg"));
-    QCOMPARE(ICALabel::labelToString(ICAComponentLabel::Muscle), std::string("muscle"));
-    QCOMPARE(ICALabel::labelToString(ICAComponentLabel::Other), std::string("other"));
+    MNE_COMPARE(ICALabel::labelToString(ICAComponentLabel::Brain), std::string("brain"));
+    MNE_COMPARE(ICALabel::labelToString(ICAComponentLabel::Eog), std::string("eog"));
+    MNE_COMPARE(ICALabel::labelToString(ICAComponentLabel::Ecg), std::string("ecg"));
+    MNE_COMPARE(ICALabel::labelToString(ICAComponentLabel::Muscle), std::string("muscle"));
+    MNE_COMPARE(ICALabel::labelToString(ICAComponentLabel::Other), std::string("other"));
 }
 
 //=============================================================================================================
@@ -210,8 +205,8 @@ void TestICALabel::testNoReferences()
 
     // Without references, all should be brain or other (no EOG/ECG detection possible)
     for (const ICAComponentLabel label : labels.labels()) {
-        QVERIFY(label != ICAComponentLabel::Eog);
-        QVERIFY(label != ICAComponentLabel::Ecg);
+        MNE_VERIFY(label != ICAComponentLabel::Eog);
+        MNE_VERIFY(label != ICAComponentLabel::Ecg);
     }
 }
 
@@ -231,7 +226,7 @@ void TestICALabel::testMultipleArtifacts()
 
     const ICALabel labels = ICALabel::classify(sources, m_eogRef, m_ecgRef, m_sFreq);
     const std::vector<int> artifacts = labels.artifactComponents();
-    QVERIFY(artifacts.size() >= 2u);
+    MNE_VERIFY(artifacts.size() >= 2u);
 }
 
 //=============================================================================================================
@@ -240,5 +235,4 @@ void TestICALabel::cleanupTestCase()
 {
 }
 
-QTEST_GUILESS_MAIN(TestICALabel)
-#include "test_ica_label.moc"
+MNE_TEST_MAIN(TestICALabel, MNE_TEST(testEmptyInput), MNE_TEST(testEogDetection), MNE_TEST(testEcgDetection), MNE_TEST(testBrainDefault), MNE_TEST(testArtifactComponents), MNE_TEST(testMaxAbsCorrelation), MNE_TEST(testMuscleScore), MNE_TEST(testLabelToString), MNE_TEST(testNoReferences), MNE_TEST(testMultipleArtifacts))

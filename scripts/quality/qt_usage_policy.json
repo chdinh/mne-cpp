@@ -505,7 +505,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 126,
+    "max_qt_test": 121,
     "ceilings": {
       "test_acq_acquisition_device": {
         "tokens": 492,
@@ -1335,12 +1335,7 @@
         "qt_free": true
       },
       "test_ica_label": {
-        "tokens": 27,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inv_channel_selection": {
         "qt_free": true
@@ -1451,12 +1446,7 @@
         "qt_test": true
       },
       "test_ml_csp": {
-        "tokens": 29,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_ml_inference_backends": {
         "qt_free": true
@@ -1468,28 +1458,13 @@
         "qt_free": true
       },
       "test_ml_models": {
-        "tokens": 30,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_ml_spoc": {
-        "tokens": 29,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_ml_ssd": {
-        "tokens": 26,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_ml_ubm_encoder": {
         "qt_free": true

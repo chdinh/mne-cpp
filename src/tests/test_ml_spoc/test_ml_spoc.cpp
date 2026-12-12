@@ -14,14 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/ml/decoding/spoc.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -35,6 +29,8 @@
 
 #include <random>
 #include <vector>
+#include <format>
+#include <cmath>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -76,11 +72,9 @@ static void generateSpocData(std::vector<MatrixXd>& epochs,
 
 //=============================================================================================================
 
-class TestMLSPoC : public QObject
+class TestMLSPoC
 {
-    Q_OBJECT
-
-private slots:
+public:
     void testConstruction();
     void testFitAndIsFitted();
     void testTransformAveragePower();
@@ -95,7 +89,7 @@ private slots:
 void TestMLSPoC::testConstruction()
 {
     SPoC spoc;
-    QVERIFY(!spoc.isFitted());
+    MNE_VERIFY(!spoc.isFitted());
 }
 
 //=============================================================================================================
@@ -108,10 +102,10 @@ void TestMLSPoC::testFitAndIsFitted()
 
     SPoC spoc(4);
     spoc.fit(epochs, target);
-    QVERIFY(spoc.isFitted());
+    MNE_VERIFY(spoc.isFitted());
 
-    QCOMPARE(spoc.filters().rows(), 4);
-    QCOMPARE(spoc.filters().cols(), 6);
+    MNE_COMPARE(spoc.filters().rows(), 4);
+    MNE_COMPARE(spoc.filters().cols(), 6);
 }
 
 //=============================================================================================================
@@ -126,9 +120,9 @@ void TestMLSPoC::testTransformAveragePower()
     spoc.fit(epochs, target);
 
     MatrixXd features = spoc.transform(epochs);
-    QCOMPARE(features.rows(), static_cast<int>(epochs.size()));
-    QCOMPARE(features.cols(), 3);
-    QVERIFY(features.allFinite());
+    MNE_COMPARE(features.rows(), static_cast<int>(epochs.size()));
+    MNE_COMPARE(features.cols(), 3);
+    MNE_VERIFY(features.allFinite());
 }
 
 //=============================================================================================================
@@ -141,18 +135,18 @@ void TestMLSPoC::testFitTransform()
 
     SPoC spoc(4);
     MatrixXd features = spoc.fitTransform(epochs, target);
-    QVERIFY(spoc.isFitted());
-    QCOMPARE(features.rows(), static_cast<int>(epochs.size()));
+    MNE_VERIFY(spoc.isFitted());
+    MNE_COMPARE(features.rows(), static_cast<int>(epochs.size()));
 
     // Into SPoC space each epoch becomes its filtered components, stacked; no epochs give no rows
     SPoC space(2, SPoC::TransformMode::CspSpace);
     const MatrixXd stacked = space.fitTransform(epochs, target);
-    QCOMPARE(stacked.rows(), static_cast<Eigen::Index>(2 * epochs.size()));
-    QVERIFY(stacked.middleRows(2, 2).isApprox(space.filters() * epochs[1]));
-    QCOMPARE(space.transform({}).size(), Eigen::Index(0));
-    QCOMPARE(space.patterns().rows(), epochs[0].rows());
-    QCOMPARE(space.mean().size(), Eigen::Index(2));
-    QCOMPARE(space.stddev().size(), Eigen::Index(2));
+    MNE_COMPARE(stacked.rows(), static_cast<Eigen::Index>(2 * epochs.size()));
+    MNE_VERIFY(stacked.middleRows(2, 2).isApprox(space.filters() * epochs[1]));
+    MNE_COMPARE(space.transform({}).size(), Eigen::Index(0));
+    MNE_COMPARE(space.patterns().rows(), epochs[0].rows());
+    MNE_COMPARE(space.mean().size(), Eigen::Index(2));
+    MNE_COMPARE(space.stddev().size(), Eigen::Index(2));
 }
 
 //=============================================================================================================
@@ -181,8 +175,8 @@ void TestMLSPoC::testCorrelationWithTarget()
     }
     double corr = std::abs(cov / std::sqrt(var_c * var_t));
 
-    QVERIFY2(corr > 0.3,
-             qPrintable(QString("Correlation %1 too low").arg(corr)));
+    MNE_VERIFY2(corr > 0.3,
+                std::format("Correlation {} too low", corr));
 }
 
 //=============================================================================================================
@@ -192,13 +186,13 @@ void TestMLSPoC::testNotFittedThrows()
     SPoC spoc;
     std::vector<MatrixXd> epochs = {MatrixXd::Random(6, 100)};
 
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error,
-                             static_cast<void>(spoc.transform(epochs)));
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(spoc.filters()));
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(spoc.patterns()));
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(spoc.mean()));
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(spoc.stddev()));
-    QVERIFY_THROWS_EXCEPTION(std::invalid_argument, spoc.fit({}, VectorXd()));
+    MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error,
+                                static_cast<void>(spoc.transform(epochs)));
+    MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(spoc.filters()));
+    MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(spoc.patterns()));
+    MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(spoc.mean()));
+    MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(spoc.stddev()));
+    MNE_VERIFY_THROWS_EXCEPTION(std::invalid_argument, spoc.fit({}, VectorXd()));
 }
 
 //=============================================================================================================
@@ -211,11 +205,10 @@ void TestMLSPoC::testMismatchedSizeThrows()
     target << 0.1, 0.5, 0.9;
 
     SPoC spoc;
-    QVERIFY_THROWS_EXCEPTION(std::invalid_argument,
-                             spoc.fit(epochs, target));
+    MNE_VERIFY_THROWS_EXCEPTION(std::invalid_argument,
+                                spoc.fit(epochs, target));
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMLSPoC)
-#include "test_ml_spoc.moc"
+MNE_TEST_MAIN(TestMLSPoC, MNE_TEST(testConstruction), MNE_TEST(testFitAndIsFitted), MNE_TEST(testTransformAveragePower), MNE_TEST(testFitTransform), MNE_TEST(testCorrelationWithTarget), MNE_TEST(testNotFittedThrows), MNE_TEST(testMismatchedSizeThrows))

@@ -14,14 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/ml/decoding/csp.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -35,6 +29,7 @@
 
 #include <random>
 #include <vector>
+#include <cmath>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -82,11 +77,9 @@ static void generateBciData(std::vector<MatrixXd>& epochs,
 
 //=============================================================================================================
 
-class TestMLCSP : public QObject
+class TestMLCSP
 {
-    Q_OBJECT
-
-private slots:
+public:
     void testConstruction();
     void testFitAndIsFitted();
     void testTransformAveragePower();
@@ -104,10 +97,10 @@ private slots:
 void TestMLCSP::testConstruction()
 {
     CSP csp;
-    QVERIFY(!csp.isFitted());
+    MNE_VERIFY(!csp.isFitted());
 
     CSP csp2(6, CSP::TransformMode::CspSpace, false);
-    QVERIFY(!csp2.isFitted());
+    MNE_VERIFY(!csp2.isFitted());
 }
 
 //=============================================================================================================
@@ -120,14 +113,14 @@ void TestMLCSP::testFitAndIsFitted()
 
     CSP csp(4);
     csp.fit(epochs, y);
-    QVERIFY(csp.isFitted());
+    MNE_VERIFY(csp.isFitted());
 
-    QCOMPARE(csp.filters().rows(), 4);
-    QCOMPARE(csp.filters().cols(), 8);
-    QCOMPARE(csp.patterns().rows(), 8);
-    QCOMPARE(csp.patterns().cols(), 4);
-    QCOMPARE(csp.mean().size(), 4);
-    QCOMPARE(csp.stddev().size(), 4);
+    MNE_COMPARE(csp.filters().rows(), 4);
+    MNE_COMPARE(csp.filters().cols(), 8);
+    MNE_COMPARE(csp.patterns().rows(), 8);
+    MNE_COMPARE(csp.patterns().cols(), 4);
+    MNE_COMPARE(csp.mean().size(), 4);
+    MNE_COMPARE(csp.stddev().size(), 4);
 }
 
 //=============================================================================================================
@@ -142,11 +135,11 @@ void TestMLCSP::testTransformAveragePower()
     csp.fit(epochs, y);
 
     MatrixXd features = csp.transform(epochs);
-    QCOMPARE(features.rows(), static_cast<int>(epochs.size()));
-    QCOMPARE(features.cols(), 4);
+    MNE_COMPARE(features.rows(), static_cast<int>(epochs.size()));
+    MNE_COMPARE(features.cols(), 4);
 
     // Log-transformed features should be finite
-    QVERIFY(features.allFinite());
+    MNE_VERIFY(features.allFinite());
 }
 
 //=============================================================================================================
@@ -162,8 +155,8 @@ void TestMLCSP::testTransformCspSpace()
 
     MatrixXd result = csp.transform(epochs);
     // CspSpace: (n_epochs * n_components, n_times)
-    QCOMPARE(result.rows(), 20 * 4);
-    QCOMPARE(result.cols(), 100);
+    MNE_COMPARE(result.rows(), 20 * 4);
+    MNE_COMPARE(result.cols(), 100);
 }
 
 //=============================================================================================================
@@ -176,9 +169,9 @@ void TestMLCSP::testFitTransform()
 
     CSP csp(4);
     MatrixXd features = csp.fitTransform(epochs, y);
-    QVERIFY(csp.isFitted());
-    QCOMPARE(features.rows(), static_cast<int>(epochs.size()));
-    QCOMPARE(features.cols(), 4);
+    MNE_VERIFY(csp.isFitted());
+    MNE_COMPARE(features.rows(), static_cast<int>(epochs.size()));
+    MNE_COMPARE(features.cols(), 4);
 }
 
 //=============================================================================================================
@@ -195,8 +188,8 @@ void TestMLCSP::testInverseTransform()
     MatrixXd features = csp.transform(epochs);
     MatrixXd reconstructed = csp.inverseTransform(features);
 
-    QCOMPARE(reconstructed.rows(), static_cast<int>(epochs.size()));
-    QCOMPARE(reconstructed.cols(), 8); // n_channels
+    MNE_COMPARE(reconstructed.rows(), static_cast<int>(epochs.size()));
+    MNE_COMPARE(reconstructed.cols(), 8); // n_channels
 }
 
 //=============================================================================================================
@@ -226,7 +219,7 @@ void TestMLCSP::testClassSeparability()
     mean0 /= n0;
     mean1 /= n1;
 
-    QVERIFY(std::abs(mean0 - mean1) > 0.1);
+    MNE_VERIFY(std::abs(mean0 - mean1) > 0.1);
 }
 
 //=============================================================================================================
@@ -236,12 +229,12 @@ void TestMLCSP::testNotFittedThrows()
     CSP csp;
     std::vector<MatrixXd> epochs = {MatrixXd::Random(8, 100)};
 
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error,
-                             static_cast<void>(csp.transform(epochs)));
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error,
-                             static_cast<void>(csp.filters()));
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error,
-                             static_cast<void>(csp.patterns()));
+    MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error,
+                                static_cast<void>(csp.transform(epochs)));
+    MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error,
+                                static_cast<void>(csp.filters()));
+    MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error,
+                                static_cast<void>(csp.patterns()));
 }
 
 //=============================================================================================================
@@ -254,8 +247,8 @@ void TestMLCSP::testMismatchedLabelsThrows()
     y << 0, 1, 0;
 
     CSP csp;
-    QVERIFY_THROWS_EXCEPTION(std::invalid_argument,
-                             csp.fit(epochs, y));
+    MNE_VERIFY_THROWS_EXCEPTION(std::invalid_argument,
+                                csp.fit(epochs, y));
 }
 
 //=============================================================================================================
@@ -269,11 +262,10 @@ void TestMLCSP::testNonBinaryClassThrows()
     y << 0, 1, 2;
 
     CSP csp;
-    QVERIFY_THROWS_EXCEPTION(std::invalid_argument,
-                             csp.fit(epochs, y));
+    MNE_VERIFY_THROWS_EXCEPTION(std::invalid_argument,
+                                csp.fit(epochs, y));
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMLCSP)
-#include "test_ml_csp.moc"
+MNE_TEST_MAIN(TestMLCSP, MNE_TEST(testConstruction), MNE_TEST(testFitAndIsFitted), MNE_TEST(testTransformAveragePower), MNE_TEST(testTransformCspSpace), MNE_TEST(testFitTransform), MNE_TEST(testInverseTransform), MNE_TEST(testClassSeparability), MNE_TEST(testNotFittedThrows), MNE_TEST(testMismatchedLabelsThrows), MNE_TEST(testNonBinaryClassThrows))

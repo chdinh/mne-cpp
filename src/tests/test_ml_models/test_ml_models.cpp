@@ -16,19 +16,13 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/ml/inference_backend_registry.h>
 #include <mne/ml/inference_model.h>
 #include <mne/ml/inference_tensor.h>
 #ifdef MNE_USE_ONNXRUNTIME
 #include <mne/ml/backends/onnx/ml_onnx.h>
 #endif
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -47,11 +41,9 @@ using namespace Eigen;
 
 //=============================================================================================================
 
-class TestMlModels : public QObject
+class TestMlModels
 {
-    Q_OBJECT
-
-private slots:
+public:
 #ifdef MNE_USE_ONNXRUNTIME
     void testOnnxModelConstruction();
     void testOnnxModelNotLoaded();
@@ -67,7 +59,7 @@ private slots:
 void TestMlModels::testOnnxModelConstruction()
 {
     ONNXModel model;
-    QVERIFY(!model.isLoaded());
+    MNE_VERIFY(!model.isLoaded());
 }
 
 //=============================================================================================================
@@ -75,11 +67,11 @@ void TestMlModels::testOnnxModelConstruction()
 void TestMlModels::testOnnxModelNotLoaded()
 {
     ONNXModel model;
-    QVERIFY(!model.isLoaded());
+    MNE_VERIFY(!model.isLoaded());
 
     MatrixXf mat = MatrixXf::Random(1, 10);
     InferenceTensor input(mat);
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(model.predict(input)));
+    MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error, static_cast<void>(model.predict(input)));
 }
 
 //=============================================================================================================
@@ -87,8 +79,8 @@ void TestMlModels::testOnnxModelNotLoaded()
 void TestMlModels::testOnnxModelLoadNonexistent()
 {
     ONNXModel model;
-    QVERIFY(!model.load("/nonexistent/model.onnx"));
-    QVERIFY(!model.isLoaded());
+    MNE_VERIFY(!model.load("/nonexistent/model.onnx"));
+    MNE_VERIFY(!model.isLoaded());
 }
 
 //=============================================================================================================
@@ -97,12 +89,12 @@ void TestMlModels::testOnnxBackendRegistration()
 {
     // Before registration no backend loads .onnx files; registering twice keeps the first registration
     const bool registeredBefore = InferenceBackendRegistry::instance().contains("onnx");
-    QVERIFY(!registeredBefore);
-    QVERIFY(InferenceBackendRegistry::instance().load("/nonexistent/model.onnx").error().code == ErrorCode::Unsupported);
-    QVERIFY(register_onnx_backend());
-    QVERIFY(register_onnx_backend());
-    QCOMPARE(InferenceBackendRegistry::instance().create("onnx")->modelType(), std::string("onnx"));
-    QVERIFY(InferenceBackendRegistry::instance().load("/nonexistent/model.onnx").error().code == ErrorCode::Io);
+    MNE_VERIFY(!registeredBefore);
+    MNE_VERIFY(InferenceBackendRegistry::instance().load("/nonexistent/model.onnx").error().code == ErrorCode::Unsupported);
+    MNE_VERIFY(register_onnx_backend());
+    MNE_VERIFY(register_onnx_backend());
+    MNE_COMPARE(InferenceBackendRegistry::instance().create("onnx")->modelType(), std::string("onnx"));
+    MNE_VERIFY(InferenceBackendRegistry::instance().load("/nonexistent/model.onnx").error().code == ErrorCode::Io);
 }
 #endif
 
@@ -114,33 +106,40 @@ void TestMlModels::testTensor()
     MatrixXd mat(2, 3);
     mat << 1, 2, 3, 4, 5, 6;
     const InferenceTensor owned(mat);
-    QCOMPARE(owned.data()[1], 2.0f);
-    QCOMPARE(owned.shape(-1), int64_t(3));
-    QVERIFY(!owned.isView());
+    MNE_COMPARE(owned.data()[1], 2.0f);
+    MNE_COMPARE(owned.shape(-1), int64_t(3));
+    MNE_VERIFY(!owned.isView());
     const InferenceTensor flat = owned.reshape({6});
-    QCOMPARE(flat.ndim(), 1);
-    QCOMPARE(flat.data(), owned.data());
-    QVERIFY_THROWS_EXCEPTION(std::invalid_argument, static_cast<void>(owned.reshape({4})));
-    QVERIFY_THROWS_EXCEPTION(std::invalid_argument, InferenceTensor(std::vector<float>(5), {2, 3}));
+    MNE_COMPARE(flat.ndim(), 1);
+    MNE_COMPARE(flat.data(), owned.data());
+    MNE_VERIFY_THROWS_EXCEPTION(std::invalid_argument, static_cast<void>(owned.reshape({4})));
+    MNE_VERIFY_THROWS_EXCEPTION(std::invalid_argument, InferenceTensor(std::vector<float>(5), {2, 3}));
 
     // A view borrows the buffer
     std::vector<float> buffer{1.0f, 2.0f};
     InferenceTensor view = InferenceTensor::view(buffer.data(), {1, 2});
-    QVERIFY(view.isView());
+    MNE_VERIFY(view.isView());
     view.data()[0] = 7.0f;
-    QCOMPARE(buffer[0], 7.0f);
+    MNE_COMPARE(buffer[0], 7.0f);
 
     // A scalar (shape []) holds one element, as in ONNX and NumPy; only a default tensor is empty
     const InferenceTensor scalar(std::vector<float>{2.5f}, {});
-    QCOMPARE(scalar.ndim(), 0);
-    QCOMPARE(scalar.size(), int64_t(1));
-    QVERIFY(!scalar.empty());
-    QCOMPARE(scalar.data()[0], 2.5f);
-    QVERIFY(InferenceTensor().empty());
-    QVERIFY(!InferenceTensor().isView());
+    MNE_COMPARE(scalar.ndim(), 0);
+    MNE_COMPARE(scalar.size(), int64_t(1));
+    MNE_VERIFY(!scalar.empty());
+    MNE_COMPARE(scalar.data()[0], 2.5f);
+    MNE_VERIFY(InferenceTensor().empty());
+    MNE_VERIFY(!InferenceTensor().isView());
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMlModels)
-#include "test_ml_models.moc"
+// The ONNX functions exist only with ONNX Runtime
+#ifdef MNE_USE_ONNXRUNTIME
+#define TEST_ML_MODELS_ONNX_FUNCTIONS \
+    MNE_TEST(testOnnxModelConstruction), MNE_TEST(testOnnxModelNotLoaded), MNE_TEST(testOnnxModelLoadNonexistent), MNE_TEST(testOnnxBackendRegistration),
+#else
+#define TEST_ML_MODELS_ONNX_FUNCTIONS
+#endif
+
+MNE_TEST_MAIN(TestMlModels, TEST_ML_MODELS_ONNX_FUNCTIONS MNE_TEST(testTensor))

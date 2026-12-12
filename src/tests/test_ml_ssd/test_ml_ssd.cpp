@@ -14,14 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/ml/decoding/ssd.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -36,6 +30,7 @@
 #include <cmath>
 #include <random>
 #include <numbers>
+#include <format>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -74,11 +69,9 @@ static MatrixXd generateSsdData(int nChannels = 6, double sfreq = 256.0,
 
 //=============================================================================================================
 
-class TestMLSSD : public QObject
+class TestMLSSD
 {
-    Q_OBJECT
-
-private slots:
+public:
     void testConstruction();
     void testFitAndIsFitted();
     void testTransform();
@@ -94,10 +87,10 @@ private slots:
 void TestMLSSD::testConstruction()
 {
     SSD ssd;
-    QVERIFY(!ssd.isFitted());
+    MNE_VERIFY(!ssd.isFitted());
 
     SSD ssd2(4, 0.1);
-    QVERIFY(!ssd2.isFitted());
+    MNE_VERIFY(!ssd2.isFitted());
 }
 
 //=============================================================================================================
@@ -108,13 +101,13 @@ void TestMLSSD::testFitAndIsFitted()
 
     SSD ssd(4);
     ssd.fit(data, 256.0, 8.0, 12.0, 6.0, 14.0);
-    QVERIFY(ssd.isFitted());
+    MNE_VERIFY(ssd.isFitted());
 
-    QCOMPARE(ssd.filters().rows(), 4);
-    QCOMPARE(ssd.filters().cols(), 6);
-    QCOMPARE(ssd.patterns().rows(), 6); // n_channels
-    QCOMPARE(ssd.patterns().cols(), 4); // n_components
-    QCOMPARE(ssd.eigenvalues().size(), 4);
+    MNE_COMPARE(ssd.filters().rows(), 4);
+    MNE_COMPARE(ssd.filters().cols(), 6);
+    MNE_COMPARE(ssd.patterns().rows(), 6); // n_channels
+    MNE_COMPARE(ssd.patterns().cols(), 4); // n_components
+    MNE_COMPARE(ssd.eigenvalues().size(), 4);
 }
 
 //=============================================================================================================
@@ -127,8 +120,8 @@ void TestMLSSD::testTransform()
     ssd.fit(data, 256.0, 8.0, 12.0, 6.0, 14.0);
 
     MatrixXd result = ssd.transform(data);
-    QCOMPARE(result.rows(), 3);
-    QCOMPARE(result.cols(), data.cols());
+    MNE_COMPARE(result.rows(), 3);
+    MNE_COMPARE(result.cols(), data.cols());
 }
 
 //=============================================================================================================
@@ -139,8 +132,8 @@ void TestMLSSD::testFitTransform()
 
     SSD ssd(4);
     MatrixXd result = ssd.fitTransform(data, 256.0, 8.0, 12.0, 6.0, 14.0);
-    QVERIFY(ssd.isFitted());
-    QCOMPARE(result.rows(), 4);
+    MNE_VERIFY(ssd.isFitted());
+    MNE_COMPARE(result.rows(), 4);
 }
 
 //=============================================================================================================
@@ -153,8 +146,8 @@ void TestMLSSD::testApply()
     ssd.fit(data, 256.0, 8.0, 12.0, 6.0, 14.0);
 
     MatrixXd denoised = ssd.apply(data);
-    QCOMPARE(denoised.rows(), data.rows());
-    QCOMPARE(denoised.cols(), data.cols());
+    MNE_COMPARE(denoised.rows(), data.rows());
+    MNE_COMPARE(denoised.cols(), data.cols());
 }
 
 //=============================================================================================================
@@ -168,8 +161,8 @@ void TestMLSSD::testSignalEnhancement()
 
     // Top eigenvalue should indicate signal enhancement
     double topEval = ssd.eigenvalues()(0);
-    QVERIFY2(topEval > 0.5,
-             qPrintable(QString("Top eigenvalue %1 too low").arg(topEval)));
+    MNE_VERIFY2(topEval > 0.5,
+                std::format("Top eigenvalue {} too low", topEval));
 }
 
 //=============================================================================================================
@@ -179,12 +172,12 @@ void TestMLSSD::testNotFittedThrows()
     SSD ssd;
     MatrixXd data = MatrixXd::Random(6, 500);
 
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error,
-                             static_cast<void>(ssd.transform(data)));
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error,
-                             static_cast<void>(ssd.apply(data)));
-    QVERIFY_THROWS_EXCEPTION(std::runtime_error,
-                             static_cast<void>(ssd.filters()));
+    MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error,
+                                static_cast<void>(ssd.transform(data)));
+    MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error,
+                                static_cast<void>(ssd.apply(data)));
+    MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error,
+                                static_cast<void>(ssd.filters()));
 }
 
 //=============================================================================================================
@@ -195,15 +188,14 @@ void TestMLSSD::testInvalidBandsThrows()
     SSD ssd;
 
     // noise_low > signal_low → invalid
-    QVERIFY_THROWS_EXCEPTION(std::invalid_argument,
-                             ssd.fit(data, 256.0, 8.0, 12.0, 9.0, 14.0));
+    MNE_VERIFY_THROWS_EXCEPTION(std::invalid_argument,
+                                ssd.fit(data, 256.0, 8.0, 12.0, 9.0, 14.0));
 
     // signal_high > noise_high → invalid
-    QVERIFY_THROWS_EXCEPTION(std::invalid_argument,
-                             ssd.fit(data, 256.0, 8.0, 15.0, 6.0, 14.0));
+    MNE_VERIFY_THROWS_EXCEPTION(std::invalid_argument,
+                                ssd.fit(data, 256.0, 8.0, 15.0, 6.0, 14.0));
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMLSSD)
-#include "test_ml_ssd.moc"
+MNE_TEST_MAIN(TestMLSSD, MNE_TEST(testConstruction), MNE_TEST(testFitAndIsFitted), MNE_TEST(testTransform), MNE_TEST(testFitTransform), MNE_TEST(testApply), MNE_TEST(testSignalEnhancement), MNE_TEST(testNotFittedThrows), MNE_TEST(testInvalidBandsThrows))
