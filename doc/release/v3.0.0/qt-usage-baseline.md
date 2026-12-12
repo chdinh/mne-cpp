@@ -91,7 +91,7 @@ Qt-free (95): `ex_acq_devices`, `ex_acq_mri`, `ex_acq_oddball`, `ex_acq_performa
 
 Tests under `src/tests` (TASK 26, D60). The tests of Qt-free code use the test framework of MNE-CPP (`src/tests/common/mne_test.h`) and no Qt; Qt tokens per test and the number of tests on Qt Test may only fall, a Qt-free test stays Qt-free.
 
-342 tests, 234 on Qt Test, 238 with Qt (14 of them testing Qt code by design): 33,734 Qt tokens, 21,842 of them Qt Test's.
+342 tests, 101 on Qt Test, 105 with Qt (14 of them testing Qt code by design): 21,742 Qt tokens, 12,815 of them Qt Test's.
 
 | Test | Qt Test | Qt modules | Tokens | Files with Qt | By design |
 |---|---|---|---:|---:|---|
@@ -112,15 +112,8 @@ Tests under `src/tests` (TASK 26, D60). The tests of Qt-free code use the test f
 | `test_api_registry` | yes | Core Test | 42 | 1 |  |
 | `test_atlas_lookup` | yes | Core Test | 33 | 1 |  |
 | `test_batch_processor` | yes | Core Test | 86 | 1 |  |
-| `test_beamformer` | yes | Core Test | 99 | 1 |  |
-| `test_beamformer_python` | yes | Core Test | 64 | 1 |  |
 | `test_bids` | yes | Core Test | 584 | 1 |  |
 | `test_bids_coordinate_system` | yes | Core Test | 36 | 1 |  |
-| `test_cmne` | yes | Core Test | 83 | 1 |  |
-| `test_compute_raw_inverse` | yes | Core Test | 151 | 1 |  |
-| `test_connectivity_amplitude_envelope_correlation` | yes | Core Test | 31 | 1 |  |
-| `test_connectivity_metrics` | yes | Core Test | 80 | 1 |  |
-| `test_connectivity_network` | yes | Core Test | 136 | 1 |  |
 | `test_core_annotation_event_utils` | yes | Core Test | 54 | 1 |  |
 | `test_core_annotations` | yes | Core Test | 65 | 1 |  |
 | `test_core_covariance` | yes | Core Test | 75 | 1 |  |
@@ -133,113 +126,16 @@ Tests under `src/tests` (TASK 26, D60). The tests of Qt-free code use the test f
 | `test_core_projection_python` | yes | Core Test | 67 | 1 |  |
 | `test_core_transform` | yes | Core Test | 63 | 1 |  |
 | `test_core_transform_ops` | yes | Core Test | 61 | 1 |  |
-| `test_coregistration` | yes | Core Test | 12 | 1 |  |
-| `test_crossval_covariance` | yes | Core Test | 46 | 1 |  |
 | `test_description_parser` | yes | Core Test | 246 | 1 |  |
-| `test_dipole_fit` | yes | Core Test | 40 | 1 |  |
-| `test_dipole_fit_python` | yes | Core Test | 361 | 1 |  |
 | `test_doc_shots` | yes | Core Gui Test Widgets | 236 | 1 | screenshots of the windows of the Qt applications (mne_doc_shots) |
-| `test_dsp_annotate_artifact` | yes | Core Test | 71 | 1 |  |
-| `test_dsp_artifact_detector` | yes | Core Test | 93 | 1 |  |
-| `test_dsp_average_tfr` | yes | Core Test | 51 | 1 |  |
-| `test_dsp_bad_channel_detector` | yes | Core Test | 19 | 1 |  |
-| `test_dsp_bad_channels_lof` | yes | Core Test | 34 | 1 |  |
-| `test_dsp_bad_channels_maxwell` | yes | Core Test | 20 | 1 |  |
-| `test_dsp_bridged_electrodes` | yes | Core Test | 24 | 1 |  |
-| `test_dsp_cross_spectral_density` | yes | Core Test | 77 | 1 |  |
-| `test_dsp_eeg_reference` | yes | Core Test | 105 | 1 |  |
-| `test_dsp_eog_regression` | yes | Core Test | 42 | 1 |  |
-| `test_dsp_filter_chpi` | yes | Core Test | 28 | 1 |  |
-| `test_dsp_filter_kernel_file` | yes | Core Test | 33 | 1 |  |
-| `test_dsp_fir_filter` | yes | Core Test | 88 | 1 |  |
-| `test_dsp_ica` | yes | Core Test | 38 | 1 |  |
-| `test_dsp_iir_filter` | yes | Core Test | 34 | 1 |  |
-| `test_dsp_infomax` | yes | Core Test | 27 | 1 |  |
-| `test_dsp_maxwell_filter` | yes | Core Test | 36 | 1 |  |
-| `test_dsp_movement_compensation` | yes | Core Test | 36 | 1 |  |
-| `test_dsp_multitaper` | yes | Core Test | 58 | 1 |  |
-| `test_dsp_peak_finder` | yes | Core Test | 24 | 1 |  |
-| `test_dsp_resample` | yes | Core Test | 29 | 1 |  |
-| `test_dsp_rt_extended` | yes | Core Test | 64 | 1 |  |
-| `test_dsp_simulate` | yes | Core Test | 48 | 1 |  |
-| `test_dsp_spectrogram` | yes | Core Test | 17 | 1 |  |
-| `test_dsp_spectrum` | yes | Core Test | 44 | 1 |  |
-| `test_dsp_sphara` | yes | Core Test | 7 | 1 |  |
-| `test_dsp_stim_artifact` | yes | Core Test | 52 | 1 |  |
-| `test_dsp_streaming_kernels` | yes | Core Test | 67 | 1 |  |
-| `test_dsp_xdawn` | yes | Core Test | 33 | 1 |  |
 | `test_edf2fiff_rwr` | yes | Core Test | 76 | 1 |  |
 | `test_electrode_object` | yes | Core Gui Test | 58 | 1 |  |
-| `test_engine_api` | yes | Core Test | 183 | 1 |  |
-| `test_engine_control_channel` | yes | Core Test | 150 | 1 |  |
-| `test_engine_covariance_stream` | yes | Core Test | 34 | 1 |  |
-| `test_engine_evoked_stream` | yes | Core Test | 128 | 1 |  |
-| `test_engine_executor` | yes | Core Test | 217 | 1 |  |
-| `test_engine_inference_stream` | yes | Core Test | 88 | 1 |  |
-| `test_engine_latency` | yes | Core Test | 97 | 1 |  |
-| `test_engine_live` | yes | Core Test | 249 | 1 |  |
-| `test_engine_mri` | yes | Core Test | 101 | 1 |  |
-| `test_engine_raw_display_buffer` | yes | Core Test | 35 | 1 |  |
-| `test_engine_recording_output` | yes | Core Test | 97 | 1 |  |
-| `test_engine_registry_loader` | yes | Core Test | 96 | 1 |  |
-| `test_engine_safety` | yes | Core Test | 224 | 1 |  |
-| `test_engine_scheduling` | yes | Core Test | 212 | 1 |  |
-| `test_engine_setup` | yes | Core Test | 79 | 1 |  |
-| `test_engine_signal_output` | yes | Core Test | 103 | 1 |  |
-| `test_engine_volume_folder_source` | yes | Core Test | 78 | 1 |  |
 | `test_epochs` | yes | Core Test | 58 | 1 |  |
-| `test_field_map` | yes | Core Test | 236 | 1 |  |
 | `test_fiffsimulator_ssp` | yes | Core Test | 40 | 1 |  |
-| `test_filter_data` | yes | Core Test | 40 | 1 |  |
-| `test_filter_kernel` | yes | Core Test | 61 | 1 |  |
-| `test_filtering` | yes | Core Test | 17 | 1 |  |
-| `test_fine_calibration` | yes | Core Test | 29 | 1 |  |
-| `test_fwd_bem_data` | yes | Core Test Widgets | 128 | 1 |  |
-| `test_fwd_bem_driver_python` | yes | Core Test | 83 | 1 |  |
-| `test_fwd_bem_field_computation` | yes | Core Test | 108 | 1 |  |
-| `test_fwd_bem_field_integrals` | yes | Core Test | 29 | 1 |  |
-| `test_fwd_coregistration` | yes | Core Test | 53 | 1 |  |
-| `test_fwd_ctf_comp_python` | yes | Core Test | 73 | 1 |  |
-| `test_fwd_extended` | yes | Core Test | 73 | 1 |  |
-| `test_fwd_forward` | yes | Core Test | 32 | 1 |  |
-| `test_fwd_library` | yes | Core Test Widgets | 273 | 1 |  |
-| `test_fwd_models` | yes | Core Test | 66 | 1 |  |
-| `test_fwd_python` | yes | Core Test | 227 | 1 |  |
-| `test_fwd_source_space_ops_python` | yes | Core Test | 232 | 1 |  |
-| `test_fwd_source_space_python` | yes | Core Test | 104 | 1 |  |
-| `test_fwd_sphere_settings` | yes | Core Test | 134 | 1 |  |
-| `test_fwd_surface_projector` | yes | Core Test | 19 | 1 |  |
 | `test_geometryinfo` | yes | Core Test | 36 | 1 |  |
-| `test_hpi_data_updater` | yes | Core Test | 21 | 1 |  |
-| `test_hpi_fit` | yes | Core Test | 29 | 1 |  |
-| `test_hpi_fit_integration` | yes | Core Test | 24 | 1 |  |
-| `test_hpi_model_parameters` | yes | Core Test | 23 | 1 |  |
-| `test_hpi_sensor_set` | yes | Core Test | 42 | 1 |  |
-| `test_ica_label` | yes | Core Test | 27 | 1 |  |
-| `test_inv_channel_selection` | yes | Core Test | 57 | 1 |  |
-| `test_inv_convenience` | yes | Core Test | 83 | 1 |  |
-| `test_inv_cov_matrix` | yes | Core Test | 55 | 1 |  |
-| `test_inv_cov_python` | yes | Core Test | 85 | 1 |  |
-| `test_inv_dipole_rap_mne` | yes | Core Test | 270 | 1 |  |
-| `test_inv_eloreta_python` | yes | Core Test | 240 | 1 |  |
-| `test_inv_noise_whitener` | yes | Core Test | 32 | 1 |  |
-| `test_inv_raw_data_python` | yes | Core Test | 163 | 1 |  |
-| `test_inv_raw_proj_comp` | yes | Core Test | 172 | 1 |  |
-| `test_inv_rt_library` | yes | Core Test Widgets | 146 | 1 |  |
-| `test_inv_source_placement` | yes | Core Test | 52 | 1 |  |
-| `test_inv_sparse` | yes | Core Test | 32 | 1 |  |
-| `test_inverse_data` | yes | Core Test | 148 | 1 |  |
-| `test_inverse_rap_dipole` | yes | Core Test | 169 | 1 |  |
-| `test_label_time_course` | yes | Core Test | 30 | 1 |  |
 | `test_label_utils` | yes | Core Test | 37 | 1 |  |
-| `test_lcmv_python` | yes | Core Test | 136 | 1 |  |
 | `test_lsl` | yes | Core Test | 222 | 1 |  |
 | `test_mesh_interpolation` | yes | Core Test | 20 | 1 |  |
-| `test_ml_csp` | yes | Core Test | 29 | 1 |  |
-| `test_ml_model_trainer` | yes | Core Test | 17 | 1 |  |
-| `test_ml_models` | yes | Core Test | 30 | 1 |  |
-| `test_ml_spoc` | yes | Core Test | 29 | 1 |  |
-| `test_ml_ssd` | yes | Core Test | 26 | 1 |  |
 | `test_mna_bids` | yes | Core Test | 499 | 1 |  |
 | `test_mna_coverage` | yes | Core Test | 0 | 0 |  |
 | `test_mna_file` | yes | Core Test | 154 | 1 |  |
@@ -252,32 +148,14 @@ Tests under `src/tests` (TASK 26, D60). The tests of Qt-free code use the test f
 | `test_mne_acq_tool_oracle` | yes | Core Gui Test | 152 | 1 |  |
 | `test_mne_anonymize` | yes | Core Test | 639 | 1 |  |
 | `test_mne_compute_raw_inverse` | yes | Core Test | 228 | 1 |  |
-| `test_mne_data_types` | yes | Core Test | 403 | 1 |  |
-| `test_mne_extended` | yes | Core Test | 150 | 1 |  |
 | `test_mne_flash_bem` | yes | Core Test | 263 | 1 |  |
-| `test_mne_forward_ops` | yes | Core Test | 168 | 1 |  |
-| `test_mne_hemisphere_epoch` | yes | Core Test | 191 | 1 |  |
-| `test_mne_inv_coverage` | yes | Core Test | 142 | 1 |  |
-| `test_mne_io_coverage` | yes | Core Test | 59 | 1 |  |
-| `test_mne_label_python` | yes | Core Test | 180 | 1 |  |
-| `test_mne_library` | yes | Core Test Widgets | 434 | 1 |  |
 | `test_mne_mcp` | yes | Core Test | 529 | 1 |  |
-| `test_mne_projections` | yes | Core Test | 40 | 1 |  |
 | `test_mne_setup_mri` | yes | Core Test | 217 | 1 |  |
-| `test_mne_source_analysis` | yes | Core Test | 161 | 1 |  |
-| `test_mne_source_data` | yes | Core Test | 127 | 1 |  |
 | `test_mne_surf2bem` | yes | Core Test | 238 | 1 |  |
 | `test_mne_watershed_bem` | yes | Core Test | 230 | 1 |  |
-| `test_network` | yes | Core Test | 134 | 1 |  |
-| `test_network_visualization` | yes | Core Test | 78 | 1 |  |
-| `test_picard_ica` | yes | Core Test | 29 | 1 |  |
-| `test_pipeline_graph_execution` | yes | Core Test | 135 | 1 |  |
 | `test_polhemus_coregistration` | yes | Core Gui Test | 499 | 1 |  |
 | `test_project_resume_layout` | yes | Core Test Widgets | 51 | 1 | the QMainWindow layout bytes of MNE Scan's window in a project |
-| `test_pybridge_python_runner` | yes | Core Test | 85 | 1 |  |
-| `test_rap_music_truth` | yes | Core Test | 79 | 1 |  |
 | `test_report` | yes | Core Test | 71 | 1 |  |
-| `test_resolution_matrix` | yes | Core Test | 31 | 1 |  |
 | `test_rt_server_fiff_replay` | yes | Core Test | 493 | 1 |  |
 | `test_rtserver_commands` | yes | Core Test | 196 | 1 |  |
 | `test_rtserver_observer_pattern` | yes | Core Test | 27 | 1 |  |
@@ -288,18 +166,8 @@ Tests under `src/tests` (TASK 26, D60). The tests of Qt-free code use the test f
 | `test_sensor_field_mapper` | yes | Core Gui Test | 96 | 1 |  |
 | `test_sensor_streaming` | yes | Core Test | 112 | 1 |  |
 | `test_setup_forward_model` | yes | Core Test | 183 | 1 |  |
-| `test_signalModel` | yes | Core Test | 10 | 1 |  |
-| `test_source_estimate_io` | yes | Core Test | 120 | 1 |  |
-| `test_source_estimate_types` | yes | Core Test | 39 | 1 |  |
-| `test_source_morph` | yes | Core Test | 21 | 1 |  |
 | `test_source_streaming` | yes | Core Test | 75 | 1 |  |
-| `test_source_token` | yes | Core Test | 68 | 1 |  |
-| `test_spectral_connectivity` | yes | Core Test | 26 | 1 |  |
-| `test_stats_cluster_permutation_test` | yes | Core Test | 131 | 1 |  |
-| `test_stats_covariance_estimator` | yes | Core Test | 91 | 1 |  |
 | `test_surface_checks` | yes | Core Test | 22 | 1 |  |
-| `test_surface_laplacian` | yes | Core Test | 26 | 1 |  |
-| `test_tf_mxne` | yes | Core Test | 40 | 1 |  |
 | `test_tool_check_eeg_locations` | yes | Core Test | 139 | 1 |  |
 | `test_tool_compute_pipeline` | yes | Core Test | 156 | 1 |  |
 | `test_tool_conversion_extended` | yes | Core Test | 508 | 1 |  |
@@ -318,7 +186,6 @@ Tests under `src/tests` (TASK 26, D60). The tests of Qt-free code use the test f
 | `test_tool_screenshot_regression` | yes | Core Test | 239 | 1 |  |
 | `test_tool_show_fiff` | yes | Core Test | 286 | 1 |  |
 | `test_tool_surface_math` | yes | Core Test | 71 | 1 |  |
-| `test_trap_music` | yes | Core Test | 37 | 1 |  |
 | `test_viz_backend_conformance` | no | Core Gui GuiPrivate | 36 | 1 | the QRhi renderer of mne_viz_qt against the other renderers and its qsb shaders |
 | `test_viz_brain_placement_renderers` | no | Core Gui GuiPrivate | 0 | 0 | placement on every renderer, the QRhi renderer of mne_viz_qt included |
 | `test_viz_brain_scene_integration` | yes | Core Test | 502 | 1 |  |
@@ -334,4 +201,4 @@ Tests under `src/tests` (TASK 26, D60). The tests of Qt-free code use the test f
 | `test_wasm_multi_draw` | no | Core Gui GuiPrivate Widgets | 86 | 1 | QRhi on WebAssembly (WebGL) |
 | `test_wasm_multi_pass` | no | Core Gui GuiPrivate Widgets | 69 | 1 | QRhi on WebAssembly (WebGL) |
 
-Qt-free (104): `test_acq_minimal_program`, `test_analyze_core`, `test_analyze_dipoles`, `test_analyze_headless`, `test_analyze_window`, `test_anonymize_core`, `test_anonymize_headless`, `test_anonymize_window`, `test_base_byte_stream`, `test_base_cbor`, `test_base_circular_buffer`, `test_base_command_line`, `test_base_json`, `test_base_latest_value`, `test_base_logger`, `test_base_portable_random`, `test_base_process`, `test_base_raster_image`, `test_base_sha256`, `test_base_shared_memory`, `test_base_string_utils`, `test_base_strong_index`, `test_base_temporary_directory`, `test_base_thread_pool`, `test_base_timing`, `test_base_xml`, `test_browse_core`, `test_browse_headless`, `test_browse_window`, `test_channels_channel_derivation`, `test_channels_ieeg`, `test_channels_layout_selection`, `test_channels_standard_montage`, `test_core_position_set`, `test_dsp_display_preprocessing`, `test_dsp_universal_brain_preprocessor`, `test_dsp_universal_brain_python`, `test_engine_command_registry`, `test_engine_mcp_clients`, `test_engine_model_store_commands`, `test_engine_scan2x_equivalence`, `test_engine_scan_nodes`, `test_engine_update_check`, `test_fiff_byte_swap`, `test_fiff_core_python`, `test_fiff_coverage`, `test_fiff_data_types`, `test_fiff_extended`, `test_fiff_fs_library`, `test_fiff_io_evoked_info`, `test_fiff_mne_types_io`, `test_fiff_raw_formats_python`, `test_fiff_raw_io`, `test_fiff_raw_save_python`, `test_fiff_rwr`, `test_fiff_stream_python`, `test_fs`, `test_fs_annotation_labels`, `test_fs_io`, `test_fs_surface_annotation`, `test_fwd_anatomy_setup`, `test_fwd_head_to_mri_fit`, `test_fwd_sample_forward`, `test_inv_loreta`, `test_inv_sample_results`, `test_io_dicom`, `test_io_read_raw`, `test_math_kmeans`, `test_math_matrix_io`, `test_math_multitaper`, `test_math_numerics`, `test_math_sphere`, `test_math_warp`, `test_ml_inference_backends`, `test_ml_model_store`, `test_ml_ubm_encoder`, `test_ml_ubm_encoder_python`, `test_mne_test`, `test_mne_testing_helper`, `test_mri_io`, `test_mri_slicer`, `test_mri_volume`, `test_multimodal_scene`, `test_nifti_reader`, `test_tool_smoke`, `test_viz_application`, `test_viz_brain_placement`, `test_viz_brain_scene_view`, `test_viz_brain_view`, `test_viz_charts`, `test_viz_figure_view`, `test_viz_fonts`, `test_viz_form_view`, `test_viz_gpu_frame`, `test_viz_raw_stream_browser`, `test_viz_sdl`, `test_viz_settings_form`, `test_viz_source_surface_mapping`, `test_viz_topomap_python`, `test_viz_trace_browser`, `test_viz_trace_buffer`, `test_viz_trace_view`, `test_viz_viewmodels`, `test_viz_workbench`.
+Qt-free (237): `test_acq_minimal_program`, `test_analyze_core`, `test_analyze_dipoles`, `test_analyze_headless`, `test_analyze_window`, `test_anonymize_core`, `test_anonymize_headless`, `test_anonymize_window`, `test_base_byte_stream`, `test_base_cbor`, `test_base_circular_buffer`, `test_base_command_line`, `test_base_json`, `test_base_latest_value`, `test_base_logger`, `test_base_portable_random`, `test_base_process`, `test_base_raster_image`, `test_base_sha256`, `test_base_shared_memory`, `test_base_string_utils`, `test_base_strong_index`, `test_base_temporary_directory`, `test_base_thread_pool`, `test_base_timing`, `test_base_xml`, `test_beamformer`, `test_beamformer_python`, `test_browse_core`, `test_browse_headless`, `test_browse_window`, `test_channels_channel_derivation`, `test_channels_ieeg`, `test_channels_layout_selection`, `test_channels_standard_montage`, `test_cmne`, `test_compute_raw_inverse`, `test_connectivity_amplitude_envelope_correlation`, `test_connectivity_metrics`, `test_connectivity_network`, `test_core_position_set`, `test_coregistration`, `test_crossval_covariance`, `test_dipole_fit`, `test_dipole_fit_python`, `test_dsp_annotate_artifact`, `test_dsp_artifact_detector`, `test_dsp_average_tfr`, `test_dsp_bad_channel_detector`, `test_dsp_bad_channels_lof`, `test_dsp_bad_channels_maxwell`, `test_dsp_bridged_electrodes`, `test_dsp_cross_spectral_density`, `test_dsp_display_preprocessing`, `test_dsp_eeg_reference`, `test_dsp_eog_regression`, `test_dsp_filter_chpi`, `test_dsp_filter_kernel_file`, `test_dsp_fir_filter`, `test_dsp_ica`, `test_dsp_iir_filter`, `test_dsp_infomax`, `test_dsp_maxwell_filter`, `test_dsp_movement_compensation`, `test_dsp_multitaper`, `test_dsp_peak_finder`, `test_dsp_resample`, `test_dsp_rt_extended`, `test_dsp_simulate`, `test_dsp_spectrogram`, `test_dsp_spectrum`, `test_dsp_sphara`, `test_dsp_stim_artifact`, `test_dsp_streaming_kernels`, `test_dsp_universal_brain_preprocessor`, `test_dsp_universal_brain_python`, `test_dsp_xdawn`, `test_engine_api`, `test_engine_command_registry`, `test_engine_control_channel`, `test_engine_covariance_stream`, `test_engine_evoked_stream`, `test_engine_executor`, `test_engine_inference_stream`, `test_engine_latency`, `test_engine_live`, `test_engine_mcp_clients`, `test_engine_model_store_commands`, `test_engine_mri`, `test_engine_raw_display_buffer`, `test_engine_recording_output`, `test_engine_registry_loader`, `test_engine_safety`, `test_engine_scan2x_equivalence`, `test_engine_scan_nodes`, `test_engine_scheduling`, `test_engine_setup`, `test_engine_signal_output`, `test_engine_update_check`, `test_engine_volume_folder_source`, `test_field_map`, `test_fiff_byte_swap`, `test_fiff_core_python`, `test_fiff_coverage`, `test_fiff_data_types`, `test_fiff_extended`, `test_fiff_fs_library`, `test_fiff_io_evoked_info`, `test_fiff_mne_types_io`, `test_fiff_raw_formats_python`, `test_fiff_raw_io`, `test_fiff_raw_save_python`, `test_fiff_rwr`, `test_fiff_stream_python`, `test_filter_data`, `test_filter_kernel`, `test_filtering`, `test_fine_calibration`, `test_fs`, `test_fs_annotation_labels`, `test_fs_io`, `test_fs_surface_annotation`, `test_fwd_anatomy_setup`, `test_fwd_bem_data`, `test_fwd_bem_driver_python`, `test_fwd_bem_field_computation`, `test_fwd_bem_field_integrals`, `test_fwd_coregistration`, `test_fwd_ctf_comp_python`, `test_fwd_extended`, `test_fwd_forward`, `test_fwd_head_to_mri_fit`, `test_fwd_library`, `test_fwd_models`, `test_fwd_python`, `test_fwd_sample_forward`, `test_fwd_source_space_ops_python`, `test_fwd_source_space_python`, `test_fwd_sphere_settings`, `test_fwd_surface_projector`, `test_hpi_data_updater`, `test_hpi_fit`, `test_hpi_fit_integration`, `test_hpi_model_parameters`, `test_hpi_sensor_set`, `test_ica_label`, `test_inv_channel_selection`, `test_inv_convenience`, `test_inv_cov_matrix`, `test_inv_cov_python`, `test_inv_dipole_rap_mne`, `test_inv_eloreta_python`, `test_inv_loreta`, `test_inv_noise_whitener`, `test_inv_raw_data_python`, `test_inv_raw_proj_comp`, `test_inv_rt_library`, `test_inv_sample_results`, `test_inv_source_placement`, `test_inv_sparse`, `test_inverse_data`, `test_inverse_rap_dipole`, `test_io_dicom`, `test_io_read_raw`, `test_label_time_course`, `test_lcmv_python`, `test_math_kmeans`, `test_math_matrix_io`, `test_math_multitaper`, `test_math_numerics`, `test_math_sphere`, `test_math_warp`, `test_ml_csp`, `test_ml_inference_backends`, `test_ml_model_store`, `test_ml_model_trainer`, `test_ml_models`, `test_ml_spoc`, `test_ml_ssd`, `test_ml_ubm_encoder`, `test_ml_ubm_encoder_python`, `test_mne_data_types`, `test_mne_extended`, `test_mne_forward_ops`, `test_mne_hemisphere_epoch`, `test_mne_inv_coverage`, `test_mne_io_coverage`, `test_mne_label_python`, `test_mne_library`, `test_mne_projections`, `test_mne_source_analysis`, `test_mne_source_data`, `test_mne_test`, `test_mne_testing_helper`, `test_mri_io`, `test_mri_slicer`, `test_mri_volume`, `test_multimodal_scene`, `test_network`, `test_network_visualization`, `test_nifti_reader`, `test_picard_ica`, `test_pipeline_graph_execution`, `test_pybridge_python_runner`, `test_rap_music_truth`, `test_resolution_matrix`, `test_signalModel`, `test_source_estimate_io`, `test_source_estimate_types`, `test_source_morph`, `test_source_token`, `test_spectral_connectivity`, `test_stats_cluster_permutation_test`, `test_stats_covariance_estimator`, `test_surface_laplacian`, `test_tf_mxne`, `test_tool_smoke`, `test_trap_music`, `test_viz_application`, `test_viz_brain_placement`, `test_viz_brain_scene_view`, `test_viz_brain_view`, `test_viz_charts`, `test_viz_figure_view`, `test_viz_fonts`, `test_viz_form_view`, `test_viz_gpu_frame`, `test_viz_raw_stream_browser`, `test_viz_sdl`, `test_viz_settings_form`, `test_viz_source_surface_mapping`, `test_viz_topomap_python`, `test_viz_trace_browser`, `test_viz_trace_buffer`, `test_viz_trace_view`, `test_viz_viewmodels`, `test_viz_workbench`.

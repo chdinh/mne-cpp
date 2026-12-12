@@ -33,7 +33,7 @@ CI evidence: https://github.com/mne-tools/mne-cpp/actions/runs/46365195762 (comm
 | python | 14 |
 | sample-data | 35 |
 | test-data | 124 |
-| GUI (`QTEST_MAIN`) | 21 |
+| GUI (`QTEST_MAIN`) | 10 |
 | Contains `QSKIP` | 100 |
 
 ## Conditional and unregistered tests
