@@ -23,7 +23,7 @@
       "test-data": 124
     },
     "gui": 21,
-    "with_qskip": 98,
+    "with_qskip": 99,
     "ci_excluded": {},
     "retry_paths": [],
     "ci": {
@@ -3380,7 +3380,7 @@
       "requirements": [],
       "gui": false,
       "qskip_sites": 2,
-      "spawns_processes": true,
+      "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
         "macos-26": "run",
@@ -10938,7 +10938,7 @@
       "timeout": 120,
       "requirements": [],
       "gui": false,
-      "qskip_sites": 0,
+      "qskip_sites": 2,
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
