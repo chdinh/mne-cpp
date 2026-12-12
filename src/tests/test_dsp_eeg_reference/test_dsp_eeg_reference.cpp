@@ -14,16 +14,12 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/eeg_reference.h>
 #include <mne/core/info.h>
 #include <mne/core/channel_info.h>
 #include <mne/io/fiff/fiff_constants.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -32,28 +28,26 @@
 #include <Eigen/Core>
 
 //=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <format>
+#include <vector>
+#include <string>
+#include <cmath>
+
+//=============================================================================================================
 // USED NAMESPACES
 //=============================================================================================================
 
 using namespace mne;
 using namespace Eigen;
 
-static StringList toStd(const QStringList& names)
-{
-    StringList result;
-    for (const QString& name : names)
-        result.push_back(name.toStdString());
-    return result;
-}
-
-//=============================================================================================================
 /**
  * @brief Test class for EEG re-referencing functions.
  */
-class TestDspEegReference : public QObject
+class TestDspEegReference
 {
-    Q_OBJECT
-
 private:
     /**
      * @brief Build a small Info with a mix of EEG and MEG channels.
@@ -72,8 +66,8 @@ private:
         info.sfreq = 1000.0;
 
         StringList names = {"EEG1", "EEG2", "EEG3", "MEG1", "MEG2"};
-        QList<int> kinds = {FIFFV_EEG_CH, FIFFV_EEG_CH, FIFFV_EEG_CH,
-                            FIFFV_MEG_CH, FIFFV_MEG_CH};
+        std::vector<int> kinds = {FIFFV_EEG_CH, FIFFV_EEG_CH, FIFFV_EEG_CH,
+                                  FIFFV_MEG_CH, FIFFV_MEG_CH};
 
         for (int i = 0; i < 5; ++i) {
             ChannelInfo ch;
@@ -113,7 +107,7 @@ private:
         return data;
     }
 
-private slots:
+public:
     //=========================================================================================================
     /**
      * @brief Average reference subtracts EEG mean from all EEG channels.
@@ -127,11 +121,11 @@ private slots:
         set_eeg_reference(data, info);
 
         // EEG1: 10 - 20 = -10
-        QVERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, -10.0), 1e-10));
+        MNE_VERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, -10.0), 1e-10));
         // EEG2: 20 - 20 = 0
-        QVERIFY(data.row(1).isApprox(RowVectorXd::Constant(10, 0.0), 1e-10));
+        MNE_VERIFY(data.row(1).isApprox(RowVectorXd::Constant(10, 0.0), 1e-10));
         // EEG3: 30 - 20 = 10
-        QVERIFY(data.row(2).isApprox(RowVectorXd::Constant(10, 10.0), 1e-10));
+        MNE_VERIFY(data.row(2).isApprox(RowVectorXd::Constant(10, 10.0), 1e-10));
     }
 
     //=========================================================================================================
@@ -146,8 +140,8 @@ private slots:
         set_eeg_reference(data, info);
 
         // MEG channels unchanged
-        QVERIFY(data.row(3).isApprox(RowVectorXd::Constant(10, 100.0), 1e-10));
-        QVERIFY(data.row(4).isApprox(RowVectorXd::Constant(10, 200.0), 1e-10));
+        MNE_VERIFY(data.row(3).isApprox(RowVectorXd::Constant(10, 100.0), 1e-10));
+        MNE_VERIFY(data.row(4).isApprox(RowVectorXd::Constant(10, 200.0), 1e-10));
     }
 
     //=========================================================================================================
@@ -163,13 +157,13 @@ private slots:
         set_eeg_reference(data, info, StringList{"EEG2"});
 
         // EEG1: 10 - 20 = -10
-        QVERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, -10.0), 1e-10));
+        MNE_VERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, -10.0), 1e-10));
         // EEG2: 20 - 20 = 0
-        QVERIFY(data.row(1).isApprox(RowVectorXd::Constant(10, 0.0), 1e-10));
+        MNE_VERIFY(data.row(1).isApprox(RowVectorXd::Constant(10, 0.0), 1e-10));
         // EEG3: 30 - 20 = 10
-        QVERIFY(data.row(2).isApprox(RowVectorXd::Constant(10, 10.0), 1e-10));
+        MNE_VERIFY(data.row(2).isApprox(RowVectorXd::Constant(10, 10.0), 1e-10));
         // MEG unchanged
-        QVERIFY(data.row(3).isApprox(RowVectorXd::Constant(10, 100.0), 1e-10));
+        MNE_VERIFY(data.row(3).isApprox(RowVectorXd::Constant(10, 100.0), 1e-10));
     }
 
     //=========================================================================================================
@@ -185,11 +179,11 @@ private slots:
         set_eeg_reference(data, info, StringList{"EEG1", "EEG3"});
 
         // EEG1: 10 - 20 = -10
-        QVERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, -10.0), 1e-10));
+        MNE_VERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, -10.0), 1e-10));
         // EEG2: 20 - 20 = 0
-        QVERIFY(data.row(1).isApprox(RowVectorXd::Constant(10, 0.0), 1e-10));
+        MNE_VERIFY(data.row(1).isApprox(RowVectorXd::Constant(10, 0.0), 1e-10));
         // EEG3: 30 - 20 = 10
-        QVERIFY(data.row(2).isApprox(RowVectorXd::Constant(10, 10.0), 1e-10));
+        MNE_VERIFY(data.row(2).isApprox(RowVectorXd::Constant(10, 10.0), 1e-10));
     }
 
     //=========================================================================================================
@@ -204,25 +198,25 @@ private slots:
         add_reference_channels(data, info, StringList{"REF1", "REF2"});
 
         // Data should have 7 rows now
-        QCOMPARE(data.rows(), static_cast<Eigen::Index>(7));
-        QCOMPARE(data.cols(), static_cast<Eigen::Index>(10));
+        MNE_COMPARE(data.rows(), static_cast<Eigen::Index>(7));
+        MNE_COMPARE(data.cols(), static_cast<Eigen::Index>(10));
 
         // Original rows unchanged
-        QVERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, 10.0), 1e-10));
-        QVERIFY(data.row(4).isApprox(RowVectorXd::Constant(10, 200.0), 1e-10));
+        MNE_VERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, 10.0), 1e-10));
+        MNE_VERIFY(data.row(4).isApprox(RowVectorXd::Constant(10, 200.0), 1e-10));
 
         // New rows are zeros
-        QVERIFY(data.row(5).isApprox(RowVectorXd::Zero(10), 1e-10));
-        QVERIFY(data.row(6).isApprox(RowVectorXd::Zero(10), 1e-10));
+        MNE_VERIFY(data.row(5).isApprox(RowVectorXd::Zero(10), 1e-10));
+        MNE_VERIFY(data.row(6).isApprox(RowVectorXd::Zero(10), 1e-10));
 
         // Info updated
-        QCOMPARE(info.nchan, 7);
-        QCOMPARE(info.chs.size(), 7);
-        QCOMPARE(info.ch_names.size(), 7);
-        QCOMPARE(info.ch_names[5], std::string("REF1"));
-        QCOMPARE(info.ch_names[6], std::string("REF2"));
-        QCOMPARE(info.chs[5].kind, static_cast<std::int32_t>(FIFFV_EEG_CH));
-        QCOMPARE(info.chs[6].kind, static_cast<std::int32_t>(FIFFV_EEG_CH));
+        MNE_COMPARE(info.nchan, 7);
+        MNE_COMPARE(info.chs.size(), 7);
+        MNE_COMPARE(info.ch_names.size(), 7);
+        MNE_COMPARE(info.ch_names[5], std::string("REF1"));
+        MNE_COMPARE(info.ch_names[6], std::string("REF2"));
+        MNE_COMPARE(info.chs[5].kind, static_cast<std::int32_t>(FIFFV_EEG_CH));
+        MNE_COMPARE(info.chs[6].kind, static_cast<std::int32_t>(FIFFV_EEG_CH));
     }
 
     //=========================================================================================================
@@ -241,14 +235,14 @@ private slots:
                               false);
 
         // With dropOriginals=false, original rows are kept plus one bipolar row
-        QCOMPARE(data.rows(), static_cast<Eigen::Index>(6));
+        MNE_COMPARE(data.rows(), static_cast<Eigen::Index>(6));
 
         // Bipolar row at the end: 10 - 20 = -10
-        QVERIFY(data.row(5).isApprox(RowVectorXd::Constant(10, -10.0), 1e-10));
+        MNE_VERIFY(data.row(5).isApprox(RowVectorXd::Constant(10, -10.0), 1e-10));
 
         // Bipolar channel name
-        QCOMPARE(info.ch_names.back(), QString("EEG1-EEG2"));
-        QCOMPARE(info.nchan, 6);
+        MNE_COMPARE(info.ch_names.back(), std::string("EEG1-EEG2"));
+        MNE_COMPARE(info.nchan, 6);
     }
 
     //=========================================================================================================
@@ -267,20 +261,20 @@ private slots:
                               true);
 
         // 5 original - 2 dropped + 1 bipolar = 4 rows
-        QCOMPARE(data.rows(), static_cast<Eigen::Index>(4));
-        QCOMPARE(info.nchan, 4);
+        MNE_COMPARE(data.rows(), static_cast<Eigen::Index>(4));
+        MNE_COMPARE(info.nchan, 4);
 
         // Remaining channels: EEG3, MEG1, MEG2, EEG1-EEG2
-        QCOMPARE(info.ch_names[0], std::string("EEG3"));
-        QCOMPARE(info.ch_names[1], std::string("MEG1"));
-        QCOMPARE(info.ch_names[2], std::string("MEG2"));
-        QCOMPARE(info.ch_names[3], std::string("EEG1-EEG2"));
+        MNE_COMPARE(info.ch_names[0], std::string("EEG3"));
+        MNE_COMPARE(info.ch_names[1], std::string("MEG1"));
+        MNE_COMPARE(info.ch_names[2], std::string("MEG2"));
+        MNE_COMPARE(info.ch_names[3], std::string("EEG1-EEG2"));
 
         // Verify data values
-        QVERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, 30.0), 1e-10));  // EEG3
-        QVERIFY(data.row(1).isApprox(RowVectorXd::Constant(10, 100.0), 1e-10)); // MEG1
-        QVERIFY(data.row(2).isApprox(RowVectorXd::Constant(10, 200.0), 1e-10)); // MEG2
-        QVERIFY(data.row(3).isApprox(RowVectorXd::Constant(10, -10.0), 1e-10)); // EEG1-EEG2
+        MNE_VERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, 30.0), 1e-10));  // EEG3
+        MNE_VERIFY(data.row(1).isApprox(RowVectorXd::Constant(10, 100.0), 1e-10)); // MEG1
+        MNE_VERIFY(data.row(2).isApprox(RowVectorXd::Constant(10, 200.0), 1e-10)); // MEG2
+        MNE_VERIFY(data.row(3).isApprox(RowVectorXd::Constant(10, -10.0), 1e-10)); // EEG1-EEG2
     }
 
     //=========================================================================================================
@@ -298,17 +292,17 @@ private slots:
                               false);
 
         // 5 original + 1 bipolar = 6 rows
-        QCOMPARE(data.rows(), static_cast<Eigen::Index>(6));
-        QCOMPARE(info.nchan, 6);
+        MNE_COMPARE(data.rows(), static_cast<Eigen::Index>(6));
+        MNE_COMPARE(info.nchan, 6);
 
         // Original rows preserved
-        QVERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, 10.0), 1e-10));
-        QVERIFY(data.row(1).isApprox(RowVectorXd::Constant(10, 20.0), 1e-10));
-        QVERIFY(data.row(2).isApprox(RowVectorXd::Constant(10, 30.0), 1e-10));
+        MNE_VERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, 10.0), 1e-10));
+        MNE_VERIFY(data.row(1).isApprox(RowVectorXd::Constant(10, 20.0), 1e-10));
+        MNE_VERIFY(data.row(2).isApprox(RowVectorXd::Constant(10, 30.0), 1e-10));
 
         // Bipolar row: EEG2 - EEG3 = 20 - 30 = -10
-        QVERIFY(data.row(5).isApprox(RowVectorXd::Constant(10, -10.0), 1e-10));
-        QCOMPARE(info.ch_names[5], std::string("EEG2-EEG3"));
+        MNE_VERIFY(data.row(5).isApprox(RowVectorXd::Constant(10, -10.0), 1e-10));
+        MNE_COMPARE(info.ch_names[5], std::string("EEG2-EEG3"));
     }
 
     //=========================================================================================================
@@ -327,13 +321,13 @@ private slots:
         set_eeg_reference(data, info);
 
         // EEG1: 10 - 15 = -5
-        QVERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, -5.0), 1e-10));
+        MNE_VERIFY(data.row(0).isApprox(RowVectorXd::Constant(10, -5.0), 1e-10));
         // EEG2: 20 - 15 = 5
-        QVERIFY(data.row(1).isApprox(RowVectorXd::Constant(10, 5.0), 1e-10));
+        MNE_VERIFY(data.row(1).isApprox(RowVectorXd::Constant(10, 5.0), 1e-10));
         // EEG3 is bad and, as in mne.set_eeg_reference, left alone
-        QVERIFY(data.row(2).isApprox(RowVectorXd::Constant(10, 30.0), 1e-10));
+        MNE_VERIFY(data.row(2).isApprox(RowVectorXd::Constant(10, 30.0), 1e-10));
         // MEG unchanged
-        QVERIFY(data.row(3).isApprox(RowVectorXd::Constant(10, 100.0), 1e-10));
+        MNE_VERIFY(data.row(3).isApprox(RowVectorXd::Constant(10, 100.0), 1e-10));
     }
 
     //=========================================================================================================
@@ -348,28 +342,28 @@ private slots:
      */
     void testMatchesMnePython_data()
     {
-        QTest::addColumn<QString>("op");
-        QTest::addColumn<QStringList>("names");
-        QTest::addColumn<QList<double>>("expected");
-        QTest::newRow("average") << "average" << QStringList{"E1", "E2", "E3", "E4", "M1"}
-                                 << QList<double>{1.790683979, 1.163626568, -2.270407486, -2.954310547, -1.397077491};
-        QTest::newRow("E2") << "E2" << QStringList{"E1", "E2", "E3", "E4", "M1"}
-                            << QList<double>{0.6270574107, 0.0, -2.270407486, -4.117937115, -1.397077491};
-        QTest::newRow("E1+E4") << "E1,E4" << QStringList{"E1", "E2", "E3", "E4", "M1"}
-                               << QList<double>{2.372497263, 1.745439852, -2.270407486, -2.372497263, -1.397077491};
-        QTest::newRow("add REF") << "addref" << QStringList{"E1", "E2", "E3", "E4", "M1", "REF"}
-                                 << QList<double>{0.9092974268, 0.2822400161, -2.270407486, -3.835697099, -1.397077491, 0.0};
-        QTest::newRow("bipolar") << "bipolar" << QStringList{"E3", "M1", "E1-E2", "E2-E4"}
-                                 << QList<double>{-2.270407486, -1.397077491, 0.6270574107, 4.117937115};
-        QTest::newRow("bipolar keep") << "bipolarkeep" << QStringList{"E1", "E2", "E3", "E4", "M1", "E1-E4"}
-                                      << QList<double>{0.9092974268, 0.2822400161, -2.270407486, -3.835697099, -1.397077491, 4.744994525};
+        mne::test::add_column<std::string>("op");
+        mne::test::add_column<mne::StringList>("names");
+        mne::test::add_column<std::vector<double>>("expected");
+        mne::test::new_row("average") << "average" << mne::StringList{"E1", "E2", "E3", "E4", "M1"}
+                                      << std::vector<double>{1.790683979, 1.163626568, -2.270407486, -2.954310547, -1.397077491};
+        mne::test::new_row("E2") << "E2" << mne::StringList{"E1", "E2", "E3", "E4", "M1"}
+                                 << std::vector<double>{0.6270574107, 0.0, -2.270407486, -4.117937115, -1.397077491};
+        mne::test::new_row("E1+E4") << "E1,E4" << mne::StringList{"E1", "E2", "E3", "E4", "M1"}
+                                    << std::vector<double>{2.372497263, 1.745439852, -2.270407486, -2.372497263, -1.397077491};
+        mne::test::new_row("add REF") << "addref" << mne::StringList{"E1", "E2", "E3", "E4", "M1", "REF"}
+                                      << std::vector<double>{0.9092974268, 0.2822400161, -2.270407486, -3.835697099, -1.397077491, 0.0};
+        mne::test::new_row("bipolar") << "bipolar" << mne::StringList{"E3", "M1", "E1-E2", "E2-E4"}
+                                      << std::vector<double>{-2.270407486, -1.397077491, 0.6270574107, 4.117937115};
+        mne::test::new_row("bipolar keep") << "bipolarkeep" << mne::StringList{"E1", "E2", "E3", "E4", "M1", "E1-E4"}
+                                           << std::vector<double>{0.9092974268, 0.2822400161, -2.270407486, -3.835697099, -1.397077491, 4.744994525};
     }
 
     void testMatchesMnePython()
     {
-        QFETCH(QString, op);
-        QFETCH(QStringList, names);
-        QFETCH(QList<double>, expected);
+        MNE_FETCH(std::string, op);
+        MNE_FETCH(mne::StringList, names);
+        MNE_FETCH(std::vector<double>, expected);
 
         Info info;
         info.sfreq = 100.0;
@@ -396,13 +390,13 @@ private slots:
         else if (op == "bipolarkeep")
             set_bipolar_reference(data, info, {"E1"}, {"E4"}, false);
         else
-            set_eeg_reference(data, info, toStd(op.split(',')));
+            set_eeg_reference(data, info, mne::split(op, ','));
 
-        QCOMPARE(info.ch_names, toStd(names));
-        QCOMPARE(data.rows(), static_cast<Eigen::Index>(expected.size()));
-        for (int i = 0; i < expected.size(); ++i)
-            QVERIFY2(std::abs(data(i, 2) - expected[i]) <= 1e-9,
-                     qPrintable(QString("%1: %2 vs mne %3").arg(names[i]).arg(data(i, 2), 0, 'g', 10).arg(expected[i], 0, 'g', 10)));
+        MNE_COMPARE(info.ch_names, names);
+        MNE_COMPARE(data.rows(), static_cast<Eigen::Index>(expected.size()));
+        for (int i = 0; i < static_cast<int>(expected.size()); ++i)
+            MNE_VERIFY2(std::abs(data(i, 2) - expected[i]) <= 1e-9,
+                        std::format("{}: {:.10g} vs mne {:.10g}", names[i], data(i, 2), expected[i]));
     }
 
     //=========================================================================================================
@@ -422,14 +416,14 @@ private slots:
         set_eeg_reference(data, info, {}, true);
         set_eeg_reference(data, info, {"EEG1"}, true);
 
-        QCOMPARE(data, orig);
-        QCOMPARE(info.projs.size(), 1);
+        MNE_COMPARE(data, orig);
+        MNE_COMPARE(info.projs.size(), 1);
         const Projection& proj = info.projs.front();
-        QCOMPARE(proj.desc, QString("Average EEG reference"));
-        QCOMPARE(proj.kind, static_cast<std::int32_t>(FIFFV_PROJ_ITEM_EEG_AVREF));
-        QVERIFY(!proj.active);
-        QCOMPARE(proj.data.col_names, StringList({"EEG1", "EEG2"}));
-        QVERIFY(proj.data.data.isApprox(MatrixXd::Constant(1, 2, 1.0 / std::sqrt(2.0))));
+        MNE_COMPARE(proj.desc, std::string("Average EEG reference"));
+        MNE_COMPARE(proj.kind, static_cast<std::int32_t>(FIFFV_PROJ_ITEM_EEG_AVREF));
+        MNE_VERIFY(!proj.active);
+        MNE_COMPARE(proj.data.col_names, StringList({"EEG1", "EEG2"}));
+        MNE_VERIFY(proj.data.data.isApprox(MatrixXd::Constant(1, 2, 1.0 / std::sqrt(2.0))));
     }
 
     //=========================================================================================================
@@ -444,21 +438,19 @@ private slots:
 
         // Should not crash
         set_eeg_reference(data, info);
-        QCOMPARE(data.rows(), static_cast<Eigen::Index>(0));
-        QCOMPARE(data.cols(), static_cast<Eigen::Index>(0));
+        MNE_COMPARE(data.rows(), static_cast<Eigen::Index>(0));
+        MNE_COMPARE(data.cols(), static_cast<Eigen::Index>(0));
 
         add_reference_channels(data, info, StringList{});
-        QCOMPARE(data.rows(), static_cast<Eigen::Index>(0));
+        MNE_COMPARE(data.rows(), static_cast<Eigen::Index>(0));
 
         set_bipolar_reference(data, info, StringList{}, StringList{});
-        QCOMPARE(data.rows(), static_cast<Eigen::Index>(0));
+        MNE_COMPARE(data.rows(), static_cast<Eigen::Index>(0));
     }
 };
 
 //=============================================================================================================
 
-QTEST_MAIN(TestDspEegReference)
+MNE_TEST_MAIN(TestDspEegReference, MNE_TEST(testAverageReference), MNE_TEST(testAverageReferencePreservesNonEeg), MNE_TEST(testSpecificChannelReference), MNE_TEST(testMultipleChannelReference), MNE_TEST(testAddReferenceChannels), MNE_TEST(testBipolarReference), MNE_TEST(testBipolarReferenceDropOriginals), MNE_TEST(testBipolarReferencekeepOriginals), MNE_TEST(testBadChannelsExcluded), MNE_TEST_DATA(testMatchesMnePython), MNE_TEST(testAverageProjector), MNE_TEST(testEmptyData))
 
 //=============================================================================================================
-
-#include "test_dsp_eeg_reference.moc"

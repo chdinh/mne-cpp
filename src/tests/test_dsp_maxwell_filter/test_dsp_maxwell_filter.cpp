@@ -11,7 +11,7 @@
  * @brief    Unit tests for the SSS (Signal Space Separation) class.
  */
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <Eigen/Dense>
 #include <cmath>
 
@@ -20,6 +20,7 @@
 #include <mne/core/channel_info.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <numbers>
+#include <format>
 
 using namespace mne;
 using namespace Eigen;
@@ -65,7 +66,7 @@ static Info makeSyntheticMegInfo(int nSensors, double radius = 0.12)
         ch.chpos.ex = ex;
         ch.chpos.ey = ey;
         ch.chpos.ez = ez;
-        ch.ch_name = (QString("MEG%1").arg(i + 1, 4, 10, QChar('0'))).toStdString();
+        ch.ch_name = std::format("MEG{:04}", i + 1);
         info.chs[i] = ch;
     }
 
@@ -75,11 +76,9 @@ static Info makeSyntheticMegInfo(int nSensors, double radius = 0.12)
 
 //=============================================================================================================
 
-class TestDspMaxwellFilter : public QObject
+class TestDspMaxwellFilter
 {
-    Q_OBJECT
-
-private slots:
+public:
     //=========================================================================
     // Basis dimensions
     //=========================================================================
@@ -95,15 +94,15 @@ private slots:
         const int Nin = 8 * (8 + 2);  // 80
         const int Nout = 3 * (3 + 2); // 15
 
-        QCOMPARE(basis.megChannelIdx.size(), nMeg);
-        QCOMPARE(basis.matSin.rows(), nMeg);
-        QCOMPARE(basis.matSin.cols(), Nin);
-        QCOMPARE(basis.matSout.rows(), nMeg);
-        QCOMPARE(basis.matSout.cols(), Nout);
-        QCOMPARE(basis.matProjIn.rows(), nMeg);
-        QCOMPARE(basis.matProjIn.cols(), nMeg);
-        QCOMPARE(basis.matPinvAll.rows(), Nin + Nout);
-        QCOMPARE(basis.matPinvAll.cols(), nMeg);
+        MNE_COMPARE(basis.megChannelIdx.size(), nMeg);
+        MNE_COMPARE(basis.matSin.rows(), nMeg);
+        MNE_COMPARE(basis.matSin.cols(), Nin);
+        MNE_COMPARE(basis.matSout.rows(), nMeg);
+        MNE_COMPARE(basis.matSout.cols(), Nout);
+        MNE_COMPARE(basis.matProjIn.rows(), nMeg);
+        MNE_COMPARE(basis.matProjIn.cols(), nMeg);
+        MNE_COMPARE(basis.matPinvAll.rows(), Nin + Nout);
+        MNE_COMPARE(basis.matPinvAll.cols(), nMeg);
     }
 
     void basisDimensions_reducedOrder()
@@ -117,10 +116,10 @@ private slots:
         const int Nin = 4 * 6;  // 24
         const int Nout = 2 * 4; // 8
 
-        QCOMPARE(basis.iNin, Nin);
-        QCOMPARE(basis.iNout, Nout);
-        QCOMPARE(basis.matProjIn.rows(), 60);
-        QCOMPARE(basis.matProjIn.cols(), 60);
+        MNE_COMPARE(basis.iNin, Nin);
+        MNE_COMPARE(basis.iNout, Nout);
+        MNE_COMPARE(basis.matProjIn.rows(), 60);
+        MNE_COMPARE(basis.matProjIn.cols(), 60);
     }
 
     void basisEmpty_noMegChannels()
@@ -132,8 +131,8 @@ private slots:
             ch.kind = FIFFV_EEG_CH;
 
         MaxwellFilter::Basis basis = MaxwellFilter::computeBasis(info, MaxwellFilter::Params());
-        QVERIFY(basis.megChannelIdx.empty());
-        QVERIFY(basis.matProjIn.size() == 0);
+        MNE_VERIFY(basis.megChannelIdx.empty());
+        MNE_VERIFY(basis.matProjIn.size() == 0);
     }
 
     //=========================================================================
@@ -151,8 +150,8 @@ private slots:
         MatrixXd P2 = P * P;
         double maxErr = (P2 - P).cwiseAbs().maxCoeff();
 
-        QVERIFY2(maxErr < 1e-6,
-                 qPrintable(QString("P^2 != P: max error %1").arg(maxErr)));
+        MNE_VERIFY2(maxErr < 1e-6,
+                    std::format("P^2 != P: max error {}", maxErr));
     }
 
     //=========================================================================
@@ -173,12 +172,12 @@ private slots:
         MatrixXd data = MatrixXd::Random(103, 500);
         MatrixXd out = MaxwellFilter::apply(data, basis);
 
-        QCOMPARE(out.rows(), data.rows());
-        QCOMPARE(out.cols(), data.cols());
+        MNE_COMPARE(out.rows(), data.rows());
+        MNE_COMPARE(out.cols(), data.cols());
 
         // EEG channel (row 102) must be unchanged
         double diff = (out.row(102) - data.row(102)).cwiseAbs().maxCoeff();
-        QVERIFY2(diff == 0.0, "Non-MEG channel was modified by MaxwellFilter::apply");
+        MNE_VERIFY2(diff == 0.0, "Non-MEG channel was modified by MaxwellFilter::apply");
     }
 
     //=========================================================================
@@ -209,10 +208,9 @@ private slots:
         // External interference should be strongly suppressed.
         double normIn = data.norm();
         double normOut = cleaned.norm();
-        QVERIFY2(normIn > 1e-30, "Input signal is zero");
-        QVERIFY2(normOut < normIn * 0.1,
-                 qPrintable(QString("SSS did not sufficiently suppress the external field: ratio = %1")
-                                .arg(normOut / normIn)));
+        MNE_VERIFY2(normIn > 1e-30, "Input signal is zero");
+        MNE_VERIFY2(normOut < normIn * 0.1,
+                    std::format("SSS did not sufficiently suppress the external field: ratio = {}", normOut / normIn));
 
         // The closed-form field of a dipole inside the array must pass unchanged
         const Vector3d dipolePos(0.01, -0.01, 0.06);
@@ -224,7 +222,7 @@ private slots:
             brain(i) = info.chs[i].chpos.ez.cast<double>().dot((3.0 * r * r.dot(moment) / (d * d) - moment) / (d * d * d));
         }
         const double brainError = (MaxwellFilter::apply(brain, basis) - brain).norm() / brain.norm();
-        QVERIFY2(brainError < 0.01, qPrintable(QString("SSS distorted an internal dipole field: relative error %1").arg(brainError)));
+        MNE_VERIFY2(brainError < 0.01, std::format("SSS distorted an internal dipole field: relative error {}", brainError));
     }
 
     //=========================================================================
@@ -238,10 +236,9 @@ private slots:
         MatrixXd data = MatrixXd::Random(102, 2000);
         MatrixXd out = MaxwellFilter::applyTemporal(data, basis, 500, 0.98);
 
-        QCOMPARE(out.rows(), data.rows());
-        QCOMPARE(out.cols(), data.cols());
+        MNE_COMPARE(out.rows(), data.rows());
+        MNE_COMPARE(out.cols(), data.cols());
     }
 };
 
-QTEST_MAIN(TestDspMaxwellFilter)
-#include "test_dsp_maxwell_filter.moc"
+MNE_TEST_MAIN(TestDspMaxwellFilter, MNE_TEST(basisDimensions_standard), MNE_TEST(basisDimensions_reducedOrder), MNE_TEST(basisEmpty_noMegChannels), MNE_TEST(projectorIdempotent), MNE_TEST(apply_dimensionsAndNonMegPassthrough), MNE_TEST(apply_suppressesExternalField), MNE_TEST(applyTemporal_dimensions))

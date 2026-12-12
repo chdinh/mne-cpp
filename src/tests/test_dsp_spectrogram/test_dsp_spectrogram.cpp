@@ -10,8 +10,8 @@
  * @brief    Unit tests for Spectrogram.
  */
 
-#include <QtTest/QtTest>
 
+#include "../common/mne_test.h"
 #include <mne/dsp/tfr/spectrogram.h>
 
 #include <Eigen/Core>
@@ -19,6 +19,7 @@
 #include <cmath>
 #include <complex>
 #include <numbers>
+#include <format>
 
 using namespace mne;
 using namespace Eigen;
@@ -37,11 +38,9 @@ VectorXd makeSignal(int nSamples, int periodSamples)
 
 }
 
-class TestDspSpectrogram : public QObject
+class TestDspSpectrogram
 {
-    Q_OBJECT
-
-private slots:
+public:
     void make_spectrogram_dimensions();
     void make_spectrogram_defaultWindow_runs();
     void make_spectrogram_constantSignal_isNearZero();
@@ -54,9 +53,9 @@ void TestDspSpectrogram::make_spectrogram_dimensions()
     const int nSamples = 96;
     MatrixXd spec = Spectrogram::make_spectrogram(makeSignal(nSamples, 12), 16);
 
-    QCOMPARE(spec.rows(), nSamples / 2);
-    QCOMPARE(spec.cols(), nSamples);
-    QVERIFY(spec.allFinite());
+    MNE_COMPARE(spec.rows(), nSamples / 2);
+    MNE_COMPARE(spec.cols(), nSamples);
+    MNE_VERIFY(spec.allFinite());
 }
 
 void TestDspSpectrogram::make_spectrogram_defaultWindow_runs()
@@ -64,10 +63,10 @@ void TestDspSpectrogram::make_spectrogram_defaultWindow_runs()
     const int nSamples = 75;
     MatrixXd spec = Spectrogram::make_spectrogram(makeSignal(nSamples, 10), 0);
 
-    QCOMPARE(spec.rows(), nSamples / 2);
-    QCOMPARE(spec.cols(), nSamples);
-    QVERIFY(spec.allFinite());
-    QVERIFY((spec.array() >= 0.0).all());
+    MNE_COMPARE(spec.rows(), nSamples / 2);
+    MNE_COMPARE(spec.cols(), nSamples);
+    MNE_VERIFY(spec.allFinite());
+    MNE_VERIFY((spec.array() >= 0.0).all());
 }
 
 void TestDspSpectrogram::make_spectrogram_constantSignal_isNearZero()
@@ -76,7 +75,7 @@ void TestDspSpectrogram::make_spectrogram_constantSignal_isNearZero()
     VectorXd constant = VectorXd::Constant(nSamples, 3.0);
 
     MatrixXd spec = Spectrogram::make_spectrogram(constant, 12);
-    QVERIFY(spec.norm() < 1e-8);
+    MNE_VERIFY(spec.norm() < 1e-8);
 }
 
 void TestDspSpectrogram::make_spectrogram_pureTone_hasDominantFrequencyRow()
@@ -89,7 +88,7 @@ void TestDspSpectrogram::make_spectrogram_pureTone_hasDominantFrequencyRow()
     Eigen::Index peakIndex = 0;
     meanSpectrum.maxCoeff(&peakIndex);
 
-    QCOMPARE(static_cast<int>(peakIndex), nSamples / periodSamples);
+    MNE_COMPARE(static_cast<int>(peakIndex), nSamples / periodSamples);
 }
 
 void TestDspSpectrogram::make_spectrogram_everyColumnIsTheWindowedSpectrum()
@@ -100,7 +99,7 @@ void TestDspSpectrogram::make_spectrogram_everyColumnIsTheWindowedSpectrum()
     VectorXd signal = makeSignal(n, 7) + 0.3 * makeSignal(n, 23) + VectorXd::Constant(n, 2.0);
     const MatrixXd spec = Spectrogram::make_spectrogram(signal, 9);
     signal.array() -= signal.mean();
-    QCOMPARE(spec.rows(), n / 2);
+    MNE_COMPARE(spec.rows(), n / 2);
     for (int j = 0; j < n; ++j) {
         for (int k = 0; k < n / 2; ++k) {
             std::complex<double> bin = 0.0;
@@ -109,10 +108,9 @@ void TestDspSpectrogram::make_spectrogram_everyColumnIsTheWindowedSpectrum()
                 const double window = std::exp(-std::numbers::pi * u * u) * std::pow(2.0, 0.25) / std::sqrt(scale);
                 bin += signal(t) * window * std::polar(1.0, -2.0 * std::numbers::pi * k * t / n);
             }
-            QVERIFY2(std::abs(spec(k, j) - std::norm(bin)) <= 1e-9 * (1.0 + std::norm(bin)), qPrintable(QString("bin %1, column %2").arg(k).arg(j)));
+            MNE_VERIFY2(std::abs(spec(k, j) - std::norm(bin)) <= 1e-9 * (1.0 + std::norm(bin)), std::format("bin {}, column {}", k, j));
         }
     }
 }
 
-QTEST_MAIN(TestDspSpectrogram)
-#include "test_dsp_spectrogram.moc"
+MNE_TEST_MAIN(TestDspSpectrogram, MNE_TEST(make_spectrogram_dimensions), MNE_TEST(make_spectrogram_defaultWindow_runs), MNE_TEST(make_spectrogram_constantSignal_isNearZero), MNE_TEST(make_spectrogram_pureTone_hasDominantFrequencyRow), MNE_TEST(make_spectrogram_everyColumnIsTheWindowedSpectrum))

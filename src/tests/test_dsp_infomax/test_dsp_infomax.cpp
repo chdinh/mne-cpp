@@ -16,14 +16,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/ica/extended_infomax.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -38,6 +32,8 @@
 
 #include <random>
 #include <cmath>
+#include <format>
+#include <algorithm>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -52,11 +48,9 @@ using namespace Eigen;
  *
  * @brief Tests for Extended Infomax ICA.
  */
-class TestDspInfomax : public QObject
+class TestDspInfomax
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     void testOutputDimensions();
@@ -92,10 +86,10 @@ void TestDspInfomax::testOutputDimensions()
 
     ICA result = ExtendedInfomax::compute(data, -1, 200, 0.001, 1e-7, true, 42);
 
-    QCOMPARE(result.matUnmixing.rows(), nCh);
-    QCOMPARE(result.matUnmixing.cols(), nCh);
-    QCOMPARE(result.matMixing.rows(), nCh);
-    QCOMPARE(result.matMixing.cols(), nCh);
+    MNE_COMPARE(result.matUnmixing.rows(), nCh);
+    MNE_COMPARE(result.matUnmixing.cols(), nCh);
+    MNE_COMPARE(result.matMixing.rows(), nCh);
+    MNE_COMPARE(result.matMixing.cols(), nCh);
 }
 
 //=============================================================================================================
@@ -117,8 +111,8 @@ void TestDspInfomax::testUnmixingMixingInverse()
     // that each row has one dominant element)
     for (int i = 0; i < nCh; ++i) {
         double maxVal = product.row(i).cwiseAbs().maxCoeff();
-        QVERIFY2(maxVal > 0.7,
-                 qPrintable(QString("Row %1 max=%2, expected dominant entry").arg(i).arg(maxVal)));
+        MNE_VERIFY2(maxVal > 0.7,
+                    std::format("Row {} max={}, expected dominant entry", i, maxVal));
     }
 }
 
@@ -133,9 +127,9 @@ void TestDspInfomax::testConvergence()
 
     ICA result = ExtendedInfomax::compute(data, -1, 500, 0.001, 1e-6, true, 42);
 
-    QVERIFY2(result.bConverged, "Extended Infomax should converge on super-Gaussian data");
-    QVERIFY2(result.nIterations > 0, "Should take at least 1 iteration");
-    QVERIFY2(result.nIterations <= 500, "Should converge within 500 iterations");
+    MNE_VERIFY2(result.bConverged, "Extended Infomax should converge on super-Gaussian data");
+    MNE_VERIFY2(result.nIterations > 0, "Should take at least 1 iteration");
+    MNE_VERIFY2(result.nIterations <= 500, "Should converge within 500 iterations");
 }
 
 //=============================================================================================================
@@ -152,16 +146,16 @@ void TestDspInfomax::testDeterminism()
     ICA r2 = ExtendedInfomax::compute(data, -1, 200, 0.001, 1e-7, true, 99);
 
     double diff = (r1.matUnmixing - r2.matUnmixing).norm();
-    QVERIFY2(diff < 1e-10,
-             qPrintable(QString("Two runs with same seed differ by %1").arg(diff)));
+    MNE_VERIFY2(diff < 1e-10,
+                std::format("Two runs with same seed differ by {}", diff));
 
     // Seed 0 starts from the identity, so plain (non-extended) Infomax is deterministic too; uniform
     // (sub-Gaussian) sources take the extended branch with negative kurtosis
     const ICA plain = ExtendedInfomax::compute(data, -1, 50, 0.001, 1e-7, false, 0);
-    QCOMPARE(plain.matUnmixing, ExtendedInfomax::compute(data, -1, 50, 0.001, 1e-7, false, 0).matUnmixing);
-    QCOMPARE(plain.matUnmixing.rows(), Index(nCh));
+    MNE_COMPARE(plain.matUnmixing, ExtendedInfomax::compute(data, -1, 50, 0.001, 1e-7, false, 0).matUnmixing);
+    MNE_COMPARE(plain.matUnmixing.rows(), Index(nCh));
     const MatrixXd uniform = MatrixXd::Random(nCh, nSamples);
-    QVERIFY(ExtendedInfomax::compute(uniform, -1, 50, 0.001, 1e-7, true, 0).matSources.allFinite());
+    MNE_VERIFY(ExtendedInfomax::compute(uniform, -1, 50, 0.001, 1e-7, true, 0).matSources.allFinite());
 }
 
 //=============================================================================================================
@@ -212,8 +206,8 @@ void TestDspInfomax::testSuperGaussianRecovery()
             double corr = std::abs(a.dot(b) / (a.norm() * b.norm()));
             bestCorr = std::max(bestCorr, corr);
         }
-        QVERIFY2(bestCorr > 0.75,
-                 qPrintable(QString("Source %1: best correlation=%2, expected > 0.75").arg(i).arg(bestCorr)));
+        MNE_VERIFY2(bestCorr > 0.75,
+                    std::format("Source {}: best correlation={}, expected > 0.75", i, bestCorr));
     }
 }
 
@@ -230,8 +224,8 @@ void TestDspInfomax::testReducedComponents()
 
     ICA result = ExtendedInfomax::compute(data, nComp, 200, 0.001, 1e-7, true, 42);
 
-    QCOMPARE(result.matUnmixing.rows(), nComp);
-    QCOMPARE(result.matUnmixing.cols(), nCh);
+    MNE_COMPARE(result.matUnmixing.rows(), nComp);
+    MNE_COMPARE(result.matUnmixing.cols(), nCh);
 }
 
 //=============================================================================================================
@@ -247,8 +241,8 @@ void TestDspInfomax::testSourcesComputed()
 
     // If matSources is populated, verify its dimensions
     if (result.matSources.rows() > 0) {
-        QCOMPARE(result.matSources.rows(), nCh);
-        QCOMPARE(result.matSources.cols(), nSamples);
+        MNE_COMPARE(result.matSources.rows(), nCh);
+        MNE_COMPARE(result.matSources.cols(), nSamples);
     }
 }
 
@@ -294,5 +288,4 @@ MatrixXd TestDspInfomax::createSuperGaussianMix(int nSources, int nSamples,
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDspInfomax)
-#include "test_dsp_infomax.moc"
+MNE_TEST_MAIN(TestDspInfomax, MNE_TEST(testOutputDimensions), MNE_TEST(testUnmixingMixingInverse), MNE_TEST(testConvergence), MNE_TEST(testDeterminism), MNE_TEST(testSuperGaussianRecovery), MNE_TEST(testReducedComponents), MNE_TEST(testSourcesComputed))

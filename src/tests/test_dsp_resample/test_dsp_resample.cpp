@@ -14,13 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/filter/resample.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -34,6 +29,7 @@
 
 #include <cmath>
 #include <numbers>
+#include <format>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -76,11 +72,9 @@ double dftMagnitude(const RowVectorXd& sig, double sFreq, double freqHz)
 // TEST CLASS
 //=============================================================================================================
 
-class TestDspResample : public QObject
+class TestDspResample
 {
-    Q_OBJECT
-
-private slots:
+public:
     /** Output length = ceil(nIn * newRate / oldRate). */
     void outputLength_decimation();
 
@@ -124,7 +118,7 @@ void TestDspResample::outputLength_decimation()
     const int nExpected = 1024;
     RowVectorXd sig = RowVectorXd::Random(nIn);
     RowVectorXd out = Resample::resample(sig, 250.0, 1000.0);
-    QCOMPARE(out.size(), nExpected);
+    MNE_COMPARE(out.size(), nExpected);
 }
 
 //=============================================================================================================
@@ -136,7 +130,7 @@ void TestDspResample::outputLength_interpolation()
     const int nExpected = 1024;
     RowVectorXd sig = RowVectorXd::Random(nIn);
     RowVectorXd out = Resample::resample(sig, 1000.0, 250.0);
-    QCOMPARE(out.size(), nExpected);
+    MNE_COMPARE(out.size(), nExpected);
 }
 
 //=============================================================================================================
@@ -145,8 +139,8 @@ void TestDspResample::sameRate_returnsIdentity()
 {
     RowVectorXd sig = RowVectorXd::Random(512);
     RowVectorXd out = Resample::resample(sig, 1000.0, 1000.0);
-    QCOMPARE(out.size(), sig.size());
-    QVERIFY((out - sig).norm() < 1e-10);
+    MNE_COMPARE(out.size(), sig.size());
+    MNE_VERIFY((out - sig).norm() < 1e-10);
 }
 
 //=============================================================================================================
@@ -163,8 +157,8 @@ void TestDspResample::decimation_DCpreserved()
     const int edge = 10;
     if (nOut > 2 * edge) {
         RowVectorXd interior = out.segment(edge, nOut - 2 * edge);
-        QVERIFY2((interior.array() - dcVal).abs().maxCoeff() < 0.01,
-                 "DC value not preserved after decimation");
+        MNE_VERIFY2((interior.array() - dcVal).abs().maxCoeff() < 0.01,
+                    "DC value not preserved after decimation");
     }
 }
 
@@ -184,7 +178,7 @@ void TestDspResample::decimation_passband_preserved()
 
     // Magnitude at 10 Hz in decimated signal should be close to 0.5 (peak of sine / N ≈ 0.5)
     double mag = dftMagnitude(out, sFreqNew, freqHz);
-    QVERIFY2(mag > 0.3, qPrintable(QString("Passband 10 Hz attenuated too much: mag=%1").arg(mag)));
+    MNE_VERIFY2(mag > 0.3, std::format("Passband 10 Hz attenuated too much: mag={}", mag));
 }
 
 //=============================================================================================================
@@ -205,8 +199,8 @@ void TestDspResample::decimation_stopband_attenuated()
     // Check RMS of output is much less than input RMS (input RMS ≈ 0.707)
     double rmsOut = std::sqrt(out.squaredNorm() / out.size());
     double rmsIn = std::sqrt(sig.squaredNorm() / sig.size());
-    QVERIFY2(rmsOut < rmsIn * 0.05,
-             qPrintable(QString("Stopband not suppressed: rmsOut=%1, rmsIn=%2").arg(rmsOut).arg(rmsIn)));
+    MNE_VERIFY2(rmsOut < rmsIn * 0.05,
+                std::format("Stopband not suppressed: rmsOut={}, rmsIn={}", rmsOut, rmsIn));
 }
 
 //=============================================================================================================
@@ -223,7 +217,7 @@ void TestDspResample::interpolation_sinusoidPreserved()
     RowVectorXd out = Resample::resample(sig, sFreqNew, sFreqOld);
 
     double mag = dftMagnitude(out, sFreqNew, freqHz);
-    QVERIFY2(mag > 0.3, qPrintable(QString("5 Hz not preserved after upsampling: mag=%1").arg(mag)));
+    MNE_VERIFY2(mag > 0.3, std::format("5 Hz not preserved after upsampling: mag={}", mag));
 }
 
 //=============================================================================================================
@@ -240,11 +234,11 @@ void TestDspResample::rationalRatio_correctLengthAndContent()
     RowVectorXd sig = makeSine(20.0, sFreqOld, nIn);
     RowVectorXd out = Resample::resample(sig, sFreqNew, sFreqOld);
 
-    QCOMPARE(out.size(), nExpected);
+    MNE_COMPARE(out.size(), nExpected);
 
     // 20 Hz is below new Nyquist (125 Hz) → should survive
     double mag = dftMagnitude(out, sFreqNew, 20.0);
-    QVERIFY2(mag > 0.3, qPrintable(QString("20 Hz attenuated at 250 Hz: mag=%1").arg(mag)));
+    MNE_VERIFY2(mag > 0.3, std::format("20 Hz attenuated at 250 Hz: mag={}", mag));
 }
 
 //=============================================================================================================
@@ -253,7 +247,7 @@ void TestDspResample::emptyInput_returnsEmpty()
 {
     RowVectorXd empty;
     RowVectorXd out = Resample::resample(empty, 250.0, 1000.0);
-    QCOMPARE(out.size(), 0);
+    MNE_COMPARE(out.size(), 0);
 }
 
 //=============================================================================================================
@@ -264,8 +258,8 @@ void TestDspResample::resampleMatrix_dimensions()
     MatrixXd data = MatrixXd::Random(nCh, nIn);
     MatrixXd out = Resample::resampleMatrix(data, 250.0, 1000.0);
 
-    QCOMPARE(out.rows(), nCh);
-    QCOMPARE(out.cols(), 1024); // ceil(4096 * 250/1000)
+    MNE_COMPARE(out.rows(), nCh);
+    MNE_COMPARE(out.cols(), 1024); // ceil(4096 * 250/1000)
 }
 
 //=============================================================================================================
@@ -284,14 +278,13 @@ void TestDspResample::resampleMatrix_picks()
     MatrixXd out = Resample::resampleMatrix(data, 250.0, 1000.0, picks);
 
     // Picked rows should have signal content
-    QVERIFY(out.row(0).norm() > 1.0);
-    QVERIFY(out.row(2).norm() > 1.0);
+    MNE_VERIFY(out.row(0).norm() > 1.0);
+    MNE_VERIFY(out.row(2).norm() > 1.0);
     // Non-picked rows should be zero (as documented)
-    QVERIFY(out.row(1).norm() < 1e-10);
-    QVERIFY(out.row(3).norm() < 1e-10);
+    MNE_VERIFY(out.row(1).norm() < 1e-10);
+    MNE_VERIFY(out.row(3).norm() < 1e-10);
 }
 
 //=============================================================================================================
 
-QTEST_MAIN(TestDspResample)
-#include "test_dsp_resample.moc"
+MNE_TEST_MAIN(TestDspResample, MNE_TEST(outputLength_decimation), MNE_TEST(outputLength_interpolation), MNE_TEST(sameRate_returnsIdentity), MNE_TEST(decimation_DCpreserved), MNE_TEST(decimation_passband_preserved), MNE_TEST(decimation_stopband_attenuated), MNE_TEST(interpolation_sinusoidPreserved), MNE_TEST(rationalRatio_correctLengthAndContent), MNE_TEST(emptyInput_returnsEmpty), MNE_TEST(resampleMatrix_dimensions), MNE_TEST(resampleMatrix_picks))

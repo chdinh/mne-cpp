@@ -11,12 +11,15 @@
  * @brief    Unit tests for IIRFilter (Butterworth SOS design and application).
  */
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <Eigen/Dense>
 #include <cmath>
 
 #include <mne/dsp/filter/iir_filter.h>
 #include <numbers>
+#include <format>
+#include <vector>
+#include <algorithm>
 
 using namespace mne;
 using namespace Eigen;
@@ -44,11 +47,9 @@ static double bandPower(const RowVectorXd& sig, double freqLow, double freqHigh,
 
 //=============================================================================================================
 
-class TestDspIIRFilter : public QObject
+class TestDspIIRFilter
 {
-    Q_OBJECT
-
-private slots:
+public:
     //=========================================================================
     // Design: section count
     //=========================================================================
@@ -56,33 +57,33 @@ private slots:
     {
         // Order 4 LP → 2 biquads
         auto sos = IIRFilter::designButterworth(4, IIRFilter::LowPass, 40.0, 0.0, 1000.0);
-        QCOMPARE(sos.size(), 2);
+        MNE_COMPARE(sos.size(), 2);
     }
 
     void hpDesign_sectionCount()
     {
         auto sos = IIRFilter::designButterworth(4, IIRFilter::HighPass, 1.0, 0.0, 1000.0);
-        QCOMPARE(sos.size(), 2);
+        MNE_COMPARE(sos.size(), 2);
     }
 
     void bpDesign_sectionCount()
     {
         // BP order 4 → 8 biquads (2 per LP prototype pole, 4 poles)
         auto sos = IIRFilter::designButterworth(4, IIRFilter::BandPass, 1.0, 40.0, 1000.0);
-        QCOMPARE(sos.size(), 8);
+        MNE_COMPARE(sos.size(), 8);
     }
 
     void bsDesign_sectionCount()
     {
         auto sos = IIRFilter::designButterworth(4, IIRFilter::BandStop, 49.0, 51.0, 1000.0);
-        QCOMPARE(sos.size(), 8);
+        MNE_COMPARE(sos.size(), 8);
     }
 
     void oddOrderDesign_sectionCount()
     {
         // Order 3 LP → 1 biquad + 1 first-order (stored as biquad with b2=a2=0) = 2 sections
         auto sos = IIRFilter::designButterworth(3, IIRFilter::LowPass, 40.0, 0.0, 1000.0);
-        QCOMPARE(sos.size(), 2);
+        MNE_COMPARE(sos.size(), 2);
     }
 
     //=========================================================================
@@ -93,7 +94,7 @@ private slots:
         auto sos = IIRFilter::designButterworth(4, IIRFilter::LowPass, 40.0, 0.0, 1000.0);
         RowVectorXd data = RowVectorXd::Random(512);
         RowVectorXd out = IIRFilter::applySos(data, sos);
-        QCOMPARE(out.size(), data.size());
+        MNE_COMPARE(out.size(), data.size());
     }
 
     void applyZeroPhase_lengthPreserved()
@@ -101,7 +102,7 @@ private slots:
         auto sos = IIRFilter::designButterworth(4, IIRFilter::LowPass, 40.0, 0.0, 1000.0);
         RowVectorXd data = RowVectorXd::Random(512);
         RowVectorXd out = IIRFilter::applyZeroPhase(data, sos);
-        QCOMPARE(out.size(), data.size());
+        MNE_COMPARE(out.size(), data.size());
     }
 
     void applyZeroPhaseMatrix_dimensionsPreserved()
@@ -109,8 +110,8 @@ private slots:
         auto sos = IIRFilter::designButterworth(4, IIRFilter::LowPass, 40.0, 0.0, 1000.0);
         MatrixXd data = MatrixXd::Random(6, 512);
         MatrixXd out = IIRFilter::applyZeroPhaseMatrix(data, sos);
-        QCOMPARE(out.rows(), data.rows());
-        QCOMPARE(out.cols(), data.cols());
+        MNE_COMPARE(out.rows(), data.rows());
+        MNE_COMPARE(out.cols(), data.cols());
     }
 
     //=========================================================================
@@ -136,8 +137,8 @@ private slots:
         double pLow = bandPower(filtered, fLow - 2.0, fLow + 2.0, fs);
         double pHi = bandPower(filtered, fHi - 5.0, fHi + 5.0, fs);
 
-        QVERIFY2(pLow > pHi * 100.0,
-                 qPrintable(QString("LP: passband power %1 should dominate stopband %2").arg(pLow).arg(pHi)));
+        MNE_VERIFY2(pLow > pHi * 100.0,
+                    std::format("LP: passband power {} should dominate stopband {}", pLow, pHi));
     }
 
     //=========================================================================
@@ -162,8 +163,8 @@ private slots:
         double pPass = bandPower(filtered, 195.0, 205.0, fs);
         double pStop = bandPower(filtered, 3.0, 7.0, fs);
 
-        QVERIFY2(pPass > pStop * 100.0,
-                 qPrintable(QString("HP: passband %1 should dominate stopband %2").arg(pPass).arg(pStop)));
+        MNE_VERIFY2(pPass > pStop * 100.0,
+                    std::format("HP: passband {} should dominate stopband {}", pPass, pStop));
     }
 
     //=========================================================================
@@ -188,8 +189,8 @@ private slots:
         double pIn = bandPower(filtered, 8.0, 12.0, fs);
         double pHigh = bandPower(filtered, 195.0, 205.0, fs);
 
-        QVERIFY2(pIn > pHigh * 10.0,
-                 qPrintable(QString("BP: in-band %1 vs high %2").arg(pIn).arg(pHigh)));
+        MNE_VERIFY2(pIn > pHigh * 10.0,
+                    std::format("BP: in-band {} vs high {}", pIn, pHigh));
     }
 
     //=========================================================================
@@ -200,7 +201,7 @@ private slots:
         auto sos = IIRFilter::designButterworth(4, IIRFilter::LowPass, 40.0, 0.0, 1000.0);
         RowVectorXd empty;
         RowVectorXd out = IIRFilter::applyZeroPhase(empty, sos);
-        QCOMPARE(out.size(), 0);
+        MNE_COMPARE(out.size(), 0);
     }
 
     void emptySos_returnsInput()
@@ -208,13 +209,13 @@ private slots:
         std::vector<IIRBiquad> empty;
         RowVectorXd data = RowVectorXd::Random(128);
         RowVectorXd out = IIRFilter::applyZeroPhase(data, empty);
-        QCOMPARE((out - data).cwiseAbs().maxCoeff(), 0.0);
+        MNE_COMPARE((out - data).cwiseAbs().maxCoeff(), 0.0);
     }
 
     void invalidOrder_returnsEmptySos()
     {
         auto sos = IIRFilter::designButterworth(0, IIRFilter::LowPass, 40.0, 0.0, 1000.0);
-        QVERIFY(sos.empty());
+        MNE_VERIFY(sos.empty());
     }
 
     //=========================================================================
@@ -229,33 +230,32 @@ private slots:
             whole.row(c) = IIRFilter::applySos(data.row(c), sos);
         }
         IIRStreamFilter filter(sos, 3);
-        QCOMPARE(filter.channels(), 3);
+        MNE_COMPARE(filter.channels(), 3);
         MatrixXd streamed = data;
         std::uint64_t rng = 1;
         for (Index at = 0; at < data.cols();) {
             rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
             const Index n = std::min<Index>(static_cast<Index>(rng >> 60U), data.cols() - at); // 0..15, empty blocks too
             Eigen::Ref<MatrixXd> block = streamed.middleCols(at, n);
-            QVERIFY(filter.process(block));
+            MNE_VERIFY(filter.process(block));
             at += n;
         }
-        QVERIFY(std::memcmp(streamed.data(), whole.data(), sizeof(double) * static_cast<std::size_t>(whole.size())) == 0);
+        MNE_VERIFY(std::memcmp(streamed.data(), whole.data(), sizeof(double) * static_cast<std::size_t>(whole.size())) == 0);
 
         // reset() starts from rest again; a block of the wrong height is refused and leaves the state alone.
         filter.reset();
         MatrixXd again = data;
-        QVERIFY(filter.process(again));
-        QVERIFY(std::memcmp(again.data(), whole.data(), sizeof(double) * static_cast<std::size_t>(whole.size())) == 0);
+        MNE_VERIFY(filter.process(again));
+        MNE_VERIFY(std::memcmp(again.data(), whole.data(), sizeof(double) * static_cast<std::size_t>(whole.size())) == 0);
         MatrixXd wrong = MatrixXd::Ones(2, 4);
-        QVERIFY(!filter.process(wrong));
-        QCOMPARE(wrong, MatrixXd::Ones(2, 4));
+        MNE_VERIFY(!filter.process(wrong));
+        MNE_COMPARE(wrong, MatrixXd::Ones(2, 4));
         IIRStreamFilter passThrough({}, 1);
         MatrixXd row = MatrixXd::Random(1, 16);
         const MatrixXd copy = row;
-        QVERIFY(passThrough.process(row));
-        QCOMPARE(row, copy);
+        MNE_VERIFY(passThrough.process(row));
+        MNE_COMPARE(row, copy);
     }
 };
 
-QTEST_MAIN(TestDspIIRFilter)
-#include "test_dsp_iir_filter.moc"
+MNE_TEST_MAIN(TestDspIIRFilter, MNE_TEST(lpDesign_sectionCount), MNE_TEST(hpDesign_sectionCount), MNE_TEST(bpDesign_sectionCount), MNE_TEST(bsDesign_sectionCount), MNE_TEST(oddOrderDesign_sectionCount), MNE_TEST(applySos_lengthPreserved), MNE_TEST(applyZeroPhase_lengthPreserved), MNE_TEST(applyZeroPhaseMatrix_dimensionsPreserved), MNE_TEST(lpFilter_passbandAttenuatesStopband), MNE_TEST(hpFilter_passbandAttenuatesStopband), MNE_TEST(bpFilter_passbandAttenuatesOutside), MNE_TEST(emptyInput_returnsEmpty), MNE_TEST(emptySos_returnsInput), MNE_TEST(invalidOrder_returnsEmptySos), MNE_TEST(streaming_bitIdenticalToOnePass))

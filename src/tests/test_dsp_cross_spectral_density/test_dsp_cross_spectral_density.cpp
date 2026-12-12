@@ -14,14 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/tfr/cross_spectral_density.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -35,6 +29,8 @@
 
 #include <cmath>
 #include <numbers>
+#include <format>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -49,11 +45,9 @@ using namespace Eigen;
  *
  * @brief The TestDspCrossSpectralDensity class provides tests for CSD computation.
  */
-class TestDspCrossSpectralDensity : public QObject
+class TestDspCrossSpectralDensity
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // computeMultitaper
@@ -101,9 +95,9 @@ void TestDspCrossSpectralDensity::testMultitaperBasic()
 
     CrossSpectralDensity result = CrossSpectralDensity::multitaper(data, sfreq);
 
-    QVERIFY(result.matCsd.rows() == nChannels);
-    QVERIFY(result.matCsd.cols() == nChannels);
-    QVERIFY(result.vecFreqs.size() > 0);
+    MNE_VERIFY(result.matCsd.rows() == nChannels);
+    MNE_VERIFY(result.matCsd.cols() == nChannels);
+    MNE_VERIFY(result.vecFreqs.size() > 0);
 }
 
 //=============================================================================================================
@@ -119,14 +113,14 @@ void TestDspCrossSpectralDensity::testMultitaperDimensions()
     CrossSpectralDensity result = CrossSpectralDensity::multitaper(data, sfreq);
 
     // Averaged CSD should be nChannels x nChannels
-    QCOMPARE(static_cast<int>(result.matCsd.rows()), nChannels);
-    QCOMPARE(static_cast<int>(result.matCsd.cols()), nChannels);
+    MNE_COMPARE(static_cast<int>(result.matCsd.rows()), nChannels);
+    MNE_COMPARE(static_cast<int>(result.matCsd.cols()), nChannels);
 
     // CSD-by-freq should have one matrix per frequency bin
     if (result.csdByFreq.size() > 0) {
-        QCOMPARE(result.csdByFreq.size(), static_cast<int>(result.vecFreqs.size()));
-        QCOMPARE(static_cast<int>(result.csdByFreq[0].rows()), nChannels);
-        QCOMPARE(static_cast<int>(result.csdByFreq[0].cols()), nChannels);
+        MNE_COMPARE(result.csdByFreq.size(), static_cast<int>(result.vecFreqs.size()));
+        MNE_COMPARE(static_cast<int>(result.csdByFreq[0].rows()), nChannels);
+        MNE_COMPARE(static_cast<int>(result.csdByFreq[0].cols()), nChannels);
     }
 }
 
@@ -146,7 +140,7 @@ void TestDspCrossSpectralDensity::testMultitaperHermitian()
         for (int j = i + 1; j < nChannels; ++j) {
             std::complex<double> cij = result.matCsd(i, j);
             std::complex<double> cji = result.matCsd(j, i);
-            QVERIFY(std::abs(cij - std::conj(cji)) < 1e-10);
+            MNE_VERIFY(std::abs(cij - std::conj(cji)) < 1e-10);
         }
     }
 }
@@ -164,8 +158,8 @@ void TestDspCrossSpectralDensity::testMultitaperDiagonalPositive()
     CrossSpectralDensity result = CrossSpectralDensity::multitaper(data, sfreq);
 
     for (int i = 0; i < nChannels; ++i) {
-        QVERIFY(result.matCsd(i, i).real() >= 0.0);
-        QVERIFY(qAbs(result.matCsd(i, i).imag()) < 1e-10);
+        MNE_VERIFY(result.matCsd(i, i).real() >= 0.0);
+        MNE_VERIFY(std::abs(result.matCsd(i, i).imag()) < 1e-10);
     }
 }
 
@@ -180,9 +174,9 @@ void TestDspCrossSpectralDensity::testFourierBasic()
 
     CrossSpectralDensity result = CrossSpectralDensity::fourier(data, sfreq);
 
-    QVERIFY(result.matCsd.rows() == nChannels);
-    QVERIFY(result.matCsd.cols() == nChannels);
-    QVERIFY(result.vecFreqs.size() > 0);
+    MNE_VERIFY(result.matCsd.rows() == nChannels);
+    MNE_VERIFY(result.matCsd.cols() == nChannels);
+    MNE_VERIFY(result.vecFreqs.size() > 0);
 }
 
 //=============================================================================================================
@@ -197,8 +191,8 @@ void TestDspCrossSpectralDensity::testFourierDimensions()
     MatrixXd data = MatrixXd::Random(nChannels, nSamples);
     CrossSpectralDensity result = CrossSpectralDensity::fourier(data, sfreq, 0.0, -1.0, nFft, 0.5);
 
-    QCOMPARE(static_cast<int>(result.matCsd.rows()), nChannels);
-    QCOMPARE(static_cast<int>(result.matCsd.cols()), nChannels);
+    MNE_COMPARE(static_cast<int>(result.matCsd.rows()), nChannels);
+    MNE_COMPARE(static_cast<int>(result.matCsd.cols()), nChannels);
 }
 
 //=============================================================================================================
@@ -216,7 +210,7 @@ void TestDspCrossSpectralDensity::testFourierHermitian()
         for (int j = i + 1; j < nChannels; ++j) {
             std::complex<double> cij = result.matCsd(i, j);
             std::complex<double> cji = result.matCsd(j, i);
-            QVERIFY(std::abs(cij - std::conj(cji)) < 1e-10);
+            MNE_VERIFY(std::abs(cij - std::conj(cji)) < 1e-10);
         }
     }
 }
@@ -232,19 +226,19 @@ void TestDspCrossSpectralDensity::testMultitaperMatchesMnePython_data()
     //   x1 = 0.5 * np.sin(2 * np.pi * 10 * t + 0.7) + 0.1 * t
     //   -> 128 frequencies from 0.9765625 Hz
     // Columns: C[0,0].real, C[1,1].real, C[0,1].real, C[0,1].imag
-    QTest::addColumn<int>("freqIdx");
-    QTest::addColumn<QList<double>>("expected");
-    QTest::newRow("0.98 Hz") << 0 << QList<double>{8.109891216e-05, 0.0002244708389, -1.497689432e-06, -1.636377999e-05};
-    QTest::newRow("9.77 Hz") << 9 << QList<double>{0.07014372543, 0.01770142371, 0.02696192086, -0.02268217081};
-    QTest::newRow("23.4 Hz") << 23 << QList<double>{0.006175187056, 6.249414777e-06, 8.582335693e-06, 3.45020985e-05};
+    mne::test::add_column<int>("freqIdx");
+    mne::test::add_column<std::vector<double>>("expected");
+    mne::test::new_row("0.98 Hz") << 0 << std::vector<double>{8.109891216e-05, 0.0002244708389, -1.497689432e-06, -1.636377999e-05};
+    mne::test::new_row("9.77 Hz") << 9 << std::vector<double>{0.07014372543, 0.01770142371, 0.02696192086, -0.02268217081};
+    mne::test::new_row("23.4 Hz") << 23 << std::vector<double>{0.006175187056, 6.249414777e-06, 8.582335693e-06, 3.45020985e-05};
 }
 
 //=============================================================================================================
 
 void TestDspCrossSpectralDensity::testMultitaperMatchesMnePython()
 {
-    QFETCH(int, freqIdx);
-    QFETCH(QList<double>, expected);
+    MNE_FETCH(int, freqIdx);
+    MNE_FETCH(std::vector<double>, expected);
 
     const double sfreq = 250.0;
     MatrixXd data(2, 256);
@@ -255,13 +249,13 @@ void TestDspCrossSpectralDensity::testMultitaperMatchesMnePython()
     }
 
     const CrossSpectralDensity r = CrossSpectralDensity::multitaper(data, sfreq);
-    QCOMPARE(r.vecFreqs.size(), 128);
-    QCOMPARE(r.vecFreqs[0], 0.9765625);
+    MNE_COMPARE(r.vecFreqs.size(), 128);
+    MNE_COMPARE(r.vecFreqs[0], 0.9765625);
     const MatrixXcd& c = r.csdByFreq[freqIdx];
     const double got[] = {c(0, 0).real(), c(1, 1).real(), c(0, 1).real(), c(0, 1).imag()};
     for (int i = 0; i < 4; ++i)
-        QVERIFY2(std::abs(got[i] - expected[i]) <= 1e-6 * std::abs(expected[i]),
-                 qPrintable(QString("value %1: %2 vs mne %3").arg(i).arg(got[i], 0, 'g', 10).arg(expected[i], 0, 'g', 10)));
+        MNE_VERIFY2(std::abs(got[i] - expected[i]) <= 1e-6 * std::abs(expected[i]),
+                    std::format("value {}: {:.10g} vs mne {:.10g}", i, got[i], expected[i]));
 }
 
 //=============================================================================================================
@@ -276,19 +270,19 @@ void TestDspCrossSpectralDensity::testFourierMatchesMnePython_data()
     //   segs = np.stack([X[:, s:s + 128] for s in range(0, 385, 64)])
     //   csd_array_fourier(segs, sf, fmax=50.0)   -> 25 frequencies, 1.953125 ... 48.828125 Hz
     // Columns: C[0,0].real, C[1,1].real, C[0,1].real, C[0,1].imag
-    QTest::addColumn<int>("freqIdx");
-    QTest::addColumn<QList<double>>("expected");
-    QTest::newRow("1.95 Hz") << 0 << QList<double>{4.629427274e-05, 3.543397771e-05, 1.807127146e-05, -3.177853984e-06};
-    QTest::newRow("9.77 Hz") << 4 << QList<double>{0.1649685119, 0.0412394438, 0.0630856513, -0.05313576463};
-    QTest::newRow("23.4 Hz") << 11 << QList<double>{0.01419135922, 1.17881121e-08, 1.556699547e-06, -9.239563099e-07};
+    mne::test::add_column<int>("freqIdx");
+    mne::test::add_column<std::vector<double>>("expected");
+    mne::test::new_row("1.95 Hz") << 0 << std::vector<double>{4.629427274e-05, 3.543397771e-05, 1.807127146e-05, -3.177853984e-06};
+    mne::test::new_row("9.77 Hz") << 4 << std::vector<double>{0.1649685119, 0.0412394438, 0.0630856513, -0.05313576463};
+    mne::test::new_row("23.4 Hz") << 11 << std::vector<double>{0.01419135922, 1.17881121e-08, 1.556699547e-06, -9.239563099e-07};
 }
 
 //=============================================================================================================
 
 void TestDspCrossSpectralDensity::testFourierMatchesMnePython()
 {
-    QFETCH(int, freqIdx);
-    QFETCH(QList<double>, expected);
+    MNE_FETCH(int, freqIdx);
+    MNE_FETCH(std::vector<double>, expected);
 
     const double sfreq = 250.0;
     MatrixXd data(2, 512);
@@ -299,13 +293,13 @@ void TestDspCrossSpectralDensity::testFourierMatchesMnePython()
     }
 
     const CrossSpectralDensity r = CrossSpectralDensity::fourier(data, sfreq, 0.0, 50.0, 128, 0.5);
-    QCOMPARE(r.vecFreqs.size(), 25);
-    QCOMPARE(r.vecFreqs[0], 1.953125);
+    MNE_COMPARE(r.vecFreqs.size(), 25);
+    MNE_COMPARE(r.vecFreqs[0], 1.953125);
     const MatrixXcd& c = r.csdByFreq[freqIdx];
     const double got[] = {c(0, 0).real(), c(1, 1).real(), c(0, 1).real(), c(0, 1).imag()};
     for (int i = 0; i < 4; ++i)
-        QVERIFY2(std::abs(got[i] - expected[i]) <= 1e-6 * std::abs(expected[i]),
-                 qPrintable(QString("value %1: %2 vs mne %3").arg(i).arg(got[i], 0, 'g', 10).arg(expected[i], 0, 'g', 10)));
+        MNE_VERIFY2(std::abs(got[i] - expected[i]) <= 1e-6 * std::abs(expected[i]),
+                    std::format("value {}: {:.10g} vs mne {:.10g}", i, got[i], expected[i]));
 }
 
 //=============================================================================================================
@@ -321,8 +315,8 @@ void TestDspCrossSpectralDensity::testMorletBasic()
     MatrixXd data = MatrixXd::Random(nChannels, nSamples);
     CrossSpectralDensity result = CrossSpectralDensity::morlet(data, sfreq, frequencies);
 
-    QVERIFY(result.matCsd.rows() == nChannels);
-    QVERIFY(result.matCsd.cols() == nChannels);
+    MNE_VERIFY(result.matCsd.rows() == nChannels);
+    MNE_VERIFY(result.matCsd.cols() == nChannels);
 }
 
 //=============================================================================================================
@@ -338,9 +332,9 @@ void TestDspCrossSpectralDensity::testMorletDimensions()
     MatrixXd data = MatrixXd::Random(nChannels, nSamples);
     CrossSpectralDensity result = CrossSpectralDensity::morlet(data, sfreq, frequencies);
 
-    QCOMPARE(static_cast<int>(result.matCsd.rows()), nChannels);
-    QCOMPARE(static_cast<int>(result.matCsd.cols()), nChannels);
-    QCOMPARE(static_cast<int>(result.vecFreqs.size()), 5);
+    MNE_COMPARE(static_cast<int>(result.matCsd.rows()), nChannels);
+    MNE_COMPARE(static_cast<int>(result.matCsd.cols()), nChannels);
+    MNE_COMPARE(static_cast<int>(result.vecFreqs.size()), 5);
 }
 
 //=============================================================================================================
@@ -354,18 +348,18 @@ void TestDspCrossSpectralDensity::testMorletMatchesMnePython_data()
     //   x1 = 0.5 * np.sin(2 * np.pi * 10 * t + 0.7) + 0.1 * t
     //   csd_array_morlet(np.vstack([x0, x1])[None], sf, [10.0, 23.0], n_cycles=7)
     // Columns: C[0,0].real, C[1,1].real, C[0,1].real, C[0,1].imag
-    QTest::addColumn<int>("freqIdx");
-    QTest::addColumn<QList<double>>("expected");
-    QTest::newRow("10 Hz") << 0 << QList<double>{0.1786966822, 0.04449223796, 0.0680768535, -0.05754203599};
-    QTest::newRow("23 Hz") << 1 << QList<double>{0.007336678287, 1.566930062e-05, -5.955983278e-05, 1.401813802e-07};
+    mne::test::add_column<int>("freqIdx");
+    mne::test::add_column<std::vector<double>>("expected");
+    mne::test::new_row("10 Hz") << 0 << std::vector<double>{0.1786966822, 0.04449223796, 0.0680768535, -0.05754203599};
+    mne::test::new_row("23 Hz") << 1 << std::vector<double>{0.007336678287, 1.566930062e-05, -5.955983278e-05, 1.401813802e-07};
 }
 
 //=============================================================================================================
 
 void TestDspCrossSpectralDensity::testMorletMatchesMnePython()
 {
-    QFETCH(int, freqIdx);
-    QFETCH(QList<double>, expected);
+    MNE_FETCH(int, freqIdx);
+    MNE_FETCH(std::vector<double>, expected);
 
     const double sfreq = 250.0;
     MatrixXd data(2, 400);
@@ -380,8 +374,8 @@ void TestDspCrossSpectralDensity::testMorletMatchesMnePython()
     const MatrixXcd c = CrossSpectralDensity::morlet(data, sfreq, frequencies).csdByFreq[freqIdx];
     const double got[] = {c(0, 0).real(), c(1, 1).real(), c(0, 1).real(), c(0, 1).imag()};
     for (int i = 0; i < 4; ++i)
-        QVERIFY2(std::abs(got[i] - expected[i]) <= 1e-6 * std::abs(expected[i]),
-                 qPrintable(QString("value %1: %2 vs mne %3").arg(i).arg(got[i], 0, 'g', 10).arg(expected[i], 0, 'g', 10)));
+        MNE_VERIFY2(std::abs(got[i] - expected[i]) <= 1e-6 * std::abs(expected[i]),
+                    std::format("value {}: {:.10g} vs mne {:.10g}", i, got[i], expected[i]));
 }
 
 //=============================================================================================================
@@ -398,12 +392,12 @@ void TestDspCrossSpectralDensity::testFreqRangeFiltering()
     CrossSpectralDensity resultBand = CrossSpectralDensity::multitaper(data, sfreq, 8.0, 30.0);
 
     // Band-limited result should have fewer frequency bins
-    QVERIFY(resultBand.vecFreqs.size() <= resultFull.vecFreqs.size());
+    MNE_VERIFY(resultBand.vecFreqs.size() <= resultFull.vecFreqs.size());
 
     // All frequencies should be within the requested range
     for (int i = 0; i < resultBand.vecFreqs.size(); ++i) {
-        QVERIFY(resultBand.vecFreqs(i) >= 8.0 - 1.0);
-        QVERIFY(resultBand.vecFreqs(i) <= 30.0 + 1.0);
+        MNE_VERIFY(resultBand.vecFreqs(i) >= 8.0 - 1.0);
+        MNE_VERIFY(resultBand.vecFreqs(i) <= 30.0 + 1.0);
     }
 }
 
@@ -417,5 +411,4 @@ void TestDspCrossSpectralDensity::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDspCrossSpectralDensity)
-#include "test_dsp_cross_spectral_density.moc"
+MNE_TEST_MAIN(TestDspCrossSpectralDensity, MNE_TEST(testMultitaperBasic), MNE_TEST(testMultitaperDimensions), MNE_TEST(testMultitaperHermitian), MNE_TEST(testMultitaperDiagonalPositive), MNE_TEST_DATA(testMultitaperMatchesMnePython), MNE_TEST(testFourierBasic), MNE_TEST(testFourierDimensions), MNE_TEST(testFourierHermitian), MNE_TEST_DATA(testFourierMatchesMnePython), MNE_TEST(testMorletBasic), MNE_TEST(testMorletDimensions), MNE_TEST_DATA(testMorletMatchesMnePython), MNE_TEST(testFreqRangeFiltering))

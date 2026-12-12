@@ -2,10 +2,13 @@
 // Copyright (c) 2010-2026 MNE-CPP Authors
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
+#include <filesystem>
+#include <format>
 #include <memory>
+#include <vector>
 #include <mne/base/string_utils.h>
-#include <QTemporaryDir>
+#include <mne/base/temporary_directory.h>
 #include <Eigen/Dense>
 
 #include <mne/dsp/filter/filter_kernel.h>
@@ -18,10 +21,8 @@
 using namespace mne;
 using namespace Eigen;
 
-class TestFilterData : public QObject
+class TestFilterData
 {
-    Q_OBJECT
-
 private:
     RowVectorXi makePicks(int nCh)
     {
@@ -31,7 +32,7 @@ private:
         return picks;
     }
 
-private slots:
+public:
     //=========================================================================
     // filter_data - various filter types with explicit picks
     //=========================================================================
@@ -42,8 +43,8 @@ private slots:
         RowVectorXi picks = makePicks(nCh);
 
         MatrixXd filtered = filter_data(data, 0, 40.0, 0.0, 5.0, 1000.0, 128, 0, picks);
-        QCOMPARE(filtered.rows(), nCh);
-        QCOMPARE(filtered.cols(), N);
+        MNE_COMPARE(filtered.rows(), nCh);
+        MNE_COMPARE(filtered.cols(), N);
     }
 
     void filterData_hpfMultiChannel()
@@ -53,7 +54,7 @@ private slots:
         RowVectorXi picks = makePicks(nCh);
 
         MatrixXd filtered = filter_data(data, 1, 0.0, 5.0, 2.0, 1000.0, 128, 0, picks);
-        QCOMPARE(filtered.rows(), nCh);
+        MNE_COMPARE(filtered.rows(), nCh);
     }
 
     void filterData_bpfMultiChannel()
@@ -63,7 +64,7 @@ private slots:
         RowVectorXi picks = makePicks(nCh);
 
         MatrixXd filtered = filter_data(data, 2, 20.0, 10.0, 5.0, 1000.0, 128, 0, picks);
-        QCOMPARE(filtered.rows(), nCh);
+        MNE_COMPARE(filtered.rows(), nCh);
     }
 
     void filterData_withKernelObj()
@@ -74,12 +75,12 @@ private slots:
 
         FilterKernel fk("LPF", 0, 128, 0.2, 0.0, 0.01, 1000.0, 0);
         MatrixXd filtered = filter_data(data, fk, picks);
-        QCOMPARE(filtered.rows(), nCh);
+        MNE_COMPARE(filtered.rows(), nCh);
 
         // Default picks must mean every channel; Eigen's integer LinSpaced(n, 0, n) overruns only for n <= 2
         const MatrixXd twoChannels = data.topRows(2);
         const MatrixXd allChannels = filter_data(twoChannels, fk);
-        QVERIFY((allChannels - filtered.topRows(2)).cwiseAbs().maxCoeff() < 1e-12);
+        MNE_VERIFY((allChannels - filtered.topRows(2)).cwiseAbs().maxCoeff() < 1e-12);
     }
 
     void filterData_keepOverhead()
@@ -90,8 +91,8 @@ private slots:
 
         FilterKernel fk("LPF", 0, 64, 0.2, 0.0, 0.01, 1000.0, 0);
         MatrixXd filtered = filter_data(data, fk, picks, true, true);
-        QCOMPARE(filtered.rows(), nCh);
-        QVERIFY(filtered.cols() >= N);
+        MNE_COMPARE(filtered.rows(), nCh);
+        MNE_VERIFY(filtered.cols() >= N);
     }
 
     //=========================================================================
@@ -105,7 +106,7 @@ private slots:
 
         FilterKernel fk("LPF", 0, 32, 0.2, 0.0, 0.01, 1000.0, 0);
         MatrixXd filtered = filter_data_block(data, picks, fk, false);
-        QCOMPARE(filtered.rows(), nCh);
+        MNE_COMPARE(filtered.rows(), nCh);
     }
 
     void filterDataBlock_threaded()
@@ -116,7 +117,7 @@ private slots:
 
         FilterKernel fk("LPF", 0, 32, 0.2, 0.0, 0.01, 1000.0, 0);
         MatrixXd filtered = filter_data_block(data, picks, fk, true);
-        QCOMPARE(filtered.rows(), nCh);
+        MNE_COMPARE(filtered.rows(), nCh);
     }
 
     //=========================================================================
@@ -130,7 +131,7 @@ private slots:
 
         MatrixXd block = MatrixXd::Random(nCh, 256);
         MatrixXd result = filter.calculate(block, 0, 40.0, 0.0, 5.0, 1000.0, 128, 0, picks);
-        QCOMPARE(result.rows(), nCh);
+        MNE_COMPARE(result.rows(), nCh);
     }
 
     void filterOverlapAdd_multipleBlocks()
@@ -143,7 +144,7 @@ private slots:
         for (int b = 0; b < 5; ++b) {
             MatrixXd block = MatrixXd::Random(nCh, 256);
             MatrixXd result = filter.calculate(block, fk, picks);
-            QCOMPARE(result.rows(), nCh);
+            MNE_COMPARE(result.rows(), nCh);
         }
 
         filter.reset();
@@ -155,7 +156,7 @@ private slots:
     void detectTrigger_flatSignal()
     {
         MatrixXd data = MatrixXd::Zero(1, 1000);
-        QVERIFY(detect_trigger_flanks_max(data, 0, 0, 0.5, true).empty());
+        MNE_VERIFY(detect_trigger_flanks_max(data, 0, 0, 0.5, true).empty());
     }
 
     void detectTrigger_singlePulse()
@@ -165,7 +166,7 @@ private slots:
         data(0, 51) = 1.0;
         data(0, 52) = 1.0;
 
-        QVERIFY(detect_trigger_flanks_max(data, 0, 0, 0.5, true) == (std::vector<TriggerEdge>{{50, 1.0}}));
+        MNE_VERIFY(detect_trigger_flanks_max(data, 0, 0, 0.5, true) == (std::vector<TriggerEdge>{{50, 1.0}}));
     }
 
     void detectTrigger_gradient()
@@ -176,7 +177,7 @@ private slots:
         }
 
         const auto triggers = detect_trigger_flanks_grad(data, std::vector<int>{0}, 0, 0.5, TriggerEdgeDirection::Rising);
-        QVERIFY(triggers.at(0) == (std::vector<TriggerEdge>{{50, 1.0}}));
+        MNE_VERIFY(triggers.at(0) == (std::vector<TriggerEdge>{{50, 1.0}}));
     }
 
     //=========================================================================
@@ -184,42 +185,41 @@ private slots:
     //=========================================================================
     void filterFile_fromRawData()
     {
-        QString rawPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
-        if (!QFile::exists(rawPath)) {
-            QSKIP("Sample raw file not found");
+        const std::filesystem::path rawPath = mne::executable_dir() / ".." / "resources" / "data" / "mne-cpp-test-data" / "MEG" / "sample" / "sample_audvis_trunc_raw.fif";
+        if (!std::filesystem::exists(rawPath)) {
+            MNE_SKIP("Sample raw file not found");
         }
-        auto raw = std::make_shared<Raw>(read_raw_fif(rawPath.toStdString()).value());
+        auto raw = std::make_shared<Raw>(read_raw_fif(rawPath).value());
 
-        QTemporaryDir tmpDir;
-        QVERIFY(tmpDir.isValid());
-        QString outPath = tmpDir.path() + "/filtered.fif";
+        mne::TemporaryDirectory tmpDir;
+        MNE_VERIFY(tmpDir.is_valid());
+        const std::filesystem::path outPath = tmpDir.file_path("filtered.fif");
 
         RowVectorXi picks(3);
         picks << 0, 1, 2;
         FilterKernel fk("LPF", 0, 64, 0.2, 0.0, 0.01, raw->info.sfreq, 0);
-        bool ok = filter_file(outPath.toStdU16String(), raw, fk, picks);
-        QVERIFY(ok);
+        bool ok = filter_file(outPath, raw, fk, picks);
+        MNE_VERIFY(ok);
 
         // Same samples, and the channels not picked are copied unchanged at their own times
-        Raw filtered = read_raw_fif(outPath.toStdString()).value();
-        QCOMPARE(filtered.first_samp, raw->first_samp);
-        QCOMPARE(filtered.last_samp, raw->last_samp);
+        Raw filtered = read_raw_fif(outPath).value();
+        MNE_COMPARE(filtered.first_samp, raw->first_samp);
+        MNE_COMPARE(filtered.last_samp, raw->last_samp);
         MatrixXd a, b, t;
-        QVERIFY(raw->read_raw_segment(a, t, raw->first_samp, raw->last_samp));
-        QVERIFY(filtered.read_raw_segment(b, t, raw->first_samp, raw->last_samp));
+        MNE_VERIFY(raw->read_raw_segment(a, t, raw->first_samp, raw->last_samp));
+        MNE_VERIFY(filtered.read_raw_segment(b, t, raw->first_samp, raw->last_samp));
         const int stim = static_cast<int>(mne::index_of(raw->info.ch_names, "STI 014"));
-        QVERIFY(stim >= 0);
-        QCOMPARE(b.row(stim), a.row(stim));
-        QVERIFY((b.row(3) - a.row(3)).cwiseAbs().maxCoeff() <= 1e-6 * a.row(3).cwiseAbs().maxCoeff());
+        MNE_VERIFY(stim >= 0);
+        MNE_COMPARE(b.row(stim), a.row(stim));
+        MNE_VERIFY((b.row(3) - a.row(3)).cwiseAbs().maxCoeff() <= 1e-6 * a.row(3).cwiseAbs().maxCoeff());
         // Block-wise overlap-add gives the picked channels the same values as filtering the whole recording at once
         const MatrixXd whole = filter_data(a.topRows(3), fk, picks, false, false);
-        QCOMPARE(whole.cols(), a.cols());
-        QVERIFY2((b.topRows(3) - whole).cwiseAbs().maxCoeff() <= 1e-4 * whole.cwiseAbs().maxCoeff(),
-                 qPrintable(QString::number((b.topRows(3) - whole).cwiseAbs().maxCoeff() / whole.cwiseAbs().maxCoeff())));
+        MNE_COMPARE(whole.cols(), a.cols());
+        MNE_VERIFY2((b.topRows(3) - whole).cwiseAbs().maxCoeff() <= 1e-4 * whole.cwiseAbs().maxCoeff(),
+                    std::format("{}", (b.topRows(3) - whole).cwiseAbs().maxCoeff() / whole.cwiseAbs().maxCoeff()));
 
-        QVERIFY(!filter_file(tmpDir.filePath(QStringLiteral("no/such/dir/out.fif")).toStdU16String(), raw, fk, picks));
+        MNE_VERIFY(!filter_file(tmpDir.file_path("no/such/dir/out.fif"), raw, fk, picks));
     }
 };
 
-QTEST_GUILESS_MAIN(TestFilterData)
-#include "test_filter_data.moc"
+MNE_TEST_MAIN(TestFilterData, MNE_TEST(filterData_lpfMultiChannel), MNE_TEST(filterData_hpfMultiChannel), MNE_TEST(filterData_bpfMultiChannel), MNE_TEST(filterData_withKernelObj), MNE_TEST(filterData_keepOverhead), MNE_TEST(filterDataBlock_multiChannel), MNE_TEST(filterDataBlock_threaded), MNE_TEST(filterOverlapAdd_paramsCtor), MNE_TEST(filterOverlapAdd_multipleBlocks), MNE_TEST(detectTrigger_flatSignal), MNE_TEST(detectTrigger_singlePulse), MNE_TEST(detectTrigger_gradient), MNE_TEST(filterFile_fromRawData))

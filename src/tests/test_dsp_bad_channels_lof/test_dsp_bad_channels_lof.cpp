@@ -14,18 +14,12 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/artifacts/bad_channels_lof.h>
 #include <mne/base/string_utils.h>
 #include <mne/core/info.h>
 #include <mne/core/channel_info.h>
 #include <mne/io/fiff/fiff_constants.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -39,6 +33,8 @@
 
 #include <algorithm>
 #include <random>
+#include <format>
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -51,10 +47,8 @@ using namespace Eigen;
 /**
  * @brief Tests for LOF bad channel detection.
  */
-class TestDspBadChannelsLof : public QObject
+class TestDspBadChannelsLof
 {
-    Q_OBJECT
-
 private:
     static Info makeTestInfo(int nCh, int kind = FIFFV_EEG_CH)
     {
@@ -62,13 +56,13 @@ private:
         info.nchan = nCh;
         info.sfreq = 1000.0;
 
-        QString prefix = (kind == FIFFV_MEG_CH) ? "MEG" : "EEG";
+        const std::string prefix = (kind == FIFFV_MEG_CH) ? "MEG" : "EEG";
         for (int i = 0; i < nCh; ++i) {
             ChannelInfo ch;
             ch.scanNo = i + 1;
             ch.logNo = i + 1;
             ch.kind = kind;
-            ch.ch_name = (QString("%1%2").arg(prefix).arg(i + 1)).toStdString();
+            ch.ch_name = std::format("{}{}", prefix, i + 1);
             ch.range = 1.0f;
             ch.cal = 1.0f;
             ch.unit = 107;
@@ -81,7 +75,7 @@ private:
         return info;
     }
 
-private slots:
+public:
     void initTestCase()
     {
     }
@@ -101,12 +95,12 @@ private slots:
 
         VectorXd lof = compute_lof_scores(features, 5);
 
-        QCOMPARE(lof.size(), static_cast<Eigen::Index>(20));
+        MNE_COMPARE(lof.size(), static_cast<Eigen::Index>(20));
 
         // All scores should be close to 1 for uniform data
         for (int i = 0; i < 20; ++i) {
-            QVERIFY2(lof(i) > 0.5 && lof(i) < 3.0,
-                     qPrintable(QString("LOF(%1)=%2, expected near 1").arg(i).arg(lof(i))));
+            MNE_VERIFY2(lof(i) > 0.5 && lof(i) < 3.0,
+                        std::format("LOF({})={}, expected near 1", i, lof(i)));
         }
     }
 
@@ -133,9 +127,9 @@ private slots:
             if (lof(i) > lof(maxIdx))
                 maxIdx = i;
         }
-        QCOMPARE(maxIdx, 20);
-        QVERIFY2(lof(20) > 2.0,
-                 qPrintable(QString("Outlier LOF=%1, expected > 2").arg(lof(20))));
+        MNE_COMPARE(maxIdx, 20);
+        MNE_VERIFY2(lof(20) > 2.0,
+                    std::format("Outlier LOF={}, expected > 2", lof(20)));
     }
 
     void testFindBadChannelsWithOutlier()
@@ -161,8 +155,8 @@ private slots:
         params.dThreshold = 2.0;
 
         StringList bads = find_bad_channels_lof(data, info, params);
-        QVERIFY2(std::ranges::contains(bads, "EEG6"),
-                 qPrintable(QString("Expected EEG6 in bads, got: %1").arg(QString::fromStdString(mne::join(bads, ", ")))));
+        MNE_VERIFY2(std::ranges::contains(bads, "EEG6"),
+                    std::format("Expected EEG6 in bads, got: {}", mne::join(bads, ", ")));
     }
 
     void testCleanDataNoBads()
@@ -186,8 +180,8 @@ private slots:
 
         StringList bads = find_bad_channels_lof(data, info, params);
         // With uniform data and high threshold, should find few/no bads
-        QVERIFY2(bads.size() <= 2,
-                 qPrintable(QString("Too many false positives: %1").arg(bads.size())));
+        MNE_VERIFY2(bads.size() <= 2,
+                    std::format("Too many false positives: {}", bads.size()));
     }
 
     void testMegOnlyFilter()
@@ -202,7 +196,7 @@ private slots:
             ch.scanNo = i + 1;
             ch.logNo = i + 1;
             ch.kind = FIFFV_MEG_CH;
-            ch.ch_name = (QString("MEG%1").arg(i + 1)).toStdString();
+            ch.ch_name = std::format("MEG{}", i + 1);
             ch.range = 1.0f;
             ch.cal = 1.0f;
             info.chs.push_back(ch);
@@ -213,7 +207,7 @@ private slots:
             ch.scanNo = i + 4;
             ch.logNo = i + 4;
             ch.kind = FIFFV_EEG_CH;
-            ch.ch_name = (QString("EEG%1").arg(i + 1)).toStdString();
+            ch.ch_name = std::format("EEG{}", i + 1);
             ch.range = 1.0f;
             ch.cal = 1.0f;
             info.chs.push_back(ch);
@@ -228,8 +222,8 @@ private slots:
         // Should only check MEG channels, but 3 channels is minimum
         StringList bads = find_bad_channels_lof(data, info, params);
         for (const std::string& name : bads) {
-            QVERIFY2(name.starts_with("MEG"),
-                     qPrintable(QString("MEG-only mode returned non-MEG channel: %1").arg(name)));
+            MNE_VERIFY2(name.starts_with("MEG"),
+                        std::format("MEG-only mode returned non-MEG channel: {}", name));
         }
     }
 
@@ -238,7 +232,7 @@ private slots:
         Info info = makeTestInfo(2);
         MatrixXd data = MatrixXd::Random(2, 100);
         StringList bads = find_bad_channels_lof(data, info);
-        QVERIFY(bads.empty());
+        MNE_VERIFY(bads.empty());
     }
 
     void testFlatChannelDetected()
@@ -264,8 +258,8 @@ private slots:
         params.dThreshold = 2.0;
 
         StringList bads = find_bad_channels_lof(data, info, params);
-        QVERIFY2(std::ranges::contains(bads, "EEG4"),
-                 qPrintable(QString("Expected flat EEG4 in bads, got: %1").arg(QString::fromStdString(mne::join(bads, ", ")))));
+        MNE_VERIFY2(std::ranges::contains(bads, "EEG4"),
+                    std::format("Expected flat EEG4 in bads, got: {}", mne::join(bads, ", ")));
     }
 
     void testLocalOutlierFactorInFloat()
@@ -275,11 +269,11 @@ private slots:
         features.row(7) *= 25.0;
         const VectorXd scores = compute_lof_scores(features, 5);
         const VectorXf scoresF = local_outlier_factor(features.cast<float>().eval(), 5);
-        QVERIFY((scoresF.cast<double>() - scores).cwiseAbs().maxCoeff() < 1e-4);
+        MNE_VERIFY((scoresF.cast<double>() - scores).cwiseAbs().maxCoeff() < 1e-4);
         Index worst = 0;
         scoresF.maxCoeff(&worst);
-        QCOMPARE(worst, Index(7));
-        QVERIFY(local_outlier_factor(features, 30).isOnes()); // not fewer samples than neighbours
+        MNE_COMPARE(worst, Index(7));
+        MNE_VERIFY(local_outlier_factor(features, 30).isOnes()); // not fewer samples than neighbours
     }
 
     void cleanupTestCase()
@@ -289,5 +283,4 @@ private slots:
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDspBadChannelsLof)
-#include "test_dsp_bad_channels_lof.moc"
+MNE_TEST_MAIN(TestDspBadChannelsLof, MNE_TEST(testLofScoresNormalData), MNE_TEST(testLofScoresDetectsOutlier), MNE_TEST(testFindBadChannelsWithOutlier), MNE_TEST(testCleanDataNoBads), MNE_TEST(testMegOnlyFilter), MNE_TEST(testTooFewChannels), MNE_TEST(testFlatChannelDetected), MNE_TEST(testLocalOutlierFactorInFloat))

@@ -14,15 +14,10 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/filter/fir_filter.h>
 #include <mne/dsp/filter/filter_kernel.h>
 #include <mne/dsp/filter/parks_mcclellan.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -37,6 +32,9 @@
 #include <cmath>
 #include <complex>
 #include <numbers>
+#include <format>
+#include <vector>
+#include <algorithm>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -93,11 +91,9 @@ RowVectorXd makeSine(double freqHz, double sFreq, int nSamples)
 // TEST CLASS
 //=============================================================================================================
 
-class TestDspFIRFilter : public QObject
+class TestDspFIRFilter
 {
-    Q_OBJECT
-
-private slots:
+public:
     //=========================================================================================================
     /** design() returns a FilterKernel with the correct order. */
     void filterOrder_isPreserved();
@@ -158,9 +154,9 @@ void TestDspFIRFilter::firwin2_matchesScipy()
     const double expected[] = {0.0, -0.00873571094037, 0.240768387452, 0.240768387452, 0.0};
     const int taps[] = {0, 3, 7, 8, 15};
     const RowVectorXd h = FIRFilter::firwin2(16, {0.0, 0.2, 0.3, 1.0}, {1.0, 1.0, 0.0, 0.0});
-    QCOMPARE(h.size(), 16);
+    MNE_COMPARE(h.size(), 16);
     for (int i = 0; i < 5; ++i)
-        QVERIFY2(std::abs(h(taps[i]) - expected[i]) < 1e-12, qPrintable(QString::number(h(taps[i]), 'g', 12)));
+        MNE_VERIFY2(std::abs(h(taps[i]) - expected[i]) < 1e-12, std::format("{:.12g}", h(taps[i])));
 }
 
 //=============================================================================================================
@@ -171,21 +167,21 @@ void TestDspFIRFilter::filterDataZeroDouble_matchesMnePython_data()
     // phase="zero-double", fir_window="hann" | "hamming", fir_design="firwin2") (mne 1.11), with t = np.arange(n) / 100
     // and x = np.sin(2 pi 8 t) + 0.5 np.sin(2 pi 30 t) + 0.3 t + 0.2 np.cos(2 pi 1.5 t):
     // sum |y|, then y[3], y[113], y[n // 2 + 7], y[n - 2]. The 1024-tap filter is shorter / longer than the data.
-    QTest::addColumn<int>("n");
-    QTest::addColumn<bool>("hamming");
-    QTest::addColumn<QList<double>>("expected");
-    QTest::newRow("1200 samples") << 1200 << false << QList<double>{760.416254023, 1.00313539474, 0.24845613157, -0.368126558459, -0.119258490373};
-    QTest::newRow("700 samples") << 700 << false << QList<double>{442.540025113, 1.00313543814, 0.248460245928, -0.36768758107, -0.12477357814};
-    QTest::newRow("1200 samples, hamming") << 1200 << true << QList<double>{760.43763656, 1.00317665173, 0.248464568063, -0.368144974104, -0.11921357396};
+    mne::test::add_column<int>("n");
+    mne::test::add_column<bool>("hamming");
+    mne::test::add_column<std::vector<double>>("expected");
+    mne::test::new_row("1200 samples") << 1200 << false << std::vector<double>{760.416254023, 1.00313539474, 0.24845613157, -0.368126558459, -0.119258490373};
+    mne::test::new_row("700 samples") << 700 << false << std::vector<double>{442.540025113, 1.00313543814, 0.248460245928, -0.36768758107, -0.12477357814};
+    mne::test::new_row("1200 samples, hamming") << 1200 << true << std::vector<double>{760.43763656, 1.00317665173, 0.248464568063, -0.368144974104, -0.11921357396};
 }
 
 //=============================================================================================================
 
 void TestDspFIRFilter::filterDataZeroDouble_matchesMnePython()
 {
-    QFETCH(int, n);
-    QFETCH(bool, hamming);
-    QFETCH(QList<double>, expected);
+    MNE_FETCH(int, n);
+    MNE_FETCH(bool, hamming);
+    MNE_FETCH(std::vector<double>, expected);
 
     MatrixXd x(1, n);
     for (int i = 0; i < n; ++i) {
@@ -195,15 +191,15 @@ void TestDspFIRFilter::filterDataZeroDouble_matchesMnePython()
     const MatrixXd y = FIRFilter::filterDataZeroDouble(x, 100.0, 5.0, 20.0, hamming ? FIRFilter::FirWindow::Hamming : FIRFilter::FirWindow::Hann);
     const double got[] = {y.cwiseAbs().sum(), y(0, 3), y(0, 113), y(0, n / 2 + 7), y(0, n - 2)};
     for (int i = 0; i < 5; ++i)
-        QVERIFY2(std::abs(got[i] - expected[i]) <= 1e-8 * std::max(1.0, std::abs(expected[i])),
-                 qPrintable(QString("value %1: %2 vs mne %3").arg(i).arg(got[i], 0, 'g', 12).arg(expected[i], 0, 'g', 12)));
+        MNE_VERIFY2(std::abs(got[i] - expected[i]) <= 1e-8 * std::max(1.0, std::abs(expected[i])),
+                    std::format("value {}: {:.12g} vs mne {:.12g}", i, got[i], expected[i]));
 }
 
 void TestDspFIRFilter::filterOrder_isPreserved()
 {
     const int order = 100;
     FilterKernel k = FIRFilter::design(order, FIRFilter::LowPass, 20.0, 0.0, 1000.0);
-    QCOMPARE(k.filter_order(), order);
+    MNE_COMPARE(k.filter_order(), order);
 }
 
 //=============================================================================================================
@@ -216,7 +212,7 @@ void TestDspFIRFilter::apply_preservesLength()
     RowVectorXd input = RowVectorXd::Random(N);
     RowVectorXd output = FIRFilter::apply(input, k);
 
-    QCOMPARE(output.size(), N);
+    MNE_COMPARE(output.size(), N);
 }
 
 //=============================================================================================================
@@ -229,7 +225,7 @@ void TestDspFIRFilter::applyZeroPhase_preservesLength()
     RowVectorXd input = RowVectorXd::Random(N);
     RowVectorXd output = FIRFilter::applyZeroPhase(input, k);
 
-    QCOMPARE(output.size(), N);
+    MNE_COMPARE(output.size(), N);
 }
 
 //=============================================================================================================
@@ -242,8 +238,8 @@ void TestDspFIRFilter::applyZeroPhaseMatrix_preservesDimensions()
     MatrixXd data = MatrixXd::Random(nCh, nSamp);
     MatrixXd out = FIRFilter::applyZeroPhaseMatrix(data, k);
 
-    QCOMPARE(out.rows(), nCh);
-    QCOMPARE(out.cols(), nSamp);
+    MNE_COMPARE(out.rows(), nCh);
+    MNE_COMPARE(out.cols(), nSamp);
 }
 
 //=============================================================================================================
@@ -263,8 +259,8 @@ void TestDspFIRFilter::lowPass_frequencySelectivity()
     double passband = bandPower(filtered, sFreq, 0.0, cutoff - 5.0);
     double stopband = bandPower(filtered, sFreq, cutoff + 30.0, sFreq / 2.0);
 
-    QVERIFY2(passband > stopband * 10.0,
-             qPrintable(QString("LP: passband %1 should >> stopband %2").arg(passband).arg(stopband)));
+    MNE_VERIFY2(passband > stopband * 10.0,
+                std::format("LP: passband {} should >> stopband {}", passband, stopband));
 }
 
 //=============================================================================================================
@@ -284,8 +280,8 @@ void TestDspFIRFilter::highPass_frequencySelectivity()
     double passband = bandPower(filtered, sFreq, cutoff + 30.0, sFreq / 2.0);
     double stopband = bandPower(filtered, sFreq, 0.0, cutoff - 10.0);
 
-    QVERIFY2(passband > stopband * 10.0,
-             qPrintable(QString("HP: passband %1 should >> stopband %2").arg(passband).arg(stopband)));
+    MNE_VERIFY2(passband > stopband * 10.0,
+                std::format("HP: passband {} should >> stopband {}", passband, stopband));
 }
 
 //=============================================================================================================
@@ -307,10 +303,10 @@ void TestDspFIRFilter::bandPass_frequencySelectivity()
     double stopLow = bandPower(filtered, sFreq, 0.0, fLow - 10.0);
     double stopHigh = bandPower(filtered, sFreq, fHigh + 30.0, sFreq / 2.0);
 
-    QVERIFY2(passband > stopLow * 10.0,
-             qPrintable(QString("BP lower stop: passband %1 vs stopLow %2").arg(passband).arg(stopLow)));
-    QVERIFY2(passband > stopHigh * 10.0,
-             qPrintable(QString("BP upper stop: passband %1 vs stopHigh %2").arg(passband).arg(stopHigh)));
+    MNE_VERIFY2(passband > stopLow * 10.0,
+                std::format("BP lower stop: passband {} vs stopLow {}", passband, stopLow));
+    MNE_VERIFY2(passband > stopHigh * 10.0,
+                std::format("BP upper stop: passband {} vs stopHigh {}", passband, stopHigh));
 }
 
 //=============================================================================================================
@@ -331,11 +327,11 @@ void TestDspFIRFilter::applyZeroPhaseMatrix_picks_onlyFiltersSelectedRows()
 
     // Rows 0, 2, 3 must be unchanged
     for (int ch : {0, 2, 3}) {
-        QVERIFY((out.row(ch) - orig.row(ch)).norm() < 1e-10);
+        MNE_VERIFY((out.row(ch) - orig.row(ch)).norm() < 1e-10);
     }
     // Shape preserved
-    QCOMPARE(out.rows(), nCh);
-    QCOMPARE(out.cols(), nSamp);
+    MNE_COMPARE(out.rows(), nCh);
+    MNE_COMPARE(out.cols(), nSamp);
 }
 
 //=============================================================================================================
@@ -361,8 +357,8 @@ void TestDspFIRFilter::applyZeroPhaseMatrix_emptyPicks_filtersAllRows()
         double powerOut = out.row(ch).squaredNorm() / nSamp;
         double powerIn = data.row(ch).squaredNorm() / nSamp;
         // Stop-band signal should be strongly attenuated
-        QVERIFY2(powerOut < powerIn * 0.01,
-                 qPrintable(QString("Row %1 not filtered: powerOut=%2 powerIn=%3").arg(ch).arg(powerOut).arg(powerIn)));
+        MNE_VERIFY2(powerOut < powerIn * 0.01,
+                    std::format("Row {} not filtered: powerOut={} powerIn={}", ch, powerOut, powerIn));
     }
 }
 
@@ -373,9 +369,9 @@ void TestDspFIRFilter::design_parksMcClellan_producesValidKernel()
     FilterKernel k = FIRFilter::design(128, FIRFilter::BandPass,
                                        1.0, 40.0, 600.0,
                                        3.0, FIRFilter::ParksMcClellan);
-    QCOMPARE(k.filter_order(), 128);
+    MNE_COMPARE(k.filter_order(), 128);
     // Coefficient vector must be non-zero
-    QVERIFY(k.coefficients().norm() > 1e-12);
+    MNE_VERIFY(k.coefficients().norm() > 1e-12);
 }
 
 //=============================================================================================================
@@ -383,31 +379,31 @@ void TestDspFIRFilter::design_parksMcClellan_producesValidKernel()
 void TestDspFIRFilter::parksMcClellan_passTypes_data()
 {
     // Frequencies normalized to Nyquist; pass and stop are checked at band centres away from the transitions
-    QTest::addColumn<int>("type");
-    QTest::addColumn<int>("taps");
-    QTest::addColumn<double>("omega");
-    QTest::addColumn<double>("bw");
-    QTest::addColumn<QList<double>>("pass");
-    QTest::addColumn<QList<double>>("stop");
-    QTest::newRow("lowpass") << int(ParksMcClellan::LPF) << 101 << 0.3 << 0.0 << QList<double>{0.0, 0.15} << QList<double>{0.6, 0.9};
-    QTest::newRow("highpass, even taps") << int(ParksMcClellan::HPF) << 100 << 0.5 << 0.0 << QList<double>{0.75, 0.95} << QList<double>{0.0, 0.2};
-    QTest::newRow("bandpass") << int(ParksMcClellan::BPF) << 121 << 0.5 << 0.2 << QList<double>{0.5} << QList<double>{0.05, 0.95};
-    QTest::newRow("notch, even taps") << int(ParksMcClellan::NOTCH) << 120 << 0.5 << 0.2 << QList<double>{0.05, 0.95} << QList<double>{0.5};
+    mne::test::add_column<int>("type");
+    mne::test::add_column<int>("taps");
+    mne::test::add_column<double>("omega");
+    mne::test::add_column<double>("bw");
+    mne::test::add_column<std::vector<double>>("pass");
+    mne::test::add_column<std::vector<double>>("stop");
+    mne::test::new_row("lowpass") << int(ParksMcClellan::LPF) << 101 << 0.3 << 0.0 << std::vector<double>{0.0, 0.15} << std::vector<double>{0.6, 0.9};
+    mne::test::new_row("highpass, even taps") << int(ParksMcClellan::HPF) << 100 << 0.5 << 0.0 << std::vector<double>{0.75, 0.95} << std::vector<double>{0.0, 0.2};
+    mne::test::new_row("bandpass") << int(ParksMcClellan::BPF) << 121 << 0.5 << 0.2 << std::vector<double>{0.5} << std::vector<double>{0.05, 0.95};
+    mne::test::new_row("notch, even taps") << int(ParksMcClellan::NOTCH) << 120 << 0.5 << 0.2 << std::vector<double>{0.05, 0.95} << std::vector<double>{0.5};
 }
 
 void TestDspFIRFilter::parksMcClellan_passTypes()
 {
-    QFETCH(int, type);
-    QFETCH(int, taps);
-    QFETCH(double, omega);
-    QFETCH(double, bw);
-    QFETCH(QList<double>, pass);
-    QFETCH(QList<double>, stop);
+    MNE_FETCH(int, type);
+    MNE_FETCH(int, taps);
+    MNE_FETCH(double, omega);
+    MNE_FETCH(double, bw);
+    MNE_FETCH(std::vector<double>, pass);
+    MNE_FETCH(std::vector<double>, stop);
     const auto passType = static_cast<ParksMcClellan::TPassType>(type);
     ParksMcClellan pm(taps, omega, bw, 0.1, passType);
     // High-pass and notch filters need a symmetric odd-length kernel
     const int expectedTaps = (passType == ParksMcClellan::HPF || passType == ParksMcClellan::NOTCH) && taps % 2 == 0 ? taps - 1 : taps;
-    QCOMPARE(pm.coefficients.size(), Eigen::Index(expectedTaps));
+    MNE_COMPARE(pm.coefficients.size(), Eigen::Index(expectedTaps));
     const auto gain = [](const Eigen::RowVectorXd& h, double w) {
         std::complex<double> sum = 0.0;
         for (Eigen::Index n = 0; n < h.size(); ++n)
@@ -415,19 +411,18 @@ void TestDspFIRFilter::parksMcClellan_passTypes()
         return std::abs(sum);
     };
     for (double w : pass)
-        QVERIFY2(std::abs(gain(pm.coefficients, w) - 1.0) < 0.05, qPrintable(QString("pass %1: %2").arg(w).arg(gain(pm.coefficients, w))));
+        MNE_VERIFY2(std::abs(gain(pm.coefficients, w) - 1.0) < 0.05, std::format("pass {}: {}", w, gain(pm.coefficients, w)));
     for (double w : stop)
-        QVERIFY2(gain(pm.coefficients, w) < 0.05, qPrintable(QString("stop %1: %2").arg(w).arg(gain(pm.coefficients, w))));
+        MNE_VERIFY2(gain(pm.coefficients, w) < 0.05, std::format("stop {}: {}", w, gain(pm.coefficients, w)));
 
     // Too few taps are raised to 9, too many lowered to 256; a default object holds no kernel
     const Eigen::RowVectorXd nine = ParksMcClellan(9, omega, bw, 0.1, passType).coefficients;
-    QCOMPARE(ParksMcClellan(4, omega, bw, 0.1, passType).coefficients, nine);
+    MNE_COMPARE(ParksMcClellan(4, omega, bw, 0.1, passType).coefficients, nine);
     const Eigen::RowVectorXd many = ParksMcClellan(256, omega, bw, 0.1, passType).coefficients;
-    QCOMPARE(ParksMcClellan(300, omega, bw, 0.1, passType).coefficients, many);
-    QCOMPARE(ParksMcClellan().coefficients.size(), Eigen::Index(0));
+    MNE_COMPARE(ParksMcClellan(300, omega, bw, 0.1, passType).coefficients, many);
+    MNE_COMPARE(ParksMcClellan().coefficients.size(), Eigen::Index(0));
 }
 
 //=============================================================================================================
 
-QTEST_MAIN(TestDspFIRFilter)
-#include "test_dsp_fir_filter.moc"
+MNE_TEST_MAIN(TestDspFIRFilter, MNE_TEST(filterOrder_isPreserved), MNE_TEST(apply_preservesLength), MNE_TEST(applyZeroPhase_preservesLength), MNE_TEST(applyZeroPhaseMatrix_preservesDimensions), MNE_TEST(lowPass_frequencySelectivity), MNE_TEST(highPass_frequencySelectivity), MNE_TEST(bandPass_frequencySelectivity), MNE_TEST(applyZeroPhaseMatrix_picks_onlyFiltersSelectedRows), MNE_TEST(applyZeroPhaseMatrix_emptyPicks_filtersAllRows), MNE_TEST(design_parksMcClellan_producesValidKernel), MNE_TEST_DATA(parksMcClellan_passTypes), MNE_TEST(firwin2_matchesScipy), MNE_TEST_DATA(filterDataZeroDouble_matchesMnePython))

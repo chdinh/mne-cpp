@@ -14,14 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/surface_laplacian.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -35,6 +29,8 @@
 
 #include <cmath>
 #include <numbers>
+#include <format>
+#include <algorithm>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -45,11 +41,9 @@ using namespace Eigen;
 
 //=============================================================================================================
 
-class TestSurfaceLaplacian : public QObject
+class TestSurfaceLaplacian
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void testTransformDimensions();
     void testTransformSquare();
@@ -94,8 +88,8 @@ void TestSurfaceLaplacian::initTestCase()
 void TestSurfaceLaplacian::testTransformDimensions()
 {
     MatrixXd T = SurfaceLaplacian::computeTransform(m_positions);
-    QCOMPARE(static_cast<int>(T.rows()), m_nCh);
-    QCOMPARE(static_cast<int>(T.cols()), m_nCh);
+    MNE_COMPARE(static_cast<int>(T.rows()), m_nCh);
+    MNE_COMPARE(static_cast<int>(T.cols()), m_nCh);
 }
 
 //=============================================================================================================
@@ -103,7 +97,7 @@ void TestSurfaceLaplacian::testTransformDimensions()
 void TestSurfaceLaplacian::testTransformSquare()
 {
     MatrixXd T = SurfaceLaplacian::computeTransform(m_positions);
-    QVERIFY(T.rows() == T.cols());
+    MNE_VERIFY(T.rows() == T.cols());
 }
 
 //=============================================================================================================
@@ -114,8 +108,8 @@ void TestSurfaceLaplacian::testOutputDimensions()
     MatrixXd data = MatrixXd::Random(m_nCh, nTimes);
 
     auto result = SurfaceLaplacian::compute(data, m_positions);
-    QCOMPARE(static_cast<int>(result.matData.rows()), m_nCh);
-    QCOMPARE(static_cast<int>(result.matData.cols()), nTimes);
+    MNE_COMPARE(static_cast<int>(result.matData.rows()), m_nCh);
+    MNE_COMPARE(static_cast<int>(result.matData.cols()), nTimes);
 }
 
 //=============================================================================================================
@@ -132,7 +126,7 @@ void TestSurfaceLaplacian::testReferenceFreeness()
     auto r2 = SurfaceLaplacian::compute(dataShifted, m_positions);
 
     double diff = (r1.matData - r2.matData).norm();
-    QVERIFY2(diff < 1e-6, qPrintable(QString("Reference shift changed output by %1").arg(diff)));
+    MNE_VERIFY2(diff < 1e-6, std::format("Reference shift changed output by {}", diff));
 }
 
 //=============================================================================================================
@@ -148,7 +142,7 @@ void TestSurfaceLaplacian::testSpatialHighPass()
     auto result = SurfaceLaplacian::compute(data, m_positions);
 
     double maxAbs = result.matData.cwiseAbs().maxCoeff();
-    QVERIFY2(maxAbs < 1e-3, qPrintable(QString("Uniform signal CSD max = %1").arg(maxAbs)));
+    MNE_VERIFY2(maxAbs < 1e-3, std::format("Uniform signal CSD max = {}", maxAbs));
 }
 
 //=============================================================================================================
@@ -159,7 +153,7 @@ void TestSurfaceLaplacian::testSymmetry()
     // construction. The transform itself may not be symmetric, but let's verify
     // it's finite and has reasonable values.
     MatrixXd T = SurfaceLaplacian::computeTransform(m_positions);
-    QVERIFY(T.allFinite());
+    MNE_VERIFY(T.allFinite());
 }
 
 //=============================================================================================================
@@ -172,8 +166,8 @@ void TestSurfaceLaplacian::testRegularization()
 
     double norm_low = T_low.norm();
     double norm_high = T_high.norm();
-    QVERIFY2(norm_high < norm_low,
-             qPrintable(QString("High reg norm %1 >= low reg norm %2").arg(norm_high).arg(norm_low)));
+    MNE_VERIFY2(norm_high < norm_low,
+                std::format("High reg norm {} >= low reg norm {}", norm_high, norm_low));
 }
 
 //=============================================================================================================
@@ -184,7 +178,7 @@ void TestSurfaceLaplacian::testEmptyInput()
     MatrixX3d emptyPos;
 
     auto result = SurfaceLaplacian::compute(emptyData, emptyPos);
-    QVERIFY(result.matData.size() == 0);
+    MNE_VERIFY(result.matData.size() == 0);
 }
 
 //=============================================================================================================
@@ -192,7 +186,7 @@ void TestSurfaceLaplacian::testEmptyInput()
 void TestSurfaceLaplacian::testComputeTransformOnly()
 {
     MatrixXd T = SurfaceLaplacian::computeTransform(m_positions);
-    QVERIFY(T.size() > 0);
+    MNE_VERIFY(T.size() > 0);
 
     // Manually apply and compare
     int nTimes = 30;
@@ -201,7 +195,7 @@ void TestSurfaceLaplacian::testComputeTransformOnly()
 
     auto result = SurfaceLaplacian::compute(data, m_positions);
     double diff = (manual - result.matData).norm();
-    QVERIFY2(diff < 1e-10, "Transform-only and compute() differ.");
+    MNE_VERIFY2(diff < 1e-10, "Transform-only and compute() differ.");
 
     // Reference values produced by mne.preprocessing.compute_current_source_density(sphere=(0, 0, 0, 0.085))
     // applied to eye(16): columns 0 and 5
@@ -218,7 +212,7 @@ void TestSurfaceLaplacian::testComputeTransformOnly()
     for (double radius : {0.085, -1.0}) {
         const MatrixXd Tm = SurfaceLaplacian::computeTransform(m_positions, 1e-5, 4, 50, radius);
         const double err = std::max((Tm.col(0) - mne0).cwiseAbs().maxCoeff(), (Tm.col(5) - mne5).cwiseAbs().maxCoeff());
-        QVERIFY2(err < 1e-6 * mne5.cwiseAbs().maxCoeff(), qPrintable(QString("radius %1: max error %2").arg(radius).arg(err)));
+        MNE_VERIFY2(err < 1e-6 * mne5.cwiseAbs().maxCoeff(), std::format("radius {}: max error {}", radius, err));
     }
 }
 
@@ -231,7 +225,7 @@ void TestSurfaceLaplacian::testStiffnessEffect()
     MatrixXd T5 = SurfaceLaplacian::computeTransform(m_positions, 1e-5, 5);
 
     double diff = (T3 - T5).norm();
-    QVERIFY2(diff > 1e-3, "Different stiffness produced same transform.");
+    MNE_VERIFY2(diff > 1e-3, "Different stiffness produced same transform.");
 }
 
 //=============================================================================================================
@@ -240,5 +234,4 @@ void TestSurfaceLaplacian::cleanupTestCase()
 {
 }
 
-QTEST_GUILESS_MAIN(TestSurfaceLaplacian)
-#include "test_surface_laplacian.moc"
+MNE_TEST_MAIN(TestSurfaceLaplacian, MNE_TEST(testTransformDimensions), MNE_TEST(testTransformSquare), MNE_TEST(testOutputDimensions), MNE_TEST(testReferenceFreeness), MNE_TEST(testSpatialHighPass), MNE_TEST(testSymmetry), MNE_TEST(testRegularization), MNE_TEST(testEmptyInput), MNE_TEST(testComputeTransformOnly), MNE_TEST(testStiffnessEffect))

@@ -20,20 +20,15 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include "../common/allocation_counter.h"
-
 #include <mne/base/denormal_flush.h>
 #include <mne/dsp/filter/fir_filter.h>
 #include <mne/dsp/filter/fir_stream_filter.h>
 #include <mne/dsp/filter/iir_filter.h>
 #include <mne/dsp/rank_one_update.h>
 #include <mne/dsp/recursive_covariance.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest/QtTest>
+#include <mne/base/log.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -55,6 +50,7 @@
 #include <numbers>
 #include <random>
 #include <vector>
+#include <algorithm>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -162,11 +158,9 @@ MatrixXd stream_fir(FIRStreamFilter& filter, const MatrixXd& data, const std::ve
  *
  * @brief Streaming kernels of mne_dsp against their block-free references, and flushing denormals.
  */
-class TestDspStreamingKernels : public QObject
+class TestDspStreamingKernels
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void minimumPhaseEqualsScipy();
     void minimumPhaseKeepsMagnitudeAndShortensDelay();
@@ -191,14 +185,14 @@ void TestDspStreamingKernels::initTestCase()
 void TestDspStreamingKernels::minimumPhaseEqualsScipy()
 {
     const RowVectorXd minimum = minimum_phase_fir(row_of(kLinearPhase));
-    QCOMPARE(minimum.size(), Index{31});
+    MNE_COMPARE(minimum.size(), Index{31});
     const double error = (minimum - row_of(kMinimumPhase)).cwiseAbs().maxCoeff();
-    qInfo("minimum_phase_fir vs scipy.signal.minimum_phase: max abs difference %.2e", error);
-    QVERIFY(error < 1e-12);
+    mne::Log::info("minimum_phase_fir vs scipy.signal.minimum_phase: max abs difference {:.2e}", error);
+    MNE_VERIFY(error < 1e-12);
 
     // Fewer than two taps pass through
     const RowVectorXd one = RowVectorXd::Constant(1, 0.5);
-    QCOMPARE(minimum_phase_fir(one), one);
+    MNE_COMPARE(minimum_phase_fir(one), one);
 }
 
 //=============================================================================================================
@@ -207,9 +201,9 @@ void TestDspStreamingKernels::minimumPhaseKeepsMagnitudeAndShortensDelay()
 {
     // A band-pass of mne.filter.create_filter's defaults: 1-40 Hz at 1 kHz
     const RowVectorXd linear = FIRFilter::designMne(1000.0, 1.0, 40.0);
-    QVERIFY(linear.size() > FIRStreamFilter::kDirectTaps);
+    MNE_VERIFY(linear.size() > FIRStreamFilter::kDirectTaps);
     const RowVectorXd minimum = minimum_phase_fir(linear);
-    QCOMPARE(minimum.size(), linear.size());
+    MNE_COMPARE(minimum.size(), linear.size());
 
     // Same magnitude in the passband, within the documented 1e-3
     const auto magnitude = [](const RowVectorXd& h, double f) {
@@ -220,16 +214,16 @@ void TestDspStreamingKernels::minimumPhaseKeepsMagnitudeAndShortensDelay()
         return std::abs(sum);
     };
     for (const double f : {5.0, 10.0, 20.0, 30.0}) {
-        QVERIFY(std::abs(magnitude(minimum, f) - magnitude(linear, f)) < 1e-3);
+        MNE_VERIFY(std::abs(magnitude(minimum, f) - magnitude(linear, f)) < 1e-3);
     }
     // The energy arrives earlier: half of it within a tenth of the taps, where the linear-phase design has almost none
     const Index head = linear.size() / 10;
     const double minimumHead = minimum.head(head).squaredNorm() / minimum.squaredNorm();
     const double linearHead = linear.head(head).squaredNorm() / linear.squaredNorm();
-    qInfo("energy in the first %lld of %lld taps: minimum phase %.3f, linear phase %.3g", static_cast<long long>(head),
-          static_cast<long long>(linear.size()), minimumHead, linearHead);
-    QVERIFY(minimumHead > 0.5);
-    QVERIFY(linearHead < 0.01);
+    mne::Log::info("energy in the first {} of {} taps: minimum phase {:.3f}, linear phase {:.3g}", head,
+                   linear.size(), minimumHead, linearHead);
+    MNE_VERIFY(minimumHead > 0.5);
+    MNE_VERIFY(linearHead < 0.01);
 }
 
 //=============================================================================================================
@@ -241,19 +235,19 @@ void TestDspStreamingKernels::firDirectIsBitIdentical()
     const MatrixXd reference = fir_filter_causal(data, h);
     for (const std::uint32_t seed : {1U, 2U, 3U}) {
         FIRStreamFilter filter(h, 5, 97, FIRStreamFilter::Method::Auto);
-        QCOMPARE(filter.method(), FIRStreamFilter::Method::Direct);
+        MNE_COMPARE(filter.method(), FIRStreamFilter::Method::Direct);
         std::uint64_t allocations = 1;
         const MatrixXd streamed = stream_fir(filter, data, block_lengths(data.cols(), 97, seed), allocations);
-        QCOMPARE(streamed.cols(), data.cols());
-        QVERIFY(streamed == reference);
+        MNE_COMPARE(streamed.cols(), data.cols());
+        MNE_VERIFY(streamed == reference);
         if constexpr (mne_test::kMallocCounted) {
-            QCOMPARE(allocations, std::uint64_t{0});
+            MNE_COMPARE(allocations, std::uint64_t{0});
         }
     }
     // Blocks of one sample, shorter than the history
     FIRStreamFilter single(h, 5, 1, FIRStreamFilter::Method::Direct);
     std::uint64_t allocations = 0;
-    QVERIFY(stream_fir(single, data, std::vector<Index>(static_cast<std::size_t>(data.cols()), 1), allocations) == reference);
+    MNE_VERIFY(stream_fir(single, data, std::vector<Index>(static_cast<std::size_t>(data.cols()), 1), allocations) == reference);
 }
 
 //=============================================================================================================
@@ -266,26 +260,26 @@ void TestDspStreamingKernels::firOverlapAddEqualsReference()
     double worst = 0.0;
     for (const Index most : {Index{1}, Index{64}, Index{1000}}) {
         FIRStreamFilter filter(h, 4, most);
-        QCOMPARE(filter.method(), FIRStreamFilter::Method::OverlapAdd);
+        MNE_COMPARE(filter.method(), FIRStreamFilter::Method::OverlapAdd);
         std::uint64_t allocations = 1;
         const MatrixXd streamed = stream_fir(filter, data, block_lengths(data.cols(), most, 7), allocations);
-        QCOMPARE(streamed.cols(), data.cols());
+        MNE_COMPARE(streamed.cols(), data.cols());
         worst = std::max(worst, relative_error(streamed, reference));
         if constexpr (mne_test::kMallocCounted) {
-            QCOMPARE(allocations, std::uint64_t{0});
+            MNE_COMPARE(allocations, std::uint64_t{0});
         }
     }
-    qInfo("overlap-add vs causal convolution, %lld taps: max relative error %.2e", static_cast<long long>(h.size()), worst);
-    QVERIFY(worst < 1e-12);
+    mne::Log::info("overlap-add vs causal convolution, {} taps: max relative error {:.2e}", h.size(), worst);
+    MNE_VERIFY(worst < 1e-12);
 
     // reset() returns to rest: the same blocks again give the same result
     FIRStreamFilter filter(h, 4, 256);
     MatrixXd first = data.leftCols(256);
     MatrixXd second = first;
-    QVERIFY(filter.process(first));
+    MNE_VERIFY(filter.process(first));
     filter.reset();
-    QVERIFY(filter.process(second));
-    QVERIFY(first == second);
+    MNE_VERIFY(filter.process(second));
+    MNE_VERIFY(first == second);
 }
 
 //=============================================================================================================
@@ -294,19 +288,19 @@ void TestDspStreamingKernels::firRejectsWhatItWasNotPreparedFor()
 {
     FIRStreamFilter filter(row_of(kMinimumPhase), 3, 16);
     MatrixXd wrongRows = MatrixXd::Ones(2, 8);
-    QVERIFY(!filter.process(wrongRows));
-    QVERIFY(wrongRows == MatrixXd::Ones(2, 8));
+    MNE_VERIFY(!filter.process(wrongRows));
+    MNE_VERIFY(wrongRows == MatrixXd::Ones(2, 8));
     MatrixXd tooLong = MatrixXd::Ones(3, 17);
-    QVERIFY(!filter.process(tooLong));
-    QVERIFY(tooLong == MatrixXd::Ones(3, 17));
+    MNE_VERIFY(!filter.process(tooLong));
+    MNE_VERIFY(tooLong == MatrixXd::Ones(3, 17));
 
     // No coefficients: data passes through; the default filter rejects every non-empty block
     FIRStreamFilter empty(RowVectorXd(), 3, 16);
     MatrixXd block = MatrixXd::Ones(3, 16);
-    QVERIFY(empty.process(block));
-    QVERIFY(block == MatrixXd::Ones(3, 16));
+    MNE_VERIFY(empty.process(block));
+    MNE_VERIFY(block == MatrixXd::Ones(3, 16));
     FIRStreamFilter none;
-    QVERIFY(!none.process(block));
+    MNE_VERIFY(!none.process(block));
 }
 
 //=============================================================================================================
@@ -323,27 +317,27 @@ void TestDspStreamingKernels::recursiveCovarianceEqualsReference()
         {
             mne_test::AllocationScope scope;
             for (const Index n : lengths) {
-                QVERIFY(estimate.update(data.middleCols(first, n)));
+                MNE_VERIFY(estimate.update(data.middleCols(first, n)));
                 first += n;
             }
             allocations = scope.stop();
         }
         const double error = relative_error(estimate.covariance(), reference);
-        qInfo("recursive covariance, decay %.3f: max relative error %.2e", decay, error);
-        QVERIFY(error < 1e-12);
+        mne::Log::info("recursive covariance, decay {:.3f}: max relative error {:.2e}", decay, error);
+        MNE_VERIFY(error < 1e-12);
         if constexpr (mne_test::kMallocCounted) {
-            QCOMPARE(allocations, std::uint64_t{0});
+            MNE_COMPARE(allocations, std::uint64_t{0});
         }
     }
 
     // One sample has no covariance; a block longer than prepared is rejected; reset() starts over
     RecursiveCovariance estimate(6, 10, 1.0);
-    QVERIFY(estimate.update(data.leftCols(1)));
-    QCOMPARE(estimate.covariance().size(), Index{0});
-    QVERIFY(!estimate.update(data.leftCols(11)));
+    MNE_VERIFY(estimate.update(data.leftCols(1)));
+    MNE_COMPARE(estimate.covariance().size(), Index{0});
+    MNE_VERIFY(!estimate.update(data.leftCols(11)));
     estimate.reset();
-    QVERIFY(estimate.update(data.leftCols(10)));
-    QVERIFY(relative_error(estimate.covariance(), exponentially_weighted_covariance(data.leftCols(10), 1.0)) < 1e-12);
+    MNE_VERIFY(estimate.update(data.leftCols(10)));
+    MNE_VERIFY(relative_error(estimate.covariance(), exponentially_weighted_covariance(data.leftCols(10), 1.0)) < 1e-12);
 }
 
 //=============================================================================================================
@@ -358,10 +352,10 @@ void TestDspStreamingKernels::recursiveCovarianceOfPickedRows()
     }
     RecursiveCovariance estimate(3, 100, 0.995);
     for (Index first = 0; first < data.cols(); first += 100) {
-        QVERIFY(estimate.update(data.middleCols(first, 100), rows));
+        MNE_VERIFY(estimate.update(data.middleCols(first, 100), rows));
     }
-    QVERIFY(relative_error(estimate.covariance(), exponentially_weighted_covariance(picked, 0.995)) < 1e-12);
-    QVERIFY(!estimate.update(data.leftCols(10), std::array<int, 2>{0, 1}));
+    MNE_VERIFY(relative_error(estimate.covariance(), exponentially_weighted_covariance(picked, 0.995)) < 1e-12);
+    MNE_VERIFY(!estimate.update(data.leftCols(10), std::array<int, 2>{0, 1}));
 }
 
 //=============================================================================================================
@@ -383,40 +377,40 @@ void TestDspStreamingKernels::rankOneUpdatesEqualRecomputation()
         allocations = scope.stop();
     }
     const MatrixXd expected = a + columns * columns.transpose() - 0.25 * x * x.transpose();
-    QVERIFY((MatrixXd(lower.triangularView<Lower>()) - MatrixXd(expected.triangularView<Lower>())).cwiseAbs().maxCoeff() < 1e-12);
-    QVERIFY(lower.triangularView<StrictlyUpper>().toDenseMatrix() == a.triangularView<StrictlyUpper>().toDenseMatrix());
+    MNE_VERIFY((MatrixXd(lower.triangularView<Lower>()) - MatrixXd(expected.triangularView<Lower>())).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY(lower.triangularView<StrictlyUpper>().toDenseMatrix() == a.triangularView<StrictlyUpper>().toDenseMatrix());
 
     // Cholesky update and downdate
     MatrixXd factor = a.llt().matrixL();
     VectorXd work = x;
-    QVERIFY(cholesky_rank_one_update(factor, work, 2.0));
+    MNE_VERIFY(cholesky_rank_one_update(factor, work, 2.0));
     MatrixXd updated = a + 2.0 * x * x.transpose();
-    QVERIFY((MatrixXd(factor.triangularView<Lower>()) - MatrixXd(updated.llt().matrixL())).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY((MatrixXd(factor.triangularView<Lower>()) - MatrixXd(updated.llt().matrixL())).cwiseAbs().maxCoeff() < 1e-12);
     work = x;
-    QVERIFY(cholesky_rank_one_update(factor, work, -2.0));
-    QVERIFY((MatrixXd(factor.triangularView<Lower>()) - MatrixXd(a.llt().matrixL())).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY(cholesky_rank_one_update(factor, work, -2.0));
+    MNE_VERIFY((MatrixXd(factor.triangularView<Lower>()) - MatrixXd(a.llt().matrixL())).cwiseAbs().maxCoeff() < 1e-12);
     // A downdate that leaves the matrix indefinite fails
     MatrixXd small = MatrixXd::Identity(n, n);
     work = VectorXd::Unit(n, 2) * 2.0;
-    QVERIFY(!cholesky_rank_one_update(small, work, -1.0));
+    MNE_VERIFY(!cholesky_rank_one_update(small, work, -1.0));
 
     // Sherman-Morrison
     MatrixXd inverse = a.inverse();
     VectorXd scratch(n);
     {
         mne_test::AllocationScope scope;
-        QVERIFY(inverse_rank_one_update(inverse, 0.5, x, scratch));
+        MNE_VERIFY(inverse_rank_one_update(inverse, 0.5, x, scratch));
         allocations += scope.stop();
     }
-    QVERIFY((inverse - (a + 0.5 * x * x.transpose()).inverse()).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY((inverse - (a + 0.5 * x * x.transpose()).inverse()).cwiseAbs().maxCoeff() < 1e-12);
     if constexpr (mne_test::kMallocCounted) {
-        QCOMPARE(allocations, std::uint64_t{0});
+        MNE_COMPARE(allocations, std::uint64_t{0});
     }
     // A singular result is rejected and leaves the inverse unchanged
     MatrixXd identity = MatrixXd::Identity(n, n);
     const VectorXd unit = VectorXd::Unit(n, 0);
-    QVERIFY(!inverse_rank_one_update(identity, -1.0, unit, scratch));
-    QVERIFY(identity == MatrixXd::Identity(n, n));
+    MNE_VERIFY(!inverse_rank_one_update(identity, -1.0, unit, scratch));
+    MNE_VERIFY(identity == MatrixXd::Identity(n, n));
 }
 
 //=============================================================================================================
@@ -424,7 +418,7 @@ void TestDspStreamingKernels::rankOneUpdatesEqualRecomputation()
 void TestDspStreamingKernels::denormalsFlushedInIirTail()
 {
     if (!flush_denormals(true) && !denormals_flushed()) {
-        QSKIP("this platform has no flush-to-zero mode");
+        MNE_SKIP("this platform has no flush-to-zero mode");
     }
     flush_denormals(false);
 
@@ -454,27 +448,26 @@ void TestDspStreamingKernels::denormalsFlushedInIirTail()
     double flushed = 0.0;
     const bool denormalsKept = tail(false, kept);
     const bool denormalsFlushed = tail(true, flushed);
-    qInfo("IIR tail of 400 s silence, 8 channels: %.1f ms with denormals, %.1f ms flushed", 1e3 * kept, 1e3 * flushed);
-    QVERIFY(modes);
-    QVERIFY(denormalsKept);
-    QVERIFY(!denormalsFlushed);
-    QVERIFY(!denormals_flushed());
+    mne::Log::info("IIR tail of 400 s silence, 8 channels: {:.1f} ms with denormals, {:.1f} ms flushed", 1e3 * kept, 1e3 * flushed);
+    MNE_VERIFY(modes);
+    MNE_VERIFY(denormalsKept);
+    MNE_VERIFY(!denormalsFlushed);
+    MNE_VERIFY(!denormals_flushed());
 
     // The scope restores the previous mode, also when nested
     {
         const DenormalFlushScope outer(true);
         {
             const DenormalFlushScope inner(false);
-            QVERIFY(!denormals_flushed());
+            MNE_VERIFY(!denormals_flushed());
         }
-        QVERIFY(denormals_flushed());
+        MNE_VERIFY(denormals_flushed());
     }
-    QVERIFY(!denormals_flushed());
+    MNE_VERIFY(!denormals_flushed());
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDspStreamingKernels)
-#include "test_dsp_streaming_kernels.moc"
+MNE_TEST_MAIN(TestDspStreamingKernels, MNE_TEST(minimumPhaseEqualsScipy), MNE_TEST(minimumPhaseKeepsMagnitudeAndShortensDelay), MNE_TEST(firDirectIsBitIdentical), MNE_TEST(firOverlapAddEqualsReference), MNE_TEST(firRejectsWhatItWasNotPreparedFor), MNE_TEST(recursiveCovarianceEqualsReference), MNE_TEST(recursiveCovarianceOfPickedRows), MNE_TEST(rankOneUpdatesEqualRecomputation), MNE_TEST(denormalsFlushedInIirTail))

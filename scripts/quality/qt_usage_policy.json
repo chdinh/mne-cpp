@@ -505,7 +505,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 231,
+    "max_qt_test": 196,
     "ceilings": {
       "test_acq_acquisition_device": {
         "tokens": 492,
@@ -959,231 +959,91 @@
         "qt_test": true
       },
       "test_dsp_annotate_artifact": {
-        "tokens": 71,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_artifact_detector": {
-        "tokens": 93,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_average_tfr": {
-        "tokens": 51,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_bad_channel_detector": {
-        "tokens": 19,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_bad_channels_lof": {
-        "tokens": 34,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_bad_channels_maxwell": {
-        "tokens": 20,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_bridged_electrodes": {
-        "tokens": 24,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_cross_spectral_density": {
-        "tokens": 77,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_display_preprocessing": {
         "qt_free": true
       },
       "test_dsp_eeg_reference": {
-        "tokens": 105,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_eog_regression": {
-        "tokens": 42,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_filter_chpi": {
-        "tokens": 28,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_filter_kernel_file": {
-        "tokens": 33,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_fir_filter": {
-        "tokens": 88,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_ica": {
-        "tokens": 38,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_iir_filter": {
-        "tokens": 34,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_infomax": {
-        "tokens": 27,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_maxwell_filter": {
-        "tokens": 36,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_movement_compensation": {
-        "tokens": 36,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_multitaper": {
-        "tokens": 58,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_peak_finder": {
-        "tokens": 24,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_resample": {
-        "tokens": 29,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_rt_extended": {
-        "tokens": 64,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_simulate": {
-        "tokens": 48,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_spectrogram": {
-        "tokens": 17,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_spectrum": {
-        "tokens": 44,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_sphara": {
-        "tokens": 7,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_stim_artifact": {
-        "tokens": 52,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_streaming_kernels": {
-        "tokens": 67,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dsp_universal_brain_preprocessor": {
         "qt_free": true
@@ -1192,12 +1052,7 @@
         "qt_free": true
       },
       "test_dsp_xdawn": {
-        "tokens": 33,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_edf2fiff_rwr": {
         "tokens": 76,
@@ -1434,36 +1289,16 @@
         "qt_test": true
       },
       "test_filter_data": {
-        "tokens": 40,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_filter_kernel": {
-        "tokens": 61,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_filtering": {
-        "tokens": 17,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fine_calibration": {
-        "tokens": 29,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fs": {
         "qt_free": true
@@ -2159,12 +1994,7 @@
         "qt_free": true
       },
       "test_picard_ica": {
-        "tokens": 29,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_pipeline_graph_execution": {
         "tokens": 135,
@@ -2381,12 +2211,7 @@
         "qt_test": true
       },
       "test_surface_laplacian": {
-        "tokens": 26,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_tf_mxne": {
         "tokens": 40,

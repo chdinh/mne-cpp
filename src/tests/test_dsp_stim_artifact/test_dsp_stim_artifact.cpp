@@ -14,19 +14,21 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/artifacts/stim_artifact.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest/QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
 #include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <format>
+#include <cmath>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -39,11 +41,9 @@ using namespace Eigen;
 /**
  * @brief Tests for fix_stim_artifact function.
  */
-class TestDspStimArtifact : public QObject
+class TestDspStimArtifact
 {
-    Q_OBJECT
-
-private slots:
+public:
     void testLinearInterpolation();
     void testZeroPadding();
     void testEventIdFilter();
@@ -72,7 +72,7 @@ void TestDspStimArtifact::testLinearInterpolation()
 
     // With constant data, linear interpolation between 1.0 and 1.0 should give 1.0
     for (int s = 5; s <= 10; ++s) {
-        QCOMPARE(data(0, s), 1.0);
+        MNE_COMPARE(data(0, s), 1.0);
     }
 
     // Now test with non-constant data: ramp 0..19
@@ -95,7 +95,7 @@ void TestDspStimArtifact::testLinearInterpolation()
     const int iWindowLen = 6; // [5..10] inclusive
     for (int s = 0; s < iWindowLen; ++s) {
         const double dExpected = dStart + static_cast<double>(s) / static_cast<double>(iWindowLen - 1) * (dEnd - dStart);
-        QVERIFY(std::abs(data(0, 5 + s) - dExpected) < 1e-12);
+        MNE_VERIFY(std::abs(data(0, 5 + s) - dExpected) < 1e-12);
     }
 }
 
@@ -112,11 +112,11 @@ void TestDspStimArtifact::testZeroPadding()
 
     // Samples [5..10] should be zero
     for (int s = 5; s <= 10; ++s) {
-        QCOMPARE(data(0, s), 0.0);
+        MNE_COMPARE(data(0, s), 0.0);
     }
     // Samples outside window should be unchanged
-    QCOMPARE(data(0, 4), 1.0);
-    QCOMPARE(data(0, 11), 1.0);
+    MNE_COMPARE(data(0, 4), 1.0);
+    MNE_COMPARE(data(0, 11), 1.0);
 }
 
 //=============================================================================================================
@@ -134,16 +134,16 @@ void TestDspStimArtifact::testEventIdFilter()
     fix_stim_artifact(data, events, 1000.0, 2, 0.0, 0.003, StimArtifactMode::Window);
 
     // Event at sample 5 (id=1) should be untouched
-    QCOMPARE(data(0, 5), 1.0);
-    QCOMPARE(data(0, 6), 1.0);
-    QCOMPARE(data(0, 7), 1.0);
-    QCOMPARE(data(0, 8), 1.0);
+    MNE_COMPARE(data(0, 5), 1.0);
+    MNE_COMPARE(data(0, 6), 1.0);
+    MNE_COMPARE(data(0, 7), 1.0);
+    MNE_COMPARE(data(0, 8), 1.0);
 
     // Event at sample 20 (id=2) should be zeroed: [20..23]
-    QCOMPARE(data(0, 20), 0.0);
-    QCOMPARE(data(0, 21), 0.0);
-    QCOMPARE(data(0, 22), 0.0);
-    QCOMPARE(data(0, 23), 0.0);
+    MNE_COMPARE(data(0, 20), 0.0);
+    MNE_COMPARE(data(0, 21), 0.0);
+    MNE_COMPARE(data(0, 22), 0.0);
+    MNE_COMPARE(data(0, 23), 0.0);
 }
 
 //=============================================================================================================
@@ -160,19 +160,19 @@ void TestDspStimArtifact::testAllEvents()
     fix_stim_artifact(data, events, 1000.0, -1, 0.0, 0.002, StimArtifactMode::Window);
 
     // Both windows should be zeroed: [5..7] and [20..22]
-    QCOMPARE(data(0, 5), 0.0);
-    QCOMPARE(data(0, 6), 0.0);
-    QCOMPARE(data(0, 7), 0.0);
+    MNE_COMPARE(data(0, 5), 0.0);
+    MNE_COMPARE(data(0, 6), 0.0);
+    MNE_COMPARE(data(0, 7), 0.0);
 
-    QCOMPARE(data(0, 20), 0.0);
-    QCOMPARE(data(0, 21), 0.0);
-    QCOMPARE(data(0, 22), 0.0);
+    MNE_COMPARE(data(0, 20), 0.0);
+    MNE_COMPARE(data(0, 21), 0.0);
+    MNE_COMPARE(data(0, 22), 0.0);
 
     // Surrounding samples unchanged
-    QCOMPARE(data(0, 4), 1.0);
-    QCOMPARE(data(0, 8), 1.0);
-    QCOMPARE(data(0, 19), 1.0);
-    QCOMPARE(data(0, 23), 1.0);
+    MNE_COMPARE(data(0, 4), 1.0);
+    MNE_COMPARE(data(0, 8), 1.0);
+    MNE_COMPARE(data(0, 19), 1.0);
+    MNE_COMPARE(data(0, 23), 1.0);
 }
 
 //=============================================================================================================
@@ -187,11 +187,11 @@ void TestDspStimArtifact::testNegativeTmin()
     // tmin = -0.003, tmax = 0.002 => offsets: -3..+2 => window [7..12]
     fix_stim_artifact(data, events, 1000.0, -1, -0.003, 0.002, StimArtifactMode::Window);
 
-    QCOMPARE(data(0, 6), 1.0); // before window
+    MNE_COMPARE(data(0, 6), 1.0); // before window
     for (int s = 7; s <= 12; ++s) {
-        QCOMPARE(data(0, s), 0.0);
+        MNE_COMPARE(data(0, s), 0.0);
     }
-    QCOMPARE(data(0, 13), 1.0); // after window
+    MNE_COMPARE(data(0, 13), 1.0); // after window
 }
 
 //=============================================================================================================
@@ -208,9 +208,9 @@ void TestDspStimArtifact::testBoundaryClamp()
     fix_stim_artifact(data, events, 1000.0, -1, -0.005, 0.003, StimArtifactMode::Window);
 
     for (int s = 0; s <= 5; ++s) {
-        QCOMPARE(data(0, s), 0.0);
+        MNE_COMPARE(data(0, s), 0.0);
     }
-    QCOMPARE(data(0, 6), 1.0);
+    MNE_COMPARE(data(0, 6), 1.0);
 
     // Event near end: event at sample 8, tmax = 0.005 => raw end = 13, clamped to 9
     data = MatrixXd::Ones(1, 10);
@@ -219,9 +219,9 @@ void TestDspStimArtifact::testBoundaryClamp()
 
     fix_stim_artifact(data, events2, 1000.0, -1, 0.0, 0.005, StimArtifactMode::Window);
 
-    QCOMPARE(data(0, 7), 1.0);
-    QCOMPARE(data(0, 8), 0.0);
-    QCOMPARE(data(0, 9), 0.0);
+    MNE_COMPARE(data(0, 7), 1.0);
+    MNE_COMPARE(data(0, 8), 0.0);
+    MNE_COMPARE(data(0, 9), 0.0);
 }
 
 //=============================================================================================================
@@ -241,7 +241,7 @@ void TestDspStimArtifact::testMultipleEvents()
     // Windows: [5..8], [20..23], [35..38]
     auto verifyWindow = [&](int start, int end) {
         for (int s = start; s <= end; ++s) {
-            QCOMPARE(data(0, s), 0.0);
+            MNE_COMPARE(data(0, s), 0.0);
         }
     };
     verifyWindow(5, 8);
@@ -249,10 +249,10 @@ void TestDspStimArtifact::testMultipleEvents()
     verifyWindow(35, 38);
 
     // Check some non-window samples
-    QCOMPARE(data(0, 4), 1.0);
-    QCOMPARE(data(0, 9), 1.0);
-    QCOMPARE(data(0, 19), 1.0);
-    QCOMPARE(data(0, 24), 1.0);
+    MNE_COMPARE(data(0, 4), 1.0);
+    MNE_COMPARE(data(0, 9), 1.0);
+    MNE_COMPARE(data(0, 19), 1.0);
+    MNE_COMPARE(data(0, 24), 1.0);
 }
 
 //=============================================================================================================
@@ -266,7 +266,7 @@ void TestDspStimArtifact::testEmptyEvents()
 
     fix_stim_artifact(data, events, 1000.0, -1, 0.0, 0.005, StimArtifactMode::Linear);
 
-    QVERIFY(data.isApprox(dataCopy));
+    MNE_VERIFY(data.isApprox(dataCopy));
 }
 
 //=============================================================================================================
@@ -283,7 +283,7 @@ void TestDspStimArtifact::testSingleSampleWindow()
     fix_stim_artifact(data, events, 1000.0, -1, 0.0, 0.0, StimArtifactMode::Window);
 
     // Data should be unchanged since window has zero width
-    QVERIFY(data.isApprox(dataCopy));
+    MNE_VERIFY(data.isApprox(dataCopy));
 }
 
 //=============================================================================================================
@@ -305,17 +305,17 @@ void TestDspStimArtifact::testMultiChannel()
     // All channels should be zeroed in the window
     for (int ch = 0; ch < 3; ++ch) {
         for (int s = 10; s <= 15; ++s) {
-            QCOMPARE(data(ch, s), 0.0);
+            MNE_COMPARE(data(ch, s), 0.0);
         }
     }
 
     // Outside window, original values should remain
-    QCOMPARE(data(0, 9), 1.0);
-    QCOMPARE(data(1, 9), 2.0);
-    QCOMPARE(data(2, 9), 3.0);
-    QCOMPARE(data(0, 16), 1.0);
-    QCOMPARE(data(1, 16), 2.0);
-    QCOMPARE(data(2, 16), 3.0);
+    MNE_COMPARE(data(0, 9), 1.0);
+    MNE_COMPARE(data(1, 9), 2.0);
+    MNE_COMPARE(data(2, 9), 3.0);
+    MNE_COMPARE(data(0, 16), 1.0);
+    MNE_COMPARE(data(1, 16), 2.0);
+    MNE_COMPARE(data(2, 16), 3.0);
 
     // Test linear mode with multiple channels using a ramp
     for (int ch = 0; ch < 3; ++ch) {
@@ -339,18 +339,12 @@ void TestDspStimArtifact::testMultiChannel()
         const int iWindowLen = 6; // [10..15]
         for (int s = 0; s < iWindowLen; ++s) {
             const double dExpected = dStart + static_cast<double>(s) / static_cast<double>(iWindowLen - 1) * (dEnd - dStart);
-            QVERIFY2(std::abs(data(ch, 10 + s) - dExpected) < 1e-12,
-                     qPrintable(QString("Channel %1, sample %2: expected %3, got %4")
-                                    .arg(ch)
-                                    .arg(10 + s)
-                                    .arg(dExpected)
-                                    .arg(data(ch, 10 + s))));
+            MNE_VERIFY2(std::abs(data(ch, 10 + s) - dExpected) < 1e-12,
+                        std::format("Channel {}, sample {}: expected {}, got {}", ch, 10 + s, dExpected, data(ch, 10 + s)));
         }
     }
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDspStimArtifact)
-
-#include "test_dsp_stim_artifact.moc"
+MNE_TEST_MAIN(TestDspStimArtifact, MNE_TEST(testLinearInterpolation), MNE_TEST(testZeroPadding), MNE_TEST(testEventIdFilter), MNE_TEST(testAllEvents), MNE_TEST(testNegativeTmin), MNE_TEST(testBoundaryClamp), MNE_TEST(testMultipleEvents), MNE_TEST(testEmptyEvents), MNE_TEST(testSingleSampleWindow), MNE_TEST(testMultiChannel))

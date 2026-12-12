@@ -11,21 +11,20 @@
  * @brief    Unit tests for the ICA (FastICA) class.
  */
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <Eigen/Dense>
 #include <cmath>
 
 #include <mne/dsp/ica/ica.h>
 #include <numbers>
+#include <format>
 
 using namespace mne;
 using namespace Eigen;
 
-class TestDspIca : public QObject
+class TestDspIca
 {
-    Q_OBJECT
-
-private slots:
+public:
     //=========================================================================
     // Dimensions
     //=========================================================================
@@ -35,13 +34,13 @@ private slots:
         MatrixXd data = MatrixXd::Random(5, 500);
         ICA res = ICA::run(data, -1, 200, 1e-4, 42);
 
-        QCOMPARE(res.matMixing.rows(), 5);
-        QCOMPARE(res.matMixing.cols(), 5);
-        QCOMPARE(res.matUnmixing.rows(), 5);
-        QCOMPARE(res.matUnmixing.cols(), 5);
-        QCOMPARE(res.matSources.rows(), 5);
-        QCOMPARE(res.matSources.cols(), 500);
-        QCOMPARE(res.vecMean.size(), 5);
+        MNE_COMPARE(res.matMixing.rows(), 5);
+        MNE_COMPARE(res.matMixing.cols(), 5);
+        MNE_COMPARE(res.matUnmixing.rows(), 5);
+        MNE_COMPARE(res.matUnmixing.cols(), 5);
+        MNE_COMPARE(res.matSources.rows(), 5);
+        MNE_COMPARE(res.matSources.cols(), 500);
+        MNE_COMPARE(res.vecMean.size(), 5);
     }
 
     void resultDimensions_reducedComponents()
@@ -50,12 +49,12 @@ private slots:
         MatrixXd data = MatrixXd::Random(10, 1000);
         ICA res = ICA::run(data, 3, 200, 1e-4, 42);
 
-        QCOMPARE(res.matMixing.rows(), 10);
-        QCOMPARE(res.matMixing.cols(), 3);
-        QCOMPARE(res.matUnmixing.rows(), 3);
-        QCOMPARE(res.matUnmixing.cols(), 10);
-        QCOMPARE(res.matSources.rows(), 3);
-        QCOMPARE(res.matSources.cols(), 1000);
+        MNE_COMPARE(res.matMixing.rows(), 10);
+        MNE_COMPARE(res.matMixing.cols(), 3);
+        MNE_COMPARE(res.matUnmixing.rows(), 3);
+        MNE_COMPARE(res.matUnmixing.cols(), 10);
+        MNE_COMPARE(res.matSources.rows(), 3);
+        MNE_COMPARE(res.matSources.cols(), 1000);
     }
 
     //=========================================================================
@@ -79,7 +78,7 @@ private slots:
         MatrixXd mixed = A * sources;
 
         ICA res = ICA::run(mixed, nCh, 300, 1e-5, 1);
-        QVERIFY(res.bConverged);
+        MNE_VERIFY(res.bConverged);
 
         // Normalise recovered sources to unit variance for correlation check
         MatrixXd S = res.matSources;
@@ -94,8 +93,8 @@ private slots:
         for (int r = 0; r < nCh; ++r) {
             for (int c = 0; c < nCh; ++c) {
                 if (r != c) {
-                    QVERIFY2(std::abs(corr(r, c)) < 0.15,
-                             qPrintable(QString("Off-diagonal correlation too large: %1").arg(corr(r, c))));
+                    MNE_VERIFY2(std::abs(corr(r, c)) < 0.15,
+                                std::format("Off-diagonal correlation too large: {}", corr(r, c)));
                 }
             }
         }
@@ -112,12 +111,12 @@ private slots:
         MatrixXd recon = res.excludeComponents(data, {});
         // Should be (near) identical to input
         double maxDiff = (recon - data).cwiseAbs().maxCoeff();
-        QVERIFY2(maxDiff < 1e-8,
-                 qPrintable(QString("Max diff with no exclusion: %1").arg(maxDiff)));
+        MNE_VERIFY2(maxDiff < 1e-8,
+                    std::format("Max diff with no exclusion: {}", maxDiff));
 
         // Indices that name no component are ignored
-        QVERIFY((res.excludeComponents(data, {-1, 4}) - data).cwiseAbs().maxCoeff() < 1e-8);
-        QVERIFY(res.excludeComponents(data, {1, 9}).isApprox(res.excludeComponents(data, {1})));
+        MNE_VERIFY((res.excludeComponents(data, {-1, 4}) - data).cwiseAbs().maxCoeff() < 1e-8);
+        MNE_VERIFY(res.excludeComponents(data, {1, 9}).isApprox(res.excludeComponents(data, {1})));
     }
 
     void reconstructionWithExclusion()
@@ -143,8 +142,8 @@ private slots:
         MatrixXd cleaned = res.excludeComponents(mixed, {0});
 
         // Reconstruction should differ from original but have same dimensions
-        QCOMPARE(cleaned.rows(), mixed.rows());
-        QCOMPARE(cleaned.cols(), mixed.cols());
+        MNE_COMPARE(cleaned.rows(), mixed.rows());
+        MNE_COMPARE(cleaned.cols(), mixed.cols());
     }
 
     //=========================================================================
@@ -158,8 +157,8 @@ private slots:
         // Sources from run() and from applyUnmixing() should match
         MatrixXd S2 = res.applyUnmixing(data);
         double maxDiff = (S2 - res.matSources).cwiseAbs().maxCoeff();
-        QVERIFY2(maxDiff < 1e-10,
-                 qPrintable(QString("applyUnmixing mismatch: %1").arg(maxDiff)));
+        MNE_VERIFY2(maxDiff < 1e-10,
+                    std::format("applyUnmixing mismatch: {}", maxDiff));
     }
 
     //=========================================================================
@@ -175,8 +174,8 @@ private slots:
         VectorXd expectedMean = data.rowwise().mean();
 
         double maxErr = (res.vecMean - expectedMean).cwiseAbs().maxCoeff();
-        QVERIFY2(maxErr < 1e-10,
-                 qPrintable(QString("Mean mismatch: %1").arg(maxErr)));
+        MNE_VERIFY2(maxErr < 1e-10,
+                    std::format("Mean mismatch: {}", maxErr));
     }
 
     //=========================================================================
@@ -187,12 +186,11 @@ private slots:
         MatrixXd data = MatrixXd::Random(5, 500);
         ICA res = ICA::run(data, 1, 200, 1e-4, 5);
 
-        QCOMPARE(res.matSources.rows(), 1);
-        QCOMPARE(res.matSources.cols(), 500);
-        QCOMPARE(res.matMixing.rows(), 5);
-        QCOMPARE(res.matMixing.cols(), 1);
+        MNE_COMPARE(res.matSources.rows(), 1);
+        MNE_COMPARE(res.matSources.cols(), 500);
+        MNE_COMPARE(res.matMixing.rows(), 5);
+        MNE_COMPARE(res.matMixing.cols(), 1);
     }
 };
 
-QTEST_MAIN(TestDspIca)
-#include "test_dsp_ica.moc"
+MNE_TEST_MAIN(TestDspIca, MNE_TEST(resultDimensions_allComponents), MNE_TEST(resultDimensions_reducedComponents), MNE_TEST(sourceUncorrelated), MNE_TEST(reconstructionNoExclusion), MNE_TEST(reconstructionWithExclusion), MNE_TEST(applyUnmixingConsistency), MNE_TEST(meanCentering), MNE_TEST(singleComponent))

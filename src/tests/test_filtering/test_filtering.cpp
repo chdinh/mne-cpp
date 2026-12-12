@@ -16,21 +16,14 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <math.h>
 #include <mne/io/io.h>
 #include <mne/dsp/filter/filter_kernel.h>
 #include <mne/dsp/filter/overlap_add_filter.h>
 #include <mne/io/fiff/fiff_stream.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtCore/QCoreApplication>
-#include <QFile>
-#include <QCommandLineParser>
-#include <QtTest>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -44,6 +37,8 @@
 
 #include <iostream>
 #include <vector>
+#include <string>
+#include <filesystem>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -59,14 +54,12 @@ using namespace Eigen;
  * @brief The TestFiltering class provides read filter read fiff verification tests
  *
  */
-class TestFiltering : public QObject
+class TestFiltering
 {
-    Q_OBJECT
-
 public:
     TestFiltering();
 
-private slots:
+public:
     void initTestCase();
     void compareData();
     void compareTimes();
@@ -98,7 +91,7 @@ void TestFiltering::initTestCase()
 {
     Log::debug("Epsilon {}", dEpsilon);
 
-    QFile t_fileOut(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/rtfilter_filterdata_out_raw.fif");
+    const std::filesystem::path t_fileOut = mne::path_from_utf8(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/rtfilter_filterdata_out_raw.fif");
 
     // Filter in Python is created with following function: mne.filter.design_mne_c_filter(raw.info['sfreq'], 5, 10, 1, 1)
     // This will create a filter with with 8193 elements/taps/Order. In order to be concise with the MNE-CPP implementation
@@ -106,8 +99,8 @@ void TestFiltering::initTestCase()
     // The actual filtering was performed with the function: mne.filter._overlap_add_filter(dataIn, filter_python, phase = 'linear')
 
     // Make sure test folder exists
-    QFileInfo t_fileOutInfo(t_fileOut);
-    QDir().mkdir(t_fileOutInfo.path());
+    std::error_code error;
+    std::filesystem::create_directory(t_fileOut.parent_path(), error);
 
     //*********************************************************************************************************
     // First Read, Filter & Write
@@ -117,12 +110,12 @@ void TestFiltering::initTestCase()
 
     // Setup for reading the raw data
     Raw rawFirstInRaw;
-    rawFirstInRaw = read_raw_fif((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+    rawFirstInRaw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").value();
 
     // Only filter MEG channels
     RowVectorXi vPicks = rawFirstInRaw.info.pick_types(true, true, false);
     RowVectorXd vCals;
-    auto outfid = FIFFStream::start_writing_raw((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/rtfilter_filterdata_out_raw.fif").toStdString(), rawFirstInRaw.info, vCals);
+    auto outfid = FIFFStream::start_writing_raw(t_fileOut, rawFirstInRaw.info, vCals);
 
     //   Set up the reading parameters
     //   To read the whole file at once set
@@ -131,7 +124,7 @@ void TestFiltering::initTestCase()
     fiff_int_t to = rawFirstInRaw.last_samp;
 
     // initialize filter settings
-    QString sFilterName = "example_cosine";
+    const std::string sFilterName = "example_cosine";
     int type = FilterKernel::filter_type_index("BPF");
     double dSFreq = rawFirstInRaw.info.sfreq;
     double dCenterfreq = 10;
@@ -169,7 +162,7 @@ void TestFiltering::initTestCase()
 
     // Read filtered data from the filtered output file to check if read and write is working correctly
     Raw rawSecondInRaw;
-    rawSecondInRaw = read_raw_fif((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/rtfilter_filterdata_out_raw.fif").toStdString()).value();
+    rawSecondInRaw = read_raw_fif(t_fileOut).value();
 
     // Reading
     if (!rawSecondInRaw.read_raw_segment(mFirstFiltered, mFirstInTimes, from, to, vPicks)) {
@@ -185,7 +178,7 @@ void TestFiltering::initTestCase()
     printf(">>>>>>>>>>>>>>>>>>>>>>>>> Read MNE-PYTHON Results As Reference >>>>>>>>>>>>>>>>>>>>>>>>>\n");
 
     Raw ref_in_raw;
-    ref_in_raw = read_raw_fif((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref_rtfilter_filterdata_raw.fif").toStdString()).value();
+    ref_in_raw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref_rtfilter_filterdata_raw.fif").value();
 
     // Reading
     if (!ref_in_raw.read_raw_segment(mRefFiltered, mRefInTimes, from, to, vPicks)) {
@@ -202,7 +195,7 @@ void TestFiltering::compareData()
     //make sure to only read data after 1/2 filter Length
     int iLength = mFirstFiltered.cols() - int(iOrder / 2);
     MatrixXd mDataDiff = mFirstFiltered.block(0, int(iOrder / 2), mFirstFiltered.rows(), iLength) - mRefFiltered.block(0, int(iOrder / 2), mRefFiltered.rows(), iLength);
-    QVERIFY(mDataDiff.sum() < dEpsilon);
+    MNE_VERIFY(mDataDiff.sum() < dEpsilon);
 }
 
 //=============================================================================================================
@@ -210,18 +203,17 @@ void TestFiltering::compareData()
 void TestFiltering::compareTimes()
 {
     MatrixXd mTimesDiff = mFirstInTimes - mRefInTimes;
-    QVERIFY(mTimesDiff.sum() < dEpsilon);
+    MNE_VERIFY(mTimesDiff.sum() < dEpsilon);
 }
 
 void TestFiltering::cleanupTestCase()
 {
-    QFile t_fileOut(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/rtfilter_filterdata_out_raw.fif");
-    t_fileOut.remove();
+    std::error_code error;
+    std::filesystem::remove(mne::path_from_utf8(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/rtfilter_filterdata_out_raw.fif"), error);
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestFiltering)
-#include "test_filtering.moc"
+MNE_TEST_MAIN(TestFiltering, MNE_TEST(compareData), MNE_TEST(compareTimes))

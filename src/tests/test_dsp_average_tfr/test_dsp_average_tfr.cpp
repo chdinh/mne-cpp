@@ -14,13 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/tfr/average_tfr.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -34,6 +29,8 @@
 
 #include <cmath>
 #include <numbers>
+#include <format>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -46,11 +43,9 @@ using namespace Eigen;
 // TEST CLASS
 //=============================================================================================================
 
-class TestAverageTFR : public QObject
+class TestAverageTFR
 {
-    Q_OBJECT
-
-private slots:
+public:
     // Output shape
     void testOutputRows();
     void testOutputCols();
@@ -94,7 +89,7 @@ void TestAverageTFR::testOutputRows()
 {
     RowVectorXd freqs = RowVectorXd::LinSpaced(8, 4.0, 40.0);
     auto r = AverageTFR::morlet(makeSine(10.0, 250.0, 1000), 250.0, freqs);
-    QCOMPARE(r.tfrData[0].rows(), 8);
+    MNE_COMPARE(r.tfrData[0].rows(), 8);
 }
 
 //=============================================================================================================
@@ -104,7 +99,7 @@ void TestAverageTFR::testOutputCols()
     const int nSamp = 1234;
     RowVectorXd freqs = RowVectorXd::LinSpaced(4, 5.0, 20.0);
     auto r = AverageTFR::morlet(makeSine(10.0, 200.0, nSamp), 200.0, freqs);
-    QCOMPARE(r.tfrData[0].cols(), nSamp);
+    MNE_COMPARE(r.tfrData[0].cols(), nSamp);
 }
 
 //=============================================================================================================
@@ -113,8 +108,8 @@ void TestAverageTFR::testFreqsStored()
 {
     RowVectorXd freqs = RowVectorXd::LinSpaced(10, 1.0, 50.0);
     auto r = AverageTFR::morlet(makeSine(25.0, 500.0, 2000), 500.0, freqs);
-    QCOMPARE(r.vecFreqs.cols(), freqs.cols());
-    QVERIFY((r.vecFreqs - freqs).norm() < 1e-10);
+    MNE_COMPARE(r.vecFreqs.cols(), freqs.cols());
+    MNE_VERIFY((r.vecFreqs - freqs).norm() < 1e-10);
 }
 
 //=============================================================================================================
@@ -123,7 +118,7 @@ void TestAverageTFR::testPowerNonNegative()
 {
     RowVectorXd freqs = RowVectorXd::LinSpaced(6, 5.0, 30.0);
     auto r = AverageTFR::morlet(makeSine(15.0, 300.0, 3000), 300.0, freqs);
-    QVERIFY((r.tfrData[0].array() >= 0.0).all());
+    MNE_VERIFY((r.tfrData[0].array() >= 0.0).all());
 }
 
 //=============================================================================================================
@@ -132,7 +127,7 @@ void TestAverageTFR::testPowerFinite()
 {
     RowVectorXd freqs = RowVectorXd::LinSpaced(6, 5.0, 30.0);
     auto r = AverageTFR::morlet(RowVectorXd::Random(2000), 500.0, freqs);
-    QVERIFY(r.tfrData[0].allFinite());
+    MNE_VERIFY(r.tfrData[0].allFinite());
 }
 
 //=============================================================================================================
@@ -155,7 +150,7 @@ void TestAverageTFR::testSinePowerPeakFrequency()
     meanPow.maxCoeff(&peakRow);
 
     // Allow ±1 frequency bin tolerance
-    QVERIFY(std::abs(r.vecFreqs[peakRow] - dFreq) <= (freqs[1] - freqs[0]) + 1e-6);
+    MNE_VERIFY(std::abs(r.vecFreqs[peakRow] - dFreq) <= (freqs[1] - freqs[0]) + 1e-6);
 }
 
 //=============================================================================================================
@@ -178,7 +173,7 @@ void TestAverageTFR::testSinePowerTemporalMean()
     double ampMean = amp.mean();
     double ampStd = std::sqrt((amp - ampMean).square().mean());
     double cv = ampMean == 0.0 ? 0.0 : ampStd / ampMean;
-    QVERIFY(cv < 0.10); // coefficient of variation < 10 %
+    MNE_VERIFY(cv < 0.10); // coefficient of variation < 10 %
 }
 
 //=============================================================================================================
@@ -205,7 +200,7 @@ void TestAverageTFR::testMoreCyclesBetterFrequencyResolution()
     double varFew = (powFew.array() - powFew.mean()).square().mean();
     double varMany = (powMany.array() - powMany.mean()).square().mean();
 
-    QVERIFY(varMany > varFew); // more cycles → more pronounced frequency peaks
+    MNE_VERIFY(varMany > varFew); // more cycles → more pronounced frequency peaks
 }
 
 //=============================================================================================================
@@ -241,7 +236,7 @@ void TestAverageTFR::testFewerCyclesBetterTimeResolution()
     double ratioMany = powMany[probeIdx] / powMany.maxCoeff();
 
     // With fewer cycles the power reaches its peak faster → higher ratio at the probe point
-    QVERIFY(ratioFew > ratioMany);
+    MNE_VERIFY(ratioFew > ratioMany);
 }
 
 //=============================================================================================================
@@ -254,7 +249,7 @@ void TestAverageTFR::testMultiChannelCount()
     RowVectorXd freqs = RowVectorXd::LinSpaced(5, 5.0, 25.0);
 
     auto results = AverageTFR::morlet(mat, 300.0, freqs);
-    QCOMPARE(results.tfrData.size(), std::size_t(nCh));
+    MNE_COMPARE(results.tfrData.size(), std::size_t(nCh));
 }
 
 //=============================================================================================================
@@ -268,7 +263,7 @@ void TestAverageTFR::testMultiChannelPicks()
     RowVectorXi picks(3);
     picks << 1, 3, 7;
     auto results = AverageTFR::morlet(mat, 300.0, freqs, 7.0, picks);
-    QCOMPARE(results.tfrData.size(), std::size_t(3));
+    MNE_COMPARE(results.tfrData.size(), std::size_t(3));
 }
 
 //=============================================================================================================
@@ -285,7 +280,7 @@ void TestAverageTFR::testMultiChannelMatchesSingle()
 
     for (int ch = 0; ch < nCh; ++ch) {
         auto single = AverageTFR::morlet(mat.row(ch), sfreq, freqs);
-        QVERIFY((multi.tfrData[std::size_t(ch)] - single.tfrData[0]).norm() < 1e-8);
+        MNE_VERIFY((multi.tfrData[std::size_t(ch)] - single.tfrData[0]).norm() < 1e-8);
     }
 }
 
@@ -298,19 +293,19 @@ void TestAverageTFR::testPowerMatchesMnePython_data()
     //   sf = 250.0; t = np.arange(500) / sf
     //   x = np.sin(2 * np.pi * 10 * t) + 0.5 * np.sin(2 * np.pi * 23 * t + 0.3) + 0.2 * t
     //   p = tfr_array_morlet(x[None, None], sf, [10.0, 15.0, 23.0], output="power")[0, 0]
-    QTest::addColumn<int>("row");
-    QTest::addColumn<QList<double>>("expected");
-    QTest::newRow("10 Hz") << 0 << QList<double>{12.3097798, 47.80353016, 49.36653766, 11.20795857};
-    QTest::newRow("15 Hz") << 1 << QList<double>{0.4503071859, 0.1422200775, 0.1441309193, 0.4004831822};
-    QTest::newRow("23 Hz") << 2 << QList<double>{1.273866911, 5.370161733, 5.374111133, 1.190624655};
+    mne::test::add_column<int>("row");
+    mne::test::add_column<std::vector<double>>("expected");
+    mne::test::new_row("10 Hz") << 0 << std::vector<double>{12.3097798, 47.80353016, 49.36653766, 11.20795857};
+    mne::test::new_row("15 Hz") << 1 << std::vector<double>{0.4503071859, 0.1422200775, 0.1441309193, 0.4004831822};
+    mne::test::new_row("23 Hz") << 2 << std::vector<double>{1.273866911, 5.370161733, 5.374111133, 1.190624655};
 }
 
 //=============================================================================================================
 
 void TestAverageTFR::testPowerMatchesMnePython()
 {
-    QFETCH(int, row);
-    QFETCH(QList<double>, expected);
+    MNE_FETCH(int, row);
+    MNE_FETCH(std::vector<double>, expected);
 
     const double sfreq = 250.0;
     RowVectorXd x(500);
@@ -325,8 +320,8 @@ void TestAverageTFR::testPowerMatchesMnePython()
     const int samples[] = {0, 60, 250, 499};
     for (int i = 0; i < 4; ++i) {
         const double got = r.tfrData[0](row, samples[i]);
-        QVERIFY2(std::abs(got - expected[i]) <= 1e-6 * expected[i],
-                 qPrintable(QString("sample %1: %2 vs mne %3").arg(samples[i]).arg(got, 0, 'g', 10).arg(expected[i], 0, 'g', 10)));
+        MNE_VERIFY2(std::abs(got - expected[i]) <= 1e-6 * expected[i],
+                    std::format("sample {}: {:.10g} vs mne {:.10g}", samples[i], got, expected[i]));
     }
 }
 
@@ -336,36 +331,35 @@ void TestAverageTFR::testWaveletMatchesMnePython_data()
 {
     // Reference values produced by mne.time_frequency.morlet(250.0, [freq], n_cycles) (mne 1.11), h = len(w) // 2:
     //   len(w), w[h].real, w[h + 5].real, w[h + 5].imag, w[0].real
-    QTest::addColumn<double>("freq");
-    QTest::addColumn<double>("nCycles");
-    QTest::addColumn<int>("length");
-    QTest::addColumn<QList<double>>("expected");
-    QTest::newRow("10 Hz, 7 cycles") << 10.0 << 7.0 << 279
-                                     << QList<double>{0.2012789877, 0.06120441323, 0.188367815, -7.307899189e-07};
-    QTest::newRow("40 Hz, 3 cycles") << 40.0 << 3.0 << 29
-                                     << QList<double>{0.6149174645, 0.04668635691, -0.1436858321, 6.417630799e-07};
+    mne::test::add_column<double>("freq");
+    mne::test::add_column<double>("nCycles");
+    mne::test::add_column<int>("length");
+    mne::test::add_column<std::vector<double>>("expected");
+    mne::test::new_row("10 Hz, 7 cycles") << 10.0 << 7.0 << 279
+                                          << std::vector<double>{0.2012789877, 0.06120441323, 0.188367815, -7.307899189e-07};
+    mne::test::new_row("40 Hz, 3 cycles") << 40.0 << 3.0 << 29
+                                          << std::vector<double>{0.6149174645, 0.04668635691, -0.1436858321, 6.417630799e-07};
 }
 
 //=============================================================================================================
 
 void TestAverageTFR::testWaveletMatchesMnePython()
 {
-    QFETCH(double, freq);
-    QFETCH(double, nCycles);
-    QFETCH(int, length);
-    QFETCH(QList<double>, expected);
+    MNE_FETCH(double, freq);
+    MNE_FETCH(double, nCycles);
+    MNE_FETCH(int, length);
+    MNE_FETCH(std::vector<double>, expected);
 
     int halfLen = 0;
     const VectorXcd w = AverageTFR::morletWavelet(freq, 250.0, nCycles, halfLen);
-    QCOMPARE(w.size(), length);
-    QCOMPARE(halfLen, length / 2);
+    MNE_COMPARE(w.size(), length);
+    MNE_COMPARE(halfLen, length / 2);
     const double got[] = {w[halfLen].real(), w[halfLen + 5].real(), w[halfLen + 5].imag(), w[0].real()};
     for (int i = 0; i < 4; ++i)
-        QVERIFY2(std::abs(got[i] - expected[i]) <= 1e-9 * std::abs(expected[i]) + 1e-15,
-                 qPrintable(QString("value %1: %2 vs mne %3").arg(i).arg(got[i], 0, 'g', 10).arg(expected[i], 0, 'g', 10)));
+        MNE_VERIFY2(std::abs(got[i] - expected[i]) <= 1e-9 * std::abs(expected[i]) + 1e-15,
+                    std::format("value {}: {:.10g} vs mne {:.10g}", i, got[i], expected[i]));
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestAverageTFR)
-#include "test_dsp_average_tfr.moc"
+MNE_TEST_MAIN(TestAverageTFR, MNE_TEST(testOutputRows), MNE_TEST(testOutputCols), MNE_TEST(testFreqsStored), MNE_TEST(testPowerNonNegative), MNE_TEST(testPowerFinite), MNE_TEST(testSinePowerPeakFrequency), MNE_TEST(testSinePowerTemporalMean), MNE_TEST(testMoreCyclesBetterFrequencyResolution), MNE_TEST(testFewerCyclesBetterTimeResolution), MNE_TEST(testMultiChannelCount), MNE_TEST(testMultiChannelPicks), MNE_TEST(testMultiChannelMatchesSingle), MNE_TEST_DATA(testPowerMatchesMnePython), MNE_TEST_DATA(testWaveletMatchesMnePython))

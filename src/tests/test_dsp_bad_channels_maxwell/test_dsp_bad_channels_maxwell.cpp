@@ -14,17 +14,11 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/sss/bad_channels_maxwell.h>
 #include <mne/dsp/sss/maxwell_filter.h>
 #include <mne/core/info.h>
 #include <mne/core/channel_info.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -40,6 +34,7 @@
 #include <cmath>
 #include <random>
 #include <numbers>
+#include <format>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -64,7 +59,7 @@ static Info createSyntheticMegInfo(int nChannels = 102)
     // Create channels in a hemisphere arrangement
     for (int i = 0; i < nChannels; ++i) {
         ChannelInfo ch;
-        ch.ch_name = (QString("MEG%1").arg(i + 1, 4, 10, QChar('0'))).toStdString();
+        ch.ch_name = std::format("MEG{:04}", i + 1);
         ch.kind = FIFFV_MEG_CH;
         ch.unit = FIFF_UNIT_T;
 
@@ -104,11 +99,9 @@ static Info createSyntheticMegInfo(int nChannels = 102)
 
 //=============================================================================================================
 
-class TestDspBadChannelsMaxwell : public QObject
+class TestDspBadChannelsMaxwell
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase()
     {
     }
@@ -135,8 +128,8 @@ private slots:
         BadChannelsMaxwell result = BadChannelsMaxwell::find(data, info, params);
 
         // With low-order SSS on clean data, most channels should reconstruct well
-        QVERIFY(result.residuals.size() == nCh);
-        QVERIFY(result.zScores.size() == nCh);
+        MNE_VERIFY(result.residuals.size() == nCh);
+        MNE_VERIFY(result.zScores.size() == nCh);
     }
 
     void testDetectionWithBadChannel()
@@ -169,11 +162,11 @@ private slots:
         BadChannelsMaxwell result = BadChannelsMaxwell::find(data, info, params);
 
         // Channel 5 should have a much higher residual
-        QVERIFY(result.residuals.size() == nCh);
+        MNE_VERIFY(result.residuals.size() == nCh);
 
         // The corrupted channel should have one of the highest z-scores
-        QVERIFY2(result.zScores(5) > 2.0,
-                 qPrintable(QString("Corrupted channel z-score=%1, expected > 2.0").arg(result.zScores(5))));
+        MNE_VERIFY2(result.zScores(5) > 2.0,
+                    std::format("Corrupted channel z-score={}, expected > 2.0", result.zScores(5)));
     }
 
     void testResultStructure()
@@ -189,9 +182,9 @@ private slots:
 
         BadChannelsMaxwell result = BadChannelsMaxwell::find(data, info, params);
 
-        QCOMPARE(result.residuals.size(), static_cast<Eigen::Index>(nCh));
-        QCOMPARE(result.zScores.size(), static_cast<Eigen::Index>(nCh));
-        QCOMPARE(result.badChannels.size(), result.badIndices.size());
+        MNE_COMPARE(result.residuals.size(), static_cast<Eigen::Index>(nCh));
+        MNE_COMPARE(result.zScores.size(), static_cast<Eigen::Index>(nCh));
+        MNE_COMPARE(result.badChannels.size(), result.badIndices.size());
     }
 
     void testEmptyData()
@@ -201,7 +194,7 @@ private slots:
 
         BadChannelsMaxwell result = BadChannelsMaxwell::find(data, info);
         // Should handle gracefully
-        QVERIFY(result.residuals.size() == 0 || result.residuals.size() == 10);
+        MNE_VERIFY(result.residuals.size() == 0 || result.residuals.size() == 10);
     }
 
     void testCustomThreshold()
@@ -225,10 +218,8 @@ private slots:
         BadChannelsMaxwell resultLow = BadChannelsMaxwell::find(data, info, paramsLow);
         BadChannelsMaxwell resultHigh = BadChannelsMaxwell::find(data, info, paramsHigh);
 
-        QVERIFY2(resultLow.badChannels.size() >= resultHigh.badChannels.size(),
-                 qPrintable(QString("Low threshold: %1 bad, high threshold: %2 bad")
-                                .arg(resultLow.badChannels.size())
-                                .arg(resultHigh.badChannels.size())));
+        MNE_VERIFY2(resultLow.badChannels.size() >= resultHigh.badChannels.size(),
+                    std::format("Low threshold: {} bad, high threshold: {} bad", resultLow.badChannels.size(), resultHigh.badChannels.size()));
     }
 
     void testResidualsNonNegative()
@@ -245,7 +236,7 @@ private slots:
         BadChannelsMaxwell result = BadChannelsMaxwell::find(data, info, params);
 
         for (int i = 0; i < result.residuals.size(); ++i) {
-            QVERIFY2(result.residuals(i) >= 0.0, "Residuals must be non-negative");
+            MNE_VERIFY2(result.residuals(i) >= 0.0, "Residuals must be non-negative");
         }
     }
 
@@ -256,5 +247,4 @@ private slots:
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDspBadChannelsMaxwell)
-#include "test_dsp_bad_channels_maxwell.moc"
+MNE_TEST_MAIN(TestDspBadChannelsMaxwell, MNE_TEST(testBasicDetectionNoBad), MNE_TEST(testDetectionWithBadChannel), MNE_TEST(testResultStructure), MNE_TEST(testEmptyData), MNE_TEST(testCustomThreshold), MNE_TEST(testResidualsNonNegative))

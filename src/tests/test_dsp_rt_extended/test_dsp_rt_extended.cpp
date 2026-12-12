@@ -2,7 +2,7 @@
 // Copyright (c) 2010-2026 MNE-CPP Authors
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <Eigen/Dense>
 #include <array>
 #include <cmath>
@@ -12,15 +12,16 @@
 #include <mne/dsp/filter/filter_kernel.h>
 #include <mne/dsp/filter/overlap_add_filter.h>
 #include <numbers>
+#include <vector>
+#include <string>
+#include <map>
 
 using namespace mne;
 using namespace Eigen;
 
-class TestRtProcessingExtended : public QObject
+class TestRtProcessingExtended
 {
-    Q_OBJECT
-
-private slots:
+public:
     // ==================== DetectTrigger tests ====================
     void testDetectTriggerFlanksMaxSingleChannel()
     {
@@ -30,7 +31,7 @@ private slots:
 
         // The burst length skips the rest of each pulse; the offset index shifts the reported samples
         const std::vector<TriggerEdge> triggers = detect_trigger_flanks_max(data, 0, 1000, 1.0, true, 5);
-        QVERIFY(triggers == (std::vector<TriggerEdge>{{1050, 5.0}, {1150, 5.0}}));
+        MNE_VERIFY(triggers == (std::vector<TriggerEdge>{{1050, 5.0}, {1150, 5.0}}));
     }
 
     void testDetectTriggerFlanksMaxMultiChannel()
@@ -40,8 +41,8 @@ private slots:
         data(2, 120) = 4.0;
 
         const auto triggers = detect_trigger_flanks_max(data, std::vector<int>{1, 2}, 0, 1.0, true, 5);
-        QVERIFY(triggers.at(1) == (std::vector<TriggerEdge>{{70, 10.0}}));
-        QVERIFY(triggers.at(2) == (std::vector<TriggerEdge>{{120, 4.0}}));
+        MNE_VERIFY(triggers.at(1) == (std::vector<TriggerEdge>{{70, 10.0}}));
+        MNE_VERIFY(triggers.at(2) == (std::vector<TriggerEdge>{{120, 4.0}}));
     }
 
     void testDetectTriggerFlanksGradSingleChannel()
@@ -50,12 +51,12 @@ private slots:
         data.block(0, 50, 1, 5).setConstant(10.0);
 
         const auto triggers = detect_trigger_flanks_grad(data, 0, 0, 1.0, TriggerEdgeDirection::Rising, 5);
-        QVERIFY(triggers == (std::vector<TriggerEdge>{{50, 10.0}}));
+        MNE_VERIFY(triggers == (std::vector<TriggerEdge>{{50, 10.0}}));
 
         // A change has no offset: a 2 V step on a line idling at 5 V is found
         MatrixXd idling = MatrixXd::Constant(1, 200, 5.0);
         idling.rightCols(100).array() += 2.0;
-        QVERIFY(detect_trigger_flanks_grad(idling, 0, 0, 1.0, TriggerEdgeDirection::Rising, 5) == (std::vector<TriggerEdge>{{100, 2.0}}));
+        MNE_VERIFY(detect_trigger_flanks_grad(idling, 0, 0, 1.0, TriggerEdgeDirection::Rising, 5) == (std::vector<TriggerEdge>{{100, 2.0}}));
     }
 
     void testDetectTriggerFlanksGradFalling()
@@ -64,7 +65,7 @@ private slots:
         data.rightCols(150).setZero();
 
         const auto triggers = detect_trigger_flanks_grad(data, 0, 0, 1.0, TriggerEdgeDirection::Falling, 5);
-        QVERIFY(triggers == (std::vector<TriggerEdge>{{50, 10.0}}));
+        MNE_VERIFY(triggers == (std::vector<TriggerEdge>{{50, 10.0}}));
     }
 
     void testDetectTriggerFlanksGradMultiChannel()
@@ -74,8 +75,8 @@ private slots:
         data.block(0, 30, 1, 5).setConstant(3.0);
 
         const auto triggers = detect_trigger_flanks_grad(data, std::vector<int>{2, 0}, 0, 1.0, TriggerEdgeDirection::Rising, 5);
-        QVERIFY(triggers.at(2) == (std::vector<TriggerEdge>{{80, 10.0}}));
-        QVERIFY(triggers.at(0) == (std::vector<TriggerEdge>{{30, 3.0}}));
+        MNE_VERIFY(triggers.at(2) == (std::vector<TriggerEdge>{{80, 10.0}}));
+        MNE_VERIFY(triggers.at(0) == (std::vector<TriggerEdge>{{30, 3.0}}));
     }
 
     void testDetectTriggerFlanksRejectsChannelsOutsideTheData()
@@ -83,17 +84,17 @@ private slots:
         // Row index == rows() is outside the data; for a single-row matrix it would alias the next column
         MatrixXd data = MatrixXd::Zero(1, 200);
         data(0, 100) = 5.0;
-        QVERIFY(detect_trigger_flanks_max(data, 1, 0, 1.0, false, 5).empty());
-        QVERIFY(detect_trigger_flanks_grad(data, 1, 0, 1.0, TriggerEdgeDirection::Rising, 5).empty());
+        MNE_VERIFY(detect_trigger_flanks_max(data, 1, 0, 1.0, false, 5).empty());
+        MNE_VERIFY(detect_trigger_flanks_grad(data, 1, 0, 1.0, TriggerEdgeDirection::Rising, 5).empty());
 
         // An invalid channel must not stop detection on the channels listed after it
         const std::vector<int> channels{1, 0};
         const auto max = detect_trigger_flanks_max(data, channels, 0, 1.0, false, 5);
-        QVERIFY(max.at(1).empty());
-        QVERIFY(max.at(0) == (std::vector<TriggerEdge>{{100, 5.0}}));
+        MNE_VERIFY(max.at(1).empty());
+        MNE_VERIFY(max.at(0) == (std::vector<TriggerEdge>{{100, 5.0}}));
         const auto grad = detect_trigger_flanks_grad(data, channels, 0, 1.0, TriggerEdgeDirection::Rising, 5);
-        QVERIFY(grad.at(1).empty());
-        QVERIFY(grad.at(0) == (std::vector<TriggerEdge>{{100, 5.0}}));
+        MNE_VERIFY(grad.at(1).empty());
+        MNE_VERIFY(grad.at(0) == (std::vector<TriggerEdge>{{100, 5.0}}));
     }
 
     void testFindTriggerFlanksIntoCallerStorage()
@@ -105,16 +106,16 @@ private slots:
         data.block(1, 160, 1, 3).setConstant(7.0);
         const Map<const RowVectorXd, 0, InnerStride<>> row(data.data() + 1, data.cols(), InnerStride<>(data.rows()));
         std::array<TriggerEdge, 2> flanks{};
-        QCOMPARE(find_trigger_flanks_max(row, 500, 1.0, false, 5, flanks), std::size_t(2));
-        QVERIFY(flanks[0] == (TriggerEdge{520, 5.0}) && flanks[1] == (TriggerEdge{590, 6.0}));
-        QVERIFY(detect_trigger_flanks_max(data, 1, 500, 1.0, false, 5) == (std::vector<TriggerEdge>{{520, 5.0}, {590, 6.0}, {660, 7.0}}));
+        MNE_COMPARE(find_trigger_flanks_max(row, 500, 1.0, false, 5, flanks), std::size_t(2));
+        MNE_VERIFY(flanks[0] == (TriggerEdge{520, 5.0}) && flanks[1] == (TriggerEdge{590, 6.0}));
+        MNE_VERIFY(detect_trigger_flanks_max(data, 1, 500, 1.0, false, 5) == (std::vector<TriggerEdge>{{520, 5.0}, {590, 6.0}, {660, 7.0}}));
 
-        QCOMPARE(find_trigger_flanks_grad(row, 0, 1.0, TriggerEdgeDirection::Falling, 5, flanks), std::size_t(2));
-        QVERIFY(flanks[0] == (TriggerEdge{23, 5.0}) && flanks[1] == (TriggerEdge{93, 6.0}));
-        QCOMPARE(find_trigger_flanks_grad(row, 0, 1.0, TriggerEdgeDirection::Rising, 5, std::span<TriggerEdge>()), std::size_t(0));
+        MNE_COMPARE(find_trigger_flanks_grad(row, 0, 1.0, TriggerEdgeDirection::Falling, 5, flanks), std::size_t(2));
+        MNE_VERIFY(flanks[0] == (TriggerEdge{23, 5.0}) && flanks[1] == (TriggerEdge{93, 6.0}));
+        MNE_COMPARE(find_trigger_flanks_grad(row, 0, 1.0, TriggerEdgeDirection::Rising, 5, std::span<TriggerEdge>()), std::size_t(0));
 
         // Without a burst length every sample of a pulse is a flank; the whole-row function sizes for that
-        QCOMPARE(detect_trigger_flanks_max(data, 1, 0, 1.0, false, 0).size(), std::size_t(9));
+        MNE_COMPARE(detect_trigger_flanks_max(data, 1, 0, 1.0, false, 0).size(), std::size_t(9));
     }
 
     void testToEventMatrix()
@@ -122,9 +123,9 @@ private slots:
         // One event matrix per channel, in channel order: sample, 0, trigger value
         const std::map<int, std::vector<TriggerEdge>> triggers{{0, {{100, 5.0}, {200, 10.0}}}, {1, {{300, 2.0}}}};
         const std::vector<MatrixXi> events = to_event_matrix(triggers);
-        QCOMPARE(events.size(), std::size_t(2));
-        QVERIFY(events[0] == (MatrixXi(2, 3) << 100, 0, 5, 200, 0, 10).finished());
-        QVERIFY(events[1] == (MatrixXi(1, 3) << 300, 0, 2).finished());
+        MNE_COMPARE(events.size(), std::size_t(2));
+        MNE_VERIFY(events[0] == (MatrixXi(2, 3) << 100, 0, 5, 200, 0, 10).finished());
+        MNE_VERIFY(events[1] == (MatrixXi(1, 3) << 300, 0, 2).finished());
     }
 
     // ==================== ParksMcClellan tests ====================
@@ -135,10 +136,10 @@ private slots:
         double omegaC = 0.25; // Cutoff at Nyquist/4
         ParksMcClellan pm(numTaps, omegaC, 0.0, 0.01, ParksMcClellan::LPF);
         // Verify coefficients exist and have correct length
-        QCOMPARE(static_cast<int>(pm.coefficients.size()), numTaps);
+        MNE_COMPARE(static_cast<int>(pm.coefficients.size()), numTaps);
         // Coefficients should be symmetric (linear phase FIR)
         for (int i = 0; i < numTaps / 2; ++i) {
-            QVERIFY(std::abs(pm.coefficients[i] - pm.coefficients[numTaps - 1 - i]) < 1e-10);
+            MNE_VERIFY(std::abs(pm.coefficients[i] - pm.coefficients[numTaps - 1 - i]) < 1e-10);
         }
     }
 
@@ -147,7 +148,7 @@ private slots:
         int numTaps = 51; // Must be odd for HPF
         double omegaC = 0.25;
         ParksMcClellan pm(numTaps, omegaC, 0.0, 0.01, ParksMcClellan::HPF);
-        QCOMPARE(static_cast<int>(pm.coefficients.size()), numTaps);
+        MNE_COMPARE(static_cast<int>(pm.coefficients.size()), numTaps);
     }
 
     void testParksMcClellanBPF()
@@ -156,7 +157,7 @@ private slots:
         double omegaC = 0.25;
         double bw = 0.1;
         ParksMcClellan pm(numTaps, omegaC, bw, 0.01, ParksMcClellan::BPF);
-        QCOMPARE(static_cast<int>(pm.coefficients.size()), numTaps);
+        MNE_COMPARE(static_cast<int>(pm.coefficients.size()), numTaps);
     }
 
     void testParksMcClellanNOTCH()
@@ -165,7 +166,7 @@ private slots:
         double omegaC = 0.25;
         double bw = 0.1;
         ParksMcClellan pm(numTaps, omegaC, bw, 0.01, ParksMcClellan::NOTCH);
-        QCOMPARE(static_cast<int>(pm.coefficients.size()), numTaps);
+        MNE_COMPARE(static_cast<int>(pm.coefficients.size()), numTaps);
     }
 
     void testParksMcClellanDifferentTapSizes()
@@ -173,7 +174,7 @@ private slots:
         // Test various tap sizes
         for (int taps : {11, 21, 31, 65, 101}) {
             ParksMcClellan pm(taps, 0.3, 0.0, 0.01, ParksMcClellan::LPF);
-            QCOMPARE(static_cast<int>(pm.coefficients.size()), taps);
+            MNE_COMPARE(static_cast<int>(pm.coefficients.size()), taps);
         }
     }
 
@@ -181,7 +182,7 @@ private slots:
     void testFilterKernelDefaultCtor()
     {
         FilterKernel fk;
-        QCOMPARE(fk.name(), std::string("Unknown"));
+        MNE_COMPARE(fk.name(), std::string("Unknown"));
     }
 
     void testFilterKernelLPF()
@@ -195,35 +196,35 @@ private slots:
                         1000.0, // sampling frequency
                         0);     // design method = Parks-McClellan
 
-        QCOMPARE(fk.name(), std::string("TestLPF"));
-        QVERIFY(fk.filter_order() > 0);
-        QVERIFY(fk.sampling_frequency() > 0);
-        QVERIFY(fk.coefficients().size() > 0);
+        MNE_COMPARE(fk.name(), std::string("TestLPF"));
+        MNE_VERIFY(fk.filter_order() > 0);
+        MNE_VERIFY(fk.sampling_frequency() > 0);
+        MNE_VERIFY(fk.coefficients().size() > 0);
     }
 
     void testFilterKernelHPF()
     {
         FilterKernel fk("TestHPF", 1, 64, 0.3, 0.0, 0.01, 1000.0, 0);
-        QCOMPARE(fk.name(), std::string("TestHPF"));
-        QVERIFY(fk.coefficients().size() > 0);
+        MNE_COMPARE(fk.name(), std::string("TestHPF"));
+        MNE_VERIFY(fk.coefficients().size() > 0);
     }
 
     void testFilterKernelBPF()
     {
         FilterKernel fk("TestBPF", 2, 64, 0.25, 0.1, 0.01, 1000.0, 0);
-        QCOMPARE(fk.name(), std::string("TestBPF"));
+        MNE_COMPARE(fk.name(), std::string("TestBPF"));
     }
 
     void testFilterKernelGetters()
     {
         FilterKernel fk("TestFilter", 0, 64, 0.1, 0.0, 0.01, 1000.0, 0);
-        QCOMPARE(fk.name(), std::string("TestFilter"));
-        QVERIFY(fk.sampling_frequency() - 1000.0 < 0.1);
-        QVERIFY(fk.filter_order() > 0);
-        QVERIFY(!fk.short_description().empty());
+        MNE_COMPARE(fk.name(), std::string("TestFilter"));
+        MNE_VERIFY(fk.sampling_frequency() - 1000.0 < 0.1);
+        MNE_VERIFY(fk.filter_order() > 0);
+        MNE_VERIFY(!fk.short_description().empty());
 
-        QCOMPARE(fk.design_method().name(), std::string("Cosine"));
-        QCOMPARE(fk.filter_type().name(), std::string("LPF"));
+        MNE_COMPARE(fk.design_method().name(), std::string("Cosine"));
+        MNE_COMPARE(fk.filter_type().name(), std::string("LPF"));
     }
 
     void testFilterKernelSetters()
@@ -231,14 +232,14 @@ private slots:
         FilterKernel fk;
         fk.set_design_method(1);
         fk.set_filter_type(1);
-        QCOMPARE(fk.design_method().name(), std::string("Tschebyscheff"));
-        QCOMPARE(fk.filter_type().name(), std::string("HPF"));
+        MNE_COMPARE(fk.design_method().name(), std::string("Tschebyscheff"));
+        MNE_COMPARE(fk.filter_type().name(), std::string("HPF"));
 
         // Unknown indices (e.g. index_of() of an unknown name) fall back to the first entry
         fk.set_design_method(-1);
         fk.set_filter_type(99);
-        QCOMPARE(fk.design_method().name(), std::string("Cosine"));
-        QCOMPARE(fk.filter_type().name(), std::string("LPF"));
+        MNE_COMPARE(fk.design_method().name(), std::string("Cosine"));
+        MNE_COMPARE(fk.filter_type().name(), std::string("LPF"));
     }
 
     void testFilterKernelPrepareFilter()
@@ -246,7 +247,7 @@ private slots:
         // Coefficients are transformed for the next power of two that holds data plus filter
         FilterKernel fk("TestLPF", 0, 64, 0.1, 0.0, 0.01, 1000.0, 0);
         fk.prepare_filter(256);
-        QCOMPARE(fk.fft_coefficients().cols(), Eigen::Index(512 / 2 + 1));
+        MNE_COMPARE(fk.fft_coefficients().cols(), Eigen::Index(512 / 2 + 1));
     }
 
     void testFilterKernelApplyConvFilter()
@@ -254,7 +255,7 @@ private slots:
         FilterKernel fk("TestLPF", 0, 32, 0.1, 0.0, 0.01, 1000.0, 0);
         RowVectorXd signal = RowVectorXd::Random(256);
         RowVectorXd filtered = fk.apply_conv_filter(signal, false);
-        QVERIFY(filtered.size() > 0);
+        MNE_VERIFY(filtered.size() > 0);
     }
 
     void testFilterKernelApplyFftFilter()
@@ -264,7 +265,7 @@ private slots:
         RowVectorXd signal = RowVectorXd::Random(256);
         fk.apply_fft_filter(signal, false);
         // signal is filtered in-place
-        QVERIFY(signal.size() == 256);
+        MNE_VERIFY(signal.size() == 256);
     }
 
     // ==================== Filter function tests ====================
@@ -275,8 +276,8 @@ private slots:
 
         // LPF at 100 Hz, sFreq 1000
         MatrixXd filtered = filter_data(data, 0, 100.0, 0.0, 5.0, 1000.0, 64, 0);
-        QCOMPARE(filtered.rows(), nCh);
-        QVERIFY(filtered.cols() > 0);
+        MNE_COMPARE(filtered.rows(), nCh);
+        MNE_VERIFY(filtered.cols() > 0);
     }
 
     void testFilterDataWithKernel()
@@ -290,7 +291,7 @@ private slots:
         for (int i = 0; i < nCh; ++i)
             picks(i) = i;
         MatrixXd filtered = filter_data(data, fk, picks);
-        QCOMPARE(filtered.rows(), nCh);
+        MNE_COMPARE(filtered.rows(), nCh);
     }
 
     void testFilterDataBlock()
@@ -304,7 +305,7 @@ private slots:
         for (int i = 0; i < nCh; ++i)
             picks(i) = i;
         MatrixXd filtered = filter_data_block(data, picks, fk, false);
-        QCOMPARE(filtered.rows(), nCh);
+        MNE_COMPARE(filtered.rows(), nCh);
     }
 
     void testFilterDataLowPassEffect()
@@ -333,7 +334,7 @@ private slots:
         // The 200 Hz component should be attenuated
         double origVar = data.block(0, 256, 1, 512).squaredNorm() / 512.0;
         double filtVar = filtered.block(0, 256, 1, 512).squaredNorm() / 512.0;
-        QVERIFY(filtVar < origVar);
+        MNE_VERIFY(filtVar < origVar);
     }
 
     void testFilterOverlapAdd()
@@ -349,16 +350,16 @@ private slots:
         // Process two blocks with explicit picks
         MatrixXd block1 = MatrixXd::Random(nCh, 256);
         MatrixXd result1 = filter.calculate(block1, fk, picks);
-        QCOMPARE(result1.rows(), nCh);
+        MNE_COMPARE(result1.rows(), nCh);
 
         MatrixXd block2 = MatrixXd::Random(nCh, 256);
         MatrixXd result2 = filter.calculate(block2, fk, picks);
-        QCOMPARE(result2.rows(), nCh);
+        MNE_COMPARE(result2.rows(), nCh);
 
         // After a reset the next block is filtered like a first block
         filter.reset();
         OverlapAddFilter fresh;
-        QCOMPARE(filter.calculate(block2, fk, picks), fresh.calculate(block2, fk, picks));
+        MNE_COMPARE(filter.calculate(block2, fk, picks), fresh.calculate(block2, fk, picks));
     }
 
     void testFilterOverlapAddWithPicks()
@@ -371,9 +372,8 @@ private slots:
 
         MatrixXd block = MatrixXd::Random(3, 256);
         MatrixXd result = filter.calculate(block, fk, picks);
-        QCOMPARE(result.rows(), 3);
+        MNE_COMPARE(result.rows(), 3);
     }
 };
 
-QTEST_GUILESS_MAIN(TestRtProcessingExtended)
-#include "test_dsp_rt_extended.moc"
+MNE_TEST_MAIN(TestRtProcessingExtended, MNE_TEST(testDetectTriggerFlanksMaxSingleChannel), MNE_TEST(testDetectTriggerFlanksMaxMultiChannel), MNE_TEST(testDetectTriggerFlanksGradSingleChannel), MNE_TEST(testDetectTriggerFlanksGradFalling), MNE_TEST(testDetectTriggerFlanksGradMultiChannel), MNE_TEST(testDetectTriggerFlanksRejectsChannelsOutsideTheData), MNE_TEST(testFindTriggerFlanksIntoCallerStorage), MNE_TEST(testToEventMatrix), MNE_TEST(testParksMcClellanLPF), MNE_TEST(testParksMcClellanHPF), MNE_TEST(testParksMcClellanBPF), MNE_TEST(testParksMcClellanNOTCH), MNE_TEST(testParksMcClellanDifferentTapSizes), MNE_TEST(testFilterKernelDefaultCtor), MNE_TEST(testFilterKernelLPF), MNE_TEST(testFilterKernelHPF), MNE_TEST(testFilterKernelBPF), MNE_TEST(testFilterKernelGetters), MNE_TEST(testFilterKernelSetters), MNE_TEST(testFilterKernelPrepareFilter), MNE_TEST(testFilterKernelApplyConvFilter), MNE_TEST(testFilterKernelApplyFftFilter), MNE_TEST(testFilterDataWithParameters), MNE_TEST(testFilterDataWithKernel), MNE_TEST(testFilterDataBlock), MNE_TEST(testFilterDataLowPassEffect), MNE_TEST(testFilterOverlapAdd), MNE_TEST(testFilterOverlapAddWithPicks))

@@ -14,16 +14,10 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/tfr/dpss.h>
 #include <mne/dsp/tfr/spectrum.h>
 #include <mne/dsp/tfr/average_tfr.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -37,6 +31,8 @@
 
 #include <cmath>
 #include <numbers>
+#include <format>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -51,11 +47,9 @@ using namespace Eigen;
  *
  * @brief The TestDspMultitaper class provides tests for DPSS and multitaper spectral analysis.
  */
-class TestDspMultitaper : public QObject
+class TestDspMultitaper
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // DPSS tests
@@ -81,7 +75,7 @@ private slots:
 
 private:
     MatrixXd generateSinusoidal(int nChannels, int nSamples, double sfreq,
-                                const QVector<double>& frequencies) const;
+                                const std::vector<double>& frequencies) const;
 };
 
 //=============================================================================================================
@@ -93,7 +87,7 @@ void TestDspMultitaper::initTestCase()
 //=============================================================================================================
 
 MatrixXd TestDspMultitaper::generateSinusoidal(int nChannels, int nSamples, double sfreq,
-                                               const QVector<double>& frequencies) const
+                                               const std::vector<double>& frequencies) const
 {
     MatrixXd data = MatrixXd::Zero(nChannels, nSamples);
     for (int ch = 0; ch < nChannels; ++ch) {
@@ -116,9 +110,9 @@ void TestDspMultitaper::testDpssBasic()
     DPSS result = DPSS::compute(N, halfBandwidth);
 
     // Default nTapers = 2*halfBandwidth - 1 = 7
-    QVERIFY(result.matTapers.rows() > 0);
-    QVERIFY(result.matTapers.cols() == N);
-    QVERIFY(result.vecEigenvalues.size() == result.matTapers.rows());
+    MNE_VERIFY(result.matTapers.rows() > 0);
+    MNE_VERIFY(result.matTapers.cols() == N);
+    MNE_VERIFY(result.vecEigenvalues.size() == result.matTapers.rows());
 }
 
 //=============================================================================================================
@@ -130,9 +124,9 @@ void TestDspMultitaper::testDpssTaperCount()
     int nTapers = 3;
     DPSS result = DPSS::compute(N, halfBandwidth, nTapers);
 
-    QCOMPARE(static_cast<int>(result.matTapers.rows()), nTapers);
-    QCOMPARE(static_cast<int>(result.matTapers.cols()), N);
-    QCOMPARE(static_cast<int>(result.vecEigenvalues.size()), nTapers);
+    MNE_COMPARE(static_cast<int>(result.matTapers.rows()), nTapers);
+    MNE_COMPARE(static_cast<int>(result.matTapers.cols()), N);
+    MNE_COMPARE(static_cast<int>(result.vecEigenvalues.size()), nTapers);
 }
 
 //=============================================================================================================
@@ -147,9 +141,9 @@ void TestDspMultitaper::testDpssOrthogonality()
         for (int j = 0; j < result.matTapers.rows(); ++j) {
             double dotProduct = result.matTapers.row(i).dot(result.matTapers.row(j));
             if (i == j) {
-                QVERIFY(qAbs(dotProduct - 1.0) < 1e-6);
+                MNE_VERIFY(std::abs(dotProduct - 1.0) < 1e-6);
             } else {
-                QVERIFY(qAbs(dotProduct) < 1e-6);
+                MNE_VERIFY(std::abs(dotProduct) < 1e-6);
             }
         }
     }
@@ -164,9 +158,9 @@ void TestDspMultitaper::testDpssEigenvaluesNearOne()
 
     // Concentration ratios from scipy.signal.windows.dpss(512, 4.0, 3, return_ratios=True)
     const double expected[] = {0.9999999997060645, 0.9999999723665234, 0.999998791537088};
-    QCOMPARE(result.vecEigenvalues.size(), 3);
+    MNE_COMPARE(result.vecEigenvalues.size(), 3);
     for (int i = 0; i < result.vecEigenvalues.size(); ++i) {
-        QVERIFY2(std::fabs(result.vecEigenvalues(i) - expected[i]) < 1e-10, qPrintable(QString::number(result.vecEigenvalues(i), 'g', 17)));
+        MNE_VERIFY2(std::fabs(result.vecEigenvalues(i) - expected[i]) < 1e-10, std::format("{:.17g}", result.vecEigenvalues(i)));
     }
 }
 
@@ -180,12 +174,12 @@ void TestDspMultitaper::testDpssPeriodicMatchesScipy()
     const double values[] = {0.00121212706954, 0.216767222399, 0.101811363563, 0.119848232192};
 
     const DPSS r = DPSS::compute(64, 2.5, 4, false);
-    QCOMPARE(r.matTapers.cols(), 64);
+    MNE_COMPARE(r.matTapers.cols(), 64);
     for (int k = 0; k < 4; ++k)
-        QVERIFY2(std::abs(r.vecEigenvalues[k] - ratios[k]) < 1e-10, qPrintable(QString::number(r.vecEigenvalues[k], 'g', 15)));
+        MNE_VERIFY2(std::abs(r.vecEigenvalues[k] - ratios[k]) < 1e-10, std::format("{:.15g}", r.vecEigenvalues[k]));
     const double got[] = {r.matTapers(0, 0), r.matTapers(0, 31), r.matTapers(1, 10), r.matTapers(3, 63)};
     for (int i = 0; i < 4; ++i)
-        QVERIFY2(std::abs(std::abs(got[i]) - values[i]) < 1e-10, qPrintable(QString::number(got[i], 'g', 15)));
+        MNE_VERIFY2(std::abs(std::abs(got[i]) - values[i]) < 1e-10, std::format("{:.15g}", got[i]));
 }
 
 //=============================================================================================================
@@ -224,12 +218,12 @@ void TestDspMultitaper::testTfrArrayMatchesMnePython()
     for (int s = 0; s < 4; ++s) {
         for (int row = 0; row < 4; ++row) {
             const double got = r.tfrData[row / 2](row % 2, samples[s]);
-            QVERIFY2(std::abs(got - expected[row][s]) <= 1e-6 * expected[row][s],
-                     qPrintable(QString("ch %1 freq %2 sample %3: %4 vs mne %5").arg(row / 2).arg(row % 2).arg(samples[s]).arg(got, 0, 'g', 10).arg(expected[row][s], 0, 'g', 10)));
+            MNE_VERIFY2(std::abs(got - expected[row][s]) <= 1e-6 * expected[row][s],
+                        std::format("ch {} freq {} sample {}: {:.10g} vs mne {:.10g}", row / 2, row % 2, samples[s], got, expected[row][s]));
         }
         const double got = r1.tfrData[0](0, samples[s]);
-        QVERIFY2(std::abs(got - oneTaper[s]) <= 1e-6 * oneTaper[s],
-                 qPrintable(QString("one taper sample %1: %2 vs mne %3").arg(samples[s]).arg(got, 0, 'g', 10).arg(oneTaper[s], 0, 'g', 10)));
+        MNE_VERIFY2(std::abs(got - oneTaper[s]) <= 1e-6 * oneTaper[s],
+                    std::format("one taper sample {}: {:.10g} vs mne {:.10g}", samples[s], got, oneTaper[s]));
     }
 }
 
@@ -258,11 +252,11 @@ void TestDspMultitaper::testPsdMatchesMnePython()
     }
 
     const Spectrum r = Spectrum::multitaper(data, sfreq);
-    QCOMPARE(r.matPsd.cols(), 129);
+    MNE_COMPARE(r.matPsd.cols(), 129);
     for (int i = 0; i < 5; ++i)
         for (int ch = 0; ch < 2; ++ch)
-            QVERIFY2(std::abs(r.matPsd(ch, bins[i]) - expected[i][ch]) <= 1e-6 * expected[i][ch],
-                     qPrintable(QString("bin %1 ch %2: %3 vs mne %4").arg(bins[i]).arg(ch).arg(r.matPsd(ch, bins[i]), 0, 'g', 10).arg(expected[i][ch], 0, 'g', 10)));
+            MNE_VERIFY2(std::abs(r.matPsd(ch, bins[i]) - expected[i][ch]) <= 1e-6 * expected[i][ch],
+                        std::format("bin {} ch {}: {:.10g} vs mne {:.10g}", bins[i], ch, r.matPsd(ch, bins[i]), expected[i][ch]));
 }
 
 //=============================================================================================================
@@ -278,15 +272,15 @@ void TestDspMultitaper::testPsdSinusoidal()
 
     Spectrum result = Spectrum::multitaper(data, sfreq, 4.0);
 
-    QVERIFY(result.matPsd.rows() == 1);
-    QVERIFY(result.matPsd.cols() > 0);
-    QVERIFY(result.vecFreqs.size() == result.matPsd.cols());
+    MNE_VERIFY(result.matPsd.rows() == 1);
+    MNE_VERIFY(result.matPsd.cols() > 0);
+    MNE_VERIFY(result.vecFreqs.size() == result.matPsd.cols());
 
     // Find the peak frequency — should be near 10 Hz
     int peakIdx;
     result.matPsd.row(0).maxCoeff(&peakIdx);
     double peakFreq = result.vecFreqs(peakIdx);
-    QVERIFY(qAbs(peakFreq - 10.0) < 2.0); // Within 2 Hz
+    MNE_VERIFY(std::abs(peakFreq - 10.0) < 2.0); // Within 2 Hz
 }
 
 //=============================================================================================================
@@ -300,12 +294,12 @@ void TestDspMultitaper::testPsdOutputDimensions()
 
     Spectrum result = Spectrum::multitaper(data, sfreq);
 
-    QCOMPARE(static_cast<int>(result.matPsd.rows()), nChannels);
-    QVERIFY(result.matPsd.cols() > 0);
-    QCOMPARE(result.vecFreqs.size(), result.matPsd.cols());
+    MNE_COMPARE(static_cast<int>(result.matPsd.rows()), nChannels);
+    MNE_VERIFY(result.matPsd.cols() > 0);
+    MNE_COMPARE(result.vecFreqs.size(), result.matPsd.cols());
 
     // All PSD values should be non-negative
-    QVERIFY((result.matPsd.array() >= 0).all());
+    MNE_VERIFY((result.matPsd.array() >= 0).all());
 }
 
 //=============================================================================================================
@@ -319,8 +313,8 @@ void TestDspMultitaper::testPsdFrequencyRange()
     Spectrum result = Spectrum::multitaper(data, sfreq);
 
     // Frequencies should go from 0 to Nyquist
-    QVERIFY(result.vecFreqs(0) >= 0.0);
-    QVERIFY(result.vecFreqs(result.vecFreqs.size() - 1) <= sfreq / 2.0 + 1.0);
+    MNE_VERIFY(result.vecFreqs(0) >= 0.0);
+    MNE_VERIFY(result.vecFreqs(result.vecFreqs.size() - 1) <= sfreq / 2.0 + 1.0);
 }
 
 //=============================================================================================================
@@ -344,8 +338,8 @@ void TestDspMultitaper::testPsdMultiChannel()
     result.matPsd.row(0).maxCoeff(&peak0);
     result.matPsd.row(1).maxCoeff(&peak1);
 
-    QVERIFY(qAbs(result.vecFreqs(peak0) - 20.0) < 3.0);
-    QVERIFY(qAbs(result.vecFreqs(peak1) - 50.0) < 3.0);
+    MNE_VERIFY(std::abs(result.vecFreqs(peak0) - 20.0) < 3.0);
+    MNE_VERIFY(std::abs(result.vecFreqs(peak1) - 50.0) < 3.0);
 }
 
 //=============================================================================================================
@@ -358,9 +352,9 @@ void TestDspMultitaper::testTfrSinusoidal()
 
     AverageTFR result = AverageTFR::multitaperSlidingWindow(data, sfreq, 128, -1, 4.0);
 
-    QVERIFY(result.tfrData.size() > 0);
-    QVERIFY(result.vecFreqs.size() > 0);
-    QVERIFY(result.vecTimes.size() > 0);
+    MNE_VERIFY(result.tfrData.size() > 0);
+    MNE_VERIFY(result.vecFreqs.size() > 0);
+    MNE_VERIFY(result.vecTimes.size() > 0);
 }
 
 //=============================================================================================================
@@ -375,12 +369,12 @@ void TestDspMultitaper::testTfrOutputDimensions()
     AverageTFR result = AverageTFR::multitaperSlidingWindow(data, sfreq, 128);
 
     // Should have one TFR matrix per channel
-    QCOMPARE(result.tfrData.size(), nChannels);
+    MNE_COMPARE(result.tfrData.size(), nChannels);
 
     // Each TFR matrix: rows = nFreqs, cols = nTimes
     for (int ch = 0; ch < nChannels; ++ch) {
-        QCOMPARE(static_cast<int>(result.tfrData[ch].rows()), static_cast<int>(result.vecFreqs.size()));
-        QCOMPARE(static_cast<int>(result.tfrData[ch].cols()), static_cast<int>(result.vecTimes.size()));
+        MNE_COMPARE(static_cast<int>(result.tfrData[ch].rows()), static_cast<int>(result.vecFreqs.size()));
+        MNE_COMPARE(static_cast<int>(result.tfrData[ch].cols()), static_cast<int>(result.vecTimes.size()));
     }
 }
 
@@ -394,5 +388,4 @@ void TestDspMultitaper::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDspMultitaper)
-#include "test_dsp_multitaper.moc"
+MNE_TEST_MAIN(TestDspMultitaper, MNE_TEST(testDpssBasic), MNE_TEST(testDpssTaperCount), MNE_TEST(testDpssOrthogonality), MNE_TEST(testDpssEigenvaluesNearOne), MNE_TEST(testDpssPeriodicMatchesScipy), MNE_TEST(testPsdMatchesMnePython), MNE_TEST(testPsdSinusoidal), MNE_TEST(testPsdOutputDimensions), MNE_TEST(testPsdFrequencyRange), MNE_TEST(testPsdMultiChannel), MNE_TEST(testTfrSinusoidal), MNE_TEST(testTfrOutputDimensions), MNE_TEST(testTfrArrayMatchesMnePython))

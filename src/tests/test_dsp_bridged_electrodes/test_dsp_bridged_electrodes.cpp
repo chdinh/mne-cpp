@@ -14,17 +14,11 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/artifacts/bridged_electrodes.h>
 #include <mne/core/info.h>
 #include <mne/core/channel_info.h>
 #include <mne/io/fiff/fiff_constants.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -38,6 +32,7 @@
 
 #include <cmath>
 #include <random>
+#include <format>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -50,10 +45,8 @@ using namespace Eigen;
 /**
  * @brief Tests for bridged electrode detection.
  */
-class TestDspBridgedElectrodes : public QObject
+class TestDspBridgedElectrodes
 {
-    Q_OBJECT
-
 private:
     static Info makeTestInfo(int nEeg)
     {
@@ -66,7 +59,7 @@ private:
             ch.scanNo = i + 1;
             ch.logNo = i + 1;
             ch.kind = FIFFV_EEG_CH;
-            ch.ch_name = (QString("EEG%1").arg(i + 1)).toStdString();
+            ch.ch_name = std::format("EEG{}", i + 1);
             ch.range = 1.0f;
             ch.cal = 1.0f;
             ch.unit = 107;
@@ -99,7 +92,7 @@ private:
         return data;
     }
 
-private slots:
+public:
     void initTestCase()
     {
     }
@@ -112,7 +105,7 @@ private slots:
         auto bridged = compute_bridged_electrodes(data, info);
 
         // Should detect at least one bridge
-        QVERIFY2(!bridged.empty(), "Should detect bridged electrodes");
+        MNE_VERIFY2(!bridged.empty(), "Should detect bridged electrodes");
 
         // Check that the bridged pair includes our known bridge
         bool found = false;
@@ -123,7 +116,7 @@ private slots:
                 break;
             }
         }
-        QVERIFY2(found, "Should detect the specific bridged pair (2, 5)");
+        MNE_VERIFY2(found, "Should detect the specific bridged pair (2, 5)");
     }
 
     void testNoBridgeCleanData()
@@ -135,7 +128,7 @@ private slots:
         params.dElectricalDistanceThreshold = 0.1; // Strict threshold
 
         auto bridged = compute_bridged_electrodes(data, info, params);
-        QVERIFY2(bridged.empty(), "Clean data should have no bridges");
+        MNE_VERIFY2(bridged.empty(), "Clean data should have no bridges");
     }
 
     void testElectricalDistanceMatrix()
@@ -145,21 +138,21 @@ private slots:
 
         MatrixXd edist = compute_electrical_distance(data, info);
 
-        QCOMPARE(edist.rows(), static_cast<Eigen::Index>(4));
-        QCOMPARE(edist.cols(), static_cast<Eigen::Index>(4));
+        MNE_COMPARE(edist.rows(), static_cast<Eigen::Index>(4));
+        MNE_COMPARE(edist.cols(), static_cast<Eigen::Index>(4));
 
         // Diagonal should be zero
         for (int i = 0; i < 4; ++i) {
-            QCOMPARE(edist(i, i), 0.0);
+            MNE_COMPARE(edist(i, i), 0.0);
         }
 
         // Bridged pair should have very low distance
-        QVERIFY2(edist(0, 1) < 0.1,
-                 qPrintable(QString("Bridged distance=%1, expected < 0.1").arg(edist(0, 1))));
+        MNE_VERIFY2(edist(0, 1) < 0.1,
+                    std::format("Bridged distance={}, expected < 0.1", edist(0, 1)));
 
         // Non-bridged pairs should have higher distance
-        QVERIFY2(edist(0, 2) > 0.5,
-                 qPrintable(QString("Non-bridged distance=%1, expected > 0.5").arg(edist(0, 2))));
+        MNE_VERIFY2(edist(0, 2) > 0.5,
+                    std::format("Non-bridged distance={}, expected > 0.5", edist(0, 2)));
     }
 
     void testSymmetricDistance()
@@ -170,8 +163,8 @@ private slots:
         MatrixXd edist = compute_electrical_distance(data, info);
 
         double asymmetry = (edist - edist.transpose()).norm();
-        QVERIFY2(asymmetry < 1e-12,
-                 qPrintable(QString("Distance matrix asymmetry=%1").arg(asymmetry)));
+        MNE_VERIFY2(asymmetry < 1e-12,
+                    std::format("Distance matrix asymmetry={}", asymmetry));
     }
 
     void testThresholdAffectsResults()
@@ -188,8 +181,8 @@ private slots:
         auto bridgedStrict = compute_bridged_electrodes(data, info, strict);
         auto bridgedRelaxed = compute_bridged_electrodes(data, info, relaxed);
 
-        QVERIFY2(bridgedRelaxed.size() >= bridgedStrict.size(),
-                 "Relaxed threshold should find >= bridges than strict");
+        MNE_VERIFY2(bridgedRelaxed.size() >= bridgedStrict.size(),
+                    "Relaxed threshold should find >= bridges than strict");
     }
 
     void testNoEegChannels()
@@ -203,7 +196,7 @@ private slots:
             ch.scanNo = i + 1;
             ch.logNo = i + 1;
             ch.kind = FIFFV_MEG_CH;
-            ch.ch_name = (QString("MEG%1").arg(i + 1)).toStdString();
+            ch.ch_name = std::format("MEG{}", i + 1);
             ch.range = 1.0f;
             ch.cal = 1.0f;
             info.chs.push_back(ch);
@@ -212,7 +205,7 @@ private slots:
 
         MatrixXd data = MatrixXd::Random(3, 100);
         auto bridged = compute_bridged_electrodes(data, info);
-        QVERIFY(bridged.empty());
+        MNE_VERIFY(bridged.empty());
     }
 
     void testSingleEegChannel()
@@ -220,7 +213,7 @@ private slots:
         Info info = makeTestInfo(1);
         MatrixXd data = MatrixXd::Random(1, 100);
         auto bridged = compute_bridged_electrodes(data, info);
-        QVERIFY(bridged.empty());
+        MNE_VERIFY(bridged.empty());
     }
 
     void cleanupTestCase()
@@ -230,5 +223,4 @@ private slots:
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDspBridgedElectrodes)
-#include "test_dsp_bridged_electrodes.moc"
+MNE_TEST_MAIN(TestDspBridgedElectrodes, MNE_TEST(testDetectsBridgedPair), MNE_TEST(testNoBridgeCleanData), MNE_TEST(testElectricalDistanceMatrix), MNE_TEST(testSymmetricDistance), MNE_TEST(testThresholdAffectsResults), MNE_TEST(testNoEegChannels), MNE_TEST(testSingleEegChannel))

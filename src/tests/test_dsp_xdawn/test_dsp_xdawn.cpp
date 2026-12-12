@@ -10,13 +10,16 @@
  * @brief    Unit tests for xDAWN spatial filtering.
  */
 
-#include <QtTest/QtTest>
 
+#include "../common/mne_test.h"
 #include <mne/dsp/xdawn.h>
 
 #include <Eigen/Dense>
 
 #include <random>
+#include <format>
+#include <vector>
+#include <cmath>
 
 using namespace mne;
 using namespace Eigen;
@@ -100,23 +103,21 @@ double rayleighQuotient(const VectorXd& w, const MatrixXd& signalCov, const Matr
 
 } // anonymous namespace
 
-class TestDspXdawn : public QObject
+class TestDspXdawn
 {
-    Q_OBJECT
-
-private slots:
+public:
     void fit_resultDimensions()
     {
         SyntheticXdawnData synth = makeSyntheticEpochs();
         Xdawn res = Xdawn::fit(synth.epochs, 1, 3);
 
-        QVERIFY(res.bValid);
-        QCOMPARE(res.matFilters.rows(), 6);
-        QCOMPARE(res.matFilters.cols(), 3);
-        QCOMPARE(res.matPatterns.rows(), 6);
-        QCOMPARE(res.matPatterns.cols(), 3);
-        QCOMPARE(res.matTargetEvoked.rows(), 6);
-        QCOMPARE(res.matTargetEvoked.cols(), 160);
+        MNE_VERIFY(res.bValid);
+        MNE_COMPARE(res.matFilters.rows(), 6);
+        MNE_COMPARE(res.matFilters.cols(), 3);
+        MNE_COMPARE(res.matPatterns.rows(), 6);
+        MNE_COMPARE(res.matPatterns.cols(), 3);
+        MNE_COMPARE(res.matTargetEvoked.rows(), 6);
+        MNE_COMPARE(res.matTargetEvoked.cols(), 160);
     }
 
     void apply_componentDimensions()
@@ -125,15 +126,15 @@ private slots:
         Xdawn res = Xdawn::fit(synth.epochs, 1, 4);
         MatrixXd comp = res.apply(synth.epochs.front().data);
 
-        QCOMPARE(comp.rows(), 4);
-        QCOMPARE(comp.cols(), 160);
+        MNE_COMPARE(comp.rows(), 4);
+        MNE_COMPARE(comp.cols(), 160);
     }
 
     void firstComponent_maximizesGeneralizedSnr()
     {
         SyntheticXdawnData synth = makeSyntheticEpochs();
         Xdawn res = Xdawn::fit(synth.epochs, 1, 4);
-        QVERIFY(res.bValid);
+        MNE_VERIFY(res.bValid);
 
         const VectorXd firstFilter = res.matFilters.col(0);
         const VectorXd secondFilter = res.matFilters.col(1);
@@ -149,14 +150,10 @@ private slots:
         }
         meanRawScore /= static_cast<double>(res.matFilters.rows());
 
-        QVERIFY2(firstScore >= secondScore,
-                 qPrintable(QString("First xDAWN filter score (%1) should be >= second filter score (%2).")
-                                .arg(firstScore)
-                                .arg(secondScore)));
-        QVERIFY2(firstScore > meanRawScore,
-                 qPrintable(QString("First xDAWN filter score (%1) did not exceed mean raw-channel score (%2).")
-                                .arg(firstScore)
-                                .arg(meanRawScore)));
+        MNE_VERIFY2(firstScore >= secondScore,
+                    std::format("First xDAWN filter score ({}) should be >= second filter score ({}).", firstScore, secondScore));
+        MNE_VERIFY2(firstScore > meanRawScore,
+                    std::format("First xDAWN filter score ({}) did not exceed mean raw-channel score ({}).", firstScore, meanRawScore));
     }
 
     void fit_missingTarget_returnsInvalid()
@@ -164,36 +161,35 @@ private slots:
         SyntheticXdawnData synth = makeSyntheticEpochs();
         Xdawn res = Xdawn::fit(synth.epochs, 99, 2);
 
-        QVERIFY(!res.bValid);
-        QVERIFY(res.matFilters.size() == 0);
+        MNE_VERIFY(!res.bValid);
+        MNE_VERIFY(res.matFilters.size() == 0);
 
         // No epochs, only rejected ones, empty or mismatched epochs are refused too
-        QVERIFY(!Xdawn::fit({}, 1, 2).bValid);
+        MNE_VERIFY(!Xdawn::fit({}, 1, 2).bValid);
         std::vector<EpochData> rejected = synth.epochs;
         for (EpochData& ep : rejected)
             ep.bReject = true;
-        QVERIFY(!Xdawn::fit(rejected, 1, 2).bValid);
+        MNE_VERIFY(!Xdawn::fit(rejected, 1, 2).bValid);
         std::vector<EpochData> empty(1);
-        QVERIFY(!Xdawn::fit(empty, 0, 2).bValid);
+        MNE_VERIFY(!Xdawn::fit(empty, 0, 2).bValid);
         std::vector<EpochData> mismatched = synth.epochs;
         mismatched.back().data.conservativeResize(mismatched.back().data.rows() - 1, Eigen::NoChange);
-        QVERIFY(!Xdawn::fit(mismatched, 1, 2).bValid);
+        MNE_VERIFY(!Xdawn::fit(mismatched, 1, 2).bValid);
 
         // An invalid result passes epochs through denoising and yields no components
         const MatrixXd& epoch = synth.epochs.front().data;
-        QCOMPARE(res.denoise(epoch), epoch);
-        QCOMPARE(res.apply(epoch).size(), Index(0));
+        MNE_COMPARE(res.denoise(epoch), epoch);
+        MNE_COMPARE(res.apply(epoch).size(), Index(0));
 
         // A valid one refuses other channel counts and clamps the number of components
         const Xdawn fitted = Xdawn::fit(synth.epochs, 1, 2);
-        QVERIFY(fitted.bValid);
+        MNE_VERIFY(fitted.bValid);
         const MatrixXd fewer = epoch.topRows(epoch.rows() - 1);
-        QCOMPARE(fitted.apply(fewer).size(), Index(0));
-        QCOMPARE(fitted.denoise(fewer).size(), Index(0));
-        QCOMPARE(fitted.denoise(epoch, 0), fitted.denoise(epoch, 99));
-        QCOMPARE(fitted.denoiseEpochs(synth.epochs, 1).front().data, fitted.denoise(epoch, 1));
+        MNE_COMPARE(fitted.apply(fewer).size(), Index(0));
+        MNE_COMPARE(fitted.denoise(fewer).size(), Index(0));
+        MNE_COMPARE(fitted.denoise(epoch, 0), fitted.denoise(epoch, 99));
+        MNE_COMPARE(fitted.denoiseEpochs(synth.epochs, 1).front().data, fitted.denoise(epoch, 1));
     }
 };
 
-QTEST_MAIN(TestDspXdawn)
-#include "test_dsp_xdawn.moc"
+MNE_TEST_MAIN(TestDspXdawn, MNE_TEST(fit_resultDimensions), MNE_TEST(apply_componentDimensions), MNE_TEST(firstComponent_maximizesGeneralizedSnr), MNE_TEST(fit_missingTarget_returnsInvalid))

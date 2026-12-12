@@ -14,15 +14,9 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/ica/picard_ica.h>
 #include <mne/dsp/ica/ica.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -37,6 +31,9 @@
 #include <cmath>
 #include <random>
 #include <numbers>
+#include <format>
+#include <vector>
+#include <algorithm>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -47,11 +44,9 @@ using namespace Eigen;
 
 //=============================================================================================================
 
-class TestPicardIca : public QObject
+class TestPicardIca
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void testBasicRun();
     void testDimensions();
@@ -110,8 +105,8 @@ void TestPicardIca::initTestCase()
 void TestPicardIca::testBasicRun()
 {
     ICA result = PicardICA::run(m_mixedData, 3);
-    QVERIFY(result.matSources.rows() == 3);
-    QVERIFY(result.matSources.cols() == m_nSamples);
+    MNE_VERIFY(result.matSources.rows() == 3);
+    MNE_VERIFY(result.matSources.cols() == m_nSamples);
 }
 
 //=============================================================================================================
@@ -119,11 +114,11 @@ void TestPicardIca::testBasicRun()
 void TestPicardIca::testDimensions()
 {
     ICA result = PicardICA::run(m_mixedData, 3);
-    QCOMPARE(static_cast<int>(result.matUnmixing.rows()), 3);
-    QCOMPARE(static_cast<int>(result.matUnmixing.cols()), m_nCh);
-    QCOMPARE(static_cast<int>(result.matMixing.rows()), m_nCh);
-    QCOMPARE(static_cast<int>(result.matMixing.cols()), 3);
-    QCOMPARE(static_cast<int>(result.vecMean.size()), m_nCh);
+    MNE_COMPARE(static_cast<int>(result.matUnmixing.rows()), 3);
+    MNE_COMPARE(static_cast<int>(result.matUnmixing.cols()), m_nCh);
+    MNE_COMPARE(static_cast<int>(result.matMixing.rows()), m_nCh);
+    MNE_COMPARE(static_cast<int>(result.matMixing.cols()), 3);
+    MNE_COMPARE(static_cast<int>(result.vecMean.size()), m_nCh);
 }
 
 //=============================================================================================================
@@ -131,7 +126,7 @@ void TestPicardIca::testDimensions()
 void TestPicardIca::testConvergence()
 {
     ICA result = PicardICA::run(m_mixedData, 3, 1000, 1e-4);
-    QVERIFY(result.bConverged);
+    MNE_VERIFY(result.bConverged);
 }
 
 //=============================================================================================================
@@ -151,8 +146,8 @@ void TestPicardIca::testSourceSeparation()
                 (recovered.norm() * orig.norm());
             maxCorr = std::max(maxCorr, r);
         }
-        QVERIFY2(maxCorr > 0.8,
-                 qPrintable(QString("Component %1 max correlation %2 < 0.8").arg(k).arg(maxCorr)));
+        MNE_VERIFY2(maxCorr > 0.8,
+                    std::format("Component {} max correlation {} < 0.8", k, maxCorr));
     }
 }
 
@@ -161,9 +156,9 @@ void TestPicardIca::testSourceSeparation()
 void TestPicardIca::testReducedComponents()
 {
     ICA result = PicardICA::run(m_mixedData, 2);
-    QCOMPARE(static_cast<int>(result.matSources.rows()), 2);
-    QCOMPARE(static_cast<int>(result.matUnmixing.rows()), 2);
-    QCOMPARE(static_cast<int>(result.matMixing.cols()), 2);
+    MNE_COMPARE(static_cast<int>(result.matSources.rows()), 2);
+    MNE_COMPARE(static_cast<int>(result.matUnmixing.rows()), 2);
+    MNE_COMPARE(static_cast<int>(result.matMixing.cols()), 2);
 }
 
 //=============================================================================================================
@@ -177,7 +172,7 @@ void TestPicardIca::testMixingUnmixingInverse()
     // Each row of WA should have exactly one dominant element
     for (int i = 0; i < 3; ++i) {
         double maxVal = WA.row(i).cwiseAbs().maxCoeff();
-        QVERIFY2(maxVal > 0.5, qPrintable(QString("Row %1 max %2 < 0.5").arg(i).arg(maxVal)));
+        MNE_VERIFY2(maxVal > 0.5, std::format("Row {} max {} < 0.5", i, maxVal));
     }
 }
 
@@ -195,8 +190,8 @@ void TestPicardIca::testMeanRestoration()
     // The mean should be close to addedMean + original mean
     for (int i = 0; i < m_nCh; ++i) {
         double expected = m_mixedData.row(i).mean() + 5.0;
-        QVERIFY2(std::abs(result.vecMean[i] - expected) < 0.1,
-                 qPrintable(QString("Mean ch %1: %2 vs %3").arg(i).arg(result.vecMean[i]).arg(expected)));
+        MNE_VERIFY2(std::abs(result.vecMean[i] - expected) < 0.1,
+                    std::format("Mean ch {}: {} vs {}", i, result.vecMean[i], expected));
     }
 }
 
@@ -210,12 +205,12 @@ void TestPicardIca::testExcludeViaICA()
     std::vector<int> exclude = {0};
     MatrixXd cleaned = result.excludeComponents(m_mixedData, exclude);
 
-    QCOMPARE(static_cast<int>(cleaned.rows()), m_nCh);
-    QCOMPARE(static_cast<int>(cleaned.cols()), m_nSamples);
+    MNE_COMPARE(static_cast<int>(cleaned.rows()), m_nCh);
+    MNE_COMPARE(static_cast<int>(cleaned.cols()), m_nSamples);
 
     // Cleaned data should differ from original
     double diff = (cleaned - m_mixedData).norm();
-    QVERIFY(diff > 0.1);
+    MNE_VERIFY(diff > 0.1);
 }
 
 //=============================================================================================================
@@ -225,7 +220,7 @@ void TestPicardIca::testInsufficientData()
     MatrixXd small(1, 5);
     small.setRandom();
     ICA result = PicardICA::run(small);
-    QVERIFY(result.matSources.size() == 0);
+    MNE_VERIFY(result.matSources.size() == 0);
 }
 
 //=============================================================================================================
@@ -234,7 +229,7 @@ void TestPicardIca::testSingleComponent()
 {
     // Extract all channels as components (default nComponents = -1)
     ICA result = PicardICA::run(m_mixedData);
-    QCOMPARE(static_cast<int>(result.matSources.rows()), m_nCh);
+    MNE_COMPARE(static_cast<int>(result.matSources.rows()), m_nCh);
 }
 
 //=============================================================================================================
@@ -243,5 +238,4 @@ void TestPicardIca::cleanupTestCase()
 {
 }
 
-QTEST_GUILESS_MAIN(TestPicardIca)
-#include "test_picard_ica.moc"
+MNE_TEST_MAIN(TestPicardIca, MNE_TEST(testBasicRun), MNE_TEST(testDimensions), MNE_TEST(testConvergence), MNE_TEST(testSourceSeparation), MNE_TEST(testReducedComponents), MNE_TEST(testMixingUnmixingInverse), MNE_TEST(testMeanRestoration), MNE_TEST(testExcludeViaICA), MNE_TEST(testInsufficientData), MNE_TEST(testSingleComponent))

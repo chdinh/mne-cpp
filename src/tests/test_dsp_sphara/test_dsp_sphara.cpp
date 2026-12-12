@@ -10,8 +10,8 @@
  * @brief    Unit tests for SPHARA projector construction.
  */
 
-#include <QtTest/QtTest>
 
+#include "../common/mne_test.h"
 #include <mne/dsp/sphara.h>
 
 #include <Eigen/Core>
@@ -19,11 +19,9 @@
 using namespace mne;
 using namespace Eigen;
 
-class TestDspSphara : public QObject
+class TestDspSphara
 {
-    Q_OBJECT
-
-private slots:
+public:
     void makeSpharaProjector_emptyBasis_returnsIdentity();
     void makeSpharaProjector_simpleProjector_matchesExpectedBlock();
     void makeSpharaProjector_skipReplicatesAcrossSensorGroups();
@@ -36,7 +34,7 @@ void TestDspSphara::makeSpharaProjector_emptyBasis_returnsIdentity()
     indices << 0, 1, 2;
 
     MatrixXd projector = make_sphara_projector(basis, indices, 3, 1);
-    QVERIFY(projector.isApprox(MatrixXd::Identity(3, 3)));
+    MNE_VERIFY(projector.isApprox(MatrixXd::Identity(3, 3)));
 }
 
 void TestDspSphara::makeSpharaProjector_simpleProjector_matchesExpectedBlock()
@@ -61,7 +59,7 @@ void TestDspSphara::makeSpharaProjector_simpleProjector_matchesExpectedBlock()
     expected(3, 0) = 0.0;
     expected(3, 3) = 0.0;
 
-    QVERIFY(projector.isApprox(expected));
+    MNE_VERIFY(projector.isApprox(expected));
 }
 
 void TestDspSphara::makeSpharaProjector_skipReplicatesAcrossSensorGroups()
@@ -84,8 +82,7 @@ void TestDspSphara::makeSpharaProjector_skipReplicatesAcrossSensorGroups()
     expected(3, 1) = 0.0;
     expected(3, 3) = 0.0;
 
-    QVERIFY(projector.isApprox(expected));
+    MNE_VERIFY(projector.isApprox(expected));
 }
 
-QTEST_MAIN(TestDspSphara)
-#include "test_dsp_sphara.moc"
+MNE_TEST_MAIN(TestDspSphara, MNE_TEST(makeSpharaProjector_emptyBasis_returnsIdentity), MNE_TEST(makeSpharaProjector_simpleProjector_matchesExpectedBlock), MNE_TEST(makeSpharaProjector_skipReplicatesAcrossSensorGroups))

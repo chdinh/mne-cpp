@@ -14,13 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/artifacts/bad_channel_detector.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -34,6 +29,8 @@
 
 #include <cmath>
 #include <numbers>
+#include <vector>
+#include <algorithm>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -65,11 +62,9 @@ MatrixXd makeSineMatrix(int nCh, int nSamp, double sFreq, double freqHz)
 
 //=============================================================================================================
 
-class TestDspBadChannelDetector : public QObject
+class TestDspBadChannelDetector
 {
-    Q_OBJECT
-
-private slots:
+public:
     // ---- detectFlat ----
     void detectFlat_identifiesZeroChannel();
     void detectFlat_identifiesSubThresholdChannel();
@@ -103,8 +98,8 @@ void TestDspBadChannelDetector::detectFlat_identifiesZeroChannel()
     data.row(2).setZero();
 
     auto bad = BadChannelDetector::detectFlat(data, 1e-10);
-    QVERIFY(std::ranges::contains(bad, 2));
-    QVERIFY(!std::ranges::contains(bad, 0));
+    MNE_VERIFY(std::ranges::contains(bad, 2));
+    MNE_VERIFY(!std::ranges::contains(bad, 0));
 }
 
 //=============================================================================================================
@@ -117,7 +112,7 @@ void TestDspBadChannelDetector::detectFlat_identifiesSubThresholdChannel()
     data.row(1) = RowVectorXd::Constant(nSamp, 0.0) + RowVectorXd::LinSpaced(nSamp, 0.0, 1e-15);
 
     auto bad = BadChannelDetector::detectFlat(data, 1e-13);
-    QVERIFY(std::ranges::contains(bad, 1));
+    MNE_VERIFY(std::ranges::contains(bad, 1));
 }
 
 //=============================================================================================================
@@ -128,7 +123,7 @@ void TestDspBadChannelDetector::detectFlat_leavesNormalChannelUnflagged()
     MatrixXd data = makeSineMatrix(nCh, nSamp, 1000.0, 20.0);
 
     auto bad = BadChannelDetector::detectFlat(data, 1e-13);
-    QVERIFY(bad.empty());
+    MNE_VERIFY(bad.empty());
 }
 
 //=============================================================================================================
@@ -137,7 +132,7 @@ void TestDspBadChannelDetector::detectFlat_allFlatReturnsAllIndices()
 {
     MatrixXd data = MatrixXd::Zero(4, 200);
     auto bad = BadChannelDetector::detectFlat(data, 1e-13);
-    QCOMPARE(bad.size(), 4);
+    MNE_COMPARE(bad.size(), 4);
 }
 
 //=============================================================================================================
@@ -158,7 +153,7 @@ void TestDspBadChannelDetector::detectHighVariance_identifiesNoisyChannel()
         data(5, t) = 1e-9 * std::sin(2.0 * std::numbers::pi * 50.0 * t / 1000.0 + 0.7);
 
     auto bad = BadChannelDetector::detectHighVariance(data, 4.0);
-    QVERIFY(std::ranges::contains(bad, 5));
+    MNE_VERIFY(std::ranges::contains(bad, 5));
 }
 
 //=============================================================================================================
@@ -170,7 +165,7 @@ void TestDspBadChannelDetector::detectHighVariance_leavesNormalChannelsUnflagged
     MatrixXd data = makeSineMatrix(nCh, nSamp, 1000.0, 10.0);
 
     auto bad = BadChannelDetector::detectHighVariance(data, 4.0);
-    QVERIFY(bad.empty());
+    MNE_VERIFY(bad.empty());
 }
 
 //=============================================================================================================
@@ -179,7 +174,7 @@ void TestDspBadChannelDetector::detectHighVariance_tooFewChannels_returnsEmpty()
 {
     MatrixXd data = MatrixXd::Random(2, 500);
     auto bad = BadChannelDetector::detectHighVariance(data, 4.0);
-    QVERIFY(bad.empty());
+    MNE_VERIFY(bad.empty());
 }
 
 //=============================================================================================================
@@ -198,7 +193,7 @@ void TestDspBadChannelDetector::detectLowCorrelation_identifiesUncorrelatedChann
         data(4, t) = static_cast<double>(rand()) / RAND_MAX - 0.5;
 
     auto bad = BadChannelDetector::detectLowCorrelation(data, 0.4, 3);
-    QVERIFY(std::ranges::contains(bad, 4));
+    MNE_VERIFY(std::ranges::contains(bad, 4));
 }
 
 //=============================================================================================================
@@ -209,7 +204,7 @@ void TestDspBadChannelDetector::detectLowCorrelation_correlatedChannels_unflagge
     MatrixXd data = makeSineMatrix(nCh, nSamp, 1000.0, 10.0);
 
     auto bad = BadChannelDetector::detectLowCorrelation(data, 0.4, 3);
-    QVERIFY(bad.empty());
+    MNE_VERIFY(bad.empty());
 }
 
 //=============================================================================================================
@@ -218,7 +213,7 @@ void TestDspBadChannelDetector::detectLowCorrelation_singleChannel_returnsEmpty(
 {
     MatrixXd data = MatrixXd::Random(1, 500);
     auto bad = BadChannelDetector::detectLowCorrelation(data, 0.4, 3);
-    QVERIFY(bad.empty());
+    MNE_VERIFY(bad.empty());
 }
 
 //=============================================================================================================
@@ -245,14 +240,14 @@ void TestDspBadChannelDetector::detect_unionOfAllThree()
     auto bad = BadChannelDetector::detect(data, p);
 
     // Both flagged channels must appear exactly once
-    QVERIFY(std::ranges::contains(bad, 0));
-    QVERIFY(std::ranges::contains(bad, 6));
+    MNE_VERIFY(std::ranges::contains(bad, 0));
+    MNE_VERIFY(std::ranges::contains(bad, 6));
 
     // No duplicates
     std::vector<int> sorted = bad;
     std::sort(sorted.begin(), sorted.end());
     auto it = std::unique(sorted.begin(), sorted.end());
-    QCOMPARE(it, sorted.end());
+    MNE_COMPARE(it, sorted.end());
 }
 
 //=============================================================================================================
@@ -269,10 +264,9 @@ void TestDspBadChannelDetector::detect_noDefaults_clean_returnsEmpty()
     p.dCorrThresh = 0.4;
 
     auto bad = BadChannelDetector::detect(data, p);
-    QVERIFY(bad.empty());
+    MNE_VERIFY(bad.empty());
 }
 
 //=============================================================================================================
 
-QTEST_MAIN(TestDspBadChannelDetector)
-#include "test_dsp_bad_channel_detector.moc"
+MNE_TEST_MAIN(TestDspBadChannelDetector, MNE_TEST(detectFlat_identifiesZeroChannel), MNE_TEST(detectFlat_identifiesSubThresholdChannel), MNE_TEST(detectFlat_leavesNormalChannelUnflagged), MNE_TEST(detectFlat_allFlatReturnsAllIndices), MNE_TEST(detectHighVariance_identifiesNoisyChannel), MNE_TEST(detectHighVariance_leavesNormalChannelsUnflagged), MNE_TEST(detectHighVariance_tooFewChannels_returnsEmpty), MNE_TEST(detectLowCorrelation_identifiesUncorrelatedChannel), MNE_TEST(detectLowCorrelation_correlatedChannels_unflagged), MNE_TEST(detectLowCorrelation_singleChannel_returnsEmpty), MNE_TEST(detect_unionOfAllThree), MNE_TEST(detect_noDefaults_clean_returnsEmpty))

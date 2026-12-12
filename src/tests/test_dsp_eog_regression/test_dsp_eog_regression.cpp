@@ -14,16 +14,12 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/artifacts/eog_regression.h>
 #include <mne/core/info.h>
 #include <mne/core/channel_info.h>
 #include <mne/io/fiff/fiff_constants.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -37,6 +33,8 @@
 
 #include <cmath>
 #include <numbers>
+#include <format>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -49,10 +47,8 @@ using namespace Eigen;
 /**
  * @brief Tests for EOGRegression class.
  */
-class TestDspEogRegression : public QObject
+class TestDspEogRegression
 {
-    Q_OBJECT
-
 private:
     //=========================================================================================================
     /**
@@ -71,23 +67,23 @@ private:
         info.nchan = 5;
         info.sfreq = 1000.0;
 
-        QStringList names = {"MEG1", "MEG2", "EEG1", "EOG1", "EOG2"};
-        QList<int> kinds = {FIFFV_MEG_CH, FIFFV_MEG_CH, FIFFV_EEG_CH,
-                            FIFFV_EOG_CH, FIFFV_EOG_CH};
+        mne::StringList names = {"MEG1", "MEG2", "EEG1", "EOG1", "EOG2"};
+        std::vector<int> kinds = {FIFFV_MEG_CH, FIFFV_MEG_CH, FIFFV_EEG_CH,
+                                  FIFFV_EOG_CH, FIFFV_EOG_CH};
 
         for (int i = 0; i < 5; ++i) {
             ChannelInfo ch;
             ch.scanNo = i + 1;
             ch.logNo = i + 1;
             ch.kind = kinds[i];
-            ch.ch_name = names[i].toStdString();
+            ch.ch_name = names[i];
             ch.range = 1.0f;
             ch.cal = 1.0f;
             ch.unit = kinds[i] == FIFFV_MEG_CH ? FIFF_UNIT_T : FIFF_UNIT_V;
             ch.unit_mul = 0;
             ch.coord_frame = 0;
             info.chs.push_back(ch);
-            info.ch_names.push_back(names[i].toStdString());
+            info.ch_names.push_back(names[i]);
         }
 
         return info;
@@ -148,7 +144,7 @@ private:
         return std::sqrt(v.squaredNorm() / static_cast<double>(v.size()));
     }
 
-private slots:
+public:
     //=========================================================================================================
     /**
      * @brief EOG artifact amplitude should be reduced by >80% after fitApply.
@@ -171,7 +167,7 @@ private slots:
         }
         data *= 1e-5;
         Info info;
-        const QList<int> kinds{FIFFV_SEEG_CH, FIFFV_SEEG_CH, FIFFV_SEEG_CH, FIFFV_STIM_CH, FIFFV_EOG_CH, FIFFV_EOG_CH};
+        const std::vector<int> kinds{FIFFV_SEEG_CH, FIFFV_SEEG_CH, FIFFV_SEEG_CH, FIFFV_STIM_CH, FIFFV_EOG_CH, FIFFV_EOG_CH};
         const StringList names{"EEG1", "EEG2", "EEG3", "STI", "EOG1", "EOG2"};
         for (int i = 0; i < 6; ++i) {
             ChannelInfo ch;
@@ -189,15 +185,15 @@ private slots:
         reg.apply(data, info);
         MatrixXd expected(2, 2);
         expected << 0.8010814086290897, 0.00240334589394143, 0.30073710196663533, -0.5979629657184007;
-        QVERIFY2((reg.coefficients() - expected).cwiseAbs().maxCoeff() < 1e-12, "coefficients differ from mne");
+        MNE_VERIFY2((reg.coefficients() - expected).cwiseAbs().maxCoeff() < 1e-12, "coefficients differ from mne");
         const auto near = [](double a, double b) {
             return std::abs(a - b) <= 1e-9 * std::abs(b);
         };
-        QVERIFY(near(data(0, 0), 2.2489904041658036e-05) && near(data(0, n - 1), 2.7367144766439542e-05));
-        QVERIFY(near(data.row(0).sum(), 0.011265520590820817));
-        QVERIFY(near(data(1, 0), -4.5549728635560728e-06) && near(data(1, n - 1), -1.1170559526140545e-05));
-        QVERIFY(near(data.row(1).sum(), -0.004261647161752561));
-        QCOMPARE(data.bottomRows(4), original.bottomRows(4));
+        MNE_VERIFY(near(data(0, 0), 2.2489904041658036e-05) && near(data(0, n - 1), 2.7367144766439542e-05));
+        MNE_VERIFY(near(data.row(0).sum(), 0.011265520590820817));
+        MNE_VERIFY(near(data(1, 0), -4.5549728635560728e-06) && near(data(1, n - 1), -1.1170559526140545e-05));
+        MNE_VERIFY(near(data.row(1).sum(), -0.004261647161752561));
+        MNE_COMPARE(data.bottomRows(4), original.bottomRows(4));
     }
 
     void testFitApplyReducesEog()
@@ -218,10 +214,8 @@ private slots:
         double rmsAfter = rms(RowVectorXd(data.row(1) - cleanSine));
 
         // EOG contribution should be reduced by >80%
-        QVERIFY2(rmsAfter < 0.2 * rmsBefore,
-                 qPrintable(QString("EOG RMS not reduced enough: before=%1 after=%2")
-                                .arg(rmsBefore)
-                                .arg(rmsAfter)));
+        MNE_VERIFY2(rmsAfter < 0.2 * rmsBefore,
+                    std::format("EOG RMS not reduced enough: before={} after={}", rmsBefore, rmsAfter));
     }
 
     //=========================================================================================================
@@ -237,9 +231,9 @@ private slots:
         EOGRegression::fitApply(data, info);
 
         // Channel 1 (MEG2) had EOG contamination — should be changed
-        QVERIFY(!data.row(1).isApprox(dataBefore.row(1), 1e-10));
+        MNE_VERIFY(!data.row(1).isApprox(dataBefore.row(1), 1e-10));
         // Channel 2 (EEG1) had EOG contamination — should be changed
-        QVERIFY(!data.row(2).isApprox(dataBefore.row(2), 1e-10));
+        MNE_VERIFY(!data.row(2).isApprox(dataBefore.row(2), 1e-10));
     }
 
     //=========================================================================================================
@@ -255,9 +249,9 @@ private slots:
         EOGRegression::fitApply(data, info);
 
         // EOG1 (channel 3) unchanged
-        QVERIFY(data.row(3).isApprox(dataBefore.row(3), 1e-12));
+        MNE_VERIFY(data.row(3).isApprox(dataBefore.row(3), 1e-12));
         // EOG2 (channel 4) unchanged
-        QVERIFY(data.row(4).isApprox(dataBefore.row(4), 1e-12));
+        MNE_VERIFY(data.row(4).isApprox(dataBefore.row(4), 1e-12));
     }
 
     //=========================================================================================================
@@ -274,10 +268,10 @@ private slots:
         EOGRegression reg;
         reg.fit(data, info, eogNames);
 
-        QVERIFY(reg.isFitted());
+        MNE_VERIFY(reg.isFitted());
         // The data channels MEG1, MEG2, EEG1 x EOG1; the unused EOG2 is not a data channel
-        QCOMPARE(reg.coefficients().rows(), static_cast<Eigen::Index>(3));
-        QCOMPARE(reg.coefficients().cols(), static_cast<Eigen::Index>(1));
+        MNE_COMPARE(reg.coefficients().rows(), static_cast<Eigen::Index>(3));
+        MNE_COMPARE(reg.coefficients().cols(), static_cast<Eigen::Index>(1));
     }
 
     //=========================================================================================================
@@ -292,10 +286,10 @@ private slots:
         EOGRegression reg;
         reg.fit(data, info); // no explicit EOG list — auto-detect
 
-        QVERIFY(reg.isFitted());
+        MNE_VERIFY(reg.isFitted());
         // 3 target channels (MEG1, MEG2, EEG1) x 2 EOG channels (EOG1, EOG2)
-        QCOMPARE(reg.coefficients().rows(), static_cast<Eigen::Index>(3));
-        QCOMPARE(reg.coefficients().cols(), static_cast<Eigen::Index>(2));
+        MNE_COMPARE(reg.coefficients().rows(), static_cast<Eigen::Index>(3));
+        MNE_COMPARE(reg.coefficients().cols(), static_cast<Eigen::Index>(2));
     }
 
     //=========================================================================================================
@@ -312,8 +306,8 @@ private slots:
 
         // n_targets x n_eog = 3 x 2
         const MatrixXd& beta = reg.coefficients();
-        QCOMPARE(beta.rows(), static_cast<Eigen::Index>(3));
-        QCOMPARE(beta.cols(), static_cast<Eigen::Index>(2));
+        MNE_COMPARE(beta.rows(), static_cast<Eigen::Index>(3));
+        MNE_COMPARE(beta.cols(), static_cast<Eigen::Index>(2));
 
         // Check that the regression coefficients match the known mixing.
         // Use a relaxed tolerance for "should be zero" coefficients because
@@ -323,16 +317,16 @@ private slots:
         const double tolCoeff = 0.15;
 
         // Channel 0 (MEG1): no EOG => beta(0,:) ≈ [0, 0]
-        QVERIFY(std::abs(beta(0, 0)) < tolZero);
-        QVERIFY(std::abs(beta(0, 1)) < tolZero);
+        MNE_VERIFY(std::abs(beta(0, 0)) < tolZero);
+        MNE_VERIFY(std::abs(beta(0, 1)) < tolZero);
 
         // Channel 1 (MEG2): 2.0 * EOG1 => beta(1,0) ≈ 2.0, beta(1,1) ≈ 0
-        QVERIFY(std::abs(beta(1, 0) - 2.0) < tolCoeff);
-        QVERIFY(std::abs(beta(1, 1)) < tolZero);
+        MNE_VERIFY(std::abs(beta(1, 0) - 2.0) < tolCoeff);
+        MNE_VERIFY(std::abs(beta(1, 1)) < tolZero);
 
         // Channel 2 (EEG1): 1.5 * EOG1 + 0.5 * EOG2 => beta(2,0) ≈ 1.5, beta(2,1) ≈ 0.5
-        QVERIFY(std::abs(beta(2, 0) - 1.5) < tolCoeff);
-        QVERIFY(std::abs(beta(2, 1) - 0.5) < tolCoeff);
+        MNE_VERIFY(std::abs(beta(2, 0) - 1.5) < tolCoeff);
+        MNE_VERIFY(std::abs(beta(2, 1) - 0.5) < tolCoeff);
     }
 
     //=========================================================================================================
@@ -346,22 +340,22 @@ private slots:
         info.nchan = 2;
         info.sfreq = 1000.0;
 
-        QStringList names = {"MEG1", "EEG1"};
-        QList<int> kinds = {FIFFV_MEG_CH, FIFFV_EEG_CH};
+        mne::StringList names = {"MEG1", "EEG1"};
+        std::vector<int> kinds = {FIFFV_MEG_CH, FIFFV_EEG_CH};
 
         for (int i = 0; i < 2; ++i) {
             ChannelInfo ch;
             ch.scanNo = i + 1;
             ch.logNo = i + 1;
             ch.kind = kinds[i];
-            ch.ch_name = names[i].toStdString();
+            ch.ch_name = names[i];
             ch.range = 1.0f;
             ch.cal = 1.0f;
             ch.unit = 107;
             ch.unit_mul = 0;
             ch.coord_frame = 0;
             info.chs.push_back(ch);
-            info.ch_names.push_back(names[i].toStdString());
+            info.ch_names.push_back(names[i]);
         }
 
         MatrixXd data = MatrixXd::Random(2, 50);
@@ -370,7 +364,7 @@ private slots:
         EOGRegression::fitApply(data, info);
 
         // Data should be unchanged
-        QVERIFY(data.isApprox(dataBefore, 1e-15));
+        MNE_VERIFY(data.isApprox(dataBefore, 1e-15));
     }
 
     //=========================================================================================================
@@ -380,13 +374,13 @@ private slots:
     void testIsFitted()
     {
         EOGRegression reg;
-        QVERIFY(!reg.isFitted());
+        MNE_VERIFY(!reg.isFitted());
 
         Info info = makeTestInfo();
         MatrixXd data = makeTestData();
         reg.fit(data, info);
 
-        QVERIFY(reg.isFitted());
+        MNE_VERIFY(reg.isFitted());
     }
 
     //=========================================================================================================
@@ -407,7 +401,7 @@ private slots:
         reg.fit(data2, info);
         reg.apply(data2, info);
 
-        QVERIFY(data1.isApprox(data2, 1e-12));
+        MNE_VERIFY(data1.isApprox(data2, 1e-12));
     }
 
     void testApplyFindsTheChannelsByName()
@@ -430,21 +424,19 @@ private slots:
         }
         reg.apply(data, reorderedInfo);
         for (int i = 0; i < 5; ++i)
-            QVERIFY2(data.row(i).isApprox(expected.row(order[i]), 1e-12), reorderedInfo.ch_names[i].c_str());
+            MNE_VERIFY2(data.row(i).isApprox(expected.row(order[i]), 1e-12), reorderedInfo.ch_names[i].c_str());
 
         // A fitted channel missing from the data leaves the data unchanged
         Info missing = reorderedInfo;
         missing.ch_names[0] = missing.chs[0].ch_name = "OTHER";
         const MatrixXd before = data;
         reg.apply(data, missing);
-        QCOMPARE(data, before);
+        MNE_COMPARE(data, before);
     }
 };
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDspEogRegression)
+MNE_TEST_MAIN(TestDspEogRegression, MNE_TEST(testMatchesPython), MNE_TEST(testFitApplyReducesEog), MNE_TEST(testNonEogChannelsModified), MNE_TEST(testEogChannelsUnchanged), MNE_TEST(testExplicitEogChannels), MNE_TEST(testAutoDetectEog), MNE_TEST(testCoefficientsShape), MNE_TEST(testNoEogChannelsWarns), MNE_TEST(testIsFitted), MNE_TEST(testStaticFitApply), MNE_TEST(testApplyFindsTheChannelsByName))
 
 //=============================================================================================================
-
-#include "test_dsp_eog_regression.moc"

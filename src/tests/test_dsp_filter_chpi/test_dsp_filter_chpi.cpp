@@ -14,17 +14,11 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/filter/filter_chpi.h>
-
 #include <mne/core/info.h>
 #include <mne/core/channel_info.h>
 #include <mne/io/fiff/fiff_constants.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest/QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -38,6 +32,8 @@
 
 #include <cmath>
 #include <numbers>
+#include <format>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -62,14 +58,14 @@ Info makeInfo(int nMeg, int nEeg)
     for (int i = 0; i < nMeg; ++i) {
         ChannelInfo ch;
         ch.kind = FIFFV_MEG_CH;
-        ch.ch_name = (QString("MEG%1").arg(i + 1, 4, 10, QChar('0'))).toStdString();
+        ch.ch_name = std::format("MEG{:04}", i + 1);
         info.chs.push_back(ch);
         info.ch_names.push_back(ch.ch_name);
     }
     for (int i = 0; i < nEeg; ++i) {
         ChannelInfo ch;
         ch.kind = FIFFV_EEG_CH;
-        ch.ch_name = (QString("EEG%1").arg(i + 1, 4, 10, QChar('0'))).toStdString();
+        ch.ch_name = std::format("EEG{:04}", i + 1);
         info.chs.push_back(ch);
         info.ch_names.push_back(ch.ch_name);
     }
@@ -114,11 +110,9 @@ RowVectorXd sineTone(double freq, double sfreq, int nSamples, double amplitude =
 /**
  * @brief Tests for filter_chpi function.
  */
-class TestDspFilterChpi : public QObject
+class TestDspFilterChpi
 {
-    Q_OBJECT
-
-private slots:
+public:
     void testNotchRemovesFrequency();
     void testMultipleFrequencies();
     void testLowFrequencyPreserved();
@@ -154,8 +148,8 @@ void TestDspFilterChpi::testNotchRemovesFrequency()
 
     // Attenuation should be > 40 dB
     const double attenuationDb = 10.0 * std::log10(powerBefore / powerAfter);
-    QVERIFY2(attenuationDb > 40.0,
-             qPrintable(QString("Expected >40 dB attenuation, got %1 dB").arg(attenuationDb)));
+    MNE_VERIFY2(attenuationDb > 40.0,
+                std::format("Expected >40 dB attenuation, got {} dB", attenuationDb));
 }
 
 //=============================================================================================================
@@ -183,9 +177,9 @@ void TestDspFilterChpi::testMultipleFrequencies()
     const double pow203After = powerAtFreq(data.row(0), 203.0, sfreq);
 
     // All three should be attenuated by > 40 dB
-    QVERIFY(10.0 * std::log10(pow83Before / pow83After) > 40.0);
-    QVERIFY(10.0 * std::log10(pow143Before / pow143After) > 40.0);
-    QVERIFY(10.0 * std::log10(pow203Before / pow203After) > 40.0);
+    MNE_VERIFY(10.0 * std::log10(pow83Before / pow83After) > 40.0);
+    MNE_VERIFY(10.0 * std::log10(pow143Before / pow143After) > 40.0);
+    MNE_VERIFY(10.0 * std::log10(pow203Before / pow203After) > 40.0);
 }
 
 //=============================================================================================================
@@ -209,8 +203,8 @@ void TestDspFilterChpi::testLowFrequencyPreserved()
 
     // Should be within 1%
     const double ratio = powerAfter / powerBefore;
-    QVERIFY2(std::abs(ratio - 1.0) < 0.01,
-             qPrintable(QString("10 Hz power ratio = %1, expected ~1.0").arg(ratio)));
+    MNE_VERIFY2(std::abs(ratio - 1.0) < 0.01,
+                std::format("10 Hz power ratio = {}, expected ~1.0", ratio));
 }
 
 //=============================================================================================================
@@ -234,11 +228,11 @@ void TestDspFilterChpi::testMegOnlyFiltered()
 
     // MEG channels should be filtered (different from original)
     for (int ch = 0; ch < 3; ++ch) {
-        QVERIFY(data.row(ch) != dataCopy.row(ch));
+        MNE_VERIFY(data.row(ch) != dataCopy.row(ch));
     }
 
     // EEG channel (index 3) should be unchanged
-    QVERIFY(data.row(3).isApprox(dataCopy.row(3), 1e-12));
+    MNE_VERIFY(data.row(3).isApprox(dataCopy.row(3), 1e-12));
 }
 
 //=============================================================================================================
@@ -265,7 +259,7 @@ void TestDspFilterChpi::testAllChannelsFiltered()
 
     // All channels should be filtered
     for (int ch = 0; ch < 4; ++ch) {
-        QVERIFY(data.row(ch) != dataCopy.row(ch));
+        MNE_VERIFY(data.row(ch) != dataCopy.row(ch));
     }
 }
 
@@ -287,7 +281,7 @@ void TestDspFilterChpi::testEmptyFrequencyList()
     std::vector<double> hpiFreqs;
     filter_chpi(data, info, sfreq, hpiFreqs);
 
-    QVERIFY(data.isApprox(dataCopy, 1e-15));
+    MNE_VERIFY(data.isApprox(dataCopy, 1e-15));
 }
 
 //=============================================================================================================
@@ -308,7 +302,7 @@ void TestDspFilterChpi::testInvalidFrequency()
     std::vector<double> hpiFreqs = {600.0};
     filter_chpi(data, info, sfreq, hpiFreqs);
 
-    QVERIFY(data.isApprox(dataCopy, 1e-15));
+    MNE_VERIFY(data.isApprox(dataCopy, 1e-15));
 }
 
 //=============================================================================================================
@@ -327,12 +321,12 @@ void TestDspFilterChpi::testAutoDetectFallback()
     MatrixXd dataCopy = data;
 
     filter_chpi(data, info, sfreq);
-    QVERIFY(data.isApprox(dataCopy, 1e-15));
+    MNE_VERIFY(data.isApprox(dataCopy, 1e-15));
 
     info.hpi_coil_freqs = {83.0f, 143.0f};
     filter_chpi(data, info, sfreq);
-    QVERIFY(10.0 * std::log10(powerAtFreq(dataCopy.row(0), 143.0, sfreq) / powerAtFreq(data.row(0), 143.0, sfreq)) > 40.0);
-    QVERIFY(10.0 * std::log10(powerAtFreq(dataCopy.row(1), 83.0, sfreq) / powerAtFreq(data.row(1), 83.0, sfreq)) > 40.0);
+    MNE_VERIFY(10.0 * std::log10(powerAtFreq(dataCopy.row(0), 143.0, sfreq) / powerAtFreq(data.row(0), 143.0, sfreq)) > 40.0);
+    MNE_VERIFY(10.0 * std::log10(powerAtFreq(dataCopy.row(1), 83.0, sfreq) / powerAtFreq(data.row(1), 83.0, sfreq)) > 40.0);
 }
 
 //=============================================================================================================
@@ -366,14 +360,10 @@ void TestDspFilterChpi::testNotchWidth()
     const double pow140Wide = powerAtFreq(dataWide.row(0), 140.0, sfreq);
 
     // Wide notch should remove more of the 140 Hz sideband
-    QVERIFY2(pow140Wide < pow140Narrow,
-             qPrintable(QString("Wide notch power at 140 Hz (%1) should be less than narrow (%2)")
-                            .arg(pow140Wide)
-                            .arg(pow140Narrow)));
+    MNE_VERIFY2(pow140Wide < pow140Narrow,
+                std::format("Wide notch power at 140 Hz ({}) should be less than narrow ({})", pow140Wide, pow140Narrow));
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDspFilterChpi)
-
-#include "test_dsp_filter_chpi.moc"
+MNE_TEST_MAIN(TestDspFilterChpi, MNE_TEST(testNotchRemovesFrequency), MNE_TEST(testMultipleFrequencies), MNE_TEST(testLowFrequencyPreserved), MNE_TEST(testMegOnlyFiltered), MNE_TEST(testAllChannelsFiltered), MNE_TEST(testEmptyFrequencyList), MNE_TEST(testInvalidFrequency), MNE_TEST(testAutoDetectFallback), MNE_TEST(testNotchWidth))

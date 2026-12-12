@@ -14,6 +14,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include "../common/scoped_log_capture.h"
 #include <mne/dsp/simulate.h>
 #include <mne/inv/source_estimate.h>
@@ -23,13 +24,7 @@
 #include <mne/core/named_matrix.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/fwd/forward.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
+#include <mne/base/log.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -44,6 +39,7 @@
 #include <cmath>
 #include <regex>
 #include <vector>
+#include <format>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -54,11 +50,9 @@ using namespace Eigen;
 
 //=============================================================================================================
 
-class TestDspSimulate : public QObject
+class TestDspSimulate
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase()
     {
     }
@@ -81,10 +75,10 @@ private slots:
 
         SourceEstimate stc = simulate_stc({make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)}, params);
 
-        QVERIFY(!stc.empty());
-        QCOMPARE(stc.data.rows(), static_cast<Eigen::Index>(20));
-        QCOMPARE(stc.data.cols(), static_cast<Eigen::Index>(500));
-        QCOMPARE(stc.vertices.size(), static_cast<Eigen::Index>(20));
+        MNE_VERIFY(!stc.empty());
+        MNE_COMPARE(stc.data.rows(), static_cast<Eigen::Index>(20));
+        MNE_COMPARE(stc.data.cols(), static_cast<Eigen::Index>(500));
+        MNE_COMPARE(stc.vertices.size(), static_cast<Eigen::Index>(20));
     }
 
     void testSimulateStcActiveVerticesNonZero()
@@ -102,16 +96,16 @@ private slots:
 
         SourceEstimate stc = simulate_stc({make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)}, params);
 
-        QVERIFY(!stc.empty());
+        MNE_VERIFY(!stc.empty());
 
         // Active vertices should have non-zero data
-        QVERIFY(stc.data.row(3).norm() > 0.0);
-        QVERIFY(stc.data.row(7).norm() > 0.0);
+        MNE_VERIFY(stc.data.row(3).norm() > 0.0);
+        MNE_VERIFY(stc.data.row(7).norm() > 0.0);
 
         // Inactive vertices should be zero
-        QVERIFY(stc.data.row(0).norm() < 1e-15);
-        QVERIFY(stc.data.row(1).norm() < 1e-15);
-        QVERIFY(stc.data.row(5).norm() < 1e-15);
+        MNE_VERIFY(stc.data.row(0).norm() < 1e-15);
+        MNE_VERIFY(stc.data.row(1).norm() < 1e-15);
+        MNE_VERIFY(stc.data.row(5).norm() < 1e-15);
     }
 
     void testSimulateStcReproducibility()
@@ -130,7 +124,7 @@ private slots:
         SourceEstimate stc1 = simulate_stc({make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)}, params);
         SourceEstimate stc2 = simulate_stc({make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)}, params);
 
-        QVERIFY((stc1.data - stc2.data).norm() < 1e-15);
+        MNE_VERIFY((stc1.data - stc2.data).norm() < 1e-15);
     }
 
     void testSimulateStcInvalidVertex()
@@ -141,7 +135,7 @@ private slots:
         activeVerts << 999; // not in allVerts
 
         SourceEstimate stc = simulate_stc({make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)});
-        QVERIFY(stc.empty());
+        MNE_VERIFY(stc.empty());
     }
 
     //--- simulate_stc_from_waveforms tests ---
@@ -160,14 +154,14 @@ private slots:
 
         SourceEstimate stc = simulate_stc_from_waveforms(waveforms, {make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)}, 0.0f, 0.001f);
 
-        QVERIFY(!stc.empty());
-        QCOMPARE(stc.data.rows(), static_cast<Eigen::Index>(5));
-        QCOMPARE(stc.data.cols(), static_cast<Eigen::Index>(100));
+        MNE_VERIFY(!stc.empty());
+        MNE_COMPARE(stc.data.rows(), static_cast<Eigen::Index>(5));
+        MNE_COMPARE(stc.data.cols(), static_cast<Eigen::Index>(100));
 
         // Check waveforms placed correctly
-        QVERIFY(std::abs(stc.data(1, 50) - 1.0) < 1e-10);
-        QVERIFY(std::abs(stc.data(3, 50) - 2.0) < 1e-10);
-        QVERIFY(std::abs(stc.data(0, 50)) < 1e-15);
+        MNE_VERIFY(std::abs(stc.data(1, 50) - 1.0) < 1e-10);
+        MNE_VERIFY(std::abs(stc.data(3, 50) - 2.0) < 1e-10);
+        MNE_VERIFY(std::abs(stc.data(0, 50)) < 1e-15);
     }
 
     void testSimulateFromWaveformsMismatch()
@@ -180,7 +174,7 @@ private slots:
         MatrixXd waveforms(3, 10); // 3 rows but only 2 active verts
 
         SourceEstimate stc = simulate_stc_from_waveforms(waveforms, {make_indices<VertexIndex>(activeVerts)}, {make_indices<VertexIndex>(allVerts)});
-        QVERIFY(stc.empty());
+        MNE_VERIFY(stc.empty());
     }
 
     void testSimulateFromWaveformsKeepsHemispheres()
@@ -193,12 +187,12 @@ private slots:
 
         const SourceEstimate stc = simulate_stc_from_waveforms(waveforms, {{VertexIndex(9)}, {VertexIndex(5)}}, all, 0.0f, 0.001f);
 
-        QCOMPARE(stc.data.rows(), Eigen::Index(5));
-        QCOMPARE(stc.nVerticesLh, 3);
-        QVERIFY(stc.data.row(2) == waveforms.row(0));
-        QVERIFY(stc.data.row(4) == waveforms.row(1));
-        QVERIFY(stc.data.row(1).isZero());
-        QCOMPARE(stc.row_hemispheres(), (std::vector<int>{0, 0, 0, 1, 1}));
+        MNE_COMPARE(stc.data.rows(), Eigen::Index(5));
+        MNE_COMPARE(stc.nVerticesLh, 3);
+        MNE_VERIFY(stc.data.row(2) == waveforms.row(0));
+        MNE_VERIFY(stc.data.row(4) == waveforms.row(1));
+        MNE_VERIFY(stc.data.row(1).isZero());
+        MNE_COMPARE(stc.row_hemispheres(), (std::vector<int>{0, 0, 0, 1, 1}));
     }
 
     void testSimulateFromWaveformsVertexNotInItsHemisphere()
@@ -207,8 +201,8 @@ private slots:
         const std::vector<std::vector<VertexIndex>> all{make_indices<VertexIndex>(std::vector<int>{1, 5, 9}), make_indices<VertexIndex>(std::vector<int>{2, 5})};
         ScopedLogCapture capture;
         const SourceEstimate stc = simulate_stc_from_waveforms(MatrixXd::Ones(1, 3), {{}, {VertexIndex(9)}}, all, 0.0f, 0.001f);
-        QVERIFY(stc.empty());
-        QVERIFY2(capture.contains(mne::Log::Level::Warning, std::regex("placement/vertex-not-in-source-space.*9")), capture.dump().c_str());
+        MNE_VERIFY(stc.empty());
+        MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, std::regex("placement/vertex-not-in-source-space.*9")), capture.dump().c_str());
     }
 
     //--- simulate_evoked tests ---
@@ -236,16 +230,16 @@ private slots:
         info.nchan = nChan;
         for (int i = 0; i < nChan; ++i) {
             ChannelInfo ch;
-            ch.ch_name = (QString("CH%1").arg(i)).toStdString();
+            ch.ch_name = std::format("CH{}", i);
             info.chs.push_back(ch);
             info.ch_names.push_back(ch.ch_name);
         }
 
         Evoked evoked = simulate_evoked_noiseless(fwd, stc, info);
 
-        QCOMPARE(evoked.data.rows(), static_cast<Eigen::Index>(nChan));
-        QCOMPARE(evoked.data.cols(), static_cast<Eigen::Index>(nTimes));
-        QCOMPARE(evoked.times.size(), static_cast<Eigen::Index>(nTimes));
+        MNE_COMPARE(evoked.data.rows(), static_cast<Eigen::Index>(nChan));
+        MNE_COMPARE(evoked.data.cols(), static_cast<Eigen::Index>(nTimes));
+        MNE_COMPARE(evoked.times.size(), static_cast<Eigen::Index>(nTimes));
     }
 
     void testSimulateEvokedForwardProjection()
@@ -271,7 +265,7 @@ private slots:
         info.nchan = nChan;
         for (int i = 0; i < nChan; ++i) {
             ChannelInfo ch;
-            ch.ch_name = (QString("CH%1").arg(i)).toStdString();
+            ch.ch_name = std::format("CH{}", i);
             info.chs.push_back(ch);
             info.ch_names.push_back(ch.ch_name);
         }
@@ -279,12 +273,12 @@ private slots:
         Evoked evoked = simulate_evoked_noiseless(fwd, stc, info);
 
         // Row 0 should equal source 0 data
-        QVERIFY(std::abs(evoked.data(0, 0) - 1.0) < 1e-10);
-        QVERIFY(std::abs(evoked.data(0, 3) - 4.0) < 1e-10);
+        MNE_VERIFY(std::abs(evoked.data(0, 0) - 1.0) < 1e-10);
+        MNE_VERIFY(std::abs(evoked.data(0, 3) - 4.0) < 1e-10);
         // Row 1 should equal source 1 data
-        QVERIFY(std::abs(evoked.data(1, 0) - 5.0) < 1e-10);
+        MNE_VERIFY(std::abs(evoked.data(1, 0) - 5.0) < 1e-10);
         // Row 2 should be zero (no gain)
-        QVERIFY(std::abs(evoked.data(2, 0)) < 1e-10);
+        MNE_VERIFY(std::abs(evoked.data(2, 0)) < 1e-10);
     }
 
     void testSimulateEvokedWithNoise()
@@ -307,7 +301,7 @@ private slots:
         info.nchan = nChan;
         for (int i = 0; i < nChan; ++i) {
             ChannelInfo ch;
-            ch.ch_name = (QString("CH%1").arg(i)).toStdString();
+            ch.ch_name = std::format("CH{}", i);
             ch.kind = FIFFV_EEG_CH;
             info.chs.push_back(ch);
             info.ch_names.push_back(ch.ch_name);
@@ -323,8 +317,8 @@ private slots:
         Evoked evoked = simulate_evoked(fwd, stc, info, noiseCov, 1, 42);
 
         // Source is zero, so evoked should be purely noise
-        QVERIFY(evoked.data.norm() > 0.0); // noise should be non-zero
-        QCOMPARE(evoked.nave, 1);
+        MNE_VERIFY(evoked.data.norm() > 0.0); // noise should be non-zero
+        MNE_COMPARE(evoked.nave, 1);
     }
 
     /**
@@ -368,10 +362,10 @@ private slots:
         const SourceEstimate stc(MatrixXd::Zero(1, nTimes), {VertexIndex(0)}, 0.0f, 0.001f);
 
         const Evoked evoked = simulate_evoked(fwd, stc, info, cov, nave, 7);
-        QCOMPARE(evoked.data.rows(), Eigen::Index(nChan));
+        MNE_COMPARE(evoked.data.rows(), Eigen::Index(nChan));
         const MatrixXd empirical = (evoked.data * evoked.data.transpose() / nTimes * nave).cwiseQuotient(scale * scale.transpose());
-        QVERIFY2((empirical - expected).cwiseAbs().maxCoeff() < 0.05,
-                 qPrintable(QString("max deviation %1, M1-E1 %2").arg((empirical - expected).cwiseAbs().maxCoeff()).arg(empirical(0, 3))));
+        MNE_VERIFY2((empirical - expected).cwiseAbs().maxCoeff() < 0.05,
+                    std::format("max deviation {}, M1-E1 {}", (empirical - expected).cwiseAbs().maxCoeff(), empirical(0, 3)));
     }
 
     void testSimulateEvokedEmptyForward()
@@ -382,7 +376,7 @@ private slots:
         Covariance cov;
 
         Evoked evoked = simulate_evoked(fwd, stc, info, cov);
-        QCOMPARE(evoked.data.size(), static_cast<Eigen::Index>(0));
+        MNE_COMPARE(evoked.data.size(), static_cast<Eigen::Index>(0));
     }
 
     void cleanupTestCase()
@@ -392,5 +386,4 @@ private slots:
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDspSimulate)
-#include "test_dsp_simulate.moc"
+MNE_TEST_MAIN(TestDspSimulate, MNE_TEST(testSimulateStcDimensions), MNE_TEST(testSimulateStcActiveVerticesNonZero), MNE_TEST(testSimulateStcReproducibility), MNE_TEST(testSimulateStcInvalidVertex), MNE_TEST(testSimulateFromWaveforms), MNE_TEST(testSimulateFromWaveformsMismatch), MNE_TEST(testSimulateFromWaveformsKeepsHemispheres), MNE_TEST(testSimulateFromWaveformsVertexNotInItsHemisphere), MNE_TEST(testSimulateEvokedNoiselessDimensions), MNE_TEST(testSimulateEvokedForwardProjection), MNE_TEST(testSimulateEvokedWithNoise), MNE_TEST(testSimulateEvokedNoiseMatchesMnePython), MNE_TEST(testSimulateEvokedEmptyForward))

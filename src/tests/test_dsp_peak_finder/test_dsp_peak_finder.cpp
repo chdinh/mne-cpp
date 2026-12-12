@@ -14,14 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/dsp/peak_finder.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -35,6 +29,8 @@
 
 #include <cmath>
 #include <numbers>
+#include <format>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -47,11 +43,9 @@ using namespace Eigen;
 /**
  * @brief Tests for peak finder.
  */
-class TestDspPeakFinder : public QObject
+class TestDspPeakFinder
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase()
     {
     }
@@ -66,12 +60,12 @@ private slots:
         }
 
         auto peaks = peak_finder(data);
-        QCOMPARE(peaks.size(), 3);
+        MNE_COMPARE(peaks.size(), 3);
 
         // Peaks should be near +1.0
         for (const auto& peak : peaks) {
-            QVERIFY2(std::abs(peak.second - 1.0) < 0.05,
-                     qPrintable(QString("Peak value=%1, expected ~1.0").arg(peak.second)));
+            MNE_VERIFY2(std::abs(peak.second - 1.0) < 0.05,
+                        std::format("Peak value={}, expected ~1.0", peak.second));
         }
     }
 
@@ -84,9 +78,9 @@ private slots:
         params.dMinHeight = 1.5;
 
         auto peaks = peak_finder(data, params);
-        QCOMPARE(peaks.size(), 2); // Only peaks at 2.0 and 3.0
-        QCOMPARE(peaks[0].first, 5);
-        QCOMPARE(peaks[1].first, 9);
+        MNE_COMPARE(peaks.size(), 2); // Only peaks at 2.0 and 3.0
+        MNE_COMPARE(peaks[0].first, 5);
+        MNE_COMPARE(peaks[1].first, 9);
     }
 
     void testMinDistanceFilter()
@@ -108,8 +102,8 @@ private slots:
         // Check minimum distance between peaks
         for (int i = 1; i < std::ssize(peaks); ++i) {
             int dist = peaks[i].first - peaks[i - 1].first;
-            QVERIFY2(dist >= 5,
-                     qPrintable(QString("Distance=%1 < minDistance=5").arg(dist)));
+            MNE_VERIFY2(dist >= 5,
+                        std::format("Distance={} < minDistance=5", dist));
         }
     }
 
@@ -134,7 +128,7 @@ private slots:
             if (peak.first == 15)
                 foundBigPeak = true;
         }
-        QVERIFY2(foundBigPeak, "Should find the prominent peak at index 15");
+        MNE_VERIFY2(foundBigPeak, "Should find the prominent peak at index 15");
     }
 
     void testEmptySignal()
@@ -142,14 +136,14 @@ private slots:
         VectorXd data(2);
         data << 1, 0;
         auto peaks = peak_finder(data);
-        QVERIFY(peaks.empty());
+        MNE_VERIFY(peaks.empty());
     }
 
     void testFlatSignal()
     {
         VectorXd data = VectorXd::Constant(100, 5.0);
         auto peaks = peak_finder(data);
-        QVERIFY(peaks.empty());
+        MNE_VERIFY(peaks.empty());
     }
 
     void testSinglePeak()
@@ -157,9 +151,9 @@ private slots:
         VectorXd data(5);
         data << 0, 1, 3, 1, 0;
         auto peaks = peak_finder(data);
-        QCOMPARE(peaks.size(), 1);
-        QCOMPARE(peaks[0].first, 2);
-        QCOMPARE(peaks[0].second, 3.0);
+        MNE_COMPARE(peaks.size(), 1);
+        MNE_COMPARE(peaks[0].first, 2);
+        MNE_COMPARE(peaks[0].second, 3.0);
     }
 
     void testProminenceComputation()
@@ -170,11 +164,11 @@ private slots:
         std::vector<int> peakIdx = {1, 3, 5, 7};
         VectorXd proms = peak_prominences(data, peakIdx);
 
-        QCOMPARE(proms.size(), static_cast<Eigen::Index>(4));
+        MNE_COMPARE(proms.size(), static_cast<Eigen::Index>(4));
         // Peak at 5 (value=5.0) has prominence 5.0 (goes down to 0)
-        QVERIFY(std::abs(proms(2) - 5.0) < 0.01);
+        MNE_VERIFY(std::abs(proms(2) - 5.0) < 0.01);
         // Peak at 3 (value=1.0) has prominence 1.0 (between higher peaks)
-        QVERIFY(std::abs(proms(1) - 1.0) < 0.01);
+        MNE_VERIFY(std::abs(proms(1) - 1.0) < 0.01);
     }
 
     void testPeaksSortedByIndex()
@@ -186,7 +180,7 @@ private slots:
 
         auto peaks = peak_finder(data);
         for (int i = 1; i < std::ssize(peaks); ++i) {
-            QVERIFY(peaks[i].first > peaks[i - 1].first);
+            MNE_VERIFY(peaks[i].first > peaks[i - 1].first);
         }
     }
 
@@ -197,5 +191,4 @@ private slots:
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDspPeakFinder)
-#include "test_dsp_peak_finder.moc"
+MNE_TEST_MAIN(TestDspPeakFinder, MNE_TEST(testSineWavePeaks), MNE_TEST(testMinHeightFilter), MNE_TEST(testMinDistanceFilter), MNE_TEST(testProminenceFilter), MNE_TEST(testEmptySignal), MNE_TEST(testFlatSignal), MNE_TEST(testSinglePeak), MNE_TEST(testProminenceComputation), MNE_TEST(testPeaksSortedByIndex))

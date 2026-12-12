@@ -14,19 +14,14 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
+#include "../common/scoped_log_capture.h"
 #include <mne/dsp/artifacts/annotate_artifact.h>
 #include <mne/base/log.h>
-#include "../common/scoped_log_capture.h"
 #include <mne/dsp/filter/fir_filter.h>
 #include <mne/core/info.h>
 #include <mne/core/channel_info.h>
 #include <mne/io/fiff/fiff_constants.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest/QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -41,6 +36,9 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <format>
+#include <vector>
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -74,11 +72,11 @@ Info makeMegInfo(int nCh, double sfreq)
         ch.cal = 1.0f;
         ch.unit = 0;
         ch.unit_mul = 0;
-        ch.ch_name = (QString("MEG%1").arg(i + 1, 3, 10, QLatin1Char('0'))).toStdString();
+        ch.ch_name = std::format("MEG{:03}", i + 1);
         info.chs.push_back(ch);
         info.ch_names.push_back(ch.ch_name);
     }
-    Q_UNUSED(sfreq)
+    static_cast<void>(sfreq);
     return info;
 }
 
@@ -137,11 +135,9 @@ MatrixXd makeCleanSine(int nCh, int nSamples, double sfreq, double freqHz = 10.0
 /**
  * @brief Tests for annotation-based artifact detectors.
  */
-class TestDspAnnotateArtifact : public QObject
+class TestDspAnnotateArtifact
 {
-    Q_OBJECT
-
-private slots:
+public:
     void testMusclZscoreMatchesPython_data();
     void testMusclZscoreMatchesPython();
     void testMusclZscoreCleanData();
@@ -157,22 +153,22 @@ private slots:
 
 void TestDspAnnotateArtifact::testMusclZscoreMatchesPython_data()
 {
-    QTest::addColumn<double>("threshold");
-    QTest::addColumn<QVector<double>>("onsets");
-    QTest::addColumn<QVector<double>>("durations");
+    mne::test::add_column<double>("threshold");
+    mne::test::add_column<std::vector<double>>("onsets");
+    mne::test::add_column<std::vector<double>>("durations");
 
     // annotate_muscle_zscore(RawArray(muscleData(), 4 mags at 1 kHz), threshold=..., min_length_good=0.1)
-    QTest::newRow("threshold 4") << 4.0 << QVector<double>{} << QVector<double>{};
-    QTest::newRow("threshold 2.5") << 2.5 << QVector<double>{0.84, 2.117} << QVector<double>{0.521, 0.073};
+    mne::test::new_row("threshold 4") << 4.0 << std::vector<double>{} << std::vector<double>{};
+    mne::test::new_row("threshold 2.5") << 2.5 << std::vector<double>{0.84, 2.117} << std::vector<double>{0.521, 0.073};
 }
 
 //=============================================================================================================
 
 void TestDspAnnotateArtifact::testMusclZscoreMatchesPython()
 {
-    QFETCH(double, threshold);
-    QFETCH(QVector<double>, onsets);
-    QFETCH(QVector<double>, durations);
+    MNE_FETCH(double, threshold);
+    MNE_FETCH(std::vector<double>, onsets);
+    MNE_FETCH(std::vector<double>, durations);
 
     AnnotateMuscleZscoreParams params;
     params.dThreshold = threshold;
@@ -180,16 +176,16 @@ void TestDspAnnotateArtifact::testMusclZscoreMatchesPython()
     const Annotations annot = annotate_muscle_zscore(muscleData(), makeMagInfo(4), 1000.0, params, &scores);
 
     // scores_muscle: sum |s| 5126.557472094637, s[1000] 3.310615511574129, s[1700] -1.4815054738007716
-    QVERIFY2(std::fabs(scores.cwiseAbs().sum() - 5126.557472094637) < 1e-6 * 5126.557472094637,
-             qPrintable(QString("score sum %1").arg(scores.cwiseAbs().sum(), 0, 'g', 17)));
-    QVERIFY(std::fabs(scores(1000) - 3.310615511574129) < 1e-6);
-    QVERIFY(std::fabs(scores(1700) + 1.4815054738007716) < 1e-6);
+    MNE_VERIFY2(std::fabs(scores.cwiseAbs().sum() - 5126.557472094637) < 1e-6 * 5126.557472094637,
+                std::format("score sum {:.17g}", scores.cwiseAbs().sum()));
+    MNE_VERIFY(std::fabs(scores(1000) - 3.310615511574129) < 1e-6);
+    MNE_VERIFY(std::fabs(scores(1700) + 1.4815054738007716) < 1e-6);
 
-    QCOMPARE(annot.size(), onsets.size());
+    MNE_COMPARE(annot.size(), onsets.size());
     for (std::size_t i = 0; i < annot.size(); ++i) {
-        QVERIFY(std::fabs(annot[i].onset - onsets[i]) < 1e-9);
-        QVERIFY(std::fabs(annot[i].duration - durations[i]) < 1e-9);
-        QCOMPARE(annot[i].description, std::string("BAD_muscle"));
+        MNE_VERIFY(std::fabs(annot[i].onset - onsets[i]) < 1e-9);
+        MNE_VERIFY(std::fabs(annot[i].duration - durations[i]) < 1e-9);
+        MNE_COMPARE(annot[i].description, std::string("BAD_muscle"));
     }
 }
 
@@ -202,12 +198,12 @@ void TestDspAnnotateArtifact::testMusclZscoreCleanData()
     // A pure tone has no band power except the filter's start transient, which mne marks too:
     // annotate_muscle_zscore on 3 mags of sin(2 pi 10 t) gives onset 0, duration 0.109.
     const Annotations annot = annotate_muscle_zscore(data, makeMagInfo(3), sfreq);
-    QCOMPARE(annot.size(), 1);
-    QVERIFY(std::fabs(annot[0].onset) < 1e-12 && std::fabs(annot[0].duration - 0.109) < 1e-9);
+    MNE_COMPARE(annot.size(), 1);
+    MNE_VERIFY(std::fabs(annot[0].onset) < 1e-12 && std::fabs(annot[0].duration - 0.109) < 1e-9);
     // Channels that are neither MEG nor EEG give no annotation.
     ScopedLogCapture capture;
-    QCOMPARE(annotate_muscle_zscore(data, Info(), sfreq).size(), 0);
-    QVERIFY2(capture.contains(mne::Log::Level::Warning, "annotate_muscle_zscore: no MEG or EEG channels found"), capture.dump().c_str());
+    MNE_COMPARE(annotate_muscle_zscore(data, Info(), sfreq).size(), 0);
+    MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "annotate_muscle_zscore: no MEG or EEG channels found"), capture.dump().c_str());
 }
 
 //=============================================================================================================
@@ -216,22 +212,22 @@ void TestDspAnnotateArtifact::testFirFilterMatchesPython()
 {
     // mne.filter.create_filter(None, 1000, l_freq, h_freq, fir_design="firwin")
     const RowVectorXd band = FIRFilter::designMne(1000.0, 110.0, 140.0);
-    QCOMPARE(band.size(), 121);
-    QVERIFY(std::fabs(band.cwiseAbs().sum() - 1.678800064409924) < 1e-12);
-    QVERIFY(std::fabs(band(60) - 0.12204211470179285) < 1e-14);
-    QVERIFY(std::fabs(band(10) - 0.000833491119518251) < 1e-14);
+    MNE_COMPARE(band.size(), 121);
+    MNE_VERIFY(std::fabs(band.cwiseAbs().sum() - 1.678800064409924) < 1e-12);
+    MNE_VERIFY(std::fabs(band(60) - 0.12204211470179285) < 1e-14);
+    MNE_VERIFY(std::fabs(band(10) - 0.000833491119518251) < 1e-14);
     const RowVectorXd low = FIRFilter::designMne(1000.0, -1.0, 4.0);
-    QCOMPARE(low.size(), 1651);
-    QVERIFY(std::fabs(low.cwiseAbs().sum() - 1.7219281349401758) < 1e-12);
+    MNE_COMPARE(low.size(), 1651);
+    MNE_VERIFY(std::fabs(low.cwiseAbs().sum() - 1.7219281349401758) < 1e-12);
     const RowVectorXd high = FIRFilter::designMne(1000.0, 1.0, -1.0);
-    QCOMPARE(high.size(), 3301);
-    QVERIFY(std::fabs(high(1650) - 0.9989951297110371) < 1e-14);
+    MNE_COMPARE(high.size(), 3301);
+    MNE_VERIFY(std::fabs(high(1650) - 0.9989951297110371) < 1e-14);
 
     // mne.filter.filter_data(muscleData(), 1000, 110, 140, fir_design="firwin")
     const MatrixXd filtered = FIRFilter::filterData(muscleData(), 1000.0, 110.0, 140.0);
-    QVERIFY2(std::fabs(filtered.cwiseAbs().sum() - 4.506005234345971e-08) < 1e-6 * 4.506005234345971e-08,
-             qPrintable(QString("filtered sum %1").arg(filtered.cwiseAbs().sum(), 0, 'g', 17)));
-    QVERIFY(std::fabs(filtered(2, 1500) + 3.2877804115954136e-13) < 1e-6 * 3.2877804115954136e-13);
+    MNE_VERIFY2(std::fabs(filtered.cwiseAbs().sum() - 4.506005234345971e-08) < 1e-6 * 4.506005234345971e-08,
+                std::format("filtered sum {:.17g}", filtered.cwiseAbs().sum()));
+    MNE_VERIFY(std::fabs(filtered(2, 1500) + 3.2877804115954136e-13) < 1e-6 * 3.2877804115954136e-13);
 }
 
 //=============================================================================================================
@@ -283,28 +279,28 @@ void TestDspAnnotateArtifact::testAmplitudeMatchesPython()
     params.flat = 1e-9;
     StringList bads;
     const Annotations annot = annotate_amplitude(data, info, sfreq, params, &bads);
-    QCOMPARE(bads, StringList({"EEG3", "EEG4"}));
-    QCOMPARE(annot.size(), 2);
-    QCOMPARE(annot[0].description, QStringLiteral("BAD_flat"));
-    QCOMPARE(annot[0].onset, 0.5);
-    QVERIFY(std::abs(annot[0].duration - 0.059) < 1e-12);
-    QCOMPARE(annot[1].description, QStringLiteral("BAD_peak"));
-    QVERIFY(std::abs(annot[1].onset - 1.199) < 1e-12);
-    QVERIFY(std::abs(annot[1].duration - 0.011) < 1e-12);
+    MNE_COMPARE(bads, StringList({"EEG3", "EEG4"}));
+    MNE_COMPARE(annot.size(), 2);
+    MNE_COMPARE(annot[0].description, std::string("BAD_flat"));
+    MNE_COMPARE(annot[0].onset, 0.5);
+    MNE_VERIFY(std::abs(annot[0].duration - 0.059) < 1e-12);
+    MNE_COMPARE(annot[1].description, std::string("BAD_peak"));
+    MNE_VERIFY(std::abs(annot[1].onset - 1.199) < 1e-12);
+    MNE_VERIFY(std::abs(annot[1].duration - 0.011) < 1e-12);
 
     // EEG4's 201 jumps span 202 samples, exactly 10.1 %: with bad_percent=10.1 mne still calls it bad
     params.dBadPercent = 10.1;
-    QCOMPARE(annotate_amplitude(data, info, sfreq, params, &bads).size(), 2);
-    QCOMPARE(bads, StringList({"EEG3", "EEG4"}));
+    MNE_COMPARE(annotate_amplitude(data, info, sfreq, params, &bads).size(), 2);
+    MNE_COMPARE(bads, StringList({"EEG3", "EEG4"}));
 
     // With bad_percent=20 mne annotates EEG4's run instead: BAD_peak onset 0.799 duration 0.201
     params.dBadPercent = 20.0;
     const Annotations relaxed = annotate_amplitude(data, info, sfreq, params, &bads);
-    QCOMPARE(bads, StringList({"EEG3"}));
-    QCOMPARE(relaxed.size(), 3);
-    QCOMPARE(relaxed[1].description, QStringLiteral("BAD_peak"));
-    QVERIFY(std::abs(relaxed[1].onset - 0.799) < 1e-12);
-    QVERIFY(std::abs(relaxed[1].duration - 0.201) < 1e-12);
+    MNE_COMPARE(bads, StringList({"EEG3"}));
+    MNE_COMPARE(relaxed.size(), 3);
+    MNE_COMPARE(relaxed[1].description, std::string("BAD_peak"));
+    MNE_VERIFY(std::abs(relaxed[1].onset - 0.799) < 1e-12);
+    MNE_VERIFY(std::abs(relaxed[1].duration - 0.201) < 1e-12);
 }
 
 //=============================================================================================================
@@ -318,11 +314,11 @@ void TestDspAnnotateArtifact::testAmplitudeNoArtifact()
     AnnotateAmplitudeParams params;
     params.peak = 1000.0;
     StringList bads{"stale"};
-    QCOMPARE(annotate_amplitude(data, info, sfreq, params, &bads).size(), 0);
-    QVERIFY(bads.empty());
+    MNE_COMPARE(annotate_amplitude(data, info, sfreq, params, &bads).size(), 0);
+    MNE_VERIFY(bads.empty());
 
     // Without a threshold nothing is checked
-    QCOMPARE(annotate_amplitude(data, info, sfreq, AnnotateAmplitudeParams()).size(), 0);
+    MNE_COMPARE(annotate_amplitude(data, info, sfreq, AnnotateAmplitudeParams()).size(), 0);
 }
 
 //=============================================================================================================
@@ -335,16 +331,14 @@ void TestDspAnnotateArtifact::testEmptyData()
 
     AnnotateMuscleZscoreParams mParams;
     Annotations mAnnot = annotate_muscle_zscore(emptyData, info, 1000.0, mParams);
-    QCOMPARE(mAnnot.size(), 0);
+    MNE_COMPARE(mAnnot.size(), 0);
 
     AnnotateAmplitudeParams aParams;
     aParams.peak = 10.0;
     Annotations aAnnot = annotate_amplitude(emptyData, info, 1000.0, aParams);
-    QCOMPARE(aAnnot.size(), 0);
+    MNE_COMPARE(aAnnot.size(), 0);
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDspAnnotateArtifact)
-
-#include "test_dsp_annotate_artifact.moc"
+MNE_TEST_MAIN(TestDspAnnotateArtifact, MNE_TEST_DATA(testMusclZscoreMatchesPython), MNE_TEST(testMusclZscoreCleanData), MNE_TEST(testFirFilterMatchesPython), MNE_TEST(testAmplitudeMatchesPython), MNE_TEST(testAmplitudeNoArtifact), MNE_TEST(testEmptyData))

@@ -11,7 +11,7 @@
  * @brief    Unit tests for ArtifactDetector (ECG/EOG event detection).
  */
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <mne/base/string_utils.h>
 #include <Eigen/Dense>
 #include <cmath>
@@ -24,7 +24,12 @@
 #include <mne/core/channel_info.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <format>
 #include <numbers>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 using namespace mne;
 using namespace Eigen;
@@ -120,11 +125,9 @@ static RowVectorXd makeSyntheticEog(int nSamp, double fs, double blinkRateHz,
 
 //=============================================================================================================
 
-class TestDspArtifactDetector : public QObject
+class TestDspArtifactDetector
 {
-    Q_OBJECT
-
-private slots:
+public:
     //=========================================================================
     // ECG with dedicated channel
     //=========================================================================
@@ -143,8 +146,8 @@ private slots:
         std::vector<int> peaks = ArtifactDetector::detectEcg(data, info, fs);
 
         // Allow ±2 peaks tolerance
-        QVERIFY2(std::abs(std::ssize(peaks) - expectedPeaks) <= 2,
-                 qPrintable(QString("Expected ~%1 peaks, got %2").arg(expectedPeaks).arg(peaks.size())));
+        MNE_VERIFY2(std::abs(std::ssize(peaks) - expectedPeaks) <= 2,
+                    std::format("Expected ~{} peaks, got {}", expectedPeaks, peaks.size()));
     }
 
     void ecg_peakSpacingReasonable()
@@ -159,13 +162,13 @@ private slots:
         data.row(0) = makeSyntheticEcg(nSamp, fs, bpm, 1.0, 0.01);
 
         std::vector<int> peaks = ArtifactDetector::detectEcg(data, info, fs);
-        QVERIFY2(peaks.size() >= 2, "Need at least 2 peaks to check spacing");
+        MNE_VERIFY2(peaks.size() >= 2, "Need at least 2 peaks to check spacing");
 
         for (int i = 1; i < std::ssize(peaks); ++i) {
             int spacing = peaks[i] - peaks[i - 1];
             // Spacing should be roughly 1000 ± 200 samples
-            QVERIFY2(spacing > 700 && spacing < 1300,
-                     qPrintable(QString("Unreasonable peak spacing: %1").arg(spacing)));
+            MNE_VERIFY2(spacing > 700 && spacing < 1300,
+                        std::format("Unreasonable peak spacing: {}", spacing));
         }
     }
 
@@ -186,7 +189,7 @@ private slots:
 
         // Should not crash and should detect some peaks
         std::vector<int> peaks = ArtifactDetector::detectEcg(data, info, fs);
-        QVERIFY2(peaks.size() > 0, "Expected some ECG peaks from MEG fallback");
+        MNE_VERIFY2(peaks.size() > 0, "Expected some ECG peaks from MEG fallback");
     }
 
     void ecg_emptyChannels_returnsEmpty()
@@ -195,7 +198,7 @@ private slots:
         info.nchan = 0;
         MatrixXd data;
         std::vector<int> peaks = ArtifactDetector::detectEcg(data, info, 1000.0);
-        QVERIFY(peaks.empty());
+        MNE_VERIFY(peaks.empty());
     }
 
     //=========================================================================
@@ -217,10 +220,8 @@ private slots:
         params.dThreshold = 100e-6;
         std::vector<int> events = ArtifactDetector::detectEog(data, info, fs, params);
 
-        QVERIFY2(std::abs(std::ssize(events) - expectedBlinks) <= 1,
-                 qPrintable(QString("Expected ~%1 blinks, got %2")
-                                .arg(expectedBlinks)
-                                .arg(events.size())));
+        MNE_VERIFY2(std::abs(std::ssize(events) - expectedBlinks) <= 1,
+                    std::format("Expected ~{} blinks, got {}", expectedBlinks, events.size()));
     }
 
     void eog_noEogChannel_returnsEmpty()
@@ -228,7 +229,7 @@ private slots:
         Info info = makeInfoWithEcgEog(5, /*hasEcg=*/true, /*hasEog=*/false);
         MatrixXd data = MatrixXd::Random(6, 2000);
         std::vector<int> events = ArtifactDetector::detectEog(data, info, 1000.0);
-        QVERIFY(events.empty());
+        MNE_VERIFY(events.empty());
     }
 
     void eog_multipleChannels_usesLargestAmplitude()
@@ -241,7 +242,7 @@ private slots:
         for (int i = 0; i < 2; ++i) {
             ChannelInfo ch;
             ch.kind = FIFFV_EOG_CH;
-            ch.ch_name = (QString("EOG%1").arg(i + 1)).toStdString();
+            ch.ch_name = std::format("EOG{}", i + 1);
             info.chs.push_back(ch);
         }
         info.nchan = 2;
@@ -255,7 +256,7 @@ private slots:
         std::vector<int> events = ArtifactDetector::detectEog(data, info, fs);
 
         // Must detect events from the large channel
-        QVERIFY2(events.size() >= 1, "Should detect blinks from the high-amplitude EOG channel");
+        MNE_VERIFY2(events.size() >= 1, "Should detect blinks from the high-amplitude EOG channel");
     }
 
     //=========================================================================
@@ -273,24 +274,24 @@ private slots:
      */
     void eventsMatchMnePython_data()
     {
-        QTest::addColumn<QString>("call");
-        QTest::addColumn<std::vector<int>>("expected");
+        mne::test::add_column<std::string>("call");
+        mne::test::add_column<std::vector<int>>("expected");
         const std::vector<int> beats{78, 285, 492, 700, 907, 1115, 1323, 1530, 1738, 1945, 2152, 2360, 2568, 2775};
-        QTest::newRow("find_ecg_events") << "ecg" << beats;
-        QTest::newRow("find_ecg_events, no ECG channel") << "ecg-mag" << beats;
-        QTest::newRow("find_ecg_events(qrs_threshold=0.6, tstart=1)") << "ecg-0.6-t1" << std::vector<int>(beats.begin() + 1, beats.end());
-        QTest::newRow("find_eog_events") << "eog" << std::vector<int>{214, 425, 632, 1300, 1508, 2475, 2683};
+        mne::test::new_row("find_ecg_events") << "ecg" << beats;
+        mne::test::new_row("find_ecg_events, no ECG channel") << "ecg-mag" << beats;
+        mne::test::new_row("find_ecg_events(qrs_threshold=0.6, tstart=1)") << "ecg-0.6-t1" << std::vector<int>(beats.begin() + 1, beats.end());
+        mne::test::new_row("find_eog_events") << "eog" << std::vector<int>{214, 425, 632, 1300, 1508, 2475, 2683};
         // mne.preprocessing.ica_find_ecg_events(raw, 3 * ecg / ecg.std()) and
         // ica_find_eog_events(raw, eog2 / eog2.std()): the same detectors run on a single
         // ICA source time course.
-        QTest::newRow("ica_find_ecg_events") << "ica-ecg" << beats;
-        QTest::newRow("ica_find_eog_events") << "ica-eog" << std::vector<int>{209, 426, 625, 1299, 2291, 2473, 2960};
+        mne::test::new_row("ica_find_ecg_events") << "ica-ecg" << beats;
+        mne::test::new_row("ica_find_eog_events") << "ica-eog" << std::vector<int>{209, 426, 625, 1299, 2291, 2473, 2960};
     }
 
     void eventsMatchMnePython()
     {
-        QFETCH(QString, call);
-        QFETCH(std::vector<int>, expected);
+        MNE_FETCH(std::string, call);
+        MNE_FETCH(std::vector<int>, expected);
 
         const double sf = 250.0;
         const int n = 3000;
@@ -312,20 +313,20 @@ private slots:
             data(5, i) = -0.3e-4 * blink + 3e-6 * std::cos(2 * std::numbers::pi * 3 * t);
         }
         Info info;
-        const QStringList names{"M1", "M2", "M3", "ECG", "EOG1", "EOG2"};
+        const mne::StringList names{"M1", "M2", "M3", "ECG", "EOG1", "EOG2"};
         const int kinds[] = {FIFFV_MEG_CH, FIFFV_MEG_CH, FIFFV_MEG_CH, FIFFV_ECG_CH, FIFFV_EOG_CH, FIFFV_EOG_CH};
         for (int k = 0; k < 6; ++k) {
             ChannelInfo ch;
             ch.kind = kinds[k];
             ch.unit = k < 3 ? FIFF_UNIT_T : FIFF_UNIT_V;
-            ch.ch_name = names[k].toStdString();
+            ch.ch_name = names[k];
             info.chs.push_back(ch);
-            info.ch_names.push_back(names[k].toStdString());
+            info.ch_names.push_back(names[k]);
         }
         info.nchan = 6;
 
         std::vector<int> got;
-        if (call.startsWith("ica-")) {
+        if (call.starts_with("ica-")) {
             // One ICA source, unit-free, carried as the only ECG / EOG channel.
             const bool ecg = call == "ica-ecg";
             const RowVectorXd row = data.row(ecg ? 3 : 5);
@@ -352,7 +353,7 @@ private slots:
             }
             got = ArtifactDetector::detectEcg(data, info, sf, params);
         }
-        QCOMPARE(got, expected);
+        MNE_COMPARE(got, expected);
     }
 
     /**
@@ -364,33 +365,33 @@ private slots:
      */
     void createEpochsMatchesMnePython_data()
     {
-        QTest::addColumn<bool>("ecg");
-        QTest::addColumn<std::vector<int>>("events");
-        QTest::addColumn<double>("first");
-        QTest::addColumn<double>("last");
-        QTest::addColumn<double>("norm");
-        QTest::newRow("create_ecg_epochs")
+        mne::test::add_column<bool>("ecg");
+        mne::test::add_column<std::vector<int>>("events");
+        mne::test::add_column<double>("first");
+        mne::test::add_column<double>("last");
+        mne::test::add_column<double>("norm");
+        mne::test::new_row("create_ecg_epochs")
             << true
             << std::vector<int>{241, 565, 876, 1173, 1464, 1754, 2060, 2379, 2697, 2976,
                                 3237, 3531, 3845, 4162, 4465, 4745, 5033, 5333, 5644}
             << -4.216080203896694e-15 << -3.9512457299874155e-09 << 5.1752236221310362e-12;
-        QTest::newRow("create_eog_epochs")
+        mne::test::new_row("create_eog_epochs")
             << false << std::vector<int>{150, 693, 1101, 4341}
             << -7.8953024303960885e-16 << -4.1027486890738421e-09 << 2.3859462017389855e-12;
     }
 
     void createEpochsMatchesMnePython()
     {
-        QFETCH(bool, ecg);
-        QFETCH(std::vector<int>, events);
-        QFETCH(double, first);
-        QFETCH(double, last);
-        QFETCH(double, norm);
+        MNE_FETCH(bool, ecg);
+        MNE_FETCH(std::vector<int>, events);
+        MNE_FETCH(double, first);
+        MNE_FETCH(double, last);
+        MNE_FETCH(double, norm);
 
-        const Raw raw = read_raw_fif((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+        const Raw raw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").value();
         MatrixXd data;
         MatrixXd times;
-        QVERIFY(raw.read_raw_segment(data, times));
+        MNE_VERIFY(raw.read_raw_segment(data, times));
         const double sf = raw.info.sfreq;
 
         std::vector<int> found;
@@ -402,18 +403,18 @@ private slots:
         } else {
             found = ArtifactDetector::detectEog(data, raw.info, sf);
         }
-        QCOMPARE(found, events);
+        MNE_COMPARE(found, events);
 
         const std::vector<mne::EpochData> epochs = Epochs::extractEpochs(data, found, sf, -0.5, 0.5, std::nullopt, 0.0);
-        QCOMPARE(epochs.size(), events.size());
-        QCOMPARE(epochs.front().data.cols(), 301);
+        MNE_COMPARE(epochs.size(), events.size());
+        MNE_COMPARE(epochs.front().data.cols(), 301);
         double sumSq = 0.0;
         for (const mne::EpochData& e : epochs) {
             sumSq += e.data.topRows(306).squaredNorm();
         }
-        QVERIFY(qAbs(epochs.front().data(0, 0) / first - 1.0) < 1e-5);
-        QVERIFY(qAbs(epochs.back().data(315, 10) / last - 1.0) < 1e-5);
-        QVERIFY(qAbs(std::sqrt(sumSq) / norm - 1.0) < 1e-5);
+        MNE_VERIFY(std::abs(epochs.front().data(0, 0) / first - 1.0) < 1e-5);
+        MNE_VERIFY(std::abs(epochs.back().data(315, 10) / last - 1.0) < 1e-5);
+        MNE_VERIFY(std::abs(std::sqrt(sumSq) / norm - 1.0) < 1e-5);
     }
 
     /**
@@ -423,57 +424,57 @@ private slots:
      */
     void computeProjMatchesMnePython_data()
     {
-        QTest::addColumn<bool>("ecg");
-        QTest::addColumn<QStringList>("descs");
-        QTest::addColumn<QStringList>("peakNames");
-        QTest::addColumn<std::vector<double>>("peaks");
-        QTest::addColumn<std::vector<double>>("firsts");
-        QTest::newRow("compute_proj_ecg")
+        mne::test::add_column<bool>("ecg");
+        mne::test::add_column<mne::StringList>("descs");
+        mne::test::add_column<mne::StringList>("peakNames");
+        mne::test::add_column<std::vector<double>>("peaks");
+        mne::test::add_column<std::vector<double>>("firsts");
+        mne::test::new_row("compute_proj_ecg")
             << true
-            << QStringList{"ECG-planar--0.200-0.400-PCA-01", "ECG-planar--0.200-0.400-PCA-02", "ECG-axial--0.200-0.400-PCA-01",
-                           "ECG-axial--0.200-0.400-PCA-02", "ECG-eeg--0.200-0.400-PCA-01", "ECG-eeg--0.200-0.400-PCA-02"}
-            << QStringList{"MEG 1543", "MEG 2633", "MEG 1421", "MEG 0141", "EEG 060", "EEG 059"}
+            << mne::StringList{"ECG-planar--0.200-0.400-PCA-01", "ECG-planar--0.200-0.400-PCA-02", "ECG-axial--0.200-0.400-PCA-01",
+                               "ECG-axial--0.200-0.400-PCA-02", "ECG-eeg--0.200-0.400-PCA-01", "ECG-eeg--0.200-0.400-PCA-02"}
+            << mne::StringList{"MEG 1543", "MEG 2633", "MEG 1421", "MEG 0141", "EEG 060", "EEG 059"}
             << std::vector<double>{0.282213853228, 0.269008958671, 0.231366001317, 0.294255338038, 0.369071434733, 0.398007900296}
             << std::vector<double>{0.205034308579, 0.031577771758, 0.209726161362, 0.233790624710, 0.170489633875, 0.112625917097};
-        QTest::newRow("compute_proj_eog")
+        mne::test::new_row("compute_proj_eog")
             << false
-            << QStringList{"EOG-planar--0.200-0.200-PCA-01", "EOG-planar--0.200-0.200-PCA-02", "EOG-axial--0.200-0.200-PCA-01",
-                           "EOG-axial--0.200-0.200-PCA-02", "EOG-eeg--0.200-0.200-PCA-01", "EOG-eeg--0.200-0.200-PCA-02"}
-            << QStringList{"MEG 1213", "MEG 1343", "MEG 1411", "MEG 0131", "EEG 003", "EEG 008"}
+            << mne::StringList{"EOG-planar--0.200-0.200-PCA-01", "EOG-planar--0.200-0.200-PCA-02", "EOG-axial--0.200-0.200-PCA-01",
+                               "EOG-axial--0.200-0.200-PCA-02", "EOG-eeg--0.200-0.200-PCA-01", "EOG-eeg--0.200-0.200-PCA-02"}
+            << mne::StringList{"MEG 1213", "MEG 1343", "MEG 1411", "MEG 0131", "EEG 003", "EEG 008"}
             << std::vector<double>{0.251003998071, 0.253609714403, 0.445297024774, 0.221558125316, 0.407336078089, 0.316956161377}
             << std::vector<double>{0.057684354300, 0.064471629014, 0.134466543273, 0.147941636199, 0.365897453455, 0.034841135380};
     }
 
     void computeProjMatchesMnePython()
     {
-        QFETCH(bool, ecg);
-        QFETCH(QStringList, descs);
-        QFETCH(QStringList, peakNames);
-        QFETCH(std::vector<double>, peaks);
-        QFETCH(std::vector<double>, firsts);
+        MNE_FETCH(bool, ecg);
+        MNE_FETCH(mne::StringList, descs);
+        MNE_FETCH(mne::StringList, peakNames);
+        MNE_FETCH(std::vector<double>, peaks);
+        MNE_FETCH(std::vector<double>, firsts);
 
-        const Raw raw = read_raw_fif((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+        const Raw raw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").value();
         MatrixXd data;
         MatrixXd times;
-        QVERIFY(raw.read_raw_segment(data, times));
+        MNE_VERIFY(raw.read_raw_segment(data, times));
 
         const std::vector<Projection> projs = ecg ? ArtifactDetector::computeProjEcg(data, raw.info, raw.info.sfreq)
                                                   : ArtifactDetector::computeProjEog(data, raw.info, raw.info.sfreq);
-        QCOMPARE(projs.size(), 10);
+        MNE_COMPARE(projs.size(), 10);
         for (int i = 0; i < 4; ++i) {
-            QCOMPARE(projs[i].desc, raw.info.projs[i].desc);
+            MNE_COMPARE(projs[i].desc, raw.info.projs[i].desc);
         }
-        const QStringList firstNames{"MEG 0113", "MEG 0113", "MEG 0111", "MEG 0111", "EEG 001", "EEG 001"};
+        const mne::StringList firstNames{"MEG 0113", "MEG 0113", "MEG 0111", "MEG 0111", "EEG 001", "EEG 001"};
         for (int i = 0; i < 6; ++i) {
             const Projection& p = projs[4 + i];
-            QCOMPARE(p.desc, descs[i]);
+            MNE_COMPARE(p.desc, descs[i]);
             const RowVectorXd v = p.data.data.row(0);
             Index peakIdx = 0;
             const double peak = v.cwiseAbs().maxCoeff(&peakIdx);
-            QCOMPARE(p.data.col_names.at(static_cast<int>(peakIdx)), peakNames[i]);
-            QVERIFY2(qAbs(peak / peaks[i] - 1.0) < 1e-5, qPrintable(QString("%1 peak %2").arg(p.desc).arg(peak, 0, 'g', 12)));
-            const double first = std::fabs(v(mne::index_of(p.data.col_names, firstNames[i].toStdString())));
-            QVERIFY2(qAbs(first / firsts[i] - 1.0) < 1e-4, qPrintable(QString("%1 first %2").arg(p.desc).arg(first, 0, 'g', 12)));
+            MNE_COMPARE(p.data.col_names.at(static_cast<int>(peakIdx)), peakNames[i]);
+            MNE_VERIFY2(std::abs(peak / peaks[i] - 1.0) < 1e-5, std::format("{} peak {:.12g}", p.desc, peak));
+            const double first = std::fabs(v(mne::index_of(p.data.col_names, firstNames[i])));
+            MNE_VERIFY2(std::abs(first / firsts[i] - 1.0) < 1e-4, std::format("{} first {:.12g}", p.desc, first));
         }
     }
 
@@ -482,14 +483,10 @@ private slots:
     {
         const VectorXd x = (VectorXd(14) << 0, 1, 3, 2, 2, 5, 1, 0, 4, 4, 1, 0, 2.5, 0.0).finished();
         const std::vector<std::pair<int, double>> maxima = peak_finder_mne(x);
-        QCOMPARE(maxima, (std::vector<std::pair<int, double>>{{5, 5.0}, {8, 4.0}, {12, 2.5}}));
+        MNE_COMPARE(maxima, (std::vector<std::pair<int, double>>{{5, 5.0}, {8, 4.0}, {12, 2.5}}));
         const std::vector<std::pair<int, double>> minima = peak_finder_mne(x, 1.5, -1);
-        QCOMPARE(minima, (std::vector<std::pair<int, double>>{{0, 0.0}, {7, 0.0}, {11, 0.0}, {13, 0.0}}));
+        MNE_COMPARE(minima, (std::vector<std::pair<int, double>>{{0, 0.0}, {7, 0.0}, {11, 0.0}, {13, 0.0}}));
     }
 };
 
-QTEST_MAIN(TestDspArtifactDetector)
-#include "test_dsp_artifact_detector.moc"
-
-#include <vector>
-#include <utility>
+MNE_TEST_MAIN(TestDspArtifactDetector, MNE_TEST(ecg_detectsCorrectCount_dedicatedChannel), MNE_TEST(ecg_peakSpacingReasonable), MNE_TEST(ecg_noEcgChannel_fallsBackToMeg), MNE_TEST(ecg_emptyChannels_returnsEmpty), MNE_TEST(eog_detectsCorrectCount), MNE_TEST(eog_noEogChannel_returnsEmpty), MNE_TEST(eog_multipleChannels_usesLargestAmplitude), MNE_TEST_DATA(eventsMatchMnePython), MNE_TEST_DATA(createEpochsMatchesMnePython), MNE_TEST_DATA(computeProjMatchesMnePython), MNE_TEST(peakFinderMatchesMnePython))
