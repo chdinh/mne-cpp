@@ -5,29 +5,14 @@
 cmake_minimum_required(VERSION 3.14)
 project(test_network LANGUAGES CXX)
 
-set(CMAKE_AUTOMOC ON)
-
-set(QT_REQUIRED_COMPONENTS Core Test)
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
-
-if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
-    qt_add_executable(${PROJECT_NAME} MANUAL_FINALIZATION test_network.cpp)
-else()
-    add_executable(${PROJECT_NAME} test_network.cpp)
-endif()
+add_executable(${PROJECT_NAME} test_network.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    Qt${QT_VERSION_MAJOR}::Core
-    Qt${QT_VERSION_MAJOR}::Test
-    mne_network
-    mne_acq)
+    mne_acq
+    mne_base
+    mne_network)
 
 set_target_properties(${PROJECT_NAME} PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE)
-
-if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
-    qt_finalize_executable(${PROJECT_NAME})
-endif()
 
 mne_add_test(${PROJECT_NAME}
     LABELS unit

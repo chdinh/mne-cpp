@@ -266,6 +266,7 @@ add_subdirectory(test_mne_source_data)
 add_subdirectory(test_mri_io)
 add_subdirectory(test_mri_slicer)
 add_subdirectory(test_mri_volume)
+add_subdirectory(test_network)
 add_subdirectory(test_network_visualization)
 add_subdirectory(test_nifti_reader)
 add_subdirectory(test_picard_ica)
@@ -372,7 +373,6 @@ add_subdirectory(test_scan_window)
 # Library-level coverage tests (consolidated from boost + coverage tests)
 
 # Communication library tests
-add_subdirectory(test_network)
 
 # Utils, disp, and mne_viz_qt coverage tests
 add_subdirectory(test_viz_qt_svg_writer)

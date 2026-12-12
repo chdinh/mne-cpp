@@ -14,6 +14,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/acq/devices/serial_port.h>
 #include <mne/base/temporary_directory.h>
 #include <mne/network/tcp_server.h>
@@ -28,12 +29,6 @@
 #endif
 
 //=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -46,6 +41,10 @@
 #include <system_error>
 #include <thread>
 #include <vector>
+#include <format>
+#include <utility>
+#include <cstdint>
+#include <cstddef>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -116,11 +115,9 @@ std::string text(std::span<const std::byte> data)
 /**
  * DECLARE CLASS TestNetwork
  */
-class TestNetwork : public QObject
+class TestNetwork
 {
-    Q_OBJECT
-
-private slots:
+public:
     void tcpExchangesBytes();
     void tcpReadTimesOutWithoutConsuming();
     void tcpReportsAHalfAnswerAndAClosedPeer();
@@ -144,19 +141,19 @@ private slots:
 void TestNetwork::tcpExchangesBytes()
 {
 #ifdef _WIN32
-    QSKIP("the peer uses POSIX sockets");
+    MNE_SKIP("the peer uses POSIX sockets");
 #else
     Listener listener;
-    QVERIFY(listener.port() > 0);
+    MNE_VERIFY(listener.port() > 0);
     auto socket = TCPSocket::connect("127.0.0.1", listener.port(), 1s);
-    QVERIFY(socket);
+    MNE_VERIFY(socket);
     const int peer = listener.accept();
-    QVERIFY(peer >= 0);
+    MNE_VERIFY(peer >= 0);
 
-    QVERIFY(!socket->write(bytes("ping")));
+    MNE_VERIFY(!socket->write(bytes("ping")));
     std::array<char, 4> got{};
-    QCOMPARE(::recv(peer, got.data(), got.size(), MSG_WAITALL), ssize_t(4));
-    QCOMPARE(std::string(got.data(), 4), std::string("ping"));
+    MNE_COMPARE(::recv(peer, got.data(), got.size(), MSG_WAITALL), ssize_t(4));
+    MNE_COMPARE(std::string(got.data(), 4), std::string("ping"));
 
     // Two sends arrive as one read of their total size
     ::send(peer, "po", 2, 0);
@@ -165,9 +162,9 @@ void TestNetwork::tcpExchangesBytes()
         ::send(peer, "ng", 2, 0);
     });
     std::array<std::byte, 4> answer{};
-    QVERIFY(!socket->read(answer, 1s));
+    MNE_VERIFY(!socket->read(answer, 1s));
     later.join();
-    QCOMPARE(text(answer), std::string("pong"));
+    MNE_COMPARE(text(answer), std::string("pong"));
     ::close(peer);
 #endif
 }
@@ -177,17 +174,17 @@ void TestNetwork::tcpExchangesBytes()
 void TestNetwork::tcpReadTimesOutWithoutConsuming()
 {
 #ifdef _WIN32
-    QSKIP("the peer uses POSIX sockets");
+    MNE_SKIP("the peer uses POSIX sockets");
 #else
     Listener listener;
     auto socket = TCPSocket::connect("127.0.0.1", listener.port(), 1s);
-    QVERIFY(socket);
+    MNE_VERIFY(socket);
     const int peer = listener.accept();
     std::array<std::byte, 2> answer{};
-    QVERIFY(socket->read(answer, 20ms) == std::errc::timed_out);
+    MNE_VERIFY(socket->read(answer, 20ms) == std::errc::timed_out);
     ::send(peer, "ok", 2, 0);
-    QVERIFY(!socket->read(answer, 1s));
-    QCOMPARE(text(answer), std::string("ok"));
+    MNE_VERIFY(!socket->read(answer, 1s));
+    MNE_COMPARE(text(answer), std::string("ok"));
     ::close(peer);
 #endif
 }
@@ -197,17 +194,17 @@ void TestNetwork::tcpReadTimesOutWithoutConsuming()
 void TestNetwork::tcpReportsAHalfAnswerAndAClosedPeer()
 {
 #ifdef _WIN32
-    QSKIP("the peer uses POSIX sockets");
+    MNE_SKIP("the peer uses POSIX sockets");
 #else
     Listener listener;
     auto socket = TCPSocket::connect("127.0.0.1", listener.port(), 1s);
-    QVERIFY(socket);
+    MNE_VERIFY(socket);
     const int peer = listener.accept();
     ::send(peer, "ab", 2, 0);
     std::array<std::byte, 4> answer{};
-    QVERIFY(socket->read(answer, 50ms) == std::errc::io_error);
+    MNE_VERIFY(socket->read(answer, 50ms) == std::errc::io_error);
     ::close(peer);
-    QVERIFY(socket->read(answer, 1s) == std::errc::connection_reset);
+    MNE_VERIFY(socket->read(answer, 1s) == std::errc::connection_reset);
 #endif
 }
 
@@ -216,11 +213,11 @@ void TestNetwork::tcpReportsAHalfAnswerAndAClosedPeer()
 void TestNetwork::tcpConnectFails()
 {
     auto refused = TCPSocket::connect("127.0.0.1", 1, 5s); // Windows retries a refused connection for about 2 s
-    QVERIFY(!refused);
-    QVERIFY(refused.error() == std::errc::connection_refused);
+    MNE_VERIFY(!refused);
+    MNE_VERIFY(refused.error() == std::errc::connection_refused);
     auto unknown = TCPSocket::connect("no-such-host.invalid", 4217, 1s);
-    QVERIFY(!unknown);
-    QVERIFY(unknown.error() == std::errc::host_unreachable);
+    MNE_VERIFY(!unknown);
+    MNE_VERIFY(unknown.error() == std::errc::host_unreachable);
 }
 
 //=============================================================================================================
@@ -228,38 +225,38 @@ void TestNetwork::tcpConnectFails()
 void TestNetwork::tcpServerAcceptsAndReadsWhatArrived()
 {
     auto server = TCPServer::listen("127.0.0.1", 0);
-    QVERIFY2(server, server ? "" : server.error().message().c_str());
-    QVERIFY(server->port() > 0);
-    QVERIFY(server->accept(0ms).error() == std::errc::timed_out);
-    QVERIFY(TCPServer::listen("localhost", 0).error() == std::errc::invalid_argument);
+    MNE_VERIFY2(server, server ? "" : server.error().message().c_str());
+    MNE_VERIFY(server->port() > 0);
+    MNE_VERIFY(server->accept(0ms).error() == std::errc::timed_out);
+    MNE_VERIFY(TCPServer::listen("localhost", 0).error() == std::errc::invalid_argument);
 
     auto client = TCPSocket::connect("127.0.0.1", server->port(), 1s);
-    QVERIFY(client);
+    MNE_VERIFY(client);
     auto peer = server->accept(1s);
-    QVERIFY2(peer, peer ? "" : peer.error().message().c_str());
-    QVERIFY(peer->is_open());
+    MNE_VERIFY2(peer, peer ? "" : peer.error().message().c_str());
+    MNE_VERIFY(peer->is_open());
 
     // read_some takes what has arrived, not a fixed size
     const std::string_view hello = "hello";
-    QVERIFY(!client->write(std::as_bytes(std::span(hello))));
+    MNE_VERIFY(!client->write(std::as_bytes(std::span(hello))));
     std::array<std::byte, 64> buffer{};
     std::size_t total = 0;
     while (total < hello.size()) {
         const auto got = peer->read_some(std::span(buffer).subspan(total), 1s);
-        QVERIFY2(got, got ? "" : got.error().message().c_str());
+        MNE_VERIFY2(got, got ? "" : got.error().message().c_str());
         total += *got;
     }
-    QCOMPARE(total, hello.size());
-    QCOMPARE(std::string(reinterpret_cast<const char*>(buffer.data()), total), std::string(hello));
-    QVERIFY(peer->read_some(buffer, 0ms).error() == std::errc::timed_out);
+    MNE_COMPARE(total, hello.size());
+    MNE_COMPARE(std::string(reinterpret_cast<const char*>(buffer.data()), total), std::string(hello));
+    MNE_VERIFY(peer->read_some(buffer, 0ms).error() == std::errc::timed_out);
 
     // Both directions; a closed peer is reported, a closed socket is no longer open
-    QVERIFY(!peer->write(std::as_bytes(std::span(hello))));
+    MNE_VERIFY(!peer->write(std::as_bytes(std::span(hello))));
     std::array<std::byte, 5> answer{};
-    QVERIFY(!client->read(answer, 1s));
+    MNE_VERIFY(!client->read(answer, 1s));
     client->close();
-    QVERIFY(!client->is_open());
-    QVERIFY(peer->read_some(buffer, 1s).error() == std::errc::connection_reset);
+    MNE_VERIFY(!client->is_open());
+    MNE_VERIFY(peer->read_some(buffer, 1s).error() == std::errc::connection_reset);
 }
 
 //=============================================================================================================
@@ -267,30 +264,30 @@ void TestNetwork::tcpServerAcceptsAndReadsWhatArrived()
 void TestNetwork::tcpWriteTimesOutWhenThePeerDoesNotRead()
 {
     auto server = TCPServer::listen("127.0.0.1", 0);
-    QVERIFY(server);
+    MNE_VERIFY(server);
     auto client = TCPSocket::connect("127.0.0.1", server->port(), 1s);
-    QVERIFY(client);
+    MNE_VERIFY(client);
     auto peer = server->accept(1s);
-    QVERIFY(peer);
+    MNE_VERIFY(peer);
 
     // More than the socket buffers of both ends hold; the peer never reads
     const std::vector<std::byte> data(std::size_t{64} << 20);
     const auto start = std::chrono::steady_clock::now();
-    QVERIFY(client->write(data, 200ms) == std::errc::timed_out);
+    MNE_VERIFY(client->write(data, 200ms) == std::errc::timed_out);
     const auto took = std::chrono::steady_clock::now() - start;
-    QVERIFY2(took >= 150ms && took < 5s, qPrintable(QString::number(std::chrono::duration_cast<std::chrono::milliseconds>(took).count())));
+    MNE_VERIFY2(took >= 150ms && took < 5s, std::format("{}", std::chrono::duration_cast<std::chrono::milliseconds>(took).count()));
 
     // Without time left, a full buffer ends the write at once
-    QVERIFY(client->write(data, 0ms) == std::errc::timed_out);
+    MNE_VERIFY(client->write(data, 0ms) == std::errc::timed_out);
 
     // What fits is still sent at once
     std::array<std::byte, 4> small{};
     auto reader = TCPSocket::connect("127.0.0.1", server->port(), 1s);
-    QVERIFY(reader);
+    MNE_VERIFY(reader);
     auto other = server->accept(1s);
-    QVERIFY(other);
-    QVERIFY(!reader->write(small, 0ms));
-    QVERIFY(!other->read(small, 1s));
+    MNE_VERIFY(other);
+    MNE_VERIFY(!reader->write(small, 0ms));
+    MNE_VERIFY(!other->read(small, 1s));
 }
 
 //=============================================================================================================
@@ -298,12 +295,12 @@ void TestNetwork::tcpWriteTimesOutWhenThePeerDoesNotRead()
 void TestNetwork::tcpWriteFailsWhenThePeerIsGone()
 {
     auto server = TCPServer::listen("127.0.0.1", 0);
-    QVERIFY(server);
+    MNE_VERIFY(server);
     auto client = TCPSocket::connect("127.0.0.1", server->port(), 1s);
-    QVERIFY(client);
+    MNE_VERIFY(client);
     {
         auto peer = server->accept(1s);
-        QVERIFY(peer);
+        MNE_VERIFY(peer);
     } // the peer closes; what the client sends next is answered with a reset
 
     const std::vector<std::byte> data(std::size_t{1} << 20);
@@ -311,8 +308,8 @@ void TestNetwork::tcpWriteFailsWhenThePeerIsGone()
     for (int i = 0; i < 64 && !error; ++i) {
         error = client->write(data);
     }
-    QVERIFY(error);
-    QVERIFY(error != std::errc::timed_out);
+    MNE_VERIFY(error);
+    MNE_VERIFY(error != std::errc::timed_out);
 }
 
 //=============================================================================================================
@@ -320,13 +317,13 @@ void TestNetwork::tcpWriteFailsWhenThePeerIsGone()
 void TestNetwork::udpReceivesDatagrams()
 {
 #ifdef _WIN32
-    QSKIP("the sender uses POSIX sockets");
+    MNE_SKIP("the sender uses POSIX sockets");
 #else
     auto socket = UDPSocket::bind("127.0.0.1", 0);
-    QVERIFY(socket);
-    QVERIFY(socket->port() > 0);
+    MNE_VERIFY(socket);
+    MNE_VERIFY(socket->port() > 0);
     std::array<std::byte, 8> buffer{};
-    QVERIFY(socket->receive(buffer, 20ms).error() == std::errc::timed_out);
+    MNE_VERIFY(socket->receive(buffer, 20ms).error() == std::errc::timed_out);
 
     const int sender = ::socket(AF_INET, SOCK_DGRAM, 0);
     sockaddr_in to{};
@@ -340,13 +337,13 @@ void TestNetwork::udpReceivesDatagrams()
 
     // Datagrams keep their bounds; a longer one is cut to the buffer
     auto size = socket->receive(buffer, 1s);
-    QVERIFY(size);
-    QCOMPARE(*size, std::size_t(3));
-    QCOMPARE(text(std::span(buffer).first(3)), std::string("one"));
+    MNE_VERIFY(size);
+    MNE_COMPARE(*size, std::size_t(3));
+    MNE_COMPARE(text(std::span(buffer).first(3)), std::string("one"));
     size = socket->receive(buffer, 1s);
-    QVERIFY(size);
-    QCOMPARE(*size, buffer.size());
-    QCOMPARE(text(buffer), std::string("a longer"));
+    MNE_VERIFY(size);
+    MNE_COMPARE(*size, buffer.size());
+    MNE_COMPARE(text(buffer), std::string("a longer"));
 #endif
 }
 
@@ -357,41 +354,41 @@ void TestNetwork::udpSharesAMulticastGroup()
     // Two members of a group on one port both receive what a sender on this machine sends to the group
     const std::string group = "239.255.43.21";
     auto first = UDPSocket::bind(group, 0);
-    QVERIFY2(first, first ? "" : first.error().message().c_str());
+    MNE_VERIFY2(first, first ? "" : first.error().message().c_str());
     auto second = UDPSocket::bind(group, first->port());
-    QVERIFY2(second, second ? "" : second.error().message().c_str());
+    MNE_VERIFY2(second, second ? "" : second.error().message().c_str());
     auto sender = UDPSocket::bind("0.0.0.0", 0);
-    QVERIFY(sender);
+    MNE_VERIFY(sender);
     const std::array datagram = {std::byte{1}, std::byte{2}, std::byte{3}};
     const std::error_code sent = sender->send_to(datagram, group, first->port());
     if (sent == std::errc::network_unreachable || sent == std::errc::host_unreachable || sent == std::errc::address_not_available) {
-        QSKIP("this host has no route for multicast");
+        MNE_SKIP("this host has no route for multicast");
     }
-    QVERIFY2(!sent, sent.message().c_str());
+    MNE_VERIFY2(!sent, sent.message().c_str());
     std::array<std::byte, 8> buffer{};
     for (UDPSocket* member : {&*first, &*second}) {
         const auto size = member->receive(buffer, 1s);
-        QVERIFY2(size, size ? "" : size.error().message().c_str());
-        QCOMPARE(*size, datagram.size());
-        QVERIFY(std::equal(datagram.begin(), datagram.end(), buffer.begin()));
+        MNE_VERIFY2(size, size ? "" : size.error().message().c_str());
+        MNE_COMPARE(*size, datagram.size());
+        MNE_VERIFY(std::equal(datagram.begin(), datagram.end(), buffer.begin()));
     }
 
     // Unicast too, and a destination that is no address
     auto plain = UDPSocket::bind("127.0.0.1", 0);
-    QVERIFY(plain);
-    QVERIFY(!sender->send_to(datagram, "127.0.0.1", plain->port()));
-    QVERIFY(plain->receive(buffer, 1s));
-    QVERIFY(sender->send_to(datagram, "localhost", plain->port()) == std::errc::invalid_argument);
+    MNE_VERIFY(plain);
+    MNE_VERIFY(!sender->send_to(datagram, "127.0.0.1", plain->port()));
+    MNE_VERIFY(plain->receive(buffer, 1s));
+    MNE_VERIFY(sender->send_to(datagram, "localhost", plain->port()) == std::errc::invalid_argument);
 }
 
 //=============================================================================================================
 
 void TestNetwork::udpBindFails()
 {
-    QVERIFY(UDPSocket::bind("localhost", 0).error() == std::errc::invalid_argument); // an address, not a name
+    MNE_VERIFY(UDPSocket::bind("localhost", 0).error() == std::errc::invalid_argument); // an address, not a name
     auto taken = UDPSocket::bind("127.0.0.1", 0);
-    QVERIFY(taken);
-    QVERIFY(UDPSocket::bind("127.0.0.1", taken->port()).error() == std::errc::address_in_use);
+    MNE_VERIFY(taken);
+    MNE_VERIFY(UDPSocket::bind("127.0.0.1", taken->port()).error() == std::errc::address_in_use);
 }
 
 //=============================================================================================================
@@ -400,22 +397,22 @@ void TestNetwork::udpAnswersTheSender()
 {
     auto server = UDPSocket::bind("127.0.0.1", 0);
     auto client = UDPSocket::bind("127.0.0.1", 0);
-    QVERIFY(server && client);
+    MNE_VERIFY(server && client);
     const std::array query = {std::byte{'?'}};
-    QVERIFY(!client->send_to(query, "127.0.0.1", server->port()));
+    MNE_VERIFY(!client->send_to(query, "127.0.0.1", server->port()));
     std::array<std::byte, 8> buffer{};
     const auto datagram = server->receive_from(buffer, 1s);
-    QVERIFY2(datagram, datagram ? "" : datagram.error().message().c_str());
-    QCOMPARE(datagram->size, std::size_t(1));
-    QCOMPARE(datagram->address, std::string("127.0.0.1"));
-    QCOMPARE(datagram->port, client->port());
+    MNE_VERIFY2(datagram, datagram ? "" : datagram.error().message().c_str());
+    MNE_COMPARE(datagram->size, std::size_t(1));
+    MNE_COMPARE(datagram->address, std::string("127.0.0.1"));
+    MNE_COMPARE(datagram->port, client->port());
 
     const std::array reply = {std::byte{'!'}, std::byte{'!'}};
-    QVERIFY(!server->send_to(reply, datagram->address, datagram->port));
+    MNE_VERIFY(!server->send_to(reply, datagram->address, datagram->port));
     const auto size = client->receive(buffer, 1s);
-    QVERIFY(size);
-    QCOMPARE(*size, reply.size());
-    QVERIFY(server->receive_from(buffer, 0ms).error() == std::errc::timed_out);
+    MNE_VERIFY(size);
+    MNE_COMPARE(*size, reply.size());
+    MNE_VERIFY(server->receive_from(buffer, 0ms).error() == std::errc::timed_out);
 }
 
 //=============================================================================================================
@@ -425,36 +422,36 @@ void TestNetwork::udpSharesAPortAndBroadcasts()
     // Services on one machine share a port they all listen on, each a member of the group
     const std::string group = "239.255.43.22";
     auto first = UDPSocket::bind("0.0.0.0", 0, true);
-    QVERIFY2(first, first ? "" : first.error().message().c_str());
+    MNE_VERIFY2(first, first ? "" : first.error().message().c_str());
     auto second = UDPSocket::bind("0.0.0.0", first->port(), true);
-    QVERIFY2(second, second ? "" : second.error().message().c_str());
-    QVERIFY(UDPSocket::bind("0.0.0.0", first->port()).error() == std::errc::address_in_use);
+    MNE_VERIFY2(second, second ? "" : second.error().message().c_str());
+    MNE_VERIFY(UDPSocket::bind("0.0.0.0", first->port()).error() == std::errc::address_in_use);
     for (UDPSocket* member : {&*first, &*second}) {
-        QVERIFY(!member->join_group(group));
+        MNE_VERIFY(!member->join_group(group));
     }
-    QVERIFY(first->join_group("10.0.0.1") == std::errc::invalid_argument); // no group
-    QVERIFY(first->join_group(group, "nowhere") == std::errc::invalid_argument);
+    MNE_VERIFY(first->join_group("10.0.0.1") == std::errc::invalid_argument); // no group
+    MNE_VERIFY(first->join_group(group, "nowhere") == std::errc::invalid_argument);
 
     auto sender = UDPSocket::bind("0.0.0.0", 0);
-    QVERIFY(sender);
-    QVERIFY(!sender->set_multicast_interface());
-    QVERIFY(sender->set_multicast_interface("nowhere") == std::errc::invalid_argument);
+    MNE_VERIFY(sender);
+    MNE_VERIFY(!sender->set_multicast_interface());
+    MNE_VERIFY(sender->set_multicast_interface("nowhere") == std::errc::invalid_argument);
     const std::array datagram = {std::byte{4}, std::byte{2}};
     const std::error_code sent = sender->send_to(datagram, group, first->port());
     if (sent == std::errc::network_unreachable || sent == std::errc::host_unreachable || sent == std::errc::address_not_available) {
-        QSKIP("this host has no route for multicast");
+        MNE_SKIP("this host has no route for multicast");
     }
-    QVERIFY2(!sent, sent.message().c_str());
+    MNE_VERIFY2(!sent, sent.message().c_str());
     std::array<std::byte, 8> buffer{};
     for (UDPSocket* member : {&*first, &*second}) {
         const auto got = member->receive_from(buffer, 1s);
-        QVERIFY2(got, got ? "" : got.error().message().c_str());
-        QCOMPARE(got->size, datagram.size());
-        QVERIFY(!got->address.empty()); // the port may differ where a network filter relays multicast
+        MNE_VERIFY2(got, got ? "" : got.error().message().c_str());
+        MNE_COMPARE(got->size, datagram.size());
+        MNE_VERIFY(!got->address.empty()); // the port may differ where a network filter relays multicast
     }
 
     // Broadcasting is allowed
-    QVERIFY(!sender->send_to(datagram, "255.255.255.255", first->port()));
+    MNE_VERIFY(!sender->send_to(datagram, "255.255.255.255", first->port()));
 }
 
 //=============================================================================================================
@@ -462,25 +459,25 @@ void TestNetwork::udpSharesAPortAndBroadcasts()
 void TestNetwork::serialExchangesBytes()
 {
 #ifdef _WIN32
-    QSKIP("the device end uses a POSIX pseudo-terminal");
+    MNE_SKIP("the device end uses a POSIX pseudo-terminal");
 #else
     const int device = ::posix_openpt(O_RDWR | O_NOCTTY);
-    QVERIFY(device >= 0 && ::grantpt(device) == 0 && ::unlockpt(device) == 0);
+    MNE_VERIFY(device >= 0 && ::grantpt(device) == 0 && ::unlockpt(device) == 0);
     auto port = SerialPort::open(::ptsname(device), 115200);
-    QVERIFY2(port, port ? "" : port.error().message().c_str());
-    QVERIFY(port->is_open());
+    MNE_VERIFY2(port, port ? "" : port.error().message().c_str());
+    MNE_VERIFY(port->is_open());
 
     std::array<char, 16> buffer{};
-    QVERIFY(port->read(buffer, 20ms).error() == std::errc::timed_out);
-    QVERIFY(!port->write("C\r"));
+    MNE_VERIFY(port->read(buffer, 20ms).error() == std::errc::timed_out);
+    MNE_VERIFY(!port->write("C\r"));
     std::array<char, 2> command{};
-    QCOMPARE(::read(device, command.data(), command.size()), ssize_t(2));
-    QCOMPARE(std::string(command.data(), 2), std::string("C\r"));
+    MNE_COMPARE(::read(device, command.data(), command.size()), ssize_t(2));
+    MNE_COMPARE(std::string(command.data(), 2), std::string("C\r"));
 
-    QCOMPARE(::write(device, "01 1.0\r\n", 8), ssize_t(8));
+    MNE_COMPARE(::write(device, "01 1.0\r\n", 8), ssize_t(8));
     auto got = port->read(buffer, 1s);
-    QVERIFY(got);
-    QCOMPARE(std::string(buffer.data(), *got), std::string("01 1.0\r\n"));
+    MNE_VERIFY(got);
+    MNE_COMPARE(std::string(buffer.data(), *got), std::string("01 1.0\r\n"));
     ::close(device);
 #endif
 }
@@ -489,14 +486,14 @@ void TestNetwork::serialExchangesBytes()
 
 void TestNetwork::serialOpenFails()
 {
-    QVERIFY(SerialPort::open("/no/such/port", 9600).error() == std::errc::no_such_file_or_directory);
+    MNE_VERIFY(SerialPort::open("/no/such/port", 9600).error() == std::errc::no_such_file_or_directory);
 #ifndef _WIN32
-    QVERIFY(SerialPort::open("/dev/null", 12345).error() == std::errc::invalid_argument);
+    MNE_VERIFY(SerialPort::open("/dev/null", 12345).error() == std::errc::invalid_argument);
     const mne::TemporaryDirectory directory("test_network");
-    QVERIFY(directory.is_valid());
+    MNE_VERIFY(directory.is_valid());
     const std::filesystem::path file = directory.file_path("not_a_port");
     std::ofstream(file) << "text";
-    QVERIFY(SerialPort::open(file.string(), 9600).error() == std::errc::inappropriate_io_control_operation);
+    MNE_VERIFY(SerialPort::open(file.string(), 9600).error() == std::errc::inappropriate_io_control_operation);
 #endif
 }
 
@@ -505,23 +502,23 @@ void TestNetwork::serialOpenFails()
 void TestNetwork::serialDrainsOnClose()
 {
 #ifdef _WIN32
-    QSKIP("the device end uses a POSIX pseudo-terminal");
+    MNE_SKIP("the device end uses a POSIX pseudo-terminal");
 #else
     // The last command, e.g. the one that stops the device, must reach it although the port closes right after
     const int device = ::posix_openpt(O_RDWR | O_NOCTTY);
-    QVERIFY(device >= 0 && ::grantpt(device) == 0 && ::unlockpt(device) == 0);
+    MNE_VERIFY(device >= 0 && ::grantpt(device) == 0 && ::unlockpt(device) == 0);
     char command = 0;
     ssize_t got = 0;
     std::thread reader;
     {
         auto port = SerialPort::open(::ptsname(device), 9600);
-        QVERIFY(port);
-        QVERIFY(!port->write("P"));
+        MNE_VERIFY(port);
+        MNE_VERIFY(!port->write("P"));
         reader = std::thread([&] { got = ::read(device, &command, 1); }); // a pseudo-terminal drains as it is read
     }
     reader.join();
-    QCOMPARE(got, ssize_t(1));
-    QCOMPARE(command, 'P');
+    MNE_COMPARE(got, ssize_t(1));
+    MNE_COMPARE(command, 'P');
     ::close(device);
 #endif
 }
@@ -531,20 +528,19 @@ void TestNetwork::serialDrainsOnClose()
 void TestNetwork::socketsMove()
 {
     auto first = UDPSocket::bind("127.0.0.1", 0);
-    QVERIFY(first);
+    MNE_VERIFY(first);
     const std::uint16_t port = first->port();
     UDPSocket moved = std::move(*first);
-    QCOMPARE(moved.port(), port);
+    MNE_COMPARE(moved.port(), port);
     UDPSocket assigned;
     assigned = std::move(moved);
-    QCOMPARE(assigned.port(), port);
+    MNE_COMPARE(assigned.port(), port);
     // The moved-from socket closed nothing: the port is still taken
-    QVERIFY(UDPSocket::bind("127.0.0.1", port).error() == std::errc::address_in_use);
+    MNE_VERIFY(UDPSocket::bind("127.0.0.1", port).error() == std::errc::address_in_use);
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestNetwork)
-#include "test_network.moc"
+MNE_TEST_MAIN(TestNetwork, MNE_TEST(tcpExchangesBytes), MNE_TEST(tcpReadTimesOutWithoutConsuming), MNE_TEST(tcpReportsAHalfAnswerAndAClosedPeer), MNE_TEST(tcpConnectFails), MNE_TEST(tcpServerAcceptsAndReadsWhatArrived), MNE_TEST(tcpWriteTimesOutWhenThePeerDoesNotRead), MNE_TEST(tcpWriteFailsWhenThePeerIsGone), MNE_TEST(udpReceivesDatagrams), MNE_TEST(udpSharesAMulticastGroup), MNE_TEST(udpBindFails), MNE_TEST(udpAnswersTheSender), MNE_TEST(udpSharesAPortAndBroadcasts), MNE_TEST(serialExchangesBytes), MNE_TEST(serialOpenFails), MNE_TEST(serialDrainsOnClose), MNE_TEST(socketsMove))

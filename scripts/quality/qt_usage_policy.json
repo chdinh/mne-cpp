@@ -505,7 +505,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 102,
+    "max_qt_test": 101,
     "ceilings": {
       "test_acq_acquisition_device": {
         "tokens": 492,
@@ -1571,12 +1571,7 @@
         "qt_free": true
       },
       "test_network": {
-        "tokens": 134,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_network_visualization": {
         "qt_free": true
