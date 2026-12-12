@@ -35,28 +35,32 @@ mne_add_test(${PROJECT_NAME}
 
 ## Structuring the Test
 
-Always keep our [Coding Conventions](contr-style.mdx) in mind. Consider taking a look at already available tests to get started. First, you create a class named after your test: `TestName`. The following code snippet shows an example for a test. The `slots` define the functions to execute your test logic in `initTestCase()` and compare the output to reference values, e.g., `compareValue()`. You can also declare threshold values as private variables that indicate the maximum allowed difference when comparing. An example can be found [here](https://github.com/mne-tools/mne-cpp/blob/main/testframes/test_fiff_rwr/test_fiff_rwr.cpp).
+Always keep our [Coding Conventions](contr-style.mdx) in mind. Tests use the test framework of MNE-CPP, `src/tests/common/mne_test.h`: header-only, without Qt, close to Qt Test in shape and output, so a test of Qt-free code builds and runs in the Qt-free SDK too. A test is a class named after it, `TestName`, whose public member functions are the test functions; `initTestCase()`, `init()`, `cleanup()` and `cleanupTestCase()` run around them when the class has them, and `MNE_TEST_MAIN` lists the functions in the order they run. A function with a data table names the function that fills it (`MNE_TEST_DATA`). An example is [`test_fiff_rwr`](https://github.com/mne-tools/mne-cpp/blob/main/src/tests/test_fiff_rwr/test_fiff_rwr.cpp).
 
 ```cpp
-class TestFiffRWR: public QObject
+#include "../common/mne_test.h"
+
+class TestFiffRWR
 {
-    Q_OBJECT
-
 public:
-    TestFiffRWR();
-
-private slots:
     void initTestCase();
     void compareValue();
-    void cleanupTestCase();
+    void scaled_data();
+    void scaled();
 
 private:
     // some variables and error thresholds
-    double dEpsilon;
+    double dEpsilon = 1e-9;
     Eigen::MatrixXd mFirstInData;
     Eigen::MatrixXd mSecondInData;
 };
+
+MNE_TEST_MAIN(TestFiffRWR, MNE_TEST(compareValue), MNE_TEST_DATA(scaled))
 ```
+
+The checks are those of Qt Test with the prefix `MNE_`: `MNE_VERIFY`, `MNE_VERIFY2` (with a message, a `std::string` or `const char*`), `MNE_COMPARE` (floating-point values compared as Qt Test does, integers by value), `MNE_SKIP`, `MNE_FAIL`, `MNE_FETCH`, `MNE_TRY_VERIFY`, `MNE_TRY_COMPARE` and `MNE_VERIFY_THROWS_EXCEPTION`; `MNE_CHECK` counts a failure and goes on, for helper functions. Data tables are filled with `mne::test::add_column<T>("name")` and `mne::test::new_row("tag") << ...` (string columns are `std::string`). Paths, files and strings use the standard library and `mne_base`: `std::filesystem`, `mne::TemporaryDirectory` for scratch files, `mne::executable_dir()` for the test binary's directory and `std::format` for messages.
+
+A test that still uses Qt Test is converted with `python3 scripts/quality/port_qtest.py src/tests/test_name`: it converts the checks, the data tables, the class, the main function and the CMake file, and lists the Qt types left (`QString`, `QFile`, ...) with their lines for you to replace; once none is left, the test moves out of the Qt-only part of `src/tests/CMakeLists.txt`. `scripts/quality/audit_qt_usage.py --ceilings` keeps it so: Qt per test and the number of tests on Qt Test may only fall, and a new test of Qt-free code is Qt-free (`"qt_free": true` in `qt_usage_policy.json`). Only tests of Qt code (`mne_viz_qt`, the Qt hosts) keep Qt, listed with their reason.
 
 ### initTestCase()
 
@@ -68,7 +72,7 @@ Here you execute and declare everything that is necessary for setting up your te
 #include <mne/math/matrix_io.h>
 
 Eigen::MatrixXd mDataFromFile;
-QVERIFY(mne::read_matrix(mDataFromFile, mne::PythonTestHelper::test_data_path() / "Result" / "<yourFile>.txt"));
+MNE_VERIFY(mne::read_matrix(mDataFromFile, mne::PythonTestHelper::test_data_path() / "Result" / "<yourFile>.txt"));
 ```
 
 A test that compares against MNE-Python at run time runs it through the test frames' `PythonTestHelper` (`common/python_test_helper.h`, built on `mne::PythonRunner`) and guards its slots with `GUARD_PYTHON` from `common/python_guard.h`: it skips the slot when Python is missing and fails it when `MNE_REQUIRE_PYTHON=true`, as in CI.
@@ -89,19 +93,11 @@ void TestFiffRWR::compareValue()
 {
     // compare your data here, think about usefull metrics
     Eigen::MatrixXd mDataDiff = mFirstInData - mSecondInData;
-    QVERIFY( mDataDiff.sum() < dEpsilon );
+    MNE_VERIFY(mDataDiff.sum() < dEpsilon);
 }
 ```
 
-Here you compare the output of your function to the reference data. `QVERIFY` performs the assertion. Choose meaningful metrics and thresholds for your comparison. Use a separate compare function for each value you test — don't combine unrelated comparisons.
-
-### Possible Error Message
-
-It might be possible that the last line of the test shows an error in your editor. Don't worry about this, once you have built the test project, the error will disappear.
-
-```cpp
-#include "test_fiff_rwr.moc"
-```
+Here you compare the output of your function to the reference data. `MNE_VERIFY` performs the assertion. Choose meaningful metrics and thresholds for your comparison. Use a separate compare function for each value you test — don't combine unrelated comparisons.
 
 ### Naming Conventions
 
