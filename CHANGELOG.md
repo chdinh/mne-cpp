@@ -3266,7 +3266,7 @@ output lines, without Qt; `test_mne_test` checks it with a passing and a failing
 
 | Ratchet | Before | Now |
 |---|---|---|
-| tests on Qt Test | 285 | 236 |
+| tests on Qt Test | 285 | 235 |
 | Qt tokens in tests | 40,304 | 33,912 |
 
 ### Window management of the shared frame; themes called Light and Dark (D57; N11)
