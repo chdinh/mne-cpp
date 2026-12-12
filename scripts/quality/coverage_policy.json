@@ -54,7 +54,6 @@
     "src/apps/mne_analyze/": 80.0,
     "src/apps/mne_anonymize/": 94.0,
     "src/apps/mne_browse/": 80.0,
-    "src/apps/mne_dipole_fit/": 60.0,
     "src/libs/mne/acq/": 91.0,
     "src/libs/mne/base/": 94.0,
     "src/libs/mne/channels/": 96.0,

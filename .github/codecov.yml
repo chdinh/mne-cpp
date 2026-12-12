@@ -149,10 +149,6 @@ component_management:
       name: apps/mne_browse
       paths:
         - src/apps/mne_browse/**
-    - component_id: apps_mne_dipole_fit
-      name: apps/mne_dipole_fit
-      paths:
-        - src/apps/mne_dipole_fit/**
     - component_id: apps_mne_scan
       name: apps/mne_scan
       paths:

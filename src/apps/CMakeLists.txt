@@ -31,15 +31,14 @@ if(WITH_CODE_COV)
 endif()
 
 ##==============================================================================
-## GUI applications. mne_dipole_fit also supports headless CLI operation.
+## Applications on the shared frame
 
 option(BUILD_MNE_SCAN "Build MNE Scan" ON)
 option(BUILD_MNE_ANALYZE "Build MNE Analyze" ON)
-option(BUILD_MNE_DIPOLE_FIT "Build MNE Dipole Fit" ON)
 option(BUILD_MNE_BROWSE "Build MNE Browse" ON)
 option(BUILD_MNE_ANONYMIZE_GUI "Build the window of MNE Anonymize, mne_anonymize_gui" ON)
 
-# MNE Scan, MNE Analyze, MNE Browse and MNE Anonymize build without Qt; every other application needs Qt
+# MNE Scan, MNE Analyze, MNE Browse and MNE Anonymize build without Qt
 if(NOT WASM AND BUILD_MNE_SCAN)
   add_subdirectory(mne_scan)
 endif()
@@ -51,14 +50,6 @@ if(NOT WASM AND BUILD_MNE_BROWSE)
 endif()
 # The core of MNE Anonymize is built always: the command-line tool mne_anonymize runs its commands
 add_subdirectory(mne_anonymize)
-
-if(MNE_BUILD_QT)
-  if(NOT WASM)
-    if(BUILD_MNE_DIPOLE_FIT)
-      add_subdirectory(mne_dipole_fit)
-    endif()
-  endif()
-endif()
 
 # One access header per library each file uses (T11.4); multi-file targets precompile them
 mne_precompile_consumer_headers(${CMAKE_CURRENT_SOURCE_DIR})

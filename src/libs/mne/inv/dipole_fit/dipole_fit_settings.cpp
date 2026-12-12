@@ -198,8 +198,6 @@ void DipoleFitSettings::initMembers()
 
     grad_reg = 0.1f;
     eeg_reg = 0.1f;
-
-    gui = false;
 }
 
 //=============================================================================================================
@@ -350,7 +348,6 @@ void DipoleFitSettings::usage(const char* name)
     mne::Log::info("\t--dip     name    xfit dip format output file name");
     mne::Log::info("\t--bdip    name    xfit bdip format output file name");
     mne::Log::info("\nGeneral:\n");
-    mne::Log::info("\t--gui             Enables the gui.");
     mne::Log::info("\t--help            print this info.");
     mne::Log::info("\t--version         print version info.");
 }
@@ -376,10 +373,7 @@ bool DipoleFitSettings::check_args(int* argc, char** argv)
 
     for (int k = 0; k < *argc; k++) {
         found = 0;
-        if (strcmp(argv[k], "--gui") == 0) {
-            found = 1;
-            gui = true;
-        } else if (strcmp(argv[k], "--version") == 0) {
+        if (strcmp(argv[k], "--version") == 0) {
             mne::Log::info("{} version {} compiled at {}", argv[0], MNE_CPP_VERSION, mne::build_date_time());
             exit(0);
         } else if (strcmp(argv[k], "--help") == 0) {

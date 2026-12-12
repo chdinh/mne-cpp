@@ -471,9 +471,6 @@ elif [[ ${LinkOption} == "static" ]]; then
     # Solve for dependencies for mne_forward_solution.app bundle
     ${MockText}cp -a ${BasePath}/out/${BuildName}/resources ${BasePath}/out/${BuildName}/bin/mne_forward_solution.app/Contents/MacOS/resources
 
-    # Solve for dependencies for mne_dipole_fit.app bundle
-    ${MockText}cp -a ${BasePath}/out/${BuildName}/resources ${BasePath}/out/${BuildName}/bin/mne_dipole_fit.app/Contents/MacOS/resources 
-
     # Solve for dependencies for mne_anonymize_gui.app bundle
     ${MockText}cp -a ${BasePath}/out/${BuildName}/resources ${BasePath}/out/${BuildName}/bin/mne_anonymize_gui.app/Contents/MacOS/resources
 

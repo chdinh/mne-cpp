@@ -155,7 +155,6 @@ public:
     std::string dipname;  /**< Output file in dip format. */
     std::string bdipname; /**< Output file in bdip format. */
 
-    bool gui; /**< Should the GUI be shown? */
 
 private:
     void initMembers();

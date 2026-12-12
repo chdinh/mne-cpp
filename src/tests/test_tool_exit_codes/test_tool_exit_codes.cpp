@@ -185,6 +185,7 @@ const QList<ToolContract>& contractTable()
         tool("tools/inverse/mne_compute_cmne", {"--fwd", M, "--cov", M, "--evoked", M, "--out", O}),
         tool("tools/inverse/mne_compute_mne", {"--inv", M, "--meas", M}),
         tool("tools/inverse/mne_compute_raw_inverse", {"--in", M, "--inv", M}),
+        tool("tools/inverse/mne_dipole_fit", {"--meas", M, "--dip", O, "--meg"}),
         tool("tools/inverse/mne_inverse_operator", {"--fwd", M, "--noisecov", M, "--meg", "--inv", O}),
         tool("tools/inverse/mne_inverse_pipeline", {"--project", M + ".mna"}),
         tool("tools/inverse/mne_label_ssp", {"--fwd", M, "--label", M, "--out", O}),
@@ -240,9 +241,6 @@ const QList<ToolContract>& contractTable()
         // Visualization
         tool("tools/visualization/mne_render", {"--raw", M, "--out", O + ".png"}),
         tool("tools/visualization/mne_screenshot_regression", {"--subjects-dir", M, "--out", O + ".png"}),
-
-        // Command-line tools outside src/tools
-        tool("apps/mne_dipole_fit", {"--meas", M, "--dip", O, "--meg"}),
     };
     return table;
 }

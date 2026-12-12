@@ -42,8 +42,7 @@
       "registry": ["--registry-json"],
       "launch": ["--headless", "--control", "--grant-agents"],
       "quit": "app.quit"
-    },
-    {"application": "mne_dipole_fit", "title": "MNE Dipole Fit", "enabled": false, "note": "Absorbed by MNE Analyze (TASK 16)."}
+    }
   ],
   "tools": [
     @MNE_MCP_TOOLS@

@@ -323,6 +323,9 @@
       "inverse/mne_compute_raw_inverse": {
         "qt_free": true
       },
+      "inverse/mne_dipole_fit": {
+        "qt_free": true
+      },
       "inverse/mne_inverse_operator": {
         "qt_free": true
       },
@@ -461,17 +464,6 @@
       },
       "mne_browse": {
         "qt_free": true
-      },
-      "mne_dipole_fit": {
-        "tokens": 1,
-        "non_ui_tokens": 0,
-        "non_ui_files": 0,
-        "modules": [
-          "Widgets"
-        ],
-        "by_category": {
-          "other": 1
-        }
       },
       "mne_scan": {
         "qt_free": true
@@ -2772,10 +2764,6 @@
       "Widgets"
     ],
     "targets": {
-      "src/apps/mne_dipole_fit": [
-        "Core",
-        "Widgets"
-      ],
       "src/libs/mne/viz/backends/qt": [
         "Core",
         "Gui",

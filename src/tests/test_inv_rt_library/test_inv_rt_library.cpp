@@ -217,7 +217,7 @@ void TestInvRtLibrary::dipoleFitSettings_cliParsing()
                               "--eegscalp",
                               "--magdip",
                               "--bdip", "bdip_output.bdip",
-                              "--gui",
+                              "--tol", "0.05",
                               "--filtersize", "2048",
                               "--highpass", "1.0",
                               "--lowpass", "30.0",

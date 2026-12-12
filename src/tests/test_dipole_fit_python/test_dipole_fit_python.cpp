@@ -811,14 +811,14 @@ void TestDipoleFitPython::commandLine()
                         "--eegrad", "95", "--eegmodels", "m.txt", "--eegmodel", "Three", "--eegscalp", "--proj", "p.fif",
                         "--bad", "bad.txt", "--noise", "n-cov.fif", "--diagnoise", "--eegreg", "0.3", "--magreg", "0.4",
                         "--gradreg", "0.5", "--bmin", "-100", "--bmax", "0", "--filteroff", "--lowpassw", "7",
-                        "--highpass", "0.5", "--magdip", "--gui", "--mindist", "-2", "--exclude", "-1"};
+                        "--highpass", "0.5", "--magdip", "--tol", "0.05", "--mindist", "-2", "--exclude", "-1"};
     std::vector<char*> moreArgv;
     for (QByteArray& a : more)
         moreArgv.push_back(a.data());
     int moreArgc = static_cast<int>(moreArgv.size());
     DipoleFitSettings m(&moreArgc, moreArgv.data());
     QCOMPARE(moreArgc, 1);
-    QVERIFY(m.is_raw && m.include_eeg && !m.include_meg && m.accurate && m.scale_eeg_pos && m.diagnoise && m.fit_mag_dipoles && m.gui);
+    QVERIFY(m.is_raw && m.include_eeg && !m.include_meg && m.accurate && m.scale_eeg_pos && m.diagnoise && m.fit_mag_dipoles && m.fit_tol == 0.05f / 1000.0f);
     QCOMPARE(m.measname, QString("r_raw.fif"));
     QCOMPARE(m.bdipname, QString("out.bdip"));
     QCOMPARE(m.guessname, QString("g.fif"));
