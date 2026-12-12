@@ -2280,7 +2280,6 @@
         "test_edf2fiff_rwr",
         "test_electrode_object",
         "test_engine_api",
-        "test_engine_command_registry",
         "test_engine_control_channel",
         "test_engine_covariance_stream",
         "test_engine_evoked_stream",
@@ -2522,7 +2521,6 @@
         "test_edf2fiff_rwr",
         "test_electrode_object",
         "test_engine_api",
-        "test_engine_command_registry",
         "test_engine_control_channel",
         "test_engine_covariance_stream",
         "test_engine_evoked_stream",
@@ -2683,8 +2681,8 @@
         "test_viz_qt_viewstate",
         "test_viz_render"
       ],
-      "tokens": 33915,
-      "testing_tokens": 22001
+      "tokens": 33777,
+      "testing_tokens": 21866
     },
     "units": {
       "test_acq_acquisition_device": {
@@ -4230,18 +4228,12 @@
         ]
       },
       "test_engine_command_registry": {
-        "tokens": 138,
-        "by_category": {
-          "objects_signals": 3,
-          "testing": 135
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_engine_control_channel": {
         "tokens": 150,
