@@ -8,8 +8,9 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    Tests of the toolkit-free brain scene: BrainSceneTree (objects and their actions), MRISliceObject (slices
- *           of a volume, voxel lookup), and BrainSceneView (tree objects, per-pane state and its persistence,
- *           frames, snapshots, picking of surfaces and MRI voxels, video overlay, markers, overlay labels).
+ *           of a volume, voxel lookup), BrainSceneView (tree objects, per-pane state and its persistence,
+ *           frames, snapshots, picking of surfaces and MRI voxels, video overlay, markers, overlay labels), and
+ *           the loading of source estimates while the surfaces move.
  */
 
 //=============================================================================================================
@@ -19,7 +20,12 @@
 #include <mne/viz/brain/brain_scene_tree.h>
 #include <mne/viz/brain/brain_scene_view.h>
 #include <mne/viz/brain/brainsurface.h>
+#include <mne/viz/brain/geometryinfo.h>
+#include <mne/viz/brain/mesh_interpolation.h>
+#include <mne/viz/brain/meshfactory.h>
 #include <mne/viz/brain/mri_slice_object.h>
+#include <mne/viz/brain/sourceestimateoverlay.h>
+#include <mne/viz/brain/sourceestimatesession.h>
 #include <mne/viz/gpu/software_renderer.h>
 #include <mne/viz/host/settings_store.h>
 #include <mne/connectivity/network/connectivity_network.h>
@@ -28,9 +34,17 @@
 #include <mne/fs/freesurfer_annotation.h>
 #include <mne/fs/freesurfer_surface.h>
 #include <mne/fwd/bem/bem_surface.h>
+#include <mne/inv/source_estimate.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/mri/mri_types.h>
 #include <mne/mri/mri_volume.h>
+
+//=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Geometry>
+#include <Eigen/SparseCore>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -44,6 +58,10 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <numbers>
 #include <random>
 #include <string>
 #include <vector>
@@ -213,6 +231,68 @@ GPUFrameTarget target_of(int width, int height)
     target.pixel_width = width;
     target.pixel_height = height;
     return target;
+}
+
+
+/** Tasks handed over from a loading thread, run when the test pumps them, as a host's event loop does. */
+class TaskQueue
+{
+public:
+    Dispatcher dispatcher()
+    {
+        return [this](std::function<void()> task) {
+            const std::scoped_lock lock(m_mutex);
+            m_tasks.push_back(std::move(task));
+        };
+    }
+
+    /** Runs the queued tasks; returns whether there were any. */
+    bool pump()
+    {
+        std::vector<std::function<void()>> tasks;
+        {
+            const std::scoped_lock lock(m_mutex);
+            tasks.swap(m_tasks);
+        }
+        for (std::function<void()>& task : tasks) {
+            task();
+        }
+        return !tasks.empty();
+    }
+
+private:
+    std::mutex m_mutex;
+    std::vector<std::function<void()>> m_tasks;
+};
+
+/** A rotation about z by @p degrees followed by a translation by @p shift, a display transform of a surface. */
+Eigen::Matrix4f rigid_transform(float degrees, const Eigen::Vector3f& shift)
+{
+    Eigen::Matrix4f transform = Eigen::Matrix4f::Identity();
+    transform.topLeftCorner<3, 3>() = Eigen::AngleAxisf(degrees * std::numbers::pi_v<float> / 180.0f, Eigen::Vector3f::UnitZ()).toRotationMatrix();
+    transform.topRightCorner<3, 1>() = shift;
+    return transform;
+}
+
+/**
+ * The interpolation matrix of the left hemisphere a session computes for the estimate in @p stc on @p surface, which
+ * @p move moves on this thread while the loading thread maps the estimate.
+ */
+std::shared_ptr<Eigen::SparseMatrix<float>> loaded_interpolation(const std::filesystem::path& stc, const std::shared_ptr<BrainSurface>& surface,
+                                                                 const std::function<void(BrainSurface&, int)>& move)
+{
+    TaskQueue queue;
+    SourceEstimateSession session(queue.dispatcher());
+    const std::map<std::string, std::shared_ptr<BrainSurface>> surfaces = {{"lh_inflated", surface}};
+    CHECK(session.load(stc, {}, surfaces, "inflated"));
+    for (int step = 0; step < 40; ++step) {
+        move(*surface, step);
+    }
+    CHECK(session.finishLoading());
+    // The result the loading thread handed over is of an older load now and changes nothing
+    queue.pump();
+    CHECK(session.isLoaded() && !session.isLoading());
+    return session.overlay() ? session.overlay()->interpolationMatLh() : nullptr;
 }
 
 //=============================================================================================================
@@ -688,6 +768,86 @@ void test_overlay_labels()
     CHECK(!view.isViewportEnabled(3));
 }
 
+//=============================================================================================================
+
+void test_source_estimate_while_surfaces_move(const ScratchFolder& folder)
+{
+    // An estimate of three sources on a sphere of 642 vertices and 50 mm radius
+    const std::filesystem::path stc = folder.path() / "moving-lh.stc";
+    Eigen::MatrixXd data(3, 2);
+    data << 1.0, 2.0, 3.0, 4.0, 5.0, 6.0;
+    const std::vector<mne::VertexIndex> vertices{mne::VertexIndex(0), mne::VertexIndex(40), mne::VertexIndex(300)};
+    CHECK(mne::SourceEstimate(data, vertices, 0.0f, 0.01f).write(stc).has_value());
+    const auto sphere = [] {
+        return MeshFactory::createSphere(Eigen::Vector3f::Zero(), 0.05f, Color{200, 200, 200, 255}, 3);
+    };
+
+    // The geodesic interpolation on the surface as loaded
+    const std::shared_ptr<BrainSurface> still = sphere();
+    const auto reference = loaded_interpolation(stc, still, [](BrainSurface&, int) {});
+    CHECK(reference && reference->rows() == 642 && reference->cols() == 3);
+    if (!reference) {
+        return;
+    }
+    CHECK(std::abs(reference->coeff(40, 1) - 1.0f) < 1e-6f);
+    // ... equal to the matrix computed directly from the surface as loaded, as the session did before it copied it
+    const auto direct = GeometryInfo::scdcInterpolationMat(still->verticesAsMatrix(), still->computeNeighbors(), vertices, MeshInterpolation::cubic, 0.05);
+    CHECK(direct && Eigen::SparseMatrix<float>(*direct - *reference).norm() == 0.0f);
+
+    // Display transforms before and during the loading, as the view moves the inflated hemispheres apart and a node
+    // of the scene tree moves: the estimate is mapped on the surface as loaded all the same
+    const std::shared_ptr<BrainSurface> moving = sphere();
+    moving->applyTransform(rigid_transform(30.0f, Eigen::Vector3f(0.02f, -0.01f, 0.005f)));
+    moving->translateX(-0.0025f - moving->maxX());
+    const auto moved = loaded_interpolation(stc, moving, [](BrainSurface& surface, int step) {
+        surface.applyTransform(rigid_transform(static_cast<float>(step), Eigen::Vector3f(0.001f * static_cast<float>(step), 0.0f, 0.0f)));
+        surface.translateX(0.0025f - surface.minX());
+    });
+    CHECK(moved && moved->rows() == reference->rows() && moved->cols() == reference->cols());
+    if (moved) {
+        const Eigen::SparseMatrix<float> difference = *moved - *reference;
+        CHECK(difference.norm() == 0.0f);
+    }
+}
+
+//=============================================================================================================
+
+void test_view_loads_while_hemispheres_move(const ScratchFolder& folder)
+{
+    // Both hemispheres as pial and inflated surfaces; the view moves the inflated ones apart when it shows them
+    BrainSceneTree tree;
+    TaskQueue queue;
+    BrainSceneView view(queue.dispatcher());
+    view.setTree(&tree);
+    const mne::FreeSurferSurface surface = octahedron(folder.path() / "lh.inflated");
+    CHECK(surface.rr().rows() == 6);
+    const int lhInflated = tree.addSurface("sample", "lh", "inflated", surface);
+    tree.addSurface("sample", "rh", "inflated", surface);
+    tree.addSurface("sample", "lh", "pial", surface);
+    tree.addSurface("sample", "rh", "pial", surface);
+    view.setActiveSurface("inflated");
+
+    const std::filesystem::path lhStc = folder.path() / "octahedron-lh.stc";
+    const std::filesystem::path rhStc = folder.path() / "octahedron-rh.stc";
+    Eigen::MatrixXd data(2, 3);
+    data << 1.0, 2.0, 3.0, 4.0, 5.0, 6.0;
+    CHECK(mne::SourceEstimate(data, {mne::VertexIndex(0), mne::VertexIndex(4)}, 0.0f, 0.01f).write(lhStc).has_value());
+    CHECK(mne::SourceEstimate(data, {mne::VertexIndex(1), mne::VertexIndex(5)}, 0.0f, 0.01f).write(rhStc).has_value());
+    int loaded = -1;
+    view.callbacks().source_estimate_loaded = [&loaded](int numTimePoints) {
+        loaded = numTimePoints;
+    };
+    CHECK(view.loadSourceEstimate(lhStc, rhStc));
+    for (int step = 0; step < 20; ++step) {
+        view.setActiveSurface(step % 2 == 0 ? "pial" : "inflated");
+        tree.setTransform(lhInflated, rigid_transform(static_cast<float>(step), Eigen::Vector3f::Zero()));
+    }
+    CHECK(view.finishSourceEstimateLoading());
+    queue.pump();
+    CHECK(loaded == 3);
+    CHECK(view.stcNumTimePoints() == 3);
+}
+
 } // namespace
 
 //=============================================================================================================
@@ -704,6 +864,8 @@ int main()
     test_preset_menu();
     test_frames_picking_and_overlay(folder);
     test_overlay_labels();
+    test_source_estimate_while_surfaces_move(folder);
+    test_view_loads_while_hemispheres_move(folder);
     if (g_failures > 0) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);
         return 1;
