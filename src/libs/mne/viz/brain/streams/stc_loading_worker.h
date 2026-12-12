@@ -54,7 +54,7 @@
 
 namespace mne::viz
 {
-class BrainSurface;
+struct SurfaceGeometry;
 } // namespace mne::viz
 
 namespace mne::viz
@@ -62,7 +62,8 @@ namespace mne::viz
 //=============================================================================================================
 /**
  * STCLoadingWorker performs source estimate loading and interpolation matrix computation
- * in a background thread to avoid blocking the UI.
+ * in a background thread to avoid blocking the UI. It reads the immutable geometry of the surfaces as they were
+ * loaded, never the surfaces themselves, which the drawing thread moves meanwhile.
  *
  * @brief Background worker that loads source estimate (STC) files and emits loaded data for visualization.
  */
@@ -70,12 +71,12 @@ class VIZSHARED_EXPORT STCLoadingWorker
 {
 public:
     /**
-     * Builds the interpolation matrix of a hemisphere on its surface: one row per vertex, one column per row of
-     * the hemisphere's estimate.
+     * Builds the interpolation matrix of a hemisphere on the geometry of its surface as loaded: one row per vertex,
+     * one column per row of the hemisphere's estimate. It runs on the loading thread.
      *
      * @since 3.0.0
      */
-    using InterpolationBuilder = std::function<mne::Expected<Eigen::SparseMatrix<float>>(const BrainSurface& surface, int hemi)>;
+    using InterpolationBuilder = std::function<mne::Expected<Eigen::SparseMatrix<float>>(const SurfaceGeometry& geometry, int hemi)>;
 
     //=========================================================================================================
     /**
@@ -83,14 +84,14 @@ public:
      *
      * @param[in] lhPath         Path to left hemisphere STC file.
      * @param[in] rhPath         Path to right hemisphere STC file.
-     * @param[in] lhSurface      Pointer to left hemisphere surface.
-     * @param[in] rhSurface      Pointer to right hemisphere surface.
+     * @param[in] lhGeometry     Geometry of the left hemisphere surface as loaded; null for none.
+     * @param[in] rhGeometry     Geometry of the right hemisphere surface as loaded; null for none.
      * @param[in] cancelDist     Cancel distance for interpolation.
      */
     STCLoadingWorker(const std::filesystem::path& lhPath,
                      const std::filesystem::path& rhPath,
-                     BrainSurface* lhSurface,
-                     BrainSurface* rhSurface,
+                     std::shared_ptr<const SurfaceGeometry> lhGeometry,
+                     std::shared_ptr<const SurfaceGeometry> rhGeometry,
                      double cancelDist = 0.05);
 
     //=========================================================================================================
@@ -99,8 +100,8 @@ public:
      *
      * @param[in] lhEstimate     Estimate of the left hemisphere, its vertices rows of the left surface; empty for none.
      * @param[in] rhEstimate     Estimate of the right hemisphere, its vertices rows of the right surface; empty for none.
-     * @param[in] lhSurface      Pointer to left hemisphere surface.
-     * @param[in] rhSurface      Pointer to right hemisphere surface.
+     * @param[in] lhGeometry     Geometry of the left hemisphere surface as loaded; null for none.
+     * @param[in] rhGeometry     Geometry of the right hemisphere surface as loaded; null for none.
      * @param[in] cancelDist     Cancel distance for interpolation.
      * @param[in] builder        Builds the interpolation matrices; empty for the geodesic interpolation from the
      *                           vertices of the estimates.
@@ -109,8 +110,8 @@ public:
      */
     STCLoadingWorker(mne::SourceEstimate lhEstimate,
                      mne::SourceEstimate rhEstimate,
-                     BrainSurface* lhSurface,
-                     BrainSurface* rhSurface,
+                     std::shared_ptr<const SurfaceGeometry> lhGeometry,
+                     std::shared_ptr<const SurfaceGeometry> rhGeometry,
                      double cancelDist = 0.05,
                      InterpolationBuilder builder = {});
 
@@ -126,10 +127,7 @@ public:
      *
      * @return The left hemisphere source estimate.
      */
-    const mne::SourceEstimate& stcLh() const
-    {
-        return m_stcLh;
-    }
+    const mne::SourceEstimate& stcLh() const;
 
     //=========================================================================================================
     /**
@@ -137,10 +135,7 @@ public:
      *
      * @return The right hemisphere source estimate.
      */
-    const mne::SourceEstimate& stcRh() const
-    {
-        return m_stcRh;
-    }
+    const mne::SourceEstimate& stcRh() const;
 
     //=========================================================================================================
     /**
@@ -148,10 +143,7 @@ public:
      *
      * @return Shared pointer to the interpolation matrix.
      */
-    std::shared_ptr<Eigen::SparseMatrix<float>> interpolationMatLh() const
-    {
-        return m_interpMatLh;
-    }
+    std::shared_ptr<Eigen::SparseMatrix<float>> interpolationMatLh() const;
 
     //=========================================================================================================
     /**
@@ -159,10 +151,7 @@ public:
      *
      * @return Shared pointer to the interpolation matrix.
      */
-    std::shared_ptr<Eigen::SparseMatrix<float>> interpolationMatRh() const
-    {
-        return m_interpMatRh;
-    }
+    std::shared_ptr<Eigen::SparseMatrix<float>> interpolationMatRh() const;
 
     //=========================================================================================================
     /**
@@ -237,19 +226,19 @@ public:
 
 private:
     std::shared_ptr<Eigen::SparseMatrix<float>> computeInterpolationMatrix(
-        const Eigen::MatrixX3f& matVertices,
+        const SurfaceGeometry& geometry,
         const std::vector<mne::VertexIndex>& vecSourceVertices,
         double cancelDist,
         const std::string& hemiLabel,
         int progressStart,
         int progressEnd);
 
-    std::filesystem::path m_lhPath; /**< Path to LH STC file. */
-    std::filesystem::path m_rhPath; /**< Path to RH STC file. */
-    BrainSurface* m_lhSurface;      /**< Pointer to LH surface. */
-    BrainSurface* m_rhSurface;      /**< Pointer to RH surface. */
-    double m_cancelDist;            /**< Cancel distance for interpolation. */
-    InterpolationBuilder m_builder; /**< Builds the interpolation matrices, if set. */
+    std::filesystem::path m_lhPath;                      /**< Path to LH STC file. */
+    std::filesystem::path m_rhPath;                      /**< Path to RH STC file. */
+    std::shared_ptr<const SurfaceGeometry> m_lhGeometry; /**< Geometry of the LH surface as loaded. */
+    std::shared_ptr<const SurfaceGeometry> m_rhGeometry; /**< Geometry of the RH surface as loaded. */
+    double m_cancelDist;                                 /**< Cancel distance for interpolation. */
+    InterpolationBuilder m_builder;                      /**< Builds the interpolation matrices, if set. */
 
     mne::SourceEstimate m_stcLh; /**< Loaded LH source estimate. */
     mne::SourceEstimate m_stcRh; /**< Loaded RH source estimate. */

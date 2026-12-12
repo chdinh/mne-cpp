@@ -32,7 +32,9 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -66,6 +68,29 @@ uint32_t overCortex(uint32_t overlay, uint32_t gray)
         rgb |= ((c * a + gray * (255u - a) + 127u) / 255u) << shift;
     }
     return withAlpha(rgb, gray);
+}
+
+/** The neighbours of each of @p vertexCount vertices along the edges of @p triangleCount triangles, ascending. */
+template<typename Corner>
+std::vector<Eigen::VectorXi> mesh_neighbors(std::size_t vertexCount, std::size_t triangleCount, const Corner& corner)
+{
+    std::vector<std::set<int>> sets(vertexCount);
+    for (std::size_t t = 0; t < triangleCount; ++t) {
+        const std::array<int, 3> v = {corner(t, 0), corner(t, 1), corner(t, 2)};
+        for (std::size_t k = 0; k < 3; ++k) {
+            sets[static_cast<std::size_t>(v[k])].insert(v[(k + 1) % 3]);
+            sets[static_cast<std::size_t>(v[k])].insert(v[(k + 2) % 3]);
+        }
+    }
+    std::vector<Eigen::VectorXi> neighbors(vertexCount);
+    for (std::size_t k = 0; k < vertexCount; ++k) {
+        neighbors[k].resize(std::ssize(sets[k]));
+        Eigen::Index index = 0;
+        for (const int vertex : sets[k]) {
+            neighbors[k][index++] = vertex;
+        }
+    }
+    return neighbors;
 }
 } // namespace
 
@@ -417,36 +442,43 @@ void BrainSurface::applyTransform(const Eigen::Matrix4f& m)
 
 std::vector<Eigen::VectorXi> BrainSurface::computeNeighbors() const
 {
-    // Use temporary std::vector<std::set<int>> for dedup during construction
-    std::vector<std::set<int>> tempNeighbors(m_vertexData.size());
+    return mesh_neighbors(m_vertexData.size(), m_indexData.size() / 3, [this](std::size_t t, std::size_t k) {
+        return static_cast<int>(m_indexData[3 * t + k]);
+    });
+}
 
-    // Triangles are stored in m_indexData as triplets
-    for (int i = 0; i + 2 < std::ssize(m_indexData); i += 3) {
-        int v0 = m_indexData[i];
-        int v1 = m_indexData[i + 1];
-        int v2 = m_indexData[i + 2];
+//=============================================================================================================
 
-        // Add bidirectional edges (set handles dedup)
-        tempNeighbors[v0].insert(v1);
-        tempNeighbors[v0].insert(v2);
-        tempNeighbors[v1].insert(v0);
-        tempNeighbors[v1].insert(v2);
-        tempNeighbors[v2].insert(v0);
-        tempNeighbors[v2].insert(v1);
+std::vector<uint32_t> BrainSurface::triangleIndices() const
+{
+    return m_indexData;
+}
+
+//=============================================================================================================
+
+std::shared_ptr<const SurfaceGeometry> BrainSurface::loadedGeometry() const
+{
+    auto geometry = std::make_shared<SurfaceGeometry>();
+    geometry->rr.resize(std::ssize(m_originalVertexData), 3);
+    for (Eigen::Index i = 0; i < geometry->rr.rows(); ++i) {
+        geometry->rr.row(i) = m_originalVertexData[static_cast<std::size_t>(i)].pos.transpose();
     }
-
-    // Convert to std::vector<VectorXi>
-    std::vector<Eigen::VectorXi> neighbors(tempNeighbors.size());
-    for (size_t k = 0; k < tempNeighbors.size(); ++k) {
-        const auto& s = tempNeighbors[k];
-        neighbors[k].resize(static_cast<Eigen::Index>(s.size()));
-        Eigen::Index idx = 0;
-        for (int val : s) {
-            neighbors[k][idx++] = val;
+    geometry->tris.resize(std::ssize(m_indexData) / 3, 3);
+    for (Eigen::Index t = 0; t < geometry->tris.rows(); ++t) {
+        for (Eigen::Index k = 0; k < 3; ++k) {
+            geometry->tris(t, k) = static_cast<int>(m_indexData[static_cast<std::size_t>(3 * t + k)]);
         }
     }
+    return geometry;
+}
 
-    return neighbors;
+//=============================================================================================================
+
+std::vector<Eigen::VectorXi> SurfaceGeometry::neighbors() const
+{
+    return mesh_neighbors(static_cast<std::size_t>(rr.rows()), static_cast<std::size_t>(tris.rows()), [this](std::size_t t, std::size_t k) {
+        return tris(static_cast<Eigen::Index>(t), static_cast<Eigen::Index>(k));
+    });
 }
 
 //=============================================================================================================

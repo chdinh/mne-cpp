@@ -1351,8 +1351,8 @@ void TestVizBrainSceneIntegration::stcLoadingWorker_basics()
 
     STCLoadingWorker worker("/nonexistent/lh.stc",
                             "/nonexistent/rh.stc",
-                            &lhSurface,
-                            &rhSurface,
+                            lhSurface.loadedGeometry(),
+                            rhSurface.loadedGeometry(),
                             0.05);
 
     // Accessors must not crash and return sensible defaults
@@ -1386,7 +1386,7 @@ void TestVizBrainSceneIntegration::stcLoadingWorker_basics()
     Eigen::MatrixX3i tris(2, 3);
     tris << 0, 1, 2, 1, 3, 2;
     lhSurface.createFromData(rr, tris, kGray);
-    STCLoadingWorker loader(lhPath.toStdU16String(), {}, &lhSurface, &rhSurface, 0.05);
+    STCLoadingWorker loader(lhPath.toStdU16String(), {}, lhSurface.loadedGeometry(), rhSurface.loadedGeometry(), 0.05);
     QList<QList<QVariant>> loadedSpy;
     loader.setFinishedCallback(recordInto(loadedSpy));
     QList<QList<QVariant>> progressSpy;
@@ -1423,7 +1423,7 @@ void TestVizBrainSceneIntegration::stcLoadingWorker_basics()
     }
 
     // Cancelled before it starts: no matrix, failure
-    STCLoadingWorker cancelled(lhPath.toStdU16String(), {}, &lhSurface, &rhSurface, 0.05);
+    STCLoadingWorker cancelled(lhPath.toStdU16String(), {}, lhSurface.loadedGeometry(), rhSurface.loadedGeometry(), 0.05);
     QList<QList<QVariant>> cancelledSpy;
     cancelled.setFinishedCallback(recordInto(cancelledSpy));
     cancelled.requestCancel();

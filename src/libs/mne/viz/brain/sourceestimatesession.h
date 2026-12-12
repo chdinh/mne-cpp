@@ -61,6 +61,7 @@ class SourceEstimate;
 namespace mne::viz
 {
 class BrainSurface;
+struct SurfaceGeometry;
 } // namespace mne::viz
 
 namespace mne::viz
@@ -114,7 +115,9 @@ public:
     // ── Loading ────────────────────────────────────────────────────────
 
     /**
-     * Start async STC file loading on a background thread.
+     * Start async STC file loading on a background thread. The thread maps the estimate on a copy of the geometry
+     * of the surfaces as they were loaded, so the surfaces may move meanwhile and their display transforms do not
+     * change where the estimate lands.
      *
      * @param[in] lhPath             Path to left-hemisphere STC file.
      * @param[in] rhPath             Path to right-hemisphere STC file.
@@ -127,14 +130,16 @@ public:
               const std::string& activeSurfaceType);
 
     /**
-     * Start the interpolation of estimates in memory on a background thread.
+     * Start the interpolation of estimates in memory on a background thread, on a copy of the geometry of the
+     * surfaces as they were loaded.
      *
      * @param[in] lhEstimate         Estimate of the left hemisphere, its vertices rows of the left surface; empty for none.
      * @param[in] rhEstimate         Estimate of the right hemisphere, its vertices rows of the right surface; empty for none.
      * @param[in] surfaces           FreeSurferSurface map for finding lh/rh brain surfaces.
      * @param[in] activeSurfaceType  Active surface type name (e.g. "pial").
-     * @param[in] builder            Builds the interpolation matrix of each hemisphere; empty for the geodesic
-     *                               interpolation from the vertices of the estimates.
+     * @param[in] builder            Builds the interpolation matrix of each hemisphere on the loading thread from
+     *                               the geometry of its surface as loaded; empty for the geodesic interpolation from
+     *                               the vertices of the estimates.
      * @return true if loading was started, false on error.
      *
      * @since 3.0.0
@@ -142,7 +147,7 @@ public:
     bool load(const mne::SourceEstimate& lhEstimate, const mne::SourceEstimate& rhEstimate,
               const std::map<std::string, std::shared_ptr<BrainSurface>>& surfaces,
               const std::string& activeSurfaceType,
-              const std::function<mne::Expected<Eigen::SparseMatrix<float>>(const BrainSurface&, int)>& builder = {});
+              const std::function<mne::Expected<Eigen::SparseMatrix<float>>(const SurfaceGeometry&, int)>& builder = {});
 
     /**
      * Cancel any in-progress STC loading / interpolation and wait for the thread to finish.
@@ -319,15 +324,17 @@ public:
 
 private:
     /**
-     * Finds the brain surfaces and starts the worker @p makeWorker makes for them on the loading thread.
+     * Finds the brain surfaces, copies their geometry as loaded and starts the worker @p makeWorker makes for the
+     * copies on the loading thread, which never reads the surfaces themselves.
      *
      * @param[in] surfaces            FreeSurferSurface map for finding lh/rh brain surfaces.
      * @param[in] activeSurfaceType   Active surface type name (e.g. "pial").
-     * @param[in] makeWorker          Makes the worker for the left and right surface (either may be null).
+     * @param[in] makeWorker          Makes the worker for the geometry of the left and right surface (either may be
+     *                                null).
      * @return true if loading was started, false on error.
      */
     bool startLoading(const std::map<std::string, std::shared_ptr<BrainSurface>>& surfaces, const std::string& activeSurfaceType,
-                      const std::function<std::unique_ptr<STCLoadingWorker>(BrainSurface*, BrainSurface*)>& makeWorker);
+                      const std::function<std::unique_ptr<STCLoadingWorker>(std::shared_ptr<const SurfaceGeometry>, std::shared_ptr<const SurfaceGeometry>)>& makeWorker);
 
     /** Handle background-thread STC loading completion. */
     void onStcLoadingFinished(bool success);

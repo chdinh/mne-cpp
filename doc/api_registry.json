@@ -9769,6 +9769,24 @@
       "python_url": null
     },
     {
+      "name": "SurfaceGeometry",
+      "module": "viz",
+      "header": "viz/brain/brainsurface.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_viz_brain_scene_view",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 111,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_exempt": true,
+      "example_exempt_reason": "Immutable copy of a brain surface's loaded geometry that SourceEstimateSession hands to its loading thread; made by BrainSurface::loadedGeometry() and exercised through the brain view's source-estimate loading in test_viz_brain_scene_view."
+    },
+    {
       "name": "ViewVisibilityProfile",
       "module": "viz",
       "header": "viz/brain/viewstate.h",

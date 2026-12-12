@@ -37,13 +37,13 @@ namespace mne::viz
 
 STCLoadingWorker::STCLoadingWorker(const std::filesystem::path& lhPath,
                                    const std::filesystem::path& rhPath,
-                                   BrainSurface* lhSurface,
-                                   BrainSurface* rhSurface,
+                                   std::shared_ptr<const SurfaceGeometry> lhGeometry,
+                                   std::shared_ptr<const SurfaceGeometry> rhGeometry,
                                    double cancelDist)
 : m_lhPath(lhPath)
 , m_rhPath(rhPath)
-, m_lhSurface(lhSurface)
-, m_rhSurface(rhSurface)
+, m_lhGeometry(std::move(lhGeometry))
+, m_rhGeometry(std::move(rhGeometry))
 , m_cancelDist(cancelDist)
 {
 }
@@ -52,12 +52,12 @@ STCLoadingWorker::STCLoadingWorker(const std::filesystem::path& lhPath,
 
 STCLoadingWorker::STCLoadingWorker(mne::SourceEstimate lhEstimate,
                                    mne::SourceEstimate rhEstimate,
-                                   BrainSurface* lhSurface,
-                                   BrainSurface* rhSurface,
+                                   std::shared_ptr<const SurfaceGeometry> lhGeometry,
+                                   std::shared_ptr<const SurfaceGeometry> rhGeometry,
                                    double cancelDist,
                                    InterpolationBuilder builder)
-: m_lhSurface(lhSurface)
-, m_rhSurface(rhSurface)
+: m_lhGeometry(std::move(lhGeometry))
+, m_rhGeometry(std::move(rhGeometry))
 , m_cancelDist(cancelDist)
 , m_builder(std::move(builder))
 , m_stcLh(std::move(lhEstimate))
@@ -75,8 +75,36 @@ STCLoadingWorker::~STCLoadingWorker()
 
 //=============================================================================================================
 
+const mne::SourceEstimate& STCLoadingWorker::stcLh() const
+{
+    return m_stcLh;
+}
+
+//=============================================================================================================
+
+const mne::SourceEstimate& STCLoadingWorker::stcRh() const
+{
+    return m_stcRh;
+}
+
+//=============================================================================================================
+
+std::shared_ptr<Eigen::SparseMatrix<float>> STCLoadingWorker::interpolationMatLh() const
+{
+    return m_interpMatLh;
+}
+
+//=============================================================================================================
+
+std::shared_ptr<Eigen::SparseMatrix<float>> STCLoadingWorker::interpolationMatRh() const
+{
+    return m_interpMatRh;
+}
+
+//=============================================================================================================
+
 std::shared_ptr<Eigen::SparseMatrix<float>> STCLoadingWorker::computeInterpolationMatrix(
-    const Eigen::MatrixX3f& matVertices,
+    const SurfaceGeometry& geometry,
     const std::vector<mne::VertexIndex>& vecSourceVertices,
     double cancelDist,
     const std::string& hemiLabel,
@@ -87,13 +115,7 @@ std::shared_ptr<Eigen::SparseMatrix<float>> STCLoadingWorker::computeInterpolati
         m_progressCallback(progressStart, std::format("Computing {} geodesic interpolation...", hemiLabel));
     }
 
-    // Compute neighbors from the appropriate surface
-    std::vector<Eigen::VectorXi> vecNeighbors;
-    if (hemiLabel == "LH" && m_lhSurface) {
-        vecNeighbors = m_lhSurface->computeNeighbors();
-    } else if (hemiLabel == "RH" && m_rhSurface) {
-        vecNeighbors = m_rhSurface->computeNeighbors();
-    }
+    const std::vector<Eigen::VectorXi> vecNeighbors = geometry.neighbors();
 
     // Use sparse SCDC+interpolation: runs Dijkstra per source vertex and directly
     // builds the sparse interpolation matrix without a dense intermediate distance table.
@@ -110,7 +132,7 @@ std::shared_ptr<Eigen::SparseMatrix<float>> STCLoadingWorker::computeInterpolati
     };
 
     auto interpMat = mne::viz::GeometryInfo::scdcInterpolationMat(
-        matVertices,
+        geometry.rr,
         vecNeighbors,
         vecSourceVertices,
         mne::viz::MeshInterpolation::cubic,
@@ -183,15 +205,15 @@ void STCLoadingWorker::process()
     // The interpolation matrices from the builder, as the library places the values of the sources
     if (m_builder) {
         for (const int hemi : {0, 1}) {
-            BrainSurface* surface = hemi == 0 ? m_lhSurface : m_rhSurface;
+            const SurfaceGeometry* geometry = (hemi == 0 ? m_lhGeometry : m_rhGeometry).get();
             const mne::SourceEstimate& stc = hemi == 0 ? m_stcLh : m_stcRh;
-            if (!(hemi == 0 ? m_hasLh : m_hasRh) || !surface) {
+            if (!(hemi == 0 ? m_hasLh : m_hasRh) || !geometry) {
                 continue;
             }
             if (m_progressCallback) {
                 m_progressCallback(hemi == 0 ? 10 : 50, std::format("Placing the {} sources on the surface...", hemi == 0 ? "LH" : "RH"));
             }
-            auto matrix = m_builder(*surface, hemi);
+            auto matrix = m_builder(*geometry, hemi);
             if (matrix && matrix->cols() != stc.data.rows()) {
                 matrix = mne::fail(mne::ErrorCode::InvalidArgument, "an interpolation matrix of {} columns for {} sources", matrix->cols(), stc.data.rows());
             }
@@ -216,12 +238,11 @@ void STCLoadingWorker::process()
     }
 
     // Compute LH interpolation matrix
-    if (m_hasLh && m_lhSurface) {
-        Eigen::MatrixX3f matVertices = m_lhSurface->verticesAsMatrix();
+    if (m_hasLh && m_lhGeometry) {
         const std::vector<mne::VertexIndex>& vecSourceVertices = m_stcLh.vertices;
 
         if (!vecSourceVertices.empty()) {
-            m_interpMatLh = computeInterpolationMatrix(matVertices, vecSourceVertices, m_cancelDist,
+            m_interpMatLh = computeInterpolationMatrix(*m_lhGeometry, vecSourceVertices, m_cancelDist,
                                                        "LH", 10, 45);
             if (m_cancelled.load(std::memory_order_relaxed)) {
                 if (m_finishedCallback) {
@@ -233,12 +254,11 @@ void STCLoadingWorker::process()
     }
 
     // Compute RH interpolation matrix
-    if (m_hasRh && m_rhSurface) {
-        Eigen::MatrixX3f matVertices = m_rhSurface->verticesAsMatrix();
+    if (m_hasRh && m_rhGeometry) {
         const std::vector<mne::VertexIndex>& vecSourceVertices = m_stcRh.vertices;
 
         if (!vecSourceVertices.empty()) {
-            m_interpMatRh = computeInterpolationMatrix(matVertices, vecSourceVertices, m_cancelDist,
+            m_interpMatRh = computeInterpolationMatrix(*m_rhGeometry, vecSourceVertices, m_cancelDist,
                                                        "RH", 50, 90);
             if (m_cancelled.load(std::memory_order_relaxed)) {
                 if (m_finishedCallback) {

@@ -80,6 +80,29 @@ struct VertexData
 
 //=============================================================================================================
 /**
+ * The geometry of a BrainSurface as it was loaded, before the display transforms of BrainSurface::applyTransform()
+ * and BrainSurface::translateX(): an immutable copy that a loading thread reads while the drawing thread moves the
+ * surface. Distances along the mesh, which the mapping of source estimates uses, are those of the loaded surface.
+ *
+ * @brief Loaded vertex positions and triangles of a brain surface.
+ *
+ * @since 3.0.0
+ */
+struct VIZSHARED_EXPORT SurfaceGeometry
+{
+    Eigen::MatrixX3f rr;   /**< Vertex positions in the frame of the loaded surface, in m. */
+    Eigen::MatrixX3i tris; /**< Three vertex indices per triangle. */
+
+    /**
+     * @return The vertices that share a triangle edge with each vertex, in ascending order.
+     *
+     * @since 3.0.0
+     */
+    std::vector<Eigen::VectorXi> neighbors() const;
+};
+
+//=============================================================================================================
+/**
  * BrainSurface manages the geometry and visual properties of a single brain mesh.
  *
  * @brief Renderable cortical surface mesh with per-vertex color, curvature data, and GPU buffer management.
@@ -330,10 +353,18 @@ public:
      *
      * @return Copy of the index data, three vertex indices per triangle.
      */
-    std::vector<uint32_t> triangleIndices() const
-    {
-        return m_indexData;
-    }
+    std::vector<uint32_t> triangleIndices() const;
+
+    //=========================================================================================================
+    /**
+     * Copies the geometry as it was loaded, before any display transform, for a thread that must not read this
+     * surface while it moves.
+     *
+     * @return The loaded vertex positions and triangles.
+     *
+     * @since 3.0.0
+     */
+    std::shared_ptr<const SurfaceGeometry> loadedGeometry() const;
 
     /**
      * @return Current vertex geometry, valid while this surface lives.

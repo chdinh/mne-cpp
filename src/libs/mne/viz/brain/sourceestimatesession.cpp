@@ -76,8 +76,8 @@ bool SourceEstimateSession::load(const std::filesystem::path& lhPath, const std:
                                  const std::map<std::string, std::shared_ptr<BrainSurface>>& surfaces,
                                  const std::string& activeSurfaceType)
 {
-    return startLoading(surfaces, activeSurfaceType, [&lhPath, &rhPath](BrainSurface* lhSurface, BrainSurface* rhSurface) {
-        return std::make_unique<STCLoadingWorker>(lhPath, rhPath, lhSurface, rhSurface);
+    return startLoading(surfaces, activeSurfaceType, [&lhPath, &rhPath](std::shared_ptr<const SurfaceGeometry> lhGeometry, std::shared_ptr<const SurfaceGeometry> rhGeometry) {
+        return std::make_unique<STCLoadingWorker>(lhPath, rhPath, std::move(lhGeometry), std::move(rhGeometry));
     });
 }
 
@@ -86,17 +86,17 @@ bool SourceEstimateSession::load(const std::filesystem::path& lhPath, const std:
 bool SourceEstimateSession::load(const mne::SourceEstimate& lhEstimate, const mne::SourceEstimate& rhEstimate,
                                  const std::map<std::string, std::shared_ptr<BrainSurface>>& surfaces,
                                  const std::string& activeSurfaceType,
-                                 const std::function<mne::Expected<Eigen::SparseMatrix<float>>(const BrainSurface&, int)>& builder)
+                                 const std::function<mne::Expected<Eigen::SparseMatrix<float>>(const SurfaceGeometry&, int)>& builder)
 {
-    return startLoading(surfaces, activeSurfaceType, [&lhEstimate, &rhEstimate, &builder](BrainSurface* lhSurface, BrainSurface* rhSurface) {
-        return std::make_unique<STCLoadingWorker>(lhEstimate, rhEstimate, lhSurface, rhSurface, 0.05, builder);
+    return startLoading(surfaces, activeSurfaceType, [&lhEstimate, &rhEstimate, &builder](std::shared_ptr<const SurfaceGeometry> lhGeometry, std::shared_ptr<const SurfaceGeometry> rhGeometry) {
+        return std::make_unique<STCLoadingWorker>(lhEstimate, rhEstimate, std::move(lhGeometry), std::move(rhGeometry), 0.05, builder);
     });
 }
 
 //=============================================================================================================
 
 bool SourceEstimateSession::startLoading(const std::map<std::string, std::shared_ptr<BrainSurface>>& surfaces, const std::string& activeSurfaceType,
-                                         const std::function<std::unique_ptr<STCLoadingWorker>(BrainSurface*, BrainSurface*)>& makeWorker)
+                                         const std::function<std::unique_ptr<STCLoadingWorker>(std::shared_ptr<const SurfaceGeometry>, std::shared_ptr<const SurfaceGeometry>)>& makeWorker)
 {
     if (m_isLoading) {
         mne::Log::warning("SourceEstimateSession: STC loading already in progress");
@@ -144,13 +144,15 @@ bool SourceEstimateSession::startLoading(const std::map<std::string, std::shared
     // Create overlay for results
     m_overlay = std::make_unique<SourceEstimateOverlay>();
 
-    // process() runs on the loading thread; its progress and result are handled on the owner's thread
-    m_stcWorker = makeWorker(lhSurface, rhSurface);
+    // process() runs on the loading thread; its progress and result are handled on the owner's thread. The thread
+    // reads copies of the geometry as loaded: the owner's thread moves the surfaces meanwhile (the inflated
+    // hemispheres apart, nodes of the scene tree), and the estimate is mapped by distances along the loaded surface.
+    m_stcWorker = makeWorker(lhSurface ? lhSurface->loadedGeometry() : nullptr, rhSurface ? rhSurface->loadedGeometry() : nullptr);
 
     const std::uint64_t generation = m_loadGeneration;
-    m_stcWorker->setProgressCallback([this](int percent, const std::string& message) {
-        m_dispatcher([this, percent, message] {
-            if (m_loadingProgressCallback) {
+    m_stcWorker->setProgressCallback([this, generation](int percent, const std::string& message) {
+        m_dispatcher([this, generation, percent, message] {
+            if (generation == m_loadGeneration && m_loadingProgressCallback) {
                 m_loadingProgressCallback(percent, message);
             }
         });
@@ -175,11 +177,12 @@ bool SourceEstimateSession::startLoading(const std::map<std::string, std::shared
 
 bool SourceEstimateSession::finishLoading()
 {
-    if (!m_isLoading) {
-        return isLoaded();
-    }
+    // Joined first: with a dispatcher that runs the result on the loading thread, the thread itself ends the loading
     if (m_loadingThread.joinable()) {
         m_loadingThread.join();
+    }
+    if (!m_isLoading) {
+        return isLoaded();
     }
     // The result the thread handed to the dispatcher is of an older generation now and dropped
     ++m_loadGeneration;
