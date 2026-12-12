@@ -513,7 +513,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 263,
+    "max_qt_test": 248,
     "ceilings": {
       "test_acq_acquisition_device": {
         "tokens": 492,
@@ -1422,109 +1422,43 @@
         "qt_test": true
       },
       "test_fiff_byte_swap": {
-        "tokens": 41,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiff_core_python": {
-        "tokens": 470,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiff_coverage": {
-        "tokens": 150,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiff_data_types": {
-        "tokens": 145,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiff_extended": {
-        "tokens": 124,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiff_fs_library": {
-        "tokens": 557,
-        "modules": [
-          "Core",
-          "Test",
-          "Widgets"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiff_io_evoked_info": {
-        "tokens": 191,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiff_mne_types_io": {
-        "tokens": 18,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiff_raw_formats_python": {
-        "tokens": 157,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiff_raw_io": {
-        "tokens": 186,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiff_raw_save_python": {
-        "tokens": 42,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiff_rwr": {
-        "tokens": 225,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiff_stream_python": {
-        "tokens": 310,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiffsimulator_ssp": {
         "tokens": 40,
@@ -1910,20 +1844,10 @@
         "qt_test": true
       },
       "test_io_dicom": {
-        "tokens": 74,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_io_read_raw": {
-        "tokens": 139,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_label_time_course": {
         "tokens": 30,

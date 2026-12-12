@@ -10,11 +10,8 @@
 //         FreeSurferSurface, FreeSurferSurfaceSet, FreeSurferAnnotation, FreeSurferAnnotationSet, Label, FreeSurferColorTable
 //=============================================================================================================
 
-#include <QtTest/QtTest>
-#include <QFile>
-#include <QBuffer>
-#include <QTemporaryFile>
-#include <QCoreApplication>
+#include "../common/mne_test.h"
+#include <mne/base/temporary_directory.h>
 #include <Eigen/Dense>
 
 #include <mne/base/base_global.h>
@@ -44,9 +41,6 @@
 #include <mne/io/io_global.h>
 #include <mne/io/fiff/fiff_id.h>
 #include <Eigen/Sparse>
-#include <QTemporaryDir>
-#include <QDataStream>
-#include <QDir>
 
 // FS
 #include <mne/fs/freesurfer_surface.h>
@@ -59,72 +53,130 @@
 #include <mne/io/fiff/fiff_trans_io.h>
 #include <mne/io/fiff/fiff_dig_io.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <filesystem>
+#include <bit>
+#include <fstream>
+#include <system_error>
+#include <type_traits>
+#include <string_view>
+#include <string>
+#include <algorithm>
+#include <cstdint>
+#include <utility>
+#include <cmath>
 #include <cstdlib>
 
 using namespace mne;
 using namespace Eigen;
 
-//=============================================================================================================
-
-class TestFiffFsLibrary : public QObject
+namespace
 {
-    Q_OBJECT
 
-private:
-    QString m_sDataPath;
-    bool hasData() const
+/** Writes numbers most significant byte first and raw bytes, as QDataStream with BigEndian did. */
+class BigEndianFile
+{
+public:
+    explicit BigEndianFile(const std::filesystem::path& path)
+    : m_out(path, std::ios::binary)
     {
-        return !m_sDataPath.isEmpty();
     }
 
-    QString rawPath() const
+    bool is_open() const
+    {
+        return m_out.is_open();
+    }
+
+    template<typename T>
+    BigEndianFile& operator<<(T value)
+    {
+        static_assert(std::is_arithmetic_v<T> && (sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8));
+        using Bits = std::conditional_t<sizeof(T) == 1, std::uint8_t,
+                                        std::conditional_t<sizeof(T) == 2, std::uint16_t, std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>>>;
+        const auto bits = std::bit_cast<Bits>(value);
+        for (std::size_t k = sizeof(T); k-- > 0;) {
+            m_out.put(static_cast<char>((bits >> (8 * k)) & 0xFFu));
+        }
+        return *this;
+    }
+
+    void write(std::string_view bytes)
+    {
+        m_out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+
+private:
+    std::ofstream m_out;
+};
+
+/** Makes the directory @p path with its parents; true if it exists afterwards, as QDir::mkpath. */
+bool makePath(const std::string& path)
+{
+    std::error_code error;
+    std::filesystem::create_directories(mne::path_from_utf8(path), error);
+    return std::filesystem::is_directory(mne::path_from_utf8(path));
+}
+
+} // namespace
+
+//=============================================================================================================
+
+class TestFiffFsLibrary
+{
+private:
+    std::string m_sDataPath;
+    bool hasData() const
+    {
+        return !m_sDataPath.empty();
+    }
+
+    std::string rawPath() const
     {
         return m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
     }
-    QString avePath() const
+    std::string avePath() const
     {
         return m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
     }
-    QString covPath() const
+    std::string covPath() const
     {
         return m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
     }
-    QTemporaryDir m_tempDir;
-    QString transPath() const
+    const mne::TemporaryDirectory m_tempDir{"test_fiff_fs_library"};
+    std::string transPath() const
     {
         return m_sDataPath + "/MEG/sample/all-trans.fif";
     }
     // FreeSurfer surface files
-    QString surfLhPath() const
+    std::string surfLhPath() const
     {
         return m_sDataPath + "/subjects/sample/surf/lh.white";
     }
-    QString surfRhPath() const
+    std::string surfRhPath() const
     {
         return m_sDataPath + "/subjects/sample/surf/rh.white";
     }
-    QString curvLhPath() const
+    std::string curvLhPath() const
     {
         return m_sDataPath + "/subjects/sample/surf/lh.curv";
     }
-    QString curvRhPath() const
+    std::string curvRhPath() const
     {
         return m_sDataPath + "/subjects/sample/surf/rh.curv";
     }
-    QString annotLhPath() const
+    std::string annotLhPath() const
     {
         return m_sDataPath + "/subjects/sample/label/lh.aparc.annot";
     }
-    QString annotRhPath() const
+    std::string annotRhPath() const
     {
         return m_sDataPath + "/subjects/sample/label/rh.aparc.annot";
     }
-    QString labelLhPath() const
+    std::string labelLhPath() const
     {
         return m_sDataPath + "/subjects/sample/label/lh.V1.label";
     }
 
-private slots:
+public:
     void initTestCase();
     void cleanupTestCase();
 
@@ -265,8 +317,8 @@ private slots:
 
 void TestFiffFsLibrary::initTestCase()
 {
-    QString base = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
-    if (QFile::exists(base + "/MEG/sample/sample_audvis_trunc_raw.fif"))
+    std::string base = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
+    if (std::filesystem::exists(mne::path_from_utf8(base + "/MEG/sample/sample_audvis_trunc_raw.fif")))
         m_sDataPath = base;
 }
 
@@ -281,26 +333,26 @@ void TestFiffFsLibrary::cleanupTestCase()
 void TestFiffFsLibrary::fiff_readRawSegment()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
 
     MatrixXd data, times;
     fiff_int_t from = raw.first_samp;
     fiff_int_t to = from + 999;
 
     bool ok = raw.read_raw_segment(data, times, from, to);
-    QVERIFY(ok);
-    QCOMPARE((int)data.cols(), 1000);
-    QVERIFY(data.rows() > 0);
+    MNE_VERIFY(ok);
+    MNE_COMPARE((int)data.cols(), 1000);
+    MNE_VERIFY(data.rows() > 0);
 }
 
 void TestFiffFsLibrary::fiff_readRawSegmentWithSel()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
 
-    int nPick = qMin(10, (int)raw.info.nchan);
+    int nPick = std::min(10, (int)raw.info.nchan);
     RowVectorXi sel(nPick);
     for (int i = 0; i < nPick; i++)
         sel[i] = i;
@@ -310,23 +362,23 @@ void TestFiffFsLibrary::fiff_readRawSegmentWithSel()
     fiff_int_t to = from + 499;
 
     bool ok = raw.read_raw_segment(data, times, from, to, sel);
-    QVERIFY(ok);
-    QCOMPARE((int)data.rows(), nPick);
-    QCOMPARE((int)data.cols(), 500);
+    MNE_VERIFY(ok);
+    MNE_COMPARE((int)data.rows(), nPick);
+    MNE_COMPARE((int)data.cols(), 500);
 }
 
 void TestFiffFsLibrary::fiff_readRawSegmentTimes()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
 
     MatrixXd data, times;
     float tmin = (float)(raw.first_samp + 10) / raw.info.sfreq;
     float tmax = (float)(raw.first_samp + 310) / raw.info.sfreq;
     bool ok = raw.read_raw_segment_times(data, times, tmin, tmax);
-    QVERIFY(ok);
-    QVERIFY(data.cols() > 0);
+    MNE_VERIFY(ok);
+    MNE_VERIFY(data.cols() > 0);
 }
 
 //=============================================================================================================
@@ -336,79 +388,79 @@ void TestFiffFsLibrary::fiff_readRawSegmentTimes()
 void TestFiffFsLibrary::fiff_readEvokedSet()
 {
     if (!hasData())
-        QSKIP("No test data");
-    EvokedSet evokedSet = read_evokeds(avePath().toStdU16String()).value();
-    QVERIFY(evokedSet.evoked.size() > 0);
-    QVERIFY(evokedSet.info.nchan > 0);
+        MNE_SKIP("No test data");
+    EvokedSet evokedSet = read_evokeds(mne::path_from_utf8(avePath())).value();
+    MNE_VERIFY(evokedSet.evoked.size() > 0);
+    MNE_VERIFY(evokedSet.info.nchan > 0);
 }
 
 void TestFiffFsLibrary::fiff_evokedSetPickChannels()
 {
     if (!hasData())
-        QSKIP("No test data");
-    EvokedSet evokedSet = read_evokeds(avePath().toStdU16String()).value();
-    QVERIFY(evokedSet.evoked.size() > 0);
+        MNE_SKIP("No test data");
+    EvokedSet evokedSet = read_evokeds(mne::path_from_utf8(avePath())).value();
+    MNE_VERIFY(evokedSet.evoked.size() > 0);
 
     StringList include;
-    int nPick = qMin(20, (int)evokedSet.info.ch_names.size());
+    int nPick = std::min(20, (int)evokedSet.info.ch_names.size());
     for (int i = 0; i < nPick; i++)
         include.push_back(evokedSet.info.ch_names[i]);
 
     EvokedSet picked = evokedSet.pick_channels(include);
-    QVERIFY(picked.evoked.size() > 0);
-    QCOMPARE((int)picked.evoked[0].data.rows(), nPick);
+    MNE_VERIFY(picked.evoked.size() > 0);
+    MNE_COMPARE((int)picked.evoked[0].data.rows(), nPick);
 }
 
 void TestFiffFsLibrary::fiff_evokedSetSave()
 {
     if (!hasData())
-        QSKIP("No test data");
-    EvokedSet evokedSet = read_evokeds(avePath().toStdU16String()).value();
-    QVERIFY(evokedSet.evoked.size() > 0);
+        MNE_SKIP("No test data");
+    EvokedSet evokedSet = read_evokeds(mne::path_from_utf8(avePath())).value();
+    MNE_VERIFY(evokedSet.evoked.size() > 0);
 
-    QTemporaryDir scratch;
-    QString tmpPath = scratch.filePath("test_evoked_save_tmp.fif");
-    QVERIFY(write_evokeds(tmpPath.toStdU16String(), evokedSet));
-    QVERIFY(QFile::exists(tmpPath));
+    const mne::TemporaryDirectory scratch{"test_fiff_fs_library"};
+    std::string tmpPath = mne::utf8_from_path(scratch.file_path("test_evoked_save_tmp.fif"));
+    MNE_VERIFY(write_evokeds(mne::path_from_utf8(tmpPath), evokedSet));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(tmpPath)));
 
-    EvokedSet evokedRead = read_evokeds(tmpPath.toStdU16String()).value();
-    QFile::remove(tmpPath);
+    EvokedSet evokedRead = read_evokeds(mne::path_from_utf8(tmpPath)).value();
+    std::filesystem::remove(tmpPath);
 }
 
 void TestFiffFsLibrary::fiff_evokedSetGrandAverage()
 {
     if (!hasData())
-        QSKIP("No test data");
-    EvokedSet set1 = read_evokeds(avePath().toStdString()).value();
-    QVERIFY(set1.evoked.size() > 0);
+        MNE_SKIP("No test data");
+    EvokedSet set1 = read_evokeds(avePath()).value();
+    MNE_VERIFY(set1.evoked.size() > 0);
 
-    EvokedSet set2 = read_evokeds(avePath().toStdString()).value();
+    EvokedSet set2 = read_evokeds(avePath()).value();
 
     std::vector<EvokedSet> sets;
     sets.push_back(set1);
     sets.push_back(set2);
 
     EvokedSet grand = EvokedSet::computeGrandAverage(sets);
-    QVERIFY(grand.evoked.size() > 0);
-    QCOMPARE(grand.evoked.size(), set1.evoked.size());
+    MNE_VERIFY(grand.evoked.size() > 0);
+    MNE_COMPARE(grand.evoked.size(), set1.evoked.size());
     // Bad channels are dropped and nave is the number of data sets (mne.grand_average).
-    QCOMPARE(grand.evoked[0].data.rows(), set1.evoked[0].data.rows() - set1.evoked[0].info.bads.size());
-    QCOMPARE(grand.evoked[0].data.cols(), set1.evoked[0].data.cols());
-    QCOMPARE(grand.evoked[0].nave, 2);
+    MNE_COMPARE(grand.evoked[0].data.rows(), set1.evoked[0].data.rows() - set1.evoked[0].info.bads.size());
+    MNE_COMPARE(grand.evoked[0].data.cols(), set1.evoked[0].data.cols());
+    MNE_COMPARE(grand.evoked[0].nave, 2);
 }
 
 void TestFiffFsLibrary::fiff_evokedSetCompensate()
 {
     if (!hasData())
-        QSKIP("No test data");
-    EvokedSet evokedSet = read_evokeds(avePath().toStdU16String()).value();
-    QVERIFY(evokedSet.evoked.size() > 0);
+        MNE_SKIP("No test data");
+    EvokedSet evokedSet = read_evokeds(mne::path_from_utf8(avePath())).value();
+    MNE_VERIFY(evokedSet.evoked.size() > 0);
 
     // Neuromag data carry no CTF compensation: nothing to change, data untouched
     const MatrixXd before = evokedSet.evoked.front().data;
-    QVERIFY(!evokedSet.compensate_to(0));
-    QVERIFY(!evokedSet.compensate_to(3));
-    QCOMPARE(evokedSet.evoked.front().data, before);
+    MNE_VERIFY(!evokedSet.compensate_to(0));
+    MNE_VERIFY(!evokedSet.compensate_to(3));
+    MNE_COMPARE(evokedSet.evoked.front().data, before);
 }
 
 //=============================================================================================================
@@ -427,36 +479,36 @@ void TestFiffFsLibrary::fiff_digPointSetRoundtrip()
         pt.r[2] = 0.03f;
         digSet.push_back(pt);
     }
-    QCOMPARE(digSet.size(), 5);
-    QVERIFY(!digSet.empty());
+    MNE_COMPARE(digSet.size(), 5);
+    MNE_VERIFY(!digSet.empty());
 
     // Write to file
-    QTemporaryDir scratch;
-    QString tmpPath = scratch.filePath("test_dig_tmp.fif");
-    QFile::remove(tmpPath);
-    QVERIFY(write_dig(tmpPath.toStdString(), digSet).has_value());
+    const mne::TemporaryDirectory scratch{"test_fiff_fs_library"};
+    std::string tmpPath = mne::utf8_from_path(scratch.file_path("test_dig_tmp.fif"));
+    std::filesystem::remove(tmpPath);
+    MNE_VERIFY(write_dig(tmpPath, digSet).has_value());
 
     // Read back
     {
-        DigPointSet readSet = read_dig_fif(tmpPath.toStdString()).value();
-        QVERIFY(readSet.size() > 0);
+        DigPointSet readSet = read_dig_fif(tmpPath).value();
+        MNE_VERIFY(readSet.size() > 0);
     }
 
     DigPointSet extras = digSet.pick_types({FIFFV_POINT_EXTRA});
-    QCOMPARE(extras.size(), std::size_t{5});
+    MNE_COMPARE(extras.size(), std::size_t{5});
 
     // operator[]
     DigPoint& pt0 = digSet[0];
-    QCOMPARE(pt0.kind, FIFFV_POINT_EXTRA);
+    MNE_COMPARE(pt0.kind, FIFFV_POINT_EXTRA);
 
-    QCOMPARE(digSet.points().size(), std::size_t{5});
+    MNE_COMPARE(digSet.points().size(), std::size_t{5});
 
     // clear
     DigPointSet copy(digSet);
     copy.clear();
-    QVERIFY(copy.empty());
+    MNE_VERIFY(copy.empty());
 
-    QFile::remove(tmpPath);
+    std::filesystem::remove(tmpPath);
 }
 
 //=============================================================================================================
@@ -466,41 +518,41 @@ void TestFiffFsLibrary::fiff_digPointSetRoundtrip()
 void TestFiffFsLibrary::fiff_infoPickMeg()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
 
     RowVectorXi megSel = raw.info.pick_types(true, false, false);
-    QVERIFY(megSel.size() > 0);
+    MNE_VERIFY(megSel.size() > 0);
 
-    int nMeg = qMin((int)megSel.size(), 30);
+    int nMeg = std::min((int)megSel.size(), 30);
     RowVectorXi sel = megSel.head(nMeg);
     Info pickedInfo = raw.info.pick_info(sel);
-    QCOMPARE(pickedInfo.nchan, nMeg);
+    MNE_COMPARE(pickedInfo.nchan, nMeg);
 
     int comp = raw.info.get_current_comp();
-    QVERIFY(comp >= 0);
+    MNE_VERIFY(comp >= 0);
 }
 
 void TestFiffFsLibrary::fiff_infoPickEeg()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
 
     RowVectorXi eegSel = raw.info.pick_types(false, true, false);
     if (eegSel.size() == 0)
-        QSKIP("No EEG channels in sample data");
+        MNE_SKIP("No EEG channels in sample data");
 
-    int nEeg = qMin((int)eegSel.size(), 20);
+    int nEeg = std::min((int)eegSel.size(), 20);
     RowVectorXi sel = eegSel.head(nEeg);
     Info pickedInfo = raw.info.pick_info(sel);
-    QCOMPARE(pickedInfo.nchan, nEeg);
+    MNE_COMPARE(pickedInfo.nchan, nEeg);
 
     StringList include;
     for (int i = 0; i < nEeg; i++)
         include.push_back(raw.info.ch_names[eegSel[i]]);
     RowVectorXi sel2 = Info::pick_channels(raw.info.ch_names, include);
-    QCOMPARE((int)sel2.size(), nEeg);
+    MNE_COMPARE((int)sel2.size(), nEeg);
 }
 
 //=============================================================================================================
@@ -510,22 +562,22 @@ void TestFiffFsLibrary::fiff_infoPickEeg()
 void TestFiffFsLibrary::fiff_coordTransReadWrite()
 {
     if (!hasData())
-        QSKIP("No test data");
-    QVERIFY(QFile::exists(transPath()));
+        MNE_SKIP("No test data");
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(transPath())));
 
-    mne::Transform trans = read_trans(transPath().toStdU16String(), FIFFV_COORD_MRI, FIFFV_COORD_HEAD).value();
-    QVERIFY(trans.from != 0 || trans.to != 0);
+    mne::Transform trans = read_trans(mne::path_from_utf8(transPath()), FIFFV_COORD_MRI, FIFFV_COORD_HEAD).value();
+    MNE_VERIFY(trans.from != 0 || trans.to != 0);
 
     // Without frames the first transform is read, as mne.read_trans does (device -> head in all-trans.fif)
-    const mne::Transform trans2 = read_trans(transPath().toStdString()).value();
-    QCOMPARE(trans2.from, FIFFV_COORD_DEVICE);
-    QCOMPARE(trans2.to, FIFFV_COORD_HEAD);
-    QVERIFY(std::fabs(trans2.trans(0, 3) + 6.129309069e-03f) < 1e-8f);
-    QVERIFY(std::fabs(trans2.trans(2, 3) - 6.474152207e-02f) < 1e-8f);
+    const mne::Transform trans2 = read_trans(transPath()).value();
+    MNE_COMPARE(trans2.from, FIFFV_COORD_DEVICE);
+    MNE_COMPARE(trans2.to, FIFFV_COORD_HEAD);
+    MNE_VERIFY(std::fabs(trans2.trans(0, 3) + 6.129309069e-03f) < 1e-8f);
+    MNE_VERIFY(std::fabs(trans2.trans(2, 3) - 6.474152207e-02f) < 1e-8f);
 
     mne::Transform inv = trans.inverted();
-    QCOMPARE(inv.from, trans.to);
-    QCOMPARE(inv.to, trans.from);
+    MNE_COMPARE(inv.from, trans.to);
+    MNE_COMPARE(inv.to, trans.from);
 
     MatrixX3f point(1, 3);
     point(0, 0) = 0.0f;
@@ -533,7 +585,7 @@ void TestFiffFsLibrary::fiff_coordTransReadWrite()
     point(0, 2) = 0.05f;
     MatrixX3f transformed = trans.apply_trans(point);
     MatrixX3f back = inv.apply_trans(transformed);
-    QVERIFY((point - back).norm() < 1e-4f);
+    MNE_VERIFY((point - back).norm() < 1e-4f);
 }
 
 //=============================================================================================================
@@ -543,8 +595,8 @@ void TestFiffFsLibrary::fiff_coordTransReadWrite()
 void TestFiffFsLibrary::fiff_namedMatrixAccessors()
 {
     NamedMatrix m;
-    QCOMPARE(m.nrow, -1);
-    QCOMPARE(m.ncol, -1);
+    MNE_COMPARE(m.nrow, -1);
+    MNE_COMPARE(m.ncol, -1);
 
     NamedMatrix m2;
     m2.nrow = 2;
@@ -557,10 +609,10 @@ void TestFiffFsLibrary::fiff_namedMatrixAccessors()
     m2.data = MatrixXd::Identity(2, 3);
 
     NamedMatrix m3(m2);
-    QCOMPARE(m3.nrow, 2);
-    QCOMPARE(m3.ncol, 3);
-    QCOMPARE(m3.row_names.size(), 2);
-    QCOMPARE(m3.col_names.size(), 3);
+    MNE_COMPARE(m3.nrow, 2);
+    MNE_COMPARE(m3.ncol, 3);
+    MNE_COMPARE(m3.row_names.size(), 2);
+    MNE_COMPARE(m3.col_names.size(), 3);
 }
 
 //=============================================================================================================
@@ -570,17 +622,17 @@ void TestFiffFsLibrary::fiff_namedMatrixAccessors()
 void TestFiffFsLibrary::fiff_infoBaseAccessors()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
 
-    for (int i = 0; i < qMin(5, raw.info.nchan); i++) {
-        QString chType = QString::fromStdString(raw.info.channel_type(i));
-        QVERIFY(!chType.isEmpty());
+    for (int i = 0; i < std::min(5, raw.info.nchan); i++) {
+        std::string chType = raw.info.channel_type(i);
+        MNE_VERIFY(!chType.empty());
     }
 
     InfoBase infoCopy(raw.info);
-    QCOMPARE(infoCopy.nchan, raw.info.nchan);
-    QVERIFY(!infoCopy.ch_names.empty());
+    MNE_COMPARE(infoCopy.nchan, raw.info.nchan);
+    MNE_VERIFY(!infoCopy.ch_names.empty());
 }
 
 //=============================================================================================================
@@ -602,9 +654,9 @@ void TestFiffFsLibrary::fs_surfaceComputeNormals()
     tris << 0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2;
 
     MatrixX3f normals = FreeSurferSurface::compute_normals(verts, tris);
-    QCOMPARE(normals.rows(), 4);
+    MNE_COMPARE(normals.rows(), 4);
     for (int i = 0; i < 4; i++)
-        QVERIFY(qAbs(normals.row(i).norm() - 1.0f) < 0.1f);
+        MNE_VERIFY(std::abs(normals.row(i).norm() - 1.0f) < 0.1f);
 }
 
 void TestFiffFsLibrary::fs_surfaceReadWrite()
@@ -616,102 +668,102 @@ void TestFiffFsLibrary::fs_surfaceReadWrite()
     tris << 0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2;
 
     FreeSurferSurface s1;
-    QVERIFY(s1.empty());
+    MNE_VERIFY(s1.empty());
 
     FreeSurferSurfaceSet sSet;
-    QVERIFY(sSet.empty());
-    QCOMPARE(sSet.size(), 0);
+    MNE_VERIFY(sSet.empty());
+    MNE_COMPARE(sSet.size(), 0);
 
     MatrixX3f normals = FreeSurferSurface::compute_normals(rr, tris);
-    QCOMPARE(normals.rows(), rr.rows());
+    MNE_COMPARE(normals.rows(), rr.rows());
     for (int i = 0; i < normals.rows(); i++) {
         float len = normals.row(i).norm();
-        QVERIFY(qAbs(len - 1.0f) < 0.1f);
+        MNE_VERIFY(std::abs(len - 1.0f) < 0.1f);
     }
 }
 
 void TestFiffFsLibrary::fs_surfaceReadReal()
 {
     if (!hasData())
-        QSKIP("No test data");
-    if (!QFile::exists(surfLhPath()))
-        QSKIP("lh.white not found");
+        MNE_SKIP("No test data");
+    if (!std::filesystem::exists(mne::path_from_utf8(surfLhPath())))
+        MNE_SKIP("lh.white not found");
 
     FreeSurferSurface surfLh;
-    bool ok = FreeSurferSurface::read(surfLhPath().toStdU16String(), surfLh, false);
-    QVERIFY(ok);
-    QVERIFY(!surfLh.empty());
-    QVERIFY(surfLh.rr().rows() > 0);
-    QVERIFY(surfLh.tris().rows() > 0);
-    QCOMPARE(surfLh.hemi(), 0);
+    bool ok = FreeSurferSurface::read(mne::path_from_utf8(surfLhPath()), surfLh, false);
+    MNE_VERIFY(ok);
+    MNE_VERIFY(!surfLh.empty());
+    MNE_VERIFY(surfLh.rr().rows() > 0);
+    MNE_VERIFY(surfLh.tris().rows() > 0);
+    MNE_COMPARE(surfLh.hemi(), 0);
 
-    if (QFile::exists(curvLhPath())) {
+    if (std::filesystem::exists(mne::path_from_utf8(curvLhPath()))) {
         FreeSurferSurface surfLhCurv;
-        bool ok2 = FreeSurferSurface::read(surfLhPath().toStdU16String(), surfLhCurv, true);
-        QVERIFY(ok2);
-        QVERIFY(surfLhCurv.curv().size() > 0);
+        bool ok2 = FreeSurferSurface::read(mne::path_from_utf8(surfLhPath()), surfLhCurv, true);
+        MNE_VERIFY(ok2);
+        MNE_VERIFY(surfLhCurv.curv().size() > 0);
     }
 
-    if (QFile::exists(curvLhPath())) {
-        VectorXf curv = FreeSurferSurface::read_curv(curvLhPath().toStdU16String());
-        QVERIFY(curv.size() > 0);
+    if (std::filesystem::exists(mne::path_from_utf8(curvLhPath()))) {
+        VectorXf curv = FreeSurferSurface::read_curv(mne::path_from_utf8(curvLhPath()));
+        MNE_VERIFY(curv.size() > 0);
     }
 
-    if (QFile::exists(surfRhPath())) {
+    if (std::filesystem::exists(mne::path_from_utf8(surfRhPath()))) {
         FreeSurferSurface surfRh;
-        bool ok3 = FreeSurferSurface::read(surfRhPath().toStdU16String(), surfRh, false);
-        QVERIFY(ok3);
-        QCOMPARE(surfRh.hemi(), 1);
+        bool ok3 = FreeSurferSurface::read(mne::path_from_utf8(surfRhPath()), surfRh, false);
+        MNE_VERIFY(ok3);
+        MNE_COMPARE(surfRh.hemi(), 1);
     }
 
-    FreeSurferSurface surfCtor(surfLhPath().toStdU16String());
-    QVERIFY(!surfCtor.empty());
+    FreeSurferSurface surfCtor(mne::path_from_utf8(surfLhPath()));
+    MNE_VERIFY(!surfCtor.empty());
 }
 
 void TestFiffFsLibrary::fs_surfaceSetReadReal()
 {
     if (!hasData())
-        QSKIP("No test data");
-    if (!QFile::exists(surfLhPath()) || !QFile::exists(surfRhPath()))
-        QSKIP("Surface files not found");
+        MNE_SKIP("No test data");
+    if (!std::filesystem::exists(mne::path_from_utf8(surfLhPath())) || !std::filesystem::exists(mne::path_from_utf8(surfRhPath())))
+        MNE_SKIP("Surface files not found");
 
-    FreeSurferSurfaceSet sSet(surfLhPath().toStdU16String(), surfRhPath().toStdU16String());
-    QVERIFY(!sSet.empty());
-    QCOMPARE(sSet.size(), 2);
+    FreeSurferSurfaceSet sSet(mne::path_from_utf8(surfLhPath()), mne::path_from_utf8(surfRhPath()));
+    MNE_VERIFY(!sSet.empty());
+    MNE_COMPARE(sSet.size(), 2);
 
     const FreeSurferSurface& lh = sSet[0];
-    QVERIFY(!lh.empty());
+    MNE_VERIFY(!lh.empty());
     const FreeSurferSurface& rh = sSet[1];
-    QVERIFY(!rh.empty());
+    MNE_VERIFY(!rh.empty());
 
     const FreeSurferSurface& lhByName = sSet["lh"];
-    QVERIFY(!lhByName.empty());
+    MNE_VERIFY(!lhByName.empty());
     const FreeSurferSurface& rhByName = sSet["rh"];
-    QVERIFY(!rhByName.empty());
+    MNE_VERIFY(!rhByName.empty());
 
     FreeSurferSurfaceSet sSet2;
-    bool ok = FreeSurferSurfaceSet::read(surfLhPath().toStdU16String(), surfRhPath().toStdU16String(), sSet2);
-    QVERIFY(ok);
-    QCOMPARE(sSet2.size(), 2);
+    bool ok = FreeSurferSurfaceSet::read(mne::path_from_utf8(surfLhPath()), mne::path_from_utf8(surfRhPath()), sSet2);
+    MNE_VERIFY(ok);
+    MNE_COMPARE(sSet2.size(), 2);
 
-    QVERIFY(!sSet.surf().empty());
+    MNE_VERIFY(!sSet.surf().empty());
 
     FreeSurferSurfaceSet sSet3;
     FreeSurferSurface s;
-    FreeSurferSurface::read(surfLhPath().toStdU16String(), s, false);
+    FreeSurferSurface::read(mne::path_from_utf8(surfLhPath()), s, false);
     sSet3.insert(s);
-    QCOMPARE(sSet3.size(), 1);
+    MNE_COMPARE(sSet3.size(), 1);
 }
 
 void TestFiffFsLibrary::fs_surfaceReadCurv()
 {
     if (!hasData())
-        QSKIP("No test data");
-    if (!QFile::exists(curvLhPath()))
-        QSKIP("lh.curv not found");
+        MNE_SKIP("No test data");
+    if (!std::filesystem::exists(mne::path_from_utf8(curvLhPath())))
+        MNE_SKIP("lh.curv not found");
 
-    VectorXf curv = FreeSurferSurface::read_curv(curvLhPath().toStdU16String());
-    QVERIFY(curv.size() > 0);
+    VectorXf curv = FreeSurferSurface::read_curv(mne::path_from_utf8(curvLhPath()));
+    MNE_VERIFY(curv.size() > 0);
 
     bool hasPos = false, hasNeg = false;
     for (int i = 0; i < curv.size(); i++) {
@@ -720,8 +772,8 @@ void TestFiffFsLibrary::fs_surfaceReadCurv()
         if (curv[i] < 0)
             hasNeg = true;
     }
-    QVERIFY(hasPos);
-    QVERIFY(hasNeg);
+    MNE_VERIFY(hasPos);
+    MNE_VERIFY(hasNeg);
 }
 
 //=============================================================================================================
@@ -731,123 +783,121 @@ void TestFiffFsLibrary::fs_surfaceReadCurv()
 void TestFiffFsLibrary::fs_annotationReadWrite()
 {
     int nv = 100;
-    QTemporaryDir scratch;
-    QString tmpPath = scratch.filePath("test_annot_tmp");
+    const mne::TemporaryDirectory scratch{"test_fiff_fs_library"};
+    std::string tmpPath = mne::utf8_from_path(scratch.file_path("test_annot_tmp"));
     {
-        QFile outFile(tmpPath);
-        QVERIFY(outFile.open(QIODevice::WriteOnly));
-        QDataStream ds(&outFile);
-        ds.setByteOrder(QDataStream::BigEndian);
+        BigEndianFile ds(mne::path_from_utf8(tmpPath));
+        MNE_VERIFY(ds.is_open());
 
-        ds << (qint32)nv;
-        qint32 labelVal = 25 + 100 * 256 + 40 * 65536;
+        ds << (std::int32_t)nv;
+        std::int32_t labelVal = 25 + 100 * 256 + 40 * 65536;
         for (int i = 0; i < nv; i++) {
-            ds << (qint32)i;
+            ds << (std::int32_t)i;
             ds << labelVal;
         }
-        ds << (qint32)1 << (qint32)(-2) << (qint32)1;
-        QByteArray origTab("test_ctab");
-        ds << (qint32)(origTab.size() + 1);
-        outFile.write(origTab);
-        ds << (quint8)0;
-        ds << (qint32)1;
-        ds << (qint32)0;
-        QByteArray name("unknown");
-        ds << (qint32)(name.size() + 1);
-        outFile.write(name);
-        ds << (quint8)0;
-        ds << (qint32)25 << (qint32)100 << (qint32)40 << (qint32)0;
+        ds << (std::int32_t)1 << (std::int32_t)(-2) << (std::int32_t)1;
+        const std::string origTab("test_ctab");
+        ds << (std::int32_t)(origTab.size() + 1);
+        ds.write(origTab);
+        ds << (std::uint8_t)0;
+        ds << (std::int32_t)1;
+        ds << (std::int32_t)0;
+        const std::string name("unknown");
+        ds << (std::int32_t)(name.size() + 1);
+        ds.write(name);
+        ds << (std::uint8_t)0;
+        ds << (std::int32_t)25 << (std::int32_t)100 << (std::int32_t)40 << (std::int32_t)0;
     }
 
     FreeSurferAnnotation annot;
-    bool ok = FreeSurferAnnotation::read(tmpPath.toStdU16String(), annot);
-    QFile::remove(tmpPath);
+    bool ok = FreeSurferAnnotation::read(mne::path_from_utf8(tmpPath), annot);
+    std::filesystem::remove(tmpPath);
 
-    QVERIFY2(ok, "FreeSurferAnnotation::read failed on FreeSurfer binary");
-    QCOMPARE(annot.getVertices().size(), (Eigen::Index)nv);
+    MNE_VERIFY2(ok, "FreeSurferAnnotation::read failed on FreeSurfer binary");
+    MNE_COMPARE(annot.getVertices().size(), (Eigen::Index)nv);
 }
 
 void TestFiffFsLibrary::fs_annotationReadReal()
 {
     if (!hasData())
-        QSKIP("No test data");
-    if (!QFile::exists(annotLhPath()))
-        QSKIP("lh.aparc.annot not found");
+        MNE_SKIP("No test data");
+    if (!std::filesystem::exists(mne::path_from_utf8(annotLhPath())))
+        MNE_SKIP("lh.aparc.annot not found");
 
     FreeSurferAnnotation annot;
-    bool ok = FreeSurferAnnotation::read(annotLhPath().toStdU16String(), annot);
-    QVERIFY(ok);
-    QVERIFY(!annot.empty());
-    QVERIFY(annot.getVertices().size() > 0);
-    QVERIFY(annot.getLabelIds().size() > 0);
-    QCOMPARE(annot.hemi(), 0);
+    bool ok = FreeSurferAnnotation::read(mne::path_from_utf8(annotLhPath()), annot);
+    MNE_VERIFY(ok);
+    MNE_VERIFY(!annot.empty());
+    MNE_VERIFY(annot.getVertices().size() > 0);
+    MNE_VERIFY(annot.getLabelIds().size() > 0);
+    MNE_COMPARE(annot.hemi(), 0);
 
     FreeSurferColorTable ct = annot.getColortable();
-    QVERIFY(ct.numEntries > 0);
-    QVERIFY(!ct.struct_names.empty());
+    MNE_VERIFY(ct.numEntries > 0);
+    MNE_VERIFY(!ct.struct_names.empty());
 
-    QVERIFY(!annot.filePath().empty());
-    QVERIFY(!annot.fileName().empty());
+    MNE_VERIFY(!annot.filePath().empty());
+    MNE_VERIFY(!annot.fileName().empty());
 
-    FreeSurferAnnotation annotCtor(annotLhPath().toStdU16String());
-    QVERIFY(!annotCtor.empty());
+    FreeSurferAnnotation annotCtor(mne::path_from_utf8(annotLhPath()));
+    MNE_VERIFY(!annotCtor.empty());
 }
 
 void TestFiffFsLibrary::fs_annotationSetReadReal()
 {
     if (!hasData())
-        QSKIP("No test data");
-    if (!QFile::exists(annotLhPath()) || !QFile::exists(annotRhPath()))
-        QSKIP("FreeSurferAnnotation files not found");
+        MNE_SKIP("No test data");
+    if (!std::filesystem::exists(mne::path_from_utf8(annotLhPath())) || !std::filesystem::exists(mne::path_from_utf8(annotRhPath())))
+        MNE_SKIP("FreeSurferAnnotation files not found");
 
-    FreeSurferAnnotationSet aSet(annotLhPath().toStdU16String(), annotRhPath().toStdU16String());
-    QVERIFY(!aSet.empty());
-    QCOMPARE(aSet.size(), 2);
+    FreeSurferAnnotationSet aSet(mne::path_from_utf8(annotLhPath()), mne::path_from_utf8(annotRhPath()));
+    MNE_VERIFY(!aSet.empty());
+    MNE_COMPARE(aSet.size(), 2);
 
     FreeSurferAnnotation& lh = aSet[0];
-    QVERIFY(!lh.empty());
+    MNE_VERIFY(!lh.empty());
     FreeSurferAnnotation& rh = aSet[1];
-    QVERIFY(!rh.empty());
+    MNE_VERIFY(!rh.empty());
 
     FreeSurferAnnotation& lhByName = aSet["lh"];
-    QVERIFY(!lhByName.empty());
+    MNE_VERIFY(!lhByName.empty());
 
     FreeSurferAnnotationSet aSet2;
-    bool ok = FreeSurferAnnotationSet::read(annotLhPath().toStdU16String(), annotRhPath().toStdU16String(), aSet2);
-    QVERIFY(ok);
-    QCOMPARE(aSet2.size(), 2);
+    bool ok = FreeSurferAnnotationSet::read(mne::path_from_utf8(annotLhPath()), mne::path_from_utf8(annotRhPath()), aSet2);
+    MNE_VERIFY(ok);
+    MNE_COMPARE(aSet2.size(), 2);
 
     FreeSurferAnnotationSet aSet3;
     FreeSurferAnnotation a;
-    FreeSurferAnnotation::read(annotLhPath().toStdU16String(), a);
+    FreeSurferAnnotation::read(mne::path_from_utf8(annotLhPath()), a);
     aSet3.insert(a);
-    QCOMPARE(aSet3.size(), 1);
+    MNE_COMPARE(aSet3.size(), 1);
 }
 
 void TestFiffFsLibrary::fs_annotationToLabels()
 {
     if (!hasData())
-        QSKIP("No test data");
-    if (!QFile::exists(annotLhPath()) || !QFile::exists(surfLhPath()))
-        QSKIP("Required files not found");
+        MNE_SKIP("No test data");
+    if (!std::filesystem::exists(mne::path_from_utf8(annotLhPath())) || !std::filesystem::exists(mne::path_from_utf8(surfLhPath())))
+        MNE_SKIP("Required files not found");
 
     FreeSurferAnnotation annot;
-    FreeSurferAnnotation::read(annotLhPath().toStdU16String(), annot);
-    QVERIFY(!annot.empty());
+    FreeSurferAnnotation::read(mne::path_from_utf8(annotLhPath()), annot);
+    MNE_VERIFY(!annot.empty());
 
     FreeSurferSurface surf;
-    FreeSurferSurface::read(surfLhPath().toStdU16String(), surf, false);
-    QVERIFY(!surf.empty());
+    FreeSurferSurface::read(mne::path_from_utf8(surfLhPath()), surf, false);
+    MNE_VERIFY(!surf.empty());
 
     std::vector<Label> labels;
     std::vector<RowVector4i> rgbas;
     bool ok = annot.toLabels(surf, labels, rgbas);
-    QVERIFY(ok);
-    QVERIFY(labels.size() > 0);
-    QCOMPARE(labels.size(), rgbas.size());
+    MNE_VERIFY(ok);
+    MNE_VERIFY(labels.size() > 0);
+    MNE_COMPARE(labels.size(), rgbas.size());
 
     for (int i = 0; i < std::ssize(labels); i++)
-        QVERIFY(labels[i].vertices.size() > 0);
+        MNE_VERIFY(labels[i].vertices.size() > 0);
 }
 
 //=============================================================================================================
@@ -857,7 +907,7 @@ void TestFiffFsLibrary::fs_annotationToLabels()
 void TestFiffFsLibrary::fs_labelCombine()
 {
     Label l1;
-    QVERIFY(l1.empty());
+    MNE_VERIFY(l1.empty());
 
     l1.name = "test_label";
     l1.vertices = VectorXi::LinSpaced(10, 0, 9);
@@ -865,25 +915,25 @@ void TestFiffFsLibrary::fs_labelCombine()
     l1.pos.resize(10, 3);
     l1.pos.setZero();
     l1.hemi = 0;
-    QVERIFY(!l1.empty());
-    QCOMPARE((int)l1.vertices.size(), 10);
+    MNE_VERIFY(!l1.empty());
+    MNE_COMPARE((int)l1.vertices.size(), 10);
 
     Label l2 = l1;
     l2.clear();
-    QVERIFY(l2.empty());
+    MNE_VERIFY(l2.empty());
 }
 
 void TestFiffFsLibrary::fs_colorTableFromLabels()
 {
     FreeSurferColorTable ct;
-    QCOMPARE(ct.numEntries, 0);
+    MNE_COMPARE(ct.numEntries, 0);
 
     ct.numEntries = 2;
     ct.struct_names = {"region1", "region2"};
     ct.table.resize(2, 5);
     ct.table << 255, 0, 0, 0, 255,
         0, 255, 0, 0, 16711680;
-    QCOMPARE(ct.struct_names.size(), 2);
+    MNE_COMPARE(ct.struct_names.size(), 2);
 }
 
 //=============================================================================================================
@@ -893,91 +943,91 @@ void TestFiffFsLibrary::fs_colorTableFromLabels()
 void TestFiffFsLibrary::fiffCov_readFromFile()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Covariance cov = read_cov(covPath().toStdString()).value();
-    QVERIFY(!cov.empty());
-    QVERIFY(cov.dim > 0);
-    QVERIFY(cov.names.size() > 0);
-    QVERIFY(cov.data.rows() > 0);
+        MNE_SKIP("No test data");
+    Covariance cov = read_cov(covPath()).value();
+    MNE_VERIFY(!cov.empty());
+    MNE_VERIFY(cov.dim > 0);
+    MNE_VERIFY(cov.names.size() > 0);
+    MNE_VERIFY(cov.data.rows() > 0);
 }
 
 void TestFiffFsLibrary::fiffCov_pickChannels()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Covariance cov = read_cov(covPath().toStdString()).value();
-    QVERIFY(!cov.empty());
+        MNE_SKIP("No test data");
+    Covariance cov = read_cov(covPath()).value();
+    MNE_VERIFY(!cov.empty());
     StringList pickNames;
     int nPick = std::min(20, static_cast<int>(cov.names.size()));
     for (int i = 0; i < nPick; ++i)
         pickNames.push_back(cov.names[i]);
     Covariance pickedCov = cov.pick_channels(pickNames);
-    QCOMPARE(pickedCov.dim, nPick);
-    QCOMPARE(pickedCov.names.size(), nPick);
+    MNE_COMPARE(pickedCov.dim, nPick);
+    MNE_COMPARE(pickedCov.names.size(), nPick);
 }
 
 void TestFiffFsLibrary::fiffCov_saveAndReload()
 {
     if (!hasData())
-        QSKIP("No test data");
+        MNE_SKIP("No test data");
     // Read cov and verify basic properties (full round-trip write is slow in debug+coverage)
-    Covariance cov = read_cov(covPath().toStdString()).value();
-    QVERIFY(!cov.empty());
-    QVERIFY(cov.dim > 0);
-    QVERIFY(static_cast<int>(cov.names.size()) == cov.dim);
+    Covariance cov = read_cov(covPath()).value();
+    MNE_VERIFY(!cov.empty());
+    MNE_VERIFY(cov.dim > 0);
+    MNE_VERIFY(static_cast<int>(cov.names.size()) == cov.dim);
 }
 
 void TestFiffFsLibrary::fiffCov_regularize()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Covariance cov = read_cov(covPath().toStdString()).value();
-    QVERIFY(!cov.empty());
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Covariance cov = read_cov(covPath()).value();
+    MNE_VERIFY(!cov.empty());
+    Raw raw = read_raw_fif(rawPath()).value();
     Covariance regCov = cov.regularize(raw.info, 0.1, 0.1, 0.1, true);
-    QVERIFY(!regCov.empty());
-    QCOMPARE(regCov.dim, cov.dim);
+    MNE_VERIFY(!regCov.empty());
+    MNE_COMPARE(regCov.dim, cov.dim);
 }
 
 void TestFiffFsLibrary::fiffCov_computeGrandAverage()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Covariance cov = read_cov(covPath().toStdString()).value();
-    QVERIFY(!cov.empty());
+        MNE_SKIP("No test data");
+    Covariance cov = read_cov(covPath()).value();
+    MNE_VERIFY(!cov.empty());
     std::vector<Covariance> covList;
     covList.push_back(cov);
     covList.push_back(cov);
     Covariance grandAvg = Covariance::compute_grand_average(covList);
-    QVERIFY(!grandAvg.empty());
-    QCOMPARE(grandAvg.dim, cov.dim);
+    MNE_VERIFY(!grandAvg.empty());
+    MNE_COMPARE(grandAvg.dim, cov.dim);
     double diff = (grandAvg.data - cov.data).norm();
-    QVERIFY(diff < 1e-10);
+    MNE_VERIFY(diff < 1e-10);
 }
 
 void TestFiffFsLibrary::fiffCov_copyAndAssign()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Covariance cov = read_cov(covPath().toStdString()).value();
-    QVERIFY(!cov.empty());
+        MNE_SKIP("No test data");
+    Covariance cov = read_cov(covPath()).value();
+    MNE_VERIFY(!cov.empty());
     Covariance cov2(cov);
-    QCOMPARE(cov2.dim, cov.dim);
+    MNE_COMPARE(cov2.dim, cov.dim);
     Covariance cov3;
     cov3 = cov;
-    QCOMPARE(cov3.dim, cov.dim);
+    MNE_COMPARE(cov3.dim, cov.dim);
 }
 
 void TestFiffFsLibrary::fiffCov_isEmpty()
 {
     Covariance emptyCov;
-    QVERIFY(emptyCov.empty());
+    MNE_VERIFY(emptyCov.empty());
     if (!hasData())
         return;
-    Covariance cov = read_cov(covPath().toStdString()).value();
-    QVERIFY(!cov.empty());
+    Covariance cov = read_cov(covPath()).value();
+    MNE_VERIFY(!cov.empty());
     cov.clear();
-    QVERIFY(cov.empty());
+    MNE_VERIFY(cov.empty());
 }
 
 //=============================================================================================================
@@ -987,57 +1037,57 @@ void TestFiffFsLibrary::fiffCov_isEmpty()
 void TestFiffFsLibrary::fiffRaw_saveSubset()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
-    QVERIFY(!raw.empty());
-    QTemporaryDir tmpDir;
-    QVERIFY(tmpDir.isValid());
-    QString tmpPath = tmpDir.path() + "/raw_subset.fif";
-    int nPick = qMin(10, raw.info.nchan);
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
+    MNE_VERIFY(!raw.empty());
+    const mne::TemporaryDirectory tmpDir{"test_fiff_fs_library"};
+    MNE_VERIFY(tmpDir.is_valid());
+    std::string tmpPath = mne::utf8_from_path(tmpDir.path()) + "/raw_subset.fif";
+    int nPick = std::min(10, raw.info.nchan);
     RowVectorXi picks(nPick);
     for (int i = 0; i < nPick; ++i)
         picks(i) = i;
-    bool saved = write_raw_fif(tmpPath.toStdString(), raw, picks, 1, raw.first_samp, raw.first_samp + 2000);
-    QVERIFY(saved);
-    QVERIFY(QFile::exists(tmpPath));
+    bool saved = write_raw_fif(tmpPath, raw, picks, 1, raw.first_samp, raw.first_samp + 2000);
+    MNE_VERIFY(saved);
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(tmpPath)));
 }
 
 void TestFiffFsLibrary::fiffRaw_saveAndReload()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
-    QVERIFY(!raw.empty());
-    QTemporaryDir tmpDir;
-    QVERIFY(tmpDir.isValid());
-    QString tmpPath = tmpDir.path() + "/raw_roundtrip.fif";
-    int nPick = qMin(5, raw.info.nchan);
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
+    MNE_VERIFY(!raw.empty());
+    const mne::TemporaryDirectory tmpDir{"test_fiff_fs_library"};
+    MNE_VERIFY(tmpDir.is_valid());
+    std::string tmpPath = mne::utf8_from_path(tmpDir.path()) + "/raw_roundtrip.fif";
+    int nPick = std::min(5, raw.info.nchan);
     RowVectorXi picks(nPick);
     for (int i = 0; i < nPick; ++i)
         picks(i) = i;
-    bool saved = write_raw_fif(tmpPath.toStdString(), raw, picks, 1, raw.first_samp, raw.first_samp + 1000);
-    QVERIFY(saved);
-    Raw raw2 = read_raw_fif(tmpPath.toStdString()).value();
-    QVERIFY(!raw2.empty());
-    QCOMPARE(raw2.info.nchan, nPick);
+    bool saved = write_raw_fif(tmpPath, raw, picks, 1, raw.first_samp, raw.first_samp + 1000);
+    MNE_VERIFY(saved);
+    Raw raw2 = read_raw_fif(tmpPath).value();
+    MNE_VERIFY(!raw2.empty());
+    MNE_COMPARE(raw2.info.nchan, nPick);
 }
 
 void TestFiffFsLibrary::fiffRaw_copyConstructor()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
-    QVERIFY(!raw.empty());
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
+    MNE_VERIFY(!raw.empty());
     const fiff_int_t nchan = raw.info.nchan;
     const fiff_int_t firstSamp = raw.first_samp;
     // Raw data owns its open file, so it moves and still reads
     Raw raw2(std::move(raw));
-    QVERIFY(!raw2.empty());
-    QCOMPARE(raw2.info.nchan, nchan);
-    QCOMPARE(raw2.first_samp, firstSamp);
+    MNE_VERIFY(!raw2.empty());
+    MNE_COMPARE(raw2.info.nchan, nchan);
+    MNE_COMPARE(raw2.first_samp, firstSamp);
     Eigen::MatrixXd data, times;
-    QVERIFY(raw2.read_raw_segment(data, times, firstSamp, firstSamp + 9));
-    QCOMPARE(data.cols(), Eigen::Index(10));
+    MNE_VERIFY(raw2.read_raw_segment(data, times, firstSamp, firstSamp + 9));
+    MNE_COMPARE(data.cols(), Eigen::Index(10));
     static_assert(!std::is_copy_constructible_v<Raw>);
 }
 
@@ -1052,15 +1102,15 @@ void TestFiffFsLibrary::fiffEvokedSet_subtractBaseline()
     epoch.array() += 5.0;
     EvokedSet::subtractBaseline(epoch, 0, 30);
     double baselineMean = epoch.block(0, 0, nCh, 31).mean();
-    QVERIFY(std::abs(baselineMean) < 0.5);
+    MNE_VERIFY(std::abs(baselineMean) < 0.5);
 }
 
 void TestFiffFsLibrary::fiffEvokedSet_findEvoked()
 {
     if (!hasData())
-        QSKIP("No test data");
-    EvokedSet evokedSet = read_evokeds(avePath().toStdU16String()).value();
-    QVERIFY(evokedSet.evoked.size() > 0);
+        MNE_SKIP("No test data");
+    EvokedSet evokedSet = read_evokeds(mne::path_from_utf8(avePath())).value();
+    MNE_VERIFY(evokedSet.evoked.size() > 0);
     bool found = evokedSet.find_evoked(evokedSet);
     Log::debug("find_evoked result: {}", found);
 }
@@ -1079,9 +1129,9 @@ void TestFiffFsLibrary::fiffCoordTrans_inverse()
     trans.invtrans = Matrix4f::Identity();
     trans.invtrans(0, 3) = -0.01f;
     mne::Transform inv = trans.inverted();
-    QCOMPARE(inv.from, trans.to);
-    QCOMPARE(inv.to, trans.from);
-    QVERIFY(std::abs(inv.trans(0, 3) - (-0.01f)) < 1e-6f);
+    MNE_COMPARE(inv.from, trans.to);
+    MNE_COMPARE(inv.to, trans.from);
+    MNE_VERIFY(std::abs(inv.trans(0, 3) - (-0.01f)) < 1e-6f);
 }
 
 void TestFiffFsLibrary::fiffCoordTrans_applyTransAndInverse()
@@ -1098,9 +1148,9 @@ void TestFiffFsLibrary::fiffCoordTrans_applyTransAndInverse()
     MatrixX3f point(1, 3);
     point << 0.0f, 0.0f, 0.0f;
     MatrixX3f transformed = trans.apply_trans(point);
-    QVERIFY(std::abs(transformed(0, 0) - 0.05f) < 1e-6f);
+    MNE_VERIFY(std::abs(transformed(0, 0) - 0.05f) < 1e-6f);
     MatrixX3f back = trans.apply_inverse_trans(transformed);
-    QVERIFY((back - point).norm() < 1e-6f);
+    MNE_VERIFY((back - point).norm() < 1e-6f);
 }
 
 void TestFiffFsLibrary::fiffCoordTrans_compose()
@@ -1114,9 +1164,9 @@ void TestFiffFsLibrary::fiffCoordTrans_compose()
     t1.invtrans(0, 3) = -0.01f;
     mne::Transform inv = t1.inverted();
     mne::Transform inv2 = inv.inverted();
-    QCOMPARE(inv2.from, t1.from);
-    QCOMPARE(inv2.to, t1.to);
-    QVERIFY(std::abs(inv2.trans(0, 3) - t1.trans(0, 3)) < 1e-6f);
+    MNE_COMPARE(inv2.from, t1.from);
+    MNE_COMPARE(inv2.to, t1.to);
+    MNE_VERIFY(std::abs(inv2.trans(0, 3) - t1.trans(0, 3)) < 1e-6f);
 }
 
 //=============================================================================================================
@@ -1126,27 +1176,27 @@ void TestFiffFsLibrary::fiffCoordTrans_compose()
 void TestFiffFsLibrary::fiffInfo_pickChannels()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
     Info info = raw.info;
     int nPick = std::min(15, static_cast<int>(info.ch_names.size()));
     RowVectorXi picks(nPick);
     for (int i = 0; i < nPick; ++i)
         picks(i) = i;
     Info pickedInfo = info.pick_info(picks);
-    QCOMPARE(pickedInfo.nchan, nPick);
+    MNE_COMPARE(pickedInfo.nchan, nPick);
 }
 
 void TestFiffFsLibrary::fiffInfo_writeAndRead()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
     Info info = raw.info;
-    QVERIFY(info.nchan > 0);
-    QVERIFY(info.sfreq > 0);
-    QVERIFY(static_cast<int>(info.ch_names.size()) == info.nchan);
-    QVERIFY(std::ssize(info.chs) == info.nchan);
+    MNE_VERIFY(info.nchan > 0);
+    MNE_VERIFY(info.sfreq > 0);
+    MNE_VERIFY(static_cast<int>(info.ch_names.size()) == info.nchan);
+    MNE_VERIFY(std::ssize(info.chs) == info.nchan);
 }
 
 //=============================================================================================================
@@ -1156,9 +1206,9 @@ void TestFiffFsLibrary::fiffInfo_writeAndRead()
 void TestFiffFsLibrary::fiffStream_startAndEndFile()
 {
     auto stream = FIFFStream::start_file(std::make_unique<mne::MemoryByteStream>());
-    QVERIFY(stream);
+    MNE_VERIFY(stream);
     stream->end_file();
-    QVERIFY(stream->byte_stream().size() > 0);
+    MNE_VERIFY(stream->byte_stream().size() > 0);
 }
 
 void TestFiffFsLibrary::fiffStream_writeIntAndFloat()
@@ -1166,13 +1216,13 @@ void TestFiffFsLibrary::fiffStream_writeIntAndFloat()
     auto stream = FIFFStream::start_file(std::make_unique<mne::MemoryByteStream>());
     fiff_int_t intData[] = {1, 2, 3, 4, 5};
     fiff_long_t pos1 = stream->write_int(FIFF_MNE_NROW, intData, 5);
-    QVERIFY(pos1 >= 0);
+    MNE_VERIFY(pos1 >= 0);
     float floatData[] = {1.0f, 2.5f, 3.14f};
     fiff_long_t pos2 = stream->write_float(FIFF_MNE_SOURCE_SPACE_POINTS, floatData, 3);
-    QVERIFY(pos2 >= 0);
+    MNE_VERIFY(pos2 >= 0);
     double doubleData[] = {1.0, 2.718281828, 3.141592653};
     fiff_long_t pos3 = stream->write_double(FIFF_MNE_SOURCE_SPACE_NORMALS, doubleData, 3);
-    QVERIFY(pos3 >= 0);
+    MNE_VERIFY(pos3 >= 0);
     stream->end_file();
 }
 
@@ -1181,11 +1231,11 @@ void TestFiffFsLibrary::fiffStream_writeMatrices()
     auto stream = FIFFStream::start_file(std::make_unique<mne::MemoryByteStream>());
     MatrixXf floatMat = MatrixXf::Random(3, 4);
     fiff_long_t pos1 = stream->write_float_matrix(FIFF_MNE_FORWARD_SOLUTION, floatMat);
-    QVERIFY(pos1 >= 0);
+    MNE_VERIFY(pos1 >= 0);
     MatrixXi intMat(2, 3);
     intMat << 1, 2, 3, 4, 5, 6;
     fiff_long_t pos2 = stream->write_int_matrix(FIFF_MNE_SOURCE_SPACE_TRIANGLES, intMat);
-    QVERIFY(pos2 >= 0);
+    MNE_VERIFY(pos2 >= 0);
     stream->end_file();
 }
 
@@ -1193,14 +1243,14 @@ void TestFiffFsLibrary::fiffStream_writeStringAndNameList()
 {
     auto stream = FIFFStream::start_file(std::make_unique<mne::MemoryByteStream>());
     fiff_long_t pos1 = stream->write_string(FIFF_DESCRIPTION, "Test description string");
-    QVERIFY(pos1 >= 0);
+    MNE_VERIFY(pos1 >= 0);
     StringList names;
     names.push_back("MEG 0113");
     names.push_back("MEG 0112");
     names.push_back("MEG 0122");
     names.push_back("EEG 001");
     fiff_long_t pos2 = stream->write_name_list(FIFF_MNE_CH_NAME_LIST, names);
-    QVERIFY(pos2 >= 0);
+    MNE_VERIFY(pos2 >= 0);
     stream->end_file();
 }
 
@@ -1208,10 +1258,10 @@ void TestFiffFsLibrary::fiffStream_writeId()
 {
     auto stream = FIFFStream::start_file(std::make_unique<mne::MemoryByteStream>());
     fiff_long_t pos1 = stream->write_id(FIFF_FILE_ID);
-    QVERIFY(pos1 >= 0);
+    MNE_VERIFY(pos1 >= 0);
     FIFFId id = FIFFId::new_file_id();
     fiff_long_t pos2 = stream->write_id(FIFF_PARENT_FILE_ID, id);
-    QVERIFY(pos2 >= 0);
+    MNE_VERIFY(pos2 >= 0);
     stream->end_file();
 }
 
@@ -1228,11 +1278,11 @@ void TestFiffFsLibrary::fiffStream_writeChInfo()
     chInfo.scanNo = 1;
     chInfo.logNo = 1;
     fiff_long_t pos = stream->write_ch_info(chInfo);
-    QVERIFY(pos >= 0);
+    MNE_VERIFY(pos >= 0);
     ChannelPosition chPos;
     chPos.coil_type = FIFFV_COIL_VV_PLANAR_T1;
     fiff_long_t pos2 = stream->write_ch_pos(chPos);
-    QVERIFY(pos2 >= 0);
+    MNE_VERIFY(pos2 >= 0);
     stream->end_block(FIFFB_MEAS_INFO);
     stream->end_file();
 }
@@ -1246,7 +1296,7 @@ void TestFiffFsLibrary::fiffStream_writeCoordTrans()
     trans.trans = Matrix4f::Identity();
     trans.invtrans = Matrix4f::Identity();
     fiff_long_t pos = stream->write_coord_trans(trans);
-    QVERIFY(pos >= 0);
+    MNE_VERIFY(pos >= 0);
     stream->end_file();
 }
 
@@ -1260,7 +1310,7 @@ void TestFiffFsLibrary::fiffStream_writeDigPoint()
     digPoint.r[1] = 0.0f;
     digPoint.r[2] = 0.06f;
     fiff_long_t pos = stream->write_dig_point(digPoint);
-    QVERIFY(pos >= 0);
+    MNE_VERIFY(pos >= 0);
     stream->end_file();
 }
 
@@ -1276,7 +1326,7 @@ void TestFiffFsLibrary::fiffStream_writeCov()
     cov.data = MatrixXd::Identity(3, 3) * 1e-24;
     cov.nfree = 100;
     fiff_long_t pos = stream->write_cov(cov);
-    QVERIFY(pos >= 0);
+    MNE_VERIFY(pos >= 0);
     stream->end_file();
 }
 
@@ -1299,7 +1349,7 @@ void TestFiffFsLibrary::fiffStream_writeProj()
     proj.data = projData;
     projs.push_back(proj);
     fiff_long_t pos = stream->write_proj(projs);
-    QVERIFY(pos >= 0);
+    MNE_VERIFY(pos >= 0);
     stream->end_file();
 }
 
@@ -1316,7 +1366,7 @@ void TestFiffFsLibrary::fiffStream_writeNamedMatrix()
     named.col_names.push_back("COL3");
     named.data = MatrixXd::Random(2, 3);
     fiff_long_t pos = stream->write_named_matrix(FIFF_MNE_FORWARD_SOLUTION, named);
-    QVERIFY(pos >= 0);
+    MNE_VERIFY(pos >= 0);
     stream->end_file();
 }
 
@@ -1326,14 +1376,14 @@ void TestFiffFsLibrary::fiffStream_writeRawBuffer()
     stream->start_block(FIFFB_RAW_DATA);
     MatrixXd rawBuf = MatrixXd::Random(5, 100);
     bool ok1 = stream->write_raw_buffer(rawBuf);
-    QVERIFY(ok1);
+    MNE_VERIFY(ok1);
     RowVectorXd cals = RowVectorXd::Ones(5) * 1e-12;
     bool ok2 = stream->write_raw_buffer(rawBuf, cals);
-    QVERIFY(ok2);
+    MNE_VERIFY(ok2);
     SparseMatrix<double> mult(5, 5);
     mult.setIdentity();
     bool ok3 = stream->write_raw_buffer(rawBuf, mult);
-    QVERIFY(ok3);
+    MNE_VERIFY(ok3);
     stream->end_block(FIFFB_RAW_DATA);
     stream->end_file();
 }
@@ -1348,9 +1398,9 @@ void TestFiffFsLibrary::fiffStream_writeSparseMatrix()
     sparseMat.insert(3, 3) = 4.0f;
     sparseMat.makeCompressed();
     fiff_long_t pos1 = stream->write_float_sparse_ccs(FIFF_MNE_FORWARD_SOLUTION, sparseMat);
-    QVERIFY(pos1 >= 0);
+    MNE_VERIFY(pos1 >= 0);
     fiff_long_t pos2 = stream->write_float_sparse_rcs(FIFF_MNE_FORWARD_SOLUTION_GRAD, sparseMat);
-    QVERIFY(pos2 >= 0);
+    MNE_VERIFY(pos2 >= 0);
     stream->end_file();
 }
 
@@ -1359,9 +1409,9 @@ void TestFiffFsLibrary::fiffStream_writeDirEntries()
     auto stream = FIFFStream::start_file(std::make_unique<mne::MemoryByteStream>());
     const std::vector<FIFFDirEntry> dir{{FIFF_FILE_ID, FIFFT_ID_STRUCT, 20, 0}};
     fiff_long_t pos = stream->write_dir_entries(dir);
-    QVERIFY(pos >= 0);
+    MNE_VERIFY(pos >= 0);
     fiff_long_t pos2 = stream->write_dir_pointer(static_cast<fiff_int_t>(pos));
-    QVERIFY(pos2 >= 0);
+    MNE_VERIFY(pos2 >= 0);
     stream->end_file();
 }
 
@@ -1369,9 +1419,9 @@ void TestFiffFsLibrary::fiffStream_startEndBlocks()
 {
     auto stream = FIFFStream::start_file(std::make_unique<mne::MemoryByteStream>());
     fiff_long_t p1 = stream->start_block(FIFFB_MEAS);
-    QVERIFY(p1 >= 0);
+    MNE_VERIFY(p1 >= 0);
     fiff_long_t p2 = stream->start_block(FIFFB_MEAS_INFO);
-    QVERIFY(p2 >= 0);
+    MNE_VERIFY(p2 >= 0);
     stream->end_block(FIFFB_MEAS_INFO);
     stream->start_block(FIFFB_RAW_DATA);
     stream->end_block(FIFFB_RAW_DATA);
@@ -1385,7 +1435,7 @@ void TestFiffFsLibrary::fiffStream_writeRtCommand()
     stream->write_rt_command(1, "test_command");
     stream->write_rt_command(2, "another_command");
     stream->end_file();
-    QVERIFY(stream->byte_stream().size() > 0);
+    MNE_VERIFY(stream->byte_stream().size() > 0);
 }
 
 void TestFiffFsLibrary::fiffStream_readTagInfoAndData()
@@ -1395,12 +1445,12 @@ void TestFiffFsLibrary::fiffStream_readTagInfoAndData()
     stream->write_int(FIFF_MNE_NROW, &val, 1);
     stream->end_file();
     FIFFStream& readStream = *stream;
-    QVERIFY(readStream.byte_stream().seek(0) && readStream.open());
+    MNE_VERIFY(readStream.byte_stream().seek(0) && readStream.open());
     std::optional<FIFFTag> header = readStream.read_tag_info(false);
-    QVERIFY(header);
-    QVERIFY(readStream.read_tag_data(*header));
-    QVERIFY(readStream.read_tag_info());
-    QVERIFY(readStream.read_tag(0));
+    MNE_VERIFY(header);
+    MNE_VERIFY(readStream.read_tag_data(*header));
+    MNE_VERIFY(readStream.read_tag_info());
+    MNE_VERIFY(readStream.read_tag(0));
 }
 
 //=============================================================================================================
@@ -1409,28 +1459,28 @@ void TestFiffFsLibrary::fiffStream_readTagInfoAndData()
 
 void TestFiffFsLibrary::fiff_microCoveragePush()
 {
-    qint32 storageSize = FIFFDataRef::storage_size();
-    QVERIFY(storageSize > 0);
+    std::int32_t storageSize = FIFFDataRef::storage_size();
+    MNE_VERIFY(storageSize > 0);
     DigitizerData digData;
-    QVERIFY(digData.nfids() == 0);
+    MNE_VERIFY(digData.nfids() == 0);
     auto stream = FIFFStream::start_file(std::make_unique<mne::MemoryByteStream>());
     fiff_int_t val2 = 1;
     stream->write_int(FIFF_MNE_NROW, &val2, 1);
     stream->end_file();
     FIFFStream& readStream = *stream;
-    QVERIFY(readStream.byte_stream().seek(0) && readStream.open());
-    qint32 nEntries = readStream.nent();
-    QVERIFY(nEntries >= 0);
+    MNE_VERIFY(readStream.byte_stream().seek(0) && readStream.open());
+    std::int32_t nEntries = readStream.nent();
+    MNE_VERIFY(nEntries >= 0);
     const FIFFStream& constRef = readStream;
     auto dirEntries = constRef.dir();
     Evoked evoked;
     evoked.aspect_kind = FIFFV_ASPECT_STD_ERR;
-    QString stdErrStr = QString::fromStdString(evoked.aspectKindToString());
-    QVERIFY(stdErrStr.contains("Error", Qt::CaseInsensitive));
+    std::string stdErrStr = evoked.aspectKindToString();
+    MNE_VERIFY(mne::to_lower(stdErrStr).find("error") != std::string::npos);
     evoked.aspect_kind = 999;
     evoked.aspectKindToString();
     const char* hashLong = mne::build_hash_long();
-    Q_UNUSED(hashLong);
+    static_cast<void>(hashLong);
     FIFFId id;
     id.version = (1 << 16) | 5;
     id.machid[0] = 12345;
@@ -1439,7 +1489,7 @@ void TestFiffFsLibrary::fiff_microCoveragePush()
     id.time.usecs = 500;
     id.print();
     FIFFId defaultId = FIFFId::getDefault();
-    Q_UNUSED(defaultId);
+    static_cast<void>(defaultId);
 }
 
 //=============================================================================================================
@@ -1449,9 +1499,9 @@ void TestFiffFsLibrary::fiff_microCoveragePush()
 void TestFiffFsLibrary::fs_surfaceDefaultConstruction()
 {
     FreeSurferSurface surf;
-    QVERIFY(surf.empty());
-    QCOMPARE(surf.hemi(), -1);
-    QVERIFY(surf.rr().rows() == 0);
+    MNE_VERIFY(surf.empty());
+    MNE_COMPARE(surf.hemi(), -1);
+    MNE_VERIFY(surf.rr().rows() == 0);
 }
 
 void TestFiffFsLibrary::fs_surfaceComputeNormalsCube()
@@ -1464,143 +1514,135 @@ void TestFiffFsLibrary::fs_surfaceComputeNormalsCube()
         0, 5, 1, 0, 4, 5, 2, 7, 3, 2, 6, 7,
         0, 3, 7, 0, 7, 4, 1, 5, 6, 1, 6, 2;
     MatrixX3f normals = FreeSurferSurface::compute_normals(rr, tris);
-    QCOMPARE(normals.rows(), 8);
+    MNE_COMPARE(normals.rows(), 8);
     for (int i = 0; i < normals.rows(); ++i) {
-        QVERIFY(normals.row(i).norm() > 0.1f);
+        MNE_VERIFY(normals.row(i).norm() > 0.1f);
     }
 }
 
 void TestFiffFsLibrary::fs_surfaceSetDefaultConstruction()
 {
     FreeSurferSurfaceSet surfSet;
-    QVERIFY(surfSet.empty());
-    QCOMPARE(surfSet.size(), 0);
+    MNE_VERIFY(surfSet.empty());
+    MNE_COMPARE(surfSet.size(), 0);
 }
 
 void TestFiffFsLibrary::fs_surfaceSetIsEmpty()
 {
     FreeSurferSurfaceSet surfSet;
-    QVERIFY(surfSet.empty());
+    MNE_VERIFY(surfSet.empty());
     // Default-constructed FreeSurferSurface is empty (hemi == -1) and insert() rejects it.
     // Read a real surface to test insert.
     if (!hasData())
-        QSKIP("No test data");
-    QString surfPath = m_sDataPath + "/subjects/sample/surf/lh.white";
-    FreeSurferSurface surf(surfPath.toStdU16String());
+        MNE_SKIP("No test data");
+    std::string surfPath = m_sDataPath + "/subjects/sample/surf/lh.white";
+    FreeSurferSurface surf(mne::path_from_utf8(surfPath));
     if (surf.empty())
-        QSKIP("Could not load surface");
+        MNE_SKIP("Could not load surface");
     surfSet.insert(surf);
-    QVERIFY(!surfSet.empty());
-    QCOMPARE(surfSet.size(), 1);
+    MNE_VERIFY(!surfSet.empty());
+    MNE_COMPARE(surfSet.size(), 1);
 }
 
 void TestFiffFsLibrary::fs_annotationDefaultConstruction()
 {
     FreeSurferAnnotation annot;
-    QVERIFY(annot.empty());
-    QCOMPARE(annot.hemi(), -1);
-    QCOMPARE(annot.getVertices().size(), 0);
+    MNE_VERIFY(annot.empty());
+    MNE_COMPARE(annot.hemi(), -1);
+    MNE_COMPARE(annot.getVertices().size(), 0);
 }
 
 void TestFiffFsLibrary::fs_annotationIsEmpty()
 {
     FreeSurferAnnotation annot;
-    QVERIFY(annot.empty());
+    MNE_VERIFY(annot.empty());
 }
 
 void TestFiffFsLibrary::fs_annotationSetDefaultConstruction()
 {
     FreeSurferAnnotationSet annotSet;
-    QVERIFY(annotSet.empty());
-    QCOMPARE(annotSet.size(), 0);
+    MNE_VERIFY(annotSet.empty());
+    MNE_COMPARE(annotSet.size(), 0);
 }
 
 void TestFiffFsLibrary::fs_annotationSetIsEmpty()
 {
     FreeSurferAnnotationSet annotSet;
-    QVERIFY(annotSet.empty());
+    MNE_VERIFY(annotSet.empty());
     // Default-constructed FreeSurferAnnotation is empty (hemi == -1) and insert() rejects it.
     // Read a real annotation to test insert.
     if (!hasData())
-        QSKIP("No test data");
-    QString annotPath = m_sDataPath + "/subjects/sample/label/lh.aparc.annot";
-    FreeSurferAnnotation annot(annotPath.toStdU16String());
+        MNE_SKIP("No test data");
+    std::string annotPath = m_sDataPath + "/subjects/sample/label/lh.aparc.annot";
+    FreeSurferAnnotation annot(mne::path_from_utf8(annotPath));
     if (annot.empty())
-        QSKIP("Could not load annotation");
+        MNE_SKIP("Could not load annotation");
     annotSet.insert(annot);
-    QVERIFY(!annotSet.empty());
-    QCOMPARE(annotSet.size(), 1);
+    MNE_VERIFY(!annotSet.empty());
+    MNE_COMPARE(annotSet.size(), 1);
 }
 
 void TestFiffFsLibrary::fs_colortableDefaultAndClear()
 {
     FreeSurferColorTable ct;
-    QCOMPARE(ct.numEntries, 0);
+    MNE_COMPARE(ct.numEntries, 0);
     ct.numEntries = 5;
     ct.clear();
-    QCOMPARE(ct.numEntries, 0);
+    MNE_COMPARE(ct.numEntries, 0);
 }
 
 void TestFiffFsLibrary::fs_labelDefaultConstruction()
 {
     Label label;
-    QVERIFY(label.empty());
-    QCOMPARE(label.hemi, -1);
-    QCOMPARE(label.vertices.size(), 0);
+    MNE_VERIFY(label.empty());
+    MNE_COMPARE(label.hemi, -1);
+    MNE_COMPARE(label.vertices.size(), 0);
 }
 
 //=============================================================================================================
 // FS operator and synthetic exercises (from coverage_push)
 //=============================================================================================================
 
-static void writeSyntheticSurface(const QString& path, int nvert, int ntri,
+static void writeSyntheticSurface(const std::string& path, int nvert, int ntri,
                                   const MatrixX3f& verts, const MatrixX3i& tris)
 {
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly)) {
-        mne::Log::critical("Cannot open synthetic surface file: {}", path.toStdString());
+    BigEndianFile ds(mne::path_from_utf8(path));
+    if (!ds.is_open()) {
+        mne::Log::critical("Cannot open synthetic surface file: {}", path);
         std::abort();
     }
-    QDataStream ds(&f);
-    ds.setByteOrder(QDataStream::BigEndian);
-    ds.setFloatingPointPrecision(QDataStream::SinglePrecision);
-    ds << (quint8)0xFF << (quint8)0xFF << (quint8)0xFE;
-    QByteArray comment = "created by test\n\n";
-    f.write(comment);
-    ds << (qint32)nvert << (qint32)ntri;
+    ds << (std::uint8_t)0xFF << (std::uint8_t)0xFF << (std::uint8_t)0xFE;
+    ds.write("created by test\n\n");
+    ds << (std::int32_t)nvert << (std::int32_t)ntri;
     for (int i = 0; i < nvert; ++i)
         ds << verts(i, 0) << verts(i, 1) << verts(i, 2);
     for (int i = 0; i < ntri; ++i)
-        ds << (qint32)tris(i, 0) << (qint32)tris(i, 1) << (qint32)tris(i, 2);
-    f.close();
+        ds << (std::int32_t)tris(i, 0) << (std::int32_t)tris(i, 1) << (std::int32_t)tris(i, 2);
 }
 
-static void writeSyntheticAnnotation(const QString& path, int nvert,
+static void writeSyntheticAnnotation(const std::string& path, int nvert,
                                      const VectorXi& vertIndices,
                                      const VectorXi& labels)
 {
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly)) {
-        mne::Log::critical("Cannot open synthetic annotation file: {}", path.toStdString());
+    BigEndianFile ds(mne::path_from_utf8(path));
+    if (!ds.is_open()) {
+        mne::Log::critical("Cannot open synthetic annotation file: {}", path);
         std::abort();
     }
-    QDataStream ds(&f);
-    ds.setByteOrder(QDataStream::BigEndian);
-    ds << (qint32)nvert;
+    ds << (std::int32_t)nvert;
     for (int i = 0; i < nvert; ++i)
-        ds << (qint32)vertIndices(i) << (qint32)labels(i);
-    ds << (qint32)1;
-    ds << (qint32)(-2);
-    ds << (qint32)1;
-    QByteArray tableName = "test_table";
-    ds << (qint32)tableName.size();
-    f.write(tableName);
-    ds << (qint32)1 << (qint32)0;
-    QByteArray entryName = "unknown";
-    ds << (qint32)entryName.size();
-    f.write(entryName);
-    ds << (qint32)25 << (qint32)5 << (qint32)25 << (qint32)0;
-    f.close();
+        ds << (std::int32_t)vertIndices(i) << (std::int32_t)labels(i);
+    ds << (std::int32_t)1;
+    ds << (std::int32_t)(-2);
+    ds << (std::int32_t)1;
+    const std::string tableName = "test_table";
+    ds << (std::int32_t)tableName.size();
+    ds.write(tableName);
+    ds << (std::int32_t)1 << (std::int32_t)0;
+    const std::string entryName = "unknown";
+    ds << (std::int32_t)entryName.size();
+    ds.write(entryName);
+    ds << (std::int32_t)25 << (std::int32_t)5 << (std::int32_t)25 << (std::int32_t)0;
 }
 
 void TestFiffFsLibrary::fs_surfaceSetOperators()
@@ -1609,28 +1651,28 @@ void TestFiffFsLibrary::fs_surfaceSetOperators()
     verts << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
     MatrixX3i tris(2, 3);
     tris << 0, 1, 2, 0, 2, 3;
-    QString lhPath = m_tempDir.filePath("lh.test");
-    QString rhPath = m_tempDir.filePath("rh.test");
+    std::string lhPath = mne::utf8_from_path(m_tempDir.file_path("lh.test"));
+    std::string rhPath = mne::utf8_from_path(m_tempDir.file_path("rh.test"));
     writeSyntheticSurface(lhPath, 4, 2, verts, tris);
     writeSyntheticSurface(rhPath, 4, 2, verts, tris);
     FreeSurferSurface lhSurf, rhSurf;
-    bool ok1 = FreeSurferSurface::read(lhPath.toStdU16String(), lhSurf);
-    bool ok2 = FreeSurferSurface::read(rhPath.toStdU16String(), rhSurf);
-    QVERIFY(ok1 && ok2);
-    QCOMPARE(lhSurf.hemi(), 0);
-    QCOMPARE(rhSurf.hemi(), 1);
+    bool ok1 = FreeSurferSurface::read(mne::path_from_utf8(lhPath), lhSurf);
+    bool ok2 = FreeSurferSurface::read(mne::path_from_utf8(rhPath), rhSurf);
+    MNE_VERIFY(ok1 && ok2);
+    MNE_COMPARE(lhSurf.hemi(), 0);
+    MNE_COMPARE(rhSurf.hemi(), 1);
     // FreeSurfer stores mm, MNE-CPP holds m
-    QVERIFY(lhSurf.rr().isApprox(verts * 0.001f));
-    QCOMPARE(lhSurf.tris(), tris);
+    MNE_VERIFY(lhSurf.rr().isApprox(verts * 0.001f));
+    MNE_COMPARE(lhSurf.tris(), tris);
 
     FreeSurferSurfaceSet surfSet;
     surfSet.insert(lhSurf);
     surfSet.insert(rhSurf);
-    QCOMPARE(surfSet.size(), 2);
-    QCOMPARE(surfSet[0].hemi(), 0);
-    QCOMPARE(surfSet[1].hemi(), 1);
+    MNE_COMPARE(surfSet.size(), 2);
+    MNE_COMPARE(surfSet[0].hemi(), 0);
+    MNE_COMPARE(surfSet[1].hemi(), 1);
     const FreeSurferSurfaceSet& constSet = surfSet;
-    QCOMPARE(constSet[1].hemi(), 1);
+    MNE_COMPARE(constSet[1].hemi(), 1);
 }
 
 void TestFiffFsLibrary::fs_annotationSetOperators()
@@ -1639,57 +1681,57 @@ void TestFiffFsLibrary::fs_annotationSetOperators()
     vertIdx << 0, 1, 2, 3;
     VectorXi labels(4);
     labels << 1638500, 1638500, 1638500, 1638500;
-    QString lhPath = m_tempDir.filePath("lh.aparc.annot");
-    QString rhPath = m_tempDir.filePath("rh.aparc.annot");
+    std::string lhPath = mne::utf8_from_path(m_tempDir.file_path("lh.aparc.annot"));
+    std::string rhPath = mne::utf8_from_path(m_tempDir.file_path("rh.aparc.annot"));
     writeSyntheticAnnotation(lhPath, 4, vertIdx, labels);
     writeSyntheticAnnotation(rhPath, 4, vertIdx, labels);
     FreeSurferAnnotation lhAnnot, rhAnnot;
-    bool ok1 = FreeSurferAnnotation::read(lhPath.toStdU16String(), lhAnnot);
-    bool ok2 = FreeSurferAnnotation::read(rhPath.toStdU16String(), rhAnnot);
-    QVERIFY(ok1 && ok2);
-    QCOMPARE(lhAnnot.getVertices(), vertIdx);
-    QCOMPARE(lhAnnot.getLabelIds(), labels);
-    QCOMPARE(lhAnnot.getColortable().numEntries, 1);
-    QCOMPARE(lhAnnot.getColortable().struct_names.front(), std::string("unknown"));
+    bool ok1 = FreeSurferAnnotation::read(mne::path_from_utf8(lhPath), lhAnnot);
+    bool ok2 = FreeSurferAnnotation::read(mne::path_from_utf8(rhPath), rhAnnot);
+    MNE_VERIFY(ok1 && ok2);
+    MNE_COMPARE(lhAnnot.getVertices(), vertIdx);
+    MNE_COMPARE(lhAnnot.getLabelIds(), labels);
+    MNE_COMPARE(lhAnnot.getColortable().numEntries, 1);
+    MNE_COMPARE(lhAnnot.getColortable().struct_names.front(), std::string("unknown"));
     // Packed label id = r + g*2^8 + b*2^16
-    QCOMPARE(lhAnnot.getColortable().table(0, 4), 25 + 5 * 256 + 25 * 65536);
+    MNE_COMPARE(lhAnnot.getColortable().table(0, 4), 25 + 5 * 256 + 25 * 65536);
 
     FreeSurferAnnotationSet annotSet;
     annotSet.insert(lhAnnot);
     annotSet.insert(rhAnnot);
-    QCOMPARE(annotSet.size(), 2);
-    QCOMPARE(annotSet[0].hemi(), 0);
+    MNE_COMPARE(annotSet.size(), 2);
+    MNE_COMPARE(annotSet[0].hemi(), 0);
     const FreeSurferAnnotationSet& constAnnot = annotSet;
-    QCOMPARE(constAnnot[1].hemi(), 1);
-    QCOMPARE(constAnnot[0].getVertices(), vertIdx);
+    MNE_COMPARE(constAnnot[1].hemi(), 1);
+    MNE_COMPARE(constAnnot[0].getVertices(), vertIdx);
 }
 
 void TestFiffFsLibrary::fs_setsReadByHemisphere_data()
 {
-    QTest::addColumn<int>("hemi");
-    QTest::addColumn<bool>("bySubject");
-    QTest::addColumn<QList<int>>("loaded");
+    mne::test::add_column<int>("hemi");
+    mne::test::add_column<bool>("bySubject");
+    mne::test::add_column<std::vector<int>>("loaded");
 
     for (const bool bySubject : {false, true}) {
         const char* how = bySubject ? "subject" : "path";
-        QTest::addRow("%s-lh", how) << 0 << bySubject << QList<int>{0};
-        QTest::addRow("%s-rh", how) << 1 << bySubject << QList<int>{1};
-        QTest::addRow("%s-both", how) << 2 << bySubject << QList<int>{0, 1};
-        QTest::addRow("%s-invalid", how) << 3 << bySubject << QList<int>{};
+        mne::test::add_row("%s-lh", how) << 0 << bySubject << std::vector<int>{0};
+        mne::test::add_row("%s-rh", how) << 1 << bySubject << std::vector<int>{1};
+        mne::test::add_row("%s-both", how) << 2 << bySubject << std::vector<int>{0, 1};
+        mne::test::add_row("%s-invalid", how) << 3 << bySubject << std::vector<int>{};
     }
 }
 
 void TestFiffFsLibrary::fs_setsReadByHemisphere()
 {
-    QFETCH(int, hemi);
-    QFETCH(bool, bySubject);
-    QFETCH(QList<int>, loaded);
+    MNE_FETCH(int, hemi);
+    MNE_FETCH(bool, bySubject);
+    MNE_FETCH(std::vector<int>, loaded);
 
     // <subjects_dir>/sample/{surf,label} with one triangle pair and one annotation per hemisphere
-    const QString subjectsDir = m_tempDir.filePath("subjects_by_hemi");
-    const QString surfDir = subjectsDir + "/sample/surf";
-    const QString labelDir = subjectsDir + "/sample/label";
-    QVERIFY(QDir().mkpath(surfDir) && QDir().mkpath(labelDir));
+    const std::string subjectsDir = mne::utf8_from_path(m_tempDir.file_path("subjects_by_hemi"));
+    const std::string surfDir = subjectsDir + "/sample/surf";
+    const std::string labelDir = subjectsDir + "/sample/label";
+    MNE_VERIFY(makePath(surfDir) && makePath(labelDir));
     MatrixX3f verts(4, 3);
     verts << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
     MatrixX3i tris(2, 3);
@@ -1697,32 +1739,32 @@ void TestFiffFsLibrary::fs_setsReadByHemisphere()
     VectorXi vertIdx(4);
     vertIdx << 0, 1, 2, 3;
     const VectorXi labels = VectorXi::Constant(4, 1638500);
-    for (const QString& h : {QString("lh"), QString("rh")}) {
+    for (const std::string& h : {std::string("lh"), std::string("rh")}) {
         writeSyntheticSurface(surfDir + "/" + h + ".test", 4, 2, verts, tris);
         writeSyntheticAnnotation(labelDir + "/" + h + ".aparc.annot", 4, vertIdx, labels);
     }
 
-    const FreeSurferSurfaceSet surfs = bySubject ? FreeSurferSurfaceSet("sample", hemi, "test", subjectsDir.toStdU16String())
-                                                 : FreeSurferSurfaceSet(surfDir.toStdU16String(), hemi, "test");
-    const FreeSurferAnnotationSet annots = bySubject ? FreeSurferAnnotationSet("sample", hemi, "aparc", subjectsDir.toStdU16String())
-                                                     : FreeSurferAnnotationSet(labelDir.toStdU16String(), hemi, "aparc");
-    QCOMPARE(surfs.size(), loaded.size());
-    QCOMPARE(annots.size(), loaded.size());
+    const FreeSurferSurfaceSet surfs = bySubject ? FreeSurferSurfaceSet("sample", hemi, "test", mne::path_from_utf8(subjectsDir))
+                                                 : FreeSurferSurfaceSet(mne::path_from_utf8(surfDir), hemi, "test");
+    const FreeSurferAnnotationSet annots = bySubject ? FreeSurferAnnotationSet("sample", hemi, "aparc", mne::path_from_utf8(subjectsDir))
+                                                     : FreeSurferAnnotationSet(mne::path_from_utf8(labelDir), hemi, "aparc");
+    MNE_COMPARE(surfs.size(), loaded.size());
+    MNE_COMPARE(annots.size(), loaded.size());
 
     // A hemisphere that was not loaded reads back empty rather than out of range.
     for (const auto& [h, name] : {std::pair{0, "lh"}, std::pair{1, "rh"}}) {
-        QCOMPARE(!surfs[h].empty(), loaded.contains(h));
-        QCOMPARE(!surfs[name].empty(), loaded.contains(h));
-        QCOMPARE(!annots[h].empty(), loaded.contains(h));
-        QCOMPARE(!annots[name].empty(), loaded.contains(h));
-        if (loaded.contains(h)) {
-            QCOMPARE(surfs[name].hemi(), h);
-            QCOMPARE(annots[name].hemi(), h);
+        MNE_COMPARE(!surfs[h].empty(), std::ranges::contains(loaded, h));
+        MNE_COMPARE(!surfs[name].empty(), std::ranges::contains(loaded, h));
+        MNE_COMPARE(!annots[h].empty(), std::ranges::contains(loaded, h));
+        MNE_COMPARE(!annots[name].empty(), std::ranges::contains(loaded, h));
+        if (std::ranges::contains(loaded, h)) {
+            MNE_COMPARE(surfs[name].hemi(), h);
+            MNE_COMPARE(annots[name].hemi(), h);
         }
     }
     // An unknown identifier falls back to the left hemisphere.
-    QCOMPARE(!surfs["xx"].empty(), loaded.contains(0));
-    QCOMPARE(!annots["xx"].empty(), loaded.contains(0));
+    MNE_COMPARE(!surfs["xx"].empty(), std::ranges::contains(loaded, 0));
+    MNE_COMPARE(!annots["xx"].empty(), std::ranges::contains(loaded, 0));
 }
 
 void TestFiffFsLibrary::fs_surfaceReadFromSynthetic()
@@ -1731,16 +1773,16 @@ void TestFiffFsLibrary::fs_surfaceReadFromSynthetic()
     verts << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
     MatrixX3i tris(2, 3);
     tris << 0, 1, 2, 0, 2, 3;
-    QString surfDir = m_tempDir.filePath("surf_test");
-    QDir().mkpath(surfDir);
+    std::string surfDir = mne::utf8_from_path(m_tempDir.file_path("surf_test"));
+    makePath(surfDir);
     writeSyntheticSurface(surfDir + "/lh.inflated", 4, 2, verts, tris);
     writeSyntheticSurface(surfDir + "/rh.inflated", 4, 2, verts, tris);
-    FreeSurferSurface s1((surfDir + "/lh.inflated").toStdU16String());
-    FreeSurferSurface s2(surfDir.toStdU16String(), 1, "inflated");
-    QCOMPARE(s1.hemi(), 0);
-    QCOMPARE(s1.surf(), QString("inflated"));
-    QCOMPARE(s2.hemi(), 1);
-    QVERIFY(s2.rr().isApprox(verts * 0.001f));
+    FreeSurferSurface s1(mne::path_from_utf8((surfDir + "/lh.inflated")));
+    FreeSurferSurface s2(mne::path_from_utf8(surfDir), 1, "inflated");
+    MNE_COMPARE(s1.hemi(), 0);
+    MNE_COMPARE(s1.surf(), std::string("inflated"));
+    MNE_COMPARE(s2.hemi(), 1);
+    MNE_VERIFY(s2.rr().isApprox(verts * 0.001f));
 }
 
 void TestFiffFsLibrary::fs_annotationReadFromSynthetic()
@@ -1749,16 +1791,16 @@ void TestFiffFsLibrary::fs_annotationReadFromSynthetic()
     vertIdx << 0, 1, 2, 3;
     VectorXi labels(4);
     labels << 1638500, 1638500, 1638500, 1638500;
-    QString annotDir = m_tempDir.filePath("annot_test/label");
-    QDir().mkpath(annotDir);
+    std::string annotDir = mne::utf8_from_path(m_tempDir.file_path("annot_test/label"));
+    makePath(annotDir);
     writeSyntheticAnnotation(annotDir + "/lh.aparc.annot", 4, vertIdx, labels);
     writeSyntheticAnnotation(annotDir + "/rh.aparc.annot", 4, vertIdx, labels);
-    FreeSurferAnnotation a1((annotDir + "/lh.aparc.annot").toStdU16String());
-    FreeSurferAnnotation a2(annotDir.toStdU16String(), 1, "aparc");
-    QCOMPARE(a1.hemi(), 0);
-    QCOMPARE(a1.getLabelIds(), labels);
-    QCOMPARE(a2.hemi(), 1);
-    QCOMPARE(a2.getVertices(), vertIdx);
+    FreeSurferAnnotation a1(mne::path_from_utf8((annotDir + "/lh.aparc.annot")));
+    FreeSurferAnnotation a2(mne::path_from_utf8(annotDir), 1, "aparc");
+    MNE_COMPARE(a1.hemi(), 0);
+    MNE_COMPARE(a1.getLabelIds(), labels);
+    MNE_COMPARE(a2.hemi(), 1);
+    MNE_COMPARE(a2.getVertices(), vertIdx);
 }
 
 void TestFiffFsLibrary::fs_surfaceSetCalcOffset()
@@ -1767,16 +1809,16 @@ void TestFiffFsLibrary::fs_surfaceSetCalcOffset()
     verts << -1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
     MatrixX3i tris(2, 3);
     tris << 0, 1, 2, 0, 2, 3;
-    QString surfDir = m_tempDir.filePath("offset_test");
-    QDir().mkpath(surfDir);
+    std::string surfDir = mne::utf8_from_path(m_tempDir.file_path("offset_test"));
+    makePath(surfDir);
     writeSyntheticSurface(surfDir + "/lh.inflated", 4, 2, verts, tris);
     writeSyntheticSurface(surfDir + "/rh.inflated", 4, 2, verts, tris);
     FreeSurferSurfaceSet surfSet;
-    QVERIFY(FreeSurferSurfaceSet::read((surfDir + "/lh.inflated").toStdU16String(), (surfDir + "/rh.inflated").toStdU16String(), surfSet));
+    MNE_VERIFY(FreeSurferSurfaceSet::read(mne::path_from_utf8((surfDir + "/lh.inflated")), mne::path_from_utf8((surfDir + "/rh.inflated")), surfSet));
     // Inflated hemispheres overlap; they are pushed apart by half of (lh max x - rh min x) each
     const float xOffset = 0.001f - (-0.001f);
-    QVERIFY(surfSet[0].offset().isApprox(Vector3f(xOffset / 2.0f, 0.0f, 0.0f)));
-    QVERIFY(surfSet[1].offset().isApprox(Vector3f(-xOffset / 2.0f, 0.0f, 0.0f)));
+    MNE_VERIFY(surfSet[0].offset().isApprox(Vector3f(xOffset / 2.0f, 0.0f, 0.0f)));
+    MNE_VERIFY(surfSet[1].offset().isApprox(Vector3f(-xOffset / 2.0f, 0.0f, 0.0f)));
 }
 
 void TestFiffFsLibrary::fs_surfaceSetReadNonInflated()
@@ -1785,16 +1827,16 @@ void TestFiffFsLibrary::fs_surfaceSetReadNonInflated()
     verts << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
     MatrixX3i tris(2, 3);
     tris << 0, 1, 2, 0, 2, 3;
-    QString surfDir = m_tempDir.filePath("surfread_test");
-    QDir().mkpath(surfDir);
+    std::string surfDir = mne::utf8_from_path(m_tempDir.file_path("surfread_test"));
+    makePath(surfDir);
     writeSyntheticSurface(surfDir + "/lh.orig", 4, 2, verts, tris);
     writeSyntheticSurface(surfDir + "/rh.orig", 4, 2, verts, tris);
     FreeSurferSurfaceSet surfSet;
-    QVERIFY(FreeSurferSurfaceSet::read((surfDir + "/lh.orig").toStdU16String(), (surfDir + "/rh.orig").toStdU16String(), surfSet));
-    QCOMPARE(surfSet.size(), 2);
+    MNE_VERIFY(FreeSurferSurfaceSet::read(mne::path_from_utf8((surfDir + "/lh.orig")), mne::path_from_utf8((surfDir + "/rh.orig")), surfSet));
+    MNE_COMPARE(surfSet.size(), 2);
     // Only inflated surfaces are offset
-    QCOMPARE(surfSet[0].offset(), Vector3f::Zero().eval());
-    QCOMPARE(surfSet[1].offset(), Vector3f::Zero().eval());
+    MNE_COMPARE(surfSet[0].offset(), Vector3f::Zero().eval());
+    MNE_COMPARE(surfSet[1].offset(), Vector3f::Zero().eval());
 }
 
 void TestFiffFsLibrary::fs_annotationSetReadSynthetic()
@@ -1803,14 +1845,14 @@ void TestFiffFsLibrary::fs_annotationSetReadSynthetic()
     vertIdx << 0, 1, 2, 3;
     VectorXi labels(4);
     labels << 1638500, 1638500, 1638500, 1638500;
-    QString annotDir = m_tempDir.filePath("annotSetRead/label");
-    QDir().mkpath(annotDir);
+    std::string annotDir = mne::utf8_from_path(m_tempDir.file_path("annotSetRead/label"));
+    makePath(annotDir);
     writeSyntheticAnnotation(annotDir + "/lh.aparc.annot", 4, vertIdx, labels);
     writeSyntheticAnnotation(annotDir + "/rh.aparc.annot", 4, vertIdx, labels);
     FreeSurferAnnotationSet annotSet;
-    QVERIFY(FreeSurferAnnotationSet::read((annotDir + "/lh.aparc.annot").toStdU16String(), (annotDir + "/rh.aparc.annot").toStdU16String(), annotSet));
-    QCOMPARE(annotSet.size(), 2);
-    QCOMPARE(annotSet[1].getLabelIds(), labels);
+    MNE_VERIFY(FreeSurferAnnotationSet::read(mne::path_from_utf8((annotDir + "/lh.aparc.annot")), mne::path_from_utf8((annotDir + "/rh.aparc.annot")), annotSet));
+    MNE_COMPARE(annotSet.size(), 2);
+    MNE_COMPARE(annotSet[1].getLabelIds(), labels);
 }
 
 void TestFiffFsLibrary::fs_labelSelectTris()
@@ -1819,18 +1861,18 @@ void TestFiffFsLibrary::fs_labelSelectTris()
     verts << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1;
     MatrixX3i tris(3, 3);
     tris << 0, 1, 2, 0, 2, 3, 1, 4, 3;
-    QString surfPath = m_tempDir.filePath("lh.labeltest");
+    std::string surfPath = mne::utf8_from_path(m_tempDir.file_path("lh.labeltest"));
     writeSyntheticSurface(surfPath, 5, 3, verts, tris);
     FreeSurferSurface surf;
-    QVERIFY(FreeSurferSurface::read(surfPath.toStdU16String(), surf));
+    MNE_VERIFY(FreeSurferSurface::read(mne::path_from_utf8(surfPath), surf));
 
     // Every triangle with at least one corner in the label
     Label label;
-    QCOMPARE(label.selectTris(surf).rows(), 0);
+    MNE_COMPARE(label.selectTris(surf).rows(), 0);
     label.vertices = VectorXi::Constant(1, 4);
-    QCOMPARE(label.selectTris(surf), tris.bottomRows(1).eval());
+    MNE_COMPARE(label.selectTris(surf), tris.bottomRows(1).eval());
     label.vertices = VectorXi::Constant(1, 2);
-    QCOMPARE(label.selectTris(surf), tris.topRows(2).eval());
+    MNE_COMPARE(label.selectTris(surf), tris.topRows(2).eval());
 }
 
 //=============================================================================================================
@@ -1838,29 +1880,29 @@ void TestFiffFsLibrary::fs_labelSelectTris()
 void TestFiffFsLibrary::fs_annotationMutableGetters()
 {
     if (!hasData())
-        QSKIP("No test data");
-    if (!QFile::exists(annotLhPath()))
-        QSKIP("lh.aparc.annot not found");
+        MNE_SKIP("No test data");
+    if (!std::filesystem::exists(mne::path_from_utf8(annotLhPath())))
+        MNE_SKIP("lh.aparc.annot not found");
 
     FreeSurferAnnotation annot;
-    FreeSurferAnnotation::read(annotLhPath().toStdU16String(), annot);
+    FreeSurferAnnotation::read(mne::path_from_utf8(annotLhPath()), annot);
 
     // Non-const getters (return references)
     Eigen::VectorXi& verts = annot.getVertices();
-    QVERIFY(verts.size() > 0);
+    MNE_VERIFY(verts.size() > 0);
     Eigen::VectorXi& labels = annot.getLabelIds();
-    QVERIFY(labels.size() > 0);
+    MNE_VERIFY(labels.size() > 0);
     FreeSurferColorTable& ct = annot.getColortable();
-    QVERIFY(ct.numEntries > 0);
+    MNE_VERIFY(ct.numEntries > 0);
 
     // Const getters (return by value)
     const FreeSurferAnnotation& constAnnot = annot;
     const Eigen::VectorXi constVerts = constAnnot.getVertices();
-    QVERIFY(constVerts.size() > 0);
+    MNE_VERIFY(constVerts.size() > 0);
     const Eigen::VectorXi constLabels = constAnnot.getLabelIds();
-    QVERIFY(constLabels.size() > 0);
+    MNE_VERIFY(constLabels.size() > 0);
     const FreeSurferColorTable constCt = constAnnot.getColortable();
-    QVERIFY(constCt.numEntries > 0);
+    MNE_VERIFY(constCt.numEntries > 0);
 }
 
 //=============================================================================================================
@@ -1868,22 +1910,22 @@ void TestFiffFsLibrary::fs_annotationMutableGetters()
 void TestFiffFsLibrary::fs_surfaceNnCurvOffset()
 {
     if (!hasData())
-        QSKIP("No test data");
-    if (!QFile::exists(surfLhPath()))
-        QSKIP("lh.white not found");
+        MNE_SKIP("No test data");
+    if (!std::filesystem::exists(mne::path_from_utf8(surfLhPath())))
+        MNE_SKIP("lh.white not found");
 
     FreeSurferSurface surf;
-    FreeSurferSurface::read(surfLhPath().toStdU16String(), surf);
+    FreeSurferSurface::read(mne::path_from_utf8(surfLhPath()), surf);
 
     // One unit normal per vertex; lh.curv next to the surface is loaded with it.
     // Reference values produced by mne.surface.read_curvature(lh.curv, binary=False) (mne 1.11.0)
-    QCOMPARE(surf.nn().rows(), surf.rr().rows());
-    QVERIFY((surf.nn().rowwise().norm().array() - 1.0f).abs().maxCoeff() < 1e-4f);
-    QCOMPARE(surf.curv().size(), 155407);
-    QVERIFY(std::fabs(surf.curv()(0) - (-0.205397367477417f)) < 1e-6f);
-    QVERIFY(std::fabs(surf.curv().minCoeff() - (-2.2410364f)) < 1e-6f);
-    QVERIFY(std::fabs(surf.curv().maxCoeff() - 0.96878314f) < 1e-6f);
-    QCOMPARE(surf.offset(), Vector3f::Zero().eval());
+    MNE_COMPARE(surf.nn().rows(), surf.rr().rows());
+    MNE_VERIFY((surf.nn().rowwise().norm().array() - 1.0f).abs().maxCoeff() < 1e-4f);
+    MNE_COMPARE(surf.curv().size(), 155407);
+    MNE_VERIFY(std::fabs(surf.curv()(0) - (-0.205397367477417f)) < 1e-6f);
+    MNE_VERIFY(std::fabs(surf.curv().minCoeff() - (-2.2410364f)) < 1e-6f);
+    MNE_VERIFY(std::fabs(surf.curv().maxCoeff() - 0.96878314f) < 1e-6f);
+    MNE_COMPARE(surf.offset(), Vector3f::Zero().eval());
 }
 
 //=============================================================================================================
@@ -1891,13 +1933,13 @@ void TestFiffFsLibrary::fs_surfaceNnCurvOffset()
 void TestFiffFsLibrary::fs_annotationSetSizeCheck()
 {
     FreeSurferAnnotationSet empty;
-    QVERIFY(empty.empty());
-    QCOMPARE(empty.size(), 0);
+    MNE_VERIFY(empty.empty());
+    MNE_COMPARE(empty.size(), 0);
 
-    if (hasData() && QFile::exists(annotLhPath()) && QFile::exists(annotRhPath())) {
-        FreeSurferAnnotationSet aSet(annotLhPath().toStdU16String(), annotRhPath().toStdU16String());
-        QVERIFY(!aSet.empty());
-        QVERIFY(aSet.size() > 0);
+    if (hasData() && std::filesystem::exists(mne::path_from_utf8(annotLhPath())) && std::filesystem::exists(mne::path_from_utf8(annotRhPath()))) {
+        FreeSurferAnnotationSet aSet(mne::path_from_utf8(annotLhPath()), mne::path_from_utf8(annotRhPath()));
+        MNE_VERIFY(!aSet.empty());
+        MNE_VERIFY(aSet.size() > 0);
     }
 }
 
@@ -1906,11 +1948,11 @@ void TestFiffFsLibrary::fs_annotationSetSizeCheck()
 void TestFiffFsLibrary::fs_surfaceSetIsEmptyCheck()
 {
     FreeSurferSurfaceSet empty;
-    QVERIFY(empty.empty());
+    MNE_VERIFY(empty.empty());
 
-    if (hasData() && QFile::exists(surfLhPath()) && QFile::exists(surfRhPath())) {
-        FreeSurferSurfaceSet sSet(surfLhPath().toStdU16String(), surfRhPath().toStdU16String());
-        QVERIFY(!sSet.empty());
+    if (hasData() && std::filesystem::exists(mne::path_from_utf8(surfLhPath())) && std::filesystem::exists(mne::path_from_utf8(surfRhPath()))) {
+        FreeSurferSurfaceSet sSet(mne::path_from_utf8(surfLhPath()), mne::path_from_utf8(surfRhPath()));
+        MNE_VERIFY(!sSet.empty());
     }
 }
 
@@ -1919,42 +1961,42 @@ void TestFiffFsLibrary::fs_surfaceSetIsEmptyCheck()
 void TestFiffFsLibrary::fs_globalBuildInfo()
 {
     const char* dt = mne::build_date_time();
-    QVERIFY(dt != nullptr);
+    MNE_VERIFY(dt != nullptr);
     const char* h = mne::build_hash();
-    QVERIFY(h != nullptr);
+    MNE_VERIFY(h != nullptr);
     const char* hl = mne::build_hash_long();
-    QVERIFY(hl != nullptr);
+    MNE_VERIFY(hl != nullptr);
 }
 
 //=============================================================================================================
 
 void TestFiffFsLibrary::fs_annotationSet_readAndToLabels()
 {
-    if (!QFile::exists(annotLhPath()) || !QFile::exists(annotRhPath()))
-        QSKIP("Annotation files not found");
-    if (!QFile::exists(surfLhPath()) || !QFile::exists(surfRhPath()))
-        QSKIP("Surface files not found");
+    if (!std::filesystem::exists(mne::path_from_utf8(annotLhPath())) || !std::filesystem::exists(mne::path_from_utf8(annotRhPath())))
+        MNE_SKIP("Annotation files not found");
+    if (!std::filesystem::exists(mne::path_from_utf8(surfLhPath())) || !std::filesystem::exists(mne::path_from_utf8(surfRhPath())))
+        MNE_SKIP("Surface files not found");
 
     // Read annotation set from files
-    FreeSurferAnnotationSet aSet(annotLhPath().toStdU16String(), annotRhPath().toStdU16String());
-    QVERIFY(!aSet.empty());
-    QCOMPARE(aSet.size(), 2);
+    FreeSurferAnnotationSet aSet(mne::path_from_utf8(annotLhPath()), mne::path_from_utf8(annotRhPath()));
+    MNE_VERIFY(!aSet.empty());
+    MNE_COMPARE(aSet.size(), 2);
 
     // Read surface set
-    FreeSurferSurfaceSet sSet(surfLhPath().toStdU16String(), surfRhPath().toStdU16String());
-    QVERIFY(!sSet.empty());
+    FreeSurferSurfaceSet sSet(mne::path_from_utf8(surfLhPath()), mne::path_from_utf8(surfRhPath()));
+    MNE_VERIFY(!sSet.empty());
 
     // Convert annotations to labels
     std::vector<Label> labels;
     std::vector<Eigen::RowVector4i> labelRGBAs;
     bool ok = aSet.toLabels(sSet, labels, labelRGBAs);
-    QVERIFY(ok);
-    QVERIFY(labels.size() > 0);
-    QCOMPARE(labels.size(), labelRGBAs.size());
+    MNE_VERIFY(ok);
+    MNE_VERIFY(labels.size() > 0);
+    MNE_COMPARE(labels.size(), labelRGBAs.size());
 
     // Each label should have vertices
     for (int i = 0; i < std::ssize(labels); ++i) {
-        QVERIFY(labels[i].vertices.size() > 0);
+        MNE_VERIFY(labels[i].vertices.size() > 0);
     }
 }
 
@@ -1962,53 +2004,52 @@ void TestFiffFsLibrary::fs_annotationSet_readAndToLabels()
 
 void TestFiffFsLibrary::fs_annotationSet_insertAndClear()
 {
-    if (!QFile::exists(annotLhPath()))
-        QSKIP("Annotation file not found");
+    if (!std::filesystem::exists(mne::path_from_utf8(annotLhPath())))
+        MNE_SKIP("Annotation file not found");
 
     // Read one annotation
     FreeSurferAnnotation annot;
-    FreeSurferAnnotation::read(annotLhPath().toStdU16String(), annot);
-    QVERIFY(!annot.empty());
+    FreeSurferAnnotation::read(mne::path_from_utf8(annotLhPath()), annot);
+    MNE_VERIFY(!annot.empty());
 
     // Build annotation set by inserting
     FreeSurferAnnotationSet aSet;
-    QVERIFY(aSet.empty());
+    MNE_VERIFY(aSet.empty());
     aSet.insert(annot);
-    QVERIFY(!aSet.empty());
-    QCOMPARE(aSet.size(), 1);
+    MNE_VERIFY(!aSet.empty());
+    MNE_COMPARE(aSet.size(), 1);
 
     // Clear
     aSet.clear();
-    QVERIFY(aSet.empty());
-    QCOMPARE(aSet.size(), 0);
+    MNE_VERIFY(aSet.empty());
+    MNE_COMPARE(aSet.size(), 0);
 }
 
 //=============================================================================================================
 
 void TestFiffFsLibrary::fs_surfaceSet_readAndIndex()
 {
-    if (!QFile::exists(surfLhPath()) || !QFile::exists(surfRhPath()))
-        QSKIP("Surface files not found");
+    if (!std::filesystem::exists(mne::path_from_utf8(surfLhPath())) || !std::filesystem::exists(mne::path_from_utf8(surfRhPath())))
+        MNE_SKIP("Surface files not found");
 
     // Read via static method
     FreeSurferSurfaceSet sSet;
-    bool ok = FreeSurferSurfaceSet::read(surfLhPath().toStdU16String(), surfRhPath().toStdU16String(), sSet);
-    QVERIFY(ok);
-    QVERIFY(!sSet.empty());
-    QCOMPARE(sSet.size(), 2);
+    bool ok = FreeSurferSurfaceSet::read(mne::path_from_utf8(surfLhPath()), mne::path_from_utf8(surfRhPath()), sSet);
+    MNE_VERIFY(ok);
+    MNE_VERIFY(!sSet.empty());
+    MNE_COMPARE(sSet.size(), 2);
 
     // Access by hemisphere index
     const FreeSurferSurface& lh = sSet[0];
-    QVERIFY(lh.rr().rows() > 0);
+    MNE_VERIFY(lh.rr().rows() > 0);
 
     const FreeSurferSurface& rh = sSet[1];
-    QVERIFY(rh.rr().rows() > 0);
+    MNE_VERIFY(rh.rr().rows() > 0);
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestFiffFsLibrary)
+MNE_TEST_MAIN(TestFiffFsLibrary, MNE_TEST(fiff_readRawSegment), MNE_TEST(fiff_readRawSegmentWithSel), MNE_TEST(fiff_readRawSegmentTimes), MNE_TEST(fiff_readEvokedSet), MNE_TEST(fiff_evokedSetPickChannels), MNE_TEST(fiff_evokedSetSave), MNE_TEST(fiff_evokedSetGrandAverage), MNE_TEST(fiff_evokedSetCompensate), MNE_TEST(fiff_digPointSetRoundtrip), MNE_TEST(fiff_infoPickMeg), MNE_TEST(fiff_infoPickEeg), MNE_TEST(fiff_coordTransReadWrite), MNE_TEST(fiff_namedMatrixAccessors), MNE_TEST(fiff_infoBaseAccessors), MNE_TEST(fs_surfaceComputeNormals), MNE_TEST(fs_surfaceReadWrite), MNE_TEST(fs_surfaceReadReal), MNE_TEST(fs_surfaceSetReadReal), MNE_TEST(fs_surfaceReadCurv), MNE_TEST(fs_annotationReadWrite), MNE_TEST(fs_annotationReadReal), MNE_TEST(fs_annotationSetReadReal), MNE_TEST(fs_annotationToLabels), MNE_TEST(fs_labelCombine), MNE_TEST(fs_colorTableFromLabels), MNE_TEST(fiffCov_readFromFile), MNE_TEST(fiffCov_pickChannels), MNE_TEST(fiffCov_saveAndReload), MNE_TEST(fiffCov_regularize), MNE_TEST(fiffCov_computeGrandAverage), MNE_TEST(fiffCov_copyAndAssign), MNE_TEST(fiffCov_isEmpty), MNE_TEST(fiffRaw_saveSubset), MNE_TEST(fiffRaw_saveAndReload), MNE_TEST(fiffRaw_copyConstructor), MNE_TEST(fiffEvokedSet_subtractBaseline), MNE_TEST(fiffEvokedSet_findEvoked), MNE_TEST(fiffCoordTrans_inverse), MNE_TEST(fiffCoordTrans_applyTransAndInverse), MNE_TEST(fiffCoordTrans_compose), MNE_TEST(fiffInfo_pickChannels), MNE_TEST(fiffInfo_writeAndRead), MNE_TEST(fiffStream_startAndEndFile), MNE_TEST(fiffStream_writeIntAndFloat), MNE_TEST(fiffStream_writeMatrices), MNE_TEST(fiffStream_writeStringAndNameList), MNE_TEST(fiffStream_writeId), MNE_TEST(fiffStream_writeChInfo), MNE_TEST(fiffStream_writeCoordTrans), MNE_TEST(fiffStream_writeDigPoint), MNE_TEST(fiffStream_writeCov), MNE_TEST(fiffStream_writeProj), MNE_TEST(fiffStream_writeNamedMatrix), MNE_TEST(fiffStream_writeRawBuffer), MNE_TEST(fiffStream_writeSparseMatrix), MNE_TEST(fiffStream_writeDirEntries), MNE_TEST(fiffStream_startEndBlocks), MNE_TEST(fiffStream_writeRtCommand), MNE_TEST(fiffStream_readTagInfoAndData), MNE_TEST(fiff_microCoveragePush), MNE_TEST(fs_surfaceDefaultConstruction), MNE_TEST(fs_surfaceComputeNormalsCube), MNE_TEST(fs_surfaceSetDefaultConstruction), MNE_TEST(fs_surfaceSetIsEmpty), MNE_TEST(fs_annotationDefaultConstruction), MNE_TEST(fs_annotationIsEmpty), MNE_TEST(fs_annotationSetDefaultConstruction), MNE_TEST(fs_annotationSetIsEmpty), MNE_TEST(fs_colortableDefaultAndClear), MNE_TEST(fs_labelDefaultConstruction), MNE_TEST(fs_surfaceSetOperators), MNE_TEST(fs_annotationSetOperators), MNE_TEST_DATA(fs_setsReadByHemisphere), MNE_TEST(fs_surfaceReadFromSynthetic), MNE_TEST(fs_annotationReadFromSynthetic), MNE_TEST(fs_surfaceSetCalcOffset), MNE_TEST(fs_surfaceSetReadNonInflated), MNE_TEST(fs_annotationSetReadSynthetic), MNE_TEST(fs_labelSelectTris), MNE_TEST(fs_annotationMutableGetters), MNE_TEST(fs_surfaceNnCurvOffset), MNE_TEST(fs_annotationSetSizeCheck), MNE_TEST(fs_surfaceSetIsEmptyCheck), MNE_TEST(fs_globalBuildInfo), MNE_TEST(fs_annotationSet_readAndToLabels), MNE_TEST(fs_annotationSet_insertAndClear), MNE_TEST(fs_surfaceSet_readAndIndex))
 
-#include "test_fiff_fs_library.moc"
 
 #include <vector>

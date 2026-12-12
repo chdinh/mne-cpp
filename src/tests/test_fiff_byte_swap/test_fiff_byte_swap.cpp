@@ -14,15 +14,9 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/io/fiff/fiff_byte_swap.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QObject>
-#include <QtTest>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -40,14 +34,12 @@ using namespace mne;
 /**
  * @brief Tests for byte-swap functions in fiff_byte_swap.h.
  */
-class TestFiffByteSwap : public QObject
+class TestFiffByteSwap
 {
-    Q_OBJECT
-
 public:
     TestFiffByteSwap();
 
-private slots:
+public:
     void initTestCase();
 
     // swap_short
@@ -105,21 +97,21 @@ void TestFiffByteSwap::initTestCase()
 
 void TestFiffByteSwap::testSwapShortIdentity()
 {
-    qint16 val = 0x0102;
-    QCOMPARE(swap_short(swap_short(val)), val);
+    std::int16_t val = 0x0102;
+    MNE_COMPARE(swap_short(swap_short(val)), val);
 }
 
 void TestFiffByteSwap::testSwapShortKnown()
 {
-    qint16 val = 0x0102;
-    qint16 swapped = swap_short(val);
-    QCOMPARE(swapped, static_cast<qint16>(0x0201));
+    std::int16_t val = 0x0102;
+    std::int16_t swapped = swap_short(val);
+    MNE_COMPARE(swapped, static_cast<std::int16_t>(0x0201));
 }
 
 void TestFiffByteSwap::testSwapShortNeg()
 {
-    qint16 val = -1;
-    QCOMPARE(swap_short(val), static_cast<qint16>(-1));
+    std::int16_t val = -1;
+    MNE_COMPARE(swap_short(val), static_cast<std::int16_t>(-1));
 }
 
 //=============================================================================================================
@@ -128,21 +120,21 @@ void TestFiffByteSwap::testSwapShortNeg()
 
 void TestFiffByteSwap::testSwapIntIdentity()
 {
-    qint32 val = 0x01020304;
-    QCOMPARE(swap_int(swap_int(val)), val);
+    std::int32_t val = 0x01020304;
+    MNE_COMPARE(swap_int(swap_int(val)), val);
 }
 
 void TestFiffByteSwap::testSwapIntKnown()
 {
-    qint32 val = 0x01020304;
-    qint32 swapped = swap_int(val);
-    QCOMPARE(swapped, static_cast<qint32>(0x04030201));
+    std::int32_t val = 0x01020304;
+    std::int32_t swapped = swap_int(val);
+    MNE_COMPARE(swapped, static_cast<std::int32_t>(0x04030201));
 }
 
 void TestFiffByteSwap::testSwapIntNeg()
 {
-    qint32 val = -1;
-    QCOMPARE(swap_int(val), static_cast<qint32>(-1));
+    std::int32_t val = -1;
+    MNE_COMPARE(swap_int(val), static_cast<std::int32_t>(-1));
 }
 
 //=============================================================================================================
@@ -151,18 +143,18 @@ void TestFiffByteSwap::testSwapIntNeg()
 
 void TestFiffByteSwap::testSwapIntpIdentity()
 {
-    qint32 val = 0x01020304;
-    qint32 copy = val;
+    std::int32_t val = 0x01020304;
+    std::int32_t copy = val;
     swap_intp(&copy);
     swap_intp(&copy);
-    QCOMPARE(copy, val);
+    MNE_COMPARE(copy, val);
 }
 
 void TestFiffByteSwap::testSwapIntpKnown()
 {
-    qint32 val = 0x01020304;
+    std::int32_t val = 0x01020304;
     swap_intp(&val);
-    QCOMPARE(val, static_cast<qint32>(0x04030201));
+    MNE_COMPARE(val, static_cast<std::int32_t>(0x04030201));
 }
 
 //=============================================================================================================
@@ -172,14 +164,14 @@ void TestFiffByteSwap::testSwapIntpKnown()
 void TestFiffByteSwap::testSwapLongIdentity()
 {
     std::int64_t val = INT64_C(0x0102030405060708);
-    QCOMPARE(swap_long(swap_long(val)), val);
+    MNE_COMPARE(swap_long(swap_long(val)), val);
 }
 
 void TestFiffByteSwap::testSwapLongKnown()
 {
     std::int64_t val = INT64_C(0x0102030405060708);
     std::int64_t swapped = swap_long(val);
-    QCOMPARE(swapped, INT64_C(0x0807060504030201));
+    MNE_COMPARE(swapped, INT64_C(0x0807060504030201));
 }
 
 //=============================================================================================================
@@ -192,14 +184,14 @@ void TestFiffByteSwap::testSwapLongpIdentity()
     std::int64_t copy = val;
     swap_longp(&copy);
     swap_longp(&copy);
-    QCOMPARE(copy, val);
+    MNE_COMPARE(copy, val);
 }
 
 void TestFiffByteSwap::testSwapLongpKnown()
 {
     std::int64_t val = INT64_C(0x0102030405060708);
     swap_longp(&val);
-    QCOMPARE(val, INT64_C(0x0807060504030201));
+    MNE_COMPARE(val, INT64_C(0x0807060504030201));
 }
 
 //=============================================================================================================
@@ -209,7 +201,7 @@ void TestFiffByteSwap::testSwapLongpKnown()
 void TestFiffByteSwap::testSwapFloatIdentity()
 {
     float val = 3.14f;
-    QCOMPARE(swap_float(swap_float(val)), val);
+    MNE_COMPARE(swap_float(swap_float(val)), val);
 }
 
 void TestFiffByteSwap::testSwapFloatKnown()
@@ -217,8 +209,8 @@ void TestFiffByteSwap::testSwapFloatKnown()
     float val = 1.0f;
     float swapped = swap_float(val);
     // swap_float(swap_float(x)) == x, and swapped != val for non-palindrome byte patterns
-    QVERIFY(swapped != val);
-    QCOMPARE(swap_float(swapped), val);
+    MNE_VERIFY(swapped != val);
+    MNE_COMPARE(swap_float(swapped), val);
 }
 
 //=============================================================================================================
@@ -231,7 +223,7 @@ void TestFiffByteSwap::testSwapFloatpIdentity()
     float copy = val;
     swap_floatp(&copy);
     swap_floatp(&copy);
-    QCOMPARE(copy, val);
+    MNE_COMPARE(copy, val);
 }
 
 void TestFiffByteSwap::testSwapFloatpKnown()
@@ -239,9 +231,9 @@ void TestFiffByteSwap::testSwapFloatpKnown()
     float val = 1.0f;
     float copy = val;
     swap_floatp(&copy);
-    QVERIFY(copy != val);
+    MNE_VERIFY(copy != val);
     swap_floatp(&copy);
-    QCOMPARE(copy, val);
+    MNE_COMPARE(copy, val);
 }
 
 //=============================================================================================================
@@ -254,7 +246,7 @@ void TestFiffByteSwap::testSwapDoublepIdentity()
     double copy = val;
     swap_doublep(&copy);
     swap_doublep(&copy);
-    QCOMPARE(copy, val);
+    MNE_COMPARE(copy, val);
 }
 
 void TestFiffByteSwap::testSwapDoublepKnown()
@@ -262,9 +254,9 @@ void TestFiffByteSwap::testSwapDoublepKnown()
     double val = 1.0;
     double copy = val;
     swap_doublep(&copy);
-    QVERIFY(copy != val);
+    MNE_VERIFY(copy != val);
     swap_doublep(&copy);
-    QCOMPARE(copy, val);
+    MNE_COMPARE(copy, val);
 }
 
 //=============================================================================================================
@@ -278,5 +270,4 @@ void TestFiffByteSwap::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestFiffByteSwap)
-#include "test_fiff_byte_swap.moc"
+MNE_TEST_MAIN(TestFiffByteSwap, MNE_TEST(testSwapShortIdentity), MNE_TEST(testSwapShortKnown), MNE_TEST(testSwapShortNeg), MNE_TEST(testSwapIntIdentity), MNE_TEST(testSwapIntKnown), MNE_TEST(testSwapIntNeg), MNE_TEST(testSwapIntpIdentity), MNE_TEST(testSwapIntpKnown), MNE_TEST(testSwapLongIdentity), MNE_TEST(testSwapLongKnown), MNE_TEST(testSwapLongpIdentity), MNE_TEST(testSwapLongpKnown), MNE_TEST(testSwapFloatIdentity), MNE_TEST(testSwapFloatKnown), MNE_TEST(testSwapFloatpIdentity), MNE_TEST(testSwapFloatpKnown), MNE_TEST(testSwapDoublepIdentity), MNE_TEST(testSwapDoublepKnown))

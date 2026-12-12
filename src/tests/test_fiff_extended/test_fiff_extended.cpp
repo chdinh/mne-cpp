@@ -2,12 +2,17 @@
 // Copyright (c) 2010-2026 MNE-CPP Authors
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
+#include "../common/mne_test.h"
+#include <mne/base/temporary_directory.h>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <string>
+#include <cstdint>
+#include <utility>
+#include <cmath>
 #include <algorithm>
-#include <QtTest/QtTest>
 #include <mne/base/string_utils.h>
-#include <QBuffer>
-#include <QFile>
-#include <QTemporaryDir>
 #include <Eigen/Dense>
 
 #include <mne/core/covariance.h>
@@ -30,12 +35,10 @@
 using namespace mne;
 using namespace Eigen;
 
-class TestFiffExtended : public QObject
+class TestFiffExtended
 {
-    Q_OBJECT
-
 private:
-    QString dataPath;
+    std::string dataPath;
 
     Info createSyntheticInfo(int nCh = 10)
     {
@@ -47,7 +50,7 @@ private:
 
         for (int i = 0; i < nCh; ++i) {
             ChannelInfo ch;
-            ch.ch_name = (QString("EEG %1").arg(i + 1, 3, 10, QChar('0'))).toStdString();
+            ch.ch_name = std::format("EEG {:03}", i + 1);
             ch.kind = FIFFV_EEG_CH;
             ch.chpos.coil_type = FIFFV_COIL_EEG;
             ch.unit = FIFF_UNIT_V;
@@ -75,30 +78,30 @@ private:
         }
         cov.data = covData;
         for (int i = 0; i < dim; ++i) {
-            cov.names.push_back(QString("EEG %1").arg(i + 1, 3, 10, QChar('0')).toStdString());
+            cov.names.push_back(std::format("EEG {:03}", i + 1));
         }
         return cov;
     }
 
-private slots:
+public:
     void initTestCase()
     {
-        dataPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
+        dataPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
     }
 
     // === Covariance tests ===
     void testCovarianceDefaultCtor()
     {
         Covariance cov;
-        QVERIFY(cov.empty());
+        MNE_VERIFY(cov.empty());
     }
 
     void testCovarianceCopyCtor()
     {
         Covariance cov = createSyntheticCov(5);
         Covariance cov2(cov);
-        QCOMPARE(cov2.dim, 5);
-        QCOMPARE(cov2.names.size(), 5);
+        MNE_COMPARE(cov2.dim, 5);
+        MNE_COMPARE(cov2.names.size(), 5);
     }
 
     void testCovarianceAssignment()
@@ -106,15 +109,15 @@ private slots:
         Covariance cov = createSyntheticCov(5);
         Covariance cov2;
         cov2 = cov;
-        QCOMPARE(cov2.dim, cov.dim);
-        QCOMPARE(cov2.data.rows(), cov.data.rows());
+        MNE_COMPARE(cov2.dim, cov.dim);
+        MNE_COMPARE(cov2.data.rows(), cov.data.rows());
     }
 
     void testCovarianceClear()
     {
         Covariance cov = createSyntheticCov(5);
         cov.clear();
-        QVERIFY(cov.empty());
+        MNE_VERIFY(cov.empty());
     }
 
     void testCovariancePickChannels()
@@ -124,10 +127,10 @@ private slots:
         include.push_back("EEG 001");
         include.push_back("EEG 003");
         Covariance picked = cov.pick_channels(include);
-        QCOMPARE(picked.dim, 2);
-        QCOMPARE(picked.names.size(), 2);
-        QCOMPARE(picked.data.rows(), 2);
-        QCOMPARE(picked.data.cols(), 2);
+        MNE_COMPARE(picked.dim, 2);
+        MNE_COMPARE(picked.names.size(), 2);
+        MNE_COMPARE(picked.data.rows(), 2);
+        MNE_COMPARE(picked.data.cols(), 2);
     }
 
     void testCovariancePickChannelsExclude()
@@ -135,18 +138,17 @@ private slots:
         Covariance cov = createSyntheticCov(5);
         StringList exclude{"EEG 001"};
         Covariance picked = cov.pick_channels({}, exclude);
-        QCOMPARE(picked.dim, 4);
+        MNE_COMPARE(picked.dim, 4);
     }
 
     void testCovarianceSave()
     {
         Covariance cov = createSyntheticCov(4);
-        // A closed QTemporaryFile is still held by Qt on Windows, so write into a temporary directory
-        QTemporaryDir dir;
-        const QString tmpPath = dir.filePath("cov.fif");
+        const mne::TemporaryDirectory dir{"test_fiff_extended"};
+        const std::string tmpPath = mne::utf8_from_path(dir.file_path("cov.fif"));
 
-        QVERIFY(write_cov(tmpPath.toStdString(), cov));
-        QVERIFY(QFileInfo(tmpPath).size() > 0);
+        MNE_VERIFY(write_cov(tmpPath, cov));
+        MNE_VERIFY(std::filesystem::file_size(mne::path_from_utf8(tmpPath)) > 0);
     }
 
     void testCovarianceGrandAverage()
@@ -162,11 +164,11 @@ private slots:
         covList.push_back(cov2);
 
         Covariance avg = Covariance::compute_grand_average(covList);
-        QCOMPARE(avg.dim, 3);
-        QCOMPARE(avg.nfree, 150);
+        MNE_COMPARE(avg.dim, 3);
+        MNE_COMPARE(avg.nfree, 150);
         // Weighted average: (50*1e-12 + 100*2e-12) / 150 = 250e-12/150
         double expected = (50.0 * 1e-12 + 100.0 * 2e-12) / 150.0;
-        QVERIFY(std::abs(avg.data(0, 0) - expected) < 1e-20);
+        MNE_VERIFY(std::abs(avg.data(0, 0) - expected) < 1e-20);
     }
 
     void testCovarianceStreamOutput()
@@ -174,47 +176,47 @@ private slots:
         Covariance cov = createSyntheticCov(3);
         std::ostringstream oss;
         oss << cov;
-        QVERIFY(!oss.str().empty());
+        MNE_VERIFY(!oss.str().empty());
     }
 
     void testCovarianceFromSampleFile()
     {
-        QString covPath = dataPath + "/MEG/sample/sample_audvis-cov.fif";
-        if (!QFile::exists(covPath)) {
-            QSKIP("Sample covariance file not found");
+        std::string covPath = dataPath + "/MEG/sample/sample_audvis-cov.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(covPath))) {
+            MNE_SKIP("Sample covariance file not found");
         }
-        Covariance cov = read_cov(covPath.toStdString()).value();
-        QVERIFY(!cov.empty());
-        QVERIFY(cov.dim > 0);
-        QVERIFY(cov.names.size() > 0);
+        Covariance cov = read_cov(covPath).value();
+        MNE_VERIFY(!cov.empty());
+        MNE_VERIFY(cov.dim > 0);
+        MNE_VERIFY(cov.names.size() > 0);
     }
 
     void testCovarianceRegularize()
     {
-        QString covPath = dataPath + "/MEG/sample/sample_audvis-cov.fif";
-        QString rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
-        if (!QFile::exists(covPath) || !QFile::exists(rawPath)) {
-            QSKIP("Sample data not found");
+        std::string covPath = dataPath + "/MEG/sample/sample_audvis-cov.fif";
+        std::string rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(covPath)) || !std::filesystem::exists(mne::path_from_utf8(rawPath))) {
+            MNE_SKIP("Sample data not found");
         }
-        Covariance cov = read_cov(covPath.toStdString()).value();
+        Covariance cov = read_cov(covPath).value();
 
-        Raw raw = read_raw_fif(rawPath.toStdString()).value();
+        Raw raw = read_raw_fif(rawPath).value();
 
         Covariance reg = cov.regularize(raw.info, 0.1, 0.1, 0.1, true);
-        QCOMPARE(reg.dim, cov.dim);
+        MNE_COMPARE(reg.dim, cov.dim);
     }
 
     void testCovariancePrepareNoiseCov()
     {
-        QString covPath = dataPath + "/MEG/sample/sample_audvis-cov.fif";
-        QString rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
-        if (!QFile::exists(covPath) || !QFile::exists(rawPath)) {
-            QSKIP("Sample data not found");
+        std::string covPath = dataPath + "/MEG/sample/sample_audvis-cov.fif";
+        std::string rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(covPath)) || !std::filesystem::exists(mne::path_from_utf8(rawPath))) {
+            MNE_SKIP("Sample data not found");
         }
-        Covariance cov = read_cov(covPath.toStdString()).value();
+        Covariance cov = read_cov(covPath).value();
 
 
-        Raw raw = read_raw_fif(rawPath.toStdString()).value();
+        Raw raw = read_raw_fif(rawPath).value();
 
         // prepare_noise_cov requires only MEG+EEG channels that exist in both info and cov
         // Must also exclude bad channels since prepare_noise_cov excludes them internally
@@ -225,14 +227,14 @@ private slots:
                 chNames.push_back(raw.info.ch_names[picks(i)]);
         }
         Covariance prepared = cov.prepare_noise_cov(raw.info, chNames);
-        QVERIFY(!prepared.empty());
+        MNE_VERIFY(!prepared.empty());
     }
 
     // === Events tests ===
     void testEventsDefaultCtor()
     {
         Events events;
-        QCOMPARE(events.num_events(), 0);
+        MNE_COMPARE(events.num_events(), 0);
     }
 
     void testEventsWriteReadAsciiRoundTrip()
@@ -246,22 +248,22 @@ private slots:
         Events events;
         events.events = eventData;
 
-        QTemporaryDir dir;
-        const std::string path = dir.filePath("events.eve").toStdString();
-        QVERIFY(write_events_ascii(path, events, 1000.0f).has_value());
+        const mne::TemporaryDirectory dir{"test_fiff_extended"};
+        const std::string path = mne::utf8_from_path(dir.file_path("events.eve"));
+        MNE_VERIFY(write_events_ascii(path, events, 1000.0f).has_value());
 
         const Events eventsRead = read_events_ascii(path).value();
-        QCOMPARE(eventsRead.num_events(), 3);
+        MNE_COMPARE(eventsRead.num_events(), 3);
 
         // Counting the events is not enough. The writer emits four fields per
         // line, the fourth being the trigger code that says which condition
         // the event marks, so the values have to survive the round trip too.
-        QCOMPARE(eventsRead.events.rows(), 3);
-        QCOMPARE(eventsRead.events.cols(), 3);
+        MNE_COMPARE(eventsRead.events.rows(), 3);
+        MNE_COMPARE(eventsRead.events.cols(), 3);
         for (int k = 0; k < eventData.rows(); ++k) {
-            QCOMPARE(eventsRead.events(k, 0), eventData(k, 0));
-            QCOMPARE(eventsRead.events(k, 1), eventData(k, 1));
-            QCOMPARE(eventsRead.events(k, 2), eventData(k, 2));
+            MNE_COMPARE(eventsRead.events(k, 0), eventData(k, 0));
+            MNE_COMPARE(eventsRead.events(k, 1), eventData(k, 1));
+            MNE_COMPARE(eventsRead.events(k, 2), eventData(k, 2));
         }
     }
 
@@ -269,18 +271,19 @@ private slots:
     {
         // Files written by other tools may omit the redundant onset column.
         // Those lines carry three integers and must still be understood.
-        QTemporaryDir dir;
-        QFile file(dir.filePath("three.eve"));
-        QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write("  100   0   1\n  200   0   2\n");
-        file.close();
+        const mne::TemporaryDirectory dir{"test_fiff_extended"};
+        const std::filesystem::path file = dir.file_path("three.eve");
+        std::ofstream out(file);
+        MNE_VERIFY(out.is_open());
+        out << "  100   0   1\n  200   0   2\n";
+        out.close();
 
-        const Events eventsRead = read_events_ascii(file.fileName().toStdString()).value();
-        QCOMPARE(eventsRead.num_events(), 2);
-        QCOMPARE(eventsRead.events(0, 0), 100);
-        QCOMPARE(eventsRead.events(0, 2), 1);
-        QCOMPARE(eventsRead.events(1, 0), 200);
-        QCOMPARE(eventsRead.events(1, 2), 2);
+        const Events eventsRead = read_events_ascii(file).value();
+        MNE_COMPARE(eventsRead.num_events(), 2);
+        MNE_COMPARE(eventsRead.events(0, 0), 100);
+        MNE_COMPARE(eventsRead.events(0, 2), 1);
+        MNE_COMPARE(eventsRead.events(1, 0), 200);
+        MNE_COMPARE(eventsRead.events(1, 2), 2);
     }
 
     void testEventsWriteReadFifRoundTrip()
@@ -293,19 +296,19 @@ private slots:
         Events events;
         events.events = eventData;
 
-        QTemporaryDir dir;
-        const std::string path = dir.filePath("events-eve.fif").toStdString();
-        QVERIFY(write_events_fif(path, events).has_value());
+        const mne::TemporaryDirectory dir{"test_fiff_extended"};
+        const std::string path = mne::utf8_from_path(dir.file_path("events-eve.fif"));
+        MNE_VERIFY(write_events_fif(path, events).has_value());
 
         const Events eventsRead = read_events_fif(path).value();
-        QCOMPARE(eventsRead.num_events(), 3);
+        MNE_COMPARE(eventsRead.num_events(), 3);
     }
 
     // === Info tests ===
     void testInfoDefaultCtor()
     {
         Info info;
-        QCOMPARE(info.nchan, -1);
+        MNE_COMPARE(info.nchan, -1);
     }
 
     void testInfoPickInfo()
@@ -314,18 +317,18 @@ private slots:
         RowVectorXi sel(3);
         sel << 0, 3, 7;
         Info picked = info.pick_info(sel);
-        QCOMPARE(picked.nchan, 3);
-        QCOMPARE(picked.chs.size(), 3);
-        QCOMPARE(picked.ch_names.size(), 3);
-        QCOMPARE(picked.ch_names[0], QString("EEG 001"));
-        QCOMPARE(picked.ch_names[1], QString("EEG 004"));
+        MNE_COMPARE(picked.nchan, 3);
+        MNE_COMPARE(picked.chs.size(), 3);
+        MNE_COMPARE(picked.ch_names.size(), 3);
+        MNE_COMPARE(picked.ch_names[0], std::string("EEG 001"));
+        MNE_COMPARE(picked.ch_names[1], std::string("EEG 004"));
     }
 
     void testInfoGetCurrentComp()
     {
         Info info = createSyntheticInfo(5);
-        qint32 comp = info.get_current_comp();
-        QCOMPARE(comp, 0); // No compensation set
+        std::int32_t comp = info.get_current_comp();
+        MNE_COMPARE(comp, 0); // No compensation set
     }
 
     void testInfoSetCurrentComp()
@@ -337,7 +340,7 @@ private slots:
         // Static version
         std::vector<ChannelInfo> chs = info.chs;
         std::vector<ChannelInfo> result = Info::set_current_comp(chs, 0);
-        QCOMPARE(result.size(), 5);
+        MNE_COMPARE(result.size(), 5);
     }
 
 
@@ -346,25 +349,25 @@ private slots:
         Info info = createSyntheticInfo(5);
         RowVectorXd cals;
         auto pStream = FIFFStream::start_writing_raw(std::make_unique<mne::MemoryByteStream>(), info, cals);
-        QVERIFY(pStream);
+        MNE_VERIFY(pStream);
         pStream->finish_writing_raw();
     }
 
     void testInfoFromRawFile()
     {
-        QString rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
-        if (!QFile::exists(rawPath)) {
-            QSKIP("Sample raw file not found");
+        std::string rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(rawPath))) {
+            MNE_SKIP("Sample raw file not found");
         }
-        Raw raw = read_raw_fif(rawPath.toStdString()).value();
-        QVERIFY(raw.info.nchan > 0);
-        QVERIFY(raw.info.sfreq > 0);
+        Raw raw = read_raw_fif(rawPath).value();
+        MNE_VERIFY(raw.info.nchan > 0);
+        MNE_VERIFY(raw.info.sfreq > 0);
 
         // Test pick_info
         RowVectorXi sel(5);
         sel << 0, 1, 2, 3, 4;
         Info picked = raw.info.pick_info(sel);
-        QCOMPARE(picked.nchan, 5);
+        MNE_COMPARE(picked.nchan, 5);
     }
 
     // === Projection tests ===
@@ -389,7 +392,7 @@ private slots:
         projList.push_back(proj);
 
         Projection::activate_projs(projList);
-        QVERIFY(projList[0].active);
+        MNE_VERIFY(projList[0].active);
     }
 
     void testProjectionMakeProjector()
@@ -421,35 +424,35 @@ private slots:
         MatrixXd projMat;
         fiff_int_t nProj = Projection::make_projector(projList, chNames, projMat);
 
-        QVERIFY(nProj > 0);
-        QCOMPARE(projMat.rows(), 3);
-        QCOMPARE(projMat.cols(), 3);
+        MNE_VERIFY(nProj > 0);
+        MNE_COMPARE(projMat.rows(), 3);
+        MNE_COMPARE(projMat.cols(), 3);
     }
 
     // === EvokedSet tests ===
     void testEvokedSetReadFromFile()
     {
-        QString avePath = dataPath + "/MEG/sample/sample_audvis-ave.fif";
-        if (!QFile::exists(avePath)) {
-            QSKIP("Sample evoked file not found");
+        std::string avePath = dataPath + "/MEG/sample/sample_audvis-ave.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(avePath))) {
+            MNE_SKIP("Sample evoked file not found");
         }
-        EvokedSet evokedSet = read_evokeds(avePath.toStdU16String()).value();
-        QVERIFY(evokedSet.evoked.size() > 0);
+        EvokedSet evokedSet = read_evokeds(mne::path_from_utf8(avePath)).value();
+        MNE_VERIFY(evokedSet.evoked.size() > 0);
     }
 
     void testEvokedSetPickChannels()
     {
-        QString avePath = dataPath + "/MEG/sample/sample_audvis-ave.fif";
-        if (!QFile::exists(avePath)) {
-            QSKIP("Sample evoked file not found");
+        std::string avePath = dataPath + "/MEG/sample/sample_audvis-ave.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(avePath))) {
+            MNE_SKIP("Sample evoked file not found");
         }
-        EvokedSet evokedSet = read_evokeds(avePath.toStdU16String()).value();
+        EvokedSet evokedSet = read_evokeds(mne::path_from_utf8(avePath)).value();
 
         StringList include;
         include.push_back(evokedSet.info.ch_names[0]);
         include.push_back(evokedSet.info.ch_names[1]);
         EvokedSet picked = evokedSet.pick_channels(include);
-        QCOMPARE(picked.info.nchan, 2);
+        MNE_COMPARE(picked.info.nchan, 2);
     }
 
     void testEvokedSetSubtractBaseline()
@@ -458,52 +461,52 @@ private slots:
         MatrixXd epoch = MatrixXd::Random(nCh, nSamples);
         // Add a known offset
         epoch.array() += 5.0;
-        [[maybe_unused]] QPair<float, float> baseline(0, 50);
+        [[maybe_unused]] std::pair<float, float> baseline(0, 50);
 
         EvokedSet::subtractBaseline(epoch, 0, 49);
 
         // Mean of baseline region (samples 0..49) per channel should be ~0
         for (int ch = 0; ch < nCh; ++ch) {
             double mean = epoch.row(ch).head(50).mean();
-            QVERIFY(std::abs(mean) < 1e-10);
+            MNE_VERIFY(std::abs(mean) < 1e-10);
         }
     }
 
     // === Raw tests ===
     void testRawClear()
     {
-        QString rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
-        if (!QFile::exists(rawPath)) {
-            QSKIP("Sample raw file not found");
+        std::string rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(rawPath))) {
+            MNE_SKIP("Sample raw file not found");
         }
-        Raw raw = read_raw_fif(rawPath.toStdString()).value();
-        QVERIFY(raw.info.nchan > 0);
+        Raw raw = read_raw_fif(rawPath).value();
+        MNE_VERIFY(raw.info.nchan > 0);
         raw.clear();
-        QCOMPARE(raw.info.nchan, -1);
+        MNE_COMPARE(raw.info.nchan, -1);
     }
 
     void testRawReadSegment()
     {
-        QString rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
-        if (!QFile::exists(rawPath)) {
-            QSKIP("Sample raw file not found");
+        std::string rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(rawPath))) {
+            MNE_SKIP("Sample raw file not found");
         }
-        Raw raw = read_raw_fif(rawPath.toStdString()).value();
+        Raw raw = read_raw_fif(rawPath).value();
 
         MatrixXd data;
         MatrixXd times;
         raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 999);
-        QCOMPARE(data.cols(), 1000);
-        QCOMPARE(data.rows(), raw.info.nchan);
+        MNE_COMPARE(data.cols(), 1000);
+        MNE_COMPARE(data.rows(), raw.info.nchan);
     }
 
     void testRawReadSegmentWithPicks()
     {
-        QString rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
-        if (!QFile::exists(rawPath)) {
-            QSKIP("Sample raw file not found");
+        std::string rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(rawPath))) {
+            MNE_SKIP("Sample raw file not found");
         }
-        Raw raw = read_raw_fif(rawPath.toStdString()).value();
+        Raw raw = read_raw_fif(rawPath).value();
 
         RowVectorXi sel(5);
         sel << 0, 1, 2, 3, 4;
@@ -511,40 +514,39 @@ private slots:
         MatrixXd data;
         MatrixXd times;
         raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 499, sel);
-        QCOMPARE(data.rows(), 5);
-        QCOMPARE(data.cols(), 500);
+        MNE_COMPARE(data.rows(), 5);
+        MNE_COMPARE(data.cols(), 500);
     }
 
     void testRawSaveInfo()
     {
-        QString rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
-        if (!QFile::exists(rawPath)) {
-            QSKIP("Sample raw file not found");
+        std::string rawPath = dataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(rawPath))) {
+            MNE_SKIP("Sample raw file not found");
         }
-        Raw raw = read_raw_fif(rawPath.toStdString()).value();
+        Raw raw = read_raw_fif(rawPath).value();
 
         // Verify info was loaded correctly
-        QVERIFY(raw.info.nchan > 0);
-        QVERIFY(raw.info.sfreq > 0);
-        QVERIFY(!raw.info.chs.empty());
+        MNE_VERIFY(raw.info.nchan > 0);
+        MNE_VERIFY(raw.info.sfreq > 0);
+        MNE_VERIFY(!raw.info.chs.empty());
     }
 
     // === DigPointSet tests ===
     void testDigPointSetCtor()
     {
         DigPointSet dps;
-        QCOMPARE(dps.size(), 0);
+        MNE_COMPARE(dps.size(), 0);
     }
 
     // === Transform tests ===
     void testTransformIdentity()
     {
         mne::Transform trans;
-        QVERIFY(trans.trans.isIdentity(1e-10f));
+        MNE_VERIFY(trans.trans.isIdentity(1e-10f));
     }
 };
 
-QTEST_GUILESS_MAIN(TestFiffExtended)
-#include "test_fiff_extended.moc"
+MNE_TEST_MAIN(TestFiffExtended, MNE_TEST(testCovarianceDefaultCtor), MNE_TEST(testCovarianceCopyCtor), MNE_TEST(testCovarianceAssignment), MNE_TEST(testCovarianceClear), MNE_TEST(testCovariancePickChannels), MNE_TEST(testCovariancePickChannelsExclude), MNE_TEST(testCovarianceSave), MNE_TEST(testCovarianceGrandAverage), MNE_TEST(testCovarianceStreamOutput), MNE_TEST(testCovarianceFromSampleFile), MNE_TEST(testCovarianceRegularize), MNE_TEST(testCovariancePrepareNoiseCov), MNE_TEST(testEventsDefaultCtor), MNE_TEST(testEventsWriteReadAsciiRoundTrip), MNE_TEST(testEventsReadAsciiThreeFieldLines), MNE_TEST(testEventsWriteReadFifRoundTrip), MNE_TEST(testInfoDefaultCtor), MNE_TEST(testInfoPickInfo), MNE_TEST(testInfoGetCurrentComp), MNE_TEST(testInfoSetCurrentComp), MNE_TEST(testInfoWriteToStream), MNE_TEST(testInfoFromRawFile), MNE_TEST(testProjectionActivate), MNE_TEST(testProjectionMakeProjector), MNE_TEST(testEvokedSetReadFromFile), MNE_TEST(testEvokedSetPickChannels), MNE_TEST(testEvokedSetSubtractBaseline), MNE_TEST(testRawClear), MNE_TEST(testRawReadSegment), MNE_TEST(testRawReadSegmentWithPicks), MNE_TEST(testRawSaveInfo), MNE_TEST(testDigPointSetCtor), MNE_TEST(testTransformIdentity))
 
 #include <vector>

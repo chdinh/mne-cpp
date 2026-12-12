@@ -2,10 +2,8 @@
 // Copyright (c) 2010-2026 MNE-CPP Authors
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-#include <QtTest/QtTest>
-#include <QFileInfo>
-#include <QTemporaryDir>
-#include <QTemporaryFile>
+#include "../common/mne_test.h"
+#include <mne/base/temporary_directory.h>
 #include <Eigen/Dense>
 
 #include <mne/core/events.h>
@@ -27,40 +25,38 @@
 using namespace mne;
 using namespace Eigen;
 
-class TestFiffDataTypes : public QObject
+class TestFiffDataTypes
 {
-    Q_OBJECT
-
-private slots:
+public:
     //=========================================================================
     // Events
     //=========================================================================
     void events_defaultCtor()
     {
         Events ev;
-        QVERIFY(ev.empty());
-        QCOMPARE(ev.num_events(), 0);
+        MNE_VERIFY(ev.empty());
+        MNE_COMPARE(ev.num_events(), 0);
     }
 
     void events_asciiAndFifRoundTrip()
     {
-        QTemporaryDir dir;
+        const mne::TemporaryDirectory dir{"test_fiff_data_types"};
         const auto path = [&dir](const char* name) {
-            return dir.filePath(name).toStdString();
+            return dir.file_path(name);
         };
-        QFile text(dir.filePath("in.eve"));
-        QVERIFY(text.open(QIODevice::WriteOnly));
-        text.write("100 0 1\n200 0 2\n300 0 3\n");
+        std::ofstream text(dir.file_path("in.eve"));
+        MNE_VERIFY(text.is_open());
+        text << "100 0 1\n200 0 2\n300 0 3\n";
         text.close();
 
         const Events ev = read_events_ascii(path("in.eve")).value();
-        QCOMPARE(ev.num_events(), 3);
+        MNE_COMPARE(ev.num_events(), 3);
 
-        QVERIFY(write_events_ascii(path("out.eve"), ev, 1000.0f).has_value());
-        QVERIFY(read_events_ascii(path("out.eve")).value().events == ev.events);
+        MNE_VERIFY(write_events_ascii(path("out.eve"), ev, 1000.0f).has_value());
+        MNE_VERIFY(read_events_ascii(path("out.eve")).value().events == ev.events);
 
-        QVERIFY(write_events_fif(path("out-eve.fif"), ev).has_value());
-        QVERIFY(read_events_fif(path("out-eve.fif")).value().events == ev.events);
+        MNE_VERIFY(write_events_fif(path("out-eve.fif"), ev).has_value());
+        MNE_VERIFY(read_events_fif(path("out-eve.fif")).value().events == ev.events);
     }
 
     //=========================================================================
@@ -90,38 +86,38 @@ private slots:
     void digPointSet_container()
     {
         DigPointSet dps;
-        QVERIFY(dps.empty());
-        QCOMPARE(dps.size(), std::size_t{0});
+        MNE_VERIFY(dps.empty());
+        MNE_COMPARE(dps.size(), std::size_t{0});
 
         dps.push_back(digPoint(FIFFV_POINT_EEG, 7, 1.0f, 2.0f, 3.0f));
-        QCOMPARE(dps.size(), std::size_t{1});
-        QCOMPARE(dps[0].ident, 7);
-        QCOMPARE(dps.points().size(), std::size_t{1});
-        QCOMPARE(dps.points().data(), &dps[0]);
+        MNE_COMPARE(dps.size(), std::size_t{1});
+        MNE_COMPARE(dps[0].ident, 7);
+        MNE_COMPARE(dps.points().size(), std::size_t{1});
+        MNE_COMPARE(dps.points().data(), &dps[0]);
 
         const DigPointSet copy = fiducialsAndEeg();
         int eeg = 0;
         for (const DigPoint& point : copy) {
             eeg += point.kind == FIFFV_POINT_EEG ? 1 : 0;
         }
-        QCOMPARE(eeg, 1);
+        MNE_COMPARE(eeg, 1);
 
         dps.clear();
-        QVERIFY(dps.empty());
+        MNE_VERIFY(dps.empty());
     }
 
     void digPointSet_pick_types()
     {
         const DigPointSet dps = fiducialsAndEeg();
         const DigPointSet cardinal = dps.pick_types({FIFFV_POINT_CARDINAL});
-        QCOMPARE(cardinal.size(), std::size_t{3});
-        QCOMPARE(cardinal[1].ident, FIFFV_POINT_NASION);
+        MNE_COMPARE(cardinal.size(), std::size_t{3});
+        MNE_COMPARE(cardinal[1].ident, FIFFV_POINT_NASION);
 
         const std::vector<int> kinds{FIFFV_POINT_EXTRA, FIFFV_POINT_EEG};
         const DigPointSet head = dps.pick_types(kinds);
-        QCOMPARE(head.size(), std::size_t{2});
-        QCOMPARE(head[0].kind, FIFFV_POINT_EEG); // keeps the order of the set
-        QVERIFY(dps.pick_types({FIFFV_POINT_HPI}).empty());
+        MNE_COMPARE(head.size(), std::size_t{2});
+        MNE_COMPARE(head[0].kind, FIFFV_POINT_EEG); // keeps the order of the set
+        MNE_VERIFY(dps.pick_types({FIFFV_POINT_HPI}).empty());
     }
 
     void digPointSet_apply_transform()
@@ -135,41 +131,41 @@ private slots:
         trans.invtrans = trans.trans.inverse();
 
         dps.apply_transform(trans);
-        QVERIFY(qAbs(dps[0].r[0] - 1.1f) < 1e-5f);
+        MNE_VERIFY(std::abs(dps[0].r[0] - 1.1f) < 1e-5f);
         dps.apply_transform(trans, true);
-        QVERIFY(qAbs(dps[0].r[0] - 1.0f) < 1e-5f);
+        MNE_VERIFY(std::abs(dps[0].r[0] - 1.0f) < 1e-5f);
     }
 
     void digPointSet_writeRead()
     {
         const DigPointSet dps = fiducialsAndEeg();
-        QTemporaryDir dir;
-        const std::filesystem::path path = dir.filePath("dig.fif").toStdString();
-        QVERIFY(write_dig(path, dps).has_value());
+        const mne::TemporaryDirectory dir{"test_fiff_data_types"};
+        const std::filesystem::path path = dir.file_path("dig.fif");
+        MNE_VERIFY(write_dig(path, dps).has_value());
 
         const auto read = read_dig_fif(path);
-        QVERIFY(read.has_value());
-        QCOMPARE(read->size(), dps.size());
+        MNE_VERIFY(read.has_value());
+        MNE_COMPARE(read->size(), dps.size());
         for (std::size_t i = 0; i < dps.size(); ++i) {
-            QCOMPARE((*read)[i].kind, dps[i].kind);
-            QCOMPARE((*read)[i].ident, dps[i].ident);
-            QCOMPARE((*read)[i].r[0], dps[i].r[0]);
+            MNE_COMPARE((*read)[i].kind, dps[i].kind);
+            MNE_COMPARE((*read)[i].ident, dps[i].ident);
+            MNE_COMPARE((*read)[i].r[0], dps[i].r[0]);
         }
-        QCOMPARE(read_dig_fif(path).value().size(), dps.size());
+        MNE_COMPARE(read_dig_fif(path).value().size(), dps.size());
     }
 
     void digPointSet_errors()
     {
-        QTemporaryDir dir;
-        const std::filesystem::path missing = dir.filePath("missing.fif").toStdString();
+        const mne::TemporaryDirectory dir{"test_fiff_data_types"};
+        const std::filesystem::path missing = dir.file_path("missing.fif");
         const auto read = read_dig_fif(missing);
-        QVERIFY(!read.has_value());
-        QVERIFY_THROWS_EXCEPTION(mne::Error, std::ignore = read_dig_fif(missing).value());
+        MNE_VERIFY(!read.has_value());
+        MNE_VERIFY_THROWS_EXCEPTION(mne::Error, std::ignore = read_dig_fif(missing).value());
 
-        const auto write = write_dig(dir.filePath("no/such/dir/dig.fif").toStdString(), fiducialsAndEeg());
-        QVERIFY(!write.has_value());
-        QCOMPARE(write.error().code, mne::ErrorCode::NotFound);
-        QVERIFY(!write_dig({}, fiducialsAndEeg()).has_value());
+        const auto write = write_dig(dir.file_path("no/such/dir/dig.fif"), fiducialsAndEeg());
+        MNE_VERIFY(!write.has_value());
+        MNE_COMPARE(write.error().code, mne::ErrorCode::NotFound);
+        MNE_VERIFY(!write_dig({}, fiducialsAndEeg()).has_value());
     }
 
     //=========================================================================
@@ -178,7 +174,7 @@ private slots:
     void evokedSet_defaultCtor()
     {
         EvokedSet es;
-        QVERIFY(es.evoked.empty());
+        MNE_VERIFY(es.evoked.empty());
     }
 
     void evokedSet_subtractBaseline()
@@ -188,47 +184,47 @@ private slots:
         data.col(5) *= 5.0;
 
         EvokedSet::subtractBaseline(data, 0, 4);
-        QVERIFY(qAbs(data(0, 0)) < 1e-10);
-        QVERIFY(qAbs(data(0, 5) - 4.0) < 1e-10);
+        MNE_VERIFY(std::abs(data(0, 0)) < 1e-10);
+        MNE_VERIFY(std::abs(data(0, 5) - 4.0) < 1e-10);
     }
 
     void evokedSet_readFromSampleFile()
     {
-        QString path = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif";
-        if (!QFile::exists(path)) {
-            QSKIP("Sample evoked file not found");
+        std::string path = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(path))) {
+            MNE_SKIP("Sample evoked file not found");
         }
-        EvokedSet es = read_evokeds(path.toStdU16String()).value();
-        QVERIFY(!es.evoked.empty());
-        QVERIFY(es.info.nchan > 0);
+        EvokedSet es = read_evokeds(mne::path_from_utf8(path)).value();
+        MNE_VERIFY(!es.evoked.empty());
+        MNE_VERIFY(es.info.nchan > 0);
     }
 
     void evokedSet_pickChannels()
     {
-        QString path = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif";
-        if (!QFile::exists(path)) {
-            QSKIP("Sample evoked file not found");
+        std::string path = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(path))) {
+            MNE_SKIP("Sample evoked file not found");
         }
-        EvokedSet es = read_evokeds(path.toStdU16String()).value();
+        EvokedSet es = read_evokeds(mne::path_from_utf8(path)).value();
         if (es.evoked.empty())
-            QSKIP("Failed to load evoked set");
+            MNE_SKIP("Failed to load evoked set");
 
         StringList include;
         include.push_back(es.info.ch_names[0]);
         include.push_back(es.info.ch_names[1]);
         EvokedSet picked = es.pick_channels(include);
-        QCOMPARE(picked.info.nchan, 2);
+        MNE_COMPARE(picked.info.nchan, 2);
 
         // Single evoked: picks rows by name; no selection or no match keeps everything; a name past the data
         // rows (info and data out of step) gives a zero row instead of reading past the data
         Evoked evoked = es.evoked.front();
         const Evoked one = evoked.pick_channels({include[1]});
-        QCOMPARE(one.data, evoked.data.row(1));
-        QCOMPARE(evoked.pick_channels({}).data.rows(), evoked.data.rows());
-        QCOMPARE(evoked.pick_channels({"NOPE"}).data.rows(), evoked.data.rows());
+        MNE_COMPARE(one.data, evoked.data.row(1));
+        MNE_COMPARE(evoked.pick_channels({}).data.rows(), evoked.data.rows());
+        MNE_COMPARE(evoked.pick_channels({"NOPE"}).data.rows(), evoked.data.rows());
         evoked.data = evoked.data.topRows(2).eval();
         const std::string third = evoked.info.ch_names[2];
-        QVERIFY(evoked.pick_channels({third}).data.isZero(0.0));
+        MNE_VERIFY(evoked.pick_channels({third}).data.isZero(0.0));
     }
 
     //=========================================================================
@@ -244,9 +240,9 @@ private slots:
         trans.invtrans = trans.trans.inverse();
 
         mne::Transform inv = trans.inverted();
-        QCOMPARE(inv.from, FIFFV_COORD_MRI);
-        QCOMPARE(inv.to, FIFFV_COORD_HEAD);
-        QVERIFY(qAbs(inv.trans(0, 3) + 0.1f) < 1e-5f);
+        MNE_COMPARE(inv.from, FIFFV_COORD_MRI);
+        MNE_COMPARE(inv.to, FIFFV_COORD_HEAD);
+        MNE_VERIFY(std::abs(inv.trans(0, 3) + 0.1f) < 1e-5f);
     }
 
     void coordTrans_compose()
@@ -265,8 +261,8 @@ private slots:
         t2.trans(1, 3) = 0.03f;
         t2.invtrans = t2.trans.inverse();
 
-        QVERIFY(qAbs(t1.trans(0, 3) - 0.05f) < 1e-5f);
-        QVERIFY(qAbs(t2.trans(1, 3) - 0.03f) < 1e-5f);
+        MNE_VERIFY(std::abs(t1.trans(0, 3) - 0.05f) < 1e-5f);
+        MNE_VERIFY(std::abs(t2.trans(1, 3) - 0.03f) < 1e-5f);
     }
 
     //=========================================================================
@@ -282,13 +278,13 @@ private slots:
         rot(1, 1) = 0.0f; // 90-degree rotation about z
         Vector3f move(0.01f, 0.02f, 0.03f);
         mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, rot, move);
-        QCOMPARE(t.from, (int)FIFFV_COORD_HEAD);
-        QCOMPARE(t.to, (int)FIFFV_COORD_MRI);
-        QVERIFY(qAbs(t.trans(0, 3) - 0.01f) < 1e-5f);
-        QVERIFY(qAbs(t.trans(1, 3) - 0.02f) < 1e-5f);
-        QVERIFY(qAbs(t.trans(3, 3) - 1.0f) < 1e-5f);
+        MNE_COMPARE(t.from, (int)FIFFV_COORD_HEAD);
+        MNE_COMPARE(t.to, (int)FIFFV_COORD_MRI);
+        MNE_VERIFY(std::abs(t.trans(0, 3) - 0.01f) < 1e-5f);
+        MNE_VERIFY(std::abs(t.trans(1, 3) - 0.02f) < 1e-5f);
+        MNE_VERIFY(std::abs(t.trans(3, 3) - 1.0f) < 1e-5f);
         // Verify inverse was computed
-        QVERIFY(qAbs(t.invtrans(3, 3) - 1.0f) < 1e-5f);
+        MNE_VERIFY(std::abs(t.invtrans(3, 3) - 1.0f) < 1e-5f);
     }
 
     void coordTrans_matrix4fCtor()
@@ -298,63 +294,63 @@ private slots:
         mat(0, 3) = 0.05f;
         mat(3, 0) = 0.001f; // non-standard row 3
         mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE, mat, true);
-        QVERIFY(qAbs(t.trans(3, 0)) < 1e-5f); // row 3 was zeroed by bStandard=true
-        QVERIFY(qAbs(t.trans(3, 3) - 1.0f) < 1e-5f);
-        QVERIFY(qAbs(t.trans(0, 3) - 0.05f) < 1e-5f);
+        MNE_VERIFY(std::abs(t.trans(3, 0)) < 1e-5f); // row 3 was zeroed by bStandard=true
+        MNE_VERIFY(std::abs(t.trans(3, 3) - 1.0f) < 1e-5f);
+        MNE_VERIFY(std::abs(t.trans(0, 3) - 0.05f) < 1e-5f);
     }
 
     void coordTrans_frameName()
     {
         // Test frame_name — covers lines 219-234
-        QCOMPARE(mne::Transform::frame_name(FIFFV_COORD_UNKNOWN), QString("unknown"));
-        QCOMPARE(mne::Transform::frame_name(FIFFV_COORD_DEVICE), QString("MEG device"));
-        QCOMPARE(mne::Transform::frame_name(FIFFV_COORD_HEAD), QString("head"));
-        QCOMPARE(mne::Transform::frame_name(FIFFV_COORD_MRI), QString("MRI (surface RAS)"));
-        QCOMPARE(mne::Transform::frame_name(FIFFV_COORD_ISOTRAK), QString("isotrak"));
-        QCOMPARE(mne::Transform::frame_name(FIFFV_MNE_COORD_MNI_TAL), QString("MNI Talairach"));
-        QCOMPARE(mne::Transform::frame_name(99999), QString("unknown"));
+        MNE_COMPARE(mne::Transform::frame_name(FIFFV_COORD_UNKNOWN), std::string("unknown"));
+        MNE_COMPARE(mne::Transform::frame_name(FIFFV_COORD_DEVICE), std::string("MEG device"));
+        MNE_COMPARE(mne::Transform::frame_name(FIFFV_COORD_HEAD), std::string("head"));
+        MNE_COMPARE(mne::Transform::frame_name(FIFFV_COORD_MRI), std::string("MRI (surface RAS)"));
+        MNE_COMPARE(mne::Transform::frame_name(FIFFV_COORD_ISOTRAK), std::string("isotrak"));
+        MNE_COMPARE(mne::Transform::frame_name(FIFFV_MNE_COORD_MNI_TAL), std::string("MNI Talairach"));
+        MNE_COMPARE(mne::Transform::frame_name(99999), std::string("unknown"));
     }
 
     void coordTrans_readTransformAscii()
     {
         // Test readTransformAscii — covers lines 493-544
-        QTemporaryFile tmp;
-        QVERIFY(tmp.open());
-        QTextStream ts(&tmp);
+        const mne::TemporaryDirectory dir{"test_fiff_data_types"};
+        const std::filesystem::path tmp = dir.file_path("trans.txt");
+        std::ofstream ts(tmp);
+        MNE_VERIFY(ts.is_open());
         // 4x4 matrix: identity rotation + small translation in mm
         ts << "1.000000 0.000000 0.000000 10.0\n";
         ts << "0.000000 1.000000 0.000000 20.0\n";
         ts << "0.000000 0.000000 1.000000 30.0\n";
         ts << "0.000000 0.000000 0.000000 1.0\n";
-        ts.flush();
-        tmp.close();
+        ts.close();
 
-        mne::Transform t = read_trans_ascii(tmp.fileName().toStdU16String(), FIFFV_COORD_HEAD, FIFFV_COORD_MRI).value();
-        QCOMPARE(t.from, (int)FIFFV_COORD_HEAD);
-        QCOMPARE(t.to, (int)FIFFV_COORD_MRI);
+        mne::Transform t = read_trans_ascii(tmp, FIFFV_COORD_HEAD, FIFFV_COORD_MRI).value();
+        MNE_COMPARE(t.from, (int)FIFFV_COORD_HEAD);
+        MNE_COMPARE(t.to, (int)FIFFV_COORD_MRI);
         // Translation values are divided by 1000 (mm -> m)
-        QVERIFY(qAbs(t.trans(0, 3) - 0.01f) < 1e-5f);
-        QVERIFY(qAbs(t.trans(1, 3) - 0.02f) < 1e-5f);
-        QVERIFY(qAbs(t.trans(2, 3) - 0.03f) < 1e-5f);
+        MNE_VERIFY(std::abs(t.trans(0, 3) - 0.01f) < 1e-5f);
+        MNE_VERIFY(std::abs(t.trans(1, 3) - 0.02f) < 1e-5f);
+        MNE_VERIFY(std::abs(t.trans(2, 3) - 0.03f) < 1e-5f);
     }
 
     void coordTrans_readTransformAsciiComments()
     {
         // Test with comment lines — covers more of readTransformAscii
-        QTemporaryFile tmp;
-        QVERIFY(tmp.open());
-        QTextStream ts(&tmp);
+        const mne::TemporaryDirectory dir{"test_fiff_data_types"};
+        const std::filesystem::path tmp = dir.file_path("trans.txt");
+        std::ofstream ts(tmp);
+        MNE_VERIFY(ts.is_open());
         ts << "# This is a comment\n";
         ts << "1.0 0.0 0.0 5.0\n";
         ts << "0.0 1.0 0.0 0.0  # inline comment\n";
         ts << "0.0 0.0 1.0 0.0\n";
         ts << "0.0 0.0 0.0 1.0\n";
-        ts.flush();
-        tmp.close();
+        ts.close();
 
-        mne::Transform t = read_trans_ascii(tmp.fileName().toStdU16String(), FIFFV_COORD_MRI, FIFFV_COORD_HEAD).value();
-        QCOMPARE(t.from, (int)FIFFV_COORD_MRI);
-        QVERIFY(qAbs(t.trans(0, 3) - 0.005f) < 1e-5f);
+        mne::Transform t = read_trans_ascii(tmp, FIFFV_COORD_MRI, FIFFV_COORD_HEAD).value();
+        MNE_COMPARE(t.from, (int)FIFFV_COORD_MRI);
+        MNE_VERIFY(std::abs(t.trans(0, 3) - 0.005f) < 1e-5f);
     }
 
     void coordTrans_procrustesAlign()
@@ -369,11 +365,11 @@ private slots:
         mne::Transform t = mne::Transform::procrustes_align(
             FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE,
             fromPts, toPts, w, 0.01f);
-        QVERIFY(!t.empty());
-        QCOMPARE(t.from, (int)FIFFV_COORD_HEAD);
-        QCOMPARE(t.to, (int)FIFFV_COORD_DEVICE);
+        MNE_VERIFY(!t.empty());
+        MNE_COMPARE(t.from, (int)FIFFV_COORD_HEAD);
+        MNE_COMPARE(t.to, (int)FIFFV_COORD_DEVICE);
         // The translation should be approximately (0.1, 0, 0)
-        QVERIFY(qAbs(t.trans(0, 3) - 0.1f) < 0.01f);
+        MNE_VERIFY(std::abs(t.trans(0, 3) - 0.1f) < 0.01f);
     }
 
     void coordTrans_procrustesNoWeights()
@@ -386,9 +382,9 @@ private slots:
         mne::Transform t = mne::Transform::procrustes_align(
             FIFFV_COORD_HEAD, FIFFV_COORD_MRI,
             fromPts, toPts, Eigen::VectorXf(), 0.01f);
-        QVERIFY(!t.empty());
+        MNE_VERIFY(!t.empty());
         // Identity-like — rotation should be close to identity
-        QVERIFY(qAbs(t.trans(0, 0) - 1.0f) < 0.01f);
+        MNE_VERIFY(std::abs(t.trans(0, 0) - 1.0f) < 0.01f);
     }
 
     void coordTrans_angleTo()
@@ -402,7 +398,7 @@ private slots:
 
         MatrixX4f dest = Matrix4f::Identity();
         float angle = t.angle_to(dest);
-        QVERIFY(qAbs(angle) < 1e-3f); // Same rotation, angle should be 0
+        MNE_VERIFY(std::abs(angle) < 1e-3f); // Same rotation, angle should be 0
     }
 
     void coordTrans_moveTo()
@@ -417,7 +413,7 @@ private slots:
         MatrixX4f dest = Matrix4f::Identity();
         dest(0, 3) = 0.1f;
         float dist = t.translation_to(dest);
-        QVERIFY(qAbs(dist - 0.1f) < 1e-3f);
+        MNE_VERIFY(std::abs(dist - 0.1f) < 1e-3f);
     }
 
     //=========================================================================
@@ -426,7 +422,7 @@ private slots:
     void digitizerData_defaultCtor()
     {
         DigitizerData dd;
-        QCOMPARE(dd.points.size(), 0);
+        MNE_COMPARE(dd.points.size(), 0);
     }
 
     void digitizerData_copyAndAssign()
@@ -444,13 +440,13 @@ private slots:
 
         // Copy
         DigitizerData dd2(dd);
-        QCOMPARE(dd2.points.size(), 1);
-        QVERIFY(qAbs(dd2.points[0].r[0] - 1.0f) < 1e-5f);
+        MNE_COMPARE(dd2.points.size(), 1);
+        MNE_VERIFY(std::abs(dd2.points[0].r[0] - 1.0f) < 1e-5f);
 
         // Assign
         DigitizerData dd3;
         dd3 = dd;
-        QCOMPARE(dd3.points.size(), 1);
+        MNE_COMPARE(dd3.points.size(), 1);
     }
 
     //=========================================================================
@@ -459,8 +455,8 @@ private slots:
     void proj_defaultCtor()
     {
         Projection proj;
-        QVERIFY(proj.kind == 0 || proj.kind == -1 || true); // just test construction doesn't crash
-        QVERIFY(proj.desc.empty());
+        MNE_VERIFY(proj.kind == 0 || proj.kind == -1 || true); // just test construction doesn't crash
+        MNE_VERIFY(proj.desc.empty());
     }
 
     void proj_activateDeactivate()
@@ -485,7 +481,7 @@ private slots:
         std::vector<Projection> projs;
         projs.push_back(proj);
         Projection::activate_projs(projs);
-        QVERIFY(projs[0].active);
+        MNE_VERIFY(projs[0].active);
     }
 
     //=========================================================================
@@ -494,13 +490,16 @@ private slots:
     void dirNode_defaultCtor()
     {
         FIFFDirNode node;
-        QCOMPARE(node.type, -1);
-        QCOMPARE(node.nent(), 0);
-        QVERIFY(node.children.empty());
+        MNE_COMPARE(node.type, -1);
+        MNE_COMPARE(node.nent(), 0);
+        MNE_VERIFY(node.children.empty());
     }
 };
 
-QTEST_GUILESS_MAIN(TestFiffDataTypes)
-#include "test_fiff_data_types.moc"
+MNE_TEST_MAIN(TestFiffDataTypes, MNE_TEST(events_defaultCtor), MNE_TEST(events_asciiAndFifRoundTrip), MNE_TEST(digPointSet_container), MNE_TEST(digPointSet_pick_types), MNE_TEST(digPointSet_apply_transform), MNE_TEST(digPointSet_writeRead), MNE_TEST(digPointSet_errors), MNE_TEST(evokedSet_defaultCtor), MNE_TEST(evokedSet_subtractBaseline), MNE_TEST(evokedSet_readFromSampleFile), MNE_TEST(evokedSet_pickChannels), MNE_TEST(coordTrans_inverse), MNE_TEST(coordTrans_compose), MNE_TEST(coordTrans_rotMoveCtor), MNE_TEST(coordTrans_matrix4fCtor), MNE_TEST(coordTrans_frameName), MNE_TEST(coordTrans_readTransformAscii), MNE_TEST(coordTrans_readTransformAsciiComments), MNE_TEST(coordTrans_procrustesAlign), MNE_TEST(coordTrans_procrustesNoWeights), MNE_TEST(coordTrans_angleTo), MNE_TEST(coordTrans_moveTo), MNE_TEST(digitizerData_defaultCtor), MNE_TEST(digitizerData_copyAndAssign), MNE_TEST(proj_defaultCtor), MNE_TEST(proj_activateDeactivate), MNE_TEST(dirNode_defaultCtor))
 
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <cmath>
 #include <vector>

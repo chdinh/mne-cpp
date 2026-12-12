@@ -26,24 +26,28 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
+#include <mne/base/temporary_directory.h>
 #include <mne/core/raw.h>
 #include <mne/base/string_utils.h>
 #include <mne/core/info.h>
 #include <mne/io/fiff/fiff_raw_io.h>
 
 //=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QFile>
-#include <QTemporaryDir>
-
-//=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
 #include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <filesystem>
+#include <format>
+#include <string>
+#include <vector>
+#include <cmath>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -56,11 +60,9 @@ using namespace Eigen;
 /**
  * Cross validates write_raw_fif against mne-python.
  */
-class TestFiffRawSavePython : public QObject
+class TestFiffRawSavePython
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void savesSubRange_data();
     void savesSubRange();
@@ -69,8 +71,8 @@ private slots:
 private:
     RowVectorXi picks() const;
 
-    QString m_rawPath;
-    QTemporaryDir m_dir;
+    std::string m_rawPath;
+    const mne::TemporaryDirectory m_dir{"test_fiff_raw_save_python"};
     Raw m_raw;
 };
 
@@ -78,12 +80,12 @@ private:
 
 void TestFiffRawSavePython::initTestCase()
 {
-    m_rawPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
-    QVERIFY2(QFile::exists(m_rawPath), "test data missing");
-    QVERIFY(m_dir.isValid());
-    m_raw = read_raw_fif(m_rawPath.toStdString()).value();
-    QCOMPARE(m_raw.first_samp, 12900);
-    QCOMPARE(m_raw.last_samp, 12900 + 6007 - 1);
+    m_rawPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(m_rawPath)), "test data missing");
+    MNE_VERIFY(m_dir.is_valid());
+    m_raw = read_raw_fif(m_rawPath).value();
+    MNE_COMPARE(m_raw.first_samp, 12900);
+    MNE_COMPARE(m_raw.last_samp, 12900 + 6007 - 1);
 }
 
 //=============================================================================================================
@@ -91,10 +93,10 @@ void TestFiffRawSavePython::initTestCase()
 RowVectorXi TestFiffRawSavePython::picks() const
 {
     // FIFF readers store channel names without spaces.
-    const QStringList names{"MEG 0113", "MEG 0112", "MEG 0111", "EEG 001", "STI 014", "EOG 061"};
-    RowVectorXi sel(names.size());
-    for (int k = 0; k < names.size(); ++k)
-        sel[k] = static_cast<int>(mne::index_of(m_raw.info.ch_names, names[k].toStdString()));
+    const std::vector<std::string> names{"MEG 0113", "MEG 0112", "MEG 0111", "EEG 001", "STI 014", "EOG 061"};
+    RowVectorXi sel(std::ssize(names));
+    for (int k = 0; k < std::ssize(names); ++k)
+        sel[k] = static_cast<int>(mne::index_of(m_raw.info.ch_names, names[k]));
     return sel;
 }
 
@@ -102,65 +104,64 @@ RowVectorXi TestFiffRawSavePython::picks() const
 
 void TestFiffRawSavePython::savesSubRange_data()
 {
-    QTest::addColumn<int>("decim");
-    QTest::addColumn<int>("nsamp");
-    QTest::addColumn<double>("dataAbsSum");
-    QTest::addColumn<int>("stimNonZero");
+    mne::test::add_column<int>("decim");
+    mne::test::add_column<int>("nsamp");
+    mne::test::add_column<double>("dataAbsSum");
+    mne::test::add_column<int>("stimNonZero");
 
-    QTest::newRow("full rate") << 1 << 2000 << 1.3197711899707521e-05 << -1;
-    QTest::newRow("decim 3") << 3 << 667 << 4.401910028848629e-06 << 15;
+    mne::test::new_row("full rate") << 1 << 2000 << 1.3197711899707521e-05 << -1;
+    mne::test::new_row("decim 3") << 3 << 667 << 4.401910028848629e-06 << 15;
 }
 
 void TestFiffRawSavePython::savesSubRange()
 {
-    QFETCH(int, decim);
-    QFETCH(int, nsamp);
-    QFETCH(double, dataAbsSum);
-    QFETCH(int, stimNonZero);
+    MNE_FETCH(int, decim);
+    MNE_FETCH(int, nsamp);
+    MNE_FETCH(double, dataAbsSum);
+    MNE_FETCH(int, stimNonZero);
 
     const RowVectorXi sel = picks();
-    QVERIFY(sel.minCoeff() >= 0);
-    const QString path = m_dir.filePath(QStringLiteral("save-decim%1-raw.fif").arg(decim));
+    MNE_VERIFY(sel.minCoeff() >= 0);
+    const std::string path = mne::utf8_from_path(m_dir.file_path(std::format("save-decim{}-raw.fif", decim)));
     {
-        QVERIFY(write_raw_fif(path.toStdString(), m_raw, sel, decim, 13900, 15899));
+        MNE_VERIFY(write_raw_fif(path, m_raw, sel, decim, 13900, 15899));
     }
 
-    Raw back = read_raw_fif(path.toStdString()).value();
-    QCOMPARE(back.info.nchan, 6);
-    QCOMPARE(back.info.ch_names[4], QString("STI 014"));
-    QCOMPARE(back.first_samp, decim == 1 ? 13900 : 13900 / decim);
-    QCOMPARE(back.last_samp - back.first_samp + 1, nsamp);
-    QVERIFY(std::abs(back.info.sfreq - 300.3074951171875 / decim) < 1e-3);
+    Raw back = read_raw_fif(path).value();
+    MNE_COMPARE(back.info.nchan, 6);
+    MNE_COMPARE(back.info.ch_names[4], std::string("STI 014"));
+    MNE_COMPARE(back.first_samp, decim == 1 ? 13900 : 13900 / decim);
+    MNE_COMPARE(back.last_samp - back.first_samp + 1, nsamp);
+    MNE_VERIFY(std::abs(back.info.sfreq - 300.3074951171875 / decim) < 1e-3);
 
     MatrixXd data;
     MatrixXd times;
-    QVERIFY(back.read_raw_segment(data, times, back.first_samp, back.last_samp));
-    QCOMPARE(static_cast<int>(data.cols()), nsamp);
+    MNE_VERIFY(back.read_raw_segment(data, times, back.first_samp, back.last_samp));
+    MNE_COMPARE(static_cast<int>(data.cols()), nsamp);
 
     double sum = 0.0;
     for (int c : {0, 1, 2, 3, 5})
         sum += data.row(c).cwiseAbs().sum();
-    QVERIFY2(std::abs(sum - dataAbsSum) < 1e-5 * dataAbsSum, qPrintable(QStringLiteral("data abs sum %1").arg(sum, 0, 'g', 12)));
+    MNE_VERIFY2(std::abs(sum - dataAbsSum) < 1e-5 * dataAbsSum, std::format("data abs sum {:.12g}", sum));
 
     // The trigger keeps its integer codes.
-    QVERIFY((data.row(4).array() == data.row(4).array().round()).all());
+    MNE_VERIFY((data.row(4).array() == data.row(4).array().round()).all());
     if (stimNonZero >= 0)
-        QCOMPARE(static_cast<int>((data.row(4).array() != 0.0).count()), stimNonZero);
+        MNE_COMPARE(static_cast<int>((data.row(4).array() != 0.0).count()), stimNonZero);
 
     // Times start at the first written sample.
-    QVERIFY(std::abs(times(0, 0) - back.first_samp / back.info.sfreq) < 1e-6);
+    MNE_VERIFY(std::abs(times(0, 0) - back.first_samp / back.info.sfreq) < 1e-6);
 }
 
 //=============================================================================================================
 
 void TestFiffRawSavePython::rejectsInvalidRange()
 {
-    QVERIFY(!write_raw_fif(m_dir.filePath("invalid-raw.fif").toStdString(), m_raw, picks(), 1, 15000, 14000));
+    MNE_VERIFY(!write_raw_fif(m_dir.file_path("invalid-raw.fif"), m_raw, picks(), 1, 15000, 14000));
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestFiffRawSavePython)
-#include "test_fiff_raw_save_python.moc"
+MNE_TEST_MAIN(TestFiffRawSavePython, MNE_TEST_DATA(savesSubRange), MNE_TEST(rejectsInvalidRange))

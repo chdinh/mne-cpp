@@ -14,6 +14,9 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/io/io.h>
 #include <mne/io/fiff/fiff_stream.h>
 #include <mne/core/raw.h>
@@ -35,15 +38,6 @@
 #include <mne/io/fiff/fiff_raw_io.h>
 
 //=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QCoreApplication>
-#include <QFile>
-#include <QTemporaryDir>
-
-//=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
@@ -54,6 +48,12 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <filesystem>
+#include <format>
+#include <string>
+#include <algorithm>
+#include <utility>
+#include <cmath>
 #include <memory>
 
 //=============================================================================================================
@@ -65,11 +65,9 @@ using namespace Eigen;
 
 //=============================================================================================================
 
-class TestFiffCoverage : public QObject
+class TestFiffCoverage
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // --- FIFFStream: get_evoked_entries ---
@@ -116,35 +114,35 @@ private slots:
     void cleanupTestCase();
 
 private:
-    QString rawPath() const
+    std::string rawPath() const
     {
         return m_sTestDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
     }
-    QString avePath() const
+    std::string avePath() const
     {
         return m_sTestDataPath + "/MEG/sample/sample_audvis-ave.fif";
     }
-    QString covPath() const
+    std::string covPath() const
     {
         return m_sTestDataPath + "/MEG/sample/sample_audvis-cov.fif";
     }
-    QString fwdPath() const
+    std::string fwdPath() const
     {
         return m_sTestDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
     }
 
-    QString m_sTestDataPath;
-    QTemporaryDir m_tmpDir;
+    std::string m_sTestDataPath;
+    const mne::TemporaryDirectory m_tmpDir{"test_fiff_coverage"};
 };
 
 //=============================================================================================================
 
 void TestFiffCoverage::initTestCase()
 {
-    m_sTestDataPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
-    QVERIFY2(QFile::exists(rawPath()),
-             qPrintable(QString("Test data not found: %1").arg(rawPath())));
-    QVERIFY(m_tmpDir.isValid());
+    m_sTestDataPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(rawPath())),
+                std::format("Test data not found: {}", rawPath()));
+    MNE_VERIFY(m_tmpDir.is_valid());
 }
 
 //=============================================================================================================
@@ -153,45 +151,45 @@ void TestFiffCoverage::initTestCase()
 
 void TestFiffCoverage::testGetEvokedEntries()
 {
-    QVERIFY2(QFile::exists(avePath()),
-             qPrintable(QString("Evoked test data not found: %1").arg(avePath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(avePath())),
+                std::format("Evoked test data not found: {}", avePath()));
 
-    FIFFStream stream(avePath().toStdU16String());
-    QVERIFY(stream.open());
+    FIFFStream stream(mne::path_from_utf8(avePath()));
+    MNE_VERIFY(stream.open());
 
     // Find evoked nodes in the directory tree
     std::vector<std::shared_ptr<FIFFDirNode>> evoked_nodes = stream.dirtree()->dir_tree_find(FIFFB_EVOKED);
     mne::StringList comments;
     std::vector<fiff_int_t> aspect_kinds;
     std::string t;
-    QVERIFY(stream.get_evoked_entries(evoked_nodes, comments, aspect_kinds, t));
+    MNE_VERIFY(stream.get_evoked_entries(evoked_nodes, comments, aspect_kinds, t));
 
     stream.close();
-    QVERIFY(comments.size() > 0);
-    QCOMPARE(comments.size(), aspect_kinds.size());
+    MNE_VERIFY(comments.size() > 0);
+    MNE_COMPARE(comments.size(), aspect_kinds.size());
 }
 
 void TestFiffCoverage::testGetEvokedEntriesCount()
 {
-    QVERIFY2(QFile::exists(avePath()),
-             qPrintable(QString("Evoked test data not found: %1").arg(avePath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(avePath())),
+                std::format("Evoked test data not found: {}", avePath()));
 
-    QFile file(avePath());
-    FIFFStream stream(avePath().toStdU16String());
-    QVERIFY(stream.open());
+    const std::filesystem::path file = mne::path_from_utf8(avePath());
+    FIFFStream stream(mne::path_from_utf8(avePath()));
+    MNE_VERIFY(stream.open());
 
     std::vector<std::shared_ptr<FIFFDirNode>> evoked_nodes = stream.dirtree()->dir_tree_find(FIFFB_EVOKED);
     mne::StringList comments;
     std::vector<fiff_int_t> aspect_kinds;
     std::string t;
-    QVERIFY(stream.get_evoked_entries(evoked_nodes, comments, aspect_kinds, t));
+    MNE_VERIFY(stream.get_evoked_entries(evoked_nodes, comments, aspect_kinds, t));
     stream.close();
 
     // The sample evoked file should have at least 1 entry
-    QVERIFY(comments.size() >= 1);
+    MNE_VERIFY(comments.size() >= 1);
     // Aspect kinds should be valid (typically FIFFV_ASPECT_AVERAGE=100)
     for (const auto& aspect_kind : aspect_kinds) {
-        QVERIFY(aspect_kind >= 0);
+        MNE_VERIFY(aspect_kind >= 0);
     }
 }
 
@@ -201,30 +199,30 @@ void TestFiffCoverage::testGetEvokedEntriesCount()
 
 void TestFiffCoverage::testReadDigitizerData()
 {
-    FIFFStream stream(rawPath().toStdU16String());
-    QVERIFY(stream.open());
+    FIFFStream stream(mne::path_from_utf8(rawPath()));
+    MNE_VERIFY(stream.open());
 
     const auto digData = stream.read_digitizer_data(stream.dirtree());
     stream.close();
 
-    QVERIFY(digData.has_value());
-    QCOMPARE(digData->points.size(), std::size_t{146});
-    QCOMPARE(digData->active.size(), digData->points.size());
+    MNE_VERIFY(digData.has_value());
+    MNE_COMPARE(digData->points.size(), std::size_t{146});
+    MNE_COMPARE(digData->active.size(), digData->points.size());
 }
 
 void TestFiffCoverage::testReadDigitizerDataPoints()
 {
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+    Raw raw = read_raw_fif(rawPath()).value();
 
     // Check that digitizer points from the raw info are accessible
-    QVERIFY(raw.info.dig.size() > 0);
+    MNE_VERIFY(raw.info.dig.size() > 0);
     // At least fiducials (3 cardinal + HPI coils)
     int nCardinal = 0;
     for (const DigPoint& p : raw.info.dig) {
         if (p.kind == FIFFV_POINT_CARDINAL)
             nCardinal++;
     }
-    QVERIFY(nCardinal >= 3); // LPA, nasion, RPA
+    MNE_VERIFY(nCardinal >= 3); // LPA, nasion, RPA
 }
 
 //=============================================================================================================
@@ -234,35 +232,35 @@ void TestFiffCoverage::testReadDigitizerDataPoints()
 void TestFiffCoverage::testReadMeasInfoBase()
 {
     // read_meas_info_base requires FIFFB_MNE_PARENT_MEAS_FILE (found in fwd files, not raw)
-    QVERIFY2(QFile::exists(fwdPath()),
-             qPrintable(QString("Forward solution not found: %1").arg(fwdPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(fwdPath())),
+                std::format("Forward solution not found: {}", fwdPath()));
 
-    FIFFStream stream(fwdPath().toStdU16String());
-    QVERIFY(stream.open());
+    FIFFStream stream(mne::path_from_utf8(fwdPath()));
+    MNE_VERIFY(stream.open());
 
     InfoBase infoBase;
     bool ok = stream.read_meas_info_base(stream.dirtree(), infoBase);
     stream.close();
 
-    QVERIFY(ok);
-    QVERIFY(infoBase.nchan > 0);
+    MNE_VERIFY(ok);
+    MNE_VERIFY(infoBase.nchan > 0);
 }
 
 void TestFiffCoverage::testReadMeasInfoBaseChannels()
 {
-    QVERIFY2(QFile::exists(fwdPath()),
-             qPrintable(QString("Forward solution not found: %1").arg(fwdPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(fwdPath())),
+                std::format("Forward solution not found: {}", fwdPath()));
 
-    FIFFStream stream(fwdPath().toStdU16String());
-    QVERIFY(stream.open());
+    FIFFStream stream(mne::path_from_utf8(fwdPath()));
+    MNE_VERIFY(stream.open());
 
     InfoBase infoBase;
-    QVERIFY(stream.read_meas_info_base(stream.dirtree(), infoBase));
+    MNE_VERIFY(stream.read_meas_info_base(stream.dirtree(), infoBase));
     stream.close();
 
     // Should have channel info
-    QCOMPARE(infoBase.chs.size(), infoBase.nchan);
-    QVERIFY(infoBase.nchan > 300); // Sample data has 376 channels
+    MNE_COMPARE(infoBase.chs.size(), infoBase.nchan);
+    MNE_VERIFY(infoBase.nchan > 300); // Sample data has 376 channels
 }
 
 //=============================================================================================================
@@ -271,40 +269,40 @@ void TestFiffCoverage::testReadMeasInfoBaseChannels()
 
 void TestFiffCoverage::testWriteReadEvokedSetRoundTrip()
 {
-    QVERIFY2(QFile::exists(avePath()),
-             qPrintable(QString("Evoked test data not found: %1").arg(avePath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(avePath())),
+                std::format("Evoked test data not found: {}", avePath()));
 
     // Read original
-    EvokedSet origSet = read_evokeds(avePath().toStdU16String()).value();
-    QVERIFY(origSet.evoked.size() > 0);
+    EvokedSet origSet = read_evokeds(mne::path_from_utf8(avePath())).value();
+    MNE_VERIFY(origSet.evoked.size() > 0);
 
     // Write to temp file using save() which handles open/write/close
-    QString tmpPath = m_tmpDir.path() + "/evoked_roundtrip.fif";
-    QVERIFY(write_evokeds(tmpPath.toStdU16String(), origSet));
+    std::string tmpPath = mne::utf8_from_path(m_tmpDir.path()) + "/evoked_roundtrip.fif";
+    MNE_VERIFY(write_evokeds(mne::path_from_utf8(tmpPath), origSet));
 
     // Read back
-    EvokedSet readSet = read_evokeds(tmpPath.toStdU16String()).value();
+    EvokedSet readSet = read_evokeds(mne::path_from_utf8(tmpPath)).value();
 
-    QCOMPARE(readSet.evoked.size(), origSet.evoked.size());
+    MNE_COMPARE(readSet.evoked.size(), origSet.evoked.size());
 }
 
 void TestFiffCoverage::testWriteReadEvokedSetPreserveData()
 {
-    QVERIFY2(QFile::exists(avePath()),
-             qPrintable(QString("Evoked test data not found: %1").arg(avePath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(avePath())),
+                std::format("Evoked test data not found: {}", avePath()));
 
-    EvokedSet origSet = read_evokeds(avePath().toStdU16String()).value();
+    EvokedSet origSet = read_evokeds(mne::path_from_utf8(avePath())).value();
 
     // Write and read back using save()
-    QString tmpPath = m_tmpDir.path() + "/evoked_preserve.fif";
-    QVERIFY(write_evokeds(tmpPath.toStdU16String(), origSet));
+    std::string tmpPath = mne::utf8_from_path(m_tmpDir.path()) + "/evoked_preserve.fif";
+    MNE_VERIFY(write_evokeds(mne::path_from_utf8(tmpPath), origSet));
 
-    EvokedSet readSet = read_evokeds(tmpPath.toStdU16String()).value();
+    EvokedSet readSet = read_evokeds(mne::path_from_utf8(tmpPath)).value();
 
     // Check data dimensions match
     for (std::size_t i = 0; i < std::min(origSet.evoked.size(), readSet.evoked.size()); i++) {
-        QCOMPARE(readSet.evoked[i].data.rows(), origSet.evoked[i].data.rows());
-        QCOMPARE(readSet.evoked[i].data.cols(), origSet.evoked[i].data.cols());
+        MNE_COMPARE(readSet.evoked[i].data.rows(), origSet.evoked[i].data.rows());
+        MNE_COMPARE(readSet.evoked[i].data.cols(), origSet.evoked[i].data.cols());
     }
 }
 
@@ -315,10 +313,10 @@ void TestFiffCoverage::testWriteReadEvokedSetPreserveData()
 void TestFiffCoverage::testWriteBadChannels()
 {
     // Write bad channels to a FIFF file and verify
-    QString tmpPath = m_tmpDir.path() + "/bads.fif";
+    std::string tmpPath = mne::utf8_from_path(m_tmpDir.path()) + "/bads.fif";
     {
-        auto stream = FIFFStream::start_file(tmpPath.toStdU16String());
-        QVERIFY(stream != nullptr);
+        auto stream = FIFFStream::start_file(mne::path_from_utf8(tmpPath));
+        MNE_VERIFY(stream != nullptr);
 
         StringList bads;
         bads.push_back("MEG 0111");
@@ -330,9 +328,9 @@ void TestFiffCoverage::testWriteBadChannels()
     }
 
     // Verify file was created and is non-empty
-    QVERIFY(QFile::exists(tmpPath));
-    QVERIFY2(QFileInfo(tmpPath).size() > 0,
-             "Written FIFF file is empty - stream not flushed");
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(tmpPath)));
+    MNE_VERIFY2(std::filesystem::file_size(mne::path_from_utf8(tmpPath)) > 0,
+                "Written FIFF file is empty - stream not flushed");
 }
 
 //=============================================================================================================
@@ -342,10 +340,10 @@ void TestFiffCoverage::testWriteBadChannels()
 void TestFiffCoverage::testOpenUpdateAttachEnv()
 {
     // Create a minimal FIFF file first
-    QString tmpPath = m_tmpDir.path() + "/update_test.fif";
+    std::string tmpPath = mne::utf8_from_path(m_tmpDir.path()) + "/update_test.fif";
     {
-        auto s = FIFFStream::start_file(tmpPath.toStdU16String());
-        QVERIFY(s != nullptr);
+        auto s = FIFFStream::start_file(mne::path_from_utf8(tmpPath));
+        MNE_VERIFY(s != nullptr);
         fiff_int_t val = 42;
         s->write_int(FIFF_NCHAN, &val);
         s->end_file();
@@ -353,10 +351,10 @@ void TestFiffCoverage::testOpenUpdateAttachEnv()
     }
 
     // Open for update
-    auto stream = FIFFStream::open_update(tmpPath.toStdU16String());
-    QVERIFY2(stream != nullptr, "open_update returned null");
+    auto stream = FIFFStream::open_update(mne::path_from_utf8(tmpPath));
+    MNE_VERIFY2(stream != nullptr, "open_update returned null");
     // Should be able to read the file
-    QVERIFY(stream->nent() > 0);
+    MNE_VERIFY(stream->nent() > 0);
     stream->close();
 }
 
@@ -366,12 +364,12 @@ void TestFiffCoverage::testOpenUpdateAttachEnv()
 
 void TestFiffCoverage::testReadNamedMatrix()
 {
-    QVERIFY2(QFile::exists(fwdPath()),
-             qPrintable(QString("Forward solution not found: %1").arg(fwdPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(fwdPath())),
+                std::format("Forward solution not found: {}", fwdPath()));
 
-    QFile file(fwdPath());
-    FIFFStream stream(fwdPath().toStdU16String());
-    QVERIFY(stream.open());
+    const std::filesystem::path file = mne::path_from_utf8(fwdPath());
+    FIFFStream stream(mne::path_from_utf8(fwdPath()));
+    MNE_VERIFY(stream.open());
 
     // The forward solution file should contain named matrices
     // Search for a named matrix in the directory tree
@@ -382,10 +380,10 @@ void TestFiffCoverage::testReadNamedMatrix()
         NamedMatrix namedMat;
         bool ok = stream.read_named_matrix(megNode, FIFF_MNE_FORWARD_SOLUTION, namedMat);
         if (ok) {
-            QVERIFY(namedMat.nrow > 0);
-            QVERIFY(namedMat.ncol > 0);
-            QCOMPARE(namedMat.data.rows(), (Eigen::Index)namedMat.nrow);
-            QCOMPARE(namedMat.data.cols(), (Eigen::Index)namedMat.ncol);
+            MNE_VERIFY(namedMat.nrow > 0);
+            MNE_VERIFY(namedMat.ncol > 0);
+            MNE_COMPARE(namedMat.data.rows(), (Eigen::Index)namedMat.nrow);
+            MNE_COMPARE(namedMat.data.cols(), (Eigen::Index)namedMat.ncol);
         }
     }
 
@@ -399,8 +397,8 @@ void TestFiffCoverage::testReadNamedMatrix()
 void TestFiffCoverage::testCtfCompRoundTrip()
 {
     // Read CTF comp data from raw file (if present)
-    FIFFStream stream(rawPath().toStdU16String());
-    QVERIFY(stream.open());
+    FIFFStream stream(mne::path_from_utf8(rawPath()));
+    MNE_VERIFY(stream.open());
 
     std::vector<Compensation> comps;
     Info info;
@@ -428,19 +426,19 @@ void TestFiffCoverage::testCtfCompRoundTrip()
     }
 
     // Write to temp file
-    QString tmpPath = m_tmpDir.path() + "/ctf_comp.fif";
+    std::string tmpPath = mne::utf8_from_path(m_tmpDir.path()) + "/ctf_comp.fif";
     {
-        auto outStream = FIFFStream::start_file(tmpPath.toStdU16String());
-        QVERIFY(outStream != nullptr);
+        auto outStream = FIFFStream::start_file(mne::path_from_utf8(tmpPath));
+        MNE_VERIFY(outStream != nullptr);
         outStream->write_ctf_comp(comps);
         outStream->end_file();
         outStream->close(); // flush to disk
     }
 
     // Verify file was created
-    QVERIFY(QFile::exists(tmpPath));
-    QVERIFY2(QFileInfo(tmpPath).size() > 0,
-             "Written FIFF file is empty - stream not flushed");
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(tmpPath)));
+    MNE_VERIFY2(std::filesystem::file_size(mne::path_from_utf8(tmpPath)) > 0,
+                "Written FIFF file is empty - stream not flushed");
 
     // Read compensators are calibrated in memory and written back uncalibrated (mne _write_ctf_comp),
     // so a read-write-read round trip returns the same matrix
@@ -456,40 +454,40 @@ void TestFiffCoverage::testCtfCompRoundTrip()
     raw.ctfkind = 1194410578;
     raw.save_calibrated = false;
     raw.data = NamedMatrix(2, 3, {"MEG 0111", "MEG 0121"}, {"REF01", "REF02", "REF03"}, MatrixXd::Constant(2, 3, 1.0));
-    const auto writeComps = [](const QString& path, const std::vector<Compensation>& list) {
-        auto w = FIFFStream::start_file(path.toStdU16String());
+    const auto writeComps = [](const std::string& path, const std::vector<Compensation>& list) {
+        auto w = FIFFStream::start_file(mne::path_from_utf8(path));
         w->write_ctf_comp(list);
         w->end_file();
         w->close();
     };
-    const auto readComps = [&chs](const QString& path) {
-        FIFFStream r(path.toStdU16String());
+    const auto readComps = [&chs](const std::string& path) {
+        FIFFStream r(mne::path_from_utf8(path));
         std::vector<Compensation> read;
         if (r.open())
             read = r.read_ctf_comp(r.dirtree(), chs);
         return read;
     };
-    const QString firstPath = m_tmpDir.path() + "/ctf_comp_raw.fif";
+    const std::string firstPath = mne::utf8_from_path(m_tmpDir.path()) + "/ctf_comp_raw.fif";
     writeComps(firstPath, {raw});
     const std::vector<Compensation> first = readComps(firstPath);
-    QCOMPARE(first.size(), 1);
-    QCOMPARE(first[0].kind, 1);
+    MNE_COMPARE(first.size(), 1);
+    MNE_COMPARE(first[0].kind, 1);
     MatrixXd calibrated(2, 3);
     calibrated << 2.0 / 0.5, 2.0 / 8.0, 2.0, 4.0 / 0.5, 4.0 / 8.0, 4.0;
-    QVERIFY(first[0].data.data.isApprox(calibrated));
-    const QString secondPath = m_tmpDir.path() + "/ctf_comp_again.fif";
+    MNE_VERIFY(first[0].data.data.isApprox(calibrated));
+    const std::string secondPath = mne::utf8_from_path(m_tmpDir.path()) + "/ctf_comp_again.fif";
     writeComps(secondPath, first);
     const std::vector<Compensation> second = readComps(secondPath);
-    QCOMPARE(second.size(), 1);
-    QVERIFY2(second[0].data.data.isApprox(calibrated), qPrintable(QString::number(second[0].data.data(0, 0))));
+    MNE_COMPARE(second.size(), 1);
+    MNE_VERIFY2(second[0].data.data.isApprox(calibrated), std::format("{}", second[0].data.data(0, 0)));
 
     // A compensator naming a channel the data lack makes the set unusable (mne raises), not half-read
     Compensation unknown = raw;
     unknown.ctfkind = 1194476114;
     unknown.data = NamedMatrix(1, 1, {"MEG 0111"}, {"REF99"}, MatrixXd::Ones(1, 1));
-    const QString brokenPath = m_tmpDir.path() + "/ctf_comp_unknown.fif";
+    const std::string brokenPath = mne::utf8_from_path(m_tmpDir.path()) + "/ctf_comp_unknown.fif";
     writeComps(brokenPath, {raw, unknown});
-    QVERIFY(readComps(brokenPath).empty());
+    MNE_VERIFY(readComps(brokenPath).empty());
 }
 
 //=============================================================================================================
@@ -498,14 +496,14 @@ void TestFiffCoverage::testCtfCompRoundTrip()
 
 void TestFiffCoverage::testReadMeasTransform()
 {
-    const auto read = read_trans(rawPath().toStdString(), FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD);
-    QVERIFY(read);
+    const auto read = read_trans(rawPath(), FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD);
+    MNE_VERIFY(read);
     const mne::Transform& t = *read;
     {
-        QCOMPARE(t.from, (int)FIFFV_COORD_DEVICE);
-        QCOMPARE(t.to, (int)FIFFV_COORD_HEAD);
+        MNE_COMPARE(t.from, (int)FIFFV_COORD_DEVICE);
+        MNE_COMPARE(t.to, (int)FIFFV_COORD_HEAD);
         // Transform should be non-identity (device is not at head position)
-        QVERIFY(!t.trans.isIdentity());
+        MNE_VERIFY(!t.trans.isIdentity());
     }
 }
 
@@ -522,14 +520,14 @@ void TestFiffCoverage::testCoordTransInverse()
     t.invtrans = t.trans.inverse();
 
     mne::Transform ti = t.inverted();
-    QCOMPARE(ti.from, (int)FIFFV_COORD_HEAD);
-    QCOMPARE(ti.to, (int)FIFFV_COORD_MRI);
+    MNE_COMPARE(ti.from, (int)FIFFV_COORD_HEAD);
+    MNE_COMPARE(ti.to, (int)FIFFV_COORD_MRI);
 
     // T * T^-1 should be identity
     Matrix4f product = t.trans * ti.trans;
     for (int i = 0; i < 4; i++)
         for (int j = 0; j < 4; j++)
-            QVERIFY(qAbs(product(i, j) - (i == j ? 1.0f : 0.0f)) < 1e-5f);
+            MNE_VERIFY(std::abs(product(i, j) - (i == j ? 1.0f : 0.0f)) < 1e-5f);
 }
 
 void TestFiffCoverage::testCoordTransApply()
@@ -544,9 +542,9 @@ void TestFiffCoverage::testCoordTransApply()
     MatrixX3f point(1, 3);
     point << 0.0f, 0.0f, 0.0f;
     MatrixX3f transformed = t.apply_trans(point, true); // forward
-    QVERIFY(qAbs(transformed(0, 0) - 0.1f) < 1e-5f);
-    QVERIFY(qAbs(transformed(0, 1) - 0.0f) < 1e-5f);
-    QVERIFY(qAbs(transformed(0, 2) - 0.0f) < 1e-5f);
+    MNE_VERIFY(std::abs(transformed(0, 0) - 0.1f) < 1e-5f);
+    MNE_VERIFY(std::abs(transformed(0, 1) - 0.0f) < 1e-5f);
+    MNE_VERIFY(std::abs(transformed(0, 2) - 0.0f) < 1e-5f);
 }
 
 //=============================================================================================================
@@ -560,12 +558,12 @@ void TestFiffCoverage::testNamedMatrixConstruction()
     MatrixXd data = MatrixXd::Random(2, 3);
 
     NamedMatrix nm(2, 3, rowNames, colNames, data);
-    QCOMPARE(nm.nrow, 2);
-    QCOMPARE(nm.ncol, 3);
-    QCOMPARE(nm.row_names.size(), 2);
-    QCOMPARE(nm.col_names.size(), 3);
-    QCOMPARE(nm.data.rows(), (Eigen::Index)2);
-    QCOMPARE(nm.data.cols(), (Eigen::Index)3);
+    MNE_COMPARE(nm.nrow, 2);
+    MNE_COMPARE(nm.ncol, 3);
+    MNE_COMPARE(nm.row_names.size(), 2);
+    MNE_COMPARE(nm.col_names.size(), 3);
+    MNE_COMPARE(nm.data.rows(), (Eigen::Index)2);
+    MNE_COMPARE(nm.data.cols(), (Eigen::Index)3);
 }
 
 void TestFiffCoverage::testNamedMatrixTranspose()
@@ -578,12 +576,12 @@ void TestFiffCoverage::testNamedMatrixTranspose()
     NamedMatrix nm(2, 3, rowNames, colNames, data);
     nm.transpose_named_matrix(); // in-place transpose
 
-    QCOMPARE(nm.nrow, 3);
-    QCOMPARE(nm.ncol, 2);
-    QCOMPARE(nm.row_names, colNames);
-    QCOMPARE(nm.col_names, rowNames);
-    QVERIFY(qAbs(nm.data(0, 0) - 1.0) < 1e-10);
-    QVERIFY(qAbs(nm.data(2, 1) - 6.0) < 1e-10);
+    MNE_COMPARE(nm.nrow, 3);
+    MNE_COMPARE(nm.ncol, 2);
+    MNE_COMPARE(nm.row_names, colNames);
+    MNE_COMPARE(nm.col_names, rowNames);
+    MNE_VERIFY(std::abs(nm.data(0, 0) - 1.0) < 1e-10);
+    MNE_VERIFY(std::abs(nm.data(2, 1) - 6.0) < 1e-10);
 }
 
 //=============================================================================================================
@@ -592,23 +590,23 @@ void TestFiffCoverage::testNamedMatrixTranspose()
 
 void TestFiffCoverage::testCovarianceFromFile()
 {
-    QVERIFY2(QFile::exists(covPath()),
-             qPrintable(QString("Covariance test data not found: %1").arg(covPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(covPath())),
+                std::format("Covariance test data not found: {}", covPath()));
 
-    Covariance cov = read_cov(covPath().toStdString()).value();
-    QVERIFY(cov.data.size() > 0);
-    QVERIFY(cov.names.size() > 0);
+    Covariance cov = read_cov(covPath()).value();
+    MNE_VERIFY(cov.data.size() > 0);
+    MNE_VERIFY(cov.names.size() > 0);
 }
 
 void TestFiffCoverage::testCovarianceDimensions()
 {
-    QVERIFY2(QFile::exists(covPath()),
-             qPrintable(QString("Covariance test data not found: %1").arg(covPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(covPath())),
+                std::format("Covariance test data not found: {}", covPath()));
 
-    Covariance cov = read_cov(covPath().toStdString()).value();
+    Covariance cov = read_cov(covPath()).value();
     // Covariance matrix should be square
-    QCOMPARE(cov.data.rows(), cov.data.cols());
-    QCOMPARE(cov.data.rows(), (Eigen::Index)cov.names.size());
+    MNE_COMPARE(cov.data.rows(), cov.data.cols());
+    MNE_COMPARE(cov.data.rows(), (Eigen::Index)cov.names.size());
 }
 
 //=============================================================================================================
@@ -619,7 +617,6 @@ void TestFiffCoverage::cleanupTestCase()
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestFiffCoverage)
-#include "test_fiff_coverage.moc"
+MNE_TEST_MAIN(TestFiffCoverage, MNE_TEST(testGetEvokedEntries), MNE_TEST(testGetEvokedEntriesCount), MNE_TEST(testReadDigitizerData), MNE_TEST(testReadDigitizerDataPoints), MNE_TEST(testReadMeasInfoBase), MNE_TEST(testReadMeasInfoBaseChannels), MNE_TEST(testWriteReadEvokedSetRoundTrip), MNE_TEST(testWriteReadEvokedSetPreserveData), MNE_TEST(testWriteBadChannels), MNE_TEST(testOpenUpdateAttachEnv), MNE_TEST(testReadNamedMatrix), MNE_TEST(testCtfCompRoundTrip), MNE_TEST(testReadMeasTransform), MNE_TEST(testCoordTransInverse), MNE_TEST(testCoordTransApply), MNE_TEST(testNamedMatrixConstruction), MNE_TEST(testNamedMatrixTranspose), MNE_TEST(testCovarianceFromFile), MNE_TEST(testCovarianceDimensions))
 
 #include <vector>
