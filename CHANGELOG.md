@@ -3232,6 +3232,30 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 | Qt usage `mne_browse` | 4,180 tokens | `qt_free` |
 | coverage floor `src/apps/mne_browse` | 64 % | 80 % (measured 90.9 % locally) |
 
+### Workflow replay in Staging, and what it found in MNE Analyze (TASK 23, T23.2; N11)
+
+- `scripts/workflows/run_scenarios.py` replays the workflow scenarios headless through `mne_mcp` and checks every
+  expectation (values against the MNE-Python oracles, placement and `[placement/...]` warnings, UI state, screenshots
+  with their expected anatomy, undo and redo, structured errors, time budgets); the `WorkflowScenarios` job of Staging
+  runs it and uploads `report.md` with the screenshots for the figure review.
+- MNE Analyze, found by the first replay of the cookbook:
+  - `analyze.results.apply_inverse` is undoable (estimate, labels, view, morph and subject swapped back, nothing large
+    copied); `AnalyzeSession::apply_inverse` returns the state it replaced (**breaking** for callers of the core).
+  - Each failure of `apply_inverse` and `analyze.labels.time_courses` has its own hint (the valid conditions, the
+    label list, the files to open); a refused command changes nothing.
+  - `analyze.coreg.trans` takes a `-trans.fif` without digitized points.
+  - A screenshot or movie frame right after an estimate is computed shows it
+    (`ApplicationFrame::set_settle_handler()`, `SourceEstimateSession::finishLoading()`).
+  - The view directions face the subject's Talairach-aligned axes as `mne.viz.Brain`'s (`read_mri_to_mni()`,
+    `estimate_talairach_rigid()`; to 1.1e-7 of MNE-Python's rotation): the sample head is pitched 23.5 degrees in its
+    MRI, so the lateral view was rolled.
+
+### Qt-free test framework (TASK 26, T26.1, D60; N11)
+
+`src/tests/common/mne_test.h`: suites with Qt Test's hooks, data-driven functions, `MNE_VERIFY`, `MNE_COMPARE` (Qt
+Test's floating-point comparison), `MNE_SKIP`, `MNE_FAIL`, `MNE_FETCH`, `MNE_CHECK`, `MNE_TRY_VERIFY` and Qt Test's
+output lines, without Qt; `test_mne_test` checks it with a passing and a failing suite.
+
 ### Window management of the shared frame; themes called Light and Dark (D57; N11)
 
 - Every step of an application on the shared frame opens only the tiles it needs (`StepLayout`, `WindowLayout`); a

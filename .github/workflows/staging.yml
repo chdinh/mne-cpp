@@ -562,6 +562,13 @@ jobs:
       channel: dev
     secrets: inherit
 
+  # ── Workflow scenarios: the documented workflows replayed (TASK 23, D56) ──
+  # Every scenario of src/tests/workflows runs headless through mne_mcp and is
+  # checked against MNE-Python; the report and screenshots are an artifact.
+  WorkflowScenarios:
+    uses: ./.github/workflows/_reusable-workflow-scenarios.yml
+    secrets: inherit
+
   # ── Website deployment (dev) ──────────────────────────────────────
   # Not tied to dev_build: a push that changes only sources or docs updates the site too.
   Website:
