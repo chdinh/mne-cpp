@@ -513,7 +513,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 235,
+    "max_qt_test": 234,
     "ceilings": {
       "test_acq_acquisition_device": {
         "tokens": 492,
@@ -1723,12 +1723,7 @@
         "qt_test": true
       },
       "test_inv_loreta": {
-        "tokens": 43,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inv_noise_whitener": {
         "tokens": 32,
