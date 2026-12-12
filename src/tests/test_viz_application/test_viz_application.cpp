@@ -1656,7 +1656,9 @@ void test_compute(const std::filesystem::path& dir)
     }
     const CommandOutcome answer = remote.get();
     CHECK(answer && (*answer)["count"].to_integer() == 9 && counter.count == 9);
-    CHECK(frames > 25);
+    // Computed on the application's thread, the first update would hold it for the whole 500 ms and the loop would
+    // run once or twice; frames that take long on a slow machine still leave several updates
+    CHECK(frames >= 3);
 
     // While the channel closes, a computation under way does not wait for the application's thread, which waits for it
     pause.store(300);
