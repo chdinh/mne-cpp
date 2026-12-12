@@ -393,10 +393,8 @@ void MinimumNorm::computeELoreta()
             // Block multiplication
             MatrixXd RGt = MatrixXd::Zero(nSrc * 3, nChan);
             for (int s = 0; s < nSrc; ++s) {
-                // G_s: (nChan, 3)
-                MatrixXd Gs = G.middleCols(s * 3, 3);
                 // R_s * G_s^T: (3, nChan)
-                RGt.middleRows(s * 3, 3) = R_mat[s] * Gs.transpose();
+                RGt.middleRows(s * 3, 3).noalias() = R_mat[s] * G.middleCols(s * 3, 3).transpose();
             }
             GRGt = G * RGt;
         }
@@ -459,10 +457,11 @@ void MinimumNorm::computeELoreta()
                 R_vec(i) = (val > 1e-30) ? 1.0 / std::sqrt(val) : 1.0;
             }
         } else if (m_bELoretaForceEqual) {
-            // For force_equal: compute M_s = G_s^T N G_s, then average eigenvalues of M_s^{-1/2}
+            // For force_equal: compute M_s = G_s^T N G_s, then average eigenvalues of M_s^{-1/2}; N G for every source
+            // in one product, then 3 x 3 blocks (as fast as one matrix product instead of a product per source)
+            const MatrixXd NG = N * G;
             for (int s_idx = 0; s_idx < nSrc; ++s_idx) {
-                MatrixXd Gs = G.middleCols(s_idx * 3, 3); // (nChan, 3)
-                Matrix3d M = Gs.transpose() * N * Gs;
+                const Matrix3d M = G.middleCols(s_idx * 3, 3).transpose() * NG.middleCols(s_idx * 3, 3);
 
                 // mne-python: R = 1 / mean(sqrt(eig)); an eigenvalue <= 1e-7 * max counts as infinite, giving R = 0.
                 SelfAdjointEigenSolver<Matrix3d> eigM(M);
@@ -483,9 +482,9 @@ void MinimumNorm::computeELoreta()
             }
         } else {
             // Free orientation, independent: R_s = sqrtm(G_s^T N G_s)^{-1/2}
+            const MatrixXd NG = N * G;
             for (int s_idx = 0; s_idx < nSrc; ++s_idx) {
-                MatrixXd Gs = G.middleCols(s_idx * 3, 3);
-                Matrix3d M = Gs.transpose() * N * Gs;
+                const Matrix3d M = G.middleCols(s_idx * 3, 3).transpose() * NG.middleCols(s_idx * 3, 3);
 
                 // Symmetric matrix power: M^{-1/2}
                 SelfAdjointEigenSolver<Matrix3d> eigM(M);
