@@ -108,7 +108,9 @@ struct ApplicationArguments
  * | ui.tiles.show, ui.tiles.hide, ui.layout.reset, ui.inspector.mode, ui.sidebar.toggle | The window's layout per step (WindowLayout), undoable |
  *
  * Commands run on the application's thread (the thread that made it): a call from the control channel waits for
- * the next update of the frame. A long command (a job) plans its work there and returns {"job": id} at once; the
+ * the next update of the frame. A command that computes long (add_compute_command()) holds that thread only to plan
+ * and to commit; it computes on the caller's thread and answers with its result when done, while the window keeps
+ * updating. A long command (a job) plans its work there and returns {"job": id} at once; the
  * work runs on a thread of its own with progress and cancellation, and its result is applied on the application's
  * thread again. The control channel is off by default (--control); agents observe until the operator
  * grants acting (app.grant_agents, control.grant), except in a headless instance started with --grant-agents by the
@@ -137,6 +139,9 @@ public:
 
     /** Plans a job on the application's thread, or says why it cannot start. @since 3.0.0 */
     using JobHandler = std::function<std::expected<JobPlan, CommandError>(const JSONObject& params)>;
+
+    /** Plans a computing command on the application's thread, or says why it cannot run. @since 3.0.0 */
+    using ComputeHandler = std::function<std::expected<ComputePlan, CommandError>(const JSONObject& params)>;
 
     //=========================================================================================================
     /**
@@ -218,6 +223,24 @@ public:
      */
     EngineExpected<void> add_job_command(CommandEntry entry, JobHandler plan);
 
+    //=========================================================================================================
+    /**
+     * Adds a command that computes long but answers with its result, like any other command: its plan is made on
+     * the application's thread, the computation runs on the thread that invoked the command (the control channel's)
+     * and the commit on the application's thread again. So the window keeps updating while it computes, the
+     * application's thread is held only for the plan and the commit, and a caller waits as long as its own call
+     * allows, not wait_limit(). Invoked on the application's thread (a menu, Application::run()), all three run
+     * there at once.
+     *
+     * @param[in] entry     The entry with its schemas; its handler is ignored.
+     * @param[in] plan      Plans the computation and the commit from the parameters.
+     *
+     * @return Nothing, or the registry's error.
+     *
+     * @since 3.0.0
+     */
+    EngineExpected<void> add_compute_command(CommandEntry entry, ComputeHandler plan);
+
     /** @return Every job of this session, oldest first (the last 32 that ended are kept). @since 3.0.0 */
     [[nodiscard]] std::vector<JobStatus> jobs() const;
 
@@ -289,17 +312,32 @@ public:
 
     //=========================================================================================================
     /**
-     * Runs a task on the application's thread: at once there, else posted, waiting for it.
+     * Runs a task on the application's thread: at once there, else posted, waiting for it. A task that has not
+     * started when the wait ends never runs.
      *
      * @param[in] task      The task.
-     * @param[in] timeout   How long to wait.
+     * @param[in] timeout   How long to wait for it to start.
      *
-     * @return The task's outcome, or "timeout".
+     * @return The task's outcome, or "timeout", or "closing" while the control channel closes (close_control()).
      *
      * @since 3.0.0
      */
     std::expected<JSONValue, CommandError> on_application_thread(const std::function<std::expected<JSONValue, CommandError>()>& task,
                                                                  std::chrono::milliseconds timeout = std::chrono::seconds(30));
+
+    //=========================================================================================================
+    /**
+     * Sets how long a command from another thread waits for the application's thread: for its handler, or for the
+     * plan and the commit of a computing command (add_compute_command()), not for its computation.
+     *
+     * @param[in] limit     The limit; 30 s by default.
+     *
+     * @since 3.0.0
+     */
+    void set_wait_limit(std::chrono::milliseconds limit) noexcept;
+
+    /** @return How long a command from another thread waits for the application's thread. @since 3.0.0 */
+    [[nodiscard]] std::chrono::milliseconds wait_limit() const noexcept;
 
     /** @return The frame, while one exists (with a window or headless); nullptr otherwise. @since 3.0.0 */
     [[nodiscard]] ApplicationFrame* frame() noexcept;
@@ -415,6 +453,8 @@ private:
     std::mutex m_postMutex;
     std::deque<std::function<void()>> m_posted;
     std::atomic<bool> m_quit{false};
+    std::atomic<bool> m_closing{false};
+    std::atomic<std::chrono::milliseconds::rep> m_waitLimit{30000};
     mutable std::mutex m_jobMutex;
     std::condition_variable m_jobChanged;
     std::vector<std::shared_ptr<Job>> m_jobs;

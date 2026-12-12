@@ -341,7 +341,7 @@ CommandEntry Application::on_thread(CommandEntry entry)
     }
     if (entry.handler) {
         entry.handler = [this, handler = std::move(entry.handler)](const JSONObject& params) -> CommandOutcome {
-            return on_application_thread([handler, params]() { return handler(params); });
+            return on_application_thread([handler, params]() { return handler(params); }, wait_limit());
         };
     }
     return entry;
@@ -457,6 +457,44 @@ EngineExpected<void> Application::add_job_command(CommandEntry entry, JobHandler
         entry.result = result_schema("{\"job\": the job (app.job), \"label\"}");
     }
     return add_command(std::move(entry));
+}
+
+//=============================================================================================================
+
+EngineExpected<void> Application::add_compute_command(CommandEntry entry, ComputeHandler plan)
+{
+    if (entry.source.empty()) {
+        entry.source = "application";
+    }
+    entry.handler = [this, plan = std::move(plan)](const JSONObject& params) -> CommandOutcome {
+        // Planned and committed on the application's thread, computed on this one: the application's thread is held
+        // only for the plan and the commit, however long the computation takes. The plan is shared, since a plan or
+        // commit that comes too late still runs on the application's thread after this call has returned.
+        auto planned = std::make_shared<ComputePlan>();
+        const CommandOutcome made = on_application_thread(
+            [plan, params, planned]() -> CommandOutcome {
+                std::expected<ComputePlan, CommandError> madeNow = plan(params);
+                if (!madeNow) {
+                    return std::unexpected(madeNow.error());
+                }
+                *planned = std::move(*madeNow);
+                return JSONValue();
+            },
+            wait_limit());
+        if (!made) {
+            return made;
+        }
+        if (planned->compute) {
+            if (const std::expected<void, CommandError> computed = planned->compute(); !computed) {
+                return std::unexpected(computed.error());
+            }
+        }
+        if (!planned->commit) {
+            return JSONValue(JSONObject{});
+        }
+        return on_application_thread([planned]() { return planned->commit(); }, wait_limit());
+    };
+    return m_registry->add(std::move(entry));
 }
 
 //=============================================================================================================
@@ -619,14 +657,56 @@ CommandOutcome Application::on_application_thread(const std::function<CommandOut
     if (std::this_thread::get_id() == m_thread) {
         return task();
     }
-    auto promise = std::make_shared<std::promise<CommandOutcome>>();
-    std::future<CommandOutcome> future = promise->get_future();
-    post([promise, task]() { promise->set_value(task()); });
-    if (future.wait_for(timeout) != std::future_status::ready) {
-        return std::unexpected(
-            CommandError{"timeout", std::format("{} did not answer in time", m_description.title), "Its commands run while its window or headless runner updates."});
+    const auto closing = [this]() {
+        return CommandError{"closing", std::format("{} is closing its control channel", m_description.title), "Connect again once it serves again."};
+    };
+    if (m_closing.load()) {
+        return std::unexpected(closing());
+    }
+    // A task the caller gave up on before it started never runs: a command that timed out changes nothing later
+    struct Call
+    {
+        std::promise<CommandOutcome> promise;
+        std::atomic<int> state{0}; // 0 waiting, 1 running, 2 given up
+    };
+    auto call = std::make_shared<Call>();
+    std::future<CommandOutcome> future = call->promise.get_future();
+    post([call, task]() {
+        if (int waiting = 0; call->state.compare_exchange_strong(waiting, 1)) {
+            call->promise.set_value(task());
+        }
+    });
+    // While the channel closes the application's thread waits for the calls under way, so they must not wait for it
+    const auto until = std::chrono::steady_clock::now() + timeout;
+    while (future.wait_for(std::min<std::chrono::steady_clock::duration>(until - std::chrono::steady_clock::now(), std::chrono::milliseconds(20))) !=
+           std::future_status::ready) {
+        const bool closed = m_closing.load();
+        if (!closed && std::chrono::steady_clock::now() < until) {
+            continue;
+        }
+        if (int waiting = 0; call->state.compare_exchange_strong(waiting, 2)) {
+            return std::unexpected(closed ? closing()
+                                          : CommandError{"timeout", std::format("{} did not answer in time", m_description.title),
+                                                         "Its commands run while its window or headless runner updates."});
+        }
+        // It runs already: its outcome is the answer
+        future.wait();
     }
     return future.get();
+}
+
+//=============================================================================================================
+
+void Application::set_wait_limit(std::chrono::milliseconds limit) noexcept
+{
+    m_waitLimit.store(limit.count());
+}
+
+//=============================================================================================================
+
+std::chrono::milliseconds Application::wait_limit() const noexcept
+{
+    return std::chrono::milliseconds(m_waitLimit.load());
 }
 
 //=============================================================================================================
@@ -644,7 +724,9 @@ EngineExpected<ApplicationInstance> Application::open_control(bool agents_may_ac
 void Application::close_control()
 {
     if (m_frame != nullptr) {
+        m_closing.store(true);
         m_frame->endpoint().close();
+        m_closing.store(false);
     }
 }
 

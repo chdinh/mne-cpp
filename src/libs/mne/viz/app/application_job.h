@@ -156,6 +156,33 @@ struct VIZSHARED_EXPORT JobPlan
     Finish finish;     /**< Applies the result; empty to keep the work's result. */
 };
 
+//=============================================================================================================
+/**
+ * @brief The plan of a command that computes long but answers with its result like any other
+ * (Application::add_compute_command()): made on the application's thread from the parameters and the state then,
+ * computed off that thread and committed on it again.
+ *
+ * The computation and the commit share what they need through the plan's captures (e.g. a std::shared_ptr to the
+ * result). The computation must read only what the plan captured - immutable snapshots of the application's state,
+ * such as std::shared_ptr<const T> - since the application's thread changes its state meanwhile; the commit sees the
+ * state then and may refuse a result that no longer fits.
+ *
+ * @snippet ex_viz_application/main.cpp compute_usage
+ *
+ * @since 3.0.0
+ */
+struct VIZSHARED_EXPORT ComputePlan
+{
+    /** The computation: off the application's thread when the command came from another thread. */
+    using Compute = std::function<std::expected<void, CommandError>()>;
+
+    /** Applies the computation's result to the application's state; its outcome is the command's. */
+    using Commit = std::function<std::expected<JSONValue, CommandError>()>;
+
+    Compute compute; /**< The computation; empty if there is nothing to compute. */
+    Commit commit;   /**< The commit; empty to answer {}. */
+};
+
 } // namespace mne::viz
 
 #endif // VIZ_APPLICATION_JOB_H

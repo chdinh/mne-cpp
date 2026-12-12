@@ -1523,6 +1523,159 @@ void test_jobs(const std::filesystem::path& dir)
 
 //=============================================================================================================
 
+void test_compute(const std::filesystem::path& dir)
+{
+    // A command that computes long answers with its result: planned and committed on the application's thread,
+    // computed off it, so the frame keeps updating and answers other commands however long the computation takes -
+    // here ten times as long as a command may wait for the application's thread (wait_limit(), lowered from 30 s to
+    // stand for a slow machine)
+    CounterApplication counter(dir / "compute");
+    Application& application = counter.application;
+    CHECK(application.wait_limit() == 30s);
+    application.set_wait_limit(100ms);
+    CHECK(application.wait_limit() == 100ms);
+    const std::thread::id main = std::this_thread::get_id();
+    std::thread::id plannedOn;
+    std::thread::id computedOn;
+    std::thread::id committedOn;
+    std::atomic<bool> computing{false};
+    std::atomic<int> pause{0};
+    CommandEntry entry;
+    entry.id = "example.count_heavily";
+    entry.label = "Count heavily";
+    entry.group = "Example";
+    entry.description = "Adds to the count after a long computation.";
+    entry.params = JSONObject{{"type", "object"},
+                              {"properties", JSONObject{{"by", JSONObject{{"type", "integer"}, {"minimum", 1}}}}},
+                              {"required", JSONArray::from_string_list(std::vector<std::string>{"by"})},
+                              {"additionalProperties", false}};
+    entry.effects = EffectConfigure;
+    CHECK(application
+              .add_compute_command(std::move(entry),
+                                   [&](const JSONObject& params) -> std::expected<ComputePlan, CommandError> {
+                                       plannedOn = std::this_thread::get_id();
+                                       const int by = static_cast<int>(params["by"].to_integer());
+                                       if (by == 13) {
+                                           return std::unexpected(CommandError{"invalid_params", "13 is unlucky", ""});
+                                       }
+                                       auto counted = std::make_shared<int>(0);
+                                       ComputePlan plan;
+                                       plan.compute = [&, by, counted]() -> std::expected<void, CommandError> {
+                                           computedOn = std::this_thread::get_id();
+                                           computing.store(true);
+                                           std::this_thread::sleep_for(std::chrono::milliseconds(pause.load()));
+                                           computing.store(false);
+                                           if (by == 7) {
+                                               return std::unexpected(CommandError{"failed", "seven ate nine", ""});
+                                           }
+                                           *counted = by;
+                                           return {};
+                                       };
+                                       plan.commit = [&, counted]() -> CommandOutcome {
+                                           committedOn = std::this_thread::get_id();
+                                           counter.count += *counted;
+                                           return JSONValue(JSONObject{{"count", counter.count}});
+                                       };
+                                       return plan;
+                                   })
+              .has_value());
+    CHECK(application.registry().find("example.count_heavily")->kind == CommandKind::Command);
+
+    // On the application's thread (a menu, Application::run()) all three parts run there at once
+    const CommandOutcome direct = application.run("example.count_heavily", JSONObject{{"by", 2}});
+    CHECK(direct && (*direct)["count"].to_integer() == 2 && counter.count == 2);
+    CHECK(plannedOn == main && computedOn == main && committedOn == main);
+    CHECK(application.run("example.count_heavily", JSONObject{{"by", 13}}).error().code == "invalid_params");
+    CHECK(application.run("example.count_heavily", JSONObject{{"by", 7}}).error().code == "failed" && counter.count == 2);
+
+    // From another thread the computation runs there, longer than the wait limit; the application's thread keeps
+    // processing and answers another command meanwhile
+    pause.store(1000);
+    const auto started = std::chrono::steady_clock::now();
+    auto heavy = std::async(std::launch::async, [&]() { return application.registry().invoke("example.count_heavily", JSONObject{{"by", 3}}); });
+    int updates = 0;
+    int countDuring = -1;
+    while (heavy.wait_for(5ms) != std::future_status::ready) {
+        application.process_posted();
+        ++updates;
+        if (computing.load() && countDuring < 0) {
+            auto quick = std::async(std::launch::async, [&]() { return application.registry().invoke("example.count"); });
+            while (quick.wait_for(1ms) != std::future_status::ready) {
+                application.process_posted();
+            }
+            const CommandOutcome answered = quick.get();
+            countDuring = answered ? static_cast<int>((*answered)["count"].to_integer()) : -2;
+        }
+    }
+    const CommandOutcome computed = heavy.get();
+    CHECK(std::chrono::steady_clock::now() - started >= 1s);
+    CHECK(computed && (*computed)["count"].to_integer() == 5 && counter.count == 5);
+    CHECK(plannedOn == main && computedOn != main && committedOn == main);
+    CHECK(countDuring == 2);
+    CHECK(updates > 50);
+
+    // A refused plan and a failed computation answer as errors and change nothing
+    pause.store(0);
+    const auto invoke_pumping = [&](const JSONObject& params) {
+        auto call = std::async(std::launch::async, [&application, params]() { return application.registry().invoke("example.count_heavily", params); });
+        while (call.wait_for(1ms) != std::future_status::ready) {
+            application.process_posted();
+        }
+        return call.get();
+    };
+    CHECK(invoke_pumping(JSONObject{{"by", 13}}).error().code == "invalid_params");
+    CHECK(invoke_pumping(JSONObject{{"by", 7}}).error().code == "failed" && counter.count == 5);
+
+    // An ordinary command waits for the application's thread only as long as the limit; one that timed out never runs
+    const CommandOutcome late = std::async(std::launch::async, [&application]() { return application.registry().invoke("example.add"); }).get();
+    CHECK(!late && late.error().code == "timeout");
+    application.process_posted();
+    CHECK(counter.count == 5);
+
+    // Over the control channel, the frame updating: the client waits as long as its own call allows
+    application.set_wait_limit(30s);
+    ApplicationFrame frame(application, ApplicationFrame::Options{.control = true});
+    counter.setup(frame);
+    frame.start();
+    const std::optional<ApplicationInstance> instance = own_instance("test_viz_application");
+    CHECK(instance.has_value());
+    if (!instance) {
+        return;
+    }
+    auto person = ControlClient::connect(*instance, "test operator", ControlClientKind::Operator);
+    CHECK(person.has_value());
+    if (!person) {
+        return;
+    }
+    pause.store(500);
+    auto remote = std::async(std::launch::async, [&]() { return (*person)->call("example.count_heavily", JSONObject{{"by", 4}}, 10s); });
+    int frames = 0;
+    while (remote.wait_for(5ms) != std::future_status::ready) {
+        frame.update(steady_now_ms());
+        ++frames;
+    }
+    const CommandOutcome answer = remote.get();
+    CHECK(answer && (*answer)["count"].to_integer() == 9 && counter.count == 9);
+    CHECK(frames > 25);
+
+    // While the channel closes, a computation under way does not wait for the application's thread, which waits for it
+    pause.store(300);
+    auto closing = std::async(std::launch::async, [&]() { return (*person)->call("example.count_heavily", JSONObject{{"by", 1}}, 10s); });
+    for (int i = 0; i < 5000 && !computing.load(); ++i) {
+        frame.update(steady_now_ms());
+        std::this_thread::sleep_for(1ms);
+    }
+    CHECK(computing.load());
+    const auto closed = std::chrono::steady_clock::now();
+    application.close_control();
+    CHECK(std::chrono::steady_clock::now() - closed < 5s);
+    CHECK(!closing.get().has_value());
+    frame.update(steady_now_ms());
+    CHECK(counter.count == 9);
+}
+
+//=============================================================================================================
+
 void test_headless(const std::filesystem::path& dir, bool grant)
 {
     // --headless --control: the registry served without a window until app.quit; with --grant-agents agents act
@@ -1596,6 +1749,7 @@ int main()
     test_run_window(dir.path());
     test_control_channel(dir.path());
     test_jobs(dir.path());
+    test_compute(dir.path());
     test_headless(dir.path(), false);
     test_headless(dir.path(), true);
     if (g_failures != 0) {

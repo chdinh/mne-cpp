@@ -32,10 +32,10 @@ The documented classes this example uses most:
 | Class | Library |
 |---|---|
 | [`JSONObject`](../../api/base/json-object.mdx) | Base |
-| [`CommandEntry`](../../api/engine/command-entry.mdx) | Engine |
 | [`CommandError`](../../api/engine/command-error.mdx) | Engine |
-| [`UndoableChange`](../../api/viz/undoable-change.mdx) | Visualization |
+| [`CommandEntry`](../../api/engine/command-entry.mdx) | Engine |
 | [`JSONValue`](../../api/base/json-value.mdx) | Base |
+| [`UndoableChange`](../../api/viz/undoable-change.mdx) | Visualization |
 | [`Application`](../../api/viz/application.mdx) | Visualization |
 | [`ApplicationFrame`](../../api/viz/application-frame.mdx) | Visualization |
 | [`ApplicationSession`](../../api/viz/application-session.mdx) | Visualization |
@@ -106,6 +106,7 @@ The documented classes this example uses most:
 #include <cstdio>
 #include <expected>
 #include <format>
+#include <memory>
 #include <numbers>
 #include <span>
 #include <string>
@@ -309,6 +310,37 @@ int main(int argc, char* argv[])
     //! [job_usage]
     if (!addedSweep) {
         std::fputs("ex_viz_application: the sweep could not be registered\n", stderr);
+        return 1;
+    }
+
+    //! [compute_usage]
+    // A command that computes long but answers with its result: planned on the application's thread from a copy of
+    // the state, computed off it (the window keeps updating while an agent waits), committed on it again
+    CommandEntry measure;
+    measure.id = "example.measure";
+    measure.label = "Measure the sine";
+    measure.group = "Example";
+    measure.description = "Counts the zero crossings of the sine shown, off the application's thread.";
+    measure.params = JSONObject{{"type", "object"}, {"properties", JSONObject()}, {"additionalProperties", false}};
+    measure.result = JSONObject{{"type", "object"}, {"description", "{\"frequency\", \"zero_crossings\"}"}};
+    const EngineExpected<void> addedMeasure = application.add_compute_command(std::move(measure), [&](const JSONObject&) -> std::expected<viz::ComputePlan, CommandError> {
+        auto crossings = std::make_shared<int>(0);
+        viz::ComputePlan plan;
+        plan.compute = [crossings, hz = frequency]() -> std::expected<void, CommandError> {
+            *crossings = zero_crossings(sine(hz));
+            return {};
+        };
+        plan.commit = [&, crossings, hz = frequency]() -> CommandOutcome {
+            if (hz != frequency) {
+                return std::unexpected(CommandError{"failed", "the frequency changed while the sine was measured", "Measure again."});
+            }
+            return JSONValue(JSONObject{{"frequency", hz}, {"zero_crossings", *crossings}});
+        };
+        return plan;
+    });
+    //! [compute_usage]
+    if (!addedMeasure) {
+        std::fputs("ex_viz_application: the measurement could not be registered\n", stderr);
         return 1;
     }
 
