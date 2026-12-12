@@ -17,14 +17,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/stats/covariance_estimator.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -39,6 +33,8 @@
 //=============================================================================================================
 
 #include <random>
+#include <format>
+#include <cmath>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -53,11 +49,9 @@ using namespace Eigen;
  *
  * @brief Tests for Ledoit-Wolf shrinkage covariance estimator.
  */
-class TestStatsCovarianceEstimator : public QObject
+class TestStatsCovarianceEstimator
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // Ledoit-Wolf tests
@@ -121,8 +115,8 @@ void TestStatsCovarianceEstimator::testLedoitWolfShrinkageRange()
     // Shrinkage coefficient alpha must be in [0, 1]
     MatrixXd data = generateGaussianData(20, 100);
     auto [cov, alpha] = CovarianceEstimator::ledoitWolf(data);
-    QVERIFY2(alpha >= 0.0 && alpha <= 1.0,
-             qPrintable(QString("Shrinkage alpha=%1, expected [0,1]").arg(alpha)));
+    MNE_VERIFY2(alpha >= 0.0 && alpha <= 1.0,
+                std::format("Shrinkage alpha={}, expected [0,1]", alpha));
 }
 
 //=============================================================================================================
@@ -135,8 +129,8 @@ void TestStatsCovarianceEstimator::testLedoitWolfPositiveDefinite()
 
     SelfAdjointEigenSolver<MatrixXd> solver(cov);
     double minEig = solver.eigenvalues().minCoeff();
-    QVERIFY2(minEig > 0.0,
-             qPrintable(QString("Min eigenvalue=%1, expected > 0").arg(minEig)));
+    MNE_VERIFY2(minEig > 0.0,
+                std::format("Min eigenvalue={}, expected > 0", minEig));
 }
 
 //=============================================================================================================
@@ -170,13 +164,13 @@ void TestStatsCovarianceEstimator::testLedoitWolfFullRankData()
 
     auto [cov, alpha] = CovarianceEstimator::ledoitWolf(data);
 
-    QVERIFY2(alpha < 0.3,
-             qPrintable(QString("For Toeplitz-structured data, alpha=%1 should be small").arg(alpha)));
+    MNE_VERIFY2(alpha < 0.3,
+                std::format("For Toeplitz-structured data, alpha={} should be small", alpha));
 
     // Output covariance should closely match the true structure
     double maxDiff = (cov - trueCov).cwiseAbs().maxCoeff();
-    QVERIFY2(maxDiff < 0.5,
-             qPrintable(QString("Estimated cov should match Toeplitz, maxDiff=%1").arg(maxDiff)));
+    MNE_VERIFY2(maxDiff < 0.5,
+                std::format("Estimated cov should match Toeplitz, maxDiff={}", maxDiff));
 }
 
 //=============================================================================================================
@@ -193,12 +187,12 @@ void TestStatsCovarianceEstimator::testLedoitWolfRankDeficient()
     // Verify result is still positive definite
     SelfAdjointEigenSolver<MatrixXd> solver(cov);
     double minEig = solver.eigenvalues().minCoeff();
-    QVERIFY2(minEig > 0.0,
-             qPrintable(QString("Rank-deficient: min eigenvalue=%1, expected > 0").arg(minEig)));
+    MNE_VERIFY2(minEig > 0.0,
+                std::format("Rank-deficient: min eigenvalue={}, expected > 0", minEig));
 
     // Alpha should be substantial for rank-deficient data
-    QVERIFY2(alpha > 0.1,
-             qPrintable(QString("Rank-deficient data should have alpha > 0.1, got %1").arg(alpha)));
+    MNE_VERIFY2(alpha > 0.1,
+                std::format("Rank-deficient data should have alpha > 0.1, got {}", alpha));
 }
 
 //=============================================================================================================
@@ -217,8 +211,8 @@ void TestStatsCovarianceEstimator::testLedoitWolfConditionNumber()
     double minEig = solver.eigenvalues().minCoeff();
     double condNum = maxEig / minEig;
 
-    QVERIFY2(condNum < 1e6,
-             qPrintable(QString("Condition number=%1, expected < 1e6").arg(condNum)));
+    MNE_VERIFY2(condNum < 1e6,
+                std::format("Condition number={}, expected < 1e6", condNum));
 }
 
 //=============================================================================================================
@@ -230,8 +224,8 @@ void TestStatsCovarianceEstimator::testLedoitWolfSymmetry()
     auto [cov, alpha] = CovarianceEstimator::ledoitWolf(data);
 
     double asymmetry = (cov - cov.transpose()).norm();
-    QVERIFY2(asymmetry < 1e-12,
-             qPrintable(QString("Asymmetry norm=%1, expected ~0").arg(asymmetry)));
+    MNE_VERIFY2(asymmetry < 1e-12,
+                std::format("Asymmetry norm={}, expected ~0", asymmetry));
 }
 
 //=============================================================================================================
@@ -243,8 +237,8 @@ void TestStatsCovarianceEstimator::testLedoitWolfDimensions()
     MatrixXd data = generateGaussianData(nCh, 200);
     auto [cov, alpha] = CovarianceEstimator::ledoitWolf(data);
 
-    QCOMPARE(cov.rows(), nCh);
-    QCOMPARE(cov.cols(), nCh);
+    MNE_COMPARE(cov.rows(), nCh);
+    MNE_COMPARE(cov.cols(), nCh);
 }
 
 //=============================================================================================================
@@ -258,8 +252,8 @@ void TestStatsCovarianceEstimator::testLedoitWolfIdentityLimit()
 
     // Diagonal should be close to 1.0
     for (int i = 0; i < 10; ++i) {
-        QVERIFY2(std::abs(cov(i, i) - 1.0) < 0.1,
-                 qPrintable(QString("Diagonal(%1)=%2, expected ~1.0").arg(i).arg(cov(i, i))));
+        MNE_VERIFY2(std::abs(cov(i, i) - 1.0) < 0.1,
+                    std::format("Diagonal({})={}, expected ~1.0", i, cov(i, i)));
     }
 }
 
@@ -271,8 +265,8 @@ void TestStatsCovarianceEstimator::testOasShrinkageRange()
 {
     MatrixXd data = generateGaussianData(20, 100);
     auto [cov, rho] = CovarianceEstimator::oas(data);
-    QVERIFY2(rho >= 0.0 && rho <= 1.0,
-             qPrintable(QString("OAS rho=%1, expected [0,1]").arg(rho)));
+    MNE_VERIFY2(rho >= 0.0 && rho <= 1.0,
+                std::format("OAS rho={}, expected [0,1]", rho));
 }
 
 //=============================================================================================================
@@ -284,8 +278,8 @@ void TestStatsCovarianceEstimator::testOasPositiveDefinite()
 
     SelfAdjointEigenSolver<MatrixXd> solver(cov);
     double minEig = solver.eigenvalues().minCoeff();
-    QVERIFY2(minEig > 0.0,
-             qPrintable(QString("OAS min eigenvalue=%1, expected > 0").arg(minEig)));
+    MNE_VERIFY2(minEig > 0.0,
+                std::format("OAS min eigenvalue={}, expected > 0", minEig));
 }
 
 //=============================================================================================================
@@ -295,8 +289,8 @@ void TestStatsCovarianceEstimator::testOasSymmetry()
     MatrixXd data = generateGaussianData(20, 100);
     auto [cov, rho] = CovarianceEstimator::oas(data);
     double asymmetry = (cov - cov.transpose()).norm();
-    QVERIFY2(asymmetry < 1e-12,
-             qPrintable(QString("OAS asymmetry=%1").arg(asymmetry)));
+    MNE_VERIFY2(asymmetry < 1e-12,
+                std::format("OAS asymmetry={}", asymmetry));
 }
 
 //=============================================================================================================
@@ -310,8 +304,8 @@ void TestStatsCovarianceEstimator::testDiagFixedPositiveDefinite()
 
     SelfAdjointEigenSolver<MatrixXd> solver(cov);
     double minEig = solver.eigenvalues().minCoeff();
-    QVERIFY2(minEig > 0.0,
-             qPrintable(QString("DiagFixed min eigenvalue=%1").arg(minEig)));
+    MNE_VERIFY2(minEig > 0.0,
+                std::format("DiagFixed min eigenvalue={}", minEig));
 }
 
 //=============================================================================================================
@@ -324,11 +318,8 @@ void TestStatsCovarianceEstimator::testDiagFixedIncreasedDiagonal()
 
     // Diagonal elements should be larger with regularisation
     for (int i = 0; i < 10; ++i) {
-        QVERIFY2(covReg(i, i) >= covBase(i, i),
-                 qPrintable(QString("DiagFixed: reg diagonal(%1)=%2 < base=%3")
-                                .arg(i)
-                                .arg(covReg(i, i))
-                                .arg(covBase(i, i))));
+        MNE_VERIFY2(covReg(i, i) >= covBase(i, i),
+                    std::format("DiagFixed: reg diagonal({})={} < base={}", i, covReg(i, i), covBase(i, i)));
     }
 }
 
@@ -341,8 +332,8 @@ void TestStatsCovarianceEstimator::testPcaDimensions()
     int nCh = 20;
     MatrixXd data = generateGaussianData(nCh, 200);
     auto [cov, rank] = CovarianceEstimator::pca(data);
-    QCOMPARE(cov.rows(), nCh);
-    QCOMPARE(cov.cols(), nCh);
+    MNE_COMPARE(cov.rows(), nCh);
+    MNE_COMPARE(cov.cols(), nCh);
 }
 
 //=============================================================================================================
@@ -355,10 +346,8 @@ void TestStatsCovarianceEstimator::testPcaAutoRank()
     MatrixXd data = generateRankDeficientData(nCh, 200, trueRank);
     auto [cov, detectedRank] = CovarianceEstimator::pca(data);
 
-    QVERIFY2(static_cast<int>(detectedRank) <= trueRank + 2,
-             qPrintable(QString("PCA auto rank=%1, true rank=%2")
-                            .arg(detectedRank)
-                            .arg(trueRank)));
+    MNE_VERIFY2(static_cast<int>(detectedRank) <= trueRank + 2,
+                std::format("PCA auto rank={}, true rank={}", detectedRank, trueRank));
 }
 
 //=============================================================================================================
@@ -370,7 +359,7 @@ void TestStatsCovarianceEstimator::testPcaExplicitRank()
     MatrixXd data = generateGaussianData(nCh, 200);
     auto [cov, rank] = CovarianceEstimator::pca(data, explicitRank);
 
-    QCOMPARE(static_cast<int>(rank), explicitRank);
+    MNE_COMPARE(static_cast<int>(rank), explicitRank);
 
     // Check that the effective rank is <= explicitRank
     SelfAdjointEigenSolver<MatrixXd> solver(cov);
@@ -380,7 +369,7 @@ void TestStatsCovarianceEstimator::testPcaExplicitRank()
         if (solver.eigenvalues()(i) > maxEig * 1e-10)
             ++nonZero;
     }
-    QCOMPARE(nonZero, explicitRank);
+    MNE_COMPARE(nonZero, explicitRank);
 }
 
 //=============================================================================================================
@@ -390,8 +379,8 @@ void TestStatsCovarianceEstimator::testPcaSymmetry()
     MatrixXd data = generateGaussianData(15, 100);
     auto [cov, rank] = CovarianceEstimator::pca(data);
     double asymmetry = (cov - cov.transpose()).norm();
-    QVERIFY2(asymmetry < 1e-12,
-             qPrintable(QString("PCA asymmetry=%1").arg(asymmetry)));
+    MNE_VERIFY2(asymmetry < 1e-12,
+                std::format("PCA asymmetry={}", asymmetry));
 }
 
 //=============================================================================================================
@@ -403,8 +392,8 @@ void TestStatsCovarianceEstimator::testFactorAnalysisDimensions()
     int nCh = 15;
     MatrixXd data = generateGaussianData(nCh, 300);
     auto [cov, ll] = CovarianceEstimator::factorAnalysis(data, 3);
-    QCOMPARE(cov.rows(), nCh);
-    QCOMPARE(cov.cols(), nCh);
+    MNE_COMPARE(cov.rows(), nCh);
+    MNE_COMPARE(cov.cols(), nCh);
 }
 
 //=============================================================================================================
@@ -414,8 +403,8 @@ void TestStatsCovarianceEstimator::testFactorAnalysisSymmetry()
     MatrixXd data = generateGaussianData(10, 200);
     auto [cov, ll] = CovarianceEstimator::factorAnalysis(data, 3);
     double asymmetry = (cov - cov.transpose()).norm();
-    QVERIFY2(asymmetry < 1e-12,
-             qPrintable(QString("FA asymmetry=%1").arg(asymmetry)));
+    MNE_VERIFY2(asymmetry < 1e-12,
+                std::format("FA asymmetry={}", asymmetry));
 }
 
 //=============================================================================================================
@@ -427,8 +416,8 @@ void TestStatsCovarianceEstimator::testFactorAnalysisPositiveDefinite()
 
     SelfAdjointEigenSolver<MatrixXd> solver(cov);
     double minEig = solver.eigenvalues().minCoeff();
-    QVERIFY2(minEig > 0.0,
-             qPrintable(QString("FA min eigenvalue=%1").arg(minEig)));
+    MNE_VERIFY2(minEig > 0.0,
+                std::format("FA min eigenvalue={}", minEig));
 }
 
 //=============================================================================================================
@@ -441,11 +430,11 @@ void TestStatsCovarianceEstimator::testAutoSelectReturnsValid()
     auto [cov, bestMethod] = CovarianceEstimator::autoSelect(data, 3);
 
     // Must be positive semi-definite and symmetric
-    QCOMPARE(cov.rows(), static_cast<Eigen::Index>(10));
-    QCOMPARE(cov.cols(), static_cast<Eigen::Index>(10));
+    MNE_COMPARE(cov.rows(), static_cast<Eigen::Index>(10));
+    MNE_COMPARE(cov.cols(), static_cast<Eigen::Index>(10));
     double asymmetry = (cov - cov.transpose()).norm();
-    QVERIFY2(asymmetry < 1e-10,
-             qPrintable(QString("Auto-select asymmetry=%1").arg(asymmetry)));
+    MNE_VERIFY2(asymmetry < 1e-10,
+                std::format("Auto-select asymmetry={}", asymmetry));
 }
 
 //=============================================================================================================
@@ -456,8 +445,8 @@ void TestStatsCovarianceEstimator::testAutoSelectMethodIndex()
     auto [cov, bestMethod] = CovarianceEstimator::autoSelect(data, 3);
 
     int method = static_cast<int>(bestMethod);
-    QVERIFY2(method >= 0 && method <= 5,
-             qPrintable(QString("Auto-select method=%1, expected [0,5]").arg(method)));
+    MNE_VERIFY2(method >= 0 && method <= 5,
+                std::format("Auto-select method={}, expected [0,5]", method));
 }
 
 //=============================================================================================================
@@ -471,10 +460,10 @@ void TestStatsCovarianceEstimator::testGaussianLogLikelihoodFinite()
     cov.diagonal().array() += 1e-6; // ensure invertible
 
     double ll = CovarianceEstimator::gaussianLogLikelihood(data, cov);
-    QVERIFY2(std::isfinite(ll),
-             qPrintable(QString("Log-likelihood=%1, expected finite").arg(ll)));
-    QVERIFY2(ll < 0.0,
-             qPrintable(QString("Log-likelihood=%1, expected negative").arg(ll)));
+    MNE_VERIFY2(std::isfinite(ll),
+                std::format("Log-likelihood={}, expected finite", ll));
+    MNE_VERIFY2(ll < 0.0,
+                std::format("Log-likelihood={}, expected negative", ll));
 }
 
 //=============================================================================================================
@@ -492,11 +481,11 @@ void TestStatsCovarianceEstimator::testTemplatesEstimateInFloat()
     const auto [oasRef, rhoRef] = CovarianceEstimator::oas(data);
     const MatrixXd faRef = factor_analysis_covariance(data, 3, 30, 0.0).covariance;
 
-    QVERIFY((lw.covariance.cast<double>() - lwRef).norm() < 1e-4 * lwRef.norm());
-    QVERIFY(std::abs(lw.shrinkage - alphaRef) < 1e-4);
-    QVERIFY((oas.covariance.cast<double>() - oasRef).norm() < 1e-4 * oasRef.norm());
-    QVERIFY(std::abs(oas.shrinkage - rhoRef) < 1e-4);
-    QVERIFY((fa.covariance.cast<double>() - faRef).norm() < 1e-3 * faRef.norm());
+    MNE_VERIFY((lw.covariance.cast<double>() - lwRef).norm() < 1e-4 * lwRef.norm());
+    MNE_VERIFY(std::abs(lw.shrinkage - alphaRef) < 1e-4);
+    MNE_VERIFY((oas.covariance.cast<double>() - oasRef).norm() < 1e-4 * oasRef.norm());
+    MNE_VERIFY(std::abs(oas.shrinkage - rhoRef) < 1e-4);
+    MNE_VERIFY((fa.covariance.cast<double>() - faRef).norm() < 1e-3 * faRef.norm());
 }
 
 //=============================================================================================================
@@ -506,14 +495,14 @@ void TestStatsCovarianceEstimator::testFactorAnalysisModelParts()
     const MatrixXd data = generateGaussianData(8, 400);
     const FactorAnalysisCovariance<double> fa = factor_analysis_covariance(data, 2);
 
-    QCOMPARE(fa.loadings.rows(), 8);
-    QCOMPARE(fa.loadings.cols(), 2);
-    QVERIFY(fa.iterations >= 1 && fa.iterations <= 200);
-    QVERIFY((fa.noise_variance.array() > 0.0).all());
+    MNE_COMPARE(fa.loadings.rows(), 8);
+    MNE_COMPARE(fa.loadings.cols(), 2);
+    MNE_VERIFY(fa.iterations >= 1 && fa.iterations <= 200);
+    MNE_VERIFY((fa.noise_variance.array() > 0.0).all());
     MatrixXd model = fa.loadings * fa.loadings.transpose();
     model.diagonal() += fa.noise_variance;
-    QVERIFY(model.isApprox(fa.covariance, 1e-12));
-    QCOMPARE(fa.log_likelihood, CovarianceEstimator::factorAnalysis(data, 2).second);
+    MNE_VERIFY(model.isApprox(fa.covariance, 1e-12));
+    MNE_COMPARE(fa.log_likelihood, CovarianceEstimator::factorAnalysis(data, 2).second);
 }
 
 //=============================================================================================================
@@ -565,5 +554,4 @@ MatrixXd TestStatsCovarianceEstimator::generateRankDeficientData(int nChannels, 
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestStatsCovarianceEstimator)
-#include "test_stats_covariance_estimator.moc"
+MNE_TEST_MAIN(TestStatsCovarianceEstimator, MNE_TEST(testLedoitWolfShrinkageRange), MNE_TEST(testLedoitWolfPositiveDefinite), MNE_TEST(testLedoitWolfFullRankData), MNE_TEST(testLedoitWolfRankDeficient), MNE_TEST(testLedoitWolfConditionNumber), MNE_TEST(testLedoitWolfSymmetry), MNE_TEST(testLedoitWolfDimensions), MNE_TEST(testLedoitWolfIdentityLimit), MNE_TEST(testOasShrinkageRange), MNE_TEST(testOasPositiveDefinite), MNE_TEST(testOasSymmetry), MNE_TEST(testDiagFixedPositiveDefinite), MNE_TEST(testDiagFixedIncreasedDiagonal), MNE_TEST(testPcaDimensions), MNE_TEST(testPcaAutoRank), MNE_TEST(testPcaExplicitRank), MNE_TEST(testPcaSymmetry), MNE_TEST(testFactorAnalysisDimensions), MNE_TEST(testFactorAnalysisSymmetry), MNE_TEST(testFactorAnalysisPositiveDefinite), MNE_TEST(testAutoSelectReturnsValid), MNE_TEST(testAutoSelectMethodIndex), MNE_TEST(testGaussianLogLikelihoodFinite), MNE_TEST(testTemplatesEstimateInFloat), MNE_TEST(testFactorAnalysisModelParts))
