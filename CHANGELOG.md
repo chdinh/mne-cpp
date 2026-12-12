@@ -3270,6 +3270,10 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
   `fuzzy_compare`, `fuzzy_is_null`, `home_path()`, `set_environment()` and `unset_environment()` (T26.3). Tests on Qt
   Test 234 -> 101, Qt tokens in tests 33,734 -> 21,742.
 - `test_base_process` ends its crashing child with `SIGKILL`, so no crash report and no crash dialog opens.
+- The brain view maps a source estimate on an immutable copy of the surfaces as loaded (`SurfaceGeometry`,
+  `BrainSurface::loadedGeometry()`), not on the live surfaces the drawing thread moves: 29 data races under
+  ThreadSanitizer -> 0, and the mapping no longer depends on display transforms (on the inflated surface the 52 mm
+  display shift changed two weights at the cutoff by up to 1.1e-4); the white surface is bitwise unchanged.
 
 ### Workflow replay in Staging, and what it found in MNE Analyze (TASK 23, T23.2; N11)
 
