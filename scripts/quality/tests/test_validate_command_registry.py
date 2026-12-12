@@ -103,6 +103,10 @@ class ValidateCommandRegistryTestCase(unittest.TestCase):
         self.assertEqual(len(validator.check_value({"pair": [1, "b", 3], "list": [4, 1.5]}, schema)), 5)
         self.assertEqual(validator.check_value({}, schema), ["/: the property 'pair' is required"])
         self.assertEqual(validator.check_value(True, {"type": "number"}), ["/: True is not of type number"])
+        bounded = {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1}
+        self.assertEqual(validator.check_value(0.5, bounded), [])
+        self.assertEqual(validator.check_value(0, bounded), ["/: 0 is not above 0"])
+        self.assertEqual(validator.check_value(1, bounded), ["/: 1 is not below 1"])
 
     def test_main(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

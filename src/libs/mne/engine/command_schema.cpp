@@ -112,6 +112,12 @@ void check(const JSONValue& value, const JSONObject& schema, const std::string& 
         if (schema["maximum"].is_number() && value.to_double() > schema["maximum"].to_double()) {
             problems.push_back(std::format("{}: {} is above the maximum {}", where, value.to_double(), schema["maximum"].to_double()));
         }
+        if (schema["exclusiveMinimum"].is_number() && value.to_double() <= schema["exclusiveMinimum"].to_double()) {
+            problems.push_back(std::format("{}: {} is not above {}", where, value.to_double(), schema["exclusiveMinimum"].to_double()));
+        }
+        if (schema["exclusiveMaximum"].is_number() && value.to_double() >= schema["exclusiveMaximum"].to_double()) {
+            problems.push_back(std::format("{}: {} is not below {}", where, value.to_double(), schema["exclusiveMaximum"].to_double()));
+        }
     }
     if (value.is_object()) {
         const JSONObject& object = value.to_object();

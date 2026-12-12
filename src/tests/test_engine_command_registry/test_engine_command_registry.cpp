@@ -189,6 +189,11 @@ void TestEngineCommandRegistry::schemaValidation()
     QCOMPARE(check_json_schema(JSONObject{{"n", 1}, {"pair", JSONArray{true}}}, schema).size(), std::size_t{1});
     QCOMPARE(check_json_schema(JSONObject{{"n", 1}, {"list", JSONArray{2}}}, schema).front(), std::string("/list/0: 2 is above the maximum 1"));
     QCOMPARE(check_json_schema(JSONValue(3), schema).size(), std::size_t{1});
+    // Exclusive bounds: a rejection threshold must be above 0, a fraction below 1
+    const JSONObject positive{{"type", "number"}, {"exclusiveMinimum", 0.0}, {"exclusiveMaximum", 1.0}};
+    QVERIFY(check_json_schema(JSONValue(0.5), positive).empty());
+    QCOMPARE(check_json_schema(JSONValue(0.0), positive).front(), std::string("/: 0 is not above 0"));
+    QCOMPARE(check_json_schema(JSONValue(1.0), positive).front(), std::string("/: 1 is not below 1"));
     QCOMPARE(apply_schema_defaults(JSONObject{}, JSONObject{{"properties", JSONObject{{"k", JSONObject{{"default", 7}}}}}})["k"].to_int(), 7);
 
     // Generated from a parameter description: type, range, options, unit, default

@@ -21,6 +21,7 @@
  * | items, prefixItems, minItems, maxItems | arrays |
  * | enum | one of the listed values |
  * | minimum, maximum | numbers |
+ * | exclusiveMinimum, exclusiveMaximum | numbers (since 3.0.0) |
  * | default, description, title, x-unit, x-step | annotations: not checked; apply_schema_defaults() fills defaults in |
  *
  * Any other keyword is an annotation for this validator; generated schemas use no other one.

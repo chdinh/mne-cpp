@@ -53,7 +53,7 @@ SOURCES = {"", "application", "operation", "device", "pipeline"}
 TYPES = {"object", "array", "string", "number", "integer", "boolean", "null"}
 KEYWORDS = {
     "type", "properties", "required", "additionalProperties", "items", "prefixItems", "minItems", "maxItems", "enum",
-    "minimum", "maximum", "default", "description", "title", "x-unit", "x-step",
+    "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "default", "description", "title", "x-unit", "x-step",
 }
 FIELDS: Dict[str, type] = {
     "id": str, "label": str, "group": str, "menu_path": str, "default_shortcut": str, "description": str, "kind": str,
@@ -97,6 +97,10 @@ def check_value(value: Any, schema: Dict[str, Any], path: str = "") -> List[str]
             problems.append(f"{where}: {value} is below the minimum {schema['minimum']}")
         if "maximum" in schema and value > schema["maximum"]:
             problems.append(f"{where}: {value} is above the maximum {schema['maximum']}")
+        if "exclusiveMinimum" in schema and value <= schema["exclusiveMinimum"]:
+            problems.append(f"{where}: {value} is not above {schema['exclusiveMinimum']}")
+        if "exclusiveMaximum" in schema and value >= schema["exclusiveMaximum"]:
+            problems.append(f"{where}: {value} is not below {schema['exclusiveMaximum']}")
     if isinstance(value, dict):
         properties = schema.get("properties", {})
         for name in schema.get("required", []):
