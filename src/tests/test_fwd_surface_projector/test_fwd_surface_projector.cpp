@@ -16,24 +16,21 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/fwd/surface/surface_projector.h>
 #include <mne/fwd/bem/bem_surface_set.h>
 #include <mne/fwd/bem/bem_surface.h>
 #include <mne/math/matrix_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtCore/QCoreApplication>
-#include <QtTest>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <memory>
+#include <string>
+#include <cmath>
 
 //=============================================================================================================
 // Eigen
@@ -55,14 +52,12 @@ using namespace Eigen;
  * @brief The TestFwdSurfaceProjector class provides SurfaceProjector verification tests
  *
  */
-class TestFwdSurfaceProjector : public QObject
+class TestFwdSurfaceProjector
 {
-    Q_OBJECT
-
 public:
     TestFwdSurfaceProjector();
 
-private slots:
+public:
     void initTestCase();
     void compareValue();
     void noSurface();
@@ -87,9 +82,9 @@ TestFwdSurfaceProjector::TestFwdSurfaceProjector()
 
 void TestFwdSurfaceProjector::initTestCase()
 {
-    QString sRef(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/mne_project_to_surface.txt");
+    std::string sRef(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/mne_project_to_surface.txt");
 
-    BEMSurfaceSet bemHead((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-1280-1280-1280-bem.fif").toStdU16String());
+    BEMSurfaceSet bemHead((mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-1280-1280-1280-bem.fif"));
     std::shared_ptr<BEMSurface> bemSurface = std::make_shared<BEMSurface>(bemHead[0]);
     std::shared_ptr<SurfaceProjector> mneSurfacePoints = std::make_shared<SurfaceProjector>(*bemSurface);
 
@@ -102,7 +97,7 @@ void TestFwdSurfaceProjector::initTestCase()
     mneSurfacePoints->find_closest_on_surface(matPointsShifted, iNP, matResult, vecNearest, vecDist);
 
     // read reference
-    mne::read_matrix(matRef, sRef.toStdString());
+    mne::read_matrix(matRef, sRef);
 }
 
 //=============================================================================================================
@@ -112,7 +107,7 @@ void TestFwdSurfaceProjector::compareValue()
     // check if SurfaceProjector was able to get original points on surface
     MatrixXf matDiff = matRef.cast<float>() - matResult;
     Log::debug("Summed Difference: {}", std::abs(matDiff.sum()));
-    QVERIFY(std::abs(matDiff.sum()) < dEpsilon);
+    MNE_VERIFY(std::abs(matDiff.sum()) < dEpsilon);
 }
 
 //=============================================================================================================
@@ -124,9 +119,9 @@ void TestFwdSurfaceProjector::noSurface()
     MatrixXf rTri;
     VectorXi nearest;
     VectorXf dist;
-    QVERIFY(!projector.find_closest_on_surface(MatrixXf::Zero(2, 3), 2, rTri, nearest, dist));
-    QCOMPARE(nearest.size(), Index(2));
-    QCOMPARE(rTri.rows(), Index(2));
+    MNE_VERIFY(!projector.find_closest_on_surface(MatrixXf::Zero(2, 3), 2, rTri, nearest, dist));
+    MNE_COMPARE(nearest.size(), Index(2));
+    MNE_COMPARE(rTri.rows(), Index(2));
 }
 
 //=============================================================================================================
@@ -144,7 +139,7 @@ void TestFwdSurfaceProjector::normalsFromTriangles()
     surface.ntri = 4;
     surface.itris.resize(4, 3);
     surface.itris << 0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3;
-    QVERIFY(surface.tri_nn.isZero(0));
+    MNE_VERIFY(surface.tri_nn.isZero(0));
 
     SurfaceProjector projector(surface);
     MatrixXf r(2, 3);
@@ -152,16 +147,16 @@ void TestFwdSurfaceProjector::normalsFromTriangles()
     MatrixXf rTri;
     VectorXi nearest;
     VectorXf dist;
-    QVERIFY(projector.find_closest_on_surface(r, 2, rTri, nearest, dist));
-    QCOMPARE(nearest(0), 0);
-    QVERIFY(std::fabs(std::fabs(dist(0)) - 0.005f) < 1e-7f);
-    QVERIFY(rTri.row(0).isApprox(RowVector3f(0.002f, 0.002f, 0.0f), 1e-5f));
+    MNE_VERIFY(projector.find_closest_on_surface(r, 2, rTri, nearest, dist));
+    MNE_COMPARE(nearest(0), 0);
+    MNE_VERIFY(std::fabs(std::fabs(dist(0)) - 0.005f) < 1e-7f);
+    MNE_VERIFY(rTri.row(0).isApprox(RowVector3f(0.002f, 0.002f, 0.0f), 1e-5f));
 
     // (4, 4, 4) mm lies outside the slanted face x + y + z = a, at the distance (12 mm - a) / sqrt(3), and projects
     // onto its centroid (a/3, a/3, a/3)
-    QCOMPARE(nearest(1), 3);
-    QVERIFY(std::fabs(std::fabs(dist(1)) - (0.012f - a) / std::sqrt(3.0f)) < 1e-7f);
-    QVERIFY(rTri.row(1).isApprox(RowVector3f::Constant(a / 3.0f), 1e-5f));
+    MNE_COMPARE(nearest(1), 3);
+    MNE_VERIFY(std::fabs(std::fabs(dist(1)) - (0.012f - a) / std::sqrt(3.0f)) < 1e-7f);
+    MNE_VERIFY(rTri.row(1).isApprox(RowVector3f::Constant(a / 3.0f), 1e-5f));
 }
 
 //=============================================================================================================
@@ -174,5 +169,4 @@ void TestFwdSurfaceProjector::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestFwdSurfaceProjector)
-#include "test_fwd_surface_projector.moc"
+MNE_TEST_MAIN(TestFwdSurfaceProjector, MNE_TEST(compareValue), MNE_TEST(noSurface), MNE_TEST(normalsFromTriangles))

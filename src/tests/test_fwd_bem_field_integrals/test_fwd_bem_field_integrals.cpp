@@ -29,14 +29,9 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/fwd/bem/conductor_model.h>
 #include <mne/fwd/surface/mesh_triangle.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -50,6 +45,8 @@
 //=============================================================================================================
 
 #include <cmath>
+#include <format>
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -127,11 +124,9 @@ struct Mesh
 /**
  * Checks the BEM field integrals against quadrature.
  */
-class TestFwdBemFieldIntegrals : public QObject
+class TestFwdBemFieldIntegrals
 {
-    Q_OBJECT
-
-private slots:
+public:
     void integrals_data();
     void integrals();
 };
@@ -140,27 +135,27 @@ private slots:
 
 void TestFwdBemFieldIntegrals::integrals_data()
 {
-    QTest::addColumn<Vector3f>("dest");
-    QTest::addColumn<Vector3f>("dir");
-    QTest::addColumn<double>("simpleTol");
-    QTest::addColumn<double>("closedTol");
+    mne::test::add_column<Vector3f>("dest");
+    mne::test::add_column<Vector3f>("dir");
+    mne::test::add_column<double>("simpleTol");
+    mne::test::add_column<double>("closedTol");
 
     const Vector3f oblique = Vector3f(0.3f, -0.5f, 0.8f).normalized();
     // The one-point rule's error falls with distance / triangle size; numpy gives 0.30 at 7 cm, 0.025 at 63 cm.
-    QTest::newRow("close outside, oblique") << Vector3f(0.008f, 0.007f, 0.009f) << oblique << -1.0 << 1e-4;
-    QTest::newRow("close outside, tangential") << Vector3f(0.009f, -0.004f, -0.006f) << Vector3f(1.0f, 0.0f, 0.0f) << -1.0 << 1e-4;
-    QTest::newRow("inside") << Vector3f(0.001f, -0.002f, 0.003f) << Vector3f(0.0f, 0.6f, 0.8f) << -1.0 << 1e-4;
-    QTest::newRow("sensor distance") << Vector3f(0.03f, -0.02f, 0.06f) << oblique << 0.35 << 1e-4;
+    mne::test::new_row("close outside, oblique") << Vector3f(0.008f, 0.007f, 0.009f) << oblique << -1.0 << 1e-4;
+    mne::test::new_row("close outside, tangential") << Vector3f(0.009f, -0.004f, -0.006f) << Vector3f(1.0f, 0.0f, 0.0f) << -1.0 << 1e-4;
+    mne::test::new_row("inside") << Vector3f(0.001f, -0.002f, 0.003f) << Vector3f(0.0f, 0.6f, 0.8f) << -1.0 << 1e-4;
+    mne::test::new_row("sensor distance") << Vector3f(0.03f, -0.02f, 0.06f) << oblique << 0.35 << 1e-4;
     // At 63 cm float32 cancellation costs Urankar 5 % (a float64 numpy port is exact), so only the simple rule is checked.
-    QTest::newRow("far") << Vector3f(0.27f, -0.18f, 0.54f) << oblique << 0.03 << -1.0;
+    mne::test::new_row("far") << Vector3f(0.27f, -0.18f, 0.54f) << oblique << 0.03 << -1.0;
 }
 
 void TestFwdBemFieldIntegrals::integrals()
 {
-    QFETCH(Vector3f, dest);
-    QFETCH(Vector3f, dir);
-    QFETCH(double, simpleTol);
-    QFETCH(double, closedTol);
+    MNE_FETCH(Vector3f, dest);
+    MNE_FETCH(Vector3f, dir);
+    MNE_FETCH(double, simpleTol);
+    MNE_FETCH(double, closedTol);
 
     Mesh mesh;
     VectorXd lin = VectorXd::Zero(6), ferg = VectorXd::Zero(6), uran = VectorXd::Zero(6), simple = VectorXd::Zero(6);
@@ -168,8 +163,8 @@ void TestFwdBemFieldIntegrals::integrals()
         const Vector4d ref = quadrature(tri, dest.cast<double>(), dir.cast<double>());
 
         const double constant = ConductorModel::one_field_coeff(dest, dir, tri);
-        QVERIFY2(std::abs(constant - ref[0]) < 1e-4 * ref.head<1>().cwiseAbs().maxCoeff() + 1e-6 * ref.cwiseAbs().maxCoeff(),
-                 qPrintable(QStringLiteral("constant %1 vs %2").arg(constant, 0, 'g', 10).arg(ref[0], 0, 'g', 10)));
+        MNE_VERIFY2(std::abs(constant - ref[0]) < 1e-4 * ref.head<1>().cwiseAbs().maxCoeff() + 1e-6 * ref.cwiseAbs().maxCoeff(),
+                    std::format("constant {:.10g} vs {:.10g}", constant, ref[0]));
 
         Vector3d one;
         for (int k = 0; k < 3; ++k)
@@ -186,24 +181,23 @@ void TestFwdBemFieldIntegrals::integrals()
     }
 
     const double scale = lin.cwiseAbs().maxCoeff();
-    QVERIFY(scale > 0.0);
+    MNE_VERIFY(scale > 0.0);
     auto show = [](const VectorXd& v) {
-        QString s;
+        std::string s;
         for (int i = 0; i < v.size(); ++i)
-            s += QString::number(v[i], 'g', 6) + " ";
+            s += std::format("{:.6g} ", v[i]);
         return s;
     };
     if (closedTol > 0.0)
-        QVERIFY2((ferg - lin).cwiseAbs().maxCoeff() < closedTol * scale, qPrintable("Ferguson " + show(ferg) + "vs " + show(lin)));
+        MNE_VERIFY2((ferg - lin).cwiseAbs().maxCoeff() < closedTol * scale, ("Ferguson " + show(ferg) + "vs " + show(lin)));
     if (closedTol > 0.0)
-        QVERIFY2((uran - lin).cwiseAbs().maxCoeff() < closedTol * scale, qPrintable("Urankar " + show(uran) + "vs " + show(lin)));
+        MNE_VERIFY2((uran - lin).cwiseAbs().maxCoeff() < closedTol * scale, ("Urankar " + show(uran) + "vs " + show(lin)));
     if (simpleTol > 0.0)
-        QVERIFY2((simple - lin).cwiseAbs().maxCoeff() < simpleTol * scale, qPrintable("simple " + show(simple) + "vs " + show(lin)));
+        MNE_VERIFY2((simple - lin).cwiseAbs().maxCoeff() < simpleTol * scale, ("simple " + show(simple) + "vs " + show(lin)));
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestFwdBemFieldIntegrals)
-#include "test_fwd_bem_field_integrals.moc"
+MNE_TEST_MAIN(TestFwdBemFieldIntegrals, MNE_TEST_DATA(integrals))

@@ -20,9 +20,11 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
+#include "../common/scoped_log_capture.h"
 #include <mne/fwd/bem/conductor_model.h>
 #include <mne/base/log.h>
-#include "../common/scoped_log_capture.h"
+#include <mne/math/matrix_io.h>
 #include <mne/fwd/compute/sensor_coil_set.h>
 #include <mne/core/channel_info.h>
 #include <mne/io/fiff/fiff_constants.h>
@@ -30,16 +32,8 @@
 #include <mne/core/named_matrix.h>
 #include <mne/fwd/source_space/source_space.h>
 #include <mne/fwd/surface/mesh_surface.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QCoreApplication>
-#include <QFile>
-#include <QTemporaryDir>
-#include <QTextStream>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -54,6 +48,10 @@
 
 #include <memory>
 #include <vector>
+#include <format>
+#include <string>
+#include <cmath>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -69,25 +67,11 @@ constexpr int kNMeg = 4;
 constexpr int kNEeg = 4;
 constexpr int kNSrc = 5;
 
-MatrixXd readMatrix(const QString& path)
+MatrixXd readMatrix(const std::string& path)
 {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+    MatrixXd m;
+    if (!mne::read_matrix(m, mne::path_from_utf8(path)))
         return {};
-    std::vector<std::vector<double>> rows;
-    QTextStream in(&f);
-    while (!in.atEnd()) {
-        const QStringList parts = in.readLine().split(' ', Qt::SkipEmptyParts);
-        if (parts.isEmpty())
-            continue;
-        rows.emplace_back();
-        for (const QString& p : parts)
-            rows.back().push_back(p.toDouble());
-    }
-    MatrixXd m(static_cast<Index>(rows.size()), static_cast<Index>(rows.front().size()));
-    for (Index i = 0; i < m.rows(); ++i)
-        for (Index j = 0; j < m.cols(); ++j)
-            m(i, j) = rows[static_cast<size_t>(i)][static_cast<size_t>(j)];
     return m;
 }
 
@@ -97,10 +81,8 @@ MatrixXd readMatrix(const QString& path)
 /**
  * Runs the BEM forward drivers on a sphere BEM solved by mne-python.
  */
-class TestFwdBemDriverPython : public QObject
+class TestFwdBemDriverPython
 {
-    Q_OBJECT
-
 private:
     // Two source spaces (3 + 2 sources) so the drivers split work and offsets.
     std::vector<std::unique_ptr<SourceSpace>> spaces(const Vector3f& shift = Vector3f::Zero()) const;
@@ -112,7 +94,7 @@ private:
     MatrixXd m_gain;
     MatrixXf m_srcRr;
 
-private slots:
+public:
     void initTestCase();
     void gain_data();
     void gain();
@@ -127,24 +109,24 @@ private slots:
 
 void TestFwdBemDriverPython::initTestCase()
 {
-    const QString dir = QStringLiteral(MNE_FWD_BEM_DRIVER_DATA_DIR);
+    const std::string dir = std::string(MNE_FWD_BEM_DRIVER_DATA_DIR);
     m_gain = readMatrix(dir + "/gain.txt");
     const MatrixXd geo = readMatrix(dir + "/geometry.txt");
-    QCOMPARE(m_gain.rows(), kNMeg + kNEeg);
-    QCOMPARE(m_gain.cols(), 3 * kNSrc);
-    QCOMPARE(geo.rows(), 2 * kNMeg + kNEeg + kNSrc);
+    MNE_COMPARE(m_gain.rows(), kNMeg + kNEeg);
+    MNE_COMPARE(m_gain.cols(), 3 * kNSrc);
+    MNE_COMPARE(geo.rows(), 2 * kNMeg + kNEeg + kNSrc);
     m_srcRr = geo.bottomRows(kNSrc).cast<float>();
 
-    m_model = ConductorModel::fwd_bem_load_three_layer_surfaces((dir + "/sphere3-bem-sol.fif").toStdU16String());
-    QVERIFY(m_model != nullptr);
-    QCOMPARE(m_model->fwd_bem_load_recompute_solution((dir + "/sphere3-bem-sol.fif").toStdU16String(), FWD_BEM_UNKNOWN, 0), 0);
-    QCOMPARE(m_model->bem_method, static_cast<int>(FWD_BEM_LINEAR_COLL));
-    QCOMPARE(m_model->fwd_bem_set_head_mri_t(mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI)), 0);
+    m_model = ConductorModel::fwd_bem_load_three_layer_surfaces((dir + "/sphere3-bem-sol.fif"));
+    MNE_VERIFY(m_model != nullptr);
+    MNE_COMPARE(m_model->fwd_bem_load_recompute_solution((dir + "/sphere3-bem-sol.fif"), FWD_BEM_UNKNOWN, 0), 0);
+    MNE_COMPARE(m_model->bem_method, static_cast<int>(FWD_BEM_LINEAR_COLL));
+    MNE_COMPARE(m_model->fwd_bem_set_head_mri_t(mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI)), 0);
 
     std::vector<ChannelInfo> meg, eeg;
     for (int k = 0; k < kNMeg; ++k) {
         ChannelInfo ch;
-        ch.ch_name = (QStringLiteral("MEG%1").arg(k)).toStdString();
+        ch.ch_name = std::format("MEG{}", k);
         ch.kind = FIFFV_MEG_CH;
         ch.chpos.coil_type = FIFFV_COIL_POINT_MAGNETOMETER;
         ch.chpos.r0 = geo.row(k).cast<float>().transpose();
@@ -157,17 +139,17 @@ void TestFwdBemDriverPython::initTestCase()
     }
     for (int k = 0; k < kNEeg; ++k) {
         ChannelInfo ch;
-        ch.ch_name = (QStringLiteral("EEG%1").arg(k)).toStdString();
+        ch.ch_name = std::format("EEG{}", k);
         ch.kind = FIFFV_EEG_CH;
         ch.chpos.coil_type = FIFFV_COIL_EEG;
         ch.chpos.r0 = geo.row(2 * kNMeg + k).cast<float>().transpose();
         eeg.push_back(ch);
     }
-    auto defs = SensorCoilSet::read_coil_defs((QCoreApplication::applicationDirPath() + "/../resources/general/coilDefinitions/coil_def.dat").toStdU16String());
-    QVERIFY(defs != nullptr);
+    auto defs = SensorCoilSet::read_coil_defs((mne::utf8_from_path(mne::executable_dir()) + "/../resources/general/coilDefinitions/coil_def.dat"));
+    MNE_VERIFY(defs != nullptr);
     m_meg = defs->create_meg_coils(meg, kNMeg, FWD_COIL_ACCURACY_ACCURATE, mne::Transform::identity(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD));
     m_eeg = SensorCoilSet::create_eeg_els(eeg, kNEeg);
-    QVERIFY(m_meg && m_eeg);
+    MNE_VERIFY(m_meg && m_eeg);
 }
 
 //=============================================================================================================
@@ -210,39 +192,39 @@ MatrixXd TestFwdBemDriverPython::forward(bool meg, bool fixedOri, bool threads, 
 
 void TestFwdBemDriverPython::gain_data()
 {
-    QTest::addColumn<bool>("meg");
-    QTest::addColumn<bool>("threads");
-    QTest::newRow("MEG, threads") << true << true;
-    QTest::newRow("MEG, no threads") << true << false;
-    QTest::newRow("EEG, threads") << false << true;
-    QTest::newRow("EEG, no threads") << false << false;
+    mne::test::add_column<bool>("meg");
+    mne::test::add_column<bool>("threads");
+    mne::test::new_row("MEG, threads") << true << true;
+    mne::test::new_row("MEG, no threads") << true << false;
+    mne::test::new_row("EEG, threads") << false << true;
+    mne::test::new_row("EEG, no threads") << false << false;
 }
 
 void TestFwdBemDriverPython::gain()
 {
-    QFETCH(bool, meg);
-    QFETCH(bool, threads);
+    MNE_FETCH(bool, meg);
+    MNE_FETCH(bool, threads);
 
     const MatrixXd ref = meg ? m_gain.topRows(kNMeg) : m_gain.bottomRows(kNEeg);
     const MatrixXd free = forward(meg, false, threads, false, nullptr);
-    QCOMPARE(free.rows(), ref.rows());
-    QCOMPARE(free.cols(), ref.cols());
+    MNE_COMPARE(free.rows(), ref.rows());
+    MNE_COMPARE(free.cols(), ref.cols());
     // mne-python uses the same linear collocation solution and point sensors in float64.
     const double scale = ref.cwiseAbs().maxCoeff();
-    QVERIFY2((free - ref).cwiseAbs().maxCoeff() < 1e-4 * scale, qPrintable(QString("max diff %1 of %2").arg((free - ref).cwiseAbs().maxCoeff()).arg(scale)));
+    MNE_VERIFY2((free - ref).cwiseAbs().maxCoeff() < 1e-4 * scale, std::format("max diff {} of {}", (free - ref).cwiseAbs().maxCoeff(), scale));
 
     // Fixed orientation along the source normal (+z) is the z column of each source.
     const MatrixXd fixed = forward(meg, true, threads, false, nullptr);
-    QCOMPARE(fixed.cols(), kNSrc);
+    MNE_COMPARE(fixed.cols(), kNSrc);
     for (int s = 0; s < kNSrc; ++s)
-        QVERIFY((fixed.col(s) - free.col(3 * s + 2)).cwiseAbs().maxCoeff() < 1e-6 * scale);
+        MNE_VERIFY((fixed.col(s) - free.col(3 * s + 2)).cwiseAbs().maxCoeff() < 1e-6 * scale);
 
     // The gradient drivers must return the same field values.
     MatrixXd g;
-    QVERIFY((forward(meg, false, threads, true, &g) - free).cwiseAbs().maxCoeff() < 1e-6 * scale);
-    QCOMPARE(g.cols(), 9 * kNSrc);
-    QVERIFY((forward(meg, true, threads, true, &g) - fixed).cwiseAbs().maxCoeff() < 1e-6 * scale);
-    QCOMPARE(g.cols(), 3 * kNSrc);
+    MNE_VERIFY((forward(meg, false, threads, true, &g) - free).cwiseAbs().maxCoeff() < 1e-6 * scale);
+    MNE_COMPARE(g.cols(), 9 * kNSrc);
+    MNE_VERIFY((forward(meg, true, threads, true, &g) - fixed).cwiseAbs().maxCoeff() < 1e-6 * scale);
+    MNE_COMPARE(g.cols(), 3 * kNSrc);
 }
 
 //=============================================================================================================
@@ -254,13 +236,13 @@ void TestFwdBemDriverPython::gradient_data()
 
 void TestFwdBemDriverPython::gradient()
 {
-    QFETCH(bool, meg);
-    QFETCH(bool, threads);
+    MNE_FETCH(bool, meg);
+    MNE_FETCH(bool, threads);
 
     // Columns per source: (d/dx, d/dy, d/dz) of Qx, then of Qy, then of Qz.
     MatrixXd g;
     const MatrixXd free = forward(meg, false, threads, true, &g);
-    QCOMPARE(g.cols(), 9 * kNSrc);
+    MNE_COMPARE(g.cols(), 9 * kNSrc);
     const float h = 1e-4f;
     for (int c = 0; c < 3; ++c) {
         Vector3f step = Vector3f::Zero();
@@ -270,8 +252,8 @@ void TestFwdBemDriverPython::gradient()
             for (int q = 0; q < 3; ++q) {
                 const VectorXd analytic = g.col(9 * s + 3 * q + c);
                 const VectorXd num = numeric.col(3 * s + q);
-                QVERIFY2((analytic - num).norm() < 2e-2 * num.norm() + 1e-3 * free.cwiseAbs().maxCoeff(),
-                         qPrintable(QString("source %1 Q%2 d/d%3: %4 vs %5").arg(s).arg(QChar('x' + q)).arg(QChar('x' + c)).arg(analytic.norm()).arg(num.norm())));
+                MNE_VERIFY2((analytic - num).norm() < 2e-2 * num.norm() + 1e-3 * free.cwiseAbs().maxCoeff(),
+                            std::format("source {} Q{} d/d{}: {} vs {}", s, static_cast<char>('x' + q), static_cast<char>('x' + c), analytic.norm(), num.norm()));
             }
         }
     }
@@ -284,46 +266,45 @@ void TestFwdBemDriverPython::gradient()
 void TestFwdBemDriverPython::saveModel()
 {
     // The model read from mne.write_bem_solution's file is saved and read back unchanged
-    QTemporaryDir dir;
-    const QString linear = dir.filePath(QStringLiteral("linear-bem-sol.fif"));
-    QCOMPARE(m_model->fwd_bem_save_model(linear.toStdU16String()), 0);
-    auto back = ConductorModel::fwd_bem_load_three_layer_surfaces(linear.toStdU16String());
-    QVERIFY(back != nullptr);
-    QCOMPARE(back->sigma, m_model->sigma);
+    mne::TemporaryDirectory dir;
+    const std::string linear = mne::utf8_from_path(dir.file_path("linear-bem-sol.fif"));
+    MNE_COMPARE(m_model->fwd_bem_save_model(linear), 0);
+    auto back = ConductorModel::fwd_bem_load_three_layer_surfaces(linear);
+    MNE_VERIFY(back != nullptr);
+    MNE_COMPARE(back->sigma, m_model->sigma);
     for (int k = 0; k < m_model->nsurf; ++k) {
-        QCOMPARE(back->surfs[k]->id, m_model->surfs[k]->id);
-        QCOMPARE(back->surfs[k]->rr, m_model->surfs[k]->rr);
-        QCOMPARE(back->surfs[k]->itris, m_model->surfs[k]->itris);
+        MNE_COMPARE(back->surfs[k]->id, m_model->surfs[k]->id);
+        MNE_COMPARE(back->surfs[k]->rr, m_model->surfs[k]->rr);
+        MNE_COMPARE(back->surfs[k]->itris, m_model->surfs[k]->itris);
     }
-    QCOMPARE(back->fwd_bem_load_recompute_solution(linear.toStdU16String(), FWD_BEM_LINEAR_COLL, 0), 0);
-    QCOMPARE(back->sol_name, linear);
-    QCOMPARE(back->solution, m_model->solution);
+    MNE_COMPARE(back->fwd_bem_load_recompute_solution(linear, FWD_BEM_LINEAR_COLL, 0), 0);
+    MNE_COMPARE(back->sol_name, linear);
+    MNE_COMPARE(back->solution, m_model->solution);
 
     // A constant collocation solution comes back as one; asking for the linear one recomputes it
-    QCOMPARE(back->fwd_bem_compute_solution(FWD_BEM_CONSTANT_COLL), 0);
+    MNE_COMPARE(back->fwd_bem_compute_solution(FWD_BEM_CONSTANT_COLL), 0);
     const MatrixXf constantSolution = back->solution;
-    const QString constant = dir.filePath(QStringLiteral("constant-bem-sol.fif"));
-    QCOMPARE(back->fwd_bem_save_model(constant.toStdU16String()), 0);
-    auto reread = ConductorModel::fwd_bem_load_three_layer_surfaces(constant.toStdU16String());
-    QVERIFY(reread != nullptr);
-    QCOMPARE(reread->fwd_bem_load_recompute_solution(constant.toStdU16String(), FWD_BEM_UNKNOWN, 0), 0);
-    QCOMPARE(reread->bem_method, static_cast<int>(FWD_BEM_CONSTANT_COLL));
-    QCOMPARE(reread->sol_name, constant);
-    QCOMPARE(reread->solution, constantSolution);
+    const std::string constant = mne::utf8_from_path(dir.file_path("constant-bem-sol.fif"));
+    MNE_COMPARE(back->fwd_bem_save_model(constant), 0);
+    auto reread = ConductorModel::fwd_bem_load_three_layer_surfaces(constant);
+    MNE_VERIFY(reread != nullptr);
+    MNE_COMPARE(reread->fwd_bem_load_recompute_solution(constant, FWD_BEM_UNKNOWN, 0), 0);
+    MNE_COMPARE(reread->bem_method, static_cast<int>(FWD_BEM_CONSTANT_COLL));
+    MNE_COMPARE(reread->sol_name, constant);
+    MNE_COMPARE(reread->solution, constantSolution);
     ScopedLogCapture capture;
-    QCOMPARE(reread->fwd_bem_load_recompute_solution(constant.toStdU16String(), FWD_BEM_LINEAR_COLL, 0), 0);
-    QVERIFY2(capture.contains(mne::Log::Level::Warning, "Approximation method in file"), capture.dump().c_str());
-    QVERIFY(reread->sol_name.empty());
+    MNE_COMPARE(reread->fwd_bem_load_recompute_solution(constant, FWD_BEM_LINEAR_COLL, 0), 0);
+    MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "Approximation method in file"), capture.dump().c_str());
+    MNE_VERIFY(reread->sol_name.empty());
     // The recomputed linear solution matches mne.make_bem_solution's
     const float relDiff = (reread->solution - m_model->solution).norm() / m_model->solution.norm();
-    QVERIFY2(relDiff < 1e-5f, qPrintable(QString::number(relDiff)));
+    MNE_VERIFY2(relDiff < 1e-5f, std::format("{}", relDiff));
 
     capture.clear();
-    QCOMPARE(ConductorModel().fwd_bem_save_model(dir.filePath(QStringLiteral("empty.fif")).toStdU16String()), -1);
-    QVERIFY2(capture.contains(mne::Log::Level::Warning, "No model to save"), capture.dump().c_str());
+    MNE_COMPARE(ConductorModel().fwd_bem_save_model(dir.file_path("empty.fif")), -1);
+    MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "No model to save"), capture.dump().c_str());
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestFwdBemDriverPython)
-#include "test_fwd_bem_driver_python.moc"
+MNE_TEST_MAIN(TestFwdBemDriverPython, MNE_TEST_DATA(gain), MNE_TEST_DATA(gradient), MNE_TEST(saveModel))

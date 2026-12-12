@@ -8,13 +8,10 @@
  * @brief    Comprehensive tests for the MNE-C classes of mne_fwd and mne_inv and the data model of mne_core: EpochData,
  *        Epochs, ForwardClusterInfo, SourceSpaces, Forward.
  */
-#include <QTest>
+#include "../common/mne_test.h"
 #include <memory>
-#include <QCoreApplication>
-#include <QFile>
-#include <QTemporaryFile>
-#include <QTemporaryDir>
 
+#include <mne/base/byte_stream.h>
 #include <mne/base/log.h>
 #include "../common/fiff_edit.h"
 #include "../common/scoped_log_capture.h"
@@ -25,8 +22,16 @@
 #include <mne/core/epochs.h>
 #include <mne/fs/label.h>
 #include <mne/io/io.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 
 #include <filesystem>
+#include <format>
+#include <vector>
+#include <string>
+#include <cmath>
+#include <utility>
+#include <map>
 
 using namespace mne;
 using namespace Eigen;
@@ -60,42 +65,40 @@ SourceSpaceHemisphere tetrahedron(int id)
 }
 
 // Writes the hemispheres as a source space file
-std::filesystem::path writeSourceSpaces(const QTemporaryDir& dir, const QString& name, const std::vector<SourceSpaceHemisphere>& hemis)
+std::filesystem::path writeSourceSpaces(const mne::TemporaryDirectory& dir, const std::string& name, const std::vector<SourceSpaceHemisphere>& hemis)
 {
     SourceSpaces spaces;
     for (const SourceSpaceHemisphere& h : hemis) {
         spaces.append(h);
     }
-    const std::filesystem::path path = dir.filePath(name).toStdU16String();
+    const std::filesystem::path path = dir.file_path(name);
     return spaces.write(path) ? path : std::filesystem::path();
 }
 
 } // namespace
 
-class TestMneExtended : public QObject
+class TestMneExtended
 {
-    Q_OBJECT
-
 private:
-    QString dataPath() const
+    std::string dataPath() const
     {
-        return QCoreApplication::applicationDirPath() +
+        return mne::utf8_from_path(mne::executable_dir()) +
             "/../resources/data/mne-cpp-test-data/";
     }
 
-private slots:
+public:
     //=========================================================================
     // EpochData
     //=========================================================================
     void epochData_defaultCtor()
     {
         EpochData e;
-        QCOMPARE(e.data.rows(), 0);
-        QCOMPARE(e.data.cols(), 0);
-        QCOMPARE(e.event, -1);
-        QCOMPARE(e.tmin, -1.0);
-        QCOMPARE(e.tmax, -1.0);
-        QCOMPARE(e.bReject, false);
+        MNE_COMPARE(e.data.rows(), 0);
+        MNE_COMPARE(e.data.cols(), 0);
+        MNE_COMPARE(e.event, -1);
+        MNE_COMPARE(e.tmin, -1.0);
+        MNE_COMPARE(e.tmax, -1.0);
+        MNE_COMPARE(e.bReject, false);
     }
 
     void epochData_copyCtor()
@@ -108,9 +111,9 @@ private slots:
         e.bReject = true;
 
         EpochData copy(e);
-        QVERIFY(copy == e);
-        QVERIFY(copy.data.isApprox(e.data));
-        QCOMPARE(copy.bReject, true);
+        MNE_VERIFY(copy == e);
+        MNE_VERIFY(copy.data.isApprox(e.data));
+        MNE_COMPARE(copy.bReject, true);
     }
 
     void epochData_applyBaseline()
@@ -122,14 +125,14 @@ private slots:
         e.tmax = 0.9f;
 
         // baseline from 0s to 0.4s => samples 0..4
-        QPair<float, float> baseline(0.0f, 0.4f);
+        std::pair<float, float> baseline(0.0f, 0.4f);
         e.applyBaselineCorrection(baseline);
 
         // After baseline correction, mean of baseline segment should be subtracted
         // Original was all 5s, mean is 5, so result should be ~0
         for (int ch = 0; ch < 2; ++ch) {
             for (int s = 0; s < 10; ++s) {
-                QVERIFY(qAbs(e.data(ch, s)) < 1e-10);
+                MNE_VERIFY(std::abs(e.data(ch, s)) < 1e-10);
             }
         }
     }
@@ -146,8 +149,8 @@ private slots:
         sel << 1, 3;
         e.pick_channels(sel);
 
-        QCOMPARE(e.data.rows(), (Eigen::Index)2);
-        QCOMPARE(e.data.cols(), (Eigen::Index)20);
+        MNE_COMPARE(e.data.rows(), (Eigen::Index)2);
+        MNE_COMPARE(e.data.cols(), (Eigen::Index)20);
     }
 
     void epochData_equality()
@@ -161,10 +164,10 @@ private slots:
 
         b = a;           // shallow copy
         b.data = a.data; // same data
-        QVERIFY(a == b);
+        MNE_VERIFY(a == b);
 
         b.event = 2;
-        QVERIFY(!(a == b));
+        MNE_VERIFY(!(a == b));
     }
 
     //=========================================================================
@@ -173,7 +176,7 @@ private slots:
     void epochDataList_defaultCtor()
     {
         Epochs list;
-        QCOMPARE(list.size(), 0);
+        MNE_COMPARE(list.size(), 0);
     }
 
     void epochDataList_applyBaselineCorrection()
@@ -189,14 +192,14 @@ private slots:
             list.push_back(ep);
         }
 
-        QPair<float, float> baseline(0.0f, 0.4f);
+        std::pair<float, float> baseline(0.0f, 0.4f);
         list.applyBaselineCorrection(baseline);
 
         // All epochs should now be zero-mean in baseline window
         for (const auto& ep : list) {
             for (int ch = 0; ch < ep->data.rows(); ++ch) {
                 for (int s = 0; s < ep->data.cols(); ++s) {
-                    QVERIFY(qAbs(ep->data(ch, s)) < 1e-10);
+                    MNE_VERIFY(std::abs(ep->data(ch, s)) < 1e-10);
                 }
             }
         }
@@ -215,9 +218,9 @@ private slots:
             list.push_back(ep);
         }
 
-        QCOMPARE(list.size(), 5);
+        MNE_COMPARE(list.size(), 5);
         list.dropRejected();
-        QCOMPARE(list.size(), 2); // indices 1 and 3 survive
+        MNE_COMPARE(list.size(), 2); // indices 1 and 3 survive
     }
 
     void epochDataList_pickChannels()
@@ -238,7 +241,7 @@ private slots:
         list.pick_channels(sel);
 
         for (const auto& ep : list) {
-            QCOMPARE(ep->data.rows(), (Eigen::Index)2);
+            MNE_COMPARE(ep->data.rows(), (Eigen::Index)2);
         }
     }
 
@@ -261,19 +264,19 @@ private slots:
         mapReject["mag"] = 5e-12;
 
         bool hasArtifact = Epochs::checkForArtifact(dataOk, info, mapReject);
-        QCOMPARE(hasArtifact, false);
+        MNE_COMPARE(hasArtifact, false);
 
         // Data exceeding threshold (peak-to-peak = 2e-10 >> 5e-12)
         MatrixXd dataBad = MatrixXd::Zero(1, 100);
         dataBad(0, 0) = -1e-10;
         dataBad(0, 99) = 1e-10;
         hasArtifact = Epochs::checkForArtifact(dataBad, info, mapReject);
-        QCOMPARE(hasArtifact, true);
+        MNE_COMPARE(hasArtifact, true);
 
         // A limit for gradiometers only leaves the magnetometer unchecked, like mne.Epochs(reject=dict(grad=...))
         ScopedLogCapture capture;
-        QCOMPARE(Epochs::checkForArtifact(dataBad, info, {{"grad", 5e-12}}), false);
-        QVERIFY2(capture.contains(mne::Log::Level::Warning, "No channels found"), capture.dump().c_str());
+        MNE_COMPARE(Epochs::checkForArtifact(dataBad, info, {{"grad", 5e-12}}), false);
+        MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "No channels found"), capture.dump().c_str());
     }
 
     void epochDataList_average()
@@ -303,9 +306,9 @@ private slots:
 
         Evoked avg = list.average(info, 0, 49);
         // Average of 1,2,3,4 = 2.5
-        QCOMPARE(avg.data.rows(), (Eigen::Index)1);
-        QCOMPARE(avg.data.cols(), (Eigen::Index)50);
-        QVERIFY(qAbs(avg.data(0, 0) - 2.5) < 1e-10);
+        MNE_COMPARE(avg.data.rows(), (Eigen::Index)1);
+        MNE_COMPARE(avg.data.cols(), (Eigen::Index)50);
+        MNE_VERIFY(std::abs(avg.data(0, 0) - 2.5) < 1e-10);
     }
 
     //=========================================================================
@@ -314,8 +317,8 @@ private slots:
     void clusterInfo_defaultAndEmpty()
     {
         ForwardClusterInfo ci;
-        QVERIFY(ci.empty());
-        QCOMPARE(ci.numClust(), 0);
+        MNE_VERIFY(ci.empty());
+        MNE_COMPARE(ci.numClust(), 0);
     }
 
     void clusterInfo_addAndClear()
@@ -334,12 +337,12 @@ private slots:
         dist << 0.01, 0.02, 0.03;
         ci.clusterDistances.push_back(dist);
 
-        QVERIFY(!ci.empty());
-        QCOMPARE(ci.numClust(), 1);
+        MNE_VERIFY(!ci.empty());
+        MNE_COMPARE(ci.numClust(), 1);
 
         ci.clear();
-        QVERIFY(ci.empty());
-        QCOMPARE(ci.numClust(), 0);
+        MNE_VERIFY(ci.empty());
+        MNE_COMPARE(ci.numClust(), 0);
     }
 
     void clusterInfo_equality()
@@ -361,7 +364,7 @@ private slots:
         a.clusterDistances.push_back(dist);
 
         b = a;
-        QVERIFY(a == b);
+        MNE_VERIFY(a == b);
     }
 
     void clusterInfo_writeToFile()
@@ -380,22 +383,22 @@ private slots:
         dist << 0.001, 0.002;
         ci.clusterDistances.push_back(dist);
 
-        QTemporaryDir tmpDir;
-        QVERIFY(tmpDir.isValid());
-        QString filePath = tmpDir.path() + "/cluster_info.txt";
-        QVERIFY(ci.write(filePath.toStdU16String()));
+        mne::TemporaryDirectory tmpDir;
+        MNE_VERIFY(tmpDir.is_valid());
+        const std::filesystem::path filePath = tmpDir.file_path("cluster_info.txt");
+        MNE_VERIFY(ci.write(filePath));
 
-        QFile f(filePath);
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        QCOMPARE(f.readAll(), QByteArray("MNE Cluster Info\n"
-                                         "\nLabel : TestLabel\nLabel ID : 42\nCentroid Vertno : 7\n"
-                                         "Centroid rr : 0.01, 0.02, 0.03\nVertnos :\n7, 8, \n"
-                                         "Distances :\n0.001, 0.002, \nrr :\n0.01, 0.02, 0.03\n0.04, 0.05, 0.06\n\n"));
-        QFile centroids(tmpDir.path() + "/centroids_cluster_info.txt");
-        QVERIFY(centroids.open(QIODevice::ReadOnly));
-        QCOMPARE(centroids.readAll(), QByteArray("7, "));
+        const auto written = mne::read_text_file(filePath);
+        MNE_VERIFY(written.has_value());
+        MNE_COMPARE(*written, std::string("MNE Cluster Info\n"
+                                          "\nLabel : TestLabel\nLabel ID : 42\nCentroid Vertno : 7\n"
+                                          "Centroid rr : 0.01, 0.02, 0.03\nVertnos :\n7, 8, \n"
+                                          "Distances :\n0.001, 0.002, \nrr :\n0.01, 0.02, 0.03\n0.04, 0.05, 0.06\n\n"));
+        const auto centroids = mne::read_text_file(tmpDir.file_path("centroids_cluster_info.txt"));
+        MNE_VERIFY(centroids.has_value());
+        MNE_COMPARE(*centroids, std::string("7, "));
 
-        QVERIFY(!ci.write((tmpDir.path() + "/missing/cluster_info.txt").toStdU16String()));
+        MNE_VERIFY(!ci.write(tmpDir.file_path("missing/cluster_info.txt")));
     }
 
     //=========================================================================
@@ -404,21 +407,21 @@ private slots:
     void sourceSpace_defaultCtor()
     {
         SourceSpaces ss;
-        QVERIFY(ss.empty());
+        MNE_VERIFY(ss.empty());
     }
 
     void sourceSpace_copyCtor()
     {
         SourceSpaces ss;
         SourceSpaces copy(ss);
-        QVERIFY(copy.empty());
+        MNE_VERIFY(copy.empty());
     }
 
     void sourceSpace_clear()
     {
         SourceSpaces ss;
         ss.clear();
-        QVERIFY(ss.empty());
+        MNE_VERIFY(ss.empty());
     }
 
     //=========================================================================
@@ -427,7 +430,7 @@ private slots:
     void forwardSolution_defaultCtor()
     {
         Forward fwd;
-        QVERIFY(fwd.empty());
+        MNE_VERIFY(fwd.empty());
         // Note: isClustered() crashes on empty forward solution (accesses empty source space)
     }
 
@@ -435,7 +438,7 @@ private slots:
     {
         Forward fwd;
         fwd.clear();
-        QVERIFY(fwd.empty());
+        MNE_VERIFY(fwd.empty());
     }
 
     void forwardSolution_tripletSelection()
@@ -445,26 +448,26 @@ private slots:
         sel << 0, 1, 2;
         VectorXi tri = fwd.tripletSelection(sel);
         // Should produce [0,1,2, 3,4,5, 6,7,8]
-        QCOMPARE(tri.size(), (Eigen::Index)9);
-        QCOMPARE(tri(0), 0);
-        QCOMPARE(tri(1), 1);
-        QCOMPARE(tri(2), 2);
-        QCOMPARE(tri(3), 3);
-        QCOMPARE(tri(4), 4);
-        QCOMPARE(tri(5), 5);
-        QCOMPARE(tri(6), 6);
-        QCOMPARE(tri(7), 7);
-        QCOMPARE(tri(8), 8);
+        MNE_COMPARE(tri.size(), (Eigen::Index)9);
+        MNE_COMPARE(tri(0), 0);
+        MNE_COMPARE(tri(1), 1);
+        MNE_COMPARE(tri(2), 2);
+        MNE_COMPARE(tri(3), 3);
+        MNE_COMPARE(tri(4), 4);
+        MNE_COMPARE(tri(5), 5);
+        MNE_COMPARE(tri(6), 6);
+        MNE_COMPARE(tri(7), 7);
+        MNE_COMPARE(tri(8), 8);
     }
 
     void forwardSolution_readFromFile()
     {
-        QString fwdFile = dataPath() + "Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        if (!QFile::exists(fwdFile)) {
-            QSKIP("Forward solution file not available");
+        std::string fwdFile = dataPath() + "Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(fwdFile))) {
+            MNE_SKIP("Forward solution file not available");
         }
 
-        QVERIFY(!Forward(fwdFile.toStdU16String()).empty());
+        MNE_VERIFY(!Forward(fwdFile).empty());
     }
 
     //=========================================================================
@@ -473,68 +476,68 @@ private slots:
     void hemisphere_copyAssign()
     {
         SourceSpaceHemisphere original = tetrahedron(FIFFV_MNE_SURF_LEFT_HEMI);
-        QVERIFY(original.complete_source_space_info());
+        MNE_VERIFY(original.complete_source_space_info());
         original.pinfo = {VectorXi::LinSpaced(2, 0, 1), VectorXi::Constant(1, 3)};
         original.patch_inds = VectorXi::LinSpaced(4, 0, 3);
 
         SourceSpaceHemisphere copy;
         copy = original;
-        QVERIFY(copy == original);
-        QVERIFY(copy.tri_area.isApprox(original.tri_area));
+        MNE_VERIFY(copy == original);
+        MNE_VERIFY(copy.tri_area.isApprox(original.tri_area));
 
         // A deep copy: changing it leaves the original alone
         copy.rr(1, 0) = 1.0f;
         copy.pinfo[0](0) = 7;
-        QVERIFY(!(copy == original));
-        QCOMPARE(original.rr(1, 0), kEdge);
-        QCOMPARE(original.pinfo[0](0), 0);
+        MNE_VERIFY(!(copy == original));
+        MNE_COMPARE(original.rr(1, 0), kEdge);
+        MNE_COMPARE(original.pinfo[0](0), 0);
 
         // Self-assignment keeps the object
         SourceSpaceHemisphere& alias = copy;
         copy = alias;
-        QCOMPARE(copy.rr(1, 0), 1.0f);
-        QCOMPARE(copy.np, 4);
+        MNE_COMPARE(copy.rr(1, 0), 1.0f);
+        MNE_COMPARE(copy.np, 4);
     }
 
     void sourceSpaces_readTetrahedron()
     {
-        QTemporaryDir dir;
+        mne::TemporaryDirectory dir;
         SourceSpaceHemisphere lh = tetrahedron(FIFFV_MNE_SURF_LEFT_HEMI);
         const auto path = writeSourceSpaces(dir, "tetra-src.fif", {lh});
-        QVERIFY(!path.empty());
+        MNE_VERIFY(!path.empty());
 
         // Without the source space type the space is a surface, as in MNE-Python
-        const std::filesystem::path untyped = dir.filePath("untyped-src.fif").toStdU16String();
-        QVERIFY(copyFiffWithout(path, untyped, [](int, int kind) { return kind == FIFF_MNE_SOURCE_SPACE_TYPE; }));
+        const std::filesystem::path untyped = dir.file_path("untyped-src.fif");
+        MNE_VERIFY(copyFiffWithout(path, untyped, [](int, int kind) { return kind == FIFF_MNE_SOURCE_SPACE_TYPE; }));
         for (const auto& file : {path, untyped}) {
             const auto spaces = SourceSpaces::read(file);
-            QVERIFY(spaces);
-            QCOMPARE(spaces->size(), std::size_t(1));
+            MNE_VERIFY(spaces);
+            MNE_COMPARE(spaces->size(), std::size_t(1));
             const SourceSpaceHemisphere* h = spaces->hemisphereAt(0);
-            QVERIFY(h);
-            QCOMPARE(h->type, FIFFV_MNE_SPACE_SURFACE);
-            QCOMPARE(h->id, FIFFV_MNE_SURF_LEFT_HEMI);
-            QVERIFY(h->rr.isApprox(lh.rr));
-            QVERIFY(h->itris == lh.itris);
-            QVERIFY(h->vertno == lh.vertno);
+            MNE_VERIFY(h);
+            MNE_COMPARE(h->type, FIFFV_MNE_SPACE_SURFACE);
+            MNE_COMPARE(h->id, FIFFV_MNE_SURF_LEFT_HEMI);
+            MNE_VERIFY(h->rr.isApprox(lh.rr));
+            MNE_VERIFY(h->itris == lh.itris);
+            MNE_VERIFY(h->vertno == lh.vertno);
 
             // Analytic triangle geometry: three right triangles with the area a^2/2 on the coordinate planes,
             // one equilateral face with the area sqrt(3)/2 a^2 and the normal (1,1,1)/sqrt(3)
             const double a2 = static_cast<double>(kEdge) * static_cast<double>(kEdge);
-            QVERIFY((h->tri_area - Vector4d(a2 / 2, a2 / 2, a2 / 2, std::sqrt(3.0) / 2 * a2)).cwiseAbs().maxCoeff() < 1e-12);
-            QVERIFY(h->tri_nn.row(0).isApprox(RowVector3d(0, 0, -1), 1e-6));
-            QVERIFY(h->tri_nn.row(1).isApprox(RowVector3d(0, -1, 0), 1e-6));
-            QVERIFY(h->tri_nn.row(2).isApprox(RowVector3d(-1, 0, 0), 1e-6));
-            QVERIFY(h->tri_nn.row(3).isApprox(RowVector3d::Constant(1.0 / std::sqrt(3.0)), 1e-6));
-            QVERIFY(h->tri_cent.row(3).isApprox(RowVector3d(1, 1, 1) * static_cast<double>(kEdge) / 3.0, 1e-6));
+            MNE_VERIFY((h->tri_area - Vector4d(a2 / 2, a2 / 2, a2 / 2, std::sqrt(3.0) / 2 * a2)).cwiseAbs().maxCoeff() < 1e-12);
+            MNE_VERIFY(h->tri_nn.row(0).isApprox(RowVector3d(0, 0, -1), 1e-6));
+            MNE_VERIFY(h->tri_nn.row(1).isApprox(RowVector3d(0, -1, 0), 1e-6));
+            MNE_VERIFY(h->tri_nn.row(2).isApprox(RowVector3d(-1, 0, 0), 1e-6));
+            MNE_VERIFY(h->tri_nn.row(3).isApprox(RowVector3d::Constant(1.0 / std::sqrt(3.0)), 1e-6));
+            MNE_VERIFY(h->tri_cent.row(3).isApprox(RowVector3d(1, 1, 1) * static_cast<double>(kEdge) / 3.0, 1e-6));
         }
     }
 
     void sourceSpaces_readRejects()
     {
-        QTemporaryDir dir;
+        mne::TemporaryDirectory dir;
         const auto valid = writeSourceSpaces(dir, "tetra-src.fif", {tetrahedron(FIFFV_MNE_SURF_LEFT_HEMI)});
-        QVERIFY(!valid.empty());
+        MNE_VERIFY(!valid.empty());
 
         // Each required tag left out gives a format error that names it
         const std::vector<std::pair<int, const char*>> required{{FIFF_MNE_SOURCE_SPACE_NPOINTS, "has no vertex count"},
@@ -544,45 +547,45 @@ private slots:
                                                                 {FIFF_MNE_SOURCE_SPACE_TRIANGLES, "has no triangles"},
                                                                 {FIFF_MNE_SOURCE_SPACE_SELECTION, "has no source selection"}};
         for (const auto& [kind, message] : required) {
-            const std::filesystem::path broken = dir.filePath(QString("missing-%1-src.fif").arg(kind)).toStdU16String();
-            QVERIFY(copyFiffWithout(valid, broken, [kind](int block, int tag) { return block == FIFFB_MNE_SOURCE_SPACE && tag == kind; }));
+            const std::filesystem::path broken = dir.file_path(std::format("missing-{}-src.fif", kind));
+            MNE_VERIFY(copyFiffWithout(valid, broken, [kind](int block, int tag) { return block == FIFFB_MNE_SOURCE_SPACE && tag == kind; }));
             const auto spaces = SourceSpaces::read(broken);
-            QVERIFY(!spaces);
-            QVERIFY(spaces.error().code == ErrorCode::Format);
-            QVERIFY2(std::string(spaces.error().what()).find(message) != std::string::npos, spaces.error().what());
+            MNE_VERIFY(!spaces);
+            MNE_VERIFY(spaces.error().code == ErrorCode::Format);
+            MNE_VERIFY2(std::string(spaces.error().what()).find(message) != std::string::npos, spaces.error().what());
         }
 
         // Counts that do not fit the arrays
-        const auto mismatch = [&dir](const QString& name, const std::function<void(SourceSpaceHemisphere&)>& edit) {
+        const auto mismatch = [&dir](const std::string& name, const std::function<void(SourceSpaceHemisphere&)>& edit) {
             SourceSpaceHemisphere h = tetrahedron(FIFFV_MNE_SURF_LEFT_HEMI);
             edit(h);
             const auto spaces = SourceSpaces::read(writeSourceSpaces(dir, name, {h}));
             return spaces ? std::string() : std::string(spaces.error().what());
         };
-        QVERIFY(mismatch("np.fif", [](SourceSpaceHemisphere& h) { h.np = 5; }).find("vertex count that does not match its vertices") != std::string::npos);
-        QVERIFY(mismatch("nn.fif", [](SourceSpaceHemisphere& h) { h.nn.conservativeResize(3, 3); }).find("normal count that does not match") != std::string::npos);
-        QVERIFY(mismatch("ntri.fif", [](SourceSpaceHemisphere& h) { h.ntri = 3; }).find("triangle count that does not match") != std::string::npos);
-        QVERIFY(mismatch("inuse.fif", [](SourceSpaceHemisphere& h) { h.inuse = VectorXi::Ones(3); }).find("selection that does not match") != std::string::npos);
+        MNE_VERIFY(mismatch("np.fif", [](SourceSpaceHemisphere& h) { h.np = 5; }).find("vertex count that does not match its vertices") != std::string::npos);
+        MNE_VERIFY(mismatch("nn.fif", [](SourceSpaceHemisphere& h) { h.nn.conservativeResize(3, 3); }).find("normal count that does not match") != std::string::npos);
+        MNE_VERIFY(mismatch("ntri.fif", [](SourceSpaceHemisphere& h) { h.ntri = 3; }).find("triangle count that does not match") != std::string::npos);
+        MNE_VERIFY(mismatch("inuse.fif", [](SourceSpaceHemisphere& h) { h.inuse = VectorXi::Ones(3); }).find("selection that does not match") != std::string::npos);
 
         // A file without source spaces, one that cannot be opened and one that cannot be written
-        const std::filesystem::path empty = dir.filePath("empty.fif").toStdU16String();
-        QVERIFY(copyFiffWithout(valid, empty, {}, [](int block) { return block == FIFFB_MNE_SOURCE_SPACE; }));
+        const std::filesystem::path empty = dir.file_path("empty.fif");
+        MNE_VERIFY(copyFiffWithout(valid, empty, {}, [](int block) { return block == FIFFB_MNE_SOURCE_SPACE; }));
         const auto none = SourceSpaces::read(empty);
-        QVERIFY(!none && none.error().code == ErrorCode::NotFound);
-        FIFFStream missing(std::filesystem::path(dir.filePath("missing-src.fif").toStdU16String()));
+        MNE_VERIFY(!none && none.error().code == ErrorCode::NotFound);
+        FIFFStream missing(std::filesystem::path(dir.file_path("missing-src.fif")));
         const auto unopened = SourceSpaces::read(missing);
-        QVERIFY(!unopened && unopened.error().code == ErrorCode::Io);
+        MNE_VERIFY(!unopened && unopened.error().code == ErrorCode::Io);
         SourceSpaces spaces;
         spaces.append(tetrahedron(FIFFV_MNE_SURF_LEFT_HEMI));
-        const auto written = spaces.write(dir.filePath("no/such/dir-src.fif").toStdU16String());
-        QVERIFY(!written && written.error().code == ErrorCode::Io);
+        const auto written = spaces.write(dir.file_path("no/such/dir-src.fif"));
+        MNE_VERIFY(!written && written.error().code == ErrorCode::Io);
 
         // A source space of unknown type is written with a warning
         SourceSpaceHemisphere odd = tetrahedron(FIFFV_MNE_SURF_LEFT_HEMI);
         odd.type = 7;
         ScopedLogCapture capture;
-        QVERIFY(!writeSourceSpaces(dir, "odd-src.fif", {odd}).empty());
-        QVERIFY(capture.contains(Log::Level::Warning, "Unknown source space type (7)"));
+        MNE_VERIFY(!writeSourceSpaces(dir, "odd-src.fif", {odd}).empty());
+        MNE_VERIFY(capture.contains(Log::Level::Warning, "Unknown source space type (7)"));
     }
 
     void sourceSpaces_indexingAndTransform()
@@ -594,24 +597,24 @@ private slots:
 
         // By hemisphere name; anything else falls back to the left hemisphere with a warning
         ScopedLogCapture capture;
-        QCOMPARE(spaces["lh"].id, FIFFV_MNE_SURF_LEFT_HEMI);
-        QCOMPARE(spaces["rh"].id, FIFFV_MNE_SURF_RIGHT_HEMI);
-        QCOMPARE(constSpaces["lh"].id, FIFFV_MNE_SURF_LEFT_HEMI);
-        QCOMPARE(constSpaces["rh"].id, FIFFV_MNE_SURF_RIGHT_HEMI);
-        QCOMPARE(spaces["both"].id, FIFFV_MNE_SURF_LEFT_HEMI);
-        QCOMPARE(constSpaces["both"].id, FIFFV_MNE_SURF_LEFT_HEMI);
-        QCOMPARE(capture.count(Log::Level::Warning, "Identifier is not 'lh' or 'rh'"), 2);
+        MNE_COMPARE(spaces["lh"].id, FIFFV_MNE_SURF_LEFT_HEMI);
+        MNE_COMPARE(spaces["rh"].id, FIFFV_MNE_SURF_RIGHT_HEMI);
+        MNE_COMPARE(constSpaces["lh"].id, FIFFV_MNE_SURF_LEFT_HEMI);
+        MNE_COMPARE(constSpaces["rh"].id, FIFFV_MNE_SURF_RIGHT_HEMI);
+        MNE_COMPARE(spaces["both"].id, FIFFV_MNE_SURF_LEFT_HEMI);
+        MNE_COMPARE(constSpaces["both"].id, FIFFV_MNE_SURF_LEFT_HEMI);
+        MNE_COMPARE(capture.count(Log::Level::Warning, "Identifier is not 'lh' or 'rh'"), 2);
 
         // By index; an index past the end, or a negative one, gives the last space with a warning
-        QCOMPARE(spaces[0].id, FIFFV_MNE_SURF_LEFT_HEMI);
-        QCOMPARE(spaces[5].id, FIFFV_MNE_SURF_RIGHT_HEMI);
-        QCOMPARE(constSpaces[5].id, FIFFV_MNE_SURF_RIGHT_HEMI);
-        QCOMPARE(spaces[-1].id, FIFFV_MNE_SURF_RIGHT_HEMI);
-        QCOMPARE(constSpaces[-1].id, FIFFV_MNE_SURF_RIGHT_HEMI);
-        QCOMPARE(capture.count(Log::Level::Warning, "Index out of bound"), 4);
-        QCOMPARE(spaces.at(1).get(), static_cast<SourceSpace*>(spaces.hemisphereAt(1)));
-        QCOMPARE(constSpaces.at(0).get(), static_cast<const SourceSpace*>(constSpaces.hemisphereAt(0)));
-        QVERIFY(!spaces.hemisphereAt(2) && !constSpaces.hemisphereAt(-1));
+        MNE_COMPARE(spaces[0].id, FIFFV_MNE_SURF_LEFT_HEMI);
+        MNE_COMPARE(spaces[5].id, FIFFV_MNE_SURF_RIGHT_HEMI);
+        MNE_COMPARE(constSpaces[5].id, FIFFV_MNE_SURF_RIGHT_HEMI);
+        MNE_COMPARE(spaces[-1].id, FIFFV_MNE_SURF_RIGHT_HEMI);
+        MNE_COMPARE(constSpaces[-1].id, FIFFV_MNE_SURF_RIGHT_HEMI);
+        MNE_COMPARE(capture.count(Log::Level::Warning, "Index out of bound"), 4);
+        MNE_COMPARE(spaces.at(1).get(), static_cast<SourceSpace*>(spaces.hemisphereAt(1)));
+        MNE_COMPARE(constSpaces.at(0).get(), static_cast<const SourceSpace*>(constSpaces.hemisphereAt(0)));
+        MNE_VERIFY(!spaces.hemisphereAt(2) && !constSpaces.hemisphereAt(-1));
 
         // A label of neither hemisphere selects nothing
         Label label;
@@ -619,27 +622,25 @@ private slots:
         label.vertices = VectorXi::LinSpaced(4, 0, 3);
         std::vector<SourceIndex> sel;
         const auto vertno = spaces.label_src_vertno_sel(label, sel);
-        QCOMPARE(vertno.size(), std::size_t(2));
-        QVERIFY(vertno[0].size() == 0 && vertno[1].size() == 0);
-        QVERIFY(capture.contains(Log::Level::Warning, "Unknown hemisphere type"));
+        MNE_COMPARE(vertno.size(), std::size_t(2));
+        MNE_VERIFY(vertno[0].size() == 0 && vertno[1].size() == 0);
+        MNE_VERIFY(capture.contains(Log::Level::Warning, "Unknown hemisphere type"));
 
         // MRI -> head by a translation of (10, 20, 30) mm; the same transform maps back, inverted
         mne::Transform mriHead(FIFFV_COORD_MRI, FIFFV_COORD_HEAD, Matrix3f::Identity(), Vector3f(0.01f, 0.02f, 0.03f));
         const SourceSpaceHemisphere::PointsT rr = spaces.hemisphereAt(1)->rr;
-        QVERIFY(spaces.transform_source_space_to(FIFFV_COORD_HEAD, mriHead));
-        QVERIFY(spaces.hemisphereAt(1)->rr.isApprox(rr.rowwise() + RowVector3f(0.01f, 0.02f, 0.03f)));
-        QCOMPARE(spaces.hemisphereAt(1)->coord_frame, FIFFV_COORD_HEAD);
-        QVERIFY(spaces.transform_source_space_to(FIFFV_COORD_MRI, mriHead));
-        QVERIFY((spaces.hemisphereAt(1)->rr - rr).cwiseAbs().maxCoeff() < 1e-7f);
+        MNE_VERIFY(spaces.transform_source_space_to(FIFFV_COORD_HEAD, mriHead));
+        MNE_VERIFY(spaces.hemisphereAt(1)->rr.isApprox(rr.rowwise() + RowVector3f(0.01f, 0.02f, 0.03f)));
+        MNE_COMPARE(spaces.hemisphereAt(1)->coord_frame, FIFFV_COORD_HEAD);
+        MNE_VERIFY(spaces.transform_source_space_to(FIFFV_COORD_MRI, mriHead));
+        MNE_VERIFY((spaces.hemisphereAt(1)->rr - rr).cwiseAbs().maxCoeff() < 1e-7f);
 
         // A transform between other frames is refused
         mne::Transform devHead(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Matrix3f::Identity(), Vector3f::Zero());
-        QVERIFY(!spaces.transform_source_space_to(FIFFV_COORD_HEAD, devHead));
-        QVERIFY(capture.contains(Log::Level::Warning, "Cannot transform the source space using this coordinate transformation"));
-        QVERIFY(capture.contains(Log::Level::Warning, "Could not transform source space."));
+        MNE_VERIFY(!spaces.transform_source_space_to(FIFFV_COORD_HEAD, devHead));
+        MNE_VERIFY(capture.contains(Log::Level::Warning, "Cannot transform the source space using this coordinate transformation"));
+        MNE_VERIFY(capture.contains(Log::Level::Warning, "Could not transform source space."));
     }
 };
 
-QTEST_GUILESS_MAIN(TestMneExtended)
-
-#include "test_mne_extended.moc"
+MNE_TEST_MAIN(TestMneExtended, MNE_TEST(epochData_defaultCtor), MNE_TEST(epochData_copyCtor), MNE_TEST(epochData_applyBaseline), MNE_TEST(epochData_pickChannels), MNE_TEST(epochData_equality), MNE_TEST(epochDataList_defaultCtor), MNE_TEST(epochDataList_applyBaselineCorrection), MNE_TEST(epochDataList_dropRejected), MNE_TEST(epochDataList_pickChannels), MNE_TEST(epochDataList_checkForArtifact), MNE_TEST(epochDataList_average), MNE_TEST(clusterInfo_defaultAndEmpty), MNE_TEST(clusterInfo_addAndClear), MNE_TEST(clusterInfo_equality), MNE_TEST(clusterInfo_writeToFile), MNE_TEST(sourceSpace_defaultCtor), MNE_TEST(sourceSpace_copyCtor), MNE_TEST(sourceSpace_clear), MNE_TEST(forwardSolution_defaultCtor), MNE_TEST(forwardSolution_clear), MNE_TEST(forwardSolution_tripletSelection), MNE_TEST(forwardSolution_readFromFile), MNE_TEST(hemisphere_copyAssign), MNE_TEST(sourceSpaces_readTetrahedron), MNE_TEST(sourceSpaces_readRejects), MNE_TEST(sourceSpaces_indexingAndTransform))

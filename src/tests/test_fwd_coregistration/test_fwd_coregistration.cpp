@@ -16,6 +16,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/core/dig_point.h>
 #include <mne/core/digitizer_data.h>
@@ -25,12 +26,7 @@
 #include <mne/fwd/surface/coregistration.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/io/fiff/fiff_dig_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -45,6 +41,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <format>
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -60,14 +58,12 @@ using namespace Eigen;
  * @brief Tests the head surface geometry and the alignment of Coregistration.
  *
  */
-class TestFwdCoregistration : public QObject
+class TestFwdCoregistration
 {
-    Q_OBJECT
-
 public:
     TestFwdCoregistration();
 
-private slots:
+public:
     void initTestCase();
     void headSurfaceGeometry();
     void scale();
@@ -77,7 +73,7 @@ private slots:
     void cleanupTestCase();
 
 private:
-    QString m_sBemPath;
+    std::string m_sBemPath;
 };
 
 //=============================================================================================================
@@ -88,7 +84,7 @@ TestFwdCoregistration::TestFwdCoregistration() = default;
 
 void TestFwdCoregistration::initTestCase()
 {
-    m_sBemPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-5120-bem.fif";
+    m_sBemPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-5120-bem.fif";
 }
 
 //=============================================================================================================
@@ -96,15 +92,15 @@ void TestFwdCoregistration::initTestCase()
 void TestFwdCoregistration::headSurfaceGeometry()
 {
     // The inner skull of a one-layer BEM, completed with the neighbourhood the closest-point searches use
-    const BEMSurfaceSet bem = BEMSurfaceSet::read(m_sBemPath.toStdU16String(), false).value();
-    QCOMPARE(bem.size(), std::size_t{1});
+    const BEMSurfaceSet bem = BEMSurfaceSet::read(m_sBemPath, false).value();
+    MNE_COMPARE(bem.size(), std::size_t{1});
     const Coregistration coreg(bem[0]);
-    QCOMPARE(coreg.head().id, FIFFV_BEM_SURF_ID_BRAIN);
-    QCOMPARE(coreg.head().np, 2562);
-    QCOMPARE(coreg.head().ntri, 5120);
-    QCOMPARE(coreg.head().nneighbor_tri.size(), Eigen::Index(2562));
-    QVERIFY(coreg.head().nneighbor_tri.minCoeff() >= 3);
-    QCOMPARE(coreg.head().nneighbor_vert.size(), Eigen::Index(2562));
+    MNE_COMPARE(coreg.head().id, FIFFV_BEM_SURF_ID_BRAIN);
+    MNE_COMPARE(coreg.head().np, 2562);
+    MNE_COMPARE(coreg.head().ntri, 5120);
+    MNE_COMPARE(coreg.head().nneighbor_tri.size(), Eigen::Index(2562));
+    MNE_VERIFY(coreg.head().nneighbor_tri.minCoeff() >= 3);
+    MNE_COMPARE(coreg.head().nneighbor_vert.size(), Eigen::Index(2562));
 }
 
 //=============================================================================================================
@@ -116,50 +112,50 @@ void TestFwdCoregistration::scale()
     head.rr = MatrixXf::Ones(3, 3);
     Coregistration coreg(head);
     coreg.scale(Vector3f(2.0f, 0.5f, 3.0f));
-    QCOMPARE(coreg.head().rr(0, 0), 2.0f);
-    QCOMPARE(coreg.head().rr(1, 1), 0.5f);
-    QCOMPARE(coreg.head().rr(2, 2), 3.0f);
+    MNE_COMPARE(coreg.head().rr(0, 0), 2.0f);
+    MNE_COMPARE(coreg.head().rr(1, 1), 0.5f);
+    MNE_COMPARE(coreg.head().rr(2, 2), 3.0f);
 }
 
 //=============================================================================================================
 
 void TestFwdCoregistration::alignFiducials_data()
 {
-    QTest::addColumn<int>("niter");
-    QTest::addColumn<bool>("scaleHead");
-    QTest::addColumn<double>("headScale");
-    QTest::addColumn<double>("tiltDeg");
-    QTest::addColumn<double>("tolMm");
-    QTest::addColumn<int>("outliers");
+    mne::test::add_column<int>("niter");
+    mne::test::add_column<bool>("scaleHead");
+    mne::test::add_column<double>("headScale");
+    mne::test::add_column<double>("tiltDeg");
+    mne::test::add_column<double>("tolMm");
+    mne::test::add_column<int>("outliers");
     // The fiducials alone define the head frame exactly; ICP must keep it there. A digitization
     // tilted 3 degrees about the nasion is off by several mm until ICP pulls the points onto the
     // scalp; points may slide along it, so that row checks the distance to the surface instead.
     // Outliers are pushed 30 mm outward (16-30 mm from the scalp per scipy cKDTree on the
     // vertices) and must be discarded at a 10 mm limit before ICP.
-    QTest::newRow("fiducials only") << 0 << false << 1.0 << 0.0 << 0.01 << 0;
-    QTest::newRow("ICP from the exact start") << 10 << false << 1.0 << 0.0 << 0.3 << 0;
-    QTest::newRow("ICP, tilted digitization") << 10 << false << 1.0 << 3.0 << 1.0 << 0;
-    QTest::newRow("head 10% larger, scaled") << 0 << true << 1.1 << 0.0 << 2.0 << 0;
-    QTest::newRow("ICP, outliers discarded") << 10 << false << 1.0 << 0.0 << 0.3 << 5;
+    mne::test::new_row("fiducials only") << 0 << false << 1.0 << 0.0 << 0.01 << 0;
+    mne::test::new_row("ICP from the exact start") << 10 << false << 1.0 << 0.0 << 0.3 << 0;
+    mne::test::new_row("ICP, tilted digitization") << 10 << false << 1.0 << 3.0 << 1.0 << 0;
+    mne::test::new_row("head 10% larger, scaled") << 0 << true << 1.1 << 0.0 << 2.0 << 0;
+    mne::test::new_row("ICP, outliers discarded") << 10 << false << 1.0 << 0.0 << 0.3 << 5;
 }
 
 void TestFwdCoregistration::alignFiducials()
 {
-    QFETCH(int, niter);
-    QFETCH(bool, scaleHead);
-    QFETCH(double, headScale);
-    QFETCH(double, tiltDeg);
-    QFETCH(double, tolMm);
-    QFETCH(int, outliers);
+    MNE_FETCH(int, niter);
+    MNE_FETCH(bool, scaleHead);
+    MNE_FETCH(double, headScale);
+    MNE_FETCH(double, tiltDeg);
+    MNE_FETCH(double, tolMm);
+    MNE_FETCH(int, outliers);
 
-    const QString dir = QCoreApplication::applicationDirPath() + "/../resources/general/hpiAlignment/";
-    const BEMSurfaceSet bem = BEMSurfaceSet::read((dir + "fsaverage-head.fif").toStdU16String(), false).value();
+    const std::string dir = mne::utf8_from_path(mne::executable_dir()) + "/../resources/general/hpiAlignment/";
+    const BEMSurfaceSet bem = BEMSurfaceSet::read((dir + "fsaverage-head.fif"), false).value();
     const auto head = std::ranges::find_if(bem, [](const BEMSurface& s) { return s.id == FIFFV_BEM_SURF_ID_HEAD; });
-    QVERIFY(head != bem.end());
+    MNE_VERIFY(head != bem.end());
     Coregistration coreg(*head);
     const MatrixX3f mriRr = coreg.head().rr;
-    DigitizerData mriDig = read_digitizer_data((dir + "fsaverage-fiducials.fif").toStdString()).value();
-    QCOMPARE(mriDig.points.size(), std::size_t{3});
+    DigitizerData mriDig = read_digitizer_data((dir + "fsaverage-fiducials.fif")).value();
+    MNE_COMPARE(mriDig.points.size(), std::size_t{3});
 
     // mne-python get_ras_to_neuromag_trans(nasion, lpa, rpa) of the fsaverage fiducials.
     Matrix4f mriHead;
@@ -207,18 +203,18 @@ void TestFwdCoregistration::alignFiducials()
     headDig.head_mri_t = mne::Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, Matrix4f::Identity());
 
     Vector3f scales;
-    QCOMPARE(coreg.align_fiducials(headDig, mriDig, niter, scaleHead, outliers > 0 ? 0.01f : 0.0f, scales), 0);
+    MNE_COMPARE(coreg.align_fiducials(headDig, mriDig, niter, scaleHead, outliers > 0 ? 0.01f : 0.0f, scales), 0);
     for (std::size_t k = 0; k < headDig.points.size(); ++k)
-        QCOMPARE(static_cast<bool>(headDig.discard[k]), headDig.points[k].ident == -1);
-    QVERIFY(headDig.head_mri_t_adj);
-    QCOMPARE(headDig.nfids(), 3);
+        MNE_COMPARE(static_cast<bool>(headDig.discard[k]), headDig.points[k].ident == -1);
+    MNE_VERIFY(headDig.head_mri_t_adj);
+    MNE_COMPARE(headDig.nfids(), 3);
     if (scaleHead)
-        QVERIFY2(std::abs(scales[0] - headScale) < 0.03, qPrintable(QString::number(scales[0])));
+        MNE_VERIFY2(std::abs(scales[0] - headScale) < 0.03, std::format("{}", scales[0]));
 
     if (tiltDeg > 0.0) {
         const double before = 1e3 * tiltDeg * std::numbers::pi / 180.0 * 0.1;
         const double surfRmsMm = 1e3 * coreg.rms_digitizer_distance(headDig);
-        QVERIFY2(surfRmsMm < tolMm, qPrintable(QString("surface rms %1 mm (tilt displaces ~%2 mm)").arg(surfRmsMm).arg(before)));
+        MNE_VERIFY2(surfRmsMm < tolMm, std::format("surface rms {} mm (tilt displaces ~{} mm)", surfRmsMm, before));
         return;
     }
     // Scalp points must land back on their MRI vertices (align_fiducials scales the surface in place).
@@ -230,16 +226,16 @@ void TestFwdCoregistration::alignFiducials()
         sum2 += (r - coreg.head().rr.row(headDig.points[k].ident).transpose()).squaredNorm();
     }
     const double rmsMm = 1e3 * std::sqrt(sum2 / nScalp);
-    QVERIFY2(rmsMm < tolMm, qPrintable(QString("rms %1 mm").arg(rmsMm)));
+    MNE_VERIFY2(rmsMm < tolMm, std::format("rms {} mm", rmsMm));
 }
 
 //=============================================================================================================
 
 void TestFwdCoregistration::digitizerDistances()
 {
-    const BEMSurfaceSet bem = BEMSurfaceSet::read(m_sBemPath.toStdU16String(), false).value();
+    const BEMSurfaceSet bem = BEMSurfaceSet::read(m_sBemPath, false).value();
     Coregistration coreg(bem[0]);
-    QVERIFY(coreg.head().np > 0);
+    MNE_VERIFY(coreg.head().np > 0);
 
     DigitizerData headDig;
     headDig.coord_frame = FIFFV_COORD_HEAD;
@@ -277,10 +273,10 @@ void TestFwdCoregistration::digitizerDistances()
     headDig.dist_valid = false;
 
     coreg.calculate_digitizer_distances(headDig, 1, 0);
-    QVERIFY(headDig.dist_valid);
+    MNE_VERIFY(headDig.dist_valid);
     coreg.discard_outlier_digitizer_points(headDig, 0.1f);
     float rms = coreg.rms_digitizer_distance(headDig);
-    QVERIFY(rms >= 0.0f);
+    MNE_VERIFY(rms >= 0.0f);
 }
 
 //=============================================================================================================
@@ -293,5 +289,4 @@ void TestFwdCoregistration::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestFwdCoregistration)
-#include "test_fwd_coregistration.moc"
+MNE_TEST_MAIN(TestFwdCoregistration, MNE_TEST(headSurfaceGeometry), MNE_TEST(scale), MNE_TEST_DATA(alignFiducials), MNE_TEST(digitizerDistances))

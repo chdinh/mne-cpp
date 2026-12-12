@@ -505,7 +505,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 196,
+    "max_qt_test": 178,
     "ceilings": {
       "test_acq_acquisition_device": {
         "tokens": 492,
@@ -914,12 +914,7 @@
         "qt_test": true
       },
       "test_coregistration": {
-        "tokens": 12,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_crossval_covariance": {
         "qt_free": true
@@ -1234,12 +1229,7 @@
         "qt_test": true
       },
       "test_field_map": {
-        "tokens": 236,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fiff_byte_swap": {
         "qt_free": true
@@ -1316,132 +1306,55 @@
         "qt_free": true
       },
       "test_fwd_bem_data": {
-        "tokens": 128,
-        "modules": [
-          "Core",
-          "Test",
-          "Widgets"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_bem_driver_python": {
-        "tokens": 83,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_bem_field_computation": {
-        "tokens": 108,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_bem_field_integrals": {
-        "tokens": 29,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_coregistration": {
-        "tokens": 53,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_ctf_comp_python": {
-        "tokens": 73,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_extended": {
-        "tokens": 73,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_forward": {
-        "tokens": 32,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_head_to_mri_fit": {
         "qt_free": true
       },
       "test_fwd_library": {
-        "tokens": 273,
-        "modules": [
-          "Core",
-          "Test",
-          "Widgets"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_models": {
-        "tokens": 66,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_python": {
-        "tokens": 227,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_sample_forward": {
         "qt_free": true
       },
       "test_fwd_source_space_ops_python": {
-        "tokens": 232,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_source_space_python": {
-        "tokens": 104,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_sphere_settings": {
-        "tokens": 134,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_fwd_surface_projector": {
-        "tokens": 19,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_geometryinfo": {
         "tokens": 36,
@@ -1836,12 +1749,7 @@
         "qt_test": true
       },
       "test_mne_extended": {
-        "tokens": 150,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_flash_bem": {
         "tokens": 263,

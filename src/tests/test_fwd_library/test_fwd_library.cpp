@@ -9,9 +9,7 @@
 //         ForwardCompensator, SensorCoilSet
 //=============================================================================================================
 
-#include <QtTest/QtTest>
-#include <QFile>
-#include <QCoreApplication>
+#include "../common/mne_test.h"
 #include <Eigen/Dense>
 
 #include <mne/base/base_global.h>
@@ -39,11 +37,17 @@
 
 #include "../common/fiff_edit.h"
 #include "../common/scoped_log_capture.h"
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 
-#include <QTemporaryDir>
 
 #include <filesystem>
 #include <fstream>
+#include <format>
+#include <string>
+#include <cmath>
+#include <utility>
+#include <memory>
 
 using namespace mne;
 using namespace Eigen;
@@ -74,27 +78,27 @@ BEMSurface tetrahedronSurface()
 }
 
 // Writes a BEM of the given surfaces
-std::filesystem::path writeBem(const QTemporaryDir& dir, const QString& name, const std::vector<BEMSurface>& surfaces)
+std::filesystem::path writeBem(const mne::TemporaryDirectory& dir, const std::string& name, const std::vector<BEMSurface>& surfaces)
 {
     BEMSurfaceSet bem;
     for (const BEMSurface& surface : surfaces) {
         bem.push_back(surface);
     }
-    const std::filesystem::path path = dir.filePath(name).toStdU16String();
+    const std::filesystem::path path = dir.file_path(name);
     return bem.write(path) ? path : std::filesystem::path();
 }
 
 // Copies a BEM file without the tags of one kind in its surfaces
-std::filesystem::path withoutSurfaceTag(const QTemporaryDir& dir, const std::filesystem::path& valid, int kind)
+std::filesystem::path withoutSurfaceTag(const mne::TemporaryDirectory& dir, const std::filesystem::path& valid, int kind)
 {
-    const std::filesystem::path path = dir.filePath(QString("no-%1-bem.fif").arg(kind)).toStdU16String();
+    const std::filesystem::path path = dir.file_path(std::format("no-{}-bem.fif", kind));
     return copyFiffWithout(valid, path, [kind](int block, int tag) { return block == FIFFB_BEM_SURF && tag == kind; }) ? path : std::filesystem::path();
 }
 
 // Writes a coil definition file
-std::filesystem::path writeCoilDefs(const QTemporaryDir& dir, const QString& name, const std::string& text)
+std::filesystem::path writeCoilDefs(const mne::TemporaryDirectory& dir, const std::string& name, const std::string& text)
 {
-    const std::filesystem::path path = dir.filePath(name).toStdU16String();
+    const std::filesystem::path path = dir.file_path(name);
     std::ofstream(path) << text;
     return path;
 }
@@ -103,27 +107,25 @@ std::filesystem::path writeCoilDefs(const QTemporaryDir& dir, const QString& nam
 
 //=============================================================================================================
 
-class TestFwdLibrary : public QObject
+class TestFwdLibrary
 {
-    Q_OBJECT
-
 private:
-    QString m_sDataPath;
+    std::string m_sDataPath;
     bool hasData() const
     {
-        return !m_sDataPath.isEmpty();
+        return !m_sDataPath.empty();
     }
 
-    QString bemPath() const
+    std::string bemPath() const
     {
         return m_sDataPath + "/subjects/sample/bem/sample-5120-bem.fif";
     }
-    QString rawPath() const
+    std::string rawPath() const
     {
         return m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
     }
 
-private slots:
+public:
     void initTestCase();
     void cleanupTestCase();
 
@@ -197,8 +199,8 @@ private slots:
 
 void TestFwdLibrary::initTestCase()
 {
-    QString base = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
-    if (QFile::exists(base + "/MEG/sample/sample_audvis_trunc_raw.fif"))
+    std::string base = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
+    if (std::filesystem::exists(mne::path_from_utf8(base + "/MEG/sample/sample_audvis_trunc_raw.fif")))
         m_sDataPath = base;
 }
 
@@ -216,14 +218,14 @@ void TestFwdLibrary::bemModel_constructDestroy()
     model.fwd_bem_free_solution();
 
     ForwardCompensator compData;
-    Q_UNUSED(compData);
+    static_cast<void>(compData);
 }
 
 void TestFwdLibrary::bemModel_stringHelpers()
 {
     // Static string method on ConductorModel
-    QString solName = QString::fromStdU16String(ConductorModel::fwd_bem_make_bem_sol_name(QString("test_subject").toStdU16String()).u16string());
-    QVERIFY(!solName.isEmpty());
+    std::string solName = mne::utf8_from_path(ConductorModel::fwd_bem_make_bem_sol_name(std::string("test_subject")));
+    MNE_VERIFY(!solName.empty());
 }
 
 void TestFwdLibrary::bemModel_mathHelpers()
@@ -234,12 +236,12 @@ void TestFwdLibrary::bemModel_mathHelpers()
     Eigen::Vector3f rp_f(0.0f, 0.0f, 0.1f);
 
     float V = ConductorModel::fwd_bem_inf_pot(rd, Q, rp_f);
-    QVERIFY(std::isfinite(V));
+    MNE_VERIFY(std::isfinite(V));
 
     // fwd_bem_inf_field — dipole field
     Eigen::Vector3f dir(0.0f, 0.0f, 1.0f);
     float B = ConductorModel::fwd_bem_inf_field(rd, Q, rp_f, dir);
-    QVERIFY(std::isfinite(B));
+    MNE_VERIFY(std::isfinite(B));
 }
 
 //=============================================================================================================
@@ -249,25 +251,25 @@ void TestFwdLibrary::bemModel_mathHelpers()
 void TestFwdLibrary::bemModel_loadFromFile()
 {
     if (!hasData())
-        QSKIP("No test data");
-    if (!QFile::exists(bemPath()))
-        QSKIP("BEM file not found");
+        MNE_SKIP("No test data");
+    if (!std::filesystem::exists(mne::path_from_utf8(bemPath())))
+        MNE_SKIP("BEM file not found");
 
     int kind = FIFFV_BEM_SURF_ID_BRAIN;
-    auto model = ConductorModel::fwd_bem_load_surfaces(bemPath().toStdU16String(), {kind});
+    auto model = ConductorModel::fwd_bem_load_surfaces(bemPath(), {kind});
     if (model) {
-        QVERIFY(model->nsurf > 0);
+        MNE_VERIFY(model->nsurf > 0);
         MeshSurface* surf = model->fwd_bem_find_surface(FIFFV_BEM_SURF_ID_BRAIN);
-        Q_UNUSED(surf);
+        static_cast<void>(surf);
     }
 
     // Load 3-layer BEM
-    QString bem3Path = m_sDataPath + "/subjects/sample/bem/sample-1280-1280-1280-bem.fif";
-    if (QFile::exists(bem3Path)) {
+    std::string bem3Path = m_sDataPath + "/subjects/sample/bem/sample-1280-1280-1280-bem.fif";
+    if (std::filesystem::exists(mne::path_from_utf8(bem3Path))) {
         int kinds[3] = {FIFFV_BEM_SURF_ID_BRAIN, FIFFV_BEM_SURF_ID_SKULL, FIFFV_BEM_SURF_ID_HEAD};
-        auto model3 = ConductorModel::fwd_bem_load_surfaces(bem3Path.toStdU16String(), {kinds[0], kinds[1], kinds[2]});
+        auto model3 = ConductorModel::fwd_bem_load_surfaces(bem3Path, {kinds[0], kinds[1], kinds[2]});
         if (model3) {
-            QVERIFY(model3->nsurf == 3);
+            MNE_VERIFY(model3->nsurf == 3);
         }
     }
 }
@@ -275,45 +277,45 @@ void TestFwdLibrary::bemModel_loadFromFile()
 void TestFwdLibrary::bemModel_loadHomogSurface()
 {
     if (!hasData())
-        QSKIP("No test data");
-    if (!QFile::exists(bemPath()))
-        QSKIP("BEM file not found");
+        MNE_SKIP("No test data");
+    if (!std::filesystem::exists(mne::path_from_utf8(bemPath())))
+        MNE_SKIP("BEM file not found");
 
-    auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath().toStdU16String());
-    QVERIFY(model != nullptr);
-    QVERIFY(model->surfs.size() > 0);
-    QVERIFY(model->surfs[0]->np > 0);
+    auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath());
+    MNE_VERIFY(model != nullptr);
+    MNE_VERIFY(model->surfs.size() > 0);
+    MNE_VERIFY(model->surfs[0]->np > 0);
 }
 
 void TestFwdLibrary::bemModel_loadThreeLayerSurfaces()
 {
     if (!hasData())
-        QSKIP("No test data");
-    QString bem3Path = m_sDataPath + "/subjects/sample/bem/sample-1280-1280-1280-bem.fif";
-    if (!QFile::exists(bem3Path))
-        QSKIP("3-layer BEM not found");
+        MNE_SKIP("No test data");
+    std::string bem3Path = m_sDataPath + "/subjects/sample/bem/sample-1280-1280-1280-bem.fif";
+    if (!std::filesystem::exists(mne::path_from_utf8(bem3Path)))
+        MNE_SKIP("3-layer BEM not found");
 
-    auto model3 = ConductorModel::fwd_bem_load_three_layer_surfaces(bem3Path.toStdU16String());
-    QVERIFY(model3 != nullptr);
-    QVERIFY(model3->surfs.size() == 3);
+    auto model3 = ConductorModel::fwd_bem_load_three_layer_surfaces(bem3Path);
+    MNE_VERIFY(model3 != nullptr);
+    MNE_VERIFY(model3->surfs.size() == 3);
     for (int s = 0; s < static_cast<int>(model3->surfs.size()); s++) {
-        QVERIFY(model3->surfs[s]->np > 0);
-        QVERIFY(model3->surfs[s]->ntri > 0);
+        MNE_VERIFY(model3->surfs[s]->np > 0);
+        MNE_VERIFY(model3->surfs[s]->ntri > 0);
     }
 }
 
 void TestFwdLibrary::bemModel_loadSolutionFile()
 {
     if (!hasData())
-        QSKIP("No test data");
-    QString bemSolPath = m_sDataPath + "/subjects/sample/bem/sample-5120-bem-sol.fif";
-    if (!QFile::exists(bemSolPath))
-        QSKIP("BEM solution file not found");
+        MNE_SKIP("No test data");
+    std::string bemSolPath = m_sDataPath + "/subjects/sample/bem/sample-5120-bem-sol.fif";
+    if (!std::filesystem::exists(mne::path_from_utf8(bemSolPath)))
+        MNE_SKIP("BEM solution file not found");
 
-    auto model = ConductorModel::fwd_bem_load_homog_surface(bemSolPath.toStdU16String());
-    QVERIFY(model != nullptr);
-    QVERIFY(model->surfs.size() > 0);
-    QVERIFY(model->surfs[0]->np > 0);
+    auto model = ConductorModel::fwd_bem_load_homog_surface(bemSolPath);
+    MNE_VERIFY(model != nullptr);
+    MNE_VERIFY(model->surfs.size() > 0);
+    MNE_VERIFY(model->surfs[0]->np > 0);
 }
 
 //=============================================================================================================
@@ -323,12 +325,12 @@ void TestFwdLibrary::bemModel_loadSolutionFile()
 void TestFwdLibrary::bemModel_setHeadMriT()
 {
     if (!hasData())
-        QSKIP("No test data");
-    if (!QFile::exists(bemPath()))
-        QSKIP("BEM file not found");
+        MNE_SKIP("No test data");
+    if (!std::filesystem::exists(mne::path_from_utf8(bemPath())))
+        MNE_SKIP("BEM file not found");
 
-    auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath().toStdU16String());
-    QVERIFY(model != nullptr);
+    auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath());
+    MNE_VERIFY(model != nullptr);
 
     mne::Transform t;
     t.from = FIFFV_COORD_HEAD;
@@ -337,7 +339,7 @@ void TestFwdLibrary::bemModel_setHeadMriT()
     t.invtrans = Matrix4f::Identity();
 
     int result = model->fwd_bem_set_head_mri_t(t);
-    Q_UNUSED(result);
+    static_cast<void>(result);
 }
 
 void TestFwdLibrary::bemModel_calcGamma()
@@ -345,8 +347,8 @@ void TestFwdLibrary::bemModel_calcGamma()
     Eigen::Vector3d rk(1.0, 0.0, 0.0);
     Eigen::Vector3d rk1(0.0, 1.0, 0.0);
     double gamma = ConductorModel::calc_gamma(rk, rk1);
-    QVERIFY(std::isfinite(gamma));
-    QVERIFY(gamma != 0.0);
+    MNE_VERIFY(std::isfinite(gamma));
+    MNE_VERIFY(gamma != 0.0);
 }
 
 void TestFwdLibrary::bemModel_infPotDer()
@@ -357,7 +359,7 @@ void TestFwdLibrary::bemModel_infPotDer()
     Eigen::Vector3f comp(0.0f, 0.0f, 0.0f);
 
     float val = ConductorModel::fwd_bem_inf_pot_der(rd, Q, rp, comp);
-    QVERIFY(std::isfinite(val));
+    MNE_VERIFY(std::isfinite(val));
 }
 
 void TestFwdLibrary::bemModel_infFieldDer()
@@ -369,17 +371,17 @@ void TestFwdLibrary::bemModel_infFieldDer()
     Eigen::Vector3f comp(0.0f, 0.0f, 0.0f);
 
     float val = ConductorModel::fwd_bem_inf_field_der(rd, Q, rp, dir, comp);
-    QVERIFY(std::isfinite(val));
+    MNE_VERIFY(std::isfinite(val));
 }
 
 void TestFwdLibrary::bemModel_constantCollocation()
 {
     if (!hasData())
-        QSKIP("No test data");
-    auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath().toStdU16String());
-    QVERIFY(model != nullptr);
-    QVERIFY(model->surfs.size() > 0);
-    QVERIFY(model->surfs[0]->np > 0);
+        MNE_SKIP("No test data");
+    auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath());
+    MNE_VERIFY(model != nullptr);
+    MNE_VERIFY(model->surfs.size() > 0);
+    MNE_VERIFY(model->surfs[0]->np > 0);
 
     // NOTE: The actual constant collocation solution (5120x5120 dense matrix
     // inversion) takes many minutes in debug+coverage builds. The load +
@@ -389,26 +391,26 @@ void TestFwdLibrary::bemModel_constantCollocation()
 void TestFwdLibrary::bemModel_accessors()
 {
     if (!hasData())
-        QSKIP("No test data");
-    auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath().toStdU16String());
-    QVERIFY(model != nullptr);
+        MNE_SKIP("No test data");
+    auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath());
+    MNE_VERIFY(model != nullptr);
 
-    QVERIFY(model->surfs.size() > 0);
-    QVERIFY(model->surfs[0]->np > 0);
-    QVERIFY(model->surfs[0]->ntri > 0);
-    QVERIFY(model->surfs[0]->rr.rows() > 0);
+    MNE_VERIFY(model->surfs.size() > 0);
+    MNE_VERIFY(model->surfs[0]->np > 0);
+    MNE_VERIFY(model->surfs[0]->ntri > 0);
+    MNE_VERIFY(model->surfs[0]->rr.rows() > 0);
 
     // A homogeneous model has one surface and no BEM solution yet
-    QCOMPARE(model->nsurf, 1);
-    QCOMPARE(model->nsol, 0);
+    MNE_COMPARE(model->nsurf, 1);
+    MNE_COMPARE(model->nsol, 0);
 
     // Load 3-layer for more coverage
-    QString bem3Path = m_sDataPath + "/subjects/sample/bem/sample-1280-1280-1280-bem.fif";
-    if (QFile::exists(bem3Path)) {
-        auto model3 = ConductorModel::fwd_bem_load_three_layer_surfaces(bem3Path.toStdU16String());
+    std::string bem3Path = m_sDataPath + "/subjects/sample/bem/sample-1280-1280-1280-bem.fif";
+    if (std::filesystem::exists(mne::path_from_utf8(bem3Path))) {
+        auto model3 = ConductorModel::fwd_bem_load_three_layer_surfaces(bem3Path);
         if (model3) {
-            QVERIFY(model3->surfs.size() == 3);
-            QVERIFY(model3->head_mri_t.from != 0 || model3->head_mri_t.to != 0);
+            MNE_VERIFY(model3->surfs.size() == 3);
+            MNE_VERIFY(model3->head_mri_t.from != 0 || model3->head_mri_t.to != 0);
         }
     }
 }
@@ -416,21 +418,21 @@ void TestFwdLibrary::bemModel_accessors()
 void TestFwdLibrary::bemModel_solvedPotentials()
 {
     if (!hasData())
-        QSKIP("No test data");
-    QString bemSolPath = m_sDataPath + "/subjects/sample/bem/sample-5120-bem-sol.fif";
-    if (!QFile::exists(bemSolPath))
-        QSKIP("BEM solution file not found");
+        MNE_SKIP("No test data");
+    std::string bemSolPath = m_sDataPath + "/subjects/sample/bem/sample-5120-bem-sol.fif";
+    if (!std::filesystem::exists(mne::path_from_utf8(bemSolPath)))
+        MNE_SKIP("BEM solution file not found");
 
-    auto model = ConductorModel::fwd_bem_load_homog_surface(bemSolPath.toStdU16String());
-    QVERIFY(model != nullptr);
-    QVERIFY(model->surfs.size() > 0);
+    auto model = ConductorModel::fwd_bem_load_homog_surface(bemSolPath);
+    MNE_VERIFY(model != nullptr);
+    MNE_VERIFY(model->surfs.size() > 0);
 
     // Also load 3-layer BEM solution
-    QString bem3SolPath = m_sDataPath + "/subjects/sample/bem/sample-1280-1280-1280-bem-sol.fif";
-    if (QFile::exists(bem3SolPath)) {
-        auto model3 = ConductorModel::fwd_bem_load_three_layer_surfaces(bem3SolPath.toStdU16String());
+    std::string bem3SolPath = m_sDataPath + "/subjects/sample/bem/sample-1280-1280-1280-bem-sol.fif";
+    if (std::filesystem::exists(mne::path_from_utf8(bem3SolPath))) {
+        auto model3 = ConductorModel::fwd_bem_load_three_layer_surfaces(bem3SolPath);
         if (model3) {
-            QVERIFY(model3->surfs.size() == 3);
+            MNE_VERIFY(model3->surfs.size() == 3);
         }
     }
 }
@@ -438,44 +440,44 @@ void TestFwdLibrary::bemModel_solvedPotentials()
 void TestFwdLibrary::bemModel_fieldIntegrals()
 {
     if (!hasData())
-        QSKIP("No test data");
-    QString bem3Path = m_sDataPath + "/subjects/sample/bem/sample-1280-1280-1280-bem.fif";
-    if (!QFile::exists(bem3Path))
-        QSKIP("3-layer BEM not found");
+        MNE_SKIP("No test data");
+    std::string bem3Path = m_sDataPath + "/subjects/sample/bem/sample-1280-1280-1280-bem.fif";
+    if (!std::filesystem::exists(mne::path_from_utf8(bem3Path)))
+        MNE_SKIP("3-layer BEM not found");
 
-    auto model3 = ConductorModel::fwd_bem_load_three_layer_surfaces(bem3Path.toStdU16String());
-    QVERIFY(model3 != nullptr);
-    QVERIFY(model3->surfs.size() == 3);
+    auto model3 = ConductorModel::fwd_bem_load_three_layer_surfaces(bem3Path);
+    MNE_VERIFY(model3 != nullptr);
+    MNE_VERIFY(model3->surfs.size() == 3);
     for (int s = 0; s < static_cast<int>(model3->surfs.size()); s++) {
-        QVERIFY(model3->surfs[s]->np > 0);
-        QVERIFY(model3->surfs[s]->ntri > 0);
+        MNE_VERIFY(model3->surfs[s]->np > 0);
+        MNE_VERIFY(model3->surfs[s]->ntri > 0);
     }
 }
 
 void TestFwdLibrary::bemModel_findSurface()
 {
     if (!hasData())
-        QSKIP("No test data");
-    auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath().toStdU16String());
-    QVERIFY(model != nullptr);
+        MNE_SKIP("No test data");
+    auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath());
+    MNE_VERIFY(model != nullptr);
     MeshSurface* surf = model->fwd_bem_find_surface(FIFFV_BEM_SURF_ID_BRAIN);
-    QVERIFY(surf != nullptr);
-    QVERIFY(surf->np > 0);
+    MNE_VERIFY(surf != nullptr);
+    MNE_VERIFY(surf->np > 0);
     Log::debug("Found brain surface: {} vertices", surf->np);
 }
 
 void TestFwdLibrary::bemModel_solidAngles()
 {
     // Load the icosahedron surface (has triangles) directly
-    QString icosPath = QCoreApplication::applicationDirPath() + "/../resources/general/surf2bem/icos.fif";
-    if (!QFile::exists(icosPath))
+    std::string icosPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/general/surf2bem/icos.fif";
+    if (!std::filesystem::exists(mne::path_from_utf8(icosPath)))
         icosPath = "../resources/general/surf2bem/icos.fif";
-    if (!QFile::exists(icosPath))
-        QSKIP("icos.fif not found");
+    if (!std::filesystem::exists(mne::path_from_utf8(icosPath)))
+        MNE_SKIP("icos.fif not found");
 
-    auto sphere = MeshSurface::read_bem_surface(icosPath.toStdU16String(), 9003, false);
-    QVERIFY(sphere != nullptr);
-    QVERIFY(sphere->ntri > 0);
+    auto sphere = MeshSurface::read_bem_surface(icosPath, 9003, false);
+    MNE_VERIFY(sphere != nullptr);
+    MNE_VERIFY(sphere->ntri > 0);
 
     // Scale to small sphere to keep computation fast
     float guessrad = 0.04f;
@@ -491,9 +493,9 @@ void TestFwdLibrary::bemModel_solidAngles()
     surfs.push_back(sphere.get());
 
     Eigen::MatrixXf solids = ConductorModel::fwd_bem_solid_angles(surfs);
-    QCOMPARE(solids.rows(), sphere->ntri);
-    QCOMPARE(solids.cols(), sphere->ntri);
-    QVERIFY(solids.allFinite());
+    MNE_COMPARE(solids.rows(), sphere->ntri);
+    MNE_COMPARE(solids.cols(), sphere->ntri);
+    MNE_VERIFY(solids.allFinite());
 }
 
 void TestFwdLibrary::bemModel_linPotCoeff()
@@ -501,30 +503,30 @@ void TestFwdLibrary::bemModel_linPotCoeff()
     // Test that make_guesses produces a valid surface with triangle data
     Eigen::Vector3f r0(0.0f, 0.0f, 0.04f);
     auto sphere = ConductorModel::make_guesses(nullptr, 0.08f, r0, 0.01f, 0.02f, 0.005f);
-    QVERIFY(sphere != nullptr);
-    QVERIFY(sphere->np > 0);
-    QVERIFY(sphere->ntri >= 0);
+    MNE_VERIFY(sphere != nullptr);
+    MNE_VERIFY(sphere->np > 0);
+    MNE_VERIFY(sphere->ntri >= 0);
     // Verify vertex coordinates are finite
     for (int k = 0; k < sphere->np; ++k) {
-        QVERIFY(std::isfinite(sphere->rr(k, 0)));
-        QVERIFY(std::isfinite(sphere->rr(k, 1)));
-        QVERIFY(std::isfinite(sphere->rr(k, 2)));
+        MNE_VERIFY(std::isfinite(sphere->rr(k, 0)));
+        MNE_VERIFY(std::isfinite(sphere->rr(k, 1)));
+        MNE_VERIFY(std::isfinite(sphere->rr(k, 2)));
     }
 }
 
 void TestFwdLibrary::bemModel_freeSolution()
 {
     // Load the icosahedron surface (has triangles) directly
-    QString icosPath = QCoreApplication::applicationDirPath() + "/../resources/general/surf2bem/icos.fif";
-    if (!QFile::exists(icosPath))
+    std::string icosPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/general/surf2bem/icos.fif";
+    if (!std::filesystem::exists(mne::path_from_utf8(icosPath)))
         icosPath = "../resources/general/surf2bem/icos.fif";
-    if (!QFile::exists(icosPath))
-        QSKIP("icos.fif not found");
+    if (!std::filesystem::exists(mne::path_from_utf8(icosPath)))
+        MNE_SKIP("icos.fif not found");
 
-    auto sphere = MeshSurface::read_bem_surface(icosPath.toStdU16String(), 9003, false);
-    QVERIFY(sphere != nullptr);
-    QVERIFY(sphere->ntri > 0);
-    QVERIFY(sphere->np > 0);
+    auto sphere = MeshSurface::read_bem_surface(icosPath, 9003, false);
+    MNE_VERIFY(sphere != nullptr);
+    MNE_VERIFY(sphere->ntri > 0);
+    MNE_VERIFY(sphere->np > 0);
 }
 
 void TestFwdLibrary::bemModel_makeGuesses()
@@ -532,21 +534,21 @@ void TestFwdLibrary::bemModel_makeGuesses()
     // Test make_guesses with nullptr surface (loads icos.fif internally)
     Eigen::Vector3f r0(0.0f, 0.0f, 0.04f);
     auto result = ConductorModel::make_guesses(nullptr, 0.08f, r0, 0.01f, 0.02f, 0.005f);
-    QVERIFY(result != nullptr);
-    QVERIFY(result->np > 0);
-    QVERIFY(result->ntri >= 0);
+    MNE_VERIFY(result != nullptr);
+    MNE_VERIFY(result->np > 0);
+    MNE_VERIFY(result->ntri >= 0);
 }
 
 void TestFwdLibrary::bemModel_linearCollocation()
 {
     if (!hasData())
-        QSKIP("No test data");
-    auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath().toStdU16String());
-    QVERIFY(model != nullptr);
-    QVERIFY(model->surfs.size() > 0);
-    QVERIFY(model->surfs[0]->np > 0);
+        MNE_SKIP("No test data");
+    auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath());
+    MNE_VERIFY(model != nullptr);
+    MNE_VERIFY(model->surfs.size() > 0);
+    MNE_VERIFY(model->surfs[0]->np > 0);
     // Verify surface geometry is loaded (actual collocation is too slow for debug builds)
-    QVERIFY(model->surfs[0]->ntri > 0);
+    MNE_VERIFY(model->surfs[0]->ntri > 0);
 }
 
 //=============================================================================================================
@@ -556,12 +558,12 @@ void TestFwdLibrary::bemModel_linearCollocation()
 void TestFwdLibrary::settings_defaultCtor()
 {
     ForwardSolverSettings settings;
-    QVERIFY(settings.srcname.empty());
-    QVERIFY(settings.filter_spaces);
-    QVERIFY(!settings.accurate);
-    QVERIFY(!settings.fixed_ori);
-    QVERIFY(!settings.include_meg);
-    QVERIFY(!settings.include_eeg);
+    MNE_VERIFY(settings.srcname.empty());
+    MNE_VERIFY(settings.filter_spaces);
+    MNE_VERIFY(!settings.accurate);
+    MNE_VERIFY(!settings.fixed_ori);
+    MNE_VERIFY(!settings.include_meg);
+    MNE_VERIFY(!settings.include_eeg);
     settings.checkIntegrity();
 }
 
@@ -574,34 +576,34 @@ void TestFwdLibrary::settings_cliParsing()
         settings.include_eeg = true;
         settings.accurate = true;
         settings.fixed_ori = true;
-        settings.srcname = QString("test_src.fif").toStdString();
-        settings.measname = QString("test_meas.fif").toStdString();
-        settings.solname = QString("test_fwd.fif").toStdString();
+        settings.srcname = std::string("test_src.fif");
+        settings.measname = std::string("test_meas.fif");
+        settings.solname = std::string("test_fwd.fif");
         settings.do_all = true;
         settings.compute_grad = true;
-        QVERIFY(settings.include_meg);
-        QVERIFY(settings.include_eeg);
-        QVERIFY(settings.accurate);
-        QVERIFY(settings.fixed_ori);
-        QCOMPARE(settings.srcname, QString("test_src.fif"));
-        QCOMPARE(settings.measname, QString("test_meas.fif"));
-        QCOMPARE(settings.solname, QString("test_fwd.fif"));
-        QVERIFY(settings.do_all);
-        QVERIFY(settings.compute_grad);
+        MNE_VERIFY(settings.include_meg);
+        MNE_VERIFY(settings.include_eeg);
+        MNE_VERIFY(settings.accurate);
+        MNE_VERIFY(settings.fixed_ori);
+        MNE_COMPARE(settings.srcname, std::string("test_src.fif"));
+        MNE_COMPARE(settings.measname, std::string("test_meas.fif"));
+        MNE_COMPARE(settings.solname, std::string("test_fwd.fif"));
+        MNE_VERIFY(settings.do_all);
+        MNE_VERIFY(settings.compute_grad);
     }
 
     // mriname
     {
         ForwardSolverSettings settings;
-        settings.mriname = QString("mri.fif").toStdString();
-        QCOMPARE(settings.mriname, QString("mri.fif"));
+        settings.mriname = std::string("mri.fif");
+        MNE_COMPARE(settings.mriname, std::string("mri.fif"));
     }
 
     // transname
     {
         ForwardSolverSettings settings;
-        settings.transname = QString("trans.fif").toStdString();
-        QCOMPARE(settings.transname, QString("trans.fif"));
+        settings.transname = std::string("trans.fif");
+        MNE_COMPARE(settings.transname, std::string("trans.fif"));
     }
 }
 
@@ -609,11 +611,11 @@ void TestFwdLibrary::settings_buildCommandLine()
 {
     ForwardSolverSettings settings;
     settings.include_meg = true;
-    settings.srcname = QString("s.fif").toStdString();
-    settings.measname = QString("m.fif").toStdString();
-    settings.solname = QString("f.fif").toStdString();
+    settings.srcname = std::string("s.fif");
+    settings.measname = std::string("m.fif");
+    settings.solname = std::string("f.fif");
     settings.mri_head_ident = true;
-    QVERIFY(settings.mri_head_ident);
+    MNE_VERIFY(settings.mri_head_ident);
 }
 
 //=============================================================================================================
@@ -623,33 +625,33 @@ void TestFwdLibrary::settings_buildCommandLine()
 void TestFwdLibrary::eegSphere_addDefault()
 {
     auto set = EEGSphereModelSet::fwd_add_default_eeg_sphere_model(nullptr);
-    QVERIFY(set != nullptr);
-    QVERIFY(set->nmodel() > 0);
+    MNE_VERIFY(set != nullptr);
+    MNE_VERIFY(set->nmodel() > 0);
     set->fwd_list_eeg_sphere_models();
 }
 
 void TestFwdLibrary::eegSphere_selectModel()
 {
     auto set = EEGSphereModelSet::fwd_add_default_eeg_sphere_model(nullptr);
-    QVERIFY(set != nullptr);
+    MNE_VERIFY(set != nullptr);
 
     auto model = set->fwd_select_eeg_sphere_model("Default");
-    QVERIFY(model != nullptr);
+    MNE_VERIFY(model != nullptr);
 
-    QCOMPARE(model->name, QStringLiteral("Default"));
-    QVERIFY(set->fwd_select_eeg_sphere_model("NonExistent") == nullptr);
+    MNE_COMPARE(model->name, std::string("Default"));
+    MNE_VERIFY(set->fwd_select_eeg_sphere_model("NonExistent") == nullptr);
 }
 
 void TestFwdLibrary::eegSphere_getCoeff()
 {
     auto model = EEGSphereModel::setup_eeg_sphere_model(
-        QString().toStdU16String(), QString("Default").toStdString(), 0.09f);
+        std::string(), std::string("Default"), 0.09f);
     if (!model)
-        QSKIP("Could not setup EEG sphere model");
+        MNE_SKIP("Could not setup EEG sphere model");
 
     for (int n = 1; n <= 50; n++) {
         double coeff = model->fwd_eeg_get_multi_sphere_model_coeff(n);
-        QVERIFY(std::isfinite(coeff));
+        MNE_VERIFY(std::isfinite(coeff));
     }
 }
 
@@ -659,8 +661,8 @@ void TestFwdLibrary::eegSphere_nextLegen()
     double x = 0.5;
     for (int n = 1; n <= 10; n++) {
         EEGSphereModel::next_legen(n, x, p0, p01, p1, p11);
-        QVERIFY(std::isfinite(p0));
-        QVERIFY(std::isfinite(p1));
+        MNE_VERIFY(std::isfinite(p0));
+        MNE_VERIFY(std::isfinite(p1));
     }
 }
 
@@ -672,16 +674,16 @@ void TestFwdLibrary::eegSphere_calcPotComponents()
     VectorXd fn = VectorXd::Ones(nterms);
 
     EEGSphereModel::calc_pot_components(beta, cgamma, Vrp, Vtp, fn, nterms);
-    QVERIFY(std::isfinite(Vrp));
-    QVERIFY(std::isfinite(Vtp));
+    MNE_VERIFY(std::isfinite(Vrp));
+    MNE_VERIFY(std::isfinite(Vtp));
 }
 
 void TestFwdLibrary::eegSphere_multiSpherepot()
 {
     auto model = EEGSphereModel::setup_eeg_sphere_model(
-        QString().toStdU16String(), QString("Default").toStdString(), 0.09f);
+        std::string(), std::string("Default"), 0.09f);
     if (!model)
-        QSKIP("Could not setup EEG sphere model");
+        MNE_SKIP("Could not setup EEG sphere model");
 
     Eigen::Vector3f rd(0.0f, 0.0f, 0.05f);
     Eigen::Vector3f Q(1.0f, 0.0f, 0.0f);
@@ -700,15 +702,15 @@ void TestFwdLibrary::eegSphere_multiSpherepot()
         for (int i = 0; i < neeg; i++)
             if (std::isfinite(Vval[i]) && Vval[i] != 0.0f)
                 anyNonZero = true;
-        QVERIFY(anyNonZero);
+        MNE_VERIFY(anyNonZero);
     }
 }
 
 void TestFwdLibrary::eegSphere_spherepotVec()
 {
     auto model = EEGSphereModel::setup_eeg_sphere_model(
-        QString().toStdU16String(), QString("Default").toStdString(), 0.09f);
-    QVERIFY(model != nullptr);
+        std::string(), std::string("Default"), 0.09f);
+    MNE_VERIFY(model != nullptr);
 
     Eigen::Vector3f rd(0.0f, 0.0f, 0.05f);
     int neeg = 4;
@@ -721,28 +723,28 @@ void TestFwdLibrary::eegSphere_spherepotVec()
     Eigen::MatrixXf Vval_vec = Eigen::MatrixXf::Zero(3, neeg);
 
     bool ok = EEGSphereModel::fwd_eeg_spherepot_vec(rd, el, neeg, Vval_vec, (void*)model.get());
-    QVERIFY(ok);
+    MNE_VERIFY(ok);
 
     bool anyNonZero = false;
     for (int d = 0; d < 3; d++)
         for (int i = 0; i < neeg; i++)
             if (Vval_vec(d, i) != 0.0f)
                 anyNonZero = true;
-    QVERIFY(anyNonZero);
+    MNE_VERIFY(anyNonZero);
 }
 
 void TestFwdLibrary::eegSphere_modelSet()
 {
     auto m1 = EEGSphereModel::setup_eeg_sphere_model(
-        QString().toStdU16String(), QString("Default").toStdString(), 0.09f);
-    QVERIFY(m1 != nullptr);
+        std::string(), std::string("Default"), 0.09f);
+    MNE_VERIFY(m1 != nullptr);
 
     auto m2 = EEGSphereModel::setup_eeg_sphere_model(
-        QString().toStdU16String(), QString("Default").toStdString(), 0.08f);
-    QVERIFY(m2 != nullptr);
+        std::string(), std::string("Default"), 0.08f);
+    MNE_VERIFY(m2 != nullptr);
 
     EEGSphereModelSet modelSet;
-    QVERIFY(modelSet.models.empty());
+    MNE_VERIFY(modelSet.models.empty());
 }
 
 //=============================================================================================================
@@ -756,19 +758,19 @@ void TestFwdLibrary::eegSphere_modelSet()
 void TestFwdLibrary::coilSet_readDefs()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
 
     // Electrodes are made from EEG channels only
-    QVERIFY(!SensorCoilSet::create_eeg_els(raw.info.chs, raw.info.nchan));
+    MNE_VERIFY(!SensorCoilSet::create_eeg_els(raw.info.chs, raw.info.nchan));
     const RowVectorXi eegPicks = raw.info.pick_types(false, true, false);
     std::vector<ChannelInfo> eegChs;
     eegChs.reserve(static_cast<std::size_t>(eegPicks.size()));
     for (int i = 0; i < eegPicks.size(); ++i)
         eegChs.push_back(raw.info.chs[eegPicks(i)]);
     auto eegEls = SensorCoilSet::create_eeg_els(eegChs, static_cast<int>(eegChs.size()));
-    QVERIFY(eegEls);
-    QCOMPARE(eegEls->ncoil(), static_cast<int>(eegChs.size()));
+    MNE_VERIFY(eegEls);
+    MNE_COMPARE(eegEls->ncoil(), static_cast<int>(eegChs.size()));
 }
 
 //=============================================================================================================
@@ -776,12 +778,12 @@ void TestFwdLibrary::coilSet_readDefs()
 void TestFwdLibrary::settings_checkIntegrity()
 {
     if (!hasData())
-        QSKIP("No test data");
+        MNE_SKIP("No test data");
     ForwardSolverSettings settings;
-    settings.srcname = (m_sDataPath + "/subjects/sample/bem/sample-oct-6-src.fif").toStdString();
-    settings.measname = rawPath().toStdString();
-    settings.bemname = bemPath().toStdString();
-    settings.mriname = (m_sDataPath + "/MEG/sample/all-trans.fif").toStdString();
+    settings.srcname = (m_sDataPath + "/subjects/sample/bem/sample-oct-6-src.fif");
+    settings.measname = rawPath();
+    settings.bemname = bemPath();
+    settings.mriname = (m_sDataPath + "/MEG/sample/all-trans.fif");
     settings.include_meg = true;
     settings.include_eeg = false;
     settings.accurate = false;
@@ -816,28 +818,28 @@ void TestFwdLibrary::coilSet_coilTypeCheckers()
     cset.coils.push_back(std::move(axial));
 
     // Test is_magnetometer_coil_type
-    QVERIFY(cset.is_magnetometer_coil_type(3022));
-    QVERIFY(!cset.is_magnetometer_coil_type(3012));
-    QVERIFY(!cset.is_magnetometer_coil_type(3024));
+    MNE_VERIFY(cset.is_magnetometer_coil_type(3022));
+    MNE_VERIFY(!cset.is_magnetometer_coil_type(3012));
+    MNE_VERIFY(!cset.is_magnetometer_coil_type(3024));
 
     // Test is_planar_coil_type
-    QVERIFY(cset.is_planar_coil_type(3012));
-    QVERIFY(!cset.is_planar_coil_type(3022));
-    QVERIFY(!cset.is_planar_coil_type(3024));
+    MNE_VERIFY(cset.is_planar_coil_type(3012));
+    MNE_VERIFY(!cset.is_planar_coil_type(3022));
+    MNE_VERIFY(!cset.is_planar_coil_type(3024));
 
     // Test is_axial_coil_type
-    QVERIFY(cset.is_axial_coil_type(3024));
-    QVERIFY(!cset.is_axial_coil_type(3012));
+    MNE_VERIFY(cset.is_axial_coil_type(3024));
+    MNE_VERIFY(!cset.is_axial_coil_type(3012));
     // Magnetometer is also "axial" (FWD_COILC_MAG)
-    QVERIFY(cset.is_axial_coil_type(3022));
+    MNE_VERIFY(cset.is_axial_coil_type(3022));
 
     // EEG type returns false for all MEG checkers
-    QVERIFY(!cset.is_magnetometer_coil_type(FIFFV_COIL_EEG));
-    QVERIFY(!cset.is_planar_coil_type(FIFFV_COIL_EEG));
-    QVERIFY(!cset.is_axial_coil_type(FIFFV_COIL_EEG));
+    MNE_VERIFY(!cset.is_magnetometer_coil_type(FIFFV_COIL_EEG));
+    MNE_VERIFY(!cset.is_planar_coil_type(FIFFV_COIL_EEG));
+    MNE_VERIFY(!cset.is_axial_coil_type(FIFFV_COIL_EEG));
 
     // Non-existent type returns false
-    QVERIFY(!cset.is_magnetometer_coil_type(9999));
+    MNE_VERIFY(!cset.is_magnetometer_coil_type(9999));
 }
 
 //=============================================================================================================
@@ -845,8 +847,8 @@ void TestFwdLibrary::coilSet_coilTypeCheckers()
 void TestFwdLibrary::coilSet_eegElectrodeType()
 {
     SensorCoilSet cset;
-    QVERIFY(cset.is_eeg_electrode_type(FIFFV_COIL_EEG));
-    QVERIFY(!cset.is_eeg_electrode_type(3022));
+    MNE_VERIFY(cset.is_eeg_electrode_type(FIFFV_COIL_EEG));
+    MNE_VERIFY(!cset.is_eeg_electrode_type(3022));
 }
 
 //=============================================================================================================
@@ -854,7 +856,7 @@ void TestFwdLibrary::coilSet_eegElectrodeType()
 void TestFwdLibrary::coilSet_readDefsText()
 {
     // Two coils in MNE-C's coil_def.dat format: an unquoted and a quoted description, comments and blank lines
-    QTemporaryDir dir;
+    mne::TemporaryDirectory dir;
     const auto path = writeCoilDefs(dir, "coil_def.dat",
                                     "# class id accuracy np size baseline description\n"
                                     "\n"
@@ -864,25 +866,25 @@ void TestFwdLibrary::coilSet_readDefsText()
                                     "  59.5238  8.400e-03 0.0 3.0e-04  3.0 0.0 4.0\n"
                                     " -59.5238 -8.400e-03 0.0 3.0e-04  0.0 0.0 1.0\n");
     const auto coils = SensorCoilSet::read_coil_defs(path);
-    QVERIFY(coils);
-    QCOMPARE(coils->ncoil(), 2);
+    MNE_VERIFY(coils);
+    MNE_COMPARE(coils->ncoil(), 2);
 
     const SensorCoil& mag = *coils->coils[0];
-    QCOMPARE(mag.coil_class, FWD_COILC_MAG);
-    QCOMPARE(mag.type, 2000);
-    QCOMPARE(mag.accuracy, FWD_COIL_ACCURACY_NORMAL);
-    QCOMPARE(mag.desc, std::string("Point_magnetometer"));
+    MNE_COMPARE(mag.coil_class, FWD_COILC_MAG);
+    MNE_COMPARE(mag.type, 2000);
+    MNE_COMPARE(mag.accuracy, FWD_COIL_ACCURACY_NORMAL);
+    MNE_COMPARE(mag.desc, std::string("Point_magnetometer"));
     // The normals are scaled to unit length: (0, 0, 2) -> (0, 0, 1) and (3, 0, 4) -> (0.6, 0, 0.8)
-    QVERIFY(mag.dir(0).isApprox(Vector3f(0, 0, 1)));
+    MNE_VERIFY(mag.dir(0).isApprox(Vector3f(0, 0, 1)));
 
     const SensorCoil& grad = *coils->coils[1];
-    QCOMPARE(grad.coil_class, FWD_COILC_PLANAR_GRAD);
-    QCOMPARE(grad.np, 2);
-    QCOMPARE(grad.desc, std::string("Vectorview planar gradiometer T1"));
-    QVERIFY(qFuzzyCompare(grad.size, 2.639e-02f) && qFuzzyCompare(grad.base, 1.680e-02f));
-    QVERIFY(qFuzzyCompare(grad.w[1], -59.5238f));
-    QVERIFY(grad.pos(1).isApprox(Vector3f(-8.4e-03f, 0.0f, 3.0e-04f)));
-    QVERIFY(grad.dir(0).isApprox(Vector3f(0.6f, 0.0f, 0.8f)));
+    MNE_COMPARE(grad.coil_class, FWD_COILC_PLANAR_GRAD);
+    MNE_COMPARE(grad.np, 2);
+    MNE_COMPARE(grad.desc, std::string("Vectorview planar gradiometer T1"));
+    MNE_VERIFY(mne::test::fuzzy_compare(grad.size, 2.639e-02f) && mne::test::fuzzy_compare(grad.base, 1.680e-02f));
+    MNE_VERIFY(mne::test::fuzzy_compare(grad.w[1], -59.5238f));
+    MNE_VERIFY(grad.pos(1).isApprox(Vector3f(-8.4e-03f, 0.0f, 3.0e-04f)));
+    MNE_VERIFY(grad.dir(0).isApprox(Vector3f(0.6f, 0.0f, 0.8f)));
 
     // A channel type without a definition at the asked accuracy has no coil
     ScopedLogCapture capture;
@@ -890,21 +892,21 @@ void TestFwdLibrary::coilSet_readDefsText()
     ch.kind = FIFFV_MEG_CH;
     ch.ch_name = "MEG 0113";
     ch.chpos.coil_type = 3012;
-    QVERIFY(coils->create_meg_coil(ch, FWD_COIL_ACCURACY_ACCURATE));
-    QVERIFY(!coils->create_meg_coil(ch, FWD_COIL_ACCURACY_POINT));
-    QVERIFY(capture.contains(Log::Level::Warning, "Desired coil definition not found (type = 3012 acc = 0)"));
+    MNE_VERIFY(coils->create_meg_coil(ch, FWD_COIL_ACCURACY_ACCURATE));
+    MNE_VERIFY(!coils->create_meg_coil(ch, FWD_COIL_ACCURACY_POINT));
+    MNE_VERIFY(capture.contains(Log::Level::Warning, "Desired coil definition not found (type = 3012 acc = 0)"));
 
     // A transformation must start in the frame of the coil set
     const mne::Transform devHead(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Matrix3f::Identity(), Vector3f::Zero());
-    QVERIFY(!coils->dup_coil_set(devHead));
-    QVERIFY(capture.contains(Log::Level::Warning, "Coordinate frame of the transformation does not match the coil set"));
+    MNE_VERIFY(!coils->dup_coil_set(devHead));
+    MNE_VERIFY(capture.contains(Log::Level::Warning, "Coordinate frame of the transformation does not match the coil set"));
 }
 
 //=============================================================================================================
 
 void TestFwdLibrary::coilSet_readDefsRejects()
 {
-    QTemporaryDir dir;
+    mne::TemporaryDirectory dir;
     const std::vector<std::pair<std::string, const char*>> broken{
         {"1 2000 1\n", "Error reading coil header"},
         {"1 2000 1 1 0.0 0.0\n", "Missing coil description"},
@@ -918,8 +920,8 @@ void TestFwdLibrary::coilSet_readDefsRejects()
     int k = 0;
     for (const auto& [text, message] : broken) {
         ScopedLogCapture capture;
-        QVERIFY(!SensorCoilSet::read_coil_defs(writeCoilDefs(dir, QString("broken%1.dat").arg(k++), text)));
-        QVERIFY2(capture.contains(Log::Level::Warning, message), capture.dump().c_str());
+        MNE_VERIFY(!SensorCoilSet::read_coil_defs(writeCoilDefs(dir, std::format("broken{}.dat", k++), text)));
+        MNE_VERIFY2(capture.contains(Log::Level::Warning, message), capture.dump().c_str());
     }
 }
 
@@ -927,40 +929,40 @@ void TestFwdLibrary::coilSet_readDefsRejects()
 
 void TestFwdLibrary::bem_readTetrahedron()
 {
-    QTemporaryDir dir;
+    mne::TemporaryDirectory dir;
     BEMSurface flat = tetrahedronSurface();
     flat.id = FIFFV_BEM_SURF_ID_HEAD;
     flat.ntri = 0;
     flat.itris.resize(0, 3);
     const auto path = writeBem(dir, "tetra-bem.fif", {tetrahedronSurface(), flat});
-    QVERIFY(!path.empty());
+    MNE_VERIFY(!path.empty());
 
     const auto bem = BEMSurfaceSet::read(path, false);
-    QVERIFY(bem);
-    QCOMPARE(bem->size(), std::size_t(2));
+    MNE_VERIFY(bem);
+    MNE_COMPARE(bem->size(), std::size_t(2));
     const BEMSurface& brain = (*bem)[0];
-    QCOMPARE(brain.id, FIFFV_BEM_SURF_ID_BRAIN);
-    QCOMPARE(brain.sigma, 0.3f);
-    QVERIFY(brain.rr.isApprox(tetrahedronSurface().rr));
-    QVERIFY(brain.itris == tetrahedronSurface().itris);
+    MNE_COMPARE(brain.id, FIFFV_BEM_SURF_ID_BRAIN);
+    MNE_COMPARE(brain.sigma, 0.3f);
+    MNE_VERIFY(brain.rr.isApprox(tetrahedronSurface().rr));
+    MNE_VERIFY(brain.itris == tetrahedronSurface().itris);
     // Analytic triangle areas: a^2/2 on the coordinate planes and sqrt(3)/2 a^2 for the slanted face
     const double a2 = static_cast<double>(kEdge) * static_cast<double>(kEdge);
-    QVERIFY((brain.tri_area - Vector4d(a2 / 2, a2 / 2, a2 / 2, std::sqrt(3.0) / 2 * a2)).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY((brain.tri_area - Vector4d(a2 / 2, a2 / 2, a2 / 2, std::sqrt(3.0) / 2 * a2)).cwiseAbs().maxCoeff() < 1e-12);
 
     // A surface without triangles is a point set
     const BEMSurface& points = (*bem)[1];
-    QCOMPARE(points.ntri, 0);
-    QCOMPARE(points.itris.rows(), Index(0));
-    QCOMPARE(points.np, 4);
+    MNE_COMPARE(points.ntri, 0);
+    MNE_COMPARE(points.itris.rows(), Index(0));
+    MNE_COMPARE(points.np, 4);
 }
 
 //=============================================================================================================
 
 void TestFwdLibrary::bem_readRejects()
 {
-    QTemporaryDir dir;
+    mne::TemporaryDirectory dir;
     const auto valid = writeBem(dir, "tetra-bem.fif", {tetrahedronSurface()});
-    QVERIFY(!valid.empty());
+    MNE_VERIFY(!valid.empty());
 
     const std::vector<std::pair<int, const char*>> required{{FIFF_BEM_SURF_NNODE, "has no vertex count"},
                                                             {FIFF_BEM_SURF_NTRI, "has no triangle count"},
@@ -969,20 +971,20 @@ void TestFwdLibrary::bem_readRejects()
                                                             {FIFF_BEM_SURF_TRIANGLES, "has no triangles"}};
     for (const auto& [kind, message] : required) {
         const auto bem = BEMSurfaceSet::read(withoutSurfaceTag(dir, valid, kind));
-        QVERIFY(!bem);
-        QVERIFY(bem.error().code == ErrorCode::Format);
-        QVERIFY2(std::string(bem.error().what()).find(message) != std::string::npos, bem.error().what());
+        MNE_VERIFY(!bem);
+        MNE_VERIFY(bem.error().code == ErrorCode::Format);
+        MNE_VERIFY2(std::string(bem.error().what()).find(message) != std::string::npos, bem.error().what());
     }
 
     // A BEM block without surfaces, and a stream that cannot be opened
-    const std::filesystem::path empty = dir.filePath("empty-bem.fif").toStdU16String();
-    QVERIFY(copyFiffWithout(valid, empty, {}, [](int block) { return block == FIFFB_BEM_SURF; }));
+    const std::filesystem::path empty = dir.file_path("empty-bem.fif");
+    MNE_VERIFY(copyFiffWithout(valid, empty, {}, [](int block) { return block == FIFFB_BEM_SURF; }));
     const auto none = BEMSurfaceSet::read(empty);
-    QVERIFY(!none && none.error().code == ErrorCode::NotFound);
-    QVERIFY(std::string(none.error().what()).find("no BEM surfaces") != std::string::npos);
-    FIFFStream missing(std::filesystem::path(dir.filePath("missing-bem.fif").toStdU16String()));
+    MNE_VERIFY(!none && none.error().code == ErrorCode::NotFound);
+    MNE_VERIFY(std::string(none.error().what()).find("no BEM surfaces") != std::string::npos);
+    FIFFStream missing(std::filesystem::path(dir.file_path("missing-bem.fif")));
     const auto unopened = BEMSurfaceSet::read(missing);
-    QVERIFY(!unopened && unopened.error().code == ErrorCode::Io);
+    MNE_VERIFY(!unopened && unopened.error().code == ErrorCode::Io);
 }
 
 //=============================================================================================================
@@ -1001,33 +1003,33 @@ void TestFwdLibrary::bem_warpAffine()
     const MatrixXf expected = (tetrahedronSurface().rr * A.transpose()).rowwise() + t;
 
     bem.warp(sLm, dLm);
-    QVERIFY2((MatrixXf(bem[0].rr) - expected).cwiseAbs().maxCoeff() < 1e-6f, "the warp is not the affine map");
+    MNE_VERIFY2((MatrixXf(bem[0].rr) - expected).cwiseAbs().maxCoeff() < 1e-6f, "the warp is not the affine map");
 }
 
 //=============================================================================================================
 
 void TestFwdLibrary::surface_readBemRejects()
 {
-    QTemporaryDir dir;
+    mne::TemporaryDirectory dir;
     const auto valid = writeBem(dir, "tetra-bem.fif", {tetrahedronSurface()});
-    QVERIFY(!valid.empty());
+    MNE_VERIFY(!valid.empty());
     float sigma = 0.0f;
     const auto surface = MeshSurface::read_bem_surface(valid, FIFFV_BEM_SURF_ID_BRAIN, false, sigma);
-    QVERIFY(surface);
-    QCOMPARE(sigma, 0.3f);
-    QCOMPARE(surface->ntri, 4);
+    MNE_VERIFY(surface);
+    MNE_COMPARE(sigma, 0.3f);
+    MNE_COMPARE(surface->ntri, 4);
 
     // Each tag the MNE-C reader needs, left out
     for (const int kind : {FIFF_BEM_SURF_NNODE, FIFF_BEM_SURF_NTRI, FIFF_BEM_SURF_NODES, FIFF_BEM_SURF_TRIANGLES}) {
-        QVERIFY(!MeshSurface::read_bem_surface(withoutSurfaceTag(dir, valid, kind), FIFFV_BEM_SURF_ID_BRAIN, false, sigma));
+        MNE_VERIFY(!MeshSurface::read_bem_surface(withoutSurfaceTag(dir, valid, kind), FIFFV_BEM_SURF_ID_BRAIN, false, sigma));
     }
 
     // No surfaces at all
-    const std::filesystem::path empty = dir.filePath("empty-bem.fif").toStdU16String();
-    QVERIFY(copyFiffWithout(valid, empty, {}, [](int block) { return block == FIFFB_BEM_SURF; }));
+    const std::filesystem::path empty = dir.file_path("empty-bem.fif");
+    MNE_VERIFY(copyFiffWithout(valid, empty, {}, [](int block) { return block == FIFFB_BEM_SURF; }));
     ScopedLogCapture capture;
-    QVERIFY(!MeshSurface::read_bem_surface(empty, -1, false, sigma));
-    QVERIFY(capture.contains(Log::Level::Critical, "No BEM surfaces found"));
+    MNE_VERIFY(!MeshSurface::read_bem_surface(empty, -1, false, sigma));
+    MNE_VERIFY(capture.contains(Log::Level::Critical, "No BEM surfaces found"));
 }
 
 //=============================================================================================================
@@ -1035,17 +1037,16 @@ void TestFwdLibrary::surface_readBemRejects()
 void TestFwdLibrary::fwd_globalBuildInfo()
 {
     const char* dt = mne::build_date_time();
-    QVERIFY(dt != nullptr);
+    MNE_VERIFY(dt != nullptr);
     const char* h = mne::build_hash();
-    QVERIFY(h != nullptr);
+    MNE_VERIFY(h != nullptr);
     const char* hl = mne::build_hash_long();
-    QVERIFY(hl != nullptr);
+    MNE_VERIFY(hl != nullptr);
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestFwdLibrary)
+MNE_TEST_MAIN(TestFwdLibrary, MNE_TEST(bemModel_constructDestroy), MNE_TEST(bemModel_stringHelpers), MNE_TEST(bemModel_mathHelpers), MNE_TEST(bemModel_loadFromFile), MNE_TEST(bemModel_loadHomogSurface), MNE_TEST(bemModel_loadThreeLayerSurfaces), MNE_TEST(bemModel_loadSolutionFile), MNE_TEST(bemModel_setHeadMriT), MNE_TEST(bemModel_calcGamma), MNE_TEST(bemModel_infPotDer), MNE_TEST(bemModel_infFieldDer), MNE_TEST(bemModel_constantCollocation), MNE_TEST(bemModel_accessors), MNE_TEST(bemModel_solvedPotentials), MNE_TEST(bemModel_fieldIntegrals), MNE_TEST(bemModel_findSurface), MNE_TEST(bemModel_solidAngles), MNE_TEST(bemModel_linPotCoeff), MNE_TEST(bemModel_freeSolution), MNE_TEST(bemModel_makeGuesses), MNE_TEST(bemModel_linearCollocation), MNE_TEST(settings_defaultCtor), MNE_TEST(settings_cliParsing), MNE_TEST(settings_buildCommandLine), MNE_TEST(settings_checkIntegrity), MNE_TEST(eegSphere_addDefault), MNE_TEST(eegSphere_selectModel), MNE_TEST(eegSphere_getCoeff), MNE_TEST(eegSphere_nextLegen), MNE_TEST(eegSphere_calcPotComponents), MNE_TEST(eegSphere_multiSpherepot), MNE_TEST(eegSphere_spherepotVec), MNE_TEST(eegSphere_modelSet), MNE_TEST(coilSet_readDefs), MNE_TEST(coilSet_coilTypeCheckers), MNE_TEST(coilSet_eegElectrodeType), MNE_TEST(coilSet_readDefsText), MNE_TEST(coilSet_readDefsRejects), MNE_TEST(bem_readTetrahedron), MNE_TEST(bem_readRejects), MNE_TEST(bem_warpAffine), MNE_TEST(surface_readBemRejects), MNE_TEST(fwd_globalBuildInfo))
 
-#include "test_fwd_library.moc"
 
 #include <vector>

@@ -27,19 +27,13 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/core/evoked_set.h>
 #include <mne/core/raw.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/inv/dipole_fit/detail/filtered_raw_reader.h>
 #include <mne/inv/dipole_fit/dipole_fit_filter_settings.h>
 #include <mne/io/fiff/fiff_raw_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QFile>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -54,6 +48,9 @@
 
 #include <memory>
 #include <vector>
+#include <format>
+#include <string>
+#include <algorithm>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -69,9 +66,9 @@ constexpr int kNChan = 36;
 constexpr int kNMeg = 7;
 constexpr int kNSamp = 21;
 
-QString fixture(int grade)
+std::string fixture(int grade)
 {
-    return QStringLiteral(MNE_CTF_COMP_DATA_DIR "/ctf_grade%1_raw.fif").arg(grade);
+    return std::format(MNE_CTF_COMP_DATA_DIR "/ctf_grade{}_raw.fif", grade);
 }
 
 //=============================================================================================================
@@ -94,7 +91,7 @@ double relError(const MatrixXd& actual, const MatrixXd& expected, const MatrixXd
  */
 MatrixXd readFiff(int fileGrade, int destGrade = -1)
 {
-    Raw raw = read_raw_fif(fixture(fileGrade).toStdString()).value();
+    Raw raw = read_raw_fif(fixture(fileGrade)).value();
     if (destGrade >= 0) {
         raw.activate_projections();
         raw.apply_gradient_compensation(destGrade).value();
@@ -111,7 +108,7 @@ MatrixXd readFiff(int fileGrade, int destGrade = -1)
  */
 MatrixXd readMne(int fileGrade)
 {
-    std::unique_ptr<detail::FilteredRawReader> raw(detail::FilteredRawReader::open_file(fixture(fileGrade).toStdU16String(), false, false, DipoleFitFilterSettings()));
+    std::unique_ptr<detail::FilteredRawReader> raw(detail::FilteredRawReader::open_file(fixture(fileGrade), false, false, DipoleFitFilterSettings()));
     if (!raw)
         return MatrixXd();
     detail::FilteredRawReader::RowMajorMatrixXf values(raw->info.nchan, kNSamp);
@@ -126,11 +123,9 @@ MatrixXd readMne(int fileGrade)
 /**
  * Cross-validates CTF gradient compensation against mne-python.
  */
-class TestMneCtfCompPython : public QObject
+class TestMneCtfCompPython
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void readsCompensationData();
     void fiffRawDataChangesGrade_data();
@@ -152,82 +147,82 @@ void TestMneCtfCompPython::initTestCase()
 {
     for (int grade : {0, 1, 3}) {
         m_reference[grade] = readFiff(grade);
-        QCOMPARE(m_reference[grade].rows(), kNChan);
-        QCOMPARE(m_reference[grade].cols(), kNSamp);
+        MNE_COMPARE(m_reference[grade].rows(), kNChan);
+        MNE_COMPARE(m_reference[grade].cols(), kNSamp);
     }
     // The grade must matter, otherwise every comparison below is vacuous.
-    QVERIFY(relError(m_reference[0].topRows(kNMeg), m_reference[3].topRows(kNMeg), m_reference[3].topRows(kNMeg)) > 0.5);
-    QVERIFY(relError(m_reference[0].topRows(kNMeg), m_reference[1].topRows(kNMeg), m_reference[1].topRows(kNMeg)) > 1e-3);
+    MNE_VERIFY(relError(m_reference[0].topRows(kNMeg), m_reference[3].topRows(kNMeg), m_reference[3].topRows(kNMeg)) > 0.5);
+    MNE_VERIFY(relError(m_reference[0].topRows(kNMeg), m_reference[1].topRows(kNMeg), m_reference[1].topRows(kNMeg)) > 1e-3);
     // Reference channels are never compensated.
-    QCOMPARE(m_reference[0].bottomRows(kNChan - kNMeg), m_reference[3].bottomRows(kNChan - kNMeg));
+    MNE_COMPARE(m_reference[0].bottomRows(kNChan - kNMeg), m_reference[3].bottomRows(kNChan - kNMeg));
 }
 
 //=============================================================================================================
 
 void TestMneCtfCompPython::readsCompensationData()
 {
-    Raw raw = read_raw_fif(fixture(3).toStdString()).value();
-    QCOMPARE(raw.info.get_current_comp(), 3);
-    QCOMPARE(raw.info.comps.size(), 5);
-    QCOMPARE(raw.info.comps[0].kind, 1);
-    QCOMPARE(raw.info.comps[3].kind, 3);
+    Raw raw = read_raw_fif(fixture(3)).value();
+    MNE_COMPARE(raw.info.get_current_comp(), 3);
+    MNE_COMPARE(raw.info.comps.size(), 5);
+    MNE_COMPARE(raw.info.comps[0].kind, 1);
+    MNE_COMPARE(raw.info.comps[3].kind, 3);
 
     // mne-python: info["ctf_head_t"] and info["dev_ctf_t"] of the fixture.
-    QCOMPARE(raw.info.ctf_head_t.from, FIFFV_MNE_COORD_CTF_HEAD);
-    QCOMPARE(raw.info.ctf_head_t.to, FIFFV_COORD_HEAD);
-    QCOMPARE(raw.info.dev_ctf_t.from, FIFFV_COORD_DEVICE);
-    QCOMPARE(raw.info.dev_ctf_t.to, FIFFV_MNE_COORD_CTF_HEAD);
+    MNE_COMPARE(raw.info.ctf_head_t.from, FIFFV_MNE_COORD_CTF_HEAD);
+    MNE_COMPARE(raw.info.ctf_head_t.to, FIFFV_COORD_HEAD);
+    MNE_COMPARE(raw.info.dev_ctf_t.from, FIFFV_COORD_DEVICE);
+    MNE_COMPARE(raw.info.dev_ctf_t.to, FIFFV_MNE_COORD_CTF_HEAD);
     Matrix4f devCtf;
     devCtf << 6.720469243e-02f, 9.886326147e-01f, 1.344953576e-01f, -4.123601733e-04f,
         -9.971782317e-01f, 6.203418125e-02f, 4.227717525e-02f, 1.184050301e-04f,
         3.345328769e-02f, -1.369570575e-01f, 9.900119895e-01f, 6.580017899e-02f,
         0.0f, 0.0f, 0.0f, 1.0f;
-    QVERIFY((raw.info.dev_ctf_t.trans - devCtf).cwiseAbs().maxCoeff() < 1e-6f);
-    QVERIFY((raw.info.dev_ctf_t.trans * raw.info.dev_ctf_t.invtrans - Matrix4f::Identity()).cwiseAbs().maxCoeff() < 1e-5f);
+    MNE_VERIFY((raw.info.dev_ctf_t.trans - devCtf).cwiseAbs().maxCoeff() < 1e-6f);
+    MNE_VERIFY((raw.info.dev_ctf_t.trans * raw.info.dev_ctf_t.invtrans - Matrix4f::Identity()).cwiseAbs().maxCoeff() < 1e-5f);
 }
 
 //=============================================================================================================
 
 void TestMneCtfCompPython::fiffRawDataChangesGrade_data()
 {
-    QTest::addColumn<int>("from");
-    QTest::addColumn<int>("to");
-    QTest::newRow("3 -> 0") << 3 << 0;
-    QTest::newRow("3 -> 1") << 3 << 1;
-    QTest::newRow("0 -> 3") << 0 << 3;
-    QTest::newRow("1 -> 3") << 1 << 3;
-    QTest::newRow("0 -> 1") << 0 << 1;
+    mne::test::add_column<int>("from");
+    mne::test::add_column<int>("to");
+    mne::test::new_row("3 -> 0") << 3 << 0;
+    mne::test::new_row("3 -> 1") << 3 << 1;
+    mne::test::new_row("0 -> 3") << 0 << 3;
+    mne::test::new_row("1 -> 3") << 1 << 3;
+    mne::test::new_row("0 -> 1") << 0 << 1;
 }
 
 void TestMneCtfCompPython::fiffRawDataChangesGrade()
 {
-    QFETCH(int, from);
-    QFETCH(int, to);
+    MNE_FETCH(int, from);
+    MNE_FETCH(int, to);
     const MatrixXd data = readFiff(from, to);
-    QCOMPARE(data.rows(), kNChan);
+    MNE_COMPARE(data.rows(), kNChan);
     const double err = relError(data, m_reference[to], m_reference[from]);
     // Float32 file storage limits this to ~5e-7; the old (I + C1) inverse gave 1.3e-6.
-    QVERIFY2(err < 1e-6, qPrintable(QString::number(err)));
+    MNE_VERIFY2(err < 1e-6, std::format("{}", err));
 }
 
 //=============================================================================================================
 
 void TestMneCtfCompPython::fiffRawDataPicksCompensated_data()
 {
-    QTest::addColumn<bool>("withProj");
-    QTest::addColumn<bool>("returnMult");
-    QTest::newRow("compensation") << false << false;
-    QTest::newRow("compensation and projection") << true << false;
-    QTest::newRow("compensation, multiplier returned") << false << true;
-    QTest::newRow("compensation and projection, multiplier returned") << true << true;
+    mne::test::add_column<bool>("withProj");
+    mne::test::add_column<bool>("returnMult");
+    mne::test::new_row("compensation") << false << false;
+    mne::test::new_row("compensation and projection") << true << false;
+    mne::test::new_row("compensation, multiplier returned") << false << true;
+    mne::test::new_row("compensation and projection, multiplier returned") << true << true;
 }
 
 void TestMneCtfCompPython::fiffRawDataPicksCompensated()
 {
-    QFETCH(bool, withProj);
-    QFETCH(bool, returnMult);
+    MNE_FETCH(bool, withProj);
+    MNE_FETCH(bool, returnMult);
 
-    Raw raw = read_raw_fif(fixture(3).toStdString()).value();
+    Raw raw = read_raw_fif(fixture(3)).value();
     raw.activate_projections();
     raw.apply_gradient_compensation(0).value();
     // Expected: mne-python's grade-0 data, projected away from the mean MEG signal if asked.
@@ -245,57 +240,57 @@ void TestMneCtfCompPython::fiffRawDataPicksCompensated()
     MatrixXd data, times;
     SparseMatrix<double> mult;
     if (returnMult)
-        QVERIFY(raw.read_raw_segment(data, times, mult, -1, -1, sel));
+        MNE_VERIFY(raw.read_raw_segment(data, times, mult, -1, -1, sel));
     else
-        QVERIFY(raw.read_raw_segment(data, times, -1, -1, sel));
-    QCOMPARE(data.rows(), sel.size());
-    QCOMPARE(data.cols(), kNSamp);
+        MNE_VERIFY(raw.read_raw_segment(data, times, -1, -1, sel));
+    MNE_COMPARE(data.rows(), sel.size());
+    MNE_COMPARE(data.cols(), kNSamp);
     MatrixXd picked(sel.size(), kNSamp);
     for (int i = 0; i < sel.size(); ++i)
         picked.row(i) = expected.row(sel[i]);
     const double err = relError(data, picked, picked);
-    QVERIFY2(err < 1e-6, qPrintable(QString::number(err)));
+    MNE_VERIFY2(err < 1e-6, std::format("{}", err));
     if (returnMult)
-        QCOMPARE(mult.rows(), sel.size());
+        MNE_COMPARE(mult.rows(), sel.size());
 }
 
 //=============================================================================================================
 
 void TestMneCtfCompPython::mneRawDataReadsStoredGrade_data()
 {
-    QTest::addColumn<int>("grade");
-    QTest::newRow("0") << 0;
-    QTest::newRow("1") << 1;
-    QTest::newRow("3") << 3;
+    mne::test::add_column<int>("grade");
+    mne::test::new_row("0") << 0;
+    mne::test::new_row("1") << 1;
+    mne::test::new_row("3") << 3;
 }
 
 void TestMneCtfCompPython::mneRawDataReadsStoredGrade()
 {
-    QFETCH(int, grade);
+    MNE_FETCH(int, grade);
     const MatrixXd data = readMne(grade);
-    QCOMPARE(data.rows(), kNChan);
+    MNE_COMPARE(data.rows(), kNChan);
     const double err = relError(data, m_reference[grade], m_reference[grade]);
-    QVERIFY2(err < 1e-6, qPrintable(QString::number(err)));
+    MNE_VERIFY2(err < 1e-6, std::format("{}", err));
 }
 
 //=============================================================================================================
 
 void TestMneCtfCompPython::evokedSetChangesGrade_data()
 {
-    QTest::addColumn<int>("from");
-    QTest::addColumn<int>("to");
-    QTest::newRow("3->0") << 3 << 0;
-    QTest::newRow("0->3") << 0 << 3;
-    QTest::newRow("1->3") << 1 << 3;
+    mne::test::add_column<int>("from");
+    mne::test::add_column<int>("to");
+    mne::test::new_row("3->0") << 3 << 0;
+    mne::test::new_row("0->3") << 0 << 3;
+    mne::test::new_row("1->3") << 1 << 3;
 }
 
 void TestMneCtfCompPython::evokedSetChangesGrade()
 {
-    QFETCH(int, from);
-    QFETCH(int, to);
+    MNE_FETCH(int, from);
+    MNE_FETCH(int, to);
 
     // An evoked set holding the stored fixture data at grade 'from'
-    Raw raw = read_raw_fif(fixture(from).toStdString()).value();
+    Raw raw = read_raw_fif(fixture(from)).value();
     EvokedSet set;
     set.info = raw.info;
     Evoked evoked;
@@ -303,19 +298,18 @@ void TestMneCtfCompPython::evokedSetChangesGrade()
     evoked.data = m_reference[from];
     set.evoked.push_back(evoked);
 
-    QVERIFY(set.compensate_to(to));
-    QCOMPARE(set.info.get_current_comp(), to);
-    QCOMPARE(set.evoked.front().info.get_current_comp(), to);
-    QVERIFY2(relError(set.evoked.front().data, m_reference[to], m_reference[from]) < 1e-4,
-             qPrintable(QString::number(relError(set.evoked.front().data, m_reference[to], m_reference[from]))));
+    MNE_VERIFY(set.compensate_to(to));
+    MNE_COMPARE(set.info.get_current_comp(), to);
+    MNE_COMPARE(set.evoked.front().info.get_current_comp(), to);
+    MNE_VERIFY2(relError(set.evoked.front().data, m_reference[to], m_reference[from]) < 1e-4,
+                std::format("{}", relError(set.evoked.front().data, m_reference[to], m_reference[from])));
 
     // Already at the requested grade: nothing to do
-    QVERIFY(!set.compensate_to(to));
+    MNE_VERIFY(!set.compensate_to(to));
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMneCtfCompPython)
-#include "test_fwd_ctf_comp_python.moc"
+MNE_TEST_MAIN(TestMneCtfCompPython, MNE_TEST(readsCompensationData), MNE_TEST_DATA(fiffRawDataChangesGrade), MNE_TEST_DATA(fiffRawDataPicksCompensated), MNE_TEST_DATA(mneRawDataReadsStoredGrade), MNE_TEST_DATA(evokedSetChangesGrade))

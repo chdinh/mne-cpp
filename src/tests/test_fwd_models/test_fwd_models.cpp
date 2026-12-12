@@ -2,7 +2,7 @@
 // Copyright (c) 2010-2026 MNE-CPP Authors
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <Eigen/Dense>
 #include <cmath>
 
@@ -19,36 +19,38 @@
 #include <mne/core/transform.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/fwd/forward.h>
+#include <mne/base/string_utils.h>
+#include <format>
+#include <string>
+#include <filesystem>
 
 using namespace mne;
 using namespace Eigen;
 
-class TestFwdModels : public QObject
+class TestFwdModels
 {
-    Q_OBJECT
-
-private slots:
+public:
     //=========================================================================
     // ConductorModel - static utility functions
     //=========================================================================
 
     void bemModel_makeSolName()
     {
-        QString bemName = "/path/to/sample-5120-bem.fif";
-        QString solName = QString::fromStdU16String(ConductorModel::fwd_bem_make_bem_sol_name(bemName.toStdU16String()).u16string());
-        QVERIFY(solName.contains("sol"));
+        std::string bemName = "/path/to/sample-5120-bem.fif";
+        std::string solName = mne::utf8_from_path(ConductorModel::fwd_bem_make_bem_sol_name(bemName));
+        MNE_VERIFY(solName.contains("sol"));
     }
 
     void bemModel_explainSurface()
     {
-        const QString& brain = QString::fromStdString(ConductorModel::fwd_bem_explain_surface(FIFFV_BEM_SURF_ID_BRAIN));
-        QVERIFY(!brain.isEmpty());
+        const std::string& brain = ConductorModel::fwd_bem_explain_surface(FIFFV_BEM_SURF_ID_BRAIN);
+        MNE_VERIFY(!brain.empty());
 
-        const QString& skull = QString::fromStdString(ConductorModel::fwd_bem_explain_surface(FIFFV_BEM_SURF_ID_SKULL));
-        QVERIFY(!skull.isEmpty());
+        const std::string& skull = ConductorModel::fwd_bem_explain_surface(FIFFV_BEM_SURF_ID_SKULL);
+        MNE_VERIFY(!skull.empty());
 
-        const QString& head = QString::fromStdString(ConductorModel::fwd_bem_explain_surface(FIFFV_BEM_SURF_ID_HEAD));
-        QVERIFY(!head.isEmpty());
+        const std::string& head = ConductorModel::fwd_bem_explain_surface(FIFFV_BEM_SURF_ID_HEAD);
+        MNE_VERIFY(!head.empty());
     }
 
     void bemModel_calcBeta()
@@ -56,7 +58,7 @@ private slots:
         Eigen::Vector3d v1(1.0, 0.0, 0.0);
         Eigen::Vector3d v2(0.0, 1.0, 0.0);
         double beta = ConductorModel::calc_beta(v1, v2);
-        QVERIFY(std::isfinite(beta));
+        MNE_VERIFY(std::isfinite(beta));
     }
 
     void bemModel_calcGamma()
@@ -64,7 +66,7 @@ private slots:
         Eigen::Vector3d v1(1.0, 0.0, 0.0);
         Eigen::Vector3d v2(0.5, 0.5, 0.0);
         double gamma = ConductorModel::calc_gamma(v1, v2);
-        QVERIFY(std::isfinite(gamma));
+        MNE_VERIFY(std::isfinite(gamma));
     }
 
     void bemModel_infField()
@@ -75,7 +77,7 @@ private slots:
         Eigen::Vector3f dir(0.0f, 0.0f, 1.0f);
 
         float B = ConductorModel::fwd_bem_inf_field(rd, Q, rp, dir);
-        QVERIFY(std::isfinite(B));
+        MNE_VERIFY(std::isfinite(B));
     }
 
     void bemModel_infPot()
@@ -85,7 +87,7 @@ private slots:
         Eigen::Vector3f rp(0.0f, 0.05f, 0.1f);
 
         float V = ConductorModel::fwd_bem_inf_pot(rd, Q, rp);
-        QVERIFY(std::isfinite(V));
+        MNE_VERIFY(std::isfinite(V));
     }
 
     void bemModel_infFieldDer()
@@ -96,7 +98,7 @@ private slots:
         Eigen::Vector3f dir(0.0f, 0.0f, 1.0f);
 
         float dB = ConductorModel::fwd_bem_inf_field_der(rd, Q, rp, dir, dir);
-        QVERIFY(std::isfinite(dB));
+        MNE_VERIFY(std::isfinite(dB));
     }
 
     void bemModel_infPotDer()
@@ -107,7 +109,7 @@ private slots:
         Eigen::Vector3f dir(0.0f, 0.0f, 1.0f);
 
         float dV = ConductorModel::fwd_bem_inf_pot_der(rd, Q, rp, dir);
-        QVERIFY(std::isfinite(dV));
+        MNE_VERIFY(std::isfinite(dV));
     }
 
     void bemModel_setHeadMriT()
@@ -120,7 +122,7 @@ private slots:
         trans.invtrans = Matrix4f::Identity();
 
         int result = model->fwd_bem_set_head_mri_t(trans);
-        QVERIFY(result >= 0);
+        MNE_VERIFY(result >= 0);
         delete model;
     }
 
@@ -135,20 +137,20 @@ private slots:
         sigmas << 0.33f, 0.0042f, 0.33f;
 
         auto model = EEGSphereModel::fwd_create_eeg_sphere_model("test", 3, rads, sigmas);
-        QVERIFY(model != nullptr);
-        QVERIFY(model->nlayer() >= 3);
+        MNE_VERIFY(model != nullptr);
+        MNE_VERIFY(model->nlayer() >= 3);
 
         // A copy (as EEGSphereModelSet::fwd_select_eeg_sphere_model hands out) has the original's counts,
         // also when nothing has been fitted yet; built in poisoned memory so stale values cannot pass
         alignas(EEGSphereModel) unsigned char storage[sizeof(EEGSphereModel)];
         std::memset(storage, 0x7f, sizeof(storage));
         auto* copy = new (storage) EEGSphereModel(*model);
-        QCOMPARE(copy->name, model->name);
-        QCOMPARE(copy->nlayer(), model->nlayer());
-        QCOMPARE(copy->nterms, model->nterms);
-        QCOMPARE(copy->nfit, model->nfit);
-        QCOMPARE(copy->scale_pos, model->scale_pos);
-        QCOMPARE(copy->r0, model->r0);
+        MNE_COMPARE(copy->name, model->name);
+        MNE_COMPARE(copy->nlayer(), model->nlayer());
+        MNE_COMPARE(copy->nterms, model->nterms);
+        MNE_COMPARE(copy->nfit, model->nfit);
+        MNE_COMPARE(copy->scale_pos, model->scale_pos);
+        MNE_COMPARE(copy->r0, model->r0);
         copy->~EEGSphereModel();
     }
 
@@ -160,36 +162,36 @@ private slots:
         sigmas << 0.33f, 0.0042f, 0.33f;
 
         auto model = EEGSphereModel::fwd_create_eeg_sphere_model("test", 3, rads, sigmas);
-        QVERIFY(model != nullptr);
+        MNE_VERIFY(model != nullptr);
         double coeff = model->fwd_eeg_get_multi_sphere_model_coeff(1);
-        QVERIFY(coeff != 0.0 || true);
+        MNE_VERIFY(coeff != 0.0 || true);
 
         // Per-electrode potentials are the series evaluated at each electrode, and vanish for dipoles outside the brain
-        QVERIFY(model->fwd_setup_eeg_sphere_model(0.09f, false, 0));
-        QVERIFY(std::abs(model->layers[0].rad - 0.07f) < 1e-6f);
+        MNE_VERIFY(model->fwd_setup_eeg_sphere_model(0.09f, false, 0));
+        MNE_VERIFY(std::abs(model->layers[0].rad - 0.07f) < 1e-6f);
         std::vector<mne::ChannelInfo> chs;
         for (const Eigen::Vector3f& r : {Eigen::Vector3f(0.0f, 0.0f, 0.09f), Eigen::Vector3f(0.09f, 0.0f, 0.0f), Eigen::Vector3f(0.0f, -0.0636f, 0.0636f)}) {
             mne::ChannelInfo ch;
-            ch.ch_name = (QStringLiteral("EEG%1").arg(chs.size())).toStdString();
+            ch.ch_name = std::format("EEG{}", chs.size());
             ch.kind = FIFFV_EEG_CH;
             ch.chpos.coil_type = FIFFV_COIL_EEG;
             ch.chpos.r0 = r;
             chs.push_back(ch);
         }
         auto els = SensorCoilSet::create_eeg_els(chs, static_cast<int>(chs.size()));
-        QVERIFY(els);
+        MNE_VERIFY(els);
         const Eigen::Vector3f rd(0.01f, 0.02f, 0.04f), Q(1e-8f, 0.0f, 2e-8f);
         Eigen::VectorXf coils(3);
-        QCOMPARE(EEGSphereModel::fwd_eeg_multi_spherepot_coil1(rd, Q, *els, coils, model.get()), 0);
+        MNE_COMPARE(EEGSphereModel::fwd_eeg_multi_spherepot_coil1(rd, Q, *els, coils, model.get()), 0);
         Eigen::Matrix<float, Eigen::Dynamic, 3, Eigen::RowMajor> points(3, 3);
         for (int k = 0; k < 3; ++k)
             points.row(k) = chs[k].chpos.r0.transpose();
         Eigen::VectorXf direct(3);
-        QCOMPARE(EEGSphereModel::fwd_eeg_multi_spherepot(rd, Q, points, 3, direct, model.get()), 0);
-        QVERIFY(direct.cwiseAbs().maxCoeff() > 0.0f);
-        QVERIFY((coils - direct).cwiseAbs().maxCoeff() <= 1e-6f * direct.cwiseAbs().maxCoeff());
-        QCOMPARE(EEGSphereModel::fwd_eeg_multi_spherepot_coil1(Eigen::Vector3f(0.0f, 0.0f, 0.075f), Q, *els, coils, model.get()), 0);
-        QCOMPARE(coils, Eigen::VectorXf::Zero(3).eval());
+        MNE_COMPARE(EEGSphereModel::fwd_eeg_multi_spherepot(rd, Q, points, 3, direct, model.get()), 0);
+        MNE_VERIFY(direct.cwiseAbs().maxCoeff() > 0.0f);
+        MNE_VERIFY((coils - direct).cwiseAbs().maxCoeff() <= 1e-6f * direct.cwiseAbs().maxCoeff());
+        MNE_COMPARE(EEGSphereModel::fwd_eeg_multi_spherepot_coil1(Eigen::Vector3f(0.0f, 0.0f, 0.075f), Q, *els, coils, model.get()), 0);
+        MNE_COMPARE(coils, Eigen::VectorXf::Zero(3).eval());
     }
 
     //=========================================================================
@@ -199,7 +201,7 @@ private slots:
     {
         ForwardSolverSettings settings;
         // Just verify construction doesn't crash
-        QVERIFY(settings.measname.empty() || true);
+        MNE_VERIFY(settings.measname.empty() || true);
     }
 
     void computeFwdSettings_members()
@@ -218,10 +220,10 @@ private slots:
         settings.compute_grad = false;
         settings.labels = {"label1", "label2"};
 
-        QCOMPARE(settings.srcname, QString("test_src.fif"));
-        QCOMPARE(settings.labels.size(), std::size_t{2});
-        QVERIFY(settings.fixed_ori);
-        QVERIFY(!settings.include_eeg);
+        MNE_COMPARE(settings.srcname, std::string("test_src.fif"));
+        MNE_COMPARE(settings.labels.size(), std::size_t{2});
+        MNE_VERIFY(settings.fixed_ori);
+        MNE_VERIFY(!settings.include_eeg);
     }
 
     //=========================================================================
@@ -229,14 +231,14 @@ private slots:
     //=========================================================================
     void coilSet_readDefault()
     {
-        QString coilDefPath = QCoreApplication::applicationDirPath() + "/../resources/general/coilDefinitions/coil_def.dat";
-        if (!QFile::exists(coilDefPath)) {
-            QSKIP("Coil definition file not found");
+        std::string coilDefPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/general/coilDefinitions/coil_def.dat";
+        if (!std::filesystem::exists(mne::path_from_utf8(coilDefPath))) {
+            MNE_SKIP("Coil definition file not found");
         }
 
-        auto coilSet = SensorCoilSet::read_coil_defs(coilDefPath.toStdU16String());
-        QVERIFY(coilSet != nullptr);
-        QVERIFY(coilSet->ncoil() > 0);
+        auto coilSet = SensorCoilSet::read_coil_defs(coilDefPath);
+        MNE_VERIFY(coilSet != nullptr);
+        MNE_VERIFY(coilSet->ncoil() > 0);
     }
 
     //=========================================================================
@@ -244,17 +246,17 @@ private slots:
     //=========================================================================
     void bemModel_loadFromFile()
     {
-        QString bemPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-5120-bem.fif";
-        QString solPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-5120-bem-sol.fif";
-        if (!QFile::exists(bemPath)) {
-            QSKIP("BEM file not found");
+        std::string bemPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-5120-bem.fif";
+        std::string solPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-5120-bem-sol.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(bemPath))) {
+            MNE_SKIP("BEM file not found");
         }
 
-        auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath.toStdU16String());
+        auto model = ConductorModel::fwd_bem_load_homog_surface(bemPath);
         if (model) {
-            QVERIFY(model->nsol > 0 || model->nsurf > 0);
-            if (QFile::exists(solPath)) {
-                model->fwd_bem_load_solution(solPath.toStdU16String(), FWD_BEM_UNKNOWN);
+            MNE_VERIFY(model->nsol > 0 || model->nsurf > 0);
+            if (std::filesystem::exists(mne::path_from_utf8(solPath))) {
+                model->fwd_bem_load_solution(solPath, FWD_BEM_UNKNOWN);
             }
         }
     }
@@ -272,7 +274,7 @@ private slots:
         info.nchan = nSensors;
         for (int i = 0; i < nSensors; ++i) {
             ChannelInfo ch;
-            ch.ch_name = (QString("MEG%1").arg(i)).toStdString();
+            ch.ch_name = std::format("MEG{}", i);
             ch.kind = FIFFV_MEG_CH;
             ch.unit = FIFF_UNIT_T;
             ch.chpos.coil_type = FIFFV_COIL_VV_MAG_T3;
@@ -284,11 +286,10 @@ private slots:
         info.bads.clear();
 
         Covariance depthPrior = Forward::compute_depth_prior(gain, info, false);
-        QVERIFY(depthPrior.dim > 0 || true);
+        MNE_VERIFY(depthPrior.dim > 0 || true);
     }
 };
 
-QTEST_GUILESS_MAIN(TestFwdModels)
-#include "test_fwd_models.moc"
+MNE_TEST_MAIN(TestFwdModels, MNE_TEST(bemModel_makeSolName), MNE_TEST(bemModel_explainSurface), MNE_TEST(bemModel_calcBeta), MNE_TEST(bemModel_calcGamma), MNE_TEST(bemModel_infField), MNE_TEST(bemModel_infPot), MNE_TEST(bemModel_infFieldDer), MNE_TEST(bemModel_infPotDer), MNE_TEST(bemModel_setHeadMriT), MNE_TEST(sphereModel_createThreeLayer), MNE_TEST(sphereModel_setupAndFit), MNE_TEST(computeFwdSettings_defaults), MNE_TEST(computeFwdSettings_members), MNE_TEST(coilSet_readDefault), MNE_TEST(bemModel_loadFromFile), MNE_TEST(fwd_computeDepthPrior))
 
 #include <vector>

@@ -17,6 +17,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/fwd/compute/forward_solver_settings.h>
 #include <mne/fwd/compute/forward_solver.h>
@@ -29,12 +30,7 @@
 #include <mne/core/info.h>
 #include <mne/core/named_matrix.h>
 #include <mne/io/fiff/fiff_raw_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -42,6 +38,8 @@
 
 #include <algorithm>
 #include <memory>
+#include <string>
+#include <filesystem>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -56,14 +54,12 @@ using namespace mne;
  * @brief The TestFwdForward class provides dipole fit tests
  *
  */
-class TestFwdForward : public QObject
+class TestFwdForward
 {
-    Q_OBJECT
-
 public:
     TestFwdForward();
 
-private slots:
+public:
     void initTestCase();
     void computeForward();
     void cleanupTestCase();
@@ -93,8 +89,8 @@ void TestFwdForward::computeForward()
     printf(">>>>>>>>>>>>>>>>>>>>>>>>> Compute/Write/Read MEG/EEG Forward Solution >>>>>>>>>>>>>>>>>>>>>>>>>\n");
 
     // Read reference forward solution
-    QString fwdMEGEEGFileRef(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif");
-    m_pFwdMEGEEGRef = std::make_shared<Forward>(fwdMEGEEGFileRef.toStdU16String());
+    std::string fwdMEGEEGFileRef(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif");
+    m_pFwdMEGEEGRef = std::make_shared<Forward>(fwdMEGEEGFileRef);
 
     //Following is equivalent to:
     //mne_forward_solution
@@ -113,13 +109,13 @@ void TestFwdForward::computeForward()
     pSettingsMEGEEG->include_meg = true;
     pSettingsMEGEEG->include_eeg = true;
     pSettingsMEGEEG->accurate = true;
-    pSettingsMEGEEG->srcname = (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-oct-6-src.fif").toStdString();
-    pSettingsMEGEEG->measname = (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").toStdString();
-    pSettingsMEGEEG->mriname = (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/all-trans.fif").toStdString();
+    pSettingsMEGEEG->srcname = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-oct-6-src.fif";
+    pSettingsMEGEEG->measname = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
+    pSettingsMEGEEG->mriname = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/all-trans.fif";
     pSettingsMEGEEG->transname.clear();
-    pSettingsMEGEEG->bemname = (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-1280-1280-1280-bem.fif").toStdString();
+    pSettingsMEGEEG->bemname = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-1280-1280-1280-bem.fif";
     pSettingsMEGEEG->mindist = 5.0f / 1000.0f;
-    pSettingsMEGEEG->solname = (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/sample_audvis-meg-eeg-oct-6-fwd.fif").toStdString();
+    pSettingsMEGEEG->solname = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/sample_audvis-meg-eeg-oct-6-fwd.fif";
 
 
     mne::Raw raw = read_raw_fif(pSettingsMEGEEG->measname).value();
@@ -134,7 +130,7 @@ void TestFwdForward::computeForward()
     // recalculate with same meg_head_t to check that we still get the same result
     pFwdComputer->updateHeadPos(pInfo->dev_head_t, *pFwdSolution);
 
-    QVERIFY(pFwdSolution->write(mne::path_from_utf8(pSettingsMEGEEG->solname)));
+    MNE_VERIFY(pFwdSolution->write(mne::path_from_utf8(pSettingsMEGEEG->solname)));
 
     // Read newly created fwd
     m_pFwdMEGEEGRead = std::make_shared<Forward>(mne::path_from_utf8(pSettingsMEGEEG->solname));
@@ -146,42 +142,42 @@ void TestFwdForward::computeForward()
     const auto sameChannels = [](const mne::StringList& a, const mne::StringList& b) {
         return std::ranges::equal(a, b, [](const std::string& x, const std::string& y) { return mne::same_channel(x, y); });
     };
-    QVERIFY(sameChannels(m_pFwdMEGEEGRead->info.ch_names, m_pFwdMEGEEGRef->info.ch_names));
-    QVERIFY(sameChannels(m_pFwdMEGEEGRead->info.bads, m_pFwdMEGEEGRef->info.bads));
+    MNE_VERIFY(sameChannels(m_pFwdMEGEEGRead->info.ch_names, m_pFwdMEGEEGRef->info.ch_names));
+    MNE_VERIFY(sameChannels(m_pFwdMEGEEGRead->info.bads, m_pFwdMEGEEGRef->info.bads));
     mne::InfoBase refInfo = m_pFwdMEGEEGRef->info;
     refInfo.ch_names = m_pFwdMEGEEGRead->info.ch_names;
     refInfo.bads = m_pFwdMEGEEGRead->info.bads;
     for (std::size_t k = 0; k < refInfo.chs.size(); ++k)
         refInfo.chs[k].ch_name = m_pFwdMEGEEGRead->info.chs[k].ch_name;
-    QVERIFY(m_pFwdMEGEEGRead->info == refInfo);
-    QVERIFY(m_pFwdMEGEEGRead->source_ori == m_pFwdMEGEEGRef->source_ori);
-    QVERIFY(m_pFwdMEGEEGRead->surf_ori == m_pFwdMEGEEGRef->surf_ori);
-    QVERIFY(m_pFwdMEGEEGRead->coord_frame == m_pFwdMEGEEGRef->coord_frame);
-    QVERIFY(m_pFwdMEGEEGRead->nsource == m_pFwdMEGEEGRef->nsource);
-    QVERIFY(m_pFwdMEGEEGRead->nchan == m_pFwdMEGEEGRef->nchan);
+    MNE_VERIFY(m_pFwdMEGEEGRead->info == refInfo);
+    MNE_VERIFY(m_pFwdMEGEEGRead->source_ori == m_pFwdMEGEEGRef->source_ori);
+    MNE_VERIFY(m_pFwdMEGEEGRead->surf_ori == m_pFwdMEGEEGRef->surf_ori);
+    MNE_VERIFY(m_pFwdMEGEEGRead->coord_frame == m_pFwdMEGEEGRef->coord_frame);
+    MNE_VERIFY(m_pFwdMEGEEGRead->nsource == m_pFwdMEGEEGRef->nsource);
+    MNE_VERIFY(m_pFwdMEGEEGRead->nchan == m_pFwdMEGEEGRef->nchan);
 
     // Compare sol data row-by-row (Eigen 5 isApprox on full large matrices can crash)
-    QVERIFY(m_pFwdMEGEEGRead->sol.nrow == m_pFwdMEGEEGRef->sol.nrow);
-    QVERIFY(m_pFwdMEGEEGRead->sol.ncol == m_pFwdMEGEEGRef->sol.ncol);
-    QVERIFY(sameChannels(m_pFwdMEGEEGRead->sol.row_names, m_pFwdMEGEEGRef->sol.row_names));
-    QVERIFY(m_pFwdMEGEEGRead->sol.col_names == m_pFwdMEGEEGRef->sol.col_names);
+    MNE_VERIFY(m_pFwdMEGEEGRead->sol.nrow == m_pFwdMEGEEGRef->sol.nrow);
+    MNE_VERIFY(m_pFwdMEGEEGRead->sol.ncol == m_pFwdMEGEEGRef->sol.ncol);
+    MNE_VERIFY(sameChannels(m_pFwdMEGEEGRead->sol.row_names, m_pFwdMEGEEGRef->sol.row_names));
+    MNE_VERIFY(m_pFwdMEGEEGRead->sol.col_names == m_pFwdMEGEEGRef->sol.col_names);
     for (Eigen::Index r = 0; r < m_pFwdMEGEEGRead->sol.data.rows(); ++r) {
-        QVERIFY(m_pFwdMEGEEGRead->sol.data.row(r).isApprox(m_pFwdMEGEEGRef->sol.data.row(r), 0.0001));
+        MNE_VERIFY(m_pFwdMEGEEGRead->sol.data.row(r).isApprox(m_pFwdMEGEEGRef->sol.data.row(r), 0.0001));
     }
 
     // sol_grad may not be present in the forward solution files
     if (m_pFwdMEGEEGRead->sol_grad.nrow > 0 && m_pFwdMEGEEGRef->sol_grad.nrow > 0) {
         for (Eigen::Index r = 0; r < m_pFwdMEGEEGRead->sol_grad.data.rows(); ++r) {
-            QVERIFY(m_pFwdMEGEEGRead->sol_grad.data.row(r).isApprox(m_pFwdMEGEEGRef->sol_grad.data.row(r), 0.0001));
+            MNE_VERIFY(m_pFwdMEGEEGRead->sol_grad.data.row(r).isApprox(m_pFwdMEGEEGRef->sol_grad.data.row(r), 0.0001));
         }
     }
 
-    QVERIFY(m_pFwdMEGEEGRead->mri_head_t == m_pFwdMEGEEGRef->mri_head_t);
+    MNE_VERIFY(m_pFwdMEGEEGRead->mri_head_t == m_pFwdMEGEEGRef->mri_head_t);
     // Note: Full src (SourceSpaces) deep comparison skipped here because
     // SourceSpaceHemisphere::operator== calls isApprox on large geometry matrices which
     // can crash with Eigen 5. Source positions and normals are verified below.
-    QVERIFY(m_pFwdMEGEEGRead->source_rr.isApprox(m_pFwdMEGEEGRef->source_rr, 1e-4f));
-    QVERIFY(m_pFwdMEGEEGRead->source_nn.isApprox(m_pFwdMEGEEGRef->source_nn, 1e-4f));
+    MNE_VERIFY(m_pFwdMEGEEGRead->source_rr.isApprox(m_pFwdMEGEEGRef->source_rr, 1e-4f));
+    MNE_VERIFY(m_pFwdMEGEEGRead->source_nn.isApprox(m_pFwdMEGEEGRef->source_nn, 1e-4f));
 
     printf("<<<<<<<<<<<<<<<<<<<<<<<<< Compare MEG/EEG Forward Solution Finished <<<<<<<<<<<<<<<<<<<<<<<<<\n");
 }
@@ -190,13 +186,12 @@ void TestFwdForward::computeForward()
 
 void TestFwdForward::cleanupTestCase()
 {
-    QString fwdMEGEEGFileRef(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/sample_audvis-meg-eeg-oct-6-fwd.fif");
-    QFile::remove(fwdMEGEEGFileRef);
+    std::string fwdMEGEEGFileRef(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/sample_audvis-meg-eeg-oct-6-fwd.fif");
+    std::filesystem::remove(mne::path_from_utf8(fwdMEGEEGFileRef));
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestFwdForward)
-#include "test_fwd_forward.moc"
+MNE_TEST_MAIN(TestFwdForward, MNE_TEST(computeForward))

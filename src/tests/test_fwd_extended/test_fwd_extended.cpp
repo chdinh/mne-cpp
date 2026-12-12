@@ -8,32 +8,30 @@
  * @brief    Comprehensive tests for mne_fwd: EEGSphereModel, ForwardSolverSettings,
  *        EEGSphereLayer, and sphere-potential helpers.
  */
-#include <QTest>
-#include <QCoreApplication>
-#include <QFile>
+#include "../common/mne_test.h"
 
 #include <mne/fwd/bem/eeg_sphere_model.h>
 #include <mne/fwd/bem/eeg_sphere_model_set.h>
 #include <mne/fwd/bem/eeg_sphere_layer.h>
 #include <mne/fwd/compute/forward_solver_settings.h>
 #include <mne/fwd/compute/sensor_coil_set.h>
+#include <mne/base/string_utils.h>
+#include <string>
+#include <cmath>
 
 using namespace mne;
 using namespace Eigen;
 
-class TestFwdExtended : public QObject
+class TestFwdExtended
 {
-    Q_OBJECT
-
 private:
-    QString dataPath() const
+    std::string dataPath() const
     {
-        return QCoreApplication::applicationDirPath() +
+        return mne::utf8_from_path(mne::executable_dir()) +
             "/../resources/data/mne-cpp-test-data/";
     }
 
-private slots:
-
+public:
     //=========================================================================
     // EEGSphereLayer
     //=========================================================================
@@ -41,8 +39,8 @@ private slots:
     {
         EEGSphereLayer layer;
         // Default-constructed layer should have zero radius and sigma
-        QCOMPARE(layer.rad, 0.0f);
-        QCOMPARE(layer.sigma, 0.0f);
+        MNE_COMPARE(layer.rad, 0.0f);
+        MNE_COMPARE(layer.sigma, 0.0f);
     }
 
     //=========================================================================
@@ -51,10 +49,10 @@ private slots:
     void sphereModel_defaultCtor()
     {
         EEGSphereModel model;
-        QVERIFY(model.name.empty());
-        QCOMPARE(model.nlayer(), 0);
-        QCOMPARE(model.nterms, 0);
-        QCOMPARE(model.nfit, 0);
+        MNE_VERIFY(model.name.empty());
+        MNE_COMPARE(model.nlayer(), 0);
+        MNE_COMPARE(model.nterms, 0);
+        MNE_COMPARE(model.nfit, 0);
     }
 
     void sphereModel_copyConstruct()
@@ -63,7 +61,7 @@ private slots:
         model.name = "test_model";
 
         EEGSphereModel copy(model);
-        QCOMPARE(copy.name, QString("test_model"));
+        MNE_COMPARE(copy.name, std::string("test_model"));
     }
 
     void sphereModel_createEegSphereModel()
@@ -77,17 +75,17 @@ private slots:
         auto model = EEGSphereModel::fwd_create_eeg_sphere_model(
             "three_layer", 3, rads, sigmas);
 
-        QVERIFY(model != nullptr);
-        QCOMPARE(model->nlayer(), 3);
-        QCOMPARE(model->name, QString("three_layer"));
-        QCOMPARE(model->layers.size(), 3);
+        MNE_VERIFY(model != nullptr);
+        MNE_COMPARE(model->nlayer(), 3);
+        MNE_COMPARE(model->name, std::string("three_layer"));
+        MNE_COMPARE(model->layers.size(), 3);
 
         // Check layers - radii are normalized by outermost layer (R=0.090)
         // After normalization: 0.070/0.090, 0.080/0.090, 0.090/0.090
-        QVERIFY(qAbs(model->layers[0].rad - 0.070f / 0.090f) < 1e-5f);
-        QVERIFY(qAbs(model->layers[0].sigma - 0.33f) < 1e-6f);
-        QVERIFY(qAbs(model->layers[1].rad - 0.080f / 0.090f) < 1e-5f);
-        QVERIFY(qAbs(model->layers[2].rad - 1.0f) < 1e-5f);
+        MNE_VERIFY(std::abs(model->layers[0].rad - 0.070f / 0.090f) < 1e-5f);
+        MNE_VERIFY(std::abs(model->layers[0].sigma - 0.33f) < 1e-6f);
+        MNE_VERIFY(std::abs(model->layers[1].rad - 0.080f / 0.090f) < 1e-5f);
+        MNE_VERIFY(std::abs(model->layers[2].rad - 1.0f) < 1e-5f);
     }
 
     void sphereModel_fourLayerModel()
@@ -101,8 +99,8 @@ private slots:
         auto model = EEGSphereModel::fwd_create_eeg_sphere_model(
             "four_layer", 4, rads, sigmas);
 
-        QVERIFY(model != nullptr);
-        QCOMPARE(model->nlayer(), 4);
+        MNE_VERIFY(model != nullptr);
+        MNE_COMPARE(model->nlayer(), 4);
     }
 
     void sphereModel_setupAndCoeff()
@@ -115,23 +113,23 @@ private slots:
 
         auto model = EEGSphereModel::fwd_create_eeg_sphere_model(
             "test", 3, rads, sigmas);
-        QVERIFY(model != nullptr);
+        MNE_VERIFY(model != nullptr);
 
         // Setup with Berg-Scherg fitting
         bool ok = model->fwd_setup_eeg_sphere_model(0.09f, true, 3);
-        QVERIFY(ok);
+        MNE_VERIFY(ok);
         // After setup, mu/lambda/nfit are set by Berg-Scherg fitting
-        QCOMPARE(model->nfit, 3);
-        QCOMPARE(model->mu.size(), 3);
-        QCOMPARE(model->lambda.size(), 3);
+        MNE_COMPARE(model->nfit, 3);
+        MNE_COMPARE(model->mu.size(), 3);
+        MNE_COMPARE(model->lambda.size(), 3);
 
         // Get multi-sphere coefficient for n=1
         double coeff1 = model->fwd_eeg_get_multi_sphere_model_coeff(1);
-        QVERIFY(std::isfinite(coeff1));
+        MNE_VERIFY(std::isfinite(coeff1));
 
         // Coefficient for higher n
         double coeff10 = model->fwd_eeg_get_multi_sphere_model_coeff(10);
-        QVERIFY(std::isfinite(coeff10));
+        MNE_VERIFY(std::isfinite(coeff10));
     }
 
     void sphereModel_bergSchergFit()
@@ -143,16 +141,16 @@ private slots:
 
         auto model = EEGSphereModel::fwd_create_eeg_sphere_model(
             "test", 3, rads, sigmas);
-        QVERIFY(model != nullptr);
+        MNE_VERIFY(model != nullptr);
 
         float rv = 0.0f;
         bool ok = model->fwd_eeg_fit_berg_scherg(200, 3, rv);
-        QVERIFY(ok);
-        QVERIFY(rv >= 0.0f);
-        QVERIFY(rv < 1.0f); // residual variance should be small
-        QCOMPARE(model->nfit, 3);
-        QCOMPARE(model->mu.size(), 3);
-        QCOMPARE(model->lambda.size(), 3);
+        MNE_VERIFY(ok);
+        MNE_VERIFY(rv >= 0.0f);
+        MNE_VERIFY(rv < 1.0f); // residual variance should be small
+        MNE_COMPARE(model->nfit, 3);
+        MNE_COMPARE(model->mu.size(), 3);
+        MNE_COMPARE(model->lambda.size(), 3);
     }
 
     void sphereModel_setupWithoutBergScherg()
@@ -164,13 +162,13 @@ private slots:
 
         auto model = EEGSphereModel::fwd_create_eeg_sphere_model(
             "test_no_bs", 3, rads, sigmas);
-        QVERIFY(model != nullptr);
+        MNE_VERIFY(model != nullptr);
 
         bool ok = model->fwd_setup_eeg_sphere_model(0.09f, false, 0);
-        QVERIFY(ok);
+        MNE_VERIFY(ok);
         // Without Berg-Scherg, radii are scaled but nterms is not set
         // (nterms is lazy-initialized during potential computation)
-        QVERIFY(qAbs(model->layers[2].rad - 0.09f) < 1e-5f);
+        MNE_VERIFY(std::abs(model->layers[2].rad - 0.09f) < 1e-5f);
     }
 
     void sphereModel_singleLayerModel()
@@ -183,8 +181,8 @@ private slots:
 
         auto model = EEGSphereModel::fwd_create_eeg_sphere_model(
             "homo", 1, rads, sigmas);
-        QVERIFY(model != nullptr);
-        QCOMPARE(model->nlayer(), 1);
+        MNE_VERIFY(model != nullptr);
+        MNE_COMPARE(model->nlayer(), 1);
     }
 
     //=========================================================================
@@ -201,7 +199,7 @@ private slots:
 
         // Step to n=1
         EEGSphereModel::next_legen(1, x, p0, p01, p1, p11);
-        QVERIFY(qAbs(p0 - x) < 1e-10); // P0(1) = x
+        MNE_VERIFY(std::abs(p0 - x) < 1e-10); // P0(1) = x
     }
 
     void sphereModel_calcPotComponents()
@@ -217,8 +215,8 @@ private slots:
 
         EEGSphereModel::calc_pot_components(beta, cgamma, Vrp, Vtp, fn, 10);
 
-        QVERIFY(std::isfinite(Vrp));
-        QVERIFY(std::isfinite(Vtp));
+        MNE_VERIFY(std::isfinite(Vrp));
+        MNE_VERIFY(std::isfinite(Vtp));
     }
 
     //=========================================================================
@@ -234,8 +232,8 @@ private slots:
 
         auto model = EEGSphereModel::fwd_create_eeg_sphere_model(
             "pot_test", 3, rads, sigmas);
-        QVERIFY(model != nullptr);
-        QVERIFY(model->fwd_setup_eeg_sphere_model(0.09f, true, 3));
+        MNE_VERIFY(model != nullptr);
+        MNE_VERIFY(model->fwd_setup_eeg_sphere_model(0.09f, true, 3));
 
         // Dipole at center offset
         Eigen::Vector3f rd(0.0f, 0.0f, 0.04f);
@@ -262,10 +260,10 @@ private slots:
         Vval.setZero();
 
         int ret = EEGSphereModel::fwd_eeg_spherepot(rd, Q, el, neeg, Vval, model.get());
-        QVERIFY(ret == 0); // success
+        MNE_VERIFY(ret == 0); // success
 
         // Top electrode (same direction as dipole) should have highest potential
-        QVERIFY(std::isfinite(Vval(0)));
+        MNE_VERIFY(std::isfinite(Vval(0)));
     }
 
     //=========================================================================
@@ -274,21 +272,21 @@ private slots:
     void computeFwdSettings_defaultCtor()
     {
         ForwardSolverSettings settings;
-        QVERIFY(settings.srcname.empty());
-        QVERIFY(settings.measname.empty());
-        QVERIFY(!settings.accurate);
-        QVERIFY(!settings.fixed_ori);
-        QVERIFY(!settings.include_meg);
-        QVERIFY(!settings.include_eeg);
+        MNE_VERIFY(settings.srcname.empty());
+        MNE_VERIFY(settings.measname.empty());
+        MNE_VERIFY(!settings.accurate);
+        MNE_VERIFY(!settings.fixed_ori);
+        MNE_VERIFY(!settings.include_meg);
+        MNE_VERIFY(!settings.include_eeg);
     }
 
     void computeFwdSettings_memberDefaults()
     {
         ForwardSolverSettings settings;
-        QCOMPARE(settings.coord_frame, FIFFV_COORD_HEAD);
-        QVERIFY(settings.mindist >= 0.0f);
-        QVERIFY(settings.eeg_sphere_rad > 0.0f);
-        QVERIFY(settings.filter_spaces);
+        MNE_COMPARE(settings.coord_frame, FIFFV_COORD_HEAD);
+        MNE_VERIFY(settings.mindist >= 0.0f);
+        MNE_VERIFY(settings.eeg_sphere_rad > 0.0f);
+        MNE_VERIFY(settings.filter_spaces);
     }
 
     void computeFwdSettings_setMembers()
@@ -302,10 +300,10 @@ private slots:
         settings.include_meg = false;
         settings.include_eeg = true;
 
-        QCOMPARE(settings.srcname, QString("/path/to/src.fif"));
-        QCOMPARE(settings.accurate, true);
-        QCOMPARE(settings.fixed_ori, true);
-        QCOMPARE(settings.include_meg, false);
+        MNE_COMPARE(settings.srcname, std::string("/path/to/src.fif"));
+        MNE_COMPARE(settings.accurate, true);
+        MNE_COMPARE(settings.fixed_ori, true);
+        MNE_COMPARE(settings.include_meg, false);
     }
 
     //=========================================================================
@@ -314,10 +312,8 @@ private slots:
     void sphereModelSet_defaultCtor()
     {
         EEGSphereModelSet set;
-        QCOMPARE(set.nmodel(), 0);
+        MNE_COMPARE(set.nmodel(), 0);
     }
 };
 
-QTEST_GUILESS_MAIN(TestFwdExtended)
-
-#include "test_fwd_extended.moc"
+MNE_TEST_MAIN(TestFwdExtended, MNE_TEST(sphereLayer_defaultCtor), MNE_TEST(sphereModel_defaultCtor), MNE_TEST(sphereModel_copyConstruct), MNE_TEST(sphereModel_createEegSphereModel), MNE_TEST(sphereModel_fourLayerModel), MNE_TEST(sphereModel_setupAndCoeff), MNE_TEST(sphereModel_bergSchergFit), MNE_TEST(sphereModel_setupWithoutBergScherg), MNE_TEST(sphereModel_singleLayerModel), MNE_TEST(sphereModel_legendreNext), MNE_TEST(sphereModel_calcPotComponents), MNE_TEST(sphereModel_eegSpherepot), MNE_TEST(computeFwdSettings_defaultCtor), MNE_TEST(computeFwdSettings_memberDefaults), MNE_TEST(computeFwdSettings_setMembers), MNE_TEST(sphereModelSet_defaultCtor))

@@ -16,6 +16,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include "mne/core/dig_point_set.h"
 #include "mne/core/dig_point.h"
 #include "mne/core/transform.h"
@@ -29,20 +30,12 @@
 #include <mne/io/fiff/fiff_dig_io.h>
 
 //=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QCoreApplication>
-#include <QCommandLineParser>
-#include <QFile>
-#include <QTest>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <iostream>
 #include <memory>
+#include <string>
 
 //=============================================================================================================
 // Eigen
@@ -64,22 +57,15 @@ using namespace mne;
  * @brief The TestCoregistration class provides a coregistration verification tests
  *
  */
-class TestCoregistration : public QObject
+class TestCoregistration
 {
-    Q_OBJECT
-
 public:
-    TestCoregistration();
-
-private slots:
     void initTestCase();
     void compareFitMatchedPoints();
     void comparePerformIcp();
     void cleanupTestCase();
 
 private:
-    // declare your thresholds, variables and error values here
-    double dEpsilon;
     mne::Transform transFitMatched;
     mne::Transform transPerformICP;
     mne::Transform transFitMatchedRef;
@@ -88,33 +74,26 @@ private:
 
 //=============================================================================================================
 
-TestCoregistration::TestCoregistration()
-: dEpsilon(0.000001)
-{
-}
-
-//=============================================================================================================
-
 void TestCoregistration::initTestCase()
 {
     // Create files
-    QFile t_fileTransRefFit(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/all-trans.fif");
-    QFile t_fileTransRefIcp(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/icp-trans.fif");
+    const std::string t_fileTransRefFit = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/all-trans.fif";
+    const std::string t_fileTransRefIcp = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/icp-trans.fif";
 
     float fTol = 0.01f / 1000.0f;
     float fMaxDist = 0.02f;
 
     // read reference Transformation
-    transFitMatchedRef = read_trans(t_fileTransRefFit.fileName().toStdU16String(), FIFFV_COORD_HEAD, FIFFV_COORD_MRI).value();
+    transFitMatchedRef = read_trans(t_fileTransRefFit, FIFFV_COORD_HEAD, FIFFV_COORD_MRI).value();
 
 
     // read Bem
-    BEMSurfaceSet bemHead((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-1280-1280-1280-bem.fif").toStdU16String());
+    BEMSurfaceSet bemHead((mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-1280-1280-1280-bem.fif"));
     std::shared_ptr<BEMSurface> bemSurface = std::make_shared<BEMSurface>(bemHead[0]);
     std::shared_ptr<SurfaceProjector> mneSurfacePoints = std::make_shared<SurfaceProjector>(*bemSurface);
 
     // read digitizer data
-    const DigPointSet dig = read_dig_fif((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif").toStdString()).value();
+    const DigPointSet dig = read_dig_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif").value();
     DigPointSet digSetSrc = dig.pick_types({FIFFV_POINT_CARDINAL}); // Fiducials Head-Space
     DigPointSet digSetDst = digSetSrc;                              // Fiducials MRI-Space
     digSetDst.apply_transform(transFitMatchedRef);
@@ -190,21 +169,21 @@ void TestCoregistration::initTestCase()
     if (!mne::Coregistration::performIcp(mneSurfacePoints, matHspClean, transPerformICP, fRMSE, bScale, iMaxIter, fTol, vecWeightsICPClean)) {
         Log::warning("ICP was not succesfull.");
     }
-    transPerformICPRef = read_trans(t_fileTransRefIcp.fileName().toStdU16String(), FIFFV_COORD_HEAD, FIFFV_COORD_MRI).value();
+    transPerformICPRef = read_trans(t_fileTransRefIcp, FIFFV_COORD_HEAD, FIFFV_COORD_MRI).value();
 }
 
 //=============================================================================================================
 
 void TestCoregistration::compareFitMatchedPoints()
 {
-    QVERIFY(transFitMatchedRef == transFitMatched);
+    MNE_VERIFY(transFitMatchedRef == transFitMatched);
 }
 
 //=============================================================================================================
 
 void TestCoregistration::comparePerformIcp()
 {
-    QVERIFY(transPerformICPRef == transPerformICP);
+    MNE_VERIFY(transPerformICPRef == transPerformICP);
 }
 
 //=============================================================================================================
@@ -217,5 +196,4 @@ void TestCoregistration::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestCoregistration);
-#include "test_coregistration.moc"
+MNE_TEST_MAIN(TestCoregistration, MNE_TEST(compareFitMatchedPoints), MNE_TEST(comparePerformIcp))

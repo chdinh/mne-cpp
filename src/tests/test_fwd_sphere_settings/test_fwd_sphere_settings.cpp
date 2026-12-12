@@ -2,7 +2,7 @@
 // Copyright (c) 2010-2026 MNE-CPP Authors
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <memory>
 #include <Eigen/Dense>
 #include <cmath>
@@ -20,23 +20,25 @@
 #include <mne/core/channel_info.h>
 #include <mne/core/transform.h>
 #include <mne/io/fiff/fiff_constants.h>
+#include <mne/base/string_utils.h>
+#include <format>
+#include <string>
+#include <utility>
 
 using namespace mne;
 using namespace Eigen;
 
-class TestFwdSphereSettings : public QObject
+class TestFwdSphereSettings
 {
-    Q_OBJECT
-
-private slots:
+public:
     //=========================================================================
     // EEGSphereLayer
     //=========================================================================
     void layer_defaultCtor()
     {
         EEGSphereLayer l;
-        QVERIFY(qFuzzyIsNull(l.rad));
-        QVERIFY(qFuzzyIsNull(l.sigma));
+        MNE_VERIFY(mne::test::fuzzy_is_null(l.rad));
+        MNE_VERIFY(mne::test::fuzzy_is_null(l.sigma));
     }
 
     void layer_compLayers()
@@ -44,8 +46,8 @@ private slots:
         EEGSphereLayer a, b;
         a.rad = 0.5f;
         b.rad = 0.8f;
-        QVERIFY(EEGSphereLayer::comp_layers(a, b));
-        QVERIFY(!EEGSphereLayer::comp_layers(b, a));
+        MNE_VERIFY(EEGSphereLayer::comp_layers(a, b));
+        MNE_VERIFY(!EEGSphereLayer::comp_layers(b, a));
     }
 
     void layer_dataMembers()
@@ -54,8 +56,8 @@ private slots:
         l.rad = 0.92f;
         l.rel_rad = 0.92f;
         l.sigma = 1.0f;
-        QVERIFY(qFuzzyCompare(l.rad, 0.92f));
-        QVERIFY(qFuzzyCompare(l.sigma, 1.0f));
+        MNE_VERIFY(mne::test::fuzzy_compare(l.rad, 0.92f));
+        MNE_VERIFY(mne::test::fuzzy_compare(l.sigma, 1.0f));
     }
 
     //=========================================================================
@@ -64,8 +66,8 @@ private slots:
     void sphereModel_defaultCtor()
     {
         EEGSphereModel m;
-        QCOMPARE(m.nlayer(), 0);
-        QCOMPARE(m.nterms, 0);
+        MNE_COMPARE(m.nlayer(), 0);
+        MNE_COMPARE(m.nterms, 0);
     }
 
     void sphereModel_createAndSetup()
@@ -78,9 +80,9 @@ private slots:
 
         auto m = EEGSphereModel::fwd_create_eeg_sphere_model(
             "default", 4, rads, sigs);
-        QVERIFY(m != nullptr);
-        QCOMPARE(m->nlayer(), 4);
-        QCOMPARE(m->name, QString("default"));
+        MNE_VERIFY(m != nullptr);
+        MNE_COMPARE(m->nlayer(), 4);
+        MNE_COMPARE(m->name, std::string("default"));
     }
 
     void sphereModel_copyCtor()
@@ -94,8 +96,8 @@ private slots:
             "test", 3, rads, sigs);
 
         EEGSphereModel copy(*orig);
-        QCOMPARE(copy.nlayer(), orig->nlayer());
-        QCOMPARE(copy.name, orig->name);
+        MNE_COMPARE(copy.nlayer(), orig->nlayer());
+        MNE_COMPARE(copy.name, orig->name);
     }
 
     void sphereModel_getCoeff()
@@ -107,15 +109,15 @@ private slots:
         sigs << 0.33f, 0.0042f, 1.0f, 0.33f;
         auto model = EEGSphereModel::fwd_create_eeg_sphere_model(
             "test", 4, rads, sigs);
-        QVERIFY(model != nullptr);
+        MNE_VERIFY(model != nullptr);
         // fwd_eeg_get_multi_sphere_model_coeff works without fitting
         float rad = 0.09f;
         for (int k = 0; k < model->nlayer(); k++)
             model->layers[k].rad = rad * model->layers[k].rel_rad;
         double c1 = model->fwd_eeg_get_multi_sphere_model_coeff(1);
         double c2 = model->fwd_eeg_get_multi_sphere_model_coeff(2);
-        QVERIFY(std::isfinite(c1));
-        QVERIFY(std::isfinite(c2));
+        MNE_VERIFY(std::isfinite(c1));
+        MNE_VERIFY(std::isfinite(c2));
     }
 
     void sphereModel_nextLegen()
@@ -129,8 +131,8 @@ private slots:
         p11 = 1.0;
 
         EEGSphereModel::next_legen(2, x, p0, p01, p1, p11);
-        QVERIFY(std::isfinite(p0));
-        QVERIFY(std::isfinite(p1));
+        MNE_VERIFY(std::isfinite(p0));
+        MNE_VERIFY(std::isfinite(p1));
     }
 
     void sphereModel_calcPotComponents()
@@ -138,8 +140,8 @@ private slots:
         VectorXd fn = VectorXd::Ones(10);
         double Vrp = 0, Vtp = 0;
         EEGSphereModel::calc_pot_components(0.5, 0.3, Vrp, Vtp, fn, 10);
-        QVERIFY(std::isfinite(Vrp));
-        QVERIFY(std::isfinite(Vtp));
+        MNE_VERIFY(std::isfinite(Vrp));
+        MNE_VERIFY(std::isfinite(Vtp));
     }
 
     void sphereModel_bergScherg()
@@ -151,11 +153,11 @@ private slots:
         sigs << 0.33f, 0.0042f, 1.0f, 0.33f;
         auto model = EEGSphereModel::fwd_create_eeg_sphere_model(
             "test_bs", 4, rads, sigs);
-        QVERIFY(model != nullptr);
+        MNE_VERIFY(model != nullptr);
         // Call setup without fitting (fit_berg_scherg = false)
         bool ok = model->fwd_setup_eeg_sphere_model(0.09f, false, 3);
-        QVERIFY(ok);
-        QVERIFY(model->nlayer() == 4);
+        MNE_VERIFY(ok);
+        MNE_VERIFY(model->nlayer() == 4);
     }
 
     //=========================================================================
@@ -164,19 +166,19 @@ private slots:
     void sphereModelSet_defaultCtor()
     {
         EEGSphereModelSet s;
-        QCOMPARE(s.nmodel(), 0);
+        MNE_COMPARE(s.nmodel(), 0);
     }
 
     void sphereModelSet_addDefault()
     {
         auto s = EEGSphereModelSet::fwd_add_default_eeg_sphere_model(nullptr);
-        QVERIFY(s != nullptr);
-        QVERIFY(s->nmodel() > 0);
+        MNE_VERIFY(s != nullptr);
+        MNE_VERIFY(s->nmodel() > 0);
 
         // Select by name
         auto selected = s->fwd_select_eeg_sphere_model("Default");
-        QVERIFY(selected);
-        QCOMPARE(selected->name, QStringLiteral("Default"));
+        MNE_VERIFY(selected);
+        MNE_COMPARE(selected->name, std::string("Default"));
     }
 
     void sphereModelSet_addCustom()
@@ -190,8 +192,8 @@ private slots:
             "custom", 3, rads, sigs);
 
         auto s = EEGSphereModelSet::fwd_add_to_eeg_sphere_model_set(nullptr, std::move(m));
-        QVERIFY(s != nullptr);
-        QCOMPARE(s->nmodel(), 1);
+        MNE_VERIFY(s != nullptr);
+        MNE_COMPARE(s->nmodel(), 1);
     }
 
     //=========================================================================
@@ -200,8 +202,8 @@ private slots:
     void fwdCoil_ctor()
     {
         SensorCoil coil(1);
-        QCOMPARE(coil.np, 1);
-        QCOMPARE(coil.coil_class, FWD_COILC_UNKNOWN);
+        MNE_COMPARE(coil.np, 1);
+        MNE_COMPARE(coil.coil_class, FWD_COILC_UNKNOWN);
     }
 
     void fwdCoil_copyCtor()
@@ -212,37 +214,37 @@ private slots:
         coil.type = FIFFV_COIL_EEG;
 
         SensorCoil copy(coil);
-        QCOMPARE(copy.chname, QString("TestCoil"));
-        QCOMPARE(copy.coil_class, FWD_COILC_EEG);
-        QCOMPARE(copy.np, 2);
+        MNE_COMPARE(copy.chname, std::string("TestCoil"));
+        MNE_COMPARE(copy.coil_class, FWD_COILC_EEG);
+        MNE_COMPARE(copy.np, 2);
     }
 
     void fwdCoil_isEeg()
     {
         SensorCoil coil(1);
         coil.coil_class = FWD_COILC_EEG;
-        QVERIFY(coil.is_eeg_electrode());
-        QVERIFY(!coil.is_magnetometer_coil());
-        QVERIFY(!coil.is_axial_coil());
-        QVERIFY(!coil.is_planar_coil());
+        MNE_VERIFY(coil.is_eeg_electrode());
+        MNE_VERIFY(!coil.is_magnetometer_coil());
+        MNE_VERIFY(!coil.is_axial_coil());
+        MNE_VERIFY(!coil.is_planar_coil());
     }
 
     void fwdCoil_isMag()
     {
         SensorCoil coil(1);
         coil.coil_class = FWD_COILC_MAG;
-        QVERIFY(coil.is_magnetometer_coil());
-        QVERIFY(coil.is_axial_coil()); // MAG is also axial
-        QVERIFY(!coil.is_eeg_electrode());
-        QVERIFY(!coil.is_planar_coil());
+        MNE_VERIFY(coil.is_magnetometer_coil());
+        MNE_VERIFY(coil.is_axial_coil()); // MAG is also axial
+        MNE_VERIFY(!coil.is_eeg_electrode());
+        MNE_VERIFY(!coil.is_planar_coil());
     }
 
     void fwdCoil_isPlanar()
     {
         SensorCoil coil(1);
         coil.coil_class = FWD_COILC_PLANAR_GRAD;
-        QVERIFY(coil.is_planar_coil());
-        QVERIFY(!coil.is_axial_coil());
+        MNE_VERIFY(coil.is_planar_coil());
+        MNE_VERIFY(!coil.is_axial_coil());
     }
 
     void fwdCoil_createEegEl()
@@ -256,9 +258,9 @@ private slots:
         ch.chpos.coil_type = FIFFV_COIL_EEG;
 
         std::unique_ptr<SensorCoil> el = SensorCoil::create_eeg_el(ch);
-        QVERIFY(el != nullptr);
-        QCOMPARE(el->chname, QString("EEG 001"));
-        QCOMPARE(el->coil_class, FWD_COILC_EEG);
+        MNE_VERIFY(el != nullptr);
+        MNE_COMPARE(el->chname, std::string("EEG 001"));
+        MNE_COMPARE(el->coil_class, FWD_COILC_EEG);
     }
 
     //=========================================================================
@@ -267,7 +269,7 @@ private slots:
     void fwdCoilSet_defaultCtor()
     {
         SensorCoilSet cs;
-        QCOMPARE(cs.ncoil(), 0);
+        MNE_COMPARE(cs.ncoil(), 0);
     }
 
     void fwdCoilSet_createEegEls()
@@ -275,7 +277,7 @@ private slots:
         std::vector<ChannelInfo> chs;
         for (int i = 0; i < 3; ++i) {
             ChannelInfo ch;
-            ch.ch_name = (QString("EEG%1").arg(i + 1, 3, 10, QChar('0'))).toStdString();
+            ch.ch_name = std::format("EEG{:03}", i + 1);
             ch.kind = FIFFV_EEG_CH;
             ch.chpos.r0[0] = 0.05f * (i + 1);
             ch.chpos.r0[1] = 0.0f;
@@ -285,17 +287,17 @@ private slots:
         }
 
         auto eeg = SensorCoilSet::create_eeg_els(chs, 3);
-        QVERIFY(eeg != nullptr);
-        QCOMPARE(eeg->ncoil(), 3);
-        QVERIFY(eeg->coils[0]->is_eeg_electrode());
+        MNE_VERIFY(eeg != nullptr);
+        MNE_COMPARE(eeg->ncoil(), 3);
+        MNE_VERIFY(eeg->coils[0]->is_eeg_electrode());
 
         // Test dup
         auto dup = eeg->dup_coil_set();
-        QVERIFY(dup != nullptr);
-        QCOMPARE(dup->ncoil(), 3);
+        MNE_VERIFY(dup != nullptr);
+        MNE_COMPARE(dup->ncoil(), 3);
 
         // Test is_eeg_electrode_type
-        QVERIFY(eeg->is_eeg_electrode_type(FIFFV_COIL_EEG));
+        MNE_VERIFY(eeg->is_eeg_electrode_type(FIFFV_COIL_EEG));
     }
 
     //=========================================================================
@@ -304,29 +306,29 @@ private slots:
     void fwdBem_defaultCtor()
     {
         ConductorModel bem;
-        QCOMPARE(bem.nsurf, 0);
+        MNE_COMPARE(bem.nsurf, 0);
     }
 
     void fwdBem_explainSurface()
     {
-        const QString& brain = QString::fromStdString(ConductorModel::fwd_bem_explain_surface(FIFFV_BEM_SURF_ID_BRAIN));
-        QVERIFY(!brain.isEmpty());
-        const QString& head = QString::fromStdString(ConductorModel::fwd_bem_explain_surface(FIFFV_BEM_SURF_ID_HEAD));
-        QVERIFY(!head.isEmpty());
+        const std::string& brain = ConductorModel::fwd_bem_explain_surface(FIFFV_BEM_SURF_ID_BRAIN);
+        MNE_VERIFY(!brain.empty());
+        const std::string& head = ConductorModel::fwd_bem_explain_surface(FIFFV_BEM_SURF_ID_HEAD);
+        MNE_VERIFY(!head.empty());
     }
 
     void fwdBem_explainMethod()
     {
-        const QString& constant = QString::fromStdString(ConductorModel::fwd_bem_explain_method(FWD_BEM_CONSTANT_COLL));
-        QVERIFY(!constant.isEmpty());
-        const QString& linear = QString::fromStdString(ConductorModel::fwd_bem_explain_method(FWD_BEM_LINEAR_COLL));
-        QVERIFY(!linear.isEmpty());
+        const std::string& constant = ConductorModel::fwd_bem_explain_method(FWD_BEM_CONSTANT_COLL);
+        MNE_VERIFY(!constant.empty());
+        const std::string& linear = ConductorModel::fwd_bem_explain_method(FWD_BEM_LINEAR_COLL);
+        MNE_VERIFY(!linear.empty());
     }
 
     void fwdBem_makeSolName()
     {
-        QString sol = QString::fromStdU16String(ConductorModel::fwd_bem_make_bem_sol_name("/path/to/model-bem.fif").u16string());
-        QVERIFY(sol.contains("sol"));
+        std::string sol = mne::utf8_from_path(ConductorModel::fwd_bem_make_bem_sol_name("/path/to/model-bem.fif"));
+        MNE_VERIFY(sol.contains("sol"));
     }
 
     void fwdBem_infField()
@@ -337,7 +339,7 @@ private slots:
         Eigen::Vector3f dir(0.0f, 0.0f, 1.0f);
 
         float B = ConductorModel::fwd_bem_inf_field(rd, Q, rp, dir);
-        QVERIFY(std::isfinite(B));
+        MNE_VERIFY(std::isfinite(B));
     }
 
     void fwdBem_infPot()
@@ -347,7 +349,7 @@ private slots:
         Eigen::Vector3f rp(0.06f, 0.0f, 0.09f);
 
         float V = ConductorModel::fwd_bem_inf_pot(rd, Q, rp);
-        QVERIFY(std::isfinite(V));
+        MNE_VERIFY(std::isfinite(V));
     }
 
     void fwdBem_calcBetaGamma()
@@ -357,15 +359,15 @@ private slots:
 
         double beta = ConductorModel::calc_beta(rk, rk1);
         double gamma = ConductorModel::calc_gamma(rk, rk1);
-        QVERIFY(std::isfinite(beta));
-        QVERIFY(std::isfinite(gamma));
+        MNE_VERIFY(std::isfinite(beta));
+        MNE_VERIFY(std::isfinite(gamma));
     }
 
     void fwdBem_findSurfaceEmpty()
     {
         ConductorModel bem;
         mne::MeshSurface* surf = bem.fwd_bem_find_surface(FIFFV_BEM_SURF_ID_BRAIN);
-        QVERIFY(surf == nullptr);
+        MNE_VERIFY(surf == nullptr);
     }
 
     void fwdBem_freeSolution()
@@ -374,8 +376,8 @@ private slots:
         bem.solution = Eigen::MatrixXf::Ones(3, 3);
         bem.nsol = 3;
         bem.fwd_bem_free_solution();
-        QCOMPARE(bem.solution.size(), Eigen::Index(0));
-        QCOMPARE(bem.nsol, 0);
+        MNE_COMPARE(bem.solution.size(), Eigen::Index(0));
+        MNE_COMPARE(bem.nsol, 0);
     }
 
     void fwdBem_setHeadMri()
@@ -384,10 +386,10 @@ private slots:
         ConductorModel bem;
         mne::Transform headMri = mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
         headMri.trans(0, 3) = 0.01f;
-        QCOMPARE(bem.fwd_bem_set_head_mri_t(headMri.inverted()), 0);
-        QCOMPARE(bem.head_mri_t.from, FIFFV_COORD_HEAD);
-        QVERIFY(std::fabs(bem.head_mri_t.trans(0, 3) - 0.01f) < 1e-7f);
-        QCOMPARE(bem.fwd_bem_set_head_mri_t(mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE)), -1);
+        MNE_COMPARE(bem.fwd_bem_set_head_mri_t(headMri.inverted()), 0);
+        MNE_COMPARE(bem.head_mri_t.from, FIFFV_COORD_HEAD);
+        MNE_VERIFY(std::fabs(bem.head_mri_t.trans(0, 3) - 0.01f) < 1e-7f);
+        MNE_COMPARE(bem.fwd_bem_set_head_mri_t(mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE)), -1);
     }
 
     //=========================================================================
@@ -396,8 +398,8 @@ private slots:
     void fwdBemSolution_defaultCtor()
     {
         BEMCoilSolution sol;
-        QCOMPARE(sol.ncoil, 0);
-        QCOMPARE(sol.np, 0);
+        MNE_COMPARE(sol.ncoil, 0);
+        MNE_COMPARE(sol.np, 0);
     }
 
 
@@ -407,37 +409,37 @@ private slots:
     void settings_defaults()
     {
         ForwardSolverSettings s;
-        QVERIFY(s.filter_spaces);
-        QVERIFY(!s.accurate);
-        QVERIFY(!s.fixed_ori);
-        QVERIFY(!s.include_meg);
-        QVERIFY(!s.include_eeg);
-        QVERIFY(!s.compute_grad);
-        QVERIFY(!s.do_all);
-        QCOMPARE(s.coord_frame, (int)FIFFV_COORD_HEAD);
+        MNE_VERIFY(s.filter_spaces);
+        MNE_VERIFY(!s.accurate);
+        MNE_VERIFY(!s.fixed_ori);
+        MNE_VERIFY(!s.include_meg);
+        MNE_VERIFY(!s.include_eeg);
+        MNE_VERIFY(!s.compute_grad);
+        MNE_VERIFY(!s.do_all);
+        MNE_COMPARE(s.coord_frame, (int)FIFFV_COORD_HEAD);
     }
 
     void settings_r0Default()
     {
         ForwardSolverSettings s;
-        QVERIFY(qFuzzyCompare(1.0f + s.r0(0), 1.0f + 0.0f));
-        QVERIFY(qFuzzyCompare(1.0f + s.r0(1), 1.0f + 0.0f));
-        QVERIFY(qFuzzyCompare(s.r0(2), 0.04f));
+        MNE_VERIFY(mne::test::fuzzy_compare(1.0f + s.r0(0), 1.0f + 0.0f));
+        MNE_VERIFY(mne::test::fuzzy_compare(1.0f + s.r0(1), 1.0f + 0.0f));
+        MNE_VERIFY(mne::test::fuzzy_compare(s.r0(2), 0.04f));
     }
 
     void settings_eegSphereRad()
     {
         ForwardSolverSettings s;
-        QVERIFY(qFuzzyCompare(s.eeg_sphere_rad, 0.09f));
+        MNE_VERIFY(mne::test::fuzzy_compare(s.eeg_sphere_rad, 0.09f));
     }
 
     void settings_boolDefaults()
     {
         ForwardSolverSettings s;
-        QVERIFY(s.use_equiv_eeg);
-        QVERIFY(s.use_threads);
-        QVERIFY(!s.scale_eeg_pos);
-        QVERIFY(!s.mri_head_ident);
+        MNE_VERIFY(s.use_equiv_eeg);
+        MNE_VERIFY(s.use_threads);
+        MNE_VERIFY(!s.scale_eeg_pos);
+        MNE_VERIFY(!s.mri_head_ident);
     }
 
     void settings_setFields()
@@ -450,27 +452,27 @@ private slots:
         s.include_eeg = true;
         s.accurate = true;
 
-        QCOMPARE(s.srcname, QString("test-src.fif"));
-        QVERIFY(s.include_meg);
-        QVERIFY(s.include_eeg);
-        QVERIFY(s.accurate);
+        MNE_COMPARE(s.srcname, std::string("test-src.fif"));
+        MNE_VERIFY(s.include_meg);
+        MNE_VERIFY(s.include_eeg);
+        MNE_VERIFY(s.accurate);
     }
 
     void settings_checkIntegrity()
     {
         // Every required setting is checked in turn
         ForwardSolverSettings s;
-        QVERIFY(!s.checkIntegrity());
+        MNE_VERIFY(!s.checkIntegrity());
         s.srcname = "src.fif";
-        QVERIFY(!s.checkIntegrity());
+        MNE_VERIFY(!s.checkIntegrity());
         s.mri_head_ident = true;
-        QVERIFY(!s.checkIntegrity());
+        MNE_VERIFY(!s.checkIntegrity());
         s.measname = "meas.fif";
-        QVERIFY(!s.checkIntegrity());
+        MNE_VERIFY(!s.checkIntegrity());
         s.solname = "fwd.fif";
-        QVERIFY(!s.checkIntegrity());
+        MNE_VERIFY(!s.checkIntegrity());
         s.include_eeg = true;
-        QVERIFY(s.checkIntegrity());
+        MNE_VERIFY(s.checkIntegrity());
     }
 
     //=========================================================================
@@ -485,17 +487,16 @@ private slots:
         sigs << 0.33f, 0.0042f, 1.0f, 0.33f;
         auto model = EEGSphereModel::fwd_create_eeg_sphere_model(
             "test_sp", 4, rads, sigs);
-        QVERIFY(model != nullptr);
+        MNE_VERIFY(model != nullptr);
         bool ok = model->fwd_setup_eeg_sphere_model(0.09f, false, 3);
-        QVERIFY(ok);
+        MNE_VERIFY(ok);
         // Verify model has proper layer structure
-        QCOMPARE(model->nlayer(), 4);
-        QVERIFY(model->layers[0].rad > 0);
-        QVERIFY(model->layers[3].rad > model->layers[0].rad);
+        MNE_COMPARE(model->nlayer(), 4);
+        MNE_VERIFY(model->layers[0].rad > 0);
+        MNE_VERIFY(model->layers[3].rad > model->layers[0].rad);
     }
 };
 
-QTEST_GUILESS_MAIN(TestFwdSphereSettings)
-#include "test_fwd_sphere_settings.moc"
+MNE_TEST_MAIN(TestFwdSphereSettings, MNE_TEST(layer_defaultCtor), MNE_TEST(layer_compLayers), MNE_TEST(layer_dataMembers), MNE_TEST(sphereModel_defaultCtor), MNE_TEST(sphereModel_createAndSetup), MNE_TEST(sphereModel_copyCtor), MNE_TEST(sphereModel_getCoeff), MNE_TEST(sphereModel_nextLegen), MNE_TEST(sphereModel_calcPotComponents), MNE_TEST(sphereModel_bergScherg), MNE_TEST(sphereModelSet_defaultCtor), MNE_TEST(sphereModelSet_addDefault), MNE_TEST(sphereModelSet_addCustom), MNE_TEST(fwdCoil_ctor), MNE_TEST(fwdCoil_copyCtor), MNE_TEST(fwdCoil_isEeg), MNE_TEST(fwdCoil_isMag), MNE_TEST(fwdCoil_isPlanar), MNE_TEST(fwdCoil_createEegEl), MNE_TEST(fwdCoilSet_defaultCtor), MNE_TEST(fwdCoilSet_createEegEls), MNE_TEST(fwdBem_defaultCtor), MNE_TEST(fwdBem_explainSurface), MNE_TEST(fwdBem_explainMethod), MNE_TEST(fwdBem_makeSolName), MNE_TEST(fwdBem_infField), MNE_TEST(fwdBem_infPot), MNE_TEST(fwdBem_calcBetaGamma), MNE_TEST(fwdBem_findSurfaceEmpty), MNE_TEST(fwdBem_freeSolution), MNE_TEST(fwdBem_setHeadMri), MNE_TEST(fwdBemSolution_defaultCtor), MNE_TEST(settings_defaults), MNE_TEST(settings_r0Default), MNE_TEST(settings_eegSphereRad), MNE_TEST(settings_boolDefaults), MNE_TEST(settings_setFields), MNE_TEST(settings_checkIntegrity), MNE_TEST(sphereModel_spherepot))
 
 #include <vector>
