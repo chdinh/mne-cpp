@@ -47,6 +47,11 @@
 
 #include <cmath>
 #include <algorithm>
+#include <iterator>
+#include <memory>
+#include <numeric>
+#include <utility>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -278,6 +283,20 @@ void MinimumNorm::setELoretaOptions(int maxIter, double eps, bool forceEqual)
 
 //=============================================================================================================
 
+std::shared_ptr<const ELoretaWeights> MinimumNorm::eLoretaWeights() const
+{
+    return m_eLoretaWeights;
+}
+
+//=============================================================================================================
+
+void MinimumNorm::setELoretaWeights(std::shared_ptr<const ELoretaWeights> weights)
+{
+    m_eLoretaWeights = std::move(weights);
+}
+
+//=============================================================================================================
+
 void MinimumNorm::computeELoreta()
 {
     //
@@ -377,27 +396,39 @@ void MinimumNorm::computeELoreta()
         }
     }
 
-    Log::info("    Fitting up to {} iterations (n_orient={}, force_equal={})...", m_iELoretaMaxIter, nOrient, m_bELoretaForceEqual ? "true" : "false");
-
-    // Lambda for computing G * R * G^T and normalizing
-    auto computeGRGt = [&]() -> MatrixXd {
-        MatrixXd GRGt;
+    // Weights of an earlier setup of this operator, lambda2 and options replace the iteration: it is invariant to the
+    // scale the number of averages gives G, which the renormalisation below takes out
+    const std::shared_ptr<const ELoretaWeights>& given = m_eLoretaWeights;
+    const bool reuse = given && given->lambda2 == m_fLambda && given->max_iter == m_iELoretaMaxIter && given->eps == m_dELoretaEps &&
+        given->force_equal == m_bELoretaForceEqual && given->sing.size() == m_inverseOperator.sing.size() &&
+        given->sing == m_inverseOperator.sing &&
+        (useScalar ? given->diagonal.size() == R_vec.size() : std::ssize(given->blocks) == static_cast<std::ptrdiff_t>(nSrc));
+    if (reuse) {
+        Log::info("    Reusing the eLORETA weights of an earlier setup of this inverse operator");
         if (useScalar) {
-            // G_R = G * diag(R)
-            MatrixXd GR = G;
-            for (int i = 0; i < G.cols(); ++i) {
-                GR.col(i) *= R_vec(i);
-            }
-            GRGt = GR * G.transpose();
+            R_vec = given->diagonal;
         } else {
-            // Block multiplication
-            MatrixXd RGt = MatrixXd::Zero(nSrc * 3, nChan);
-            for (int s = 0; s < nSrc; ++s) {
-                // R_s * G_s^T: (3, nChan)
-                RGt.middleRows(s * 3, 3).noalias() = R_mat[s] * G.middleCols(s * 3, 3).transpose();
-            }
-            GRGt = G * RGt;
+            R_mat = given->blocks;
         }
+    } else {
+        Log::info("    Fitting up to {} iterations (n_orient={}, force_equal={})...", m_iELoretaMaxIter, nOrient, m_bELoretaForceEqual ? "true" : "false");
+    }
+
+    // G R G^T, normalised: as (G R^{1/2}) (G R^{1/2})^T with a factor of R per source, a symmetric product of half the
+    // work of G (R G^T), on all cores
+    MatrixXd GB(G.rows(), G.cols());
+    auto computeGRGt = [&]() -> MatrixXd {
+        if (useScalar) {
+            GB.noalias() = G * R_vec.cwiseMax(0.0).cwiseSqrt().asDiagonal();
+        } else {
+            for (int s = 0; s < nSrc; ++s) {
+                // R_s = B B^T with B = V sqrt(eig): R_s is symmetric positive semi-definite
+                const SelfAdjointEigenSolver<Matrix3d> eigR(R_mat[s]);
+                const Matrix3d B = eigR.eigenvectors() * eigR.eigenvalues().cwiseMax(0.0).cwiseSqrt().asDiagonal();
+                GB.middleCols(s * 3, 3).noalias() = G.middleCols(s * 3, 3) * B;
+            }
+        }
+        MatrixXd GRGt = Linalg::parallel_gram(GB);
         // Normalize so trace(GRGt) / nNonZero = 1
         double trace = GRGt.trace();
         double norm = trace / static_cast<double>(nNonZero);
@@ -414,7 +445,7 @@ void MinimumNorm::computeELoreta()
 
     MatrixXd GRGt = computeGRGt();
 
-    for (int kk = 0; kk < m_iELoretaMaxIter; ++kk) {
+    for (int kk = 0; kk < (reuse ? 0 : m_iELoretaMaxIter); ++kk) {
         // 1. Compute inverse of GRGt (stabilized eigendecomposition)
         SelfAdjointEigenSolver<MatrixXd> eig(GRGt);
         VectorXd s = eig.eigenvalues().cwiseAbs();
@@ -451,15 +482,15 @@ void MinimumNorm::computeELoreta()
         // 2. Update R
         if (nOrient == 1) {
             // R_i = 1 / sqrt(sum_j(N * G)_ij * G_ij)
-            MatrixXd NG = N * G; // (nChan, nDipoles)
+            const MatrixXd NG = Linalg::parallel_product(N, G); // (nChan, nDipoles)
             for (int i = 0; i < nSrc; ++i) {
                 double val = (NG.col(i).array() * G.col(i).array()).sum();
                 R_vec(i) = (val > 1e-30) ? 1.0 / std::sqrt(val) : 1.0;
             }
         } else if (m_bELoretaForceEqual) {
             // For force_equal: compute M_s = G_s^T N G_s, then average eigenvalues of M_s^{-1/2}; N G for every source
-            // in one product, then 3 x 3 blocks (as fast as one matrix product instead of a product per source)
-            const MatrixXd NG = N * G;
+            // in one product on all cores, then 3 x 3 blocks
+            const MatrixXd NG = Linalg::parallel_product(N, G);
             for (int s_idx = 0; s_idx < nSrc; ++s_idx) {
                 const Matrix3d M = G.middleCols(s_idx * 3, 3).transpose() * NG.middleCols(s_idx * 3, 3);
 
@@ -481,8 +512,8 @@ void MinimumNorm::computeELoreta()
                 }
             }
         } else {
-            // Free orientation, independent: R_s = sqrtm(G_s^T N G_s)^{-1/2}
-            const MatrixXd NG = N * G;
+            // Free orientation, independent: R_s = sqrtm(G_s^T N G_s)^{-1/2}; N G for every source in one product
+            const MatrixXd NG = Linalg::parallel_product(N, G);
             for (int s_idx = 0; s_idx < nSrc; ++s_idx) {
                 const Matrix3d M = G.middleCols(s_idx * 3, 3).transpose() * NG.middleCols(s_idx * 3, 3);
 
@@ -538,6 +569,19 @@ void MinimumNorm::computeELoreta()
         if (kk == m_iELoretaMaxIter - 1) {
             Log::warning("    eLORETA weight fitting did not converge after {} iterations (delta={:.2e})", m_iELoretaMaxIter, delta);
         }
+    }
+
+    // The converged weights, for further setups of this operator (normalised against the gain of this one)
+    if (!reuse) {
+        auto fitted = std::make_shared<ELoretaWeights>();
+        fitted->lambda2 = m_fLambda;
+        fitted->max_iter = m_iELoretaMaxIter;
+        fitted->eps = m_dELoretaEps;
+        fitted->force_equal = m_bELoretaForceEqual;
+        fitted->sing = m_inverseOperator.sing;
+        fitted->diagonal = R_vec;
+        fitted->blocks = R_mat;
+        m_eLoretaWeights = std::move(fitted);
     }
 
     // Undo source_std weighting on G and renormalize R against the unbiased gain, as mne-python does

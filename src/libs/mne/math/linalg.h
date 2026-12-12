@@ -232,6 +232,21 @@ public:
 
     //=========================================================================================================
     /**
+     * The symmetric product A * A^T computed on all cores, for a wide A such as a weighted lead field with a few
+     * hundred channels and tens of thousands of sources: the columns of A are split into a fixed number of blocks
+     * whose symmetric rank updates (half the work of a general product) are summed in a fixed order, so the result
+     * does not depend on the number of cores.
+     *
+     * @param[in] A   The factor.
+     *
+     * @return A * A^T, symmetric.
+     *
+     * @since 3.0.0
+     */
+    static Eigen::MatrixXd parallel_gram(const Eigen::MatrixXd& A);
+
+    //=========================================================================================================
+    /**
      * Sorts a vector (ascending order) in place and returns the track of the original indices.
      *
      * @param[in, out] v     Vector to sort; it's sorted in place.

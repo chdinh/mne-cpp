@@ -1513,6 +1513,24 @@
       "equivalence": "equivalent"
     },
     {
+      "name": "ELoretaWeights",
+      "module": "inv",
+      "header": "inv/minimum_norm/minimum_norm.h",
+      "origin": "custom",
+      "mne_c_tool": null,
+      "mne_python": null,
+      "sklearn": null,
+      "test": "test_inv_loreta",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 78,
+      "guide": null,
+      "python_equiv": null,
+      "python_url": null,
+      "example_exempt": true,
+      "example_exempt_reason": "The eLORETA weights MinimumNorm fitted, handed to the MinimumNorm of a further evoked response of the same inverse operator (setELoretaWeights()); test_inv_loreta compares the kernel with reused weights with the one fitted anew, and mne_analyze keeps them per inverse operator and SNR."
+    },
+    {
       "name": "CMNE",
       "module": "inv",
       "header": "inv/minimum_norm/cmne.h",

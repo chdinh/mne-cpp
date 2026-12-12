@@ -46,6 +46,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -154,6 +155,31 @@ Linalg::ThinSvd Linalg::thin_svd(const MatrixXd& A)
     ThinSvd transposed = thin_svd_tall(A.transpose());
     std::swap(transposed.U, transposed.V);
     return transposed;
+}
+
+//=============================================================================================================
+
+MatrixXd Linalg::parallel_gram(const MatrixXd& A)
+{
+    const Index n = A.rows();
+    // Below a few million multiply-adds the hand-over costs more than it saves
+    const Index blocks = n * n * A.cols() < 8000000 ? 1 : std::min<Index>(kBlocks, A.cols());
+    std::vector<MatrixXd> partial(static_cast<std::size_t>(blocks), MatrixXd::Zero(n, n));
+    const auto update = [&](std::size_t b) {
+        const Index first = static_cast<Index>(b) * A.cols() / blocks;
+        const Index last = (static_cast<Index>(b) + 1) * A.cols() / blocks;
+        partial[b].selfadjointView<Lower>().rankUpdate(A.middleCols(first, last - first));
+    };
+    if (blocks < 2) {
+        update(0);
+    } else {
+        ThreadPool::global().parallel_for(0, static_cast<std::size_t>(blocks), update);
+    }
+    MatrixXd sum = std::move(partial.front());
+    for (std::size_t b = 1; b < partial.size(); ++b) {
+        sum.triangularView<Lower>() += partial[b];
+    }
+    return sum.selfadjointView<Lower>();
 }
 
 //=============================================================================================================

@@ -116,6 +116,7 @@ public:
     void testThinSvd_data();
     void testThinSvd();
     void testParallelProduct();
+    void testParallelGram();
 
     void cleanupTestCase();
 
@@ -766,6 +767,24 @@ void TestMNEMath::testParallelProduct()
 
 //=============================================================================================================
 
+void TestMNEMath::testParallelGram()
+{
+    // Wide enough to be split into blocks, as a lead field of a few hundred channels
+    const MatrixXd A = randomMatrix(120, 5003, 13);
+    const MatrixXd expected = A * A.transpose();
+    const MatrixXd gram = Linalg::parallel_gram(A);
+    MNE_COMPARE(gram.rows(), expected.rows());
+    MNE_COMPARE(gram.cols(), expected.cols());
+    MNE_VERIFY((gram - expected).cwiseAbs().maxCoeff() < 1e-9);
+    MNE_VERIFY(gram == gram.transpose());
+    // The same result on every call (a fixed order of the blocks), and for a matrix too small to split
+    MNE_VERIFY(Linalg::parallel_gram(A) == gram);
+    const MatrixXd small = A.leftCols(4);
+    MNE_VERIFY((Linalg::parallel_gram(small) - small * small.transpose()).cwiseAbs().maxCoeff() < 1e-12);
+}
+
+//=============================================================================================================
+
 void TestMNEMath::cleanupTestCase()
 {
     Log::info("TestMNEMath: All tests completed");
@@ -775,4 +794,4 @@ void TestMNEMath::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMNEMath, MNE_TEST(testGcd), MNE_TEST(testCombineXyz), MNE_TEST(testConditionNumber), MNE_TEST(testConditionSlope), MNE_TEST(testGetWhitener), MNE_TEST(testIntersect), MNE_TEST(testIsSparse), MNE_TEST(testMakeBlockDiag), MNE_TEST(testNchoose2), MNE_TEST(testRank), MNE_TEST(testRescaleMean), MNE_TEST(testRescaleRatio), MNE_TEST(testRescaleZscore), MNE_TEST(testRescalePercent), MNE_TEST(testRescaleInvalidMode), MNE_TEST(testSortAscending), MNE_TEST(testSortDescending), MNE_TEST(testSortWithMatrix), MNE_TEST(testSortrows), MNE_TEST(testLog2), MNE_TEST(testNchoose2EdgeCases), MNE_TEST(testHistcounts), MNE_TEST(testPinv), MNE_TEST(testPinvRankDeficient), MNE_TEST_DATA(testThinSvd), MNE_TEST(testParallelProduct))
+MNE_TEST_MAIN(TestMNEMath, MNE_TEST(testGcd), MNE_TEST(testCombineXyz), MNE_TEST(testConditionNumber), MNE_TEST(testConditionSlope), MNE_TEST(testGetWhitener), MNE_TEST(testIntersect), MNE_TEST(testIsSparse), MNE_TEST(testMakeBlockDiag), MNE_TEST(testNchoose2), MNE_TEST(testRank), MNE_TEST(testRescaleMean), MNE_TEST(testRescaleRatio), MNE_TEST(testRescaleZscore), MNE_TEST(testRescalePercent), MNE_TEST(testRescaleInvalidMode), MNE_TEST(testSortAscending), MNE_TEST(testSortDescending), MNE_TEST(testSortWithMatrix), MNE_TEST(testSortrows), MNE_TEST(testLog2), MNE_TEST(testNchoose2EdgeCases), MNE_TEST(testHistcounts), MNE_TEST(testPinv), MNE_TEST(testPinvRankDeficient), MNE_TEST_DATA(testThinSvd), MNE_TEST(testParallelProduct), MNE_TEST(testParallelGram))

@@ -48,8 +48,10 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 //=============================================================================================================
 // DEFINE NAMESPACE mne
@@ -59,8 +61,26 @@ namespace mne
 {
 
 //=============================================================================================================
-// FORWARD DECLARATIONS
-//=============================================================================================================
+/**
+ * The eLORETA source weights of an inverse operator for one lambda2 and the eLORETA options: what the weight
+ * iteration of mne.minimum_norm's _compute_eloreta() converges to. The iteration is invariant to the scale the
+ * number of averages gives the operator, so the weights of one evoked response serve every other of the same
+ * operator (MinimumNorm::setELoretaWeights()); only the closing renormalisation and decomposition are repeated.
+ *
+ * @brief eLORETA source weights, to reuse for further data of the same inverse operator.
+ *
+ * @since 3.0.0
+ */
+struct INVSHARED_EXPORT ELoretaWeights
+{
+    float lambda2 = 0.0f;                /**< The regularisation they were fitted for. */
+    int max_iter = 20;                   /**< The iterations allowed. */
+    double eps = 1e-6;                   /**< The convergence threshold. */
+    bool force_equal = false;            /**< Whether the orientations of a source share one weight. */
+    Eigen::VectorXd sing;                /**< The singular values of the inverse operator (the preparation keeps them), to recognise it. */
+    Eigen::VectorXd diagonal;            /**< One weight per column of the gain: fixed orientations, or force_equal. */
+    std::vector<Eigen::Matrix3d> blocks; /**< One 3 x 3 weight per source: free orientations. */
+};
 
 //=============================================================================================================
 /**
@@ -212,6 +232,26 @@ public:
      */
     inline Eigen::MatrixXd& getKernel();
 
+    //=========================================================================================================
+    /**
+     * @return The eLORETA source weights the next setup reuses: those of setELoretaWeights() or of the last setup
+     *         (doInverseSetup(), calculateInverse()); nullptr if there are none.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] std::shared_ptr<const ELoretaWeights> eLoretaWeights() const;
+
+    //=========================================================================================================
+    /**
+     * Lets the next setups reuse eLORETA source weights instead of iterating for them, e.g. those of another
+     * evoked response of the same inverse operator; weights of another operator, lambda2 or options are ignored.
+     *
+     * @param[in] weights   Weights of eLoretaWeights(); nullptr to iterate again.
+     *
+     * @since 3.0.0
+     */
+    void setELoretaWeights(std::shared_ptr<const ELoretaWeights> weights);
+
 private:
     //=========================================================================================================
     /**
@@ -233,9 +273,10 @@ private:
     bool m_beLoreta;                        /**< Do eLORETA method. */
 
     // eLORETA parameters
-    int m_iELoretaMaxIter;     /**< eLORETA max iterations. */
-    double m_dELoretaEps;      /**< eLORETA convergence threshold. */
-    bool m_bELoretaForceEqual; /**< eLORETA uniform orientation weights. */
+    int m_iELoretaMaxIter;                                  /**< eLORETA max iterations. */
+    double m_dELoretaEps;                                   /**< eLORETA convergence threshold. */
+    bool m_bELoretaForceEqual;                              /**< eLORETA uniform orientation weights. */
+    std::shared_ptr<const ELoretaWeights> m_eLoretaWeights; /**< eLORETA source weights to reuse, then those of the last setup. */
 
     bool inverseSetup;                                 /**< Inverse Setup Calculated. */
     mne::InverseOperator inv;                          /**< The setup inverse operator. */
