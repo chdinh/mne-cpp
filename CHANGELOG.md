@@ -3232,6 +3232,39 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
 | Qt usage `mne_browse` | 4,180 tokens | `qt_free` |
 | coverage floor `src/apps/mne_browse` | 64 % | 80 % (measured 90.9 % locally) |
 
+### MNE Analyze: the Dipoles step; the mne_dipole_fit GUI retired (TASK 16, A5; N11)
+
+- The Dipoles step (`analyze.dipoles.fit`, `list`, `inspect`, `select`, `save`, `load`; the fit a background job with
+  progress and cancel; select and load undoable) with the brain, MRI and dipole time-course tiles. Against
+  `mne.fit_dipole` (MNE-Python 1.11, the tutorial's N100 window, MEG): positions within 0.11 mm, orientations within
+  0.08 degrees, amplitudes within 0.5 %, goodness of fit within 0.05 %. The best dipole of the left-ear tones lies in the
+  **right** superior temporal gyrus (73.3 ms, GOF 52.8 %, MRI (50.2, -21.4, 29.2) mm), that of the right-ear tones in
+  the left bank of the superior temporal sulcus, contralateral as in MNE-Python and MNE-C's `sample_audvis_set1.dip`
+  (33 of 34 dipoles within 0.02 mm with MNE-C's settings).
+- `DipoleFit` refines positions to an accuracy (`mne_dipole_fit --tol`, default 0.05 mm), reports progress, can be
+  cancelled and computes xfit's confidence volume, which `.bdip` files now carry.
+- The `mne_dipole_fit` GUI is retired; the command-line tool lives in `src/tools/inverse/mne_dipole_fit`, Qt-free,
+  with `--describe-json`. Migration: "From the mne_dipole_fit GUI". Removed with the unit: its Qt ceiling and modules,
+  its codecov component and 60 % coverage floor, its deploy, installer and `mne_mcp` entries.
+- The workbench stepper keeps every step when crowded (the farthest show only their number).
+- Workflow scenario `mne-analyze/dipole-fitting`; test `test_analyze_dipoles` (on `mne_test.h`).
+
+### Long commands off the application's thread; eLORETA faster (N11)
+
+- `Application::add_compute_command()` with a `ComputePlan`: a command plans on the application's thread from
+  read-only snapshots, computes on the caller's thread and commits on the application's thread, so the window keeps
+  updating and a control-channel call is limited only by its own timeout. `on_application_thread()` waits
+  `wait_limit()` for a task to start; a task that did not start never runs later. MNE Analyze computes source
+  estimates this way (the eLORETA calls of `test_analyze_headless` timed out in the coverage build).
+- eLORETA: G R G^T as a symmetric product on all cores (`Linalg::parallel_gram()`), N G once per iteration, and the
+  converged weights kept per operator and SNR (`ELoretaWeights`) for further evoked responses: 4-5 s -> 1.3 s, a
+  further condition 0.5 s, the same values to 12 digits.
+- MSVC: no implicit `std::filesystem::path` to `std::string` in the ported tests.
+
+| Ratchet | Before | Now |
+|---|---|---|
+| tests on Qt Test | 235 | 234 (`test_inv_loreta`) |
+
 ### Workflow replay in Staging, and what it found in MNE Analyze (TASK 23, T23.2; N11)
 
 - `scripts/workflows/run_scenarios.py` replays the workflow scenarios headless through `mne_mcp` and checks every
