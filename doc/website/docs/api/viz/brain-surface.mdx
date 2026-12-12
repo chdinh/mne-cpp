@@ -337,6 +337,16 @@ Get the triangle index buffer.
 
 ---
 
+### loadedGeometry()
+
+Copies the geometry as it was loaded, before any display transform, for a thread that must not read this surface while it moves.
+
+**Returns:**
+
+- *std::shared_ptr&lt; const [SurfaceGeometry](/docs/api/viz/surface-geometry) &gt;* — The loaded vertex positions and triangles.
+
+---
+
 ### vertexDataRef()
 
 **Returns:**

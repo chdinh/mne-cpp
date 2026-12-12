@@ -1,0 +1,44 @@
+---
+id: surface-geometry
+title: "mne::viz::SurfaceGeometry"
+sidebar_label: SurfaceGeometry
+sidebar_position: 111
+---
+
+# SurfaceGeometry
+
+**Namespace:** `mne::viz` &nbsp;·&nbsp; **Library:** Visualization Library &nbsp;·&nbsp; **Source:** [`viz/brain/brainsurface.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/viz/brain/brainsurface.h)
+
+`#include <mne/viz/viz.h>`
+
+Minimal include: `#include <mne/viz/brain/brainsurface.h>`
+
+```cpp
+struct mne::viz::SurfaceGeometry
+```
+
+The geometry of a [`BrainSurface`](/docs/api/viz/brain-surface) as it was loaded, before the display transforms of `BrainSurface::applyTransform()` and `BrainSurface::translateX()`: an immutable copy that a loading thread reads while the drawing thread moves the surface.
+
+Distances along the mesh, which the mapping of source estimates uses, are those of the loaded surface.
+
+Loaded vertex positions and triangles of a brain surface.
+
+---
+
+## Public Methods
+
+### neighbors()
+
+**Returns:**
+
+- *std::vector&lt; Eigen::VectorXi &gt;* — The vertices that share a triangle edge with each vertex, in ascending order.
+
+---
+
+## Example
+
+No example of its own: Immutable copy of a brain surface's loaded geometry that SourceEstimateSession hands to its loading thread; made by BrainSurface::loadedGeometry() and exercised through the brain view's source-estimate loading in test_viz_brain_scene_view.
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

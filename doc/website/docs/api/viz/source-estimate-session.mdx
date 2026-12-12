@@ -56,6 +56,8 @@ Destructor.
 
 Start async STC file loading on a background thread.
 
+The thread maps the estimate on a copy of the geometry of the surfaces as they were loaded, so the surfaces may move meanwhile and their display transforms do not change where the estimate lands.
+
 **Parameters:**
 
 - **lhPath** : *const std::filesystem::path &*
@@ -78,7 +80,7 @@ Start async STC file loading on a background thread.
 
 ### load(lhEstimate, rhEstimate, surfaces, activeSurfaceType, builder)
 
-Start the interpolation of estimates in memory on a background thread.
+Start the interpolation of estimates in memory on a background thread, on a copy of the geometry of the surfaces as they were loaded.
 
 **Parameters:**
 
@@ -94,8 +96,8 @@ Start the interpolation of estimates in memory on a background thread.
 - **activeSurfaceType** : *const std::string &*
   Active surface type name (e.g. "pial").
 
-- **builder** : *const std::function&lt; [Expected](/docs/api/base/expected)&lt; Eigen::SparseMatrix&lt; float &gt; &gt;(const [BrainSurface](/docs/api/viz/brain-surface) &, int)&gt; &*
-  Builds the interpolation matrix of each hemisphere; empty for the geodesic interpolation from the vertices of the estimates.
+- **builder** : *const std::function&lt; [Expected](/docs/api/base/expected)&lt; Eigen::SparseMatrix&lt; float &gt; &gt;(const [SurfaceGeometry](/docs/api/viz/surface-geometry) &, int)&gt; &*
+  Builds the interpolation matrix of each hemisphere on the loading thread from the geometry of its surface as loaded; empty for the geodesic interpolation from the vertices of the estimates.
 
 **Returns:**
 

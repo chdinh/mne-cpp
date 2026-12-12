@@ -755,6 +755,7 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/viz/render-surface-client',
         'api/viz/trace-view-client',
         'api/viz/sub-view',
+        'api/viz/surface-geometry',
         'api/viz/vertex-data',
         'api/viz/view-visibility-profile',
         'api/viz/gpu-stream',

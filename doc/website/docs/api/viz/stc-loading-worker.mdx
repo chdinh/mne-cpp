@@ -19,13 +19,15 @@ class mne::viz::STCLoadingWorker
 
 [`STCLoadingWorker`](/docs/api/viz/stc-loading-worker) performs source estimate loading and interpolation matrix computation in a background thread to avoid blocking the UI.
 
+It reads the immutable geometry of the surfaces as they were loaded, never the surfaces themselves, which the drawing thread moves meanwhile.
+
 Background worker that loads source estimate (STC) files and emits loaded data for visualization.
 
 ---
 
 ## Public Methods
 
-### STCLoadingWorker(lhPath, rhPath, lhSurface, rhSurface, cancelDist)
+### STCLoadingWorker(lhPath, rhPath, lhGeometry, rhGeometry, cancelDist)
 
 Constructor.
 
@@ -37,18 +39,18 @@ Constructor.
 - **rhPath** : *const std::filesystem::path &*
   Path to right hemisphere STC file.
 
-- **lhSurface** : *[BrainSurface](/docs/api/viz/brain-surface) **
-  Pointer to left hemisphere surface.
+- **lhGeometry** : *std::shared_ptr&lt; const [SurfaceGeometry](/docs/api/viz/surface-geometry) &gt;*
+  Geometry of the left hemisphere surface as loaded; null for none.
 
-- **rhSurface** : *[BrainSurface](/docs/api/viz/brain-surface) **
-  Pointer to right hemisphere surface.
+- **rhGeometry** : *std::shared_ptr&lt; const [SurfaceGeometry](/docs/api/viz/surface-geometry) &gt;*
+  Geometry of the right hemisphere surface as loaded; null for none.
 
 - **cancelDist** : *double*
   Cancel distance for interpolation.
 
 ---
 
-### STCLoadingWorker(lhEstimate, rhEstimate, lhSurface, rhSurface, cancelDist, builder)
+### STCLoadingWorker(lhEstimate, rhEstimate, lhGeometry, rhGeometry, cancelDist, builder)
 
 Constructor for estimates in memory: `process()` only computes the interpolation matrices.
 
@@ -60,11 +62,11 @@ Constructor for estimates in memory: `process()` only computes the interpolation
 - **rhEstimate** : *[SourceEstimate](/docs/api/inv/source-estimate)*
   Estimate of the right hemisphere, its vertices rows of the right surface; empty for none.
 
-- **lhSurface** : *[BrainSurface](/docs/api/viz/brain-surface) **
-  Pointer to left hemisphere surface.
+- **lhGeometry** : *std::shared_ptr&lt; const [SurfaceGeometry](/docs/api/viz/surface-geometry) &gt;*
+  Geometry of the left hemisphere surface as loaded; null for none.
 
-- **rhSurface** : *[BrainSurface](/docs/api/viz/brain-surface) **
-  Pointer to right hemisphere surface.
+- **rhGeometry** : *std::shared_ptr&lt; const [SurfaceGeometry](/docs/api/viz/surface-geometry) &gt;*
+  Geometry of the right hemisphere surface as loaded; null for none.
 
 - **cancelDist** : *double*
   Cancel distance for interpolation.
