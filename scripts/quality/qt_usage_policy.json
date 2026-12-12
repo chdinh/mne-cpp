@@ -505,7 +505,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 121,
+    "max_qt_test": 102,
     "ceilings": {
       "test_acq_acquisition_device": {
         "tokens": 492,
@@ -1022,71 +1022,31 @@
         "qt_test": true
       },
       "test_engine_api": {
-        "tokens": 183,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_command_registry": {
         "qt_free": true
       },
       "test_engine_control_channel": {
-        "tokens": 150,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_covariance_stream": {
-        "tokens": 34,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_evoked_stream": {
-        "tokens": 128,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_executor": {
-        "tokens": 217,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_inference_stream": {
-        "tokens": 88,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_latency": {
-        "tokens": 97,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_live": {
-        "tokens": 249,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_mcp_clients": {
         "qt_free": true
@@ -1095,44 +1055,19 @@
         "qt_free": true
       },
       "test_engine_mri": {
-        "tokens": 101,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_raw_display_buffer": {
-        "tokens": 35,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_recording_output": {
-        "tokens": 97,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_registry_loader": {
-        "tokens": 96,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_safety": {
-        "tokens": 224,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_scan2x_equivalence": {
         "qt_free": true
@@ -1141,39 +1076,19 @@
         "qt_free": true
       },
       "test_engine_scheduling": {
-        "tokens": 212,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_setup": {
-        "tokens": 79,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_signal_output": {
-        "tokens": 103,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_engine_update_check": {
         "qt_free": true
       },
       "test_engine_volume_folder_source": {
-        "tokens": 78,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_epochs": {
         "tokens": 58,
@@ -1368,13 +1283,7 @@
         "qt_free": true
       },
       "test_inv_rt_library": {
-        "tokens": 146,
-        "modules": [
-          "Core",
-          "Test",
-          "Widgets"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inv_sample_results": {
         "qt_free": true
@@ -1679,12 +1588,7 @@
         "qt_free": true
       },
       "test_pipeline_graph_execution": {
-        "tokens": 135,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_polhemus_coregistration": {
         "tokens": 499,

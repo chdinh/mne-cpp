@@ -18,25 +18,16 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
+#include <mne/base/json.h>
 #include <mne/engine/registry_loader.h>
 #include <mne/engine/operation_registry.h>
 #include <mne/engine/operation_schema.h>
 #include <mne/mna/mna_types.h>
 #include <mne/base/string_utils.h>
 
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
-#include <QTemporaryDir>
-#include <QFile>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QJsonArray>
-#include <QDir>
-#include <QCoreApplication>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/byte_stream.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -55,11 +46,9 @@ using namespace mne;
 /**
  * DECLARE CLASS TestEngineRegistryLoader
  */
-class TestEngineRegistryLoader : public QObject
+class TestEngineRegistryLoader
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     void testLoadMasterRegistry();
@@ -74,21 +63,21 @@ private slots:
     void cleanupTestCase();
 
 private:
-    QString findRegistryPath() const;
-    static std::filesystem::path fsPath(const QString& path)
+    std::string findRegistryPath() const;
+    static std::filesystem::path fsPath(const std::string& path)
     {
-        return path_from_utf8(path.toStdString());
+        return path_from_utf8(path);
     }
 
-    QTemporaryDir m_tempDir;
-    QString m_registryPath;
+    mne::TemporaryDirectory m_tempDir;
+    std::string m_registryPath;
 };
 
 //=============================================================================================================
 
 void TestEngineRegistryLoader::initTestCase()
 {
-    QVERIFY(m_tempDir.isValid());
+    MNE_VERIFY(m_tempDir.is_valid());
     m_registryPath = findRegistryPath();
     // Registry path may be empty if running outside the source tree;
     // tests that need it will skip gracefully.
@@ -96,20 +85,19 @@ void TestEngineRegistryLoader::initTestCase()
 
 //=============================================================================================================
 
-QString TestEngineRegistryLoader::findRegistryPath() const
+std::string TestEngineRegistryLoader::findRegistryPath() const
 {
     // Search upward from the application directory
-    QDir dir(QCoreApplication::applicationDirPath());
+    std::filesystem::path dir = mne::executable_dir();
     for (int i = 0; i < 8; ++i) {
-        QString candidate = dir.absoluteFilePath(
-            "resources/mna/mna-registry.json");
-        if (QFile::exists(candidate))
-            return candidate;
-        dir.cdUp();
+        const std::filesystem::path candidate = dir / "resources" / "mna" / "mna-registry.json";
+        if (std::filesystem::exists(candidate))
+            return mne::utf8_from_path(candidate);
+        dir = dir.parent_path();
     }
     // Also try current working directory
-    if (QFile::exists("resources/mna/mna-registry.json"))
-        return QDir::currentPath() + "/resources/mna/mna-registry.json";
+    if (std::filesystem::exists(mne::path_from_utf8("resources/mna/mna-registry.json")))
+        return mne::utf8_from_path(std::filesystem::current_path()) + "/resources/mna/mna-registry.json";
     return {};
 }
 
@@ -117,28 +105,28 @@ QString TestEngineRegistryLoader::findRegistryPath() const
 
 void TestEngineRegistryLoader::testLoadMasterRegistry()
 {
-    if (m_registryPath.isEmpty()) {
-        QSKIP("mna-registry.json not found — test-data directory absent");
+    if (m_registryPath.empty()) {
+        MNE_SKIP("mna-registry.json not found — test-data directory absent");
     }
 
     OperationRegistry& registry = OperationRegistry::instance();
     int nOps = RegistryLoader::load_file(fsPath(m_registryPath), registry);
 
-    QVERIFY2(nOps > 0, "Master registry should contain at least one op");
-    QVERIFY(registry.has_op("load_fiff_raw"));
-    QVERIFY(registry.has_op("apply_inverse"));
-    QVERIFY(registry.has_op("make_inverse_operator"));
+    MNE_VERIFY2(nOps > 0, "Master registry should contain at least one op");
+    MNE_VERIFY(registry.has_op("load_fiff_raw"));
+    MNE_VERIFY(registry.has_op("apply_inverse"));
+    MNE_VERIFY(registry.has_op("make_inverse_operator"));
 
     const StringList ops = registry.registered_ops();
-    QVERIFY(ops.size() >= 6);
+    MNE_VERIFY(ops.size() >= 6);
 }
 
 //=============================================================================================================
 
 void TestEngineRegistryLoader::testSchemaFields()
 {
-    if (m_registryPath.isEmpty()) {
-        QSKIP("mna-registry.json not found — test-data directory absent");
+    if (m_registryPath.empty()) {
+        MNE_SKIP("mna-registry.json not found — test-data directory absent");
     }
 
     OperationRegistry& registry = OperationRegistry::instance();
@@ -146,49 +134,49 @@ void TestEngineRegistryLoader::testSchemaFields()
 
     // Check load_fiff_raw schema fields
     const OperationSchema& schema = registry.schema("load_fiff_raw");
-    QCOMPARE(schema.op_type, std::string("load_fiff_raw"));
-    QCOMPARE(schema.binding, std::string("internal"));
-    QCOMPARE(schema.category, std::string("io"));
-    QCOMPARE(schema.library, std::string("mne_io"));
-    QVERIFY(!schema.description.empty());
-    QVERIFY(!schema.version.empty());
-    QVERIFY(schema.output_ports.size() >= 1);
+    MNE_COMPARE(schema.op_type, std::string("load_fiff_raw"));
+    MNE_COMPARE(schema.binding, std::string("internal"));
+    MNE_COMPARE(schema.category, std::string("io"));
+    MNE_COMPARE(schema.library, std::string("mne_io"));
+    MNE_VERIFY(!schema.description.empty());
+    MNE_VERIFY(!schema.version.empty());
+    MNE_VERIFY(schema.output_ports.size() >= 1);
 
     // Check make_inverse_operator has expected inputs
     const OperationSchema& invSchema = registry.schema("make_inverse_operator");
-    QCOMPARE(invSchema.category, std::string("source_estimation"));
-    QVERIFY(invSchema.input_ports.size() >= 3);
-    QVERIFY(invSchema.output_ports.size() >= 1);
-    QVERIFY(invSchema.attributes.size() >= 1);
+    MNE_COMPARE(invSchema.category, std::string("source_estimation"));
+    MNE_VERIFY(invSchema.input_ports.size() >= 3);
+    MNE_VERIFY(invSchema.output_ports.size() >= 1);
+    MNE_VERIFY(invSchema.attributes.size() >= 1);
 }
 
 //=============================================================================================================
 
 void TestEngineRegistryLoader::testRoundTripSaveLoad()
 {
-    if (m_registryPath.isEmpty()) {
-        QSKIP("mna-registry.json not found — test-data directory absent");
+    if (m_registryPath.empty()) {
+        MNE_SKIP("mna-registry.json not found — test-data directory absent");
     }
 
     // Load master registry into the singleton
     OperationRegistry& originalRegistry = OperationRegistry::instance();
     int nOriginal = RegistryLoader::load_file(fsPath(m_registryPath), originalRegistry);
-    QVERIFY(nOriginal > 0);
+    MNE_VERIFY(nOriginal > 0);
 
     // Save to temp file
-    QString savedPath = m_tempDir.filePath("saved-registry.json");
-    QVERIFY(RegistryLoader::save_file(fsPath(savedPath), "mne-cpp-test", originalRegistry));
-    QVERIFY(QFile::exists(savedPath));
+    std::string savedPath = mne::utf8_from_path(m_tempDir.file_path("saved-registry.json"));
+    MNE_VERIFY(RegistryLoader::save_file(fsPath(savedPath), "mne-cpp-test", originalRegistry));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(savedPath)));
 
     // Load from saved file into the same singleton (ops should re-register without error)
     int nReloaded = RegistryLoader::load_file(fsPath(savedPath), originalRegistry);
-    QVERIFY(nReloaded > 0);
+    MNE_VERIFY(nReloaded > 0);
 
     // Verify round-tripped schemas are still present and correct
     for (const std::string& opType : originalRegistry.registered_ops()) {
-        QVERIFY2(originalRegistry.has_op(opType), ("Missing op after round-trip: " + opType).c_str());
+        MNE_VERIFY2(originalRegistry.has_op(opType), ("Missing op after round-trip: " + opType).c_str());
         const OperationSchema& schema = originalRegistry.schema(opType);
-        QVERIFY(!schema.op_type.empty());
+        MNE_VERIFY(!schema.op_type.empty());
     }
 }
 
@@ -197,98 +185,94 @@ void TestEngineRegistryLoader::testRoundTripSaveLoad()
 void TestEngineRegistryLoader::testDropInOverride()
 {
     // Create a temporary directory structure: master + drop-in
-    QTemporaryDir regDir;
-    QVERIFY(regDir.isValid());
+    mne::TemporaryDirectory regDir;
+    MNE_VERIFY(regDir.is_valid());
 
     // Write a minimal master manifest
     {
-        QJsonObject root;
+        JSONObject root;
         root["mna_registry_version"] = "1.0";
         root["provider"] = "test";
         root["description"] = "Test registry";
 
-        QJsonArray ops;
-        QJsonObject op;
+        JSONArray ops;
+        JSONObject op;
         op["type"] = "test_op";
         op["version"] = "1.0.0";
         op["binding"] = "internal";
         op["category"] = "test";
         op["description"] = "Original description";
         op["library"] = "mne_test";
-        op["inputs"] = QJsonArray();
-        op["outputs"] = QJsonArray();
-        op["parameters"] = QJsonArray();
-        ops.append(op);
+        op["inputs"] = JSONArray();
+        op["outputs"] = JSONArray();
+        op["parameters"] = JSONArray();
+        ops.push_back(op);
         root["ops"] = ops;
 
-        QFile f(regDir.filePath("mna-registry.json"));
-        QVERIFY(f.open(QIODevice::WriteOnly));
-        f.write(QJsonDocument(root).toJson());
-        f.close();
+        MNE_VERIFY(mne::write_text_file(regDir.file_path("mna-registry.json"), JSONDocument(root).to_json()));
     }
 
     // Write a drop-in that overrides test_op description and adds a new op
     {
-        QDir dropInDir(regDir.filePath("mna-registry.d"));
-        QVERIFY(dropInDir.mkpath("."));
+        const std::filesystem::path dropInDir = regDir.file_path("mna-registry.d");
+        std::error_code mkdirError;
+        std::filesystem::create_directories(dropInDir, mkdirError);
+        MNE_VERIFY(std::filesystem::is_directory(dropInDir));
 
-        QJsonObject root;
+        JSONObject root;
         root["mna_registry_version"] = "1.0";
         root["provider"] = "test-dropin";
         root["description"] = "Drop-in test";
 
-        QJsonArray ops;
+        JSONArray ops;
         // Override test_op
-        QJsonObject overrideOp;
+        JSONObject overrideOp;
         overrideOp["type"] = "test_op";
         overrideOp["version"] = "2.0.0";
         overrideOp["binding"] = "internal";
         overrideOp["category"] = "test";
         overrideOp["description"] = "Overridden description";
         overrideOp["library"] = "mne_test";
-        overrideOp["inputs"] = QJsonArray();
-        overrideOp["outputs"] = QJsonArray();
-        overrideOp["parameters"] = QJsonArray();
-        ops.append(overrideOp);
+        overrideOp["inputs"] = JSONArray();
+        overrideOp["outputs"] = JSONArray();
+        overrideOp["parameters"] = JSONArray();
+        ops.push_back(overrideOp);
 
         // New op
-        QJsonObject newOp;
+        JSONObject newOp;
         newOp["type"] = "extra_op";
         newOp["version"] = "1.0.0";
         newOp["binding"] = "cli";
         newOp["category"] = "external";
         newOp["description"] = "Extra from drop-in";
-        newOp["library"] = QString();
+        newOp["library"] = std::string();
         newOp["executable"] = "extra_tool";
-        newOp["inputs"] = QJsonArray();
-        newOp["outputs"] = QJsonArray();
-        newOp["parameters"] = QJsonArray();
-        ops.append(newOp);
+        newOp["inputs"] = JSONArray();
+        newOp["outputs"] = JSONArray();
+        newOp["parameters"] = JSONArray();
+        ops.push_back(newOp);
         root["ops"] = ops;
 
-        QFile f(dropInDir.absoluteFilePath("01-dropin.json"));
-        QVERIFY(f.open(QIODevice::WriteOnly));
-        f.write(QJsonDocument(root).toJson());
-        f.close();
+        MNE_VERIFY(mne::write_text_file(dropInDir / "01-dropin.json", JSONDocument(root).to_json()));
     }
 
     // Load the directory into the singleton
     OperationRegistry& registry = OperationRegistry::instance();
-    int nOps = RegistryLoader::load_directory(fsPath(regDir.path()), registry);
+    int nOps = RegistryLoader::load_directory(regDir.path(), registry);
 
-    QVERIFY(nOps >= 2);
-    QVERIFY(registry.has_op("test_op"));
-    QVERIFY(registry.has_op("extra_op"));
+    MNE_VERIFY(nOps >= 2);
+    MNE_VERIFY(registry.has_op("test_op"));
+    MNE_VERIFY(registry.has_op("extra_op"));
 
     // Verify override took effect
     const OperationSchema& overridden = registry.schema("test_op");
-    QCOMPARE(overridden.description, std::string("Overridden description"));
-    QCOMPARE(overridden.version, std::string("2.0.0"));
+    MNE_COMPARE(overridden.description, std::string("Overridden description"));
+    MNE_COMPARE(overridden.version, std::string("2.0.0"));
 
     // Verify new op from drop-in
     const OperationSchema& extra = registry.schema("extra_op");
-    QCOMPARE(extra.binding, std::string("cli"));
-    QCOMPARE(extra.executable, std::string("extra_tool"));
+    MNE_COMPARE(extra.binding, std::string("cli"));
+    MNE_COMPARE(extra.executable, std::string("extra_tool"));
 }
 
 //=============================================================================================================
@@ -300,9 +284,9 @@ void TestEngineRegistryLoader::testLoadNonexistentFile()
     int nOps = RegistryLoader::load_file(fsPath(
                                              "/nonexistent/path/registry.json"),
                                          registry);
-    QVERIFY(nOps <= 0);
+    MNE_VERIFY(nOps <= 0);
     // Existing ops should be unaffected
-    QCOMPARE(registry.registered_ops().size(), nBefore);
+    MNE_COMPARE(registry.registered_ops().size(), nBefore);
 }
 
 //=============================================================================================================
@@ -310,24 +294,21 @@ void TestEngineRegistryLoader::testLoadNonexistentFile()
 void TestEngineRegistryLoader::testEmptyOpsArray()
 {
     // Write a manifest with no ops
-    QJsonObject root;
+    JSONObject root;
     root["mna_registry_version"] = "1.0";
     root["provider"] = "empty";
     root["description"] = "Empty registry";
-    root["ops"] = QJsonArray();
+    root["ops"] = JSONArray();
 
-    QString path = m_tempDir.filePath("empty-registry.json");
-    QFile f(path);
-    QVERIFY(f.open(QIODevice::WriteOnly));
-    f.write(QJsonDocument(root).toJson());
-    f.close();
+    std::string path = mne::utf8_from_path(m_tempDir.file_path("empty-registry.json"));
+    MNE_VERIFY(mne::write_text_file(fsPath(path), JSONDocument(root).to_json()));
 
     OperationRegistry& registry = OperationRegistry::instance();
     const std::size_t nBefore = registry.registered_ops().size();
     int nOps = RegistryLoader::load_file(fsPath(path), registry);
-    QCOMPARE(nOps, 0);
+    MNE_COMPARE(nOps, 0);
     // Existing ops should be unaffected
-    QCOMPARE(registry.registered_ops().size(), nBefore);
+    MNE_COMPARE(registry.registered_ops().size(), nBefore);
 }
 
 //=============================================================================================================
@@ -343,26 +324,25 @@ void TestEngineRegistryLoader::testMissingOps()
 
     // Check missing ops
     const StringList missing = registry.missing_ops({"known_test_op_unique", "definitely_unknown_op_xyz"});
-    QCOMPARE(missing, StringList{"definitely_unknown_op_xyz"});
+    MNE_COMPARE(missing, StringList{"definitely_unknown_op_xyz"});
 }
 
 //=============================================================================================================
 
 void TestEngineRegistryLoader::testLoadDirectory()
 {
-    if (m_registryPath.isEmpty()) {
-        QSKIP("mna-registry.json not found — test-data directory absent");
+    if (m_registryPath.empty()) {
+        MNE_SKIP("mna-registry.json not found — test-data directory absent");
     }
 
     // Load from the actual resources/mna/ directory
-    QFileInfo fi(m_registryPath);
-    QString regDir = fi.absolutePath();
+    std::string regDir = mne::utf8_from_path(std::filesystem::absolute(fsPath(m_registryPath)).parent_path());
 
     OperationRegistry& registry = OperationRegistry::instance();
     int nOps = RegistryLoader::load_directory(fsPath(regDir), registry);
 
-    QVERIFY(nOps > 0);
-    QVERIFY(registry.has_op("load_fiff_raw"));
+    MNE_VERIFY(nOps > 0);
+    MNE_VERIFY(registry.has_op("load_fiff_raw"));
 }
 
 //=============================================================================================================
@@ -375,6 +355,4 @@ void TestEngineRegistryLoader::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestEngineRegistryLoader)
-
-#include "test_engine_registry_loader.moc"
+MNE_TEST_MAIN(TestEngineRegistryLoader, MNE_TEST(testLoadMasterRegistry), MNE_TEST(testSchemaFields), MNE_TEST(testRoundTripSaveLoad), MNE_TEST(testDropInOverride), MNE_TEST(testLoadNonexistentFile), MNE_TEST(testEmptyOpsArray), MNE_TEST(testMissingOps), MNE_TEST(testLoadDirectory))

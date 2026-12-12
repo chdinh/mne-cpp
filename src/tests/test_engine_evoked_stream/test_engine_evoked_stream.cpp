@@ -2,7 +2,7 @@
 // Copyright (c) 2010-2026 MNE-CPP Authors
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <memory>
 #include <mne/base/string_utils.h>
 #include <Eigen/Dense>
@@ -30,6 +30,10 @@
 #include <mne/core/epochs.h>
 
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <vector>
+#include <string>
+#include <filesystem>
+#include <utility>
 
 using namespace mne;
 using namespace Eigen;
@@ -42,7 +46,7 @@ static std::shared_ptr<Info> createSyntheticInfo(int nChannels, float sfreq)
 
     for (int i = 0; i < nChannels; ++i) {
         ChannelInfo ch;
-        ch.ch_name = (QString("MEG%1").arg(i + 1, 4, 10, QChar('0'))).toStdString();
+        ch.ch_name = std::format("MEG{:04}", i + 1);
         ch.kind = FIFFV_MEG_CH;
         ch.unit = FIFF_UNIT_T;
         ch.cal = 1.0;
@@ -90,22 +94,22 @@ static MatrixXi deriveStimEvents(const Raw& raw)
         return MatrixXi();
     }
 
-    QVector<Vector3i> detectedEvents;
+    std::vector<Vector3i> detectedEvents;
     detectedEvents.reserve(static_cast<int>(stimData.cols() / 32));
 
     int previousValue = 0;
     for (int sampleOffset = 0; sampleOffset < stimData.cols(); ++sampleOffset) {
-        const int currentValue = qRound(stimData(0, sampleOffset));
+        const int currentValue = std::lround(stimData(0, sampleOffset));
         if (currentValue != previousValue && currentValue != 0) {
-            detectedEvents.append(Vector3i(raw.first_samp + sampleOffset,
-                                           previousValue,
-                                           currentValue));
+            detectedEvents.push_back(Vector3i(raw.first_samp + sampleOffset,
+                                              previousValue,
+                                              currentValue));
         }
         previousValue = currentValue;
     }
 
     MatrixXi events(detectedEvents.size(), 3);
-    for (int row = 0; row < detectedEvents.size(); ++row) {
+    for (int row = 0; row < static_cast<int>(detectedEvents.size()); ++row) {
         events(row, 0) = detectedEvents.at(row)(0);
         events(row, 1) = detectedEvents.at(row)(1);
         events(row, 2) = detectedEvents.at(row)(2);
@@ -132,23 +136,21 @@ static std::vector<int> uniqueEventCodes(const MatrixXi& events, int maxCodes = 
     return codes;
 }
 
-class TestEngineEvokedStream : public QObject
+class TestEngineEvokedStream
 {
-    Q_OBJECT
-
 private:
-    QString m_sDataPath;
+    std::string m_sDataPath;
 
     bool hasData() const
     {
-        return !m_sDataPath.isEmpty();
+        return !m_sDataPath.empty();
     }
 
-private slots:
+public:
     void initTestCase()
     {
-        QString base = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
-        if (QFile::exists(base + "/MEG/sample/sample_audvis_trunc_raw.fif"))
+        std::string base = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
+        if (std::filesystem::exists(mne::path_from_utf8(base + "/MEG/sample/sample_audvis_trunc_raw.fif")))
             m_sDataPath = base;
     }
     //=========================================================================
@@ -164,31 +166,31 @@ private slots:
             block.row(0).setConstant(1.0);
             block.row(0).segment(50, 100).setConstant(k);
             block(1, 50) = 1.0;
-            QCOMPARE(averaging.update(block), std::vector<int>{1});
+            MNE_COMPARE(averaging.update(block), std::vector<int>{1});
         }
 
-        QCOMPARE(averaging.evoked().evoked.size(), 1);
+        MNE_COMPARE(averaging.evoked().evoked.size(), 1);
         const Evoked& evoked = averaging.evoked().evoked.front();
-        QCOMPARE(evoked.nave, 4);
-        QCOMPARE(evoked.comment, "1");
+        MNE_COMPARE(evoked.nave, 4);
+        MNE_COMPARE(evoked.comment, "1");
         // Sample i is at (i - pre) / sfreq, like mne.Epochs times
-        QCOMPARE(evoked.times.size(), 100);
+        MNE_COMPARE(evoked.times.size(), 100);
         for (int i = 0; i < evoked.times.size(); ++i)
-            QVERIFY2(std::fabs(evoked.times(i) - (i - 20) / 1000.0f) < 1e-6f, qPrintable(QString::number(i)));
-        QCOMPARE(evoked.first, -20);
-        QCOMPARE(evoked.last, 79);
-        QCOMPARE(evoked.baseline.first, -0.020f);
-        QCOMPARE(evoked.baseline.second, -0.005f);
-        QVERIFY(std::fabs(evoked.data(0, 10)) < 1e-12);
-        QVERIFY(std::fabs(evoked.data(0, 60) - 1.5) < 1e-12);
+            MNE_VERIFY2(std::fabs(evoked.times(i) - (i - 20) / 1000.0f) < 1e-6f, std::format("{}", i));
+        MNE_COMPARE(evoked.first, -20);
+        MNE_COMPARE(evoked.last, 79);
+        MNE_COMPARE(evoked.baseline.first, -0.020f);
+        MNE_COMPARE(evoked.baseline.second, -0.005f);
+        MNE_VERIFY(std::fabs(evoked.data(0, 10)) < 1e-12);
+        MNE_VERIFY(std::fabs(evoked.data(0, 60) - 1.5) < 1e-12);
 
         // Without a baseline the same epochs average to the raw values at once
         EvokedStream::Settings settings = averaging.settings();
         settings.baseline.reset();
         averaging.set_settings(settings);
-        QCOMPARE(averaging.evoked().evoked.front().nave, 4);
-        QVERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 10) - 1.0) < 1e-12);
-        QVERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 60) - 2.5) < 1e-12);
+        MNE_COMPARE(averaging.evoked().evoked.front().nave, 4);
+        MNE_VERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 10) - 1.0) < 1e-12);
+        MNE_VERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 60) - 2.5) < 1e-12);
     }
 
     void rtAveraging_settingsKeepOrDropTheEpochs()
@@ -199,32 +201,32 @@ private slots:
             MatrixXd block = MatrixXd::Zero(2, 200);
             block.row(0).segment(50, 100).setConstant(k);
             block(1, 50) = 1.0;
-            QCOMPARE(averaging.update(block), std::vector<int>{1});
+            MNE_COMPARE(averaging.update(block), std::vector<int>{1});
         }
-        QCOMPARE(averaging.evoked().evoked.front().data.cols(), 50);
-        QVERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 20) - 2.0) < 1e-12);
+        MNE_COMPARE(averaging.evoked().evoked.front().data.cols(), 50);
+        MNE_VERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 20) - 2.0) < 1e-12);
 
         // Fewer averages keep the newest epochs
         EvokedStream::Settings settings = averaging.settings();
         settings.averages = 2;
         averaging.set_settings(settings);
-        QCOMPARE(averaging.evoked().evoked.front().nave, 2);
-        QVERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 20) - 2.5) < 1e-12);
+        MNE_COMPARE(averaging.evoked().evoked.front().nave, 2);
+        MNE_VERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 20) - 2.5) < 1e-12);
 
         // Another epoch length drops them
         settings.post_stim = 30;
         averaging.set_settings(settings);
-        QVERIFY(averaging.evoked().evoked.empty());
+        MNE_VERIFY(averaging.evoked().evoked.empty());
         MatrixXd block = MatrixXd::Zero(2, 200);
         block.row(0).segment(50, 100).setConstant(7.0);
         block(1, 50) = 1.0;
-        QCOMPARE(averaging.update(block), std::vector<int>{1});
-        QCOMPARE(averaging.evoked().evoked.front().nave, 1);
-        QCOMPARE(averaging.evoked().evoked.front().data.cols(), 40);
-        QVERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 20) - 7.0) < 1e-12);
+        MNE_COMPARE(averaging.update(block), std::vector<int>{1});
+        MNE_COMPARE(averaging.evoked().evoked.front().nave, 1);
+        MNE_COMPARE(averaging.evoked().evoked.front().data.cols(), 40);
+        MNE_VERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 20) - 7.0) < 1e-12);
 
         averaging.reset();
-        QVERIFY(averaging.evoked().evoked.empty());
+        MNE_VERIFY(averaging.evoked().evoked.empty());
     }
 
     void rtAveraging_countsEveryOnsetOnce()
@@ -246,12 +248,12 @@ private slots:
                 changed.push_back(code);
         }
         // The epochs at 100 and 130 complete in the same block
-        QCOMPARE(changed, (std::vector<int>{2, 2, 2, 2}));
+        MNE_COMPARE(changed, (std::vector<int>{2, 2, 2, 2}));
 
         const Evoked& evoked = averaging.evoked().evoked.front();
-        QCOMPARE(evoked.nave, 5);
+        MNE_COMPARE(evoked.nave, 5);
         const double meanOnset = (100.0 + 130.0 + 300.0 + 600.0 + 800.0) / 5.0;
-        QVERIFY(std::fabs(evoked.data(0, 5) - meanOnset) < 1e-9);
+        MNE_VERIFY(std::fabs(evoked.data(0, 5) - meanOnset) < 1e-9);
     }
 
     void rtAveraging_skipsIncompleteAndRejectedEpochs()
@@ -267,10 +269,10 @@ private slots:
         for (int start = 0; start < stream.cols(); start += 40)
             (void)averaging.update(stream.middleCols(start, std::min<int>(40, static_cast<int>(stream.cols()) - start)));
 
-        QCOMPARE(averaging.evoked().evoked.size(), 1);
+        MNE_COMPARE(averaging.evoked().evoked.size(), 1);
         const Evoked& evoked = averaging.evoked().evoked.front();
-        QCOMPARE(evoked.nave, 1);
-        QVERIFY(std::fabs(evoked.data(0, 20) - 1e-12) < 1e-24);
+        MNE_COMPARE(evoked.nave, 1);
+        MNE_VERIFY(std::fabs(evoked.data(0, 20) - 1e-12) < 1e-24);
     }
 
     void rtAveraging_movingWindowStaysExact()
@@ -290,8 +292,8 @@ private slots:
             (void)averaging.update(block);
         }
         const double expected = (amplitudes[497] + amplitudes[498] + amplitudes[499]) / 3.0;
-        QCOMPARE(averaging.evoked().evoked.front().nave, 3);
-        QVERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 0) - expected) < 1e-12 * std::fabs(expected) + 1e-15);
+        MNE_COMPARE(averaging.evoked().evoked.front().nave, 3);
+        MNE_VERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 0) - expected) < 1e-12 * std::fabs(expected) + 1e-15);
     }
 
     //=========================================================================
@@ -300,8 +302,8 @@ private slots:
     void fiffInfo_syntheticChannels()
     {
         std::shared_ptr<Info> info = createSyntheticInfo(20, 1000.0f);
-        QCOMPARE(info->nchan, 21); // 20 MEG + 1 STI
-        QVERIFY(qFuzzyCompare(info->sfreq, 1000.0f));
+        MNE_COMPARE(info->nchan, 21); // 20 MEG + 1 STI
+        MNE_VERIFY(mne::test::fuzzy_compare(info->sfreq, 1000.0f));
     }
 
     //=========================================================================
@@ -310,13 +312,13 @@ private slots:
     void data_rtAveraging_matchesOfflineAverage()
     {
         if (!hasData())
-            QSKIP("No test data");
-        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+            MNE_SKIP("No test data");
+        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
         std::shared_ptr<Info> info = std::make_shared<Info>(raw.info);
         const int stiIdx = mne::index_of(info->ch_names, "STI 014");
-        QVERIFY(stiIdx >= 0);
+        MNE_VERIFY(stiIdx >= 0);
         MatrixXd data, times;
-        QVERIFY(raw.read_raw_segment(data, times));
+        MNE_VERIFY(raw.read_raw_segment(data, times));
 
         const int pre = 50;
         const int post = 100;
@@ -332,7 +334,7 @@ private slots:
                 ++nave;
             }
         }
-        QVERIFY(nave > 3);
+        MNE_VERIFY(nave > 3);
         expected /= nave;
 
         EvokedStream averaging(info, {.pre_stim = pre, .post_stim = post, .trigger_channel = stiIdx, .averages = 1000});
@@ -341,14 +343,14 @@ private slots:
 
         Evoked evoked;
         for (const Evoked& candidate : averaging.evoked().evoked) {
-            if (candidate.comment == QString::number(code))
+            if (candidate.comment == std::to_string(code))
                 evoked = candidate;
         }
-        QCOMPARE(evoked.nave, nave);
+        MNE_COMPARE(evoked.nave, nave);
         const MatrixXd diff = evoked.data - expected;
         for (int ch = 0; ch < data.rows(); ++ch) {
             const double scale = expected.row(ch).cwiseAbs().maxCoeff();
-            QVERIFY2(diff.row(ch).cwiseAbs().maxCoeff() <= 1e-9 * scale + 1e-30, info->ch_names.at(ch).c_str());
+            MNE_VERIFY2(diff.row(ch).cwiseAbs().maxCoeff() <= 1e-9 * scale + 1e-30, info->ch_names.at(ch).c_str());
         }
     }
 
@@ -358,22 +360,22 @@ private slots:
     void data_filterRealRawData()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QFile file(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
-        if (!file.exists())
-            QSKIP("Raw file not found");
+            MNE_SKIP("No test data");
+        const std::filesystem::path file = mne::path_from_utf8(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Raw file not found");
 
-        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
 
         // Read a small segment
         MatrixXd data, times;
         fiff_int_t from = raw.first_samp;
-        fiff_int_t to = qMin(raw.first_samp + 1000, raw.last_samp);
+        fiff_int_t to = std::min(raw.first_samp + 1000, raw.last_samp);
         if (!raw.read_raw_segment(data, times, from, to))
-            QSKIP("Segment read failed");
+            MNE_SKIP("Segment read failed");
 
         // Apply bandpass filter to a subset of channels
-        int nCh = qMin(10, (int)data.rows());
+        int nCh = std::min(10, (int)data.rows());
         MatrixXd subset = data.topRows(nCh);
 
         FilterKernel kernel = FilterKernel("data_bp", 2, // BPF=2
@@ -388,8 +390,8 @@ private slots:
             filtered.row(r) = row;
         }
 
-        QVERIFY(filtered.allFinite());
-        QCOMPARE(filtered.rows(), (Index)nCh);
+        MNE_VERIFY(filtered.allFinite());
+        MNE_COMPARE(filtered.rows(), (Index)nCh);
     }
 
     //=========================================================================
@@ -398,17 +400,17 @@ private slots:
     void data_computeAverageFromRawEvents()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QFile file(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
-        if (!file.exists())
-            QSKIP("Raw file not found");
+            MNE_SKIP("No test data");
+        const std::filesystem::path file = mne::path_from_utf8(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Raw file not found");
 
-        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
         const MatrixXi events = deriveStimEvents(raw);
-        QVERIFY(events.rows() > 0);
+        MNE_VERIFY(events.rows() > 0);
 
         const std::vector<int> codes = uniqueEventCodes(events, 1);
-        QVERIFY(!codes.empty());
+        MNE_VERIFY(!codes.empty());
 
         const Evoked evoked = Epochs::computeAverage(raw,
                                                      events,
@@ -420,26 +422,26 @@ private slots:
                                                      0.0f,
                                                      {});
 
-        QVERIFY(evoked.data.size() > 0);
-        QCOMPARE(evoked.data.rows(), static_cast<Index>(raw.info.nchan));
-        QVERIFY(evoked.nave > 0);
-        QVERIFY(qAbs(evoked.baseline.first + 0.1f) < 1e-6f);
-        QVERIFY(qAbs(evoked.baseline.second - 0.0f) < 1e-6f);
+        MNE_VERIFY(evoked.data.size() > 0);
+        MNE_COMPARE(evoked.data.rows(), static_cast<Index>(raw.info.nchan));
+        MNE_VERIFY(evoked.nave > 0);
+        MNE_VERIFY(std::abs(evoked.baseline.first + 0.1f) < 1e-6f);
+        MNE_VERIFY(std::abs(evoked.baseline.second - 0.0f) < 1e-6f);
         // Like mne's Evoked.first/last: the samples of tmin and tmax relative to the event
         const int from = static_cast<int>(std::lround(-0.1 * raw.info.sfreq));
         const int to = static_cast<int>(std::lround(0.3 * raw.info.sfreq));
-        QCOMPARE(evoked.first, from);
-        QCOMPARE(evoked.last, to);
-        QCOMPARE(evoked.data.cols(), static_cast<Index>(to - from + 1));
+        MNE_COMPARE(evoked.first, from);
+        MNE_COMPARE(evoked.last, to);
+        MNE_COMPARE(evoked.data.cols(), static_cast<Index>(to - from + 1));
         // Without a matching event there is nothing to average
-        QCOMPARE(Epochs::computeAverage(raw, events, -0.1f, 0.3f, 9999, false, 0.0f, 0.0f, {}).data.size(), Index(0));
+        MNE_COMPARE(Epochs::computeAverage(raw, events, -0.1f, 0.3f, 9999, false, 0.0f, 0.0f, {}).data.size(), Index(0));
 
         // Filtered epochs are the epochs of the filtered recording, sampled like mne.Epochs
         const RowVectorXi picks = RowVectorXi::LinSpaced(raw.info.nchan, 0, raw.info.nchan - 1);
         const FilterKernel kernel("data_bp", 2, 256, 10.0 / raw.info.sfreq, 30.0 / raw.info.sfreq, 1.0 / raw.info.sfreq, raw.info.sfreq, 0);
         const Evoked filtered = mne::compute_filtered_average(raw, events, -0.1f, 0.3f, codes.front(), true, -0.1f, 0.0f, {}, kernel);
         MatrixXd all, allTimes;
-        QVERIFY(raw.read_raw_segment(all, allTimes, raw.first_samp, raw.last_samp, picks));
+        MNE_VERIFY(raw.read_raw_segment(all, allTimes, raw.first_samp, raw.last_samp, picks));
         const MatrixXd allFiltered = mne::filter_data(all, kernel);
         const int delay = kernel.filter_order() / 2;
         MatrixXd sum = MatrixXd::Zero(all.rows(), to - from + 1);
@@ -453,15 +455,15 @@ private slots:
             sum += epoch;
             ++nave;
         }
-        QVERIFY(nave > 1);
-        QCOMPARE(filtered.nave, nave);
-        QCOMPARE(filtered.first, from);
-        QCOMPARE(filtered.last, to);
-        QCOMPARE(filtered.data.cols(), sum.cols());
-        QVERIFY2((filtered.data - sum / nave).cwiseAbs().maxCoeff() < 1e-6 * sum.cwiseAbs().maxCoeff() / nave,
-                 qPrintable(QString::number((filtered.data - sum / nave).cwiseAbs().maxCoeff())));
-        QVERIFY(qAbs(filtered.baseline.first + 0.1f) < 1e-6f);
-        QCOMPARE(mne::compute_filtered_average(raw, events, -0.1f, 0.3f, 9999, false, 0.0f, 0.0f, {}, kernel).data.size(), Index(0));
+        MNE_VERIFY(nave > 1);
+        MNE_COMPARE(filtered.nave, nave);
+        MNE_COMPARE(filtered.first, from);
+        MNE_COMPARE(filtered.last, to);
+        MNE_COMPARE(filtered.data.cols(), sum.cols());
+        MNE_VERIFY2((filtered.data - sum / nave).cwiseAbs().maxCoeff() < 1e-6 * sum.cwiseAbs().maxCoeff() / nave,
+                    std::format("{}", (filtered.data - sum / nave).cwiseAbs().maxCoeff()));
+        MNE_VERIFY(std::abs(filtered.baseline.first + 0.1f) < 1e-6f);
+        MNE_COMPARE(mne::compute_filtered_average(raw, events, -0.1f, 0.3f, 9999, false, 0.0f, 0.0f, {}, kernel).data.size(), Index(0));
     }
 
     //=========================================================================
@@ -470,17 +472,17 @@ private slots:
     void data_averageCategoriesFromRawEvents()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QFile file(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
-        if (!file.exists())
-            QSKIP("Raw file not found");
+            MNE_SKIP("No test data");
+        const std::filesystem::path file = mne::path_from_utf8(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Raw file not found");
 
-        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
         const MatrixXi events = deriveStimEvents(raw);
-        QVERIFY(events.rows() > 0);
+        MNE_VERIFY(events.rows() > 0);
 
         const std::vector<int> codes = uniqueEventCodes(events, 4);
-        QVERIFY(codes.size() >= 2);
+        MNE_VERIFY(codes.size() >= 2);
 
         mne::StringList comments;
         for (int code : codes) {
@@ -494,14 +496,14 @@ private slots:
                                                               -0.1f,
                                                               0.3f,
                                                               {},
-                                                              qMakePair(-0.1f, 0.0f),
+                                                              std::make_pair(-0.1f, 0.0f),
                                                               false);
 
-        QCOMPARE(evokedSet.evoked.size(), codes.size());
+        MNE_COMPARE(evokedSet.evoked.size(), codes.size());
         for (int index = 0; index < std::ssize(evokedSet.evoked); ++index) {
-            QVERIFY(evokedSet.evoked.at(index).data.size() > 0);
-            QCOMPARE(evokedSet.evoked.at(index).comment, comments.at(index));
-            QVERIFY(evokedSet.evoked.at(index).nave > 0);
+            MNE_VERIFY(evokedSet.evoked.at(index).data.size() > 0);
+            MNE_COMPARE(evokedSet.evoked.at(index).comment, comments.at(index));
+            MNE_VERIFY(evokedSet.evoked.at(index).nave > 0);
         }
     }
 
@@ -511,17 +513,17 @@ private slots:
     void data_computeCovarianceFromRawEvents()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QFile file(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
-        if (!file.exists())
-            QSKIP("Raw file not found");
+            MNE_SKIP("No test data");
+        const std::filesystem::path file = mne::path_from_utf8(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Raw file not found");
 
-        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
         const MatrixXi events = deriveStimEvents(raw);
-        QVERIFY(events.rows() > 0);
+        MNE_VERIFY(events.rows() > 0);
 
         const std::vector<int> codes = uniqueEventCodes(events, 4);
-        QVERIFY(!codes.empty());
+        MNE_VERIFY(!codes.empty());
 
         const Covariance cov = Covariance::compute_from_epochs(raw,
                                                                events,
@@ -533,11 +535,11 @@ private slots:
                                                                true,
                                                                true);
 
-        QVERIFY(!cov.empty());
-        QCOMPARE(cov.dim, raw.info.nchan);
-        QCOMPARE(cov.data.rows(), static_cast<Index>(raw.info.nchan));
-        QCOMPARE(cov.data.cols(), static_cast<Index>(raw.info.nchan));
-        QVERIFY(cov.nfree > 0);
+        MNE_VERIFY(!cov.empty());
+        MNE_COMPARE(cov.dim, raw.info.nchan);
+        MNE_COMPARE(cov.data.rows(), static_cast<Index>(raw.info.nchan));
+        MNE_COMPARE(cov.data.cols(), static_cast<Index>(raw.info.nchan));
+        MNE_VERIFY(cov.nfree > 0);
     }
 
     //=========================================================================
@@ -546,16 +548,16 @@ private slots:
     void data_detectTriggers()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QFile file(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
-        if (!file.exists())
-            QSKIP("Raw file not found");
+            MNE_SKIP("No test data");
+        const std::filesystem::path file = mne::path_from_utf8(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Raw file not found");
 
-        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
         MatrixXd data, times;
-        QVERIFY(raw.read_raw_segment(data, times));
+        MNE_VERIFY(raw.read_raw_segment(data, times));
         const int stiIdx = mne::index_of(raw.info.ch_names, "STI 014");
-        QVERIFY(stiIdx >= 0);
+        MNE_VERIFY(stiIdx >= 0);
 
         // Rising stim onsets with their codes, as read from the stim channel directly
         const MatrixXi events = deriveStimEvents(raw);
@@ -564,9 +566,9 @@ private slots:
             if (events(row, 1) == 0)
                 expected.push_back({static_cast<int>(events(row, 0) - raw.first_samp), static_cast<double>(events(row, 2))});
         }
-        QVERIFY(expected.size() > 10);
+        MNE_VERIFY(expected.size() > 10);
 
-        QVERIFY(mne::detect_trigger_flanks_max(data, stiIdx, 0, 0.5, false, 20) == expected);
+        MNE_VERIFY(mne::detect_trigger_flanks_max(data, stiIdx, 0, 0.5, false, 20) == expected);
     }
 
     //=========================================================================
@@ -575,22 +577,22 @@ private slots:
     void data_evokedSetReadAndPick()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QString path = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("Evoked file not found");
+            MNE_SKIP("No test data");
+        std::string path = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Evoked file not found");
 
-        EvokedSet evokedSet = read_evokeds(path.toStdU16String()).value();
-        QVERIFY(evokedSet.evoked.size() > 0);
+        EvokedSet evokedSet = read_evokeds(path).value();
+        MNE_VERIFY(evokedSet.evoked.size() > 0);
 
         // Pick first 50 channels
         StringList picks;
-        for (int i = 0; i < qMin(50, evokedSet.info.nchan); ++i)
+        for (int i = 0; i < std::min(50, evokedSet.info.nchan); ++i)
             picks.push_back(evokedSet.info.ch_names[i]);
 
         EvokedSet picked = evokedSet.pick_channels(picks);
-        QCOMPARE(picked.info.nchan, picks.size());
+        MNE_COMPARE(picked.info.nchan, picks.size());
     }
 
     void cleanupTestCase()
@@ -598,5 +600,4 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestEngineEvokedStream)
-#include "test_engine_evoked_stream.moc"
+MNE_TEST_MAIN(TestEngineEvokedStream, MNE_TEST(rtAveraging_baselineAndTimes), MNE_TEST(rtAveraging_settingsKeepOrDropTheEpochs), MNE_TEST(rtAveraging_countsEveryOnsetOnce), MNE_TEST(rtAveraging_skipsIncompleteAndRejectedEpochs), MNE_TEST(rtAveraging_movingWindowStaysExact), MNE_TEST(fiffInfo_syntheticChannels), MNE_TEST(data_rtAveraging_matchesOfflineAverage), MNE_TEST(data_filterRealRawData), MNE_TEST(data_computeAverageFromRawEvents), MNE_TEST(data_averageCategoriesFromRawEvents), MNE_TEST(data_computeCovarianceFromRawEvents), MNE_TEST(data_detectTriggers), MNE_TEST(data_evokedSetReadAndPick))

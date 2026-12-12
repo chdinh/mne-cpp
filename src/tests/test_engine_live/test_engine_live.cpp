@@ -19,6 +19,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/acq/sample_stream.h>
 #include <mne/acq/stream_error.h>
 #include <mne/acq/stream_info.h>
@@ -44,12 +45,7 @@
 #include <mne/mna/engine_setup.h>
 #include <mne/mna/parameter_tree.h>
 #include <mne/mna/pipeline_node.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest/QtTest>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -73,6 +69,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -303,11 +300,9 @@ EvokedStream::Settings evoked_settings(int averages, std::vector<int> codes)
 /**
  * DECLARE CLASS TestEngineLive
  */
-class TestEngineLive : public QObject
+class TestEngineLive
 {
-    Q_OBJECT
-
-private slots:
+public:
     void parameterValues();
     void filterChangeAtSample();
     void mailboxOverflow();
@@ -327,81 +322,81 @@ void TestEngineLive::parameterValues()
 {
     const std::vector<NodeParameterInfo> infos = FilterStream::parameter_infos();
     const auto order = std::ranges::find(infos, "order", &NodeParameterInfo::id);
-    QVERIFY(order != infos.end());
+    MNE_VERIFY(order != infos.end());
     // An integer-valued double becomes an integer; a fraction or a value out of range is refused
-    QCOMPARE(std::get<std::int64_t>(*check_parameter_value(*order, 6.0)), std::int64_t{6});
-    QVERIFY(!check_parameter_value(*order, 2.5));
-    QCOMPARE(check_parameter_value(*order, std::int64_t{40}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(std::get<std::int64_t>(*check_parameter_value(*order, 6.0)), std::int64_t{6});
+    MNE_VERIFY(!check_parameter_value(*order, 2.5));
+    MNE_COMPARE(check_parameter_value(*order, std::int64_t{40}).error().code, EngineErrorCode::InvalidParameter);
     const auto type = std::ranges::find(infos, "type", &NodeParameterInfo::id);
-    QVERIFY(check_parameter_value(*type, std::string("highpass")));
-    QVERIFY(!check_parameter_value(*type, std::string("comb")));
-    QVERIFY(!check_parameter_value(*type, 1.0));
+    MNE_VERIFY(check_parameter_value(*type, std::string("highpass")));
+    MNE_VERIFY(!check_parameter_value(*type, std::string("comb")));
+    MNE_VERIFY(!check_parameter_value(*type, 1.0));
     // JSON round trip, also of lists
     const std::vector<NodeParameterInfo> evoked = EvokedStream::parameter_infos();
     const auto codes = std::ranges::find(evoked, "event_codes", &NodeParameterInfo::id);
-    QVERIFY(codes != evoked.end());
+    MNE_VERIFY(codes != evoked.end());
     const NodeParameterValue list = std::vector<double>{1.0, 2.0};
-    QCOMPARE(std::get<std::vector<double>>(*parameter_from_json(*codes, parameter_to_json(list))), (std::vector<double>{1.0, 2.0}));
-    QVERIFY(!parameter_from_json(*codes, JSONValue("1,2")));
-    QCOMPARE(to_string(ParameterApply::Restart), std::string_view("restart_required"));
-    QCOMPARE(to_string(NodeParameterType::List), std::string_view("list"));
+    MNE_COMPARE(std::get<std::vector<double>>(*parameter_from_json(*codes, parameter_to_json(list))), (std::vector<double>{1.0, 2.0}));
+    MNE_VERIFY(!parameter_from_json(*codes, JSONValue("1,2")));
+    MNE_COMPARE(to_string(ParameterApply::Restart), std::string_view("restart_required"));
+    MNE_COMPARE(to_string(NodeParameterType::List), std::string_view("list"));
     // The registry knows the parameters before a node exists
-    QCOMPARE(NodeRegistry::instance().parameters("filter_stream").size(), infos.size());
-    QVERIFY(!NodeRegistry::instance().parameters("evoked_stream").empty());
-    QVERIFY(!NodeRegistry::instance().parameters("display_output").empty());
-    QVERIFY(NodeRegistry::instance().parameters("stream_source").empty());
+    MNE_COMPARE(NodeRegistry::instance().parameters("filter_stream").size(), infos.size());
+    MNE_VERIFY(!NodeRegistry::instance().parameters("evoked_stream").empty());
+    MNE_VERIFY(!NodeRegistry::instance().parameters("display_output").empty());
+    MNE_VERIFY(NodeRegistry::instance().parameters("stream_source").empty());
     // The other types, ranges and conversions
     const NodeParameterInfo flag{.id = "flag", .type = NodeParameterType::Bool};
-    QVERIFY(check_parameter_value(flag, true));
-    QVERIFY(!check_parameter_value(flag, 1.0));
-    QVERIFY(std::get<bool>(*parameter_from_json(flag, JSONValue(true))));
+    MNE_VERIFY(check_parameter_value(flag, true));
+    MNE_VERIFY(!check_parameter_value(flag, 1.0));
+    MNE_VERIFY(std::get<bool>(*parameter_from_json(flag, JSONValue(true))));
     const NodeParameterInfo text{.id = "text", .type = NodeParameterType::Text};
-    QCOMPARE(std::get<std::string>(*parameter_from_json(text, JSONValue("abc"))), std::string("abc"));
-    QVERIFY(!check_parameter_value(text, true));
+    MNE_COMPARE(std::get<std::string>(*parameter_from_json(text, JSONValue("abc"))), std::string("abc"));
+    MNE_VERIFY(!check_parameter_value(text, true));
     const NodeParameterInfo level{.id = "level", .type = NodeParameterType::Double, .minimum = 0.0, .maximum = 1.0};
-    QCOMPARE(std::get<double>(*check_parameter_value(level, std::int64_t{1})), 1.0);
-    QVERIFY(!check_parameter_value(level, 2.0));
-    QVERIFY(!check_parameter_value(level, std::string("x")));
+    MNE_COMPARE(std::get<double>(*check_parameter_value(level, std::int64_t{1})), 1.0);
+    MNE_VERIFY(!check_parameter_value(level, 2.0));
+    MNE_VERIFY(!check_parameter_value(level, std::string("x")));
     const NodeParameterInfo bounded{.id = "bounded", .type = NodeParameterType::List, .minimum = 0.0, .maximum = 1.0};
-    QVERIFY(!check_parameter_value(bounded, std::vector<double>{0.5, 2.0}));
-    QVERIFY(!parameter_from_json(bounded, JSONValue(JSONArray{0.5, "x"})));
-    QVERIFY(parameter_to_json(NodeParameterValue{}).is_null());
-    QVERIFY(!check_parameter_value(level, NodeParameterValue{}));
+    MNE_VERIFY(!check_parameter_value(bounded, std::vector<double>{0.5, 2.0}));
+    MNE_VERIFY(!parameter_from_json(bounded, JSONValue(JSONArray{0.5, "x"})));
+    MNE_VERIFY(parameter_to_json(NodeParameterValue{}).is_null());
+    MNE_VERIFY(!check_parameter_value(level, NodeParameterValue{}));
     for (const NodeParameterType kind : {NodeParameterType::Bool, NodeParameterType::Int, NodeParameterType::Double, NodeParameterType::Choice, NodeParameterType::Text}) {
-        QVERIFY(!to_string(kind).empty());
+        MNE_VERIFY(!to_string(kind).empty());
     }
-    QCOMPARE(to_string(ParameterApply::Immediate), std::string_view("immediate"));
-    QCOMPARE(to_string(ParameterApply::BlockBoundary), std::string_view("block_boundary"));
+    MNE_COMPARE(to_string(ParameterApply::Immediate), std::string_view("immediate"));
+    MNE_COMPARE(to_string(ParameterApply::BlockBoundary), std::string_view("block_boundary"));
 
     // A filter that is not prepared takes a value at once
     FilterStream unprepared(FilterStream::Settings{});
     for (const char* name : {"lowpass", "highpass", "bandstop", "bandpass"}) {
-        QVERIFY(unprepared.stage_parameter("type", std::string(name)).value() == nullptr);
-        QCOMPARE(std::get<std::string>(*unprepared.parameter("type")), std::string(name));
+        MNE_VERIFY(unprepared.stage_parameter("type", std::string(name)).value() == nullptr);
+        MNE_COMPARE(std::get<std::string>(*unprepared.parameter("type")), std::string(name));
     }
-    QVERIFY(!unprepared.stage_parameter("nope", 1.0));
-    QVERIFY(!unprepared.parameter("nope"));
+    MNE_VERIFY(!unprepared.stage_parameter("nope", 1.0));
+    MNE_VERIFY(!unprepared.parameter("nope"));
 
     // The noise spectrum changes by restart
     NoisePSDStream psd(128, 1000.0, 4);
-    QCOMPARE(psd.parameters().size(), std::size_t{2});
-    QCOMPARE(std::get<std::int64_t>(*psd.parameter("fft_length")), std::int64_t{128});
-    QVERIFY(!psd.parameter("nope"));
+    MNE_COMPARE(psd.parameters().size(), std::size_t{2});
+    MNE_COMPARE(std::get<std::int64_t>(*psd.parameter("fft_length")), std::int64_t{128});
+    MNE_VERIFY(!psd.parameter("nope"));
     auto fewer = psd.replacement("blocks", std::int64_t{8});
-    QVERIFY(fewer);
-    QCOMPARE(std::get<std::int64_t>(*(*fewer)->parameter("blocks")), std::int64_t{8});
-    QVERIFY(psd.replacement("fft_length", std::int64_t{256}));
-    QVERIFY(!psd.replacement("nope", std::int64_t{1}));
-    QVERIFY(!psd.stage_parameter("blocks", std::int64_t{2}));
+    MNE_VERIFY(fewer);
+    MNE_COMPARE(std::get<std::int64_t>(*(*fewer)->parameter("blocks")), std::int64_t{8});
+    MNE_VERIFY(psd.replacement("fft_length", std::int64_t{256}));
+    MNE_VERIFY(!psd.replacement("nope", std::int64_t{1}));
+    MNE_VERIFY(!psd.stage_parameter("blocks", std::int64_t{2}));
 
     // A node without parameters refuses every one
     Probe probe;
-    QVERIFY(probe.parameters().empty());
-    QVERIFY(!probe.parameter("x"));
-    QVERIFY(!probe.stage_parameter("x", 1.0));
-    QCOMPARE(probe.replacement("x", 1.0).error().code, EngineErrorCode::Failed);
-    QVERIFY(probe.published_results().empty());
-    QCOMPARE(probe.result_summary("x").error().code, EngineErrorCode::UnknownData);
+    MNE_VERIFY(probe.parameters().empty());
+    MNE_VERIFY(!probe.parameter("x"));
+    MNE_VERIFY(!probe.stage_parameter("x", 1.0));
+    MNE_COMPARE(probe.replacement("x", 1.0).error().code, EngineErrorCode::Failed);
+    MNE_VERIFY(probe.published_results().empty());
+    MNE_COMPARE(probe.result_summary("x").error().code, EngineErrorCode::UnknownData);
 }
 
 //=============================================================================================================
@@ -415,53 +410,53 @@ void TestEngineLive::filterChangeAtSample()
     graph.add("source", std::make_shared<SyntheticSource>(21)).add("filter", filter).add("probe", probe);
     graph.connect("source", "filter").connect("filter", "probe");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 50});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     CompiledGraph& g = **compiled;
 
     // Set before the run, to apply from sample 520: the first block that starts at or after it starts at 550
     auto ticket = g.set_parameter("filter", "h_freq", 40.0, 520);
-    QVERIFY(ticket);
-    QCOMPARE(std::get<double>(*g.parameter("filter", "h_freq")), 40.0);
-    QCOMPARE(g.pending_parameters(), std::size_t{1});
-    QVERIFY(run_blocks(g, 20));
+    MNE_VERIFY(ticket);
+    MNE_COMPARE(std::get<double>(*g.parameter("filter", "h_freq")), 40.0);
+    MNE_COMPARE(g.pending_parameters(), std::size_t{1});
+    MNE_VERIFY(run_blocks(g, 20));
     const std::vector<ParameterCommit> commits = g.retire_parameters();
-    QCOMPARE(commits.size(), std::size_t{1});
-    QCOMPARE(commits.front().ticket, *ticket);
-    QCOMPARE(commits.front().node, std::string("filter"));
-    QCOMPARE(commits.front().parameter, std::string("h_freq"));
-    QCOMPARE(commits.front().sample, std::uint64_t{550});
-    QCOMPARE(commits.front().block, std::uint64_t{11});
-    QVERIFY(!commits.front().restarted);
-    QCOMPARE(g.pending_parameters(), std::size_t{0});
+    MNE_COMPARE(commits.size(), std::size_t{1});
+    MNE_COMPARE(commits.front().ticket, *ticket);
+    MNE_COMPARE(commits.front().node, std::string("filter"));
+    MNE_COMPARE(commits.front().parameter, std::string("h_freq"));
+    MNE_COMPARE(commits.front().sample, std::uint64_t{550});
+    MNE_COMPARE(commits.front().block, std::uint64_t{11});
+    MNE_VERIFY(!commits.front().restarted);
+    MNE_COMPARE(g.pending_parameters(), std::size_t{0});
 
     const std::vector<ExecutionEvent> events = g.take_events();
     const auto committed = std::ranges::find(events, ExecutionEventKind::ParameterCommitted, &ExecutionEvent::kind);
-    QVERIFY(committed != events.end());
-    QCOMPARE(committed->value, std::int64_t{550});
-    QCOMPARE(to_string(ExecutionEventKind::ParameterCommitted), std::string_view("ParameterCommitted"));
+    MNE_VERIFY(committed != events.end());
+    MNE_COMPARE(committed->value, std::int64_t{550});
+    MNE_COMPARE(to_string(ExecutionEventKind::ParameterCommitted), std::string_view("ParameterCommitted"));
 
     // Bit-identical to filtering with the old sections up to sample 550 and the new ones from there, state carried
     FilterStream::Settings after = before;
     after.h_freq = 40.0;
-    QVERIFY(probe->history.leftCols(1000) == reference_filter(before, after, 550, 1000));
+    MNE_VERIFY(probe->history.leftCols(1000) == reference_filter(before, after, 550, 1000));
 
     // Errors: unknown node or parameter, a value out of range, a cut-off above Nyquist
-    QCOMPARE(g.set_parameter("nope", "h_freq", 1.0).error().code, EngineErrorCode::UnknownData);
-    QCOMPARE(g.set_parameter("filter", "nope", 1.0).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(g.set_parameter("filter", "order", std::int64_t{0}).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(g.set_parameter("filter", "h_freq", 600.0).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(std::get<double>(*g.parameter("filter", "h_freq")), 40.0);
-    QCOMPARE(g.parameter("nope", "h_freq").error().code, EngineErrorCode::UnknownData);
-    QCOMPARE(g.parameter("filter", "nope").error().code, EngineErrorCode::InvalidParameter);
-    QVERIFY(g.parameters("nope").empty());
+    MNE_COMPARE(g.set_parameter("nope", "h_freq", 1.0).error().code, EngineErrorCode::UnknownData);
+    MNE_COMPARE(g.set_parameter("filter", "nope", 1.0).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(g.set_parameter("filter", "order", std::int64_t{0}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(g.set_parameter("filter", "h_freq", 600.0).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(std::get<double>(*g.parameter("filter", "h_freq")), 40.0);
+    MNE_COMPARE(g.parameter("nope", "h_freq").error().code, EngineErrorCode::UnknownData);
+    MNE_COMPARE(g.parameter("filter", "nope").error().code, EngineErrorCode::InvalidParameter);
+    MNE_VERIFY(g.parameters("nope").empty());
     // Another type with another number of sections starts the sections from zero
-    QVERIFY(g.set_parameter("filter", "type", std::string("bandstop")));
-    QVERIFY(g.set_parameter("filter", "order", std::int64_t{2}));
-    QVERIFY(run_blocks(g, 1));
-    QCOMPARE(filter->sections().size(), IIRFilter::designButterworth(2, IIRFilter::BandStop, 1.0, 40.0, kSfreq).size());
-    QCOMPARE(filter->settings().order, 2);
-    QVERIFY(probe->history.middleCols(1000, 50).allFinite());
-    QCOMPARE(to_string(EngineErrorCode::Busy), std::string_view("Busy"));
+    MNE_VERIFY(g.set_parameter("filter", "type", std::string("bandstop")));
+    MNE_VERIFY(g.set_parameter("filter", "order", std::int64_t{2}));
+    MNE_VERIFY(run_blocks(g, 1));
+    MNE_COMPARE(filter->sections().size(), IIRFilter::designButterworth(2, IIRFilter::BandStop, 1.0, 40.0, kSfreq).size());
+    MNE_COMPARE(filter->settings().order, 2);
+    MNE_VERIFY(probe->history.middleCols(1000, 50).allFinite());
+    MNE_COMPARE(to_string(EngineErrorCode::Busy), std::string_view("Busy"));
 }
 
 //=============================================================================================================
@@ -473,26 +468,26 @@ void TestEngineLive::mailboxOverflow()
     graph.add("source", std::make_shared<SyntheticSource>(4)).add("filter", filter);
     graph.connect("source", "filter");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 10});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     CompiledGraph& g = **compiled;
     // Nothing runs: the mailbox fills up, and the next change is refused without waiting
     for (std::size_t k = 0; k < CompiledGraph::kParameterCapacity; ++k) {
-        QVERIFY(g.set_parameter("filter", "h_freq", 50.0 + static_cast<double>(k)));
+        MNE_VERIFY(g.set_parameter("filter", "h_freq", 50.0 + static_cast<double>(k)));
     }
-    QCOMPARE(g.set_parameter("filter", "h_freq", 10.0).error().code, EngineErrorCode::Busy);
-    QCOMPARE(g.pending_parameters(), CompiledGraph::kParameterCapacity);
+    MNE_COMPARE(g.set_parameter("filter", "h_freq", 10.0).error().code, EngineErrorCode::Busy);
+    MNE_COMPARE(g.pending_parameters(), CompiledGraph::kParameterCapacity);
     // One block commits them all in order; set_parameter() retires them itself when the mailbox is full
-    QVERIFY(run_blocks(g, 1));
-    QVERIFY(g.set_parameter("filter", "h_freq", 10.0));
-    QVERIFY(run_blocks(g, 1));
+    MNE_VERIFY(run_blocks(g, 1));
+    MNE_VERIFY(g.set_parameter("filter", "h_freq", 10.0));
+    MNE_VERIFY(run_blocks(g, 1));
     const std::vector<ParameterCommit> commits = g.retire_parameters();
-    QCOMPARE(commits.size(), CompiledGraph::kParameterCapacity + 1);
-    QCOMPARE(std::get<double>(commits[CompiledGraph::kParameterCapacity - 1].value), 50.0 + static_cast<double>(CompiledGraph::kParameterCapacity - 1));
-    QCOMPARE(commits.front().sample, std::uint64_t{0});
-    QCOMPARE(commits.back().sample, std::uint64_t{10});
-    QCOMPARE(filter->settings().h_freq, 10.0);
+    MNE_COMPARE(commits.size(), CompiledGraph::kParameterCapacity + 1);
+    MNE_COMPARE(std::get<double>(commits[CompiledGraph::kParameterCapacity - 1].value), 50.0 + static_cast<double>(CompiledGraph::kParameterCapacity - 1));
+    MNE_COMPARE(commits.front().sample, std::uint64_t{0});
+    MNE_COMPARE(commits.back().sample, std::uint64_t{10});
+    MNE_COMPARE(filter->settings().h_freq, 10.0);
     // Changes never committed are released with their graph
-    QVERIFY(g.set_parameter("filter", "h_freq", 20.0));
+    MNE_VERIFY(g.set_parameter("filter", "h_freq", 20.0));
 }
 
 //=============================================================================================================
@@ -505,7 +500,7 @@ void TestEngineLive::concurrentChanges()
     graph.add("source", std::make_shared<SyntheticSource>(400, 200us)).add("filter", filter).add("probe", probe);
     graph.connect("source", "filter").connect("filter", "probe");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 10});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     BlockExecutor executor(*compiled);
     std::atomic<bool> done{false};
     bool ran = false;
@@ -525,19 +520,19 @@ void TestEngineLive::concurrentChanges()
         std::this_thread::sleep_for(100us);
     }
     runner.join();
-    QVERIFY(ran);
+    MNE_VERIFY(ran);
     std::vector<ParameterCommit> rest = executor.retire_parameters();
     commits.insert(commits.end(), rest.begin(), rest.end());
-    QVERIFY(set > 0);
-    QCOMPARE(commits.size() + executor.graph()->pending_parameters(), set);
+    MNE_VERIFY(set > 0);
+    MNE_COMPARE(commits.size() + executor.graph()->pending_parameters(), set);
     for (std::size_t k = 1; k < commits.size(); ++k) {
-        QVERIFY(commits[k].sample >= commits[k - 1].sample);
-        QVERIFY(commits[k].ticket > commits[k - 1].ticket);
+        MNE_VERIFY(commits[k].sample >= commits[k - 1].sample);
+        MNE_VERIFY(commits[k].ticket > commits[k - 1].ticket);
     }
     const RunStats stats = executor.stats();
-    QCOMPARE(stats.errors, std::uint64_t{0});
-    QCOMPARE(stats.gaps, std::uint64_t{0});
-    QCOMPARE(probe->count, std::size_t{400});
+    MNE_COMPARE(stats.errors, std::uint64_t{0});
+    MNE_COMPARE(stats.gaps, std::uint64_t{0});
+    MNE_COMPARE(probe->count, std::size_t{400});
 }
 
 //=============================================================================================================
@@ -550,7 +545,7 @@ void TestEngineLive::restartLosesNoSample()
     graph.add("source", std::make_shared<SyntheticSource>(300, 300us)).add("average", evoked).add("probe", probe);
     graph.connect("source", "average").connect("source", "probe");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 20});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     BlockExecutor executor(*compiled);
     bool ran = false;
     std::thread runner([&executor, &ran] { ran = executor.run().has_value(); });
@@ -559,43 +554,43 @@ void TestEngineLive::restartLosesNoSample()
     }
     // The epoch length needs a new prepare(): a rebuilt graph is swapped in at a block boundary
     auto ticket = executor.set_parameter("average", "post_stim", std::int64_t{50});
-    QVERIFY2(ticket, ticket ? "" : ticket.error().message.c_str());
+    MNE_VERIFY2(ticket, ticket ? "" : ticket.error().message.c_str());
     std::vector<ParameterCommit> commits;
     while (commits.empty() && executor.running()) {
         commits = executor.retire_parameters();
         std::this_thread::sleep_for(100us);
     }
     runner.join();
-    QVERIFY(ran);
+    MNE_VERIFY(ran);
     if (commits.empty()) {
         commits = executor.retire_parameters();
     }
-    QCOMPARE(commits.size(), std::size_t{1});
-    QVERIFY(commits.front().restarted);
-    QCOMPARE(commits.front().ticket, *ticket);
-    QCOMPARE(commits.front().sample % 20, std::uint64_t{0});
-    QVERIFY(commits.front().sample >= 100);
+    MNE_COMPARE(commits.size(), std::size_t{1});
+    MNE_VERIFY(commits.front().restarted);
+    MNE_COMPARE(commits.front().ticket, *ticket);
+    MNE_COMPARE(commits.front().sample % 20, std::uint64_t{0});
+    MNE_VERIFY(commits.front().sample >= 100);
 
     const RunStats stats = executor.stats();
-    QCOMPARE(stats.swaps, std::uint64_t{1});
-    QCOMPARE(stats.gaps, std::uint64_t{0});
-    QCOMPARE(stats.errors, std::uint64_t{0});
+    MNE_COMPARE(stats.swaps, std::uint64_t{1});
+    MNE_COMPARE(stats.gaps, std::uint64_t{0});
+    MNE_COMPARE(stats.errors, std::uint64_t{0});
     // The probe belongs to both graphs: it saw every block once, in order
-    QCOMPARE(probe->count, std::size_t{300});
+    MNE_COMPARE(probe->count, std::size_t{300});
     for (std::size_t k = 0; k < probe->count; ++k) {
-        QCOMPARE(probe->firsts[k], static_cast<std::uint64_t>(k) * 20U);
+        MNE_COMPARE(probe->firsts[k], static_cast<std::uint64_t>(k) * 20U);
     }
     const auto replaced = executor.graph()->node_as<EvokedStream>("average");
-    QVERIFY(replaced && replaced != evoked);
-    QCOMPARE(replaced->settings().post_stim, 50);
-    QCOMPARE(std::get<std::int64_t>(*executor.parameter("average", "post_stim")), std::int64_t{50});
-    QCOMPARE(executor.graph()->node("probe"), std::shared_ptr<Node>(probe));
+    MNE_VERIFY(replaced && replaced != evoked);
+    MNE_COMPARE(replaced->settings().post_stim, 50);
+    MNE_COMPARE(std::get<std::int64_t>(*executor.parameter("average", "post_stim")), std::int64_t{50});
+    MNE_COMPARE(executor.graph()->node("probe"), std::shared_ptr<Node>(probe));
     // The rebuilt graph keeps what was changed live, so a saved setup reloads with it
     ParameterTree tree;
-    QCOMPARE(executor.graph()->store_parameters(tree), std::size_t{1});
-    QCOMPARE(tree.param("average/post_stim").to_int(), 50);
+    MNE_COMPARE(executor.graph()->store_parameters(tree), std::size_t{1});
+    MNE_COMPARE(tree.param("average/post_stim").to_int(), 50);
     // A node that cannot be replaced refuses a restart
-    QCOMPARE(executor.set_parameter("probe", "x", 1.0).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(executor.set_parameter("probe", "x", 1.0).error().code, EngineErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -607,42 +602,42 @@ void TestEngineLive::evokedLiveParameters()
     graph.add("source", std::make_shared<SyntheticSource>(100)).add("average", evoked);
     graph.connect("source", "average");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 25});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     CompiledGraph& g = **compiled;
-    QVERIFY(run_blocks(g, 30)); // 750 samples: 8 onsets, the newest 4 averaged
+    MNE_VERIFY(run_blocks(g, 30)); // 750 samples: 8 onsets, the newest 4 averaged
     EvokedSet set;
-    QVERIFY(evoked->latest(set) > 0);
-    QCOMPARE(set.evoked.size(), std::size_t{1});
-    QCOMPARE(set.evoked.front().nave, 4);
+    MNE_VERIFY(evoked->latest(set) > 0);
+    MNE_COMPARE(set.evoked.size(), std::size_t{1});
+    MNE_COMPARE(set.evoked.front().nave, 4);
 
     // Fewer averages keep the newest epochs at once; more keep them and grow with the next onsets
-    QVERIFY(g.set_parameter("average", "averages", std::int64_t{2}));
-    QVERIFY(run_blocks(g, 1));
-    QVERIFY(evoked->latest(set) > 0);
-    QCOMPARE(set.evoked.front().nave, 2);
-    QVERIFY(g.set_parameter("average", "averages", std::int64_t{6}));
-    QVERIFY(run_blocks(g, 29));
-    QVERIFY(evoked->latest(set) > 0);
-    QCOMPARE(set.evoked.front().nave, 6);
-    QCOMPARE(evoked->settings().averages, 6);
+    MNE_VERIFY(g.set_parameter("average", "averages", std::int64_t{2}));
+    MNE_VERIFY(run_blocks(g, 1));
+    MNE_VERIFY(evoked->latest(set) > 0);
+    MNE_COMPARE(set.evoked.front().nave, 2);
+    MNE_VERIFY(g.set_parameter("average", "averages", std::int64_t{6}));
+    MNE_VERIFY(run_blocks(g, 29));
+    MNE_VERIFY(evoked->latest(set) > 0);
+    MNE_COMPARE(set.evoked.front().nave, 6);
+    MNE_COMPARE(evoked->settings().averages, 6);
 
     // A threshold above the pulses stops the averaging; a baseline and a limit are swapped in
-    QVERIFY(g.set_parameter("average", "trigger_threshold", 2.0));
-    QVERIFY(g.set_parameter("average", "baseline", std::vector<double>{-0.01, 0.0}));
-    QVERIFY(g.set_parameter("average", "reject_mag", 1e-9));
-    QCOMPARE(g.set_parameter("average", "baseline", std::vector<double>{0.0}).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(g.set_parameter("average", "pre_stim", std::int64_t{5}).error().code, EngineErrorCode::InvalidParameter); // needs a restart
+    MNE_VERIFY(g.set_parameter("average", "trigger_threshold", 2.0));
+    MNE_VERIFY(g.set_parameter("average", "baseline", std::vector<double>{-0.01, 0.0}));
+    MNE_VERIFY(g.set_parameter("average", "reject_mag", 1e-9));
+    MNE_COMPARE(g.set_parameter("average", "baseline", std::vector<double>{0.0}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(g.set_parameter("average", "pre_stim", std::int64_t{5}).error().code, EngineErrorCode::InvalidParameter); // needs a restart
     const std::uint64_t version = evoked->latest(set);
-    QVERIFY(run_blocks(g, 4));
-    QCOMPARE(evoked->latest(set), version);
-    QCOMPARE(g.retire_parameters().size(), std::size_t{5});
-    QCOMPARE(std::get<double>(*evoked->parameter("reject_mag")), 1e-9);
-    QCOMPARE(std::get<std::vector<double>>(*evoked->parameter("baseline")).size(), std::size_t{2});
-    QCOMPARE(std::get<double>(*evoked->parameter("trigger_threshold")), 2.0);
-    QCOMPARE(std::get<std::vector<double>>(*evoked->parameter("event_codes")), std::vector<double>{1.0});
+    MNE_VERIFY(run_blocks(g, 4));
+    MNE_COMPARE(evoked->latest(set), version);
+    MNE_COMPARE(g.retire_parameters().size(), std::size_t{5});
+    MNE_COMPARE(std::get<double>(*evoked->parameter("reject_mag")), 1e-9);
+    MNE_COMPARE(std::get<std::vector<double>>(*evoked->parameter("baseline")).size(), std::size_t{2});
+    MNE_COMPARE(std::get<double>(*evoked->parameter("trigger_threshold")), 2.0);
+    MNE_COMPARE(std::get<std::vector<double>>(*evoked->parameter("event_codes")), std::vector<double>{1.0});
     auto replacement = evoked->replacement("event_codes", std::vector<double>{1.0, 2.0});
-    QVERIFY(replacement);
-    QCOMPARE(std::dynamic_pointer_cast<EvokedStream>(*replacement)->settings().event_codes, (std::vector<int>{1, 2}));
+    MNE_VERIFY(replacement);
+    MNE_COMPARE(std::dynamic_pointer_cast<EvokedStream>(*replacement)->settings().event_codes, (std::vector<int>{1, 2}));
 }
 
 //=============================================================================================================
@@ -669,23 +664,23 @@ void TestEngineLive::parametersPersist()
     setup.execution.block_size = 20;
     const Engine engine(OperationRegistry::instance(), registry);
     auto compiled = engine.load_setup(setup);
-    QVERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
-    QVERIFY(compiled->graph->set_parameter("filter", "h_freq", 30.0));
-    QVERIFY(compiled->graph->set_parameter("filter", "order", std::int64_t{6}));
-    QCOMPARE(compiled->graph->attributes("filter")["h_freq"].to_double(), 30.0);
+    MNE_VERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
+    MNE_VERIFY(compiled->graph->set_parameter("filter", "h_freq", 30.0));
+    MNE_VERIFY(compiled->graph->set_parameter("filter", "order", std::int64_t{6}));
+    MNE_COMPARE(compiled->graph->attributes("filter")["h_freq"].to_double(), 30.0);
 
     // Saved into the setup's parameter tree, a reloaded setup creates the node with the values in effect
-    QCOMPARE(compiled->graph->store_parameters(setup.graph.param_tree), std::size_t{2});
+    MNE_COMPARE(compiled->graph->store_parameters(setup.graph.param_tree), std::size_t{2});
     const EngineSetup reread = EngineSetup::from_json(setup.to_json());
     auto reloaded = engine.load_setup(reread);
-    QVERIFY(reloaded);
+    MNE_VERIFY(reloaded);
     const auto filter = reloaded->graph->node_as<FilterStream>("filter");
-    QCOMPARE(filter->settings().h_freq, 30.0);
-    QCOMPARE(filter->settings().order, 6);
+    MNE_COMPARE(filter->settings().h_freq, 30.0);
+    MNE_COMPARE(filter->settings().order, 6);
     // Compiled against the running graph, the node changed live is taken over with its state
     auto takeover = engine.load_setup(reread, compiled->graph.get());
-    QVERIFY(takeover);
-    QCOMPARE(takeover->graph->node("filter"), compiled->graph->node("filter"));
+    MNE_VERIFY(takeover);
+    MNE_COMPARE(takeover->graph->node("filter"), compiled->graph->node("filter"));
 }
 
 //=============================================================================================================
@@ -698,53 +693,53 @@ void TestEngineLive::displayOutput()
     graph.add("source", std::make_shared<SyntheticSource>(10)).add("display", display);
     graph.connect("source", "display");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 10});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     const std::shared_ptr<DisplayRing> ring = display->ring();
-    QVERIFY(ring);
-    QCOMPARE(ring->channels(), Index{2});
-    QCOMPARE(ring->capacity(), Index{10}); // 0.02 s at 500 frames per second
-    QCOMPARE(ring->sfreq(), 500.0);
-    QCOMPARE(display->spec().person_output, PersonOutput::None);
+    MNE_VERIFY(ring);
+    MNE_COMPARE(ring->channels(), Index{2});
+    MNE_COMPARE(ring->capacity(), Index{10}); // 0.02 s at 500 frames per second
+    MNE_COMPARE(ring->sfreq(), 500.0);
+    MNE_COMPARE(display->spec().person_output, PersonOutput::None);
 
     // Three blocks without a reader: 15 frames, 10 fit, 5 are dropped and counted
-    QVERIFY(run_blocks(**compiled, 3));
-    QCOMPARE(ring->available(), Index{10});
-    QCOMPARE(display->overruns(), std::uint64_t{5});
+    MNE_VERIFY(run_blocks(**compiled, 3));
+    MNE_COMPARE(ring->available(), Index{10});
+    MNE_COMPARE(display->overruns(), std::uint64_t{5});
     MatrixXd frames;
     std::vector<std::uint64_t> samples;
-    QCOMPARE(ring->read(frames, samples, 4), Index{4});
+    MNE_COMPARE(ring->read(frames, samples, 4), Index{4});
     for (Index k = 0; k < 4; ++k) {
-        QCOMPARE(samples[static_cast<std::size_t>(k)], static_cast<std::uint64_t>(2 * k));
-        QCOMPARE(frames(0, k), synthetic_value(1, samples[static_cast<std::size_t>(k)]));
-        QCOMPARE(frames(1, k), synthetic_value(kMeg, samples[static_cast<std::size_t>(k)]));
+        MNE_COMPARE(samples[static_cast<std::size_t>(k)], static_cast<std::uint64_t>(2 * k));
+        MNE_COMPARE(frames(0, k), synthetic_value(1, samples[static_cast<std::size_t>(k)]));
+        MNE_COMPARE(frames(1, k), synthetic_value(kMeg, samples[static_cast<std::size_t>(k)]));
     }
     // The reader sees the gap in the sample indices after the overrun
-    QVERIFY(run_blocks(**compiled, 1));
-    QCOMPARE(display->overruns(), std::uint64_t{6});
-    QCOMPARE(ring->read(frames, samples), Index{10});
-    QCOMPARE(samples[5], std::uint64_t{18});
-    QCOMPARE(samples[6], std::uint64_t{30});
-    QCOMPARE(ring->written(), std::uint64_t{14});
+    MNE_VERIFY(run_blocks(**compiled, 1));
+    MNE_COMPARE(display->overruns(), std::uint64_t{6});
+    MNE_COMPARE(ring->read(frames, samples), Index{10});
+    MNE_COMPARE(samples[5], std::uint64_t{18});
+    MNE_COMPARE(samples[6], std::uint64_t{30});
+    MNE_COMPARE(ring->written(), std::uint64_t{14});
 
     // A second reader attaches to the same memory, as a process that maps it by name would
     auto attached = DisplayRing::attach(ring->memory());
-    QVERIFY(attached);
-    QCOMPARE((*attached)->channels(), Index{2});
-    QCOMPARE((*attached)->written(), ring->written());
-    QVERIFY(!DisplayRing::attach(nullptr));
+    MNE_VERIFY(attached);
+    MNE_COMPARE((*attached)->channels(), Index{2});
+    MNE_COMPARE((*attached)->written(), ring->written());
+    MNE_VERIFY(!DisplayRing::attach(nullptr));
     auto heap = DisplayMemoryProvider::heap()->allocate("x", 512);
-    QVERIFY(heap);
-    QCOMPARE((*heap)->name(), std::string_view());
-    QVERIFY(!DisplayRing::attach(*heap)); // zero-filled: no ring
-    QVERIFY(!DisplayRing::create(*heap, 100, 100, 1.0));
+    MNE_VERIFY(heap);
+    MNE_COMPARE((*heap)->name(), std::string_view());
+    MNE_VERIFY(!DisplayRing::attach(*heap)); // zero-filled: no ring
+    MNE_VERIFY(!DisplayRing::create(*heap, 100, 100, 1.0));
 
     // The ring settings change by restart: a new node with a new ring
     auto replacement = display->replacement("decimation", std::int64_t{5});
-    QVERIFY(replacement);
-    QCOMPARE(std::dynamic_pointer_cast<DisplayOutput>(*replacement)->settings().decimation, Index{5});
-    QCOMPARE(std::get<double>(*display->parameter("seconds")), 0.02);
-    QVERIFY(!std::make_shared<DisplayOutput>(DisplayOutput::Settings{.decimation = 1, .picks = {99}, .seconds = 1.0, .name = {}, .memory = nullptr})
-                 ->prepare(std::vector<SignalInfo>{{4, 1000.0, nullptr, {}}}, 10));
+    MNE_VERIFY(replacement);
+    MNE_COMPARE(std::dynamic_pointer_cast<DisplayOutput>(*replacement)->settings().decimation, Index{5});
+    MNE_COMPARE(std::get<double>(*display->parameter("seconds")), 0.02);
+    MNE_VERIFY(!std::make_shared<DisplayOutput>(DisplayOutput::Settings{.decimation = 1, .picks = {99}, .seconds = 1.0, .name = {}, .memory = nullptr})
+                    ->prepare(std::vector<SignalInfo>{{4, 1000.0, nullptr, {}}}, 10));
 }
 
 //=============================================================================================================
@@ -756,7 +751,7 @@ void TestEngineLive::displayOutputConcurrentReader()
     graph.add("source", std::make_shared<SyntheticSource>(500, 50us)).add("display", display);
     graph.connect("source", "display");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 20});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     BlockExecutor executor(*compiled);
     const std::shared_ptr<DisplayRing> ring = display->ring();
     std::atomic<bool> done{false};
@@ -781,9 +776,9 @@ void TestEngineLive::displayOutputConcurrentReader()
         std::this_thread::sleep_for(200us);
     }
     runner.join();
-    QVERIFY(ran);
-    QVERIFY(ordered);
-    QCOMPARE(read + display->overruns(), std::uint64_t{500 * 20});
+    MNE_VERIFY(ran);
+    MNE_VERIFY(ordered);
+    MNE_COMPARE(read + display->overruns(), std::uint64_t{500 * 20});
 }
 
 //=============================================================================================================
@@ -794,17 +789,17 @@ void TestEngineLive::publishedResults()
     settings.baseline = std::pair(-0.01f, 0.0f);
     auto evoked = std::make_shared<EvokedStream>(settings);
     auto covariance = std::make_shared<CovarianceStream>(std::numeric_limits<double>::infinity());
-    QVERIFY(covariance->stage_parameter("publish_interval", 0.1).value() == nullptr); // not prepared: taken at once
+    MNE_VERIFY(covariance->stage_parameter("publish_interval", 0.1).value() == nullptr); // not prepared: taken at once
     NodeGraph graph;
     graph.add("source", std::make_shared<SyntheticSource>(100, 20us)).add("average", evoked).add("covariance", covariance);
     graph.connect("source", "average").connect("source", "covariance");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 20});
-    QVERIFY(compiled);
-    QCOMPARE(evoked->published_results().front().kind, ResultKind::Evoked);
-    QCOMPARE(to_string(ResultKind::Covariance), std::string_view("covariance"));
-    QCOMPARE(evoked->result_summary("evoked")->value("version").to_int(), 0);
-    QVERIFY(!evoked->result_summary("nope"));
-    QVERIFY(!covariance->result_summary("nope"));
+    MNE_VERIFY(compiled);
+    MNE_COMPARE(evoked->published_results().front().kind, ResultKind::Evoked);
+    MNE_COMPARE(to_string(ResultKind::Covariance), std::string_view("covariance"));
+    MNE_COMPARE(evoked->result_summary("evoked")->value("version").to_int(), 0);
+    MNE_VERIFY(!evoked->result_summary("nope"));
+    MNE_VERIFY(!covariance->result_summary("nope"));
 
     // Readers on this thread see complete publications with growing versions while the graph runs on another one
     BlockExecutor executor(*compiled);
@@ -832,42 +827,42 @@ void TestEngineLive::publishedResults()
         std::this_thread::sleep_for(100us);
     }
     runner.join();
-    QVERIFY(ran);
-    QVERIFY(consistent);
+    MNE_VERIFY(ran);
+    MNE_VERIFY(consistent);
 
     // After the run the published values are those the node's own accessors compute
     EvokedSet published;
-    QVERIFY(evoked->latest(published) > 0);
+    MNE_VERIFY(evoked->latest(published) > 0);
     const EvokedSet& computed = evoked->evoked();
-    QCOMPARE(published.evoked.size(), computed.evoked.size());
+    MNE_COMPARE(published.evoked.size(), computed.evoked.size());
     for (std::size_t k = 0; k < computed.evoked.size(); ++k) {
-        QCOMPARE(published.evoked[k].comment, computed.evoked[k].comment);
-        QCOMPARE(published.evoked[k].nave, computed.evoked[k].nave);
-        QVERIFY(published.evoked[k].baseline == computed.evoked[k].baseline);
-        QVERIFY((published.evoked[k].data - computed.evoked[k].data).cwiseAbs().maxCoeff() <= 1e-24);
+        MNE_COMPARE(published.evoked[k].comment, computed.evoked[k].comment);
+        MNE_COMPARE(published.evoked[k].nave, computed.evoked[k].nave);
+        MNE_VERIFY(published.evoked[k].baseline == computed.evoked[k].baseline);
+        MNE_VERIFY((published.evoked[k].data - computed.evoked[k].data).cwiseAbs().maxCoeff() <= 1e-24);
     }
     Covariance cov;
-    QCOMPARE(covariance->latest(cov), std::uint64_t{20}); // every 0.1 s of 2 s
+    MNE_COMPARE(covariance->latest(cov), std::uint64_t{20}); // every 0.1 s of 2 s
     const std::optional<Covariance> direct = covariance->covariance();
-    QVERIFY(direct && (cov.data - direct->data).cwiseAbs().maxCoeff() <= 1e-12 * direct->data.cwiseAbs().maxCoeff());
+    MNE_VERIFY(direct && (cov.data - direct->data).cwiseAbs().maxCoeff() <= 1e-12 * direct->data.cwiseAbs().maxCoeff());
     const auto summary = covariance->result_summary("covariance");
-    QVERIFY(summary);
-    QCOMPARE(summary->value("version").to_int(), 20);
-    QCOMPARE(summary->value("sample").to_int(), 2000);
-    QCOMPARE(summary->value("channels").to_int(), static_cast<int>(kMeg));
+    MNE_VERIFY(summary);
+    MNE_COMPARE(summary->value("version").to_int(), 20);
+    MNE_COMPARE(summary->value("sample").to_int(), 2000);
+    MNE_COMPARE(summary->value("channels").to_int(), static_cast<int>(kMeg));
     const auto evokedSummary = evoked->result_summary("evoked");
-    QCOMPARE(evokedSummary->value("codes").to_array().size(), std::size_t{2}); // the declared codes; only code 1 occurs
-    QCOMPARE(evokedSummary->value("nave")[0].to_int(), 3);
-    QCOMPARE(evokedSummary->value("nave")[1].to_int(), 0);
-    QCOMPARE(published.evoked.size(), std::size_t{1});
+    MNE_COMPARE(evokedSummary->value("codes").to_array().size(), std::size_t{2}); // the declared codes; only code 1 occurs
+    MNE_COMPARE(evokedSummary->value("nave")[0].to_int(), 3);
+    MNE_COMPARE(evokedSummary->value("nave")[1].to_int(), 0);
+    MNE_COMPARE(published.evoked.size(), std::size_t{1});
     // Covariance parameters: the interval at a block boundary, the half-life by restart
-    QCOMPARE(std::get<double>(*covariance->parameter("publish_interval")), 0.1);
-    QCOMPARE(std::get<double>(*covariance->parameter("half_life")), 0.0);
-    QCOMPARE(covariance->parameters().size(), std::size_t{2});
-    QVERIFY(!covariance->parameter("nope"));
-    QVERIFY(!covariance->stage_parameter("half_life", 1.0));
-    QVERIFY(covariance->replacement("half_life", 2.0));
-    QVERIFY(!covariance->replacement("publish_interval", 2.0));
+    MNE_COMPARE(std::get<double>(*covariance->parameter("publish_interval")), 0.1);
+    MNE_COMPARE(std::get<double>(*covariance->parameter("half_life")), 0.0);
+    MNE_COMPARE(covariance->parameters().size(), std::size_t{2});
+    MNE_VERIFY(!covariance->parameter("nope"));
+    MNE_VERIFY(!covariance->stage_parameter("half_life", 1.0));
+    MNE_VERIFY(covariance->replacement("half_life", 2.0));
+    MNE_VERIFY(!covariance->replacement("publish_interval", 2.0));
 }
 
 //=============================================================================================================
@@ -888,42 +883,41 @@ void TestEngineLive::geometry()
     info.geometry.voxelSize = {3.0, 3.0, 4.0};
     info.geometry.affine[3] = -6.0;
     info.geometry.frame = "scanner";
-    QVERIFY(geometry_fits(info));
-    QCOMPARE(info.geometry.voxelCount(), std::uint64_t{24});
+    MNE_VERIFY(geometry_fits(info));
+    MNE_COMPARE(info.geometry.voxelCount(), std::uint64_t{24});
 
     StreamInfo wrong = info;
     wrong.geometry.shape = {4, 3, 3};
-    QVERIFY(!geometry_fits(wrong));
-    QCOMPARE(StreamWriter::create(wrong).error().code(), StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(!geometry_fits(wrong));
+    MNE_COMPARE(StreamWriter::create(wrong).error().code(), StreamErrorCode::InvalidParameter);
     StreamInfo image = info;
     image.geometry.kind = StreamGeometryKind::ImageFrame;
-    QVERIFY(!geometry_fits(image)); // an image has nz 1
+    MNE_VERIFY(!geometry_fits(image)); // an image has nz 1
     StreamInfo kspace = info;
     kspace.geometry.kind = StreamGeometryKind::KSpace;
     kspace.geometry.shape = {256, 256, 1};
     kspace.geometry.trajectory = "cartesian";
-    QVERIFY(geometry_fits(kspace)); // channels are coils, not voxels
+    MNE_VERIFY(geometry_fits(kspace)); // channels are coils, not voxels
 
     // The stream source carries the geometry into the engine's signal, and a filter passes it on
     auto writer = StreamWriter::create(info);
-    QVERIFY(writer);
+    MNE_VERIFY(writer);
     StreamSource source(writer->stream(), nullptr);
     auto outputs = source.prepare({}, 4);
-    QVERIFY2(outputs, outputs ? "" : outputs.error().message.c_str());
+    MNE_VERIFY2(outputs, outputs ? "" : outputs.error().message.c_str());
     const SignalGeometry& geometry = outputs->front().geometry;
-    QCOMPARE(geometry.kind, SignalGeometryKind::Volume);
-    QVERIFY(geometry.shape == (std::array<std::uint32_t, 3>{4, 3, 2}));
-    QVERIFY(geometry.voxel_size == info.geometry.voxelSize);
-    QVERIFY(geometry.affine == info.geometry.affine);
-    QCOMPARE(geometry.frame, std::string("scanner"));
-    QCOMPARE(geometry.voxel_count(), std::uint64_t{24});
+    MNE_COMPARE(geometry.kind, SignalGeometryKind::Volume);
+    MNE_VERIFY(geometry.shape == (std::array<std::uint32_t, 3>{4, 3, 2}));
+    MNE_VERIFY(geometry.voxel_size == info.geometry.voxelSize);
+    MNE_VERIFY(geometry.affine == info.geometry.affine);
+    MNE_COMPARE(geometry.frame, std::string("scanner"));
+    MNE_COMPARE(geometry.voxel_count(), std::uint64_t{24});
     FilterStream filter(FilterStream::Settings{.type = IIRFilter::LowPass, .order = 2, .l_freq = 0.0, .h_freq = 0.1, .picks = {}});
-    QVERIFY(filter.prepare(*outputs, 4)->front().geometry == geometry);
-    QCOMPARE(SignalInfo{}.geometry.kind, SignalGeometryKind::None);
-    QCOMPARE(SignalInfo{}.geometry.voxel_count(), std::uint64_t{0});
+    MNE_VERIFY(filter.prepare(*outputs, 4)->front().geometry == geometry);
+    MNE_COMPARE(SignalInfo{}.geometry.kind, SignalGeometryKind::None);
+    MNE_COMPARE(SignalInfo{}.geometry.voxel_count(), std::uint64_t{0});
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestEngineLive)
-#include "test_engine_live.moc"
+MNE_TEST_MAIN(TestEngineLive, MNE_TEST(parameterValues), MNE_TEST(filterChangeAtSample), MNE_TEST(mailboxOverflow), MNE_TEST(concurrentChanges), MNE_TEST(restartLosesNoSample), MNE_TEST(evokedLiveParameters), MNE_TEST(parametersPersist), MNE_TEST(displayOutput), MNE_TEST(displayOutputConcurrentReader), MNE_TEST(publishedResults), MNE_TEST(geometry))

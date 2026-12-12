@@ -19,6 +19,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/core/info.h>
 #include <mne/dsp/filter/iir_filter.h>
 #include <mne/engine/block_executor.h>
@@ -31,13 +32,9 @@
 #include <mne/mna/engine_setup.h>
 #include <mne/mna/mna_file.h>
 #include <mne/mna/project.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QTemporaryDir>
-#include <QtTest/QtTest>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -58,6 +55,8 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <algorithm>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -145,11 +144,9 @@ JSONArray int_array(const std::vector<int>& values)
  *
  * @brief Engine setups: the document, its round trip through .mna and .mnx, and the Engine that runs it.
  */
-class TestEngineSetup : public QObject
+class TestEngineSetup
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void acceptance_setupRoundTrips();
     void projectWithoutSetupsIsUnchanged();
@@ -171,12 +168,12 @@ private:
 
 void TestEngineSetup::initTestCase()
 {
-    m_path = (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").toStdString();
+    m_path = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
     auto raw = read_raw_fif(m_path);
-    QVERIFY2(raw, "the sample data is missing");
+    MNE_VERIFY2(raw, "the sample data is missing");
     MatrixXd data;
     MatrixXd times;
-    QVERIFY(raw->read_raw_segment(data, times));
+    MNE_VERIFY(raw->read_raw_segment(data, times));
     m_trigger = static_cast<int>(std::distance(raw->info.ch_names.begin(), std::ranges::find(raw->info.ch_names, "STI 014")));
     std::set<int> codes;
     for (Index t = 1; t < data.cols(); ++t) {
@@ -186,7 +183,7 @@ void TestEngineSetup::initTestCase()
     }
     m_codes.assign(codes.begin(), codes.end());
     m_samples = static_cast<std::uint64_t>(data.cols());
-    QVERIFY(m_codes.size() >= 2);
+    MNE_VERIFY(m_codes.size() >= 2);
 }
 
 //=============================================================================================================
@@ -249,32 +246,32 @@ void TestEngineSetup::acceptance_setupRoundTrips()
 
     // The document alone: JSON and CBOR give the same setup
     const JSONObject json = setup.to_json();
-    QCOMPARE(EngineSetup::from_json(json).to_json(), json);
-    QCOMPARE(EngineSetup::from_cbor(setup.to_cbor()).to_json(), json);
-    QCOMPARE(json["sources"][1]["clock"]["domain"].to_std_string(), std::string("lab-clock"));
-    QVERIFY(!json["sources"][0].to_object().contains("clock"));
+    MNE_COMPARE(EngineSetup::from_json(json).to_json(), json);
+    MNE_COMPARE(EngineSetup::from_cbor(setup.to_cbor()).to_json(), json);
+    MNE_COMPARE(json["sources"][1]["clock"]["domain"].to_std_string(), std::string("lab-clock"));
+    MNE_VERIFY(!json["sources"][0].to_object().contains("clock"));
     const SetupSource source = SetupSource::from_json(json["sources"][1].to_object());
-    QVERIFY(source == setup.sources[1]);
-    QVERIFY(SetupExecution::from_json(JSONObject()) == SetupExecution());
-    QVERIFY(SetupOutput::from_json(setup.outputs[1].to_json()) == setup.outputs[1]);
+    MNE_VERIFY(source == setup.sources[1]);
+    MNE_VERIFY(SetupExecution::from_json(JSONObject()) == SetupExecution());
+    MNE_VERIFY(SetupOutput::from_json(setup.outputs[1].to_json()) == setup.outputs[1]);
 
     // With a project, through .mna and .mnx files
     Project project;
     project.name = "engine setups";
     project.setups = {setup, two_streams()};
     project.setups[1].name = "sequential";
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
     for (const char* name : {"setups.mna", "setups.mnx"}) {
-        const std::filesystem::path file = std::filesystem::path(dir.path().toStdString()) / name;
-        QVERIFY(MnaFile::write(project, file));
+        const std::filesystem::path file = std::filesystem::path(dir.path()) / name;
+        MNE_VERIFY(MnaFile::write(project, file));
         auto read = MnaFile::read(file);
-        QVERIFY2(read, name);
-        QCOMPARE(read->setups.size(), std::size_t{2});
-        QCOMPARE(read->to_json(), project.to_json());
-        QCOMPARE(read->setups[0].graph.param_tree.param("filter/h_freq").to_double(), 35.0);
-        QCOMPARE(read->setups[0].policies["aux_filter"]["overrun"].to_std_string(), std::string("bypass"));
-        QCOMPARE(read->setups[0].extras["x-lab"].to_std_string(), std::string("unchanged"));
+        MNE_VERIFY2(read, name);
+        MNE_COMPARE(read->setups.size(), std::size_t{2});
+        MNE_COMPARE(read->to_json(), project.to_json());
+        MNE_COMPARE(read->setups[0].graph.param_tree.param("filter/h_freq").to_double(), 35.0);
+        MNE_COMPARE(read->setups[0].policies["aux_filter"]["overrun"].to_std_string(), std::string("bypass"));
+        MNE_COMPARE(read->setups[0].extras["x-lab"].to_std_string(), std::string("unchanged"));
     }
 }
 
@@ -284,10 +281,10 @@ void TestEngineSetup::projectWithoutSetupsIsUnchanged()
 {
     Project project;
     project.name = "no setups";
-    QVERIFY(!project.to_json().contains("setups"));
-    QVERIFY(!project.to_cbor().contains("setups"));
-    QVERIFY(Project::from_json(project.to_json()).setups.empty());
-    QVERIFY(Project::from_json(project.to_json()).extras.empty());
+    MNE_VERIFY(!project.to_json().contains("setups"));
+    MNE_VERIFY(!project.to_cbor().contains("setups"));
+    MNE_VERIFY(Project::from_json(project.to_json()).setups.empty());
+    MNE_VERIFY(Project::from_json(project.to_json()).extras.empty());
 }
 
 //=============================================================================================================
@@ -308,54 +305,54 @@ void TestEngineSetup::acceptance_engineLoadsAndRunsSetup()
     graph.connect("meg", "filter").connect("filter", "average");
     CompileOptions blocks;
     blocks.block_size = 64;
-    QVERIFY(BlockExecutor(*CompiledGraph::compile(graph, blocks)).run());
+    MNE_VERIFY(BlockExecutor(*CompiledGraph::compile(graph, blocks)).run());
 
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const std::filesystem::path file = std::filesystem::path(dir.path().toStdString()) / "experiment.mna";
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path file = std::filesystem::path(dir.path()) / "experiment.mna";
     Project project;
     project.setups = {two_streams(), two_streams()};
     project.setups[1].name = "parallel";
     project.setups[1].execution.parallel = true;
     project.setups[1].execution.threads = 3;
-    QVERIFY(project.write(file));
+    MNE_VERIFY(project.write(file));
 
     Engine engine;
     std::vector<MatrixXd> auxBlocks;
     for (const char* name : {"two_streams", "parallel"}) {
         auto setup = engine.load_setup(file, name);
-        QVERIFY2(setup, setup ? "" : setup.error().message.c_str());
-        QCOMPARE(setup->name, std::string(name));
-        QCOMPARE(setup->graph->source_ids(), (StringList{"meg", "aux"}));
-        QCOMPARE(setup->graph->attributes("filter")["h_freq"].to_double(), 35.0); // the parameter tree
-        QCOMPARE(setup->graph->policy("average").degradation_level, 1);
-        QCOMPARE(setup->graph->policy("aux_filter").overrun, OverrunAction::Bypass);
-        QCOMPARE(setup->graph->lanes() > 1, std::string(name) == "parallel");
-        QVERIFY(setup->output("filtered").samples() == 0); // no block yet
+        MNE_VERIFY2(setup, setup ? "" : setup.error().message.c_str());
+        MNE_COMPARE(setup->name, std::string(name));
+        MNE_COMPARE(setup->graph->source_ids(), (StringList{"meg", "aux"}));
+        MNE_COMPARE(setup->graph->attributes("filter")["h_freq"].to_double(), 35.0); // the parameter tree
+        MNE_COMPARE(setup->graph->policy("average").degradation_level, 1);
+        MNE_COMPARE(setup->graph->policy("aux_filter").overrun, OverrunAction::Bypass);
+        MNE_COMPARE(setup->graph->lanes() > 1, std::string(name) == "parallel");
+        MNE_VERIFY(setup->output("filtered").samples() == 0); // no block yet
         const auto stats = setup->run();
-        QVERIFY2(stats, stats ? "" : stats.error().message.c_str());
-        QCOMPARE(stats->samples, m_samples);
-        QCOMPARE(stats->gaps, std::uint64_t{0});
-        QCOMPARE(stats->errors, std::uint64_t{0});
+        MNE_VERIFY2(stats, stats ? "" : stats.error().message.c_str());
+        MNE_COMPARE(stats->samples, m_samples);
+        MNE_COMPARE(stats->gaps, std::uint64_t{0});
+        MNE_COMPARE(stats->errors, std::uint64_t{0});
         const SourceStats aux = setup->graph->source_stats("aux");
-        QVERIFY(!aux.exact);
+        MNE_VERIFY(!aux.exact);
         // Nominal alignment: the samples of the synthetic stream in the span of the recording
         const double ratio = 250.0 / setup->graph->signal("meg").sfreq;
-        QCOMPARE(aux.samples, static_cast<std::uint64_t>(std::ceil(static_cast<double>(m_samples) * ratio - 1e-9)));
-        QVERIFY(setup->output("filtered").samples() > 0);
-        QCOMPARE(setup->output("aux").channels(), Index{4});
-        QVERIFY(setup->output("nothing").samples() == 0);
+        MNE_COMPARE(aux.samples, static_cast<std::uint64_t>(std::ceil(static_cast<double>(m_samples) * ratio - 1e-9)));
+        MNE_VERIFY(setup->output("filtered").samples() > 0);
+        MNE_COMPARE(setup->output("aux").channels(), Index{4});
+        MNE_VERIFY(setup->output("nothing").samples() == 0);
         auxBlocks.emplace_back(setup->output("aux").data());
         const auto average = setup->graph->node_as<EvokedStream>("average");
-        QVERIFY(average);
-        QVERIFY2(bit_identical(average->evoked(), reference->evoked()), name);
+        MNE_VERIFY(average);
+        MNE_VERIFY2(bit_identical(average->evoked(), reference->evoked()), name);
     }
-    QVERIFY(same_bits(auxBlocks[0], auxBlocks[1]));
+    MNE_VERIFY(same_bits(auxBlocks[0], auxBlocks[1]));
 
     // The first setup when no name is given
     auto first = engine.load_setup(file);
-    QVERIFY(first);
-    QCOMPARE(first->name, std::string("two_streams"));
+    MNE_VERIFY(first);
+    MNE_COMPARE(first->name, std::string("two_streams"));
 }
 
 //=============================================================================================================
@@ -382,15 +379,15 @@ void TestEngineSetup::setupClocksAlignSourcesExactly()
     setup.execution.block_size = 50;
     setup.execution.max_blocks = 7;
     auto compiled = Engine().load_setup(setup);
-    QVERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
-    QVERIFY(compiled->run());
-    QVERIFY(compiled->graph->source_stats("b").exact);
+    MNE_VERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
+    MNE_VERIFY(compiled->run());
+    MNE_VERIFY(compiled->graph->source_stats("b").exact);
     const BlockView a = compiled->output("a");
     const BlockView b = compiled->output("b");
-    QCOMPARE(a.first_sample(), std::uint64_t{300});
-    QCOMPARE(b.first_sample(), std::uint64_t{290});
-    QCOMPARE(b.samples(), Index{50});
-    QCOMPARE(compiled->graph->source_stats("b").samples, std::uint64_t{340});
+    MNE_COMPARE(a.first_sample(), std::uint64_t{300});
+    MNE_COMPARE(b.first_sample(), std::uint64_t{290});
+    MNE_COMPARE(b.samples(), Index{50});
+    MNE_COMPARE(compiled->graph->source_stats("b").samples, std::uint64_t{340});
 }
 
 //=============================================================================================================
@@ -402,49 +399,47 @@ void TestEngineSetup::setupErrorsNameTheirCause()
         auto compiled = engine.load_setup(setup);
         return compiled ? std::optional<EngineErrorCode>() : std::optional(compiled.error().code);
     };
-    QVERIFY(!code(two_streams()));
+    MNE_VERIFY(!code(two_streams()));
 
     EngineSetup unknownPolicy = two_streams();
     unknownPolicy.policies.insert("nobody", JSONObject{{"essential", true}});
-    QCOMPARE(code(unknownPolicy), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(unknownPolicy), EngineErrorCode::InvalidGraph);
     EngineSetup badPolicy = two_streams();
     badPolicy.policies.insert("average", JSONObject{{"overload", "explode"}});
-    QCOMPARE(code(badPolicy), EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(code(badPolicy), EngineErrorCode::InvalidParameter);
     EngineSetup twoReferences = two_streams();
     twoReferences.sources[1].reference = true;
-    QCOMPARE(code(twoReferences), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(twoReferences), EngineErrorCode::InvalidGraph);
     EngineSetup duplicate = two_streams();
     duplicate.sources[1].id = "filter";
-    QCOMPARE(code(duplicate), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(duplicate), EngineErrorCode::InvalidGraph);
     EngineSetup noBlocks = two_streams();
     noBlocks.execution.block_size = 0;
-    QCOMPARE(code(noBlocks), EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(code(noBlocks), EngineErrorCode::InvalidParameter);
     EngineSetup unknownOutput = two_streams();
     unknownOutput.outputs.push_back(SetupOutput{"ghost", "nobody", ""});
-    QCOMPARE(code(unknownOutput), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(unknownOutput), EngineErrorCode::InvalidGraph);
     EngineSetup unknownType = two_streams();
     unknownType.sources[1].type = "no_such_source";
-    QCOMPARE(code(unknownType), EngineErrorCode::UnknownType);
+    MNE_COMPARE(code(unknownType), EngineErrorCode::UnknownType);
     EngineSetup essentialAfterDegradable = two_streams();
     essentialAfterDegradable.policies.insert("filter", JSONObject{{"degradation_level", 1}});
     essentialAfterDegradable.policies.insert("average", JSONObject{{"essential", true}});
     auto refused = engine.load_setup(essentialAfterDegradable);
-    QVERIFY(!refused);
-    QVERIFY(refused.error().message.find("two_streams") != std::string::npos);
+    MNE_VERIFY(!refused);
+    MNE_VERIFY(refused.error().message.find("two_streams") != std::string::npos);
 
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const std::filesystem::path file = std::filesystem::path(dir.path().toStdString()) / "empty.mnx";
-    QVERIFY(Project().write(file));
-    QCOMPARE(engine.load_setup(file).error().code, EngineErrorCode::UnknownData);
-    QCOMPARE(engine.load_setup(file, "nope").error().code, EngineErrorCode::UnknownData);
-    QCOMPARE(engine.load_setup(std::filesystem::path(dir.path().toStdString()) / "missing.mna").error().code, EngineErrorCode::Source);
-    QVERIFY(!CompiledSetup().run());
-    QVERIFY(CompiledSetup().output("x").samples() == 0);
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path file = std::filesystem::path(dir.path()) / "empty.mnx";
+    MNE_VERIFY(Project().write(file));
+    MNE_COMPARE(engine.load_setup(file).error().code, EngineErrorCode::UnknownData);
+    MNE_COMPARE(engine.load_setup(file, "nope").error().code, EngineErrorCode::UnknownData);
+    MNE_COMPARE(engine.load_setup(std::filesystem::path(dir.path()) / "missing.mna").error().code, EngineErrorCode::Source);
+    MNE_VERIFY(!CompiledSetup().run());
+    MNE_VERIFY(CompiledSetup().output("x").samples() == 0);
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestEngineSetup)
-
-#include "test_engine_setup.moc"
+MNE_TEST_MAIN(TestEngineSetup, MNE_TEST(acceptance_setupRoundTrips), MNE_TEST(projectWithoutSetupsIsUnchanged), MNE_TEST(acceptance_engineLoadsAndRunsSetup), MNE_TEST(setupClocksAlignSourcesExactly), MNE_TEST(setupErrorsNameTheirCause))

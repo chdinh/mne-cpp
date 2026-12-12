@@ -9,15 +9,11 @@
 //         ConnectivityStream, HeadPositionStream, SourceEstimateStream, EvokedStream, NoisePSDStream, filter_file
 //=============================================================================================================
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <deque>
 #include <memory>
 #include <random>
 #include <span>
-#include <QFile>
-#include <QTemporaryFile>
-#include <QThread>
-#include <QCoreApplication>
 #include <Eigen/Dense>
 
 #include <mne/base/log.h>
@@ -60,35 +56,40 @@
 #include <mne/connectivity/compute_connectivity.h>
 #include <mne/connectivity/connectivity_data.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 #include <cmath>
 #include <numbers>
+#include <format>
+#include <string>
+#include <algorithm>
+#include <filesystem>
+#include <optional>
 
 using namespace mne;
 using namespace Eigen;
 
 //=============================================================================================================
 
-class TestInvRtLibrary : public QObject
+class TestInvRtLibrary
 {
-    Q_OBJECT
-
 private:
-    QString m_sDataPath;
+    std::string m_sDataPath;
     bool hasData() const
     {
-        return !m_sDataPath.isEmpty();
+        return !m_sDataPath.empty();
     }
 
-    QString rawPath() const
+    std::string rawPath() const
     {
         return m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
     }
-    QString fwdPath() const
+    std::string fwdPath() const
     {
         return m_sDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
     }
 
-private slots:
+public:
     void initTestCase();
     void cleanupTestCase();
 
@@ -155,8 +156,8 @@ private slots:
 
 void TestInvRtLibrary::initTestCase()
 {
-    QString base = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
-    if (QFile::exists(base + "/MEG/sample/sample_audvis_trunc_raw.fif"))
+    std::string base = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
+    if (std::filesystem::exists(mne::path_from_utf8(base + "/MEG/sample/sample_audvis_trunc_raw.fif")))
         m_sDataPath = base;
 }
 
@@ -171,11 +172,11 @@ void TestInvRtLibrary::cleanupTestCase()
 void TestInvRtLibrary::dipoleFitSettings_defaultCtor()
 {
     DipoleFitSettings settings;
-    QVERIFY(settings.measname.empty());
-    QVERIFY(!settings.include_meg);
-    QVERIFY(!settings.include_eeg);
-    QVERIFY(!settings.accurate);
-    QVERIFY(settings.filter.filter_on);
+    MNE_VERIFY(settings.measname.empty());
+    MNE_VERIFY(!settings.include_meg);
+    MNE_VERIFY(!settings.include_eeg);
+    MNE_VERIFY(!settings.accurate);
+    MNE_VERIFY(settings.filter.filter_on);
     settings.checkIntegrity();
 }
 
@@ -227,10 +228,10 @@ void TestInvRtLibrary::dipoleFitSettings_cliParsing()
         int argc = sizeof(args) / sizeof(args[0]);
         char** argv = const_cast<char**>(args);
         DipoleFitSettings settings(&argc, argv);
-        QVERIFY(settings.include_meg);
-        QVERIFY(settings.include_eeg);
-        QVERIFY(settings.accurate);
-        QCOMPARE(settings.measname, QString("test_meas.fif"));
+        MNE_VERIFY(settings.include_meg);
+        MNE_VERIFY(settings.include_eeg);
+        MNE_VERIFY(settings.accurate);
+        MNE_COMPARE(settings.measname, std::string("test_meas.fif"));
     }
 
     // Fewer args (bad channels, raw mode)
@@ -242,7 +243,7 @@ void TestInvRtLibrary::dipoleFitSettings_cliParsing()
         int argc = sizeof(args) / sizeof(args[0]);
         char** argv = const_cast<char**>(args);
         DipoleFitSettings settings(&argc, argv);
-        QVERIFY(settings.include_meg);
+        MNE_VERIFY(settings.include_meg);
     }
 }
 
@@ -254,28 +255,28 @@ void TestInvRtLibrary::rapMusic_defaultCtorAndBasics()
 {
     RAPMUSIC rap;
     const char* name = rap.getName();
-    QVERIFY(QString(name).contains("RAP"));
+    MNE_VERIFY(std::string(name).contains("RAP"));
 
     rap.setStcAttr(100, 0.5f);
     const SourceSpaces& src = rap.getSourceSpace();
-    Q_UNUSED(src);
+    static_cast<void>(src);
 }
 
 void TestInvRtLibrary::rapMusic_mathHelpers()
 {
     if (!hasData())
-        QSKIP("No test data");
-    if (!QFile::exists(fwdPath()))
-        QSKIP("Forward file not found");
+        MNE_SKIP("No test data");
+    if (!std::filesystem::exists(mne::path_from_utf8(fwdPath())))
+        MNE_SKIP("Forward file not found");
 
-    Forward fwd(fwdPath().toStdU16String());
+    Forward fwd(fwdPath());
     if (fwd.empty())
-        QSKIP("Could not read forward");
+        MNE_SKIP("Could not read forward");
 
     RAPMUSIC rap;
     bool initOk = rap.init(fwd, false, 2, 0.5);
-    QVERIFY(initOk);
-    QVERIFY(QString(rap.getName()).contains("RAP"));
+    MNE_VERIFY(initOk);
+    MNE_VERIFY(std::string(rap.getName()).contains("RAP"));
 }
 
 //=============================================================================================================
@@ -286,12 +287,12 @@ void TestInvRtLibrary::dipole_fullExercise()
 {
     // Default constructor
     MUSICDipole<double> dip;
-    QCOMPARE(dip.x(), 0.0);
-    QCOMPARE(dip.y(), 0.0);
-    QCOMPARE(dip.z(), 0.0);
-    QCOMPARE(dip.phi_x(), 0.0);
-    QCOMPARE(dip.phi_y(), 0.0);
-    QCOMPARE(dip.phi_z(), 0.0);
+    MNE_COMPARE(dip.x(), 0.0);
+    MNE_COMPARE(dip.y(), 0.0);
+    MNE_COMPARE(dip.z(), 0.0);
+    MNE_COMPARE(dip.phi_x(), 0.0);
+    MNE_COMPARE(dip.phi_y(), 0.0);
+    MNE_COMPARE(dip.phi_z(), 0.0);
 
     dip.x() = 1.0;
     dip.y() = 2.0;
@@ -299,10 +300,10 @@ void TestInvRtLibrary::dipole_fullExercise()
     dip.phi_x() = 0.5;
     dip.phi_y() = 0.6;
     dip.phi_z() = 0.7;
-    QCOMPARE(dip.x(), 1.0);
-    QCOMPARE(dip.y(), 2.0);
-    QCOMPARE(dip.z(), 3.0);
-    QCOMPARE(dip.phi_x(), 0.5);
+    MNE_COMPARE(dip.x(), 1.0);
+    MNE_COMPARE(dip.y(), 2.0);
+    MNE_COMPARE(dip.z(), 3.0);
+    MNE_COMPARE(dip.phi_x(), 0.5);
 
     MUSICDipolePair<double> pair;
     pair.m_iIdx1 = 0;
@@ -311,11 +312,11 @@ void TestInvRtLibrary::dipole_fullExercise()
 
     MUSICDipole<float> dipF;
     dipF.x() = 1.0f;
-    QCOMPARE(dipF.x(), 1.0f);
+    MNE_COMPARE(dipF.x(), 1.0f);
 
     MUSICDipole<int> dipI;
     dipI.x() = 42;
-    QCOMPARE(dipI.x(), 42);
+    MNE_COMPARE(dipI.x(), 42);
 }
 
 //=============================================================================================================
@@ -359,25 +360,25 @@ void TestInvRtLibrary::rtConnectivity_slidesOverTheNewestTrials()
         const std::size_t first = t + 1 > window ? t + 1 - window : 0;
         batch.append(std::span(trials).subspan(first, t + 1 - first));
         const std::vector<ConnectivityNetwork> expected = compute_connectivity(batch);
-        QCOMPARE(streamed.size(), methods.size());
-        QCOMPARE(rtConnectivity.settings().size(), static_cast<int>(t + 1 - first));
+        MNE_COMPARE(streamed.size(), methods.size());
+        MNE_COMPARE(rtConnectivity.settings().size(), static_cast<int>(t + 1 - first));
         for (std::size_t m = 0; m < methods.size(); ++m) {
             // The unbiased estimators are undefined, NaN, for a single trial
             const MatrixXd a = streamed[m].connectivity_matrix();
             const MatrixXd b = expected[m].connectivity_matrix();
-            QCOMPARE(streamed[m].method(), expected[m].method());
-            QVERIFY((a.array().isNaN() == b.array().isNaN()).all());
+            MNE_COMPARE(streamed[m].method(), expected[m].method());
+            MNE_VERIFY((a.array().isNaN() == b.array().isNaN()).all());
             const double error = (a - b).array().isNaN().select(0.0, (a - b).cwiseAbs()).maxCoeff();
-            QVERIFY2(error < 1e-9, qPrintable(QString("%1 after trial %2: %3").arg(QString::fromStdString(streamed[m].method())).arg(t).arg(error)));
+            MNE_VERIFY2(error < 1e-9, std::format("{} after trial {}: {}", streamed[m].method(), t, error));
         }
     }
 
     // A longer trial starts the window over
     MatrixXd longer = MatrixXd::Random(3, 256);
-    QCOMPARE(rtConnectivity.update(longer).size(), methods.size());
-    QCOMPARE(rtConnectivity.settings().size(), 1);
+    MNE_COMPARE(rtConnectivity.update(longer).size(), methods.size());
+    MNE_COMPARE(rtConnectivity.settings().size(), 1);
     rtConnectivity.reset();
-    QVERIFY(rtConnectivity.networks().empty());
+    MNE_VERIFY(rtConnectivity.networks().empty());
 }
 
 //=============================================================================================================
@@ -387,11 +388,11 @@ void TestInvRtLibrary::rtConnectivity_slidesOverTheNewestTrials()
 void TestInvRtLibrary::rtHpi_fitsTheNewestWindowFromTheLastPose()
 {
     if (!hasData())
-        QSKIP("Sample test data not found");
-    Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/test_hpiFit_raw.fif").toStdString()).value();
+        MNE_SKIP("Sample test data not found");
+    Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/test_hpiFit_raw.fif")).value();
     MatrixXd data;
     MatrixXd times;
-    QVERIFY(raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 1999));
+    MNE_VERIFY(raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 1999));
     auto info = std::make_shared<Info>(raw.info);
     const std::vector<int> freqs = {166, 154, 161, 158};
     const HPIModelParameters model(freqs, info->sfreq, info->linefreq, false);
@@ -418,32 +419,32 @@ void TestInvRtLibrary::rtHpi_fitsTheNewestWindowFromTheLastPose()
         for (Index start = 0; start < data.cols(); start += 100) {
             const std::optional<HPIFit> fit = rtHpi.update(data.middleCols(start, 100));
             const Index end = start + 100;
-            QCOMPARE(fit.has_value(), end >= 400 && end % 200 == 0);
+            MNE_COMPARE(fit.has_value(), end >= 400 && end % 200 == 0);
             if (!fit) {
                 continue;
             }
             ++fits;
             const HPIFit expected = reference(end, last);
-            QVERIFY(fit->devHeadTrans.trans.isApprox(expected.devHeadTrans.trans, 1e-5f));
-            QVERIFY(fit->GoF.isApprox(expected.GoF, 1e-6));
-            QCOMPARE(rtHpi.accepted(*fit), maxError > 0.0);
+            MNE_VERIFY(fit->devHeadTrans.trans.isApprox(expected.devHeadTrans.trans, 1e-5f));
+            MNE_VERIFY(fit->GoF.isApprox(expected.GoF, 1e-6));
+            MNE_COMPARE(rtHpi.accepted(*fit), maxError > 0.0);
             if (rtHpi.accepted(*fit)) {
                 last = *fit;
             }
             // A rejected fit leaves the head where it was
-            QVERIFY(rtHpi.head_transform().trans.isApprox(last.devHeadTrans.trans));
+            MNE_VERIFY(rtHpi.head_transform().trans.isApprox(last.devHeadTrans.trans));
         }
-        QCOMPARE(fits, 9);
-        QVERIFY(last.GoF.size() == 0 || last.GoF.minCoeff() > 0.98);
+        MNE_COMPARE(fits, 9);
+        MNE_VERIFY(last.GoF.size() == 0 || last.GoF.minCoeff() > 0.98);
     }
 
     // A block longer than the window fits its newest samples; fewer than three coils fit nothing
     HeadPositionStream longBlock(info, {.coil_frequencies = freqs, .window = 400, .hop = 200});
     const std::optional<HPIFit> fit = longBlock.update(data.leftCols(1000));
-    QVERIFY(fit && fit->devHeadTrans.trans.isApprox(reference(1000, initial).devHeadTrans.trans, 1e-5f));
+    MNE_VERIFY(fit && fit->devHeadTrans.trans.isApprox(reference(1000, initial).devHeadTrans.trans, 1e-5f));
     HeadPositionStream twoCoils(info, {.coil_frequencies = {166, 154}, .window = 400, .hop = 200});
-    QVERIFY(!twoCoils.update(data.leftCols(400)));
-    QVERIFY(!twoCoils.update(data.topRows(3)));
+    MNE_VERIFY(!twoCoils.update(data.leftCols(400)));
+    MNE_VERIFY(!twoCoils.update(data.topRows(3)));
 }
 
 //=============================================================================================================
@@ -453,13 +454,13 @@ void TestInvRtLibrary::rtHpi_fitsTheNewestWindowFromTheLastPose()
 void TestInvRtLibrary::rtInvOp_matchesTheBatchInverse()
 {
     if (!hasData())
-        QSKIP("Sample test data not found");
+        MNE_SKIP("Sample test data not found");
 
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+    Raw raw = read_raw_fif(rawPath()).value();
     MatrixXd data;
     MatrixXd times;
-    QVERIFY(raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 2999));
-    const Forward fwd = Forward(fwdPath().toStdU16String()).pick_types(true, false);
+    MNE_VERIFY(raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 2999));
+    const Forward fwd = Forward(fwdPath()).pick_types(true, false);
     const float lambda2 = 1.0f / 9.0f;
     struct Case
     {
@@ -473,7 +474,7 @@ void TestInvRtLibrary::rtInvOp_matchesTheBatchInverse()
     std::deque<SourceEstimateStream> streaming;
     for (const Case& c : cases) {
         streaming.emplace_back(raw.info, fwd, SourceEstimateStream::Settings{.method = c.method, .lambda2 = lambda2, .pick_normal = c.pickNormal});
-        QVERIFY(!streaming.back().ready());
+        MNE_VERIFY(!streaming.back().ready());
     }
 
     // The stored covariance, then one estimated from the data: the operator follows each
@@ -481,12 +482,12 @@ void TestInvRtLibrary::rtInvOp_matchesTheBatchInverse()
     estimate.update(data);
     // The covariance needs all samples; the comparison holds on any block
     const MatrixXd block = data.leftCols(300);
-    const Covariance covariances[] = {read_cov((m_sDataPath + "/MEG/sample/sample_audvis-cov.fif").toStdU16String()).value(), estimate.covariance().value()};
+    const Covariance covariances[] = {read_cov((m_sDataPath + "/MEG/sample/sample_audvis-cov.fif")).value(), estimate.covariance().value()};
     for (const Covariance& cov : covariances) {
         const InverseOperator inverse(raw.info, fwd, cov, 0.2f, 0.8f);
         for (std::size_t i = 0; i < std::size(cases); ++i) {
-            QVERIFY(streaming[i].update(cov));
-            QVERIFY(streaming[i].ready());
+            MNE_VERIFY(streaming[i].update(cov));
+            MNE_VERIFY(streaming[i].ready());
 
             MinimumNorm batch(inverse, lambda2, cases[i].name);
             batch.doInverseSetup(cases[i].nave, cases[i].pickNormal);
@@ -498,10 +499,10 @@ void TestInvRtLibrary::rtInvOp_matchesTheBatchInverse()
             const MatrixXd expected = batch.calculateInverse(picked, 0.0f, 1.0f / raw.info.sfreq, cases[i].pickNormal).data;
 
             const MatrixXd result = streaming[i].apply(block, cases[i].nave);
-            QCOMPARE(result.rows(), expected.rows());
-            QCOMPARE(result.cols(), expected.cols());
+            MNE_COMPARE(result.rows(), expected.rows());
+            MNE_COMPARE(result.cols(), expected.cols());
             const double error = (result - expected).cwiseAbs().maxCoeff() / expected.cwiseAbs().maxCoeff();
-            QVERIFY2(error < 1e-6, qPrintable(QString("%1, nave %2: relative error %3").arg(cases[i].name).arg(cases[i].nave).arg(error)));
+            MNE_VERIFY2(error < 1e-6, std::format("{}, nave {}: relative error {}", cases[i].name, cases[i].nave, error));
         }
     }
 }
@@ -541,12 +542,12 @@ void TestInvRtLibrary::rtAveraging_averagesTheNewestEpochs()
         updates += static_cast<int>(averaging.update(data).size());
     }
     // Three epochs, two averaged: the epoch of the stationary sine is samples 50..199 of any block
-    QCOMPARE(updates, 3);
+    MNE_COMPARE(updates, 3);
     const Evoked& evoked = averaging.evoked().evoked.front();
-    QCOMPARE(evoked.comment, "5");
-    QCOMPARE(evoked.nave, 2);
+    MNE_COMPARE(evoked.comment, "5");
+    MNE_COMPARE(evoked.nave, 2);
     for (int k = 0; k < 150; ++k)
-        QVERIFY(std::fabs(evoked.data(0, k) - std::sin(2.0 * std::numbers::pi * 10.0 * (50 + k) / 1000.0)) < 1e-12);
+        MNE_VERIFY(std::fabs(evoked.data(0, k) - std::sin(2.0 * std::numbers::pi * 10.0 * (50 + k) / 1000.0)) < 1e-12);
 }
 
 //=============================================================================================================
@@ -563,15 +564,15 @@ void TestInvRtLibrary::rtNoise_hanningWindow()
         for (int t = 0; t < 256; ++t) {
             block.col(t).setConstant(std::sin(2.0 * std::numbers::pi * 125.0 * (256 * b + t) / 1000.0));
         }
-        QVERIFY(!psdDb);
+        MNE_VERIFY(!psdDb);
         psdDb = noise.estimate_spectrum(block);
     }
-    QVERIFY(psdDb);
-    QCOMPARE(psdDb->rows(), static_cast<Index>(5));
-    QCOMPARE(psdDb->cols(), static_cast<Index>(129));
+    MNE_VERIFY(psdDb);
+    MNE_COMPARE(psdDb->rows(), static_cast<Index>(5));
+    MNE_COMPARE(psdDb->cols(), static_cast<Index>(129));
     VectorXd power = psdDb->row(0).unaryExpr([](double db) { return std::pow(10.0, db / 10.0); }).transpose();
     const double tonePower = power.segment(30, 5).sum() * 1000.0 / 256.0;
-    QVERIFY2(std::abs(tonePower - 0.5) < 0.02, qPrintable(QString("tone power %1, expected 0.5").arg(tonePower)));
+    MNE_VERIFY2(std::abs(tonePower - 0.5) < 0.02, std::format("tone power {}, expected 0.5", tonePower));
 }
 
 //=============================================================================================================
@@ -586,17 +587,17 @@ void TestInvRtLibrary::rtNoise_lifecycle()
     NoisePSDStream whole(128, 600.0, 1);
     const MatrixXd expected = whole.estimate_spectrum(data).value();
     NoisePSDStream blocks(128, 600.0, 3);
-    QVERIFY(!blocks.estimate_spectrum(data.leftCols(50)));
-    QVERIFY(!blocks.estimate_spectrum(data.middleCols(50, 300)));
+    MNE_VERIFY(!blocks.estimate_spectrum(data.leftCols(50)));
+    MNE_VERIFY(!blocks.estimate_spectrum(data.middleCols(50, 300)));
     const std::optional<MatrixXd> result = blocks.estimate_spectrum(data.rightCols(250));
-    QVERIFY(result);
-    QVERIFY((*result - expected).cwiseAbs().maxCoeff() < 1e-9);
+    MNE_VERIFY(result);
+    MNE_VERIFY((*result - expected).cwiseAbs().maxCoeff() < 1e-9);
 
     // After a spectrum the next one starts from nothing; a block with other channels starts over
-    QVERIFY(!blocks.estimate_spectrum(data.leftCols(200)));
-    QVERIFY(!blocks.estimate_spectrum(data.topRows(2)));
-    QVERIFY(!blocks.estimate_spectrum(data.topRows(2)));
-    QCOMPARE(blocks.estimate_spectrum(data.topRows(2)).value().rows(), static_cast<Index>(2));
+    MNE_VERIFY(!blocks.estimate_spectrum(data.leftCols(200)));
+    MNE_VERIFY(!blocks.estimate_spectrum(data.topRows(2)));
+    MNE_VERIFY(!blocks.estimate_spectrum(data.topRows(2)));
+    MNE_COMPARE(blocks.estimate_spectrum(data.topRows(2)).value().rows(), static_cast<Index>(2));
 }
 
 //=============================================================================================================
@@ -606,17 +607,17 @@ void TestInvRtLibrary::rtNoise_lifecycle()
 void TestInvRtLibrary::rtprocessing_filterFile()
 {
     if (!hasData())
-        QSKIP("No test data");
-    auto pRaw = std::make_shared<Raw>(read_raw_fif(rawPath().toStdString()).value());
+        MNE_SKIP("No test data");
+    auto pRaw = std::make_shared<Raw>(read_raw_fif(rawPath()).value());
 
-    QTemporaryFile tmpFile;
-    tmpFile.setAutoRemove(true);
-    QVERIFY(tmpFile.open());
+    const mne::TemporaryDirectory tmpDir("test_inv_rt_library");
+    MNE_VERIFY(tmpDir.is_valid());
+    const std::filesystem::path tmpFile = tmpDir.file_path("filtered");
 
-    bool ok = mne::filter_file(tmpFile.fileName().toStdU16String(), pRaw, 2, 10.0, 5.0, 2.0,
+    bool ok = mne::filter_file(tmpFile, pRaw, 2, 10.0, 5.0, 2.0,
                                pRaw->info.sfreq, 512);
-    QVERIFY(ok);
-    QVERIFY(tmpFile.size() > 0);
+    MNE_VERIFY(ok);
+    MNE_VERIFY(std::filesystem::file_size(tmpFile) > 0);
 }
 
 //=============================================================================================================
@@ -626,19 +627,19 @@ void TestInvRtLibrary::rtprocessing_filterFile()
 void TestInvRtLibrary::hpiFit_constructWithSensorSet()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
     HPISensorSetCreator creator;
     // Only MEG channels have coils: a list with EEG/stim channels gives no sensor set
-    QCOMPARE(creator.updateSensorSet(raw.info.chs, CoilAccuracy::medium).ncoils(), 0);
+    MNE_COMPARE(creator.updateSensorSet(raw.info.chs, CoilAccuracy::medium).ncoils(), 0);
     RowVectorXi megPicks = raw.info.pick_types(true, false, false);
     std::vector<ChannelInfo> megChs;
     megChs.reserve(static_cast<std::size_t>(megPicks.size()));
     for (int i = 0; i < megPicks.size(); ++i)
         megChs.push_back(raw.info.chs[megPicks(i)]);
     const HPISensorSet sensorSet = creator.updateSensorSet(megChs, CoilAccuracy::medium);
-    QCOMPARE(sensorSet.ncoils(), static_cast<int>(megPicks.size()));
-    QVERIFY(sensorSet.np() > 0);
+    MNE_COMPARE(sensorSet.ncoils(), static_cast<int>(megPicks.size()));
+    MNE_VERIFY(sensorSet.np() > 0);
 }
 
 void TestInvRtLibrary::hpiFit_storeHeadPosition()
@@ -653,15 +654,15 @@ void TestInvRtLibrary::hpiFit_storeHeadPosition()
     HPIFit::storeHeadPosition(0.5f, matTransDevHead, matPosition, vecGoF, vecError);
     // storeHeadPosition appends a new row; check the last row has data
     int lastRow = matPosition.rows() - 1;
-    QVERIFY(lastRow >= 0);
-    QVERIFY(matPosition(lastRow, 0) != 0.0 || matPosition(lastRow, 4) != 0.0);
+    MNE_VERIFY(lastRow >= 0);
+    MNE_VERIFY(matPosition(lastRow, 0) != 0.0 || matPosition(lastRow, 4) != 0.0);
 }
 
 void TestInvRtLibrary::hpiFit_fitWithSyntheticData()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
     RowVectorXi megPicks = raw.info.pick_types(true, false, false);
     std::vector<ChannelInfo> megChs;
     megChs.reserve(static_cast<std::size_t>(megPicks.size()));
@@ -673,7 +674,7 @@ void TestInvRtLibrary::hpiFit_fitWithSyntheticData()
     std::vector<int> hpiFreqs = {154, 158, 162, 166};
     HPIModelParameters modelParams(hpiFreqs, static_cast<int>(raw.info.sfreq), 60, false);
     const int nMeg = megPicks.size();
-    QCOMPARE(nMeg, sensorSet.ncoils());
+    MNE_COMPARE(nMeg, sensorSet.ncoils());
     const int nSamples = static_cast<int>(raw.info.sfreq);
 
     // Four coils at known head positions; the device -> head transform is a 10 degree
@@ -726,17 +727,17 @@ void TestInvRtLibrary::hpiFit_fitWithSyntheticData()
 
     hpiFit.fit(matData, matProjectors, modelParams, matDigitized, true);
     const HPIFit& result = hpiFit;
-    QCOMPARE(result.hpiFreqs, hpiFreqs);
-    QCOMPARE(result.GoF.size(), 4);
+    MNE_COMPARE(result.hpiFreqs, hpiFreqs);
+    MNE_COMPARE(result.GoF.size(), 4);
     for (int k = 0; k < 4; ++k) {
-        QVERIFY2(result.GoF(k) > 1.0 - 1e-6, qPrintable(QString("GoF %1").arg(result.GoF(k))));
-        QVERIFY2(result.errorDistances[k] < 1e-4, qPrintable(QString("coil %1 error %2 m").arg(k).arg(result.errorDistances[k])));
+        MNE_VERIFY2(result.GoF(k) > 1.0 - 1e-6, std::format("GoF {}", result.GoF(k)));
+        MNE_VERIFY2(result.errorDistances[k] < 1e-4, std::format("coil {} error {} m", k, result.errorDistances[k]));
     }
-    QVERIFY((result.devHeadTrans.trans - devHead).cwiseAbs().maxCoeff() < 1e-4f);
+    MNE_VERIFY((result.devHeadTrans.trans - devHead).cwiseAbs().maxCoeff() < 1e-4f);
 
     // Warm start: a good previous transform seeds the fit from the digitised coils.
     hpiFit.fit(matData, matProjectors, modelParams, matDigitized, false);
-    QVERIFY((result.devHeadTrans.trans - devHead).cwiseAbs().maxCoeff() < 1e-4f);
+    MNE_VERIFY((result.devHeadTrans.trans - devHead).cwiseAbs().maxCoeff() < 1e-4f);
 
     // Each guard leaves the result untouched.
     HPIFit untouched = hpiFit;
@@ -745,16 +746,16 @@ void TestInvRtLibrary::hpiFit_fitWithSyntheticData()
     untouched.fit(matData, matProjectors, modelParams, matDigitized.topRows(3));
     untouched.fit(MatrixXd(), MatrixXd(), modelParams, matDigitized);
     untouched.fit(matData.topRows(10), MatrixXd::Identity(10, 10), modelParams, matDigitized);
-    QVERIFY(untouched.GoF.size() == 0);
+    MNE_VERIFY(untouched.GoF.size() == 0);
 }
 
 void TestInvRtLibrary::hpiFitData_defaultConstruction()
 {
     // HPIFit's documented defaults: 500 iterations, abort at an error of 1e-9
     HPIDipoleFitter data;
-    QCOMPARE(data.m_iMaxIterations, 500);
-    QVERIFY(qFuzzyCompare(data.m_fAbortError, 1e-9f));
-    QCOMPARE(data.m_errorInfo.numIterations, 0);
+    MNE_COMPARE(data.m_iMaxIterations, 500);
+    MNE_VERIFY(mne::test::fuzzy_compare(data.m_fAbortError, 1e-9f));
+    MNE_COMPARE(data.m_errorInfo.numIterations, 0);
 }
 
 //=============================================================================================================
@@ -765,11 +766,11 @@ void TestInvRtLibrary::hpiModelParams_construction()
 {
     std::vector<int> freqs = {154, 158, 162, 166};
     HPIModelParameters params(freqs, 1000, 60, false);
-    QCOMPARE(params.vecHpiFreqs(), freqs);
-    QCOMPARE(params.iSampleFreq(), 1000);
-    QCOMPARE(params.iLineFreq(), 60);
-    QCOMPARE(params.iNHpiCoils(), 4);
-    QCOMPARE(params.bBasic(), false);
+    MNE_COMPARE(params.vecHpiFreqs(), freqs);
+    MNE_COMPARE(params.iSampleFreq(), 1000);
+    MNE_COMPARE(params.iLineFreq(), 60);
+    MNE_COMPARE(params.iNHpiCoils(), 4);
+    MNE_COMPARE(params.bBasic(), false);
 }
 
 void TestInvRtLibrary::hpiModelParams_copyAndCompare()
@@ -777,10 +778,10 @@ void TestInvRtLibrary::hpiModelParams_copyAndCompare()
     std::vector<int> freqs = {154, 158, 162, 166};
     HPIModelParameters params1(freqs, 1000, 60, false);
     HPIModelParameters params2(params1);
-    QVERIFY(params1 == params2);
-    QVERIFY(!(params1 != params2));
+    MNE_VERIFY(params1 == params2);
+    MNE_VERIFY(!(params1 != params2));
     HPIModelParameters params3(freqs, 2000, 50, true);
-    QVERIFY(params1 != params3);
+    MNE_VERIFY(params1 != params3);
 }
 
 //=============================================================================================================
@@ -795,7 +796,7 @@ void TestInvRtLibrary::signalModel_construction()
     int nSamples = 200;
     MatrixXd matData = MatrixXd::Random(1, nSamples);
     MatrixXd matFitted = model.fitData(params, matData);
-    QVERIFY(matFitted.rows() > 0 && matFitted.cols() > 0);
+    MNE_VERIFY(matFitted.rows() > 0 && matFitted.cols() > 0);
 }
 
 //=============================================================================================================
@@ -805,19 +806,19 @@ void TestInvRtLibrary::signalModel_construction()
 void TestInvRtLibrary::filterKernel_design_lpf()
 {
     FilterKernel kernel("lpf_test", 0, 256, 40.0, 0.0, 0.0, 1000.0, 0);
-    QVERIFY(kernel.coefficients().size() > 0);
+    MNE_VERIFY(kernel.coefficients().size() > 0);
 }
 
 void TestInvRtLibrary::filterKernel_design_hpf()
 {
     FilterKernel kernel("hpf_test", 1, 256, 0.0, 1.0, 0.0, 1000.0, 0);
-    QVERIFY(kernel.coefficients().size() > 0);
+    MNE_VERIFY(kernel.coefficients().size() > 0);
 }
 
 void TestInvRtLibrary::filterKernel_design_bpf()
 {
     FilterKernel kernel("bpf_test", 2, 256, 40.0, 1.0, 0.0, 1000.0, 0);
-    QVERIFY(kernel.coefficients().size() > 0);
+    MNE_VERIFY(kernel.coefficients().size() > 0);
 }
 
 //=============================================================================================================
@@ -827,28 +828,28 @@ void TestInvRtLibrary::filterKernel_design_bpf()
 void TestInvRtLibrary::filter_applyToRawData()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
     MatrixXd data, times;
     raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 4000);
     FilterKernel kernel("test_lp", 0, 256, 40.0, 0.0, 0.0, raw.info.sfreq, 0);
-    MatrixXd subData = data.block(0, 0, qMin(5, static_cast<int>(data.rows())), data.cols());
+    MatrixXd subData = data.block(0, 0, std::min(5, static_cast<int>(data.rows())), data.cols());
     MatrixXd filtered = mne::filter_data(subData, kernel);
-    QVERIFY(filtered.rows() > 0);
-    QVERIFY(filtered.cols() > 0);
+    MNE_VERIFY(filtered.rows() > 0);
+    MNE_VERIFY(filtered.cols() > 0);
 }
 
 void TestInvRtLibrary::filter_applyWithChannelSelection()
 {
     if (!hasData())
-        QSKIP("No test data");
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+        MNE_SKIP("No test data");
+    Raw raw = read_raw_fif(rawPath()).value();
     MatrixXd data, times;
     raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 2000);
     FilterKernel kernel("test_hp", 1, 128, 0.0, 1.0, 0.0, raw.info.sfreq, 0);
-    MatrixXd subData = data.block(0, 0, qMin(3, static_cast<int>(data.rows())), data.cols());
+    MatrixXd subData = data.block(0, 0, std::min(3, static_cast<int>(data.rows())), data.cols());
     MatrixXd filtered = mne::filter_data(subData, kernel);
-    QVERIFY(filtered.rows() > 0);
+    MNE_VERIFY(filtered.rows() > 0);
 }
 
 //=============================================================================================================
@@ -867,8 +868,8 @@ void TestInvRtLibrary::filterOverlapAdd_calculate()
     mne::OverlapAddFilter filterOA;
     MatrixXd result = filterOA.calculate(data, 0, 40.0, 0.0, 5.0, 1000.0, 128, 0,
                                          picks, true, false, false);
-    QVERIFY(result.rows() == data.rows());
-    QVERIFY(result.cols() > 0);
+    MNE_VERIFY(result.rows() == data.rows());
+    MNE_VERIFY(result.cols() > 0);
     filterOA.reset();
 }
 
@@ -879,14 +880,13 @@ void TestInvRtLibrary::filterData_paramOverload()
     picks << 0, 1, 2;
     MatrixXd result = mne::filter_data(data, 0, 40.0, 0.0, 5.0, 1000.0, 128, 0,
                                        picks, false, false);
-    QVERIFY(result.rows() == data.rows());
-    QVERIFY(result.cols() > 0);
+    MNE_VERIFY(result.rows() == data.rows());
+    MNE_VERIFY(result.cols() > 0);
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestInvRtLibrary)
+MNE_TEST_MAIN(TestInvRtLibrary, MNE_TEST(dipoleFitSettings_defaultCtor), MNE_TEST(dipoleFitSettings_cliParsing), MNE_TEST(rapMusic_defaultCtorAndBasics), MNE_TEST(rapMusic_mathHelpers), MNE_TEST(dipole_fullExercise), MNE_TEST(rtConnectivity_slidesOverTheNewestTrials), MNE_TEST(rtHpi_fitsTheNewestWindowFromTheLastPose), MNE_TEST(rtInvOp_matchesTheBatchInverse), MNE_TEST(rtAveraging_averagesTheNewestEpochs), MNE_TEST(rtNoise_hanningWindow), MNE_TEST(rtNoise_lifecycle), MNE_TEST(rtprocessing_filterFile), MNE_TEST(hpiFit_constructWithSensorSet), MNE_TEST(hpiFit_storeHeadPosition), MNE_TEST(hpiFit_fitWithSyntheticData), MNE_TEST(hpiFitData_defaultConstruction), MNE_TEST(hpiModelParams_construction), MNE_TEST(hpiModelParams_copyAndCompare), MNE_TEST(signalModel_construction), MNE_TEST(filterKernel_design_lpf), MNE_TEST(filterKernel_design_hpf), MNE_TEST(filterKernel_design_bpf), MNE_TEST(filter_applyToRawData), MNE_TEST(filter_applyWithChannelSelection), MNE_TEST(filterOverlapAdd_calculate), MNE_TEST(filterData_paramOverload))
 
-#include "test_inv_rt_library.moc"
 
 #include <vector>

@@ -14,6 +14,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/engine/nodes/display_correction.h>
 #include <mne/engine/nodes/raw_display_buffer.h>
 #include <mne/core/channel_info.h>
@@ -22,18 +23,14 @@
 #include <mne/core/projection.h>
 
 //=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest/QtTest>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <cmath>
 #include <memory>
 #include <string>
+#include <vector>
+#include <optional>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -101,11 +98,9 @@ RowVectorXd convolve(const RowVectorXd& x, const RowVectorXd& h)
 
 } // namespace
 
-class TestEngineRawDisplayBuffer : public QObject
+class TestEngineRawDisplayBuffer
 {
-    Q_OBJECT
-
-private slots:
+public:
     void correction_isIdentityUntilActivated()
     {
         auto info = makeInfo();
@@ -116,10 +111,10 @@ private slots:
         correction.update_projection(*info);
         correction.update_compensator(*info, 0);
 
-        QVERIFY(!correction.projection_active());
-        QVERIFY(!correction.compensator_active());
+        MNE_VERIFY(!correction.projection_active());
+        MNE_VERIFY(!correction.compensator_active());
         const MatrixXd data = wave(4, 16);
-        QVERIFY(correction.apply(data).isApprox(data));
+        MNE_VERIFY(correction.apply(data).isApprox(data));
     }
 
     void correction_appliesActiveProjectorWithBadsZeroed()
@@ -132,15 +127,15 @@ private slots:
         correction.reset(4);
         correction.update_projection(*info);
 
-        QVERIFY(correction.projection_active());
-        QCOMPARE(correction.projector().col(1).norm(), 0.0);
+        MNE_VERIFY(correction.projection_active());
+        MNE_COMPARE(correction.projector().col(1).norm(), 0.0);
 
         const MatrixXd data = wave(4, 16);
-        QVERIFY(correction.apply(data).isApprox(correction.projector() * data));
+        MNE_VERIFY(correction.apply(data).isApprox(correction.projector() * data));
 
         // A block with another channel count passes through.
         const MatrixXd other = wave(3, 16);
-        QVERIFY(correction.apply(other).isApprox(other));
+        MNE_VERIFY(correction.apply(other).isApprox(other));
     }
 
     void rawDisplay_correctsAndDetectsTriggersOnTheRawBlock()
@@ -158,9 +153,9 @@ private slots:
         block.row(3).segment(20, 5).setConstant(1.0);
 
         const RawDisplayBuffer::Corrected corrected = display.correct(block);
-        QVERIFY(corrected.data.isApprox(display.correction().projector() * block));
-        QCOMPARE(corrected.triggers.size(), std::size_t{1});
-        QCOMPARE(corrected.triggers.front().sample, 20);
+        MNE_VERIFY(corrected.data.isApprox(display.correction().projector() * block));
+        MNE_COMPARE(corrected.triggers.size(), std::size_t{1});
+        MNE_COMPARE(corrected.triggers.front().sample, 20);
     }
 
     void rawDisplay_spharaIsIdentityWithoutBases()
@@ -168,11 +163,11 @@ private slots:
         RawDisplayBuffer display;
         display.set_info(makeInfo());
         display.update_sphara_options("EEG", 2, 0);
-        QVERIFY(!display.applies_sphara(4));
+        MNE_VERIFY(!display.applies_sphara(4));
         display.set_sphara_active(true);
-        QVERIFY(display.applies_sphara(4));
-        QVERIFY(!display.applies_sphara(3));
-        QVERIFY(MatrixXd(display.sphara_operator()).isIdentity());
+        MNE_VERIFY(display.applies_sphara(4));
+        MNE_VERIFY(!display.applies_sphara(3));
+        MNE_VERIFY(MatrixXd(display.sphara_operator()).isIdentity());
     }
 
     void rawDisplay_filtersSelectedChannelsWithOverlapAdd()
@@ -183,33 +178,33 @@ private slots:
         display.set_filter_channel_type("EEG");
         display.set_filters({lowPass(16)});
         display.set_filter_active(true);
-        QVERIFY(display.filtering());
-        QCOMPARE(display.filter_delay(), display.max_filter_length() / 2);
+        MNE_VERIFY(display.filtering());
+        MNE_COMPARE(display.filter_delay(), display.max_filter_length() / 2);
 
         const int length = display.max_filter_length();
-        QVERIFY(!display.filter(wave(4, length - 1)).has_value());
+        MNE_VERIFY(!display.filter(wave(4, length - 1)).has_value());
 
         const MatrixXd first = wave(4, 64);
         const MatrixXd second = wave(4, 64, 64 * 0.3);
 
         const std::optional<RawDisplayBuffer::Filtered> a = display.filter(first);
-        QVERIFY(a.has_value());
-        QCOMPARE(a->filtered_rows, (std::vector<int>{0, 1, 2}));
-        QCOMPARE(a->passthrough_rows, (std::vector<int>{3}));
-        QCOMPARE(a->zero_columns, length);
-        QCOMPARE(a->data.row(0).head(length).norm(), 0.0);
-        QVERIFY(a->data.row(3).isApprox(first.row(3)));
+        MNE_VERIFY(a.has_value());
+        MNE_COMPARE(a->filtered_rows, (std::vector<int>{0, 1, 2}));
+        MNE_COMPARE(a->passthrough_rows, (std::vector<int>{3}));
+        MNE_COMPARE(a->zero_columns, length);
+        MNE_COMPARE(a->data.row(0).head(length).norm(), 0.0);
+        MNE_VERIFY(a->data.row(3).isApprox(first.row(3)));
 
         // The second block continues the convolution of both blocks without a seam.
         const std::optional<RawDisplayBuffer::Filtered> b = display.filter(second);
-        QVERIFY(b.has_value());
-        QCOMPARE(b->zero_columns, 0);
+        MNE_VERIFY(b.has_value());
+        MNE_COMPARE(b->zero_columns, 0);
 
         MatrixXd both(4, 128);
         both << first, second;
         const RowVectorXd expected = convolve(both.row(1), display.filters().front().coefficients());
         const RowVectorXd got = b->data.row(1);
-        QVERIFY((got - expected.segment(64, 64)).cwiseAbs().maxCoeff() < 1e-9);
+        MNE_VERIFY((got - expected.segment(64, 64)).cwiseAbs().maxCoeff() < 1e-9);
     }
 
     void rawDisplay_newKernelsDropTheStartupTransient()
@@ -219,16 +214,15 @@ private slots:
         display.set_filter_channel_type("All");
         display.set_filters({lowPass(16)});
         display.set_filter_active(true);
-        QVERIFY(display.filter(wave(4, 64)).has_value());
-        QCOMPARE(display.filter(wave(4, 64))->zero_columns, 0);
+        MNE_VERIFY(display.filter(wave(4, 64)).has_value());
+        MNE_COMPARE(display.filter(wave(4, 64))->zero_columns, 0);
 
         display.set_filters({lowPass(32)});
         const std::optional<RawDisplayBuffer::Filtered> after = display.filter(wave(4, 64));
-        QVERIFY(after.has_value());
-        QCOMPARE(after->zero_columns, display.max_filter_length());
-        QCOMPARE(after->filtered_rows, (std::vector<int>{0, 1, 2}));
+        MNE_VERIFY(after.has_value());
+        MNE_COMPARE(after->zero_columns, display.max_filter_length());
+        MNE_COMPARE(after->filtered_rows, (std::vector<int>{0, 1, 2}));
     }
 };
 
-QTEST_GUILESS_MAIN(TestEngineRawDisplayBuffer)
-#include "test_engine_raw_display_buffer.moc"
+MNE_TEST_MAIN(TestEngineRawDisplayBuffer, MNE_TEST(correction_isIdentityUntilActivated), MNE_TEST(correction_appliesActiveProjectorWithBadsZeroed), MNE_TEST(rawDisplay_correctsAndDetectsTriggersOnTheRawBlock), MNE_TEST(rawDisplay_spharaIsIdentityWithoutBases), MNE_TEST(rawDisplay_filtersSelectedChannelsWithOverlapAdd), MNE_TEST(rawDisplay_newKernelsDropTheStartupTransient))

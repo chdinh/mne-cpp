@@ -16,6 +16,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/mna/pipeline_graph.h>
 #include <mne/base/log.h>
 #include <mne/engine/block_executor.h>
@@ -27,13 +28,9 @@
 #include <mne/mna/pipeline_port.h>
 #include <mne/mna/mna_types.h>
 #include <mne/mna/project_verification.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -47,6 +44,8 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <filesystem>
+#include <cstdint>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -180,11 +179,9 @@ NodeRegistry testNodes()
  *
  * @brief Tests for graph construction, validation, topology, op registry, and execution.
  */
-class TestPipelineGraphExecution : public QObject
+class TestPipelineGraphExecution
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // --- Graph construction ---
@@ -277,9 +274,9 @@ void TestPipelineGraphExecution::registerTestOps()
 void TestPipelineGraphExecution::testEmptyGraph()
 {
     PipelineGraph graph;
-    QVERIFY(graph.nodes().empty());
+    MNE_VERIFY(graph.nodes().empty());
     // An empty graph is trivially valid (no broken connections)
-    QVERIFY(graph.validate().empty());
+    MNE_VERIFY(graph.validate().empty());
 }
 
 //=============================================================================================================
@@ -289,17 +286,17 @@ void TestPipelineGraphExecution::testAddRemoveNodes()
     PipelineGraph graph;
     graph.add_node(makeNode("n1", "test_double"));
     graph.add_node(makeNode("n2", "test_add_one"));
-    QCOMPARE(graph.nodes().size(), std::size_t(2));
+    MNE_COMPARE(graph.nodes().size(), std::size_t(2));
 
     graph.remove_node("n1");
     graph.remove_node("missing");
-    QCOMPARE(graph.nodes().size(), std::size_t(1));
-    QVERIFY(!graph.find_node("missing"));
-    QVERIFY(!std::as_const(graph).find_node("missing"));
-    QVERIFY_THROWS_EXCEPTION(std::out_of_range, graph.node("missing"));
-    QVERIFY_THROWS_EXCEPTION(std::out_of_range, std::as_const(graph).node("missing"));
-    QVERIFY(!graph.has_node("n1"));
-    QVERIFY(graph.has_node("n2"));
+    MNE_COMPARE(graph.nodes().size(), std::size_t(1));
+    MNE_VERIFY(!graph.find_node("missing"));
+    MNE_VERIFY(!std::as_const(graph).find_node("missing"));
+    MNE_VERIFY_THROWS_EXCEPTION(std::out_of_range, graph.node("missing"));
+    MNE_VERIFY_THROWS_EXCEPTION(std::out_of_range, std::as_const(graph).node("missing"));
+    MNE_VERIFY(!graph.has_node("n1"));
+    MNE_VERIFY(graph.has_node("n2"));
 }
 
 //=============================================================================================================
@@ -307,10 +304,10 @@ void TestPipelineGraphExecution::testAddRemoveNodes()
 void TestPipelineGraphExecution::testHasNode()
 {
     PipelineGraph graph;
-    QVERIFY(!graph.has_node("x"));
+    MNE_VERIFY(!graph.has_node("x"));
 
     graph.add_node(makeNode("x", "test_double"));
-    QVERIFY(graph.has_node("x"));
+    MNE_VERIFY(graph.has_node("x"));
 }
 
 //=============================================================================================================
@@ -321,18 +318,18 @@ void TestPipelineGraphExecution::testConnectNodes()
     graph.add_node(makeSourceNode("src", "test_source"));
     graph.add_node(makeNode("mid", "test_double"));
 
-    QVERIFY(graph.connect("src", "out", "mid", "in"));
+    MNE_VERIFY(graph.connect("src", "out", "mid", "in"));
 
     // Verify the input port picked up the connection
     const PipelineNode& midNode = graph.node("mid");
-    QCOMPARE(midNode.inputs.front().source_node_id, std::string("src"));
-    QCOMPARE(midNode.inputs.front().source_port_name, std::string("out"));
+    MNE_COMPARE(midNode.inputs.front().source_node_id, std::string("src"));
+    MNE_COMPARE(midNode.inputs.front().source_port_name, std::string("out"));
 
     // Unknown nodes or ports are not connected
-    QVERIFY(!graph.connect("nope", "out", "mid", "in"));
-    QVERIFY(!graph.connect("src", "out", "nope", "in"));
-    QVERIFY(!graph.connect("src", "nope", "mid", "in"));
-    QVERIFY(!graph.connect("src", "out", "mid", "nope"));
+    MNE_VERIFY(!graph.connect("nope", "out", "mid", "in"));
+    MNE_VERIFY(!graph.connect("src", "out", "nope", "in"));
+    MNE_VERIFY(!graph.connect("src", "nope", "mid", "in"));
+    MNE_VERIFY(!graph.connect("src", "out", "mid", "nope"));
 }
 
 //=============================================================================================================
@@ -350,7 +347,7 @@ void TestPipelineGraphExecution::testValidateSimpleChain()
     graph.connect("mid", "out", "sink", "in");
 
     const StringList errors = GraphExecutor::validate(graph);
-    QVERIFY2(errors.empty(), join(errors, "; ").c_str());
+    MNE_VERIFY2(errors.empty(), join(errors, "; ").c_str());
 }
 
 //=============================================================================================================
@@ -360,9 +357,9 @@ void TestPipelineGraphExecution::testValidateDisconnectedInput()
     PipelineGraph graph;
     // Node with a required input but no upstream connection
     graph.add_node(makeNode("orphan", "test_double"));
-    QVERIFY2(!GraphExecutor::validate(graph).empty(), "Expected validation failure for disconnected required input");
+    MNE_VERIFY2(!GraphExecutor::validate(graph).empty(), "Expected validation failure for disconnected required input");
     // The structure alone is fine: required inputs are part of the operation schema, which the engine checks
-    QVERIFY(graph.validate().empty());
+    MNE_VERIFY(graph.validate().empty());
 
     // A cycle, a source that does not exist and an unregistered op are each reported
     PipelineGraph broken;
@@ -373,10 +370,10 @@ void TestPipelineGraphExecution::testValidateDisconnectedInput()
     broken.connect("b", "out", "a", "in");
     broken.node("c").inputs.front().source_node_id = "ghost";
     const StringList errors = GraphExecutor::validate(broken);
-    QCOMPARE(countContaining(errors, "cycle"), 1);
-    QCOMPARE(countContaining(errors, "ghost"), 1);
-    QCOMPARE(countContaining(errors, "no_such_op"), 1);
-    QCOMPARE(broken.topological_sort().size(), std::size_t(1));
+    MNE_COMPARE(countContaining(errors, "cycle"), 1);
+    MNE_COMPARE(countContaining(errors, "ghost"), 1);
+    MNE_COMPARE(countContaining(errors, "no_such_op"), 1);
+    MNE_COMPARE(broken.topological_sort().size(), std::size_t(1));
 }
 
 //=============================================================================================================
@@ -392,7 +389,7 @@ void TestPipelineGraphExecution::testValidateTypeMismatch()
     graph.add_node(makeNode("consumer", "test_double"));
     graph.connect("src", "out", "consumer", "in");
 
-    QVERIFY2(countContaining(graph.validate(), "data kind mismatch") == 1, "Expected validation failure for data kind mismatch");
+    MNE_VERIFY2(countContaining(graph.validate(), "data kind mismatch") == 1, "Expected validation failure for data kind mismatch");
 }
 
 //=============================================================================================================
@@ -409,7 +406,7 @@ void TestPipelineGraphExecution::testTopologicalSortLinear()
     graph.connect("A", "out", "B", "in");
     graph.connect("B", "out", "C", "in");
 
-    QCOMPARE(graph.topological_sort(), (StringList{"A", "B", "C"}));
+    MNE_COMPARE(graph.topological_sort(), (StringList{"A", "B", "C"}));
 }
 
 //=============================================================================================================
@@ -428,10 +425,10 @@ void TestPipelineGraphExecution::testTopologicalSortDiamond()
     graph.connect("B", "out", "D", "in");
 
     const StringList order = graph.topological_sort();
-    QCOMPARE(order.size(), std::size_t(4));
-    QVERIFY(position(order, "A") < position(order, "B"));
-    QVERIFY(position(order, "A") < position(order, "C"));
-    QVERIFY(position(order, "B") < position(order, "D"));
+    MNE_COMPARE(order.size(), std::size_t(4));
+    MNE_VERIFY(position(order, "A") < position(order, "B"));
+    MNE_VERIFY(position(order, "A") < position(order, "C"));
+    MNE_VERIFY(position(order, "B") < position(order, "D"));
 }
 
 //=============================================================================================================
@@ -445,7 +442,7 @@ void TestPipelineGraphExecution::testDirtyNodes()
     graph.add_node(clean);
     graph.add_node(makeNode("dirty", "test_double"));
 
-    QCOMPARE(graph.dirty_nodes(), StringList{"dirty"});
+    MNE_COMPARE(graph.dirty_nodes(), StringList{"dirty"});
 }
 
 //=============================================================================================================
@@ -460,12 +457,12 @@ void TestPipelineGraphExecution::testUpstreamDownstream()
     graph.connect("A", "out", "B", "in");
     graph.connect("B", "out", "C", "in");
 
-    QCOMPARE(graph.upstream_nodes("C"), (StringList{"B", "A"}));
-    QCOMPARE(graph.downstream_nodes("A"), (StringList{"B", "C"}));
-    QVERIFY(graph.upstream_nodes("A").empty());
-    QVERIFY(graph.upstream_nodes("nope").empty());
-    QVERIFY(graph.downstream_nodes("nope").empty());
-    QVERIFY(graph.downstream_nodes("C").empty());
+    MNE_COMPARE(graph.upstream_nodes("C"), (StringList{"B", "A"}));
+    MNE_COMPARE(graph.downstream_nodes("A"), (StringList{"B", "C"}));
+    MNE_VERIFY(graph.upstream_nodes("A").empty());
+    MNE_VERIFY(graph.upstream_nodes("nope").empty());
+    MNE_VERIFY(graph.downstream_nodes("nope").empty());
+    MNE_VERIFY(graph.downstream_nodes("C").empty());
 }
 
 //=============================================================================================================
@@ -476,7 +473,7 @@ void TestPipelineGraphExecution::testRegistrySingleton()
 {
     OperationRegistry& a = OperationRegistry::instance();
     OperationRegistry& b = OperationRegistry::instance();
-    QCOMPARE(&a, &b);
+    MNE_COMPARE(&a, &b);
 }
 
 //=============================================================================================================
@@ -484,13 +481,13 @@ void TestPipelineGraphExecution::testRegistrySingleton()
 void TestPipelineGraphExecution::testRegisterAndQuery()
 {
     OperationRegistry& reg = OperationRegistry::instance();
-    QVERIFY(reg.has_op("test_double"));
+    MNE_VERIFY(reg.has_op("test_double"));
 
     const OperationSchema& schema = reg.schema("test_double");
-    QCOMPARE(schema.op_type, std::string("test_double"));
-    QCOMPARE(schema.input_ports.size(), std::size_t(1));
-    QCOMPARE(schema.output_ports.size(), std::size_t(1));
-    QVERIFY(reg.schema("no_such_op").op_type.empty());
+    MNE_COMPARE(schema.op_type, std::string("test_double"));
+    MNE_COMPARE(schema.input_ports.size(), std::size_t(1));
+    MNE_COMPARE(schema.output_ports.size(), std::size_t(1));
+    MNE_VERIFY(reg.schema("no_such_op").op_type.empty());
 }
 
 //=============================================================================================================
@@ -499,7 +496,7 @@ void TestPipelineGraphExecution::testRegisteredOps()
 {
     const StringList ops = OperationRegistry::instance().registered_ops();
     for (const char* op : {"test_source", "test_double", "test_add_one", "test_sink"}) {
-        QVERIFY2(std::ranges::contains(ops, std::string_view(op)), op);
+        MNE_VERIFY2(std::ranges::contains(ops, std::string_view(op)), op);
     }
 }
 
@@ -510,11 +507,11 @@ void TestPipelineGraphExecution::testRegisterOpFunc()
     OperationRegistry& reg = OperationRegistry::instance();
 
     const OperationRegistry::OpFunc& func = reg.op_func("test_double");
-    QVERIFY(func);
-    QVERIFY(!reg.op_func("no_such_op"));
+    MNE_VERIFY(func);
+    MNE_VERIFY(!reg.op_func("no_such_op"));
 
     const PortValues result = func({{"in", 5.0}}, {});
-    QCOMPARE(value<double>(result, "out"), 10.0);
+    MNE_COMPARE(value<double>(result, "out"), 10.0);
 }
 
 //=============================================================================================================
@@ -533,48 +530,48 @@ void TestPipelineGraphExecution::testStreamStartStop()
 
     // The parameter tree reaches the nodes, which are built by op type and run block by block
     auto compiled = GraphExecutor::compile_stream(graph, {.block_size = 4}, nullptr, registry);
-    QVERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
-    QCOMPARE((*compiled)->order(), (StringList{"src", "dbl"}));
-    QCOMPARE((*compiled)->type("dbl"), std::string("test_double"));
-    QCOMPARE(graph.node("src").attributes["value"].to_double(), 5.0);
+    MNE_VERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
+    MNE_COMPARE((*compiled)->order(), (StringList{"src", "dbl"}));
+    MNE_COMPARE((*compiled)->type("dbl"), std::string("test_double"));
+    MNE_COMPARE(graph.node("src").attributes["value"].to_double(), 5.0);
     BlockExecutor executor(*compiled);
     const auto stats = executor.run();
-    QVERIFY(stats);
-    QCOMPARE(stats->samples, std::uint64_t{10});
-    QCOMPARE(stats->blocks, std::uint64_t{3});
+    MNE_VERIFY(stats);
+    MNE_COMPARE(stats->samples, std::uint64_t{10});
+    MNE_COMPARE(stats->blocks, std::uint64_t{3});
     const BlockView last = (*compiled)->output("dbl");
-    QCOMPARE(last.samples(), Eigen::Index{2});
-    QCOMPARE(last.first_sample(), std::uint64_t{8});
-    QCOMPARE(last.data()(0, 1), 10.0);
+    MNE_COMPARE(last.samples(), Eigen::Index{2});
+    MNE_COMPARE(last.first_sample(), std::uint64_t{8});
+    MNE_COMPARE(last.data()(0, 1), 10.0);
 
     // Recompiled against the running graph, unchanged nodes are taken over; a changed one is new
     graph.param_tree.set_param("dbl/factor", 3.0);
     auto next = GraphExecutor::compile_stream(graph, {.block_size = 4}, compiled->get(), registry);
-    QVERIFY(next);
-    QCOMPARE((*next)->node("src"), (*compiled)->node("src"));
-    QVERIFY((*next)->node("dbl") != (*compiled)->node("dbl"));
-    QCOMPARE((*compiled)->node_as<ScaleNode>("dbl")->prepared, 1);
+    MNE_VERIFY(next);
+    MNE_COMPARE((*next)->node("src"), (*compiled)->node("src"));
+    MNE_VERIFY((*next)->node("dbl") != (*compiled)->node("dbl"));
+    MNE_COMPARE((*compiled)->node_as<ScaleNode>("dbl")->prepared, 1);
 
     // An op type without a node, a graph-level input and a broken structure do not compile
     PipelineGraph unknown;
     unknown.add_node(makeSourceNode("src", "no_such_node"));
-    QCOMPARE(GraphExecutor::compile_stream(unknown, {}, nullptr, registry).error().code, EngineErrorCode::UnknownType);
+    MNE_COMPARE(GraphExecutor::compile_stream(unknown, {}, nullptr, registry).error().code, EngineErrorCode::UnknownType);
     PipelineGraph open;
     open.add_node(makeSourceNode("src", "test_source"));
     open.add_node(makeNode("dbl", "test_double"));
-    QCOMPARE(GraphExecutor::compile_stream(open, {}, nullptr, registry).error().code, EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(GraphExecutor::compile_stream(open, {}, nullptr, registry).error().code, EngineErrorCode::InvalidGraph);
     PipelineGraph broken;
     broken.add_node(makeNode("dbl", "test_double"));
     broken.node("dbl").inputs.front().source_node_id = "nowhere";
-    QCOMPARE(GraphExecutor::compile_stream(broken, {}, nullptr, registry).error().code, EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(GraphExecutor::compile_stream(broken, {}, nullptr, registry).error().code, EngineErrorCode::InvalidGraph);
 }
 
 //=============================================================================================================
 
 void TestPipelineGraphExecution::testScriptAndIpcNodes()
 {
-#ifdef Q_OS_WIN
-    QSKIP("Uses /bin/sh and /bin/echo");
+#ifdef _WIN32
+    MNE_SKIP("Uses /bin/sh and /bin/echo");
 #else
     // Script: {{placeholders}} take input values and attributes; stdout, stderr and the exit code become outputs
     PipelineGraph graph;
@@ -595,19 +592,19 @@ void TestPipelineGraphExecution::testScriptAndIpcNodes()
     ipc.exec_mode = ExecutionMode::Ipc;
     ipc.ipc_command = "/bin/sh";
     ipc.ipc_args = {"-c", "echo {{in}} $(pwd)"};
-    QTemporaryDir workDir;
-    ipc.ipc_work_dir = QDir(workDir.path()).canonicalPath().toStdString();
+    mne::TemporaryDirectory workDir;
+    ipc.ipc_work_dir = mne::utf8_from_path(std::filesystem::canonical(workDir.path()));
     ipc.outputs[0].cached_result_path = "result.fif";
     graph.add_node(ipc);
     graph.connect("src", "out", "ipc", "in");
 
     const GraphExecutor::Context ctx = GraphExecutor::execute(graph);
-    QCOMPARE(value<std::string>(ctx.results, "script::stdout"), std::string("in=3 label=alpha\n"));
-    QCOMPARE(value<std::string>(ctx.results, "script::stderr"), std::string("oops\n"));
-    QCOMPARE(value<int>(ctx.results, "script::exit_code"), 3);
-    QCOMPARE(value<std::string>(ctx.results, "ipc::stdout"), "3 " + ipc.ipc_work_dir + "\n");
-    QCOMPARE(value<int>(ctx.results, "ipc::exit_code"), 0);
-    QCOMPARE(value<std::string>(ctx.results, "ipc::out"), std::string("result.fif"));
+    MNE_COMPARE(value<std::string>(ctx.results, "script::stdout"), std::string("in=3 label=alpha\n"));
+    MNE_COMPARE(value<std::string>(ctx.results, "script::stderr"), std::string("oops\n"));
+    MNE_COMPARE(value<int>(ctx.results, "script::exit_code"), 3);
+    MNE_COMPARE(value<std::string>(ctx.results, "ipc::stdout"), "3 " + ipc.ipc_work_dir + "\n");
+    MNE_COMPARE(value<int>(ctx.results, "ipc::exit_code"), 0);
+    MNE_COMPARE(value<std::string>(ctx.results, "ipc::out"), std::string("result.fif"));
 
     // A command that cannot start is a failure, not exit code 0
     PipelineGraph missingGraph;
@@ -616,8 +613,8 @@ void TestPipelineGraphExecution::testScriptAndIpcNodes()
     missing.ipc_command = "mne-cpp-no-such-program";
     missingGraph.add_node(missing);
     const GraphExecutor::Context missingCtx = GraphExecutor::execute(missingGraph);
-    QCOMPARE(value<int>(missingCtx.results, "missing::exit_code"), -1);
-    QVERIFY(!value<std::string>(missingCtx.results, "missing::stderr").empty());
+    MNE_COMPARE(value<int>(missingCtx.results, "missing::exit_code"), -1);
+    MNE_VERIFY(!value<std::string>(missingCtx.results, "missing::stderr").empty());
 #endif
 }
 
@@ -625,41 +622,41 @@ void TestPipelineGraphExecution::testScriptAndIpcNodes()
 
 void TestPipelineGraphExecution::testScriptFileExtension_data()
 {
-    QTest::addColumn<QString>("language");
-    QTest::addColumn<QString>("interpreter");
-    QTest::addColumn<QString>("extension");
+    mne::test::add_column<std::string>("language");
+    mne::test::add_column<std::string>("interpreter");
+    mne::test::add_column<std::string>("extension");
 
-    QTest::newRow("python") << "python" << "/bin/sh" << "py";
-    QTest::newRow("shell") << "shell" << "/bin/sh" << "sh";
-    QTest::newRow("shell-default-bash") << "shell" << "" << "sh";
-    QTest::newRow("r") << "r" << "/bin/sh" << "R";
-    QTest::newRow("matlab") << "matlab" << "/bin/sh" << "m";
-    QTest::newRow("octave") << "octave" << "/bin/sh" << "m";
-    QTest::newRow("julia") << "julia" << "/bin/sh" << "jl";
-    QTest::newRow("other") << "perl" << "/bin/sh" << "txt";
+    mne::test::new_row("python") << "python" << "/bin/sh" << "py";
+    mne::test::new_row("shell") << "shell" << "/bin/sh" << "sh";
+    mne::test::new_row("shell-default-bash") << "shell" << "" << "sh";
+    mne::test::new_row("r") << "r" << "/bin/sh" << "R";
+    mne::test::new_row("matlab") << "matlab" << "/bin/sh" << "m";
+    mne::test::new_row("octave") << "octave" << "/bin/sh" << "m";
+    mne::test::new_row("julia") << "julia" << "/bin/sh" << "jl";
+    mne::test::new_row("other") << "perl" << "/bin/sh" << "txt";
 }
 
 void TestPipelineGraphExecution::testScriptFileExtension()
 {
-#ifdef Q_OS_WIN
-    QSKIP("Uses /bin/sh and /bin/bash");
+#ifdef _WIN32
+    MNE_SKIP("Uses /bin/sh and /bin/bash");
 #else
-    QFETCH(QString, language);
-    QFETCH(QString, interpreter);
-    QFETCH(QString, extension);
+    MNE_FETCH(std::string, language);
+    MNE_FETCH(std::string, interpreter);
+    MNE_FETCH(std::string, extension);
 
     // The interpreter receives the temporary script file; the script prints that file's extension.
     PipelineGraph graph;
     PipelineNode script = makeSourceNode("script", "script");
     script.exec_mode = ExecutionMode::Script;
-    script.script.language = language.toStdString();
-    script.script.interpreter = interpreter.toStdString();
+    script.script.language = language;
+    script.script.interpreter = interpreter;
     script.script.code = "printf %s \"${0##*.}\"";
     graph.add_node(script);
 
     const GraphExecutor::Context ctx = GraphExecutor::execute(graph);
-    QCOMPARE(value<int>(ctx.results, "script::exit_code"), 0);
-    QCOMPARE(value<std::string>(ctx.results, "script::stdout"), extension.toStdString());
+    MNE_COMPARE(value<int>(ctx.results, "script::exit_code"), 0);
+    MNE_COMPARE(value<std::string>(ctx.results, "script::stdout"), extension);
 #endif
 }
 
@@ -678,9 +675,9 @@ void TestPipelineGraphExecution::testExecuteLinearGraph()
     graph.connect("dbl", "out", "add", "in");
 
     const GraphExecutor::Context ctx = GraphExecutor::execute(graph);
-    QCOMPARE(value<double>(ctx.results, "src::out"), 3.0);
-    QCOMPARE(value<double>(ctx.results, "dbl::out"), 6.0);
-    QCOMPARE(value<double>(ctx.results, "add::out"), 7.0);
+    MNE_COMPARE(value<double>(ctx.results, "src::out"), 3.0);
+    MNE_COMPARE(value<double>(ctx.results, "dbl::out"), 6.0);
+    MNE_COMPARE(value<double>(ctx.results, "add::out"), 7.0);
 }
 
 //=============================================================================================================
@@ -705,43 +702,43 @@ void TestPipelineGraphExecution::testVerificationChecksAndProvenance()
 
     GraphExecutor::Context ctx = GraphExecutor::execute(graph);
     const ProjectVerification& v = graph.node("dbl").verification;
-    QVERIFY(ctx.aborted_node.empty());
-    QCOMPARE(value<double>(ctx.results, "add::out"), 7.0);
-    QCOMPARE(v.pre_results.size(), std::size_t(1));
-    QCOMPARE(v.post_results.size(), std::size_t(2));
-    QVERIFY(v.pre_results[0].passed && v.post_results[0].passed && v.post_results[1].passed);
-    QCOMPARE(v.post_results[0].message, std::string("PASS: Output stays below the limit"));
-    QCOMPARE(v.provenance.mne_cpp_version, std::string(MNE_CPP_VERSION));
-    QCOMPARE(v.provenance.resolved_attributes["limit"].to_double(), 10.0);
+    MNE_VERIFY(ctx.aborted_node.empty());
+    MNE_COMPARE(value<double>(ctx.results, "add::out"), 7.0);
+    MNE_COMPARE(v.pre_results.size(), std::size_t(1));
+    MNE_COMPARE(v.post_results.size(), std::size_t(2));
+    MNE_VERIFY(v.pre_results[0].passed && v.post_results[0].passed && v.post_results[1].passed);
+    MNE_COMPARE(v.post_results[0].message, std::string("PASS: Output stays below the limit"));
+    MNE_COMPARE(v.provenance.mne_cpp_version, std::string(MNE_CPP_VERSION));
+    MNE_COMPARE(v.provenance.resolved_attributes["limit"].to_double(), 10.0);
     // SHA-256 of the input's text "3"
-    QCOMPARE(v.provenance.input_hashes.at("in"), std::string("4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"));
-    QVERIFY(v.provenance.started_at && v.provenance.finished_at && *v.provenance.finished_at >= *v.provenance.started_at);
+    MNE_COMPARE(v.provenance.input_hashes.at("in"), std::string("4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"));
+    MNE_VERIFY(v.provenance.started_at && v.provenance.finished_at && *v.provenance.finished_at >= *v.provenance.started_at);
 
     // Comparison operators of check expressions, at their boundaries
     const JSONObject at6{{"out", 6.0}};
     for (const auto& [expr, expected] : {std::pair{"out >= 6", true}, {"out <= 6", true}, {"out > 6", false}, {"out < 6", false}, {"out != 6", false}, {"out == 6.0", true}}) {
-        QCOMPARE(graph.param_tree.evaluate_expression(expr, at6).to_bool(), expected);
+        MNE_COMPARE(graph.param_tree.evaluate_expression(expr, at6).to_bool(), expected);
     }
 
     // An "error" post check that fails stops the run before "add"
     graph.node("src").attributes["value"] = 6.0;
     graph.node("src").dirty = true;
     GraphExecutor::execute_incremental(graph, ctx);
-    QCOMPARE(ctx.aborted_node, std::string("dbl"));
-    QCOMPARE(value<double>(ctx.results, "add::out"), 7.0);
-    QVERIFY(!graph.node("dbl").verification.post_results[0].passed);
-    QCOMPARE(graph.node("dbl").verification.post_results[0].message, std::string("FAIL [error]: Output stays below the limit (lower the source value)"));
-    QVERIFY(!graph.node("dbl").verification.post_results[1].passed); // "info" fails but does not stop
+    MNE_COMPARE(ctx.aborted_node, std::string("dbl"));
+    MNE_COMPARE(value<double>(ctx.results, "add::out"), 7.0);
+    MNE_VERIFY(!graph.node("dbl").verification.post_results[0].passed);
+    MNE_COMPARE(graph.node("dbl").verification.post_results[0].message, std::string("FAIL [error]: Output stays below the limit (lower the source value)"));
+    MNE_VERIFY(!graph.node("dbl").verification.post_results[1].passed); // "info" fails but does not stop
 
     // A failing "error" pre check skips the node itself
     graph.node("src").attributes["value"] = -1.0;
     graph.node("src").dirty = true;
     ctx.aborted_node.clear();
     GraphExecutor::execute_incremental(graph, ctx);
-    QCOMPARE(ctx.aborted_node, std::string("dbl"));
-    QVERIFY(!graph.node("dbl").verification.pre_results[0].passed);
-    QVERIFY(graph.node("dbl").verification.post_results.empty());
-    QCOMPARE(value<double>(ctx.results, "dbl::out"), 12.0);
+    MNE_COMPARE(ctx.aborted_node, std::string("dbl"));
+    MNE_VERIFY(!graph.node("dbl").verification.pre_results[0].passed);
+    MNE_VERIFY(graph.node("dbl").verification.post_results.empty());
+    MNE_COMPARE(value<double>(ctx.results, "dbl::out"), 12.0);
 }
 
 //=============================================================================================================
@@ -757,21 +754,21 @@ void TestPipelineGraphExecution::testExecuteIncrementalCleanSkip()
     graph.connect("src", "out", "dbl", "in");
 
     GraphExecutor::Context ctx = GraphExecutor::execute(graph);
-    QCOMPARE(value<double>(ctx.results, "dbl::out"), 20.0);
+    MNE_COMPARE(value<double>(ctx.results, "dbl::out"), 20.0);
     for (const PipelineNode& n : graph.nodes()) {
-        QVERIFY(!n.dirty && n.executed_at); // execution resets the dirty flag
+        MNE_VERIFY(!n.dirty && n.executed_at); // execution resets the dirty flag
     }
 
     // Incremental — no dirty nodes, results remain from the previous run
     graph.node("src").attributes["value"] = 99.0;
     GraphExecutor::execute_incremental(graph, ctx);
-    QCOMPARE(value<double>(ctx.results, "dbl::out"), 20.0);
+    MNE_COMPARE(value<double>(ctx.results, "dbl::out"), 20.0);
 
     // Parameter-tree values reach the nodes in incremental runs as well
     graph.param_tree.set_param("src/value", 4.0);
     graph.node("src").dirty = true;
     GraphExecutor::execute_incremental(graph, ctx);
-    QCOMPARE(value<double>(ctx.results, "dbl::out"), 8.0);
+    MNE_COMPARE(value<double>(ctx.results, "dbl::out"), 8.0);
 }
 
 //=============================================================================================================
@@ -796,8 +793,8 @@ void TestPipelineGraphExecution::testProgressCallback()
     GraphExecutor::execute(graph);
 
     // Both nodes were visited once, in topological order
-    QCOMPARE(visited, (StringList{"src", "dbl"}));
-    QVERIFY((steps == std::vector<std::pair<int, int>>{{1, 2}, {2, 2}}));
+    MNE_COMPARE(visited, (StringList{"src", "dbl"}));
+    MNE_VERIFY((steps == std::vector<std::pair<int, int>>{{1, 2}, {2, 2}}));
 }
 
 //=============================================================================================================
@@ -808,5 +805,4 @@ void TestPipelineGraphExecution::cleanupTestCase()
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestPipelineGraphExecution)
-#include "test_pipeline_graph_execution.moc"
+MNE_TEST_MAIN(TestPipelineGraphExecution, MNE_TEST(testEmptyGraph), MNE_TEST(testAddRemoveNodes), MNE_TEST(testHasNode), MNE_TEST(testConnectNodes), MNE_TEST(testValidateSimpleChain), MNE_TEST(testValidateDisconnectedInput), MNE_TEST(testValidateTypeMismatch), MNE_TEST(testTopologicalSortLinear), MNE_TEST(testTopologicalSortDiamond), MNE_TEST(testDirtyNodes), MNE_TEST(testUpstreamDownstream), MNE_TEST(testRegistrySingleton), MNE_TEST(testRegisterAndQuery), MNE_TEST(testRegisteredOps), MNE_TEST(testRegisterOpFunc), MNE_TEST(testExecuteLinearGraph), MNE_TEST(testVerificationChecksAndProvenance), MNE_TEST(testExecuteIncrementalCleanSkip), MNE_TEST(testProgressCallback), MNE_TEST(testStreamStartStop), MNE_TEST(testScriptAndIpcNodes), MNE_TEST_DATA(testScriptFileExtension))

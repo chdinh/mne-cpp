@@ -16,6 +16,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/json.h>
 #include <mne/base/process.h>
 #include <mne/base/string_utils.h>
@@ -25,13 +26,7 @@
 #include <mne/engine/nodes/display_output.h>
 #include <mne/engine/shared_display_memory.h>
 #include <mne/network/tcp_socket.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QTemporaryDir>
-#include <QtTest>
+#include <mne/base/temporary_directory.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -55,6 +50,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <utility>
+#include <cstddef>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -71,6 +68,11 @@ namespace
 {
 
 constexpr std::string_view kRingReader = "--ring-reader";
+#ifdef _WIN32
+constexpr const char* kSelf = "test_engine_control_channel.exe";
+#else
+constexpr const char* kSelf = "test_engine_control_channel";
+#endif
 
 /** The value of channel @p c at sample @p s in the rings of these tests. */
 double ring_value(Eigen::Index c, std::uint64_t s)
@@ -119,7 +121,7 @@ void fill(CommandRegistry& registry)
     echo.handler = [](const JSONObject& params) -> CommandOutcome {
         return JSONValue(JSONObject{{"echo", params["text"]}});
     };
-    QVERIFY(registry.add(std::move(echo)));
+    MNE_VERIFY(registry.add(std::move(echo)));
 
     CommandEntry set;
     set.id = "test.set";
@@ -128,7 +130,7 @@ void fill(CommandRegistry& registry)
     set.handler = [](const JSONObject&) -> CommandOutcome {
         return JSONValue(JSONObject{{"set", true}});
     };
-    QVERIFY(registry.add(std::move(set)));
+    MNE_VERIFY(registry.add(std::move(set)));
 
     CommandEntry fail;
     fail.id = "test.fail";
@@ -136,7 +138,7 @@ void fill(CommandRegistry& registry)
     fail.handler = [](const JSONObject&) -> CommandOutcome {
         return std::unexpected(CommandError{"busy", "not now", "later"});
     };
-    QVERIFY(registry.add(std::move(fail)));
+    MNE_VERIFY(registry.add(std::move(fail)));
 
     auto value = std::make_shared<std::atomic<double>>(1.0);
     CommandEntry gain;
@@ -150,7 +152,7 @@ void fill(CommandRegistry& registry)
         }
         return JSONValue(JSONObject{{"value", value->load()}});
     };
-    QVERIFY(registry.add(std::move(gain)));
+    MNE_VERIFY(registry.add(std::move(gain)));
 }
 
 /** Sends one raw line and reads one reply line. */
@@ -186,11 +188,9 @@ int code_of(const JSONObject& reply)
 /**
  * @brief Tests the control channel, instance files and shared display rings.
  */
-class TestEngineControlChannel : public QObject
+class TestEngineControlChannel
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void refusesWrongTokensAndBadRequests();
     void callsTheRegistry();
@@ -201,15 +201,15 @@ private slots:
     void sharesDisplayRingsWithAnotherProcess();
 
 private:
-    QTemporaryDir m_settings;
+    mne::TemporaryDirectory m_settings;
 };
 
 //=============================================================================================================
 
 void TestEngineControlChannel::initTestCase()
 {
-    QVERIFY(m_settings.isValid());
-    qputenv("MNE_CPP_SETTINGS_DIR", m_settings.path().toUtf8());
+    MNE_VERIFY(m_settings.is_valid());
+    MNE_VERIFY(mne::test::set_environment("MNE_CPP_SETTINGS_DIR", utf8_from_path(m_settings.path())));
 }
 
 //=============================================================================================================
@@ -219,32 +219,32 @@ void TestEngineControlChannel::refusesWrongTokensAndBadRequests()
     CommandRegistry registry;
     fill(registry);
     auto server = ControlServer::start(registry, ControlServer::Options{.application = "test", .version = "1", .address = "127.0.0.1", .port = 0, .token = "secret", .agents_may_act = false});
-    QVERIFY2(server, server ? "" : server.error().message.c_str());
-    QCOMPARE((*server)->token(), std::string("secret"));
-    QCOMPARE((*server)->address(), std::string("127.0.0.1"));
+    MNE_VERIFY2(server, server ? "" : server.error().message.c_str());
+    MNE_COMPARE((*server)->token(), std::string("secret"));
+    MNE_COMPARE((*server)->address(), std::string("127.0.0.1"));
 
     const auto wrong = ControlClient::connect("127.0.0.1", (*server)->port(), "guess", "intruder", ControlClientKind::Operator, 2s);
-    QVERIFY(!wrong);
-    QCOMPARE(wrong.error().code, EngineErrorCode::Failed);
-    QVERIFY(QString::fromStdString(wrong.error().message).contains("wrong token"));
-    QVERIFY(!ControlClient::connect("127.0.0.1", 1, "secret", "nobody", ControlClientKind::Operator, 500ms));
+    MNE_VERIFY(!wrong);
+    MNE_COMPARE(wrong.error().code, EngineErrorCode::Failed);
+    MNE_VERIFY(wrong.error().message.contains("wrong token"));
+    MNE_VERIFY(!ControlClient::connect("127.0.0.1", 1, "secret", "nobody", ControlClientKind::Operator, 500ms));
 
     auto socket = TCPSocket::connect("127.0.0.1", (*server)->port(), 2s);
-    QVERIFY(socket);
-    QCOMPARE(code_of(exchange(*socket, R"({"jsonrpc":"2.0","id":1,"method":"test.echo","params":{"text":"x"}})")), -32001);
-    QCOMPARE(code_of(exchange(*socket, "this is no json")), -32700);
-    QCOMPARE(code_of(exchange(*socket, R"({"jsonrpc":"1.0","id":2,"method":"test.echo"})")), -32600);
-    QCOMPARE(code_of(exchange(*socket, R"({"jsonrpc":"2.0","id":3,"method":"test.echo","params":[1]})")), -32602);
+    MNE_VERIFY(socket);
+    MNE_COMPARE(code_of(exchange(*socket, R"({"jsonrpc":"2.0","id":1,"method":"test.echo","params":{"text":"x"}})")), -32001);
+    MNE_COMPARE(code_of(exchange(*socket, "this is no json")), -32700);
+    MNE_COMPARE(code_of(exchange(*socket, R"({"jsonrpc":"1.0","id":2,"method":"test.echo"})")), -32600);
+    MNE_COMPARE(code_of(exchange(*socket, R"({"jsonrpc":"2.0","id":3,"method":"test.echo","params":[1]})")), -32602);
     const JSONObject hello = exchange(*socket, R"({"jsonrpc":"2.0","id":4,"method":"control.hello","params":{"token":"secret","client":{"name":"raw","kind":"agent"}}})");
-    QCOMPARE(hello["result"]["protocol"].to_std_string(), std::string("mne-cpp.control/1"));
-    QCOMPARE(hello["result"]["client"]["kind"].to_std_string(), std::string("agent"));
-    QCOMPARE(hello["result"]["client"]["access"].to_std_string(), std::string("observe"));
-    QCOMPARE(hello["result"]["server"]["application"].to_std_string(), std::string("test"));
+    MNE_COMPARE(hello["result"]["protocol"].to_std_string(), std::string("mne-cpp.control/1"));
+    MNE_COMPARE(hello["result"]["client"]["kind"].to_std_string(), std::string("agent"));
+    MNE_COMPARE(hello["result"]["client"]["access"].to_std_string(), std::string("observe"));
+    MNE_COMPARE(hello["result"]["server"]["application"].to_std_string(), std::string("test"));
     const JSONObject echoed = exchange(*socket, R"({"jsonrpc":"2.0","id":"five","method":"test.echo","params":{"text":"hi"}})");
-    QCOMPARE(echoed["id"].to_std_string(), std::string("five"));
-    QCOMPARE(echoed["result"]["echo"].to_std_string(), std::string("hi"));
-    QCOMPARE(code_of(exchange(*socket, R"({"jsonrpc":"2.0","id":6,"method":"no.such"})")), -32601);
-    QCOMPARE(exchange(*socket, R"({"jsonrpc":"2.0","id":7,"method":"no.such"})")["error"]["data"]["code"].to_std_string(), std::string("unknown_command"));
+    MNE_COMPARE(echoed["id"].to_std_string(), std::string("five"));
+    MNE_COMPARE(echoed["result"]["echo"].to_std_string(), std::string("hi"));
+    MNE_COMPARE(code_of(exchange(*socket, R"({"jsonrpc":"2.0","id":6,"method":"no.such"})")), -32601);
+    MNE_COMPARE(exchange(*socket, R"({"jsonrpc":"2.0","id":7,"method":"no.such"})")["error"]["data"]["code"].to_std_string(), std::string("unknown_command"));
 }
 
 //=============================================================================================================
@@ -254,36 +254,36 @@ void TestEngineControlChannel::callsTheRegistry()
     CommandRegistry registry;
     fill(registry);
     auto server = ControlServer::start(registry, ControlServer::Options{});
-    QVERIFY(server);
-    QCOMPARE((*server)->token().size(), std::size_t{32});
+    MNE_VERIFY(server);
+    MNE_COMPARE((*server)->token().size(), std::size_t{32});
     auto client = ControlClient::connect("127.0.0.1", (*server)->port(), (*server)->token(), "window", ControlClientKind::Operator);
-    QVERIFY2(client, client ? "" : client.error().message.c_str());
-    QVERIFY((*client)->connected());
-    QCOMPARE((*client)->welcome()["client"]["access"].to_std_string(), std::string("act"));
+    MNE_VERIFY2(client, client ? "" : client.error().message.c_str());
+    MNE_VERIFY((*client)->connected());
+    MNE_COMPARE((*client)->welcome()["client"]["access"].to_std_string(), std::string("act"));
 
     const CommandOutcome echoed = (*client)->call("test.echo", JSONObject{{"text", "hello"}});
-    QVERIFY(echoed);
-    QCOMPARE(echoed->to_object()["echo"].to_std_string(), std::string("hello"));
+    MNE_VERIFY(echoed);
+    MNE_COMPARE(echoed->to_object()["echo"].to_std_string(), std::string("hello"));
     const CommandOutcome invalid = (*client)->call("test.echo", JSONObject{{"words", 3}});
-    QVERIFY(!invalid);
-    QCOMPARE(invalid.error().code, std::string("invalid_params"));
+    MNE_VERIFY(!invalid);
+    MNE_COMPARE(invalid.error().code, std::string("invalid_params"));
     const CommandOutcome unknown = (*client)->call("test.unknown");
-    QVERIFY(!unknown);
-    QCOMPARE(unknown.error().code, std::string("unknown_command"));
+    MNE_VERIFY(!unknown);
+    MNE_COMPARE(unknown.error().code, std::string("unknown_command"));
     const CommandOutcome failed = (*client)->call("test.fail");
-    QVERIFY(!failed);
-    QCOMPARE(failed.error().code, std::string("busy"));
-    QCOMPARE(failed.error().hint, std::string("later"));
-    QVERIFY((*client)->call("test.set"));
+    MNE_VERIFY(!failed);
+    MNE_COMPARE(failed.error().code, std::string("busy"));
+    MNE_COMPARE(failed.error().hint, std::string("later"));
+    MNE_VERIFY((*client)->call("test.set"));
 
     const CommandOutcome described = (*client)->call("control.registry");
-    QVERIFY(described);
-    QCOMPARE(described->to_object()["schema"].to_std_string(), std::string("mne-cpp.command-registry/1"));
-    QCOMPARE(described->to_object()["commands"].to_array().size(), registry.size());
+    MNE_VERIFY(described);
+    MNE_COMPARE(described->to_object()["schema"].to_std_string(), std::string("mne-cpp.command-registry/1"));
+    MNE_COMPARE(described->to_object()["commands"].to_array().size(), registry.size());
     const CommandOutcome clients = (*client)->call("control.clients");
-    QVERIFY(clients);
-    QCOMPARE(clients->to_object()["clients"].to_array().size(), std::size_t{1});
-    QCOMPARE(clients->to_object()["clients"][0]["name"].to_std_string(), std::string("window"));
+    MNE_VERIFY(clients);
+    MNE_COMPARE(clients->to_object()["clients"].to_array().size(), std::size_t{1});
+    MNE_COMPARE(clients->to_object()["clients"][0]["name"].to_std_string(), std::string("window"));
 }
 
 //=============================================================================================================
@@ -296,47 +296,47 @@ void TestEngineControlChannel::keepsAgentsObservingUntilTheOperatorGrants()
     CommandRegistry registry;
     fill(registry);
     auto server = ControlServer::start(registry, ControlServer::Options{});
-    QVERIFY(server);
+    MNE_VERIFY(server);
     (*server)->set_change_listener([&](const ControlChange& change) {
         const std::lock_guard lock(mutex);
         changes.push_back(change);
     });
     auto agent = ControlClient::connect("127.0.0.1", (*server)->port(), (*server)->token(), "assistant", ControlClientKind::Agent);
     auto operatorClient = ControlClient::connect("127.0.0.1", (*server)->port(), (*server)->token(), "window", ControlClientKind::Operator);
-    QVERIFY(agent && operatorClient);
+    MNE_VERIFY(agent && operatorClient);
 
-    QVERIFY((*agent)->call("test.echo", JSONObject{{"text", "look"}}));
-    QVERIFY((*agent)->call("devices/amp/gain")); // reading a parameter observes
+    MNE_VERIFY((*agent)->call("test.echo", JSONObject{{"text", "look"}}));
+    MNE_VERIFY((*agent)->call("devices/amp/gain")); // reading a parameter observes
     const CommandOutcome refused = (*agent)->call("test.set");
-    QVERIFY(!refused);
-    QCOMPARE(refused.error().code, std::string("forbidden"));
-    QVERIFY(!refused.error().hint.empty());
-    QCOMPARE((*agent)->call("devices/amp/gain", JSONObject{{"value", 3.0}}).error().code, std::string("forbidden"));
-    QCOMPARE((*agent)->call("control.grant").error().code, std::string("forbidden"));
-    QVERIFY(!(*server)->agents_may_act());
+    MNE_VERIFY(!refused);
+    MNE_COMPARE(refused.error().code, std::string("forbidden"));
+    MNE_VERIFY(!refused.error().hint.empty());
+    MNE_COMPARE((*agent)->call("devices/amp/gain", JSONObject{{"value", 3.0}}).error().code, std::string("forbidden"));
+    MNE_COMPARE((*agent)->call("control.grant").error().code, std::string("forbidden"));
+    MNE_VERIFY(!(*server)->agents_may_act());
 
-    QVERIFY((*operatorClient)->call("control.grant"));
-    QVERIFY((*server)->agents_may_act());
-    QVERIFY((*agent)->call("test.set"));
+    MNE_VERIFY((*operatorClient)->call("control.grant"));
+    MNE_VERIFY((*server)->agents_may_act());
+    MNE_VERIFY((*agent)->call("test.set"));
     const CommandOutcome gain = (*agent)->call("devices/amp/gain", JSONObject{{"value", 3.0}});
-    QVERIFY(gain);
-    QCOMPARE(gain->to_object()["value"].to_double(), 3.0);
-    QVERIFY((*operatorClient)->call("control.revoke"));
-    QCOMPARE((*agent)->call("test.set").error().code, std::string("forbidden"));
+    MNE_VERIFY(gain);
+    MNE_COMPARE(gain->to_object()["value"].to_double(), 3.0);
+    MNE_VERIFY((*operatorClient)->call("control.revoke"));
+    MNE_COMPARE((*agent)->call("test.set").error().code, std::string("forbidden"));
     (*server)->grant_agents(true);
-    QVERIFY((*agent)->call("test.set"));
+    MNE_VERIFY((*agent)->call("test.set"));
     (*server)->grant_agents(false);
 
     const std::lock_guard lock(mutex);
     // control.grant, test.set and the gain by the agent, control.revoke, the application's grant, test.set, its revoke
-    QCOMPARE(changes.size(), std::size_t{7});
-    QCOMPARE(changes[0].method, std::string("control.grant"));
-    QCOMPARE(changes[0].client.kind, ControlClientKind::Operator);
-    QCOMPARE(changes[1].method, std::string("test.set"));
-    QCOMPARE(changes[1].client.name, std::string("assistant"));
-    QCOMPARE(changes[1].client.kind, ControlClientKind::Agent);
-    QCOMPARE(changes[2].params["value"].to_double(), 3.0);
-    QCOMPARE(changes[2].effects, std::uint32_t{EffectConfigure});
+    MNE_COMPARE(changes.size(), std::size_t{7});
+    MNE_COMPARE(changes[0].method, std::string("control.grant"));
+    MNE_COMPARE(changes[0].client.kind, ControlClientKind::Operator);
+    MNE_COMPARE(changes[1].method, std::string("test.set"));
+    MNE_COMPARE(changes[1].client.name, std::string("assistant"));
+    MNE_COMPARE(changes[1].client.kind, ControlClientKind::Agent);
+    MNE_COMPARE(changes[2].params["value"].to_double(), 3.0);
+    MNE_COMPARE(changes[2].effects, std::uint32_t{EffectConfigure});
 }
 
 //=============================================================================================================
@@ -349,10 +349,10 @@ void TestEngineControlChannel::notifiesSubscribers()
     CommandRegistry registry;
     fill(registry);
     auto server = ControlServer::start(registry, ControlServer::Options{});
-    QVERIFY(server);
+    MNE_VERIFY(server);
     auto client = ControlClient::connect("127.0.0.1", (*server)->port(), (*server)->token(), "window", ControlClientKind::Operator);
     auto everything = ControlClient::connect("127.0.0.1", (*server)->port(), (*server)->token(), "logger", ControlClientKind::Agent);
-    QVERIFY(client && everything);
+    MNE_VERIFY(client && everything);
     (*client)->set_notification_handler([&](std::string_view method, const JSONObject& params) {
         const std::lock_guard lock(mutex);
         received.push_back(std::format("{}:{}", method, params["n"].to_int(-1)));
@@ -362,19 +362,19 @@ void TestEngineControlChannel::notifiesSubscribers()
         all.emplace_back(method);
     });
     const CommandOutcome topics = (*client)->subscribe({"custom.topic", "registry.changed"});
-    QVERIFY(topics);
-    QCOMPARE(topics->to_object()["topics"].to_array().size(), std::size_t{2});
-    QVERIFY((*everything)->subscribe({"*"}));
+    MNE_VERIFY(topics);
+    MNE_COMPARE(topics->to_object()["topics"].to_array().size(), std::size_t{2});
+    MNE_VERIFY((*everything)->subscribe({"*"}));
 
-    QCOMPARE((*server)->publish("custom.topic", JSONObject{{"n", 1}}), std::size_t{2});
-    QCOMPARE((*server)->publish("other.topic", JSONObject{{"n", 2}}), std::size_t{1});
+    MNE_COMPARE((*server)->publish("custom.topic", JSONObject{{"n", 1}}), std::size_t{2});
+    MNE_COMPARE((*server)->publish("other.topic", JSONObject{{"n", 2}}), std::size_t{1});
     CommandEntry added;
     added.id = "test.added";
     added.handler = [](const JSONObject&) -> CommandOutcome {
         return JSONValue(JSONObject());
     };
-    QVERIFY(registry.add(std::move(added)));
-    QTRY_VERIFY_WITH_TIMEOUT(
+    MNE_VERIFY(registry.add(std::move(added)));
+    MNE_TRY_VERIFY_WITH_TIMEOUT(
         [&] {
             const std::lock_guard lock(mutex);
             return received.size() == 2 && all.size() == 3;
@@ -382,11 +382,11 @@ void TestEngineControlChannel::notifiesSubscribers()
         5000);
     {
         const std::lock_guard lock(mutex);
-        QCOMPARE(received[0], std::string("custom.topic:1"));
-        QCOMPARE(received[1], std::string("registry.changed:-1"));
+        MNE_COMPARE(received[0], std::string("custom.topic:1"));
+        MNE_COMPARE(received[1], std::string("registry.changed:-1"));
     }
-    QVERIFY((*client)->call("control.unsubscribe", JSONObject{{"topics", JSONArray{"custom.topic"}}}));
-    QCOMPARE((*server)->publish("custom.topic", JSONObject{{"n", 3}}), std::size_t{1});
+    MNE_VERIFY((*client)->call("control.unsubscribe", JSONObject{{"topics", JSONArray{"custom.topic"}}}));
+    MNE_COMPARE((*server)->publish("custom.topic", JSONObject{{"n", 3}}), std::size_t{1});
 }
 
 //=============================================================================================================
@@ -398,18 +398,18 @@ void TestEngineControlChannel::reportsClientsAndStops()
     CommandRegistry registry;
     fill(registry);
     auto server = ControlServer::start(registry, ControlServer::Options{});
-    QVERIFY(server);
+    MNE_VERIFY(server);
     (*server)->set_client_listener([&](const ControlClientInfo& client, bool connected) {
         const std::lock_guard lock(mutex);
         events.push_back(std::format("{} {} {}", client.name, to_string(client.kind), connected ? "in" : "out"));
     });
     {
         auto client = ControlClient::connect("127.0.0.1", (*server)->port(), (*server)->token(), "brief", ControlClientKind::Agent);
-        QVERIFY(client);
-        QCOMPARE((*server)->clients().size(), std::size_t{1});
-        QCOMPARE((*server)->clients().front().to_json()["access"].to_std_string(), std::string("observe"));
+        MNE_VERIFY(client);
+        MNE_COMPARE((*server)->clients().size(), std::size_t{1});
+        MNE_COMPARE((*server)->clients().front().to_json()["access"].to_std_string(), std::string("observe"));
     }
-    QTRY_VERIFY_WITH_TIMEOUT(
+    MNE_TRY_VERIFY_WITH_TIMEOUT(
         [&] {
             const std::lock_guard lock(mutex);
             return events.size() == 2;
@@ -417,17 +417,17 @@ void TestEngineControlChannel::reportsClientsAndStops()
         5000);
     {
         const std::lock_guard lock(mutex);
-        QCOMPARE(events[0], std::string("brief agent in"));
-        QCOMPARE(events[1], std::string("brief agent out"));
+        MNE_COMPARE(events[0], std::string("brief agent in"));
+        MNE_COMPARE(events[1], std::string("brief agent out"));
     }
     auto client = ControlClient::connect("127.0.0.1", (*server)->port(), (*server)->token(), "stays", ControlClientKind::Operator);
-    QVERIFY(client);
+    MNE_VERIFY(client);
     (*server)->stop();
     (*server)->stop();
-    QTRY_VERIFY_WITH_TIMEOUT(!(*client)->connected(), 5000);
+    MNE_TRY_VERIFY_WITH_TIMEOUT(!(*client)->connected(), 5000);
     const CommandOutcome after = (*client)->call("test.echo", JSONObject{{"text", "x"}}, 1s);
-    QVERIFY(!after);
-    QCOMPARE(after.error().code, std::string("disconnected"));
+    MNE_VERIFY(!after);
+    MNE_COMPARE(after.error().code, std::string("disconnected"));
     (*client)->close();
     (*client)->close();
 }
@@ -436,11 +436,11 @@ void TestEngineControlChannel::reportsClientsAndStops()
 
 void TestEngineControlChannel::writesFindsAndRemovesInstanceFiles()
 {
-    QCOMPARE(instances_dir(), path_from_utf8(m_settings.path().toStdString()) / "instances");
+    MNE_COMPARE(instances_dir(), m_settings.path() / "instances");
     CommandRegistry registry;
     fill(registry);
     auto server = ControlServer::start(registry, ControlServer::Options{});
-    QVERIFY(server);
+    MNE_VERIFY(server);
 
     ApplicationInstance instance;
     instance.application = "test_app";
@@ -452,44 +452,44 @@ void TestEngineControlChannel::writesFindsAndRemovesInstanceFiles()
     instance.setup = "auditory";
     instance.started = "2026-12-06T10:00:00.000Z";
     const auto file = write_instance_file(instance);
-    QVERIFY2(file, file ? "" : file.error().message.c_str());
-    QCOMPARE(file->filename().string(), std::format("test_app-{}.json", instance.pid));
-    QCOMPARE(instance.file, *file);
+    MNE_VERIFY2(file, file ? "" : file.error().message.c_str());
+    MNE_COMPARE(file->filename().string(), std::format("test_app-{}.json", instance.pid));
+    MNE_COMPARE(instance.file, *file);
 #ifndef _WIN32
     const auto perms = std::filesystem::status(*file).permissions();
-    QVERIFY((perms & (std::filesystem::perms::group_all | std::filesystem::perms::others_all)) == std::filesystem::perms::none);
+    MNE_VERIFY((perms & (std::filesystem::perms::group_all | std::filesystem::perms::others_all)) == std::filesystem::perms::none);
 #endif
     ApplicationInstance bad;
-    QCOMPARE(write_instance_file(bad).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(write_instance_file(bad).error().code, EngineErrorCode::InvalidParameter);
 
     // A file whose process is gone is stale
     ApplicationInstance stale = instance;
     stale.pid = 2147483000;
-    QVERIFY(write_instance_file(stale));
-    QVERIFY(std::filesystem::exists(stale.file));
+    MNE_VERIFY(write_instance_file(stale));
+    MNE_VERIFY(std::filesystem::exists(stale.file));
     {
         std::ofstream(instances_dir() / "broken.json") << "{ not json";
     }
 
     const std::vector<ApplicationInstance> found = find_instances("test_app");
-    QCOMPARE(found.size(), std::size_t{1});
-    QCOMPARE(found.front().pid, instance.pid);
-    QCOMPARE(found.front().port, instance.port);
-    QCOMPARE(found.front().token, instance.token);
-    QCOMPARE(found.front().devices, instance.devices);
-    QCOMPARE(found.front().setup, std::string("auditory"));
-    QCOMPARE(found.front().protocol, std::string("mne-cpp.control/1"));
-    QVERIFY(!std::filesystem::exists(stale.file));
-    QVERIFY(find_instances("other_app").empty());
-    QCOMPARE(find_instances().size(), std::size_t{1});
+    MNE_COMPARE(found.size(), std::size_t{1});
+    MNE_COMPARE(found.front().pid, instance.pid);
+    MNE_COMPARE(found.front().port, instance.port);
+    MNE_COMPARE(found.front().token, instance.token);
+    MNE_COMPARE(found.front().devices, instance.devices);
+    MNE_COMPARE(found.front().setup, std::string("auditory"));
+    MNE_COMPARE(found.front().protocol, std::string("mne-cpp.control/1"));
+    MNE_VERIFY(!std::filesystem::exists(stale.file));
+    MNE_VERIFY(find_instances("other_app").empty());
+    MNE_COMPARE(find_instances().size(), std::size_t{1});
 
     auto client = ControlClient::connect(found.front(), "finder", ControlClientKind::Agent);
-    QVERIFY2(client, client ? "" : client.error().message.c_str());
-    QVERIFY((*client)->call("test.echo", JSONObject{{"text", "found"}}));
+    MNE_VERIFY2(client, client ? "" : client.error().message.c_str());
+    MNE_VERIFY((*client)->call("test.echo", JSONObject{{"text", "found"}}));
 
-    QVERIFY(remove_instance_file(instance));
-    QVERIFY(!remove_instance_file(instance));
-    QVERIFY(find_instances("test_app").empty());
+    MNE_VERIFY(remove_instance_file(instance));
+    MNE_VERIFY(!remove_instance_file(instance));
+    MNE_VERIFY(find_instances("test_app").empty());
 }
 
 //=============================================================================================================
@@ -497,18 +497,18 @@ void TestEngineControlChannel::writesFindsAndRemovesInstanceFiles()
 void TestEngineControlChannel::sharesDisplayRingsWithAnotherProcess()
 {
     const auto provider = std::make_shared<SharedDisplayMemoryProvider>(std::format("mnet{}", current_process_id()));
-    QCOMPARE(provider->allocated(), std::size_t{0});
-    QVERIFY(SharedDisplayMemoryProvider().prefix().starts_with("mne"));
-    QCOMPARE(SharedDisplayMemoryProvider("a-very-long-prefix-beyond-the-limit").prefix().size(), std::size_t{18});
+    MNE_COMPARE(provider->allocated(), std::size_t{0});
+    MNE_VERIFY(SharedDisplayMemoryProvider().prefix().starts_with("mne"));
+    MNE_COMPARE(SharedDisplayMemoryProvider("a-very-long-prefix-beyond-the-limit").prefix().size(), std::size_t{18});
 
     DisplayOutput display(DisplayOutput::Settings{.decimation = 1, .picks = {}, .seconds = 1.0, .name = "test/view", .memory = provider});
     const std::vector<SignalInfo> inputs{{.channels = 3, .sfreq = 100.0, .info = nullptr, .geometry = {}}};
-    QVERIFY(display.prepare(inputs, 10));
-    QCOMPARE(provider->allocated(), std::size_t{1});
+    MNE_VERIFY(display.prepare(inputs, 10));
+    MNE_COMPARE(provider->allocated(), std::size_t{1});
     const std::shared_ptr<DisplayRing> ring = display.ring();
-    QVERIFY(ring);
+    MNE_VERIFY(ring);
     const std::string segment(ring->memory()->name());
-    QVERIFY(segment.starts_with(provider->prefix()));
+    MNE_VERIFY(segment.starts_with(provider->prefix()));
 
     Eigen::MatrixXd block(3, 10);
     std::uint64_t first = 0;
@@ -519,15 +519,15 @@ void TestEngineControlChannel::sharesDisplayRingsWithAnotherProcess()
             }
         }
         const std::vector<BlockView> views{BlockView(block.data(), 3, 10, first, 100.0)};
-        QVERIFY(display.process(views, {}));
+        MNE_VERIFY(display.process(views, {}));
     }
-    QCOMPARE(ring->written(), std::uint64_t{40});
+    MNE_COMPARE(ring->written(), std::uint64_t{40});
 
     // Another process maps the segment by its name, attaches and reads every frame
-    const ProcessResult reader = run_process(path_from_utf8(QCoreApplication::applicationFilePath().toStdString()),
+    const ProcessResult reader = run_process(executable_dir() / kSelf,
                                              std::vector<std::string>{std::string(kRingReader), segment, "40"});
-    QVERIFY2(reader.ok(), std::format("reader exit code {}: {}", reader.exit_code, reader.std_err).c_str());
-    QCOMPARE(ring->available(), Eigen::Index{0});
+    MNE_VERIFY2(reader.ok(), std::format("reader exit code {}: {}", reader.exit_code, reader.std_err).c_str());
+    MNE_COMPARE(ring->available(), Eigen::Index{0});
 
     // And this process too, through the same name
     for (Eigen::Index s = 0; s < 10; ++s) {
@@ -536,22 +536,22 @@ void TestEngineControlChannel::sharesDisplayRingsWithAnotherProcess()
         }
     }
     const std::vector<BlockView> views{BlockView(block.data(), 3, 10, 40, 100.0)};
-    QVERIFY(display.process(views, {}));
+    MNE_VERIFY(display.process(views, {}));
     auto memory = SharedDisplayMemory::attach(segment);
-    QVERIFY(memory);
-    QCOMPARE(std::string((*memory)->name()), segment);
+    MNE_VERIFY(memory);
+    MNE_COMPARE(std::string((*memory)->name()), segment);
     auto attached = DisplayRing::attach(*memory);
-    QVERIFY(attached);
+    MNE_VERIFY(attached);
     Eigen::MatrixXd frames;
     std::vector<std::uint64_t> samples;
-    QCOMPARE((*attached)->read(frames, samples), Eigen::Index{10});
-    QCOMPARE(samples.front(), std::uint64_t{40});
-    QCOMPARE(frames(2, 9), ring_value(2, 49));
+    MNE_COMPARE((*attached)->read(frames, samples), Eigen::Index{10});
+    MNE_COMPARE(samples.front(), std::uint64_t{40});
+    MNE_COMPARE(frames(2, 9), ring_value(2, 49));
 
     const auto missing = SharedDisplayMemory::attach(std::format("mnet{}-none", current_process_id()));
-    QVERIFY(!missing);
-    QCOMPARE(missing.error().code, EngineErrorCode::UnknownData);
-    QCOMPARE(SharedDisplayMemory::create("bad name", 64).error().code, EngineErrorCode::Failed);
+    MNE_VERIFY(!missing);
+    MNE_COMPARE(missing.error().code, EngineErrorCode::UnknownData);
+    MNE_COMPARE(SharedDisplayMemory::create("bad name", 64).error().code, EngineErrorCode::Failed);
 }
 
 //=============================================================================================================
@@ -563,9 +563,6 @@ int main(int argc, char* argv[])
     if (argc > 3 && std::string_view(argv[1]) == kRingReader) {
         return ring_reader(argv[2], argv[3]);
     }
-    QCoreApplication app(argc, argv);
-    TestEngineControlChannel test;
-    return QTest::qExec(&test, argc, argv);
+    using MneTestSuite = TestEngineControlChannel;
+    return mne::test::run<TestEngineControlChannel>("TestEngineControlChannel", {MNE_TEST(refusesWrongTokensAndBadRequests), MNE_TEST(callsTheRegistry), MNE_TEST(keepsAgentsObservingUntilTheOperatorGrants), MNE_TEST(notifiesSubscribers), MNE_TEST(reportsClientsAndStops), MNE_TEST(writesFindsAndRemovesInstanceFiles), MNE_TEST(sharesDisplayRingsWithAnotherProcess)}, argc, argv);
 }
-
-#include "test_engine_control_channel.moc"

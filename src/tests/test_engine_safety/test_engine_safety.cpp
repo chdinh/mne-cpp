@@ -22,6 +22,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/acq/sample_block.h>
 #include <mne/acq/sample_stream.h>
 #include <mne/acq/stream_info.h>
@@ -36,12 +37,8 @@
 #include <mne/engine/node_policy.h>
 #include <mne/engine/nodes/recording_source.h>
 #include <mne/mna/engine_setup.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest/QtTest>
+#include <mne/base/string_utils.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -327,11 +324,9 @@ struct Replay
  *
  * @brief Tests of the safety rules of the engine (T14.6).
  */
-class TestEngineSafety : public QObject
+class TestEngineSafety
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void modelToStimulationFollowsThePolicy();
     void modelReachesPersonThroughTheSenses();
@@ -367,8 +362,8 @@ private:
 
 void TestEngineSafety::initTestCase()
 {
-    m_path = (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").toStdString();
-    QVERIFY2(RecordingSource::open(m_path), "the sample data is missing");
+    m_path = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
+    MNE_VERIFY2(RecordingSource::open(m_path), "the sample data is missing");
 }
 
 //=============================================================================================================
@@ -396,8 +391,8 @@ void TestEngineSafety::run(const std::shared_ptr<CompiledGraph>& graph, std::uin
     RunOptions options;
     options.max_blocks = blocks;
     const auto stats = executor.run(options);
-    QVERIFY(stats);
-    QCOMPARE(stats->blocks, blocks);
+    MNE_VERIFY(stats);
+    MNE_COMPARE(stats->blocks, blocks);
 }
 
 //=============================================================================================================
@@ -411,13 +406,13 @@ void TestEngineSafety::modelToStimulationFollowsThePolicy()
     through.add("source", ramp(1000)).add("decoder", node(model_role())).add("gain", node({})).add("tacs", node(person_role(PersonOutput::Stimulation)));
     through.connect("source", "decoder").connect("decoder", "out", "gain", "in").connect("gain", "tacs");
     auto allowed = CompiledGraph::compile(through);
-    QVERIFY2(allowed, allowed ? "" : allowed.error().message.c_str());
-    QVERIFY((*allowed)->model_stimulation_paths() == (std::vector<StringList>{{"decoder", "gain", "tacs"}}));
+    MNE_VERIFY2(allowed, allowed ? "" : allowed.error().message.c_str());
+    MNE_VERIFY((*allowed)->model_stimulation_paths() == (std::vector<StringList>{{"decoder", "gain", "tacs"}}));
     auto rejected = CompiledGraph::compile(through, refuse);
-    QVERIFY(!rejected);
-    QCOMPARE(rejected.error().code, EngineErrorCode::InvalidGraph);
-    QVERIFY2(rejected.error().message.find("model node 'decoder' reaches the stimulation output 'tacs' (decoder -> gain -> tacs)") != std::string::npos,
-             rejected.error().message.c_str());
+    MNE_VERIFY(!rejected);
+    MNE_COMPARE(rejected.error().code, EngineErrorCode::InvalidGraph);
+    MNE_VERIFY2(rejected.error().message.find("model node 'decoder' reaches the stimulation output 'tacs' (decoder -> gain -> tacs)") != std::string::npos,
+                rejected.error().message.c_str());
 
     // Directly from its confidence, and through the second input of a node that also reads the source: one path each
     NodeGraph two;
@@ -426,11 +421,11 @@ void TestEngineSafety::modelToStimulationFollowsThePolicy()
     two.connect("source", "decoder").connect("decoder", "confidence", "tms", "in");
     two.connect("source", {}, "mix", "a").connect("decoder", "out", "mix", "b").connect("mix", "dbs");
     allowed = CompiledGraph::compile(two);
-    QVERIFY(allowed);
-    QVERIFY((*allowed)->model_stimulation_paths() == (std::vector<StringList>{{"decoder", "tms"}, {"decoder", "mix", "dbs"}}));
+    MNE_VERIFY(allowed);
+    MNE_VERIFY((*allowed)->model_stimulation_paths() == (std::vector<StringList>{{"decoder", "tms"}, {"decoder", "mix", "dbs"}}));
     rejected = CompiledGraph::compile(two, refuse);
-    QVERIFY(!rejected);
-    QVERIFY(rejected.error().message.find("(decoder -> tms)") != std::string::npos);
+    MNE_VERIFY(!rejected);
+    MNE_VERIFY(rejected.error().message.find("(decoder -> tms)") != std::string::npos);
 
     // A model that stimulates by itself
     NodeGraph itself;
@@ -439,21 +434,21 @@ void TestEngineSafety::modelToStimulationFollowsThePolicy()
     itself.add("source", ramp(1000)).add("closed_loop", node(stimulatingModel)).add("display", node(person_role(PersonOutput::None)));
     itself.connect("source", "closed_loop").connect("closed_loop", "out", "display", "in");
     allowed = CompiledGraph::compile(itself);
-    QVERIFY(allowed);
-    QVERIFY((*allowed)->model_stimulation_paths() == (std::vector<StringList>{{"closed_loop"}}));
+    MNE_VERIFY(allowed);
+    MNE_VERIFY((*allowed)->model_stimulation_paths() == (std::vector<StringList>{{"closed_loop"}}));
     rejected = CompiledGraph::compile(itself, refuse);
-    QVERIFY(!rejected);
-    QVERIFY(rejected.error().message.find("(closed_loop)") != std::string::npos);
+    MNE_VERIFY(!rejected);
+    MNE_VERIFY(rejected.error().message.find("(closed_loop)") != std::string::npos);
 
     // Stimulation without a model compiles under either policy and lists no path
     NodeGraph protocol;
     protocol.add("source", ramp(1000)).add("gain", node({})).add("tacs", node(person_role(PersonOutput::Stimulation)));
     protocol.connect("source", "gain").connect("gain", "tacs");
     const auto compiled = CompiledGraph::compile(protocol, refuse);
-    QVERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
-    QVERIFY((*compiled)->person_outputs() == StringList{"tacs"});
-    QVERIFY((*compiled)->model_stimulation_paths().empty());
-    QVERIFY(to_string(PersonOutput::Stimulation) == "Stimulation");
+    MNE_VERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
+    MNE_VERIFY((*compiled)->person_outputs() == StringList{"tacs"});
+    MNE_VERIFY((*compiled)->model_stimulation_paths().empty());
+    MNE_VERIFY(to_string(PersonOutput::Stimulation) == "Stimulation");
 }
 
 //=============================================================================================================
@@ -465,11 +460,11 @@ void TestEngineSafety::modelReachesPersonThroughTheSenses()
     graph.add("tacs", node(person_role(PersonOutput::Stimulation)));
     graph.connect("source", "decoder").connect("decoder", "out", "feedback", "in").connect("source", "tacs");
     const auto compiled = CompiledGraph::compile(graph);
-    QVERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
-    QVERIFY((*compiled)->person_outputs() == (StringList{"feedback", "tacs"}));
-    QVERIFY(!(*compiled)->in_incident("feedback"));
-    QVERIFY(!(*compiled)->in_incident("decoder"));
-    QVERIFY(to_string(PersonOutput::Sensory) == "Sensory");
+    MNE_VERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
+    MNE_VERIFY((*compiled)->person_outputs() == (StringList{"feedback", "tacs"}));
+    MNE_VERIFY(!(*compiled)->in_incident("feedback"));
+    MNE_VERIFY(!(*compiled)->in_incident("decoder"));
+    MNE_VERIFY(to_string(PersonOutput::Sensory) == "Sensory");
 }
 
 //=============================================================================================================
@@ -482,9 +477,9 @@ void TestEngineSafety::personOutputsAreEssential()
     degraded.connect("source", "gain").connect("gain", "feedback");
     degraded.set_policy("gain", NodePolicy{.degradation_level = 1});
     auto rejected = CompiledGraph::compile(degraded);
-    QVERIFY(!rejected);
-    QCOMPARE(rejected.error().code, EngineErrorCode::InvalidGraph);
-    QVERIFY(rejected.error().message.find("essential node 'feedback'") != std::string::npos);
+    MNE_VERIFY(!rejected);
+    MNE_COMPARE(rejected.error().code, EngineErrorCode::InvalidGraph);
+    MNE_VERIFY(rejected.error().message.find("essential node 'feedback'") != std::string::npos);
 
     // An output to a person is never isolated: its output would come late
     NodeGraph isolated;
@@ -492,8 +487,8 @@ void TestEngineSafety::personOutputsAreEssential()
     isolated.connect("source", "feedback");
     isolated.set_policy("feedback", NodePolicy{.isolated = true});
     rejected = CompiledGraph::compile(isolated);
-    QVERIFY(!rejected);
-    QVERIFY(rejected.error().message.find("output to a person 'feedback'") != std::string::npos);
+    MNE_VERIFY(!rejected);
+    MNE_VERIFY(rejected.error().message.find("output to a person 'feedback'") != std::string::npos);
 
     // The watchdog never bypasses or stops an output to a person; its own overrun silences it
     NodeGraph watched;
@@ -504,11 +499,11 @@ void TestEngineSafety::personOutputsAreEssential()
     watched.connect("source", "feedback");
     watched.set_policy("feedback", NodePolicy{.budget = 100ms, .overrun_limit = 1, .overrun = OverrunAction::Stop});
     const auto compiled = CompiledGraph::compile(watched);
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     run(*compiled, 2);
-    QCOMPARE((*compiled)->node_stats("feedback").state, NodeState::Active);
-    QVERIFY((*compiled)->in_incident("feedback"));
-    QCOMPARE(feedback->peak(1), 0.0);
+    MNE_COMPARE((*compiled)->node_stats("feedback").state, NodeState::Active);
+    MNE_VERIFY((*compiled)->in_incident("feedback"));
+    MNE_COMPARE(feedback->peak(1), 0.0);
 }
 
 //=============================================================================================================
@@ -522,27 +517,27 @@ void TestEngineSafety::confidencePortsAndThresholdsAreChecked()
         graph.set_policy("decoder", policy);
         return CompiledGraph::compile(graph);
     };
-    QVERIFY(compile_with(model_role(), NodePolicy{.confidence_threshold = 0.5}));
+    MNE_VERIFY(compile_with(model_role(), NodePolicy{.confidence_threshold = 0.5}));
     // A threshold without a confidence port, or outside [0, 1]
     auto rejected = compile_with(Role{.model = true}, NodePolicy{.confidence_threshold = 0.5});
-    QVERIFY(!rejected);
-    QCOMPARE(rejected.error().code, EngineErrorCode::InvalidParameter);
+    MNE_VERIFY(!rejected);
+    MNE_COMPARE(rejected.error().code, EngineErrorCode::InvalidParameter);
     rejected = compile_with(model_role(), NodePolicy{.confidence_threshold = 1.5});
-    QVERIFY(!rejected);
-    QCOMPARE(rejected.error().code, EngineErrorCode::InvalidParameter);
+    MNE_VERIFY(!rejected);
+    MNE_COMPARE(rejected.error().code, EngineErrorCode::InvalidParameter);
     // A confidence port on a node that is no model
     rejected = compile_with(Role{.confidence = true}, NodePolicy{});
-    QVERIFY(!rejected);
-    QCOMPARE(rejected.error().code, EngineErrorCode::InvalidGraph);
+    MNE_VERIFY(!rejected);
+    MNE_COMPARE(rejected.error().code, EngineErrorCode::InvalidGraph);
 
     // Setup documents carry the threshold
     const auto policy = node_policy_from_json(JSONObject{{"confidence_threshold", 0.75}});
-    QVERIFY(policy);
-    QCOMPARE(policy->confidence_threshold, 0.75);
-    QCOMPARE(node_policy_to_json(*policy)["confidence_threshold"].to_double(), 0.75);
-    QVERIFY(!node_policy_to_json(NodePolicy{}).contains("confidence_threshold"));
-    QCOMPARE(node_policy_from_json(JSONObject{{"confidence_threshold", 1.5}}).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(node_policy_from_json(JSONObject{{"confidence_threshold", "high"}}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_VERIFY(policy);
+    MNE_COMPARE(policy->confidence_threshold, 0.75);
+    MNE_COMPARE(node_policy_to_json(*policy)["confidence_threshold"].to_double(), 0.75);
+    MNE_VERIFY(!node_policy_to_json(NodePolicy{}).contains("confidence_threshold"));
+    MNE_COMPARE(node_policy_from_json(JSONObject{{"confidence_threshold", 1.5}}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(node_policy_from_json(JSONObject{{"confidence_threshold", "high"}}).error().code, EngineErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -559,28 +554,28 @@ void TestEngineSafety::personOutputStreamsUnderrunToZero()
     channel.kind = StreamChannelKind::Audio;
     channel.unit = StreamUnit::Pascal;
     info.channels.push_back(channel);
-    QVERIFY(reaches_person(info));
+    MNE_VERIFY(reaches_person(info));
 
     // Holding the last value is refused for a stream that reaches a person
     StreamInfo holding = info;
     holding.underrunFill = UnderrunFill::HoldLast;
-    QCOMPARE(StreamWriter::create(holding).error().code(), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(StreamWriter::create(holding).error().code(), StreamErrorCode::InvalidParameter);
     holding.holdLastDeclared = true;
     SampleStreamOptions small;
     small.capacitySamples = 64;
     small.lockMemory = false;
-    QVERIFY(StreamWriter::create(holding, small));
+    MNE_VERIFY(StreamWriter::create(holding, small));
 
     SampleStreamOptions options;
     options.capacitySamples = 1024;
     options.lockMemory = false;
     auto writer = StreamWriter::create(info, options);
-    QVERIFY(writer);
+    MNE_VERIFY(writer);
     StreamReaderOptions gating;
     gating.gating = true;
     auto device = writer->stream().reader(StreamReader::ReadMode::Lossless, gating);
     auto monitor = writer->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(device && monitor);
+    MNE_VERIFY(device && monitor);
 
     // The graph delivers two blocks; the device plays them, then 30 samples for which the graph delivered nothing
     auto sink = std::make_shared<StreamSink>(*writer);
@@ -588,20 +583,20 @@ void TestEngineSafety::personOutputStreamsUnderrunToZero()
     graph.add("source", ramp(400)).add("speaker", sink);
     graph.connect("source", "speaker");
     const auto compiled = CompiledGraph::compile(graph, CompileOptions{.block_size = 50});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     BlockExecutor executor(*compiled);
-    QVERIFY(executor.run(RunOptions{.max_blocks = 2}));
+    MNE_VERIFY(executor.run(RunOptions{.max_blocks = 2}));
     auto played = device->acquire(100, 0ns);
-    QVERIFY(played);
-    QVERIFY(device->release(*played).ok());
-    QVERIFY(device->consumeIdle(30).ok());
-    QVERIFY(executor.run(RunOptions{.max_blocks = 1}));
-    QCOMPARE(device->stats().idle, std::uint64_t(30));
+    MNE_VERIFY(played);
+    MNE_VERIFY(device->release(*played).ok());
+    MNE_VERIFY(device->consumeIdle(30).ok());
+    MNE_VERIFY(executor.run(RunOptions{.max_blocks = 1}));
+    MNE_COMPARE(device->stats().idle, std::uint64_t(30));
 
     // What the device emitted: the last delivered sample, then zeros (never that sample again), then the next block
     auto emitted = monitor->acquire(180, 0ns);
-    QVERIFY(emitted);
-    QCOMPARE(emitted->sampleCount(), std::size_t(180));
+    MNE_VERIFY(emitted);
+    MNE_COMPARE(emitted->sampleCount(), std::size_t(180));
     std::vector<double> values;
     values.reserve(emitted->sampleCount());
     for (std::size_t p = 0; p < emitted->partCount(); ++p) {
@@ -611,10 +606,10 @@ void TestEngineSafety::personOutputStreamsUnderrunToZero()
             values.push_back(value);
         }
     }
-    QCOMPARE(values[99], 100.0);
-    QVERIFY(std::all_of(values.begin() + 100, values.begin() + 130, [](double value) { return value == 0.0; }));
-    QCOMPARE(values[130], 101.0);
-    QVERIFY(monitor->release(*emitted).ok());
+    MNE_COMPARE(values[99], 100.0);
+    MNE_VERIFY(std::all_of(values.begin() + 100, values.begin() + 130, [](double value) { return value == 0.0; }));
+    MNE_COMPARE(values[130], 101.0);
+    MNE_VERIFY(monitor->release(*emitted).ok());
 }
 
 //=============================================================================================================
@@ -624,37 +619,37 @@ void TestEngineSafety::acceptance_faultSilencesWithinOneBlock()
     Replay r = replay(false);
     r.cause->fail_at = 3;
     const auto compiled = CompiledGraph::compile(r.graph);
-    QVERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
+    MNE_VERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
     CompiledGraph& graph = **compiled;
     run(*compiled, 6);
 
     // The output is silent in the block of the fault and stays silent, though the node recovers at once
     for (std::uint64_t block = 0; block < 3; ++block) {
-        QVERIFY(r.output->peak(block) > 0.0);
+        MNE_VERIFY(r.output->peak(block) > 0.0);
     }
     for (std::uint64_t block = 3; block < 6; ++block) {
-        QCOMPARE(r.output->peak(block), 0.0);
+        MNE_COMPARE(r.output->peak(block), 0.0);
     }
     // The branch that does not reach a person goes on; the failed block is zero there, as for every failed node
-    QCOMPARE(r.display->peak(3), 0.0);
-    QVERIFY(r.display->peak(4) > 0.0 && r.display->peak(5) > 0.0);
-    QVERIFY(graph.in_incident("out"));
-    QVERIFY(!graph.in_incident("display"));
+    MNE_COMPARE(r.display->peak(3), 0.0);
+    MNE_VERIFY(r.display->peak(4) > 0.0 && r.display->peak(5) > 0.0);
+    MNE_VERIFY(graph.in_incident("out"));
+    MNE_VERIFY(!graph.in_incident("display"));
 
     const std::vector<ExecutionEvent> incidents = events_of(graph.take_events(), ExecutionEventKind::IncidentFault);
-    QCOMPARE(incidents.size(), std::size_t(1));
-    QCOMPARE(static_cast<std::int64_t>(incidents.front().node), index_in(graph, "out"));
-    QCOMPARE(incidents.front().value, index_in(graph, "cause"));
-    QCOMPARE(incidents.front().block, std::uint64_t(3));
-    QVERIFY(to_string(ExecutionEventKind::IncidentFault) == "IncidentFault");
+    MNE_COMPARE(incidents.size(), std::size_t(1));
+    MNE_COMPARE(static_cast<std::int64_t>(incidents.front().node), index_in(graph, "out"));
+    MNE_COMPARE(incidents.front().value, index_in(graph, "cause"));
+    MNE_COMPARE(incidents.front().block, std::uint64_t(3));
+    MNE_VERIFY(to_string(ExecutionEventKind::IncidentFault) == "IncidentFault");
 
     // Only the explicit command resumes it, from the next block on
-    QCOMPARE(graph.resume_person_outputs(), std::size_t(1));
-    QCOMPARE(graph.resume_person_outputs(), std::size_t(0));
-    QVERIFY(!graph.in_incident("out"));
+    MNE_COMPARE(graph.resume_person_outputs(), std::size_t(1));
+    MNE_COMPARE(graph.resume_person_outputs(), std::size_t(0));
+    MNE_VERIFY(!graph.in_incident("out"));
     run(*compiled, 2);
-    QVERIFY(r.output->peak(6) > 0.0 && r.output->peak(7) > 0.0);
-    QCOMPARE(events_of(graph.take_events(), ExecutionEventKind::Resumed).size(), std::size_t(1));
+    MNE_VERIFY(r.output->peak(6) > 0.0 && r.output->peak(7) > 0.0);
+    MNE_COMPARE(events_of(graph.take_events(), ExecutionEventKind::Resumed).size(), std::size_t(1));
 }
 
 //=============================================================================================================
@@ -666,14 +661,14 @@ void TestEngineSafety::acceptance_faultSilencesOnLanes()
     CompileOptions options;
     options.pool = std::make_shared<ThreadPool>(2);
     const auto compiled = CompiledGraph::compile(r.graph, options);
-    QVERIFY(compiled);
-    QVERIFY((*compiled)->lanes() > 1);
+    MNE_VERIFY(compiled);
+    MNE_VERIFY((*compiled)->lanes() > 1);
     run(*compiled, 4);
-    QVERIFY(r.output->peak(1) > 0.0);
-    QCOMPARE(r.output->peak(2), 0.0);
-    QCOMPARE(r.output->peak(3), 0.0);
-    QVERIFY(r.display->peak(3) > 0.0);
-    QCOMPARE(events_of((*compiled)->take_events(), ExecutionEventKind::IncidentFault).size(), std::size_t(1));
+    MNE_VERIFY(r.output->peak(1) > 0.0);
+    MNE_COMPARE(r.output->peak(2), 0.0);
+    MNE_COMPARE(r.output->peak(3), 0.0);
+    MNE_VERIFY(r.display->peak(3) > 0.0);
+    MNE_COMPARE(events_of((*compiled)->take_events(), ExecutionEventKind::IncidentFault).size(), std::size_t(1));
 }
 
 //=============================================================================================================
@@ -693,24 +688,24 @@ void TestEngineSafety::acceptance_lateLaneSilencesWithoutSleeping()
     CompileOptions options;
     options.pool = std::make_shared<ThreadPool>(2);
     const auto compiled = CompiledGraph::compile(r.graph, options);
-    QVERIFY(compiled);
-    QCOMPARE((*compiled)->lanes(), std::size_t(2));
+    MNE_VERIFY(compiled);
+    MNE_COMPARE((*compiled)->lanes(), std::size_t(2));
     BlockExecutor executor(*compiled);
     RunOptions run;
     run.max_blocks = 4;
     run.block_budget = 100ms;
     const auto stats = executor.run(run);
-    QVERIFY(stats);
-    QCOMPARE(stats->blocks, std::uint64_t(4));
-    QVERIFY(stats->overloads >= 1);
-    QVERIFY(r.output->peak(1) > 0.0);
-    QCOMPARE(r.output->peak(2), 0.0);
-    QCOMPARE(r.output->peak(3), 0.0);
-    QVERIFY(r.display->peak(2) > 0.0);
+    MNE_VERIFY(stats);
+    MNE_COMPARE(stats->blocks, std::uint64_t(4));
+    MNE_VERIFY(stats->overloads >= 1);
+    MNE_VERIFY(r.output->peak(1) > 0.0);
+    MNE_COMPARE(r.output->peak(2), 0.0);
+    MNE_COMPARE(r.output->peak(3), 0.0);
+    MNE_VERIFY(r.display->peak(2) > 0.0);
     const std::vector<ExecutionEvent> incidents = events_of((*compiled)->take_events(), ExecutionEventKind::IncidentDeadline);
-    QCOMPARE(incidents.size(), std::size_t(1));
-    QCOMPARE(incidents.front().block, std::uint64_t(2));
-    QCOMPARE(incidents.front().value, index_in(**compiled, "cause"));
+    MNE_COMPARE(incidents.size(), std::size_t(1));
+    MNE_COMPARE(incidents.front().block, std::uint64_t(2));
+    MNE_COMPARE(incidents.front().value, index_in(**compiled, "cause"));
 }
 
 //=============================================================================================================
@@ -722,17 +717,17 @@ void TestEngineSafety::acceptance_missedDeadlineSilencesWithinOneBlock()
     r.cause->slow = 250ms;
     r.graph.set_policy("cause", NodePolicy{.budget = 100ms});
     const auto compiled = CompiledGraph::compile(r.graph);
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     run(*compiled, 4);
-    QVERIFY(r.output->peak(1) > 0.0);
-    QCOMPARE(r.output->peak(2), 0.0);
-    QCOMPARE(r.output->peak(3), 0.0);
+    MNE_VERIFY(r.output->peak(1) > 0.0);
+    MNE_COMPARE(r.output->peak(2), 0.0);
+    MNE_COMPARE(r.output->peak(3), 0.0);
     // The display is no output to a person: it still shows the late block
-    QVERIFY(r.display->peak(2) > 0.0);
+    MNE_VERIFY(r.display->peak(2) > 0.0);
     const std::vector<ExecutionEvent> incidents = events_of((*compiled)->take_events(), ExecutionEventKind::IncidentDeadline);
-    QCOMPARE(incidents.size(), std::size_t(1));
-    QCOMPARE(incidents.front().block, std::uint64_t(2));
-    QCOMPARE(incidents.front().value, index_in(**compiled, "cause"));
+    MNE_COMPARE(incidents.size(), std::size_t(1));
+    MNE_COMPARE(incidents.front().block, std::uint64_t(2));
+    MNE_COMPARE(incidents.front().value, index_in(**compiled, "cause"));
 }
 
 //=============================================================================================================
@@ -745,25 +740,25 @@ void TestEngineSafety::acceptance_lowConfidenceSilencesWithinOneBlock()
         r.cause->low_value = low;
         r.graph.set_policy("cause", NodePolicy{.confidence_threshold = 0.5});
         const auto compiled = CompiledGraph::compile(r.graph);
-        QVERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
+        MNE_VERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
         run(*compiled, 5);
-        QVERIFY(r.output->peak(2) > 0.0);
-        QCOMPARE(r.output->peak(3), 0.0);
-        QCOMPARE(r.output->peak(4), 0.0);
-        QVERIFY(r.display->peak(3) > 0.0);
+        MNE_VERIFY(r.output->peak(2) > 0.0);
+        MNE_COMPARE(r.output->peak(3), 0.0);
+        MNE_COMPARE(r.output->peak(4), 0.0);
+        MNE_VERIFY(r.display->peak(3) > 0.0);
         const std::vector<ExecutionEvent> incidents = events_of((*compiled)->take_events(), ExecutionEventKind::IncidentConfidence);
-        QCOMPARE(incidents.size(), std::size_t(1));
-        QCOMPARE(incidents.front().block, std::uint64_t(3));
-        QCOMPARE(incidents.front().value, index_in(**compiled, "cause"));
+        MNE_COMPARE(incidents.size(), std::size_t(1));
+        MNE_COMPARE(incidents.front().block, std::uint64_t(3));
+        MNE_COMPARE(incidents.front().value, index_in(**compiled, "cause"));
     }
 
     // Without a threshold the confidence silences nothing
     Replay r = replay(true);
     r.cause->low_at = 1;
     const auto compiled = CompiledGraph::compile(r.graph);
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     run(*compiled, 3);
-    QVERIFY(r.output->peak(1) > 0.0 && r.output->peak(2) > 0.0);
+    MNE_VERIFY(r.output->peak(1) > 0.0 && r.output->peak(2) > 0.0);
 }
 
 //=============================================================================================================
@@ -780,19 +775,19 @@ void TestEngineSafety::silenceReturnsWhileItsCausePersists()
     graph.connect("source", "gain").connect("gain", "feedback");
     graph.set_policy("gain", NodePolicy{.budget = 100ms, .overrun_limit = 1, .overrun = OverrunAction::Bypass});
     const auto compiled = CompiledGraph::compile(graph);
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     run(*compiled, 3);
-    QCOMPARE((*compiled)->node_stats("gain").state, NodeState::Bypassed);
-    QVERIFY(feedback->peak(0) > 0.0);
-    QCOMPARE(feedback->peak(1), 0.0);
-    QCOMPARE(feedback->peak(2), 0.0);
-    QCOMPARE((*compiled)->resume_person_outputs(), std::size_t(1));
+    MNE_COMPARE((*compiled)->node_stats("gain").state, NodeState::Bypassed);
+    MNE_VERIFY(feedback->peak(0) > 0.0);
+    MNE_COMPARE(feedback->peak(1), 0.0);
+    MNE_COMPARE(feedback->peak(2), 0.0);
+    MNE_COMPARE((*compiled)->resume_person_outputs(), std::size_t(1));
     run(*compiled, 1);
-    QCOMPARE(feedback->peak(3), 0.0);
-    QVERIFY((*compiled)->in_incident("feedback"));
+    MNE_COMPARE(feedback->peak(3), 0.0);
+    MNE_VERIFY((*compiled)->in_incident("feedback"));
     const std::vector<ExecutionEvent> events = (*compiled)->take_events();
-    QCOMPARE(events_of(events, ExecutionEventKind::IncidentDeadline).size(), std::size_t(2));
-    QCOMPARE(events_of(events, ExecutionEventKind::Bypassed).size(), std::size_t(1));
+    MNE_COMPARE(events_of(events, ExecutionEventKind::IncidentDeadline).size(), std::size_t(2));
+    MNE_COMPARE(events_of(events, ExecutionEventKind::Bypassed).size(), std::size_t(1));
 }
 
 //=============================================================================================================
@@ -810,21 +805,21 @@ void TestEngineSafety::swapKeepsOutputsSilent()
     second.add("source", source).add("gain", node({})).add("feedback", feedback);
     second.connect("source", "gain").connect("gain", "feedback");
     const auto before = CompiledGraph::compile(first);
-    QVERIFY(before);
+    MNE_VERIFY(before);
     BlockExecutor executor(*before);
-    QVERIFY(executor.run(RunOptions{.max_blocks = 1}));
-    QVERIFY((*before)->in_incident("feedback"));
+    MNE_VERIFY(executor.run(RunOptions{.max_blocks = 1}));
+    MNE_VERIFY((*before)->in_incident("feedback"));
 
     // The new graph shares the output: the swap does not resume it, only the command does
     const auto after = CompiledGraph::compile(second, CompileOptions{.running = before->get()});
-    QVERIFY(after);
-    QVERIFY(executor.swap(*after));
-    QVERIFY((*after)->in_incident("feedback"));
-    QVERIFY(executor.run(RunOptions{.max_blocks = 1}));
-    QCOMPARE(feedback->peak(1), 0.0);
-    QCOMPARE(executor.graph()->resume_person_outputs(), std::size_t(1));
-    QVERIFY(executor.run(RunOptions{.max_blocks = 1}));
-    QVERIFY(feedback->peak(2) > 0.0);
+    MNE_VERIFY(after);
+    MNE_VERIFY(executor.swap(*after));
+    MNE_VERIFY((*after)->in_incident("feedback"));
+    MNE_VERIFY(executor.run(RunOptions{.max_blocks = 1}));
+    MNE_COMPARE(feedback->peak(1), 0.0);
+    MNE_COMPARE(executor.graph()->resume_person_outputs(), std::size_t(1));
+    MNE_VERIFY(executor.run(RunOptions{.max_blocks = 1}));
+    MNE_VERIFY(feedback->peak(2) > 0.0);
 }
 
 //=============================================================================================================
@@ -840,20 +835,20 @@ void TestEngineSafety::amplitudeLimitClamps()
     policy.output.limit.amplitude = 50.0;
     graph.set_policy("feedback", policy);
     const auto compiled = CompiledGraph::compile(graph);
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     run(*compiled, 3);
     // The output receives its input clamped; the other readers of the same buffer see it unchanged
-    QCOMPARE(feedback->peak(0), 50.0);
-    QCOMPARE(feedback->first(0), 1.0);
-    QCOMPARE(feedback->peak(2), 50.0);
-    QCOMPARE(display->peak(0), 100.0);
-    QCOMPARE(display->peak(2), 300.0);
-    QVERIFY(!(*compiled)->in_incident("feedback"));
+    MNE_COMPARE(feedback->peak(0), 50.0);
+    MNE_COMPARE(feedback->first(0), 1.0);
+    MNE_COMPARE(feedback->peak(2), 50.0);
+    MNE_COMPARE(display->peak(0), 100.0);
+    MNE_COMPARE(display->peak(2), 300.0);
+    MNE_VERIFY(!(*compiled)->in_incident("feedback"));
     // A run of clamped blocks is reported once, with the samples clamped in its first block
     const std::vector<ExecutionEvent> clamped = events_of((*compiled)->take_events(), ExecutionEventKind::Clamped);
-    QCOMPARE(clamped.size(), std::size_t(1));
-    QCOMPARE(clamped.front().value, std::int64_t(50));
-    QCOMPARE(static_cast<std::int64_t>(clamped.front().node), index_in(**compiled, "feedback"));
+    MNE_COMPARE(clamped.size(), std::size_t(1));
+    MNE_COMPARE(clamped.front().value, std::int64_t(50));
+    MNE_COMPARE(static_cast<std::int64_t>(clamped.front().node), index_in(**compiled, "feedback"));
 }
 
 //=============================================================================================================
@@ -869,31 +864,31 @@ void TestEngineSafety::energyLimitSilencesWithinOneBlock()
     policy.output.limit = OutputLimit{.energy = 0.35, .window = 500ms};
     graph.set_policy("feedback", policy);
     const auto compiled = CompiledGraph::compile(graph);
-    QVERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
+    MNE_VERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
     run(*compiled, 6);
     for (std::uint64_t block = 0; block < 3; ++block) {
-        QCOMPARE(feedback->peak(block), 1.0);
+        MNE_COMPARE(feedback->peak(block), 1.0);
     }
     // The block that would exceed the cap is withheld, and the output stays silent
     for (std::uint64_t block = 3; block < 6; ++block) {
-        QCOMPARE(feedback->peak(block), 0.0);
+        MNE_COMPARE(feedback->peak(block), 0.0);
     }
     std::vector<ExecutionEvent> events = (*compiled)->take_events();
     std::vector<ExecutionEvent> limited = events_of(events, ExecutionEventKind::IncidentLimit);
-    QCOMPARE(limited.size(), std::size_t(1));
-    QCOMPARE(limited.front().block, std::uint64_t(3));
-    QCOMPARE(events_of(events, ExecutionEventKind::ReactionTaken).front().value, static_cast<std::int64_t>(SafetyReaction::Silence));
+    MNE_COMPARE(limited.size(), std::size_t(1));
+    MNE_COMPARE(limited.front().block, std::uint64_t(3));
+    MNE_COMPARE(events_of(events, ExecutionEventKind::ReactionTaken).front().value, static_cast<std::int64_t>(SafetyReaction::Silence));
 
     // Resumed, it delivers while the window holds what it received, and the window catches the fourth block again
-    QCOMPARE((*compiled)->resume_person_outputs(), std::size_t(1));
+    MNE_COMPARE((*compiled)->resume_person_outputs(), std::size_t(1));
     run(*compiled, 4);
-    QCOMPARE(feedback->peak(6), 1.0);
-    QCOMPARE(feedback->peak(7), 1.0);
-    QCOMPARE(feedback->peak(8), 1.0);
-    QCOMPARE(feedback->peak(9), 0.0);
+    MNE_COMPARE(feedback->peak(6), 1.0);
+    MNE_COMPARE(feedback->peak(7), 1.0);
+    MNE_COMPARE(feedback->peak(8), 1.0);
+    MNE_COMPARE(feedback->peak(9), 0.0);
     limited = events_of((*compiled)->take_events(), ExecutionEventKind::IncidentLimit);
-    QCOMPARE(limited.size(), std::size_t(1));
-    QCOMPARE(limited.front().block, std::uint64_t(9));
+    MNE_COMPARE(limited.size(), std::size_t(1));
+    MNE_COMPARE(limited.front().block, std::uint64_t(9));
 }
 
 //=============================================================================================================
@@ -911,13 +906,13 @@ void TestEngineSafety::outputSafetyNeedsAnOutputToAPerson()
     };
     NodePolicy hold;
     hold.output.on_fault = SafetyReaction::Hold;
-    QCOMPARE(compile_with(hold).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(compile_with(hold).error().code, EngineErrorCode::InvalidParameter);
     NodePolicy negative;
     negative.output.limit.amplitude = -1.0;
-    QCOMPARE(compile_with(negative).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(compile_with(negative).error().code, EngineErrorCode::InvalidParameter);
     NodePolicy windowless;
     windowless.output.limit.energy = 1.0;
-    QCOMPARE(compile_with(windowless).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(compile_with(windowless).error().code, EngineErrorCode::InvalidParameter);
 
     // A reaction by handler needs the application's handler
     NodeGraph graph;
@@ -926,7 +921,7 @@ void TestEngineSafety::outputSafetyNeedsAnOutputToAPerson()
     NodePolicy handled;
     handled.output.on_deadline = SafetyReaction::Handler;
     graph.set_policy("feedback", handled);
-    QCOMPARE(CompiledGraph::compile(graph).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(CompiledGraph::compile(graph).error().code, EngineErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -944,27 +939,27 @@ void TestEngineSafety::reactionsHoldAndContinue()
         policy.output.on_fault = reaction;
         graph.set_policy("feedback", policy);
         const auto compiled = CompiledGraph::compile(graph);
-        QVERIFY(compiled);
+        MNE_VERIFY(compiled);
         run(*compiled, 4);
-        QVERIFY((*compiled)->in_incident("feedback"));
+        MNE_VERIFY((*compiled)->in_incident("feedback"));
         if (reaction == SafetyReaction::Hold) {
             // The last value it received, 200, held through the incident
-            QCOMPARE(feedback->first(2), 200.0);
-            QCOMPARE(feedback->peak(2), 200.0);
-            QCOMPARE(feedback->first(3), 200.0);
-            QCOMPARE(feedback->peak(3), 200.0);
+            MNE_COMPARE(feedback->first(2), 200.0);
+            MNE_COMPARE(feedback->peak(2), 200.0);
+            MNE_COMPARE(feedback->first(3), 200.0);
+            MNE_COMPARE(feedback->peak(3), 200.0);
         } else {
             // What it reads: the failed block is zero (as for every failed node), the next one its signal
-            QCOMPARE(feedback->peak(2), 0.0);
-            QCOMPARE(feedback->first(3), 301.0);
+            MNE_COMPARE(feedback->peak(2), 0.0);
+            MNE_COMPARE(feedback->first(3), 301.0);
         }
         const std::vector<ExecutionEvent> events = (*compiled)->take_events();
-        QCOMPARE(events_of(events, ExecutionEventKind::IncidentFault).size(), std::size_t(1));
+        MNE_COMPARE(events_of(events, ExecutionEventKind::IncidentFault).size(), std::size_t(1));
         const std::vector<ExecutionEvent> reactions = events_of(events, ExecutionEventKind::ReactionTaken);
-        QCOMPARE(reactions.size(), std::size_t(1));
-        QCOMPARE(reactions.front().value, static_cast<std::int64_t>(reaction));
+        MNE_COMPARE(reactions.size(), std::size_t(1));
+        MNE_COMPARE(reactions.front().value, static_cast<std::int64_t>(reaction));
     }
-    QVERIFY(to_string(SafetyReaction::Hold) == "Hold");
+    MNE_VERIFY(to_string(SafetyReaction::Hold) == "Hold");
 }
 
 //=============================================================================================================
@@ -1008,16 +1003,16 @@ void TestEngineSafety::reactionHandlerWritesTheOutput()
     options.safety.handler = &write_seven;
     options.safety.handler_context = &log;
     const auto compiled = CompiledGraph::compile(graph, options);
-    QVERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
+    MNE_VERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
     run(*compiled, 4);
-    QVERIFY(feedback->peak(1) > 7.0);
-    QCOMPARE(feedback->peak(2), 7.0);
-    QCOMPARE(feedback->first(3), 7.0);
-    QCOMPARE(log.calls, 2);
-    QCOMPARE(log.last.cause, ExecutionEventKind::IncidentFault);
-    QCOMPARE(static_cast<std::int64_t>(log.last.node), index_in(**compiled, "cause"));
-    QCOMPARE(static_cast<std::int64_t>(log.last.output), index_in(**compiled, "feedback"));
-    QCOMPARE(log.last.block, std::uint64_t(3));
+    MNE_VERIFY(feedback->peak(1) > 7.0);
+    MNE_COMPARE(feedback->peak(2), 7.0);
+    MNE_COMPARE(feedback->first(3), 7.0);
+    MNE_COMPARE(log.calls, 2);
+    MNE_COMPARE(log.last.cause, ExecutionEventKind::IncidentFault);
+    MNE_COMPARE(static_cast<std::int64_t>(log.last.node), index_in(**compiled, "cause"));
+    MNE_COMPARE(static_cast<std::int64_t>(log.last.output), index_in(**compiled, "feedback"));
+    MNE_COMPARE(log.last.block, std::uint64_t(3));
 }
 
 //=============================================================================================================
@@ -1033,19 +1028,19 @@ void TestEngineSafety::automaticResumeWhenTheCauseClears()
     automatic.output.resume = ResumeMode::Automatic;
     r.graph.set_policy("out", automatic);
     const auto compiled = CompiledGraph::compile(r.graph);
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     run(*compiled, 6);
-    QVERIFY(r.output->peak(1) > 0.0);
-    QCOMPARE(r.output->peak(2), 0.0);
-    QCOMPARE(r.output->peak(3), 0.0);
-    QVERIFY(r.output->peak(4) > 0.0 && r.output->peak(5) > 0.0);
-    QVERIFY(!(*compiled)->in_incident("out"));
+    MNE_VERIFY(r.output->peak(1) > 0.0);
+    MNE_COMPARE(r.output->peak(2), 0.0);
+    MNE_COMPARE(r.output->peak(3), 0.0);
+    MNE_VERIFY(r.output->peak(4) > 0.0 && r.output->peak(5) > 0.0);
+    MNE_VERIFY(!(*compiled)->in_incident("out"));
     const std::vector<ExecutionEvent> events = (*compiled)->take_events();
-    QCOMPARE(events_of(events, ExecutionEventKind::IncidentConfidence).size(), std::size_t(1));
+    MNE_COMPARE(events_of(events, ExecutionEventKind::IncidentConfidence).size(), std::size_t(1));
     const std::vector<ExecutionEvent> resumed = events_of(events, ExecutionEventKind::Resumed);
-    QCOMPARE(resumed.size(), std::size_t(1));
-    QCOMPARE(resumed.front().block, std::uint64_t(4));
-    QCOMPARE(resumed.front().value, static_cast<std::int64_t>(ResumeMode::Automatic));
+    MNE_COMPARE(resumed.size(), std::size_t(1));
+    MNE_COMPARE(resumed.front().block, std::uint64_t(4));
+    MNE_COMPARE(resumed.front().value, static_cast<std::int64_t>(ResumeMode::Automatic));
 }
 
 //=============================================================================================================
@@ -1061,21 +1056,21 @@ void TestEngineSafety::safetySettingsRoundTripThroughSetups()
                                  .resume = ResumeMode::Automatic,
                                  .hold_on_underrun = true};
     const JSONObject json = node_policy_to_json(policy);
-    QCOMPARE(json["on_fault"].to_std_string(), std::string("hold"));
-    QCOMPARE(json["energy_window_ms"].to_double(), 500.0);
-    QVERIFY(!json.contains("on_limit"));
+    MNE_COMPARE(json["on_fault"].to_std_string(), std::string("hold"));
+    MNE_COMPARE(json["energy_window_ms"].to_double(), 500.0);
+    MNE_VERIFY(!json.contains("on_limit"));
     const auto back = node_policy_from_json(json);
-    QVERIFY(back);
-    QVERIFY(*back == policy);
-    QVERIFY(node_policy_to_json(NodePolicy{}).empty());
-    QCOMPARE(node_policy_from_json(JSONObject{{"on_fault", "ignore"}}).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(node_policy_from_json(JSONObject{{"resume", "sometimes"}}).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(node_policy_from_json(JSONObject{{"amplitude_limit", -1.0}}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_VERIFY(back);
+    MNE_VERIFY(*back == policy);
+    MNE_VERIFY(node_policy_to_json(NodePolicy{}).empty());
+    MNE_COMPARE(node_policy_from_json(JSONObject{{"on_fault", "ignore"}}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(node_policy_from_json(JSONObject{{"resume", "sometimes"}}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(node_policy_from_json(JSONObject{{"amplitude_limit", -1.0}}).error().code, EngineErrorCode::InvalidParameter);
 
     const SafetyPolicy refuse{.model_to_stimulation = ModelStimulationRule::Refuse};
-    QVERIFY(*safety_policy_from_json(safety_policy_to_json(refuse)) == refuse);
-    QVERIFY(safety_policy_to_json(SafetyPolicy{}).empty());
-    QCOMPARE(safety_policy_from_json(JSONObject{{"model_to_stimulation", "maybe"}}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_VERIFY(*safety_policy_from_json(safety_policy_to_json(refuse)) == refuse);
+    MNE_VERIFY(safety_policy_to_json(SafetyPolicy{}).empty());
+    MNE_COMPARE(safety_policy_from_json(JSONObject{{"model_to_stimulation", "maybe"}}).error().code, EngineErrorCode::InvalidParameter);
 
     // A setup document carries both, so an audit sees every change of a default
     EngineSetup setup;
@@ -1084,10 +1079,10 @@ void TestEngineSafety::safetySettingsRoundTripThroughSetups()
     setup.policies.insert("feedback", json);
     const JSONObject document = setup.to_json();
     const EngineSetup read = EngineSetup::from_json(document);
-    QCOMPARE(read.safety, setup.safety);
-    QCOMPARE(read.policies, setup.policies);
-    QCOMPARE(read.to_json(), document);
-    QVERIFY(!EngineSetup{}.to_json().contains("safety"));
+    MNE_COMPARE(read.safety, setup.safety);
+    MNE_COMPARE(read.policies, setup.policies);
+    MNE_COMPARE(read.to_json(), document);
+    MNE_VERIFY(!EngineSetup{}.to_json().contains("safety"));
 
     // The engine reads the safety policy of a setup and refuses one it does not know
     EngineSetup unknown;
@@ -1099,8 +1094,8 @@ void TestEngineSafety::safetySettingsRoundTripThroughSetups()
     unknown.sources.push_back(source);
     unknown.safety = JSONObject{{"model_to_stimulation", "maybe"}};
     const auto loaded = Engine().load_setup(unknown);
-    QVERIFY(!loaded);
-    QCOMPARE(loaded.error().code, EngineErrorCode::InvalidParameter);
+    MNE_VERIFY(!loaded);
+    MNE_COMPARE(loaded.error().code, EngineErrorCode::InvalidParameter);
 
     // A declared hold on underrun is reported when the graph is compiled
     NodeGraph graph;
@@ -1110,14 +1105,12 @@ void TestEngineSafety::safetySettingsRoundTripThroughSetups()
     holding.output.hold_on_underrun = true;
     graph.set_policy("speaker", holding);
     const auto compiled = CompiledGraph::compile(graph);
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     const std::vector<ExecutionEvent> declared = events_of((*compiled)->take_events(), ExecutionEventKind::HoldDeclared);
-    QCOMPARE(declared.size(), std::size_t(1));
-    QCOMPARE(static_cast<std::int64_t>(declared.front().node), index_in(**compiled, "speaker"));
+    MNE_COMPARE(declared.size(), std::size_t(1));
+    MNE_COMPARE(static_cast<std::int64_t>(declared.front().node), index_in(**compiled, "speaker"));
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestEngineSafety)
-
-#include "test_engine_safety.moc"
+MNE_TEST_MAIN(TestEngineSafety, MNE_TEST(modelToStimulationFollowsThePolicy), MNE_TEST(modelReachesPersonThroughTheSenses), MNE_TEST(personOutputsAreEssential), MNE_TEST(confidencePortsAndThresholdsAreChecked), MNE_TEST(personOutputStreamsUnderrunToZero), MNE_TEST(acceptance_faultSilencesWithinOneBlock), MNE_TEST(acceptance_faultSilencesOnLanes), MNE_TEST(acceptance_lateLaneSilencesWithoutSleeping), MNE_TEST(acceptance_missedDeadlineSilencesWithinOneBlock), MNE_TEST(acceptance_lowConfidenceSilencesWithinOneBlock), MNE_TEST(silenceReturnsWhileItsCausePersists), MNE_TEST(swapKeepsOutputsSilent), MNE_TEST(amplitudeLimitClamps), MNE_TEST(energyLimitSilencesWithinOneBlock), MNE_TEST(outputSafetyNeedsAnOutputToAPerson), MNE_TEST(reactionsHoldAndContinue), MNE_TEST(reactionHandlerWritesTheOutput), MNE_TEST(automaticResumeWhenTheCauseClears), MNE_TEST(safetySettingsRoundTripThroughSetups))

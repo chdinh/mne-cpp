@@ -19,6 +19,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/acq/stream_timebase.h>
 #include <mne/base/denormal_flush.h>
 #include <mne/base/thread_pool.h>
@@ -36,12 +37,9 @@
 #if defined(__APPLE__)
 #include <malloc/malloc.h>
 #endif
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest/QtTest>
+#include <mne/base/string_utils.h>
+#include <mne/base/json.h>
+#include <mne/base/log.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -68,6 +66,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <format>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -533,11 +533,9 @@ std::uint32_t index_in(const CompiledGraph& graph, const std::string& id)
  *
  * @brief Teams, lanes, several sources, degradation order and watchdog of the engine's executor.
  */
-class TestEngineScheduling : public QObject
+class TestEngineScheduling
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void acceptance_parallelIsBitIdentical();
     void acceptance_parallelProcessAllocatesNothing();
@@ -573,16 +571,16 @@ private:
 void TestEngineScheduling::initTestCase()
 {
     install_malloc_hook();
-    m_path = (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").toStdString();
+    m_path = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
     auto raw = read_raw_fif(m_path);
-    QVERIFY2(raw, "the sample data is missing");
+    MNE_VERIFY2(raw, "the sample data is missing");
     MatrixXd data;
     MatrixXd times;
-    QVERIFY(raw->read_raw_segment(data, times));
+    MNE_VERIFY(raw->read_raw_segment(data, times));
     m_trigger = trigger_row(raw->info);
-    QVERIFY(m_trigger >= 0);
+    MNE_VERIFY(m_trigger >= 0);
     m_codes = event_codes(data, m_trigger);
-    QVERIFY(m_codes.size() >= 2);
+    MNE_VERIFY(m_codes.size() >= 2);
     m_data = std::move(data);
     m_info = std::make_shared<const Info>(raw->info);
 }
@@ -625,7 +623,7 @@ std::vector<std::shared_ptr<EvokedStream>> TestEngineScheduling::run_bands(const
     }
     auto compiled = CompiledGraph::compile(bands(averages), options);
     if (!compiled) {
-        qWarning("%s", compiled.error().message.c_str());
+        mne::Log::warning("{}", compiled.error().message);
         return {};
     }
     CompiledGraph& graph = **compiled;
@@ -645,7 +643,7 @@ std::vector<std::shared_ptr<EvokedStream>> TestEngineScheduling::run_bands(const
         seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         first = false;
         if (!done) {
-            qWarning("block failed: %s", std::string(to_string(done.error())).c_str());
+            mne::Log::warning("block failed: {}", std::string(to_string(done.error())));
             return {};
         }
     }
@@ -671,7 +669,7 @@ void TestEngineScheduling::acceptance_parallelIsBitIdentical()
     };
     std::vector<std::shared_ptr<EvokedStream>> reference;
     const double sequentialSeconds = fastest({"sequential", 0, 0, 0}, reference);
-    QCOMPARE(reference.size(), std::size_t{4});
+    MNE_COMPARE(reference.size(), std::size_t{4});
     const std::array<Mode, 5> modes{{{"teams and lanes, 1 worker", 1, 0, 0},
                                      {"teams and lanes, 3 workers", 3, 0, 0},
                                      {"lanes only, 3 workers", 3, 0, 1},
@@ -680,12 +678,11 @@ void TestEngineScheduling::acceptance_parallelIsBitIdentical()
     for (const Mode& mode : modes) {
         std::vector<std::shared_ptr<EvokedStream>> averages;
         const double seconds = fastest(mode, averages);
-        QVERIFY2(averages.size() == reference.size(), mode.name);
+        MNE_VERIFY2(averages.size() == reference.size(), mode.name);
         for (std::size_t b = 0; b < averages.size(); ++b) {
-            QVERIFY2(bit_identical(averages[b]->evoked(), reference[b]->evoked()), qPrintable(QString("%1, band %2").arg(mode.name).arg(b)));
+            MNE_VERIFY2(bit_identical(averages[b]->evoked(), reference[b]->evoked()), std::format("{}, band {}", mode.name, b));
         }
-        qInfo("%-32s process %.1f ms, sequential %.1f ms: speed-up %.2f", mode.name, 1000.0 * seconds, 1000.0 * sequentialSeconds,
-              sequentialSeconds / seconds);
+        mne::Log::info("{:32} process {:.1f} ms, sequential {:.1f} ms: speed-up {:.2f}", mode.name, 1000.0 * seconds, 1000.0 * sequentialSeconds, sequentialSeconds / seconds);
     }
 }
 
@@ -694,18 +691,18 @@ void TestEngineScheduling::acceptance_parallelIsBitIdentical()
 void TestEngineScheduling::acceptance_parallelProcessAllocatesNothing()
 {
     if (!kMallocCounted) {
-        qInfo("malloc is not counted on this platform or under a sanitizer; counting operator new only");
+        mne::Log::info("malloc is not counted on this platform or under a sanitizer; counting operator new only");
     }
     {
         AllocationScope scope;
         std::thread([] { static_cast<void>(std::make_unique<MatrixXd>(MatrixXd::Zero(10, 10))); }).join();
-        QVERIFY(scope.stop() > 0); // the counter sees other threads
+        MNE_VERIFY(scope.stop() > 0); // the counter sees other threads
     }
     double seconds = 0.0;
     std::uint64_t allocations = 1;
     const auto averages = run_bands({"teams and lanes", 3, 0, 0}, seconds, &allocations);
-    QCOMPARE(averages.size(), std::size_t{4});
-    QCOMPARE(allocations, std::uint64_t{0});
+    MNE_COMPARE(averages.size(), std::size_t{4});
+    MNE_COMPARE(allocations, std::uint64_t{0});
 }
 
 //=============================================================================================================
@@ -723,26 +720,26 @@ void TestEngineScheduling::filterPartitionsEqualTheWholeBlock()
     settings.picks = {4, 0, 2};
     FilterStream whole(settings);
     FilterStream split(settings);
-    QVERIFY(whole.prepare(signal, 64));
-    QVERIFY(split.prepare(signal, 64));
-    QCOMPARE(split.partition_units(), Index{5});
+    MNE_VERIFY(whole.prepare(signal, 64));
+    MNE_VERIFY(split.prepare(signal, 64));
+    MNE_COMPARE(split.partition_units(), Index{5});
     MatrixXd a(5, 64);
     MatrixXd b(5, 64);
     const std::array<BlockView, 1> in{BlockView(data.data(), 5, 64, 0, 250.0)};
     const std::array<BlockWriteView, 1> outA{BlockWriteView(a.data(), 5, 64, 0, 250.0)};
     const std::array<BlockWriteView, 1> outB{BlockWriteView(b.data(), 5, 64, 0, 250.0)};
     for (int block = 0; block < 3; ++block) {
-        QVERIFY(whole.process(in, outA));
-        QVERIFY(split.process_partition(in, outB, 3, 5));
-        QVERIFY(split.process_partition(in, outB, 0, 1));
-        QVERIFY(split.process_partition(in, outB, 1, 3));
-        QVERIFY(same_bits(a, b));
+        MNE_VERIFY(whole.process(in, outA));
+        MNE_VERIFY(split.process_partition(in, outB, 3, 5));
+        MNE_VERIFY(split.process_partition(in, outB, 0, 1));
+        MNE_VERIFY(split.process_partition(in, outB, 1, 3));
+        MNE_VERIFY(same_bits(a, b));
     }
-    QCOMPARE(split.process_partition(in, outB, 3, 2).error(), EngineErrorCode::ShapeMismatch);
-    QCOMPARE(split.process_partition(in, outB, 0, 6).error(), EngineErrorCode::ShapeMismatch);
+    MNE_COMPARE(split.process_partition(in, outB, 3, 2).error(), EngineErrorCode::ShapeMismatch);
+    MNE_COMPARE(split.process_partition(in, outB, 0, 6).error(), EngineErrorCode::ShapeMismatch);
     WorkNode plain;
-    QCOMPARE(plain.partition_units(), Index{0});
-    QCOMPARE(plain.process_partition(in, outB, 0, 1).error(), EngineErrorCode::NotPrepared);
+    MNE_COMPARE(plain.partition_units(), Index{0});
+    MNE_COMPARE(plain.process_partition(in, outB, 0, 1).error(), EngineErrorCode::NotPrepared);
 }
 
 //=============================================================================================================
@@ -758,25 +755,25 @@ void TestEngineScheduling::lanesAndTeamsFollowTheOptions()
         return CompiledGraph::compile(bands(averages), options);
     };
     auto sequential = compile(nullptr, 0, 0);
-    QVERIFY(sequential);
-    QCOMPARE((*sequential)->lanes(), std::size_t{1});
-    QCOMPARE((*sequential)->team("filter0"), std::size_t{1});
+    MNE_VERIFY(sequential);
+    MNE_COMPARE((*sequential)->lanes(), std::size_t{1});
+    MNE_COMPARE((*sequential)->team("filter0"), std::size_t{1});
 
     auto pool = std::make_shared<ThreadPool>(3);
     auto parallel = compile(pool, 0, 0);
-    QVERIFY(parallel);
-    QCOMPARE((*parallel)->lanes(), std::size_t{4}); // four filters side by side, four threads
-    QCOMPARE((*parallel)->team("filter0"), std::size_t{4});
-    QCOMPARE((*parallel)->team("average0"), std::size_t{1}); // not partitioned
-    QCOMPARE((*parallel)->team("nobody"), std::size_t{1});
+    MNE_VERIFY(parallel);
+    MNE_COMPARE((*parallel)->lanes(), std::size_t{4}); // four filters side by side, four threads
+    MNE_COMPARE((*parallel)->team("filter0"), std::size_t{4});
+    MNE_COMPARE((*parallel)->team("average0"), std::size_t{1}); // not partitioned
+    MNE_COMPARE((*parallel)->team("nobody"), std::size_t{1});
     auto narrow = compile(pool, 2, 1);
-    QVERIFY(narrow);
-    QCOMPARE((*narrow)->lanes(), std::size_t{2});
-    QCOMPARE((*narrow)->team("filter0"), std::size_t{1});
+    MNE_VERIFY(narrow);
+    MNE_COMPARE((*narrow)->lanes(), std::size_t{2});
+    MNE_COMPARE((*narrow)->team("filter0"), std::size_t{1});
     auto wide = compile(pool, 64, 512);
-    QVERIFY(wide);
-    QCOMPARE((*wide)->lanes(), std::size_t{4}); // no more than the graph has side by side
-    QCOMPARE((*wide)->team("filter0"), static_cast<std::size_t>((*wide)->signal("source").channels));
+    MNE_VERIFY(wide);
+    MNE_COMPARE((*wide)->lanes(), std::size_t{4}); // no more than the graph has side by side
+    MNE_COMPARE((*wide)->team("filter0"), static_cast<std::size_t>((*wide)->signal("source").channels));
 
     // A chain has nothing side by side: it runs in order, its partitioned node on a team
     NodeGraph chain;
@@ -788,11 +785,11 @@ void TestEngineScheduling::lanesAndTeamsFollowTheOptions()
     options.block_size = 10;
     options.pool = pool;
     auto compiled = CompiledGraph::compile(chain, options);
-    QVERIFY(compiled);
-    QCOMPARE((*compiled)->lanes(), std::size_t{1});
-    QCOMPARE((*compiled)->team("f"), std::size_t{4});
-    QVERIFY(BlockExecutor(*compiled).run());
-    QCOMPARE((*compiled)->node_stats("f").calls, std::uint64_t{10});
+    MNE_VERIFY(compiled);
+    MNE_COMPARE((*compiled)->lanes(), std::size_t{1});
+    MNE_COMPARE((*compiled)->team("f"), std::size_t{4});
+    MNE_VERIFY(BlockExecutor(*compiled).run());
+    MNE_COMPARE((*compiled)->node_stats("f").calls, std::uint64_t{10});
 }
 
 //=============================================================================================================
@@ -811,26 +808,26 @@ void TestEngineScheduling::acceptance_twoSourcesAlignNominally()
         CompileOptions options;
         options.block_size = 40;
         auto compiled = CompiledGraph::compile(graph, options);
-        QVERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
-        QCOMPARE((*compiled)->source_ids(), (StringList{"eeg", "slow"}));
-        QVERIFY(&(*compiled)->source() == eeg.get());
+        MNE_VERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
+        MNE_COMPARE((*compiled)->source_ids(), (StringList{"eeg", "slow"}));
+        MNE_VERIFY(&(*compiled)->source() == eeg.get());
         const auto stats = BlockExecutor(*compiled).run();
-        QVERIFY(stats);
-        QCOMPARE(stats->samples, std::uint64_t{1000});
-        QCOMPARE(eegProbe->count, std::size_t{25});
-        QCOMPARE(slowProbe->count, std::size_t{25});
+        MNE_VERIFY(stats);
+        MNE_COMPARE(stats->samples, std::uint64_t{1000});
+        MNE_COMPARE(eegProbe->count, std::size_t{25});
+        MNE_COMPARE(slowProbe->count, std::size_t{25});
         for (std::size_t k = 0; k < 25; ++k) {
-            QCOMPARE(slowProbe->firsts[k] * 4, eegProbe->firsts[k]);
-            QCOMPARE(slowProbe->sizes[k], Index{10});
-            QCOMPARE(slowProbe->values[k], static_cast<double>(slowProbe->firsts[k])); // the samples of that span
+            MNE_COMPARE(slowProbe->firsts[k] * 4, eegProbe->firsts[k]);
+            MNE_COMPARE(slowProbe->sizes[k], Index{10});
+            MNE_COMPARE(slowProbe->values[k], static_cast<double>(slowProbe->firsts[k])); // the samples of that span
         }
         const SourceStats slowStats = (*compiled)->source_stats("slow");
-        QCOMPARE(slowStats.samples, std::uint64_t{250}); // the rest lies after the reference's end
-        QVERIFY(!slowStats.exact);
-        QCOMPARE((*compiled)->output("slow").samples(), Index{10});
-        QCOMPARE((*compiled)->output("slow").first_sample(), std::uint64_t{240});
-        QCOMPARE((*compiled)->source_stats("eeg").samples, std::uint64_t{1000});
-        QCOMPARE((*compiled)->source_stats("nobody").samples, std::uint64_t{0});
+        MNE_COMPARE(slowStats.samples, std::uint64_t{250}); // the rest lies after the reference's end
+        MNE_VERIFY(!slowStats.exact);
+        MNE_COMPARE((*compiled)->output("slow").samples(), Index{10});
+        MNE_COMPARE((*compiled)->output("slow").first_sample(), std::uint64_t{240});
+        MNE_COMPARE((*compiled)->source_stats("eeg").samples, std::uint64_t{1000});
+        MNE_COMPARE((*compiled)->source_stats("nobody").samples, std::uint64_t{0});
     }
 
     // 1000 Hz and 300 Hz with blocks of 7: the spans have 2 or 3 samples, adjacent, none lost or repeated
@@ -841,19 +838,19 @@ void TestEngineScheduling::acceptance_twoSourcesAlignNominally()
         CompileOptions options;
         options.block_size = 7;
         auto compiled = CompiledGraph::compile(graph, options);
-        QVERIFY(compiled);
-        QVERIFY(BlockExecutor(*compiled).run());
-        QCOMPARE(slowProbe->count, std::size_t{100});
+        MNE_VERIFY(compiled);
+        MNE_VERIFY(BlockExecutor(*compiled).run());
+        MNE_COMPARE(slowProbe->count, std::size_t{100});
         std::uint64_t next = 0;
         for (std::size_t k = 0; k < slowProbe->count; ++k) {
             const auto first = static_cast<std::uint64_t>(std::ceil(0.3 * static_cast<double>(7 * k) - 1e-9));
             const auto end = static_cast<std::uint64_t>(std::ceil(0.3 * static_cast<double>(7 * (k + 1)) - 1e-9));
-            QCOMPARE(slowProbe->firsts[k], first);
-            QCOMPARE(slowProbe->firsts[k], next);
-            QCOMPARE(static_cast<std::uint64_t>(slowProbe->sizes[k]), end - first);
+            MNE_COMPARE(slowProbe->firsts[k], first);
+            MNE_COMPARE(slowProbe->firsts[k], next);
+            MNE_COMPARE(static_cast<std::uint64_t>(slowProbe->sizes[k]), end - first);
             next = end;
         }
-        QCOMPARE(next, std::uint64_t{210});
+        MNE_COMPARE(next, std::uint64_t{210});
     }
 
     // A slower reference: the faster source delivers several samples per reference sample
@@ -864,11 +861,11 @@ void TestEngineScheduling::acceptance_twoSourcesAlignNominally()
         CompileOptions options;
         options.block_size = 10;
         auto compiled = CompiledGraph::compile(graph, options);
-        QVERIFY(compiled);
-        QVERIFY(BlockExecutor(*compiled).run());
-        QCOMPARE(fastProbe->count, std::size_t{5});
-        QCOMPARE(fastProbe->sizes[4], Index{100});
-        QCOMPARE((*compiled)->source_stats("fast").samples, std::uint64_t{500});
+        MNE_VERIFY(compiled);
+        MNE_VERIFY(BlockExecutor(*compiled).run());
+        MNE_COMPARE(fastProbe->count, std::size_t{5});
+        MNE_COMPARE(fastProbe->sizes[4], Index{100});
+        MNE_COMPARE((*compiled)->source_stats("fast").samples, std::uint64_t{500});
     }
 }
 
@@ -888,32 +885,32 @@ void TestEngineScheduling::acceptance_twoSourcesAlignByClock()
         graph.add("eeg", eeg).add("other", other).add("p", probe).add("e", eegProbe).connect("other", "p").connect("eeg", "e");
         graph.set_clock("eeg", {.domain = domain, .ticks_per_second = 1000000, .ticks_per_sample = 1000, .origin_tick = 0, .phase_locked = true});
         graph.set_clock("other", {.domain = domain, .ticks_per_second = 1000000, .ticks_per_sample = 4000, .origin_tick = origin, .phase_locked = true});
-        QVERIFY(graph.clock("eeg"));
-        QVERIFY(!graph.clock("p"));
+        MNE_VERIFY(graph.clock("eeg"));
+        MNE_VERIFY(!graph.clock("p"));
         CompileOptions options;
         options.block_size = 40;
         auto compiled = CompiledGraph::compile(graph, options);
-        QVERIFY(compiled);
-        QVERIFY(BlockExecutor(*compiled).run());
+        MNE_VERIFY(compiled);
+        MNE_VERIFY(BlockExecutor(*compiled).run());
         const SourceStats stats = (*compiled)->source_stats("other");
-        QVERIFY(stats.exact);
+        MNE_VERIFY(stats.exact);
         // Every delivered sample s of the other stream lies at the instant of reference sample origin/1000 + 4 s
         const std::int64_t offset = origin / 1000;
         std::uint64_t next = origin < 0 ? 2 : 0;
-        QCOMPARE(stats.discarded, origin < 0 ? std::uint64_t{2} : std::uint64_t{0});
+        MNE_COMPARE(stats.discarded, origin < 0 ? std::uint64_t{2} : std::uint64_t{0});
         for (std::size_t k = 0; k < probe->count; ++k) {
-            QCOMPARE(probe->firsts[k], next);
+            MNE_COMPARE(probe->firsts[k], next);
             next += static_cast<std::uint64_t>(probe->sizes[k]);
         }
         // The last span ends at the first sample at or after the reference's end (1000 ms)
-        QCOMPARE(static_cast<std::int64_t>(next), (1000 - offset + 3) / 4);
-        QVERIFY(probe->count > 0);
+        MNE_COMPARE(static_cast<std::int64_t>(next), (1000 - offset + 3) / 4);
+        MNE_VERIFY(probe->count > 0);
         const std::size_t last = probe->count - 1;
         const auto firstInstant = static_cast<std::int64_t>(probe->firsts[last]) * 4 + offset; // in reference samples
-        QVERIFY(firstInstant >= static_cast<std::int64_t>(eegProbe->firsts.at(eegProbe->count - 1)));
+        MNE_VERIFY(firstInstant >= static_cast<std::int64_t>(eegProbe->firsts.at(eegProbe->count - 1)));
         // With a later start the first reference blocks have no samples of the other stream
         if (origin > 0) {
-            QCOMPARE(stats.empty, std::uint64_t{0}); // 12 ms lie within the first block of 40 ms
+            MNE_COMPARE(stats.empty, std::uint64_t{0}); // 12 ms lie within the first block of 40 ms
         }
     }
 }
@@ -929,50 +926,50 @@ void TestEngineScheduling::sourcesRejectWhatTheyCannotAlign()
     NodeGraph mixed;
     mixed.add("a", ramp(100, 100.0)).add("b", ramp(100, 100.0)).add("sum", std::make_shared<SumNode>());
     mixed.connect("a", "out", "sum", "a").connect("b", "out", "sum", "b");
-    QCOMPARE(code(mixed), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(mixed), EngineErrorCode::InvalidGraph);
 
     auto shared = ramp(100, 100.0);
     NodeGraph twice;
     twice.add("a", shared).add("b", shared);
-    QCOMPARE(code(twice), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(twice), EngineErrorCode::InvalidGraph);
 
     NodeGraph two;
     two.add("a", ramp(100, 100.0)).add("b", ramp(100, 50.0));
     CompileOptions unknown;
     unknown.reference = "c";
-    QCOMPARE(code(two, unknown), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(two, unknown), EngineErrorCode::InvalidGraph);
     CompileOptions second;
     second.reference = "b";
     second.block_size = 10;
     auto byB = CompiledGraph::compile(two, second);
-    QVERIFY(byB);
-    QCOMPARE((*byB)->source_ids(), (StringList{"b", "a"}));
-    QCOMPARE((*byB)->source_stats("a").exact, false);
+    MNE_VERIFY(byB);
+    MNE_COMPARE((*byB)->source_ids(), (StringList{"b", "a"}));
+    MNE_COMPARE((*byB)->source_stats("a").exact, false);
 
     BlockExecutor executor(*byB);
-    QVERIFY(executor.run());
-    QCOMPARE((*byB)->source_stats("a").samples, std::uint64_t{100}); // b spans 200 samples of a, which has 100
-    QCOMPARE((*byB)->source_stats("a").blocks, std::uint64_t{5});
-    QCOMPARE((*byB)->source_stats("a").empty, std::uint64_t{5});
+    MNE_VERIFY(executor.run());
+    MNE_COMPARE((*byB)->source_stats("a").samples, std::uint64_t{100}); // b spans 200 samples of a, which has 100
+    MNE_COMPARE((*byB)->source_stats("a").blocks, std::uint64_t{5});
+    MNE_COMPARE((*byB)->source_stats("a").empty, std::uint64_t{5});
 
     // Another reference would prepare the sources for other block lengths: refused while byB runs
     CompileOptions first;
     first.block_size = 10;
     first.running = byB->get();
-    QCOMPARE(code(two, first), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(two, first), EngineErrorCode::InvalidGraph);
 
     // A swap keeps every source and the reference
     first.running = nullptr;
     auto byA = CompiledGraph::compile(two, first);
-    QVERIFY(byA);
-    QCOMPARE(executor.swap(*byA).error().code, EngineErrorCode::InvalidGraph);
+    MNE_VERIFY(byA);
+    MNE_COMPARE(executor.swap(*byA).error().code, EngineErrorCode::InvalidGraph);
     NodeGraph fewer;
     fewer.add("b", two.node("b"));
     auto onlyB = CompiledGraph::compile(fewer, first);
-    QVERIFY(onlyB);
-    QCOMPARE(executor.swap(*onlyB).error().code, EngineErrorCode::InvalidGraph);
-    QVERIFY(!(*onlyB)->same_sources(**byB));
-    QVERIFY((*byB)->same_sources(**byB));
+    MNE_VERIFY(onlyB);
+    MNE_COMPARE(executor.swap(*onlyB).error().code, EngineErrorCode::InvalidGraph);
+    MNE_VERIFY(!(*onlyB)->same_sources(**byB));
+    MNE_VERIFY((*byB)->same_sources(**byB));
 }
 
 //=============================================================================================================
@@ -997,22 +994,22 @@ void TestEngineScheduling::acceptance_degradationShedsLowestLevelFirst()
     CompileOptions options;
     options.block_size = 10;
     auto compiled = CompiledGraph::compile(graph, options);
-    QVERIFY(compiled);
-    QCOMPARE((*compiled)->degradation_steps(), 2);
-    QCOMPARE((*compiled)->policy("two").decimation, std::uint32_t{2});
+    MNE_VERIFY(compiled);
+    MNE_COMPARE((*compiled)->degradation_steps(), 2);
+    MNE_COMPARE((*compiled)->policy("two").decimation, std::uint32_t{2});
     BlockExecutor executor(*compiled);
     RunOptions run;
     run.block_budget = 1ms;
     run.overload_blocks = 3;
     run.recovery_blocks = 5;
     const auto stats = executor.run(run);
-    QVERIFY(stats);
-    QCOMPARE(stats->blocks, std::uint64_t{400});
-    QVERIFY(stats->overloads >= 30);
-    QCOMPARE(stats->degradations, std::uint64_t{2});
-    QCOMPARE(stats->recoveries, std::uint64_t{2});
-    QCOMPARE(stats->degradation, 0);
-    QCOMPARE((*compiled)->degradation(), 0);
+    MNE_VERIFY(stats);
+    MNE_COMPARE(stats->blocks, std::uint64_t{400});
+    MNE_VERIFY(stats->overloads >= 30);
+    MNE_COMPARE(stats->degradations, std::uint64_t{2});
+    MNE_COMPARE(stats->recoveries, std::uint64_t{2});
+    MNE_COMPARE(stats->degradation, 0);
+    MNE_COMPARE((*compiled)->degradation(), 0);
 
     const std::vector<ExecutionEvent> events = executor.take_events();
     std::vector<std::pair<ExecutionEventKind, std::int64_t>> steps;
@@ -1023,38 +1020,38 @@ void TestEngineScheduling::acceptance_degradationShedsLowestLevelFirst()
     }
     const std::vector<std::pair<ExecutionEventKind, std::int64_t>> expected{
         {ExecutionEventKind::Degraded, 1}, {ExecutionEventKind::Degraded, 2}, {ExecutionEventKind::Recovered, 1}, {ExecutionEventKind::Recovered, 0}};
-    QCOMPARE(steps, expected);
-    QVERIFY(events.front().block >= 12); // three overloaded blocks first
+    MNE_COMPARE(steps, expected);
+    MNE_VERIFY(events.front().block >= 12); // three overloaded blocks first
 
     // Level 1 was skipped longer than level 2, which was only decimated, together with the node that reads from it
     const NodeStats one = (*compiled)->node_stats("one");
     const NodeStats two = (*compiled)->node_stats("two");
-    QVERIFY(one.skipped >= 30);
-    QVERIFY(two.skipped > 0 && two.skipped < one.skipped);
-    QCOMPARE(one.calls + one.skipped, std::uint64_t{400});
-    QCOMPARE(two.calls + two.skipped, std::uint64_t{400});
-    QCOMPARE((*compiled)->node_stats("follower").calls, two.calls);
-    QCOMPARE((*compiled)->node_stats("follower").skipped, two.skipped);
-    QCOMPARE(one.state, NodeState::Active);
+    MNE_VERIFY(one.skipped >= 30);
+    MNE_VERIFY(two.skipped > 0 && two.skipped < one.skipped);
+    MNE_COMPARE(one.calls + one.skipped, std::uint64_t{400});
+    MNE_COMPARE(two.calls + two.skipped, std::uint64_t{400});
+    MNE_COMPARE((*compiled)->node_stats("follower").calls, two.calls);
+    MNE_COMPARE((*compiled)->node_stats("follower").skipped, two.skipped);
+    MNE_COMPARE(one.state, NodeState::Active);
     // Never the source or the essential nodes
     for (const char* id : {"s", "load", "output"}) {
-        QCOMPARE((*compiled)->node_stats(id).skipped, std::uint64_t{0});
-        QCOMPARE((*compiled)->node_stats(id).calls, std::uint64_t{400});
+        MNE_COMPARE((*compiled)->node_stats(id).skipped, std::uint64_t{0});
+        MNE_COMPARE((*compiled)->node_stats(id).calls, std::uint64_t{400});
     }
-    QCOMPARE(output->count, std::size_t{400});
+    MNE_COMPARE(output->count, std::size_t{400});
 
     // Degrading by hand: every step, then no further; the states say who is degraded
-    QCOMPARE((*compiled)->degrade(), 1);
-    QCOMPARE((*compiled)->node_stats("one").state, NodeState::Degraded);
-    QCOMPARE((*compiled)->node_stats("two").state, NodeState::Active);
-    QCOMPARE((*compiled)->degrade(), 2);
-    QCOMPARE((*compiled)->degrade(), 2);
-    QCOMPARE((*compiled)->node_stats("follower").state, NodeState::Degraded);
-    QCOMPARE((*compiled)->node_stats("load").state, NodeState::Active);
-    QCOMPARE((*compiled)->recover(), 1);
-    QCOMPARE((*compiled)->recover(), 0);
-    QCOMPARE((*compiled)->recover(), 0);
-    QCOMPARE(to_string(NodeState::Degraded), std::string_view("Degraded"));
+    MNE_COMPARE((*compiled)->degrade(), 1);
+    MNE_COMPARE((*compiled)->node_stats("one").state, NodeState::Degraded);
+    MNE_COMPARE((*compiled)->node_stats("two").state, NodeState::Active);
+    MNE_COMPARE((*compiled)->degrade(), 2);
+    MNE_COMPARE((*compiled)->degrade(), 2);
+    MNE_COMPARE((*compiled)->node_stats("follower").state, NodeState::Degraded);
+    MNE_COMPARE((*compiled)->node_stats("load").state, NodeState::Active);
+    MNE_COMPARE((*compiled)->recover(), 1);
+    MNE_COMPARE((*compiled)->recover(), 0);
+    MNE_COMPARE((*compiled)->recover(), 0);
+    MNE_COMPARE(to_string(NodeState::Degraded), std::string_view("Degraded"));
 }
 
 //=============================================================================================================
@@ -1067,10 +1064,10 @@ void TestEngineScheduling::degradationKeepsSourcesAndEssentialNodes()
     };
     NodeGraph source;
     source.add("s", ramp(10, 100.0)).set_policy("s", degradable(1));
-    QCOMPARE(code(source), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(source), EngineErrorCode::InvalidGraph);
     NodeGraph isolatedSource;
     isolatedSource.add("s", ramp(10, 100.0)).set_policy("s", watched_node({}, OverrunAction::Report, {}, true));
-    QCOMPARE(code(isolatedSource), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(isolatedSource), EngineErrorCode::InvalidGraph);
 
     // An essential node must not read from a node that may be degraded
     NodeGraph essential;
@@ -1078,18 +1075,18 @@ void TestEngineScheduling::degradationKeepsSourcesAndEssentialNodes()
     essential.connect("s", "w").connect("w", "out");
     essential.set_policy("w", degradable(1)).set_policy("out", essential_node());
     auto refused = CompiledGraph::compile(essential);
-    QVERIFY(!refused);
-    QVERIFY(refused.error().message.find("'out'") != std::string::npos);
+    MNE_VERIFY(!refused);
+    MNE_VERIFY(refused.error().message.find("'out'") != std::string::npos);
     essential.set_policy("out", NodePolicy());
-    QVERIFY(!code(essential));
-    QCOMPARE(essential.policy("w").degradation_level, 1);
-    QCOMPARE(essential.policy("nobody").degradation_level, 0);
+    MNE_VERIFY(!code(essential));
+    MNE_COMPARE(essential.policy("w").degradation_level, 1);
+    MNE_COMPARE(essential.policy("nobody").degradation_level, 0);
 
     // An isolated node runs on its own: nothing may read from it
     NodeGraph isolated;
     isolated.add("s", ramp(10, 100.0)).add("w", std::make_shared<WorkNode>()).add("out", std::make_shared<Probe>());
     isolated.connect("s", "w").connect("w", "out").set_policy("w", watched_node({}, OverrunAction::Report, {}, true));
-    QCOMPARE(code(isolated), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(isolated), EngineErrorCode::InvalidGraph);
 }
 
 //=============================================================================================================
@@ -1112,33 +1109,33 @@ void TestEngineScheduling::acceptance_watchdogBypassesAndStops()
             CompileOptions options;
             options.block_size = 10;
             auto compiled = CompiledGraph::compile(graph, options);
-            QVERIFY(compiled);
+            MNE_VERIFY(compiled);
             BlockExecutor executor(*compiled);
-            QVERIFY(executor.run());
+            MNE_VERIFY(executor.run());
             const NodeStats stats = (*compiled)->node_stats("slow");
             const std::vector<ExecutionEvent> events = executor.take_events();
             const std::vector<ExecutionEventKind> kinds = kinds_of(events, index_in(**compiled, "slow"));
-            QCOMPARE(sibling->count, std::size_t{30});
-            QCOMPARE(after->count, std::size_t{30});
-            QVERIFY(stats.longest >= 2ms);
+            MNE_COMPARE(sibling->count, std::size_t{30});
+            MNE_COMPARE(after->count, std::size_t{30});
+            MNE_VERIFY(stats.longest >= 2ms);
             if (essential || action == OverrunAction::Report) {
                 // Reported once per run of overruns; the node keeps running
-                QCOMPARE(stats.calls, std::uint64_t{30});
-                QCOMPARE(stats.overruns, std::uint64_t{25});
-                QCOMPARE(stats.state, NodeState::Active);
-                QCOMPARE(kinds, std::vector<ExecutionEventKind>{ExecutionEventKind::Overrun});
-                QCOMPARE(after->values[29], 2.0 * 290.0);
+                MNE_COMPARE(stats.calls, std::uint64_t{30});
+                MNE_COMPARE(stats.overruns, std::uint64_t{25});
+                MNE_COMPARE(stats.state, NodeState::Active);
+                MNE_COMPARE(kinds, std::vector<ExecutionEventKind>{ExecutionEventKind::Overrun});
+                MNE_COMPARE(after->values[29], 2.0 * 290.0);
                 continue;
             }
-            QCOMPARE(stats.calls, std::uint64_t{8});
-            QCOMPARE(stats.overruns, std::uint64_t{3});
+            MNE_COMPARE(stats.calls, std::uint64_t{8});
+            MNE_COMPARE(stats.overruns, std::uint64_t{3});
             const bool bypass = action == OverrunAction::Bypass;
-            QCOMPARE(stats.state, bypass ? NodeState::Bypassed : NodeState::Stopped);
-            QCOMPARE(kinds, (std::vector<ExecutionEventKind>{ExecutionEventKind::Overrun, bypass ? ExecutionEventKind::Bypassed : ExecutionEventKind::Stopped}));
-            QCOMPARE(after->values[7], bypass ? 2.0 * 70.0 : 0.0); // the block that stopped it is not passed on
-            QCOMPARE(after->values[8], bypass ? 80.0 : 0.0);
-            QCOMPARE(after->values[29], bypass ? 290.0 : 0.0);
-            QCOMPARE(to_string(stats.state), bypass ? std::string_view("Bypassed") : std::string_view("Stopped"));
+            MNE_COMPARE(stats.state, bypass ? NodeState::Bypassed : NodeState::Stopped);
+            MNE_COMPARE(kinds, (std::vector<ExecutionEventKind>{ExecutionEventKind::Overrun, bypass ? ExecutionEventKind::Bypassed : ExecutionEventKind::Stopped}));
+            MNE_COMPARE(after->values[7], bypass ? 2.0 * 70.0 : 0.0); // the block that stopped it is not passed on
+            MNE_COMPARE(after->values[8], bypass ? 80.0 : 0.0);
+            MNE_COMPARE(after->values[29], bypass ? 290.0 : 0.0);
+            MNE_COMPARE(to_string(stats.state), bypass ? std::string_view("Bypassed") : std::string_view("Stopped"));
         }
     }
 }
@@ -1162,35 +1159,35 @@ void TestEngineScheduling::acceptance_watchdogReportsHangWithoutBlocking()
     CompileOptions options;
     options.block_size = 10;
     auto compiled = CompiledGraph::compile(graph, options);
-    QVERIFY(compiled);
-    QVERIFY((*compiled)->watched());
+    MNE_VERIFY(compiled);
+    MNE_VERIFY((*compiled)->watched());
     std::vector<ExecutionEvent> events;
     {
         BlockExecutor executor(*compiled);
         const auto start = std::chrono::steady_clock::now();
         const auto stats = executor.run();
         const auto took = std::chrono::steady_clock::now() - start;
-        QVERIFY(stats);
-        QCOMPARE(stats->blocks, std::uint64_t{400});
-        QVERIFY(took < 5s); // the hanging node waits for 10 s unless released
+        MNE_VERIFY(stats);
+        MNE_COMPARE(stats->blocks, std::uint64_t{400});
+        MNE_VERIFY(took < 5s); // the hanging node waits for 10 s unless released
         events = executor.take_events();
     }
-    QVERIFY(hanging->hanging.load());
-    QCOMPARE(hanging->calls.load(), std::uint64_t{3});
-    QCOMPARE(probe->count, std::size_t{400});
+    MNE_VERIFY(hanging->hanging.load());
+    MNE_COMPARE(hanging->calls.load(), std::uint64_t{3});
+    MNE_COMPARE(probe->count, std::size_t{400});
     const NodeStats stats = (*compiled)->node_stats("hanging");
-    QCOMPARE(stats.state, NodeState::Stopped);
-    QVERIFY(stats.dropped > 0);
+    MNE_COMPARE(stats.state, NodeState::Stopped);
+    MNE_VERIFY(stats.dropped > 0);
     // Dropped blocks (once per run of them; under load also before the hang), then the hang and the stop
     const std::vector<ExecutionEventKind> kinds = kinds_of(events, index_in(**compiled, "hanging"));
     const auto hangAt = std::ranges::find(kinds, ExecutionEventKind::Hang);
-    QVERIFY(hangAt != kinds.end() && hangAt + 1 != kinds.end() && *(hangAt + 1) == ExecutionEventKind::Stopped);
-    QVERIFY(std::ranges::count(kinds, ExecutionEventKind::Dropped) >= 1);
-    QCOMPARE(std::ranges::count(kinds, ExecutionEventKind::Dropped) + 2, std::ssize(kinds));
+    MNE_VERIFY(hangAt != kinds.end() && hangAt + 1 != kinds.end() && *(hangAt + 1) == ExecutionEventKind::Stopped);
+    MNE_VERIFY(std::ranges::count(kinds, ExecutionEventKind::Dropped) >= 1);
+    MNE_COMPARE(std::ranges::count(kinds, ExecutionEventKind::Dropped) + 2, std::ssize(kinds));
     const auto hang = std::ranges::find(events, ExecutionEventKind::Hang, &ExecutionEvent::kind);
-    QVERIFY(hang->value >= std::chrono::nanoseconds(20ms).count());
-    QCOMPARE(to_string(ExecutionEventKind::Hang), std::string_view("Hang"));
-    QCOMPARE((*compiled)->lost_events(), std::uint64_t{0});
+    MNE_VERIFY(hang->value >= std::chrono::nanoseconds(20ms).count());
+    MNE_COMPARE(to_string(ExecutionEventKind::Hang), std::string_view("Hang"));
+    MNE_COMPARE((*compiled)->lost_events(), std::uint64_t{0});
     hanging->released = true;
     compiled->reset(); // its thread returns and ends with the graph
 }
@@ -1211,20 +1208,20 @@ void TestEngineScheduling::watchdogStopsHangingNodeInTheChain()
     CompileOptions options;
     options.block_size = 10;
     auto compiled = CompiledGraph::compile(graph, options);
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     BlockExecutor executor(*compiled);
-    QVERIFY(executor.run());
-    QCOMPARE(hanging->calls.load(), std::uint64_t{3});
-    QCOMPARE((*compiled)->node_stats("hanging").state, NodeState::Stopped);
-    QCOMPARE(after->count, std::size_t{10});
-    QCOMPARE(after->values[1], 2.0 * 10.0);
-    QCOMPARE(after->values[2], 0.0); // stopped while it hung: its block is not passed on
-    QCOMPARE(after->values[9], 0.0);
+    MNE_VERIFY(executor.run());
+    MNE_COMPARE(hanging->calls.load(), std::uint64_t{3});
+    MNE_COMPARE((*compiled)->node_stats("hanging").state, NodeState::Stopped);
+    MNE_COMPARE(after->count, std::size_t{10});
+    MNE_COMPARE(after->values[1], 2.0 * 10.0);
+    MNE_COMPARE(after->values[2], 0.0); // stopped while it hung: its block is not passed on
+    MNE_COMPARE(after->values[9], 0.0);
     const auto kinds = kinds_of(executor.take_events(), index_in(**compiled, "hanging"));
-    QCOMPARE(kinds, (std::vector<ExecutionEventKind>{ExecutionEventKind::Hang, ExecutionEventKind::Stopped}));
+    MNE_COMPARE(kinds, (std::vector<ExecutionEventKind>{ExecutionEventKind::Hang, ExecutionEventKind::Stopped}));
 
     // check_hangs() reports a call once, and nothing between calls
-    QCOMPARE((*compiled)->check_hangs(std::chrono::steady_clock::now() + 1h), std::size_t{0});
+    MNE_COMPARE((*compiled)->check_hangs(std::chrono::steady_clock::now() + 1h), std::size_t{0});
 }
 
 //=============================================================================================================
@@ -1241,20 +1238,20 @@ void TestEngineScheduling::policiesReadAndWriteJSON()
                             .hang_timeout = 50ms,
                             .isolated = true};
     const JSONObject json = node_policy_to_json(policy);
-    QCOMPARE(json["overload"].to_std_string(), std::string("decimate"));
-    QCOMPARE(json["budget_us"].to_double(), 250.0);
+    MNE_COMPARE(json["overload"].to_std_string(), std::string("decimate"));
+    MNE_COMPARE(json["budget_us"].to_double(), 250.0);
     auto back = node_policy_from_json(json);
-    QVERIFY(back);
-    QVERIFY(*back == policy);
-    QVERIFY(node_policy_to_json(NodePolicy{}).empty());
+    MNE_VERIFY(back);
+    MNE_VERIFY(*back == policy);
+    MNE_VERIFY(node_policy_to_json(NodePolicy{}).empty());
     const NodePolicy stop = watched_node({}, OverrunAction::Stop, {}, false, true);
-    QVERIFY(*node_policy_from_json(node_policy_to_json(stop)) == stop);
-    QCOMPARE(node_policy_from_json(JSONObject{{"overload", "drop"}}).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(node_policy_from_json(JSONObject{{"overrun", "panic"}}).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(node_policy_from_json(JSONObject{{"decimation", 0}}).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(node_policy_from_json(JSONObject{{"degradation_level", -1}}).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(node_policy_from_json(JSONObject{{"budget_us", -3.0}}).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(node_policy_from_json(JSONObject{{"hang_timeout_us", "soon"}}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_VERIFY(*node_policy_from_json(node_policy_to_json(stop)) == stop);
+    MNE_COMPARE(node_policy_from_json(JSONObject{{"overload", "drop"}}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(node_policy_from_json(JSONObject{{"overrun", "panic"}}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(node_policy_from_json(JSONObject{{"decimation", 0}}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(node_policy_from_json(JSONObject{{"degradation_level", -1}}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(node_policy_from_json(JSONObject{{"budget_us", -3.0}}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(node_policy_from_json(JSONObject{{"hang_timeout_us", "soon"}}).error().code, EngineErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -1262,7 +1259,7 @@ void TestEngineScheduling::policiesReadAndWriteJSON()
 void TestEngineScheduling::denormalsFlushedOnEveryThread()
 {
     if (!flush_denormals(true) && !denormals_flushed()) {
-        QSKIP("this platform has no flush-to-zero mode");
+        MNE_SKIP("this platform has no flush-to-zero mode");
     }
     flush_denormals(false);
 
@@ -1279,12 +1276,12 @@ void TestEngineScheduling::denormalsFlushedOnEveryThread()
         options.block_size = 10;
         options.pool = std::make_shared<ThreadPool>(3);
         auto compiled = CompiledGraph::compile(graph, options);
-        QVERIFY(compiled);
-        QVERIFY((*compiled)->lanes() > 1);
-        QVERIFY((*compiled)->team("team") > 1);
+        MNE_VERIFY(compiled);
+        MNE_VERIFY((*compiled)->lanes() > 1);
+        MNE_VERIFY((*compiled)->team("team") > 1);
         RunOptions run;
         run.flush_denormals = flush;
-        QVERIFY(BlockExecutor(*compiled).run(run));
+        MNE_VERIFY(BlockExecutor(*compiled).run(run));
         const auto deadline = std::chrono::steady_clock::now() + 5s;
         while (isolated->flushed + isolated->kept == 0 && std::chrono::steady_clock::now() < deadline) {
             std::this_thread::sleep_for(1ms);
@@ -1292,14 +1289,12 @@ void TestEngineScheduling::denormalsFlushedOnEveryThread()
         for (const auto& [name, probe] : {std::pair{"team", team}, std::pair{"lane", lane}, std::pair{"isolated", isolated}}) {
             const std::uint64_t right = flush ? probe->flushed.load() : probe->kept.load();
             const std::uint64_t wrong = flush ? probe->kept.load() : probe->flushed.load();
-            QVERIFY2(right > 0 && wrong == 0, name);
+            MNE_VERIFY2(right > 0 && wrong == 0, name);
         }
-        QVERIFY(!denormals_flushed());
+        MNE_VERIFY(!denormals_flushed());
     }
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestEngineScheduling)
-
-#include "test_engine_scheduling.moc"
+MNE_TEST_MAIN(TestEngineScheduling, MNE_TEST(acceptance_parallelIsBitIdentical), MNE_TEST(acceptance_parallelProcessAllocatesNothing), MNE_TEST(filterPartitionsEqualTheWholeBlock), MNE_TEST(lanesAndTeamsFollowTheOptions), MNE_TEST(acceptance_twoSourcesAlignNominally), MNE_TEST(acceptance_twoSourcesAlignByClock), MNE_TEST(sourcesRejectWhatTheyCannotAlign), MNE_TEST(acceptance_degradationShedsLowestLevelFirst), MNE_TEST(degradationKeepsSourcesAndEssentialNodes), MNE_TEST(acceptance_watchdogBypassesAndStops), MNE_TEST(acceptance_watchdogReportsHangWithoutBlocking), MNE_TEST(watchdogStopsHangingNodeInTheChain), MNE_TEST(policiesReadAndWriteJSON), MNE_TEST(denormalsFlushedOnEveryThread))

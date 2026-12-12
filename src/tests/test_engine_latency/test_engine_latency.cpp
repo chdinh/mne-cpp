@@ -14,6 +14,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/acq/acquisition_device.h>
 #include <mne/acq/output_capture.h>
 #include <mne/acq/sample_convert.h>
@@ -28,12 +29,6 @@
 #include <mne/engine/nodes/recording_source.h>
 #include <mne/engine/nodes/stream_source.h>
 #include <mne/engine/nodes/trigger_output.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -51,6 +46,9 @@
 #include <thread>
 #include <variant>
 #include <vector>
+#include <format>
+#include <string>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -139,11 +137,9 @@ NodeGraph filtered(std::shared_ptr<RecordingSource> source)
  *
  * @brief Tests per-node timing, the trigger output node and the amplifier-to-output latency.
  */
-class TestEngineLatency : public QObject
+class TestEngineLatency
 {
-    Q_OBJECT
-
-private slots:
+public:
     void timingIsOffByDefault();
     void timesEveryNodeAndBlock();
     void timesNodesOnLanes();
@@ -162,14 +158,14 @@ void TestEngineLatency::timingIsOffByDefault()
 {
     CompileOptions options;
     auto compiled = CompiledGraph::compile(filtered(stimulus(1000, {})), options);
-    QVERIFY(compiled.has_value());
+    MNE_VERIFY(compiled.has_value());
     BlockExecutor executor(*compiled);
-    QVERIFY(executor.run().has_value());
-    QVERIFY(!(*compiled)->timing());
-    QCOMPARE((*compiled)->collect_timing(), std::size_t{0});
-    QCOMPARE((*compiled)->node_stats("filter").timing.count, std::uint64_t{0});
-    QCOMPARE((*compiled)->block_timing().count, std::uint64_t{0});
-    QCOMPARE((*compiled)->node_stats("filter").calls, std::uint64_t{10});
+    MNE_VERIFY(executor.run().has_value());
+    MNE_VERIFY(!(*compiled)->timing());
+    MNE_COMPARE((*compiled)->collect_timing(), std::size_t{0});
+    MNE_COMPARE((*compiled)->node_stats("filter").timing.count, std::uint64_t{0});
+    MNE_COMPARE((*compiled)->block_timing().count, std::uint64_t{0});
+    MNE_COMPARE((*compiled)->node_stats("filter").calls, std::uint64_t{10});
 }
 
 //=============================================================================================================
@@ -179,22 +175,22 @@ void TestEngineLatency::timesEveryNodeAndBlock()
     CompileOptions options;
     options.timing = true;
     auto compiled = CompiledGraph::compile(filtered(stimulus(1000, {})), options);
-    QVERIFY(compiled.has_value());
+    MNE_VERIFY(compiled.has_value());
     BlockExecutor executor(*compiled);
-    QVERIFY(executor.run().has_value());
+    MNE_VERIFY(executor.run().has_value());
     const CompiledGraph& graph = **compiled;
-    QVERIFY(graph.timing());
+    MNE_VERIFY(graph.timing());
     for (const char* id : {"source", "filter"}) {
         const NodeStats stats = graph.node_stats(id);
-        QCOMPARE(stats.timing.count, std::uint64_t{10});
-        QCOMPARE(stats.timing.count, stats.calls);
-        QVERIFY(stats.timing.p50 <= stats.timing.p99 && stats.timing.p99 <= stats.timing.p999 && stats.timing.p999 <= stats.timing.max);
-        QVERIFY(stats.timing.max <= stats.longest + 1us);
+        MNE_COMPARE(stats.timing.count, std::uint64_t{10});
+        MNE_COMPARE(stats.timing.count, stats.calls);
+        MNE_VERIFY(stats.timing.p50 <= stats.timing.p99 && stats.timing.p99 <= stats.timing.p999 && stats.timing.p999 <= stats.timing.max);
+        MNE_VERIFY(stats.timing.max <= stats.longest + 1us);
     }
     const DurationSummary blocks = graph.block_timing();
-    QCOMPARE(blocks.count, std::uint64_t{10});
-    QVERIFY(blocks.max >= graph.node_stats("filter").timing.min);
-    QCOMPARE(graph.lost_timings(), std::uint64_t{0});
+    MNE_COMPARE(blocks.count, std::uint64_t{10});
+    MNE_VERIFY(blocks.max >= graph.node_stats("filter").timing.min);
+    MNE_COMPARE(graph.lost_timings(), std::uint64_t{0});
 }
 
 //=============================================================================================================
@@ -211,17 +207,17 @@ void TestEngineLatency::timesNodesOnLanes()
     options.timing = true;
     options.pool = std::make_shared<ThreadPool>(3);
     auto compiled = CompiledGraph::compile(graph, options);
-    QVERIFY(compiled.has_value());
-    QVERIFY((*compiled)->lanes() > 1);
+    MNE_VERIFY(compiled.has_value());
+    MNE_VERIFY((*compiled)->lanes() > 1);
     BlockExecutor executor(*compiled);
     const EngineExpected<RunStats> run = executor.run();
-    QVERIFY(run.has_value());
-    QCOMPARE(run->blocks, std::uint64_t{50});
+    MNE_VERIFY(run.has_value());
+    MNE_COMPARE(run->blocks, std::uint64_t{50});
     for (const char* id : {"source", "a", "b", "c"}) {
-        QCOMPARE((*compiled)->node_stats(id).timing.count, std::uint64_t{50});
+        MNE_COMPARE((*compiled)->node_stats(id).timing.count, std::uint64_t{50});
     }
-    QCOMPARE((*compiled)->block_timing().count, std::uint64_t{50});
-    QCOMPARE((*compiled)->lost_timings(), std::uint64_t{0});
+    MNE_COMPARE((*compiled)->block_timing().count, std::uint64_t{50});
+    MNE_COMPARE((*compiled)->lost_timings(), std::uint64_t{0});
 }
 
 //=============================================================================================================
@@ -235,22 +231,22 @@ void TestEngineLatency::timesAnIsolatedNode()
     CompileOptions options;
     options.timing = true;
     auto compiled = CompiledGraph::compile(graph, options);
-    QVERIFY(compiled.has_value());
+    MNE_VERIFY(compiled.has_value());
     for (int block = 0; block < 10; ++block) {
-        QVERIFY((*compiled)->acquire(1s).has_value());
-        QVERIFY((*compiled)->process().has_value());
+        MNE_VERIFY((*compiled)->acquire(1s).has_value());
+        MNE_VERIFY((*compiled)->process().has_value());
         // Every block is either taken by the isolated thread or dropped because it was still busy
-        QTRY_VERIFY_WITH_TIMEOUT((*compiled)->node_stats("filter").calls + (*compiled)->node_stats("filter").dropped == static_cast<std::uint64_t>(block + 1),
-                                 2000);
-        QTest::qWait(1);
+        MNE_TRY_VERIFY_WITH_TIMEOUT((*compiled)->node_stats("filter").calls + (*compiled)->node_stats("filter").dropped == static_cast<std::uint64_t>(block + 1),
+                                    2000);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     const std::uint64_t calls = (*compiled)->node_stats("filter").calls;
-    QVERIFY(calls >= 1);
+    MNE_VERIFY(calls >= 1);
     const auto timed = [&compiled] {
         static_cast<void>((*compiled)->collect_timing());
         return (*compiled)->node_stats("filter").timing.count;
     };
-    QTRY_COMPARE_WITH_TIMEOUT(timed(), calls, 2000);
+    MNE_TRY_COMPARE_WITH_TIMEOUT(timed(), calls, 2000);
 }
 
 //=============================================================================================================
@@ -261,16 +257,16 @@ void TestEngineLatency::countsLostTimingRecords()
     options.timing = true;
     options.block_size = 1;
     auto compiled = CompiledGraph::compile(filtered(stimulus(5000, {})), options);
-    QVERIFY(compiled.has_value());
+    MNE_VERIFY(compiled.has_value());
     for (int block = 0; block < 5000; ++block) {
-        QVERIFY((*compiled)->acquire(1s).has_value());
-        QVERIFY((*compiled)->process().has_value());
+        MNE_VERIFY((*compiled)->acquire(1s).has_value());
+        MNE_VERIFY((*compiled)->process().has_value());
     }
     // One lane ring with two records per block, one block ring; 4096 records each
-    QCOMPARE((*compiled)->lost_timings(), std::uint64_t{(10000 - 4096) + (5000 - 4096)});
-    QCOMPARE((*compiled)->collect_timing(), std::size_t{2 * 4096});
-    QCOMPARE((*compiled)->node_stats("source").timing.count + (*compiled)->node_stats("filter").timing.count, std::uint64_t{4096});
-    QCOMPARE((*compiled)->block_timing().count, std::uint64_t{4096});
+    MNE_COMPARE((*compiled)->lost_timings(), std::uint64_t{(10000 - 4096) + (5000 - 4096)});
+    MNE_COMPARE((*compiled)->collect_timing(), std::size_t{2 * 4096});
+    MNE_COMPARE((*compiled)->node_stats("source").timing.count + (*compiled)->node_stats("filter").timing.count, std::uint64_t{4096});
+    MNE_COMPARE((*compiled)->block_timing().count, std::uint64_t{4096});
 }
 
 //=============================================================================================================
@@ -282,7 +278,7 @@ void TestEngineLatency::triggerAnswersEveryCrossingAtTheEarliestSample()
     const std::vector<Index> onsets{37, 150, 333, 501, 777};
     OutputCapture line = trigger_line();
     auto captured = line.capture().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(captured.hasValue());
+    MNE_VERIFY(captured.hasValue());
     TriggerOutput::Settings settings;
     settings.channel = 1;
     settings.pulse_samples = 2;
@@ -292,26 +288,26 @@ void TestEngineLatency::triggerAnswersEveryCrossingAtTheEarliestSample()
     CompileOptions options;
     options.block_size = kBlock;
     auto compiled = CompiledGraph::compile(graph, options);
-    QVERIFY(compiled.has_value());
-    QCOMPARE(trigger->spec().type, std::string("trigger_output"));
+    MNE_VERIFY(compiled.has_value());
+    MNE_COMPARE(trigger->spec().type, std::string("trigger_output"));
     // A trigger line reaches no person: no output-to-a-person safety rules, no incidents
-    QCOMPARE(trigger->spec().person_output, PersonOutput::None);
-    QVERIFY(!trigger->spec().model);
-    QVERIFY((*compiled)->person_outputs().empty());
+    MNE_COMPARE(trigger->spec().person_output, PersonOutput::None);
+    MNE_VERIFY(!trigger->spec().model);
+    MNE_VERIFY((*compiled)->person_outputs().empty());
     for (Index k = 0; k < 100; ++k) {
-        QVERIFY(line.play(static_cast<std::size_t>((k + 2) * kBlock) - line.position()).ok());
-        QVERIFY((*compiled)->acquire(1s).has_value());
-        QVERIFY((*compiled)->process().has_value());
+        MNE_VERIFY(line.play(static_cast<std::size_t>((k + 2) * kBlock) - line.position()).ok());
+        MNE_VERIFY((*compiled)->acquire(1s).has_value());
+        MNE_VERIFY((*compiled)->process().has_value());
     }
-    QVERIFY(line.play(3 * kBlock).ok());
+    MNE_VERIFY(line.play(3 * kBlock).ok());
     const std::vector<std::uint64_t> pulses = rising_edges(*captured);
-    QCOMPARE(pulses.size(), onsets.size());
+    MNE_COMPARE(pulses.size(), onsets.size());
     for (std::size_t i = 0; i < onsets.size(); ++i) {
-        QCOMPARE(pulses[i], static_cast<std::uint64_t>((onsets[i] / kBlock + 2) * kBlock));
+        MNE_COMPARE(pulses[i], static_cast<std::uint64_t>((onsets[i] / kBlock + 2) * kBlock));
     }
-    QCOMPARE(trigger->fired(), static_cast<std::uint64_t>(onsets.size()));
-    QCOMPARE(trigger->missed(), std::uint64_t{0});
-    QCOMPARE(line.stats().events, static_cast<std::uint64_t>(onsets.size()));
+    MNE_COMPARE(trigger->fired(), static_cast<std::uint64_t>(onsets.size()));
+    MNE_COMPARE(trigger->missed(), std::uint64_t{0});
+    MNE_COMPARE(line.stats().events, static_cast<std::uint64_t>(onsets.size()));
 }
 
 //=============================================================================================================
@@ -324,30 +320,30 @@ void TestEngineLatency::triggerThresholdChangesLive()
     TriggerOutput::Settings settings;
     settings.channel = 1;
     auto trigger = std::make_shared<TriggerOutput>(line.output(), settings);
-    QVERIFY(trigger->stage_parameter("event_code", std::int64_t{7}).value() == nullptr); // not prepared: taken at once
-    QCOMPARE(trigger->settings().event_code, 7);
+    MNE_VERIFY(trigger->stage_parameter("event_code", std::int64_t{7}).value() == nullptr); // not prepared: taken at once
+    MNE_COMPARE(trigger->settings().event_code, 7);
     NodeGraph graph;
     graph.add("source", stimulus(1000, {37, 150, 333, 501})).add("trigger", trigger).connect("source", "trigger");
     CompileOptions options;
     options.block_size = kBlock;
     auto compiled = CompiledGraph::compile(graph, options);
-    QVERIFY(compiled.has_value());
-    QCOMPARE(trigger->parameters().size(), TriggerOutput::parameter_infos().size());
-    QVERIFY((*compiled)->set_parameter("trigger", "threshold", 2.0, 300).has_value());
-    QVERIFY((*compiled)->set_parameter("trigger", "event_code", std::int64_t{9}).has_value());
-    QCOMPARE((*compiled)->set_parameter("trigger", "pulse", 1.0).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(std::get<double>(*trigger->parameter("threshold")), 2.0);
-    QCOMPARE(std::get<std::int64_t>(*trigger->parameter("event_code")), std::int64_t{9});
-    QVERIFY(!trigger->parameter("pulse"));
+    MNE_VERIFY(compiled.has_value());
+    MNE_COMPARE(trigger->parameters().size(), TriggerOutput::parameter_infos().size());
+    MNE_VERIFY((*compiled)->set_parameter("trigger", "threshold", 2.0, 300).has_value());
+    MNE_VERIFY((*compiled)->set_parameter("trigger", "event_code", std::int64_t{9}).has_value());
+    MNE_COMPARE((*compiled)->set_parameter("trigger", "pulse", 1.0).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(std::get<double>(*trigger->parameter("threshold")), 2.0);
+    MNE_COMPARE(std::get<std::int64_t>(*trigger->parameter("event_code")), std::int64_t{9});
+    MNE_VERIFY(!trigger->parameter("pulse"));
     for (Index k = 0; k < 100; ++k) {
-        QVERIFY(line.play(static_cast<std::size_t>((k + 2) * kBlock) - line.position()).ok());
-        QVERIFY((*compiled)->acquire(1s).has_value());
-        QVERIFY((*compiled)->process().has_value());
+        MNE_VERIFY(line.play(static_cast<std::size_t>((k + 2) * kBlock) - line.position()).ok());
+        MNE_VERIFY((*compiled)->acquire(1s).has_value());
+        MNE_VERIFY((*compiled)->process().has_value());
     }
-    QCOMPARE(trigger->fired(), std::uint64_t{2});
+    MNE_COMPARE(trigger->fired(), std::uint64_t{2});
     const std::vector<ParameterCommit> commits = (*compiled)->retire_parameters();
-    QCOMPARE(commits.size(), std::size_t{2});
-    QCOMPARE(commits.front().sample, std::uint64_t{300});
+    MNE_COMPARE(commits.size(), std::size_t{2});
+    MNE_COMPARE(commits.front().sample, std::uint64_t{300});
 }
 
 //=============================================================================================================
@@ -371,11 +367,11 @@ void TestEngineLatency::triggerCountsPulsesWithoutSpace()
     NodeGraph graph;
     graph.add("source", std::make_shared<RecordingSource>(std::move(data), nullptr, kSfreq)).add("trigger", trigger).connect("source", "trigger");
     auto compiled = CompiledGraph::compile(graph, {});
-    QVERIFY(compiled.has_value());
+    MNE_VERIFY(compiled.has_value());
     BlockExecutor executor(*compiled);
-    QVERIFY(executor.run().has_value());
-    QCOMPARE(trigger->fired() + trigger->missed(), static_cast<std::uint64_t>(onsets.size()));
-    QCOMPARE(trigger->fired(), std::uint64_t{32});
+    MNE_VERIFY(executor.run().has_value());
+    MNE_COMPARE(trigger->fired() + trigger->missed(), static_cast<std::uint64_t>(onsets.size()));
+    MNE_COMPARE(trigger->fired(), std::uint64_t{32});
 }
 
 //=============================================================================================================
@@ -389,17 +385,17 @@ void TestEngineLatency::triggerRejectsWhatItCannotDrive()
         return CompiledGraph::compile(graph, {});
     };
     TriggerOutput::Settings settings;
-    QCOMPARE(compile_with(line.capture(), settings).error().code, EngineErrorCode::Source);
+    MNE_COMPARE(compile_with(line.capture(), settings).error().code, EngineErrorCode::Source);
     settings.pulse_samples = 0;
-    QCOMPARE(compile_with(line.output(), settings).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(compile_with(line.output(), settings).error().code, EngineErrorCode::InvalidParameter);
     settings.pulse_samples = 1;
     settings.channel = 5;
-    QCOMPARE(compile_with(line.output(), settings).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(compile_with(line.output(), settings).error().code, EngineErrorCode::InvalidParameter);
     settings.channel = -1; // no measurement info: row 0
     const auto first = compile_with(line.output(), settings);
-    QVERIFY(first.has_value());
+    MNE_VERIFY(first.has_value());
     // The nodes that write one stream share its writer, so a swap may replace the node: a second one prepares too
-    QVERIFY(compile_with(line.output(), settings).has_value());
+    MNE_VERIFY(compile_with(line.output(), settings).has_value());
 }
 
 //=============================================================================================================
@@ -409,12 +405,12 @@ void TestEngineLatency::endToEndLatencyOnTheSyntheticDevice()
     // replay -> filter -> trigger on a device whose trigger output is recorded back, paced in real time
     constexpr std::uint64_t kBlock = 10;
     auto device = AcquisitionDevice::open("synthetic://?eeg=2&sfreq=2000&block=10&interval=0.05&seed=3&trigger_out=1");
-    QVERIFY(device.hasValue());
+    MNE_VERIFY(device.hasValue());
     const SampleStream input = device->stream(0);
     const SampleStream output = device->findStream("trigger_out");
     auto events = input.reader(StreamReader::ReadMode::Lossless);
     auto captured = device->findStream("trigger_out_capture").reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(events.hasValue() && captured.hasValue());
+    MNE_VERIFY(events.hasValue() && captured.hasValue());
 
     StreamSource::Settings sourceSettings;
     sourceSettings.low_latency = true;
@@ -432,15 +428,15 @@ void TestEngineLatency::endToEndLatencyOnTheSyntheticDevice()
     options.block_size = static_cast<Index>(kBlock);
     options.timing = true;
     auto compiled = CompiledGraph::compile(graph, options);
-    QVERIFY2(compiled.has_value(), compiled ? "" : compiled.error().message.c_str());
+    MNE_VERIFY2(compiled.has_value(), compiled ? "" : compiled.error().message.c_str());
     BlockExecutor executor(*compiled);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(device->start().ok());
     RunOptions run;
     run.max_blocks = 200; // 1 s
     const auto stats = executor.run(run);
     std::this_thread::sleep_for(50ms);
-    QVERIFY(device->stop().ok());
-    QVERIFY(stats.has_value());
+    MNE_VERIFY(device->stop().ok());
+    MNE_VERIFY(stats.has_value());
 
     std::vector<std::uint64_t> triggers;
     while (auto view = events->acquire(1, 0ns)) {
@@ -452,14 +448,14 @@ void TestEngineLatency::endToEndLatencyOnTheSyntheticDevice()
         static_cast<void>(events->release(*view));
     }
     const std::vector<std::uint64_t> pulses = rising_edges(*captured);
-    QVERIFY(triggers.size() >= 15);
+    MNE_VERIFY(triggers.size() >= 15);
     // A pulse the engine could not write in time, or committed after the device had passed it (preempted between
     // choosing the sample and committing it), is missing. How often that happens depends on the machine and its load,
     // so the test only accounts for every trigger; the latency budgets (scripts/quality/latency_budget_policy.json,
     // AcqSoak) bound the misses
     const std::uint64_t dropped = output.stats().lateCommits + trigger->missed();
-    QVERIFY(!pulses.empty());
-    QCOMPARE(pulses.size() + dropped, triggers.size());
+    MNE_VERIFY(!pulses.empty());
+    MNE_COMPARE(pulses.size() + dropped, triggers.size());
     std::size_t p = 0;
     for (std::size_t t = 0; t < triggers.size() && p < pulses.size(); ++t) {
         const std::uint64_t next = t + 1 < triggers.size() ? triggers[t + 1] : ~std::uint64_t{0};
@@ -467,16 +463,15 @@ void TestEngineLatency::endToEndLatencyOnTheSyntheticDevice()
             continue; // the trigger whose pulse is missing
         }
         // The block has to fill and the device's FIFO holds one block: never faster than one block plus a sample
-        QVERIFY2(pulses[p] >= triggers[t] + kBlock + 1, qPrintable(QString("pulse %1 for trigger %2").arg(pulses[p]).arg(triggers[t])));
+        MNE_VERIFY2(pulses[p] >= triggers[t] + kBlock + 1, std::format("pulse {} for trigger {}", pulses[p], triggers[t]));
         ++p;
     }
-    QCOMPARE(p, pulses.size());
-    QCOMPARE((*compiled)->node_stats("trigger").timing.count, std::uint64_t{200});
+    MNE_COMPARE(p, pulses.size());
+    MNE_COMPARE((*compiled)->node_stats("trigger").timing.count, std::uint64_t{200});
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestEngineLatency)
-#include "test_engine_latency.moc"
+MNE_TEST_MAIN(TestEngineLatency, MNE_TEST(timingIsOffByDefault), MNE_TEST(timesEveryNodeAndBlock), MNE_TEST(timesNodesOnLanes), MNE_TEST(timesAnIsolatedNode), MNE_TEST(countsLostTimingRecords), MNE_TEST(triggerAnswersEveryCrossingAtTheEarliestSample), MNE_TEST(triggerThresholdChangesLive), MNE_TEST(triggerCountsPulsesWithoutSpace), MNE_TEST(triggerRejectsWhatItCannotDrive), MNE_TEST(endToEndLatencyOnTheSyntheticDevice))

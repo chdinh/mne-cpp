@@ -19,6 +19,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/core/constants.h>
 #include <mne/core/info.h>
 #include <mne/dsp/filter/iir_filter.h>
@@ -38,12 +39,8 @@
 #if defined(__APPLE__)
 #include <malloc/malloc.h>
 #endif
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest/QtTest>
+#include <mne/base/string_utils.h>
+#include <mne/base/log.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -71,6 +68,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <format>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -327,7 +326,7 @@ bool same_bits(const Eigen::Ref<const Eigen::MatrixXd>& a, const Eigen::Ref<cons
 bool bit_identical(const EvokedSet& a, const EvokedSet& b)
 {
     if (a.evoked.size() != b.evoked.size() || a.evoked.empty()) {
-        qWarning("%zu vs %zu evoked responses", a.evoked.size(), b.evoked.size());
+        mne::Log::warning("{} vs {} evoked responses", a.evoked.size(), b.evoked.size());
         return false;
     }
     for (std::size_t i = 0; i < a.evoked.size(); ++i) {
@@ -335,7 +334,7 @@ bool bit_identical(const EvokedSet& a, const EvokedSet& b)
         const Evoked& y = b.evoked[i];
         if (x.comment != y.comment || x.nave != y.nave || x.data.rows() != y.data.rows() || x.data.cols() != y.data.cols() ||
             !same_bits(x.data, y.data)) {
-            qWarning("evoked %s differs (nave %d vs %d)", x.comment.c_str(), x.nave, y.nave);
+            mne::Log::warning("evoked {} differs (nave {} vs {})", x.comment, x.nave, y.nave);
             return false;
         }
     }
@@ -552,11 +551,9 @@ std::shared_ptr<RecordingSource> ramp(Index samples, Index channels = 2)
  *
  * @brief Compiled graphs, the block executor and its swap, the acceptance graph offline and in real time.
  */
-class TestEngineExecutor : public QObject
+class TestEngineExecutor
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void compileRejectsBrokenGraphs();
     void processCountsAndZeroesFailedBlocks();
@@ -590,21 +587,21 @@ private:
 void TestEngineExecutor::initTestCase()
 {
     install_malloc_hook();
-    m_path = (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").toStdString();
+    m_path = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
     auto raw = read_raw_fif(m_path);
-    QVERIFY2(raw, "the sample data is missing");
+    MNE_VERIFY2(raw, "the sample data is missing");
     MatrixXd data;
     MatrixXd times;
-    QVERIFY(raw->read_raw_segment(data, times));
+    MNE_VERIFY(raw->read_raw_segment(data, times));
     m_info = std::make_shared<const Info>(raw->info);
     m_trigger = trigger_row(*m_info);
-    QVERIFY(m_trigger >= 0);
+    MNE_VERIFY(m_trigger >= 0);
     for (const auto& [code, count] : event_counts(data, m_trigger)) {
         m_codes.push_back(code);
         m_averages = std::max(m_averages, count);
     }
     m_samples = static_cast<std::uint64_t>(data.cols());
-    QVERIFY(m_codes.size() >= 2);
+    MNE_VERIFY(m_codes.size() >= 2);
 }
 
 //=============================================================================================================
@@ -617,39 +614,39 @@ void TestEngineExecutor::compileRejectsBrokenGraphs()
     };
     NodeGraph good;
     good.add("source", ramp(10)).add("probe", std::make_shared<BlockProbe>()).connect("source", "probe");
-    QVERIFY(!code(good));
-    QCOMPARE(code(good, {.block_size = 0}), EngineErrorCode::InvalidParameter);
+    MNE_VERIFY(!code(good));
+    MNE_COMPARE(code(good, {.block_size = 0}), EngineErrorCode::InvalidParameter);
 
     NodeGraph noSource;
     noSource.add("probe", std::make_shared<BlockProbe>());
-    QCOMPARE(code(noSource), EngineErrorCode::InvalidGraph); // its input is not connected
+    MNE_COMPARE(code(noSource), EngineErrorCode::InvalidGraph); // its input is not connected
     NodeGraph empty;
-    QCOMPARE(code(empty), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(empty), EngineErrorCode::InvalidGraph);
     NodeGraph twoSources; // since T14.4b a graph has several sources, aligned to the first one
     twoSources.add("a", ramp(10)).add("b", ramp(10));
-    QVERIFY(!code(twoSources));
+    MNE_VERIFY(!code(twoSources));
     NodeGraph orphan;
     orphan.add("o", std::make_shared<Orphan>());
-    QCOMPARE(code(orphan), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(orphan), EngineErrorCode::InvalidGraph);
     NodeGraph twice;
     twice.add("s", ramp(10)).add("s", ramp(10));
-    QCOMPARE(code(twice), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(twice), EngineErrorCode::InvalidGraph);
     NodeGraph null;
     null.add("s", nullptr);
-    QCOMPARE(code(null), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(null), EngineErrorCode::InvalidGraph);
     NodeGraph unknownNode;
     unknownNode.add("s", ramp(10)).add("p", std::make_shared<BlockProbe>()).connect("s", "nowhere").connect("s", "p");
-    QCOMPARE(code(unknownNode), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(unknownNode), EngineErrorCode::InvalidGraph);
     NodeGraph unknownPort;
     unknownPort.add("s", ramp(10)).add("p", std::make_shared<BlockProbe>()).connect("s", "out", "p", "nope");
-    QCOMPARE(code(unknownPort), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(unknownPort), EngineErrorCode::InvalidGraph);
     NodeGraph connectedTwice;
     connectedTwice.add("s", ramp(10)).add("p", std::make_shared<BlockProbe>()).connect("s", "p").connect("s", "p");
-    QCOMPARE(code(connectedTwice), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(connectedTwice), EngineErrorCode::InvalidGraph);
     NodeGraph cycle;
     cycle.add("s", ramp(10)).add("a", std::make_shared<FlakyNode>()).add("b", std::make_shared<FlakyNode>());
     cycle.connect("a", "b").connect("b", "a");
-    QCOMPARE(code(cycle), EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(code(cycle), EngineErrorCode::InvalidGraph);
 
     // A node that refuses its inputs names itself
     auto refusing = std::make_shared<FlakyNode>();
@@ -657,10 +654,10 @@ void TestEngineExecutor::compileRejectsBrokenGraphs()
     NodeGraph refused;
     refused.add("s", ramp(10)).add("refusing", refusing).connect("s", "refusing");
     auto compiled = CompiledGraph::compile(refused);
-    QVERIFY(!compiled);
-    QCOMPARE(compiled.error().code, EngineErrorCode::InvalidParameter);
-    QVERIFY(compiled.error().message.find("refusing") != std::string::npos);
-    QCOMPARE(to_string(EngineErrorCode::InvalidParameter), std::string_view("InvalidParameter"));
+    MNE_VERIFY(!compiled);
+    MNE_COMPARE(compiled.error().code, EngineErrorCode::InvalidParameter);
+    MNE_VERIFY(compiled.error().message.find("refusing") != std::string::npos);
+    MNE_COMPARE(to_string(EngineErrorCode::InvalidParameter), std::string_view("InvalidParameter"));
 }
 
 //=============================================================================================================
@@ -672,44 +669,44 @@ void TestEngineExecutor::processCountsAndZeroesFailedBlocks()
     NodeGraph graph;
     graph.add("s", ramp(25)).add("flaky", flaky).add("probe", probe).connect("s", "flaky").connect("flaky", "probe");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 10});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     CompiledGraph& g = **compiled;
-    QCOMPARE(g.order(), (StringList{"s", "flaky", "probe"}));
-    QVERIFY(g.allocation_free());
-    QCOMPARE(g.block_size(), Index{10});
-    QCOMPARE(g.signal("s").channels, Index{2});
-    QCOMPARE(g.signal("probe").channels, Index{0}); // no output port
-    QVERIFY(g.output("s").samples() == 0);          // no block yet
-    QVERIFY(!g.node("nobody"));
-    QVERIFY(g.attributes("s").empty());
-    QVERIFY(g.type("s").empty());
+    MNE_COMPARE(g.order(), (StringList{"s", "flaky", "probe"}));
+    MNE_VERIFY(g.allocation_free());
+    MNE_COMPARE(g.block_size(), Index{10});
+    MNE_COMPARE(g.signal("s").channels, Index{2});
+    MNE_COMPARE(g.signal("probe").channels, Index{0}); // no output port
+    MNE_VERIFY(g.output("s").samples() == 0);          // no block yet
+    MNE_VERIFY(!g.node("nobody"));
+    MNE_VERIFY(g.attributes("s").empty());
+    MNE_VERIFY(g.type("s").empty());
 
-    QVERIFY(g.acquire(0ns));
-    QVERIFY(g.process());
-    QCOMPARE(g.output("flaky").data()(1, 3), 1003.0);
-    QVERIFY(g.acquire(0ns));
-    QCOMPARE(g.process().error(), EngineErrorCode::Failed);
-    QVERIFY(g.output("flaky").data().isZero());
-    QCOMPARE(g.errors("flaky"), std::uint64_t{1});
-    QCOMPARE(g.errors("probe"), std::uint64_t{0});
-    QVERIFY(g.acquire(0ns));
-    QVERIFY(g.process());
-    QCOMPARE(g.output("s").samples(), Index{5}); // the rest
-    QCOMPARE(g.output("s").first_sample(), std::uint64_t{20});
-    QCOMPARE(g.acquire(0ns).error(), EngineErrorCode::EndOfStream);
-    QCOMPARE(g.blocks(), std::uint64_t{3});
-    QCOMPARE(probe->count, std::size_t{3});
+    MNE_VERIFY(g.acquire(0ns));
+    MNE_VERIFY(g.process());
+    MNE_COMPARE(g.output("flaky").data()(1, 3), 1003.0);
+    MNE_VERIFY(g.acquire(0ns));
+    MNE_COMPARE(g.process().error(), EngineErrorCode::Failed);
+    MNE_VERIFY(g.output("flaky").data().isZero());
+    MNE_COMPARE(g.errors("flaky"), std::uint64_t{1});
+    MNE_COMPARE(g.errors("probe"), std::uint64_t{0});
+    MNE_VERIFY(g.acquire(0ns));
+    MNE_VERIFY(g.process());
+    MNE_COMPARE(g.output("s").samples(), Index{5}); // the rest
+    MNE_COMPARE(g.output("s").first_sample(), std::uint64_t{20});
+    MNE_COMPARE(g.acquire(0ns).error(), EngineErrorCode::EndOfStream);
+    MNE_COMPARE(g.blocks(), std::uint64_t{3});
+    MNE_COMPARE(probe->count, std::size_t{3});
 
     // A source rewinds; a node prepared for the same inputs is not prepared again in another graph
     g.source().reset();
-    QVERIFY(g.acquire(0ns));
-    QCOMPARE(g.source().acquired_first_sample(), std::uint64_t{0});
+    MNE_VERIFY(g.acquire(0ns));
+    MNE_COMPARE(g.source().acquired_first_sample(), std::uint64_t{0});
     auto again = CompiledGraph::compile(graph, {.block_size = 10});
-    QVERIFY(again);
-    QCOMPARE(probe->count, std::size_t{3});
+    MNE_VERIFY(again);
+    MNE_COMPARE(probe->count, std::size_t{3});
     auto resized = CompiledGraph::compile(graph, {.block_size = 5});
-    QVERIFY(resized);
-    QCOMPARE(probe->count, std::size_t{0});
+    MNE_VERIFY(resized);
+    MNE_COMPARE(probe->count, std::size_t{0});
 }
 
 //=============================================================================================================
@@ -720,26 +717,26 @@ void TestEngineExecutor::executorRunsStopsAndLimits()
     NodeGraph graph;
     graph.add("s", ramp(1000)).add("probe", probe).connect("s", "probe");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 10});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     BlockExecutor executor(*compiled);
-    QCOMPARE(executor.graph(), *compiled);
-    QVERIFY(!executor.running());
+    MNE_COMPARE(executor.graph(), *compiled);
+    MNE_VERIFY(!executor.running());
 
     auto first = executor.run({.max_blocks = 30});
-    QVERIFY(first);
-    QCOMPARE(first->blocks, std::uint64_t{30});
-    QCOMPARE(first->next_sample, std::uint64_t{300});
+    MNE_VERIFY(first);
+    MNE_COMPARE(first->blocks, std::uint64_t{30});
+    MNE_COMPARE(first->next_sample, std::uint64_t{300});
     auto rest = executor.run();
-    QVERIFY(rest);
-    QCOMPARE(rest->samples, std::uint64_t{1000});
-    QCOMPARE(rest->gaps, std::uint64_t{0});
-    QCOMPARE(rest->errors, std::uint64_t{0});
-    QCOMPARE(executor.stats().blocks, std::uint64_t{100});
+    MNE_VERIFY(rest);
+    MNE_COMPARE(rest->samples, std::uint64_t{1000});
+    MNE_COMPARE(rest->gaps, std::uint64_t{0});
+    MNE_COMPARE(rest->errors, std::uint64_t{0});
+    MNE_COMPARE(executor.stats().blocks, std::uint64_t{100});
 
     // stop() from another thread ends a run that waits
     (*compiled)->source().reset();
     executor.stop();
-    QVERIFY(executor.run({.max_blocks = 1}));
+    MNE_VERIFY(executor.run({.max_blocks = 1}));
     std::atomic<bool> done{false};
     std::thread stopper([&executor, &done] {
         while (!executor.running() && !done.load()) {
@@ -750,8 +747,8 @@ void TestEngineExecutor::executorRunsStopsAndLimits()
     auto stopped = executor.run();
     done = true;
     stopper.join();
-    QVERIFY(stopped);
-    QVERIFY(stopped->blocks <= 200);
+    MNE_VERIFY(stopped);
+    MNE_VERIFY(stopped->blocks <= 200);
 }
 
 //=============================================================================================================
@@ -762,26 +759,26 @@ void TestEngineExecutor::swapNeedsTheSameSource()
     NodeGraph graph;
     graph.add("s", source).add("probe", std::make_shared<BlockProbe>()).connect("s", "probe");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 10});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     BlockExecutor executor(*compiled);
 
     NodeGraph other;
     other.add("s", ramp(100)).add("probe", std::make_shared<BlockProbe>()).connect("s", "probe");
     auto foreign = CompiledGraph::compile(other, {.block_size = 10});
-    QCOMPARE(executor.swap(*foreign).error().code, EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(executor.swap(*foreign).error().code, EngineErrorCode::InvalidGraph);
     auto longer = CompiledGraph::compile(graph, {.block_size = 20});
-    QCOMPARE(executor.swap(*longer).error().code, EngineErrorCode::InvalidGraph);
-    QCOMPARE(executor.swap(nullptr).error().code, EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(executor.swap(*longer).error().code, EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(executor.swap(nullptr).error().code, EngineErrorCode::InvalidGraph);
 
     // Without a run the swap takes effect at once
     NodeGraph next;
     next.add("s", source).add("probe", std::make_shared<BlockProbe>()).connect("s", "probe");
     auto swapped = CompiledGraph::compile(next, {.block_size = 10});
-    QVERIFY(executor.swap(*swapped));
-    QCOMPARE(executor.graph(), *swapped);
-    QCOMPARE(executor.stats().swaps, std::uint64_t{1});
-    QVERIFY(executor.run());
-    QCOMPARE((*swapped)->blocks(), std::uint64_t{10});
+    MNE_VERIFY(executor.swap(*swapped));
+    MNE_COMPARE(executor.graph(), *swapped);
+    MNE_COMPARE(executor.stats().swaps, std::uint64_t{1});
+    MNE_VERIFY(executor.run());
+    MNE_COMPARE((*swapped)->blocks(), std::uint64_t{10});
 }
 
 //=============================================================================================================
@@ -792,8 +789,8 @@ void TestEngineExecutor::executorReportsTimeoutsAndFailures()
     NodeGraph failing;
     failing.add("s", std::make_shared<SilentSource>(EngineErrorCode::Source));
     auto failed = BlockExecutor(*CompiledGraph::compile(failing)).run();
-    QVERIFY(!failed);
-    QCOMPARE(failed.error().code, EngineErrorCode::Source);
+    MNE_VERIFY(!failed);
+    MNE_COMPARE(failed.error().code, EngineErrorCode::Source);
 
     // A source without blocks counts timeouts until stop(); a second run at the same time is refused, and swaps
     // queue up behind each other until the running thread takes them
@@ -806,20 +803,20 @@ void TestEngineExecutor::executorReportsTimeoutsAndFailures()
     while (!executor.running()) {
         std::this_thread::yield();
     }
-    QCOMPARE(executor.run().error().code, EngineErrorCode::InvalidGraph);
+    MNE_COMPARE(executor.run().error().code, EngineErrorCode::InvalidGraph);
     auto first = CompiledGraph::compile(quiet);
     auto second = CompiledGraph::compile(quiet);
-    QVERIFY(executor.swap(*first));
-    QVERIFY(executor.swap(*second)); // waits until the first one was taken
+    MNE_VERIFY(executor.swap(*first));
+    MNE_VERIFY(executor.swap(*second)); // waits until the first one was taken
     while (executor.stats().swaps < 2) {
         std::this_thread::sleep_for(1ms);
     }
     executor.stop();
     runner.join();
-    QVERIFY(stats);
-    QVERIFY(stats->timeouts > 0);
-    QCOMPARE(stats->blocks, std::uint64_t{0});
-    QCOMPARE(executor.graph(), *second);
+    MNE_VERIFY(stats);
+    MNE_VERIFY(stats->timeouts > 0);
+    MNE_COMPARE(stats->blocks, std::uint64_t{0});
+    MNE_COMPARE(executor.graph(), *second);
 }
 
 //=============================================================================================================
@@ -832,9 +829,9 @@ void TestEngineExecutor::compileChecksWhatNodesPrepare()
         auto compiled = CompiledGraph::compile(graph);
         return compiled ? std::optional<EngineErrorCode>() : std::optional(compiled.error().code);
     };
-    QVERIFY(!code(1, 3));
-    QCOMPARE(code(2, 3), EngineErrorCode::Failed);  // two signals for one port
-    QCOMPARE(code(1, -1), EngineErrorCode::Failed); // a negative channel count
+    MNE_VERIFY(!code(1, 3));
+    MNE_COMPARE(code(2, 3), EngineErrorCode::Failed);  // two signals for one port
+    MNE_COMPARE(code(1, -1), EngineErrorCode::Failed); // a negative channel count
 }
 
 //=============================================================================================================
@@ -865,22 +862,22 @@ void TestEngineExecutor::filterEqualsWholeRecording()
         graph.add("s", std::make_shared<RecordingSource>(data, info)).add("filter", filter).add("probe", probe);
         graph.connect("s", "filter").connect("filter", "probe");
         auto compiled = CompiledGraph::compile(graph, {.block_size = block});
-        QVERIFY(compiled);
+        MNE_VERIFY(compiled);
         MatrixXd filtered(3, samples);
         Index done = 0;
         while ((*compiled)->acquire(0ns)) {
-            QVERIFY((*compiled)->process());
+            MNE_VERIFY((*compiled)->process());
             const BlockView out = (*compiled)->output("filter");
             filtered.middleCols(done, out.samples()) = out.data();
             done += out.samples();
         }
-        QCOMPARE(done, samples);
+        MNE_COMPARE(done, samples);
         for (const Index row : {Index{0}, Index{2}}) {
             const RowVectorXd whole = IIRFilter::applySos(data.row(row), filter->sections());
-            QVERIFY2(same_bits(whole, filtered.row(row)),
-                     qPrintable(QString("block %1, row %2").arg(block).arg(row)));
+            MNE_VERIFY2(same_bits(whole, filtered.row(row)),
+                        std::format("block {}, row {}", block, row));
         }
-        QVERIFY(filtered.row(1) == data.row(1)); // the stimulus channel passes unfiltered
+        MNE_VERIFY(filtered.row(1) == data.row(1)); // the stimulus channel passes unfiltered
     }
 }
 
@@ -893,31 +890,31 @@ void TestEngineExecutor::filterChecksItsSettings()
         const std::array<SignalInfo, 1> in{{{channels, 100.0, nullptr}}};
         return filter.prepare(in, 10);
     };
-    QVERIFY(prepared({.type = IIRFilter::LowPass, .h_freq = 20.0}));
-    QVERIFY(prepared({.type = IIRFilter::HighPass, .l_freq = 0.5}));
-    QVERIFY(prepared({.type = IIRFilter::BandStop, .l_freq = 45.0, .h_freq = 49.0}));
-    QCOMPARE(prepared({.type = IIRFilter::LowPass, .h_freq = 60.0}).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(prepared({.type = IIRFilter::BandPass, .l_freq = 30.0, .h_freq = 20.0}).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(prepared({.order = 0}).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(prepared({.picks = {2}}).error().code, EngineErrorCode::InvalidParameter);
-    QVERIFY(prepared({.picks = {1}}));
+    MNE_VERIFY(prepared({.type = IIRFilter::LowPass, .h_freq = 20.0}));
+    MNE_VERIFY(prepared({.type = IIRFilter::HighPass, .l_freq = 0.5}));
+    MNE_VERIFY(prepared({.type = IIRFilter::BandStop, .l_freq = 45.0, .h_freq = 49.0}));
+    MNE_COMPARE(prepared({.type = IIRFilter::LowPass, .h_freq = 60.0}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(prepared({.type = IIRFilter::BandPass, .l_freq = 30.0, .h_freq = 20.0}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(prepared({.order = 0}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(prepared({.picks = {2}}).error().code, EngineErrorCode::InvalidParameter);
+    MNE_VERIFY(prepared({.picks = {1}}));
 
     FilterStream filter({.picks = {1}});
-    QCOMPARE(filter.spec().type, std::string("filter_stream"));
-    QVERIFY(filter.sections().empty());
+    MNE_COMPARE(filter.spec().type, std::string("filter_stream"));
+    MNE_VERIFY(filter.sections().empty());
     MatrixXd in = MatrixXd::Ones(2, 4);
     MatrixXd out(2, 4);
     const std::array<BlockView, 1> inputs{BlockView(in.data(), 2, 4, 0, 100.0)};
     const std::array<BlockWriteView, 1> outputs{BlockWriteView(out.data(), 2, 4, 0, 100.0)};
-    QCOMPARE(filter.process(inputs, outputs).error(), EngineErrorCode::NotPrepared);
+    MNE_COMPARE(filter.process(inputs, outputs).error(), EngineErrorCode::NotPrepared);
     const std::array<SignalInfo, 1> signal{{{2, 100.0, nullptr}}};
-    QVERIFY(filter.prepare(signal, 4));
-    QVERIFY(filter.process(inputs, outputs));
-    QVERIFY(out.row(0) == in.row(0)); // not picked
-    QVERIFY(out(1, 0) != 1.0);
+    MNE_VERIFY(filter.prepare(signal, 4));
+    MNE_VERIFY(filter.process(inputs, outputs));
+    MNE_VERIFY(out.row(0) == in.row(0)); // not picked
+    MNE_VERIFY(out(1, 0) != 1.0);
     filter.reset();
-    QCOMPARE(filter.process(inputs, {}).error(), EngineErrorCode::ShapeMismatch);
-    QCOMPARE(outputs.front().view().samples(), Index{4});
+    MNE_COMPARE(filter.process(inputs, {}).error(), EngineErrorCode::ShapeMismatch);
+    MNE_COMPARE(outputs.front().view().samples(), Index{4});
 }
 
 //=============================================================================================================
@@ -951,39 +948,39 @@ void TestEngineExecutor::evokedNodeEqualsUpdate()
     auto declared = settings;
     declared.event_codes = {1, 2};
     auto node = std::make_shared<EvokedStream>(declared);
-    QCOMPARE(node->spec().type, std::string("evoked_stream"));
+    MNE_COMPARE(node->spec().type, std::string("evoked_stream"));
     NodeGraph graph;
     graph.add("s", std::make_shared<RecordingSource>(stream, info)).add("average", node).connect("s", "average");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 41});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     BlockExecutor executor(*compiled);
-    QVERIFY(executor.run());
-    QVERIFY(bit_identical(node->evoked(), reference.evoked()));
-    QCOMPARE(node->dropped(), std::uint64_t{0});
+    MNE_VERIFY(executor.run());
+    MNE_VERIFY(bit_identical(node->evoked(), reference.evoked()));
+    MNE_COMPARE(node->dropped(), std::uint64_t{0});
 
     auto onlyOne = settings;
     onlyOne.event_codes = {2};
     auto partial = std::make_shared<EvokedStream>(onlyOne);
     NodeGraph partialGraph;
     partialGraph.add("s", std::make_shared<RecordingSource>(stream, info)).add("average", partial).connect("s", "average");
-    QVERIFY(BlockExecutor(*CompiledGraph::compile(partialGraph, {.block_size = 64})).run());
-    QCOMPARE(partial->evoked().evoked.size(), std::size_t{1});
-    QCOMPARE(partial->evoked().evoked.front().comment, std::string("2"));
+    MNE_VERIFY(BlockExecutor(*CompiledGraph::compile(partialGraph, {.block_size = 64})).run());
+    MNE_COMPARE(partial->evoked().evoked.size(), std::size_t{1});
+    MNE_COMPARE(partial->evoked().evoked.front().comment, std::string("2"));
 
     auto undeclared = std::make_shared<EvokedStream>(settings);
     NodeGraph undeclaredGraph;
     undeclaredGraph.add("s", std::make_shared<RecordingSource>(stream, info)).add("average", undeclared).connect("s", "average");
-    QVERIFY(BlockExecutor(*CompiledGraph::compile(undeclaredGraph, {.block_size = 64})).run());
-    QVERIFY(undeclared->evoked().evoked.empty());
-    QVERIFY(undeclared->dropped() > 0);
+    MNE_VERIFY(BlockExecutor(*CompiledGraph::compile(undeclaredGraph, {.block_size = 64})).run());
+    MNE_VERIFY(undeclared->evoked().evoked.empty());
+    MNE_VERIFY(undeclared->dropped() > 0);
 
     // Without measurement info the node cannot be prepared
     EvokedStream blind(settings);
     const std::array<SignalInfo, 1> noInfo{{{2, 1000.0, nullptr}}};
-    QCOMPARE(blind.prepare(noInfo, 10).error().code, EngineErrorCode::ShapeMismatch);
+    MNE_COMPARE(blind.prepare(noInfo, 10).error().code, EngineErrorCode::ShapeMismatch);
     const std::array<SignalInfo, 1> wrong{{{3, 1000.0, info}}};
-    QCOMPARE(blind.prepare(wrong, 10).error().code, EngineErrorCode::ShapeMismatch);
-    QCOMPARE(blind.process({}, {}).error(), EngineErrorCode::NotPrepared);
+    MNE_COMPARE(blind.prepare(wrong, 10).error().code, EngineErrorCode::ShapeMismatch);
+    MNE_COMPARE(blind.process({}, {}).error(), EngineErrorCode::NotPrepared);
 }
 
 //=============================================================================================================
@@ -1015,13 +1012,13 @@ void TestEngineExecutor::covarianceNodeEqualsUpdate()
     auto node = std::make_shared<CovarianceStream>(0.5);
     NodeGraph graph;
     graph.add("s", std::make_shared<RecordingSource>(data, info)).add("cov", node).connect("s", "cov");
-    QVERIFY(BlockExecutor(*CompiledGraph::compile(graph, {.block_size = 50})).run());
+    MNE_VERIFY(BlockExecutor(*CompiledGraph::compile(graph, {.block_size = 50})).run());
     const auto a = reference.covariance();
     const auto b = node->covariance();
-    QVERIFY(a && b);
-    QVERIFY(a->data == b->data);
-    QCOMPARE(node->spec().type, std::string("covariance_stream"));
-    QCOMPARE(CovarianceStream(1.0).process({}, {}).error(), EngineErrorCode::NotPrepared);
+    MNE_VERIFY(a && b);
+    MNE_VERIFY(a->data == b->data);
+    MNE_COMPARE(node->spec().type, std::string("covariance_stream"));
+    MNE_COMPARE(CovarianceStream(1.0).process({}, {}).error(), EngineErrorCode::NotPrepared);
 }
 
 //=============================================================================================================
@@ -1038,15 +1035,15 @@ void TestEngineExecutor::spectrumNode()
         expected = reference.estimate_spectrum(data.middleCols(start, 64));
     }
     auto node = std::make_shared<NoisePSDStream>(64, 0.0, 10);
-    QVERIFY(node->spec().allocation_free);
+    MNE_VERIFY(node->spec().allocation_free);
     NodeGraph graph;
     graph.add("s", std::make_shared<RecordingSource>(data, nullptr, 200.0)).add("psd", node).connect("s", "psd");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 64});
-    QVERIFY(compiled);
-    QVERIFY((*compiled)->allocation_free());
-    QVERIFY(BlockExecutor(*compiled).run());
-    QVERIFY(expected && node->spectrum());
-    QVERIFY(*expected == *node->spectrum());
+    MNE_VERIFY(compiled);
+    MNE_VERIFY((*compiled)->allocation_free());
+    MNE_VERIFY(BlockExecutor(*compiled).run());
+    MNE_VERIFY(expected && node->spectrum());
+    MNE_VERIFY(*expected == *node->spectrum());
 }
 
 //=============================================================================================================
@@ -1055,40 +1052,40 @@ void TestEngineExecutor::acceptance_offlineAndRealTimeAreBitIdentical()
 {
     // Offline: the recording read as fast as the nodes run
     auto recording = RecordingSource::open(m_path);
-    QVERIFY(recording);
+    MNE_VERIFY(recording);
     m_offline = averaging(m_trigger, m_codes, m_averages);
     auto offline = CompiledGraph::compile(replay_filter_average(*recording, band_pass(), m_offline), {.block_size = 100});
-    QVERIFY2(offline, offline ? "" : offline.error().message.c_str());
-    QVERIFY((*offline)->allocation_free());
+    MNE_VERIFY2(offline, offline ? "" : offline.error().message.c_str());
+    MNE_VERIFY((*offline)->allocation_free());
     const auto offlineStats = BlockExecutor(*offline).run();
-    QVERIFY(offlineStats);
-    QCOMPARE(static_cast<Index>(offlineStats->samples), (*recording)->samples());
-    QVERIFY(m_offline->evoked().evoked.size() >= 2);
+    MNE_VERIFY(offlineStats);
+    MNE_COMPARE(static_cast<Index>(offlineStats->samples), (*recording)->samples());
+    MNE_VERIFY(m_offline->evoked().evoked.size() >= 2);
     for (const Evoked& evoked : m_offline->evoked().evoked) {
-        QVERIFY(evoked.nave > 0);
+        MNE_VERIFY(evoked.nave > 0);
     }
 
     // The same graph on an unpaced fiff:// replay, and on a paced one: an acquisition stream drives the run
     for (const char* uri : {"realtime=0", "realtime=1&speed=8"}) {
         const bool paced = std::string(uri) == "realtime=1&speed=8";
         auto replay = StreamSource::open("fiff://" + m_path + "?" + uri, {.gating = !paced});
-        QVERIFY2(replay, replay ? "" : replay.error().message.c_str());
+        MNE_VERIFY2(replay, replay ? "" : replay.error().message.c_str());
         auto average = averaging(m_trigger, m_codes, m_averages);
         auto live = CompiledGraph::compile(replay_filter_average(*replay, band_pass(), average), {.block_size = 100});
-        QVERIFY2(live, live ? "" : live.error().message.c_str());
+        MNE_VERIFY2(live, live ? "" : live.error().message.c_str());
         const auto start = std::chrono::steady_clock::now();
         const auto stats = BlockExecutor(*live).run({.timeout = 2s});
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-        QVERIFY(stats);
-        QCOMPARE(stats->samples, offlineStats->samples);
-        QCOMPARE(stats->lost, std::uint64_t{0});
-        QCOMPARE(stats->gaps, std::uint64_t{0});
-        QCOMPARE(stats->errors, std::uint64_t{0});
-        QVERIFY2(bit_identical(average->evoked(), m_offline->evoked()), uri);
+        MNE_VERIFY(stats);
+        MNE_COMPARE(stats->samples, offlineStats->samples);
+        MNE_COMPARE(stats->lost, std::uint64_t{0});
+        MNE_COMPARE(stats->gaps, std::uint64_t{0});
+        MNE_COMPARE(stats->errors, std::uint64_t{0});
+        MNE_VERIFY2(bit_identical(average->evoked(), m_offline->evoked()), uri);
         if (paced) {
             // Paced at eight times real time: it took about an eighth of the recording's duration
             const double duration = static_cast<double>(stats->samples) / m_info->sfreq / 8.0;
-            QVERIFY2(seconds > 0.8 * duration, qPrintable(QString("%1 s for %2 s").arg(seconds).arg(duration)));
+            MNE_VERIFY2(seconds > 0.8 * duration, std::format("{} s for {} s", seconds, duration));
         }
     }
 }
@@ -1097,13 +1094,13 @@ void TestEngineExecutor::acceptance_offlineAndRealTimeAreBitIdentical()
 
 void TestEngineExecutor::acceptance_swapDuringRealTimeLosesNoSample()
 {
-    QVERIFY(m_offline);
+    MNE_VERIFY(m_offline);
     auto replay = StreamSource::open("fiff://" + m_path + "?realtime=1&speed=8");
-    QVERIFY(replay);
+    MNE_VERIFY(replay);
     auto filter = band_pass();
     auto average = averaging(m_trigger, m_codes, m_averages);
     auto first = CompiledGraph::compile(replay_filter_average(*replay, filter, average), {.block_size = 100});
-    QVERIFY(first);
+    MNE_VERIFY(first);
     BlockExecutor executor(*first);
     EngineExpected<RunStats> result;
     std::thread runner([&] { result = executor.run({.timeout = 2s}); });
@@ -1116,8 +1113,8 @@ void TestEngineExecutor::acceptance_swapDuringRealTimeLosesNoSample()
     NodeGraph withProbe = replay_filter_average(*replay, filter, average);
     withProbe.add("probe", probe).connect("filter", "probe");
     auto second = CompiledGraph::compile(withProbe, {.block_size = 100, .running = first->get()});
-    QVERIFY(second);
-    QVERIFY(executor.swap(*second));
+    MNE_VERIFY(second);
+    MNE_VERIFY(executor.swap(*second));
     const std::uint64_t swappedAt = executor.stats().next_sample;
     while (executor.stats().blocks < 30) {
         std::this_thread::sleep_for(1ms);
@@ -1126,28 +1123,28 @@ void TestEngineExecutor::acceptance_swapDuringRealTimeLosesNoSample()
     auto covariance = std::make_shared<CovarianceStream>(std::numeric_limits<double>::infinity());
     withCovariance.add("cov", covariance).connect("filter", "cov");
     auto third = CompiledGraph::compile(withCovariance, {.block_size = 100, .running = second->get()});
-    QCOMPARE(CompiledGraph::compile(withCovariance, {.block_size = 50, .running = second->get()}).error().code, EngineErrorCode::InvalidGraph);
-    QVERIFY(third);
-    QVERIFY(executor.swap(*third));
+    MNE_COMPARE(CompiledGraph::compile(withCovariance, {.block_size = 50, .running = second->get()}).error().code, EngineErrorCode::InvalidGraph);
+    MNE_VERIFY(third);
+    MNE_VERIFY(executor.swap(*third));
     runner.join();
 
-    QVERIFY(result);
-    QCOMPARE(result->swaps, std::uint64_t{2});
-    QCOMPARE(result->gaps, std::uint64_t{0});
-    QCOMPARE(result->lost, std::uint64_t{0});
-    QCOMPARE(result->samples, m_samples);
-    QCOMPARE(executor.graph(), *third);
+    MNE_VERIFY(result);
+    MNE_COMPARE(result->swaps, std::uint64_t{2});
+    MNE_COMPARE(result->gaps, std::uint64_t{0});
+    MNE_COMPARE(result->lost, std::uint64_t{0});
+    MNE_COMPARE(result->samples, m_samples);
+    MNE_COMPARE(executor.graph(), *third);
 
     // The probe saw a contiguous run of blocks from the swap on, until the next swap
-    QVERIFY(probe->count >= 10);
-    QVERIFY(probe->firsts[0] >= swappedAt);
+    MNE_VERIFY(probe->count >= 10);
+    MNE_VERIFY(probe->firsts[0] >= swappedAt);
     for (std::size_t i = 1; i < probe->count; ++i) {
-        QCOMPARE(probe->firsts[i], probe->firsts[i - 1] + static_cast<std::uint64_t>(probe->sizes[i - 1]));
+        MNE_COMPARE(probe->firsts[i], probe->firsts[i - 1] + static_cast<std::uint64_t>(probe->sizes[i - 1]));
     }
-    QVERIFY(covariance->covariance());
+    MNE_VERIFY(covariance->covariance());
 
     // The filter and the averaging ran in all three graphs and saw every sample: the result is the offline one
-    QVERIFY(bit_identical(average->evoked(), m_offline->evoked()));
+    MNE_VERIFY(bit_identical(average->evoked(), m_offline->evoked()));
 }
 
 //=============================================================================================================
@@ -1155,43 +1152,43 @@ void TestEngineExecutor::acceptance_swapDuringRealTimeLosesNoSample()
 void TestEngineExecutor::acceptance_processAllocatesNothing()
 {
     if (!kMallocCounted) {
-        qInfo("malloc is not counted on this platform or under a sanitizer; counting operator new only");
+        mne::Log::info("malloc is not counted on this platform or under a sanitizer; counting operator new only");
     }
     {
         // A first allocation is seen, so the counter works
         AllocationScope scope;
         auto probe = std::make_unique<MatrixXd>(MatrixXd::Zero(10, 10));
-        QVERIFY(scope.stop() > 0);
+        MNE_VERIFY(scope.stop() > 0);
     }
 
     // The acceptance graph on the recording, with a running covariance and noise spectrum of the filtered data
     auto recording = RecordingSource::open(m_path);
-    QVERIFY(recording);
+    MNE_VERIFY(recording);
     NodeGraph graph = replay_filter_average(*recording, band_pass(), averaging(m_trigger, m_codes, m_averages));
     graph.add("cov", std::make_shared<CovarianceStream>(1.0)).connect("filter", "cov");
     graph.add("psd", std::make_shared<NoisePSDStream>(256, 0.0, 10)).connect("filter", "psd");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 100});
-    QVERIFY(compiled);
-    QVERIFY((*compiled)->allocation_free());
+    MNE_VERIFY(compiled);
+    MNE_VERIFY((*compiled)->allocation_free());
     std::uint64_t allocations = 0;
     std::uint64_t blocks = 0;
     while ((*compiled)->acquire(0ns)) { // reading the file allocates; it is not the real-time path
         AllocationScope scope;
         const BlockResult done = (*compiled)->process();
         allocations += scope.stop();
-        QVERIFY(done);
+        MNE_VERIFY(done);
         ++blocks;
     }
-    QVERIFY(blocks > 50);
-    QCOMPARE(allocations, std::uint64_t{0});
+    MNE_VERIFY(blocks > 50);
+    MNE_COMPARE(allocations, std::uint64_t{0});
 
     // The same nodes on a stream: acquire() and process() of the stream source allocate nothing either
     auto replay = StreamSource::open("fiff://" + m_path + "?realtime=0", {.gating = true});
-    QVERIFY(replay);
+    MNE_VERIFY(replay);
     auto live = CompiledGraph::compile(replay_filter_average(*replay, band_pass(), averaging(m_trigger, m_codes, m_averages)), {.block_size = 100});
-    QVERIFY(live);
-    QVERIFY((*live)->acquire(2s)); // the first acquire() starts the device
-    QVERIFY((*live)->process());
+    MNE_VERIFY(live);
+    MNE_VERIFY((*live)->acquire(2s)); // the first acquire() starts the device
+    MNE_VERIFY((*live)->process());
     allocations = 0;
     blocks = 0;
     while (true) {
@@ -1199,16 +1196,16 @@ void TestEngineExecutor::acceptance_processAllocatesNothing()
         const BlockResult ready = (*live)->acquire(2s);
         if (!ready) {
             scope.stop();
-            QCOMPARE(ready.error(), EngineErrorCode::EndOfStream);
+            MNE_COMPARE(ready.error(), EngineErrorCode::EndOfStream);
             break;
         }
         const BlockResult done = (*live)->process();
         allocations += scope.stop();
-        QVERIFY(done);
+        MNE_VERIFY(done);
         ++blocks;
     }
-    QVERIFY(blocks > 50);
-    QCOMPARE(allocations, std::uint64_t{0});
+    MNE_VERIFY(blocks > 50);
+    MNE_COMPARE(allocations, std::uint64_t{0});
 }
 
 //=============================================================================================================
@@ -1216,33 +1213,33 @@ void TestEngineExecutor::acceptance_processAllocatesNothing()
 void TestEngineExecutor::sourceEstimateNodeAllocatesNothing()
 {
     auto raw = read_raw_fif(m_path);
-    QVERIFY(raw);
+    MNE_VERIFY(raw);
     MatrixXd data;
     MatrixXd times;
-    QVERIFY(raw->read_raw_segment(data, times, raw->first_samp, raw->first_samp + 1199));
-    const std::filesystem::path forward = (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif").toStdString();
+    MNE_VERIFY(raw->read_raw_segment(data, times, raw->first_samp, raw->first_samp + 1199));
+    const std::filesystem::path forward = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
     const Forward fwd = Forward(forward).pick_types(true, false);
     CovarianceStream noise(*m_info);
     noise.update(data);
     auto node = std::make_shared<SourceEstimateStream>(*m_info, fwd);
-    QVERIFY(node->update(*noise.covariance()));
-    QVERIFY(node->spec().allocation_free);
+    MNE_VERIFY(node->update(*noise.covariance()));
+    MNE_VERIFY(node->spec().allocation_free);
     NodeGraph graph;
     graph.add("s", std::make_shared<RecordingSource>(data, m_info)).add("inverse", node).connect("s", "inverse");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 100});
-    QVERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
-    QVERIFY((*compiled)->allocation_free());
+    MNE_VERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
+    MNE_VERIFY((*compiled)->allocation_free());
     std::uint64_t allocations = 0;
     Index blocks = 0;
     while ((*compiled)->acquire(0ns)) {
         AllocationScope scope;
         const BlockResult done = (*compiled)->process();
         allocations += scope.stop();
-        QVERIFY(done);
+        MNE_VERIFY(done);
         ++blocks;
     }
-    QCOMPARE(blocks, Index{12});
-    QCOMPARE(allocations, std::uint64_t{0});
+    MNE_COMPARE(blocks, Index{12});
+    MNE_COMPARE(allocations, std::uint64_t{0});
 }
 
 //=============================================================================================================
@@ -1260,15 +1257,15 @@ void TestEngineExecutor::acceptance_parallelGraphUnderLoadIsBitIdentical()
         return graph;
     };
     auto recording = RecordingSource::open(m_path);
-    QVERIFY(recording);
+    MNE_VERIFY(recording);
     auto broad = averaging(m_trigger, m_codes, m_averages);
     auto alpha = averaging(m_trigger, m_codes, m_averages);
     auto sequential = CompiledGraph::compile(branches(*recording, broad, alpha), {.block_size = 100});
-    QVERIFY(sequential);
-    QVERIFY(BlockExecutor(*sequential).run());
+    MNE_VERIFY(sequential);
+    MNE_VERIFY(BlockExecutor(*sequential).run());
 
     recording = RecordingSource::open(m_path);
-    QVERIFY(recording);
+    MNE_VERIFY(recording);
     auto broadOnPool = averaging(m_trigger, m_codes, m_averages);
     auto alphaOnPool = averaging(m_trigger, m_codes, m_averages);
     auto pool = std::make_shared<ThreadPool>(3);
@@ -1277,9 +1274,9 @@ void TestEngineExecutor::acceptance_parallelGraphUnderLoadIsBitIdentical()
     options.block_size = 100;
     options.pool = pool;
     auto parallel = CompiledGraph::compile(branches(*recording, broadOnPool, alphaOnPool), options);
-    QVERIFY(parallel);
-    QVERIFY((*parallel)->lanes() > 1);
-    QVERIFY((*parallel)->team("filter") > 1);
+    MNE_VERIFY(parallel);
+    MNE_VERIFY((*parallel)->lanes() > 1);
+    MNE_VERIFY((*parallel)->team("filter") > 1);
     RunOptions run;
     run.block_budget = 1s; // a deadline for every block, which the spinning wait checks
     EngineExpected<RunStats> stats;
@@ -1287,14 +1284,13 @@ void TestEngineExecutor::acceptance_parallelGraphUnderLoadIsBitIdentical()
         const ArtificialLoad load;
         stats = BlockExecutor(*parallel).run(run);
     }
-    QVERIFY(stats);
-    QCOMPARE(stats->samples, m_samples);
-    QCOMPARE(stats->errors, std::uint64_t{0});
-    QVERIFY(bit_identical(broadOnPool->evoked(), broad->evoked()));
-    QVERIFY(bit_identical(alphaOnPool->evoked(), alpha->evoked()));
+    MNE_VERIFY(stats);
+    MNE_COMPARE(stats->samples, m_samples);
+    MNE_COMPARE(stats->errors, std::uint64_t{0});
+    MNE_VERIFY(bit_identical(broadOnPool->evoked(), broad->evoked()));
+    MNE_VERIFY(bit_identical(alphaOnPool->evoked(), alpha->evoked()));
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestEngineExecutor)
-#include "test_engine_executor.moc"
+MNE_TEST_MAIN(TestEngineExecutor, MNE_TEST(compileRejectsBrokenGraphs), MNE_TEST(processCountsAndZeroesFailedBlocks), MNE_TEST(executorRunsStopsAndLimits), MNE_TEST(swapNeedsTheSameSource), MNE_TEST(executorReportsTimeoutsAndFailures), MNE_TEST(compileChecksWhatNodesPrepare), MNE_TEST(filterEqualsWholeRecording), MNE_TEST(filterChecksItsSettings), MNE_TEST(evokedNodeEqualsUpdate), MNE_TEST(covarianceNodeEqualsUpdate), MNE_TEST(spectrumNode), MNE_TEST(acceptance_offlineAndRealTimeAreBitIdentical), MNE_TEST(acceptance_swapDuringRealTimeLosesNoSample), MNE_TEST(acceptance_processAllocatesNothing), MNE_TEST(sourceEstimateNodeAllocatesNothing), MNE_TEST(acceptance_parallelGraphUnderLoadIsBitIdentical))

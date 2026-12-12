@@ -10,8 +10,8 @@
  * @brief    Unit tests for CovarianceStream.
  */
 
-#include <QtTest/QtTest>
 
+#include "../common/mne_test.h"
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -19,6 +19,8 @@
 #include <mne/engine/nodes/covariance_stream.h>
 #include <mne/core/channel_info.h>
 #include <mne/io/fiff/fiff_constants.h>
+#include <format>
+#include <optional>
 
 using namespace mne;
 using namespace Eigen;
@@ -35,7 +37,7 @@ std::shared_ptr<Info> makeSyntheticInfo(double sfreq = 0.0)
         ChannelInfo ch;
         ch.kind = FIFFV_EEG_CH;
         ch.unit = FIFF_UNIT_V;
-        ch.ch_name = (QString("EEG%1").arg(i + 1, 3, 10, QChar('0'))).toStdString();
+        ch.ch_name = std::format("EEG{:03}", i + 1);
         ch.range = 1.0f;
         ch.cal = 1.0f;
         ch.chpos.coil_type = FIFFV_COIL_EEG;
@@ -60,17 +62,15 @@ MatrixXd wave(Index samples)
 
 }
 
-class TestEngineCovarianceStream : public QObject
+class TestEngineCovarianceStream
 {
-    Q_OBJECT
-
-private slots:
+public:
     void returnsNothingUntilTwoSamples()
     {
         CovarianceStream cov(*makeSyntheticInfo());
-        QVERIFY(!cov.covariance());
+        MNE_VERIFY(!cov.covariance());
         cov.update(MatrixXd::Ones(2, 1));
-        QVERIFY(!cov.covariance());
+        MNE_VERIFY(!cov.covariance());
     }
 
     void computesExpectedRegularizedCovariance()
@@ -83,25 +83,25 @@ private slots:
         cov.update(block);
 
         const std::optional<Covariance> result = cov.covariance();
-        QVERIFY(result);
-        QCOMPARE(result->dim, 2);
-        QCOMPARE(result->nfree, 3);
-        QVERIFY(result->names == (StringList{"EEG001", "EEG002"}));
+        MNE_VERIFY(result);
+        MNE_COMPARE(result->dim, 2);
+        MNE_COMPARE(result->nfree, 3);
+        MNE_VERIFY(result->names == (StringList{"EEG001", "EEG002"}));
 
         // Raw sample covariance is [[1, 2], [2, 4]]. EEG regularization adds 10% of mean(diag)=0.25 to the diagonal.
-        QVERIFY((result->data - (Matrix2d() << 1.25, 2.0, 2.0, 4.25).finished()).cwiseAbs().maxCoeff() < 1e-9);
+        MNE_VERIFY((result->data - (Matrix2d() << 1.25, 2.0, 2.0, 4.25).finished()).cwiseAbs().maxCoeff() < 1e-9);
     }
 
     void blocksGiveTheCovarianceOfTheirConcatenation_data()
     {
-        QTest::addColumn<double>("halfLife");
-        QTest::newRow("all samples") << std::numeric_limits<double>::infinity();
-        QTest::newRow("half-life 4 samples") << 4.0;
+        mne::test::add_column<double>("halfLife");
+        mne::test::new_row("all samples") << std::numeric_limits<double>::infinity();
+        mne::test::new_row("half-life 4 samples") << 4.0;
     }
 
     void blocksGiveTheCovarianceOfTheirConcatenation()
     {
-        QFETCH(double, halfLife);
+        MNE_FETCH(double, halfLife);
         const MatrixXd all = wave(12);
         CovarianceStream whole(*makeSyntheticInfo(1.0), halfLife);
         whole.update(all);
@@ -112,8 +112,8 @@ private slots:
         blocks.update(all.middleCols(5, 4));
         blocks.update(all.rightCols(3));
         const Covariance result = blocks.covariance().value();
-        QCOMPARE(result.nfree, expected.nfree);
-        QVERIFY((result.data - expected.data).cwiseAbs().maxCoeff() < 1e-12 * expected.data.cwiseAbs().maxCoeff());
+        MNE_COMPARE(result.nfree, expected.nfree);
+        MNE_VERIFY((result.data - expected.data).cwiseAbs().maxCoeff() < 1e-12 * expected.data.cwiseAbs().maxCoeff());
     }
 
     void forgettingWeighsSamplesByTheirAge()
@@ -135,8 +135,8 @@ private slots:
         const MatrixXd centred = all.colwise() - all * w / v1;
         const MatrixXd raw = centred * w.asDiagonal() * centred.transpose() / (v1 - v2 / v1);
         const MatrixXd expected = raw + MatrixXd::Identity(2, 2) * 0.1 * raw.diagonal().mean();
-        QVERIFY((result.data - expected).cwiseAbs().maxCoeff() < 1e-12 * expected.cwiseAbs().maxCoeff());
-        QCOMPARE(result.nfree, static_cast<int>(std::lround(v1 * v1 / v2)));
+        MNE_VERIFY((result.data - expected).cwiseAbs().maxCoeff() < 1e-12 * expected.cwiseAbs().maxCoeff());
+        MNE_COMPARE(result.nfree, static_cast<int>(std::lround(v1 * v1 / v2)));
     }
 
     void followsAChangeInTheNoise()
@@ -160,8 +160,8 @@ private slots:
         }
         const double variance = tracking.covariance().value().data(0, 0) / 1.1;
         const double average = everything.covariance().value().data(0, 0) / 1.1;
-        QVERIFY2(std::fabs(variance - 9.0) < 0.1, qPrintable(QString::number(variance)));
-        QVERIFY2(average < 2.0, qPrintable(QString::number(average)));
+        MNE_VERIFY2(std::fabs(variance - 9.0) < 0.1, std::format("{}", variance));
+        MNE_VERIFY2(average < 2.0, std::format("{}", average));
     }
 
     void keepsPrecisionWithALargeOffset()
@@ -177,27 +177,26 @@ private slots:
         const MatrixXd raw = centred * centred.transpose() / static_cast<double>(block.cols() - 1);
         const double expected = raw(0, 1);
         const double result = cov.covariance().value().data(0, 1);
-        QVERIFY2(std::fabs(result - expected) < 1e-6 * std::fabs(expected), qPrintable(QString("%1 vs %2").arg(result).arg(expected)));
+        MNE_VERIFY2(std::fabs(result - expected) < 1e-6 * std::fabs(expected), std::format("{} vs {}", result, expected));
     }
 
     void resetStartsOver()
     {
         CovarianceStream cov(*makeSyntheticInfo());
         cov.update(wave(10));
-        QVERIFY(cov.covariance());
+        MNE_VERIFY(cov.covariance());
         cov.reset();
-        QVERIFY(!cov.covariance());
+        MNE_VERIFY(!cov.covariance());
         cov.update(MatrixXd::Ones(2, 1));
-        QVERIFY(!cov.covariance());
+        MNE_VERIFY(!cov.covariance());
     }
 
     void needsMeasurementInfo()
     {
         CovarianceStream cov{Info()};
         cov.update(MatrixXd::Ones(2, 10));
-        QVERIFY(!cov.covariance());
+        MNE_VERIFY(!cov.covariance());
     }
 };
 
-QTEST_GUILESS_MAIN(TestEngineCovarianceStream)
-#include "test_engine_covariance_stream.moc"
+MNE_TEST_MAIN(TestEngineCovarianceStream, MNE_TEST(returnsNothingUntilTwoSamples), MNE_TEST(computesExpectedRegularizedCovariance), MNE_TEST_DATA(blocksGiveTheCovarianceOfTheirConcatenation), MNE_TEST(forgettingWeighsSamplesByTheirAge), MNE_TEST(followsAChangeInTheNoise), MNE_TEST(keepsPrecisionWithALargeOffset), MNE_TEST(resetStartsOver), MNE_TEST(needsMeasurementInfo))

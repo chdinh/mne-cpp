@@ -14,19 +14,15 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/realtime.h>
 #include <mne/engine/block_executor.h>
 #include <mne/engine/compiled_graph.h>
 #include <mne/engine/node_registry.h>
 #include <mne/engine/nodes/volume_folder_source.h>
 #include <mne/io/dicom/dicom_file.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QTemporaryDir>
-#include <QtTest>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -47,6 +43,10 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+#include <string>
+#include <cmath>
+#include <memory>
+#include <cstdint>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -227,11 +227,9 @@ bool holds_volume(const VectorXd& volume, int v)
  *
  * @brief Tests the real-time fMRI folder watch.
  */
-class TestEngineVolumeFolderSource : public QObject
+class TestEngineVolumeFolderSource
 {
-    Q_OBJECT
-
-private slots:
+public:
     void dicomSlicesWrittenWhileStreaming();
     void mosaicVolumes();
     void niftiVolumes();
@@ -242,34 +240,34 @@ private slots:
 
 void TestEngineVolumeFolderSource::dicomSlicesWrittenWhileStreaming()
 {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const std::filesystem::path folder(dir.path().toStdString());
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path folder(dir.path());
     // The first volume is there before the source opens, its slices written in shuffled order
     for (const int z : {2, 0, 3, 1}) {
-        QVERIFY(write_dicom(folder / std::format("v000_s{}.dcm", z), slice_image(0, z)).has_value());
+        MNE_VERIFY(write_dicom(folder / std::format("v000_s{}.dcm", z), slice_image(0, z)).has_value());
     }
     VolumeFolderSource::Settings settings;
     settings.folder = folder;
     settings.volumes = 5;
     settings.poll = 10ms;
     auto source = VolumeFolderSource::open(settings);
-    QVERIFY(source.has_value());
-    QCOMPARE((*source)->geometry().kind, SignalGeometryKind::Volume);
-    QCOMPARE((*source)->geometry().shape, (std::array<std::uint32_t, 3>{kColumns, kRows, kSlices}));
-    QCOMPARE((*source)->repetition_time(), 2.0);
+    MNE_VERIFY(source.has_value());
+    MNE_COMPARE((*source)->geometry().kind, SignalGeometryKind::Volume);
+    MNE_COMPARE((*source)->geometry().shape, (std::array<std::uint32_t, 3>{kColumns, kRows, kSlices}));
+    MNE_COMPARE((*source)->repetition_time(), 2.0);
     // Slices 3 mm apart along z; RAS negates the axial x and y of DICOM's LPS
-    QCOMPARE((*source)->geometry().affine[0], -2.0);
-    QCOMPARE((*source)->geometry().affine[10], 3.0);
-    QCOMPARE((*source)->geometry().affine[11], 0.0);
+    MNE_COMPARE((*source)->geometry().affine[0], -2.0);
+    MNE_COMPARE((*source)->geometry().affine[10], 3.0);
+    MNE_COMPARE((*source)->geometry().affine[11], 0.0);
 
     auto capture = std::make_shared<CaptureNode>();
     NodeGraph graph;
     graph.add("fmri", *source).add("capture", capture).connect("fmri", "capture");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 1});
-    QVERIFY(compiled.has_value());
-    QCOMPARE(capture->signal().channels, Index{kColumns * kRows * kSlices});
-    QCOMPARE(capture->signal().sfreq, 0.5);
+    MNE_VERIFY(compiled.has_value());
+    MNE_COMPARE(capture->signal().channels, Index{kColumns * kRows * kSlices});
+    MNE_COMPARE(capture->signal().sfreq, 0.5);
 
     // The scanner exports four more volumes while the graph runs: one through a temporary name, one written in two halves
     std::thread scanner([&folder] {
@@ -299,128 +297,127 @@ void TestEngineVolumeFolderSource::dicomSlicesWrittenWhileStreaming()
     });
     const bool ran = BlockExecutor(*compiled).run().has_value();
     scanner.join();
-    QVERIFY(ran);
+    MNE_VERIFY(ran);
     const std::vector<VectorXd> volumes = capture->volumes();
-    QCOMPARE(volumes.size(), std::size_t{5});
+    MNE_COMPARE(volumes.size(), std::size_t{5});
     for (int v = 0; v < 5; ++v) {
-        QVERIFY2(holds_volume(volumes[static_cast<std::size_t>(v)], v), qPrintable(QString("volume %1").arg(v)));
+        MNE_VERIFY2(holds_volume(volumes[static_cast<std::size_t>(v)], v), std::format("volume {}", v));
     }
-    QCOMPARE((*source)->lost_samples(), std::uint64_t{0});
+    MNE_COMPARE((*source)->lost_samples(), std::uint64_t{0});
     // The acquisition time of each volume and the times of its slices
     const auto record = (*source)->volume_record(3);
-    QVERIFY(record.has_value());
-    QCOMPARE(record->index, std::uint64_t{3});
-    QVERIFY(std::abs(record->acquisition_time.value_or(0.0) - 36006.0) < 1e-6);
-    QCOMPARE(record->slice_times.size(), std::size_t{kSlices});
-    QVERIFY(std::abs(record->slice_times[3] - 1.5) < 1e-6);
-    QVERIFY(!(*source)->volume_record(5).has_value());
+    MNE_VERIFY(record.has_value());
+    MNE_COMPARE(record->index, std::uint64_t{3});
+    MNE_VERIFY(std::abs(record->acquisition_time.value_or(0.0) - 36006.0) < 1e-6);
+    MNE_COMPARE(record->slice_times.size(), std::size_t{kSlices});
+    MNE_VERIFY(std::abs(record->slice_times[3] - 1.5) < 1e-6);
+    MNE_VERIFY(!(*source)->volume_record(5).has_value());
     const auto summary = (*source)->result_summary("volume");
-    QVERIFY(summary.has_value());
-    QCOMPARE((*summary)["version"].to_int(), 5);
-    QCOMPARE((*summary)["slices"].to_int(), kSlices);
-    QVERIFY(!(*source)->result_summary("other").has_value());
+    MNE_VERIFY(summary.has_value());
+    MNE_COMPARE((*summary)["version"].to_int(), 5);
+    MNE_COMPARE((*summary)["slices"].to_int(), kSlices);
+    MNE_VERIFY(!(*source)->result_summary("other").has_value());
 }
 
 //=============================================================================================================
 
 void TestEngineVolumeFolderSource::mosaicVolumes()
 {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const std::filesystem::path folder(dir.path().toStdString());
-    QVERIFY(write_dicom(folder / "mosaic_000.dcm", mosaic_image(0)).has_value());
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path folder(dir.path());
+    MNE_VERIFY(write_dicom(folder / "mosaic_000.dcm", mosaic_image(0)).has_value());
     VolumeFolderSource::Settings settings;
     settings.folder = folder;
     settings.repetition_time = 0.8;
     settings.poll = 10ms;
     auto source = VolumeFolderSource::open(settings);
-    QVERIFY(source.has_value());
-    QCOMPARE((*source)->repetition_time(), 0.8);
-    QVERIFY((*source)->prepare({}, 2).has_value());
-    QVERIFY(write_dicom(folder / "mosaic_001.dcm", mosaic_image(1)).has_value());
+    MNE_VERIFY(source.has_value());
+    MNE_COMPARE((*source)->repetition_time(), 0.8);
+    MNE_VERIFY((*source)->prepare({}, 2).has_value());
+    MNE_VERIFY(write_dicom(folder / "mosaic_001.dcm", mosaic_image(1)).has_value());
     // A volume of another shape is skipped and counted
     DICOMImage other = slice_image(9, 0);
     other.images_in_acquisition = 0;
-    QVERIFY(write_dicom(folder / "mosaic_002.dcm", other).has_value());
-    QVERIFY(write_dicom(folder / "mosaic_003.dcm", mosaic_image(3)).has_value());
+    MNE_VERIFY(write_dicom(folder / "mosaic_002.dcm", other).has_value());
+    MNE_VERIFY(write_dicom(folder / "mosaic_003.dcm", mosaic_image(3)).has_value());
     MatrixXd block(kColumns * kRows * kSlices, 2);
     const std::vector<BlockWriteView> outputs{BlockWriteView(block.data(), block.rows(), 2, 0, 1.25)};
-    QVERIFY((*source)->acquire(5s).has_value());
-    QCOMPARE((*source)->acquired_samples(), Index{2});
-    QCOMPARE((*source)->acquired_first_sample(), std::uint64_t{0});
-    QVERIFY((*source)->process({}, outputs).has_value());
-    QVERIFY(holds_volume(block.col(0), 0));
-    QVERIFY(holds_volume(block.col(1), 1));
-    QVERIFY((*source)->acquire_samples(1, 5s).has_value());
-    QVERIFY((*source)->process({}, outputs).has_value());
-    QVERIFY(holds_volume(block.col(0), 3));
-    QCOMPARE((*source)->lost_samples(), std::uint64_t{1});
-    QCOMPARE((*source)->acquire(20ms).error(), EngineErrorCode::Timeout);
+    MNE_VERIFY((*source)->acquire(5s).has_value());
+    MNE_COMPARE((*source)->acquired_samples(), Index{2});
+    MNE_COMPARE((*source)->acquired_first_sample(), std::uint64_t{0});
+    MNE_VERIFY((*source)->process({}, outputs).has_value());
+    MNE_VERIFY(holds_volume(block.col(0), 0));
+    MNE_VERIFY(holds_volume(block.col(1), 1));
+    MNE_VERIFY((*source)->acquire_samples(1, 5s).has_value());
+    MNE_VERIFY((*source)->process({}, outputs).has_value());
+    MNE_VERIFY(holds_volume(block.col(0), 3));
+    MNE_COMPARE((*source)->lost_samples(), std::uint64_t{1});
+    MNE_COMPARE((*source)->acquire(20ms).error(), EngineErrorCode::Timeout);
     (*source)->stop();
-    QCOMPARE((*source)->acquire(20ms).error(), EngineErrorCode::EndOfStream);
+    MNE_COMPARE((*source)->acquire(20ms).error(), EngineErrorCode::EndOfStream);
 }
 
 //=============================================================================================================
 
 void TestEngineVolumeFolderSource::niftiVolumes()
 {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const std::filesystem::path folder(dir.path().toStdString());
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path folder(dir.path());
     write_nifti(folder / "bold_000.nii", 0);
     VolumeFolderSource::Settings settings;
     settings.folder = folder;
     settings.volumes = 2;
     settings.poll = 10ms;
     auto source = VolumeFolderSource::open(settings);
-    QVERIFY(source.has_value());
-    QCOMPARE((*source)->geometry().shape, (std::array<std::uint32_t, 3>{kColumns, kRows, kSlices}));
-    QCOMPARE((*source)->repetition_time(), 1.5);
-    QVERIFY(std::abs((*source)->geometry().voxel_size[2] - 3.0) < 1e-6);
-    QVERIFY(std::abs((*source)->geometry().affine[3] + 4.0) < 1e-4);
+    MNE_VERIFY(source.has_value());
+    MNE_COMPARE((*source)->geometry().shape, (std::array<std::uint32_t, 3>{kColumns, kRows, kSlices}));
+    MNE_COMPARE((*source)->repetition_time(), 1.5);
+    MNE_VERIFY(std::abs((*source)->geometry().voxel_size[2] - 3.0) < 1e-6);
+    MNE_VERIFY(std::abs((*source)->geometry().affine[3] + 4.0) < 1e-4);
     write_nifti(folder / "bold_001.nii", 1);
-    QVERIFY((*source)->prepare({}, 1).has_value());
+    MNE_VERIFY((*source)->prepare({}, 1).has_value());
     MatrixXd block(kColumns * kRows * kSlices, 1);
     const std::vector<BlockWriteView> outputs{BlockWriteView(block.data(), block.rows(), 1, 0, 1.0 / 1.5)};
     for (int v = 0; v < 2; ++v) {
-        QVERIFY((*source)->acquire(5s).has_value());
-        QVERIFY((*source)->process({}, outputs).has_value());
-        QVERIFY2(holds_volume(block.col(0), v), qPrintable(QString::number(v)));
+        MNE_VERIFY((*source)->acquire(5s).has_value());
+        MNE_VERIFY((*source)->process({}, outputs).has_value());
+        MNE_VERIFY2(holds_volume(block.col(0), v), std::format("{}", v));
     }
-    QCOMPARE((*source)->acquire(5s).error(), EngineErrorCode::EndOfStream);
+    MNE_COMPARE((*source)->acquire(5s).error(), EngineErrorCode::EndOfStream);
 }
 
 //=============================================================================================================
 
 void TestEngineVolumeFolderSource::registryAndErrors()
 {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const std::filesystem::path folder(dir.path().toStdString());
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path folder(dir.path());
     VolumeFolderSource::Settings settings;
     settings.folder = folder;
     settings.first_volume = 50ms;
-    QVERIFY(!VolumeFolderSource::open(settings).has_value()); // nothing arrives
+    MNE_VERIFY(!VolumeFolderSource::open(settings).has_value()); // nothing arrives
     settings.folder = folder / "missing";
-    QVERIFY(!VolumeFolderSource::open(settings).has_value());
+    MNE_VERIFY(!VolumeFolderSource::open(settings).has_value());
 
-    QVERIFY(write_dicom(folder / "slice.dcm", slice_image(0, 0)).has_value());
+    MNE_VERIFY(write_dicom(folder / "slice.dcm", slice_image(0, 0)).has_value());
     const NodeRegistry& registry = NodeRegistry::instance();
-    QVERIFY(registry.has_node("volume_folder_source"));
+    MNE_VERIFY(registry.has_node("volume_folder_source"));
     JSONObject attributes;
     attributes.insert("folder", folder.string());
     attributes.insert("slices_per_volume", 1);
     attributes.insert("poll_ms", 10);
     auto node = registry.create("volume_folder_source", attributes);
-    QVERIFY(node.has_value());
-    QCOMPARE((*node)->spec().type, std::string("volume_folder_source"));
-    QCOMPARE((*node)->spec().outputs.size(), std::size_t{1});
-    QVERIFY(!registry.create("volume_folder_source", JSONObject()).has_value());
+    MNE_VERIFY(node.has_value());
+    MNE_COMPARE((*node)->spec().type, std::string("volume_folder_source"));
+    MNE_COMPARE((*node)->spec().outputs.size(), std::size_t{1});
+    MNE_VERIFY(!registry.create("volume_folder_source", JSONObject()).has_value());
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestEngineVolumeFolderSource)
-#include "test_engine_volume_folder_source.moc"
+MNE_TEST_MAIN(TestEngineVolumeFolderSource, MNE_TEST(dicomSlicesWrittenWhileStreaming), MNE_TEST(mosaicVolumes), MNE_TEST(niftiVolumes), MNE_TEST(registryAndErrors))

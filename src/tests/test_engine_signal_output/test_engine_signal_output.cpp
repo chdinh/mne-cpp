@@ -19,8 +19,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include "../common/allocation_counter.h"
-
 #include <mne/acq/acquisition_device.h>
 #include <mne/acq/device_control.h>
 #include <mne/acq/devices/device_schemes.h>
@@ -37,13 +37,9 @@
 #include <mne/acq/stream_info.h>
 #include <mne/acq/stream_reader.h>
 #include <mne/base/json.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QTemporaryDir>
-#include <QtTest/QtTest>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/log.h>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -133,11 +129,9 @@ double read_number(AcquisitionDevice& device, const char* id)
  *
  * @brief SignalOutput into simulated-audio://: exact playback, underrun zeros, dropping, jitter.
  */
-class TestEngineSignalOutput : public QObject
+class TestEngineSignalOutput
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void devicePlaysWhatTheGraphWrote();
     void fullStreamDropsInsteadOfWaiting();
@@ -153,31 +147,31 @@ private slots:
 void TestEngineSignalOutput::initTestCase()
 {
     mne_test::install_malloc_hook();
-    QVERIFY(register_simulated_audio_scheme().ok());
-    QVERIFY(register_simulated_audio_scheme().ok());
+    MNE_VERIFY(register_simulated_audio_scheme().ok());
+    MNE_VERIFY(register_simulated_audio_scheme().ok());
 }
 
 //=============================================================================================================
 
 void TestEngineSignalOutput::devicePlaysWhatTheGraphWrote()
 {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const std::string path = dir.filePath("played.f32").toStdString();
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::string path = utf8_from_path(dir.file_path("played.f32"));
     auto device = AcquisitionDevice::open("simulated-audio://" + path + "?channels=2&sfreq=1000&period=8&buffer=4096");
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     SampleStream audio = device->findStream("audio");
-    QCOMPARE(audio.direction(), StreamDirection::Output);
-    QVERIFY(audio.timebase().domain != 0);
+    MNE_COMPARE(audio.direction(), StreamDirection::Output);
+    MNE_VERIFY(audio.timebase().domain != 0);
 
     // The whole signal goes into the ring before the device starts; 40 samples of silence lead
     const MatrixXd data = test_signal(2000);
     auto output = std::make_shared<SignalOutput>(audio, SignalOutput::Settings{.channels = {0, 1}, .gain = 2.0, .output = {.lead_samples = 40}});
-    QVERIFY(output->spec().allocation_free);
+    MNE_VERIFY(output->spec().allocation_free);
     NodeGraph graph;
     graph.add("source", std::make_shared<RecordingSource>(data, nullptr, 1000.0)).add("out", output).connect("source", "out");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 100});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     std::uint64_t allocations = 0;
     bool first = true;
     while ((*compiled)->acquire(0ns)) {
@@ -187,16 +181,16 @@ void TestEngineSignalOutput::devicePlaysWhatTheGraphWrote()
             allocations += scope.stop();
         }
         first = false;
-        QVERIFY(processed);
+        MNE_VERIFY(processed);
     }
-    QCOMPARE(output->written_samples(), std::uint64_t{2000});
-    QCOMPARE(output->dropped_samples(), std::uint64_t{0});
+    MNE_COMPARE(output->written_samples(), std::uint64_t{2000});
+    MNE_COMPARE(output->dropped_samples(), std::uint64_t{0});
     if constexpr (mne_test::kMallocCounted) {
-        QCOMPARE(allocations, std::uint64_t{0});
+        MNE_COMPARE(allocations, std::uint64_t{0});
     }
 
     // The device plays it on its clock and then zeros: 2040 frames of signal and lead, the rest underrun
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(device->start().ok());
     const auto deadline = std::chrono::steady_clock::now() + 10s;
     while (read_number(*device, "output/periods") * 8 < 2400 && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(10ms);
@@ -204,19 +198,18 @@ void TestEngineSignalOutput::devicePlaysWhatTheGraphWrote()
     device->stop();
     const double periods = read_number(*device, "output/periods");
     const double underrun = read_number(*device, "output/underrun_frames");
-    QVERIFY(periods * 8 >= 2400);
-    QCOMPARE(underrun, periods * 8 - 2040);
-    QVERIFY(audio.clock().output);
-    QCOMPARE(audio.clock().sfreq, 1000.0);
+    MNE_VERIFY(periods * 8 >= 2400);
+    MNE_COMPARE(underrun, periods * 8 - 2040);
+    MNE_VERIFY(audio.clock().output);
+    MNE_COMPARE(audio.clock().sfreq, 1000.0);
 
     const MatrixXd played = played_frames(path, 2);
-    QCOMPARE(played.cols(), static_cast<Index>(periods) * 8);
-    QVERIFY(played.leftCols(40).isZero(0.0));
+    MNE_COMPARE(played.cols(), static_cast<Index>(periods) * 8);
+    MNE_VERIFY(played.leftCols(40).isZero(0.0));
     const double error = (played.middleCols(40, 2000) - 2.0 * data).cwiseAbs().maxCoeff();
-    qInfo("simulated-audio played %lld frames: 40 lead, 2000 signal (max error %.1e, float32), %.0f underrun", static_cast<long long>(played.cols()),
-          error, underrun);
-    QVERIFY(error < 1e-6);
-    QVERIFY(played.rightCols(played.cols() - 2040).isZero(0.0));
+    mne::Log::info("simulated-audio played {} frames: 40 lead, 2000 signal (max error {:.1e}, float32), {:.0f} underrun", played.cols(), error, underrun);
+    MNE_VERIFY(error < 1e-6);
+    MNE_VERIFY(played.rightCols(played.cols() - 2040).isZero(0.0));
 }
 
 //=============================================================================================================
@@ -225,19 +218,19 @@ void TestEngineSignalOutput::fullStreamDropsInsteadOfWaiting()
 {
     // A device that does not play: the ring of 256 frames fills, then blocks are dropped, never waited for
     auto device = AcquisitionDevice::open("simulated-audio://?channels=1&sfreq=1000&period=8&buffer=256");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     auto output = std::make_shared<SignalOutput>(device->findStream("audio"), SignalOutput::Settings{});
     NodeGraph graph;
     graph.add("source", std::make_shared<RecordingSource>(test_signal(1000), nullptr, 1000.0)).add("out", output).connect("source", "out");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 50});
-    QVERIFY(compiled);
+    MNE_VERIFY(compiled);
     const auto start = std::chrono::steady_clock::now();
-    QVERIFY(BlockExecutor(*compiled).run());
+    MNE_VERIFY(BlockExecutor(*compiled).run());
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    QCOMPARE(output->written_samples() + output->dropped_samples(), std::uint64_t{1000});
-    QVERIFY(output->written_samples() <= 256);
-    QVERIFY(output->dropped_samples() >= 744);
-    QVERIFY(ms < 1000.0);
+    MNE_COMPARE(output->written_samples() + output->dropped_samples(), std::uint64_t{1000});
+    MNE_VERIFY(output->written_samples() <= 256);
+    MNE_VERIFY(output->dropped_samples() >= 744);
+    MNE_VERIFY(ms < 1000.0);
 }
 
 //=============================================================================================================
@@ -245,24 +238,24 @@ void TestEngineSignalOutput::fullStreamDropsInsteadOfWaiting()
 void TestEngineSignalOutput::rejectsWhatItCannotPlay()
 {
     auto device = AcquisitionDevice::open("simulated-audio://?channels=2&sfreq=1000");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     SampleStream audio = device->findStream("audio");
     const std::array<SignalInfo, 1> in{{{4, 1000.0, nullptr}}};
-    QCOMPARE(SignalOutput(audio, {}).prepare(in, 10).has_value(), true);
-    QCOMPARE(SignalOutput(audio, {.channels = {0, 1, 2}}).prepare(in, 10).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(SignalOutput(audio, {.channels = {7}}).prepare(in, 10).error().code, EngineErrorCode::ShapeMismatch);
+    MNE_COMPARE(SignalOutput(audio, {}).prepare(in, 10).has_value(), true);
+    MNE_COMPARE(SignalOutput(audio, {.channels = {0, 1, 2}}).prepare(in, 10).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(SignalOutput(audio, {.channels = {7}}).prepare(in, 10).error().code, EngineErrorCode::ShapeMismatch);
     const std::array<SignalInfo, 1> slow{{{2, 500.0, nullptr}}};
-    QCOMPARE(SignalOutput(audio, {}).prepare(slow, 10).error().code, EngineErrorCode::InvalidParameter);
-    QCOMPARE(SignalOutput(audio, {}).prepare(std::span<const SignalInfo>(), 10).error().code, EngineErrorCode::ShapeMismatch);
-    QCOMPARE(SignalOutput(SampleStream(), {}).prepare(in, 10).error().code, EngineErrorCode::Source);
+    MNE_COMPARE(SignalOutput(audio, {}).prepare(slow, 10).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(SignalOutput(audio, {}).prepare(std::span<const SignalInfo>(), 10).error().code, EngineErrorCode::ShapeMismatch);
+    MNE_COMPARE(SignalOutput(SampleStream(), {}).prepare(in, 10).error().code, EngineErrorCode::Source);
 
     // The stream ended with the first node, the last that wrote it: a new node cannot write it any more
-    QCOMPARE(SignalOutput(audio, {}).prepare(in, 10).error().code, EngineErrorCode::Source);
+    MNE_COMPARE(SignalOutput(audio, {}).prepare(in, 10).error().code, EngineErrorCode::Source);
     auto fresh = AcquisitionDevice::open("simulated-audio://?channels=2&sfreq=1000");
-    QVERIFY(fresh);
+    MNE_VERIFY(fresh);
     SignalOutput unprepared(fresh->findStream("audio"), {});
-    QCOMPARE(unprepared.process({}, {}).error(), EngineErrorCode::NotPrepared);
-    QCOMPARE(SignalOutput(fresh->findStream("audio"), {.output = {.lead_samples = -1}}).prepare(in, 10).error().code, EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(unprepared.process({}, {}).error(), EngineErrorCode::NotPrepared);
+    MNE_COMPARE(SignalOutput(fresh->findStream("audio"), {.output = {.lead_samples = -1}}).prepare(in, 10).error().code, EngineErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -271,23 +264,23 @@ void TestEngineSignalOutput::realTimeOutputJitter()
 {
     // synthetic:// at 1 kHz in blocks of 10 ms drives a 1 kHz output with periods of 8 ms and a margin of 30 ms
     auto source = StreamSource::open("synthetic://?eeg=2&stim=0&sfreq=1000&block=10&duration=3");
-    QVERIFY2(source, source ? "" : source.error().message.c_str());
+    MNE_VERIFY2(source, source ? "" : source.error().message.c_str());
     // The device clock as a time-constraint (macOS) or SCHED_FIFO (Linux) thread where the system allows it
     const char* uri = "simulated-audio://?channels=2&sfreq=1000&period=8&buffer=1024";
     bool realtime = true;
     auto device = AcquisitionDevice::open(std::string(uri) + "&priority=realtime");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     if (!device->start().ok()) {
         realtime = false;
         device = AcquisitionDevice::open(uri);
-        QVERIFY(device && device->start().ok());
+        MNE_VERIFY(device && device->start().ok());
     }
     auto output = std::make_shared<SignalOutput>(device->findStream("audio"), SignalOutput::Settings{.gain = 1e4, .output = {.lead_samples = 30}});
     NodeGraph graph;
     graph.add("source", *source).add("out", output).connect("source", "out");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 10});
-    QVERIFY(compiled);
-    QVERIFY(BlockExecutor(*compiled).run());
+    MNE_VERIFY(compiled);
+    MNE_VERIFY(BlockExecutor(*compiled).run());
     device->stop();
 
     const double periods = read_number(*device, "output/periods");
@@ -296,16 +289,12 @@ void TestEngineSignalOutput::realTimeOutputJitter()
     const double p99 = read_number(*device, "output/jitter_p99");
     const double p999 = read_number(*device, "output/jitter_p999");
     const double worst = read_number(*device, "output/jitter_max");
-    qInfo("output jitter of the device clock (%s priority) over %.0f periods of 8 ms: p50 %.1f us, p99 %.1f us, p99.9 %.1f us, max %.1f us",
-          realtime ? "realtime" : "normal", periods, p50, p99, p999, worst);
-    qInfo("graph -> output: %llu samples written, %llu dropped, %llu played as underrun after the first block (device: %.0f frames of underrun "
-          "in all, including the start)",
-          static_cast<unsigned long long>(output->written_samples()), static_cast<unsigned long long>(output->dropped_samples()),
-          static_cast<unsigned long long>(output->underrun_samples()), underrun);
-    QVERIFY(periods >= 300);
-    QVERIFY(p50 >= 0.0 && p50 <= p99 && p99 <= p999);
-    QVERIFY(output->written_samples() >= 2900);
-    QCOMPARE(output->dropped_samples(), std::uint64_t{0});
+    mne::Log::info("output jitter of the device clock ({} priority) over {:.0f} periods of 8 ms: p50 {:.1f} us, p99 {:.1f} us, p99.9 {:.1f} us, max {:.1f} us", realtime ? "realtime" : "normal", periods, p50, p99, p999, worst);
+    mne::Log::info("graph -> output: {} samples written, {} dropped, {} played as underrun after the first block (device: {:.0f} frames of underrun in all, including the start)", static_cast<unsigned long long>(output->written_samples()), static_cast<unsigned long long>(output->dropped_samples()), static_cast<unsigned long long>(output->underrun_samples()), underrun);
+    MNE_VERIFY(periods >= 300);
+    MNE_VERIFY(p50 >= 0.0 && p50 <= p99 && p99 <= p999);
+    MNE_VERIFY(output->written_samples() >= 2900);
+    MNE_COMPARE(output->dropped_samples(), std::uint64_t{0});
 }
 
 //=============================================================================================================
@@ -324,9 +313,9 @@ void TestEngineSignalOutput::replacingTheNodeKeepsTheStream()
     options.capacitySamples = 1024;
     options.lockMemory = false;
     auto line = OutputCapture::create(info, options);
-    QVERIFY(line);
+    MNE_VERIFY(line);
     auto played = line->capture().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(played);
+    MNE_VERIFY(played);
     const auto graph_of = [](const std::shared_ptr<SignalOutput>& node, double level) {
         NodeGraph graph;
         graph.add("source", std::make_shared<RecordingSource>(MatrixXd::Constant(1, 500, level), nullptr, 1000.0)).add("out", node).connect("source", "out");
@@ -336,43 +325,43 @@ void TestEngineSignalOutput::replacingTheNodeKeepsTheStream()
     // The old graph plays two blocks; the new graph's node prepares while the old one still holds the writer
     auto oldNode = std::make_shared<SignalOutput>(line->output(), SignalOutput::Settings{});
     auto oldGraph = graph_of(oldNode, 0.25);
-    QVERIFY(oldGraph);
+    MNE_VERIFY(oldGraph);
     auto newNode = std::make_shared<SignalOutput>(line->output(), SignalOutput::Settings{});
     auto newGraph = graph_of(newNode, 0.5);
-    QVERIFY(newGraph);
+    MNE_VERIFY(newGraph);
     for (int block = 0; block < 2; ++block) {
-        QVERIFY((*oldGraph)->acquire(0ns) && (*oldGraph)->process());
-        QVERIFY(line->play(50).ok());
+        MNE_VERIFY((*oldGraph)->acquire(0ns) && (*oldGraph)->process());
+        MNE_VERIFY(line->play(50).ok());
     }
     // The swap: the old graph and its node go, the stream goes on with the new node
     oldGraph->reset();
     oldNode.reset();
     for (int block = 0; block < 2; ++block) {
-        QVERIFY((*newGraph)->acquire(0ns) && (*newGraph)->process());
-        QVERIFY(line->play(50).ok());
+        MNE_VERIFY((*newGraph)->acquire(0ns) && (*newGraph)->process());
+        MNE_VERIFY(line->play(50).ok());
     }
     std::vector<float> emitted(200, -1.0F);
     std::size_t done = 0;
     while (done < emitted.size()) {
         auto view = played->acquire(1, 0ns, emitted.size() - done);
-        QVERIFY(view);
-        QVERIFY(decode(*view, StridedMatrixRef<float>::columnMajor(emitted.data() + done, 1, view->sampleCount())).ok());
+        MNE_VERIFY(view);
+        MNE_VERIFY(decode(*view, StridedMatrixRef<float>::columnMajor(emitted.data() + done, 1, view->sampleCount())).ok());
         done += view->sampleCount();
-        QVERIFY(played->release(*view).ok());
+        MNE_VERIFY(played->release(*view).ok());
     }
-    QCOMPARE(emitted[0], 0.25F);
-    QCOMPARE(emitted[99], 0.25F);
-    QCOMPARE(emitted[100], 0.5F);
-    QCOMPARE(emitted[199], 0.5F);
-    QCOMPARE(newNode->written_samples(), std::uint64_t{100});
-    QCOMPARE(line->stats().fill, std::uint64_t{0});
+    MNE_COMPARE(emitted[0], 0.25F);
+    MNE_COMPARE(emitted[99], 0.25F);
+    MNE_COMPARE(emitted[100], 0.5F);
+    MNE_COMPARE(emitted[199], 0.5F);
+    MNE_COMPARE(newNode->written_samples(), std::uint64_t{100});
+    MNE_COMPARE(line->stats().fill, std::uint64_t{0});
 
     // With the last node the stream ends: its readers drain it and then see the end
     newGraph->reset();
     newNode.reset();
-    QVERIFY(line->play(10).ok());
+    MNE_VERIFY(line->play(10).ok());
     auto rest = line->output().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(!rest || !rest->acquire(1, 0ns));
+    MNE_VERIFY(!rest || !rest->acquire(1, 0ns));
 }
 
 //=============================================================================================================
@@ -381,27 +370,27 @@ void TestEngineSignalOutput::personOutputAndHoldFollowTheStream()
 {
     // Sound reaches a person through the senses, a stimulator's current stimulates, an analog line reaches nobody
     auto device = AcquisitionDevice::open("simulated-audio://?channels=1&sfreq=1000");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     SampleStream audio = device->findStream("audio");
-    QCOMPARE(SignalOutput(audio, {}).spec().person_output, PersonOutput::Sensory);
-    QCOMPARE(SignalOutput(audio, {.person_output = PersonOutput::Stimulation}).spec().person_output, PersonOutput::Stimulation);
-    QCOMPARE(SignalOutput(audio, {}).spec().type, std::string("signal_output"));
+    MNE_COMPARE(SignalOutput(audio, {}).spec().person_output, PersonOutput::Sensory);
+    MNE_COMPARE(SignalOutput(audio, {.person_output = PersonOutput::Stimulation}).spec().person_output, PersonOutput::Stimulation);
+    MNE_COMPARE(SignalOutput(audio, {}).spec().type, std::string("signal_output"));
     StreamInfo info;
     info.direction = StreamDirection::Output;
     info.channels.resize(2);
-    QCOMPARE(person_output_of(info), PersonOutput::None);
+    MNE_COMPARE(person_output_of(info), PersonOutput::None);
     info.channels[1].kind = StreamChannelKind::Light;
-    QCOMPARE(person_output_of(info), PersonOutput::Sensory);
+    MNE_COMPARE(person_output_of(info), PersonOutput::Sensory);
     info.channels[0].kind = StreamChannelKind::MagneticStim;
-    QCOMPARE(person_output_of(info), PersonOutput::Stimulation);
+    MNE_COMPARE(person_output_of(info), PersonOutput::Stimulation);
 
     // The declared hold of the node's safety settings goes into the stream's description
-    QVERIFY(!audio.info()->holdLastDeclared);
+    MNE_VERIFY(!audio.info()->holdLastDeclared);
     const std::array<SignalInfo, 1> in{{{1, 1000.0, nullptr}}};
     SignalOutput holding(audio, {.output = {.lead_samples = 0, .hold_on_underrun = true}});
-    QVERIFY(holding.prepare(in, 10));
-    QVERIFY(audio.info()->holdLastDeclared);
-    QVERIFY(holding.output_settings().hold_on_underrun);
+    MNE_VERIFY(holding.prepare(in, 10));
+    MNE_VERIFY(audio.info()->holdLastDeclared);
+    MNE_VERIFY(holding.output_settings().hold_on_underrun);
 }
 
 //=============================================================================================================
@@ -409,41 +398,40 @@ void TestEngineSignalOutput::personOutputAndHoldFollowTheStream()
 void TestEngineSignalOutput::registryCreatesOutputNodes()
 {
     const NodeRegistry& registry = NodeRegistry::instance();
-    QVERIFY(registry.has_node("signal_output") && registry.has_node("trigger_output"));
+    MNE_VERIFY(registry.has_node("signal_output") && registry.has_node("trigger_output"));
     auto audio = registry.create("signal_output", JSONObject{{"uri", "simulated-audio://?channels=2&sfreq=1000"}, {"channels", JSONArray{1, 0}}, {"gain", 0.5}, {"lead_samples", 20}, {"person_output", "stimulation"}});
-    QVERIFY2(audio, audio ? "" : audio.error().message.c_str());
+    MNE_VERIFY2(audio, audio ? "" : audio.error().message.c_str());
     const auto signal = std::dynamic_pointer_cast<SignalOutput>(*audio);
-    QVERIFY(signal);
-    QCOMPARE(signal->settings().channels, (std::vector<int>{1, 0}));
-    QCOMPARE(signal->settings().gain, 0.5);
-    QCOMPARE(signal->output_settings().lead_samples, Index{20});
-    QCOMPARE(signal->spec().person_output, PersonOutput::Stimulation);
+    MNE_VERIFY(signal);
+    MNE_COMPARE(signal->settings().channels, (std::vector<int>{1, 0}));
+    MNE_COMPARE(signal->settings().gain, 0.5);
+    MNE_COMPARE(signal->output_settings().lead_samples, Index{20});
+    MNE_COMPARE(signal->spec().person_output, PersonOutput::Stimulation);
 
     // The node owns the device it opened and starts it in prepare()
     NodeGraph graph;
     graph.add("source", std::make_shared<RecordingSource>(MatrixXd::Constant(2, 300, 0.1), nullptr, 1000.0)).add("out", *audio).connect("source", "out");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 30});
-    QVERIFY(compiled);
-    QVERIFY(BlockExecutor(*compiled).run());
-    QCOMPARE(signal->written_samples() + signal->dropped_samples(), std::uint64_t{300});
+    MNE_VERIFY(compiled);
+    MNE_VERIFY(BlockExecutor(*compiled).run());
+    MNE_COMPARE(signal->written_samples() + signal->dropped_samples(), std::uint64_t{300});
 
     auto trigger = registry.create("trigger_output", JSONObject{{"uri", "synthetic://?trigger_out=1&realtime=0"}, {"stream", "trigger_out"}, {"pulse_samples", 2}});
-    QVERIFY2(trigger, trigger ? "" : trigger.error().message.c_str());
-    QCOMPARE((*trigger)->spec().person_output, PersonOutput::None);
-    QCOMPARE(std::dynamic_pointer_cast<TriggerOutput>(*trigger)->settings().pulse_samples, 2);
+    MNE_VERIFY2(trigger, trigger ? "" : trigger.error().message.c_str());
+    MNE_COMPARE((*trigger)->spec().person_output, PersonOutput::None);
+    MNE_COMPARE(std::dynamic_pointer_cast<TriggerOutput>(*trigger)->settings().pulse_samples, 2);
 
     const auto code = [&registry](const char* type, const JSONObject& attributes) {
         return registry.create(type, attributes).error().code;
     };
-    QCOMPARE(code("signal_output", {}), EngineErrorCode::InvalidParameter);
-    QCOMPARE(code("signal_output", JSONObject{{"uri", "simulated-audio://"}, {"person_output", "loud"}}), EngineErrorCode::InvalidParameter);
-    QCOMPARE(code("signal_output", JSONObject{{"uri", "nosuch://"}}), EngineErrorCode::Source);
-    QCOMPARE(code("trigger_output", JSONObject{{"uri", "simulated-audio://"}, {"stream", "trigger_out"}}), EngineErrorCode::Source);
+    MNE_COMPARE(code("signal_output", {}), EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(code("signal_output", JSONObject{{"uri", "simulated-audio://"}, {"person_output", "loud"}}), EngineErrorCode::InvalidParameter);
+    MNE_COMPARE(code("signal_output", JSONObject{{"uri", "nosuch://"}}), EngineErrorCode::Source);
+    MNE_COMPARE(code("trigger_output", JSONObject{{"uri", "simulated-audio://"}, {"stream", "trigger_out"}}), EngineErrorCode::Source);
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestEngineSignalOutput)
-#include "test_engine_signal_output.moc"
+MNE_TEST_MAIN(TestEngineSignalOutput, MNE_TEST(devicePlaysWhatTheGraphWrote), MNE_TEST(fullStreamDropsInsteadOfWaiting), MNE_TEST(rejectsWhatItCannotPlay), MNE_TEST(realTimeOutputJitter), MNE_TEST(replacingTheNodeKeepsTheStream), MNE_TEST(personOutputAndHoldFollowTheStream), MNE_TEST(registryCreatesOutputNodes))
