@@ -57,6 +57,7 @@
     "tests_by_relation": {
       "cross-validated-static": [
         "test_analyze_core",
+        "test_analyze_dipoles",
         "test_analyze_headless",
         "test_anonymize_core",
         "test_beamformer_python",
@@ -155,6 +156,12 @@
     "source": "doc/release/v3.0.0/mne-python-gap.json"
   },
   "percent_claims": [
+    {
+      "path": "doc/website/docs/manual/analyze.mdx",
+      "line": 364,
+      "text": "95 % confidence ellipsoid. The defaults are MNE-Python",
+      "status": "unsupported"
+    },
     {
       "path": "doc/dev-notes/gap-analysis.md",
       "line": 17,

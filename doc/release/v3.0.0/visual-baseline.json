@@ -2,8 +2,8 @@
   "schema_version": 1,
   "generated_by": "scripts/quality/audit_visual_assets.py",
   "summary": {
-    "manifest_shots": 61,
-    "referenced_images": 61,
+    "manifest_shots": 66,
+    "referenced_images": 66,
     "referenced_without_producer": 0,
     "produced_without_consumer": 0,
     "implemented_kinds": [
@@ -194,6 +194,42 @@
       ]
     },
     {
+      "id": "mne-analyze/dipoles-brain",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        700
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/dipoles-courses",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        520
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/dipoles-mri",
+      "kind": "mne_analyze_window",
+      "size": [
+        900,
+        360
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
       "id": "mne-analyze/evoked",
       "kind": "mne_analyze_window",
       "size": [
@@ -339,6 +375,30 @@
     },
     {
       "id": "mne-analyze/step-covariance",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/step-dipoles",
+      "kind": "mne_analyze_window",
+      "size": [
+        1440,
+        900
+      ],
+      "producer": "implemented",
+      "consumers": [
+        "doc/website/docs/manual/analyze.mdx"
+      ]
+    },
+    {
+      "id": "mne-analyze/step-dipoles-dark",
       "kind": "mne_analyze_window",
       "size": [
         1440,

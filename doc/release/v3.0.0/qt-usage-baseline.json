@@ -260,7 +260,7 @@
     "scan_root": "src/tools",
     "kept": {},
     "summary": {
-      "units": 86,
+      "units": 87,
       "with_qt": [
         "acquisition/mne_acq"
       ],
@@ -269,7 +269,7 @@
       "ui_replaceable_tokens": 0,
       "ui_files": 1,
       "non_ui_files": 0,
-      "files": 168
+      "files": 169
     },
     "units": {
       "acquisition/mne_acq": {
@@ -749,6 +749,16 @@
         "non_ui_files": 0,
         "modules": []
       },
+      "inverse/mne_dipole_fit": {
+        "tokens": 0,
+        "by_category": {},
+        "non_ui_tokens": 0,
+        "ui_replaceable_tokens": 0,
+        "files": 1,
+        "ui_files": 0,
+        "non_ui_files": 0,
+        "modules": []
+      },
       "inverse/mne_inverse_operator": {
         "tokens": 0,
         "by_category": {},
@@ -1149,16 +1159,14 @@
       }
     },
     "summary": {
-      "units": 5,
-      "with_qt": [
-        "mne_dipole_fit"
-      ],
-      "tokens": 1,
+      "units": 4,
+      "with_qt": [],
+      "tokens": 0,
       "non_ui_tokens": 0,
       "ui_replaceable_tokens": 0,
-      "ui_files": 1,
+      "ui_files": 0,
       "non_ui_files": 0,
-      "files": 93
+      "files": 94
     },
     "units": {
       "mne_analyze": {
@@ -1166,7 +1174,7 @@
         "by_category": {},
         "non_ui_tokens": 0,
         "ui_replaceable_tokens": 0,
-        "files": 29,
+        "files": 31,
         "ui_files": 0,
         "non_ui_files": 0,
         "modules": []
@@ -1190,20 +1198,6 @@
         "ui_files": 0,
         "non_ui_files": 0,
         "modules": []
-      },
-      "mne_dipole_fit": {
-        "tokens": 1,
-        "by_category": {
-          "other": 1
-        },
-        "non_ui_tokens": 0,
-        "ui_replaceable_tokens": 0,
-        "files": 1,
-        "ui_files": 1,
-        "non_ui_files": 0,
-        "modules": [
-          "Widgets"
-        ]
       },
       "mne_scan": {
         "tokens": 0,
@@ -2202,7 +2196,7 @@
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
     "summary": {
-      "units": 341,
+      "units": 342,
       "with_qt": [
         "test_acq_acquisition_device",
         "test_acq_blochsim",
@@ -2331,7 +2325,6 @@
         "test_inv_cov_python",
         "test_inv_dipole_rap_mne",
         "test_inv_eloreta_python",
-        "test_inv_loreta",
         "test_inv_noise_whitener",
         "test_inv_raw_data_python",
         "test_inv_raw_proj_comp",
@@ -2572,7 +2565,6 @@
         "test_inv_cov_python",
         "test_inv_dipole_rap_mne",
         "test_inv_eloreta_python",
-        "test_inv_loreta",
         "test_inv_noise_whitener",
         "test_inv_raw_data_python",
         "test_inv_raw_proj_comp",
@@ -2681,8 +2673,8 @@
         "test_viz_qt_viewstate",
         "test_viz_render"
       ],
-      "tokens": 33777,
-      "testing_tokens": 21866
+      "tokens": 33734,
+      "testing_tokens": 21842
     },
     "units": {
       "test_acq_acquisition_device": {
@@ -2905,6 +2897,14 @@
         ]
       },
       "test_analyze_core": {
+        "tokens": 0,
+        "by_category": {},
+        "files": 1,
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
+      },
+      "test_analyze_dipoles": {
         "tokens": 0,
         "by_category": {},
         "files": 1,
@@ -5264,20 +5264,12 @@
         ]
       },
       "test_inv_loreta": {
-        "tokens": 43,
-        "by_category": {
-          "files": 7,
-          "objects_signals": 4,
-          "strings": 8,
-          "testing": 24
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_inv_noise_whitener": {
         "tokens": 32,

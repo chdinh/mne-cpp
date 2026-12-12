@@ -14,7 +14,7 @@
   },
   "gates": {
     "G1_test_integrity": {
-      "registered": 338,
+      "registered": 339,
       "conditional": 6,
       "unregistered": 3,
       "without_labels": 0,
@@ -49,6 +49,7 @@
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
           "test_analyze_core",
+          "test_analyze_dipoles",
           "test_analyze_headless",
           "test_analyze_window",
           "test_anonymize_core",
@@ -200,6 +201,7 @@
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
           "test_analyze_core",
+          "test_analyze_dipoles",
           "test_analyze_headless",
           "test_analyze_window",
           "test_anonymize_core",
@@ -351,6 +353,7 @@
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
           "test_analyze_core",
+          "test_analyze_dipoles",
           "test_analyze_headless",
           "test_analyze_window",
           "test_anonymize_core",
@@ -502,6 +505,7 @@
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
           "test_analyze_core",
+          "test_analyze_dipoles",
           "test_analyze_headless",
           "test_analyze_window",
           "test_anonymize_core",
@@ -653,6 +657,7 @@
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
           "test_analyze_core",
+          "test_analyze_dipoles",
           "test_analyze_headless",
           "test_analyze_window",
           "test_anonymize_core",
@@ -804,6 +809,7 @@
           "test_acq_stream_timebase",
           "test_acq_thread_policy",
           "test_analyze_core",
+          "test_analyze_dipoles",
           "test_analyze_headless",
           "test_analyze_window",
           "test_anonymize_core",
@@ -964,15 +970,15 @@
       }
     },
     "G3_api_documentation": {
-      "public_api_units": 827,
+      "public_api_units": 829,
       "exported_not_registered": 5,
-      "example_eligible": 618,
+      "example_eligible": 619,
       "eligible_backed_percent": 99.19,
-      "snippets": 653,
-      "registered_test_percent": 88.93
+      "snippets": 655,
+      "registered_test_percent": 88.96
     },
     "G4_screenshots": {
-      "referenced_images": 61,
+      "referenced_images": 66,
       "referenced_without_producer": 0,
       "doc_shots_run_in_ci": true,
       "placeholder_workflows": 0,
@@ -1027,7 +1033,7 @@
         "with_qt_outside_design": []
       },
       "tools": {
-        "count": 86,
+        "count": 87,
         "with_qt": [
           "acquisition/mne_acq"
         ],
@@ -1038,10 +1044,10 @@
         "with_qt_outside_window": []
       },
       "applications": {
-        "count": 5,
-        "tokens": 1,
+        "count": 4,
+        "tokens": 0,
         "non_ui_tokens": 0,
-        "ui_files": 1,
+        "ui_files": 0,
         "non_ui_files": 0,
         "with_non_ui_qt": []
       },
