@@ -14,16 +14,11 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/acq/acq.h>
 #if defined(__linux__)
 #include <sys/resource.h>
 #endif
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest/QtTest>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -33,6 +28,8 @@
 #include <atomic>
 #include <thread>
 #include <vector>
+#include <string>
+#include <cstdint>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -52,11 +49,9 @@ constexpr bool kCanPin = true;
 
 //=============================================================================================================
 
-class TestThreadPolicy : public QObject
+class TestThreadPolicy
 {
-    Q_OBJECT
-
-private slots:
+public:
     void testNumaNodeCpus();
     void testPinThisThread();
     void testPinRejectsBadCpus();
@@ -72,13 +67,13 @@ private slots:
 void TestThreadPolicy::testNumaNodeCpus()
 {
     auto cpus = numa_node_cpus(0);
-    QVERIFY(cpus);
-    QVERIFY(!cpus->empty());
-    QVERIFY(std::is_sorted(cpus->begin(), cpus->end()));
-    QVERIFY(std::adjacent_find(cpus->begin(), cpus->end()) == cpus->end());
-    QVERIFY(cpus->back() < std::max(1U, std::thread::hardware_concurrency()) + 4096U);
-    QVERIFY(numa_node_cpus(-1).error() == StreamErrorCode::InvalidParameter);
-    QVERIFY(numa_node_cpus(1 << 20).error() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(cpus);
+    MNE_VERIFY(!cpus->empty());
+    MNE_VERIFY(std::is_sorted(cpus->begin(), cpus->end()));
+    MNE_VERIFY(std::adjacent_find(cpus->begin(), cpus->end()) == cpus->end());
+    MNE_VERIFY(cpus->back() < std::max(1U, std::thread::hardware_concurrency()) + 4096U);
+    MNE_VERIFY(numa_node_cpus(-1).error() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(numa_node_cpus(1 << 20).error() == StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -104,14 +99,14 @@ void TestThreadPolicy::testPinThisThread()
     });
     worker.join();
     if (!kCanPin) {
-        QVERIFY(pinned.code() == StreamErrorCode::PlatformUnsupported);
-        QVERIFY(std::all_of(seen.begin(), seen.end(), [](int cpu) { return cpu == -1; }));
+        MNE_VERIFY(pinned.code() == StreamErrorCode::PlatformUnsupported);
+        MNE_VERIFY(std::all_of(seen.begin(), seen.end(), [](int cpu) { return cpu == -1; }));
         return;
     }
-    QVERIFY2(pinned.ok(), pinned.text().c_str());
-    QVERIFY(unpinned.ok());
-    QVERIFY(target >= 0);
-    QVERIFY(std::all_of(seen.begin(), seen.end(), [&](int cpu) { return cpu == target; }));
+    MNE_VERIFY2(pinned.ok(), pinned.text().c_str());
+    MNE_VERIFY(unpinned.ok());
+    MNE_VERIFY(target >= 0);
+    MNE_VERIFY(std::all_of(seen.begin(), seen.end(), [&](int cpu) { return cpu == target; }));
 }
 
 //=============================================================================================================
@@ -119,13 +114,13 @@ void TestThreadPolicy::testPinThisThread()
 void TestThreadPolicy::testPinRejectsBadCpus()
 {
     const StreamErrorCode expected = kCanPin ? StreamErrorCode::InvalidParameter : StreamErrorCode::PlatformUnsupported;
-    QVERIFY(pin_this_thread({}).code() == expected);
+    MNE_VERIFY(pin_this_thread({}).code() == expected);
     const unsigned missing = 1U << 20;
-    QVERIFY(pin_this_thread(std::span<const unsigned>(&missing, 1)).code() == expected);
+    MNE_VERIFY(pin_this_thread(std::span<const unsigned>(&missing, 1)).code() == expected);
     ThreadPolicy policy;
-    QVERIFY(apply_thread_policy(policy).ok()); // no CPUs, normal priority: nothing to change
+    MNE_VERIFY(apply_thread_policy(policy).ok()); // no CPUs, normal priority: nothing to change
     policy.cpus = {missing};
-    QVERIFY(apply_thread_policy(policy).code() == expected);
+    MNE_VERIFY(apply_thread_policy(policy).code() == expected);
 }
 
 //=============================================================================================================
@@ -152,7 +147,7 @@ void TestThreadPolicy::testPriority()
 #else
         const bool refused = false;
 #endif
-        QVERIFY2(e.ok() || refused, (std::to_string(i) + ": " + e.text()).c_str());
+        MNE_VERIFY2(e.ok() || refused, (std::to_string(i) + ": " + e.text()).c_str());
     }
 }
 
@@ -161,27 +156,27 @@ void TestThreadPolicy::testPriority()
 void TestThreadPolicy::testPriorityPermissionDenied()
 {
 #if !defined(__linux__)
-    QSKIP("RLIMIT_RTPRIO limits realtime priorities on Linux only");
+    MNE_SKIP("RLIMIT_RTPRIO limits realtime priorities on Linux only");
 #else
     // Without CAP_SYS_NICE a soft RLIMIT_RTPRIO of 0 refuses SCHED_FIFO; that is PermissionDenied, not DeviceIo.
     rlimit original{};
-    QCOMPARE(getrlimit(RLIMIT_RTPRIO, &original), 0);
+    MNE_COMPARE(getrlimit(RLIMIT_RTPRIO, &original), 0);
     rlimit none = original;
     none.rlim_cur = 0;
-    QCOMPARE(setrlimit(RLIMIT_RTPRIO, &none), 0);
+    MNE_COMPARE(setrlimit(RLIMIT_RTPRIO, &none), 0);
     StreamError refused;
     std::thread worker([&refused] {
         refused = set_this_thread_priority(ThreadPriority::Realtime);
         static_cast<void>(set_this_thread_priority(ThreadPriority::Normal));
     });
     worker.join();
-    QCOMPARE(setrlimit(RLIMIT_RTPRIO, &original), 0);
+    MNE_COMPARE(setrlimit(RLIMIT_RTPRIO, &original), 0);
     if (refused.ok()) {
-        QSKIP("this process may raise its priority without a limit (CAP_SYS_NICE)");
+        MNE_SKIP("this process may raise its priority without a limit (CAP_SYS_NICE)");
     }
-    QCOMPARE(refused.code(), StreamErrorCode::PermissionDenied);
-    QVERIFY(refused.context().starts_with("SCHED_FIFO: "));
-    QVERIFY(refused.text().starts_with(stream_error_info(StreamErrorCode::PermissionDenied).message));
+    MNE_COMPARE(refused.code(), StreamErrorCode::PermissionDenied);
+    MNE_VERIFY(refused.context().starts_with("SCHED_FIFO: "));
+    MNE_VERIFY(refused.text().starts_with(stream_error_info(StreamErrorCode::PermissionDenied).message));
 #endif
 }
 
@@ -191,62 +186,61 @@ void TestThreadPolicy::testStartThread()
 {
     std::atomic<int> runs{0};
     auto thread = start_thread({}, [&runs] { ++runs; });
-    QVERIFY(thread);
+    MNE_VERIFY(thread);
     thread->join();
-    QCOMPARE(runs.load(), 1);
+    MNE_COMPARE(runs.load(), 1);
 
     // A refused policy runs nothing and leaves no thread behind
     ThreadPolicy refused;
     refused.cpus = {1U << 20};
     auto none = start_thread(refused, [&runs] { ++runs; });
-    QVERIFY(!none);
-    QCOMPARE(none.error().code(), kCanPin ? StreamErrorCode::InvalidParameter : StreamErrorCode::PlatformUnsupported);
-    QCOMPARE(runs.load(), 1);
+    MNE_VERIFY(!none);
+    MNE_COMPARE(none.error().code(), kCanPin ? StreamErrorCode::InvalidParameter : StreamErrorCode::PlatformUnsupported);
+    MNE_COMPARE(runs.load(), 1);
 }
 
 //=============================================================================================================
 
 void TestThreadPolicy::testBackendThreadPolicy_data()
 {
-    QTest::addColumn<QString>("params");
-    QTest::addColumn<int>("openError");
-    QTest::addColumn<int>("startError");
+    mne::test::add_column<std::string>("params");
+    mne::test::add_column<int>("openError");
+    mne::test::add_column<int>("startError");
     const int none = int(StreamErrorCode::None);
     const int bad = int(StreamErrorCode::InvalidParameter);
-    QTest::newRow("default") << "" << none << none;
-    QTest::newRow("normal priority") << "&priority=normal" << none << none;
-    QTest::newRow("unknown priority") << "&priority=turbo" << bad << none;
-    QTest::newRow("cpu list") << "&cpus=0" << none << (kCanPin ? none : int(StreamErrorCode::PlatformUnsupported));
-    QTest::newRow("not a number") << "&cpus=0,x" << bad << none;
-    QTest::newRow("empty list") << "&cpus=" << bad << none;
-    QTest::newRow("no such cpu") << "&cpus=1048576" << none << (kCanPin ? bad : int(StreamErrorCode::PlatformUnsupported));
+    mne::test::new_row("default") << "" << none << none;
+    mne::test::new_row("normal priority") << "&priority=normal" << none << none;
+    mne::test::new_row("unknown priority") << "&priority=turbo" << bad << none;
+    mne::test::new_row("cpu list") << "&cpus=0" << none << (kCanPin ? none : int(StreamErrorCode::PlatformUnsupported));
+    mne::test::new_row("not a number") << "&cpus=0,x" << bad << none;
+    mne::test::new_row("empty list") << "&cpus=" << bad << none;
+    mne::test::new_row("no such cpu") << "&cpus=1048576" << none << (kCanPin ? bad : int(StreamErrorCode::PlatformUnsupported));
 }
 
 void TestThreadPolicy::testBackendThreadPolicy()
 {
-    QFETCH(QString, params);
-    QFETCH(int, openError);
-    QFETCH(int, startError);
-    auto device = AcquisitionDevice::open("synthetic://?eeg=2&realtime=0&duration=1" + params.toStdString());
-    QCOMPARE(int(device ? StreamErrorCode::None : device.error().code()), openError);
+    MNE_FETCH(std::string, params);
+    MNE_FETCH(int, openError);
+    MNE_FETCH(int, startError);
+    auto device = AcquisitionDevice::open("synthetic://?eeg=2&realtime=0&duration=1" + params);
+    MNE_COMPARE(int(device ? StreamErrorCode::None : device.error().code()), openError);
     if (!device) {
         return;
     }
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
     const StreamError started = device->start();
-    QCOMPARE(int(started.code()), startError);
+    MNE_COMPARE(int(started.code()), startError);
     if (!started.ok()) {
-        QCOMPARE(device->state(), DeviceState::Opened); // a refused policy starts nothing
+        MNE_COMPARE(device->state(), DeviceState::Opened); // a refused policy starts nothing
         return;
     }
     std::uint64_t samples = 0;
     while (auto view = reader->lease(1, 5s)) {
         samples += (*view)->sampleCount();
     }
-    QCOMPARE(samples, std::uint64_t(1000));
+    MNE_COMPARE(samples, std::uint64_t(1000));
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestThreadPolicy)
-#include "test_acq_thread_policy.moc"
+MNE_TEST_MAIN(TestThreadPolicy, MNE_TEST(testNumaNodeCpus), MNE_TEST(testPinThisThread), MNE_TEST(testPinRejectsBadCpus), MNE_TEST(testPriority), MNE_TEST(testPriorityPermissionDenied), MNE_TEST(testStartThread), MNE_TEST_DATA(testBackendThreadPolicy))

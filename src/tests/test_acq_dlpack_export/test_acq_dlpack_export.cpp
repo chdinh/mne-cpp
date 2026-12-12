@@ -14,14 +14,11 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
+
+#include <mne/base/process.h>
 #include <mne/acq/dlpack_export.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QProcess>
-#include <QtTest/QtTest>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -30,6 +27,9 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+#include <format>
+#include <string>
+#include <cstddef>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -99,11 +99,9 @@ print("NUMPY_OK")
 
 //=============================================================================================================
 
-class TestDLPackExport : public QObject
+class TestDLPackExport
 {
-    Q_OBJECT
-
-private slots:
+public:
     void testDescriptor_data();
     void testDescriptor();
     void testUnsupported();
@@ -115,10 +113,10 @@ private slots:
 
 void TestDLPackExport::testDescriptor_data()
 {
-    QTest::addColumn<int>("format");
-    QTest::addColumn<bool>("planar");
-    QTest::addColumn<int>("code");
-    QTest::addColumn<int>("bits");
+    mne::test::add_column<int>("format");
+    mne::test::add_column<bool>("planar");
+    mne::test::add_column<int>("code");
+    mne::test::add_column<int>("bits");
     const struct
     {
         SampleFormat format;
@@ -131,7 +129,7 @@ void TestDLPackExport::testDescriptor_data()
                  {SampleFormat::ComplexFloat32, kDLComplex, 64}};
     for (const auto& k : kinds) {
         for (const bool planar : {false, true}) {
-            QTest::newRow(QString("%1 %2").arg(int(k.format)).arg(planar ? "planar" : "interleaved").toLatin1().constData())
+            mne::test::new_row(std::format("{} {}", int(k.format), planar ? "planar" : "interleaved"))
                 << int(k.format) << planar << int(k.code) << k.bits;
         }
     }
@@ -139,32 +137,32 @@ void TestDLPackExport::testDescriptor_data()
 
 void TestDLPackExport::testDescriptor()
 {
-    QFETCH(int, format);
-    QFETCH(bool, planar);
-    QFETCH(int, code);
-    QFETCH(int, bits);
+    MNE_FETCH(int, format);
+    MNE_FETCH(bool, planar);
+    MNE_FETCH(int, code);
+    MNE_FETCH(int, bits);
     DLManagedTensorVersioned* m = dlpack_export_probe_export(format, planar ? 1 : 0, 5, 37);
-    QVERIFY(m != nullptr);
+    MNE_VERIFY(m != nullptr);
     const DLTensor& t = m->dl_tensor;
-    QCOMPARE(m->version.major, std::uint32_t(DLPACK_MAJOR_VERSION));
-    QCOMPARE(m->flags & DLPACK_FLAG_BITMASK_READ_ONLY, std::uint64_t(DLPACK_FLAG_BITMASK_READ_ONLY));
-    QCOMPARE(int(t.device.device_type), int(kDLCPU));
-    QCOMPARE(t.ndim, 2);
-    QCOMPARE(int(t.dtype.code), code);
-    QCOMPARE(int(t.dtype.bits), bits);
-    QCOMPARE(int(t.dtype.lanes), 1);
-    QCOMPARE(t.shape[0], std::int64_t(5));
-    QCOMPARE(t.shape[1], std::int64_t(37));
+    MNE_COMPARE(m->version.major, std::uint32_t(DLPACK_MAJOR_VERSION));
+    MNE_COMPARE(m->flags & DLPACK_FLAG_BITMASK_READ_ONLY, std::uint64_t(DLPACK_FLAG_BITMASK_READ_ONLY));
+    MNE_COMPARE(int(t.device.device_type), int(kDLCPU));
+    MNE_COMPARE(t.ndim, 2);
+    MNE_COMPARE(int(t.dtype.code), code);
+    MNE_COMPARE(int(t.dtype.bits), bits);
+    MNE_COMPARE(int(t.dtype.lanes), 1);
+    MNE_COMPARE(t.shape[0], std::int64_t(5));
+    MNE_COMPARE(t.shape[1], std::int64_t(37));
     if (planar) {
-        QCOMPARE(t.strides[1], std::int64_t(1));
-        QVERIFY(t.strides[0] >= 37);
+        MNE_COMPARE(t.strides[1], std::int64_t(1));
+        MNE_VERIFY(t.strides[0] >= 37);
     } else {
-        QCOMPARE(t.strides[0], std::int64_t(1));
-        QCOMPARE(t.strides[1], std::int64_t(5));
+        MNE_COMPARE(t.strides[0], std::int64_t(1));
+        MNE_COMPARE(t.strides[1], std::int64_t(5));
     }
-    QCOMPARE(t.byte_offset, std::uint64_t(0));
+    MNE_COMPARE(t.byte_offset, std::uint64_t(0));
     m->deleter(m);
-    QCOMPARE(dlpack_export_probe_release(), 0);
+    MNE_COMPARE(dlpack_export_probe_release(), 0);
 }
 
 //=============================================================================================================
@@ -173,23 +171,23 @@ void TestDLPackExport::testUnsupported()
 {
     for (const SampleFormat format : {SampleFormat::Int24Packed, SampleFormat::ComplexInt16}) {
         auto writer = StreamWriter::create(makeInfo(format, 2));
-        QVERIFY(writer);
+        MNE_VERIFY(writer);
         auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
-        QVERIFY(writer->beginWrite(4));
+        MNE_VERIFY(writer->beginWrite(4));
         writer->commit(4);
         auto view = reader->acquire(4, 0ns);
-        QVERIFY(view);
-        QVERIFY(to_dlpack(*view).error() == StreamErrorCode::UnsupportedFormat);
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(view);
+        MNE_VERIFY(to_dlpack(*view).error() == StreamErrorCode::UnsupportedFormat);
+        MNE_VERIFY(reader->release(*view).ok());
     }
     auto writer = StreamWriter::create(makeInfo(SampleFormat::Float32, 2));
     auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(writer->beginWrite(4));
+    MNE_VERIFY(writer->beginWrite(4));
     writer->commit(4);
     auto view = reader->acquire(4, 0ns);
-    QVERIFY(view && view->partCount() == 1);
-    QVERIFY(to_dlpack(*view, 1).error() == StreamErrorCode::InvalidParameter);
-    QVERIFY(reader->release(*view).ok());
+    MNE_VERIFY(view && view->partCount() == 1);
+    MNE_VERIFY(to_dlpack(*view, 1).error() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(reader->release(*view).ok());
 }
 
 //=============================================================================================================
@@ -218,19 +216,19 @@ void TestDLPackExport::testMemoryKinds()
         options.external.bytes = kBytes;
         options.external.memory = {k.kind, 2};
         auto writer = StreamWriter::create(makeInfo(SampleFormat::Float32, 3), options);
-        QVERIFY(writer);
+        MNE_VERIFY(writer);
         auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
-        QVERIFY(writer->grant(8).ok());
+        MNE_VERIFY(writer->grant(8).ok());
         writer->commit(8);
         auto view = reader->acquire(8, 0ns);
-        QVERIFY(view);
+        MNE_VERIFY(view);
         auto tensor = to_dlpack(*view);
-        QVERIFY(tensor);
-        QCOMPARE(int((*tensor)->dl_tensor.device.device_type), int(k.type));
-        QCOMPARE((*tensor)->dl_tensor.device.device_id, 2);
-        QCOMPARE(static_cast<const void*>((*tensor)->dl_tensor.data), static_cast<const void*>(buffer.get()));
+        MNE_VERIFY(tensor);
+        MNE_COMPARE(int((*tensor)->dl_tensor.device.device_type), int(k.type));
+        MNE_COMPARE((*tensor)->dl_tensor.device.device_id, 2);
+        MNE_COMPARE(static_cast<const void*>((*tensor)->dl_tensor.data), static_cast<const void*>(buffer.get()));
         (*tensor)->deleter(*tensor);
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
 }
 
@@ -238,31 +236,30 @@ void TestDLPackExport::testMemoryKinds()
 
 void TestDLPackExport::testNumPyRoundTrip()
 {
-    if (QByteArray(DLPACK_EXPORT_PROBE_PATH).isEmpty()) {
-        QSKIP("no loadable probe library in this build (sanitizers)");
+    if (std::string_view(DLPACK_EXPORT_PROBE_PATH).empty()) {
+        MNE_SKIP("no loadable probe library in this build (sanitizers)");
     }
-    const QStringList check = {"-c", "import numpy, sys; sys.exit(0 if hasattr(numpy, 'from_dlpack') else 1)"};
-    QString python;
-    for (const QString& candidate : {QStringLiteral("python3"), QStringLiteral("python")}) {
-        QProcess probe;
-        probe.start(candidate, check);
-        if (probe.waitForFinished(60000) && probe.exitStatus() == QProcess::NormalExit && probe.exitCode() == 0) {
+    const std::vector<std::string> check = {"-c", "import numpy, sys; sys.exit(0 if hasattr(numpy, 'from_dlpack') else 1)"};
+    std::string python;
+    mne::ProcessOptions probeOptions;
+    probeOptions.timeout = std::chrono::milliseconds(60000);
+    for (const std::string& candidate : {std::string("python3"), std::string("python")}) {
+        if (mne::run_process(candidate, check, probeOptions).ok()) {
             python = candidate;
             break;
         }
     }
-    if (python.isEmpty()) {
-        QSKIP("no Python with NumPy >= 1.22 on PATH");
+    if (python.empty()) {
+        MNE_SKIP("no Python with NumPy >= 1.22 on PATH");
     }
-    QProcess run;
-    run.setProcessChannelMode(QProcess::MergedChannels);
-    run.start(python, {"-c", kNumPyScript, DLPACK_EXPORT_PROBE_PATH, ACQ_LIBRARY_DIR});
-    QVERIFY(run.waitForFinished(120000));
-    const QByteArray output = run.readAll();
-    QVERIFY2(run.exitCode() == 0 && output.contains("NUMPY_OK"), output.constData());
+    mne::ProcessOptions runOptions;
+    runOptions.timeout = std::chrono::milliseconds(120000);
+    const mne::ProcessResult run = mne::run_process(python, std::vector<std::string>{"-c", kNumPyScript, DLPACK_EXPORT_PROBE_PATH, ACQ_LIBRARY_DIR}, runOptions);
+    MNE_VERIFY(run.started && !run.timed_out);
+    const std::string output = run.std_out + run.std_err;
+    MNE_VERIFY2(run.exit_code == 0 && output.contains("NUMPY_OK"), output);
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDLPackExport)
-#include "test_acq_dlpack_export.moc"
+MNE_TEST_MAIN(TestDLPackExport, MNE_TEST_DATA(testDescriptor), MNE_TEST(testUnsupported), MNE_TEST(testMemoryKinds), MNE_TEST(testNumPyRoundTrip))

@@ -42,7 +42,7 @@ UNTESTABLE = {
     "None": "success, not an error",
     "DeviceStopped": "only a backend's pending command after stop(); AcquisitionDevice::stop() waits for the command",
 }
-ASSERTION = re.compile(r"\b(?:QVERIFY2?|QCOMPARE|QTRY_VERIFY2?|QTRY_COMPARE)\s*\(")
+ASSERTION = re.compile(r"\b(?:Q|MNE_)(?:VERIFY2?|COMPARE|TRY_VERIFY2?|TRY_COMPARE|TRY_VERIFY_WITH_TIMEOUT|TRY_COMPARE_WITH_TIMEOUT)\s*\(")
 
 
 def _anchors_in_source() -> list[tuple[str, str]]:
@@ -51,7 +51,7 @@ def _anchors_in_source() -> list[tuple[str, str]]:
 
 
 def _assertions(text: str) -> list[str]:
-    """Return the argument text of every Qt test assertion in *text* (balanced parentheses)."""
+    """Return the argument text of every check (Qt Test or the test framework of MNE-CPP) in *text* (balanced parentheses)."""
     out: list[str] = []
     for match in ASSERTION.finditer(text):
         depth, i = 1, match.end()

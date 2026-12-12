@@ -15,6 +15,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/acq/acquisition_device.h>
 #include <mne/acq/device_registry.h>
@@ -28,15 +29,9 @@
 #include <mne/io/fiff/fiff_stream.h>
 #include <mne/io/fiff/fiff_tag.h>
 #include <mne/io/fiff/fiff_raw_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QCoreApplication>
-#include <QFile>
-#include <QTemporaryDir>
-#include <QtTest>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/byte_stream.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -55,6 +50,10 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <format>
+#include <filesystem>
+#include <cstdint>
+#include <cstddef>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -101,7 +100,7 @@ double storedValue(fiff_int_t type, int s, int c)
 }
 
 /** Writes a raw file of @p type: buffers 0, 1, a one-buffer skip, buffers 3, 4 (zeros at 100-149). */
-bool writeFixture(const QString& path, fiff_int_t type, fiff_int_t lastType = -1)
+bool writeFixture(const std::string& path, fiff_int_t type, fiff_int_t lastType = -1)
 {
     StreamInfo stream;
     stream.sfreq = 1000.0;
@@ -125,7 +124,7 @@ bool writeFixture(const QString& path, fiff_int_t type, fiff_int_t lastType = -1
     info->chs[0].range = 2.7F;
     info->chs[1].cal = 1e-6F;
     Eigen::RowVectorXd cals;
-    auto out = FIFFStream::start_writing_raw(path.toStdString(), *info, cals, defaultMatrixXi, false, type);
+    auto out = FIFFStream::start_writing_raw(path, *info, cals, defaultMatrixXi, false, type);
     if (!out) {
         return false;
     }
@@ -246,9 +245,9 @@ Replayed replay(const std::string& uri, std::uint64_t limit = 0)
 }
 
 /** @return read_raw_segment of the whole file, frame-major. */
-std::vector<double> reference(const QString& path)
+std::vector<double> reference(const std::string& path)
 {
-    Raw raw = read_raw_fif(path.toStdString()).value();
+    Raw raw = read_raw_fif(path).value();
     Eigen::MatrixXd data, times;
     if (!raw.read_raw_segment(data, times)) {
         return {};
@@ -271,9 +270,9 @@ bool bitEqual(const std::vector<double>& a, const std::vector<double>& b)
     return true;
 }
 
-std::string uriOf(const QString& path, const char* query = "realtime=0")
+std::string uriOf(const std::string& path, const char* query = "realtime=0")
 {
-    return "fiff://" + path.toStdString() + "?" + query;
+    return "fiff://" + path + "?" + query;
 }
 
 } // namespace
@@ -282,11 +281,9 @@ std::string uriOf(const QString& path, const char* query = "realtime=0")
 /**
  * DECLARE CLASS TestAcqFiffReplay
  */
-class TestAcqFiffReplay : public QObject
+class TestAcqFiffReplay
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void replaysNativeFormats_data();
     void replaysNativeFormats();
@@ -297,56 +294,56 @@ private slots:
     void replaysSampleData();
 
 private:
-    QTemporaryDir m_dir;
-    QString m_float;
+    mne::TemporaryDirectory m_dir;
+    std::string m_float;
 };
 
 //=============================================================================================================
 
 void TestAcqFiffReplay::initTestCase()
 {
-    QVERIFY(m_dir.isValid());
-    QVERIFY(register_fiff_scheme().ok());
-    QVERIFY(register_fiff_scheme().ok()); // repeated calls are harmless
-    m_float = m_dir.filePath(QStringLiteral("float_raw.fif"));
-    QVERIFY(writeFixture(m_float, FIFFT_FLOAT));
+    MNE_VERIFY(m_dir.is_valid());
+    MNE_VERIFY(register_fiff_scheme().ok());
+    MNE_VERIFY(register_fiff_scheme().ok()); // repeated calls are harmless
+    m_float = mne::utf8_from_path(m_dir.file_path("float_raw.fif"));
+    MNE_VERIFY(writeFixture(m_float, FIFFT_FLOAT));
 }
 
 //=============================================================================================================
 
 void TestAcqFiffReplay::replaysNativeFormats_data()
 {
-    QTest::addColumn<int>("type");
-    QTest::addColumn<int>("format");
-    QTest::newRow("dau_pack16") << int(FIFFT_DAU_PACK16) << int(SampleFormat::Int16);
-    QTest::newRow("short") << int(FIFFT_SHORT) << int(SampleFormat::Int16);
-    QTest::newRow("int") << int(FIFFT_INT) << int(SampleFormat::Int32);
-    QTest::newRow("float") << int(FIFFT_FLOAT) << int(SampleFormat::Float32);
-    QTest::newRow("double") << int(FIFFT_DOUBLE) << int(SampleFormat::Float64);
+    mne::test::add_column<int>("type");
+    mne::test::add_column<int>("format");
+    mne::test::new_row("dau_pack16") << int(FIFFT_DAU_PACK16) << int(SampleFormat::Int16);
+    mne::test::new_row("short") << int(FIFFT_SHORT) << int(SampleFormat::Int16);
+    mne::test::new_row("int") << int(FIFFT_INT) << int(SampleFormat::Int32);
+    mne::test::new_row("float") << int(FIFFT_FLOAT) << int(SampleFormat::Float32);
+    mne::test::new_row("double") << int(FIFFT_DOUBLE) << int(SampleFormat::Float64);
 }
 
 void TestAcqFiffReplay::replaysNativeFormats()
 {
-    QFETCH(int, type);
-    QFETCH(int, format);
-    const QString path = m_dir.filePath(QString("%1_raw.fif").arg(QTest::currentDataTag()));
-    QVERIFY(writeFixture(path, type));
+    MNE_FETCH(int, type);
+    MNE_FETCH(int, format);
+    const std::string path = mne::utf8_from_path(m_dir.file_path(std::format("{}_raw.fif", mne::test::current_data_tag())));
+    MNE_VERIFY(writeFixture(path, type));
     const std::vector<double> expected = reference(path);
-    QCOMPARE(expected.size(), std::size_t(kLength * kChannels));
+    MNE_COMPARE(expected.size(), std::size_t(kLength * kChannels));
 
     const Replayed r = replay(uriOf(path));
-    QCOMPARE(int(r.format), format);
-    QCOMPARE(r.lost, std::uint64_t(0));
-    QVERIFY(bitEqual(r.values, expected)); // scale * stored == read_raw_segment, skip included
-    QCOMPARE(r.values[120 * kChannels], 0.0);
-    QCOMPARE(r.events.size(), kEvents.size());
+    MNE_COMPARE(int(r.format), format);
+    MNE_COMPARE(r.lost, std::uint64_t(0));
+    MNE_VERIFY(bitEqual(r.values, expected)); // scale * stored == read_raw_segment, skip included
+    MNE_COMPARE(r.values[120 * kChannels], 0.0);
+    MNE_COMPARE(r.events.size(), kEvents.size());
     for (std::size_t i = 0; i < kEvents.size(); ++i) {
-        QCOMPARE(r.events[i].sample, kEvents[i].sample);
-        QCOMPARE(r.events[i].duration, kEvents[i].duration);
-        QCOMPARE(r.events[i].code, kEvents[i].code);
+        MNE_COMPARE(r.events[i].sample, kEvents[i].sample);
+        MNE_COMPARE(r.events[i].duration, kEvents[i].duration);
+        MNE_COMPARE(r.events[i].code, kEvents[i].code);
     }
-    QCOMPARE(r.description.backend, std::string("fiff"));
-    QCOMPARE(r.description.device, path.toStdString());
+    MNE_COMPARE(r.description.backend, std::string("fiff"));
+    MNE_COMPARE(r.description.device, path);
 }
 
 //=============================================================================================================
@@ -357,15 +354,15 @@ void TestAcqFiffReplay::loopsFromStartOffset()
     const std::vector<double> file = reference(m_float);
     const std::uint64_t frames = 700;
     const Replayed r = replay(uriOf(m_float, "realtime=0&loop=1&start=0.15&block=7"), frames);
-    QVERIFY(r.values.size() >= frames * kChannels);
+    MNE_VERIFY(r.values.size() >= frames * kChannels);
     std::vector<double> expectedValues;
     for (std::uint64_t s = 0; s < frames; ++s) {
         const std::uint64_t f = (150 + s) % kLength;
         expectedValues.insert(expectedValues.end(), file.begin() + static_cast<std::ptrdiff_t>(f * kChannels),
                               file.begin() + static_cast<std::ptrdiff_t>((f + 1) * kChannels));
     }
-    QVERIFY(bitEqual(std::vector<double>(r.values.begin(), r.values.begin() + static_cast<std::ptrdiff_t>(frames * kChannels)),
-                     expectedValues));
+    MNE_VERIFY(bitEqual(std::vector<double>(r.values.begin(), r.values.begin() + static_cast<std::ptrdiff_t>(frames * kChannels)),
+                        expectedValues));
     std::vector<std::uint64_t> onsets;
     for (const StreamEvent& event : r.events) {
         if (event.sample < frames) {
@@ -374,11 +371,11 @@ void TestAcqFiffReplay::loopsFromStartOffset()
     }
     // 160 and 245 of the first pass, then every event of each further pass (pass length 250).
     const std::vector<std::uint64_t> expected = {10, 95, 110, 115, 260, 345, 360, 365, 510, 595, 610, 615};
-    QCOMPARE(onsets, expected);
+    MNE_COMPARE(onsets, expected);
 
     const Replayed silent = replay(uriOf(m_float, "realtime=0&events=0"));
-    QVERIFY(silent.events.empty());
-    QCOMPARE(silent.values.size(), std::size_t(kLength * kChannels));
+    MNE_VERIFY(silent.events.empty());
+    MNE_COMPARE(silent.values.size(), std::size_t(kLength * kChannels));
 }
 
 //=============================================================================================================
@@ -389,16 +386,16 @@ void TestAcqFiffReplay::pacesInRealTime()
     const auto begin = std::chrono::steady_clock::now();
     const Replayed r = replay(uriOf(m_float, "realtime=1&speed=5"));
     const auto elapsed = std::chrono::steady_clock::now() - begin;
-    QCOMPARE(r.values.size(), std::size_t(kLength * kChannels));
-    QVERIFY(elapsed >= 45ms);
+    MNE_COMPARE(r.values.size(), std::size_t(kLength * kChannels));
+    MNE_VERIFY(elapsed >= 45ms);
 
     // stop() wakes a paced producer at once.
     auto device = AcquisitionDevice::open(uriOf(m_float, "realtime=1&speed=0.01&loop=1"));
-    QVERIFY(device);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(device);
+    MNE_VERIFY(device->start().ok());
     const auto stopping = std::chrono::steady_clock::now();
     device->close();
-    QVERIFY(std::chrono::steady_clock::now() - stopping < 2s);
+    MNE_VERIFY(std::chrono::steady_clock::now() - stopping < 2s);
 }
 
 //=============================================================================================================
@@ -409,35 +406,32 @@ void TestAcqFiffReplay::rejectsBadUris()
         auto device = AcquisitionDevice::open(uri);
         return device ? StreamErrorCode::None : device.error().code();
     };
-    QCOMPARE(code("fiff://"), StreamErrorCode::InvalidParameter);
-    QCOMPARE(code(uriOf(m_dir.filePath("missing_raw.fif"))), StreamErrorCode::DeviceNotFound);
-    const std::string missing = m_dir.filePath("missing_raw.fif").toStdString();
-    const StreamError notFound = AcquisitionDevice::open(uriOf(QString::fromStdString(missing))).error();
+    MNE_COMPARE(code("fiff://"), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(code(uriOf(mne::utf8_from_path(m_dir.file_path("missing_raw.fif")))), StreamErrorCode::DeviceNotFound);
+    const std::string missing = mne::utf8_from_path(m_dir.file_path("missing_raw.fif"));
+    const StreamError notFound = AcquisitionDevice::open(uriOf(missing)).error();
     const std::string expected = "fiff://" + missing + ": no such file";
-    QVERIFY(notFound.context() == expected);
-    QVERIFY(notFound.text().starts_with(stream_error_info(StreamErrorCode::DeviceNotFound).message));
-    QCOMPARE(code(uriOf(m_float, "start=0.25")), StreamErrorCode::InvalidParameter);
-    QCOMPARE(code(uriOf(m_float, "stim=STI%20999")), StreamErrorCode::InvalidParameter);
-    QCOMPARE(code(uriOf(m_float, "speed=0")), StreamErrorCode::InvalidParameter);
-    QCOMPARE(code(uriOf(m_float, "colour=red")), StreamErrorCode::InvalidParameter);
-    QCOMPARE(code(uriOf(m_float, "stim=EEG%20001&realtime=0")), StreamErrorCode::None);
-    QCOMPARE(code(uriOf(m_float, "stim=sti014&realtime=0")), StreamErrorCode::None); // names match as in MNE-C
+    MNE_VERIFY(notFound.context() == expected);
+    MNE_VERIFY(notFound.text().starts_with(stream_error_info(StreamErrorCode::DeviceNotFound).message));
+    MNE_COMPARE(code(uriOf(m_float, "start=0.25")), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(code(uriOf(m_float, "stim=STI%20999")), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(code(uriOf(m_float, "speed=0")), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(code(uriOf(m_float, "colour=red")), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(code(uriOf(m_float, "stim=EEG%20001&realtime=0")), StreamErrorCode::None);
+    MNE_COMPARE(code(uriOf(m_float, "stim=sti014&realtime=0")), StreamErrorCode::None); // names match as in MNE-C
 
-    const QString text = m_dir.filePath(QStringLiteral("not_raw.fif"));
-    QFile file(text);
-    QVERIFY(file.open(QIODevice::WriteOnly));
-    file.write("not a FIFF file");
-    file.close();
-    QCOMPARE(code(uriOf(text)), StreamErrorCode::UnsupportedFormat);
-    const QString mixed = m_dir.filePath(QStringLiteral("mixed_raw.fif"));
-    QVERIFY(writeFixture(mixed, FIFFT_FLOAT, FIFFT_INT));
-    QCOMPARE(code(uriOf(mixed)), StreamErrorCode::UnsupportedFormat);
+    const std::string text = mne::utf8_from_path(m_dir.file_path("not_raw.fif"));
+    MNE_VERIFY(mne::write_text_file(mne::path_from_utf8(text), "not a FIFF file").has_value());
+    MNE_COMPARE(code(uriOf(text)), StreamErrorCode::UnsupportedFormat);
+    const std::string mixed = mne::utf8_from_path(m_dir.file_path("mixed_raw.fif"));
+    MNE_VERIFY(writeFixture(mixed, FIFFT_FLOAT, FIFFT_INT));
+    MNE_COMPARE(code(uriOf(mixed)), StreamErrorCode::UnsupportedFormat);
 
     bool listed = false;
     for (const DeviceSchemeInfo& scheme : DeviceRegistry::instance().schemes()) {
         listed = listed || scheme.scheme == "fiff";
     }
-    QVERIFY(listed);
+    MNE_VERIFY(listed);
 }
 
 //=============================================================================================================
@@ -445,36 +439,35 @@ void TestAcqFiffReplay::rejectsBadUris()
 void TestAcqFiffReplay::recordsReplayBitExact()
 {
     // record(replay(file)) keeps native samples and the file's cal and range, so both read back identically.
-    const QString path = m_dir.filePath(QStringLiteral("dau_raw.fif"));
-    QVERIFY(writeFixture(path, FIFFT_DAU_PACK16));
+    const std::string path = mne::utf8_from_path(m_dir.file_path("dau_raw.fif"));
+    MNE_VERIFY(writeFixture(path, FIFFT_DAU_PACK16));
     auto device = AcquisitionDevice::open(uriOf(path));
-    QVERIFY(device);
+    MNE_VERIFY(device);
     FIFFRecorderOptions options;
     options.device = device->description();
-    const QString copy = m_dir.filePath(QStringLiteral("copy_raw.fif"));
-    auto recorder = FIFFRecorder::start(device->stream(), copy.toStdString(), options);
-    QVERIFY(recorder);
-    QVERIFY(device->start().ok());
-    QTRY_VERIFY_WITH_TIMEOUT(!recorder->isRecording(), 10000);
+    const std::string copy = mne::utf8_from_path(m_dir.file_path("copy_raw.fif"));
+    auto recorder = FIFFRecorder::start(device->stream(), copy, options);
+    MNE_VERIFY(recorder);
+    MNE_VERIFY(device->start().ok());
+    MNE_TRY_VERIFY_WITH_TIMEOUT(!recorder->isRecording(), 10000);
     device->close();
-    QVERIFY(recorder->stop().ok());
-    QCOMPARE(recorder->stats().lost, std::uint64_t(0));
-    QVERIFY(bitEqual(reference(copy), reference(path)));
+    MNE_VERIFY(recorder->stop().ok());
+    MNE_COMPARE(recorder->stats().lost, std::uint64_t(0));
+    MNE_VERIFY(bitEqual(reference(copy), reference(path)));
 }
 
 //=============================================================================================================
 
 void TestAcqFiffReplay::replaysSampleData()
 {
-    const QString path = QCoreApplication::applicationDirPath() +
+    const std::string path = mne::utf8_from_path(mne::executable_dir()) +
         "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
-    if (!QFile::exists(path)) {
-        QSKIP("MNE-CPP test data not found");
+    if (!std::filesystem::exists(mne::path_from_utf8(path))) {
+        MNE_SKIP("MNE-CPP test data not found");
     }
     const Replayed r = replay(uriOf(path, "realtime=0&block=1000"));
-    QVERIFY(bitEqual(r.values, reference(path)));
-    QVERIFY(!r.events.empty());
+    MNE_VERIFY(bitEqual(r.values, reference(path)));
+    MNE_VERIFY(!r.events.empty());
 }
 
-QTEST_GUILESS_MAIN(TestAcqFiffReplay)
-#include "test_acq_fiff_replay.moc"
+MNE_TEST_MAIN(TestAcqFiffReplay, MNE_TEST_DATA(replaysNativeFormats), MNE_TEST(loopsFromStartOffset), MNE_TEST(pacesInRealTime), MNE_TEST(rejectsBadUris), MNE_TEST(recordsReplayBitExact), MNE_TEST(replaysSampleData))

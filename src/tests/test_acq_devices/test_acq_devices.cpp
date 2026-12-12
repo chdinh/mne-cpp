@@ -14,6 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/child_process.h"
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/acq/sample_convert.h>
 #include <mne/acq/acquisition_device.h>
@@ -30,16 +32,9 @@
 #include <sys/un.h>
 #include <unistd.h>
 #endif
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QProcess>
-#include <QProcessEnvironment>
-#include <QStandardPaths>
-#include <QTemporaryDir>
-#include <QtTest>
+#include <mne/base/process.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -61,6 +56,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <utility>
+#include <cstddef>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -159,6 +156,13 @@ Recording record(const std::string& uri)
         return {};
     }
     return record_device(*device);
+}
+
+/** @p text with every @p from replaced by @p to, as QString::replace(). */
+std::string replaced(std::string text, char from, char to)
+{
+    std::ranges::replace(text, from, to);
+    return text;
 }
 
 StreamErrorCode openError(const std::string& uri)
@@ -1168,11 +1172,9 @@ private:
  *
  * @brief Vendor device sources against their simulators.
  */
-class TestAcqDevices : public QObject
+class TestAcqDevices
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void testBrainAmpScheme();
     void testBrainAmpStreamLayout();
@@ -1276,20 +1278,20 @@ private slots:
 
 void TestAcqDevices::initTestCase()
 {
-    QVERIFY(register_brainamp_scheme().ok());
-    QVERIFY(register_tmsi_scheme().ok());
-    QVERIFY(register_gusbamp_scheme().ok());
-    QVERIFY(register_eego_scheme().ok());
-    QVERIFY(register_neuromag_scheme().ok());
-    QVERIFY(register_polhemus_scheme().ok());
-    QVERIFY(register_ftbuffer_scheme().ok());
-    QVERIFY(register_rtserver_scheme().ok());
-    QVERIFY(register_natus_scheme().ok());
-    QVERIFY(register_babymeg_scheme().ok());
-    QVERIFY(register_brainflow_scheme().ok());
-    QVERIFY(register_streaming_board_scheme().ok());
-    QVERIFY(register_brainflow_file_scheme().ok());
-    QVERIFY(register_device_schemes().ok());
+    MNE_VERIFY(register_brainamp_scheme().ok());
+    MNE_VERIFY(register_tmsi_scheme().ok());
+    MNE_VERIFY(register_gusbamp_scheme().ok());
+    MNE_VERIFY(register_eego_scheme().ok());
+    MNE_VERIFY(register_neuromag_scheme().ok());
+    MNE_VERIFY(register_polhemus_scheme().ok());
+    MNE_VERIFY(register_ftbuffer_scheme().ok());
+    MNE_VERIFY(register_rtserver_scheme().ok());
+    MNE_VERIFY(register_natus_scheme().ok());
+    MNE_VERIFY(register_babymeg_scheme().ok());
+    MNE_VERIFY(register_brainflow_scheme().ok());
+    MNE_VERIFY(register_streaming_board_scheme().ok());
+    MNE_VERIFY(register_brainflow_file_scheme().ok());
+    MNE_VERIFY(register_device_schemes().ok());
 }
 
 //=============================================================================================================
@@ -1298,13 +1300,13 @@ void TestAcqDevices::testBrainAmpScheme()
 {
     const auto schemes = DeviceRegistry::instance().schemes();
     const auto it = std::find_if(schemes.begin(), schemes.end(), [](const DeviceSchemeInfo& s) { return s.scheme == "brainamp"; });
-    QVERIFY(it != schemes.end());
-    QCOMPARE(it->exampleUri, std::string("brainamp://?simulate=1"));
+    MNE_VERIFY(it != schemes.end());
+    MNE_COMPARE(it->exampleUri, std::string("brainamp://?simulate=1"));
     for (const char* name : {"simulate", "channels", "block", "resolution", "lowpass", "dc", "seed", "amplifiers", "realtime", "duration"}) {
-        QVERIFY2(std::any_of(it->parameters.begin(), it->parameters.end(), [&](const DeviceParameterInfo& p) { return p.name == name; }), name);
+        MNE_VERIFY2(std::any_of(it->parameters.begin(), it->parameters.end(), [&](const DeviceParameterInfo& p) { return p.name == name; }), name);
     }
     // Registering twice reports the first result
-    QVERIFY(register_brainamp_scheme().ok());
+    MNE_VERIFY(register_brainamp_scheme().ok());
 }
 
 //=============================================================================================================
@@ -1312,24 +1314,24 @@ void TestAcqDevices::testBrainAmpScheme()
 void TestAcqDevices::testBrainAmpStreamLayout()
 {
     auto device = AcquisitionDevice::open("brainamp://?simulate=1&channels=40");
-    QVERIFY(device);
-    QCOMPARE(device->description().backend, std::string("brainamp"));
-    QVERIFY(device->description().device.find("simulated") != std::string::npos);
+    MNE_VERIFY(device);
+    MNE_COMPARE(device->description().backend, std::string("brainamp"));
+    MNE_VERIFY(device->description().device.find("simulated") != std::string::npos);
 
     // The amplifier's wire format: 16-bit channels followed by the marker word, 5 kHz
     const auto info = device->stream().info();
-    QCOMPARE(info->format, SampleFormat::Int16);
-    QCOMPARE(info->layout, SampleLayout::Interleaved);
-    QCOMPARE(info->sfreq, 5000.0);
-    QCOMPARE(info->channelCount(), std::size_t(41));
-    QCOMPARE(info->channels.front().name, std::string("EEG 001"));
-    QCOMPARE(info->channels[39].name, std::string("EEG 040"));
-    QCOMPARE(info->channels.front().kind, StreamChannelKind::Eeg);
-    QCOMPARE(info->channels.front().unit, StreamUnit::Volt);
-    QCOMPARE(info->channels.front().scale, 100e-9);
-    QCOMPARE(info->channels.back().name, std::string("STI 014"));
-    QCOMPARE(info->channels.back().kind, StreamChannelKind::Stim);
-    QCOMPARE(info->channels.back().scale, 1.0);
+    MNE_COMPARE(info->format, SampleFormat::Int16);
+    MNE_COMPARE(info->layout, SampleLayout::Interleaved);
+    MNE_COMPARE(info->sfreq, 5000.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(41));
+    MNE_COMPARE(info->channels.front().name, std::string("EEG 001"));
+    MNE_COMPARE(info->channels[39].name, std::string("EEG 040"));
+    MNE_COMPARE(info->channels.front().kind, StreamChannelKind::Eeg);
+    MNE_COMPARE(info->channels.front().unit, StreamUnit::Volt);
+    MNE_COMPARE(info->channels.front().scale, 100e-9);
+    MNE_COMPARE(info->channels.back().name, std::string("STI 014"));
+    MNE_COMPARE(info->channels.back().kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info->channels.back().scale, 1.0);
 }
 
 //=============================================================================================================
@@ -1339,10 +1341,10 @@ void TestAcqDevices::testBrainAmpMatchesSynthetic()
     // The simulated amplifier digitises the synthetic session of the same seed
     const Recording amp = record("brainamp://?simulate=1&channels=8&seed=3&realtime=0&duration=2&block=100");
     const Recording ref = record("synthetic://?eeg=8&sfreq=5000&seed=3&realtime=0&duration=2&block=100");
-    QCOMPARE(amp.channels, std::size_t(9));
-    QCOMPARE(ref.channels, std::size_t(9));
-    QCOMPARE(amp.frames(), std::size_t(10000));
-    QCOMPARE(ref.frames(), amp.frames());
+    MNE_COMPARE(amp.channels, std::size_t(9));
+    MNE_COMPARE(ref.channels, std::size_t(9));
+    MNE_COMPARE(amp.frames(), std::size_t(10000));
+    MNE_COMPARE(ref.frames(), amp.frames());
 
     const double step = 100e-9;
     double worst = 0.0;
@@ -1350,16 +1352,16 @@ void TestAcqDevices::testBrainAmpMatchesSynthetic()
         for (std::size_t c = 0; c < 8; ++c) {
             worst = std::max(worst, std::abs(amp.at(s, c) - ref.at(s, c)));
         }
-        QCOMPARE(amp.at(s, 8), ref.at(s, 8));
+        MNE_COMPARE(amp.at(s, 8), ref.at(s, 8));
     }
-    QVERIFY2(worst <= 0.5 * step + 1e-12, qPrintable(QString::number(worst)));
+    MNE_VERIFY2(worst <= 0.5 * step + 1e-12, std::format("{}", worst));
 
     // Marker onsets become events, as the trigger codes of the session
-    QVERIFY(ref.events.size() >= 1);
-    QCOMPARE(amp.events.size(), ref.events.size());
+    MNE_VERIFY(ref.events.size() >= 1);
+    MNE_COMPARE(amp.events.size(), ref.events.size());
     for (std::size_t e = 0; e < ref.events.size(); ++e) {
-        QCOMPARE(amp.events[e].sample, ref.events[e].sample);
-        QCOMPARE(amp.events[e].code, ref.events[e].code);
+        MNE_COMPARE(amp.events[e].sample, ref.events[e].sample);
+        MNE_COMPARE(amp.events[e].code, ref.events[e].code);
     }
 }
 
@@ -1369,26 +1371,26 @@ void TestAcqDevices::testBrainAmpWaitsForGatingReader()
 {
     // Four seconds are more than the ring holds; the replay waits while the reader is busy
     auto device = AcquisitionDevice::open("brainamp://?simulate=1&channels=4&realtime=0&duration=4");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     std::this_thread::sleep_for(300ms);
 
     std::size_t frames = 0;
     while (true) {
         auto view = reader->acquire(1, 10s);
         if (!view) {
-            QCOMPARE(view.error().code(), StreamErrorCode::EndOfStream);
+            MNE_COMPARE(view.error().code(), StreamErrorCode::EndOfStream);
             break;
         }
         frames += view->sampleCount();
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
-    QCOMPARE(frames, std::size_t(20000));
-    QVERIFY(device->lastError().ok());
+    MNE_COMPARE(frames, std::size_t(20000));
+    MNE_VERIFY(device->lastError().ok());
 }
 
 //=============================================================================================================
@@ -1396,15 +1398,15 @@ void TestAcqDevices::testBrainAmpWaitsForGatingReader()
 void TestAcqDevices::testBrainAmpResolution()
 {
     const Recording amp = record("brainamp://?simulate=1&channels=2&seed=1&realtime=0&duration=0.2&resolution=10uV");
-    QCOMPARE(amp.scale.front(), 10e-6);
-    QVERIFY(amp.frames() > 0);
+    MNE_COMPARE(amp.scale.front(), 10e-6);
+    MNE_VERIFY(amp.frames() > 0);
     bool nonZero = false;
     for (std::size_t s = 0; s < amp.frames(); ++s) {
         const double steps = amp.at(s, 0) / 10e-6;
-        QVERIFY(std::abs(steps - std::round(steps)) < 1e-6);
+        MNE_VERIFY(std::abs(steps - std::round(steps)) < 1e-6);
         nonZero |= amp.at(s, 0) != 0.0;
     }
-    QVERIFY(nonZero);
+    MNE_VERIFY(nonZero);
 }
 
 //=============================================================================================================
@@ -1413,7 +1415,7 @@ void TestAcqDevices::testBrainAmpClipsAtFullScale()
 {
     // 100 nV steps cover +-3.28 mV; a session 1000 times stronger saturates instead of wrapping around
     const Recording amp = record("brainamp://?simulate=1&channels=4&seed=2&realtime=0&duration=0.5&gain=1000");
-    QVERIFY(amp.frames() > 0);
+    MNE_VERIFY(amp.frames() > 0);
     double low = 0.0;
     double high = 0.0;
     for (std::size_t s = 0; s < amp.frames(); ++s) {
@@ -1422,8 +1424,8 @@ void TestAcqDevices::testBrainAmpClipsAtFullScale()
             high = std::max(high, amp.at(s, c));
         }
     }
-    QCOMPARE(low, -32768 * 100e-9);
-    QCOMPARE(high, 32767 * 100e-9);
+    MNE_COMPARE(low, -32768 * 100e-9);
+    MNE_COMPARE(high, 32767 * 100e-9);
 }
 
 //=============================================================================================================
@@ -1432,10 +1434,10 @@ void TestAcqDevices::testBrainAmpNeedsAmplifiers()
 {
     // 64 channels need two 32-channel amplifiers
     auto device = AcquisitionDevice::open("brainamp://?simulate=1&channels=64&amplifiers=1");
-    QVERIFY(!device);
-    QCOMPARE(device.error().code(), StreamErrorCode::DeviceNotFound);
-    QVERIFY(device.error().text().find("2 amplifiers") != std::string::npos);
-    QVERIFY(AcquisitionDevice::open("brainamp://?simulate=1&channels=64&amplifiers=2"));
+    MNE_VERIFY(!device);
+    MNE_COMPARE(device.error().code(), StreamErrorCode::DeviceNotFound);
+    MNE_VERIFY(device.error().text().find("2 amplifiers") != std::string::npos);
+    MNE_VERIFY(AcquisitionDevice::open("brainamp://?simulate=1&channels=64&amplifiers=2"));
 }
 
 //=============================================================================================================
@@ -1443,43 +1445,43 @@ void TestAcqDevices::testBrainAmpNeedsAmplifiers()
 void TestAcqDevices::testBrainAmpRealtimePacing()
 {
     auto device = AcquisitionDevice::open("brainamp://?simulate=1&channels=4&block=50");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     const auto begin = std::chrono::steady_clock::now();
     std::size_t samples = 0;
     while (samples < 1000) {
         auto view = reader->acquire(1, 5s);
-        QVERIFY(view);
-        QCOMPARE(view->sampleCount() % 50, std::size_t(0)); // whole driver blocks
+        MNE_VERIFY(view);
+        MNE_COMPARE(view->sampleCount() % 50, std::size_t(0)); // whole driver blocks
         samples += view->sampleCount();
         static_cast<void>(reader->release(*view));
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
-    QVERIFY(device->stop().ok());
-    QVERIFY2(seconds >= 0.15, qPrintable(QString::number(seconds))); // 1000 samples at 5 kHz take 0.2 s
-    QCOMPARE(reader->stats().lost, std::uint64_t(0));
+    MNE_VERIFY(device->stop().ok());
+    MNE_VERIFY2(seconds >= 0.15, std::format("{}", seconds)); // 1000 samples at 5 kHz take 0.2 s
+    MNE_COMPARE(reader->stats().lost, std::uint64_t(0));
 }
 
 //=============================================================================================================
 
 void TestAcqDevices::testBrainAmpInvalidParameters_data()
 {
-    QTest::addColumn<QString>("uri");
-    QTest::newRow("no channels") << "brainamp://?simulate=1&channels=0";
-    QTest::newRow("too many channels") << "brainamp://?simulate=1&channels=129";
-    QTest::newRow("resolution") << "brainamp://?simulate=1&resolution=1mV";
-    QTest::newRow("lowpass") << "brainamp://?simulate=1&lowpass=500";
-    QTest::newRow("block") << "brainamp://?simulate=1&block=0";
-    QTest::newRow("amplifiers") << "brainamp://?simulate=1&amplifiers=5";
-    QTest::newRow("target") << "brainamp://usb?simulate=1";
+    mne::test::add_column<std::string>("uri");
+    mne::test::new_row("no channels") << "brainamp://?simulate=1&channels=0";
+    mne::test::new_row("too many channels") << "brainamp://?simulate=1&channels=129";
+    mne::test::new_row("resolution") << "brainamp://?simulate=1&resolution=1mV";
+    mne::test::new_row("lowpass") << "brainamp://?simulate=1&lowpass=500";
+    mne::test::new_row("block") << "brainamp://?simulate=1&block=0";
+    mne::test::new_row("amplifiers") << "brainamp://?simulate=1&amplifiers=5";
+    mne::test::new_row("target") << "brainamp://usb?simulate=1";
 }
 
 void TestAcqDevices::testBrainAmpInvalidParameters()
 {
-    QFETCH(QString, uri);
-    QCOMPARE(openError(uri.toStdString()), StreamErrorCode::InvalidParameter);
+    MNE_FETCH(std::string, uri);
+    MNE_COMPARE(openError(uri), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -1487,12 +1489,12 @@ void TestAcqDevices::testBrainAmpInvalidParameters()
 void TestAcqDevices::testBrainAmpHardwareUnavailable()
 {
 #if defined(_WIN32) && defined(MNE_ACQ_BRAINAMP_HARDWARE)
-    QSKIP("built with the BrainAmp driver interface");
+    MNE_SKIP("built with the BrainAmp driver interface");
 #else
     auto device = AcquisitionDevice::open("brainamp://");
-    QVERIFY(!device);
-    QCOMPARE(device.error().code(), StreamErrorCode::BackendUnavailable);
-    QVERIFY(device.error().text().find("simulate=1") != std::string::npos);
+    MNE_VERIFY(!device);
+    MNE_COMPARE(device.error().code(), StreamErrorCode::BackendUnavailable);
+    MNE_VERIFY(device.error().text().find("simulate=1") != std::string::npos);
 #endif
 }
 
@@ -1501,30 +1503,30 @@ void TestAcqDevices::testBrainAmpHardwareUnavailable()
 void TestAcqDevices::testTmsiStreamLayout()
 {
     auto device = AcquisitionDevice::open("tmsi://?simulate=1&exg=8");
-    QVERIFY(device);
-    QCOMPARE(device->description().backend, std::string("tmsi"));
-    QVERIFY(device->description().device.find("simulated Refa") != std::string::npos);
+    MNE_VERIFY(device);
+    MNE_COMPARE(device->description().backend, std::string("tmsi"));
+    MNE_VERIFY(device->description().device.find("simulated Refa") != std::string::npos);
 
     // The SDK's format: an int32 per channel; ExG, bipolar and auxiliary inputs, digital inputs, test ramp
     const auto info = device->stream().info();
-    QCOMPARE(info->format, SampleFormat::Int32);
-    QCOMPARE(info->layout, SampleLayout::Interleaved);
-    QCOMPARE(info->sfreq, 2048.0);
-    QCOMPARE(info->channelCount(), std::size_t(18));
+    MNE_COMPARE(info->format, SampleFormat::Int32);
+    MNE_COMPARE(info->layout, SampleLayout::Interleaved);
+    MNE_COMPARE(info->sfreq, 2048.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(18));
     const std::vector<std::pair<std::size_t, std::string>> names = {{0, "EEG 001"}, {7, "EEG 008"}, {8, "BIP 1"}, {11, "BIP 4"}, {12, "AUX 1"}, {15, "AUX 4"}, {16, "STI 014"}, {17, "SAW"}};
     for (const auto& [index, name] : names) {
-        QCOMPARE(info->channels[index].name, name);
+        MNE_COMPARE(info->channels[index].name, name);
     }
-    QCOMPARE(info->channels[0].kind, StreamChannelKind::Eeg);
-    QCOMPARE(info->channels[0].unit, StreamUnit::Volt);
-    QCOMPARE(info->channels[0].scale, 0.0715256 * 1e-6);
+    MNE_COMPARE(info->channels[0].kind, StreamChannelKind::Eeg);
+    MNE_COMPARE(info->channels[0].unit, StreamUnit::Volt);
+    MNE_COMPARE(info->channels[0].scale, 0.0715256 * 1e-6);
     // Gain, offset and exponent: (raw * 1 + 100) * 1e-6 V
-    QCOMPARE(info->channels[12].scale, 1e-6);
-    QCOMPARE(info->channels[12].offset, 100e-6);
-    QCOMPARE(info->channels[16].kind, StreamChannelKind::Stim);
-    QCOMPARE(info->channels[16].unit, StreamUnit::None);
-    QCOMPARE(info->channels[16].scale, 1.0);
-    QCOMPARE(info->channels[17].kind, StreamChannelKind::Misc);
+    MNE_COMPARE(info->channels[12].scale, 1e-6);
+    MNE_COMPARE(info->channels[12].offset, 100e-6);
+    MNE_COMPARE(info->channels[16].kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info->channels[16].unit, StreamUnit::None);
+    MNE_COMPARE(info->channels[16].scale, 1.0);
+    MNE_COMPARE(info->channels[17].kind, StreamChannelKind::Misc);
 }
 
 //=============================================================================================================
@@ -1534,23 +1536,23 @@ void TestAcqDevices::testTmsiMatchesSynthetic()
     // The simulated amplifier digitises the synthetic session of the same seed
     const Recording amp = record("tmsi://?simulate=1&exg=8&rate=1024&seed=3&realtime=0&duration=2");
     const Recording ref = record("synthetic://?eeg=16&sfreq=1024&seed=3&realtime=0&duration=2&block=8");
-    QCOMPARE(amp.channels, std::size_t(18));
-    QCOMPARE(ref.channels, std::size_t(17));
-    QCOMPARE(amp.frames(), std::size_t(2048));
-    QCOMPARE(ref.frames(), amp.frames());
+    MNE_COMPARE(amp.channels, std::size_t(18));
+    MNE_COMPARE(ref.channels, std::size_t(17));
+    MNE_COMPARE(amp.frames(), std::size_t(2048));
+    MNE_COMPARE(ref.frames(), amp.frames());
 
     for (std::size_t s = 0; s < amp.frames(); ++s) {
         for (std::size_t c = 0; c < 16; ++c) {
-            QVERIFY2(std::abs(amp.at(s, c) - ref.at(s, c)) <= 0.5 * amp.scale[c] + 1e-12, qPrintable(QString::number(c)));
+            MNE_VERIFY2(std::abs(amp.at(s, c) - ref.at(s, c)) <= 0.5 * amp.scale[c] + 1e-12, std::format("{}", c));
         }
-        QCOMPARE(amp.at(s, 16), ref.at(s, 16));
-        QCOMPARE(amp.at(s, 17), static_cast<double>(s)); // the test ramp counts samples
+        MNE_COMPARE(amp.at(s, 16), ref.at(s, 16));
+        MNE_COMPARE(amp.at(s, 17), static_cast<double>(s)); // the test ramp counts samples
     }
-    QVERIFY(ref.events.size() >= 1);
-    QCOMPARE(amp.events.size(), ref.events.size());
+    MNE_VERIFY(ref.events.size() >= 1);
+    MNE_COMPARE(amp.events.size(), ref.events.size());
     for (std::size_t e = 0; e < ref.events.size(); ++e) {
-        QCOMPARE(amp.events[e].sample, ref.events[e].sample);
-        QCOMPARE(amp.events[e].code, ref.events[e].code);
+        MNE_COMPARE(amp.events[e].sample, ref.events[e].sample);
+        MNE_COMPARE(amp.events[e].code, ref.events[e].code);
     }
 }
 
@@ -1558,23 +1560,23 @@ void TestAcqDevices::testTmsiMatchesSynthetic()
 
 void TestAcqDevices::testTmsiRate_data()
 {
-    QTest::addColumn<double>("requested");
-    QTest::addColumn<double>("rate");
-    QTest::newRow("base") << 2048.0 << 2048.0;
-    QTest::newRow("nearest above") << 1000.0 << 1024.0;
-    QTest::newRow("nearest below") << 300.0 << 256.0;
-    QTest::newRow("above the base") << 5000.0 << 2048.0;
-    QTest::newRow("below the lowest") << 10.0 << 128.0;
+    mne::test::add_column<double>("requested");
+    mne::test::add_column<double>("rate");
+    mne::test::new_row("base") << 2048.0 << 2048.0;
+    mne::test::new_row("nearest above") << 1000.0 << 1024.0;
+    mne::test::new_row("nearest below") << 300.0 << 256.0;
+    mne::test::new_row("above the base") << 5000.0 << 2048.0;
+    mne::test::new_row("below the lowest") << 10.0 << 128.0;
 }
 
 void TestAcqDevices::testTmsiRate()
 {
     // The amplifier divides its base rate by a power of two; the stream reports the rate it runs at
-    QFETCH(double, requested);
-    QFETCH(double, rate);
+    MNE_FETCH(double, requested);
+    MNE_FETCH(double, rate);
     auto device = AcquisitionDevice::open(std::format("tmsi://?simulate=1&exg=4&rate={}", requested));
-    QVERIFY(device);
-    QCOMPARE(device->stream().info()->sfreq, rate);
+    MNE_VERIFY(device);
+    MNE_COMPARE(device->stream().info()->sfreq, rate);
 }
 
 //=============================================================================================================
@@ -1582,14 +1584,14 @@ void TestAcqDevices::testTmsiRate()
 void TestAcqDevices::testTmsiChannelSubset()
 {
     const Recording amp = record("tmsi://?simulate=1&exg=8&channels=3&realtime=0&duration=0.5&seed=3");
-    QCOMPARE(amp.channels, std::size_t(3));
-    QCOMPARE(amp.frames(), std::size_t(1024));
-    QVERIFY(amp.events.empty()); // the digital inputs are not delivered
+    MNE_COMPARE(amp.channels, std::size_t(3));
+    MNE_COMPARE(amp.frames(), std::size_t(1024));
+    MNE_VERIFY(amp.events.empty()); // the digital inputs are not delivered
 
     auto tooMany = AcquisitionDevice::open("tmsi://?simulate=1&exg=8&channels=19");
-    QVERIFY(!tooMany);
-    QCOMPARE(tooMany.error().code(), StreamErrorCode::InvalidParameter);
-    QVERIFY(tooMany.error().text().find("has 18") != std::string::npos);
+    MNE_VERIFY(!tooMany);
+    MNE_COMPARE(tooMany.error().code(), StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(tooMany.error().text().find("has 18") != std::string::npos);
 }
 
 //=============================================================================================================
@@ -1597,25 +1599,25 @@ void TestAcqDevices::testTmsiChannelSubset()
 void TestAcqDevices::testTmsiImpedances()
 {
     auto device = AcquisitionDevice::open("tmsi://?simulate=1&exg=8&seed=5");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     auto impedances = device->measureImpedances();
-    QVERIFY(impedances);
-    QCOMPARE(impedances->size(), std::size_t(8));
+    MNE_VERIFY(impedances);
+    MNE_COMPARE(impedances->size(), std::size_t(8));
     for (std::size_t i = 0; i < impedances->size(); ++i) {
-        QCOMPARE((*impedances)[i].stream, std::size_t(0));
-        QCOMPARE((*impedances)[i].channel, i);
-        QVERIFY((*impedances)[i].ohms >= 1e3 && (*impedances)[i].ohms <= 20e3);
+        MNE_COMPARE((*impedances)[i].stream, std::size_t(0));
+        MNE_COMPARE((*impedances)[i].channel, i);
+        MNE_VERIFY((*impedances)[i].ohms >= 1e3 && (*impedances)[i].ohms <= 20e3);
     }
 
     // Only the delivered ExG channels, and not while streaming
     auto subset = AcquisitionDevice::open("tmsi://?simulate=1&exg=8&seed=5&channels=3");
-    QVERIFY(subset);
+    MNE_VERIFY(subset);
     auto three = subset->measureImpedances();
-    QVERIFY(three);
-    QCOMPARE(three->size(), std::size_t(3));
-    QCOMPARE(three->back().ohms, (*impedances)[2].ohms);
-    QVERIFY(subset->start().ok());
-    QCOMPARE(subset->measureImpedances().error().code(), StreamErrorCode::InvalidState);
+    MNE_VERIFY(three);
+    MNE_COMPARE(three->size(), std::size_t(3));
+    MNE_COMPARE(three->back().ohms, (*impedances)[2].ohms);
+    MNE_VERIFY(subset->start().ok());
+    MNE_COMPARE(subset->measureImpedances().error().code(), StreamErrorCode::InvalidState);
 }
 
 //=============================================================================================================
@@ -1624,44 +1626,44 @@ void TestAcqDevices::testTmsiWaitsForGatingReader()
 {
     // Four seconds are more than the ring holds; the replay waits while the reader is busy
     auto device = AcquisitionDevice::open("tmsi://?simulate=1&exg=4&realtime=0&duration=4");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     std::this_thread::sleep_for(300ms);
 
     std::size_t frames = 0;
     while (true) {
         auto view = reader->acquire(1, 10s);
         if (!view) {
-            QCOMPARE(view.error().code(), StreamErrorCode::EndOfStream);
+            MNE_COMPARE(view.error().code(), StreamErrorCode::EndOfStream);
             break;
         }
         frames += view->sampleCount();
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
-    QCOMPARE(frames, std::size_t(8192));
-    QVERIFY(device->lastError().ok());
+    MNE_COMPARE(frames, std::size_t(8192));
+    MNE_VERIFY(device->lastError().ok());
 }
 
 //=============================================================================================================
 
 void TestAcqDevices::testTmsiInvalidParameters_data()
 {
-    QTest::addColumn<QString>("uri");
-    QTest::newRow("rate") << "tmsi://?simulate=1&rate=0";
-    QTest::newRow("block") << "tmsi://?simulate=1&block=0";
-    QTest::newRow("exg") << "tmsi://?simulate=1&exg=0";
-    QTest::newRow("average") << "tmsi://?simulate=1&average=maybe";
-    QTest::newRow("target") << "tmsi://usb?simulate=1";
+    mne::test::add_column<std::string>("uri");
+    mne::test::new_row("rate") << "tmsi://?simulate=1&rate=0";
+    mne::test::new_row("block") << "tmsi://?simulate=1&block=0";
+    mne::test::new_row("exg") << "tmsi://?simulate=1&exg=0";
+    mne::test::new_row("average") << "tmsi://?simulate=1&average=maybe";
+    mne::test::new_row("target") << "tmsi://usb?simulate=1";
 }
 
 void TestAcqDevices::testTmsiInvalidParameters()
 {
-    QFETCH(QString, uri);
-    QCOMPARE(openError(uri.toStdString()), StreamErrorCode::InvalidParameter);
+    MNE_FETCH(std::string, uri);
+    MNE_COMPARE(openError(uri), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -1669,12 +1671,12 @@ void TestAcqDevices::testTmsiInvalidParameters()
 void TestAcqDevices::testTmsiHardwareUnavailable()
 {
 #if defined(_WIN32)
-    QSKIP("Windows looks for the TMSi SDK");
+    MNE_SKIP("Windows looks for the TMSi SDK");
 #else
     auto device = AcquisitionDevice::open("tmsi://");
-    QVERIFY(!device);
-    QCOMPARE(device.error().code(), StreamErrorCode::BackendUnavailable);
-    QVERIFY(device.error().text().find("simulate=1") != std::string::npos);
+    MNE_VERIFY(!device);
+    MNE_COMPARE(device.error().code(), StreamErrorCode::BackendUnavailable);
+    MNE_VERIFY(device.error().text().find("simulate=1") != std::string::npos);
 #endif
 }
 
@@ -1683,24 +1685,24 @@ void TestAcqDevices::testTmsiHardwareUnavailable()
 void TestAcqDevices::testGusbampStreamLayout()
 {
     auto device = AcquisitionDevice::open("gusbamp://?simulate=1&inputs=1-4&trigger=1");
-    QVERIFY(device);
-    QCOMPARE(device->description().backend, std::string("gusbamp"));
-    QVERIFY(device->description().device.find("simulated g.USBamp") != std::string::npos);
+    MNE_VERIFY(device);
+    MNE_COMPARE(device->description().backend, std::string("gusbamp"));
+    MNE_VERIFY(device->description().device.find("simulated g.USBamp") != std::string::npos);
 
     // The API's format: a float per channel in microvolts, the master's trigger line last
     const auto info = device->stream().info();
-    QCOMPARE(info->format, SampleFormat::Float32);
-    QCOMPARE(info->layout, SampleLayout::Interleaved);
-    QCOMPARE(info->sfreq, 1200.0);
-    QCOMPARE(info->channelCount(), std::size_t(5));
-    QCOMPARE(info->channels[0].name, std::string("EEG 001"));
-    QCOMPARE(info->channels[3].name, std::string("EEG 004"));
-    QCOMPARE(info->channels[0].kind, StreamChannelKind::Eeg);
-    QCOMPARE(info->channels[0].unit, StreamUnit::Volt);
-    QCOMPARE(info->channels[0].scale, 1e-6);
-    QCOMPARE(info->channels[4].name, std::string("STI 014"));
-    QCOMPARE(info->channels[4].kind, StreamChannelKind::Stim);
-    QCOMPARE(info->channels[4].scale, 1.0);
+    MNE_COMPARE(info->format, SampleFormat::Float32);
+    MNE_COMPARE(info->layout, SampleLayout::Interleaved);
+    MNE_COMPARE(info->sfreq, 1200.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(5));
+    MNE_COMPARE(info->channels[0].name, std::string("EEG 001"));
+    MNE_COMPARE(info->channels[3].name, std::string("EEG 004"));
+    MNE_COMPARE(info->channels[0].kind, StreamChannelKind::Eeg);
+    MNE_COMPARE(info->channels[0].unit, StreamUnit::Volt);
+    MNE_COMPARE(info->channels[0].scale, 1e-6);
+    MNE_COMPARE(info->channels[4].name, std::string("STI 014"));
+    MNE_COMPARE(info->channels[4].kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info->channels[4].scale, 1.0);
 }
 
 //=============================================================================================================
@@ -1709,11 +1711,11 @@ void TestAcqDevices::testGusbampChainsUnits()
 {
     // The inputs of the master come first, then those of each slave
     auto device = AcquisitionDevice::open("gusbamp://UB-1,UB-2,UB-3?simulate=1&inputs=2,5");
-    QVERIFY(device);
-    QVERIFY(device->description().device.find("UB-1 (master), UB-2, UB-3") != std::string::npos);
+    MNE_VERIFY(device);
+    MNE_VERIFY(device->description().device.find("UB-1 (master), UB-2, UB-3") != std::string::npos);
     const auto info = device->stream().info();
-    QCOMPARE(info->channelCount(), std::size_t(6));
-    QCOMPARE(info->channels.back().name, std::string("EEG 006"));
+    MNE_COMPARE(info->channelCount(), std::size_t(6));
+    MNE_COMPARE(info->channels.back().name, std::string("EEG 006"));
 }
 
 //=============================================================================================================
@@ -1723,21 +1725,21 @@ void TestAcqDevices::testGusbampMatchesSynthetic()
     // Two simulated units digitise the synthetic session of the same seed; the transfer headers are skipped
     const Recording amp = record("gusbamp://UB-1,UB-2?simulate=1&inputs=1-4&trigger=1&rate=256&seed=3&realtime=0&duration=2");
     const Recording ref = record("synthetic://?eeg=8&sfreq=256&seed=3&realtime=0&duration=2&block=16");
-    QCOMPARE(amp.channels, std::size_t(9));
-    QCOMPARE(ref.channels, std::size_t(9));
-    QCOMPARE(amp.frames(), std::size_t(512));
-    QCOMPARE(ref.frames(), amp.frames());
+    MNE_COMPARE(amp.channels, std::size_t(9));
+    MNE_COMPARE(ref.channels, std::size_t(9));
+    MNE_COMPARE(amp.frames(), std::size_t(512));
+    MNE_COMPARE(ref.frames(), amp.frames());
 
     for (std::size_t s = 0; s < amp.frames(); ++s) {
         for (std::size_t c = 0; c < 9; ++c) {
-            QVERIFY2(std::abs(amp.at(s, c) - ref.at(s, c)) <= 1e-6 * std::abs(ref.at(s, c)) + 1e-15, qPrintable(QString::number(c)));
+            MNE_VERIFY2(std::abs(amp.at(s, c) - ref.at(s, c)) <= 1e-6 * std::abs(ref.at(s, c)) + 1e-15, std::format("{}", c));
         }
     }
-    QVERIFY(ref.events.size() >= 1);
-    QCOMPARE(amp.events.size(), ref.events.size());
+    MNE_VERIFY(ref.events.size() >= 1);
+    MNE_COMPARE(amp.events.size(), ref.events.size());
     for (std::size_t e = 0; e < ref.events.size(); ++e) {
-        QCOMPARE(amp.events[e].sample, ref.events[e].sample);
-        QCOMPARE(amp.events[e].code, ref.events[e].code);
+        MNE_COMPARE(amp.events[e].sample, ref.events[e].sample);
+        MNE_COMPARE(amp.events[e].code, ref.events[e].code);
     }
 }
 
@@ -1746,25 +1748,25 @@ void TestAcqDevices::testGusbampMatchesSynthetic()
 void TestAcqDevices::testGusbampImpedances()
 {
     auto device = AcquisitionDevice::open("gusbamp://UB-1,UB-2?simulate=1&seed=5");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     auto impedances = device->measureImpedances();
-    QVERIFY(impedances);
-    QCOMPARE(impedances->size(), std::size_t(32));
+    MNE_VERIFY(impedances);
+    MNE_COMPARE(impedances->size(), std::size_t(32));
     for (std::size_t i = 0; i < impedances->size(); ++i) {
-        QCOMPARE((*impedances)[i].channel, i);
-        QVERIFY((*impedances)[i].ohms >= 1e3 && (*impedances)[i].ohms <= 20e3);
+        MNE_COMPARE((*impedances)[i].channel, i);
+        MNE_VERIFY((*impedances)[i].ohms >= 1e3 && (*impedances)[i].ohms <= 20e3);
     }
 
     // Each unit measures the set-up inputs, and not while streaming
     auto subset = AcquisitionDevice::open("gusbamp://UB-1,UB-2?simulate=1&seed=5&inputs=3");
-    QVERIFY(subset);
+    MNE_VERIFY(subset);
     auto two = subset->measureImpedances();
-    QVERIFY(two);
-    QCOMPARE(two->size(), std::size_t(2));
-    QCOMPARE((*two)[0].ohms, (*impedances)[2].ohms);
-    QCOMPARE((*two)[1].ohms, (*impedances)[18].ohms);
-    QVERIFY(subset->start().ok());
-    QCOMPARE(subset->measureImpedances().error().code(), StreamErrorCode::InvalidState);
+    MNE_VERIFY(two);
+    MNE_COMPARE(two->size(), std::size_t(2));
+    MNE_COMPARE((*two)[0].ohms, (*impedances)[2].ohms);
+    MNE_COMPARE((*two)[1].ohms, (*impedances)[18].ohms);
+    MNE_VERIFY(subset->start().ok());
+    MNE_COMPARE(subset->measureImpedances().error().code(), StreamErrorCode::InvalidState);
 }
 
 //=============================================================================================================
@@ -1773,49 +1775,49 @@ void TestAcqDevices::testGusbampWaitsForGatingReader()
 {
     // Four seconds are more than the ring holds; the replay waits while the reader is busy
     auto device = AcquisitionDevice::open("gusbamp://?simulate=1&inputs=1-4&rate=256&realtime=0&duration=4");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     std::this_thread::sleep_for(300ms);
 
     std::size_t frames = 0;
     while (true) {
         auto view = reader->acquire(1, 10s);
         if (!view) {
-            QCOMPARE(view.error().code(), StreamErrorCode::EndOfStream);
+            MNE_COMPARE(view.error().code(), StreamErrorCode::EndOfStream);
             break;
         }
         frames += view->sampleCount();
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
-    QCOMPARE(frames, std::size_t(1024));
-    QVERIFY(device->lastError().ok());
+    MNE_COMPARE(frames, std::size_t(1024));
+    MNE_VERIFY(device->lastError().ok());
 }
 
 //=============================================================================================================
 
 void TestAcqDevices::testGusbampInvalidParameters_data()
 {
-    QTest::addColumn<QString>("uri");
-    QTest::newRow("rate") << "gusbamp://?simulate=1&rate=1000";
-    QTest::newRow("input 0") << "gusbamp://?simulate=1&inputs=0";
-    QTest::newRow("input 17") << "gusbamp://?simulate=1&inputs=1-17";
-    QTest::newRow("descending range") << "gusbamp://?simulate=1&inputs=5-3";
-    QTest::newRow("not a number") << "gusbamp://?simulate=1&inputs=x";
-    QTest::newRow("empty inputs") << "gusbamp://?simulate=1&inputs=";
-    QTest::newRow("trigger") << "gusbamp://?simulate=1&trigger=maybe";
-    QTest::newRow("five units") << "gusbamp://A,B,C,D,E?simulate=1";
-    QTest::newRow("twice the same unit") << "gusbamp://A,B,A?simulate=1";
-    QTest::newRow("empty serial") << "gusbamp://A,,B?simulate=1";
+    mne::test::add_column<std::string>("uri");
+    mne::test::new_row("rate") << "gusbamp://?simulate=1&rate=1000";
+    mne::test::new_row("input 0") << "gusbamp://?simulate=1&inputs=0";
+    mne::test::new_row("input 17") << "gusbamp://?simulate=1&inputs=1-17";
+    mne::test::new_row("descending range") << "gusbamp://?simulate=1&inputs=5-3";
+    mne::test::new_row("not a number") << "gusbamp://?simulate=1&inputs=x";
+    mne::test::new_row("empty inputs") << "gusbamp://?simulate=1&inputs=";
+    mne::test::new_row("trigger") << "gusbamp://?simulate=1&trigger=maybe";
+    mne::test::new_row("five units") << "gusbamp://A,B,C,D,E?simulate=1";
+    mne::test::new_row("twice the same unit") << "gusbamp://A,B,A?simulate=1";
+    mne::test::new_row("empty serial") << "gusbamp://A,,B?simulate=1";
 }
 
 void TestAcqDevices::testGusbampInvalidParameters()
 {
-    QFETCH(QString, uri);
-    QCOMPARE(openError(uri.toStdString()), StreamErrorCode::InvalidParameter);
+    MNE_FETCH(std::string, uri);
+    MNE_COMPARE(openError(uri), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -1823,12 +1825,12 @@ void TestAcqDevices::testGusbampInvalidParameters()
 void TestAcqDevices::testGusbampHardwareUnavailable()
 {
 #if defined(_WIN32)
-    QSKIP("Windows looks for the g.USBamp API");
+    MNE_SKIP("Windows looks for the g.USBamp API");
 #else
     auto device = AcquisitionDevice::open("gusbamp://");
-    QVERIFY(!device);
-    QCOMPARE(device.error().code(), StreamErrorCode::BackendUnavailable);
-    QVERIFY(device.error().text().find("simulate=1") != std::string::npos);
+    MNE_VERIFY(!device);
+    MNE_COMPARE(device.error().code(), StreamErrorCode::BackendUnavailable);
+    MNE_VERIFY(device.error().text().find("simulate=1") != std::string::npos);
 #endif
 }
 
@@ -1837,29 +1839,29 @@ void TestAcqDevices::testGusbampHardwareUnavailable()
 void TestAcqDevices::testEegoStreamLayout()
 {
     auto device = AcquisitionDevice::open("eego://?simulate=1&reference=8&bipolar=2");
-    QVERIFY(device);
-    QCOMPARE(device->description().backend, std::string("eego"));
-    QVERIFY(device->description().device.find("simulated EE") != std::string::npos);
+    MNE_VERIFY(device);
+    MNE_COMPARE(device->description().backend, std::string("eego"));
+    MNE_VERIFY(device->description().device.find("simulated EE") != std::string::npos);
 
     // The SDK's format: doubles in volts; referential and bipolar inputs, trigger word, sample counter
     const auto info = device->stream().info();
-    QCOMPARE(info->format, SampleFormat::Float64);
-    QCOMPARE(info->layout, SampleLayout::Interleaved);
-    QCOMPARE(info->sfreq, 512.0);
-    QCOMPARE(info->channelCount(), std::size_t(12));
+    MNE_COMPARE(info->format, SampleFormat::Float64);
+    MNE_COMPARE(info->layout, SampleLayout::Interleaved);
+    MNE_COMPARE(info->sfreq, 512.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(12));
     const std::vector<std::pair<std::size_t, std::string>> names = {{0, "EEG 001"}, {7, "EEG 008"}, {8, "BIP 1"}, {9, "BIP 2"}, {10, "STI 014"}, {11, "COUNTER"}};
     for (const auto& [index, name] : names) {
-        QCOMPARE(info->channels[index].name, name);
+        MNE_COMPARE(info->channels[index].name, name);
     }
-    QCOMPARE(info->channels[0].kind, StreamChannelKind::Eeg);
-    QCOMPARE(info->channels[0].unit, StreamUnit::Volt);
-    QCOMPARE(info->channels[0].scale, 1.0);
-    QCOMPARE(info->channels[8].unit, StreamUnit::Volt);
-    QCOMPARE(info->channels[10].kind, StreamChannelKind::Stim);
-    QCOMPARE(info->channels[10].unit, StreamUnit::None);
-    QCOMPARE(info->channels[11].kind, StreamChannelKind::Misc);
+    MNE_COMPARE(info->channels[0].kind, StreamChannelKind::Eeg);
+    MNE_COMPARE(info->channels[0].unit, StreamUnit::Volt);
+    MNE_COMPARE(info->channels[0].scale, 1.0);
+    MNE_COMPARE(info->channels[8].unit, StreamUnit::Volt);
+    MNE_COMPARE(info->channels[10].kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info->channels[10].unit, StreamUnit::None);
+    MNE_COMPARE(info->channels[11].kind, StreamChannelKind::Misc);
     const std::vector<std::pair<std::string, std::string>> ranges = {{"reference_range", "1 V"}, {"bipolar_range", "4 V"}};
-    QVERIFY(info->properties == ranges);
+    MNE_VERIFY(info->properties == ranges);
 }
 
 //=============================================================================================================
@@ -1869,22 +1871,22 @@ void TestAcqDevices::testEegoMatchesSynthetic()
     // The simulated amplifier digitises the synthetic session of the same seed
     const Recording amp = record("eego://?simulate=1&reference=8&bipolar=2&rate=500&seed=3&realtime=0&duration=2");
     const Recording ref = record("synthetic://?eeg=10&sfreq=500&seed=3&realtime=0&duration=2&block=5");
-    QCOMPARE(amp.channels, std::size_t(12));
-    QCOMPARE(ref.channels, std::size_t(11));
-    QCOMPARE(amp.frames(), std::size_t(1000));
-    QCOMPARE(ref.frames(), amp.frames());
+    MNE_COMPARE(amp.channels, std::size_t(12));
+    MNE_COMPARE(ref.channels, std::size_t(11));
+    MNE_COMPARE(amp.frames(), std::size_t(1000));
+    MNE_COMPARE(ref.frames(), amp.frames());
 
     for (std::size_t s = 0; s < amp.frames(); ++s) {
         for (std::size_t c = 0; c < 11; ++c) {
-            QCOMPARE(amp.at(s, c), ref.at(s, c));
+            MNE_COMPARE(amp.at(s, c), ref.at(s, c));
         }
-        QCOMPARE(amp.at(s, 11), static_cast<double>(s)); // the sample counter
+        MNE_COMPARE(amp.at(s, 11), static_cast<double>(s)); // the sample counter
     }
-    QVERIFY(ref.events.size() >= 1);
-    QCOMPARE(amp.events.size(), ref.events.size());
+    MNE_VERIFY(ref.events.size() >= 1);
+    MNE_COMPARE(amp.events.size(), ref.events.size());
     for (std::size_t e = 0; e < ref.events.size(); ++e) {
-        QCOMPARE(amp.events[e].sample, ref.events[e].sample);
-        QCOMPARE(amp.events[e].code, ref.events[e].code);
+        MNE_COMPARE(amp.events[e].sample, ref.events[e].sample);
+        MNE_COMPARE(amp.events[e].code, ref.events[e].code);
     }
 }
 
@@ -1893,16 +1895,16 @@ void TestAcqDevices::testEegoMatchesSynthetic()
 void TestAcqDevices::testEegoImpedances()
 {
     auto device = AcquisitionDevice::open("eego://?simulate=1&reference=8&bipolar=2&seed=5");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     auto impedances = device->measureImpedances();
-    QVERIFY(impedances);
-    QCOMPARE(impedances->size(), std::size_t(8));
+    MNE_VERIFY(impedances);
+    MNE_COMPARE(impedances->size(), std::size_t(8));
     for (std::size_t i = 0; i < impedances->size(); ++i) {
-        QCOMPARE((*impedances)[i].channel, i);
-        QVERIFY((*impedances)[i].ohms >= 1e3 && (*impedances)[i].ohms <= 20e3);
+        MNE_COMPARE((*impedances)[i].channel, i);
+        MNE_VERIFY((*impedances)[i].ohms >= 1e3 && (*impedances)[i].ohms <= 20e3);
     }
-    QVERIFY(device->start().ok());
-    QCOMPARE(device->measureImpedances().error().code(), StreamErrorCode::InvalidState);
+    MNE_VERIFY(device->start().ok());
+    MNE_COMPARE(device->measureImpedances().error().code(), StreamErrorCode::InvalidState);
 }
 
 //=============================================================================================================
@@ -1911,26 +1913,26 @@ void TestAcqDevices::testEegoWaitsForGatingReader()
 {
     // Twelve seconds are more than the ring holds; the replay waits while the reader is busy
     auto device = AcquisitionDevice::open("eego://?simulate=1&reference=4&bipolar=0&rate=1000&realtime=0&duration=12");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     std::this_thread::sleep_for(300ms);
 
     std::size_t frames = 0;
     while (true) {
         auto view = reader->acquire(1, 10s);
         if (!view) {
-            QCOMPARE(view.error().code(), StreamErrorCode::EndOfStream);
+            MNE_COMPARE(view.error().code(), StreamErrorCode::EndOfStream);
             break;
         }
         frames += view->sampleCount();
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
-    QCOMPARE(frames, std::size_t(12000));
-    QVERIFY(device->lastError().ok());
+    MNE_COMPARE(frames, std::size_t(12000));
+    MNE_VERIFY(device->lastError().ok());
 }
 
 //=============================================================================================================
@@ -1940,39 +1942,39 @@ void TestAcqDevices::testEegoHoldsSecondsForALateReader()
     // MNE Scan reads blocks of up to 1000 samples: at 500 Hz a reader 2.5 s late must lose nothing, as with the
     // other amplifiers, which hold at least 4 s
     auto device = AcquisitionDevice::open("eego://?simulate=1&reference=4&bipolar=0&rate=500");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     std::this_thread::sleep_for(2500ms);
 
     std::size_t frames = 0;
     while (frames < 1500) {
         auto view = reader->acquire(1, 10s);
-        QVERIFY(view);
+        MNE_VERIFY(view);
         frames += view->sampleCount();
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
-    QCOMPARE(reader->stats().lost, std::uint64_t(0));
-    QVERIFY(device->stop().ok());
+    MNE_COMPARE(reader->stats().lost, std::uint64_t(0));
+    MNE_VERIFY(device->stop().ok());
 }
 
 //=============================================================================================================
 
 void TestAcqDevices::testEegoInvalidParameters_data()
 {
-    QTest::addColumn<QString>("uri");
-    QTest::newRow("rate") << "eego://?simulate=1&rate=600";
-    QTest::newRow("reference range") << "eego://?simulate=1&reference_range=2";
-    QTest::newRow("bipolar range") << "eego://?simulate=1&bipolar_range=9";
-    QTest::newRow("no inputs") << "eego://?simulate=1&reference=0";
-    QTest::newRow("realtime") << "eego://?simulate=1&realtime=maybe";
+    mne::test::add_column<std::string>("uri");
+    mne::test::new_row("rate") << "eego://?simulate=1&rate=600";
+    mne::test::new_row("reference range") << "eego://?simulate=1&reference_range=2";
+    mne::test::new_row("bipolar range") << "eego://?simulate=1&bipolar_range=9";
+    mne::test::new_row("no inputs") << "eego://?simulate=1&reference=0";
+    mne::test::new_row("realtime") << "eego://?simulate=1&realtime=maybe";
 }
 
 void TestAcqDevices::testEegoInvalidParameters()
 {
-    QFETCH(QString, uri);
-    QCOMPARE(openError(uri.toStdString()), StreamErrorCode::InvalidParameter);
+    MNE_FETCH(std::string, uri);
+    MNE_COMPARE(openError(uri), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -1980,9 +1982,9 @@ void TestAcqDevices::testEegoInvalidParameters()
 void TestAcqDevices::testEegoHardwareUnavailable()
 {
     auto device = AcquisitionDevice::open("eego://?sdk=/no/such/dir/eego-SDK");
-    QVERIFY(!device);
-    QCOMPARE(device.error().code(), StreamErrorCode::BackendUnavailable);
-    QVERIFY(device.error().text().find("simulate=1") != std::string::npos);
+    MNE_VERIFY(!device);
+    MNE_COMPARE(device.error().code(), StreamErrorCode::BackendUnavailable);
+    MNE_VERIFY(device.error().text().find("simulate=1") != std::string::npos);
 }
 
 //=============================================================================================================
@@ -1992,29 +1994,29 @@ void TestAcqDevices::testEegoDriverReadsTheSdk()
     // The driver against a stand-in SDK library with known samples
     const std::string sdk = "eego://?sdk=" EEGO_SDK_STUB;
     auto device = AcquisitionDevice::open(sdk + "&rate=1000&reference_range=0.75");
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
-    QCOMPARE(device->description().device, std::string("ANT Neuro EE-STUB STUB-1"));
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_COMPARE(device->description().device, std::string("ANT Neuro EE-STUB STUB-1"));
     const auto info = device->stream().info();
-    QCOMPARE(info->sfreq, 1000.0);
-    QCOMPARE(info->channelCount(), std::size_t(7));
-    QCOMPARE(info->channels[4].name, std::string("BIP 1"));
-    QCOMPARE(info->channels[5].name, std::string("STI 014"));
+    MNE_COMPARE(info->sfreq, 1000.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(7));
+    MNE_COMPARE(info->channels[4].name, std::string("BIP 1"));
+    MNE_COMPARE(info->channels[5].name, std::string("STI 014"));
 
     auto impedances = device->measureImpedances();
-    QVERIFY(impedances);
-    QCOMPARE(impedances->size(), std::size_t(4));
-    QCOMPARE((*impedances)[3].ohms, 4e3);
+    MNE_VERIFY(impedances);
+    MNE_COMPARE(impedances->size(), std::size_t(4));
+    MNE_COMPARE((*impedances)[3].ohms, 4e3);
 
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     std::vector<double> frames;
     std::vector<StreamEvent> events;
     while (frames.size() < 7 * 100) {
         auto view = reader->acquire(1, 5s);
-        QVERIFY(view);
+        MNE_VERIFY(view);
         for (std::size_t p = 0; p < view->partCount(); ++p) {
             const SampleBlockReadPart& part = view->part(p);
             for (std::size_t s = 0; s < part.samples; ++s) {
@@ -2028,21 +2030,21 @@ void TestAcqDevices::testEegoDriverReadsTheSdk()
         for (std::size_t e = 0; e < view->events().size(); ++e) {
             events.push_back(view->events()[e]);
         }
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
-    QVERIFY(device->stop().ok());
+    MNE_VERIFY(device->stop().ok());
     for (std::size_t s = 0; s < 100; ++s) {
-        QCOMPARE(frames[s * 7 + 0], 1e-6 + static_cast<double>(s) * 1e-9);
-        QCOMPARE(frames[s * 7 + 4], 5e-6 + static_cast<double>(s) * 1e-9);
-        QCOMPARE(frames[s * 7 + 6], static_cast<double>(s));
+        MNE_COMPARE(frames[s * 7 + 0], 1e-6 + static_cast<double>(s) * 1e-9);
+        MNE_COMPARE(frames[s * 7 + 4], 5e-6 + static_cast<double>(s) * 1e-9);
+        MNE_COMPARE(frames[s * 7 + 6], static_cast<double>(s));
     }
-    QVERIFY(!events.empty());
-    QCOMPARE(events.front().sample, std::uint64_t(20));
-    QCOMPARE(events.front().code, 3);
+    MNE_VERIFY(!events.empty());
+    MNE_COMPARE(events.front().sample, std::uint64_t(20));
+    MNE_COMPARE(events.front().code, 3);
 
     // The SDK's own refusals
-    QCOMPARE(openError(sdk + "&rate=512"), StreamErrorCode::InvalidParameter);
-    QCOMPARE(openError("eego://OTHER-2?sdk=" EEGO_SDK_STUB), StreamErrorCode::DeviceNotFound);
+    MNE_COMPARE(openError(sdk + "&rate=512"), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(openError("eego://OTHER-2?sdk=" EEGO_SDK_STUB), StreamErrorCode::DeviceNotFound);
 }
 
 //=============================================================================================================
@@ -2050,32 +2052,32 @@ void TestAcqDevices::testEegoDriverReadsTheSdk()
 void TestAcqDevices::testNeuromagStreamLayout()
 {
     auto device = AcquisitionDevice::open("neuromag://?simulate=1&meg=4&eeg=2");
-    QVERIFY(device);
-    QCOMPARE(device->description().backend, std::string("neuromag"));
-    QVERIFY(device->description().device.find("simulated Vectorview") != std::string::npos);
+    MNE_VERIFY(device);
+    MNE_COMPARE(device->description().backend, std::string("neuromag"));
+    MNE_VERIFY(device->description().device.find("simulated Vectorview") != std::string::npos);
 
     // The acquisition's format: an int32 per channel, MEG, EEG, then STI 014, as the measurement info describes them
     const auto info = device->stream().info();
-    QCOMPARE(info->format, SampleFormat::Int32);
-    QCOMPARE(info->sfreq, 1000.0);
-    QCOMPARE(info->channelCount(), std::size_t(7));
-    QCOMPARE(info->channels[0].name, std::string("MEG 0001"));
-    QCOMPARE(info->channels[0].kind, StreamChannelKind::Meg);
-    QCOMPARE(info->channels[0].unit, StreamUnit::Tesla);
-    QCOMPARE(info->channels[0].scale, static_cast<double>(1e-15F));
-    QVERIFY(info->channels[0].fiff);
-    QCOMPARE(info->channels[0].fiff->coilType, 3024);
-    QCOMPARE(info->channels[0].fiff->coordFrame, 1); // device
-    QCOMPARE(info->channels[0].fiff->scannerNo, 1);
-    QCOMPARE(info->channels[4].name, std::string("EEG 001"));
-    QCOMPARE(info->channels[4].kind, StreamChannelKind::Eeg);
-    QCOMPARE(info->channels[4].fiff->coordFrame, 4); // head
-    QCOMPARE(info->channels[6].name, std::string("STI 014"));
-    QCOMPARE(info->channels[6].kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info->format, SampleFormat::Int32);
+    MNE_COMPARE(info->sfreq, 1000.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(7));
+    MNE_COMPARE(info->channels[0].name, std::string("MEG 0001"));
+    MNE_COMPARE(info->channels[0].kind, StreamChannelKind::Meg);
+    MNE_COMPARE(info->channels[0].unit, StreamUnit::Tesla);
+    MNE_COMPARE(info->channels[0].scale, static_cast<double>(1e-15F));
+    MNE_VERIFY(info->channels[0].fiff);
+    MNE_COMPARE(info->channels[0].fiff->coilType, 3024);
+    MNE_COMPARE(info->channels[0].fiff->coordFrame, 1); // device
+    MNE_COMPARE(info->channels[0].fiff->scannerNo, 1);
+    MNE_COMPARE(info->channels[4].name, std::string("EEG 001"));
+    MNE_COMPARE(info->channels[4].kind, StreamChannelKind::Eeg);
+    MNE_COMPARE(info->channels[4].fiff->coordFrame, 4); // head
+    MNE_COMPARE(info->channels[6].name, std::string("STI 014"));
+    MNE_COMPARE(info->channels[6].kind, StreamChannelKind::Stim);
     // The whole measurement info travels with the stream, for the FIFF bridge
-    QCOMPARE(info->extensions.size(), std::size_t(1));
-    QCOMPARE(info->extensions[0].schema, std::string("fiff.MeasInfo/1"));
-    QVERIFY(!info->extensions[0].data.empty());
+    MNE_COMPARE(info->extensions.size(), std::size_t(1));
+    MNE_COMPARE(info->extensions[0].schema, std::string("fiff.MeasInfo/1"));
+    MNE_VERIFY(!info->extensions[0].data.empty());
 }
 
 //=============================================================================================================
@@ -2085,22 +2087,22 @@ void TestAcqDevices::testNeuromagMatchesSynthetic()
     // The simulated acquisition digitises the synthetic session of the same seed, MEG first
     const Recording amp = record("neuromag://?simulate=1&meg=4&eeg=2&rate=500&seed=3&realtime=0&duration=2");
     const Recording ref = record("synthetic://?meg=4&eeg=2&sfreq=500&seed=3&realtime=0&duration=2&block=100");
-    QCOMPARE(amp.channels, std::size_t(7));
-    QCOMPARE(ref.channels, std::size_t(7));
-    QCOMPARE(amp.frames(), std::size_t(1000));
-    QCOMPARE(ref.frames(), amp.frames());
+    MNE_COMPARE(amp.channels, std::size_t(7));
+    MNE_COMPARE(ref.channels, std::size_t(7));
+    MNE_COMPARE(amp.frames(), std::size_t(1000));
+    MNE_COMPARE(ref.frames(), amp.frames());
 
     const std::array<std::size_t, 7> source = {2, 3, 4, 5, 0, 1, 6};
     for (std::size_t s = 0; s < amp.frames(); ++s) {
         for (std::size_t c = 0; c < 7; ++c) {
-            QVERIFY2(std::abs(amp.at(s, c) - ref.at(s, source[c])) <= 0.5 * amp.scale[c] + 1e-30, qPrintable(QString::number(c)));
+            MNE_VERIFY2(std::abs(amp.at(s, c) - ref.at(s, source[c])) <= 0.5 * amp.scale[c] + 1e-30, std::format("{}", c));
         }
     }
-    QVERIFY(ref.events.size() >= 1);
-    QCOMPARE(amp.events.size(), ref.events.size());
+    MNE_VERIFY(ref.events.size() >= 1);
+    MNE_COMPARE(amp.events.size(), ref.events.size());
     for (std::size_t e = 0; e < ref.events.size(); ++e) {
-        QCOMPARE(amp.events[e].sample, ref.events[e].sample);
-        QCOMPARE(amp.events[e].code, ref.events[e].code);
+        MNE_COMPARE(amp.events[e].sample, ref.events[e].sample);
+        MNE_COMPARE(amp.events[e].code, ref.events[e].code);
     }
 }
 
@@ -2110,45 +2112,45 @@ void TestAcqDevices::testNeuromagWaitsForGatingReader()
 {
     // Six seconds are more than the ring holds; the replay waits while the reader is busy
     auto device = AcquisitionDevice::open("neuromag://?simulate=1&meg=4&realtime=0&duration=6");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     std::this_thread::sleep_for(300ms);
 
     std::size_t frames = 0;
     while (true) {
         auto view = reader->acquire(1, 10s);
         if (!view) {
-            QCOMPARE(view.error().code(), StreamErrorCode::EndOfStream);
+            MNE_COMPARE(view.error().code(), StreamErrorCode::EndOfStream);
             break;
         }
         frames += view->sampleCount();
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
-    QCOMPARE(frames, std::size_t(6000));
-    QVERIFY(device->lastError().ok());
+    MNE_COMPARE(frames, std::size_t(6000));
+    MNE_VERIFY(device->lastError().ok());
 }
 
 //=============================================================================================================
 
 void TestAcqDevices::testNeuromagInvalidParameters_data()
 {
-    QTest::addColumn<QString>("uri");
-    QTest::newRow("target") << "neuromag://megpc?simulate=1";
-    QTest::newRow("rate") << "neuromag://?simulate=1&rate=0";
-    QTest::newRow("buffer") << "neuromag://?simulate=1&buffer=-1";
-    QTest::newRow("autostart") << "neuromag://?simulate=1&autostart=maybe";
-    QTest::newRow("timeout") << "neuromag://?simulate=1&timeout=-1";
-    QTest::newRow("port") << "neuromag://?port=0";
+    mne::test::add_column<std::string>("uri");
+    mne::test::new_row("target") << "neuromag://megpc?simulate=1";
+    mne::test::new_row("rate") << "neuromag://?simulate=1&rate=0";
+    mne::test::new_row("buffer") << "neuromag://?simulate=1&buffer=-1";
+    mne::test::new_row("autostart") << "neuromag://?simulate=1&autostart=maybe";
+    mne::test::new_row("timeout") << "neuromag://?simulate=1&timeout=-1";
+    mne::test::new_row("port") << "neuromag://?port=0";
 }
 
 void TestAcqDevices::testNeuromagInvalidParameters()
 {
-    QFETCH(QString, uri);
-    QCOMPARE(openError(uri.toStdString()), StreamErrorCode::InvalidParameter);
+    MNE_FETCH(std::string, uri);
+    MNE_COMPARE(openError(uri), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -2156,12 +2158,12 @@ void TestAcqDevices::testNeuromagInvalidParameters()
 void TestAcqDevices::testNeuromagHardwareUnavailable()
 {
 #if defined(_WIN32)
-    QCOMPARE(openError("neuromag://"), StreamErrorCode::PlatformUnsupported);
+    MNE_COMPARE(openError("neuromag://"), StreamErrorCode::PlatformUnsupported);
 #else
     auto device = AcquisitionDevice::open("neuromag://?root=/no/such/dacq&autostart=0&timeout=0.5");
-    QVERIFY(!device);
-    QCOMPARE(device.error().code(), StreamErrorCode::DeviceNotFound);
-    QVERIFY(device.error().text().find("/no/such/dacq") != std::string::npos);
+    MNE_VERIFY(!device);
+    MNE_COMPARE(device.error().code(), StreamErrorCode::DeviceNotFound);
+    MNE_VERIFY(device.error().text().find("/no/such/dacq") != std::string::npos);
 #endif
 }
 
@@ -2170,40 +2172,40 @@ void TestAcqDevices::testNeuromagHardwareUnavailable()
 void TestAcqDevices::testNeuromagReadsTheDataServer()
 {
 #if defined(_WIN32)
-    QSKIP("the Neuromag acquisition runs on Linux");
+    MNE_SKIP("the Neuromag acquisition runs on Linux");
 #else
     FakeDacq dacq;
-    QVERIFY(dacq.ok());
+    MNE_VERIFY(dacq.ok());
     const std::string uri = std::format("neuromag://?root={}&port={}&buffer=4", dacq.root(), dacq.port());
     auto device = AcquisitionDevice::open(uri);
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     const auto info = device->stream().info();
-    QCOMPARE(info->sfreq, 600.0);
-    QCOMPARE(info->channelCount(), std::size_t(3));
-    QCOMPARE(info->channels[0].name, std::string("MEG 0111"));
-    QCOMPARE(info->channels[0].unit, StreamUnit::Tesla);
-    QCOMPARE(info->channels[1].name, std::string("MEG 0112"));
-    QCOMPARE(info->channels[1].unit, StreamUnit::TeslaPerMeter);
-    QCOMPARE(info->channels[1].scale, static_cast<double>(2.0F) * static_cast<double>(0.5F));
-    QCOMPARE(info->channels[2].kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info->sfreq, 600.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(3));
+    MNE_COMPARE(info->channels[0].name, std::string("MEG 0111"));
+    MNE_COMPARE(info->channels[0].unit, StreamUnit::Tesla);
+    MNE_COMPARE(info->channels[1].name, std::string("MEG 0112"));
+    MNE_COMPARE(info->channels[1].unit, StreamUnit::TeslaPerMeter);
+    MNE_COMPARE(info->channels[1].scale, static_cast<double>(2.0F) * static_cast<double>(0.5F));
+    MNE_COMPARE(info->channels[2].kind, StreamChannelKind::Stim);
 
     const Recording recorded = record_device(*device);
     // A buffer in the measurement file (big-endian), then one in the datagram; the closed file ends the stream
-    QCOMPARE(recorded.frames(), std::size_t(8));
+    MNE_COMPARE(recorded.frames(), std::size_t(8));
     for (std::size_t s = 0; s < 8; ++s) {
-        QCOMPARE(recorded.at(s, 0), static_cast<double>(100 + s));
-        QCOMPARE(recorded.at(s, 1), static_cast<double>(-static_cast<int>(s)));
-        QCOMPARE(recorded.at(s, 2), s >= 5 ? 3.0 : 0.0);
+        MNE_COMPARE(recorded.at(s, 0), static_cast<double>(100 + s));
+        MNE_COMPARE(recorded.at(s, 1), static_cast<double>(-static_cast<int>(s)));
+        MNE_COMPARE(recorded.at(s, 2), s >= 5 ? 3.0 : 0.0);
     }
-    QCOMPARE(recorded.events.size(), std::size_t(1));
-    QCOMPARE(recorded.events[0].sample, std::uint64_t(5));
-    QCOMPARE(recorded.events[0].code, 3);
+    MNE_COMPARE(recorded.events.size(), std::size_t(1));
+    MNE_COMPARE(recorded.events[0].sample, std::uint64_t(5));
+    MNE_COMPARE(recorded.events[0].code, 3);
     device->close();
 
     // The collector set the buffer and started and stopped both measurements: the info, then the data
     const std::vector<std::string> expected = {"pass", "name", "vara maxBuflen 4", "setu", "meas", "stop",
                                                "pass", "name", "vara maxBuflen 4", "setu", "meas", "stop"};
-    QCOMPARE(dacq.commands(), expected);
+    MNE_COMPARE(dacq.commands(), expected);
 #endif
 }
 
@@ -2212,19 +2214,19 @@ void TestAcqDevices::testNeuromagReadsTheDataServer()
 void TestAcqDevices::testPolhemusStreamLayout()
 {
     auto device = AcquisitionDevice::open("polhemus://?simulate=1&stations=4,1,2");
-    QVERIFY(device);
-    QCOMPARE(device->description().backend, std::string("polhemus"));
+    MNE_VERIFY(device);
+    MNE_COMPARE(device->description().backend, std::string("polhemus"));
     const auto info = device->stream().info();
-    QCOMPARE(info->name, std::string("poses"));
-    QCOMPARE(info->format, SampleFormat::Float32);
-    QCOMPARE(info->sfreq, 40.0); // 120 records per second shared by three stations
-    QCOMPARE(info->channelCount(), std::size_t(21));
+    MNE_COMPARE(info->name, std::string("poses"));
+    MNE_COMPARE(info->format, SampleFormat::Float32);
+    MNE_COMPARE(info->sfreq, 40.0); // 120 records per second shared by three stations
+    MNE_COMPARE(info->channelCount(), std::size_t(21));
     const std::array<const char*, 7> names = {"X", "Y", "Z", "QW", "QX", "QY", "QZ"};
     for (std::size_t c = 0; c < 21; ++c) {
         const StreamChannelInfo& channel = info->channels[c];
-        QCOMPARE(channel.name, std::format("{} {}", std::array{1, 2, 4}[c / 7], names[c % 7]));
-        QCOMPARE(channel.kind, c % 7 < 3 ? StreamChannelKind::Position : StreamChannelKind::Orientation);
-        QCOMPARE(channel.unit, c % 7 < 3 ? StreamUnit::Meter : StreamUnit::None);
+        MNE_COMPARE(channel.name, std::format("{} {}", std::array{1, 2, 4}[c / 7], names[c % 7]));
+        MNE_COMPARE(channel.kind, c % 7 < 3 ? StreamChannelKind::Position : StreamChannelKind::Orientation);
+        MNE_COMPARE(channel.unit, c % 7 < 3 ? StreamUnit::Meter : StreamUnit::None);
     }
 }
 
@@ -2235,22 +2237,22 @@ void TestAcqDevices::testPolhemusSimulatorSweepsTheStylus()
     // One second of 120 records for two stations; centimetres and inches describe the same sweep
     const Recording cm = record("polhemus://?simulate=1&units=cm&realtime=0&duration=1&seed=7");
     const Recording in = record("polhemus://?simulate=1&units=in&realtime=0&duration=1&seed=7");
-    QCOMPARE(cm.channels, std::size_t(14));
-    QCOMPARE(cm.frames(), std::size_t(60));
-    QCOMPARE(in.frames(), cm.frames());
-    QVERIFY(cm.events.empty());
+    MNE_COMPARE(cm.channels, std::size_t(14));
+    MNE_COMPARE(cm.frames(), std::size_t(60));
+    MNE_COMPARE(in.frames(), cm.frames());
+    MNE_VERIFY(cm.events.empty());
     for (std::size_t f = 0; f < cm.frames(); ++f) {
         for (std::size_t c = 0; c < 14; ++c) {
-            QVERIFY2(std::abs(cm.at(f, c) - in.at(f, c)) < 2e-5, qPrintable(QString("frame %1 channel %2").arg(f).arg(c)));
+            MNE_VERIFY2(std::abs(cm.at(f, c) - in.at(f, c)) < 2e-5, std::format("frame {} channel {}", f, c));
         }
         // The tracker circles at 10 cm without turning; the stylus turns about z as it sweeps
-        QVERIFY(std::abs(std::hypot(cm.at(f, 7), cm.at(f, 8)) - 0.10) < 1e-4);
-        QVERIFY(std::abs(cm.at(f, 10) - 1.0) < 1e-6);
-        QVERIFY(std::abs(std::hypot(cm.at(f, 3), cm.at(f, 6)) - 1.0) < 1e-5);
-        QVERIFY(std::abs(cm.at(f, 4)) < 1e-6 && std::abs(cm.at(f, 5)) < 1e-6);
+        MNE_VERIFY(std::abs(std::hypot(cm.at(f, 7), cm.at(f, 8)) - 0.10) < 1e-4);
+        MNE_VERIFY(std::abs(cm.at(f, 10) - 1.0) < 1e-6);
+        MNE_VERIFY(std::abs(std::hypot(cm.at(f, 3), cm.at(f, 6)) - 1.0) < 1e-5);
+        MNE_VERIFY(std::abs(cm.at(f, 4)) < 1e-6 && std::abs(cm.at(f, 5)) < 1e-6);
     }
     // The stylus moves from frame to frame
-    QVERIFY(std::abs(cm.at(1, 0) - cm.at(0, 0)) > 1e-3);
+    MNE_VERIFY(std::abs(cm.at(1, 0) - cm.at(0, 0)) > 1e-3);
 }
 
 //=============================================================================================================
@@ -2260,14 +2262,14 @@ void TestAcqDevices::testPolhemusButtonPressIsAnEvent()
     // A press every quarter second (15 updates) pauses the output; the pause repeats the last poses in a frame
     // with the event, and the output starts again. The press with the last record ends the session instead.
     const Recording r = record("polhemus://?simulate=1&button=0.25&pause=80&duration=1");
-    QCOMPARE(r.frames(), std::size_t(63));
-    QCOMPARE(r.events.size(), std::size_t(3));
+    MNE_COMPARE(r.frames(), std::size_t(63));
+    MNE_COMPARE(r.events.size(), std::size_t(3));
     for (std::size_t e = 0; e < r.events.size(); ++e) {
         const std::size_t at = 16 * e + 15;
-        QCOMPARE(r.events[e].sample, std::uint64_t(at));
-        QCOMPARE(r.events[e].code, 1);
+        MNE_COMPARE(r.events[e].sample, std::uint64_t(at));
+        MNE_COMPARE(r.events[e].code, 1);
         for (std::size_t c = 0; c < r.channels; ++c) {
-            QCOMPARE(r.at(at, c), r.at(at - 1, c));
+            MNE_COMPARE(r.at(at, c), r.at(at - 1, c));
         }
     }
 }
@@ -2276,22 +2278,22 @@ void TestAcqDevices::testPolhemusButtonPressIsAnEvent()
 
 void TestAcqDevices::testPolhemusInvalidParameters_data()
 {
-    QTest::addColumn<QString>("uri");
-    QTest::newRow("target") << "polhemus://COM3?simulate=1";
-    QTest::newRow("station") << "polhemus://?simulate=1&stations=5";
-    QTest::newRow("repeated station") << "polhemus://?simulate=1&stations=1,1";
-    QTest::newRow("no station") << "polhemus://?simulate=1&stations=";
-    QTest::newRow("units") << "polhemus://?simulate=1&units=mm";
-    QTest::newRow("hemisphere zero") << "polhemus://?simulate=1&hemisphere=0,0,0";
-    QTest::newRow("hemisphere short") << "polhemus://?simulate=1&hemisphere=1,2";
-    QTest::newRow("baud") << "polhemus://?simulate=1&baud=0";
-    QTest::newRow("pause") << "polhemus://?simulate=1&pause=0";
+    mne::test::add_column<std::string>("uri");
+    mne::test::new_row("target") << "polhemus://COM3?simulate=1";
+    mne::test::new_row("station") << "polhemus://?simulate=1&stations=5";
+    mne::test::new_row("repeated station") << "polhemus://?simulate=1&stations=1,1";
+    mne::test::new_row("no station") << "polhemus://?simulate=1&stations=";
+    mne::test::new_row("units") << "polhemus://?simulate=1&units=mm";
+    mne::test::new_row("hemisphere zero") << "polhemus://?simulate=1&hemisphere=0,0,0";
+    mne::test::new_row("hemisphere short") << "polhemus://?simulate=1&hemisphere=1,2";
+    mne::test::new_row("baud") << "polhemus://?simulate=1&baud=0";
+    mne::test::new_row("pause") << "polhemus://?simulate=1&pause=0";
 }
 
 void TestAcqDevices::testPolhemusInvalidParameters()
 {
-    QFETCH(QString, uri);
-    QCOMPARE(openError(uri.toStdString()), StreamErrorCode::InvalidParameter);
+    MNE_FETCH(std::string, uri);
+    MNE_COMPARE(openError(uri), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -2299,12 +2301,12 @@ void TestAcqDevices::testPolhemusInvalidParameters()
 void TestAcqDevices::testPolhemusHardwareUnavailable()
 {
 #if defined(_WIN32)
-    QCOMPARE(openError("polhemus://COM250"), StreamErrorCode::DeviceNotFound);
+    MNE_COMPARE(openError("polhemus://COM250"), StreamErrorCode::DeviceNotFound);
 #else
     auto device = AcquisitionDevice::open("polhemus:///no/such/port");
-    QVERIFY(!device);
-    QCOMPARE(device.error().code(), StreamErrorCode::DeviceNotFound);
-    QVERIFY(device.error().text().find("/no/such/port") != std::string::npos);
+    MNE_VERIFY(!device);
+    MNE_COMPARE(device.error().code(), StreamErrorCode::DeviceNotFound);
+    MNE_VERIFY(device.error().text().find("/no/such/port") != std::string::npos);
 #endif
 }
 
@@ -2313,16 +2315,16 @@ void TestAcqDevices::testPolhemusHardwareUnavailable()
 void TestAcqDevices::testPolhemusReadsTheSerialPort()
 {
 #if defined(_WIN32)
-    QSKIP("pseudo-terminals are POSIX");
+    MNE_SKIP("pseudo-terminals are POSIX");
 #else
     FakeFastrak fastrak;
-    QVERIFY(!fastrak.port().empty());
+    MNE_VERIFY(!fastrak.port().empty());
     auto device = AcquisitionDevice::open(std::format("polhemus://{}?hemisphere=0,0,1", fastrak.port()));
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
-    QVERIFY(device->description().device.find(fastrak.port()) != std::string::npos);
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_VERIFY(device->description().device.find(fastrak.port()) != std::string::npos);
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
 
     std::vector<float> frames;
     std::vector<StreamEvent> events;
@@ -2334,14 +2336,14 @@ void TestAcqDevices::testPolhemusReadsTheSerialPort()
         }
         const std::size_t first = frames.size();
         frames.resize(first + 14 * view->sampleCount());
-        QVERIFY(decode(*view, StridedMatrixRef<float>::columnMajor(frames.data() + first, 14, view->sampleCount())).ok());
+        MNE_VERIFY(decode(*view, StridedMatrixRef<float>::columnMajor(frames.data() + first, 14, view->sampleCount())).ok());
         for (std::size_t e = 0; e < view->events().size(); ++e) {
             events.push_back(view->events()[e]);
         }
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
     device->close();
-    QCOMPARE(frames.size(), std::size_t(4 * 14));
+    MNE_COMPARE(frames.size(), std::size_t(4 * 14));
 
     // Inches to metres; azimuth 90 degrees turns about z; the quaternion 0 0 0 2 is normalised
     const auto at = [&](std::size_t frame, std::size_t channel) {
@@ -2350,23 +2352,23 @@ void TestAcqDevices::testPolhemusReadsTheSerialPort()
     const std::array<double, 14> first = {0.0254, 0.0508, -0.0762, std::sqrt(0.5), 0, 0, std::sqrt(0.5),
                                           0.8829 * 0.0254, -0.3055 * 0.0254, -0.0254, 0, 0, 0, 1};
     for (std::size_t c = 0; c < 14; ++c) {
-        QVERIFY2(std::abs(at(0, c) - first[c]) < 1e-6, qPrintable(QString::number(c)));
+        MNE_VERIFY2(std::abs(at(0, c) - first[c]) < 1e-6, std::format("{}", c));
     }
     // A record without angles keeps the identity
-    QVERIFY(std::abs(at(1, 2) - 0.0254) < 1e-6 && at(1, 3) == 1.0);
-    QVERIFY(std::abs(at(1, 8) - 0.0254) < 1e-6);
+    MNE_VERIFY(std::abs(at(1, 2) - 0.0254) < 1e-6 && at(1, 3) == 1.0);
+    MNE_VERIFY(std::abs(at(1, 8) - 0.0254) < 1e-6);
     // The silence after the second update was a button press: a frame at its poses, then the next update
-    QCOMPARE(events.size(), std::size_t(1));
-    QCOMPARE(events[0].sample, std::uint64_t(2));
-    QCOMPARE(events[0].code, 1);
+    MNE_COMPARE(events.size(), std::size_t(1));
+    MNE_COMPARE(events[0].sample, std::uint64_t(2));
+    MNE_COMPARE(events[0].code, 1);
     for (std::size_t c = 0; c < 14; ++c) {
-        QCOMPARE(at(2, c), at(1, c));
+        MNE_COMPARE(at(2, c), at(1, c));
     }
-    QVERIFY(std::abs(at(3, 0) - 0.0508) < 1e-6 && std::abs(at(3, 8) - 0.0508) < 1e-6);
+    MNE_VERIFY(std::abs(at(3, 0) - 0.0508) < 1e-6 && std::abs(at(3, 8) - 0.0508) < 1e-6);
 
     const std::vector<std::string> expected = {"P", "l1,1", "l2,1", "l3,0", "l4,0", "O1,2,4,1", "H1,0,0,1", "O2,2,4,1", "H2,0,0,1", "C", "C", "P"};
-    QVERIFY(QTest::qWaitFor([&] { return fastrak.commands().size() >= expected.size(); }, 2000));
-    QCOMPARE(fastrak.commands(), expected);
+    MNE_TRY_VERIFY_WITH_TIMEOUT(fastrak.commands().size() >= expected.size(), 2000);
+    MNE_COMPARE(fastrak.commands(), expected);
 #endif
 }
 
@@ -2375,23 +2377,23 @@ void TestAcqDevices::testPolhemusReadsTheSerialPort()
 void TestAcqDevices::testFtBufferStreamLayout()
 {
     auto device = AcquisitionDevice::open("ftbuffer://?simulate=1&meg=4&eeg=2&rate=500");
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
-    QCOMPARE(device->description().backend, std::string("ftbuffer"));
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_COMPARE(device->description().backend, std::string("ftbuffer"));
     // neuromag2ft puts the acquisition's channels and measurement info, and floats in physical units
     const auto info = device->stream().info();
-    QCOMPARE(info->format, SampleFormat::Float32);
-    QCOMPARE(info->sfreq, 500.0);
-    QCOMPARE(info->channelCount(), std::size_t(7));
-    QCOMPARE(info->channels[0].name, std::string("MEG 0001"));
-    QCOMPARE(info->channels[0].kind, StreamChannelKind::Meg);
-    QCOMPARE(info->channels[0].unit, StreamUnit::Tesla);
-    QCOMPARE(info->channels[0].scale, 1.0);
-    QVERIFY(info->channels[0].fiff.has_value());
-    QCOMPARE(info->channels[4].name, std::string("EEG 001"));
-    QCOMPARE(info->channels[6].name, std::string("STI 014"));
-    QCOMPARE(info->channels[6].kind, StreamChannelKind::Stim);
-    QCOMPARE(info->extensions.size(), std::size_t(1));
-    QCOMPARE(info->extensions[0].schema, std::string("fiff.MeasInfo/1"));
+    MNE_COMPARE(info->format, SampleFormat::Float32);
+    MNE_COMPARE(info->sfreq, 500.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(7));
+    MNE_COMPARE(info->channels[0].name, std::string("MEG 0001"));
+    MNE_COMPARE(info->channels[0].kind, StreamChannelKind::Meg);
+    MNE_COMPARE(info->channels[0].unit, StreamUnit::Tesla);
+    MNE_COMPARE(info->channels[0].scale, 1.0);
+    MNE_VERIFY(info->channels[0].fiff.has_value());
+    MNE_COMPARE(info->channels[4].name, std::string("EEG 001"));
+    MNE_COMPARE(info->channels[6].name, std::string("STI 014"));
+    MNE_COMPARE(info->channels[6].kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info->extensions.size(), std::size_t(1));
+    MNE_COMPARE(info->extensions[0].schema, std::string("fiff.MeasInfo/1"));
 }
 
 //=============================================================================================================
@@ -2401,19 +2403,19 @@ void TestAcqDevices::testFtBufferMatchesNeuromag()
     // The relay puts the acquisition's samples times calibration and range
     const Recording relayed = record("ftbuffer://?simulate=1&meg=4&eeg=2&rate=500&block=100&seed=3&realtime=0&duration=2");
     const Recording direct = record("neuromag://?simulate=1&meg=4&eeg=2&rate=500&seed=3&realtime=0&duration=2");
-    QCOMPARE(relayed.channels, std::size_t(7));
-    QCOMPARE(relayed.frames(), std::size_t(1000));
-    QCOMPARE(direct.frames(), relayed.frames());
+    MNE_COMPARE(relayed.channels, std::size_t(7));
+    MNE_COMPARE(relayed.frames(), std::size_t(1000));
+    MNE_COMPARE(direct.frames(), relayed.frames());
     for (std::size_t s = 0; s < relayed.frames(); ++s) {
         for (std::size_t c = 0; c < 7; ++c) {
-            QVERIFY2(std::abs(relayed.at(s, c) - direct.at(s, c)) <= 1e-6 * std::abs(direct.at(s, c)) + 1e-30, qPrintable(QString::number(c)));
+            MNE_VERIFY2(std::abs(relayed.at(s, c) - direct.at(s, c)) <= 1e-6 * std::abs(direct.at(s, c)) + 1e-30, std::format("{}", c));
         }
     }
-    QVERIFY(!direct.events.empty());
-    QCOMPARE(relayed.events.size(), direct.events.size());
+    MNE_VERIFY(!direct.events.empty());
+    MNE_COMPARE(relayed.events.size(), direct.events.size());
     for (std::size_t e = 0; e < direct.events.size(); ++e) {
-        QCOMPARE(relayed.events[e].sample, direct.events[e].sample);
-        QCOMPARE(relayed.events[e].code, direct.events[e].code);
+        MNE_COMPARE(relayed.events[e].sample, direct.events[e].sample);
+        MNE_COMPARE(relayed.events[e].code, direct.events[e].code);
     }
 }
 
@@ -2423,46 +2425,46 @@ void TestAcqDevices::testFtBufferWaitsForGatingReader()
 {
     // Six seconds are more than the stream's ring holds; the relay waits while the reader is busy
     auto device = AcquisitionDevice::open("ftbuffer://?simulate=1&meg=4&realtime=0&duration=6");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     std::this_thread::sleep_for(300ms);
 
     std::size_t frames = 0;
     while (true) {
         auto view = reader->acquire(1, 10s);
         if (!view) {
-            QCOMPARE(view.error().code(), StreamErrorCode::EndOfStream);
+            MNE_COMPARE(view.error().code(), StreamErrorCode::EndOfStream);
             break;
         }
         frames += view->sampleCount();
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
-    QCOMPARE(frames, std::size_t(6000));
-    QVERIFY(device->lastError().ok());
+    MNE_COMPARE(frames, std::size_t(6000));
+    MNE_VERIFY(device->lastError().ok());
 }
 
 //=============================================================================================================
 
 void TestAcqDevices::testFtBufferInvalidParameters_data()
 {
-    QTest::addColumn<QString>("uri");
-    QTest::newRow("target") << "ftbuffer://localhost?simulate=1";
-    QTest::newRow("port") << "ftbuffer://localhost:0";
-    QTest::newRow("port text") << "ftbuffer://localhost:ft";
-    QTest::newRow("host") << "ftbuffer://:1972";
-    QTest::newRow("timeout") << "ftbuffer://?simulate=1&timeout=0";
-    QTest::newRow("channels") << "ftbuffer://?simulate=1&meg=0";
-    QTest::newRow("rate") << "ftbuffer://?simulate=1&rate=0";
+    mne::test::add_column<std::string>("uri");
+    mne::test::new_row("target") << "ftbuffer://localhost?simulate=1";
+    mne::test::new_row("port") << "ftbuffer://localhost:0";
+    mne::test::new_row("port text") << "ftbuffer://localhost:ft";
+    mne::test::new_row("host") << "ftbuffer://:1972";
+    mne::test::new_row("timeout") << "ftbuffer://?simulate=1&timeout=0";
+    mne::test::new_row("channels") << "ftbuffer://?simulate=1&meg=0";
+    mne::test::new_row("rate") << "ftbuffer://?simulate=1&rate=0";
 }
 
 void TestAcqDevices::testFtBufferInvalidParameters()
 {
-    QFETCH(QString, uri);
-    QCOMPARE(openError(uri.toStdString()), StreamErrorCode::InvalidParameter);
+    MNE_FETCH(std::string, uri);
+    MNE_COMPARE(openError(uri), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -2470,9 +2472,9 @@ void TestAcqDevices::testFtBufferInvalidParameters()
 void TestAcqDevices::testFtBufferServerUnavailable()
 {
     auto device = AcquisitionDevice::open("ftbuffer://127.0.0.1:1?timeout=0.5");
-    QVERIFY(!device);
-    QCOMPARE(device.error().code(), StreamErrorCode::DeviceNotFound);
-    QVERIFY(device.error().text().find("127.0.0.1:1") != std::string::npos);
+    MNE_VERIFY(!device);
+    MNE_COMPARE(device.error().code(), StreamErrorCode::DeviceNotFound);
+    MNE_VERIFY(device.error().text().find("127.0.0.1:1") != std::string::npos);
 }
 
 //=============================================================================================================
@@ -2480,19 +2482,19 @@ void TestAcqDevices::testFtBufferServerUnavailable()
 void TestAcqDevices::testFtBufferReadsTheServer()
 {
 #if defined(_WIN32)
-    QSKIP("the fake server uses POSIX sockets");
+    MNE_SKIP("the fake server uses POSIX sockets");
 #else
     FakeFtBuffer buffer;
-    QVERIFY(buffer.port() > 0);
+    MNE_VERIFY(buffer.port() > 0);
     auto device = AcquisitionDevice::open(std::format("ftbuffer://127.0.0.1:{}", buffer.port()));
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     const auto info = device->stream().info();
-    QCOMPARE(info->sfreq, 600.0);
-    QCOMPARE(info->channelCount(), std::size_t(3));
-    QCOMPARE(info->channels[0].name, std::string("MEG 0111"));
-    QCOMPARE(info->channels[1].unit, StreamUnit::TeslaPerMeter);
-    QCOMPARE(info->channels[1].scale, 1.0);
-    QCOMPARE(info->channels[2].kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info->sfreq, 600.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(3));
+    MNE_COMPARE(info->channels[0].name, std::string("MEG 0111"));
+    MNE_COMPARE(info->channels[1].unit, StreamUnit::TeslaPerMeter);
+    MNE_COMPARE(info->channels[1].scale, 1.0);
+    MNE_COMPARE(info->channels[2].kind, StreamChannelKind::Stim);
 
     // The isotrak point joined the measurement info: a big-endian FIFF_DIG_POINT tag of 20 bytes
     const std::vector<std::byte>& file = info->extensions.at(0).data;
@@ -2500,25 +2502,25 @@ void TestAcqDevices::testFtBufferReadsTheServer()
     for (const std::int32_t word : {213, 33, 20}) {
         append_value(dig, word, true);
     }
-    QVERIFY(std::search(file.begin(), file.end(), dig.begin(), dig.end()) != file.end());
+    MNE_VERIFY(std::search(file.begin(), file.end(), dig.begin(), dig.end()) != file.end());
 
     const Recording recorded = record_device(*device);
-    QCOMPARE(recorded.frames(), std::size_t(8));
+    MNE_COMPARE(recorded.frames(), std::size_t(8));
     for (std::size_t s = 0; s < 8; ++s) {
-        QCOMPARE(static_cast<float>(recorded.at(s, 0)), 1e-12F * static_cast<float>(100 + s));
-        QCOMPARE(static_cast<float>(recorded.at(s, 1)), -1e-11F * static_cast<float>(s));
+        MNE_COMPARE(static_cast<float>(recorded.at(s, 0)), 1e-12F * static_cast<float>(100 + s));
+        MNE_COMPARE(static_cast<float>(recorded.at(s, 1)), -1e-11F * static_cast<float>(s));
     }
     // The numeric event of the buffer, then the change of STI 014; the event with a text value is not one
-    QCOMPARE(recorded.events.size(), std::size_t(2));
-    QCOMPARE(recorded.events[0].sample, std::uint64_t(2));
-    QCOMPARE(recorded.events[0].code, 7);
-    QCOMPARE(recorded.events[1].sample, std::uint64_t(5));
-    QCOMPARE(recorded.events[1].code, 3);
+    MNE_COMPARE(recorded.events.size(), std::size_t(2));
+    MNE_COMPARE(recorded.events[0].sample, std::uint64_t(2));
+    MNE_COMPARE(recorded.events[0].code, 7);
+    MNE_COMPARE(recorded.events[1].sample, std::uint64_t(5));
+    MNE_COMPARE(recorded.events[1].code, 3);
     device->close();
 
     // Header, the counts at start, the counts with data, events, samples, and the new header's counts
     const std::vector<std::uint16_t> expected = {0x201, 0x402, 0x402, 0x203, 0x202, 0x402};
-    QCOMPARE(buffer.commands(), expected);
+    MNE_COMPARE(buffer.commands(), expected);
 #endif
 }
 
@@ -2527,19 +2529,19 @@ void TestAcqDevices::testFtBufferReadsTheServer()
 void TestAcqDevices::testRtServerStreamLayout()
 {
     auto device = AcquisitionDevice::open("rtserver://?simulate=1&meg=4&eeg=2&rate=500");
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
-    QCOMPARE(device->description().backend, std::string("rtserver"));
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_COMPARE(device->description().backend, std::string("rtserver"));
     // The server sends the recording's channels and measurement info, and calibrated floats
     const auto info = device->stream().info();
-    QCOMPARE(info->format, SampleFormat::Float32);
-    QCOMPARE(info->sfreq, 500.0);
-    QCOMPARE(info->channelCount(), std::size_t(7));
-    QCOMPARE(info->channels[0].name, std::string("MEG 0001"));
-    QCOMPARE(info->channels[0].unit, StreamUnit::Tesla);
-    QCOMPARE(info->channels[0].scale, 1.0);
-    QCOMPARE(info->channels[6].kind, StreamChannelKind::Stim);
-    QCOMPARE(info->extensions.size(), std::size_t(1));
-    QCOMPARE(info->extensions[0].schema, std::string("fiff.MeasInfo/1"));
+    MNE_COMPARE(info->format, SampleFormat::Float32);
+    MNE_COMPARE(info->sfreq, 500.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(7));
+    MNE_COMPARE(info->channels[0].name, std::string("MEG 0001"));
+    MNE_COMPARE(info->channels[0].unit, StreamUnit::Tesla);
+    MNE_COMPARE(info->channels[0].scale, 1.0);
+    MNE_COMPARE(info->channels[6].kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info->extensions.size(), std::size_t(1));
+    MNE_COMPARE(info->extensions[0].schema, std::string("fiff.MeasInfo/1"));
 }
 
 //=============================================================================================================
@@ -2549,19 +2551,19 @@ void TestAcqDevices::testRtServerMatchesNeuromag()
     // The connector sends the recording's samples times calibration and range
     const Recording replayed = record("rtserver://?simulate=1&meg=4&eeg=2&rate=500&buffer=50&seed=3&realtime=0&duration=2");
     const Recording direct = record("neuromag://?simulate=1&meg=4&eeg=2&rate=500&seed=3&realtime=0&duration=2");
-    QCOMPARE(replayed.channels, std::size_t(7));
-    QCOMPARE(replayed.frames(), std::size_t(1000));
-    QCOMPARE(direct.frames(), replayed.frames());
+    MNE_COMPARE(replayed.channels, std::size_t(7));
+    MNE_COMPARE(replayed.frames(), std::size_t(1000));
+    MNE_COMPARE(direct.frames(), replayed.frames());
     for (std::size_t s = 0; s < replayed.frames(); ++s) {
         for (std::size_t c = 0; c < 7; ++c) {
-            QVERIFY2(std::abs(replayed.at(s, c) - direct.at(s, c)) <= 1e-6 * std::abs(direct.at(s, c)) + 1e-30, qPrintable(QString::number(c)));
+            MNE_VERIFY2(std::abs(replayed.at(s, c) - direct.at(s, c)) <= 1e-6 * std::abs(direct.at(s, c)) + 1e-30, std::format("{}", c));
         }
     }
-    QVERIFY(!direct.events.empty());
-    QCOMPARE(replayed.events.size(), direct.events.size());
+    MNE_VERIFY(!direct.events.empty());
+    MNE_COMPARE(replayed.events.size(), direct.events.size());
     for (std::size_t e = 0; e < direct.events.size(); ++e) {
-        QCOMPARE(replayed.events[e].sample, direct.events[e].sample);
-        QCOMPARE(replayed.events[e].code, direct.events[e].code);
+        MNE_COMPARE(replayed.events[e].sample, direct.events[e].sample);
+        MNE_COMPARE(replayed.events[e].code, direct.events[e].code);
     }
 }
 
@@ -2571,40 +2573,40 @@ void TestAcqDevices::testRtServerRestarts()
 {
     // A stopped stream starts again where the server is then
     auto device = AcquisitionDevice::open("rtserver://?simulate=1&meg=4&rate=1000");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(reader);
+    MNE_VERIFY(reader);
     for (int run = 0; run < 2; ++run) {
-        QVERIFY(device->start().ok());
+        MNE_VERIFY(device->start().ok());
         auto view = reader->acquire(100, 5s);
-        QVERIFY2(view, view ? "" : view.error().text().c_str());
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY2(view, view ? "" : view.error().text().c_str());
+        MNE_VERIFY(reader->release(*view).ok());
         device->stop();
     }
-    QVERIFY(device->lastError().ok());
+    MNE_VERIFY(device->lastError().ok());
 }
 
 //=============================================================================================================
 
 void TestAcqDevices::testRtServerInvalidParameters_data()
 {
-    QTest::addColumn<QString>("uri");
-    QTest::newRow("target") << "rtserver://localhost?simulate=1";
-    QTest::newRow("port") << "rtserver://localhost:0";
-    QTest::newRow("no data port") << "rtserver://localhost:65535";
-    QTest::newRow("port text") << "rtserver://localhost:rt";
-    QTest::newRow("host") << "rtserver://:4217";
-    QTest::newRow("timeout") << "rtserver://?simulate=1&timeout=0";
-    QTest::newRow("channels") << "rtserver://?simulate=1&meg=0";
-    QTest::newRow("connector") << "rtserver://?simulate=1&connector=-1";
-    QTest::newRow("buffer") << "rtserver://?simulate=1&buffer=-1";
-    QTest::newRow("simfile") << "rtserver://?simulate=1&simfile=a.fif";
+    mne::test::add_column<std::string>("uri");
+    mne::test::new_row("target") << "rtserver://localhost?simulate=1";
+    mne::test::new_row("port") << "rtserver://localhost:0";
+    mne::test::new_row("no data port") << "rtserver://localhost:65535";
+    mne::test::new_row("port text") << "rtserver://localhost:rt";
+    mne::test::new_row("host") << "rtserver://:4217";
+    mne::test::new_row("timeout") << "rtserver://?simulate=1&timeout=0";
+    mne::test::new_row("channels") << "rtserver://?simulate=1&meg=0";
+    mne::test::new_row("connector") << "rtserver://?simulate=1&connector=-1";
+    mne::test::new_row("buffer") << "rtserver://?simulate=1&buffer=-1";
+    mne::test::new_row("simfile") << "rtserver://?simulate=1&simfile=a.fif";
 }
 
 void TestAcqDevices::testRtServerInvalidParameters()
 {
-    QFETCH(QString, uri);
-    QCOMPARE(openError(uri.toStdString()), StreamErrorCode::InvalidParameter);
+    MNE_FETCH(std::string, uri);
+    MNE_COMPARE(openError(uri), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -2612,9 +2614,9 @@ void TestAcqDevices::testRtServerInvalidParameters()
 void TestAcqDevices::testRtServerServerUnavailable()
 {
     auto device = AcquisitionDevice::open("rtserver://127.0.0.1:1?timeout=0.5");
-    QVERIFY(!device);
-    QCOMPARE(device.error().code(), StreamErrorCode::DeviceNotFound);
-    QVERIFY(device.error().text().find("127.0.0.1:1") != std::string::npos);
+    MNE_VERIFY(!device);
+    MNE_COMPARE(device.error().code(), StreamErrorCode::DeviceNotFound);
+    MNE_VERIFY(device.error().text().find("127.0.0.1:1") != std::string::npos);
 }
 
 //=============================================================================================================
@@ -2622,40 +2624,40 @@ void TestAcqDevices::testRtServerServerUnavailable()
 void TestAcqDevices::testRtServerReadsTheServer()
 {
 #if defined(_WIN32)
-    QSKIP("the fake server uses POSIX sockets");
+    MNE_SKIP("the fake server uses POSIX sockets");
 #else
     FakeRtServer server;
-    QVERIFY(server.port() > 0);
+    MNE_VERIFY(server.port() > 0);
     auto device = AcquisitionDevice::open(std::format("rtserver://127.0.0.1:{}?connector=2&simfile=/data/run.fif&buffer=50&alias=scan", server.port()));
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     const auto info = device->stream().info();
-    QCOMPARE(info->sfreq, 600.0);
-    QCOMPARE(info->channelCount(), std::size_t(3));
-    QCOMPARE(info->channels[0].name, std::string("MEG 0111"));
-    QCOMPARE(info->channels[1].unit, StreamUnit::TeslaPerMeter);
-    QCOMPARE(info->channels[1].scale, 1.0);
-    QCOMPARE(info->channels[2].kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info->sfreq, 600.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(3));
+    MNE_COMPARE(info->channels[0].name, std::string("MEG 0111"));
+    MNE_COMPARE(info->channels[1].unit, StreamUnit::TeslaPerMeter);
+    MNE_COMPARE(info->channels[1].scale, 1.0);
+    MNE_COMPARE(info->channels[2].kind, StreamChannelKind::Stim);
 
     // The buffer of an earlier start is dropped; the end of the raw-data block ends the stream
     const Recording recorded = record_device(*device);
-    QCOMPARE(recorded.frames(), std::size_t(8));
+    MNE_COMPARE(recorded.frames(), std::size_t(8));
     for (std::size_t s = 0; s < 8; ++s) {
-        QCOMPARE(static_cast<float>(recorded.at(s, 0)), 1e-12F * static_cast<float>(100 + s));
-        QCOMPARE(static_cast<float>(recorded.at(s, 1)), -1e-11F * static_cast<float>(s));
+        MNE_COMPARE(static_cast<float>(recorded.at(s, 0)), 1e-12F * static_cast<float>(100 + s));
+        MNE_COMPARE(static_cast<float>(recorded.at(s, 1)), -1e-11F * static_cast<float>(s));
     }
-    QCOMPARE(recorded.events.size(), std::size_t(1));
-    QCOMPARE(recorded.events[0].sample, std::uint64_t(5));
-    QCOMPARE(recorded.events[0].code, 3);
+    MNE_COMPARE(recorded.events.size(), std::size_t(1));
+    MNE_COMPARE(recorded.events[0].sample, std::uint64_t(5));
+    MNE_COMPARE(recorded.events[0].code, 3);
     device->close();
 
     const std::vector<std::string> expected = {"selcon 2", "simfile /data/run.fif", "bufsize 50", "measinfo 5", "start 5", "stop 5"};
-    QVERIFY(QTest::qWaitFor([&] { return server.commands().size() >= expected.size(); }, 2000));
-    QCOMPARE(server.commands(), expected);
-    QCOMPARE(server.alias(), std::string("scan"));
+    MNE_TRY_VERIFY_WITH_TIMEOUT(server.commands().size() >= expected.size(), 2000);
+    MNE_COMPARE(server.commands(), expected);
+    MNE_COMPARE(server.alias(), std::string("scan"));
 
     // A file the connector refuses
     FakeRtServer refusing;
-    QCOMPARE(openError(std::format("rtserver://127.0.0.1:{}?simfile=notes.txt", refusing.port())), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(openError(std::format("rtserver://127.0.0.1:{}?simfile=notes.txt", refusing.port())), StreamErrorCode::InvalidParameter);
 #endif
 }
 
@@ -2666,16 +2668,16 @@ void TestAcqDevices::testRtServerReadsTheServer()
 void TestAcqDevices::testNatusStreamLayout()
 {
     auto device = AcquisitionDevice::open("natus://?simulate=1&channels=8&rate=1024");
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
-    QCOMPARE(device->description().backend, std::string("natus"));
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_COMPARE(device->description().backend, std::string("natus"));
     const auto info = device->stream().info();
-    QCOMPARE(info->format, SampleFormat::Float32);
-    QCOMPARE(info->sfreq, 1024.0);
-    QCOMPARE(info->channelCount(), std::size_t(8));
-    QCOMPARE(info->channels[0].name, std::string("EEG 001"));
-    QCOMPARE(info->channels[0].kind, StreamChannelKind::Eeg);
-    QCOMPARE(info->channels[0].unit, StreamUnit::Volt);
-    QCOMPARE(info->channels[7].scale, 1e-7);
+    MNE_COMPARE(info->format, SampleFormat::Float32);
+    MNE_COMPARE(info->sfreq, 1024.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(8));
+    MNE_COMPARE(info->channels[0].name, std::string("EEG 001"));
+    MNE_COMPARE(info->channels[0].kind, StreamChannelKind::Eeg);
+    MNE_COMPARE(info->channels[0].unit, StreamUnit::Volt);
+    MNE_COMPARE(info->channels[7].scale, 1e-7);
 }
 
 //=============================================================================================================
@@ -2685,12 +2687,12 @@ void TestAcqDevices::testNatusMatchesSynthetic()
     // The streaming machine sends the amplifier's volts in units of 0.1 uV
     const Recording natus = record("natus://?simulate=1&channels=6&rate=512&block=32&seed=4&realtime=0&duration=2");
     const Recording direct = record("synthetic://?sfreq=512&stim=0&eeg=6&block=32&seed=4&realtime=0&duration=2");
-    QCOMPARE(natus.channels, std::size_t(6));
-    QCOMPARE(natus.frames(), std::size_t(1024));
-    QCOMPARE(direct.frames(), natus.frames());
+    MNE_COMPARE(natus.channels, std::size_t(6));
+    MNE_COMPARE(natus.frames(), std::size_t(1024));
+    MNE_COMPARE(direct.frames(), natus.frames());
     for (std::size_t s = 0; s < natus.frames(); ++s) {
         for (std::size_t c = 0; c < 6; ++c) {
-            QVERIFY(std::abs(natus.at(s, c) - direct.at(s, c)) <= 1e-6 * std::abs(direct.at(s, c)) + 1e-13);
+            MNE_VERIFY(std::abs(natus.at(s, c) - direct.at(s, c)) <= 1e-6 * std::abs(direct.at(s, c)) + 1e-13);
         }
     }
 }
@@ -2700,44 +2702,44 @@ void TestAcqDevices::testNatusMatchesSynthetic()
 void TestAcqDevices::testNatusWaitsForGatingReader()
 {
     auto device = AcquisitionDevice::open("natus://?simulate=1&channels=4&rate=2048&realtime=0&duration=6");
-    QVERIFY(device);
+    MNE_VERIFY(device);
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     std::this_thread::sleep_for(300ms);
     std::size_t frames = 0;
     while (true) {
         auto view = reader->acquire(1, 10s);
         if (!view) {
-            QCOMPARE(view.error().code(), StreamErrorCode::EndOfStream);
+            MNE_COMPARE(view.error().code(), StreamErrorCode::EndOfStream);
             break;
         }
         frames += view->sampleCount();
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
-    QCOMPARE(frames, std::size_t(6 * 2048));
-    QVERIFY(device->lastError().ok());
+    MNE_COMPARE(frames, std::size_t(6 * 2048));
+    MNE_VERIFY(device->lastError().ok());
 }
 
 //=============================================================================================================
 
 void TestAcqDevices::testNatusInvalidParameters_data()
 {
-    QTest::addColumn<QString>("uri");
-    QTest::newRow("target") << "natus://0.0.0.0?simulate=1";
-    QTest::newRow("port") << "natus://?port=0";
-    QTest::newRow("channels") << "natus://?simulate=1&channels=0";
-    QTest::newRow("rate") << "natus://?simulate=1&rate=0";
-    QTest::newRow("datagram") << "natus://?simulate=1&channels=1024&block=64";
-    QTest::newRow("address") << "natus://localhost";
+    mne::test::add_column<std::string>("uri");
+    mne::test::new_row("target") << "natus://0.0.0.0?simulate=1";
+    mne::test::new_row("port") << "natus://?port=0";
+    mne::test::new_row("channels") << "natus://?simulate=1&channels=0";
+    mne::test::new_row("rate") << "natus://?simulate=1&rate=0";
+    mne::test::new_row("datagram") << "natus://?simulate=1&channels=1024&block=64";
+    mne::test::new_row("address") << "natus://localhost";
 }
 
 void TestAcqDevices::testNatusInvalidParameters()
 {
-    QFETCH(QString, uri);
-    QCOMPARE(openError(uri.toStdString()), StreamErrorCode::InvalidParameter);
+    MNE_FETCH(std::string, uri);
+    MNE_COMPARE(openError(uri), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -2745,7 +2747,7 @@ void TestAcqDevices::testNatusInvalidParameters()
 void TestAcqDevices::testNatusReceivesDatagrams()
 {
 #if defined(_WIN32)
-    QSKIP("the sender uses POSIX sockets");
+    MNE_SKIP("the sender uses POSIX sockets");
 #else
     // A free port: bind one, note it, let it go
     const int probe = ::socket(AF_INET, SOCK_DGRAM, 0);
@@ -2753,16 +2755,16 @@ void TestAcqDevices::testNatusReceivesDatagrams()
     to.sin_family = AF_INET;
     to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     socklen_t length = sizeof(to);
-    QVERIFY(::bind(probe, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == 0);
-    QVERIFY(::getsockname(probe, reinterpret_cast<sockaddr*>(&to), &length) == 0);
+    MNE_VERIFY(::bind(probe, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == 0);
+    MNE_VERIFY(::getsockname(probe, reinterpret_cast<sockaddr*>(&to), &length) == 0);
     ::close(probe);
 
     auto device = AcquisitionDevice::open(std::format("natus://127.0.0.1?port={}&channels=2&rate=2048", ntohs(to.sin_port)));
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
-    QVERIFY(openError(std::format("natus://127.0.0.1?port={}", ntohs(to.sin_port))) == StreamErrorCode::DeviceIo); // taken
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_VERIFY(openError(std::format("natus://127.0.0.1?port={}", ntohs(to.sin_port))) == StreamErrorCode::DeviceIo); // taken
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
 
     const int sender = ::socket(AF_INET, SOCK_DGRAM, 0);
     const auto send = [&](std::initializer_list<float> values) {
@@ -2776,17 +2778,17 @@ void TestAcqDevices::testNatusReceivesDatagrams()
     send({1.0F, 1.0F, 2.0F, 50.0F, -60.0F});
     std::array<float, 6> got{};
     const auto read = reader->read(StridedMatrixRef<float>::columnMajor(got.data(), 2, 3), 2s);
-    QVERIFY2(read, read ? "" : read.error().text().c_str());
+    MNE_VERIFY2(read, read ? "" : read.error().text().c_str());
     const std::array<float, 6> expected = {1e-6F, -2e-6F, 3e-6F, -4e-6F, 5e-6F, -6e-6F};
     for (std::size_t i = 0; i < got.size(); ++i) {
-        QVERIFY(std::abs(got[i] - expected[i]) < 1e-12F);
+        MNE_VERIFY(std::abs(got[i] - expected[i]) < 1e-12F);
     }
 
     // A streaming machine set up for other channels ends the stream with the reason
     send({2.0F, 1.0F, 3.0F, 1.0F, 2.0F, 3.0F});
-    QVERIFY(QTest::qWaitFor([&] { return !device->lastError().ok(); }, 2000));
-    QCOMPARE(device->lastError().code(), StreamErrorCode::DeviceIo);
-    QVERIFY(device->lastError().text().find("3 channels") != std::string::npos);
+    MNE_TRY_VERIFY_WITH_TIMEOUT(!device->lastError().ok(), 2000);
+    MNE_COMPARE(device->lastError().code(), StreamErrorCode::DeviceIo);
+    MNE_VERIFY(device->lastError().text().find("3 channels") != std::string::npos);
     ::close(sender);
 #endif
 }
@@ -2796,26 +2798,26 @@ void TestAcqDevices::testNatusReceivesDatagrams()
 void TestAcqDevices::testBabyMegStreamLayout()
 {
     auto device = AcquisitionDevice::open("babymeg://?simulate=1&meg=6&ref=2&rate=500");
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
-    QCOMPARE(device->description().backend, std::string("babymeg"));
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_COMPARE(device->description().backend, std::string("babymeg"));
     const auto info = device->stream().info();
-    QCOMPARE(info->format, SampleFormat::Float32);
-    QCOMPARE(info->sfreq, 500.0);
-    QCOMPARE(info->channelCount(), std::size_t(17)); // 8 magnetometers, 8 trigger lines, the trigger word
-    QCOMPARE(info->channels[0].name, std::string("MEG001"));
-    QCOMPARE(info->channels[0].kind, StreamChannelKind::Meg);
-    QCOMPARE(info->channels[0].unit, StreamUnit::Tesla);
-    QCOMPARE(info->channels[0].fiff->coilType, 7002);
-    QCOMPARE(info->channels[6].fiff->coilType, 7003);
-    QCOMPARE(info->channels[6].fiff->kind, 301);
-    QCOMPARE(info->channels[0].scale, double(1e-13F) * double(1.0F / 0.5F));
-    QCOMPARE(info->channels[8].name, std::string("TRG001"));
-    QCOMPARE(info->channels[16].name, std::string("DTRG01"));
-    QCOMPARE(info->channels[16].kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info->format, SampleFormat::Float32);
+    MNE_COMPARE(info->sfreq, 500.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(17)); // 8 magnetometers, 8 trigger lines, the trigger word
+    MNE_COMPARE(info->channels[0].name, std::string("MEG001"));
+    MNE_COMPARE(info->channels[0].kind, StreamChannelKind::Meg);
+    MNE_COMPARE(info->channels[0].unit, StreamUnit::Tesla);
+    MNE_COMPARE(info->channels[0].fiff->coilType, 7002);
+    MNE_COMPARE(info->channels[6].fiff->coilType, 7003);
+    MNE_COMPARE(info->channels[6].fiff->kind, 301);
+    MNE_COMPARE(info->channels[0].scale, double(1e-13F) * double(1.0F / 0.5F));
+    MNE_COMPARE(info->channels[8].name, std::string("TRG001"));
+    MNE_COMPARE(info->channels[16].name, std::string("DTRG01"));
+    MNE_COMPARE(info->channels[16].kind, StreamChannelKind::Stim);
     // The sensor positions reach the measurement info: r0 of the first sensor lies on the 7.5 cm sphere
     const auto& loc = info->channels[0].fiff->loc;
-    QVERIFY(std::abs(std::hypot(loc[0], loc[1], loc[2]) - 0.075) < 1e-6);
-    QCOMPARE(info->extensions.size(), std::size_t(1));
+    MNE_VERIFY(std::abs(std::hypot(loc[0], loc[1], loc[2]) - 0.075) < 1e-6);
+    MNE_COMPARE(info->extensions.size(), std::size_t(1));
 }
 
 //=============================================================================================================
@@ -2825,20 +2827,20 @@ void TestAcqDevices::testBabyMegMatchesSynthetic()
     // The server sends the session's tesla divided by cal / gain; its trigger lines carry the session's trigger word
     const Recording meg = record("babymeg://?simulate=1&meg=3&ref=1&rate=500&samples=50&seed=5&realtime=0&duration=2");
     const Recording direct = record("synthetic://?sfreq=500&meg=4&eeg=0&stim=1&block=50&seed=5&realtime=0&duration=2");
-    QCOMPARE(meg.channels, std::size_t(13));
-    QCOMPARE(meg.frames(), std::size_t(1000));
-    QCOMPARE(direct.frames(), meg.frames());
+    MNE_COMPARE(meg.channels, std::size_t(13));
+    MNE_COMPARE(meg.frames(), std::size_t(1000));
+    MNE_COMPARE(direct.frames(), meg.frames());
     for (std::size_t s = 0; s < meg.frames(); ++s) {
         for (std::size_t c = 0; c < 4; ++c) {
-            QVERIFY(std::abs(meg.at(s, c) - direct.at(s, c)) <= 1e-6 * std::abs(direct.at(s, c)) + 1e-20);
+            MNE_VERIFY(std::abs(meg.at(s, c) - direct.at(s, c)) <= 1e-6 * std::abs(direct.at(s, c)) + 1e-20);
         }
-        QCOMPARE(meg.at(s, 12), direct.at(s, 4)); // DTRG01 is the trigger word
+        MNE_COMPARE(meg.at(s, 12), direct.at(s, 4)); // DTRG01 is the trigger word
     }
-    QVERIFY(!direct.events.empty());
-    QCOMPARE(meg.events.size(), direct.events.size());
+    MNE_VERIFY(!direct.events.empty());
+    MNE_COMPARE(meg.events.size(), direct.events.size());
     for (std::size_t e = 0; e < direct.events.size(); ++e) {
-        QCOMPARE(meg.events[e].sample, direct.events[e].sample);
-        QCOMPARE(meg.events[e].code, direct.events[e].code);
+        MNE_COMPARE(meg.events[e].sample, direct.events[e].sample);
+        MNE_COMPARE(meg.events[e].code, direct.events[e].code);
     }
 }
 
@@ -2846,19 +2848,19 @@ void TestAcqDevices::testBabyMegMatchesSynthetic()
 
 void TestAcqDevices::testBabyMegInvalidParameters_data()
 {
-    QTest::addColumn<QString>("uri");
-    QTest::newRow("target") << "babymeg://localhost?simulate=1";
-    QTest::newRow("port") << "babymeg://?port=0";
-    QTest::newRow("command port") << "babymeg://?command_port=70000";
-    QTest::newRow("sensors") << "babymeg://?simulate=1&meg=0&ref=0";
-    QTest::newRow("rate") << "babymeg://?simulate=1&rate=0";
-    QTest::newRow("samples") << "babymeg://?simulate=1&samples=0";
+    mne::test::add_column<std::string>("uri");
+    mne::test::new_row("target") << "babymeg://localhost?simulate=1";
+    mne::test::new_row("port") << "babymeg://?port=0";
+    mne::test::new_row("command port") << "babymeg://?command_port=70000";
+    mne::test::new_row("sensors") << "babymeg://?simulate=1&meg=0&ref=0";
+    mne::test::new_row("rate") << "babymeg://?simulate=1&rate=0";
+    mne::test::new_row("samples") << "babymeg://?simulate=1&samples=0";
 }
 
 void TestAcqDevices::testBabyMegInvalidParameters()
 {
-    QFETCH(QString, uri);
-    QCOMPARE(openError(uri.toStdString()), StreamErrorCode::InvalidParameter);
+    MNE_FETCH(std::string, uri);
+    MNE_COMPARE(openError(uri), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -2866,9 +2868,9 @@ void TestAcqDevices::testBabyMegInvalidParameters()
 void TestAcqDevices::testBabyMegServerUnavailable()
 {
     auto device = AcquisitionDevice::open("babymeg://127.0.0.1?port=1&timeout=0.5");
-    QVERIFY(!device);
-    QCOMPARE(device.error().code(), StreamErrorCode::DeviceNotFound);
-    QVERIFY(device.error().text().find("127.0.0.1:1") != std::string::npos);
+    MNE_VERIFY(!device);
+    MNE_COMPARE(device.error().code(), StreamErrorCode::DeviceNotFound);
+    MNE_VERIFY(device.error().text().find("127.0.0.1:1") != std::string::npos);
 }
 
 //=============================================================================================================
@@ -2876,37 +2878,37 @@ void TestAcqDevices::testBabyMegServerUnavailable()
 void TestAcqDevices::testBabyMegReadsTheServer()
 {
 #if defined(_WIN32)
-    QSKIP("the fake server uses POSIX sockets");
+    MNE_SKIP("the fake server uses POSIX sockets");
 #else
     FakeBabyMeg server;
-    QVERIFY(server.data_port() > 0 && server.command_port() > 0);
+    MNE_VERIFY(server.data_port() > 0 && server.command_port() > 0);
     auto device = AcquisitionDevice::open(std::format("babymeg://127.0.0.1?port={}&command_port={}", server.data_port(), server.command_port()));
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     const auto info = device->stream().info();
-    QCOMPARE(info->sfreq, 600.0);
-    QCOMPARE(info->channelCount(), std::size_t(3));
-    QCOMPARE(info->channels[0].name, std::string("MEG001"));
-    QCOMPARE(info->channels[1].kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info->sfreq, 600.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(3));
+    MNE_COMPARE(info->channels[0].name, std::string("MEG001"));
+    MNE_COMPARE(info->channels[1].kind, StreamChannelKind::Stim);
 
     // Two packages of four samples; the third request finds the server idle until QUIT
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     std::array<float, 24> got{};
     const auto read = reader->read(StridedMatrixRef<float>::columnMajor(got.data(), 3, 8), 2s);
-    QVERIFY2(read, read ? "" : read.error().text().c_str());
+    MNE_VERIFY2(read, read ? "" : read.error().text().c_str());
     for (std::size_t s = 0; s < 8; ++s) {
-        QVERIFY(std::abs(got[3 * s] - 2e-13F * static_cast<float>(s + 1)) < 1e-18F); // raw s + 1 times 1e-13 / 0.5
+        MNE_VERIFY(std::abs(got[3 * s] - 2e-13F * static_cast<float>(s + 1)) < 1e-18F); // raw s + 1 times 1e-13 / 0.5
     }
     const std::array<float, 8> word = {0, 0, 1, 1, 1, 0, 0, 1};
     for (std::size_t s = 0; s < 8; ++s) {
-        QCOMPARE(got[3 * s + 2], word[s]);
+        MNE_COMPARE(got[3 * s + 2], word[s]);
     }
     device->close();
 
     const std::vector<std::string> expected = {"INFO", "DATA", "DATA", "DATA", "QUIT", "QREL"};
-    QVERIFY(QTest::qWaitFor([&] { return server.commands().size() >= expected.size(); }, 2000));
-    QCOMPARE(server.commands(), expected);
+    MNE_TRY_VERIFY_WITH_TIMEOUT(server.commands().size() >= expected.size(), 2000);
+    MNE_COMPARE(server.commands(), expected);
 #endif
 }
 
@@ -2917,35 +2919,35 @@ void TestAcqDevices::testBrainFlowStreamLayout()
     // A board by name and by BrainFlow's id
     for (const std::string board : {"synthetic", "-1"}) {
         auto device = AcquisitionDevice::open("brainflow://" + board + "?library=" BRAINFLOW_STUB);
-        QVERIFY2(device, device ? "" : device.error().text().c_str());
-        QCOMPARE(device->description().backend, std::string("brainflow"));
-        QCOMPARE(device->description().backendVersion, std::string("5.12.1"));
-        QCOMPARE(device->description().device, std::string("BrainFlow Synthetic (board -1)"));
+        MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+        MNE_COMPARE(device->description().backend, std::string("brainflow"));
+        MNE_COMPARE(device->description().backendVersion, std::string("5.12.1"));
+        MNE_COMPARE(device->description().device, std::string("BrainFlow Synthetic (board -1)"));
     }
 
     // BrainFlow's rows in its units: microvolts for EEG, seconds for the timestamp
     auto device = AcquisitionDevice::open("brainflow://synthetic?library=" BRAINFLOW_STUB);
-    QVERIFY(device);
+    MNE_VERIFY(device);
     const auto info = device->stream().info();
-    QCOMPARE(info->format, SampleFormat::Float64);
-    QCOMPARE(info->layout, SampleLayout::Interleaved);
-    QCOMPARE(info->sfreq, 250.0);
-    QCOMPARE(info->channelCount(), std::size_t(12));
+    MNE_COMPARE(info->format, SampleFormat::Float64);
+    MNE_COMPARE(info->layout, SampleLayout::Interleaved);
+    MNE_COMPARE(info->sfreq, 250.0);
+    MNE_COMPARE(info->channelCount(), std::size_t(12));
     const std::vector<std::string> names = {"PACKAGE", "Fz", "Cz", "Pz", "Oz", "ACC 001",
                                             "ACC 002", "ACC 003", "TEMP 001", "BATTERY", "TIMESTAMP", "MARKER"};
     for (std::size_t c = 0; c < names.size(); ++c) {
-        QCOMPARE(info->channels[c].name, names[c]);
+        MNE_COMPARE(info->channels[c].name, names[c]);
     }
-    QCOMPARE(info->channels[1].kind, StreamChannelKind::Eeg); // EEG wins over the same rows as EMG
-    QCOMPARE(info->channels[1].unit, StreamUnit::Volt);
-    QCOMPARE(info->channels[1].scale, 1e-6);
-    QCOMPARE(info->channels[5].kind, StreamChannelKind::Accelerometer);
-    QCOMPARE(info->channels[5].unit, StreamUnit::Unknown);
-    QCOMPARE(info->channels[8].kind, StreamChannelKind::Temperature);
-    QCOMPARE(info->channels[8].unit, StreamUnit::DegreeCelsius);
-    QCOMPARE(info->channels[10].kind, StreamChannelKind::Timestamp);
-    QCOMPARE(info->channels[10].unit, StreamUnit::Second);
-    QCOMPARE(info->channels[11].kind, StreamChannelKind::Marker);
+    MNE_COMPARE(info->channels[1].kind, StreamChannelKind::Eeg); // EEG wins over the same rows as EMG
+    MNE_COMPARE(info->channels[1].unit, StreamUnit::Volt);
+    MNE_COMPARE(info->channels[1].scale, 1e-6);
+    MNE_COMPARE(info->channels[5].kind, StreamChannelKind::Accelerometer);
+    MNE_COMPARE(info->channels[5].unit, StreamUnit::Unknown);
+    MNE_COMPARE(info->channels[8].kind, StreamChannelKind::Temperature);
+    MNE_COMPARE(info->channels[8].unit, StreamUnit::DegreeCelsius);
+    MNE_COMPARE(info->channels[10].kind, StreamChannelKind::Timestamp);
+    MNE_COMPARE(info->channels[10].unit, StreamUnit::Second);
+    MNE_COMPARE(info->channels[11].kind, StreamChannelKind::Marker);
 }
 
 //=============================================================================================================
@@ -2953,18 +2955,18 @@ void TestAcqDevices::testBrainFlowStreamLayout()
 void TestAcqDevices::testBrainFlowReadsTheBoard()
 {
     auto device = AcquisitionDevice::open("brainflow://synthetic?library=" BRAINFLOW_STUB);
-    QVERIFY(device);
+    MNE_VERIFY(device);
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     constexpr std::size_t width = 12;
     std::vector<double> frames;
     std::vector<StreamEvent> events;
     while (frames.size() < width * 100) {
         auto view = reader->acquire(1, 5s);
-        QVERIFY2(view, view ? "" : view.error().text().c_str());
+        MNE_VERIFY2(view, view ? "" : view.error().text().c_str());
         for (std::size_t p = 0; p < view->partCount(); ++p) {
             const SampleBlockReadPart& part = view->part(p);
             for (std::size_t s = 0; s < part.samples; ++s) {
@@ -2978,25 +2980,25 @@ void TestAcqDevices::testBrainFlowReadsTheBoard()
         for (std::size_t e = 0; e < view->events().size(); ++e) {
             events.push_back(view->events()[e]);
         }
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
     const ClockModel clock = device->stream().clock();
-    QVERIFY(device->stop().ok());
+    MNE_VERIFY(device->stop().ok());
 
     // Rows become channels, sample after sample
     for (std::size_t s = 0; s < 100; ++s) {
-        QCOMPARE(frames[s * width + 1], 1.0 + static_cast<double>(s) / 1000.0);
-        QCOMPARE(frames[s * width + 4], 4.0 + static_cast<double>(s) / 1000.0);
-        QCOMPARE(frames[s * width + 10], 1.7e9 + static_cast<double>(s) / 250.0);
+        MNE_COMPARE(frames[s * width + 1], 1.0 + static_cast<double>(s) / 1000.0);
+        MNE_COMPARE(frames[s * width + 4], 4.0 + static_cast<double>(s) / 1000.0);
+        MNE_COMPARE(frames[s * width + 10], 1.7e9 + static_cast<double>(s) / 250.0);
     }
     // The marker row as events
-    QCOMPARE(events.size(), std::size_t(1));
-    QCOMPARE(events.front().sample, std::uint64_t(30));
-    QCOMPARE(events.front().code, 7);
+    MNE_COMPARE(events.size(), std::size_t(1));
+    MNE_COMPARE(events.front().sample, std::uint64_t(30));
+    MNE_COMPARE(events.front().code, 7);
     // The timestamp row as the device clock: UTC of a sample is its timestamp
-    QCOMPARE(clock.source, ClockSource::Device);
+    MNE_COMPARE(clock.source, ClockSource::Device);
     const double utc = static_cast<double>(clock.physicalNs(50) + clock.utcOffsetNs) * 1e-9;
-    QVERIFY2(std::abs(utc - (1.7e9 + 50.0 / 250.0)) < 1e-5, std::format("{}", utc).c_str());
+    MNE_VERIFY2(std::abs(utc - (1.7e9 + 50.0 / 250.0)) < 1e-5, std::format("{}", utc).c_str());
 }
 
 //=============================================================================================================
@@ -3004,35 +3006,35 @@ void TestAcqDevices::testBrainFlowReadsTheBoard()
 void TestAcqDevices::testBrainFlowPassesInputParams()
 {
     // The stand-in's Cyton opens only on its serial port, which reaches BrainFlow in the input parameters
-    QCOMPARE(openError("brainflow://cyton?library=" BRAINFLOW_STUB), StreamErrorCode::DeviceNotFound);
+    MNE_COMPARE(openError("brainflow://cyton?library=" BRAINFLOW_STUB), StreamErrorCode::DeviceNotFound);
     auto device = AcquisitionDevice::open("brainflow://cyton?library=" BRAINFLOW_STUB "&serial_port=COM-STUB&timeout=5");
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
-    QCOMPARE(device->description().device, std::string("BrainFlow Cyton (board 0)"));
-    QCOMPARE(device->description().uri.find("serial_port=COM-STUB") != std::string::npos, true);
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_COMPARE(device->description().device, std::string("BrainFlow Cyton (board 0)"));
+    MNE_COMPARE(device->description().uri.find("serial_port=COM-STUB") != std::string::npos, true);
 
     // A board BrainFlow describes but was built without here
     auto ganglion = AcquisitionDevice::open("brainflow://ganglion?library=" BRAINFLOW_STUB);
-    QVERIFY(!ganglion);
-    QCOMPARE(ganglion.error().code(), StreamErrorCode::PlatformUnsupported);
-    QVERIFY2(ganglion.error().text().find("Ganglion") != std::string::npos, ganglion.error().text().c_str());
+    MNE_VERIFY(!ganglion);
+    MNE_COMPARE(ganglion.error().code(), StreamErrorCode::PlatformUnsupported);
+    MNE_VERIFY2(ganglion.error().text().find("Ganglion") != std::string::npos, ganglion.error().text().c_str());
 }
 
 //=============================================================================================================
 
 void TestAcqDevices::testBrainFlowInvalidParameters_data()
 {
-    QTest::addColumn<QString>("uri");
-    QTest::newRow("no board") << QString("brainflow://?library=" BRAINFLOW_STUB);
-    QTest::newRow("unknown name") << QString("brainflow://nonesuch?library=" BRAINFLOW_STUB);
-    QTest::newRow("unsupported id") << QString("brainflow://5?library=" BRAINFLOW_STUB);
-    QTest::newRow("port not a number") << QString("brainflow://-1?library=" BRAINFLOW_STUB "&ip_port=x");
-    QTest::newRow("unknown parameter") << QString("brainflow://-1?library=" BRAINFLOW_STUB "&serialport=COM1");
+    mne::test::add_column<std::string>("uri");
+    mne::test::new_row("no board") << std::string("brainflow://?library=" BRAINFLOW_STUB);
+    mne::test::new_row("unknown name") << std::string("brainflow://nonesuch?library=" BRAINFLOW_STUB);
+    mne::test::new_row("unsupported id") << std::string("brainflow://5?library=" BRAINFLOW_STUB);
+    mne::test::new_row("port not a number") << std::string("brainflow://-1?library=" BRAINFLOW_STUB "&ip_port=x");
+    mne::test::new_row("unknown parameter") << std::string("brainflow://-1?library=" BRAINFLOW_STUB "&serialport=COM1");
 }
 
 void TestAcqDevices::testBrainFlowInvalidParameters()
 {
-    QFETCH(QString, uri);
-    QCOMPARE(openError(uri.toStdString()), StreamErrorCode::InvalidParameter);
+    MNE_FETCH(std::string, uri);
+    MNE_COMPARE(openError(uri), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -3040,12 +3042,12 @@ void TestAcqDevices::testBrainFlowInvalidParameters()
 void TestAcqDevices::testBrainFlowLibraryUnavailable()
 {
     auto device = AcquisitionDevice::open("brainflow://synthetic?library=/nonexistent/BoardController");
-    QVERIFY(!device);
-    QCOMPARE(device.error().code(), StreamErrorCode::BackendUnavailable);
+    MNE_VERIFY(!device);
+    MNE_COMPARE(device.error().code(), StreamErrorCode::BackendUnavailable);
     const std::string text = device.error().text();
-    QVERIFY2(text.find("BrainFlow not found") != std::string::npos, text.c_str());
-    QVERIFY2(text.find("/nonexistent/BoardController") != std::string::npos, text.c_str());
-    QVERIFY2(text.find("pip install brainflow") != std::string::npos, text.c_str());
+    MNE_VERIFY2(text.find("BrainFlow not found") != std::string::npos, text.c_str());
+    MNE_VERIFY2(text.find("/nonexistent/BoardController") != std::string::npos, text.c_str());
+    MNE_VERIFY2(text.find("pip install brainflow") != std::string::npos, text.c_str());
 }
 
 //=============================================================================================================
@@ -3053,9 +3055,9 @@ void TestAcqDevices::testBrainFlowLibraryUnavailable()
 void TestAcqDevices::testBrainFlowRefusesUnsupportedVersion()
 {
     auto device = AcquisitionDevice::open("brainflow://synthetic?library=" BRAINFLOW_STUB_OLD);
-    QVERIFY(!device);
-    QCOMPARE(device.error().code(), StreamErrorCode::UnsupportedVersion);
-    QVERIFY2(device.error().text().find("4.9.2") != std::string::npos, device.error().text().c_str());
+    MNE_VERIFY(!device);
+    MNE_COMPARE(device.error().code(), StreamErrorCode::UnsupportedVersion);
+    MNE_VERIFY2(device.error().text().find("4.9.2") != std::string::npos, device.error().text().c_str());
 }
 
 //=============================================================================================================
@@ -3065,21 +3067,21 @@ void TestAcqDevices::testBrainFlowSyntheticBoard()
     // BrainFlow itself, where it is installed (MNE_CPP_BRAINFLOW_LIB or pip install brainflow)
     auto device = AcquisitionDevice::open("brainflow://synthetic");
     if (!device && device.error() == StreamErrorCode::BackendUnavailable) {
-        QSKIP("BrainFlow is not installed");
+        MNE_SKIP("BrainFlow is not installed");
     }
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     const auto info = device->stream().info();
-    QCOMPARE(info->sfreq, 250.0);
-    QCOMPARE(info->channels[1].name, std::string("Fz"));
-    QCOMPARE(info->channels[1].kind, StreamChannelKind::Eeg);
+    MNE_COMPARE(info->sfreq, 250.0);
+    MNE_COMPARE(info->channels[1].name, std::string("Fz"));
+    MNE_COMPARE(info->channels[1].kind, StreamChannelKind::Eeg);
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     auto view = reader->acquire(25, 5s);
-    QVERIFY2(view, view ? "" : view.error().text().c_str());
-    QVERIFY(reader->release(*view).ok());
-    QCOMPARE(device->stream().clock().source, ClockSource::Device);
-    QVERIFY(device->stop().ok());
+    MNE_VERIFY2(view, view ? "" : view.error().text().c_str());
+    MNE_VERIFY(reader->release(*view).ok());
+    MNE_COMPARE(device->stream().clock().source, ClockSource::Device);
+    MNE_VERIFY(device->stop().ok());
 }
 
 //=============================================================================================================
@@ -3087,30 +3089,30 @@ void TestAcqDevices::testBrainFlowSyntheticBoard()
 void TestAcqDevices::testStreamingBoardDecodesDatagrams()
 {
 #if defined(_WIN32)
-    QSKIP("the sender uses POSIX sockets");
+    MNE_SKIP("the sender uses POSIX sockets");
 #else
     const int probe = ::socket(AF_INET, SOCK_DGRAM, 0);
     sockaddr_in to{};
     to.sin_family = AF_INET;
     to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     socklen_t length = sizeof(to);
-    QVERIFY(::bind(probe, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == 0);
-    QVERIFY(::getsockname(probe, reinterpret_cast<sockaddr*>(&to), &length) == 0);
+    MNE_VERIFY(::bind(probe, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == 0);
+    MNE_VERIFY(::getsockname(probe, reinterpret_cast<sockaddr*>(&to), &length) == 0);
     ::close(probe);
 
     // The synthetic board: 32 rows at 250 Hz, EEG in rows 1-16, timestamp in row 30, marker in row 31
     auto device = AcquisitionDevice::open(std::format("streaming_board://127.0.0.1:{}?board=synthetic", ntohs(to.sin_port)));
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
-    QCOMPARE(device->description().backend, std::string("streaming_board"));
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_COMPARE(device->description().backend, std::string("streaming_board"));
     const auto info = device->stream().info();
-    QCOMPARE(info->channelCount(), std::size_t(32));
-    QCOMPARE(info->sfreq, 250.0);
-    QCOMPARE(info->channels[1].name, std::string("Fz"));
-    QCOMPARE(info->channels[1].kind, StreamChannelKind::Eeg);
-    QCOMPARE(info->channels[31].kind, StreamChannelKind::Marker);
+    MNE_COMPARE(info->channelCount(), std::size_t(32));
+    MNE_COMPARE(info->sfreq, 250.0);
+    MNE_COMPARE(info->channels[1].name, std::string("Fz"));
+    MNE_COMPARE(info->channels[1].kind, StreamChannelKind::Eeg);
+    MNE_COMPARE(info->channels[31].kind, StreamChannelKind::Marker);
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
 
     constexpr double kStart = 1.8e9;
     const auto sample = [](std::size_t s) {
@@ -3139,7 +3141,7 @@ void TestAcqDevices::testStreamingBoardDecodesDatagrams()
     std::vector<StreamEvent> events;
     while (got.size() < 3 * 32) {
         auto view = reader->acquire(1, 2s);
-        QVERIFY2(view, view ? "" : view.error().text().c_str());
+        MNE_VERIFY2(view, view ? "" : view.error().text().c_str());
         for (std::size_t p = 0; p < view->partCount(); ++p) {
             const SampleBlockReadPart& part = view->part(p);
             for (std::size_t s = 0; s < part.samples; ++s) {
@@ -3153,21 +3155,21 @@ void TestAcqDevices::testStreamingBoardDecodesDatagrams()
         for (std::size_t e = 0; e < view->events().size(); ++e) {
             events.push_back(view->events()[e]);
         }
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
-    QCOMPARE(got.size(), std::size_t(3 * 32));
+    MNE_COMPARE(got.size(), std::size_t(3 * 32));
     for (std::size_t s = 0; s < 3; ++s) {
         const auto rows = sample(s);
         for (std::size_t r = 0; r < 32; ++r) {
-            QCOMPARE(got[s * 32 + r], rows[r]);
+            MNE_COMPARE(got[s * 32 + r], rows[r]);
         }
     }
-    QCOMPARE(events.size(), std::size_t(1));
-    QCOMPARE(events[0].sample, std::uint64_t(1));
-    QCOMPARE(events[0].code, 5);
-    QCOMPARE(device->stream().clock().source, ClockSource::Device);
+    MNE_COMPARE(events.size(), std::size_t(1));
+    MNE_COMPARE(events[0].sample, std::uint64_t(1));
+    MNE_COMPARE(events[0].code, 5);
+    MNE_COMPARE(device->stream().clock().source, ClockSource::Device);
     ::close(sender);
-    QVERIFY(device->stop().ok());
+    MNE_VERIFY(device->stop().ok());
 #endif
 }
 
@@ -3176,15 +3178,15 @@ void TestAcqDevices::testStreamingBoardDecodesDatagrams()
 void TestAcqDevices::testStreamingBoardSimulates()
 {
     auto device = AcquisitionDevice::open("streaming_board://?simulate=1");
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     const auto info = device->stream().info();
-    QCOMPARE(info->channelCount(), std::size_t(32));
-    QCOMPARE(info->channels[16].name, std::string("F8"));
+    MNE_COMPARE(info->channelCount(), std::size_t(32));
+    MNE_COMPARE(info->channels[16].name, std::string("F8"));
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
 
     // The synthetic session's first trial starts after a second; its EEG is tens of microvolts
     std::size_t samples = 0;
@@ -3193,7 +3195,7 @@ void TestAcqDevices::testStreamingBoardSimulates()
     const auto deadline = std::chrono::steady_clock::now() + 5s;
     while (events.empty() && std::chrono::steady_clock::now() < deadline) {
         auto view = reader->acquire(1, 1s);
-        QVERIFY2(view, view ? "" : view.error().text().c_str());
+        MNE_VERIFY2(view, view ? "" : view.error().text().c_str());
         for (std::size_t p = 0; p < view->partCount(); ++p) {
             const SampleBlockReadPart& part = view->part(p);
             for (std::size_t s = 0; s < part.samples; ++s, ++samples) {
@@ -3205,112 +3207,107 @@ void TestAcqDevices::testStreamingBoardSimulates()
         for (std::size_t e = 0; e < view->events().size(); ++e) {
             events.push_back(view->events()[e]);
         }
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
-    QVERIFY(!events.empty());
-    QVERIFY(events.front().code == 1 || events.front().code == 2);
-    QVERIFY(samples > 200);
-    QVERIFY2(peak > 1e-6 && peak < 1e-3, qPrintable(QString::number(peak)));
-    QVERIFY(device->stop().ok());
-    QVERIFY(device->start().ok()); // a restart streams again
-    QVERIFY(reader->acquire(1, 2s));
-    QVERIFY(device->stop().ok());
+    MNE_VERIFY(!events.empty());
+    MNE_VERIFY(events.front().code == 1 || events.front().code == 2);
+    MNE_VERIFY(samples > 200);
+    MNE_VERIFY2(peak > 1e-6 && peak < 1e-3, std::format("{}", peak));
+    MNE_VERIFY(device->stop().ok());
+    MNE_VERIFY(device->start().ok()); // a restart streams again
+    MNE_VERIFY(reader->acquire(1, 2s));
+    MNE_VERIFY(device->stop().ok());
 }
 
 //=============================================================================================================
 
 void TestAcqDevices::testStreamingBoardInvalidParameters_data()
 {
-    QTest::addColumn<QString>("uri");
-    QTest::newRow("no board") << "streaming_board://127.0.0.1:6677";
-    QTest::newRow("no port") << "streaming_board://127.0.0.1?board=synthetic";
-    QTest::newRow("port 0") << "streaming_board://127.0.0.1:0?board=synthetic";
-    QTest::newRow("port text") << "streaming_board://127.0.0.1:x?board=synthetic";
-    QTest::newRow("no address") << "streaming_board://localhost:6677?board=synthetic";
-    QTest::newRow("unknown board") << "streaming_board://127.0.0.1:6677?board=nosuchboard";
-    QTest::newRow("simulator target") << "streaming_board://127.0.0.1:6677?simulate=1";
-    QTest::newRow("unknown key") << "streaming_board://?simulate=1&colour=red";
+    mne::test::add_column<std::string>("uri");
+    mne::test::new_row("no board") << "streaming_board://127.0.0.1:6677";
+    mne::test::new_row("no port") << "streaming_board://127.0.0.1?board=synthetic";
+    mne::test::new_row("port 0") << "streaming_board://127.0.0.1:0?board=synthetic";
+    mne::test::new_row("port text") << "streaming_board://127.0.0.1:x?board=synthetic";
+    mne::test::new_row("no address") << "streaming_board://localhost:6677?board=synthetic";
+    mne::test::new_row("unknown board") << "streaming_board://127.0.0.1:6677?board=nosuchboard";
+    mne::test::new_row("simulator target") << "streaming_board://127.0.0.1:6677?simulate=1";
+    mne::test::new_row("unknown key") << "streaming_board://?simulate=1&colour=red";
 }
 
 void TestAcqDevices::testStreamingBoardInvalidParameters()
 {
-    QFETCH(QString, uri);
-    QCOMPARE(openError(uri.toStdString()), StreamErrorCode::InvalidParameter);
+    MNE_FETCH(std::string, uri);
+    MNE_COMPARE(openError(uri), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
 
 void TestAcqDevices::testStreamingBoardMatchesBrainFlow_data()
 {
-    QTest::addColumn<QString>("address");
-    QTest::newRow("unicast") << "127.0.0.1";
-    QTest::newRow("multicast") << "239.255.43.22";
+    mne::test::add_column<std::string>("address");
+    mne::test::new_row("unicast") << "127.0.0.1";
+    mne::test::new_row("multicast") << "239.255.43.22";
 }
 
 void TestAcqDevices::testStreamingBoardMatchesBrainFlow()
 {
-    QFETCH(QString, address);
+    MNE_FETCH(std::string, address);
 #if defined(_WIN32)
-    QSKIP("the free port is found with POSIX sockets");
+    MNE_SKIP("the free port is found with POSIX sockets");
 #else
     // BrainFlow's synthetic board streams to us while BrainFlow keeps its own copy: both must agree sample by sample
-    const QString python = QStandardPaths::findExecutable(QStringLiteral("python3"));
-    if (python.isEmpty()) {
-        QSKIP("no python3 on the PATH");
+    const std::filesystem::path python = mne::test::find_executable("python3");
+    if (python.empty()) {
+        MNE_SKIP("no python3 on the PATH");
     }
     const int probe = ::socket(AF_INET, SOCK_DGRAM, 0);
     sockaddr_in to{};
     to.sin_family = AF_INET;
     to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     socklen_t length = sizeof(to);
-    QVERIFY(::bind(probe, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == 0);
-    QVERIFY(::getsockname(probe, reinterpret_cast<sockaddr*>(&to), &length) == 0);
+    MNE_VERIFY(::bind(probe, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == 0);
+    MNE_VERIFY(::getsockname(probe, reinterpret_cast<sockaddr*>(&to), &length) == 0);
     ::close(probe);
     const int port = ntohs(to.sin_port);
 
-    if (address != QStringLiteral("127.0.0.1")) {
+    if (address != std::string("127.0.0.1")) {
         // A member of the group, joined the way the backend joins, must hear another process first; managed firewalls
         // drop that for unsigned programs, and hosts without a multicast route cannot join at all
         bool heard = false;
         {
-            auto member = mne::UDPSocket::bind(address.toStdString(), static_cast<std::uint16_t>(port), true);
+            auto member = mne::UDPSocket::bind(address, static_cast<std::uint16_t>(port), true);
             if (!member) {
-                QSKIP(qPrintable(QStringLiteral("this machine cannot join %1: %2").arg(address, QString::fromStdString(member.error().message()))));
+                MNE_SKIP(std::format("this machine cannot join {}: {}", address, member.error().message()));
             }
-            QProcess::execute(python, {QStringLiteral("-c"), QStringLiteral("import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM)"
-                                                                            ".sendto(b'x', ('%1', %2))")
-                                                                 .arg(address)
-                                                                 .arg(port)});
+            static_cast<void>(mne::run_process(python, std::vector<std::string>{"-c", std::format("import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b'x', ('{}', {}))", address, port)}));
             std::array<std::byte, 16> datagram{};
             heard = member->receive(datagram, 1000ms).has_value();
         }
         if (!heard) {
-            QSKIP("this machine drops multicast datagrams from other programs");
+            MNE_SKIP("this machine drops multicast datagrams from other programs");
         }
     }
 
-    auto device = AcquisitionDevice::open(std::format("streaming_board://{}:{}?board=-1", address.toStdString(), port));
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
+    auto device = AcquisitionDevice::open(std::format("streaming_board://{}:{}?board=-1", address, port));
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
 
-    QTemporaryDir dir;
-    const QString out = dir.filePath(QStringLiteral("brainflow.f64"));
+    mne::TemporaryDirectory dir;
+    const std::string out = mne::utf8_from_path(dir.file_path("brainflow.f64"));
     // BrainFlow sends whole batches of this many samples; the script lets it send all of them before it ends
     constexpr std::size_t batch = 3;
-    QProcess process;
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.insert(QStringLiteral("BRAINFLOW_BATCH_SIZE"), QString::number(batch));
-    process.setProcessEnvironment(environment);
-    process.start(python, {QStringLiteral(BRAINFLOW_STREAM_SCRIPT), address, QString::number(port), QStringLiteral("3"), out});
-    QVERIFY(process.waitForStarted());
+    mne::ProcessOptions options;
+    options.environment = {{"BRAINFLOW_BATCH_SIZE", std::to_string(batch)}};
+    mne::test::ChildProcess process(python, {BRAINFLOW_STREAM_SCRIPT, address, std::to_string(port), "3", out}, options);
+    MNE_VERIFY(process.wait_for_started());
     std::vector<double> got;
     std::vector<StreamEvent> events;
     // The last datagrams may still be in flight when the sender exits: drain until nothing arrived for 300 ms
     auto lastData = std::chrono::steady_clock::now();
-    while (process.state() != QProcess::NotRunning || reader->available() > 0 || std::chrono::steady_clock::now() - lastData < 300ms) {
-        process.waitForFinished(10);
+    while (process.running() || reader->available() > 0 || std::chrono::steady_clock::now() - lastData < 300ms) {
+        process.wait_for_finished(10ms);
         auto view = reader->acquire(1, 10ms);
         if (!view) {
             continue;
@@ -3329,34 +3326,35 @@ void TestAcqDevices::testStreamingBoardMatchesBrainFlow()
         for (std::size_t e = 0; e < view->events().size(); ++e) {
             events.push_back(view->events()[e]);
         }
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(reader->release(*view).ok());
     }
-    if (process.exitCode() == 2) {
-        QSKIP("BrainFlow is not installed for python3");
+    const mne::ProcessResult result = process.result();
+    if (result.exit_code == 2) {
+        MNE_SKIP("BrainFlow is not installed for python3");
     }
-    QVERIFY2(process.exitCode() == 0, process.readAll().constData());
-    QVERIFY(device->stop().ok());
+    MNE_VERIFY2(result.exit_code == 0, process.output());
+    MNE_VERIFY(device->stop().ok());
 
-    std::ifstream file(out.toStdString(), std::ios::binary);
+    std::ifstream file(out, std::ios::binary);
     std::array<std::int64_t, 2> shape{};
     file.read(reinterpret_cast<char*>(shape.data()), sizeof(shape));
-    QCOMPARE(shape[0], std::int64_t(32));
+    MNE_COMPARE(shape[0], std::int64_t(32));
     const auto samples = static_cast<std::size_t>(shape[1]);
     std::vector<double> brainflow(32 * samples);
     file.read(reinterpret_cast<char*>(brainflow.data()), static_cast<std::streamsize>(brainflow.size() * sizeof(double)));
-    QVERIFY(file);
+    MNE_VERIFY(file);
 
     // Every whole batch arrived; BrainFlow's copy holds the last partial batch more, which it never sends
-    QVERIFY2(got.size() == 32 * (samples - samples % batch), qPrintable(QString("%1 of %2").arg(got.size() / 32).arg(samples)));
+    MNE_VERIFY2(got.size() == 32 * (samples - samples % batch), std::format("{} of {}", got.size() / 32, samples));
     for (std::size_t s = 0; s < got.size() / 32; ++s) {
         for (std::size_t r = 0; r < 32; ++r) {
-            QCOMPARE(got[s * 32 + r], brainflow[r * samples + s]);
+            MNE_COMPARE(got[s * 32 + r], brainflow[r * samples + s]);
         }
     }
     // The sender's marker arrives as an event at its sample; BrainFlow's own STREAMING_BOARD would lose it
-    QCOMPARE(events.size(), std::size_t(1));
-    QCOMPARE(events[0].code, 7);
-    QCOMPARE(brainflow[31 * samples + events[0].sample], 7.0);
+    MNE_COMPARE(events.size(), std::size_t(1));
+    MNE_COMPARE(events[0].code, 7);
+    MNE_COMPARE(brainflow[31 * samples + events[0].sample], 7.0);
 #endif
 }
 
@@ -3365,8 +3363,8 @@ void TestAcqDevices::testStreamingBoardMatchesBrainFlow()
 void TestAcqDevices::testBrainFlowFileReplays()
 {
     // Ganglion: 15 rows at 200 Hz, EEG in rows 1-4, timestamp in row 13, marker in row 14
-    QTemporaryDir dir;
-    const std::string path = dir.filePath(QStringLiteral("ganglion.csv")).toStdString();
+    mne::TemporaryDirectory dir;
+    const std::string path = mne::utf8_from_path(dir.file_path("ganglion.csv"));
     {
         std::ofstream file(path);
         for (int s = 0; s < 5; ++s) {
@@ -3379,62 +3377,62 @@ void TestAcqDevices::testBrainFlowFileReplays()
         file << "\r\n"; // blank lines and Windows line ends are fine
     }
     auto device = AcquisitionDevice::open(std::format("brainflow_file://{}?board=ganglion&realtime=0", path));
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
-    QCOMPARE(device->description().backend, std::string("brainflow_file"));
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_COMPARE(device->description().backend, std::string("brainflow_file"));
     const auto info = device->stream().info();
-    QCOMPARE(info->channelCount(), std::size_t(15));
-    QCOMPARE(info->sfreq, 200.0);
-    QCOMPARE(info->channels[1].kind, StreamChannelKind::Eeg);
+    MNE_COMPARE(info->channelCount(), std::size_t(15));
+    MNE_COMPARE(info->sfreq, 200.0);
+    MNE_COMPARE(info->channels[1].kind, StreamChannelKind::Eeg);
     const Recording recording = record_device(*device);
-    QCOMPARE(recording.frames(), std::size_t(5));
-    QCOMPARE(recording.at(2, 1), 201.25 * 1e-6);
-    QCOMPARE(recording.at(4, 13), 1.8e9 + 4 / 200.0);
-    QCOMPARE(recording.events.size(), std::size_t(1));
-    QCOMPARE(recording.events[0].sample, std::uint64_t(3));
-    QCOMPARE(recording.events[0].code, 4);
+    MNE_COMPARE(recording.frames(), std::size_t(5));
+    MNE_COMPARE(recording.at(2, 1), 201.25 * 1e-6);
+    MNE_COMPARE(recording.at(4, 13), 1.8e9 + 4 / 200.0);
+    MNE_COMPARE(recording.events.size(), std::size_t(1));
+    MNE_COMPARE(recording.events[0].sample, std::uint64_t(3));
+    MNE_COMPARE(recording.events[0].code, 4);
 
     // Real time: 5 samples at 200 Hz take 25 ms; a loop goes on past the end
     auto looped = AcquisitionDevice::open(std::format("brainflow_file://{}?board=1&loop=1", path));
-    QVERIFY(looped);
+    MNE_VERIFY(looped);
     auto reader = looped->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(reader);
+    MNE_VERIFY(reader);
     const auto started = std::chrono::steady_clock::now();
-    QVERIFY(looped->start().ok());
-    QVERIFY(reader->acquire(12, 2s));
-    QVERIFY(std::chrono::steady_clock::now() - started >= 50ms);
-    QVERIFY(looped->stop().ok());
+    MNE_VERIFY(looped->start().ok());
+    MNE_VERIFY(reader->acquire(12, 2s));
+    MNE_VERIFY(std::chrono::steady_clock::now() - started >= 50ms);
+    MNE_VERIFY(looped->stop().ok());
 }
 
 //=============================================================================================================
 
 void TestAcqDevices::testBrainFlowFileRefusesMalformedFiles_data()
 {
-    QTest::addColumn<QString>("content");
-    QTest::addColumn<QString>("parameters");
-    QTest::addColumn<int>("code");
-    const QString row = QStringLiteral("0\t1\t2\t3\t4\t5\t6\t7\t8\t9\t10\t11\t12\t13\t14\n");
-    QTest::newRow("other board") << row << "board=synthetic" << int(StreamErrorCode::UnsupportedFormat);
-    QTest::newRow("short line") << row + "1\t2\n"
+    mne::test::add_column<std::string>("content");
+    mne::test::add_column<std::string>("parameters");
+    mne::test::add_column<int>("code");
+    const std::string row = std::string("0\t1\t2\t3\t4\t5\t6\t7\t8\t9\t10\t11\t12\t13\t14\n");
+    mne::test::new_row("other board") << row << "board=synthetic" << int(StreamErrorCode::UnsupportedFormat);
+    mne::test::new_row("short line") << row + "1\t2\n"
+                                     << "board=ganglion" << int(StreamErrorCode::UnsupportedFormat);
+    mne::test::new_row("text") << replaced(row, '7', 'x') << "board=ganglion" << int(StreamErrorCode::UnsupportedFormat);
+    mne::test::new_row("commas") << replaced(row, '\t', ',') << "board=ganglion" << int(StreamErrorCode::UnsupportedFormat);
+    mne::test::new_row("empty") << "\n"
                                 << "board=ganglion" << int(StreamErrorCode::UnsupportedFormat);
-    QTest::newRow("text") << QString(row).replace(QStringLiteral("7"), QStringLiteral("x")) << "board=ganglion" << int(StreamErrorCode::UnsupportedFormat);
-    QTest::newRow("commas") << QString(row).replace(QLatin1Char('\t'), QLatin1Char(',')) << "board=ganglion" << int(StreamErrorCode::UnsupportedFormat);
-    QTest::newRow("empty") << "\n"
-                           << "board=ganglion" << int(StreamErrorCode::UnsupportedFormat);
-    QTest::newRow("no board") << row << "realtime=0" << int(StreamErrorCode::InvalidParameter);
-    QTest::newRow("unknown board") << row << "board=nosuchboard" << int(StreamErrorCode::InvalidParameter);
-    QTest::newRow("speed") << row << "board=ganglion&speed=0" << int(StreamErrorCode::InvalidParameter);
+    mne::test::new_row("no board") << row << "realtime=0" << int(StreamErrorCode::InvalidParameter);
+    mne::test::new_row("unknown board") << row << "board=nosuchboard" << int(StreamErrorCode::InvalidParameter);
+    mne::test::new_row("speed") << row << "board=ganglion&speed=0" << int(StreamErrorCode::InvalidParameter);
 }
 
 void TestAcqDevices::testBrainFlowFileRefusesMalformedFiles()
 {
-    QFETCH(QString, content);
-    QFETCH(QString, parameters);
-    QFETCH(int, code);
-    QTemporaryDir dir;
-    const std::string path = dir.filePath(QStringLiteral("file.csv")).toStdString();
-    std::ofstream(path) << content.toStdString();
-    QCOMPARE(int(openError(std::format("brainflow_file://{}?{}", path, parameters.toStdString()))), code);
-    QCOMPARE(openError("brainflow_file:///no/such/file.csv?board=ganglion"), StreamErrorCode::DeviceNotFound);
+    MNE_FETCH(std::string, content);
+    MNE_FETCH(std::string, parameters);
+    MNE_FETCH(int, code);
+    mne::TemporaryDirectory dir;
+    const std::string path = mne::utf8_from_path(dir.file_path("file.csv"));
+    std::ofstream(path) << content;
+    MNE_COMPARE(int(openError(std::format("brainflow_file://{}?{}", path, parameters))), code);
+    MNE_COMPARE(openError("brainflow_file:///no/such/file.csv?board=ganglion"), StreamErrorCode::DeviceNotFound);
 }
 
 //=============================================================================================================
@@ -3442,33 +3440,34 @@ void TestAcqDevices::testBrainFlowFileRefusesMalformedFiles()
 void TestAcqDevices::testBrainFlowFileMatchesBrainFlow()
 {
     // What BrainFlow's file streamer wrote replays as the samples BrainFlow itself read, to its six decimals
-    const QString python = QStandardPaths::findExecutable(QStringLiteral("python3"));
-    if (python.isEmpty()) {
-        QSKIP("no python3 on the PATH");
+    const std::filesystem::path python = mne::test::find_executable("python3");
+    if (python.empty()) {
+        MNE_SKIP("no python3 on the PATH");
     }
-    QTemporaryDir dir;
-    const QString out = dir.filePath(QStringLiteral("brainflow.f64"));
-    const QString csv = dir.filePath(QStringLiteral("brainflow.csv"));
-    QProcess process;
-    process.start(python, {QStringLiteral(BRAINFLOW_STREAM_SCRIPT), QStringLiteral("127.0.0.1"), QStringLiteral("9"), QStringLiteral("2"), out, csv});
-    QVERIFY(process.waitForFinished(30000));
-    if (process.exitCode() == 2) {
-        QSKIP("BrainFlow is not installed for python3");
+    mne::TemporaryDirectory dir;
+    const std::string out = mne::utf8_from_path(dir.file_path("brainflow.f64"));
+    const std::string csv = mne::utf8_from_path(dir.file_path("brainflow.csv"));
+    mne::ProcessOptions options;
+    options.timeout = std::chrono::milliseconds(30000);
+    const mne::ProcessResult process = mne::run_process(python, std::vector<std::string>{BRAINFLOW_STREAM_SCRIPT, "127.0.0.1", "9", "2", out, csv}, options);
+    MNE_VERIFY(process.started && !process.timed_out);
+    if (process.exit_code == 2) {
+        MNE_SKIP("BrainFlow is not installed for python3");
     }
-    QVERIFY2(process.exitCode() == 0, process.readAll().constData());
+    MNE_VERIFY2(process.exit_code == 0, process.std_out + process.std_err);
 
-    std::ifstream file(out.toStdString(), std::ios::binary);
+    std::ifstream file(out, std::ios::binary);
     std::array<std::int64_t, 2> shape{};
     file.read(reinterpret_cast<char*>(shape.data()), sizeof(shape));
     const auto samples = static_cast<std::size_t>(shape[1]);
     std::vector<double> brainflow(32 * samples);
     file.read(reinterpret_cast<char*>(brainflow.data()), static_cast<std::streamsize>(brainflow.size() * sizeof(double)));
-    QVERIFY(file);
+    MNE_VERIFY(file);
 
-    auto device = AcquisitionDevice::open(std::format("brainflow_file://{}?board=synthetic&realtime=0", csv.toStdString()));
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
+    auto device = AcquisitionDevice::open(std::format("brainflow_file://{}?board=synthetic&realtime=0", csv));
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     const Recording recording = record_device(*device);
-    QCOMPARE(recording.frames(), samples);
+    MNE_COMPARE(recording.frames(), samples);
     const auto info = device->stream().info();
     for (std::size_t s = 0; s < samples; ++s) {
         for (std::size_t r = 0; r < 32; ++r) {
@@ -3476,16 +3475,15 @@ void TestAcqDevices::testBrainFlowFileMatchesBrainFlow()
             // Six decimals round by up to half a unit of the last digit; a value that BrainFlow printed from
             // exactly half way ends that far off plus the rounding of the double itself.
             const double tolerance = (5e-7 + 4 * std::numeric_limits<double>::epsilon() * std::abs(brainflow[r * samples + s])) * info->channels[r].scale;
-            QVERIFY2(std::abs(recording.at(s, r) - expected) <= tolerance,
-                     qPrintable(QString("sample %1 row %2: %3 vs %4").arg(s).arg(r).arg(recording.at(s, r), 0, 'g', 17).arg(expected, 0, 'g', 17)));
+            MNE_VERIFY2(std::abs(recording.at(s, r) - expected) <= tolerance,
+                        std::format("sample {} row {}: {:.17g} vs {:.17g}", s, r, recording.at(s, r), expected));
         }
     }
-    QCOMPARE(recording.events.size(), std::size_t(1));
-    QCOMPARE(recording.events[0].code, 7);
-    QCOMPARE(brainflow[31 * samples + recording.events[0].sample], 7.0);
+    MNE_COMPARE(recording.events.size(), std::size_t(1));
+    MNE_COMPARE(recording.events[0].code, 7);
+    MNE_COMPARE(brainflow[31 * samples + recording.events[0].sample], 7.0);
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestAcqDevices)
-#include "test_acq_devices.moc"
+MNE_TEST_MAIN(TestAcqDevices, MNE_TEST(testBrainAmpScheme), MNE_TEST(testBrainAmpStreamLayout), MNE_TEST(testBrainAmpMatchesSynthetic), MNE_TEST(testBrainAmpWaitsForGatingReader), MNE_TEST(testBrainAmpResolution), MNE_TEST(testBrainAmpClipsAtFullScale), MNE_TEST(testBrainAmpNeedsAmplifiers), MNE_TEST(testBrainAmpRealtimePacing), MNE_TEST_DATA(testBrainAmpInvalidParameters), MNE_TEST(testBrainAmpHardwareUnavailable), MNE_TEST(testTmsiStreamLayout), MNE_TEST(testTmsiMatchesSynthetic), MNE_TEST_DATA(testTmsiRate), MNE_TEST(testTmsiChannelSubset), MNE_TEST(testTmsiImpedances), MNE_TEST(testTmsiWaitsForGatingReader), MNE_TEST_DATA(testTmsiInvalidParameters), MNE_TEST(testTmsiHardwareUnavailable), MNE_TEST(testGusbampStreamLayout), MNE_TEST(testGusbampChainsUnits), MNE_TEST(testGusbampMatchesSynthetic), MNE_TEST(testGusbampImpedances), MNE_TEST(testGusbampWaitsForGatingReader), MNE_TEST_DATA(testGusbampInvalidParameters), MNE_TEST(testGusbampHardwareUnavailable), MNE_TEST(testEegoStreamLayout), MNE_TEST(testEegoMatchesSynthetic), MNE_TEST(testEegoImpedances), MNE_TEST(testEegoWaitsForGatingReader), MNE_TEST(testEegoHoldsSecondsForALateReader), MNE_TEST_DATA(testEegoInvalidParameters), MNE_TEST(testEegoHardwareUnavailable), MNE_TEST(testEegoDriverReadsTheSdk), MNE_TEST(testNeuromagStreamLayout), MNE_TEST(testNeuromagMatchesSynthetic), MNE_TEST(testNeuromagWaitsForGatingReader), MNE_TEST_DATA(testNeuromagInvalidParameters), MNE_TEST(testNeuromagHardwareUnavailable), MNE_TEST(testNeuromagReadsTheDataServer), MNE_TEST(testPolhemusStreamLayout), MNE_TEST(testPolhemusSimulatorSweepsTheStylus), MNE_TEST(testPolhemusButtonPressIsAnEvent), MNE_TEST_DATA(testPolhemusInvalidParameters), MNE_TEST(testPolhemusHardwareUnavailable), MNE_TEST(testPolhemusReadsTheSerialPort), MNE_TEST(testFtBufferStreamLayout), MNE_TEST(testFtBufferMatchesNeuromag), MNE_TEST(testFtBufferWaitsForGatingReader), MNE_TEST_DATA(testFtBufferInvalidParameters), MNE_TEST(testFtBufferServerUnavailable), MNE_TEST(testFtBufferReadsTheServer), MNE_TEST(testRtServerStreamLayout), MNE_TEST(testRtServerMatchesNeuromag), MNE_TEST(testRtServerRestarts), MNE_TEST_DATA(testRtServerInvalidParameters), MNE_TEST(testRtServerServerUnavailable), MNE_TEST(testRtServerReadsTheServer), MNE_TEST(testNatusStreamLayout), MNE_TEST(testNatusMatchesSynthetic), MNE_TEST(testNatusWaitsForGatingReader), MNE_TEST_DATA(testNatusInvalidParameters), MNE_TEST(testNatusReceivesDatagrams), MNE_TEST(testBabyMegStreamLayout), MNE_TEST(testBabyMegMatchesSynthetic), MNE_TEST_DATA(testBabyMegInvalidParameters), MNE_TEST(testBabyMegServerUnavailable), MNE_TEST(testBabyMegReadsTheServer), MNE_TEST(testBrainFlowStreamLayout), MNE_TEST(testBrainFlowReadsTheBoard), MNE_TEST(testBrainFlowPassesInputParams), MNE_TEST_DATA(testBrainFlowInvalidParameters), MNE_TEST(testBrainFlowLibraryUnavailable), MNE_TEST(testBrainFlowRefusesUnsupportedVersion), MNE_TEST(testBrainFlowSyntheticBoard), MNE_TEST(testStreamingBoardDecodesDatagrams), MNE_TEST(testStreamingBoardSimulates), MNE_TEST_DATA(testStreamingBoardInvalidParameters), MNE_TEST(testBrainFlowFileReplays), MNE_TEST_DATA(testBrainFlowFileRefusesMalformedFiles), MNE_TEST(testBrainFlowFileMatchesBrainFlow), MNE_TEST_DATA(testStreamingBoardMatchesBrainFlow))

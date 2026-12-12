@@ -17,6 +17,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/acq/sample_stream.h>
 #include <mne/acq/detail/diagnostics.h>
 #if defined(_WIN32)
@@ -31,12 +32,6 @@
 #include <unistd.h>
 #endif
 #endif
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -54,6 +49,11 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <format>
+#include <algorithm>
+#include <utility>
+#include <cstdint>
+#include <cstddef>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -450,11 +450,9 @@ bool produce(StreamWriter& writer, std::size_t samples)
 
 //=============================================================================================================
 
-class TestSampleStream : public QObject
+class TestSampleStream
 {
-    Q_OBJECT
-
-private slots:
+public:
     void testCreateValidation();
     void testLosslessRoundTrip_data();
     void testLosslessRoundTrip();
@@ -507,79 +505,79 @@ private slots:
 void TestSampleStream::testCreateValidation()
 {
     auto rounded = StreamWriter::create(makeInfo(4), options(100));
-    QVERIFY(rounded);
-    QCOMPARE(rounded->stream().stats().capacitySamples, std::size_t(128));
-    QCOMPARE(rounded->stream().direction(), StreamDirection::Input);
-    QCOMPARE(makeInfo(4).frameBytes(), std::size_t(16));
-    QCOMPARE(makeInfo(4).channelCount(), std::size_t(4));
-    QVERIFY(rounded->stream().isValid());
-    QVERIFY(!SampleStream().isValid());
+    MNE_VERIFY(rounded);
+    MNE_COMPARE(rounded->stream().stats().capacitySamples, std::size_t(128));
+    MNE_COMPARE(rounded->stream().direction(), StreamDirection::Input);
+    MNE_COMPARE(makeInfo(4).frameBytes(), std::size_t(16));
+    MNE_COMPARE(makeInfo(4).channelCount(), std::size_t(4));
+    MNE_VERIFY(rounded->stream().isValid());
+    MNE_VERIFY(!SampleStream().isValid());
 
     auto automatic = StreamWriter::create(makeInfo(4), options(0));
-    QVERIFY(automatic);
+    MNE_VERIFY(automatic);
     const std::size_t cap = automatic->stream().stats().capacitySamples;
-    QVERIFY(cap >= 2000);
-    QCOMPARE(cap & (cap - 1), std::size_t(0));
+    MNE_VERIFY(cap >= 2000);
+    MNE_COMPARE(cap & (cap - 1), std::size_t(0));
 
-    QVERIFY(StreamWriter::create(makeInfo(4), options(64, 0)).error() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(StreamWriter::create(makeInfo(4), options(64, 0)).error() == StreamErrorCode::InvalidParameter);
     StreamInfo negative = makeInfo(4);
     negative.sfreq = -1.0;
-    QVERIFY(StreamWriter::create(negative, options(64)).error() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(StreamWriter::create(negative, options(64)).error() == StreamErrorCode::InvalidParameter);
     StreamInfo badFormat = makeInfo(4);
     badFormat.format = static_cast<SampleFormat>(99);
-    QVERIFY(StreamWriter::create(badFormat, options(64)).error() == StreamErrorCode::UnsupportedFormat);
+    MNE_VERIFY(StreamWriter::create(badFormat, options(64)).error() == StreamErrorCode::UnsupportedFormat);
     // 2^56 samples of 16 bytes (2^60 bytes) exceed every address space, so the ring cannot be mapped.
     const StreamError huge = StreamWriter::create(makeInfo(4), options(std::size_t(1) << 56U)).error();
-    QVERIFY(huge == StreamErrorCode::OutOfMemory);
-    QVERIFY(huge.text().starts_with(stream_error_info(StreamErrorCode::OutOfMemory).message));
+    MNE_VERIFY(huge == StreamErrorCode::OutOfMemory);
+    MNE_VERIFY(huge.text().starts_with(stream_error_info(StreamErrorCode::OutOfMemory).message));
 
     auto eventsOnly = StreamWriter::create(makeInfo(0), options(64));
-    QVERIFY(eventsOnly);
+    MNE_VERIFY(eventsOnly);
 }
 
 //=============================================================================================================
 
 void TestSampleStream::testLosslessRoundTrip_data()
 {
-    QTest::addColumn<int>("layout");
-    QTest::newRow("interleaved") << static_cast<int>(SampleLayout::Interleaved);
-    QTest::newRow("planar") << static_cast<int>(SampleLayout::Planar);
+    mne::test::add_column<int>("layout");
+    mne::test::new_row("interleaved") << static_cast<int>(SampleLayout::Interleaved);
+    mne::test::new_row("planar") << static_cast<int>(SampleLayout::Planar);
 }
 
 void TestSampleStream::testLosslessRoundTrip()
 {
-    QFETCH(int, layout);
+    MNE_FETCH(int, layout);
     auto writer = StreamWriter::create(makeInfo(5, static_cast<SampleLayout>(layout)), options(256));
-    QVERIFY(writer);
+    MNE_VERIFY(writer);
     auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(reader);
+    MNE_VERIFY(reader);
 
     std::uint64_t next = 0;
     for (int block = 0; block < 20; ++block) {
-        QVERIFY(produce(*writer, 37));
+        MNE_VERIFY(produce(*writer, 37));
         auto view = reader->acquire(37, 0ns, 37);
-        QVERIFY(view);
-        QCOMPARE(view->firstSample(), next);
-        QCOMPARE(view->sampleCount(), std::size_t(37));
-        QCOMPARE(view->lost(), std::uint64_t(0));
-        QVERIFY(matches(*view));
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(view);
+        MNE_COMPARE(view->firstSample(), next);
+        MNE_COMPARE(view->sampleCount(), std::size_t(37));
+        MNE_COMPARE(view->lost(), std::uint64_t(0));
+        MNE_VERIFY(matches(*view));
+        MNE_VERIFY(reader->release(*view).ok());
         next += 37;
     }
     const StreamReaderStats stats = reader->stats();
-    QCOMPARE(stats.delivered, next);
-    QCOMPARE(stats.position, next);
-    QCOMPARE(stats.views, std::uint64_t(20));
-    QCOMPARE(writer->stream().stats().committed, next);
-    QCOMPARE(writer->stream().stats().commits, std::uint64_t(20));
+    MNE_COMPARE(stats.delivered, next);
+    MNE_COMPARE(stats.position, next);
+    MNE_COMPARE(stats.views, std::uint64_t(20));
+    MNE_COMPARE(writer->stream().stats().committed, next);
+    MNE_COMPARE(writer->stream().stats().commits, std::uint64_t(20));
 
     if (static_cast<SampleLayout>(layout) == SampleLayout::Planar) {
-        QVERIFY(produce(*writer, 1));
+        MNE_VERIFY(produce(*writer, 1));
         auto view = reader->acquire(1, 0ns);
-        QVERIFY(view);
-        QCOMPARE(view->part(0).channelStride % 64, std::ptrdiff_t(0));
-        QCOMPARE(view->part(0).sampleStride, std::ptrdiff_t(4));
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(view);
+        MNE_COMPARE(view->part(0).channelStride % 64, std::ptrdiff_t(0));
+        MNE_COMPARE(view->part(0).sampleStride, std::ptrdiff_t(4));
+        MNE_VERIFY(reader->release(*view).ok());
     }
 }
 
@@ -592,31 +590,31 @@ void TestSampleStream::testWrapAroundTwoParts_data()
 
 void TestSampleStream::testWrapAroundTwoParts()
 {
-    QFETCH(int, layout);
+    MNE_FETCH(int, layout);
     SampleStreamOptions o = options(16);
     o.mirror = false;
     auto writer = StreamWriter::create(makeInfo(3, static_cast<SampleLayout>(layout)), o);
-    QVERIFY(writer);
+    MNE_VERIFY(writer);
     auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(produce(*writer, 12));
+    MNE_VERIFY(produce(*writer, 12));
     auto first = reader->acquire(12, 0ns);
-    QVERIFY(first);
-    QVERIFY(reader->release(*first).ok());
+    MNE_VERIFY(first);
+    MNE_VERIFY(reader->release(*first).ok());
 
     auto wrapped = writer->beginWrite(8);
-    QVERIFY(wrapped);
-    QCOMPARE(wrapped->partCount(), std::size_t(2));
+    MNE_VERIFY(wrapped);
+    MNE_COMPARE(wrapped->partCount(), std::size_t(2));
     fill(*wrapped);
     writer->commit(8);
 
     auto view = reader->acquire(8, 0ns);
-    QVERIFY(view);
-    QCOMPARE(view->firstSample(), std::uint64_t(12));
-    QCOMPARE(view->partCount(), std::size_t(2));
-    QCOMPARE(view->part(0).samples, std::size_t(4));
-    QCOMPARE(view->part(1).samples, std::size_t(4));
-    QVERIFY(matches(*view));
-    QVERIFY(reader->release(*view).ok());
+    MNE_VERIFY(view);
+    MNE_COMPARE(view->firstSample(), std::uint64_t(12));
+    MNE_COMPARE(view->partCount(), std::size_t(2));
+    MNE_COMPARE(view->part(0).samples, std::size_t(4));
+    MNE_COMPARE(view->part(1).samples, std::size_t(4));
+    MNE_VERIFY(matches(*view));
+    MNE_VERIFY(reader->release(*view).ok());
 }
 
 //=============================================================================================================
@@ -626,18 +624,18 @@ void TestSampleStream::testExactLossUnderStall()
     auto writer = StreamWriter::create(makeInfo(4), options(64));
     auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
     for (int i = 0; i < 20; ++i) {
-        QVERIFY(produce(*writer, 10));
+        MNE_VERIFY(produce(*writer, 10));
     }
-    QCOMPARE(reader->available(), std::size_t(64));
+    MNE_COMPARE(reader->available(), std::size_t(64));
     auto view = reader->acquire(0, 0ns);
-    QVERIFY(view);
-    QCOMPARE(view->lost(), std::uint64_t(136));
-    QCOMPARE(view->firstSample(), std::uint64_t(136));
-    QCOMPARE(view->sampleCount(), std::size_t(64));
-    QVERIFY(matches(*view));
-    QVERIFY(reader->release(*view).ok());
-    QCOMPARE(reader->stats().lost, std::uint64_t(136));
-    QCOMPARE(reader->stats().delivered + reader->stats().lost, std::uint64_t(200));
+    MNE_VERIFY(view);
+    MNE_COMPARE(view->lost(), std::uint64_t(136));
+    MNE_COMPARE(view->firstSample(), std::uint64_t(136));
+    MNE_COMPARE(view->sampleCount(), std::size_t(64));
+    MNE_VERIFY(matches(*view));
+    MNE_VERIFY(reader->release(*view).ok());
+    MNE_COMPARE(reader->stats().lost, std::uint64_t(136));
+    MNE_COMPARE(reader->stats().delivered + reader->stats().lost, std::uint64_t(200));
 }
 
 //=============================================================================================================
@@ -646,57 +644,57 @@ void TestSampleStream::testOverrunWhileHeld()
 {
     auto writer = StreamWriter::create(makeInfo(4), options(64));
     auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(produce(*writer, 64));
+    MNE_VERIFY(produce(*writer, 64));
     auto view = reader->acquire(64, 0ns);
-    QVERIFY(view);
-    QVERIFY(produce(*writer, 10));
-    QVERIFY(reader->release(*view) == StreamErrorCode::Overrun);
-    QCOMPARE(reader->stats().overruns, std::uint64_t(1));
-    QCOMPARE(reader->stats().lost, std::uint64_t(64));
-    QCOMPARE(reader->stats().delivered, std::uint64_t(0));
+    MNE_VERIFY(view);
+    MNE_VERIFY(produce(*writer, 10));
+    MNE_VERIFY(reader->release(*view) == StreamErrorCode::Overrun);
+    MNE_COMPARE(reader->stats().overruns, std::uint64_t(1));
+    MNE_COMPARE(reader->stats().lost, std::uint64_t(64));
+    MNE_COMPARE(reader->stats().delivered, std::uint64_t(0));
 
     auto next = reader->acquire(0, 0ns);
-    QVERIFY(next);
-    QCOMPARE(next->firstSample(), std::uint64_t(64));
-    QCOMPARE(next->lost(), std::uint64_t(0));
-    QVERIFY(reader->release(*next).ok());
+    MNE_VERIFY(next);
+    MNE_COMPARE(next->firstSample(), std::uint64_t(64));
+    MNE_COMPARE(next->lost(), std::uint64_t(0));
+    MNE_VERIFY(reader->release(*next).ok());
 
     // The same through leases: explicit release reports the overrun, scope exit releases, moves transfer.
     auto lease = reader->lease(0, 0ns);
-    QVERIFY(lease && lease->isHeld() && (*lease)->sampleCount() == 0);
-    QVERIFY(lease->release().ok());
-    QVERIFY(!lease->isHeld() && lease->release() == StreamErrorCode::InvalidState);
-    QVERIFY(produce(*writer, 64));
+    MNE_VERIFY(lease && lease->isHeld() && (*lease)->sampleCount() == 0);
+    MNE_VERIFY(lease->release().ok());
+    MNE_VERIFY(!lease->isHeld() && lease->release() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(produce(*writer, 64));
     auto overrun = reader->lease(64, 0ns);
-    QVERIFY(overrun && (*overrun)->firstSample() == 74);
-    QVERIFY(reader->lease(0, 0ns).error() == StreamErrorCode::InvalidState); // one view at a time
-    QVERIFY(produce(*writer, 1));
-    QVERIFY(overrun->release() == StreamErrorCode::Overrun);
-    QCOMPARE(reader->stats().overruns, std::uint64_t(2));
-    QCOMPARE(reader->stats().lost, std::uint64_t(128));
+    MNE_VERIFY(overrun && (*overrun)->firstSample() == 74);
+    MNE_VERIFY(reader->lease(0, 0ns).error() == StreamErrorCode::InvalidState); // one view at a time
+    MNE_VERIFY(produce(*writer, 1));
+    MNE_VERIFY(overrun->release() == StreamErrorCode::Overrun);
+    MNE_COMPARE(reader->stats().overruns, std::uint64_t(2));
+    MNE_COMPARE(reader->stats().lost, std::uint64_t(128));
     {
         auto scoped = reader->lease(1, 0ns);
-        QVERIFY(scoped && (*scoped)->sampleCount() == 1);
+        MNE_VERIFY(scoped && (*scoped)->sampleCount() == 1);
         SampleBlockLease moved(std::move(*scoped));
-        QVERIFY(!scoped->isHeld() && moved.isHeld());
+        MNE_VERIFY(!scoped->isHeld() && moved.isHeld());
         StreamReader movedReader = std::move(*reader);
         *reader = std::move(movedReader); // moving the reader keeps the lease valid
     }
-    QCOMPARE(reader->stats().delivered, std::uint64_t(11));
+    MNE_COMPARE(reader->stats().delivered, std::uint64_t(11));
     {
-        QVERIFY(produce(*writer, 64));
+        MNE_VERIFY(produce(*writer, 64));
         auto overrunOnExit = reader->lease(1, 0ns, 1);
-        QVERIFY(overrunOnExit && (*overrunOnExit)->firstSample() == 139);
+        MNE_VERIFY(overrunOnExit && (*overrunOnExit)->firstSample() == 139);
         SampleBlockLease target;
         target = std::move(*overrunOnExit);
-        QVERIFY(produce(*writer, 1));
+        MNE_VERIFY(produce(*writer, 1));
     }
-    QCOMPARE(reader->stats().delivered, std::uint64_t(11));
-    QCOMPARE(reader->stats().overruns, std::uint64_t(3));
-    QCOMPARE(reader->stats().lost, std::uint64_t(129));
+    MNE_COMPARE(reader->stats().delivered, std::uint64_t(11));
+    MNE_COMPARE(reader->stats().overruns, std::uint64_t(3));
+    MNE_COMPARE(reader->stats().lost, std::uint64_t(129));
     auto after = reader->acquire(0, 0ns);
-    QVERIFY(after && after->firstSample() == 140);
-    QVERIFY(reader->release(*after).ok());
+    MNE_VERIFY(after && after->firstSample() == 140);
+    MNE_VERIFY(reader->release(*after).ok());
 }
 
 //=============================================================================================================
@@ -707,26 +705,26 @@ void TestSampleStream::testInputBackpressure()
     StreamReaderOptions gating;
     gating.gating = true;
     auto gate = writer->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(gate);
-    QVERIFY(writer->stream().reader(StreamReader::ReadMode::Lossless, gating).error() == StreamErrorCode::InvalidState);
-    QVERIFY(gate->consumeIdle(1).code() == StreamErrorCode::WrongDirection);
+    MNE_VERIFY(gate);
+    MNE_VERIFY(writer->stream().reader(StreamReader::ReadMode::Lossless, gating).error() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(gate->consumeIdle(1).code() == StreamErrorCode::WrongDirection);
     auto monitor = writer->stream().reader(StreamReader::ReadMode::Lossless);
 
     // The producer may fill the ring once, then waits for the gating reader instead of overwriting.
-    QVERIFY(produce(*writer, 60));
-    QCOMPARE(writer->space(), std::size_t(4));
-    QVERIFY(writer->beginWrite(5, 0ns).error() == StreamErrorCode::Timeout);
-    QVERIFY(writer->waitForSpace(5, 1ms).code() == StreamErrorCode::Timeout);
-    QVERIFY(writer->grant(5).code() == StreamErrorCode::Timeout);
-    QVERIFY(writer->waitForSpace(4, 0ns).ok());
-    QVERIFY(produce(*writer, 4));
+    MNE_VERIFY(produce(*writer, 60));
+    MNE_COMPARE(writer->space(), std::size_t(4));
+    MNE_VERIFY(writer->beginWrite(5, 0ns).error() == StreamErrorCode::Timeout);
+    MNE_VERIFY(writer->waitForSpace(5, 1ms).code() == StreamErrorCode::Timeout);
+    MNE_VERIFY(writer->grant(5).code() == StreamErrorCode::Timeout);
+    MNE_VERIFY(writer->waitForSpace(4, 0ns).ok());
+    MNE_VERIFY(produce(*writer, 4));
     auto view = gate->acquire(10, 0ns, 10);
-    QVERIFY(view && view->firstSample() == 0);
-    QVERIFY(writer->beginWrite(1, 0ns).error() == StreamErrorCode::Timeout); // held, not yet consumed
-    QVERIFY(gate->release(*view).ok());
-    QCOMPARE(writer->space(), std::size_t(10));
-    QVERIFY(produce(*writer, 10));
-    QCOMPARE(monitor->available(), std::size_t(64)); // a non-gating reader does not hold the producer back
+    MNE_VERIFY(view && view->firstSample() == 0);
+    MNE_VERIFY(writer->beginWrite(1, 0ns).error() == StreamErrorCode::Timeout); // held, not yet consumed
+    MNE_VERIFY(gate->release(*view).ok());
+    MNE_COMPARE(writer->space(), std::size_t(10));
+    MNE_VERIFY(produce(*writer, 10));
+    MNE_COMPARE(monitor->available(), std::size_t(64)); // a non-gating reader does not hold the producer back
 
     // Every sample arrives, in order and intact, however the producer and the consumer block.
     constexpr std::uint64_t kTotal = 200000;
@@ -749,48 +747,48 @@ void TestSampleStream::testInputBackpressure()
     while (true) {
         auto lease = gate->lease(1, 10s, 1 + rng.below(50));
         if (!lease) {
-            QVERIFY(lease.error() == StreamErrorCode::EndOfStream);
+            MNE_VERIFY(lease.error() == StreamErrorCode::EndOfStream);
             break;
         }
         corrupt += (*lease)->firstSample() != next || (*lease)->lost() != 0 ? 1U : 0U;
         corrupt += matches(**lease) ? 0U : 1U;
         next = (*lease)->firstSample() + (*lease)->sampleCount();
-        QVERIFY(lease->release().ok());
+        MNE_VERIFY(lease->release().ok());
     }
     producer.join();
-    QCOMPARE(corrupt, std::uint64_t(0));
-    QCOMPARE(next, kTotal);
-    QCOMPARE(gate->stats().lost, std::uint64_t(0));
-    QCOMPARE(gate->stats().delivered, kTotal);
+    MNE_COMPARE(corrupt, std::uint64_t(0));
+    MNE_COMPARE(next, kTotal);
+    MNE_COMPARE(gate->stats().lost, std::uint64_t(0));
+    MNE_COMPARE(gate->stats().delivered, kTotal);
     auto late = monitor->acquire(1, 0ns); // the monitor never read, so it lost all but the last ring
-    QVERIFY(late && late->lost() == kTotal - 64);
-    QVERIFY(monitor->release(*late).ok());
+    MNE_VERIFY(late && late->lost() == kTotal - 64);
+    MNE_VERIFY(monitor->release(*late).ok());
 
     // A DMA grant respects the gating reader as well.
     auto dma = StreamWriter::create(makeInfo(1), options(64));
     auto dmaGate = dma->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(dma->grant(64).ok());
+    MNE_VERIFY(dma->grant(64).ok());
     dma->commit(64);
-    QVERIFY(dma->grant(1).code() == StreamErrorCode::Timeout);
+    MNE_VERIFY(dma->grant(1).code() == StreamErrorCode::Timeout);
     auto first = dmaGate->acquire(1, 0ns, 1);
-    QVERIFY(first && dmaGate->release(*first).ok());
-    QVERIFY(dma->grant(1).ok());
-    QVERIFY(dma->grant(1).code() == StreamErrorCode::Timeout);
+    MNE_VERIFY(first && dmaGate->release(*first).ok());
+    MNE_VERIFY(dma->grant(1).ok());
+    MNE_VERIFY(dma->grant(1).code() == StreamErrorCode::Timeout);
 
     // Without its gating reader the producer no longer waits.
     auto free = StreamWriter::create(makeInfo(1), options(64));
     {
         auto onlyGate = free->stream().reader(StreamReader::ReadMode::Lossless, gating);
-        QVERIFY(produce(*free, 64));
+        MNE_VERIFY(produce(*free, 64));
         std::thread release([&onlyGate] {
             std::this_thread::sleep_for(20ms);
             onlyGate = StreamReader();
         });
-        QVERIFY(free->beginWrite(8, 10s));
+        MNE_VERIFY(free->beginWrite(8, 10s));
         release.join();
     }
     free->commit(8);
-    QVERIFY(produce(*free, 64));
+    MNE_VERIFY(produce(*free, 64));
 }
 
 //=============================================================================================================
@@ -799,27 +797,27 @@ void TestSampleStream::testLatestSkips()
 {
     auto writer = StreamWriter::create(makeInfo(2), options(64));
     auto latest = writer->stream().reader(StreamReader::ReadMode::Latest);
-    QVERIFY(produce(*writer, 50));
+    MNE_VERIFY(produce(*writer, 50));
     auto view = latest->acquire(10, 0ns);
-    QVERIFY(view);
-    QCOMPARE(view->firstSample(), std::uint64_t(40));
-    QCOMPARE(view->sampleCount(), std::size_t(10));
-    QCOMPARE(view->skipped(), std::uint64_t(40));
-    QCOMPARE(view->lost(), std::uint64_t(0));
-    QVERIFY(matches(*view));
-    QVERIFY(latest->release(*view).ok());
+    MNE_VERIFY(view);
+    MNE_COMPARE(view->firstSample(), std::uint64_t(40));
+    MNE_COMPARE(view->sampleCount(), std::size_t(10));
+    MNE_COMPARE(view->skipped(), std::uint64_t(40));
+    MNE_COMPARE(view->lost(), std::uint64_t(0));
+    MNE_VERIFY(matches(*view));
+    MNE_VERIFY(latest->release(*view).ok());
 
     for (int i = 0; i < 10; ++i) {
-        QVERIFY(produce(*writer, 30));
+        MNE_VERIFY(produce(*writer, 30));
     }
     auto again = latest->acquire(5, 0ns, 20);
-    QVERIFY(again);
-    QCOMPARE(again->firstSample(), std::uint64_t(330));
-    QCOMPARE(again->sampleCount(), std::size_t(20));
-    QCOMPARE(again->lost(), std::uint64_t(0));
-    QVERIFY(latest->release(*again).ok());
-    QCOMPARE(latest->stats().skipped, std::uint64_t(40 + 280));
-    QCOMPARE(latest->stats().lost, std::uint64_t(0));
+    MNE_VERIFY(again);
+    MNE_COMPARE(again->firstSample(), std::uint64_t(330));
+    MNE_COMPARE(again->sampleCount(), std::size_t(20));
+    MNE_COMPARE(again->lost(), std::uint64_t(0));
+    MNE_VERIFY(latest->release(*again).ok());
+    MNE_COMPARE(latest->stats().skipped, std::uint64_t(40 + 280));
+    MNE_COMPARE(latest->stats().lost, std::uint64_t(0));
 }
 
 //=============================================================================================================
@@ -827,25 +825,25 @@ void TestSampleStream::testLatestSkips()
 void TestSampleStream::testStartPositions()
 {
     auto writer = StreamWriter::create(makeInfo(2), options(64));
-    QVERIFY(produce(*writer, 60));
-    QVERIFY(produce(*writer, 40));
+    MNE_VERIFY(produce(*writer, 60));
+    MNE_VERIFY(produce(*writer, 40));
     StreamReaderOptions oldest;
     oldest.startAtOldest = true;
     auto fromOldest = writer->stream().reader(StreamReader::ReadMode::Lossless, oldest);
     auto fromNewest = writer->stream().reader(StreamReader::ReadMode::Lossless);
 
     auto view = fromOldest->acquire(0, 0ns);
-    QVERIFY(view);
-    QCOMPARE(view->firstSample(), std::uint64_t(36));
-    QCOMPARE(view->lost(), std::uint64_t(0));
-    QVERIFY(fromOldest->release(*view).ok());
+    MNE_VERIFY(view);
+    MNE_COMPARE(view->firstSample(), std::uint64_t(36));
+    MNE_COMPARE(view->lost(), std::uint64_t(0));
+    MNE_VERIFY(fromOldest->release(*view).ok());
 
-    QVERIFY(fromNewest->acquire(1, 0ns).error() == StreamErrorCode::Timeout);
-    QVERIFY(produce(*writer, 1));
+    MNE_VERIFY(fromNewest->acquire(1, 0ns).error() == StreamErrorCode::Timeout);
+    MNE_VERIFY(produce(*writer, 1));
     auto fresh = fromNewest->acquire(1, 0ns);
-    QVERIFY(fresh);
-    QCOMPARE(fresh->firstSample(), std::uint64_t(100));
-    QVERIFY(fromNewest->release(*fresh).ok());
+    MNE_VERIFY(fresh);
+    MNE_COMPARE(fresh->firstSample(), std::uint64_t(100));
+    MNE_VERIFY(fromNewest->release(*fresh).ok());
 }
 
 //=============================================================================================================
@@ -855,18 +853,18 @@ void TestSampleStream::testTimeoutAndEndOfStream()
     auto writer = StreamWriter::create(makeInfo(2), options(64));
     auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
     const auto start = std::chrono::steady_clock::now();
-    QVERIFY(reader->acquire(1, 5ms).error() == StreamErrorCode::Timeout);
-    QVERIFY(std::chrono::steady_clock::now() - start >= 5ms);
-    QVERIFY(reader->acquire(65, 0ns).error() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(reader->acquire(1, 5ms).error() == StreamErrorCode::Timeout);
+    MNE_VERIFY(std::chrono::steady_clock::now() - start >= 5ms);
+    MNE_VERIFY(reader->acquire(65, 0ns).error() == StreamErrorCode::InvalidParameter);
 
-    QVERIFY(produce(*writer, 3));
+    MNE_VERIFY(produce(*writer, 3));
     writer->finish();
     writer->finish();
     auto rest = reader->acquire(10, 1s);
-    QVERIFY(rest);
-    QCOMPARE(rest->sampleCount(), std::size_t(3));
-    QVERIFY(reader->release(*rest).ok());
-    QVERIFY(reader->acquire(1, 1s).error() == StreamErrorCode::EndOfStream);
+    MNE_VERIFY(rest);
+    MNE_COMPARE(rest->sampleCount(), std::size_t(3));
+    MNE_VERIFY(reader->release(*rest).ok());
+    MNE_VERIFY(reader->acquire(1, 1s).error() == StreamErrorCode::EndOfStream);
 }
 
 //=============================================================================================================
@@ -881,8 +879,8 @@ void TestSampleStream::testFinishWakesBlockedReader()
     const auto start = std::chrono::steady_clock::now();
     writer->finish();
     consumer.join();
-    QCOMPARE(result, StreamErrorCode::EndOfStream);
-    QVERIFY(std::chrono::steady_clock::now() - start < 2s);
+    MNE_COMPARE(result, StreamErrorCode::EndOfStream);
+    MNE_VERIFY(std::chrono::steady_clock::now() - start < 2s);
 }
 
 //=============================================================================================================
@@ -891,7 +889,7 @@ void TestSampleStream::testLowLatencySpinWake()
 {
     auto writer = StreamWriter::create(makeInfo(2), options(64));
     auto reader = writer->stream().reader(StreamReader::ReadMode::LowLatency);
-    QCOMPARE(reader->mode(), StreamReader::ReadMode::LowLatency);
+    MNE_COMPARE(reader->mode(), StreamReader::ReadMode::LowLatency);
     std::atomic<bool> ready{false};
     std::uint64_t first = 99;
     std::thread consumer([&] {
@@ -906,9 +904,9 @@ void TestSampleStream::testLowLatencySpinWake()
         std::this_thread::yield();
     }
     std::this_thread::sleep_for(5ms);
-    QVERIFY(produce(*writer, 1));
+    MNE_VERIFY(produce(*writer, 1));
     consumer.join();
-    QCOMPARE(first, std::uint64_t(0));
+    MNE_COMPARE(first, std::uint64_t(0));
 }
 
 //=============================================================================================================
@@ -920,36 +918,36 @@ void TestSampleStream::testReaderSlotsAndMisuse()
     std::optional<StreamReader> b;
     {
         auto tmp = writer->stream().reader(StreamReader::ReadMode::Latest);
-        QVERIFY(tmp);
+        MNE_VERIFY(tmp);
         b.emplace(std::move(*tmp));
     }
-    QVERIFY(writer->stream().reader(StreamReader::ReadMode::Lossless).error() == StreamErrorCode::TooManyReaders);
-    QCOMPARE(writer->stream().stats().activeReaders, std::size_t(2));
+    MNE_VERIFY(writer->stream().reader(StreamReader::ReadMode::Lossless).error() == StreamErrorCode::TooManyReaders);
+    MNE_COMPARE(writer->stream().stats().activeReaders, std::size_t(2));
     b.reset();
-    QCOMPARE(writer->stream().stats().activeReaders, std::size_t(1));
+    MNE_COMPARE(writer->stream().stats().activeReaders, std::size_t(1));
     auto c = writer->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(c);
-    QCOMPARE(c->channelCount(), std::size_t(2));
-    QVERIFY(c->stream().isValid());
+    MNE_VERIFY(c);
+    MNE_COMPARE(c->channelCount(), std::size_t(2));
+    MNE_VERIFY(c->stream().isValid());
 
-    QVERIFY(c->consumeIdle(1).code() == StreamErrorCode::WrongDirection);
+    MNE_VERIFY(c->consumeIdle(1).code() == StreamErrorCode::WrongDirection);
 
-    QVERIFY(produce(*writer, 4));
+    MNE_VERIFY(produce(*writer, 4));
     auto held = a->acquire(1, 0ns);
-    QVERIFY(held);
-    QVERIFY(a->acquire(1, 0ns).error() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(held);
+    MNE_VERIFY(a->acquire(1, 0ns).error() == StreamErrorCode::InvalidState);
     auto other = c->acquire(1, 0ns);
-    QVERIFY(other);
-    QVERIFY(a->release(*other).code() == StreamErrorCode::InvalidState);
-    QVERIFY(a->release(*held).ok());
-    QVERIFY(c->release(*other).ok());
+    MNE_VERIFY(other);
+    MNE_VERIFY(a->release(*other).code() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(a->release(*held).ok());
+    MNE_VERIFY(c->release(*other).ok());
     SampleBlock empty;
-    QVERIFY(a->release(empty).code() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(a->release(empty).code() == StreamErrorCode::InvalidState);
 
     StreamReader moved = std::move(*a);
-    QVERIFY(moved.isValid());
-    QVERIFY(!a->isValid());
-    QVERIFY(a->acquire(0, 0ns).error() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(moved.isValid());
+    MNE_VERIFY(!a->isValid());
+    MNE_VERIFY(a->acquire(0, 0ns).error() == StreamErrorCode::InvalidState);
 }
 
 //=============================================================================================================
@@ -960,7 +958,7 @@ void TestSampleStream::testManyConcurrentReaders()
     constexpr std::size_t kBlock = 64;
     constexpr int kReaders = 8;
     auto writer = StreamWriter::create(makeInfo(4), options(kTotal, kReaders));
-    QVERIFY(writer);
+    MNE_VERIFY(writer);
 
     std::vector<StreamReader> readers;
     for (int i = 0; i < kReaders; ++i) {
@@ -969,7 +967,7 @@ void TestSampleStream::testManyConcurrentReaders()
         auto r = writer->stream().reader(i == kReaders - 1 ? StreamReader::ReadMode::LowLatency
                                                            : StreamReader::ReadMode::Lossless,
                                          o);
-        QVERIFY(r);
+        MNE_VERIFY(r);
         readers.push_back(std::move(*r));
     }
 
@@ -1012,9 +1010,9 @@ void TestSampleStream::testManyConcurrentReaders()
     for (auto& t : threads) {
         t.join();
     }
-    QCOMPARE(failures.load(), 0);
+    MNE_COMPARE(failures.load(), 0);
     for (const auto& reader : readers) {
-        QCOMPARE(reader.stats().delivered, std::uint64_t(kTotal));
+        MNE_COMPARE(reader.stats().delivered, std::uint64_t(kTotal));
     }
 }
 
@@ -1039,10 +1037,10 @@ void TestSampleStream::testSlowReaderLossAccounting()
     while (true) {
         auto view = slow->acquire(1, 10s, 32);
         if (!view) {
-            QVERIFY(view.error() == StreamErrorCode::EndOfStream);
+            MNE_VERIFY(view.error() == StreamErrorCode::EndOfStream);
             break;
         }
-        QCOMPARE(view->firstSample(), next + view->lost());
+        MNE_COMPARE(view->firstSample(), next + view->lost());
         lostInViews += view->lost();
         next = view->firstSample() + view->sampleCount();
         std::this_thread::sleep_for(50us); // stall: the producer laps this reader
@@ -1050,24 +1048,24 @@ void TestSampleStream::testSlowReaderLossAccounting()
     }
     producer.join();
     const StreamReaderStats stats = slow->stats();
-    QCOMPARE(stats.delivered + stats.lost, std::uint64_t(kTotal));
-    QVERIFY(stats.lost >= lostInViews);
-    QVERIFY(stats.lost > 0);
+    MNE_COMPARE(stats.delivered + stats.lost, std::uint64_t(kTotal));
+    MNE_VERIFY(stats.lost >= lostInViews);
+    MNE_VERIFY(stats.lost > 0);
 }
 
 //=============================================================================================================
 
 void TestSampleStream::testNoSilentLossOrCorruption_data()
 {
-    QTest::addColumn<int>("layout");
-    QTest::addColumn<bool>("mirror");
-    QTest::addColumn<int>("capacity");
+    mne::test::add_column<int>("layout");
+    mne::test::add_column<bool>("mirror");
+    mne::test::add_column<int>("capacity");
     for (const SampleLayout layout : {SampleLayout::Interleaved, SampleLayout::Planar}) {
         for (const bool mirror : {false, true}) {
             for (const int capacity : {64, 1024}) {
                 const std::string name = std::string(layout == SampleLayout::Interleaved ? "interleaved" : "planar") +
                     (mirror ? " mirrored" : "") + " capacity " + std::to_string(capacity);
-                QTest::newRow(name.c_str()) << static_cast<int>(layout) << mirror << capacity;
+                mne::test::new_row(name.c_str()) << static_cast<int>(layout) << mirror << capacity;
             }
         }
     }
@@ -1080,9 +1078,9 @@ void TestSampleStream::testNoSilentLossOrCorruption_data()
  */
 void TestSampleStream::testNoSilentLossOrCorruption()
 {
-    QFETCH(int, layout);
-    QFETCH(bool, mirror);
-    QFETCH(int, capacity);
+    MNE_FETCH(int, layout);
+    MNE_FETCH(bool, mirror);
+    MNE_FETCH(int, capacity);
     constexpr std::size_t kChannels = 4;
     constexpr std::uint64_t kTotal = 1U << 17;
     constexpr int kReaders = 3;
@@ -1090,7 +1088,7 @@ void TestSampleStream::testNoSilentLossOrCorruption()
     o.mirror = mirror;
     o.eventCapacity = 16; // spans 592 samples: shorter than the 1024-sample ring, so delivered samples lose events
     auto writer = StreamWriter::create(makeInfo(kChannels, static_cast<SampleLayout>(layout)), o);
-    QVERIFY(writer);
+    MNE_VERIFY(writer);
 
     struct Tally
     {
@@ -1105,7 +1103,7 @@ void TestSampleStream::testNoSilentLossOrCorruption()
     std::vector<StreamReader> readers;
     for (int i = 0; i < kReaders; ++i) {
         auto r = writer->stream().reader(i == 0 ? StreamReader::ReadMode::LowLatency : StreamReader::ReadMode::Lossless);
-        QVERIFY(r);
+        MNE_VERIFY(r);
         readers.push_back(std::move(*r));
     }
     std::vector<Tally> tallies(kReaders);
@@ -1169,10 +1167,10 @@ void TestSampleStream::testNoSilentLossOrCorruption()
     for (std::uint64_t written = 0; written < kTotal;) {
         const auto n = std::min<std::uint64_t>(1 + rng.below(static_cast<std::size_t>(capacity) / 2), kTotal - written);
         auto view = writer->beginWrite(static_cast<std::size_t>(n));
-        QVERIFY(view);
+        MNE_VERIFY(view);
         fill(*view);
         for (std::uint64_t s = (written + kEventEvery - 1) / kEventEvery * kEventEvery; s < written + n; s += kEventEvery) {
-            QVERIFY(writer->pushEvent({s, 1, eventCode(s)}).ok());
+            MNE_VERIFY(writer->pushEvent({s, 1, eventCode(s)}).ok());
         }
         writer->commit(static_cast<std::size_t>(n));
         written += n;
@@ -1185,22 +1183,22 @@ void TestSampleStream::testNoSilentLossOrCorruption()
         thread.join();
     }
 
-    QCOMPARE(writer->stream().stats().committed, kTotal);
+    MNE_COMPARE(writer->stream().stats().committed, kTotal);
     for (int i = 0; i < kReaders; ++i) {
         const Tally& t = tallies[static_cast<std::size_t>(i)];
         const StreamReaderStats stats = readers[static_cast<std::size_t>(i)].stats();
-        QVERIFY2(t.failure.empty(), qPrintable(QString("reader %1: %2").arg(i).arg(t.failure.c_str())));
-        QCOMPARE(t.end, kTotal);
-        QCOMPARE(stats.position, kTotal);
-        QCOMPARE(stats.delivered, t.delivered);
-        QCOMPARE(stats.lost, t.lostInViews + t.overrunSamples);
-        QCOMPARE(stats.overruns, t.overruns);
-        QCOMPARE(stats.delivered + stats.lost, kTotal);                        // every sample accounted for exactly once
-        QCOMPARE(t.events + stats.eventsLost, (kTotal - 1) / kEventEvery + 1); // and every event, none twice
+        MNE_VERIFY2(t.failure.empty(), std::format("reader {}: {}", i, t.failure.c_str()));
+        MNE_COMPARE(t.end, kTotal);
+        MNE_COMPARE(stats.position, kTotal);
+        MNE_COMPARE(stats.delivered, t.delivered);
+        MNE_COMPARE(stats.lost, t.lostInViews + t.overrunSamples);
+        MNE_COMPARE(stats.overruns, t.overruns);
+        MNE_COMPARE(stats.delivered + stats.lost, kTotal);                        // every sample accounted for exactly once
+        MNE_COMPARE(t.events + stats.eventsLost, (kTotal - 1) / kEventEvery + 1); // and every event, none twice
     }
     // The slow reader must have met every case the contract covers.
-    QVERIFY(tallies[2].lostInViews > 0);
-    QVERIFY(capacity < 1024 || readers[2].stats().eventsLost > 0);
+    MNE_VERIFY(tallies[2].lostInViews > 0);
+    MNE_VERIFY(capacity < 1024 || readers[2].stats().eventsLost > 0);
 }
 
 //=============================================================================================================
@@ -1210,7 +1208,7 @@ void TestSampleStream::testNoAllocationsOrLocksPerBlock()
     auto writer = StreamWriter::create(makeInfo(64), options(4096));
     auto lossless = writer->stream().reader(StreamReader::ReadMode::Lossless);
     auto latest = writer->stream().reader(StreamReader::ReadMode::Latest);
-    QVERIFY(produce(*writer, 32));
+    MNE_VERIFY(produce(*writer, 32));
     bool ok = true;
 
     const std::uint64_t locksBefore = detail::controlLockCount();
@@ -1228,9 +1226,9 @@ void TestSampleStream::testNoAllocationsOrLocksPerBlock()
         ok &= b.hasValue() && latest->release(*b).ok();
     }
     g_countAllocations = false;
-    QVERIFY(ok);
-    QCOMPARE(g_allocations.load(), std::size_t(0));
-    QCOMPARE(detail::controlLockCount(), locksBefore);
+    MNE_VERIFY(ok);
+    MNE_COMPARE(g_allocations.load(), std::size_t(0));
+    MNE_COMPARE(detail::controlLockCount(), locksBefore);
 }
 
 //=============================================================================================================
@@ -1250,31 +1248,31 @@ void TestSampleStream::testAdoptExternalBuffer()
             ::operator delete(raw, std::align_val_t(4096));
         };
         auto writer = StreamWriter::create(makeInfo(4), o);
-        QVERIFY(writer);
-        QVERIFY(writer->stream().stats().adoptedBuffer);
-        QCOMPARE(writer->stream().stats().capacitySamples, kCapacity);
+        MNE_VERIFY(writer);
+        MNE_VERIFY(writer->stream().stats().adoptedBuffer);
+        MNE_COMPARE(writer->stream().stats().capacitySamples, kCapacity);
         auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
-        QVERIFY(produce(*writer, 3));
+        MNE_VERIFY(produce(*writer, 3));
         std::int32_t direct = 0;
         std::memcpy(&direct, raw + (2 * 4 + 1) * sizeof(std::int32_t), sizeof(direct));
-        QCOMPARE(direct, value(2, 1));
+        MNE_COMPARE(direct, value(2, 1));
         auto view = reader->acquire(3, 0ns);
-        QVERIFY(view);
-        QCOMPARE(view->part(0).data, static_cast<const std::byte*>(raw));
-        QVERIFY(reader->release(*view).ok());
-        QCOMPARE(released, 0);
+        MNE_VERIFY(view);
+        MNE_COMPARE(view->part(0).data, static_cast<const std::byte*>(raw));
+        MNE_VERIFY(reader->release(*view).ok());
+        MNE_COMPARE(released, 0);
     }
-    QCOMPARE(released, 1);
+    MNE_COMPARE(released, 1);
 
     alignas(4096) static std::byte scratch[8192];
     SampleStreamOptions misaligned = options(0);
     misaligned.external.data = scratch + 64;
     misaligned.external.bytes = kBytes;
-    QVERIFY(StreamWriter::create(makeInfo(4), misaligned).error() == StreamErrorCode::InvalidBuffer);
+    MNE_VERIFY(StreamWriter::create(makeInfo(4), misaligned).error() == StreamErrorCode::InvalidBuffer);
     SampleStreamOptions notPow2 = options(0);
     notPow2.external.data = scratch;
     notPow2.external.bytes = 48 * 4 * sizeof(std::int32_t);
-    QVERIFY(StreamWriter::create(makeInfo(4), notPow2).error() == StreamErrorCode::InvalidBuffer);
+    MNE_VERIFY(StreamWriter::create(makeInfo(4), notPow2).error() == StreamErrorCode::InvalidBuffer);
 }
 
 //=============================================================================================================
@@ -1289,20 +1287,20 @@ void TestSampleStream::testEvents()
         StreamEvent e;
         e.sample = s;
         e.code = static_cast<std::int32_t>(s);
-        QVERIFY(writer->pushEvent(e).ok());
+        MNE_VERIFY(writer->pushEvent(e).ok());
     }
-    QVERIFY(produce(*writer, 16));
+    MNE_VERIFY(produce(*writer, 16));
     auto view = reader->acquire(16, 0ns);
-    QVERIFY(view);
-    QCOMPARE(view->events().size(), std::size_t(2));
-    QCOMPARE(view->events()[0].code, 3);
-    QCOMPARE(view->events()[1].code, 10);
-    QVERIFY(reader->release(*view).ok());
-    QVERIFY(produce(*writer, 16));
+    MNE_VERIFY(view);
+    MNE_COMPARE(view->events().size(), std::size_t(2));
+    MNE_COMPARE(view->events()[0].code, 3);
+    MNE_COMPARE(view->events()[1].code, 10);
+    MNE_VERIFY(reader->release(*view).ok());
+    MNE_VERIFY(produce(*writer, 16));
     auto second = reader->acquire(16, 0ns);
-    QCOMPARE(second->events().size(), std::size_t(1));
-    QCOMPARE(second->events()[0].sample, std::uint64_t(20));
-    QVERIFY(reader->release(*second).ok());
+    MNE_COMPARE(second->events().size(), std::size_t(1));
+    MNE_COMPARE(second->events()[0].sample, std::uint64_t(20));
+    MNE_VERIFY(reader->release(*second).ok());
 
     for (int i = 0; i < 10; ++i) {
         StreamEvent e;
@@ -1310,14 +1308,14 @@ void TestSampleStream::testEvents()
         e.code = 100 + i;
         writer->pushEvent(e);
     }
-    QVERIFY(produce(*writer, 16));
+    MNE_VERIFY(produce(*writer, 16));
     auto third = reader->acquire(16, 0ns);
-    QCOMPARE(third->events().size(), std::size_t(4));
-    QCOMPARE(third->events()[0].code, 106);
-    QCOMPARE(third->events()[3].code, 109);
-    QVERIFY(reader->release(*third).ok());
-    QCOMPARE(reader->stats().eventsLost, std::uint64_t(6));
-    QCOMPARE(writer->stream().stats().events, std::uint64_t(13));
+    MNE_COMPARE(third->events().size(), std::size_t(4));
+    MNE_COMPARE(third->events()[0].code, 106);
+    MNE_COMPARE(third->events()[3].code, 109);
+    MNE_VERIFY(reader->release(*third).ok());
+    MNE_COMPARE(reader->stats().eventsLost, std::uint64_t(6));
+    MNE_COMPARE(writer->stream().stats().events, std::uint64_t(13));
 }
 
 //=============================================================================================================
@@ -1346,7 +1344,7 @@ void TestSampleStream::testSegmentedComplexStream()
     rx.segmentation.headerSchema = "ismrmrd.AcquisitionHeader/1";
 
     auto writer = StreamWriter::create(rx, options(4096));
-    QVERIFY(writer);
+    MNE_VERIFY(writer);
     auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
     for (std::uint64_t readout = 0; readout < 3; ++readout) {
         SegmentHeader header;
@@ -1354,9 +1352,9 @@ void TestSampleStream::testSegmentedComplexStream()
         header.sampleCount = kReadout;
         header.counter = readout;
         std::vector<std::byte> payload(kHeader, static_cast<std::byte>(0xA0 + readout));
-        QVERIFY(writer->pushSegment(header, payload).ok());
+        MNE_VERIFY(writer->pushSegment(header, payload).ok());
         auto view = writer->beginWrite(kReadout);
-        QVERIFY(view);
+        MNE_VERIFY(view);
         for (std::size_t c = 0; c < kCoils; ++c) {
             for (std::size_t s = 0; s < kReadout; ++s) {
                 const ComplexInt16 iq{static_cast<std::int16_t>(s), static_cast<std::int16_t>(-static_cast<int>(c))};
@@ -1367,21 +1365,21 @@ void TestSampleStream::testSegmentedComplexStream()
     }
 
     auto view = reader->acquire(3 * kReadout, 0ns);
-    QVERIFY(view);
-    QCOMPARE(view->format(), SampleFormat::ComplexInt16);
-    QCOMPARE(view->segments().size(), std::size_t(3));
+    MNE_VERIFY(view);
+    MNE_COMPARE(view->format(), SampleFormat::ComplexInt16);
+    MNE_COMPARE(view->segments().size(), std::size_t(3));
     for (std::size_t i = 0; i < 3; ++i) {
-        QCOMPARE(view->segments()[i].counter, std::uint64_t(i));
-        QCOMPARE(view->segments()[i].firstSample, std::uint64_t(i * kReadout));
+        MNE_COMPARE(view->segments()[i].counter, std::uint64_t(i));
+        MNE_COMPARE(view->segments()[i].firstSample, std::uint64_t(i * kReadout));
         const auto payload = view->segmentPayload(i);
-        QCOMPARE(payload.size(), std::size_t(kHeader));
-        QCOMPARE(payload[kHeader - 1], static_cast<std::byte>(0xA0 + i));
+        MNE_COMPARE(payload.size(), std::size_t(kHeader));
+        MNE_COMPARE(payload[kHeader - 1], static_cast<std::byte>(0xA0 + i));
     }
     ComplexInt16 iq{};
     std::memcpy(&iq, view->part(0).at(7, 1000 - kReadout), sizeof(iq));
-    QCOMPARE(int(iq.re), int(1000 - kReadout));
-    QCOMPARE(int(iq.im), -7);
-    QVERIFY(reader->release(*view).ok());
+    MNE_COMPARE(int(iq.re), int(1000 - kReadout));
+    MNE_COMPARE(int(iq.im), -7);
+    MNE_VERIFY(reader->release(*view).ok());
 }
 
 //=============================================================================================================
@@ -1401,15 +1399,15 @@ void TestSampleStream::testClockAndTimebasePublished()
     tb.lock = ClockLockState::PhaseLocked;
     writer->stream().setTimebase(tb);
 
-    QCOMPARE(writer->stream().clock().anchorSample, std::uint64_t(7));
-    QCOMPARE(writer->stream().timebase().ticksPerSample, std::uint64_t(125));
-    QVERIFY(produce(*writer, 4));
+    MNE_COMPARE(writer->stream().clock().anchorSample, std::uint64_t(7));
+    MNE_COMPARE(writer->stream().timebase().ticksPerSample, std::uint64_t(125));
+    MNE_VERIFY(produce(*writer, 4));
     auto view = reader->acquire(4, 0ns);
-    QVERIFY(view);
-    QCOMPARE(view->clock().source, ClockSource::Device);
-    QCOMPARE(view->timebase().domain, tb.domain);
-    QCOMPARE(view->timebase().lock, ClockLockState::PhaseLocked);
-    QVERIFY(reader->release(*view).ok());
+    MNE_VERIFY(view);
+    MNE_COMPARE(view->clock().source, ClockSource::Device);
+    MNE_COMPARE(view->timebase().domain, tb.domain);
+    MNE_COMPARE(view->timebase().lock, ClockLockState::PhaseLocked);
+    MNE_VERIFY(reader->release(*view).ok());
 
     // Every later view carries the values current at its acquire, unchanged or updated.
     for (std::uint64_t round = 0; round < 3; ++round) {
@@ -1419,12 +1417,12 @@ void TestSampleStream::testClockAndTimebasePublished()
             tb.originTick = -5;
             writer->stream().setTimebase(tb);
         }
-        QVERIFY(produce(*writer, 4));
+        MNE_VERIFY(produce(*writer, 4));
         view = reader->acquire(4, 0ns);
-        QVERIFY(view);
-        QCOMPARE(view->clock().anchorSample, round == 2 ? std::uint64_t(99) : std::uint64_t(7));
-        QCOMPARE(view->timebase().originTick, round == 2 ? std::int64_t(-5) : std::int64_t(0));
-        QVERIFY(reader->release(*view).ok());
+        MNE_VERIFY(view);
+        MNE_COMPARE(view->clock().anchorSample, round == 2 ? std::uint64_t(99) : std::uint64_t(7));
+        MNE_COMPARE(view->timebase().originTick, round == 2 ? std::int64_t(-5) : std::int64_t(0));
+        MNE_VERIFY(reader->release(*view).ok());
     }
 }
 
@@ -1436,27 +1434,27 @@ void TestSampleStream::testInfoVersioning()
     auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
     StreamInfo gain = makeInfo(2);
     gain.channels[0].scale = 2.0;
-    QVERIFY(writer->updateInfo(gain, 32).ok());
-    QVERIFY(writer->updateInfo(makeInfo(3), 64).code() == StreamErrorCode::InvalidParameter);
-    QVERIFY(produce(*writer, 64));
-    QVERIFY(writer->updateInfo(gain, 10).code() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(writer->updateInfo(gain, 32).ok());
+    MNE_VERIFY(writer->updateInfo(makeInfo(3), 64).code() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(produce(*writer, 64));
+    MNE_VERIFY(writer->updateInfo(gain, 10).code() == StreamErrorCode::InvalidParameter);
 
-    QCOMPARE(writer->stream().info()->version, std::uint32_t(1));
-    QCOMPARE(writer->stream().infoAt(10)->version, std::uint32_t(0));
-    QCOMPARE(writer->stream().infoAt(40)->version, std::uint32_t(1));
+    MNE_COMPARE(writer->stream().info()->version, std::uint32_t(1));
+    MNE_COMPARE(writer->stream().infoAt(10)->version, std::uint32_t(0));
+    MNE_COMPARE(writer->stream().infoAt(40)->version, std::uint32_t(1));
 
     auto before = reader->acquire(1, 0ns);
-    QVERIFY(before);
-    QCOMPARE(before->sampleCount(), std::size_t(32));
-    QCOMPARE(before->infoVersion(), std::uint32_t(0));
-    QCOMPARE(before->scales()[0], 1.0);
-    QVERIFY(reader->release(*before).ok());
+    MNE_VERIFY(before);
+    MNE_COMPARE(before->sampleCount(), std::size_t(32));
+    MNE_COMPARE(before->infoVersion(), std::uint32_t(0));
+    MNE_COMPARE(before->scales()[0], 1.0);
+    MNE_VERIFY(reader->release(*before).ok());
     auto after = reader->acquire(1, 0ns);
-    QVERIFY(after);
-    QCOMPARE(after->firstSample(), std::uint64_t(32));
-    QCOMPARE(after->infoVersion(), std::uint32_t(1));
-    QCOMPARE(after->scales()[0], 2.0);
-    QVERIFY(reader->release(*after).ok());
+    MNE_VERIFY(after);
+    MNE_COMPARE(after->firstSample(), std::uint64_t(32));
+    MNE_COMPARE(after->infoVersion(), std::uint32_t(1));
+    MNE_COMPARE(after->scales()[0], 2.0);
+    MNE_VERIFY(reader->release(*after).ok());
 }
 
 //=============================================================================================================
@@ -1464,15 +1462,15 @@ void TestSampleStream::testInfoVersioning()
 void TestSampleStream::testOutputWriterWaitsForDevice()
 {
     auto writer = StreamWriter::create(makeInfo(2, SampleLayout::Interleaved, StreamDirection::Output), options(16));
-    QVERIFY(writer);
+    MNE_VERIFY(writer);
     StreamReaderOptions gating;
     gating.gating = true;
     auto device = writer->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(device);
-    QCOMPARE(writer->space(), std::size_t(16));
-    QVERIFY(produce(*writer, 16));
-    QCOMPARE(writer->space(), std::size_t(0));
-    QVERIFY(writer->beginWrite(1, 0ns).error() == StreamErrorCode::Timeout);
+    MNE_VERIFY(device);
+    MNE_COMPARE(writer->space(), std::size_t(16));
+    MNE_VERIFY(produce(*writer, 16));
+    MNE_COMPARE(writer->space(), std::size_t(0));
+    MNE_VERIFY(writer->beginWrite(1, 0ns).error() == StreamErrorCode::Timeout);
 
     std::thread deviceThread([&] {
         std::this_thread::sleep_for(20ms);
@@ -1483,19 +1481,19 @@ void TestSampleStream::testOutputWriterWaitsForDevice()
     });
     auto blocked = writer->beginWrite(4, 5s);
     deviceThread.join();
-    QVERIFY(blocked);
-    QCOMPARE(blocked->firstSample(), std::uint64_t(16));
-    QCOMPARE(blocked->underrun(), std::uint64_t(0));
+    MNE_VERIFY(blocked);
+    MNE_COMPARE(blocked->firstSample(), std::uint64_t(16));
+    MNE_COMPARE(blocked->underrun(), std::uint64_t(0));
     fill(*blocked);
     writer->commit(4);
-    QVERIFY(writer->stream().stats().writerWaits >= 1);
-    QCOMPARE(writer->devicePosition(), std::uint64_t(4));
+    MNE_VERIFY(writer->stream().stats().writerWaits >= 1);
+    MNE_COMPARE(writer->devicePosition(), std::uint64_t(4));
 
     auto rest = device->acquire(16, 0ns);
-    QVERIFY(rest);
-    QCOMPARE(rest->firstSample(), std::uint64_t(4));
-    QVERIFY(matches(*rest));
-    QVERIFY(device->release(*rest).ok());
+    MNE_VERIFY(rest);
+    MNE_COMPARE(rest->firstSample(), std::uint64_t(4));
+    MNE_VERIFY(matches(*rest));
+    MNE_VERIFY(device->release(*rest).ok());
 }
 
 //=============================================================================================================
@@ -1506,26 +1504,26 @@ void TestSampleStream::testOutputUnderrun()
     StreamReaderOptions gating;
     gating.gating = true;
     auto device = writer->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(device->acquire(4, 0ns).error() == StreamErrorCode::Timeout);
-    QVERIFY(device->consumeIdle(4).ok());
-    QCOMPARE(device->stats().idle, std::uint64_t(4));
+    MNE_VERIFY(device->acquire(4, 0ns).error() == StreamErrorCode::Timeout);
+    MNE_VERIFY(device->consumeIdle(4).ok());
+    MNE_COMPARE(device->stats().idle, std::uint64_t(4));
 
     auto view = writer->beginWrite(8);
-    QVERIFY(view);
-    QCOMPARE(view->firstSample(), std::uint64_t(4));
-    QCOMPARE(view->underrun(), std::uint64_t(4));
+    MNE_VERIFY(view);
+    MNE_COMPARE(view->firstSample(), std::uint64_t(4));
+    MNE_COMPARE(view->underrun(), std::uint64_t(4));
     fill(*view);
     writer->commit(8);
-    QCOMPARE(writer->stream().stats().underrun, std::uint64_t(4));
-    QCOMPARE(writer->stream().stats().underruns, std::uint64_t(1));
+    MNE_COMPARE(writer->stream().stats().underrun, std::uint64_t(4));
+    MNE_COMPARE(writer->stream().stats().underruns, std::uint64_t(1));
 
     auto played = device->acquire(8, 0ns);
-    QVERIFY(played);
-    QCOMPARE(played->firstSample(), std::uint64_t(4));
-    QVERIFY(matches(*played));
-    QVERIFY(device->release(*played).ok());
+    MNE_VERIFY(played);
+    MNE_COMPARE(played->firstSample(), std::uint64_t(4));
+    MNE_VERIFY(matches(*played));
+    MNE_VERIFY(device->release(*played).ok());
     auto next = writer->beginWrite(1);
-    QCOMPARE(next->underrun(), std::uint64_t(0));
+    MNE_COMPARE(next->underrun(), std::uint64_t(0));
 }
 
 //=============================================================================================================
@@ -1536,35 +1534,35 @@ void TestSampleStream::testOutputScheduledWrite()
     StreamReaderOptions gating;
     gating.gating = true;
     auto device = writer->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(produce(*writer, 8));
-    QCOMPARE(writer->earliestWritableSample(), std::uint64_t(8));
+    MNE_VERIFY(produce(*writer, 8));
+    MNE_COMPARE(writer->earliestWritableSample(), std::uint64_t(8));
 
     auto scheduled = writer->beginWriteAt(64, 8, 0ns);
-    QVERIFY(scheduled);
-    QCOMPARE(scheduled->firstSample(), std::uint64_t(64));
+    MNE_VERIFY(scheduled);
+    MNE_COMPARE(scheduled->firstSample(), std::uint64_t(64));
     fill(*scheduled);
     writer->commit(8);
-    QCOMPARE(writer->writePosition(), std::uint64_t(72));
-    QVERIFY(writer->beginWriteAt(10, 4, 0ns).error() == StreamErrorCode::InvalidParameter); // written, not yet played
+    MNE_COMPARE(writer->writePosition(), std::uint64_t(72));
+    MNE_VERIFY(writer->beginWriteAt(10, 4, 0ns).error() == StreamErrorCode::InvalidParameter); // written, not yet played
 
     auto view = device->acquire(72, 0ns);
-    QVERIFY(view);
+    MNE_VERIFY(view);
     std::int32_t gap = -1;
     std::memcpy(&gap, view->part(0).at(1, 30), sizeof(gap));
-    QCOMPARE(gap, 0);
+    MNE_COMPARE(gap, 0);
     std::int32_t pulse = 0;
     std::memcpy(&pulse, view->part(0).at(1, 64), sizeof(pulse));
-    QCOMPARE(pulse, value(64, 1));
-    QVERIFY(device->release(*view).ok());
+    MNE_COMPARE(pulse, value(64, 1));
+    MNE_VERIFY(device->release(*view).ok());
 
-    QVERIFY(writer->beginWriteAt(10, 4, 0ns).error() == StreamErrorCode::Late); // already played
-    QVERIFY(device->consumeIdle(50).ok());
-    QVERIFY(writer->beginWriteAt(100, 4, 0ns).error() == StreamErrorCode::Late);
+    MNE_VERIFY(writer->beginWriteAt(10, 4, 0ns).error() == StreamErrorCode::Late); // already played
+    MNE_VERIFY(device->consumeIdle(50).ok());
+    MNE_VERIFY(writer->beginWriteAt(100, 4, 0ns).error() == StreamErrorCode::Late);
     StreamTimebase tb;
     tb.sampleAlignment = 32;
     writer->stream().setTimebase(tb);
-    QVERIFY(writer->beginWriteAt(130, 4, 0ns).error() == StreamErrorCode::NotOnGrid);
-    QVERIFY(writer->beginWriteAt(128, 4, 0ns));
+    MNE_VERIFY(writer->beginWriteAt(130, 4, 0ns).error() == StreamErrorCode::NotOnGrid);
+    MNE_VERIFY(writer->beginWriteAt(128, 4, 0ns));
 }
 
 //=============================================================================================================
@@ -1576,23 +1574,23 @@ void TestSampleStream::testScheduledWriteAfterLongIdle()
     StreamReaderOptions gating;
     gating.gating = true;
     auto device = writer->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(device->consumeIdle(1000).ok());
+    MNE_VERIFY(device->consumeIdle(1000).ok());
     auto pulse = writer->beginWriteAt(1010, 8, 0ns);
-    QVERIFY2(pulse.hasValue(), pulse.error().text().c_str());
-    QCOMPARE(pulse->firstSample(), std::uint64_t(1010));
+    MNE_VERIFY2(pulse.hasValue(), pulse.error().text().c_str());
+    MNE_COMPARE(pulse->firstSample(), std::uint64_t(1010));
     fill(*pulse);
     writer->commit(8);
-    QVERIFY(device->consumeIdle(0).ok());
+    MNE_VERIFY(device->consumeIdle(0).ok());
     auto played = device->acquire(18, 0ns);
-    QVERIFY(played);
-    QCOMPARE(played->firstSample(), std::uint64_t(1000));
+    MNE_VERIFY(played);
+    MNE_COMPARE(played->firstSample(), std::uint64_t(1000));
     std::int32_t v = -1;
     std::memcpy(&v, played->part(0).at(0, 9), sizeof(v));
-    QCOMPARE(v, 0);
+    MNE_COMPARE(v, 0);
     std::memcpy(&v, played->part(0).at(0, 10), sizeof(v));
-    QCOMPARE(v, value(1010, 0));
-    QVERIFY(device->release(*played).ok());
-    QVERIFY(writer->beginWriteAt(500, 4, 0ns).error() == StreamErrorCode::Late);
+    MNE_COMPARE(v, value(1010, 0));
+    MNE_VERIFY(device->release(*played).ok());
+    MNE_VERIFY(writer->beginWriteAt(500, 4, 0ns).error() == StreamErrorCode::Late);
 }
 
 //=============================================================================================================
@@ -1605,39 +1603,39 @@ void TestSampleStream::testCommitOverPlayedFillIsDropped()
     gating.gating = true;
     auto device = writer->stream().reader(StreamReader::ReadMode::Lossless, gating);
     auto pulse = writer->beginWriteAt(10, 8, 0ns);
-    QVERIFY(pulse);
+    MNE_VERIFY(pulse);
     fill(*pulse);
     auto nothing = device->acquire(0, 0ns);
-    QVERIFY(nothing);
-    QCOMPARE(nothing->sampleCount(), std::size_t(0));
-    QVERIFY(device->release(*nothing).ok());
-    QVERIFY(device->consumeIdle(12).ok());
+    MNE_VERIFY(nothing);
+    MNE_COMPARE(nothing->sampleCount(), std::size_t(0));
+    MNE_VERIFY(device->release(*nothing).ok());
+    MNE_VERIFY(device->consumeIdle(12).ok());
     writer->commit(8);
 
     // Its tail would play 2 samples late and truncated; it is dropped whole and counted instead.
     auto tail = device->acquire(0, 0ns);
-    QVERIFY(tail);
-    QCOMPARE(tail->sampleCount(), std::size_t(0));
-    QVERIFY(device->release(*tail).ok());
-    QCOMPARE(device->acquire(1, 0ns).error().code(), StreamErrorCode::Timeout);
-    QCOMPARE(writer->stream().stats().lateCommits, std::uint64_t(1));
-    QVERIFY(device->consumeIdle(6).ok());
+    MNE_VERIFY(tail);
+    MNE_COMPARE(tail->sampleCount(), std::size_t(0));
+    MNE_VERIFY(device->release(*tail).ok());
+    MNE_COMPARE(device->acquire(1, 0ns).error().code(), StreamErrorCode::Timeout);
+    MNE_COMPARE(writer->stream().stats().lateCommits, std::uint64_t(1));
+    MNE_VERIFY(device->consumeIdle(6).ok());
 
     // The next pulse, committed before the device reaches it, plays on its exact sample.
     auto next = writer->beginWriteAt(20, 4, 0ns);
-    QVERIFY(next);
+    MNE_VERIFY(next);
     fill(*next);
     writer->commit(4);
     auto played = device->acquire(6, 0ns);
-    QVERIFY(played);
-    QCOMPARE(played->firstSample(), std::uint64_t(18));
+    MNE_VERIFY(played);
+    MNE_COMPARE(played->firstSample(), std::uint64_t(18));
     std::int32_t v = -1;
     std::memcpy(&v, played->part(0).at(0, 1), sizeof(v));
-    QCOMPARE(v, 0);
+    MNE_COMPARE(v, 0);
     std::memcpy(&v, played->part(0).at(0, 2), sizeof(v));
-    QCOMPARE(v, value(20, 0));
-    QVERIFY(device->release(*played).ok());
-    QCOMPARE(writer->stream().stats().lateCommits, std::uint64_t(1));
+    MNE_COMPARE(v, value(20, 0));
+    MNE_VERIFY(device->release(*played).ok());
+    MNE_COMPARE(writer->stream().stats().lateCommits, std::uint64_t(1));
 }
 
 //=============================================================================================================
@@ -1653,29 +1651,29 @@ void TestSampleStream::testOutputMonitorAndEvents()
     StreamEvent pulse;
     pulse.sample = 40;
     pulse.code = 1;
-    QVERIFY(writer->pushEvent(pulse).ok());
-    QVERIFY(produce(*writer, 32));
+    MNE_VERIFY(writer->pushEvent(pulse).ok());
+    MNE_VERIFY(produce(*writer, 32));
     auto early = device->acquire(32, 0ns);
-    QVERIFY(early);
-    QCOMPARE(early->events().size(), std::size_t(0));
-    QVERIFY(device->release(*early).ok());
+    MNE_VERIFY(early);
+    MNE_COMPARE(early->events().size(), std::size_t(0));
+    MNE_VERIFY(device->release(*early).ok());
 
     StreamEvent late;
     late.sample = 20;
-    QVERIFY(writer->pushEvent(late).code() == StreamErrorCode::Late);
-    QCOMPARE(writer->stream().stats().lateEvents, std::uint64_t(1));
+    MNE_VERIFY(writer->pushEvent(late).code() == StreamErrorCode::Late);
+    MNE_COMPARE(writer->stream().stats().lateEvents, std::uint64_t(1));
 
-    QVERIFY(produce(*writer, 16));
+    MNE_VERIFY(produce(*writer, 16));
     auto withEvent = device->acquire(16, 0ns);
-    QCOMPARE(withEvent->events().size(), std::size_t(1));
-    QCOMPARE(withEvent->events()[0].sample, std::uint64_t(40));
-    QVERIFY(device->release(*withEvent).ok());
+    MNE_COMPARE(withEvent->events().size(), std::size_t(1));
+    MNE_COMPARE(withEvent->events()[0].sample, std::uint64_t(40));
+    MNE_VERIFY(device->release(*withEvent).ok());
 
     auto seen = monitor->acquire(48, 0ns);
-    QVERIFY(seen);
-    QCOMPARE(seen->sampleCount(), std::size_t(48));
-    QVERIFY(matches(*seen));
-    QVERIFY(monitor->release(*seen).ok());
+    MNE_VERIFY(seen);
+    MNE_COMPARE(seen->sampleCount(), std::size_t(48));
+    MNE_VERIFY(matches(*seen));
+    MNE_VERIFY(monitor->release(*seen).ok());
 }
 
 //=============================================================================================================
@@ -1683,18 +1681,18 @@ void TestSampleStream::testOutputMonitorAndEvents()
 void TestSampleStream::testWriterHandles()
 {
     auto input = StreamWriter::create(makeInfo(2), options(64));
-    QVERIFY(input->stream().writer().error() == StreamErrorCode::WrongDirection);
-    QCOMPARE(input->devicePosition(), input->writePosition());
-    QCOMPARE(input->earliestWritableSample(), input->writePosition());
-    QVERIFY(input->beginWriteAt(0, 1).error() == StreamErrorCode::WrongDirection);
+    MNE_VERIFY(input->stream().writer().error() == StreamErrorCode::WrongDirection);
+    MNE_COMPARE(input->devicePosition(), input->writePosition());
+    MNE_COMPARE(input->earliestWritableSample(), input->writePosition());
+    MNE_VERIFY(input->beginWriteAt(0, 1).error() == StreamErrorCode::WrongDirection);
 
     auto output = StreamWriter::create(makeInfo(2, SampleLayout::Interleaved, StreamDirection::Output), options(64));
-    QVERIFY(output->stream().writer().error() == StreamErrorCode::WriterInUse);
+    MNE_VERIFY(output->stream().writer().error() == StreamErrorCode::WriterInUse);
 
     StreamWriter moved = std::move(*output);
-    QCOMPARE(moved.stream().direction(), StreamDirection::Output);
+    MNE_COMPARE(moved.stream().direction(), StreamDirection::Output);
     StreamWriter empty;
-    QVERIFY(!empty.stream().isValid());
+    MNE_VERIFY(!empty.stream().isValid());
 }
 
 //=============================================================================================================
@@ -1702,56 +1700,56 @@ void TestSampleStream::testWriterHandles()
 void TestSampleStream::testInvalidHandles()
 {
     SampleStream stream;
-    QVERIFY(!stream.info());
-    QVERIFY(!stream.infoAt(0));
-    QCOMPARE(stream.direction(), StreamDirection::Input);
-    QCOMPARE(stream.stats().capacitySamples, std::size_t(0));
-    QCOMPARE(stream.clock().sfreq, 0.0);
-    QCOMPARE(stream.timebase().ticksPerSample, std::uint64_t(1));
+    MNE_VERIFY(!stream.info());
+    MNE_VERIFY(!stream.infoAt(0));
+    MNE_COMPARE(stream.direction(), StreamDirection::Input);
+    MNE_COMPARE(stream.stats().capacitySamples, std::size_t(0));
+    MNE_COMPARE(stream.clock().sfreq, 0.0);
+    MNE_COMPARE(stream.timebase().ticksPerSample, std::uint64_t(1));
     stream.setTimebase(StreamTimebase());
-    QVERIFY(stream.reader(StreamReader::ReadMode::Lossless).error() == StreamErrorCode::InvalidState);
-    QVERIFY(stream.writer().error() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(stream.reader(StreamReader::ReadMode::Lossless).error() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(stream.writer().error() == StreamErrorCode::InvalidState);
 
     StreamWriter writer;
-    QCOMPARE(writer.writePosition(), std::uint64_t(0));
-    QCOMPARE(writer.devicePosition(), std::uint64_t(0));
-    QCOMPARE(writer.space(), std::size_t(0));
-    QCOMPARE(writer.earliestWritableSample(), std::uint64_t(0));
-    QVERIFY(writer.beginWrite(1).error() == StreamErrorCode::InvalidState);
-    QVERIFY(writer.waitForSpace(1, 0ns).code() == StreamErrorCode::InvalidState);
-    QVERIFY(writer.beginWriteAt(0, 1).error() == StreamErrorCode::InvalidState);
-    QVERIFY(writer.pushEvent(StreamEvent()).code() == StreamErrorCode::InvalidState);
-    QVERIFY(writer.pushSegment(SegmentHeader(), {}).code() == StreamErrorCode::InvalidState);
-    QVERIFY(writer.updateInfo(makeInfo(1), 0).code() == StreamErrorCode::InvalidState);
+    MNE_COMPARE(writer.writePosition(), std::uint64_t(0));
+    MNE_COMPARE(writer.devicePosition(), std::uint64_t(0));
+    MNE_COMPARE(writer.space(), std::size_t(0));
+    MNE_COMPARE(writer.earliestWritableSample(), std::uint64_t(0));
+    MNE_VERIFY(writer.beginWrite(1).error() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(writer.waitForSpace(1, 0ns).code() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(writer.beginWriteAt(0, 1).error() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(writer.pushEvent(StreamEvent()).code() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(writer.pushSegment(SegmentHeader(), {}).code() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(writer.updateInfo(makeInfo(1), 0).code() == StreamErrorCode::InvalidState);
     writer.commit(1);
     writer.setClock(ClockModel());
     writer.finish();
 
     StreamReader reader;
-    QVERIFY(!reader.isValid());
-    QCOMPARE(reader.mode(), StreamReader::ReadMode::Lossless);
-    QCOMPARE(reader.channelCount(), std::size_t(0));
-    QCOMPARE(reader.available(), std::size_t(0));
-    QCOMPARE(reader.stats().views, std::uint64_t(0));
-    QVERIFY(!reader.stream().isValid());
+    MNE_VERIFY(!reader.isValid());
+    MNE_COMPARE(reader.mode(), StreamReader::ReadMode::Lossless);
+    MNE_COMPARE(reader.channelCount(), std::size_t(0));
+    MNE_COMPARE(reader.available(), std::size_t(0));
+    MNE_COMPARE(reader.stats().views, std::uint64_t(0));
+    MNE_VERIFY(!reader.stream().isValid());
     SampleBlock view;
-    QVERIFY(reader.release(view).code() == StreamErrorCode::InvalidState);
-    QVERIFY(reader.consumeIdle(1).code() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(reader.release(view).code() == StreamErrorCode::InvalidState);
+    MNE_VERIFY(reader.consumeIdle(1).code() == StreamErrorCode::InvalidState);
 
     auto real = StreamWriter::create(makeInfo(2), options(64));
     StreamWriter assigned;
     assigned = std::move(*real);
-    QVERIFY(assigned.stream().isValid());
-    QVERIFY(produce(assigned, 2));
+    MNE_VERIFY(assigned.stream().isValid());
+    MNE_VERIFY(produce(assigned, 2));
     assigned.commit(0);
-    QCOMPARE(assigned.writePosition(), std::uint64_t(2));
+    MNE_COMPARE(assigned.writePosition(), std::uint64_t(2));
 
     auto r1 = assigned.stream().reader(StreamReader::ReadMode::Lossless);
     auto r2 = assigned.stream().reader(StreamReader::ReadMode::Latest);
     StreamReader target = std::move(*r1);
     target = std::move(*r2);
-    QCOMPARE(target.mode(), StreamReader::ReadMode::Latest);
-    QCOMPARE(assigned.stream().stats().activeReaders, std::size_t(1));
+    MNE_COMPARE(target.mode(), StreamReader::ReadMode::Latest);
+    MNE_COMPARE(assigned.stream().stats().activeReaders, std::size_t(1));
 }
 
 //=============================================================================================================
@@ -1765,32 +1763,32 @@ void TestSampleStream::testExternalPlanarBuffer()
     o.external.channelStride = 512;
     o.capacitySamples = 64;
     auto writer = StreamWriter::create(makeInfo(4, SampleLayout::Planar), o);
-    QVERIFY(writer);
-    QCOMPARE(writer->stream().stats().capacitySamples, std::size_t(64));
+    MNE_VERIFY(writer);
+    MNE_COMPARE(writer->stream().stats().capacitySamples, std::size_t(64));
     auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(produce(*writer, 5));
+    MNE_VERIFY(produce(*writer, 5));
     std::int32_t direct = 0;
     std::memcpy(&direct, planar + 2 * 512 + 3 * sizeof(std::int32_t), sizeof(direct));
-    QCOMPARE(direct, value(3, 2));
+    MNE_COMPARE(direct, value(3, 2));
     auto view = reader->acquire(5, 0ns);
-    QVERIFY(view && matches(*view));
-    QVERIFY(reader->release(*view).ok());
+    MNE_VERIFY(view && matches(*view));
+    MNE_VERIFY(reader->release(*view).ok());
 
     SampleStreamOptions tooLong = o;
     tooLong.capacitySamples = 256;
-    QVERIFY(StreamWriter::create(makeInfo(4, SampleLayout::Planar), tooLong).error() == StreamErrorCode::InvalidBuffer);
+    MNE_VERIFY(StreamWriter::create(makeInfo(4, SampleLayout::Planar), tooLong).error() == StreamErrorCode::InvalidBuffer);
     SampleStreamOptions mismatch = options(32);
     mismatch.external.data = planar;
     mismatch.external.bytes = sizeof(planar);
-    QVERIFY(StreamWriter::create(makeInfo(4), mismatch).error() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(StreamWriter::create(makeInfo(4), mismatch).error() == StreamErrorCode::InvalidParameter);
     SampleStreamOptions noChannels = options(0);
     noChannels.external.data = planar;
     noChannels.external.bytes = sizeof(planar);
-    QVERIFY(StreamWriter::create(makeInfo(0), noChannels).error() == StreamErrorCode::InvalidBuffer);
+    MNE_VERIFY(StreamWriter::create(makeInfo(0), noChannels).error() == StreamErrorCode::InvalidBuffer);
     SampleStreamOptions badAlignment = options(64);
     badAlignment.rowAlignment = 48;
-    QVERIFY(StreamWriter::create(makeInfo(4, SampleLayout::Planar), badAlignment).error() ==
-            StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(StreamWriter::create(makeInfo(4, SampleLayout::Planar), badAlignment).error() ==
+               StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -1803,14 +1801,14 @@ void TestSampleStream::testDefaultCapacityLimitAndMemoryLock()
     SampleStreamOptions o = options(0);
     o.prefault = false;
     auto big = StreamWriter::create(wide, o);
-    QVERIFY(big);
-    QCOMPARE(big->stream().stats().capacitySamples, std::size_t(4096));
+    MNE_VERIFY(big);
+    MNE_COMPARE(big->stream().stats().capacitySamples, std::size_t(4096));
 
     SampleStreamOptions locked = options(64);
     locked.lockMemory = true;
     auto lockedRing = StreamWriter::create(makeInfo(2), locked);
-    QVERIFY(lockedRing);
-    QVERIFY(produce(*lockedRing, 8));
+    MNE_VERIFY(lockedRing);
+    MNE_VERIFY(produce(*lockedRing, 8));
 }
 
 //=============================================================================================================
@@ -1824,28 +1822,28 @@ void TestSampleStream::testHoldLastUnderrunFill()
     gating.gating = true;
     auto device = writer->stream().reader(StreamReader::ReadMode::Lossless, gating);
     auto monitor = writer->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(produce(*writer, 4));
+    MNE_VERIFY(produce(*writer, 4));
     auto played = device->acquire(4, 0ns);
-    QVERIFY(device->release(*played).ok());
-    QVERIFY(device->consumeIdle(3).ok());
+    MNE_VERIFY(device->release(*played).ok());
+    MNE_VERIFY(device->consumeIdle(3).ok());
     auto next = writer->beginWrite(1);
-    QVERIFY(next);
-    QCOMPARE(next->firstSample(), std::uint64_t(7));
-    QCOMPARE(next->underrun(), std::uint64_t(3));
+    MNE_VERIFY(next);
+    MNE_COMPARE(next->firstSample(), std::uint64_t(7));
+    MNE_COMPARE(next->underrun(), std::uint64_t(3));
     auto held = monitor->acquire(7, 0ns);
-    QVERIFY(held);
+    MNE_VERIFY(held);
     for (std::size_t s = 4; s < 7; ++s) {
         std::int32_t v = 0;
         std::memcpy(&v, held->part(0).at(1, s), sizeof(v));
-        QCOMPARE(v, value(3, 1));
+        MNE_COMPARE(v, value(3, 1));
     }
-    QVERIFY(monitor->release(*held).ok());
+    MNE_VERIFY(monitor->release(*held).ok());
 
-    QVERIFY(device->consumeIdle(100).ok());
+    MNE_VERIFY(device->consumeIdle(100).ok());
     auto ahead = writer->beginWrite(2);
-    QVERIFY(ahead);
-    QCOMPARE(ahead->firstSample(), std::uint64_t(107));
-    QCOMPARE(ahead->underrun(), std::uint64_t(100));
+    MNE_VERIFY(ahead);
+    MNE_COMPARE(ahead->firstSample(), std::uint64_t(107));
+    MNE_COMPARE(ahead->underrun(), std::uint64_t(100));
 }
 
 //=============================================================================================================
@@ -1857,61 +1855,61 @@ void TestSampleStream::testPersonOutputsUnderrunToZeroByDefault()
                                          StreamChannelKind::Audio, StreamChannelKind::Light, StreamChannelKind::MrTransmit, StreamChannelKind::MrGradient}) {
         StreamInfo info = makeInfo(2, SampleLayout::Planar, StreamDirection::Output);
         info.channels[1].kind = kind;
-        QVERIFY(reaches_person(kind));
-        QVERIFY(reaches_person(info));
+        MNE_VERIFY(reaches_person(kind));
+        MNE_VERIFY(reaches_person(info));
         info.underrunFill = UnderrunFill::HoldLast;
-        QVERIFY(StreamWriter::create(info, options(16)).error() == StreamErrorCode::InvalidParameter);
+        MNE_VERIFY(StreamWriter::create(info, options(16)).error() == StreamErrorCode::InvalidParameter);
         info.holdLastDeclared = true;
-        QVERIFY(StreamWriter::create(info, options(16)));
+        MNE_VERIFY(StreamWriter::create(info, options(16)));
         info.direction = StreamDirection::Input;
-        QVERIFY(!reaches_person(info));
+        MNE_VERIFY(!reaches_person(info));
     }
-    QVERIFY(!reaches_person(StreamChannelKind::TriggerOut));
-    QVERIFY(!reaches_person(StreamChannelKind::Eeg));
+    MNE_VERIFY(!reaches_person(StreamChannelKind::TriggerOut));
+    MNE_VERIFY(!reaches_person(StreamChannelKind::Eeg));
 
     // A trigger line may hold its level, but is not described as reaching a person afterwards unless declared
     StreamInfo trigger = makeInfo(1, SampleLayout::Interleaved, StreamDirection::Output);
     trigger.channels[0].kind = StreamChannelKind::TriggerOut;
     trigger.underrunFill = UnderrunFill::HoldLast;
     auto lines = StreamWriter::create(trigger, options(16));
-    QVERIFY(lines);
+    MNE_VERIFY(lines);
     StreamInfo relabelled = trigger;
     relabelled.channels[0].kind = StreamChannelKind::Audio;
     relabelled.underrunFill = UnderrunFill::Zero;
-    QVERIFY(lines->updateInfo(relabelled, 0).code() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(lines->updateInfo(relabelled, 0).code() == StreamErrorCode::InvalidParameter);
     relabelled.holdLastDeclared = true;
-    QVERIFY(lines->updateInfo(relabelled, 0).ok());
+    MNE_VERIFY(lines->updateInfo(relabelled, 0).ok());
 
     // An output to a person plays zeros where the writer was late, never its last sample again
     StreamInfo info = makeInfo(2, SampleLayout::Planar, StreamDirection::Output);
     info.channels[0].kind = StreamChannelKind::Audio;
     info.channels[1].kind = StreamChannelKind::Audio;
     auto writer = StreamWriter::create(info, options(16));
-    QVERIFY(writer);
+    MNE_VERIFY(writer);
     StreamReaderOptions gating;
     gating.gating = true;
     auto device = writer->stream().reader(StreamReader::ReadMode::Lossless, gating);
     auto monitor = writer->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(produce(*writer, 4));
+    MNE_VERIFY(produce(*writer, 4));
     auto played = device->acquire(4, 0ns);
-    QVERIFY(device->release(*played).ok());
-    QVERIFY(device->consumeIdle(3).ok());
+    MNE_VERIFY(device->release(*played).ok());
+    MNE_VERIFY(device->consumeIdle(3).ok());
     auto next = writer->beginWrite(1);
-    QVERIFY(next);
-    QCOMPARE(next->underrun(), std::uint64_t(3));
+    MNE_VERIFY(next);
+    MNE_COMPARE(next->underrun(), std::uint64_t(3));
     auto emitted = monitor->acquire(7, 0ns);
-    QVERIFY(emitted);
+    MNE_VERIFY(emitted);
     for (std::size_t c = 0; c < 2; ++c) {
         std::int32_t last = 0;
         std::memcpy(&last, emitted->part(0).at(c, 3), sizeof(last));
-        QCOMPARE(last, value(3, c));
+        MNE_COMPARE(last, value(3, c));
         for (std::size_t s = 4; s < 7; ++s) {
             std::int32_t v = -1;
             std::memcpy(&v, emitted->part(0).at(c, s), sizeof(v));
-            QCOMPARE(v, 0);
+            MNE_COMPARE(v, 0);
         }
     }
-    QVERIFY(monitor->release(*emitted).ok());
+    MNE_VERIFY(monitor->release(*emitted).ok());
 }
 
 //=============================================================================================================
@@ -1919,21 +1917,21 @@ void TestSampleStream::testPersonOutputsUnderrunToZeroByDefault()
 void TestSampleStream::testOutputDeviceGoneAndLimits()
 {
     auto writer = StreamWriter::create(makeInfo(2, SampleLayout::Interleaved, StreamDirection::Output), options(16));
-    QVERIFY(writer->beginWrite(17).error() == StreamErrorCode::InvalidParameter);
-    QVERIFY(writer->waitForSpace(17, 0ns).code() == StreamErrorCode::InvalidParameter);
-    QVERIFY(writer->beginWriteAt(0, 17).error() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(writer->beginWrite(17).error() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(writer->waitForSpace(17, 0ns).code() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(writer->beginWriteAt(0, 17).error() == StreamErrorCode::InvalidParameter);
     {
         StreamReaderOptions gating;
         gating.gating = true;
         auto device = writer->stream().reader(StreamReader::ReadMode::Lossless, gating);
-        QVERIFY(writer->stream().reader(StreamReader::ReadMode::Lossless, gating).error() == StreamErrorCode::InvalidState);
-        QVERIFY(produce(*writer, 16));
-        QVERIFY(writer->beginWriteAt(16, 4, 1ms).error() == StreamErrorCode::Timeout);
+        MNE_VERIFY(writer->stream().reader(StreamReader::ReadMode::Lossless, gating).error() == StreamErrorCode::InvalidState);
+        MNE_VERIFY(produce(*writer, 16));
+        MNE_VERIFY(writer->beginWriteAt(16, 4, 1ms).error() == StreamErrorCode::Timeout);
         auto held = device->acquire(1, 0ns, 1);
-        QVERIFY(device->consumeIdle(1).code() == StreamErrorCode::InvalidState);
-        QVERIFY(device->release(*held).ok());
+        MNE_VERIFY(device->consumeIdle(1).code() == StreamErrorCode::InvalidState);
+        MNE_VERIFY(device->release(*held).ok());
     }
-    QVERIFY(writer->beginWrite(16, 1s).error() == StreamErrorCode::EndOfStream);
+    MNE_VERIFY(writer->beginWrite(16, 1s).error() == StreamErrorCode::EndOfStream);
 }
 
 //=============================================================================================================
@@ -1943,9 +1941,9 @@ void TestSampleStream::testRecordOrdering()
     auto input = StreamWriter::create(makeInfo(2), options(64));
     StreamEvent e;
     e.sample = 10;
-    QVERIFY(input->pushEvent(e).ok());
+    MNE_VERIFY(input->pushEvent(e).ok());
     e.sample = 9;
-    QVERIFY(input->pushEvent(e).code() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(input->pushEvent(e).code() == StreamErrorCode::InvalidParameter);
 
     StreamInfo info = makeInfo(2, SampleLayout::Interleaved, StreamDirection::Output);
     info.segmentation.mode = StreamSegmentation::Mode::Triggered;
@@ -1956,12 +1954,12 @@ void TestSampleStream::testRecordOrdering()
     auto device = output->stream().reader(StreamReader::ReadMode::Lossless, gating);
     SegmentHeader h;
     h.firstSample = 20;
-    QVERIFY(output->pushSegment(h, {}).ok());
+    MNE_VERIFY(output->pushSegment(h, {}).ok());
     h.firstSample = 19;
-    QVERIFY(output->pushSegment(h, {}).code() == StreamErrorCode::InvalidParameter);
-    QVERIFY(device->consumeIdle(30).ok());
+    MNE_VERIFY(output->pushSegment(h, {}).code() == StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(device->consumeIdle(30).ok());
     h.firstSample = 25;
-    QVERIFY(output->pushSegment(h, {}).code() == StreamErrorCode::Late);
+    MNE_VERIFY(output->pushSegment(h, {}).code() == StreamErrorCode::Late);
 }
 
 //=============================================================================================================
@@ -1973,8 +1971,8 @@ void TestSampleStream::testInfoVersionLimit()
     for (int i = 0; i < 1100 && last.ok(); ++i) {
         last = writer->updateInfo(makeInfo(1), 0);
     }
-    QVERIFY(last.code() == StreamErrorCode::InvalidState);
-    QCOMPARE(writer->stream().info()->version, std::uint32_t(1023));
+    MNE_VERIFY(last.code() == StreamErrorCode::InvalidState);
+    MNE_COMPARE(writer->stream().info()->version, std::uint32_t(1023));
 }
 
 //=============================================================================================================
@@ -1982,23 +1980,23 @@ void TestSampleStream::testInfoVersionLimit()
 void TestSampleStream::testViewHelpers()
 {
     SampleBlock view;
-    QVERIFY(view.empty());
-    QVERIFY(view.events().empty());
+    MNE_VERIFY(view.empty());
+    MNE_VERIFY(view.events().empty());
     for (const SampleFormat f : {SampleFormat::Int16, SampleFormat::Int24Packed, SampleFormat::Int32,
                                  SampleFormat::Float32, SampleFormat::Float64, SampleFormat::ComplexInt16,
                                  SampleFormat::ComplexFloat32}) {
         StreamInfo info = makeInfo(3);
         info.format = f;
         auto writer = StreamWriter::create(info, options(16));
-        QVERIFY(writer);
+        MNE_VERIFY(writer);
         auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
         auto w = writer->beginWrite(2);
-        QCOMPARE(std::size_t(w->part(0).sampleStride), 3 * bytes_per_sample(f));
+        MNE_COMPARE(std::size_t(w->part(0).sampleStride), 3 * bytes_per_sample(f));
         writer->commit(2);
         auto r = reader->acquire(2, 0ns);
-        QVERIFY(!r->empty());
-        QCOMPARE(r->format(), f);
-        QVERIFY(reader->release(*r).ok());
+        MNE_VERIFY(!r->empty());
+        MNE_COMPARE(r->format(), f);
+        MNE_VERIFY(reader->release(*r).ok());
     }
 }
 
@@ -2009,76 +2007,76 @@ void TestSampleStream::testDeviceMemoryNeverTouched()
     // GPU memory written by GPUDirect RDMA: every CPU access to this region faults.
     constexpr std::size_t kCapacity = 1024;
     NoAccessRegion gpuIn(kCapacity * 4 * sizeof(std::int32_t));
-    QVERIFY(gpuIn.data() != nullptr);
+    MNE_VERIFY(gpuIn.data() != nullptr);
     SampleStreamOptions o = options(0);
     o.lockMemory = true;
     o.external.data = gpuIn.data();
     o.external.bytes = kCapacity * 4 * sizeof(std::int32_t);
     o.external.memory = {RingMemoryKind::Device, 0};
     auto in = StreamWriter::create(makeInfo(4), o);
-    QVERIFY(in);
-    QCOMPARE(in->stream().memory(), (RingMemoryLocation{RingMemoryKind::Device, 0}));
-    QVERIFY(!in->stream().memory().hostAccessible());
+    MNE_VERIFY(in);
+    MNE_COMPARE(in->stream().memory(), (RingMemoryLocation{RingMemoryKind::Device, 0}));
+    MNE_VERIFY(!in->stream().memory().hostAccessible());
     auto reader = in->stream().reader(StreamReader::ReadMode::Lossless);
     auto display = in->stream().reader(StreamReader::ReadMode::Latest);
-    QVERIFY(in->grant(512).ok());
-    QVERIFY(in->pushEvent({100, 0, 7}).ok());
+    MNE_VERIFY(in->grant(512).ok());
+    MNE_VERIFY(in->pushEvent({100, 0, 7}).ok());
     in->commit(300);
     auto block = reader->acquire(300, 0ns);
-    QVERIFY(block);
-    QCOMPARE(block->memory().kind, RingMemoryKind::Device);
-    QCOMPARE(block->part(0).data, static_cast<const std::byte*>(gpuIn.data()));
-    QCOMPARE(block->events().size(), std::size_t(1));
-    QVERIFY(reader->release(*block).ok());
+    MNE_VERIFY(block);
+    MNE_COMPARE(block->memory().kind, RingMemoryKind::Device);
+    MNE_COMPARE(block->part(0).data, static_cast<const std::byte*>(gpuIn.data()));
+    MNE_COMPARE(block->events().size(), std::size_t(1));
+    MNE_VERIFY(reader->release(*block).ok());
     auto latest = display->acquire(10, 0ns, 10);
-    QVERIFY(latest);
-    QCOMPARE(latest->firstSample(), std::uint64_t(290));
-    QVERIFY(display->release(*latest).ok());
+    MNE_VERIFY(latest);
+    MNE_COMPARE(latest->firstSample(), std::uint64_t(290));
+    MNE_VERIFY(display->release(*latest).ok());
 
     // Output to the GPU: scheduled gaps, underrun catch-up and hold-last fill are the device's job.
     StreamInfo outInfo = makeInfo(2, SampleLayout::Interleaved, StreamDirection::Output);
     outInfo.underrunFill = UnderrunFill::HoldLast;
     NoAccessRegion gpuOut(kCapacity * 2 * sizeof(std::int32_t));
-    QVERIFY(gpuOut.data() != nullptr);
+    MNE_VERIFY(gpuOut.data() != nullptr);
     SampleStreamOptions oo = options(0);
     oo.external.data = gpuOut.data();
     oo.external.bytes = kCapacity * 2 * sizeof(std::int32_t);
     oo.external.memory = {RingMemoryKind::Device, 1};
     auto out = StreamWriter::create(outInfo, oo);
-    QVERIFY(out);
+    MNE_VERIFY(out);
     StreamReaderOptions gating;
     gating.gating = true;
     auto device = out->stream().reader(StreamReader::ReadMode::Lossless, gating);
     auto pulse = out->beginWriteAt(40, 8, 0ns);
-    QVERIFY(pulse);
-    QCOMPARE(pulse->memory(), (RingMemoryLocation{RingMemoryKind::Device, 1}));
+    MNE_VERIFY(pulse);
+    MNE_COMPARE(pulse->memory(), (RingMemoryLocation{RingMemoryKind::Device, 1}));
     out->commit(8);
     auto played = device->acquire(48, 0ns);
-    QVERIFY(played);
-    QVERIFY(device->release(*played).ok());
-    QVERIFY(device->consumeIdle(52).ok());
+    MNE_VERIFY(played);
+    MNE_VERIFY(device->release(*played).ok());
+    MNE_VERIFY(device->consumeIdle(52).ok());
     auto later = out->beginWrite(16, 0ns);
-    QVERIFY(later);
-    QCOMPARE(later->firstSample(), std::uint64_t(100));
-    QCOMPARE(later->underrun(), std::uint64_t(52));
+    MNE_VERIFY(later);
+    MNE_COMPARE(later->firstSample(), std::uint64_t(100));
+    MNE_COMPARE(later->underrun(), std::uint64_t(52));
     out->commit(16);
     auto tail = device->acquire(16, 0ns);
-    QVERIFY(tail);
-    QCOMPARE(tail->firstSample(), std::uint64_t(100));
-    QVERIFY(device->release(*tail).ok());
+    MNE_VERIFY(tail);
+    MNE_COMPARE(tail->firstSample(), std::uint64_t(100));
+    MNE_VERIFY(device->release(*tail).ok());
 
     SampleStreamOptions noOrdinal = o;
     noOrdinal.external.release = {};
     noOrdinal.external.memory = {RingMemoryKind::Device, -1};
-    QVERIFY(StreamWriter::create(makeInfo(4), noOrdinal).error() == StreamErrorCode::InvalidBuffer);
+    MNE_VERIFY(StreamWriter::create(makeInfo(4), noOrdinal).error() == StreamErrorCode::InvalidBuffer);
 
     SampleStreamOptions pinned = options(0);
     pinned.external = hostBuffer(kCapacity * 4 * sizeof(std::int32_t));
     pinned.external.memory = {RingMemoryKind::HostPinned, 0};
     auto host = StreamWriter::create(makeInfo(4), pinned);
-    QVERIFY(host);
-    QVERIFY(host->stream().memory().hostAccessible());
-    QCOMPARE(StreamWriter::create(makeInfo(4), options(64))->stream().memory(), RingMemoryLocation{});
+    MNE_VERIFY(host);
+    MNE_VERIFY(host->stream().memory().hostAccessible());
+    MNE_COMPARE(StreamWriter::create(makeInfo(4), options(64))->stream().memory(), RingMemoryLocation{});
 }
 
 //=============================================================================================================
@@ -2091,7 +2089,7 @@ void TestSampleStream::testGrantDeviceOwnedWrites()
     o.external = hostBuffer(kCapacity * sizeof(std::int32_t));
     std::byte* ring = o.external.data;
     auto writer = StreamWriter::create(makeInfo(1), o);
-    QVERIFY(writer);
+    MNE_VERIFY(writer);
     auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
     auto lagging = writer->stream().reader(StreamReader::ReadMode::Lossless);
     auto card = [ring](std::uint64_t from, std::uint64_t to) {
@@ -2101,42 +2099,42 @@ void TestSampleStream::testGrantDeviceOwnedWrites()
         }
     };
 
-    QCOMPARE(writer->grant(kCapacity + 1).code(), StreamErrorCode::InvalidParameter);
-    QVERIFY(writer->grant(40).ok());
-    QVERIFY(writer->grant(24).ok());
-    QCOMPARE(writer->grant(1).code(), StreamErrorCode::InvalidParameter);
-    QVERIFY(writer->grant(0).ok());
-    QCOMPARE(writer->writePosition(), std::uint64_t(0));
+    MNE_COMPARE(writer->grant(kCapacity + 1).code(), StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(writer->grant(40).ok());
+    MNE_VERIFY(writer->grant(24).ok());
+    MNE_COMPARE(writer->grant(1).code(), StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(writer->grant(0).ok());
+    MNE_COMPARE(writer->writePosition(), std::uint64_t(0));
 
     card(0, 40);
     writer->commit(40);
-    QCOMPARE(writer->writePosition(), std::uint64_t(40));
+    MNE_COMPARE(writer->writePosition(), std::uint64_t(40));
     auto first = reader->acquire(40, 0ns);
-    QVERIFY(first);
-    QVERIFY(matches(*first));
-    QVERIFY(reader->release(*first).ok());
+    MNE_VERIFY(first);
+    MNE_VERIFY(matches(*first));
+    MNE_VERIFY(reader->release(*first).ok());
 
     // A commit never passes the granted end.
     card(40, 64);
     writer->commit(100);
-    QCOMPARE(writer->writePosition(), std::uint64_t(64));
+    MNE_COMPARE(writer->writePosition(), std::uint64_t(64));
     auto second = reader->acquire(24, 0ns);
-    QVERIFY(second);
-    QVERIFY(matches(*second));
+    MNE_VERIFY(second);
+    MNE_VERIFY(matches(*second));
 
     // Granting more lets the card overwrite the oldest samples at once: a reader still holding them gets
     // Overrun, and a lagging reader's loss is exact before any new sample is committed.
-    QVERIFY(writer->grant(48).ok());
-    QCOMPARE(reader->release(*second).code(), StreamErrorCode::Overrun);
+    MNE_VERIFY(writer->grant(48).ok());
+    MNE_COMPARE(reader->release(*second).code(), StreamErrorCode::Overrun);
     auto lag = lagging->acquire(1, 0ns);
-    QVERIFY(lag);
-    QCOMPARE(lag->firstSample(), std::uint64_t(48));
-    QCOMPARE(lagging->stats().lost, std::uint64_t(48));
-    QVERIFY(lagging->release(*lag).ok());
+    MNE_VERIFY(lag);
+    MNE_COMPARE(lag->firstSample(), std::uint64_t(48));
+    MNE_COMPARE(lagging->stats().lost, std::uint64_t(48));
+    MNE_VERIFY(lagging->release(*lag).ok());
 
     auto output = StreamWriter::create(makeInfo(1, SampleLayout::Interleaved, StreamDirection::Output), options(64));
-    QCOMPARE(output->grant(8).code(), StreamErrorCode::WrongDirection);
-    QCOMPARE(StreamWriter().grant(8).code(), StreamErrorCode::InvalidState);
+    MNE_COMPARE(output->grant(8).code(), StreamErrorCode::WrongDirection);
+    MNE_COMPARE(StreamWriter().grant(8).code(), StreamErrorCode::InvalidState);
 }
 
 //=============================================================================================================
@@ -2153,7 +2151,7 @@ void TestSampleStream::testDmaEngineSimulation()
     SampleStreamOptions o = options(0);
     o.external = hostBuffer(kCapacity * kChannels * sizeof(std::int32_t));
     auto writer = StreamWriter::create(makeInfo(kChannels), o);
-    QVERIFY(writer);
+    MNE_VERIFY(writer);
     auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
     std::atomic<std::uint64_t> wrong{0};
     std::thread recorder([&] {
@@ -2198,12 +2196,12 @@ void TestSampleStream::testDmaEngineSimulation()
     writer->finish();
     recorder.join();
 
-    QCOMPARE(writer->writePosition(), kTotal);
-    QCOMPARE(g_allocations.load(), std::size_t(0));
-    QCOMPARE(wrong.load(), std::uint64_t(0));
+    MNE_COMPARE(writer->writePosition(), kTotal);
+    MNE_COMPARE(g_allocations.load(), std::size_t(0));
+    MNE_COMPARE(wrong.load(), std::uint64_t(0));
     const StreamReaderStats stats = reader->stats();
-    QCOMPARE(stats.lost, std::uint64_t(0));
-    QCOMPARE(stats.delivered, kTotal);
+    MNE_COMPARE(stats.lost, std::uint64_t(0));
+    MNE_COMPARE(stats.delivered, kTotal);
 }
 
 //=============================================================================================================
@@ -2222,26 +2220,26 @@ void TestSampleStream::testRingPlacement()
     SampleStreamOptions gpuPages = options(1024);
     gpuPages.alignment = 65536;
     auto aligned = StreamWriter::create(makeInfo(4), gpuPages);
-    QVERIFY(aligned);
-    QCOMPARE(addressOf(*aligned) % 65536, std::uintptr_t(0));
+    MNE_VERIFY(aligned);
+    MNE_COMPARE(addressOf(*aligned) % 65536, std::uintptr_t(0));
     for (const std::size_t bad : {std::size_t(0), std::size_t(3), std::size_t(32)}) {
         SampleStreamOptions invalid = options(64);
         invalid.alignment = bad;
-        QVERIFY(StreamWriter::create(makeInfo(4), invalid).error() == StreamErrorCode::InvalidParameter);
+        MNE_VERIFY(StreamWriter::create(makeInfo(4), invalid).error() == StreamErrorCode::InvalidParameter);
     }
     SampleStreamOptions misaligned = options(0);
     misaligned.alignment = 65536;
     ExternalRingBuffer buffer = hostBuffer(65536 * 2, 65536);
     misaligned.external.data = buffer.data + 4096;
     misaligned.external.bytes = 4096;
-    QVERIFY(StreamWriter::create(makeInfo(4), misaligned).error() == StreamErrorCode::InvalidBuffer);
+    MNE_VERIFY(StreamWriter::create(makeInfo(4), misaligned).error() == StreamErrorCode::InvalidBuffer);
     buffer.release();
 
     SampleStreamOptions huge = options(1U << 18);
     huge.hugePages = true;
     auto large = StreamWriter::create(makeInfo(4), huge);
-    QVERIFY(large);
-    QCOMPARE(addressOf(*large) % (std::uintptr_t(2) << 20), std::uintptr_t(0));
+    MNE_VERIFY(large);
+    MNE_COMPARE(addressOf(*large) % (std::uintptr_t(2) << 20), std::uintptr_t(0));
 #if defined(__linux__)
     // Transparent huge pages can be disabled ("never"); then madvise fails and the ring says so.
     std::FILE* thp = std::fopen("/sys/kernel/mm/transparent_hugepage/enabled", "r");
@@ -2251,37 +2249,37 @@ void TestSampleStream::testRingPlacement()
     if (thp != nullptr) {
         std::fclose(thp);
     }
-    QCOMPARE(large->stream().stats().hugePages, !thpOff);
+    MNE_COMPARE(large->stream().stats().hugePages, !thpOff);
 #else
-    QVERIFY(!large->stream().stats().hugePages);
+    MNE_VERIFY(!large->stream().stats().hugePages);
 #endif
 
     SampleStreamOptions local = options(1024);
     local.numaNode = 0;
     auto bound = StreamWriter::create(makeInfo(4), local);
-    QVERIFY(bound);
+    MNE_VERIFY(bound);
 #if defined(__linux__) || defined(_WIN32)
-    QCOMPARE(bound->stream().stats().numaNode, 0);
+    MNE_COMPARE(bound->stream().stats().numaNode, 0);
 #else
-    QCOMPARE(bound->stream().stats().numaNode, -1);
+    MNE_COMPARE(bound->stream().stats().numaNode, -1);
 #endif
 #if defined(__linux__)
     int node = -1;
     void* address = ringStart(*bound);
-    QCOMPARE(syscall(SYS_get_mempolicy, &node, nullptr, 0UL, address, 3UL), 0L); // MPOL_F_NODE | MPOL_F_ADDR
-    QCOMPARE(node, 0);
+    MNE_COMPARE(syscall(SYS_get_mempolicy, &node, nullptr, 0UL, address, 3UL), 0L); // MPOL_F_NODE | MPOL_F_ADDR
+    MNE_COMPARE(node, 0);
 #endif
     SampleStreamOptions missing = options(1024);
     missing.numaNode = 4000;
     auto unbound = StreamWriter::create(makeInfo(4), missing);
-    QVERIFY(unbound);
-    QCOMPARE(unbound->stream().stats().numaNode, -1);
-    QVERIFY(produce(*unbound, 8));
+    MNE_VERIFY(unbound);
+    MNE_COMPARE(unbound->stream().stats().numaNode, -1);
+    MNE_VERIFY(produce(*unbound, 8));
 
     SampleStreamOptions locked = options(64);
     locked.lockMemory = true;
     auto pinned = StreamWriter::create(makeInfo(2), locked);
-    QVERIFY(pinned);
+    MNE_VERIFY(pinned);
 #if !defined(_WIN32)
     // One page fits every default RLIMIT_MEMLOCK; the ring reports what the kernel granted.
     void* probe = mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -2289,9 +2287,9 @@ void TestSampleStream::testRingPlacement()
     if (probe != MAP_FAILED) {
         munmap(probe, 4096);
     }
-    QCOMPARE(pinned->stream().stats().memoryLocked, lockable);
+    MNE_COMPARE(pinned->stream().stats().memoryLocked, lockable);
 #else
-    QVERIFY(pinned->stream().stats().memoryLocked);
+    MNE_VERIFY(pinned->stream().stats().memoryLocked);
 #endif
 }
 
@@ -2302,55 +2300,54 @@ void TestSampleStream::testMirroredRingSinglePart()
     // 4096 frames of 16 bytes = 64 KiB, a multiple of every page size and of the Windows mapping granularity.
     constexpr std::size_t kCapacity = 4096;
     auto writer = StreamWriter::create(makeInfo(4), options(kCapacity));
-    QVERIFY(writer);
+    MNE_VERIFY(writer);
 #if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
-    QVERIFY(writer->stream().stats().mirrored);
+    MNE_VERIFY(writer->stream().stats().mirrored);
 #endif
     if (!writer->stream().stats().mirrored) {
-        QSKIP("no mirror mapping on this platform");
+        MNE_SKIP("no mirror mapping on this platform");
     }
     auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
     auto start = writer->beginWrite(kCapacity - 100);
-    QVERIFY(start);
+    MNE_VERIFY(start);
     std::byte* const ringStart = start->part(0).data;
     fill(*start);
     writer->commit(kCapacity - 100);
     auto head = reader->acquire(kCapacity - 100, 0ns);
-    QVERIFY(head);
-    QVERIFY(reader->release(*head).ok());
+    MNE_VERIFY(head);
+    MNE_VERIFY(reader->release(*head).ok());
 
     // A block across the end of the ring is one contiguous part, written and read through the mirror.
     auto across = writer->beginWrite(300);
-    QVERIFY(across);
-    QCOMPARE(across->partCount(), std::size_t(1));
-    QCOMPARE(across->part(0).samples, std::size_t(300));
+    MNE_VERIFY(across);
+    MNE_COMPARE(across->partCount(), std::size_t(1));
+    MNE_COMPARE(across->part(0).samples, std::size_t(300));
     fill(*across);
     writer->commit(300);
     auto view = reader->acquire(300, 0ns);
-    QVERIFY(view);
-    QCOMPARE(view->partCount(), std::size_t(1));
-    QVERIFY(matches(*view));
-    QVERIFY(reader->release(*view).ok());
+    MNE_VERIFY(view);
+    MNE_COMPARE(view->partCount(), std::size_t(1));
+    MNE_VERIFY(matches(*view));
+    MNE_VERIFY(reader->release(*view).ok());
 
     // The mirror is the same memory: sample kCapacity, written past the end, sits at the start of the ring.
     std::int32_t wrapped = 0;
     std::memcpy(&wrapped, ringStart + 2 * sizeof(std::int32_t), sizeof(wrapped));
-    QCOMPARE(wrapped, value(kCapacity, 2));
+    MNE_COMPARE(wrapped, value(kCapacity, 2));
 
     SampleStreamOptions unmirrored = options(kCapacity);
     unmirrored.mirror = false;
     auto plain = StreamWriter::create(makeInfo(4), unmirrored);
-    QVERIFY(!plain->stream().stats().mirrored);
+    MNE_VERIFY(!plain->stream().stats().mirrored);
     SampleStreamOptions planar = options(kCapacity);
     auto rows = StreamWriter::create(makeInfo(4, SampleLayout::Planar), planar);
-    QVERIFY(!rows->stream().stats().mirrored);
+    MNE_VERIFY(!rows->stream().stats().mirrored);
     SampleStreamOptions huge = options(kCapacity);
     huge.hugePages = true;
-    QVERIFY(!StreamWriter::create(makeInfo(4), huge)->stream().stats().mirrored);
-    QVERIFY(!StreamWriter::create(makeInfo(4), options(64))->stream().stats().mirrored);
+    MNE_VERIFY(!StreamWriter::create(makeInfo(4), huge)->stream().stats().mirrored);
+    MNE_VERIFY(!StreamWriter::create(makeInfo(4), options(64))->stream().stats().mirrored);
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestSampleStream)
-#include "test_acq_sample_stream.moc"
+MNE_TEST_MAIN(TestSampleStream, MNE_TEST(testCreateValidation), MNE_TEST_DATA(testLosslessRoundTrip), MNE_TEST_DATA(testWrapAroundTwoParts), MNE_TEST(testExactLossUnderStall), MNE_TEST(testOverrunWhileHeld), MNE_TEST(testInputBackpressure), MNE_TEST(testLatestSkips), MNE_TEST(testStartPositions), MNE_TEST(testTimeoutAndEndOfStream), MNE_TEST(testFinishWakesBlockedReader), MNE_TEST(testLowLatencySpinWake), MNE_TEST(testReaderSlotsAndMisuse), MNE_TEST(testManyConcurrentReaders), MNE_TEST(testSlowReaderLossAccounting), MNE_TEST_DATA(testNoSilentLossOrCorruption), MNE_TEST(testNoAllocationsOrLocksPerBlock), MNE_TEST(testAdoptExternalBuffer), MNE_TEST(testEvents), MNE_TEST(testSegmentedComplexStream), MNE_TEST(testClockAndTimebasePublished), MNE_TEST(testInfoVersioning), MNE_TEST(testOutputWriterWaitsForDevice), MNE_TEST(testOutputUnderrun), MNE_TEST(testOutputScheduledWrite), MNE_TEST(testScheduledWriteAfterLongIdle), MNE_TEST(testCommitOverPlayedFillIsDropped), MNE_TEST(testOutputMonitorAndEvents), MNE_TEST(testWriterHandles), MNE_TEST(testInvalidHandles), MNE_TEST(testExternalPlanarBuffer), MNE_TEST(testDefaultCapacityLimitAndMemoryLock), MNE_TEST(testHoldLastUnderrunFill), MNE_TEST(testPersonOutputsUnderrunToZeroByDefault), MNE_TEST(testOutputDeviceGoneAndLimits), MNE_TEST(testRecordOrdering), MNE_TEST(testInfoVersionLimit), MNE_TEST(testViewHelpers), MNE_TEST(testDeviceMemoryNeverTouched), MNE_TEST(testGrantDeviceOwnedWrites), MNE_TEST(testDmaEngineSimulation), MNE_TEST(testRingPlacement), MNE_TEST(testMirroredRingSinglePart))

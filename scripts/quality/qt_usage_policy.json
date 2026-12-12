@@ -505,114 +505,49 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 89,
+    "max_qt_test": 74,
     "ceilings": {
       "test_acq_acquisition_device": {
-        "tokens": 492,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_acq_blochsim": {
-        "tokens": 158,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_acq_devices": {
-        "tokens": 949,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_acq_dlpack_export": {
-        "tokens": 62,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_acq_fiff_recorder": {
-        "tokens": 445,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_acq_fiff_replay": {
-        "tokens": 88,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_acq_lsl": {
-        "tokens": 112,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_acq_minimal_program": {
         "qt_free": true
       },
       "test_acq_output_capture": {
-        "tokens": 61,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_acq_sample_convert": {
-        "tokens": 162,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_acq_sample_stream": {
-        "tokens": 591,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_acq_stream_error": {
-        "tokens": 49,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_acq_stream_timebase": {
-        "tokens": 48,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_acq_thread_policy": {
-        "tokens": 54,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_analyze_core": {
         "qt_free": true
@@ -1261,12 +1196,7 @@
         "qt_free": true
       },
       "test_lsl": {
-        "tokens": 222,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_math_kmeans": {
         "qt_free": true
@@ -1526,13 +1456,7 @@
         "qt_free": true
       },
       "test_polhemus_coregistration": {
-        "tokens": 499,
-        "modules": [
-          "Core",
-          "Gui",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_project_resume_layout": {
         "tokens": 51,

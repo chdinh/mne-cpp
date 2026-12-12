@@ -19,6 +19,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/child_process.h"
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/acq/acquisition_device.h>
 #include <mne/acq/device_registry.h>
@@ -28,15 +30,8 @@
 #include <mne/acq/lsl/lsl_backend.h>
 #include <mne/acq/lsl/lsl_stream_info.h>
 #include <mne/acq/lsl/lsl_stream_outlet.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QProcess>
-#include <QStandardPaths>
-#include <QUuid>
-#include <QtTest>
+#include <mne/base/process.h>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -52,6 +47,14 @@
 #include <thread>
 #include <tuple>
 #include <vector>
+#include <format>
+#include <algorithm>
+#include <utility>
+#include <cstddef>
+#include <filesystem>
+#include <random>
+#include <cstdio>
+#include <string_view>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -134,19 +137,22 @@ double preciseValue(std::size_t s, std::size_t c)
 /** Checks the channels of @p info against the description the test outlets carry. */
 void verifyDescription(const StreamInfo& info)
 {
-    QCOMPARE(info.channels.size(), std::size_t(kChannels));
+    MNE_COMPARE(info.channels.size(), std::size_t(kChannels));
     const char* labels[] = {"Fz", "Cz", "Pz"};
     for (std::size_t c = 0; c < info.channels.size(); ++c) {
-        QCOMPARE(info.channels[c].name, std::string(labels[c]));
-        QCOMPARE(info.channels[c].kind, StreamChannelKind::Eeg);
-        QCOMPARE(info.channels[c].unit, StreamUnit::Volt);
-        QCOMPARE(info.channels[c].unitExponent, -6);
+        MNE_COMPARE(info.channels[c].name, std::string(labels[c]));
+        MNE_COMPARE(info.channels[c].kind, StreamChannelKind::Eeg);
+        MNE_COMPARE(info.channels[c].unit, StreamUnit::Volt);
+        MNE_COMPARE(info.channels[c].unitExponent, -6);
     }
 }
 
 std::string uniqueName(const char* prefix)
 {
-    return prefix + QUuid::createUuid().toString(QUuid::Id128).left(12).toStdString();
+    // Twelve random hex digits, as the start of a random UUID
+    std::random_device device;
+    const std::uint64_t random = (static_cast<std::uint64_t>(device()) << 32) | device();
+    return std::format("{}{:012x}", prefix, random & 0xFFFFFFFFFFFFull);
 }
 
 /** Everything a gating reader delivered as doubles, frame-major, until @p frames arrived or 10 s passed. */
@@ -228,11 +234,9 @@ double steadyMinusLocalNs(LocalClock localClock)
 /**
  * DECLARE CLASS TestAcqLsl
  */
-class TestAcqLsl : public QObject
+class TestAcqLsl
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void readsLiblslOutlets_data();
     void readsLiblslOutlets();
@@ -251,7 +255,7 @@ private:
 
 void TestAcqLsl::initTestCase()
 {
-    QVERIFY(register_lsl_scheme().ok());
+    MNE_VERIFY(register_lsl_scheme().ok());
     m_lsl = Outlets::load();
     Log::info("liblsl reference peer: {}", m_lsl ? m_lsl->library.path().c_str() : "not found, its cases skip");
 }
@@ -260,21 +264,21 @@ void TestAcqLsl::initTestCase()
 
 void TestAcqLsl::readsLiblslOutlets_data()
 {
-    QTest::addColumn<int>("lslFormat");
-    QTest::addColumn<int>("format");
-    QTest::newRow("float32") << 1 << int(SampleFormat::Float32);
-    QTest::newRow("double64") << 2 << int(SampleFormat::Float64);
-    QTest::newRow("int32") << 4 << int(SampleFormat::Int32);
-    QTest::newRow("int16") << 5 << int(SampleFormat::Int16);
+    mne::test::add_column<int>("lslFormat");
+    mne::test::add_column<int>("format");
+    mne::test::new_row("float32") << 1 << int(SampleFormat::Float32);
+    mne::test::new_row("double64") << 2 << int(SampleFormat::Float64);
+    mne::test::new_row("int32") << 4 << int(SampleFormat::Int32);
+    mne::test::new_row("int16") << 5 << int(SampleFormat::Int16);
 }
 
 void TestAcqLsl::readsLiblslOutlets()
 {
     if (!m_lsl) {
-        QSKIP("liblsl not found (set MNE_CPP_LIBLSL or pip install pylsl)");
+        MNE_SKIP("liblsl not found (set MNE_CPP_LIBLSL or pip install pylsl)");
     }
-    QFETCH(int, lslFormat);
-    QFETCH(int, format);
+    MNE_FETCH(int, lslFormat);
+    MNE_FETCH(int, format);
     const std::string name = uniqueName("acqlsl");
     void* info = m_lsl->createInfo(name.c_str(), "EEG", kChannels, kSfreq, lslFormat, name.c_str());
     void* channels = m_lsl->appendChild(m_lsl->desc(info), "channels");
@@ -288,18 +292,18 @@ void TestAcqLsl::readsLiblslOutlets()
     m_lsl->destroyInfo(info);
 
     auto device = AcquisitionDevice::open("lsl://" + name + "?timeout=10");
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
-    QCOMPARE(device->description().backendVersion, std::string("in-tree"));
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_COMPARE(device->description().backendVersion, std::string("in-tree"));
     const auto streamInfo = device->stream().info();
-    QCOMPARE(int(streamInfo->format), format);
-    QCOMPARE(streamInfo->sfreq, kSfreq);
+    MNE_COMPARE(int(streamInfo->format), format);
+    MNE_COMPARE(streamInfo->sfreq, kSfreq);
     verifyDescription(*streamInfo);
 
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
 
     constexpr std::size_t kFrames = 2000;
     const double t0 = m_lsl->localClock() + 0.5;
@@ -325,16 +329,16 @@ void TestAcqLsl::readsLiblslOutlets()
         m_lsl->pushS(outlet, i.data(), elements, stamps.data(), 1);
     }
     const std::vector<double> got = drain(*reader, kFrames);
-    QCOMPARE(got.size(), d.size());
-    QVERIFY(got == d);
-    QCOMPARE(reader->stats().lost, std::uint64_t(0));
+    MNE_COMPARE(got.size(), d.size());
+    MNE_VERIFY(got == d);
+    MNE_COMPARE(reader->stats().lost, std::uint64_t(0));
 
     // The clock maps stream samples to the LSL timestamps of the outlet (same host: correction ~0).
     const ClockModel clock = reader->stream().clock();
-    QCOMPARE(clock.source, ClockSource::Lsl);
+    MNE_COMPARE(clock.source, ClockSource::Lsl);
     const double expected = steadyMinusLocalNs([&] { return m_lsl->localClock(); }) + stamps[clock.anchorSample] * 1e9;
-    QVERIFY2(std::abs(static_cast<double>(clock.anchorHostNs) - expected) < 5e6,
-             qPrintable(QString("clock off by %1 ms").arg((static_cast<double>(clock.anchorHostNs) - expected) / 1e6)));
+    MNE_VERIFY2(std::abs(static_cast<double>(clock.anchorHostNs) - expected) < 5e6,
+                std::format("clock off by {} ms", (static_cast<double>(clock.anchorHostNs) - expected) / 1e6));
 
     device->close();
     m_lsl->destroyOutlet(outlet);
@@ -344,82 +348,72 @@ void TestAcqLsl::readsLiblslOutlets()
 
 void TestAcqLsl::readsPylslOutlet()
 {
-    QString python = QStandardPaths::findExecutable(QStringLiteral("python3"));
-    if (python.isEmpty()) {
-        python = QStandardPaths::findExecutable(QStringLiteral("python"));
+    std::filesystem::path python = mne::test::find_executable("python3");
+    if (python.empty()) {
+        python = mne::test::find_executable("python");
     }
-    if (python.isEmpty() || !m_lsl) {
-        QSKIP("pylsl with its liblsl not installed for the Python on the PATH");
+    if (python.empty() || !m_lsl) {
+        MNE_SKIP("pylsl with its liblsl not installed for the Python on the PATH");
     }
     const std::string name = uniqueName("pylsl");
     // The outlet waits for our inlet, then pushes 1000 float32 samples of value(s, c) and lingers until read.
-    const QString script = QStringLiteral(
-                               "import pylsl,time\n"
-                               "info=pylsl.StreamInfo('%1','EEG',3,500.0,'float32','%1')\n"
-                               "ch=info.desc().append_child('channels')\n"
-                               "[ch.append_child('channel').append_child_value('label',n).append_child_value('unit','microvolts')"
-                               ".append_child_value('type','EEG') for n in ('Fz','Cz','Pz')]\n"
-                               "out=pylsl.StreamOutlet(info)\n"
-                               "assert out.wait_for_consumers(20)\n"
-                               "time.sleep(0.5)\n"
-                               "out.push_chunk([[float((s*7+c*1000)%3000-1500) for c in range(3)] for s in range(1000)])\n"
-                               "time.sleep(5)\n")
-                               .arg(QString::fromStdString(name));
-    QProcess outlet;
-    outlet.setProcessChannelMode(QProcess::ForwardedChannels);
-    outlet.start(python, {QStringLiteral("-c"), script});
-    QVERIFY(outlet.waitForStarted(10000));
+    const std::string script = std::format("import pylsl,time\ninfo=pylsl.StreamInfo('{0}','EEG',3,500.0,'float32','{0}')\nch=info.desc().append_child('channels')\n[ch.append_child('channel').append_child_value('label',n).append_child_value('unit','microvolts').append_child_value('type','EEG') for n in ('Fz','Cz','Pz')]\nout=pylsl.StreamOutlet(info)\nassert out.wait_for_consumers(20)\ntime.sleep(0.5)\nout.push_chunk([[float((s*7+c*1000)%3000-1500) for c in range(3)] for s in range(1000)])\ntime.sleep(5)\n", name);
+    mne::ProcessOptions forwarded;
+    forwarded.on_output = [](mne::ProcessChannel channel, std::string_view data) {
+        std::fwrite(data.data(), 1, data.size(), channel == mne::ProcessChannel::StdOut ? stdout : stderr);
+    };
+    mne::test::ChildProcess outlet(python, {"-c", script}, forwarded);
+    MNE_VERIFY(outlet.wait_for_started(std::chrono::milliseconds(10000)));
 
     auto device = AcquisitionDevice::open("lsl://" + name + "?timeout=20");
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     verifyDescription(*device->stream().info());
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
     const std::vector<double> got = drain(*reader, 1000);
-    QCOMPARE(got.size(), std::size_t(1000 * kChannels));
+    MNE_COMPARE(got.size(), std::size_t(1000 * kChannels));
     for (std::size_t i = 0; i < got.size(); ++i) {
-        QCOMPARE(got[i], value(i / kChannels, i % kChannels));
+        MNE_COMPARE(got[i], value(i / kChannels, i % kChannels));
     }
     device->close();
     outlet.kill();
-    outlet.waitForFinished(5000);
 }
 
 //=============================================================================================================
 
 void TestAcqLsl::readsInTreeOutlet_data()
 {
-    QTest::addColumn<int>("lslFormat");
-    QTest::addColumn<int>("format");
+    mne::test::add_column<int>("lslFormat");
+    mne::test::add_column<int>("format");
     for (const auto& [lslFormat, format, label] :
          {std::tuple{1, SampleFormat::Float32, "float32"}, std::tuple{2, SampleFormat::Float64, "double64"},
           std::tuple{4, SampleFormat::Int32, "int32"}, std::tuple{5, SampleFormat::Int16, "int16"},
           std::tuple{6, SampleFormat::Int16, "int8"}, std::tuple{7, SampleFormat::Float64, "int64"}}) {
-        QTest::newRow(label) << lslFormat << int(format);
+        mne::test::new_row(label) << lslFormat << int(format);
     }
 }
 
 void TestAcqLsl::readsInTreeOutlet()
 {
-    QFETCH(int, lslFormat);
-    QFETCH(int, format);
+    MNE_FETCH(int, lslFormat);
+    MNE_FETCH(int, format);
     const std::string name = uniqueName("intree");
     mne::LSLStreamInfo outletInfo(name, "EEG", kChannels, kSfreq, static_cast<mne::LSLChannelFormat>(lslFormat), name);
     outletInfo.set_channels({{"Fz", "EEG", "microvolts"}, {"Cz", "EEG", "microvolts"}, {"Pz", "EEG", "microvolts"}});
     mne::LSLStreamOutlet outlet(outletInfo);
     auto device = AcquisitionDevice::open("lsl://" + name + "?timeout=5");
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
-    QCOMPARE(int(device->stream().info()->format), format);
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_COMPARE(int(device->stream().info()->format), format);
     verifyDescription(*device->stream().info());
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
-    QVERIFY(device->start().ok());
-    QTRY_VERIFY_WITH_TIMEOUT(outlet.have_consumers(), 5000);
+    MNE_VERIFY(reader);
+    MNE_VERIFY(device->start().ok());
+    MNE_TRY_VERIFY_WITH_TIMEOUT(outlet.have_consumers(), 5000);
     // Values within +-1500 are exact in every format, int8 excepted: the outlet wraps them to its range.
     const auto expected = [lslFormat](std::size_t s, std::size_t c) {
         if (lslFormat == 2) {
@@ -437,17 +431,17 @@ void TestAcqLsl::readsInTreeOutlet()
     const double pushed = mne::local_clock();
     outlet.push_chunk(chunk);
     const std::vector<double> got = drain(*reader, chunk.size());
-    QCOMPARE(got.size(), chunk.size() * kChannels);
+    MNE_COMPARE(got.size(), chunk.size() * kChannels);
     for (std::size_t i = 0; i < got.size(); ++i) {
-        QCOMPARE(got[i], expected(i / kChannels, i % kChannels));
+        MNE_COMPARE(got[i], expected(i / kChannels, i % kChannels));
     }
     // The outlet stamps the last sample of a chunk with the push time and the others back by 1 / rate.
     const ClockModel clock = reader->stream().clock();
-    QCOMPARE(clock.source, ClockSource::Lsl);
+    MNE_COMPARE(clock.source, ClockSource::Lsl);
     const double stamp = pushed - static_cast<double>(chunk.size() - 1 - clock.anchorSample) / kSfreq;
     const double want = steadyMinusLocalNs([] { return mne::local_clock(); }) + stamp * 1e9;
-    QVERIFY2(std::abs(static_cast<double>(clock.anchorHostNs) - want) < 5e6,
-             qPrintable(QString("clock off by %1 ms").arg((static_cast<double>(clock.anchorHostNs) - want) / 1e6)));
+    MNE_VERIFY2(std::abs(static_cast<double>(clock.anchorHostNs) - want) < 5e6,
+                std::format("clock off by {} ms", (static_cast<double>(clock.anchorHostNs) - want) / 1e6));
     device->close();
 }
 
@@ -455,38 +449,22 @@ void TestAcqLsl::readsInTreeOutlet()
 
 void TestAcqLsl::pylslReadsInTreeOutlet()
 {
-    QString python = QStandardPaths::findExecutable(QStringLiteral("python3"));
-    if (python.isEmpty()) {
-        python = QStandardPaths::findExecutable(QStringLiteral("python"));
+    std::filesystem::path python = mne::test::find_executable("python3");
+    if (python.empty()) {
+        python = mne::test::find_executable("python");
     }
-    if (python.isEmpty() || !m_lsl) {
-        QSKIP("pylsl with its liblsl not installed for the Python on the PATH");
+    if (python.empty() || !m_lsl) {
+        MNE_SKIP("pylsl with its liblsl not installed for the Python on the PATH");
     }
     const std::string name = uniqueName("topylsl");
     mne::LSLStreamInfo outletInfo(name, "EEG", kChannels, kSfreq, mne::LSLChannelFormat::Int16, name);
     outletInfo.set_channels({{"Fz", "EEG", "microvolts"}, {"Cz", "EEG", "microvolts"}, {"Pz", "EEG", "microvolts"}});
     mne::LSLStreamOutlet outlet(outletInfo);
     // pylsl resolves the outlet by name, checks its info and description, reads 300 samples and prints them.
-    const QString script = QStringLiteral(
-                               "import pylsl,sys\n"
-                               "s=pylsl.resolve_byprop('name','%1',1,10)\n"
-                               "assert s and s[0].channel_format()==pylsl.cf_int16 and s[0].nominal_srate()==500.0\n"
-                               "i=pylsl.StreamInlet(s[0])\n"
-                               "c=i.info(10).desc().child('channels').child('channel').next_sibling()\n"
-                               "assert c.child_value('label')=='Cz' and c.child_value('unit')=='microvolts', 'description'\n"
-                               "i.open_stream(10)\n"
-                               "assert abs(i.time_correction(5))<0.01\n"
-                               "out=[]\n"
-                               "while len(out)<300:\n"
-                               "    d,t=i.pull_chunk(timeout=5)\n"
-                               "    assert d, 'timeout'\n"
-                               "    out+=d\n"
-                               "print(' '.join(str(v) for row in out[:300] for v in row))\n")
-                               .arg(QString::fromStdString(name));
-    QProcess inlet;
-    inlet.start(python, {QStringLiteral("-c"), script});
-    QVERIFY(inlet.waitForStarted(10000));
-    QTRY_VERIFY_WITH_TIMEOUT(outlet.have_consumers(), 20000);
+    const std::string script = std::format("import pylsl,sys\ns=pylsl.resolve_byprop('name','{}',1,10)\nassert s and s[0].channel_format()==pylsl.cf_int16 and s[0].nominal_srate()==500.0\ni=pylsl.StreamInlet(s[0])\nc=i.info(10).desc().child('channels').child('channel').next_sibling()\nassert c.child_value('label')=='Cz' and c.child_value('unit')=='microvolts', 'description'\ni.open_stream(10)\nassert abs(i.time_correction(5))<0.01\nout=[]\nwhile len(out)<300:\n    d,t=i.pull_chunk(timeout=5)\n    assert d, 'timeout'\n    out+=d\nprint(' '.join(str(v) for row in out[:300] for v in row))\n", name);
+    mne::test::ChildProcess inlet(python, {"-c", script});
+    MNE_VERIFY(inlet.wait_for_started(std::chrono::milliseconds(10000)));
+    MNE_TRY_VERIFY_WITH_TIMEOUT(outlet.have_consumers(), 20000);
     std::vector<std::vector<float>> chunk(300, std::vector<float>(kChannels));
     for (std::size_t s = 0; s < chunk.size(); ++s) {
         for (std::size_t c = 0; c < kChannels; ++c) {
@@ -494,13 +472,13 @@ void TestAcqLsl::pylslReadsInTreeOutlet()
         }
     }
     outlet.push_chunk(chunk);
-    QVERIFY(inlet.waitForFinished(30000));
-    const QByteArray error = inlet.readAllStandardError();
-    QVERIFY2(inlet.exitCode() == 0, error.constData());
-    const QList<QByteArray> values = inlet.readAllStandardOutput().trimmed().split(' ');
-    QCOMPARE(values.size(), qsizetype(chunk.size() * kChannels));
-    for (qsizetype i = 0; i < values.size(); ++i) {
-        QCOMPARE(values[i].toDouble(), value(static_cast<std::size_t>(i) / kChannels, static_cast<std::size_t>(i) % kChannels));
+    MNE_VERIFY(inlet.wait_for_finished(std::chrono::milliseconds(30000)));
+    const mne::ProcessResult result = inlet.result();
+    MNE_VERIFY2(result.exit_code == 0, result.std_err);
+    const mne::StringList values = mne::split(mne::trimmed(result.std_out), ' ');
+    MNE_COMPARE(values.size(), chunk.size() * kChannels);
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        MNE_COMPARE(mne::to_double(values[i]).value_or(0.0), value(i / kChannels, i % kChannels));
     }
 }
 
@@ -510,25 +488,25 @@ void TestAcqLsl::simulatesAStream()
 {
     // simulate=1 publishes a synthetic EEG session as an LSL outlet and reads it back, without a target.
     auto device = AcquisitionDevice::open("lsl://?simulate=1&channels=4&sfreq=250");
-    QVERIFY2(device, device ? "" : device.error().text().c_str());
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     StreamReaderOptions gating;
     gating.gating = true;
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
-    QVERIFY(reader);
+    MNE_VERIFY(reader);
     const auto info = reader->stream().info();
-    QCOMPARE(info->channels.size(), std::size_t{4});
-    QCOMPARE(info->sfreq, 250.0);
-    QCOMPARE(info->channels[0].kind, StreamChannelKind::Eeg);
-    QCOMPARE(info->channels[0].unit, StreamUnit::Volt);
-    QVERIFY(device->start().ok());
+    MNE_COMPARE(info->channels.size(), std::size_t{4});
+    MNE_COMPARE(info->sfreq, 250.0);
+    MNE_COMPARE(info->channels[0].kind, StreamChannelKind::Eeg);
+    MNE_COMPARE(info->channels[0].unit, StreamUnit::Volt);
+    MNE_VERIFY(device->start().ok());
     const std::vector<double> got = drain(*reader, 125);
-    QVERIFY(got.size() >= std::size_t{125 * 4});
+    MNE_VERIFY(got.size() >= std::size_t{125 * 4});
     double peak = 0.0;
     for (const double v : got) {
         peak = std::max(peak, std::abs(v));
     }
     // Scalp EEG in volts: tens of microvolts
-    QVERIFY2(peak > 1e-6 && peak < 1e-3, qPrintable(QString::number(peak)));
+    MNE_VERIFY2(peak > 1e-6 && peak < 1e-3, std::format("{}", peak));
     device->close();
 }
 
@@ -540,33 +518,32 @@ void TestAcqLsl::rejectsBadUris()
         auto device = AcquisitionDevice::open(uri);
         return device ? StreamErrorCode::None : device.error().code();
     };
-    QCOMPARE(code("lsl://"), StreamErrorCode::InvalidParameter);
-    QCOMPARE(code("lsl://x?library=liblsl"), StreamErrorCode::InvalidParameter); // the parameter is gone
-    QCOMPARE(code("lsl://x?library=intree"), StreamErrorCode::InvalidParameter);
-    QCOMPARE(code("lsl://x?timeout=-1"), StreamErrorCode::InvalidParameter);
-    QCOMPARE(code("lsl://x?colour=red"), StreamErrorCode::InvalidParameter);
-    QCOMPARE(code("lsl://?simulate=1&channels=0"), StreamErrorCode::InvalidParameter);
-    QCOMPARE(code("lsl://?simulate=1&sfreq=0"), StreamErrorCode::InvalidParameter);
-    QCOMPARE(code("lsl://" + uniqueName("absent") + "?timeout=0.2"), StreamErrorCode::DeviceNotFound);
+    MNE_COMPARE(code("lsl://"), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(code("lsl://x?library=liblsl"), StreamErrorCode::InvalidParameter); // the parameter is gone
+    MNE_COMPARE(code("lsl://x?library=intree"), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(code("lsl://x?timeout=-1"), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(code("lsl://x?colour=red"), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(code("lsl://?simulate=1&channels=0"), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(code("lsl://?simulate=1&sfreq=0"), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(code("lsl://" + uniqueName("absent") + "?timeout=0.2"), StreamErrorCode::DeviceNotFound);
     {
         const std::string name = uniqueName("intreemarkers");
         mne::LSLStreamOutlet markers(mne::LSLStreamInfo(name, "Markers", 1, 0.0, mne::LSLChannelFormat::String, name));
-        QCOMPARE(code("lsl://" + name + "?timeout=5"), StreamErrorCode::UnsupportedFormat);
+        MNE_COMPARE(code("lsl://" + name + "?timeout=5"), StreamErrorCode::UnsupportedFormat);
     }
     if (m_lsl) {
         const std::string name = uniqueName("markers");
         void* info = m_lsl->createInfo(name.c_str(), "Markers", 1, 0.0, 3, name.c_str());
         void* outlet = m_lsl->createOutlet(info, 0, 360);
         m_lsl->destroyInfo(info);
-        QCOMPARE(code("lsl://" + name + "?timeout=5"), StreamErrorCode::UnsupportedFormat);
+        MNE_COMPARE(code("lsl://" + name + "?timeout=5"), StreamErrorCode::UnsupportedFormat);
         m_lsl->destroyOutlet(outlet);
     }
     bool listed = false;
     for (const DeviceSchemeInfo& scheme : DeviceRegistry::instance().schemes()) {
         listed = listed || scheme.scheme == "lsl";
     }
-    QVERIFY(listed);
+    MNE_VERIFY(listed);
 }
 
-QTEST_GUILESS_MAIN(TestAcqLsl)
-#include "test_acq_lsl.moc"
+MNE_TEST_MAIN(TestAcqLsl, MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(simulatesAStream), MNE_TEST(rejectsBadUris))

@@ -14,17 +14,13 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/acq/acquisition_device.h>
 #include <mne/acq/devices/device_schemes.h>
 #include <mne/acq/mr_readout.h>
 #include <mne/acq/sample_stream.h>
 #include <mne/acq/stream_reader.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
+#include <mne/base/log.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -41,6 +37,9 @@
 #include <random>
 #include <string>
 #include <vector>
+#include <format>
+#include <utility>
+#include <cstdint>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -118,7 +117,7 @@ Scan run_scan(bool head_moves, bool eeg_trigger, bool correct_motion)
     }
     auto device = AcquisitionDevice::open(uri);
     if (!device) {
-        qWarning() << device.error().text().c_str();
+        mne::Log::warning("{}", device.error().text());
         return scan;
     }
     auto kspace = device->findStream("kspace").reader(StreamReader::ReadMode::Lossless);
@@ -291,11 +290,9 @@ std::vector<DeviceControlEvent> events_of(AcquisitionDevice& device)
  *
  * @brief Tests the blochsim:// MR scanner simulation and the MRReadoutDecoder.
  */
-class TestAcqBlochsim : public QObject
+class TestAcqBlochsim
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void streamsAndControls();
     void parityWithPrototype();
@@ -313,7 +310,7 @@ private slots:
 
 void TestAcqBlochsim::initTestCase()
 {
-    QVERIFY(register_blochsim_scheme().ok());
+    MNE_VERIFY(register_blochsim_scheme().ok());
 }
 
 //=============================================================================================================
@@ -321,34 +318,34 @@ void TestAcqBlochsim::initTestCase()
 void TestAcqBlochsim::streamsAndControls()
 {
     auto device = AcquisitionDevice::open("blochsim://?matrix=24&pacing=free&frames=1");
-    QVERIFY(device.hasValue());
+    MNE_VERIFY(device.hasValue());
     const std::vector<std::string> names{"kspace", "tracker", "sequence", "pmc", "pmc_capture", "rf", "rf_capture"};
-    QCOMPARE(device->streams().size(), names.size());
+    MNE_COMPARE(device->streams().size(), names.size());
     for (std::size_t i = 0; i < names.size(); ++i) {
-        QCOMPARE(device->stream(i).info()->name, names[i]);
+        MNE_COMPARE(device->stream(i).info()->name, names[i]);
     }
     const auto kspace = device->findStream("kspace").info();
-    QCOMPARE(kspace->format, SampleFormat::ComplexFloat32);
-    QCOMPARE(kspace->geometry.kind, StreamGeometryKind::KSpace);
-    QCOMPARE(kspace->geometry.shape[0], 24U);
-    QCOMPARE(kspace->geometry.shape[1], 24U);
-    QCOMPARE(kspace->sfreq, 2400.0);
-    QCOMPARE(kspace->segmentation.mode, StreamSegmentation::Mode::Triggered);
-    QCOMPARE(kspace->segmentation.headerBytes, static_cast<std::uint32_t>(sizeof(MRReadoutHeader)));
-    QVERIFY(MRReadoutDecoder::decodes(*kspace));
-    QVERIFY(geometry_fits(*kspace));
-    QCOMPARE(kspace->channels.front().kind, StreamChannelKind::MrReceive);
+    MNE_COMPARE(kspace->format, SampleFormat::ComplexFloat32);
+    MNE_COMPARE(kspace->geometry.kind, StreamGeometryKind::KSpace);
+    MNE_COMPARE(kspace->geometry.shape[0], 24U);
+    MNE_COMPARE(kspace->geometry.shape[1], 24U);
+    MNE_COMPARE(kspace->sfreq, 2400.0);
+    MNE_COMPARE(kspace->segmentation.mode, StreamSegmentation::Mode::Triggered);
+    MNE_COMPARE(kspace->segmentation.headerBytes, static_cast<std::uint32_t>(sizeof(MRReadoutHeader)));
+    MNE_VERIFY(MRReadoutDecoder::decodes(*kspace));
+    MNE_VERIFY(geometry_fits(*kspace));
+    MNE_COMPARE(kspace->channels.front().kind, StreamChannelKind::MrReceive);
     // The flip-angle request reaches a person (MR transmit), the pose does not; both underrun to zero
-    QVERIFY(reaches_person(*device->findStream("rf").info()));
-    QVERIFY(!reaches_person(*device->findStream("pmc").info()));
-    QCOMPARE(device->findStream("rf").info()->underrunFill, UnderrunFill::Zero);
+    MNE_VERIFY(reaches_person(*device->findStream("rf").info()));
+    MNE_VERIFY(!reaches_person(*device->findStream("pmc").info()));
+    MNE_COMPARE(device->findStream("rf").info()->underrunFill, UnderrunFill::Zero);
     // One clock domain: the tracker samples once per readout of 24 samples
-    QCOMPARE(device->findStream("kspace").timebase().domain, device->findStream("tracker").timebase().domain);
-    QCOMPARE(device->findStream("tracker").timebase().ticksPerSample, std::uint64_t{24});
+    MNE_COMPARE(device->findStream("kspace").timebase().domain, device->findStream("tracker").timebase().domain);
+    MNE_COMPARE(device->findStream("tracker").timebase().ticksPerSample, std::uint64_t{24});
     for (const char* id : {"flip", "max_flip", "tr", "te", "readout_dwell", "pmc", "scanning", "tr_index", "late_feedback", "echo_time"}) {
-        QVERIFY2(device->findControl(id).has_value(), id);
+        MNE_VERIFY2(device->findControl(id).has_value(), id);
     }
-    QVERIFY(device->description().device.find("FLASH") != std::string::npos);
+    MNE_VERIFY(device->description().device.find("FLASH") != std::string::npos);
 }
 
 //=============================================================================================================
@@ -361,14 +358,14 @@ void TestAcqBlochsim::parityWithPrototype()
     const Scan stillTrigger = run_scan(false, true, true);
     const Scan still = run_scan(false, false, true);
     for (const Scan* scan : {&closed, &open, &stillTrigger, &still}) {
-        QVERIFY(scan->completed);
+        MNE_VERIFY(scan->completed);
     }
     constexpr std::array<double, kMatrix> prototypeStill{0.241608210218, 1.460994914281, 1.313086592600, 1.201563025847, 1.444064702956, 1.319810426492,
                                                          1.567015099810, 1.673637460645, 2.124426654065, 2.848249828116, 3.104701543917, 12.756947173564,
                                                          23.784132361970, 12.437970645413, 3.066419312204, 2.312463136649, 1.757214345400, 1.554293064652,
                                                          1.175837203686, 0.950651767909, 1.161342391437, 0.864521840681, 0.877575289940, 0.895625258384};
     for (std::size_t tr = 0; tr < kMatrix; ++tr) {
-        QVERIFY2(std::abs(still.peak[tr] - prototypeStill[tr]) < 1e-6 * prototypeStill[tr], qPrintable(QString("TR %1: %2").arg(tr).arg(still.peak[tr], 0, 'g', 15)));
+        MNE_VERIFY2(std::abs(still.peak[tr] - prototypeStill[tr]) < 1e-6 * prototypeStill[tr], std::format("TR {}: {:.15g}", tr, still.peak[tr]));
     }
     std::array<double, kMatrix> closedRatio{};
     std::array<double, kMatrix> openRatio{};
@@ -386,39 +383,39 @@ void TestAcqBlochsim::parityWithPrototype()
     const auto near = [](double value, double expected) {
         return std::abs(value - expected) < 1e-6 * std::max(1.0, std::abs(expected));
     };
-    QVERIFY2(near(mean_over(closedRatio, 7, 14), 0.999697526651), qPrintable(QString::number(mean_over(closedRatio, 7, 14), 'g', 15)));
-    QVERIFY2(near(uncorrected, 0.125676132885), qPrintable(QString::number(uncorrected, 'g', 15)));
-    QVERIFY2(near(mean_over(closedRatio, 15, 23), 1.424610584339), qPrintable(QString::number(mean_over(closedRatio, 15, 23), 'g', 15)));
-    QVERIFY2(near(closedRatio[15], 1.912800563062), qPrintable(QString::number(closedRatio[15], 'g', 15)));
-    QVERIFY2(near(closedFidelity, 0.999999851920), qPrintable(QString::number(closedFidelity, 'g', 15)));
-    QVERIFY2(near(openFidelity, 0.966945855966), qPrintable(QString::number(openFidelity, 'g', 15)));
+    MNE_VERIFY2(near(mean_over(closedRatio, 7, 14), 0.999697526651), std::format("{:.15g}", mean_over(closedRatio, 7, 14)));
+    MNE_VERIFY2(near(uncorrected, 0.125676132885), std::format("{:.15g}", uncorrected));
+    MNE_VERIFY2(near(mean_over(closedRatio, 15, 23), 1.424610584339), std::format("{:.15g}", mean_over(closedRatio, 15, 23)));
+    MNE_VERIFY2(near(closedRatio[15], 1.912800563062), std::format("{:.15g}", closedRatio[15]));
+    MNE_VERIFY2(near(closedFidelity, 0.999999851920), std::format("{:.15g}", closedFidelity));
+    MNE_VERIFY2(near(openFidelity, 0.966945855966), std::format("{:.15g}", openFidelity));
 
     // The sequence: TE 1.35 ms, 1.43 ms once the axes turned (derated prephasing), 1.41 ms with the 30 deg pulse; the
     // reactive graph recomputes 11 nodes for the first TR, 3 on a plain TR, 6 for a new pose and 8 for the trigger
     const auto played = [&closed](std::size_t tr, std::size_t channel) {
         return closed.sequence[tr * 8 + channel];
     };
-    QVERIFY(std::abs(played(6, 1) - 1.35e-3) < 1e-9);
-    QVERIFY(std::abs(played(7, 1) - 1.43e-3) < 1e-9);
-    QVERIFY(std::abs(played(15, 1) - 1.41e-3) < 1e-9);
-    QCOMPARE(played(0, 6), 11.0);
-    QCOMPARE(played(6, 6), 3.0);
-    QCOMPARE(played(7, 6), 6.0);
-    QCOMPARE(played(15, 6), 8.0);
-    QCOMPARE(played(14, 0), 15.0);
-    QCOMPARE(played(15, 0), 30.0);
-    QVERIFY(std::abs(played(7, 5) - 15.0) < 1e-9);
+    MNE_VERIFY(std::abs(played(6, 1) - 1.35e-3) < 1e-9);
+    MNE_VERIFY(std::abs(played(7, 1) - 1.43e-3) < 1e-9);
+    MNE_VERIFY(std::abs(played(15, 1) - 1.41e-3) < 1e-9);
+    MNE_COMPARE(played(0, 6), 11.0);
+    MNE_COMPARE(played(6, 6), 3.0);
+    MNE_COMPARE(played(7, 6), 6.0);
+    MNE_COMPARE(played(15, 6), 8.0);
+    MNE_COMPARE(played(14, 0), 15.0);
+    MNE_COMPARE(played(15, 0), 30.0);
+    MNE_VERIFY(std::abs(played(7, 5) - 15.0) < 1e-9);
     double peakGradient = 0.0;
     double peakSlew = 0.0;
     for (const Scan* scan : {&closed, &open, &stillTrigger, &still}) {
         for (std::size_t tr = 0; tr < kMatrix; ++tr) {
             peakGradient = std::max(peakGradient, scan->sequence[tr * 8 + 3]);
             peakSlew = std::max(peakSlew, scan->sequence[tr * 8 + 4]);
-            QCOMPARE(scan->sequence[tr * 8 + 7], 0.0); // no feedback was late
+            MNE_COMPARE(scan->sequence[tr * 8 + 7], 0.0); // no feedback was late
         }
     }
-    QVERIFY2(near(peakGradient, 0.039977183216), qPrintable(QString::number(peakGradient, 'g', 15)));
-    QVERIFY2(near(peakSlew, 148.624903494), qPrintable(QString::number(peakSlew, 'g', 15)));
+    MNE_VERIFY2(near(peakGradient, 0.039977183216), std::format("{:.15g}", peakGradient));
+    MNE_VERIFY2(near(peakSlew, 148.624903494), std::format("{:.15g}", peakSlew));
 }
 
 //=============================================================================================================
@@ -429,8 +426,8 @@ void TestAcqBlochsim::noiseRealPartDrawnFirst()
     // evaluates function arguments in (GCC swapped them once, so its TR 0 missed the prototype by 13 %)
     const std::vector<std::complex<double>> noisy = first_line(0.1);
     const std::vector<std::complex<double>> clean = first_line(0.0);
-    QCOMPARE(noisy.size(), kMatrix);
-    QCOMPARE(clean.size(), kMatrix);
+    MNE_COMPARE(noisy.size(), kMatrix);
+    MNE_COMPARE(clean.size(), kMatrix);
     std::mt19937_64 engine(20261205); // NOLINT(bugprone-random-generator-seed): the device's seed, to reproduce its noise
     for (std::size_t s = 0; s < kMatrix; ++s) {
         const double u1 = (static_cast<double>(engine() >> 11) + 0.5) * 0x1.0p-53;
@@ -438,7 +435,7 @@ void TestAcqBlochsim::noiseRealPartDrawnFirst()
         const double radius = std::sqrt(-2.0 * std::log(u1));
         const std::complex<double> expected(0.1 * radius * std::cos(2.0 * std::numbers::pi * u2), 0.1 * radius * std::sin(2.0 * std::numbers::pi * u2));
         const std::complex<double> drawn = noisy[s] - clean[s];
-        QVERIFY2(std::abs(drawn - expected) < 1e-5, qPrintable(QString("sample %1: %2, %3").arg(s).arg(drawn.real()).arg(drawn.imag())));
+        MNE_VERIFY2(std::abs(drawn - expected) < 1e-5, std::format("sample {}: {}, {}", s, drawn.real(), drawn.imag()));
     }
 }
 
@@ -447,34 +444,34 @@ void TestAcqBlochsim::noiseRealPartDrawnFirst()
 void TestAcqBlochsim::segmentHeaders()
 {
     const Scan closed = run_scan(true, false, true);
-    QVERIFY(closed.completed);
-    QCOMPARE(closed.headers.size(), kMatrix);
+    MNE_VERIFY(closed.completed);
+    MNE_COMPARE(closed.headers.size(), kMatrix);
     const double dk = 1.0 / 0.220;
     for (std::size_t tr = 0; tr < kMatrix; ++tr) {
         const MRReadoutHeader& header = closed.headers[tr];
         const SegmentHeader& segment = closed.segments[tr];
-        QCOMPARE(segment.firstSample, static_cast<std::uint64_t>(tr * kMatrix));
-        QCOMPARE(segment.sampleCount, static_cast<std::uint32_t>(kMatrix));
-        QCOMPARE(segment.counter, static_cast<std::uint64_t>(tr));
-        QCOMPARE(header.scanCounter, static_cast<std::uint32_t>(tr));
-        QCOMPARE(header.line, static_cast<std::uint16_t>(tr));
-        QCOMPARE(header.sampleCount, static_cast<std::uint16_t>(kMatrix));
-        QCOMPARE((header.flags & MRReadoutHeader::kFirstInSlice) != 0, tr == 0);
-        QCOMPARE((header.flags & MRReadoutHeader::kLastInSlice) != 0, tr == kMatrix - 1);
-        QVERIFY(std::abs(header.kStart[0] + 12.0 * dk) < 1e-9);
-        QVERIFY(std::abs(header.kStart[1] - (static_cast<double>(tr) - 12.0) * dk) < 1e-9);
-        QVERIFY(std::abs(header.kStep[0] - dk) < 1e-9);
+        MNE_COMPARE(segment.firstSample, static_cast<std::uint64_t>(tr * kMatrix));
+        MNE_COMPARE(segment.sampleCount, static_cast<std::uint32_t>(kMatrix));
+        MNE_COMPARE(segment.counter, static_cast<std::uint64_t>(tr));
+        MNE_COMPARE(header.scanCounter, static_cast<std::uint32_t>(tr));
+        MNE_COMPARE(header.line, static_cast<std::uint16_t>(tr));
+        MNE_COMPARE(header.sampleCount, static_cast<std::uint16_t>(kMatrix));
+        MNE_COMPARE((header.flags & MRReadoutHeader::kFirstInSlice) != 0, tr == 0);
+        MNE_COMPARE((header.flags & MRReadoutHeader::kLastInSlice) != 0, tr == kMatrix - 1);
+        MNE_VERIFY(std::abs(header.kStart[0] + 12.0 * dk) < 1e-9);
+        MNE_VERIFY(std::abs(header.kStart[1] - (static_cast<double>(tr) - 12.0) * dk) < 1e-9);
+        MNE_VERIFY(std::abs(header.kStep[0] - dk) < 1e-9);
         // The gradient monitor, turned back into the logical frame with the header's directions, agrees with the declaration
         const std::array<const std::array<float, 3>*, 3> directions{&header.readDir, &header.phaseDir, &header.sliceDir};
         for (std::size_t axis = 0; axis < 3; ++axis) {
             const std::array<float, 3>& d = *directions[axis];
             const double start = d[0] * header.monitoredKStart[0] + d[1] * header.monitoredKStart[1] + d[2] * header.monitoredKStart[2];
             const double step = d[0] * header.monitoredKStep[0] + d[1] * header.monitoredKStep[1] + d[2] * header.monitoredKStep[2];
-            QVERIFY2(std::abs(start - header.kStart[axis]) < 1e-3 * dk, qPrintable(QString("TR %1 axis %2").arg(tr).arg(axis)));
-            QVERIFY(std::abs(step - header.kStep[axis]) < 1e-3 * dk);
+            MNE_VERIFY2(std::abs(start - header.kStart[axis]) < 1e-3 * dk, std::format("TR {} axis {}", tr, axis));
+            MNE_VERIFY(std::abs(step - header.kStep[axis]) < 1e-3 * dk);
         }
         // The read direction turns with the head from TR 7 on
-        QCOMPARE(std::abs(header.readDir[1]) > 0.2F, tr >= 7);
+        MNE_COMPARE(std::abs(header.readDir[1]) > 0.2F, tr >= 7);
     }
 }
 
@@ -483,36 +480,36 @@ void TestAcqBlochsim::segmentHeaders()
 void TestAcqBlochsim::decoderAcrossBlocks()
 {
     auto device = AcquisitionDevice::open("blochsim://?matrix=16&pacing=free&frames=1");
-    QVERIFY(device.hasValue());
+    MNE_VERIFY(device.hasValue());
     const SampleStream stream = device->findStream("kspace");
     MRReadoutDecoder decoder(*stream.info());
-    QVERIFY(decoder.isValid());
-    QCOMPARE(decoder.rows(), 2 + MRReadoutDecoder::kTrajectoryRows);
-    QVERIFY(!MRReadoutDecoder().isValid());
+    MNE_VERIFY(decoder.isValid());
+    MNE_COMPARE(decoder.rows(), 2 + MRReadoutDecoder::kTrajectoryRows);
+    MNE_VERIFY(!MRReadoutDecoder().isValid());
     auto reader = stream.reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(reader.hasValue());
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(reader.hasValue());
+    MNE_VERIFY(device->start().ok());
     // Blocks of 10 samples: readouts of 16 span blocks, the decoder carries the header
     const std::size_t rows = decoder.rows();
     std::vector<double> block(rows * 10);
     std::size_t sample = 0;
     while (sample < 256) {
         auto view = reader->acquire(10, 10s, 10);
-        QVERIFY(view.hasValue());
+        MNE_VERIFY(view.hasValue());
         const std::size_t count = view->sampleCount();
-        QVERIFY(decoder.decode(*view, StridedMatrixRef<double>::columnMajor(block.data(), rows, count)).ok());
+        MNE_VERIFY(decoder.decode(*view, StridedMatrixRef<double>::columnMajor(block.data(), rows, count)).ok());
         for (std::size_t s = 0; s < count; ++s, ++sample) {
             const double* column = block.data() + s * rows;
             const std::size_t line = sample / 16;
             const auto readout = static_cast<double>(line);
             const auto index = static_cast<double>(sample % 16);
-            QCOMPARE(column[2 + 6], readout);
-            QCOMPARE(column[2 + 7], index);
-            QCOMPARE(column[2 + 8], 16.0);
-            QVERIFY(std::abs(column[2 + 0] - (index - 8.0)) < 1e-9);   // kx in cycles per field of view
-            QVERIFY(std::abs(column[2 + 1] - (readout - 8.0)) < 1e-9); // ky
-            QVERIFY(std::abs(column[2 + 3] - column[2 + 0]) < 1e-3);   // measured kx
-            QVERIFY(std::abs(column[2 + 4] - column[2 + 1]) < 1e-3);   // measured ky
+            MNE_COMPARE(column[2 + 6], readout);
+            MNE_COMPARE(column[2 + 7], index);
+            MNE_COMPARE(column[2 + 8], 16.0);
+            MNE_VERIFY(std::abs(column[2 + 0] - (index - 8.0)) < 1e-9);   // kx in cycles per field of view
+            MNE_VERIFY(std::abs(column[2 + 1] - (readout - 8.0)) < 1e-9); // ky
+            MNE_VERIFY(std::abs(column[2 + 3] - column[2 + 0]) < 1e-3);   // measured kx
+            MNE_VERIFY(std::abs(column[2 + 4] - column[2 + 1]) < 1e-3);   // measured ky
         }
         static_cast<void>(reader->release(*view));
     }
@@ -520,7 +517,7 @@ void TestAcqBlochsim::decoderAcrossBlocks()
     MRReadoutDecoder other(*stream.info());
     std::vector<double> small(3);
     SampleBlock empty;
-    QCOMPARE(other.decode(empty, StridedMatrixRef<double>::columnMajor(small.data(), 3, 1)).code(), StreamErrorCode::ShapeMismatch);
+    MNE_COMPARE(other.decode(empty, StridedMatrixRef<double>::columnMajor(small.data(), 3, 1)).code(), StreamErrorCode::ShapeMismatch);
 }
 
 //=============================================================================================================
@@ -528,34 +525,34 @@ void TestAcqBlochsim::decoderAcrossBlocks()
 void TestAcqBlochsim::feedbackAppliedAtNextTR()
 {
     auto device = AcquisitionDevice::open("blochsim://?matrix=8&pacing=lockstep&frames=1");
-    QVERIFY(device.hasValue());
+    MNE_VERIFY(device.hasValue());
     auto kspace = device->findStream("kspace").reader(StreamReader::ReadMode::Lossless);
     auto sequence = device->findStream("sequence").reader(StreamReader::ReadMode::Lossless);
     auto capture = device->findStream("rf_capture").reader(StreamReader::ReadMode::Lossless);
     auto rf = device->findStream("rf").writer();
-    QVERIFY(kspace.hasValue() && sequence.hasValue() && capture.hasValue() && rf.hasValue());
-    QVERIFY(write_feedback(*rf, {1.0, 0.0}));
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(kspace.hasValue() && sequence.hasValue() && capture.hasValue() && rf.hasValue());
+    MNE_VERIFY(write_feedback(*rf, {1.0, 0.0}));
+    MNE_VERIFY(device->start().ok());
     for (std::size_t tr = 0; tr < 8; ++tr) {
         auto view = kspace->acquire(8, 10s, 8);
-        QVERIFY(view.hasValue());
+        MNE_VERIFY(view.hasValue());
         static_cast<void>(kspace->release(*view));
         if (tr + 1 < 8) {
             // Only the feedback for TR 5 asks for 40 degrees
-            QVERIFY(write_feedback(*rf, {1.0, tr + 1 == 5 ? 40.0 : 0.0}));
+            MNE_VERIFY(write_feedback(*rf, {1.0, tr + 1 == 5 ? 40.0 : 0.0}));
         }
     }
     const std::vector<double> played = read_doubles(*sequence, 8, 8);
-    QCOMPARE(played.size(), std::size_t{64});
+    MNE_COMPARE(played.size(), std::size_t{64});
     for (std::size_t tr = 0; tr < 8; ++tr) {
-        QCOMPARE(played[tr * 8], tr == 5 ? 40.0 : 15.0);
-        QCOMPARE(played[tr * 8 + 7], 0.0);
+        MNE_COMPARE(played[tr * 8], tr == 5 ? 40.0 : 15.0);
+        MNE_COMPARE(played[tr * 8 + 7], 0.0);
     }
     // The recording holds what the sequence applied, one sample per TR
     const std::vector<double> recorded = read_doubles(*capture, 8, 2);
-    QCOMPARE(recorded.size(), std::size_t{16});
-    QCOMPARE(recorded[5 * 2 + 1], 40.0);
-    QCOMPARE(recorded[4 * 2 + 1], 0.0);
+    MNE_COMPARE(recorded.size(), std::size_t{16});
+    MNE_COMPARE(recorded[5 * 2 + 1], 40.0);
+    MNE_COMPARE(recorded[4 * 2 + 1], 0.0);
 }
 
 //=============================================================================================================
@@ -563,37 +560,37 @@ void TestAcqBlochsim::feedbackAppliedAtNextTR()
 void TestAcqBlochsim::lateFeedbackKeepsState()
 {
     auto device = AcquisitionDevice::open("blochsim://?matrix=8&pacing=lockstep&frames=1&lockstep_timeout=20");
-    QVERIFY(device.hasValue());
+    MNE_VERIFY(device.hasValue());
     auto sequence = device->findStream("sequence").reader(StreamReader::ReadMode::Lossless);
     auto capture = device->findStream("rf_capture").reader(StreamReader::ReadMode::Lossless);
     auto rf = device->findStream("rf").writer();
-    QVERIFY(sequence.hasValue() && capture.hasValue() && rf.hasValue());
+    MNE_VERIFY(sequence.hasValue() && capture.hasValue() && rf.hasValue());
     // One request before the start, then the client falls silent
-    QVERIFY(write_feedback(*rf, {1.0, 30.0}));
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(write_feedback(*rf, {1.0, 30.0}));
+    MNE_VERIFY(device->start().ok());
     const std::vector<double> played = read_doubles(*sequence, 8, 8);
-    QCOMPARE(played.size(), std::size_t{64});
+    MNE_COMPARE(played.size(), std::size_t{64});
     for (std::size_t tr = 0; tr < 8; ++tr) {
-        QCOMPARE(played[tr * 8], 30.0);                    // the last request stays in effect
-        QCOMPARE(played[tr * 8 + 7], tr == 0 ? 0.0 : 1.0); // every later TR is late
+        MNE_COMPARE(played[tr * 8], 30.0);                    // the last request stays in effect
+        MNE_COMPARE(played[tr * 8 + 7], tr == 0 ? 0.0 : 1.0); // every later TR is late
     }
     const std::vector<double> recorded = read_doubles(*capture, 8, 2);
-    QCOMPARE(recorded.size(), std::size_t{16});
-    QCOMPARE(recorded[0], 1.0);
+    MNE_COMPARE(recorded.size(), std::size_t{16});
+    MNE_COMPARE(recorded[0], 1.0);
     for (std::size_t tr = 1; tr < 8; ++tr) {
-        QCOMPARE(recorded[tr * 2], 0.0); // underrun to zero: not valid
+        MNE_COMPARE(recorded[tr * 2], 0.0); // underrun to zero: not valid
     }
     auto late = device->read("late_feedback");
-    QVERIFY(late.hasValue());
-    QCOMPARE(std::get<std::int64_t>(*late), std::int64_t{7});
+    MNE_VERIFY(late.hasValue());
+    MNE_COMPARE(std::get<std::int64_t>(*late), std::int64_t{7});
     std::size_t warnings = 0;
     for (const DeviceControlEvent& event : events_of(*device)) {
         if (event.kind == DeviceControlEventKind::Alert && event.severity == ControlSeverity::Warning) {
             ++warnings;
-            QVERIFY(event.message().find("rf") != std::string_view::npos);
+            MNE_VERIFY(event.message().find("rf") != std::string_view::npos);
         }
     }
-    QCOMPARE(warnings, std::size_t{7});
+    MNE_COMPARE(warnings, std::size_t{7});
 }
 
 //=============================================================================================================
@@ -602,27 +599,27 @@ void TestAcqBlochsim::realtimeNeverWaitsForClient()
 {
     // 16 TRs of 4 ms in real time; the client sends one request and then nothing: the sequence goes on regardless
     auto device = AcquisitionDevice::open("blochsim://?matrix=8&tr=4&frames=2&feedback_lead=0.5");
-    QVERIFY(device.hasValue());
+    MNE_VERIFY(device.hasValue());
     auto kspace = device->findStream("kspace").reader(StreamReader::ReadMode::Lossless);
     auto rf = device->findStream("rf").writer();
-    QVERIFY(kspace.hasValue() && rf.hasValue());
-    QVERIFY(write_feedback(*rf, {1.0, 20.0}));
+    MNE_VERIFY(kspace.hasValue() && rf.hasValue());
+    MNE_VERIFY(write_feedback(*rf, {1.0, 20.0}));
     // The schedule counts from the start: line k ends after k TRs, even when a late reader finds lines waiting
     const auto start = std::chrono::steady_clock::now();
-    QVERIFY(device->start().ok());
+    MNE_VERIFY(device->start().ok());
     auto first = kspace->acquire(8, 10s, 8);
-    QVERIFY(first.hasValue());
+    MNE_VERIFY(first.hasValue());
     static_cast<void>(kspace->release(*first));
     std::size_t lines = 1;
     while (lines < 16) {
         auto view = kspace->acquire(8, 10s, 8);
-        QVERIFY(view.hasValue());
+        MNE_VERIFY(view.hasValue());
         static_cast<void>(kspace->release(*view));
         ++lines;
     }
     // Paced by the clock: the 16th line ends at least 15 x 4 ms after the start (a slow runner only takes longer)
-    QVERIFY(std::chrono::steady_clock::now() - start >= 60ms);
-    QCOMPARE(std::get<std::int64_t>(*device->read("late_feedback")), std::int64_t{15});
+    MNE_VERIFY(std::chrono::steady_clock::now() - start >= 60ms);
+    MNE_COMPARE(std::get<std::int64_t>(*device->read("late_feedback")), std::int64_t{15});
 }
 
 //=============================================================================================================
@@ -630,31 +627,31 @@ void TestAcqBlochsim::realtimeNeverWaitsForClient()
 void TestAcqBlochsim::controlsTakeEffectAtNextTR()
 {
     auto device = AcquisitionDevice::open("blochsim://?matrix=8&pacing=free&frames=1");
-    QVERIFY(device.hasValue());
+    MNE_VERIFY(device.hasValue());
     auto sequence = device->findStream("sequence").reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(sequence.hasValue());
-    QVERIFY(device->write("flip", 25.0).ok());
-    QVERIFY(device->write("te", 5.0).ok());
-    QVERIFY(device->write("readout_dwell", 20.0).ok());
-    QVERIFY(!device->write("readout_dwell", 1000.0).ok());
-    QVERIFY(device->write("tr", 12.0).ok());
-    QCOMPARE(device->findStream("kspace").info()->sfreq, 8.0 / 0.012);
-    QCOMPARE(device->findStream("tracker").info()->sfreq, 1.0 / 0.012);
-    QCOMPARE(std::get<double>(*device->read("flip")), 25.0);
-    QVERIFY(!device->write("tr", 1.0).ok());
-    QVERIFY(device->start().ok());
-    QVERIFY(!device->write("tr", 20.0).ok()); // not while running
+    MNE_VERIFY(sequence.hasValue());
+    MNE_VERIFY(device->write("flip", 25.0).ok());
+    MNE_VERIFY(device->write("te", 5.0).ok());
+    MNE_VERIFY(device->write("readout_dwell", 20.0).ok());
+    MNE_VERIFY(!device->write("readout_dwell", 1000.0).ok());
+    MNE_VERIFY(device->write("tr", 12.0).ok());
+    MNE_COMPARE(device->findStream("kspace").info()->sfreq, 8.0 / 0.012);
+    MNE_COMPARE(device->findStream("tracker").info()->sfreq, 1.0 / 0.012);
+    MNE_COMPARE(std::get<double>(*device->read("flip")), 25.0);
+    MNE_VERIFY(!device->write("tr", 1.0).ok());
+    MNE_VERIFY(device->start().ok());
+    MNE_VERIFY(!device->write("tr", 20.0).ok()); // not while running
     const std::vector<double> played = read_doubles(*sequence, 8, 8);
-    QCOMPARE(played.size(), std::size_t{64});
-    QCOMPARE(played[0], 25.0);
-    QVERIFY(std::abs(played[1] - 5e-3) < 1e-5);
-    QVERIFY(std::abs(std::get<double>(*device->read("echo_time")) - 5.0) < 1e-2);
-    QCOMPARE(std::get<std::int64_t>(*device->read("tr_index")), std::int64_t{8});
+    MNE_COMPARE(played.size(), std::size_t{64});
+    MNE_COMPARE(played[0], 25.0);
+    MNE_VERIFY(std::abs(played[1] - 5e-3) < 1e-5);
+    MNE_VERIFY(std::abs(std::get<double>(*device->read("echo_time")) - 5.0) < 1e-2);
+    MNE_COMPARE(std::get<std::int64_t>(*device->read("tr_index")), std::int64_t{8});
     std::size_t changes = 0;
     for (const DeviceControlEvent& event : events_of(*device)) {
         changes += event.kind == DeviceControlEventKind::ValueChanged ? 1 : 0;
     }
-    QVERIFY(changes >= 4);
+    MNE_VERIFY(changes >= 4);
 }
 
 //=============================================================================================================
@@ -663,7 +660,7 @@ void TestAcqBlochsim::invalidParameters()
 {
     for (const char* uri : {"blochsim://?matrix=23", "blochsim://?sequence=epi", "blochsim://?pacing=fast", "blochsim://?motion=7", "blochsim://?motion=a:1",
                             "blochsim://?tr=1", "blochsim://target"}) {
-        QVERIFY2(!AcquisitionDevice::open(uri).hasValue(), uri);
+        MNE_VERIFY2(!AcquisitionDevice::open(uri).hasValue(), uri);
     }
 }
 
@@ -671,5 +668,4 @@ void TestAcqBlochsim::invalidParameters()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestAcqBlochsim)
-#include "test_acq_blochsim.moc"
+MNE_TEST_MAIN(TestAcqBlochsim, MNE_TEST(streamsAndControls), MNE_TEST(parityWithPrototype), MNE_TEST(noiseRealPartDrawnFirst), MNE_TEST(segmentHeaders), MNE_TEST(decoderAcrossBlocks), MNE_TEST(feedbackAppliedAtNextTR), MNE_TEST(lateFeedbackKeepsState), MNE_TEST(realtimeNeverWaitsForClient), MNE_TEST(controlsTakeEffectAtNextTR), MNE_TEST(invalidParameters))

@@ -14,6 +14,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/base_global.h>
 #include <mne/acq/stream_error.h>
 #include <mne/acq/lsl/lsl_stream_discovery.h>
@@ -22,13 +23,6 @@
 #include <mne/acq/lsl/lsl_stream_outlet.h>
 #include <mne/network/udp_socket.h>
 #include <mne/acq/lsl/detail/lsl_protocol.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest/QtTest>
-#include <QThread>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -40,12 +34,16 @@
 #include <array>
 #include <cstdint>
 #include <chrono>
+#include <cstring>
 #include <span>
 #include <thread>
 #include <format>
 #include <atomic>
 #include <string>
 #include <string_view>
+#include <vector>
+#include <utility>
+#include <cstddef>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -64,12 +62,9 @@ using namespace mne;
  *   - Stream discovery (resolve_streams, resolve_stream)
  *   - Edge cases and error handling
  */
-class TestLsl : public QObject
+class TestLsl
 {
-    Q_OBJECT
-
-private slots:
-
+public:
     //=========================================================================================================
     // LSLStreamInfo tests
     //=========================================================================================================
@@ -161,16 +156,16 @@ private slots:
 void TestLsl::testStreamInfoDefaultConstruction()
 {
     LSLStreamInfo info;
-    QVERIFY(info.name().empty());
-    QVERIFY(info.type().empty());
-    QCOMPARE(info.channel_count(), 0);
-    QCOMPARE(info.nominal_srate(), 0.0);
-    QCOMPARE(info.channel_format(), LSLChannelFormat::Undefined);
-    QVERIFY(info.source_id().empty());
-    QVERIFY(info.uid().empty());
-    QVERIFY(info.hostname().empty());
-    QCOMPARE(info.data_port(), 0);
-    QVERIFY(info.data_host().empty());
+    MNE_VERIFY(info.name().empty());
+    MNE_VERIFY(info.type().empty());
+    MNE_COMPARE(info.channel_count(), 0);
+    MNE_COMPARE(info.nominal_srate(), 0.0);
+    MNE_COMPARE(info.channel_format(), LSLChannelFormat::Undefined);
+    MNE_VERIFY(info.source_id().empty());
+    MNE_VERIFY(info.uid().empty());
+    MNE_VERIFY(info.hostname().empty());
+    MNE_COMPARE(info.data_port(), 0);
+    MNE_VERIFY(info.data_host().empty());
 }
 
 //=============================================================================================================
@@ -178,14 +173,14 @@ void TestLsl::testStreamInfoDefaultConstruction()
 void TestLsl::testStreamInfoParameterizedConstruction()
 {
     LSLStreamInfo info("TestEEG", "EEG", 32, 512.0, LSLChannelFormat::Float32, "dev001");
-    QCOMPARE(info.name(), std::string("TestEEG"));
-    QCOMPARE(info.type(), std::string("EEG"));
-    QCOMPARE(info.channel_count(), 32);
-    QCOMPARE(info.nominal_srate(), 512.0);
-    QCOMPARE(info.channel_format(), LSLChannelFormat::Float32);
-    QCOMPARE(info.source_id(), std::string("dev001"));
-    QVERIFY(!info.uid().empty());
-    QVERIFY(!info.hostname().empty());
+    MNE_COMPARE(info.name(), std::string("TestEEG"));
+    MNE_COMPARE(info.type(), std::string("EEG"));
+    MNE_COMPARE(info.channel_count(), 32);
+    MNE_COMPARE(info.nominal_srate(), 512.0);
+    MNE_COMPARE(info.channel_format(), LSLChannelFormat::Float32);
+    MNE_COMPARE(info.source_id(), std::string("dev001"));
+    MNE_VERIFY(!info.uid().empty());
+    MNE_VERIFY(!info.hostname().empty());
 }
 
 //=============================================================================================================
@@ -195,14 +190,14 @@ void TestLsl::testStreamInfoCopyConstruction()
     LSLStreamInfo original("CopyTest", "Markers", 1, 0.0, LSLChannelFormat::String, "src1");
     LSLStreamInfo copy(original);
 
-    QCOMPARE(copy.name(), original.name());
-    QCOMPARE(copy.type(), original.type());
-    QCOMPARE(copy.channel_count(), original.channel_count());
-    QCOMPARE(copy.nominal_srate(), original.nominal_srate());
-    QCOMPARE(copy.channel_format(), original.channel_format());
-    QCOMPARE(copy.source_id(), original.source_id());
-    QCOMPARE(copy.uid(), original.uid());
-    QCOMPARE(copy.hostname(), original.hostname());
+    MNE_COMPARE(copy.name(), original.name());
+    MNE_COMPARE(copy.type(), original.type());
+    MNE_COMPARE(copy.channel_count(), original.channel_count());
+    MNE_COMPARE(copy.nominal_srate(), original.nominal_srate());
+    MNE_COMPARE(copy.channel_format(), original.channel_format());
+    MNE_COMPARE(copy.source_id(), original.source_id());
+    MNE_COMPARE(copy.uid(), original.uid());
+    MNE_COMPARE(copy.hostname(), original.hostname());
 }
 
 //=============================================================================================================
@@ -213,13 +208,13 @@ void TestLsl::testStreamInfoCopyAssignment()
     LSLStreamInfo assigned;
     assigned = original;
 
-    QCOMPARE(assigned.name(), original.name());
-    QCOMPARE(assigned.type(), original.type());
-    QCOMPARE(assigned.channel_count(), original.channel_count());
-    QCOMPARE(assigned.nominal_srate(), original.nominal_srate());
-    QCOMPARE(assigned.channel_format(), original.channel_format());
-    QCOMPARE(assigned.source_id(), original.source_id());
-    QCOMPARE(assigned.uid(), original.uid());
+    MNE_COMPARE(assigned.name(), original.name());
+    MNE_COMPARE(assigned.type(), original.type());
+    MNE_COMPARE(assigned.channel_count(), original.channel_count());
+    MNE_COMPARE(assigned.nominal_srate(), original.nominal_srate());
+    MNE_COMPARE(assigned.channel_format(), original.channel_format());
+    MNE_COMPARE(assigned.source_id(), original.source_id());
+    MNE_COMPARE(assigned.uid(), original.uid());
 }
 
 //=============================================================================================================
@@ -228,12 +223,12 @@ void TestLsl::testStreamInfoAccessors()
 {
     LSLStreamInfo info("AccTest", "MEG", 306, 1000.0, LSLChannelFormat::Double64, "meg1");
 
-    QCOMPARE(info.name(), std::string("AccTest"));
-    QCOMPARE(info.type(), std::string("MEG"));
-    QCOMPARE(info.channel_count(), 306);
-    QCOMPARE(info.nominal_srate(), 1000.0);
-    QCOMPARE(info.channel_format(), LSLChannelFormat::Double64);
-    QCOMPARE(info.source_id(), std::string("meg1"));
+    MNE_COMPARE(info.name(), std::string("AccTest"));
+    MNE_COMPARE(info.type(), std::string("MEG"));
+    MNE_COMPARE(info.channel_count(), 306);
+    MNE_COMPARE(info.nominal_srate(), 1000.0);
+    MNE_COMPARE(info.channel_format(), LSLChannelFormat::Double64);
+    MNE_COMPARE(info.source_id(), std::string("meg1"));
 }
 
 //=============================================================================================================
@@ -242,14 +237,14 @@ void TestLsl::testStreamInfoNetworkEndpoint()
 {
     LSLStreamInfo info("NetTest", "EEG", 1, 100.0);
 
-    QCOMPARE(info.data_port(), 0);
-    QVERIFY(info.data_host().empty());
+    MNE_COMPARE(info.data_port(), 0);
+    MNE_VERIFY(info.data_host().empty());
 
     info.set_data_port(12345);
     info.set_data_host("192.168.1.100");
 
-    QCOMPARE(info.data_port(), 12345);
-    QCOMPARE(info.data_host(), std::string("192.168.1.100"));
+    MNE_COMPARE(info.data_port(), 12345);
+    MNE_COMPARE(info.data_host(), std::string("192.168.1.100"));
 }
 
 //=============================================================================================================
@@ -259,11 +254,11 @@ void TestLsl::testStreamInfoAutoGeneratedFields()
     LSLStreamInfo info("AutoTest", "EEG", 1, 100.0);
 
     // UID should be auto-generated (UUID format)
-    QVERIFY(!info.uid().empty());
-    QVERIFY(info.uid().size() > 10); // UUID is at least ~36 chars
+    MNE_VERIFY(!info.uid().empty());
+    MNE_VERIFY(info.uid().size() > 10); // UUID is at least ~36 chars
 
     // Hostname should be set from local machine
-    QVERIFY(!info.hostname().empty());
+    MNE_VERIFY(!info.hostname().empty());
 }
 
 //=============================================================================================================
@@ -274,7 +269,7 @@ void TestLsl::testStreamInfoUniqueUids()
     LSLStreamInfo info2("Stream2", "EEG", 1, 100.0);
 
     // Different LSLStreamInfo instances should have different UIDs
-    QVERIFY(info1.uid() != info2.uid());
+    MNE_VERIFY(info1.uid() != info2.uid());
 }
 
 //=============================================================================================================
@@ -283,14 +278,14 @@ void TestLsl::testStreamInfoUniqueUids()
 
 void TestLsl::testChannelFormatValues()
 {
-    QCOMPARE(static_cast<int>(LSLChannelFormat::Undefined), 0);
-    QCOMPARE(static_cast<int>(LSLChannelFormat::Float32), 1);
-    QCOMPARE(static_cast<int>(LSLChannelFormat::Double64), 2);
-    QCOMPARE(static_cast<int>(LSLChannelFormat::String), 3);
-    QCOMPARE(static_cast<int>(LSLChannelFormat::Int32), 4);
-    QCOMPARE(static_cast<int>(LSLChannelFormat::Int16), 5);
-    QCOMPARE(static_cast<int>(LSLChannelFormat::Int8), 6);
-    QCOMPARE(static_cast<int>(LSLChannelFormat::Int64), 7);
+    MNE_COMPARE(static_cast<int>(LSLChannelFormat::Undefined), 0);
+    MNE_COMPARE(static_cast<int>(LSLChannelFormat::Float32), 1);
+    MNE_COMPARE(static_cast<int>(LSLChannelFormat::Double64), 2);
+    MNE_COMPARE(static_cast<int>(LSLChannelFormat::String), 3);
+    MNE_COMPARE(static_cast<int>(LSLChannelFormat::Int32), 4);
+    MNE_COMPARE(static_cast<int>(LSLChannelFormat::Int16), 5);
+    MNE_COMPARE(static_cast<int>(LSLChannelFormat::Int8), 6);
+    MNE_COMPARE(static_cast<int>(LSLChannelFormat::Int64), 7);
 }
 
 //=============================================================================================================
@@ -299,7 +294,7 @@ void TestLsl::testChannelFormatDefault()
 {
     // Default parameter should be Float32
     LSLStreamInfo info("FmtTest", "EEG", 1, 100.0);
-    QCOMPARE(info.channel_format(), LSLChannelFormat::Float32);
+    MNE_COMPARE(info.channel_format(), LSLChannelFormat::Float32);
 }
 
 //=============================================================================================================
@@ -314,15 +309,15 @@ void TestLsl::testStreamInfoRoundTrip()
     std::string serialized = original.to_string();
     LSLStreamInfo restored = LSLStreamInfo::from_string(serialized);
 
-    QCOMPARE(restored.name(), original.name());
-    QCOMPARE(restored.type(), original.type());
-    QCOMPARE(restored.channel_count(), original.channel_count());
-    QCOMPARE(restored.nominal_srate(), original.nominal_srate());
-    QCOMPARE(restored.channel_format(), original.channel_format());
-    QCOMPARE(restored.source_id(), original.source_id());
-    QCOMPARE(restored.uid(), original.uid());
-    QCOMPARE(restored.hostname(), original.hostname());
-    QCOMPARE(restored.data_port(), original.data_port());
+    MNE_COMPARE(restored.name(), original.name());
+    MNE_COMPARE(restored.type(), original.type());
+    MNE_COMPARE(restored.channel_count(), original.channel_count());
+    MNE_COMPARE(restored.nominal_srate(), original.nominal_srate());
+    MNE_COMPARE(restored.channel_format(), original.channel_format());
+    MNE_COMPARE(restored.source_id(), original.source_id());
+    MNE_COMPARE(restored.uid(), original.uid());
+    MNE_COMPARE(restored.hostname(), original.hostname());
+    MNE_COMPARE(restored.data_port(), original.data_port());
 }
 
 //=============================================================================================================
@@ -338,7 +333,7 @@ void TestLsl::testStreamInfoRoundTripAllFormats()
         LSLStreamInfo original("FmtRT", "Test", 1, 100.0, fmt, "src");
         std::string s = original.to_string();
         LSLStreamInfo restored = LSLStreamInfo::from_string(s);
-        QCOMPARE(restored.channel_format(), fmt);
+        MNE_COMPARE(restored.channel_format(), fmt);
     }
 }
 
@@ -349,15 +344,15 @@ void TestLsl::testStreamInfoSerializationFormat()
     LSLStreamInfo info("MyStream", "EEG", 32, 512.0, LSLChannelFormat::Float32, "src1");
     info.set_data_port(16572);
     info.set_service_port(16573);
-    const QString s = QString::fromStdString(info.to_string());
+    const std::string s = info.to_string();
 
     // liblsl's shortinfo XML, element names and channel format as liblsl spells them
-    QVERIFY(s.startsWith(QStringLiteral("<?xml version=\"1.0\"?>\n<info>")));
-    QVERIFY(s.contains(QStringLiteral("<channel_format>float32</channel_format>")));
-    QVERIFY(s.contains(QStringLiteral("<session_id>default</session_id>")));
-    QVERIFY(s.contains(QStringLiteral("<v4data_port>16572</v4data_port>")));
-    QVERIFY(s.contains(QStringLiteral("<v4service_port>16573</v4service_port>")));
-    QVERIFY(s.contains(QStringLiteral("<uid>") + QString::fromStdString(info.uid()) + QStringLiteral("</uid>")));
+    MNE_VERIFY(s.starts_with(std::string("<?xml version=\"1.0\"?>\n<info>")));
+    MNE_VERIFY(s.contains(std::string("<channel_format>float32</channel_format>")));
+    MNE_VERIFY(s.contains(std::string("<session_id>default</session_id>")));
+    MNE_VERIFY(s.contains(std::string("<v4data_port>16572</v4data_port>")));
+    MNE_VERIFY(s.contains(std::string("<v4service_port>16573</v4service_port>")));
+    MNE_VERIFY(s.contains(std::string("<uid>") + info.uid() + std::string("</uid>")));
 }
 
 //=============================================================================================================
@@ -365,9 +360,9 @@ void TestLsl::testStreamInfoSerializationFormat()
 void TestLsl::testStreamInfoDeserializationInvalidHeader()
 {
     LSLStreamInfo result = LSLStreamInfo::from_string("<?xml version=\"1.0\"?><other><name>a</name></other>");
-    QVERIFY(result.name().empty());
-    QVERIFY(result.uid().empty());
-    QVERIFY(LSLStreamInfo::from_string("MNELSL1|a|b|1|100|uid|host|src|0|1").name().empty());
+    MNE_VERIFY(result.name().empty());
+    MNE_VERIFY(result.uid().empty());
+    MNE_VERIFY(LSLStreamInfo::from_string("MNELSL1|a|b|1|100|uid|host|src|0|1").name().empty());
 }
 
 //=============================================================================================================
@@ -375,8 +370,8 @@ void TestLsl::testStreamInfoDeserializationInvalidHeader()
 void TestLsl::testStreamInfoDeserializationTooFewFields()
 {
     // Truncated XML and an info block without a name are both invalid.
-    QVERIFY(LSLStreamInfo::from_string("<?xml version=\"1.0\"?>\n<info>\n\t<name>a</na").name().empty());
-    QVERIFY(LSLStreamInfo::from_string("<info><type>EEG</type></info>").name().empty());
+    MNE_VERIFY(LSLStreamInfo::from_string("<?xml version=\"1.0\"?>\n<info>\n\t<name>a</na").name().empty());
+    MNE_VERIFY(LSLStreamInfo::from_string("<info><type>EEG</type></info>").name().empty());
 }
 
 //=============================================================================================================
@@ -384,9 +379,9 @@ void TestLsl::testStreamInfoDeserializationTooFewFields()
 void TestLsl::testStreamInfoDeserializationEmptyString()
 {
     LSLStreamInfo result = LSLStreamInfo::from_string("");
-    QVERIFY(result.name().empty());
-    QVERIFY(result.uid().empty());
-    QCOMPARE(result.channel_count(), 0);
+    MNE_VERIFY(result.name().empty());
+    MNE_VERIFY(result.uid().empty());
+    MNE_COMPARE(result.channel_count(), 0);
 }
 
 //=============================================================================================================
@@ -398,9 +393,9 @@ void TestLsl::testStreamInfoSpecialCharacters()
     std::string s = info.to_string();
     LSLStreamInfo restored = LSLStreamInfo::from_string(s);
 
-    QCOMPARE(restored.name(), std::string("My Stream Name"));
-    QCOMPARE(restored.type(), std::string("EEG Data"));
-    QCOMPARE(restored.source_id(), std::string("source <1> & 'x'"));
+    MNE_COMPARE(restored.name(), std::string("My Stream Name"));
+    MNE_COMPARE(restored.type(), std::string("EEG Data"));
+    MNE_COMPARE(restored.source_id(), std::string("source <1> & 'x'"));
 }
 
 //=============================================================================================================
@@ -413,7 +408,7 @@ void TestLsl::testStreamInfoPreservesDataPort()
     std::string s = info.to_string();
     LSLStreamInfo restored = LSLStreamInfo::from_string(s);
 
-    QCOMPARE(restored.data_port(), 54321);
+    MNE_COMPARE(restored.data_port(), 54321);
 }
 
 //=============================================================================================================
@@ -424,16 +419,16 @@ void TestLsl::testStreamInfoChannelDescription()
     info.set_channels({{"Fz", "EEG", "microvolts"}, {"<Trig>", "STIM", ""}});
 
     // The shortinfo carries no description, as in liblsl; the full info does.
-    QVERIFY(LSLStreamInfo::from_string(info.to_string()).channels().empty());
+    MNE_VERIFY(LSLStreamInfo::from_string(info.to_string()).channels().empty());
     const LSLStreamInfo restored = LSLStreamInfo::from_string(info.as_xml());
-    QCOMPARE(restored.channels().size(), std::size_t(2));
-    QCOMPARE(restored.channels()[0].label, std::string("Fz"));
-    QCOMPARE(restored.channels()[0].type, std::string("EEG"));
-    QCOMPARE(restored.channels()[0].unit, std::string("microvolts"));
-    QCOMPARE(restored.channels()[1].label, std::string("<Trig>"));
-    QCOMPARE(restored.channels()[1].type, std::string("STIM"));
-    QVERIFY(restored.channels()[1].unit.empty());
-    QCOMPARE(restored.uid(), info.uid());
+    MNE_COMPARE(restored.channels().size(), std::size_t(2));
+    MNE_COMPARE(restored.channels()[0].label, std::string("Fz"));
+    MNE_COMPARE(restored.channels()[0].type, std::string("EEG"));
+    MNE_COMPARE(restored.channels()[0].unit, std::string("microvolts"));
+    MNE_COMPARE(restored.channels()[1].label, std::string("<Trig>"));
+    MNE_COMPARE(restored.channels()[1].type, std::string("STIM"));
+    MNE_VERIFY(restored.channels()[1].unit.empty());
+    MNE_COMPARE(restored.uid(), info.uid());
 }
 
 //=============================================================================================================
@@ -449,13 +444,13 @@ void TestLsl::testStreamInfoParsesLiblslDescription()
         "<channel><label>EOG</label><type>EOG</type><unit>microvolts</unit><location><X>1</X></location></channel>"
         "</channels></desc></info>";
     const LSLStreamInfo info = LSLStreamInfo::from_string(xml);
-    QCOMPARE(info.channel_format(), LSLChannelFormat::Double64);
-    QCOMPARE(info.channels().size(), std::size_t(2));
-    QCOMPARE(info.channels()[0].label, std::string("C3"));
-    QCOMPARE(info.channels()[0].unit, std::string("uV"));
-    QCOMPARE(info.channels()[1].label, std::string("EOG"));
-    QCOMPARE(info.channels()[1].type, std::string("EOG"));
-    QCOMPARE(info.channels()[1].unit, std::string("microvolts"));
+    MNE_COMPARE(info.channel_format(), LSLChannelFormat::Double64);
+    MNE_COMPARE(info.channels().size(), std::size_t(2));
+    MNE_COMPARE(info.channels()[0].label, std::string("C3"));
+    MNE_COMPARE(info.channels()[0].unit, std::string("uV"));
+    MNE_COMPARE(info.channels()[1].label, std::string("EOG"));
+    MNE_COMPARE(info.channels()[1].type, std::string("EOG"));
+    MNE_COMPARE(info.channels()[1].unit, std::string("microvolts"));
 }
 
 //=============================================================================================================
@@ -468,10 +463,10 @@ void TestLsl::testStreamOutletInfo()
     LSLStreamOutlet outlet(info);
 
     LSLStreamInfo outInfo = outlet.info();
-    QCOMPARE(outInfo.name(), std::string("InfoTest"));
-    QCOMPARE(outInfo.type(), std::string("EEG"));
-    QCOMPARE(outInfo.channel_count(), 8);
-    QCOMPARE(outInfo.nominal_srate(), 500.0);
+    MNE_COMPARE(outInfo.name(), std::string("InfoTest"));
+    MNE_COMPARE(outInfo.type(), std::string("EEG"));
+    MNE_COMPARE(outInfo.channel_count(), 8);
+    MNE_COMPARE(outInfo.nominal_srate(), 500.0);
 }
 
 //=============================================================================================================
@@ -483,7 +478,7 @@ void TestLsl::testStreamOutletPortAssignment()
 
     // The constructor returns only once the OS-assigned port is known
     LSLStreamInfo outInfo = outlet.info();
-    QVERIFY(outInfo.data_port() > 0);
+    MNE_VERIFY(outInfo.data_port() > 0);
 }
 
 //=============================================================================================================
@@ -493,8 +488,8 @@ void TestLsl::testStreamOutletNoConsumersInitially()
     LSLStreamInfo info("NoConsumerTest", "EEG", 1, 100.0);
     LSLStreamOutlet outlet(info);
 
-    QThread::msleep(50);
-    QVERIFY(!outlet.have_consumers());
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    MNE_VERIFY(!outlet.have_consumers());
 }
 
 //=============================================================================================================
@@ -508,11 +503,11 @@ void TestLsl::testStreamInletOpenInvalidHost()
     LSLStreamInlet inlet(info);
 
     const StreamError opened = inlet.open_stream();
-    QCOMPARE(opened.code(), StreamErrorCode::InvalidParameter);
-    QVERIFY(!inlet.samples_available());
+    MNE_COMPARE(opened.code(), StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(!inlet.samples_available());
     const StreamExpected<LSLStreamInfo> full = inlet.info(0.1);
-    QVERIFY(!full);
-    QCOMPARE(full.error().code(), StreamErrorCode::InvalidParameter);
+    MNE_VERIFY(!full);
+    MNE_COMPARE(full.error().code(), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -524,7 +519,7 @@ void TestLsl::testStreamInletPullWithoutOpen()
 
     // Pull without opening should return empty
     auto chunk = inlet.pull_chunk_float();
-    QVERIFY(chunk.empty());
+    MNE_VERIFY(chunk.empty());
 }
 
 //=============================================================================================================
@@ -535,7 +530,7 @@ void TestLsl::testTimeCorrectionOutlastsSlowReplies()
     // stamping them, like an outlet whose thread is descheduled on a loaded machine: those replies take
     // 20 ms one way only and claim a 10 ms offset. Later replies are prompt.
     auto responder = mne::UDPSocket::bind("127.0.0.1", 0);
-    QVERIFY(responder);
+    MNE_VERIFY(responder);
     constexpr int kSlowReplies = 12;
     std::atomic<bool> stop{false};
     std::atomic<int> sendErrors{0};
@@ -573,8 +568,8 @@ void TestLsl::testTimeCorrectionOutlastsSlowReplies()
     const double correction = inlet.time_correction(5.0);
     stop = true;
     server.join();
-    QCOMPARE(sendErrors.load(), 0);
-    QVERIFY2(std::abs(correction) < 1e-3, qPrintable(QString("correction %1 ms").arg(correction * 1e3)));
+    MNE_COMPARE(sendErrors.load(), 0);
+    MNE_VERIFY2(std::abs(correction) < 1e-3, std::format("correction {} ms", correction * 1e3));
 }
 
 //=============================================================================================================
@@ -588,24 +583,24 @@ void TestLsl::testOutletInletSingleSample()
     LSLStreamOutlet outlet(outInfo);
 
     // Wait for the outlet to be ready
-    QThread::msleep(200);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     // Create inlet from outlet's info
     LSLStreamInfo resolvedInfo = outlet.info();
     resolvedInfo.set_data_host("127.0.0.1");
 
     LSLStreamInlet inlet(resolvedInfo);
-    QVERIFY(inlet.open_stream().ok());
+    MNE_VERIFY(inlet.open_stream().ok());
 
     // Push a sample
     std::vector<float> sample = {1.5f, 2.5f, 3.5f};
     outlet.push_sample(sample);
 
     // Wait for data to arrive
-    QThread::msleep(200);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     auto chunk = inlet.pull_chunk<float>();
-    QVERIFY(!chunk.empty());
+    MNE_VERIFY(!chunk.empty());
 
     // Verify the sample data
     bool found = false;
@@ -618,7 +613,7 @@ void TestLsl::testOutletInletSingleSample()
             break;
         }
     }
-    QVERIFY(found);
+    MNE_VERIFY(found);
 
     inlet.close_stream();
 }
@@ -631,13 +626,13 @@ void TestLsl::testOutletInletMultipleChunks()
     LSLStreamInfo outInfo("E2E_Multi", "EEG", nChannels, 100.0);
     LSLStreamOutlet outlet(outInfo);
 
-    QThread::msleep(200);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     LSLStreamInfo resolvedInfo = outlet.info();
     resolvedInfo.set_data_host("127.0.0.1");
 
     LSLStreamInlet inlet(resolvedInfo);
-    QVERIFY(inlet.open_stream().ok());
+    MNE_VERIFY(inlet.open_stream().ok());
 
     // Push multiple chunks
     const int nSamples = 10;
@@ -645,17 +640,17 @@ void TestLsl::testOutletInletMultipleChunks()
         outlet.push_sample({static_cast<float>(i), static_cast<float>(i * 10)});
     }
 
-    QThread::msleep(300);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
 
     auto chunk = inlet.pull_chunk_float();
 
     // We should receive all samples (though timing may vary)
-    QVERIFY(!chunk.empty());
-    QVERIFY(static_cast<int>(chunk.size()) <= nSamples);
+    MNE_VERIFY(!chunk.empty());
+    MNE_VERIFY(static_cast<int>(chunk.size()) <= nSamples);
 
     // Verify channel count
     for (const auto& s : chunk) {
-        QCOMPARE(static_cast<int>(s.size()), nChannels);
+        MNE_COMPARE(static_cast<int>(s.size()), nChannels);
     }
 
     inlet.close_stream();
@@ -669,27 +664,27 @@ void TestLsl::testOutletInletMultiChannel()
     LSLStreamInfo outInfo("E2E_ManyChannels", "EEG", nChannels, 500.0);
     LSLStreamOutlet outlet(outInfo);
 
-    QThread::msleep(200);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     LSLStreamInfo resolvedInfo = outlet.info();
     resolvedInfo.set_data_host("127.0.0.1");
     LSLStreamInlet inlet(resolvedInfo);
-    QVERIFY(inlet.open_stream().ok());
+    MNE_VERIFY(inlet.open_stream().ok());
 
     // Create a sample with sequential values
     std::vector<float> sample(nChannels);
     std::iota(sample.begin(), sample.end(), 0.0f);
     outlet.push_sample(sample);
 
-    QThread::msleep(200);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     auto chunk = inlet.pull_chunk_float();
-    QVERIFY(!chunk.empty());
-    QCOMPARE(static_cast<int>(chunk[0].size()), nChannels);
+    MNE_VERIFY(!chunk.empty());
+    MNE_COMPARE(static_cast<int>(chunk[0].size()), nChannels);
 
     // Verify data integrity
     for (int ch = 0; ch < nChannels; ++ch) {
-        QVERIFY(std::abs(chunk[0][ch] - static_cast<float>(ch)) < 1e-6f);
+        MNE_VERIFY(std::abs(chunk[0][ch] - static_cast<float>(ch)) < 1e-6f);
     }
 
     inlet.close_stream();
@@ -705,12 +700,12 @@ void TestLsl::testOutletInletLargeChunk()
     LSLStreamInfo outInfo("E2E_Large", "EEG", nChannels, 1000.0);
     LSLStreamOutlet outlet(outInfo);
 
-    QThread::msleep(200);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     LSLStreamInfo resolvedInfo = outlet.info();
     resolvedInfo.set_data_host("127.0.0.1");
     LSLStreamInlet inlet(resolvedInfo);
-    QVERIFY(inlet.open_stream().ok());
+    MNE_VERIFY(inlet.open_stream().ok());
 
     // Push a large chunk
     std::vector<std::vector<float>> bigChunk;
@@ -722,7 +717,7 @@ void TestLsl::testOutletInletLargeChunk()
     outlet.push_chunk(bigChunk);
 
     // Allow time for all data to transfer
-    QThread::msleep(500);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
     // Collect all received samples
     std::vector<std::vector<float>> allReceived;
@@ -731,12 +726,12 @@ void TestLsl::testOutletInletLargeChunk()
         allReceived.insert(allReceived.end(), received.begin(), received.end());
         if (static_cast<int>(allReceived.size()) >= nSamples)
             break;
-        QThread::msleep(100);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
-    QVERIFY(!allReceived.empty());
+    MNE_VERIFY(!allReceived.empty());
     // We should receive a significant portion (network timing may affect exact count)
-    QVERIFY(static_cast<int>(allReceived.size()) > nSamples / 2);
+    MNE_VERIFY(static_cast<int>(allReceived.size()) > nSamples / 2);
 
     inlet.close_stream();
 }
@@ -749,7 +744,7 @@ void TestLsl::testOutletMultipleInlets()
     LSLStreamInfo outInfo("E2E_MultiInlet", "EEG", nChannels, 100.0);
     LSLStreamOutlet outlet(outInfo);
 
-    QThread::msleep(200);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     LSLStreamInfo resolvedInfo = outlet.info();
     resolvedInfo.set_data_host("127.0.0.1");
@@ -757,25 +752,25 @@ void TestLsl::testOutletMultipleInlets()
     LSLStreamInlet inlet1(resolvedInfo);
     LSLStreamInlet inlet2(resolvedInfo);
 
-    QVERIFY(inlet1.open_stream().ok());
-    QVERIFY(inlet2.open_stream().ok());
+    MNE_VERIFY(inlet1.open_stream().ok());
+    MNE_VERIFY(inlet2.open_stream().ok());
 
-    QThread::msleep(100);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     // Outlet should see consumers
-    QVERIFY(outlet.have_consumers());
+    MNE_VERIFY(outlet.have_consumers());
 
     // Push data
     outlet.push_sample({42.0f, 84.0f});
 
-    QThread::msleep(200);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     // Both inlets should receive data
     auto chunk1 = inlet1.pull_chunk_float();
     auto chunk2 = inlet2.pull_chunk_float();
 
-    QVERIFY(!chunk1.empty());
-    QVERIFY(!chunk2.empty());
+    MNE_VERIFY(!chunk1.empty());
+    MNE_VERIFY(!chunk2.empty());
 
     inlet1.close_stream();
     inlet2.close_stream();
@@ -791,50 +786,50 @@ void TestLsl::testInletFetchesFullInfo()
 
     LSLStreamInfo resolvedInfo = LSLStreamInfo::from_string(outlet.info().to_string()); // as discovery delivers it
     resolvedInfo.set_data_host("127.0.0.1");
-    QVERIFY(resolvedInfo.channels().empty());
+    MNE_VERIFY(resolvedInfo.channels().empty());
 
     LSLStreamInlet inlet(resolvedInfo);
     const StreamExpected<LSLStreamInfo> fullInfo = inlet.info(5.0);
-    QVERIFY(fullInfo);
+    MNE_VERIFY(fullInfo);
     const LSLStreamInfo& full = *fullInfo;
-    QCOMPARE(full.name(), std::string("E2E_FullInfo"));
-    QCOMPARE(full.data_host(), std::string("127.0.0.1"));
-    QCOMPARE(full.channels().size(), std::size_t(2));
-    QCOMPARE(full.channels()[1].label, std::string("Cz"));
-    QCOMPARE(full.channels()[1].unit, std::string("microvolts"));
+    MNE_COMPARE(full.name(), std::string("E2E_FullInfo"));
+    MNE_COMPARE(full.data_host(), std::string("127.0.0.1"));
+    MNE_COMPARE(full.channels().size(), std::size_t(2));
+    MNE_COMPARE(full.channels()[1].label, std::string("Cz"));
+    MNE_COMPARE(full.channels()[1].unit, std::string("microvolts"));
 
     // The info does not disturb the stream feed.
-    QVERIFY(inlet.open_stream().ok());
+    MNE_VERIFY(inlet.open_stream().ok());
     outlet.push_sample(std::vector<float>{1.0f, 2.0f});
-    QTRY_VERIFY_WITH_TIMEOUT(inlet.samples_available(), 2000);
+    MNE_TRY_VERIFY_WITH_TIMEOUT(inlet.samples_available(), 2000);
     const auto chunk = inlet.pull_chunk_float();
-    QCOMPARE(chunk.size(), std::size_t(1));
-    QCOMPARE(chunk[0][1], 2.0f);
+    MNE_COMPARE(chunk.size(), std::size_t(1));
+    MNE_COMPARE(chunk[0][1], 2.0f);
 }
 
 //=============================================================================================================
 
 void TestLsl::testOutletInletNativeFormats_data()
 {
-    QTest::addColumn<int>("format");
-    QTest::addColumn<double>("big");
+    mne::test::add_column<int>("format");
+    mne::test::add_column<double>("big");
     // Values beyond float precision show that nothing goes through float.
-    QTest::newRow("double64") << int(LSLChannelFormat::Double64) << 16777217.123456789;
-    QTest::newRow("int32") << int(LSLChannelFormat::Int32) << 2147483001.0;
-    QTest::newRow("int16") << int(LSLChannelFormat::Int16) << -32767.0;
-    QTest::newRow("int8") << int(LSLChannelFormat::Int8) << -127.0;
+    mne::test::new_row("double64") << int(LSLChannelFormat::Double64) << 16777217.123456789;
+    mne::test::new_row("int32") << int(LSLChannelFormat::Int32) << 2147483001.0;
+    mne::test::new_row("int16") << int(LSLChannelFormat::Int16) << -32767.0;
+    mne::test::new_row("int8") << int(LSLChannelFormat::Int8) << -127.0;
 }
 
 void TestLsl::testOutletInletNativeFormats()
 {
-    QFETCH(int, format);
-    QFETCH(double, big);
+    MNE_FETCH(int, format);
+    MNE_FETCH(double, big);
     LSLStreamInfo outInfo("E2E_Native", "EEG", 2, 100.0, static_cast<LSLChannelFormat>(format), "native_src");
     LSLStreamOutlet outlet(outInfo);
     LSLStreamInfo resolvedInfo = outlet.info();
     resolvedInfo.set_data_host("127.0.0.1");
     LSLStreamInlet inlet(resolvedInfo);
-    QVERIFY(inlet.open_stream().ok());
+    MNE_VERIFY(inlet.open_stream().ok());
 
     outlet.push_sample(std::vector<double>{big, -3.0});
     outlet.push_chunk_double({{1.0, big}});
@@ -848,18 +843,18 @@ void TestLsl::testOutletInletNativeFormats()
         stamps.insert(stamps.end(), more.begin(), more.end());
         return chunk.size() >= 2;
     };
-    QTRY_VERIFY_WITH_TIMEOUT(collect(), 2000);
-    QCOMPARE(chunk.size(), std::size_t(2));
-    QCOMPARE(stamps.size(), std::size_t(2));
-    QCOMPARE(chunk[0], (std::vector<double>{big, -3.0}));
-    QCOMPARE(chunk[1], (std::vector<double>{1.0, big}));
+    MNE_TRY_VERIFY_WITH_TIMEOUT(collect(), 2000);
+    MNE_COMPARE(chunk.size(), std::size_t(2));
+    MNE_COMPARE(stamps.size(), std::size_t(2));
+    MNE_COMPARE(chunk[0], (std::vector<double>{big, -3.0}));
+    MNE_COMPARE(chunk[1], (std::vector<double>{1.0, big}));
 
     if (static_cast<LSLChannelFormat>(format) == LSLChannelFormat::Int32) {
         outlet.push_sample(std::vector<std::int32_t>{2147483001, -7});
-        QTRY_VERIFY_WITH_TIMEOUT(inlet.samples_available(), 2000);
+        MNE_TRY_VERIFY_WITH_TIMEOUT(inlet.samples_available(), 2000);
         const auto ints = inlet.pull_chunk<std::int32_t>();
-        QCOMPARE(ints.size(), std::size_t(1));
-        QCOMPARE(ints[0], (std::vector<std::int32_t>{2147483001, -7}));
+        MNE_COMPARE(ints.size(), std::size_t(1));
+        MNE_COMPARE(ints[0], (std::vector<std::int32_t>{2147483001, -7}));
     }
     inlet.close_stream();
 }
@@ -873,12 +868,12 @@ void TestLsl::testResolveStreamsFindsOutlet()
     LSLStreamInfo outInfo("DiscoverMe", "EEG", 4, 250.0, LSLChannelFormat::Float32, "disc_src");
     LSLStreamOutlet outlet(outInfo);
 
-    QThread::msleep(600); // Allow at least one broadcast
+    std::this_thread::sleep_for(std::chrono::milliseconds(600)); // Allow at least one broadcast
 
     auto streams = resolve_streams(1.5);
 
     if (streams.empty()) {
-        QSKIP("Multicast discovery not available in this environment");
+        MNE_SKIP("Multicast discovery not available in this environment");
     }
 
     // Find our stream by UID
@@ -886,16 +881,16 @@ void TestLsl::testResolveStreamsFindsOutlet()
     for (const auto& s : streams) {
         if (s.uid() == outlet.info().uid()) {
             found = true;
-            QCOMPARE(s.name(), std::string("DiscoverMe"));
-            QCOMPARE(s.type(), std::string("EEG"));
-            QCOMPARE(s.channel_count(), 4);
-            QCOMPARE(s.nominal_srate(), 250.0);
-            QVERIFY(s.data_port() > 0);
-            QVERIFY(!s.data_host().empty());
+            MNE_COMPARE(s.name(), std::string("DiscoverMe"));
+            MNE_COMPARE(s.type(), std::string("EEG"));
+            MNE_COMPARE(s.channel_count(), 4);
+            MNE_COMPARE(s.nominal_srate(), 250.0);
+            MNE_VERIFY(s.data_port() > 0);
+            MNE_VERIFY(!s.data_host().empty());
             break;
         }
     }
-    QVERIFY(found);
+    MNE_VERIFY(found);
 }
 
 //=============================================================================================================
@@ -905,12 +900,12 @@ void TestLsl::testResolveStreamByName()
     LSLStreamInfo outInfo("UniqueNameXYZ", "EEG", 1, 100.0);
     LSLStreamOutlet outlet(outInfo);
 
-    QThread::msleep(600);
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
 
     auto streams = resolve_stream("name", "UniqueNameXYZ", 1.5);
 
     if (streams.empty()) {
-        QSKIP("Multicast discovery not available in this environment");
+        MNE_SKIP("Multicast discovery not available in this environment");
     }
 
     bool found = false;
@@ -920,7 +915,7 @@ void TestLsl::testResolveStreamByName()
             break;
         }
     }
-    QVERIFY(found);
+    MNE_VERIFY(found);
 }
 
 //=============================================================================================================
@@ -930,12 +925,12 @@ void TestLsl::testResolveStreamByType()
     LSLStreamInfo outInfo("TypeTest", "UniqueTypeABC", 1, 100.0);
     LSLStreamOutlet outlet(outInfo);
 
-    QThread::msleep(600);
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
 
     auto streams = resolve_stream("type", "UniqueTypeABC", 1.5);
 
     if (streams.empty()) {
-        QSKIP("Multicast discovery not available in this environment");
+        MNE_SKIP("Multicast discovery not available in this environment");
     }
 
     bool found = false;
@@ -945,7 +940,7 @@ void TestLsl::testResolveStreamByType()
             break;
         }
     }
-    QVERIFY(found);
+    MNE_VERIFY(found);
 }
 
 //=============================================================================================================
@@ -955,12 +950,12 @@ void TestLsl::testResolveStreamBySourceId()
     LSLStreamInfo outInfo("SrcIdTest", "EEG", 1, 100.0, LSLChannelFormat::Float32, "unique_src_42");
     LSLStreamOutlet outlet(outInfo);
 
-    QThread::msleep(600);
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
 
     auto streams = resolve_stream("source_id", "unique_src_42", 1.5);
 
     if (streams.empty()) {
-        QSKIP("Multicast discovery not available in this environment");
+        MNE_SKIP("Multicast discovery not available in this environment");
     }
 
     bool found = false;
@@ -970,7 +965,7 @@ void TestLsl::testResolveStreamBySourceId()
             break;
         }
     }
-    QVERIFY(found);
+    MNE_VERIFY(found);
 }
 
 //=============================================================================================================
@@ -986,7 +981,7 @@ void TestLsl::testResolveStreamsTimeout()
 
     // Should complete within a reasonable time around the timeout
     // (some overhead is expected, but should be less than 2 seconds)
-    QVERIFY(elapsed < 2000);
+    MNE_VERIFY(elapsed < 2000);
 }
 
 //=============================================================================================================
@@ -996,7 +991,7 @@ void TestLsl::testResolveStreamNoMatch()
     LSLStreamInfo outInfo("NoMatchTest", "EEG", 1, 100.0);
     LSLStreamOutlet outlet(outInfo);
 
-    QThread::msleep(600);
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
 
     // Search for a type that doesn't match
     auto streams = resolve_stream("type", "NonExistentType_XYZ_123", 1.0);
@@ -1008,7 +1003,7 @@ void TestLsl::testResolveStreamNoMatch()
             found = true;
         }
     }
-    QVERIFY(!found);
+    MNE_VERIFY(!found);
 }
 
 //=============================================================================================================
@@ -1021,7 +1016,7 @@ void TestLsl::testResolveStreamsMultipleOutlets()
     LSLStreamOutlet outlet1(info1);
     LSLStreamOutlet outlet2(info2);
 
-    QThread::msleep(600);
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
 
     // Discovery runs over UDP, which may drop an answer on a loaded machine: ask again, at most three times
     bool found1 = false, found2 = false;
@@ -1034,10 +1029,10 @@ void TestLsl::testResolveStreamsMultipleOutlets()
         }
     }
     if (!anyAnswer) {
-        QSKIP("Multicast discovery not available in this environment");
+        MNE_SKIP("Multicast discovery not available in this environment");
     }
-    QVERIFY(found1);
-    QVERIFY(found2);
+    MNE_VERIFY(found1);
+    MNE_VERIFY(found2);
 }
 
 //=============================================================================================================
@@ -1049,20 +1044,20 @@ void TestLsl::testOutletAnswersGroupQueryOnLoopback()
     LSLStreamOutlet outlet(info);
 
     auto socket = detail::bindQuerySocket(0);
-    QVERIFY(socket);
+    MNE_VERIFY(socket);
     if (socket->set_multicast_interface(detail::kLoopback)) {
-        QSKIP("No multicast on the loopback interface");
+        MNE_SKIP("No multicast on the loopback interface");
     }
     const std::string query = "LSL:shortinfo\r\nsource_id='loopgroup'\r\n" + std::to_string(socket->port()) + " 42\r\n";
     std::array<std::byte, 65536> buffer{};
     bool answered = false;
     for (int attempt = 0; attempt < 10 && !answered; ++attempt) {
-        QVERIFY(!socket->send_to(std::as_bytes(std::span(query)), detail::discoveryGroups().front(), detail::kDiscoveryPort));
+        MNE_VERIFY(!socket->send_to(std::as_bytes(std::span(query)), detail::discoveryGroups().front(), detail::kDiscoveryPort));
         if (const auto reply = socket->receive_from(buffer, std::chrono::milliseconds(300))) {
             answered = std::string_view(reinterpret_cast<const char*>(buffer.data()), reply->size).starts_with("42\r\n");
         }
     }
-    QVERIFY(answered);
+    MNE_VERIFY(answered);
 }
 
 //=============================================================================================================
@@ -1072,16 +1067,15 @@ void TestLsl::testOutletAnswersGroupQueryOnLoopback()
 void TestLsl::testBuildInfo()
 {
     const char* dt = mne::build_date_time();
-    QVERIFY(dt != nullptr && std::strlen(dt) > 0);
+    MNE_VERIFY(dt != nullptr && std::strlen(dt) > 0);
 
     const char* hash = mne::build_hash();
-    QVERIFY(hash != nullptr);
+    MNE_VERIFY(hash != nullptr);
 
     const char* hashLong = mne::build_hash_long();
-    QVERIFY(hashLong != nullptr);
+    MNE_VERIFY(hashLong != nullptr);
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestLsl)
-#include "test_lsl.moc"
+MNE_TEST_MAIN(TestLsl, MNE_TEST(testStreamInfoDefaultConstruction), MNE_TEST(testStreamInfoParameterizedConstruction), MNE_TEST(testStreamInfoCopyConstruction), MNE_TEST(testStreamInfoCopyAssignment), MNE_TEST(testStreamInfoAccessors), MNE_TEST(testStreamInfoNetworkEndpoint), MNE_TEST(testStreamInfoAutoGeneratedFields), MNE_TEST(testStreamInfoUniqueUids), MNE_TEST(testChannelFormatValues), MNE_TEST(testChannelFormatDefault), MNE_TEST(testStreamInfoRoundTrip), MNE_TEST(testStreamInfoRoundTripAllFormats), MNE_TEST(testStreamInfoSerializationFormat), MNE_TEST(testStreamInfoDeserializationInvalidHeader), MNE_TEST(testStreamInfoDeserializationTooFewFields), MNE_TEST(testStreamInfoDeserializationEmptyString), MNE_TEST(testStreamInfoSpecialCharacters), MNE_TEST(testStreamInfoPreservesDataPort), MNE_TEST(testStreamInfoChannelDescription), MNE_TEST(testStreamInfoParsesLiblslDescription), MNE_TEST(testStreamOutletInfo), MNE_TEST(testStreamOutletPortAssignment), MNE_TEST(testStreamOutletNoConsumersInitially), MNE_TEST(testStreamInletOpenInvalidHost), MNE_TEST(testStreamInletPullWithoutOpen), MNE_TEST(testTimeCorrectionOutlastsSlowReplies), MNE_TEST(testOutletInletSingleSample), MNE_TEST(testOutletInletMultipleChunks), MNE_TEST(testOutletInletMultiChannel), MNE_TEST(testOutletInletLargeChunk), MNE_TEST(testOutletMultipleInlets), MNE_TEST(testInletFetchesFullInfo), MNE_TEST_DATA(testOutletInletNativeFormats), MNE_TEST(testResolveStreamsFindsOutlet), MNE_TEST(testResolveStreamByName), MNE_TEST(testResolveStreamByType), MNE_TEST(testResolveStreamBySourceId), MNE_TEST(testResolveStreamsTimeout), MNE_TEST(testResolveStreamNoMatch), MNE_TEST(testResolveStreamsMultipleOutlets), MNE_TEST(testOutletAnswersGroupQueryOnLoopback), MNE_TEST(testBuildInfo))

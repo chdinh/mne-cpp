@@ -18,6 +18,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/child_process.h"
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 #include <mne/acq/sample_convert.h>
@@ -36,20 +38,10 @@
 #include <sys/resource.h>
 #include <unistd.h>
 #endif
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QDir>
-#include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QProcess>
-#include <QStandardPaths>
-#include <QTemporaryDir>
-#include <QtTest>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/byte_stream.h>
+#include <mne/base/process.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -73,6 +65,13 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+#include <format>
+#include <utility>
+#include <cstdint>
+#include <cstddef>
+#include <charconv>
+#include <span>
+#include <system_error>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -251,69 +250,75 @@ std::vector<double> stimColumn(const std::vector<StreamEvent>& events, std::uint
     return stim;
 }
 
-QString python()
+std::filesystem::path python()
 {
-    QString exe = QStandardPaths::findExecutable(QStringLiteral("python3"));
-    return exe.isEmpty() ? QStandardPaths::findExecutable(QStringLiteral("python")) : exe;
+    const std::filesystem::path exe = mne::test::find_executable("python3");
+    return exe.empty() ? mne::test::find_executable("python") : exe;
 }
 
 /** Runs check_recording.py on @p spec; returns "OK", "SKIP ..." or the failure. */
-QString checkWithMne(const QTemporaryDir& dir, const QJsonObject& spec)
+std::string checkWithMne(const mne::TemporaryDirectory& dir, const mne::JSONObject& spec)
 {
-    const QString exe = python();
-    if (exe.isEmpty()) {
-        return QStringLiteral("SKIP no python");
+    const std::filesystem::path exe = python();
+    if (exe.empty()) {
+        return std::string("SKIP no python");
     }
-    const QString specPath = dir.filePath(QStringLiteral("spec.json"));
-    QFile out(specPath);
-    if (!out.open(QIODevice::WriteOnly)) {
-        return QStringLiteral("FAIL cannot write spec");
+    const std::string specPath = mne::utf8_from_path(dir.file_path("spec.json"));
+    if (!mne::write_text_file(mne::path_from_utf8(specPath), mne::JSONDocument(spec).to_json()).has_value()) {
+        return std::string("FAIL cannot write spec");
     }
-    out.write(QJsonDocument(spec).toJson());
-    out.close();
-    QProcess process;
+    mne::ProcessOptions options;
     // Import timings on stderr stand in for notices such as Matplotlib building its font cache.
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("PYTHONPROFILEIMPORTTIME"), QStringLiteral("1"));
-    process.setProcessEnvironment(env);
-    process.start(exe, {QStringLiteral(ACQ_RECORDER_CHECK_SCRIPT), specPath});
-    if (!process.waitForFinished(300000)) {
-        return QStringLiteral("FAIL check_recording.py did not finish");
+    options.environment = {{"PYTHONPROFILEIMPORTTIME", "1"}};
+    options.timeout = std::chrono::milliseconds(300000);
+    const mne::ProcessResult process = mne::run_process(exe, std::vector<std::string>{ACQ_RECORDER_CHECK_SCRIPT, specPath}, options);
+    if (!process.started || process.timed_out) {
+        return std::string("FAIL check_recording.py did not finish");
     }
     // Python packages may print notices to stderr (Matplotlib's font cache on a first run).
-    const QString output = QString::fromUtf8(process.readAllStandardOutput()).trimmed();
-    const QString text = (output + QLatin1Char('\n') + QString::fromUtf8(process.readAllStandardError())).trimmed();
-    if (process.exitCode() == 2) {
-        return QStringLiteral("SKIP ") + text;
+    const std::string output(mne::trimmed(process.std_out));
+    const std::string text(mne::trimmed(output + '\n' + process.std_err));
+    if (process.exit_code == 2) {
+        return std::string("SKIP ") + text;
     }
-    return process.exitCode() == 0 && output.endsWith(QStringLiteral("OK")) ? QStringLiteral("OK") : text;
+    return process.exit_code == 0 && output.ends_with(std::string("OK")) ? std::string("OK") : text;
 }
 
-bool writeDoubles(const QString& path, const std::vector<double>& values)
+bool writeDoubles(const std::string& path, const std::vector<double>& values)
 {
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly)) {
-        return false;
-    }
-    const auto bytes = static_cast<qint64>(values.size()) * static_cast<qint64>(sizeof(double));
-    return file.write(reinterpret_cast<const char*>(values.data()), bytes) == bytes;
+    return mne::write_file_bytes(mne::path_from_utf8(path), std::as_bytes(std::span(values))).has_value();
 }
 
-QString formatName(SampleFormat format, bool physical)
+/** @p path with forward slashes, as slashes() (Windows joins with '\\'). */
+std::string slashes(std::string path)
+{
+    std::ranges::replace(path, '\\', '/');
+    return path;
+}
+
+/** Sets the permissions of @p path, replacing all of them, as QFile::setPermissions(). */
+bool setPermissions(const std::string& path, std::filesystem::perms permissions)
+{
+    std::error_code error;
+    std::filesystem::permissions(mne::path_from_utf8(path), permissions, std::filesystem::perm_options::replace, error);
+    return !error;
+}
+
+std::string formatName(SampleFormat format, bool physical)
 {
     if (physical) {
-        return QStringLiteral("double");
+        return std::string("double");
     }
     switch (format) {
         case SampleFormat::Int16:
-            return QStringLiteral("short");
+            return std::string("short");
         case SampleFormat::Int24Packed:
         case SampleFormat::Int32:
-            return QStringLiteral("int");
+            return std::string("int");
         case SampleFormat::Float32:
-            return QStringLiteral("single");
+            return std::string("single");
         default:
-            return QStringLiteral("double");
+            return std::string("double");
     }
 }
 
@@ -354,11 +359,9 @@ int recordChild(const char* path)
 /**
  * Tests the FIFF bridge of mne_acq.
  */
-class TestFIFFRecorder : public QObject
+class TestFIFFRecorder
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void convertsInfo();
     void refusesInfoWithoutFiff();
@@ -380,23 +383,23 @@ private:
         std::vector<StreamEvent> events;
         FIFFRecorderStats stats;
         StringList files;
-        QStringList chNames;
+        mne::StringList chNames;
         SampleFormat format = SampleFormat::Float32;
         bool physical = false;
     };
 
     Recorded record(const StreamInfo& info, const std::string& path, std::size_t samples,
                     const FIFFRecorderOptions& options, std::uint64_t skipFirst = 0);
-    QJsonObject spec(const Recorded& r, const QString& fif, std::size_t channels) const;
+    mne::JSONObject spec(const Recorded& r, const std::string& fif, std::size_t channels) const;
 
-    QTemporaryDir m_dir;
+    mne::TemporaryDirectory m_dir;
 };
 
 //=============================================================================================================
 
 void TestFIFFRecorder::initTestCase()
 {
-    QVERIFY(m_dir.isValid());
+    MNE_VERIFY(m_dir.is_valid());
 }
 
 //=============================================================================================================
@@ -409,7 +412,7 @@ TestFIFFRecorder::Recorded TestFIFFRecorder::record(const StreamInfo& info, cons
     r.format = info.format;
     auto writer = StreamWriter::create(info);
     if (!writer) {
-        Log::warning("{}", QString::fromStdString(writer.error().text()).toStdString());
+        Log::warning("{}", writer.error().text());
         return r;
     }
     // Samples before the recording starts: the file then starts at FIFF first_samp = skipFirst.
@@ -421,7 +424,7 @@ TestFIFFRecorder::Recorded TestFIFFRecorder::record(const StreamInfo& info, cons
     auto reference = writer->stream().reader(StreamReader::ReadMode::Lossless);
     auto recorder = FIFFRecorder::start(writer->stream(), path, options);
     if (!recorder) {
-        Log::warning("{}", QString::fromStdString(recorder.error().text()).toStdString());
+        Log::warning("{}", recorder.error().text());
         return r;
     }
     for (std::uint64_t s = skipFirst; s < skipFirst + samples; s += 97) {
@@ -442,7 +445,7 @@ TestFIFFRecorder::Recorded TestFIFFRecorder::record(const StreamInfo& info, cons
     const std::vector<double> raw = drainRaw(*reference);
     const StreamError stopped = recorder->stop();
     if (!stopped.ok()) {
-        Log::warning("{}", QString::fromStdString(stopped.text()).toStdString());
+        Log::warning("{}", stopped.text());
         return r;
     }
     r.stats = recorder->stats();
@@ -470,41 +473,41 @@ TestFIFFRecorder::Recorded TestFIFFRecorder::record(const StreamInfo& info, cons
         }
     }
     for (const StreamChannelInfo& c : info.channels) {
-        r.chNames << QString::fromStdString(c.name);
+        r.chNames.push_back(c.name);
     }
     if (addStim) {
-        r.chNames << QStringLiteral("STI 101");
+        r.chNames.push_back(std::string("STI 101"));
     }
     return r;
 }
 
 //=============================================================================================================
 
-QJsonObject TestFIFFRecorder::spec(const Recorded& r, const QString& fif, std::size_t channels) const
+mne::JSONObject TestFIFFRecorder::spec(const Recorded& r, const std::string& fif, std::size_t channels) const
 {
     // Next to the test's files, never inside a BIDS dataset, where the validator would reject it.
-    const QString expected = m_dir.filePath(QFileInfo(fif).fileName() + QStringLiteral(".expected"));
+    const std::string expected = mne::utf8_from_path(m_dir.file_path(mne::utf8_from_path(mne::path_from_utf8(fif).filename()) + ".expected"));
     writeDoubles(expected, r.stored);
-    QJsonObject spec;
-    spec[QStringLiteral("fif")] = fif;
-    spec[QStringLiteral("expected")] = expected;
-    spec[QStringLiteral("first_samp")] = static_cast<qint64>(r.stats.firstSample);
-    spec[QStringLiteral("n_times")] = static_cast<qint64>(r.stored.size() / channels);
-    spec[QStringLiteral("orig_format")] = formatName(r.format, r.physical);
-    spec[QStringLiteral("files")] = static_cast<int>(r.files.size());
-    spec[QStringLiteral("ch_names")] = QJsonArray::fromStringList(r.chNames);
-    Raw raw = read_raw_fif(QString::fromStdString(r.files.front()).toStdString()).value();
-    spec[QStringLiteral("meas_date")] = QJsonArray{raw.info.meas_date[0], raw.info.meas_date[1]};
-    spec[QStringLiteral("device_info")] = QJsonObject{{QStringLiteral("type"), QStringLiteral("test")},
-                                                      {QStringLiteral("serial"), QStringLiteral("test:42")}};
-    spec[QStringLiteral("description_contains")] = QStringLiteral("clock_domain=test:42");
-    QJsonArray annotations;
+    mne::JSONObject spec;
+    spec[std::string("fif")] = fif;
+    spec[std::string("expected")] = expected;
+    spec[std::string("first_samp")] = static_cast<std::int64_t>(r.stats.firstSample);
+    spec[std::string("n_times")] = static_cast<std::int64_t>(r.stored.size() / channels);
+    spec[std::string("orig_format")] = formatName(r.format, r.physical);
+    spec[std::string("files")] = static_cast<int>(r.files.size());
+    spec[std::string("ch_names")] = mne::JSONArray::from_string_list(r.chNames);
+    Raw raw = read_raw_fif(r.files.front()).value();
+    spec[std::string("meas_date")] = mne::JSONArray{raw.info.meas_date[0], raw.info.meas_date[1]};
+    spec[std::string("device_info")] = mne::JSONObject{{std::string("type"), std::string("test")},
+                                                       {std::string("serial"), std::string("test:42")}};
+    spec[std::string("description_contains")] = std::string("clock_domain=test:42");
+    mne::JSONArray annotations;
     const char* labels[] = {"", "standard", "target"};
     for (const StreamEvent& e : r.events) {
-        annotations.append(QJsonArray{static_cast<qint64>(e.sample), static_cast<qint64>(e.duration),
-                                      e.code < 3 ? QString::fromLatin1(labels[e.code]) : QString::number(e.code)});
+        annotations.append(mne::JSONArray{static_cast<std::int64_t>(e.sample), static_cast<std::int64_t>(e.duration),
+                                          e.code < 3 ? std::string(labels[e.code]) : std::to_string(e.code)});
     }
-    spec[QStringLiteral("annotations")] = annotations;
+    spec[std::string("annotations")] = annotations;
     return spec;
 }
 
@@ -541,35 +544,35 @@ void TestFIFFRecorder::convertsInfo()
     }
     fiff.nchan = 5;
     const StreamInfo info = from_info(fiff, SampleFormat::Int32);
-    QCOMPARE(info.format, SampleFormat::Int32);
-    QCOMPARE(info.channelCount(), std::size_t(5));
-    QCOMPARE(info.channels[0].kind, StreamChannelKind::Meg);
-    QCOMPARE(info.channels[2].kind, StreamChannelKind::Stim);
-    QCOMPARE(info.channels[3].kind, StreamChannelKind::Respiration);
-    QCOMPARE(info.channels[4].kind, StreamChannelKind::Unknown);
-    QCOMPARE(info.channels[1].unitExponent, -6);
-    QCOMPARE(info.channels[2].scale, static_cast<double>(fiff.chs[2].cal) * 2.0);
-    QCOMPARE(info.extensions.size(), std::size_t(1));
+    MNE_COMPARE(info.format, SampleFormat::Int32);
+    MNE_COMPARE(info.channelCount(), std::size_t(5));
+    MNE_COMPARE(info.channels[0].kind, StreamChannelKind::Meg);
+    MNE_COMPARE(info.channels[2].kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info.channels[3].kind, StreamChannelKind::Respiration);
+    MNE_COMPARE(info.channels[4].kind, StreamChannelKind::Unknown);
+    MNE_COMPARE(info.channels[1].unitExponent, -6);
+    MNE_COMPARE(info.channels[2].scale, static_cast<double>(fiff.chs[2].cal) * 2.0);
+    MNE_COMPARE(info.extensions.size(), std::size_t(1));
 
     auto back = to_info(info);
-    QVERIFY(back);
-    QCOMPARE(back->nchan, 5);
-    QCOMPARE(back->sfreq, 600.0f);
-    QCOMPARE(back->linefreq, 50.0f);
-    QCOMPARE(back->experimenter, fiff.experimenter);
-    QCOMPARE(back->meas_date[0], fiff.meas_date[0]);
-    QCOMPARE(back->bads, fiff.bads);
+    MNE_VERIFY(back);
+    MNE_COMPARE(back->nchan, 5);
+    MNE_COMPARE(back->sfreq, 600.0f);
+    MNE_COMPARE(back->linefreq, 50.0f);
+    MNE_COMPARE(back->experimenter, fiff.experimenter);
+    MNE_COMPARE(back->meas_date[0], fiff.meas_date[0]);
+    MNE_COMPARE(back->bads, fiff.bads);
     for (std::size_t k = 0; k < 5; ++k) {
-        QCOMPARE(back->chs[k].ch_name, fiff.chs[k].ch_name);
-        QCOMPARE(back->chs[k].kind, fiff.chs[k].kind);
-        QCOMPARE(back->chs[k].logNo, fiff.chs[k].logNo);
-        QCOMPARE(back->chs[k].unit, fiff.chs[k].unit);
-        QCOMPARE(back->chs[k].unit_mul, fiff.chs[k].unit_mul);
-        QCOMPARE(back->chs[k].cal, fiff.chs[k].cal);
-        QCOMPARE(back->chs[k].range, fiff.chs[k].range);
-        QCOMPARE(back->chs[k].chpos.coil_type, fiff.chs[k].chpos.coil_type);
-        QCOMPARE(back->chs[k].chpos.r0, fiff.chs[k].chpos.r0);
-        QCOMPARE(back->chs[k].coord_frame, fiff.chs[k].coord_frame);
+        MNE_COMPARE(back->chs[k].ch_name, fiff.chs[k].ch_name);
+        MNE_COMPARE(back->chs[k].kind, fiff.chs[k].kind);
+        MNE_COMPARE(back->chs[k].logNo, fiff.chs[k].logNo);
+        MNE_COMPARE(back->chs[k].unit, fiff.chs[k].unit);
+        MNE_COMPARE(back->chs[k].unit_mul, fiff.chs[k].unit_mul);
+        MNE_COMPARE(back->chs[k].cal, fiff.chs[k].cal);
+        MNE_COMPARE(back->chs[k].range, fiff.chs[k].range);
+        MNE_COMPARE(back->chs[k].chpos.coil_type, fiff.chs[k].chpos.coil_type);
+        MNE_COMPARE(back->chs[k].chpos.r0, fiff.chs[k].chpos.r0);
+        MNE_COMPARE(back->chs[k].coord_frame, fiff.chs[k].coord_frame);
     }
 
     // An edited channel wins over its FIFF fields: the new scale with its power of ten goes into cal.
@@ -577,15 +580,15 @@ void TestFIFFRecorder::convertsInfo()
     edited.channels[1].scale = 0.25;
     edited.channels[1].unitExponent = -3;
     auto changed = to_info(edited);
-    QVERIFY(changed);
-    QCOMPARE(changed->chs[1].cal, 0.25e-3f);
-    QCOMPARE(changed->chs[1].range, 1.0f);
-    QCOMPARE(changed->chs[1].unit_mul, 0);
+    MNE_VERIFY(changed);
+    MNE_COMPARE(changed->chs[1].cal, 0.25e-3f);
+    MNE_COMPARE(changed->chs[1].range, 1.0f);
+    MNE_COMPARE(changed->chs[1].unit_mul, 0);
 
     // A damaged payload is reported rather than half applied.
     StreamInfo corrupt = info;
     corrupt.extensions[0].data.resize(10);
-    QCOMPARE(to_info(corrupt).error().code(), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(to_info(corrupt).error().code(), StreamErrorCode::InvalidParameter);
 }
 
 //=============================================================================================================
@@ -618,143 +621,141 @@ void TestFIFFRecorder::refusesInfoWithoutFiff()
     od.location = StreamChannelLocation{.position = {0.01, 0.02, 0.08}, .source = {0.0, 0.02, 0.085}, .detector = {0.02, 0.02, 0.075}};
     info.channels.push_back(od);
     auto fiff = to_info(info);
-    QVERIFY(fiff);
-    QCOMPARE(fiff->chs[0].kind, FIFFV_EEG_CH);
-    QCOMPARE(fiff->chs[0].chpos.coil_type, FIFFV_COIL_EEG);
-    QCOMPARE(fiff->chs[0].unit, FIFF_UNIT_V);
-    QVERIFY(qFuzzyCompare(fiff->chs[1].cal, 0.5e-6f));
-    QCOMPARE(fiff->chs[2].kind, FIFFV_STIM_CH);
-    QCOMPARE(fiff->chs[2].unit, FIFF_UNIT_NONE);
-    QCOMPARE(fiff->chs[3].chpos.coil_type, FIFFV_COIL_FNIRS_HBO);
-    QCOMPARE(fiff->chs[4].chpos.coil_type, FIFFV_COIL_FNIRS_HBR);
-    QCOMPARE(fiff->chs[4].unit, FIFF_UNIT_MOL);
-    QCOMPARE(fiff->chs[5].kind, FIFFV_MISC_CH);
-    QCOMPARE(fiff->chs[5].unit, FIFF_UNIT_NONE);
-    QCOMPARE(fiff->chs[6].kind, FIFFV_STIM_CH); // a device marker row is a trigger channel
-    QCOMPARE(fiff->lowpass, 500.0f);
+    MNE_VERIFY(fiff);
+    MNE_COMPARE(fiff->chs[0].kind, FIFFV_EEG_CH);
+    MNE_COMPARE(fiff->chs[0].chpos.coil_type, FIFFV_COIL_EEG);
+    MNE_COMPARE(fiff->chs[0].unit, FIFF_UNIT_V);
+    MNE_VERIFY(mne::test::fuzzy_compare(fiff->chs[1].cal, 0.5e-6f));
+    MNE_COMPARE(fiff->chs[2].kind, FIFFV_STIM_CH);
+    MNE_COMPARE(fiff->chs[2].unit, FIFF_UNIT_NONE);
+    MNE_COMPARE(fiff->chs[3].chpos.coil_type, FIFFV_COIL_FNIRS_HBO);
+    MNE_COMPARE(fiff->chs[4].chpos.coil_type, FIFFV_COIL_FNIRS_HBR);
+    MNE_COMPARE(fiff->chs[4].unit, FIFF_UNIT_MOL);
+    MNE_COMPARE(fiff->chs[5].kind, FIFFV_MISC_CH);
+    MNE_COMPARE(fiff->chs[5].unit, FIFF_UNIT_NONE);
+    MNE_COMPARE(fiff->chs[6].kind, FIFFV_STIM_CH); // a device marker row is a trigger channel
+    MNE_COMPARE(fiff->lowpass, 500.0f);
 
     // An optical density channel: MNE-Python's loc of midpoint, source, detector and wavelength, in the head frame
-    QCOMPARE(fiff->chs[7].chpos.coil_type, FIFFV_COIL_FNIRS_OD);
-    QCOMPARE(fiff->chs[7].coord_frame, FIFFV_COORD_HEAD);
-    QVERIFY(qFuzzyCompare(fiff->chs[7].chpos.r0[2], 0.08f));
-    QVERIFY(qFuzzyCompare(fiff->chs[7].chpos.ex[2], 0.085f));
-    QVERIFY(qFuzzyCompare(fiff->chs[7].chpos.ey[0], 0.02f));
-    QVERIFY(qFuzzyCompare(fiff->chs[7].chpos.ez[0], 760.0f));
-    QVERIFY(fiff->chs[3].coord_frame != FIFFV_COORD_HEAD); // no location given
+    MNE_COMPARE(fiff->chs[7].chpos.coil_type, FIFFV_COIL_FNIRS_OD);
+    MNE_COMPARE(fiff->chs[7].coord_frame, FIFFV_COORD_HEAD);
+    MNE_VERIFY(mne::test::fuzzy_compare(fiff->chs[7].chpos.r0[2], 0.08f));
+    MNE_VERIFY(mne::test::fuzzy_compare(fiff->chs[7].chpos.ex[2], 0.085f));
+    MNE_VERIFY(mne::test::fuzzy_compare(fiff->chs[7].chpos.ey[0], 0.02f));
+    MNE_VERIFY(mne::test::fuzzy_compare(fiff->chs[7].chpos.ez[0], 760.0f));
+    MNE_VERIFY(fiff->chs[3].coord_frame != FIFFV_COORD_HEAD); // no location given
     const StreamInfo back = from_info(*fiff, SampleFormat::Float32);
-    QVERIFY(back.channels[7].location.has_value());
-    QVERIFY(!back.channels[3].location.has_value()); // nor did it come back with one
-    QVERIFY(std::abs(back.channels[7].location->detector[2] - 0.075) < 1e-7);
-    QVERIFY(std::abs(back.channels[7].wavelength - 760.0) < 1e-4);
-    QCOMPARE(back.channels[3].wavelength, 0.0); // HbO has no wavelength
+    MNE_VERIFY(back.channels[7].location.has_value());
+    MNE_VERIFY(!back.channels[3].location.has_value()); // nor did it come back with one
+    MNE_VERIFY(std::abs(back.channels[7].location->detector[2] - 0.075) < 1e-7);
+    MNE_VERIFY(std::abs(back.channels[7].wavelength - 760.0) < 1e-4);
+    MNE_COMPARE(back.channels[3].wavelength, 0.0); // HbO has no wavelength
 
     // FIFF has no complex or segmented raw data.
     StreamInfo complex = info;
     complex.format = SampleFormat::ComplexInt16;
-    QCOMPARE(to_info(complex).error().code(), StreamErrorCode::UnsupportedFormat);
+    MNE_COMPARE(to_info(complex).error().code(), StreamErrorCode::UnsupportedFormat);
     StreamInfo segmented = info;
     segmented.segmentation.mode = StreamSegmentation::Mode::Triggered;
-    QCOMPARE(to_info(segmented).error().code(), StreamErrorCode::UnsupportedFormat);
+    MNE_COMPARE(to_info(segmented).error().code(), StreamErrorCode::UnsupportedFormat);
 }
 
 //=============================================================================================================
 
 void TestFIFFRecorder::recordsNativeFormats_data()
 {
-    QTest::addColumn<int>("format");
-    QTest::addColumn<int>("layout");
-    QTest::addColumn<bool>("stim");
-    QTest::addColumn<double>("offset");
-    QTest::addColumn<bool>("direct");
-    QTest::addColumn<quint64>("first");
-    QTest::addColumn<int>("digital");
+    mne::test::add_column<int>("format");
+    mne::test::add_column<int>("layout");
+    mne::test::add_column<bool>("stim");
+    mne::test::add_column<double>("offset");
+    mne::test::add_column<bool>("direct");
+    mne::test::add_column<std::uint64_t>("first");
+    mne::test::add_column<int>("digital");
 
     const int il = static_cast<int>(SampleLayout::Interleaved);
-    QTest::newRow("int16") << static_cast<int>(SampleFormat::Int16) << il << false << 0.0 << true << quint64(0) << 0;
-    QTest::newRow("int16 own stim") << static_cast<int>(SampleFormat::Int16) << il << true << 0.0 << true << quint64(0) << 0;
-    QTest::newRow("int24") << static_cast<int>(SampleFormat::Int24Packed) << il << false << 0.0 << true << quint64(0) << 0;
-    QTest::newRow("int32") << static_cast<int>(SampleFormat::Int32) << il << false << 0.0 << false << quint64(0) << 0;
-    QTest::newRow("float32") << static_cast<int>(SampleFormat::Float32) << il << false << 0.0 << true << quint64(0) << 0;
-    QTest::newRow("float32 planar") << static_cast<int>(SampleFormat::Float32) << static_cast<int>(SampleLayout::Planar)
-                                    << false << 0.0 << true << quint64(0) << 0;
-    QTest::newRow("float64 late start") << static_cast<int>(SampleFormat::Float64) << il << false << 0.0 << true
-                                        << quint64(1234) << 0;
-    QTest::newRow("int32 digital bits (physical)") << static_cast<int>(SampleFormat::Int32) << il << false << 0.0
-                                                   << true << quint64(0) << 3;
-    QTest::newRow("int16 offset (physical)") << static_cast<int>(SampleFormat::Int16) << il << false << 0.5 << true
-                                             << quint64(0) << 0;
+    mne::test::new_row("int16") << static_cast<int>(SampleFormat::Int16) << il << false << 0.0 << true << std::uint64_t(0) << 0;
+    mne::test::new_row("int16 own stim") << static_cast<int>(SampleFormat::Int16) << il << true << 0.0 << true << std::uint64_t(0) << 0;
+    mne::test::new_row("int24") << static_cast<int>(SampleFormat::Int24Packed) << il << false << 0.0 << true << std::uint64_t(0) << 0;
+    mne::test::new_row("int32") << static_cast<int>(SampleFormat::Int32) << il << false << 0.0 << false << std::uint64_t(0) << 0;
+    mne::test::new_row("float32") << static_cast<int>(SampleFormat::Float32) << il << false << 0.0 << true << std::uint64_t(0) << 0;
+    mne::test::new_row("float32 planar") << static_cast<int>(SampleFormat::Float32) << static_cast<int>(SampleLayout::Planar)
+                                         << false << 0.0 << true << std::uint64_t(0) << 0;
+    mne::test::new_row("float64 late start") << static_cast<int>(SampleFormat::Float64) << il << false << 0.0 << true
+                                             << std::uint64_t(1234) << 0;
+    mne::test::new_row("int32 digital bits (physical)") << static_cast<int>(SampleFormat::Int32) << il << false << 0.0
+                                                        << true << std::uint64_t(0) << 3;
+    mne::test::new_row("int16 offset (physical)") << static_cast<int>(SampleFormat::Int16) << il << false << 0.5 << true
+                                                  << std::uint64_t(0) << 0;
 }
 
 void TestFIFFRecorder::recordsNativeFormats()
 {
-    QFETCH(int, format);
-    QFETCH(int, layout);
-    QFETCH(bool, stim);
-    QFETCH(double, offset);
-    QFETCH(bool, direct);
-    QFETCH(quint64, first);
-    QFETCH(int, digital);
+    MNE_FETCH(int, format);
+    MNE_FETCH(int, layout);
+    MNE_FETCH(bool, stim);
+    MNE_FETCH(double, offset);
+    MNE_FETCH(bool, direct);
+    MNE_FETCH(std::uint64_t, first);
+    MNE_FETCH(int, digital);
     const auto fmt = static_cast<SampleFormat>(format);
     StreamInfo info = makeInfo(fmt, static_cast<SampleLayout>(layout), 3, stim);
     info.channels[2].offset = offset;
     info.channels[0].digitalBits = static_cast<std::uint8_t>(digital);
 
-    const QString path = m_dir.filePath(QStringLiteral("%1_raw.fif").arg(QTest::currentDataTag()).replace(' ', '_'));
+    std::string name = std::format("{}_raw.fif", mne::test::current_data_tag());
+    std::ranges::replace(name, ' ', '_');
+    const std::string path = mne::utf8_from_path(m_dir.file_path(name));
     FIFFRecorderOptions options;
     options.bufferSamples = 1000;
     options.directIo = direct;
     options.device = {"test", "", "Test amplifier", "test://42"};
     const std::size_t samples = 2500;
-    const Recorded r = record(info, path.toStdString(), samples, options, first);
-    QCOMPARE(r.files.size(), std::size_t(1));
-    QCOMPARE(r.stats.firstSample, first);
-    QCOMPARE(r.stats.samples, std::uint64_t(samples));
-    QCOMPARE(r.stats.lost, std::uint64_t(0));
-    QCOMPARE(r.stats.events, std::uint64_t(r.events.size()));
-    QCOMPARE(r.stats.buffers, std::uint64_t(3));
-    QCOMPARE(r.stats.files, std::size_t(1));
+    const Recorded r = record(info, path, samples, options, first);
+    MNE_COMPARE(r.files.size(), std::size_t(1));
+    MNE_COMPARE(r.stats.firstSample, first);
+    MNE_COMPARE(r.stats.samples, std::uint64_t(samples));
+    MNE_COMPARE(r.stats.lost, std::uint64_t(0));
+    MNE_COMPARE(r.stats.events, std::uint64_t(r.events.size()));
+    MNE_COMPARE(r.stats.buffers, std::uint64_t(3));
+    MNE_COMPARE(r.stats.files, std::size_t(1));
 #if defined(__APPLE__)
-    QCOMPARE(r.stats.directIo, direct);
+    MNE_COMPARE(r.stats.directIo, direct);
 #endif
 
     // MNE-CPP reads raw * cal * range of every stored sample.
-    Raw raw = read_raw_fif(path.toStdString()).value();
-    QCOMPARE(raw.first_samp, static_cast<fiff_int_t>(first));
-    QCOMPARE(raw.last_samp, static_cast<fiff_int_t>(first + samples - 1));
-    QCOMPARE(raw.info.device_info.type, QStringLiteral("test"));
-    QCOMPARE(raw.info.device_info.model, QStringLiteral("Test amplifier"));
-    QCOMPARE(raw.info.device_info.serial, QStringLiteral("test:42"));
-    QVERIFY((raw.info.description.find("lock=Free") != std::string::npos));
-    QVERIFY(raw.info.meas_date[0] > 1700000000);
+    Raw raw = read_raw_fif(path).value();
+    MNE_COMPARE(raw.first_samp, static_cast<fiff_int_t>(first));
+    MNE_COMPARE(raw.last_samp, static_cast<fiff_int_t>(first + samples - 1));
+    MNE_COMPARE(raw.info.device_info.type, std::string("test"));
+    MNE_COMPARE(raw.info.device_info.model, std::string("Test amplifier"));
+    MNE_COMPARE(raw.info.device_info.serial, std::string("test:42"));
+    MNE_VERIFY((raw.info.description.find("lock=Free") != std::string::npos));
+    MNE_VERIFY(raw.info.meas_date[0] > 1700000000);
     Eigen::MatrixXd data, times;
-    QVERIFY(raw.read_raw_segment(data, times));
+    MNE_VERIFY(raw.read_raw_segment(data, times));
     const std::size_t out = static_cast<std::size_t>(raw.info.nchan);
-    QCOMPARE(out, static_cast<std::size_t>(r.chNames.size()));
+    MNE_COMPARE(out, static_cast<std::size_t>(r.chNames.size()));
     for (std::size_t s = 0; s < samples; ++s) {
         for (std::size_t c = 0; c < out; ++c) {
             const double expected = r.stored[s * out + c] * raw.cals(static_cast<Eigen::Index>(c));
             if (data(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)) != expected) {
-                QFAIL(qPrintable(QStringLiteral("sample %1 channel %2: %3 != %4")
-                                     .arg(s)
-                                     .arg(c)
-                                     .arg(data(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)))
-                                     .arg(expected)));
+                MNE_FAIL(std::format("sample {} channel {}: {} != {}", s, c, data(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)), expected));
             }
         }
     }
-    FIFFStream stream(path.toStdU16String());
-    QVERIFY(stream.open());
+    FIFFStream stream(path);
+    MNE_VERIFY(stream.open());
     Annotations annotations;
     fiff_int_t origTime[2] = {0, 0};
-    QVERIFY(stream.read_annotations(stream.dirtree(), annotations, origTime));
-    QCOMPARE(origTime[0], raw.info.meas_date[0]);
-    QCOMPARE(annotations.size(), static_cast<int>(r.events.size()));
-    QCOMPARE(annotations[1].description, QStringLiteral("target"));
+    MNE_VERIFY(stream.read_annotations(stream.dirtree(), annotations, origTime));
+    MNE_COMPARE(origTime[0], raw.info.meas_date[0]);
+    MNE_COMPARE(annotations.size(), static_cast<int>(r.events.size()));
+    MNE_COMPARE(annotations[1].description, std::string("target"));
 
-    const QString result = checkWithMne(m_dir, spec(r, path, out));
-    QVERIFY2(result == QStringLiteral("OK") || result.startsWith(QStringLiteral("SKIP")), qPrintable(result));
-    if (result != QStringLiteral("OK")) {
-        Log::warning("{}", result.toStdString());
+    const std::string result = checkWithMne(m_dir, spec(r, path, out));
+    MNE_VERIFY2(result == std::string("OK") || result.starts_with(std::string("SKIP")), result);
+    if (result != std::string("OK")) {
+        Log::warning("{}", result);
     }
 }
 
@@ -768,46 +769,46 @@ void TestFIFFRecorder::recordsLostSamplesAsSkips()
     ring.capacitySamples = 64;
     ring.mirror = false;
     auto writer = StreamWriter::create(info, ring);
-    QVERIFY(writer);
-    const QString path = m_dir.filePath(QStringLiteral("lossy_raw.fif"));
+    MNE_VERIFY(writer);
+    const std::string path = mne::utf8_from_path(m_dir.file_path("lossy_raw.fif"));
     FIFFRecorderOptions options;
     options.bufferSamples = 512;
-    auto recorder = FIFFRecorder::start(writer->stream(), path.toStdString(), options);
-    QVERIFY(recorder);
+    auto recorder = FIFFRecorder::start(writer->stream(), path, options);
+    MNE_VERIFY(recorder);
     const std::size_t samples = 400000;
     for (std::uint64_t s = 0; s < samples; s += 32) {
-        QVERIFY(produce(*writer, info.format, s, 32));
+        MNE_VERIFY(produce(*writer, info.format, s, 32));
     }
     writer->finish();
-    QVERIFY(recorder->stop().ok());
+    MNE_VERIFY(recorder->stop().ok());
     const FIFFRecorderStats stats = recorder->stats();
-    QVERIFY2(stats.lost > 0, "the reader was expected to fall behind a 64-sample ring");
-    QCOMPARE(stats.samples, std::uint64_t(samples));
+    MNE_VERIFY2(stats.lost > 0, "the reader was expected to fall behind a 64-sample ring");
+    MNE_COMPARE(stats.samples, std::uint64_t(samples));
 
     // Every sample is either the produced value or a zero inside a BAD_ACQ_SKIP annotation.
-    Raw raw = read_raw_fif(path.toStdString()).value();
+    Raw raw = read_raw_fif(path).value();
     Eigen::MatrixXd data, times;
-    QVERIFY(raw.read_raw_segment(data, times));
-    QCOMPARE(data.cols(), static_cast<Eigen::Index>(samples));
-    FIFFStream stream(path.toStdU16String());
-    QVERIFY(stream.open());
+    MNE_VERIFY(raw.read_raw_segment(data, times));
+    MNE_COMPARE(data.cols(), static_cast<Eigen::Index>(samples));
+    FIFFStream stream(path);
+    MNE_VERIFY(stream.open());
     Annotations annotations;
     fiff_int_t origTime[2] = {0, 0};
-    QVERIFY(stream.read_annotations(stream.dirtree(), annotations, origTime));
+    MNE_VERIFY(stream.read_annotations(stream.dirtree(), annotations, origTime));
     std::vector<bool> skipped(samples, false);
     std::uint64_t total = 0;
-    QJsonArray expectedAnnotations;
+    mne::JSONArray expectedAnnotations;
     for (std::size_t i = 0; i < annotations.size(); ++i) {
-        QCOMPARE(annotations[i].description, std::string("BAD_ACQ_SKIP"));
+        MNE_COMPARE(annotations[i].description, std::string("BAD_ACQ_SKIP"));
         const auto first = static_cast<std::uint64_t>(std::llround(annotations[i].onset * kSfreq));
         const auto count = static_cast<std::uint64_t>(std::llround(annotations[i].duration * kSfreq));
         total += count;
         for (std::uint64_t s = first; s < first + count; ++s) {
             skipped[s] = true;
         }
-        expectedAnnotations.append(QJsonArray{static_cast<qint64>(first), static_cast<qint64>(count), "BAD_ACQ_SKIP"});
+        expectedAnnotations.append(mne::JSONArray{static_cast<std::int64_t>(first), static_cast<std::int64_t>(count), "BAD_ACQ_SKIP"});
     }
-    QCOMPARE(total, stats.lost);
+    MNE_COMPARE(total, stats.lost);
     std::vector<double> stored(samples * 9, 0.0);
     for (std::size_t s = 0; s < samples; ++s) {
         for (std::size_t c = 0; c < 8; ++c) {
@@ -815,7 +816,7 @@ void TestFIFFRecorder::recordsLostSamplesAsSkips()
             stored[s * 9 + c] = value;
             if (data(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)) !=
                 value * raw.cals(static_cast<Eigen::Index>(c))) {
-                QFAIL(qPrintable(QStringLiteral("sample %1 channel %2").arg(s).arg(c)));
+                MNE_FAIL(std::format("sample {} channel {}", s, c));
             }
         }
     }
@@ -826,16 +827,16 @@ void TestFIFFRecorder::recordsLostSamplesAsSkips()
     r.files = recorder->files();
     r.format = info.format;
     for (std::size_t c = 0; c < 8; ++c) {
-        r.chNames << QString::fromStdString(info.channels[c].name);
+        r.chNames.push_back(info.channels[c].name);
     }
-    r.chNames << QStringLiteral("STI 101");
-    QJsonObject check = spec(r, path, 9);
-    check[QStringLiteral("annotations")] = expectedAnnotations;
-    check[QStringLiteral("device_info")] = QJsonObject{{QStringLiteral("serial"), QStringLiteral("test:42")}};
-    const QString result = checkWithMne(m_dir, check);
-    QVERIFY2(result == QStringLiteral("OK") || result.startsWith(QStringLiteral("SKIP")), qPrintable(result));
-    if (result != QStringLiteral("OK")) {
-        Log::warning("{}", result.toStdString());
+    r.chNames.push_back(std::string("STI 101"));
+    mne::JSONObject check = spec(r, path, 9);
+    check[std::string("annotations")] = expectedAnnotations;
+    check[std::string("device_info")] = mne::JSONObject{{std::string("serial"), std::string("test:42")}};
+    const std::string result = checkWithMne(m_dir, check);
+    MNE_VERIFY2(result == std::string("OK") || result.starts_with(std::string("SKIP")), result);
+    if (result != std::string("OK")) {
+        Log::warning("{}", result);
     }
 }
 
@@ -846,30 +847,30 @@ void TestFIFFRecorder::splitsFiles()
     // 2 MiB parts of 16 float64 channels: the first keeps 1 MiB free for its annotations, as MNE-Python.
     StreamInfo info = makeInfo(SampleFormat::Float64, SampleLayout::Interleaved, 16, true);
     // The doubled separator checks that later parts keep the directory exactly as given.
-    const QString path = m_dir.path() + QStringLiteral("//split_raw.fif");
+    const std::string path = mne::utf8_from_path(m_dir.path()) + std::string("//split_raw.fif");
     FIFFRecorderOptions options;
     options.bufferSamples = 500;
     options.splitBytes = 2 * 1048576;
     options.device = {"test", "", "", ""};
     const std::size_t samples = 40000;
-    const Recorded r = record(info, path.toStdString(), samples, options);
-    QVERIFY(r.files.size() >= 3);
-    QCOMPARE(r.stats.files, r.files.size());
-    QCOMPARE(QString::fromStdString(r.files[0]), path);
-    QCOMPARE(QString::fromStdString(r.files[1]), m_dir.path() + QStringLiteral("//split_raw-1.fif"));
+    const Recorded r = record(info, path, samples, options);
+    MNE_VERIFY(r.files.size() >= 3);
+    MNE_COMPARE(r.stats.files, r.files.size());
+    MNE_COMPARE(r.files[0], path);
+    MNE_COMPARE(r.files[1], mne::utf8_from_path(m_dir.path()) + std::string("//split_raw-1.fif"));
     std::uint64_t next = 0;
     for (const std::string& part : r.files) {
-        QVERIFY(QFileInfo(QString::fromStdString(part)).size() <= static_cast<qint64>(options.splitBytes));
-        Raw raw = read_raw_fif(QString::fromStdString(part).toStdString()).value();
-        QCOMPARE(raw.first_samp, static_cast<fiff_int_t>(next));
+        MNE_VERIFY(std::filesystem::file_size(mne::path_from_utf8(part)) <= options.splitBytes);
+        Raw raw = read_raw_fif(part).value();
+        MNE_COMPARE(raw.first_samp, static_cast<fiff_int_t>(next));
         next = static_cast<std::uint64_t>(raw.last_samp) + 1;
     }
-    QCOMPARE(next, std::uint64_t(samples));
+    MNE_COMPARE(next, std::uint64_t(samples));
 
-    const QString result = checkWithMne(m_dir, spec(r, path, 17));
-    QVERIFY2(result == QStringLiteral("OK") || result.startsWith(QStringLiteral("SKIP")), qPrintable(result));
-    if (result != QStringLiteral("OK")) {
-        Log::warning("{}", result.toStdString());
+    const std::string result = checkWithMne(m_dir, spec(r, path, 17));
+    MNE_VERIFY2(result == std::string("OK") || result.starts_with(std::string("SKIP")), result);
+    if (result != std::string("OK")) {
+        Log::warning("{}", result);
     }
 }
 
@@ -877,8 +878,8 @@ void TestFIFFRecorder::splitsFiles()
 
 void TestFIFFRecorder::recordsBids()
 {
-    const QString root = m_dir.filePath(QStringLiteral("bids"));
-    const BIDSPath bids(path_from_utf8(root.toStdString()), "01", "1", "oddball");
+    const std::string root = mne::utf8_from_path(m_dir.file_path("bids"));
+    const BIDSPath bids(path_from_utf8(root), "01", "1", "oddball");
     StreamInfo info = makeInfo(SampleFormat::Int16, SampleLayout::Interleaved, 4, false);
     FIFFRecorderOptions options;
     options.datasetName = "Recorder test";
@@ -886,22 +887,22 @@ void TestFIFFRecorder::recordsBids()
     options.device = {"test", "", "Test amplifier", "test://42"};
 
     auto writer = StreamWriter::create(info);
-    QVERIFY(writer);
+    MNE_VERIFY(writer);
     auto reference = writer->stream().reader(StreamReader::ReadMode::Lossless);
     auto recorder = FIFFRecorder::start(writer->stream(), bids, options);
-    QVERIFY(recorder);
+    MNE_VERIFY(recorder);
     std::vector<StreamEvent> events = {{100, 0, 1}, {1100, 0, 2}, {2100, 0, 1}};
-    QVERIFY(produce(*writer, info.format, 0, 3000, events));
+    MNE_VERIFY(produce(*writer, info.format, 0, 3000, events));
     writer->finish();
     const std::vector<double> rawValues = drainRaw(*reference);
-    QVERIFY(recorder->stop().ok());
+    MNE_VERIFY(recorder->stop().ok());
 
-    const QString fif = root + QStringLiteral("/sub-01/ses-1/meg/sub-01_ses-1_task-oddball_meg.fif");
-    QCOMPARE(QDir::fromNativeSeparators(QString::fromStdString(recorder->files().front())), fif); // Windows joins with '\\'
+    const std::string fif = root + std::string("/sub-01/ses-1/meg/sub-01_ses-1_task-oddball_meg.fif");
+    MNE_COMPARE(slashes(recorder->files().front()), fif); // Windows joins with '\\'
     for (const char* sidecar : {"/dataset_description.json", "/sub-01/ses-1/meg/sub-01_ses-1_task-oddball_meg.json",
                                 "/sub-01/ses-1/meg/sub-01_ses-1_task-oddball_channels.tsv",
                                 "/sub-01/ses-1/meg/sub-01_ses-1_task-oddball_events.tsv"}) {
-        QVERIFY2(QFileInfo::exists(root + QString::fromLatin1(sidecar)), sidecar);
+        MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(root + std::string(sidecar))), sidecar);
     }
 
     Recorded r;
@@ -917,81 +918,83 @@ void TestFIFFRecorder::recordsBids()
         }
         r.stored[s * 5 + 4] = stim[s];
         if (s < 4) {
-            r.chNames << QString::fromStdString(info.channels[s].name);
+            r.chNames.push_back(info.channels[s].name);
         }
     }
-    r.chNames << QStringLiteral("STI 101");
-    QJsonObject check = spec(r, fif, 5);
-    check[QStringLiteral("bids")] =
-        QJsonObject{{QStringLiteral("root"), root}, {QStringLiteral("subject"), QStringLiteral("01")}, {QStringLiteral("session"), QStringLiteral("1")}, {QStringLiteral("task"), QStringLiteral("oddball")}};
-    const QString result = checkWithMne(m_dir, check);
-    QVERIFY2(result == QStringLiteral("OK") || result.startsWith(QStringLiteral("SKIP")), qPrintable(result));
-    if (result != QStringLiteral("OK")) {
-        Log::warning("{}", result.toStdString());
+    r.chNames.push_back(std::string("STI 101"));
+    mne::JSONObject check = spec(r, fif, 5);
+    check[std::string("bids")] =
+        mne::JSONObject{{std::string("root"), root}, {std::string("subject"), std::string("01")}, {std::string("session"), std::string("1")}, {std::string("task"), std::string("oddball")}};
+    const std::string result = checkWithMne(m_dir, check);
+    MNE_VERIFY2(result == std::string("OK") || result.starts_with(std::string("SKIP")), result);
+    if (result != std::string("OK")) {
+        Log::warning("{}", result);
     }
 
     // A split BIDS recording names every part split-NN, the first renamed once the second exists.
-    const QString splitRoot = m_dir.filePath(QStringLiteral("bids_split"));
-    BIDSPath split(path_from_utf8(splitRoot.toStdString()), "02", "", "rest");
+    const std::string splitRoot = mne::utf8_from_path(m_dir.file_path("bids_split"));
+    BIDSPath split(path_from_utf8(splitRoot), "02", "", "rest");
     split.set_run("1");
     StreamInfo wide = makeInfo(SampleFormat::Float64, SampleLayout::Interleaved, 32, false);
     options.datasetName.clear();
     options.splitBytes = 2 * 1048576;
     options.bufferSamples = 200;
     auto splitWriter = StreamWriter::create(wide);
-    QVERIFY(splitWriter);
+    MNE_VERIFY(splitWriter);
     auto splitRecorder = FIFFRecorder::start(splitWriter->stream(), split, options);
-    QVERIFY(splitRecorder);
+    MNE_VERIFY(splitRecorder);
     for (std::uint64_t s = 0; s < 12000; s += 1000) {
-        QVERIFY(produce(*splitWriter, wide.format, s, 1000));
+        MNE_VERIFY(produce(*splitWriter, wide.format, s, 1000));
     }
     splitWriter->finish();
-    QVERIFY(splitRecorder->stop().ok());
+    MNE_VERIFY(splitRecorder->stop().ok());
     const auto files = splitRecorder->files();
-    QVERIFY(files.size() >= 2);
-    QCOMPARE(QDir::fromNativeSeparators(QString::fromStdString(files[0])),
-             splitRoot + QStringLiteral("/sub-02/meg/sub-02_task-rest_run-01_split-01_meg.fif"));
-    QCOMPARE(QDir::fromNativeSeparators(QString::fromStdString(files[1])),
-             splitRoot + QStringLiteral("/sub-02/meg/sub-02_task-rest_run-01_split-02_meg.fif"));
-    QVERIFY(!QFileInfo::exists(splitRoot + QStringLiteral("/sub-02/meg/sub-02_task-rest_run-01_meg.fif")));
+    MNE_VERIFY(files.size() >= 2);
+    MNE_COMPARE(slashes(files[0]),
+                splitRoot + std::string("/sub-02/meg/sub-02_task-rest_run-01_split-01_meg.fif"));
+    MNE_COMPARE(slashes(files[1]),
+                splitRoot + std::string("/sub-02/meg/sub-02_task-rest_run-01_split-02_meg.fif"));
+    MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(splitRoot + std::string("/sub-02/meg/sub-02_task-rest_run-01_meg.fif"))));
 }
 
 //=============================================================================================================
 
 void TestFIFFRecorder::survivesSigkill()
 {
-    const QString path = m_dir.filePath(QStringLiteral("killed_raw.fif"));
-    QProcess child;
-    child.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--record-child"), path});
-    QVERIFY(child.waitForStarted());
+    const std::string path = mne::utf8_from_path(m_dir.file_path("killed_raw.fif"));
+    mne::test::ChildProcess child(mne::test::sibling_executable("test_acq_fiff_recorder"), {"--record-child", path});
+    MNE_VERIFY(child.wait_for_started());
     std::uint64_t flushed = 0;
+    std::size_t read = 0;
     const auto deadline = std::chrono::steady_clock::now() + 60s;
     while (flushed < 2000 && std::chrono::steady_clock::now() < deadline) {
-        if (child.waitForReadyRead(1000)) {
-            while (child.canReadLine()) {
-                const QByteArray line = child.readLine().trimmed();
-                if (line.startsWith("flushed ")) {
-                    flushed = line.mid(8).toULongLong();
+        if (child.wait_for_more_output(read, 1000ms)) {
+            const std::string out = child.std_out();
+            for (std::size_t end = out.find('\n', read); end != std::string::npos; end = out.find('\n', read)) {
+                const std::string_view line = mne::trimmed(std::string_view(out).substr(read, end - read));
+                if (line.starts_with("flushed ")) {
+                    static_cast<void>(std::from_chars(line.data() + 8, line.data() + line.size(), flushed));
                 }
+                read = end + 1;
             }
         }
-        QVERIFY2(child.state() == QProcess::Running, child.readAllStandardError().constData());
+        MNE_VERIFY2(child.running(), child.std_err());
     }
-    QVERIFY(flushed >= 2000);
+    MNE_VERIFY(flushed >= 2000);
     child.kill(); // SIGKILL on POSIX, TerminateProcess on Windows
-    QVERIFY(child.waitForFinished(10000));
+    MNE_VERIFY(child.wait_for_finished(10000ms));
 
     // Everything reported as flushed is there, in whole buffers, and identical to what was produced.
-    Raw raw = read_raw_fif(path.toStdString()).value();
-    QCOMPARE(raw.first_samp, 0);
+    Raw raw = read_raw_fif(path).value();
+    MNE_COMPARE(raw.first_samp, 0);
     const auto samples = static_cast<std::uint64_t>(raw.last_samp) + 1;
-    QVERIFY2(samples >= flushed, qPrintable(QStringLiteral("%1 < %2").arg(samples).arg(flushed)));
-    QCOMPARE(samples % 100, std::uint64_t(0));
+    MNE_VERIFY2(samples >= flushed, std::format("{} < {}", samples, flushed));
+    MNE_COMPARE(samples % 100, std::uint64_t(0));
     Eigen::MatrixXd data, times;
-    QVERIFY(raw.read_raw_segment(data, times));
+    MNE_VERIFY(raw.read_raw_segment(data, times));
     Recorded r;
     r.format = SampleFormat::Int16;
-    r.files = {path.toStdString()};
+    r.files = {path};
     const std::size_t n = static_cast<std::size_t>(samples);
     std::vector<StreamEvent> events;
     for (std::uint64_t s = 0; s < samples; s += 50) {
@@ -1004,24 +1007,24 @@ void TestFIFFRecorder::survivesSigkill()
             r.stored[s * 5 + c] = sampleValue(SampleFormat::Int16, s, c);
             if (data(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)) !=
                 r.stored[s * 5 + c] * raw.cals(static_cast<Eigen::Index>(c))) {
-                QFAIL(qPrintable(QStringLiteral("sample %1 channel %2").arg(s).arg(c)));
+                MNE_FAIL(std::format("sample {} channel {}", s, c));
             }
         }
         r.stored[s * 5 + 4] = stim[s];
-        QCOMPARE(data(4, static_cast<Eigen::Index>(s)), stim[s]);
+        MNE_COMPARE(data(4, static_cast<Eigen::Index>(s)), stim[s]);
     }
     for (int c = 0; c < 4; ++c) {
-        r.chNames << QStringLiteral("EEG %1").arg(c + 1);
+        r.chNames.push_back(std::format("EEG {}", c + 1));
     }
-    r.chNames << QStringLiteral("STI 101");
+    r.chNames.push_back(std::string("STI 101"));
     // The annotations are written on stop(), which the killed writer never reached.
-    QJsonObject check = spec(r, path, 5);
-    check[QStringLiteral("annotations")] = QJsonArray();
-    check[QStringLiteral("device_info")] = QJsonObject{{QStringLiteral("serial"), QStringLiteral("test:42")}};
-    const QString result = checkWithMne(m_dir, check);
-    QVERIFY2(result == QStringLiteral("OK") || result.startsWith(QStringLiteral("SKIP")), qPrintable(result));
-    if (result != QStringLiteral("OK")) {
-        Log::warning("{}", result.toStdString());
+    mne::JSONObject check = spec(r, path, 5);
+    check[std::string("annotations")] = mne::JSONArray();
+    check[std::string("device_info")] = mne::JSONObject{{std::string("serial"), std::string("test:42")}};
+    const std::string result = checkWithMne(m_dir, check);
+    MNE_VERIFY2(result == std::string("OK") || result.starts_with(std::string("SKIP")), result);
+    if (result != std::string("OK")) {
+        Log::warning("{}", result);
     }
 }
 
@@ -1030,25 +1033,25 @@ void TestFIFFRecorder::survivesSigkill()
 void TestFIFFRecorder::reportsErrors()
 {
     auto writer = StreamWriter::create(makeInfo(SampleFormat::Float32, SampleLayout::Interleaved, 2, false));
-    QVERIFY(writer);
-    const std::string path = m_dir.filePath(QStringLiteral("errors_raw.fif")).toStdString();
+    MNE_VERIFY(writer);
+    const std::string path = mne::utf8_from_path(m_dir.file_path("errors_raw.fif"));
 
     FIFFRecorderOptions options;
     options.splitBytes = 2147483649ULL;
-    QVERIFY(isError(FIFFRecorder::start(writer->stream(), path, options).error(), StreamErrorCode::InvalidParameter,
-                    "splitBytes above 2 GiB"));
+    MNE_VERIFY(isError(FIFFRecorder::start(writer->stream(), path, options).error(), StreamErrorCode::InvalidParameter,
+                       "splitBytes above 2 GiB"));
     options.splitBytes = 65536;
-    QVERIFY(isError(FIFFRecorder::start(writer->stream(), path, options).error(), StreamErrorCode::InvalidParameter,
-                    "splitBytes smaller than the header and one buffer"));
+    MNE_VERIFY(isError(FIFFRecorder::start(writer->stream(), path, options).error(), StreamErrorCode::InvalidParameter,
+                       "splitBytes smaller than the header and one buffer"));
     options = {};
     options.bufferSamples = std::size_t(1) << 30U;
-    QVERIFY(isError(FIFFRecorder::start(writer->stream(), path, options).error(), StreamErrorCode::InvalidParameter,
-                    "bufferSamples too large for a FIFF tag"));
+    MNE_VERIFY(isError(FIFFRecorder::start(writer->stream(), path, options).error(), StreamErrorCode::InvalidParameter,
+                       "bufferSamples too large for a FIFF tag"));
 
     // A directory where the file should be.
-    QCOMPARE(FIFFRecorder::start(writer->stream(), m_dir.path().toStdString()).error().code(), StreamErrorCode::DeviceIo);
-    QVERIFY(isError(FIFFRecorder::start(SampleStream(), path).error(), StreamErrorCode::InvalidState,
-                    "the stream has no description"));
+    MNE_COMPARE(FIFFRecorder::start(writer->stream(), mne::utf8_from_path(m_dir.path())).error().code(), StreamErrorCode::DeviceIo);
+    MNE_VERIFY(isError(FIFFRecorder::start(SampleStream(), path).error(), StreamErrorCode::InvalidState,
+                       "the stream has no description"));
 
     // Samples in GPU memory are not for the CPU to write to disk.
     const StreamInfo plain = makeInfo(SampleFormat::Float32, SampleLayout::Interleaved, 2, false);
@@ -1061,50 +1064,50 @@ void TestFIFFRecorder::reportsErrors()
     onGpu.external.bytes = kGpuSamples * plain.frameBytes();
     onGpu.external.memory = {RingMemoryKind::Device, 0};
     auto gpuWriter = StreamWriter::create(plain, onGpu);
-    QVERIFY(gpuWriter);
-    QCOMPARE(FIFFRecorder::start(gpuWriter->stream(), path).error().code(), StreamErrorCode::DeviceMemory);
+    MNE_VERIFY(gpuWriter);
+    MNE_COMPARE(FIFFRecorder::start(gpuWriter->stream(), path).error().code(), StreamErrorCode::DeviceMemory);
 
     StreamInfo complex = makeInfo(SampleFormat::ComplexFloat32, SampleLayout::Interleaved, 2, false);
     auto complexWriter = StreamWriter::create(complex);
-    QVERIFY(complexWriter);
-    QCOMPARE(FIFFRecorder::start(complexWriter->stream(), path).error().code(), StreamErrorCode::UnsupportedFormat);
+    MNE_VERIFY(complexWriter);
+    MNE_COMPARE(FIFFRecorder::start(complexWriter->stream(), path).error().code(), StreamErrorCode::UnsupportedFormat);
     StreamInfo irregular = makeInfo(SampleFormat::Float32, SampleLayout::Interleaved, 2, false);
     irregular.sfreq = 0.0;
     auto irregularWriter = StreamWriter::create(irregular);
-    QVERIFY(irregularWriter);
-    QVERIFY(isError(FIFFRecorder::start(irregularWriter->stream(), path).error(), StreamErrorCode::UnsupportedFormat,
-                    "FIFF raw data needs a sampling rate"));
+    MNE_VERIFY(irregularWriter);
+    MNE_VERIFY(isError(FIFFRecorder::start(irregularWriter->stream(), path).error(), StreamErrorCode::UnsupportedFormat,
+                       "FIFF raw data needs a sampling rate"));
 
     SampleStreamOptions oneReader;
     oneReader.maxReaders = 1;
     auto full = StreamWriter::create(makeInfo(SampleFormat::Float32, SampleLayout::Interleaved, 2, false), oneReader);
-    QVERIFY(full);
+    MNE_VERIFY(full);
     auto taken = full->stream().reader(StreamReader::ReadMode::Lossless);
-    QVERIFY(taken);
-    QCOMPARE(FIFFRecorder::start(full->stream(), path).error().code(), StreamErrorCode::TooManyReaders);
+    MNE_VERIFY(taken);
+    MNE_COMPARE(FIFFRecorder::start(full->stream(), path).error().code(), StreamErrorCode::TooManyReaders);
 
     // BIDS labels are alphanumeric, and root, subject and task are required.
-    const std::filesystem::path root = path_from_utf8(m_dir.filePath(QStringLiteral("bad_bids")).toStdString());
+    const std::filesystem::path root = m_dir.file_path("bad_bids");
     BIDSPath badRun(root, "01", "", "x");
     badRun.set_run("1-2");
     BIDSPath badAcquisition(root, "01", "", "x");
     badAcquisition.set_acquisition("a-b");
     for (const BIDSPath& bad : {BIDSPath({}, "01", "", "x"), BIDSPath(root, "", "", "x"), BIDSPath(root, "0_1", "", "x"),
                                 BIDSPath(root, "01", "", ""), BIDSPath(root, "01", "a b", "x"), badRun, badAcquisition}) {
-        QVERIFY(isError(FIFFRecorder::start(writer->stream(), bad).error(), StreamErrorCode::InvalidParameter,
-                        "BIDS needs a root, and alphanumeric subject and task labels"));
+        MNE_VERIFY(isError(FIFFRecorder::start(writer->stream(), bad).error(), StreamErrorCode::InvalidParameter,
+                           "BIDS needs a root, and alphanumeric subject and task labels"));
     }
     // The recorder numbers split parts itself.
     BIDSPath withSplit(root, "01", "", "x");
     withSplit.set_split("1");
-    QVERIFY(isError(FIFFRecorder::start(writer->stream(), withSplit).error(), StreamErrorCode::InvalidParameter,
-                    "BIDS split parts are numbered by the recorder"));
+    MNE_VERIFY(isError(FIFFRecorder::start(writer->stream(), withSplit).error(), StreamErrorCode::InvalidParameter,
+                       "BIDS split parts are numbered by the recorder"));
 
     // A thread policy the system refuses fails start().
     options = {};
     options.thread.cpus = {100000};
     const StreamError refused = FIFFRecorder::start(writer->stream(), path, options).error();
-    QVERIFY(refused.code() == StreamErrorCode::InvalidParameter || refused.code() == StreamErrorCode::PlatformUnsupported);
+    MNE_VERIFY(refused.code() == StreamErrorCode::InvalidParameter || refused.code() == StreamErrorCode::PlatformUnsupported);
 }
 
 //=============================================================================================================
@@ -1112,36 +1115,36 @@ void TestFIFFRecorder::reportsErrors()
 void TestFIFFRecorder::reportsDiskFailure()
 {
 #if defined(_WIN32)
-    QSKIP("RLIMIT_FSIZE is POSIX");
+    MNE_SKIP("RLIMIT_FSIZE is POSIX");
 #else
     // A file size limit makes the writes fail with EFBIG; stop() reports it.
     auto writer = StreamWriter::create(makeInfo(SampleFormat::Float64, SampleLayout::Interleaved, 8, false));
-    QVERIFY(writer);
-    const QString path = m_dir.filePath(QStringLiteral("full_raw.fif"));
+    MNE_VERIFY(writer);
+    const std::string path = mne::utf8_from_path(m_dir.file_path("full_raw.fif"));
     FIFFRecorderOptions options;
     options.bufferSamples = 100;
-    auto recorder = FIFFRecorder::start(writer->stream(), path.toStdString(), options);
-    QVERIFY(recorder);
+    auto recorder = FIFFRecorder::start(writer->stream(), path, options);
+    MNE_VERIFY(recorder);
     rlimit original{};
-    QCOMPARE(getrlimit(RLIMIT_FSIZE, &original), 0);
+    MNE_COMPARE(getrlimit(RLIMIT_FSIZE, &original), 0);
     const auto previous = std::signal(SIGXFSZ, SIG_IGN);
     rlimit limited = original;
     limited.rlim_cur = 64 * 1024;
-    QCOMPARE(setrlimit(RLIMIT_FSIZE, &limited), 0);
+    MNE_COMPARE(setrlimit(RLIMIT_FSIZE, &limited), 0);
     for (std::uint64_t s = 0; s < 4000; s += 100) {
-        QVERIFY(produce(*writer, SampleFormat::Float64, s, 100));
+        MNE_VERIFY(produce(*writer, SampleFormat::Float64, s, 100));
     }
     writer->finish();
     const StreamError error = recorder->stop();
-    QCOMPARE(setrlimit(RLIMIT_FSIZE, &original), 0);
+    MNE_COMPARE(setrlimit(RLIMIT_FSIZE, &original), 0);
     std::signal(SIGXFSZ, previous);
-    QCOMPARE(error.code(), StreamErrorCode::DeviceIo);
-    QVERIFY(!recorder->isRecording());
-    QCOMPARE(recorder->stop().code(), StreamErrorCode::DeviceIo);
+    MNE_COMPARE(error.code(), StreamErrorCode::DeviceIo);
+    MNE_VERIFY(!recorder->isRecording());
+    MNE_COMPARE(recorder->stop().code(), StreamErrorCode::DeviceIo);
 
     // What reached the disk is still readable.
-    Raw raw = read_raw_fif(path.toStdString()).value();
-    QVERIFY(raw.last_samp >= 0);
+    Raw raw = read_raw_fif(path).value();
+    MNE_VERIFY(raw.last_samp >= 0);
 #endif
 }
 
@@ -1150,25 +1153,25 @@ void TestFIFFRecorder::reportsDiskFailure()
 void TestFIFFRecorder::reportsSidecarFailure()
 {
 #if defined(_WIN32)
-    QSKIP("directory permissions are POSIX");
+    MNE_SKIP("directory permissions are POSIX");
 #else
     if (geteuid() == 0) {
-        QSKIP("root ignores directory permissions");
+        MNE_SKIP("root ignores directory permissions");
     }
     // The data reach the open file; the BIDS sidecars that stop() writes next to it cannot be created.
-    const QString root = m_dir.filePath(QStringLiteral("bids_readonly"));
+    const std::string root = mne::utf8_from_path(m_dir.file_path("bids_readonly"));
     auto writer = StreamWriter::create(makeInfo(SampleFormat::Float32, SampleLayout::Interleaved, 2, false));
-    QVERIFY(writer);
-    auto recorder = FIFFRecorder::start(writer->stream(), BIDSPath(path_from_utf8(root.toStdString()), "01", "", "rest"));
-    QVERIFY(recorder);
-    QVERIFY(produce(*writer, SampleFormat::Float32, 0, 100));
+    MNE_VERIFY(writer);
+    auto recorder = FIFFRecorder::start(writer->stream(), BIDSPath(path_from_utf8(root), "01", "", "rest"));
+    MNE_VERIFY(recorder);
+    MNE_VERIFY(produce(*writer, SampleFormat::Float32, 0, 100));
     writer->finish();
-    const QString megDir = root + QStringLiteral("/sub-01/meg");
-    QVERIFY(QFile::setPermissions(megDir, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+    const std::string megDir = root + std::string("/sub-01/meg");
+    MNE_VERIFY(setPermissions(megDir, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec));
     const StreamError error = recorder->stop();
-    QVERIFY(QFile::setPermissions(megDir, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
-    QVERIFY(isError(error, StreamErrorCode::DeviceIo,
-                    "cannot write the BIDS sidecars of " + recorder->files().front()));
+    MNE_VERIFY(setPermissions(megDir, std::filesystem::perms::owner_all));
+    MNE_VERIFY(isError(error, StreamErrorCode::DeviceIo,
+                       "cannot write the BIDS sidecars of " + recorder->files().front()));
 #endif
 }
 
@@ -1177,36 +1180,36 @@ void TestFIFFRecorder::reportsSidecarFailure()
 void TestFIFFRecorder::lifeCycle()
 {
     FIFFRecorder empty;
-    QVERIFY(!empty.isRecording());
-    QVERIFY(empty.stop().ok());
-    QVERIFY(empty.files().empty());
-    QCOMPARE(empty.stats().samples, std::uint64_t(0));
+    MNE_VERIFY(!empty.isRecording());
+    MNE_VERIFY(empty.stop().ok());
+    MNE_VERIFY(empty.files().empty());
+    MNE_COMPARE(empty.stats().samples, std::uint64_t(0));
 
     auto writer = StreamWriter::create(makeInfo(SampleFormat::Float32, SampleLayout::Interleaved, 2, false));
-    QVERIFY(writer);
-    const QString path = m_dir.filePath(QStringLiteral("nested/dir/life_raw.fif"));
-    auto started = FIFFRecorder::start(writer->stream(), path.toStdString());
-    QVERIFY(started);
+    MNE_VERIFY(writer);
+    const std::string path = mne::utf8_from_path(m_dir.file_path("nested/dir/life_raw.fif"));
+    auto started = FIFFRecorder::start(writer->stream(), path);
+    MNE_VERIFY(started);
     FIFFRecorder recorder = std::move(*started);
-    QVERIFY(recorder.isRecording());
-    QCOMPARE(recorder.files().size(), std::size_t(1));
-    QVERIFY(produce(*writer, SampleFormat::Float32, 0, 1500));
+    MNE_VERIFY(recorder.isRecording());
+    MNE_COMPARE(recorder.files().size(), std::size_t(1));
+    MNE_VERIFY(produce(*writer, SampleFormat::Float32, 0, 1500));
 
     // Moving onto a recording stops the old one; stop() records everything committed so far.
     FIFFRecorder other = std::move(recorder);
-    QVERIFY(!recorder.isRecording()); // NOLINT(bugprone-use-after-move,clang-analyzer-cplusplus.Move): a moved-from recorder is empty
-    QVERIFY(other.stop().ok());
-    QVERIFY(other.stop().ok());
-    QVERIFY(!other.isRecording());
-    QCOMPARE(other.stats().samples, std::uint64_t(1500));
-    QCOMPARE(other.stats().buffers, std::uint64_t(2)); // 1 s default buffer
-    auto second = FIFFRecorder::start(writer->stream(), m_dir.filePath(QStringLiteral("second_raw.fif")).toStdString());
-    QVERIFY(second);
+    MNE_VERIFY(!recorder.isRecording()); // NOLINT(bugprone-use-after-move,clang-analyzer-cplusplus.Move): a moved-from recorder is empty
+    MNE_VERIFY(other.stop().ok());
+    MNE_VERIFY(other.stop().ok());
+    MNE_VERIFY(!other.isRecording());
+    MNE_COMPARE(other.stats().samples, std::uint64_t(1500));
+    MNE_COMPARE(other.stats().buffers, std::uint64_t(2)); // 1 s default buffer
+    auto second = FIFFRecorder::start(writer->stream(), mne::utf8_from_path(m_dir.file_path("second_raw.fif")));
+    MNE_VERIFY(second);
     other = std::move(*second);
-    QVERIFY(other.isRecording());
+    MNE_VERIFY(other.isRecording());
     other = FIFFRecorder();
-    Raw raw = read_raw_fif(path.toStdString()).value();
-    QCOMPARE(raw.last_samp, 1499);
+    Raw raw = read_raw_fif(path).value();
+    MNE_COMPARE(raw.last_samp, 1499);
 }
 
 //=============================================================================================================
@@ -1216,9 +1219,6 @@ int main(int argc, char* argv[])
     if (argc == 3 && std::strcmp(argv[1], "--record-child") == 0) {
         return recordChild(argv[2]);
     }
-    QCoreApplication app(argc, argv);
-    TestFIFFRecorder test;
-    return QTest::qExec(&test, argc, argv);
+    using MneTestSuite = TestFIFFRecorder;
+    return mne::test::run<TestFIFFRecorder>("TestFIFFRecorder", {MNE_TEST(convertsInfo), MNE_TEST(refusesInfoWithoutFiff), MNE_TEST_DATA(recordsNativeFormats), MNE_TEST(recordsLostSamplesAsSkips), MNE_TEST(splitsFiles), MNE_TEST(recordsBids), MNE_TEST(survivesSigkill), MNE_TEST(reportsErrors), MNE_TEST(reportsDiskFailure), MNE_TEST(reportsSidecarFailure), MNE_TEST(lifeCycle)}, argc, argv);
 }
-
-#include "test_acq_fiff_recorder.moc"

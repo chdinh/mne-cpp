@@ -5,19 +5,9 @@
 cmake_minimum_required(VERSION 3.14)
 project(test_acq_devices LANGUAGES CXX)
 
-set(CMAKE_AUTOMOC ON)
+add_executable(${PROJECT_NAME} test_acq_devices.cpp)
 
-set(QT_REQUIRED_COMPONENTS Core Test)
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
-
-if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
-    qt_add_executable(${PROJECT_NAME} MANUAL_FINALIZATION test_acq_devices.cpp)
-else()
-    add_executable(${PROJECT_NAME} test_acq_devices.cpp)
-endif()
-
-target_link_libraries(${PROJECT_NAME} PRIVATE Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Test mne_acq mne_network mne_base)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_acq mne_base mne_network)
 
 # A stand-in for the eego SDK library, loaded by the eego:// driver under test
 add_library(eego_sdk_stub SHARED eego_sdk_stub.cpp)
@@ -35,10 +25,6 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE BRAINFLOW_STUB="$<TARGET_FILE
                                                    BRAINFLOW_STREAM_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/brainflow_stream.py")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE)
-
-if(QT_VERSION_MAJOR EQUAL 6)
-    qt_finalize_executable(${PROJECT_NAME})
-endif()
 
 mne_add_test(${PROJECT_NAME}
     LABELS unit
