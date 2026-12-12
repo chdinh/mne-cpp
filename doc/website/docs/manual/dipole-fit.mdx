@@ -1,82 +1,52 @@
 ---
-title: MNE Dipole Fit
-sidebar_label: MNE Dipole Fit
+title: Dipole fitting
+sidebar_label: Dipole fitting
 sidebar_position: 11
 ---
 
-# MNE Dipole Fit
+# Dipole fitting
 
-MNE Dipole Fit is a GUI/CLI application for **sequential equivalent current dipole (ECD) fitting**. It localizes focal brain activity by fitting one or more dipoles to MEG/EEG evoked data at each time point, finding the source position, orientation, and amplitude that best explain the measured field pattern.
+Sequential **equivalent current dipole (ECD) fitting** localises focal brain activity: at each time of a window, one
+current dipole whose position, orientation and amplitude best explain the measured MEG and EEG field.
 
 <Connections topic="dipole-fitting" context="manual" />
 
-This application is a C++ port of the original MNE-C `mne_dipole_fit` tool, enhanced with a 3D visualization of fitted dipoles on the cortical surface.
+In MNE-CPP 3.0 dipoles are fitted in two places, with the same library (`DipoleFit` of `mne_inv`, a C++ port of
+MNE-C's `mne_dipole_fit`):
 
-## How It Works
+- the [**Dipoles** step of MNE Analyze](analyze.mdx#dipoles): fit, show in the brain and the MRI, inspect, select,
+  save and load, with undo and redo, in the window, headless and for agents (`analyze.dipoles.*`);
+- the command-line tool [**mne_dipole_fit**](tools-dipole-fit.mdx), for scripts.
 
-1. **Load data** — evoked FIFF file, noise covariance, BEM model (or sphere model), and optional MRI transformation.
-2. **Fit dipoles** — at each time point in the specified range, the algorithm performs a non-linear least-squares fit to find the dipole position, orientation, and amplitude that minimize the residual field. An initial grid search over precomputed guess points provides starting estimates.
-3. **Visualize** — fitted dipoles are displayed on the FreeSurfer cortical surface in a 3D viewer, colour-coded by goodness-of-fit.
+The window of `mne_dipole_fit` (`--gui`) of 2.x is removed; see [Migrating from 2.x](mne-analyze-migration.mdx#from-the-mne_dipole_fit-gui).
 
-## Command-Line Options
+## How it works
 
-MNE Dipole Fit accepts the same command-line options as the original MNE-C tool:
-
-| Option | Description |
-|---|---|
-| `--meas <file>` | Evoked data file (FIFF) |
-| `--set <n>` | Data set number in the evoked file (default: 1) |
-| `--bad <file>` | File listing bad channel names |
-| `--noise <file>` | Noise covariance file |
-| `--gradnoise <val>` | Gradiometer noise override (fT/cm) |
-| `--magnoise <val>` | Magnetometer noise override (fT) |
-| `--eegnoise <val>` | EEG noise override (µV) |
-| `--reg <val>` | Regularization factor for noise covariance (default: 0.1 for MEG, 0.1 for EEG) |
-| `--gradreg <val>` | Gradiometer regularization override |
-| `--magreg <val>` | Magnetometer regularization override |
-| `--eegreg <val>` | EEG regularization override |
-| `--tmin <ms>` | Start of fitting interval (ms) |
-| `--tmax <ms>` | End of fitting interval (ms) |
-| `--tstep <ms>` | Time step between fitted dipoles (ms) |
-| `--integ <ms>` | Integration time over response (ms) |
-| `--bmin <ms>` | Baseline start (ms) |
-| `--bmax <ms>` | Baseline end (ms) |
-| `--bem <file>` | BEM model file (FIFF) |
-| `--origin <x:y:z>` | Sphere model origin (mm, MEG head frame) |
-| `--eegorigin <x:y:z>` | EEG sphere model origin |
-| `--eegscalp` | Scale EEG electrode positions to the scalp |
-| `--mri <file>` | Head-to-MRI transformation file |
-| `--accurate` | Use the accurate (slower) BEM formulation |
-| `--guess <file>` | Custom guess point file |
-| `--guessrad <mm>` | Radius of the guess point sphere (mm) |
-| `--guessrr <mm>` | Minimum distance between guess points (mm) |
-| `--dip <file>` | Output dipole file |
-| `--bdip <file>` | Output binary dipole file (FIFF) |
-
-### Example
-
-```bash
-mne_dipole_fit \
-  --meas audvis-ave.fif \
-  --set 1 \
-  --noise audvis-cov.fif \
-  --bem sample-5120-5120-5120-bem-sol.fif \
-  --mri sample-head_mri-trans.fif \
-  --tmin 40 --tmax 150 --tstep 5 \
-  --dip audvis-dip.txt --bdip audvis-dip.fif
-```
+1. **Data** - a condition of the evoked responses (or raw data with the tool), the noise covariance scaled to the
+   number of averages, the projectors of the responses, a BEM solution or a sphere model, and the head to MRI
+   transform that places the BEM in the head.
+2. **Guesses** - the field of a dipole at every point of a grid inside the inner skull; the best one starts the fit.
+3. **Fit** - simplex searches on the whitened, projected field to the position of the least residual; the moment
+   follows linearly. MNE-C stops after two passes at 1 % of the residual; with an accuracy (`tol`, as
+   `mne.fit_dipole`'s 0.05 mm) the search goes on until the position is that accurate.
+4. **Result** - per time the position (head coordinates), moment, goodness of fit, khi² with its degrees of freedom and
+   the volume of the 95 % confidence ellipsoid, written as `.dip` (mrilab's text) or `.bdip` (xfit's binary records).
 
 ## Correspondence to MNE-Python
 
-The equivalent function in MNE-Python is [`mne.fit_dipole()`](https://mne.tools/stable/generated/mne.fit_dipole.html), which provides identical sequential dipole fitting with additional options for parallel processing and confidence intervals.
+[`mne.fit_dipole()`](https://mne.tools/stable/generated/mne.fit_dipole.html) fits the same dipoles: for the auditory
+responses of the sample data the Dipoles step agrees with it to 0.11 mm, 0.1° and 0.5 % of the amplitude, with the best
+dipole on the same white matter vertex (`test_analyze_dipoles`). MNE-Python whitens with the noise of a single trial,
+MNE-C and MNE-CPP with that of the average, so khi² and the confidence volume scale with the number of averages.
 
 ## Correspondence to MNE-C
 
-This application replaces the original `mne_dipole_fit` from MNE-C v2.7. All command-line options are preserved for backward compatibility. The underlying fitting algorithm (grid-search initialization + simplex optimization) is mathematically identical.
+The tool keeps the options of MNE-C's `mne_dipole_fit`; with MNE-C's settings it reproduces MNE-C's
+`sample_audvis_set1.dip` of the sample data (33 of 34 dipoles to 0.02 mm).
 
 ## See Also
 
-- [MNE Analyze](analyze.mdx) — shows dipole files (`.dip`, `.bdip`) on the cortex; interactive dipole fitting arrives with a later package
-- [mne_inverse_operator](tools-inverse-operator.mdx) — Compute the distributed inverse operator
-- [mne_compute_mne](tools-compute-mne.mdx) — Compute distributed MNE/dSPM/sLORETA estimates
-- [Inverse Library API](/docs/api) — `DipoleFit`, `DipoleFitData`, and related classes
+- [MNE Analyze](analyze.mdx#dipoles) - the Dipoles step
+- [mne_dipole_fit](tools-dipole-fit.mdx) - the command-line tool
+- [mne_inverse_operator](tools-inverse-operator.mdx) - the distributed inverse operator
+- [Inverse Library API](/docs/api) - `DipoleFit`, `DipoleFitData`, `DipoleFitSettings` and `Dipole`

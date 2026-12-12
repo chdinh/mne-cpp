@@ -31,6 +31,7 @@ as the brand mark of the top bar, resampled by area to twice the mark's side so 
 | `AnalyzeCommands` | Registers the `analyze.*` commands on the `Application` and the session's place in the session document. |
 | `AnalyzeFreeSurfer`, `analyze_freesurfer()` | The FreeSurfer of `$FREESURFER_HOME` (`recon-all`, `mri_watershed`, `mkheadsurf`) and why a FreeSurfer step cannot run. |
 | `analyze_plane_contour()` | Where a BEM surface cuts a plane of the MRI, in the plane's image. |
+| `AnalyzeDipoles`, `AnalyzeDipolePlace` | The dipoles of the Dipoles step (fitted or read, the selected one) and where one lies: head and MRI coordinates, the nearest white matter vertex and its label (`AnalyzeSession::dipole_place()`). |
 
 The Anatomy step (`analyze_anatomy.cpp`) registers its commands as jobs (`Application::add_job_command()`): the
 command plans on the application's thread (checks the subject and the output file), the work runs on a thread of its
@@ -51,7 +52,8 @@ iterate for them again.
 card of the welcome screen, a control of the inspector or a pick runs a registry command (`ApplicationFrame::set_chrome_handler()`
 passes the window's own commands to it). The views are `AnalyzeBrainScene` (a `BrainSceneView` that follows the
 session and places head coordinates only with a head to MRI transform), `AnalyzeMriFigure`, `AnalyzeEvokedFigure`
-(a `ButterflyFigure`), `AnalyzeCookbookFigure` and `AnalyzeStructurePanel`. The window outlives its frame.
+(a `ButterflyFigure`), `AnalyzeLabelFigure`, `AnalyzeDipoleFigure` (the goodness of fit and amplitude of the dipoles over
+time), `AnalyzeCookbookFigure` and `AnalyzeStructurePanel`. The window outlives its frame.
 
 ## Adding a command
 
@@ -75,8 +77,10 @@ The inspector's controls are generated from the parameter schemas (`CommandModel
 | `test_analyze_headless` | `mne_analyze --headless --control` over the control channel: the dSPM with the MEG and the MEG and EEG inverse operator against MNE-Python, undo, `ui.inspect`, `ui.screenshot`; the Anatomy step's source space, BEM model and solution and head surface as jobs, their files against MNE-Python (`test_fwd_anatomy_setup/data/anatomy_oracle.json`), cancel; `app.quit` |
 | `test_fwd_anatomy_setup` | `setup_source_space()` (oct6, ico4), `make_bem_model()` and `make_bem_solution()` (ico4, one and three layers), `make_head_surface()` against MNE-Python 1.11 (`data/make_anatomy_oracle.py`) |
 | `test_analyze_window` | The window without a host: welcome screen, sample data, views, steps, rail, inspector, picks, themes and the screenshots of `ui.screenshot` (into `MNE_CPP_FIGURE_DIR` when it is set) |
+| `test_analyze_dipoles` | The Dipoles step over the control channel against `mne.fit_dipole` of MNE-Python 1.11 (`test_analyze_core/data/dipole_oracle.json`): every dipole of both auditory responses and the label of the best one, the views, undo and redo, `.dip` and `.bdip`, the session document, refused input; `DipoleFit` against MNE-C's `sample_audvis_set1.dip` |
 | `mne_analyze_registry`, `mne_analyze_headless`, `mne_analyze_qt`, `mne_analyze_sdl` | The executable with `--registry-json`, headless, and in Qt and SDL for a few frames |
 
-The oracles are written by `src/tests/test_analyze_core/data/make_analyze_oracle.py` and `make_file_oracle.py` with
+The oracles are written by `src/tests/test_analyze_core/data/make_analyze_oracle.py`, `make_cookbook_oracle.py`,
+`make_dipole_oracle.py` and `make_file_oracle.py` with
 the pinned reference environment (`scripts/parity/reference.py`). The documentation screenshots are the
 `mne_analyze_window` shots of `doc/website/screenshots/manifest.json`.

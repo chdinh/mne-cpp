@@ -3009,8 +3009,12 @@
           "url": "/docs/manual/inverse/#dipole-fitting"
         },
         {
-          "label": "MNE Dipole Fit",
+          "label": "Dipole fitting",
           "url": "/docs/manual/dipole-fit/"
+        },
+        {
+          "label": "MNE Analyze › Dipoles",
+          "url": "/docs/manual/analyze/#dipoles"
         }
       ],
       "tools": [

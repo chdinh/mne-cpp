@@ -1,18 +1,19 @@
 ---
-title: Migrating from MNE Analyze 2.x, MNE Inspect and MNE Align
+title: Migrating from MNE Analyze 2.x, MNE Inspect, MNE Align and the mne_dipole_fit GUI
 sidebar_label: Migrating from 2.x
 ---
 
-# Migrating from MNE Analyze 2.x, MNE Inspect and MNE Align
+# Migrating from MNE Analyze 2.x, MNE Inspect, MNE Align and the mne_dipole_fit GUI
 
-MNE Analyze 3.0 is a new application (decision D55). It replaces three applications of 2.x:
+MNE Analyze 3.0 is a new application (decision D55). It replaces four applications of 2.x:
 
 - **MNE Analyze 2.x**, a Qt Widgets application with the libraries `anShared` and `events` and eleven plugins;
 - **MNE Inspect**, the 3-D viewer of brain surfaces, source estimates, MRI slices and intracranial electrodes,
   and its WebAssembly build;
-- **MNE Align**, the coregistration wizard with live Polhemus digitization.
+- **MNE Align**, the coregistration wizard with live Polhemus digitization;
+- the window of **`mne_dipole_fit`** (`--gui`), the 3-D view of the dipoles it fitted.
 
-All three are removed in 3.0; nothing of them is kept for compatibility. The new MNE Analyze is built on the shared
+All four are removed in 3.0; nothing of them is kept for compatibility. The command-line tool `mne_dipole_fit` stays. The new MNE Analyze is built on the shared
 application frame of `mne_viz` (`viz/app`), like MNE Scan: a Qt-free core (`src/apps/mne_analyze/core`), a window drawn
 by `mne_viz` in Qt or SDL3, every action a command of the registry, and the same commands headless for scripts and
 agents. It grows package by package along the MNE cookbook; the [MNE Analyze](analyze.mdx) page says what works today.
@@ -37,7 +38,7 @@ agents. It grows package by package along the MNE cookbook; the [MNE Analyze](an
 | Averaging | The **Evoked responses** tile shows averages; averaging is a part of [MNE Browse](browse-raw.mdx) (TASK 21) |
 | Filtering, Channel Selection, Scaling, Annotation Manager | [MNE Browse](browse-raw.mdx) |
 | Co-registration | The [**Alignment**](analyze.mdx#alignment) step |
-| Dipole Fit | Dipole files open now; fitting arrives with package A5, which absorbs the GUI of [`mne_dipole_fit`](dipole-fit.mdx) |
+| Dipole Fit | The [**Dipoles**](analyze.mdx#dipoles) step (`analyze.dipoles.*`), which also absorbed the window of [`mne_dipole_fit`](dipole-fit.mdx) |
 | Real-time | [MNE Scan](scan.mdx) |
 | Source Localization | **Results › Compute Source Estimate** (`analyze.results.apply_inverse`), equal to `mne.minimum_norm.apply_inverse` |
 
@@ -82,6 +83,31 @@ For developers:
 | `mne_align.{h,cpp}`, `align_wizard.{h,cpp}`, `align_3d_view.{h,cpp}` | The Alignment panel of `AnalyzeWindow` and `AnalyzeBrainScene` in `src/apps/mne_analyze/app`, the commands in `src/apps/mne_analyze/core/analyze_coreg.{h,cpp}` |
 | `mne::viz::CoregistrationPanel` of `mne_viz` (the unused settings panel of the wizard) | Removed; the Alignment panel is generated from the `analyze.coreg.*` commands |
 | `fixtures/align_demo_fixtures.{h,cpp}`, the `mne_align_app` shots of `mne_doc_shots` | Removed; the shots of the step are `mne-analyze/step-alignment` and `mne-analyze/alignment-*` of the `mne_analyze_window` kind |
+
+## From the mne_dipole_fit GUI
+
+`mne_dipole_fit --gui` showed the dipoles it had fitted in a 3-D window, with the BEM as translucent shells. The window
+is removed in 3.0; the program is a command-line tool of `src/tools/inverse` that fits and writes `.dip` and `.bdip`
+files, without Qt. Fitting, showing and inspecting dipoles is the [Dipoles](analyze.mdx#dipoles) step of MNE Analyze.
+
+| `mne_dipole_fit` | 3.0 |
+|---|---|
+| `mne_dipole_fit --gui ...` (fit, then the window) | **Dipoles › Fit Dipoles** (`analyze.dipoles.fit`, a job with progress and **Cancel**), or `mne_dipole_fit ...` without `--gui` and **Dipoles › Load Dipoles** (`analyze.dipoles.load`) |
+| `--meas`, `--set`, `--tmin`, `--tmax`, `--bmin`, `--bmax` | `evoked`, `condition` (from 0, where `--set` counts from 1), `tmin`, `tmax` in seconds (every sample of the window, as `Evoked.crop`), `baseline` |
+| `--noise`, `--magreg`, `--gradreg`, `--eegreg` | `covariance`, `mag_reg`, `grad_reg`, `eeg_reg` (0 by default, as `mne.fit_dipole`; MNE-C's default was 0.1) |
+| `--bem`, `--origin`, `--mri` | `model` `bem` with `bem_solution`, or `sphere` with `origin` (mm); the head to MRI transform of the session (Alignment step, a `-trans.fif` or an operator) |
+| `--meg`, `--eeg` | `meg`, `eeg` |
+| `--grid`, `--mindist`, `--exclude` | `guess_grid`, `guess_mindist`, `guess_exclude` (20, 5 and 20 mm by default, as `mne.fit_dipole`) |
+| — | `tol`: the positions refined to 0.05 mm, as `mne.fit_dipole` (also `mne_dipole_fit --tol`) |
+| `--dip`, `--bdip` | **Dipoles › Save Dipoles** (`analyze.dipoles.save`), by the file's extension |
+| The dipoles on the cortex, the BEM as translucent shells | The **Brain** tile of the step: the arrows inside the X-ray cortex and the glass inner skull, in the colours of their time, the selected one in a glass bubble |
+| — | The **MRI** tile with the selected dipole at the crosshair, the **Dipoles** tile with the goodness of fit and amplitude over time, the inspector with each dipole's position in head and MRI coordinates, label, khi² and confidence volume |
+| — | Undo and redo of fits, selections and loaded files; the dipoles in the session |
+
+For developers: `src/apps/mne_dipole_fit` is now `src/tools/inverse/mne_dipole_fit` (no Qt), `DipoleFitSettings::gui`
+and `--gui` are removed, and `DipoleFit::calculateFit()` takes a `DipoleFitProgress` for progress and cancel. The step is
+`src/apps/mne_analyze/core/analyze_dipoles.{h,cpp}` with `AnalyzeDipoleFigure` and the dipoles of `AnalyzeBrainScene` and
+`AnalyzeMriFigure` in `src/apps/mne_analyze/app`.
 
 ## For developers
 

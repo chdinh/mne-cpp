@@ -16,9 +16,9 @@ the source estimates: it opens subjects, measurements, results and projects and 
 source space, the BEM model and solution and the head surface (**Anatomy**), aligns the head with the MRI
 (**Alignment**), computes the forward solution (**Forward**), the noise covariance (**Covariance**) and the inverse
 operator (**Inverse**), shows source estimates with MNE, dSPM, sLORETA and eLORETA and picks on the cortex and in the
-MRI (**Results**), reduces them to labels (**Labels**), morphs them to fsaverage (**Morph**) and writes them as movies
-(**Movie**). Dipole fitting arrives with the next package. It replaces the 2.x MNE Analyze and MNE Inspect;
-see [Migrating from 2.x](mne-analyze-migration.mdx).
+MRI (**Results**), reduces them to labels (**Labels**), morphs them to fsaverage (**Morph**), writes them as movies
+(**Movie**) and fits equivalent current dipoles (**Dipoles**). It replaces the 2.x MNE Analyze, MNE Inspect, MNE Align
+and the window of `mne_dipole_fit`; see [Migrating from 2.x](mne-analyze-migration.mdx).
 :::
 
 ## Start
@@ -52,11 +52,11 @@ Dark:
 
 | Part | What it shows |
 |---|---|
-| **Steps** (top) | The steps of the cookbook: Data, Anatomy, Alignment, Forward, Covariance, Inverse, Results, Labels, Morph, Movie. A click goes there, opens the step's panel and the tiles the step needs. |
+| **Steps** (top) | The steps of the cookbook: Data, Anatomy, Alignment, Forward, Covariance, Inverse, Results, Labels, Morph, Movie, Dipoles. A click goes there, opens the step's panel and the tiles the step needs. |
 | **Layout button** (top, beside the search) | Every tile and both side panels with an eye that shows or hides them, the inspector mode and **Reset layout** of the step. |
 | **Rail** (left) | **Step** opens the panel of the current step (a second click collapses it), **Files** lists the opened files (a click shows one in the file inspector), **Cookbook** the steps with their MNE-Python functions, **Help** the version. |
 | **Tiles** (centre) | The views below; each tile can be split, tabbed, maximised, hidden and detached. |
-| **Inspector** (right) | Titled by what it shows: the metadata and coordinate frames of the file shown, the source estimate and its peak, the last pick, the coregistration, the view controls and where objects are placed. It opens by itself when you pick on the cortex and in the Data, Alignment and Results steps. |
+| **Inspector** (right) | Titled by what it shows: the metadata and coordinate frames of the file shown, the source estimate and its peak, the last pick, the coregistration, the selected dipole, the view controls and where objects are placed. It opens by itself when you pick on the cortex and in the Data, Alignment, Results and Dipoles steps. |
 | **Status bar** | The subject, the files, the head to MRI transform in use, the job running with its progress, and the theme. |
 | **Command palette** | `Ctrl+K` (`⌘K`): every command of the window by name. |
 
@@ -87,6 +87,7 @@ window](app-window.mdx)).
 | Labels | Brain, Label time courses | the estimate on the cortex, not the head, points or helmet of the Alignment |
 | Morph | Brain, Evoked responses | the morphed estimate on the cortex |
 | Movie | Brain | the estimate on the cortex, as the movie draws it |
+| Dipoles | Brain, MRI, Dipoles | the dipoles inside the X-ray cortex and the glass inner skull, without the sensors and points of the measurement |
 
 The panel of a step shows the last job of that step, or **Idle** if it ran none.
 
@@ -100,6 +101,8 @@ The panel of a step shows the last job of that step, or **Idle** if it ran none.
 | **Raw data** | The first minute of the raw file opened last. |
 | **MRI** | The axial, coronal and sagittal planes of the T1 through the crosshair, in the neurological convention with the directions at the edges, and the crosshair in MRI surface RAS, scanner RAS and voxels. A click moves the crosshair. |
 | **Evoked responses** | A butterfly plot of the gradiometers, magnetometers or EEG of the condition shown, the mean before the stimulus subtracted and the bad channels left out (as MNE-Python's `Evoked.plot()`), with the time shown and the peak of the estimate. |
+| **Label time courses** | The time course of each label and mode of the Labels step. |
+| **Dipoles** | The goodness of fit and the amplitude of the dipoles over time, each in the colour of its arrow in the brain; the selected one ringed, a click selects another. |
 
 ![The dSPM estimate on the inflated cortex](/img/manual/auto/mne-analyze/brain.png)
 
@@ -348,6 +351,51 @@ into a folder next to the evoked responses. The view keeps the time it had.
 
 ![The Movie step](/img/manual/auto/mne-analyze/step-movie.png)
 
+## Dipoles
+
+The **Dipoles** step fits equivalent current dipoles as `mne.fit_dipole(evoked, cov, bem, trans)` and MNE-C's
+`mne_dipole_fit` do (`analyze.dipoles.fit`, a job): one dipole at every sample of a window of a condition's evoked
+responses (the samples `Evoked.crop(tmin, tmax)` keeps, the mean before the stimulus subtracted), through the BEM
+solution (the subject's one-layer `5120` solution for MEG by default, three layers with EEG) or a sphere, MEG and/or
+EEG, with the noise covariance (the one opened last or `<stem>-cov.fif` next to the responses) scaled to the number of
+averages, and the head to MRI transform of the session; without one the BEM is refused. The data and the fields are
+whitened and projected, the best point of a guess grid inside the inner skull (20 mm, 5 mm from it, as MNE-Python) is
+refined by simplex searches until the position is accurate to 0.05 mm (`tol`), and each dipole gets its moment, goodness
+of fit, khi² with its degrees of freedom and the volume of its 95 % confidence ellipsoid. The defaults are MNE-Python's
+(no regularisation); MNE-C's are `guess_grid` 10 mm, `guess_mindist` 10 mm, regularisation 0.1 and `tol` 0.
+
+The best dipole is selected: the brain turns to its hemisphere and shows every dipole as an arrow along its moment, in
+the colour of its time, inside the cortex drawn as X-ray and the inner skull as glass, the selected one in a glass
+bubble; the MRI crosshair goes to it and the MRI draws the dipoles near each plane with their moments; the **Dipoles**
+tile shows the goodness of fit and the amplitude over time. `analyze.dipoles.select` (or a click in the tile) selects
+another, `analyze.dipoles.list` and `analyze.dipoles.inspect` give each dipole's time, position in head and MRI
+coordinates (and scanner RAS and T1 voxel), orientation, amplitude, goodness of fit, khi², confidence volume, the
+nearest vertex of the white matter surface with its aparc label, and its distance to the inner skull. A dipole outside
+the inner skull is reported as a placement warning. `analyze.dipoles.save` writes MNE-C's `.dip` or xfit's `.bdip` (with
+the confidence volume), `analyze.dipoles.load` reads them, also MNE-Python's. Fitting, selecting and loading are undone
+and redone; the session keeps the dipoles.
+
+![The Dipoles step: the dipoles of the left auditory N100 in the brain, at the MRI crosshair and over time](/img/manual/auto/mne-analyze/step-dipoles.png)
+
+![The Dipoles step in Dark](/img/manual/auto/mne-analyze/step-dipoles-dark.png)
+
+![The dipoles of the left-ear tones from 70 to 80 ms in the right hemisphere, the best one at 73 ms in a glass bubble](/img/manual/auto/mne-analyze/dipoles-brain.png)
+
+![The best dipole at the MRI crosshair on the right superior temporal gyrus](/img/manual/auto/mne-analyze/dipoles-mri.png)
+
+![Goodness of fit and amplitude of the dipoles over time](/img/manual/auto/mne-analyze/dipoles-courses.png)
+
+For the left and right auditory responses of the sample data from 70 to 80 ms (the tutorial "Source localization with
+equivalent current dipole (ECD) fit"), every dipole lies within 0.11 mm of MNE-Python's, its orientation within 0.1°,
+its amplitude within 0.5 %, its goodness of fit within 0.05 % (`test_analyze_dipoles`). Each tone is answered strongest
+in the auditory cortex of the other hemisphere: the best dipole of the left-ear tones (52.8 % at 73.3 ms) lies on the
+right superior temporal gyrus, that of the right-ear tones (57.0 % at 79.9 ms) at the left superior temporal sulcus
+(bankssts), on the same white matter vertex as MNE-Python's. MNE-Python whitens with the noise of a single trial, MNE-C
+and MNE Analyze with that of the average: khi² is the number of averages times MNE-Python's, the confidence volume
+nave^-3/2 times. With MNE-C's settings the fit reproduces MNE-C's own `sample_audvis_set1.dip` of the sample data.
+
+The command-line tool [`mne_dipole_fit`](tools-dipole-fit.mdx) fits the same dipoles in scripts.
+
 ## Commands, scripts and agents
 
 Every action of the window is a command of the registry (`analyze.*` and the common `app.*`, `edit.*`, `view.*` and
@@ -380,6 +428,9 @@ headless.
 | `analyze.labels.list`, `analyze.labels.time_courses` | The labels of a parcellation; the time courses of the estimate in labels (undoable) |
 | `analyze.morph.compute`, `analyze.morph.show` | Morphs the estimate to fsaverage (a job); shows the morphed or the subject's estimate (undoable) |
 | `analyze.movie.export` | Writes the estimate on the brain over time as PNG frames and an animated PNG (a job) |
+| `analyze.dipoles.fit` | Fits dipoles to evoked responses over a window, as `mne.fit_dipole` (a job; undoable) |
+| `analyze.dipoles.list`, `.inspect`, `.select` | The dipoles with their place in the head and the MRI; one in detail; selects one (undoable) |
+| `analyze.dipoles.save`, `.load` | Writes and reads `.dip` and `.bdip` files (loading undoable) |
 | `analyze.pick` | Picks a vertex: label, position in the MRI, value |
 | `analyze.view.*` | Surface, hemisphere, direction, time, thresholds, colour map, layers, condition, crosshair (undoable) |
 | `analyze.status`, `analyze.view.state` | The state of the session and of the view |

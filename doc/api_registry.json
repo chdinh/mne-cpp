@@ -20992,7 +20992,8 @@
         "summary": "Nonlinear least-squares fit of a few current dipoles in a sphere or BEM head model, with goodness of fit.",
         "manual": [
           "manual/inverse.mdx#dipole-fitting",
-          "manual/dipole-fit.mdx"
+          "manual/dipole-fit.mdx",
+          "manual/analyze.mdx#dipoles"
         ],
         "tools": [
           "manual/tools-dipole-fit.mdx"

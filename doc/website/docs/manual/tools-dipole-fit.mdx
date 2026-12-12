@@ -8,9 +8,10 @@ sidebar_position: 8
 
 ## Overview
 
-`mne_dipole_fit` performs electric current dipole fitting on MEG/EEG data. It computes dipole fits, saves results in `.dip` and `.bdip` formats, and can display results in a 3D brain viewer with BEM surfaces.
-
-This is a C++ port of the original MNE-C dipole fitting tool by Matti Hämäläinen.
+`mne_dipole_fit` fits sequential equivalent current dipoles to evoked responses or raw MEG/EEG data and writes them as
+`.dip` and `.bdip` files. It is a C++ port of MNE-C's `mne_dipole_fit` by Matti Hämäläinen and builds without Qt. The
+dipoles are shown, inspected and fitted interactively in the [Dipoles step of MNE Analyze](analyze.mdx#dipoles), which
+replaced the window of this tool (`--gui` is removed).
 
 ## Usage
 
@@ -20,25 +21,30 @@ mne_dipole_fit [options]
 
 ## Options
 
-The command-line options are defined by the `DipoleFitSettings` class. Key options include:
+The options are those of MNE-C, parsed by `DipoleFitSettings`; times in ms, distances in mm.
 
 | Option | Description |
 |---|---|
-| `--meas <file>` | Input measurement data file |
-| `--set <number>` | Data set number |
-| `--tmin <time>` | Start time for fitting (ms) |
-| `--tmax <time>` | End time for fitting (ms) |
-| `--tstep <time>` | Time step for fitting (ms) |
-| `--bem <file>` | BEM model file |
-| `--origin <x:y:z>` | Sphere model origin (mm) |
-| `--cov <file>` | Noise covariance matrix file |
-| `--mri <file>` | MRI-head coordinate transform file |
-| `--dip <file>` | Output dipole file |
-| `--bdip <file>` | Output binary dipole file |
-| `--meg` | Use MEG data |
-| `--eeg` | Use EEG data |
-| `--fixed` | Fixed dipole position |
-| `--accurate` | Use accurate coil descriptions |
+| `--meas <file>` | Evoked responses (FIFF) |
+| `--set <n>` | The condition of the evoked file, from 1 (default 1) |
+| `--raw <file>` | Raw data instead of evoked responses (filtered with `--lowpass`, `--lowpassw`, `--highpass`, `--filtersize`, `--filteroff`) |
+| `--meg`, `--eeg` | Fit to the MEG and/or EEG channels |
+| `--tmin`, `--tmax`, `--tstep`, `--integ` | The window, the step between fits (default one sample) and the integration time |
+| `--bmin`, `--bmax` | The baseline (evoked responses) |
+| `--noise <file>` | Noise covariance; without it `--gradnoise`, `--magnoise`, `--eegnoise` give a diagonal one |
+| `--diagnoise` | Only the diagonal of the noise covariance |
+| `--reg`, `--gradreg`, `--magreg`, `--eegreg` | Regularisation of the noise covariance (default 0.1) |
+| `--bad <file>`, `--proj <file>`, `--noproj` | Bad channels; projections, with or without those of the data file |
+| `--bem <file>` | BEM solution; else a sphere model around `--origin x:y:z` (head coordinates, default 0:0:40) |
+| `--mri <file>` | The head to MRI transform (`-trans.fif` or a file holding it) |
+| `--eegmodels`, `--eegmodel`, `--eegrad`, `--eegscalp` | The EEG sphere model |
+| `--accurate` | Accurate coil definitions |
+| `--guess <file>`, `--guesssurf <file>`, `--guessrad` | The guesses: a source space, the inner skull of a file, or a sphere |
+| `--grid`, `--mindist`, `--exclude` | Spacing of the guess grid, distance from the inner skull and from its centre (default 10, 10, 20 mm) |
+| `--tol <mm>` | Refine every fit until the position is this accurate (`mne.fit_dipole` uses 0.05); default MNE-C's two passes |
+| `--magdip` | Fit magnetic dipoles |
+| `--dip <file>`, `--bdip <file>` | Write the dipoles as `.dip` (text) and `.bdip` (binary) |
+| `--verbose`, `--help`, `--version` | |
 
 ## Description
 
@@ -50,7 +56,8 @@ Dipole fitting is a parametric source localization approach that models the neur
 
 - **BEM vs. sphere model**: The forward model used for fitting can be either a full BEM model or a simpler sphere model. The BEM model is generally more accurate.
 
-- **Noise covariance**: A noise-covariance matrix is used to whiten the data and weight the channels appropriately in the fitting procedure. This can be computed with **[mne_process_raw](tools-process-raw.mdx)** using the `--cov` option.
+- **Noise covariance**: A noise-covariance matrix is used to whiten the data and weight the channels appropriately in the fitting procedure. This can be computed with **[mne_process_raw](tools-process-raw.mdx)** using the `--cov` option, or in the
+Covariance step of [MNE Analyze](analyze.mdx#covariance).
 
 ### Output
 
@@ -63,22 +70,30 @@ The goodness-of-fit (GOF) value indicates how well the fitted dipole explains th
 
 ## Example
 
-Fit dipoles to evoked data using a BEM model:
+MNE-C's fit of the left auditory response of the sample data (`MEG/sample/sample_audvis_set1.dip`), which this tool
+reproduces:
 
 ```bash
 mne_dipole_fit \
-    --meas sample_audvis-ave.fif \
-    --set 1 \
-    --tmin 50 --tmax 150 --tstep 1 \
-    --bem sample-5120-5120-5120-bem-sol.fif \
-    --mri sample-trans.fif \
-    --cov sample_audvis-cov.fif \
-    --meg \
-    --dip sample_audvis.dip
+    --meas sample_audvis-ave.fif --set 1 --meg \
+    --tmin 40 --tmax 96 --bmin -200 --bmax 0 \
+    --noise sample_audvis-cov.fif \
+    --bem ../../subjects/sample/bem/sample-5120-bem-sol.fif \
+    --mri sample_audvis_raw-trans.fif \
+    --dip set1.dip
+```
+
+As `mne.fit_dipole` fits (no regularisation, positions to 0.05 mm, a 20 mm guess grid 5 mm inside the inner skull):
+
+```bash
+mne_dipole_fit --meas sample_audvis-ave.fif --set 1 --meg --tmin 69.928 --tmax 80.5 --bmin -200 --bmax 0 \
+    --noise sample_audvis-cov.fif --bem ../../subjects/sample/bem/sample-5120-bem-sol.fif \
+    --mri sample_audvis_raw-trans.fif --reg 0 --grid 20 --mindist 5 --tol 0.05 --bdip left_auditory.bdip
 ```
 
 ## See Also
 
+- [MNE Analyze](analyze.mdx#dipoles) — the Dipoles step: fit, show and inspect dipoles
 - [mne_process_raw](tools-process-raw.mdx) — Compute averaged data and noise-covariance matrices needed as inputs
 - [mne_forward_solution](tools-forward-solution.mdx) — Compute the forward solution (BEM)
 - [The Minimum-Norm Estimates](inverse.mdx) — Mathematical background for inverse methods
