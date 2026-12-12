@@ -3270,6 +3270,10 @@ channels, filtering, events and annotations, SSP, averaging, noise covariance - 
   `fuzzy_compare`, `fuzzy_is_null`, `home_path()`, `set_environment()` and `unset_environment()` (T26.3). Tests on Qt
   Test 234 -> 101, Qt tokens in tests 33,734 -> 21,742.
 - `test_base_process` ends its crashing child with `SIGKILL`, so no crash report and no crash dialog opens.
+- The tests of `mne_core`, `mne_acq`, BIDS and MNA, the `mne_acq` tools and `mne_rt_server`'s commands run without Qt
+  too (43 more programs, every check kept); `common/child_process.h` (`ChildProcess`, `find_executable()`,
+  `sibling_executable()`) talks to a program while it runs. Tests on Qt Test 101 -> 58, Qt tokens in tests 21,742 ->
+  13,830. `port_qtest.py` never links the libraries of optional dependencies always.
 - The brain view maps a source estimate on an immutable copy of the surfaces as loaded (`SurfaceGeometry`,
   `BrainSurface::loadedGeometry()`), not on the live surfaces the drawing thread moves: 29 data races under
   ThreadSanitizer -> 0, and the mapping no longer depends on display transforms (on the inflated surface the 52 mm
