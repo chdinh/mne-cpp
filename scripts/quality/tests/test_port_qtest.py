@@ -216,6 +216,10 @@ class DirectoryTests(unittest.TestCase):
             (root / "src/libs/mne/acq/device.h").write_text("#include <mne/base/a.h>\n", encoding="utf-8")
             self.assertEqual(port.included_libraries(["#include <mne/acq/device.h>\n"], targets, root),
                              ["mne_acq", "mne_base"])
+            # A library built only with an optional dependency is never linked always (the Qt-free SDK lacks it)
+            targets_with_onnx = {"ml/backends/onnx": "mne_ml_onnx", **targets}
+            self.assertEqual(port.included_libraries(["#include <mne/ml/backends/onnx/onnx_backend.h>\n#include <mne/base/a.h>\n"],
+                                                     targets_with_onnx), ["mne_base"])
 
     def test_a_qt_free_result_links_its_libraries_and_moves_out_of_the_qt_only_part(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

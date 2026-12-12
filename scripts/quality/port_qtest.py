@@ -434,6 +434,10 @@ def _replace_test_include(text: str, keep_qt_core: bool) -> str:
 # CMake
 # ---------------------------------------------------------------------------------------------------------------------
 
+# Built only when their dependency is found (ONNX Runtime, SDL, Qt): a Qt-free SDK without them must still link the test
+OPTIONAL_LIBRARIES = frozenset({"mne_ml_onnx", "mne_viz_sdl", "mne_viz_qt"})
+
+
 def library_targets(repo_root: Path = REPO_ROOT) -> dict[str, str]:
     """Include prefix (``io``, ``acq/fiff``, ``viz/backends/qt``) to CMake target, deepest first."""
     base = repo_root / "src/libs/mne"
@@ -475,7 +479,8 @@ def included_libraries(texts: list[str], targets: dict[str, str], repo_root: Pat
                     if target not in found:
                         found.append(target)
                         pending.append(target)
-    return sorted(found)
+    # Libraries built only with an optional dependency are linked by the test under if(TARGET ...), never always
+    return sorted(target for target in found if target not in OPTIONAL_LIBRARIES)
 
 
 _CMAKE_DROP_LINE = re.compile(

@@ -20,7 +20,6 @@ set(MNE_LIBS_REQUIRED
   mne_io
   mne_math
   mne_ml
-  mne_ml_onnx
   mne_mri
   mne_pybridge
 )
