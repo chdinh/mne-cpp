@@ -233,10 +233,18 @@ bool floating_equal(T actual, T expected)
     }
 }
 
+/** Integers that std::cmp_equal takes: not bool and no character type. */
+template<typename T>
+concept Integer = std::integral<T> && !std::same_as<T, bool> && !std::same_as<T, char> && !std::same_as<T, wchar_t> &&
+    !std::same_as<T, char8_t> && !std::same_as<T, char16_t> && !std::same_as<T, char32_t>;
+
 template<typename A, typename E>
 bool equal(const A& actual, const E& expected)
 {
-    if constexpr (std::is_floating_point_v<A> && std::is_floating_point_v<E>) {
+    if constexpr (Integer<A> && Integer<E>) {
+        // By value, so -1 never equals the largest unsigned value (and no sign-compare warning)
+        return std::cmp_equal(actual, expected);
+    } else if constexpr (std::is_floating_point_v<A> && std::is_floating_point_v<E>) {
         using T = std::conditional_t<std::same_as<A, float> && std::same_as<E, float>, float, double>;
         return floating_equal<T>(static_cast<T>(actual), static_cast<T>(expected));
     } else if constexpr (std::is_convertible_v<const A&, std::string_view> && std::is_convertible_v<const E&, std::string_view>) {

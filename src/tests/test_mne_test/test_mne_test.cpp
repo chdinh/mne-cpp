@@ -89,6 +89,9 @@ public:
         MNE_COMPARE(text, "abc");
         MNE_COMPARE(std::string_view("x"), std::string("x"));
         MNE_COMPARE(static_cast<int>(text.size()), 3);
+        // Integers of different signedness compare by value
+        MNE_COMPARE(text.size(), 3);
+        MNE_VERIFY(!mne::test::detail::equal(-1, static_cast<std::size_t>(-1)));
         MNE_VERIFY2(text.size() == 3, "three letters");
         MNE_VERIFY2(text.size() == 3, std::string("three letters"));
     }
