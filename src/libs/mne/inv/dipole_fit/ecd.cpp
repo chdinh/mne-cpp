@@ -42,6 +42,7 @@ ECD::ECD()
 , khi2(0)
 , nfree(0)
 , neval(-1)
+, conf_vol(0)
 {
 }
 
@@ -56,6 +57,7 @@ ECD::ECD(const ECD& p_ECD)
 , khi2(p_ECD.khi2)
 , nfree(p_ECD.nfree)
 , neval(p_ECD.neval)
+, conf_vol(p_ECD.conf_vol)
 {
 }
 

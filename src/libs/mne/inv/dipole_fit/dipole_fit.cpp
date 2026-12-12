@@ -36,6 +36,9 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
+#include <cmath>
+#include <format>
 #include <memory>
 #include <vector>
 
@@ -62,7 +65,8 @@ namespace
  * Fits a single dipole to each time point of raw data, read in overlapping segments of SEG_LEN seconds
  * (MNE-C fit_dipoles_raw of fit_dipoles.c).
  */
-bool fitDipolesRaw(const std::string& dataname, detail::FilteredRawReader* raw, const ChannelSelection& sel, DipoleFitData* fit, DipoleGuessGrid* guess, float tmin, float tmax, float tstep, float integ, int verbose, Dipole& p_set)
+bool fitDipolesRaw(const std::string& dataname, detail::FilteredRawReader* raw, const ChannelSelection& sel, DipoleFitData* fit, DipoleGuessGrid* guess, float tmin, float tmax, float tstep, float integ, int verbose, Dipole& p_set,
+                   const DipoleFitProgress& progress)
 {
     const Eigen::VectorXi picked = detail::FilteredRawReader::match_channels(sel, raw->info.chs);
     const auto nchan = static_cast<int>(picked.size());
@@ -91,8 +95,11 @@ bool fitDipolesRaw(const std::string& dataname, detail::FilteredRawReader* raw, 
         return false;
     if (verbose)
         mne::Log::info("Fitting...");
+    const int nstep = tstep > 0.0f ? static_cast<int>(std::ceil((tmax - tmin) / tstep)) : 1;
     for (int s = 0; tmin + s * tstep < tmax; s++) {
         float time = tmin + s * tstep;
+        if (progress && !progress(0.3f + 0.7f * static_cast<float>(s) / static_cast<float>(std::max(nstep, 1)), std::format("Fitting at {:.1f} ms", 1000.0f * time)))
+            return false;
         int picks = time * sfreq - start;
         if (picks > stepo) {
             start = start + step;
@@ -135,9 +142,14 @@ DipoleFit::DipoleFit(DipoleFitSettings* p_settings)
 }
 
 //=============================================================================================================
-Dipole DipoleFit::calculateFit() const
+Dipole DipoleFit::calculateFit(const DipoleFitProgress& progress) const
 {
     Dipole set;
+    const auto report = [&progress](float fraction, const char* message) {
+        return !progress || progress(fraction, message);
+    };
+    if (!report(0.0f, "Setting up the forward model and the noise covariance"))
+        return set;
 
     mne::Log::info("---- Setting up...\n");
     std::unique_ptr<EEGSphereModel> eeg_model;
@@ -172,6 +184,7 @@ Dipole DipoleFit::calculateFit() const
     eeg_model.release(); // ownership transferred to fit_data->eeg_model
 
     fit_data->fit_mag_dipoles = settings->fit_mag_dipoles;
+    fit_data->fit_tol = settings->fit_tol;
 
     std::unique_ptr<detail::FilteredRawReader> raw;
     Evoked data;
@@ -241,6 +254,8 @@ Dipole DipoleFit::calculateFit() const
     /*
      * Proceed to computing the fits
      */
+    if (!report(0.1f, "Computing the fields of the guesses"))
+        return set;
     mne::Log::info("\n---- Computing the forward solution for the guesses...\n");
     auto guess = std::make_unique<DipoleGuessGrid>(mne::path_from_utf8(settings->guessname),
                                                    mne::path_from_utf8(settings->guess_surfname),
@@ -253,11 +268,11 @@ Dipole DipoleFit::calculateFit() const
     mne::Log::info("\n---- Fitting : {:7.1f} ... {:7.1f} ms (step: {:6.1f} ms integ: {:6.1f} ms)\n", 1000 * settings->tmin, 1000 * settings->tmax, 1000 * settings->tstep, 1000 * settings->integ);
 
     if (raw) {
-        if (!fitDipolesRaw(settings->measname, raw.get(), sel, fit_data.get(), guess.get(), settings->tmin, settings->tmax, settings->tstep, settings->integ, settings->verbose, set))
-            return set;
+        if (!fitDipolesRaw(settings->measname, raw.get(), sel, fit_data.get(), guess.get(), settings->tmin, settings->tmax, settings->tstep, settings->integ, settings->verbose, set, progress))
+            return Dipole();
     } else {
-        if (!fit_dipoles(settings->measname, data, fit_data.get(), guess.get(), settings->tmin, settings->tmax, settings->tstep, settings->integ, settings->verbose, set))
-            return set;
+        if (!fit_dipoles(settings->measname, data, fit_data.get(), guess.get(), settings->tmin, settings->tmax, settings->tstep, settings->integ, settings->verbose, set, progress))
+            return Dipole();
     }
     mne::Log::info("{} dipoles fitted", set.size());
 
@@ -266,7 +281,8 @@ Dipole DipoleFit::calculateFit() const
 
 //=============================================================================================================
 
-bool DipoleFit::fit_dipoles(const std::string& dataname, const Evoked& data, DipoleFitData* fit, DipoleGuessGrid* guess, float tmin, float tmax, float tstep, float integ, int verbose, Dipole& p_set)
+bool DipoleFit::fit_dipoles(const std::string& dataname, const Evoked& data, DipoleFitData* fit, DipoleGuessGrid* guess, float tmin, float tmax, float tstep, float integ, int verbose, Dipole& p_set,
+                            const DipoleFitProgress& progress)
 {
     const auto values = detail::EvokedValues::pick(data, std::span(fit->ch_names).first(static_cast<std::size_t>(fit->nmeg) + static_cast<std::size_t>(fit->neeg)));
     if (!values)
@@ -280,8 +296,11 @@ bool DipoleFit::fit_dipoles(const std::string& dataname, const Evoked& data, Dip
 
     if (verbose)
         mne::Log::info("Fitting...");
+    const int nstep = tstep > 0.0f ? static_cast<int>(std::ceil((tmax - tmin) / tstep)) : 1;
     for (int s = 0; tmin + s * tstep < tmax; s++) {
         float time = tmin + s * tstep;
+        if (progress && !progress(0.3f + 0.7f * static_cast<float>(s) / static_cast<float>(std::max(nstep, 1)), std::format("Fitting at {:.1f} ms", 1000.0f * time)))
+            return false;
         if (values->values_at_time(time, integ, false, one) < 0) {
             mne::Log::warning("Cannot pick time: {:7.1f} ms", 1000.0f * time);
             continue;

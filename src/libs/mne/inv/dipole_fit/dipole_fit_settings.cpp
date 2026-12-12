@@ -194,6 +194,7 @@ void DipoleFitSettings::initMembers()
     scale_eeg_pos = false;
     mag_reg = 0.1f;
     fit_mag_dipoles = false;
+    fit_tol = 0.0f;
 
     grad_reg = 0.1f;
     eeg_reg = 0.1f;
@@ -269,6 +270,8 @@ bool DipoleFitSettings::checkIntegrity()
     }
     if (fit_mag_dipoles)
         mne::Log::info("Fit data with magnetic dipoles");
+    if (fit_tol > 0.0f)
+        mne::Log::info("Position accuracy : {:.3f} mm", 1000 * fit_tol);
     if (!dipname.empty())
         mne::Log::info("dip output      : {}", dipname);
     if (!bdipname.empty())
@@ -342,6 +345,7 @@ void DipoleFitSettings::usage(const char* name)
     mne::Log::info("\t--mindist dist/mm Exclude points which are closer than this distance from the inner skull surface (default = {:6.1f} mm).", 1000 * guess_mindist);
     mne::Log::info("\t--grid    dist/mm Source space grid size (default = {:6.1f} mm).", 1000 * guess_grid);
     mne::Log::info("\t--magdip          Fit magnetic dipoles instead of current dipoles.");
+    mne::Log::info("\t--tol   dist/mm   Refine every fit until the position is this accurate (mne.fit_dipole uses 0.05; default: MNE-C's two passes).");
     mne::Log::info("\nOutput:\n");
     mne::Log::info("\t--dip     name    xfit dip format output file name");
     mne::Log::info("\t--bdip    name    xfit bdip format output file name");
@@ -834,6 +838,17 @@ bool DipoleFitSettings::check_args(int* argc, char** argv)
         } else if (strcmp(argv[k], "--magdip") == 0) {
             found = 1;
             fit_mag_dipoles = true;
+        } else if (strcmp(argv[k], "--tol") == 0) {
+            found = 2;
+            if (k == *argc - 1) {
+                mne::Log::critical("--tol: argument required.");
+                return false;
+            }
+            if (!parseFloat(argv[k + 1], fval) || fval <= 0.0) {
+                mne::Log::critical("The position accuracy should be a positive distance in mm.");
+                return false;
+            }
+            fit_tol = fval / 1000.0f;
         } else if (strcmp(argv[k], "--dip") == 0) {
             found = 2;
             if (k == *argc - 1) {

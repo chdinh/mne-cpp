@@ -34,6 +34,13 @@
 #include "dipole_fit_data.h"
 
 //=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <functional>
+#include <string>
+
+//=============================================================================================================
 // DEFINE NAMESPACE mne
 //=============================================================================================================
 
@@ -45,6 +52,15 @@ namespace mne
 //=============================================================================================================
 
 class Evoked;
+
+//=============================================================================================================
+/**
+ * Told how far a dipole fit has come: the fraction done, 0 to 1, and what it does. It returns false to cancel the fit,
+ * which then returns no dipoles.
+ *
+ * @since 3.0.0
+ */
+using DipoleFitProgress = std::function<bool(float fraction, const std::string& message)>;
 
 //=============================================================================================================
 /**
@@ -80,9 +96,12 @@ public:
     /**
      * Execute the dipole fit using the stored settings.
      *
-     * @return The fitted dipole set.
+     * @param[in] progress   Told how far the fit is, before each time point is fitted; it cancels the fit by returning
+     *                       false. Empty for no reports. @since 3.0.0
+     *
+     * @return The fitted dipole set; empty if the fit failed or was cancelled.
      */
-    Dipole calculateFit() const;
+    Dipole calculateFit(const DipoleFitProgress& progress = {}) const;
 
 public:
     //=========================================================================================================
@@ -101,10 +120,12 @@ public:
      * @param[in] integ      Integration time (s).
      * @param[in] verbose    Verbose output.
      * @param[out] p_set     The fitted dipole set.
+     * @param[in] progress   Told the fraction of the time points fitted; returning false cancels. @since 3.0.0
      *
-     * @return true when successful.
+     * @return true when successful; false on an error or when cancelled.
      */
-    static bool fit_dipoles(const std::string& dataname, const mne::Evoked& data, DipoleFitData* fit, DipoleGuessGrid* guess, float tmin, float tmax, float tstep, float integ, int verbose, Dipole& p_set);
+    static bool fit_dipoles(const std::string& dataname, const mne::Evoked& data, DipoleFitData* fit, DipoleGuessGrid* guess, float tmin, float tmax, float tstep, float integ, int verbose, Dipole& p_set,
+                            const DipoleFitProgress& progress = {});
 
 private:
     DipoleFitSettings* settings; /**< Non-owning pointer to the dipole fit settings. */

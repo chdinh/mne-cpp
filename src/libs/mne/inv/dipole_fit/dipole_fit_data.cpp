@@ -67,6 +67,7 @@
 #include <vector>
 #include <cassert>
 #include <cmath>
+#include <numbers>
 
 using namespace Eigen;
 using namespace mne;
@@ -1140,6 +1141,71 @@ static int fit_Q(DipoleFitData* fit,
     return OK;
 }
 
+/**
+ * @brief The volume of the 95 % confidence ellipsoid of a fitted position, as xfit and mne.fit_dipole compute it.
+ *
+ * The model is linearised at the fit: the Jacobian of the whitened field by the position along the moment, across it
+ * and towards the origin (central differences of 0.1 mm) and by the moment along the same axes (1 % of it);
+ * C = (J^T J)^+ and v = 4 pi / 3 sqrt(7.81^3 l1 l2 l3) with l the eigenvalues of the position block of C.
+ *
+ * @return The volume in m^3; 0 if a field cannot be computed.
+ */
+static float confidence_volume(DipoleFitData* fit, const Eigen::Vector3f& rd, const Eigen::Vector3f& Q)
+{
+    const int nch = fit->nmeg + fit->neeg;
+    const double amplitude = Q.cast<double>().norm();
+    if (amplitude <= 0.0)
+        return 0.0f;
+    Eigen::Matrix3d direction;
+    const Eigen::Vector3d ori = Q.cast<double>() / amplitude;
+    const Eigen::Vector3d rvec = rd.cast<double>() - fit->r0.cast<double>();
+    direction.row(0) = ori.transpose();
+    Eigen::Vector3d depth = rvec - ori * ori.dot(rvec);
+    if (depth.norm() <= 0.0)
+        return 0.0f;
+    depth.normalize();
+    direction.row(2) = depth.transpose();
+    direction.row(1) = depth.cross(ori).transpose();
+
+    Eigen::MatrixXf field(nch, 3);
+    Eigen::MatrixXd J(nch, 6);
+    constexpr double delta = 1e-4;
+    for (int i = 0; i < 3; ++i) {
+        Eigen::VectorXd sides[2];
+        for (int side = 0; side < 2; ++side) {
+            const Eigen::Vector3f at = rd + ((side == 0 ? -delta : delta) * direction.row(i).transpose()).cast<float>();
+            if (DipoleFitData::compute_dipole_field(*fit, at, true, field) != OK)
+                return 0.0f;
+            sides[side] = field.cast<double>() * Q.cast<double>();
+        }
+        J.col(i) = (sides[1] - sides[0]) / (2.0 * delta);
+    }
+    if (DipoleFitData::compute_dipole_field(*fit, rd, true, field) != OK)
+        return 0.0f;
+    // The field is linear in the moment: its derivative along each axis is exact
+    for (int i = 0; i < 3; ++i)
+        J.col(3 + i) = field.cast<double>() * direction.row(i).transpose();
+    // The units of position and moment differ by orders: normalised for the inversion, then reverted
+    const double positionNorm = J.leftCols(3).norm();
+    const double momentNorm = J.middleCols(3, 2).norm();
+    if (positionNorm <= 0.0 || momentNorm <= 0.0)
+        return 0.0f;
+    Eigen::Matrix<double, 6, 1> norm;
+    norm << positionNorm, positionNorm, positionNorm, momentNorm, momentNorm, momentNorm;
+    const Eigen::MatrixXd normalized = J * norm.cwiseInverse().asDiagonal();
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, 6, 6>> solver(normalized.transpose() * normalized);
+    const Eigen::Matrix<double, 6, 1> values = solver.eigenvalues();
+    const double cutoff = 1e-14 * values.cwiseAbs().maxCoeff();
+    Eigen::Matrix<double, 6, 1> inverse;
+    for (int i = 0; i < 6; ++i)
+        inverse(i) = std::abs(values(i)) > cutoff ? 1.0 / values(i) : 0.0;
+    Eigen::Matrix<double, 6, 6> C = solver.eigenvectors() * inverse.asDiagonal() * solver.eigenvectors().transpose();
+    C = norm.cwiseInverse().asDiagonal() * C * norm.cwiseInverse().asDiagonal();
+    const Eigen::Vector3d positionValues = Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>(C.topLeftCorner<3, 3>(), Eigen::EigenvaluesOnly).eigenvalues();
+    const double product = 476.379541 * positionValues.prod();
+    return product > 0.0 ? static_cast<float>(4.0 * std::numbers::pi / 3.0 * std::sqrt(product)) : 0.0f;
+}
+
 //=============================================================================================================
 // Dipole fitting - main entry point
 /**
@@ -1253,6 +1319,37 @@ bool DipoleFitData::fit_one(DipoleFitData* fit,
         final_val = vals[0];
     }
     /*
+     * The two passes stop at 1 % of the residual, some millimetres from its minimum: restarts on the full model, each
+     * from the best point so far, refine the position until the simplex shrinks to fit_tol without moving it further
+     */
+    if (fit->fit_tol > 0.0f && !fit_fail) {
+        if (!fit->fit_mag_dipoles)
+            fit->funcs = !fit->bemname.empty() ? fit->bem_funcs.get() : fit->sphere_funcs.get();
+        constexpr int max_restarts = 6;
+        float restart = 2e-3f;
+        auto cost = [fit](const VectorXf& x) -> float {
+            return fit_eval(x, fit);
+        };
+        for (int pass = 0; pass < max_restarts; ++pass) {
+            MatrixXf simplexMat = make_initial_dipole_simplex(rd_guess, std::max(restart, 2.0f * fit->fit_tol));
+            for (int p = 0; p < 4; p++)
+                vals[p] = fit_eval(simplexMat.row(p), fit);
+            const bool converged = mne::SimplexAlgorithm::simplex_minimize<float>(simplexMat, vals, 0.0f, fit->fit_tol, cost, max_eval, neval, report_interval, dipole_report_func);
+            neval_tot += neval;
+            const float moved = (simplexMat.row(0).transpose() - rd_guess).norm();
+            if (vals[0] <= final_val) {
+                rd_guess = simplexMat.row(0).transpose();
+                final_val = vals[0];
+            }
+            if (!converged)
+                mne::Log::warning("t = {:8.1f} ms : the refinement of the position did not converge in {} evaluations", 1000 * time, max_eval);
+            if (moved < fit->fit_tol)
+                break;
+            restart = moved;
+        }
+        rd_final = rd_guess;
+    }
+    /*
    * Confidence limits should be computed here
    */
     /*
@@ -1269,6 +1366,7 @@ bool DipoleFitData::fit_one(DipoleFitData* fit,
         res.khi2 = final_val;
         res.nfree = nchan - 3 - ncomp - fit->nproj;
         res.neval = neval_tot;
+        res.conf_vol = confidence_volume(fit, rd_final, Q);
     } else {
         return false;
     }

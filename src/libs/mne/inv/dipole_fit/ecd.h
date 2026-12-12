@@ -99,6 +99,7 @@ public:
     float khi2;         /**< khi^2 value. */
     int nfree;          /**< Degrees of freedom for the above. */
     int neval;          /**< Number of function evaluations required for this fit. */
+    float conf_vol;     /**< Volume of the 95 % confidence ellipsoid of the position (xfit's, as mne.fit_dipole computes it), m^3; 0 when not computed. @since 3.0.0 */
 };
 
 //=============================================================================================================

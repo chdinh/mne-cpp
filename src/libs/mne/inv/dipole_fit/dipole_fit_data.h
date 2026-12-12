@@ -391,6 +391,7 @@ public:
     int nproj = 0;                             /**< Number of projection vectors in @ref proj; since 3.0.0. */
     int column_norm;                           /**< What kind of column normalization to apply to the forward solution. */
     int fit_mag_dipoles;                       /**< Fit magnetic dipoles? */
+    float fit_tol = 0.0f;                      /**< Final accuracy of the positions, m: fit_one() refines MNE-C's two simplex passes on the full model until the simplex is this small; 0 for the two passes alone. @since 3.0.0 */
     FitDipUserRec* user;                       /**< Non-owning pointer to dipole fit workspace (set during fit_one). */
 };
 

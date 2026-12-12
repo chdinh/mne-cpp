@@ -148,6 +148,7 @@ public:
     bool scale_eeg_pos;         /**< Scale the electrode locations to scalp in the sphere model. */
     float mag_reg;              /**< Noise-covariance matrix regularization for MEG (magnetometers and axial gradiometers). */
     bool fit_mag_dipoles;       /**< Fit magnetic dipoles? */
+    float fit_tol;              /**< Final accuracy of the positions, m (as the tol of mne.fit_dipole, 5e-5); 0 for MNE-C's two simplex passes alone. @since 3.0.0 */
 
     float grad_reg;       /**< Noise-covariance matrix regularization for planar gradiometers. */
     float eeg_reg;        /**< Noise-covariance matrix regularization for EEG. */

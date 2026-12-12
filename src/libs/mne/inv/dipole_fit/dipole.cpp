@@ -209,6 +209,7 @@ Dipole Dipole::read_dipoles_bdip(const std::filesystem::path& path)
         }
         one.good = mne::swap_float(record.goodness);
         one.khi2 = mne::swap_float(record.khi2);
+        one.conf_vol = mne::swap_float(record.conf_vol);
         set.push_back(one);
     }
     mne::Log::info("Read {} dipoles in bdip format from {}", set.size(), path.string());
@@ -234,7 +235,7 @@ bool Dipole::save_dipoles_bdip(const std::filesystem::path& path) const
         if (!one.valid) {
             continue;
         }
-        // Fields xfit fills from an error analysis stay zero.
+        // Of xfit's error analysis only the confidence volume is filled in, when the fit computed it
         bdipEcdRec one_out{};
         one_out.dipole = mne::swap_int(1);
         one_out.begin = mne::swap_float(one.time);
@@ -245,7 +246,8 @@ bool Dipole::save_dipoles_bdip(const std::filesystem::path& path) const
             one_out.Q[p] = mne::swap_float(one.Q[p]);
         }
         one_out.goodness = mne::swap_float(one.good);
-        one_out.errors_computed = mne::swap_int(0);
+        one_out.errors_computed = mne::swap_int(one.conf_vol > 0.0f ? 1 : 0);
+        one_out.conf_vol = mne::swap_float(one.conf_vol);
         one_out.khi2 = mne::swap_float(one.khi2);
         out.write(reinterpret_cast<const char*>(&one_out), sizeof(bdipEcdRec));
         nsave++;
