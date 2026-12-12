@@ -102,6 +102,17 @@ public:
         MNE_VERIFY(std::filesystem::is_directory(std::filesystem::path(home)));
     }
 
+    /** qputenv() and qunsetenv(). */
+    void environment()
+    {
+        MNE_VERIFY(mne::test::set_environment("MNE_TEST_ENVIRONMENT", "value 1"));
+        const char* value = std::getenv("MNE_TEST_ENVIRONMENT");
+        MNE_VERIFY(value != nullptr);
+        MNE_COMPARE(std::string(value), std::string("value 1"));
+        MNE_VERIFY(mne::test::unset_environment("MNE_TEST_ENVIRONMENT"));
+        MNE_VERIFY(std::getenv("MNE_TEST_ENVIRONMENT") == nullptr);
+    }
+
     void stringsAndIntegers()
     {
         const std::string text = "abc";
@@ -276,6 +287,6 @@ int main(int argc, char** argv)
     using MneTestSuite = TestFramework;
     return mne::test::run<TestFramework>("TestFramework",
                                          {MNE_TEST(floatingPoint), MNE_TEST(stringsAndIntegers), MNE_TEST_DATA(square), MNE_TEST(skipped),
-                                          MNE_TEST(hooksAndRows), MNE_TEST(pollingAndExceptions), MNE_TEST(homePath), MNE_TEST(failingSuite)},
+                                          MNE_TEST(hooksAndRows), MNE_TEST(pollingAndExceptions), MNE_TEST(homePath), MNE_TEST(environment), MNE_TEST(failingSuite)},
                                          argc, argv);
 }

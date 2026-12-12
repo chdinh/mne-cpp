@@ -497,6 +497,46 @@ inline std::string home_path()
 
 //=============================================================================================================
 /**
+ * Sets an environment variable of this process, as Qt's qputenv(); for the settings folder or the data a test points
+ * the code under test to.
+ *
+ * @param[in] name    The variable.
+ * @param[in] value   Its value.
+ *
+ * @return Whether the variable was set.
+ *
+ * @since 3.0.0
+ */
+inline bool set_environment(const std::string& name, const std::string& value)
+{
+#ifdef _WIN32
+    return _putenv_s(name.c_str(), value.c_str()) == 0;
+#else
+    return setenv(name.c_str(), value.c_str(), 1) == 0; // NOLINT(concurrency-mt-unsafe): tests set it before threads start
+#endif
+}
+
+//=============================================================================================================
+/**
+ * Removes an environment variable of this process, as Qt's qunsetenv().
+ *
+ * @param[in] name   The variable.
+ *
+ * @return Whether the variable is unset.
+ *
+ * @since 3.0.0
+ */
+inline bool unset_environment(const std::string& name)
+{
+#ifdef _WIN32
+    return _putenv_s(name.c_str(), "") == 0;
+#else
+    return unsetenv(name.c_str()) == 0; // NOLINT(concurrency-mt-unsafe): tests change it before threads start
+#endif
+}
+
+//=============================================================================================================
+/**
  * Runs the functions of a suite; MNE_TEST_MAIN calls it.
  *
  * @since 3.0.0
