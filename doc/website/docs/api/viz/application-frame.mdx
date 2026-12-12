@@ -150,6 +150,15 @@ Shows a short message in the window.
 
 ---
 
+### set_settle_handler(handler)
+
+**Parameters:**
+
+- **handler** : *std::function&lt; void()&gt;*
+  Called before `screenshot()` draws: brings what the application's views still compute on other threads (e.g. a source estimate being loaded) into them, so the image shows the state its commands report; empty for none.
+
+---
+
 ### set_theme_listener(listener)
 
 **Parameters:**

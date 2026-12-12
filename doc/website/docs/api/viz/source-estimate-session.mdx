@@ -109,6 +109,16 @@ Cancel any in-progress STC loading / interpolation and wait for the thread to fi
 
 ---
 
+### finishLoading()
+
+Waits for the loading in progress and takes its result now, on the owner's thread, rather than when the dispatcher hands it over: the loaded callback has run when this returns, and the result the loading thread handed to the dispatcher is dropped.
+
+**Returns:**
+
+- *bool* — Whether a source estimate is loaded.
+
+---
+
 ### isLoading()
 
 **Returns:**

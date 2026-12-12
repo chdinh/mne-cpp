@@ -7,7 +7,7 @@ sidebar_position: 6
 
 # Namespace Members
 
-Index of 605 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
+Index of 607 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
 
 - **acq_build_date_time** `[fn]` in [mne](/docs/api/core/)
 - **acq_build_hash** `[fn]` in [mne](/docs/api/core/)
@@ -147,6 +147,7 @@ Index of 605 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **ErrorCode** `[enum]` in [mne](/docs/api/core/) — What went wrong, so callers can react without parsing the message.
 - **estimate_mri_fiducials** `[fn]` in [mne](/docs/api/core/) — Estimates the MRI fiducials of a subject through fsaverage, as mne.coreg.get_mni_fiducials: the fiducials of fsaverage (MNI305) mapped by the inverse of the subject's MRI to MNI transform (mri/transforms/talairach.xfm and the scanner RAS of mri/orig.mgz, else mri/T1.mgz).
 - **estimate_snr** `[fn]` in [mne](/docs/api/core/) — Estimate the SNR of evoked data as a function of time.
+- **estimate_talairach_rigid** `[fn]` in [mne](/docs/api/core/) — Estimates the rigid part of the MRI to MNI Talairach transform of a subject as MNE-Python's _estimate_talxfm_rigid: a translation, rotation and three scalings fitted by least squares to the MNI origin, unit axes and half unit axes mapped into the MRI, without the scalings.
 - **events_from_annotations** `[fn]` in [mne](/docs/api/core/) — Converts annotations to events, like `mne.events_from_annotations`.
 - **executable_dir** `[fn]` in [mne](/docs/api/core/)
 - **ExecutionEventKind** `[enum]` in [mne](/docs/api/core/) — What happened.
@@ -430,6 +431,7 @@ Index of 605 namespace-level symbols (functions, typedefs, enums, variables) acr
 - **read_meg_eeg_channels** `[fn]` in [mne](/docs/api/core/) — Read MEG and EEG channel information from a FIFF file, excluding bad channels.
 - **read_mni_transform** `[fn]` in [mne](/docs/api/core/) — Reads the scanner RAS -&gt; MNI Talairach transform of a FreeSurfer/MNI .xfm file (MNE-C read_mni_coord_transform_file).
 - **read_mri_fiducials** `[fn]` in [mne](/docs/api/core/) — Reads MRI fiducials, as mne.io.read_fiducials.
+- **read_mri_to_mni** `[fn]` in [mne](/docs/api/core/) — Reads the MRI to MNI Talairach transform of a subject as mne.read_talxfm: MRI surface RAS to the scanner RAS of mri/orig.mgz (else mri/T1.mgz) by its header, then to MNI Talairach (MNI305) by mri/transforms/talairach.xfm.
 - **read_polhemus_fastscan** `[fn]` in [mne](/docs/api/core/) — Reads the points of a Polhemus FastSCAN .txt file, as mne.channels.read_polhemus_fastscan does.
 - **read_policy** `[fn]` in [mne](/docs/api/core/)
 - **read_raw** `[fn]` in [mne](/docs/api/core/) — Opens raw data in any format of mne_io, like mne.io.read_raw(path, preload=False): the reader is chosen from the extension of the file name (in any letter case):

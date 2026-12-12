@@ -895,6 +895,18 @@ Shows a source estimate on the brain surfaces of the active type as `map_source_
 
 ---
 
+### finishSourceEstimateLoading()
+
+Finishes the loading of a source estimate in progress now: waits for its thread and shows the estimate, with the source_estimate_loaded callback, before it returns rather than on a later frame.
+
+A screenshot drawn next shows it.
+
+**Returns:**
+
+- *bool* — Whether a source estimate is loaded.
+
+---
+
 ### loadSensors(fifPath)
 
 **Parameters:**
