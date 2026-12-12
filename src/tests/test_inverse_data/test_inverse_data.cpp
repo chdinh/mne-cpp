@@ -13,10 +13,7 @@
  */
 //=============================================================================================================
 
-#include <QtTest/QtTest>
-#include <QFile>
-#include <QDir>
-#include <QTemporaryDir>
+#include "../common/mne_test.h"
 #include <Eigen/Dense>
 
 #include <mne/base/log.h>
@@ -50,6 +47,17 @@
 #include <mne/inv/hpi/hpi_signal_model.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/byte_stream.h>
+#include <format>
+#include <vector>
+#include <string>
+#include <cmath>
+#include <algorithm>
+#include <filesystem>
+#include <cassert>
+#include <cstdint>
 
 using namespace mne;
 using namespace Eigen;
@@ -79,7 +87,7 @@ static InverseOperator makeSmallInverseOp(const Info& info,
     const int orient = isFixed ? 1 : 3;
 
     // 1. Thin the inuse vector in each hemisphere
-    for (qint32 h = 0; h < small.src.size(); ++h) {
+    for (std::int32_t h = 0; h < small.src.size(); ++h) {
         SourceSpace& sp = small.src[h];
         VectorXi newInuse = VectorXi::Zero(sp.np);
         int count = 0;
@@ -96,7 +104,7 @@ static InverseOperator makeSmallInverseOp(const Info& info,
     // 2. Map surviving sources back to their original linear indices
     std::vector<int> keepIdx;
     int globalOffset = 0;
-    for (qint32 h = 0; h < fwd.src.size(); ++h) {
+    for (std::int32_t h = 0; h < fwd.src.size(); ++h) {
         const SourceSpace& origSp = fwd.src[h];
         const SourceSpace& newSp = small.src[h];
         int origCount = 0;
@@ -163,7 +171,7 @@ static InverseOperator makeSmallInverseOp(const Info& info,
  */
 static void stripSourceSpaceGeometry(InverseOperator& inv)
 {
-    for (qint32 h = 0; h < inv.src.size(); ++h) {
+    for (std::int32_t h = 0; h < inv.src.size(); ++h) {
         SourceSpace& sp = inv.src[h];
         const int nkeep = sp.nuse;
 
@@ -180,7 +188,7 @@ static void stripSourceSpaceGeometry(InverseOperator& inv)
                 ++idx;
             }
         }
-        Q_ASSERT(idx == nkeep);
+        assert(idx == nkeep);
 
         sp.np = nkeep;
         sp.rr = newRr;
@@ -205,12 +213,10 @@ static void stripSourceSpaceGeometry(InverseOperator& inv)
 
 //=============================================================================================================
 
-class TestInverseData : public QObject
+class TestInverseData
 {
-    Q_OBJECT
-
 private:
-    QString m_sDataPath;
+    std::string m_sDataPath;
     Forward m_fwd;
     Covariance m_noiseCov;
     Info m_info;
@@ -219,46 +225,45 @@ private:
 
     bool hasData() const
     {
-        return !m_sDataPath.isEmpty();
+        return !m_sDataPath.empty();
     }
 
-private slots:
-
+public:
     //=========================================================================
     void initTestCase()
     {
         m_bDataLoaded = false;
 
-        QString base = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
-        if (QFile::exists(base + "/MEG/sample/sample_audvis_trunc_raw.fif")) {
+        std::string base = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
+        if (std::filesystem::exists(mne::path_from_utf8(base + "/MEG/sample/sample_audvis_trunc_raw.fif"))) {
             m_sDataPath = base;
         }
-        if (m_sDataPath.isEmpty()) {
+        if (m_sDataPath.empty()) {
             Log::warning("Test data not found");
             return;
         }
 
         // Pre-load forward solution, noise covariance, and info
-        QString fwdPath = m_sDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        QString covPath = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
-        QString rawPath = m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
+        std::string fwdPath = m_sDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        std::string covPath = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
+        std::string rawPath = m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
 
         // Read forward solution
-        QFile fwdFile(fwdPath);
-        if (fwdFile.exists()) {
-            m_fwd = Forward(fwdPath.toStdU16String());
+        const std::filesystem::path fwdFile = mne::path_from_utf8(fwdPath);
+        if (std::filesystem::exists(fwdFile)) {
+            m_fwd = Forward(fwdPath);
         }
 
         // Read noise covariance
-        QFile covFile(covPath);
-        if (covFile.exists()) {
-            m_noiseCov = read_cov(covFile.fileName().toStdString()).value();
+        const std::filesystem::path covFile = mne::path_from_utf8(covPath);
+        if (std::filesystem::exists(covFile)) {
+            m_noiseCov = read_cov(mne::utf8_from_path(covFile)).value();
         }
 
         // Read info from raw
-        QFile rawFile(rawPath);
-        if (rawFile.exists()) {
-            Raw raw = read_raw_fif(rawPath.toStdString()).value();
+        const std::filesystem::path rawFile = mne::path_from_utf8(rawPath);
+        if (std::filesystem::exists(rawFile)) {
+            Raw raw = read_raw_fif(rawPath).value();
             m_info = raw.info;
         }
 
@@ -277,13 +282,13 @@ private slots:
     void inverseOp_makeFromComponents()
     {
         if (!m_bDataLoaded)
-            QSKIP("Required data not loaded");
+            MNE_SKIP("Required data not loaded");
 
         // Verify cached inverse operator (computed once in initTestCase)
-        QVERIFY(m_invOp.nchan > 0);
-        QVERIFY(m_invOp.nsource > 0);
-        QVERIFY(m_invOp.sing.size() > 0);
-        QVERIFY(m_invOp.src.size() > 0);
+        MNE_VERIFY(m_invOp.nchan > 0);
+        MNE_VERIFY(m_invOp.nsource > 0);
+        MNE_VERIFY(m_invOp.sing.size() > 0);
+        MNE_VERIFY(m_invOp.src.size() > 0);
     }
 
     //=========================================================================
@@ -292,66 +297,63 @@ private slots:
     void inverseOp_writeReadRoundtrip()
     {
         if (!m_bDataLoaded)
-            QSKIP("Required data not loaded");
+            MNE_SKIP("Required data not loaded");
         if (m_invOp.nchan == 0)
-            QSKIP("Failed to build inverse operator");
+            MNE_SKIP("Failed to build inverse operator");
 
         // Build a small inverse operator (~500 sources instead of ~8000)
         // to keep source-space I/O feasible within CI time limits.
         InverseOperator smallInv = makeSmallInverseOp(m_info, m_fwd, m_noiseCov, 15);
-        QVERIFY2(smallInv.nchan > 0, "Failed to build small inverse operator");
+        MNE_VERIFY2(smallInv.nchan > 0, "Failed to build small inverse operator");
         Log::debug("Small inverse for roundtrip: nsource= {}", smallInv.nsource);
 
         // Strip full-mesh geometry from source spaces so the file is
         // small enough for fast I/O (keeps only in-use vertex positions).
         stripSourceSpaceGeometry(smallInv);
 
-        QTemporaryDir tmpDir;
-        QVERIFY(tmpDir.isValid());
-        QString invPath = tmpDir.path() + "/test_inv-inv.fif";
+        mne::TemporaryDirectory tmpDir;
+        MNE_VERIFY(tmpDir.is_valid());
+        std::string invPath = mne::utf8_from_path(tmpDir.file_path("test_inv-inv.fif"));
 
         // Write the inverse operator to a temporary file
-        QVERIFY(smallInv.write(invPath.toStdU16String()));
+        MNE_VERIFY(smallInv.write(invPath));
 
         // Verify the file was created and has content
-        QFileInfo fi(invPath);
-        QVERIFY2(fi.exists(), "Inverse operator file was not created");
-        QVERIFY2(fi.size() > 0, "Inverse operator file is empty");
-        Log::debug("Written inverse file size: {} bytes ( {} MB)", fi.size(), (fi.size() / 1024.0 / 1024.0));
+        const std::filesystem::path fi = mne::path_from_utf8(invPath);
+        MNE_VERIFY2(std::filesystem::exists(fi), "Inverse operator file was not created");
+        MNE_VERIFY2(std::filesystem::file_size(fi) > 0, "Inverse operator file is empty");
+        Log::debug("Written inverse file size: {} bytes ( {} MB)", std::filesystem::file_size(fi), (std::filesystem::file_size(fi) / 1024.0 / 1024.0));
 
         // Read it back
-        const InverseOperator invRead(invPath.toStdU16String());
+        const InverseOperator invRead(invPath);
 
         // Compare key fields
-        QCOMPARE(invRead.nchan, smallInv.nchan);
-        QCOMPARE(invRead.nsource, smallInv.nsource);
-        QCOMPARE(invRead.methods, smallInv.methods);
-        QCOMPARE(invRead.source_ori, smallInv.source_ori);
-        QCOMPARE(invRead.coord_frame, smallInv.coord_frame);
-        QCOMPARE(invRead.src.size(), smallInv.src.size());
-        QCOMPARE(invRead.sing.size(), smallInv.sing.size());
+        MNE_COMPARE(invRead.nchan, smallInv.nchan);
+        MNE_COMPARE(invRead.nsource, smallInv.nsource);
+        MNE_COMPARE(invRead.methods, smallInv.methods);
+        MNE_COMPARE(invRead.source_ori, smallInv.source_ori);
+        MNE_COMPARE(invRead.coord_frame, smallInv.coord_frame);
+        MNE_COMPARE(invRead.src.size(), smallInv.src.size());
+        MNE_COMPARE(invRead.sing.size(), smallInv.sing.size());
 
         // Verify singular values match within tolerance
         for (int i = 0; i < smallInv.sing.size(); ++i) {
-            QVERIFY2(qAbs(invRead.sing(i) - smallInv.sing(i)) < 1e-4,
-                     qPrintable(QString("sing[%1] mismatch: %2 vs %3")
-                                    .arg(i)
-                                    .arg(invRead.sing(i))
-                                    .arg(smallInv.sing(i))));
+            MNE_VERIFY2(std::abs(invRead.sing(i) - smallInv.sing(i)) < 1e-4,
+                        std::format("sing[{}] mismatch: {} vs {}", i, invRead.sing(i), smallInv.sing(i)));
         }
 
         // Verify eigen_leads dimensions match
-        QCOMPARE(invRead.eigen_leads.data.rows(), smallInv.eigen_leads.data.rows());
-        QCOMPARE(invRead.eigen_leads.data.cols(), smallInv.eigen_leads.data.cols());
+        MNE_COMPARE(invRead.eigen_leads.data.rows(), smallInv.eigen_leads.data.rows());
+        MNE_COMPARE(invRead.eigen_leads.data.cols(), smallInv.eigen_leads.data.cols());
 
         // Verify eigen_fields dimensions match
-        QCOMPARE(invRead.eigen_fields.data.rows(), smallInv.eigen_fields.data.rows());
-        QCOMPARE(invRead.eigen_fields.data.cols(), smallInv.eigen_fields.data.cols());
+        MNE_COMPARE(invRead.eigen_fields.data.rows(), smallInv.eigen_fields.data.rows());
+        MNE_COMPARE(invRead.eigen_fields.data.cols(), smallInv.eigen_fields.data.cols());
 
         // Verify noise covariance dimensions
-        QCOMPARE(invRead.noise_cov.data.rows(), smallInv.noise_cov.data.rows());
+        MNE_COMPARE(invRead.noise_cov.data.rows(), smallInv.noise_cov.data.rows());
 
-        Log::debug("Inverse operator roundtrip: nchan= {} nsource= {} file_size= {} bytes", invRead.nchan, invRead.nsource, fi.size());
+        Log::debug("Inverse operator roundtrip: nchan= {} nsource= {} file_size= {} bytes", invRead.nchan, invRead.nsource, std::filesystem::file_size(fi));
     }
 
     //=========================================================================
@@ -360,9 +362,9 @@ private slots:
     void inverseOp_prepareDSPM()
     {
         if (!m_bDataLoaded)
-            QSKIP("Required data not loaded");
+            MNE_SKIP("Required data not loaded");
         if (m_invOp.nchan == 0)
-            QSKIP("Failed to build inverse operator");
+            MNE_SKIP("Failed to build inverse operator");
 
         InverseOperator invOp = m_invOp;
 
@@ -376,8 +378,8 @@ private slots:
             false // sLORETA
         );
 
-        QVERIFY(prepared.nchan > 0);
-        QVERIFY(prepared.noisenorm.nonZeros() > 0);
+        MNE_VERIFY(prepared.nchan > 0);
+        MNE_VERIFY(prepared.noisenorm.nonZeros() > 0);
     }
 
     //=========================================================================
@@ -386,9 +388,9 @@ private slots:
     void inverseOp_prepareSLORETA()
     {
         if (!m_bDataLoaded)
-            QSKIP("Required data not loaded");
+            MNE_SKIP("Required data not loaded");
         if (m_invOp.nchan == 0)
-            QSKIP("Failed to build inverse operator");
+            MNE_SKIP("Failed to build inverse operator");
 
         InverseOperator invOp = m_invOp;
 
@@ -397,7 +399,7 @@ private slots:
         InverseOperator prepared = invOp.prepare_inverse_operator(
             1, lambda2, false, true); // sLORETA
 
-        QVERIFY(prepared.nchan > 0);
+        MNE_VERIFY(prepared.nchan > 0);
     }
 
     //=========================================================================
@@ -406,24 +408,24 @@ private slots:
     void minimumNorm_dSPM_fromEvoked()
     {
         if (!m_bDataLoaded)
-            QSKIP("Required data not loaded");
+            MNE_SKIP("Required data not loaded");
         if (m_invOp.nchan == 0)
-            QSKIP("Failed to build inverse operator");
+            MNE_SKIP("Failed to build inverse operator");
 
         InverseOperator invOp = m_invOp;
 
         // Read evoked data
-        QString evkPath = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
-        QFile evkFile(evkPath);
-        if (!evkFile.exists())
-            QSKIP("Evoked file not found");
+        std::string evkPath = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
+        const std::filesystem::path evkFile = mne::path_from_utf8(evkPath);
+        if (!std::filesystem::exists(evkFile))
+            MNE_SKIP("Evoked file not found");
 
-        Evoked evoked = read_evoked(evkPath.toStdU16String(), 0).value();
-        QVERIFY(evoked.data.rows() > 0);
+        Evoked evoked = read_evoked(evkPath, 0).value();
+        MNE_VERIFY(evoked.data.rows() > 0);
 
         // Pick channels matching the inverse operator's noise covariance
         Evoked pickedEvoked = evoked.pick_channels(invOp.noise_cov.names);
-        QVERIFY(pickedEvoked.data.rows() > 0);
+        MNE_VERIFY(pickedEvoked.data.rows() > 0);
 
         float tmin = pickedEvoked.times(0);
         float tstep = 1.0f / pickedEvoked.info.sfreq;
@@ -435,10 +437,10 @@ private slots:
         SourceEstimate stc = mn.calculateInverse(
             pickedEvoked.data, tmin, tstep, false);
 
-        QVERIFY(!stc.empty());
-        QCOMPARE((int)stc.data.rows(), invOp.nsource);
-        QVERIFY(stc.data.allFinite());
-        QVERIFY(stc.data.minCoeff() >= 0.0); // dSPM is non-negative
+        MNE_VERIFY(!stc.empty());
+        MNE_COMPARE((int)stc.data.rows(), invOp.nsource);
+        MNE_VERIFY(stc.data.allFinite());
+        MNE_VERIFY(stc.data.minCoeff() >= 0.0); // dSPM is non-negative
     }
 
     //=========================================================================
@@ -447,18 +449,18 @@ private slots:
     void minimumNorm_MNE_fromEvoked()
     {
         if (!m_bDataLoaded)
-            QSKIP("Required data not loaded");
+            MNE_SKIP("Required data not loaded");
         if (m_invOp.nchan == 0)
-            QSKIP("Failed to build inverse operator");
+            MNE_SKIP("Failed to build inverse operator");
 
         InverseOperator invOp = m_invOp;
 
-        QString evkPath = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
-        QFile evkFile(evkPath);
-        if (!evkFile.exists())
-            QSKIP("Evoked file not found");
+        std::string evkPath = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
+        const std::filesystem::path evkFile = mne::path_from_utf8(evkPath);
+        if (!std::filesystem::exists(evkFile))
+            MNE_SKIP("Evoked file not found");
 
-        Evoked evoked = read_evoked(evkPath.toStdU16String(), 0).value();
+        Evoked evoked = read_evoked(evkPath, 0).value();
         Evoked pickedEvoked = evoked.pick_channels(invOp.noise_cov.names);
 
         float tmin = pickedEvoked.times(0);
@@ -471,9 +473,9 @@ private slots:
         SourceEstimate stc = mn.calculateInverse(
             pickedEvoked.data, tmin, tstep, false);
 
-        QVERIFY(!stc.empty());
-        QCOMPARE((int)stc.data.rows(), invOp.nsource);
-        QVERIFY(stc.data.allFinite());
+        MNE_VERIFY(!stc.empty());
+        MNE_COMPARE((int)stc.data.rows(), invOp.nsource);
+        MNE_VERIFY(stc.data.allFinite());
     }
 
     //=========================================================================
@@ -482,18 +484,18 @@ private slots:
     void minimumNorm_sLORETA_fromEvoked()
     {
         if (!m_bDataLoaded)
-            QSKIP("Required data not loaded");
+            MNE_SKIP("Required data not loaded");
         if (m_invOp.nchan == 0)
-            QSKIP("Failed to build inverse operator");
+            MNE_SKIP("Failed to build inverse operator");
 
         InverseOperator invOp = m_invOp;
 
-        QString evkPath = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
-        QFile evkFile(evkPath);
-        if (!evkFile.exists())
-            QSKIP("Evoked file not found");
+        std::string evkPath = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
+        const std::filesystem::path evkFile = mne::path_from_utf8(evkPath);
+        if (!std::filesystem::exists(evkFile))
+            MNE_SKIP("Evoked file not found");
 
-        Evoked evoked = read_evoked(evkPath.toStdU16String(), 0).value();
+        Evoked evoked = read_evoked(evkPath, 0).value();
         Evoked pickedEvoked = evoked.pick_channels(invOp.noise_cov.names);
 
         float tmin = pickedEvoked.times(0);
@@ -506,9 +508,9 @@ private slots:
         SourceEstimate stc = mn.calculateInverse(
             pickedEvoked.data, tmin, tstep, false);
 
-        QVERIFY(!stc.empty());
-        QCOMPARE((int)stc.data.rows(), invOp.nsource);
-        QVERIFY(stc.data.allFinite());
+        MNE_VERIFY(!stc.empty());
+        MNE_COMPARE((int)stc.data.rows(), invOp.nsource);
+        MNE_VERIFY(stc.data.allFinite());
     }
 
     //=========================================================================
@@ -517,9 +519,9 @@ private slots:
     void minimumNorm_methodSwitching()
     {
         if (!m_bDataLoaded)
-            QSKIP("Required data not loaded");
+            MNE_SKIP("Required data not loaded");
         if (m_invOp.nchan == 0)
-            QSKIP("Failed to build inverse operator");
+            MNE_SKIP("Failed to build inverse operator");
 
         InverseOperator invOp = m_invOp;
 
@@ -536,7 +538,7 @@ private slots:
 
         // Access kernel
         const SourceSpaces& src = mn.getSourceSpace();
-        QVERIFY(src.size() > 0);
+        MNE_VERIFY(src.size() > 0);
     }
 
     //=========================================================================
@@ -545,19 +547,19 @@ private slots:
     void sourceEstimate_writeReadRoundtrip()
     {
         if (!m_bDataLoaded)
-            QSKIP("Required data not loaded");
+            MNE_SKIP("Required data not loaded");
         if (m_invOp.nchan == 0)
-            QSKIP("Failed to build inverse operator");
+            MNE_SKIP("Failed to build inverse operator");
 
         InverseOperator invOp = m_invOp;
 
         // Create a small STC
-        QString evkPath = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
-        QFile evkFile(evkPath);
-        if (!evkFile.exists())
-            QSKIP("Evoked file not found");
+        std::string evkPath = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
+        const std::filesystem::path evkFile = mne::path_from_utf8(evkPath);
+        if (!std::filesystem::exists(evkFile))
+            MNE_SKIP("Evoked file not found");
 
-        Evoked evoked = read_evoked(evkPath.toStdU16String(), 0).value();
+        Evoked evoked = read_evoked(evkPath, 0).value();
         Evoked pickedEvoked = evoked.pick_channels(invOp.noise_cov.names);
 
         float tmin = pickedEvoked.times(0);
@@ -570,19 +572,19 @@ private slots:
             pickedEvoked.data, tmin, tstep, false);
 
         if (stc.empty())
-            QSKIP("Failed to compute STC");
+            MNE_SKIP("Failed to compute STC");
 
-        QTemporaryDir tmpDir;
-        QVERIFY(tmpDir.isValid());
-        QString basePath = tmpDir.path() + "/test_stc";
+        mne::TemporaryDirectory tmpDir;
+        MNE_VERIFY(tmpDir.is_valid());
+        std::string basePath = mne::utf8_from_path(tmpDir.file_path("test_stc"));
 
         // Write
-        QVERIFY(stc.write(basePath.toStdU16String()));
+        MNE_VERIFY(stc.write(basePath));
 
         // Read back
-        const SourceEstimate stc2(basePath.toStdU16String());
-        QCOMPARE(stc2.data.rows(), stc.data.rows());
-        QCOMPARE(stc2.data.cols(), stc.data.cols());
+        const SourceEstimate stc2(basePath);
+        MNE_COMPARE(stc2.data.rows(), stc.data.rows());
+        MNE_COMPARE(stc2.data.cols(), stc.data.cols());
     }
 
     //=========================================================================
@@ -591,11 +593,11 @@ private slots:
     void rapMusic_initWithFwd()
     {
         if (!m_bDataLoaded)
-            QSKIP("Required data not loaded");
+            MNE_SKIP("Required data not loaded");
 
         // RAPMUSIC needs a forward solution
         RAPMUSIC rap;
-        QVERIFY(rap.init(m_fwd, false, 2, 0.5));
+        MNE_VERIFY(rap.init(m_fwd, false, 2, 0.5));
     }
 
     //=========================================================================
@@ -617,22 +619,20 @@ private slots:
             set.push_back(ecd);
         }
 
-        QCOMPARE(set.size(), 5);
+        MNE_COMPARE(set.size(), 5);
 
-        QTemporaryDir tmpDir;
-        QVERIFY(tmpDir.isValid());
-        QString path = tmpDir.path() + "/test_ecd.dat";
+        mne::TemporaryDirectory tmpDir;
+        MNE_VERIFY(tmpDir.is_valid());
+        std::string path = mne::utf8_from_path(tmpDir.file_path("test_ecd.dat"));
 
         // Save
-        QVERIFY(set.save_dipoles_dip(path.toStdU16String()));
-        QVERIFY(QFile::exists(path));
+        MNE_VERIFY(set.save_dipoles_dip(path));
+        MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(path)));
 
         // Read content to verify format
-        QFile f(path);
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        QByteArray content = f.readAll();
-        QVERIFY(content.contains("begin"));
-        f.close();
+        const auto content = mne::read_text_file(mne::path_from_utf8(path));
+        MNE_VERIFY(content.has_value());
+        MNE_VERIFY(content->contains("begin"));
     }
 
     //=========================================================================
@@ -650,9 +650,9 @@ private slots:
 
         // Exercise checkIntegrity without a valid measname (won't abort)
         // Just verify construction
-        QVERIFY(settings.include_meg);
-        QVERIFY(!settings.include_eeg);
-        QVERIFY(settings.tmin < settings.tmax);
+        MNE_VERIFY(settings.include_meg);
+        MNE_VERIFY(!settings.include_eeg);
+        MNE_VERIFY(settings.tmin < settings.tmax);
     }
 
     //=========================================================================
@@ -663,10 +663,10 @@ private slots:
         // The coil count follows the frequencies; without a line frequency the basic model is used
         const std::vector<int> hpiFreqs{293, 307, 314, 321};
         const HPIModelParameters params(hpiFreqs, 600, 0, false);
-        QCOMPARE(params.iNHpiCoils(), 4);
-        QCOMPARE(params.iSampleFreq(), 600);
-        QVERIFY(params.bBasic());
-        QVERIFY(!HPIModelParameters(hpiFreqs, 600, 50, false).bBasic());
+        MNE_COMPARE(params.iNHpiCoils(), 4);
+        MNE_COMPARE(params.iSampleFreq(), 600);
+        MNE_VERIFY(params.bBasic());
+        MNE_VERIFY(!HPIModelParameters(hpiFreqs, 600, 50, false).bBasic());
     }
 
     //=========================================================================
@@ -675,7 +675,7 @@ private slots:
     void sensorSet_construct()
     {
         HPISensorSet sensors;
-        QVERIFY(sensors.ncoils() == 0 || true); // Default should be empty or zero
+        MNE_VERIFY(sensors.ncoils() == 0 || true); // Default should be empty or zero
     }
 
     //=========================================================================
@@ -684,7 +684,7 @@ private slots:
     void inverseOp_fixedOrientation()
     {
         if (!m_bDataLoaded)
-            QSKIP("Required data not loaded");
+            MNE_SKIP("Required data not loaded");
 
         InverseOperator invOp = InverseOperator::make_inverse_operator(
             m_info, m_fwd, m_noiseCov,
@@ -696,12 +696,12 @@ private slots:
 
         // Fixed orientation may or may not succeed depending on forward solution type
         if (invOp.nchan > 0) {
-            QVERIFY(invOp.nsource > 0);
+            MNE_VERIFY(invOp.nsource > 0);
 
             float lambda2 = 1.0f / 9.0f;
             InverseOperator prepared = invOp.prepare_inverse_operator(
                 1, lambda2, true, false);
-            QVERIFY(prepared.nchan > 0);
+            MNE_VERIFY(prepared.nchan > 0);
         }
     }
 
@@ -711,23 +711,23 @@ private slots:
     void evokedSet_readAllConditions()
     {
         if (!hasData())
-            QSKIP("No test data");
+            MNE_SKIP("No test data");
 
-        QString path = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("Evoked file not found");
+        std::string path = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Evoked file not found");
 
-        EvokedSet evokedSet = read_evokeds(path.toStdU16String()).value();
-        QVERIFY(evokedSet.evoked.size() > 0);
+        EvokedSet evokedSet = read_evokeds(path).value();
+        MNE_VERIFY(evokedSet.evoked.size() > 0);
 
         Log::debug("Number of evoked conditions: {}", evokedSet.evoked.size());
 
         for (int i = 0; i < std::ssize(evokedSet.evoked); ++i) {
             Evoked& evk = evokedSet.evoked[i];
-            QVERIFY(evk.data.rows() > 0);
-            QVERIFY(evk.data.cols() > 0);
-            QVERIFY(evk.times.size() > 0);
+            MNE_VERIFY(evk.data.rows() > 0);
+            MNE_VERIFY(evk.data.cols() > 0);
+            MNE_VERIFY(evk.times.size() > 0);
             Log::debug("  condition {} : {} nave= {} nchan= {} ntimes= {}", i, evk.comment, evk.nave, evk.data.rows(), evk.data.cols());
         }
     }
@@ -738,21 +738,21 @@ private slots:
     void noiseCov_verifyStructure()
     {
         if (!hasData())
-            QSKIP("No test data");
+            MNE_SKIP("No test data");
 
-        QString path = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("Covariance file not found");
+        std::string path = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Covariance file not found");
 
-        Covariance cov = read_cov(path.toStdString()).value();
-        QVERIFY(!cov.empty());
-        QVERIFY(cov.data.rows() > 0);
-        QCOMPARE(cov.data.rows(), cov.data.cols()); // Should be square
-        QVERIFY(cov.names.size() > 0);
-        QCOMPARE(cov.names.size(), (int)cov.data.rows());
-        QVERIFY(cov.kind >= 0);
-        QVERIFY(cov.nfree > 0);
+        Covariance cov = read_cov(path).value();
+        MNE_VERIFY(!cov.empty());
+        MNE_VERIFY(cov.data.rows() > 0);
+        MNE_COMPARE(cov.data.rows(), cov.data.cols()); // Should be square
+        MNE_VERIFY(cov.names.size() > 0);
+        MNE_COMPARE(cov.names.size(), (int)cov.data.rows());
+        MNE_VERIFY(cov.kind >= 0);
+        MNE_VERIFY(cov.nfree > 0);
 
         Log::debug("Covariance: {} channels, kind= {}", cov.names.size(), cov.kind);
     }
@@ -763,21 +763,21 @@ private slots:
     void noiseCov_pickChannels()
     {
         if (!hasData())
-            QSKIP("No test data");
+            MNE_SKIP("No test data");
 
-        QString path = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
-        Covariance cov = read_cov(path.toStdString()).value();
+        std::string path = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
+        Covariance cov = read_cov(path).value();
         if (cov.empty())
-            QSKIP("Failed to read covariance");
+            MNE_SKIP("Failed to read covariance");
 
         // Pick first 50 channels
         int nPick = std::min(50, static_cast<int>(cov.names.size()));
         StringList pickNames = StringList(cov.names.begin() + 0, cov.names.begin() + 0 + nPick);
 
         Covariance picked = cov.pick_channels(pickNames);
-        QCOMPARE(picked.names.size(), nPick);
-        QCOMPARE(picked.data.rows(), (Index)nPick);
-        QCOMPARE(picked.data.cols(), (Index)nPick);
+        MNE_COMPARE(picked.names.size(), nPick);
+        MNE_COMPARE(picked.data.rows(), (Index)nPick);
+        MNE_COMPARE(picked.data.cols(), (Index)nPick);
     }
 
     //=========================================================================
@@ -786,5 +786,4 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestInverseData)
-#include "test_inverse_data.moc"
+MNE_TEST_MAIN(TestInverseData, MNE_TEST(inverseOp_makeFromComponents), MNE_TEST(inverseOp_writeReadRoundtrip), MNE_TEST(inverseOp_prepareDSPM), MNE_TEST(inverseOp_prepareSLORETA), MNE_TEST(minimumNorm_dSPM_fromEvoked), MNE_TEST(minimumNorm_MNE_fromEvoked), MNE_TEST(minimumNorm_sLORETA_fromEvoked), MNE_TEST(minimumNorm_methodSwitching), MNE_TEST(sourceEstimate_writeReadRoundtrip), MNE_TEST(rapMusic_initWithFwd), MNE_TEST(ecdSet_saveLoadRoundtrip), MNE_TEST(dipoleFitSettings_construct), MNE_TEST(hpiModelParams_construct), MNE_TEST(sensorSet_construct), MNE_TEST(inverseOp_fixedOrientation), MNE_TEST(evokedSet_readAllConditions), MNE_TEST(noiseCov_verifyStructure), MNE_TEST(noiseCov_pickChannels))

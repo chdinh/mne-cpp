@@ -2,7 +2,7 @@
 // Copyright (c) 2010-2026 MNE-CPP Authors
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <memory>
 #include <Eigen/Dense>
 #include <Eigen/SparseCore>
@@ -30,27 +30,29 @@
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/core/transform.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/base/string_utils.h>
+#include <string>
+#include <algorithm>
+#include <filesystem>
 
 using namespace mne;
 using namespace Eigen;
 
-class TestMneHemisphereEpoch : public QObject
+class TestMneHemisphereEpoch
 {
-    Q_OBJECT
-
 private:
-    QString m_sDataPath;
+    std::string m_sDataPath;
 
     bool hasData() const
     {
-        return !m_sDataPath.isEmpty();
+        return !m_sDataPath.empty();
     }
 
-private slots:
+public:
     void initTestCase()
     {
-        QString base = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
-        if (QFile::exists(base + "/MEG/sample/sample_audvis_trunc_raw.fif"))
+        std::string base = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
+        if (std::filesystem::exists(mne::path_from_utf8(base + "/MEG/sample/sample_audvis_trunc_raw.fif")))
             m_sDataPath = base;
     }
     //=========================================================================
@@ -60,8 +62,8 @@ private slots:
     {
         SourceSpaceHemisphere h;
         // np defaults to -1 (uninitialized sentinel)
-        QCOMPARE(h.np, -1);
-        QVERIFY(!h.isClustered());
+        MNE_COMPARE(h.np, -1);
+        MNE_VERIFY(!h.isClustered());
     }
 
     void hemisphere_copyCtor()
@@ -83,16 +85,16 @@ private slots:
         h.itris(1, 2) = 3;
 
         SourceSpaceHemisphere h2(h);
-        QCOMPARE(h2.np, 4);
-        QCOMPARE(h2.ntri, 2);
-        QVERIFY(h2.rr.isApprox(h.rr));
+        MNE_COMPARE(h2.np, 4);
+        MNE_COMPARE(h2.ntri, 2);
+        MNE_VERIFY(h2.rr.isApprox(h.rr));
     }
 
     void hemisphere_equalityEmpty()
     {
         SourceSpaceHemisphere a;
         SourceSpaceHemisphere b;
-        QVERIFY(a == b);
+        MNE_VERIFY(a == b);
     }
 
     void hemisphere_equalityPopulated()
@@ -112,10 +114,10 @@ private slots:
 
         SourceSpaceHemisphere b = a;
         // Verify copy has same basic members
-        QCOMPARE(b.np, a.np);
-        QCOMPARE(b.ntri, a.ntri);
-        QCOMPARE(b.type, a.type);
-        QVERIFY(b.rr.isApprox(a.rr));
+        MNE_COMPARE(b.np, a.np);
+        MNE_COMPARE(b.ntri, a.ntri);
+        MNE_COMPARE(b.type, a.type);
+        MNE_VERIFY(b.rr.isApprox(a.rr));
     }
 
     void hemisphere_clear()
@@ -126,13 +128,13 @@ private slots:
         h.rr = MatrixX3f::Random(10, 3);
         h.clear();
         // After clear, np may be -1 (reset to default), not 0
-        QVERIFY(h.np == 0 || h.np == -1);
+        MNE_VERIFY(h.np == 0 || h.np == -1);
     }
 
     void hemisphere_isClustered()
     {
         SourceSpaceHemisphere h;
-        QVERIFY(!h.isClustered());
+        MNE_VERIFY(!h.isClustered());
     }
 
     //=========================================================================
@@ -141,9 +143,9 @@ private slots:
     void bemSurface_defaultCtor()
     {
         BEMSurface bs;
-        QCOMPARE(bs.id, -1);
-        QCOMPARE(bs.np, -1);
-        QCOMPARE(bs.ntri, -1);
+        MNE_COMPARE(bs.id, -1);
+        MNE_COMPARE(bs.np, -1);
+        MNE_COMPARE(bs.ntri, -1);
     }
 
     void bemSurface_copyCtor()
@@ -154,8 +156,8 @@ private slots:
         bs.ntri = 2;
 
         BEMSurface bs2(bs);
-        QCOMPARE(bs2.id, (int)FIFFV_BEM_SURF_ID_BRAIN);
-        QCOMPARE(bs2.np, 4);
+        MNE_COMPARE(bs2.id, (int)FIFFV_BEM_SURF_ID_BRAIN);
+        MNE_COMPARE(bs2.np, 4);
     }
 
     void bemSurface_addTriangleData()
@@ -171,12 +173,12 @@ private slots:
         bs.itris << 0, 1, 2, 0, 1, 3, 0, 2, 3, 1, 2, 3;
 
         bool ok = bs.addTriangleData();
-        QVERIFY(ok);
-        QCOMPARE(bs.tri_cent.rows(), 4);
-        QCOMPARE(bs.tri_nn.rows(), 4);
-        QCOMPARE(bs.tri_area.size(), 4);
+        MNE_VERIFY(ok);
+        MNE_COMPARE(bs.tri_cent.rows(), 4);
+        MNE_COMPARE(bs.tri_nn.rows(), 4);
+        MNE_COMPARE(bs.tri_area.size(), 4);
         for (int i = 0; i < 4; i++) {
-            QVERIFY(bs.tri_area(i) > 0);
+            MNE_VERIFY(bs.tri_area(i) > 0);
         }
     }
 
@@ -194,13 +196,13 @@ private slots:
 
         bs.addTriangleData();
         // add_geometry_info creates neighbor_tri and neighbor_vert
-        QVERIFY(bs.neighbor_tri.size() > 0);
+        MNE_VERIFY(bs.neighbor_tri.size() > 0);
     }
 
     void bemSurface_idName()
     {
-        QString brain = QString::fromStdString(BEMSurface::id_name(FIFFV_BEM_SURF_ID_BRAIN));
-        QVERIFY(!brain.isEmpty());
+        std::string brain = BEMSurface::id_name(FIFFV_BEM_SURF_ID_BRAIN);
+        MNE_VERIFY(!brain.empty());
     }
 
     void bemSurface_clear()
@@ -210,8 +212,8 @@ private slots:
         bs.np = 10;
         bs.ntri = 5;
         bs.clear();
-        QCOMPARE(bs.id, -1);
-        QCOMPARE(bs.np, -1);
+        MNE_COMPARE(bs.id, -1);
+        MNE_COMPARE(bs.np, -1);
     }
 
     //=========================================================================
@@ -220,8 +222,8 @@ private slots:
     void sourceEstimate_defaultCtor()
     {
         SourceEstimate se;
-        QVERIFY(se.empty());
-        QCOMPARE(se.samples(), 0);
+        MNE_VERIFY(se.empty());
+        MNE_COMPARE(se.samples(), 0);
     }
 
     void sourceEstimate_paramCtor()
@@ -232,9 +234,9 @@ private slots:
             verts(i) = i;
 
         SourceEstimate se(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
-        QVERIFY(!se.empty());
-        QCOMPARE(se.samples(), 5);
-        QCOMPARE(se.data.rows(), (Eigen::Index)10);
+        MNE_VERIFY(!se.empty());
+        MNE_COMPARE(se.samples(), 5);
+        MNE_COMPARE(se.data.rows(), (Eigen::Index)10);
     }
 
     void sourceEstimate_copyCtor()
@@ -245,9 +247,9 @@ private slots:
         SourceEstimate se(data, make_indices<VertexIndex>(verts), 0.1f, 0.002f);
 
         SourceEstimate copy(se);
-        QVERIFY(!copy.empty());
-        QCOMPARE(copy.samples(), 3);
-        QVERIFY(copy.data.isApprox(se.data));
+        MNE_VERIFY(!copy.empty());
+        MNE_COMPARE(copy.samples(), 3);
+        MNE_VERIFY(copy.data.isApprox(se.data));
     }
 
     void sourceEstimate_reduce()
@@ -259,8 +261,8 @@ private slots:
 
         SourceEstimate se(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
         SourceEstimate reduced = se.reduce(2, 4);
-        QCOMPARE(reduced.samples(), 4);
-        QCOMPARE(reduced.data.rows(), (Eigen::Index)8);
+        MNE_COMPARE(reduced.samples(), 4);
+        MNE_COMPARE(reduced.data.rows(), (Eigen::Index)8);
     }
 
     void sourceEstimate_clear()
@@ -269,10 +271,10 @@ private slots:
         VectorXi verts(5);
         verts << 0, 1, 2, 3, 4;
         SourceEstimate se(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
-        QVERIFY(!se.empty());
+        MNE_VERIFY(!se.empty());
         se.clear();
         // After clear, check data is zeroed or empty
-        QCOMPARE(se.data.rows(), (Eigen::Index)0);
+        MNE_COMPARE(se.data.rows(), (Eigen::Index)0);
     }
 
     void sourceEstimate_assign()
@@ -284,8 +286,8 @@ private slots:
 
         SourceEstimate se2;
         se2 = se;
-        QVERIFY(!se2.empty());
-        QCOMPARE(se2.samples(), 3);
+        MNE_VERIFY(!se2.empty());
+        MNE_COMPARE(se2.samples(), 3);
     }
 
     //=========================================================================
@@ -294,8 +296,8 @@ private slots:
     void sourceSpace_defaultCtor()
     {
         SourceSpaces ss;
-        QVERIFY(ss.empty());
-        QCOMPARE(ss.size(), 0);
+        MNE_VERIFY(ss.empty());
+        MNE_COMPARE(ss.size(), 0);
     }
 
     void sourceSpace_copyCtor()
@@ -303,7 +305,7 @@ private slots:
         SourceSpaces ss;
         SourceSpaces ss2;
         ss2 = ss;
-        QVERIFY(ss2.empty());
+        MNE_VERIFY(ss2.empty());
     }
 
     //=========================================================================
@@ -312,8 +314,8 @@ private slots:
     void fwdSol_defaultCtor()
     {
         Forward fwd;
-        QVERIFY(fwd.empty());
-        QVERIFY(!fwd.isFixedOrient());
+        MNE_VERIFY(fwd.empty());
+        MNE_VERIFY(!fwd.isFixedOrient());
     }
 
     void fwdSol_tripletSelection()
@@ -323,24 +325,24 @@ private slots:
         Forward fwd;
         VectorXi result = fwd.tripletSelection(sel);
         // Expect {0,1,2, 6,7,8, 15,16,17}
-        QCOMPARE(result.size(), (Eigen::Index)9);
-        QCOMPARE(result(0), 0);
-        QCOMPARE(result(1), 1);
-        QCOMPARE(result(2), 2);
-        QCOMPARE(result(3), 6);
-        QCOMPARE(result(4), 7);
-        QCOMPARE(result(5), 8);
-        QCOMPARE(result(6), 15);
-        QCOMPARE(result(7), 16);
-        QCOMPARE(result(8), 17);
+        MNE_COMPARE(result.size(), (Eigen::Index)9);
+        MNE_COMPARE(result(0), 0);
+        MNE_COMPARE(result(1), 1);
+        MNE_COMPARE(result(2), 2);
+        MNE_COMPARE(result(3), 6);
+        MNE_COMPARE(result(4), 7);
+        MNE_COMPARE(result(5), 8);
+        MNE_COMPARE(result(6), 15);
+        MNE_COMPARE(result(7), 16);
+        MNE_COMPARE(result(8), 17);
     }
 
     void fwdSol_isEmpty()
     {
         Forward fwd;
-        QVERIFY(fwd.empty());
+        MNE_VERIFY(fwd.empty());
         fwd.nchan = 5;
-        QVERIFY(!fwd.empty());
+        MNE_VERIFY(!fwd.empty());
     }
 
     void fwdSol_clear()
@@ -348,7 +350,7 @@ private slots:
         Forward fwd;
         fwd.nchan = 10;
         fwd.clear();
-        QVERIFY(fwd.empty());
+        MNE_VERIFY(fwd.empty());
     }
 
     //=========================================================================
@@ -357,7 +359,7 @@ private slots:
     void epochDataList_defaultCtor()
     {
         Epochs list;
-        QCOMPARE(list.size(), 0);
+        MNE_COMPARE(list.size(), 0);
     }
 
     void epochDataList_dropRejected()
@@ -369,9 +371,9 @@ private slots:
             e->bReject = (i == 1 || i == 3); // reject epochs 1 and 3
             list.push_back(e);
         }
-        QCOMPARE(list.size(), 5);
+        MNE_COMPARE(list.size(), 5);
         list.dropRejected();
-        QCOMPARE(list.size(), 3);
+        MNE_COMPARE(list.size(), 3);
     }
 
     void epochDataList_pickChannels()
@@ -388,7 +390,7 @@ private slots:
         list.pick_channels(sel);
 
         for (int i = 0; i < std::ssize(list); ++i) {
-            QCOMPARE(list[i]->data.rows(), (Eigen::Index)2);
+            MNE_COMPARE(list[i]->data.rows(), (Eigen::Index)2);
         }
     }
 
@@ -409,7 +411,7 @@ private slots:
         fwd.sol.nrow = 10;
 
         Covariance orient_prior = fwd.compute_orient_prior(0.2f);
-        QVERIFY(orient_prior.data.cols() > 0 || orient_prior.data.rows() > 0);
+        MNE_VERIFY(orient_prior.data.cols() > 0 || orient_prior.data.rows() > 0);
     }
 
     //=========================================================================
@@ -418,49 +420,49 @@ private slots:
     void data_sourceSpace_readFromFile()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QString path = m_sDataPath + "/subjects/sample/bem/sample-oct-6-src.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("Source space file not found");
+            MNE_SKIP("No test data");
+        std::string path = m_sDataPath + "/subjects/sample/bem/sample-oct-6-src.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Source space file not found");
 
-        const SourceSpaces srcSpace = SourceSpaces::read(path.toStdU16String(), false).value();
+        const SourceSpaces srcSpace = SourceSpaces::read(path, false).value();
 
         for (int h = 0; h < srcSpace.size(); ++h) {
             auto& hemi = srcSpace[h];
-            QVERIFY(hemi.np > 0);
-            QVERIFY(hemi.nuse > 0);
-            QVERIFY(hemi.rr.rows() == hemi.np);
-            QVERIFY(hemi.nn.rows() == hemi.np);
-            QVERIFY(std::ssize(hemi.vertno) == hemi.nuse);
-            QVERIFY(hemi.inuse.size() == hemi.np);
-            QVERIFY(hemi.itris.rows() > 0);
+            MNE_VERIFY(hemi.np > 0);
+            MNE_VERIFY(hemi.nuse > 0);
+            MNE_VERIFY(hemi.rr.rows() == hemi.np);
+            MNE_VERIFY(hemi.nn.rows() == hemi.np);
+            MNE_VERIFY(std::ssize(hemi.vertno) == hemi.nuse);
+            MNE_VERIFY(hemi.inuse.size() == hemi.np);
+            MNE_VERIFY(hemi.itris.rows() > 0);
         }
     }
 
     void data_sourceSpace_hemisphereDetails()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QString path = m_sDataPath + "/subjects/sample/bem/sample-oct-6-src.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("Source space file not found");
+            MNE_SKIP("No test data");
+        std::string path = m_sDataPath + "/subjects/sample/bem/sample-oct-6-src.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Source space file not found");
 
-        const SourceSpaces srcSpace = SourceSpaces::read(path.toStdU16String(), false).value();
-        QVERIFY(srcSpace[0].id == FIFFV_MNE_SURF_LEFT_HEMI);
+        const SourceSpaces srcSpace = SourceSpaces::read(path, false).value();
+        MNE_VERIFY(srcSpace[0].id == FIFFV_MNE_SURF_LEFT_HEMI);
         // Right hemisphere
-        QVERIFY(srcSpace[1].id == FIFFV_MNE_SURF_RIGHT_HEMI);
+        MNE_VERIFY(srcSpace[1].id == FIFFV_MNE_SURF_RIGHT_HEMI);
 
         // Copy and verify
         SourceSpaces copy(srcSpace);
-        QCOMPARE(copy.size(), srcSpace.size());
-        QCOMPARE(copy[0].np, srcSpace[0].np);
-        QCOMPARE(copy[1].nuse, srcSpace[1].nuse);
+        MNE_COMPARE(copy.size(), srcSpace.size());
+        MNE_COMPARE(copy[0].np, srcSpace[0].np);
+        MNE_COMPARE(copy[1].nuse, srcSpace[1].nuse);
 
         // The copy owns its source spaces
         copy[1].nuse = 0;
-        QVERIFY(srcSpace[1].nuse > 0);
+        MNE_VERIFY(srcSpace[1].nuse > 0);
     }
 
     //=========================================================================
@@ -469,74 +471,74 @@ private slots:
     void data_bem_readSingleLayer()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QString path = m_sDataPath + "/subjects/sample/bem/sample-5120-bem.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("BEM file not found");
+            MNE_SKIP("No test data");
+        std::string path = m_sDataPath + "/subjects/sample/bem/sample-5120-bem.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("BEM file not found");
 
-        BEMSurfaceSet bem(path.toStdU16String());
-        QVERIFY(bem.size() > 0);
+        BEMSurfaceSet bem(path);
+        MNE_VERIFY(bem.size() > 0);
         BEMSurface& surf = bem[0];
-        QVERIFY(surf.np > 0);
-        QVERIFY(surf.ntri > 0);
-        QVERIFY(surf.rr.rows() == surf.np);
-        QVERIFY(surf.itris.rows() == surf.ntri);
+        MNE_VERIFY(surf.np > 0);
+        MNE_VERIFY(surf.ntri > 0);
+        MNE_VERIFY(surf.rr.rows() == surf.np);
+        MNE_VERIFY(surf.itris.rows() == surf.ntri);
     }
 
     void data_bem_readThreeLayer()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QString path = m_sDataPath + "/subjects/sample/bem/sample-1280-1280-1280-bem.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("3-layer BEM not found");
+            MNE_SKIP("No test data");
+        std::string path = m_sDataPath + "/subjects/sample/bem/sample-1280-1280-1280-bem.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("3-layer BEM not found");
 
-        BEMSurfaceSet bem(path.toStdU16String());
-        QCOMPARE(bem.size(), 3);
+        BEMSurfaceSet bem(path);
+        MNE_COMPARE(bem.size(), 3);
         for (int i = 0; i < 3; ++i) {
-            QVERIFY(bem[i].np > 0);
-            QVERIFY(bem[i].ntri > 0);
+            MNE_VERIFY(bem[i].np > 0);
+            MNE_VERIFY(bem[i].ntri > 0);
         }
     }
 
     void data_bem_addTriangleData()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QString path = m_sDataPath + "/subjects/sample/bem/sample-5120-bem.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("BEM file not found");
+            MNE_SKIP("No test data");
+        std::string path = m_sDataPath + "/subjects/sample/bem/sample-5120-bem.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("BEM file not found");
 
-        BEMSurfaceSet bem(path.toStdU16String());
+        BEMSurfaceSet bem(path);
         if (bem.size() > 0) {
             BEMSurface& surf = bem[0];
             bool ok = surf.addTriangleData();
-            QVERIFY(ok);
-            QCOMPARE(surf.tri_cent.rows(), (Index)surf.ntri);
-            QCOMPARE(surf.tri_nn.rows(), (Index)surf.ntri);
-            QCOMPARE(surf.tri_area.size(), (Index)surf.ntri);
+            MNE_VERIFY(ok);
+            MNE_COMPARE(surf.tri_cent.rows(), (Index)surf.ntri);
+            MNE_COMPARE(surf.tri_nn.rows(), (Index)surf.ntri);
+            MNE_COMPARE(surf.tri_area.size(), (Index)surf.ntri);
         }
     }
 
     void data_bem_addGeometryInfo()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QString path = m_sDataPath + "/subjects/sample/bem/sample-5120-bem.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("BEM file not found");
+            MNE_SKIP("No test data");
+        std::string path = m_sDataPath + "/subjects/sample/bem/sample-5120-bem.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("BEM file not found");
 
-        BEMSurfaceSet bem(path.toStdU16String());
+        BEMSurfaceSet bem(path);
         if (bem.size() > 0) {
             BEMSurface& surf = bem[0];
             surf.addTriangleData();
             bool ok = surf.add_geometry_info();
-            QVERIFY(ok);
-            QVERIFY(surf.neighbor_tri.size() > 0);
+            MNE_VERIFY(ok);
+            MNE_VERIFY(surf.neighbor_tri.size() > 0);
         }
     }
 
@@ -546,30 +548,30 @@ private slots:
     void data_fwdSol_readFromFile()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QString path = m_sDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("Forward solution not found");
+            MNE_SKIP("No test data");
+        std::string path = m_sDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Forward solution not found");
 
-        Forward fwd(path.toStdU16String());
-        QVERIFY(!fwd.empty());
-        QVERIFY(fwd.nchan > 0);
-        QVERIFY(fwd.nsource > 0);
-        QVERIFY(fwd.source_nn.rows() > 0);
-        QVERIFY(fwd.src.size() > 0);
+        Forward fwd(path);
+        MNE_VERIFY(!fwd.empty());
+        MNE_VERIFY(fwd.nchan > 0);
+        MNE_VERIFY(fwd.nsource > 0);
+        MNE_VERIFY(fwd.source_nn.rows() > 0);
+        MNE_VERIFY(fwd.src.size() > 0);
     }
 
     void data_fwdSol_pickChannels()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QString path = m_sDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("Forward solution not found");
+            MNE_SKIP("No test data");
+        std::string path = m_sDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Forward solution not found");
 
-        Forward fwd(path.toStdU16String());
+        Forward fwd(path);
         if (!fwd.empty() && fwd.info.nchan > 0) {
             RowVectorXi megIdx = fwd.info.pick_types(true, false, false);
             if (megIdx.size() > 0) {
@@ -577,7 +579,7 @@ private slots:
                 for (int i = 0; i < megIdx.size(); ++i)
                     megNames.push_back(fwd.info.ch_names[megIdx(i)]);
                 Forward fwdMeg = fwd.pick_channels(megNames);
-                QCOMPARE(fwdMeg.nchan, (int)megIdx.size());
+                MNE_COMPARE(fwdMeg.nchan, (int)megIdx.size());
             }
         }
     }
@@ -585,16 +587,16 @@ private slots:
     void data_fwdSol_computeOrientPrior()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QString path = m_sDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("Forward solution not found");
+            MNE_SKIP("No test data");
+        std::string path = m_sDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Forward solution not found");
 
-        Forward fwd(path.toStdU16String());
+        Forward fwd(path);
         if (!fwd.empty()) {
             Covariance orientPrior = fwd.compute_orient_prior(0.2f);
-            QVERIFY(orientPrior.data.rows() > 0);
+            MNE_VERIFY(orientPrior.data.rows() > 0);
         }
     }
 
@@ -604,12 +606,12 @@ private slots:
     void data_epochList_fromRawData()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QFile file(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
-        if (!file.exists())
-            QSKIP("Raw file not found");
+            MNE_SKIP("No test data");
+        const std::filesystem::path file = mne::path_from_utf8(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Raw file not found");
 
-        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
         fiff_int_t epochSamples = (fiff_int_t)(0.5 * raw.info.sfreq);
         fiff_int_t from = raw.first_samp;
 
@@ -627,23 +629,23 @@ private slots:
             }
             from += epochSamples;
         }
-        QVERIFY(epochList.size() >= 3);
+        MNE_VERIFY(epochList.size() >= 3);
 
         // Average
         Evoked evoked = epochList.average(raw.info, 0, epochSamples - 1);
-        QVERIFY(evoked.data.rows() > 0);
-        QVERIFY(evoked.data.cols() > 0);
+        MNE_VERIFY(evoked.data.rows() > 0);
+        MNE_VERIFY(evoked.data.cols() > 0);
     }
 
     void data_epochList_dropRejected()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QFile file(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
-        if (!file.exists())
-            QSKIP("Raw file not found");
+            MNE_SKIP("No test data");
+        const std::filesystem::path file = mne::path_from_utf8(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Raw file not found");
 
-        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
         fiff_int_t epochSamples = (fiff_int_t)(0.3 * raw.info.sfreq);
         fiff_int_t from = raw.first_samp;
 
@@ -660,18 +662,18 @@ private slots:
         }
         const auto orig = std::ssize(epochList);
         epochList.dropRejected();
-        QVERIFY(std::ssize(epochList) <= orig);
+        MNE_VERIFY(std::ssize(epochList) <= orig);
     }
 
     void data_epochList_pickChannels()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QFile file(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
-        if (!file.exists())
-            QSKIP("Raw file not found");
+            MNE_SKIP("No test data");
+        const std::filesystem::path file = mne::path_from_utf8(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Raw file not found");
 
-        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
         fiff_int_t epochSamples = (fiff_int_t)(0.2 * raw.info.sfreq);
         fiff_int_t from = raw.first_samp;
 
@@ -692,7 +694,7 @@ private slots:
             sel(i) = i;
         epochList.pick_channels(sel);
         for (int i = 0; i < std::ssize(epochList); ++i)
-            QCOMPARE(epochList[i]->data.rows(), (Eigen::Index)10);
+            MNE_COMPARE(epochList[i]->data.rows(), (Eigen::Index)10);
     }
 
     //=========================================================================
@@ -701,37 +703,37 @@ private slots:
     void data_noiseCov_readFromFile()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QString path = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("Covariance file not found");
+            MNE_SKIP("No test data");
+        std::string path = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Covariance file not found");
 
-        Covariance cov = read_cov(path.toStdString()).value();
-        QVERIFY(!cov.empty());
-        QVERIFY(cov.data.rows() > 0);
-        QCOMPARE(cov.data.rows(), cov.data.cols());
-        QVERIFY(cov.names.size() > 0);
+        Covariance cov = read_cov(path).value();
+        MNE_VERIFY(!cov.empty());
+        MNE_VERIFY(cov.data.rows() > 0);
+        MNE_COMPARE(cov.data.rows(), cov.data.cols());
+        MNE_VERIFY(cov.names.size() > 0);
     }
 
     void data_noiseCov_pickChannels()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QString path = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
-        QFile file(path);
-        if (!file.exists())
-            QSKIP("Covariance file not found");
+            MNE_SKIP("No test data");
+        std::string path = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
+        const std::filesystem::path file = mne::path_from_utf8(path);
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Covariance file not found");
 
-        Covariance cov = read_cov(path.toStdString()).value();
+        Covariance cov = read_cov(path).value();
         if (cov.empty())
-            QSKIP("Failed to read cov");
+            MNE_SKIP("Failed to read cov");
 
         int nPick = std::min(30, static_cast<int>(cov.names.size()));
         StringList pickNames = StringList(cov.names.begin() + 0, cov.names.begin() + 0 + nPick);
         Covariance picked = cov.pick_channels(pickNames);
-        QCOMPARE(picked.names.size(), nPick);
-        QCOMPARE(picked.data.rows(), (Index)nPick);
+        MNE_COMPARE(picked.names.size(), nPick);
+        MNE_COMPARE(picked.data.rows(), (Index)nPick);
     }
 
     //=========================================================================
@@ -740,27 +742,27 @@ private slots:
     void data_proj_fromRawInfo()
     {
         if (!hasData())
-            QSKIP("No test data");
-        QFile file(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
-        if (!file.exists())
-            QSKIP("Raw file not found");
+            MNE_SKIP("No test data");
+        const std::filesystem::path file = mne::path_from_utf8(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif");
+        if (!std::filesystem::exists(file))
+            MNE_SKIP("Raw file not found");
 
-        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif").toStdString()).value();
+        Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
         std::vector<Projection>& projs = raw.info.projs;
         if (projs.empty())
-            QSKIP("No projectors in raw");
+            MNE_SKIP("No projectors in raw");
 
         // Activate all projectors
         Projection::activate_projs(projs);
         for (const Projection& p : projs)
-            QVERIFY(p.active);
+            MNE_VERIFY(p.active);
 
         // Make projector matrix
         MatrixXd P;
         int nProj = Projection::make_projector(projs, raw.info.ch_names, P);
-        QVERIFY(nProj > 0);
-        QCOMPARE(P.rows(), (Index)raw.info.nchan);
-        QCOMPARE(P.cols(), (Index)raw.info.nchan);
+        MNE_VERIFY(nProj > 0);
+        MNE_COMPARE(P.rows(), (Index)raw.info.nchan);
+        MNE_COMPARE(P.cols(), (Index)raw.info.nchan);
     }
 
     //=========================================================================
@@ -769,29 +771,29 @@ private slots:
     void data_invOp_makeFromFwdCov()
     {
         if (!hasData())
-            QSKIP("No test data");
+            MNE_SKIP("No test data");
 
-        QString fwdPath = m_sDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        QString covPath = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
-        QString rawPath = m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
+        std::string fwdPath = m_sDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        std::string covPath = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
+        std::string rawPath = m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
 
-        QFile fwdFile(fwdPath);
-        QFile covFile(covPath);
-        QFile rawFile(rawPath);
-        if (!fwdFile.exists() || !covFile.exists() || !rawFile.exists())
-            QSKIP("Required files not found");
+        const std::filesystem::path fwdFile = mne::path_from_utf8(fwdPath);
+        const std::filesystem::path covFile = mne::path_from_utf8(covPath);
+        const std::filesystem::path rawFile = mne::path_from_utf8(rawPath);
+        if (!std::filesystem::exists(fwdFile) || !std::filesystem::exists(covFile) || !std::filesystem::exists(rawFile))
+            MNE_SKIP("Required files not found");
 
-        Forward fwd(fwdPath.toStdU16String());
-        Covariance noiseCov = read_cov(covPath.toStdString()).value();
-        Raw raw = read_raw_fif(rawPath.toStdString()).value();
+        Forward fwd(fwdPath);
+        Covariance noiseCov = read_cov(covPath).value();
+        Raw raw = read_raw_fif(rawPath).value();
 
         if (fwd.empty() || noiseCov.empty())
-            QSKIP("Failed to load");
+            MNE_SKIP("Failed to load");
 
         InverseOperator invOp = InverseOperator::make_inverse_operator(
             raw.info, fwd, noiseCov, 0.2f, 0.8f, false, true);
-        QVERIFY(invOp.nchan > 0);
-        QVERIFY(invOp.nsource > 0);
+        MNE_VERIFY(invOp.nchan > 0);
+        MNE_VERIFY(invOp.nsource > 0);
     }
 
     void cleanupTestCase()
@@ -799,7 +801,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestMneHemisphereEpoch)
-#include "test_mne_hemisphere_epoch.moc"
+MNE_TEST_MAIN(TestMneHemisphereEpoch, MNE_TEST(hemisphere_defaultCtor), MNE_TEST(hemisphere_copyCtor), MNE_TEST(hemisphere_equalityEmpty), MNE_TEST(hemisphere_equalityPopulated), MNE_TEST(hemisphere_clear), MNE_TEST(hemisphere_isClustered), MNE_TEST(bemSurface_defaultCtor), MNE_TEST(bemSurface_copyCtor), MNE_TEST(bemSurface_addTriangleData), MNE_TEST(bemSurface_addGeometryInfo), MNE_TEST(bemSurface_idName), MNE_TEST(bemSurface_clear), MNE_TEST(sourceEstimate_defaultCtor), MNE_TEST(sourceEstimate_paramCtor), MNE_TEST(sourceEstimate_copyCtor), MNE_TEST(sourceEstimate_reduce), MNE_TEST(sourceEstimate_clear), MNE_TEST(sourceEstimate_assign), MNE_TEST(sourceSpace_defaultCtor), MNE_TEST(sourceSpace_copyCtor), MNE_TEST(fwdSol_defaultCtor), MNE_TEST(fwdSol_tripletSelection), MNE_TEST(fwdSol_isEmpty), MNE_TEST(fwdSol_clear), MNE_TEST(epochDataList_defaultCtor), MNE_TEST(epochDataList_dropRejected), MNE_TEST(epochDataList_pickChannels), MNE_TEST(fwdSol_computeOrientPrior), MNE_TEST(data_sourceSpace_readFromFile), MNE_TEST(data_sourceSpace_hemisphereDetails), MNE_TEST(data_bem_readSingleLayer), MNE_TEST(data_bem_readThreeLayer), MNE_TEST(data_bem_addTriangleData), MNE_TEST(data_bem_addGeometryInfo), MNE_TEST(data_fwdSol_readFromFile), MNE_TEST(data_fwdSol_pickChannels), MNE_TEST(data_fwdSol_computeOrientPrior), MNE_TEST(data_epochList_fromRawData), MNE_TEST(data_epochList_dropRejected), MNE_TEST(data_epochList_pickChannels), MNE_TEST(data_noiseCov_readFromFile), MNE_TEST(data_noiseCov_pickChannels), MNE_TEST(data_proj_fromRawInfo), MNE_TEST(data_invOp_makeFromFwdCov))
 
 #include <vector>

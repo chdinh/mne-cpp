@@ -14,21 +14,15 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/inv/inv_convenience.h>
 #include <mne/inv/source_estimate.h>
 #include <mne/inv/beamformer/lcmv.h>
 #include <mne/inv/beamformer/dics.h>
 #include <mne/inv/inverse_operator.h>
 #include <mne/core/covariance.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
-#include <QFile>
-#include <QTemporaryDir>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -44,6 +38,12 @@
 #include <cmath>
 #include <random>
 #include <numbers>
+#include <format>
+#include <vector>
+#include <string>
+#include <filesystem>
+#include <utility>
+#include <map>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -60,11 +60,9 @@ using namespace Eigen;
  * test data files. These unit tests focus on compute_whitener and
  * apply_inverse_epochs with synthetic data.
  */
-class TestInvConvenience : public QObject
+class TestInvConvenience
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase()
     {
     }
@@ -86,9 +84,9 @@ private slots:
 
         auto [whitener, rank] = compute_whitener(cov);
 
-        QCOMPARE(whitener.rows(), static_cast<Eigen::Index>(5));
-        QCOMPARE(whitener.cols(), static_cast<Eigen::Index>(5));
-        QCOMPARE(rank, 5);
+        MNE_COMPARE(whitener.rows(), static_cast<Eigen::Index>(5));
+        MNE_COMPARE(whitener.cols(), static_cast<Eigen::Index>(5));
+        MNE_COMPARE(rank, 5);
     }
 
     void testWhitenerIdentityCov()
@@ -105,13 +103,13 @@ private slots:
         cov.eigvec = solver.eigenvectors().transpose(); // Covariance: one eigenvector per row
 
         auto [W, rank] = compute_whitener(cov);
-        QCOMPARE(rank, 4);
+        MNE_COMPARE(rank, 4);
 
         // W * W^T should be identity for identity covariance
         MatrixXd WWT = W * W.transpose();
         double diff = (WWT - MatrixXd::Identity(4, 4)).norm();
-        QVERIFY2(diff < 1e-10,
-                 qPrintable(QString("W*W^T should be identity, diff=%1").arg(diff)));
+        MNE_VERIFY2(diff < 1e-10,
+                    std::format("W*W^T should be identity, diff={}", diff));
     }
 
     void testWhitenerProducesIdentityCov()
@@ -143,14 +141,14 @@ private slots:
         // W * C * W^T must be the identity, with or without a stored decomposition.
         MatrixXd whitened = W * trueCov * W.transpose();
         double diff = (whitened - MatrixXd::Identity(p, p)).norm();
-        QVERIFY2(diff < 1e-10, qPrintable(QString("|W C W^T - I| = %1").arg(diff)));
+        MNE_VERIFY2(diff < 1e-10, std::format("|W C W^T - I| = {}", diff));
 
         cov.eig.resize(0);
         cov.eigvec.resize(0, 0);
         auto [W2, rank2] = compute_whitener(cov);
-        QCOMPARE(rank2, p);
+        MNE_COMPARE(rank2, p);
         diff = (W2 * trueCov * W2.transpose() - MatrixXd::Identity(p, p)).norm();
-        QVERIFY2(diff < 1e-10, qPrintable(QString("computed decomposition: |W C W^T - I| = %1").arg(diff)));
+        MNE_VERIFY2(diff < 1e-10, std::format("computed decomposition: |W C W^T - I| = {}", diff));
     }
 
     void testWhitenerAutoRank()
@@ -175,7 +173,7 @@ private slots:
         cov.eigvec = solver.eigenvectors().transpose(); // Covariance: one eigenvector per row
 
         auto [W, rank] = compute_whitener(cov);
-        QCOMPARE(rank, trueRank);
+        MNE_COMPARE(rank, trueRank);
     }
 
     void testWhitenerExplicitRank()
@@ -191,15 +189,15 @@ private slots:
         cov.eigvec = solver.eigenvectors().transpose(); // Covariance: one eigenvector per row
 
         auto [W, rank] = compute_whitener(cov, 3);
-        QCOMPARE(rank, 3);
+        MNE_COMPARE(rank, 3);
     }
 
     void testWhitenerEmptyCov()
     {
         Covariance cov;
         auto [W, rank] = compute_whitener(cov);
-        QCOMPARE(rank, 0);
-        QVERIFY(W.rows() == 0 || W.cols() == 0);
+        MNE_COMPARE(rank, 0);
+        MNE_VERIFY(W.rows() == 0 || W.cols() == 0);
     }
 
     //--- apply_inverse_epochs tests ---
@@ -210,7 +208,7 @@ private slots:
         InverseOperator inv;
 
         const std::vector<SourceEstimate> results = apply_inverse_epochs(epochs, inv, 1.0f / 9.0f);
-        QVERIFY(results.empty());
+        MNE_VERIFY(results.empty());
     }
 
     //--- compute_source_psd tests ---
@@ -231,13 +229,13 @@ private slots:
         auto [psd, freqs] = compute_source_psd(stc, sfreq);
 
         // nFft = nTimes = 256, so nFreqs = 129 (0 to Nyquist)
-        QCOMPARE(psd.rows(), static_cast<Eigen::Index>(nSrc));
-        QCOMPARE(psd.cols(), freqs.size());
-        QVERIFY(freqs.size() > 0);
+        MNE_COMPARE(psd.rows(), static_cast<Eigen::Index>(nSrc));
+        MNE_COMPARE(psd.cols(), freqs.size());
+        MNE_VERIFY(freqs.size() > 0);
         // First frequency should be 0
-        QVERIFY(std::abs(freqs(0)) < 1e-6);
+        MNE_VERIFY(std::abs(freqs(0)) < 1e-6);
         // Last frequency should be Nyquist = sfreq/2
-        QVERIFY(std::abs(freqs(freqs.size() - 1) - sfreq / 2.0) < 1.0);
+        MNE_VERIFY(std::abs(freqs(freqs.size() - 1) - sfreq / 2.0) < 1.0);
     }
 
     void testSourcePsdSineWave()
@@ -270,8 +268,8 @@ private slots:
         }
 
         double peakFreq = freqs(peakIdx);
-        QVERIFY2(std::abs(peakFreq - targetFreq) < 1.0,
-                 qPrintable(QString("Peak at %1 Hz, expected %2 Hz").arg(peakFreq).arg(targetFreq)));
+        MNE_VERIFY2(std::abs(peakFreq - targetFreq) < 1.0,
+                    std::format("Peak at {} Hz, expected {} Hz", peakFreq, targetFreq));
     }
 
     void testSourcePsdFreqRange()
@@ -287,15 +285,15 @@ private slots:
 
         auto [psd, freqs] = compute_source_psd(stc, sfreq, 8.0f, 30.0f);
 
-        QVERIFY(freqs(0) >= 8.0);
-        QVERIFY(freqs(freqs.size() - 1) <= 30.0);
+        MNE_VERIFY(freqs(0) >= 8.0);
+        MNE_VERIFY(freqs(freqs.size() - 1) <= 30.0);
     }
 
     void testSourcePsdEmpty()
     {
         SourceEstimate stc;
         auto [psd, freqs] = compute_source_psd(stc, 256.0f);
-        QCOMPARE(psd.size(), static_cast<Eigen::Index>(0));
+        MNE_COMPARE(psd.size(), static_cast<Eigen::Index>(0));
     }
 
     void testSourcePsdPositive()
@@ -312,7 +310,7 @@ private slots:
 
         for (int i = 0; i < psd.rows(); ++i)
             for (int j = 0; j < psd.cols(); ++j)
-                QVERIFY2(psd(i, j) >= 0.0, "PSD values must be non-negative");
+                MNE_VERIFY2(psd(i, j) >= 0.0, "PSD values must be non-negative");
     }
 
     //--- compute_source_band_power tests ---
@@ -334,11 +332,11 @@ private slots:
 
         auto result = compute_source_band_power(stc, sfreq, bands);
 
-        QCOMPARE(result.size(), std::size_t{2});
-        QVERIFY(result.contains("alpha"));
-        QVERIFY(result.contains("beta"));
-        QCOMPARE(result["alpha"].size(), static_cast<Eigen::Index>(nSrc));
-        QCOMPARE(result["beta"].size(), static_cast<Eigen::Index>(nSrc));
+        MNE_COMPARE(result.size(), std::size_t{2});
+        MNE_VERIFY(result.contains("alpha"));
+        MNE_VERIFY(result.contains("beta"));
+        MNE_COMPARE(result["alpha"].size(), static_cast<Eigen::Index>(nSrc));
+        MNE_COMPARE(result["beta"].size(), static_cast<Eigen::Index>(nSrc));
     }
 
     void testBandPowerPositive()
@@ -358,7 +356,7 @@ private slots:
         auto result = compute_source_band_power(stc, sfreq, bands);
 
         for (int i = 0; i < result["theta"].size(); ++i) {
-            QVERIFY2(result["theta"](i) >= 0.0, "Band power must be non-negative");
+            MNE_VERIFY2(result["theta"](i) >= 0.0, "Band power must be non-negative");
         }
     }
 
@@ -383,10 +381,8 @@ private slots:
 
         auto result = compute_source_band_power(stc, sfreq, bands);
 
-        QVERIFY2(result["alpha"](0) > result["beta"](0) * 10.0,
-                 qPrintable(QString("Alpha=%1 should >> beta=%2")
-                                .arg(result["alpha"](0))
-                                .arg(result["beta"](0))));
+        MNE_VERIFY2(result["alpha"](0) > result["beta"](0) * 10.0,
+                    std::format("Alpha={} should >> beta={}", result["alpha"](0), result["beta"](0)));
     }
 
     void testBandPowerEmpty()
@@ -396,7 +392,7 @@ private slots:
         bands["alpha"] = {8.0f, 13.0f};
 
         auto result = compute_source_band_power(stc, 256.0f, bands);
-        QVERIFY(result.empty());
+        MNE_VERIFY(result.empty());
     }
 
     //=========================================================================
@@ -410,29 +406,29 @@ private slots:
         // cannot be written as the -lh/-rh pair mne-python expects, however
         // correct the writer itself is.
         Beamformer filters;
-        QCOMPARE(filters.nVerticesLh, -1);
+        MNE_COMPARE(filters.nVerticesLh, -1);
 
         // Two hemispheres: the split is the size of the first.
         filters.nVerticesLh = 3;
 
         SourceEstimate stc(MatrixXd::Zero(5, 2), std::vector<VertexIndex>(5, VertexIndex(0)), 0.0f, 1.0f);
         stc.nVerticesLh = filters.nVerticesLh;
-        QCOMPARE(stc.nVerticesLh, 3);
+        MNE_COMPARE(stc.nVerticesLh, 3);
 
         // A volume source space has no hemispheres, so the split stays unknown
         // and writing a pair must fail rather than invent a boundary.
         SourceEstimate volumeStc(MatrixXd::Zero(5, 2), std::vector<VertexIndex>(5, VertexIndex(0)), 0.0f, 1.0f);
-        QCOMPARE(volumeStc.nVerticesLh, -1);
+        MNE_COMPARE(volumeStc.nVerticesLh, -1);
 
-        QTemporaryDir tmpDir;
-        QVERIFY(tmpDir.isValid());
-        QVERIFY(!volumeStc.write_hemisphere_pair((tmpDir.path() + "/volume").toStdU16String()));
+        mne::TemporaryDirectory tmpDir;
+        MNE_VERIFY(tmpDir.is_valid());
+        MNE_VERIFY(!volumeStc.write_hemisphere_pair((mne::utf8_from_path(tmpDir.file_path("volume")))));
     }
 
     void testWriteHemispherePair()
     {
-        QTemporaryDir tmpDir;
-        QVERIFY(tmpDir.isValid());
+        mne::TemporaryDirectory tmpDir;
+        MNE_VERIFY(tmpDir.is_valid());
 
         const int nLh = 3;
         const int nRh = 2;
@@ -451,34 +447,34 @@ private slots:
         SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 1.0f / 256.0f);
         stc.nVerticesLh = nLh;
 
-        const QString sBase = tmpDir.path() + "/estimate";
-        QVERIFY(stc.write_hemisphere_pair(sBase.toStdU16String()));
+        const std::string sBase = mne::utf8_from_path(tmpDir.file_path("estimate"));
+        MNE_VERIFY(stc.write_hemisphere_pair(sBase));
 
-        QVERIFY(QFile::exists(sBase + "-lh.stc"));
-        QVERIFY(QFile::exists(sBase + "-rh.stc"));
+        MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(sBase + "-lh.stc")));
+        MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(sBase + "-rh.stc")));
 
         // Each file must contain only its own hemisphere.
-        const SourceEstimate stcLh((sBase + "-lh.stc").toStdU16String());
-        QCOMPARE(static_cast<int>(stcLh.vertices.size()), nLh);
-        QCOMPARE(stcLh.vertices[0].value(), 10);
-        QCOMPARE(stcLh.vertices[2].value(), 12);
-        QCOMPARE(static_cast<int>(stcLh.data.rows()), nLh);
+        const SourceEstimate stcLh((sBase + "-lh.stc"));
+        MNE_COMPARE(static_cast<int>(stcLh.vertices.size()), nLh);
+        MNE_COMPARE(stcLh.vertices[0].value(), 10);
+        MNE_COMPARE(stcLh.vertices[2].value(), 12);
+        MNE_COMPARE(static_cast<int>(stcLh.data.rows()), nLh);
 
-        const SourceEstimate stcRh((sBase + "-rh.stc").toStdU16String());
-        QCOMPARE(static_cast<int>(stcRh.vertices.size()), nRh);
-        QCOMPARE(stcRh.vertices[0].value(), 20);
-        QCOMPARE(stcRh.vertices[1].value(), 21);
-        QCOMPARE(static_cast<int>(stcRh.data.rows()), nRh);
+        const SourceEstimate stcRh((sBase + "-rh.stc"));
+        MNE_COMPARE(static_cast<int>(stcRh.vertices.size()), nRh);
+        MNE_COMPARE(stcRh.vertices[0].value(), 20);
+        MNE_COMPARE(stcRh.vertices[1].value(), 21);
+        MNE_COMPARE(static_cast<int>(stcRh.data.rows()), nRh);
 
         // The right hemisphere rows must be the tail of the original data,
         // not a copy of the left hemisphere.
-        QVERIFY(qAbs(stcRh.data(0, 0) - data(nLh, 0)) < 1e-4);
+        MNE_VERIFY(std::abs(stcRh.data(0, 0) - data(nLh, 0)) < 1e-4);
     }
 
     void testWriteHemispherePairStripsSuffix()
     {
-        QTemporaryDir tmpDir;
-        QVERIFY(tmpDir.isValid());
+        mne::TemporaryDirectory tmpDir;
+        MNE_VERIFY(tmpDir.is_valid());
 
         MatrixXd data = MatrixXd::Random(4, 3);
         VectorXi verts(4);
@@ -489,18 +485,18 @@ private slots:
 
         // A caller passing a name that already ends in -lh.stc must not end up
         // with "estimate-lh-lh.stc".
-        const QString sBase = tmpDir.path() + "/estimate";
-        QVERIFY(stc.write_hemisphere_pair((sBase + "-lh.stc").toStdU16String()));
+        const std::string sBase = mne::utf8_from_path(tmpDir.file_path("estimate"));
+        MNE_VERIFY(stc.write_hemisphere_pair((sBase + "-lh.stc")));
 
-        QVERIFY(QFile::exists(sBase + "-lh.stc"));
-        QVERIFY(QFile::exists(sBase + "-rh.stc"));
-        QVERIFY(!QFile::exists(sBase + "-lh-lh.stc"));
+        MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(sBase + "-lh.stc")));
+        MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(sBase + "-rh.stc")));
+        MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(sBase + "-lh-lh.stc")));
     }
 
     void testWriteHemispherePairRejectsUnknownSplit()
     {
-        QTemporaryDir tmpDir;
-        QVERIFY(tmpDir.isValid());
+        mne::TemporaryDirectory tmpDir;
+        MNE_VERIFY(tmpDir.is_valid());
 
         MatrixXd data = MatrixXd::Random(4, 3);
         VectorXi verts(4);
@@ -508,8 +504,8 @@ private slots:
 
         // nVerticesLh defaults to -1, meaning the split point is unknown.
         SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 1.0f / 256.0f);
-        QCOMPARE(stc.nVerticesLh, -1);
-        QVERIFY(!stc.write_hemisphere_pair((tmpDir.path() + "/estimate").toStdU16String()));
+        MNE_COMPARE(stc.nVerticesLh, -1);
+        MNE_VERIFY(!stc.write_hemisphere_pair((mne::utf8_from_path(tmpDir.file_path("estimate")))));
     }
 
     void cleanupTestCase()
@@ -519,5 +515,4 @@ private slots:
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestInvConvenience)
-#include "test_inv_convenience.moc"
+MNE_TEST_MAIN(TestInvConvenience, MNE_TEST(testWhitenerDimensions), MNE_TEST(testWhitenerIdentityCov), MNE_TEST(testWhitenerProducesIdentityCov), MNE_TEST(testWhitenerAutoRank), MNE_TEST(testWhitenerExplicitRank), MNE_TEST(testWhitenerEmptyCov), MNE_TEST(testApplyInverseEpochsEmpty), MNE_TEST(testSourcePsdDimensions), MNE_TEST(testSourcePsdSineWave), MNE_TEST(testSourcePsdFreqRange), MNE_TEST(testSourcePsdEmpty), MNE_TEST(testSourcePsdPositive), MNE_TEST(testBandPowerDimensions), MNE_TEST(testBandPowerPositive), MNE_TEST(testBandPowerSineConcentration), MNE_TEST(testBandPowerEmpty), MNE_TEST(testBeamformerFiltersCarryHemisphereSplit), MNE_TEST(testWriteHemispherePair), MNE_TEST(testWriteHemispherePairStripsSuffix), MNE_TEST(testWriteHemispherePairRejectsUnknownSplit))

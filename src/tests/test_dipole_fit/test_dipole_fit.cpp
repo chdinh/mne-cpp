@@ -15,20 +15,18 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/inv/dipole_fit/dipole_fit_settings.h>
 #include <mne/inv/dipole_fit/dipole_fit.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <cmath>
+#include <string>
+#include <filesystem>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -43,14 +41,12 @@ using namespace mne;
  * @brief The TestDipoleFit class provides dipole fit tests
  *
  */
-class TestDipoleFit : public QObject
+class TestDipoleFit
 {
-    Q_OBJECT
-
 public:
     TestDipoleFit();
 
-private slots:
+public:
     void initTestCase();
     void dipoleFitSimple();
     void dipoleFitAdvanced();
@@ -87,8 +83,8 @@ void TestDipoleFit::dipoleFitSimple()
     fflush(stdout);
     printf(">>>>>>>>>>>>>>>>>>>>>>>>> Dipole FitSimple >>>>>>>>>>>>>>>>>>>>>>>>>\n");
 
-    QString refFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref_dip_fit.dat");
-    QFile testFile;
+    std::string refFileName(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref_dip_fit.dat");
+    std::string testFile;
 
     //*********************************************************************************************************
     // Dipole Fit Settings
@@ -99,9 +95,9 @@ void TestDipoleFit::dipoleFitSimple()
     //Following is equivalent to: --meas ../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif --set 1 --meg
     //--eeg --tmin 32 --tmax 148 --bmin -100 --bmax 0 --dip ../resources/data/mne-cpp-test-data/Result/dip_fit.dat
     DipoleFitSettings settings;
-    testFile.setFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif");
-    QVERIFY(testFile.exists());
-    settings.measname = testFile.fileName().toStdString();
+    testFile = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif";
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(testFile)));
+    settings.measname = testFile;
     settings.is_raw = false;
     settings.setno = 1;
     settings.include_meg = true;
@@ -110,7 +106,7 @@ void TestDipoleFit::dipoleFitSimple()
     settings.tmax = 148.0f / 1000.0f;
     settings.bmin = -100.0f / 1000.0f;
     settings.bmax = 0.0f / 1000.0f;
-    settings.dipname = (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/dip_fit.dat").toStdString();
+    settings.dipname = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/dip_fit.dat";
 
     settings.checkIntegrity();
 
@@ -141,7 +137,7 @@ void TestDipoleFit::dipoleFitSimple()
     printf(">>>>>>>>>>>>>>>>>>>>>>>>> Write Read Dipole Fit >>>>>>>>>>>>>>>>>>>>>>>>>\n");
     fflush(stdout);
 
-    QVERIFY(set.save_dipoles_dip(mne::path_from_utf8(settings.dipname)));
+    MNE_VERIFY(set.save_dipoles_dip(mne::path_from_utf8(settings.dipname)));
     printf("[checkpoint] dipole file written (simple)\n");
     fflush(stdout);
     m_ECDSet = Dipole::read_dipoles_dip(mne::path_from_utf8(settings.dipname));
@@ -157,7 +153,7 @@ void TestDipoleFit::dipoleFitSimple()
 
     printf(">>>>>>>>>>>>>>>>>>>>>>>>> Load Dipole Fit Reference Set >>>>>>>>>>>>>>>>>>>>>>>>>\n");
     fflush(stdout);
-    m_refECDSet = Dipole::read_dipoles_dip(refFileName.toStdU16String());
+    m_refECDSet = Dipole::read_dipoles_dip(refFileName);
     printf("[checkpoint] reference loaded (simple, size=%d)\n", m_refECDSet.size());
     fflush(stdout);
 
@@ -175,8 +171,8 @@ void TestDipoleFit::dipoleFitSimple()
 
 void TestDipoleFit::dipoleFitAdvanced()
 {
-    QString refFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref_dip-5120-bem-result.dat");
-    QFile testFile;
+    std::string refFileName(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref_dip-5120-bem-result.dat");
+    std::string testFile;
 
     //*********************************************************************************************************
     // Dipole Fit Settings
@@ -190,9 +186,9 @@ void TestDipoleFit::dipoleFitAdvanced()
     //--mindist 0 --guessrad 100
     DipoleFitSettings settings;
 
-    testFile.setFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif");
-    QVERIFY(testFile.exists());
-    settings.measname = testFile.fileName().toStdString();
+    testFile = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif";
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(testFile)));
+    settings.measname = testFile;
 
     settings.is_raw = false;
     settings.setno = 1;
@@ -202,29 +198,29 @@ void TestDipoleFit::dipoleFitAdvanced()
     settings.tmax = 0.25f;
     settings.tstep = 0.01f;
 
-    testFile.setFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-5120-bem.fif");
-    QVERIFY(testFile.exists());
-    settings.bemname = testFile.fileName().toStdString();
+    testFile = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-5120-bem.fif";
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(testFile)));
+    settings.bemname = testFile;
 
     settings.bmin = 1000000.0f;
     settings.bmax = 1000000.0f;
 
-    settings.dipname = (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/dip-5120-bem_fit.dat").toStdString();
+    settings.dipname = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/dip-5120-bem_fit.dat";
 
     settings.guess_mindist = 0.0f;
     settings.guess_rad = 0.1f;
 
-    testFile.setFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/all-trans.fif");
-    QVERIFY(testFile.exists());
-    settings.mriname = testFile.fileName().toStdString();
+    testFile = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/all-trans.fif";
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(testFile)));
+    settings.mriname = testFile;
 
-    testFile.setFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-cov.fif");
-    QVERIFY(testFile.exists());
-    settings.noisename = testFile.fileName().toStdString();
+    testFile = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-cov.fif";
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(testFile)));
+    settings.noisename = testFile;
 
-    testFile.setFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif");
-    QVERIFY(testFile.exists());
-    settings.projnames.push_back(testFile.fileName().toStdString());
+    testFile = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif";
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(testFile)));
+    settings.projnames.push_back(testFile);
 
     settings.checkIntegrity();
 
@@ -255,7 +251,7 @@ void TestDipoleFit::dipoleFitAdvanced()
     printf(">>>>>>>>>>>>>>>>>>>>>>>>> Write Read Dipole Fit >>>>>>>>>>>>>>>>>>>>>>>>>\n");
     fflush(stdout);
 
-    QVERIFY(set.save_dipoles_dip(mne::path_from_utf8(settings.dipname)));
+    MNE_VERIFY(set.save_dipoles_dip(mne::path_from_utf8(settings.dipname)));
     printf("[checkpoint] dipole file written (advanced)\n");
     fflush(stdout);
     m_ECDSet = Dipole::read_dipoles_dip(mne::path_from_utf8(settings.dipname));
@@ -271,7 +267,7 @@ void TestDipoleFit::dipoleFitAdvanced()
 
     printf(">>>>>>>>>>>>>>>>>>>>>>>>> Load Dipole Fit Reference Set >>>>>>>>>>>>>>>>>>>>>>>>>\n");
     fflush(stdout);
-    m_refECDSet = Dipole::read_dipoles_dip(refFileName.toStdU16String());
+    m_refECDSet = Dipole::read_dipoles_dip(refFileName);
     printf("[checkpoint] reference loaded (advanced, size=%d)\n", m_refECDSet.size());
     fflush(stdout);
 
@@ -295,7 +291,7 @@ void TestDipoleFit::compareFit()
 
     printf(">>>>>>>>>>>>>>>>>>>>>>>>> Compare Dipole Fits >>>>>>>>>>>>>>>>>>>>>>>>>\n");
 
-    QVERIFY(m_refECDSet.size() == m_ECDSet.size());
+    MNE_VERIFY(m_refECDSet.size() == m_ECDSet.size());
 
     for (int i = 0; i < m_refECDSet.size(); ++i) {
         printf("Compare orig Dipole %d: %7.1f %7.1f %8.2f %8.2f %8.2f %8.3f %8.3f %8.3f %8.3f %6.1f\n", i,
@@ -319,13 +315,13 @@ void TestDipoleFit::compareFit()
                m_ECDSet[i].valid, m_refECDSet[i].valid);
         fflush(stdout);
 
-        QVERIFY(m_ECDSet[i].valid == m_refECDSet[i].valid);
-        QVERIFY(std::abs(m_ECDSet[i].time - m_refECDSet[i].time) < epsilon);
-        QVERIFY((m_ECDSet[i].rd - m_refECDSet[i].rd).norm() < epsilon);
-        QVERIFY((m_ECDSet[i].Q - m_refECDSet[i].Q).norm() < epsilon);
-        QVERIFY(std::abs(m_ECDSet[i].good - m_refECDSet[i].good) < epsilon);
-        QVERIFY(std::abs(m_ECDSet[i].khi2 - m_refECDSet[i].khi2) < epsilon);
-        QVERIFY(m_ECDSet[i].nfree == m_refECDSet[i].nfree);
+        MNE_VERIFY(m_ECDSet[i].valid == m_refECDSet[i].valid);
+        MNE_VERIFY(std::abs(m_ECDSet[i].time - m_refECDSet[i].time) < epsilon);
+        MNE_VERIFY((m_ECDSet[i].rd - m_refECDSet[i].rd).norm() < epsilon);
+        MNE_VERIFY((m_ECDSet[i].Q - m_refECDSet[i].Q).norm() < epsilon);
+        MNE_VERIFY(std::abs(m_ECDSet[i].good - m_refECDSet[i].good) < epsilon);
+        MNE_VERIFY(std::abs(m_ECDSet[i].khi2 - m_refECDSet[i].khi2) < epsilon);
+        MNE_VERIFY(m_ECDSet[i].nfree == m_refECDSet[i].nfree);
     }
 
     printf("<<<<<<<<<<<<<<<<<<<<<<<<< Compare Dipole Fits Finished <<<<<<<<<<<<<<<<<<<<<<<<<\n");
@@ -335,16 +331,15 @@ void TestDipoleFit::compareFit()
 
 void TestDipoleFit::cleanupTestCase()
 {
-    QString outFile(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/dip-5120-bem_fit.dat");
-    QFile::remove(outFile);
+    std::string outFile(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/dip-5120-bem_fit.dat");
+    std::filesystem::remove(mne::path_from_utf8(outFile));
 
-    outFile = QString(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/dip_fit.dat");
-    QFile::remove(outFile);
+    outFile = std::string(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/dip_fit.dat");
+    std::filesystem::remove(mne::path_from_utf8(outFile));
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestDipoleFit)
-#include "test_dipole_fit.moc"
+MNE_TEST_MAIN(TestDipoleFit, MNE_TEST(dipoleFitSimple), MNE_TEST(dipoleFitAdvanced))

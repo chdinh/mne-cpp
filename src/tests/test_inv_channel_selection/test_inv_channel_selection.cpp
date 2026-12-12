@@ -14,6 +14,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/core/channel_info.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/channels/channel_selection.h>
@@ -22,10 +23,11 @@
 #include <mne/core/covariance_description.h>
 
 //=============================================================================================================
-// QT INCLUDES
+// STL INCLUDES
 //=============================================================================================================
 
-#include <QtTest>
+#include <vector>
+#include <string>
 
 using namespace mne;
 
@@ -33,12 +35,9 @@ using namespace mne;
 // TEST CLASS
 //=============================================================================================================
 
-class TestMNEChannelSelection : public QObject
+class TestMNEChannelSelection
 {
-    Q_OBJECT
-
-private slots:
-
+public:
     //=========================================================================================================
     // detail::FilteredRawReader::match_channels tests
     //=========================================================================================================
@@ -57,16 +56,16 @@ private slots:
 
         // Like MNE-C, a channel matches ignoring case and its own spaces, and by the part of a name before a dash
         const ChannelSelection sel{"fit", {"MEG 0113", "EEG 001", "EOG", "MISSING"}};
-        QCOMPARE(detail::FilteredRawReader::match_channels(sel, chs), Eigen::Vector4i(0, 1, 2, -1));
+        MNE_COMPARE(detail::FilteredRawReader::match_channels(sel, chs), Eigen::Vector4i(0, 1, 2, -1));
 
         // The spaces of the recorded name are kept, as in MNE-C
         chs[0].ch_name = "MEG 0113";
-        QCOMPARE(detail::FilteredRawReader::match_channels(ChannelSelection{"fit", {"MEG0113"}}, chs), Eigen::VectorXi::Constant(1, -1));
+        MNE_COMPARE(detail::FilteredRawReader::match_channels(ChannelSelection{"fit", {"MEG0113"}}, chs), Eigen::VectorXi::Constant(1, -1));
 
         // An exact match wins over a match before a dash; an empty selection picks nothing
         chs[2].ch_name = "EEG 001";
-        QCOMPARE(detail::FilteredRawReader::match_channels(ChannelSelection{"fit", {"eeg 001"}}, chs), Eigen::VectorXi::Constant(1, 2));
-        QCOMPARE(detail::FilteredRawReader::match_channels(ChannelSelection{}, chs).size(), 0);
+        MNE_COMPARE(detail::FilteredRawReader::match_channels(ChannelSelection{"fit", {"eeg 001"}}, chs), Eigen::VectorXi::Constant(1, 2));
+        MNE_COMPARE(detail::FilteredRawReader::match_channels(ChannelSelection{}, chs).size(), 0);
     }
 
     //=========================================================================================================
@@ -76,17 +75,17 @@ private slots:
     void testFilterDefDefaults()
     {
         DipoleFitFilterSettings filt;
-        QCOMPARE(filt.filter_on, false);
-        QCOMPARE(filt.size, 0);
-        QCOMPARE(filt.taper_size, 0);
-        QCOMPARE(filt.highpass, 0.0f);
-        QCOMPARE(filt.highpass_width, 0.0f);
-        QCOMPARE(filt.lowpass, 0.0f);
-        QCOMPARE(filt.lowpass_width, 0.0f);
-        QCOMPARE(filt.eog_highpass, 0.0f);
-        QCOMPARE(filt.eog_highpass_width, 0.0f);
-        QCOMPARE(filt.eog_lowpass, 0.0f);
-        QCOMPARE(filt.eog_lowpass_width, 0.0f);
+        MNE_COMPARE(filt.filter_on, false);
+        MNE_COMPARE(filt.size, 0);
+        MNE_COMPARE(filt.taper_size, 0);
+        MNE_COMPARE(filt.highpass, 0.0f);
+        MNE_COMPARE(filt.highpass_width, 0.0f);
+        MNE_COMPARE(filt.lowpass, 0.0f);
+        MNE_COMPARE(filt.lowpass_width, 0.0f);
+        MNE_COMPARE(filt.eog_highpass, 0.0f);
+        MNE_COMPARE(filt.eog_highpass_width, 0.0f);
+        MNE_COMPARE(filt.eog_lowpass, 0.0f);
+        MNE_COMPARE(filt.eog_lowpass_width, 0.0f);
     }
 
     void testFilterDefBandpass()
@@ -100,11 +99,11 @@ private slots:
         filt.lowpass = 40.0f;
         filt.lowpass_width = 5.0f;
 
-        QCOMPARE(filt.filter_on, true);
-        QCOMPARE(filt.size, 4096);
-        QCOMPARE(filt.taper_size, 128);
-        QVERIFY(qFuzzyCompare(filt.highpass, 1.0f));
-        QVERIFY(qFuzzyCompare(filt.lowpass, 40.0f));
+        MNE_COMPARE(filt.filter_on, true);
+        MNE_COMPARE(filt.size, 4096);
+        MNE_COMPARE(filt.taper_size, 128);
+        MNE_VERIFY(mne::test::fuzzy_compare(filt.highpass, 1.0f));
+        MNE_VERIFY(mne::test::fuzzy_compare(filt.lowpass, 40.0f));
     }
 
     void testFilterDefEogFilter()
@@ -116,11 +115,11 @@ private slots:
         filt.eog_lowpass = 30.0f;
         filt.eog_lowpass_width = 3.0f;
 
-        QVERIFY(qFuzzyCompare(filt.eog_highpass, 0.1f));
-        QVERIFY(qFuzzyCompare(filt.eog_lowpass, 30.0f));
+        MNE_VERIFY(mne::test::fuzzy_compare(filt.eog_highpass, 0.1f));
+        MNE_VERIFY(mne::test::fuzzy_compare(filt.eog_lowpass, 30.0f));
         // Verify main filter not affected
-        QCOMPARE(filt.highpass, 0.0f);
-        QCOMPARE(filt.lowpass, 0.0f);
+        MNE_COMPARE(filt.highpass, 0.0f);
+        MNE_COMPARE(filt.lowpass, 0.0f);
     }
 
     //=========================================================================================================
@@ -130,14 +129,14 @@ private slots:
     void testCovDefinitionDefaults()
     {
         CovDefinition covDef;
-        QVERIFY(covDef.events.empty());
-        QCOMPARE(covDef.ignore, 0u);
-        QCOMPARE(covDef.delay, 0.0f);
-        QVERIFY(qFuzzyCompare(covDef.tmin + 1.0f, -0.2f + 1.0f)); // Compare with offset to avoid near-zero issues
-        QCOMPARE(covDef.tmax, 0.0f);
-        QCOMPARE(covDef.bmin, 0.0f);
-        QCOMPARE(covDef.bmax, 0.0f);
-        QCOMPARE(covDef.doBaseline, false);
+        MNE_VERIFY(covDef.events.empty());
+        MNE_COMPARE(covDef.ignore, 0u);
+        MNE_COMPARE(covDef.delay, 0.0f);
+        MNE_VERIFY(mne::test::fuzzy_compare(covDef.tmin + 1.0f, -0.2f + 1.0f)); // Compare with offset to avoid near-zero issues
+        MNE_COMPARE(covDef.tmax, 0.0f);
+        MNE_COMPARE(covDef.bmin, 0.0f);
+        MNE_COMPARE(covDef.bmax, 0.0f);
+        MNE_COMPARE(covDef.doBaseline, false);
     }
 
     void testCovDefinitionAssignment()
@@ -152,20 +151,20 @@ private slots:
         covDef.bmax = 0.0f;
         covDef.doBaseline = true;
 
-        QCOMPARE(covDef.events.size(), 3);
-        QCOMPARE(covDef.events[0], 1u);
-        QCOMPARE(covDef.doBaseline, true);
+        MNE_COMPARE(covDef.events.size(), 3);
+        MNE_COMPARE(covDef.events[0], 1u);
+        MNE_COMPARE(covDef.doBaseline, true);
     }
 
     void testCovDescriptionDefaults()
     {
         CovDescription covDesc;
-        QVERIFY(covDesc.defs.empty());
-        QCOMPARE(covDesc.removeSampleMean, true);
-        QCOMPARE(covDesc.fixSkew, false);
-        QCOMPARE(covDesc.filename, QString());
-        QCOMPARE(covDesc.eventFile, QString());
-        QCOMPARE(covDesc.logFile, QString());
+        MNE_VERIFY(covDesc.defs.empty());
+        MNE_COMPARE(covDesc.removeSampleMean, true);
+        MNE_COMPARE(covDesc.fixSkew, false);
+        MNE_COMPARE(covDesc.filename, std::string());
+        MNE_COMPARE(covDesc.eventFile, std::string());
+        MNE_COMPARE(covDesc.logFile, std::string());
     }
 
     void testCovDescriptionMultipleDefs()
@@ -191,12 +190,11 @@ private slots:
         covDesc.defs.push_back(def1);
         covDesc.defs.push_back(def2);
 
-        QCOMPARE(covDesc.defs.size(), 2);
-        QCOMPARE(covDesc.defs[0].events.size(), 1);
-        QCOMPARE(covDesc.defs[1].events.size(), 2);
-        QCOMPARE(covDesc.removeSampleMean, false);
+        MNE_COMPARE(covDesc.defs.size(), 2);
+        MNE_COMPARE(covDesc.defs[0].events.size(), 1);
+        MNE_COMPARE(covDesc.defs[1].events.size(), 2);
+        MNE_COMPARE(covDesc.removeSampleMean, false);
     }
 };
 
-QTEST_GUILESS_MAIN(TestMNEChannelSelection)
-#include "test_inv_channel_selection.moc"
+MNE_TEST_MAIN(TestMNEChannelSelection, MNE_TEST(testMatchChannels), MNE_TEST(testFilterDefDefaults), MNE_TEST(testFilterDefBandpass), MNE_TEST(testFilterDefEogFilter), MNE_TEST(testCovDefinitionDefaults), MNE_TEST(testCovDefinitionAssignment), MNE_TEST(testCovDescriptionDefaults), MNE_TEST(testCovDescriptionMultipleDefs))

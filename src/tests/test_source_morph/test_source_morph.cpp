@@ -10,22 +10,20 @@
  * @brief    Tests for SourceMorph class.
  */
 
+#include "../common/mne_test.h"
 #include <mne/inv/morph/source_morph.h>
 #include <mne/inv/source_estimate.h>
 
-#include <QtTest>
-#include <QObject>
 #include <Eigen/Core>
 #include <Eigen/Sparse>
+#include <cmath>
 
 using namespace mne;
 using namespace Eigen;
 
-class TestSourceMorph : public QObject
+class TestSourceMorph
 {
-    Q_OBJECT
-
-private slots:
+public:
     void testComputeAndApply()
     {
         // Simple identity morph
@@ -45,8 +43,8 @@ private slots:
 
         SourceMorph morph;
         morph.compute(make_indices<VertexIndex>(vertsFrom), make_indices<VertexIndex>(vertsTo), morphMap);
-        QVERIFY(morph.isComputed());
-        QCOMPARE(morph.nVerticesTo(), nTo);
+        MNE_VERIFY(morph.isComputed());
+        MNE_COMPARE(morph.nVerticesTo(), nTo);
 
         // Create source estimate
         MatrixXd data = MatrixXd::Ones(nFrom, nTimes);
@@ -54,12 +52,12 @@ private slots:
 
         SourceEstimate morphed = morph.apply(stc);
 
-        QVERIFY(!morphed.empty());
-        QCOMPARE(morphed.data.rows(), static_cast<Index>(nTo));
-        QCOMPARE(morphed.data.cols(), static_cast<Index>(nTimes));
+        MNE_VERIFY(!morphed.empty());
+        MNE_COMPARE(morphed.data.rows(), static_cast<Index>(nTo));
+        MNE_COMPARE(morphed.data.cols(), static_cast<Index>(nTimes));
 
         // Identity morph should preserve data
-        QVERIFY((morphed.data - data).norm() < 1e-10);
+        MNE_VERIFY((morphed.data - data).norm() < 1e-10);
     }
 
     void testDownsampling()
@@ -88,19 +86,19 @@ private slots:
 
         SourceEstimate morphed = morph.apply(stc);
 
-        QCOMPARE(morphed.data.rows(), static_cast<Index>(nTo));
+        MNE_COMPARE(morphed.data.rows(), static_cast<Index>(nTo));
         // Average of 4.0 and 4.0 should be 4.0
-        QVERIFY(std::abs(morphed.data(0, 0) - 4.0) < 1e-10);
+        MNE_VERIFY(std::abs(morphed.data(0, 0) - 4.0) < 1e-10);
     }
 
     void testNotComputed()
     {
         SourceMorph morph;
-        QVERIFY(!morph.isComputed());
+        MNE_VERIFY(!morph.isComputed());
 
         SourceEstimate stc;
         SourceEstimate result = morph.apply(stc);
-        QVERIFY(result.empty());
+        MNE_VERIFY(result.empty());
     }
 
     void testDimensionMismatch()
@@ -116,14 +114,14 @@ private slots:
 
         SourceMorph morph;
         morph.compute(make_indices<VertexIndex>(vertsFrom), make_indices<VertexIndex>(vertsTo), morphMap);
-        QVERIFY(morph.isComputed());
+        MNE_VERIFY(morph.isComputed());
 
         // Wrong number of source rows
         MatrixXd data = MatrixXd::Ones(5, 4); // 5 != 3
         SourceEstimate stc(data, index_range<VertexIndex>(5), 0.0f, 0.001f);
 
         SourceEstimate result = morph.apply(stc);
-        QVERIFY(result.empty());
+        MNE_VERIFY(result.empty());
     }
 
     void testPreservesMetadata()
@@ -148,10 +146,10 @@ private slots:
 
         SourceEstimate morphed = morph.apply(stc);
 
-        QCOMPARE(morphed.tmin, 0.1f);
-        QCOMPARE(morphed.tstep, 0.002f);
-        QVERIFY(morphed.method == InverseMethod::dSPM);
-        QVERIFY(morphed.sourceSpaceType == SourceSpaceType::Surface);
+        MNE_COMPARE(morphed.tmin, 0.1f);
+        MNE_COMPARE(morphed.tstep, 0.002f);
+        MNE_VERIFY(morphed.method == InverseMethod::dSPM);
+        MNE_VERIFY(morphed.sourceSpaceType == SourceSpaceType::Surface);
     }
 
     void testEmptyInput()
@@ -168,9 +166,8 @@ private slots:
 
         SourceEstimate empty;
         SourceEstimate result = morph.apply(empty);
-        QVERIFY(result.empty());
+        MNE_VERIFY(result.empty());
     }
 };
 
-QTEST_GUILESS_MAIN(TestSourceMorph)
-#include "test_source_morph.moc"
+MNE_TEST_MAIN(TestSourceMorph, MNE_TEST(testComputeAndApply), MNE_TEST(testDownsampling), MNE_TEST(testNotComputed), MNE_TEST(testDimensionMismatch), MNE_TEST(testPreservesMetadata), MNE_TEST(testEmptyInput))

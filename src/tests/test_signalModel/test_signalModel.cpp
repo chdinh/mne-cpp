@@ -16,21 +16,16 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/inv/hpi/hpi_signal_model.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtCore/QCoreApplication>
-#include <QtTest>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <iostream>
+#include <vector>
 
 //=============================================================================================================
 // Eigen
@@ -54,14 +49,12 @@ using namespace Eigen;
  * @brief The TestSignalModel class provides read write read fiff verification tests
  *
  */
-class TestSignalModel : public QObject
+class TestSignalModel
 {
-    Q_OBJECT
-
 public:
     TestSignalModel();
 
-private slots:
+public:
     void initTestCase();
     void testFitData_emptyHpiFres();
     void testFitData_emptySFreq();
@@ -107,7 +100,7 @@ void TestSignalModel::testFitData_emptyHpiFres()
     // use summed squared error ssd
     MatrixXd matDiff = matAmpActual - matAmpExpected;
     double dSSD = (matDiff * matDiff.transpose()).trace();
-    QVERIFY(dSSD < dErrorTol);
+    MNE_VERIFY(dSSD < dErrorTol);
 }
 
 //=============================================================================================================
@@ -126,7 +119,7 @@ void TestSignalModel::testFitData_emptySFreq()
     // use summed squared error ssd
     MatrixXd matDiff = matAmpActual - matAmpExpected;
     double dSSD = (matDiff * matDiff.transpose()).trace();
-    QVERIFY(dSSD < dErrorTol);
+    MNE_VERIFY(dSSD < dErrorTol);
 }
 
 //=============================================================================================================
@@ -179,7 +172,7 @@ void TestSignalModel::testFitData_basic_4coils()
     // use summed squared error ssd
     MatrixXd matDiff = matAmpActual - matAmpExpected;
     double dSSD = (matDiff * matDiff.transpose()).trace();
-    QVERIFY(dSSD < dErrorTol);
+    MNE_VERIFY(dSSD < dErrorTol);
 }
 
 //=============================================================================================================
@@ -234,7 +227,7 @@ void TestSignalModel::testFitData_basic_5coils()
     // use summed squared error ssd
     MatrixXd matDiff = matAmpActual - matAmpExpected;
     double dSSD = (matDiff * matDiff.transpose()).trace();
-    QVERIFY(dSSD < dErrorTol);
+    MNE_VERIFY(dSSD < dErrorTol);
 }
 
 //=============================================================================================================
@@ -288,7 +281,7 @@ void TestSignalModel::testFitData_advanced_4coils()
     // use summed squared error ssd
     MatrixXd matDiff = matAmpActual - matAmpExpected;
     double dSSD = (matDiff * matDiff.transpose()).trace();
-    QVERIFY(dSSD < dErrorTol);
+    MNE_VERIFY(dSSD < dErrorTol);
 }
 
 //=============================================================================================================
@@ -343,7 +336,7 @@ void TestSignalModel::testFitData_advanced_5coils()
     // use summed squared error ssd
     MatrixXd matDiff = matAmpActual - matAmpExpected;
     double dSSD = (matDiff * matDiff.transpose()).trace();
-    QVERIFY(dSSD < dErrorTol);
+    MNE_VERIFY(dSSD < dErrorTol);
 }
 
 //=============================================================================================================
@@ -356,5 +349,4 @@ void TestSignalModel::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestSignalModel)
-#include "test_signalModel.moc"
+MNE_TEST_MAIN(TestSignalModel, MNE_TEST(testFitData_emptyHpiFres), MNE_TEST(testFitData_emptySFreq), MNE_TEST(testFitData_basic_4coils), MNE_TEST(testFitData_basic_5coils), MNE_TEST(testFitData_advanced_4coils), MNE_TEST(testFitData_advanced_5coils))

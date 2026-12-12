@@ -16,6 +16,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <math.h>
 #include <mne/io/io.h>
@@ -25,15 +26,7 @@
 #include <mne/inv/hpi/hpi_data_updater.h>
 #include <mne/math/matrix_io.h>
 #include <mne/fwd/compute/sensor_coil_set.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtCore/QCoreApplication>
-#include <QFile>
-#include <QCommandLineParser>
-#include <QtTest>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -48,6 +41,9 @@
 #include <memory>
 #include <iostream>
 #include <vector>
+#include <string>
+#include <cmath>
+#include <filesystem>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -63,14 +59,12 @@ using namespace Eigen;
  * @brief The TestHPIFitIntegration class provides hpi fit verifivcation tests
  *
  */
-class TestHPIFitIntegration : public QObject
+class TestHPIFitIntegration
 {
-    Q_OBJECT
-
 public:
     TestHPIFitIntegration();
 
-private slots:
+public:
     void initTestCase();
     void compareFrequencies();
     void compareTranslation();
@@ -111,17 +105,17 @@ void TestHPIFitIntegration::initTestCase()
 {
     Log::info("Error Translation {}", dErrorTrans);
     Log::info("Error Quaternion {}", dErrorQuat);
-    QFile t_fileIn(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif");
+    const std::filesystem::path t_fileIn = mne::path_from_utf8(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif");
 
     // Make sure test folder exists
-    QFileInfo t_fileInInfo(t_fileIn);
-    QDir().mkdir(t_fileInInfo.path());
+    std::error_code error;
+    std::filesystem::create_directory(t_fileIn.parent_path(), error);
 
     printf(">>>>>>>>>>>>>>>>>>>>>>>>> Read Raw and HPI fit >>>>>>>>>>>>>>>>>>>>>>>>>\n");
 
     // Setup for reading the raw data
     Raw raw;
-    raw = read_raw_fif((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif").toStdString()).value();
+    raw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif").value();
     std::shared_ptr<Info> pInfo = std::make_shared<Info>(raw.info);
 
     // Only filter MEG channels
@@ -141,8 +135,8 @@ void TestHPIFitIntegration::initTestCase()
     fiff_int_t quantum = ceil(quantum_sec * pInfo->sfreq);
 
     // Read Quaternion File from maxfilter and calculated movements/rotations with python
-    mne::read_matrix(mRefPos, (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref_hpiFit_pos.txt").toStdString());
-    mne::read_matrix(mRefResult, (QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref_angle_move.txt").toStdString());
+    mne::read_matrix(mRefPos, mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref_hpiFit_pos.txt");
+    mne::read_matrix(mRefResult, mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref_angle_move.txt");
 
     mHpiResult = mRefResult;
 
@@ -153,7 +147,7 @@ void TestHPIFitIntegration::initTestCase()
     // Setup informations for HPI fit
     vFreqs = {154, 158, 161, 166};
     Eigen::MatrixXd mProjectors = Eigen::MatrixXd::Identity(pInfo->chs.size(), pInfo->chs.size());
-    QString sHPIResourceDir = QCoreApplication::applicationDirPath() + "/HPIFittingDebug";
+    std::string sHPIResourceDir = mne::utf8_from_path(mne::executable_dir()) + "/HPIFittingDebug";
 
     HPIDataUpdater hpiDataUpdater = HPIDataUpdater(pInfo);
     HPIFit HPI = HPIFit(hpiDataUpdater.getSensors());
@@ -213,7 +207,7 @@ void TestHPIFitIntegration::initTestCase()
         mHpiResult(i, 1) = devHeadT.angle_to(HPI.devHeadTrans.trans);
     }
     // For debug: position file for HPIFit
-    //    mne::write_matrix(mHpiPos, QCoreApplication::applicationDirPath() + "/../resources/data/MNE-sample-data/mHpiPos.txt");
+    //    mne::write_matrix(mHpiPos, mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/MNE-sample-data/mHpiPos.txt");
 }
 
 //=============================================================================================================
@@ -221,7 +215,7 @@ void TestHPIFitIntegration::initTestCase()
 void TestHPIFitIntegration::compareFrequencies()
 {
     std::vector<int> vFreqRef{166, 154, 161, 158};
-    QVERIFY(vFreqRef == vFreqs);
+    MNE_VERIFY(vFreqRef == vFreqs);
 }
 
 //=============================================================================================================
@@ -235,9 +229,9 @@ void TestHPIFitIntegration::compareTranslation()
     Log::debug("ErrorTrans x: {}", std::abs(vDiffTrans(0)));
     Log::debug("ErrorTrans y: {}", std::abs(vDiffTrans(1)));
     Log::debug("ErrorTrans z: {}", std::abs(vDiffTrans(2)));
-    QVERIFY(std::abs(vDiffTrans(0)) < dErrorTrans);
-    QVERIFY(std::abs(vDiffTrans(1)) < dErrorTrans);
-    QVERIFY(std::abs(vDiffTrans(2)) < dErrorTrans);
+    MNE_VERIFY(std::abs(vDiffTrans(0)) < dErrorTrans);
+    MNE_VERIFY(std::abs(vDiffTrans(1)) < dErrorTrans);
+    MNE_VERIFY(std::abs(vDiffTrans(2)) < dErrorTrans);
 }
 
 //=============================================================================================================
@@ -251,9 +245,9 @@ void TestHPIFitIntegration::compareRotation()
     Log::debug("ErrorQuat q1: {}", std::abs(vDiffQuat(0)));
     Log::debug("ErrorQuat q2: {}", std::abs(vDiffQuat(1)));
     Log::debug("ErrorQuat q3: {}", std::abs(vDiffQuat(2)));
-    QVERIFY(std::abs(vDiffQuat(0)) < dErrorQuat);
-    QVERIFY(std::abs(vDiffQuat(1)) < dErrorQuat);
-    QVERIFY(std::abs(vDiffQuat(2)) < dErrorQuat);
+    MNE_VERIFY(std::abs(vDiffQuat(0)) < dErrorQuat);
+    MNE_VERIFY(std::abs(vDiffQuat(1)) < dErrorQuat);
+    MNE_VERIFY(std::abs(vDiffQuat(2)) < dErrorQuat);
 }
 
 //=============================================================================================================
@@ -264,7 +258,7 @@ void TestHPIFitIntegration::compareMove()
     fDiffMove = std::abs(fDiffMove);
 
     Log::debug("DiffMove: [m] {}", fDiffMove);
-    QVERIFY(std::abs(fDiffMove) < dErrorTrans);
+    MNE_VERIFY(std::abs(fDiffMove) < dErrorTrans);
 }
 
 //=============================================================================================================
@@ -275,7 +269,7 @@ void TestHPIFitIntegration::compareAngle()
     fDiffAngle = std::abs(fDiffAngle);
 
     Log::debug("DiffAngle: [degree] {}", fDiffAngle);
-    QVERIFY(std::abs(fDiffAngle) < dErrorAngle);
+    MNE_VERIFY(std::abs(fDiffAngle) < dErrorAngle);
 }
 
 //=============================================================================================================
@@ -286,7 +280,7 @@ void TestHPIFitIntegration::compareDetect()
     fDiffCompare = std::abs(fDiffCompare);
 
     Log::debug("DiffCompare: {}", fDiffCompare);
-    QVERIFY(std::abs(fDiffCompare) == dErrorDetect);
+    MNE_VERIFY(std::abs(fDiffCompare) == dErrorDetect);
 }
 
 //=============================================================================================================
@@ -298,7 +292,7 @@ void TestHPIFitIntegration::compareTime()
     float fDiffTime = mDiff.col(0).mean();
 
     Log::debug("ErrorTime: {}", fDiffTime);
-    QVERIFY(std::abs(fDiffTime) < dErrorTime);
+    MNE_VERIFY(std::abs(fDiffTime) < dErrorTime);
 }
 
 //=============================================================================================================
@@ -311,5 +305,4 @@ void TestHPIFitIntegration::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestHPIFitIntegration)
-#include "test_hpi_fit_integration.moc"
+MNE_TEST_MAIN(TestHPIFitIntegration, MNE_TEST(compareFrequencies), MNE_TEST(compareTranslation), MNE_TEST(compareRotation), MNE_TEST(compareAngle), MNE_TEST(compareMove), MNE_TEST(compareDetect), MNE_TEST(compareTime))

@@ -14,15 +14,9 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/inv/sparse/mxne.h>
 #include <mne/inv/sparse/gamma_map.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -36,6 +30,9 @@
 
 #include <cmath>
 #include <numbers>
+#include <format>
+#include <vector>
+#include <algorithm>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -50,11 +47,9 @@ using namespace Eigen;
  *
  * @brief The TestInvSparse class provides tests for sparse inverse solvers.
  */
-class TestInvSparse : public QObject
+class TestInvSparse
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // MxNE
@@ -80,7 +75,7 @@ private:
 
     void createSyntheticForwardProblem(MatrixXd& gain, MatrixXd& data,
                                        int nSensors, int nSources, int nTimes,
-                                       QVector<int> activeIndices) const;
+                                       std::vector<int> activeIndices) const;
 };
 
 //=============================================================================================================
@@ -94,7 +89,7 @@ void TestInvSparse::initTestCase()
 void TestInvSparse::createSyntheticForwardProblem(
     MatrixXd& gain, MatrixXd& data,
     int nSensors, int nSources, int nTimes,
-    QVector<int> activeIndices) const
+    std::vector<int> activeIndices) const
 {
     // Create a random gain matrix
     gain = MatrixXd::Random(nSensors, nSources) * 0.1;
@@ -150,9 +145,9 @@ void TestInvSparse::testMxneMatchesMnePython()
         x.row(result.activeSources[static_cast<std::size_t>(k)].value()) = result.stc.data.row(k);
     x.row(5).setZero();
     x.row(22).setZero();
-    QVERIFY2(std::abs(result.stc.data.row(std::ranges::find(result.activeSources, SourceIndex(5)) - result.activeSources.begin()).norm() - 5.482482828139865) < 1e-5, "source 5");
-    QVERIFY2(std::abs(result.stc.data.row(std::ranges::find(result.activeSources, SourceIndex(22)) - result.activeSources.begin()).norm() - 3.0062181954974725) < 1e-5, "source 22");
-    QVERIFY2(x.norm() < 1e-5, qPrintable(QString("energy outside the mne support: %1").arg(x.norm())));
+    MNE_VERIFY2(std::abs(result.stc.data.row(std::ranges::find(result.activeSources, SourceIndex(5)) - result.activeSources.begin()).norm() - 5.482482828139865) < 1e-5, "source 5");
+    MNE_VERIFY2(std::abs(result.stc.data.row(std::ranges::find(result.activeSources, SourceIndex(22)) - result.activeSources.begin()).norm() - 3.0062181954974725) < 1e-5, "source 22");
+    MNE_VERIFY2(x.norm() < 1e-5, std::format("energy outside the mne support: {}", x.norm()));
 }
 
 //=============================================================================================================
@@ -165,11 +160,11 @@ void TestInvSparse::testGammaMapMatchesMnePython()
     MatrixXd gain, data;
     deterministicProblem(gain, data);
     const GammaMAP result = GammaMAP::compute(gain, data, 0.0025 * MatrixXd::Identity(20, 20), 5000, 1e-12, 1e-8);
-    QVERIFY(result.activeSources == make_indices<SourceIndex>(std::vector<int>{5, 7, 22, 35}));
+    MNE_VERIFY(result.activeSources == make_indices<SourceIndex>(std::vector<int>{5, 7, 22, 35}));
     const double expected[4] = {6.848310575155952, 0.28156801539348963, 4.369723814282878, 0.26551421080291066};
     for (int k = 0; k < 4; ++k) {
         const double norm = result.stc.data.row(k).norm();
-        QVERIFY2(std::abs(norm - expected[k]) < 1e-4, qPrintable(QString("row %1 norm %2").arg(k).arg(norm, 0, 'g', 12)));
+        MNE_VERIFY2(std::abs(norm - expected[k]) < 1e-4, std::format("row {} norm {:.12g}", k, norm));
     }
 }
 
@@ -186,9 +181,9 @@ void TestInvSparse::testMxneBasic()
     MxNE result = MxNE::compute(gain, data, 1.0, 50, 1e-6);
 
     // Should produce some active vertices
-    QVERIFY(result.activeSources.size() > 0);
-    QVERIFY(result.nIterations > 0);
-    QVERIFY(result.residualNorm >= 0.0);
+    MNE_VERIFY(result.activeSources.size() > 0);
+    MNE_VERIFY(result.nIterations > 0);
+    MNE_VERIFY(result.residualNorm >= 0.0);
 }
 
 //=============================================================================================================
@@ -205,7 +200,7 @@ void TestInvSparse::testMxneSparsity()
     MxNE sparse = MxNE::compute(gain, data, 10.0, 50, 1e-6);
     MxNE dense = MxNE::compute(gain, data, 0.01, 50, 1e-6);
 
-    QVERIFY(sparse.activeSources.size() <= dense.activeSources.size());
+    MNE_VERIFY(sparse.activeSources.size() <= dense.activeSources.size());
 }
 
 //=============================================================================================================
@@ -220,7 +215,7 @@ void TestInvSparse::testMxneAlphaEffect()
 
     // Very high alpha → very few or zero active sources
     MxNE result = MxNE::compute(gain, data, 1000.0, 50, 1e-6);
-    QVERIFY(result.activeSources.size() <= 5);
+    MNE_VERIFY(result.activeSources.size() <= 5);
 }
 
 //=============================================================================================================
@@ -236,7 +231,7 @@ void TestInvSparse::testMxneResidual()
     MxNE result = MxNE::compute(gain, data, 0.1, 100, 1e-6);
 
     // Residual should be non-negative
-    QVERIFY(result.residualNorm >= 0.0);
+    MNE_VERIFY(result.residualNorm >= 0.0);
 }
 
 //=============================================================================================================
@@ -252,8 +247,8 @@ void TestInvSparse::testMxneIterationCount()
     int maxIter = 10;
     MxNE result = MxNE::compute(gain, data, 1.0, maxIter, 1e-6);
 
-    QVERIFY(result.nIterations <= maxIter);
-    QVERIFY(result.nIterations >= 1);
+    MNE_VERIFY(result.nIterations <= maxIter);
+    MNE_VERIFY(result.nIterations >= 1);
 }
 
 //=============================================================================================================
@@ -271,9 +266,9 @@ void TestInvSparse::testGammaMapBasic()
 
     GammaMAP result = GammaMAP::compute(gain, data, noiseCov, 200, 1e-6, 1e-12);
 
-    QVERIFY(result.vecGamma.size() > 0);
-    QVERIFY(result.nIterations > 0);
-    QVERIFY(result.residualNorm >= 0.0);
+    MNE_VERIFY(result.vecGamma.size() > 0);
+    MNE_VERIFY(result.nIterations > 0);
+    MNE_VERIFY(result.residualNorm >= 0.0);
 }
 
 //=============================================================================================================
@@ -293,7 +288,7 @@ void TestInvSparse::testGammaMapSparsity()
     // High threshold → fewer active sources
     GammaMAP sparse = GammaMAP::compute(gain, data, noiseCov, 100, 1e-6, 1e-2);
 
-    QVERIFY(sparse.activeSources.size() <= dense.activeSources.size());
+    MNE_VERIFY(sparse.activeSources.size() <= dense.activeSources.size());
 }
 
 //=============================================================================================================
@@ -311,8 +306,8 @@ void TestInvSparse::testGammaMapConvergence()
     int maxIter = 200;
     GammaMAP result = GammaMAP::compute(gain, data, noiseCov, maxIter, 1e-6, 1e-10);
 
-    QVERIFY(result.nIterations <= maxIter);
-    QVERIFY(result.nIterations >= 1);
+    MNE_VERIFY(result.nIterations <= maxIter);
+    MNE_VERIFY(result.nIterations >= 1);
 }
 
 //=============================================================================================================
@@ -334,9 +329,9 @@ void TestInvSparse::testGammaMapNoiseCovEffect()
     GammaMAP highNoise = GammaMAP::compute(gain, data, highNoiseCov, 100, 1e-6);
 
     // Both produce one estimate row per active source, and the low-noise fit keeps some sources
-    QVERIFY(!lowNoise.activeSources.empty());
-    QCOMPARE(lowNoise.stc.data.rows(), std::ssize(lowNoise.activeSources));
-    QCOMPARE(highNoise.stc.data.rows(), std::ssize(highNoise.activeSources));
+    MNE_VERIFY(!lowNoise.activeSources.empty());
+    MNE_COMPARE(lowNoise.stc.data.rows(), std::ssize(lowNoise.activeSources));
+    MNE_COMPARE(highNoise.stc.data.rows(), std::ssize(highNoise.activeSources));
 }
 
 //=============================================================================================================
@@ -349,5 +344,4 @@ void TestInvSparse::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestInvSparse)
-#include "test_inv_sparse.moc"
+MNE_TEST_MAIN(TestInvSparse, MNE_TEST(testMxneBasic), MNE_TEST(testMxneSparsity), MNE_TEST(testMxneAlphaEffect), MNE_TEST(testMxneResidual), MNE_TEST(testMxneIterationCount), MNE_TEST(testGammaMapBasic), MNE_TEST(testGammaMapSparsity), MNE_TEST(testGammaMapConvergence), MNE_TEST(testGammaMapNoiseCovEffect), MNE_TEST(testMxneMatchesMnePython), MNE_TEST(testGammaMapMatchesMnePython))

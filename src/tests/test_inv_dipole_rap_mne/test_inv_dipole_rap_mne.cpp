@@ -11,13 +11,9 @@
 //         SourceEstimate (grid/coupling/focal/connectivity layers)
 //=============================================================================================================
 
-#include <QtTest/QtTest>
-#include <QFile>
-#include <QBuffer>
-#include <QTemporaryDir>
+#include "../common/mne_test.h"
 #include <filesystem>
 #include <fstream>
-#include <QCoreApplication>
 #include <Eigen/Dense>
 #include <Eigen/Sparse>
 
@@ -60,19 +56,25 @@
 #include <mne/inv/inv_types.h>
 #include <mne/inv/source_token.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <format>
+#include <vector>
+#include <string>
+#include <cmath>
+#include <algorithm>
+#include <cstdint>
 
 using namespace mne;
 using namespace Eigen;
 
 //=============================================================================================================
 
-class TestInvDipoleRapMne : public QObject
+class TestInvDipoleRapMne
 {
-    Q_OBJECT
-
 private:
-    QString m_sTestDataPath;
-    QString m_sMneSamplePath;
+    std::string m_sTestDataPath;
+    std::string m_sMneSamplePath;
     bool m_bMneSampleAvailable = false;
 
     Forward m_fwd;
@@ -80,24 +82,24 @@ private:
     Info m_info;
     InverseOperator m_invOp;
 
-    QString rawPath() const
+    std::string rawPath() const
     {
         return m_sTestDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
     }
-    QString avePath() const
+    std::string avePath() const
     {
         return m_sTestDataPath + "/MEG/sample/sample_audvis-ave.fif";
     }
-    QString covPath() const
+    std::string covPath() const
     {
         return m_sTestDataPath + "/MEG/sample/sample_audvis-cov.fif";
     }
-    QString fwdPath() const
+    std::string fwdPath() const
     {
         return m_sTestDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
     }
 
-private slots:
+public:
     void initTestCase();
     void cleanupTestCase();
 
@@ -182,36 +184,36 @@ private slots:
 
 void TestInvDipoleRapMne::initTestCase()
 {
-    m_sTestDataPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
-    QVERIFY2(QFile::exists(rawPath()),
-             qPrintable(QString("Test data not found: %1").arg(rawPath())));
+    m_sTestDataPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(rawPath())),
+                std::format("Test data not found: {}", rawPath()));
 
-    m_sMneSamplePath = QDir::homePath() + "/mne_data/MNE-sample-data";
-    QString invPath = m_sMneSamplePath + "/MEG/sample/sample_audvis-meg-oct-6-meg-inv.fif";
-    if (QFile::exists(invPath)) {
+    m_sMneSamplePath = mne::test::home_path() + "/mne_data/MNE-sample-data";
+    std::string invPath = m_sMneSamplePath + "/MEG/sample/sample_audvis-meg-oct-6-meg-inv.fif";
+    if (std::filesystem::exists(mne::path_from_utf8(invPath))) {
         m_bMneSampleAvailable = true;
-        m_invOp = InverseOperator(invPath.toStdU16String());
-        QVERIFY2(m_invOp.nsource > 0, "Failed to load inverse operator");
+        m_invOp = InverseOperator(invPath);
+        MNE_VERIFY2(m_invOp.nsource > 0, "Failed to load inverse operator");
     } else {
-        Log::debug("MNE sample data not found at {} — inverse operator tests will be skipped", m_sMneSamplePath.toStdString());
+        Log::debug("MNE sample data not found at {} — inverse operator tests will be skipped", m_sMneSamplePath);
     }
 
     // Load forward solution from submodule test data
-    QVERIFY2(QFile::exists(fwdPath()),
-             qPrintable(QString("Forward solution not found: %1").arg(fwdPath())));
-    m_fwd = Forward(fwdPath().toStdU16String());
-    QVERIFY2(!m_fwd.empty(), "Failed to load forward solution");
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(fwdPath())),
+                std::format("Forward solution not found: {}", fwdPath()));
+    m_fwd = Forward(fwdPath());
+    MNE_VERIFY2(!m_fwd.empty(), "Failed to load forward solution");
 
     // Load noise covariance
-    QVERIFY2(QFile::exists(covPath()),
-             qPrintable(QString("Noise covariance not found: %1").arg(covPath())));
-    m_noiseCov = read_cov(covPath().toStdString()).value();
-    QVERIFY2(!m_noiseCov.empty(), "Failed to load noise covariance");
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(covPath())),
+                std::format("Noise covariance not found: {}", covPath()));
+    m_noiseCov = read_cov(covPath()).value();
+    MNE_VERIFY2(!m_noiseCov.empty(), "Failed to load noise covariance");
 
     // Load measurement info
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+    Raw raw = read_raw_fif(rawPath()).value();
     m_info = raw.info;
-    QVERIFY2(m_info.nchan > 0, "Failed to load measurement info");
+    MNE_VERIFY2(m_info.nchan > 0, "Failed to load measurement info");
 }
 
 void TestInvDipoleRapMne::cleanupTestCase()
@@ -230,11 +232,11 @@ void TestInvDipoleRapMne::sourceEstimate_gridData()
         verts(i) = i;
 
     SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
-    QCOMPARE(stc.data.rows(), (Index)10);
-    QCOMPARE(stc.data.cols(), (Index)5);
-    QCOMPARE(stc.vertices.size(), (Index)10);
-    QCOMPARE(stc.samples(), 5);
-    QVERIFY(!stc.empty());
+    MNE_COMPARE(stc.data.rows(), (Index)10);
+    MNE_COMPARE(stc.data.cols(), (Index)5);
+    MNE_COMPARE(stc.vertices.size(), (Index)10);
+    MNE_COMPARE(stc.samples(), 5);
+    MNE_VERIFY(!stc.empty());
 }
 
 void TestInvDipoleRapMne::sourceEstimate_couplings()
@@ -254,9 +256,9 @@ void TestInvDipoleRapMne::sourceEstimate_couplings()
     coupling.tmax = 0.1f;
     stc.couplings.push_back(coupling);
 
-    QVERIFY(stc.has_couplings());
-    QCOMPARE(stc.couplings.size(), (size_t)1);
-    QCOMPARE(stc.couplings[0].gridIndices.size(), (size_t)2);
+    MNE_VERIFY(stc.has_couplings());
+    MNE_COMPARE(stc.couplings.size(), (size_t)1);
+    MNE_COMPARE(stc.couplings[0].gridIndices.size(), (size_t)2);
 }
 
 void TestInvDipoleRapMne::sourceEstimate_focalDipoles()
@@ -274,9 +276,9 @@ void TestInvDipoleRapMne::sourceEstimate_focalDipoles()
     fd.valid = true;
     stc.focalDipoles.push_back(fd);
 
-    QVERIFY(stc.has_focal_dipoles());
-    QCOMPARE(stc.focalDipoles.size(), (size_t)1);
-    QVERIFY(qAbs(stc.focalDipoles[0].goodness - 0.95f) < 1e-6);
+    MNE_VERIFY(stc.has_focal_dipoles());
+    MNE_COMPARE(stc.focalDipoles.size(), (size_t)1);
+    MNE_VERIFY(std::abs(stc.focalDipoles[0].goodness - 0.95f) < 1e-6);
 }
 
 void TestInvDipoleRapMne::sourceEstimate_connectivity()
@@ -294,7 +296,7 @@ void TestInvDipoleRapMne::sourceEstimate_connectivity()
     conn.fmax = 12.0f;
     stc.connectivity.push_back(conn);
 
-    QVERIFY(stc.has_connectivity());
+    MNE_VERIFY(stc.has_connectivity());
 }
 
 void TestInvDipoleRapMne::sourceEstimate_metadata()
@@ -304,9 +306,9 @@ void TestInvDipoleRapMne::sourceEstimate_metadata()
     stc.sourceSpaceType = SourceSpaceType::Surface;
     stc.orientationType = SourceOrientation::Fixed;
 
-    QCOMPARE(stc.method, InverseMethod::MNE);
-    QCOMPARE(stc.sourceSpaceType, SourceSpaceType::Surface);
-    QCOMPARE(stc.orientationType, SourceOrientation::Fixed);
+    MNE_COMPARE(stc.method, InverseMethod::MNE);
+    MNE_COMPARE(stc.sourceSpaceType, SourceSpaceType::Surface);
+    MNE_COMPARE(stc.orientationType, SourceOrientation::Fixed);
 }
 
 void TestInvDipoleRapMne::sourceEstimate_reduce()
@@ -319,9 +321,9 @@ void TestInvDipoleRapMne::sourceEstimate_reduce()
 
     // Reduce to samples 5 to 14 (10 samples)
     SourceEstimate reduced = stc.reduce(5, 10);
-    QCOMPARE(reduced.samples(), 10);
-    QCOMPARE(reduced.data.cols(), (Index)10);
-    QVERIFY(qAbs(reduced.tmin - 0.005f) < 1e-6);
+    MNE_COMPARE(reduced.samples(), 10);
+    MNE_COMPARE(reduced.data.cols(), (Index)10);
+    MNE_VERIFY(std::abs(reduced.tmin - 0.005f) < 1e-6);
 }
 
 void TestInvDipoleRapMne::sourceEstimate_writeReadRoundTrip()
@@ -331,18 +333,18 @@ void TestInvDipoleRapMne::sourceEstimate_writeReadRoundTrip()
     verts << 10, 20, 30, 40, 50;
     SourceEstimate stcOrig(data, make_indices<VertexIndex>(verts), -0.1f, 0.001f);
 
-    QTemporaryDir tmpDir;
-    QVERIFY(tmpDir.isValid());
+    mne::TemporaryDirectory tmpDir;
+    MNE_VERIFY(tmpDir.is_valid());
 
-    const std::filesystem::path stcPath = tmpDir.filePath("orig.stc").toStdU16String();
-    QVERIFY(stcOrig.write(stcPath));
+    const std::filesystem::path stcPath = tmpDir.file_path("orig.stc");
+    MNE_VERIFY(stcOrig.write(stcPath));
     const SourceEstimate stcRead = SourceEstimate::read(stcPath).value();
 
-    QCOMPARE(stcRead.data.rows(), stcOrig.data.rows());
-    QCOMPARE(stcRead.data.cols(), stcOrig.data.cols());
-    QCOMPARE(stcRead.vertices.size(), stcOrig.vertices.size());
-    QVERIFY(qAbs(stcRead.tmin - stcOrig.tmin) < 1e-5);
-    QVERIFY(qAbs(stcRead.tstep - stcOrig.tstep) < 1e-5);
+    MNE_COMPARE(stcRead.data.rows(), stcOrig.data.rows());
+    MNE_COMPARE(stcRead.data.cols(), stcOrig.data.cols());
+    MNE_COMPARE(stcRead.vertices.size(), stcOrig.vertices.size());
+    MNE_VERIFY(std::abs(stcRead.tmin - stcOrig.tmin) < 1e-5);
+    MNE_VERIFY(std::abs(stcRead.tstep - stcOrig.tstep) < 1e-5);
 }
 
 //=============================================================================================================
@@ -352,14 +354,14 @@ void TestInvDipoleRapMne::sourceEstimate_writeReadRoundTrip()
 void TestInvDipoleRapMne::token_defaultConstruction()
 {
     SourceToken tok;
-    QVERIFY(tok.value == 0.0f || true); // Just verify construction doesn't crash
+    MNE_VERIFY(tok.value == 0.0f || true); // Just verify construction doesn't crash
 
     SourceToken tok2(SourceTokenId::Bos);
-    QCOMPARE(tok2.id, SourceTokenId::Bos);
+    MNE_COMPARE(tok2.id, SourceTokenId::Bos);
 
     SourceToken tok3(SourceTokenId::Amplitude, 42.5f);
-    QCOMPARE(tok3.id, SourceTokenId::Amplitude);
-    QVERIFY(qAbs(tok3.value - 42.5f) < 1e-6);
+    MNE_COMPARE(tok3.id, SourceTokenId::Amplitude);
+    MNE_VERIFY(std::abs(tok3.value - 42.5f) < 1e-6);
 }
 
 void TestInvDipoleRapMne::token_tokenizeEmptyEstimate()
@@ -367,7 +369,7 @@ void TestInvDipoleRapMne::token_tokenizeEmptyEstimate()
     SourceEstimate stc;
     auto tokens = tokenize(stc);
     // Empty estimate should still produce a valid (possibly minimal) token sequence
-    QVERIFY(tokens.size() >= 2); // At least STC_BEGIN and STC_END
+    MNE_VERIFY(tokens.size() >= 2); // At least STC_BEGIN and STC_END
 }
 
 void TestInvDipoleRapMne::token_tokenizeGridData()
@@ -382,12 +384,12 @@ void TestInvDipoleRapMne::token_tokenizeGridData()
     SourceEstimate stc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
 
     auto tokens = tokenize(stc);
-    QVERIFY(tokens.size() > 10); // Should have metadata + grid data tokens
+    MNE_VERIFY(tokens.size() > 10); // Should have metadata + grid data tokens
 
     // Verify token sequence starts with Bos
-    QCOMPARE(tokens.front().id, SourceTokenId::Bos);
+    MNE_COMPARE(tokens.front().id, SourceTokenId::Bos);
     // Verify it ends with Eos
-    QCOMPARE(tokens.back().id, SourceTokenId::Eos);
+    MNE_COMPARE(tokens.back().id, SourceTokenId::Eos);
 }
 
 void TestInvDipoleRapMne::token_tokenizeAndReconstruct()
@@ -404,18 +406,18 @@ void TestInvDipoleRapMne::token_tokenizeAndReconstruct()
 
     // Tokenize
     auto tokens = tokenize(stcOrig);
-    QVERIFY(!tokens.empty());
+    MNE_VERIFY(!tokens.empty());
 
     // Reconstruct from tokens
     SourceEstimate stcRecon = from_tokens(tokens);
 
     // Verify reconstruction matches original
-    QCOMPARE(stcRecon.data.rows(), stcOrig.data.rows());
-    QCOMPARE(stcRecon.data.cols(), stcOrig.data.cols());
-    QVERIFY((stcRecon.data - stcOrig.data).norm() < 1e-3);
-    QCOMPARE(stcRecon.vertices.size(), stcOrig.vertices.size());
-    QVERIFY(qAbs(stcRecon.tmin - stcOrig.tmin) < 1e-4);
-    QVERIFY(qAbs(stcRecon.tstep - stcOrig.tstep) < 1e-4);
+    MNE_COMPARE(stcRecon.data.rows(), stcOrig.data.rows());
+    MNE_COMPARE(stcRecon.data.cols(), stcOrig.data.cols());
+    MNE_VERIFY((stcRecon.data - stcOrig.data).norm() < 1e-3);
+    MNE_COMPARE(stcRecon.vertices.size(), stcOrig.vertices.size());
+    MNE_VERIFY(std::abs(stcRecon.tmin - stcOrig.tmin) < 1e-4);
+    MNE_VERIFY(std::abs(stcRecon.tstep - stcOrig.tstep) < 1e-4);
 }
 
 void TestInvDipoleRapMne::token_tokenizeWithOptions()
@@ -447,14 +449,14 @@ void TestInvDipoleRapMne::token_tokenizeWithOptions()
     auto tokensFull = tokenize(stc, optsFull);
 
     // Full should have at least as many tokens as grid-only
-    QVERIFY(tokensFull.size() >= tokensGridOnly.size());
+    MNE_VERIFY(tokensFull.size() >= tokensGridOnly.size());
 
     // Tokenize with limited sources/time
     SourceTokenizeOptions optsLimited;
     optsLimited.maxSources = 2;
     optsLimited.maxTimePoints = 1;
     auto tokensLimited = tokenize(stc, optsLimited);
-    QVERIFY(tokensLimited.size() <= tokensFull.size());
+    MNE_VERIFY(tokensLimited.size() <= tokensFull.size());
 }
 
 void TestInvDipoleRapMne::token_roundTripWithCouplings()
@@ -474,8 +476,8 @@ void TestInvDipoleRapMne::token_roundTripWithCouplings()
     auto tokens = tokenize(stc);
     SourceEstimate stcRecon = from_tokens(tokens);
 
-    QVERIFY(stcRecon.has_couplings());
-    QCOMPARE(stcRecon.couplings.size(), (size_t)1);
+    MNE_VERIFY(stcRecon.has_couplings());
+    MNE_COMPARE(stcRecon.couplings.size(), (size_t)1);
 }
 
 //=============================================================================================================
@@ -486,9 +488,9 @@ void TestInvDipoleRapMne::dipole_defaultConstruction()
 {
     MUSICDipole<double> dip;
     // Default values should be zero
-    QVERIFY(qAbs(dip.x()) < 1e-10);
-    QVERIFY(qAbs(dip.y()) < 1e-10);
-    QVERIFY(qAbs(dip.z()) < 1e-10);
+    MNE_VERIFY(std::abs(dip.x()) < 1e-10);
+    MNE_VERIFY(std::abs(dip.y()) < 1e-10);
+    MNE_VERIFY(std::abs(dip.z()) < 1e-10);
 }
 
 void TestInvDipoleRapMne::dipole_positionAndDirection()
@@ -501,10 +503,10 @@ void TestInvDipoleRapMne::dipole_positionAndDirection()
     dip.phi_y() = 0.0;
     dip.phi_z() = 1.0;
 
-    QVERIFY(qAbs(dip.x() - 0.05) < 1e-10);
-    QVERIFY(qAbs(dip.y() + 0.02) < 1e-10);
-    QVERIFY(qAbs(dip.z() - 0.08) < 1e-10);
-    QVERIFY(qAbs(dip.phi_z() - 1.0) < 1e-10);
+    MNE_VERIFY(std::abs(dip.x() - 0.05) < 1e-10);
+    MNE_VERIFY(std::abs(dip.y() + 0.02) < 1e-10);
+    MNE_VERIFY(std::abs(dip.z() - 0.08) < 1e-10);
+    MNE_VERIFY(std::abs(dip.phi_z() - 1.0) < 1e-10);
 }
 
 void TestInvDipoleRapMne::dipole_clean()
@@ -519,12 +521,12 @@ void TestInvDipoleRapMne::dipole_clean()
 
     dipole.clean();
 
-    QVERIFY(qAbs(dipole.x()) < 1e-10);
-    QVERIFY(qAbs(dipole.y()) < 1e-10);
-    QVERIFY(qAbs(dipole.z()) < 1e-10);
-    QVERIFY(qAbs(dipole.phi_x()) < 1e-10);
-    QVERIFY(qAbs(dipole.phi_y()) < 1e-10);
-    QVERIFY(qAbs(dipole.phi_z()) < 1e-10);
+    MNE_VERIFY(std::abs(dipole.x()) < 1e-10);
+    MNE_VERIFY(std::abs(dipole.y()) < 1e-10);
+    MNE_VERIFY(std::abs(dipole.z()) < 1e-10);
+    MNE_VERIFY(std::abs(dipole.phi_x()) < 1e-10);
+    MNE_VERIFY(std::abs(dipole.phi_y()) < 1e-10);
+    MNE_VERIFY(std::abs(dipole.phi_z()) < 1e-10);
 }
 
 //=============================================================================================================
@@ -538,9 +540,9 @@ void TestInvDipoleRapMne::dipolePair_construction()
     pair.m_iIdx2 = 1;
     pair.m_vCorrelation = 0.95;
 
-    QCOMPARE(pair.m_iIdx1, 0);
-    QCOMPARE(pair.m_iIdx2, 1);
-    QVERIFY(qAbs(pair.m_vCorrelation - 0.95) < 1e-10);
+    MNE_COMPARE(pair.m_iIdx1, 0);
+    MNE_COMPARE(pair.m_iIdx2, 1);
+    MNE_VERIFY(std::abs(pair.m_vCorrelation - 0.95) < 1e-10);
 }
 
 //=============================================================================================================
@@ -556,9 +558,9 @@ void TestInvDipoleRapMne::ecd_construction()
     ecd.Q = Vector3f(0.0f, 0.0f, 10e-9f);
     ecd.good = 0.95f;
 
-    QVERIFY(ecd.valid);
-    QVERIFY(qAbs(ecd.time - 0.1f) < 1e-5);
-    QVERIFY(qAbs(ecd.good - 0.95f) < 1e-5);
+    MNE_VERIFY(ecd.valid);
+    MNE_VERIFY(std::abs(ecd.time - 0.1f) < 1e-5);
+    MNE_VERIFY(std::abs(ecd.good - 0.95f) < 1e-5);
 }
 
 void TestInvDipoleRapMne::ecd_print()
@@ -575,21 +577,21 @@ void TestInvDipoleRapMne::ecd_print()
 
     ScopedLogCapture capture;
     ecd.print();
-    QVERIFY(capture.entries().empty());
+    MNE_VERIFY(capture.entries().empty());
 
     ecd.valid = true;
     ecd.print();
     const auto entries = capture.entries();
-    QCOMPARE(entries.size(), std::size_t(1));
-    QCOMPARE(entries[0].message, std::string(" 100.0   10.00  -20.00   30.00   3.00   1.00   2.00   2.00   2.50  95.00 42"));
+    MNE_COMPARE(entries.size(), std::size_t(1));
+    MNE_COMPARE(entries[0].message, std::string(" 100.0   10.00  -20.00   30.00   3.00   1.00   2.00   2.00   2.50  95.00 42"));
 }
 
 void TestInvDipoleRapMne::ecdSet_construction()
 {
     Dipole set;
-    QCOMPARE(set.size(), 0);
-    QVERIFY(set.empty());
-    QVERIFY(set.dataname.empty());
+    MNE_COMPARE(set.size(), 0);
+    MNE_VERIFY(set.empty());
+    MNE_VERIFY(set.dataname.empty());
 }
 
 void TestInvDipoleRapMne::ecdSet_addAndAccess()
@@ -611,22 +613,22 @@ void TestInvDipoleRapMne::ecdSet_addAndAccess()
 
     set.push_back(ecd1);
     set.push_back(ecd2);
-    QCOMPARE(set.size(), 2);
-    QVERIFY(!set.empty());
-    QVERIFY(qAbs(set[0].time - 0.050f) < 1e-5);
-    QVERIFY(qAbs(set[1].time - 0.100f) < 1e-5);
-    QVERIFY(qAbs(set[1].good - 0.92f) < 1e-5);
+    MNE_COMPARE(set.size(), 2);
+    MNE_VERIFY(!set.empty());
+    MNE_VERIFY(std::abs(set[0].time - 0.050f) < 1e-5);
+    MNE_VERIFY(std::abs(set[1].time - 0.100f) < 1e-5);
+    MNE_VERIFY(std::abs(set[1].good - 0.92f) < 1e-5);
     float goodSum = 0.0f;
     for (const ECD& ecd : set) {
         goodSum += ecd.good;
     }
-    QVERIFY(qAbs(goodSum - 1.72f) < 1e-5);
+    MNE_VERIFY(std::abs(goodSum - 1.72f) < 1e-5);
 }
 
 void TestInvDipoleRapMne::ecdSet_writeReadDipFile()
 {
-    QTemporaryDir tmpDir;
-    QVERIFY(tmpDir.isValid());
+    mne::TemporaryDirectory tmpDir;
+    MNE_VERIFY(tmpDir.is_valid());
 
     Dipole setOrig;
     setOrig.dataname = "TestData";
@@ -641,34 +643,34 @@ void TestInvDipoleRapMne::ecdSet_writeReadDipFile()
     setOrig.push_back(ecd);
 
     // Write to .dip format
-    const std::filesystem::path dipPath = tmpDir.filePath("test_out.dip").toStdU16String();
-    QVERIFY(setOrig.save_dipoles_dip(dipPath));
+    const std::filesystem::path dipPath = tmpDir.file_path("test_out.dip");
+    MNE_VERIFY(setOrig.save_dipoles_dip(dipPath));
 
     // Read back
     Dipole setRead = Dipole::read_dipoles_dip(dipPath);
-    QCOMPARE(setRead.size(), (qint32)1);
-    QVERIFY(qAbs(setRead[0].time - 0.075f) < 1e-4);
-    QVERIFY(setRead[0].rd.isApprox(ecd.rd, 1e-4f));
-    QVERIFY(setRead[0].Q.isApprox(ecd.Q, 1e-4f));
+    MNE_COMPARE(setRead.size(), (std::int32_t)1);
+    MNE_VERIFY(std::abs(setRead[0].time - 0.075f) < 1e-4);
+    MNE_VERIFY(setRead[0].rd.isApprox(ecd.rd, 1e-4f));
+    MNE_VERIFY(setRead[0].Q.isApprox(ecd.Q, 1e-4f));
 
     // mne.Dipole.save appends khi^2 and free columns; a data line need not be indented
-    const std::filesystem::path pythonPath = tmpDir.filePath("python.dip").toStdU16String();
+    const std::filesystem::path pythonPath = tmpDir.file_path("python.dip");
     std::ofstream(pythonPath) << "# CoordinateSystem \"Head\"\n"
                                  "#   begin     end   X (mm)   Y (mm)   Z (mm)   Q(nAm)  Qx(nAm)  Qy(nAm)  Qz(nAm)    g/%    khi^2  free\n"
                                  "     75.0    75.0    30.00    20.00    70.00    5.000    0.000    5.000    0.000  88.00      1.5   100\n"
                                  "80.0 80.0 31.00 20.00 70.00 4.000 0.000 4.000 0.000 87.00 2.5 99\n"
                                  "## Name \"x dipoles\" Style \"Dipoles\"\n";
     const Dipole fromPython = Dipole::read_dipoles_dip(pythonPath);
-    QCOMPARE(fromPython.size(), (qint32)2);
-    QVERIFY(fromPython[0].rd.isApprox(ecd.rd, 1e-6f));
-    QCOMPARE(fromPython[0].khi2, 1.5f);
-    QCOMPARE(fromPython[0].nfree, 100);
-    QCOMPARE(fromPython[1].nfree, 99);
-    QVERIFY(qAbs(fromPython[1].good - 0.87f) < 1e-6f);
+    MNE_COMPARE(fromPython.size(), (std::int32_t)2);
+    MNE_VERIFY(fromPython[0].rd.isApprox(ecd.rd, 1e-6f));
+    MNE_COMPARE(fromPython[0].khi2, 1.5f);
+    MNE_COMPARE(fromPython[0].nfree, 100);
+    MNE_COMPARE(fromPython[1].nfree, 99);
+    MNE_VERIFY(std::abs(fromPython[1].good - 0.87f) < 1e-6f);
 
-    const std::filesystem::path brokenPath = tmpDir.filePath("broken.dip").toStdU16String();
+    const std::filesystem::path brokenPath = tmpDir.file_path("broken.dip");
     std::ofstream(brokenPath) << "  75.0 75.0 30.00 20.00 70.00 5.000 0.000 5.000 0.000 88.0\n  80.0 80.0 31.00\n";
-    QVERIFY(Dipole::read_dipoles_dip(brokenPath).empty());
+    MNE_VERIFY(Dipole::read_dipoles_dip(brokenPath).empty());
 }
 
 void TestInvDipoleRapMne::ecdSet_copyConstruction()
@@ -682,10 +684,10 @@ void TestInvDipoleRapMne::ecdSet_copyConstruction()
     orig.dataname = "sample-ave.fif";
 
     Dipole copy(orig);
-    QCOMPARE(copy.size(), orig.size());
-    QCOMPARE(copy.dataname, std::string("sample-ave.fif"));
+    MNE_COMPARE(copy.size(), orig.size());
+    MNE_COMPARE(copy.dataname, std::string("sample-ave.fif"));
     copy[0].time = 0.2f;
-    QCOMPARE(orig[0].time, 0.1f);
+    MNE_COMPARE(orig[0].time, 0.1f);
 }
 
 //=============================================================================================================
@@ -695,12 +697,12 @@ void TestInvDipoleRapMne::ecdSet_copyConstruction()
 void TestInvDipoleRapMne::dipoleFitSettings_defaultConstruction()
 {
     DipoleFitSettings settings;
-    QVERIFY(settings.measname.empty());
-    QVERIFY(settings.bemname.empty());
-    QVERIFY(!settings.accurate);
-    QVERIFY(!settings.include_meg);
-    QVERIFY(!settings.include_eeg);
-    QVERIFY(qFuzzyIsNull(settings.tmin) || settings.tmin < 10.0f);
+    MNE_VERIFY(settings.measname.empty());
+    MNE_VERIFY(settings.bemname.empty());
+    MNE_VERIFY(!settings.accurate);
+    MNE_VERIFY(!settings.include_meg);
+    MNE_VERIFY(!settings.include_eeg);
+    MNE_VERIFY(mne::test::fuzzy_is_null(settings.tmin) || settings.tmin < 10.0f);
 }
 
 void TestInvDipoleRapMne::dipoleFitSettings_setFields()
@@ -718,11 +720,11 @@ void TestInvDipoleRapMne::dipoleFitSettings_setFields()
     settings.mag_std = 20e-15f;
     settings.eeg_std = 0.2e-6f;
 
-    QCOMPARE(settings.measname, QString("/path/to/meas.fif"));
-    QVERIFY(settings.accurate);
-    QVERIFY(qAbs(settings.tmin - (-0.2f)) < 1e-6);
-    QVERIFY(qAbs(settings.tmax - 0.5f) < 1e-6);
-    QVERIFY(!settings.include_eeg);
+    MNE_COMPARE(settings.measname, std::string("/path/to/meas.fif"));
+    MNE_VERIFY(settings.accurate);
+    MNE_VERIFY(std::abs(settings.tmin - (-0.2f)) < 1e-6);
+    MNE_VERIFY(std::abs(settings.tmax - 0.5f) < 1e-6);
+    MNE_VERIFY(!settings.include_eeg);
 }
 
 void TestInvDipoleRapMne::dipoleFitSettings_checkIntegrity()
@@ -730,9 +732,9 @@ void TestInvDipoleRapMne::dipoleFitSettings_checkIntegrity()
     DipoleFitSettings settings;
     settings.measname = "/tmp/test.fif";
     // A measurement alone is not enough: MEG and/or EEG must be selected
-    QVERIFY(!settings.checkIntegrity());
+    MNE_VERIFY(!settings.checkIntegrity());
     settings.include_eeg = true;
-    QVERIFY(settings.checkIntegrity());
+    MNE_VERIFY(settings.checkIntegrity());
 }
 
 //=============================================================================================================
@@ -742,9 +744,9 @@ void TestInvDipoleRapMne::dipoleFitSettings_checkIntegrity()
 void TestInvDipoleRapMne::dipoleFitData_defaultConstruction()
 {
     DipoleFitData fitData;
-    QCOMPARE(fitData.nmeg, 0);
-    QCOMPARE(fitData.neeg, 0);
-    QCOMPARE(fitData.coord_frame, 0);
+    MNE_COMPARE(fitData.nmeg, 0);
+    MNE_COMPARE(fitData.neeg, 0);
+    MNE_COMPARE(fitData.coord_frame, 0);
 }
 
 void TestInvDipoleRapMne::dipoleFitData_adHocNoise()
@@ -757,8 +759,8 @@ void TestInvDipoleRapMne::dipoleFitData_adHocNoise()
     auto noise = DipoleFitData::ad_hoc_noise(nullptr, nullptr,
                                              grad_std, mag_std, eeg_std);
     // No sensors: an empty diagonal covariance
-    QVERIFY(noise.diag);
-    QCOMPARE(noise.dim, 0);
+    MNE_VERIFY(noise.diag);
+    MNE_COMPARE(noise.dim, 0);
 }
 
 //=============================================================================================================
@@ -768,8 +770,8 @@ void TestInvDipoleRapMne::dipoleFitData_adHocNoise()
 void TestInvDipoleRapMne::guessData_defaultConstruction()
 {
     DipoleGuessGrid guess;
-    QCOMPARE(guess.nguess, 0);
-    QVERIFY(guess.guess_fwd.empty());
+    MNE_COMPARE(guess.nguess, 0);
+    MNE_VERIFY(guess.guess_fwd.empty());
 }
 
 //=============================================================================================================
@@ -779,18 +781,18 @@ void TestInvDipoleRapMne::guessData_defaultConstruction()
 void TestInvDipoleRapMne::rapMusic_defaultConstruction()
 {
     RAPMUSIC rap;
-    QCOMPARE(QString(rap.getName()), QString("RAP MUSIC"));
+    MNE_COMPARE(std::string(rap.getName()), std::string("RAP MUSIC"));
 }
 
 void TestInvDipoleRapMne::rapMusic_initAndCalculate()
 {
     // Pick only MEG channels for forward solution
     Forward fwdMeg = m_fwd.pick_types(true, false);
-    QVERIFY2(!fwdMeg.empty(), "Could not pick MEG from forward");
+    MNE_VERIFY2(!fwdMeg.empty(), "Could not pick MEG from forward");
 
     // Truncate to a small subset of sources so RAP MUSIC completes in
     // reasonable time under code-coverage instrumentation.
-    int maxSrc = qMin(200, (int)fwdMeg.sol.data.cols() / 3);
+    int maxSrc = std::min(200, (int)fwdMeg.sol.data.cols() / 3);
     if (maxSrc * 3 < fwdMeg.sol.data.cols()) {
         fwdMeg.sol.data.conservativeResize(Eigen::NoChange, maxSrc * 3);
         fwdMeg.nsource = maxSrc;
@@ -805,13 +807,13 @@ void TestInvDipoleRapMne::rapMusic_initAndCalculate()
 
     SourceEstimate stc = rap.calculateInverse(measurement, 0.0f, 0.001f);
     // RAP-MUSIC should produce some output (may be empty with random data)
-    QVERIFY(stc.empty() || stc.data.rows() > 0);
+    MNE_VERIFY(stc.empty() || stc.data.rows() > 0);
 }
 
 void TestInvDipoleRapMne::rapMusic_getName()
 {
     RAPMUSIC rap;
-    QCOMPARE(QString(rap.getName()), QString("RAP MUSIC"));
+    MNE_COMPARE(std::string(rap.getName()), std::string("RAP MUSIC"));
 }
 
 //=============================================================================================================
@@ -821,7 +823,7 @@ void TestInvDipoleRapMne::rapMusic_getName()
 void TestInvDipoleRapMne::pwlRapMusic_defaultConstruction()
 {
     PowellRAPMUSIC pwl;
-    QCOMPARE(QString(pwl.getName()), QString("Powell RAP MUSIC"));
+    MNE_COMPARE(std::string(pwl.getName()), std::string("Powell RAP MUSIC"));
 }
 
 void TestInvDipoleRapMne::pwlRapMusic_powellOffset()
@@ -829,11 +831,11 @@ void TestInvDipoleRapMne::pwlRapMusic_powellOffset()
     // Test Powell offset calculation
     // PowellOffset for row 0 with 5 points should return 0
     int offset = PowellRAPMUSIC::PowellOffset(0, 5);
-    QVERIFY(offset >= 0);
+    MNE_VERIFY(offset >= 0);
 
     // For subsequent rows, offset should increase
     int offset1 = PowellRAPMUSIC::PowellOffset(1, 5);
-    QVERIFY(offset1 >= offset);
+    MNE_VERIFY(offset1 >= offset);
 }
 
 void TestInvDipoleRapMne::pwlRapMusic_powellIdxVec()
@@ -841,11 +843,11 @@ void TestInvDipoleRapMne::pwlRapMusic_powellIdxVec()
     int nPoints = 5;
     VectorXi elements;
     PowellRAPMUSIC::PowellIdxVec(0, nPoints, elements);
-    QVERIFY(elements.size() > 0);
+    MNE_VERIFY(elements.size() > 0);
     // All elements should be valid indices
     for (int i = 0; i < elements.size(); i++) {
-        QVERIFY(elements(i) >= 0);
-        QVERIFY(elements(i) < nPoints);
+        MNE_VERIFY(elements(i) >= 0);
+        MNE_VERIFY(elements(i) < nPoints);
     }
 }
 
@@ -856,81 +858,81 @@ void TestInvDipoleRapMne::pwlRapMusic_powellIdxVec()
 void TestInvDipoleRapMne::minimumNorm_methodSetting()
 {
     if (!m_bMneSampleAvailable)
-        QFAIL("MNE sample data not available");
+        MNE_FAIL("MNE sample data not available");
 
     MinimumNorm mn(m_invOp, 1.0f / 9.0f, "MNE");
-    QCOMPARE(QString(mn.getName()), QString("Minimum Norm Estimate"));
+    MNE_COMPARE(std::string(mn.getName()), std::string("Minimum Norm Estimate"));
 
     // setMethod changes internal flags, not getName() output
     mn.setMethod("dSPM");
-    QCOMPARE(QString(mn.getName()), QString("Minimum Norm Estimate"));
+    MNE_COMPARE(std::string(mn.getName()), std::string("Minimum Norm Estimate"));
 
     mn.setMethod("sLORETA");
-    QCOMPARE(QString(mn.getName()), QString("Minimum Norm Estimate"));
+    MNE_COMPARE(std::string(mn.getName()), std::string("Minimum Norm Estimate"));
 }
 
 void TestInvDipoleRapMne::minimumNorm_calculateInverse()
 {
     if (!m_bMneSampleAvailable)
-        QFAIL("MNE sample data not available");
+        MNE_FAIL("MNE sample data not available");
 
     // Read evoked data
-    QString avePath = m_sMneSamplePath + "/MEG/sample/sample_audvis-ave.fif";
-    QVERIFY2(QFile::exists(avePath),
-             qPrintable(QString("Evoked data not found: %1").arg(avePath)));
+    std::string avePath = m_sMneSamplePath + "/MEG/sample/sample_audvis-ave.fif";
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(avePath)),
+                std::format("Evoked data not found: {}", avePath));
 
-    EvokedSet evokedSet = read_evokeds(avePath.toStdU16String()).value();
-    QVERIFY2(!evokedSet.evoked.empty(), "No evoked data loaded");
+    EvokedSet evokedSet = read_evokeds(avePath).value();
+    MNE_VERIFY2(!evokedSet.evoked.empty(), "No evoked data loaded");
 
     Evoked evoked = evokedSet.evoked.front();
 
     MinimumNorm mn(m_invOp, 1.0f / 9.0f, "MNE");
     SourceEstimate stc = mn.calculateInverse(evoked);
 
-    QVERIFY(!stc.empty());
-    QVERIFY(stc.data.rows() > 0);
-    QVERIFY(stc.data.cols() > 0);
-    QVERIFY(stc.data.allFinite());
+    MNE_VERIFY(!stc.empty());
+    MNE_VERIFY(stc.data.rows() > 0);
+    MNE_VERIFY(stc.data.cols() > 0);
+    MNE_VERIFY(stc.data.allFinite());
 }
 
 void TestInvDipoleRapMne::minimumNorm_dSPM()
 {
     if (!m_bMneSampleAvailable)
-        QFAIL("MNE sample data not available");
+        MNE_FAIL("MNE sample data not available");
 
-    QString avePath = m_sMneSamplePath + "/MEG/sample/sample_audvis-ave.fif";
-    QVERIFY2(QFile::exists(avePath),
-             qPrintable(QString("Evoked data not found: %1").arg(avePath)));
+    std::string avePath = m_sMneSamplePath + "/MEG/sample/sample_audvis-ave.fif";
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(avePath)),
+                std::format("Evoked data not found: {}", avePath));
 
-    EvokedSet evokedSet = read_evokeds(avePath.toStdU16String()).value();
-    QVERIFY2(!evokedSet.evoked.empty(), "No evoked data loaded");
+    EvokedSet evokedSet = read_evokeds(avePath).value();
+    MNE_VERIFY2(!evokedSet.evoked.empty(), "No evoked data loaded");
 
     Evoked evoked = evokedSet.evoked.front();
     MinimumNorm mn(m_invOp, 1.0f / 9.0f, true, false); // dSPM=true, sLORETA=false
     SourceEstimate stc = mn.calculateInverse(evoked);
 
-    QVERIFY(!stc.empty());
-    QVERIFY(stc.data.allFinite());
+    MNE_VERIFY(!stc.empty());
+    MNE_VERIFY(stc.data.allFinite());
 }
 
 void TestInvDipoleRapMne::minimumNorm_sLORETA()
 {
     if (!m_bMneSampleAvailable)
-        QFAIL("MNE sample data not available");
+        MNE_FAIL("MNE sample data not available");
 
-    QString avePath = m_sMneSamplePath + "/MEG/sample/sample_audvis-ave.fif";
-    QVERIFY2(QFile::exists(avePath),
-             qPrintable(QString("Evoked data not found: %1").arg(avePath)));
+    std::string avePath = m_sMneSamplePath + "/MEG/sample/sample_audvis-ave.fif";
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(avePath)),
+                std::format("Evoked data not found: {}", avePath));
 
-    EvokedSet evokedSet = read_evokeds(avePath.toStdU16String()).value();
-    QVERIFY2(!evokedSet.evoked.empty(), "No evoked data loaded");
+    EvokedSet evokedSet = read_evokeds(avePath).value();
+    MNE_VERIFY2(!evokedSet.evoked.empty(), "No evoked data loaded");
 
     Evoked evoked = evokedSet.evoked.front();
     MinimumNorm mn(m_invOp, 1.0f / 9.0f, false, true); // dSPM=false, sLORETA=true
     SourceEstimate stc = mn.calculateInverse(evoked);
 
-    QVERIFY(!stc.empty());
-    QVERIFY(stc.data.allFinite());
+    MNE_VERIFY(!stc.empty());
+    MNE_VERIFY(stc.data.allFinite());
 }
 
 //=============================================================================================================
@@ -938,11 +940,11 @@ void TestInvDipoleRapMne::minimumNorm_sLORETA()
 void TestInvDipoleRapMne::inv_globalBuildInfo()
 {
     const char* dt = mne::build_date_time();
-    QVERIFY(dt != nullptr);
+    MNE_VERIFY(dt != nullptr);
     const char* h = mne::build_hash();
-    QVERIFY(h != nullptr);
+    MNE_VERIFY(h != nullptr);
     const char* hl = mne::build_hash_long();
-    QVERIFY(hl != nullptr);
+    MNE_VERIFY(hl != nullptr);
 }
 
 //=============================================================================================================
@@ -957,10 +959,10 @@ void TestInvDipoleRapMne::ecd_copyCtor()
     ecd.valid = true;
 
     ECD copy(ecd);
-    QVERIFY(copy.valid);
-    QCOMPARE(copy.good, ecd.good);
-    QVERIFY((copy.rd - ecd.rd).norm() < 1e-6f);
-    QVERIFY((copy.Q - ecd.Q).norm() < 1e-6f);
+    MNE_VERIFY(copy.valid);
+    MNE_COMPARE(copy.good, ecd.good);
+    MNE_VERIFY((copy.rd - ecd.rd).norm() < 1e-6f);
+    MNE_VERIFY((copy.Q - ecd.Q).norm() < 1e-6f);
 }
 
 //=============================================================================================================
@@ -973,15 +975,15 @@ void TestInvDipoleRapMne::sourceEstimate_assignment()
         vertices(i) = i;
 
     SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
-    QVERIFY(!stc.empty());
+    MNE_VERIFY(!stc.empty());
 
     // Assignment operator
     SourceEstimate stc2;
     stc2 = stc;
-    QVERIFY(!stc2.empty());
-    QCOMPARE(stc2.data.rows(), 20);
-    QCOMPARE(stc2.data.cols(), 5);
-    QCOMPARE(stc2.samples(), 5);
+    MNE_VERIFY(!stc2.empty());
+    MNE_COMPARE(stc2.data.rows(), 20);
+    MNE_COMPARE(stc2.data.cols(), 5);
+    MNE_COMPARE(stc2.samples(), 5);
 }
 
 //=============================================================================================================
@@ -1004,11 +1006,11 @@ void TestInvDipoleRapMne::tokenize_simpleEstimate()
     stc.orientationType = SourceOrientation::Fixed;
 
     std::vector<SourceToken> tokens = mne::tokenize(stc);
-    QVERIFY(!tokens.empty());
+    MNE_VERIFY(!tokens.empty());
 
     // Should start with BOS and end with EOS
-    QCOMPARE(tokens.front().id, SourceTokenId::Bos);
-    QCOMPARE(tokens.back().id, SourceTokenId::Eos);
+    MNE_COMPARE(tokens.front().id, SourceTokenId::Bos);
+    MNE_COMPARE(tokens.back().id, SourceTokenId::Eos);
 }
 
 void TestInvDipoleRapMne::tokenize_roundtrip()
@@ -1029,16 +1031,16 @@ void TestInvDipoleRapMne::tokenize_roundtrip()
     std::vector<SourceToken> tokens = mne::tokenize(stc);
     SourceEstimate recovered = mne::from_tokens(tokens);
 
-    QCOMPARE(recovered.data.rows(), stc.data.rows());
-    QCOMPARE(recovered.data.cols(), stc.data.cols());
+    MNE_COMPARE(recovered.data.rows(), stc.data.rows());
+    MNE_COMPARE(recovered.data.cols(), stc.data.cols());
     // Check data values match
     for (int r = 0; r < stc.data.rows(); ++r) {
         for (int c = 0; c < stc.data.cols(); ++c) {
-            QVERIFY(qAbs(recovered.data(r, c) - stc.data(r, c)) < 1e-4);
+            MNE_VERIFY(std::abs(recovered.data(r, c) - stc.data(r, c)) < 1e-4);
         }
     }
-    QCOMPARE(recovered.method, InverseMethod::dSPM);
-    QCOMPARE(recovered.sourceSpaceType, SourceSpaceType::Volume);
+    MNE_COMPARE(recovered.method, InverseMethod::dSPM);
+    MNE_COMPARE(recovered.sourceSpaceType, SourceSpaceType::Volume);
 }
 
 void TestInvDipoleRapMne::tokenize_metadataOnly()
@@ -1059,7 +1061,7 @@ void TestInvDipoleRapMne::tokenize_metadataOnly()
     opts.includePositions = false;
 
     std::vector<SourceToken> tokens = mne::tokenize(stc, opts);
-    QVERIFY(!tokens.empty());
+    MNE_VERIFY(!tokens.empty());
 
     // Should not contain amplitude tokens
     bool hasAmp = false;
@@ -1069,7 +1071,7 @@ void TestInvDipoleRapMne::tokenize_metadataOnly()
             break;
         }
     }
-    QVERIFY(!hasAmp);
+    MNE_VERIFY(!hasAmp);
 }
 
 void TestInvDipoleRapMne::tokenize_withCouplings()
@@ -1088,7 +1090,7 @@ void TestInvDipoleRapMne::tokenize_withCouplings()
     stc.couplings.push_back(coupling);
 
     std::vector<SourceToken> tokens = mne::tokenize(stc);
-    QVERIFY(!tokens.empty());
+    MNE_VERIFY(!tokens.empty());
 
     // Should contain coupling section
     bool hasCouplingBegin = false;
@@ -1098,7 +1100,7 @@ void TestInvDipoleRapMne::tokenize_withCouplings()
             break;
         }
     }
-    QVERIFY(hasCouplingBegin);
+    MNE_VERIFY(hasCouplingBegin);
 }
 
 void TestInvDipoleRapMne::tokenize_withFocalDipoles()
@@ -1120,7 +1122,7 @@ void TestInvDipoleRapMne::tokenize_withFocalDipoles()
     stc.focalDipoles.push_back(dipole);
 
     std::vector<SourceToken> tokens = mne::tokenize(stc);
-    QVERIFY(!tokens.empty());
+    MNE_VERIFY(!tokens.empty());
 
     bool hasFocalBegin = false;
     for (const auto& t : tokens) {
@@ -1129,7 +1131,7 @@ void TestInvDipoleRapMne::tokenize_withFocalDipoles()
             break;
         }
     }
-    QVERIFY(hasFocalBegin);
+    MNE_VERIFY(hasFocalBegin);
 }
 
 void TestInvDipoleRapMne::tokenize_withConnectivity()
@@ -1153,7 +1155,7 @@ void TestInvDipoleRapMne::tokenize_withConnectivity()
     stc.connectivity.push_back(conn);
 
     std::vector<SourceToken> tokens = mne::tokenize(stc);
-    QVERIFY(!tokens.empty());
+    MNE_VERIFY(!tokens.empty());
 
     bool hasConnBegin = false;
     for (const auto& t : tokens) {
@@ -1162,11 +1164,11 @@ void TestInvDipoleRapMne::tokenize_withConnectivity()
             break;
         }
     }
-    QVERIFY(hasConnBegin);
+    MNE_VERIFY(hasConnBegin);
 
     // Round-trip
     SourceEstimate recovered = mne::from_tokens(tokens);
-    QCOMPARE(recovered.connectivity.size(), static_cast<size_t>(1));
+    MNE_COMPARE(recovered.connectivity.size(), static_cast<size_t>(1));
 }
 
 void TestInvDipoleRapMne::tokenize_subsampling()
@@ -1184,7 +1186,7 @@ void TestInvDipoleRapMne::tokenize_subsampling()
     opts.maxTimePoints = 2;
 
     std::vector<SourceToken> tokens = mne::tokenize(stc, opts);
-    QVERIFY(!tokens.empty());
+    MNE_VERIFY(!tokens.empty());
 
     // Count amplitude tokens - should be reduced from full 10*5=50
     int ampCount = 0;
@@ -1194,8 +1196,8 @@ void TestInvDipoleRapMne::tokenize_subsampling()
     }
     // stride(10,3)=3 → effSrc=(10+2)/3=4; stride(5,2)=2 → effTime=(5+1)/2=3
     // 4 sources * 3 timepoints = 12 amplitude tokens
-    QVERIFY(ampCount <= 12);
-    QVERIFY(ampCount < 50); // less than full 10*5
+    MNE_VERIFY(ampCount <= 12);
+    MNE_VERIFY(ampCount < 50); // less than full 10*5
 }
 
 void TestInvDipoleRapMne::tokenIds_and_values()
@@ -1210,16 +1212,14 @@ void TestInvDipoleRapMne::tokenIds_and_values()
 
     // token_ids extracts just IDs
     std::vector<int32_t> ids = mne::token_ids(tokens);
-    QCOMPARE(ids.size(), tokens.size());
-    QCOMPARE(ids.front(), static_cast<int32_t>(SourceTokenId::Bos));
+    MNE_COMPARE(ids.size(), tokens.size());
+    MNE_COMPARE(ids.front(), static_cast<int32_t>(SourceTokenId::Bos));
 
     // token_values extracts just values
     std::vector<float> vals = mne::token_values(tokens);
-    QCOMPARE(vals.size(), tokens.size());
+    MNE_COMPARE(vals.size(), tokens.size());
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestInvDipoleRapMne)
-
-#include "test_inv_dipole_rap_mne.moc"
+MNE_TEST_MAIN(TestInvDipoleRapMne, MNE_TEST(sourceEstimate_gridData), MNE_TEST(sourceEstimate_couplings), MNE_TEST(sourceEstimate_focalDipoles), MNE_TEST(sourceEstimate_connectivity), MNE_TEST(sourceEstimate_metadata), MNE_TEST(sourceEstimate_reduce), MNE_TEST(sourceEstimate_writeReadRoundTrip), MNE_TEST(token_defaultConstruction), MNE_TEST(token_tokenizeEmptyEstimate), MNE_TEST(token_tokenizeGridData), MNE_TEST(token_tokenizeAndReconstruct), MNE_TEST(token_tokenizeWithOptions), MNE_TEST(token_roundTripWithCouplings), MNE_TEST(dipole_defaultConstruction), MNE_TEST(dipole_positionAndDirection), MNE_TEST(dipole_clean), MNE_TEST(dipolePair_construction), MNE_TEST(ecd_construction), MNE_TEST(ecd_print), MNE_TEST(ecdSet_construction), MNE_TEST(ecdSet_addAndAccess), MNE_TEST(ecdSet_writeReadDipFile), MNE_TEST(ecdSet_copyConstruction), MNE_TEST(dipoleFitSettings_defaultConstruction), MNE_TEST(dipoleFitSettings_setFields), MNE_TEST(dipoleFitSettings_checkIntegrity), MNE_TEST(dipoleFitData_defaultConstruction), MNE_TEST(dipoleFitData_adHocNoise), MNE_TEST(guessData_defaultConstruction), MNE_TEST(rapMusic_defaultConstruction), MNE_TEST(rapMusic_initAndCalculate), MNE_TEST(rapMusic_getName), MNE_TEST(pwlRapMusic_defaultConstruction), MNE_TEST(pwlRapMusic_powellOffset), MNE_TEST(pwlRapMusic_powellIdxVec), MNE_TEST(minimumNorm_methodSetting), MNE_TEST(minimumNorm_calculateInverse), MNE_TEST(minimumNorm_dSPM), MNE_TEST(minimumNorm_sLORETA), MNE_TEST(inv_globalBuildInfo), MNE_TEST(ecd_copyCtor), MNE_TEST(sourceEstimate_assignment), MNE_TEST(tokenize_simpleEstimate), MNE_TEST(tokenize_roundtrip), MNE_TEST(tokenize_metadataOnly), MNE_TEST(tokenize_withCouplings), MNE_TEST(tokenize_withFocalDipoles), MNE_TEST(tokenize_withConnectivity), MNE_TEST(tokenize_subsampling), MNE_TEST(tokenIds_and_values))

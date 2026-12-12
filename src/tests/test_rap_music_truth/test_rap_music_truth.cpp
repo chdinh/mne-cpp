@@ -21,6 +21,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/inv/rap_music/rap_music.h>
 #include <mne/inv/rap_music/powell_rap_music.h>
 #include <mne/inv/rap_music/music_dipole.h>
@@ -28,12 +29,6 @@
 #include <mne/fwd/source_space/source_space.h>
 #include <mne/core/evoked.h>
 #include <mne/core/named_matrix.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -46,6 +41,10 @@
 //=============================================================================================================
 
 #include <cmath>
+#include <format>
+#include <vector>
+#include <algorithm>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -84,10 +83,10 @@ Forward makeForward(const MatrixXd& G)
 }
 
 // Data from one correlated pair per entry; pairs get independent time courses.
-MatrixXd makeData(const MatrixXd& G, const QList<QPair<int, int>>& pairs, const QList<Matrix<double, 6, 1>>& ori)
+MatrixXd makeData(const MatrixXd& G, const std::vector<std::pair<int, int>>& pairs, const std::vector<Matrix<double, 6, 1>>& ori)
 {
     MatrixXd data = MatrixXd::Zero(kChannels, kSamples);
-    for (int p = 0; p < pairs.size(); ++p) {
+    for (int p = 0; p < static_cast<int>(pairs.size()); ++p) {
         MatrixXd Gp(kChannels, 6);
         Gp << G.middleCols(3 * pairs[p].first, 3), G.middleCols(3 * pairs[p].second, 3);
         const VectorXd topo = Gp * ori[p];
@@ -106,11 +105,9 @@ MatrixXd makeData(const MatrixXd& G, const QList<QPair<int, int>>& pairs, const 
  *
  * @brief Checks RAP-MUSIC against a synthetic ground truth.
  */
-class TestRAPMUSICTruth : public QObject
+class TestRAPMUSICTruth
 {
-    Q_OBJECT
-
-private slots:
+public:
     void recoversPairs_data();
     void recoversPairs();
     void stopsAtThreshold();
@@ -129,16 +126,16 @@ private slots:
 
 void TestRAPMUSICTruth::recoversPairs_data()
 {
-    QTest::addColumn<bool>("powell");
-    QTest::newRow("RAP-MUSIC") << false;
-    QTest::newRow("PWL-RAP-MUSIC") << true;
+    mne::test::add_column<bool>("powell");
+    mne::test::new_row("RAP-MUSIC") << false;
+    mne::test::new_row("PWL-RAP-MUSIC") << true;
 }
 
 //=============================================================================================================
 
 void TestRAPMUSICTruth::recoversPairs()
 {
-    QFETCH(bool, powell);
+    MNE_FETCH(bool, powell);
 
     const MatrixXd G = makeLeadField();
     Forward fwd = makeForward(G);
@@ -146,7 +143,7 @@ void TestRAPMUSICTruth::recoversPairs()
     Matrix<double, 6, 1> o1, o2;
     o1 << 1.0, 0.2, -0.3, 0.0, 0.8, 0.5;
     o2 << -0.4, 0.9, 0.1, 0.6, 0.0, -0.7;
-    const QList<QPair<int, int>> truth{{2, 9}, {4, 7}};
+    const std::vector<std::pair<int, int>> truth{{2, 9}, {4, 7}};
     const MatrixXd data = makeData(G, truth, {o1, o2});
 
     std::vector<MUSICDipolePair<double>> found;
@@ -158,17 +155,17 @@ void TestRAPMUSICTruth::recoversPairs()
         rap.calculateInverse(data, found);
     }
 
-    QCOMPARE(found.size(), 2);
+    MNE_COMPARE(found.size(), 2);
     for (int k = 0; k < 2; ++k) {
         const MUSICDipolePair<double>& d = found[k];
-        const QPair<int, int> got = qMakePair(std::min(d.m_iIdx1, d.m_iIdx2), std::max(d.m_iIdx1, d.m_iIdx2));
-        QVERIFY2(truth.contains(got), qPrintable(QString("pair %1 found (%2, %3)").arg(k).arg(got.first).arg(got.second)));
+        const std::pair<int, int> got = std::make_pair(std::min(d.m_iIdx1, d.m_iIdx2), std::max(d.m_iIdx1, d.m_iIdx2));
+        MNE_VERIFY2(std::ranges::contains(truth, got), std::format("pair {} found ({}, {})", k, got.first, got.second));
 
         // Noise-free data lie in the pair's subspace: correlation 1 up to SVD round-off.
-        QVERIFY2(std::fabs(d.m_vCorrelation - 1.0) < 1e-6, qPrintable(QString("correlation %1").arg(d.m_vCorrelation, 0, 'g', 17)));
+        MNE_VERIFY2(std::fabs(d.m_vCorrelation - 1.0) < 1e-6, std::format("correlation {:.17g}", d.m_vCorrelation));
 
         // The orientation is the generating one up to sign and scale.
-        const Matrix<double, 6, 1>& o = truth.indexOf(got) == 0 ? o1 : o2;
+        const Matrix<double, 6, 1>& o = truth[0] == got ? o1 : o2;
         Matrix<double, 6, 1> phi;
         if (d.m_iIdx1 == got.first) {
             phi << d.m_Dipole1.phi_x(), d.m_Dipole1.phi_y(), d.m_Dipole1.phi_z(), d.m_Dipole2.phi_x(), d.m_Dipole2.phi_y(), d.m_Dipole2.phi_z();
@@ -176,9 +173,9 @@ void TestRAPMUSICTruth::recoversPairs()
             phi << d.m_Dipole2.phi_x(), d.m_Dipole2.phi_y(), d.m_Dipole2.phi_z(), d.m_Dipole1.phi_x(), d.m_Dipole1.phi_y(), d.m_Dipole1.phi_z();
         }
         const double cosine = std::fabs(phi.normalized().dot(o.normalized()));
-        QVERIFY2(cosine > 1.0 - 1e-6, qPrintable(QString("orientation cosine %1").arg(cosine, 0, 'g', 17)));
+        MNE_VERIFY2(cosine > 1.0 - 1e-6, std::format("orientation cosine {:.17g}", cosine));
     }
-    QVERIFY(qMakePair(std::min(found[0].m_iIdx1, found[0].m_iIdx2), std::max(found[0].m_iIdx1, found[0].m_iIdx2)) != qMakePair(std::min(found[1].m_iIdx1, found[1].m_iIdx2), std::max(found[1].m_iIdx1, found[1].m_iIdx2)));
+    MNE_VERIFY(std::make_pair(std::min(found[0].m_iIdx1, found[0].m_iIdx2), std::max(found[0].m_iIdx1, found[0].m_iIdx2)) != std::make_pair(std::min(found[1].m_iIdx1, found[1].m_iIdx2), std::max(found[1].m_iIdx1, found[1].m_iIdx2)));
 }
 
 //=============================================================================================================
@@ -202,13 +199,13 @@ void TestRAPMUSICTruth::stopsAtThreshold()
     std::vector<MUSICDipolePair<double>> found;
     rap.calculateInverse(data, found);
 
-    QVERIFY(found.size() >= 1);
-    QVERIFY(found.size() < 3);
-    QVERIFY(found.front().m_vCorrelation > 0.99);
-    QCOMPARE(std::min(found.front().m_iIdx1, found.front().m_iIdx2), 1);
-    QCOMPARE(std::max(found.front().m_iIdx1, found.front().m_iIdx2), 10);
+    MNE_VERIFY(found.size() >= 1);
+    MNE_VERIFY(found.size() < 3);
+    MNE_VERIFY(found.front().m_vCorrelation > 0.99);
+    MNE_COMPARE(std::min(found.front().m_iIdx1, found.front().m_iIdx2), 1);
+    MNE_COMPARE(std::max(found.front().m_iIdx1, found.front().m_iIdx2), 10);
     if (found.size() == 2) {
-        QVERIFY(found.back().m_vCorrelation < 0.99);
+        MNE_VERIFY(found.back().m_vCorrelation < 0.99);
     }
 }
 
@@ -226,14 +223,14 @@ void TestRAPMUSICTruth::recoversPairsInWhitenedNoise()
     // Whitened data: the noise has unit variance on every channel, so every singular value of the data is far above
     // an absolute rank threshold. The signal subspace must still be the two largest components only; the whole
     // channel space would give every pair a subspace correlation of 1.
-    QFETCH(bool, powell);
+    MNE_FETCH(bool, powell);
 
     const MatrixXd G = makeLeadField();
     Forward fwd = makeForward(G);
     Matrix<double, 6, 1> o1, o2;
     o1 << 1.0, 0.2, -0.3, 0.0, 0.8, 0.5;
     o2 << -0.4, 0.9, 0.1, 0.6, 0.0, -0.7;
-    const QList<QPair<int, int>> truth{{2, 9}, {4, 7}};
+    const std::vector<std::pair<int, int>> truth{{2, 9}, {4, 7}};
     MatrixXd data = 3.0 * makeData(G, truth, {o1, o2});
     for (int t = 0; t < kSamples; ++t) {
         for (int i = 0; i < kChannels; ++i) {
@@ -252,14 +249,14 @@ void TestRAPMUSICTruth::recoversPairsInWhitenedNoise()
         rap.calculateInverse(data, found);
     }
 
-    QCOMPARE(found.size(), 2);
-    QList<QPair<int, int>> got;
+    MNE_COMPARE(found.size(), 2);
+    std::vector<std::pair<int, int>> got;
     for (const MUSICDipolePair<double>& d : found) {
-        got.append(qMakePair(std::min(d.m_iIdx1, d.m_iIdx2), std::max(d.m_iIdx1, d.m_iIdx2)));
-        QVERIFY2(truth.contains(got.back()), qPrintable(QString("pair (%1, %2) found").arg(got.back().first).arg(got.back().second)));
-        QVERIFY2(d.m_vCorrelation > 0.9 && d.m_vCorrelation < 1.0 - 1e-6, qPrintable(QString("correlation %1").arg(d.m_vCorrelation, 0, 'g', 17)));
+        got.push_back(std::make_pair(std::min(d.m_iIdx1, d.m_iIdx2), std::max(d.m_iIdx1, d.m_iIdx2)));
+        MNE_VERIFY2(std::ranges::contains(truth, got.back()), std::format("pair ({}, {}) found", got.back().first, got.back().second));
+        MNE_VERIFY2(d.m_vCorrelation > 0.9 && d.m_vCorrelation < 1.0 - 1e-6, std::format("correlation {:.17g}", d.m_vCorrelation));
     }
-    QVERIFY(got[0] != got[1]);
+    MNE_VERIFY(got[0] != got[1]);
 }
 
 //=============================================================================================================
@@ -275,7 +272,7 @@ void TestRAPMUSICTruth::isScaleInvariant()
 {
     // Subspace correlations do not depend on units: lead fields in T/(A m) and data in T (singular values far below
     // any absolute rank threshold) give the pairs and correlations of the same problem in units of one.
-    QFETCH(bool, powell);
+    MNE_FETCH(bool, powell);
 
     const MatrixXd G = makeLeadField();
     Matrix<double, 6, 1> o1, o2;
@@ -300,13 +297,13 @@ void TestRAPMUSICTruth::isScaleInvariant()
     };
     const auto unit = scan(G, data);
     const auto physical = scan(1e-8 * G, 1e-13 * data);
-    QCOMPARE(unit.size(), 2);
-    QCOMPARE(physical.size(), unit.size());
+    MNE_COMPARE(unit.size(), 2);
+    MNE_COMPARE(physical.size(), unit.size());
     for (std::size_t k = 0; k < unit.size(); ++k) {
-        QCOMPARE(physical[k].m_iIdx1, unit[k].m_iIdx1);
-        QCOMPARE(physical[k].m_iIdx2, unit[k].m_iIdx2);
-        QVERIFY2(std::fabs(physical[k].m_vCorrelation - unit[k].m_vCorrelation) < 1e-9,
-                 qPrintable(QString("pair %1: correlation %2 in physical units, %3 in units of one").arg(k).arg(physical[k].m_vCorrelation, 0, 'g', 12).arg(unit[k].m_vCorrelation, 0, 'g', 12)));
+        MNE_COMPARE(physical[k].m_iIdx1, unit[k].m_iIdx1);
+        MNE_COMPARE(physical[k].m_iIdx2, unit[k].m_iIdx2);
+        MNE_VERIFY2(std::fabs(physical[k].m_vCorrelation - unit[k].m_vCorrelation) < 1e-9,
+                    std::format("pair {}: correlation {:.12g} in physical units, {:.12g} in units of one", k, physical[k].m_vCorrelation, unit[k].m_vCorrelation));
     }
 }
 
@@ -318,17 +315,17 @@ void TestRAPMUSICTruth::rejectsInvalidInput()
     std::vector<MUSICDipolePair<double>> found;
 
     RAPMUSIC uninitialised;
-    QVERIFY_THROWS_EXCEPTION(std::logic_error, uninitialised.calculateInverse(MatrixXd::Zero(kChannels, kSamples), found));
+    MNE_VERIFY_THROWS_EXCEPTION(std::logic_error, uninitialised.calculateInverse(MatrixXd::Zero(kChannels, kSamples), found));
 
     Forward fwd = makeForward(G);
     RAPMUSIC rap(fwd, false, 2, 0.5);
-    QVERIFY_THROWS_EXCEPTION(std::invalid_argument, rap.calculateInverse(MatrixXd::Zero(kChannels - 1, kSamples), found));
-    QVERIFY(rap.calculateInverse(MatrixXd::Zero(kChannels - 1, kSamples), 0.0f, 0.001f).empty());
+    MNE_VERIFY_THROWS_EXCEPTION(std::invalid_argument, rap.calculateInverse(MatrixXd::Zero(kChannels - 1, kSamples), found));
+    MNE_VERIFY(rap.calculateInverse(MatrixXd::Zero(kChannels - 1, kSamples), 0.0f, 0.001f).empty());
 
     // A leadfield whose columns are not a multiple of three has no dipole grid.
     Forward bad = makeForward(G.leftCols(3 * kSources - 1));
     RAPMUSIC badRap;
-    QVERIFY(!badRap.init(bad, false, 2, 0.5));
+    MNE_VERIFY(!badRap.init(bad, false, 2, 0.5));
 }
 
 //=============================================================================================================
@@ -355,42 +352,42 @@ void TestRAPMUSICTruth::evokedEstimate()
 
     RAPMUSIC rap(fwd, false, 2, 0.5);
     const SourceEstimate whole = rap.calculateInverse(evoked);
-    QCOMPARE(static_cast<int>(whole.data.rows()), kSources);
-    QCOMPARE(static_cast<int>(whole.data.cols()), kSamples);
-    QCOMPARE(std::ssize(whole.vertices), static_cast<Index>(kSources));
-    QCOMPARE(whole.vertices[kSources / 2].value(), 1);
-    QCOMPARE(whole.tmin, 0.1f);
-    QVERIFY(std::fabs(whole.tstep - 0.01f) < 1e-6f);
+    MNE_COMPARE(static_cast<int>(whole.data.rows()), kSources);
+    MNE_COMPARE(static_cast<int>(whole.data.cols()), kSamples);
+    MNE_COMPARE(std::ssize(whole.vertices), static_cast<Index>(kSources));
+    MNE_COMPARE(whole.vertices[kSources / 2].value(), 1);
+    MNE_COMPARE(whole.tmin, 0.1f);
+    MNE_VERIFY(std::fabs(whole.tstep - 0.01f) < 1e-6f);
 
     const double norm1 = o.head<3>().norm() / o.norm();
     const double norm2 = o.tail<3>().norm() / o.norm();
     for (int s = 0; s < kSources; ++s) {
         const double expected = s == 2 ? norm1 : (s == 9 ? norm2 : 0.0);
-        QVERIFY2((whole.data.row(s).array() - expected).abs().maxCoeff() < 1e-6,
-                 qPrintable(QString("source %1: %2, expected %3").arg(s).arg(whole.data(s, 0), 0, 'g', 12).arg(expected)));
+        MNE_VERIFY2((whole.data.row(s).array() - expected).abs().maxCoeff() < 1e-6,
+                    std::format("source {}: {:.12g}, expected {}", s, whole.data(s, 0), expected));
     }
-    QCOMPARE(rap.calculateInverse(evoked.data, 0.1f, 0.01f).data, whole.data);
+    MNE_COMPARE(rap.calculateInverse(evoked.data, 0.1f, 0.01f).data, whole.data);
 
     // Sliding windows over stationary data give the same estimate in every window.
     rap.setStcAttr(20, 0.5f);
     const SourceEstimate windowed = rap.calculateInverse(evoked);
-    QCOMPARE(static_cast<int>(windowed.data.cols()), kSamples);
-    QVERIFY((windowed.data - whole.data).cwiseAbs().maxCoeff() < 1e-9);
+    MNE_COMPARE(static_cast<int>(windowed.data.cols()), kSamples);
+    MNE_VERIFY((windowed.data - whole.data).cwiseAbs().maxCoeff() < 1e-9);
 
     // A window longer than the data is the whole data
     rap.setStcAttr(kSamples + 10, 0.5f);
-    QCOMPARE(rap.calculateInverse(evoked).data, whole.data);
+    MNE_COMPARE(rap.calculateInverse(evoked).data, whole.data);
 
     // Pair (2, 9) in the first half, pair (4, 7) in the second: each window finds its own
     Evoked switching = evoked;
     switching.data.rightCols(kSamples / 2) = makeData(makeLeadField(), {{4, 7}}, {o}).rightCols(kSamples / 2);
     rap.setStcAttr(20, 0.5f);
     const SourceEstimate tracked = rap.calculateInverse(switching);
-    QVERIFY(tracked.data(2, 0) > 0.0 && tracked.data(4, 0) == 0.0);
-    QVERIFY(tracked.data(4, kSamples - 1) > 0.0 && tracked.data(2, kSamples - 1) == 0.0);
+    MNE_VERIFY(tracked.data(2, 0) > 0.0 && tracked.data(4, 0) == 0.0);
+    MNE_VERIFY(tracked.data(4, kSamples - 1) > 0.0 && tracked.data(2, kSamples - 1) == 0.0);
 
     evoked.data.conservativeResize(kChannels - 1, NoChange);
-    QVERIFY(rap.calculateInverse(evoked).empty());
+    MNE_VERIFY(rap.calculateInverse(evoked).empty());
 }
 
 //=============================================================================================================
@@ -411,14 +408,13 @@ void TestRAPMUSICTruth::singleSourceSpace()
 
     RAPMUSIC rap(fwd, false, 2, 0.5);
     const SourceEstimate estimate = rap.calculateInverse(data, 0.1f, 0.01f);
-    QCOMPARE(static_cast<int>(estimate.data.rows()), kSources);
-    QVERIFY(estimate.vertices == volume.vertno);
-    QVERIFY(estimate.data(2, 0) > 0.0 && estimate.data(9, 0) > 0.0);
+    MNE_COMPARE(static_cast<int>(estimate.data.rows()), kSources);
+    MNE_VERIFY(estimate.vertices == volume.vertno);
+    MNE_VERIFY(estimate.data(2, 0) > 0.0 && estimate.data(9, 0) > 0.0);
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestRAPMUSICTruth)
-#include "test_rap_music_truth.moc"
+MNE_TEST_MAIN(TestRAPMUSICTruth, MNE_TEST_DATA(recoversPairs), MNE_TEST(stopsAtThreshold), MNE_TEST_DATA(recoversPairsInWhitenedNoise), MNE_TEST_DATA(isScaleInvariant), MNE_TEST(rejectsInvalidInput), MNE_TEST(evokedEstimate), MNE_TEST(singleSourceSpace))

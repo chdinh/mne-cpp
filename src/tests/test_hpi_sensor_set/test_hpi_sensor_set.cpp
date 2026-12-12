@@ -16,6 +16,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 #include <mne/inv/hpi/hpi_sensor_set.h>
@@ -24,18 +25,12 @@
 #include <mne/fwd/compute/sensor_coil_set.h>
 
 //=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtCore/QCoreApplication>
-#include <QtTest>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <algorithm>
 #include <memory>
+#include <string>
 
 //=============================================================================================================
 // Eigen
@@ -57,14 +52,12 @@ using namespace Eigen;
  * @brief The TestHPISensorSet class provides tests for HPISensorSet
  *
  */
-class TestHPISensorSet : public QObject
+class TestHPISensorSet
 {
-    Q_OBJECT
-
 public:
     TestHPISensorSet();
 
-private slots:
+public:
     void initTestCase();
     void testSensorSet_defaultConstructor();
     void testSensorSet_constructor_nullptr();
@@ -93,11 +86,11 @@ TestHPISensorSet::TestHPISensorSet()
 
 void TestHPISensorSet::initTestCase()
 {
-    QString qPath = QString(QCoreApplication::applicationDirPath() + "/../resources/general/coilDefinitions/coil_def.dat");
-    m_pCoilDefinitions = std::shared_ptr<SensorCoilSet>(SensorCoilSet::read_coil_defs(qPath.toStdU16String()).release());
+    std::string qPath = std::string(mne::utf8_from_path(mne::executable_dir()) + "/../resources/general/coilDefinitions/coil_def.dat");
+    m_pCoilDefinitions = std::shared_ptr<SensorCoilSet>(SensorCoilSet::read_coil_defs(qPath).release());
 
     // Setup for reading the raw data
-    Raw raw = read_raw_fif((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif").toStdString()).value();
+    Raw raw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif").value();
     std::shared_ptr<Info> pInfo = std::make_shared<Info>(raw.info);
 
     // create meg channel list
@@ -130,12 +123,12 @@ void TestHPISensorSet::testSensorSet_defaultConstructor()
     HPISensorSet sensorsActual = HPISensorSet();
 
     /// assert
-    QVERIFY2(iNp == sensorsActual.np(), "Number of integration points does not match.");
-    QVERIFY2(iNChan == sensorsActual.ncoils(), "Number of channels does not match.");
-    QVERIFY2(iNRmag == sensorsActual.rmag().rows(), "Number of points for computation does not match.");
-    QVERIFY2(iNCosmag == sensorsActual.cosmag().rows(), "Number of points for computation does not match.");
-    QVERIFY2(iNTra == sensorsActual.tra().size(), "Size of square matrix does not match.");
-    QVERIFY2(iNW == sensorsActual.w().size(), "Number of iweights does not match");
+    MNE_VERIFY2(iNp == sensorsActual.np(), "Number of integration points does not match.");
+    MNE_VERIFY2(iNChan == sensorsActual.ncoils(), "Number of channels does not match.");
+    MNE_VERIFY2(iNRmag == sensorsActual.rmag().rows(), "Number of points for computation does not match.");
+    MNE_VERIFY2(iNCosmag == sensorsActual.cosmag().rows(), "Number of points for computation does not match.");
+    MNE_VERIFY2(iNTra == sensorsActual.tra().size(), "Size of square matrix does not match.");
+    MNE_VERIFY2(iNW == sensorsActual.w().size(), "Number of iweights does not match");
 }
 
 //=============================================================================================================
@@ -153,12 +146,12 @@ void TestHPISensorSet::testSensorSet_constructor_nullptr()
     HPISensorSet sensorsActual = HPISensorSet(nullptr);
 
     /// assert
-    QVERIFY2(iNp == sensorsActual.np(), "Number of integration points does not match.");
-    QVERIFY2(iNChan == sensorsActual.ncoils(), "Number of channels does not match.");
-    QVERIFY2(iNRmag == sensorsActual.rmag().rows(), "Number of points for computation does not match.");
-    QVERIFY2(iNCosmag == sensorsActual.cosmag().rows(), "Number of points for computation does not match.");
-    QVERIFY2(iNTra == sensorsActual.tra().size(), "Size of square matrix does not match.");
-    QVERIFY2(iNW == sensorsActual.w().size(), "Number of iweights does not match");
+    MNE_VERIFY2(iNp == sensorsActual.np(), "Number of integration points does not match.");
+    MNE_VERIFY2(iNChan == sensorsActual.ncoils(), "Number of channels does not match.");
+    MNE_VERIFY2(iNRmag == sensorsActual.rmag().rows(), "Number of points for computation does not match.");
+    MNE_VERIFY2(iNCosmag == sensorsActual.cosmag().rows(), "Number of points for computation does not match.");
+    MNE_VERIFY2(iNTra == sensorsActual.tra().size(), "Size of square matrix does not match.");
+    MNE_VERIFY2(iNW == sensorsActual.w().size(), "Number of iweights does not match");
 }
 
 //=============================================================================================================
@@ -178,12 +171,12 @@ void TestHPISensorSet::testSensorSet_constructor_accuracyLow()
     HPISensorSet sensorsActual = HPISensorSet(pCoilMeg);
 
     /// assert
-    QVERIFY2(iNp == sensorsActual.np(), "Number of integration points does not match.");
-    QVERIFY2(iNChan == sensorsActual.ncoils(), "Number of channels does not match.");
-    QVERIFY2(iNRmag == sensorsActual.rmag().rows(), "Number of points for computation does not match.");
-    QVERIFY2(iNCosmag == sensorsActual.cosmag().rows(), "Number of points for computation does not match.");
-    QVERIFY2(iNTra == sensorsActual.tra().size(), "Size of square matrix does not match.");
-    QVERIFY2(iNW == sensorsActual.w().size(), "Number of iweights does not match");
+    MNE_VERIFY2(iNp == sensorsActual.np(), "Number of integration points does not match.");
+    MNE_VERIFY2(iNChan == sensorsActual.ncoils(), "Number of channels does not match.");
+    MNE_VERIFY2(iNRmag == sensorsActual.rmag().rows(), "Number of points for computation does not match.");
+    MNE_VERIFY2(iNCosmag == sensorsActual.cosmag().rows(), "Number of points for computation does not match.");
+    MNE_VERIFY2(iNTra == sensorsActual.tra().size(), "Size of square matrix does not match.");
+    MNE_VERIFY2(iNW == sensorsActual.w().size(), "Number of iweights does not match");
 }
 
 //=============================================================================================================
@@ -204,12 +197,12 @@ void TestHPISensorSet::testSensorSet_constructor_accuracyMedium()
     HPISensorSet sensorsActual = HPISensorSet(pCoilMeg);
 
     /// assert
-    QVERIFY2(iNp == sensorsActual.np(), "Number of integration points does not match.");
-    QVERIFY2(iNChan == sensorsActual.ncoils(), "Number of channels does not match.");
-    QVERIFY2(iNRmag == sensorsActual.rmag().rows(), "Number of points for computation does not match.");
-    QVERIFY2(iNCosmag == sensorsActual.cosmag().rows(), "Number of points for computation does not match.");
-    QVERIFY2(iNTra == sensorsActual.tra().size(), "Size of square matrix does not match.");
-    QVERIFY2(iNW == sensorsActual.w().size(), "Number of iweights does not match");
+    MNE_VERIFY2(iNp == sensorsActual.np(), "Number of integration points does not match.");
+    MNE_VERIFY2(iNChan == sensorsActual.ncoils(), "Number of channels does not match.");
+    MNE_VERIFY2(iNRmag == sensorsActual.rmag().rows(), "Number of points for computation does not match.");
+    MNE_VERIFY2(iNCosmag == sensorsActual.cosmag().rows(), "Number of points for computation does not match.");
+    MNE_VERIFY2(iNTra == sensorsActual.tra().size(), "Size of square matrix does not match.");
+    MNE_VERIFY2(iNW == sensorsActual.w().size(), "Number of iweights does not match");
 }
 
 //=============================================================================================================
@@ -229,12 +222,12 @@ void TestHPISensorSet::testSensorSet_constructor_accuracyHigh()
     HPISensorSet sensorsActual = HPISensorSet(pCoilMeg);
 
     /// assert
-    QVERIFY2(iNp == sensorsActual.np(), "Number of integration points does not match.");
-    QVERIFY2(iNChan == sensorsActual.ncoils(), "Number of channels does not match.");
-    QVERIFY2(iNRmag == sensorsActual.rmag().rows(), "Number of points for computation does not match.");
-    QVERIFY2(iNCosmag == sensorsActual.cosmag().rows(), "Number of points for computation does not match.");
-    QVERIFY2(iNTra == sensorsActual.tra().size(), "Size of square matrix does not match.");
-    QVERIFY2(iNW == sensorsActual.w().size(), "Number of iweights does not match");
+    MNE_VERIFY2(iNp == sensorsActual.np(), "Number of integration points does not match.");
+    MNE_VERIFY2(iNChan == sensorsActual.ncoils(), "Number of channels does not match.");
+    MNE_VERIFY2(iNRmag == sensorsActual.rmag().rows(), "Number of points for computation does not match.");
+    MNE_VERIFY2(iNCosmag == sensorsActual.cosmag().rows(), "Number of points for computation does not match.");
+    MNE_VERIFY2(iNTra == sensorsActual.tra().size(), "Size of square matrix does not match.");
+    MNE_VERIFY2(iNW == sensorsActual.w().size(), "Number of iweights does not match");
 }
 
 //=============================================================================================================
@@ -245,7 +238,7 @@ void TestHPISensorSet::testSensorSet_equal()
     auto pCoilMeg = std::shared_ptr<SensorCoilSet>(m_pCoilDefinitions->create_meg_coils(m_lChannels, static_cast<int>(m_lChannels.size()), static_cast<int>(accuracy)).release());
     HPISensorSet sensorsA = HPISensorSet(pCoilMeg);
     HPISensorSet sensorsB = HPISensorSet(pCoilMeg);
-    QVERIFY(sensorsA == sensorsB);
+    MNE_VERIFY(sensorsA == sensorsB);
 }
 //=============================================================================================================
 
@@ -259,7 +252,7 @@ void TestHPISensorSet::testSensorSet_notequal()
 
     HPISensorSet sensorsA = HPISensorSet(pCoilMeg1);
     HPISensorSet sensorsB = HPISensorSet(pCoilMeg2);
-    QVERIFY(sensorsA != sensorsB);
+    MNE_VERIFY(sensorsA != sensorsB);
 }
 
 //=============================================================================================================
@@ -275,7 +268,7 @@ void TestHPISensorSet::testSensorSetCreator_channelList_empty()
     HPISensorSet sensorsExpected = HPISensorSet();
 
     // assert
-    QVERIFY(sensorsActual == sensorsExpected);
+    MNE_VERIFY(sensorsActual == sensorsExpected);
 }
 
 //=============================================================================================================
@@ -290,7 +283,7 @@ void TestHPISensorSet::testSensorSetCreator_channelList_medium()
     HPISensorSet sensorsActual = sensorSetCreator.updateSensorSet(m_lChannels, accuracy);
 
     /// assert
-    QVERIFY(sensorsActual == sensorsExpected);
+    MNE_VERIFY(sensorsActual == sensorsExpected);
 }
 
 //=============================================================================================================
@@ -303,7 +296,6 @@ void TestHPISensorSet::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestHPISensorSet)
-#include "test_hpi_sensor_set.moc"
+MNE_TEST_MAIN(TestHPISensorSet, MNE_TEST(testSensorSet_defaultConstructor), MNE_TEST(testSensorSet_constructor_nullptr), MNE_TEST(testSensorSet_constructor_accuracyLow), MNE_TEST(testSensorSet_constructor_accuracyMedium), MNE_TEST(testSensorSet_constructor_accuracyHigh), MNE_TEST(testSensorSet_equal), MNE_TEST(testSensorSet_notequal), MNE_TEST(testSensorSetCreator_channelList_empty), MNE_TEST(testSensorSetCreator_channelList_medium))
 
 #include <vector>

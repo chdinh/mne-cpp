@@ -19,17 +19,12 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/inv/source_estimate.h>
 #include <mne/inv/source_token.h>
 #include <mne/base/strong_index.h>
 #include <mne/core/constants.h>
 #include <mne/core/position_set.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -44,6 +39,8 @@
 #include <algorithm>
 #include <string>
 #include <vector>
+#include <format>
+#include <cmath>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -116,11 +113,9 @@ SourceEstimate makeEstimate()
 /**
  * Round-trips SourceEstimate layers through the token vocabulary.
  */
-class TestSourceToken : public QObject
+class TestSourceToken
 {
-    Q_OBJECT
-
-private slots:
+public:
     void roundTripsAllLayers();
     void roundTripsLabels_data();
     void roundTripsLabels();
@@ -136,90 +131,90 @@ void TestSourceToken::roundTripsAllLayers()
     const SourceEstimate est = makeEstimate();
     const SourceEstimate back = from_tokens(tokenize(est));
 
-    QCOMPARE(back.method, est.method);
-    QCOMPARE(back.sourceSpaceType, est.sourceSpaceType);
-    QCOMPARE(back.orientationType, est.orientationType);
-    QVERIFY(back.vertices == est.vertices);
-    QVERIFY((back.data - est.data).cwiseAbs().maxCoeff() < 1e-7 * est.data.cwiseAbs().maxCoeff());
-    QCOMPARE(back.tmin, est.tmin);
-    QCOMPARE(back.tstep, est.tstep);
-    QCOMPARE(back.times.size(), est.times.size());
-    QVERIFY((back.times - est.times).cwiseAbs().maxCoeff() < 1e-6f);
-    QVERIFY(back.positions.rr() == est.positions.rr() && back.positions.frame() == FIFFV_COORD_HEAD);
+    MNE_COMPARE(back.method, est.method);
+    MNE_COMPARE(back.sourceSpaceType, est.sourceSpaceType);
+    MNE_COMPARE(back.orientationType, est.orientationType);
+    MNE_VERIFY(back.vertices == est.vertices);
+    MNE_VERIFY((back.data - est.data).cwiseAbs().maxCoeff() < 1e-7 * est.data.cwiseAbs().maxCoeff());
+    MNE_COMPARE(back.tmin, est.tmin);
+    MNE_COMPARE(back.tstep, est.tstep);
+    MNE_COMPARE(back.times.size(), est.times.size());
+    MNE_VERIFY((back.times - est.times).cwiseAbs().maxCoeff() < 1e-6f);
+    MNE_VERIFY(back.positions.rr() == est.positions.rr() && back.positions.frame() == FIFFV_COORD_HEAD);
 
-    QCOMPARE(back.couplings.size(), est.couplings.size());
+    MNE_COMPARE(back.couplings.size(), est.couplings.size());
     for (size_t g = 0; g < est.couplings.size(); ++g) {
         const SourceCoupling& a = est.couplings[g];
         const SourceCoupling& b = back.couplings[g];
-        QCOMPARE(b.tmin, a.tmin);
-        QCOMPARE(b.tmax, a.tmax);
-        QVERIFY(b.gridIndices == a.gridIndices);
-        QCOMPARE(b.moments.size(), a.moments.size());
+        MNE_COMPARE(b.tmin, a.tmin);
+        MNE_COMPARE(b.tmax, a.tmax);
+        MNE_VERIFY(b.gridIndices == a.gridIndices);
+        MNE_COMPARE(b.moments.size(), a.moments.size());
         for (size_t k = 0; k < a.moments.size(); ++k)
-            QVERIFY((b.moments[k] - a.moments[k]).norm() < 1e-7);
-        QVERIFY((b.correlations - a.correlations).cwiseAbs().maxCoeff() < 1e-7);
+            MNE_VERIFY((b.moments[k] - a.moments[k]).norm() < 1e-7);
+        MNE_VERIFY((b.correlations - a.correlations).cwiseAbs().maxCoeff() < 1e-7);
     }
 
-    QCOMPARE(back.focalDipoles.size(), size_t(1));
+    MNE_COMPARE(back.focalDipoles.size(), size_t(1));
     const FocalDipole& d = back.focalDipoles[0];
     const FocalDipole& e = est.focalDipoles[0];
-    QVERIFY(d.position.r() == e.position.r() && d.position.frame() == e.position.frame());
-    QCOMPARE(d.moment, e.moment);
-    QVERIFY(d.gridIndex == e.gridIndex);
-    QCOMPARE(d.goodness, e.goodness);
-    QCOMPARE(d.khi2, e.khi2);
-    QCOMPARE(d.nfree, e.nfree);
-    QCOMPARE(d.valid, e.valid);
-    QCOMPARE(d.tmin, e.tmin);
-    QCOMPARE(d.tmax, e.tmax);
+    MNE_VERIFY(d.position.r() == e.position.r() && d.position.frame() == e.position.frame());
+    MNE_COMPARE(d.moment, e.moment);
+    MNE_VERIFY(d.gridIndex == e.gridIndex);
+    MNE_COMPARE(d.goodness, e.goodness);
+    MNE_COMPARE(d.khi2, e.khi2);
+    MNE_COMPARE(d.nfree, e.nfree);
+    MNE_COMPARE(d.valid, e.valid);
+    MNE_COMPARE(d.tmin, e.tmin);
+    MNE_COMPARE(d.tmax, e.tmax);
 
-    QCOMPARE(back.connectivity.size(), size_t(1));
+    MNE_COMPARE(back.connectivity.size(), size_t(1));
     const SourceConnectivity& c = back.connectivity[0];
     const SourceConnectivity& f = est.connectivity[0];
-    QCOMPARE(c.measure, f.measure);
-    QCOMPARE(c.directed, f.directed);
-    QCOMPARE(c.fmin, f.fmin);
-    QCOMPARE(c.fmax, f.fmax);
-    QCOMPARE(c.tmin, f.tmin);
-    QCOMPARE(c.tmax, f.tmax);
-    QVERIFY((c.matrix - f.matrix).cwiseAbs().maxCoeff() < 1e-7);
+    MNE_COMPARE(c.measure, f.measure);
+    MNE_COMPARE(c.directed, f.directed);
+    MNE_COMPARE(c.fmin, f.fmin);
+    MNE_COMPARE(c.fmax, f.fmax);
+    MNE_COMPARE(c.tmin, f.tmin);
+    MNE_COMPARE(c.tmax, f.tmax);
+    MNE_VERIFY((c.matrix - f.matrix).cwiseAbs().maxCoeff() < 1e-7);
 
     // A stream that stops at any token (as a generating model may) still parses into a partial estimate,
     // and so does one without its leading Bos
     const std::vector<SourceToken> tokens = tokenize(est);
     for (size_t n = 0; n < tokens.size(); ++n) {
         const SourceEstimate part = from_tokens(std::vector<SourceToken>(tokens.begin(), tokens.begin() + static_cast<std::ptrdiff_t>(n)));
-        QVERIFY(part.data.rows() <= est.data.rows() && part.couplings.size() <= est.couplings.size());
-        QVERIFY(part.focalDipoles.size() <= 1 && part.connectivity.size() <= 1);
+        MNE_VERIFY(part.data.rows() <= est.data.rows() && part.couplings.size() <= est.couplings.size());
+        MNE_VERIFY(part.focalDipoles.size() <= 1 && part.connectivity.size() <= 1);
     }
-    QCOMPARE(from_tokens(std::vector<SourceToken>(tokens.begin() + 1, tokens.end())).data.rows(), est.data.rows());
+    MNE_COMPARE(from_tokens(std::vector<SourceToken>(tokens.begin() + 1, tokens.end())).data.rows(), est.data.rows());
 }
 
 //=============================================================================================================
 
 void TestSourceToken::roundTripsLabels_data()
 {
-    QTest::addColumn<int>("method");
-    QTest::addColumn<int>("space");
-    QTest::addColumn<int>("orient");
+    mne::test::add_column<int>("method");
+    mne::test::add_column<int>("space");
+    mne::test::add_column<int>("orient");
     // Every value of each enum, cycled together.
     for (int m = 0; m <= static_cast<int>(InverseMethod::PwlRapMusic); ++m)
-        QTest::addRow("method %d", m) << m << (m % 5) << (m % 4);
+        mne::test::add_row("method %d", m) << m << (m % 5) << (m % 4);
 }
 
 void TestSourceToken::roundTripsLabels()
 {
-    QFETCH(int, method);
-    QFETCH(int, space);
-    QFETCH(int, orient);
+    MNE_FETCH(int, method);
+    MNE_FETCH(int, space);
+    MNE_FETCH(int, orient);
     SourceEstimate est;
     est.method = static_cast<InverseMethod>(method);
     est.sourceSpaceType = static_cast<SourceSpaceType>(space);
     est.orientationType = static_cast<SourceOrientation>(orient);
     const SourceEstimate back = from_tokens(tokenize(est));
-    QCOMPARE(back.method, est.method);
-    QCOMPARE(back.sourceSpaceType, est.sourceSpaceType);
-    QCOMPARE(back.orientationType, est.orientationType);
+    MNE_COMPARE(back.method, est.method);
+    MNE_COMPARE(back.sourceSpaceType, est.sourceSpaceType);
+    MNE_COMPARE(back.orientationType, est.orientationType);
 }
 
 //=============================================================================================================
@@ -240,11 +235,11 @@ void TestSourceToken::roundTripsMeasures()
     est.connectivity.push_back(other);
 
     const SourceEstimate back = from_tokens(tokenize(est));
-    QCOMPARE(back.connectivity.size(), est.connectivity.size());
+    MNE_COMPARE(back.connectivity.size(), est.connectivity.size());
     for (size_t k = 0; k < measures.size(); ++k)
-        QCOMPARE(back.connectivity[k].measure, measures[k]);
+        MNE_COMPARE(back.connectivity[k].measure, measures[k]);
     // Documented: names outside the vocabulary are not preserved.
-    QCOMPARE(back.connectivity.back().measure, std::string());
+    MNE_COMPARE(back.connectivity.back().measure, std::string());
 }
 
 //=============================================================================================================
@@ -263,26 +258,26 @@ void TestSourceToken::subSamplingKeepsTimeAxis()
     opts.maxTimePoints = 3; // every 3rd sample
     const SourceEstimate back = from_tokens(tokenize(est, opts));
 
-    QCOMPARE(back.data.rows(), 5);
-    QCOMPARE(back.data.cols(), 3);
+    MNE_COMPARE(back.data.rows(), 5);
+    MNE_COMPARE(back.data.cols(), 3);
     for (int s = 0; s < 5; ++s) {
-        QVERIFY(back.vertices[static_cast<std::size_t>(s)] == verts[static_cast<std::size_t>(2 * s)]);
+        MNE_VERIFY(back.vertices[static_cast<std::size_t>(s)] == verts[static_cast<std::size_t>(2 * s)]);
         for (int t = 0; t < 3; ++t)
-            QCOMPARE(back.data(s, t), data(2 * s, 3 * t));
+            MNE_COMPARE(back.data(s, t), data(2 * s, 3 * t));
     }
     // Each kept sample must keep its original time.
-    QCOMPARE(back.times.size(), 3);
+    MNE_COMPARE(back.times.size(), 3);
     for (int t = 0; t < 3; ++t)
-        QVERIFY2(std::abs(back.times[t] - est.times[3 * t]) < 1e-6f,
-                 qPrintable(QStringLiteral("sample %1 at %2 s, expected %3 s").arg(t).arg(back.times[t]).arg(est.times[3 * t])));
+        MNE_VERIFY2(std::abs(back.times[t] - est.times[3 * t]) < 1e-6f,
+                    std::format("sample {} at {} s, expected {} s", t, back.times[t], est.times[3 * t]));
 
     // The limits are maxima also when they do not divide the size: 10 of 421 samples, 4 of 10 sources.
     SourceEstimate wide(MatrixXd::Ones(10, 421), verts, 0.0f, 0.001f);
     opts.maxSources = 4;
     opts.maxTimePoints = 10;
     const SourceEstimate capped = from_tokens(tokenize(wide, opts));
-    QCOMPARE(capped.data.rows(), 4);
-    QCOMPARE(capped.data.cols(), 10);
+    MNE_COMPARE(capped.data.rows(), 4);
+    MNE_COMPARE(capped.data.cols(), 10);
 }
 
 //=============================================================================================================
@@ -294,15 +289,14 @@ void TestSourceToken::leavesOutPositionsOfAnotherFrame()
     est.positions = PositionSet(est.positions.rr(), FIFFV_COORD_MRI);
     est.focalDipoles.front().position = Position(est.focalDipoles.front().position.r(), FIFFV_COORD_MRI);
     const std::vector<SourceToken> tokens = tokenize(est);
-    QVERIFY(std::ranges::none_of(tokens, [](const SourceToken& token) { return token.id == SourceTokenId::PosBegin || token.id == SourceTokenId::DipoleBegin; }));
+    MNE_VERIFY(std::ranges::none_of(tokens, [](const SourceToken& token) { return token.id == SourceTokenId::PosBegin || token.id == SourceTokenId::DipoleBegin; }));
     const SourceEstimate back = from_tokens(tokens);
-    QVERIFY(!back.has_positions() && back.focalDipoles.empty());
-    QVERIFY(back.vertices == est.vertices);
+    MNE_VERIFY(!back.has_positions() && back.focalDipoles.empty());
+    MNE_VERIFY(back.vertices == est.vertices);
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestSourceToken)
-#include "test_source_token.moc"
+MNE_TEST_MAIN(TestSourceToken, MNE_TEST(roundTripsAllLayers), MNE_TEST_DATA(roundTripsLabels), MNE_TEST(roundTripsMeasures), MNE_TEST(subSamplingKeepsTimeAxis), MNE_TEST(leavesOutPositionsOfAnotherFrame))

@@ -16,9 +16,10 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
+#include "../common/scoped_log_capture.h"
 #include <mne/base/string_utils.h>
 #include <mne/base/log.h>
-#include "../common/scoped_log_capture.h"
 #include <math.h>
 #include <mne/io/io.h>
 #include <mne/core/info.h>
@@ -27,15 +28,6 @@
 #include <mne/inv/hpi/hpi_data_updater.h>
 #include <mne/inv/hpi/hpi_sensor_set.h>
 #include <mne/fwd/compute/sensor_coil_set.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtCore/QCoreApplication>
-#include <QFile>
-#include <QCommandLineParser>
-#include <QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -53,6 +45,8 @@
 #include <cstddef>
 #include <cstring>
 #include <new>
+#include <filesystem>
+#include <cstdint>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -68,14 +62,12 @@ using namespace Eigen;
  * @brief The TestHPIFit class provides hpi fit verifivcation tests
  *
  */
-class TestHPIFit : public QObject
+class TestHPIFit
 {
-    Q_OBJECT
-
 public:
     TestHPIFit();
 
-private slots:
+public:
     void initTestCase(); // run once at the very beginning
     void init();         // run before each test
     void testFit_dimensions_dataAndProjectors();
@@ -117,14 +109,14 @@ TestHPIFit::TestHPIFit()
 
 void TestHPIFit::initTestCase()
 {
-    QFile t_fileIn(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif");
+    const std::filesystem::path t_fileIn = mne::path_from_utf8(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif");
 
     // Make sure test folder exists
-    QFileInfo t_fileInInfo(t_fileIn);
-    QDir().mkdir(t_fileInInfo.path());
+    std::error_code error;
+    std::filesystem::create_directory(t_fileIn.parent_path(), error);
 
     // Setup for reading the raw data
-    m_raw = read_raw_fif((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif").toStdString()).value();
+    m_raw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif").value();
     m_pInfo = std::make_shared<Info>(m_raw.info);
 
     // read data segment (200 samples)
@@ -149,7 +141,7 @@ void TestHPIFit::initTestCase()
     infoTemp.make_projector(m_matProjectors);
 
     //set columns of matrix to zero depending on bad channels indexes
-    for (qint32 j = 0; j < static_cast<int>(infoTemp.bads.size()); ++j) {
+    for (std::int32_t j = 0; j < static_cast<int>(infoTemp.bads.size()); ++j) {
         m_matProjectors.col(mne::index_of(infoTemp.ch_names, infoTemp.bads.at(j))).setZero();
     }
 }
@@ -181,9 +173,9 @@ void TestHPIFit::testFit_dimensions_dataAndProjectors()
             matPreparedProjectors,
             hpiModelParameters,
             matCoilsHead);
-    QVERIFY2(capture.contains(mne::Log::Level::Warning, "HPIFit::fit - Projector and data dimensions do not match. Returning."), capture.dump().c_str());
+    MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "HPIFit::fit - Projector and data dimensions do not match. Returning."), capture.dump().c_str());
 
-    QVERIFY(HPI.errorDistances.empty());
+    MNE_VERIFY(HPI.errorDistances.empty());
 }
 
 //=============================================================================================================
@@ -205,9 +197,9 @@ void TestHPIFit::testFit_dimensions_nCoils()
             matPreparedProjectors,
             hpiModelParameters,
             matCoilsHead);
-    QVERIFY2(capture.contains(mne::Log::Level::Warning, "HPIFit::fit - Number of coils and hpi digitizers do not match. Returning."), capture.dump().c_str());
+    MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "HPIFit::fit - Number of coils and hpi digitizers do not match. Returning."), capture.dump().c_str());
 
-    QVERIFY(HPI.errorDistances.empty());
+    MNE_VERIFY(HPI.errorDistances.empty());
 }
 
 //=============================================================================================================
@@ -232,9 +224,9 @@ void TestHPIFit::testFit_dimensions_emptyData()
             MatrixXd(),
             hpiModelParameters,
             matCoilsHead);
-    QVERIFY2(capture.contains(mne::Log::Level::Warning, "HPIFit::fit - No data or Projectors passed. Returning."), capture.dump().c_str());
+    MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "HPIFit::fit - No data or Projectors passed. Returning."), capture.dump().c_str());
 
-    QVERIFY(HPI.errorDistances.empty());
+    MNE_VERIFY(HPI.errorDistances.empty());
 }
 
 //=============================================================================================================
@@ -268,9 +260,9 @@ void TestHPIFit::testFit_dimensions_dataAndSensors()
             matPreparedProjectors,
             hpiModelParameters,
             matCoilsHead);
-    QVERIFY2(capture.contains(mne::Log::Level::Warning, "HPIFit::fit - Number of channels in sensors and data do not match. Returning."), capture.dump().c_str());
+    MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "HPIFit::fit - Number of channels in sensors and data do not match. Returning."), capture.dump().c_str());
 
-    QVERIFY(HPI.errorDistances.empty());
+    MNE_VERIFY(HPI.errorDistances.empty());
 }
 
 //=============================================================================================================
@@ -304,7 +296,7 @@ void TestHPIFit::testFit_basic_gof()
 
     /// Assert
     double meanGoF = vecGoF.mean();
-    QVERIFY(meanGoF > dGofTol);
+    MNE_VERIFY(meanGoF > dGofTol);
 }
 
 //=============================================================================================================
@@ -338,7 +330,7 @@ void TestHPIFit::testFit_advanced_gof()
 
     /// Assert
     double meanGoF = vecGoF.mean();
-    QVERIFY(meanGoF > dGofTol);
+    MNE_VERIFY(meanGoF > dGofTol);
 }
 
 //=============================================================================================================
@@ -372,7 +364,7 @@ void TestHPIFit::testFit_basic_error()
 
     /// assert
     double dLocalizationErrorMean = 1000.0 * std::accumulate(vecError.begin(), vecError.end(), .0) / vecError.size();
-    QVERIFY(dLocalizationErrorMean < dLocalizationErrorTol);
+    MNE_VERIFY(dLocalizationErrorMean < dLocalizationErrorTol);
 }
 
 //=============================================================================================================
@@ -406,7 +398,7 @@ void TestHPIFit::testFit_advanced_error()
 
     /// assert
     double dLocalizationErrorMean = 1000.0 * std::accumulate(vecError.begin(), vecError.end(), .0) / vecError.size();
-    QVERIFY(dLocalizationErrorMean < dLocalizationErrorTol);
+    MNE_VERIFY(dLocalizationErrorMean < dLocalizationErrorTol);
 }
 
 //=============================================================================================================
@@ -447,7 +439,7 @@ void TestHPIFit::testCheckForUpdate()
 
     /// assert
     double dLocalizationErrorMean = 1000.0 * std::accumulate(vecError.begin(), vecError.end(), .0) / vecError.size();
-    QVERIFY(dLocalizationErrorMean < dLocalizationErrorTol);
+    MNE_VERIFY(dLocalizationErrorMean < dLocalizationErrorTol);
 }
 
 //=============================================================================================================
@@ -481,8 +473,7 @@ void TestHPIFit::testFindOrder()
     std::vector<int> vecFreqsActual24 = {166, 154, 158, 161};
 
     std::vector<int> vecFreqsExpected = {166, 154, 161, 158};
-    QVector<bool> vecResultExpected(24);
-    vecResultExpected.fill(true);
+    std::vector<bool> vecResultExpected(24, true);
 
     /// act
     HPIDataUpdater hpiDataUpdater = HPIDataUpdater(m_pInfo);
@@ -503,129 +494,129 @@ void TestHPIFit::testFindOrder()
                                           bBasic);
 
     hpiModelParameters = HPIModelParameters(vecFreqsActual01, iSampleFreq, iLineFreq, bBasic);
-    QVector<bool> vecResultActual;
+    std::vector<bool> vecResultActual;
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual01, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual02, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual03, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual04, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual05, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual06, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual07, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual08, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual09, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual10, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual11, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual12, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual13, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual14, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual15, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual16, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual17, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual18, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual19, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual20, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual21, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual22, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual23, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     HPI = HPIFit(hpiDataUpdater.getSensors());
     hpiModelParameters = HPIModelParameters(vecFreqsActual24, iSampleFreq, iLineFreq, bBasic);
     HPI.fit(matProjectedData, matPreparedProjectors, hpiModelParameters, matCoilsHead, true);
-    vecResultActual << (vecFreqsExpected == HPI.hpiFreqs);
+    vecResultActual.push_back(vecFreqsExpected == HPI.hpiFreqs);
 
     /// assert
-    QVERIFY(vecResultExpected == vecResultActual);
+    MNE_VERIFY(vecResultExpected == vecResultActual);
 }
 
 //=============================================================================================================
@@ -636,9 +627,9 @@ void TestHPIFit::testFitResultStartsWithoutMovement()
     alignas(HPIFit) std::byte storage[sizeof(HPIFit)];
     std::memset(storage, 0xFF, sizeof storage);
     const auto* result = new (storage) HPIFit;
-    QVERIFY(!result->bIsLargeHeadMovement);
-    QCOMPARE(result->fHeadMovementDistance, 0.0f);
-    QCOMPARE(result->fHeadMovementAngle, 0.0f);
+    MNE_VERIFY(!result->bIsLargeHeadMovement);
+    MNE_COMPARE(result->fHeadMovementDistance, 0.0f);
+    MNE_COMPARE(result->fHeadMovementAngle, 0.0f);
     result->~HPIFit();
 }
 
@@ -653,5 +644,4 @@ void TestHPIFit::cleanupTestCase()
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestHPIFit)
-#include "test_hpi_fit.moc"
+MNE_TEST_MAIN(TestHPIFit, MNE_TEST(testFit_dimensions_dataAndProjectors), MNE_TEST(testFit_dimensions_nCoils), MNE_TEST(testFit_dimensions_emptyData), MNE_TEST(testFit_dimensions_dataAndSensors), MNE_TEST(testFit_basic_gof), MNE_TEST(testFit_advanced_gof), MNE_TEST(testFit_basic_error), MNE_TEST(testFit_advanced_error), MNE_TEST(testCheckForUpdate), MNE_TEST(testFindOrder), MNE_TEST(testFitResultStartsWithoutMovement))

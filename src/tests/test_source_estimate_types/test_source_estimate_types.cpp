@@ -14,15 +14,9 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/inv/vector_source_estimate.h>
 #include <mne/inv/vol_source_estimate.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -45,11 +39,9 @@ using namespace Eigen;
 
 //=============================================================================================================
 
-class TestSourceEstimateTypes : public QObject
+class TestSourceEstimateTypes
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     // Vector source estimate tests
     void testVectorConstruct();
@@ -85,9 +77,9 @@ void TestSourceEstimateTypes::testVectorConstruct()
     VectorXi verts = VectorXi::LinSpaced(nVert, 0, nVert - 1);
 
     VectorSourceEstimate vstc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
-    QVERIFY(!vstc.empty());
-    QCOMPARE(static_cast<int>(vstc.data.rows()), nVert * 3);
-    QCOMPARE(static_cast<int>(vstc.data.cols()), nTimes);
+    MNE_VERIFY(!vstc.empty());
+    MNE_COMPARE(static_cast<int>(vstc.data.rows()), nVert * 3);
+    MNE_COMPARE(static_cast<int>(vstc.data.cols()), nTimes);
 }
 
 //=============================================================================================================
@@ -99,7 +91,7 @@ void TestSourceEstimateTypes::testVectorNVertices()
     VectorXi verts = VectorXi::LinSpaced(nVert, 0, nVert - 1);
 
     VectorSourceEstimate vstc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
-    QCOMPARE(vstc.nVertices(), nVert);
+    MNE_COMPARE(vstc.nVertices(), nVert);
 }
 
 //=============================================================================================================
@@ -126,9 +118,9 @@ void TestSourceEstimateTypes::testVectorMagnitude()
     VectorSourceEstimate vstc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     SourceEstimate mag = vstc.magnitude();
 
-    QCOMPARE(static_cast<int>(mag.data.rows()), nVert);
-    QVERIFY(std::abs(mag.data(0, 0) - 5.0) < 1e-10);
-    QVERIFY(std::abs(mag.data(1, 0) - 1.0) < 1e-10);
+    MNE_COMPARE(static_cast<int>(mag.data.rows()), nVert);
+    MNE_VERIFY(std::abs(mag.data(0, 0) - 5.0) < 1e-10);
+    MNE_VERIFY(std::abs(mag.data(1, 0) - 1.0) < 1e-10);
 }
 
 //=============================================================================================================
@@ -142,15 +134,15 @@ void TestSourceEstimateTypes::testVectorVertexData()
 
     VectorSourceEstimate vstc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     MatrixXd vd = vstc.vertexData(0);
-    QCOMPARE(static_cast<int>(vd.rows()), 3);
-    QCOMPARE(static_cast<int>(vd.cols()), 5);
+    MNE_COMPARE(static_cast<int>(vd.rows()), 3);
+    MNE_COMPARE(static_cast<int>(vd.cols()), 5);
 
     // Should match the first 3 rows of data
-    QVERIFY((vd - data.topRows(3)).norm() < 1e-15);
+    MNE_VERIFY((vd - data.topRows(3)).norm() < 1e-15);
 
     // Invalid index returns empty
     MatrixXd vdBad = vstc.vertexData(5);
-    QCOMPARE(static_cast<int>(vdBad.size()), 0);
+    MNE_COMPARE(static_cast<int>(vdBad.size()), 0);
 }
 
 //=============================================================================================================
@@ -176,9 +168,9 @@ void TestSourceEstimateTypes::testVectorProjectNormals()
     VectorSourceEstimate vstc(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
     SourceEstimate proj = vstc.projectToNormals(normals);
 
-    QCOMPARE(static_cast<int>(proj.data.rows()), nVert);
-    QVERIFY(std::abs(proj.data(0, 0) - 1.0) < 1e-10);
-    QVERIFY(std::abs(proj.data(1, 0)) < 1e-10);
+    MNE_COMPARE(static_cast<int>(proj.data.rows()), nVert);
+    MNE_VERIFY(std::abs(proj.data(0, 0) - 1.0) < 1e-10);
+    MNE_VERIFY(std::abs(proj.data(1, 0)) < 1e-10);
 }
 
 //=============================================================================================================
@@ -186,7 +178,7 @@ void TestSourceEstimateTypes::testVectorProjectNormals()
 void TestSourceEstimateTypes::testVectorOrientation()
 {
     VectorSourceEstimate vstc;
-    QCOMPARE(vstc.orientationType, SourceOrientation::Free);
+    MNE_COMPARE(vstc.orientationType, SourceOrientation::Free);
 }
 
 //=============================================================================================================
@@ -212,10 +204,10 @@ void TestSourceEstimateTypes::testVectorMatchesMnePython()
     const SourceEstimate mag = vstc.magnitude();
     const SourceEstimate proj = vstc.projectToNormals(nn);
     for (int k = 0; k < 6; ++k) {
-        QVERIFY(std::abs(mag.data(k / 3, k % 3) - magnitude[k]) < 1e-12);
-        QVERIFY(std::abs(proj.data(k / 3, k % 3) - project[k]) < 1e-7);
+        MNE_VERIFY(std::abs(mag.data(k / 3, k % 3) - magnitude[k]) < 1e-12);
+        MNE_VERIFY(std::abs(proj.data(k / 3, k % 3) - project[k]) < 1e-7);
     }
-    QVERIFY(mag.vertices == make_indices<VertexIndex>(verts));
+    MNE_VERIFY(mag.vertices == make_indices<VertexIndex>(verts));
 }
 
 //=============================================================================================================
@@ -228,8 +220,8 @@ void TestSourceEstimateTypes::testVolumeConstruct()
     VectorXi verts = VectorXi::LinSpaced(nVox, 0, nVox - 1);
 
     VolSourceEstimate vol(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
-    QVERIFY(!vol.empty());
-    QCOMPARE(static_cast<int>(vol.data.rows()), nVox);
+    MNE_VERIFY(!vol.empty());
+    MNE_COMPARE(static_cast<int>(vol.data.rows()), nVox);
 }
 
 //=============================================================================================================
@@ -237,13 +229,13 @@ void TestSourceEstimateTypes::testVolumeConstruct()
 void TestSourceEstimateTypes::testVolumeShape()
 {
     VolSourceEstimate vol;
-    QVERIFY(!vol.has_shape());
+    MNE_VERIFY(!vol.has_shape());
 
     vol.set_shape({4, 5, 6});
-    QVERIFY(vol.has_shape());
-    QCOMPARE(vol.shape()[0], 4);
-    QCOMPARE(vol.shape()[1], 5);
-    QCOMPARE(vol.shape()[2], 6);
+    MNE_VERIFY(vol.has_shape());
+    MNE_COMPARE(vol.shape()[0], 4);
+    MNE_COMPARE(vol.shape()[1], 5);
+    MNE_COMPARE(vol.shape()[2], 6);
 }
 
 //=============================================================================================================
@@ -266,11 +258,11 @@ void TestSourceEstimateTypes::testVolumeToVolume()
     vol.set_shape({nx, ny, nz});
 
     VectorXd flat = vol.to_volume(0);
-    QCOMPARE(static_cast<int>(flat.size()), nTotal);
-    QVERIFY(std::abs(flat[0] - 1.0) < 1e-10);
-    QVERIFY(std::abs(flat[5] - 3.0) < 1e-10);
-    QVERIFY(std::abs(flat[13] - 5.0) < 1e-10);
-    QVERIFY(std::abs(flat[1]) < 1e-10); // Inactive voxel
+    MNE_COMPARE(static_cast<int>(flat.size()), nTotal);
+    MNE_VERIFY(std::abs(flat[0] - 1.0) < 1e-10);
+    MNE_VERIFY(std::abs(flat[5] - 3.0) < 1e-10);
+    MNE_VERIFY(std::abs(flat[13] - 5.0) < 1e-10);
+    MNE_VERIFY(std::abs(flat[1]) < 1e-10); // Inactive voxel
 }
 
 //=============================================================================================================
@@ -291,9 +283,9 @@ void TestSourceEstimateTypes::testVolumeCentreOfMass()
     vol.set_shape({nx, ny, nz});
 
     Vector3d com = vol.centre_of_mass(0);
-    QVERIFY(std::abs(com[0] - 2.0) < 1e-10);
-    QVERIFY(std::abs(com[1] - 1.0) < 1e-10);
-    QVERIFY(std::abs(com[2] - 3.0) < 1e-10);
+    MNE_VERIFY(std::abs(com[0] - 2.0) < 1e-10);
+    MNE_VERIFY(std::abs(com[1] - 1.0) < 1e-10);
+    MNE_VERIFY(std::abs(com[2] - 3.0) < 1e-10);
 }
 
 //=============================================================================================================
@@ -301,7 +293,7 @@ void TestSourceEstimateTypes::testVolumeCentreOfMass()
 void TestSourceEstimateTypes::testVolumeSourceSpaceType()
 {
     VolSourceEstimate vol;
-    QCOMPARE(vol.sourceSpaceType, SourceSpaceType::Volume);
+    MNE_COMPARE(vol.sourceSpaceType, SourceSpaceType::Volume);
 }
 
 //=============================================================================================================
@@ -314,7 +306,7 @@ void TestSourceEstimateTypes::testVolumeNoShape()
     VolSourceEstimate vol(data, make_indices<VertexIndex>(verts), 0.0f, 0.001f);
 
     VectorXd flat = vol.to_volume(0);
-    QCOMPARE(static_cast<int>(flat.size()), 0);
+    MNE_COMPARE(static_cast<int>(flat.size()), 0);
 }
 
 //=============================================================================================================
@@ -323,5 +315,4 @@ void TestSourceEstimateTypes::cleanupTestCase()
 {
 }
 
-QTEST_GUILESS_MAIN(TestSourceEstimateTypes)
-#include "test_source_estimate_types.moc"
+MNE_TEST_MAIN(TestSourceEstimateTypes, MNE_TEST(testVectorConstruct), MNE_TEST(testVectorNVertices), MNE_TEST(testVectorMagnitude), MNE_TEST(testVectorVertexData), MNE_TEST(testVectorProjectNormals), MNE_TEST(testVectorOrientation), MNE_TEST(testVectorMatchesMnePython), MNE_TEST(testVolumeConstruct), MNE_TEST(testVolumeShape), MNE_TEST(testVolumeToVolume), MNE_TEST(testVolumeCentreOfMass), MNE_TEST(testVolumeSourceSpaceType), MNE_TEST(testVolumeNoShape))

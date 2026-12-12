@@ -32,10 +32,11 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
+#include "../common/scoped_log_capture.h"
 #include <mne/fwd/forward.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/log.h>
-#include "../common/scoped_log_capture.h"
 #include <mne/inv/inverse_operator.h>
 #include <mne/fwd/source_space/source_spaces.h>
 #include <mne/fwd/source_space/source_space.h>
@@ -48,15 +49,7 @@
 #include <mne/fs/freesurfer_annotation_set.h>
 #include <mne/fs/freesurfer_surface_set.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QCoreApplication>
-#include <QFile>
-#include <QTemporaryDir>
+#include <mne/base/temporary_directory.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -72,6 +65,10 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <format>
+#include <vector>
+#include <string>
+#include <algorithm>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -86,23 +83,21 @@ using namespace Eigen;
  *
  * @brief Checks label restriction and clustering of forward and inverse operators.
  */
-class TestMneLabelPython : public QObject
+class TestMneLabelPython
 {
-    Q_OBJECT
-
 public:
     TestMneLabelPython() = default;
 
 private:
-    static QString dataPath(const QString& file);
-    Label label(const QString& name) const;
+    static std::string dataPath(const std::string& file);
+    Label label(const std::string& name) const;
 
     Forward m_fwd;
     FreeSurferAnnotationSet m_annot;
     std::vector<Label> m_aparc;
     Label m_v1;
 
-private slots:
+public:
     void initTestCase();
 
     void labelSourceSelection_data();
@@ -122,14 +117,14 @@ private slots:
 // DEFINE METHODS
 //=============================================================================================================
 
-QString TestMneLabelPython::dataPath(const QString& file)
+std::string TestMneLabelPython::dataPath(const std::string& file)
 {
-    return QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/" + file;
+    return mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/" + file;
 }
 
 //=============================================================================================================
 
-Label TestMneLabelPython::label(const QString& name) const
+Label TestMneLabelPython::label(const std::string& name) const
 {
     if (name == "lh.V1") {
         return m_v1;
@@ -146,137 +141,137 @@ Label TestMneLabelPython::label(const QString& name) const
 
 void TestMneLabelPython::initTestCase()
 {
-    const QString fwdPath = dataPath("Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif");
-    if (!QFile::exists(fwdPath)) {
-        QSKIP("Forward solution not found");
+    const std::string fwdPath = dataPath("Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif");
+    if (!std::filesystem::exists(mne::path_from_utf8(fwdPath))) {
+        MNE_SKIP("Forward solution not found");
     }
-    m_fwd = Forward(fwdPath.toStdU16String());
-    QVERIFY(!m_fwd.empty());
-    QVERIFY(!m_fwd.isFixedOrient());
-    QCOMPARE(m_fwd.src[0].nuse, 3956);
-    QCOMPARE(m_fwd.src[1].nuse, 3972);
+    m_fwd = Forward(fwdPath);
+    MNE_VERIFY(!m_fwd.empty());
+    MNE_VERIFY(!m_fwd.isFixedOrient());
+    MNE_COMPARE(m_fwd.src[0].nuse, 3956);
+    MNE_COMPARE(m_fwd.src[1].nuse, 3972);
 
-    QVERIFY(Label::read(dataPath("subjects/sample/label/lh.V1.label").toStdU16String(), m_v1));
+    MNE_VERIFY(Label::read(dataPath("subjects/sample/label/lh.V1.label"), m_v1));
 
-    m_annot = FreeSurferAnnotationSet(dataPath("subjects/sample/label/lh.aparc.annot").toStdU16String(), dataPath("subjects/sample/label/rh.aparc.annot").toStdU16String());
-    const FreeSurferSurfaceSet white(dataPath("subjects/sample/surf/lh.white").toStdU16String(), dataPath("subjects/sample/surf/rh.white").toStdU16String());
+    m_annot = FreeSurferAnnotationSet(dataPath("subjects/sample/label/lh.aparc.annot"), dataPath("subjects/sample/label/rh.aparc.annot"));
+    const FreeSurferSurfaceSet white(dataPath("subjects/sample/surf/lh.white"), dataPath("subjects/sample/surf/rh.white"));
     std::vector<RowVector4i> rgbas;
-    QVERIFY(m_annot.toLabels(white, m_aparc, rgbas));
+    MNE_VERIFY(m_annot.toLabels(white, m_aparc, rgbas));
 }
 
 //=============================================================================================================
 
 void TestMneLabelPython::labelSourceSelection_data()
 {
-    QTest::addColumn<QString>("name");
-    QTest::addColumn<int>("count");
-    QTest::addColumn<int>("first");
-    QTest::addColumn<int>("last");
-    QTest::addColumn<int>("firstVertno");
+    mne::test::add_column<std::string>("name");
+    mne::test::add_column<int>("count");
+    mne::test::add_column<int>("first");
+    mne::test::add_column<int>("last");
+    mne::test::add_column<int>("firstVertno");
 
     // label_src_vertno_sel: indices into the concatenated lh + rh source list.
     // For a right-hemisphere label they start after the 3956 left sources; the
     // old code offset them by the label's own vertex count (5404) instead.
-    QTest::newRow("lh.V1") << "lh.V1" << 70 << 2 << 1084 << 582;
-    QTest::newRow("superiortemporal-lh") << "superiortemporal-lh" << 138 << 1254 << 3446 << 54493;
-    QTest::newRow("superiortemporal-rh") << "superiortemporal-rh" << 149 << 5341 << 7491 << 59944;
+    mne::test::new_row("lh.V1") << "lh.V1" << 70 << 2 << 1084 << 582;
+    mne::test::new_row("superiortemporal-lh") << "superiortemporal-lh" << 138 << 1254 << 3446 << 54493;
+    mne::test::new_row("superiortemporal-rh") << "superiortemporal-rh" << 149 << 5341 << 7491 << 59944;
 }
 
 //=============================================================================================================
 
 void TestMneLabelPython::labelSourceSelection()
 {
-    QFETCH(QString, name);
-    QFETCH(int, count);
-    QFETCH(int, first);
-    QFETCH(int, last);
-    QFETCH(int, firstVertno);
+    MNE_FETCH(std::string, name);
+    MNE_FETCH(int, count);
+    MNE_FETCH(int, first);
+    MNE_FETCH(int, last);
+    MNE_FETCH(int, firstVertno);
 
     const Label l = label(name);
-    QVERIFY2(!l.empty(), qPrintable(name));
+    MNE_VERIFY2(!l.empty(), name);
 
     std::vector<SourceIndex> sel;
     const std::vector<std::vector<VertexIndex>> vertno = m_fwd.src.label_src_vertno_sel(l, sel);
 
-    QCOMPARE(static_cast<int>(sel.size()), count);
-    QCOMPARE(sel.front().value(), first);
-    QCOMPARE(sel.back().value(), last);
-    QCOMPARE(static_cast<int>(vertno[l.hemi].size()), count);
-    QCOMPARE(vertno[l.hemi].front().value(), firstVertno);
-    QCOMPARE(static_cast<int>(vertno[1 - l.hemi].size()), 0);
+    MNE_COMPARE(static_cast<int>(sel.size()), count);
+    MNE_COMPARE(sel.front().value(), first);
+    MNE_COMPARE(sel.back().value(), last);
+    MNE_COMPARE(static_cast<int>(vertno[l.hemi].size()), count);
+    MNE_COMPARE(vertno[l.hemi].front().value(), firstVertno);
+    MNE_COMPARE(static_cast<int>(vertno[1 - l.hemi].size()), 0);
 }
 
 //=============================================================================================================
 
 void TestMneLabelPython::sourceSpaceReadsLabelVertices()
 {
-    const std::optional<VectorXi> v1 = SourceSpace::read_label(dataPath("subjects/sample/label/lh.V1.label").toStdU16String());
-    QVERIFY(v1);
-    QCOMPARE(*v1, m_v1.vertices);
+    const std::optional<VectorXi> v1 = SourceSpace::read_label(dataPath("subjects/sample/label/lh.V1.label"));
+    MNE_VERIFY(v1);
+    MNE_COMPARE(*v1, m_v1.vertices);
 
-    QTemporaryDir dir;
+    mne::TemporaryDirectory dir;
     const auto rejects = [&dir](const char* name, const char* text) {
-        const std::filesystem::path path = dir.filePath(name).toStdU16String();
+        const std::filesystem::path path = dir.file_path(name);
         std::ofstream(path) << text;
         return !SourceSpace::read_label(path);
     };
-    QVERIFY(rejects("no-hash.label", "label\n1\n3 0 0 0 0\n"));
-    QVERIFY(rejects("short.label", "#!ascii\n2\n3 0 0 0 0\n"));
-    QVERIFY(rejects("negative.label", "#!ascii\n-2\n"));
-    QVERIFY(rejects("letters.label", "#!ascii\n1\nx 0 0 0 0\n"));
-    QVERIFY(!SourceSpace::read_label(dir.filePath("missing.label").toStdU16String()));
+    MNE_VERIFY(rejects("no-hash.label", "label\n1\n3 0 0 0 0\n"));
+    MNE_VERIFY(rejects("short.label", "#!ascii\n2\n3 0 0 0 0\n"));
+    MNE_VERIFY(rejects("negative.label", "#!ascii\n-2\n"));
+    MNE_VERIFY(rejects("letters.label", "#!ascii\n1\nx 0 0 0 0\n"));
+    MNE_VERIFY(!SourceSpace::read_label(dir.file_path("missing.label")));
 }
 
 //=============================================================================================================
 
 void TestMneLabelPython::pickRegions_matchesPython_data()
 {
-    QTest::addColumn<QStringList>("labels");
-    QTest::addColumn<int>("nuseLh");
-    QTest::addColumn<int>("nuseRh");
-    QTest::addColumn<double>("gainAbsSum");
-    QTest::addColumn<QList<double>>("firstRr");
-    QTest::addColumn<QList<double>>("lastRr");
+    mne::test::add_column<mne::StringList>("labels");
+    mne::test::add_column<int>("nuseLh");
+    mne::test::add_column<int>("nuseRh");
+    mne::test::add_column<double>("gainAbsSum");
+    mne::test::add_column<std::vector<double>>("firstRr");
+    mne::test::add_column<std::vector<double>>("lastRr");
 
     // mne.forward.restrict_forward_to_label(fwd, labels)
-    QTest::newRow("lh only") << QStringList{"lh.V1"} << 70 << 0 << 495998.3601547581 << QList<double>{-0.01345682260649108, -0.056182629128693914, 0.08644477516463758} << QList<double>{-0.020675333420574378, -0.016903093316528395, 0.06243761194864744};
-    QTest::newRow("rh only") << QStringList{"superiortemporal-rh"} << 0 << 149 << 1250462.4633440091 << QList<double>{0.059981437077805566, -0.0063803256266439234, 0.06841191879069775} << QList<double>{0.03484627047157732, 0.04595065929692144, 0.02361936359956074};
-    QTest::newRow("both") << QStringList{"lh.V1", "superiortemporal-rh"} << 70 << 149 << 1746460.8234987673 << QList<double>{-0.01345682260649108, -0.056182629128693914, 0.08644477516463758} << QList<double>{0.03484627047157732, 0.04595065929692144, 0.02361936359956074};
+    mne::test::new_row("lh only") << mne::StringList{"lh.V1"} << 70 << 0 << 495998.3601547581 << std::vector<double>{-0.01345682260649108, -0.056182629128693914, 0.08644477516463758} << std::vector<double>{-0.020675333420574378, -0.016903093316528395, 0.06243761194864744};
+    mne::test::new_row("rh only") << mne::StringList{"superiortemporal-rh"} << 0 << 149 << 1250462.4633440091 << std::vector<double>{0.059981437077805566, -0.0063803256266439234, 0.06841191879069775} << std::vector<double>{0.03484627047157732, 0.04595065929692144, 0.02361936359956074};
+    mne::test::new_row("both") << mne::StringList{"lh.V1", "superiortemporal-rh"} << 70 << 149 << 1746460.8234987673 << std::vector<double>{-0.01345682260649108, -0.056182629128693914, 0.08644477516463758} << std::vector<double>{0.03484627047157732, 0.04595065929692144, 0.02361936359956074};
 }
 
 //=============================================================================================================
 
 void TestMneLabelPython::pickRegions_matchesPython()
 {
-    QFETCH(QStringList, labels);
-    QFETCH(int, nuseLh);
-    QFETCH(int, nuseRh);
-    QFETCH(double, gainAbsSum);
-    QFETCH(QList<double>, firstRr);
-    QFETCH(QList<double>, lastRr);
+    MNE_FETCH(mne::StringList, labels);
+    MNE_FETCH(int, nuseLh);
+    MNE_FETCH(int, nuseRh);
+    MNE_FETCH(double, gainAbsSum);
+    MNE_FETCH(std::vector<double>, firstRr);
+    MNE_FETCH(std::vector<double>, lastRr);
 
     std::vector<Label> picked;
-    for (const QString& name : labels) {
+    for (const std::string& name : labels) {
         picked.push_back(label(name));
     }
 
     const Forward f = m_fwd.pick_regions(picked);
     const int nsrc = nuseLh + nuseRh;
 
-    QCOMPARE(f.nsource, nsrc);
-    QCOMPARE(static_cast<int>(f.sol.data.cols()), 3 * nsrc);
-    QCOMPARE(f.sol.ncol, 3 * nsrc);
-    QCOMPARE(static_cast<int>(f.source_rr.rows()), nsrc);
+    MNE_COMPARE(f.nsource, nsrc);
+    MNE_COMPARE(static_cast<int>(f.sol.data.cols()), 3 * nsrc);
+    MNE_COMPARE(f.sol.ncol, 3 * nsrc);
+    MNE_COMPARE(static_cast<int>(f.source_rr.rows()), nsrc);
     // Free orientation: three normals per source, as in mne-python.
-    QCOMPARE(static_cast<int>(f.source_nn.rows()), 3 * nsrc);
+    MNE_COMPARE(static_cast<int>(f.source_nn.rows()), 3 * nsrc);
 
-    QCOMPARE(f.src[0].nuse, nuseLh);
-    QCOMPARE(f.src[1].nuse, nuseRh);
-    QCOMPARE(f.src[0].inuse.sum(), nuseLh);
-    QCOMPARE(f.src[1].inuse.sum(), nuseRh);
+    MNE_COMPARE(f.src[0].nuse, nuseLh);
+    MNE_COMPARE(f.src[1].nuse, nuseRh);
+    MNE_COMPARE(f.src[0].inuse.sum(), nuseLh);
+    MNE_COMPARE(f.src[1].inuse.sum(), nuseRh);
     for (int h = 0; h < 2; ++h) {
         for (const VertexIndex vertex : f.src[h].vertno) {
-            QCOMPARE(f.src[h].inuse(vertex.value()), 1);
+            MNE_COMPARE(f.src[h].inuse(vertex.value()), 1);
         }
     }
 
@@ -284,12 +279,12 @@ void TestMneLabelPython::pickRegions_matchesPython()
     // agree to summation order (~1e-12 relative); 1e-9 catches one column
     // taken from a neighbouring source.
     const double sum = f.sol.data.cwiseAbs().sum();
-    QVERIFY2(std::fabs(sum - gainAbsSum) < 1e-9 * gainAbsSum, qPrintable(QString("gain abs sum %1, mne-python %2").arg(sum, 0, 'g', 17).arg(gainAbsSum, 0, 'g', 17)));
+    MNE_VERIFY2(std::fabs(sum - gainAbsSum) < 1e-9 * gainAbsSum, std::format("gain abs sum {:.17g}, mne-python {:.17g}", sum, gainAbsSum));
 
     // Positions are float32, so compare at float precision.
     for (int c = 0; c < 3; ++c) {
-        QVERIFY(std::fabs(f.source_rr(0, c) - firstRr.at(c)) < 1e-7);
-        QVERIFY(std::fabs(f.source_rr(nsrc - 1, c) - lastRr.at(c)) < 1e-7);
+        MNE_VERIFY(std::fabs(f.source_rr(0, c) - firstRr.at(c)) < 1e-7);
+        MNE_VERIFY(std::fabs(f.source_rr(nsrc - 1, c) - lastRr.at(c)) < 1e-7);
     }
 }
 
@@ -297,16 +292,16 @@ void TestMneLabelPython::pickRegions_matchesPython()
 
 void TestMneLabelPython::sourcePositionsByLabel()
 {
-    const FreeSurferSurfaceSet white(dataPath("subjects/sample/surf/lh.white").toStdU16String(), dataPath("subjects/sample/surf/rh.white").toStdU16String());
+    const FreeSurferSurfaceSet white(dataPath("subjects/sample/surf/lh.white"), dataPath("subjects/sample/surf/rh.white"));
 
-    QVERIFY(m_fwd.getSourcePositionsByLabel({}, white).rows() == 0);
-    QVERIFY(m_fwd.getSourcePositionsByLabel({m_v1}, FreeSurferSurfaceSet()).rows() == 0);
+    MNE_VERIFY(m_fwd.getSourcePositionsByLabel({}, white).rows() == 0);
+    MNE_VERIFY(m_fwd.getSourcePositionsByLabel({m_v1}, FreeSurferSurfaceSet()).rows() == 0);
 
     // One row per source of the label, taken from the given surface.
     const MatrixX3f pos = m_fwd.getSourcePositionsByLabel({m_v1, label("superiortemporal-rh")}, white);
-    QCOMPARE(static_cast<int>(pos.rows()), 70 + 149);
+    MNE_COMPARE(static_cast<int>(pos.rows()), 70 + 149);
     const Vector3f expected = white[0].rr().row(582).transpose() - white[0].offset();
-    QVERIFY((pos.row(0).transpose() - expected).norm() < 1e-6f);
+    MNE_VERIFY((pos.row(0).transpose() - expected).norm() < 1e-6f);
 }
 
 //=============================================================================================================
@@ -319,104 +314,104 @@ void TestMneLabelPython::clusterForward_invariants()
     // sqeuclidean centroids are means (cityblock would give medians).
     MatrixXd D;
     const Forward c = small.cluster_forward_solution(m_annot, 40, D, Covariance(), Info(), "sqeuclidean");
-    QVERIFY(c.isClustered());
+    MNE_VERIFY(c.isClustered());
 
     int nClusters = 0;
     int nAssigned = 0;
     for (int h = 0; h < 2; ++h) {
         const ForwardClusterInfo& info = c.src.hemisphereAt(h)->cluster_info;
         nClusters += static_cast<int>(info.clusterVertnos.size());
-        QCOMPARE(info.centroidVertno.size(), info.clusterVertnos.size());
+        MNE_COMPARE(info.centroidVertno.size(), info.clusterVertnos.size());
         // A cluster's source stands on its centroid, a vertex; the id of its label is kept apart
-        QVERIFY(c.src[h].vertno == info.centroidVertno);
-        QCOMPARE(info.clusterLabelIds.size(), info.clusterVertnos.size());
+        MNE_VERIFY(c.src[h].vertno == info.centroidVertno);
+        MNE_COMPARE(info.clusterLabelIds.size(), info.clusterVertnos.size());
         for (int k = 0; k < std::ssize(info.clusterVertnos); ++k) {
             const auto cluster = static_cast<std::size_t>(k);
             nAssigned += static_cast<int>(info.clusterVertnos[cluster].size());
             // Every centroid is one of the region's own sources, a vertex of its cluster, inside the cluster's label
-            QVERIFY(std::ranges::contains(small.src[h].vertno, info.centroidVertno[cluster]));
-            QVERIFY(std::ranges::contains(info.clusterVertnos[cluster], info.centroidVertno[cluster]));
-            QCOMPARE(m_annot[h].getLabelIds()(info.centroidVertno[cluster].value()), info.clusterLabelIds[cluster].value());
+            MNE_VERIFY(std::ranges::contains(small.src[h].vertno, info.centroidVertno[cluster]));
+            MNE_VERIFY(std::ranges::contains(info.clusterVertnos[cluster], info.centroidVertno[cluster]));
+            MNE_COMPARE(m_annot[h].getLabelIds()(info.centroidVertno[cluster].value()), info.clusterLabelIds[cluster].value());
         }
     }
 
     // Each source lands in exactly one cluster, and no region holds more than
     // the requested cluster size on average.
-    QCOMPARE(nAssigned, small.nsource);
-    QCOMPARE(c.nsource, nClusters);
-    QCOMPARE(static_cast<int>(c.sol.data.cols()), 3 * nClusters);
-    QVERIFY(nClusters >= (small.nsource + 39) / 40);
+    MNE_COMPARE(nAssigned, small.nsource);
+    MNE_COMPARE(c.nsource, nClusters);
+    MNE_COMPARE(static_cast<int>(c.sol.data.cols()), 3 * nClusters);
+    MNE_VERIFY(nClusters >= (small.nsource + 39) / 40);
 
     // D averages the sources of each cluster: columns sum to one per
     // orientation, each source contributes to exactly one cluster.
-    QCOMPARE(static_cast<int>(D.rows()), 3 * small.nsource);
-    QCOMPARE(static_cast<int>(D.cols()), 3 * nClusters);
-    QVERIFY((D.colwise().sum().array() - 1.0).abs().maxCoeff() < 1e-12);
-    QVERIFY(((D.array() > 0).rowwise().count() == 1).all());
+    MNE_COMPARE(static_cast<int>(D.rows()), 3 * small.nsource);
+    MNE_COMPARE(static_cast<int>(D.cols()), 3 * nClusters);
+    MNE_VERIFY((D.colwise().sum().array() - 1.0).abs().maxCoeff() < 1e-12);
+    MNE_VERIFY(((D.array() > 0).rowwise().count() == 1).all());
 
     // The clustered gain is the cluster average of the original gain columns.
-    QVERIFY((c.sol.data - small.sol.data * D).cwiseAbs().maxCoeff() < 1e-9 * small.sol.data.cwiseAbs().maxCoeff());
+    MNE_VERIFY((c.sol.data - small.sol.data * D).cwiseAbs().maxCoeff() < 1e-9 * small.sol.data.cwiseAbs().maxCoeff());
 
     // Surface orientation, as make_inverse_operator applies it, rotates every cluster into the
     // frame of its centroid's normal (it read past vertno before nuse followed the clustering).
-    QCOMPARE(c.src[0].nuse + c.src[1].nuse, nClusters);
+    MNE_COMPARE(c.src[0].nuse + c.src[1].nuse, nClusters);
     Forward surf = c;
     surf.convert_to_surf_ori();
-    QCOMPARE(static_cast<int>(surf.source_rr.rows()), nClusters);
+    MNE_COMPARE(static_cast<int>(surf.source_rr.rows()), nClusters);
     for (int h = 0, row = 0; h < 2; ++h) {
         const ForwardClusterInfo& info = c.src.hemisphereAt(h)->cluster_info;
         for (int k = 0; k < std::ssize(info.centroidVertno); ++k, ++row) {
             const int v = info.centroidVertno[static_cast<std::size_t>(k)].value();
-            QVERIFY((surf.source_rr.row(row) - small.src[h].rr.row(v)).norm() < 1e-6f);
-            QVERIFY(std::abs(surf.source_nn.row(3 * row + 2).dot(small.src[h].nn.row(v)) - 1.0f) < 1e-4f);
+            MNE_VERIFY((surf.source_rr.row(row) - small.src[h].rr.row(v)).norm() < 1e-6f);
+            MNE_VERIFY(std::abs(surf.source_nn.row(3 * row + 2).dot(small.src[h].nn.row(v)) - 1.0f) < 1e-4f);
         }
     }
 
     // With a noise covariance the clusters are found on the whitened gain (MEG and EEG in
     // comparable units) but the centroids remain averages of the original gain.
-    const Covariance cov = read_cov(dataPath("MEG/sample/sample_audvis-cov.fif").toStdString()).value();
-    const Evoked evoked = read_evoked(dataPath("MEG/sample/sample_audvis-ave.fif").toStdU16String(), 0).value();
+    const Covariance cov = read_cov(dataPath("MEG/sample/sample_audvis-cov.fif")).value();
+    const Evoked evoked = read_evoked(dataPath("MEG/sample/sample_audvis-ave.fif"), 0).value();
     MatrixXd Dw;
     const Forward cw = small.cluster_forward_solution(m_annot, 40, Dw, cov, evoked.info, "cityblock");
-    QVERIFY(cw.isClustered());
-    QCOMPARE(static_cast<int>(Dw.rows()), 3 * small.nsource);
-    QVERIFY((Dw.colwise().sum().array() - 1.0).abs().maxCoeff() < 1e-12);
-    QVERIFY(((Dw.array() > 0).rowwise().count() == 1).all());
-    QVERIFY((cw.sol.data - small.sol.data * Dw).cwiseAbs().maxCoeff() < 1e-9 * small.sol.data.cwiseAbs().maxCoeff());
+    MNE_VERIFY(cw.isClustered());
+    MNE_COMPARE(static_cast<int>(Dw.rows()), 3 * small.nsource);
+    MNE_VERIFY((Dw.colwise().sum().array() - 1.0).abs().maxCoeff() < 1e-12);
+    MNE_VERIFY(((Dw.array() > 0).rowwise().count() == 1).all());
+    MNE_VERIFY((cw.sol.data - small.sol.data * Dw).cwiseAbs().maxCoeff() < 1e-9 * small.sol.data.cwiseAbs().maxCoeff());
 
     // Fixed orientation is not supported and returns the input unchanged.
     Forward fixed = small;
     fixed.source_ori = FIFFV_MNE_FIXED_ORI;
     MatrixXd Df;
     ScopedLogCapture capture;
-    QVERIFY(!fixed.cluster_forward_solution(m_annot, 40, Df, Covariance(), Info()).isClustered());
-    QVERIFY2(capture.contains(mne::Log::Level::Warning, "Error: Fixed orientation not implemented yet!"), capture.dump().c_str());
+    MNE_VERIFY(!fixed.cluster_forward_solution(m_annot, 40, Df, Covariance(), Info()).isClustered());
+    MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "Error: Fixed orientation not implemented yet!"), capture.dump().c_str());
 }
 
 //=============================================================================================================
 
 void TestMneLabelPython::assembleKernel_label_data()
 {
-    QTest::addColumn<QString>("method");
-    QTest::addColumn<QString>("name");
+    mne::test::add_column<std::string>("method");
+    mne::test::add_column<std::string>("name");
 
-    QTest::newRow("MNE lh") << "MNE" << "lh.V1";
-    QTest::newRow("dSPM lh") << "dSPM" << "lh.V1";
-    QTest::newRow("dSPM rh") << "dSPM" << "superiortemporal-rh";
-    QTest::newRow("sLORETA rh") << "sLORETA" << "superiortemporal-rh";
+    mne::test::new_row("MNE lh") << "MNE" << "lh.V1";
+    mne::test::new_row("dSPM lh") << "dSPM" << "lh.V1";
+    mne::test::new_row("dSPM rh") << "dSPM" << "superiortemporal-rh";
+    mne::test::new_row("sLORETA rh") << "sLORETA" << "superiortemporal-rh";
 }
 
 //=============================================================================================================
 
 void TestMneLabelPython::assembleKernel_label()
 {
-    QFETCH(QString, method);
-    QFETCH(QString, name);
+    MNE_FETCH(std::string, method);
+    MNE_FETCH(std::string, name);
 
-    const QString covPath = dataPath("MEG/sample/sample_audvis-cov.fif");
-    const QString avePath = dataPath("MEG/sample/sample_audvis-ave.fif");
-    const Covariance cov = read_cov(covPath.toStdString()).value();
-    const Evoked evoked = read_evoked(avePath.toStdU16String(), 0).value();
+    const std::string covPath = dataPath("MEG/sample/sample_audvis-cov.fif");
+    const std::string avePath = dataPath("MEG/sample/sample_audvis-ave.fif");
+    const Covariance cov = read_cov(covPath).value();
+    const Evoked evoked = read_evoked(avePath, 0).value();
 
     // A restricted forward keeps the inverse small while leaving sources in
     // both hemispheres, so the rh offset is exercised.
@@ -429,13 +424,13 @@ void TestMneLabelPython::assembleKernel_label()
     MatrixXd kFull;
     SparseMatrix<double> nnFull;
     std::vector<std::vector<VertexIndex>> vFull;
-    QVERIFY(prepared.assemble_kernel(Label(), method.toStdString(), false, kFull, nnFull, vFull));
+    MNE_VERIFY(prepared.assemble_kernel(Label(), method, false, kFull, nnFull, vFull));
 
     const Label l = label(name);
     MatrixXd kLabel;
     SparseMatrix<double> nnLabel;
     std::vector<std::vector<VertexIndex>> vLabel;
-    QVERIFY(prepared.assemble_kernel(l, method.toStdString(), false, kLabel, nnLabel, vLabel));
+    MNE_VERIFY(prepared.assemble_kernel(l, method, false, kLabel, nnLabel, vLabel));
 
     // The label kernel is the label's rows of the full kernel, the same rows
     // mne-python's _assemble_kernel selects with src_sel. It is computed by a
@@ -443,20 +438,20 @@ void TestMneLabelPython::assembleKernel_label()
     // platform), not bitwise.
     std::vector<SourceIndex> sel;
     prepared.src.label_src_vertno_sel(l, sel);
-    QCOMPARE(static_cast<int>(kLabel.rows()), 3 * static_cast<int>(sel.size()));
-    QCOMPARE(kLabel.cols(), kFull.cols());
+    MNE_COMPARE(static_cast<int>(kLabel.rows()), 3 * static_cast<int>(sel.size()));
+    MNE_COMPARE(kLabel.cols(), kFull.cols());
     const int hemiOffset = l.hemi == 1 ? static_cast<int>(vFull[0].size()) : 0;
-    QCOMPARE(static_cast<int>(vLabel[l.hemi].size()), static_cast<int>(sel.size()));
+    MNE_COMPARE(static_cast<int>(vLabel[l.hemi].size()), static_cast<int>(sel.size()));
     for (int i = 0; i < std::ssize(sel); ++i) {
         const int source = sel[static_cast<std::size_t>(i)].value();
         const MatrixXd rowsFull = kFull.block(3 * source, 0, 3, kFull.cols());
-        QVERIFY2((kLabel.block(3 * i, 0, 3, kLabel.cols()) - rowsFull).norm() <= 1e-10 * rowsFull.norm(),
-                 qPrintable(QStringLiteral("label source %1").arg(i)));
-        QVERIFY(vLabel[l.hemi][static_cast<std::size_t>(i)] == vFull[l.hemi][static_cast<std::size_t>(source - hemiOffset)]);
+        MNE_VERIFY2((kLabel.block(3 * i, 0, 3, kLabel.cols()) - rowsFull).norm() <= 1e-10 * rowsFull.norm(),
+                    std::format("label source {}", i));
+        MNE_VERIFY(vLabel[l.hemi][static_cast<std::size_t>(i)] == vFull[l.hemi][static_cast<std::size_t>(source - hemiOffset)]);
     }
 
     if (method == "MNE") {
-        QCOMPARE(static_cast<int>(nnLabel.rows()), 0);
+        MNE_COMPARE(static_cast<int>(nnLabel.rows()), 0);
 
         // The resolution matrix K G of a loose inverse: K and G in surface coordinates. mne-python
         // make_inverse_resolution_matrix(fwd, inv, "MNE", 1/9) on make_inverse_operator(..., loose=0.2, depth=0.8)
@@ -464,35 +459,35 @@ void TestMneLabelPython::assembleKernel_label()
         // not depend on the per-source basis: trace 43.488585536748346, norm 7.8792209245077.
         prepared.getKernel() = kFull;
         const MatrixXd R = ResolutionMatrix::compute(fwd, prepared, evoked.info);
-        QCOMPARE(R.rows(), kFull.rows());
-        QCOMPARE(R.cols(), fwd.sol.data.cols());
+        MNE_COMPARE(R.rows(), kFull.rows());
+        MNE_COMPARE(R.cols(), fwd.sol.data.cols());
         // Only the inverse's 364 good channels of the 366-row forward enter K G.
-        QCOMPARE(static_cast<int>(prepared.eigen_fields.col_names.size()), 364);
+        MNE_COMPARE(static_cast<int>(prepared.eigen_fields.col_names.size()), 364);
         Forward surfFwd = fwd;
         surfFwd.convert_to_surf_ori();
         MatrixXd G(364, fwd.sol.data.cols());
         for (int c = 0; c < 364; ++c)
             G.row(c) = surfFwd.sol.data.row(mne::channel_index(surfFwd.sol.row_names, prepared.eigen_fields.col_names[c]));
-        QVERIFY((R - kFull * G).norm() <= 1e-12 * R.norm());
-        QVERIFY2(std::abs(R.trace() - 43.488585536748346) <= 1e-5 * 43.488585536748346, qPrintable(QString::number(R.trace(), 'g', 17)));
-        QVERIFY2(std::abs(R.norm() - 7.8792209245077) <= 1e-5 * 7.8792209245077, qPrintable(QString::number(R.norm(), 'g', 17)));
+        MNE_VERIFY((R - kFull * G).norm() <= 1e-12 * R.norm());
+        MNE_VERIFY2(std::abs(R.trace() - 43.488585536748346) <= 1e-5 * 43.488585536748346, std::format("{:.17g}", R.trace()));
+        MNE_VERIFY2(std::abs(R.norm() - 7.8792209245077) <= 1e-5 * 7.8792209245077, std::format("{:.17g}", R.norm()));
 
         ScopedLogCapture capture;
-        QVERIFY(ResolutionMatrix::compute(fwd, inv, evoked.info).size() == 0);
-        QVERIFY2(capture.contains(mne::Log::Level::Warning, "Inverse kernel is empty"), capture.dump().c_str());
+        MNE_VERIFY(ResolutionMatrix::compute(fwd, inv, evoked.info).size() == 0);
+        MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "Inverse kernel is empty"), capture.dump().c_str());
         capture.clear();
-        QVERIFY(ResolutionMatrix::compute(Forward(), prepared, evoked.info).size() == 0);
-        QVERIFY2(capture.contains(mne::Log::Level::Warning, "[ResolutionMatrix::compute] Forward solution is empty."), capture.dump().c_str());
+        MNE_VERIFY(ResolutionMatrix::compute(Forward(), prepared, evoked.info).size() == 0);
+        MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "[ResolutionMatrix::compute] Forward solution is empty."), capture.dump().c_str());
         const Forward noMeg = fwd.pick_channels({}, StringList(fwd.sol.row_names.begin() + 0, fwd.sol.row_names.begin() + 0 + 306));
         capture.clear();
-        QVERIFY(ResolutionMatrix::compute(noMeg, prepared, evoked.info).size() == 0);
-        QVERIFY2(capture.contains(mne::Log::Level::Warning, std::regex("Channel MEG \\d+ is not in the forward solution")), capture.dump().c_str());
+        MNE_VERIFY(ResolutionMatrix::compute(noMeg, prepared, evoked.info).size() == 0);
+        MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, std::regex("Channel MEG \\d+ is not in the forward solution")), capture.dump().c_str());
     } else {
-        QCOMPARE(static_cast<int>(nnLabel.rows()), static_cast<int>(sel.size()));
-        QCOMPARE(static_cast<int>(nnLabel.cols()), static_cast<int>(sel.size()));
+        MNE_COMPARE(static_cast<int>(nnLabel.rows()), static_cast<int>(sel.size()));
+        MNE_COMPARE(static_cast<int>(nnLabel.cols()), static_cast<int>(sel.size()));
         for (int i = 0; i < std::ssize(sel); ++i) {
-            QCOMPARE(nnLabel.coeff(i, i), nnFull.coeff(sel[static_cast<std::size_t>(i)].value(), sel[static_cast<std::size_t>(i)].value()));
-            QVERIFY(nnLabel.coeff(i, i) > 0.0);
+            MNE_COMPARE(nnLabel.coeff(i, i), nnFull.coeff(sel[static_cast<std::size_t>(i)].value(), sel[static_cast<std::size_t>(i)].value()));
+            MNE_VERIFY(nnLabel.coeff(i, i) > 0.0);
         }
     }
 }
@@ -501,9 +496,9 @@ void TestMneLabelPython::assembleKernel_label()
 
 void TestMneLabelPython::clusterKernel_invariants()
 {
-    const QString covPath = dataPath("MEG/sample/sample_audvis-cov.fif");
-    const Covariance cov = read_cov(covPath.toStdString()).value();
-    const Evoked evoked = read_evoked(dataPath("MEG/sample/sample_audvis-ave.fif").toStdU16String(), 0).value();
+    const std::string covPath = dataPath("MEG/sample/sample_audvis-cov.fif");
+    const Covariance cov = read_cov(covPath).value();
+    const Evoked evoked = read_evoked(dataPath("MEG/sample/sample_audvis-ave.fif"), 0).value();
 
     const Forward fwd = m_fwd.pick_regions({m_v1, label("superiortemporal-rh")});
     InverseOperator inv = InverseOperator::make_inverse_operator(evoked.info, fwd, cov, 0.2f, 0.8f, false, true)
@@ -511,23 +506,22 @@ void TestMneLabelPython::clusterKernel_invariants()
     MatrixXd K;
     SparseMatrix<double> nn;
     std::vector<std::vector<VertexIndex>> v;
-    QVERIFY(inv.assemble_kernel(Label(), "MNE", false, K, nn, v));
+    MNE_VERIFY(inv.assemble_kernel(Label(), "MNE", false, K, nn, v));
 
     MatrixXd D;
     const MatrixXd clusteredMT = inv.cluster_kernel(m_annot, 40, D, "sqeuclidean");
 
-    QCOMPARE(static_cast<int>(D.rows()), static_cast<int>(K.rows()));
-    QCOMPARE(clusteredMT.cols(), D.cols());
-    QCOMPARE(clusteredMT.rows(), K.cols());
-    QVERIFY((D.colwise().sum().array() - 1.0).abs().maxCoeff() < 1e-12);
-    QVERIFY(((D.array() > 0).rowwise().count() == 1).all());
+    MNE_COMPARE(static_cast<int>(D.rows()), static_cast<int>(K.rows()));
+    MNE_COMPARE(clusteredMT.cols(), D.cols());
+    MNE_COMPARE(clusteredMT.rows(), K.cols());
+    MNE_VERIFY((D.colwise().sum().array() - 1.0).abs().maxCoeff() < 1e-12);
+    MNE_VERIFY(((D.array() > 0).rowwise().count() == 1).all());
     // Cluster centroids are the means of the clustered kernel rows.
-    QVERIFY((clusteredMT - K.transpose() * D).cwiseAbs().maxCoeff() < 1e-9 * K.cwiseAbs().maxCoeff());
+    MNE_VERIFY((clusteredMT - K.transpose() * D).cwiseAbs().maxCoeff() < 1e-9 * K.cwiseAbs().maxCoeff());
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMneLabelPython)
-#include "test_mne_label_python.moc"
+MNE_TEST_MAIN(TestMneLabelPython, MNE_TEST_DATA(labelSourceSelection), MNE_TEST_DATA(pickRegions_matchesPython), MNE_TEST(sourcePositionsByLabel), MNE_TEST(sourceSpaceReadsLabelVertices), MNE_TEST(clusterForward_invariants), MNE_TEST_DATA(assembleKernel_label), MNE_TEST(clusterKernel_invariants))

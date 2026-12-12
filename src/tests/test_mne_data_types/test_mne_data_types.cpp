@@ -2,14 +2,11 @@
 // Copyright (c) 2010-2026 MNE-CPP Authors
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <charconv>
 #include <format>
 #include <memory>
 #include <sstream>
-#include <QBuffer>
-#include <QTemporaryDir>
-#include <QDir>
 #include <Eigen/Dense>
 #include <Eigen/SparseCore>
 
@@ -50,58 +47,63 @@
 #include <mne/io/fiff/fiff_trans_io.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <string>
+#include <cmath>
+#include <filesystem>
+#include <utility>
+#include <cstdint>
 
 using namespace mne;
 using namespace Eigen;
 
-class TestMneDataTypes : public QObject
+class TestMneDataTypes
 {
-    Q_OBJECT
-
 private:
-    QString dataPath;
+    std::string dataPath;
 
-private slots:
+public:
     void initTestCase()
     {
-        dataPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
+        dataPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
     }
 
     void sourceSpace_filterLogsOmittedPoints()
     {
-        const QString src = dataPath + "/subjects/sample/bem/sample-oct-6-src.fif";
-        const QString bem = dataPath + "/subjects/sample/bem/sample-5120-bem.fif";
-        const QString trans = dataPath + "/MEG/sample/all-trans.fif";
-        if (!QFile::exists(src) || !QFile::exists(bem) || !QFile::exists(trans))
-            QSKIP("Sample source space, BEM or transformation not found");
-        const mne::Transform mriHeadT = read_trans(trans.toStdU16String(), FIFFV_COORD_MRI, FIFFV_COORD_HEAD).value();
+        const std::string src = dataPath + "/subjects/sample/bem/sample-oct-6-src.fif";
+        const std::string bem = dataPath + "/subjects/sample/bem/sample-5120-bem.fif";
+        const std::string trans = dataPath + "/MEG/sample/all-trans.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(src)) || !std::filesystem::exists(mne::path_from_utf8(bem)) || !std::filesystem::exists(mne::path_from_utf8(trans)))
+            MNE_SKIP("Sample source space, BEM or transformation not found");
+        const mne::Transform mriHeadT = read_trans(trans, FIFFV_COORD_MRI, FIFFV_COORD_HEAD).value();
 
         // The threaded filter must log the same points in the same order as the serial one.
         std::string logs[2];
         for (const bool threads : {false, true}) {
             std::vector<std::unique_ptr<SourceSpace>> spaces;
-            QCOMPARE(SourceSpace::read_source_spaces(src.toStdU16String(), spaces), 0);
+            MNE_COMPARE(SourceSpace::read_source_spaces(src, spaces), 0);
             std::ostringstream log;
-            QCOMPARE(SourceSpace::filter_source_spaces(0.005f, bem.toStdU16String(), mriHeadT, spaces, &log, threads), 0);
-            QCOMPARE(spaces[0]->nuse + spaces[1]->nuse, 3732 + 3766);
+            MNE_COMPARE(SourceSpace::filter_source_spaces(0.005f, bem, mriHeadT, spaces, &log, threads), 0);
+            MNE_COMPARE(spaces[0]->nuse + spaces[1]->nuse, 3732 + 3766);
             logs[threads] = log.str();
         }
-        QCOMPARE(logs[1], logs[0]);
+        MNE_COMPARE(logs[1], logs[0]);
 
         // MNE-C mne_filter_source_spaces: one "%10.3f %10.3f %10.3f\n" line per omitted point, in mm
         std::istringstream lines(logs[0]);
         int count = 0;
         for (std::string line; std::getline(lines, line); ++count) {
-            QCOMPARE(line.size(), std::size_t{32});
+            MNE_COMPARE(line.size(), std::size_t{32});
             float xyz[3] = {};
             for (std::size_t c = 0; c < 3; ++c) {
                 const std::string_view field = std::string_view(line).substr(11 * c, 10);
                 const char* first = field.data() + field.find_first_not_of(' ');
-                QVERIFY2(std::from_chars(first, field.data() + field.size(), xyz[c]).ec == std::errc(), line.c_str());
+                MNE_VERIFY2(std::from_chars(first, field.data() + field.size(), xyz[c]).ec == std::errc(), line.c_str());
             }
-            QCOMPARE(std::format("{:10.3f} {:10.3f} {:10.3f}", xyz[0], xyz[1], xyz[2]), line);
+            MNE_COMPARE(std::format("{:10.3f} {:10.3f} {:10.3f}", xyz[0], xyz[1], xyz[2]), line);
         }
-        QCOMPARE(count, 2 * 4098 - 3732 - 3766);
+        MNE_COMPARE(count, 2 * 4098 - 3732 - 3766);
     }
 
     //=========================================================================
@@ -110,49 +112,49 @@ private slots:
     void sourceSpace_defaultCtor()
     {
         SourceSpaces ss;
-        QVERIFY(ss.empty());
-        QCOMPARE(ss.size(), 0);
+        MNE_VERIFY(ss.empty());
+        MNE_COMPARE(ss.size(), 0);
     }
 
     void sourceSpace_copyCtor()
     {
         SourceSpaces ss;
         SourceSpaces copy(ss);
-        QVERIFY(copy.empty());
+        MNE_VERIFY(copy.empty());
     }
 
     void sourceSpace_clear()
     {
         SourceSpaces ss;
         ss.clear();
-        QVERIFY(ss.empty());
+        MNE_VERIFY(ss.empty());
     }
 
     void sourceSpace_equality()
     {
         SourceSpaces ss1, ss2;
-        QVERIFY(ss1 == ss2);
+        MNE_VERIFY(ss1 == ss2);
     }
 
     void sourceSpace_getVertno()
     {
         SourceSpaces ss;
         std::vector<std::vector<VertexIndex>> vertno = ss.get_vertno();
-        QCOMPARE(vertno.size(), 0);
+        MNE_COMPARE(vertno.size(), 0);
     }
 
     void sourceSpace_readFromFile()
     {
-        QString srcPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-oct-6-src.fif";
-        if (!QFile::exists(srcPath)) {
-            QSKIP("Source space file not found");
+        std::string srcPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-oct-6-src.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(srcPath))) {
+            MNE_SKIP("Source space file not found");
         }
 
-        const SourceSpaces ss(srcPath.toStdU16String());
-        QCOMPARE(ss.size(), 2);
+        const SourceSpaces ss(srcPath);
+        MNE_COMPARE(ss.size(), 2);
         std::vector<std::vector<VertexIndex>> vertno = ss.get_vertno();
-        QCOMPARE(vertno.size(), 2);
-        QVERIFY(vertno[0].size() > 0);
+        MNE_COMPARE(vertno.size(), 2);
+        MNE_VERIFY(vertno[0].size() > 0);
     }
 
     //=========================================================================
@@ -161,15 +163,15 @@ private slots:
     void bem_defaultCtor()
     {
         BEMSurfaceSet bem;
-        QVERIFY(bem.empty());
-        QCOMPARE(bem.size(), 0);
+        MNE_VERIFY(bem.empty());
+        MNE_COMPARE(bem.size(), 0);
     }
 
     void bem_copyCtor()
     {
         BEMSurfaceSet bem;
         BEMSurfaceSet copy(bem);
-        QVERIFY(copy.empty());
+        MNE_VERIFY(copy.empty());
     }
 
     void bem_addSurface()
@@ -183,8 +185,8 @@ private slots:
         surf.itris = MatrixX3i::Zero(50, 3);
         surf.nn = MatrixX3f::Random(100, 3);
         bem.push_back(surf);
-        QCOMPARE(bem.size(), 1);
-        QVERIFY(!bem.empty());
+        MNE_COMPARE(bem.size(), 1);
+        MNE_VERIFY(!bem.empty());
     }
 
     void bem_clear()
@@ -194,18 +196,18 @@ private slots:
         surf.id = 1;
         bem.push_back(surf);
         bem.clear();
-        QVERIFY(bem.empty());
+        MNE_VERIFY(bem.empty());
     }
 
     void bem_readFromFile()
     {
-        QString bemPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-5120-bem.fif";
-        if (!QFile::exists(bemPath)) {
-            QSKIP("BEM file not found");
+        std::string bemPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-5120-bem.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(bemPath))) {
+            MNE_SKIP("BEM file not found");
         }
-        BEMSurfaceSet bem(bemPath.toStdU16String());
-        QVERIFY(!bem.empty());
-        QVERIFY(bem.size() > 0);
+        BEMSurfaceSet bem(bemPath);
+        MNE_VERIFY(!bem.empty());
+        MNE_VERIFY(bem.size() > 0);
     }
 
     void bem_transformInvTransform()
@@ -233,10 +235,10 @@ private slots:
         trans.invtrans = trans.trans.inverse();
 
         bem.transform(trans);
-        QVERIFY(qAbs(bem[0].rr(0, 0) - 1.1f) < 0.01f);
+        MNE_VERIFY(std::abs(bem[0].rr(0, 0) - 1.1f) < 0.01f);
 
         bem.inverse_transform(trans);
-        QVERIFY(qAbs(bem[0].rr(0, 0) - 1.0f) < 0.01f);
+        MNE_VERIFY(std::abs(bem[0].rr(0, 0) - 1.0f) < 0.01f);
     }
 
     void bem_writeToBuffer()
@@ -255,10 +257,10 @@ private slots:
         surf.itris << 0, 1, 2;
         bem.push_back(surf);
 
-        QTemporaryDir dir;
-        const std::filesystem::path path = dir.filePath("bem.fif").toStdU16String();
-        QVERIFY(bem.write(path));
-        QCOMPARE(BEMSurfaceSet(path).size(), 1);
+        mne::TemporaryDirectory dir;
+        const std::filesystem::path path = dir.file_path("bem.fif");
+        MNE_VERIFY(bem.write(path));
+        MNE_COMPARE(BEMSurfaceSet(path).size(), 1);
     }
 
     //=========================================================================
@@ -266,26 +268,26 @@ private slots:
     //=========================================================================
     void fwd_readFromFile()
     {
-        QString fwdPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        if (!QFile::exists(fwdPath)) {
-            QSKIP("Forward solution file not found");
+        std::string fwdPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(fwdPath))) {
+            MNE_SKIP("Forward solution file not found");
         }
-        Forward fwd(fwdPath.toStdU16String());
+        Forward fwd(fwdPath);
         if (fwd.empty()) {
-            QSKIP("Failed to read forward solution");
+            MNE_SKIP("Failed to read forward solution");
         }
 
-        QVERIFY(!fwd.empty());
-        QVERIFY(!fwd.isFixedOrient());
-        QVERIFY(fwd.sol.data.rows() > 0);
+        MNE_VERIFY(!fwd.empty());
+        MNE_VERIFY(!fwd.isFixedOrient());
+        MNE_VERIFY(fwd.sol.data.rows() > 0);
 
         VectorXi testSel(2);
         testSel << 0, 1;
         VectorXi triplets = fwd.tripletSelection(testSel);
-        QCOMPARE(triplets.size(), 6);
+        MNE_COMPARE(triplets.size(), 6);
 
         Forward fwdMeg = fwd.pick_types(true, false);
-        QVERIFY(fwdMeg.sol.data.rows() > 0);
+        MNE_VERIFY(fwdMeg.sol.data.rows() > 0);
     }
 
     void fwd_restrictGainMatrix()
@@ -310,7 +312,7 @@ private slots:
         info.bads.clear();
 
         Forward::restrict_gain_matrix(gain, info);
-        QCOMPARE(gain.rows(), nSensors);
+        MNE_COMPARE(gain.rows(), nSensors);
     }
 
     //=========================================================================
@@ -319,21 +321,21 @@ private slots:
     void invOp_defaultCtor()
     {
         InverseOperator inv;
-        QVERIFY(!inv.isFixedOrient());
+        MNE_VERIFY(!inv.isFixedOrient());
     }
 
     void invOp_copyCtor()
     {
         InverseOperator inv;
         InverseOperator copy(inv);
-        QVERIFY(!copy.isFixedOrient());
+        MNE_VERIFY(!copy.isFixedOrient());
     }
 
     void invOp_kernel()
     {
         InverseOperator inv;
         MatrixXd kernel = inv.getKernel();
-        QCOMPARE(kernel.rows(), 0);
+        MNE_COMPARE(kernel.rows(), 0);
     }
 
     //=========================================================================
@@ -342,7 +344,7 @@ private slots:
     void sourceEstimate_defaultCtor()
     {
         SourceEstimate stc;
-        QVERIFY(stc.empty());
+        MNE_VERIFY(stc.empty());
     }
 
     void sourceEstimate_paramCtor()
@@ -355,9 +357,9 @@ private slots:
         float tstep = 0.001f;
 
         SourceEstimate stc(data, make_indices<VertexIndex>(vertices), tmin, tstep);
-        QVERIFY(!stc.empty());
-        QCOMPARE(stc.data.rows(), 100);
-        QCOMPARE(stc.data.cols(), 10);
+        MNE_VERIFY(!stc.empty());
+        MNE_COMPARE(stc.data.rows(), 100);
+        MNE_COMPARE(stc.data.cols(), 10);
     }
 
     //=========================================================================
@@ -371,16 +373,16 @@ private slots:
         ramp.data = RowVectorXd::LinSpaced(121, 0.0, 120.0);
         ramp.tmin = -0.1f;
         ramp.tmax = 0.3f;
-        ramp.applyBaselineCorrection(QPair<float, float>(-0.1f, 0.0f));
-        QCOMPARE(ramp.data(0, 0), -15.0);
+        ramp.applyBaselineCorrection(std::pair<float, float>(-0.1f, 0.0f));
+        MNE_COMPARE(ramp.data(0, 0), -15.0);
 
-        QString avePath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif";
-        if (!QFile::exists(avePath)) {
-            QSKIP("Sample evoked file not found");
+        std::string avePath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(avePath))) {
+            MNE_SKIP("Sample evoked file not found");
         }
-        EvokedSet es = read_evokeds(avePath.toStdU16String()).value();
+        EvokedSet es = read_evokeds(avePath).value();
         if (es.evoked.empty()) {
-            QSKIP("Failed to read evoked set");
+            MNE_SKIP("Failed to read evoked set");
         }
 
         Evoked ev = es.evoked[0];
@@ -390,10 +392,10 @@ private slots:
         epoch->tmax = ev.times(ev.times.size() - 1);
         epoch->bReject = false;
 
-        QVERIFY(epoch->data.rows() > 0);
-        QVERIFY(epoch->data.cols() > 0);
+        MNE_VERIFY(epoch->data.rows() > 0);
+        MNE_VERIFY(epoch->data.cols() > 0);
 
-        epoch->applyBaselineCorrection(QPair<float, float>(epoch->tmin, 0.0f));
+        epoch->applyBaselineCorrection(std::pair<float, float>(epoch->tmin, 0.0f));
     }
 
     //=========================================================================
@@ -404,10 +406,10 @@ private slots:
         ForwardClusterInfo ci;
         ci.clusterVertnos.push_back(index_range<VertexIndex>(5));
         ci.clusterVertnos.push_back(make_indices<VertexIndex>(std::vector<int>{10, 11, 12}));
-        QCOMPARE(ci.clusterVertnos.size(), 2);
+        MNE_COMPARE(ci.clusterVertnos.size(), 2);
 
         ci.clusterVertnos.clear();
-        QCOMPARE(ci.clusterVertnos.size(), 0);
+        MNE_COMPARE(ci.clusterVertnos.size(), 0);
     }
 
     //=========================================================================
@@ -422,9 +424,9 @@ private slots:
         SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
         SourceEstimate copy(stc);
-        QVERIFY(!copy.empty());
-        QCOMPARE(copy.data.rows(), 50);
-        QCOMPARE(copy.data.cols(), 5);
+        MNE_VERIFY(!copy.empty());
+        MNE_COMPARE(copy.data.rows(), 50);
+        MNE_COMPARE(copy.data.cols(), 5);
     }
 
     void sourceEstimate_reduce()
@@ -436,7 +438,7 @@ private slots:
         SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
         SourceEstimate reduced = stc.reduce(2, 5);
-        QCOMPARE(reduced.data.cols(), 5);
+        MNE_COMPARE(reduced.data.cols(), 5);
     }
 
     void sourceEstimate_clear()
@@ -446,12 +448,12 @@ private slots:
         for (int i = 0; i < 10; ++i)
             vertices(i) = i;
         SourceEstimate stc(data, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
-        QVERIFY(!stc.empty());
+        MNE_VERIFY(!stc.empty());
 
         stc.clear();
         // After clear, data is reset to empty matrix
-        QCOMPARE(stc.data.rows(), 0);
-        QCOMPARE(stc.vertices.size(), 0);
+        MNE_COMPARE(stc.data.rows(), 0);
+        MNE_COMPARE(stc.vertices.size(), 0);
     }
 
     //=========================================================================
@@ -459,15 +461,15 @@ private slots:
     //=========================================================================
     void sourceSpace_readAndTransform()
     {
-        QString srcPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-oct-6-src.fif";
-        if (!QFile::exists(srcPath))
-            QSKIP("Source space file not found");
-        SourceSpaces ss(srcPath.toStdU16String());
-        QVERIFY(!ss.empty());
+        std::string srcPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/bem/sample-oct-6-src.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(srcPath)))
+            MNE_SKIP("Source space file not found");
+        SourceSpaces ss(srcPath);
+        MNE_VERIFY(!ss.empty());
 
         // Test hemisphere IDs
         for (int i = 0; i < ss.size(); ++i) {
-            QVERIFY(ss[i].id == FIFFV_MNE_SURF_LEFT_HEMI || ss[i].id == FIFFV_MNE_SURF_RIGHT_HEMI);
+            MNE_VERIFY(ss[i].id == FIFFV_MNE_SURF_LEFT_HEMI || ss[i].id == FIFFV_MNE_SURF_RIGHT_HEMI);
         }
     }
 
@@ -476,23 +478,23 @@ private slots:
     //=========================================================================
     void fwd_clusterForward()
     {
-        QString fwdPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        if (!QFile::exists(fwdPath))
-            QSKIP("Forward solution file not found");
-        Forward fwd(fwdPath.toStdU16String());
+        std::string fwdPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(fwdPath)))
+            MNE_SKIP("Forward solution file not found");
+        Forward fwd(fwdPath);
         if (fwd.empty())
-            QSKIP("Failed to read forward solution");
+            MNE_SKIP("Failed to read forward solution");
 
         // Test pick_types for EEG only
         Forward fwdEeg = fwd.pick_types(false, true);
-        QVERIFY(fwdEeg.sol.data.rows() > 0);
+        MNE_VERIFY(fwdEeg.sol.data.rows() > 0);
 
         // Test nchan, nsource accessors
-        QVERIFY(fwd.nchan > 0);
-        QVERIFY(fwd.nsource > 0);
+        MNE_VERIFY(fwd.nchan > 0);
+        MNE_VERIFY(fwd.nsource > 0);
 
         // Test isClustered
-        QVERIFY(!fwd.isClustered());
+        MNE_VERIFY(!fwd.isClustered());
     }
 
     void fwd_prepareForward()
@@ -512,14 +514,14 @@ private slots:
         solData.nrow = nSensors;
         solData.ncol = nSources;
         for (int i = 0; i < nSensors; ++i)
-            solData.row_names.push_back(QString("CH%1").arg(i).toStdString());
+            solData.row_names.push_back(std::format("CH{}", i));
         fwd.sol = solData;
 
         Info info;
         info.nchan = nSensors;
         for (int i = 0; i < nSensors; ++i) {
             ChannelInfo ch;
-            ch.ch_name = (QString("CH%1").arg(i)).toStdString();
+            ch.ch_name = std::format("CH{}", i);
             ch.kind = FIFFV_MEG_CH;
             ch.unit = FIFF_UNIT_T;
             ch.chpos.coil_type = FIFFV_COIL_VV_MAG_T3;
@@ -532,7 +534,7 @@ private slots:
         // Test restrict_gain_matrix
         MatrixXd gain = fwd.sol.data;
         Forward::restrict_gain_matrix(gain, info);
-        QCOMPARE(gain.rows(), nSensors);
+        MNE_COMPARE(gain.rows(), nSensors);
     }
 
     //=========================================================================
@@ -540,21 +542,21 @@ private slots:
     //=========================================================================
     void invOp_readFromFile()
     {
-        QString invPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-oct-6-meg-inv.fif";
-        if (!QFile::exists(invPath)) {
+        std::string invPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-oct-6-meg-inv.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(invPath))) {
             // Try MNE sample data
-            invPath = QDir::homePath() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-inv.fif";
+            invPath = mne::test::home_path() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-inv.fif";
         }
-        if (!QFile::exists(invPath)) {
+        if (!std::filesystem::exists(mne::path_from_utf8(invPath))) {
             // Try fixed orientation variant
-            invPath = QDir::homePath() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-fixed-inv.fif";
+            invPath = mne::test::home_path() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-fixed-inv.fif";
         }
-        if (!QFile::exists(invPath))
-            QSKIP("Inverse operator file not found");
-        InverseOperator inv(invPath.toStdU16String());
+        if (!std::filesystem::exists(mne::path_from_utf8(invPath)))
+            MNE_SKIP("Inverse operator file not found");
+        InverseOperator inv(invPath);
 
         // Verify construction loaded data
-        QVERIFY(inv.noise_cov.data.rows() > 0);
+        MNE_VERIFY(inv.noise_cov.data.rows() > 0);
     }
 
     //=========================================================================
@@ -563,7 +565,7 @@ private slots:
     void epochDataList_basic()
     {
         Epochs list;
-        QVERIFY(list.empty());
+        MNE_VERIFY(list.empty());
 
         std::shared_ptr<EpochData> epoch(new EpochData());
         epoch->data = MatrixXd::Random(5, 10);
@@ -572,7 +574,7 @@ private slots:
         epoch->bReject = false;
 
         list.push_back(epoch);
-        QCOMPARE(list.size(), 1);
+        MNE_COMPARE(list.size(), 1);
     }
 
     //=========================================================================
@@ -581,23 +583,24 @@ private slots:
     void fsLabel_defaultCtor()
     {
         Label label;
-        QCOMPARE(label.label_id, -1);
+        MNE_COMPARE(label.label_id, -1);
     }
 
     void fsLabel_readFromFile()
     {
         // Try to find a label file
-        QString labelPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/label/lh.aparc.a2009s.annot";
+        std::string labelPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/label/lh.aparc.a2009s.annot";
         // Labels in the test data might be annotation files, try a regular label
-        QString labelPath2 = QString::fromUtf8(qgetenv("MNE_DATA"));
-        if (labelPath2.isEmpty())
-            labelPath2 = QDir::homePath() + "/mne_data/MNE-sample-data";
-        QString lhLabel = labelPath2 + "/subjects/sample/label/lh.BA1.label";
-        if (QFile::exists(lhLabel)) {
+        const char* mneData = std::getenv("MNE_DATA"); // NOLINT(concurrency-mt-unsafe): read-only, no setenv here
+        std::string labelPath2 = mneData != nullptr ? mneData : "";
+        if (labelPath2.empty())
+            labelPath2 = mne::test::home_path() + "/mne_data/MNE-sample-data";
+        std::string lhLabel = labelPath2 + "/subjects/sample/label/lh.BA1.label";
+        if (std::filesystem::exists(mne::path_from_utf8(lhLabel))) {
             Label label;
-            Label::read(lhLabel.toStdU16String(), label);
-            QVERIFY(label.vertices.size() > 0);
-            QVERIFY(label.hemi == 0); // left hemisphere
+            Label::read(lhLabel, label);
+            MNE_VERIFY(label.vertices.size() > 0);
+            MNE_VERIFY(label.hemi == 0); // left hemisphere
         }
     }
 
@@ -607,7 +610,7 @@ private slots:
     void fsSurface_defaultCtor()
     {
         FreeSurferSurface surf;
-        QCOMPARE(surf.rr().rows(), 0);
+        MNE_COMPARE(surf.rr().rows(), 0);
     }
 
     //=========================================================================
@@ -616,23 +619,23 @@ private slots:
     void fsAnnotation_defaultCtor()
     {
         FreeSurferAnnotation annot;
-        QVERIFY(annot.empty());
+        MNE_VERIFY(annot.empty());
     }
 
     void fsAnnotation_readFromFile()
     {
-        QString annotPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/label/lh.aparc.annot";
-        if (!QFile::exists(annotPath))
-            QSKIP("Annotation file not found");
+        std::string annotPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/label/lh.aparc.annot";
+        if (!std::filesystem::exists(mne::path_from_utf8(annotPath)))
+            MNE_SKIP("Annotation file not found");
         FreeSurferAnnotation annot;
-        FreeSurferAnnotation::read(annotPath.toStdU16String(), annot);
-        QVERIFY(!annot.empty());
+        FreeSurferAnnotation::read(annotPath, annot);
+        MNE_VERIFY(!annot.empty());
     }
 
     void fsAnnotationSet_defaultCtor()
     {
         FreeSurferAnnotationSet aset;
-        QVERIFY(aset.empty());
+        MNE_VERIFY(aset.empty());
     }
 
     //=========================================================================
@@ -641,29 +644,29 @@ private slots:
     void namedMatrix_construction()
     {
         NamedMatrix nm;
-        QCOMPARE(nm.nrow, -1);
-        QCOMPARE(nm.ncol, -1);
-        QVERIFY(nm.data.rows() == 0);
+        MNE_COMPARE(nm.nrow, -1);
+        MNE_COMPARE(nm.ncol, -1);
+        MNE_VERIFY(nm.data.rows() == 0);
 
         // Build a populated named matrix
         nm.nrow = 3;
         nm.ncol = 4;
         nm.data = MatrixXd::Random(3, 4);
         for (int i = 0; i < 3; ++i)
-            nm.row_names.push_back(QString("r%1").arg(i).toStdString());
+            nm.row_names.push_back(std::format("r{}", i));
         for (int j = 0; j < 4; ++j)
-            nm.col_names.push_back(QString("c%1").arg(j).toStdString());
+            nm.col_names.push_back(std::format("c{}", j));
 
-        QCOMPARE(nm.row_names.size(), 3);
-        QCOMPARE(nm.col_names.size(), 4);
+        MNE_COMPARE(nm.row_names.size(), 3);
+        MNE_COMPARE(nm.col_names.size(), 4);
 
         // Copy constructor
         NamedMatrix nm2(nm);
-        QCOMPARE(nm2.nrow, 3);
-        QCOMPARE(nm2.ncol, 4);
-        QCOMPARE(nm2.data.rows(), 3);
-        QCOMPARE(nm2.data.cols(), 4);
-        QCOMPARE(nm2.row_names.size(), 3);
+        MNE_COMPARE(nm2.nrow, 3);
+        MNE_COMPARE(nm2.ncol, 4);
+        MNE_COMPARE(nm2.data.rows(), 3);
+        MNE_COMPARE(nm2.data.cols(), 4);
+        MNE_COMPARE(nm2.row_names.size(), 3);
     }
 
     void namedMatrix_transpose()
@@ -679,12 +682,12 @@ private slots:
         nm.col_names.push_back("c2");
 
         nm.transpose_named_matrix();
-        QCOMPARE(nm.nrow, 3);
-        QCOMPARE(nm.ncol, 2);
-        QCOMPARE(nm.row_names.size(), 3);
-        QCOMPARE(nm.col_names.size(), 2);
-        QCOMPARE(nm.row_names[0], QString("c0"));
-        QCOMPARE(nm.col_names[0], QString("r0"));
+        MNE_COMPARE(nm.nrow, 3);
+        MNE_COMPARE(nm.ncol, 2);
+        MNE_COMPARE(nm.row_names.size(), 3);
+        MNE_COMPARE(nm.col_names.size(), 2);
+        MNE_COMPARE(nm.row_names[0], std::string("c0"));
+        MNE_COMPARE(nm.col_names[0], std::string("r0"));
     }
 
     //=========================================================================
@@ -693,19 +696,19 @@ private slots:
     void sourceSpace_createFactory()
     {
         auto sp = SourceSpace::create_source_space(100);
-        QVERIFY(sp != nullptr);
-        QCOMPARE(sp->np, 100);
-        QCOMPARE(sp->nuse, 0);
+        MNE_VERIFY(sp != nullptr);
+        MNE_COMPARE(sp->np, 100);
+        MNE_COMPARE(sp->nuse, 0);
     }
 
     void sourceSpace_enableAllSources()
     {
         auto sp = SourceSpace::create_source_space(50);
         sp->enable_all_sources();
-        QCOMPARE(sp->nuse, 50);
-        QCOMPARE(sp->inuse.size(), 50);
+        MNE_COMPARE(sp->nuse, 50);
+        MNE_COMPARE(sp->inuse.size(), 50);
         for (int i = 0; i < 50; ++i)
-            QCOMPARE(sp->inuse(i), 1);
+            MNE_COMPARE(sp->inuse(i), 1);
     }
 
     void sourceSpace_isLeftHemi()
@@ -715,19 +718,19 @@ private slots:
         // All x < 0 → left hemisphere
         for (int i = 0; i < 10; ++i)
             sp.rr(i, 0) = -0.05f;
-        QCOMPARE(sp.is_left_hemi(), 1);
+        MNE_COMPARE(sp.is_left_hemi(), 1);
 
         // All x > 0 → right hemisphere
         for (int i = 0; i < 10; ++i)
             sp.rr(i, 0) = 0.05f;
-        QCOMPARE(sp.is_left_hemi(), 0);
+        MNE_COMPARE(sp.is_left_hemi(), 0);
     }
 
     void sourceSpace_updateInuseAndRearrange()
     {
         auto sp = SourceSpace::create_source_space(10);
         sp->enable_all_sources();
-        QCOMPARE(sp->nuse, 10);
+        MNE_COMPARE(sp->nuse, 10);
 
         // Deselect some
         VectorXi newInuse = VectorXi::Zero(10);
@@ -735,19 +738,19 @@ private slots:
         newInuse(3) = 1;
         newInuse(7) = 1;
         sp->update_inuse(newInuse);
-        QCOMPARE(sp->nuse, 3);
+        MNE_COMPARE(sp->nuse, 3);
 
         sp->rearrange_source_space();
-        QCOMPARE(sp->vertno.size(), 3);
-        QCOMPARE(sp->vertno[0].value(), 0);
-        QCOMPARE(sp->vertno[1].value(), 3);
-        QCOMPARE(sp->vertno[2].value(), 7);
+        MNE_COMPARE(sp->vertno.size(), 3);
+        MNE_COMPARE(sp->vertno[0].value(), 0);
+        MNE_COMPARE(sp->vertno[1].value(), 3);
+        MNE_COMPARE(sp->vertno[2].value(), 7);
     }
 
     void sourceSpaces_appendAndAccess()
     {
         SourceSpaces ss;
-        QVERIFY(ss.empty());
+        MNE_VERIFY(ss.empty());
 
         SourceSpace lh(5);
         lh.id = FIFFV_MNE_SURF_LEFT_HEMI;
@@ -763,11 +766,11 @@ private slots:
 
         ss.append(lh);
         ss.append(rh);
-        QCOMPARE(ss.size(), 2);
-        QVERIFY(!ss.empty());
+        MNE_COMPARE(ss.size(), 2);
+        MNE_VERIFY(!ss.empty());
 
-        QCOMPARE(ss[0].id, FIFFV_MNE_SURF_LEFT_HEMI);
-        QCOMPARE(ss[1].id, FIFFV_MNE_SURF_RIGHT_HEMI);
+        MNE_COMPARE(ss[0].id, FIFFV_MNE_SURF_LEFT_HEMI);
+        MNE_COMPARE(ss[1].id, FIFFV_MNE_SURF_RIGHT_HEMI);
     }
 
     //=========================================================================
@@ -775,34 +778,34 @@ private slots:
     //=========================================================================
     void fwd_writeReadRoundtrip()
     {
-        QString fwdPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        if (!QFile::exists(fwdPath))
-            QSKIP("Forward solution file not found");
+        std::string fwdPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(fwdPath)))
+            MNE_SKIP("Forward solution file not found");
 
-        Forward fwdOrig(fwdPath.toStdU16String());
+        Forward fwdOrig(fwdPath);
         if (fwdOrig.empty())
-            QSKIP("Failed to read forward solution");
+            MNE_SKIP("Failed to read forward solution");
 
-        QTemporaryDir dir;
-        const std::filesystem::path path = dir.filePath("round-trip-fwd.fif").toStdU16String();
-        QVERIFY(fwdOrig.write(path));
+        mne::TemporaryDirectory dir;
+        const std::filesystem::path path = dir.file_path("round-trip-fwd.fif");
+        MNE_VERIFY(fwdOrig.write(path));
         const Forward fwdRead(path);
-        QVERIFY(!fwdRead.empty());
-        QCOMPARE(fwdRead.nchan, fwdOrig.nchan);
-        QCOMPARE(fwdRead.nsource, fwdOrig.nsource);
+        MNE_VERIFY(!fwdRead.empty());
+        MNE_COMPARE(fwdRead.nchan, fwdOrig.nchan);
+        MNE_COMPARE(fwdRead.nsource, fwdOrig.nsource);
     }
 
     void fwd_toFixedOri()
     {
-        QString fwdPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        if (!QFile::exists(fwdPath))
-            QSKIP("Forward solution file not found");
+        std::string fwdPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(fwdPath)))
+            MNE_SKIP("Forward solution file not found");
 
-        Forward fwd(fwdPath.toStdU16String());
+        Forward fwd(fwdPath);
         if (fwd.empty())
-            QSKIP("Failed to read forward solution");
+            MNE_SKIP("Failed to read forward solution");
 
-        QVERIFY(!fwd.isFixedOrient());
+        MNE_VERIFY(!fwd.isFixedOrient());
 
         // to_fixed_ori requires surface-oriented source space
         // If it cannot convert, it prints a warning and does nothing — verify at least it doesn't crash
@@ -814,16 +817,16 @@ private slots:
 
     void fwd_computeOrientPrior()
     {
-        QString fwdPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        if (!QFile::exists(fwdPath))
-            QSKIP("Forward solution file not found");
+        std::string fwdPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(fwdPath)))
+            MNE_SKIP("Forward solution file not found");
 
-        Forward fwd(fwdPath.toStdU16String());
+        Forward fwd(fwdPath);
         if (fwd.empty())
-            QSKIP("Failed to read forward solution");
+            MNE_SKIP("Failed to read forward solution");
 
         Covariance orientPrior = fwd.compute_orient_prior(0.2f);
-        QVERIFY(orientPrior.data.rows() > 0);
+        MNE_VERIFY(orientPrior.data.rows() > 0);
     }
 
     //=========================================================================
@@ -831,62 +834,62 @@ private slots:
     //=========================================================================
     void invOp_prepareAndKernel()
     {
-        QString invPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-oct-6-meg-inv.fif";
-        if (!QFile::exists(invPath)) {
-            invPath = QDir::homePath() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-inv.fif";
+        std::string invPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-oct-6-meg-inv.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(invPath))) {
+            invPath = mne::test::home_path() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-inv.fif";
         }
-        if (!QFile::exists(invPath)) {
-            invPath = QDir::homePath() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-fixed-inv.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(invPath))) {
+            invPath = mne::test::home_path() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-fixed-inv.fif";
         }
-        if (!QFile::exists(invPath))
-            QSKIP("Inverse operator file not found");
+        if (!std::filesystem::exists(mne::path_from_utf8(invPath)))
+            MNE_SKIP("Inverse operator file not found");
 
-        InverseOperator invOp(invPath.toStdU16String());
-        QVERIFY(invOp.noise_cov.data.rows() > 0);
+        InverseOperator invOp(invPath);
+        MNE_VERIFY(invOp.noise_cov.data.rows() > 0);
 
         // Prepare inverse operator
         float lambda2 = 1.0f / 9.0f;
         InverseOperator prepared = invOp.prepare_inverse_operator(1, lambda2, false, false);
-        QVERIFY(prepared.eigen_leads.data.rows() > 0);
+        MNE_VERIFY(prepared.eigen_leads.data.rows() > 0);
     }
 
     void invOp_writeReadRoundtrip()
     {
-        QString invPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-oct-6-meg-inv.fif";
-        if (!QFile::exists(invPath)) {
-            invPath = QDir::homePath() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-inv.fif";
+        std::string invPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-oct-6-meg-inv.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(invPath))) {
+            invPath = mne::test::home_path() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-inv.fif";
         }
-        if (!QFile::exists(invPath)) {
-            invPath = QDir::homePath() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-fixed-inv.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(invPath))) {
+            invPath = mne::test::home_path() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-fixed-inv.fif";
         }
-        if (!QFile::exists(invPath))
-            QSKIP("Inverse operator file not found");
+        if (!std::filesystem::exists(mne::path_from_utf8(invPath)))
+            MNE_SKIP("Inverse operator file not found");
 
-        const InverseOperator invOp(invPath.toStdU16String());
+        const InverseOperator invOp(invPath);
 
-        QTemporaryDir dir;
-        const std::filesystem::path path = dir.filePath("round-trip-inv.fif").toStdU16String();
-        QVERIFY(invOp.write(path));
+        mne::TemporaryDirectory dir;
+        const std::filesystem::path path = dir.file_path("round-trip-inv.fif");
+        MNE_VERIFY(invOp.write(path));
         const InverseOperator invRead(path);
 
         // Comparing only nsource would pass even if every other field were
         // lost. The unit in particular used to be dropped, because the writer
         // never emitted FIFF_MNE_INVERSE_SOURCE_UNIT, so an operator that
         // passed through MNE-CPP came out of mne-python with units of None.
-        QCOMPARE(invRead.nsource, invOp.nsource);
-        QCOMPARE(invRead.nchan, invOp.nchan);
-        QCOMPARE(invRead.coord_frame, invOp.coord_frame);
-        QCOMPARE(invRead.source_ori, invOp.source_ori);
-        QCOMPARE(invRead.methods, invOp.methods);
-        QCOMPARE(invRead.units, invOp.units);
-        QCOMPARE(invRead.src.size(), invOp.src.size());
-        QCOMPARE(invRead.projs.size(), invOp.projs.size());
+        MNE_COMPARE(invRead.nsource, invOp.nsource);
+        MNE_COMPARE(invRead.nchan, invOp.nchan);
+        MNE_COMPARE(invRead.coord_frame, invOp.coord_frame);
+        MNE_COMPARE(invRead.source_ori, invOp.source_ori);
+        MNE_COMPARE(invRead.methods, invOp.methods);
+        MNE_COMPARE(invRead.units, invOp.units);
+        MNE_COMPARE(invRead.src.size(), invOp.src.size());
+        MNE_COMPARE(invRead.projs.size(), invOp.projs.size());
 
-        QCOMPARE(invRead.sing.size(), invOp.sing.size());
-        QVERIFY(invRead.sing.isApprox(invOp.sing, 1e-5f));
-        QVERIFY(invRead.source_nn.isApprox(invOp.source_nn, 1e-5f));
-        QVERIFY(invRead.eigen_fields.data.isApprox(invOp.eigen_fields.data, 1e-5f));
-        QVERIFY(invRead.eigen_leads.data.isApprox(invOp.eigen_leads.data, 1e-5f));
+        MNE_COMPARE(invRead.sing.size(), invOp.sing.size());
+        MNE_VERIFY(invRead.sing.isApprox(invOp.sing, 1e-5f));
+        MNE_VERIFY(invRead.source_nn.isApprox(invOp.source_nn, 1e-5f));
+        MNE_VERIFY(invRead.eigen_fields.data.isApprox(invOp.eigen_fields.data, 1e-5f));
+        MNE_VERIFY(invRead.eigen_leads.data.isApprox(invOp.eigen_leads.data, 1e-5f));
     }
 
     //=========================================================================
@@ -896,32 +899,32 @@ private slots:
     void mneGlobal_buildInfo()
     {
         const char* dt = mne::build_date_time();
-        QVERIFY(dt != nullptr && dt[0] != '\0');
+        MNE_VERIFY(dt != nullptr && dt[0] != '\0');
 
         const char* hash = mne::build_hash();
-        QVERIFY(hash != nullptr);
+        MNE_VERIFY(hash != nullptr);
     }
 
     void mne_setupCompensators()
     {
         // Load raw data file
-        QString rawPath = QDir::homePath() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif";
-        if (!QFile::exists(rawPath))
-            QSKIP("sample_audvis_raw.fif not found");
+        std::string rawPath = mne::test::home_path() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(rawPath)))
+            MNE_SKIP("sample_audvis_raw.fif not found");
 
-        Raw raw = read_raw_fif(rawPath.toStdString()).value();
-        QVERIFY(raw.info.ch_names.size() > 0);
+        Raw raw = read_raw_fif(rawPath).value();
+        MNE_VERIFY(raw.info.ch_names.size() > 0);
 
         // activate_projections activates the projectors and builds the operator
-        QVERIFY(raw.activate_projections() > 0);
-        QCOMPARE(raw.proj.rows(), static_cast<Eigen::Index>(raw.info.nchan));
+        MNE_VERIFY(raw.activate_projections() > 0);
+        MNE_COMPARE(raw.proj.rows(), static_cast<Eigen::Index>(raw.info.nchan));
         for (int k = 0; k < std::ssize(raw.info.projs); ++k) {
-            QVERIFY(raw.info.projs[k].active);
+            MNE_VERIFY(raw.info.projs[k].active);
         }
 
         // Neuromag data has no CTF compensation: grade 0 is a no-op, another grade cannot be made
-        QVERIFY(raw.apply_gradient_compensation(0));
-        QCOMPARE(raw.apply_gradient_compensation(1).error().code, mne::ErrorCode::Format);
+        MNE_VERIFY(raw.apply_gradient_compensation(0));
+        MNE_COMPARE(raw.apply_gradient_compensation(1).error().code, mne::ErrorCode::Format);
     }
 
     void mne_combineXyz()
@@ -931,11 +934,11 @@ private slots:
         VectorXd vec(6);
         vec << 1.0, 2.0, 3.0, 4.0, 5.0, 6.0;
         VectorXd result = mne::Linalg::combine_xyz(vec);
-        QCOMPARE(result.size(), static_cast<Eigen::Index>(2));
+        MNE_COMPARE(result.size(), static_cast<Eigen::Index>(2));
         double exp0 = 1.0 + 4.0 + 9.0;    // 14
         double exp1 = 16.0 + 25.0 + 36.0; // 77
-        QVERIFY(qAbs(result(0) - exp0) < 1e-10);
-        QVERIFY(qAbs(result(1) - exp1) < 1e-10);
+        MNE_VERIFY(std::abs(result(0) - exp0) < 1e-10);
+        MNE_VERIFY(std::abs(result(1) - exp1) < 1e-10);
     }
 
     void mne_makeBlockDiag()
@@ -947,17 +950,17 @@ private slots:
         SparseMatrix<double> S = mne::Linalg::make_block_diag(A, 2);
         // A has 4 cols with block size 2 → 2 blocks, each 2x2
         // Result should be 4x4 sparse block diagonal
-        QCOMPARE(S.rows(), static_cast<Eigen::Index>(4));
-        QCOMPARE(S.cols(), static_cast<Eigen::Index>(4));
+        MNE_COMPARE(S.rows(), static_cast<Eigen::Index>(4));
+        MNE_COMPARE(S.cols(), static_cast<Eigen::Index>(4));
         // Top-left block should be [1,2; 3,4]
-        QVERIFY(qAbs(S.coeff(0, 0) - 1.0) < 1e-10);
-        QVERIFY(qAbs(S.coeff(1, 1) - 4.0) < 1e-10);
+        MNE_VERIFY(std::abs(S.coeff(0, 0) - 1.0) < 1e-10);
+        MNE_VERIFY(std::abs(S.coeff(1, 1) - 4.0) < 1e-10);
         // Bottom-right block [5,6; 7,8]
-        QVERIFY(qAbs(S.coeff(2, 2) - 5.0) < 1e-10);
-        QVERIFY(qAbs(S.coeff(3, 3) - 8.0) < 1e-10);
+        MNE_VERIFY(std::abs(S.coeff(2, 2) - 5.0) < 1e-10);
+        MNE_VERIFY(std::abs(S.coeff(3, 3) - 8.0) < 1e-10);
         // Off-diagonal blocks should be zero
-        QCOMPARE(S.coeff(0, 2), 0.0);
-        QCOMPARE(S.coeff(2, 0), 0.0);
+        MNE_COMPARE(S.coeff(0, 2), 0.0);
+        MNE_COMPARE(S.coeff(2, 0), 0.0);
     }
 
     //=========================================================================
@@ -966,57 +969,57 @@ private slots:
 
     void sourceSpaces_writeReadRoundtrip()
     {
-        QString fwdPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-meg-eeg-oct-6-fwd.fif";
-        if (!QFile::exists(fwdPath))
-            fwdPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        if (!QFile::exists(fwdPath))
-            QSKIP("Forward file not found");
+        std::string fwdPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-meg-eeg-oct-6-fwd.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(fwdPath)))
+            fwdPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(fwdPath)))
+            MNE_SKIP("Forward file not found");
 
-        Forward fwd(fwdPath.toStdU16String());
-        QVERIFY(fwd.src.size() >= 2);
+        Forward fwd(fwdPath);
+        MNE_VERIFY(fwd.src.size() >= 2);
 
         // mne.write_source_spaces round trip
-        QTemporaryDir dir;
-        const std::filesystem::path path = dir.filePath("round-trip-src.fif").toStdU16String();
-        QVERIFY(fwd.src.write(path));
+        mne::TemporaryDirectory dir;
+        const std::filesystem::path path = dir.file_path("round-trip-src.fif");
+        MNE_VERIFY(fwd.src.write(path));
         const SourceSpaces back = SourceSpaces::read(path, false).value();
-        QCOMPARE(back.size(), fwd.src.size());
-        QCOMPARE(back[0].nuse, fwd.src[0].nuse);
-        QVERIFY(back.get_vertno()[1] == fwd.src.get_vertno()[1]);
-        QCOMPARE(SourceSpaces::read(path.parent_path() / "missing-src.fif").error().code, mne::ErrorCode::Io);
+        MNE_COMPARE(back.size(), fwd.src.size());
+        MNE_COMPARE(back[0].nuse, fwd.src[0].nuse);
+        MNE_VERIFY(back.get_vertno()[1] == fwd.src.get_vertno()[1]);
+        MNE_COMPARE(SourceSpaces::read(path.parent_path() / "missing-src.fif").error().code, mne::ErrorCode::Io);
     }
 
     void sourceSpaces_getVertno()
     {
-        QString fwdPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-meg-eeg-oct-6-fwd.fif";
-        if (!QFile::exists(fwdPath))
-            fwdPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        if (!QFile::exists(fwdPath))
-            QSKIP("Forward file not found");
+        std::string fwdPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-meg-eeg-oct-6-fwd.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(fwdPath)))
+            fwdPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(fwdPath)))
+            MNE_SKIP("Forward file not found");
 
-        Forward fwd(fwdPath.toStdU16String());
+        Forward fwd(fwdPath);
 
         std::vector<std::vector<VertexIndex>> vertno = fwd.src.get_vertno();
-        QCOMPARE(vertno.size(), fwd.src.size());
+        MNE_COMPARE(vertno.size(), fwd.src.size());
         for (int i = 0; i < std::ssize(vertno); ++i) {
-            QVERIFY(vertno[i].size() > 0);
+            MNE_VERIFY(vertno[i].size() > 0);
         }
     }
 
     void sourceSpaces_findHemi()
     {
-        QString fwdPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-meg-eeg-oct-6-fwd.fif";
-        if (!QFile::exists(fwdPath))
-            fwdPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-        if (!QFile::exists(fwdPath))
-            QSKIP("Forward file not found");
+        std::string fwdPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-meg-eeg-oct-6-fwd.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(fwdPath)))
+            fwdPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(fwdPath)))
+            MNE_SKIP("Forward file not found");
 
-        Forward fwd(fwdPath.toStdU16String());
-        QVERIFY(fwd.src.size() >= 2);
+        Forward fwd(fwdPath);
+        MNE_VERIFY(fwd.src.size() >= 2);
 
         // find_source_space_hemi identifies hemisphere ID
-        qint32 hemi = fwd.src[0].find_source_space_hemi();
-        QVERIFY(hemi == FIFFV_MNE_SURF_LEFT_HEMI || hemi == FIFFV_MNE_SURF_RIGHT_HEMI);
+        std::int32_t hemi = fwd.src[0].find_source_space_hemi();
+        MNE_VERIFY(hemi == FIFFV_MNE_SURF_LEFT_HEMI || hemi == FIFFV_MNE_SURF_RIGHT_HEMI);
     }
 
     //=========================================================================
@@ -1026,12 +1029,12 @@ private slots:
     void evokedSet_readAndPickChannels()
     {
         // Read the evoked set
-        QString avePath = QDir::homePath() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-ave.fif";
-        if (!QFile::exists(avePath))
-            QSKIP("sample_audvis-ave.fif not found");
+        std::string avePath = mne::test::home_path() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-ave.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(avePath)))
+            MNE_SKIP("sample_audvis-ave.fif not found");
 
-        EvokedSet evokedSet = read_evokeds(avePath.toStdU16String()).value();
-        QVERIFY(evokedSet.evoked.size() > 0);
+        EvokedSet evokedSet = read_evokeds(avePath).value();
+        MNE_VERIFY(evokedSet.evoked.size() > 0);
 
         // Test pick_channels with include list
         StringList include;
@@ -1039,35 +1042,35 @@ private slots:
             include.assign(evokedSet.info.ch_names.begin(), evokedSet.info.ch_names.begin() + 3);
         }
         EvokedSet picked = evokedSet.pick_channels(include);
-        QCOMPARE(picked.info.ch_names.size(), 3);
-        QCOMPARE(picked.evoked.size(), evokedSet.evoked.size());
+        MNE_COMPARE(picked.info.ch_names.size(), 3);
+        MNE_COMPARE(picked.evoked.size(), evokedSet.evoked.size());
     }
 
     void evokedSet_save()
     {
-        QString avePath = QDir::homePath() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-ave.fif";
-        if (!QFile::exists(avePath))
-            QSKIP("sample_audvis-ave.fif not found");
+        std::string avePath = mne::test::home_path() + "/mne_data/MNE-sample-data/MEG/sample/sample_audvis-ave.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(avePath)))
+            MNE_SKIP("sample_audvis-ave.fif not found");
 
-        EvokedSet evokedSet = read_evokeds(avePath.toStdU16String()).value();
+        EvokedSet evokedSet = read_evokeds(avePath).value();
 
         // Save to temp file
-        QTemporaryDir scratch;
-        QString tmpPath = scratch.filePath("test_evoked_set_save.fif");
-        QVERIFY(write_evokeds(tmpPath.toStdU16String(), evokedSet));
+        mne::TemporaryDirectory scratch;
+        std::string tmpPath = mne::utf8_from_path(scratch.file_path("test_evoked_set_save.fif"));
+        MNE_VERIFY(write_evokeds(tmpPath, evokedSet));
 
         // Read back and verify
-        EvokedSet readBack = read_evokeds(tmpPath.toStdU16String()).value();
-        QCOMPARE(readBack.evoked.size(), evokedSet.evoked.size());
+        EvokedSet readBack = read_evokeds(tmpPath).value();
+        MNE_COMPARE(readBack.evoked.size(), evokedSet.evoked.size());
 
-        QFile::remove(tmpPath);
+        std::filesystem::remove(mne::path_from_utf8(tmpPath));
     }
 
     void evokedSet_clear()
     {
         EvokedSet evokedSet;
         evokedSet.clear();
-        QCOMPARE(evokedSet.evoked.size(), 0);
+        MNE_COMPARE(evokedSet.evoked.size(), 0);
     }
 
     //=========================================================================
@@ -1087,9 +1090,9 @@ private slots:
         data.data << 0.577, 0.577, 0.577;
 
         Projection proj(FIFFV_PROJ_ITEM_FIELD, true, "Test SSP", data);
-        QCOMPARE(proj.kind, static_cast<fiff_int_t>(FIFFV_PROJ_ITEM_FIELD));
-        QVERIFY(proj.active);
-        QCOMPARE(proj.desc, QString("Test SSP"));
+        MNE_COMPARE(proj.kind, static_cast<fiff_int_t>(FIFFV_PROJ_ITEM_FIELD));
+        MNE_VERIFY(proj.active);
+        MNE_COMPARE(proj.desc, std::string("Test SSP"));
     }
 
     void fiffProj_copyCtor()
@@ -1105,9 +1108,9 @@ private slots:
 
         Projection proj(FIFFV_PROJ_ITEM_FIELD, false, "CopyTest", data);
         Projection copy(proj);
-        QCOMPARE(copy.kind, proj.kind);
-        QCOMPARE(copy.active, proj.active);
-        QCOMPARE(copy.desc, proj.desc);
+        MNE_COMPARE(copy.kind, proj.kind);
+        MNE_COMPARE(copy.active, proj.active);
+        MNE_COMPARE(copy.desc, proj.desc);
     }
 
     void fiffProj_activateProjs()
@@ -1125,11 +1128,11 @@ private slots:
         projs.push_back(Projection(FIFFV_PROJ_ITEM_FIELD, false, "P1", data));
         projs.push_back(Projection(FIFFV_PROJ_ITEM_FIELD, false, "P2", data));
 
-        QVERIFY(!projs[0].active);
-        QVERIFY(!projs[1].active);
+        MNE_VERIFY(!projs[0].active);
+        MNE_VERIFY(!projs[1].active);
         Projection::activate_projs(projs);
-        QVERIFY(projs[0].active);
-        QVERIFY(projs[1].active);
+        MNE_VERIFY(projs[0].active);
+        MNE_VERIFY(projs[1].active);
     }
 
     void fiffProj_makeProjector()
@@ -1151,10 +1154,10 @@ private slots:
         StringList ch_names{"ch1", "ch2", "ch3"};
         MatrixXd proj;
         fiff_int_t nproj = Projection::make_projector(projs, ch_names, proj);
-        QVERIFY(nproj >= 0);
+        MNE_VERIFY(nproj >= 0);
         if (nproj > 0) {
-            QCOMPARE(proj.rows(), static_cast<Eigen::Index>(3));
-            QCOMPARE(proj.cols(), static_cast<Eigen::Index>(3));
+            MNE_COMPARE(proj.rows(), static_cast<Eigen::Index>(3));
+            MNE_COMPARE(proj.cols(), static_cast<Eigen::Index>(3));
         }
     }
 
@@ -1165,9 +1168,9 @@ private slots:
     void measDataSet_construction()
     {
         detail::EvokedValues ds;
-        QCOMPARE(ds.np, 0);
-        QCOMPARE(ds.nave, 1);
-        QCOMPARE(ds.data.size(), Index(0));
+        MNE_COMPARE(ds.np, 0);
+        MNE_COMPARE(ds.nave, 1);
+        MNE_COMPARE(ds.data.size(), Index(0));
     }
 
     void measDataSet_getValuesAtTime()
@@ -1189,20 +1192,20 @@ private slots:
 
         // Point query at time=0.2, integ=0 → single sample at index 2
         int ok = ds.values_at_time(0.2f, 0.0f, false, values);
-        QCOMPARE(ok, 0);
-        QVERIFY(qAbs(values[0] - 3.0f) < 1e-5f);
-        QVERIFY(qAbs(values[1] - 30.0f) < 1e-5f);
-        QVERIFY(qAbs(values[2] - 300.0f) < 1e-5f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(std::abs(values[0] - 3.0f) < 1e-5f);
+        MNE_VERIFY(std::abs(values[1] - 30.0f) < 1e-5f);
+        MNE_VERIFY(std::abs(values[2] - 300.0f) < 1e-5f);
 
         // Like MNE-C, a shorter output picks the first channels; a longer one is refused, not overrun
         VectorXf first(2);
-        QCOMPARE(ds.values_at_time(0.2f, 0.0f, false, first), 0);
-        QCOMPARE(first, Eigen::Vector2f(3.0f, 30.0f));
+        MNE_COMPARE(ds.values_at_time(0.2f, 0.0f, false, first), 0);
+        MNE_COMPARE(first, Eigen::Vector2f(3.0f, 30.0f));
         VectorXf longer = VectorXf::Constant(4, -7.0f);
         mne::LogCapture log;
-        QCOMPARE(ds.values_at_time(0.2f, 0.0f, false, longer), -1);
-        QCOMPARE(log.count(mne::Log::Level::Warning, "values"), 1);
-        QVERIFY((longer.array() == -7.0f).all());
+        MNE_COMPARE(ds.values_at_time(0.2f, 0.0f, false, longer), -1);
+        MNE_COMPARE(log.count(mne::Log::Level::Warning, "values"), 1);
+        MNE_VERIFY((longer.array() == -7.0f).all());
     }
 
     void measDataSet_getValuesAtTimeAbsInteg()
@@ -1223,9 +1226,9 @@ private slots:
 
         // Query with use_abs=true, integ=0.3 → integration over multiple samples
         int ok = ds.values_at_time(0.15f, 0.3f, true, values);
-        QCOMPARE(ok, 0);
-        QVERIFY(values[0] > 0.0f);
-        QVERIFY(values[1] > 0.0f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(values[0] > 0.0f);
+        MNE_VERIFY(values[1] > 0.0f);
     }
 
     void measDataSet_getValuesFromChannelData()
@@ -1242,17 +1245,17 @@ private slots:
 
         Eigen::VectorXf values(nch);
         int ok = detail::EvokedValues::values_from_channel_data(0.2f, 0.0f, data, tmin, sfreq, false, values);
-        QCOMPARE(ok, 0);
-        QVERIFY(qAbs(values[0] - 3.0f) < 1e-5f);
-        QVERIFY(qAbs(values[1] - 30.0f) < 1e-5f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(std::abs(values[0] - 3.0f) < 1e-5f);
+        MNE_VERIFY(std::abs(values[1] - 30.0f) < 1e-5f);
 
         // An output vector that does not hold one value per channel is refused, not overrun
         for (const int size : {nch - 1, nch + 1}) {
             Eigen::VectorXf wrong = Eigen::VectorXf::Constant(size, -7.0f);
             mne::LogCapture log;
-            QCOMPARE(detail::EvokedValues::values_from_channel_data(0.2f, 0.0f, data, tmin, sfreq, false, wrong), -1);
-            QCOMPARE(log.count(mne::Log::Level::Warning, "values"), 1);
-            QVERIFY((wrong.array() == -7.0f).all());
+            MNE_COMPARE(detail::EvokedValues::values_from_channel_data(0.2f, 0.0f, data, tmin, sfreq, false, wrong), -1);
+            MNE_COMPARE(log.count(mne::Log::Level::Warning, "values"), 1);
+            MNE_VERIFY((wrong.array() == -7.0f).all());
         }
     }
 
@@ -1263,8 +1266,8 @@ private slots:
     void fiffEvents_emptyConstruction()
     {
         Events ev;
-        QVERIFY(ev.empty());
-        QCOMPARE(ev.num_events(), 0);
+        MNE_VERIFY(ev.empty());
+        MNE_COMPARE(ev.num_events(), 0);
     }
 
     void fiffEvents_asciiRoundtrip()
@@ -1277,13 +1280,13 @@ private slots:
 
         Events evWrite;
         evWrite.events = evMat;
-        QVERIFY(!evWrite.empty());
-        QCOMPARE(evWrite.num_events(), 3);
+        MNE_VERIFY(!evWrite.empty());
+        MNE_COMPARE(evWrite.num_events(), 3);
 
-        QTemporaryDir dir;
-        const std::string path = dir.filePath("events.eve").toStdString();
-        QVERIFY(write_events_ascii(path, evWrite, 1000.0f).has_value());
-        QVERIFY(read_events_ascii(path).value().events == evMat);
+        mne::TemporaryDirectory dir;
+        const std::string path = mne::utf8_from_path(dir.file_path("events.eve"));
+        MNE_VERIFY(write_events_ascii(path, evWrite, 1000.0f).has_value());
+        MNE_VERIFY(read_events_ascii(path).value().events == evMat);
     }
 
     void fiffEvents_fifRoundtrip()
@@ -1295,10 +1298,10 @@ private slots:
         Events evWrite;
         evWrite.events = evMat;
 
-        QTemporaryDir dir;
-        const std::string path = dir.filePath("events-eve.fif").toStdString();
-        QVERIFY(write_events_fif(path, evWrite).has_value());
-        QVERIFY(read_events_fif(path).value().events == evMat);
+        mne::TemporaryDirectory dir;
+        const std::string path = mne::utf8_from_path(dir.file_path("events-eve.fif"));
+        MNE_VERIFY(write_events_fif(path, evWrite).has_value());
+        MNE_VERIFY(read_events_fif(path).value().events == evMat);
     }
 
     //=========================================================================
@@ -1321,9 +1324,9 @@ private slots:
         float& value = values[0];
         // time=0.15 → s1=1.5, n1=1, f1=0.5 — interpolates between sample 1 (10) and 2 (20)
         int ok = ds.values_at_time(0.15f, 0.0f, false, values);
-        QCOMPARE(ok, 0);
+        MNE_COMPARE(ok, 0);
         // expected: 0.5 * 10 + 0.5 * 20 = 15
-        QVERIFY(qAbs(value - 15.0f) < 1e-4f);
+        MNE_VERIFY(std::abs(value - 15.0f) < 1e-4f);
     }
 
     void measDataSet_getValuesAtTimeInterpUseAbs()
@@ -1343,13 +1346,13 @@ private slots:
         // data[0] = -10, data[1] = 10
         // use_abs: 0.5 * abs(-10) + 0.5 * abs(10) = 10
         int ok = ds.values_at_time(0.05f, 0.0f, true, values);
-        QCOMPARE(ok, 0);
-        QVERIFY(qAbs(value - 10.0f) < 1e-4f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(std::abs(value - 10.0f) < 1e-4f);
 
         // without use_abs: 0.5 * (-10) + 0.5 * 10 = 0
         ok = ds.values_at_time(0.05f, 0.0f, false, values);
-        QCOMPARE(ok, 0);
-        QVERIFY(qAbs(value - 0.0f) < 1e-4f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(std::abs(value - 0.0f) < 1e-4f);
     }
 
     //=========================================================================
@@ -1370,8 +1373,8 @@ private slots:
         float& value = values[0];
         // time=0.4 → s1=4.0, n1=4=np-1, f1=1.0 → snaps to sample 4
         int ok = ds.values_at_time(0.4f, 0.0f, false, values);
-        QCOMPARE(ok, 0);
-        QVERIFY(qAbs(value - 5.0f) < 1e-4f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(std::abs(value - 5.0f) < 1e-4f);
     }
 
     //=========================================================================
@@ -1390,7 +1393,7 @@ private slots:
         VectorXf values(1);
         // time = -0.5 → n1 = -5 → out of range
         int ok = ds.values_at_time(-0.5f, 0.0f, false, values);
-        QVERIFY(ok != 0);
+        MNE_VERIFY(ok != 0);
     }
 
     //=========================================================================
@@ -1420,8 +1423,8 @@ private slots:
         // sum = 0.5 * ((0.25+0.75)*data[6] + (2-0.25-0.75)*data[5])
         //     = 0.5 * (1.0*6 + 1.0*5) = 5.5
         int ok = ds.values_at_time(0.055f, 0.005f, false, values);
-        QCOMPARE(ok, 0);
-        QVERIFY(qAbs(value - 5.5f) < 1e-3f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(std::abs(value - 5.5f) < 1e-3f);
     }
 
     //=========================================================================
@@ -1458,8 +1461,8 @@ private slots:
         // total width = 4 + 0.5 + 0.5 = 5
         // result = 25/5 = 5.0
         int ok = ds.values_at_time(0.05f, 0.05f, false, values);
-        QCOMPARE(ok, 0);
-        QVERIFY(qAbs(value - 5.0f) < 1e-3f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(std::abs(value - 5.0f) < 1e-3f);
     }
 
     void measDataSet_getValuesAtTimeIntegMultiSampleUseAbs()
@@ -1479,8 +1482,8 @@ private slots:
         // Same integration window but with use_abs=true
         // This exercises the use_abs branches in the multi-sample path
         int ok = ds.values_at_time(0.05f, 0.05f, true, values);
-        QCOMPARE(ok, 0);
-        QVERIFY(value > 0.0f); // Should be positive since we take abs
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(value > 0.0f); // Should be positive since we take abs
     }
 
     //=========================================================================
@@ -1499,8 +1502,8 @@ private slots:
         // time=0.15, sfreq=10 → s1=1.5, n1=1, f1=0.5 → interp sample 1 and 2
         int ok = detail::EvokedValues::values_from_channel_data(
             0.15f, 0.0f, data, 0.0f, 10.0f, false, value);
-        QCOMPARE(ok, 0);
-        QVERIFY(qAbs(value[0] - 15.0f) < 1e-4f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(std::abs(value[0] - 15.0f) < 1e-4f);
     }
 
     void measDataSet_channelDataInterpUseAbs()
@@ -1515,8 +1518,8 @@ private slots:
         // time=0.05, sfreq=10 → interp between sample 0 and 1
         int ok = detail::EvokedValues::values_from_channel_data(
             0.05f, 0.0f, data, 0.0f, 10.0f, true, value);
-        QCOMPARE(ok, 0);
-        QVERIFY(qAbs(value[0] - 10.0f) < 1e-4f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(std::abs(value[0] - 10.0f) < 1e-4f);
     }
 
     //=========================================================================
@@ -1535,8 +1538,8 @@ private slots:
         // sfreq=100, time=0.055, integ=0.005 → within one sample interval
         int ok = detail::EvokedValues::values_from_channel_data(
             0.055f, 0.005f, data, 0.0f, 100.0f, false, value);
-        QCOMPARE(ok, 0);
-        QVERIFY(qAbs(value[0] - 5.5f) < 1e-3f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(std::abs(value[0] - 5.5f) < 1e-3f);
     }
 
     void measDataSet_channelDataIntegWithinSampleUseAbs()
@@ -1550,8 +1553,8 @@ private slots:
         Eigen::VectorXf value(nch);
         int ok = detail::EvokedValues::values_from_channel_data(
             0.055f, 0.005f, data, 0.0f, 100.0f, true, value);
-        QCOMPARE(ok, 0);
-        QVERIFY(value[0] >= 0.0f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(value[0] >= 0.0f);
     }
 
     //=========================================================================
@@ -1570,8 +1573,8 @@ private slots:
         // sfreq=100, time=0.05, integ=0.05 → multi-sample trapezoid
         int ok = detail::EvokedValues::values_from_channel_data(
             0.05f, 0.05f, data, 0.0f, 100.0f, false, value);
-        QCOMPARE(ok, 0);
-        QVERIFY(qAbs(value[0] - 5.0f) < 1e-3f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(std::abs(value[0] - 5.0f) < 1e-3f);
     }
 
     void measDataSet_channelDataIntegMultiSampleUseAbs()
@@ -1585,8 +1588,8 @@ private slots:
         Eigen::VectorXf value(nch);
         int ok = detail::EvokedValues::values_from_channel_data(
             0.05f, 0.05f, data, 0.0f, 100.0f, true, value);
-        QCOMPARE(ok, 0);
-        QVERIFY(value[0] > 0.0f);
+        MNE_COMPARE(ok, 0);
+        MNE_VERIFY(value[0] > 0.0f);
     }
 
     //=========================================================================
@@ -1608,11 +1611,11 @@ private slots:
         cat.nextEvent = 0;
 
         // Event 0: from=0, to=1 → matches cat.events[0]=1
-        QVERIFY(Events::match_event(cat, events, 0));
+        MNE_VERIFY(Events::match_event(cat, events, 0));
         // Event 1: from=0, to=2 → no match
-        QVERIFY(!Events::match_event(cat, events, 1));
+        MNE_VERIFY(!Events::match_event(cat, events, 1));
         // Event 2: from=0, to=1 → matches
-        QVERIFY(Events::match_event(cat, events, 2));
+        MNE_VERIFY(Events::match_event(cat, events, 2));
     }
 
     void fiffEvents_matchEventOutOfRange()
@@ -1628,8 +1631,8 @@ private slots:
         cat.nextEvent = 0;
 
         // Out of range indices
-        QVERIFY(!Events::match_event(cat, events, -1));
-        QVERIFY(!Events::match_event(cat, events, 2));
+        MNE_VERIFY(!Events::match_event(cat, events, -1));
+        MNE_VERIFY(!Events::match_event(cat, events, 2));
     }
 
     void fiffEvents_matchEventWithPrevEvent()
@@ -1648,9 +1651,9 @@ private slots:
         cat.nextEvent = 0;
 
         // Event 0: to=1 matches events, but no previous event → false
-        QVERIFY(!Events::match_event(cat, events, 0));
+        MNE_VERIFY(!Events::match_event(cat, events, 0));
         // Event 2: to=1 matches events, prev event 1 has from=0, to=2 → prevEvent==2 ✓
-        QVERIFY(Events::match_event(cat, events, 2));
+        MNE_VERIFY(Events::match_event(cat, events, 2));
     }
 
     void fiffEvents_matchEventWithNextEvent()
@@ -1668,7 +1671,7 @@ private slots:
         cat.nextIgnore = 0;
 
         // Event 0: to=1 matches, next event 1 has from=0 (from & ~ignore==0 ✓), to=2==nextEvent ✓
-        QVERIFY(Events::match_event(cat, events, 0));
+        MNE_VERIFY(Events::match_event(cat, events, 0));
     }
 
     void fiffEvents_matchEventNextNotFound()
@@ -1688,11 +1691,10 @@ private slots:
         // The loop finds j=1 where (events(1,1) & ~0) = 5 ≠ 0, so found stays false
         // Actually: found = true only when (from & ~ignore) == 0. from=5, ~0=0xFFFF..→ 5≠0 → found stays false
         // So "if (!found) match = false" → false
-        QVERIFY(!Events::match_event(cat, events, 0));
+        MNE_VERIFY(!Events::match_event(cat, events, 0));
     }
 };
 
-QTEST_GUILESS_MAIN(TestMneDataTypes)
-#include "test_mne_data_types.moc"
+MNE_TEST_MAIN(TestMneDataTypes, MNE_TEST(sourceSpace_filterLogsOmittedPoints), MNE_TEST(sourceSpace_defaultCtor), MNE_TEST(sourceSpace_copyCtor), MNE_TEST(sourceSpace_clear), MNE_TEST(sourceSpace_equality), MNE_TEST(sourceSpace_getVertno), MNE_TEST(sourceSpace_readFromFile), MNE_TEST(bem_defaultCtor), MNE_TEST(bem_copyCtor), MNE_TEST(bem_addSurface), MNE_TEST(bem_clear), MNE_TEST(bem_readFromFile), MNE_TEST(bem_transformInvTransform), MNE_TEST(bem_writeToBuffer), MNE_TEST(fwd_readFromFile), MNE_TEST(fwd_restrictGainMatrix), MNE_TEST(invOp_defaultCtor), MNE_TEST(invOp_copyCtor), MNE_TEST(invOp_kernel), MNE_TEST(sourceEstimate_defaultCtor), MNE_TEST(sourceEstimate_paramCtor), MNE_TEST(epochData_fromEvoked), MNE_TEST(clusterInfo_basic), MNE_TEST(sourceEstimate_copyCtor), MNE_TEST(sourceEstimate_reduce), MNE_TEST(sourceEstimate_clear), MNE_TEST(sourceSpace_readAndTransform), MNE_TEST(fwd_clusterForward), MNE_TEST(fwd_prepareForward), MNE_TEST(invOp_readFromFile), MNE_TEST(epochDataList_basic), MNE_TEST(fsLabel_defaultCtor), MNE_TEST(fsLabel_readFromFile), MNE_TEST(fsSurface_defaultCtor), MNE_TEST(fsAnnotation_defaultCtor), MNE_TEST(fsAnnotation_readFromFile), MNE_TEST(fsAnnotationSet_defaultCtor), MNE_TEST(namedMatrix_construction), MNE_TEST(namedMatrix_transpose), MNE_TEST(sourceSpace_createFactory), MNE_TEST(sourceSpace_enableAllSources), MNE_TEST(sourceSpace_isLeftHemi), MNE_TEST(sourceSpace_updateInuseAndRearrange), MNE_TEST(sourceSpaces_appendAndAccess), MNE_TEST(fwd_writeReadRoundtrip), MNE_TEST(fwd_toFixedOri), MNE_TEST(fwd_computeOrientPrior), MNE_TEST(invOp_prepareAndKernel), MNE_TEST(invOp_writeReadRoundtrip), MNE_TEST(mneGlobal_buildInfo), MNE_TEST(mne_setupCompensators), MNE_TEST(mne_combineXyz), MNE_TEST(mne_makeBlockDiag), MNE_TEST(sourceSpaces_writeReadRoundtrip), MNE_TEST(sourceSpaces_getVertno), MNE_TEST(sourceSpaces_findHemi), MNE_TEST(evokedSet_readAndPickChannels), MNE_TEST(evokedSet_save), MNE_TEST(evokedSet_clear), MNE_TEST(fiffProj_constructorWithData), MNE_TEST(fiffProj_copyCtor), MNE_TEST(fiffProj_activateProjs), MNE_TEST(fiffProj_makeProjector), MNE_TEST(measDataSet_construction), MNE_TEST(measDataSet_getValuesAtTime), MNE_TEST(measDataSet_getValuesAtTimeAbsInteg), MNE_TEST(measDataSet_getValuesFromChannelData), MNE_TEST(fiffEvents_emptyConstruction), MNE_TEST(fiffEvents_asciiRoundtrip), MNE_TEST(fiffEvents_fifRoundtrip), MNE_TEST(measDataSet_getValuesAtTimeInterp), MNE_TEST(measDataSet_getValuesAtTimeInterpUseAbs), MNE_TEST(measDataSet_getValuesAtTimeLastSample), MNE_TEST(measDataSet_getValuesAtTimeOutOfRange), MNE_TEST(measDataSet_getValuesAtTimeIntegWithinSample), MNE_TEST(measDataSet_getValuesAtTimeIntegMultiSample), MNE_TEST(measDataSet_getValuesAtTimeIntegMultiSampleUseAbs), MNE_TEST(measDataSet_channelDataInterp), MNE_TEST(measDataSet_channelDataInterpUseAbs), MNE_TEST(measDataSet_channelDataIntegWithinSample), MNE_TEST(measDataSet_channelDataIntegWithinSampleUseAbs), MNE_TEST(measDataSet_channelDataIntegMultiSample), MNE_TEST(measDataSet_channelDataIntegMultiSampleUseAbs), MNE_TEST(fiffEvents_matchEventBasicMatch), MNE_TEST(fiffEvents_matchEventOutOfRange), MNE_TEST(fiffEvents_matchEventWithPrevEvent), MNE_TEST(fiffEvents_matchEventWithNextEvent), MNE_TEST(fiffEvents_matchEventNextNotFound))
 
 #include <vector>

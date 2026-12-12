@@ -14,15 +14,9 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/inv/dipole_fit/dipole.h>
 #include <mne/inv/rap_music/trap_music.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -38,6 +32,8 @@
 #include <cmath>
 #include <random>
 #include <numbers>
+#include <format>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -48,11 +44,9 @@ using namespace Eigen;
 
 //=============================================================================================================
 
-class TestTrapMusic : public QObject
+class TestTrapMusic
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void testSingleSource();
     void testTwoSources();
@@ -122,8 +116,8 @@ void TestTrapMusic::testSingleSource()
     TRAPMUSIC trap(1, 0.5);
     const Dipole dipoles = trap.compute(m_leadField, data, m_sourcePos, 3);
 
-    QVERIFY(!dipoles.empty());
-    QCOMPARE(trap.sourceIndices[0], srcIdx);
+    MNE_VERIFY(!dipoles.empty());
+    MNE_COMPARE(trap.sourceIndices[0], srcIdx);
 }
 
 //=============================================================================================================
@@ -160,31 +154,31 @@ void TestTrapMusic::testTwoSources()
     TRAPMUSIC trap(2, 0.1);
     const Dipole dipoles = trap.compute(m_leadField, data, m_sourcePos, 3);
 
-    QVERIFY2(dipoles.size() >= 2,
-             qPrintable(QString("Found %1 sources, expected >= 2").arg(dipoles.size())));
+    MNE_VERIFY2(dipoles.size() >= 2,
+                std::format("Found {} sources, expected >= 2", dipoles.size()));
 
     // Check that the two found sources are distinct
-    QVERIFY2(trap.sourceIndices[0] != trap.sourceIndices[1],
-             "Found two sources should have different indices");
+    MNE_VERIFY2(trap.sourceIndices[0] != trap.sourceIndices[1],
+                "Found two sources should have different indices");
 
     // The ground truth: both sources, each with subspace correlation ~1 and its generating orientation.
     std::vector<int> found{trap.sourceIndices[0], trap.sourceIndices[1]};
     std::sort(found.begin(), found.end());
-    QCOMPARE(found, std::vector<int>({srcIdx1, srcIdx2}));
+    MNE_COMPARE(found, std::vector<int>({srcIdx1, srcIdx2}));
     for (int k = 0; k < dipoles.size(); ++k) {
-        QVERIFY2(trap.correlations[k] > 0.999, qPrintable(QString("correlation %1").arg(trap.correlations[k])));
-        QCOMPARE(dipoles[k].good, static_cast<float>(trap.correlations[k]));
+        MNE_VERIFY2(trap.correlations[k] > 0.999, std::format("correlation {}", trap.correlations[k]));
+        MNE_COMPARE(dipoles[k].good, static_cast<float>(trap.correlations[k]));
         const Vector3d& truth = trap.sourceIndices[k] == srcIdx1 ? orient1 : orient2;
         const double cosine = dipoles[k].Q.cast<double>().dot(truth);
-        QVERIFY2(std::abs(cosine) > 0.999, qPrintable(QString("orientation cosine %1").arg(cosine)));
+        MNE_VERIFY2(std::abs(cosine) > 0.999, std::format("orientation cosine {}", cosine));
     }
 
     // Noise-free data: the correlations are 1 to round-off, and nothing else passes a strict threshold.
     const MatrixXd clean = lfSrc1 * orient1 * ts1.transpose() + lfSrc2 * orient2 * ts2.transpose();
     TRAPMUSIC strict(3, 0.999);
     const Dipole exact = strict.compute(m_leadField, clean, m_sourcePos, 3);
-    QCOMPARE(exact.size(), 2);
-    QVERIFY(strict.correlations[0] > 1.0 - 1e-9 && strict.correlations[1] > 1.0 - 1e-9);
+    MNE_COMPARE(exact.size(), 2);
+    MNE_VERIFY(strict.correlations[0] > 1.0 - 1e-9 && strict.correlations[1] > 1.0 - 1e-9);
 }
 
 //=============================================================================================================
@@ -202,9 +196,9 @@ void TestTrapMusic::testCorrelationAboveThreshold()
     TRAPMUSIC trap(1, 0.5);
     const Dipole dipoles = trap.compute(m_leadField, data, m_sourcePos, 3);
 
-    QVERIFY(!dipoles.empty());
-    QVERIFY2(trap.correlations[0] >= 0.5,
-             qPrintable(QString("Correlation %1 below threshold").arg(trap.correlations[0])));
+    MNE_VERIFY(!dipoles.empty());
+    MNE_VERIFY2(trap.correlations[0] >= 0.5,
+                std::format("Correlation {} below threshold", trap.correlations[0]));
 }
 
 //=============================================================================================================
@@ -222,12 +216,12 @@ void TestTrapMusic::testScanCorrelations()
 
     VectorXd corrs = TRAPMUSIC::scanCorrelations(m_leadField, signalSubspace, 3);
 
-    QCOMPARE(static_cast<int>(corrs.size()), m_nSrc);
+    MNE_COMPARE(static_cast<int>(corrs.size()), m_nSrc);
 
     // The true source should have the highest correlation
     Index bestIdx = 0;
     corrs.maxCoeff(&bestIdx);
-    QCOMPARE(static_cast<int>(bestIdx), srcIdx);
+    MNE_COMPARE(static_cast<int>(bestIdx), srcIdx);
 }
 
 //=============================================================================================================
@@ -249,8 +243,8 @@ void TestTrapMusic::testFixedOrient()
     TRAPMUSIC trap(1, 0.5);
     const Dipole dipoles = trap.compute(lfFixed, data, m_sourcePos, 1);
 
-    QVERIFY(!dipoles.empty());
-    QCOMPARE(trap.sourceIndices[0], srcIdx);
+    MNE_VERIFY(!dipoles.empty());
+    MNE_COMPARE(trap.sourceIndices[0], srcIdx);
 }
 
 //=============================================================================================================
@@ -271,8 +265,8 @@ void TestTrapMusic::testThresholdStop()
     const Dipole dipoles = trap.compute(m_leadField, noiseData, m_sourcePos, 3);
 
     // With a 0.99 threshold and pure noise, should find very few or no sources
-    QVERIFY2(dipoles.size() <= 2,
-             qPrintable(QString("Found %1 sources from pure noise, expected <= 2").arg(dipoles.size())));
+    MNE_VERIFY2(dipoles.size() <= 2,
+                std::format("Found {} sources from pure noise, expected <= 2", dipoles.size()));
 }
 
 //=============================================================================================================
@@ -283,7 +277,7 @@ void TestTrapMusic::testEmptyInput()
     MatrixXd emptyLF, emptyData, emptyPos;
 
     const Dipole dipoles = trap.compute(emptyLF, emptyData, emptyPos, 3);
-    QVERIFY(dipoles.empty());
+    MNE_VERIFY(dipoles.empty());
 }
 
 //=============================================================================================================
@@ -294,7 +288,7 @@ void TestTrapMusic::testDimensionMismatch()
     TRAPMUSIC trap;
 
     const Dipole dipoles = trap.compute(m_leadField, badData, m_sourcePos, 3);
-    QVERIFY(dipoles.empty());
+    MNE_VERIFY(dipoles.empty());
 }
 
 //=============================================================================================================
@@ -312,12 +306,12 @@ void TestTrapMusic::testSourcePosition()
     TRAPMUSIC trap(1, 0.5);
     const Dipole dipoles = trap.compute(m_leadField, data, m_sourcePos, 3);
 
-    QVERIFY(!dipoles.empty());
+    MNE_VERIFY(!dipoles.empty());
 
     // Position should match the source position in the grid
     const Vector3f expectedPos = m_sourcePos.row(srcIdx).transpose().cast<float>();
     const float dist = (dipoles[0].rd - expectedPos).norm();
-    QVERIFY2(dist == 0.0f, qPrintable(QString("Position mismatch: %1").arg(dist)));
+    MNE_VERIFY2(dist == 0.0f, std::format("Position mismatch: {}", dist));
 }
 
 //=============================================================================================================
@@ -326,5 +320,4 @@ void TestTrapMusic::cleanupTestCase()
 {
 }
 
-QTEST_GUILESS_MAIN(TestTrapMusic)
-#include "test_trap_music.moc"
+MNE_TEST_MAIN(TestTrapMusic, MNE_TEST(testSingleSource), MNE_TEST(testTwoSources), MNE_TEST(testCorrelationAboveThreshold), MNE_TEST(testScanCorrelations), MNE_TEST(testFixedOrient), MNE_TEST(testThresholdStop), MNE_TEST(testEmptyInput), MNE_TEST(testDimensionMismatch), MNE_TEST(testSourcePosition))

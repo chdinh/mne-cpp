@@ -17,22 +17,15 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
+#include "../common/scoped_log_capture.h"
 #include <mne/inv/minimum_norm/cmne.h>
 #include <mne/base/log.h>
-#include "../common/scoped_log_capture.h"
+#include <mne/math/matrix_io.h>
 #include <mne/inv/minimum_norm/cmne_settings.h>
 #ifdef MNE_USE_ONNXRUNTIME
 #include <mne/ml/backends/onnx/onnx_backend.h>
 #endif
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
-#include <QFile>
-#include <QRegularExpression>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -47,6 +40,9 @@
 
 #include <random>
 #include <cmath>
+#include <format>
+#include <string>
+#include <filesystem>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -61,11 +57,9 @@ using namespace Eigen;
  *
  * @brief Tests for Contextual MNE (CMNE) inverse solver.
  */
-class TestCMNE : public QObject
+class TestCMNE
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // Settings
@@ -101,7 +95,7 @@ void TestCMNE::initTestCase()
 {
 #ifdef MNE_USE_ONNXRUNTIME
     // CMNE loads its model through the InferenceModel interface; the program registers the ONNX backend.
-    QVERIFY(mne::register_onnx_backend());
+    MNE_VERIFY(mne::register_onnx_backend());
 #endif
 }
 
@@ -110,12 +104,12 @@ void TestCMNE::initTestCase()
 void TestCMNE::testSettingsDefaults()
 {
     CMNESettings settings;
-    QCOMPARE(settings.lookBack, 80);
-    QCOMPARE(settings.numSources, 5124);
-    QVERIFY(std::abs(settings.lambda2 - 1.0 / 9.0) < 1e-10);
-    QCOMPARE(settings.method, 1); // dSPM
-    QVERIFY(std::abs(settings.looseOriConstraint - 0.2) < 1e-10);
-    QVERIFY(settings.onnxModelPath.empty());
+    MNE_COMPARE(settings.lookBack, 80);
+    MNE_COMPARE(settings.numSources, 5124);
+    MNE_VERIFY(std::abs(settings.lambda2 - 1.0 / 9.0) < 1e-10);
+    MNE_COMPARE(settings.method, 1); // dSPM
+    MNE_VERIFY(std::abs(settings.looseOriConstraint - 0.2) < 1e-10);
+    MNE_VERIFY(settings.onnxModelPath.empty());
 }
 
 //=============================================================================================================
@@ -130,12 +124,12 @@ void TestCMNE::testSettingsCustom()
     settings.looseOriConstraint = 0.0;
     settings.onnxModelPath = "/tmp/model.onnx";
 
-    QCOMPARE(settings.lookBack, 40);
-    QCOMPARE(settings.numSources, 2562);
-    QVERIFY(std::abs(settings.lambda2 - 0.5) < 1e-10);
-    QCOMPARE(settings.method, 2);
-    QVERIFY(std::abs(settings.looseOriConstraint) < 1e-10);
-    QCOMPARE(settings.onnxModelPath, std::string("/tmp/model.onnx"));
+    MNE_COMPARE(settings.lookBack, 40);
+    MNE_COMPARE(settings.numSources, 2562);
+    MNE_VERIFY(std::abs(settings.lambda2 - 0.5) < 1e-10);
+    MNE_COMPARE(settings.method, 2);
+    MNE_VERIFY(std::abs(settings.looseOriConstraint) < 1e-10);
+    MNE_COMPARE(settings.onnxModelPath, std::string("/tmp/model.onnx"));
 }
 
 //=============================================================================================================
@@ -171,12 +165,12 @@ void TestCMNE::testDspmKernelDimensions()
     CMNE result = CMNE::compute(evoked, gain, noiseCov, srcCov, settings);
 
     // dSPM output dimensions
-    QCOMPARE(result.stcDspm.data.rows(), nSrc);
-    QCOMPARE(result.stcDspm.data.cols(), nTimes);
+    MNE_COMPARE(result.stcDspm.data.rows(), nSrc);
+    MNE_COMPARE(result.stcDspm.data.cols(), nTimes);
 
     // Kernel dimensions
-    QCOMPARE(result.matKernelDspm.rows(), nSrc);
-    QCOMPARE(result.matKernelDspm.cols(), nCh);
+    MNE_COMPARE(result.matKernelDspm.rows(), nSrc);
+    MNE_COMPARE(result.matKernelDspm.cols(), nCh);
 }
 
 //=============================================================================================================
@@ -207,13 +201,13 @@ void TestCMNE::testDspmOutputRange()
     CMNE result = CMNE::compute(evoked, gain, noiseCov, srcCov, settings);
 
     // dSPM values should not be all zeros
-    QVERIFY2(result.stcDspm.data.norm() > 0.0, "dSPM output should not be all zeros");
+    MNE_VERIFY2(result.stcDspm.data.norm() > 0.0, "dSPM output should not be all zeros");
 
     // dSPM values should not contain NaN or Inf
     bool hasNan = result.stcDspm.data.array().isNaN().any();
     bool hasInf = result.stcDspm.data.array().isInf().any();
-    QVERIFY2(!hasNan, "dSPM output contains NaN");
-    QVERIFY2(!hasInf, "dSPM output contains Inf");
+    MNE_VERIFY2(!hasNan, "dSPM output contains NaN");
+    MNE_VERIFY2(!hasInf, "dSPM output contains Inf");
 }
 
 //=============================================================================================================
@@ -245,8 +239,8 @@ void TestCMNE::testZScoreRectifyProperties()
     CMNE result = CMNE::compute(evoked, gain, noiseCov, srcCov, settings);
 
     // Verify dSPM data is finite
-    QVERIFY(!result.stcDspm.data.array().isNaN().any());
-    QVERIFY(!result.stcDspm.data.array().isInf().any());
+    MNE_VERIFY(!result.stcDspm.data.array().isNaN().any());
+    MNE_VERIFY(!result.stcDspm.data.array().isInf().any());
 }
 
 //=============================================================================================================
@@ -282,8 +276,8 @@ void TestCMNE::testCmneIdentityForEarlyTimesteps()
 
     // Before k samples of context the estimate is the sensing estimate q_t itself (Eq. 12).
     const MatrixXd q = CMNE::zScoreRectify(result.stcDspm.data);
-    QCOMPARE(result.stcSensing.data, q);
-    QVERIFY((result.stcCmne.data.leftCols(lookBack) - q.leftCols(lookBack)).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_COMPARE(result.stcSensing.data, q);
+    MNE_VERIFY((result.stcCmne.data.leftCols(lookBack) - q.leftCols(lookBack)).cwiseAbs().maxCoeff() < 1e-12);
 }
 
 //=============================================================================================================
@@ -311,12 +305,12 @@ void TestCMNE::testCmneOutputDimensions()
     CMNE result = CMNE::compute(evoked, gain, noiseCov, srcCov, settings);
 
     // Both dSPM and CMNE outputs should have same dimensions
-    QCOMPARE(result.stcDspm.data.rows(), nSrc);
-    QCOMPARE(result.stcDspm.data.cols(), nTimes);
+    MNE_COMPARE(result.stcDspm.data.rows(), nSrc);
+    MNE_COMPARE(result.stcDspm.data.cols(), nTimes);
 
     if (result.stcCmne.data.rows() > 0) {
-        QCOMPARE(result.stcCmne.data.rows(), nSrc);
-        QCOMPARE(result.stcCmne.data.cols(), nTimes);
+        MNE_COMPARE(result.stcCmne.data.rows(), nSrc);
+        MNE_COMPARE(result.stcCmne.data.cols(), nTimes);
     }
 }
 
@@ -348,8 +342,8 @@ void TestCMNE::testFewTimeSamples()
     // Should not crash
     CMNE result = CMNE::compute(evoked, gain, noiseCov, srcCov, settings);
 
-    QCOMPARE(result.stcDspm.data.rows(), nSrc);
-    QCOMPARE(result.stcDspm.data.cols(), nTimes);
+    MNE_COMPARE(result.stcDspm.data.rows(), nSrc);
+    MNE_COMPARE(result.stcDspm.data.cols(), nTimes);
 }
 
 //=============================================================================================================
@@ -378,10 +372,10 @@ void TestCMNE::testDspmKernelMatchesDefinition()
     settings.lookBack = 10;
     const CMNE result = CMNE::compute(evoked, gain, noiseCov, srcCov, settings);
     const MatrixXd& K = result.matKernelDspm;
-    QVERIFY2((K - ref).norm() < 1e-9 * ref.norm(), qPrintable(QString("kernel differs by %1").arg((K - ref).norm() / ref.norm())));
-    QVERIFY(((K * noiseCov * K.transpose()).diagonal().array() - 1.0).abs().maxCoeff() < 1e-9);
+    MNE_VERIFY2((K - ref).norm() < 1e-9 * ref.norm(), std::format("kernel differs by {}", (K - ref).norm() / ref.norm()));
+    MNE_VERIFY(((K * noiseCov * K.transpose()).diagonal().array() - 1.0).abs().maxCoeff() < 1e-9);
     const MatrixXd dspm = ref * evoked;
-    QVERIFY((result.stcDspm.data - dspm).norm() < 1e-9 * dspm.norm());
+    MNE_VERIFY((result.stcDspm.data - dspm).norm() < 1e-9 * dspm.norm());
 
     // Without a model compute() returns the paper's control estimate: q_t times the mean of q over the previous k samples.
     MatrixXd q = dspm.cwiseAbs();
@@ -393,8 +387,8 @@ void TestCMNE::testDspmKernelMatchesDefinition()
     MatrixXd control = q;
     for (int t = settings.lookBack; t < nTimes; ++t)
         control.col(t) = q.col(t).cwiseProduct(q.middleCols(t - settings.lookBack, settings.lookBack).rowwise().mean());
-    QVERIFY((result.stcSensing.data - q).norm() < 1e-9 * q.norm());
-    QVERIFY((result.stcCmne.data - control).norm() < 1e-9 * control.norm());
+    MNE_VERIFY((result.stcSensing.data - q).norm() < 1e-9 * q.norm());
+    MNE_VERIFY((result.stcCmne.data - control).norm() < 1e-9 * control.norm());
 
     // MEG (T^2 ~ 1e-24) and EEG (V^2 ~ 1e-11) variances in one covariance: every channel must stay whitened.
     VectorXd units = VectorXd::Constant(nCh, 1e-12);
@@ -402,17 +396,17 @@ void TestCMNE::testDspmKernelMatchesDefinition()
     const MatrixXd mixedCov = units.asDiagonal() * noiseCov * units.asDiagonal();
     const MatrixXd mixedGain = units.asDiagonal() * gain;
     const CMNE mixed = CMNE::compute(units.asDiagonal() * evoked, mixedGain, mixedCov, srcCov, settings);
-    QVERIFY2((mixed.matKernelDspm * units.asDiagonal() - ref).norm() < 1e-6 * ref.norm(),
-             qPrintable(QString("mixed-unit kernel differs by %1").arg((mixed.matKernelDspm * units.asDiagonal() - ref).norm() / ref.norm())));
+    MNE_VERIFY2((mixed.matKernelDspm * units.asDiagonal() - ref).norm() < 1e-6 * ref.norm(),
+                std::format("mixed-unit kernel differs by {}", (mixed.matKernelDspm * units.asDiagonal() - ref).norm() / ref.norm()));
 
     // A model that cannot be loaded leaves only the dSPM estimate.
     settings.onnxModelPath = "/nonexistent/model.onnx";
     ScopedLogCapture capture;
     const CMNE failed = CMNE::compute(evoked, gain, noiseCov, srcCov, settings);
-    QVERIFY2(capture.contains(mne::Log::Level::Warning, "Cannot load CMNE model"), capture.dump().c_str());
-    QVERIFY2(capture.contains(mne::Log::Level::Warning, "returning the dSPM estimate only"), capture.dump().c_str());
-    QVERIFY(failed.stcCmne.empty());
-    QVERIFY((failed.stcDspm.data - dspm).norm() < 1e-9 * dspm.norm());
+    MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "Cannot load CMNE model"), capture.dump().c_str());
+    MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "returning the dSPM estimate only"), capture.dump().c_str());
+    MNE_VERIFY(failed.stcCmne.empty());
+    MNE_VERIFY((failed.stcDspm.data - dspm).norm() < 1e-9 * dspm.norm());
 }
 
 //=============================================================================================================
@@ -426,53 +420,42 @@ void TestCMNE::cleanupTestCase()
 void TestCMNE::testCmneMatchesReference()
 {
     // make_cmne_reference.py: cmne 0.2.1 apply_cmne / control_estimate on a 12 x 30 estimate.
-    auto load = [](const QString& name) {
-        QFile file(QStringLiteral(MNE_CMNE_REF_DIR "/cmne_ref_%1.txt").arg(name));
-        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    auto load = [](const std::string& name) {
+        MatrixXd m;
+        if (!mne::read_matrix(m, std::filesystem::path(std::format(MNE_CMNE_REF_DIR "/cmne_ref_{}.txt", name))))
             return MatrixXd();
-        QList<QList<double>> rows;
-        while (!file.atEnd()) {
-            QList<double> row;
-            for (const QByteArray& v : file.readLine().simplified().split(' '))
-                row << v.toDouble();
-            rows << row;
-        }
-        MatrixXd m(rows.size(), rows.first().size());
-        for (int r = 0; r < m.rows(); ++r)
-            for (int c = 0; c < m.cols(); ++c)
-                m(r, c) = rows[r][c];
         return m;
     };
-    const MatrixXd source = load(QStringLiteral("source"));
-    QCOMPARE(source.rows(), 12);
-    QCOMPARE(source.cols(), 30);
+    const MatrixXd source = load(std::string("source"));
+    MNE_COMPARE(source.rows(), 12);
+    MNE_COMPARE(source.cols(), 30);
     auto close = [](const MatrixXd& got, const MatrixXd& ref, double tol) {
         return got.rows() == ref.rows() && got.cols() == ref.cols() && (got - ref).cwiseAbs().maxCoeff() <= tol * ref.cwiseAbs().maxCoeff();
     };
 
-    QVERIFY(close(CMNE::zScoreRectify(source), load(QStringLiteral("sensing")), 1e-6));
-    QVERIFY(close(CMNE::controlEstimate(source, 6), load(QStringLiteral("control")), 1e-6));
+    MNE_VERIFY(close(CMNE::zScoreRectify(source), load(std::string("sensing")), 1e-6));
+    MNE_VERIFY(close(CMNE::controlEstimate(source, 6), load(std::string("control")), 1e-6));
 
     ScopedLogCapture capture;
 #ifdef MNE_USE_ONNXRUNTIME
     MatrixXd sensing, prediction, cmne;
-    QVERIFY(CMNE::applyCmne(source, MNE_CMNE_REF_DIR "/cmne_ref.onnx", sensing, prediction, cmne));
-    QVERIFY(close(sensing, load(QStringLiteral("sensing")), 1e-6));
-    QVERIFY2(close(prediction, load(QStringLiteral("prediction")), 1e-5), qPrintable(QString::number((prediction - load(QStringLiteral("prediction"))).cwiseAbs().maxCoeff())));
-    QVERIFY2(close(cmne, load(QStringLiteral("cmne")), 1e-5), qPrintable(QString::number((cmne - load(QStringLiteral("cmne"))).cwiseAbs().maxCoeff())));
+    MNE_VERIFY(CMNE::applyCmne(source, MNE_CMNE_REF_DIR "/cmne_ref.onnx", sensing, prediction, cmne));
+    MNE_VERIFY(close(sensing, load(std::string("sensing")), 1e-6));
+    MNE_VERIFY2(close(prediction, load(std::string("prediction")), 1e-5), std::format("{}", (prediction - load(std::string("prediction"))).cwiseAbs().maxCoeff()));
+    MNE_VERIFY2(close(cmne, load(std::string("cmne")), 1e-5), std::format("{}", (cmne - load(std::string("cmne"))).cwiseAbs().maxCoeff()));
 
     // The model is for 12 sources and needs more than 6 samples.
     capture.clear();
-    QVERIFY(!CMNE::applyCmne(source.topRows(11), MNE_CMNE_REF_DIR "/cmne_ref.onnx", sensing, prediction, cmne));
-    QVERIFY2(capture.contains(mne::Log::Level::Warning, "has no cmne_config for 11 sources"), capture.dump().c_str());
+    MNE_VERIFY(!CMNE::applyCmne(source.topRows(11), MNE_CMNE_REF_DIR "/cmne_ref.onnx", sensing, prediction, cmne));
+    MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "has no cmne_config for 11 sources"), capture.dump().c_str());
     capture.clear();
-    QVERIFY(!CMNE::applyCmne(source.leftCols(6), MNE_CMNE_REF_DIR "/cmne_ref.onnx", sensing, prediction, cmne));
-    QVERIFY2(capture.contains(mne::Log::Level::Warning, "Need more than look_back"), capture.dump().c_str());
+    MNE_VERIFY(!CMNE::applyCmne(source.leftCols(6), MNE_CMNE_REF_DIR "/cmne_ref.onnx", sensing, prediction, cmne));
+    MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "Need more than look_back"), capture.dump().c_str());
 #endif
     capture.clear();
     MatrixXd s, p, c;
-    QVERIFY(!CMNE::applyCmne(source, "/nonexistent.onnx", s, p, c));
-    QVERIFY2(capture.contains(mne::Log::Level::Warning, "Cannot load CMNE model"), capture.dump().c_str());
+    MNE_VERIFY(!CMNE::applyCmne(source, "/nonexistent.onnx", s, p, c));
+    MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "Cannot load CMNE model"), capture.dump().c_str());
 }
 
 //=============================================================================================================
@@ -497,5 +480,4 @@ MatrixXd TestCMNE::createDiagonalCov(int n, double variance) const
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestCMNE)
-#include "test_cmne.moc"
+MNE_TEST_MAIN(TestCMNE, MNE_TEST(testSettingsDefaults), MNE_TEST(testSettingsCustom), MNE_TEST(testDspmKernelDimensions), MNE_TEST(testDspmOutputRange), MNE_TEST(testZScoreRectifyProperties), MNE_TEST(testCmneIdentityForEarlyTimesteps), MNE_TEST(testCmneOutputDimensions), MNE_TEST(testFewTimeSamples), MNE_TEST(testDspmKernelMatchesDefinition), MNE_TEST(testCmneMatchesReference))

@@ -22,6 +22,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/core/channel_name.h>
 #include <mne/core/covariance.h>
 #include <mne/core/evoked.h>
@@ -31,13 +32,8 @@
 #include <mne/inv/noise_whitener.h>
 #include <mne/io/fiff/fiff_cov_io.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QCoreApplication>
+#include <mne/base/string_utils.h>
+#include <mne/base/log.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -54,6 +50,7 @@
 #include <ranges>
 #include <string>
 #include <vector>
+#include <cmath>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -68,7 +65,7 @@ namespace
 /** A file of mne-cpp-test-data. */
 std::filesystem::path test_data(const char* path)
 {
-    return (QCoreApplication::applicationDirPath() + QStringLiteral("/../resources/data/mne-cpp-test-data/") + QString::fromUtf8(path)).toStdU16String();
+    return (mne::utf8_from_path(mne::executable_dir()) + std::string("/../resources/data/mne-cpp-test-data/") + std::string(path));
 }
 
 } // namespace
@@ -79,11 +76,9 @@ std::filesystem::path test_data(const char* path)
  *
  * @brief Tests NoiseWhitener on the sample average, noise covariance and forward solution.
  */
-class TestInvNoiseWhitener : public QObject
+class TestInvNoiseWhitener
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void testChannels();
     void testWhitensNoise();
@@ -103,7 +98,7 @@ void TestInvNoiseWhitener::initTestCase()
     m_evoked = read_evoked(test_data("MEG/sample/sample_audvis-ave.fif"), 0, {{-0.2f, 0.0f}}).value();
     m_noiseCov = read_cov(test_data("MEG/sample/sample_audvis-cov.fif")).value().regularize(m_evoked.info, 0.1, 0.1, 0.1, true);
     m_fwd = Forward(test_data("Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif"));
-    QVERIFY(!m_fwd.empty());
+    MNE_VERIFY(!m_fwd.empty());
 }
 
 //=============================================================================================================
@@ -111,19 +106,19 @@ void TestInvNoiseWhitener::initTestCase()
 void TestInvNoiseWhitener::testChannels()
 {
     const auto whitener = NoiseWhitener::compute(m_fwd, m_noiseCov, m_evoked.info);
-    QVERIFY2(whitener.has_value(), whitener ? "" : whitener.error().what());
+    MNE_VERIFY2(whitener.has_value(), whitener ? "" : whitener.error().what());
     const StringList& channels = whitener->channels();
-    QVERIFY(!channels.empty());
-    QCOMPARE(whitener->matrix().rows(), static_cast<Index>(channels.size()));
-    QCOMPARE(whitener->matrix().cols(), static_cast<Index>(channels.size()));
+    MNE_VERIFY(!channels.empty());
+    MNE_COMPARE(whitener->matrix().rows(), static_cast<Index>(channels.size()));
+    MNE_COMPARE(whitener->matrix().cols(), static_cast<Index>(channels.size()));
     // Good channels of all three, in the order of the forward solution
     auto previous = m_fwd.sol.row_names.begin();
     for (const std::string& name : channels) {
         const auto at = std::ranges::find(m_fwd.sol.row_names, name);
-        QVERIFY(at != m_fwd.sol.row_names.end() && at >= previous);
+        MNE_VERIFY(at != m_fwd.sol.row_names.end() && at >= previous);
         previous = at;
-        QVERIFY(has_channel(m_evoked.info.ch_names, name) && !has_channel(m_evoked.info.bads, name));
-        QVERIFY(has_channel(m_noiseCov.names, name) && !has_channel(m_noiseCov.bads, name));
+        MNE_VERIFY(has_channel(m_evoked.info.ch_names, name) && !has_channel(m_evoked.info.bads, name));
+        MNE_VERIFY(has_channel(m_noiseCov.names, name) && !has_channel(m_noiseCov.bads, name));
     }
     std::size_t expected = 0;
     for (const std::string& name : m_fwd.sol.row_names) {
@@ -131,8 +126,8 @@ void TestInvNoiseWhitener::testChannels()
             has_channel(m_noiseCov.names, name) && !has_channel(m_noiseCov.bads, name);
         expected += good ? 1 : 0;
     }
-    QCOMPARE(channels.size(), expected);
-    QVERIFY(!m_evoked.info.bads.empty() && channels.size() < m_fwd.sol.row_names.size());
+    MNE_COMPARE(channels.size(), expected);
+    MNE_VERIFY(!m_evoked.info.bads.empty() && channels.size() < m_fwd.sol.row_names.size());
 }
 
 //=============================================================================================================
@@ -148,9 +143,9 @@ void TestInvNoiseWhitener::testWhitensNoise()
         covariance = prepared.eigvec.transpose() * prepared.eig.asDiagonal() * prepared.eigvec;
     }
     const MatrixXd whitened = whitener.matrix() * covariance * whitener.matrix().transpose();
-    QVERIFY((whitened * whitened - whitened).cwiseAbs().maxCoeff() < 1e-6);
-    QVERIFY(std::abs(whitened.trace() - rank) < 1e-6 * rank);
-    qInfo("%zu channels whitened to rank %d", whitener.channels().size(), rank);
+    MNE_VERIFY((whitened * whitened - whitened).cwiseAbs().maxCoeff() < 1e-6);
+    MNE_VERIFY(std::abs(whitened.trace() - rank) < 1e-6 * rank);
+    mne::Log::info("{} channels whitened to rank {}", whitener.channels().size(), rank);
 }
 
 //=============================================================================================================
@@ -173,21 +168,21 @@ void TestInvNoiseWhitener::testSameAsExamples()
     expectedFwd.sol.data = matrix * expectedFwd.sol.data;
     expectedEvoked.data = matrix * expectedEvoked.data;
 
-    QVERIFY(whitener.channels() == channels);
-    QVERIFY(whitener.matrix() == matrix);
+    MNE_VERIFY(whitener.channels() == channels);
+    MNE_VERIFY(whitener.matrix() == matrix);
     const Forward whitenedFwd = whitener.apply(m_fwd).value();
     const Evoked whitenedEvoked = whitener.apply(m_evoked).value();
-    QVERIFY(whitenedFwd.sol.row_names == channels && whitenedFwd.sol.data == expectedFwd.sol.data);
-    QVERIFY(std::ranges::equal(whitenedEvoked.info.ch_names, channels, [](const std::string& a, const std::string& b) { return same_channel(a, b); }));
-    QVERIFY(whitenedEvoked.data == expectedEvoked.data);
+    MNE_VERIFY(whitenedFwd.sol.row_names == channels && whitenedFwd.sol.data == expectedFwd.sol.data);
+    MNE_VERIFY(std::ranges::equal(whitenedEvoked.info.ch_names, channels, [](const std::string& a, const std::string& b) { return same_channel(a, b); }));
+    MNE_VERIFY(whitenedEvoked.data == expectedEvoked.data);
 
     // Data whose rows are in reverse order, with channels that are not whitened, give the same whitened rows
     StringList reversed = m_evoked.info.ch_names;
     std::ranges::reverse(reversed);
     const MatrixXd data = m_evoked.data.colwise().reverse();
     const MatrixXd whitenedData = whitener.apply(data, reversed).value();
-    QCOMPARE(whitenedData.rows(), static_cast<Index>(channels.size()));
-    QVERIFY(whitenedData == expectedEvoked.data);
+    MNE_COMPARE(whitenedData.rows(), static_cast<Index>(channels.size()));
+    MNE_VERIFY(whitenedData == expectedEvoked.data);
 }
 
 //=============================================================================================================
@@ -200,29 +195,28 @@ void TestInvNoiseWhitener::testErrors()
         name += "-foreign";
     }
     const auto none = NoiseWhitener::compute(m_fwd, foreign, m_evoked.info);
-    QVERIFY(!none && none.error().code == ErrorCode::InvalidArgument);
+    MNE_VERIFY(!none && none.error().code == ErrorCode::InvalidArgument);
 
     const NoiseWhitener whitener = NoiseWhitener::compute(m_fwd, m_noiseCov, m_evoked.info).value();
     // A forward solution and evoked data without the EEG channels
     const auto meg = whitener.apply(m_fwd.pick_types(true, false));
-    QVERIFY(!meg && meg.error().code == ErrorCode::InvalidArgument);
+    MNE_VERIFY(!meg && meg.error().code == ErrorCode::InvalidArgument);
     StringList megNames;
     for (const std::string& name : m_evoked.info.ch_names) {
         if (!name.starts_with("EEG")) {
             megNames.push_back(name);
         }
     }
-    QVERIFY(!whitener.apply(m_evoked.pick_channels(megNames)).has_value());
+    MNE_VERIFY(!whitener.apply(m_evoked.pick_channels(megNames)).has_value());
     // Data rows without names, or without a whitened channel
-    QVERIFY(!whitener.apply(m_evoked.data, StringList(m_evoked.info.ch_names.begin(), m_evoked.info.ch_names.end() - 1)).has_value());
+    MNE_VERIFY(!whitener.apply(m_evoked.data, StringList(m_evoked.info.ch_names.begin(), m_evoked.info.ch_names.end() - 1)).has_value());
     StringList renamed = m_evoked.info.ch_names;
     renamed[static_cast<std::size_t>(channel_index(renamed, whitener.channels().front()))] = "MEG 9999";
-    QVERIFY(!whitener.apply(m_evoked.data, renamed).has_value());
+    MNE_VERIFY(!whitener.apply(m_evoked.data, renamed).has_value());
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestInvNoiseWhitener)
-#include "test_inv_noise_whitener.moc"
+MNE_TEST_MAIN(TestInvNoiseWhitener, MNE_TEST(testChannels), MNE_TEST(testWhitensNoise), MNE_TEST(testSameAsExamples), MNE_TEST(testErrors))

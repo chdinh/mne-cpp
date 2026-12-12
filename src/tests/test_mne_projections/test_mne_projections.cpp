@@ -9,10 +9,8 @@
  */
 //=============================================================================================================
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
-#include <QCoreApplication>
-#include <QFile>
 
 #include <Eigen/Core>
 
@@ -29,6 +27,11 @@
 #include <mne/inv/dipole_fit/detail/fit_projections.h>
 #include <mne/inv/dipole_fit/detail/noise_covariance.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/base/string_utils.h>
+#include <format>
+#include <string>
+#include <algorithm>
+#include <filesystem>
 
 using namespace mne;
 
@@ -55,19 +58,16 @@ ChannelInfo channel(const std::string& name, int kind)
 
 //=============================================================================================================
 
-class TestMneProjections : public QObject
+class TestMneProjections
 {
-    Q_OBJECT
-
 private:
-    QString m_sDataPath;
-    QString m_sRawFile;
+    std::string m_sDataPath;
+    std::string m_sRawFile;
 
-private slots:
-
+public:
     void initTestCase()
     {
-        m_sDataPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
+        m_sDataPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
         m_sRawFile = m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
     }
 
@@ -80,16 +80,14 @@ private slots:
                                                projectionItem({"REF_EEG 1", "REF_EEG 2"}, Eigen::MatrixXd::Ones(1, 2)),
                                                projectionItem({"EEG 001", "EEG 002"}, Eigen::MatrixXd::Ones(1, 2), FIFFV_PROJ_ITEM_FIELD, false)};
         const std::string report = detail::report_projections(projs, "\t");
-        QCOMPARE(report, std::string("\t# 1 : SSP : 1 vecs : 2 chs MEG active\n"
-                                     "\t# 2 : SSP : 1 vecs : 2 chs MEG active\n"
-                                     "\t# 3 : SSP : 1 vecs : 2 chs EEG idle\n"));
-        QCOMPARE(detail::report_projections({}, ""), std::string("Empty operator\n"));
+        MNE_COMPARE(report, std::string("\t# 1 : SSP : 1 vecs : 2 chs MEG active\n\t# 2 : SSP : 1 vecs : 2 chs MEG active\n\t# 3 : SSP : 1 vecs : 2 chs EEG idle\n"));
+        MNE_COMPARE(detail::report_projections({}, ""), std::string("Empty operator\n"));
 
         // With the vectors, excluded channels show as zero
         const std::string listed = detail::report_projections({projs[0]}, "", true, {"REF_EEG"});
-        QVERIFY(listed.find("MEG 0111") != std::string::npos);
-        QVERIFY(listed.find("         1") != std::string::npos);
-        QVERIFY(listed.find("         0") != std::string::npos);
+        MNE_VERIFY(listed.find("MEG 0111") != std::string::npos);
+        MNE_VERIFY(listed.find("         1") != std::string::npos);
+        MNE_VERIFY(listed.find("         0") != std::string::npos);
     }
 
     // ── Average EEG reference ───────────────────────────────────────────────
@@ -97,19 +95,19 @@ private slots:
     void testAverageEegReference()
     {
         std::vector<ChannelInfo> chs = {channel("MEG 0111", FIFFV_MEG_CH)};
-        QVERIFY(!detail::average_eeg_reference(chs));
+        MNE_VERIFY(!detail::average_eeg_reference(chs));
         for (int i = 0; i < 5; ++i)
-            chs.push_back(channel(QString("EEG%1").arg(i + 1, 3, 10, QChar('0')).toStdString(), FIFFV_EEG_CH));
+            chs.push_back(channel(std::format("EEG{:03}", i + 1), FIFFV_EEG_CH));
 
         const auto avref = detail::average_eeg_reference(chs);
-        QVERIFY(avref);
-        QCOMPARE(avref->kind, FIFFV_MNE_PROJ_ITEM_EEG_AVREF);
-        QVERIFY(avref->active);
-        QCOMPARE(avref->data.data.rows(), Eigen::Index{1});
-        QCOMPARE(avref->data.col_names.size(), std::size_t{5});
+        MNE_VERIFY(avref);
+        MNE_COMPARE(avref->kind, FIFFV_MNE_PROJ_ITEM_EEG_AVREF);
+        MNE_VERIFY(avref->active);
+        MNE_COMPARE(avref->data.data.rows(), Eigen::Index{1});
+        MNE_COMPARE(avref->data.col_names.size(), std::size_t{5});
         // MNE-C's single-precision weight
-        QCOMPARE(avref->data.data(0, 4), static_cast<double>(static_cast<float>(1.0 / std::sqrt(5.0))));
-        QVERIFY(detail::report_projections({*avref}, "").find(" chs EEG active") != std::string::npos);
+        MNE_COMPARE(avref->data.data(0, 4), static_cast<double>(static_cast<float>(1.0 / std::sqrt(5.0))));
+        MNE_VERIFY(detail::report_projections({*avref}, "").find(" chs EEG active") != std::string::npos);
     }
 
     // ── Projection items of a dipole fit ────────────────────────────────────
@@ -121,31 +119,31 @@ private slots:
 
         // Without files: nothing for MEG, the average reference for EEG
         auto none = detail::read_fit_projections({}, meg);
-        QVERIFY(none && none->empty());
+        MNE_VERIFY(none && none->empty());
         auto avref = detail::read_fit_projections({}, eeg);
-        QVERIFY(avref);
-        QCOMPARE(avref->size(), std::size_t{1});
-        QCOMPARE((*avref)[0].kind, FIFFV_MNE_PROJ_ITEM_EEG_AVREF);
+        MNE_VERIFY(avref);
+        MNE_COMPARE(avref->size(), std::size_t{1});
+        MNE_COMPARE((*avref)[0].kind, FIFFV_MNE_PROJ_ITEM_EEG_AVREF);
 
-        QVERIFY(!detail::read_fit_projections({std::filesystem::path(m_sDataPath.toStdU16String()) / "missing-proj.fif"}, meg));
+        MNE_VERIFY(!detail::read_fit_projections({std::filesystem::path(m_sDataPath) / "missing-proj.fif"}, meg));
 
-        if (!QFile::exists(m_sRawFile))
-            QSKIP("Raw file not found");
-        const std::filesystem::path rawPath = m_sRawFile.toStdU16String();
-        Raw raw = read_raw_fif(m_sRawFile.toStdString()).value();
+        if (!std::filesystem::exists(mne::path_from_utf8(m_sRawFile)))
+            MNE_SKIP("Raw file not found");
+        const std::filesystem::path rawPath = m_sRawFile;
+        Raw raw = read_raw_fif(m_sRawFile).value();
 
         // The file's 3 MEG vectors and its average reference, switched on; no second average reference
         auto projs = detail::read_fit_projections({rawPath}, raw.info.chs);
-        QVERIFY(projs);
-        QCOMPARE(projs->size(), raw.info.projs.size());
-        QVERIFY(std::ranges::all_of(*projs, [](const Projection& p) { return p.active; }));
+        MNE_VERIFY(projs);
+        MNE_COMPARE(projs->size(), raw.info.projs.size());
+        MNE_VERIFY(std::ranges::all_of(*projs, [](const Projection& p) { return p.active; }));
         Eigen::MatrixXd proj;
-        QCOMPARE(Projection::make_projector(*projs, raw.info.ch_names, proj), 4);
-        QVERIFY((proj * proj - proj).cwiseAbs().maxCoeff() < 1e-12);
+        MNE_COMPARE(Projection::make_projector(*projs, raw.info.ch_names, proj), 4);
+        MNE_VERIFY((proj * proj - proj).cwiseAbs().maxCoeff() < 1e-12);
 
         // Projections that do not affect the channels are omitted
         auto unaffected = detail::read_fit_projections({rawPath}, std::vector<ChannelInfo>{channel("STI 014", FIFFV_STIM_CH)});
-        QVERIFY(unaffected && unaffected->empty());
+        MNE_VERIFY(unaffected && unaffected->empty());
     }
 
     void testProjOpApplyCov()
@@ -154,7 +152,7 @@ private slots:
         const StringList colNames = {"ch1", "ch2", "ch3"};
         const std::vector<Projection> projs = {projectionItem(colNames, Eigen::MatrixXd::Constant(1, 3, invSqrt3))};
         Eigen::MatrixXd proj;
-        QCOMPARE(Projection::make_projector(projs, colNames, proj), 1);
+        MNE_COMPARE(Projection::make_projector(projs, colNames, proj), 1);
 
         // A unit diagonal covariance over the same channels
         Covariance cov;
@@ -165,14 +163,14 @@ private slots:
         cov.data = Eigen::VectorXd::Ones(3);
 
         // (I - u u^T) I (I - u u^T) with u = (1, 1, 1) / sqrt(3) keeps 2/3 on the diagonal
-        QVERIFY(detail::project_noise_cov(cov, proj));
-        QVERIFY(cov.diag);
-        QVERIFY((cov.data.array() - 2.0 / 3.0).abs().maxCoeff() < 1e-6);
+        MNE_VERIFY(detail::project_noise_cov(cov, proj));
+        MNE_VERIFY(cov.diag);
+        MNE_VERIFY((cov.data.array() - 2.0 / 3.0).abs().maxCoeff() < 1e-6);
 
         Covariance other = cov;
         other.dim = 4;
         other.data = Eigen::VectorXd::Ones(4);
-        QVERIFY(!detail::project_noise_cov(other, proj));
+        MNE_VERIFY(!detail::project_noise_cov(other, proj));
     }
 
     void cleanupTestCase()
@@ -180,5 +178,4 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestMneProjections)
-#include "test_mne_projections.moc"
+MNE_TEST_MAIN(TestMneProjections, MNE_TEST(testReportNamesChannelGroups), MNE_TEST(testAverageEegReference), MNE_TEST(testReadFitProjections), MNE_TEST(testProjOpApplyCov))

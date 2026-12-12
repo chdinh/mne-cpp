@@ -10,40 +10,40 @@
  * @brief    Tests for TF-MxNE sparse inverse solver.
  */
 
+#include "../common/mne_test.h"
 #include <mne/inv/sparse/tf_mxne.h>
 
-#include <QtTest>
-#include <QObject>
 #include <Eigen/Core>
 #include <cmath>
 #include <numbers>
+#include <format>
+#include <vector>
+#include <algorithm>
 
 using namespace mne;
 using namespace Eigen;
 
-class TestTfMxne : public QObject
+class TestTfMxne
 {
-    Q_OBJECT
-
-private slots:
+public:
     void testGaborDictionary()
     {
         MatrixXd dict = TFMxNE::buildGaborDictionary(100, 4, 1.0, 30.0, 200.0);
-        QCOMPARE(dict.rows(), static_cast<Index>(8)); // 2 * 4 frequencies
-        QCOMPARE(dict.cols(), static_cast<Index>(100));
+        MNE_COMPARE(dict.rows(), static_cast<Index>(8)); // 2 * 4 frequencies
+        MNE_COMPARE(dict.cols(), static_cast<Index>(100));
 
         // Each row should be approximately unit norm
         for (int r = 0; r < dict.rows(); ++r) {
-            QVERIFY2(std::abs(dict.row(r).norm() - 1.0) < 0.01,
-                     qPrintable(QString("Row %1 norm=%2").arg(r).arg(dict.row(r).norm())));
+            MNE_VERIFY2(std::abs(dict.row(r).norm() - 1.0) < 0.01,
+                        std::format("Row {} norm={}", r, dict.row(r).norm()));
         }
     }
 
     void testGaborSingleFreq()
     {
         MatrixXd dict = TFMxNE::buildGaborDictionary(50, 1, 10.0, 10.0, 100.0);
-        QCOMPARE(dict.rows(), static_cast<Index>(2)); // cos + sin for 1 freq
-        QCOMPARE(dict.cols(), static_cast<Index>(50));
+        MNE_COMPARE(dict.rows(), static_cast<Index>(2)); // cos + sin for 1 freq
+        MNE_COMPARE(dict.cols(), static_cast<Index>(50));
     }
 
     void testComputeRecoversSparseSource()
@@ -74,9 +74,9 @@ private slots:
         TFMxNE result = TFMxNE::compute(G, M, params);
 
         // Should find some active sources
-        QVERIFY(!result.activeSources.empty());
-        QVERIFY(result.nIterations > 0);
-        QVERIFY(!result.stc.empty());
+        MNE_VERIFY(!result.activeSources.empty());
+        MNE_VERIFY(result.nIterations > 0);
+        MNE_VERIFY(!result.stc.empty());
     }
 
     void testReachesTheMinimum()
@@ -101,15 +101,15 @@ private slots:
         params.bDebias = false; // default iterations and tolerance: they must land within 1e-3 of the minimum
         const TFMxNE result = TFMxNE::compute(G, G * z0 * phi, params);
 
-        QVERIFY(result.activeSources == make_indices<SourceIndex>(std::vector<int>{5, 22}));
+        MNE_VERIFY(result.activeSources == make_indices<SourceIndex>(std::vector<int>{5, 22}));
         const MatrixXd& z = result.tfCoefficients;
         MatrixXd full = MatrixXd::Zero(40, 16);
         full.row(5) = z.row(0);
         full.row(22) = z.row(1);
         const double objective = 0.5 * (G * (z0 - full) * phi).squaredNorm() + 0.5 * z.rowwise().norm().sum() + 0.1 * z.cwiseAbs().sum();
-        QVERIFY2(objective - 2.4973926222293006 < 1e-3 * 2.4973926222293006, qPrintable(QString::number(objective, 'g', 17)));
-        QVERIFY2(std::abs(z.row(0).norm() - 2.0417480369211485) < 0.03 && std::abs(z.row(1).norm() - 1.23000146767257) < 0.03,
-                 qPrintable(QString("%1 %2").arg(z.row(0).norm()).arg(z.row(1).norm())));
+        MNE_VERIFY2(objective - 2.4973926222293006 < 1e-3 * 2.4973926222293006, std::format("{:.17g}", objective));
+        MNE_VERIFY2(std::abs(z.row(0).norm() - 2.0417480369211485) < 0.03 && std::abs(z.row(1).norm() - 1.23000146767257) < 0.03,
+                    std::format("{} {}", z.row(0).norm(), z.row(1).norm()));
     }
 
     void testComputeEmptyGain()
@@ -117,7 +117,7 @@ private slots:
         MatrixXd G(0, 0);
         MatrixXd M(0, 0);
         TFMxNE result = TFMxNE::compute(G, M);
-        QVERIFY(result.activeSources.empty());
+        MNE_VERIFY(result.activeSources.empty());
     }
 
     void testComputeDimensionMismatch()
@@ -125,7 +125,7 @@ private slots:
         MatrixXd G = MatrixXd::Random(5, 10);
         MatrixXd M = MatrixXd::Random(7, 20); // 7 != 5
         TFMxNE result = TFMxNE::compute(G, M);
-        QVERIFY(result.stc.empty());
+        MNE_VERIFY(result.stc.empty());
     }
 
     void testHighRegularizationYieldsZero()
@@ -141,7 +141,7 @@ private slots:
         TFMxNE result = TFMxNE::compute(G, M, params);
 
         // With very high regularization, should have no active sources
-        QVERIFY(result.activeSources.empty() || result.stc.data.norm() < 0.01);
+        MNE_VERIFY(result.activeSources.empty() || result.stc.data.norm() < 0.01);
     }
 
     void testResultMethod()
@@ -158,7 +158,7 @@ private slots:
         TFMxNE result = TFMxNE::compute(G, M, params);
 
         if (!result.stc.empty()) {
-            QVERIFY(result.stc.method == InverseMethod::MixedNorm);
+            MNE_VERIFY(result.stc.method == InverseMethod::MixedNorm);
         }
     }
 
@@ -190,12 +190,12 @@ private slots:
         const MatrixXd M = G * Ztrue * Phi;
 
         const TFMxNE result = TFMxNE::compute(G, M, params);
-        QVERIFY(result.nIterations < params.iMaxIterations);
-        QVERIFY(std::ranges::contains(result.activeSources, SourceIndex(1)) && std::ranges::contains(result.activeSources, SourceIndex(5)));
+        MNE_VERIFY(result.nIterations < params.iMaxIterations);
+        MNE_VERIFY(std::ranges::contains(result.activeSources, SourceIndex(1)) && std::ranges::contains(result.activeSources, SourceIndex(5)));
         MatrixXd Z = MatrixXd::Zero(nSrc, Phi.rows());
         for (int i = 0; i < std::ssize(result.activeSources); ++i) {
             Z.row(result.activeSources[static_cast<std::size_t>(i)].value()) = result.tfCoefficients.row(i);
-            QVERIFY((result.stc.data.row(i) - result.tfCoefficients.row(i) * Phi).norm() < 1e-12);
+            MNE_VERIFY((result.stc.data.row(i) - result.tfCoefficients.row(i) * Phi).norm() < 1e-12);
         }
 
         const MatrixXd g = G.transpose() * (M - G * Z * Phi) * Phi.transpose();
@@ -204,14 +204,14 @@ private slots:
             const double rowNorm = Z.row(j).norm();
             if (rowNorm == 0.0) {
                 const RowVectorXd soft = g.row(j).unaryExpr([&](double v) { return std::copysign(std::max(0.0, std::abs(v) - params.dAlphaTime), v); });
-                QVERIFY2(soft.norm() <= params.dAlphaSpace + tol, qPrintable(QString("inactive row %1: %2").arg(j).arg(soft.norm())));
+                MNE_VERIFY2(soft.norm() <= params.dAlphaSpace + tol, std::format("inactive row {}: {}", j, soft.norm()));
                 continue;
             }
             for (int a = 0; a < Z.cols(); ++a) {
                 const double z = Z(j, a);
                 const double err = z != 0.0 ? std::abs(g(j, a) - params.dAlphaTime * (z > 0 ? 1.0 : -1.0) - params.dAlphaSpace * z / rowNorm)
                                             : std::max(0.0, std::abs(g(j, a)) - params.dAlphaTime);
-                QVERIFY2(err <= tol, qPrintable(QString("row %1 atom %2: KKT violation %3").arg(j).arg(a).arg(err)));
+                MNE_VERIFY2(err <= tol, std::format("row {} atom {}: KKT violation {}", j, a, err));
             }
         }
 
@@ -221,19 +221,18 @@ private slots:
         MatrixXd GA(nCh, std::ssize(debiased.activeSources));
         for (int i = 0; i < std::ssize(debiased.activeSources); ++i)
             GA.col(i) = G.col(debiased.activeSources[static_cast<std::size_t>(i)].value());
-        QVERIFY((GA.transpose() * (M - GA * debiased.stc.data)).norm() <= 1e-10 * M.norm());
+        MNE_VERIFY((GA.transpose() * (M - GA * debiased.stc.data)).norm() <= 1e-10 * M.norm());
     }
 
     void testParamsDefaults()
     {
         TFMxNEParams params;
-        QCOMPARE(params.iMaxIterations, 100);
-        QVERIFY(std::abs(params.dAlphaSpace - 0.5) < 1e-10);
-        QVERIFY(std::abs(params.dAlphaTime - 0.1) < 1e-10);
-        QCOMPARE(params.iNFreqs, 8);
-        QVERIFY(params.bDebias);
+        MNE_COMPARE(params.iMaxIterations, 100);
+        MNE_VERIFY(std::abs(params.dAlphaSpace - 0.5) < 1e-10);
+        MNE_VERIFY(std::abs(params.dAlphaTime - 0.1) < 1e-10);
+        MNE_COMPARE(params.iNFreqs, 8);
+        MNE_VERIFY(params.bDebias);
     }
 };
 
-QTEST_GUILESS_MAIN(TestTfMxne)
-#include "test_tf_mxne.moc"
+MNE_TEST_MAIN(TestTfMxne, MNE_TEST(testGaborDictionary), MNE_TEST(testGaborSingleFreq), MNE_TEST(testComputeRecoversSparseSource), MNE_TEST(testReachesTheMinimum), MNE_TEST(testComputeEmptyGain), MNE_TEST(testComputeDimensionMismatch), MNE_TEST(testHighRegularizationYieldsZero), MNE_TEST(testResultMethod), MNE_TEST(testSolutionSatisfiesKkt), MNE_TEST(testParamsDefaults))

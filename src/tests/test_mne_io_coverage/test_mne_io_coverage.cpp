@@ -9,14 +9,9 @@
  */
 //=============================================================================================================
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <memory>
-#include <QCoreApplication>
-#include <QDir>
-#include <QFile>
-#include <QTemporaryDir>
-#include <QBuffer>
 
 #include <Eigen/Core>
 
@@ -29,25 +24,26 @@
 
 #include <mne/inv/source_estimate.h>
 #include <mne/inv/source_token.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <string>
+#include <filesystem>
 
 using namespace mne;
 
 //=============================================================================================================
 
-class TestMneIoCoverage : public QObject
+class TestMneIoCoverage
 {
-    Q_OBJECT
-
 private:
-    QString m_sDataPath;
-    QString m_sRawFile;
-    QString m_sEvokedFile;
+    std::string m_sDataPath;
+    std::string m_sRawFile;
+    std::string m_sEvokedFile;
 
-private slots:
-
+public:
     void initTestCase()
     {
-        m_sDataPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
+        m_sDataPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
         m_sRawFile = m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
         m_sEvokedFile = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
     }
@@ -57,57 +53,54 @@ private slots:
     void testFiffIODefault()
     {
         FIFFFile io;
-        QCOMPARE(io.raw.size(), 0);
-        QCOMPARE(io.evoked.size(), 0);
+        MNE_COMPARE(io.raw.size(), 0);
+        MNE_COMPARE(io.evoked.size(), 0);
     }
 
     void testFiffIOReadRaw()
     {
-        if (!QFile::exists(m_sRawFile))
-            QSKIP("Raw file not found");
+        if (!std::filesystem::exists(mne::path_from_utf8(m_sRawFile)))
+            MNE_SKIP("Raw file not found");
 
-        QFile file(m_sRawFile);
-        FIFFFile io(m_sRawFile.toStdU16String());
+        FIFFFile io(m_sRawFile);
 
-        QVERIFY(io.raw.size() > 0);
+        MNE_VERIFY(io.raw.size() > 0);
     }
 
     void testFiffIOReadEvoked()
     {
-        if (!QFile::exists(m_sEvokedFile))
-            QSKIP("Evoked file not found");
+        if (!std::filesystem::exists(mne::path_from_utf8(m_sEvokedFile)))
+            MNE_SKIP("Evoked file not found");
 
-        QFile file(m_sEvokedFile);
-        FIFFFile io(m_sEvokedFile.toStdU16String());
+        FIFFFile io(m_sEvokedFile);
 
-        QVERIFY(io.evoked.size() > 0);
+        MNE_VERIFY(io.evoked.size() > 0);
     }
 
     void testFiffIOSetupRead()
     {
-        if (!QFile::exists(m_sRawFile))
-            QSKIP("Raw file not found");
+        if (!std::filesystem::exists(mne::path_from_utf8(m_sRawFile)))
+            MNE_SKIP("Raw file not found");
 
-        QFile file(m_sRawFile);
         Info info;
         std::shared_ptr<FIFFDirNode> dirTree;
-        bool ok = FIFFFile::setup_read(m_sRawFile.toStdU16String(), info, dirTree);
-        QVERIFY(ok);
-        QVERIFY(info.ch_names.size() > 0);
+        bool ok = FIFFFile::setup_read(m_sRawFile, info, dirTree);
+        MNE_VERIFY(ok);
+        MNE_VERIFY(info.ch_names.size() > 0);
     }
 
     void testFiffIOWriteRaw()
     {
-        if (!QFile::exists(m_sRawFile))
-            QSKIP("Raw file not found");
+        if (!std::filesystem::exists(mne::path_from_utf8(m_sRawFile)))
+            MNE_SKIP("Raw file not found");
 
-        FIFFFile io(m_sRawFile.toStdU16String());
-        QCOMPARE(io.raw.size(), std::size_t(1));
-        QTemporaryDir tmpDir;
-        QVERIFY(tmpDir.isValid());
-        const QString outFile = tmpDir.path() + "/test_raw_write.fif";
-        QVERIFY(io.write_raw(outFile.toStdU16String(), 0));
-        QVERIFY(QFileInfo(outFile).size() > 0);
+        FIFFFile io(m_sRawFile);
+        MNE_COMPARE(io.raw.size(), std::size_t(1));
+        mne::TemporaryDirectory tmpDir;
+        MNE_VERIFY(tmpDir.is_valid());
+        const std::string outFile = mne::utf8_from_path(tmpDir.file_path("test_raw_write.fif"));
+        MNE_VERIFY(io.write_raw(outFile, 0));
+        MNE_VERIFY(std::filesystem::file_size(mne::path_from_utf8(outFile)) > 0);
     }
 
     // ── SourceEstimate tokenization ──────────────────────────────────────
@@ -115,7 +108,7 @@ private slots:
     void testSourceEstimateDefault()
     {
         SourceEstimate stc;
-        QVERIFY(stc.empty());
+        MNE_VERIFY(stc.empty());
     }
 
     void testSourceEstimateFromData()
@@ -126,9 +119,9 @@ private slots:
         Eigen::VectorXi vertices = Eigen::VectorXi::LinSpaced(nSources, 0, nSources - 1);
 
         SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
-        QVERIFY(!stc.empty());
-        QCOMPARE(stc.data.rows(), nSources);
-        QCOMPARE(stc.data.cols(), nTimes);
+        MNE_VERIFY(!stc.empty());
+        MNE_COMPARE(stc.data.rows(), nSources);
+        MNE_COMPARE(stc.data.cols(), nTimes);
     }
 
     void testSourceEstimateReduce()
@@ -141,8 +134,8 @@ private slots:
         SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
         SourceEstimate reduced = stc.reduce(10, 20);
-        QCOMPARE(reduced.data.cols(), 20);
-        QCOMPARE(reduced.data.rows(), nSources);
+        MNE_COMPARE(reduced.data.cols(), 20);
+        MNE_COMPARE(reduced.data.rows(), nSources);
     }
 
     void testSourceEstimateWriteRead()
@@ -154,14 +147,14 @@ private slots:
 
         SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
 
-        QTemporaryDir tmpDir;
-        QVERIFY(tmpDir.isValid());
-        QString stcFile = tmpDir.path() + "/test.stc";
+        mne::TemporaryDirectory tmpDir;
+        MNE_VERIFY(tmpDir.is_valid());
+        std::string stcFile = mne::utf8_from_path(tmpDir.file_path("test.stc"));
 
-        QVERIFY(stc.write(stcFile.toStdU16String()));
-        const SourceEstimate stcRead = SourceEstimate::read(stcFile.toStdU16String()).value();
-        QCOMPARE(stcRead.data.rows(), nSources);
-        QCOMPARE(stcRead.data.cols(), nTimes);
+        MNE_VERIFY(stc.write(stcFile));
+        const SourceEstimate stcRead = SourceEstimate::read(stcFile).value();
+        MNE_COMPARE(stcRead.data.rows(), nSources);
+        MNE_COMPARE(stcRead.data.cols(), nTimes);
     }
 
     void testTokenize()
@@ -175,15 +168,15 @@ private slots:
 
         // Tokenize with default options
         std::vector<SourceToken> tokens = mne::tokenize(stc);
-        QVERIFY(!tokens.empty());
+        MNE_VERIFY(!tokens.empty());
 
         // Extract IDs
         std::vector<int32_t> ids = mne::token_ids(tokens);
-        QCOMPARE(ids.size(), tokens.size());
+        MNE_COMPARE(ids.size(), tokens.size());
 
         // Extract values
         std::vector<float> vals = mne::token_values(tokens);
-        QCOMPARE(vals.size(), tokens.size());
+        MNE_COMPARE(vals.size(), tokens.size());
     }
 
     void testTokenizeOptions()
@@ -204,12 +197,12 @@ private slots:
         opts.includePositions = false;
 
         std::vector<SourceToken> minTokens = mne::tokenize(stc, opts);
-        QVERIFY(!minTokens.empty());
+        MNE_VERIFY(!minTokens.empty());
 
         // Full tokenization should be larger
         SourceTokenizeOptions fullOpts;
         std::vector<SourceToken> fullTokens = mne::tokenize(stc, fullOpts);
-        QVERIFY(fullTokens.size() >= minTokens.size());
+        MNE_VERIFY(fullTokens.size() >= minTokens.size());
     }
 
     void testTokenizeSubsample()
@@ -226,7 +219,7 @@ private slots:
         opts.maxTimePoints = 5;
 
         std::vector<SourceToken> tokens = mne::tokenize(stc, opts);
-        QVERIFY(!tokens.empty());
+        MNE_VERIFY(!tokens.empty());
     }
 
     void testFromTokensRoundTrip()
@@ -243,9 +236,9 @@ private slots:
         SourceEstimate reconstructed = mne::from_tokens(tokens);
 
         // Verify basic properties match
-        QVERIFY(!reconstructed.empty());
-        QCOMPARE(reconstructed.data.rows(), stc.data.rows());
-        QCOMPARE(reconstructed.data.cols(), stc.data.cols());
+        MNE_VERIFY(!reconstructed.empty());
+        MNE_COMPARE(reconstructed.data.rows(), stc.data.rows());
+        MNE_COMPARE(reconstructed.data.cols(), stc.data.cols());
     }
 
     void testSourceEstimateCopy()
@@ -257,9 +250,9 @@ private slots:
 
         SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
         SourceEstimate copy(stc);
-        QVERIFY(!copy.empty());
-        QCOMPARE(copy.data.rows(), nSources);
-        QCOMPARE(copy.data.cols(), nTimes);
+        MNE_VERIFY(!copy.empty());
+        MNE_COMPARE(copy.data.rows(), nSources);
+        MNE_COMPARE(copy.data.cols(), nTimes);
     }
 
     void testSourceEstimateClear()
@@ -270,13 +263,13 @@ private slots:
         Eigen::VectorXi vertices = Eigen::VectorXi::LinSpaced(nSources, 0, nSources - 1);
 
         SourceEstimate stc(sol, make_indices<VertexIndex>(vertices), 0.0f, 0.001f);
-        QVERIFY(!stc.empty());
+        MNE_VERIFY(!stc.empty());
 
         stc.clear();
         // clear() sets tstep=0, but isEmpty() checks tstep==-1
         // Verify data is actually cleared
-        QCOMPARE(stc.data.size(), 0);
-        QCOMPARE(stc.vertices.size(), 0);
+        MNE_COMPARE(stc.data.size(), 0);
+        MNE_COMPARE(stc.vertices.size(), 0);
     }
 
     void cleanupTestCase()
@@ -284,7 +277,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestMneIoCoverage)
-#include "test_mne_io_coverage.moc"
+MNE_TEST_MAIN(TestMneIoCoverage, MNE_TEST(testFiffIODefault), MNE_TEST(testFiffIOReadRaw), MNE_TEST(testFiffIOReadEvoked), MNE_TEST(testFiffIOSetupRead), MNE_TEST(testFiffIOWriteRaw), MNE_TEST(testSourceEstimateDefault), MNE_TEST(testSourceEstimateFromData), MNE_TEST(testSourceEstimateReduce), MNE_TEST(testSourceEstimateWriteRead), MNE_TEST(testTokenize), MNE_TEST(testTokenizeOptions), MNE_TEST(testTokenizeSubsample), MNE_TEST(testFromTokensRoundTrip), MNE_TEST(testSourceEstimateCopy), MNE_TEST(testSourceEstimateClear))
 
 #include <vector>

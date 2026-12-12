@@ -13,12 +13,7 @@
 // buffer loading, projection, compensation, filtering, and data extraction.
 //=============================================================================================================
 
-#include <QtTest/QtTest>
-#include <QFile>
-#include <QBuffer>
-#include <QTemporaryDir>
-#include <QCoreApplication>
-#include <QTextStream>
+#include "../common/mne_test.h"
 
 #include <functional>
 
@@ -50,8 +45,15 @@
 
 #include "../common/fiff_edit.h"
 #include "../common/scoped_log_capture.h"
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 
 #include <filesystem>
+#include <format>
+#include <string>
+#include <cmath>
+#include <algorithm>
+#include <memory>
 
 using namespace mne;
 using namespace Eigen;
@@ -76,9 +78,9 @@ constexpr int kRawNsamp = 10;
 constexpr float kRawSfreq = 600.0f;
 
 // Writes a two-channel raw file with one buffer of 10 samples
-std::filesystem::path writeRaw(const QTemporaryDir& dir, const QString& name, const RawLayout& layout)
+std::filesystem::path writeRaw(const mne::TemporaryDirectory& dir, const std::string& name, const RawLayout& layout)
 {
-    std::filesystem::path path = dir.filePath(name).toStdU16String();
+    std::filesystem::path path = dir.file_path(name);
     auto stream = FIFFStream::start_file(path);
     if (!stream) {
         return {};
@@ -146,9 +148,9 @@ std::unique_ptr<detail::FilteredRawReader> openRaw(const std::filesystem::path& 
 }
 
 // Writes a FIFFB_SSS_INFO block for an inside expansion of order 2 and an outside one of order 1
-std::filesystem::path writeSss(const QTemporaryDir& dir, const QString& name, int ncomp)
+std::filesystem::path writeSss(const mne::TemporaryDirectory& dir, const std::string& name, int ncomp)
 {
-    std::filesystem::path path = dir.filePath(name).toStdU16String();
+    std::filesystem::path path = dir.file_path(name);
     auto stream = FIFFStream::start_file(path);
     if (!stream) {
         return {};
@@ -178,27 +180,25 @@ std::filesystem::path writeSss(const QTemporaryDir& dir, const QString& name, in
 
 //=============================================================================================================
 
-class TestMneRawProjComp : public QObject
+class TestMneRawProjComp
 {
-    Q_OBJECT
-
 private:
-    QString m_sTestDataPath;
+    std::string m_sTestDataPath;
 
-    QString rawPath() const
+    std::string rawPath() const
     {
         return m_sTestDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
     }
-    QString avePath() const
+    std::string avePath() const
     {
         return m_sTestDataPath + "/MEG/sample/sample_audvis-ave.fif";
     }
-    QString covPath() const
+    std::string covPath() const
     {
         return m_sTestDataPath + "/MEG/sample/sample_audvis-cov.fif";
     }
 
-private slots:
+public:
     void initTestCase();
     void cleanupTestCase();
 
@@ -246,9 +246,9 @@ private slots:
 
 void TestMneRawProjComp::initTestCase()
 {
-    m_sTestDataPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
-    QVERIFY2(QFile::exists(rawPath()),
-             qPrintable(QString("Test data not found: %1").arg(rawPath())));
+    m_sTestDataPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(rawPath())),
+                std::format("Test data not found: {}", rawPath()));
 }
 
 void TestMneRawProjComp::cleanupTestCase()
@@ -262,15 +262,15 @@ void TestMneRawProjComp::cleanupTestCase()
 void TestMneRawProjComp::filterDef_defaultConstruction()
 {
     DipoleFitFilterSettings def;
-    QCOMPARE(def.filter_on, false);
-    QCOMPARE(def.size, 0);
-    QCOMPARE(def.taper_size, 0);
-    QVERIFY(qFuzzyIsNull(def.highpass));
-    QVERIFY(qFuzzyIsNull(def.lowpass));
-    QVERIFY(qFuzzyIsNull(def.highpass_width));
-    QVERIFY(qFuzzyIsNull(def.lowpass_width));
-    QVERIFY(qFuzzyIsNull(def.eog_highpass));
-    QVERIFY(qFuzzyIsNull(def.eog_lowpass));
+    MNE_COMPARE(def.filter_on, false);
+    MNE_COMPARE(def.size, 0);
+    MNE_COMPARE(def.taper_size, 0);
+    MNE_VERIFY(mne::test::fuzzy_is_null(def.highpass));
+    MNE_VERIFY(mne::test::fuzzy_is_null(def.lowpass));
+    MNE_VERIFY(mne::test::fuzzy_is_null(def.highpass_width));
+    MNE_VERIFY(mne::test::fuzzy_is_null(def.lowpass_width));
+    MNE_VERIFY(mne::test::fuzzy_is_null(def.eog_highpass));
+    MNE_VERIFY(mne::test::fuzzy_is_null(def.eog_lowpass));
 }
 
 void TestMneRawProjComp::filterDef_setAndReadFields()
@@ -285,13 +285,13 @@ void TestMneRawProjComp::filterDef_setAndReadFields()
     def.lowpass_width = 5.0f;
     def.eog_highpass = 1.0f;
     def.eog_lowpass = 10.0f;
-    QCOMPARE(def.filter_on, true);
-    QCOMPARE(def.size, 4096);
-    QCOMPARE(def.taper_size, 256);
-    QVERIFY(qAbs(def.highpass - 0.1f) < 1e-6);
-    QVERIFY(qAbs(def.lowpass - 40.0f) < 1e-6);
-    QVERIFY(qAbs(def.eog_highpass - 1.0f) < 1e-6);
-    QVERIFY(qAbs(def.eog_lowpass - 10.0f) < 1e-6);
+    MNE_COMPARE(def.filter_on, true);
+    MNE_COMPARE(def.size, 4096);
+    MNE_COMPARE(def.taper_size, 256);
+    MNE_VERIFY(std::abs(def.highpass - 0.1f) < 1e-6);
+    MNE_VERIFY(std::abs(def.lowpass - 40.0f) < 1e-6);
+    MNE_VERIFY(std::abs(def.eog_highpass - 1.0f) < 1e-6);
+    MNE_VERIFY(std::abs(def.eog_lowpass - 10.0f) < 1e-6);
 }
 
 //=============================================================================================================
@@ -301,10 +301,10 @@ void TestMneRawProjComp::filterDef_setAndReadFields()
 void TestMneRawProjComp::rawBufDef_defaultConstruction()
 {
     detail::FilteredRawReader::Buffer buf;
-    QCOMPARE(buf.ns, 0);
-    QCOMPARE(buf.nchan, 0);
-    QCOMPARE(buf.is_skip, 0);
-    QVERIFY(buf.vals.size() == 0); // not loaded yet
+    MNE_COMPARE(buf.ns, 0);
+    MNE_COMPARE(buf.nchan, 0);
+    MNE_COMPARE(buf.is_skip, 0);
+    MNE_VERIFY(buf.vals.size() == 0); // not loaded yet
 }
 
 //=============================================================================================================
@@ -314,11 +314,11 @@ void TestMneRawProjComp::rawBufDef_defaultConstruction()
 void TestMneRawProjComp::sssData_defaultConstruction()
 {
     SSSInfo sss;
-    QCOMPARE(sss.job, 0);
-    QCOMPARE(sss.coord_frame, 0);
-    QCOMPARE(sss.nchan, 0);
-    QCOMPARE(sss.in_order, 0);
-    QCOMPARE(sss.out_order, 0);
+    MNE_COMPARE(sss.job, 0);
+    MNE_COMPARE(sss.coord_frame, 0);
+    MNE_COMPARE(sss.nchan, 0);
+    MNE_COMPARE(sss.in_order, 0);
+    MNE_COMPARE(sss.out_order, 0);
 }
 
 void TestMneRawProjComp::sssData_copyConstruction()
@@ -335,25 +335,25 @@ void TestMneRawProjComp::sssData_copyConstruction()
     orig.comp_info << 1, 2, 3;
 
     SSSInfo copy(orig);
-    QCOMPARE(copy.job, 42);
-    QCOMPARE(copy.coord_frame, (int)FIFFV_COORD_HEAD);
-    QCOMPARE(copy.nchan, 306);
-    QCOMPARE(copy.in_order, 8);
-    QCOMPARE(copy.out_order, 3);
-    QCOMPARE(copy.in_nuse, 80);
-    QCOMPARE(copy.out_nuse, 15);
-    QCOMPARE(copy.comp_info.size(), (Index)3);
+    MNE_COMPARE(copy.job, 42);
+    MNE_COMPARE(copy.coord_frame, (int)FIFFV_COORD_HEAD);
+    MNE_COMPARE(copy.nchan, 306);
+    MNE_COMPARE(copy.in_order, 8);
+    MNE_COMPARE(copy.out_order, 3);
+    MNE_COMPARE(copy.in_nuse, 80);
+    MNE_COMPARE(copy.out_nuse, 15);
+    MNE_COMPARE(copy.comp_info.size(), (Index)3);
 }
 
 void TestMneRawProjComp::sssData_readFromRawFile()
 {
     // SSS data may or may not be present in the test file
-    auto sss = SSSInfo::read(rawPath().toStdU16String());
+    auto sss = SSSInfo::read(rawPath());
     // The test file is from Elekta Neuromag, should have SSS info
     // If NULL, that's also a valid result (no SSS data)
     if (sss) {
-        QVERIFY(sss->nchan >= 0);
-        QVERIFY(sss->coord_frame >= 0);
+        MNE_VERIFY(sss->nchan >= 0);
+        MNE_VERIFY(sss->coord_frame >= 0);
     }
 }
 
@@ -376,16 +376,7 @@ void TestMneRawProjComp::sssData_printOutput()
     std::ostringstream out;
     sss.print(out);
     // MNE-C mne_print_sss_data
-    QCOMPARE(out.str(), std::string("job         : 1\n"
-                                    "coord frame : head\n"
-                                    "origin      :   12.3   -4.5   40.0 mm\n"
-                                    "in order    : 2\n"
-                                    "out order   : 1\n"
-                                    "nchan       : 306\n"
-                                    "ncomp       : 11\n"
-                                    "in nuse     : 8\n"
-                                    "out nuse    : 3\n"
-                                    "comps       : 111;11111//111\n"));
+    MNE_COMPARE(out.str(), std::string("job         : 1\ncoord frame : head\norigin      :   12.3   -4.5   40.0 mm\nin order    : 2\nout order   : 1\nnchan       : 306\nncomp       : 11\nin nuse     : 8\nout nuse    : 3\ncomps       : 111;11111//111\n"));
 }
 
 //=============================================================================================================
@@ -394,17 +385,17 @@ void TestMneRawProjComp::sssData_printOutput()
 
 void TestMneRawProjComp::fitProjections_readFromFile()
 {
-    Raw rawData = read_raw_fif(rawPath().toStdString()).value();
+    Raw rawData = read_raw_fif(rawPath()).value();
 
     // The Neuromag recording holds SSP projectors; the dipole fit switches them on
-    auto projs = detail::read_fit_projections({rawPath().toStdU16String()}, rawData.info.chs);
-    QVERIFY(projs);
-    QVERIFY(!projs->empty());
-    QVERIFY(std::ranges::all_of(*projs, [](const Projection& p) { return p.active; }));
-    QVERIFY(detail::report_projections(*projs, "Test").starts_with("Test# 1 : "));
+    auto projs = detail::read_fit_projections({rawPath()}, rawData.info.chs);
+    MNE_VERIFY(projs);
+    MNE_VERIFY(!projs->empty());
+    MNE_VERIFY(std::ranges::all_of(*projs, [](const Projection& p) { return p.active; }));
+    MNE_VERIFY(detail::report_projections(*projs, "Test").starts_with("Test# 1 : "));
 
     Eigen::MatrixXd proj;
-    QVERIFY(Projection::make_projector(*projs, rawData.info.ch_names, proj) > 0);
+    MNE_VERIFY(Projection::make_projector(*projs, rawData.info.ch_names, proj) > 0);
 }
 
 void TestMneRawProjComp::fitProjections_averageReference()
@@ -415,111 +406,111 @@ void TestMneRawProjComp::fitProjections_averageReference()
         chs[k].kind = FIFFV_EEG_CH;
     }
     const auto avref = detail::average_eeg_reference(chs);
-    QVERIFY(avref);
+    MNE_VERIFY(avref);
 
     Eigen::MatrixXd proj;
-    QCOMPARE(Projection::make_projector({*avref}, {"EEG 001", "EEG 002", "EEG 003"}, proj), 1);
+    MNE_COMPARE(Projection::make_projector({*avref}, {"EEG 001", "EEG 002", "EEG 003"}, proj), 1);
 
     // After average reference projection the mean should be ~0
     const VectorXd projected = proj * Eigen::Vector3d(3.0, 6.0, 9.0);
-    QVERIFY2(qAbs(projected.mean()) < 1e-5, qPrintable(QString("Mean after projection: %1").arg(projected.mean())));
+    MNE_VERIFY2(std::abs(projected.mean()) < 1e-5, std::format("Mean after projection: {}", projected.mean()));
 }
 
 void TestMneRawProjComp::rawData_openWrittenFiles()
 {
-    QTemporaryDir dir;
+    mne::TemporaryDirectory dir;
 
     // The measurement info is the data model's; the buffer size comes from the first buffer
     const auto plain = openRaw(writeRaw(dir, "plain_raw.fif", {}), 0);
-    QVERIFY(plain);
-    QCOMPARE(plain->info.nchan, kRawNchan);
-    QCOMPARE(plain->info.sfreq, kRawSfreq);
-    QCOMPARE(plain->buf_size, kRawNsamp);
-    QCOMPARE(plain->nsamp, kRawNsamp);
-    QCOMPARE(plain->info.chs[1].ch_name, std::string("EEG 002"));
-    QCOMPARE(plain->ch_names, (StringList{"EEG 001", "EEG 002"}));
-    QVERIFY(!plain->maxshield_data);
+    MNE_VERIFY(plain);
+    MNE_COMPARE(plain->info.nchan, kRawNchan);
+    MNE_COMPARE(plain->info.sfreq, kRawSfreq);
+    MNE_COMPARE(plain->buf_size, kRawNsamp);
+    MNE_COMPARE(plain->nsamp, kRawNsamp);
+    MNE_COMPARE(plain->info.chs[1].ch_name, std::string("EEG 002"));
+    MNE_COMPARE(plain->ch_names, (StringList{"EEG 001", "EEG 002"}));
+    MNE_VERIFY(!plain->maxshield_data);
 
     // The filter tags are taken when present
     const auto filtered = openRaw(writeRaw(dir, "filtered_raw.fif", rawLayout([](RawLayout& l) { l.filters = true; })), 0);
-    QVERIFY(filtered);
-    QCOMPARE(filtered->info.highpass, 0.1f);
-    QCOMPARE(filtered->info.lowpass, 172.0f);
+    MNE_VERIFY(filtered);
+    MNE_COMPARE(filtered->info.highpass, 0.1f);
+    MNE_COMPARE(filtered->info.lowpass, 172.0f);
 
     // Continuous-data blocks and integer buffers
     const auto continuous = openRaw(writeRaw(dir, "continuous_raw.fif", rawLayout([](RawLayout& l) { l.rawBlock = FIFFB_CONTINUOUS_DATA; l.bufferType = FIFFT_INT; })), 0);
-    QVERIFY(continuous);
-    QCOMPARE(continuous->buf_size, kRawNsamp);
+    MNE_VERIFY(continuous);
+    MNE_COMPARE(continuous->buf_size, kRawNsamp);
 
     // MaxShield data only when allowed
     const auto maxshield = openRaw(writeRaw(dir, "maxshield_raw.fif", rawLayout([](RawLayout& l) { l.rawBlock = FIFFB_SMSH_RAW_DATA; })), 1);
-    QVERIFY(maxshield);
-    QVERIFY(maxshield->maxshield_data);
-    QCOMPARE(maxshield->buf_size, kRawNsamp);
+    MNE_VERIFY(maxshield);
+    MNE_VERIFY(maxshield->maxshield_data);
+    MNE_COMPARE(maxshield->buf_size, kRawNsamp);
 }
 
 //=============================================================================================================
 
 void TestMneRawProjComp::rawData_openRejects()
 {
-    QTemporaryDir dir;
+    mne::TemporaryDirectory dir;
     ScopedLogCapture capture;
     int count = 0;
     const auto rejected = [&](const std::function<void(RawLayout&)>& edit, int allowMaxshield, const char* message) {
-        const auto path = writeRaw(dir, QString("broken%1_raw.fif").arg(count++), rawLayout(edit));
+        const auto path = writeRaw(dir, std::format("broken{}_raw.fif", count++), rawLayout(edit));
         return !openRaw(path, allowMaxshield) && capture.contains(Log::Level::Critical, message);
     };
 
     // No raw data: none at all, or only MaxShield data that is not allowed
-    QVERIFY2(rejected([](RawLayout& l) { l.rawBlock = -1; }, 0, "No raw data in this file."), capture.dump().c_str());
-    QVERIFY2(rejected([](RawLayout& l) { l.rawBlock = -1; }, 1, "No raw data in this file."), capture.dump().c_str());
-    QCOMPARE(capture.count(Log::Level::Critical, "No raw data in this file."), 2);
-    QVERIFY(rejected([](RawLayout& l) { l.rawBlock = FIFFB_SMSH_RAW_DATA; }, 0, "No raw data in this file."));
-    QCOMPARE(capture.count(Log::Level::Critical, "No raw data in this file."), 3);
+    MNE_VERIFY2(rejected([](RawLayout& l) { l.rawBlock = -1; }, 0, "No raw data in this file."), capture.dump().c_str());
+    MNE_VERIFY2(rejected([](RawLayout& l) { l.rawBlock = -1; }, 1, "No raw data in this file."), capture.dump().c_str());
+    MNE_COMPARE(capture.count(Log::Level::Critical, "No raw data in this file."), 2);
+    MNE_VERIFY(rejected([](RawLayout& l) { l.rawBlock = FIFFB_SMSH_RAW_DATA; }, 0, "No raw data in this file."));
+    MNE_COMPARE(capture.count(Log::Level::Critical, "No raw data in this file."), 3);
 
     // Raw data without the measurement information around it
-    QVERIFY2(rejected([](RawLayout& l) { l.measBlock = false; l.measInfo = false; }, 0, "Meas. info not found!"), capture.dump().c_str());
-    QVERIFY2(rejected([](RawLayout& l) { l.measInfo = false; }, 0, "Meas. info not found!"), capture.dump().c_str());
+    MNE_VERIFY2(rejected([](RawLayout& l) { l.measBlock = false; l.measInfo = false; }, 0, "Meas. info not found!"), capture.dump().c_str());
+    MNE_VERIFY2(rejected([](RawLayout& l) { l.measInfo = false; }, 0, "Meas. info not found!"), capture.dump().c_str());
 
     // Buffers MNE-C cannot read, or none
-    QVERIFY2(rejected([](RawLayout& l) { l.bufferType = FIFFT_STRING; }, 0, "We are not prepared to handle raw data type: 10"), capture.dump().c_str());
-    QVERIFY2(rejected([](RawLayout& l) { l.bufferType = -1; }, 0, "No raw data buffers available."), capture.dump().c_str());
+    MNE_VERIFY2(rejected([](RawLayout& l) { l.bufferType = FIFFT_STRING; }, 0, "We are not prepared to handle raw data type: 10"), capture.dump().c_str());
+    MNE_VERIFY2(rejected([](RawLayout& l) { l.bufferType = -1; }, 0, "No raw data buffers available."), capture.dump().c_str());
 }
 
 //=============================================================================================================
 
 void TestMneRawProjComp::sssData_readWritten()
 {
-    QTemporaryDir dir;
+    mne::TemporaryDirectory dir;
     const auto valid = writeSss(dir, "sss.fif", 11);
     const auto sss = SSSInfo::read(valid);
-    QVERIFY(sss);
-    QCOMPARE(sss->job, 1);
-    QCOMPARE(sss->coord_frame, FIFFV_COORD_HEAD);
-    QCOMPARE(sss->origin[2], 0.04f);
-    QCOMPARE(sss->nchan, 306);
+    MNE_VERIFY(sss);
+    MNE_COMPARE(sss->job, 1);
+    MNE_COMPARE(sss->coord_frame, FIFFV_COORD_HEAD);
+    MNE_COMPARE(sss->origin[2], 0.04f);
+    MNE_COMPARE(sss->nchan, 306);
     // Five of the eight inside components are on; the outside ones count regardless
-    QCOMPARE(sss->in_nuse, 5);
-    QCOMPARE(sss->out_nuse, 3);
+    MNE_COMPARE(sss->in_nuse, 5);
+    MNE_COMPARE(sss->out_nuse, 3);
 
     // Every tag is required
     for (const int kind : {FIFF_SSS_JOB, FIFF_SSS_FRAME, FIFF_SSS_ORIGIN, FIFF_SSS_ORD_IN, FIFF_SSS_ORD_OUT, FIFF_SSS_NMAG, FIFF_SSS_COMPONENTS}) {
-        const std::filesystem::path broken = dir.filePath(QString("sss-%1.fif").arg(kind)).toStdU16String();
-        QVERIFY(copyFiffWithout(valid, broken, [kind](int block, int tag) { return block == FIFFB_SSS_INFO && tag == kind; }));
-        QVERIFY(!SSSInfo::read(broken));
+        const std::filesystem::path broken = dir.file_path(std::format("sss-{}.fif", kind));
+        MNE_VERIFY(copyFiffWithout(valid, broken, [kind](int block, int tag) { return block == FIFFB_SSS_INFO && tag == kind; }));
+        MNE_VERIFY(!SSSInfo::read(broken));
     }
 
     // The component list must fit the expansion orders: 2 * (2 + 2) + 1 * (2 + 1) = 11
     ScopedLogCapture capture;
-    QVERIFY(!SSSInfo::read(writeSss(dir, "short.fif", 10)));
-    QVERIFY(capture.contains(Log::Level::Critical, "Number of SSS components does not match the expansion orders"));
+    MNE_VERIFY(!SSSInfo::read(writeSss(dir, "short.fif", 10)));
+    MNE_VERIFY(capture.contains(Log::Level::Critical, "Number of SSS components does not match the expansion orders"));
 
     // An unknown coordinate frame is reported as such
     SSSInfo odd(*sss);
     odd.coord_frame = 4711;
     std::ostringstream out;
     odd.print(out);
-    QVERIFY2(out.str().find("unknown") != std::string::npos, out.str().c_str());
+    MNE_VERIFY2(out.str().find("unknown") != std::string::npos, out.str().c_str());
 }
 
 //=============================================================================================================
@@ -529,47 +520,47 @@ void TestMneRawProjComp::sssData_readWritten()
 void TestMneRawProjComp::rawData_defaultConstruction()
 {
     detail::FilteredRawReader raw;
-    QCOMPARE(raw.nsamp, 0);
-    QVERIFY(raw.badlist.empty());
-    QVERIFY(raw.filename.empty());
-    QVERIFY(raw.info.chs.empty());
-    QCOMPARE(raw.proj.size(), Eigen::Index{0});
-    QVERIFY(!raw.filter);
-    QVERIFY(raw.bufs.empty());
+    MNE_COMPARE(raw.nsamp, 0);
+    MNE_VERIFY(raw.badlist.empty());
+    MNE_VERIFY(raw.filename.empty());
+    MNE_VERIFY(raw.info.chs.empty());
+    MNE_COMPARE(raw.proj.size(), Eigen::Index{0});
+    MNE_VERIFY(!raw.filter);
+    MNE_VERIFY(raw.bufs.empty());
 }
 
 void TestMneRawProjComp::rawData_openFile()
 {
     DipoleFitFilterSettings filter;
     std::unique_ptr<detail::FilteredRawReader> raw(
-        detail::FilteredRawReader::open_file(rawPath().toStdU16String(), 0, 0, filter));
-    QVERIFY(raw != nullptr);
-    QVERIFY(raw->nsamp > 0);
-    QVERIFY(!raw->info.chs.empty());
-    QVERIFY(raw->info.nchan > 0);
-    QVERIFY(!raw->bufs.empty());
-    QVERIFY(!raw->ch_names.empty());
+        detail::FilteredRawReader::open_file(rawPath(), 0, 0, filter));
+    MNE_VERIFY(raw != nullptr);
+    MNE_VERIFY(raw->nsamp > 0);
+    MNE_VERIFY(!raw->info.chs.empty());
+    MNE_VERIFY(raw->info.nchan > 0);
+    MNE_VERIFY(!raw->bufs.empty());
+    MNE_VERIFY(!raw->ch_names.empty());
 }
 
 void TestMneRawProjComp::rawData_members()
 {
     DipoleFitFilterSettings filter;
     std::unique_ptr<detail::FilteredRawReader> raw(
-        detail::FilteredRawReader::open_file(rawPath().toStdU16String(), 0, 0, filter));
-    QVERIFY(raw != nullptr);
+        detail::FilteredRawReader::open_file(rawPath(), 0, 0, filter));
+    MNE_VERIFY(raw != nullptr);
 
     // Verify file-level metadata
-    QVERIFY(!raw->filename.empty());
-    QVERIFY(raw->stream != nullptr);
-    QVERIFY(raw->first_samp >= 0);
-    QVERIFY(raw->nsamp > 0);
+    MNE_VERIFY(!raw->filename.empty());
+    MNE_VERIFY(raw->stream != nullptr);
+    MNE_VERIFY(raw->first_samp >= 0);
+    MNE_VERIFY(raw->nsamp > 0);
 
     // Channel info should be populated
-    QVERIFY(static_cast<int>(raw->ch_names.size()) == raw->info.nchan);
+    MNE_VERIFY(static_cast<int>(raw->ch_names.size()) == raw->info.nchan);
 
     // SSS and projection may or may not be present
     if (raw->sss) {
-        QVERIFY(raw->sss->nchan >= 0);
+        MNE_VERIFY(raw->sss->nchan >= 0);
     }
 }
 
@@ -577,32 +568,32 @@ void TestMneRawProjComp::rawData_loadBuffer()
 {
     DipoleFitFilterSettings filter;
     std::unique_ptr<detail::FilteredRawReader> raw(
-        detail::FilteredRawReader::open_file(rawPath().toStdU16String(), 0, 0, filter));
-    QVERIFY(raw != nullptr);
-    QVERIFY(!raw->bufs.empty());
+        detail::FilteredRawReader::open_file(rawPath(), 0, 0, filter));
+    MNE_VERIFY(raw != nullptr);
+    MNE_VERIFY(!raw->bufs.empty());
 
     // Load first buffer
     int result = raw->load_one_buffer(&raw->bufs[0]);
-    QCOMPARE(result, 0); // OK = 0
+    MNE_COMPARE(result, 0); // OK = 0
     // After loading, the buffer should have data
-    QVERIFY(raw->bufs[0].vals.size() > 0);
+    MNE_VERIFY(raw->bufs[0].vals.size() > 0);
 }
 
 void TestMneRawProjComp::rawData_pickData()
 {
     DipoleFitFilterSettings filter;
     std::unique_ptr<detail::FilteredRawReader> raw(
-        detail::FilteredRawReader::open_file(rawPath().toStdU16String(), 0, 0, filter));
-    QVERIFY(raw != nullptr);
+        detail::FilteredRawReader::open_file(rawPath(), 0, 0, filter));
+    MNE_VERIFY(raw != nullptr);
 
     // The first 3 channels
     const Eigen::VectorXi sel = detail::FilteredRawReader::match_channels(ChannelSelection{"first", {raw->ch_names[0], raw->ch_names[1], raw->ch_names[2]}}, raw->info.chs);
-    QCOMPARE(sel, Eigen::Vector3i(0, 1, 2));
+    MNE_COMPARE(sel, Eigen::Vector3i(0, 1, 2));
 
     detail::FilteredRawReader::RowMajorMatrixXf picked(sel.size(), 100);
-    QCOMPARE(raw->pick_data(&sel, raw->first_samp, picked), 0);
+    MNE_COMPARE(raw->pick_data(&sel, raw->first_samp, picked), 0);
     // Real data, not all zeros
-    QVERIFY((picked.array() != 0.0f).any());
+    MNE_VERIFY((picked.array() != 0.0f).any());
 }
 
 void TestMneRawProjComp::rawData_setupFilterBufs()
@@ -617,12 +608,12 @@ void TestMneRawProjComp::rawData_setupFilterBufs()
     filter.lowpass_width = 5.0f;
 
     std::unique_ptr<detail::FilteredRawReader> raw(
-        detail::FilteredRawReader::open_file(rawPath().toStdU16String(), 0, 0, filter));
-    QVERIFY(raw != nullptr);
+        detail::FilteredRawReader::open_file(rawPath(), 0, 0, filter));
+    MNE_VERIFY(raw != nullptr);
 
     // setup_filter_bufs should have been called during open
     if (raw->filter && raw->filter->filter_on) {
-        QVERIFY(!raw->filt_bufs.empty());
+        MNE_VERIFY(!raw->filt_bufs.empty());
     }
 }
 
@@ -650,12 +641,12 @@ void TestMneRawProjComp::evokedValues_valuesAtTime()
     Eigen::VectorXf values(nch);
     // Get values at time = 0.5s (sample index 50)
     int result = ds.values_at_time(0.5f, 0.0f, false, values);
-    QCOMPARE(result, 0);
+    MNE_COMPARE(result, 0);
 
     // At t=0.5: ch0=0, ch1=0.5, ch2=1.0
-    QVERIFY(qAbs(values[0] - 0.0f) < 0.01f);
-    QVERIFY(qAbs(values[1] - 0.5f) < 0.01f);
-    QVERIFY(qAbs(values[2] - 1.0f) < 0.01f);
+    MNE_VERIFY(std::abs(values[0] - 0.0f) < 0.01f);
+    MNE_VERIFY(std::abs(values[1] - 0.5f) < 0.01f);
+    MNE_VERIFY(std::abs(values[2] - 1.0f) < 0.01f);
 }
 
 void TestMneRawProjComp::evokedValues_valuesFromChannelData()
@@ -671,56 +662,55 @@ void TestMneRawProjComp::evokedValues_valuesFromChannelData()
     data.row(1).setConstant(200.0f);
 
     Eigen::VectorXf values(nch);
-    QCOMPARE(detail::EvokedValues::values_from_channel_data(0.0f, 0.0f, data, tmin, sfreq, false, values), 0);
-    QVERIFY(qAbs(values[0] - 100.0f) < 1.0f);
-    QVERIFY(qAbs(values[1] - 200.0f) < 1.0f);
+    MNE_COMPARE(detail::EvokedValues::values_from_channel_data(0.0f, 0.0f, data, tmin, sfreq, false, values), 0);
+    MNE_VERIFY(std::abs(values[0] - 100.0f) < 1.0f);
+    MNE_VERIFY(std::abs(values[1] - 200.0f) < 1.0f);
 }
 
 void TestMneRawProjComp::evokedValues_pick()
 {
-    const Evoked evoked = read_evoked(avePath().toStdU16String(), 0, {}, false).value();
+    const Evoked evoked = read_evoked(avePath(), 0, {}, false).value();
 
     // Without names, all MEG and EEG channels in file order, as floats
     const auto all = detail::EvokedValues::pick(evoked, {});
-    QVERIFY(all);
-    QCOMPARE(all->np, evoked.last - evoked.first + 1);
-    QCOMPARE(all->nave, evoked.nave);
-    QCOMPARE(all->tmin, static_cast<float>(evoked.first) / static_cast<float>(evoked.info.sfreq));
-    QCOMPARE(all->data.col(0), evoked.data.row(0).transpose().cast<float>());
+    MNE_VERIFY(all);
+    MNE_COMPARE(all->np, evoked.last - evoked.first + 1);
+    MNE_COMPARE(all->nave, evoked.nave);
+    MNE_COMPARE(all->tmin, static_cast<float>(evoked.first) / static_cast<float>(evoked.info.sfreq));
+    MNE_COMPARE(all->data.col(0), evoked.data.row(0).transpose().cast<float>());
 
     // Named channels in the order asked for; a missing one is refused
     const StringList names{evoked.info.ch_names[2], evoked.info.ch_names[0]};
     const auto two = detail::EvokedValues::pick(evoked, names);
-    QVERIFY(two);
-    QCOMPARE(two->data.cols(), Index(2));
-    QCOMPARE(two->data.col(0), evoked.data.row(2).transpose().cast<float>());
+    MNE_VERIFY(two);
+    MNE_COMPARE(two->data.cols(), Index(2));
+    MNE_COMPARE(two->data.col(0), evoked.data.row(2).transpose().cast<float>());
     ScopedLogCapture capture;
-    QVERIFY(!detail::EvokedValues::pick(evoked, StringList{"MISSING"}));
-    QVERIFY(capture.contains(Log::Level::Critical, "first missing: MISSING"));
+    MNE_VERIFY(!detail::EvokedValues::pick(evoked, StringList{"MISSING"}));
+    MNE_VERIFY(capture.contains(Log::Level::Critical, "first missing: MISSING"));
 }
 
 void TestMneRawProjComp::evokedValues_adjustBaseline()
 {
-    Evoked evoked = read_evoked(avePath().toStdU16String(), 0, {}, false).value();
+    Evoked evoked = read_evoked(avePath(), 0, {}, false).value();
     const MatrixXd before = evoked.data;
     detail::adjust_baseline(evoked, -0.2f, 0.0f);
 
     // The pre-stimulus mean is gone; each channel moved by a constant; the data are floats
     const int b2 = -evoked.first; // the samples before 0 s
-    QVERIFY(b2 > 1);
+    MNE_VERIFY(b2 > 1);
     for (const Index c : {Index(0), Index(100), evoked.data.rows() - 1}) {
-        QVERIFY(std::abs(evoked.data.row(c).head(b2).mean()) <= 1e-5 * before.row(c).cwiseAbs().maxCoeff());
+        MNE_VERIFY(std::abs(evoked.data.row(c).head(b2).mean()) <= 1e-5 * before.row(c).cwiseAbs().maxCoeff());
         const ArrayXd shift = (before.row(c) - evoked.data.row(c)).array();
-        QVERIFY((shift - shift(0)).abs().maxCoeff() <= 1e-6 * before.row(c).cwiseAbs().maxCoeff());
-        QVERIFY((evoked.data.row(c).cast<float>().cast<double>().array() == evoked.data.row(c).array()).all());
+        MNE_VERIFY((shift - shift(0)).abs().maxCoeff() <= 1e-6 * before.row(c).cwiseAbs().maxCoeff());
+        MNE_VERIFY((evoked.data.row(c).cast<float>().cast<double>().array() == evoked.data.row(c).array()).all());
     }
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMneRawProjComp)
+MNE_TEST_MAIN(TestMneRawProjComp, MNE_TEST(filterDef_defaultConstruction), MNE_TEST(filterDef_setAndReadFields), MNE_TEST(rawBufDef_defaultConstruction), MNE_TEST(sssData_defaultConstruction), MNE_TEST(sssData_copyConstruction), MNE_TEST(sssData_readFromRawFile), MNE_TEST(sssData_printOutput), MNE_TEST(fitProjections_readFromFile), MNE_TEST(fitProjections_averageReference), MNE_TEST(rawData_openWrittenFiles), MNE_TEST(rawData_openRejects), MNE_TEST(sssData_readWritten), MNE_TEST(rawData_defaultConstruction), MNE_TEST(rawData_openFile), MNE_TEST(rawData_members), MNE_TEST(rawData_loadBuffer), MNE_TEST(rawData_pickData), MNE_TEST(rawData_setupFilterBufs), MNE_TEST(evokedValues_valuesAtTime), MNE_TEST(evokedValues_valuesFromChannelData), MNE_TEST(evokedValues_pick), MNE_TEST(evokedValues_adjustBaseline))
 
-#include "test_inv_raw_proj_comp.moc"
 
 #include <vector>
 #include <utility>

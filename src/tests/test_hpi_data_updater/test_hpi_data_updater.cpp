@@ -16,18 +16,12 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 #include <mne/inv/hpi/hpi_data_updater.h>
 #include <mne/inv/hpi/hpi_sensor_set.h>
 #include <mne/io/io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtCore/QCoreApplication>
-#include <QtTest>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -36,6 +30,7 @@
 #include <algorithm>
 #include <memory>
 #include <iostream>
+#include <filesystem>
 
 //=============================================================================================================
 // Eigen
@@ -57,14 +52,12 @@ using namespace Eigen;
  * @brief The TestFiffRWR class provides read write read fiff verification tests
  *
  */
-class TestHPIDataUpdater : public QObject
+class TestHPIDataUpdater
 {
-    Q_OBJECT
-
 public:
     TestHPIDataUpdater();
 
-private slots:
+public:
     void initTestCase();
     void init();
     void testPrepareProj_size(); // add other compareFunctions here
@@ -87,8 +80,8 @@ private:
     MatrixXd m_matProjectors;
     std::vector<mne::ChannelInfo> m_lChannelsWithoutBads;
     std::vector<mne::ChannelInfo> m_lChannelsWithBads;
-    QVector<int> m_vecInnerindWithBads;    /**< index of inner channels . */
-    QVector<int> m_vecInnerindWithoutBads; /**< index of inner channels . */
+    std::vector<int> m_vecInnerindWithBads;    /**< index of inner channels . */
+    std::vector<int> m_vecInnerindWithoutBads; /**< index of inner channels . */
 };
 
 //=============================================================================================================
@@ -101,14 +94,14 @@ TestHPIDataUpdater::TestHPIDataUpdater()
 
 void TestHPIDataUpdater::initTestCase()
 {
-    QFile t_fileIn(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif");
+    const std::filesystem::path t_fileIn = mne::path_from_utf8(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif");
 
     // Make sure test folder exists
-    QFileInfo t_fileInInfo(t_fileIn);
-    QDir().mkdir(t_fileInInfo.path());
+    std::error_code error;
+    std::filesystem::create_directory(t_fileIn.parent_path(), error);
 
     // Setup for reading the raw data
-    m_raw = read_raw_fif((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif").toStdString()).value();
+    m_raw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif").value();
     m_pInfo = std::make_shared<Info>(m_raw.info);
 
     // read data segment (200 samples)
@@ -128,7 +121,7 @@ void TestHPIDataUpdater::initTestCase()
             // Check if the sensor is bad, if not append to innerind
             if (!(std::ranges::contains(m_pInfo->bads, m_pInfo->ch_names.at(i)))) {
                 m_lChannelsWithoutBads.push_back(m_pInfo->chs[i]);
-                m_vecInnerindWithoutBads.append(i);
+                m_vecInnerindWithoutBads.push_back(i);
             }
         }
     }
@@ -144,7 +137,7 @@ void TestHPIDataUpdater::initTestCase()
             // Check if the sensor is bad, if not append to innerind
             if (!(std::ranges::contains(m_pInfo->bads, m_pInfo->ch_names.at(i)))) {
                 m_lChannelsWithBads.push_back(m_pInfo->chs[i]);
-                m_vecInnerindWithBads.append(i);
+                m_vecInnerindWithBads.push_back(i);
             }
         }
     }
@@ -176,7 +169,7 @@ void TestHPIDataUpdater::testPrepareProj_size()
     int iSizeActual = matProjPrepared.cols();
 
     // assert
-    QVERIFY(iSizeExpected == iSizeActual);
+    MNE_VERIFY(iSizeExpected == iSizeActual);
 }
 
 //=============================================================================================================
@@ -204,7 +197,7 @@ void TestHPIDataUpdater::testprepareDataAndProjectors()
     MatrixXd matProjPrepared = hpiData.getProjectors();
 
     // assert
-    QVERIFY(matProjectorsExpected == matProjPrepared);
+    MNE_VERIFY(matProjectorsExpected == matProjPrepared);
 }
 
 //=============================================================================================================
@@ -235,7 +228,7 @@ void TestHPIDataUpdater::testprepareDataAndProjectors_bads()
     MatrixXd matProjPrepared = hpiData.getProjectors();
 
     // assert
-    QVERIFY(matProjectorsExpected == matProjPrepared);
+    MNE_VERIFY(matProjectorsExpected == matProjPrepared);
 }
 
 //=============================================================================================================
@@ -246,7 +239,7 @@ void TestHPIDataUpdater::testPrepareData()
     // extract data for channels to use
     MatrixXd matDataExpected = MatrixXd(m_vecInnerindWithoutBads.size(), m_matData.cols());
 
-    for (int j = 0; j < m_vecInnerindWithoutBads.size(); ++j) {
+    for (int j = 0; j < static_cast<int>(m_vecInnerindWithoutBads.size()); ++j) {
         matDataExpected.row(j) << m_matData.row(m_vecInnerindWithoutBads[j]);
     }
 
@@ -257,7 +250,7 @@ void TestHPIDataUpdater::testPrepareData()
     MatrixXd matDataPrepared = hpiData.getData();
 
     // assert
-    QVERIFY(matDataExpected == matDataPrepared);
+    MNE_VERIFY(matDataExpected == matDataPrepared);
 }
 
 //=============================================================================================================
@@ -269,7 +262,7 @@ void TestHPIDataUpdater::testPrepareData_bads()
     m_pInfo->bads.push_back("MEG0112");
     MatrixXd matDataExpected = MatrixXd(m_vecInnerindWithBads.size(), m_matData.cols());
 
-    for (int j = 0; j < m_vecInnerindWithBads.size(); ++j) {
+    for (int j = 0; j < static_cast<int>(m_vecInnerindWithBads.size()); ++j) {
         matDataExpected.row(j) << m_matData.row(m_vecInnerindWithBads[j]);
     }
 
@@ -280,7 +273,7 @@ void TestHPIDataUpdater::testPrepareData_bads()
     MatrixXd matDataPrepared = hpiData.getData();
 
     /// assert
-    QVERIFY(matDataExpected == matDataPrepared);
+    MNE_VERIFY(matDataExpected == matDataPrepared);
 }
 
 //=============================================================================================================
@@ -297,7 +290,7 @@ void TestHPIDataUpdater::testGetSensors()
     HPISensorSet sensorsActual = hpiData.getSensors();
 
     /// assert
-    QVERIFY(sensorsExpected == sensorsActual);
+    MNE_VERIFY(sensorsExpected == sensorsActual);
 }
 
 //=============================================================================================================
@@ -318,7 +311,7 @@ void TestHPIDataUpdater::testGetSensors_bads()
     HPISensorSet sensorsActual = hpiData.getSensors();
 
     /// assert
-    QVERIFY(sensorsExpected == sensorsActual);
+    MNE_VERIFY(sensorsExpected == sensorsActual);
 }
 
 //=============================================================================================================
@@ -336,7 +329,7 @@ void TestHPIDataUpdater::testCheckForUpdates_sensors()
     HPISensorSet sensorsActual = hpiData.getSensors();
 
     /// assert
-    QVERIFY(sensorsExpected == sensorsActual);
+    MNE_VERIFY(sensorsExpected == sensorsActual);
 }
 
 //=============================================================================================================
@@ -348,7 +341,7 @@ void TestHPIDataUpdater::testCheckForUpdates_data()
     m_pInfo->bads.push_back("MEG0112");
     MatrixXd matDataExpected = MatrixXd(m_vecInnerindWithBads.size(), m_matData.cols());
 
-    for (int j = 0; j < m_vecInnerindWithBads.size(); ++j) {
+    for (int j = 0; j < static_cast<int>(m_vecInnerindWithBads.size()); ++j) {
         matDataExpected.row(j) << m_matData.row(m_vecInnerindWithBads[j]);
     }
 
@@ -358,7 +351,7 @@ void TestHPIDataUpdater::testCheckForUpdates_data()
     MatrixXd matDataPrepared = hpiData.getData();
 
     /// assert
-    QVERIFY(matDataExpected == matDataPrepared);
+    MNE_VERIFY(matDataExpected == matDataPrepared);
 }
 
 //=============================================================================================================
@@ -388,7 +381,7 @@ void TestHPIDataUpdater::testCheckForUpdates_projectors()
     MatrixXd matProjPrepared = hpiData.getProjectors();
 
     // assert
-    QVERIFY(matProjectorsExpected == matProjPrepared);
+    MNE_VERIFY(matProjectorsExpected == matProjPrepared);
 }
 
 //=============================================================================================================
@@ -401,7 +394,6 @@ void TestHPIDataUpdater::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestHPIDataUpdater)
-#include "test_hpi_data_updater.moc"
+MNE_TEST_MAIN(TestHPIDataUpdater, MNE_TEST(testPrepareProj_size), MNE_TEST(testprepareDataAndProjectors), MNE_TEST(testprepareDataAndProjectors_bads), MNE_TEST(testPrepareData_bads), MNE_TEST(testPrepareData), MNE_TEST(testGetSensors), MNE_TEST(testGetSensors_bads), MNE_TEST(testCheckForUpdates_sensors), MNE_TEST(testCheckForUpdates_projectors))
 
 #include <vector>

@@ -16,21 +16,21 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/inv/hpi/hpi_model_parameters.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtCore/QCoreApplication>
-#include <QtTest>
 
 //=============================================================================================================
 // Eigen
 //=============================================================================================================
 
 #include <Eigen/Dense>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -46,14 +46,12 @@ using namespace Eigen;
  * @brief The TestFiffRWR class provides read write read fiff verification tests
  *
  */
-class TestHPIModelParameters : public QObject
+class TestHPIModelParameters
 {
-    Q_OBJECT
-
 public:
     TestHPIModelParameters();
 
-private slots:
+public:
     void initTestCase();
     void testDefaultConsturctor();
     void testConstructor();
@@ -93,11 +91,11 @@ void TestHPIModelParameters::testDefaultConsturctor()
     bool bExpectedBasic = true;
 
     HPIModelParameters actualHpiModelParameters;
-    QVERIFY2(actualHpiModelParameters.vecHpiFreqs() == vecExpectedHpiFreqs, "HPI frequencies do not match.");
-    QVERIFY2(actualHpiModelParameters.iNHpiCoils() == iExpectedNHpiCoils, "Number of coils does not match.");
-    QVERIFY2(actualHpiModelParameters.iSampleFreq() == iExpectedSampleFreq, "Sampling frequency does not match.");
-    QVERIFY2(actualHpiModelParameters.iLineFreq() == iExpectedLineFreq, "Line frequency does not match.");
-    QVERIFY2(actualHpiModelParameters.bBasic() == bExpectedBasic, "Model selection does not match.");
+    MNE_VERIFY2(actualHpiModelParameters.vecHpiFreqs() == vecExpectedHpiFreqs, "HPI frequencies do not match.");
+    MNE_VERIFY2(actualHpiModelParameters.iNHpiCoils() == iExpectedNHpiCoils, "Number of coils does not match.");
+    MNE_VERIFY2(actualHpiModelParameters.iSampleFreq() == iExpectedSampleFreq, "Sampling frequency does not match.");
+    MNE_VERIFY2(actualHpiModelParameters.iLineFreq() == iExpectedLineFreq, "Line frequency does not match.");
+    MNE_VERIFY2(actualHpiModelParameters.bBasic() == bExpectedBasic, "Model selection does not match.");
 }
 
 //=============================================================================================================
@@ -115,11 +113,11 @@ void TestHPIModelParameters::testConstructor()
                                                 iExpectedLineFreq,
                                                 bExpectedBasic);
 
-    QVERIFY2(actualHpiModelParameters.vecHpiFreqs() == vecExpectedHpiFreqs, "HPI frequencies do not match.");
-    QVERIFY2(actualHpiModelParameters.iNHpiCoils() == iExpectedNHpiCoils, "Number of coils does not match.");
-    QVERIFY2(actualHpiModelParameters.iSampleFreq() == iExpectedSampleFreq, "Sampling frequency does not match.");
-    QVERIFY2(actualHpiModelParameters.iLineFreq() == iExpectedLineFreq, "Line frequency does not match.");
-    QVERIFY2(actualHpiModelParameters.bBasic() == bExpectedBasic, "Model selection does not match.");
+    MNE_VERIFY2(actualHpiModelParameters.vecHpiFreqs() == vecExpectedHpiFreqs, "HPI frequencies do not match.");
+    MNE_VERIFY2(actualHpiModelParameters.iNHpiCoils() == iExpectedNHpiCoils, "Number of coils does not match.");
+    MNE_VERIFY2(actualHpiModelParameters.iSampleFreq() == iExpectedSampleFreq, "Sampling frequency does not match.");
+    MNE_VERIFY2(actualHpiModelParameters.iLineFreq() == iExpectedLineFreq, "Line frequency does not match.");
+    MNE_VERIFY2(actualHpiModelParameters.bBasic() == bExpectedBasic, "Model selection does not match.");
 }
 
 //=============================================================================================================
@@ -137,11 +135,11 @@ void TestHPIModelParameters::testConstructor_basicModel()
                                                 iExpectedLineFreq,
                                                 false);
 
-    QVERIFY2(actualHpiModelParameters.vecHpiFreqs() == vecExpectedHpiFreqs, "HPI frequencies do not match.");
-    QVERIFY2(actualHpiModelParameters.iNHpiCoils() == iExpectedNHpiCoils, "Number of coils does not match.");
-    QVERIFY2(actualHpiModelParameters.iSampleFreq() == iExpectedSampleFreq, "Sampling frequency does not match.");
-    QVERIFY2(actualHpiModelParameters.iLineFreq() == iExpectedLineFreq, "Line frequency does not match.");
-    QVERIFY2(actualHpiModelParameters.bBasic() == bExpectedBasic, "Model selection does not match.");
+    MNE_VERIFY2(actualHpiModelParameters.vecHpiFreqs() == vecExpectedHpiFreqs, "HPI frequencies do not match.");
+    MNE_VERIFY2(actualHpiModelParameters.iNHpiCoils() == iExpectedNHpiCoils, "Number of coils does not match.");
+    MNE_VERIFY2(actualHpiModelParameters.iSampleFreq() == iExpectedSampleFreq, "Sampling frequency does not match.");
+    MNE_VERIFY2(actualHpiModelParameters.iLineFreq() == iExpectedLineFreq, "Line frequency does not match.");
+    MNE_VERIFY2(actualHpiModelParameters.bBasic() == bExpectedBasic, "Model selection does not match.");
 }
 
 //=============================================================================================================
@@ -160,7 +158,7 @@ void TestHPIModelParameters::testCopyConstructor()
 
     HPIModelParameters actualHpiModelParameters(expectedHpiModelParameters);
 
-    QVERIFY(expectedHpiModelParameters == actualHpiModelParameters);
+    MNE_VERIFY(expectedHpiModelParameters == actualHpiModelParameters);
 }
 
 //=============================================================================================================
@@ -179,7 +177,7 @@ void TestHPIModelParameters::testCopyAssignment()
 
     HPIModelParameters actualHpiModelParameters = expectedHpiModelParameters;
 
-    QVERIFY(expectedHpiModelParameters == actualHpiModelParameters);
+    MNE_VERIFY(expectedHpiModelParameters == actualHpiModelParameters);
 }
 
 //=============================================================================================================
@@ -198,7 +196,7 @@ void TestHPIModelParameters::testCompare_equal()
 
     HPIModelParameters actualHpiModelParameters = expectedHpiModelParameters;
 
-    QVERIFY(expectedHpiModelParameters == actualHpiModelParameters);
+    MNE_VERIFY(expectedHpiModelParameters == actualHpiModelParameters);
 }
 
 //=============================================================================================================
@@ -219,7 +217,7 @@ void TestHPIModelParameters::testCompare_notequal()
                                                 iExpectedLineFreq,
                                                 false);
 
-    QVERIFY(expectedHpiModelParameters != actualHpiModelParameters);
+    MNE_VERIFY(expectedHpiModelParameters != actualHpiModelParameters);
 }
 
 //=============================================================================================================
@@ -232,5 +230,4 @@ void TestHPIModelParameters::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestHPIModelParameters)
-#include "test_hpi_model_parameters.moc"
+MNE_TEST_MAIN(TestHPIModelParameters, MNE_TEST(testDefaultConsturctor), MNE_TEST(testConstructor), MNE_TEST(testConstructor_basicModel), MNE_TEST(testCopyConstructor), MNE_TEST(testCopyAssignment), MNE_TEST(testCompare_equal), MNE_TEST(testCompare_notequal))

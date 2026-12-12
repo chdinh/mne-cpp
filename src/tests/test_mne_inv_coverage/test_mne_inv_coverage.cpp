@@ -14,6 +14,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/fwd/source_space/source_patch.h>
 #include <mne/fwd/surface/surface_or_volume.h>
 #include <mne/fwd/surface/surface_projector.h>
@@ -36,22 +37,26 @@
 #include <mne/inv/minimum_norm/minimum_norm.h>
 #include <mne/base/log.h>
 #include <mne/io/fiff/fiff_raw_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QCoreApplication>
-#include <QBuffer>
-#include <QFile>
-#include <QTemporaryDir>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
 #include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <format>
+#include <string>
+#include <cmath>
+#include <algorithm>
+#include <filesystem>
+#include <map>
+#include <optional>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -62,11 +67,9 @@ using namespace Eigen;
 
 //=============================================================================================================
 
-class TestMneInvCoverage : public QObject
+class TestMneInvCoverage
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // --- InverseOperator ---
@@ -106,43 +109,43 @@ private slots:
     void cleanupTestCase();
 
 private:
-    QString rawPath() const
+    std::string rawPath() const
     {
         return m_sTestDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
     }
-    QString avePath() const
+    std::string avePath() const
     {
         return m_sTestDataPath + "/MEG/sample/sample_audvis-ave.fif";
     }
-    QString covPath() const
+    std::string covPath() const
     {
         return m_sTestDataPath + "/MEG/sample/sample_audvis-cov.fif";
     }
-    QString fwdPath() const
+    std::string fwdPath() const
     {
         return m_sTestDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
     }
-    QString bemPath() const
+    std::string bemPath() const
     {
         return m_sTestDataPath + "/subjects/sample/bem/sample-5120-bem.fif";
     }
-    QString srcPath() const
+    std::string srcPath() const
     {
         return m_sTestDataPath + "/subjects/sample/bem/sample-oct-6-src.fif";
     }
 
-    QString m_sTestDataPath;
-    QTemporaryDir m_tmpDir;
+    std::string m_sTestDataPath;
+    mne::TemporaryDirectory m_tmpDir;
 };
 
 //=============================================================================================================
 
 void TestMneInvCoverage::initTestCase()
 {
-    m_sTestDataPath = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
-    QVERIFY2(QFile::exists(rawPath()),
-             qPrintable(QString("Test data not found: %1").arg(rawPath())));
-    QVERIFY(m_tmpDir.isValid());
+    m_sTestDataPath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(rawPath())),
+                std::format("Test data not found: {}", rawPath()));
+    MNE_VERIFY(m_tmpDir.is_valid());
 }
 
 //=============================================================================================================
@@ -175,7 +178,7 @@ void TestMneInvCoverage::testCheckChNamesMatch()
 
     // check_ch_names should succeed (names match)
     bool ok = invOp.check_ch_names(info);
-    QVERIFY(ok);
+    MNE_VERIFY(ok);
 }
 
 void TestMneInvCoverage::testCheckChNamesMismatch()
@@ -194,7 +197,7 @@ void TestMneInvCoverage::testCheckChNamesMismatch()
     bool ok = invOp.check_ch_names(info);
     // Mismatch should fail or return false
     // Result depends on implementation: may warn but still proceed
-    Q_UNUSED(ok); // Just verify it doesn't crash
+    static_cast<void>(ok); // Just verify it doesn't crash
 }
 
 void TestMneInvCoverage::testCheckChNamesEmpty()
@@ -204,7 +207,7 @@ void TestMneInvCoverage::testCheckChNamesEmpty()
     invOp.noise_cov = Covariance();
 
     bool ok = invOp.check_ch_names(info);
-    Q_UNUSED(ok); // Just verify it doesn't crash
+    static_cast<void>(ok); // Just verify it doesn't crash
 }
 
 //=============================================================================================================
@@ -213,43 +216,43 @@ void TestMneInvCoverage::testCheckChNamesEmpty()
 
 void TestMneInvCoverage::testReadBemFromFile()
 {
-    QVERIFY2(QFile::exists(bemPath()),
-             qPrintable(QString("BEM test data not found: %1").arg(bemPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(bemPath())),
+                std::format("BEM test data not found: {}", bemPath()));
 
-    const BEMSurfaceSet bem(bemPath().toStdU16String());
+    const BEMSurfaceSet bem(bemPath());
 
-    QVERIFY(bem.size() > 0);
+    MNE_VERIFY(bem.size() > 0);
 }
 
 void TestMneInvCoverage::testBemSurfaceProperties()
 {
-    QVERIFY2(QFile::exists(bemPath()),
-             qPrintable(QString("BEM test data not found: %1").arg(bemPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(bemPath())),
+                std::format("BEM test data not found: {}", bemPath()));
 
-    const BEMSurfaceSet bem(bemPath().toStdU16String());
+    const BEMSurfaceSet bem(bemPath());
 
     const BEMSurface& surf = bem[0];
-    QVERIFY(surf.np > 0);
-    QVERIFY(surf.ntri > 0);
-    QCOMPARE(surf.rr.rows(), (Eigen::Index)surf.np);
-    QCOMPARE(surf.rr.cols(), (Eigen::Index)3);
-    QCOMPARE(surf.itris.rows(), (Eigen::Index)surf.ntri);
-    QCOMPARE(surf.itris.cols(), (Eigen::Index)3);
+    MNE_VERIFY(surf.np > 0);
+    MNE_VERIFY(surf.ntri > 0);
+    MNE_COMPARE(surf.rr.rows(), (Eigen::Index)surf.np);
+    MNE_COMPARE(surf.rr.cols(), (Eigen::Index)3);
+    MNE_COMPARE(surf.itris.rows(), (Eigen::Index)surf.ntri);
+    MNE_COMPARE(surf.itris.cols(), (Eigen::Index)3);
 }
 
 void TestMneInvCoverage::testBemSurfaceNormals()
 {
-    QVERIFY2(QFile::exists(bemPath()),
-             qPrintable(QString("BEM test data not found: %1").arg(bemPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(bemPath())),
+                std::format("BEM test data not found: {}", bemPath()));
 
-    const BEMSurfaceSet bem(bemPath().toStdU16String());
+    const BEMSurfaceSet bem(bemPath());
 
     const BEMSurface& surf = bem[0];
     // Normals should be present and unit length
-    QCOMPARE(surf.nn.rows(), (Eigen::Index)surf.np);
-    for (int i = 0; i < qMin(100, surf.np); i++) {
+    MNE_COMPARE(surf.nn.rows(), (Eigen::Index)surf.np);
+    for (int i = 0; i < std::min(100, surf.np); i++) {
         float norm = surf.nn.row(i).norm();
-        QVERIFY(qAbs(norm - 1.0f) < 0.01f);
+        MNE_VERIFY(std::abs(norm - 1.0f) < 0.01f);
     }
 }
 
@@ -264,23 +267,25 @@ void TestMneInvCoverage::testBemSurfaceGeometryOfSmallMesh()
     surf.itris = Eigen::MatrixX3i(1, 3);
     surf.itris << 0, 1, 2;
     // Computing geometry leaves the working directory alone
-    QTemporaryDir dir;
-    QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("Output")));
-    const QString cwd = QDir::currentPath();
-    QVERIFY(QDir::setCurrent(dir.path()));
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(std::filesystem::create_directory(dir.file_path("Output")));
+    const std::filesystem::path cwd = std::filesystem::current_path();
+    std::error_code cdError;
+    std::filesystem::current_path(dir.path(), cdError);
+    MNE_VERIFY(!cdError);
     const bool added = surf.addTriangleData();
-    QDir::setCurrent(cwd);
-    QVERIFY(added);
-    QVERIFY(QDir(dir.filePath(QStringLiteral("Output"))).isEmpty());
-    QCOMPARE(static_cast<int>(surf.neighbor_tri.size()), 4);
-    QCOMPARE(static_cast<int>(surf.neighbor_vert.size()), 4);
+    std::filesystem::current_path(cwd, cdError);
+    MNE_VERIFY(added);
+    MNE_VERIFY(std::filesystem::is_empty(dir.file_path("Output")));
+    MNE_COMPARE(static_cast<int>(surf.neighbor_tri.size()), 4);
+    MNE_COMPARE(static_cast<int>(surf.neighbor_vert.size()), 4);
     for (int k = 0; k < 3; ++k) {
-        QCOMPARE(surf.neighbor_tri[k], Eigen::VectorXi::Zero(1).eval());
-        QCOMPARE(surf.neighbor_vert[k].size(), Eigen::Index(2));
+        MNE_COMPARE(surf.neighbor_tri[k], Eigen::VectorXi::Zero(1).eval());
+        MNE_COMPARE(surf.neighbor_vert[k].size(), Eigen::Index(2));
     }
-    QCOMPARE(surf.neighbor_tri[3].size(), Eigen::Index(0));
-    QCOMPARE(surf.neighbor_vert[3].size(), Eigen::Index(0));
-    QVERIFY(std::abs(surf.tri_area(0) - std::sqrt(3.0) / 2.0) < 1e-6);
+    MNE_COMPARE(surf.neighbor_tri[3].size(), Eigen::Index(0));
+    MNE_COMPARE(surf.neighbor_vert[3].size(), Eigen::Index(0));
+    MNE_VERIFY(std::abs(surf.tri_area(0) - std::sqrt(3.0) / 2.0) < 1e-6);
 }
 
 void TestMneInvCoverage::testReadBemRejectsDamagedSurfaces()
@@ -300,18 +305,18 @@ void TestMneInvCoverage::testReadBemRejectsDamagedSurfaces()
         BEMSurfaceSet source;
         source.push_back(good);
         source.push_back(bad);
-        QTemporaryDir dir;
-        const std::filesystem::path path = dir.filePath("bem.fif").toStdU16String();
+        mne::TemporaryDirectory dir;
+        const std::filesystem::path path = dir.file_path("bem.fif");
         if (!source.write(path))
             return std::optional<mne::ErrorCode>(mne::ErrorCode::Io);
         auto bem = BEMSurfaceSet::read(path);
         return bem ? (bem->size() == 2 ? std::optional<mne::ErrorCode>() : std::optional(mne::ErrorCode::NotFound)) : std::optional(bem.error().code);
     };
-    QCOMPARE(damaged([](BEMSurface&) {}), std::nullopt);
-    QCOMPARE(damaged([](BEMSurface& s) { s.np = 4; }), mne::ErrorCode::Format);
-    QCOMPARE(damaged([](BEMSurface& s) { s.ntri = 2; }), mne::ErrorCode::Format);
-    QCOMPARE(damaged([](BEMSurface& s) { s.nn = Eigen::MatrixX3f::Zero(2, 3); }), mne::ErrorCode::Format);
-    QCOMPARE(BEMSurfaceSet::read(std::filesystem::path("no-such-bem.fif")).error().code, mne::ErrorCode::Io);
+    MNE_COMPARE(damaged([](BEMSurface&) {}), std::nullopt);
+    MNE_COMPARE(damaged([](BEMSurface& s) { s.np = 4; }), mne::ErrorCode::Format);
+    MNE_COMPARE(damaged([](BEMSurface& s) { s.ntri = 2; }), mne::ErrorCode::Format);
+    MNE_COMPARE(damaged([](BEMSurface& s) { s.nn = Eigen::MatrixX3f::Zero(2, 3); }), mne::ErrorCode::Format);
+    MNE_COMPARE(BEMSurfaceSet::read(std::filesystem::path("no-such-bem.fif")).error().code, mne::ErrorCode::Io);
 }
 
 //=============================================================================================================
@@ -320,44 +325,44 @@ void TestMneInvCoverage::testReadBemRejectsDamagedSurfaces()
 
 void TestMneInvCoverage::testSourceSpaceFromFile()
 {
-    QVERIFY2(QFile::exists(srcPath()),
-             qPrintable(QString("Source space not found: %1").arg(srcPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(srcPath())),
+                std::format("Source space not found: {}", srcPath()));
 
 
-    const SourceSpaces srcSpaces = SourceSpaces::read(srcPath().toStdU16String()).value();
+    const SourceSpaces srcSpaces = SourceSpaces::read(srcPath()).value();
 
-    QVERIFY(srcSpaces.size() >= 2); // left + right hemispheres
+    MNE_VERIFY(srcSpaces.size() >= 2); // left + right hemispheres
 }
 
 void TestMneInvCoverage::testSourceSpaceVertexCount()
 {
-    QVERIFY2(QFile::exists(srcPath()),
-             qPrintable(QString("Source space not found: %1").arg(srcPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(srcPath())),
+                std::format("Source space not found: {}", srcPath()));
 
 
-    const SourceSpaces srcSpaces = SourceSpaces::read(srcPath().toStdU16String()).value();
+    const SourceSpaces srcSpaces = SourceSpaces::read(srcPath()).value();
 
     for (int i = 0; i < srcSpaces.size(); i++) {
         const SourceSpace& sp = srcSpaces[i];
-        QVERIFY(sp.np > 0);
-        QVERIFY(sp.nuse > 0);
-        QVERIFY(sp.nuse <= sp.np);
-        QCOMPARE(sp.rr.rows(), (Eigen::Index)sp.np);
+        MNE_VERIFY(sp.np > 0);
+        MNE_VERIFY(sp.nuse > 0);
+        MNE_VERIFY(sp.nuse <= sp.np);
+        MNE_COMPARE(sp.rr.rows(), (Eigen::Index)sp.np);
     }
 }
 
 void TestMneInvCoverage::testSourceSpaceHemispheres()
 {
-    QVERIFY2(QFile::exists(srcPath()),
-             qPrintable(QString("Source space not found: %1").arg(srcPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(srcPath())),
+                std::format("Source space not found: {}", srcPath()));
 
 
-    const SourceSpaces srcSpaces = SourceSpaces::read(srcPath().toStdU16String()).value();
+    const SourceSpaces srcSpaces = SourceSpaces::read(srcPath()).value();
 
     if (srcSpaces.size() >= 2) {
         // Check hemisphere labels
-        QCOMPARE(srcSpaces[0].id, (int)FIFFV_MNE_SURF_LEFT_HEMI);
-        QCOMPARE(srcSpaces[1].id, (int)FIFFV_MNE_SURF_RIGHT_HEMI);
+        MNE_COMPARE(srcSpaces[0].id, (int)FIFFV_MNE_SURF_LEFT_HEMI);
+        MNE_COMPARE(srcSpaces[1].id, (int)FIFFV_MNE_SURF_RIGHT_HEMI);
     }
 }
 
@@ -375,11 +380,11 @@ void TestMneInvCoverage::testSourceEstimateConstruction()
     float tstep = 0.001f; // 1ms
 
     SourceEstimate stc(data, make_indices<VertexIndex>(vertices), tmin, tstep);
-    QCOMPARE(stc.data.rows(), (Eigen::Index)nSources);
-    QCOMPARE(stc.data.cols(), (Eigen::Index)nTimes);
-    QVERIFY(qAbs(stc.tmin - tmin) < 1e-6);
-    QVERIFY(qAbs(stc.tstep - tstep) < 1e-6);
-    QCOMPARE(stc.vertices.size(), (Eigen::Index)nSources);
+    MNE_COMPARE(stc.data.rows(), (Eigen::Index)nSources);
+    MNE_COMPARE(stc.data.cols(), (Eigen::Index)nTimes);
+    MNE_VERIFY(std::abs(stc.tmin - tmin) < 1e-6);
+    MNE_VERIFY(std::abs(stc.tstep - tstep) < 1e-6);
+    MNE_COMPARE(stc.vertices.size(), (Eigen::Index)nSources);
 }
 
 void TestMneInvCoverage::testSourceEstimateTimeSampling()
@@ -391,9 +396,9 @@ void TestMneInvCoverage::testSourceEstimateTimeSampling()
 
     SourceEstimate stc(data, make_indices<VertexIndex>(vertices), tmin, tstep);
     // times vector should span from tmin to tmin + (ncols-1)*tstep
-    QCOMPARE(stc.times.size(), (Eigen::Index)100);
-    QVERIFY(qAbs(stc.times(0) - (-0.1f)) < 1e-5f);
-    QVERIFY(qAbs(stc.times(99) - (-0.1f + 99 * 0.002f)) < 1e-4f);
+    MNE_COMPARE(stc.times.size(), (Eigen::Index)100);
+    MNE_VERIFY(std::abs(stc.times(0) - (-0.1f)) < 1e-5f);
+    MNE_VERIFY(std::abs(stc.times(99) - (-0.1f + 99 * 0.002f)) < 1e-4f);
 }
 
 void TestMneInvCoverage::testSourceEstimateReduce()
@@ -406,8 +411,8 @@ void TestMneInvCoverage::testSourceEstimateReduce()
     SourceEstimate stc(data, make_indices<VertexIndex>(vertices), tmin, tstep);
     // Reduce: take 50 samples starting at index 10
     SourceEstimate reduced = stc.reduce(10, 50);
-    QCOMPARE(reduced.data.cols(), (Eigen::Index)50);
-    QCOMPARE(reduced.data.rows(), stc.data.rows());
+    MNE_COMPARE(reduced.data.cols(), (Eigen::Index)50);
+    MNE_COMPARE(reduced.data.rows(), stc.data.rows());
 }
 
 //=============================================================================================================
@@ -416,42 +421,42 @@ void TestMneInvCoverage::testSourceEstimateReduce()
 
 void TestMneInvCoverage::testForwardSolutionFromFile()
 {
-    QVERIFY2(QFile::exists(fwdPath()),
-             qPrintable(QString("Forward solution not found: %1").arg(fwdPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(fwdPath())),
+                std::format("Forward solution not found: {}", fwdPath()));
 
-    Forward fwd(fwdPath().toStdU16String());
-    QVERIFY(!fwd.sol.empty());
-    QVERIFY(fwd.nsource > 0);
-    QVERIFY(fwd.nchan > 0);
+    Forward fwd(fwdPath());
+    MNE_VERIFY(!fwd.sol.empty());
+    MNE_VERIFY(fwd.nsource > 0);
+    MNE_VERIFY(fwd.nchan > 0);
 }
 
 void TestMneInvCoverage::testForwardSolutionDimensions()
 {
-    QVERIFY2(QFile::exists(fwdPath()),
-             qPrintable(QString("Forward solution not found: %1").arg(fwdPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(fwdPath())),
+                std::format("Forward solution not found: {}", fwdPath()));
 
-    Forward fwd(fwdPath().toStdU16String());
+    Forward fwd(fwdPath());
 
     // sol should be nchan x (nsource * source_ori)
-    QVERIFY(fwd.sol.data.rows() > 0);
-    QVERIFY(fwd.sol.data.cols() > 0);
-    QCOMPARE(fwd.sol.data.rows(), (Eigen::Index)fwd.nchan);
+    MNE_VERIFY(fwd.sol.data.rows() > 0);
+    MNE_VERIFY(fwd.sol.data.cols() > 0);
+    MNE_COMPARE(fwd.sol.data.rows(), (Eigen::Index)fwd.nchan);
 }
 
 void TestMneInvCoverage::testForwardSolutionPickChannelTypes()
 {
-    QVERIFY2(QFile::exists(fwdPath()),
-             qPrintable(QString("Forward solution not found: %1").arg(fwdPath())));
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(fwdPath())),
+                std::format("Forward solution not found: {}", fwdPath()));
 
-    Forward fwd(fwdPath().toStdU16String());
+    Forward fwd(fwdPath());
 
     // Pick MEG only
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+    Raw raw = read_raw_fif(rawPath()).value();
     Info info = raw.info;
 
     Forward fwdMeg = fwd.pick_channels(info.ch_names);
-    QVERIFY(fwdMeg.nchan > 0);
-    QVERIFY(fwdMeg.nchan <= fwd.nchan);
+    MNE_VERIFY(fwdMeg.nchan > 0);
+    MNE_VERIFY(fwdMeg.nchan <= fwd.nchan);
 }
 
 //=============================================================================================================
@@ -460,7 +465,7 @@ void TestMneInvCoverage::testForwardSolutionPickChannelTypes()
 
 void TestMneInvCoverage::testEpochDataListFromRaw()
 {
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+    Raw raw = read_raw_fif(rawPath()).value();
 
     // Create synthetic events (every 1000 samples, event ID 1)
     MatrixXi events(5, 3);
@@ -484,11 +489,11 @@ void TestMneInvCoverage::testEpochDataListFromRaw()
     );
 
     // Should have created some epochs
-    QVERIFY(epochList.size() > 0);
+    MNE_VERIFY(epochList.size() > 0);
     // Each epoch should have reasonable number of samples (non-empty)
     if (!epochList.empty()) {
-        QVERIFY(epochList[0]->data.cols() > 0);
-        QVERIFY(epochList[0]->data.rows() > 0);
+        MNE_VERIFY(epochList[0]->data.cols() > 0);
+        MNE_VERIFY(epochList[0]->data.rows() > 0);
     }
 }
 
@@ -498,56 +503,56 @@ void TestMneInvCoverage::testEpochDataListFromRaw()
 
 void TestMneInvCoverage::testMinNormSetup()
 {
-    QVERIFY2(QFile::exists(fwdPath()) && QFile::exists(covPath()) && QFile::exists(avePath()),
-             "Required test data files not found (fwd, cov, or ave)");
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(fwdPath())) && std::filesystem::exists(mne::path_from_utf8(covPath())) && std::filesystem::exists(mne::path_from_utf8(avePath())),
+                "Required test data files not found (fwd, cov, or ave)");
 
     // Load forward solution
-    Forward fwd(fwdPath().toStdU16String());
-    QVERIFY2(!fwd.sol.empty(), "Could not load forward solution");
+    Forward fwd(fwdPath());
+    MNE_VERIFY2(!fwd.sol.empty(), "Could not load forward solution");
 
     // Load raw info
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+    Raw raw = read_raw_fif(rawPath()).value();
 
     // Load noise covariance
-    Covariance noiseCov = read_cov(covPath().toStdString()).value();
+    Covariance noiseCov = read_cov(covPath()).value();
 
     // Prepare inverse operator
     InverseOperator invOp = InverseOperator::make_inverse_operator(
         raw.info, fwd, noiseCov);
 
-    QVERIFY(!invOp.noise_cov.empty());
-    QVERIFY(!invOp.eigen_leads.empty());
+    MNE_VERIFY(!invOp.noise_cov.empty());
+    MNE_VERIFY(!invOp.eigen_leads.empty());
 }
 
 void TestMneInvCoverage::testMinNormCalculateInverse()
 {
-    QVERIFY2(QFile::exists(fwdPath()) && QFile::exists(covPath()) && QFile::exists(avePath()),
-             "Required test data files not found (fwd, cov, or ave)");
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(fwdPath())) && std::filesystem::exists(mne::path_from_utf8(covPath())) && std::filesystem::exists(mne::path_from_utf8(avePath())),
+                "Required test data files not found (fwd, cov, or ave)");
 
     // Load data
-    Forward fwd(fwdPath().toStdU16String());
-    QVERIFY2(!fwd.sol.empty(), "Could not load forward solution");
+    Forward fwd(fwdPath());
+    MNE_VERIFY2(!fwd.sol.empty(), "Could not load forward solution");
 
-    Raw raw = read_raw_fif(rawPath().toStdString()).value();
+    Raw raw = read_raw_fif(rawPath()).value();
 
-    Covariance noiseCov = read_cov(covPath().toStdString()).value();
+    Covariance noiseCov = read_cov(covPath()).value();
 
     // Prepare inverse operator
     InverseOperator invOp = InverseOperator::make_inverse_operator(
         raw.info, fwd, noiseCov);
 
     // Read evoked data
-    EvokedSet evokedSet = read_evokeds(avePath().toStdU16String()).value();
-    QVERIFY2(!evokedSet.evoked.empty(), "No evoked data found in file");
+    EvokedSet evokedSet = read_evokeds(avePath()).value();
+    MNE_VERIFY2(!evokedSet.evoked.empty(), "No evoked data found in file");
 
     // Setup minimum norm and calculate inverse
     MinimumNorm invMNE(invOp, 1.0f / 9.0f, "dSPM");
     invMNE.doInverseSetup(1, false);
 
     SourceEstimate stc = invMNE.calculateInverse(evokedSet.evoked[0]);
-    QVERIFY(stc.data.rows() > 0);
-    QVERIFY(stc.data.cols() > 0);
-    QVERIFY(stc.tstep > 0);
+    MNE_VERIFY(stc.data.rows() > 0);
+    MNE_VERIFY(stc.data.cols() > 0);
+    MNE_VERIFY(stc.tstep > 0);
 }
 
 //=============================================================================================================
@@ -558,5 +563,4 @@ void TestMneInvCoverage::cleanupTestCase()
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMneInvCoverage)
-#include "test_mne_inv_coverage.moc"
+MNE_TEST_MAIN(TestMneInvCoverage, MNE_TEST(testCheckChNamesMatch), MNE_TEST(testCheckChNamesMismatch), MNE_TEST(testCheckChNamesEmpty), MNE_TEST(testReadBemFromFile), MNE_TEST(testBemSurfaceProperties), MNE_TEST(testBemSurfaceNormals), MNE_TEST(testBemSurfaceGeometryOfSmallMesh), MNE_TEST(testReadBemRejectsDamagedSurfaces), MNE_TEST(testSourceSpaceFromFile), MNE_TEST(testSourceSpaceVertexCount), MNE_TEST(testSourceSpaceHemispheres), MNE_TEST(testSourceEstimateConstruction), MNE_TEST(testSourceEstimateTimeSampling), MNE_TEST(testSourceEstimateReduce), MNE_TEST(testForwardSolutionFromFile), MNE_TEST(testForwardSolutionDimensions), MNE_TEST(testForwardSolutionPickChannelTypes), MNE_TEST(testEpochDataListFromRaw), MNE_TEST(testMinNormSetup), MNE_TEST(testMinNormCalculateInverse))

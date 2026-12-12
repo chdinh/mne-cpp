@@ -505,7 +505,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 178,
+    "max_qt_test": 133,
     "ceilings": {
       "test_acq_acquisition_device": {
         "tokens": 492,
@@ -722,20 +722,10 @@
         "qt_test": true
       },
       "test_beamformer": {
-        "tokens": 99,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_beamformer_python": {
-        "tokens": 64,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_bids": {
         "tokens": 584,
@@ -775,20 +765,10 @@
         "qt_free": true
       },
       "test_cmne": {
-        "tokens": 83,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_compute_raw_inverse": {
-        "tokens": 151,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_connectivity_amplitude_envelope_correlation": {
         "tokens": 31,
@@ -928,20 +908,10 @@
         "qt_test": true
       },
       "test_dipole_fit": {
-        "tokens": 40,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_dipole_fit_python": {
-        "tokens": 361,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_doc_shots": {
         "tokens": 236,
@@ -1365,44 +1335,19 @@
         "qt_test": true
       },
       "test_hpi_data_updater": {
-        "tokens": 21,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_hpi_fit": {
-        "tokens": 29,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_hpi_fit_integration": {
-        "tokens": 24,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_hpi_model_parameters": {
-        "tokens": 23,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_hpi_sensor_set": {
-        "tokens": 42,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_ica_label": {
         "tokens": 27,
@@ -1413,79 +1358,34 @@
         "qt_test": true
       },
       "test_inv_channel_selection": {
-        "tokens": 57,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inv_convenience": {
-        "tokens": 83,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inv_cov_matrix": {
-        "tokens": 55,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inv_cov_python": {
-        "tokens": 85,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inv_dipole_rap_mne": {
-        "tokens": 270,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inv_eloreta_python": {
-        "tokens": 240,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inv_loreta": {
         "qt_free": true
       },
       "test_inv_noise_whitener": {
-        "tokens": 32,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inv_raw_data_python": {
-        "tokens": 163,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inv_raw_proj_comp": {
-        "tokens": 172,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inv_rt_library": {
         "tokens": 146,
@@ -1500,36 +1400,16 @@
         "qt_free": true
       },
       "test_inv_source_placement": {
-        "tokens": 52,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inv_sparse": {
-        "tokens": 32,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inverse_data": {
-        "tokens": 148,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_inverse_rap_dipole": {
-        "tokens": 169,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_io_dicom": {
         "qt_free": true
@@ -1538,12 +1418,7 @@
         "qt_free": true
       },
       "test_label_time_course": {
-        "tokens": 30,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_label_utils": {
         "tokens": 37,
@@ -1554,12 +1429,7 @@
         "qt_test": true
       },
       "test_lcmv_python": {
-        "tokens": 136,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_lsl": {
         "tokens": 222,
@@ -1741,12 +1611,7 @@
         "qt_test": true
       },
       "test_mne_data_types": {
-        "tokens": 403,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_extended": {
         "qt_free": true
@@ -1760,53 +1625,22 @@
         "qt_test": true
       },
       "test_mne_forward_ops": {
-        "tokens": 168,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_hemisphere_epoch": {
-        "tokens": 191,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_inv_coverage": {
-        "tokens": 142,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_io_coverage": {
-        "tokens": 59,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_label_python": {
-        "tokens": 180,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_library": {
-        "tokens": 434,
-        "modules": [
-          "Core",
-          "Test",
-          "Widgets"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_mcp": {
         "tokens": 529,
@@ -1817,12 +1651,7 @@
         "qt_test": true
       },
       "test_mne_projections": {
-        "tokens": 40,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_setup_mri": {
         "tokens": 217,
@@ -1833,20 +1662,10 @@
         "qt_test": true
       },
       "test_mne_source_analysis": {
-        "tokens": 161,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_source_data": {
-        "tokens": 127,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_surf2bem": {
         "tokens": 238,
@@ -1934,12 +1753,7 @@
         "qt_free": true
       },
       "test_rap_music_truth": {
-        "tokens": 79,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_report": {
         "tokens": 71,
@@ -1950,12 +1764,7 @@
         "qt_test": true
       },
       "test_resolution_matrix": {
-        "tokens": 31,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_rt_server_fiff_replay": {
         "tokens": 493,
@@ -2039,36 +1848,16 @@
         "qt_test": true
       },
       "test_signalModel": {
-        "tokens": 10,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_source_estimate_io": {
-        "tokens": 120,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_source_estimate_types": {
-        "tokens": 39,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_source_morph": {
-        "tokens": 21,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_source_streaming": {
         "tokens": 75,
@@ -2079,12 +1868,7 @@
         "qt_test": true
       },
       "test_source_token": {
-        "tokens": 68,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_spectral_connectivity": {
         "tokens": 26,
@@ -2122,12 +1906,7 @@
         "qt_free": true
       },
       "test_tf_mxne": {
-        "tokens": 40,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_tool_check_eeg_locations": {
         "tokens": 139,
@@ -2278,12 +2057,7 @@
         "qt_test": true
       },
       "test_trap_music": {
-        "tokens": 37,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_viz_application": {
         "qt_free": true

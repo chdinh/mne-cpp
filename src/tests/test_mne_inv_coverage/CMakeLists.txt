@@ -5,23 +5,18 @@
 cmake_minimum_required(VERSION 3.21)
 project(test_mne_inv_coverage LANGUAGES CXX)
 
-set(CMAKE_AUTOMOC ON)
-
-find_package(Qt6 REQUIRED COMPONENTS Core Test)
-
 set(SOURCES test_mne_inv_coverage.cpp)
 
-qt_add_executable(${PROJECT_NAME} MANUAL_FINALIZATION ${SOURCES})
+add_executable(${PROJECT_NAME} ${SOURCES})
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    Qt6::Core
-    Qt6::Test
-    mne_io
+    mne_base
+    mne_core
     mne_fs
     mne_fwd
     mne_inv
-    mne_base
-    mne_math
+    mne_io
+    mne_mri
     Eigen3::Eigen
 )
 
@@ -29,8 +24,6 @@ if(WITH_CODE_COV)
     target_compile_options(${PROJECT_NAME} PRIVATE --coverage -O1 -g)
     target_link_options(${PROJECT_NAME} PRIVATE --coverage)
 endif()
-
-qt_finalize_target(${PROJECT_NAME})
 
 # Register with CTest
 enable_testing()

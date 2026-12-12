@@ -17,17 +17,15 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
-
 #include <mne/io/io.h>
 #include <mne/core/raw.h>
 #include <mne/core/evoked.h>
 #include <mne/core/covariance.h>
 #include <mne/io/fiff/fiff_cov_io.h>
 #include <mne/core/info.h>
-
 #include <mne/fwd/forward.h>
-
 #include <mne/inv/beamformer/lcmv.h>
 #include <mne/inv/beamformer/dics.h>
 #include <mne/inv/beamformer/beamformer.h>
@@ -36,20 +34,22 @@
 #include <mne/inv/source_estimate.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
 #include <mne/io/fiff/fiff_raw_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QFile>
-#include <QCoreApplication>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
 #include <Eigen/Dense>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <vector>
+#include <string>
+#include <cmath>
+#include <filesystem>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -65,16 +65,14 @@ using namespace Eigen;
  * @brief The TestBeamformer class provides unit tests for the LCMV and DICS beamformer implementations.
  *
  */
-class TestBeamformer : public QObject
+class TestBeamformer
 {
-    Q_OBJECT
-
 private:
-    QString m_sDataPath;   /**< Path to the test data directory. */
-    Forward m_fwd;         /**< Forward solution loaded for data-driven tests. */
-    Covariance m_noiseCov; /**< Noise covariance matrix loaded for data-driven tests. */
-    Info m_info;           /**< Measurement info loaded from the raw file. */
-    bool m_bDataLoaded;    /**< True if all required test data was successfully loaded. */
+    std::string m_sDataPath; /**< Path to the test data directory. */
+    Forward m_fwd;           /**< Forward solution loaded for data-driven tests. */
+    Covariance m_noiseCov;   /**< Noise covariance matrix loaded for data-driven tests. */
+    Info m_info;             /**< Measurement info loaded from the raw file. */
+    bool m_bDataLoaded;      /**< True if all required test data was successfully loaded. */
 
     //=========================================================================================================
     /**
@@ -87,8 +85,7 @@ private:
         return m_bDataLoaded;
     }
 
-private slots:
-
+public:
     //=========================================================================================================
     /**
      * Loads forward solution, noise covariance, and measurement info from the mne-cpp test data set.
@@ -198,24 +195,24 @@ private slots:
 void TestBeamformer::initTestCase()
 {
     m_bDataLoaded = false;
-    QString base = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data";
-    if (!QFile::exists(base + "/MEG/sample/sample_audvis_trunc_raw.fif")) {
-        Log::warning("Test data not found at {}", base.toStdString());
+    std::string base = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data";
+    if (!std::filesystem::exists(mne::path_from_utf8(base + "/MEG/sample/sample_audvis_trunc_raw.fif"))) {
+        Log::warning("Test data not found at {}", base);
         return;
     }
     m_sDataPath = base;
-    QString fwdPath = m_sDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
-    QFile fwdFile(fwdPath);
-    if (fwdFile.exists())
-        m_fwd = Forward(fwdPath.toStdU16String());
-    QString covPath = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
-    QFile covFile(covPath);
-    if (covFile.exists())
-        m_noiseCov = read_cov(covFile.fileName().toStdString()).value();
-    QString rawPath = m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
-    QFile rawFile(rawPath);
-    if (rawFile.exists()) {
-        Raw raw = read_raw_fif(rawPath.toStdString()).value();
+    std::string fwdPath = m_sDataPath + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
+    const std::filesystem::path fwdFile = mne::path_from_utf8(fwdPath);
+    if (std::filesystem::exists(fwdFile))
+        m_fwd = Forward(fwdPath);
+    std::string covPath = m_sDataPath + "/MEG/sample/sample_audvis-cov.fif";
+    const std::filesystem::path covFile = mne::path_from_utf8(covPath);
+    if (std::filesystem::exists(covFile))
+        m_noiseCov = read_cov(mne::utf8_from_path(covFile)).value();
+    std::string rawPath = m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif";
+    const std::filesystem::path rawFile = mne::path_from_utf8(rawPath);
+    if (std::filesystem::exists(rawFile)) {
+        Raw raw = read_raw_fif(rawPath).value();
         m_info = raw.info;
     }
     m_bDataLoaded = !m_fwd.empty() && !m_noiseCov.empty() && m_info.nchan > 0;
@@ -231,12 +228,12 @@ void TestBeamformer::cleanupTestCase()
 
 void TestBeamformer::beamformerSettings_enums()
 {
-    QVERIFY(static_cast<int>(BeamformerWeightNorm::None) != static_cast<int>(BeamformerWeightNorm::UnitNoiseGain));
-    QVERIFY(static_cast<int>(BeamformerWeightNorm::UnitNoiseGain) != static_cast<int>(BeamformerWeightNorm::NAI));
-    QVERIFY(static_cast<int>(BeamformerPickOri::None) != static_cast<int>(BeamformerPickOri::Normal));
-    QVERIFY(static_cast<int>(BeamformerPickOri::Normal) != static_cast<int>(BeamformerPickOri::MaxPower));
-    QVERIFY(static_cast<int>(BeamformerPickOri::MaxPower) != static_cast<int>(BeamformerPickOri::Vector));
-    QVERIFY(static_cast<int>(BeamformerInversion::Matrix) != static_cast<int>(BeamformerInversion::Single));
+    MNE_VERIFY(static_cast<int>(BeamformerWeightNorm::None) != static_cast<int>(BeamformerWeightNorm::UnitNoiseGain));
+    MNE_VERIFY(static_cast<int>(BeamformerWeightNorm::UnitNoiseGain) != static_cast<int>(BeamformerWeightNorm::NAI));
+    MNE_VERIFY(static_cast<int>(BeamformerPickOri::None) != static_cast<int>(BeamformerPickOri::Normal));
+    MNE_VERIFY(static_cast<int>(BeamformerPickOri::Normal) != static_cast<int>(BeamformerPickOri::MaxPower));
+    MNE_VERIFY(static_cast<int>(BeamformerPickOri::MaxPower) != static_cast<int>(BeamformerPickOri::Vector));
+    MNE_VERIFY(static_cast<int>(BeamformerInversion::Matrix) != static_cast<int>(BeamformerInversion::Single));
 }
 
 //=============================================================================================================
@@ -244,9 +241,9 @@ void TestBeamformer::beamformerSettings_enums()
 void TestBeamformer::beamformer_defaultInvalid()
 {
     Beamformer bf;
-    QVERIFY(!bf.isValid());
-    QCOMPARE(bf.nSources(), 0);
-    QCOMPARE(bf.nChannels(), 0);
+    MNE_VERIFY(!bf.isValid());
+    MNE_COMPARE(bf.nSources(), 0);
+    MNE_COMPARE(bf.nChannels(), 0);
 }
 
 //=============================================================================================================
@@ -255,12 +252,12 @@ void TestBeamformer::beamformerCompute_symMatPow_identity()
 {
     MatrixXd I = MatrixXd::Identity(3, 3);
     MatrixXd result = BeamformerCompute::symMatPow(I, -1.0);
-    QVERIFY(result.rows() == 3 && result.cols() == 3);
-    QVERIFY((result - I).norm() < 1e-10);
+    MNE_VERIFY(result.rows() == 3 && result.cols() == 3);
+    MNE_VERIFY((result - I).norm() < 1e-10);
     MatrixXd result2 = BeamformerCompute::symMatPow(I, -0.5);
-    QVERIFY((result2 - I).norm() < 1e-10);
+    MNE_VERIFY((result2 - I).norm() < 1e-10);
     MatrixXd result3 = BeamformerCompute::symMatPow(I, 0.5);
-    QVERIFY((result3 - I).norm() < 1e-10);
+    MNE_VERIFY((result3 - I).norm() < 1e-10);
 }
 
 //=============================================================================================================
@@ -273,12 +270,12 @@ void TestBeamformer::beamformerCompute_symMatPow_diagonal()
     D(2, 2) = 16.0;
     // D^(-0.5) = diag(1/2, 1/3, 1/4)
     MatrixXd result = BeamformerCompute::symMatPow(D, -0.5);
-    QVERIFY(qAbs(result(0, 0) - 0.5) < 1e-10);
-    QVERIFY(qAbs(result(1, 1) - 1.0 / 3.0) < 1e-10);
-    QVERIFY(qAbs(result(2, 2) - 0.25) < 1e-10);
-    QVERIFY(qAbs(result(0, 1)) < 1e-10);
-    QVERIFY(qAbs(result(0, 2)) < 1e-10);
-    QVERIFY(qAbs(result(1, 2)) < 1e-10);
+    MNE_VERIFY(std::abs(result(0, 0) - 0.5) < 1e-10);
+    MNE_VERIFY(std::abs(result(1, 1) - 1.0 / 3.0) < 1e-10);
+    MNE_VERIFY(std::abs(result(2, 2) - 0.25) < 1e-10);
+    MNE_VERIFY(std::abs(result(0, 1)) < 1e-10);
+    MNE_VERIFY(std::abs(result(0, 2)) < 1e-10);
+    MNE_VERIFY(std::abs(result(1, 2)) < 1e-10);
 }
 
 //=============================================================================================================
@@ -290,8 +287,8 @@ void TestBeamformer::beamformerCompute_symMatPow_reduceRank()
     D(1, 1) = 50.0;
     D(2, 2) = 1.0;
     MatrixXd result = BeamformerCompute::symMatPow(D, -1.0, true);
-    QVERIFY(result.rows() == 3 && result.cols() == 3);
-    QVERIFY(result.allFinite());
+    MNE_VERIFY(result.rows() == 3 && result.cols() == 3);
+    MNE_VERIFY(result.allFinite());
 }
 
 //=============================================================================================================
@@ -306,9 +303,9 @@ void TestBeamformer::beamformerCompute_computePower()
     Cm(1, 1) = 9.0;
     Cm(2, 2) = 1.0;
     VectorXd power = BeamformerCompute::computePower(Cm, W, 1);
-    QCOMPARE(power.size(), (Index)2);
-    QVERIFY(qAbs(power(0) - 4.0) < 1e-10);
-    QVERIFY(qAbs(power(1) - 9.0) < 1e-10);
+    MNE_COMPARE(power.size(), (Index)2);
+    MNE_VERIFY(std::abs(power(0) - 4.0) < 1e-10);
+    MNE_VERIFY(std::abs(power(1) - 9.0) < 1e-10);
 }
 
 //=============================================================================================================
@@ -336,14 +333,14 @@ void TestBeamformer::beamformerCompute_synthetic()
         false,
         BeamformerInversion::Matrix,
         nn, W, mpOri);
-    QVERIFY(ok);
-    QCOMPARE(W.rows(), (Index)(nSrc * nOrient));
-    QCOMPARE(W.cols(), (Index)nChan);
-    QVERIFY(W.allFinite());
+    MNE_VERIFY(ok);
+    MNE_COMPARE(W.rows(), (Index)(nSrc * nOrient));
+    MNE_COMPARE(W.cols(), (Index)nChan);
+    MNE_VERIFY(W.allFinite());
     VectorXd power = BeamformerCompute::computePower(Cm, W, nOrient);
-    QCOMPARE(power.size(), (Index)nSrc);
+    MNE_COMPARE(power.size(), (Index)nSrc);
     for (int i = 0; i < nSrc; ++i)
-        QVERIFY(power(i) > 0.0);
+        MNE_VERIFY(power(i) > 0.0);
 }
 
 //=============================================================================================================
@@ -367,14 +364,14 @@ void TestBeamformer::beamformerCompute_freeOrient()
         false,
         BeamformerInversion::Matrix,
         nn, W, mpOri);
-    QVERIFY(ok);
-    QCOMPARE(W.rows(), (Index)nSrc);
-    QCOMPARE(W.cols(), (Index)nChan);
-    QVERIFY(W.allFinite());
-    QCOMPARE(mpOri.rows(), (Index)nSrc);
+    MNE_VERIFY(ok);
+    MNE_COMPARE(W.rows(), (Index)nSrc);
+    MNE_COMPARE(W.cols(), (Index)nChan);
+    MNE_VERIFY(W.allFinite());
+    MNE_COMPARE(mpOri.rows(), (Index)nSrc);
     for (int i = 0; i < nSrc; ++i) {
         double n = mpOri.row(i).norm();
-        QVERIFY(qAbs(n - 1.0) < 1e-6);
+        MNE_VERIFY(std::abs(n - 1.0) < 1e-6);
     }
 }
 
@@ -383,27 +380,27 @@ void TestBeamformer::beamformerCompute_freeOrient()
 void TestBeamformer::lcmv_makeAndApply()
 {
     if (!hasData())
-        QSKIP("Required data not loaded");
-    QString evkPath = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
-    QFile evkFile(evkPath);
-    if (!evkFile.exists())
-        QSKIP("Evoked file not found");
-    Evoked evoked = read_evoked(evkPath.toStdU16String(), 0).value();
-    QVERIFY(evoked.data.rows() > 0);
+        MNE_SKIP("Required data not loaded");
+    std::string evkPath = m_sDataPath + "/MEG/sample/sample_audvis-ave.fif";
+    const std::filesystem::path evkFile = mne::path_from_utf8(evkPath);
+    if (!std::filesystem::exists(evkFile))
+        MNE_SKIP("Evoked file not found");
+    Evoked evoked = read_evoked(evkPath, 0).value();
+    MNE_VERIFY(evoked.data.rows() > 0);
     Beamformer filters = LCMV::makeLCMV(
         m_info, m_fwd, m_noiseCov, 0.05, m_noiseCov,
         BeamformerPickOri::None,
         BeamformerWeightNorm::UnitNoiseGain);
-    QVERIFY(filters.isValid());
-    QVERIFY(filters.nSources() > 0);
-    QVERIFY(filters.nChannels() > 0);
-    QVERIFY(filters.weights.size() == 1);
-    QVERIFY(filters.weights[0].allFinite());
+    MNE_VERIFY(filters.isValid());
+    MNE_VERIFY(filters.nSources() > 0);
+    MNE_VERIFY(filters.nChannels() > 0);
+    MNE_VERIFY(filters.weights.size() == 1);
+    MNE_VERIFY(filters.weights[0].allFinite());
     Log::debug("LCMV filter: sources= {} channels= {} orient= {}", filters.nSources(), filters.nChannels(), filters.nOrient());
     SourceEstimate stc = LCMV::applyLCMV(evoked, filters);
-    QVERIFY(!stc.empty());
-    QVERIFY(stc.data.rows() > 0);
-    QVERIFY(stc.data.allFinite());
+    MNE_VERIFY(!stc.empty());
+    MNE_VERIFY(stc.data.rows() > 0);
+    MNE_VERIFY(stc.data.allFinite());
     Log::debug("LCMV STC: sources= {} times= {}", stc.data.rows(), stc.data.cols());
 }
 
@@ -412,14 +409,14 @@ void TestBeamformer::lcmv_makeAndApply()
 void TestBeamformer::lcmv_noNoiseCov()
 {
     if (!hasData())
-        QSKIP("Required data not loaded");
+        MNE_SKIP("Required data not loaded");
     Beamformer filters = LCMV::makeLCMV(
         m_info, m_fwd, m_noiseCov, 0.05, Covariance(),
         BeamformerPickOri::None,
         BeamformerWeightNorm::None);
-    QVERIFY(filters.isValid());
-    QVERIFY(filters.nSources() > 0);
-    QVERIFY(filters.weights[0].allFinite());
+    MNE_VERIFY(filters.isValid());
+    MNE_VERIFY(filters.nSources() > 0);
+    MNE_VERIFY(filters.weights[0].allFinite());
 }
 
 //=============================================================================================================
@@ -427,19 +424,19 @@ void TestBeamformer::lcmv_noNoiseCov()
 void TestBeamformer::lcmv_applyLCMVCov()
 {
     if (!hasData())
-        QSKIP("Required data not loaded");
+        MNE_SKIP("Required data not loaded");
     Beamformer filters = LCMV::makeLCMV(
         m_info, m_fwd, m_noiseCov, 0.05, m_noiseCov,
         BeamformerPickOri::None,
         BeamformerWeightNorm::UnitNoiseGain);
     if (!filters.isValid())
-        QSKIP("Failed to compute LCMV filters");
+        MNE_SKIP("Failed to compute LCMV filters");
     SourceEstimate stcPower = LCMV::applyLCMVCov(m_noiseCov, filters);
-    QVERIFY(!stcPower.empty());
-    QVERIFY(stcPower.data.rows() > 0);
-    QVERIFY(stcPower.data.allFinite());
+    MNE_VERIFY(!stcPower.empty());
+    MNE_VERIFY(stcPower.data.rows() > 0);
+    MNE_VERIFY(stcPower.data.allFinite());
     for (int i = 0; i < stcPower.data.rows(); ++i)
-        QVERIFY(stcPower.data(i, 0) >= 0.0);
+        MNE_VERIFY(stcPower.data(i, 0) >= 0.0);
     Log::debug("LCMV power: n_sources= {} min= {} max= {}", stcPower.data.rows(), stcPower.data.minCoeff(), stcPower.data.maxCoeff());
 }
 
@@ -448,7 +445,7 @@ void TestBeamformer::lcmv_applyLCMVCov()
 void TestBeamformer::dics_makeAndApplyCsd()
 {
     if (!hasData())
-        QSKIP("Required data not loaded");
+        MNE_SKIP("Required data not loaded");
     std::vector<MatrixXd> csdMatrices;
     csdMatrices.push_back(m_noiseCov.data);
     VectorXd frequencies(1);
@@ -457,16 +454,16 @@ void TestBeamformer::dics_makeAndApplyCsd()
         m_info, m_fwd, csdMatrices, frequencies, 0.05, true, m_noiseCov,
         BeamformerPickOri::None,
         BeamformerWeightNorm::UnitNoiseGain);
-    QVERIFY(filters.isValid());
-    QVERIFY(filters.nSources() > 0);
-    QVERIFY(filters.nFreqs() == 1);
-    QVERIFY(filters.weights.size() == 1);
-    QVERIFY(filters.weights[0].allFinite());
+    MNE_VERIFY(filters.isValid());
+    MNE_VERIFY(filters.nSources() > 0);
+    MNE_VERIFY(filters.nFreqs() == 1);
+    MNE_VERIFY(filters.weights.size() == 1);
+    MNE_VERIFY(filters.weights[0].allFinite());
     Log::debug("DICS filter: sources= {} channels= {} n_freqs= {}", filters.nSources(), filters.nChannels(), filters.nFreqs());
     SourceEstimate stcPower = DICS::applyDICSCsd(csdMatrices, frequencies, filters);
-    QVERIFY(!stcPower.empty());
-    QVERIFY(stcPower.data.rows() > 0);
-    QVERIFY(stcPower.data.allFinite());
+    MNE_VERIFY(!stcPower.empty());
+    MNE_VERIFY(stcPower.data.rows() > 0);
+    MNE_VERIFY(stcPower.data.allFinite());
     Log::debug("DICS power map: sources= {} min= {} max= {}", stcPower.data.rows(), stcPower.data.minCoeff(), stcPower.data.maxCoeff());
 }
 
@@ -475,7 +472,7 @@ void TestBeamformer::dics_makeAndApplyCsd()
 void TestBeamformer::dics_multiFreq()
 {
     if (!hasData())
-        QSKIP("Required data not loaded");
+        MNE_SKIP("Required data not loaded");
     std::vector<MatrixXd> csdMatrices;
     csdMatrices.push_back(m_noiseCov.data);
     csdMatrices.push_back(m_noiseCov.data * 2.0);
@@ -486,15 +483,14 @@ void TestBeamformer::dics_multiFreq()
         m_info, m_fwd, csdMatrices, frequencies, 0.05, true, m_noiseCov,
         BeamformerPickOri::None,
         BeamformerWeightNorm::UnitNoiseGain);
-    QVERIFY(filters.isValid());
-    QVERIFY(filters.nFreqs() == 2);
-    QVERIFY(filters.weights.size() == 2);
+    MNE_VERIFY(filters.isValid());
+    MNE_VERIFY(filters.nFreqs() == 2);
+    MNE_VERIFY(filters.weights.size() == 2);
     SourceEstimate stcPower = DICS::applyDICSCsd(csdMatrices, frequencies, filters);
-    QVERIFY(!stcPower.empty());
-    QVERIFY(stcPower.data.rows() > 0);
-    QVERIFY(stcPower.data.cols() == 2);
-    QVERIFY(stcPower.data.allFinite());
+    MNE_VERIFY(!stcPower.empty());
+    MNE_VERIFY(stcPower.data.rows() > 0);
+    MNE_VERIFY(stcPower.data.cols() == 2);
+    MNE_VERIFY(stcPower.data.allFinite());
 }
 
-QTEST_GUILESS_MAIN(TestBeamformer)
-#include "test_beamformer.moc"
+MNE_TEST_MAIN(TestBeamformer, MNE_TEST(beamformerSettings_enums), MNE_TEST(beamformer_defaultInvalid), MNE_TEST(beamformerCompute_symMatPow_identity), MNE_TEST(beamformerCompute_symMatPow_diagonal), MNE_TEST(beamformerCompute_symMatPow_reduceRank), MNE_TEST(beamformerCompute_computePower), MNE_TEST(beamformerCompute_synthetic), MNE_TEST(beamformerCompute_freeOrient), MNE_TEST(lcmv_makeAndApply), MNE_TEST(lcmv_noNoiseCov), MNE_TEST(lcmv_applyLCMVCov), MNE_TEST(dics_makeAndApplyCsd), MNE_TEST(dics_multiFreq))

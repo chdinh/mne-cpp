@@ -26,6 +26,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/json.h>
 #include <mne/core/covariance.h>
 #include <mne/core/evoked.h>
@@ -38,14 +39,9 @@
 #include <mne/inv/source_estimate.h>
 #include <mne/io/fiff/fiff_cov_io.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QCoreApplication>
-#include <QTemporaryDir>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/log.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -65,6 +61,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include <filesystem>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -82,12 +79,12 @@ constexpr double kValueTolerance = 1e-5;
 /** A file of mne-cpp-test-data. */
 std::filesystem::path test_data(const char* path)
 {
-    return (QCoreApplication::applicationDirPath() + QStringLiteral("/../resources/data/mne-cpp-test-data/") + QString::fromUtf8(path)).toStdU16String();
+    return (mne::utf8_from_path(mne::executable_dir()) + std::string("/../resources/data/mne-cpp-test-data/") + std::string(path));
 }
 
-JSONDocument read_json(const QString& path)
+JSONDocument read_json(const std::string& path)
 {
-    std::ifstream in(path.toStdString());
+    std::ifstream in(path);
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     return JSONDocument::from_json(text);
 }
@@ -119,11 +116,9 @@ std::vector<std::string> vertex_labels(const FreeSurferAnnotation& annotation)
  *
  * @brief Tests where the dSPM estimate of the auditory response peaks, against MNE-Python.
  */
-class TestInvSourcePlacement : public QObject
+class TestInvSourcePlacement
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void testUnclusteredPeak();
     void testClusteredPlacement();
@@ -145,15 +140,15 @@ private:
 
 void TestInvSourcePlacement::initTestCase()
 {
-    m_oracle = read_json(QStringLiteral(DATA_DIR "/placement_oracle.json"));
-    QVERIFY(m_oracle.is_object());
+    m_oracle = read_json(std::string(DATA_DIR "/placement_oracle.json"));
+    MNE_VERIFY(m_oracle.is_object());
     // The mean of -200 to 0 ms is subtracted, as mne.read_evokeds(baseline=(None, 0))
     m_evoked = read_evoked(test_data("MEG/sample/sample_audvis-ave.fif"), 0, {{-0.2f, 0.0f}}).value();
     m_noiseCov = read_cov(test_data("MEG/sample/sample_audvis-cov.fif")).value().regularize(m_evoked.info, 0.05, 0.05, 0.1, true);
     m_fwd = Forward(test_data("Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif"));
-    QVERIFY(!m_fwd.empty());
+    MNE_VERIFY(!m_fwd.empty());
     m_aparc = FreeSurferAnnotationSet("sample", 2, "aparc", test_data("subjects"));
-    QCOMPARE(m_aparc.size(), 2);
+    MNE_COMPARE(m_aparc.size(), 2);
     for (int h = 0; h < 2; ++h) {
         m_labels[static_cast<std::size_t>(h)] = vertex_labels(m_aparc[h]);
     }
@@ -173,7 +168,7 @@ SourceEstimate TestInvSourcePlacement::estimate(const Forward& fwd) const
 void TestInvSourcePlacement::testUnclusteredPeak()
 {
     const SourceEstimate stc = estimate(m_fwd);
-    QCOMPARE(stc.data.rows(), static_cast<Index>(m_oracle["nsource"].to_int()));
+    MNE_COMPARE(stc.data.rows(), static_cast<Index>(m_oracle["nsource"].to_int()));
     const Index nLh = std::ssize(m_fwd.src[0].vertno);
     const auto rowOf = [&](int hemi, VertexIndex vertex) -> Index {
         const std::vector<VertexIndex>& vertno = m_fwd.src[hemi].vertno;
@@ -190,20 +185,19 @@ void TestInvSourcePlacement::testUnclusteredPeak()
     Index peakCol = 0;
     const double peak = stc.data.rightCols(stc.data.cols() - first).cwiseAbs().maxCoeff(&peakRow, &peakCol);
     peakCol += first;
-    QCOMPARE(static_cast<int>(peakCol), m_oracle["peak_sample"].to_int());
-    QVERIFY(std::abs(stc.times(peakCol) - m_oracle["peak_time"].to_double()) < 1e-6);
+    MNE_COMPARE(static_cast<int>(peakCol), m_oracle["peak_sample"].to_int());
+    MNE_VERIFY(std::abs(stc.times(peakCol) - m_oracle["peak_time"].to_double()) < 1e-6);
     const JSONValue& expected = m_oracle["peak"];
     const int hemi = peakRow < nLh ? 0 : 1;
     const int vertex = m_fwd.src[hemi].vertno[static_cast<std::size_t>(peakRow - (hemi == 0 ? 0 : nLh))].value();
-    QCOMPARE(hemi, expected["hemi"].to_int());
-    QCOMPARE(vertex, expected["vertex"].to_int());
-    QCOMPARE(m_labels[static_cast<std::size_t>(hemi)][static_cast<std::size_t>(vertex)], std::string(expected["label"].to_string()));
+    MNE_COMPARE(hemi, expected["hemi"].to_int());
+    MNE_COMPARE(vertex, expected["vertex"].to_int());
+    MNE_COMPARE(m_labels[static_cast<std::size_t>(hemi)][static_cast<std::size_t>(vertex)], std::string(expected["label"].to_string()));
     const Vector3f position = 1000.0f * m_fwd.src[hemi].rr.row(vertex).transpose();
     for (int i = 0; i < 3; ++i) {
-        QVERIFY(std::abs(position(i) - expected["position_mm"][static_cast<std::size_t>(i)].to_double()) < 1e-3);
+        MNE_VERIFY(std::abs(position(i) - expected["position_mm"][static_cast<std::size_t>(i)].to_double()) < 1e-3);
     }
-    qInfo("peak %.2f at %.1f ms: %s vertex %d in %s at (%.1f, %.1f, %.1f) mm", peak, 1000.0 * stc.times(peakCol), hemi == 0 ? "lh" : "rh", vertex,
-          m_labels[static_cast<std::size_t>(hemi)][static_cast<std::size_t>(vertex)].c_str(), position.x(), position.y(), position.z());
+    mne::Log::info("peak {:.2f} at {:.1f} ms: {} vertex {} in {} at ({:.1f}, {:.1f}, {:.1f}) mm", peak, 1000.0 * stc.times(peakCol), hemi == 0 ? "lh" : "rh", vertex, m_labels[static_cast<std::size_t>(hemi)][static_cast<std::size_t>(vertex)], position.x(), position.y(), position.z());
 
     // The largest source of each hemisphere at that time
     for (const JSONValue& hemiPeak : m_oracle["hemisphere_peaks"].to_array()) {
@@ -213,18 +207,18 @@ void TestInvSourcePlacement::testUnclusteredPeak()
         Index k = 0;
         stc.data.col(peakCol).segment(from, count).cwiseAbs().maxCoeff(&k);
         const VertexIndex hemiVertex = m_fwd.src[h].vertno[static_cast<std::size_t>(k)];
-        QCOMPARE(hemiVertex.value(), hemiPeak["vertex"].to_int());
-        QCOMPARE(m_labels[static_cast<std::size_t>(h)][static_cast<std::size_t>(hemiVertex.value())], std::string(hemiPeak["label"].to_string()));
+        MNE_COMPARE(hemiVertex.value(), hemiPeak["vertex"].to_int());
+        MNE_COMPARE(m_labels[static_cast<std::size_t>(h)][static_cast<std::size_t>(hemiVertex.value())], std::string(hemiPeak["label"].to_string()));
     }
 
     // The values of the selected sources
     double largestError = 0.0;
     for (const JSONValue& source : m_oracle["sources"].to_array()) {
         const Index row = rowOf(source["hemi"].to_int(), VertexIndex(source["vertex"].to_int()));
-        QVERIFY(row >= 0);
+        MNE_VERIFY(row >= 0);
         largestError = std::max(largestError, std::abs(stc.data(row, peakCol) - source["value"].to_double()));
     }
-    QVERIFY2(largestError <= kValueTolerance * peak, qPrintable(QStringLiteral("largest difference %1 of %2").arg(largestError).arg(peak)));
+    MNE_VERIFY2(largestError <= kValueTolerance * peak, std::format("largest difference {} of {}", largestError, peak));
 }
 
 //=============================================================================================================
@@ -238,24 +232,24 @@ void TestInvSourcePlacement::testClusteredPlacement()
     Index rows = 0;
     for (int h = 0; h < 2; ++h) {
         const SourceSpaceHemisphere* hemi = clustered.src.hemisphereAt(h);
-        QVERIFY(hemi && hemi->isClustered());
+        MNE_VERIFY(hemi && hemi->isClustered());
         const ForwardClusterInfo& clusters = hemi->cluster_info;
         const std::size_t n = hemi->vertno.size();
-        QCOMPARE(clusters.clusterVertnos.size(), n);
-        QCOMPARE(clusters.centroidVertno.size(), n);
-        QCOMPARE(clusters.clusterLabelNames.size(), n);
+        MNE_COMPARE(clusters.clusterVertnos.size(), n);
+        MNE_COMPARE(clusters.centroidVertno.size(), n);
+        MNE_COMPARE(clusters.clusterLabelNames.size(), n);
         for (std::size_t k = 0; k < n; ++k) {
             const std::vector<VertexIndex>& members = clusters.clusterVertnos[k];
-            QVERIFY(!members.empty());
+            MNE_VERIFY(!members.empty());
             // The row stands on its centroid, a vertex of the cluster
-            QVERIFY(std::ranges::contains(members, clusters.centroidVertno[k]) && hemi->vertno[k] == clusters.centroidVertno[k]);
+            MNE_VERIFY(std::ranges::contains(members, clusters.centroidVertno[k]) && hemi->vertno[k] == clusters.centroidVertno[k]);
             for (const VertexIndex vertex : members) {
-                QCOMPARE(m_labels[static_cast<std::size_t>(h)][static_cast<std::size_t>(vertex.value())], clusters.clusterLabelNames[k]);
+                MNE_COMPARE(m_labels[static_cast<std::size_t>(h)][static_cast<std::size_t>(vertex.value())], clusters.clusterLabelNames[k]);
             }
         }
         rows += static_cast<Index>(n);
     }
-    QCOMPARE(stc.data.rows(), rows);
+    MNE_COMPARE(stc.data.rows(), rows);
 
     // The largest cluster of each hemisphere at the time of MNE-Python's peak lies in the label of its largest source or next to it
     const Index col = m_oracle["peak_sample"].to_int();
@@ -281,10 +275,9 @@ void TestInvSourcePlacement::testClusteredPlacement()
         for (int i = 0; i < 3; ++i) {
             expectedPosition(i) = static_cast<float>(hemiPeak["position_mm"][static_cast<std::size_t>(i)].to_double());
         }
-        qInfo("%s: largest cluster in %s, centroid %d at %.1f mm from MNE-Python's largest source in %s", h == 0 ? "lh" : "rh", label.c_str(), centroid,
-              (position - expectedPosition).norm(), expectedLabel.c_str());
-        QVERIFY2(near, qPrintable(QString::fromStdString(std::format("{} is neither {} nor next to it", label, expectedLabel))));
-        QVERIFY((position - expectedPosition).norm() < 30.0f);
+        mne::Log::info("{}: largest cluster in {}, centroid {} at {:.1f} mm from MNE-Python's largest source in {}", h == 0 ? "lh" : "rh", label, centroid, (position - expectedPosition).norm(), expectedLabel);
+        MNE_VERIFY2(near, std::format("{} is neither {} nor next to it", label, expectedLabel));
+        MNE_VERIFY((position - expectedPosition).norm() < 30.0f);
     }
 }
 
@@ -295,29 +288,29 @@ void TestInvSourcePlacement::testClusteredForwardWritten()
     // A clustered solution keeps its centroids in the order of their labels; written, every gain column must stay on
     // its centroid: a reader finds the centroids (in vertex order) as the sources of the file, with their clustered gains
     const Forward clustered = m_fwd.cluster_forward_solution(m_aparc, 20);
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const std::filesystem::path path = (dir.path() + QStringLiteral("/clustered-fwd.fif")).toStdU16String();
-    QVERIFY(clustered.write(path).has_value());
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path path = dir.file_path("clustered-fwd.fif");
+    MNE_VERIFY(clustered.write(path).has_value());
     const Forward read(path);
-    QVERIFY(!read.empty());
-    QCOMPARE(read.nsource, clustered.nsource);
-    QCOMPARE(read.sol.data.rows(), clustered.sol.data.rows());
+    MNE_VERIFY(!read.empty());
+    MNE_COMPARE(read.nsource, clustered.nsource);
+    MNE_COMPARE(read.sol.data.rows(), clustered.sol.data.rows());
     Index offset = 0;
     Index readOffset = 0;
     for (int h = 0; h < 2; ++h) {
         const std::vector<VertexIndex>& centroids = clustered.src[h].vertno;
         std::vector<VertexIndex> sorted = centroids;
         std::ranges::sort(sorted);
-        QVERIFY(read.src[h].vertno == sorted);
-        QCOMPARE(read.src[h].nuse, static_cast<int>(centroids.size()));
-        QCOMPARE(static_cast<std::size_t>(read.src[h].inuse.sum()), centroids.size());
+        MNE_VERIFY(read.src[h].vertno == sorted);
+        MNE_COMPARE(read.src[h].nuse, static_cast<int>(centroids.size()));
+        MNE_COMPARE(static_cast<std::size_t>(read.src[h].inuse.sum()), centroids.size());
         for (std::size_t k = 0; k < centroids.size(); ++k) {
             const auto at = std::ranges::find(read.src[h].vertno, centroids[k]) - read.src[h].vertno.begin();
             const MatrixXd written = read.sol.data.middleCols(3 * (readOffset + at), 3);
             const MatrixXd gain = clustered.sol.data.middleCols(3 * (offset + static_cast<Index>(k)), 3);
-            QVERIFY2((written - gain).cwiseAbs().maxCoeff() <= 1e-6 * gain.cwiseAbs().maxCoeff(),
-                     qPrintable(QString::fromStdString(std::format("{} centroid {} does not carry its gain", h == 0 ? "lh" : "rh", centroids[k].value()))));
+            MNE_VERIFY2((written - gain).cwiseAbs().maxCoeff() <= 1e-6 * gain.cwiseAbs().maxCoeff(),
+                        std::format("{} centroid {} does not carry its gain", h == 0 ? "lh" : "rh", centroids[k].value()));
         }
         offset += std::ssize(centroids);
         readOffset += std::ssize(read.src[h].vertno);
@@ -328,5 +321,4 @@ void TestInvSourcePlacement::testClusteredForwardWritten()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestInvSourcePlacement)
-#include "test_inv_source_placement.moc"
+MNE_TEST_MAIN(TestInvSourcePlacement, MNE_TEST(testUnclusteredPeak), MNE_TEST(testClusteredPlacement), MNE_TEST(testClusteredForwardWritten))

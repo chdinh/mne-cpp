@@ -5,11 +5,7 @@
 cmake_minimum_required(VERSION 3.14)
 project(test_mne_library LANGUAGES CXX)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets Test)
-qt_standard_project_setup()
-
-qt_add_executable(test_mne_library test_mne_library.cpp)
-
+add_executable(test_mne_library test_mne_library.cpp)
 
 # Register with CTest
 enable_testing()
@@ -25,18 +21,13 @@ if(NOT BUILD_SHARED_LIBS)
 endif()
 
 target_link_libraries(test_mne_library PRIVATE
-    mne_viz_qt
-    mne_dsp
-    mne_connectivity
-    mne_inv
-    mne_fwd
-    mne_channels
-    mne_io
-    mne_fs
     mne_base
-    mne_math
+    mne_channels
+    mne_core
+    mne_fs
+    mne_fwd
+    mne_inv
+    mne_io
+    mne_mri
     Eigen3::Eigen
-    Qt6::Core
-    Qt6::Widgets
-    Qt6::Test
 )

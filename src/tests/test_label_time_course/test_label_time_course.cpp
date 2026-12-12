@@ -15,6 +15,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/inv/label_time_course.h>
 #include <mne/inv/source_estimate.h>
 #include <mne/core/constants.h>
@@ -23,17 +24,17 @@
 #include <mne/fwd/source_space/source_spaces.h>
 
 //=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
-
-//=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
 #include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <vector>
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -81,11 +82,9 @@ Label label_of(int first, int count, int hemi, const std::string& name)
 
 //=============================================================================================================
 
-class TestLabelTimeCourse : public QObject
+class TestLabelTimeCourse
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void testModes();
     void testRightHemisphere();
@@ -130,31 +129,31 @@ void TestLabelTimeCourse::initTestCase()
 void TestLabelTimeCourse::testModes()
 {
     const Expected<MatrixXd> mean = LabelTimeCourse::extract(m_stc, m_labels, m_src, "mean");
-    QVERIFY(mean.has_value());
-    QCOMPARE(mean->rows(), 2);
+    MNE_VERIFY(mean.has_value());
+    MNE_COMPARE(mean->rows(), 2);
     // mean: (3 - 2) / 5 of the signal for the first label, (2 - 3) / 5 for the second
-    QVERIFY((mean->row(0) - m_signal / 5.0).cwiseAbs().maxCoeff() < 1e-12);
-    QVERIFY((mean->row(1) + m_signal / 5.0).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY((mean->row(0) - m_signal / 5.0).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY((mean->row(1) + m_signal / 5.0).cwiseAbs().maxCoeff() < 1e-12);
 
     // mean_flip: the flips follow the normals, oriented to the majority, so the signal comes back whole - signed by
     // the side most normals of the label point to
     const Expected<MatrixXd> meanFlip = LabelTimeCourse::extract(m_stc, m_labels, m_src, "mean_flip");
-    QVERIFY(meanFlip.has_value());
-    QVERIFY((meanFlip->row(0) - m_signal).cwiseAbs().maxCoeff() < 1e-12);
-    QVERIFY((meanFlip->row(1) + m_signal).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY(meanFlip.has_value());
+    MNE_VERIFY((meanFlip->row(0) - m_signal).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY((meanFlip->row(1) + m_signal).cwiseAbs().maxCoeff() < 1e-12);
     const Expected<MatrixXd> automatic = LabelTimeCourse::extract(m_stc, m_labels, m_src);
-    QVERIFY(automatic.has_value() && *automatic == *meanFlip);
+    MNE_VERIFY(automatic.has_value() && *automatic == *meanFlip);
 
     // pca_flip of rank-one data: the signal itself (norm of the singular values over sqrt(n) = |signal|)
     const Expected<MatrixXd> pcaFlip = LabelTimeCourse::extract(m_stc, m_labels, m_src, "pca_flip");
-    QVERIFY(pcaFlip.has_value());
-    QVERIFY((pcaFlip->row(0) - m_signal).cwiseAbs().maxCoeff() < 1e-12);
-    QVERIFY((pcaFlip->row(1) + m_signal).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY(pcaFlip.has_value());
+    MNE_VERIFY((pcaFlip->row(0) - m_signal).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY((pcaFlip->row(1) + m_signal).cwiseAbs().maxCoeff() < 1e-12);
 
     // max: the largest absolute value, unsigned as in MNE-Python
     const Expected<MatrixXd> max = LabelTimeCourse::extract(m_stc, m_labels, m_src, "max");
-    QVERIFY(max.has_value());
-    QVERIFY((max->row(0) - m_signal.cwiseAbs()).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY(max.has_value());
+    MNE_VERIFY((max->row(0) - m_signal.cwiseAbs()).cwiseAbs().maxCoeff() < 1e-12);
 }
 
 //=============================================================================================================
@@ -167,9 +166,9 @@ void TestLabelTimeCourse::testRightHemisphere()
     SourceEstimate stc = m_stc;
     stc.data = data;
     const Expected<MatrixXd> tc = LabelTimeCourse::extract(stc, {label_of(0, 5, 0, "lh"), label_of(0, 5, 1, "rh")}, m_src, "mean_flip");
-    QVERIFY(tc.has_value());
-    QVERIFY((tc->row(0) - m_signal).cwiseAbs().maxCoeff() < 1e-12);
-    QVERIFY((tc->row(1) - 3.0 * m_signal).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY(tc.has_value());
+    MNE_VERIFY((tc->row(0) - m_signal).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY((tc->row(1) - 3.0 * m_signal).cwiseAbs().maxCoeff() < 1e-12);
 }
 
 //=============================================================================================================
@@ -177,12 +176,12 @@ void TestLabelTimeCourse::testRightHemisphere()
 void TestLabelTimeCourse::testSignFlip()
 {
     const VectorXd flip = LabelTimeCourse::signFlip(m_labels[0], m_src);
-    QCOMPARE(flip.size(), 5);
-    QCOMPARE(flip, (VectorXd(5) << 1, -1, 1, -1, 1).finished());
+    MNE_COMPARE(flip.size(), 5);
+    MNE_COMPARE(flip, (VectorXd(5) << 1, -1, 1, -1, 1).finished());
     // The majority points inward: the inward normals get +1
     const VectorXd inward = LabelTimeCourse::signFlip(m_labels[1], m_src);
-    QCOMPARE(inward, (VectorXd(5) << 1, -1, 1, -1, 1).finished());
-    QCOMPARE(LabelTimeCourse::signFlip(label_of(100, 3, 0, "outside"), m_src).size(), 0);
+    MNE_COMPARE(inward, (VectorXd(5) << 1, -1, 1, -1, 1).finished());
+    MNE_COMPARE(LabelTimeCourse::signFlip(label_of(100, 3, 0, "outside"), m_src).size(), 0);
 }
 
 //=============================================================================================================
@@ -190,25 +189,24 @@ void TestLabelTimeCourse::testSignFlip()
 void TestLabelTimeCourse::testEmptyLabel()
 {
     const std::vector<Label> labels{m_labels[0], label_of(100, 3, 0, "outside")};
-    QVERIFY(!LabelTimeCourse::extract(m_stc, labels, m_src, "mean").has_value());
+    MNE_VERIFY(!LabelTimeCourse::extract(m_stc, labels, m_src, "mean").has_value());
     const Expected<MatrixXd> allowed = LabelTimeCourse::extract(m_stc, labels, m_src, "mean", true);
-    QVERIFY(allowed.has_value());
-    QCOMPARE(allowed->rows(), 2);
-    QCOMPARE(allowed->row(1).norm(), 0.0);
+    MNE_VERIFY(allowed.has_value());
+    MNE_COMPARE(allowed->rows(), 2);
+    MNE_COMPARE(allowed->row(1).norm(), 0.0);
 }
 
 //=============================================================================================================
 
 void TestLabelTimeCourse::testRefused()
 {
-    QVERIFY(!LabelTimeCourse::extract(m_stc, m_labels, m_src, "median").has_value());
+    MNE_VERIFY(!LabelTimeCourse::extract(m_stc, m_labels, m_src, "median").has_value());
     SourceEstimate fewer = m_stc;
     fewer.data = m_stc.data.topRows(kSources);
     fewer.vertices.resize(kSources);
-    QVERIFY(!LabelTimeCourse::extract(fewer, m_labels, m_src, "mean").has_value());
+    MNE_VERIFY(!LabelTimeCourse::extract(fewer, m_labels, m_src, "mean").has_value());
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestLabelTimeCourse)
-#include "test_label_time_course.moc"
+MNE_TEST_MAIN(TestLabelTimeCourse, MNE_TEST(testModes), MNE_TEST(testRightHemisphere), MNE_TEST(testSignFlip), MNE_TEST(testEmptyLabel), MNE_TEST(testRefused))
