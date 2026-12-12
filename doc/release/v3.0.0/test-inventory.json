@@ -8,8 +8,8 @@
   "summary": {
     "directories": 342,
     "registration": {
-      "unconditional": 333,
-      "conditional": 6,
+      "unconditional": 335,
+      "conditional": 4,
       "unregistered": 3
     },
     "missing_directories": [],
@@ -22,7 +22,7 @@
       "sample-data": 35,
       "test-data": 124
     },
-    "gui": 10,
+    "gui": 8,
     "with_qskip": 100,
     "ci_excluded": {},
     "retry_paths": [],
@@ -2089,7 +2089,7 @@
       ],
       "gui": false,
       "qskip_sites": 18,
-      "spawns_processes": true,
+      "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
         "macos-26": "run",
@@ -2123,7 +2123,7 @@
       ],
       "gui": false,
       "qskip_sites": 2,
-      "spawns_processes": true,
+      "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
         "macos-26": "absent",
@@ -2157,7 +2157,7 @@
       ],
       "gui": false,
       "qskip_sites": 3,
-      "spawns_processes": true,
+      "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
         "macos-26": "absent",
@@ -2229,7 +2229,7 @@
       ],
       "gui": false,
       "qskip_sites": 3,
-      "spawns_processes": true,
+      "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
         "macos-26": "run",
@@ -4144,7 +4144,7 @@
       ],
       "timeout": 60,
       "requirements": [],
-      "gui": true,
+      "gui": false,
       "qskip_sites": 0,
       "spawns_processes": false,
       "ci_excluded_on": [],
@@ -4358,7 +4358,7 @@
       ],
       "timeout": 60,
       "requirements": [],
-      "gui": true,
+      "gui": false,
       "qskip_sites": 0,
       "spawns_processes": false,
       "ci_excluded_on": [],
@@ -10026,7 +10026,7 @@
       "requirements": [],
       "gui": false,
       "qskip_sites": 18,
-      "spawns_processes": true,
+      "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
         "macos-26": "run",
@@ -10209,7 +10209,7 @@
       "requirements": [],
       "gui": false,
       "qskip_sites": 0,
-      "spawns_processes": true,
+      "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
         "macos-26": "run",
@@ -10241,7 +10241,7 @@
       "requirements": [],
       "gui": false,
       "qskip_sites": 0,
-      "spawns_processes": true,
+      "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
         "macos-26": "absent",
@@ -10275,7 +10275,7 @@
       ],
       "gui": false,
       "qskip_sites": 2,
-      "spawns_processes": true,
+      "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
         "macos-26": "run",
@@ -10309,7 +10309,7 @@
       ],
       "gui": false,
       "qskip_sites": 7,
-      "spawns_processes": true,
+      "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
         "macos-26": "run",
@@ -10342,7 +10342,7 @@
       "requirements": [],
       "gui": false,
       "qskip_sites": 2,
-      "spawns_processes": true,
+      "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
         "macos-26": "run",
@@ -10983,7 +10983,7 @@
       "requirements": [],
       "gui": false,
       "qskip_sites": 2,
-      "spawns_processes": false,
+      "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
         "macos-26": "absent",
@@ -11632,11 +11632,9 @@
       "name": "test_rtserver_commands",
       "cmake": "src/tests/test_rtserver_commands/CMakeLists.txt",
       "registration": {
-        "state": "conditional",
+        "state": "unconditional",
         "via": "src/tests/CMakeLists.txt",
-        "conditions": [
-          "TARGET mne_rt_server"
-        ],
+        "conditions": [],
         "early_return_guard": null,
         "unregistered_reason": null
       },
@@ -11666,11 +11664,9 @@
       "name": "test_rtserver_observer_pattern",
       "cmake": "src/tests/test_rtserver_observer_pattern/CMakeLists.txt",
       "registration": {
-        "state": "conditional",
+        "state": "unconditional",
         "via": "src/tests/CMakeLists.txt",
-        "conditions": [
-          "TARGET mne_rt_server"
-        ],
+        "conditions": [],
         "early_return_guard": null,
         "unregistered_reason": null
       },

@@ -2198,37 +2198,10 @@
     "summary": {
       "units": 342,
       "with_qt": [
-        "test_acq_acquisition_device",
-        "test_acq_blochsim",
-        "test_acq_devices",
-        "test_acq_dlpack_export",
-        "test_acq_fiff_recorder",
-        "test_acq_fiff_replay",
-        "test_acq_lsl",
-        "test_acq_output_capture",
-        "test_acq_sample_convert",
-        "test_acq_sample_stream",
-        "test_acq_stream_error",
-        "test_acq_stream_timebase",
-        "test_acq_thread_policy",
         "test_anonymize_paths",
         "test_api_registry",
         "test_atlas_lookup",
         "test_batch_processor",
-        "test_bids",
-        "test_bids_coordinate_system",
-        "test_core_annotation_event_utils",
-        "test_core_annotations",
-        "test_core_covariance",
-        "test_core_covariance_python",
-        "test_core_dig_point_python",
-        "test_core_digitizer",
-        "test_core_epoch_extraction",
-        "test_core_evoked_python",
-        "test_core_info",
-        "test_core_projection_python",
-        "test_core_transform",
-        "test_core_transform_ops",
         "test_description_parser",
         "test_doc_shots",
         "test_edf2fiff_rwr",
@@ -2237,18 +2210,7 @@
         "test_fiffsimulator_ssp",
         "test_geometryinfo",
         "test_label_utils",
-        "test_lsl",
         "test_mesh_interpolation",
-        "test_mna_bids",
-        "test_mna_coverage",
-        "test_mna_file",
-        "test_mna_inverse_pipeline",
-        "test_mna_serialization",
-        "test_mne_acq_bench",
-        "test_mne_acq_latency",
-        "test_mne_acq_soak",
-        "test_mne_acq_tool",
-        "test_mne_acq_tool_oracle",
         "test_mne_anonymize",
         "test_mne_compute_raw_inverse",
         "test_mne_flash_bem",
@@ -2256,12 +2218,9 @@
         "test_mne_setup_mri",
         "test_mne_surf2bem",
         "test_mne_watershed_bem",
-        "test_polhemus_coregistration",
         "test_project_resume_layout",
         "test_report",
         "test_rt_server_fiff_replay",
-        "test_rtserver_commands",
-        "test_rtserver_observer_pattern",
         "test_scan2x_references",
         "test_scan_headless",
         "test_scan_session",
@@ -2277,7 +2236,6 @@
         "test_tool_conversion_functions",
         "test_tool_data_pipeline",
         "test_tool_exit_codes",
-        "test_tool_forward_generation",
         "test_tool_forward_surface",
         "test_tool_info_helpers",
         "test_tool_inverse_computation",
@@ -2288,7 +2246,6 @@
         "test_tool_preprocessing",
         "test_tool_screenshot_regression",
         "test_tool_show_fiff",
-        "test_tool_surface_math",
         "test_viz_backend_conformance",
         "test_viz_brain_placement_renderers",
         "test_viz_brain_scene_integration",
@@ -2305,37 +2262,10 @@
         "test_wasm_multi_pass"
       ],
       "qt_test": [
-        "test_acq_acquisition_device",
-        "test_acq_blochsim",
-        "test_acq_devices",
-        "test_acq_dlpack_export",
-        "test_acq_fiff_recorder",
-        "test_acq_fiff_replay",
-        "test_acq_lsl",
-        "test_acq_output_capture",
-        "test_acq_sample_convert",
-        "test_acq_sample_stream",
-        "test_acq_stream_error",
-        "test_acq_stream_timebase",
-        "test_acq_thread_policy",
         "test_anonymize_paths",
         "test_api_registry",
         "test_atlas_lookup",
         "test_batch_processor",
-        "test_bids",
-        "test_bids_coordinate_system",
-        "test_core_annotation_event_utils",
-        "test_core_annotations",
-        "test_core_covariance",
-        "test_core_covariance_python",
-        "test_core_dig_point_python",
-        "test_core_digitizer",
-        "test_core_epoch_extraction",
-        "test_core_evoked_python",
-        "test_core_info",
-        "test_core_projection_python",
-        "test_core_transform",
-        "test_core_transform_ops",
         "test_description_parser",
         "test_doc_shots",
         "test_edf2fiff_rwr",
@@ -2344,18 +2274,7 @@
         "test_fiffsimulator_ssp",
         "test_geometryinfo",
         "test_label_utils",
-        "test_lsl",
         "test_mesh_interpolation",
-        "test_mna_bids",
-        "test_mna_coverage",
-        "test_mna_file",
-        "test_mna_inverse_pipeline",
-        "test_mna_serialization",
-        "test_mne_acq_bench",
-        "test_mne_acq_latency",
-        "test_mne_acq_soak",
-        "test_mne_acq_tool",
-        "test_mne_acq_tool_oracle",
         "test_mne_anonymize",
         "test_mne_compute_raw_inverse",
         "test_mne_flash_bem",
@@ -2363,12 +2282,9 @@
         "test_mne_setup_mri",
         "test_mne_surf2bem",
         "test_mne_watershed_bem",
-        "test_polhemus_coregistration",
         "test_project_resume_layout",
         "test_report",
         "test_rt_server_fiff_replay",
-        "test_rtserver_commands",
-        "test_rtserver_observer_pattern",
         "test_scan2x_references",
         "test_scan_headless",
         "test_scan_session",
@@ -2384,7 +2300,6 @@
         "test_tool_conversion_functions",
         "test_tool_data_pipeline",
         "test_tool_exit_codes",
-        "test_tool_forward_generation",
         "test_tool_forward_surface",
         "test_tool_info_helpers",
         "test_tool_inverse_computation",
@@ -2395,7 +2310,6 @@
         "test_tool_preprocessing",
         "test_tool_screenshot_regression",
         "test_tool_show_fiff",
-        "test_tool_surface_math",
         "test_viz_brain_scene_integration",
         "test_viz_qt_brainsurface",
         "test_viz_qt_headless",
@@ -2407,129 +2321,65 @@
         "test_viz_qt_viewstate",
         "test_viz_render"
       ],
-      "tokens": 21742,
-      "testing_tokens": 12815
+      "tokens": 13830,
+      "testing_tokens": 7240
     },
     "units": {
       "test_acq_acquisition_device": {
-        "tokens": 492,
-        "by_category": {
-          "global": 21,
-          "logging": 3,
-          "objects_signals": 3,
-          "strings": 27,
-          "testing": 438
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_acq_blochsim": {
-        "tokens": 158,
-        "by_category": {
-          "global": 11,
-          "logging": 1,
-          "objects_signals": 3,
-          "strings": 11,
-          "testing": 132
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_acq_devices": {
-        "tokens": 949,
-        "by_category": {
-          "files": 12,
-          "global": 17,
-          "objects_signals": 3,
-          "strings": 81,
-          "testing": 836
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 3,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_acq_dlpack_export": {
-        "tokens": 62,
-        "by_category": {
-          "files": 4,
-          "objects_signals": 3,
-          "strings": 8,
-          "testing": 47
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 2,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_acq_fiff_recorder": {
-        "tokens": 445,
-        "by_category": {
-          "files": 27,
-          "global": 35,
-          "json": 19,
-          "objects_signals": 5,
-          "strings": 147,
-          "testing": 212
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_acq_fiff_replay": {
-        "tokens": 88,
-        "by_category": {
-          "files": 4,
-          "objects_signals": 4,
-          "strings": 17,
-          "testing": 63
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_acq_lsl": {
-        "tokens": 112,
-        "by_category": {
-          "containers": 1,
-          "files": 7,
-          "global": 5,
-          "objects_signals": 3,
-          "other": 2,
-          "strings": 19,
-          "testing": 75
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_acq_minimal_program": {
         "tokens": 0,
@@ -2540,95 +2390,52 @@
         "modules": []
       },
       "test_acq_output_capture": {
-        "tokens": 61,
-        "by_category": {
-          "objects_signals": 3,
-          "testing": 58
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_acq_sample_convert": {
-        "tokens": 162,
-        "by_category": {
-          "global": 3,
-          "objects_signals": 3,
-          "strings": 3,
-          "testing": 153
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_acq_sample_stream": {
-        "tokens": 591,
-        "by_category": {
-          "global": 1,
-          "objects_signals": 3,
-          "strings": 1,
-          "testing": 586
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_acq_stream_error": {
-        "tokens": 49,
-        "by_category": {
-          "global": 1,
-          "objects_signals": 3,
-          "strings": 1,
-          "testing": 44
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_acq_stream_timebase": {
-        "tokens": 48,
-        "by_category": {
-          "objects_signals": 3,
-          "testing": 45
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_acq_thread_policy": {
-        "tokens": 54,
-        "by_category": {
-          "objects_signals": 3,
-          "strings": 2,
-          "testing": 49
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_analyze_core": {
         "tokens": 0,
@@ -2916,39 +2723,20 @@
         "modules": []
       },
       "test_bids": {
-        "tokens": 584,
-        "by_category": {
-          "containers": 5,
-          "files": 78,
-          "global": 18,
-          "objects_signals": 3,
-          "strings": 113,
-          "testing": 367
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_bids_coordinate_system": {
-        "tokens": 36,
-        "by_category": {
-          "files": 3,
-          "json": 7,
-          "objects_signals": 3,
-          "strings": 6,
-          "testing": 17
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_browse_core": {
         "tokens": 0,
@@ -3047,154 +2835,76 @@
         "modules": []
       },
       "test_core_annotation_event_utils": {
-        "tokens": 54,
-        "by_category": {
-          "global": 3,
-          "objects_signals": 3,
-          "testing": 48
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_core_annotations": {
-        "tokens": 65,
-        "by_category": {
-          "files": 1,
-          "objects_signals": 3,
-          "strings": 1,
-          "testing": 60
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_core_covariance": {
-        "tokens": 75,
-        "by_category": {
-          "containers": 1,
-          "files": 4,
-          "global": 2,
-          "objects_signals": 6,
-          "strings": 2,
-          "testing": 60
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_core_covariance_python": {
-        "tokens": 89,
-        "by_category": {
-          "files": 1,
-          "global": 9,
-          "objects_signals": 5,
-          "strings": 15,
-          "testing": 59
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_core_dig_point_python": {
-        "tokens": 245,
-        "by_category": {
-          "containers": 14,
-          "files": 10,
-          "global": 10,
-          "objects_signals": 4,
-          "strings": 46,
-          "testing": 161
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_core_digitizer": {
-        "tokens": 14,
-        "by_category": {
-          "objects_signals": 4,
-          "strings": 1,
-          "testing": 9
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_core_epoch_extraction": {
-        "tokens": 29,
-        "by_category": {
-          "global": 1,
-          "objects_signals": 3,
-          "strings": 1,
-          "testing": 24
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_core_evoked_python": {
-        "tokens": 101,
-        "by_category": {
-          "containers": 3,
-          "files": 2,
-          "global": 7,
-          "objects_signals": 4,
-          "strings": 18,
-          "testing": 67
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_core_info": {
-        "tokens": 157,
-        "by_category": {
-          "files": 6,
-          "global": 5,
-          "objects_signals": 6,
-          "strings": 13,
-          "testing": 127
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_core_position_set": {
         "tokens": 0,
@@ -3205,54 +2915,28 @@
         "modules": []
       },
       "test_core_projection_python": {
-        "tokens": 67,
-        "by_category": {
-          "files": 1,
-          "global": 8,
-          "objects_signals": 4,
-          "strings": 10,
-          "testing": 44
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_core_transform": {
-        "tokens": 63,
-        "by_category": {
-          "files": 7,
-          "global": 2,
-          "objects_signals": 4,
-          "strings": 4,
-          "testing": 46
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_core_transform_ops": {
-        "tokens": 61,
-        "by_category": {
-          "global": 8,
-          "objects_signals": 3,
-          "strings": 2,
-          "testing": 48
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_coregistration": {
         "tokens": 0,
@@ -4393,21 +4077,12 @@
         "modules": []
       },
       "test_lsl": {
-        "tokens": 222,
-        "by_category": {
-          "global": 1,
-          "objects_signals": 3,
-          "strings": 11,
-          "testing": 188,
-          "threads": 19
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_math_kmeans": {
         "tokens": 0,
@@ -4546,186 +4221,84 @@
         "modules": []
       },
       "test_mna_bids": {
-        "tokens": 499,
-        "by_category": {
-          "containers": 2,
-          "files": 97,
-          "global": 12,
-          "json": 11,
-          "objects_signals": 4,
-          "strings": 128,
-          "testing": 245
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_mna_coverage": {
         "tokens": 0,
         "by_category": {},
         "files": 0,
         "qt_files": 0,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_test": false,
+        "modules": []
       },
       "test_mna_file": {
-        "tokens": 154,
-        "by_category": {
-          "files": 5,
-          "global": 3,
-          "json": 16,
-          "objects_signals": 3,
-          "strings": 39,
-          "testing": 86,
-          "time": 2
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_mna_inverse_pipeline": {
-        "tokens": 100,
-        "by_category": {
-          "containers": 1,
-          "files": 3,
-          "global": 8,
-          "objects_signals": 4,
-          "strings": 21,
-          "testing": 63
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_mna_serialization": {
-        "tokens": 372,
-        "by_category": {
-          "files": 1,
-          "objects_signals": 3,
-          "strings": 14,
-          "testing": 354
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_mne_acq_bench": {
-        "tokens": 122,
-        "by_category": {
-          "files": 5,
-          "global": 10,
-          "json": 13,
-          "objects_signals": 4,
-          "strings": 59,
-          "testing": 31
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_mne_acq_latency": {
-        "tokens": 58,
-        "by_category": {
-          "files": 5,
-          "global": 8,
-          "json": 5,
-          "objects_signals": 4,
-          "strings": 13,
-          "testing": 23
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_mne_acq_soak": {
-        "tokens": 117,
-        "by_category": {
-          "files": 7,
-          "global": 15,
-          "json": 8,
-          "objects_signals": 5,
-          "strings": 42,
-          "testing": 40
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_mne_acq_tool": {
-        "tokens": 363,
-        "by_category": {
-          "files": 33,
-          "global": 29,
-          "gui": 1,
-          "objects_signals": 5,
-          "other": 1,
-          "regex": 6,
-          "strings": 184,
-          "testing": 99,
-          "threads": 3,
-          "time": 2
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Gui",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_mne_acq_tool_oracle": {
-        "tokens": 152,
-        "by_category": {
-          "files": 12,
-          "global": 17,
-          "gui": 1,
-          "json": 10,
-          "objects_signals": 4,
-          "other": 3,
-          "regex": 5,
-          "strings": 77,
-          "testing": 23
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Gui",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_mne_anonymize": {
         "tokens": 639,
@@ -5032,23 +4605,12 @@
         "modules": []
       },
       "test_polhemus_coregistration": {
-        "tokens": 499,
-        "by_category": {
-          "containers": 4,
-          "global": 9,
-          "gui": 242,
-          "objects_signals": 3,
-          "strings": 5,
-          "testing": 236
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Gui",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_project_resume_layout": {
         "tokens": 51,
@@ -5130,32 +4692,20 @@
         ]
       },
       "test_rtserver_commands": {
-        "tokens": 196,
-        "by_category": {
-          "objects_signals": 3,
-          "testing": 193
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_rtserver_observer_pattern": {
-        "tokens": 27,
-        "by_category": {
-          "objects_signals": 3,
-          "testing": 24
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_scan2x_references": {
         "tokens": 71,
@@ -5500,20 +5050,12 @@
         ]
       },
       "test_tool_forward_generation": {
-        "tokens": 49,
-        "by_category": {
-          "global": 2,
-          "objects_signals": 4,
-          "strings": 2,
-          "testing": 41
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_tool_forward_surface": {
         "tokens": 222,
@@ -5702,20 +5244,12 @@
         "modules": []
       },
       "test_tool_surface_math": {
-        "tokens": 71,
-        "by_category": {
-          "global": 11,
-          "objects_signals": 4,
-          "strings": 2,
-          "testing": 54
-        },
+        "tokens": 0,
+        "by_category": {},
         "files": 1,
-        "qt_files": 1,
-        "qt_test": true,
-        "modules": [
-          "Core",
-          "Test"
-        ]
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
       },
       "test_trap_music": {
         "tokens": 0,
