@@ -1,0 +1,204 @@
+{
+  "$schema": "../scenario.schema.json",
+  "schema": "mne-cpp.workflow-scenario/1",
+  "id": "mne-analyze/dipole-fitting",
+  "title": "Equivalent current dipoles of the auditory N100 of the MNE sample data",
+  "description": "Sequential single dipoles fitted to the left and right auditory responses from 70 to 80 ms through the one-layer BEM with the noise covariance, as the MNE-Python tutorial 'Source localization with equivalent current dipole (ECD) fit' does (TASK 16 A5, the mne_dipole_fit GUI absorbed). Each tone is answered strongest in the auditory cortex of the other hemisphere: the best dipole of the left-ear tones lies on the right superior temporal gyrus, that of the right-ear tones at the left superior temporal sulcus, as in MNE-Python and in MNE-C's own fit of the left-ear response (sample_audvis_set1.dip).",
+  "application": {"name": "mne_analyze", "theme": "light", "size": [1440, 900]},
+  "data": {
+    "requires": ["MNE-sample-data"],
+    "files": {
+      "bem_solution": "resources/data/MNE-sample-data/subjects/sample/bem/sample-5120-bem-sol.fif",
+      "mne_c_dipoles": "resources/data/MNE-sample-data/MEG/sample/sample_audvis_set1.dip"
+    }
+  },
+  "oracles": {
+    "dipoles": {
+      "file": "src/tests/test_analyze_core/data/dipole_oracle.json",
+      "generator": "src/tests/test_analyze_core/data/make_dipole_oracle.py",
+      "mne_python": "1.11.0"
+    }
+  },
+  "agent": {
+    "goal": "Find the generators of the auditory N100 of the MNE sample subject as single equivalent current dipoles: fit them to the responses to the left-ear and to the right-ear tones between 70 and 80 ms, say in which hemisphere and on which gyrus the best one of each lies, look at one of them in the MRI, keep the fits in a file and compare with the fit MNE-C made of the left-ear response."
+  },
+  "steps": [
+    {
+      "id": "open-sample",
+      "goal": "Open the MNE sample data with its auditory responses and the alignment of the head with the MRI",
+      "command": "analyze.sample.open",
+      "budget_s": 60,
+      "expect": [{"kind": "value", "pointer": "/files", "length": 3}]
+    },
+    {
+      "id": "open-bem",
+      "goal": "Open the inner skull of the subject the dipoles must lie in",
+      "command": "analyze.file.open",
+      "params": {"file": "${data:bem_solution}"},
+      "budget_s": 60,
+      "expect": [{"kind": "value", "pointer": "/kind", "equals": "bem_solution"}]
+    },
+    {
+      "id": "fit-left",
+      "goal": "Fit a dipole to every sample of the response to the left-ear tones from 70 to 80 ms",
+      "command": "analyze.dipoles.fit",
+      "params": {"condition": 0, "tmin": 0.07, "tmax": 0.08},
+      "wait": true,
+      "budget_s": 300,
+      "expect": [
+        {"kind": "value", "pointer": "/count", "equals": 7},
+        {"kind": "value", "pointer": "/condition", "equals": "Left Auditory"},
+        {"kind": "value", "pointer": "/best/time_ms", "equals": {"oracle": "dipoles:/conditions/left_auditory/best/time_ms"}, "abs_tol": 0.01},
+        {"kind": "value", "pointer": "/best/gof", "equals": {"oracle": "dipoles:/conditions/left_auditory/best/gof"}, "abs_tol": 0.3},
+        {"kind": "value", "pointer": "/best/inner_skull_mm", "equals": {"oracle": "dipoles:/conditions/left_auditory/best/inner_skull_mm"}, "abs_tol": 1.0},
+        {
+          "kind": "placement",
+          "pointer": "/best",
+          "frame": "mri_surface_ras",
+          "hemisphere": "rh",
+          "label": {"oracle": "dipoles:/conditions/left_auditory/best/nearest_white/label"},
+          "position_mm": {"oracle": "dipoles:/conditions/left_auditory/best/pos_mri_mm"},
+          "position_tol_mm": 1.0
+        },
+        {"kind": "undo_redo", "state_command": "analyze.status", "ignore": ["/step"]},
+        {
+          "kind": "error",
+          "params": {"condition": 0, "tmin": 0.08, "tmax": 0.07},
+          "code": "invalid_params",
+          "hint_contains": "tmin <= tmax"
+        },
+        {"kind": "ui", "step": "dipoles", "panel": "cookbook.dipoles", "tiles_visible": ["brain", "mri", "dipoles"], "tiles_hidden": ["files", "inspect", "raw", "evoked", "labels"]},
+        {
+          "kind": "screenshot",
+          "name": "left-auditory-brain",
+          "tile": "brain",
+          "expected_anatomy": "Seven dipole arrows of the left-ear N100 clustered in the right hemisphere at the superior temporal gyrus (lateral sulcus), inside the glass cortex and inner skull, the best one at 73 ms ringed"
+        },
+        {
+          "kind": "screenshot",
+          "name": "left-auditory-mri",
+          "tile": "mri",
+          "expected_anatomy": "The selected dipole at the crosshair in the right superior temporal gyrus of the T1 (axial, coronal and sagittal), its arrow along the moment"
+        },
+        {
+          "kind": "screenshot",
+          "name": "left-auditory-gof",
+          "tile": "dipoles",
+          "expected_anatomy": "Goodness of fit about 43 to 53 % from 70 to 80 ms peaking at 73 ms, amplitude about 55 to 58 nAm, the selected dipole ringed"
+        }
+      ]
+    },
+    {
+      "id": "fit-right",
+      "goal": "Fit dipoles to the response to the right-ear tones over the same window",
+      "command": "analyze.dipoles.fit",
+      "params": {"condition": 1, "tmin": 0.07, "tmax": 0.08},
+      "wait": true,
+      "budget_s": 300,
+      "expect": [
+        {"kind": "value", "pointer": "/count", "equals": 7},
+        {"kind": "value", "pointer": "/best/time_ms", "equals": {"oracle": "dipoles:/conditions/right_auditory/best/time_ms"}, "abs_tol": 0.01},
+        {"kind": "value", "pointer": "/best/gof", "equals": {"oracle": "dipoles:/conditions/right_auditory/best/gof"}, "abs_tol": 0.3},
+        {
+          "kind": "placement",
+          "pointer": "/best",
+          "frame": "mri_surface_ras",
+          "hemisphere": "lh",
+          "label": {"oracle": "dipoles:/conditions/right_auditory/best/nearest_white/label"},
+          "position_mm": {"oracle": "dipoles:/conditions/right_auditory/best/pos_mri_mm"},
+          "position_tol_mm": 1.0
+        },
+        {
+          "kind": "screenshot",
+          "name": "right-auditory-brain",
+          "tile": "brain",
+          "expected_anatomy": "Seven dipole arrows of the right-ear N100 in the left hemisphere at the superior temporal sulcus behind the transverse temporal gyrus, inside the glass cortex and inner skull",
+          "theme": "dark"
+        }
+      ]
+    },
+    {
+      "id": "select",
+      "goal": "Look at the dipole of the third sample in the MRI",
+      "command": "analyze.dipoles.select",
+      "params": {"index": 2},
+      "budget_s": 30,
+      "expect": [
+        {"kind": "value", "pointer": "/time_ms", "equals": {"oracle": "dipoles:/conditions/right_auditory/times_ms/2"}, "abs_tol": 0.01},
+        {
+          "kind": "placement",
+          "pointer": "",
+          "frame": "mri_surface_ras",
+          "hemisphere": "lh",
+          "position_mm": {"oracle": "dipoles:/conditions/right_auditory/pos_mri_mm/2"},
+          "position_tol_mm": 1.0
+        },
+        {"kind": "undo_redo", "state_command": "analyze.status"},
+        {
+          "kind": "error",
+          "params": {"index": 99},
+          "code": "invalid_params",
+          "hint_contains": "analyze.dipoles.list"
+        },
+        {
+          "kind": "screenshot",
+          "name": "right-auditory-mri",
+          "tile": "mri",
+          "expected_anatomy": "The dipole at 73 ms at the crosshair in the left temporal lobe at the superior temporal sulcus of the T1"
+        }
+      ]
+    },
+    {
+      "id": "save",
+      "goal": "Keep the fits of the right-ear response in xfit's binary format",
+      "command": "analyze.dipoles.save",
+      "params": {"file": "${out}/sample_audvis-right_auditory-ecd.bdip", "overwrite": true},
+      "budget_s": 30,
+      "expect": [
+        {"kind": "value", "pointer": "/count", "equals": 7},
+        {"kind": "value", "pointer": "/format", "equals": "bdip"}
+      ]
+    },
+    {
+      "id": "load-mne-c",
+      "goal": "Compare with the dipoles MNE-C fitted to the response to the left-ear tones",
+      "command": "analyze.dipoles.load",
+      "params": {"file": "${data:mne_c_dipoles}"},
+      "budget_s": 30,
+      "expect": [
+        {"kind": "value", "pointer": "/count", "equals": 34},
+        {"kind": "value", "pointer": "/best/time_ms", "equals": 70.0, "abs_tol": 0.05},
+        {"kind": "value", "pointer": "/best/gof", "equals": 60.9, "abs_tol": 0.05},
+        {"kind": "placement", "pointer": "/best", "frame": "mri_surface_ras", "hemisphere": "rh", "label": "superiortemporal"},
+        {"kind": "undo_redo", "state_command": "analyze.status", "ignore": ["/step"]},
+        {
+          "kind": "error",
+          "params": {"file": "${data:bem_solution}"},
+          "code": "invalid_params",
+          "hint_contains": ".dip or .bdip"
+        }
+      ]
+    },
+    {
+      "id": "load-saved",
+      "goal": "Open the fits of the right-ear response again from the file",
+      "command": "analyze.dipoles.load",
+      "params": {"file": "${out}/sample_audvis-right_auditory-ecd.bdip"},
+      "budget_s": 30,
+      "expect": [
+        {"kind": "value", "pointer": "/count", "equals": 7},
+        {"kind": "value", "pointer": "/best/gof", "equals": {"oracle": "dipoles:/conditions/right_auditory/best/gof"}, "abs_tol": 0.3},
+        {
+          "kind": "placement",
+          "pointer": "/best",
+          "frame": "mri_surface_ras",
+          "hemisphere": "lh",
+          "label": {"oracle": "dipoles:/conditions/right_auditory/best/nearest_white/label"},
+          "position_mm": {"oracle": "dipoles:/conditions/right_auditory/best/pos_mri_mm"},
+          "position_tol_mm": 1.0
+        },
+        {"kind": "ui", "step": "dipoles", "tiles_visible": ["brain", "mri", "dipoles"]}
+      ]
+    }
+  ]
+}

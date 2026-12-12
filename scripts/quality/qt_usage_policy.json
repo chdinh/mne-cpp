@@ -625,6 +625,9 @@
       "test_analyze_core": {
         "qt_free": true
       },
+      "test_analyze_dipoles": {
+        "qt_free": true
+      },
       "test_analyze_headless": {
         "qt_free": true
       },
