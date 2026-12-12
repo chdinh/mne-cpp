@@ -60,6 +60,7 @@
 #include <concepts>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -470,6 +471,28 @@ template<std::floating_point T>
 bool fuzzy_is_null(T value)
 {
     return detail::fuzzy_is_null(value);
+}
+
+//=============================================================================================================
+/**
+ * The home folder, as Qt's QDir::homePath(): HOME, on Windows USERPROFILE; for the data a test looks for in
+ * ~/mne_data.
+ *
+ * @return The home folder in UTF-8 with forward slashes, or an empty string if the variable is not set.
+ *
+ * @since 3.0.0
+ */
+inline std::string home_path()
+{
+#ifdef _WIN32
+    const char* name = "USERPROFILE";
+#else
+    const char* name = "HOME";
+#endif
+    const char* value = std::getenv(name); // NOLINT(concurrency-mt-unsafe): read-only, no setenv here
+    std::string path = value != nullptr ? value : "";
+    std::ranges::replace(path, '\\', '/');
+    return path;
 }
 
 //=============================================================================================================

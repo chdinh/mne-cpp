@@ -27,6 +27,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -90,6 +91,15 @@ public:
         MNE_VERIFY(!mne::test::fuzzy_is_null(1e-11));
         MNE_VERIFY(mne::test::fuzzy_is_null(-1e-6f));
         MNE_VERIFY(!mne::test::fuzzy_is_null(1e-4f));
+    }
+
+    /** QDir::homePath(): the home folder with forward slashes. */
+    void homePath()
+    {
+        const std::string home = mne::test::home_path();
+        MNE_VERIFY(!home.empty());
+        MNE_VERIFY(home.find('\\') == std::string::npos);
+        MNE_VERIFY(std::filesystem::is_directory(std::filesystem::path(home)));
     }
 
     void stringsAndIntegers()
@@ -266,6 +276,6 @@ int main(int argc, char** argv)
     using MneTestSuite = TestFramework;
     return mne::test::run<TestFramework>("TestFramework",
                                          {MNE_TEST(floatingPoint), MNE_TEST(stringsAndIntegers), MNE_TEST_DATA(square), MNE_TEST(skipped),
-                                          MNE_TEST(hooksAndRows), MNE_TEST(pollingAndExceptions), MNE_TEST(failingSuite)},
+                                          MNE_TEST(hooksAndRows), MNE_TEST(pollingAndExceptions), MNE_TEST(homePath), MNE_TEST(failingSuite)},
                                          argc, argv);
 }
