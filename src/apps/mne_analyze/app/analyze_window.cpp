@@ -1201,7 +1201,7 @@ void AnalyzeWindow::build_cookbook_form(const std::string& step)
         }
         info("dipoles.trans", "Head \xE2\x86\x92 MRI", m_session.head_to_mri_source(), "None: align in the Alignment step or open a -trans.fif (needed for the BEM)", inputs);
         const AnalyzeDipoles* dipoles = m_session.dipoles();
-        const std::string fitted = dipoles ? std::format("{} dipole{} \xC2\xB7 {}", dipoles->set.size(), dipoles->set.size() == 1 ? "" : "s", m_dipoleFigure->title()) : std::string();
+        const std::string fitted = dipoles ? m_dipoleFigure->title() : std::string();
         add_command_controls(form, "analyze.dipoles.fit", "Fit", fitted, evoked != nullptr);
         add_command_controls(form, "analyze.dipoles.select", "Select", {}, dipoles != nullptr);
         add_command_controls(form, "analyze.dipoles.save", "Save", dipoles && !dipoles->file.empty() ? utf8_from_path(dipoles->file.filename()) : std::string(), dipoles != nullptr);
