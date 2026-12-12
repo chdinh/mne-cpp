@@ -513,7 +513,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 244,
+    "max_qt_test": 240,
     "ceilings": {
       "test_acq_acquisition_device": {
         "tokens": 492,
@@ -768,36 +768,16 @@
         "qt_free": true
       },
       "test_channels_channel_derivation": {
-        "tokens": 56,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_channels_ieeg": {
-        "tokens": 115,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_channels_layout_selection": {
-        "tokens": 72,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_channels_standard_montage": {
-        "tokens": 36,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_cmne": {
         "tokens": 83,

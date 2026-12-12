@@ -14,16 +14,10 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/channels/channel_derivation.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QFile>
-#include <QObject>
-#include <QTemporaryDir>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -35,7 +29,11 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <filesystem>
+#include <vector>
+#include <cmath>
 #include <map>
+#include <fstream>
 #include <string>
 
 //=============================================================================================================
@@ -51,11 +49,9 @@ using namespace Eigen;
  *
  * @brief The TestChannelsChannelDerivation class provides tests for channel derivation computations.
  */
-class TestChannelsChannelDerivation : public QObject
+class TestChannelsChannelDerivation
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
 
     // Bipolar
@@ -79,14 +75,14 @@ private slots:
     void cleanupTestCase();
 
 private:
-    QTemporaryDir m_tempDir;
+    const mne::TemporaryDirectory m_tempDir{"test_channels_channel_derivation"};
 };
 
 //=============================================================================================================
 
 void TestChannelsChannelDerivation::initTestCase()
 {
-    QVERIFY(m_tempDir.isValid());
+    MNE_VERIFY(m_tempDir.is_valid());
 }
 
 //=============================================================================================================
@@ -97,16 +93,16 @@ void TestChannelsChannelDerivation::testBuildBipolar()
     std::vector<DerivationRule> rules = ChannelDerivation::buildBipolar(channels);
 
     // Bipolar: n-1 pairs
-    QCOMPARE(rules.size(), 3);
+    MNE_COMPARE(rules.size(), 3);
 
     // Each rule should have exactly 2 input weights: +1 and -1
     for (const DerivationRule& rule : rules) {
-        QCOMPARE(rule.inputWeights.size(), 2);
+        MNE_COMPARE(rule.inputWeights.size(), 2);
         double sumWeights = 0;
         for (auto it = rule.inputWeights.begin(); it != rule.inputWeights.end(); ++it) {
             sumWeights += it->second;
         }
-        QVERIFY(qAbs(sumWeights) < 1e-10); // Weights sum to zero
+        MNE_VERIFY(std::abs(sumWeights) < 1e-10); // Weights sum to zero
     }
 }
 
@@ -128,13 +124,13 @@ void TestChannelsChannelDerivation::testBipolarApply()
     std::vector<DerivationRule> rules = ChannelDerivation::buildBipolar(channels);
     auto [derived, names] = ChannelDerivation::apply(data, channels, rules);
 
-    QCOMPARE(derived.rows(), 2); // 2 bipolar pairs
-    QCOMPARE(derived.cols(), nSamples);
-    QCOMPARE(names.size(), 2);
+    MNE_COMPARE(derived.rows(), 2); // 2 bipolar pairs
+    MNE_COMPARE(derived.cols(), nSamples);
+    MNE_COMPARE(names.size(), 2);
 
     // C1-C2 = 1.0 - 3.0 = -2.0, C2-C3 = 3.0 - 6.0 = -3.0
-    QVERIFY(qAbs(derived(0, 0) - (-2.0)) < 1e-10);
-    QVERIFY(qAbs(derived(1, 0) - (-3.0)) < 1e-10);
+    MNE_VERIFY(std::abs(derived(0, 0) - (-2.0)) < 1e-10);
+    MNE_VERIFY(std::abs(derived(1, 0) - (-3.0)) < 1e-10);
 }
 
 //=============================================================================================================
@@ -146,7 +142,7 @@ void TestChannelsChannelDerivation::testBipolarNaming()
 
     // Output names should reflect the bipolar pair
     for (const DerivationRule& rule : rules) {
-        QVERIFY(!rule.outputName.empty());
+        MNE_VERIFY(!rule.outputName.empty());
     }
 
     // Pairs stay within a shaft, shafts in first-seen order, channels in input order
@@ -155,7 +151,7 @@ void TestChannelsChannelDerivation::testBipolarNaming()
     for (const DerivationRule& rule : shafts) {
         names.push_back(rule.outputName);
     }
-    QCOMPARE(names, (StringList{"LH1-LH2", "LH2-LH3", "RA1-RA2", "A'1-A'2"}));
+    MNE_COMPARE(names, (StringList{"LH1-LH2", "LH2-LH3", "RA1-RA2", "A'1-A'2"}));
 }
 
 //=============================================================================================================
@@ -166,11 +162,11 @@ void TestChannelsChannelDerivation::testBuildCommonAverage()
     std::vector<DerivationRule> rules = ChannelDerivation::buildCommonAverage(channels);
 
     // CAR: one rule per channel
-    QCOMPARE(rules.size(), 4);
+    MNE_COMPARE(rules.size(), 4);
 
     // Each rule should reference all channels
     for (const DerivationRule& rule : rules) {
-        QCOMPARE(rule.inputWeights.size(), 4);
+        MNE_COMPARE(rule.inputWeights.size(), 4);
     }
 }
 
@@ -191,8 +187,8 @@ void TestChannelsChannelDerivation::testCommonAverageApply()
     std::vector<DerivationRule> rules = ChannelDerivation::buildCommonAverage(channels);
     auto [derived, names] = ChannelDerivation::apply(data, channels, rules);
 
-    QCOMPARE(derived.rows(), 3);
-    QCOMPARE(names.size(), 3);
+    MNE_COMPARE(derived.rows(), 3);
+    MNE_COMPARE(names.size(), 3);
 }
 
 //=============================================================================================================
@@ -210,7 +206,7 @@ void TestChannelsChannelDerivation::testCommonAverageZeroMean()
     // After CAR, the mean across channels at each time point should be ~0
     for (int s = 0; s < nSamples; ++s) {
         double mean = derived.col(s).mean();
-        QVERIFY(qAbs(mean) < 1e-10);
+        MNE_VERIFY(std::abs(mean) < 1e-10);
     }
 }
 
@@ -240,9 +236,9 @@ void TestChannelsChannelDerivation::testApplyCustomRules()
 
     auto [derived, names] = ChannelDerivation::apply(data, channels, rules);
 
-    QCOMPARE(derived.rows(), 1);
+    MNE_COMPARE(derived.rows(), 1);
     // 2*1 + 0.5*2 - 3 = 2 + 1 - 3 = 0
-    QVERIFY(qAbs(derived(0, 0) - 0.0) < 1e-10);
+    MNE_VERIFY(std::abs(derived(0, 0) - 0.0) < 1e-10);
 }
 
 //=============================================================================================================
@@ -264,11 +260,11 @@ void TestChannelsChannelDerivation::testApplyOutputDimensions()
     std::vector<DerivationRule> rules = {r1, r2};
     auto [derived, names] = ChannelDerivation::apply(data, channels, rules);
 
-    QCOMPARE(derived.rows(), 2);
-    QCOMPARE(derived.cols(), nSamples);
-    QCOMPARE(names.size(), 2);
-    QCOMPARE(names[0], std::string("r1"));
-    QCOMPARE(names[1], std::string("r2"));
+    MNE_COMPARE(derived.rows(), 2);
+    MNE_COMPARE(derived.cols(), nSamples);
+    MNE_COMPARE(names.size(), 2);
+    MNE_COMPARE(names[0], std::string("r1"));
+    MNE_COMPARE(names[1], std::string("r2"));
 }
 
 //=============================================================================================================
@@ -287,15 +283,15 @@ void TestChannelsChannelDerivation::testWriteReadDefinitionFile()
 
     std::vector<DerivationRule> rules = {r1, r2};
 
-    const std::filesystem::path path = m_tempDir.filePath("derivations.txt").toStdU16String();
-    QVERIFY(ChannelDerivation::writeDefinitionFile(path, rules));
+    const std::filesystem::path path = m_tempDir.file_path("derivations.txt");
+    MNE_VERIFY(ChannelDerivation::writeDefinitionFile(path, rules));
 
     std::vector<DerivationRule> loaded = ChannelDerivation::readDefinitionFile(path);
-    QCOMPARE(loaded.size(), 2);
-    QCOMPARE(loaded[0].outputName, std::string("Bipolar1"));
-    QCOMPARE(loaded[1].outputName, std::string("Bipolar2"));
-    QCOMPARE(loaded[0].inputWeights, r1.inputWeights);
-    QCOMPARE(loaded[1].inputWeights, r2.inputWeights);
+    MNE_COMPARE(loaded.size(), 2);
+    MNE_COMPARE(loaded[0].outputName, std::string("Bipolar1"));
+    MNE_COMPARE(loaded[1].outputName, std::string("Bipolar2"));
+    MNE_COMPARE(loaded[0].inputWeights, r1.inputWeights);
+    MNE_COMPARE(loaded[1].inputWeights, r2.inputWeights);
 }
 
 //=============================================================================================================
@@ -303,30 +299,30 @@ void TestChannelsChannelDerivation::testWriteReadDefinitionFile()
 void TestChannelsChannelDerivation::testReadDefinitionText()
 {
     // MNE-C syntax: weights, quoted names with spaces, comments; zero coefficients and empty derivations are dropped.
-    const QString path = m_tempDir.filePath("mne_c_derivations.txt");
+    const std::string path = mne::utf8_from_path(m_tempDir.file_path("mne_c_derivations.txt"));
     {
-        QFile file(path);
-        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
-        file.write("# comment\n"
-                   "\"C3-avg\" = 0.75 * \"EEG 003\" - 0.1 * C4 + 0 * Cz\n"
-                   "\"zero\" = 0 * Pz\n"
-                   "\"sum\" = C4 + C4\n");
+        std::ofstream file(mne::path_from_utf8(path));
+        MNE_VERIFY(file.is_open());
+        file << "# comment\n"
+                "\"C3-avg\" = 0.75 * \"EEG 003\" - 0.1 * C4 + 0 * Cz\n"
+                "\"zero\" = 0 * Pz\n"
+                "\"sum\" = C4 + C4\n";
     }
-    const std::vector<DerivationRule> rules = ChannelDerivation::readDefinitionFile(path.toStdU16String());
-    QCOMPARE(rules.size(), 2);
-    QCOMPARE(rules[0].outputName, std::string("C3-avg"));
-    QCOMPARE(rules[0].inputWeights, (std::map<std::string, double>{{"EEG 003", 0.75}, {"C4", -0.1}}));
-    QCOMPARE(rules[1].outputName, std::string("sum"));
-    QCOMPARE(rules[1].inputWeights, (std::map<std::string, double>{{"C4", 2.0}}));
+    const std::vector<DerivationRule> rules = ChannelDerivation::readDefinitionFile(mne::path_from_utf8(path));
+    MNE_COMPARE(rules.size(), 2);
+    MNE_COMPARE(rules[0].outputName, std::string("C3-avg"));
+    MNE_COMPARE(rules[0].inputWeights, (std::map<std::string, double>{{"EEG 003", 0.75}, {"C4", -0.1}}));
+    MNE_COMPARE(rules[1].outputName, std::string("sum"));
+    MNE_COMPARE(rules[1].inputWeights, (std::map<std::string, double>{{"C4", 2.0}}));
 
-    const QString bad = m_tempDir.filePath("bad_derivations.txt");
+    const std::string bad = mne::utf8_from_path(m_tempDir.file_path("bad_derivations.txt"));
     {
-        QFile file(bad);
-        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
-        file.write("= \"A\"\n");
+        std::ofstream file(mne::path_from_utf8(bad));
+        MNE_VERIFY(file.is_open());
+        file << "= \"A\"\n";
     }
-    QVERIFY(ChannelDerivation::readDefinitionFile(bad.toStdU16String()).empty());
-    QVERIFY(ChannelDerivation::readDefinitionFile(m_tempDir.filePath("missing.txt").toStdU16String()).empty());
+    MNE_VERIFY(ChannelDerivation::readDefinitionFile(mne::path_from_utf8(bad)).empty());
+    MNE_VERIFY(ChannelDerivation::readDefinitionFile(m_tempDir.file_path("missing.txt")).empty());
 }
 
 //=============================================================================================================
@@ -339,5 +335,4 @@ void TestChannelsChannelDerivation::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestChannelsChannelDerivation)
-#include "test_channels_channel_derivation.moc"
+MNE_TEST_MAIN(TestChannelsChannelDerivation, MNE_TEST(testBuildBipolar), MNE_TEST(testBipolarApply), MNE_TEST(testBipolarNaming), MNE_TEST(testBuildCommonAverage), MNE_TEST(testCommonAverageApply), MNE_TEST(testCommonAverageZeroMean), MNE_TEST(testApplyCustomRules), MNE_TEST(testApplyOutputDimensions), MNE_TEST(testWriteReadDefinitionFile), MNE_TEST(testReadDefinitionText))
