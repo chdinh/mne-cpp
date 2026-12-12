@@ -14,14 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/connectivity/metrics/amplitude_envelope_correlation.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QObject>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -36,6 +30,7 @@
 #include <cmath>
 #include <random>
 #include <numbers>
+#include <format>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -46,11 +41,9 @@ using namespace Eigen;
 
 //=============================================================================================================
 
-class TestConnectivityAmplitudeEnvelopeCorrelation : public QObject
+class TestConnectivityAmplitudeEnvelopeCorrelation
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void testIdenticalSignals();
     void testUncorrelatedSignals();
@@ -97,8 +90,8 @@ void TestConnectivityAmplitudeEnvelopeCorrelation::testIdenticalSignals()
     data.row(1) = m_data.row(0);
 
     MatrixXd aec = AmplitudeEnvelopeCorrelation::compute(data);
-    QVERIFY2(aec(0, 1) > 0.95,
-             qPrintable(QString("AEC for identical signals: %1").arg(aec(0, 1))));
+    MNE_VERIFY2(aec(0, 1) > 0.95,
+                std::format("AEC for identical signals: {}", aec(0, 1)));
 }
 
 //=============================================================================================================
@@ -113,7 +106,7 @@ void TestConnectivityAmplitudeEnvelopeCorrelation::testUncorrelatedSignals()
     MatrixXd aec = AmplitudeEnvelopeCorrelation::compute(data);
     // The AEC can be moderate since pure sinusoidal envelopes are flat,
     // but should not be as high as for identical signals
-    QVERIFY(std::abs(aec(0, 1)) < 1.0);
+    MNE_VERIFY(std::abs(aec(0, 1)) < 1.0);
 }
 
 //=============================================================================================================
@@ -123,8 +116,8 @@ void TestConnectivityAmplitudeEnvelopeCorrelation::testSymmetry()
     MatrixXd aec = AmplitudeEnvelopeCorrelation::compute(m_data);
     for (int i = 0; i < m_nSig; ++i) {
         for (int j = 0; j < m_nSig; ++j) {
-            QVERIFY2(std::abs(aec(i, j) - aec(j, i)) < 1e-10,
-                     qPrintable(QString("AEC not symmetric at (%1,%2)").arg(i).arg(j)));
+            MNE_VERIFY2(std::abs(aec(i, j) - aec(j, i)) < 1e-10,
+                        std::format("AEC not symmetric at ({},{})", i, j));
         }
     }
 }
@@ -135,8 +128,8 @@ void TestConnectivityAmplitudeEnvelopeCorrelation::testDiagonal()
 {
     MatrixXd aec = AmplitudeEnvelopeCorrelation::compute(m_data);
     for (int i = 0; i < m_nSig; ++i) {
-        QVERIFY2(std::abs(aec(i, i) - 1.0) < 1e-10,
-                 qPrintable(QString("Diagonal AEC(%1,%1) = %2").arg(i).arg(aec(i, i))));
+        MNE_VERIFY2(std::abs(aec(i, i) - 1.0) < 1e-10,
+                    std::format("Diagonal AEC({0},{0}) = {1}", i, aec(i, i)));
     }
 }
 
@@ -149,11 +142,11 @@ void TestConnectivityAmplitudeEnvelopeCorrelation::testOrthogonalized()
     // Should be symmetric
     for (int i = 0; i < m_nSig; ++i)
         for (int j = 0; j < m_nSig; ++j)
-            QVERIFY(std::abs(aecCorr(i, j) - aecCorr(j, i)) < 1e-10);
+            MNE_VERIFY(std::abs(aecCorr(i, j) - aecCorr(j, i)) < 1e-10);
 
     // Diagonal should be 1
     for (int i = 0; i < m_nSig; ++i)
-        QVERIFY(std::abs(aecCorr(i, i) - 1.0) < 1e-10);
+        MNE_VERIFY(std::abs(aecCorr(i, i) - 1.0) < 1e-10);
 }
 
 //=============================================================================================================
@@ -172,7 +165,7 @@ void TestConnectivityAmplitudeEnvelopeCorrelation::testOrthogonalizedLower()
             if (aecCorr(i, j) <= std::abs(aec(i, j)) + 0.01)
                 anyLower = true;
 
-    QVERIFY(anyLower);
+    MNE_VERIFY(anyLower);
 }
 
 //=============================================================================================================
@@ -186,19 +179,19 @@ void TestConnectivityAmplitudeEnvelopeCorrelation::testHilbertEnvelope()
 
     VectorXd env = AmplitudeEnvelopeCorrelation::hilbertEnvelope(signal);
 
-    QCOMPARE(static_cast<int>(env.size()), m_nSamples);
+    MNE_COMPARE(static_cast<int>(env.size()), m_nSamples);
 
     // Skip edges (filter transients), check interior
     int start = m_nSamples / 4;
     int end = 3 * m_nSamples / 4;
     double meanEnv = env.segment(start, end - start).mean();
-    QVERIFY2(std::abs(meanEnv - 1.0) < 0.2,
-             qPrintable(QString("Mean envelope %1 not near 1.0").arg(meanEnv)));
+    MNE_VERIFY2(std::abs(meanEnv - 1.0) < 0.2,
+                std::format("Mean envelope {} not near 1.0", meanEnv));
 
     // The Nyquist bin of an even-length signal is kept, as in scipy.signal.hilbert: |hilbert((-1)^t)| == 1
     VectorXd nyquist(8);
     nyquist << 1, -1, 1, -1, 1, -1, 1, -1;
-    QVERIFY((AmplitudeEnvelopeCorrelation::hilbertEnvelope(nyquist).array() - 1.0).abs().maxCoeff() < 1e-12);
+    MNE_VERIFY((AmplitudeEnvelopeCorrelation::hilbertEnvelope(nyquist).array() - 1.0).abs().maxCoeff() < 1e-12);
 
     // Odd length, with and without zero padding: np.abs(scipy.signal.hilbert(x, N))[:11]
     VectorXd x(11);
@@ -206,9 +199,9 @@ void TestConnectivityAmplitudeEnvelopeCorrelation::testHilbertEnvelope()
         x(t) = std::sin(0.37 * t) + 0.2 * std::cos(1.9 * t);
     const VectorXd plain = AmplitudeEnvelopeCorrelation::hilbertEnvelope(x);
     const VectorXd padded = AmplitudeEnvelopeCorrelation::hilbertEnvelope(x, 16);
-    QCOMPARE(padded.size(), Index(11));
-    QVERIFY(std::fabs(plain(3) - 1.1435319204801477) < 1e-12 && std::fabs(plain.sum() - 8.30721257858724) < 1e-12);
-    QVERIFY(std::fabs(padded(3) - 1.1546371765124595) < 1e-12 && std::fabs(padded.sum() - 8.612710849272082) < 1e-12);
+    MNE_COMPARE(padded.size(), Index(11));
+    MNE_VERIFY(std::fabs(plain(3) - 1.1435319204801477) < 1e-12 && std::fabs(plain.sum() - 8.30721257858724) < 1e-12);
+    MNE_VERIFY(std::fabs(padded(3) - 1.1546371765124595) < 1e-12 && std::fabs(padded.sum() - 8.612710849272082) < 1e-12);
 }
 
 //=============================================================================================================
@@ -221,12 +214,12 @@ void TestConnectivityAmplitudeEnvelopeCorrelation::testPearsonCorrelation()
         b[i] = static_cast<double>(i) * 2.0 + 3.0;
     }
     double r = AmplitudeEnvelopeCorrelation::pearsonCorrelation(a, b);
-    QVERIFY(std::abs(r - 1.0) < 1e-10);
+    MNE_VERIFY(std::abs(r - 1.0) < 1e-10);
 
     // Anti-correlated
     VectorXd c = -b;
     r = AmplitudeEnvelopeCorrelation::pearsonCorrelation(a, c);
-    QVERIFY(std::abs(r + 1.0) < 1e-10);
+    MNE_VERIFY(std::abs(r + 1.0) < 1e-10);
 }
 
 //=============================================================================================================
@@ -237,9 +230,9 @@ void TestConnectivityAmplitudeEnvelopeCorrelation::testSingleSignal()
     data.row(0) = m_data.row(0);
 
     MatrixXd aec = AmplitudeEnvelopeCorrelation::compute(data);
-    QCOMPARE(static_cast<int>(aec.rows()), 1);
-    QCOMPARE(static_cast<int>(aec.cols()), 1);
-    QVERIFY(std::abs(aec(0, 0) - 1.0) < 1e-10);
+    MNE_COMPARE(static_cast<int>(aec.rows()), 1);
+    MNE_COMPARE(static_cast<int>(aec.cols()), 1);
+    MNE_VERIFY(std::abs(aec(0, 0) - 1.0) < 1e-10);
 }
 
 //=============================================================================================================
@@ -248,7 +241,7 @@ void TestConnectivityAmplitudeEnvelopeCorrelation::testEmptyInput()
 {
     MatrixXd empty;
     MatrixXd aec = AmplitudeEnvelopeCorrelation::compute(empty);
-    QCOMPARE(static_cast<int>(aec.size()), 0);
+    MNE_COMPARE(static_cast<int>(aec.size()), 0);
 }
 
 //=============================================================================================================
@@ -257,5 +250,4 @@ void TestConnectivityAmplitudeEnvelopeCorrelation::cleanupTestCase()
 {
 }
 
-QTEST_GUILESS_MAIN(TestConnectivityAmplitudeEnvelopeCorrelation)
-#include "test_connectivity_amplitude_envelope_correlation.moc"
+MNE_TEST_MAIN(TestConnectivityAmplitudeEnvelopeCorrelation, MNE_TEST(testIdenticalSignals), MNE_TEST(testUncorrelatedSignals), MNE_TEST(testSymmetry), MNE_TEST(testDiagonal), MNE_TEST(testOrthogonalized), MNE_TEST(testOrthogonalizedLower), MNE_TEST(testHilbertEnvelope), MNE_TEST(testPearsonCorrelation), MNE_TEST(testSingleSignal), MNE_TEST(testEmptyInput))

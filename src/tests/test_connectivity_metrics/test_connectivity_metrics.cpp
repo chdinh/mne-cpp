@@ -2,7 +2,7 @@
 // Copyright (c) 2010-2026 MNE-CPP Authors
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <Eigen/Dense>
 #include <mne/connectivity/compute_connectivity.h>
 #include <mne/connectivity/connectivity_data.h>
@@ -23,21 +23,21 @@
 #include <string_view>
 #include <random>
 #include <numbers>
+#include <vector>
+#include <string>
+#include <utility>
 
 using namespace mne;
 using namespace Eigen;
 
-class TestConnectivityMetrics : public QObject
+class TestConnectivityMetrics
 {
-    Q_OBJECT
-
-private slots:
-
+public:
     void testConnectivitySettingsCtor()
     {
         ConnectivityData settings;
-        QVERIFY(settings.empty());
-        QCOMPARE(settings.size(), 0);
+        MNE_VERIFY(settings.empty());
+        MNE_COMPARE(settings.size(), 0);
     }
 
     void testConnectivitySettingsAppendMatrix()
@@ -46,8 +46,8 @@ private slots:
         // 4 channels, 100 samples
         MatrixXd trial = MatrixXd::Random(4, 100);
         settings.append(trial);
-        QCOMPARE(settings.size(), 1);
-        QVERIFY(!settings.empty());
+        MNE_COMPARE(settings.size(), 1);
+        MNE_VERIFY(!settings.empty());
     }
 
     void testConnectivitySettingsAppendList()
@@ -57,42 +57,42 @@ private slots:
         trials.push_back(MatrixXd::Random(4, 100));
         trials.push_back(MatrixXd::Random(4, 100));
         settings.append(trials);
-        QCOMPARE(settings.size(), 2);
+        MNE_COMPARE(settings.size(), 2);
     }
 
     void testConnectivitySettingsSFreq()
     {
         ConnectivityData settings;
         settings.setSamplingFrequency(1000);
-        QCOMPARE(settings.getSamplingFrequency(), 1000);
+        MNE_COMPARE(settings.getSamplingFrequency(), 1000);
     }
 
     void testConnectivitySettingsFFTSize()
     {
         ConnectivityData settings;
         settings.setFFTSize(256);
-        QCOMPARE(settings.getFFTSize(), 256);
+        MNE_COMPARE(settings.getFFTSize(), 256);
         settings.setFFTSize(0);
-        QCOMPARE(settings.getFFTSize(), 256);
+        MNE_COMPARE(settings.getFFTSize(), 256);
         // The frequency resolution (1000 Hz / 256) is kept when the sampling frequency changes
         settings.setSamplingFrequency(1000);
         settings.setSamplingFrequency(500);
-        QCOMPARE(settings.getFFTSize(), 128);
+        MNE_COMPARE(settings.getFFTSize(), 128);
     }
 
     void testConnectivitySettingsWindowType()
     {
         ConnectivityData settings;
         settings.setWindowType("hanning");
-        QCOMPARE(settings.getWindowType(), std::string("hanning"));
+        MNE_COMPARE(settings.getWindowType(), std::string("hanning"));
     }
 
     void testConnectivitySettingsMethods()
     {
         ConnectivityData settings;
         settings.setConnectivityMethods({"COR", "XCOR"});
-        QCOMPARE(settings.getConnectivityMethods().size(), std::size_t(2));
-        QCOMPARE(settings.getConnectivityMethods().at(0), std::string("COR"));
+        MNE_COMPARE(settings.getConnectivityMethods().size(), std::size_t(2));
+        MNE_COMPARE(settings.getConnectivityMethods().at(0), std::string("COR"));
     }
 
     void testConnectivitySettingsNodePositions()
@@ -101,14 +101,14 @@ private slots:
         MatrixX3f pos(4, 3);
         pos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
         settings.setNodePositions(PositionSet(pos, FIFFV_COORD_HEAD));
-        QCOMPARE(settings.getNodePositions().size(), 4);
+        MNE_COMPARE(settings.getNodePositions().size(), 4);
 
         // From the picked channels of a recording, in head coordinates: an EEG electrode at its position, an MEG
         // sensor moved from the device with the device to head transform, other channels at the origin
         mne::Info info;
-        const QList<int> kinds{FIFFV_STIM_CH, FIFFV_EEG_CH, FIFFV_MEG_CH};
-        const QList<int> frames{FIFFV_COORD_UNKNOWN, FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE};
-        for (int k = 0; k < kinds.size(); ++k) {
+        const std::vector<int> kinds{FIFFV_STIM_CH, FIFFV_EEG_CH, FIFFV_MEG_CH};
+        const std::vector<int> frames{FIFFV_COORD_UNKNOWN, FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE};
+        for (int k = 0; k < static_cast<int>(kinds.size()); ++k) {
             mne::ChannelInfo ch;
             ch.kind = kinds[k];
             ch.coord_frame = frames[k];
@@ -118,19 +118,19 @@ private slots:
         }
         // Without a device to head transform the MEG sensor cannot be placed, and the positions stay as they were
         const auto noTransform = settings.setNodePositions(info, RowVector3i(1, 0, 2));
-        QVERIFY(!noTransform && std::string_view(noTransform.error().what()).starts_with("[placement/missing-transform]"));
-        QCOMPARE(settings.getNodePositions().size(), 4);
+        MNE_VERIFY(!noTransform && std::string_view(noTransform.error().what()).starts_with("[placement/missing-transform]"));
+        MNE_COMPARE(settings.getNodePositions().size(), 4);
         info.dev_head_t = mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Matrix3f::Identity(), Vector3f(0.0f, 0.0f, 0.5f));
-        QVERIFY(settings.setNodePositions(info, RowVector3i(1, 0, 2)).has_value());
+        MNE_VERIFY(settings.setNodePositions(info, RowVector3i(1, 0, 2)).has_value());
         MatrixX3f expected(3, 3);
         expected << 2, 2, -1, 0, 0, 0, 3, 4, -0.5f;
-        QCOMPARE(settings.getNodePositions().rr(), expected);
-        QCOMPARE(settings.getNodePositions().frame(), FIFFV_COORD_HEAD);
+        MNE_COMPARE(settings.getNodePositions().rr(), expected);
+        MNE_COMPARE(settings.getNodePositions().frame(), FIFFV_COORD_HEAD);
 
         // An electrode in MRI coordinates is not taken for one in head coordinates
         info.chs[1].coord_frame = FIFFV_COORD_MRI;
         const auto inMri = settings.setNodePositions(info, RowVector3i(1, 0, 2));
-        QVERIFY(!inMri && std::string_view(inMri.error().what()).starts_with("[placement/frame-mismatch]"));
+        MNE_VERIFY(!inMri && std::string_view(inMri.error().what()).starts_with("[placement/frame-mismatch]"));
     }
 
     void testConnectivitySettingsClearAll()
@@ -138,7 +138,7 @@ private slots:
         ConnectivityData settings;
         settings.append(MatrixXd::Random(4, 100));
         settings.clearAllData();
-        QCOMPARE(settings.size(), 0);
+        MNE_COMPARE(settings.size(), 0);
     }
 
     void testConnectivitySettingsClearIntermediate()
@@ -147,7 +147,7 @@ private slots:
         settings.append(MatrixXd::Random(4, 100));
         settings.clearIntermediateData();
         // Data should still exist but intermediate cleared
-        QCOMPARE(settings.size(), 1);
+        MNE_COMPARE(settings.size(), 1);
     }
 
     void testConnectivitySettingsRemoveFirst()
@@ -157,7 +157,7 @@ private slots:
         settings.append(MatrixXd::Random(4, 100));
         settings.append(MatrixXd::Random(4, 100));
         settings.removeFirst(1);
-        QCOMPARE(settings.size(), 2);
+        MNE_COMPARE(settings.size(), 2);
     }
 
     void testConnectivitySettingsRemoveLast()
@@ -166,7 +166,7 @@ private slots:
         settings.append(MatrixXd::Random(4, 100));
         settings.append(MatrixXd::Random(4, 100));
         settings.removeLast(1);
-        QCOMPARE(settings.size(), 1);
+        MNE_COMPARE(settings.size(), 1);
 
         // Removing trials takes their spectra out of the running sums; sums of another length are left alone
         const auto trial = [](double v) {
@@ -195,22 +195,22 @@ private slots:
         sum.vecPairCsdImagSqrdSum = {total.vecPairCsdImagSqrd.front()};
         sums.removeFirst(1);
         sums.removeLast(1);
-        QCOMPARE(sums.size(), 1);
-        QCOMPARE(sum.matPsdSum(1, 2), 2.0);
-        QCOMPARE(sum.vecPairCsdSum[1].second(0, 0), std::complex<double>(2.0, 0.0));
-        QCOMPARE(sum.vecPairCsdNormalizedSum[0].second(1, 1), std::complex<double>(2.0, 0.0));
-        QCOMPARE(sum.vecPairCsdImagSignSum[1].second(0, 2), 2.0);
-        QCOMPARE(sum.vecPairCsdImagAbsSum[0].second(1, 0), 2.0);
-        QCOMPARE(sum.vecPairCsdImagSqrdSum[0].second(0, 0), 7.0);
+        MNE_COMPARE(sums.size(), 1);
+        MNE_COMPARE(sum.matPsdSum(1, 2), 2.0);
+        MNE_COMPARE(sum.vecPairCsdSum[1].second(0, 0), std::complex<double>(2.0, 0.0));
+        MNE_COMPARE(sum.vecPairCsdNormalizedSum[0].second(1, 1), std::complex<double>(2.0, 0.0));
+        MNE_COMPARE(sum.vecPairCsdImagSignSum[1].second(0, 2), 2.0);
+        MNE_COMPARE(sum.vecPairCsdImagAbsSum[0].second(1, 0), 2.0);
+        MNE_COMPARE(sum.vecPairCsdImagSqrdSum[0].second(0, 0), 7.0);
 
         // More trials than stored, or none at all, removes nothing
         sums.removeFirst(2);
         sums.removeLast(2);
-        QCOMPARE(sums.size(), 1);
+        MNE_COMPARE(sums.size(), 1);
         sums.clearAllData();
         sums.removeFirst(1);
         sums.removeLast(1);
-        QVERIFY(sums.empty());
+        MNE_VERIFY(sums.empty());
     }
 
     void testMVARModel()
@@ -226,23 +226,23 @@ private slots:
             data.col(t) = coeff * data.col(t - 1) + Vector2d(noise(rng), noise(rng));
         MVARModel model;
         model.fit(data);
-        QCOMPARE(model.order(), 1);
-        QVERIFY((model.coefficients()[0] - coeff).cwiseAbs().maxCoeff() < 0.05);
-        QVERIFY((model.noiseCov() - Matrix2d::Identity()).cwiseAbs().maxCoeff() < 0.1);
+        MNE_COMPARE(model.order(), 1);
+        MNE_VERIFY((model.coefficients()[0] - coeff).cwiseAbs().maxCoeff() < 0.05);
+        MNE_VERIFY((model.noiseCov() - Matrix2d::Identity()).cwiseAbs().maxCoeff() < 0.1);
 
         // Too few samples for the order leaves no model, whose transfer function is the identity
         model.fit(data.leftCols(3), 5);
-        QCOMPARE(model.order(), 0);
-        QVERIFY(model.coefficients().empty());
+        MNE_COMPARE(model.order(), 0);
+        MNE_VERIFY(model.coefficients().empty());
         const std::vector<MatrixXcd> h = model.transferFunction(Vector2d(0.1, 0.2));
-        QCOMPARE(h.size(), 2);
-        QVERIFY(h[1].isIdentity());
+        MNE_COMPARE(h.size(), 2);
+        MNE_VERIFY(h[1].isIdentity());
 
         // Too short or flat data to compare orders falls back to order one
         model.fit(data.leftCols(3));
-        QCOMPARE(model.order(), 1);
+        MNE_COMPARE(model.order(), 1);
         model.fit(MatrixXd::Ones(2, 50));
-        QCOMPARE(model.order(), 1);
+        MNE_COMPARE(model.order(), 1);
     }
 
     void testCalculateCorrelation()
@@ -262,7 +262,7 @@ private slots:
         settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
-        QCOMPARE(networks.size(), 1);
+        MNE_COMPARE(networks.size(), 1);
 
         // Trial-averaged Pearson r, as numpy.corrcoef per trial then mean
         MatrixXd expected = MatrixXd::Zero(4, 4);
@@ -274,8 +274,8 @@ private slots:
         const MatrixXd actual = networks.front().connectivity_matrix(EdgeSet::full, false);
         for (int i = 0; i < 4; ++i) {
             for (int j = i + 1; j < 4; ++j) {
-                QVERIFY2(qAbs(actual(i, j) - expected(i, j)) < 1e-12,
-                         qPrintable(QString("COR(%1,%2) %3 vs %4").arg(i).arg(j).arg(actual(i, j)).arg(expected(i, j))));
+                MNE_VERIFY2(std::abs(actual(i, j) - expected(i, j)) < 1e-12,
+                            std::format("COR({},{}) {} vs {}", i, j, actual(i, j), expected(i, j)));
             }
         }
     }
@@ -296,7 +296,7 @@ private slots:
         settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
-        QCOMPARE(networks.size(), 1);
+        MNE_COMPARE(networks.size(), 1);
     }
 
     void testCalculateCoherence()
@@ -314,7 +314,7 @@ private slots:
         settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
-        QCOMPARE(networks.size(), 1);
+        MNE_COMPARE(networks.size(), 1);
     }
 
     void testCalculateImagCoherence()
@@ -332,7 +332,7 @@ private slots:
         settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
-        QCOMPARE(networks.size(), 1);
+        MNE_COMPARE(networks.size(), 1);
     }
 
     void testCalculatePLI()
@@ -350,7 +350,7 @@ private slots:
         settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
-        QCOMPARE(networks.size(), 1);
+        MNE_COMPARE(networks.size(), 1);
     }
 
     void testCalculatePLV()
@@ -368,7 +368,7 @@ private slots:
         settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
-        QCOMPARE(networks.size(), 1);
+        MNE_COMPARE(networks.size(), 1);
     }
 
     void testCalculateWPLI()
@@ -386,7 +386,7 @@ private slots:
         settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
-        QCOMPARE(networks.size(), 1);
+        MNE_COMPARE(networks.size(), 1);
     }
 
     void testCalculateUSPLI()
@@ -404,7 +404,7 @@ private slots:
         settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
-        QCOMPARE(networks.size(), 1);
+        MNE_COMPARE(networks.size(), 1);
     }
 
     void testCalculateDSWPLI()
@@ -422,7 +422,7 @@ private slots:
         settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
-        QCOMPARE(networks.size(), 1);
+        MNE_COMPARE(networks.size(), 1);
     }
 
     void testCalculateMultipleMethods()
@@ -440,7 +440,7 @@ private slots:
         settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
-        QCOMPARE(networks.size(), 3);
+        MNE_COMPARE(networks.size(), 3);
     }
 
     void testDebiasedWpliFindsALaggedPairAndAccumulatesTrials()
@@ -488,19 +488,19 @@ private slots:
         WeightedPhaseLagIndex::calculate(shared);
         const MatrixXd coherence = Coherence::calculate(shared).connectivity_matrix();
         ConnectivityData alone = settingsFor(trials, false);
-        QVERIFY((coherence - Coherence::calculate(alone).connectivity_matrix()).cwiseAbs().maxCoeff() < 1e-12);
+        MNE_VERIFY((coherence - Coherence::calculate(alone).connectivity_matrix()).cwiseAbs().maxCoeff() < 1e-12);
 
         // Another analysis of the whole spectrum leaves the band of the first untouched
         ConnectivityData wide = settingsFor(trials, false);
         wide.set_frequency_bins(-1, -1);
-        QCOMPARE(DebiasedSquaredWeightedPhaseLagIndex::calculate(wide).used_freq_bins(), 129);
-        QCOMPARE(all.frequency_bins(), std::make_pair(24, 4));
+        MNE_COMPARE(DebiasedSquaredWeightedPhaseLagIndex::calculate(wide).used_freq_bins(), 129);
+        MNE_COMPARE(all.frequency_bins(), std::make_pair(24, 4));
         const MatrixXd again = DebiasedSquaredWeightedPhaseLagIndex::calculate(all).connectivity_matrix();
-        QVERIFY((again - fresh).cwiseAbs().maxCoeff() < 1e-12);
+        MNE_VERIFY((again - fresh).cwiseAbs().maxCoeff() < 1e-12);
 
-        QVERIFY2(fresh(0, 1) > 0.9, qPrintable(QString::number(fresh(0, 1))));
-        QVERIFY2(std::abs(fresh(0, 2)) < 0.3 && std::abs(fresh(1, 2)) < 0.3, qPrintable(QString("%1 %2").arg(fresh(0, 2)).arg(fresh(1, 2))));
-        QVERIFY2((accumulated - fresh).cwiseAbs().maxCoeff() < 1e-9, qPrintable(QString::number((accumulated - fresh).cwiseAbs().maxCoeff())));
+        MNE_VERIFY2(fresh(0, 1) > 0.9, std::format("{}", fresh(0, 1)));
+        MNE_VERIFY2(std::abs(fresh(0, 2)) < 0.3 && std::abs(fresh(1, 2)) < 0.3, std::format("{} {}", fresh(0, 2), fresh(1, 2)));
+        MNE_VERIFY2((accumulated - fresh).cwiseAbs().maxCoeff() < 1e-9, std::format("{}", (accumulated - fresh).cwiseAbs().maxCoeff()));
     }
 
     void testCoherenceListsEdgesInNodeOrder()
@@ -520,17 +520,16 @@ private slots:
             for (int trial = 0; trial < 4; ++trial)
                 settings.append(data);
             const std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
-            QCOMPARE(networks.size(), std::size_t(1));
+            MNE_COMPARE(networks.size(), std::size_t(1));
             const std::vector<NetworkEdge>& edges = networks.front().edges();
-            QCOMPARE(edges.size(), std::size_t(channels * (channels - 1) / 2));
+            MNE_COMPARE(edges.size(), std::size_t(channels * (channels - 1) / 2));
             for (std::size_t k = 1; k < edges.size(); ++k) {
                 const auto previous = std::make_pair(edges[k - 1].source(), edges[k - 1].target());
                 const auto current = std::make_pair(edges[k].source(), edges[k].target());
-                QVERIFY2(previous < current, qPrintable(QString("%1 edge %2").arg(QString::fromStdString(method)).arg(k)));
+                MNE_VERIFY2(previous < current, std::format("{} edge {}", method, k));
             }
         }
     }
 };
 
-QTEST_GUILESS_MAIN(TestConnectivityMetrics)
-#include "test_connectivity_metrics.moc"
+MNE_TEST_MAIN(TestConnectivityMetrics, MNE_TEST(testConnectivitySettingsCtor), MNE_TEST(testConnectivitySettingsAppendMatrix), MNE_TEST(testConnectivitySettingsAppendList), MNE_TEST(testConnectivitySettingsSFreq), MNE_TEST(testConnectivitySettingsFFTSize), MNE_TEST(testConnectivitySettingsWindowType), MNE_TEST(testConnectivitySettingsMethods), MNE_TEST(testConnectivitySettingsNodePositions), MNE_TEST(testConnectivitySettingsClearAll), MNE_TEST(testConnectivitySettingsClearIntermediate), MNE_TEST(testConnectivitySettingsRemoveFirst), MNE_TEST(testConnectivitySettingsRemoveLast), MNE_TEST(testMVARModel), MNE_TEST(testCalculateCorrelation), MNE_TEST(testCalculateCrossCorrelation), MNE_TEST(testCalculateCoherence), MNE_TEST(testCalculateImagCoherence), MNE_TEST(testCalculatePLI), MNE_TEST(testCalculatePLV), MNE_TEST(testCalculateWPLI), MNE_TEST(testCalculateUSPLI), MNE_TEST(testCalculateDSWPLI), MNE_TEST(testCalculateMultipleMethods), MNE_TEST(testDebiasedWpliFindsALaggedPairAndAccumulatesTrials), MNE_TEST(testCoherenceListsEdgesInNodeOrder))

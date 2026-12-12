@@ -17,8 +17,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
-
 #include <mne/math/matrix_io.h>
 #include <mne/connectivity/metrics/coherency.h>
 #include <mne/connectivity/metrics/coherence.h>
@@ -31,18 +31,21 @@
 #include <mne/connectivity/metrics/cross_correlation.h>
 #include <mne/connectivity/connectivity_data.h>
 #include <mne/connectivity/network/connectivity_network.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
 #include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <vector>
+#include <string>
+#include <filesystem>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -58,14 +61,12 @@ using namespace mne;
  * @brief The TestSpectralConnectivity class provides spectral connectivity tests
  *
  */
-class TestSpectralConnectivity : public QObject
+class TestSpectralConnectivity
 {
-    Q_OBJECT
-
 public:
     TestSpectralConnectivity();
 
-private slots:
+public:
     void initTestCase();
     void spectralConnectivityPLV();
     void spectralConnectivityPLI();
@@ -123,8 +124,8 @@ void TestSpectralConnectivity::spectralConnectivityCoherence()
     //*********************************************************************************************************
 
     MatrixXd refConnectivity;
-    QString refFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_coh.txt");
-    mne::read_matrix(refConnectivity, refFileName.toStdString());
+    std::string refFileName(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_coh.txt");
+    mne::read_matrix(refConnectivity, refFileName);
     m_dRefConnectivityOutput = refConnectivity.col(0).mean();
 
     //*********************************************************************************************************
@@ -149,8 +150,8 @@ void TestSpectralConnectivity::spectralConnectivityImagCoherence()
     //*********************************************************************************************************
 
     MatrixXd refConnectivity;
-    QString refFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_imagcoh.txt");
-    mne::read_matrix(refConnectivity, refFileName.toStdString());
+    std::string refFileName(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_imagcoh.txt");
+    mne::read_matrix(refConnectivity, refFileName);
     m_dRefConnectivityOutput = refConnectivity.col(0).mean();
 
     //*********************************************************************************************************
@@ -176,8 +177,8 @@ void TestSpectralConnectivity::spectralConnectivityPLV()
     //*********************************************************************************************************
 
     MatrixXd refConnectivity;
-    QString refFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_plv.txt");
-    mne::read_matrix(refConnectivity, refFileName.toStdString());
+    std::string refFileName(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_plv.txt");
+    mne::read_matrix(refConnectivity, refFileName);
     m_dRefConnectivityOutput = refConnectivity.col(0).mean();
 
     //*********************************************************************************************************
@@ -203,8 +204,8 @@ void TestSpectralConnectivity::spectralConnectivityPLI()
     //*********************************************************************************************************
 
     MatrixXd refConnectivity;
-    QString refFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_pli.txt");
-    mne::read_matrix(refConnectivity, refFileName.toStdString());
+    std::string refFileName(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_pli.txt");
+    mne::read_matrix(refConnectivity, refFileName);
     m_dRefConnectivityOutput = refConnectivity.col(0).mean();
 
     //*********************************************************************************************************
@@ -230,8 +231,8 @@ void TestSpectralConnectivity::spectralConnectivityPLI2()
     //*********************************************************************************************************
 
     MatrixXd refConnectivity;
-    QString refFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_pli2.txt");
-    mne::read_matrix(refConnectivity, refFileName.toStdString());
+    std::string refFileName(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_pli2.txt");
+    mne::read_matrix(refConnectivity, refFileName);
     m_dRefConnectivityOutput = refConnectivity.col(0).mean();
 
     //*********************************************************************************************************
@@ -257,8 +258,8 @@ void TestSpectralConnectivity::spectralConnectivityWPLI()
     //*********************************************************************************************************
 
     MatrixXd refConnectivity;
-    QString refFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_wpli.txt");
-    mne::read_matrix(refConnectivity, refFileName.toStdString());
+    std::string refFileName(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_wpli.txt");
+    mne::read_matrix(refConnectivity, refFileName);
     m_dRefConnectivityOutput = refConnectivity.col(0).mean();
 
     //*********************************************************************************************************
@@ -284,8 +285,8 @@ void TestSpectralConnectivity::spectralConnectivityWPLI2()
     //*********************************************************************************************************
 
     MatrixXd refConnectivity;
-    QString refFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_wpli2.txt");
-    mne::read_matrix(refConnectivity, refFileName.toStdString());
+    std::string refFileName(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_wpli2.txt");
+    mne::read_matrix(refConnectivity, refFileName);
     m_dRefConnectivityOutput = refConnectivity.col(0).mean();
 
     //*********************************************************************************************************
@@ -303,18 +304,18 @@ void TestSpectralConnectivity::spectralConnectivityXCOR()
     // Compute Connectivity
     //*********************************************************************************************************
 
-    QString outputResultFile("ref_spectral_connectivity_xcorr.txt");
+    std::string outputResultFile("ref_spectral_connectivity_xcorr.txt");
     ConnectivityNetwork network = CrossCorrelation::calculate(m_connectivitySettings);
     m_dConnectivityOutput = network.connectivity_matrix()(0, 1);
-    mne::write_matrix(network.connectivity_matrix(), outputResultFile.toStdString());
+    mne::write_matrix(network.connectivity_matrix(), outputResultFile);
 
     //*********************************************************************************************************
     // Load Results As Reference
     //*********************************************************************************************************
 
     MatrixXd refConnectivity;
-    QString refFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_xcor.txt");
-    mne::read_matrix(refConnectivity, refFileName.toStdString());
+    std::string refFileName(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/Connectivity/ref_spectral_connectivity_xcor.txt");
+    mne::read_matrix(refConnectivity, refFileName);
     m_dRefConnectivityOutput = refConnectivity(0, 1);
 
     //*********************************************************************************************************
@@ -327,8 +328,8 @@ void TestSpectralConnectivity::spectralConnectivityXCOR()
     // Cleanup
     //*********************************************************************************************************
 
-    if (QFile::exists(outputResultFile)) {
-        QFile::remove(outputResultFile);
+    if (std::filesystem::exists(mne::path_from_utf8(outputResultFile))) {
+        std::filesystem::remove(mne::path_from_utf8(outputResultFile));
     }
 }
 
@@ -337,8 +338,8 @@ void TestSpectralConnectivity::spectralConnectivityXCOR()
 std::vector<MatrixXd> TestSpectralConnectivity::readConnectivityData()
 {
     MatrixXd inputTrials;
-    QString dataFileName(QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/data_spectral_connectivity.txt");
-    mne::read_matrix(inputTrials, dataFileName.toStdString());
+    std::string dataFileName(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/data_spectral_connectivity.txt");
+    mne::read_matrix(inputTrials, dataFileName);
     int iNTrials = inputTrials.rows() / 2;
 
     std::vector<MatrixXd> matDataList;
@@ -364,7 +365,7 @@ void TestSpectralConnectivity::compareConnectivity()
     // Compare connectivity estimate
     //*********************************************************************************************************
 
-    QVERIFY((fabs(m_dConnectivityOutput - m_dRefConnectivityOutput)) < dEpsilon);
+    MNE_VERIFY((fabs(m_dConnectivityOutput - m_dRefConnectivityOutput)) < dEpsilon);
 
     printf("<<<<<<<<<<<<<<<<<<<<<<<<< Compare Spectral Connectivities Finished <<<<<<<<<<<<<<<<<<<<<<<<<\n");
 }
@@ -379,5 +380,4 @@ void TestSpectralConnectivity::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestSpectralConnectivity)
-#include "test_spectral_connectivity.moc"
+MNE_TEST_MAIN(TestSpectralConnectivity, MNE_TEST(spectralConnectivityPLV), MNE_TEST(spectralConnectivityPLI), MNE_TEST(spectralConnectivityPLI2), MNE_TEST(spectralConnectivityWPLI), MNE_TEST(spectralConnectivityWPLI2), MNE_TEST(spectralConnectivityCoherence), MNE_TEST(spectralConnectivityImagCoherence), MNE_TEST(spectralConnectivityXCOR))

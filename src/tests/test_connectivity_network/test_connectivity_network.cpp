@@ -14,13 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/connectivity/network/connectivity_network.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -33,6 +28,10 @@
 //=============================================================================================================
 
 #include <stdexcept>
+#include <vector>
+#include <string>
+#include <cmath>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -49,10 +48,8 @@ using FloatPair = std::pair<float, float>;
 // TEST CLASS
 //=============================================================================================================
 
-class TestConnectivityNetwork : public QObject
+class TestConnectivityNetwork
 {
-    Q_OBJECT
-
 private:
     //=========================================================================================================
     /**
@@ -89,8 +86,7 @@ private:
         return net;
     }
 
-private slots:
-
+public:
     //=========================================================================================================
     // NetworkNode
     //=========================================================================================================
@@ -98,21 +94,21 @@ private slots:
     void testNode()
     {
         NetworkNode node(Vector3f(1.0f, 2.0f, 3.0f));
-        QCOMPARE(node.position()(0), 1.0f);
-        QCOMPARE(node.position()(2), 3.0f);
-        QVERIFY(node.edges().empty());
+        MNE_COMPARE(node.position()(0), 1.0f);
+        MNE_COMPARE(node.position()(2), 3.0f);
+        MNE_VERIFY(node.edges().empty());
 
-        QVERIFY(!node.hub());
+        MNE_VERIFY(!node.hub());
         node.set_hub(true);
-        QVERIFY(node.hub());
+        MNE_VERIFY(node.hub());
     }
 
     void testNodeEdgeIndices()
     {
         const ConnectivityNetwork net = buildDiamond();
         // Node 3 is the end of edge 0 (1->3) and edge 2 (2->3)
-        QCOMPARE(net.nodes()[3].edges(), std::vector<int>({0, 2}));
-        QCOMPARE(net.nodes()[0].edges(), std::vector<int>({1, 3}));
+        MNE_COMPARE(net.nodes()[3].edges(), std::vector<int>({0, 2}));
+        MNE_COMPARE(net.nodes()[0].edges(), std::vector<int>({1, 3}));
     }
 
     //=========================================================================================================
@@ -122,56 +118,62 @@ private slots:
     void testEdgeConstruction()
     {
         NetworkEdge edge(0, 1, MatrixXd::Constant(1, 1, 0.75));
-        QCOMPARE(edge.source(), 0);
-        QCOMPARE(edge.target(), 1);
-        QVERIFY(edge.active());
-        QCOMPARE(edge.weight(), 0.75);
+        MNE_COMPARE(edge.source(), 0);
+        MNE_COMPARE(edge.target(), 1);
+        MNE_VERIFY(edge.active());
+        MNE_COMPARE(edge.weight(), 0.75);
 
         edge.set_active(false);
-        QVERIFY(!edge.active());
+        MNE_VERIFY(!edge.active());
         edge.set_weight(0.99);
-        QCOMPARE(edge.weight(), 0.99);
+        MNE_COMPARE(edge.weight(), 0.99);
     }
 
     void testEdgeAveragesAllWeights()
     {
-        const NetworkEdge edge(2, 5, (MatrixXd(1, 3) << 0.1, 0.5, 0.9).finished());
-        QVERIFY(qAbs(edge.weight() - 0.5) < 1e-12);
+        MatrixXd weights(1, 3);
+        weights << 0.1, 0.5, 0.9;
+        const NetworkEdge edge(2, 5, std::move(weights));
+        MNE_VERIFY(std::abs(edge.weight() - 0.5) < 1e-12);
     }
 
     void testEdgeFrequencyBins()
     {
-        NetworkEdge edge(0, 1, (MatrixXd(4, 1) << 0.1, 0.2, 0.3, 0.4).finished());
+        MatrixXd binWeights(4, 1);
+        binWeights << 0.1, 0.2, 0.3, 0.4;
+        NetworkEdge edge(0, 1, std::move(binWeights));
 
-        QCOMPARE(edge.frequency_bins(), IntPair(-1, -1));
-        QVERIFY(qAbs(edge.weight() - 0.25) < 1e-12);
+        MNE_COMPARE(edge.frequency_bins(), IntPair(-1, -1));
+        MNE_VERIFY(std::abs(edge.weight() - 0.25) < 1e-12);
 
         edge.set_frequency_bins({0, 1});
-        QCOMPARE(edge.frequency_bins(), IntPair(0, 1));
-        QVERIFY(qAbs(edge.weight() - 0.15) < 1e-12);
+        MNE_COMPARE(edge.frequency_bins(), IntPair(0, 1));
+        MNE_VERIFY(std::abs(edge.weight() - 0.15) < 1e-12);
 
         // A window reaching past the last bin is clipped
         edge.set_frequency_bins({2, 10});
-        QVERIFY(qAbs(edge.weight() - 0.35) < 1e-12);
+        MNE_VERIFY(std::abs(edge.weight() - 0.35) < 1e-12);
 
         // An invalid window keeps the previous weight
         edge.set_frequency_bins({3, 1});
-        QVERIFY(qAbs(edge.weight() - 0.35) < 1e-12);
+        MNE_VERIFY(std::abs(edge.weight() - 0.35) < 1e-12);
     }
 
     void testEdgeWeights()
     {
-        const NetworkEdge edge(0, 1, (MatrixXd(2, 2) << 0.1, 0.2, 0.3, 0.4).finished());
-        QCOMPARE(edge.weights().rows(), Index(2));
-        QCOMPARE(edge.weights().cols(), Index(2));
-        QCOMPARE(edge.weights()(0, 0), 0.1);
+        MatrixXd weights(2, 2);
+        weights << 0.1, 0.2, 0.3, 0.4;
+        const NetworkEdge edge(0, 1, std::move(weights));
+        MNE_COMPARE(edge.weights().rows(), Index(2));
+        MNE_COMPARE(edge.weights().cols(), Index(2));
+        MNE_COMPARE(edge.weights()(0, 0), 0.1);
     }
 
     void testEdgeZeroMatrix()
     {
         const NetworkEdge edge(0, 1, MatrixXd(0, 0));
-        QCOMPARE(edge.weights().size(), Index(1));
-        QCOMPARE(edge.weight(), 0.0);
+        MNE_COMPARE(edge.weights().size(), Index(1));
+        MNE_COMPARE(edge.weight(), 0.0);
     }
 
     //=========================================================================================================
@@ -181,43 +183,43 @@ private slots:
     void testEmptyNetwork()
     {
         ConnectivityNetwork net;
-        QVERIFY(net.empty());
-        QCOMPARE(net.method(), std::string("Unknown"));
-        QCOMPARE(net.weight_range(), DoublePair(0.0, 0.0));
-        QCOMPARE(net.degree_range(), IntPair(0, 0));
+        MNE_VERIFY(net.empty());
+        MNE_COMPARE(net.method(), std::string("Unknown"));
+        MNE_COMPARE(net.weight_range(), DoublePair(0.0, 0.0));
+        MNE_COMPARE(net.degree_range(), IntPair(0, 0));
 
         net.set_method("WPLI");
-        QCOMPARE(net.method(), std::string("WPLI"));
+        MNE_COMPARE(net.method(), std::string("WPLI"));
     }
 
     void testNetworkMethod()
     {
         const ConnectivityNetwork net("PLI", 0.5);
-        QCOMPARE(net.method(), std::string("PLI"));
-        QCOMPARE(net.threshold(), 0.5);
+        MNE_COMPARE(net.method(), std::string("PLI"));
+        MNE_COMPARE(net.threshold(), 0.5);
     }
 
     void testAddNodesAndEdges()
     {
         const ConnectivityNetwork net = buildDiamond();
-        QVERIFY(!net.empty());
-        QCOMPARE(net.nodes().size(), std::size_t(4));
-        QCOMPARE(net.edges().size(), std::size_t(4));
-        QCOMPARE(net.edge_count(), std::size_t(4));
-        QCOMPARE(net.edges()[0].source(), 1);
-        QCOMPARE(net.edges()[0].target(), 3);
+        MNE_VERIFY(!net.empty());
+        MNE_COMPARE(net.nodes().size(), std::size_t(4));
+        MNE_COMPARE(net.edges().size(), std::size_t(4));
+        MNE_COMPARE(net.edge_count(), std::size_t(4));
+        MNE_COMPARE(net.edges()[0].source(), 1);
+        MNE_COMPARE(net.edges()[0].target(), 3);
     }
 
     void testAddEdgeRejectsSelfLoopsAndInvalidNodes()
     {
         ConnectivityNetwork net = twoNodes();
         net.add_edge(NetworkEdge(1, 1, MatrixXd::Constant(1, 1, 0.9)));
-        QVERIFY(net.empty());
+        MNE_VERIFY(net.empty());
 
-        QVERIFY_THROWS_EXCEPTION(std::out_of_range, net.add_edge(NetworkEdge(0, 5, MatrixXd::Constant(1, 1, 0.7))));
-        QVERIFY_THROWS_EXCEPTION(std::out_of_range, net.add_edge(NetworkEdge(-1, 0, MatrixXd::Constant(1, 1, 0.7))));
-        QVERIFY(net.empty());
-        QVERIFY(net.nodes()[0].edges().empty());
+        MNE_VERIFY_THROWS_EXCEPTION(std::out_of_range, net.add_edge(NetworkEdge(0, 5, MatrixXd::Constant(1, 1, 0.7))));
+        MNE_VERIFY_THROWS_EXCEPTION(std::out_of_range, net.add_edge(NetworkEdge(-1, 0, MatrixXd::Constant(1, 1, 0.7))));
+        MNE_VERIFY(net.empty());
+        MNE_VERIFY(net.nodes()[0].edges().empty());
     }
 
     void testAddEdgeAppliesThreshold()
@@ -229,9 +231,9 @@ private slots:
         net.add_edge(NetworkEdge(0, 1, MatrixXd::Constant(1, 1, 0.2)));
         net.add_edge(NetworkEdge(1, 2, MatrixXd::Constant(1, 1, -0.7)));
 
-        QVERIFY(!net.edges()[0].active());
-        QVERIFY(net.edges()[1].active());
-        QCOMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(1));
+        MNE_VERIFY(!net.edges()[0].active());
+        MNE_VERIFY(net.edges()[1].active());
+        MNE_COMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(1));
     }
 
     void testCopiesAreIndependent()
@@ -241,10 +243,10 @@ private slots:
         copy.set_threshold(0.7);
         copy.normalize();
 
-        QVERIFY(original.edges()[1].active());
-        QCOMPARE(original.edges()[3].weight(), 0.8);
-        QCOMPARE(copy.edges()[3].weight(), 1.0);
-        QVERIFY(!copy.edges()[1].active());
+        MNE_VERIFY(original.edges()[1].active());
+        MNE_COMPARE(original.edges()[3].weight(), 0.8);
+        MNE_COMPARE(copy.edges()[3].weight(), 1.0);
+        MNE_VERIFY(!copy.edges()[1].active());
     }
 
     //=========================================================================================================
@@ -256,14 +258,14 @@ private slots:
         const ConnectivityNetwork net = buildDiamond();
         const MatrixXd C = net.connectivity_matrix();
 
-        QCOMPARE(C.rows(), Index(4));
-        QCOMPARE(C.diagonal().cwiseAbs().sum(), 0.0);
-        QCOMPARE(C(0, 1), 0.8);
-        QCOMPARE(C(1, 0), 0.8);
+        MNE_COMPARE(C.rows(), Index(4));
+        MNE_COMPARE(C.diagonal().cwiseAbs().sum(), 0.0);
+        MNE_COMPARE(C(0, 1), 0.8);
+        MNE_COMPARE(C(1, 0), 0.8);
 
         const MatrixXd upper = net.connectivity_matrix(EdgeSet::full, false);
-        QCOMPARE(upper(1, 0), 0.0);
-        QCOMPARE(upper(0, 1), 0.8);
+        MNE_COMPARE(upper(1, 0), 0.0);
+        MNE_COMPARE(upper(0, 1), 0.8);
     }
 
     void testThresholdedConnectivityMatrix()
@@ -272,13 +274,13 @@ private slots:
         net.set_threshold(0.4);
 
         const MatrixXd C = net.connectivity_matrix(EdgeSet::thresholded);
-        QCOMPARE(C(1, 3), 0.0);
-        QCOMPARE(C(3, 1), 0.0);
-        QCOMPARE(C(0, 1), 0.8);
+        MNE_COMPARE(C(1, 3), 0.0);
+        MNE_COMPARE(C(3, 1), 0.0);
+        MNE_COMPARE(C(0, 1), 0.8);
 
         const MatrixXd upper = net.connectivity_matrix(EdgeSet::thresholded, false);
-        QCOMPARE(upper(1, 0), 0.0);
-        QCOMPARE(upper(0, 1), 0.8);
+        MNE_COMPARE(upper(1, 0), 0.0);
+        MNE_COMPARE(upper(0, 1), 0.8);
     }
 
     //=========================================================================================================
@@ -289,12 +291,12 @@ private slots:
     {
         ConnectivityNetwork net = buildDiamond();
         net.set_threshold(0.4);
-        QCOMPARE(net.threshold(), 0.4);
-        QCOMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(3));
-        QVERIFY(!net.edges()[0].active());
+        MNE_COMPARE(net.threshold(), 0.4);
+        MNE_COMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(3));
+        MNE_VERIFY(!net.edges()[0].active());
 
         net.set_threshold(0.9);
-        QCOMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(0));
+        MNE_COMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(0));
     }
 
     //=========================================================================================================
@@ -304,29 +306,29 @@ private slots:
     void testDegree()
     {
         ConnectivityNetwork net = buildDiamond();
-        QCOMPARE(net.degree(0), 2);
-        QCOMPARE(net.degree(1, EdgeSet::full, EdgeDirection::in), 1);
-        QCOMPARE(net.degree(0, EdgeSet::full, EdgeDirection::out), 2);
-        QCOMPARE(net.degree(3, EdgeSet::full, EdgeDirection::in), 2);
+        MNE_COMPARE(net.degree(0), 2);
+        MNE_COMPARE(net.degree(1, EdgeSet::full, EdgeDirection::in), 1);
+        MNE_COMPARE(net.degree(0, EdgeSet::full, EdgeDirection::out), 2);
+        MNE_COMPARE(net.degree(3, EdgeSet::full, EdgeDirection::in), 2);
 
         net.set_threshold(0.4);
-        QCOMPARE(net.degree(0, EdgeSet::thresholded), 2);
-        QCOMPARE(net.degree(3, EdgeSet::thresholded), 1);
-        QCOMPARE(net.degree(3, EdgeSet::thresholded, EdgeDirection::in), 1);
-        QCOMPARE(net.degree(1, EdgeSet::thresholded, EdgeDirection::out), 0);
+        MNE_COMPARE(net.degree(0, EdgeSet::thresholded), 2);
+        MNE_COMPARE(net.degree(3, EdgeSet::thresholded), 1);
+        MNE_COMPARE(net.degree(3, EdgeSet::thresholded, EdgeDirection::in), 1);
+        MNE_COMPARE(net.degree(1, EdgeSet::thresholded, EdgeDirection::out), 0);
     }
 
     void testStrength()
     {
         ConnectivityNetwork net = buildDiamond();
-        QVERIFY(qAbs(net.strength(0) - 1.3) < 1e-12);
-        QVERIFY(qAbs(net.strength(1, EdgeSet::full, EdgeDirection::in) - 0.8) < 1e-12);
-        QVERIFY(qAbs(net.strength(0, EdgeSet::full, EdgeDirection::out) - 1.3) < 1e-12);
+        MNE_VERIFY(std::abs(net.strength(0) - 1.3) < 1e-12);
+        MNE_VERIFY(std::abs(net.strength(1, EdgeSet::full, EdgeDirection::in) - 0.8) < 1e-12);
+        MNE_VERIFY(std::abs(net.strength(0, EdgeSet::full, EdgeDirection::out) - 1.3) < 1e-12);
 
         net.set_threshold(0.4);
-        QVERIFY(qAbs(net.strength(0, EdgeSet::thresholded) - 1.3) < 1e-12);
-        QVERIFY(qAbs(net.strength(3, EdgeSet::thresholded, EdgeDirection::in) - 0.6) < 1e-12);
-        QCOMPARE(net.strength(1, EdgeSet::thresholded, EdgeDirection::out), 0.0);
+        MNE_VERIFY(std::abs(net.strength(0, EdgeSet::thresholded) - 1.3) < 1e-12);
+        MNE_VERIFY(std::abs(net.strength(3, EdgeSet::thresholded, EdgeDirection::in) - 0.6) < 1e-12);
+        MNE_COMPARE(net.strength(1, EdgeSet::thresholded, EdgeDirection::out), 0.0);
     }
 
     void testMixedDirections()
@@ -341,38 +343,38 @@ private slots:
         net.add_edge(NetworkEdge(4, 0, MatrixXd::Constant(1, 1, 1.5)));
         net.add_edge(NetworkEdge(3, 4, MatrixXd::Constant(1, 1, 8.0)));
 
-        QCOMPARE(net.degree(0), 4);
-        QCOMPARE(net.degree(0, EdgeSet::thresholded), 2);
-        QCOMPARE(net.degree(0, EdgeSet::full, EdgeDirection::in), 2);
-        QCOMPARE(net.degree(0, EdgeSet::thresholded, EdgeDirection::in), 2);
-        QCOMPARE(net.degree(0, EdgeSet::full, EdgeDirection::out), 2);
-        QCOMPARE(net.degree(0, EdgeSet::thresholded, EdgeDirection::out), 0);
+        MNE_COMPARE(net.degree(0), 4);
+        MNE_COMPARE(net.degree(0, EdgeSet::thresholded), 2);
+        MNE_COMPARE(net.degree(0, EdgeSet::full, EdgeDirection::in), 2);
+        MNE_COMPARE(net.degree(0, EdgeSet::thresholded, EdgeDirection::in), 2);
+        MNE_COMPARE(net.degree(0, EdgeSet::full, EdgeDirection::out), 2);
+        MNE_COMPARE(net.degree(0, EdgeSet::thresholded, EdgeDirection::out), 0);
 
-        QCOMPARE(net.strength(0), 4.25);
-        QCOMPARE(net.strength(0, EdgeSet::thresholded), 3.5);
-        QCOMPARE(net.strength(0, EdgeSet::full, EdgeDirection::in), 3.5);
-        QCOMPARE(net.strength(0, EdgeSet::full, EdgeDirection::out), 0.75);
+        MNE_COMPARE(net.strength(0), 4.25);
+        MNE_COMPARE(net.strength(0, EdgeSet::thresholded), 3.5);
+        MNE_COMPARE(net.strength(0, EdgeSet::full, EdgeDirection::in), 3.5);
+        MNE_COMPARE(net.strength(0, EdgeSet::full, EdgeDirection::out), 0.75);
     }
 
     void testTotalDegree()
     {
         ConnectivityNetwork net = buildDiamond();
-        QCOMPARE(net.total_degree(), 8);
+        MNE_COMPARE(net.total_degree(), 8);
         net.set_threshold(0.4);
-        QCOMPARE(net.total_degree(EdgeSet::thresholded), 6);
+        MNE_COMPARE(net.total_degree(EdgeSet::thresholded), 6);
     }
 
     void testDegreeRanges()
     {
         ConnectivityNetwork net = buildDiamond();
-        QCOMPARE(net.degree_range(), IntPair(2, 2));
-        QCOMPARE(net.degree_range(EdgeSet::full, EdgeDirection::in), IntPair(0, 2));
-        QCOMPARE(net.degree_range(EdgeSet::full, EdgeDirection::out), IntPair(0, 2));
+        MNE_COMPARE(net.degree_range(), IntPair(2, 2));
+        MNE_COMPARE(net.degree_range(EdgeSet::full, EdgeDirection::in), IntPair(0, 2));
+        MNE_COMPARE(net.degree_range(EdgeSet::full, EdgeDirection::out), IntPair(0, 2));
 
         net.set_threshold(0.4);
-        QCOMPARE(net.degree_range(EdgeSet::thresholded), IntPair(1, 2));
-        QCOMPARE(net.degree_range(EdgeSet::thresholded, EdgeDirection::in), IntPair(0, 1));
-        QCOMPARE(net.degree_range(EdgeSet::thresholded, EdgeDirection::out), IntPair(0, 2));
+        MNE_COMPARE(net.degree_range(EdgeSet::thresholded), IntPair(1, 2));
+        MNE_COMPARE(net.degree_range(EdgeSet::thresholded, EdgeDirection::in), IntPair(0, 1));
+        MNE_COMPARE(net.degree_range(EdgeSet::thresholded, EdgeDirection::out), IntPair(0, 2));
     }
 
     //=========================================================================================================
@@ -382,10 +384,10 @@ private slots:
     void testWeightRanges()
     {
         ConnectivityNetwork net = buildDiamond();
-        QCOMPARE(net.weight_range(), DoublePair(0.3, 0.8));
+        MNE_COMPARE(net.weight_range(), DoublePair(0.3, 0.8));
 
         net.set_threshold(0.4);
-        QCOMPARE(net.weight_range(EdgeSet::thresholded), DoublePair(0.4, 0.8));
+        MNE_COMPARE(net.weight_range(EdgeSet::thresholded), DoublePair(0.4, 0.8));
     }
 
     void testWeightRangeUsesMagnitudes()
@@ -393,7 +395,7 @@ private slots:
         ConnectivityNetwork net = twoNodes();
         net.add_edge(NetworkEdge(0, 1, MatrixXd::Constant(1, 1, -0.9)));
         net.add_edge(NetworkEdge(1, 0, MatrixXd::Constant(1, 1, 0.2)));
-        QCOMPARE(net.weight_range(), DoublePair(0.2, 0.9));
+        MNE_COMPARE(net.weight_range(), DoublePair(0.2, 0.9));
     }
 
     void testFrequencyRange()
@@ -404,27 +406,27 @@ private slots:
 
         const FloatPair unset(0.0f, 0.0f);
         net.set_frequency_range(3.0f, 1.0f);
-        QCOMPARE(net.frequency_range(), unset);
+        MNE_COMPARE(net.frequency_range(), unset);
         net.set_frequency_range(1.0f, 3.0f);
-        QCOMPARE(net.frequency_range(), unset);
+        MNE_COMPARE(net.frequency_range(), unset);
 
         net.set_sampling_frequency(8.0f);
-        QCOMPARE(net.sampling_frequency(), 8.0f);
+        MNE_COMPARE(net.sampling_frequency(), 8.0f);
         net.set_fft_size(4);
-        QCOMPARE(net.fft_size(), 4);
+        MNE_COMPARE(net.fft_size(), 4);
         net.set_frequency_range(1.0f, 5.0f);
-        QCOMPARE(net.frequency_range(), unset);
+        MNE_COMPARE(net.frequency_range(), unset);
         net.set_frequency_range(1.0f, 3.0f);
-        QCOMPARE(net.frequency_range(), unset);
+        MNE_COMPARE(net.frequency_range(), unset);
 
         // Scale factor fft/(sfreq/2) = 1, so 2..3 Hz maps to bins 2..3.
         net.set_used_freq_bins(4);
-        QCOMPARE(net.used_freq_bins(), 4);
+        MNE_COMPARE(net.used_freq_bins(), 4);
         net.set_frequency_range(2.0f, 3.0f);
-        QCOMPARE(net.frequency_range(), FloatPair(2.0f, 3.0f));
-        QCOMPARE(net.edges()[0].weight(), 0.875);
-        QCOMPARE(net.edges()[1].weight(), -0.25);
-        QCOMPARE(net.weight_range(), DoublePair(0.25, 0.875));
+        MNE_COMPARE(net.frequency_range(), FloatPair(2.0f, 3.0f));
+        MNE_COMPARE(net.edges()[0].weight(), 0.875);
+        MNE_COMPARE(net.edges()[1].weight(), -0.25);
+        MNE_COMPARE(net.weight_range(), DoublePair(0.25, 0.875));
     }
 
     void testNormalize()
@@ -433,10 +435,10 @@ private slots:
         net.set_threshold(0.4);
         net.normalize();
 
-        QCOMPARE(net.weight_range().second, 1.0);
-        QVERIFY(qAbs(net.weight_range().first - 0.3 / 0.8) < 1e-12);
-        QVERIFY(qAbs(net.threshold() - 0.5) < 1e-12);
-        QCOMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(3));
+        MNE_COMPARE(net.weight_range().second, 1.0);
+        MNE_VERIFY(std::abs(net.weight_range().first - 0.3 / 0.8) < 1e-12);
+        MNE_VERIFY(std::abs(net.threshold() - 0.5) < 1e-12);
+        MNE_COMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(3));
     }
 
     void testNormalizeNegativeWeights()
@@ -444,7 +446,7 @@ private slots:
         ConnectivityNetwork net = twoNodes();
         net.add_edge(NetworkEdge(0, 1, MatrixXd::Constant(1, 1, -0.5)));
         net.normalize();
-        QCOMPARE(net.edges()[0].weight(), -1.0);
+        MNE_COMPARE(net.edges()[0].weight(), -1.0);
     }
 
     void testNormalizeAllZeroIsNoOp()
@@ -452,7 +454,7 @@ private slots:
         ConnectivityNetwork net = twoNodes();
         net.add_edge(NetworkEdge(0, 1, MatrixXd::Constant(1, 1, 0.0)));
         net.normalize();
-        QCOMPARE(net.edges()[0].weight(), 0.0);
+        MNE_COMPARE(net.edges()[0].weight(), 0.0);
     }
 
     //=========================================================================================================
@@ -462,13 +464,12 @@ private slots:
     void testNetworkStyle()
     {
         ConnectivityNetwork net;
-        QCOMPARE(net.visualization_info().coloring, NetworkStyle::Coloring::colormap);
+        MNE_COMPARE(net.visualization_info().coloring, NetworkStyle::Coloring::colormap);
 
         net.set_visualization_info({.coloring = NetworkStyle::Coloring::fixed, .colormap = "Hot"});
-        QCOMPARE(net.visualization_info().coloring, NetworkStyle::Coloring::fixed);
-        QCOMPARE(net.visualization_info().colormap, std::string("Hot"));
+        MNE_COMPARE(net.visualization_info().coloring, NetworkStyle::Coloring::fixed);
+        MNE_COMPARE(net.visualization_info().colormap, std::string("Hot"));
     }
 };
 
-QTEST_GUILESS_MAIN(TestConnectivityNetwork)
-#include "test_connectivity_network.moc"
+MNE_TEST_MAIN(TestConnectivityNetwork, MNE_TEST(testNode), MNE_TEST(testNodeEdgeIndices), MNE_TEST(testEdgeConstruction), MNE_TEST(testEdgeAveragesAllWeights), MNE_TEST(testEdgeFrequencyBins), MNE_TEST(testEdgeWeights), MNE_TEST(testEdgeZeroMatrix), MNE_TEST(testEmptyNetwork), MNE_TEST(testNetworkMethod), MNE_TEST(testAddNodesAndEdges), MNE_TEST(testAddEdgeRejectsSelfLoopsAndInvalidNodes), MNE_TEST(testAddEdgeAppliesThreshold), MNE_TEST(testCopiesAreIndependent), MNE_TEST(testConnectivityMatrix), MNE_TEST(testThresholdedConnectivityMatrix), MNE_TEST(testThresholding), MNE_TEST(testDegree), MNE_TEST(testStrength), MNE_TEST(testMixedDirections), MNE_TEST(testTotalDegree), MNE_TEST(testDegreeRanges), MNE_TEST(testWeightRanges), MNE_TEST(testWeightRangeUsesMagnitudes), MNE_TEST(testFrequencyRange), MNE_TEST(testNormalize), MNE_TEST(testNormalizeNegativeWeights), MNE_TEST(testNormalizeAllZeroIsNoOp), MNE_TEST(testNetworkStyle))

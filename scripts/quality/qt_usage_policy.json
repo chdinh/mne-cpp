@@ -505,7 +505,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 131,
+    "max_qt_test": 126,
     "ceilings": {
       "test_acq_acquisition_device": {
         "tokens": 492,
@@ -771,28 +771,13 @@
         "qt_free": true
       },
       "test_connectivity_amplitude_envelope_correlation": {
-        "tokens": 31,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_connectivity_metrics": {
-        "tokens": 80,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_connectivity_network": {
-        "tokens": 136,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_core_annotation_event_utils": {
         "tokens": 54,
@@ -1710,12 +1695,7 @@
         "qt_test": true
       },
       "test_network_visualization": {
-        "tokens": 78,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_nifti_reader": {
         "qt_free": true
@@ -1871,12 +1851,7 @@
         "qt_free": true
       },
       "test_spectral_connectivity": {
-        "tokens": 26,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_stats_cluster_permutation_test": {
         "qt_free": true

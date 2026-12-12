@@ -14,14 +14,9 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/log.h>
 #include <mne/connectivity/network/connectivity_network.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -35,6 +30,9 @@
 
 #include <cmath>
 #include <numbers>
+#include <format>
+#include <string>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -95,14 +93,12 @@ static ConnectivityNetwork buildLinearNetwork(double w01, double w12)
  *
  * @brief Tests for the connectivity network visualization pipeline in ex_brain_view.
  */
-class TestNetworkVisualization : public QObject
+class TestNetworkVisualization
 {
-    Q_OBJECT
-
 public:
     TestNetworkVisualization();
 
-private slots:
+public:
     void initTestCase();
     void cleanupTestCase();
 
@@ -174,28 +170,28 @@ void TestNetworkVisualization::cleanupTestCase()
 
 void TestNetworkVisualization::testNetworkConstruction_data()
 {
-    QTest::addColumn<int>("numNodes");
-    QTest::addColumn<int>("expectedEdges");
+    mne::test::add_column<int>("numNodes");
+    mne::test::add_column<int>("expectedEdges");
 
     // n*(n-1)/2 edges for fully connected
-    QTest::newRow("3 nodes") << 3 << 3;
-    QTest::newRow("4 nodes") << 4 << 6;
-    QTest::newRow("5 nodes") << 5 << 10;
-    QTest::newRow("10 nodes") << 10 << 45;
-    QTest::newRow("20 nodes") << 20 << 190;
+    mne::test::new_row("3 nodes") << 3 << 3;
+    mne::test::new_row("4 nodes") << 4 << 6;
+    mne::test::new_row("5 nodes") << 5 << 10;
+    mne::test::new_row("10 nodes") << 10 << 45;
+    mne::test::new_row("20 nodes") << 20 << 190;
 }
 
 void TestNetworkVisualization::testNetworkConstruction()
 {
-    QFETCH(int, numNodes);
-    QFETCH(int, expectedEdges);
+    MNE_FETCH(int, numNodes);
+    MNE_FETCH(int, expectedEdges);
 
     ConnectivityNetwork net = buildTestNetwork(numNodes);
 
-    QVERIFY(!net.empty());
-    QCOMPARE(std::ssize(net.nodes()), numNodes);
-    QCOMPARE(net.connectivity_matrix(EdgeSet::full, false).rows(), Index(numNodes));
-    QCOMPARE(net.connectivity_matrix(EdgeSet::full, false).cols(), Index(numNodes));
+    MNE_VERIFY(!net.empty());
+    MNE_COMPARE(std::ssize(net.nodes()), numNodes);
+    MNE_COMPARE(net.connectivity_matrix(EdgeSet::full, false).rows(), Index(numNodes));
+    MNE_COMPARE(net.connectivity_matrix(EdgeSet::full, false).cols(), Index(numNodes));
 
     // Count total edges from the connectivity matrix upper triangle
     MatrixXd connMat = net.connectivity_matrix(EdgeSet::full, false);
@@ -206,7 +202,7 @@ void TestNetworkVisualization::testNetworkConstruction()
                 edgeCount++;
         }
     }
-    QCOMPARE(edgeCount, expectedEdges);
+    MNE_COMPARE(edgeCount, expectedEdges);
 }
 
 //=============================================================================================================
@@ -214,13 +210,13 @@ void TestNetworkVisualization::testNetworkConstruction()
 void TestNetworkVisualization::testNodePositions()
 {
     const auto& nodes = m_fullNet4.nodes();
-    QCOMPARE(nodes.size(), std::size_t(4));
+    MNE_COMPARE(nodes.size(), std::size_t(4));
 
     // Nodes are on a circle of radius 0.05m in the z = 0 plane
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         const float r = nodes[i].position().norm();
-        QVERIFY2(std::abs(r - 0.05f) < 1e-5f, qPrintable(QString("Node %1 radius %2 != 0.05").arg(i).arg(r)));
-        QCOMPARE(nodes[i].position()(2), 0.0f);
+        MNE_VERIFY2(std::abs(r - 0.05f) < 1e-5f, std::format("Node {} radius {} != 0.05", i, r));
+        MNE_COMPARE(nodes[i].position()(2), 0.0f);
     }
 }
 
@@ -233,11 +229,8 @@ void TestNetworkVisualization::testEdgeWeights()
 
     for (int i = 0; i < connMat.rows(); ++i) {
         for (int j = i + 1; j < connMat.cols(); ++j) {
-            QVERIFY2(connMat(i, j) > 0.0,
-                     qPrintable(QString("Edge (%1,%2) weight %3 should be > 0")
-                                    .arg(i)
-                                    .arg(j)
-                                    .arg(connMat(i, j))));
+            MNE_VERIFY2(connMat(i, j) > 0.0,
+                        std::format("Edge ({},{}) weight {} should be > 0", i, j, connMat(i, j)));
         }
     }
 }
@@ -248,23 +241,19 @@ void TestNetworkVisualization::testFullConnectivityMatrix()
 {
     // Mirrored version should be symmetric
     MatrixXd mirrored = m_fullNet10.connectivity_matrix();
-    QCOMPARE(mirrored.rows(), Index(10));
-    QCOMPARE(mirrored.cols(), Index(10));
+    MNE_COMPARE(mirrored.rows(), Index(10));
+    MNE_COMPARE(mirrored.cols(), Index(10));
 
     for (int i = 0; i < mirrored.rows(); ++i) {
         for (int j = 0; j < mirrored.cols(); ++j) {
-            QVERIFY2(std::abs(mirrored(i, j) - mirrored(j, i)) < 1e-10,
-                     qPrintable(QString("Asymmetric at (%1,%2): %3 vs %4")
-                                    .arg(i)
-                                    .arg(j)
-                                    .arg(mirrored(i, j))
-                                    .arg(mirrored(j, i))));
+            MNE_VERIFY2(std::abs(mirrored(i, j) - mirrored(j, i)) < 1e-10,
+                        std::format("Asymmetric at ({},{}): {} vs {}", i, j, mirrored(i, j), mirrored(j, i)));
         }
     }
 
     // Diagonal should be 0
     for (int i = 0; i < mirrored.rows(); ++i) {
-        QCOMPARE(mirrored(i, i), 0.0);
+        MNE_COMPARE(mirrored(i, i), 0.0);
     }
 }
 
@@ -278,7 +267,7 @@ void TestNetworkVisualization::testThresholdZero()
     net.set_threshold(0.0);
 
     // At threshold 0, all 10 edges of 5 nodes are active
-    QCOMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(10));
+    MNE_COMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(10));
 }
 
 //=============================================================================================================
@@ -296,15 +285,15 @@ void TestNetworkVisualization::testThresholdMax()
 
     // Set threshold above max weight -> no edges should survive
     net.set_threshold(minMax.second + 1.0);
-    QCOMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(0));
+    MNE_COMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(0));
 
     // Set threshold between min and max -> some edges filtered
     double midThresh = (minMax.first + minMax.second) / 2.0;
     net.set_threshold(midThresh);
     const auto activeMid = net.edge_count(EdgeSet::thresholded);
     Log::debug("  Mid threshold {} -> active: {}", midThresh, activeMid);
-    QVERIFY2(activeMid > 0 && activeMid < 10,
-             qPrintable(QString("Expected partial filtering, got %1 of 10").arg(activeMid)));
+    MNE_VERIFY2(activeMid > 0 && activeMid < 10,
+                std::format("Expected partial filtering, got {} of 10", activeMid));
 }
 
 //=============================================================================================================
@@ -326,21 +315,18 @@ void TestNetworkVisualization::testThresholdProgressive()
         Log::debug("  Threshold {} -> active: {}", t, activeCount);
 
         // Active count should be monotonically non-increasing as threshold rises
-        QVERIFY2(activeCount <= prevActive,
-                 qPrintable(QString("Active edges increased from %1 to %2 at threshold %3")
-                                .arg(prevActive)
-                                .arg(activeCount)
-                                .arg(t)));
+        MNE_VERIFY2(activeCount <= prevActive,
+                    std::format("Active edges increased from {} to {} at threshold {}", prevActive, activeCount, t));
         prevActive = activeCount;
     }
 
     // At threshold = max weight, at most a few edges with exactly max weight remain
     net.set_threshold(minMax.second);
-    QVERIFY(net.edge_count(EdgeSet::thresholded) <= std::size_t(15));
+    MNE_VERIFY(net.edge_count(EdgeSet::thresholded) <= std::size_t(15));
 
     // Above max weight, no edges remain
     net.set_threshold(minMax.second + 1.0);
-    QCOMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(0));
+    MNE_COMPARE(net.edge_count(EdgeSet::thresholded), std::size_t(0));
 }
 
 //=============================================================================================================
@@ -352,7 +338,7 @@ void TestNetworkVisualization::testThresholdDegreeUpdate()
     // At threshold 0, all nodes should have degree 3 (connected to all others)
     net.set_threshold(0.0);
     for (int i = 0; i < 4; ++i) {
-        QCOMPARE(net.degree(i, EdgeSet::thresholded), 3);
+        MNE_COMPARE(net.degree(i, EdgeSet::thresholded), 3);
     }
 
     // Use a threshold between min and max weight to filter some edges
@@ -367,11 +353,8 @@ void TestNetworkVisualization::testThresholdDegreeUpdate()
             anyDecreased = true;
         }
     }
-    QVERIFY2(anyDecreased,
-             qPrintable(QString("At threshold %1 (mid of %2–%3), some degrees should decrease")
-                            .arg(midThresh)
-                            .arg(minMax.first)
-                            .arg(minMax.second)));
+    MNE_VERIFY2(anyDecreased,
+                std::format("At threshold {} (mid of {}–{}), some degrees should decrease", midThresh, minMax.first, minMax.second));
 }
 
 //=============================================================================================================
@@ -383,8 +366,8 @@ void TestNetworkVisualization::testNetworkStyle()
     ConnectivityNetwork net = buildTestNetwork(4);
 
     // Default visualization info
-    QCOMPARE(net.visualization_info().coloring, NetworkStyle::Coloring::colormap);
-    QVERIFY(!net.visualization_info().colormap.empty());
+    MNE_COMPARE(net.visualization_info().coloring, NetworkStyle::Coloring::colormap);
+    MNE_VERIFY(!net.visualization_info().colormap.empty());
 
     net.set_visualization_info({.coloring = NetworkStyle::Coloring::fixed,
                                 .colormap = "Hot",
@@ -392,10 +375,10 @@ void TestNetworkVisualization::testNetworkStyle()
                                 .edge_color = Vector4i(0, 0, 255, 128)});
 
     const NetworkStyle& retrieved = net.visualization_info();
-    QCOMPARE(retrieved.coloring, NetworkStyle::Coloring::fixed);
-    QCOMPARE(retrieved.colormap, std::string("Hot"));
-    QCOMPARE(retrieved.node_color, Vector4i(0, 255, 0, 255));
-    QCOMPARE(retrieved.edge_color, Vector4i(0, 0, 255, 128));
+    MNE_COMPARE(retrieved.coloring, NetworkStyle::Coloring::fixed);
+    MNE_COMPARE(retrieved.colormap, std::string("Hot"));
+    MNE_COMPARE(retrieved.node_color, Vector4i(0, 255, 0, 255));
+    MNE_COMPARE(retrieved.edge_color, Vector4i(0, 0, 255, 128));
 }
 
 //=============================================================================================================
@@ -409,9 +392,9 @@ void TestNetworkVisualization::testLinearNetworkDegrees()
     // Node 1: degree 2 (connected to 0 and 2)
     // Node 2: degree 1 (connected to 1)
     m_linearNet.set_threshold(0.0);
-    QCOMPARE(m_linearNet.degree(0, EdgeSet::thresholded), 1);
-    QCOMPARE(m_linearNet.degree(1, EdgeSet::thresholded), 2);
-    QCOMPARE(m_linearNet.degree(2, EdgeSet::thresholded), 1);
+    MNE_COMPARE(m_linearNet.degree(0, EdgeSet::thresholded), 1);
+    MNE_COMPARE(m_linearNet.degree(1, EdgeSet::thresholded), 2);
+    MNE_COMPARE(m_linearNet.degree(2, EdgeSet::thresholded), 1);
 }
 
 //=============================================================================================================
@@ -419,7 +402,7 @@ void TestNetworkVisualization::testLinearNetworkDegrees()
 void TestNetworkVisualization::testLinearNetworkEdgeIds()
 {
     m_linearNet.set_threshold(0.0);
-    QCOMPARE(m_linearNet.edge_count(EdgeSet::thresholded), std::size_t(2));
+    MNE_COMPARE(m_linearNet.edge_count(EdgeSet::thresholded), std::size_t(2));
 
     // Verify edge endpoint IDs
     bool foundEdge01 = false, foundEdge12 = false;
@@ -432,8 +415,8 @@ void TestNetworkVisualization::testLinearNetworkEdgeIds()
             foundEdge12 = true;
     }
 
-    QVERIFY2(foundEdge01, "Edge 0-1 should exist");
-    QVERIFY2(foundEdge12, "Edge 1-2 should exist");
+    MNE_VERIFY2(foundEdge01, "Edge 0-1 should exist");
+    MNE_VERIFY2(foundEdge12, "Edge 1-2 should exist");
 }
 
 //=============================================================================================================
@@ -443,8 +426,8 @@ void TestNetworkVisualization::testLinearNetworkEdgeIds()
 void TestNetworkVisualization::testEmptyNetwork()
 {
     ConnectivityNetwork net;
-    QVERIFY(net.empty());
-    QVERIFY(net.nodes().empty());
+    MNE_VERIFY(net.empty());
+    MNE_VERIFY(net.nodes().empty());
 }
 
 //=============================================================================================================
@@ -455,9 +438,9 @@ void TestNetworkVisualization::testSingleNode()
     net.add_node(Vector3f::Zero());
 
     // A network needs both nodes and edges to be non-empty
-    QVERIFY(net.empty());
-    QCOMPARE(net.nodes().size(), std::size_t(1));
-    QCOMPARE(net.degree(0, EdgeSet::thresholded), 0);
+    MNE_VERIFY(net.empty());
+    MNE_COMPARE(net.nodes().size(), std::size_t(1));
+    MNE_COMPARE(net.degree(0, EdgeSet::thresholded), 0);
 }
 
 //=============================================================================================================
@@ -470,9 +453,9 @@ void TestNetworkVisualization::testTwoNodes()
     net.add_edge(NetworkEdge(0, 1, MatrixXd::Constant(1, 1, 0.75)));
 
     net.set_threshold(0.0);
-    QCOMPARE(net.degree(0, EdgeSet::thresholded), 1);
-    QCOMPARE(net.degree(1, EdgeSet::thresholded), 1);
-    QCOMPARE(net.edges()[0].weight(), 0.75);
+    MNE_COMPARE(net.degree(0, EdgeSet::thresholded), 1);
+    MNE_COMPARE(net.degree(1, EdgeSet::thresholded), 1);
+    MNE_COMPARE(net.edges()[0].weight(), 0.75);
 }
 
 //=============================================================================================================
@@ -491,16 +474,16 @@ void TestNetworkVisualization::testMinMaxWeights()
     Log::debug("  Thresholded weights: min = {} max = {}", minMaxThresh.first, minMaxThresh.second);
 
     // Min should be less than max
-    QVERIFY(minMaxFull.first <= minMaxFull.second);
-    QVERIFY(minMaxThresh.first <= minMaxThresh.second);
+    MNE_VERIFY(minMaxFull.first <= minMaxFull.second);
+    MNE_VERIFY(minMaxThresh.first <= minMaxThresh.second);
 
     // Both min and max should be positive (our weights are 1/distance)
-    QVERIFY(minMaxFull.first > 0.0);
-    QVERIFY(minMaxFull.second > 0.0);
+    MNE_VERIFY(minMaxFull.first > 0.0);
+    MNE_VERIFY(minMaxFull.second > 0.0);
 
     // The thresholded range is {threshold, full max weight}; at threshold 0, .first = 0.0.
-    QVERIFY(std::abs(minMaxThresh.first - 0.0) < 1e-10);
-    QVERIFY(std::abs(minMaxFull.second - minMaxThresh.second) < 1e-10);
+    MNE_VERIFY(std::abs(minMaxThresh.first - 0.0) < 1e-10);
+    MNE_VERIFY(std::abs(minMaxFull.second - minMaxThresh.second) < 1e-10);
 }
 
 //=============================================================================================================
@@ -512,21 +495,20 @@ void TestNetworkVisualization::testMinMaxDegrees()
     net.set_threshold(0.0);
 
     std::pair<int, int> minMaxDeg = net.degree_range();
-    QCOMPARE(minMaxDeg.first, 3);
-    QCOMPARE(minMaxDeg.second, 3);
+    MNE_COMPARE(minMaxDeg.first, 3);
+    MNE_COMPARE(minMaxDeg.second, 3);
 
     std::pair<int, int> minMaxThreshDeg = net.degree_range(EdgeSet::thresholded);
-    QCOMPARE(minMaxThreshDeg.first, 3);
-    QCOMPARE(minMaxThreshDeg.second, 3);
+    MNE_COMPARE(minMaxThreshDeg.first, 3);
+    MNE_COMPARE(minMaxThreshDeg.second, 3);
 
     // Linear network: degrees are 1, 2, 1
     m_linearNet.set_threshold(0.0);
     std::pair<int, int> linearDeg = m_linearNet.degree_range();
-    QCOMPARE(linearDeg.first, 1);
-    QCOMPARE(linearDeg.second, 2);
+    MNE_COMPARE(linearDeg.first, 1);
+    MNE_COMPARE(linearDeg.second, 2);
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestNetworkVisualization)
-#include "test_network_visualization.moc"
+MNE_TEST_MAIN(TestNetworkVisualization, MNE_TEST_DATA(testNetworkConstruction), MNE_TEST(testNodePositions), MNE_TEST(testEdgeWeights), MNE_TEST(testFullConnectivityMatrix), MNE_TEST(testThresholdZero), MNE_TEST(testThresholdMax), MNE_TEST(testThresholdProgressive), MNE_TEST(testThresholdDegreeUpdate), MNE_TEST(testNetworkStyle), MNE_TEST(testLinearNetworkDegrees), MNE_TEST(testLinearNetworkEdgeIds), MNE_TEST(testEmptyNetwork), MNE_TEST(testSingleNode), MNE_TEST(testTwoNodes), MNE_TEST(testMinMaxWeights), MNE_TEST(testMinMaxDegrees))
