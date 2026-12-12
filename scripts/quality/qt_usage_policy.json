@@ -513,7 +513,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 269,
+    "max_qt_test": 263,
     "ceilings": {
       "test_acq_acquisition_device": {
         "tokens": 492,
@@ -1958,52 +1958,22 @@
         "qt_test": true
       },
       "test_math_kmeans": {
-        "tokens": 227,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_math_matrix_io": {
-        "tokens": 74,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_math_multitaper": {
-        "tokens": 58,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_math_numerics": {
-        "tokens": 147,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_math_sphere": {
-        "tokens": 23,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_math_warp": {
-        "tokens": 29,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mesh_interpolation": {
         "tokens": 20,

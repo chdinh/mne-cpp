@@ -2,19 +2,21 @@
 // Copyright (c) 2010-2026 MNE-CPP Authors
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <Eigen/Dense>
-#include <QTemporaryFile>
+#include <mne/base/temporary_directory.h>
 #include <mne/math/warp.h>
+
+#include <cmath>
+#include <fstream>
+#include <vector>
 
 using namespace mne;
 using namespace Eigen;
 
-class TestMathWarp : public QObject
+class TestMathWarp
 {
-    Q_OBJECT
-
-private slots:
+public:
     void testIdentityWarp()
     {
         // When source and destination landmarks are the same, warp should be identity
@@ -27,12 +29,12 @@ private slots:
 
         Warp warp;
         MatrixXf result = warp.calculate(landmarks, landmarks, vertices);
-        QCOMPARE(result.rows(), 3);
-        QCOMPARE(result.cols(), 3);
+        MNE_COMPARE(result.rows(), 3);
+        MNE_COMPARE(result.cols(), 3);
         // Result should be close to vertices
         for (int i = 0; i < 3; ++i) {
             for (int j = 0; j < 3; ++j) {
-                QVERIFY(std::abs(result(i, j) - vertices(i, j)) < 0.01f);
+                MNE_VERIFY(std::abs(result(i, j) - vertices(i, j)) < 0.01f);
             }
         }
     }
@@ -51,10 +53,10 @@ private slots:
 
         Warp warp;
         MatrixXf result = warp.calculate(sLm, dLm, vertices);
-        QCOMPARE(result.rows(), 2);
+        MNE_COMPARE(result.rows(), 2);
         // X coordinates should be shifted by ~1
         for (int i = 0; i < 2; ++i) {
-            QVERIFY(std::abs(result(i, 0) - (vertices(i, 0) + 1.0f)) < 0.5f);
+            MNE_VERIFY(std::abs(result(i, 0) - (vertices(i, 0) + 1.0f)) < 0.5f);
         }
     }
 
@@ -74,10 +76,10 @@ private slots:
         Warp warp;
         warp.calculate(sLm, dLm, vertList);
         // After identity warp, vertices should be close to original
-        QCOMPARE(vertList[0].rows(), 3);
+        MNE_COMPARE(vertList[0].rows(), 3);
         for (int i = 0; i < 3; ++i) {
             for (int j = 0; j < 3; ++j) {
-                QVERIFY(qAbs(vertList[0](i, j) - v1(i, j)) < 0.1f);
+                MNE_VERIFY(std::abs(vertList[0](i, j) - v1(i, j)) < 0.1f);
             }
         }
     }
@@ -98,7 +100,7 @@ private slots:
         Warp warp;
         warp.calculate(sLm, dLm, vertList);
         // The result should be shifted approximately +1 in x
-        QVERIFY(vertList[0](0, 0) > 1.0f);
+        MNE_VERIFY(vertList[0](0, 0) > 1.0f);
     }
 
     void testCalculateList()
@@ -117,47 +119,47 @@ private slots:
 
         Warp warp;
         warp.calculate(sLm, dLm, vertList);
-        QCOMPARE(vertList.size(), std::size_t{2});
-        QCOMPARE(vertList[0].rows(), 3);
-        QCOMPARE(vertList[1].rows(), 2);
+        MNE_COMPARE(vertList.size(), std::size_t{2});
+        MNE_COMPARE(vertList[0].rows(), 3);
+        MNE_COMPARE(vertList[1].rows(), 2);
     }
 
     void testReadsLmQString()
     {
         // Create a temp electrode file
-        QTemporaryFile tmpFile;
-        tmpFile.setAutoRemove(true);
-        QVERIFY(tmpFile.open());
-        QTextStream out(&tmpFile);
+        const mne::TemporaryDirectory dir("test_math_warp");
+        const std::filesystem::path tmpFile = dir.file_path("electrodes.txt");
+        std::ofstream out(tmpFile);
+        MNE_VERIFY(out.is_open());
         out << "3\n";
         out << "Fp1 -0.0309 0.0838 -0.0017\n";
         out << "Fp2 0.0303 0.0838 -0.0017\n";
         out << "F3 -0.0537 0.0556 0.0404\n";
-        tmpFile.close();
+        out.close();
 
         Warp warp;
-        MatrixXf electrodes = warp.readsLm(tmpFile.fileName().toStdString());
-        QCOMPARE(electrodes.rows(), 3);
-        QCOMPARE(electrodes.cols(), 3);
-        QVERIFY(std::abs(electrodes(0, 0) - (-0.0309f)) < 0.001f);
+        MatrixXf electrodes = warp.readsLm(tmpFile.string());
+        MNE_COMPARE(electrodes.rows(), 3);
+        MNE_COMPARE(electrodes.cols(), 3);
+        MNE_VERIFY(std::abs(electrodes(0, 0) - (-0.0309f)) < 0.001f);
     }
 
     void testReadsLmStdString()
     {
-        QTemporaryFile tmpFile;
-        tmpFile.setAutoRemove(true);
-        QVERIFY(tmpFile.open());
-        QTextStream out(&tmpFile);
+        const mne::TemporaryDirectory dir("test_math_warp");
+        const std::filesystem::path tmpFile = dir.file_path("electrodes.txt");
+        std::ofstream out(tmpFile);
+        MNE_VERIFY(out.is_open());
         out << "2\n";
         out << "E1 1.0 2.0 3.0\n";
         out << "E2 4.0 5.0 6.0\n";
-        tmpFile.close();
+        out.close();
 
         Warp warp;
-        MatrixXf electrodes = warp.readsLm(tmpFile.fileName().toStdString());
-        QCOMPARE(electrodes.rows(), 2);
-        QCOMPARE(electrodes.cols(), 3);
-        QVERIFY(std::abs(electrodes(1, 2) - 6.0f) < 0.001f);
+        MatrixXf electrodes = warp.readsLm(tmpFile.string());
+        MNE_COMPARE(electrodes.rows(), 2);
+        MNE_COMPARE(electrodes.cols(), 3);
+        MNE_VERIFY(std::abs(electrodes(1, 2) - 6.0f) < 0.001f);
     }
 
     void testScalingWarp()
@@ -174,10 +176,9 @@ private slots:
         MatrixXf result = warp.calculate(sLm, dLm, vertices);
         // Result should be approximately (1,1,1)
         for (int j = 0; j < 3; ++j) {
-            QVERIFY(std::abs(result(0, j) - 1.0f) < 0.5f);
+            MNE_VERIFY(std::abs(result(0, j) - 1.0f) < 0.5f);
         }
     }
 };
 
-QTEST_GUILESS_MAIN(TestMathWarp)
-#include "test_math_warp.moc"
+MNE_TEST_MAIN(TestMathWarp, MNE_TEST(testIdentityWarp), MNE_TEST(testTranslationWarp), MNE_TEST(testCalculateIdentity), MNE_TEST(testCalculateTranslation), MNE_TEST(testCalculateList), MNE_TEST(testReadsLmQString), MNE_TEST(testReadsLmStdString), MNE_TEST(testScalingWarp))

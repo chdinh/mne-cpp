@@ -14,16 +14,9 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/math/sphere.h>
 #include <mne/base/log.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QCoreApplication>
-#include <QObject>
-#include <QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -52,14 +45,12 @@ using namespace Eigen;
  *        and validates that the fitting algorithms recover those parameters.
  *        Inspired by mne-python test_surface.py which tests geometric fitting with known ground truth.
  */
-class TestSphere : public QObject
+class TestSphere
 {
-    Q_OBJECT
-
 public:
     TestSphere();
 
-private slots:
+public:
     void initTestCase();
 
     // Constructor and accessors
@@ -131,8 +122,8 @@ void TestSphere::testConstructor()
     Vector3f c(1.0f, 2.0f, 3.0f);
     Sphere s(c, 5.0f);
 
-    QVERIFY((s.center() - c).norm() < m_fEpsilon);
-    QVERIFY(std::abs(s.radius() - 5.0f) < m_fEpsilon);
+    MNE_VERIFY((s.center() - c).norm() < m_fEpsilon);
+    MNE_VERIFY(std::abs(s.radius() - 5.0f) < m_fEpsilon);
 }
 
 //=============================================================================================================
@@ -146,8 +137,8 @@ void TestSphere::testFitSphereUnitSphere()
 
     Sphere fitted = Sphere::fit_sphere(points);
 
-    QVERIFY((fitted.center() - center).norm() < m_fEpsilon);
-    QVERIFY(std::abs(fitted.radius() - radius) < m_fEpsilon);
+    MNE_VERIFY((fitted.center() - center).norm() < m_fEpsilon);
+    MNE_VERIFY(std::abs(fitted.radius() - radius) < m_fEpsilon);
 }
 
 //=============================================================================================================
@@ -161,8 +152,8 @@ void TestSphere::testFitSphereOffsetSphere()
 
     Sphere fitted = Sphere::fit_sphere(points);
 
-    QVERIFY((fitted.center() - center).norm() < m_fEpsilon);
-    QVERIFY(std::abs(fitted.radius() - radius) < m_fEpsilon);
+    MNE_VERIFY((fitted.center() - center).norm() < m_fEpsilon);
+    MNE_VERIFY(std::abs(fitted.radius() - radius) < m_fEpsilon);
 }
 
 //=============================================================================================================
@@ -188,8 +179,8 @@ void TestSphere::testFitSphereNoisyData()
     Sphere fitted = Sphere::fit_sphere(points);
 
     // With noise, allow 1mm tolerance
-    QVERIFY((fitted.center() - center).norm() < 0.001f);
-    QVERIFY(std::abs(fitted.radius() - radius) < 0.001f);
+    MNE_VERIFY((fitted.center() - center).norm() < 0.001f);
+    MNE_VERIFY(std::abs(fitted.radius() - radius) < 0.001f);
 }
 
 //=============================================================================================================
@@ -211,15 +202,15 @@ void TestSphere::testFitSphereSimplex()
     // Simplex fit should recover center and radius within 5mm.
     // The Nelder-Mead simplex is less precise than the analytical fit;
     // 5 mm is still a meaningful accuracy check.
-    QVERIFY2(fitted.radius() > 0.0f, "Simplex fit did not converge");
-    QVERIFY((fitted.center() - center).norm() < 0.005f);
-    QVERIFY(std::abs(fitted.radius() - radius) < 0.005f);
+    MNE_VERIFY2(fitted.radius() > 0.0f, "Simplex fit did not converge");
+    MNE_VERIFY((fitted.center() - center).norm() < 0.005f);
+    MNE_VERIFY(std::abs(fitted.radius() - radius) < 0.005f);
 
     // No points, no sphere
-    QCOMPARE(Sphere::fit_sphere_simplex(MatrixX3f(0, 3), 0.005).radius(), 0.0f);
+    MNE_COMPARE(Sphere::fit_sphere_simplex(MatrixX3f(0, 3), 0.005).radius(), 0.0f);
     // A failed fit is a zero sphere, not an indeterminate centre
     const Sphere failed = Sphere::fit_sphere_simplex(MatrixX3f(0, 3), 0.005);
-    QCOMPARE(failed.center(), Vector3f::Zero().eval());
+    MNE_COMPARE(failed.center(), Vector3f::Zero().eval());
 }
 
 //=============================================================================================================
@@ -235,11 +226,11 @@ void TestSphere::testFitSphereToPointsEigen()
     float R = 0.0f;
 
     bool success = Sphere::fit_sphere_to_points(points, 0.02f, r0, R);
-    QVERIFY(success);
-    QVERIFY(std::abs(R - radius) < 0.005f);
+    MNE_VERIFY(success);
+    MNE_VERIFY(std::abs(R - radius) < 0.005f);
 
     Vector3f fitted_center(r0(0), r0(1), r0(2));
-    QVERIFY((fitted_center - center).norm() < 0.005f);
+    MNE_VERIFY((fitted_center - center).norm() < 0.005f);
 }
 
 //=============================================================================================================
@@ -268,9 +259,9 @@ void TestSphere::testFitSphereToPointsRawPtr()
     float R = 0.0f;
 
     bool success = Sphere::fit_sphere_to_points(rr, np, 0.02f, r0, &R);
-    QVERIFY(success);
-    QVERIFY(std::abs(R - radius) < 0.005f);
-    QVERIFY(!Sphere::fit_sphere_to_points(rr, 0, 0.02f, r0, &R));
+    MNE_VERIFY(success);
+    MNE_VERIFY(std::abs(R - radius) < 0.005f);
+    MNE_VERIFY(!Sphere::fit_sphere_to_points(rr, 0, 0.02f, r0, &R));
 
     // Cleanup
     for (int i = 0; i < np; ++i)
@@ -289,5 +280,4 @@ void TestSphere::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestSphere)
-#include "test_math_sphere.moc"
+MNE_TEST_MAIN(TestSphere, MNE_TEST(testConstructor), MNE_TEST(testFitSphereUnitSphere), MNE_TEST(testFitSphereOffsetSphere), MNE_TEST(testFitSphereNoisyData), MNE_TEST(testFitSphereSimplex), MNE_TEST(testFitSphereToPointsEigen), MNE_TEST(testFitSphereToPointsRawPtr))

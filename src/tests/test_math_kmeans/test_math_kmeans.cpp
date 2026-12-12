@@ -2,12 +2,15 @@
 // Copyright (c) 2010-2026 MNE-CPP Authors
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
 #include <Eigen/Dense>
 #include <mne/math/kmeans.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <format>
+#include <limits>
+#include <string>
 #include <numeric>
 #include <cmath>
 #include <vector>
@@ -18,10 +21,8 @@ using namespace Eigen;
 // Every KMeans with random starting centroids is seeded, so each run takes the same path
 constexpr std::uint32_t kSeed = 42;
 
-class TestMathKMeans : public QObject
+class TestMathKMeans
 {
-    Q_OBJECT
-
 private:
     // Generate 2D blobs with known cluster centers
     MatrixXd generateBlobs(int pointsPerCluster, int k)
@@ -39,7 +40,7 @@ private:
         return data;
     }
 
-private slots:
+public:
     void initTestCase()
     {
         srand(42);
@@ -55,11 +56,11 @@ private slots:
         VectorXd sumD;
 
         bool ok = kmeans.calculate(X, 3, idx, C, sumD, D);
-        QVERIFY(ok);
-        QCOMPARE(idx.size(), 60);
-        QCOMPARE(C.rows(), 3);
-        QCOMPARE(C.cols(), 2);
-        QCOMPARE(sumD.size(), 3);
+        MNE_VERIFY(ok);
+        MNE_COMPARE(idx.size(), 60);
+        MNE_COMPARE(C.rows(), 3);
+        MNE_COMPARE(C.cols(), 2);
+        MNE_COMPARE(sumD.size(), 3);
     }
 
     void testCalculateCityblock()
@@ -72,9 +73,9 @@ private slots:
         VectorXd sumD;
 
         bool ok = kmeans.calculate(X, 2, idx, C, sumD, D);
-        QVERIFY(ok);
-        QCOMPARE(idx.size(), 30);
-        QCOMPARE(C.rows(), 2);
+        MNE_VERIFY(ok);
+        MNE_COMPARE(idx.size(), 30);
+        MNE_COMPARE(C.rows(), 2);
     }
 
     void testCalculateCosine()
@@ -98,8 +99,8 @@ private slots:
         VectorXd sumD;
 
         bool ok = kmeans.calculate(X, 3, idx, C, sumD, D);
-        QVERIFY(ok);
-        QCOMPARE(idx.size(), 30);
+        MNE_VERIFY(ok);
+        MNE_COMPARE(idx.size(), 30);
     }
 
     void testCalculateCorrelation()
@@ -116,8 +117,8 @@ private slots:
         VectorXd sumD;
 
         bool ok = kmeans.calculate(X, 2, idx, C, sumD, D);
-        QVERIFY(ok);
-        QCOMPARE(idx.size(), 20);
+        MNE_VERIFY(ok);
+        MNE_COMPARE(idx.size(), 20);
     }
 
     void testCalculateUniformStart()
@@ -130,8 +131,8 @@ private slots:
         VectorXd sumD;
 
         bool ok = kmeans.calculate(X, 3, idx, C, sumD, D);
-        QVERIFY(ok);
-        QCOMPARE(idx.size(), 45);
+        MNE_VERIFY(ok);
+        MNE_COMPARE(idx.size(), 45);
     }
 
     void testCalculateOnlineFalse()
@@ -144,8 +145,8 @@ private slots:
         VectorXd sumD;
 
         bool ok = kmeans.calculate(X, 2, idx, C, sumD, D);
-        QVERIFY(ok);
-        QCOMPARE(idx.size(), 30);
+        MNE_VERIFY(ok);
+        MNE_COMPARE(idx.size(), 30);
     }
 
     void testCalculateMultipleReplicates()
@@ -158,34 +159,34 @@ private slots:
         VectorXd sumD;
 
         bool ok = kmeans.calculate(X, 3, idx, C, sumD, D);
-        QVERIFY(ok);
-        QCOMPARE(idx.size(), 45);
+        MNE_VERIFY(ok);
+        MNE_COMPARE(idx.size(), 45);
     }
 
     void testSameClustersOnEveryPlatform_data()
     {
-        QTest::addColumn<QString>("distance");
-        QTest::addColumn<QString>("start");
-        QTest::addColumn<int>("replicates");
-        QTest::addColumn<int>("k");
-        QTest::addColumn<uint>("seed");
-        QTest::addColumn<QString>("labels");
+        mne::test::add_column<std::string>("distance");
+        mne::test::add_column<std::string>("start");
+        mne::test::add_column<int>("replicates");
+        mne::test::add_column<int>("k");
+        mne::test::add_column<unsigned>("seed");
+        mne::test::add_column<std::string>("labels");
         // Computed with libc++ and libstdc++ alike; before the starts used portable_random.h the two gave other
         // clusters for "sample" and "cluster" (the clustered forward solutions of ex_plot_source_estimate differed
         // between macOS and Linux)
-        QTest::newRow("cityblock sample") << "cityblock" << "sample" << 5 << 6 << 42u << "1021305031552215022000101000345431552215";
-        QTest::newRow("sqeuclidean uniform") << "sqeuclidean" << "uniform" << 3 << 4 << 7u << "0330201320112201322133030333211320112201";
-        QTest::newRow("cityblock cluster") << "cityblock" << "cluster" << 2 << 5 << 3u << "2042103012334423044300202000133012334423";
+        mne::test::new_row("cityblock sample") << "cityblock" << "sample" << 5 << 6 << 42u << "1021305031552215022000101000345431552215";
+        mne::test::new_row("sqeuclidean uniform") << "sqeuclidean" << "uniform" << 3 << 4 << 7u << "0330201320112201322133030333211320112201";
+        mne::test::new_row("cityblock cluster") << "cityblock" << "cluster" << 2 << 5 << 3u << "2042103012334423044300202000133012334423";
     }
 
     void testSameClustersOnEveryPlatform()
     {
-        QFETCH(QString, distance);
-        QFETCH(QString, start);
-        QFETCH(int, replicates);
-        QFETCH(int, k);
-        QFETCH(uint, seed);
-        QFETCH(QString, labels);
+        MNE_FETCH(std::string, distance);
+        MNE_FETCH(std::string, start);
+        MNE_FETCH(int, replicates);
+        MNE_FETCH(int, k);
+        MNE_FETCH(unsigned, seed);
+        MNE_FETCH(std::string, labels);
         // Four overlapping groups, so that the clusters depend on the starting centroids
         MatrixXd X(200, 3);
         for (int i = 0; i < 200; ++i) {
@@ -193,18 +194,18 @@ private slots:
                 X(i, j) = std::fmod(std::sin(1.3 * i + 0.7 * j) * 1000.0, 1.0) + (i % 4) * 0.35;
             }
         }
-        KMeans kmeans(distance.toStdString(), start.toStdString(), replicates);
+        KMeans kmeans(distance, start, replicates);
         kmeans.seed(seed);
         VectorXi idx;
         MatrixXd C;
         VectorXd sumD;
         MatrixXd D;
-        QVERIFY(kmeans.calculate(X, k, idx, C, sumD, D));
-        QString first;
-        for (int i = 0; i < labels.size(); ++i) {
-            first += QString::number(idx[i]);
+        MNE_VERIFY(kmeans.calculate(X, k, idx, C, sumD, D));
+        std::string first;
+        for (std::size_t i = 0; i < labels.size(); ++i) {
+            first += std::to_string(idx[static_cast<Eigen::Index>(i)]);
         }
-        QCOMPARE(first, labels);
+        MNE_COMPARE(first, labels);
     }
 
     void testClusterAssignmentCorrectness()
@@ -217,24 +218,24 @@ private slots:
         MatrixXd C, D;
         VectorXd sumD;
 
-        QVERIFY(kmeans.calculate(X, 3, idx, C, sumD, D));
+        MNE_VERIFY(kmeans.calculate(X, 3, idx, C, sumD, D));
 
         // Verify all points in the same original cluster share the same label
         int label0 = idx(0);
         for (int i = 1; i < 20; ++i) {
-            QCOMPARE(idx(i), label0);
+            MNE_COMPARE(idx(i), label0);
         }
         int label1 = idx(20);
         for (int i = 21; i < 40; ++i) {
-            QCOMPARE(idx(i), label1);
+            MNE_COMPARE(idx(i), label1);
         }
         int label2 = idx(40);
         for (int i = 41; i < 60; ++i) {
-            QCOMPARE(idx(i), label2);
+            MNE_COMPARE(idx(i), label2);
         }
-        QVERIFY(label0 != label1);
-        QVERIFY(label0 != label2);
-        QVERIFY(label1 != label2);
+        MNE_VERIFY(label0 != label1);
+        MNE_VERIFY(label0 != label2);
+        MNE_VERIFY(label1 != label2);
     }
 
     void testSumDNonNegative()
@@ -249,7 +250,7 @@ private slots:
         kmeans.calculate(X, 3, idx, C, sumD, D);
 
         for (int i = 0; i < sumD.size(); ++i) {
-            QVERIFY(sumD(i) >= 0.0);
+            MNE_VERIFY(sumD(i) >= 0.0);
         }
     }
 
@@ -264,8 +265,8 @@ private slots:
 
         kmeans.calculate(X, 2, idx, C, sumD, D);
 
-        QCOMPARE(D.rows(), 20); // total points
-        QCOMPARE(D.cols(), 2);  // k clusters
+        MNE_COMPARE(D.rows(), 20); // total points
+        MNE_COMPARE(D.cols(), 2);  // k clusters
     }
 
     void testSingleCluster()
@@ -278,22 +279,22 @@ private slots:
         VectorXd sumD;
 
         bool ok = kmeans.calculate(X, 1, idx, C, sumD, D);
-        QVERIFY(ok);
+        MNE_VERIFY(ok);
         // All points should be in cluster 0
         for (int i = 0; i < idx.size(); ++i) {
-            QCOMPARE(idx(i), 0);
+            MNE_COMPARE(idx(i), 0);
         }
 
         // No clusters or more clusters than points are refused; 'cluster' start and a one-iteration
         // limit (batch phase stops early, online phase is skipped) still give a full assignment
-        QVERIFY(!kmeans.calculate(X, 0, idx, C, sumD, D));
-        QVERIFY(!kmeans.calculate(X, 21, idx, C, sumD, D));
+        MNE_VERIFY(!kmeans.calculate(X, 0, idx, C, sumD, D));
+        MNE_VERIFY(!kmeans.calculate(X, 21, idx, C, sumD, D));
         for (const auto& [start, maxit] : {std::pair{KMeansStart::Cluster, 100}, std::pair{KMeansStart::Sample, 1}}) {
             KMeans other(KMeansDistance::SquaredEuclidean, start, 2, KMeansEmptyAction::Singleton, true, maxit);
             other.seed(kSeed);
-            QVERIFY(other.calculate(X, 3, idx, C, sumD, D));
-            QCOMPARE(idx.size(), Index(20));
-            QVERIFY(idx.minCoeff() >= 0 && idx.maxCoeff() < 3);
+            MNE_VERIFY(other.calculate(X, 3, idx, C, sumD, D));
+            MNE_COMPARE(idx.size(), Index(20));
+            MNE_VERIFY(idx.minCoeff() >= 0 && idx.maxCoeff() < 3);
         }
     }
 
@@ -307,31 +308,31 @@ private slots:
         VectorXd sumD;
 
         bool ok = kmeans.calculate(X, 5, idx, C, sumD, D);
-        QVERIFY(ok);
-        QCOMPARE(C.rows(), 5);
-        QCOMPARE(C.cols(), 10);
+        MNE_VERIFY(ok);
+        MNE_COMPARE(C.rows(), 5);
+        MNE_COMPARE(C.cols(), 10);
     }
 
     void testEmptyactions_data()
     {
-        QTest::addColumn<QString>("emptyact");
-        QTest::addColumn<bool>("online");
-        for (const QString& action : {QStringLiteral("error"), QStringLiteral("drop"), QStringLiteral("singleton")}) {
-            QTest::newRow(qPrintable(action + "-batch")) << action << false;
-            QTest::newRow(qPrintable(action + "-online")) << action << true;
+        mne::test::add_column<std::string>("emptyact");
+        mne::test::add_column<bool>("online");
+        for (const std::string action : {"error", "drop", "singleton"}) {
+            mne::test::new_row(action + "-batch") << action << false;
+            mne::test::new_row(action + "-online") << action << true;
         }
     }
 
     void testEmptyactions()
     {
         // Six copies of each of two points; seeds 0, 0 and 10 leave cluster 1 empty after the first assignment
-        QFETCH(QString, emptyact);
-        QFETCH(bool, online);
+        MNE_FETCH(std::string, emptyact);
+        MNE_FETCH(bool, online);
         MatrixXd X = MatrixXd::Zero(12, 2);
         X.bottomRows(6).setConstant(10.0);
         MatrixXd start(3, 2);
         start << 0.0, 0.0, 0.0, 0.0, 10.0, 10.0;
-        KMeans kmeans("sqeuclidean", "sample", 1, emptyact.toStdString(), online, 50);
+        KMeans kmeans("sqeuclidean", "sample", 1, emptyact, online, 50);
         VectorXi idx;
         MatrixXd C, D;
         VectorXd sumD;
@@ -341,39 +342,39 @@ private slots:
         VectorXi idxRandom;
         MatrixXd CRandom, DRandom;
         VectorXd sumDRandom;
-        KMeans replicated("sqeuclidean", "sample", 3, emptyact.toStdString(), online, 50);
+        KMeans replicated("sqeuclidean", "sample", 3, emptyact, online, 50);
         replicated.seed(kSeed);
         const bool okRandom = replicated.calculate(X, 3, idxRandom, CRandom, sumDRandom, DRandom);
 
-        if (emptyact == QStringLiteral("error")) {
-            QVERIFY(!ok);
-            QVERIFY(!okRandom);
+        if (emptyact == "error") {
+            MNE_VERIFY(!ok);
+            MNE_VERIFY(!okRandom);
             return;
         }
-        QVERIFY(ok);
-        QVERIFY(okRandom);
-        QVERIFY(sumDRandom.allFinite());
-        QCOMPARE(idx.size(), 12);
-        QCOMPARE(D.rows(), 12);
-        QCOMPARE(D.cols(), 3);
+        MNE_VERIFY(ok);
+        MNE_VERIFY(okRandom);
+        MNE_VERIFY(sumDRandom.allFinite());
+        MNE_COMPARE(idx.size(), 12);
+        MNE_COMPARE(D.rows(), 12);
+        MNE_COMPARE(D.cols(), 3);
         VectorXi expectedIdx(12);
-        if (emptyact == QStringLiteral("drop")) {
+        if (emptyact == "drop") {
             // The empty cluster is dropped: no centroid, no distances (MATLAB's NaN)
             expectedIdx << 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2;
-            QVERIFY(!C.row(1).allFinite());
-            QVERIFY(!D.col(1).allFinite());
+            MNE_VERIFY(!C.row(1).allFinite());
+            MNE_VERIFY(!D.col(1).allFinite());
         } else {
             // The point farthest from its centroid (the first, all are on theirs) becomes a singleton cluster
             expectedIdx << 1, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2;
-            QVERIFY(C.allFinite());
-            QVERIFY(D.allFinite());
+            MNE_VERIFY(C.allFinite());
+            MNE_VERIFY(D.allFinite());
         }
-        QCOMPARE(idx, expectedIdx);
+        MNE_COMPARE(idx, expectedIdx);
         for (int i = 0; i < 12; ++i) {
-            QCOMPARE((C.row(idx(i)) - X.row(i)).norm(), 0.0);
-            QCOMPARE(D(i, idx(i)), 0.0);
+            MNE_COMPARE((C.row(idx(i)) - X.row(i)).norm(), 0.0);
+            MNE_COMPARE(D(i, idx(i)), 0.0);
         }
-        QCOMPARE(sumD, VectorXd::Zero(3).eval());
+        MNE_COMPARE(sumD, VectorXd::Zero(3).eval());
     }
 
     void testExplicitStartMatchesLloyd()
@@ -388,93 +389,93 @@ private slots:
         VectorXi idx;
         MatrixXd C, D;
         VectorXd sumD;
-        QVERIFY(kmeans.calculate(X, start, idx, C, sumD, D));
+        MNE_VERIFY(kmeans.calculate(X, start, idx, C, sumD, D));
         VectorXi expectedIdx(12);
         expectedIdx << 0, 0, 0, 1, 1, 2, 1, 2, 2, 2, 1, 2;
         MatrixXd expectedC(3, 2);
         expectedC << 0.4666666666666668, 0.43333333333333357, 2.4, 1.975, 4.1, 3.8800000000000003;
-        QCOMPARE(idx, expectedIdx);
-        QVERIFY((C - expectedC).cwiseAbs().maxCoeff() < 1e-12);
-        QVERIFY(std::abs(sumD.sum() - 8.708833333333335) < 1e-12);
+        MNE_COMPARE(idx, expectedIdx);
+        MNE_VERIFY((C - expectedC).cwiseAbs().maxCoeff() < 1e-12);
+        MNE_VERIFY(std::abs(sumD.sum() - 8.708833333333335) < 1e-12);
 
         MatrixXd badStart(3, 3);
-        QVERIFY(!kmeans.calculate(X, badStart, idx, C, sumD, D));
-        QVERIFY(!kmeans.calculate(X.topRows(2), start, idx, C, sumD, D));
-        QVERIFY(!kmeans.calculate(X, MatrixXd(0, 2), idx, C, sumD, D));
+        MNE_VERIFY(!kmeans.calculate(X, badStart, idx, C, sumD, D));
+        MNE_VERIFY(!kmeans.calculate(X.topRows(2), start, idx, C, sumD, D));
+        MNE_VERIFY(!kmeans.calculate(X, MatrixXd(0, 2), idx, C, sumD, D));
 
         // Unknown names fall back to sqeuclidean / sample / error, and zero replicates to one
         KMeans fallback("bogus", "bogus", 0, "bogus", false, 100);
-        QVERIFY(fallback.calculate(X, start, idx, C, sumD, D));
-        QCOMPARE(idx, expectedIdx);
-        QVERIFY((C - expectedC).cwiseAbs().maxCoeff() < 1e-12);
+        MNE_VERIFY(fallback.calculate(X, start, idx, C, sumD, D));
+        MNE_COMPARE(idx, expectedIdx);
+        MNE_VERIFY((C - expectedC).cwiseAbs().maxCoeff() < 1e-12);
         MatrixXd twoPoints = MatrixXd::Zero(12, 2);
         twoPoints.bottomRows(6).setConstant(10.0);
         MatrixXd emptyingStart(3, 2);
         emptyingStart << 0.0, 0.0, 0.0, 0.0, 10.0, 10.0;
-        QVERIFY(!fallback.calculate(twoPoints, emptyingStart, idx, C, sumD, D));
+        MNE_VERIFY(!fallback.calculate(twoPoints, emptyingStart, idx, C, sumD, D));
 
         // A 'cluster' start whose preliminary clustering empties a cluster fails every replicate under 'error'
         KMeans clusterStart("sqeuclidean", "cluster", 4, "error", false, 100);
         clusterStart.seed(kSeed);
-        QVERIFY(!clusterStart.calculate(twoPoints, 3, idx, C, sumD, D));
+        MNE_VERIFY(!clusterStart.calculate(twoPoints, 3, idx, C, sumD, D));
     }
 
     void testEmptiedDuringIterations_data()
     {
-        QTest::addColumn<QList<double>>("points");
-        QTest::addColumn<QList<double>>("start");
-        QTest::addColumn<QString>("emptyact");
-        QTest::addColumn<QList<int>>("expectedIdx");
-        QTest::addColumn<QList<double>>("expectedC");
-        QTest::addColumn<double>("expectedSumD");
+        mne::test::add_column<std::vector<double>>("points");
+        mne::test::add_column<std::vector<double>>("start");
+        mne::test::add_column<std::string>("emptyact");
+        mne::test::add_column<std::vector<int>>("expectedIdx");
+        mne::test::add_column<std::vector<double>>("expectedC");
+        mne::test::add_column<double>("expectedSumD");
         // Reference: MATLAB kmeans batchUpdate semantics re-implemented in NumPy.
         // Last cluster loses its only point in the second step, when only clusters 0, 2 and 3 changed
-        const QList<double> points{16.0, 10.0, 15.0, 10.0, 10.0, 6.0, 1.0, 11.0, 10.0};
-        const QList<double> start{16.0, 1.0, 6.0, 15.0};
-        QTest::newRow("error") << points << start << QStringLiteral("error") << QList<int>() << QList<double>() << 0.0;
-        QTest::newRow("drop") << points << start << QStringLiteral("drop") << QList<int>{0, 2, 0, 2, 2, 2, 1, 2, 2}
-                              << QList<double>{15.5, 1.0, 9.5, qQNaN()} << 16.0;
-        QTest::newRow("singleton") << points << start << QStringLiteral("singleton") << QList<int>{0, 2, 0, 2, 2, 3, 1, 2, 2}
-                                   << QList<double>{15.5, 1.0, 10.2, 6.0} << 1.3;
+        const std::vector<double> points{16.0, 10.0, 15.0, 10.0, 10.0, 6.0, 1.0, 11.0, 10.0};
+        const std::vector<double> start{16.0, 1.0, 6.0, 15.0};
+        mne::test::new_row("error") << points << start << "error" << std::vector<int>() << std::vector<double>() << 0.0;
+        mne::test::new_row("drop") << points << start << "drop" << std::vector<int>{0, 2, 0, 2, 2, 2, 1, 2, 2}
+                                   << std::vector<double>{15.5, 1.0, 9.5, std::numeric_limits<double>::quiet_NaN()} << 16.0;
+        mne::test::new_row("singleton") << points << start << "singleton" << std::vector<int>{0, 2, 0, 2, 2, 3, 1, 2, 2}
+                                        << std::vector<double>{15.5, 1.0, 10.2, 6.0} << 1.3;
         // First cluster empties: its NaN distances must never win the reassignment
-        const QList<double> points2{9.0, 8.0, 2.0, 0.0, 3.0, 8.0, 4.0};
-        const QList<double> start2{8.0, 0.0, 9.0};
-        QTest::newRow("drop-first") << points2 << start2 << QStringLiteral("drop") << QList<int>{2, 2, 1, 1, 1, 2, 1}
-                                    << QList<double>{qQNaN(), 2.25, 25.0 / 3.0} << 9.25 + 1.0 / 6.0;
-        QTest::newRow("singleton-first") << points2 << start2 << QStringLiteral("singleton") << QList<int>{2, 2, 1, 0, 1, 2, 1}
-                                         << QList<double>{0.0, 3.0, 25.0 / 3.0} << 2.0 + 2.0 / 3.0;
+        const std::vector<double> points2{9.0, 8.0, 2.0, 0.0, 3.0, 8.0, 4.0};
+        const std::vector<double> start2{8.0, 0.0, 9.0};
+        mne::test::new_row("drop-first") << points2 << start2 << "drop" << std::vector<int>{2, 2, 1, 1, 1, 2, 1}
+                                         << std::vector<double>{std::numeric_limits<double>::quiet_NaN(), 2.25, 25.0 / 3.0} << 9.25 + 1.0 / 6.0;
+        mne::test::new_row("singleton-first") << points2 << start2 << "singleton" << std::vector<int>{2, 2, 1, 0, 1, 2, 1}
+                                              << std::vector<double>{0.0, 3.0, 25.0 / 3.0} << 2.0 + 2.0 / 3.0;
     }
 
     void testEmptiedDuringIterations()
     {
-        QFETCH(QList<double>, points);
-        QFETCH(QList<double>, start);
-        QFETCH(QString, emptyact);
-        QFETCH(QList<int>, expectedIdx);
-        QFETCH(QList<double>, expectedC);
-        QFETCH(double, expectedSumD);
-        const MatrixXd X = Map<const VectorXd>(points.constData(), points.size());
-        const MatrixXd startC = Map<const VectorXd>(start.constData(), start.size());
-        KMeans kmeans("sqeuclidean", "sample", 1, emptyact.toStdString(), false, 100);
+        MNE_FETCH(std::vector<double>, points);
+        MNE_FETCH(std::vector<double>, start);
+        MNE_FETCH(std::string, emptyact);
+        MNE_FETCH(std::vector<int>, expectedIdx);
+        MNE_FETCH(std::vector<double>, expectedC);
+        MNE_FETCH(double, expectedSumD);
+        const MatrixXd X = Map<const VectorXd>(points.data(), static_cast<Eigen::Index>(points.size()));
+        const MatrixXd startC = Map<const VectorXd>(start.data(), static_cast<Eigen::Index>(start.size()));
+        KMeans kmeans("sqeuclidean", "sample", 1, emptyact, false, 100);
         VectorXi idx;
         MatrixXd C, D;
         VectorXd sumD;
         const bool ok = kmeans.calculate(X, startC, idx, C, sumD, D);
-        QCOMPARE(ok, !expectedIdx.isEmpty());
+        MNE_COMPARE(ok, !expectedIdx.empty());
         if (!ok) {
             return;
         }
-        for (int i = 0; i < points.size(); ++i) {
-            QCOMPARE(idx(i), expectedIdx[i]);
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            MNE_COMPARE(idx(static_cast<Eigen::Index>(i)), expectedIdx[i]);
         }
-        for (int c = 0; c < start.size(); ++c) {
+        for (std::size_t c = 0; c < start.size(); ++c) {
             if (std::isnan(expectedC[c])) {
-                QVERIFY(std::isnan(C(c, 0)));
+                MNE_VERIFY(std::isnan(C(static_cast<Eigen::Index>(c), 0)));
             } else {
-                QVERIFY(std::abs(C(c, 0) - expectedC[c]) < 1e-12);
+                MNE_VERIFY(std::abs(C(static_cast<Eigen::Index>(c), 0) - expectedC[c]) < 1e-12);
             }
         }
-        QVERIFY(std::abs(sumD.sum() - expectedSumD) < 1e-12);
+        MNE_VERIFY(std::abs(sumD.sum() - expectedSumD) < 1e-12);
     }
 
     void testOnlinePhaseAfterDrop()
@@ -489,8 +490,8 @@ private slots:
         VectorXi idx;
         MatrixXd C, D;
         VectorXd sumD;
-        QVERIFY(kmeans.calculate(X, start, idx, C, sumD, D));
-        QVERIFY(std::isnan(C(0, 0)));
+        MNE_VERIFY(kmeans.calculate(X, start, idx, C, sumD, D));
+        MNE_VERIFY(std::isnan(C(0, 0)));
         const auto total = [&X](const VectorXi& labels) {
             double sum = 0.0;
             for (int c = 0; c < 4; ++c) {
@@ -503,7 +504,7 @@ private slots:
             }
             return sum;
         };
-        QVERIFY(std::abs(sumD.sum() - total(idx)) < 1e-12);
+        MNE_VERIFY(std::abs(sumD.sum() - total(idx)) < 1e-12);
         for (int i = 0; i < 8; ++i) {
             for (int c = 1; c < 4; ++c) {
                 if (c == idx(i) || (idx.array() == idx(i)).count() < 2) {
@@ -511,7 +512,7 @@ private slots:
                 }
                 VectorXi moved = idx;
                 moved(i) = c;
-                QVERIFY2(total(moved) >= total(idx) - 1e-12, qPrintable(QStringLiteral("point %1 to %2").arg(i).arg(c)));
+                MNE_VERIFY2(total(moved) >= total(idx) - 1e-12, std::format("point {} to {}", i, c));
             }
         }
     }
@@ -530,31 +531,31 @@ private slots:
         MatrixXd C, D;
         VectorXd sumD;
         KMeans online("cityblock", "sample", 1, "error", true, 100);
-        QVERIFY(online.calculate(X, start, idx, C, sumD, D));
-        QCOMPARE(idx, (VectorXi(3) << 0, 1, 1).finished());
-        QCOMPARE(C, (MatrixXd(2, 1) << 0.0, 13.0).finished());
-        QCOMPARE(sumD, (VectorXd(2) << 0.0, 6.0).finished());
-        QCOMPARE(D, (MatrixXd(3, 2) << 0.0, 13.0, 10.0, 3.0, 16.0, 3.0).finished());
+        MNE_VERIFY(online.calculate(X, start, idx, C, sumD, D));
+        MNE_COMPARE(idx, (VectorXi(3) << 0, 1, 1).finished());
+        MNE_COMPARE(C, (MatrixXd(2, 1) << 0.0, 13.0).finished());
+        MNE_COMPARE(sumD, (VectorXd(2) << 0.0, 6.0).finished());
+        MNE_COMPARE(D, (MatrixXd(3, 2) << 0.0, 13.0, 10.0, 3.0, 16.0, 3.0).finished());
 
         // Without the online phase the batch result stays
         KMeans batch("cityblock", "sample", 1, "error", false, 100);
-        QVERIFY(batch.calculate(X, start, idx, C, sumD, D));
-        QCOMPARE(idx, (VectorXi(3) << 0, 0, 1).finished());
-        QCOMPARE(C, (MatrixXd(2, 1) << 5.0, 16.0).finished());
-        QCOMPARE(sumD.sum(), 10.0);
+        MNE_VERIFY(batch.calculate(X, start, idx, C, sumD, D));
+        MNE_COMPARE(idx, (VectorXi(3) << 0, 0, 1).finished());
+        MNE_COMPARE(C, (MatrixXd(2, 1) << 5.0, 16.0).finished());
+        MNE_COMPARE(sumD.sum(), 10.0);
     }
 
     void testHamming_data()
     {
-        QTest::addColumn<bool>("online");
-        QTest::newRow("batch") << false;
-        QTest::newRow("online") << true;
+        mne::test::add_column<bool>("online");
+        mne::test::new_row("batch") << false;
+        mne::test::new_row("online") << true;
     }
 
     void testHamming()
     {
         // Two groups of binary codes; centroids are the component-wise medians (MATLAB), D the fraction of differing bits
-        QFETCH(bool, online);
+        MNE_FETCH(bool, online);
         MatrixXd X(8, 6);
         X << 1, 1, 1, 0, 0, 0,
             1, 1, 1, 0, 0, 1,
@@ -570,23 +571,23 @@ private slots:
         VectorXi idx;
         MatrixXd C, D;
         VectorXd sumD;
-        QVERIFY(kmeans.calculate(X, start, idx, C, sumD, D));
+        MNE_VERIFY(kmeans.calculate(X, start, idx, C, sumD, D));
         for (int i = 0; i < 8; ++i) {
-            QCOMPARE(idx(i), i < 4 ? 0 : 1);
+            MNE_COMPARE(idx(i), i < 4 ? 0 : 1);
         }
         MatrixXd expectedC(2, 6);
         expectedC << 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1;
-        QCOMPARE(C, expectedC);
-        QCOMPARE(D(1, 0), 1.0 / 6.0);
-        QCOMPARE(D(0, 1), 1.0);
-        QCOMPARE(sumD(0), 2.0 / 6.0);
-        QCOMPARE(sumD(1), 2.0 / 6.0);
+        MNE_COMPARE(C, expectedC);
+        MNE_COMPARE(D(1, 0), 1.0 / 6.0);
+        MNE_COMPARE(D(0, 1), 1.0);
+        MNE_COMPARE(sumD(0), 2.0 / 6.0);
+        MNE_COMPARE(sumD(1), 2.0 / 6.0);
 
         // Random sample starts reach the same partition with replicates
         KMeans replicated("hamming", "sample", 10, "drop", online, 100);
         replicated.seed(kSeed);
-        QVERIFY(replicated.calculate(X, 2, idx, C, sumD, D));
-        QCOMPARE(sumD.sum(), 4.0 / 6.0);
+        MNE_VERIFY(replicated.calculate(X, 2, idx, C, sumD, D));
+        MNE_COMPARE(sumD.sum(), 4.0 / 6.0);
     }
 
     void testClusterStart()
@@ -602,33 +603,33 @@ private slots:
         VectorXi idx;
         MatrixXd C, D;
         VectorXd sumD;
-        QVERIFY(kmeans.calculate(X, 3, idx, C, sumD, D));
+        MNE_VERIFY(kmeans.calculate(X, 3, idx, C, sumD, D));
         for (int run = 0; run < 3; ++run) {
             KMeans again("sqeuclidean", "cluster", 20, "drop", true, 100);
             again.seed(7);
             VectorXi idxAgain;
             MatrixXd CAgain, DAgain;
             VectorXd sumDAgain;
-            QVERIFY(again.calculate(X, 3, idxAgain, CAgain, sumDAgain, DAgain));
-            QCOMPARE(idxAgain, idx);
-            QCOMPARE(CAgain, C);
+            MNE_VERIFY(again.calculate(X, 3, idxAgain, CAgain, sumDAgain, DAgain));
+            MNE_COMPARE(idxAgain, idx);
+            MNE_COMPARE(CAgain, C);
         }
-        QVERIFY(C.allFinite());
+        MNE_VERIFY(C.allFinite());
         for (int c = 0; c < 3; ++c) {
             for (int i = 1; i < 40; ++i) {
-                QCOMPARE(idx(c * 40 + i), idx(c * 40));
+                MNE_COMPARE(idx(c * 40 + i), idx(c * 40));
             }
         }
-        QVERIFY(idx(0) != idx(40) && idx(0) != idx(80) && idx(40) != idx(80));
+        MNE_VERIFY(idx(0) != idx(40) && idx(0) != idx(80) && idx(40) != idx(80));
     }
 
     void testOnlineOptimumPerMetric_data()
     {
-        QTest::addColumn<QString>("distance");
-        QTest::addColumn<QString>("start");
+        mne::test::add_column<std::string>("distance");
+        mne::test::add_column<std::string>("start");
         for (const char* distance : {"cityblock", "cosine", "correlation", "hamming"}) {
             for (const char* start : {"uniform", "cluster"}) {
-                QTest::newRow(qPrintable(QStringLiteral("%1-%2").arg(distance, start))) << QString(distance) << QString(start);
+                mne::test::new_row(std::string(distance) + "-" + start) << std::string(distance) << std::string(start);
             }
         }
     }
@@ -636,9 +637,9 @@ private slots:
     void testOnlineOptimumPerMetric()
     {
         // Overlapping groups, so the online phase still has moves to make after the batch phase
-        QFETCH(QString, distance);
-        QFETCH(QString, start);
-        const bool hamming = distance == QStringLiteral("hamming");
+        MNE_FETCH(std::string, distance);
+        MNE_FETCH(std::string, start);
+        const bool hamming = distance == "hamming";
         MatrixXd X(40, 4);
         for (int i = 0; i < X.rows(); ++i) {
             for (int j = 0; j < X.cols(); ++j) {
@@ -647,26 +648,26 @@ private slots:
                 X(i, j) = hamming ? std::round(value * 0.8) : value;
             }
         }
-        KMeans kmeans(distance.toStdString(), start.toStdString(), 3, "singleton", true, 100);
+        KMeans kmeans(distance, start, 3, "singleton", true, 100);
         kmeans.seed(kSeed);
         VectorXi idx;
         MatrixXd C, D;
         VectorXd sumD;
         const bool ok = kmeans.calculate(X, 3, idx, C, sumD, D);
-        if (hamming && start == QStringLiteral("uniform")) {
+        if (hamming && start == "uniform") {
             // MATLAB refuses uniform seeds for Hamming distance
-            QVERIFY(!ok);
+            MNE_VERIFY(!ok);
             return;
         }
-        QVERIFY(ok);
+        MNE_VERIFY(ok);
 
         // The metric on the rows kmeans clusters: cosine and correlation work on (centred) unit rows
         MatrixXd Xn = X;
-        if (distance == QStringLiteral("correlation"))
+        if (distance == "correlation")
             Xn.colwise() -= Xn.rowwise().mean();
-        if (distance == QStringLiteral("cosine") || distance == QStringLiteral("correlation"))
+        if (distance == "cosine" || distance == "correlation")
             Xn.array().colwise() /= Xn.rowwise().norm().array();
-        const bool median = distance == QStringLiteral("cityblock") || hamming;
+        const bool median = distance == "cityblock" || hamming;
         const auto centroid = [&](const VectorXi& labels, int c) {
             std::vector<int> members;
             for (int i = 0; i < labels.size(); ++i) {
@@ -703,12 +704,12 @@ private slots:
         };
 
         for (int c = 0; c < 3; ++c) {
-            QVERIFY((idx.array() == c).any());
-            QVERIFY((C.row(c) - centroid(idx, c)).cwiseAbs().maxCoeff() < 1e-9);
+            MNE_VERIFY((idx.array() == c).any());
+            MNE_VERIFY((C.row(c) - centroid(idx, c)).cwiseAbs().maxCoeff() < 1e-9);
             for (int i = 0; i < X.rows(); ++i)
-                QVERIFY(std::abs(D(i, c) - std::max(0.0, dist(i, C.row(c)))) < 1e-9);
+                MNE_VERIFY(std::abs(D(i, c) - std::max(0.0, dist(i, C.row(c)))) < 1e-9);
         }
-        QVERIFY(std::abs(sumD.sum() - total(idx)) < 1e-9);
+        MNE_VERIFY(std::abs(sumD.sum() - total(idx)) < 1e-9);
         // No single point can be moved to another cluster for a lower total
         for (int i = 0; i < X.rows(); ++i) {
             if ((idx.array() == idx(i)).count() < 2)
@@ -718,11 +719,10 @@ private slots:
                     continue;
                 VectorXi moved = idx;
                 moved(i) = c;
-                QVERIFY2(total(moved) >= total(idx) - 1e-9, qPrintable(QStringLiteral("point %1 to %2").arg(i).arg(c)));
+                MNE_VERIFY2(total(moved) >= total(idx) - 1e-9, std::format("point {} to {}", i, c));
             }
         }
     }
 };
 
-QTEST_GUILESS_MAIN(TestMathKMeans)
-#include "test_math_kmeans.moc"
+MNE_TEST_MAIN(TestMathKMeans, MNE_TEST(testCalculateSqEuclidean), MNE_TEST(testCalculateCityblock), MNE_TEST(testCalculateCosine), MNE_TEST(testCalculateCorrelation), MNE_TEST(testCalculateUniformStart), MNE_TEST(testCalculateOnlineFalse), MNE_TEST(testCalculateMultipleReplicates), MNE_TEST_DATA(testSameClustersOnEveryPlatform), MNE_TEST(testClusterAssignmentCorrectness), MNE_TEST(testSumDNonNegative), MNE_TEST(testDMatrixDimensions), MNE_TEST(testSingleCluster), MNE_TEST(testHighDimensional), MNE_TEST_DATA(testEmptyactions), MNE_TEST(testExplicitStartMatchesLloyd), MNE_TEST_DATA(testEmptiedDuringIterations), MNE_TEST(testOnlinePhaseAfterDrop), MNE_TEST(testOnlineCityblockLeavesSingleton), MNE_TEST_DATA(testHamming), MNE_TEST(testClusterStart), MNE_TEST_DATA(testOnlineOptimumPerMetric))

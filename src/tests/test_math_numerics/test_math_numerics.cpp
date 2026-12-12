@@ -14,17 +14,10 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/math/linalg.h>
 #include <mne/math/numerics.h>
 #include <mne/base/log.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QCoreApplication>
-#include <QObject>
-#include <QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -38,7 +31,9 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <cstdint>
 #include <random>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -53,14 +48,12 @@ using namespace Eigen;
  *
  * @brief The TestMNEMath class provides comprehensive tests for MNEMath functions.
  */
-class TestMNEMath : public QObject
+class TestMNEMath
 {
-    Q_OBJECT
-
 public:
     TestMNEMath();
 
-private slots:
+public:
     void initTestCase();
 
     // GCD tests (inspired by mne-python test_numerics.py pattern of known analytical results)
@@ -149,13 +142,13 @@ void TestMNEMath::initTestCase()
 void TestMNEMath::testGcd()
 {
     // Standard cases
-    QCOMPARE(Numerics::gcd(12, 8), 4);
-    QCOMPARE(Numerics::gcd(100, 75), 25);
-    QCOMPARE(Numerics::gcd(17, 13), 1); // coprime
-    QCOMPARE(Numerics::gcd(0, 5), 5);   // zero case
-    QCOMPARE(Numerics::gcd(7, 7), 7);   // equal
-    QCOMPARE(Numerics::gcd(1024, 512), 512);
-    QCOMPARE(Numerics::gcd(48, 18), 6);
+    MNE_COMPARE(Numerics::gcd(12, 8), 4);
+    MNE_COMPARE(Numerics::gcd(100, 75), 25);
+    MNE_COMPARE(Numerics::gcd(17, 13), 1); // coprime
+    MNE_COMPARE(Numerics::gcd(0, 5), 5);   // zero case
+    MNE_COMPARE(Numerics::gcd(7, 7), 7);   // equal
+    MNE_COMPARE(Numerics::gcd(1024, 512), 512);
+    MNE_COMPARE(Numerics::gcd(48, 18), 6);
 }
 
 //=============================================================================================================
@@ -167,17 +160,17 @@ void TestMNEMath::testCombineXyz()
     vec << 1.0, 2.0, 3.0, 4.0, 5.0, 6.0;
 
     VectorXd result = Linalg::combine_xyz(vec);
-    QCOMPARE(result.size(), (Eigen::Index)2);
+    MNE_COMPARE(result.size(), (Eigen::Index)2);
 
     // First entry: 1^2 + 2^2 + 3^2 = 14
-    QVERIFY(std::abs(result(0) - 14.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(result(0) - 14.0) < m_dEpsilon);
     // Second entry: 4^2 + 5^2 + 6^2 = 77
-    QVERIFY(std::abs(result(1) - 77.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(result(1) - 77.0) < m_dEpsilon);
 
     // Edge case: input size not multiple of 3 should return empty vector
     VectorXd badVec(5);
     badVec << 1.0, 2.0, 3.0, 4.0, 5.0;
-    QVERIFY(Linalg::combine_xyz(badVec).size() == 0);
+    MNE_VERIFY(Linalg::combine_xyz(badVec).size() == 0);
 }
 
 //=============================================================================================================
@@ -188,15 +181,15 @@ void TestMNEMath::testConditionNumber()
     MatrixXd I = MatrixXd::Identity(3, 3);
     VectorXd s;
     double c = Linalg::getConditionNumber(I, s);
-    QVERIFY(std::abs(c - 1.0) < m_dEpsilon);
-    QCOMPARE(s.size(), (Eigen::Index)3);
+    MNE_VERIFY(std::abs(c - 1.0) < m_dEpsilon);
+    MNE_COMPARE(s.size(), (Eigen::Index)3);
 
     // Ill-conditioned matrix
     MatrixXd A(2, 2);
     A << 1.0, 0.0,
         0.0, 1e-10;
     double c2 = Linalg::getConditionNumber(A, s);
-    QVERIFY(c2 > 1e9);
+    MNE_VERIFY(c2 > 1e9);
 }
 
 //=============================================================================================================
@@ -207,7 +200,7 @@ void TestMNEMath::testConditionSlope()
     VectorXd s;
     double c = Linalg::getConditionSlope(I, s);
     // For identity: max/mean = 1/1 = 1
-    QVERIFY(std::abs(c - 1.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(c - 1.0) < m_dEpsilon);
 }
 
 //=============================================================================================================
@@ -223,17 +216,17 @@ void TestMNEMath::testGetWhitener()
     // Test without PCA
     MatrixXd covCopy = cov;
     Linalg::get_whitener(covCopy, false, "test", eig, eigvec);
-    QCOMPARE(eig.size(), (Eigen::Index)3);
-    QCOMPARE(eigvec.rows(), (Eigen::Index)3);
-    QCOMPARE(eigvec.cols(), (Eigen::Index)3);
+    MNE_COMPARE(eig.size(), (Eigen::Index)3);
+    MNE_COMPARE(eigvec.rows(), (Eigen::Index)3);
+    MNE_COMPARE(eigvec.cols(), (Eigen::Index)3);
 
     // Test with PCA
     covCopy = cov;
     Linalg::get_whitener(covCopy, true, std::string("test"), eig, eigvec);
-    QCOMPARE(eig.size(), (Eigen::Index)3);
+    MNE_COMPARE(eig.size(), (Eigen::Index)3);
     // PCA should keep rank(cov) eigenvectors
-    QVERIFY(eigvec.rows() <= 3);
-    QVERIFY(eigvec.rows() > 0);
+    MNE_VERIFY(eigvec.rows() <= 3);
+    MNE_VERIFY(eigvec.rows() > 0);
 
     // Rank 2: PCA keeps the two eigenvectors of the non-zero eigenvalues (3 and 1), one per row
     MatrixXd rank2 = MatrixXd::Zero(3, 3);
@@ -245,10 +238,10 @@ void TestMNEMath::testGetWhitener()
         } else {
             Linalg::get_whitener(rank2Copy, true, std::string("test"), eig, eigvec);
         }
-        QCOMPARE(eigvec.rows(), Eigen::Index(2));
-        QCOMPARE(eigvec.cols(), Eigen::Index(3));
-        QCOMPARE(eig(0), 0.0);
-        QVERIFY((eigvec * rank2 * eigvec.transpose() - Vector2d(1.0, 3.0).asDiagonal().toDenseMatrix()).cwiseAbs().maxCoeff() < 1e-12);
+        MNE_COMPARE(eigvec.rows(), Eigen::Index(2));
+        MNE_COMPARE(eigvec.cols(), Eigen::Index(3));
+        MNE_COMPARE(eig(0), 0.0);
+        MNE_VERIFY((eigvec * rank2 * eigvec.transpose() - Vector2d(1.0, 3.0).asDiagonal().toDenseMatrix()).cwiseAbs().maxCoeff() < 1e-12);
     }
 }
 
@@ -264,17 +257,17 @@ void TestMNEMath::testIntersect()
     VectorXi result = Linalg::intersect(v1, v2, idx_sel);
 
     // Intersection should be {3, 5, 9}
-    QCOMPARE(result.size(), (Eigen::Index)3);
+    MNE_COMPARE(result.size(), (Eigen::Index)3);
 
     // Check all intersection values are present
     std::vector<int> res_vec(result.data(), result.data() + result.size());
     std::sort(res_vec.begin(), res_vec.end());
-    QCOMPARE(res_vec[0], 3);
-    QCOMPARE(res_vec[1], 5);
-    QCOMPARE(res_vec[2], 9);
+    MNE_COMPARE(res_vec[0], 3);
+    MNE_COMPARE(res_vec[1], 5);
+    MNE_COMPARE(res_vec[2], 9);
 
     // idx_sel should have same size
-    QCOMPARE(idx_sel.size(), result.size());
+    MNE_COMPARE(idx_sel.size(), result.size());
 }
 
 //=============================================================================================================
@@ -284,17 +277,17 @@ void TestMNEMath::testIsSparse()
     // Sparse vector: more than half are zeros
     VectorXd sparse(10);
     sparse << 0, 0, 0, 0, 0, 0, 1.0, 0, 0, 0;
-    QVERIFY(Numerics::issparse(sparse));
+    MNE_VERIFY(Numerics::issparse(sparse));
 
     // Dense vector: fewer than half are zeros
     VectorXd dense(10);
     dense << 1, 2, 3, 4, 5, 6, 7, 8, 9, 10;
-    QVERIFY(!Numerics::issparse(dense));
+    MNE_VERIFY(!Numerics::issparse(dense));
 
     // Exactly half zeros - should not be sparse (need > n/2)
     VectorXd half(4);
     half << 0, 0, 1, 1;
-    QVERIFY(!Numerics::issparse(half));
+    MNE_VERIFY(!Numerics::issparse(half));
 }
 
 //=============================================================================================================
@@ -309,22 +302,22 @@ void TestMNEMath::testMakeBlockDiag()
     SparseMatrix<double> bd = Linalg::make_block_diag(A, 2);
 
     // Should be 4x4 (2 blocks of 2x2 on the diagonal)
-    QCOMPARE(bd.rows(), 4);
-    QCOMPARE(bd.cols(), 4);
+    MNE_COMPARE(bd.rows(), 4);
+    MNE_COMPARE(bd.cols(), 4);
 
     // Check diagonal blocks
-    QVERIFY(std::abs(bd.coeff(0, 0) - 1.0) < m_dEpsilon);
-    QVERIFY(std::abs(bd.coeff(0, 1) - 2.0) < m_dEpsilon);
-    QVERIFY(std::abs(bd.coeff(1, 0) - 5.0) < m_dEpsilon);
-    QVERIFY(std::abs(bd.coeff(1, 1) - 6.0) < m_dEpsilon);
-    QVERIFY(std::abs(bd.coeff(2, 2) - 3.0) < m_dEpsilon);
-    QVERIFY(std::abs(bd.coeff(2, 3) - 4.0) < m_dEpsilon);
-    QVERIFY(std::abs(bd.coeff(3, 2) - 7.0) < m_dEpsilon);
-    QVERIFY(std::abs(bd.coeff(3, 3) - 8.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(bd.coeff(0, 0) - 1.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(bd.coeff(0, 1) - 2.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(bd.coeff(1, 0) - 5.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(bd.coeff(1, 1) - 6.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(bd.coeff(2, 2) - 3.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(bd.coeff(2, 3) - 4.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(bd.coeff(3, 2) - 7.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(bd.coeff(3, 3) - 8.0) < m_dEpsilon);
 
     // Off-diagonal blocks should be zero
-    QVERIFY(std::abs(bd.coeff(0, 2)) < m_dEpsilon);
-    QVERIFY(std::abs(bd.coeff(2, 0)) < m_dEpsilon);
+    MNE_VERIFY(std::abs(bd.coeff(0, 2)) < m_dEpsilon);
+    MNE_VERIFY(std::abs(bd.coeff(2, 0)) < m_dEpsilon);
 }
 
 //=============================================================================================================
@@ -332,11 +325,11 @@ void TestMNEMath::testMakeBlockDiag()
 void TestMNEMath::testNchoose2()
 {
     // n choose 2 = n*(n-1)/2
-    QCOMPARE(Numerics::nchoose2(2), 1);
-    QCOMPARE(Numerics::nchoose2(4), 6);
-    QCOMPARE(Numerics::nchoose2(5), 10);
-    QCOMPARE(Numerics::nchoose2(10), 45);
-    QCOMPARE(Numerics::nchoose2(100), 4950);
+    MNE_COMPARE(Numerics::nchoose2(2), 1);
+    MNE_COMPARE(Numerics::nchoose2(4), 6);
+    MNE_COMPARE(Numerics::nchoose2(5), 10);
+    MNE_COMPARE(Numerics::nchoose2(10), 45);
+    MNE_COMPARE(Numerics::nchoose2(100), 4950);
 }
 
 //=============================================================================================================
@@ -348,22 +341,22 @@ void TestMNEMath::testRank()
     A << 1, 0, 0,
         0, 2, 0,
         0, 0, 3;
-    QCOMPARE(Linalg::rank(A), (qint32)3);
+    MNE_COMPARE(Linalg::rank(A), (std::int32_t)3);
 
     // Rank deficient: last row is sum of first two
     MatrixXd B(3, 3);
     B << 1, 0, 0,
         0, 1, 0,
         1, 1, 0;
-    QCOMPARE(Linalg::rank(B), (qint32)2);
+    MNE_COMPARE(Linalg::rank(B), (std::int32_t)2);
 
     // Zero matrix
     MatrixXd Z = MatrixXd::Zero(3, 3);
-    QCOMPARE(Linalg::rank(Z), (qint32)0);
+    MNE_COMPARE(Linalg::rank(Z), (std::int32_t)0);
 
     // Identity
     MatrixXd I = MatrixXd::Identity(5, 5);
-    QCOMPARE(Linalg::rank(I), (qint32)5);
+    MNE_COMPARE(Linalg::rank(I), (std::int32_t)5);
 }
 
 //=============================================================================================================
@@ -380,14 +373,14 @@ void TestMNEMath::testRescaleMean()
     for (int i = 0; i < 10; ++i)
         times(i) = -0.3f + 0.1f * i; // -0.3 to 0.6
 
-    QPair<float, float> baseline(-0.3f, 0.0f);
+    std::pair<float, float> baseline(-0.3f, 0.0f);
 
     MatrixXd result = Numerics::rescale(data, times, baseline, "mean");
 
     // Mean baseline subtraction: data - mean(baseline) should give zeros for constant data
     for (int i = 0; i < result.cols(); ++i) {
-        QVERIFY(std::abs(result(0, i)) < m_dEpsilon);
-        QVERIFY(std::abs(result(1, i)) < m_dEpsilon);
+        MNE_VERIFY(std::abs(result(0, i)) < m_dEpsilon);
+        MNE_VERIFY(std::abs(result(1, i)) < m_dEpsilon);
     }
 }
 
@@ -409,7 +402,7 @@ void TestMNEMath::testRescaleRatio()
 
     // Constant data / mean(baseline) = 1.0 everywhere
     for (int i = 0; i < result.cols(); ++i) {
-        QVERIFY(std::abs(result(0, i) - 1.0) < m_dEpsilon);
+        MNE_VERIFY(std::abs(result(0, i) - 1.0) < m_dEpsilon);
     }
 }
 
@@ -426,13 +419,13 @@ void TestMNEMath::testRescaleZscore()
     for (int i = 0; i < 10; ++i)
         times(i) = -0.3f + 0.1f * i;
 
-    QPair<float, float> baseline(-0.3f, 0.0f);
+    std::pair<float, float> baseline(-0.3f, 0.0f);
 
     MatrixXd result = Numerics::rescale(data, times, baseline, "zscore");
 
     // Result should be z-scored; verify it's finite
     for (int i = 0; i < result.cols(); ++i) {
-        QVERIFY(std::isfinite(result(0, i)));
+        MNE_VERIFY(std::isfinite(result(0, i)));
     }
 
     // mne.baseline.rescale(d, times, (None, 0), 'zscore') and (-0.1, 0.1) with 'logratio' / 'ratio'
@@ -443,12 +436,12 @@ void TestMNEMath::testRescaleZscore()
     MatrixXd expected(2, 5);
     expected << -1.224744871391589, 0.0, 1.224744871391589, 2.449489742783178, 3.6742346141747673,
         -1.4142135623730951, 0.7071067811865474, 0.7071067811865474, 4.949747468305832, 7.071067811865475;
-    QVERIFY((Numerics::rescale(d, t, QPair<float, float>(-0.2f, 0.0f), "zscore") - expected).cwiseAbs().maxCoeff() < 1e-9);
+    MNE_VERIFY((Numerics::rescale(d, t, std::pair<float, float>(-0.2f, 0.0f), "zscore") - expected).cwiseAbs().maxCoeff() < 1e-9);
     expected << -0.47712125471966244, -0.17609125905568127, 0.0, 0.12493873660829993, 0.2218487496163564,
         -0.42596873227228116, -0.12493873660829995, -0.12493873660829995, 0.17609125905568124, 0.27300127206373764;
-    QVERIFY((Numerics::rescale(d, t, std::pair<float, float>(-0.1f, 0.1f), std::string("logratio")) - expected).cwiseAbs().maxCoeff() < 1e-9);
+    MNE_VERIFY((Numerics::rescale(d, t, std::pair<float, float>(-0.1f, 0.1f), std::string("logratio")) - expected).cwiseAbs().maxCoeff() < 1e-9);
     expected << 1.0 / 3, 2.0 / 3, 1.0, 4.0 / 3, 5.0 / 3, 0.375, 0.75, 0.75, 1.5, 1.875;
-    QVERIFY((Numerics::rescale(d, t, QPair<float, float>(-0.1f, 0.1f), "ratio") - expected).cwiseAbs().maxCoeff() < 1e-9);
+    MNE_VERIFY((Numerics::rescale(d, t, std::pair<float, float>(-0.1f, 0.1f), "ratio") - expected).cwiseAbs().maxCoeff() < 1e-9);
 }
 
 //=============================================================================================================
@@ -465,15 +458,15 @@ void TestMNEMath::testRescalePercent()
     for (int i = 0; i < 10; ++i)
         times(i) = -0.3f + 0.1f * i;
 
-    QPair<float, float> baseline(-0.3f, 0.0f);
+    std::pair<float, float> baseline(-0.3f, 0.0f);
 
     MatrixXd result = Numerics::rescale(data, times, baseline, "percent");
 
     // For column 5: (8-4)/4 = 1.0
-    QVERIFY(std::abs(result(0, 5) - 1.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(result(0, 5) - 1.0) < m_dEpsilon);
 
     // For baseline columns: (4-4)/4 = 0.0
-    QVERIFY(std::abs(result(0, 0)) < m_dEpsilon);
+    MNE_VERIFY(std::abs(result(0, 0)) < m_dEpsilon);
 }
 
 //=============================================================================================================
@@ -485,11 +478,11 @@ void TestMNEMath::testRescaleInvalidMode()
     RowVectorXf times(5);
     for (int i = 0; i < 5; ++i)
         times(i) = (float)i;
-    QPair<float, float> baseline(0.0f, 2.0f);
+    std::pair<float, float> baseline(0.0f, 2.0f);
 
     // Invalid mode should return input data unchanged
     MatrixXd result = Numerics::rescale(data, times, baseline, "invalid_mode");
-    QVERIFY(result.isApprox(data));
+    MNE_VERIFY(result.isApprox(data));
 }
 
 //=============================================================================================================
@@ -502,14 +495,14 @@ void TestMNEMath::testSortAscending()
     VectorXi idx = Linalg::sort<double>(v, false); // ascending
 
     // After sort, v should be: 1, 2, 3, 4, 5
-    QVERIFY(std::abs(v(0) - 1.0) < m_dEpsilon);
-    QVERIFY(std::abs(v(1) - 2.0) < m_dEpsilon);
-    QVERIFY(std::abs(v(2) - 3.0) < m_dEpsilon);
-    QVERIFY(std::abs(v(3) - 4.0) < m_dEpsilon);
-    QVERIFY(std::abs(v(4) - 5.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(v(0) - 1.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(v(1) - 2.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(v(2) - 3.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(v(3) - 4.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(v(4) - 5.0) < m_dEpsilon);
 
     // Original index of 1.0 was position 2
-    QCOMPARE(idx(0), 2);
+    MNE_COMPARE(idx(0), 2);
 }
 
 //=============================================================================================================
@@ -521,14 +514,14 @@ void TestMNEMath::testSortDescending()
 
     VectorXi idx = Linalg::sort<double>(v, true); // descending
 
-    QVERIFY(std::abs(v(0) - 5.0) < m_dEpsilon);
-    QVERIFY(std::abs(v(1) - 4.0) < m_dEpsilon);
-    QVERIFY(std::abs(v(2) - 3.0) < m_dEpsilon);
-    QVERIFY(std::abs(v(3) - 2.0) < m_dEpsilon);
-    QVERIFY(std::abs(v(4) - 1.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(v(0) - 5.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(v(1) - 4.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(v(2) - 3.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(v(3) - 2.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(v(4) - 1.0) < m_dEpsilon);
 
     // Original index of 5.0 was position 0
-    QCOMPARE(idx(0), 0);
+    MNE_COMPARE(idx(0), 0);
 }
 
 //=============================================================================================================
@@ -545,13 +538,13 @@ void TestMNEMath::testSortWithMatrix()
     VectorXi idx = Linalg::sort<double>(v, mat, false); // ascending
 
     // After sort: v = [1, 2, 3], mat columns reordered accordingly
-    QVERIFY(std::abs(v(0) - 1.0) < m_dEpsilon);
-    QVERIFY(std::abs(v(1) - 2.0) < m_dEpsilon);
-    QVERIFY(std::abs(v(2) - 3.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(v(0) - 1.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(v(1) - 2.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(v(2) - 3.0) < m_dEpsilon);
 
     // mat column for v=1.0 (originally col 1) should now be first
-    QVERIFY(std::abs(mat(0, 0) - 20.0) < m_dEpsilon);
-    QVERIFY(std::abs(mat(1, 0) - 50.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(mat(0, 0) - 20.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(mat(1, 0) - 50.0) < m_dEpsilon);
 }
 
 //=============================================================================================================
@@ -565,37 +558,37 @@ void TestMNEMath::testSortrows()
 
     auto sorted = Linalg::sortrows<double>(triplets, 0); // sort by row
 
-    QCOMPARE((int)sorted.size(), 3);
-    QCOMPARE(sorted[0].row(), 1);
-    QCOMPARE(sorted[1].row(), 2);
-    QCOMPARE(sorted[2].row(), 3);
+    MNE_COMPARE((int)sorted.size(), 3);
+    MNE_COMPARE(sorted[0].row(), 1);
+    MNE_COMPARE(sorted[1].row(), 2);
+    MNE_COMPARE(sorted[2].row(), 3);
 
     // Sort by column
     auto sorted2 = Linalg::sortrows<double>(triplets, 1);
-    QCOMPARE(sorted2[0].col(), 1);
-    QCOMPARE(sorted2[1].col(), 2);
-    QCOMPARE(sorted2[2].col(), 3);
+    MNE_COMPARE(sorted2[0].col(), 1);
+    MNE_COMPARE(sorted2[1].col(), 2);
+    MNE_COMPARE(sorted2[2].col(), 3);
 }
 
 //=============================================================================================================
 
 void TestMNEMath::testLog2()
 {
-    QVERIFY(std::abs(Numerics::log2(1) - 0.0) < m_dEpsilon);
-    QVERIFY(std::abs(Numerics::log2(2) - 1.0) < m_dEpsilon);
-    QVERIFY(std::abs(Numerics::log2(4) - 2.0) < m_dEpsilon);
-    QVERIFY(std::abs(Numerics::log2(8) - 3.0) < m_dEpsilon);
-    QVERIFY(std::abs(Numerics::log2(1024) - 10.0) < m_dEpsilon);
-    QVERIFY(std::abs(Numerics::log2(0.5) - (-1.0)) < m_dEpsilon);
+    MNE_VERIFY(std::abs(Numerics::log2(1) - 0.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(Numerics::log2(2) - 1.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(Numerics::log2(4) - 2.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(Numerics::log2(8) - 3.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(Numerics::log2(1024) - 10.0) < m_dEpsilon);
+    MNE_VERIFY(std::abs(Numerics::log2(0.5) - (-1.0)) < m_dEpsilon);
 }
 
 //=============================================================================================================
 
 void TestMNEMath::testNchoose2EdgeCases()
 {
-    QCOMPARE(Numerics::nchoose2(0), 0);
-    QCOMPARE(Numerics::nchoose2(1), 0);
-    QCOMPARE(Numerics::nchoose2(3), 3);
+    MNE_COMPARE(Numerics::nchoose2(0), 0);
+    MNE_COMPARE(Numerics::nchoose2(1), 0);
+    MNE_COMPARE(Numerics::nchoose2(3), 3);
 }
 
 //=============================================================================================================
@@ -612,14 +605,14 @@ void TestMNEMath::testHistcounts()
     Numerics::histcounts<double>(data, false, 5, classLimits, frequency);
 
     // Should have 5 classes + 1 limit
-    QCOMPARE(classLimits.size(), (Eigen::Index)6);
-    QCOMPARE(frequency.size(), (Eigen::Index)5);
+    MNE_COMPARE(classLimits.size(), (Eigen::Index)6);
+    MNE_COMPARE(frequency.size(), (Eigen::Index)5);
 
     // Total frequency should equal number of data points
     int total = 0;
     for (int i = 0; i < frequency.size(); ++i)
         total += frequency(i);
-    QCOMPARE(total, 10);
+    MNE_COMPARE(total, 10);
 
     // Test vector overload
     VectorXd colData(10);
@@ -627,7 +620,7 @@ void TestMNEMath::testHistcounts()
     VectorXd classLimits2;
     VectorXi frequency2;
     Numerics::histcounts<double>(colData, false, 5, classLimits2, frequency2);
-    QCOMPARE(frequency2.size(), (Eigen::Index)5);
+    MNE_COMPARE(frequency2.size(), (Eigen::Index)5);
 
     // Test row vector overload
     RowVectorXd rowData(10);
@@ -635,7 +628,7 @@ void TestMNEMath::testHistcounts()
     VectorXd classLimits3;
     VectorXi frequency3;
     Numerics::histcounts<double>(rowData, false, 5, classLimits3, frequency3);
-    QCOMPARE(frequency3.size(), (Eigen::Index)5);
+    MNE_COMPARE(frequency3.size(), (Eigen::Index)5);
 
     // Test symmetric histogram
     MatrixXd symData(1, 6);
@@ -643,9 +636,9 @@ void TestMNEMath::testHistcounts()
     VectorXd symClassLimits;
     VectorXi symFrequency;
     Numerics::histcounts<double>(symData, true, 4, symClassLimits, symFrequency);
-    QCOMPARE(symClassLimits.size(), (Eigen::Index)5);
+    MNE_COMPARE(symClassLimits.size(), (Eigen::Index)5);
     // Symmetric: limits should be mirrored
-    QVERIFY(std::abs(symClassLimits(0) + symClassLimits(4)) < m_dEpsilon);
+    MNE_VERIFY(std::abs(symClassLimits(0) + symClassLimits(4)) < m_dEpsilon);
 }
 
 //=============================================================================================================
@@ -655,7 +648,7 @@ void TestMNEMath::testPinv()
     // Test pinv of identity => identity
     MatrixXd I = MatrixXd::Identity(3, 3);
     MatrixXd I_pinv = Linalg::pinv<double>(I);
-    QVERIFY(I_pinv.isApprox(I, 1e-10));
+    MNE_VERIFY(I_pinv.isApprox(I, 1e-10));
 
     // Rectangular matrix: A * pinv(A) * A ≈ A (Moore-Penrose condition)
     MatrixXd A(3, 2);
@@ -663,11 +656,11 @@ void TestMNEMath::testPinv()
         3, 4,
         5, 6;
     MatrixXd A_pinv = Linalg::pinv<double>(A);
-    QCOMPARE(A_pinv.rows(), (Eigen::Index)2);
-    QCOMPARE(A_pinv.cols(), (Eigen::Index)3);
+    MNE_COMPARE(A_pinv.rows(), (Eigen::Index)2);
+    MNE_COMPARE(A_pinv.cols(), (Eigen::Index)3);
 
     MatrixXd reconstructed = A * A_pinv * A;
-    QVERIFY(reconstructed.isApprox(A, 1e-10));
+    MNE_VERIFY(reconstructed.isApprox(A, 1e-10));
 }
 
 //=============================================================================================================
@@ -684,7 +677,7 @@ void TestMNEMath::testPinvRankDeficient()
 
     // Moore-Penrose: A * A+ * A ≈ A
     MatrixXd reconstructed = A * A_pinv * A;
-    QVERIFY(reconstructed.isApprox(A, 1e-8));
+    MNE_VERIFY(reconstructed.isApprox(A, 1e-8));
 }
 
 //=============================================================================================================
@@ -709,20 +702,20 @@ MatrixXd randomMatrix(Index rows, Index cols, unsigned int seed)
 
 void TestMNEMath::testThinSvd_data()
 {
-    QTest::addColumn<int>("rows");
-    QTest::addColumn<int>("cols");
-    QTest::addColumn<int>("rank");
-    QTest::newRow("small, direct") << 40 << 7 << 7;
-    QTest::newRow("tall, blocked") << 9000 << 120 << 120;
-    QTest::newRow("wide, blocked") << 120 << 9000 << 120;
-    QTest::newRow("wide, rank deficient") << 120 << 9000 << 100;
+    mne::test::add_column<int>("rows");
+    mne::test::add_column<int>("cols");
+    mne::test::add_column<int>("rank");
+    mne::test::new_row("small, direct") << 40 << 7 << 7;
+    mne::test::new_row("tall, blocked") << 9000 << 120 << 120;
+    mne::test::new_row("wide, blocked") << 120 << 9000 << 120;
+    mne::test::new_row("wide, rank deficient") << 120 << 9000 << 100;
 }
 
 void TestMNEMath::testThinSvd()
 {
-    QFETCH(int, rows);
-    QFETCH(int, cols);
-    QFETCH(int, rank);
+    MNE_FETCH(int, rows);
+    MNE_FETCH(int, cols);
+    MNE_FETCH(int, rank);
 
     const int k = std::min(rows, cols);
     MatrixXd left = randomMatrix(rows, rank, 7);
@@ -730,27 +723,27 @@ void TestMNEMath::testThinSvd()
     const MatrixXd A = left * randomMatrix(rank, cols, 8);
 
     const Linalg::ThinSvd svd = Linalg::thin_svd(A);
-    QCOMPARE(svd.singularValues.size(), static_cast<Index>(k));
-    QCOMPARE(svd.U.rows(), static_cast<Index>(rows));
-    QCOMPARE(svd.U.cols(), static_cast<Index>(k));
-    QCOMPARE(svd.V.rows(), static_cast<Index>(cols));
-    QCOMPARE(svd.V.cols(), static_cast<Index>(k));
+    MNE_COMPARE(svd.singularValues.size(), static_cast<Index>(k));
+    MNE_COMPARE(svd.U.rows(), static_cast<Index>(rows));
+    MNE_COMPARE(svd.U.cols(), static_cast<Index>(k));
+    MNE_COMPARE(svd.V.rows(), static_cast<Index>(cols));
+    MNE_COMPARE(svd.V.cols(), static_cast<Index>(k));
 
     const BDCSVD<MatrixXd> reference(A);
     const double scale = reference.singularValues()(0);
-    QVERIFY((svd.singularValues - reference.singularValues()).cwiseAbs().maxCoeff() < 1e-12 * scale);
+    MNE_VERIFY((svd.singularValues - reference.singularValues()).cwiseAbs().maxCoeff() < 1e-12 * scale);
     for (Index i = 1; i < k; ++i)
-        QVERIFY(svd.singularValues(i) <= svd.singularValues(i - 1));
+        MNE_VERIFY(svd.singularValues(i) <= svd.singularValues(i - 1));
 
     MatrixXd reconstructed = svd.U;
     reconstructed.array().rowwise() *= svd.singularValues.transpose().array();
     reconstructed = reconstructed * svd.V.transpose();
-    QVERIFY((reconstructed - A).cwiseAbs().maxCoeff() < 1e-12 * scale);
+    MNE_VERIFY((reconstructed - A).cwiseAbs().maxCoeff() < 1e-12 * scale);
     // Vectors of non-zero singular values are orthonormal
     const MatrixXd Ur = svd.U.leftCols(rank);
     const MatrixXd Vr = svd.V.leftCols(rank);
-    QVERIFY((Ur.transpose() * Ur - MatrixXd::Identity(rank, rank)).cwiseAbs().maxCoeff() < 1e-10);
-    QVERIFY((Vr.transpose() * Vr - MatrixXd::Identity(rank, rank)).cwiseAbs().maxCoeff() < 1e-10);
+    MNE_VERIFY((Ur.transpose() * Ur - MatrixXd::Identity(rank, rank)).cwiseAbs().maxCoeff() < 1e-10);
+    MNE_VERIFY((Vr.transpose() * Vr - MatrixXd::Identity(rank, rank)).cwiseAbs().maxCoeff() < 1e-10);
 }
 
 //=============================================================================================================
@@ -761,14 +754,14 @@ void TestMNEMath::testParallelProduct()
     const MatrixXd B = randomMatrix(200, 1001, 12);
     const MatrixXd expected = A * B;
     const MatrixXd product = Linalg::parallel_product(A, B);
-    QCOMPARE(product.rows(), expected.rows());
-    QCOMPARE(product.cols(), expected.cols());
-    QVERIFY((product - expected).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_COMPARE(product.rows(), expected.rows());
+    MNE_COMPARE(product.cols(), expected.cols());
+    MNE_VERIFY((product - expected).cwiseAbs().maxCoeff() < 1e-12);
 
     const MatrixXd topA = A.topRows(3);
     const MatrixXd leftB = B.leftCols(2);
     const MatrixXd small = Linalg::parallel_product(topA, leftB);
-    QVERIFY((small - expected.topLeftCorner(3, 2)).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY((small - expected.topLeftCorner(3, 2)).cwiseAbs().maxCoeff() < 1e-12);
 }
 
 //=============================================================================================================
@@ -782,5 +775,4 @@ void TestMNEMath::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMNEMath)
-#include "test_math_numerics.moc"
+MNE_TEST_MAIN(TestMNEMath, MNE_TEST(testGcd), MNE_TEST(testCombineXyz), MNE_TEST(testConditionNumber), MNE_TEST(testConditionSlope), MNE_TEST(testGetWhitener), MNE_TEST(testIntersect), MNE_TEST(testIsSparse), MNE_TEST(testMakeBlockDiag), MNE_TEST(testNchoose2), MNE_TEST(testRank), MNE_TEST(testRescaleMean), MNE_TEST(testRescaleRatio), MNE_TEST(testRescaleZscore), MNE_TEST(testRescalePercent), MNE_TEST(testRescaleInvalidMode), MNE_TEST(testSortAscending), MNE_TEST(testSortDescending), MNE_TEST(testSortWithMatrix), MNE_TEST(testSortrows), MNE_TEST(testLog2), MNE_TEST(testNchoose2EdgeCases), MNE_TEST(testHistcounts), MNE_TEST(testPinv), MNE_TEST(testPinvRankDeficient), MNE_TEST_DATA(testThinSvd), MNE_TEST(testParallelProduct))
