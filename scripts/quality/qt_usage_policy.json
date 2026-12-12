@@ -505,7 +505,7 @@
       "test_wasm_multi_draw": "QRhi on WebAssembly (WebGL)",
       "test_wasm_multi_pass": "QRhi on WebAssembly (WebGL)"
     },
-    "max_qt_test": 67,
+    "max_qt_test": 62,
     "ceilings": {
       "test_acq_acquisition_device": {
         "qt_free": true
@@ -1257,46 +1257,19 @@
         "qt_free": true
       },
       "test_mne_acq_bench": {
-        "tokens": 122,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_acq_latency": {
-        "tokens": 58,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_acq_soak": {
-        "tokens": 117,
-        "modules": [
-          "Core",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_acq_tool": {
-        "tokens": 363,
-        "modules": [
-          "Core",
-          "Gui",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_acq_tool_oracle": {
-        "tokens": 152,
-        "modules": [
-          "Core",
-          "Gui",
-          "Test"
-        ],
-        "qt_test": true
+        "qt_free": true
       },
       "test_mne_anonymize": {
         "tokens": 639,

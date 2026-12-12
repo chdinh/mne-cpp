@@ -5,27 +5,12 @@
 cmake_minimum_required(VERSION 3.14)
 project(test_mne_acq_soak LANGUAGES CXX)
 
-set(CMAKE_AUTOMOC ON)
-
-set(QT_REQUIRED_COMPONENTS Core Test)
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS ${QT_REQUIRED_COMPONENTS})
-
-if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
-    qt_add_executable(${PROJECT_NAME} MANUAL_FINALIZATION test_mne_acq_soak.cpp)
-else()
-    add_executable(${PROJECT_NAME} test_mne_acq_soak.cpp)
-endif()
+add_executable(${PROJECT_NAME} test_mne_acq_soak.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    Qt${QT_VERSION_MAJOR}::Core
-    Qt${QT_VERSION_MAJOR}::Test)
+    mne_base)
 
 set_target_properties(${PROJECT_NAME} PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE)
-
-if(QT_VERSION_MAJOR EQUAL 6)
-    qt_finalize_executable(${PROJECT_NAME})
-endif()
 
 if(TARGET mne_acq_bench)
     add_dependencies(${PROJECT_NAME} mne_acq_bench)

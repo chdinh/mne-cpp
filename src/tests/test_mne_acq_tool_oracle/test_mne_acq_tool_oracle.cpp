@@ -13,19 +13,16 @@
  */
 
 //=============================================================================================================
-// QT INCLUDES
+// INCLUDES
 //=============================================================================================================
 
-#include <QCoreApplication>
-#include <QFile>
-#include <QImage>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QProcess>
-#include <QRegularExpression>
-#include <QTemporaryDir>
-#include <QtTest>
+#include "../common/mne_test.h"
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/byte_stream.h>
+#include <mne/base/raster_image.h>
+#include <mne/base/process.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -34,6 +31,14 @@
 #include <array>
 #include <cstddef>
 #include <utility>
+#include <format>
+#include <string>
+#include <filesystem>
+#include <vector>
+#include <algorithm>
+#include <chrono>
+#include <cctype>
+#include <string_view>
 
 namespace
 {
@@ -41,98 +46,117 @@ namespace
 struct ToolResult
 {
     int exitCode = -1;
-    QString out;
-    QString err;
+    std::string out;
+    std::string err;
 };
 
 /** Process output as text, with Windows line ends (\r\n) as \n. */
-QString outputText(const QByteArray& bytes)
+std::string outputText(std::string text)
 {
-    return QString::fromUtf8(bytes).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    for (std::size_t pos = text.find("\r\n"); pos != std::string::npos; pos = text.find("\r\n", pos)) {
+        text.erase(pos, 1);
+    }
+    return text;
 }
 
-QString toolPath()
+std::string toolPath()
 {
-    return QCoreApplication::applicationDirPath() + QStringLiteral("/../bin/mne_acq");
+    return mne::utf8_from_path(mne::executable_dir()) + std::string("/../bin/mne_acq");
 }
 
-ToolResult run(const QStringList& arguments, const QProcessEnvironment& environment)
+ToolResult run(const mne::StringList& arguments, const std::vector<std::pair<std::string, std::string>>& environment)
 {
-    QProcess process;
-    process.setProcessEnvironment(environment);
-    process.start(toolPath(), arguments);
+    mne::ProcessOptions options;
+    options.environment = environment;
+    options.timeout = std::chrono::milliseconds(60000);
+    const mne::ProcessResult process = mne::run_process(mne::path_from_utf8(toolPath()), arguments, options);
     ToolResult result;
-    if (!process.waitForFinished(60000)) {
-        process.kill();
-        process.waitForFinished();
-        result.err = QStringLiteral("timed out");
+    if (process.timed_out) {
+        result.err = std::string("timed out");
         return result;
     }
-    result.exitCode = process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1;
-    result.out = outputText(process.readAllStandardOutput());
-    result.err = outputText(process.readAllStandardError());
+    result.exitCode = process.started && !process.crashed ? process.exit_code : -1;
+    result.out = outputText(process.std_out);
+    result.err = outputText(process.std_err);
     return result;
 }
 
-ToolResult runTool(const QStringList& arguments)
+ToolResult runTool(const mne::StringList& arguments)
 {
-    return run(arguments, QProcessEnvironment::systemEnvironment());
+    return run(arguments, {});
 }
 
 /** Runs mne_acq view offscreen: the window is an SDL3 window where mne_viz_sdl is built, otherwise a Qt window. */
-ToolResult runView(const QStringList& arguments)
+ToolResult runView(const mne::StringList& arguments)
 {
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
-    env.insert(QStringLiteral("SDL_VIDEODRIVER"), QStringLiteral("dummy"));
-    return run(QStringList{QStringLiteral("view")} + arguments, env);
+    mne::StringList viewArguments{std::string("view")};
+    viewArguments.insert(viewArguments.end(), arguments.begin(), arguments.end());
+    return run(viewArguments, {{"QT_QPA_PLATFORM", "offscreen"}, {"SDL_VIDEODRIVER", "dummy"}});
 }
 
 /** The description of the FIFF fixtures by MNE-Python (data/make_acq_fixtures.py). */
-QJsonObject fixtureOracle()
+mne::JSONObject fixtureOracle()
 {
-    QFile file(QStringLiteral(MNE_ACQ_FIXTURES "/acq_fixtures.json"));
-    return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+    const auto text = mne::read_text_file(mne::path_from_utf8(MNE_ACQ_FIXTURES "/acq_fixtures.json"));
+    return text.has_value() ? mne::JSONDocument::from_json(*text).object() : mne::JSONObject();
 }
 
-QString fixtureUri(const char* file, const char* query = "")
+/** Whether @p text has a line of @p start, then the words of @p kind and @p unit apart by white space, as the
+ *  multi-line regular expression "^  name\\s+kind\\s+unit$". */
+bool hasLine(const std::string& text, const std::string& start, const std::string& kind, const std::string& unit)
 {
-    return QStringLiteral("fiff://") + QStringLiteral(MNE_ACQ_FIXTURES "/") + QLatin1String(file) + QLatin1String(query);
+    for (const std::string& line : mne::split(text, '\n')) {
+        if (!line.starts_with(start)) {
+            continue;
+        }
+        const std::string expected = kind + " " + unit;
+        if (mne::split_whitespace(std::string_view(line).substr(start.size())) == mne::split_whitespace(expected)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string fixtureUri(const char* file, const char* query = "")
+{
+    return std::string("fiff://") + std::string(MNE_ACQ_FIXTURES "/") + file + query;
 }
 
 /** How mne_acq info names the kind of a channel MNE-Python reports as @p type. */
-QString kindLabel(const QString& type)
+std::string kindLabel(const std::string& type)
 {
-    if (type == QLatin1String("grad") || type == QLatin1String("mag")) {
-        return QStringLiteral("MEG");
+    if (type == std::string("grad") || type == std::string("mag")) {
+        return std::string("MEG");
     }
-    if (type == QLatin1String("stim")) {
-        return QStringLiteral("stim");
+    if (type == std::string("stim")) {
+        return std::string("stim");
     }
-    if (type == QLatin1String("misc")) {
-        return QStringLiteral("other");
+    if (type == std::string("misc")) {
+        return std::string("other");
     }
-    return type.toUpper();
+    std::string upper = type;
+    std::ranges::transform(upper, upper.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return upper;
 }
 
 /** How mne_acq info writes the FIFF @p unit with the power of ten @p unitMul. */
-QString unitLabel(int unit, int unitMul)
+std::string unitLabel(int unit, int unitMul)
 {
-    QString label;
+    std::string label;
     switch (unit) {
         case 201: // FIFF_UNIT_T_M
-            label = QStringLiteral("T/m");
+            label = std::string("T/m");
             break;
         case 112: // FIFF_UNIT_T
-            label = QStringLiteral("T");
+            label = std::string("T");
             break;
         case 107: // FIFF_UNIT_V
-            label = QStringLiteral("V");
+            label = std::string("V");
             break;
         default:
             return {};
     }
-    return unitMul == 0 ? label : QStringLiteral("1e%1 %2").arg(unitMul).arg(label);
+    return unitMul == 0 ? label : std::format("1e{} {}", unitMul, label);
 }
 
 } // namespace
@@ -141,11 +165,9 @@ QString unitLabel(int unit, int unitMul)
 /**
  * Runs the built mne_acq on the FIFF fixtures and compares its output with MNE-Python's description of them.
  */
-class TestMneAcqToolOracle : public QObject
+class TestMneAcqToolOracle
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void infoDescribesFiffChannels();
     void recordKeepsFiffEvents();
@@ -156,41 +178,38 @@ private slots:
 
 void TestMneAcqToolOracle::initTestCase()
 {
-    if (!QFile::exists(toolPath()) && !QFile::exists(toolPath() + QStringLiteral(".exe"))) {
-        QSKIP("mne_acq was not built");
+    if (!std::filesystem::exists(mne::path_from_utf8(toolPath())) && !std::filesystem::exists(mne::path_from_utf8(toolPath() + std::string(".exe")))) {
+        MNE_SKIP("mne_acq was not built");
     }
-    QVERIFY2(!fixtureOracle().isEmpty(), "data/acq_fixtures.json is missing");
+    MNE_VERIFY2(!fixtureOracle().empty(), "data/acq_fixtures.json is missing");
 }
 
 //=============================================================================================================
 
 void TestMneAcqToolOracle::infoDescribesFiffChannels()
 {
-    const QJsonObject oracle = fixtureOracle();
-    QVERIFY2(!oracle.isEmpty(), "acq_fixtures.json is missing");
-    const QJsonObject kinds = oracle.value(QStringLiteral("kinds")).toObject();
-    const ToolResult info = runTool({QStringLiteral("info"), fixtureUri("acq_kinds_raw.fif")});
-    QVERIFY2(info.exitCode == 0, qPrintable(info.out + info.err));
-    QVERIFY2(info.out.contains(QStringLiteral("float64, %1 Hz").arg(kinds.value(QStringLiteral("sfreq")).toDouble())), qPrintable(info.out));
-    const QJsonArray channels = kinds.value(QStringLiteral("channels")).toArray();
-    QCOMPARE(channels.size(), 8);
+    const mne::JSONObject oracle = fixtureOracle();
+    MNE_VERIFY2(!oracle.empty(), "acq_fixtures.json is missing");
+    const mne::JSONObject kinds = oracle.value(std::string("kinds")).to_object();
+    const ToolResult info = runTool({std::string("info"), fixtureUri("acq_kinds_raw.fif")});
+    MNE_VERIFY2(info.exitCode == 0, (info.out + info.err));
+    MNE_VERIFY2(info.out.contains(std::format("float64, {} Hz", kinds.value(std::string("sfreq")).to_double())), info.out);
+    const mne::JSONArray channels = kinds.value(std::string("channels")).to_array();
+    MNE_COMPARE(channels.size(), 8);
     for (const auto& value : channels) {
-        const QJsonObject channel = value.toObject();
-        const QString name = channel.value(QStringLiteral("name")).toString();
-        const QString kind = kindLabel(channel.value(QStringLiteral("type")).toString());
-        const QString unit = unitLabel(channel.value(QStringLiteral("unit")).toInt(), channel.value(QStringLiteral("unit_mul")).toInt());
-        const QRegularExpression line(QStringLiteral("^  %1\\s+%2\\s+%3$")
-                                          .arg(QRegularExpression::escape(name), QRegularExpression::escape(kind), QRegularExpression::escape(unit)),
-                                      QRegularExpression::MultilineOption);
-        QVERIFY2(info.out.contains(line), qPrintable(name + QStringLiteral(": ") + info.out));
+        const mne::JSONObject channel = value.to_object();
+        const std::string name = channel.value(std::string("name")).to_std_string();
+        const std::string kind = kindLabel(channel.value(std::string("type")).to_std_string());
+        const std::string unit = unitLabel(channel.value(std::string("unit")).to_int(), channel.value(std::string("unit_mul")).to_int());
+        MNE_VERIFY2(hasLine(info.out, std::format("  {} ", name), kind, unit), (name + std::string(": ") + info.out));
     }
 
-    const QJsonObject ints = oracle.value(QStringLiteral("int")).toObject();
-    const ToolResult intInfo = runTool({QStringLiteral("info"), fixtureUri("acq_int_raw.fif")});
-    QVERIFY2(intInfo.exitCode == 0, qPrintable(intInfo.out + intInfo.err));
-    QVERIFY2(intInfo.out.contains(QStringLiteral("int32, %1 Hz").arg(ints.value(QStringLiteral("sfreq")).toDouble())), qPrintable(intInfo.out));
-    for (const auto& value : ints.value(QStringLiteral("channels")).toArray()) {
-        QVERIFY2(intInfo.out.contains(value.toObject().value(QStringLiteral("name")).toString()), qPrintable(intInfo.out));
+    const mne::JSONObject ints = oracle.value(std::string("int")).to_object();
+    const ToolResult intInfo = runTool({std::string("info"), fixtureUri("acq_int_raw.fif")});
+    MNE_VERIFY2(intInfo.exitCode == 0, (intInfo.out + intInfo.err));
+    MNE_VERIFY2(intInfo.out.contains(std::format("int32, {} Hz", ints.value(std::string("sfreq")).to_double())), intInfo.out);
+    for (const auto& value : ints.value(std::string("channels")).to_array()) {
+        MNE_VERIFY2(intInfo.out.contains(value.to_object().value(std::string("name")).to_std_string()), intInfo.out);
     }
 }
 
@@ -199,16 +218,16 @@ void TestMneAcqToolOracle::infoDescribesFiffChannels()
 void TestMneAcqToolOracle::recordKeepsFiffEvents()
 {
     // Every sample and every trigger of the stim channel, as mne.find_events finds them
-    const QJsonObject kinds = fixtureOracle().value(QStringLiteral("kinds")).toObject();
-    const int samples = kinds.value(QStringLiteral("n_times")).toInt();
-    const qsizetype events = kinds.value(QStringLiteral("events")).toArray().size();
-    QVERIFY(samples > 0 && events > 0);
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const QString path = dir.filePath(QStringLiteral("kinds_raw.fif"));
-    const ToolResult record = runTool({QStringLiteral("record"), fixtureUri("acq_kinds_raw.fif", "?realtime=0"), path});
-    QVERIFY2(record.exitCode == 0, qPrintable(record.out + record.err));
-    QVERIFY2(record.out.contains(QStringLiteral("Recorded %1 samples (0 lost) and %2 events").arg(samples).arg(events)), qPrintable(record.out));
+    const mne::JSONObject kinds = fixtureOracle().value(std::string("kinds")).to_object();
+    const int samples = kinds.value(std::string("n_times")).to_int();
+    const std::size_t events = kinds.value(std::string("events")).to_array().size();
+    MNE_VERIFY(samples > 0 && events > 0);
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::string path = mne::utf8_from_path(dir.file_path("kinds_raw.fif"));
+    const ToolResult record = runTool({std::string("record"), fixtureUri("acq_kinds_raw.fif", "?realtime=0"), path});
+    MNE_VERIFY2(record.exitCode == 0, (record.out + record.err));
+    MNE_VERIFY2(record.out.contains(std::format("Recorded {} samples (0 lost) and {} events", samples, events)), record.out);
 }
 
 //=============================================================================================================
@@ -216,41 +235,41 @@ void TestMneAcqToolOracle::recordKeepsFiffEvents()
 void TestMneAcqToolOracle::viewShowsEveryChannelKind()
 {
     // The file is replayed unpaced; the window closes when the source ends, after every sample of the file
-    const QJsonObject kinds = fixtureOracle().value(QStringLiteral("kinds")).toObject();
-    const int samples = kinds.value(QStringLiteral("n_times")).toInt();
-    QVERIFY(samples > 0);
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const QString shot = dir.filePath(QStringLiteral("kinds.png"));
-    const ToolResult view = runView({fixtureUri("acq_kinds_raw.fif", "?realtime=0"), QStringLiteral("--window"), QStringLiteral("2"),
-                                     QStringLiteral("--screenshot"), shot});
-    if (view.exitCode == 2 && view.err.contains(QStringLiteral("display library"))) {
-        QSKIP("mne_acq was built without a display library");
+    const mne::JSONObject kinds = fixtureOracle().value(std::string("kinds")).to_object();
+    const int samples = kinds.value(std::string("n_times")).to_int();
+    MNE_VERIFY(samples > 0);
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::string shot = mne::utf8_from_path(dir.file_path("kinds.png"));
+    const ToolResult view = runView({fixtureUri("acq_kinds_raw.fif", "?realtime=0"), std::string("--window"), std::string("2"),
+                                     std::string("--screenshot"), shot});
+    if (view.exitCode == 2 && view.err.contains(std::string("display library"))) {
+        MNE_SKIP("mne_acq was built without a display library");
     }
-    QVERIFY2(view.exitCode == 0, qPrintable(view.out + view.err));
-    QVERIFY2(view.out.contains(QStringLiteral("Showed %1 samples").arg(samples)), qPrintable(view.out));
+    MNE_VERIFY2(view.exitCode == 0, (view.out + view.err));
+    MNE_VERIFY2(view.out.contains(std::format("Showed {} samples", samples)), view.out);
 
     // Every channel kind is drawn in its own colour: MEG, EEG, EOG, ECG, EMG and the stimulus channel
-    QImage image(shot);
-    QVERIFY(!image.isNull());
-    QCOMPARE(image.size(), QSize(1200, 700));
-    constexpr std::array<std::pair<const char*, QRgb>, 6> colors = {{{"MEG", qRgb(20, 90, 180)},
-                                                                     {"EEG", qRgb(170, 55, 10)},
-                                                                     {"EOG", qRgb(130, 0, 130)},
-                                                                     {"ECG", qRgb(190, 15, 45)},
-                                                                     {"EMG", qRgb(20, 110, 20)},
-                                                                     {"STIM", qRgb(180, 100, 0)}}};
+    const auto image = mne::RasterImage::load_png(mne::path_from_utf8(shot));
+    MNE_VERIFY(image.has_value());
+    MNE_COMPARE(std::pair(image->width(), image->height()), std::pair(1200, 700));
+    constexpr std::array<std::pair<const char*, mne::RGB>, 6> colors = {{{"MEG", mne::RGB{20, 90, 180}},
+                                                                         {"EEG", mne::RGB{170, 55, 10}},
+                                                                         {"EOG", mne::RGB{130, 0, 130}},
+                                                                         {"ECG", mne::RGB{190, 15, 45}},
+                                                                         {"EMG", mne::RGB{20, 110, 20}},
+                                                                         {"STIM", mne::RGB{180, 100, 0}}}};
     std::array<int, colors.size()> counts{};
-    for (int y = 0; y < image.height(); ++y) {
-        for (int x = 0; x < image.width(); ++x) {
-            const QRgb pixel = image.pixel(x, y);
+    for (int y = 0; y < image->height(); ++y) {
+        for (int x = 0; x < image->width(); ++x) {
+            const mne::RGB pixel = image->pixel(x, y);
             for (std::size_t k = 0; k < colors.size(); ++k) {
                 counts[k] += pixel == colors[k].second ? 1 : 0;
             }
         }
     }
     for (std::size_t k = 0; k < colors.size(); ++k) {
-        QVERIFY2(counts[k] > 0, colors[k].first);
+        MNE_VERIFY2(counts[k] > 0, colors[k].first);
     }
 }
 
@@ -258,5 +277,4 @@ void TestMneAcqToolOracle::viewShowsEveryChannelKind()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMneAcqToolOracle)
-#include "test_mne_acq_tool_oracle.moc"
+MNE_TEST_MAIN(TestMneAcqToolOracle, MNE_TEST(infoDescribesFiffChannels), MNE_TEST(recordKeepsFiffEvents), MNE_TEST(viewShowsEveryChannelKind))

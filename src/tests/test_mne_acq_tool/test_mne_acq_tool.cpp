@@ -14,6 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/child_process.h"
+#include "../common/mne_test.h"
 #include <mne/acq/acq.h>
 #include <mne/base/string_utils.h>
 #include <mne/network/udp_socket.h>
@@ -21,21 +23,10 @@
 #include <mne/io/fiff/fiff_raw_io.h>
 #include <mne/acq/lsl/lsl_stream_discovery.h>
 #include <mne/acq/lsl/lsl_stream_inlet.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QCoreApplication>
-#include <QDateTime>
-#include <QFile>
-#include <QImage>
-#include <QRegularExpression>
-#include <QProcess>
-#include <QStandardPaths>
-#include <QTemporaryDir>
-#include <QThread>
-#include <QtTest>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/byte_stream.h>
+#include <mne/base/raster_image.h>
+#include <mne/base/process.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -51,6 +42,11 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <format>
+#include <filesystem>
+#include <utility>
+#include <regex>
+#include <string_view>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -65,35 +61,38 @@ namespace
 struct ToolResult
 {
     int exitCode = -1;
-    QString out;
-    QString err;
+    std::string out;
+    std::string err;
 };
 
 /** Process output as text, with Windows line ends (\r\n) as \n. */
-QString outputText(const QByteArray& bytes)
+std::string outputText(std::string text)
 {
-    return QString::fromUtf8(bytes).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    for (std::size_t pos = text.find("\r\n"); pos != std::string::npos; pos = text.find("\r\n", pos)) {
+        text.erase(pos, 1);
+    }
+    return text;
 }
 
-QString toolPath()
+std::string toolPath()
 {
-    return QCoreApplication::applicationDirPath() + QStringLiteral("/../bin/mne_acq");
+    return mne::utf8_from_path(mne::executable_dir()) + std::string("/../bin/mne_acq");
 }
 
-ToolResult runTool(const QStringList& arguments, int timeoutMs = 60000)
+ToolResult runTool(const mne::StringList& arguments, int timeoutMs = 60000, const std::vector<std::pair<std::string, std::string>>& environment = {})
 {
-    QProcess process;
-    process.start(toolPath(), arguments);
+    mne::ProcessOptions options;
+    options.environment = environment;
+    options.timeout = std::chrono::milliseconds(timeoutMs);
+    const mne::ProcessResult process = mne::run_process(mne::path_from_utf8(toolPath()), arguments, options);
     ToolResult result;
-    if (!process.waitForFinished(timeoutMs)) {
-        process.kill();
-        process.waitForFinished();
-        result.err = QStringLiteral("timed out");
+    if (process.timed_out) {
+        result.err = std::string("timed out");
         return result;
     }
-    result.exitCode = process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1;
-    result.out = outputText(process.readAllStandardOutput());
-    result.err = outputText(process.readAllStandardError());
+    result.exitCode = process.started && !process.crashed ? process.exit_code : -1;
+    result.out = outputText(process.std_out);
+    result.err = outputText(process.std_err);
     return result;
 }
 
@@ -152,53 +151,63 @@ bool multicastLoopsBack(const std::string& group, std::uint16_t port)
 }
 
 /** Environment of the view window: offscreen, so that it needs no display. */
-QProcessEnvironment viewEnvironment()
+std::vector<std::pair<std::string, std::string>> viewEnvironment()
 {
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     // The window is an SDL3 window where mne_viz_sdl is built, otherwise a Qt window; neither needs a display
-    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
-    env.insert(QStringLiteral("SDL_VIDEODRIVER"), QStringLiteral("dummy"));
-    return env;
+    return {{"QT_QPA_PLATFORM", "offscreen"}, {"SDL_VIDEODRIVER", "dummy"}};
 }
 
-ToolResult runView(const QStringList& arguments)
+ToolResult runView(const mne::StringList& arguments)
 {
-    QProcess process;
-    process.setProcessEnvironment(viewEnvironment());
-    process.start(toolPath(), QStringList{QStringLiteral("view")} + arguments);
-    ToolResult result;
-    if (!process.waitForFinished(60000)) {
-        process.kill();
-        process.waitForFinished();
-        result.err = QStringLiteral("timed out");
-        return result;
+    mne::StringList viewArguments{std::string("view")};
+    viewArguments.insert(viewArguments.end(), arguments.begin(), arguments.end());
+    return runTool(viewArguments, 60000, viewEnvironment());
+}
+
+/** The part of @p text after the first @p separator and before the second, as QString::section(separator, 1). */
+std::string sectionAfter(const std::string& text, std::string_view separator)
+{
+    const std::size_t start = text.find(separator);
+    if (start == std::string::npos) {
+        return {};
     }
-    result.exitCode = process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1;
-    result.out = outputText(process.readAllStandardOutput());
-    result.err = outputText(process.readAllStandardError());
-    return result;
+    const std::size_t from = start + separator.size();
+    const std::size_t end = text.find(separator, from);
+    return text.substr(from, end == std::string::npos ? std::string::npos : end - from);
+}
+
+/** Milliseconds since the epoch, as epochMilliseconds(), for names of their own per run. */
+std::int64_t epochMilliseconds()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+/** Writes an empty file at @p path. */
+bool touch(const std::filesystem::path& path)
+{
+    return mne::write_file_bytes(path, {}).has_value();
 }
 
 /** Why the @p eeg EEG channels of the recording at @p path are not the first @p samples samples of @p uri, if so. */
-QString compareRecording(const QString& path, const std::string& uri, int samples, int eeg)
+std::string compareRecording(const std::string& path, const std::string& uri, int samples, int eeg)
 {
     const Source source = readSource(uri);
     const StringList& names = source.names;
     const std::vector<double>& expected = source.values;
     if (expected.size() < names.size() * static_cast<std::size_t>(samples)) {
-        return QStringLiteral("the source has fewer than %1 samples").arg(samples);
+        return std::format("the source has fewer than {} samples", samples);
     }
-    auto read = read_raw_fif(path.toStdString());
+    auto read = read_raw_fif(path);
     if (!read) {
-        return QStringLiteral("cannot open %1").arg(path);
+        return std::format("cannot open {}", path);
     }
     Raw raw = std::move(*read);
     if (raw.last_samp - raw.first_samp + 1 != samples) {
-        return QStringLiteral("the file has %1 samples, not %2").arg(raw.last_samp - raw.first_samp + 1).arg(samples);
+        return std::format("the file has {} samples, not {}", raw.last_samp - raw.first_samp + 1, samples);
     }
     Eigen::MatrixXd data, times;
     if (!raw.read_raw_segment(data, times)) {
-        return QStringLiteral("cannot read %1").arg(path);
+        return std::format("cannot read {}", path);
     }
     int compared = 0;
     for (std::size_t c = 0; c < names.size(); ++c) {
@@ -207,24 +216,24 @@ QString compareRecording(const QString& path, const std::string& uri, int sample
         }
         const auto row = static_cast<Eigen::Index>(mne::index_of(raw.info.ch_names, names[c]));
         if (row < 0) {
-            return QStringLiteral("%1 is not in the file").arg(names[c].c_str());
+            return std::format("{} is not in the file", names[c].c_str());
         }
         for (std::size_t s = 0; s < static_cast<std::size_t>(samples); ++s) {
             const double want = expected[s * names.size() + c];
             const double got = data(row, static_cast<Eigen::Index>(s));
             if (std::abs(got - want) > 1e-6 * std::max(1e-12, std::abs(want))) {
-                return QStringLiteral("%1 sample %2: %3 != %4").arg(names[c].c_str()).arg(s).arg(got).arg(want);
+                return std::format("{} sample {}: {} != {}", names[c].c_str(), s, got, want);
             }
         }
         ++compared;
     }
-    return compared == eeg ? QString() : QStringLiteral("%1 EEG channels compared, not %2").arg(compared).arg(eeg);
+    return compared == eeg ? std::string() : std::format("{} EEG channels compared, not {}", compared, eeg);
 }
 
-QString python()
+std::filesystem::path python()
 {
-    const QString exe = QStandardPaths::findExecutable(QStringLiteral("python3"));
-    return exe.isEmpty() ? QStandardPaths::findExecutable(QStringLiteral("python")) : exe;
+    const std::filesystem::path exe = mne::test::find_executable("python3");
+    return exe.empty() ? mne::test::find_executable("python") : exe;
 }
 
 } // namespace
@@ -233,11 +242,9 @@ QString python()
 /**
  * Runs the built mne_acq next to the test binaries.
  */
-class TestMneAcqTool : public QObject
+class TestMneAcqTool
 {
-    Q_OBJECT
-
-private slots:
+public:
     void initTestCase();
     void usageErrors();
     void listShowsSchemesAndSources();
@@ -257,8 +264,8 @@ private slots:
 
 void TestMneAcqTool::initTestCase()
 {
-    if (!QFile::exists(toolPath()) && !QFile::exists(toolPath() + QStringLiteral(".exe"))) {
-        QSKIP("mne_acq was not built");
+    if (!std::filesystem::exists(mne::path_from_utf8(toolPath())) && !std::filesystem::exists(mne::path_from_utf8(toolPath() + std::string(".exe")))) {
+        MNE_SKIP("mne_acq was not built");
     }
 }
 
@@ -266,33 +273,33 @@ void TestMneAcqTool::initTestCase()
 
 void TestMneAcqTool::usageErrors()
 {
-    QCOMPARE(runTool({}).exitCode, 1);
-    QCOMPARE(runTool({QStringLiteral("frobnicate")}).exitCode, 1);
-    QCOMPARE(runTool({QStringLiteral("info")}).exitCode, 1);
-    QCOMPARE(runTool({QStringLiteral("record"), QStringLiteral("synthetic://")}).exitCode, 1);
-    QCOMPARE(runTool({QStringLiteral("list"), QStringLiteral("--timeout"), QStringLiteral("-1")}).exitCode, 1);
-    QCOMPARE(runTool({QStringLiteral("record"), QStringLiteral("synthetic://"), QStringLiteral("x.fif"),
-                      QStringLiteral("--duration"), QStringLiteral("soon")})
-                 .exitCode,
-             1);
-    const ToolResult noOutput = runTool({QStringLiteral("stream"), QStringLiteral("synthetic://")});
-    QCOMPARE(noOutput.exitCode, 1);
-    QVERIFY(noOutput.err.contains(QStringLiteral("--lsl")));
-    const QString synthetic = QStringLiteral("synthetic://?duration=1&realtime=0");
-    const QString bf = QStringLiteral("--brainflow-multicast");
-    QCOMPARE(runTool({QStringLiteral("stream"), synthetic, QStringLiteral("--lsl"), bf, QStringLiteral("225.1.1.1:6677")}).exitCode, 1);
-    QCOMPARE(runTool({QStringLiteral("stream"), synthetic, bf, QStringLiteral("10.0.0.1:6677")}).exitCode, 1);
-    QCOMPARE(runTool({QStringLiteral("stream"), synthetic, bf, QStringLiteral("225.1.1.1")}).exitCode, 1);
-    QCOMPARE(runTool({QStringLiteral("stream"), synthetic, bf, QStringLiteral("225.1.1.1:6677"), QStringLiteral("--master-board"), QStringLiteral("x")}).exitCode, 1);
-    QCOMPARE(runTool({QStringLiteral("stream"), synthetic, bf, QStringLiteral("225.1.1.1:6677"), QStringLiteral("--master-board"), QStringLiteral("99999")}).exitCode, 2);
-    const ToolResult badSource = runTool({QStringLiteral("stream"), QStringLiteral("nope://x"), QStringLiteral("--lsl")});
-    QCOMPARE(badSource.exitCode, 2);
-    QVERIFY(badSource.err.contains(QStringLiteral("nope://")));
+    MNE_COMPARE(runTool({}).exitCode, 1);
+    MNE_COMPARE(runTool({std::string("frobnicate")}).exitCode, 1);
+    MNE_COMPARE(runTool({std::string("info")}).exitCode, 1);
+    MNE_COMPARE(runTool({std::string("record"), std::string("synthetic://")}).exitCode, 1);
+    MNE_COMPARE(runTool({std::string("list"), std::string("--timeout"), std::string("-1")}).exitCode, 1);
+    MNE_COMPARE(runTool({std::string("record"), std::string("synthetic://"), std::string("x.fif"),
+                         std::string("--duration"), std::string("soon")})
+                    .exitCode,
+                1);
+    const ToolResult noOutput = runTool({std::string("stream"), std::string("synthetic://")});
+    MNE_COMPARE(noOutput.exitCode, 1);
+    MNE_VERIFY(noOutput.err.contains(std::string("--lsl")));
+    const std::string synthetic = std::string("synthetic://?duration=1&realtime=0");
+    const std::string bf = std::string("--brainflow-multicast");
+    MNE_COMPARE(runTool({std::string("stream"), synthetic, std::string("--lsl"), bf, std::string("225.1.1.1:6677")}).exitCode, 1);
+    MNE_COMPARE(runTool({std::string("stream"), synthetic, bf, std::string("10.0.0.1:6677")}).exitCode, 1);
+    MNE_COMPARE(runTool({std::string("stream"), synthetic, bf, std::string("225.1.1.1")}).exitCode, 1);
+    MNE_COMPARE(runTool({std::string("stream"), synthetic, bf, std::string("225.1.1.1:6677"), std::string("--master-board"), std::string("x")}).exitCode, 1);
+    MNE_COMPARE(runTool({std::string("stream"), synthetic, bf, std::string("225.1.1.1:6677"), std::string("--master-board"), std::string("99999")}).exitCode, 2);
+    const ToolResult badSource = runTool({std::string("stream"), std::string("nope://x"), std::string("--lsl")});
+    MNE_COMPARE(badSource.exitCode, 2);
+    MNE_VERIFY(badSource.err.contains(std::string("nope://")));
 
-    const ToolResult help = runTool({QStringLiteral("--help")});
-    QCOMPARE(help.exitCode, 0);
+    const ToolResult help = runTool({std::string("--help")});
+    MNE_COMPARE(help.exitCode, 0);
     for (const char* command : {"list", "info", "record", "stream"}) {
-        QVERIFY2(help.out.contains(QStringLiteral("mne_acq %1").arg(QLatin1String(command))), command);
+        MNE_VERIFY2(help.out.contains(std::format("mne_acq {}", command)), command);
     }
 }
 
@@ -300,38 +307,38 @@ void TestMneAcqTool::usageErrors()
 
 void TestMneAcqTool::listShowsSchemesAndSources()
 {
-    const ToolResult list = runTool({QStringLiteral("list"), QStringLiteral("--timeout"), QStringLiteral("0.2")});
-    QCOMPARE(list.exitCode, 0);
+    const ToolResult list = runTool({std::string("list"), std::string("--timeout"), std::string("0.2")});
+    MNE_COMPARE(list.exitCode, 0);
     for (const char* scheme : {"synthetic://", "fiff://", "lsl://", "brainflow://", "eego://", "natus://", "babymeg://", "rtserver://"}) {
-        QVERIFY2(list.out.contains(QLatin1String(scheme)), qPrintable(list.out));
+        MNE_VERIFY2(list.out.contains(scheme), list.out);
     }
     // The synthetic source is always reachable.
-    QVERIFY2(list.out.section(QStringLiteral("Sources"), 1).contains(QStringLiteral("synthetic://")), qPrintable(list.out));
+    MNE_VERIFY2(sectionAfter(list.out, "Sources").contains(std::string("synthetic://")), list.out);
 }
 
 //=============================================================================================================
 
 void TestMneAcqTool::infoShowsStreamsAndChannels()
 {
-    const ToolResult info = runTool({QStringLiteral("info"), QStringLiteral("synthetic://?eeg=3&sfreq=500")});
-    QCOMPARE(info.exitCode, 0);
-    QVERIFY2(info.out.contains(QStringLiteral("backend   synthetic")), qPrintable(info.out));
-    QVERIFY2(info.out.contains(QStringLiteral("float32, 500 Hz")), qPrintable(info.out));
+    const ToolResult info = runTool({std::string("info"), std::string("synthetic://?eeg=3&sfreq=500")});
+    MNE_COMPARE(info.exitCode, 0);
+    MNE_VERIFY2(info.out.contains(std::string("backend   synthetic")), info.out);
+    MNE_VERIFY2(info.out.contains(std::string("float32, 500 Hz")), info.out);
     for (const char* channel : {"EEG 001", "EEG 002", "EEG 003", "STI 014"}) {
-        QVERIFY2(info.out.contains(QLatin1String(channel)), qPrintable(info.out));
+        MNE_VERIFY2(info.out.contains(channel), info.out);
     }
-    QVERIFY(info.out.contains(QRegularExpression(QStringLiteral("EEG 001\\s+EEG\\s+V"))));
-    QVERIFY(info.out.contains(QRegularExpression(QStringLiteral("STI 014\\s+stim"))));
+    MNE_VERIFY(std::regex_search(info.out, std::regex("EEG 001\\s+EEG\\s+V")));
+    MNE_VERIFY(std::regex_search(info.out, std::regex("STI 014\\s+stim")));
 }
 
 //=============================================================================================================
 
 void TestMneAcqTool::infoFailsOnBadUri()
 {
-    const ToolResult unknown = runTool({QStringLiteral("info"), QStringLiteral("nope://x")});
-    QCOMPARE(unknown.exitCode, 2);
-    QVERIFY(unknown.err.contains(QStringLiteral("nope://")));
-    QCOMPARE(runTool({QStringLiteral("info"), QStringLiteral("fiff:///does/not/exist_raw.fif")}).exitCode, 2);
+    const ToolResult unknown = runTool({std::string("info"), std::string("nope://x")});
+    MNE_COMPARE(unknown.exitCode, 2);
+    MNE_VERIFY(unknown.err.contains(std::string("nope://")));
+    MNE_COMPARE(runTool({std::string("info"), std::string("fiff:///does/not/exist_raw.fif")}).exitCode, 2);
 }
 
 
@@ -339,50 +346,53 @@ void TestMneAcqTool::infoFailsOnBadUri()
 
 void TestMneAcqTool::recordWritesTheSource()
 {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const QString path = dir.filePath(QStringLiteral("cli_raw.fif"));
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::string path = mne::utf8_from_path(dir.file_path("cli_raw.fif"));
     const std::string uri = "synthetic://?eeg=4&sfreq=1000&duration=2&realtime=0&seed=11";
-    const ToolResult record = runTool({QStringLiteral("record"), QString::fromStdString(uri), path});
-    QVERIFY2(record.exitCode == 0, qPrintable(record.out + record.err));
-    QVERIFY2(record.out.contains(QStringLiteral("Recorded 2000 samples (0 lost)")), qPrintable(record.out));
+    const ToolResult record = runTool({std::string("record"), uri, path});
+    MNE_VERIFY2(record.exitCode == 0, (record.out + record.err));
+    MNE_VERIFY2(record.out.contains(std::string("Recorded 2000 samples (0 lost)")), record.out);
 
-    const QString mismatch = compareRecording(path, uri, 2000, 4);
-    QVERIFY2(mismatch.isEmpty(), qPrintable(mismatch));
+    const std::string mismatch = compareRecording(path, uri, 2000, 4);
+    MNE_VERIFY2(mismatch.empty(), mismatch);
 }
 
 //=============================================================================================================
 
 void TestMneAcqTool::recordStopsOnTerminate()
 {
-#if defined(Q_OS_WIN)
-    QSKIP("QProcess::terminate() sends no SIGTERM to a console program on Windows");
+#if defined(_WIN32)
+    MNE_SKIP("no SIGTERM for a console program on Windows");
 #else
     // Without --duration, record runs until the (endless, paced) source is stopped with SIGTERM or Ctrl+C
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const QString path = dir.filePath(QStringLiteral("term_raw.fif"));
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::string path = mne::utf8_from_path(dir.file_path("term_raw.fif"));
     const std::string uri = "synthetic://?eeg=2&sfreq=1000&seed=4";
-    QProcess tool;
-    tool.start(toolPath(), {QStringLiteral("record"), QString::fromStdString(uri), path});
-    QVERIFY(tool.waitForStarted());
+    // The shell prints its process id and becomes mne_acq (exec), so that the test can send it SIGTERM
+    mne::test::ChildProcess tool("/bin/sh", {"-c", "echo $$; exec \"$0\" \"$@\"", toolPath(), "record", uri, path});
+    MNE_VERIFY(tool.wait_for_started() && tool.wait_for_output("\n", 20s));
+    const std::string pidLine = tool.std_out();
+    const std::int64_t pid = std::stoll(pidLine.substr(0, pidLine.find('\n')));
     const auto deadline = std::chrono::steady_clock::now() + 20s;
-    while (!QFile::exists(path) && std::chrono::steady_clock::now() < deadline) {
-        QThread::msleep(20);
+    while (!std::filesystem::exists(mne::path_from_utf8(path)) && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(20ms);
     }
-    QVERIFY(QFile::exists(path));
-    QThread::msleep(500);
-    tool.terminate();
-    QVERIFY(tool.waitForFinished(20000));
-    const QString out = outputText(tool.readAllStandardOutput());
-    QVERIFY2(tool.exitStatus() == QProcess::NormalExit && tool.exitCode() == 0, qPrintable(out + QString::fromUtf8(tool.readAllStandardError())));
-    const QRegularExpressionMatch recorded = QRegularExpression(QStringLiteral("Recorded (\\d+) samples \\(0 lost\\)")).match(out);
-    QVERIFY2(recorded.hasMatch(), qPrintable(out));
-    const int samples = recorded.captured(1).toInt();
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(path)));
+    std::this_thread::sleep_for(500ms);
+    static_cast<void>(mne::terminate_process(pid));
+    MNE_VERIFY(tool.wait_for_finished(20000ms));
+    const mne::ProcessResult finished = tool.result();
+    const std::string out = outputText(finished.std_out);
+    MNE_VERIFY2(finished.started && !finished.crashed && finished.exit_code == 0, (out + finished.std_err));
+    std::smatch recorded;
+    MNE_VERIFY2(std::regex_search(out, recorded, std::regex("Recorded (\\d+) samples \\(0 lost\\)")), out);
+    const int samples = std::stoi(recorded[1].str());
     // Paced at 1000 Hz for at least the 0.5 s after the file appeared
-    QVERIFY2(samples >= 400, qPrintable(out));
-    const QString mismatch = compareRecording(path, uri + "&realtime=0&duration=" + std::to_string(samples / 1000 + 1), samples, 2);
-    QVERIFY2(mismatch.isEmpty(), qPrintable(mismatch));
+    MNE_VERIFY2(samples >= 400, out);
+    const std::string mismatch = compareRecording(path, uri + "&realtime=0&duration=" + std::to_string(samples / 1000 + 1), samples, 2);
+    MNE_VERIFY2(mismatch.empty(), mismatch);
 #endif
 }
 
@@ -392,15 +402,14 @@ void TestMneAcqTool::recordStopsOnTerminate()
 void TestMneAcqTool::recordFailsOnUnwritablePath()
 {
     // The recorder creates missing directories, so the parent is a regular file instead.
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    QFile blocker(dir.filePath(QStringLiteral("not_a_dir")));
-    QVERIFY(blocker.open(QIODevice::WriteOnly));
-    blocker.close();
-    const ToolResult record = runTool({QStringLiteral("record"), QStringLiteral("synthetic://?duration=1&realtime=0"),
-                                       blocker.fileName() + QStringLiteral("/cli_raw.fif")});
-    QCOMPARE(record.exitCode, 2);
-    QVERIFY(!record.err.isEmpty());
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path blocker = dir.file_path("not_a_dir");
+    MNE_VERIFY(touch(blocker));
+    const ToolResult record = runTool({std::string("record"), std::string("synthetic://?duration=1&realtime=0"),
+                                       mne::utf8_from_path(blocker) + std::string("/cli_raw.fif")});
+    MNE_COMPARE(record.exitCode, 2);
+    MNE_VERIFY(!record.err.empty());
 }
 
 //=============================================================================================================
@@ -408,18 +417,17 @@ void TestMneAcqTool::recordFailsOnUnwritablePath()
 void TestMneAcqTool::streamPublishesLsl()
 {
     const std::string uri = "synthetic://?eeg=4&sfreq=1000&seed=5";
-    const QString name = QStringLiteral("mne_acq_cli_%1").arg(QDateTime::currentMSecsSinceEpoch());
-    QProcess tool;
-    tool.start(toolPath(), {QStringLiteral("stream"), QString::fromStdString(uri), QStringLiteral("--lsl"), QStringLiteral("--name"), name, QStringLiteral("--duration"), QStringLiteral("6")});
-    QVERIFY(tool.waitForStarted());
+    const std::string name = std::format("mne_acq_cli_{}", epochMilliseconds());
+    mne::test::ChildProcess tool(mne::path_from_utf8(toolPath()), {std::string("stream"), uri, std::string("--lsl"), std::string("--name"), name, std::string("--duration"), std::string("6")});
+    MNE_VERIFY(tool.wait_for_started());
 
-    const auto found = mne::resolve_stream("name", name.toStdString(), 10.0, 1);
-    QVERIFY2(!found.empty(), qPrintable(QString::fromUtf8(tool.readAllStandardError())));
-    QCOMPARE(found.front().channel_count(), 5);
-    QCOMPARE(found.front().nominal_srate(), 1000.0);
+    const auto found = mne::resolve_stream("name", name, 10.0, 1);
+    MNE_VERIFY2(!found.empty(), tool.std_err());
+    MNE_COMPARE(found.front().channel_count(), 5);
+    MNE_COMPARE(found.front().nominal_srate(), 1000.0);
 
     mne::LSLStreamInlet inlet(found.front());
-    QVERIFY(inlet.open_stream().ok());
+    MNE_VERIFY(inlet.open_stream().ok());
     std::vector<std::vector<float>> received;
     const auto deadline = std::chrono::steady_clock::now() + 3s;
     while (received.size() < 500 && std::chrono::steady_clock::now() < deadline) {
@@ -428,16 +436,16 @@ void TestMneAcqTool::streamPublishesLsl()
         std::this_thread::sleep_for(10ms);
     }
     inlet.close_stream();
-    QVERIFY2(received.size() >= 500, qPrintable(QString::number(received.size())));
-    QVERIFY(tool.waitForFinished(20000));
-    QCOMPARE(tool.exitCode(), 0);
-    QVERIFY(QString::fromUtf8(tool.readAllStandardOutput()).contains(QStringLiteral("Published")));
+    MNE_VERIFY2(received.size() >= 500, std::format("{}", received.size()));
+    MNE_VERIFY(tool.wait_for_finished(20000ms));
+    MNE_COMPARE(tool.result().exit_code, 0);
+    MNE_VERIFY(tool.std_out().contains(std::string("Published")));
 
     // The inlet joins mid-stream: find its first sample in the seeded source, then compare all received samples.
     const Source source = readSource(uri + "&realtime=0&duration=10");
     std::vector<float> expected(source.values.begin(), source.values.end());
     const std::size_t channels = source.names.size();
-    QCOMPARE(channels, std::size_t(5));
+    MNE_COMPARE(channels, std::size_t(5));
     const std::size_t total = expected.size() / channels;
     std::size_t offset = total;
     for (std::size_t s = 0; s + received.size() <= total; ++s) {
@@ -446,10 +454,10 @@ void TestMneAcqTool::streamPublishesLsl()
             break;
         }
     }
-    QVERIFY2(offset < total, "first received sample is not in the source");
+    MNE_VERIFY2(offset < total, "first received sample is not in the source");
     for (std::size_t s = 0; s < received.size(); ++s) {
-        QVERIFY(std::equal(received[s].begin(), received[s].end(),
-                           expected.begin() + static_cast<std::ptrdiff_t>((offset + s) * channels)));
+        MNE_VERIFY(std::equal(received[s].begin(), received[s].end(),
+                              expected.begin() + static_cast<std::ptrdiff_t>((offset + s) * channels)));
     }
 }
 
@@ -458,61 +466,62 @@ void TestMneAcqTool::streamPublishesLsl()
 void TestMneAcqTool::streamEndsWithTheSource()
 {
     // Without --duration, stream publishes until the source ends: 1 s at 500 Hz, unpaced
-    const QString name = QStringLiteral("mne_acq_cli_end_%1").arg(QDateTime::currentMSecsSinceEpoch());
-    const ToolResult stream = runTool({QStringLiteral("stream"), QStringLiteral("synthetic://?eeg=4&sfreq=500&duration=1&realtime=0"),
-                                       QStringLiteral("--lsl"), QStringLiteral("--name"), name});
-    QVERIFY2(stream.exitCode == 0, qPrintable(stream.out + stream.err));
-    QVERIFY2(stream.out.contains(QStringLiteral("LSL stream \"%1\" (5 channels, 500 Hz, float32)").arg(name)), qPrintable(stream.out));
-    QVERIFY2(stream.out.contains(QStringLiteral("Published 500 samples")), qPrintable(stream.out));
+    const std::string name = std::format("mne_acq_cli_end_{}", epochMilliseconds());
+    const ToolResult stream = runTool({std::string("stream"), std::string("synthetic://?eeg=4&sfreq=500&duration=1&realtime=0"),
+                                       std::string("--lsl"), std::string("--name"), name});
+    MNE_VERIFY2(stream.exitCode == 0, (stream.out + stream.err));
+    MNE_VERIFY2(stream.out.contains(std::format("LSL stream \"{}\" (5 channels, 500 Hz, float32)", name)), stream.out);
+    MNE_VERIFY2(stream.out.contains(std::string("Published 500 samples")), stream.out);
 }
 
 //=============================================================================================================
 
 void TestMneAcqTool::streamPublishesBrainFlow()
 {
-    const QString exe = python();
-    if (exe.isEmpty()) {
-        QSKIP("no python");
+    const std::filesystem::path exe = python();
+    if (exe.empty()) {
+        MNE_SKIP("no python");
     }
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const QString received = dir.filePath(QStringLiteral("brainflow.bin"));
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::string received = mne::utf8_from_path(dir.file_path("brainflow.bin"));
     // A port of its own per run, so parallel runs on one host do not mix.
-    const QString port = QString::number(20000 + QCoreApplication::applicationPid() % 20000);
-    if (!multicastLoopsBack("225.1.1.1", port.toUShort())) {
-        QSKIP("This host does not loop multicast back (BrainFlow's STREAMING_BOARD receives multicast only)");
+    const std::uint16_t portNumber = static_cast<std::uint16_t>(20000 + mne::current_process_id() % 20000);
+    const std::string port = std::to_string(portNumber);
+    if (!multicastLoopsBack("225.1.1.1", portNumber)) {
+        MNE_SKIP("This host does not loop multicast back (BrainFlow's STREAMING_BOARD receives multicast only)");
     }
-    QProcess consumer;
-    consumer.start(exe, {QStringLiteral(MNE_ACQ_BRAINFLOW_RECEIVE), QStringLiteral("225.1.1.1"), port, QStringLiteral("-1"), QStringLiteral("4"), received});
-    QVERIFY(consumer.waitForStarted());
-    QThread::msleep(1000); // the consumer joins the group before the first packet
+    mne::test::ChildProcess consumer(exe, {std::string(MNE_ACQ_BRAINFLOW_RECEIVE), std::string("225.1.1.1"), port, std::string("-1"), std::string("4"), received});
+    MNE_VERIFY(consumer.wait_for_started());
+    std::this_thread::sleep_for(1000ms); // the consumer joins the group before the first packet
 
     const std::string uri = "synthetic://?eeg=4&sfreq=250&seed=9";
-    const ToolResult tool = runTool({QStringLiteral("stream"), QString::fromStdString(uri),
-                                     QStringLiteral("--brainflow-multicast"), QStringLiteral("225.1.1.1:") + port,
-                                     QStringLiteral("--duration"), QStringLiteral("4")});
-    QVERIFY(consumer.waitForFinished(60000));
-    const QString consumerOut = QString::fromUtf8(consumer.readAllStandardOutput());
-    if (consumer.exitCode() == 2) {
-        QSKIP(qPrintable(consumerOut.trimmed()));
+    const ToolResult tool = runTool({std::string("stream"), uri,
+                                     std::string("--brainflow-multicast"), std::string("225.1.1.1:") + port,
+                                     std::string("--duration"), std::string("4")});
+    MNE_VERIFY(consumer.wait_for_finished(60000ms));
+    const mne::ProcessResult consumerRun = consumer.result();
+    const std::string& consumerOut = consumerRun.std_out;
+    if (consumerRun.exit_code == 2) {
+        MNE_SKIP(std::string(mne::trimmed(consumerOut)));
     }
-    QVERIFY2(tool.exitCode == 0, qPrintable(tool.out + tool.err));
-    QVERIFY2(tool.out.contains(QStringLiteral("as board -1 (Synthetic)")), qPrintable(tool.out));
-    QVERIFY2(consumer.exitCode() == 0, qPrintable(consumerOut + QString::fromUtf8(consumer.readAllStandardError())));
+    MNE_VERIFY2(tool.exitCode == 0, (tool.out + tool.err));
+    MNE_VERIFY2(tool.out.contains(std::string("as board -1 (Synthetic)")), tool.out);
+    MNE_VERIFY2(consumerRun.exit_code == 0, (consumerOut + consumerRun.std_err));
 
-    QFile file(received);
-    QVERIFY(file.open(QIODevice::ReadOnly));
-    const QByteArray bytes = file.readAll();
-    QVERIFY(bytes.size() >= 16);
-    qint64 shape[2] = {0, 0};
-    std::memcpy(shape, bytes.constData(), sizeof(shape));
+    const auto read = mne::read_file_bytes(mne::path_from_utf8(received));
+    MNE_VERIFY(read.has_value());
+    const std::vector<std::byte>& bytes = *read;
+    MNE_VERIFY(bytes.size() >= 16);
+    std::int64_t shape[2] = {0, 0};
+    std::memcpy(shape, bytes.data(), sizeof(shape));
     const auto rows = static_cast<std::size_t>(shape[0]);
     const auto count = static_cast<std::size_t>(shape[1]);
-    QCOMPARE(rows, std::size_t(32));
-    QVERIFY2(count >= 250, qPrintable(QString::number(count)));
-    QCOMPARE(static_cast<std::size_t>(bytes.size()), 16 + rows * count * sizeof(double));
+    MNE_COMPARE(rows, std::size_t(32));
+    MNE_VERIFY2(count >= 250, std::format("{}", count));
+    MNE_COMPARE(static_cast<std::size_t>(bytes.size()), 16 + rows * count * sizeof(double));
     std::vector<double> data(rows * count);
-    std::memcpy(data.data(), bytes.constData() + 16, data.size() * sizeof(double));
+    std::memcpy(data.data(), bytes.data() + 16, data.size() * sizeof(double));
     const auto at = [&](std::size_t row, std::size_t sample) {
         return data[row * count + sample];
     };
@@ -520,7 +529,7 @@ void TestMneAcqTool::streamPublishesBrainFlow()
     // STREAMING_BOARD joins mid-stream: locate its first sample by the EEG rows (microvolts), then compare all.
     const Source source = readSource(uri + "&realtime=0&duration=30");
     const std::size_t channels = source.names.size();
-    QCOMPARE(channels, std::size_t(5));
+    MNE_COMPARE(channels, std::size_t(5));
     const std::size_t total = source.values.size() / channels;
     const auto expectedRow = [&](std::size_t sample, std::size_t c) {
         const double value = source.values[sample * channels + c];
@@ -534,60 +543,56 @@ void TestMneAcqTool::streamPublishesBrainFlow()
         }
         offset = same ? s : total;
     }
-    QVERIFY2(offset < total, "the first received sample is not in the source");
+    MNE_VERIFY2(offset < total, "the first received sample is not in the source");
     int markers = 0;
     for (std::size_t i = 0; i < count; ++i) {
         const std::size_t sample = offset + i;
         for (std::size_t c = 0; c < channels; ++c) {
             if (at(c + 1, i) != expectedRow(sample, c)) {
-                QFAIL(qPrintable(QStringLiteral("sample %1 channel %2: %3 != %4").arg(sample).arg(c).arg(at(c + 1, i)).arg(expectedRow(sample, c))));
+                MNE_FAIL(std::format("sample {} channel {}: {} != {}", sample, c, at(c + 1, i), expectedRow(sample, c)));
             }
         }
-        QCOMPARE(at(0, i), static_cast<double>(sample % 256));
+        MNE_COMPARE(at(0, i), static_cast<double>(sample % 256));
         // STREAMING_BOARD fills the marker row from its own insert_marker(); triggers travel in the stim row.
         markers += at(5, i) != 0.0 ? 1 : 0;
         if (i > 0) {
-            QVERIFY(std::abs(at(30, i) - at(30, i - 1) - 1.0 / 250.0) < 1e-6);
+            MNE_VERIFY(std::abs(at(30, i) - at(30, i - 1) - 1.0 / 250.0) < 1e-6);
         }
     }
-    QVERIFY2(markers > 0, "no trigger reached the stim row");
+    MNE_VERIFY2(markers > 0, "no trigger reached the stim row");
 }
 
 //=============================================================================================================
 
 void TestMneAcqTool::viewShowsLiveTraces()
 {
-    QCOMPARE(runTool({QStringLiteral("view"), QStringLiteral("synthetic://"), QStringLiteral("--window"), QStringLiteral("0")}).exitCode, 1);
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const QString shot = dir.filePath(QStringLiteral("view.png"));
-    QProcess tool;
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    MNE_COMPARE(runTool({std::string("view"), std::string("synthetic://"), std::string("--window"), std::string("0")}).exitCode, 1);
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::string shot = mne::utf8_from_path(dir.file_path("view.png"));
     // The window is an SDL3 window where mne_viz_sdl is built, otherwise a Qt window; neither needs a display
-    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
-    env.insert(QStringLiteral("SDL_VIDEODRIVER"), QStringLiteral("dummy"));
-    tool.setProcessEnvironment(env);
-    tool.start(toolPath(), {QStringLiteral("view"), QStringLiteral("synthetic://?eeg=4&sfreq=500&seed=2"), QStringLiteral("--window"), QStringLiteral("2"), QStringLiteral("--duration"), QStringLiteral("2"), QStringLiteral("--screenshot"), shot});
-    QVERIFY(tool.waitForFinished(60000));
-    const QString out = outputText(tool.readAllStandardOutput());
-    const QString err = outputText(tool.readAllStandardError());
-    if (tool.exitCode() == 2 && err.contains(QStringLiteral("display library"))) {
-        QSKIP("mne_acq was built without a display library");
+    mne::ProcessOptions options;
+    options.environment = viewEnvironment();
+    options.timeout = std::chrono::milliseconds(60000);
+    const mne::ProcessResult tool = mne::run_process(mne::path_from_utf8(toolPath()), std::vector<std::string>{std::string("view"), std::string("synthetic://?eeg=4&sfreq=500&seed=2"), std::string("--window"), std::string("2"), std::string("--duration"), std::string("2"), std::string("--screenshot"), shot}, options);
+    MNE_VERIFY(tool.started && !tool.timed_out);
+    const std::string out = outputText(tool.std_out);
+    const std::string err = outputText(tool.std_err);
+    if (tool.exit_code == 2 && err.contains(std::string("display library"))) {
+        MNE_SKIP("mne_acq was built without a display library");
     }
-    QVERIFY2(tool.exitCode() == 0, qPrintable(out + err));
-    const QRegularExpressionMatch shown = QRegularExpression(QStringLiteral("Showed (\\d+) samples")).match(out);
-    QVERIFY2(shown.hasMatch(), qPrintable(out));
+    MNE_VERIFY2(tool.exit_code == 0, (out + err));
+    std::smatch shown;
+    MNE_VERIFY2(std::regex_search(out, shown, std::regex("Showed (\\d+) samples")), out);
     // Paced at 500 Hz for 2 s.
-    QVERIFY2(shown.captured(1).toInt() >= 500, qPrintable(out));
-    QImage image(shot);
-    QVERIFY(!image.isNull());
-    QCOMPARE(image.size(), QSize(1200, 700));
+    MNE_VERIFY2(std::stoi(shown[1].str()) >= 500, out);
+    const auto image = mne::RasterImage::load_png(mne::path_from_utf8(shot));
+    MNE_VERIFY(image.has_value());
+    MNE_COMPARE(std::pair(image->width(), image->height()), std::pair(1200, 700));
 
-    QProcess bad;
-    bad.setProcessEnvironment(env);
-    bad.start(toolPath(), {QStringLiteral("view"), QStringLiteral("nope://x")});
-    QVERIFY(bad.waitForFinished(60000));
-    QVERIFY(bad.exitCode() == 2 || QString::fromUtf8(bad.readAllStandardError()).contains(QStringLiteral("display library")));
+    const mne::ProcessResult bad = mne::run_process(mne::path_from_utf8(toolPath()), std::vector<std::string>{std::string("view"), std::string("nope://x")}, options);
+    MNE_VERIFY(bad.started && !bad.timed_out);
+    MNE_VERIFY(bad.exit_code == 2 || bad.std_err.contains(std::string("display library")));
 }
 
 
@@ -595,23 +600,21 @@ void TestMneAcqTool::viewShowsLiveTraces()
 
 void TestMneAcqTool::viewReportsUnwritableScreenshot()
 {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    QFile blocker(dir.filePath(QStringLiteral("not_a_dir")));
-    QVERIFY(blocker.open(QIODevice::WriteOnly));
-    blocker.close();
-    const ToolResult view = runView({QStringLiteral("synthetic://?eeg=2&sfreq=500&duration=0.5&realtime=0"), QStringLiteral("--screenshot"),
-                                     blocker.fileName() + QStringLiteral("/view.png")});
-    if (view.exitCode == 2 && view.err.contains(QStringLiteral("display library"))) {
-        QSKIP("mne_acq was built without a display library");
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path blocker = dir.file_path("not_a_dir");
+    MNE_VERIFY(touch(blocker));
+    const ToolResult view = runView({std::string("synthetic://?eeg=2&sfreq=500&duration=0.5&realtime=0"), std::string("--screenshot"),
+                                     mne::utf8_from_path(blocker) + std::string("/view.png")});
+    if (view.exitCode == 2 && view.err.contains(std::string("display library"))) {
+        MNE_SKIP("mne_acq was built without a display library");
     }
-    QCOMPARE(view.exitCode, 2);
-    QVERIFY2(view.err.contains(QStringLiteral("cannot write")), qPrintable(view.err));
+    MNE_COMPARE(view.exitCode, 2);
+    MNE_VERIFY2(view.err.contains(std::string("cannot write")), view.err);
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestMneAcqTool)
-#include "test_mne_acq_tool.moc"
+MNE_TEST_MAIN(TestMneAcqTool, MNE_TEST(usageErrors), MNE_TEST(listShowsSchemesAndSources), MNE_TEST(infoShowsStreamsAndChannels), MNE_TEST(infoFailsOnBadUri), MNE_TEST(recordWritesTheSource), MNE_TEST(recordStopsOnTerminate), MNE_TEST(recordFailsOnUnwritablePath), MNE_TEST(streamPublishesLsl), MNE_TEST(streamEndsWithTheSource), MNE_TEST(streamPublishesBrainFlow), MNE_TEST(viewShowsLiveTraces), MNE_TEST(viewReportsUnwritableScreenshot))

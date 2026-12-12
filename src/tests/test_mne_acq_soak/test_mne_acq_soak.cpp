@@ -16,17 +16,15 @@
  */
 
 //=============================================================================================================
-// QT INCLUDES
+// INCLUDES
 //=============================================================================================================
 
-#include <QCoreApplication>
-#include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QProcess>
-#include <QTemporaryDir>
-#include <QtTest>
+#include "../common/mne_test.h"
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/byte_stream.h>
+#include <mne/base/process.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -34,6 +32,11 @@
 
 #include <array>
 #include <utility>
+#include <string>
+#include <filesystem>
+#include <cstdint>
+#include <format>
+#include <chrono>
 
 namespace
 {
@@ -44,58 +47,64 @@ constexpr int kGap = 1000;       // samples dropped on purpose; in whole blocks 
 struct BenchRun
 {
     int exitCode = -1;
-    QString out;
-    QString err;
+    std::string out;
+    std::string err;
 };
 
 /** @return The exit code and output of mne_acq_bench with @p arguments. */
-BenchRun runBench(const QStringList& arguments)
+BenchRun runBench(const mne::StringList& arguments)
 {
-    QProcess process;
-    process.start(QCoreApplication::applicationDirPath() + QStringLiteral("/../bin/mne_acq_bench"), arguments);
+    mne::ProcessOptions options;
+    options.timeout = std::chrono::milliseconds(180000);
+    const mne::ProcessResult process = mne::run_process(mne::path_from_utf8(mne::utf8_from_path(mne::executable_dir()) + std::string("/../bin/mne_acq_bench")), arguments, options);
     BenchRun run;
-    if (!process.waitForFinished(180000)) {
-        process.kill();
-        process.waitForFinished();
-        run.err = QStringLiteral("timed out");
+    if (process.timed_out) {
+        run.err = std::string("timed out");
         return run;
     }
-    run.exitCode = process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1;
-    run.out = QString::fromUtf8(process.readAllStandardOutput());
-    run.err = QString::fromUtf8(process.readAllStandardError());
+    run.exitCode = process.started && !process.crashed ? process.exit_code : -1;
+    run.out = process.std_out;
+    run.err = process.std_err;
     return run;
 }
 
 /** @return The sample data's raw file, which fiff:// replays. */
-QString fixture()
+std::string fixture()
 {
-    return QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
+    return mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
 }
 
 /** @return The single run of the soak report at @p path. */
-QJsonObject runOf(const QString& path)
+mne::JSONObject runOf(const std::string& path)
 {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
+    const auto text = mne::read_text_file(mne::path_from_utf8(path));
+    if (!text.has_value()) {
         return {};
     }
-    const QJsonObject report = QJsonDocument::fromJson(file.readAll()).object();
-    const QJsonArray runs = report.value(QStringLiteral("runs")).toArray();
-    return runs.size() == 1 && report.value(QStringLiteral("mode")).toString() == QStringLiteral("soak") ? runs.first().toObject()
-                                                                                                         : QJsonObject();
+    const mne::JSONObject report = mne::JSONDocument::from_json(*text).object();
+    const mne::JSONArray runs = report.value(std::string("runs")).to_array();
+    return runs.size() == 1 && report.value(std::string("mode")).to_std_string() == std::string("soak") ? runs.first().to_object()
+                                                                                                        : mne::JSONObject();
 }
 
-qint64 count(const QJsonObject& run, const char* key)
+std::int64_t count(const mne::JSONObject& run, const char* key)
 {
-    return run.value(QLatin1String(key)).toInteger(-1);
+    return run.value(key).to_integer(-1);
+}
+
+/** @return @p arguments followed by @p more. */
+mne::StringList with(mne::StringList arguments, const mne::StringList& more)
+{
+    arguments.insert(arguments.end(), more.begin(), more.end());
+    return arguments;
 }
 
 /** @return The arguments of a soak of @p source, writing the report to @p json. */
-QStringList soakArguments(const QString& source, const QString& json)
+mne::StringList soakArguments(const std::string& source, const std::string& json)
 {
-    QStringList arguments{"--soak", source, "--json", json};
-    if (source == QStringLiteral("fiff")) {
-        arguments << "--fiff" << fixture();
+    mne::StringList arguments{"--soak", source, "--json", json};
+    if (source == std::string("fiff")) {
+        arguments.insert(arguments.end(), {"--fiff", fixture()});
     }
     return arguments;
 }
@@ -106,11 +115,9 @@ QStringList soakArguments(const QString& source, const QString& json)
 /**
  * DECLARE CLASS TestMneAcqSoak
  */
-class TestMneAcqSoak : public QObject
+class TestMneAcqSoak
 {
-    Q_OBJECT
-
-private slots:
+public:
     void deliversEverySample_data();
     void deliversEverySample();
     void reportsAnInjectedGap_data();
@@ -118,46 +125,46 @@ private slots:
     void refusesBadArguments();
 
 private:
-    QTemporaryDir m_dir;
+    mne::TemporaryDirectory m_dir;
 };
 
 //=============================================================================================================
 
 void TestMneAcqSoak::deliversEverySample_data()
 {
-    QTest::addColumn<QString>("source");
+    mne::test::add_column<std::string>("source");
     for (const char* source : {"synthetic", "fiff", "lsl"}) {
-        QTest::newRow(source) << QString::fromLatin1(source);
+        mne::test::new_row(source) << std::string(source);
     }
 }
 
 void TestMneAcqSoak::deliversEverySample()
 {
-    QFETCH(QString, source);
-    if (source == QStringLiteral("fiff") && !QFile::exists(fixture())) {
-        QSKIP("MNE-CPP test data not found");
+    MNE_FETCH(std::string, source);
+    if (source == std::string("fiff") && !std::filesystem::exists(mne::path_from_utf8(fixture()))) {
+        MNE_SKIP("MNE-CPP test data not found");
     }
-    const QString json = m_dir.filePath(source + "_soak.json");
+    const std::string json = mne::utf8_from_path(m_dir.file_path(source + "_soak.json"));
     // A few seconds on a shared runner cannot promise the rate; the 10-minute AcqSoak job checks it
     const BenchRun bench =
-        runBench(soakArguments(source, json) << "--paced-seconds" << QString::number(kSeconds) << "--soak-min-rate" << "0");
-    QVERIFY2(bench.exitCode == 0, qPrintable(bench.out + bench.err));
-    const QJsonObject run = runOf(json);
-    QCOMPARE(run.value(QStringLiteral("source")).toString(), source);
-    QVERIFY2(run.value(QStringLiteral("passed")).toBool(), qPrintable(bench.out));
-    QVERIFY(run.value(QStringLiteral("violations")).toArray().isEmpty());
-    QCOMPARE(run.value(QStringLiteral("gap_run")).toBool(), false);
+        runBench(with(soakArguments(source, json), {"--paced-seconds", std::format("{}", kSeconds), "--soak-min-rate", "0"}));
+    MNE_VERIFY2(bench.exitCode == 0, (bench.out + bench.err));
+    const mne::JSONObject run = runOf(json);
+    MNE_COMPARE(run.value(std::string("source")).to_std_string(), source);
+    MNE_VERIFY2(run.value(std::string("passed")).to_bool(), bench.out);
+    MNE_VERIFY(run.value(std::string("violations")).to_array().empty());
+    MNE_COMPARE(run.value(std::string("gap_run")).to_bool(), false);
     for (const char* zero : {"lost", "reported", "unreported", "upstream", "gaps", "index_skipped", "mismatched", "overruns"}) {
-        QVERIFY2(count(run, zero) == 0, zero);
+        MNE_VERIFY2(count(run, zero) == 0, zero);
     }
     // Everything committed was delivered; no wall-clock rate is asserted
-    const qint64 samples = count(run, "samples");
-    QVERIFY(samples > 0);
-    QCOMPARE(samples, count(run, "committed"));
-    QVERIFY(run.value(QStringLiteral("nominal_rate")).toDouble() > 0.0);
-    QVERIFY(run.value(QStringLiteral("seconds")).toDouble() > 0.0);
-    QVERIFY(count(run, "blocks") > 0 && count(run, "blocks") <= samples);
-    QVERIFY(count(run, "channels") > 0);
+    const std::int64_t samples = count(run, "samples");
+    MNE_VERIFY(samples > 0);
+    MNE_COMPARE(samples, count(run, "committed"));
+    MNE_VERIFY(run.value(std::string("nominal_rate")).to_double() > 0.0);
+    MNE_VERIFY(run.value(std::string("seconds")).to_double() > 0.0);
+    MNE_VERIFY(count(run, "blocks") > 0 && count(run, "blocks") <= samples);
+    MNE_VERIFY(count(run, "channels") > 0);
 }
 
 //=============================================================================================================
@@ -165,50 +172,50 @@ void TestMneAcqSoak::deliversEverySample()
 void TestMneAcqSoak::reportsAnInjectedGap_data()
 {
     // The gate holds synthetic:// and fiff:// at whole blocks of 64; the outlet holds lsl:// at the exact sample
-    QTest::addColumn<QString>("source");
-    QTest::addColumn<int>("dropped");
-    QTest::newRow("synthetic") << QStringLiteral("synthetic") << 1024;
-    QTest::newRow("fiff") << QStringLiteral("fiff") << 1024;
-    QTest::newRow("lsl") << QStringLiteral("lsl") << kGap;
+    mne::test::add_column<std::string>("source");
+    mne::test::add_column<int>("dropped");
+    mne::test::new_row("synthetic") << std::string("synthetic") << 1024;
+    mne::test::new_row("fiff") << std::string("fiff") << 1024;
+    mne::test::new_row("lsl") << std::string("lsl") << kGap;
 }
 
 void TestMneAcqSoak::reportsAnInjectedGap()
 {
-    QFETCH(QString, source);
-    QFETCH(int, dropped);
-    if (source == QStringLiteral("fiff") && !QFile::exists(fixture())) {
-        QSKIP("MNE-CPP test data not found");
+    MNE_FETCH(std::string, source);
+    MNE_FETCH(int, dropped);
+    if (source == std::string("fiff") && !std::filesystem::exists(mne::path_from_utf8(fixture()))) {
+        MNE_SKIP("MNE-CPP test data not found");
     }
-    const QString json = m_dir.filePath(source + "_gap.json");
+    const std::string json = mne::utf8_from_path(m_dir.file_path(source + "_gap.json"));
     const BenchRun bench =
-        runBench(soakArguments(source, json) << "--paced-seconds" << "1" << "--soak-gap" << QString::number(kGap));
-    QVERIFY2(bench.exitCode == 0, qPrintable(bench.out + bench.err));
-    const QJsonObject run = runOf(json);
-    QVERIFY2(run.value(QStringLiteral("passed")).toBool(), qPrintable(bench.out));
-    QCOMPARE(run.value(QStringLiteral("gap_run")).toBool(), true);
-    QCOMPARE(count(run, "requested_gap"), qint64(kGap));
-    const qint64 injected = count(run, "injected");
-    QCOMPARE(injected, qint64(dropped));
+        runBench(with(soakArguments(source, json), {"--paced-seconds", "1", "--soak-gap", std::to_string(kGap)}));
+    MNE_VERIFY2(bench.exitCode == 0, (bench.out + bench.err));
+    const mne::JSONObject run = runOf(json);
+    MNE_VERIFY2(run.value(std::string("passed")).to_bool(), bench.out);
+    MNE_COMPARE(run.value(std::string("gap_run")).to_bool(), true);
+    MNE_COMPARE(count(run, "requested_gap"), std::int64_t(kGap));
+    const std::int64_t injected = count(run, "injected");
+    MNE_COMPARE(injected, std::int64_t(dropped));
     // Exactly the dropped samples are missing, reported and skipped by the sample index, at one discontinuity
-    QCOMPARE(count(run, "lost"), injected);
-    QCOMPARE(count(run, "reported"), injected);
-    QCOMPARE(count(run, "index_skipped"), injected);
-    QCOMPARE(count(run, "unreported"), qint64(0));
-    QCOMPARE(count(run, "upstream"), qint64(0));
-    QCOMPARE(count(run, "gaps"), qint64(1));
-    QCOMPARE(count(run, "mismatched"), qint64(0));
-    QCOMPARE(count(run, "samples") + injected, count(run, "committed"));
+    MNE_COMPARE(count(run, "lost"), injected);
+    MNE_COMPARE(count(run, "reported"), injected);
+    MNE_COMPARE(count(run, "index_skipped"), injected);
+    MNE_COMPARE(count(run, "unreported"), std::int64_t(0));
+    MNE_COMPARE(count(run, "upstream"), std::int64_t(0));
+    MNE_COMPARE(count(run, "gaps"), std::int64_t(1));
+    MNE_COMPARE(count(run, "mismatched"), std::int64_t(0));
+    MNE_COMPARE(count(run, "samples") + injected, count(run, "committed"));
 }
 
 //=============================================================================================================
 
 void TestMneAcqSoak::refusesBadArguments()
 {
-    const std::array<std::pair<QStringList, QString>, 10> cases{{
+    const std::array<std::pair<mne::StringList, std::string>, 10> cases{{
         {{"--soak", "nothing"}, "unknown source 'nothing'"},
         {{"--soak", ","}, "--soak needs at least one source"},
         {{"--soak", "fiff"}, "--soak fiff needs --fiff"},
-        {{"--soak", "fiff", "--fiff", m_dir.filePath("missing_raw.fif")}, "--soak fiff needs --fiff"},
+        {{"--soak", "fiff", "--fiff", mne::utf8_from_path(m_dir.file_path("missing_raw.fif"))}, "--soak fiff needs --fiff"},
         {{"--soak", "synthetic", "--soak-gap", "0"}, "--soak-gap needs a positive integer"},
         {{"--soak", "synthetic", "--rows", "decode_"}, "--soak and --rows exclude each other"},
         {{"--soak", "synthetic", "--soak-min-rate", "1.5"}, "--soak-min-rate needs a fraction from 0 to 1"},
@@ -218,10 +225,9 @@ void TestMneAcqSoak::refusesBadArguments()
     }};
     for (const auto& [arguments, message] : cases) {
         const BenchRun run = runBench(arguments);
-        QVERIFY2(run.exitCode == 1, qPrintable(arguments.join(' ')));
-        QVERIFY2(run.err.contains(message), qPrintable(arguments.join(' ') + ": " + run.err));
+        MNE_VERIFY2(run.exitCode == 1, mne::join(arguments, " "));
+        MNE_VERIFY2(run.err.contains(message), (mne::join(arguments, " ") + ": " + run.err));
     }
 }
 
-QTEST_GUILESS_MAIN(TestMneAcqSoak)
-#include "test_mne_acq_soak.moc"
+MNE_TEST_MAIN(TestMneAcqSoak, MNE_TEST_DATA(deliversEverySample), MNE_TEST_DATA(reportsAnInjectedGap), MNE_TEST(refusesBadArguments))

@@ -16,17 +16,15 @@
  */
 
 //=============================================================================================================
-// QT INCLUDES
+// INCLUDES
 //=============================================================================================================
 
-#include <QCoreApplication>
-#include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QProcess>
-#include <QTemporaryDir>
-#include <QtTest>
+#include "../common/mne_test.h"
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/byte_stream.h>
+#include <mne/base/process.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -36,6 +34,9 @@
 #include <array>
 #include <map>
 #include <utility>
+#include <format>
+#include <string>
+#include <chrono>
 
 namespace
 {
@@ -43,42 +44,41 @@ namespace
 struct BenchRun
 {
     int exitCode = -1;
-    QString out;
-    QString err;
+    std::string out;
+    std::string err;
 };
 
 /** @return The exit code and output of mne_acq_bench with @p arguments. */
-BenchRun runBench(const QStringList& arguments)
+BenchRun runBench(const mne::StringList& arguments)
 {
-    QProcess process;
-    process.start(QCoreApplication::applicationDirPath() + QStringLiteral("/../bin/mne_acq_bench"), arguments);
+    mne::ProcessOptions options;
+    options.timeout = std::chrono::milliseconds(50000);
+    const mne::ProcessResult process = mne::run_process(mne::path_from_utf8(mne::utf8_from_path(mne::executable_dir()) + std::string("/../bin/mne_acq_bench")), arguments, options);
     BenchRun run;
-    if (!process.waitForFinished(50000)) {
-        process.kill();
-        process.waitForFinished();
-        run.err = QStringLiteral("timed out");
+    if (process.timed_out) {
+        run.err = std::string("timed out");
         return run;
     }
-    run.exitCode = process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1;
-    run.out = QString::fromUtf8(process.readAllStandardOutput());
-    run.err = QString::fromUtf8(process.readAllStandardError());
+    run.exitCode = process.started && !process.crashed ? process.exit_code : -1;
+    run.out = process.std_out;
+    run.err = process.std_err;
     return run;
 }
 
 /** @return The JSON report at @p path. */
-QJsonObject readReport(const QString& path)
+mne::JSONObject readReport(const std::string& path)
 {
-    QFile file(path);
-    return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+    const auto text = mne::read_text_file(mne::path_from_utf8(path));
+    return text.has_value() ? mne::JSONDocument::from_json(*text).object() : mne::JSONObject();
 }
 
 /** @return The rows of @p report by name. */
-std::map<QString, QJsonObject> rowsOf(const QJsonObject& report)
+std::map<std::string, mne::JSONObject> rowsOf(const mne::JSONObject& report)
 {
-    std::map<QString, QJsonObject> rows;
-    const QJsonArray metrics = report.value(QStringLiteral("metrics")).toArray();
+    std::map<std::string, mne::JSONObject> rows;
+    const mne::JSONArray metrics = report.value(std::string("metrics")).to_array();
     for (const auto& row : metrics) {
-        rows[row.toObject().value(QStringLiteral("name")).toString()] = row.toObject();
+        rows[row.to_object().value(std::string("name")).to_std_string()] = row.to_object();
     }
     return rows;
 }
@@ -98,54 +98,52 @@ struct PacedRow
 /**
  * DECLARE CLASS TestMneAcqBench
  */
-class TestMneAcqBench : public QObject
+class TestMneAcqBench
 {
-    Q_OBJECT
-
-private slots:
+public:
     void reportsTheConfiguredRates();
     void measuresTheSelectedRows();
     void refusesBadArguments();
 
 private:
-    QTemporaryDir m_dir;
+    mne::TemporaryDirectory m_dir;
 };
 
 //=============================================================================================================
 
 void TestMneAcqBench::reportsTheConfiguredRates()
 {
-    const QString json = m_dir.filePath(QStringLiteral("paced.json"));
+    const std::string json = mne::utf8_from_path(m_dir.file_path("paced.json"));
     const BenchRun run = runBench({"--quick", "--repeats", "1", "--paced-seconds", "0.5", "--rows", "paced_float32,record_float32_256", "--json", json});
-    QVERIFY2(run.exitCode == 0, qPrintable(run.out + run.err));
-    const QJsonObject report = readReport(json);
-    QCOMPARE(report.value(QStringLiteral("tool")).toString(), QStringLiteral("mne_acq_bench"));
-    QCOMPARE(report.value(QStringLiteral("version")).toString(), QStringLiteral(MNE_CPP_VERSION));
-    QCOMPARE(report.value(QStringLiteral("quick")).toBool(), true);
-    QCOMPARE(report.value(QStringLiteral("repeats")).toInt(), 1);
-    QCOMPARE(report.value(QStringLiteral("paced_seconds")).toDouble(), 0.5);
+    MNE_VERIFY2(run.exitCode == 0, (run.out + run.err));
+    const mne::JSONObject report = readReport(json);
+    MNE_COMPARE(report.value(std::string("tool")).to_std_string(), std::string("mne_acq_bench"));
+    MNE_COMPARE(report.value(std::string("version")).to_std_string(), std::string(MNE_CPP_VERSION));
+    MNE_COMPARE(report.value(std::string("quick")).to_bool(), true);
+    MNE_COMPARE(report.value(std::string("repeats")).to_int(), 1);
+    MNE_COMPARE(report.value(std::string("paced_seconds")).to_double(), 0.5);
 
     // 0.5 s at 1 kHz: 500 samples in blocks of 1; at 20 kHz: 10,000 samples in blocks of 16 (20 rounded down)
     constexpr std::array<PacedRow, 3> kPaced{{{"paced_float32_64_ch_1_khz", 1000.0, 500, 1},
                                               {"paced_float32_1000_ch_20_khz", 20000.0, 10000, 16},
                                               {"record_float32_256_ch_20_khz", 20000.0, 10000, 16}}};
-    std::map<QString, QJsonObject> rows = rowsOf(report);
-    QCOMPARE(rows.size(), kPaced.size()); // the 62.5 MHz row is not selected
+    std::map<std::string, mne::JSONObject> rows = rowsOf(report);
+    MNE_COMPARE(rows.size(), kPaced.size()); // the 62.5 MHz row is not selected
     for (const PacedRow& paced : kPaced) {
-        const QJsonObject row = rows[QLatin1String(paced.name)];
-        QVERIFY2(!row.isEmpty(), paced.name);
-        QVERIFY2(run.out.contains(QLatin1String(paced.name)), qPrintable(run.out));
-        QCOMPARE(row.value(QStringLiteral("unit")).toString(), QStringLiteral("kS/s per ch"));
-        QCOMPARE(row.value(QStringLiteral("samples")).toInt(), paced.samples);
-        QCOMPARE(row.value(QStringLiteral("blocks")).toInt(), paced.samples / paced.block);
-        QCOMPARE(row.value(QStringLiteral("lost")).toInt(), 0);
-        QCOMPARE(row.value(QStringLiteral("target")).toDouble(), 0.99 * paced.rate / 1e3);
+        const mne::JSONObject row = rows[paced.name];
+        MNE_VERIFY2(!row.empty(), paced.name);
+        MNE_VERIFY2(run.out.contains(paced.name), run.out);
+        MNE_COMPARE(row.value(std::string("unit")).to_std_string(), std::string("kS/s per ch"));
+        MNE_COMPARE(row.value(std::string("samples")).to_int(), paced.samples);
+        MNE_COMPARE(row.value(std::string("blocks")).to_int(), paced.samples / paced.block);
+        MNE_COMPARE(row.value(std::string("lost")).to_int(), 0);
+        MNE_COMPARE(row.value(std::string("target")).to_double(), 0.99 * paced.rate / 1e3);
         // The last block is due (samples - block) / rate after the start, so no run is faster than samples per
         // that time; a run far below the rate would have fallen behind its schedule.
-        const double rate = row.value(QStringLiteral("value")).toDouble() * 1e3;
+        const double rate = row.value(std::string("value")).to_double() * 1e3;
         const double fastest = paced.rate * paced.samples / (paced.samples - paced.block);
-        QVERIFY2(rate <= fastest * (1.0 + 1e-9) && rate > 0.5 * paced.rate,
-                 qPrintable(QStringLiteral("%1: %2 S/s, configured %3 S/s").arg(QLatin1String(paced.name)).arg(rate).arg(paced.rate)));
+        MNE_VERIFY2(rate <= fastest * (1.0 + 1e-9) && rate > 0.5 * paced.rate,
+                    std::format("{}: {} S/s, configured {} S/s", paced.name, rate, paced.rate));
     }
 }
 
@@ -154,72 +152,72 @@ void TestMneAcqBench::reportsTheConfiguredRates()
 void TestMneAcqBench::measuresTheSelectedRows()
 {
     // Every suite once, on short data, but the 62.5 MHz paced row, which a debug build cannot keep up with
-    const QString json = m_dir.filePath(QStringLiteral("suite.json"));
-    const QStringList selection{"op_cost_1", "wake_", "ring_int16_1_ch", "ring_int16_1024_ch_", "dma_", "output_", "sustained_",
-                                "cpu_", "record_producer", "record_disk", "decode_", "encode_"};
-    const BenchRun run = runBench({"--quick", "--repeats", "1", "--paced-seconds", "0.2", "--rows", selection.join(','), "--json", json});
-    QVERIFY2(run.exitCode == 0, qPrintable(run.out + run.err));
-    std::map<QString, QJsonObject> rows = rowsOf(readReport(json));
+    const std::string json = mne::utf8_from_path(m_dir.file_path("suite.json"));
+    const mne::StringList selection{"op_cost_1", "wake_", "ring_int16_1_ch", "ring_int16_1024_ch_", "dma_", "output_", "sustained_",
+                                    "cpu_", "record_producer", "record_disk", "decode_", "encode_"};
+    const BenchRun run = runBench({"--quick", "--repeats", "1", "--paced-seconds", "0.2", "--rows", mne::join(selection, ","), "--json", json});
+    MNE_VERIFY2(run.exitCode == 0, (run.out + run.err));
+    std::map<std::string, mne::JSONObject> rows = rowsOf(readReport(json));
 
-    const QStringList positive{"op_cost_1_readers",
-                               "ring_int16_1_ch",
-                               "ring_int16_1024_ch_locked",
-                               "ring_int16_1024_ch_unmirrored",
-                               "ring_int16_1024_ch_hugepages",
-                               "dma_int16_4_ch",
-                               "output_float32_64_ch",
-                               "sustained_float32_1000_ch_2_readers",
-                               "cpu_sustained_float32_1000_ch",
-                               "record_producer_int16_64_ch",
-                               "record_disk_int16_64_ch",
-                               "decode_int16_to_float",
-                               "decode_int24_to_float",
-                               "decode_int32_to_float",
-                               "decode_float32_to_float",
-                               "decode_ComplexInt16_to_cfloat",
-                               "encode_float_to_int16",
-                               "encode_float_to_float32"};
+    const mne::StringList positive{"op_cost_1_readers",
+                                   "ring_int16_1_ch",
+                                   "ring_int16_1024_ch_locked",
+                                   "ring_int16_1024_ch_unmirrored",
+                                   "ring_int16_1024_ch_hugepages",
+                                   "dma_int16_4_ch",
+                                   "output_float32_64_ch",
+                                   "sustained_float32_1000_ch_2_readers",
+                                   "cpu_sustained_float32_1000_ch",
+                                   "record_producer_int16_64_ch",
+                                   "record_disk_int16_64_ch",
+                                   "decode_int16_to_float",
+                                   "decode_int24_to_float",
+                                   "decode_int32_to_float",
+                                   "decode_float32_to_float",
+                                   "decode_ComplexInt16_to_cfloat",
+                                   "encode_float_to_int16",
+                                   "encode_float_to_float32"};
     // Rows only where threads can be pinned (not on macOS)
-    const QStringList pinned{"wake_spin_pinned_p50", "wake_spin_pinned_p99", "wake_spin_pinned_p999", "sustained_float32_1000_ch_pinned"};
-    const QStringList wakes{"wake_spin_", "wake_block_", "wake_output_"};
+    const mne::StringList pinned{"wake_spin_pinned_p50", "wake_spin_pinned_p99", "wake_spin_pinned_p999", "sustained_float32_1000_ch_pinned"};
+    const mne::StringList wakes{"wake_spin_", "wake_block_", "wake_output_"};
     for (const auto& [name, row] : rows) {
-        const bool selected = positive.contains(name) || pinned.contains(name) ||
-            std::ranges::any_of(wakes, [&name](const QString& wake) { return name.startsWith(wake); });
-        QVERIFY2(selected, qPrintable("not selected: " + name));
-        QVERIFY2(run.out.contains(name), qPrintable(run.out));
+        const bool selected = std::ranges::contains(positive, name) || std::ranges::contains(pinned, name) ||
+            std::ranges::any_of(wakes, [&name](const std::string& wake) { return name.starts_with(wake); });
+        MNE_VERIFY2(selected, ("not selected: " + name));
+        MNE_VERIFY2(run.out.contains(name), run.out);
     }
-    for (const QString& name : positive) {
+    for (const std::string& name : positive) {
         // A lost, corrupted or undelivered sample of an unpaced run reports -1
-        QVERIFY2(rows.contains(name) && rows[name].value(QStringLiteral("value")).toDouble() > 0.0, qPrintable(name));
+        MNE_VERIFY2(rows.contains(name) && rows[name].value(std::string("value")).to_double() > 0.0, name);
     }
-    for (const QString& wake : wakes) {
-        const double p50 = rows[wake + "p50"].value(QStringLiteral("value")).toDouble(-1.0);
-        const double p99 = rows[wake + "p99"].value(QStringLiteral("value")).toDouble(-1.0);
-        const double p999 = rows[wake + "p999"].value(QStringLiteral("value")).toDouble(-1.0);
-        QVERIFY2(0.0 <= p50 && p50 <= p99 && p99 <= p999, qPrintable(wake));
+    for (const std::string& wake : wakes) {
+        const double p50 = rows[wake + "p50"].value(std::string("value")).to_double(-1.0);
+        const double p99 = rows[wake + "p99"].value(std::string("value")).to_double(-1.0);
+        const double p999 = rows[wake + "p999"].value(std::string("value")).to_double(-1.0);
+        MNE_VERIFY2(0.0 <= p50 && p50 <= p99 && p99 <= p999, wake);
     }
-    QCOMPARE(rows["wake_spin_p99"].value(QStringLiteral("target")).toDouble(), 50000.0);
+    MNE_COMPARE(rows["wake_spin_p99"].value(std::string("target")).to_double(), 50000.0);
 
     // 32 MiB of 1,000 float32 channels in blocks of 16 samples (64 KiB / 4,000 bytes, rounded down): 524 blocks
-    const QJsonObject sustained = rows["sustained_float32_1000_ch_2_readers"];
-    QCOMPARE(sustained.value(QStringLiteral("samples")).toInt(), 524 * 16);
-    QCOMPARE(sustained.value(QStringLiteral("blocks")).toInt(), 524);
-    QCOMPARE(sustained.value(QStringLiteral("lost")).toInt(), 0);
+    const mne::JSONObject sustained = rows["sustained_float32_1000_ch_2_readers"];
+    MNE_COMPARE(sustained.value(std::string("samples")).to_int(), 524 * 16);
+    MNE_COMPARE(sustained.value(std::string("blocks")).to_int(), 524);
+    MNE_COMPARE(sustained.value(std::string("lost")).to_int(), 0);
     // 32 MiB of 64 int16 channels in blocks of 512 samples: 512 blocks, all in the file; flat out the recorder may
     // lose samples, which it writes as zeros
-    const QJsonObject recorded = rows["record_producer_int16_64_ch"];
-    QCOMPARE(recorded.value(QStringLiteral("samples")).toInt(), 512 * 512);
-    QCOMPARE(recorded.value(QStringLiteral("blocks")).toInt(), 512);
-    QVERIFY(recorded.value(QStringLiteral("lost")).toInt() <= 512 * 512);
-    QVERIFY(!rows["ring_int16_1_ch"].contains(QStringLiteral("samples"))); // the best of several runs has no counts
+    const mne::JSONObject recorded = rows["record_producer_int16_64_ch"];
+    MNE_COMPARE(recorded.value(std::string("samples")).to_int(), 512 * 512);
+    MNE_COMPARE(recorded.value(std::string("blocks")).to_int(), 512);
+    MNE_VERIFY(recorded.value(std::string("lost")).to_int() <= 512 * 512);
+    MNE_VERIFY(!rows["ring_int16_1_ch"].contains(std::string("samples"))); // the best of several runs has no counts
 }
 
 //=============================================================================================================
 
 void TestMneAcqBench::refusesBadArguments()
 {
-    const QString unwritable = m_dir.filePath(QStringLiteral("no_such_dir/report.json"));
-    const std::array<std::pair<QStringList, QString>, 6> cases{{
+    const std::string unwritable = mne::utf8_from_path(m_dir.file_path("no_such_dir/report.json"));
+    const std::array<std::pair<mne::StringList, std::string>, 6> cases{{
         {{"--repeats", "0"}, "--repeats needs a positive integer"},
         {{"--repeats", "x"}, "--repeats needs a positive integer"},
         {{"--paced-seconds", "0"}, "--paced-seconds needs a positive number"},
@@ -229,10 +227,9 @@ void TestMneAcqBench::refusesBadArguments()
     }};
     for (const auto& [arguments, message] : cases) {
         const BenchRun run = runBench(arguments);
-        QVERIFY2(run.exitCode == 1, qPrintable(arguments.join(' ')));
-        QVERIFY2(run.err.contains(message), qPrintable(arguments.join(' ') + ": " + run.err));
+        MNE_VERIFY2(run.exitCode == 1, mne::join(arguments, " "));
+        MNE_VERIFY2(run.err.contains(message), (mne::join(arguments, " ") + ": " + run.err));
     }
 }
 
-QTEST_GUILESS_MAIN(TestMneAcqBench)
-#include "test_mne_acq_bench.moc"
+MNE_TEST_MAIN(TestMneAcqBench, MNE_TEST(reportsTheConfiguredRates), MNE_TEST(measuresTheSelectedRows), MNE_TEST(refusesBadArguments))

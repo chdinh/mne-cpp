@@ -11,17 +11,15 @@
  */
 
 //=============================================================================================================
-// QT INCLUDES
+// INCLUDES
 //=============================================================================================================
 
-#include <QCoreApplication>
-#include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QProcess>
-#include <QTemporaryDir>
-#include <QtTest>
+#include "../common/mne_test.h"
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/base/byte_stream.h>
+#include <mne/base/process.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -29,6 +27,9 @@
 
 #include <array>
 #include <utility>
+#include <string>
+#include <cstdint>
+#include <chrono>
 
 namespace
 {
@@ -36,25 +37,24 @@ namespace
 struct BenchRun
 {
     int exitCode = -1;
-    QString out;
-    QString err;
+    std::string out;
+    std::string err;
 };
 
 /** @return The exit code and output of mne_acq_bench with @p arguments. */
-BenchRun runBench(const QStringList& arguments)
+BenchRun runBench(const mne::StringList& arguments)
 {
-    QProcess process;
-    process.start(QCoreApplication::applicationDirPath() + QStringLiteral("/../bin/mne_acq_bench"), arguments);
+    mne::ProcessOptions options;
+    options.timeout = std::chrono::milliseconds(180000);
+    const mne::ProcessResult process = mne::run_process(mne::path_from_utf8(mne::utf8_from_path(mne::executable_dir()) + std::string("/../bin/mne_acq_bench")), arguments, options);
     BenchRun run;
-    if (!process.waitForFinished(180000)) {
-        process.kill();
-        process.waitForFinished();
-        run.err = QStringLiteral("timed out");
+    if (process.timed_out) {
+        run.err = std::string("timed out");
         return run;
     }
-    run.exitCode = process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1;
-    run.out = QString::fromUtf8(process.readAllStandardOutput());
-    run.err = QString::fromUtf8(process.readAllStandardError());
+    run.exitCode = process.started && !process.crashed ? process.exit_code : -1;
+    run.out = process.std_out;
+    run.err = process.std_err;
     return run;
 }
 
@@ -66,79 +66,76 @@ BenchRun runBench(const QStringList& arguments)
  *
  * @brief Runs mne_acq_bench --latency and checks its report.
  */
-class TestMneAcqLatency : public QObject
+class TestMneAcqLatency
 {
-    Q_OBJECT
-
-private slots:
+public:
     void reportsTheAmplifierToOutputLatency();
     void refusesBadArguments();
 
 private:
-    QTemporaryDir m_dir;
+    mne::TemporaryDirectory m_dir;
 };
 
 //=============================================================================================================
 
 void TestMneAcqLatency::reportsTheAmplifierToOutputLatency()
 {
-    const QString json = m_dir.filePath(QStringLiteral("latency.json"));
+    const std::string json = mne::utf8_from_path(m_dir.file_path("latency.json"));
     const BenchRun run = runBench({"--latency", "synthetic", "--paced-seconds", "2", "--json", json});
-    QVERIFY2(run.exitCode == 0, qPrintable(run.out + run.err));
-    QFile file(json);
-    QVERIFY(file.open(QIODevice::ReadOnly));
-    const QJsonObject report = QJsonDocument::fromJson(file.readAll()).object();
-    QCOMPARE(report.value("mode").toString(), QStringLiteral("latency"));
-    QVERIFY(report.value("passed").toBool());
-    QVERIFY(report.value("violations").toArray().isEmpty());
-    const qint64 triggers = report.value("triggers").toInteger();
-    QVERIFY(triggers >= 20); // a trial every 50 ms
+    MNE_VERIFY2(run.exitCode == 0, (run.out + run.err));
+    const auto text = mne::read_text_file(mne::path_from_utf8(json));
+    MNE_VERIFY(text.has_value());
+    const mne::JSONObject report = mne::JSONDocument::from_json(*text).object();
+    MNE_COMPARE(report.value("mode").to_std_string(), std::string("latency"));
+    MNE_VERIFY(report.value("passed").to_bool());
+    MNE_VERIFY(report.value("violations").to_array().empty());
+    const std::int64_t triggers = report.value("triggers").to_integer();
+    MNE_VERIFY(triggers >= 20); // a trial every 50 ms
     // How often a deadline is missed depends on the machine and its load: the test only accounts for every trigger,
     // scripts/quality/check_latency_budget.py gates the misses in AcqSoak
-    const qint64 matched = report.value("matched").toInteger();
-    const qint64 missed = report.value("missed").toInteger();
-    QVERIFY(matched > 0);
-    QCOMPARE(matched + missed, triggers);
-    QVERIFY2(report.value("spurious").toInteger() <= missed, qPrintable(run.out));
-    QCOMPARE(report.value("missed_percent").toDouble(), 100.0 * static_cast<double>(missed) / static_cast<double>(triggers));
+    const std::int64_t matched = report.value("matched").to_integer();
+    const std::int64_t missed = report.value("missed").to_integer();
+    MNE_VERIFY(matched > 0);
+    MNE_COMPARE(matched + missed, triggers);
+    MNE_VERIFY2(report.value("spurious").to_integer() <= missed, run.out);
+    MNE_COMPARE(report.value("missed_percent").to_double(), 100.0 * static_cast<double>(missed) / static_cast<double>(triggers));
 
     // The block has to fill and the device's output FIFO holds one block: at least a block plus a sample
-    const double blockUs = report.value("block_us").toDouble();
-    const double sampleUs = 1e6 / report.value("sfreq").toDouble();
-    const QJsonObject endToEnd = report.value("end_to_end").toObject();
-    QCOMPARE(endToEnd.value("count").toInteger(), matched);
-    QVERIFY(endToEnd.value("min_us").toDouble() >= blockUs + sampleUs - 1e-6);
-    QVERIFY(endToEnd.value("p50_us").toDouble() <= endToEnd.value("p99_us").toDouble());
-    QVERIFY(endToEnd.value("p99_us").toDouble() <= endToEnd.value("p999_us").toDouble());
+    const double blockUs = report.value("block_us").to_double();
+    const double sampleUs = 1e6 / report.value("sfreq").to_double();
+    const mne::JSONObject endToEnd = report.value("end_to_end").to_object();
+    MNE_COMPARE(endToEnd.value("count").to_integer(), matched);
+    MNE_VERIFY(endToEnd.value("min_us").to_double() >= blockUs + sampleUs - 1e-6);
+    MNE_VERIFY(endToEnd.value("p50_us").to_double() <= endToEnd.value("p99_us").to_double());
+    MNE_VERIFY(endToEnd.value("p99_us").to_double() <= endToEnd.value("p999_us").to_double());
 
-    const qint64 blocks = report.value("blocks").toInteger();
-    QVERIFY(blocks > 0);
-    QCOMPARE(report.value("graph").toObject().value("count").toInteger(), blocks);
-    const QJsonObject nodes = report.value("nodes").toObject();
+    const std::int64_t blocks = report.value("blocks").to_integer();
+    MNE_VERIFY(blocks > 0);
+    MNE_COMPARE(report.value("graph").to_object().value("count").to_integer(), blocks);
+    const mne::JSONObject nodes = report.value("nodes").to_object();
     for (const char* id : {"source", "filter", "trigger"}) {
-        const QJsonObject node = nodes.value(QLatin1String(id)).toObject();
-        QCOMPARE(node.value("count").toInteger(), blocks);
-        QCOMPARE(node.value("calls").toInteger(), blocks);
-        QVERIFY(node.value("budget_us").toDouble() > 0.0);
+        const mne::JSONObject node = nodes.value(id).to_object();
+        MNE_COMPARE(node.value("count").to_integer(), blocks);
+        MNE_COMPARE(node.value("calls").to_integer(), blocks);
+        MNE_VERIFY(node.value("budget_us").to_double() > 0.0);
     }
-    QVERIFY(run.out.contains("end to end"));
+    MNE_VERIFY(run.out.contains("end to end"));
 }
 
 //=============================================================================================================
 
 void TestMneAcqLatency::refusesBadArguments()
 {
-    const std::array<std::pair<QStringList, QString>, 3> cases{{
+    const std::array<std::pair<mne::StringList, std::string>, 3> cases{{
         {{"--latency", "lsl"}, "does not record its output back"},
         {{"--latency", "synthetic", "--rows", "decode_"}, "--latency excludes --rows and --soak"},
         {{"--latency", "synthetic", "--soak", "synthetic"}, "--latency excludes --rows and --soak"},
     }};
     for (const auto& [arguments, message] : cases) {
         const BenchRun run = runBench(arguments);
-        QVERIFY2(run.exitCode == 1, qPrintable(arguments.join(' ')));
-        QVERIFY2(run.err.contains(message), qPrintable(arguments.join(' ') + ": " + run.err));
+        MNE_VERIFY2(run.exitCode == 1, mne::join(arguments, " "));
+        MNE_VERIFY2(run.err.contains(message), (mne::join(arguments, " ") + ": " + run.err));
     }
 }
 
-QTEST_GUILESS_MAIN(TestMneAcqLatency)
-#include "test_mne_acq_latency.moc"
+MNE_TEST_MAIN(TestMneAcqLatency, MNE_TEST(reportsTheAmplifierToOutputLatency), MNE_TEST(refusesBadArguments))
