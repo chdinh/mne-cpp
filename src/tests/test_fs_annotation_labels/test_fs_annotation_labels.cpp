@@ -2,7 +2,13 @@
 // Copyright (c) 2010-2026 MNE-CPP Authors
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-#include <QtTest/QtTest>
+#include "../common/mne_test.h"
+#include <format>
+#include <string>
+#include <vector>
+#include <cstdint>
+#include <cmath>
+#include <mne/base/string_utils.h>
 #include <Eigen/Dense>
 
 #include <mne/fs/freesurfer_surface.h>
@@ -16,19 +22,17 @@
 using namespace mne;
 using namespace Eigen;
 
-class TestFsAnnotationLabels : public QObject
+class TestFsAnnotationLabels
 {
-    Q_OBJECT
-
-private slots:
+public:
     //=========================================================================
     // Label
     //=========================================================================
     void label_defaultCtor()
     {
         Label l;
-        QVERIFY(l.empty());
-        QCOMPARE(l.hemi, -1);
+        MNE_VERIFY(l.empty());
+        MNE_COMPARE(l.hemi, -1);
     }
 
     void label_paramCtor()
@@ -40,11 +44,11 @@ private slots:
         VectorXd vals = VectorXd::Ones(3);
 
         Label l(verts, pos, vals, 0, "test-lh", 42);
-        QVERIFY(!l.empty());
-        QCOMPARE(l.hemi, 0);
-        QCOMPARE(l.name, QString("test-lh"));
-        QCOMPARE(l.label_id, 42);
-        QCOMPARE(l.vertices.size(), (Eigen::Index)3);
+        MNE_VERIFY(!l.empty());
+        MNE_COMPARE(l.hemi, 0);
+        MNE_COMPARE(l.name, std::string("test-lh"));
+        MNE_COMPARE(l.label_id, 42);
+        MNE_COMPARE(l.vertices.size(), (Eigen::Index)3);
     }
 
     void label_clear()
@@ -56,9 +60,9 @@ private slots:
         VectorXd vals = VectorXd::Ones(2);
 
         Label l(verts, pos, vals, 0, "test", 1);
-        QVERIFY(!l.empty());
+        MNE_VERIFY(!l.empty());
         l.clear();
-        QVERIFY(l.empty());
+        MNE_VERIFY(l.empty());
     }
 
     void label_selectTrisMatrix()
@@ -78,7 +82,7 @@ private slots:
 
         MatrixX3i sel = l.selectTris(tris);
         // At least one triangle should be selected (0,1,2 includes vertex 0 and 2)
-        QVERIFY(sel.rows() >= 1);
+        MNE_VERIFY(sel.rows() >= 1);
     }
 
     //=========================================================================
@@ -87,8 +91,8 @@ private slots:
     void surface_defaultCtor()
     {
         FreeSurferSurface s;
-        QVERIFY(s.empty());
-        QCOMPARE(s.hemi(), -1);
+        MNE_VERIFY(s.empty());
+        MNE_COMPARE(s.hemi(), -1);
     }
 
     void surface_computeNormals()
@@ -102,12 +106,12 @@ private slots:
         tris << 0, 1, 2;
 
         MatrixX3f nn = FreeSurferSurface::compute_normals(rr, tris);
-        QCOMPARE(nn.rows(), (Eigen::Index)3);
-        QCOMPARE(nn.cols(), (Eigen::Index)3);
+        MNE_COMPARE(nn.rows(), (Eigen::Index)3);
+        MNE_COMPARE(nn.cols(), (Eigen::Index)3);
 
         // All normals for this flat triangle should be roughly (0,0,1)
         for (int i = 0; i < 3; ++i) {
-            QVERIFY(std::abs(nn(i, 2)) > 0.9f);
+            MNE_VERIFY(std::abs(nn(i, 2)) > 0.9f);
         }
     }
 
@@ -124,10 +128,10 @@ private slots:
             0, 2, 3;
 
         MatrixX3f nn = FreeSurferSurface::compute_normals(rr, tris);
-        QCOMPARE(nn.rows(), (Eigen::Index)4);
+        MNE_COMPARE(nn.rows(), (Eigen::Index)4);
         // All normals should point in Z direction
         for (int i = 0; i < 4; ++i) {
-            QVERIFY(std::abs(nn(i, 2)) > 0.9f);
+            MNE_VERIFY(std::abs(nn(i, 2)) > 0.9f);
         }
     }
 
@@ -137,8 +141,8 @@ private slots:
     void surfaceSet_defaultCtor()
     {
         FreeSurferSurfaceSet ss;
-        QVERIFY(ss.empty());
-        QCOMPARE(ss.size(), 0);
+        MNE_VERIFY(ss.empty());
+        MNE_COMPARE(ss.size(), 0);
     }
 
     void surfaceSet_insertAndAccess()
@@ -148,7 +152,7 @@ private slots:
         FreeSurferSurfaceSet ss;
         ss.insert(s);
         // Should still be empty because the surface is empty/invalid
-        QCOMPARE(ss.size(), 0);
+        MNE_COMPARE(ss.size(), 0);
     }
 
     //=========================================================================
@@ -157,18 +161,18 @@ private slots:
     void annotation_defaultCtor()
     {
         FreeSurferAnnotation a;
-        QVERIFY(a.empty());
-        QCOMPARE(a.hemi(), -1);
+        MNE_VERIFY(a.empty());
+        MNE_COMPARE(a.hemi(), -1);
     }
 
     void annotation_getters()
     {
         FreeSurferAnnotation a;
         VectorXi& verts = a.getVertices();
-        QCOMPARE(verts.size(), (Eigen::Index)0);
+        MNE_COMPARE(verts.size(), (Eigen::Index)0);
 
         VectorXi& labels = a.getLabelIds();
-        QCOMPARE(labels.size(), (Eigen::Index)0);
+        MNE_COMPARE(labels.size(), (Eigen::Index)0);
     }
 
     //=========================================================================
@@ -177,8 +181,8 @@ private slots:
     void annotationSet_defaultCtor()
     {
         FreeSurferAnnotationSet as;
-        QVERIFY(as.empty());
-        QCOMPARE(as.size(), 0);
+        MNE_VERIFY(as.empty());
+        MNE_COMPARE(as.size(), 0);
     }
 
     void annotationSet_insertEmpty()
@@ -187,7 +191,7 @@ private slots:
         FreeSurferAnnotation a; // empty
         as.insert(a);
         // Should remain empty because the annotation is empty
-        QCOMPARE(as.size(), 0);
+        MNE_COMPARE(as.size(), 0);
     }
 
     //=========================================================================
@@ -196,7 +200,7 @@ private slots:
     void colortable_defaultCtor()
     {
         FreeSurferColorTable ct;
-        QCOMPARE(ct.numEntries, 0);
+        MNE_COMPARE(ct.numEntries, 0);
     }
 
     void colortable_clear()
@@ -204,7 +208,7 @@ private slots:
         FreeSurferColorTable ct;
         ct.numEntries = 10;
         ct.clear();
-        QCOMPARE(ct.numEntries, 0);
+        MNE_COMPARE(ct.numEntries, 0);
     }
 
     //=========================================================================
@@ -217,8 +221,8 @@ private slots:
         std::vector<Label> labels;
         std::vector<RowVector4i> rgbas;
 
-        QVERIFY(!a.toLabels(s, labels, rgbas));
-        QVERIFY(labels.empty());
+        MNE_VERIFY(!a.toLabels(s, labels, rgbas));
+        MNE_VERIFY(labels.empty());
     }
 
     //=========================================================================
@@ -226,24 +230,24 @@ private slots:
     //=========================================================================
     void surface_readFile()
     {
-        QString testData = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/surf/lh.white";
-        if (!QFileInfo::exists(testData)) {
-            QSKIP("Test data not available");
+        std::string testData = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/surf/lh.white";
+        if (!std::filesystem::exists(mne::path_from_utf8(testData))) {
+            MNE_SKIP("Test data not available");
         }
-        FreeSurferSurface s(testData.toStdU16String());
-        QVERIFY(!s.empty());
-        QVERIFY(s.rr().rows() > 0);
-        QVERIFY(s.tris().rows() > 0);
+        FreeSurferSurface s(mne::path_from_utf8(testData));
+        MNE_VERIFY(!s.empty());
+        MNE_VERIFY(s.rr().rows() > 0);
+        MNE_VERIFY(s.tris().rows() > 0);
     }
 
     void annotation_readFile()
     {
-        QString testData = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/label/lh.aparc.annot";
-        if (!QFileInfo::exists(testData)) {
-            QSKIP("Test data not available");
+        std::string testData = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/label/lh.aparc.annot";
+        if (!std::filesystem::exists(mne::path_from_utf8(testData))) {
+            MNE_SKIP("Test data not available");
         }
-        FreeSurferAnnotation a(testData.toStdU16String());
-        QVERIFY(!a.empty());
+        FreeSurferAnnotation a(mne::path_from_utf8(testData));
+        MNE_VERIFY(!a.empty());
     }
 
     //=========================================================================
@@ -251,58 +255,58 @@ private slots:
     //=========================================================================
     void annotation_toLabels_withFile()
     {
-        QString surfFile = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/surf/lh.white";
-        QString annotFile = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/label/lh.aparc.annot";
-        if (!QFileInfo::exists(surfFile) || !QFileInfo::exists(annotFile)) {
-            QSKIP("Test data not available");
+        std::string surfFile = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/surf/lh.white";
+        std::string annotFile = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/label/lh.aparc.annot";
+        if (!std::filesystem::exists(mne::path_from_utf8(surfFile)) || !std::filesystem::exists(mne::path_from_utf8(annotFile))) {
+            MNE_SKIP("Test data not available");
         }
 
-        FreeSurferSurface surf(surfFile.toStdU16String());
-        FreeSurferAnnotation annot(annotFile.toStdU16String());
+        FreeSurferSurface surf(mne::path_from_utf8(surfFile));
+        FreeSurferAnnotation annot(mne::path_from_utf8(annotFile));
 
         std::vector<Label> labels;
         std::vector<RowVector4i> rgbas;
         bool ok = annot.toLabels(surf, labels, rgbas);
-        QVERIFY(ok);
-        QCOMPARE(labels.size(), rgbas.size());
+        MNE_VERIFY(ok);
+        MNE_COMPARE(labels.size(), rgbas.size());
 
         // Reference values produced by mne.read_labels_from_annot("sample", "aparc", hemi="lh", surf_name="white"):
         // 34 labels sorted by name, values all 1, positions in metres
-        QCOMPARE(labels.size(), 34);
-        QCOMPARE(labels.front().name, QStringLiteral("bankssts-lh"));
-        QCOMPARE(labels.front().vertices.size(), Eigen::Index(1604));
-        QCOMPARE(labels.front().vertices.head(3), Eigen::Vector3i(44200, 44201, 44210));
-        QVERIFY((labels.front().pos.row(0).cast<double>() - Eigen::RowVector3d(-0.04911366, -0.04209778, 0.02796338)).norm() < 1e-6);
-        QCOMPARE(rgbas.front(), RowVector4i(25, 100, 40, 0));
-        QCOMPARE(labels.back().name, QStringLiteral("transversetemporal-lh"));
-        QCOMPARE(labels.back().vertices.size(), Eigen::Index(770));
-        const auto st = std::find_if(labels.cbegin(), labels.cend(), [](const Label& l) { return l.name == QStringLiteral("superiortemporal-lh"); });
-        QVERIFY(st != labels.cend());
-        QCOMPARE(st->vertices.size(), Eigen::Index(5433));
-        QCOMPARE(st->vertices.cast<qint64>().sum(), qint64(511158088));
-        QVERIFY(st->values.isOnes());
+        MNE_COMPARE(labels.size(), 34);
+        MNE_COMPARE(labels.front().name, std::string("bankssts-lh"));
+        MNE_COMPARE(labels.front().vertices.size(), Eigen::Index(1604));
+        MNE_COMPARE(labels.front().vertices.head(3), Eigen::Vector3i(44200, 44201, 44210));
+        MNE_VERIFY((labels.front().pos.row(0).cast<double>() - Eigen::RowVector3d(-0.04911366, -0.04209778, 0.02796338)).norm() < 1e-6);
+        MNE_COMPARE(rgbas.front(), RowVector4i(25, 100, 40, 0));
+        MNE_COMPARE(labels.back().name, std::string("transversetemporal-lh"));
+        MNE_COMPARE(labels.back().vertices.size(), Eigen::Index(770));
+        const auto st = std::find_if(labels.cbegin(), labels.cend(), [](const Label& l) { return l.name == std::string("superiortemporal-lh"); });
+        MNE_VERIFY(st != labels.cend());
+        MNE_COMPARE(st->vertices.size(), Eigen::Index(5433));
+        MNE_COMPARE(st->vertices.cast<std::int64_t>().sum(), std::int64_t(511158088));
+        MNE_VERIFY(st->values.isOnes());
         for (int k = 1; k < std::ssize(labels); ++k) {
-            QVERIFY2(labels[k - 1].name < labels[k].name, labels[k].name.c_str());
+            MNE_VERIFY2(labels[k - 1].name < labels[k].name, labels[k].name.c_str());
         }
 
         // Lists of different lengths: the right hemisphere's labels appended to the left's, its colours to a list that
         // holds two entries of its own; each colour follows its label and nothing before the new entries is touched
-        const QString rhSurfFile = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/surf/rh.white";
-        const QString rhAnnotFile = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/label/rh.aparc.annot";
-        FreeSurferSurface rhSurf(rhSurfFile.toStdU16String());
-        FreeSurferAnnotation rhAnnot(rhAnnotFile.toStdU16String());
+        const std::string rhSurfFile = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/surf/rh.white";
+        const std::string rhAnnotFile = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/label/rh.aparc.annot";
+        FreeSurferSurface rhSurf(mne::path_from_utf8(rhSurfFile));
+        FreeSurferAnnotation rhAnnot(mne::path_from_utf8(rhAnnotFile));
         std::vector<Label> alone;
         std::vector<RowVector4i> aloneRgbas;
-        QVERIFY(rhAnnot.toLabels(rhSurf, alone, aloneRgbas));
+        MNE_VERIFY(rhAnnot.toLabels(rhSurf, alone, aloneRgbas));
         std::vector<RowVector4i> rhRgbas{RowVector4i(1, 2, 3, 4), RowVector4i(5, 6, 7, 8)};
-        QVERIFY(rhAnnot.toLabels(rhSurf, labels, rhRgbas));
-        QCOMPARE(labels.size(), std::size_t{34} + alone.size());
-        QCOMPARE(rhRgbas.size(), std::size_t{2} + alone.size());
-        QCOMPARE(rhRgbas[0], RowVector4i(1, 2, 3, 4));
-        QCOMPARE(rhRgbas[1], RowVector4i(5, 6, 7, 8));
+        MNE_VERIFY(rhAnnot.toLabels(rhSurf, labels, rhRgbas));
+        MNE_COMPARE(labels.size(), std::size_t{34} + alone.size());
+        MNE_COMPARE(rhRgbas.size(), std::size_t{2} + alone.size());
+        MNE_COMPARE(rhRgbas[0], RowVector4i(1, 2, 3, 4));
+        MNE_COMPARE(rhRgbas[1], RowVector4i(5, 6, 7, 8));
         for (std::size_t k = 0; k < alone.size(); ++k) {
-            QCOMPARE(labels[34 + k].name, alone[k].name);
-            QCOMPARE(rhRgbas[2 + k], aloneRgbas[k]);
+            MNE_COMPARE(labels[34 + k].name, alone[k].name);
+            MNE_COMPARE(rhRgbas[2 + k], aloneRgbas[k]);
         }
     }
 
@@ -311,22 +315,22 @@ private slots:
     //=========================================================================
     void labelUtils_splitContiguous()
     {
-        const QString surfFile = QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/surf/lh.white";
-        FreeSurferSurface surf(surfFile.toStdU16String());
-        QVERIFY(!surf.empty());
+        const std::string surfFile = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/surf/lh.white";
+        FreeSurferSurface surf(mne::path_from_utf8(surfFile));
+        MNE_VERIFY(!surf.empty());
         // First rings around vertices 10 and 50000 plus the lone vertex 100000
-        const QList<QList<int>> parts{{48768, 48782, 48794, 49980, 50000, 50001, 50018, 51392, 51393, 51412},
-                                      {6, 7, 10, 11, 14, 15, 143, 150},
-                                      {100000}};
-        QList<int> all;
-        for (const QList<int>& part : parts) {
-            all << part;
+        const std::vector<std::vector<int>> parts{{48768, 48782, 48794, 49980, 50000, 50001, 50018, 51392, 51393, 51412},
+                                                  {6, 7, 10, 11, 14, 15, 143, 150},
+                                                  {100000}};
+        std::vector<int> all;
+        for (const std::vector<int>& part : parts) {
+            all.insert(all.end(), part.begin(), part.end());
         }
         std::sort(all.begin(), all.end());
-        Eigen::VectorXi vertices(all.size());
-        Eigen::VectorXd values(all.size());
+        Eigen::VectorXi vertices(std::ssize(all));
+        Eigen::VectorXd values(std::ssize(all));
         Eigen::MatrixX3f pos(all.size(), 3);
-        for (int k = 0; k < all.size(); ++k) {
+        for (int k = 0; k < std::ssize(all); ++k) {
             vertices[k] = all[k];
             values[k] = 1.0 + 0.001 * all[k];
             pos.row(k) = surf.rr().row(all[k]) * 2.0f; // not the surface positions: they must be kept
@@ -335,14 +339,14 @@ private slots:
 
         // mne: components by descending size, named <name>_div<i>-lh, vertices sorted, values and pos kept
         const std::vector<Label> split = LabelUtils::splitLabel(label, surf);
-        QCOMPARE(split.size(), 3);
+        MNE_COMPARE(split.size(), 3);
         for (int k = 0; k < 3; ++k) {
-            QCOMPARE(split[k].name, QStringLiteral("V1_div%1-lh").arg(k + 1));
-            QCOMPARE(split[k].vertices.size(), Eigen::Index(parts[k].size()));
-            for (int j = 0; j < parts[k].size(); ++j) {
-                QCOMPARE(split[k].vertices[j], parts[k][j]);
-                QCOMPARE(split[k].values[j], 1.0 + 0.001 * parts[k][j]);
-                QCOMPARE(split[k].pos.row(j), RowVector3f(surf.rr().row(parts[k][j]) * 2.0f));
+            MNE_COMPARE(split[k].name, std::format("V1_div{}-lh", k + 1));
+            MNE_COMPARE(split[k].vertices.size(), Eigen::Index(parts[k].size()));
+            for (int j = 0; j < std::ssize(parts[k]); ++j) {
+                MNE_COMPARE(split[k].vertices[j], parts[k][j]);
+                MNE_COMPARE(split[k].values[j], 1.0 + 0.001 * parts[k][j]);
+                MNE_COMPARE(split[k].pos.row(j), RowVector3f(surf.rr().row(parts[k][j]) * 2.0f));
             }
         }
     }
@@ -355,40 +359,39 @@ private slots:
         // Reference values produced by mne.label._verts_within_dist(mesh_dist(tris, rr), seeds, extent) on this
         // lh.white, the core of mne.grow_labels(..., surface="white") (mne 1.11): vertex count, first and last
         // vertices, sum of the (int mm) label values.
-        QTest::addColumn<QVector<int>>("seeds");
-        QTest::addColumn<double>("extent");
-        QTest::addColumn<int>("count");
-        QTest::addColumn<QVector<int>>("head");
-        QTest::addColumn<QVector<int>>("tail");
-        QTest::addColumn<double>("valueSum");
-        QTest::newRow("one seed, 4.5 mm") << QVector<int>{1000} << 4.5 << 98 << QVector<int>{74, 83, 215, 216, 217}
-                                          << QVector<int>{2398, 2399, 2408} << 236.0;
-        QTest::newRow("two seeds, 2.5 mm") << QVector<int>{1000, 50000} << 2.5 << 62 << QVector<int>{242, 250, 251, 575, 589}
-                                           << QVector<int>{52795, 52796, 52818} << 62.0;
+        mne::test::add_column<std::vector<int>>("seeds");
+        mne::test::add_column<double>("extent");
+        mne::test::add_column<int>("count");
+        mne::test::add_column<std::vector<int>>("head");
+        mne::test::add_column<std::vector<int>>("tail");
+        mne::test::add_column<double>("valueSum");
+        mne::test::new_row("one seed, 4.5 mm") << std::vector<int>{1000} << 4.5 << 98 << std::vector<int>{74, 83, 215, 216, 217}
+                                               << std::vector<int>{2398, 2399, 2408} << 236.0;
+        mne::test::new_row("two seeds, 2.5 mm") << std::vector<int>{1000, 50000} << 2.5 << 62 << std::vector<int>{242, 250, 251, 575, 589}
+                                                << std::vector<int>{52795, 52796, 52818} << 62.0;
     }
 
     void labelUtils_growCircular()
     {
-        QFETCH(QVector<int>, seeds);
-        QFETCH(double, extent);
-        QFETCH(int, count);
-        QFETCH(QVector<int>, head);
-        QFETCH(QVector<int>, tail);
-        QFETCH(double, valueSum);
+        MNE_FETCH(std::vector<int>, seeds);
+        MNE_FETCH(double, extent);
+        MNE_FETCH(int, count);
+        MNE_FETCH(std::vector<int>, head);
+        MNE_FETCH(std::vector<int>, tail);
+        MNE_FETCH(double, valueSum);
 
-        const FreeSurferSurface surf((QCoreApplication::applicationDirPath() + "/../resources/data/mne-cpp-test-data/subjects/sample/surf/lh.white").toStdU16String());
-        QVERIFY(!surf.empty());
+        const FreeSurferSurface surf(mne::path_from_utf8((mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/surf/lh.white")));
+        MNE_VERIFY(!surf.empty());
         const Label label = LabelUtils::growCircularLabel(surf, seeds, extent, 0, "seed");
-        QCOMPARE(static_cast<int>(label.vertices.size()), count);
-        for (int i = 0; i < head.size(); ++i)
-            QCOMPARE(label.vertices[i], head[i]);
-        for (int i = 0; i < tail.size(); ++i)
-            QCOMPARE(label.vertices[count - tail.size() + i], tail[i]);
-        QCOMPARE(label.values.sum(), valueSum);
-        QCOMPARE(label.name, QString("seed-lh"));
-        QCOMPARE(label.pos.row(0), surf.rr().row(head[0]));
+        MNE_COMPARE(static_cast<int>(label.vertices.size()), count);
+        for (int i = 0; i < std::ssize(head); ++i)
+            MNE_COMPARE(label.vertices[i], head[i]);
+        for (int i = 0; i < std::ssize(tail); ++i)
+            MNE_COMPARE(label.vertices[count - tail.size() + i], tail[i]);
+        MNE_COMPARE(label.values.sum(), valueSum);
+        MNE_COMPARE(label.name, std::string("seed-lh"));
+        MNE_COMPARE(label.pos.row(0), surf.rr().row(head[0]));
     }
 };
 
-QTEST_GUILESS_MAIN(TestFsAnnotationLabels)
-#include "test_fs_annotation_labels.moc"
+MNE_TEST_MAIN(TestFsAnnotationLabels, MNE_TEST(label_defaultCtor), MNE_TEST(label_paramCtor), MNE_TEST(label_clear), MNE_TEST(label_selectTrisMatrix), MNE_TEST(surface_defaultCtor), MNE_TEST(surface_computeNormals), MNE_TEST(surface_computeNormals_quad), MNE_TEST(surfaceSet_defaultCtor), MNE_TEST(surfaceSet_insertAndAccess), MNE_TEST(annotation_defaultCtor), MNE_TEST(annotation_getters), MNE_TEST(annotationSet_defaultCtor), MNE_TEST(annotationSet_insertEmpty), MNE_TEST(colortable_defaultCtor), MNE_TEST(colortable_clear), MNE_TEST(annotation_toLabels_emptyAnnotation), MNE_TEST(surface_readFile), MNE_TEST(annotation_readFile), MNE_TEST(annotation_toLabels_withFile), MNE_TEST(labelUtils_splitContiguous), MNE_TEST_DATA(labelUtils_growCircular))

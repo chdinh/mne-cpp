@@ -17,6 +17,9 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/base/log.h>
 #include <mne/fs/freesurfer_surface.h>
 #include <mne/fs/freesurfer_surface_set.h>
@@ -26,22 +29,20 @@
 #include <mne/fs/freesurfer_color_table.h>
 
 //=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QCoreApplication>
-#include <QObject>
-#include <QDebug>
-#include <QtTest>
-#include <QTemporaryDir>
-#include <QFile>
-#include <QTextStream>
-
-//=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
 #include <Eigen/Core>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <string>
+#include <cmath>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -55,14 +56,12 @@ using namespace Eigen;
  * @brief Tests for the FreeSurfer library: FreeSurferSurface, Label, FreeSurferColorTable, FreeSurferSurfaceSet, FreeSurferAnnotationSet.
  *        Uses synthetic geometry so no test data files are needed.
  */
-class TestFS : public QObject
+class TestFS
 {
-    Q_OBJECT
-
 public:
     TestFS();
 
-private slots:
+public:
     void initTestCase();
 
     // ----- FreeSurferSurface -----
@@ -111,7 +110,7 @@ private:
     void buildXYPlane(MatrixX3f& rr, MatrixX3i& tris);
 
     /// Create a minimal FreeSurfer .label file in the given directory
-    QString createTempLabelFile(const QTemporaryDir& dir, const QString& prefix = "lh");
+    std::string createTempLabelFile(const mne::TemporaryDirectory& dir, const std::string& prefix = "lh");
 };
 
 //=============================================================================================================
@@ -167,24 +166,23 @@ void TestFS::buildXYPlane(MatrixX3f& rr, MatrixX3i& tris)
 // Helper: Create a temporary .label file
 //=============================================================================================================
 
-QString TestFS::createTempLabelFile(const QTemporaryDir& dir, const QString& prefix)
+std::string TestFS::createTempLabelFile(const mne::TemporaryDirectory& dir, const std::string& prefix)
 {
     // Format: comment line, vertex count, then rows of: vertexId x y z value
     // Positions in mm (will be converted to m by Label::read)
-    QString filePath = dir.path() + "/" + prefix + ".test.label";
+    std::string filePath = mne::utf8_from_path(dir.path()) + "/" + prefix + ".test.label";
 
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    std::ofstream file(mne::path_from_utf8(filePath));
+    if (!file.is_open()) {
         Log::warning("Failed to create temp label file");
-        return QString();
+        return std::string();
     }
 
-    QTextStream ts(&file);
-    ts << "#test label comment\n";
-    ts << "3\n";
-    ts << "0   10.0   20.0   30.0   1.0\n";
-    ts << "1   40.0   50.0   60.0   0.5\n";
-    ts << "2   70.0   80.0   90.0   0.0\n";
+    file << "#test label comment\n";
+    file << "3\n";
+    file << "0   10.0   20.0   30.0   1.0\n";
+    file << "1   40.0   50.0   60.0   0.5\n";
+    file << "2   70.0   80.0   90.0   0.0\n";
 
     file.close();
     return filePath;
@@ -197,15 +195,15 @@ QString TestFS::createTempLabelFile(const QTemporaryDir& dir, const QString& pre
 void TestFS::testSurfaceDefaultCtor()
 {
     FreeSurferSurface s;
-    QVERIFY(s.empty());
-    QCOMPARE(s.hemi(), -1);
-    QCOMPARE(s.rr().rows(), 0);
-    QCOMPARE(s.tris().rows(), 0);
-    QCOMPARE(s.nn().rows(), 0);
-    QCOMPARE(s.curv().size(), 0);
-    QVERIFY(s.filePath().empty());
-    QVERIFY(s.fileName().empty());
-    QVERIFY(s.surf().empty());
+    MNE_VERIFY(s.empty());
+    MNE_COMPARE(s.hemi(), -1);
+    MNE_COMPARE(s.rr().rows(), 0);
+    MNE_COMPARE(s.tris().rows(), 0);
+    MNE_COMPARE(s.nn().rows(), 0);
+    MNE_COMPARE(s.curv().size(), 0);
+    MNE_VERIFY(s.filePath().empty());
+    MNE_VERIFY(s.fileName().empty());
+    MNE_VERIFY(s.surf().empty());
 }
 
 //=============================================================================================================
@@ -215,8 +213,8 @@ void TestFS::testSurfaceClear()
     // Start with default, clear should be safe
     FreeSurferSurface s;
     s.clear();
-    QVERIFY(s.empty());
-    QCOMPARE(s.rr().rows(), 0);
+    MNE_VERIFY(s.empty());
+    MNE_COMPARE(s.rr().rows(), 0);
 }
 
 //=============================================================================================================
@@ -230,14 +228,14 @@ void TestFS::testComputeNormalsTetrahedron()
     MatrixX3f nn = FreeSurferSurface::compute_normals(rr, tris);
 
     // Should have one normal per vertex
-    QCOMPARE(nn.rows(), rr.rows());
-    QCOMPARE(nn.cols(), 3);
+    MNE_COMPARE(nn.rows(), rr.rows());
+    MNE_COMPARE(nn.cols(), 3);
 
     // All normals should be unit length
     for (int i = 0; i < nn.rows(); ++i) {
         float norm = nn.row(i).norm();
-        QVERIFY2(qAbs(norm - 1.0f) < 1e-5f,
-                 qPrintable(QString("Normal %1 has length %2").arg(i).arg(norm)));
+        MNE_VERIFY2(std::abs(norm - 1.0f) < 1e-5f,
+                    std::format("Normal {} has length {}", i, norm));
     }
 }
 
@@ -251,14 +249,14 @@ void TestFS::testComputeNormalsPlane()
 
     MatrixX3f nn = FreeSurferSurface::compute_normals(rr, tris);
 
-    QCOMPARE(nn.rows(), 4);
+    MNE_COMPARE(nn.rows(), 4);
 
     // All normals on a flat XY plane should point along +Z or -Z
     // The cross product of (1,0,0)x(1,1,0) = (0,0,1) -> +Z
     for (int i = 0; i < nn.rows(); ++i) {
-        float nz = qAbs(nn(i, 2));
-        QVERIFY2(nz > 0.99f,
-                 qPrintable(QString("Vertex %1: Z-component = %2, expected ~1.0").arg(i).arg(nn(i, 2))));
+        float nz = std::abs(nn(i, 2));
+        MNE_VERIFY2(nz > 0.99f,
+                    std::format("Vertex {}: Z-component = {}, expected ~1.0", i, nn(i, 2)));
     }
 
     // Square pyramid: vertex normals sum all adjacent triangle normals (mne.surface.complete_surface_info)
@@ -268,9 +266,9 @@ void TestFS::testComputeNormalsPlane()
     sides << 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4;
     const MatrixX3f pyramidNn = FreeSurferSurface::compute_normals(pyramid, sides);
     const float c = 0.57735027f;
-    QVERIFY((pyramidNn.row(0) - RowVector3f(-c, -c, c)).norm() < 1e-6f);
-    QVERIFY((pyramidNn.row(2) - RowVector3f(c, c, c)).norm() < 1e-6f);
-    QVERIFY((pyramidNn.row(4) - RowVector3f(0, 0, 1)).norm() < 1e-6f);
+    MNE_VERIFY((pyramidNn.row(0) - RowVector3f(-c, -c, c)).norm() < 1e-6f);
+    MNE_VERIFY((pyramidNn.row(2) - RowVector3f(c, c, c)).norm() < 1e-6f);
+    MNE_VERIFY((pyramidNn.row(4) - RowVector3f(0, 0, 1)).norm() < 1e-6f);
 }
 
 //=============================================================================================================
@@ -292,10 +290,10 @@ void TestFS::testComputeNormalsOrthogonality()
     for (int i = 0; i < nn.rows(); ++i) {
         float dot1 = nn.row(i).dot(edge1);
         float dot2 = nn.row(i).dot(edge2);
-        QVERIFY2(qAbs(dot1) < 1e-5f,
-                 qPrintable(QString("Normal %1 not perpendicular to edge1: dot=%2").arg(i).arg(dot1)));
-        QVERIFY2(qAbs(dot2) < 1e-5f,
-                 qPrintable(QString("Normal %1 not perpendicular to edge2: dot=%2").arg(i).arg(dot2)));
+        MNE_VERIFY2(std::abs(dot1) < 1e-5f,
+                    std::format("Normal {} not perpendicular to edge1: dot={}", i, dot1));
+        MNE_VERIFY2(std::abs(dot2) < 1e-5f,
+                    std::format("Normal {} not perpendicular to edge2: dot={}", i, dot2));
     }
 }
 
@@ -305,8 +303,8 @@ void TestFS::testSurfaceReadNonExistent()
 {
     FreeSurferSurface s;
     bool ok = FreeSurferSurface::read("/nonexistent/path/lh.white", s);
-    QVERIFY(!ok);
-    QVERIFY(s.empty());
+    MNE_VERIFY(!ok);
+    MNE_VERIFY(s.empty());
 }
 
 //=============================================================================================================
@@ -316,8 +314,8 @@ void TestFS::testSurfaceReadNonExistent()
 void TestFS::testSurfaceSetDefaultCtor()
 {
     FreeSurferSurfaceSet ss;
-    QVERIFY(ss.empty());
-    QCOMPARE(ss.size(), 0);
+    MNE_VERIFY(ss.empty());
+    MNE_COMPARE(ss.size(), 0);
 }
 
 //=============================================================================================================
@@ -331,7 +329,7 @@ void TestFS::testSurfaceSetInsert()
     ss.insert(s);
     // Default surface has hemi=-1; insert may or may not accept it
     // The important thing is it doesn't crash
-    QVERIFY(ss.size() >= 0);
+    MNE_VERIFY(ss.size() >= 0);
 }
 
 //=============================================================================================================
@@ -339,10 +337,10 @@ void TestFS::testSurfaceSetInsert()
 void TestFS::testSurfaceSetSize()
 {
     FreeSurferSurfaceSet ss;
-    QCOMPARE(ss.size(), 0);
+    MNE_COMPARE(ss.size(), 0);
 
     // Verify the size API works on empty sets
-    QVERIFY(ss.empty());
+    MNE_VERIFY(ss.empty());
 }
 
 //=============================================================================================================
@@ -352,12 +350,12 @@ void TestFS::testSurfaceSetSize()
 void TestFS::testLabelDefaultCtor()
 {
     Label l;
-    QVERIFY(l.empty());
-    QCOMPARE(l.hemi, -1);
-    QCOMPARE(l.label_id, -1);
-    QCOMPARE(l.vertices.size(), 0);
-    QCOMPARE(l.pos.rows(), 0);
-    QCOMPARE(l.values.size(), 0);
+    MNE_VERIFY(l.empty());
+    MNE_COMPARE(l.hemi, -1);
+    MNE_COMPARE(l.label_id, -1);
+    MNE_COMPARE(l.vertices.size(), 0);
+    MNE_COMPARE(l.pos.rows(), 0);
+    MNE_COMPARE(l.values.size(), 0);
 }
 
 //=============================================================================================================
@@ -377,14 +375,14 @@ void TestFS::testLabelFullCtor()
 
     Label l(verts, pos, vals, 0, "test_label", 42);
 
-    QVERIFY(!l.empty());
-    QCOMPARE(l.hemi, 0);
-    QCOMPARE(l.name, QString("test_label"));
-    QCOMPARE(l.label_id, 42);
-    QCOMPARE(l.vertices.size(), 3);
-    QCOMPARE(l.pos.rows(), 3);
-    QCOMPARE(l.values.size(), 3);
-    QVERIFY(qAbs(l.values(0) - 1.0) < 1e-10);
+    MNE_VERIFY(!l.empty());
+    MNE_COMPARE(l.hemi, 0);
+    MNE_COMPARE(l.name, std::string("test_label"));
+    MNE_COMPARE(l.label_id, 42);
+    MNE_COMPARE(l.vertices.size(), 3);
+    MNE_COMPARE(l.pos.rows(), 3);
+    MNE_COMPARE(l.values.size(), 3);
+    MNE_VERIFY(std::abs(l.values(0) - 1.0) < 1e-10);
 }
 
 //=============================================================================================================
@@ -399,13 +397,13 @@ void TestFS::testLabelClear()
     vals << 1.0, 0.0;
 
     Label l(verts, pos, vals, 1, "to_clear", 10);
-    QVERIFY(!l.empty());
+    MNE_VERIFY(!l.empty());
 
     l.clear();
-    QVERIFY(l.empty());
-    QCOMPARE(l.hemi, -1);
-    QCOMPARE(l.label_id, -1);
-    QCOMPARE(l.vertices.size(), 0);
+    MNE_VERIFY(l.empty());
+    MNE_COMPARE(l.hemi, -1);
+    MNE_COMPARE(l.label_id, -1);
+    MNE_COMPARE(l.vertices.size(), 0);
 }
 
 //=============================================================================================================
@@ -438,7 +436,7 @@ void TestFS::testLabelSelectTrisMatrix()
 
     // Triangle (0,1,2) has vertices 0 and 1 in label -> selected
     // Triangle (0,2,3) has vertex 0 in label -> selected
-    QCOMPARE(selected.rows(), 2);
+    MNE_COMPARE(selected.rows(), 2);
 }
 
 //=============================================================================================================
@@ -451,45 +449,45 @@ void TestFS::testLabelSelectTrisEmptyVertices()
     someTris << 0, 1, 2;
 
     MatrixX3i result = l.selectTris(someTris);
-    QCOMPARE(result.rows(), 0);
+    MNE_COMPARE(result.rows(), 0);
 }
 
 //=============================================================================================================
 
 void TestFS::testLabelReadFromFile()
 {
-    QTemporaryDir tmpDir;
-    QVERIFY(tmpDir.isValid());
+    const mne::TemporaryDirectory tmpDir{"test_fs"};
+    MNE_VERIFY(tmpDir.is_valid());
 
-    QString labelFile = createTempLabelFile(tmpDir, "lh");
+    std::string labelFile = createTempLabelFile(tmpDir, "lh");
 
     Label l;
-    bool ok = Label::read(labelFile.toStdU16String(), l);
+    bool ok = Label::read(mne::path_from_utf8(labelFile), l);
 
-    QVERIFY(ok);
-    QVERIFY(!l.empty());
-    QCOMPARE(l.hemi, 0); // "lh" -> left hemisphere
-    QCOMPARE(l.vertices.size(), 3);
-    QCOMPARE(l.pos.rows(), 3);
-    QCOMPARE(l.values.size(), 3);
+    MNE_VERIFY(ok);
+    MNE_VERIFY(!l.empty());
+    MNE_COMPARE(l.hemi, 0); // "lh" -> left hemisphere
+    MNE_COMPARE(l.vertices.size(), 3);
+    MNE_COMPARE(l.pos.rows(), 3);
+    MNE_COMPARE(l.values.size(), 3);
 
     // Check vertex indices
-    QCOMPARE(l.vertices(0), 0);
-    QCOMPARE(l.vertices(1), 1);
-    QCOMPARE(l.vertices(2), 2);
+    MNE_COMPARE(l.vertices(0), 0);
+    MNE_COMPARE(l.vertices(1), 1);
+    MNE_COMPARE(l.vertices(2), 2);
 
     // Positions should be in meters (original mm / 1000)
-    QVERIFY(qAbs(l.pos(0, 0) - 0.010f) < 1e-5f);
-    QVERIFY(qAbs(l.pos(0, 1) - 0.020f) < 1e-5f);
-    QVERIFY(qAbs(l.pos(0, 2) - 0.030f) < 1e-5f);
+    MNE_VERIFY(std::abs(l.pos(0, 0) - 0.010f) < 1e-5f);
+    MNE_VERIFY(std::abs(l.pos(0, 1) - 0.020f) < 1e-5f);
+    MNE_VERIFY(std::abs(l.pos(0, 2) - 0.030f) < 1e-5f);
 
     // Values
-    QVERIFY(qAbs(l.values(0) - 1.0) < 1e-10);
-    QVERIFY(qAbs(l.values(1) - 0.5) < 1e-10);
-    QVERIFY(qAbs(l.values(2) - 0.0) < 1e-10);
+    MNE_VERIFY(std::abs(l.values(0) - 1.0) < 1e-10);
+    MNE_VERIFY(std::abs(l.values(1) - 0.5) < 1e-10);
+    MNE_VERIFY(std::abs(l.values(2) - 0.0) < 1e-10);
 
     // Comment
-    QCOMPARE(l.comment, QString("test label comment"));
+    MNE_COMPARE(l.comment, std::string("test label comment"));
 }
 
 //=============================================================================================================
@@ -497,19 +495,19 @@ void TestFS::testLabelReadFromFile()
 void TestFS::testLabelReadNonLabelFile()
 {
     // Trying to read a file that doesn't end with .label should fail
-    QTemporaryDir tmpDir;
-    QVERIFY(tmpDir.isValid());
+    const mne::TemporaryDirectory tmpDir{"test_fs"};
+    MNE_VERIFY(tmpDir.is_valid());
 
-    QString badFile = tmpDir.path() + "/lh.test.txt";
-    QFile f(badFile);
-    QVERIFY(f.open(QIODevice::WriteOnly));
-    f.write("dummy");
+    std::string badFile = mne::utf8_from_path(tmpDir.path()) + "/lh.test.txt";
+    std::ofstream f(mne::path_from_utf8(badFile), std::ios::binary);
+    MNE_VERIFY(f.is_open());
+    f << "dummy";
     f.close();
 
     Label l;
-    bool ok = Label::read(badFile.toStdU16String(), l);
-    QVERIFY(!ok);
-    QVERIFY(l.empty());
+    bool ok = Label::read(mne::path_from_utf8(badFile), l);
+    MNE_VERIFY(!ok);
+    MNE_VERIFY(l.empty());
 }
 
 //=============================================================================================================
@@ -518,8 +516,8 @@ void TestFS::testLabelReadNonExistentFile()
 {
     Label l;
     bool ok = Label::read("/nonexistent/path/lh.test.label", l);
-    QVERIFY(!ok);
-    QVERIFY(l.empty());
+    MNE_VERIFY(!ok);
+    MNE_VERIFY(l.empty());
 }
 
 //=============================================================================================================
@@ -529,9 +527,9 @@ void TestFS::testLabelReadNonExistentFile()
 void TestFS::testColortableDefaultCtor()
 {
     FreeSurferColorTable ct;
-    QCOMPARE(ct.numEntries, 0);
-    QVERIFY(ct.struct_names.empty());
-    QCOMPARE(ct.table.rows(), 0);
+    MNE_COMPARE(ct.numEntries, 0);
+    MNE_VERIFY(ct.struct_names.empty());
+    MNE_COMPARE(ct.table.rows(), 0);
 }
 
 //=============================================================================================================
@@ -546,9 +544,9 @@ void TestFS::testColortableClear()
 
     ct.clear();
 
-    QCOMPARE(ct.numEntries, 0);
-    QVERIFY(ct.struct_names.empty());
-    QCOMPARE(ct.table.rows(), 0);
+    MNE_COMPARE(ct.numEntries, 0);
+    MNE_VERIFY(ct.struct_names.empty());
+    MNE_COMPARE(ct.table.rows(), 0);
 }
 
 //=============================================================================================================
@@ -566,26 +564,26 @@ void TestFS::testColortableAccessors()
 
     // getLabelIds
     VectorXi ids = ct.getLabelIds();
-    QCOMPARE(ids.size(), 2);
-    QCOMPARE(ids(0), 1001);
-    QCOMPARE(ids(1), 1002);
+    MNE_COMPARE(ids.size(), 2);
+    MNE_COMPARE(ids(0), 1001);
+    MNE_COMPARE(ids(1), 1002);
 
     // getNames
     const mne::StringList& names = ct.getNames();
-    QCOMPARE(names.size(), 2);
-    QCOMPARE(names[0], QString("RegionA"));
-    QCOMPARE(names[1], QString("RegionB"));
+    MNE_COMPARE(names.size(), 2);
+    MNE_COMPARE(names[0], std::string("RegionA"));
+    MNE_COMPARE(names[1], std::string("RegionB"));
 
     // getRGBAs
     MatrixX4i rgbas = ct.getRGBAs();
-    QCOMPARE(rgbas.rows(), 2);
-    QCOMPARE(rgbas(0, 0), 255); // R
-    QCOMPARE(rgbas(0, 1), 0);   // G
-    QCOMPARE(rgbas(0, 2), 0);   // B
-    QCOMPARE(rgbas(0, 3), 255); // A
-    QCOMPARE(rgbas(1, 0), 0);
-    QCOMPARE(rgbas(1, 1), 128);
-    QCOMPARE(rgbas(1, 2), 255);
+    MNE_COMPARE(rgbas.rows(), 2);
+    MNE_COMPARE(rgbas(0, 0), 255); // R
+    MNE_COMPARE(rgbas(0, 1), 0);   // G
+    MNE_COMPARE(rgbas(0, 2), 0);   // B
+    MNE_COMPARE(rgbas(0, 3), 255); // A
+    MNE_COMPARE(rgbas(1, 0), 0);
+    MNE_COMPARE(rgbas(1, 1), 128);
+    MNE_COMPARE(rgbas(1, 2), 255);
 }
 
 //=============================================================================================================
@@ -595,10 +593,10 @@ void TestFS::testColortableAccessors()
 void TestFS::testAnnotationDefaultCtor()
 {
     FreeSurferAnnotation a;
-    QVERIFY(a.empty());
-    QCOMPARE(a.hemi(), -1);
-    QVERIFY(a.filePath().empty());
-    QVERIFY(a.fileName().empty());
+    MNE_VERIFY(a.empty());
+    MNE_COMPARE(a.hemi(), -1);
+    MNE_VERIFY(a.filePath().empty());
+    MNE_VERIFY(a.fileName().empty());
 }
 
 //=============================================================================================================
@@ -607,8 +605,8 @@ void TestFS::testAnnotationReadNonExistent()
 {
     FreeSurferAnnotation a;
     bool ok = FreeSurferAnnotation::read("/nonexistent/path/lh.aparc.annot", a);
-    QVERIFY(!ok);
-    QVERIFY(a.empty());
+    MNE_VERIFY(!ok);
+    MNE_VERIFY(a.empty());
 }
 
 //=============================================================================================================
@@ -618,8 +616,8 @@ void TestFS::testAnnotationReadNonExistent()
 void TestFS::testAnnotationSetDefaultCtor()
 {
     FreeSurferAnnotationSet as;
-    QVERIFY(as.empty());
-    QCOMPARE(as.size(), 0);
+    MNE_VERIFY(as.empty());
+    MNE_COMPARE(as.size(), 0);
 }
 
 //=============================================================================================================
@@ -631,7 +629,7 @@ void TestFS::testAnnotationSetInsert()
     FreeSurferAnnotationSet as;
     FreeSurferAnnotation a;
     as.insert(a);
-    QVERIFY(as.size() >= 0);
+    MNE_VERIFY(as.size() >= 0);
 }
 
 //=============================================================================================================
@@ -645,5 +643,4 @@ void TestFS::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestFS)
-#include "test_fs.moc"
+MNE_TEST_MAIN(TestFS, MNE_TEST(testSurfaceDefaultCtor), MNE_TEST(testSurfaceClear), MNE_TEST(testComputeNormalsTetrahedron), MNE_TEST(testComputeNormalsPlane), MNE_TEST(testComputeNormalsOrthogonality), MNE_TEST(testSurfaceReadNonExistent), MNE_TEST(testSurfaceSetDefaultCtor), MNE_TEST(testSurfaceSetInsert), MNE_TEST(testSurfaceSetSize), MNE_TEST(testLabelDefaultCtor), MNE_TEST(testLabelFullCtor), MNE_TEST(testLabelClear), MNE_TEST(testLabelSelectTrisMatrix), MNE_TEST(testLabelSelectTrisEmptyVertices), MNE_TEST(testLabelReadFromFile), MNE_TEST(testLabelReadNonLabelFile), MNE_TEST(testLabelReadNonExistentFile), MNE_TEST(testColortableDefaultCtor), MNE_TEST(testColortableClear), MNE_TEST(testColortableAccessors), MNE_TEST(testAnnotationDefaultCtor), MNE_TEST(testAnnotationReadNonExistent), MNE_TEST(testAnnotationSetDefaultCtor), MNE_TEST(testAnnotationSetInsert))
