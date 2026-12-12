@@ -7,35 +7,31 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     November 2026
- * @brief    Tests the CBOR classes against Qt's: encoded bytes, decoding, JSON conversion and malformed input.
+ * @brief    Tests the CBOR classes against Qt's: encoded bytes, decoding, JSON conversion and malformed input. The
+ *           bytes and JSON text are those Qt 6.12 gave, frozen when the test left Qt Test (TASK 26).
  */
 
 //=============================================================================================================
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/cbor.h>
 #include <mne/base/json.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QCborArray>
-#include <QCborMap>
-#include <QCborValue>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QtTest>
+#include <mne/base/string_utils.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -51,64 +47,63 @@ using namespace mne;
 namespace
 {
 
-CborByteArray bytes(const QByteArray& data)
+/** The bytes written as hexadecimal digits in @p hex. */
+CborByteArray fromHex(std::string_view hex)
 {
-    const auto* first = reinterpret_cast<const std::byte*>(data.constData());
-    return CborByteArray(first, first + data.size());
+    const auto digit = [](char c) {
+        return c <= '9' ? c - '0' : c - 'a' + 10;
+    };
+    CborByteArray out;
+    for (std::size_t i = 0; i + 1 < hex.size(); i += 2) {
+        out.push_back(static_cast<std::byte>(digit(hex[i]) * 16 + digit(hex[i + 1])));
+    }
+    return out;
 }
 
-QByteArray qbytes(const CborByteArray& data)
+/** A tree built with mne_base, and the CBOR bytes (hex) and JSON text {"v": value} QCborValue wrote for it. */
+struct Sample
 {
-    return QByteArray(reinterpret_cast<const char*>(data.data()), qsizetype(data.size()));
-}
-
-/** The same tree built with Qt and with mne_base. */
-struct Pair
-{
-    QCborValue qt;
+    const char* cbor;
+    const char* json;
     CBORValue ours;
 };
 
-std::vector<Pair> samples()
+std::vector<Sample> samples()
 {
-    const QByteArray blob("\x00\x01\xfe\xff", 4);
-    QCborMap qMap;
-    qMap[QStringLiteral("zeta")] = 1;
-    qMap[QStringLiteral("alpha")] = QStringLiteral("\u00b5V");
-    qMap[QStringLiteral("nested")] = QCborArray{QCborValue(true), QCborValue(nullptr), QCborValue(2.5)};
+    const CborByteArray blob = fromHex("0001feff");
     CBORMap map;
     map["zeta"] = 1;
     map["alpha"] = "\xC2\xB5V";
     map["nested"] = CBORArray{true, nullptr, 2.5};
 
-    std::vector<Pair> pairs{
-        {QCborValue(0), 0},
-        {QCborValue(23), 23},
-        {QCborValue(24), 24},
-        {QCborValue(255), 255},
-        {QCborValue(256), 256},
-        {QCborValue(65535), 65535},
-        {QCborValue(65536), 65536},
-        {QCborValue(qint64(4294967296LL)), std::int64_t{4294967296LL}},
-        {QCborValue(-1), -1},
-        {QCborValue(-25), -25},
-        {QCborValue(std::numeric_limits<qint64>::min()), std::numeric_limits<std::int64_t>::min()},
-        {QCborValue(std::numeric_limits<qint64>::max()), std::numeric_limits<std::int64_t>::max()},
-        {QCborValue(0.5), 0.5},
-        {QCborValue(-1e300), -1e300},
-        {QCborValue(true), true},
-        {QCborValue(false), false},
-        {QCborValue(nullptr), nullptr},
-        {QCborValue(), CBORValue()},
-        {QCborValue(QString()), ""},
-        {QCborValue(QStringLiteral("text with \u65e5\u672c")), "text with \xE6\x97\xA5\xE6\x9C\xAC"},
-        {QCborValue(blob), bytes(blob)},
-        {QCborValue(QByteArray()), CborByteArray{}},
-        {QCborValue(QCborTag(0), QStringLiteral("2026-01-01T12:00:00.000Z")), CBORValue::tagged(0, "2026-01-01T12:00:00.000Z")},
-        {QCborValue(QCborTag(22), blob), CBORValue::tagged(22, bytes(blob))},
-        {QCborValue(QCborTag(23), blob), CBORValue::tagged(23, bytes(blob))},
-        {QCborValue(qMap), map},
-        {QCborValue(QCborArray{QCborValue(qMap), QCborValue(blob), QCborArray{}}), CBORArray{map, bytes(blob), CBORArray{}}},
+    std::vector<Sample> pairs{
+        {"00", "{\"v\":0}", 0},
+        {"17", "{\"v\":23}", 23},
+        {"1818", "{\"v\":24}", 24},
+        {"18ff", "{\"v\":255}", 255},
+        {"190100", "{\"v\":256}", 256},
+        {"19ffff", "{\"v\":65535}", 65535},
+        {"1a00010000", "{\"v\":65536}", 65536},
+        {"1b0000000100000000", "{\"v\":4294967296}", std::int64_t{4294967296LL}},
+        {"20", "{\"v\":-1}", -1},
+        {"3818", "{\"v\":-25}", -25},
+        {"3b7fffffffffffffff", "{\"v\":-9223372036854775808}", std::numeric_limits<std::int64_t>::min()},
+        {"1b7fffffffffffffff", "{\"v\":9223372036854775807}", std::numeric_limits<std::int64_t>::max()},
+        {"fb3fe0000000000000", "{\"v\":0.5}", 0.5},
+        {"fbfe37e43c8800759c", "{\"v\":-1e+300}", -1e300},
+        {"f5", "{\"v\":true}", true},
+        {"f4", "{\"v\":false}", false},
+        {"f6", "{\"v\":null}", nullptr},
+        {"f7", "{\"v\":null}", CBORValue()},
+        {"60", "{\"v\":\"\"}", ""},
+        {"7074657874207769746820e697a5e69cac", "{\"v\":\"text with \xE6\x97\xA5\xE6\x9C\xAC\"}", "text with \xE6\x97\xA5\xE6\x9C\xAC"},
+        {"440001feff", "{\"v\":\"AAH-_w\"}", blob},
+        {"40", "{\"v\":\"\"}", CborByteArray{}},
+        {"c07818323032362d30312d30315431323a30303a30302e3030305a", "{\"v\":\"2026-01-01T12:00:00.000Z\"}", CBORValue::tagged(0, "2026-01-01T12:00:00.000Z")},
+        {"d6440001feff", "{\"v\":\"AAH+/w==\"}", CBORValue::tagged(22, blob)},
+        {"d7440001feff", "{\"v\":\"0001feff\"}", CBORValue::tagged(23, blob)},
+        {"a3647a6574610165616c70686163c2b556666e657374656483f5f6fb4004000000000000", "{\"v\":{\"alpha\":\"\xC2\xB5V\",\"nested\":[true,null,2.5],\"zeta\":1}}", map},
+        {"83a3647a6574610165616c70686163c2b556666e657374656483f5f6fb4004000000000000440001feff80", "{\"v\":[{\"alpha\":\"\xC2\xB5V\",\"nested\":[true,null,2.5],\"zeta\":1},\"AAH-_w\",[]]}", CBORArray{map, blob, CBORArray{}}},
     };
     return pairs;
 }
@@ -119,11 +114,9 @@ std::vector<Pair> samples()
 /**
  * @brief Tests mne::CBORValue, CBORArray and CBORMap against QCborValue, QCborArray and QCborMap.
  */
-class TestBaseCbor : public QObject
+class TestBaseCbor
 {
-    Q_OBJECT
-
-private slots:
+public:
     void encodingMatchesQt();
     void decodingRoundTripsQtBytes();
     void decodingAcceptsEveryEncodingForm();
@@ -137,8 +130,8 @@ private slots:
 
 void TestBaseCbor::encodingMatchesQt()
 {
-    for (const auto& [qt, ours] : samples()) {
-        QCOMPARE(qbytes(ours.to_cbor()).toHex(), qt.toCbor().toHex());
+    for (const auto& [cbor, json, ours] : samples()) {
+        MNE_COMPARE(to_hex(ours.to_cbor()), std::string(cbor));
     }
 }
 
@@ -146,12 +139,12 @@ void TestBaseCbor::encodingMatchesQt()
 
 void TestBaseCbor::decodingRoundTripsQtBytes()
 {
-    for (const auto& [qt, ours] : samples()) {
+    for (const auto& [cbor, json, ours] : samples()) {
         CBORParseError error;
-        const CBORValue decoded = CBORValue::from_cbor(bytes(qt.toCbor()), &error);
-        QCOMPARE(error.error, CBORParseError::NoError);
-        QVERIFY2(decoded == ours, qt.toCbor().toHex().constData());
-        QCOMPARE(qbytes(decoded.to_cbor()), qt.toCbor());
+        const CBORValue decoded = CBORValue::from_cbor(fromHex(cbor), &error);
+        MNE_COMPARE(error.error, CBORParseError::NoError);
+        MNE_VERIFY2(decoded == ours, cbor);
+        MNE_COMPARE(decoded.to_cbor(), fromHex(cbor));
     }
 }
 
@@ -161,48 +154,48 @@ void TestBaseCbor::decodingAcceptsEveryEncodingForm()
 {
     // Indefinite-length strings, arrays and maps, long integer heads and 16- and 32-bit floats, as RFC 8949
     // appendix A; each must decode to the same value as Qt decodes it to
-    const QList<QByteArray> inputs{
-        QByteArray::fromHex("7f657374726561646d696e67ff"), // (_ "strea", "ming")
-        QByteArray::fromHex("5f42010243030405ff"),         // (_ h'0102', h'030405')
-        QByteArray::fromHex("9f018202039f0405ffff"),       // [_ 1, [2, 3], [_ 4, 5]]
-        QByteArray::fromHex("bf61610161629f0203ffff"),     // {_ "a": 1, "b": [_ 2, 3]}
-        QByteArray::fromHex("1b000000e8d4a51000"),         // 1000000000000
-        QByteArray::fromHex("f93c00"),                     // 1.0 as half float
-        QByteArray::fromHex("f97bff"),                     // 65504.0
-        QByteArray::fromHex("f90001"),                     // smallest half subnormal
-        QByteArray::fromHex("f97c00"),                     // infinity
-        QByteArray::fromHex("fa47c35000"),                 // 100000.0 as single float
-        QByteArray::fromHex("f7"),                         // undefined
+    // The bytes and how Qt encoded the value it decoded from them
+    const std::vector<std::pair<const char*, const char*>> inputs{
+        {"7f657374726561646d696e67ff", "6973747265616d696e67"},
+        {"5f42010243030405ff", "450102030405"},
+        {"9f018202039f0405ffff", "8301820203820405"},
+        {"bf61610161629f0203ffff", "a26161016162820203"},
+        {"1b000000e8d4a51000", "1b000000e8d4a51000"},
+        {"f93c00", "fb3ff0000000000000"},
+        {"f97bff", "fb40effc0000000000"},
+        {"f90001", "fb3e70000000000000"},
+        {"f97c00", "fb7ff0000000000000"},
+        {"fa47c35000", "fb40f86a0000000000"},
+        {"f7", "f7"},
     };
-    for (const QByteArray& input : inputs) {
+    for (const auto& [input, qt] : inputs) {
         CBORParseError error;
-        const CBORValue decoded = CBORValue::from_cbor(bytes(input), &error);
-        QCOMPARE(error.error, CBORParseError::NoError);
-        const QCborValue qt = QCborValue::fromCbor(input);
-        QCOMPARE(qbytes(decoded.to_cbor()).toHex(), qt.toCbor().toHex());
+        const CBORValue decoded = CBORValue::from_cbor(fromHex(input), &error);
+        MNE_COMPARE(error.error, CBORParseError::NoError);
+        MNE_COMPARE(to_hex(decoded.to_cbor()), std::string(qt));
     }
     // Integer keys become their decimal text, as QCborMap::toJsonObject() writes them
-    QCOMPARE(CBORValue::from_cbor(bytes(QByteArray::fromHex("a201020304"))).to_map().keys(), (std::vector<std::string>{"1", "3"}));
+    MNE_COMPARE(CBORValue::from_cbor(fromHex("a201020304")).to_map().keys(), (std::vector<std::string>{"1", "3"}));
     // Integers beyond std::int64_t become doubles; Qt wraps -2^64 to 0
-    QCOMPARE(CBORValue::from_cbor(bytes(QByteArray::fromHex("3bffffffffffffffff"))).to_double(), -18446744073709551616.0);
-    QCOMPARE(CBORValue::from_cbor(bytes(QByteArray::fromHex("1bffffffffffffffff"))).to_double(), 18446744073709551615.0);
+    MNE_COMPARE(CBORValue::from_cbor(fromHex("3bffffffffffffffff")).to_double(), -18446744073709551616.0);
+    MNE_COMPARE(CBORValue::from_cbor(fromHex("1bffffffffffffffff")).to_double(), 18446744073709551615.0);
 }
 
 //=============================================================================================================
 
 void TestBaseCbor::jsonConversionMatchesQt()
 {
-    for (const auto& [qt, ours] : samples()) {
-        const QByteArray expected = QJsonDocument(QJsonObject{{"v", qt.toJsonValue()}}).toJson(QJsonDocument::Compact);
+    for (const auto& [cbor, json, ours] : samples()) {
         const std::string actual = JSONDocument(JSONObject{{"v", ours.to_json_value()}}).to_json(JSONDocument::Compact);
-        QCOMPARE(QByteArray::fromStdString(actual), expected);
+        MNE_COMPARE(actual, std::string(json));
     }
 
-    const QByteArray json = R"({"b":[1,2.5,"x",null,true],"a":{"n":-7,"big":9007199254740993}})";
-    const QCborValue qt = QCborValue::fromJsonValue(QJsonDocument::fromJson(json).object());
-    const CBORValue ours = CBORValue::from_json_value(JSONDocument::from_json(json.toStdString()).object());
-    QCOMPARE(qbytes(ours.to_cbor()).toHex(), qt.toCbor().toHex());
-    QCOMPARE(ours.to_map().to_json_object(), JSONDocument::from_json(json.toStdString()).object());
+    const std::string json = R"({"b":[1,2.5,"x",null,true],"a":{"n":-7,"big":9007199254740993}})";
+    // QCborValue::fromJsonValue of the same object, encoded
+    const std::string qt = "a26161a2636269671b0020000000000001616e2661628501fb40040000000000006178f6f5";
+    const CBORValue ours = CBORValue::from_json_value(JSONDocument::from_json(json).object());
+    MNE_COMPARE(to_hex(ours.to_cbor()), qt);
+    MNE_COMPARE(ours.to_map().to_json_object(), JSONDocument::from_json(json).object());
 }
 
 //=============================================================================================================
@@ -212,18 +205,18 @@ void TestBaseCbor::mapsKeepInsertionOrderAndLookUpKeys()
     CBORMap map{{"b", 1}, {"a", "two"}};
     map.insert("b", 3);
     map["c"] = CborByteArray{std::byte{7}};
-    QCOMPARE(map.keys(), (std::vector<std::string>{"b", "a", "c"}));
-    QCOMPARE(map.value("b").to_integer(), std::int64_t{3});
-    QVERIFY(map.value("missing").is_undefined());
-    QCOMPARE(CBORValue(map)["a"].to_string(), std::string_view("two"));
-    QCOMPARE(map["c"].to_byte_array().size(), std::size_t{1});
+    MNE_COMPARE(map.keys(), (std::vector<std::string>{"b", "a", "c"}));
+    MNE_COMPARE(map.value("b").to_integer(), std::int64_t{3});
+    MNE_VERIFY(map.value("missing").is_undefined());
+    MNE_COMPARE(CBORValue(map)["a"].to_string(), std::string_view("two"));
+    MNE_COMPARE(map["c"].to_byte_array().size(), std::size_t{1});
     map.remove("a");
-    QVERIFY(!map.contains("a") && map.size() == 2);
+    MNE_VERIFY(!map.contains("a") && map.size() == 2);
     const CBORValue date = CBORValue::tagged(0, "2026-01-01T00:00:00Z");
-    QCOMPARE(date.tag(), std::uint64_t{0});
-    QCOMPARE(date.tagged_value().to_string(), std::string_view("2026-01-01T00:00:00Z"));
-    QCOMPARE(CBORValue(2).to_double(), 2.0);
-    QVERIFY(CBORValue("x").to_array().empty());
+    MNE_COMPARE(date.tag(), std::uint64_t{0});
+    MNE_COMPARE(date.tagged_value().to_string(), std::string_view("2026-01-01T00:00:00Z"));
+    MNE_COMPARE(CBORValue(2).to_double(), 2.0);
+    MNE_VERIFY(CBORValue("x").to_array().empty());
 }
 
 //=============================================================================================================
@@ -231,14 +224,14 @@ void TestBaseCbor::mapsKeepInsertionOrderAndLookUpKeys()
 void TestBaseCbor::stringListsAndKeyFiltersMatchQt()
 {
     const std::vector<std::string> list{"-u", "", "\xC2\xB5V"};
-    const QStringList qtList{"-u", "", QString::fromUtf8("\xC2\xB5V")};
-    QCOMPARE(CBORValue(CBORArray::from_string_list(list)).to_cbor(), bytes(QCborValue(QCborArray::fromStringList(qtList)).toCbor()));
+    // As QCborArray::fromStringList encoded it
+    MNE_COMPARE(CBORValue(CBORArray::from_string_list(list)).to_cbor(), fromHex("83622d756063c2b556"));
 
     CBORMap map{{"id", "run-01"}, {"data", CborByteArray{std::byte{1}, std::byte{2}}}, {"n", 3}};
     const JSONObject json = map.to_json_object({"data"});
-    QCOMPARE(json.keys(), (std::vector<std::string>{"id", "n"}));
-    QCOMPARE(map.to_json_object(), CBORMap(map).to_json_object({}));
-    QCOMPARE(map.to_json_object()["data"].to_string(), std::string_view("AQI")); // base64url, like Qt
+    MNE_COMPARE(json.keys(), (std::vector<std::string>{"id", "n"}));
+    MNE_COMPARE(map.to_json_object(), CBORMap(map).to_json_object({}));
+    MNE_COMPARE(map.to_json_object()["data"].to_string(), std::string_view("AQI")); // base64url, like Qt
 }
 
 //=============================================================================================================
@@ -247,34 +240,32 @@ void TestBaseCbor::malformedInputIsRejected()
 {
     // Each input is rejected by Qt too, except trailing bytes, which Qt ignores, and keys Qt accepts but JSON cannot
     // hold; the codes are Qt's where both detect the same problem first
-    const QList<std::pair<QByteArray, CBORParseError::Code>> inputs{
-        {QByteArray(), CBORParseError::EndOfFile},
-        {QByteArray::fromHex("1a0001"), CBORParseError::EndOfFile},  // truncated integer
-        {QByteArray::fromHex("63616263"), CBORParseError::NoError},  // valid control case
-        {QByteArray::fromHex("6361"), CBORParseError::DataTooLarge}, // text longer than the input
-        {QByteArray::fromHex("0102"), CBORParseError::GarbageAtEnd}, // two values
-        {QByteArray::fromHex("ff"), CBORParseError::UnexpectedBreak},
-        {QByteArray::fromHex("1c"), CBORParseError::UnknownType},       // reserved additional info
-        {QByteArray::fromHex("1f"), CBORParseError::IllegalNumber},     // indefinite integer
-        {QByteArray::fromHex("7f4100ff"), CBORParseError::IllegalType}, // byte chunk in a text string
-        {QByteArray::fromHex("62c328"), CBORParseError::InvalidUtf8String},
-        {QByteArray::fromHex("5bffffffffffffff00"), CBORParseError::DataTooLarge}, // length beyond the input
-        {QByteArray::fromHex("9bffffffffffffff00"), CBORParseError::DataTooLarge}, // element count beyond the input
-        {QByteArray::fromHex("f81f"), CBORParseError::IllegalSimpleType},          // two-byte simple value below 32
-        {QByteArray::fromHex("a18001"), CBORParseError::UnsupportedType},          // array as key
-        {QByteArray(2000, '\x81') + QByteArray(1, '\x00'), CBORParseError::NestingTooDeep},
+    CborByteArray deep(2000, std::byte{0x81});
+    deep.push_back(std::byte{0x00});
+    const std::vector<std::pair<CborByteArray, CBORParseError::Code>> inputs{
+        {CborByteArray(), CBORParseError::EndOfFile},
+        {fromHex("1a0001"), CBORParseError::EndOfFile},  // truncated integer
+        {fromHex("63616263"), CBORParseError::NoError},  // valid control case
+        {fromHex("6361"), CBORParseError::DataTooLarge}, // text longer than the input
+        {fromHex("0102"), CBORParseError::GarbageAtEnd}, // two values
+        {fromHex("ff"), CBORParseError::UnexpectedBreak},
+        {fromHex("1c"), CBORParseError::UnknownType},       // reserved additional info
+        {fromHex("1f"), CBORParseError::IllegalNumber},     // indefinite integer
+        {fromHex("7f4100ff"), CBORParseError::IllegalType}, // byte chunk in a text string
+        {fromHex("62c328"), CBORParseError::InvalidUtf8String},
+        {fromHex("5bffffffffffffff00"), CBORParseError::DataTooLarge}, // length beyond the input
+        {fromHex("9bffffffffffffff00"), CBORParseError::DataTooLarge}, // element count beyond the input
+        {fromHex("f81f"), CBORParseError::IllegalSimpleType},          // two-byte simple value below 32
+        {fromHex("a18001"), CBORParseError::UnsupportedType},          // array as key
+        {deep, CBORParseError::NestingTooDeep},
     };
     for (const auto& [input, code] : inputs) {
         CBORParseError error;
-        const CBORValue decoded = CBORValue::from_cbor(bytes(input), &error);
-        QVERIFY2(error.error == code, qPrintable(input.left(16).toHex() + " -> " + QString::number(error.error)));
-        QCOMPARE(decoded.is_undefined(), code != CBORParseError::NoError);
-        if (code != CBORParseError::NoError && code != CBORParseError::UnsupportedType && code != CBORParseError::GarbageAtEnd) {
-            QCborParserError qtError;
-            QCborValue::fromCbor(input, &qtError);
-            QVERIFY2(qtError.error != QCborError::NoError, input.left(16).toHex().constData());
-        }
-        QVERIFY(!error.error_string().empty());
+        const CBORValue decoded = CBORValue::from_cbor(input, &error);
+        const std::span<const std::byte> head(input.data(), std::min<std::size_t>(input.size(), 16));
+        MNE_VERIFY2(error.error == code, to_hex(head) + " -> " + std::to_string(error.error));
+        MNE_COMPARE(decoded.is_undefined(), code != CBORParseError::NoError);
+        MNE_VERIFY(!error.error_string().empty());
     }
 }
 
@@ -282,5 +273,4 @@ void TestBaseCbor::malformedInputIsRejected()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestBaseCbor)
-#include "test_base_cbor.moc"
+MNE_TEST_MAIN(TestBaseCbor, MNE_TEST(encodingMatchesQt), MNE_TEST(decodingRoundTripsQtBytes), MNE_TEST(decodingAcceptsEveryEncodingForm), MNE_TEST(jsonConversionMatchesQt), MNE_TEST(mapsKeepInsertionOrderAndLookUpKeys), MNE_TEST(stringListsAndKeyFiltersMatchQt), MNE_TEST(malformedInputIsRejected))

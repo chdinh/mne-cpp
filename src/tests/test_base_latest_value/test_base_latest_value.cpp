@@ -14,13 +14,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/latest_value.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest/QtTest>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -47,11 +42,9 @@ using namespace mne;
 /**
  * DECLARE CLASS TestBaseLatestValue
  */
-class TestBaseLatestValue : public QObject
+class TestBaseLatestValue
 {
-    Q_OBJECT
-
-private slots:
+public:
     void readsTheNewest();
     void concurrentReadersSeeWholeValues();
 };
@@ -62,30 +55,30 @@ void TestBaseLatestValue::readsTheNewest()
 {
     LatestValue<std::vector<int>> slot(std::vector<int>(4, 0));
     std::vector<int> value;
-    QCOMPARE(slot.read(value), std::uint64_t{0});
-    QVERIFY(value.empty());
-    QCOMPARE(slot.visit([](const std::vector<int>&, std::uint64_t, std::uint64_t) { QFAIL("nothing is published"); }), std::uint64_t{0});
+    MNE_COMPARE(slot.read(value), std::uint64_t{0});
+    MNE_VERIFY(value.empty());
+    MNE_COMPARE(slot.visit([](const std::vector<int>&, std::uint64_t, std::uint64_t) { MNE_FAIL("nothing is published"); }), std::uint64_t{0});
 
     // Three publications without a reader: the reader gets the last one, with its tag
     for (int k = 1; k <= 3; ++k) {
         std::ranges::fill(slot.back(), k);
         slot.publish(100U * static_cast<std::uint64_t>(k));
     }
-    QCOMPARE(slot.version(), std::uint64_t{3});
+    MNE_COMPARE(slot.version(), std::uint64_t{3});
     std::uint64_t tag = 0;
-    QCOMPARE(slot.read(value, &tag), std::uint64_t{3});
-    QCOMPARE(value, std::vector<int>(4, 3));
-    QCOMPARE(tag, std::uint64_t{300});
+    MNE_COMPARE(slot.read(value, &tag), std::uint64_t{3});
+    MNE_COMPARE(value, std::vector<int>(4, 3));
+    MNE_COMPARE(tag, std::uint64_t{300});
     // Reading again without a publication gives the same value
-    QCOMPARE(slot.read(value), std::uint64_t{3});
+    MNE_COMPARE(slot.read(value), std::uint64_t{3});
     std::ranges::fill(slot.back(), 4);
     slot.publish(400);
-    QCOMPARE(slot.visit([](const std::vector<int>& v, std::uint64_t version, std::uint64_t t) {
-        QCOMPARE(v.front(), 4);
-        QCOMPARE(version, std::uint64_t{4});
-        QCOMPARE(t, std::uint64_t{400});
+    MNE_COMPARE(slot.visit([](const std::vector<int>& v, std::uint64_t version, std::uint64_t t) {
+        MNE_COMPARE(v.front(), 4);
+        MNE_COMPARE(version, std::uint64_t{4});
+        MNE_COMPARE(t, std::uint64_t{400});
     }),
-             std::uint64_t{4});
+                std::uint64_t{4});
 }
 
 //=============================================================================================================
@@ -128,13 +121,12 @@ void TestBaseLatestValue::concurrentReadersSeeWholeValues()
     for (std::thread& reader : readers) {
         reader.join();
     }
-    QVERIFY(whole.load());
+    MNE_VERIFY(whole.load());
     Eigen::MatrixXd last;
-    QCOMPARE(slot.read(last), kPublications);
-    QCOMPARE(last(15, 15), static_cast<double>(kPublications));
+    MNE_COMPARE(slot.read(last), kPublications);
+    MNE_COMPARE(last(15, 15), static_cast<double>(kPublications));
 }
 
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestBaseLatestValue)
-#include "test_base_latest_value.moc"
+MNE_TEST_MAIN(TestBaseLatestValue, MNE_TEST(readsTheNewest), MNE_TEST(concurrentReadersSeeWholeValues))

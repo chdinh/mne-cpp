@@ -15,13 +15,8 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/temporary_directory.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -42,11 +37,9 @@ using namespace mne;
 /**
  * Tests TemporaryDirectory.
  */
-class TestBaseTemporaryDirectory : public QObject
+class TestBaseTemporaryDirectory
 {
-    Q_OBJECT
-
-private slots:
+public:
     void makesAnEmptyDirectoryUnderTheTemporaryDirectory();
     void namesAreUnique();
     void removesTheDirectoryWithItsContents();
@@ -58,12 +51,12 @@ private slots:
 void TestBaseTemporaryDirectory::makesAnEmptyDirectoryUnderTheTemporaryDirectory()
 {
     const TemporaryDirectory dir("test_base_temporary_directory");
-    QVERIFY(dir.is_valid());
-    QVERIFY(std::filesystem::is_directory(dir.path()));
-    QVERIFY(std::filesystem::is_empty(dir.path()));
-    QVERIFY(std::filesystem::equivalent(dir.path().parent_path(), std::filesystem::temp_directory_path()));
-    QVERIFY(dir.path().filename().string().starts_with("test_base_temporary_directory-"));
-    QCOMPARE(dir.file_path("a_raw.fif"), dir.path() / "a_raw.fif");
+    MNE_VERIFY(dir.is_valid());
+    MNE_VERIFY(std::filesystem::is_directory(dir.path()));
+    MNE_VERIFY(std::filesystem::is_empty(dir.path()));
+    MNE_VERIFY(std::filesystem::equivalent(dir.path().parent_path(), std::filesystem::temp_directory_path()));
+    MNE_VERIFY(dir.path().filename().string().starts_with("test_base_temporary_directory-"));
+    MNE_COMPARE(dir.file_path("a_raw.fif"), dir.path() / "a_raw.fif");
 }
 
 //=============================================================================================================
@@ -73,14 +66,14 @@ void TestBaseTemporaryDirectory::namesAreUnique()
     std::set<std::filesystem::path> paths;
     for (int i = 0; i < 20; ++i) {
         const TemporaryDirectory dir("test_base_temporary_directory");
-        QVERIFY(dir.is_valid());
+        MNE_VERIFY(dir.is_valid());
         paths.insert(dir.path());
     }
-    QCOMPARE(paths.size(), std::size_t{20});
+    MNE_COMPARE(paths.size(), std::size_t{20});
     const TemporaryDirectory first("test_base_temporary_directory");
     const TemporaryDirectory second("test_base_temporary_directory");
-    QVERIFY(first.path() != second.path());
-    QVERIFY(std::filesystem::is_directory(first.path()) && std::filesystem::is_directory(second.path()));
+    MNE_VERIFY(first.path() != second.path());
+    MNE_VERIFY(std::filesystem::is_directory(first.path()) && std::filesystem::is_directory(second.path()));
 }
 
 //=============================================================================================================
@@ -93,10 +86,10 @@ void TestBaseTemporaryDirectory::removesTheDirectoryWithItsContents()
         path = dir.path();
         std::filesystem::create_directories(dir.file_path("sub/deeper"));
         std::ofstream(dir.file_path("sub/deeper/data.txt")) << "samples";
-        QVERIFY(std::filesystem::exists(dir.file_path("sub/deeper/data.txt")));
+        MNE_VERIFY(std::filesystem::exists(dir.file_path("sub/deeper/data.txt")));
     }
-    QVERIFY(!path.empty());
-    QVERIFY(!std::filesystem::exists(path));
+    MNE_VERIFY(!path.empty());
+    MNE_VERIFY(!std::filesystem::exists(path));
 }
 
 //=============================================================================================================
@@ -109,7 +102,7 @@ void TestBaseTemporaryDirectory::keepsTheDirectoryWithoutAutoRemove()
         dir.set_auto_remove(false);
         path = dir.path();
     }
-    QVERIFY(std::filesystem::is_directory(path));
+    MNE_VERIFY(std::filesystem::is_directory(path));
     std::filesystem::remove_all(path);
 }
 
@@ -117,5 +110,4 @@ void TestBaseTemporaryDirectory::keepsTheDirectoryWithoutAutoRemove()
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestBaseTemporaryDirectory)
-#include "test_base_temporary_directory.moc"
+MNE_TEST_MAIN(TestBaseTemporaryDirectory, MNE_TEST(makesAnEmptyDirectoryUnderTheTemporaryDirectory), MNE_TEST(namesAreUnique), MNE_TEST(removesTheDirectoryWithItsContents), MNE_TEST(keepsTheDirectoryWithoutAutoRemove))

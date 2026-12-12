@@ -8,29 +8,25 @@
  * @since    3.0.0
  * @date     November 2026
  * @brief    Tests run_process() and start_detached_process() by running this executable as the child, the process id,
- *           the settings folder, and the host description against QSysInfo.
+ *           the settings folder, and the host description against the system's own tools (as QSysInfo before the test
+ *           left Qt Test, TASK 26).
  */
 
 //=============================================================================================================
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/process.h>
 #include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#include <process.h>
+#else
+#include <unistd.h>
 #endif
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QOperatingSystemVersion>
-#include <QFile>
-#include <QSysInfo>
-#include <QTemporaryDir>
-#include <QtTest>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -42,6 +38,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -63,10 +61,37 @@ namespace
 
 constexpr std::string_view kChild = "--child";
 constexpr std::size_t kLarge = 1 << 20;
+#ifdef _WIN32
+constexpr const char* kSelf = "test_base_process.exe";
+#else
+constexpr const char* kSelf = "test_base_process";
+#endif
 
 std::filesystem::path self()
 {
-    return path_from_utf8(QCoreApplication::applicationFilePath().toStdString());
+    return executable_dir() / kSelf;
+}
+
+std::string read_file(const std::filesystem::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream content;
+    content << in.rdbuf();
+    return content.str();
+}
+
+/** Sets or, with an empty @p value, removes the environment variable @p name. */
+void set_environment(const char* name, const std::string& value)
+{
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    if (value.empty()) {
+        unsetenv(name);
+    } else {
+        setenv(name, value.c_str(), 1);
+    }
+#endif
 }
 
 ProcessResult runChild(std::vector<std::string> args, const ProcessOptions& options = {})
@@ -124,11 +149,9 @@ int child(int argc, char* argv[])
 /**
  * @brief Tests run_process() and the host description.
  */
-class TestBaseProcess : public QObject
+class TestBaseProcess
 {
-    Q_OBJECT
-
-private slots:
+public:
     void capturesBothStreamsAndTheExitCode();
     void passesArgumentsVerbatim();
     void setsEnvironmentAndWorkingDirectory();
@@ -153,11 +176,11 @@ private slots:
 void TestBaseProcess::capturesBothStreamsAndTheExitCode()
 {
     const ProcessResult result = runChild({"streams"});
-    QVERIFY(result.started);
-    QVERIFY(!result.ok());
-    QCOMPARE(result.exit_code, 3);
-    QVERIFY(result.std_out == std::string(kLarge, 'o'));
-    QVERIFY(result.std_err == std::string(kLarge, 'e'));
+    MNE_VERIFY(result.started);
+    MNE_VERIFY(!result.ok());
+    MNE_COMPARE(result.exit_code, 3);
+    MNE_VERIFY(result.std_out == std::string(kLarge, 'o'));
+    MNE_VERIFY(result.std_err == std::string(kLarge, 'e'));
 }
 
 //=============================================================================================================
@@ -172,12 +195,12 @@ void TestBaseProcess::passesArgumentsVerbatim()
     std::vector<std::string> childArgs{"args"};
     childArgs.insert(childArgs.end(), args.begin(), args.end());
     const ProcessResult result = runChild(childArgs);
-    QVERIFY(result.ok());
+    MNE_VERIFY(result.ok());
 
     std::vector<std::string> received;
     for (std::size_t start = 0, end = 0; (end = result.std_out.find('\0', start)) != std::string::npos; start = end + 1)
         received.emplace_back(result.std_out.substr(start, end - start));
-    QCOMPARE(received, args);
+    MNE_COMPARE(received, args);
 }
 
 //=============================================================================================================
@@ -186,16 +209,16 @@ void TestBaseProcess::setsEnvironmentAndWorkingDirectory()
 {
     ProcessOptions options;
     options.environment = {{"MNE_TEST_PROCESS_VALUE", "a=b c"}};
-    QCOMPARE(runChild({"env", "MNE_TEST_PROCESS_VALUE"}, options).std_out, std::string("a=b c"));
-    QCOMPARE(runChild({"env", "MNE_TEST_PROCESS_VALUE"}).std_out, std::string("<unset>"));
+    MNE_COMPARE(runChild({"env", "MNE_TEST_PROCESS_VALUE"}, options).std_out, std::string("a=b c"));
+    MNE_COMPARE(runChild({"env", "MNE_TEST_PROCESS_VALUE"}).std_out, std::string("<unset>"));
 
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const std::filesystem::path expected = std::filesystem::canonical(path_from_utf8(dir.path().toStdString()));
+    const TemporaryDirectory dir("test_base_process");
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path expected = std::filesystem::canonical(dir.path());
     options.working_dir = expected;
     const ProcessResult result = runChild({"cwd"}, options);
-    QVERIFY(result.ok());
-    QCOMPARE(std::filesystem::canonical(path_from_utf8(result.std_out)), expected);
+    MNE_VERIFY(result.ok());
+    MNE_COMPARE(std::filesystem::canonical(path_from_utf8(result.std_out)), expected);
 }
 
 //=============================================================================================================
@@ -211,11 +234,11 @@ void TestBaseProcess::streamsOutputToTheCallback()
         (channel == ProcessChannel::StdOut ? out : err).append(data);
     };
     const ProcessResult result = runChild({"streams"}, options);
-    QCOMPARE(result.exit_code, 3);
-    QVERIFY(result.std_out.empty() && result.std_err.empty());
-    QVERIFY(out == std::string(kLarge, 'o'));
-    QVERIFY(err == std::string(kLarge, 'e'));
-    QVERIFY(calls > 2);
+    MNE_COMPARE(result.exit_code, 3);
+    MNE_VERIFY(result.std_out.empty() && result.std_err.empty());
+    MNE_VERIFY(out == std::string(kLarge, 'o'));
+    MNE_VERIFY(err == std::string(kLarge, 'e'));
+    MNE_VERIFY(calls > 2);
 }
 
 //=============================================================================================================
@@ -226,10 +249,10 @@ void TestBaseProcess::killsAProgramThatTimesOut()
     options.timeout = 200ms;
     const auto start = std::chrono::steady_clock::now();
     const ProcessResult result = runChild({"sleep"}, options);
-    QVERIFY(result.started);
-    QVERIFY(result.timed_out);
-    QVERIFY(!result.ok());
-    QVERIFY(std::chrono::steady_clock::now() - start < 5s);
+    MNE_VERIFY(result.started);
+    MNE_VERIFY(result.timed_out);
+    MNE_VERIFY(!result.ok());
+    MNE_VERIFY(std::chrono::steady_clock::now() - start < 5s);
 }
 
 //=============================================================================================================
@@ -243,12 +266,12 @@ void TestBaseProcess::killsAProgramThatIsCancelled()
     };
     const auto start = std::chrono::steady_clock::now();
     const ProcessResult result = runChild({"sleep"}, options);
-    QVERIFY(result.started);
-    QVERIFY(result.cancelled);
-    QVERIFY(!result.timed_out);
-    QCOMPARE(result.exit_code, -1);
-    QVERIFY(!result.ok());
-    QVERIFY(std::chrono::steady_clock::now() - start < 5s);
+    MNE_VERIFY(result.started);
+    MNE_VERIFY(result.cancelled);
+    MNE_VERIFY(!result.timed_out);
+    MNE_COMPARE(result.exit_code, -1);
+    MNE_VERIFY(!result.ok());
+    MNE_VERIFY(std::chrono::steady_clock::now() - start < 5s);
 }
 
 //=============================================================================================================
@@ -256,9 +279,9 @@ void TestBaseProcess::killsAProgramThatIsCancelled()
 void TestBaseProcess::reportsAMissingProgram()
 {
     const ProcessResult result = run_process("mne-cpp-no-such-program", {});
-    QVERIFY(!result.started);
-    QVERIFY(!result.ok());
-    QVERIFY(!result.error.empty());
+    MNE_VERIFY(!result.started);
+    MNE_VERIFY(!result.ok());
+    MNE_VERIFY(!result.error.empty());
 }
 
 //=============================================================================================================
@@ -266,12 +289,12 @@ void TestBaseProcess::reportsAMissingProgram()
 void TestBaseProcess::reportsACrash()
 {
 #ifdef _WIN32
-    QSKIP("Windows reports a crash as an exit code");
+    MNE_SKIP("Windows reports a crash as an exit code");
 #else
     const ProcessResult result = runChild({"crash"});
-    QVERIFY(result.started);
-    QVERIFY(result.crashed);
-    QVERIFY(!result.ok());
+    MNE_VERIFY(result.started);
+    MNE_VERIFY(result.crashed);
+    MNE_VERIFY(!result.ok());
 #endif
 }
 
@@ -279,22 +302,22 @@ void TestBaseProcess::reportsACrash()
 
 void TestBaseProcess::startsADetachedProgram()
 {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const std::filesystem::path marker = path_from_utf8(dir.filePath("pid").toStdString());
-    const std::filesystem::path log = path_from_utf8(dir.filePath("child.log").toStdString());
+    const TemporaryDirectory dir("test_base_process");
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path marker = dir.file_path("pid");
+    const std::filesystem::path log = dir.file_path("child.log");
     const auto pid = start_detached_process(self(), std::vector<std::string>{std::string(kChild), "touch", utf8_from_path(marker)}, log);
-    QVERIFY2(pid, pid ? "" : pid.error().what());
-    QVERIFY(*pid > 0);
+    MNE_VERIFY2(pid, pid ? "" : pid.error().what());
+    MNE_VERIFY(*pid > 0);
     // The call returns at once; the program writes its id and ends on its own
-    QTRY_VERIFY_WITH_TIMEOUT(std::filesystem::exists(marker) && std::filesystem::file_size(marker) > 0, 20000);
-    QTRY_VERIFY_WITH_TIMEOUT(!process_running(*pid), 20000);
-    QFile written(QString::fromStdString(utf8_from_path(marker)));
-    QVERIFY(written.open(QIODevice::ReadOnly));
-    QCOMPARE(written.readAll().toLongLong(), static_cast<qint64>(*pid));
-    QFile output(QString::fromStdString(utf8_from_path(log)));
-    QVERIFY(output.open(QIODevice::ReadOnly));
-    QVERIFY(output.readAll().contains("touched"));
+    MNE_TRY_VERIFY_WITH_TIMEOUT(std::filesystem::exists(marker) && std::filesystem::file_size(marker) > 0, 20000);
+    MNE_TRY_VERIFY_WITH_TIMEOUT(!process_running(*pid), 20000);
+    const std::string written = read_file(marker);
+    MNE_VERIFY(!written.empty());
+    MNE_COMPARE(std::stoll(written), static_cast<long long>(*pid));
+    const std::string output = read_file(log);
+    MNE_VERIFY(!output.empty());
+    MNE_VERIFY(output.find("touched") != std::string::npos);
 }
 
 //=============================================================================================================
@@ -302,11 +325,11 @@ void TestBaseProcess::startsADetachedProgram()
 void TestBaseProcess::reportsAMissingDetachedProgram()
 {
 #ifdef __EMSCRIPTEN__
-    QSKIP("No processes in WebAssembly");
+    MNE_SKIP("No processes in WebAssembly");
 #else
     const auto pid = start_detached_process("mne-cpp-no-such-program", {});
-    QVERIFY(!pid);
-    QCOMPARE(pid.error().code, ErrorCode::Io);
+    MNE_VERIFY(!pid);
+    MNE_COMPARE(pid.error().code, ErrorCode::Io);
 #endif
 }
 
@@ -314,10 +337,14 @@ void TestBaseProcess::reportsAMissingDetachedProgram()
 
 void TestBaseProcess::knowsWhichProcessesRun()
 {
-    QCOMPARE(current_process_id(), static_cast<std::int64_t>(QCoreApplication::applicationPid()));
-    QVERIFY(process_running(current_process_id()));
-    QVERIFY(!process_running(0));
-    QVERIFY(!process_running(-5));
+#ifdef _WIN32
+    MNE_COMPARE(current_process_id(), static_cast<std::int64_t>(_getpid()));
+#else
+    MNE_COMPARE(current_process_id(), static_cast<std::int64_t>(getpid()));
+#endif
+    MNE_VERIFY(process_running(current_process_id()));
+    MNE_VERIFY(!process_running(0));
+    MNE_VERIFY(!process_running(-5));
 }
 
 //=============================================================================================================
@@ -325,16 +352,16 @@ void TestBaseProcess::knowsWhichProcessesRun()
 void TestBaseProcess::terminatesAProcess()
 {
 #ifdef __EMSCRIPTEN__
-    QSKIP("No processes in WebAssembly");
+    MNE_SKIP("No processes in WebAssembly");
 #else
-    QVERIFY(!terminate_process(0));
-    QVERIFY(!terminate_process(-5));
+    MNE_VERIFY(!terminate_process(0));
+    MNE_VERIFY(!terminate_process(-5));
     for (const bool force : {false, true}) {
         const auto pid = start_detached_process(self(), std::vector<std::string>{std::string(kChild), "sleep"});
-        QVERIFY2(pid, pid ? "" : pid.error().what());
-        QVERIFY(process_running(*pid));
-        QVERIFY(terminate_process(*pid, force));
-        QTRY_VERIFY_WITH_TIMEOUT(!process_running(*pid), 20000);
+        MNE_VERIFY2(pid, pid ? "" : pid.error().what());
+        MNE_VERIFY(process_running(*pid));
+        MNE_VERIFY(terminate_process(*pid, force));
+        MNE_TRY_VERIFY_WITH_TIMEOUT(!process_running(*pid), 20000);
     }
 #endif
 }
@@ -343,16 +370,17 @@ void TestBaseProcess::terminatesAProcess()
 
 void TestBaseProcess::findsTheSettingsFolder()
 {
-    const QByteArray previous = qgetenv("MNE_CPP_SETTINGS_DIR");
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    qputenv("MNE_CPP_SETTINGS_DIR", dir.path().toUtf8());
-    QCOMPARE(user_settings_dir(), path_from_utf8(dir.path().toStdString()));
-    qunsetenv("MNE_CPP_SETTINGS_DIR");
+    const char* set = std::getenv("MNE_CPP_SETTINGS_DIR"); // NOLINT(concurrency-mt-unsafe): one thread
+    const std::string previous = set != nullptr ? set : "";
+    const TemporaryDirectory dir("test_base_process");
+    MNE_VERIFY(dir.is_valid());
+    set_environment("MNE_CPP_SETTINGS_DIR", utf8_from_path(dir.path()));
+    MNE_COMPARE(user_settings_dir(), dir.path());
+    set_environment("MNE_CPP_SETTINGS_DIR", "");
     const std::filesystem::path folder = user_settings_dir();
-    QVERIFY(folder.filename() == "MNE-CPP" || folder.filename() == "mne-cpp");
-    if (!previous.isEmpty()) {
-        qputenv("MNE_CPP_SETTINGS_DIR", previous);
+    MNE_VERIFY(folder.filename() == "MNE-CPP" || folder.filename() == "mne-cpp");
+    if (!previous.empty()) {
+        set_environment("MNE_CPP_SETTINGS_DIR", previous);
     }
 }
 
@@ -362,30 +390,66 @@ void TestBaseProcess::opensOnlyAPathThatExists()
 {
     // Opening an existing path would show it on the desktop of the machine running the test; a missing one fails
     // before any program starts
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const Expected<void> opened = open_with_default_application(path_from_utf8(dir.path().toStdString()) / "missing" / "file.fif");
-    QVERIFY(!opened);
-    QVERIFY(opened.error().code == ErrorCode::NotFound);
+    const TemporaryDirectory dir("test_base_process");
+    MNE_VERIFY(dir.is_valid());
+    const Expected<void> opened = open_with_default_application(dir.path() / "missing" / "file.fif");
+    MNE_VERIFY(!opened);
+    MNE_VERIFY(opened.error().code == ErrorCode::NotFound);
 }
 
 //=============================================================================================================
 
 void TestBaseProcess::describesTheHostLikeQSysInfo()
 {
-    QCOMPARE(host_name(), QSysInfo::machineHostName().toStdString());
-    QCOMPARE(std::string(cpu_architecture()), QSysInfo::currentCpuArchitecture().toStdString());
-    const std::string ours = os_pretty_name();
-    const std::string qt = QSysInfo::prettyProductName().toStdString();
-#if defined(Q_OS_LINUX)
-    QCOMPARE(ours, qt);
-#elif defined(Q_OS_MACOS)
-    const QOperatingSystemVersion version = QOperatingSystemVersion::current();
-    QVERIFY2(ours.starts_with("macOS ") && qt.find(ours.substr(6)) != std::string::npos, (ours + " vs " + qt).c_str());
-    QVERIFY(ours.substr(6).starts_with(std::to_string(version.majorVersion()) + '.' + std::to_string(version.minorVersion())));
+    // The host name as the hostname tool prints it
+    const ProcessResult hostname = run_process("hostname", std::vector<std::string>{});
+    MNE_VERIFY2(hostname.ok(), hostname.error.c_str());
+#ifdef _WIN32
+    MNE_VERIFY2(iequals(host_name(), trimmed(hostname.std_out)), (host_name() + " vs " + hostname.std_out).c_str());
 #else
-    // "Windows Server 2025 (10.0.26100)" vs "Windows Server 2025 Version 24H2"
-    QVERIFY2(qt.starts_with(ours.substr(0, ours.find(" ("))), (ours + " vs " + qt).c_str());
+    MNE_COMPARE(host_name(), std::string(trimmed(hostname.std_out)));
+#endif
+
+    // The architecture of this process as the system names it (arm64 for aarch64 and ARM64, x86_64 for AMD64)
+#ifdef _WIN32
+    const char* processor = std::getenv("PROCESSOR_ARCHITECTURE"); // NOLINT(concurrency-mt-unsafe): read-only
+    std::string machine = to_lower(processor != nullptr ? processor : "");
+#else
+    const ProcessResult uname = run_process("uname", std::vector<std::string>{"-m"});
+    MNE_VERIFY2(uname.ok(), uname.error.c_str());
+    std::string machine(trimmed(uname.std_out));
+#endif
+    machine = machine == "aarch64" ? "arm64" : machine == "amd64" ? "x86_64"
+        : machine == "x86"                                        ? "i386"
+                                                                  : machine;
+    MNE_COMPARE(std::string(cpu_architecture()), machine);
+
+    const std::string ours = os_pretty_name();
+#if defined(__linux__)
+    // PRETTY_NAME of os-release, as QSysInfo::prettyProductName()
+    std::string pretty;
+    for (const char* file : {"/etc/os-release", "/usr/lib/os-release"}) {
+        std::ifstream in(file);
+        for (std::string line; pretty.empty() && std::getline(in, line);) {
+            if (line.starts_with("PRETTY_NAME=")) {
+                pretty = line.substr(12);
+                if (pretty.size() >= 2 && (pretty.front() == '"' || pretty.front() == '\'') && pretty.back() == pretty.front()) {
+                    pretty = pretty.substr(1, pretty.size() - 2);
+                }
+            }
+        }
+        if (!pretty.empty()) {
+            break;
+        }
+    }
+    MNE_COMPARE(ours, pretty);
+#elif defined(__APPLE__)
+    const ProcessResult version = run_process("sw_vers", std::vector<std::string>{"-productVersion"});
+    MNE_VERIFY2(version.ok(), version.error.c_str());
+    MNE_COMPARE(ours, "macOS " + std::string(trimmed(version.std_out)));
+#else
+    // "Windows Server 2025 (10.0.26100)" or "Windows 11 (10.0.26100)"
+    MNE_VERIFY2(ours.starts_with("Windows ") && ours.find(" (10.") != std::string::npos, ours.c_str());
 #endif
 }
 
@@ -401,9 +465,9 @@ void TestBaseProcess::measuresThePeakMemory()
         block[i] = static_cast<char>(i);
     }
     const std::uint64_t after = peak_memory_bytes();
-    QVERIFY(after >= before);
-    QVERIFY2(after >= bytes, std::to_string(after).c_str());
-    QVERIFY(block[4096] == static_cast<char>(4096));
+    MNE_VERIFY(after >= before);
+    MNE_VERIFY2(after >= bytes, std::to_string(after).c_str());
+    MNE_VERIFY(block[4096] == static_cast<char>(4096));
 }
 
 //=============================================================================================================
@@ -414,9 +478,8 @@ int main(int argc, char* argv[])
 {
     if (argc > 1 && std::string_view(argv[1]) == kChild)
         return child(argc, argv);
-    QCoreApplication app(argc, argv);
-    TestBaseProcess test;
-    return QTest::qExec(&test, argc, argv);
+    using MneTestSuite = TestBaseProcess;
+    return mne::test::run<TestBaseProcess>("TestBaseProcess", {MNE_TEST(capturesBothStreamsAndTheExitCode), MNE_TEST(passesArgumentsVerbatim), MNE_TEST(setsEnvironmentAndWorkingDirectory), MNE_TEST(streamsOutputToTheCallback), MNE_TEST(killsAProgramThatTimesOut), MNE_TEST(killsAProgramThatIsCancelled), MNE_TEST(reportsAMissingProgram), MNE_TEST(reportsACrash), MNE_TEST(startsADetachedProgram), MNE_TEST(reportsAMissingDetachedProgram), MNE_TEST(knowsWhichProcessesRun), MNE_TEST(terminatesAProcess), MNE_TEST(findsTheSettingsFolder), MNE_TEST(opensOnlyAPathThatExists), MNE_TEST(describesTheHostLikeQSysInfo), MNE_TEST(measuresThePeakMemory), MNE_TEST(listsTheHardwareAddressesTheSystemReports)}, argc, argv);
 }
 
 //=============================================================================================================
@@ -426,23 +489,21 @@ void TestBaseProcess::listsTheHardwareAddressesTheSystemReports()
     // Every address is a real 48-bit address and one the system's own tool reports
     std::vector<std::string> ours;
     for (const HardwareAddress& address : hardware_addresses()) {
-        QVERIFY(address != HardwareAddress{});
+        MNE_VERIFY(address != HardwareAddress{});
         ours.push_back(std::format("{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}", address[0], address[1], address[2], address[3], address[4], address[5]));
     }
-#if defined(Q_OS_LINUX)
+#if defined(__linux__)
     const ProcessResult listing = run_process("ip", std::vector<std::string>{"-o", "link"});
-#elif defined(Q_OS_MACOS)
+#elif defined(__APPLE__)
     const ProcessResult listing = run_process("ifconfig", std::vector<std::string>{});
 #else
     const ProcessResult listing;
 #endif
     if (!listing.ok()) {
-        QSKIP("No system tool lists the network interfaces here");
+        MNE_SKIP("No system tool lists the network interfaces here");
     }
-    const QString reported = QString::fromStdString(listing.std_out).toLower();
+    const std::string reported = to_lower(listing.std_out);
     for (const std::string& address : ours) {
-        QVERIFY2(reported.contains(QString::fromStdString(address)), address.c_str());
+        MNE_VERIFY2(reported.find(address) != std::string::npos, address.c_str());
     }
 }
-
-#include "test_base_process.moc"

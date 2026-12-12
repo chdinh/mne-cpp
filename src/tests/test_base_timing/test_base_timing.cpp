@@ -14,14 +14,9 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/cycle_clock.h>
 #include <mne/base/duration_histogram.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -31,6 +26,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <random>
 #include <thread>
 #include <vector>
@@ -60,11 +56,9 @@ std::int64_t exact_percentile(const std::vector<std::int64_t>& sorted, double fr
  *
  * @brief Tests the cycle counter clock and the duration histogram.
  */
-class TestBaseTiming : public QObject
+class TestBaseTiming
 {
-    Q_OBJECT
-
-private slots:
+public:
     void cycleClockAdvancesWithTheSteadyClock();
     void emptyHistogramReportsZero();
     void exactBelow128Nanoseconds();
@@ -79,9 +73,9 @@ private slots:
 
 void TestBaseTiming::cycleClockAdvancesWithTheSteadyClock()
 {
-    QVERIFY(CycleClock::ns_per_tick() > 0.0);
+    MNE_VERIFY(CycleClock::ns_per_tick() > 0.0);
 #if defined(__x86_64__) || defined(__aarch64__)
-    QVERIFY(CycleClock::hardware());
+    MNE_VERIFY(CycleClock::hardware());
 #endif
     // The best of five 20 ms intervals, so a preempted reading does not decide
     double best = 1e9;
@@ -91,12 +85,12 @@ void TestBaseTiming::cycleClockAdvancesWithTheSteadyClock()
         std::this_thread::sleep_for(20ms);
         const std::uint64_t ticks1 = CycleClock::now();
         const auto steady1 = std::chrono::steady_clock::now();
-        QVERIFY(ticks1 > ticks0);
+        MNE_VERIFY(ticks1 > ticks0);
         const auto measured = static_cast<double>(CycleClock::to_nanoseconds(ticks1 - ticks0).count());
         const auto reference = static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(steady1 - steady0).count());
         best = std::min(best, std::abs(measured - reference) / reference);
     }
-    QVERIFY2(best < 0.02, qPrintable(QString("cycle clock off by %1 %").arg(100.0 * best)));
+    MNE_VERIFY2(best < 0.02, std::format("cycle clock off by {} %", 100.0 * best));
 }
 
 //=============================================================================================================
@@ -105,12 +99,12 @@ void TestBaseTiming::emptyHistogramReportsZero()
 {
     const DurationHistogram histogram;
     const DurationSummary summary = histogram.summary();
-    QCOMPARE(summary.count, std::uint64_t{0});
-    QCOMPARE(summary.p50.count(), std::int64_t{0});
-    QCOMPARE(summary.p999.count(), std::int64_t{0});
-    QCOMPARE(summary.max.count(), std::int64_t{0});
-    QCOMPARE(histogram.percentile(0.5).count(), std::int64_t{0});
-    QCOMPARE(histogram.mean().count(), std::int64_t{0});
+    MNE_COMPARE(summary.count, std::uint64_t{0});
+    MNE_COMPARE(summary.p50.count(), std::int64_t{0});
+    MNE_COMPARE(summary.p999.count(), std::int64_t{0});
+    MNE_COMPARE(summary.max.count(), std::int64_t{0});
+    MNE_COMPARE(histogram.percentile(0.5).count(), std::int64_t{0});
+    MNE_COMPARE(histogram.mean().count(), std::int64_t{0});
 }
 
 //=============================================================================================================
@@ -122,13 +116,13 @@ void TestBaseTiming::exactBelow128Nanoseconds()
         histogram.record(std::chrono::nanoseconds(ns));
     }
     const DurationSummary summary = histogram.summary();
-    QCOMPARE(summary.count, std::uint64_t{128});
-    QCOMPARE(summary.min.count(), std::int64_t{0});
-    QCOMPARE(summary.max.count(), std::int64_t{127});
-    QCOMPARE(summary.p50.count(), std::int64_t{63});  // rank 64
-    QCOMPARE(summary.p99.count(), std::int64_t{126}); // rank 127
-    QCOMPARE(summary.p999.count(), std::int64_t{127});
-    QCOMPARE(summary.mean.count(), std::int64_t{64}); // 63.5 rounded
+    MNE_COMPARE(summary.count, std::uint64_t{128});
+    MNE_COMPARE(summary.min.count(), std::int64_t{0});
+    MNE_COMPARE(summary.max.count(), std::int64_t{127});
+    MNE_COMPARE(summary.p50.count(), std::int64_t{63});  // rank 64
+    MNE_COMPARE(summary.p99.count(), std::int64_t{126}); // rank 127
+    MNE_COMPARE(summary.p999.count(), std::int64_t{127});
+    MNE_COMPARE(summary.mean.count(), std::int64_t{64}); // 63.5 rounded
 }
 
 //=============================================================================================================
@@ -149,11 +143,11 @@ void TestBaseTiming::percentilesWithinTheRelativeError()
     for (const double fraction : {0.0, 0.1, 0.5, 0.9, 0.99, 0.999, 1.0}) {
         const auto exact = static_cast<double>(exact_percentile(values, fraction));
         const auto reported = static_cast<double>(histogram.percentile(fraction).count());
-        QVERIFY2(std::abs(reported - exact) <= DurationHistogram::kRelativeError * exact,
-                 qPrintable(QString("p%1: %2 for %3").arg(100.0 * fraction).arg(reported).arg(exact)));
+        MNE_VERIFY2(std::abs(reported - exact) <= DurationHistogram::kRelativeError * exact,
+                    std::format("p{}: {} for {}", 100.0 * fraction, reported, exact));
     }
-    QCOMPARE(histogram.min().count(), values.front());
-    QCOMPARE(histogram.max().count(), values.back());
+    MNE_COMPARE(histogram.min().count(), values.front());
+    MNE_COMPARE(histogram.max().count(), values.back());
 }
 
 //=============================================================================================================
@@ -171,17 +165,17 @@ void TestBaseTiming::mergeEqualsRecordingEverything()
     first.merge(second);
     const DurationSummary merged = first.summary();
     const DurationSummary reference = all.summary();
-    QCOMPARE(merged.count, reference.count);
-    QCOMPARE(merged.min, reference.min);
-    QCOMPARE(merged.p50, reference.p50);
-    QCOMPARE(merged.p99, reference.p99);
-    QCOMPARE(merged.p999, reference.p999);
-    QCOMPARE(merged.max, reference.max);
-    QCOMPARE(merged.mean, reference.mean);
+    MNE_COMPARE(merged.count, reference.count);
+    MNE_COMPARE(merged.min, reference.min);
+    MNE_COMPARE(merged.p50, reference.p50);
+    MNE_COMPARE(merged.p99, reference.p99);
+    MNE_COMPARE(merged.p999, reference.p999);
+    MNE_COMPARE(merged.max, reference.max);
+    MNE_COMPARE(merged.mean, reference.mean);
     DurationHistogram empty;
     empty.merge(all);
-    QCOMPARE(empty.summary().p99, reference.p99);
-    QCOMPARE(empty.min(), reference.min);
+    MNE_COMPARE(empty.summary().p99, reference.p99);
+    MNE_COMPARE(empty.min(), reference.min);
 }
 
 //=============================================================================================================
@@ -191,9 +185,9 @@ void TestBaseTiming::negativeDurationsCountAsZero()
     DurationHistogram histogram;
     histogram.record(std::chrono::nanoseconds(-5));
     histogram.record(std::chrono::nanoseconds(10));
-    QCOMPARE(histogram.count(), std::uint64_t{2});
-    QCOMPARE(histogram.min().count(), std::int64_t{0});
-    QCOMPARE(histogram.percentile(0.5).count(), std::int64_t{0});
+    MNE_COMPARE(histogram.count(), std::uint64_t{2});
+    MNE_COMPARE(histogram.min().count(), std::int64_t{0});
+    MNE_COMPARE(histogram.percentile(0.5).count(), std::int64_t{0});
 }
 
 //=============================================================================================================
@@ -204,9 +198,9 @@ void TestBaseTiming::hugeDurationsStayInRange()
     const auto huge = std::chrono::nanoseconds(std::int64_t{1} << 62);
     histogram.record(huge);
     histogram.record(std::chrono::nanoseconds::max());
-    QCOMPARE(histogram.max(), std::chrono::nanoseconds::max());
+    MNE_COMPARE(histogram.max(), std::chrono::nanoseconds::max());
     const auto p50 = static_cast<double>(histogram.percentile(0.5).count());
-    QVERIFY(std::abs(p50 - static_cast<double>(huge.count())) <= DurationHistogram::kRelativeError * static_cast<double>(huge.count()));
+    MNE_VERIFY(std::abs(p50 - static_cast<double>(huge.count())) <= DurationHistogram::kRelativeError * static_cast<double>(huge.count()));
 }
 
 //=============================================================================================================
@@ -216,15 +210,14 @@ void TestBaseTiming::clearForgetsEverything()
     DurationHistogram histogram;
     histogram.record(5ms);
     histogram.clear();
-    QCOMPARE(histogram.count(), std::uint64_t{0});
+    MNE_COMPARE(histogram.count(), std::uint64_t{0});
     histogram.record(2us);
-    QCOMPARE(histogram.min(), std::chrono::nanoseconds(2us));
-    QCOMPARE(histogram.percentile(1.0), std::chrono::nanoseconds(2us));
+    MNE_COMPARE(histogram.min(), std::chrono::nanoseconds(2us));
+    MNE_COMPARE(histogram.percentile(1.0), std::chrono::nanoseconds(2us));
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestBaseTiming)
-#include "test_base_timing.moc"
+MNE_TEST_MAIN(TestBaseTiming, MNE_TEST(cycleClockAdvancesWithTheSteadyClock), MNE_TEST(emptyHistogramReportsZero), MNE_TEST(exactBelow128Nanoseconds), MNE_TEST(percentilesWithinTheRelativeError), MNE_TEST(mergeEqualsRecordingEverything), MNE_TEST(negativeDurationsCountAsZero), MNE_TEST(hugeDurationsStayInRange), MNE_TEST(clearForgetsEverything))

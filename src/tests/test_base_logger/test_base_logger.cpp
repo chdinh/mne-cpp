@@ -14,19 +14,12 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/error.h>
 #include <mne/base/log.h>
 #include <mne/base/process.h>
 #include <mne/base/string_utils.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
-#include <QFile>
-#include <QTemporaryDir>
-#include <QTextStream>
+#include <mne/base/temporary_directory.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -35,9 +28,11 @@
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -87,14 +82,12 @@ int abortOnError()
  * @brief The TestUtilsLogger class provides tests for Log.
  *
  */
-class TestUtilsLogger : public QObject
+class TestUtilsLogger
 {
-    Q_OBJECT
-
 public:
     TestUtilsLogger();
 
-private slots:
+public:
     void initTestCase();
     void testWritesMessagesToFile();
     void testDisablingStopsFileOutput();
@@ -109,37 +102,37 @@ private slots:
     void cleanupTestCase();
 
 private:
-    QTemporaryDir m_scratch;
-    QString m_sLogFile;
-    QString readLog() const;
+    TemporaryDirectory m_scratch{"test_base_logger"};
+    std::filesystem::path m_logFile;
+    std::string readLog() const;
 };
 
 //=============================================================================================================
 
 TestUtilsLogger::TestUtilsLogger()
-: m_sLogFile(m_scratch.filePath("mne_test_utils_logger.log"))
+: m_logFile(m_scratch.file_path("mne_test_utils_logger.log"))
 {
 }
 
 //=============================================================================================================
 
-QString TestUtilsLogger::readLog() const
+std::string TestUtilsLogger::readLog() const
 {
-    QFile file(m_sLogFile);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        return QString();
+    std::ifstream file(m_logFile);
+    if (!file) {
+        return {};
     }
-
-    QTextStream stream(&file);
-
-    return stream.readAll();
+    std::ostringstream stream;
+    stream << file.rdbuf();
+    return stream.str();
 }
 
 //=============================================================================================================
 
 void TestUtilsLogger::initTestCase()
 {
-    QFile::remove(m_sLogFile);
+    std::error_code error;
+    std::filesystem::remove(m_logFile, error);
     // The default follows the MNE_LOG_LEVEL build option; these tests need every level.
     Log::set_level(Log::Level::Debug);
 }
@@ -148,33 +141,33 @@ void TestUtilsLogger::initTestCase()
 
 void TestUtilsLogger::testWritesMessagesToFile()
 {
-    QVERIFY(Log::set_file(m_sLogFile.toStdString()));
-    QCOMPARE(QString::fromStdString(Log::file().string()), m_sLogFile);
+    MNE_VERIFY(Log::set_file(m_logFile));
+    MNE_COMPARE(Log::file(), m_logFile);
 
     Log::warning("test-logger-warning");
     Log::critical("test-logger-critical");
 
-    const QString sContent = readLog();
+    const std::string sContent = readLog();
 
-    QVERIFY(sContent.contains("test-logger-warning"));
-    QVERIFY(sContent.contains("test-logger-critical"));
+    MNE_VERIFY(sContent.contains("test-logger-warning"));
+    MNE_VERIFY(sContent.contains("test-logger-critical"));
 
     // The level has to be recoverable from the file, without terminal colours.
-    QVERIFY(sContent.contains("[WARN]"));
-    QVERIFY(sContent.contains("[CRIT]"));
-    QVERIFY(!sContent.contains("\033"));
+    MNE_VERIFY(sContent.contains("[WARN]"));
+    MNE_VERIFY(sContent.contains("[CRIT]"));
+    MNE_VERIFY(!sContent.contains("\033"));
 }
 
 //=============================================================================================================
 
 void TestUtilsLogger::testDisablingStopsFileOutput()
 {
-    QVERIFY(Log::set_file({}));
-    QVERIFY(Log::file().empty());
+    MNE_VERIFY(Log::set_file({}));
+    MNE_VERIFY(Log::file().empty());
 
     Log::warning("test-logger-must-not-appear");
 
-    QVERIFY(!readLog().contains("test-logger-must-not-appear"));
+    MNE_VERIFY(!readLog().contains("test-logger-must-not-appear"));
 }
 
 //=============================================================================================================
@@ -194,12 +187,12 @@ void TestUtilsLogger::testRoutesDiagnosticsToStderr()
     std::cout.rdbuf(oldOut);
     std::cerr.rdbuf(oldErr);
 
-    QVERIFY(out.str().find("test-logger-info") != std::string::npos);
-    QVERIFY(out.str().find("test-logger-warn-stream") == std::string::npos);
-    QVERIFY(out.str().find("test-logger-crit-stream") == std::string::npos);
-    QVERIFY(err.str().find("test-logger-warn-stream") != std::string::npos);
-    QVERIFY(err.str().find("test-logger-crit-stream") != std::string::npos);
-    QVERIFY(err.str().find("test-logger-info") == std::string::npos);
+    MNE_VERIFY(out.str().find("test-logger-info") != std::string::npos);
+    MNE_VERIFY(out.str().find("test-logger-warn-stream") == std::string::npos);
+    MNE_VERIFY(out.str().find("test-logger-crit-stream") == std::string::npos);
+    MNE_VERIFY(err.str().find("test-logger-warn-stream") != std::string::npos);
+    MNE_VERIFY(err.str().find("test-logger-crit-stream") != std::string::npos);
+    MNE_VERIFY(err.str().find("test-logger-info") == std::string::npos);
 }
 
 //=============================================================================================================
@@ -216,22 +209,22 @@ void TestUtilsLogger::testLogCaptureSwallowsAndRecords()
         Log::warning("disk full");
         Log::info("disk checked");
 
-        QCOMPARE(capture.entries().size(), std::size_t(3));
-        QCOMPARE(capture.entries()[1].level, Log::Level::Warning);
-        QCOMPARE(capture.entries()[1].message, std::string("disk full"));
-        QCOMPARE(capture.count(Log::Level::Warning), 2);
-        QCOMPARE(capture.count(Log::Level::Warning, "almost"), 1);
-        QCOMPARE(capture.count(Log::Level::Critical), 0);
+        MNE_COMPARE(capture.entries().size(), std::size_t(3));
+        MNE_COMPARE(capture.entries()[1].level, Log::Level::Warning);
+        MNE_COMPARE(capture.entries()[1].message, std::string("disk full"));
+        MNE_COMPARE(capture.count(Log::Level::Warning), 2);
+        MNE_COMPARE(capture.count(Log::Level::Warning, "almost"), 1);
+        MNE_COMPARE(capture.count(Log::Level::Critical), 0);
 
         capture.clear();
-        QVERIFY(capture.entries().empty());
+        MNE_VERIFY(capture.entries().empty());
     }
     Log::warning("after capture");
     Log::set_sink(previousSink);
 
     // Captured messages never reach the sink before; once the capture is gone, that sink gets them again.
-    QCOMPARE(passedOn.size(), std::size_t(1));
-    QCOMPARE(passedOn[0], std::string("after capture"));
+    MNE_COMPARE(passedOn.size(), std::size_t(1));
+    MNE_COMPARE(passedOn[0], std::string("after capture"));
 }
 
 //=============================================================================================================
@@ -243,11 +236,11 @@ void TestUtilsLogger::testLogCaptureNestsAndRestores()
     {
         LogCapture inner;
         Log::info("to inner");
-        QCOMPARE(inner.count(Log::Level::Info), 1);
+        MNE_COMPARE(inner.count(Log::Level::Info), 1);
     }
     Log::info("to outer again");
-    QCOMPARE(outer.count(Log::Level::Info), 2);
-    QCOMPARE(outer.count(Log::Level::Info, "inner"), 0);
+    MNE_COMPARE(outer.count(Log::Level::Info), 2);
+    MNE_COMPARE(outer.count(Log::Level::Info, "inner"), 0);
 }
 
 //=============================================================================================================
@@ -262,10 +255,10 @@ void TestUtilsLogger::testLogCustomSink()
     Log::write(Log::Level::Debug, "trace");
     Log::Sink mine = Log::set_sink(std::move(previous));
 
-    QVERIFY(mine);
-    QCOMPARE(seen.size(), std::size_t(2));
-    QCOMPARE(seen[0], std::string("3:boom 3 of 4.0"));
-    QCOMPARE(seen[1], std::string("0:trace"));
+    MNE_VERIFY(mine);
+    MNE_COMPARE(seen.size(), std::size_t(2));
+    MNE_COMPARE(seen[0], std::string("3:boom 3 of 4.0"));
+    MNE_COMPARE(seen[1], std::string("0:trace"));
 
     // An empty sink restores printing.
     std::ostringstream out;
@@ -274,7 +267,7 @@ void TestUtilsLogger::testLogCustomSink()
     Log::set_sink({});
     Log::info("printed");
     std::cout.rdbuf(oldOut);
-    QVERIFY(out.str().find("printed") != std::string::npos);
+    MNE_VERIFY(out.str().find("printed") != std::string::npos);
 }
 
 //=============================================================================================================
@@ -296,8 +289,8 @@ void TestUtilsLogger::testLogCaptureFromManyThreads()
     for (std::thread& thread : threads) {
         thread.join();
     }
-    QCOMPARE(capture.count(Log::Level::Warning), kThreads * kMessages);
-    QCOMPARE(capture.count(Log::Level::Warning, "thread 3"), kMessages);
+    MNE_COMPARE(capture.count(Log::Level::Warning), kThreads * kMessages);
+    MNE_COMPARE(capture.count(Log::Level::Warning, "thread 3"), kMessages);
 }
 
 //=============================================================================================================
@@ -323,25 +316,25 @@ struct std::formatter<Probe> : std::formatter<int>
 void TestUtilsLogger::testLogLevelSkipsFormatting()
 {
     LogCapture capture;
-    QCOMPARE(Log::level(), Log::Level::Debug);
+    MNE_COMPARE(Log::level(), Log::Level::Debug);
     int formatted = 0;
 
     const Log::Level previous = Log::set_level(Log::Level::Warning);
-    QCOMPARE(previous, Log::Level::Debug);
-    QVERIFY(!Log::enabled(Log::Level::Info));
-    QVERIFY(Log::enabled(Log::Level::Critical));
+    MNE_COMPARE(previous, Log::Level::Debug);
+    MNE_VERIFY(!Log::enabled(Log::Level::Info));
+    MNE_VERIFY(Log::enabled(Log::Level::Critical));
     Log::debug("{}", Probe{&formatted});
     Log::info("{}", Probe{&formatted});
     Log::write(Log::Level::Info, "dropped too");
     Log::warning("{}", Probe{&formatted});
-    QCOMPARE(formatted, 1);
-    QCOMPARE(static_cast<int>(capture.entries().size()), 1);
-    QCOMPARE(capture.count(Log::Level::Warning, "1"), 1);
+    MNE_COMPARE(formatted, 1);
+    MNE_COMPARE(static_cast<int>(capture.entries().size()), 1);
+    MNE_COMPARE(capture.count(Log::Level::Warning, "1"), 1);
 
     Log::set_level(previous);
     Log::debug("{}", Probe{&formatted});
-    QCOMPARE(formatted, 2);
-    QCOMPARE(static_cast<int>(capture.entries().size()), 2);
+    MNE_COMPARE(formatted, 2);
+    MNE_COMPARE(static_cast<int>(capture.entries().size()), 2);
 }
 
 //=============================================================================================================
@@ -349,9 +342,9 @@ void TestUtilsLogger::testLogLevelSkipsFormatting()
 void TestUtilsLogger::testLogsAfterStaticDestruction()
 {
     const ProcessResult result = run_process(g_self, std::vector<std::string>{kLogAtExit});
-    QVERIFY2(result.started, result.error.c_str());
-    QVERIFY2(!result.crashed && result.exit_code == 0, result.std_err.c_str());
-    QVERIFY(result.std_err.find("late message from an exit handler") != std::string::npos);
+    MNE_VERIFY2(result.started, result.error.c_str());
+    MNE_VERIFY2(!result.crashed && result.exit_code == 0, result.std_err.c_str());
+    MNE_VERIFY(result.std_err.find("late message from an exit handler") != std::string::npos);
 }
 
 //=============================================================================================================
@@ -359,9 +352,9 @@ void TestUtilsLogger::testLogsAfterStaticDestruction()
 void TestUtilsLogger::testErrorLogsAndAborts()
 {
     const ProcessResult result = run_process(g_self, std::vector<std::string>{kAbortOnError});
-    QVERIFY2(result.started, result.error.c_str());
-    QVERIFY2(!result.crashed && result.exit_code == kAbortExitCode, result.std_err.c_str());
-    QVERIFY(result.std_err.find("cannot read missing_raw.fif") != std::string::npos);
+    MNE_VERIFY2(result.started, result.error.c_str());
+    MNE_VERIFY2(!result.crashed && result.exit_code == kAbortExitCode, result.std_err.c_str());
+    MNE_VERIFY(result.std_err.find("cannot read missing_raw.fif") != std::string::npos);
 }
 
 //=============================================================================================================
@@ -369,7 +362,8 @@ void TestUtilsLogger::testErrorLogsAndAborts()
 void TestUtilsLogger::cleanupTestCase()
 {
     Log::set_file({});
-    QFile::remove(m_sLogFile);
+    std::error_code error;
+    std::filesystem::remove(m_logFile, error);
 }
 
 //=============================================================================================================
@@ -385,7 +379,6 @@ int main(int argc, char* argv[])
     if (argc > 1 && std::string_view(argv[1]) == kAbortOnError) {
         return abortOnError();
     }
-    TestUtilsLogger test;
-    return QTest::qExec(&test, argc, argv);
+    using MneTestSuite = TestUtilsLogger;
+    return mne::test::run<TestUtilsLogger>("TestUtilsLogger", {MNE_TEST(testWritesMessagesToFile), MNE_TEST(testDisablingStopsFileOutput), MNE_TEST(testRoutesDiagnosticsToStderr), MNE_TEST(testLogCaptureSwallowsAndRecords), MNE_TEST(testLogCaptureNestsAndRestores), MNE_TEST(testLogCustomSink), MNE_TEST(testLogCaptureFromManyThreads), MNE_TEST(testLogLevelSkipsFormatting), MNE_TEST(testLogsAfterStaticDestruction), MNE_TEST(testErrorLogsAndAborts)}, argc, argv);
 }
-#include "test_base_logger.moc"

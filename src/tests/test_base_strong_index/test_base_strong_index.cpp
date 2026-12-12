@@ -20,6 +20,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/error.h>
 #include <mne/base/strong_index.h>
 
@@ -28,7 +29,6 @@
 //=============================================================================================================
 
 #include <concepts>
-#include <cstdio>
 #include <format>
 #include <map>
 #include <set>
@@ -46,15 +46,6 @@ using namespace mne;
 namespace
 {
 
-int g_failures = 0;
-
-#define CHECK(condition)                                                                       \
-    do {                                                                                       \
-        if (!(condition)) {                                                                    \
-            std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #condition); \
-            ++g_failures;                                                                      \
-        }                                                                                      \
-    } while (false)
 
 //=============================================================================================================
 // Compile-fail checks: each requires-expression names a call that must not compile
@@ -153,27 +144,27 @@ static_assert(VertexIndex(7).value() == 7 && !VertexIndex().valid() && VertexInd
 void test_containers()
 {
     const std::vector<VertexIndex> vertices = make_indices<VertexIndex>(std::vector<int>{1, 5, 3, 5});
-    CHECK(vertices.size() == 4 && vertices[1] == VertexIndex(5));
-    CHECK(index_values<std::vector<int>>(vertices) == (std::vector<int>{1, 5, 3, 5}));
-    CHECK(index_range<SourceIndex>(3) == (std::vector<SourceIndex>{SourceIndex(0), SourceIndex(1), SourceIndex(2)}));
-    CHECK(index_range<SourceIndex>(-1).empty());
+    MNE_CHECK(vertices.size() == 4 && vertices[1] == VertexIndex(5));
+    MNE_CHECK(index_values<std::vector<int>>(vertices) == (std::vector<int>{1, 5, 3, 5}));
+    MNE_CHECK(index_range<SourceIndex>(3) == (std::vector<SourceIndex>{SourceIndex(0), SourceIndex(1), SourceIndex(2)}));
+    MNE_CHECK(index_range<SourceIndex>(-1).empty());
 
     const std::set<VertexIndex> ordered(vertices.begin(), vertices.end());
-    CHECK(ordered.size() == 3 && *ordered.begin() == VertexIndex(1) && *ordered.rbegin() == VertexIndex(5));
+    MNE_CHECK(ordered.size() == 3 && *ordered.begin() == VertexIndex(1) && *ordered.rbegin() == VertexIndex(5));
     const std::unordered_set<VertexIndex> hashed(vertices.begin(), vertices.end());
-    CHECK(hashed.size() == 3 && hashed.contains(VertexIndex(3)) && !hashed.contains(VertexIndex(4)));
+    MNE_CHECK(hashed.size() == 3 && hashed.contains(VertexIndex(3)) && !hashed.contains(VertexIndex(4)));
 
     std::unordered_map<VertexIndex, LabelId> labelOf;
     labelOf.emplace(VertexIndex(10), LabelId(1001));
     std::map<LabelId, std::vector<VertexIndex>> verticesOf;
     verticesOf[LabelId(1001)].push_back(VertexIndex(10));
-    CHECK(labelOf.at(VertexIndex(10)) == LabelId(1001) && verticesOf.at(LabelId(1001)).front() == VertexIndex(10));
+    MNE_CHECK(labelOf.at(VertexIndex(10)) == LabelId(1001) && verticesOf.at(LabelId(1001)).front() == VertexIndex(10));
 
     const std::unordered_set<SourceIndex> sources = {SourceIndex(2), SourceIndex(2)};
     const std::unordered_set<LabelId> labels = {LabelId(1), LabelId(2)};
-    CHECK(sources.size() == 1 && labels.size() == 2);
+    MNE_CHECK(sources.size() == 1 && labels.size() == 2);
 
-    CHECK(std::format("{} {} {:>4}", VertexIndex(12), SourceIndex(3), LabelId(5)) == "12 3    5");
+    MNE_CHECK(std::format("{} {} {:>4}", VertexIndex(12), SourceIndex(3), LabelId(5)) == "12 3    5");
 }
 
 //=============================================================================================================
@@ -184,19 +175,32 @@ void test_expected_comparison()
     const Expected<VertexIndex> vertex = VertexIndex(4);
     const Expected<int> count = 2;
     const Expected<int> failed = fail(ErrorCode::InvalidArgument, "no value");
-    CHECK(vertex == VertexIndex(4) && VertexIndex(4) == vertex && vertex != VertexIndex(5));
-    CHECK(count == 2 && 2 == count && count != -1);
-    CHECK(failed != -1 && !(failed == 0));
+    MNE_CHECK(vertex == VertexIndex(4) && VertexIndex(4) == vertex && vertex != VertexIndex(5));
+    MNE_CHECK(count == 2 && 2 == count && count != -1);
+    MNE_CHECK(failed != -1 && !(failed == 0));
 }
 
 } // namespace
 
 //=============================================================================================================
 
-int main()
+/** The checks above as the functions of a suite of the test framework (TASK 26). */
+class TestBaseStrongIndex
 {
-    test_containers();
-    test_expected_comparison();
-    std::printf("%d failure(s)\n", g_failures);
-    return g_failures == 0 ? 0 : 1;
-}
+public:
+    void containers()
+    {
+        test_containers();
+    }
+
+    void expectedComparison()
+    {
+        test_expected_comparison();
+    }
+};
+
+//=============================================================================================================
+// MAIN
+//=============================================================================================================
+
+MNE_TEST_MAIN(TestBaseStrongIndex, MNE_TEST(containers), MNE_TEST(expectedComparison))

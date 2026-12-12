@@ -18,6 +18,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/portable_random.h>
 
 //=============================================================================================================
@@ -27,7 +28,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <numeric>
 #include <random>
 #include <vector>
@@ -35,30 +35,21 @@
 namespace
 {
 
-int g_failures = 0;
-
-#define CHECK(condition)                                                                       \
-    do {                                                                                       \
-        if (!(condition)) {                                                                    \
-            std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #condition); \
-            ++g_failures;                                                                      \
-        }                                                                                      \
-    } while (false)
 
 void test_index()
 {
     std::mt19937 engine(12345u);
     for (const std::uint64_t expected : {90, 81, 85, 53, 84, 37, 10, 58}) {
-        CHECK(mne::random_index(engine, 100) == expected);
+        MNE_CHECK(mne::random_index(engine, 100) == expected);
     }
     // Counts beyond 32 bits take 64-bit words of the 32-bit engine
     std::mt19937 wide(9u);
     for (const std::uint64_t expected : {1453956513ull, 5344845759ull, 3299006710ull}) {
-        CHECK(mne::random_index(wide, (std::uint64_t{1} << 33) + 5) == expected);
+        MNE_CHECK(mne::random_index(wide, (std::uint64_t{1} << 33) + 5) == expected);
     }
     std::mt19937_64 engine64(5u);
     for (const std::uint64_t expected : {645836755ull, 815608132ull, 661633939ull, 580809262ull}) {
-        CHECK(mne::random_index(engine64, 1000000007ull) == expected);
+        MNE_CHECK(mne::random_index(engine64, 1000000007ull) == expected);
     }
     // Every index of a small range comes up about equally often
     std::array<int, 3> counts{};
@@ -67,23 +58,23 @@ void test_index()
         ++counts[static_cast<std::size_t>(mne::random_index(even, 3))];
     }
     for (const int count : counts) {
-        CHECK(std::abs(count - 10000) < 300);
+        MNE_CHECK(std::abs(count - 10000) < 300);
     }
-    CHECK(mne::random_index(even, 1) == 0);
+    MNE_CHECK(mne::random_index(even, 1) == 0);
 }
 
 void test_uniform_and_normal()
 {
     std::mt19937 engine(1u);
     for (const double expected : {0x1.ab07d097fd1ep-2, 0x1.70ce5f19dd782p-1, 0x1.dfbfc8333p-14}) {
-        CHECK(mne::random_uniform(engine) == expected);
+        MNE_CHECK(mne::random_uniform(engine) == expected);
     }
     std::mt19937 range(1u);
-    CHECK(mne::random_uniform(range, -2.0, 2.0) == -2.0 + 4.0 * 0x1.ab07d097fd1ep-2);
+    MNE_CHECK(mne::random_uniform(range, -2.0, 2.0) == -2.0 + 4.0 * 0x1.ab07d097fd1ep-2);
     // Box-Muller with the C library's log and cos: equal up to their last bits
     std::mt19937 normal(3u);
     for (const double expected : {-0.32886502017558072, -0.82725667363021205, 1.6808342875010374}) {
-        CHECK(std::abs(mne::random_normal(normal) - expected) < 1e-14);
+        MNE_CHECK(std::abs(mne::random_normal(normal) - expected) < 1e-14);
     }
 }
 
@@ -93,20 +84,33 @@ void test_shuffle()
     std::vector<int> values(10);
     std::iota(values.begin(), values.end(), 0);
     mne::portable_shuffle(values.begin(), values.end(), engine);
-    CHECK((values == std::vector<int>{9, 0, 8, 3, 2, 6, 7, 1, 4, 5}));
+    MNE_CHECK((values == std::vector<int>{9, 0, 8, 3, 2, 6, 7, 1, 4, 5}));
 }
 
 } // namespace
+
+/** The checks above as the functions of a suite of the test framework (TASK 26). */
+class TestBasePortableRandom
+{
+public:
+    void index()
+    {
+        test_index();
+    }
+
+    void uniformAndNormal()
+    {
+        test_uniform_and_normal();
+    }
+
+    void shuffle()
+    {
+        test_shuffle();
+    }
+};
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-int main()
-{
-    test_index();
-    test_uniform_and_normal();
-    test_shuffle();
-    std::printf("%d failure(s)\n", g_failures);
-    return g_failures == 0 ? 0 : 1;
-}
+MNE_TEST_MAIN(TestBasePortableRandom, MNE_TEST(index), MNE_TEST(uniformAndNormal), MNE_TEST(shuffle))

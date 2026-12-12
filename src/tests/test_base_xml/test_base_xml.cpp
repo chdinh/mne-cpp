@@ -7,23 +7,18 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     November 2026
- * @brief    Tests parse_xml() and read_xml_file() against Qt's QXmlStreamReader.
+ * @brief    Tests parse_xml() and read_xml_file() against the element trees Qt's QXmlStreamReader (Qt 6.12) read from
+ *           the same documents, frozen when the test left Qt Test (TASK 26).
  */
 
 //=============================================================================================================
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/byte_stream.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/base/xml.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QTemporaryDir>
-#include <QXmlStreamReader>
-#include <QtTest>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -47,55 +42,18 @@ using namespace mne;
 namespace
 {
 
-/** The element tree QXmlStreamReader sees, or nothing if it finds the document malformed. */
-std::optional<XMLElement> qtTree(std::string_view document)
+/** The tree of @p element as text: <name a=[value]>text children</>, attributes in their order. */
+std::string describe(const XMLElement& element)
 {
-    QXmlStreamReader xml(QByteArray(document.data(), qsizetype(document.size())));
-    std::vector<XMLElement> open;
-    std::optional<XMLElement> root;
-    while (!xml.atEnd()) {
-        switch (xml.readNext()) {
-            case QXmlStreamReader::StartElement: {
-                XMLElement element;
-                element.name = xml.qualifiedName().toString().toStdString();
-                // Qt reports namespace declarations apart; the documents here declare them before other attributes
-                for (const QXmlStreamNamespaceDeclaration& ns : xml.namespaceDeclarations())
-                    element.attributes.emplace_back(ns.prefix().isEmpty() ? std::string("xmlns") : "xmlns:" + ns.prefix().toString().toStdString(), ns.namespaceUri().toString().toStdString());
-                for (const QXmlStreamAttribute& attribute : xml.attributes())
-                    element.attributes.emplace_back(attribute.qualifiedName().toString().toStdString(), attribute.value().toString().toStdString());
-                open.push_back(std::move(element));
-                break;
-            }
-            case QXmlStreamReader::EndElement: {
-                XMLElement done = std::move(open.back());
-                open.pop_back();
-                if (open.empty())
-                    root = std::move(done);
-                else
-                    open.back().children.push_back(std::move(done));
-                break;
-            }
-            case QXmlStreamReader::Characters:
-                if (!open.empty())
-                    open.back().text += xml.text().toString().toStdString();
-                break;
-            default:
-                break;
-        }
+    std::string out = "<" + element.name;
+    for (const auto& [name, value] : element.attributes) {
+        out += " " + name + "=[" + value + "]";
     }
-    if (xml.hasError())
-        return std::nullopt;
-    return root;
-}
-
-bool same(const XMLElement& a, const XMLElement& b)
-{
-    if (a.name != b.name || a.attributes != b.attributes || a.text != b.text || a.children.size() != b.children.size())
-        return false;
-    for (std::size_t i = 0; i < a.children.size(); ++i)
-        if (!same(a.children[i], b.children[i]))
-            return false;
-    return true;
+    out += ">" + element.text;
+    for (const XMLElement& child : element.children) {
+        out += describe(child);
+    }
+    return out + "</>";
 }
 
 } // namespace
@@ -104,11 +62,9 @@ bool same(const XMLElement& a, const XMLElement& b)
 /**
  * @brief Tests the XML reader.
  */
-class TestBaseXml : public QObject
+class TestBaseXml
 {
-    Q_OBJECT
-
-private slots:
+public:
     void readsWellFormedDocumentsLikeQt_data();
     void readsWellFormedDocumentsLikeQt();
     void rejectsMalformedDocumentsLikeQt_data();
@@ -122,72 +78,85 @@ private slots:
 
 void TestBaseXml::readsWellFormedDocumentsLikeQt_data()
 {
-    QTest::addColumn<QByteArray>("document");
-    QTest::newRow("captrak") << QByteArray(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<BrainVisionCapTrak>\r\n  <CapTrakElectrodeList>\r\n"
-        "    <CapTrakElectrode><Name>Fp1</Name><X>-27.5</X><Y>88.1</Y><Z>-3.2</Z><Channel>1</Channel></CapTrakElectrode>\r\n"
-        "    <CapTrakElectrode><Name>Nasion</Name><X>0</X><Y>95</Y><Z>-30</Z><Channel></Channel></CapTrakElectrode>\r\n"
-        "  </CapTrakElectrodeList>\r\n</BrainVisionCapTrak>\r\n");
-    QTest::newRow("egi namespaces") << QByteArray(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<coordinates xmlns=\"http://www.egi.com/coordinates_mff\" "
-        "xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n<sensorLayout><sensors>\n"
-        "<sensor><name></name><number>1</number><type>0</type><x>6.96</x><y>5.38</y><z>-2.22</z></sensor>\n"
-        "<xsi:sensor xsi:kind='ref'><number>2</number></xsi:sensor>\n</sensors></sensorLayout></coordinates>");
-    QTest::newRow("references and cdata") << QByteArray(
-        "<a t='&lt;&gt;&amp;&apos;&quot;&#65;&#x263A;&#x1F600;'>x &amp; y<![CDATA[ <raw> & ]]>z&#10;<b/>tail</a>");
-    QTest::newRow("comments pi doctype") << QByteArray(
-        "\xEF\xBB\xBF<?xml version='1.0'?><!-- head --><!DOCTYPE a [<!ELEMENT a ANY>]><?style x?>"
-        "<a><!-- inside -->1<?pi data?>2</a><!-- tail -->\n");
-    QTest::newRow("attribute white space") << QByteArray("<a v=\"one\ttwo\nthree\r\nfour\" w = 'x' />");
-    QTest::newRow("latin1") << QByteArray("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a n=\"M\xFCller\">Gr\xF6\xDF"
-                                          "e</a>");
-    QTest::newRow("utf8 names") << QByteArray("<\xC3\xA9l\xC3\xA9"
-                                              "ment attr\xC3\xAF=\"\xE2\x82\xAC\">\xE2\x82\xAC</\xC3\xA9l\xC3\xA9"
-                                              "ment>");
+    // The trees QXmlStreamReader read; Qt reports namespace declarations apart, the documents declare them first
+    mne::test::add_column<std::string>("document");
+    mne::test::add_column<std::string>("expected");
+    mne::test::new_row("captrak") << std::string(
+                                         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<BrainVisionCapTrak>\r\n  <CapTrakElectrodeList>\r\n"
+                                         "    <CapTrakElectrode><Name>Fp1</Name><X>-27.5</X><Y>88.1</Y><Z>-3.2</Z><Channel>1</Channel></CapTrakElectrode>\r\n"
+                                         "    <CapTrakElectrode><Name>Nasion</Name><X>0</X><Y>95</Y><Z>-30</Z><Channel></Channel></CapTrakElectrode>\r\n"
+                                         "  </CapTrakElectrodeList>\r\n</BrainVisionCapTrak>\r\n")
+                                  << std::string("<BrainVisionCapTrak>\n  \n<CapTrakElectrodeList>\n    \n    \n  <CapTrakElectrode><Name>Fp1</><X>-27.5</>"
+                                                 "<Y>88.1</><Z>-3.2</><Channel>1</></><CapTrakElectrode><Name>Nasion</><X>0</><Y>95</><Z>-30</>"
+                                                 "<Channel></></></></>");
+    mne::test::new_row("egi namespaces") << std::string(
+                                                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<coordinates xmlns=\"http://www.egi.com/coordinates_mff\" "
+                                                "xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n<sensorLayout><sensors>\n"
+                                                "<sensor><name></name><number>1</number><type>0</type><x>6.96</x><y>5.38</y><z>-2.22</z></sensor>\n"
+                                                "<xsi:sensor xsi:kind='ref'><number>2</number></xsi:sensor>\n</sensors></sensorLayout></coordinates>")
+                                         << std::string("<coordinates xmlns=[http://www.egi.com/coordinates_mff] "
+                                                        "xmlns:xsi=[http://www.w3.org/2001/XMLSchema-instance]>\n<sensorLayout><sensors>\n\n\n<sensor>"
+                                                        "<name></><number>1</><type>0</><x>6.96</><y>5.38</><z>-2.22</></><xsi:sensor xsi:kind=[ref]>"
+                                                        "<number>2</></></></></>");
+    mne::test::new_row("references and cdata") << std::string(
+                                                      "<a t='&lt;&gt;&amp;&apos;&quot;&#65;&#x263A;&#x1F600;'>x &amp; y<![CDATA[ <raw> & ]]>z&#10;<b/>tail</a>")
+                                               << std::string("<a t=[<>&'\"A\xE2\x98\xBA\xF0\x9F\x98\x80]>x & y <raw> & z\ntail<b></></>");
+    mne::test::new_row("comments pi doctype") << std::string(
+                                                     "\xEF\xBB\xBF<?xml version='1.0'?><!-- head --><!DOCTYPE a [<!ELEMENT a ANY>]><?style x?>"
+                                                     "<a><!-- inside -->1<?pi data?>2</a><!-- tail -->\n")
+                                              << std::string("<a>12</>");
+    mne::test::new_row("attribute white space") << std::string("<a v=\"one\ttwo\nthree\r\nfour\" w = 'x' />")
+                                                << std::string("<a v=[one two three four] w=[x]></>");
+    mne::test::new_row("latin1") << std::string("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a n=\"M\xFCller\">Gr\xF6\xDF"
+                                                "e</a>")
+                                 << std::string("<a n=[M\xC3\xBCller]>Gr\xC3\xB6\xC3\x9F"
+                                                "e</>");
+    mne::test::new_row("utf8 names") << std::string("<\xC3\xA9l\xC3\xA9"
+                                                    "ment attr\xC3\xAF=\"\xE2\x82\xAC\">\xE2\x82\xAC</\xC3\xA9l\xC3\xA9"
+                                                    "ment>")
+                                     << std::string("<\xC3\xA9l\xC3\xA9"
+                                                    "ment attr\xC3\xAF=[\xE2\x82\xAC]>\xE2\x82\xAC</>");
 }
 
 void TestBaseXml::readsWellFormedDocumentsLikeQt()
 {
-    QFETCH(QByteArray, document);
-    const std::string_view text(document.constData(), std::size_t(document.size()));
-    const std::optional<XMLElement> qt = qtTree(text);
-    QVERIFY(qt.has_value());
-    const Expected<XMLElement> ours = parse_xml(text);
-    QVERIFY2(ours.has_value(), ours ? "" : ours.error().what());
-    QVERIFY(same(*ours, *qt));
+    MNE_FETCH(std::string, document);
+    MNE_FETCH(std::string, expected);
+    const Expected<XMLElement> ours = parse_xml(document);
+    MNE_VERIFY2(ours.has_value(), ours ? "" : ours.error().what());
+    MNE_COMPARE(describe(*ours), expected);
 }
 
 //=============================================================================================================
 
 void TestBaseXml::rejectsMalformedDocumentsLikeQt_data()
 {
-    QTest::addColumn<QByteArray>("document");
-    QTest::newRow("empty") << QByteArray("");
-    QTest::newRow("only a comment") << QByteArray("<!-- x -->");
-    QTest::newRow("mismatched tags") << QByteArray("<a><b></a></b>");
-    QTest::newRow("unclosed") << QByteArray("<a><b></b>");
-    QTest::newRow("two roots") << QByteArray("<a/><b/>");
-    QTest::newRow("text after root") << QByteArray("<a/>x");
-    QTest::newRow("undeclared entity") << QByteArray("<a>&nbsp;</a>");
-    QTest::newRow("bare ampersand") << QByteArray("<a>a & b</a>");
-    QTest::newRow("lt in attribute") << QByteArray("<a v='<'/>");
-    QTest::newRow("unquoted attribute") << QByteArray("<a v=1/>");
-    QTest::newRow("duplicate attribute") << QByteArray("<a v='1' v='2'/>");
-    QTest::newRow("attributes not separated") << QByteArray("<a v='1'w='2'/>");
-    QTest::newRow("unterminated comment") << QByteArray("<a><!-- x </a>");
-    QTest::newRow("cdata end in text") << QByteArray("<a>]]></a>");
-    QTest::newRow("character reference to nul") << QByteArray("<a>&#0;</a>");
-    QTest::newRow("invalid utf8") << QByteArray("<a>\xFF</a>");
+    // Every one of them QXmlStreamReader found malformed
+    mne::test::add_column<std::string>("document");
+    mne::test::new_row("empty") << std::string("");
+    mne::test::new_row("only a comment") << std::string("<!-- x -->");
+    mne::test::new_row("mismatched tags") << std::string("<a><b></a></b>");
+    mne::test::new_row("unclosed") << std::string("<a><b></b>");
+    mne::test::new_row("two roots") << std::string("<a/><b/>");
+    mne::test::new_row("text after root") << std::string("<a/>x");
+    mne::test::new_row("undeclared entity") << std::string("<a>&nbsp;</a>");
+    mne::test::new_row("bare ampersand") << std::string("<a>a & b</a>");
+    mne::test::new_row("lt in attribute") << std::string("<a v='<'/>");
+    mne::test::new_row("unquoted attribute") << std::string("<a v=1/>");
+    mne::test::new_row("duplicate attribute") << std::string("<a v='1' v='2'/>");
+    mne::test::new_row("attributes not separated") << std::string("<a v='1'w='2'/>");
+    mne::test::new_row("unterminated comment") << std::string("<a><!-- x </a>");
+    mne::test::new_row("cdata end in text") << std::string("<a>]]></a>");
+    mne::test::new_row("character reference to nul") << std::string("<a>&#0;</a>");
+    mne::test::new_row("invalid utf8") << std::string("<a>\xFF</a>");
 }
 
 void TestBaseXml::rejectsMalformedDocumentsLikeQt()
 {
-    QFETCH(QByteArray, document);
-    const std::string_view text(document.constData(), std::size_t(document.size()));
-    QVERIFY(!qtTree(text).has_value());
-    const Expected<XMLElement> ours = parse_xml(text);
-    QVERIFY(!ours.has_value());
-    QCOMPARE(ours.error().code, ErrorCode::Format);
+    MNE_FETCH(std::string, document);
+    const Expected<XMLElement> ours = parse_xml(document);
+    MNE_VERIFY(!ours.has_value());
+    MNE_COMPARE(ours.error().code, ErrorCode::Format);
 }
 
 //=============================================================================================================
@@ -195,15 +164,15 @@ void TestBaseXml::rejectsMalformedDocumentsLikeQt()
 void TestBaseXml::findsAttributesAndChildrenByName()
 {
     const Expected<XMLElement> root = parse_xml("<egi:sensors xmlns:egi='u'><egi:sensor id='7'><x>1</x><x>2</x></egi:sensor></egi:sensors>");
-    QVERIFY(root.has_value());
-    QCOMPARE(root->local_name(), std::string_view("sensors"));
+    MNE_VERIFY(root.has_value());
+    MNE_COMPARE(root->local_name(), std::string_view("sensors"));
     const XMLElement* sensor = root->child("sensor");
-    QVERIFY(sensor != nullptr);
-    QCOMPARE(sensor->name, std::string("egi:sensor"));
-    QCOMPARE(*sensor->attribute("id"), std::string("7"));
-    QVERIFY(sensor->attribute("missing") == nullptr);
-    QCOMPARE(sensor->child("x")->text, std::string("1"));
-    QVERIFY(sensor->child("y") == nullptr);
+    MNE_VERIFY(sensor != nullptr);
+    MNE_COMPARE(sensor->name, std::string("egi:sensor"));
+    MNE_COMPARE(*sensor->attribute("id"), std::string("7"));
+    MNE_VERIFY(sensor->attribute("missing") == nullptr);
+    MNE_COMPARE(sensor->child("x")->text, std::string("1"));
+    MNE_VERIFY(sensor->child("y") == nullptr);
 }
 
 //=============================================================================================================
@@ -219,42 +188,41 @@ void TestBaseXml::readsDeeplyNestedDocuments()
     for (int i = 0; i < depth; ++i)
         document += "</a>";
     const Expected<XMLElement> root = parse_xml(document);
-    QVERIFY(root.has_value());
+    MNE_VERIFY(root.has_value());
     const XMLElement* element = &*root;
     for (int i = 1; i < depth; ++i)
         element = &element->children.front();
-    QCOMPARE(element->text, std::string("leaf"));
+    MNE_COMPARE(element->text, std::string("leaf"));
 }
 
 //=============================================================================================================
 
 void TestBaseXml::readsFilesAndNamesThemInErrors()
 {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const std::filesystem::path good = std::filesystem::path(dir.path().toStdString()) / "good.xml";
-    const std::filesystem::path bad = std::filesystem::path(dir.path().toStdString()) / "bad.xml";
-    QVERIFY(write_text_file(good, "<a><b>1</b></a>").has_value());
-    QVERIFY(write_text_file(bad, "<a>\n<b></a>").has_value());
+    const TemporaryDirectory dir("test_base_xml");
+    MNE_VERIFY(dir.is_valid());
+    const std::filesystem::path good = dir.file_path("good.xml");
+    const std::filesystem::path bad = dir.file_path("bad.xml");
+    MNE_VERIFY(write_text_file(good, "<a><b>1</b></a>").has_value());
+    MNE_VERIFY(write_text_file(bad, "<a>\n<b></a>").has_value());
 
     const Expected<XMLElement> read = read_xml_file(good);
-    QVERIFY(read.has_value());
-    QCOMPARE(read->child("b")->text, std::string("1"));
+    MNE_VERIFY(read.has_value());
+    MNE_COMPARE(read->child("b")->text, std::string("1"));
 
     const Expected<XMLElement> malformed = read_xml_file(bad);
-    QVERIFY(!malformed.has_value());
-    QCOMPARE(malformed.error().code, ErrorCode::Format);
+    MNE_VERIFY(!malformed.has_value());
+    MNE_COMPARE(malformed.error().code, ErrorCode::Format);
     const std::string message = malformed.error().what();
-    QVERIFY2(message.find("bad.xml") != std::string::npos && message.find("line 2") != std::string::npos, message.c_str());
+    MNE_VERIFY2(message.find("bad.xml") != std::string::npos && message.find("line 2") != std::string::npos, message.c_str());
 
-    const Expected<XMLElement> missing = read_xml_file(std::filesystem::path(dir.path().toStdString()) / "missing.xml");
-    QVERIFY(!missing.has_value());
-    QCOMPARE(missing.error().code, ErrorCode::Io);
+    const Expected<XMLElement> missing = read_xml_file(dir.file_path("missing.xml"));
+    MNE_VERIFY(!missing.has_value());
+    MNE_COMPARE(missing.error().code, ErrorCode::Io);
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-QTEST_GUILESS_MAIN(TestBaseXml)
-#include "test_base_xml.moc"
+MNE_TEST_MAIN(TestBaseXml, MNE_TEST_DATA(readsWellFormedDocumentsLikeQt), MNE_TEST_DATA(rejectsMalformedDocumentsLikeQt), MNE_TEST(findsAttributesAndChildrenByName), MNE_TEST(readsDeeplyNestedDocuments), MNE_TEST(readsFilesAndNamesThemInErrors))

@@ -15,15 +15,10 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/mne_test.h"
 #include <mne/base/process.h>
 #include <mne/base/shared_memory.h>
 #include <mne/base/string_utils.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-#include <QtTest>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -52,6 +47,11 @@ namespace
 {
 
 constexpr std::string_view kChild = "--child-write";
+#ifdef _WIN32
+constexpr const char* kSelf = "test_base_shared_memory.exe";
+#else
+constexpr const char* kSelf = "test_base_shared_memory";
+#endif
 constexpr std::string_view kText = "written by the child";
 
 /** @return A segment name unique to this process and @p tag. */
@@ -77,11 +77,9 @@ int child(const char* name)
 /**
  * @brief Tests SharedMemorySegment.
  */
-class TestBaseSharedMemory : public QObject
+class TestBaseSharedMemory
 {
-    Q_OBJECT
-
-private slots:
+public:
     void checksNames();
     void createsAndOpensASegment();
     void refusesATakenNameAndAMissingSegment();
@@ -94,20 +92,20 @@ private slots:
 
 void TestBaseSharedMemory::checksNames()
 {
-    QVERIFY(SharedMemorySegment::valid_name("mne123-4"));
-    QVERIFY(SharedMemorySegment::valid_name("a.b_c-D"));
-    QVERIFY(!SharedMemorySegment::valid_name(""));
-    QVERIFY(!SharedMemorySegment::valid_name("with/slash"));
-    QVERIFY(!SharedMemorySegment::valid_name("with space"));
-    QVERIFY(SharedMemorySegment::valid_name(std::string(SharedMemorySegment::kMaxNameLength, 'x')));
-    QVERIFY(!SharedMemorySegment::valid_name(std::string(SharedMemorySegment::kMaxNameLength + 1, 'x')));
+    MNE_VERIFY(SharedMemorySegment::valid_name("mne123-4"));
+    MNE_VERIFY(SharedMemorySegment::valid_name("a.b_c-D"));
+    MNE_VERIFY(!SharedMemorySegment::valid_name(""));
+    MNE_VERIFY(!SharedMemorySegment::valid_name("with/slash"));
+    MNE_VERIFY(!SharedMemorySegment::valid_name("with space"));
+    MNE_VERIFY(SharedMemorySegment::valid_name(std::string(SharedMemorySegment::kMaxNameLength, 'x')));
+    MNE_VERIFY(!SharedMemorySegment::valid_name(std::string(SharedMemorySegment::kMaxNameLength + 1, 'x')));
     const auto invalid = SharedMemorySegment::create("bad name", 64);
-    QVERIFY(!invalid);
-    QCOMPARE(invalid.error().code, ErrorCode::Format);
+    MNE_VERIFY(!invalid);
+    MNE_COMPARE(invalid.error().code, ErrorCode::Format);
     const auto empty = SharedMemorySegment::create(unique_name("e"), 0);
-    QVERIFY(!empty);
-    QCOMPARE(empty.error().code, ErrorCode::Format);
-    QVERIFY(!SharedMemorySegment::open("bad/name"));
+    MNE_VERIFY(!empty);
+    MNE_COMPARE(empty.error().code, ErrorCode::Format);
+    MNE_VERIFY(!SharedMemorySegment::open("bad/name"));
 }
 
 //=============================================================================================================
@@ -116,22 +114,22 @@ void TestBaseSharedMemory::createsAndOpensASegment()
 {
     const std::string name = unique_name("a");
     auto created = SharedMemorySegment::create(name, 10000);
-    QVERIFY2(created, created ? "" : created.error().what());
-    QVERIFY(created->valid());
-    QVERIFY(created->owner());
-    QCOMPARE(created->name(), name);
-    QCOMPARE(created->bytes().size(), std::size_t{10000});
-    QVERIFY(std::ranges::all_of(created->bytes(), [](std::byte b) { return b == std::byte{0}; }));
+    MNE_VERIFY2(created, created ? "" : created.error().what());
+    MNE_VERIFY(created->valid());
+    MNE_VERIFY(created->owner());
+    MNE_COMPARE(created->name(), name);
+    MNE_COMPARE(created->bytes().size(), std::size_t{10000});
+    MNE_VERIFY(std::ranges::all_of(created->bytes(), [](std::byte b) { return b == std::byte{0}; }));
     created->bytes()[123] = std::byte{42};
 
     auto opened = SharedMemorySegment::open(name);
-    QVERIFY2(opened, opened ? "" : opened.error().what());
-    QVERIFY(!opened->owner());
-    QVERIFY(opened->bytes().size() >= std::size_t{10000});
-    QCOMPARE(opened->bytes()[123], std::byte{42});
+    MNE_VERIFY2(opened, opened ? "" : opened.error().what());
+    MNE_VERIFY(!opened->owner());
+    MNE_VERIFY(opened->bytes().size() >= std::size_t{10000});
+    MNE_COMPARE(opened->bytes()[123], std::byte{42});
     opened->bytes()[7] = std::byte{9};
     const SharedMemorySegment& constant = *created;
-    QCOMPARE(constant.bytes()[7], std::byte{9});
+    MNE_COMPARE(constant.bytes()[7], std::byte{9});
 }
 
 //=============================================================================================================
@@ -140,13 +138,13 @@ void TestBaseSharedMemory::refusesATakenNameAndAMissingSegment()
 {
     const std::string name = unique_name("b");
     auto created = SharedMemorySegment::create(name, 64);
-    QVERIFY(created);
+    MNE_VERIFY(created);
     const auto again = SharedMemorySegment::create(name, 64);
-    QVERIFY(!again);
-    QCOMPARE(again.error().code, ErrorCode::Io);
+    MNE_VERIFY(!again);
+    MNE_COMPARE(again.error().code, ErrorCode::Io);
     const auto missing = SharedMemorySegment::open(unique_name("missing"));
-    QVERIFY(!missing);
-    QCOMPARE(missing.error().code, ErrorCode::NotFound);
+    MNE_VERIFY(!missing);
+    MNE_COMPARE(missing.error().code, ErrorCode::NotFound);
 }
 
 //=============================================================================================================
@@ -156,13 +154,13 @@ void TestBaseSharedMemory::removesTheNameWithItsCreator()
     const std::string name = unique_name("c");
     {
         auto created = SharedMemorySegment::create(name, 64);
-        QVERIFY(created);
+        MNE_VERIFY(created);
     }
     const auto gone = SharedMemorySegment::open(name);
-    QVERIFY(!gone);
-    QCOMPARE(gone.error().code, ErrorCode::NotFound);
+    MNE_VERIFY(!gone);
+    MNE_COMPARE(gone.error().code, ErrorCode::NotFound);
     // The name can be taken again
-    QVERIFY(SharedMemorySegment::create(name, 64));
+    MNE_VERIFY(SharedMemorySegment::create(name, 64));
 }
 
 //=============================================================================================================
@@ -171,21 +169,21 @@ void TestBaseSharedMemory::movesTheMapping()
 {
     const std::string name = unique_name("d");
     auto created = SharedMemorySegment::create(name, 256);
-    QVERIFY(created);
+    MNE_VERIFY(created);
     SharedMemorySegment moved(std::move(*created));
-    QVERIFY(moved.valid());
-    QVERIFY(!created->valid()); // NOLINT(bugprone-use-after-move): the moved-from segment is empty by contract
-    QVERIFY(created->name().empty());
+    MNE_VERIFY(moved.valid());
+    MNE_VERIFY(!created->valid()); // NOLINT(bugprone-use-after-move): the moved-from segment is empty by contract
+    MNE_VERIFY(created->name().empty());
     SharedMemorySegment assigned;
-    QVERIFY(!assigned.valid());
-    QVERIFY(assigned.bytes().empty());
+    MNE_VERIFY(!assigned.valid());
+    MNE_VERIFY(assigned.bytes().empty());
     assigned = std::move(moved);
-    QVERIFY(assigned.valid());
-    QVERIFY(assigned.owner());
-    QCOMPARE(assigned.name(), name);
-    QVERIFY(SharedMemorySegment::open(name));
+    MNE_VERIFY(assigned.valid());
+    MNE_VERIFY(assigned.owner());
+    MNE_COMPARE(assigned.name(), name);
+    MNE_VERIFY(SharedMemorySegment::open(name));
     assigned = SharedMemorySegment();
-    QVERIFY(!SharedMemorySegment::open(name));
+    MNE_VERIFY(!SharedMemorySegment::open(name));
 }
 
 //=============================================================================================================
@@ -194,12 +192,12 @@ void TestBaseSharedMemory::sharesTheBytesWithAnotherProcess()
 {
     const std::string name = unique_name("p");
     auto created = SharedMemorySegment::create(name, 4096);
-    QVERIFY(created);
+    MNE_VERIFY(created);
     const ProcessResult child =
-        run_process(path_from_utf8(QCoreApplication::applicationFilePath().toStdString()), std::vector<std::string>{std::string(kChild), name});
-    QVERIFY2(child.ok(), child.std_err.c_str());
+        run_process(executable_dir() / kSelf, std::vector<std::string>{std::string(kChild), name});
+    MNE_VERIFY2(child.ok(), child.std_err.c_str());
     const std::string_view written(reinterpret_cast<const char*>(created->bytes().data()), kText.size());
-    QVERIFY(written == kText);
+    MNE_VERIFY(written == kText);
 }
 
 //=============================================================================================================
@@ -211,9 +209,6 @@ int main(int argc, char* argv[])
     if (argc > 2 && std::string_view(argv[1]) == kChild) {
         return child(argv[2]);
     }
-    QCoreApplication app(argc, argv);
-    TestBaseSharedMemory test;
-    return QTest::qExec(&test, argc, argv);
+    using MneTestSuite = TestBaseSharedMemory;
+    return mne::test::run<TestBaseSharedMemory>("TestBaseSharedMemory", {MNE_TEST(checksNames), MNE_TEST(createsAndOpensASegment), MNE_TEST(refusesATakenNameAndAMissingSegment), MNE_TEST(removesTheNameWithItsCreator), MNE_TEST(movesTheMapping), MNE_TEST(sharesTheBytesWithAnotherProcess)}, argc, argv);
 }
-
-#include "test_base_shared_memory.moc"
