@@ -1290,6 +1290,23 @@ void test_shell()
     static_cast<void>(shell.frame(target_of(1280, 800)));
     click(shell, shell.region_rect("alert.acknowledge.coil")->center());
     CHECK(commands.back() == "alert.acknowledge.coil");
+
+    // Eleven steps in a narrow window: the current one keeps its label, the others are their numbers, all of them targets
+    std::vector<WorkflowStep> many;
+    for (int i = 0; i < 11; ++i) {
+        WorkflowStep step;
+        step.id = "s" + std::to_string(i);
+        step.label = "Step number " + std::to_string(i);
+        step.state = i < 10 ? WorkflowStep::State::Done : WorkflowStep::State::Current;
+        many.push_back(step);
+    }
+    shell.set_steps(many);
+    shell.set_view_size(1100.0, 800.0);
+    static_cast<void>(shell.frame(target_of(1100, 800)));
+    for (const WorkflowStep& step : many) {
+        CHECK(shell.region_rect("step." + step.id).has_value());
+    }
+    CHECK(shell.region_rect("step.s10") && shell.region_rect("step.s0") && shell.region_rect("step.s10")->width > shell.region_rect("step.s0")->width + 40.0);
     shell.attach(nullptr);
 }
 

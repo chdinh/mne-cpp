@@ -29,6 +29,7 @@
 #include <format>
 #include <functional>
 #include <utility>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -1894,15 +1895,39 @@ DisplayList WorkbenchShell::draw_top(const Rect& r)
         canvas.draw_line({x - 11.5, cy - 14.0}, {x - 11.5, cy + 14.0});
         const Font currentFont = t.font(t.font_size, true);
         const Font stepFont = t.font(t.font_size);
-        // Shorter connectors when the steps do not fit as they are
+        // Shorter connectors when the steps do not fit as they are; when they do not fit so either, the steps farthest
+        // from the current one lose their labels, until all fit: every step stays a target, named by its tooltip
         const bool compact = x + stepsWidth > right;
         const double connector = compact ? 8.0 : 16.0;
         const double after = compact ? 8.0 : 12.0;
-        for (std::size_t i = 0; i < m_steps.size(); ++i) {
+        const std::size_t count = m_steps.size();
+        std::vector<double> labelWidths(count);
+        std::vector<bool> labelled(count, true);
+        std::size_t currentIndex = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const bool current = m_steps[i].state == WorkflowStep::State::Current;
+            labelWidths[i] = painter.text_width(current ? currentFont : stepFont, m_steps[i].label) + 1.0;
+            currentIndex = current ? i : currentIndex;
+        }
+        const auto total = [&]() {
+            double width = 0.0;
+            for (std::size_t i = 0; i < count; ++i) {
+                width += (labelled[i] ? 30.0 + labelWidths[i] : 22.0) + after + (i + 1 < count ? connector + after : 0.0);
+            }
+            return width;
+        };
+        for (std::size_t distance = count; distance > 0 && x + total() > right; --distance) {
+            for (const std::size_t i : {currentIndex + distance, currentIndex >= distance ? currentIndex - distance : count}) {
+                if (i < count) {
+                    labelled[i] = false;
+                }
+            }
+        }
+        for (std::size_t i = 0; i < count; ++i) {
             const WorkflowStep& step = m_steps[i];
             const bool current = step.state == WorkflowStep::State::Current;
-            const double labelWidth = painter.text_width(current ? currentFont : stepFont, step.label) + 1.0;
-            const double w = 22.0 + 8.0 + labelWidth;
+            const double labelWidth = labelled[i] ? labelWidths[i] : 0.0;
+            const double w = labelled[i] ? 22.0 + 8.0 + labelWidth : 22.0;
             if (x + w > right) {
                 break;
             }
@@ -1947,8 +1972,10 @@ DisplayList WorkbenchShell::draw_top(const Rect& r)
                     painter.text(Rect{c.x - 10.0, c.y - 10.0, 20.0, 20.0}, "!", t.font(t.caption_font_size, true), t.warning, Align::Center);
                     break;
             }
-            painter.text(Rect{x + 30.0, r.y, labelWidth, r.height}, step.label, current ? currentFont : stepFont,
-                         current ? t.accent_foreground : (step.state == WorkflowStep::State::Upcoming ? t.muted_text : t.text));
+            if (labelled[i]) {
+                painter.text(Rect{x + 30.0, r.y, labelWidth, r.height}, step.label, current ? currentFont : stepFont,
+                             current ? t.accent_foreground : (step.state == WorkflowStep::State::Upcoming ? t.muted_text : t.text));
+            }
             if (s.focused) {
                 painter.focus_ring(cell, 16.0);
             }
