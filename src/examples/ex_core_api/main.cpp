@@ -95,7 +95,6 @@ void write_sensor_figure(const Info& info)
     BrainSnapshot snapshot;
     std::vector<Eigen::Vector3f> eeg;
     eeg.reserve(info.chs.size());
-    Eigen::Vector3f center = Eigen::Vector3f::Zero();
     int magnetometers = 0;
     for (const ChannelInfo& ch : info.chs) {
         if (ch.kind == FIFFV_MEG_CH && ch.unit == FIFF_UNIT_T) {
@@ -107,7 +106,6 @@ void write_sensor_figure(const Info& info)
             coil.block<3, 1>(0, 3) = ch.chpos.r0;
             const Eigen::Matrix4f head = info.dev_head_t.trans * coil;
             snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), MeshFactory::createPlate(head.block<3, 1>(0, 3), head, megColor, 0.014f));
-            center += head.block<3, 1>(0, 3);
             ++magnetometers;
             placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
         } else if (ch.kind == FIFFV_EEG_CH) {
@@ -146,7 +144,7 @@ void write_sensor_figure(const Info& info)
     // Sensors are drawn translucent with a glow, as in the brain view, so they show on its black background
     const Color background = Color::black();
     const Color text{230, 230, 230};
-    snapshot.set_camera(center / static_cast<float>(std::max(magnetometers, 1)), 0.3f);
+    snapshot.fit_camera();
 
     // From the front and from the left, side by side under a legend
     const FontTextMetrics metrics(FontLibrary::shared());
@@ -154,7 +152,8 @@ void write_sensor_figure(const Info& info)
     constexpr double kWidth = 480.0;
     constexpr double kHeight = 440.0;
     constexpr double kLegend = 36.0;
-    Canvas canvas(2 * kWidth, kLegend + kHeight, background);
+    constexpr double kCaption = 32.0;
+    Canvas canvas(2 * kWidth, kLegend + kHeight + kCaption, background);
     canvas.set_antialiasing(true);
     canvas.set_font(font);
     const std::array<std::pair<Color, std::string>, 5> legend{{{megColor, std::format("{} MEG sensors", magnetometers)},
@@ -178,7 +177,7 @@ void write_sensor_figure(const Info& info)
         const double left = static_cast<double>(i) * kWidth;
         canvas.draw_image(Rect{left, kLegend, kWidth, kHeight}, image, true);
         canvas.set_pen(text);
-        canvas.draw_text(Rect{left, kLegend + kHeight - 28.0, kWidth, 24.0}, Align::HCenter | Align::VCenter, views[i].second);
+        canvas.draw_text(Rect{left, kLegend + kHeight, kWidth, kCaption}, Align::HCenter | Align::VCenter, views[i].second);
     }
     placement.save(FigureWriter::save(canvas.take(), "sensors_head",
                                       std::format("The {} MEG sensor locations moved into head coordinates with dev_head_t, the EEG electrodes and the "
