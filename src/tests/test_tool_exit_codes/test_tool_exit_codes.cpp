@@ -48,6 +48,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <format>
@@ -351,6 +352,9 @@ public:
     void invalidListSourceSpaceInputs();
     void invalidCmneModes();
     void projectorJsonDistinguishesEmptyFromError();
+    void bundledCoilGeometry();
+    void changeEvokedCount();
+    void volumeTransformChain();
     void validFiffFileOperations();
 
 private:
@@ -979,6 +983,104 @@ void TestToolExitCodes::projectorJsonDistinguishesEmptyFromError()
 
 //=============================================================================================================
 
+void TestToolExitCodes::bundledCoilGeometry()
+{
+    const auto list = findTool("mne_list_coil_def");
+    if (list.empty()) {
+        MNE_SKIP("mne_list_coil_def not built");
+    }
+    const auto run = runToolCaptured(list, {"--json"});
+    MNE_VERIFY2(run.exitCode == 0, run.describe());
+    const auto result = mne::JSONDocument::from_json(run.stdOut).object();
+    const auto coils = result.value("coils").to_array();
+    // MNE-Python 1.13.2: Vectorview T1 planar gradiometer, normal integration rule.
+    const auto coil = std::ranges::find_if(coils, [](const auto& entry) {
+        return entry["type"].to_int() == 3012 && entry["accuracy"].to_string() == "normal";
+    });
+    MNE_VERIFY(coil != coils.end());
+    MNE_COMPARE((*coil)["class"].to_string(), std::string_view("PLANAR_GRAD"));
+    MNE_COMPARE((*coil)["points"].to_int(), 4);
+    MNE_VERIFY(std::abs((*coil)["base"].to_double() - 0.0168) < 1e-8);
+    MNE_VERIFY(std::abs((*coil)["size"].to_double() - 0.02639) < 1e-8);
+}
+
+//=============================================================================================================
+
+void TestToolExitCodes::changeEvokedCount()
+{
+    const auto change = findTool("mne_change_nave");
+    const auto summary = findTool("mne_evoked_data_summary");
+    if (change.empty() || summary.empty()) {
+        MNE_SKIP("Evoked tools not built");
+    }
+    const std::string input = MNE_CPP_SOURCE_DIR "/tests/test_tool_preproc_helpers/data/evoked_nobase-ave.fif";
+    const auto output = mne::utf8_from_path(m_tempDir.file_path("changed-ave.fif"));
+    const mne::StringList args{"--json", "--meas", input, "--out", output};
+    for (const auto& options : std::vector<mne::StringList>{{"--nave", "0"}, {"--nave", "2.5"}, {"--nave", "17", "--set", "bad"}, {"--nave", "17", "--set", "2"}}) {
+        const auto rejected = runToolCaptured(change, args + options);
+        MNE_VERIFY2(rejected.failedCleanly(), rejected.describe());
+        MNE_VERIFY(rejected.stdOut.empty());
+        MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(output)));
+    }
+    const auto saved = runToolCaptured(change, args + mne::StringList{"--nave", "17", "--set", "1"});
+    MNE_VERIFY2(saved.exitCode == 0, saved.describe());
+    const auto result = mne::JSONDocument::from_json(saved.stdOut).object();
+    MNE_COMPARE(result.value("previous_nave").to_int(), 5);
+    MNE_COMPARE(result.value("comment").to_string(), std::string_view("Code 2"));
+    MNE_COMPARE(result.value("set").to_int(), 1);
+    MNE_COMPARE(result.value("nave").to_int(), 17);
+
+    // MNE-Python 1.13.2 read_evokeds(proj=False): Code 1 and Code 2, 81 samples at 200 Hz.
+    const auto reread = runToolCaptured(summary, {"--json", "--meas", output});
+    MNE_VERIFY2(reread.exitCode == 0, reread.describe());
+    const auto sets = mne::JSONDocument::from_json(reread.stdOut).object().value("sets").to_array();
+    MNE_COMPARE(sets.size(), std::size_t(2));
+    MNE_COMPARE(sets[0]["nave"].to_int(), 11);
+    MNE_COMPARE(sets[1]["nave"].to_int(), 17);
+    MNE_COMPARE(sets[1]["samples"].to_int(), 81);
+    MNE_COMPARE(sets[1]["sfreq"].to_double(), 200.0);
+    MNE_VERIFY(std::abs(sets[1]["tmin"].to_double() + 0.1) < 1e-7);
+}
+
+//=============================================================================================================
+
+void TestToolExitCodes::volumeTransformChain()
+{
+    const auto collect = findTool("mne_collect_transforms");
+    if (collect.empty()) {
+        MNE_SKIP("mne_collect_transforms not built");
+    }
+    const auto volume = mne::utf8_from_path(m_tempDir.file_path("T1.mgz"));
+    const auto output = mne::utf8_from_path(m_tempDir.file_path("volume-trans.fif"));
+    MNE_VERIFY(mne::test::copy_file(MNE_CPP_SOURCE_DIR "/tests/test_mne_setup_mri/data/T1.mgz", volume));
+    const mne::StringList args{"--json", "--mgh", volume, "--out", output};
+    const auto incomplete = runToolCaptured(collect, args);
+    MNE_VERIFY2(incomplete.failedCleanly(), incomplete.describe());
+    MNE_VERIFY(incomplete.stdOut.empty());
+    MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(output)));
+    MNE_VERIFY(std::filesystem::create_directory(m_tempDir.file_path("transforms")));
+    MNE_VERIFY(mne::test::copy_file(MNE_CPP_SOURCE_DIR "/tests/test_fiff_core_python/data/sample-talairach.xfm", mne::utf8_from_path(m_tempDir.file_path("transforms/talairach.xfm"))));
+    const auto saved = runToolCaptured(collect, args);
+    MNE_VERIFY2(saved.exitCode == 0, saved.describe());
+    const auto links = mne::JSONDocument::from_json(saved.stdOut).object().value("transforms").to_array();
+    MNE_COMPARE(links.size(), std::size_t(4));
+    // Synthetic MRI centre (1, -2, 3) mm, then the sample XFM in mm. FIFF and JSON use metres.
+    MNE_COMPARE(links[0]["from"].to_int(), 5);
+    MNE_COMPARE(links[0]["to"].to_int(), 2002);
+    const auto shift = links[0]["matrix"].to_array();
+    MNE_VERIFY(std::abs(shift[0][3].to_double() - 0.001) < 1e-9);
+    MNE_VERIFY(std::abs(shift[1][3].to_double() + 0.002) < 1e-9);
+    MNE_VERIFY(std::abs(shift[2][3].to_double() - 0.003) < 1e-9);
+    MNE_COMPARE(links[1]["from"].to_int(), 2002);
+    MNE_COMPARE(links[1]["to"].to_int(), 2003);
+    MNE_VERIFY(std::abs(links[1]["matrix"][1][3].to_double() + 0.019815094) < 1e-8);
+    MNE_COMPARE(links[2]["to"].to_int(), 2004);
+    MNE_COMPARE(links[3]["to"].to_int(), 2005);
+    MNE_VERIFY(std::filesystem::file_size(mne::path_from_utf8(output)) > 0);
+}
+
+//=============================================================================================================
+
 void TestToolExitCodes::validFiffFileOperations()
 {
     const std::string dataDir = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/";
@@ -1049,4 +1151,4 @@ void TestToolExitCodes::validFiffFileOperations()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestToolExitCodes, MNE_TEST(everyToolHasContractRow), MNE_TEST_DATA(helpNamesTool), MNE_TEST_DATA(versionReportsRelease), MNE_TEST_DATA(unknownOptionFails), MNE_TEST_DATA(missingRequiredInputFails), MNE_TEST_DATA(missingOptionReportedBeforeFileAccess), MNE_TEST_DATA(nonexistentInputFileFails), MNE_TEST_DATA(rejectedFileOperations), MNE_TEST(invalidListSourceSpaceInputs), MNE_TEST(invalidCmneModes), MNE_TEST(projectorJsonDistinguishesEmptyFromError), MNE_TEST(validFiffFileOperations))
+MNE_TEST_MAIN(TestToolExitCodes, MNE_TEST(everyToolHasContractRow), MNE_TEST_DATA(helpNamesTool), MNE_TEST_DATA(versionReportsRelease), MNE_TEST_DATA(unknownOptionFails), MNE_TEST_DATA(missingRequiredInputFails), MNE_TEST_DATA(missingOptionReportedBeforeFileAccess), MNE_TEST_DATA(nonexistentInputFileFails), MNE_TEST_DATA(rejectedFileOperations), MNE_TEST(invalidListSourceSpaceInputs), MNE_TEST(invalidCmneModes), MNE_TEST(projectorJsonDistinguishesEmptyFromError), MNE_TEST(bundledCoilGeometry), MNE_TEST(changeEvokedCount), MNE_TEST(volumeTransformChain), MNE_TEST(validFiffFileOperations))

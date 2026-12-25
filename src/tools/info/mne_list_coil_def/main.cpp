@@ -103,7 +103,8 @@ int main(int argc, char* argv[])
     if (coildefName.empty()) {
         // Try standard locations
         const std::string appDir = utf8_from_path(executable_dir());
-        const StringList searchPaths = {appDir + "/../resources/coil_def.dat",
+        const StringList searchPaths = {utf8_from_path(resource_path("general/coilDefinitions/coil_def.dat")),
+                                        appDir + "/../resources/coil_def.dat",
                                         appDir + "/resources/coil_def.dat",
                                         appDir + "/coil_def.dat"};
 

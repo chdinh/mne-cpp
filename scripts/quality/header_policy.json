@@ -129,7 +129,7 @@
       "src/apps": 59,
       "src/examples": 78,
       "src/tests": 289,
-      "src/tools": 76
+      "src/tools": 74
     },
     "eigen": {
       "$comment": "D73: installed headers directly exposing Eigen, per library. Lower on every migration; zero before the 3.0 ABI freeze.",

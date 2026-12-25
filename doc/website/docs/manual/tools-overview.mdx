@@ -22,7 +22,9 @@ codes of the readers (`io`, `format`, `not_found`, `unsupported`, `invalid_argum
 [mne_show_fiff](tools-show-fiff.mdx), [mne_list_proj](tools-list-proj.mdx),
 [mne_evoked_data_summary](tools-evoked-data-summary.mdx), [mne_compare_fif_files](tools-compare-fif-files.mdx),
 [mne_check_eeg_locations](tools-check-eeg-locations.mdx), [mne_list_coil_def](tools-list-coil-def.mdx),
-[mne_check_surface](tools-check-surface.mdx) and [mne_show_mna](tools-show-mna.mdx). Long-running tools such as [mne_make_morph_maps](tools-make-morph-maps.mdx) take
+[mne_check_surface](tools-check-surface.mdx), [mne_show_mna](tools-show-mna.mdx) and
+[mne_collect_transforms](tools-collect-transforms.mdx). [mne_change_nave](tools-change-nave.mdx) also reports the
+selected condition and old and new counts as JSON. Long-running tools such as [mne_make_morph_maps](tools-make-morph-maps.mdx) take
 `--progress json` and report progress as JSON lines `{"type": "progress", "progress", "total", "message"}` on standard
 error.
 

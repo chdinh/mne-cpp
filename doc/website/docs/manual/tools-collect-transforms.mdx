@@ -25,11 +25,19 @@ mne_collect_transforms [options]
 | `--meas <name>` | MEG measurement file (device→head transform) |
 | `--mri <name>` | FIFF MRI description or `-trans.fif` file (MRI→head transform; without `--mgh` also the Talairach chain stored in it) |
 | `--mgh <name>` | mgh/mgz MRI volume; its centre and `transforms/talairach.xfm` next to it give the surface RAS→RAS→MNI→Talairach chain |
-| `--out <name>` | Output file name |
+| `--out <name>` | Optional output FIFF file. Omit to inspect the transforms without writing a file. |
+| `--json` | Return `transforms` and, if written, `out`. Each transform contains FIFF frame IDs `from` and `to` and a 4×4 `matrix` by row. |
+| `--describe-json` | Print the input and result schemas and exit. |
 | `--help` | Print help |
 | `--version` | Print version |
 
-At least one of `--meas`, `--mri` or `--mgh` must be specified.
+Specify at least one of `--meas`, `--mri` or `--mgh`. With `--mgh`, a missing or unreadable
+`transforms/talairach.xfm` stops the command before it writes an incomplete chain.
+
+Use the frame IDs to choose the mapping: the coregistration is stored **head → MRI** even if the
+input describes the inverse. Multiply the JSON matrix by a column `[x, y, z, 1]` in **metres**.
+The text table shows translations in millimetres instead. The last two Talairach mappings are
+alternatives selected by MNI z, not successive steps.
 
 ## Description
 

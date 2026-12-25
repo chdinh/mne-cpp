@@ -22,8 +22,10 @@ mne_change_nave [options]
 | Option | Description |
 |---|---|
 | `--meas <file>` | Input evoked FIFF file |
-| `--nave <value>` | New nave value |
-| `--set <index>` | Which evoked set index to modify (default: 0) |
+| `--nave <value>` | Required positive integer number of epochs averaged. Does not rescale the samples. |
+| `--set <index>` | Zero-based set index (default: 0). Subtract one from the set number shown by `mne_evoked_data_summary`. |
+| `--json` | Return `out`, zero-based `set`, `comment`, `previous_nave` and `nave` after writing the file. |
+| `--describe-json` | Print the input and result schemas and exit. |
 | `--out <file>` | Output FIFF file |
 | `--help` | Print help |
 | `--version` | Print version |

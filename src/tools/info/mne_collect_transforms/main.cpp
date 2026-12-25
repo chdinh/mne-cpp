@@ -21,16 +21,11 @@
 #include <mne/mri/mri.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <filesystem>
+#include <format>
 #include <print>
 #include <string>
 #include <vector>
@@ -71,7 +66,16 @@ int main(int argc, char* argv[])
     parser.add_option({{"meas"}, "MEG measurement file (device->head transform).", "name", {}, CommandLineValueInfo::input_file()});
     parser.add_option({{"mri"}, "FIFF MRI description or -trans.fif file (MRI->head transform and, without --mgh, the Talairach chain).", "name", {}, CommandLineValueInfo::input_file()});
     parser.add_option({{"mgh"}, "mgh/mgz MRI volume; its centre and transforms/talairach.xfm give the Talairach chain.", "name", {}, CommandLineValueInfo::input_file()});
-    parser.add_option({{"out"}, "Output file name.", "name", {}, CommandLineValueInfo::output_file(true)});
+    parser.add_option({{"out"}, "Optional output FIFF file.", "name", {}, CommandLineValueInfo::output_file()});
+    const JSONObject rowSchema{{"type", "array"}, {"minItems", 4}, {"maxItems", 4}, {"items", JSONObject{{"type", "number"}}}};
+    const JSONObject matrixSchema{{"type", "array"}, {"minItems", 4}, {"maxItems", 4}, {"items", rowSchema}, {"description", "Homogeneous affine by row, applied to column vectors in metres."}};
+    const JSONObject transform{{"type", "object"},
+                               {"properties", JSONObject{{"from", JSONObject{{"type", "integer"}, {"description", "Source FIFF coordinate frame."}}}, {"to", JSONObject{{"type", "integer"}, {"description", "Destination FIFF coordinate frame."}}}, {"matrix", matrixSchema}}},
+                               {"required", JSONArray{"from", "to", "matrix"}}};
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties", JSONObject{{"out", JSONObject{{"type", "string"}}}, {"transforms", JSONObject{{"type", "array"}, {"minItems", 1}, {"items", transform}}}}},
+                                      {"required", JSONArray{"transforms"}}});
+    parser.set_effects({"observe", "write_file"});
     parser.process(argc, argv, "mne_collect_transforms", PROGRAM_VERSION);
 
     const std::string measName = parser.value("meas");
@@ -79,17 +83,17 @@ int main(int argc, char* argv[])
     const std::string mghName = parser.value("mgh");
     const std::string outName = parser.value("out");
     if (measName.empty() && mriName.empty() && mghName.empty()) {
-        Log::critical("At least one of --meas, --mri or --mgh must be specified.");
-        std::print("{}", parser.help_text("mne_collect_transforms"));
-        return 1;
+        if (!parser.json_output()) {
+            std::print("{}", parser.help_text("mne_collect_transforms"));
+        }
+        return parser.fail("usage", "At least one of --meas, --mri or --mgh must be specified.");
     }
 
     mne::Transform devHeadT;
     if (!measName.empty()) {
         const auto read = read_trans(path_from_utf8(measName), FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD);
         if (!read) {
-            Log::critical("{}", read.error().what());
-            return 1;
+            return parser.fail(read.error());
         }
         devHeadT = *read;
     }
@@ -100,24 +104,25 @@ int main(int argc, char* argv[])
         std::vector<mne::Transform> volumeTrans;
         const std::filesystem::path mriDir = std::filesystem::absolute(path_from_utf8(mghName)).lexically_normal().parent_path();
         if (!MGHReader::read(mghName, volume, volumeTrans, utf8_from_path(mriDir))) {
-            Log::critical("Cannot read {}", mghName);
-            return 1;
+            return parser.fail("io", std::format("Cannot read {}", mghName));
         }
         for (const mne::Transform& t : volumeTrans) {
             if (t.from == FIFFV_COORD_MRI && t.to == FIFFV_MNE_COORD_RAS) {
                 chain.surf_RAS_RAS_t = t;
             }
         }
-        // FreeSurfer keeps the Talairach transform next to the volume (MNE-C mne_mri_get_mgh_xform_file_name).
-        if (!chain.addTalairach(read_mni_transform(mriDir / "transforms" / "talairach.xfm"))) {
-            Log::warning("No Talairach transform found for {}", mghName);
+        if (chain.surf_RAS_RAS_t.empty()) {
+            return parser.fail("format", std::format("No surface RAS to scanner RAS transform in {}", mghName));
+        }
+        const auto xfm = mriDir / "transforms" / "talairach.xfm";
+        if (!chain.addTalairach(read_mni_transform(xfm))) {
+            return parser.fail("format", std::format("Cannot read the Talairach transform from {}", utf8_from_path(xfm)), "Use the volume in the subject's FreeSurfer mri directory.");
         }
     }
     if (!mriName.empty()) {
         TransformSet fromFile;
         if (read_trans_chain(path_from_utf8(mriName), fromFile) < 0 || fromFile.head_surf_RAS_t.empty()) {
-            Log::critical("No MRI->head transform in {}", mriName);
-            return 1;
+            return parser.fail("format", std::format("No MRI->head transform in {}", mriName));
         }
         chain.head_surf_RAS_t = fromFile.head_surf_RAS_t;
         if (mghName.empty()) {
@@ -125,27 +130,40 @@ int main(int argc, char* argv[])
         }
     }
 
+    auto links = chain.links();
     if (!devHeadT.empty()) {
-        printTransform(devHeadT);
+        links.insert(links.begin(), devHeadT);
     }
-    for (const mne::Transform* t : {&chain.head_surf_RAS_t, &chain.surf_RAS_RAS_t, &chain.RAS_MNI_tal_t, &chain.MNI_tal_tal_gtz_t, &chain.MNI_tal_tal_ltz_t}) {
-        if (!t->empty()) {
-            printTransform(*t);
+    JSONArray transforms;
+    for (const auto& t : links) {
+        if (!parser.json_output()) {
+            printTransform(t);
+            continue;
         }
+        JSONArray matrix;
+        for (int i = 0; i < 4; ++i) {
+            JSONArray row;
+            for (int j = 0; j < 4; ++j) {
+                row.append(static_cast<double>(t.trans(i, j)));
+            }
+            matrix.append(row);
+        }
+        transforms.append(JSONObject{{"from", t.from}, {"to", t.to}, {"matrix", matrix}});
     }
 
+    JSONObject result{{"transforms", transforms}};
     if (!outName.empty()) {
         auto outStream = FIFFStream::start_file(path_from_utf8(outName));
         if (!outStream) {
-            Log::critical("Cannot open output file: {}", outName);
-            return 1;
+            return parser.fail("io", std::format("Cannot open output file: {}", outName));
         }
-        if (!devHeadT.empty()) {
-            outStream->write_coord_trans(devHeadT);
+        for (const auto& t : links) {
+            outStream->write_coord_trans(t);
         }
-        write_trans_chain(*outStream, chain);
         outStream->end_file();
         Log::info("Written {}", outName);
+        result.insert("out", outName);
     }
+    parser.print_result(result);
     return 0;
 }

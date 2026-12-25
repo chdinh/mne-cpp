@@ -20,15 +20,11 @@
 #include <mne/io/io.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <format>
+#include <limits>
 #include <string>
 
 //=============================================================================================================
@@ -50,54 +46,53 @@ int main(int argc, char* argv[])
     CommandLineParser parser("Modify the n_ave (nave) field in evoked data.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"meas"}, "Input evoked FIFF file.", "file", {}});
-    parser.add_option({{"nave"}, "New nave value.", "value", {}});
-    parser.add_option({{"set"}, "Which evoked set index to modify.", "index", "0"});
-    parser.add_option({{"out"}, "Output FIFF file.", "file", {}});
+    auto count = CommandLineValueInfo::integer(1, std::numeric_limits<int>::max());
+    count.required = true;
+    parser.add_option({{"meas"}, "Input evoked FIFF file.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"nave"}, "New number of averaged epochs (positive integer).", "value", {}, count});
+    parser.add_option({{"set"}, "Zero-based index of the evoked set to modify.", "index", "0", CommandLineValueInfo::integer(0, std::numeric_limits<int>::max())});
+    parser.add_option({{"out"}, "Output FIFF file.", "file", {}, CommandLineValueInfo::output_file(true)});
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties", JSONObject{{"out", JSONObject{{"type", "string"}}}, {"set", JSONObject{{"type", "integer"}, {"minimum", 0}, {"description", "Zero-based set index."}}}, {"comment", JSONObject{{"type", "string"}}}, {"previous_nave", JSONObject{{"type", "integer"}}}, {"nave", JSONObject{{"type", "integer"}, {"minimum", 1}}}}},
+                                      {"required", JSONArray{"out", "set", "comment", "previous_nave", "nave"}}});
+    parser.set_effects({"write_file"});
     parser.process(argc, argv, "mne_change_nave", PROGRAM_VERSION);
 
     const std::string measFile = parser.value("meas");
     const std::string outFile = parser.value("out");
 
     if (measFile.empty()) {
-        Log::critical("--meas is required.");
-        return 1;
+        return parser.fail("usage", "--meas is required.");
     }
-    if (!parser.is_set("nave")) {
-        Log::critical("--nave is required.");
-        return 1;
+    const auto newNave = to_int(parser.value("nave"));
+    if (!newNave || *newNave <= 0) {
+        return parser.fail("usage", "--nave requires a positive integer.");
     }
     if (outFile.empty()) {
-        Log::critical("--out is required.");
-        return 1;
+        return parser.fail("usage", "--out is required.");
+    }
+    const auto setIdx = to_int(parser.value("set"));
+    if (!setIdx || *setIdx < 0) {
+        return parser.fail("usage", "--set requires a non-negative integer.", "Use 0 for the first evoked set.");
     }
 
-    int newNave = to_int(parser.value("nave")).value_or(0);
-    int setIdx = to_int(parser.value("set")).value_or(0);
-
-    // Read evoked data
     auto read = read_evokeds(path_from_utf8(measFile), {}, {}, false);
     if (!read) {
-        Log::critical("{}", read.error().what());
-        return 1;
+        return parser.fail(read.error());
     }
-    EvokedSet& evokedSet = *read;
-
-    if (setIdx < 0 || setIdx >= std::ssize(evokedSet.evoked)) {
-        Log::critical("Set index {} out of range (0..{}).", setIdx, static_cast<long long>(evokedSet.evoked.size() - 1));
-        return 1;
+    if (*setIdx >= std::ssize(read->evoked)) {
+        return parser.fail("invalid_argument", std::format("--set {} out of range (0..{}).", *setIdx, std::ssize(read->evoked) - 1));
     }
 
-    Log::info("Changing nave for set {} ({}): {} -> {}", setIdx, evokedSet.evoked[setIdx].comment, evokedSet.evoked[setIdx].nave, newNave);
-
-    evokedSet.evoked[setIdx].nave = newNave;
-
-    // Save
-    if (!write_evokeds(path_from_utf8(outFile), evokedSet)) {
-        Log::critical("Cannot write output file: {}", outFile);
-        return 1;
+    auto& evoked = read->evoked[*setIdx];
+    const int previous = evoked.nave;
+    Log::info("Changing nave for set {} ({}): {} -> {}", *setIdx, evoked.comment, previous, *newNave);
+    evoked.nave = *newNave;
+    if (auto saved = write_evokeds(path_from_utf8(outFile), *read); !saved) {
+        return parser.fail(saved.error());
     }
 
     Log::info("Written updated evoked data to: {}", outFile);
+    parser.print_result(JSONObject{{"out", outFile}, {"set", *setIdx}, {"comment", evoked.comment}, {"previous_nave", previous}, {"nave", *newNave}});
     return 0;
 }
