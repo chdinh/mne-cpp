@@ -499,6 +499,30 @@ public:
         }
     }
 
+    void testEnableTrialRetention()
+    {
+        // At 8 Hz a one-sample delay is exactly a quarter cycle.
+        ConnectivityData data;
+        data.setSamplingFrequency(32);
+        data.setFFTSize(4);
+        data.set_frequency_bins(1, 1);
+        data.setWindowType("ones");
+        MatrixXd pulse(2, 4);
+        pulse << 1, -1, 0, 0,
+            0, 1, -1, 0;
+        data.append(pulse);
+        MNE_COMPARE(Coherence::calculate(data).connectivity_matrix()(0, 1), 1.0);
+
+        // The discarded spectrum must not count again when we switch to incremental updates.
+        data.set_keep_trial_data(true);
+        MNE_COMPARE(Coherence::calculate(data).connectivity_matrix()(0, 1), 1.0);
+        pulse.row(1) *= -3;
+        data.append(pulse);
+        MNE_COMPARE(Coherence::calculate(data).connectivity_matrix()(0, 1), 2.0 / std::sqrt(20.0));
+        data.removeFirst();
+        MNE_COMPARE(Coherence::calculate(data).connectivity_matrix()(0, 1), 1.0);
+    }
+
     void testSpectralTrialCache()
     {
         // The same zero-mean pulse delayed by 0, 2 and 1 samples. Only channel 1 changes gain.
@@ -641,4 +665,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestConnectivityMetrics, MNE_TEST(testConnectivitySettingsCtor), MNE_TEST(testConnectivitySettingsAppendMatrix), MNE_TEST(testConnectivitySettingsAppendList), MNE_TEST(testConnectivitySettingsSFreq), MNE_TEST(testConnectivitySettingsFFTSize), MNE_TEST(testConnectivitySettingsWindowType), MNE_TEST(testConnectivitySettingsMethods), MNE_TEST(testConnectivitySettingsNodePositions), MNE_TEST(testConnectivitySettingsClearAll), MNE_TEST(testConnectivitySettingsClearIntermediate), MNE_TEST(testConnectivitySettingsRemoveFirst), MNE_TEST(testConnectivitySettingsRemoveLast), MNE_TEST(testMVARModel), MNE_TEST(testCalculateCorrelation), MNE_TEST(testCalculateCrossCorrelation), MNE_TEST(testCalculateCoherence), MNE_TEST(testCalculateImagCoherence), MNE_TEST(testCalculatePLI), MNE_TEST(testCalculatePLV), MNE_TEST(testCalculateWPLI), MNE_TEST(testCalculateUSPLI), MNE_TEST(testCalculateDSWPLI), MNE_TEST(testCalculateMultipleMethods), MNE_TEST(testEmptyTrialWindow), MNE_TEST(testSpectralTrialCache), MNE_TEST(testDebiasedWpliFindsALaggedPairAndAccumulatesTrials), MNE_TEST(testCoherenceListsEdgesInNodeOrder))
+MNE_TEST_MAIN(TestConnectivityMetrics, MNE_TEST(testConnectivitySettingsCtor), MNE_TEST(testConnectivitySettingsAppendMatrix), MNE_TEST(testConnectivitySettingsAppendList), MNE_TEST(testConnectivitySettingsSFreq), MNE_TEST(testConnectivitySettingsFFTSize), MNE_TEST(testConnectivitySettingsWindowType), MNE_TEST(testConnectivitySettingsMethods), MNE_TEST(testConnectivitySettingsNodePositions), MNE_TEST(testConnectivitySettingsClearAll), MNE_TEST(testConnectivitySettingsClearIntermediate), MNE_TEST(testConnectivitySettingsRemoveFirst), MNE_TEST(testConnectivitySettingsRemoveLast), MNE_TEST(testMVARModel), MNE_TEST(testCalculateCorrelation), MNE_TEST(testCalculateCrossCorrelation), MNE_TEST(testCalculateCoherence), MNE_TEST(testCalculateImagCoherence), MNE_TEST(testCalculatePLI), MNE_TEST(testCalculatePLV), MNE_TEST(testCalculateWPLI), MNE_TEST(testCalculateUSPLI), MNE_TEST(testCalculateDSWPLI), MNE_TEST(testCalculateMultipleMethods), MNE_TEST(testEmptyTrialWindow), MNE_TEST(testEnableTrialRetention), MNE_TEST(testSpectralTrialCache), MNE_TEST(testDebiasedWpliFindsALaggedPairAndAccumulatesTrials), MNE_TEST(testCoherenceListsEdgesInNodeOrder))

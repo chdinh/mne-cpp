@@ -298,7 +298,11 @@ std::pair<int, int> ConnectivityData::frequency_bins() const
 
 void ConnectivityData::set_keep_trial_data(bool keep)
 {
-    m_keepTrialData = keep;
+    if (keep != m_keepTrialData) {
+        // Sums from a non-retaining pass no longer have matching per-trial cross-spectra.
+        clearIntermediateData();
+        m_keepTrialData = keep;
+    }
 }
 
 //=============================================================================================================
