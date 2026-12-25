@@ -19,7 +19,6 @@
 
 #include <mne/core/core.h>
 #include <mne/io/io.h>
-#include <mne/ml/decoding/universal_brain_probe_p.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -223,10 +222,11 @@ CommandError invalid(std::string message, std::string hint)
 bool unit_embedding(const JSONArray& embedding, std::vector<double>& values)
 {
     double scale = 0.0;
+    values.clear();
     values.reserve(embedding.size());
     for (const auto& component : embedding) {
         const double value = component.to_double();
-        if (!std::isfinite(value)) {
+        if (!component.is_number() || !std::isfinite(value)) {
             return false;
         }
         scale = std::max(scale, std::abs(value));
@@ -250,7 +250,6 @@ bool unit_embedding(const JSONArray& embedding, std::vector<double>& values)
 /** Rank supplied pooled UBM windows on the recording's original clock, without changing the session. */
 CommandOutcome search_embeddings(const BrowseSession& session, const JSONObject& params)
 {
-    using Window = mne::detail::UniversalBrainProbe::Event;
     const auto sample = [](const JSONValue& value) {
         return value.is_integer() ? value.to_integer() : -1;
     };
@@ -261,10 +260,7 @@ CommandOutcome search_embeddings(const BrowseSession& session, const JSONObject&
     }
 
     const auto& rows = params["windows"].to_array();
-    const auto width = rows[0]["embedding"].to_array().size();
-    // Events borrow these rows. Window supports may overlap, but each anchor must identify a single row.
-    std::vector<std::vector<double>> embeddings(rows.size());
-    std::map<std::int64_t, Window> windows;
+    std::map<std::int64_t, std::size_t> windows;
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto& row = rows[i];
         const auto begin = sample(row["begin"]);
@@ -273,11 +269,7 @@ CommandOutcome search_embeddings(const BrowseSession& session, const JSONObject&
         if (begin < session.first_sample() || begin > anchor || anchor >= end || end > static_cast<std::int64_t>(session.last_sample()) + 1) {
             return std::unexpected(invalid(std::format("Invalid sample support in windows[{}].", i), "Use absolute integer samples: first_sample <= begin <= sample < end <= last_sample + 1."));
         }
-        const auto& embedding = row["embedding"].to_array();
-        if (!row["valid"].to_bool(true) || embedding.size() != width || !unit_embedding(embedding, embeddings[i])) {
-            return std::unexpected(invalid(std::format("Invalid embedding in windows[{}].", i), "Supply valid, finite, nonzero vectors of equal width from one feature recipe."));
-        }
-        if (!windows.emplace(anchor, Window{begin, end, -1, {anchor, embeddings[i], true}}).second) {
+        if (!windows.emplace(anchor, i).second) {
             return std::unexpected(invalid(std::format("Repeated window sample {}.", anchor), "Give each window a distinct sample."));
         }
     }
@@ -285,20 +277,35 @@ CommandOutcome search_embeddings(const BrowseSession& session, const JSONObject&
     if (query == windows.end()) {
         return std::unexpected(invalid("No window at query_sample.", "Use the absolute integer sample of a supplied window, not its index."));
     }
-    const auto reference = query->second.trial.features;
+    const auto invalidEmbedding = [](std::size_t i) {
+        return invalid(std::format("Invalid embedding in windows[{}].", i), "Supply valid, finite, nonzero vectors of equal width from one feature recipe.");
+    };
+    const auto& queryRow = rows[query->second];
+    std::vector<double> reference;
+    if (!queryRow["valid"].to_bool(true) || !unit_embedding(queryRow["embedding"].to_array(), reference)) {
+        return std::unexpected(invalidEmbedding(query->second));
+    }
     std::vector<std::pair<double, std::int64_t>> scores;
     scores.reserve(windows.size() - 1);
-    for (const auto& [anchor, window] : windows) {
-        if (anchor != query->first) {
-            const double cosine = std::inner_product(reference.begin(), reference.end(), window.trial.features.begin(), 0.0);
-            scores.emplace_back(std::clamp(cosine, -1.0, 1.0), anchor);
+    std::vector<double> candidate;
+    for (const auto& [anchor, index] : windows) {
+        if (anchor == query->first) {
+            continue;
         }
+        const auto& row = rows[index];
+        const auto& embedding = row["embedding"].to_array();
+        if (!row["valid"].to_bool(true) || embedding.size() != reference.size() || !unit_embedding(embedding, candidate)) {
+            return std::unexpected(invalidEmbedding(index));
+        }
+        const double cosine = std::inner_product(reference.begin(), reference.end(), candidate.begin(), 0.0);
+        scores.emplace_back(std::clamp(cosine, -1.0, 1.0), anchor);
     }
     std::ranges::sort(scores, [](const auto& a, const auto& b) {
         return a.first == b.first ? a.second < b.second : a.first > b.first;
     });
-    const auto location = [&session, sfreq](const Window& window) {
-        return JSONObject{{"begin", window.begin}, {"end", window.end}, {"sample", window.trial.sample}, {"time", (window.trial.sample - session.first_sample()) / sfreq}};
+    const auto location = [&session, &rows, sfreq](std::size_t index) {
+        const auto& row = rows[index];
+        return JSONObject{{"begin", row["begin"]}, {"end", row["end"]}, {"sample", row["sample"]}, {"time", (row["sample"].to_integer() - session.first_sample()) / sfreq}};
     };
     JSONArray matches;
     const auto limit = static_cast<std::size_t>(params["limit"].to_int());

@@ -5,8 +5,8 @@
 cmake_minimum_required(VERSION 3.14)
 project(test_browse_ubm_search LANGUAGES CXX)
 
-mne_add_test(${PROJECT_NAME} LABELS integration TIMEOUT 60 REQUIRES_TARGETS mne_browse_ui
-    ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR}")
+enable_testing()
+mne_add_test(${PROJECT_NAME} LABELS integration TIMEOUT 60 REQUIRES_TARGETS mne_browse_ui)
 if(MNE_TEST_SKIPPED)
     return()
 endif()
