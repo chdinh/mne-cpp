@@ -1699,8 +1699,18 @@ void test_shell()
     shell.show_dialog(dialog);
     static_cast<void>(shell.frame(target_of(1280, 800)));
     CHECK(!shell.region_rect("dialog.confirm.stop") && shell.focused_control() == "dialog.cancel.stop");
-    CHECK(shell.handle_key(key(Key::Escape)) && !shell.dialog());
+    CHECK(shell.handle_key(key(Key::Return)) && !shell.dialog());
     CHECK(commands.size() == 3 && commands.back() == "dialog.cancel.stop" && view.keys.size() == keysBefore);
+
+    commands.clear();
+    shell.show_dialog(dialog);
+    static_cast<void>(shell.frame(target_of(1280, 800)));
+    CHECK(shell.handle_key(key(Key::Tab)) && shell.focused_control() == "dialog.acknowledge.stop");
+    CHECK(shell.handle_key(character(U' ')));
+    static_cast<void>(shell.frame(target_of(1280, 800)));
+    CHECK(shell.handle_key(key(Key::Tab, Modifier::Shift)) && shell.focused_control() == "dialog.confirm.stop");
+    CHECK(shell.handle_key(key(Key::Return)) && !shell.dialog());
+    CHECK((commands == std::vector<std::string>{"dialog.acknowledge.stop", "dialog.confirm.stop"}));
 
     // Toasts appear and time out; alerts are acknowledged in the alert centre
     ToastMessage toast;

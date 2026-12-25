@@ -1513,13 +1513,15 @@ void WorkbenchShell::trigger(const std::string& command)
         m_dialogAcknowledged = !m_dialogAcknowledged;
         ++m_overlayRevision;
         request_update();
-    } else if (starts_with(command, "dialog.confirm.")) {
-        if (m_dialog && !m_dialog->acknowledgement.empty() && !m_dialogAcknowledged) {
+    } else if (starts_with(command, "dialog.confirm.") || starts_with(command, "dialog.cancel.") || starts_with(command, "dialog.alternative.")) {
+        if (starts_with(command, "dialog.confirm.") && m_dialog && !m_dialog->acknowledgement.empty() && !m_dialogAcknowledged) {
             return;
         }
+        // Keyboard activation passes m_focus by reference; closing the dialog clears it.
+        const std::string selected = command;
         close_dialog();
-    } else if (starts_with(command, "dialog.cancel.") || starts_with(command, "dialog.alternative.")) {
-        close_dialog();
+        report_command(selected);
+        return;
     } else if (starts_with(command, "alert.acknowledge.")) {
         const std::string id = command.substr(18);
         for (AlertEntry& alert : m_alerts) {
