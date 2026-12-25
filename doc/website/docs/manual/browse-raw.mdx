@@ -338,6 +338,7 @@ reference, the ECG projectors and the bad channels written into a copy and into 
 | Group | Commands |
 |---|---|
 | File | `browse.open`, `browse.sample.open`, `browse.close`, `browse.info`, `browse.data`, `browse.raw.save` |
+| Search | `browse.ubm.search` |
 | View | `browse.view`, `browse.scroll`, `browse.page.next`, `browse.page.previous`, `browse.selection`, `browse.scales`, `browse.display`, `browse.step` |
 | Bad channels | `browse.bads.set`, `browse.bads.replace`, `browse.bads.save`, `browse.bads.load`, `browse.bads.apply` |
 | Filter | `browse.filter`, `browse.filter.toggle`, `browse.filter.response` |
@@ -368,6 +369,28 @@ runs, and starts it without a window when a command needs it:
 {"command": "browse.average", "params": {"conditions": [{"name": "auditory/left", "id": 1}]}}
 {"command": "ui.screenshot", "params": {"tile": "averages", "width": 900, "height": 600}}
 ```
+
+### Find similar windows
+
+After `browse.open`, check the source of your embeddings against `browse.info`. Supply its exact `file`,
+`first_sample`, `last_sample` (inclusive) and `sfreq` (Hz). Browse compares the supplied vectors only: it does
+not run an encoder, move the view or add annotations. Use one pooling recipe for all windows.
+
+```json
+{"command": "browse.ubm.search", "params": {
+  "file": "example_raw.fif", "first_sample": 500, "last_sample": 1499, "sfreq": 250,
+  "query_sample": 500, "windows": [
+    {"begin": 500, "end": 750, "sample": 500, "embedding": [1, 0]},
+    {"begin": 750, "end": 1000, "sample": 750, "embedding": [3, 4]}
+  ]
+}}
+```
+
+Use 2–256 windows with distinct absolute `sample` anchors inside their `[begin, end)` supports on the original
+clock. Supports may overlap. Vectors must be finite, nonzero and equally wide (1–768 values); `valid: false`
+rejects the request. `matches` excludes the query and returns up to `limit` rows (default 5, range 1–255),
+highest cosine similarity first, earlier anchor first on ties. Here the match has `similarity` 0.6 and `time`
+1 second from the start of the recording, not 3 seconds from sample zero.
 
 ## Online
 

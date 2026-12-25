@@ -19,6 +19,7 @@
 
 #include <mne/core/core.h>
 #include <mne/io/io.h>
+#include <mne/ml/decoding/universal_brain_probe_p.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -29,6 +30,8 @@
 #include <cstdlib>
 #include <format>
 #include <iterator>
+#include <map>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <system_error>
@@ -214,6 +217,100 @@ CommandError read_failed(const Error& error, const std::string& file, std::strin
 CommandError invalid(std::string message, std::string hint)
 {
     return CommandError{"invalid_params", std::move(message), std::move(hint)};
+}
+
+/** Scale first so even the largest and smallest finite embeddings have a usable norm. */
+bool unit_embedding(const JSONArray& embedding, std::vector<double>& values)
+{
+    double scale = 0.0;
+    values.reserve(embedding.size());
+    for (const auto& component : embedding) {
+        const double value = component.to_double();
+        if (!std::isfinite(value)) {
+            return false;
+        }
+        scale = std::max(scale, std::abs(value));
+        values.push_back(value);
+    }
+    if (scale == 0.0) {
+        return false;
+    }
+    double squares = 0.0;
+    for (double& value : values) {
+        value /= scale;
+        squares += value * value;
+    }
+    const double norm = std::sqrt(squares);
+    for (double& value : values) {
+        value /= norm;
+    }
+    return true;
+}
+
+/** Rank supplied pooled UBM windows on the recording's original clock, without changing the session. */
+CommandOutcome search_embeddings(const BrowseSession& session, const JSONObject& params)
+{
+    using Window = mne::detail::UniversalBrainProbe::Event;
+    const auto sample = [](const JSONValue& value) {
+        return value.is_integer() ? value.to_integer() : -1;
+    };
+    const double sfreq = session.sfreq();
+    if (params["file"].to_string() != utf8_from_path(session.file()) || sample(params["first_sample"]) != session.first_sample() ||
+        sample(params["last_sample"]) != session.last_sample() || !std::isfinite(sfreq) || sfreq <= 0.0 || params["sfreq"].to_double() != sfreq) {
+        return std::unexpected(invalid("The embeddings do not match the open recording.", "Check file, first_sample, last_sample and sfreq against browse.info, before resampling."));
+    }
+
+    const auto& rows = params["windows"].to_array();
+    const auto width = rows[0]["embedding"].to_array().size();
+    // Events borrow these rows. Window supports may overlap, but each anchor must identify a single row.
+    std::vector<std::vector<double>> embeddings(rows.size());
+    std::map<std::int64_t, Window> windows;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto& row = rows[i];
+        const auto begin = sample(row["begin"]);
+        const auto end = sample(row["end"]);
+        const auto anchor = sample(row["sample"]);
+        if (begin < session.first_sample() || begin > anchor || anchor >= end || end > static_cast<std::int64_t>(session.last_sample()) + 1) {
+            return std::unexpected(invalid(std::format("Invalid sample support in windows[{}].", i), "Use absolute integer samples: first_sample <= begin <= sample < end <= last_sample + 1."));
+        }
+        const auto& embedding = row["embedding"].to_array();
+        if (!row["valid"].to_bool(true) || embedding.size() != width || !unit_embedding(embedding, embeddings[i])) {
+            return std::unexpected(invalid(std::format("Invalid embedding in windows[{}].", i), "Supply valid, finite, nonzero vectors of equal width from one feature recipe."));
+        }
+        if (!windows.emplace(anchor, Window{begin, end, -1, {anchor, embeddings[i], true}}).second) {
+            return std::unexpected(invalid(std::format("Repeated window sample {}.", anchor), "Give each window a distinct sample."));
+        }
+    }
+    const auto query = windows.find(sample(params["query_sample"]));
+    if (query == windows.end()) {
+        return std::unexpected(invalid("No window at query_sample.", "Use the absolute integer sample of a supplied window, not its index."));
+    }
+    const auto reference = query->second.trial.features;
+    std::vector<std::pair<double, std::int64_t>> scores;
+    scores.reserve(windows.size() - 1);
+    for (const auto& [anchor, window] : windows) {
+        if (anchor != query->first) {
+            const double cosine = std::inner_product(reference.begin(), reference.end(), window.trial.features.begin(), 0.0);
+            scores.emplace_back(std::clamp(cosine, -1.0, 1.0), anchor);
+        }
+    }
+    std::ranges::sort(scores, [](const auto& a, const auto& b) {
+        return a.first == b.first ? a.second < b.second : a.first > b.first;
+    });
+    const auto location = [&session, sfreq](const Window& window) {
+        return JSONObject{{"begin", window.begin}, {"end", window.end}, {"sample", window.trial.sample}, {"time", (window.trial.sample - session.first_sample()) / sfreq}};
+    };
+    JSONArray matches;
+    const auto limit = static_cast<std::size_t>(params["limit"].to_int());
+    for (const auto& [score, anchor] : scores) {
+        if (matches.size() == limit) {
+            break;
+        }
+        auto match = location(windows.at(anchor));
+        match.insert("similarity", score);
+        matches.append(std::move(match));
+    }
+    return JSONObject{{"query", location(query->second)}, {"matches", std::move(matches)}};
 }
 
 /** @return @p params[name] as a number, or none if it is not given. */
@@ -776,6 +873,34 @@ void BrowseCommands::add_recording_commands()
                                            {"layout", m_session.layout_name()}};
                          return JSONValue(result);
                      }});
+
+    const auto sampleNumber = integer("Sample", "Absolute integer sample on the original recording clock.", 0);
+    const auto time = number("Time", "Anchor time from the first sample.", "s", 0);
+    const auto embedding = JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"minItems", 1}, {"maxItems", 768}};
+    const auto window = params_of({{"begin", sampleNumber}, {"end", sampleNumber}, {"sample", sampleNumber}, {"embedding", embedding}, {"valid", boolean("Valid", "False rejects the entire search.", true)}},
+                                  {"begin", "end", "sample", "embedding"});
+    const auto query = params_of({{"begin", sampleNumber}, {"end", sampleNumber}, {"sample", sampleNumber}, {"time", time}}, {"begin", "end", "sample", "time"});
+    const auto match = params_of({{"begin", sampleNumber}, {"end", sampleNumber}, {"sample", sampleNumber}, {"time", time}, {"similarity", number("Similarity", "Cosine similarity to the query.", {}, -1, 1)}},
+                                 {"begin", "end", "sample", "time", "similarity"});
+    add(CommandEntry{.id = "browse.ubm.search",
+                     .label = "Find Similar Windows",
+                     .group = "Search",
+                     .description = "Ranks supplied pooled embeddings from one feature recipe by descending cosine similarity, then earlier sample. "
+                                    "Use file and clock from browse.info and absolute [begin, end) windows with unique sample anchors. Excludes the query itself.",
+                     .kind = CommandKind::Status,
+                     .params = params_of({{"file", file("The open recording, exactly as in browse.info.")},
+                                          {"first_sample", sampleNumber},
+                                          {"last_sample", sampleNumber},
+                                          {"sfreq", number("Sampling rate", "Original rate.", "Hz", 0)},
+                                          {"query_sample", sampleNumber},
+                                          {"windows", JSONObject{{"type", "array"}, {"items", window}, {"minItems", 2}, {"maxItems", 256}}},
+                                          {"limit", JSONObject{{"type", "integer"}, {"minimum", 1}, {"maximum", 255}, {"default", 5}}}},
+                                         {"file", "first_sample", "last_sample", "sfreq", "query_sample", "windows"}),
+                     .result = params_of({{"query", query}, {"matches", JSONObject{{"type", "array"}, {"items", match}, {"minItems", 1}, {"maxItems", 255}}}}, {"query", "matches"}),
+                     .enabled = open,
+                     .effects = EffectObserve,
+                     .examples = {JSONObject{{"file", "example_raw.fif"}, {"first_sample", 500}, {"last_sample", 1499}, {"sfreq", 250}, {"query_sample", 500}, {"windows", JSONArray{JSONObject{{"begin", 500}, {"end", 750}, {"sample", 500}, {"embedding", JSONArray{1, 0}}}, JSONObject{{"begin", 750}, {"end", 1000}, {"sample", 750}, {"embedding", JSONArray{3, 4}}}}}}},
+                     .handler = [&session](const JSONObject& params) { return search_embeddings(session, params); }});
 
     add(CommandEntry{.id = "browse.data",
                      .label = "Read Data",

@@ -685,6 +685,9 @@
       "test_browse_scrolling": {
         "qt_free": true
       },
+      "test_browse_ubm_search": {
+        "qt_free": true
+      },
       "test_browse_window": {
         "qt_free": true
       },

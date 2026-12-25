@@ -13,6 +13,7 @@
  * | Group | Commands |
  * |---|---|
  * | Recording | browse.open, browse.sample.open, browse.close, browse.info, browse.data, browse.raw.save |
+ * | Search | browse.ubm.search |
  * | View | browse.view, browse.scroll, browse.scales, browse.selection, browse.display, browse.step |
  * | Bad channels | browse.bads.set, browse.bads.replace, browse.bads.load, browse.bads.save, browse.bads.apply |
  * | Filter | browse.filter, browse.filter.toggle, browse.filter.response |
