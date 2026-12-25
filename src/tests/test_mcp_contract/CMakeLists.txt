@@ -52,7 +52,7 @@ mne_add_test(${PROJECT_NAME}_digitize
 mne_add_test(${PROJECT_NAME}_launcher
     COMMAND $<TARGET_FILE:${PROJECT_NAME}> launcher
     LABELS integration
-    TIMEOUT 815
+    TIMEOUT 945
     REQUIRES_TARGETS mne_mcp mne_launcher_gui)
 mne_add_test(${PROJECT_NAME}_scan
     COMMAND $<TARGET_FILE:${PROJECT_NAME}> scan

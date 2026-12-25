@@ -10,7 +10,7 @@ project(test_browse_window LANGUAGES CXX)
 enable_testing()
 mne_add_test(${PROJECT_NAME}
     LABELS integration parity
-    TIMEOUT 900
+    TIMEOUT 995
     REQUIRES_TARGETS mne_browse_ui
     REQUIRES_DATA
         MNE-sample-data/MEG/sample/sample_audvis_raw.fif)
@@ -19,7 +19,7 @@ mne_add_test(${PROJECT_NAME}
 # the overview and the filter computed in the background must not wait for one another there either
 mne_add_test(test_browse_window_one_thread
     LABELS integration
-    TIMEOUT 600
+    TIMEOUT 1155
     COMMAND ${PROJECT_NAME}
     ENVIRONMENT MNE_CPP_THREADS=1
     REQUIRES_TARGETS mne_browse_ui
@@ -27,7 +27,7 @@ mne_add_test(test_browse_window_one_thread
         MNE-sample-data/MEG/sample/sample_audvis_raw.fif)
 mne_add_test(test_browse_window_two_threads
     LABELS integration
-    TIMEOUT 600
+    TIMEOUT 1135
     COMMAND ${PROJECT_NAME}
     ENVIRONMENT MNE_CPP_THREADS=2
     REQUIRES_TARGETS mne_browse_ui

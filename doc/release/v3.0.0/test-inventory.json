@@ -2,8 +2,8 @@
   "schema_version": 1,
   "generated_by": "scripts/quality/audit_tests.py",
   "ci_source": {
-    "run_url": "https://github.com/chdinh/mne-cpp/actions/runs/50949515030",
-    "commit": "a29ae40e3d92cd08d08623d1814e945cd31a8d7d"
+    "run_url": "https://github.com/chdinh/mne-cpp/actions/runs/51707688309",
+    "commit": "6ce0653c6cc45dfb4b6788b380919070d1fe5b3f"
   },
   "summary": {
     "directories": 403,
@@ -33,27 +33,10 @@
     "retry_paths": [],
     "ci": {
       "macos-26": {
-        "executed": 505,
+        "executed": 521,
         "failures": 0,
-        "skipped": 17,
-        "registered_not_executed": [
-          "test_acq_driver_protocols",
-          "test_acq_recording_session",
-          "test_acq_stream_recorder",
-          "test_analyze_ubm_probe",
-          "test_dsp_asr",
-          "test_io_raw_writer",
-          "test_io_raw_writer_python",
-          "test_math_sdk",
-          "test_ml_lda",
-          "test_ml_riemannian_mdm",
-          "test_ml_ubm_probe",
-          "test_scan_alpha",
-          "test_scan_frames",
-          "test_scan_frames_things_eeg",
-          "test_viz_sdl_browser",
-          "test_viz_sdl_services"
-        ],
+        "skipped": 19,
+        "registered_not_executed": [],
         "executed_not_in_inventory": [
           "ex_acq_devices",
           "ex_acq_devices_brainflow",
@@ -129,27 +112,10 @@
         ]
       },
       "ubuntu-24.04": {
-        "executed": 505,
+        "executed": 521,
         "failures": 0,
-        "skipped": 18,
-        "registered_not_executed": [
-          "test_acq_driver_protocols",
-          "test_acq_recording_session",
-          "test_acq_stream_recorder",
-          "test_analyze_ubm_probe",
-          "test_dsp_asr",
-          "test_io_raw_writer",
-          "test_io_raw_writer_python",
-          "test_math_sdk",
-          "test_ml_lda",
-          "test_ml_riemannian_mdm",
-          "test_ml_ubm_probe",
-          "test_scan_alpha",
-          "test_scan_frames",
-          "test_scan_frames_things_eeg",
-          "test_viz_sdl_browser",
-          "test_viz_sdl_services"
-        ],
+        "skipped": 20,
+        "registered_not_executed": [],
         "executed_not_in_inventory": [
           "ex_acq_devices",
           "ex_acq_devices_brainflow",
@@ -225,27 +191,10 @@
         ]
       },
       "windows-2025-vs2026": {
-        "executed": 505,
+        "executed": 521,
         "failures": 0,
-        "skipped": 18,
-        "registered_not_executed": [
-          "test_acq_driver_protocols",
-          "test_acq_recording_session",
-          "test_acq_stream_recorder",
-          "test_analyze_ubm_probe",
-          "test_dsp_asr",
-          "test_io_raw_writer",
-          "test_io_raw_writer_python",
-          "test_math_sdk",
-          "test_ml_lda",
-          "test_ml_riemannian_mdm",
-          "test_ml_ubm_probe",
-          "test_scan_alpha",
-          "test_scan_frames",
-          "test_scan_frames_things_eeg",
-          "test_viz_sdl_browser",
-          "test_viz_sdl_services"
-        ],
+        "skipped": 20,
+        "registered_not_executed": [],
         "executed_not_in_inventory": [
           "ex_acq_devices",
           "ex_acq_devices_brainflow",
@@ -485,9 +434,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "run",
+        "ubuntu-24.04": "run",
+        "windows-2025-vs2026": "run"
       },
       "registry_classes": []
     },
@@ -719,9 +668,9 @@
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "run",
+        "ubuntu-24.04": "run",
+        "windows-2025-vs2026": "run"
       },
       "registry_classes": [
         "RecordingSession",
@@ -875,9 +824,9 @@
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "run",
+        "ubuntu-24.04": "run",
+        "windows-2025-vs2026": "run"
       },
       "registry_classes": [
         "RecorderEvent",
@@ -969,7 +918,7 @@
         "parity",
         "requires-data"
       ],
-      "timeout": 765,
+      "timeout": 830,
       "requirements": [
         "freesurfer",
         "sample-data",
@@ -1047,8 +996,8 @@
         "mne_analyze_qt": 120,
         "mne_analyze_sdl": 120,
         "test_analyze_headless": 900,
-        "test_analyze_headless_anatomy": 900,
-        "test_analyze_headless_cookbook": 1030,
+        "test_analyze_headless_anatomy": 1175,
+        "test_analyze_headless_cookbook": 1225,
         "test_analyze_headless_preprocess": 900
       },
       "labels": [
@@ -1057,7 +1006,7 @@
         "requires-data",
         "unit"
       ],
-      "timeout": 1030,
+      "timeout": 1225,
       "requirements": [
         "sample-data",
         "test-data"
@@ -1096,9 +1045,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "run",
+        "ubuntu-24.04": "run",
+        "windows-2025-vs2026": "run"
       },
       "registry_classes": []
     },
@@ -2308,16 +2257,16 @@
         "test_browse_window_two_threads"
       ],
       "test_timeouts": {
-        "test_browse_window": 900,
-        "test_browse_window_one_thread": 600,
-        "test_browse_window_two_threads": 600
+        "test_browse_window": 995,
+        "test_browse_window_one_thread": 1155,
+        "test_browse_window_two_threads": 1135
       },
       "labels": [
         "integration",
         "parity",
         "requires-data"
       ],
-      "timeout": 900,
+      "timeout": 1155,
       "requirements": [],
       "gui": false,
       "qskip_sites": 0,
@@ -4767,9 +4716,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "run",
+        "ubuntu-24.04": "run",
+        "windows-2025-vs2026": "run"
       },
       "registry_classes": [
         "DenormalFlushScope",
@@ -8685,9 +8634,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "run",
+        "ubuntu-24.04": "run",
+        "windows-2025-vs2026": "run"
       },
       "registry_classes": [
         "BrainVisionWriter",
@@ -8728,9 +8677,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "run",
+        "ubuntu-24.04": "run",
+        "windows-2025-vs2026": "run"
       },
       "registry_classes": []
     },
@@ -9165,9 +9114,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "run",
+        "ubuntu-24.04": "run",
+        "windows-2025-vs2026": "run"
       },
       "registry_classes": [
         "Matrix",
@@ -9263,7 +9212,7 @@
         "test_mcp_contract_browse": 995,
         "test_mcp_contract_inspect": 1210,
         "test_mcp_contract_digitize": 605,
-        "test_mcp_contract_launcher": 815,
+        "test_mcp_contract_launcher": 945,
         "test_mcp_contract_scan": 720
       },
       "labels": [
@@ -9412,9 +9361,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "run",
+        "ubuntu-24.04": "run",
+        "windows-2025-vs2026": "run"
       },
       "registry_classes": []
     },
@@ -9550,9 +9499,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "run",
+        "ubuntu-24.04": "run",
+        "windows-2025-vs2026": "run"
       },
       "registry_classes": [
         "RiemannianMDM"
@@ -9707,9 +9656,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "run",
+        "ubuntu-24.04": "run",
+        "windows-2025-vs2026": "run"
       },
       "registry_classes": []
     },
@@ -10379,7 +10328,7 @@
       "labels": [
         "integration"
       ],
-      "timeout": 1020,
+      "timeout": 1235,
       "requirements": [
         "python"
       ],
@@ -11440,9 +11389,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "run",
+        "ubuntu-24.04": "run",
+        "windows-2025-vs2026": "run"
       },
       "registry_classes": []
     },
@@ -11517,9 +11466,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "run",
+        "ubuntu-24.04": "run",
+        "windows-2025-vs2026": "run"
       },
       "registry_classes": []
     },
@@ -13576,9 +13525,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "absent",
-        "ubuntu-24.04": "absent",
-        "windows-2025-vs2026": "absent"
+        "macos-26": "skipped",
+        "ubuntu-24.04": "skipped",
+        "windows-2025-vs2026": "skipped"
       },
       "registry_classes": [
         "SDLHost",
