@@ -55,6 +55,23 @@ class DashboardTests(unittest.TestCase):
         coverage = json.loads((report.RELEASE_DIR / "coverage-baseline.json").read_text(encoding="utf-8"))
         self.assertEqual(gates["G2_coverage"]["line_combined"], coverage["totals"]["line_percent"])
 
+    def test_g2_uses_release_minima_not_lower_ci_ratchets_or_group_averages(self) -> None:
+        policy = {"scope_minimums": {"src/tools/": {"unit_depth": 2, "unit_line_percent": 80,
+                                                     "unit_branch_percent": 50}},
+                  "unit_floors": {"src/tools/info/a/": 77, "src/tools/info/absent/": 80}}
+        files = [{"path": f"src/tools/info/{name}", "lines_hit": lines, "lines_found": 100,
+                  "branches_hit": branches, "branches_found": 100}
+                 for name, lines, branches in (("a/main.cpp", 78, 50), ("b/main.cpp", 100, 49),
+                                               ("c/main.cpp", 60, 20), ("c/io.cpp", 100, 80))]
+        gaps = report.unit_coverage_gaps(files, policy)
+        self.assertEqual(set(gaps), {"src/tools/info/a/", "src/tools/info/b/", "src/tools/info/absent/"})
+        self.assertIn("line", gaps["src/tools/info/a/"])
+        self.assertIn("branch", gaps["src/tools/info/b/"])
+        dashboard = json.loads(self.files["quality-baseline.json"])
+        dashboard["gates"]["G2_coverage"]["unit_gaps"] = gaps
+        self.assertTrue(any(gate == "G2" and "info/b/" in value and status == "**open**"
+                            for gate, _, value, status in report.dashboard_rows(dashboard)))
+
     def test_g1_is_open_when_a_registered_test_did_not_run(self) -> None:
         dashboard = json.loads(self.files["quality-baseline.json"])
         g1 = dashboard["gates"]["G1_test_integrity"]

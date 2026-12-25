@@ -17,6 +17,7 @@
     "$comment": "v3.0.0 G2 per-unit floors (doc/dev-notes/v3.0.0-requirements.md, T1.12). Keys are path prefixes; a report file belongs to the unit unit_depth directories below the longest matching prefix (library src/libs/mne/<lib>/, application src/apps/<app>/, tool src/tools/<group>/<tool>/). unit_line_percent is the G2 floor of a unit without a unit_floors entry (every new unit); line_percent is the floor of the whole scope, today's value rounded down to 0.1 point, raised by check_coverage_gate.py --update-floors and never lowered.",
     "src/libs/": {
       "unit_depth": 2,
+      "unit_branch_percent": 65.0,
       "unit_line_percent": 80.0,
       "line_percent": 93.2
     },
@@ -45,6 +46,7 @@
     },
     "src/tools/": {
       "unit_depth": 2,
+      "unit_branch_percent": 50.0,
       "unit_line_percent": 80.0,
       "line_percent": 94.0
     }

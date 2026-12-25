@@ -53,6 +53,7 @@ import audit_parity_baseline  # noqa: E402
 import audit_qt_usage  # noqa: E402
 import audit_tests  # noqa: E402
 import audit_visual_assets  # noqa: E402
+import check_coverage_gate  # noqa: E402
 import release_paths  # noqa: E402
 import render_quality_pages  # noqa: E402
 
@@ -144,6 +145,25 @@ def ubm_verified(record: Any) -> bool:
         return False
 
 
+def unit_coverage_gaps(files: list[dict[str, Any]], policy: dict) -> dict[str, str]:
+    """Check G2 release minima, not the interim per-unit CI ratchets. Group files exactly as CI does."""
+    scopes = check_coverage_gate.scope_minimums(policy)
+    lines = check_coverage_gate.unit_coverage({f["path"]: (f["lines_hit"], f["lines_found"]) for f in files}, scopes)
+    branches = check_coverage_gate.unit_coverage(
+        {f["path"]: (f["branches_hit"], f["branches_found"]) for f in files}, scopes)
+    gaps = {unit: "no evidence" for unit in sorted(check_coverage_gate.unit_floors(policy).keys() - lines.keys())}
+    for unit, (scope, hit, found) in lines.items():
+        missing = []
+        _, taken, total = branches[unit]
+        for metric, count, size in (("line", hit, found), ("branch", taken, total)):
+            minimum = scopes[scope].get(f"unit_{metric}_percent")
+            if minimum is not None and (not size or 100 * count < minimum * size):
+                missing.append(f"{metric} {count}/{size} (requires {minimum:g}%)")
+        if missing:
+            gaps[unit] = ", ".join(missing)
+    return gaps
+
+
 def build_dashboard(sections: dict[str, dict[str, Any]]) -> dict[str, Any]:
     coverage = _load("coverage-baseline.json")
     gap = _load("mne-python-gap.json")
@@ -178,6 +198,13 @@ def build_dashboard(sections: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "line_tools": scopes["tools"]["line_percent"],
             "branch_reported": coverage["totals"]["branches_found"] > 0,
             "branch_libraries": _scope(scopes, "libs")["branch_percent"],
+            "branch_counts": {
+                name: {"hit": totals["branches_hit"], "found": totals["branches_found"]}
+                for name, totals in {"combined": coverage["totals"], "libraries": _scope(scopes, "libs"),
+                                     "applications": _scope(scopes, "apps"), "tools": scopes["tools"]}.items()
+            },
+            "unit_gaps": unit_coverage_gaps(coverage["files"], json.loads(
+                check_coverage_gate.POLICY_FILE.read_text(encoding="utf-8"))),
             "lines_to_combined_target": max(
                 0, round(THRESHOLDS["coverage_line_combined"] / 100 * coverage["totals"]["lines_found"]
                          - coverage["totals"]["lines_hit"])),
@@ -276,9 +303,19 @@ def dashboard_rows(report: dict[str, Any]) -> list[tuple[str, str, str, str]]:
          status(g2["line_applications"] >= t["coverage_line_applications"])),
         ("G2", f"Tools >= {t['coverage_line_tools']}% line", f"{g2['line_tools']}%",
          status(g2["line_tools"] >= t["coverage_line_tools"])),
-        ("G2", f"Libraries >= {t['coverage_branch_libraries']}% branch",
-         f"{g2['branch_libraries']}%" if g2["branch_reported"] else "branch counters not collected",
-         status(g2["branch_reported"] and g2["branch_libraries"] >= t["coverage_branch_libraries"])),
+    ]
+    for scope in ("combined", "libraries", "applications", "tools"):
+        minimum = t[f"coverage_branch_{scope}"]
+        counts = g2["branch_counts"][scope]
+        hit, found = counts["hit"], counts["found"]
+        rows.append(("G2", f"{scope.title()} >= {minimum}% branch",
+                     f"{_pct(hit, found)}%" if found else "branch counters not collected",
+                     status(found > 0 and hit * 100 >= found * minimum)))
+    gaps = g2["unit_gaps"]
+    rows.append(("G2", "Per-unit line and branch minimums",
+                 "; ".join(f"{unit}: {reason}" for unit, reason in gaps.items()) or "No units below target",
+                 status(not gaps)))
+    rows += [
         ("G3", "Eligible APIs have an executable example", f"{g3['eligible_backed_percent']}% of "
          f"{g3['example_eligible']}; {g3['snippets']} snippets", status(g3["eligible_backed_percent"] == 100.0)),
         ("G3", "Exported API is registered", f"{g3['exported_not_registered']} exported classes unregistered",
