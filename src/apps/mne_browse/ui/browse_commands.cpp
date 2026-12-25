@@ -906,7 +906,7 @@ void BrowseCommands::add_recording_commands()
                      .result = params_of({{"query", query}, {"matches", JSONObject{{"type", "array"}, {"items", match}, {"minItems", 1}, {"maxItems", 255}}}}, {"query", "matches"}),
                      .enabled = open,
                      .effects = EffectObserve,
-                     .examples = {JSONObject{{"file", "example_raw.fif"}, {"first_sample", 500}, {"last_sample", 1499}, {"sfreq", 250}, {"query_sample", 500}, {"windows", JSONArray{JSONObject{{"begin", 500}, {"end", 750}, {"sample", 500}, {"embedding", JSONArray{1, 0}}}, JSONObject{{"begin", 750}, {"end", 1000}, {"sample", 750}, {"embedding", JSONArray{3, 4}}}}}}},
+                     .examples = {JSONObject{{"file", "sample_audvis_raw.fif"}, {"first_sample", 25800}, {"last_sample", 192599}, {"sfreq", 600.614990234375}, {"query_sample", 25800}, {"windows", JSONArray{JSONObject{{"begin", 25800}, {"end", 26401}, {"sample", 25800}, {"embedding", JSONArray{1, 0}}}, JSONObject{{"begin", 26401}, {"end", 27002}, {"sample", 26401}, {"embedding", JSONArray{3, 4}}}}}}},
                      .handler = [&session](const JSONObject& params) { return search_embeddings(session, params); }});
 
     add(CommandEntry{.id = "browse.data",

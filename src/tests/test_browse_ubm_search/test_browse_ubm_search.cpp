@@ -57,7 +57,7 @@ public:
         MNE_VERIFY(m_dir.is_valid());
         const auto entry = m_app.registry().find(command);
         MNE_VERIFY(entry && entry->effects == EffectObserve && !entry->examples.empty());
-        m_params = entry->examples.front();
+        m_params = JSONObject{{"file", "example_raw.fif"}, {"first_sample", 500}, {"last_sample", 1499}, {"sfreq", 250}, {"query_sample", 500}, {"windows", JSONArray{window(500, 500, 750, 1, 0), window(750, 750, 1000, 3, 4)}}};
         const auto closed = m_app.run(command, m_params);
         MNE_VERIFY(!closed && closed.error().code == "disabled");
 
