@@ -4,6 +4,14 @@ All notable changes to MNE-CPP will be documented in this file.
 
 ## [Unreleased]
 
+### Scientific results and command-line tools
+
+- Ledoit–Wolf and OAS covariance shrinkage now retain the same coefficients at MEG sensor scales as in normalized units.
+- Changing trial retention no longer double-counts spectra in coherence. Switching phase metrics while adding a trial initializes each statistic independently.
+- `TransformSet::headToMni` and `mniToTalairach` now take native N × 3 matrix views and return native matrices in metres. Invalid shapes or frame chains return zero rows.
+- `mne_change_nave` rejects invalid counts and set indices instead of silently selecting zero. It and `mne_collect_transforms` now support `--json`. With `--mgh`, an unreadable Talairach transform stops the command before writing an incomplete chain.
+- `mne_list_coil_def` finds the bundled coil definitions without `--coildef`.
+
 ### Recording, epoch selection and interactive performance
 
 - `mne_acq record` selects a writer by extension or `--format`. `RawWriter` and `write_raw()` support FIFF,
