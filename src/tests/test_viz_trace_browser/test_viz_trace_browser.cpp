@@ -15,6 +15,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/fake_window_host.h"
 #include "../common/scene_golden.h"
 #include <mne/viz/figures/figure_writer.h>
 #include <mne/viz/gpu/software_renderer.h>
@@ -113,7 +114,7 @@ public:
 };
 
 /** A recording of @p channels channels and 5 s at 1 kHz: EEG and MEG types, channel 2 bad. */
-void fill_buffer(TraceBuffer& buffer, int channels)
+void fill_buffer(TraceBuffer& buffer, int channels, int first_sample = 0)
 {
     std::vector<TraceBuffer::ChannelSpec> specs;
     specs.reserve(static_cast<std::size_t>(channels));
@@ -135,7 +136,7 @@ void fill_buffer(TraceBuffer& buffer, int channels)
             data(ch, s) = 0.4 * std::sin(2.0 * std::numbers::pi * (3.0 + ch) * s / 1000.0);
         }
     }
-    buffer.set_data(data, 0);
+    buffer.set_data(data, first_sample);
 }
 
 PointerEvent pointer(PointerEvent::Type type, double x, double y, MouseButton button = MouseButton::Left,
@@ -1148,6 +1149,19 @@ void test_client_tools()
     click(client, x_of(1500.0), y_of(2));
     CHECK(!client.tool_span() && !tools.options("span")->is_enabled("spectrum"));
 
+    // An action sees the newly selected samples, not the previous drag; clearing disables it again.
+    std::optional<std::pair<int, int>> spectrum;
+    const int listener = tools.options("span")->add_listener([&](const std::string& key, const auto&) {
+        if (key == "spectrum") {
+            spectrum = client.tool_span();
+        }
+    });
+    CHECK(client.apply_tool("span", mne::JSONObject{{"t0", 0.125}, {"t1", 0.375}, {"action", "spectrum"}}));
+    CHECK(spectrum == std::make_pair(125, 375));
+    tools.options("span")->remove_listener(listener);
+    CHECK(!client.apply_tool("span", mne::JSONObject{{"t0", 0.5}, {"t1", 0.25}}) && client.tool_span() == spectrum);
+    CHECK(client.apply_tool("span", mne::JSONObject{{"clear", true}}) && !client.tool_span() && !tools.options("span")->is_enabled("spectrum"));
+
     // Annotate: a drag annotates with the label of the context bar; a click selects, Delete removes
     use(trace_tool::annotate);
     CHECK(annotation_description(*tools.options("annotate")) == "BAD_blink");
@@ -1194,6 +1208,24 @@ void test_client_tools()
     CHECK(empty.tool_unavailable("zoom") == "No traces: open a recording");
     CHECK(!empty.tool_unavailable("annotate").empty());
 
+    // Event indices refer to the host's input order, even when the ruler sorts the markers by time.
+    use(trace_tool::event);
+    client.set_events({{1400, 1, Color{}, "late"}, {300, 42, Color{}, ""}});
+    click(client, x_of(300.0), y_of(2));
+    const auto selected = client.tool_readout();
+    CHECK(!selected.empty() && selected.front().value == "42 at 0.300 s");
+    CHECK(client.handle_key(escape) && !client.handle_key(remove) && deleted.size() == 2);
+    click(client, x_of(300.0), y_of(2));
+    CHECK(client.handle_key(remove) && deleted.size() == 3 && deleted.back() == std::make_pair(std::string("event"), 1));
+    CHECK(!client.apply_tool("event", mne::JSONObject{{"index", 2}, {"remove", true}}));
+    CHECK(!client.apply_tool("event", mne::JSONObject{{"index", 1}}));
+    CHECK(client.apply_tool("event", mne::JSONObject{{"t", 0.8}}));
+    CHECK(client.apply_tool("event", mne::JSONObject{{"index", 1}, {"t", 0.35}}));
+    CHECK(client.apply_tool("event", mne::JSONObject{{"index", 0}, {"remove", true}}));
+    CHECK(clicks.size() == 3 && clicks.back() == "event 800 -1");
+    CHECK(moved.size() == 2 && moved.back() == std::make_pair(1, 350));
+    CHECK(deleted.size() == 4 && deleted.back() == std::make_pair(std::string("event"), 0));
+
     // The overlay of a tool is drawn over the traces
     use(trace_tool::span);
     CHECK(client.apply_tool("span", mne::JSONObject{{"t0", 0.5}, {"t1", 1.0}}).has_value());
@@ -1205,6 +1237,125 @@ void test_client_tools()
         return draw.viewport == GPURect{static_cast<int>(traces.x), static_cast<int>(traces.y), static_cast<int>(traces.width), static_cast<int>(traces.height)} &&
             client.resources().pipeline(draw.pipeline)->shader == "overlay";
     }));
+}
+
+//=============================================================================================================
+
+void test_client_tool_coordinates()
+{
+    struct Surface : mne::test::FakeWindowHost::Surface
+    {
+        CursorShape cursor = CursorShape::Default;
+        void set_cursor(CursorShape shape) override
+        {
+            cursor = shape;
+        }
+    } surface;
+    TraceBuffer buffer;
+    fill_buffer(buffer, 4, 1234);
+    TraceBrowserClient client;
+    client.attach(&surface);
+    client.set_source(&buffer);
+    client.set_sfreq(1000.0);
+    client.set_file_bounds(1234, 6233);
+    client.set_label_width(120.0);
+    client.set_window_seconds(0.5);
+    client.resize(surface_size(634, 400)); // 500 pixels for 500 samples
+    client.scroll_to_sample(1734, false);
+    client.set_channel_order({3, 2, 1, 0});
+    client.set_rows_per_page(2);
+    client.view().set_first_visible_channel(1);
+    const Rect traces = client.trace_rect();
+    const double y = traces.y + traces.height / 4.0;
+    const auto hover = [&](double x) {
+        client.handle_pointer(pointer(PointerEvent::Type::Move, x, y, MouseButton::None));
+    };
+
+    TraceView::CursorData cursor;
+    std::vector<std::string> edits;
+    TraceBrowserClient::Callbacks callbacks;
+    callbacks.cursor_data_changed = [&](const TraceView::CursorData& data) {
+        cursor = data;
+    };
+    callbacks.tool_clicked = [&](const std::string& tool, int sample, int row) {
+        edits.push_back(std::format("{} {} {}", tool, sample, row));
+    };
+    callbacks.channel_bad_toggled = [&](int channel, bool bad) {
+        edits.push_back(std::format("channel {} {}", channel, bad));
+    };
+    callbacks.tool_span_drawn = [&](const std::string& tool, int first, int last, int row) {
+        edits.push_back(std::format("{} {} {} {}", tool, first, last, row));
+    };
+    callbacks.annotation_boundary_moved = [&](int index, bool start, int sample) {
+        edits.push_back(std::format("edge {} {} {}", index, start, sample));
+    };
+    callbacks.range_selected = [&](int first, int last) {
+        edits.push_back(std::format("range {} {}", first, last));
+    };
+    client.set_callbacks(std::move(callbacks));
+
+    // The top visible lane is row 1, source channel 2. Its 5 Hz sine has a trough at 550 ms, 50 px into the view.
+    client.set_crosshair_enabled(true);
+    client.set_tool("probe", nullptr);
+    hover(traces.x + 50);
+    CHECK(surface.cursor == CursorShape::Crosshair && cursor.channel_name == "C2" && cursor.unit_label == "V");
+    CHECK(near(cursor.time_sec, 0.55) && near(cursor.amplitude, -0.4));
+    const auto readout = client.tool_readout();
+    CHECK(readout.size() == 3 && readout[0].value == "0.550 s" && readout[1].value == "C2 (bad)");
+    const auto probe = client.apply_tool("probe", mne::JSONObject{{"channel", "C2"}, {"t", 0.5498}, {"topomap", true}});
+    CHECK(probe && (*probe)["sample"].to_int() == 1784 && (*probe)["unit"].to_string() == "\xC2\xB5V" && near((*probe)["value"].to_double(), -400000.0, 0.02));
+    CHECK(!client.apply_tool("probe", mne::JSONObject{{"channel", "C9"}, {"t", 0.55}, {"topomap", true}}));
+    CHECK(client.apply_tool("bad", mne::JSONObject{{"channel", "C2"}}));
+    CHECK((edits == std::vector<std::string>{"probe 1784 1", "channel 2 false"}));
+    edits.clear();
+
+    // Time decreases from A to B, but the voltage rises from trough to crest. Coincident cursors have no frequency.
+    const auto back = client.apply_tool("measure", mne::JSONObject{{"channel", "C2"}, {"t0", 0.55}, {"t1", 0.45}});
+    CHECK(back && near((*back)["dt"].to_double(), -0.1) && near((*back)["frequency"].to_double(), 10.0) && near((*back)["delta"].to_double(), 800000.0, 0.02));
+    const auto point = client.apply_tool("measure", mne::JSONObject{{"channel", "C2"}, {"t0", 0.55}, {"t1", 0.55}});
+    CHECK(point && (*point)["frequency"].is_undefined() && near((*point)["rms"].to_double(), 400000.0, 0.02));
+    CHECK(!client.apply_tool("measure", mne::JSONObject{{"channel", "C2"}, {"t0", 0.55}, {"t1", 5.0}}));
+
+    // Only the ends of the selection are resize handles, including after a right-to-left drag.
+    client.set_tool("span", nullptr);
+    drag(client, traces.x + 300, y, traces.x + 100, y);
+    CHECK(client.tool_span() == std::make_pair(1834, 2034));
+    hover(traces.x + 300);
+    CHECK(surface.cursor == CursorShape::SizeHorizontal);
+    hover(traces.x + 200);
+    CHECK(surface.cursor == CursorShape::Crosshair);
+    hover(traces.x + 100);
+    CHECK(surface.cursor == CursorShape::SizeHorizontal);
+
+    // A reverse selection and a command identify the same samples. Moving its boundary must not add a second span.
+    client.set_tool("annotate", nullptr);
+    client.set_annotation_selection_enabled(true);
+    client.handle_pointer(pointer(PointerEvent::Type::Press, traces.x + 300, y, MouseButton::Right));
+    client.handle_pointer(pointer(PointerEvent::Type::Move, traces.x + 100, y, MouseButton::Right));
+    client.handle_pointer(pointer(PointerEvent::Type::Release, traces.x + 100, y, MouseButton::Right));
+    CHECK(client.apply_tool("annotate", mne::JSONObject{{"t0", 0.6}, {"t1", 0.8}}));
+    CHECK(!client.apply_tool("bad", mne::JSONObject{{"t0", 0.8}, {"t1", 0.6}}));
+    client.set_annotations({{1834, 2034, Color{}, "blink"}});
+    hover(traces.x + 100);
+    CHECK(surface.cursor == CursorShape::SizeHorizontal);
+    drag(client, traces.x + 100, y, traces.x + 150, y);
+    CHECK((edits == std::vector<std::string>{"range 1834 2034", "annotate 1834 2034 -1", "edge 0 true 1884"}));
+    click(client, traces.x + 200, y);
+    const auto annotation = client.tool_readout();
+    CHECK(!annotation.empty() && annotation.front().value == "blink (150.0 ms)");
+    hover(client.layout().labels.center().x);
+    CHECK(surface.cursor == CursorShape::Default);
+
+    // The same interval as a zoom is half-open; Backspace restores time, rows and gain together.
+    client.set_tool("zoom", nullptr);
+    const auto zoom = client.apply_tool("zoom", mne::JSONObject{{"t0", 0.6}, {"t1", 0.8}, {"rows", 1}, {"amplitude", 2.0}});
+    CHECK(zoom && (*zoom)["first_sample"].to_int() == 1834 && (*zoom)["samples"].to_int() == 200 && near((*zoom)["seconds"].to_double(), 0.2));
+    CHECK(client.view().visible_channel_count() == 1 && near(client.view().amplitude_gain(), 2.0));
+    KeyEvent undo;
+    undo.key = Key::Backspace;
+    CHECK(client.handle_key(undo) && client.first_visible_sample() == 1734 && client.visible_sample_count() == 500);
+    CHECK(client.view().visible_channel_count() == 2 && client.view().first_visible_channel() == 1 && near(client.view().amplitude_gain(), 1.0));
+    CHECK(!client.handle_key(undo));
 }
 
 //=============================================================================================================
@@ -1319,6 +1470,7 @@ int main()
         {"overview_of_the_whole_recording", test_overview_of_the_whole_recording},
         {"trace_measurements", test_trace_measurements},
         {"client_tools", test_client_tools},
+        {"client_tool_coordinates", test_client_tool_coordinates},
         {"client_zoom", test_client_zoom},
     };
     for (const auto& [name, test] : tests) {
