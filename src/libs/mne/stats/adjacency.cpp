@@ -29,6 +29,7 @@
 #include "adjacency.h"
 
 #include <mne/core/channel_info.h>
+#include <mne/core/info.h>
 
 //=============================================================================================================
 // STL INCLUDES

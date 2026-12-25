@@ -21,6 +21,8 @@
 #include <mne/stats/f_test.h>
 #include <mne/stats/multiple_comparison_correction.h>
 #include <mne/base/string_utils.h>
+#include <mne/core/channel_info.h>
+#include <mne/core/info.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES

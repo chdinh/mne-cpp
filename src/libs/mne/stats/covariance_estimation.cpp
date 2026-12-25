@@ -17,6 +17,7 @@
 
 #include "covariance_estimation.h"
 
+#include <mne/core/info.h>
 #include <mne/core/projection.h>
 
 //=============================================================================================================
