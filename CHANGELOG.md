@@ -11,6 +11,7 @@ All notable changes to MNE-CPP will be documented in this file.
 - `TransformSet::headToMni` and `mniToTalairach` now take native N × 3 matrix views and return native matrices in metres. Invalid shapes or frame chains return zero rows.
 - `mne_change_nave` rejects invalid counts and set indices instead of silently selecting zero. It and `mne_collect_transforms` now support `--json`. With `--mgh`, an unreadable Talairach transform stops the command before writing an incomplete chain.
 - `mne_list_coil_def` finds the bundled coil definitions without `--coildef`.
+- MNE Browse can rank supplied window embeddings by cosine similarity with `browse.ubm.search`. The command checks the recording and sampling clock, returns absolute samples and recording-relative times, and does not run a model or edit annotations.
 
 ### Recording, epoch selection and interactive performance
 
