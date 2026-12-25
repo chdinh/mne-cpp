@@ -142,19 +142,26 @@ ShrunkCovariance<typename Derived::Scalar> ledoit_wolf_covariance(const Eigen::M
 
     // Sample covariance (1/n, as in the paper and scikit-learn)
     const Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic> S = (data * data.transpose()) / n;
-    const Scalar mu = S.trace() / p;
-
-    // delta = ||S - mu I||_F^2 / p
-    Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic> diff = S;
+    if (data.rows() <= 1) {
+        return {S, Scalar(0)};
+    }
+    // Work in units of the largest variance: fourth moments in tesla underflow in float.
+    const Scalar scale = S.diagonal().maxCoeff();
+    if (scale == Scalar(0)) {
+        return {S, Scalar(0)};
+    }
+    Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic> diff = S / scale;
+    const Scalar squaredNorm = diff.squaredNorm();
+    const Scalar mu = diff.trace() / p;
     diff.diagonal().array() -= mu;
     const Scalar delta = diff.squaredNorm() / p;
-    if (delta < Scalar(1e-30)) {
+    if (delta == Scalar(0)) {
         return {S, Scalar(0)};
     }
 
-    // beta = sum_k ||x_k x_k^T - S||_F^2 / (n^2 p) = (sum_k |x_k|^4 - n ||S||_F^2) / (n^2 p)
-    const Scalar sumSquaredNorms = data.colwise().squaredNorm().array().square().sum();
-    const Scalar beta = (sumSquaredNorms - n * S.squaredNorm()) / (n * n * p);
+    // beta = sum_k ||x_k x_k^T - S||_F^2 / (n^2 p), in the same units as delta
+    const Scalar sumSquaredNorms = (data.colwise().squaredNorm().array() / scale).square().sum();
+    const Scalar beta = (sumSquaredNorms - n * squaredNorm) / (n * n * p);
     return detail::shrink<Scalar>(S, std::clamp(beta / delta, Scalar(0), Scalar(1)));
 }
 
@@ -175,12 +182,19 @@ ShrunkCovariance<typename Derived::Scalar> oas_covariance(const Eigen::MatrixBas
     const auto n = static_cast<Scalar>(data.cols());
 
     const Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic> S = (data * data.transpose()) / n;
-    const Scalar mu = S.trace() / p;
+    if (data.rows() <= 1) {
+        return {S, Scalar(0)};
+    }
+    const Scalar scale = S.diagonal().maxCoeff();
+    if (scale == Scalar(0)) {
+        return {S, Scalar(1)};
+    }
 
-    // With alpha = ||S||_F^2 / p^2: rho = (alpha + mu^2) / ((n + 1) (alpha - mu^2 / p))
-    const Scalar alpha = S.squaredNorm() / (p * p);
+    // Normalize before squaring as in Ledoit-Wolf; the coefficient is independent of sensor units.
+    const Scalar mu = (S.trace() / p) / scale;
+    const Scalar alpha = (S / scale).squaredNorm() / (p * p);
     const Scalar den = (n + Scalar(1)) * (alpha - mu * mu / p);
-    const Scalar rho = std::abs(den) > Scalar(1e-30) ? std::clamp((alpha + mu * mu) / den, Scalar(0), Scalar(1)) : Scalar(1);
+    const Scalar rho = den > Scalar(0) ? std::min((alpha + mu * mu) / den, Scalar(1)) : Scalar(1);
     return detail::shrink<Scalar>(S, rho);
 }
 

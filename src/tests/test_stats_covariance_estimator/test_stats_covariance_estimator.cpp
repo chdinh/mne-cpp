@@ -92,6 +92,8 @@ public:
     void testGaussianLogLikelihoodFinite();
 
     // Templates
+    void testShrinkageInSensorUnits();
+    void testShrinkageWithoutContrast();
     void testTemplatesEstimateInFloat();
     void testFactorAnalysisModelParts();
 
@@ -468,6 +470,71 @@ void TestStatsCovarianceEstimator::testGaussianLogLikelihoodFinite()
 
 //=============================================================================================================
 
+void TestStatsCovarianceEstimator::testShrinkageInSensorUnits()
+{
+    // In units of the sensor scale squared, S = [[1, 1], [1, 5]], tr S = 6, ||S||² = 28.
+    // Sum of fourth powers of sample norms = 416: LW = (416/8 - 28)/(8 * (28 - 18)),
+    // OAS = (28 + 36)/(9 * (28 - 18)). Neither coefficient depends on the unit.
+    MatrixXd samples(2, 8);
+    samples << 1, -1, 1, -1, 1, -1, 1, -1,
+        3, 1, -1, -3, 3, 1, -1, -3;
+    MatrixXd expectedLw(2, 2);
+    expectedLw << 1.6, 0.7, 0.7, 4.4;
+    MatrixXd expectedOas(2, 2);
+    expectedOas << 109, 13, 13, 161;
+    expectedOas /= 45.0;
+    for (const double unit : {1.0, 1e-6, 1e-13}) {
+        const MatrixXd data = samples * unit;
+        const auto [lw, alpha] = CovarianceEstimator::ledoitWolf(data);
+        const auto [oas, rho] = CovarianceEstimator::oas(data);
+        MNE_COMPARE(alpha, 0.3);
+        MNE_COMPARE(rho, 32.0 / 45.0);
+        MNE_VERIFY((lw / (unit * unit)).isApprox(expectedLw, 1e-12));
+        MNE_VERIFY((oas / (unit * unit)).isApprox(expectedOas, 1e-12));
+
+        const MatrixXf dataF = data.cast<float>();
+        const auto lwF = ledoit_wolf_covariance(dataF);
+        const auto oasF = oas_covariance(dataF);
+        MNE_VERIFY(std::abs(lwF.shrinkage - 0.3) < 1e-6);
+        MNE_VERIFY(std::abs(oasF.shrinkage - 32.0 / 45.0) < 1e-6);
+        MNE_VERIFY((lwF.covariance.cast<double>() / (unit * unit)).isApprox(expectedLw, 1e-6));
+        MNE_VERIFY((oasF.covariance.cast<double>() / (unit * unit)).isApprox(expectedOas, 1e-6));
+    }
+}
+
+//=============================================================================================================
+
+void TestStatsCovarianceEstimator::testShrinkageWithoutContrast()
+{
+    MatrixXd single(1, 2);
+    single << -2, 2;
+    const auto [lw, alpha] = CovarianceEstimator::ledoitWolf(single);
+    const auto [oas, rho] = CovarianceEstimator::oas(single);
+    MNE_COMPARE(alpha, 0.0);
+    MNE_COMPARE(rho, 0.0);
+    MNE_COMPARE(lw(0, 0), 4.0);
+    MNE_COMPARE(oas(0, 0), 4.0);
+
+    MatrixXd isotropic(2, 4);
+    isotropic << 1, -1, 1, -1, 1, 1, -1, -1;
+    const auto lwIso = ledoit_wolf_covariance(isotropic);
+    const auto oasIso = oas_covariance(isotropic);
+    MNE_COMPARE(lwIso.shrinkage, 0.0);
+    MNE_COMPARE(oasIso.shrinkage, 1.0);
+    MNE_VERIFY(lwIso.covariance.isIdentity());
+    MNE_VERIFY(oasIso.covariance.isIdentity());
+
+    const MatrixXd silent = MatrixXd::Zero(2, 4);
+    const auto lwZero = ledoit_wolf_covariance(silent);
+    const auto oasZero = oas_covariance(silent);
+    MNE_COMPARE(lwZero.shrinkage, 0.0);
+    MNE_COMPARE(oasZero.shrinkage, 1.0);
+    MNE_VERIFY(lwZero.covariance.isZero());
+    MNE_VERIFY(oasZero.covariance.isZero());
+}
+
+//=============================================================================================================
+
 void TestStatsCovarianceEstimator::testTemplatesEstimateInFloat()
 {
     // An embedded target estimates float data in float, close to the double estimate
@@ -554,4 +621,31 @@ MatrixXd TestStatsCovarianceEstimator::generateRankDeficientData(int nChannels, 
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestStatsCovarianceEstimator, MNE_TEST(testLedoitWolfShrinkageRange), MNE_TEST(testLedoitWolfPositiveDefinite), MNE_TEST(testLedoitWolfFullRankData), MNE_TEST(testLedoitWolfRankDeficient), MNE_TEST(testLedoitWolfConditionNumber), MNE_TEST(testLedoitWolfSymmetry), MNE_TEST(testLedoitWolfDimensions), MNE_TEST(testLedoitWolfIdentityLimit), MNE_TEST(testOasShrinkageRange), MNE_TEST(testOasPositiveDefinite), MNE_TEST(testOasSymmetry), MNE_TEST(testDiagFixedPositiveDefinite), MNE_TEST(testDiagFixedIncreasedDiagonal), MNE_TEST(testPcaDimensions), MNE_TEST(testPcaAutoRank), MNE_TEST(testPcaExplicitRank), MNE_TEST(testPcaSymmetry), MNE_TEST(testFactorAnalysisDimensions), MNE_TEST(testFactorAnalysisSymmetry), MNE_TEST(testFactorAnalysisPositiveDefinite), MNE_TEST(testAutoSelectReturnsValid), MNE_TEST(testAutoSelectMethodIndex), MNE_TEST(testGaussianLogLikelihoodFinite), MNE_TEST(testTemplatesEstimateInFloat), MNE_TEST(testFactorAnalysisModelParts))
+MNE_TEST_MAIN(TestStatsCovarianceEstimator,
+              MNE_TEST(testLedoitWolfShrinkageRange),
+              MNE_TEST(testLedoitWolfPositiveDefinite),
+              MNE_TEST(testLedoitWolfFullRankData),
+              MNE_TEST(testLedoitWolfRankDeficient),
+              MNE_TEST(testLedoitWolfConditionNumber),
+              MNE_TEST(testLedoitWolfSymmetry),
+              MNE_TEST(testLedoitWolfDimensions),
+              MNE_TEST(testLedoitWolfIdentityLimit),
+              MNE_TEST(testOasShrinkageRange),
+              MNE_TEST(testOasPositiveDefinite),
+              MNE_TEST(testOasSymmetry),
+              MNE_TEST(testDiagFixedPositiveDefinite),
+              MNE_TEST(testDiagFixedIncreasedDiagonal),
+              MNE_TEST(testPcaDimensions),
+              MNE_TEST(testPcaAutoRank),
+              MNE_TEST(testPcaExplicitRank),
+              MNE_TEST(testPcaSymmetry),
+              MNE_TEST(testFactorAnalysisDimensions),
+              MNE_TEST(testFactorAnalysisSymmetry),
+              MNE_TEST(testFactorAnalysisPositiveDefinite),
+              MNE_TEST(testAutoSelectReturnsValid),
+              MNE_TEST(testAutoSelectMethodIndex),
+              MNE_TEST(testGaussianLogLikelihoodFinite),
+              MNE_TEST(testShrinkageInSensorUnits),
+              MNE_TEST(testShrinkageWithoutContrast),
+              MNE_TEST(testTemplatesEstimateInFloat),
+              MNE_TEST(testFactorAnalysisModelParts))
