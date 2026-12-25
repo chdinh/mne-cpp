@@ -481,6 +481,77 @@ public:
         MNE_COMPARE(networks.size(), 3);
     }
 
+    void testEmptyTrialWindow()
+    {
+        ConnectivityData settings;
+        settings.set_keep_trial_data(true);
+        settings.setFFTSize(8);
+        settings.append(MatrixXd::Random(2, 8));
+        MNE_VERIFY(!Coherence::calculate(settings).empty());
+        settings.removeLast();
+
+        // A drained window must not return the previous network for any requested metric.
+        settings.setConnectivityMethods({"COH", "IMAGCOH", "PLI", "USPLI", "PLV", "WPLI", "DSWPLI", "COR", "XCOR", "GC", "DTF", "PDC"});
+        const auto networks = compute_connectivity(settings);
+        MNE_COMPARE(networks.size(), settings.getConnectivityMethods().size());
+        for (const auto& network : networks) {
+            MNE_VERIFY2(network.nodes().empty() && network.edges().empty(), network.method());
+        }
+    }
+
+    void testSpectralTrialCache()
+    {
+        // The same zero-mean pulse delayed by 0, 2 and 1 samples. Only channel 1 changes gain.
+        ConnectivityData settings;
+        settings.setSamplingFrequency(72);
+        settings.setFFTSize(9);
+        settings.setWindowType("ones");
+        settings.set_frequency_bins(2, 3);
+        for (double gain : {1.0, 2.0, -4.0}) {
+            MatrixXd trial(3, 6);
+            trial << 1, -1, 0, 0, 0, 0,
+                0, 0, gain, -gain, 0, 0,
+                0, 1, -1, 0, 0, 0;
+            settings.append(trial);
+        }
+
+        // At every nonzero bin the signed gains sum to -1, their magnitudes to 7 and squares to 21.
+        // The debiased ratio is (1 - 21)/(49 - 21); the unbiased PLI squared is (3/9 - 1)/2.
+        std::vector<std::pair<std::string, double>> expected{
+            {"PLV", 1.0 / 3.0}, {"PLI", 1.0 / 3.0}, {"USPLI", -1.0 / 3.0}, {"WPLI", 1.0 / 7.0}, {"DSWPLI", -5.0 / 7.0}, {"COH", 1.0 / std::sqrt(63.0)}, {"IMAGCOH", -1.0 / std::sqrt(63.0)}};
+        // Compare separate FFTs with two orders of deriving lag statistics from the same cross-spectra.
+        for (const std::string_view mode : {"fresh", "phase first", "coherence first"}) {
+            ConnectivityData data = settings;
+            data.set_keep_trial_data(mode != "fresh");
+            if (mode == "coherence first") {
+                std::ranges::reverse(expected);
+            }
+            for (const auto& [method, value] : expected) {
+                data.setConnectivityMethods({method});
+                const auto networks = compute_connectivity(data);
+                MNE_COMPARE(networks.size(), 1);
+                const auto& edges = networks.front().edges();
+                MNE_COMPARE(edges.size(), 3);
+                for (const auto& edge : edges) {
+                    MNE_COMPARE(edge.weights().rows(), 3);
+                    for (int row = 0; row < 3; ++row) {
+                        // Bins 2, 3, 4 are 16, 24, 32 Hz. X * conj(Y) advances by the target delay.
+                        const double phase = 2.0 * std::numbers::pi * (row + 2) / 9.0;
+                        const bool fixedPair = edge.source() == 0 && edge.target() == 2;
+                        double reference = fixedPair ? 1.0 : value;
+                        if (method == "IMAGCOH") {
+                            const int delay = edge.target() == 1 ? 2 : (fixedPair ? 1 : -1);
+                            reference *= std::sin(delay * phase);
+                        }
+                        const double actual = edge.weights()(row, 0);
+                        MNE_VERIFY2(std::abs(actual - reference) < 1e-12,
+                                    std::format("{} ({}) ({},{}) at {} Hz: {} vs {}", method, mode, edge.source(), edge.target(), 8 * (row + 2), actual, reference));
+                    }
+                }
+            }
+        }
+    }
+
     void testDebiasedWpliFindsALaggedPairAndAccumulatesTrials()
     {
         // Two channels share a 10 Hz rhythm a quarter cycle apart (random phase per trial), a third is noise.
@@ -570,4 +641,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestConnectivityMetrics, MNE_TEST(testConnectivitySettingsCtor), MNE_TEST(testConnectivitySettingsAppendMatrix), MNE_TEST(testConnectivitySettingsAppendList), MNE_TEST(testConnectivitySettingsSFreq), MNE_TEST(testConnectivitySettingsFFTSize), MNE_TEST(testConnectivitySettingsWindowType), MNE_TEST(testConnectivitySettingsMethods), MNE_TEST(testConnectivitySettingsNodePositions), MNE_TEST(testConnectivitySettingsClearAll), MNE_TEST(testConnectivitySettingsClearIntermediate), MNE_TEST(testConnectivitySettingsRemoveFirst), MNE_TEST(testConnectivitySettingsRemoveLast), MNE_TEST(testMVARModel), MNE_TEST(testCalculateCorrelation), MNE_TEST(testCalculateCrossCorrelation), MNE_TEST(testCalculateCoherence), MNE_TEST(testCalculateImagCoherence), MNE_TEST(testCalculatePLI), MNE_TEST(testCalculatePLV), MNE_TEST(testCalculateWPLI), MNE_TEST(testCalculateUSPLI), MNE_TEST(testCalculateDSWPLI), MNE_TEST(testCalculateMultipleMethods), MNE_TEST(testDebiasedWpliFindsALaggedPairAndAccumulatesTrials), MNE_TEST(testCoherenceListsEdgesInNodeOrder))
+MNE_TEST_MAIN(TestConnectivityMetrics, MNE_TEST(testConnectivitySettingsCtor), MNE_TEST(testConnectivitySettingsAppendMatrix), MNE_TEST(testConnectivitySettingsAppendList), MNE_TEST(testConnectivitySettingsSFreq), MNE_TEST(testConnectivitySettingsFFTSize), MNE_TEST(testConnectivitySettingsWindowType), MNE_TEST(testConnectivitySettingsMethods), MNE_TEST(testConnectivitySettingsNodePositions), MNE_TEST(testConnectivitySettingsClearAll), MNE_TEST(testConnectivitySettingsClearIntermediate), MNE_TEST(testConnectivitySettingsRemoveFirst), MNE_TEST(testConnectivitySettingsRemoveLast), MNE_TEST(testMVARModel), MNE_TEST(testCalculateCorrelation), MNE_TEST(testCalculateCrossCorrelation), MNE_TEST(testCalculateCoherence), MNE_TEST(testCalculateImagCoherence), MNE_TEST(testCalculatePLI), MNE_TEST(testCalculatePLV), MNE_TEST(testCalculateWPLI), MNE_TEST(testCalculateUSPLI), MNE_TEST(testCalculateDSWPLI), MNE_TEST(testCalculateMultipleMethods), MNE_TEST(testEmptyTrialWindow), MNE_TEST(testSpectralTrialCache), MNE_TEST(testDebiasedWpliFindsALaggedPairAndAccumulatesTrials), MNE_TEST(testCoherenceListsEdgesInNodeOrder))
