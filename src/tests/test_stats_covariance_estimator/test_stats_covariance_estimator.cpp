@@ -7,8 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    2.2.0
  * @date     April, 2026
- * @brief    Tests for Ledoit-Wolf shrinkage covariance estimator.
- *           Uses synthetic data with known covariance structure.
+ * @brief    Covariance estimators and cross-validation on synthetic data with known covariance structure.
  *           Reference: Ledoit & Wolf (2004), "A well-conditioned estimator for
  *           large-dimensional covariance matrices".
  */
@@ -18,6 +17,8 @@
 //=============================================================================================================
 
 #include "../common/mne_test.h"
+#include <mne/core/info.h>
+#include <mne/stats/covariance_estimation.h>
 #include <mne/stats/covariance_estimator.h>
 
 //=============================================================================================================
@@ -32,9 +33,11 @@
 // STL INCLUDES
 //=============================================================================================================
 
-#include <random>
-#include <format>
 #include <cmath>
+#include <format>
+#include <map>
+#include <random>
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -43,11 +46,31 @@
 using namespace mne;
 using namespace Eigen;
 
+namespace
+{
+
+Info sensor_info(const StringList& types)
+{
+    Info info;
+    info.nchan = static_cast<int>(types.size());
+    std::map<std::string, std::string> mapping;
+    for (const auto& type : types) {
+        auto& channel = info.chs.emplace_back();
+        channel.ch_name = std::format("{} {}", type, info.chs.size());
+        info.ch_names.push_back(channel.ch_name);
+        mapping.emplace(channel.ch_name, type);
+    }
+    MNE_CHECK(info.set_channel_types(mapping).has_value());
+    return info;
+}
+
+} // namespace
+
 //=============================================================================================================
 /**
  * DECLARE CLASS TestStatsCovarianceEstimator
  *
- * @brief Tests for Ledoit-Wolf shrinkage covariance estimator.
+ * @brief Tests for regularised covariance estimation and method selection.
  */
 class TestStatsCovarianceEstimator
 {
@@ -96,6 +119,12 @@ public:
     void testShrinkageWithoutContrast();
     void testTemplatesEstimateInFloat();
     void testFactorAnalysisModelParts();
+
+    void testMixedSensorRegularisation();
+    void testOpticalScaling();
+    void testRankSelection();
+    void testSingularFolds();
+    void testLowRankCandidates();
 
     void cleanupTestCase();
 
@@ -574,6 +603,188 @@ void TestStatsCovarianceEstimator::testFactorAnalysisModelParts()
 
 //=============================================================================================================
 
+void TestStatsCovarianceEstimator::testMixedSensorRegularisation()
+{
+    // In mV for stereo EEG, µV for the others. The last sensor is the sum of the first two in scaled units.
+    const Info info = sensor_info({"seeg", "eeg", "dbs", "ecog"});
+    MatrixXd data(4, 4);
+    data << 1, -1, 1, -1,
+        1, 1, -1, -1,
+        1, -1, 1, -1,
+        2, 0, 0, -2;
+    VectorXd units(4);
+    units << 1e-3, 1e-6, 1e-6, 1e-6;
+    data = units.asDiagonal() * data;
+    const MatrixXd products = units * units.transpose();
+
+    CovarianceEstimation options;
+    options.rank.kind = CovarianceRank::Kind::Info;
+    options.params.diagonal_fixed = {{"eeg", 0.0}, {"seeg", 0.5}};
+    options.methods = {CovarianceMethod::DiagonalFixed};
+    const auto fixed = estimate_covariance(data, info, options);
+    MNE_VERIFY(fixed && fixed->size() == 1);
+    MatrixXd expected(4, 4);
+    expected << 1.5, 0, 1, 1,
+        0, 1, 0, 1,
+        1, 0, 1.1, 1,
+        1, 1, 1, 2.2;
+    MNE_VERIFY(fixed->front().data.cwiseQuotient(products).isApprox(expected * (4.0 / 3.0), 1e-12));
+
+    // A single channel per type has no shrinkage. Only EEG cross-terms vanish, as in MNE-Python 1.13.2.
+    expected << 1, 0, 1, 1,
+        0, 1, 0, 0,
+        1, 0, 1, 1,
+        1, 0, 1, 2;
+    for (const auto method : {CovarianceMethod::LedoitWolf, CovarianceMethod::Oas}) {
+        options.methods = {method};
+        const auto result = estimate_covariance(data, info, options);
+        MNE_VERIFY(result && result->size() == 1);
+        const auto& estimate = result->front();
+        MNE_VERIFY(estimate.data.cwiseQuotient(products).isApprox(expected * (4.0 / 3.0), 1e-12));
+        MNE_COMPARE(estimate.shrinkage.size(), 4U);
+        for (const auto& [type, coefficient] : estimate.shrinkage) {
+            MNE_COMPARE(estimate.rank.at(type), 1);
+            MNE_COMPARE(coefficient, 0.0);
+        }
+    }
+}
+
+//=============================================================================================================
+
+void TestStatsCovarianceEstimator::testOpticalScaling()
+{
+    const Info info = sensor_info({"hbr", "fnirs_od", "hbo"});
+    MatrixXd data(3, 4);
+    data << 1e-6, -1e-6, 1e-6, -1e-6,
+        3, 3, -3, -3,
+        2e-6, -2e-6, -2e-6, 2e-6;
+    CovarianceEstimation options;
+    options.methods = {CovarianceMethod::Shrinkage};
+    options.params.shrinkage = 1.0;
+    // Full shrinkage pools the three variances after scaling, then restores molar and optical density units.
+    const double variance = (1.0 + 9.0 + 4.0) / 3.0 * (4.0 / 3.0);
+    const auto result = estimate_covariance(data, info, options);
+    MNE_VERIFY(result && result->size() == 1);
+    const auto& cov = result->front().data;
+    MNE_COMPARE(cov(0, 0) * 1e12, variance);
+    MNE_COMPARE(cov(1, 1), variance);
+    MNE_COMPARE(cov(2, 2) * 1e12, variance);
+    MNE_VERIFY(cov.isDiagonal());
+}
+
+//=============================================================================================================
+
+void TestStatsCovarianceEstimator::testRankSelection()
+{
+    const Info info = sensor_info({"eeg", "eeg"});
+    // Sum and difference directions with variances 2 and 8. Only the difference survives rank one.
+    MatrixXd data(2, 4);
+    data << 3, -3, -1, 1,
+        -1, 1, 3, -3;
+    data *= 1e-6;
+    CovarianceEstimation options;
+    options.rank.ranks["eeg"] = 1;
+    const auto reduced = estimate_covariance(data, info, options);
+    MNE_VERIFY(reduced && reduced->size() == 1);
+    MatrixXd expected(2, 2);
+    expected << 4, -4, -4, 4;
+    MNE_COMPARE(reduced->front().rank.at("eeg"), 1);
+    MNE_VERIFY(reduced->front().data.isApprox(expected * (4e-12 / 3.0), 1e-12));
+
+    options.rank.ranks.clear();
+    options.rank.kind = CovarianceRank::Kind::Info;
+    const auto full = estimate_covariance(data, info, options);
+    MNE_VERIFY(full && full->size() == 1);
+    expected << 5, -3, -3, 5;
+    MNE_COMPARE(full->front().rank.at("eeg"), 2);
+    MNE_VERIFY(full->front().data.isApprox(expected * (4e-12 / 3.0), 1e-12));
+    MNE_VERIFY(!estimate_covariance(data.leftCols(1), info, options));
+}
+
+//=============================================================================================================
+
+void TestStatsCovarianceEstimator::testSingularFolds()
+{
+    // Each training fold has zero variance in the only direction present in the held-out fold.
+    const Info info = sensor_info({"eeg", "eeg"});
+    MatrixXd data(2, 4);
+    data << 1, -1, 0, 0, 0, 0, 1, -1;
+    data *= 0.5e-6;
+    CovarianceEstimation options;
+    options.scalings["eeg"] = 2e6;
+    options.cv = 2;
+    options.methods = {CovarianceMethod::Empirical, CovarianceMethod::Shrunk, CovarianceMethod::LedoitWolf, CovarianceMethod::Oas};
+    options.params.shrunk = {0.0, 0.5, 1.0};
+    const auto results = estimate_covariance(data, info, options);
+    MNE_VERIFY(results && results->size() == 4);
+    // MNE-Python 1.13.2 compute_covariance(cv=2, return_estimators=True). The final covariance is
+    // isotropic for all four fits, but the two fully shrunk fits score higher. Ties retain request order.
+    const CovarianceMethod order[] = {CovarianceMethod::Shrunk, CovarianceMethod::Oas, CovarianceMethod::Empirical, CovarianceMethod::LedoitWolf};
+    const MatrixXd expected = MatrixXd::Identity(2, 2) * (0.5e-12 / 3.0);
+    for (std::size_t i = 0; i < results->size(); ++i) {
+        const auto& fit = (*results)[i];
+        MNE_COMPARE(fit.method, order[i]);
+        MNE_VERIFY(fit.data.isApprox(expected, 1e-12));
+        MNE_VERIFY(fit.loglik.has_value());
+        MNE_COMPARE(*fit.loglik, i < 2 ? -2.1447298858494 : -19.51313017068795);
+        if (fit.method != CovarianceMethod::Empirical) {
+            MNE_COMPARE(fit.shrinkage.size(), 1U);
+            MNE_COMPARE(fit.shrinkage.front().second, i < 2 ? 1.0 : 0.0);
+        }
+    }
+    options.cv = 1;
+    MNE_VERIFY(!estimate_covariance(data, info, options));
+}
+
+//=============================================================================================================
+
+void TestStatsCovarianceEstimator::testLowRankCandidates()
+{
+    const Info info = sensor_info({"eeg", "eeg"});
+    // Identical folds with diagonal population covariance (1, 4) µV². The zero-component PCA model
+    // pools the variances; zero-factor FA still fits the individual noise variances.
+    MatrixXd data(2, 8);
+    data << 1, -1, 1, -1, 1, -1, 1, -1,
+        2, 2, -2, -2, 2, 2, -2, -2;
+    data *= 1e-6;
+    CovarianceEstimation options;
+    options.cv = 2;
+    options.rank.kind = CovarianceRank::Kind::Full;
+    options.methods = {CovarianceMethod::Pca, CovarianceMethod::FactorAnalysis};
+    options.params.pca = {0, 2, 3};
+    options.params.factor_analysis = {0, 2};
+    const auto results = estimate_covariance(data, info, options);
+    MNE_VERIFY(results && results->size() == 2);
+    const auto& fa = results->front();
+    const auto& pca = results->back();
+    MNE_COMPARE(fa.method, CovarianceMethod::FactorAnalysis);
+    MNE_COMPARE(pca.method, CovarianceMethod::Pca);
+    // Held-out Gaussian log-likelihoods verified with MNE-Python 1.13.2. Three components cannot fit.
+    MNE_COMPARE(fa.scores.size(), 2U);
+    MNE_COMPARE(pca.scores.size(), 3U);
+    MNE_COMPARE(fa.scores[0], -3.5310242469692907);
+    MNE_COMPARE(fa.scores[1], -3.5310242469692907);
+    MNE_COMPARE(pca.scores[0], -3.7918498707352812);
+    MNE_COMPARE(pca.scores[1], -3.5687063194210715);
+    MNE_VERIFY(std::isnan(pca.scores[2]));
+    MNE_COMPARE(pca.best_n_components, 2);
+    MatrixXd expected(2, 2);
+    expected << 1, 0, 0, 4;
+    MNE_VERIFY(fa.data.isApprox(expected * (8e-12 / 7.0), 1e-10));
+    // PCA uses sample variance even before the common n/(n-1) correction.
+    MNE_VERIFY(pca.data.isApprox(expected * (64e-12 / 49.0), 1e-12));
+
+    options.params.pca = {3};
+    options.params.factor_analysis = {-1};
+    for (const auto method : {CovarianceMethod::Pca, CovarianceMethod::FactorAnalysis}) {
+        options.methods = {method};
+        const auto invalid = estimate_covariance(data, info, options);
+        MNE_VERIFY(!invalid && invalid.error().code == ErrorCode::InvalidArgument);
+    }
+}
+
+//=============================================================================================================
+
 void TestStatsCovarianceEstimator::cleanupTestCase()
 {
 }
@@ -648,4 +859,9 @@ MNE_TEST_MAIN(TestStatsCovarianceEstimator,
               MNE_TEST(testShrinkageInSensorUnits),
               MNE_TEST(testShrinkageWithoutContrast),
               MNE_TEST(testTemplatesEstimateInFloat),
-              MNE_TEST(testFactorAnalysisModelParts))
+              MNE_TEST(testFactorAnalysisModelParts),
+              MNE_TEST(testMixedSensorRegularisation),
+              MNE_TEST(testOpticalScaling),
+              MNE_TEST(testRankSelection),
+              MNE_TEST(testSingularFolds),
+              MNE_TEST(testLowRankCandidates))
