@@ -18,6 +18,7 @@
 //=============================================================================================================
 
 #include "unbiased_squared_phase_lag_index.h"
+#include "spectral_sums_p.h"
 
 #include "../network/network_node.h"
 #include "../network/network_edge.h"
@@ -207,37 +208,16 @@ void UnbiasedSquaredPhaseLagIndex::compute(ConnectivityData::IntermediateTrialDa
             inputData.vecPairCsdImagSign.push_back(std::pair<int, MatrixXd>(i, matCsd.imag().cwiseSign()));
         }
 
-        {
-            const std::lock_guard lock(mutex);
-
-            if (vecPairCsdSum.empty()) {
-                vecPairCsdSum = inputData.vecPairCsd;
-                vecPairCsdImagSignSum = inputData.vecPairCsdImagSign;
-            } else {
-                for (int j = 0; j < std::ssize(vecPairCsdSum); ++j) {
-                    vecPairCsdSum[j].second += inputData.vecPairCsd.at(j).second;
-                    vecPairCsdImagSignSum[j].second += inputData.vecPairCsdImagSign.at(j).second;
-                }
-            }
+        const std::lock_guard lock(mutex);
+        detail::accumulate_spectral_pairs(vecPairCsdSum, inputData.vecPairCsd);
+        detail::accumulate_spectral_pairs(vecPairCsdImagSignSum, inputData.vecPairCsdImagSign);
+    } else if (inputData.vecPairCsdImagSign.empty()) {
+        for (i = 0; i < std::ssize(inputData.vecPairCsd); ++i) {
+            inputData.vecPairCsdImagSign.push_back(std::pair<int, MatrixXd>(i, inputData.vecPairCsd.at(i).second.imag().cwiseSign()));
         }
-    } else {
-        if (inputData.vecPairCsdImagSign.empty()) {
-            for (i = 0; i < std::ssize(inputData.vecPairCsd); ++i) {
-                inputData.vecPairCsdImagSign.push_back(std::pair<int, MatrixXd>(i, inputData.vecPairCsd.at(i).second.imag().cwiseSign()));
-            }
 
-            {
-                const std::lock_guard lock(mutex);
-
-                if (vecPairCsdImagSignSum.empty()) {
-                    vecPairCsdImagSignSum = inputData.vecPairCsdImagSign;
-                } else {
-                    for (int j = 0; j < std::ssize(vecPairCsdImagSignSum); ++j) {
-                        vecPairCsdImagSignSum[j].second += inputData.vecPairCsdImagSign.at(j).second;
-                    }
-                }
-            }
-        }
+        const std::lock_guard lock(mutex);
+        detail::accumulate_spectral_pairs(vecPairCsdImagSignSum, inputData.vecPairCsdImagSign);
     }
 
     if (!keepTrialData) {

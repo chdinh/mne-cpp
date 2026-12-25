@@ -18,6 +18,7 @@
 //=============================================================================================================
 
 #include "phase_locking_value.h"
+#include "spectral_sums_p.h"
 
 #include "../network/network_node.h"
 #include "../network/network_edge.h"
@@ -204,37 +205,16 @@ void PhaseLockingValue::compute(ConnectivityData::IntermediateTrialData& inputDa
             inputData.vecPairCsdNormalized.push_back(std::pair<int, MatrixXcd>(i, matCsd.cwiseQuotient(matCsd.cwiseAbs())));
         }
 
-        {
-            const std::lock_guard lock(mutex);
-
-            if (vecPairCsdSum.empty()) {
-                vecPairCsdSum = inputData.vecPairCsd;
-                vecPairCsdNormalizedSum = inputData.vecPairCsdNormalized;
-            } else {
-                for (int j = 0; j < std::ssize(vecPairCsdSum); ++j) {
-                    vecPairCsdSum[j].second += inputData.vecPairCsd.at(j).second;
-                    vecPairCsdNormalizedSum[j].second += inputData.vecPairCsdNormalized.at(j).second;
-                }
-            }
+        const std::lock_guard lock(mutex);
+        detail::accumulate_spectral_pairs(vecPairCsdSum, inputData.vecPairCsd);
+        detail::accumulate_spectral_pairs(vecPairCsdNormalizedSum, inputData.vecPairCsdNormalized);
+    } else if (inputData.vecPairCsdNormalized.empty()) {
+        for (i = 0; i < iNRows; ++i) {
+            inputData.vecPairCsdNormalized.push_back(std::pair<int, MatrixXcd>(i, inputData.vecPairCsd.at(i).second.cwiseQuotient(inputData.vecPairCsd.at(i).second.cwiseAbs())));
         }
-    } else {
-        if (inputData.vecPairCsdNormalized.empty()) {
-            for (i = 0; i < iNRows; ++i) {
-                inputData.vecPairCsdNormalized.push_back(std::pair<int, MatrixXcd>(i, inputData.vecPairCsd.at(i).second.cwiseQuotient(inputData.vecPairCsd.at(i).second.cwiseAbs())));
-            }
 
-            {
-                const std::lock_guard lock(mutex);
-
-                if (vecPairCsdNormalizedSum.empty()) {
-                    vecPairCsdNormalizedSum = inputData.vecPairCsdNormalized;
-                } else {
-                    for (int j = 0; j < std::ssize(vecPairCsdNormalizedSum); ++j) {
-                        vecPairCsdNormalizedSum[j].second += inputData.vecPairCsdNormalized.at(j).second;
-                    }
-                }
-            }
-        }
+        const std::lock_guard lock(mutex);
+        detail::accumulate_spectral_pairs(vecPairCsdNormalizedSum, inputData.vecPairCsdNormalized);
     }
 
     if (!keepTrialData) {

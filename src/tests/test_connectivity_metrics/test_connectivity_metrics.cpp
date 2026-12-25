@@ -518,6 +518,23 @@ public:
         MNE_COMPARE(Coherence::calculate(data).connectivity_matrix()(0, 1), 1.0);
         pulse.row(1) *= -3;
         data.append(pulse);
+
+        // Switch metric with one cached cross-spectrum and one raw trial. The two imaginary parts
+        // are proportional to +1 and -3: opposite signs, but |1 - 3| / (1 + 3) = 0.5.
+        const std::vector<std::pair<std::string, double>> phaseMetrics{
+            {"PLI", 0.0}, {"PLV", 0.0}, {"USPLI", -1.0}, {"WPLI", 0.5}, {"DSWPLI", -1.0}};
+        for (const auto& [method, expected] : phaseMetrics) {
+            ConnectivityData switched = data;
+            switched.setConnectivityMethods({method});
+            const auto networks = compute_connectivity(switched);
+            MNE_COMPARE(networks.size(), 1);
+            MNE_VERIFY2(std::abs(networks.front().connectivity_matrix()(0, 1) - expected) < 1e-12, method);
+        }
+
+        // Slide by one before calculating again: only the appended trial can initialize the new statistic.
+        ConnectivityData next = data;
+        next.removeFirst();
+        MNE_COMPARE(WeightedPhaseLagIndex::calculate(next).connectivity_matrix()(0, 1), 1.0);
         MNE_COMPARE(Coherence::calculate(data).connectivity_matrix()(0, 1), 2.0 / std::sqrt(20.0));
         data.removeFirst();
         MNE_COMPARE(Coherence::calculate(data).connectivity_matrix()(0, 1), 1.0);

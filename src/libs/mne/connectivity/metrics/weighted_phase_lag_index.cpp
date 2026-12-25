@@ -18,6 +18,7 @@
 //=============================================================================================================
 
 #include "weighted_phase_lag_index.h"
+#include "spectral_sums_p.h"
 
 #include "../network/network_node.h"
 #include "../network/network_edge.h"
@@ -207,38 +208,17 @@ void WeightedPhaseLagIndex::compute(ConnectivityData::IntermediateTrialData& inp
             inputData.vecPairCsd.push_back(std::pair<int, MatrixXcd>(i, matCsd));
             inputData.vecPairCsdImagAbs.push_back(std::pair<int, MatrixXd>(i, matCsd.imag().cwiseAbs()));
         }
-        {
-            const std::lock_guard lock(mutex);
 
-            if (vecPairCsdSum.empty()) {
-                vecPairCsdSum = inputData.vecPairCsd;
-                vecPairCsdImagAbsSum = inputData.vecPairCsdImagAbs;
-            } else {
-                for (int j = 0; j < std::ssize(vecPairCsdSum); ++j) {
-                    vecPairCsdSum[j].second += inputData.vecPairCsd.at(j).second;
-                    vecPairCsdImagAbsSum[j].second += inputData.vecPairCsdImagAbs.at(j).second;
-                }
-            }
+        const std::lock_guard lock(mutex);
+        detail::accumulate_spectral_pairs(vecPairCsdSum, inputData.vecPairCsd);
+        detail::accumulate_spectral_pairs(vecPairCsdImagAbsSum, inputData.vecPairCsdImagAbs);
+    } else if (inputData.vecPairCsdImagAbs.empty()) {
+        for (i = 0; i < std::ssize(inputData.vecPairCsd); ++i) {
+            inputData.vecPairCsdImagAbs.push_back(std::pair<int, MatrixXd>(i, inputData.vecPairCsd.at(i).second.imag().cwiseAbs()));
         }
-    } else {
-        if (inputData.vecPairCsdImagAbs.empty()) {
-            inputData.vecPairCsdImagAbs.clear();
-            for (i = 0; i < std::ssize(inputData.vecPairCsd); ++i) {
-                inputData.vecPairCsdImagAbs.push_back(std::pair<int, MatrixXd>(i, inputData.vecPairCsd.at(i).second.imag().cwiseAbs()));
-            }
 
-            {
-                const std::lock_guard lock(mutex);
-
-                if (vecPairCsdImagAbsSum.empty()) {
-                    vecPairCsdImagAbsSum = inputData.vecPairCsdImagAbs;
-                } else {
-                    for (int j = 0; j < std::ssize(vecPairCsdImagAbsSum); ++j) {
-                        vecPairCsdImagAbsSum[j].second += inputData.vecPairCsdImagAbs.at(j).second;
-                    }
-                }
-            }
-        }
+        const std::lock_guard lock(mutex);
+        detail::accumulate_spectral_pairs(vecPairCsdImagAbsSum, inputData.vecPairCsdImagAbs);
     }
 
     //Do not store data to save memory

@@ -18,6 +18,7 @@
 //=============================================================================================================
 
 #include "debiased_squared_weighted_phase_lag_index.h"
+#include "spectral_sums_p.h"
 
 #include "../network/network_node.h"
 #include "../network/network_edge.h"
@@ -210,38 +211,18 @@ void DebiasedSquaredWeightedPhaseLagIndex::compute(ConnectivityData::Intermediat
             inputData.vecPairCsdImagAbs.push_back(std::pair<int, MatrixXd>(i, matCsd.imag().cwiseAbs()));
         }
 
-        {
-            const std::lock_guard lock(mutex);
-
-            if (vecPairCsdSum.empty()) {
-                vecPairCsdSum = inputData.vecPairCsd;
-                vecPairCsdImagSqrdSum = inputData.vecPairCsdImagSqrd;
-                vecPairCsdImagAbsSum = inputData.vecPairCsdImagAbs;
-            } else {
-                for (int j = 0; j < std::ssize(vecPairCsdSum); ++j) {
-                    vecPairCsdSum[j].second += inputData.vecPairCsd.at(j).second;
-                    vecPairCsdImagSqrdSum[j].second += inputData.vecPairCsdImagSqrd.at(j).second;
-                    vecPairCsdImagAbsSum[j].second += inputData.vecPairCsdImagAbs.at(j).second;
-                }
-            }
-        }
+        const std::lock_guard lock(mutex);
+        detail::accumulate_spectral_pairs(vecPairCsdSum, inputData.vecPairCsd);
+        detail::accumulate_spectral_pairs(vecPairCsdImagSqrdSum, inputData.vecPairCsdImagSqrd);
+        detail::accumulate_spectral_pairs(vecPairCsdImagAbsSum, inputData.vecPairCsdImagAbs);
     } else {
         if (inputData.vecPairCsdImagSqrd.empty()) {
             for (i = 0; i < std::ssize(inputData.vecPairCsd); ++i) {
                 inputData.vecPairCsdImagSqrd.push_back(std::pair<int, MatrixXd>(i, inputData.vecPairCsd.at(i).second.imag().array().square()));
             }
 
-            {
-                const std::lock_guard lock(mutex);
-
-                if (vecPairCsdImagSqrdSum.empty()) {
-                    vecPairCsdImagSqrdSum = inputData.vecPairCsdImagSqrd;
-                } else {
-                    for (int j = 0; j < std::ssize(vecPairCsdSum); ++j) {
-                        vecPairCsdImagSqrdSum[j].second += inputData.vecPairCsdImagSqrd.at(j).second;
-                    }
-                }
-            }
+            const std::lock_guard lock(mutex);
+            detail::accumulate_spectral_pairs(vecPairCsdImagSqrdSum, inputData.vecPairCsdImagSqrd);
         }
 
         if (inputData.vecPairCsdImagAbs.empty()) {
@@ -249,17 +230,8 @@ void DebiasedSquaredWeightedPhaseLagIndex::compute(ConnectivityData::Intermediat
                 inputData.vecPairCsdImagAbs.push_back(std::pair<int, MatrixXd>(i, inputData.vecPairCsd.at(i).second.imag().cwiseAbs()));
             }
 
-            {
-                const std::lock_guard lock(mutex);
-
-                if (vecPairCsdImagAbsSum.empty()) {
-                    vecPairCsdImagAbsSum = inputData.vecPairCsdImagAbs;
-                } else {
-                    for (int j = 0; j < std::ssize(vecPairCsdSum); ++j) {
-                        vecPairCsdImagAbsSum[j].second += inputData.vecPairCsdImagAbs.at(j).second;
-                    }
-                }
-            }
+            const std::lock_guard lock(mutex);
+            detail::accumulate_spectral_pairs(vecPairCsdImagAbsSum, inputData.vecPairCsdImagAbs);
         }
     }
 
