@@ -25,6 +25,7 @@
 #include <mne/core/core.h>
 #include <mne/core/hed_annotations.h>
 #include <mne/io/io.h>
+#include <mne/math/math.h>
 #include <mne/viz/viz.h>
 
 //=============================================================================================================
@@ -269,13 +270,14 @@ int main(int argc, char* argv[])
     read_trans_chain(dir + "/../../subjects/sample/mri/brain-neuromag/sets/COR.fif", chain); // surface RAS -> RAS of the MRI set
     read_trans_chain(dir + "/all-trans.fif", chain);                                         // the coregistration, head -> MRI
     chain.addTalairach(read_mni_transform(MNE_TALAIRACH_XFM));                               // the subject's mri/transforms/talairach.xfm
-    MatrixX3f headPoints(1, 3);
-    headPoints << 0.03f, -0.02f, 0.12f;
-    const MatrixX3f mni = chain.headToMni(headPoints);
-    const MatrixX3f talairach = chain.mniToTalairach(mni);
+    const mne::Vec3<float> headPoint{0.03f, -0.02f, 0.12f};                                  // metres
+    const auto mni = chain.headToMni(MatrixView<const float>(headPoint.data(), 1, 3));
+    const auto talairach = chain.mniToTalairach(mni);
     //! [fiff_coord_trans_set_usage]
     // mne.head_to_mni([0.03, -0.02, 0.12], "sample", mri_head_t): (36.47, -65.50, 57.83) mm
-    ok &= expect(mni.rows() == 1 && (mni.row(0) - RowVector3f(0.036469229f, -0.065504959f, 0.057827104f)).norm() < 1e-6f && (talairach.row(0) - RowVector3f(0.036104536f, -0.060801158f, 0.056314317f)).norm() < 1e-6f,
+    ok &= expect(mni.extent(0) == 1 && talairach.extent(0) == 1 &&
+                     std::hypot(mni[0, 0] - 0.036469229f, mni[0, 1] + 0.065504959f, mni[0, 2] - 0.057827104f) < 1e-6f &&
+                     std::hypot(talairach[0, 0] - 0.036104536f, talairach[0, 1] + 0.060801158f, talairach[0, 2] - 0.056314317f) < 1e-6f,
                  "TransformSet: head point at (36.47, -65.50, 57.83) mm MNI like mne.head_to_mni");
 
     //! [fiff_proj_usage]
@@ -378,12 +380,12 @@ int main(int argc, char* argv[])
     ok &= expect(digData.nfids() == 3 && (Map<Vector3f>(digData.mri_fids[0].r) - Vector3f(-0.06925742f, 0.01058946f, -0.02500086f)).norm() < 1e-6f, "DigitizerData moves the 3 cardinal fiducials into MRI coordinates");
 
     //! [fiff_sparse_matrix_usage]
-    SparseMatrix<double> eigen(3, 4);
+    Eigen::SparseMatrix<double> eigen(3, 4);
     eigen.insert(0, 1) = 2.0;
     eigen.insert(2, 3) = -1.5;
     eigen.makeCompressed();
     const FIFFSparseMatrix fiffSparse = FIFFSparseMatrix::fromEigenSparse(eigen); // FIFF storage layout
-    const SparseMatrix<double> backToEigen = fiffSparse.toEigenSparse();
+    const Eigen::SparseMatrix<double> backToEigen = fiffSparse.toEigenSparse();
     //! [fiff_sparse_matrix_usage]
     ok &= expect(backToEigen.coeff(2, 3) == -1.5 && backToEigen.nonZeros() == 2, "FIFFSparseMatrix round-trips an Eigen sparse matrix");
 

@@ -13,6 +13,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
   mne_dsp
   mne_ml
   mne_core
+  mne_math
   mne_base
   Eigen3::Eigen
 )

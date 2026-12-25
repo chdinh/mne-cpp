@@ -53,6 +53,7 @@
 #include <mne/core/compensation.h>
 #include <mne/core/transform.h>
 #include <mne/core/transform_set.h>
+#include <mne/math/matrix.h>
 #include <mne/io/fiff/fiff_stream.h>
 #include <mne/io/fiff/fiff_sparse_matrix.h>
 #include <mne/io/fiff/fiff_constants.h>
@@ -1017,20 +1018,35 @@ void TestFiffCorePython::transSet_headToMniMatchesPython()
     const std::string corFile = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/subjects/sample/mri/brain-neuromag/sets/COR.fif";
     TransformSet chain;
     MNE_COMPARE(read_trans_chain(mne::path_from_utf8(corFile), chain), 2); // head -> MRI (identity) and surface RAS -> RAS
-    MNE_COMPARE(chain.headToMni(MatrixX3f::Zero(1, 3)).rows(), 0);
+    mne::Matrix<float> head(3, 3);
+    MNE_COMPARE(chain.headToMni(head).extent(0), std::size_t{0});
     MNE_COMPARE(read_trans_chain(mne::path_from_utf8(dataPath("all-trans.fif")), chain), 1);
     MNE_VERIFY(chain.addTalairach(read_mni_transform(mne::path_from_utf8(std::string(FIFF_CORE_DATA_DIR "/sample-talairach.xfm")))));
     MNE_VERIFY(!chain.addTalairach(read_mni_transform(mne::path_from_utf8(corFile))));
 
-    MatrixX3f head(3, 3);
-    head << 0.0f, 0.0f, 0.0f, 0.03f, -0.02f, 0.12f, -0.04f, 0.01f, -0.03f;
+    head[1, 0] = 0.03f;
+    head[1, 1] = -0.02f;
+    head[1, 2] = 0.12f;
+    head[2, 0] = -0.04f;
+    head[2, 1] = 0.01f;
+    head[2, 2] = -0.03f;
     // mne.head_to_mni(head, "sample", mri_head_t) / 1000 and M. Brett's Talairach matrices on top
-    MatrixX3f mni(3, 3);
-    mni << 0.004136082f, -0.023704993f, -0.066782980f, 0.036469229f, -0.065504959f, 0.057827104f, -0.037269056f, -0.010483342f, -0.095647763f;
-    MatrixX3f talairach(3, 3);
-    talairach << 0.004094721f, -0.025770282f, -0.054881228f, 0.036104536f, -0.060801158f, 0.056314317f, -0.036896366f, -0.014173468f, -0.079740031f;
-    MNE_VERIFY((chain.headToMni(head) - mni).cwiseAbs().maxCoeff() < 1e-6f);
-    MNE_VERIFY((chain.mniToTalairach(mni) - talairach).cwiseAbs().maxCoeff() < 1e-6f);
+    constexpr float expectedMni[3][3] = {{0.004136082f, -0.023704993f, -0.066782980f},
+                                         {0.036469229f, -0.065504959f, 0.057827104f},
+                                         {-0.037269056f, -0.010483342f, -0.095647763f}};
+    constexpr float expectedTalairach[3][3] = {{0.004094721f, -0.025770282f, -0.054881228f},
+                                               {0.036104536f, -0.060801158f, 0.056314317f},
+                                               {-0.036896366f, -0.014173468f, -0.079740031f}};
+    const auto mni = chain.headToMni(head);
+    const auto talairach = chain.mniToTalairach(mni);
+    MNE_VERIFY(mni.extent(0) == 3 && mni.extent(1) == 3);
+    MNE_VERIFY(talairach.extent(0) == 3 && talairach.extent(1) == 3);
+    for (std::size_t row = 0; row < 3; ++row) {
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            MNE_VERIFY(std::abs(mni[row, axis] - expectedMni[row][axis]) < 1e-6f);
+            MNE_VERIFY(std::abs(talairach[row, axis] - expectedTalairach[row][axis]) < 1e-6f);
+        }
+    }
 
     // Written in MNE-C mne_collect_transforms order and read back, also through an inverted transform.
     const mne::TemporaryDirectory dir{"test_fiff_core_python"};
@@ -1043,7 +1059,7 @@ void TestFiffCorePython::transSet_headToMniMatchesPython()
     }
     TransformSet reread;
     MNE_COMPARE(read_trans_chain(mne::path_from_utf8(file), reread), 6);
-    MNE_VERIFY((reread.headToMni(head) - mni).cwiseAbs().maxCoeff() < 1e-6f);
+    MNE_VERIFY((reread.headToMni(head) - mni).norm() < 1e-6f);
 }
 
 //=============================================================================================================
@@ -1258,7 +1274,7 @@ void TestFiffCorePython::sparse_createAndConvert()
     // Upper triangle only makes sense for a square matrix.
     MNE_VERIFY(m->mne_add_upper_triangle_rcs() == nullptr);
 
-    SparseMatrix<double> d(3, 3);
+    Eigen::SparseMatrix<double> d(3, 3);
     d.insert(2, 0) = 0.25;
     d.insert(1, 1) = 3.0;
     FIFFSparseMatrix fromD = FIFFSparseMatrix::fromEigenSparse(d);
@@ -1274,12 +1290,12 @@ void TestFiffCorePython::sparse_createAndConvert()
     MNE_COMPARE(f(2, 0), 0.25f);
     MNE_COMPARE(f(1, 1), 3.0f);
 
-    SparseMatrix<float> s(2, 2);
+    Eigen::SparseMatrix<float> s(2, 2);
     s.insert(0, 1) = 7.0f;
     MNE_COMPARE(MatrixXf(FIFFSparseMatrix::fromEigenSparse(s).eigen())(0, 1), 7.0f);
 
-    MNE_VERIFY(FIFFSparseMatrix::fromEigenSparse(SparseMatrix<double>(4, 4)).empty());
-    MNE_VERIFY(FIFFSparseMatrix::fromEigenSparse(SparseMatrix<float>(4, 4)).empty());
+    MNE_VERIFY(FIFFSparseMatrix::fromEigenSparse(Eigen::SparseMatrix<double>(4, 4)).empty());
+    MNE_VERIFY(FIFFSparseMatrix::fromEigenSparse(Eigen::SparseMatrix<float>(4, 4)).empty());
 
     // From a tag (values, indices, pointers, then nz, rows, cols, ndim): the same matrix in row and
     // column storage; a tag of another type or size, or with indices or pointers outside the matrix

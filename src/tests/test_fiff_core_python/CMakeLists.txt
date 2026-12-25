@@ -14,6 +14,7 @@ add_executable(${PROJECT_NAME} ${SOURCES})
 set(MNE_LIBS_REQUIRED
   mne_base
   mne_core
+  mne_math
   mne_io
 )
 

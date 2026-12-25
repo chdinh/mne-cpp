@@ -20,17 +20,13 @@
 #include "transform_set.h"
 
 #include "constants.h"
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstddef>
 #include <vector>
 
 //=============================================================================================================
@@ -38,7 +34,38 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
+
+namespace
+{
+
+Transform brett_transform(int to, float yz, float zz)
+{
+    auto t = Transform::identity(FIFFV_MNE_COORD_MNI_TAL, to);
+    t.trans(0, 0) = 0.99f;
+    t.trans(1, 1) = 0.9688f;
+    t.trans(1, 2) = yz;
+    t.trans(2, 1) = -0.0485f;
+    t.trans(2, 2) = zz;
+    Transform::add_inverse(t);
+    return t;
+}
+
+Matrix<float> map_points(MatrixView<const float> rr, const auto& transform_for_z)
+{
+    Matrix<float> result(rr.extent(0), 3);
+    for (std::size_t i = 0; i < rr.extent(0); ++i) {
+        const float x = rr[i, 0];
+        const float y = rr[i, 1];
+        const float z = rr[i, 2];
+        const auto& t = transform_for_z(z).trans;
+        for (int axis = 0; axis < 3; ++axis) {
+            result[i, axis] = t(axis, 0) * x + t(axis, 1) * y + t(axis, 2) * z + t(axis, 3);
+        }
+    }
+    return result;
+}
+
+} // namespace
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
@@ -46,17 +73,13 @@ using namespace Eigen;
 
 bool TransformSet::addTalairach(const mne::Transform& rasMni)
 {
-    if (rasMni.empty()) {
+    if (rasMni.from != FIFFV_MNE_COORD_RAS || rasMni.to != FIFFV_MNE_COORD_MNI_TAL) {
         return false;
     }
     // M. Brett's MNI -> Talairach approximation, separately above and below the AC-PC plane.
-    Matrix3f above;
-    above << 0.99f, 0.0f, 0.0f, 0.0f, 0.9688f, 0.046f, 0.0f, -0.0485f, 0.9189f;
-    Matrix3f below;
-    below << 0.99f, 0.0f, 0.0f, 0.0f, 0.9688f, 0.042f, 0.0f, -0.0485f, 0.839f;
     RAS_MNI_tal_t = rasMni;
-    MNI_tal_tal_gtz_t = mne::Transform(FIFFV_MNE_COORD_MNI_TAL, FIFFV_MNE_COORD_FS_TAL_GTZ, above, Vector3f::Zero());
-    MNI_tal_tal_ltz_t = mne::Transform(FIFFV_MNE_COORD_MNI_TAL, FIFFV_MNE_COORD_FS_TAL_LTZ, below, Vector3f::Zero());
+    MNI_tal_tal_gtz_t = brett_transform(FIFFV_MNE_COORD_FS_TAL_GTZ, 0.046f, 0.9189f);
+    MNI_tal_tal_ltz_t = brett_transform(FIFFV_MNE_COORD_FS_TAL_LTZ, 0.042f, 0.839f);
     return true;
 }
 
@@ -105,41 +128,35 @@ std::vector<mne::Transform> TransformSet::links() const
 
 //=============================================================================================================
 
-MatrixX3f TransformSet::headToMni(const MatrixX3f& rr) const
+Matrix<float> TransformSet::headToMni(MatrixView<const float> rr) const
 {
-    if (head_surf_RAS_t.empty() || surf_RAS_RAS_t.empty() || RAS_MNI_tal_t.empty()) {
-        return MatrixX3f();
+    const auto transform = headToMniTransform();
+    if (rr.extent(1) != 3 || transform.empty()) {
+        return Matrix<float>(0, 3);
     }
-    return RAS_MNI_tal_t.apply_trans(surf_RAS_RAS_t.apply_trans(head_surf_RAS_t.apply_trans(rr)));
+    return map_points(rr, [&](float) -> const Transform& { return transform; });
 }
 
 //=============================================================================================================
 
 mne::Transform TransformSet::headToMniTransform() const
 {
-    if (head_surf_RAS_t.empty() || surf_RAS_RAS_t.empty() || RAS_MNI_tal_t.empty()) {
-        return mne::Transform();
+    if (head_surf_RAS_t.from != FIFFV_COORD_HEAD || head_surf_RAS_t.to != FIFFV_COORD_MRI ||
+        surf_RAS_RAS_t.from != FIFFV_COORD_MRI || surf_RAS_RAS_t.to != FIFFV_MNE_COORD_RAS ||
+        RAS_MNI_tal_t.from != FIFFV_MNE_COORD_RAS || RAS_MNI_tal_t.to != FIFFV_MNE_COORD_MNI_TAL) {
+        return {};
     }
-    if (head_surf_RAS_t.from != FIFFV_COORD_HEAD || head_surf_RAS_t.to != surf_RAS_RAS_t.from || surf_RAS_RAS_t.to != RAS_MNI_tal_t.from ||
-        RAS_MNI_tal_t.to != FIFFV_MNE_COORD_MNI_TAL) {
-        return mne::Transform();
-    }
-    const Matrix4f trans = RAS_MNI_tal_t.trans * surf_RAS_RAS_t.trans * head_surf_RAS_t.trans;
-    return mne::Transform(FIFFV_COORD_HEAD, FIFFV_MNE_COORD_MNI_TAL, trans);
+    const auto mriToMni = Transform::combine(FIFFV_COORD_MRI, FIFFV_MNE_COORD_MNI_TAL, surf_RAS_RAS_t, RAS_MNI_tal_t);
+    return Transform::combine(FIFFV_COORD_HEAD, FIFFV_MNE_COORD_MNI_TAL, head_surf_RAS_t, mriToMni);
 }
 
 //=============================================================================================================
 
-MatrixX3f TransformSet::mniToTalairach(const MatrixX3f& rr) const
+Matrix<float> TransformSet::mniToTalairach(MatrixView<const float> rr) const
 {
-    if (MNI_tal_tal_gtz_t.empty() || MNI_tal_tal_ltz_t.empty()) {
-        return MatrixX3f();
+    if (rr.extent(1) != 3 || MNI_tal_tal_gtz_t.from != FIFFV_MNE_COORD_MNI_TAL || MNI_tal_tal_gtz_t.to != FIFFV_MNE_COORD_FS_TAL_GTZ ||
+        MNI_tal_tal_ltz_t.from != FIFFV_MNE_COORD_MNI_TAL || MNI_tal_tal_ltz_t.to != FIFFV_MNE_COORD_FS_TAL_LTZ) {
+        return Matrix<float>(0, 3);
     }
-    const MatrixX3f above = MNI_tal_tal_gtz_t.apply_trans(rr);
-    const MatrixX3f below = MNI_tal_tal_ltz_t.apply_trans(rr);
-    MatrixX3f result(rr.rows(), 3);
-    for (Index k = 0; k < rr.rows(); ++k) {
-        result.row(k) = rr(k, 2) > 0.0f ? above.row(k) : below.row(k);
-    }
-    return result;
+    return map_points(rr, [&](float z) -> const Transform& { return z > 0.0f ? MNI_tal_tal_gtz_t : MNI_tal_tal_ltz_t; });
 }

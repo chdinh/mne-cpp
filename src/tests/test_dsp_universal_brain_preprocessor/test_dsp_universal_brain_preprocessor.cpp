@@ -400,14 +400,50 @@ void test_head_to_mni_transform()
     CHECK(chain.headToMniTransform().empty());
     chain.head_surf_RAS_t = Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, Eigen::Matrix3f::Identity(), Vector3f(0.0f, 0.01f, 0.02f));
     chain.surf_RAS_RAS_t = Transform(FIFFV_COORD_MRI, FIFFV_MNE_COORD_RAS, Eigen::Matrix3f::Identity(), Vector3f(-0.005f, 0.0f, 0.0f));
-    chain.RAS_MNI_tal_t = Transform(FIFFV_MNE_COORD_RAS, FIFFV_MNE_COORD_MNI_TAL, 1.1f * Eigen::Matrix3f::Identity(), Vector3f(0.0f, -0.02f, 0.0f));
+    const Transform rasMni(FIFFV_MNE_COORD_RAS, FIFFV_MNE_COORD_MNI_TAL, 1.1f * Eigen::Matrix3f::Identity(), Vector3f(0.0f, -0.02f, 0.0f));
+    CHECK(chain.addTalairach(rasMni));
+    CHECK(!chain.addTalairach(rasMni.inverted()));
     const Transform composed = chain.headToMniTransform();
     CHECK(composed.from == FIFFV_COORD_HEAD && composed.to == FIFFV_MNE_COORD_MNI_TAL);
-    Eigen::MatrixX3f rr(2, 3);
-    rr << 0.01f, 0.02f, 0.03f, -0.05f, 0.0f, 0.08f;
-    CHECK((composed.apply_trans(rr) - chain.headToMni(rr)).cwiseAbs().maxCoeff() < 1e-7f);
+
+    // Columns x, y, z in metres. The two points land on opposite sides of the AC-PC plane.
+    constexpr float head[] = {0.01f, -0.05f, 0.02f, 0.0f, 0.03f, -0.08f};
+    const MatrixView<const float> points(head, 2, 3);
+    const auto mni = chain.headToMni(points);
+    const auto tal = chain.mniToTalairach(mni);
+    CHECK(mni.extent(0) == 2 && mni.extent(1) == 3 && tal.extent(0) == 2 && tal.extent(1) == 3);
+    if (mni.size() != 6 || tal.size() != 6) {
+        return;
+    }
+    constexpr float expected[2][3] = {{0.0055f, 0.013f, 0.055f}, {-0.0605f, -0.009f, -0.066f}};
+    for (std::size_t row = 0; row < 2; ++row) {
+        float point[] = {points[row, 0], points[row, 1], points[row, 2]};
+        Transform::apply_trans(point, composed, true);
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            CHECK(std::abs(point[axis] - expected[row][axis]) < 1e-7f);
+            CHECK(std::abs(mni[row, axis] - expected[row][axis]) < 1e-7f);
+        }
+    }
+    CHECK(std::abs(tal[0, 2] - (0.9189f * 0.055f - 0.0485f * 0.013f)) < 1e-7f);
+    CHECK(std::abs(tal[1, 2] - (-0.839f * 0.066f + 0.0485f * 0.009f)) < 1e-7f);
+
+    const MatrixView<const float> wrongShape(head, 3, 2);
+    const auto rejected = chain.headToMni(wrongShape);
+    CHECK(rejected.extent(0) == 0 && rejected.extent(1) == 3);
+    CHECK(chain.mniToTalairach(wrongShape).size() == 0);
+
+    // Distinguish the two maps at z = 0, where the standard Brett matrices agree.
+    chain.MNI_tal_tal_ltz_t.trans(2, 3) = 0.003f;
+    Transform::add_inverse(chain.MNI_tal_tal_ltz_t);
+    constexpr float origin[] = {0.0f, 0.0f, 0.0f};
+    const auto plane = chain.mniToTalairach(MatrixView<const float>(origin, 1, 3));
+    CHECK((plane.size() == 3 && plane[0, 2] == 0.003f));
+
     chain.surf_RAS_RAS_t = chain.surf_RAS_RAS_t.inverted(); // a link the wrong way round
     CHECK(chain.headToMniTransform().empty());
+    CHECK(chain.headToMni(points).size() == 0);
+    chain.MNI_tal_tal_gtz_t = chain.MNI_tal_tal_gtz_t.inverted();
+    CHECK(chain.mniToTalairach(mni).size() == 0);
 }
 
 } // namespace
