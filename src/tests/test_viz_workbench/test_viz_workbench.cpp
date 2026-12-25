@@ -638,16 +638,23 @@ void test_drop_compass()
     };
     CHECK((stacks() == std::vector<std::vector<std::string>>{{"a", "c"}, {"b"}}));
     // While a tab is dragged, the view under the pointer shows the compass; each of its targets places the tab
-    const auto drop = [&workspace](const std::string& id, Point to) {
+    const auto drop = [&workspace](const std::string& id, Point to, bool cancel = false) {
         const Point from = workspace.region_rect("tab:" + id)->center();
         workspace.handle_pointer(pointer(PointerEvent::Type::Press, from, MouseButtons::Left));
         workspace.handle_pointer(pointer(PointerEvent::Type::Move, {from.x + 20.0, from.y + 20.0}, MouseButtons::Left));
         workspace.handle_pointer(pointer(PointerEvent::Type::Move, to, MouseButtons::Left));
         // The overlay is drawn while dragging
         static_cast<void>(workspace.frame(target_of(1200, 700)));
+        if (cancel) {
+            CHECK(workspace.handle_key(key(Key::Escape)));
+        }
         workspace.handle_pointer(pointer(PointerEvent::Type::Release, to));
     };
     const Point bCenter = workspace.content_rect("b")->center();
+    // Escape cancels even a pending undock; releasing the mouse must not commit it or change focus.
+    const std::string before = workspace.layout().to_json();
+    drop("b", {-60.0, 300.0}, true);
+    CHECK(undocked.empty() && workspace.layout().to_json() == before);
     // The compass's top target puts c above b
     drop("c", {bCenter.x, bCenter.y - 46.0});
     CHECK((stacks() == std::vector<std::vector<std::string>>{{"a"}, {"c"}, {"b"}}));
@@ -768,6 +775,58 @@ void test_arrange_all()
     CHECK(window.handle_command("arrange.previous") && workspace.layout().focused_tile() == focused);
     // Without a host no tile floats
     CHECK(window.float_all().empty() && window.dock_all().empty());
+}
+
+//=============================================================================================================
+
+void test_workspace_menu_layout()
+{
+    SolidView raw(Color::white());
+    SolidView spectrum(Color::white());
+    SolidView events(Color::white());
+    SolidView notes(Color::white());
+    TileWorkspace workspace;
+    workspace.set_view_size(1200.0, 700.0);
+    workspace.add_tile(tile("raw", raw));
+    workspace.add_tile(tile("spectrum", spectrum), "raw", DockSide::Right);
+    workspace.add_tile(tile("notes", notes), "raw", DockSide::Center);
+    CHECK(workspace.hide_tile("notes"));
+
+    // Without a WindowLayout the menu moves a lone view below its neighbour, then gathers the views as tabs.
+    CHECK(workspace.use_control("menu:raw:@split_down"));
+    const auto upper = workspace.content_rect("spectrum");
+    const auto lower = workspace.content_rect("raw");
+    CHECK(upper && lower && upper->bottom() < lower->y);
+    CHECK(workspace.use_control("menu:raw:@gather"));
+    CHECK((workspace.layout().stack_of("raw") == std::vector<std::string>{"raw", "spectrum"}));
+    workspace.add_tile(tile("events", events), "raw", DockSide::Center);
+    CHECK(workspace.use_control("menu:events:@arrange:columns"));
+    const auto columns = workspace.arrangement().stacks;
+    CHECK(columns.size() == 3 && columns[0].rect.right() < columns[1].rect.x && columns[1].rect.right() < columns[2].rect.x);
+    CHECK(workspace.use_control("menu:events:@arrange:rows"));
+    const auto rows = workspace.arrangement().stacks;
+    CHECK(rows.size() == 3 && rows[0].rect.bottom() < rows[1].rect.y && rows[1].rect.bottom() < rows[2].rect.y);
+    CHECK(workspace.use_control("menu:events:@arrange:grid"));
+    const auto grid = workspace.arrangement().stacks;
+    CHECK(grid.size() == 3 && grid[0].rect.right() < grid[1].rect.x && grid[1].rect.bottom() < grid[2].rect.y);
+
+    // Restoring the saved grid closes only the windows made by Float All, keeping hidden views hidden.
+    const std::string saved = workspace.layout().to_json();
+    std::vector<std::string> closed;
+    TileWorkspace::Callbacks callbacks;
+    callbacks.redock_requested = [&](const std::string& id) {
+        closed.push_back(id);
+    };
+    workspace.set_callbacks(callbacks);
+    CHECK(workspace.use_control("menu:events:@arrange:float_all"));
+    CHECK(workspace.arrangement().stacks.empty() && workspace.is_hidden("notes"));
+    CHECK(workspace.detached_view("raw") && workspace.detached_view("spectrum") && workspace.detached_view("events"));
+    const auto restored = TileLayout::from_json(saved);
+    CHECK(restored && workspace.set_layout(*restored));
+    std::ranges::sort(closed);
+    CHECK((closed == std::vector<std::string>{"events", "raw", "spectrum"}));
+    CHECK(workspace.layout().to_json() == saved && workspace.is_hidden("notes"));
+    CHECK(!workspace.detached_view("raw") && !workspace.detached_view("spectrum") && !workspace.detached_view("events"));
 }
 
 //=============================================================================================================
@@ -1623,6 +1682,26 @@ void test_shell()
     click(shell, shell.region_rect("dialog.confirm.stop")->center());
     CHECK((commands == std::vector<std::string>{"dialog.acknowledge.stop", "dialog.confirm.stop"}) && !shell.dialog());
 
+    // The keyboard starts on Cancel. Tab skips the disabled confirmation until Space checks the acknowledgement.
+    commands.clear();
+    const auto keysBefore = view.keys.size();
+    shell.show_dialog(dialog);
+    static_cast<void>(shell.frame(target_of(1280, 800)));
+    CHECK(shell.focused_control() == "dialog.cancel.stop");
+    CHECK(shell.handle_key(character(U'K', Modifier::Ctrl)) && !shell.palette().is_open());
+    CHECK(shell.handle_key(key(Key::Tab)) && shell.focused_control() == "dialog.acknowledge.stop");
+    CHECK(shell.handle_key(character(U' ')));
+    static_cast<void>(shell.frame(target_of(1280, 800)));
+    CHECK(shell.handle_key(key(Key::Tab, Modifier::Shift)) && shell.focused_control() == "dialog.confirm.stop");
+    CHECK(shell.handle_key(key(Key::Escape)) && !shell.dialog());
+    CHECK((commands == std::vector<std::string>{"dialog.acknowledge.stop", "dialog.cancel.stop"}));
+    // Reopening starts afresh, without the previous acknowledgement or focus on Confirm.
+    shell.show_dialog(dialog);
+    static_cast<void>(shell.frame(target_of(1280, 800)));
+    CHECK(!shell.region_rect("dialog.confirm.stop") && shell.focused_control() == "dialog.cancel.stop");
+    CHECK(shell.handle_key(key(Key::Escape)) && !shell.dialog());
+    CHECK(commands.size() == 3 && commands.back() == "dialog.cancel.stop" && view.keys.size() == keysBefore);
+
     // Toasts appear and time out; alerts are acknowledged in the alert centre
     ToastMessage toast;
     toast.id = "saved";
@@ -1640,6 +1719,7 @@ void test_shell()
     static_cast<void>(shell.frame(target_of(1280, 800)));
     click(shell, shell.region_rect("alert.acknowledge.coil")->center());
     CHECK(commands.back() == "alert.acknowledge.coil");
+    CHECK(shell.handle_key(key(Key::Escape)) && !shell.alert_centre_open());
 
     // Eleven steps in a narrow window: the current one keeps its label, the others are their numbers, all of them targets
     std::vector<WorkflowStep> many;
@@ -2387,6 +2467,17 @@ void test_shell_window_management()
     section.id = "pick";
     section.title = "Pick";
     section.rows = {InspectorRow{"Vertex", "lh 70819", StatusSeverity::Neutral, true, -1.0}};
+
+    // Escape dismisses one layer at a time: the layout popover, keyboard focus in the tile header, then maximisation.
+    CHECK(workspace.use_control("menu:raw:@maximise"));
+    static_cast<void>(shell.frame(target_of(1280, 800)));
+    click(shell, shell.workspace_rect().center());
+    CHECK(shell.handle_key(key(Key::Tab)));
+    click(shell, shell.region_rect("arrange.open")->center());
+    CHECK(shell.layout_popover_open());
+    CHECK(shell.handle_key(key(Key::Escape)) && !shell.layout_popover_open() && workspace.layout().maximised() == "raw");
+    CHECK(shell.handle_key(key(Key::Escape)) && workspace.layout().maximised() == "raw");
+    CHECK(shell.handle_key(key(Key::Escape)) && workspace.content_rect("spectrum"));
 
     // The layout button opens a popover with every tile and both side panels
     click(shell, shell.region_rect("arrange.open")->center());
@@ -3184,6 +3275,7 @@ int main()
     test_tab_strip();
     test_drop_compass();
     test_arrange_all();
+    test_workspace_menu_layout();
     test_detach_and_redock();
     test_workbench_host();
     test_palette();
