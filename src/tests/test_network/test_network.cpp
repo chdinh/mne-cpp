@@ -32,6 +32,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstring>
@@ -280,6 +281,24 @@ void TestNetwork::tcpWriteTimesOutWhenThePeerDoesNotRead()
     // Without time left, a full buffer ends the write at once
     MNE_VERIFY(client->write(data, 0ms) == std::errc::timed_out);
 
+    // A new write can complete once the peer drains the partial payload. Check the stream boundary,
+    // not how many bytes a particular platform buffered before the timeout.
+    const std::array marker{std::byte{0x5a}, std::byte{0xa5}};
+    std::vector<std::byte> received;
+    std::jthread drain([&] {
+        std::array<std::byte, 16384> block{};
+        while (const auto n = peer->read_some(block, 5s)) {
+            received.insert(received.end(), block.data(), block.data() + *n);
+        }
+    });
+    const auto resumed = client->write(marker, 10s);
+    client->close();
+    drain.join();
+    MNE_VERIFY(!resumed);
+    MNE_VERIFY(received.size() > marker.size());
+    MNE_VERIFY(std::equal(marker.begin(), marker.end(), received.end() - marker.size()));
+    MNE_VERIFY(std::all_of(received.begin(), received.end() - marker.size(), [](std::byte b) { return b == std::byte{}; }));
+
     // What fits is still sent at once
     std::array<std::byte, 4> small{};
     auto reader = TCPSocket::connect("127.0.0.1", server->port(), 1s);
@@ -398,6 +417,9 @@ void TestNetwork::udpAnswersTheSender()
     auto server = UDPSocket::bind("127.0.0.1", 0);
     auto client = UDPSocket::bind("127.0.0.1", 0);
     MNE_VERIFY(server && client);
+    // An oversized IPv4 datagram must fail atomically. The next query is the first thing received.
+    const std::vector<std::byte> oversized(65536);
+    MNE_VERIFY(client->send_to(oversized, "127.0.0.1", server->port()));
     const std::array query = {std::byte{'?'}};
     MNE_VERIFY(!client->send_to(query, "127.0.0.1", server->port()));
     std::array<std::byte, 8> buffer{};
@@ -535,6 +557,9 @@ void TestNetwork::socketsMove()
     UDPSocket assigned;
     assigned = std::move(moved);
     MNE_COMPARE(assigned.port(), port);
+    // Neither former owner can reconfigure multicast on the transferred socket.
+    MNE_VERIFY(first->join_group("239.255.0.1", "127.0.0.1"));
+    MNE_VERIFY(moved.set_multicast_interface("127.0.0.1"));
     // The moved-from socket closed nothing: the port is still taken
     MNE_VERIFY(UDPSocket::bind("127.0.0.1", port).error() == std::errc::address_in_use);
 }
