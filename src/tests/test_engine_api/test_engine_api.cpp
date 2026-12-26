@@ -712,8 +712,43 @@ void TestEngineApi::sourceEstimateNode()
     auto info = std::make_shared<Info>(raw.info);
     CovarianceStream noise(*info);
     noise.update(data);
+    // Negating the entire gain leaves G R Gᵀ and dSPM noise norms unchanged. Every signed
+    // cortical normal estimate must reverse, even with identical channel names and dimensions.
+    {
+        SourceEstimateStream inverse(*info, fwd);
+        MNE_VERIFY(inverse.update(*noise.covariance()));
+        const auto original = inverse.apply(data.leftCols(2));
+        MNE_VERIFY(original.rows() == fwd.nsource && original.norm() > 0.0);
+        auto reversed = std::make_shared<Forward>(fwd);
+        reversed->sol.data *= -1.0;
+        inverse.set_forward(reversed);
+        MNE_VERIFY(inverse.update(*noise.covariance()));
+        const auto replacement = inverse.apply(data.leftCols(2));
+        MNE_VERIFY(replacement.isApprox(-original, 1e-10));
+    }
+
     auto node = std::make_shared<SourceEstimateStream>(*info, fwd);
     const std::array<SignalInfo, 1> in{{{std::ssize(info->chs), info->sfreq, info}}};
+    // Moving an unused channel to the front preserves the selected MEG names but changes every data row.
+    auto shifted = std::make_shared<Info>(*info);
+    std::rotate(shifted->chs.begin(), shifted->chs.end() - 1, shifted->chs.end());
+    std::rotate(shifted->ch_names.begin(), shifted->ch_names.end() - 1, shifted->ch_names.end());
+    const std::array<SignalInfo, 1> reordered{{{std::ssize(shifted->chs), shifted->sfreq, shifted}}};
+    const auto mismatch = node->prepare(reordered, 600);
+    MNE_VERIFY(!mismatch && mismatch.error().code == EngineErrorCode::ShapeMismatch);
+    {
+        SourceEstimateStream fromInput(SourceEstimateStream::Settings{});
+        fromInput.set_forward(std::make_shared<Forward>(fwd));
+        fromInput.set_covariance(*noise.covariance());
+        MNE_VERIFY(fromInput.prepare(in, 600));
+        const auto original = fromInput.apply(data.leftCols(2));
+        MNE_VERIFY(original.rows() == fwd.nsource && original.norm() > 0.0);
+        MatrixXd moved(data.rows(), 2);
+        moved.topRows(1) = data.bottomLeftCorner(1, 2);
+        moved.bottomRows(data.rows() - 1) = data.topLeftCorner(data.rows() - 1, 2);
+        MNE_VERIFY(fromInput.prepare(reordered, 600));
+        MNE_VERIFY(fromInput.apply(moved).isApprox(original, 1e-10));
+    }
     // Without a covariance the node prepares and gives zeros until its side thread has an operator (since 3.0.0)
     MNE_VERIFY(node->prepare(in, 600));
     MNE_VERIFY(!node->ready());

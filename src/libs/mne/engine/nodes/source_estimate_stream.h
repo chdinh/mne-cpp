@@ -256,7 +256,9 @@ public:
     //=========================================================================================================
     /**
      * Takes the measurement info from the input (node created from Settings), builds the operator if a covariance is
-     * known, allocates the intermediate products of a block and starts the side thread.
+     * known, allocates the intermediate products of a block and starts the side thread. Input metadata must
+     * match the channel order of explicit constructor info. With Settings alone, each preparation refreshes
+     * the channel picks and projectors from the input. A replacement forward invalidates the cached gain.
      *
      * @param[in] inputs        One signal.
      * @param[in] max_samples   Most samples per block.

@@ -105,6 +105,7 @@ std::int64_t summary_value(const Node& node, std::string_view result, const char
 /** @brief Everything that depends on the channel set and the priors only; shared by the operators built from it. */
 struct SourceEstimateStream::Leads
 {
+    std::uint64_t revision = 0;      /**< Forward solution and input row layout used for this gain. */
     StringList names;                /**< Channels of the operator. */
     std::vector<int> picks;          /**< Their rows in the data. */
     Eigen::MatrixXd gain;            /**< Gain G of these channels, channels by source components. */
@@ -152,6 +153,7 @@ struct SourceEstimateStream::Shared
     std::shared_ptr<EvokedStream> evokedSource;
     std::int64_t covarianceVersion = 0;
     std::uint64_t forwardVersion = 0;
+    std::uint64_t leadRevision = 0;
     std::int64_t evokedVersion = 0;
     Eigen::MatrixXd lastEvoked;                              /**< The newest average of event_code. */
     int lastNave = 1;                                        /**< Its number of averages. */
@@ -219,6 +221,8 @@ void SourceEstimateStream::adopt_forward(bool pick)
     if (!m_fixed) {
         m_orient = forward.compute_orient_prior(m_settings.loose).data.col(0);
     }
+    // A head-position update can change the gain without changing any channel or source index.
+    ++m_shared->leadRevision;
     // The source spaces stay with m_given; the operators need the gain and the orientation prior only
     forward.src = SourceSpaces();
 }
@@ -301,12 +305,13 @@ std::shared_ptr<const SourceEstimateStream::Operator> SourceEstimateStream::buil
     op->depth = m_settings.depth;
     op->magnitude = !m_fixed && !m_settings.pick_normal;
 
-    // Everything that depends on the channel set only is taken over from an operator of the same channels and priors
-    if (previous && previous->leads->names == names && previous->loose == op->loose && previous->depth == op->depth && previous->magnitude == op->magnitude &&
-        previous->leads->gain.cols() == forward.sol.data.cols()) {
+    // Covariance-only updates can reuse the lead fields and channel picks.
+    if (previous && previous->leads->revision == m_shared->leadRevision && previous->leads->names == names &&
+        previous->loose == op->loose && previous->depth == op->depth && previous->magnitude == op->magnitude) {
         op->leads = previous->leads;
     } else {
         auto leads = std::make_shared<Leads>();
+        leads->revision = m_shared->leadRevision;
         leads->names = names;
         const auto n = std::ssize(names);
         leads->picks.resize(static_cast<std::size_t>(n));
@@ -661,8 +666,15 @@ EngineExpected<std::vector<SignalInfo>> SourceEstimateStream::prepare(std::span<
             if (!inputs.front().info) {
                 return engine_error(EngineErrorCode::ShapeMismatch, "a source estimate needs the measurement info of its input");
             }
+            if (inputs.front().channels != std::ssize(inputs.front().info->chs)) {
+                return engine_error(EngineErrorCode::ShapeMismatch, "the input channel count must match its measurement info");
+            }
             // Taken again at every prepare(): a node before it may have changed it, e.g. added a projector
             m_info = *inputs.front().info;
+            ++shared.leadRevision;
+            shared.rebuild = true;
+        } else if (inputs.front().info && inputs.front().info->ch_names != m_info.ch_names) {
+            return engine_error(EngineErrorCode::ShapeMismatch, "the input channel order must match the source estimate's measurement info");
         }
         forwardSource = shared.forwardSource;
     }
