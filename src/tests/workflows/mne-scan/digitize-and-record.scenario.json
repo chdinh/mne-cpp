@@ -210,6 +210,10 @@
           "kind": "value",
           "pointer": "/digitization/dev_head_t",
           "length": 16
+        },
+        {
+          "kind": "ui",
+          "tiles_visible": ["raw", "spectrum", "hpi"]
         }
       ]
     },
