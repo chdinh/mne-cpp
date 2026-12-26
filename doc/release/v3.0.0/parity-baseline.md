@@ -59,16 +59,16 @@ gap_analysis.py inventories 14 public MNE-Python namespaces; mne.viz, mne.report
 | `doc/website/docs/manual/analyze.mdx:651` | 48.3 % of the whitened data, as the same model in MNE-Python | unsupported |
 | `doc/website/docs/manual/analyze.mdx:651` | 0.3 % of their peak; with MNE-Python | unsupported |
 | `doc/dev-notes/gap-analysis.md:17` | parity: **53.8% | generated-with-denominator |
-| `doc/dev-notes/v3.0.0-requirements.md:345` | 100% line in the local coverage build, oracle values from MNE-Python | unsupported |
 | `doc/dev-notes/v3.0.0-requirements.md:346` | 100% line in the local coverage build, oracle values from MNE-Python | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:347` | 98.4% in the local coverage build; oracle values from MNE-Python | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:724` | 2.4 % as MNE-Python | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:832` | parity, 308 partial, 447 missing, 242 out of scope; 17.3 % | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:832` | parity, 25.9 % | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:832` | parity, 28.8 % | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:832` | 28.1 %), gap analysis 60.3 % (from 59.4 %); MNE-Python | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:835` | parity (57.9 % | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:896` | Parity 243 -> 264 APIs (28.1 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:347` | 100% line in the local coverage build, oracle values from MNE-Python | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:348` | 98.4% in the local coverage build; oracle values from MNE-Python | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:725` | 2.4 % as MNE-Python | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:833` | parity, 308 partial, 447 missing, 242 out of scope; 17.3 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:833` | parity, 25.9 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:833` | parity, 28.8 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:833` | 28.1 %), gap analysis 60.3 % (from 59.4 %); MNE-Python | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:836` | parity (57.9 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:897` | Parity 243 -> 264 APIs (28.1 % | unsupported |
 
 ## Equivalence claims
 
@@ -211,23 +211,23 @@ Tolerance is the range of comparison thresholds the test asserts (`exact` when i
 | `mne.simulation.simulate_stc / simulate_evoked` | `Simulate` | equivalent | `test_dsp_simulate` | 1e-15 to 1e-10 |
 | `mne.source_space.read_source_spaces` | `SourceSpace::read` | equivalent | `test_fwd_source_space_python` | 0.001 |
 | `mne.source_space.setup_volume_source_space` | `mne_volume_source_space (CLI)` | equivalent | `test_fwd_source_space_ops_python` | 1e-06 to 1e-05 |
-| `mne.spatial_src_adjacency` | `Adjacency::fromSourceSpace` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.spatial_tris_adjacency` | `Adjacency` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.spatio_temporal_src_adjacency` | `Adjacency::fromSourceSpaceTemporal` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.spatio_temporal_tris_adjacency` | `Adjacency` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.stats.bonferroni_correction` | `mne::MultipleComparisonCorrection::bonferroni` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.stats.combine_adjacency` | `Adjacency` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.stats.combine_adjacency` | `mne::Adjacency::combine` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.stats.f_oneway` | `ClusterPermutationTest f-test` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.stats.fdr_correction` | `mne::MultipleComparisonCorrection::fdr` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.stats.permutation_cluster_1samp_test` | `ClusterPermutationTest::oneSamplePermutationTest` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.stats.permutation_cluster_test` | `ClusterPermutationTest` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.stats.permutation_cluster_test` | `ClusterPermutationTest::fTestPermutationTest` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.stats.permutation_t_test` | `mne::TTest::permutation` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.stats.spatio_temporal_cluster_1samp_test` | `ClusterPermutationTest` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.stats.spatio_temporal_cluster_test` | `ClusterPermutationTest` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.stats.ttest_1samp_no_p` | `ClusterPermutationTest` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
-| `mne.stats.ttest_ind_no_p` | `ClusterPermutationTest t-test` | equivalent | `test_stats_cluster_permutation_test` | 1e-14 to 0.05 |
+| `mne.spatial_src_adjacency` | `Adjacency::fromSourceSpace` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.spatial_tris_adjacency` | `Adjacency` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.spatio_temporal_src_adjacency` | `Adjacency::fromSourceSpaceTemporal` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.spatio_temporal_tris_adjacency` | `Adjacency` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.stats.bonferroni_correction` | `mne::MultipleComparisonCorrection::bonferroni` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.stats.combine_adjacency` | `Adjacency` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.stats.combine_adjacency` | `mne::Adjacency::combine` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.stats.f_oneway` | `ClusterPermutationTest f-test` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.stats.fdr_correction` | `mne::MultipleComparisonCorrection::fdr` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.stats.permutation_cluster_1samp_test` | `ClusterPermutationTest::oneSamplePermutationTest` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.stats.permutation_cluster_test` | `ClusterPermutationTest` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.stats.permutation_cluster_test` | `ClusterPermutationTest::fTestPermutationTest` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.stats.permutation_t_test` | `mne::TTest::permutation` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.stats.spatio_temporal_cluster_1samp_test` | `ClusterPermutationTest` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.stats.spatio_temporal_cluster_test` | `ClusterPermutationTest` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.stats.ttest_1samp_no_p` | `ClusterPermutationTest` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
+| `mne.stats.ttest_ind_no_p` | `ClusterPermutationTest t-test` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
 | `mne.time_frequency.EpochsSpectrum` | `EpochsSpectrum, read_spectrum(), write_spectrum()` | equivalent | `test_dsp_tfr_io_python` | 1e-12 |
 | `mne.time_frequency.EpochsTFR` | `EpochsTFR, read_tfrs(), write_tfr()` | equivalent | `test_dsp_tfr_io_python` | 1e-12 |
 | `mne.time_frequency.dpss_windows` | `mne::DPSS::compute` | equivalent | `test_dsp_multitaper` | 1e-06 |
