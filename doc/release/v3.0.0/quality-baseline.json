@@ -14,7 +14,7 @@
   },
   "gates": {
     "G1_test_integrity": {
-      "registered": 402,
+      "registered": 403,
       "conditional": 4,
       "unregistered": 1,
       "without_labels": 0,
@@ -29,7 +29,17 @@
         "ubuntu-24.04": 20,
         "windows-2025-vs2026": 20
       },
-      "ci_not_executed": {},
+      "ci_not_executed": {
+        "macos-26": [
+          "test_browse_ubm_search"
+        ],
+        "ubuntu-24.04": [
+          "test_browse_ubm_search"
+        ],
+        "windows-2025-vs2026": [
+          "test_browse_ubm_search"
+        ]
+      },
       "ci_failures": 0,
       "ci_platform_exclusions": {},
       "retry_paths": 0
@@ -43,6 +53,31 @@
       "line_tools": 94.06,
       "branch_reported": true,
       "branch_libraries": 69.59,
+      "branch_counts": {
+        "combined": {
+          "hit": 116840,
+          "found": 171249
+        },
+        "libraries": {
+          "hit": 82086,
+          "found": 117960
+        },
+        "applications": {
+          "hit": 24169,
+          "found": 38095
+        },
+        "tools": {
+          "hit": 10585,
+          "found": 15194
+        }
+      },
+      "unit_gaps": {
+        "src/libs/mne/connectivity/": "branch 934/1491 (requires 65%)",
+        "src/libs/mne/stats/": "branch 1042/1674 (requires 65%)",
+        "src/tools/info/mne_collect_transforms/": "line 56/72 (requires 80%)",
+        "src/tools/info/mne_list_coil_def/": "line 53/72 (requires 80%), branch 25/56 (requires 50%)",
+        "src/tools/preprocessing/mne_change_nave/": "line 27/38 (requires 80%), branch 10/26 (requires 50%)"
+      },
       "lines_to_combined_target": 0,
       "lines_to_scope_targets": {
         "libraries": 0,

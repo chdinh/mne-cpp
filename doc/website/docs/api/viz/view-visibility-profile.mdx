@@ -107,14 +107,14 @@ Save this profile to a settings store (the application's JSON settings) under th
 
 The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
 
-````cpp title="src/examples/ex_core_api/main.cpp, line 142"
+````cpp title="src/examples/ex_core_api/main.cpp, line 141"
 ViewVisibilityProfile& visible = snapshot.view().visibility;
 visible.sensMeg = visible.sensMegMag = visible.sensEeg = true;
 visible.dig = visible.digCardinal = visible.digHpi = visible.digExtra = true;
 // Sensors are drawn translucent with a glow, as in the brain view, so they show on its black background
 const Color background = Color::black();
 const Color text{230, 230, 230};
-snapshot.set_camera(center / static_cast<float>(std::max(magnetometers, 1)), 0.3f);
+snapshot.fit_camera();
 ````
 
 ### [ex_ubm_preprocessing](../../examples/ml/ex_ubm_preprocessing.mdx)

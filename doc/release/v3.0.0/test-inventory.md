@@ -6,8 +6,8 @@ CI evidence: https://github.com/chdinh/mne-cpp/actions/runs/51707688309 (commit 
 
 ## Registration
 
-- Test directories: 403
-- Registered unconditionally: 398
+- Test directories: 404
+- Registered unconditionally: 399
 - Registered behind a CMake condition or early `return()`: 4
 - Not registered: 1
 - Registered without `LABELS`: 0
@@ -18,9 +18,9 @@ CI evidence: https://github.com/chdinh/mne-cpp/actions/runs/51707688309 (commit 
 
 | Platform | Executed | Failures | Skipped | Registered but not executed |
 |---|---:|---:|---:|---|
-| macos-26 | 521 | 0 | 19 | - |
-| ubuntu-24.04 | 521 | 0 | 20 | - |
-| windows-2025-vs2026 | 521 | 0 | 20 | - |
+| macos-26 | 521 | 0 | 19 | `test_browse_ubm_search` |
+| ubuntu-24.04 | 521 | 0 | 20 | `test_browse_ubm_search` |
+| windows-2025-vs2026 | 521 | 0 | 20 | `test_browse_ubm_search` |
 
 ## Run-time requirements (lexical signals)
 

@@ -12,7 +12,7 @@ The data model (core) read from FIFF (io): measurement info, channels, digitizer
 
 <ExampleFacts name="ex_core_api" />
 
-**Libraries:** [Visualization](../../api/viz/index.mdx), [File I/O](../../api/io/index.mdx), [Data Model](../../api/core/index.mdx), [Channels](../../api/channels/index.mdx), [Base](../../api/base/index.mdx)
+**Libraries:** [Visualization](../../api/viz/index.mdx), [File I/O](../../api/io/index.mdx), [Data Model](../../api/core/index.mdx), [Math](../../api/math/index.mdx), [Channels](../../api/channels/index.mdx), [Base](../../api/base/index.mdx)
 
 ## What it demonstrates
 
@@ -125,6 +125,7 @@ The documented classes this example uses most:
 #include <mne/core/core.h>
 #include <mne/core/hed_annotations.h>
 #include <mne/io/io.h>
+#include <mne/math/math.h>
 #include <mne/viz/viz.h>
 
 //=============================================================================================================
@@ -194,7 +195,6 @@ void write_sensor_figure(const Info& info)
     BrainSnapshot snapshot;
     std::vector<Eigen::Vector3f> eeg;
     eeg.reserve(info.chs.size());
-    Eigen::Vector3f center = Eigen::Vector3f::Zero();
     int magnetometers = 0;
     for (const ChannelInfo& ch : info.chs) {
         if (ch.kind == FIFFV_MEG_CH && ch.unit == FIFF_UNIT_T) {
@@ -206,7 +206,6 @@ void write_sensor_figure(const Info& info)
             coil.block<3, 1>(0, 3) = ch.chpos.r0;
             const Eigen::Matrix4f head = info.dev_head_t.trans * coil;
             snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), MeshFactory::createPlate(head.block<3, 1>(0, 3), head, megColor, 0.014f));
-            center += head.block<3, 1>(0, 3);
             ++magnetometers;
             placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
         } else if (ch.kind == FIFFV_EEG_CH) {
@@ -245,7 +244,7 @@ void write_sensor_figure(const Info& info)
     // Sensors are drawn translucent with a glow, as in the brain view, so they show on its black background
     const Color background = Color::black();
     const Color text{230, 230, 230};
-    snapshot.set_camera(center / static_cast<float>(std::max(magnetometers, 1)), 0.3f);
+    snapshot.fit_camera();
 
     // From the front and from the left, side by side under a legend
     const FontTextMetrics metrics(FontLibrary::shared());
@@ -253,7 +252,8 @@ void write_sensor_figure(const Info& info)
     constexpr double kWidth = 480.0;
     constexpr double kHeight = 440.0;
     constexpr double kLegend = 36.0;
-    Canvas canvas(2 * kWidth, kLegend + kHeight, background);
+    constexpr double kCaption = 32.0;
+    Canvas canvas(2 * kWidth, kLegend + kHeight + kCaption, background);
     canvas.set_antialiasing(true);
     canvas.set_font(font);
     const std::array<std::pair<Color, std::string>, 5> legend{{{megColor, std::format("{} MEG sensors", magnetometers)},
@@ -277,7 +277,7 @@ void write_sensor_figure(const Info& info)
         const double left = static_cast<double>(i) * kWidth;
         canvas.draw_image(Rect{left, kLegend, kWidth, kHeight}, image, true);
         canvas.set_pen(text);
-        canvas.draw_text(Rect{left, kLegend + kHeight - 28.0, kWidth, 24.0}, Align::HCenter | Align::VCenter, views[i].second);
+        canvas.draw_text(Rect{left, kLegend + kHeight, kWidth, kCaption}, Align::HCenter | Align::VCenter, views[i].second);
     }
     placement.save(FigureWriter::save(canvas.take(), "sensors_head",
                                       std::format("The {} MEG sensor locations moved into head coordinates with dev_head_t, the EEG electrodes and the "
@@ -369,13 +369,14 @@ int main(int argc, char* argv[])
     read_trans_chain(dir + "/../../subjects/sample/mri/brain-neuromag/sets/COR.fif", chain); // surface RAS -> RAS of the MRI set
     read_trans_chain(dir + "/all-trans.fif", chain);                                         // the coregistration, head -> MRI
     chain.addTalairach(read_mni_transform(MNE_TALAIRACH_XFM));                               // the subject's mri/transforms/talairach.xfm
-    MatrixX3f headPoints(1, 3);
-    headPoints << 0.03f, -0.02f, 0.12f;
-    const MatrixX3f mni = chain.headToMni(headPoints);
-    const MatrixX3f talairach = chain.mniToTalairach(mni);
+    const mne::Vec3<float> headPoint{0.03f, -0.02f, 0.12f};                                  // metres
+    const auto mni = chain.headToMni(MatrixView<const float>(headPoint.data(), 1, 3));
+    const auto talairach = chain.mniToTalairach(mni);
     //! [fiff_coord_trans_set_usage]
     // mne.head_to_mni([0.03, -0.02, 0.12], "sample", mri_head_t): (36.47, -65.50, 57.83) mm
-    ok &= expect(mni.rows() == 1 && (mni.row(0) - RowVector3f(0.036469229f, -0.065504959f, 0.057827104f)).norm() < 1e-6f && (talairach.row(0) - RowVector3f(0.036104536f, -0.060801158f, 0.056314317f)).norm() < 1e-6f,
+    ok &= expect(mni.extent(0) == 1 && talairach.extent(0) == 1 &&
+                     std::hypot(mni[0, 0] - 0.036469229f, mni[0, 1] + 0.065504959f, mni[0, 2] - 0.057827104f) < 1e-6f &&
+                     std::hypot(talairach[0, 0] - 0.036104536f, talairach[0, 1] + 0.060801158f, talairach[0, 2] - 0.056314317f) < 1e-6f,
                  "TransformSet: head point at (36.47, -65.50, 57.83) mm MNI like mne.head_to_mni");
 
     //! [fiff_proj_usage]
@@ -478,12 +479,12 @@ int main(int argc, char* argv[])
     ok &= expect(digData.nfids() == 3 && (Map<Vector3f>(digData.mri_fids[0].r) - Vector3f(-0.06925742f, 0.01058946f, -0.02500086f)).norm() < 1e-6f, "DigitizerData moves the 3 cardinal fiducials into MRI coordinates");
 
     //! [fiff_sparse_matrix_usage]
-    SparseMatrix<double> eigen(3, 4);
+    Eigen::SparseMatrix<double> eigen(3, 4);
     eigen.insert(0, 1) = 2.0;
     eigen.insert(2, 3) = -1.5;
     eigen.makeCompressed();
     const FIFFSparseMatrix fiffSparse = FIFFSparseMatrix::fromEigenSparse(eigen); // FIFF storage layout
-    const SparseMatrix<double> backToEigen = fiffSparse.toEigenSparse();
+    const Eigen::SparseMatrix<double> backToEigen = fiffSparse.toEigenSparse();
     //! [fiff_sparse_matrix_usage]
     ok &= expect(backToEigen.coeff(2, 3) == -1.5 && backToEigen.nonZeros() == 2, "FIFFSparseMatrix round-trips an Eigen sparse matrix");
 

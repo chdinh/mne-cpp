@@ -617,6 +617,7 @@
         "viz",
         "io",
         "core",
+        "math",
         "channels",
         "base"
       ],

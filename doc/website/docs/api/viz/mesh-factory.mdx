@@ -214,7 +214,6 @@ The data model (core) read from FIFF (io): measurement info, channels, digitizer
         coil.block<3, 1>(0, 3) = ch.chpos.r0;
         const Eigen::Matrix4f head = info.dev_head_t.trans * coil;
         snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), MeshFactory::createPlate(head.block<3, 1>(0, 3), head, megColor, 0.014f));
-        center += head.block<3, 1>(0, 3);
         ++magnetometers;
         placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
     } else if (ch.kind == FIFFV_EEG_CH) {
