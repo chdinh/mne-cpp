@@ -117,10 +117,13 @@ double FTest::fCdf(double f, int df1, int df2)
     if (f <= 0.0)
         return 0.0;
 
-    double x = static_cast<double>(df1) * f / (static_cast<double>(df1) * f + static_cast<double>(df2));
-    double a = static_cast<double>(df1) / 2.0;
-    double b = static_cast<double>(df2) / 2.0;
-
-    // Reuse the regularized beta function from TTest
-    return TTest::regularizedBeta(x, a, b);
+    const double a = df1 / 2.0;
+    const double b = df2 / 2.0;
+    if (f >= 1.0) {
+        // Evaluate the complementary argument directly: df1*f can overflow or x can round to 1.
+        const double scaled = df2 / f;
+        return 1.0 - TTest::regularizedBeta(scaled / (df1 + scaled), b, a);
+    }
+    const double scaled = df1 * f;
+    return TTest::regularizedBeta(scaled / (scaled + df2), a, b);
 }

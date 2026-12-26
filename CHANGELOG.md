@@ -7,6 +7,7 @@ All notable changes to MNE-CPP will be documented in this file.
 ### Scientific results and command-line tools
 
 - Ledoit–Wolf and OAS covariance shrinkage now retain the same coefficients at MEG sensor scales as in normalized units.
+- The F-distribution CDF keeps representable upper-tail differences at very large statistics and returns one at positive infinity.
 - Changing trial retention no longer double-counts spectra in coherence. Switching phase metrics while adding a trial initializes each statistic independently.
 - Streaming source estimation now refreshes the gain when a forward solution changes without changing shape, and refreshes channel picks when prepared with new input metadata. Explicit measurement info must match the input channel order.
 - `TransformSet::headToMni` and `mniToTalairach` now take native N × 3 matrix views and return native matrices in metres. Invalid shapes or frame chains return zero rows.

@@ -614,6 +614,17 @@ void TestStatsClusterPermutationTest::testTtestsMatchScipy()
 
 void TestStatsClusterPermutationTest::testFtestMatchesScipy()
 {
+    // F(2, 2) has CDF x/(1+x); F(2, 1) has CDF 1 - 1/sqrt(1+2x).
+    MNE_COMPARE(FTest::fCdf(-1.0, 2, 2), 0.0);
+    MNE_COMPARE(FTest::fCdf(0.25, 2, 2), 0.2);
+    MNE_COMPARE(FTest::fCdf(3.0, 2, 2), 0.75);
+    MNE_VERIFY(std::abs(FTest::fCdf(1e18, 2, 1) - (1.0 - 1.0 / std::sqrt(1.0 + 2e18))) < 1e-15);
+    MNE_COMPARE(FTest::fCdf(std::numeric_limits<double>::max(), 2, 1), 1.0);
+    MNE_COMPARE(FTest::fCdf(std::numeric_limits<double>::infinity(), 2, 1), 1.0);
+    // The one-degree Student distribution is Cauchy, including the lower tail.
+    MNE_COMPARE(TTest::tCdf(-1.0, 1), 0.25);
+    MNE_COMPARE(TTest::tCdf(1.0, 1), 0.75);
+
     const FTest f = FTest::oneWay({oracleObservations(9, 0, 0.6, 0.0),
                                    oracleObservations(12, 20, 0.0, 0.0),
                                    oracleObservations(7, 40, -0.4, -0.4)});
