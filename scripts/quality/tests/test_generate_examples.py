@@ -137,6 +137,11 @@ class GenerateExamplesTest(unittest.TestCase):
         self.assertEqual(found[1]["code"], ["InvDipole d;", "d.fit();"])
         self.assertEqual(found[1]["line"], 7)
 
+    def test_native_math_usage_ignores_explicit_eigen_types(self) -> None:
+        files = {"main.cpp": ["Eigen::SparseMatrix<double> old;", "mne::SparseMatrix<double> current;",
+                              "SparseMatrix<float> other;", "Eigen::SparseMatrix<double> e; mne::SparseMatrix<float> m;"]}
+        self.assertEqual(gen._uses("SparseMatrix", files), {"main.cpp": [1, 2, 3]})
+
     def test_committed_gallery_is_current(self) -> None:
         self.assertEqual(gen.main(["--check"]), 0)
 

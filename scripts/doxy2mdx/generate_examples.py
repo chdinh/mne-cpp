@@ -285,7 +285,8 @@ def _excerpt(lines: list[str], hit: int) -> tuple[int, list[str]]:
 
 
 def _uses(name: str, files: dict[str, list[str]]) -> dict[str, list[int]]:
-    word = re.compile(rf"(?<!\w){re.escape(name)}\b")
+    # Eigen and the native math SDK both define e.g. SparseMatrix. Only link the native type.
+    word = re.compile(rf"(?<!\w)(?<!Eigen::){re.escape(name)}\b")
     return {f: [i for i, line in enumerate(lines) if word.search(line) and not NOT_CODE.match(line)]
             for f, lines in files.items()}
 
