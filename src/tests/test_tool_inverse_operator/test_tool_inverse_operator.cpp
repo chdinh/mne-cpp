@@ -26,6 +26,9 @@
 #include <mne/base/log.h>
 #include <mne/core/channel_name.h>
 #include <mne/core/evoked.h>
+#include <mne/core/covariance.h>
+#include <mne/core/constants.h>
+#include <mne/io/fiff/fiff_cov_io.h>
 #include <mne/inv/source_estimate.h>
 #include <mne/inv/minimum_norm/minimum_norm.h>
 #include <mne/inv/inverse_operator.h>
@@ -348,6 +351,7 @@ public:
     void testInverseOperatorMatchesPython();
     void testInverseOperatorVariantsMatchPython();
     void testInverseOperatorRejectsBadInput();
+    void testInversePriors();
     void testInverseOperatorMatchesMneC();
 
     void testComputeMneMatchesPython_data();
@@ -433,6 +437,46 @@ void TestToolInverseOperator::testInverseOperatorVariantsMatchPython()
     MNE_VERIFY2(result.exitCode == 0, result.output);
     MNE_VERIFY(result.output.contains("Adding average EEG reference projector"));
     compareOperator(scratch("proj-diag-inv.fif"), "proj_file_diag");
+}
+
+//=============================================================================================================
+
+void TestToolInverseOperator::testInversePriors()
+{
+    const auto path = m_scratch.file_path("source-cov.fif");
+    const auto output = m_scratch.file_path("weighted-inv.fif");
+    const mne::StringList base{"--fwd", fixture("../../test_tool_forward_surface/data/fwd_a-fwd.fif"),
+                               "--noisecov", fixture("../../test_tool_inverse_estimates/data/point-cov.fif"), "--reg", "0", "--inv", mne::utf8_from_path(output)};
+    const mne::StringList weighted = base + mne::StringList{"--srccov", mne::utf8_from_path(path), "--loose", "1", "--nodepth"};
+    for (const int count : {8, 24}) {
+        Covariance prior;
+        prior.kind = FIFFV_MNE_SOURCE_COV;
+        prior.diag = true;
+        prior.dim = count;
+        prior.data = VectorXd::LinSpaced(count, 1.0, static_cast<double>(count));
+        MNE_VERIFY(write_cov(path, prior));
+        const auto result = run("mne_inverse_operator", weighted);
+        MNE_VERIFY2(result.exitCode == 0, result.output);
+        const auto op = InverseOperator::read(output);
+        MNE_VERIFY(op && op->source_cov.data.rows() == 24 && op->source_cov.data.cols() == 1);
+        // Trace normalization introduces one global factor. Ratios preserve the supplied variances.
+        const double first = op->source_cov.data(0, 0);
+        MNE_VERIFY(first > 0);
+        for (int j = 0; j < 24; ++j) {
+            const double expected = 1 + (count == 8 ? j / 3 : j);
+            MNE_VERIFY(std::abs(op->source_cov.data(j, 0) / first - expected) < 1e-8);
+        }
+    }
+    const auto limited = run("mne_inverse_operator", base + mne::StringList{"--weightlimit", "1", "--weightexp", "0.5"});
+    MNE_VERIFY2(limited.exitCode == 0, limited.output);
+    const auto op = InverseOperator::read(output);
+    MNE_VERIFY(op && op->depth_prior.data.rows() == 24);
+    // The limit at one clips all weights after the first distinct sensitivity.
+    MNE_VERIFY((op->depth_prior.data.array() == 1.0).count() >= 21);
+    for (const auto& args : {mne::StringList{"--loose", "nan"}, mne::StringList{"--reg", "-1"}, mne::StringList{"--weightexp", "2"},
+                             mne::StringList{"--weightlimit", "0"}, mne::StringList{"--depth", "--nodepth"},
+                             mne::StringList{"--srccov", fixture("../../test_tool_inverse_estimates/data/point-cov.fif")}})
+        MNE_COMPARE(run("mne_inverse_operator", base + args).exitCode, 1);
 }
 
 //=============================================================================================================
@@ -894,4 +938,4 @@ void TestToolInverseOperator::testPipelineRejectsInvalidProjects()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestToolInverseOperator, MNE_TEST(testInverseOperatorMatchesPython), MNE_TEST(testInverseOperatorVariantsMatchPython), MNE_TEST(testInverseOperatorRejectsBadInput), MNE_TEST(testInverseOperatorMatchesMneC), MNE_TEST_DATA(testComputeMneMatchesPython), MNE_TEST(testComputeMneTextOutputs), MNE_TEST(testComputeMnePostProcessing), MNE_TEST(testComputeMneDefaultNames), MNE_TEST(testComputeMneRejectsBadInput), MNE_TEST(testCmneModeRequirements), MNE_TEST(testLabelSspRejectsInvalidSelection), MNE_TEST(testSensitivityMapRejectsBadOutputOrMethod), MNE_TEST(testPipelineMatchesPython), MNE_TEST(testPipelineRejectsInvalidProjects))
+MNE_TEST_MAIN(TestToolInverseOperator, MNE_TEST(testInverseOperatorMatchesPython), MNE_TEST(testInverseOperatorVariantsMatchPython), MNE_TEST(testInverseOperatorRejectsBadInput), MNE_TEST(testInversePriors), MNE_TEST(testInverseOperatorMatchesMneC), MNE_TEST_DATA(testComputeMneMatchesPython), MNE_TEST(testComputeMneTextOutputs), MNE_TEST(testComputeMnePostProcessing), MNE_TEST(testComputeMneDefaultNames), MNE_TEST(testComputeMneRejectsBadInput), MNE_TEST(testCmneModeRequirements), MNE_TEST(testLabelSspRejectsInvalidSelection), MNE_TEST(testSensitivityMapRejectsBadOutputOrMethod), MNE_TEST(testPipelineMatchesPython), MNE_TEST(testPipelineRejectsInvalidProjects))

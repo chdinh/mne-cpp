@@ -56,6 +56,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <span>
 #include <vector>
 #include <filesystem>
 
@@ -225,6 +226,29 @@ public:
                                                  float depth = 0.8f,
                                                  bool fixed = false,
                                                  bool limit_depth_chs = true);
+
+    //=========================================================================================================
+    /**
+     * @brief Assemble an inverse with an explicit depth limit and a diagonal source prior.
+     *
+     * @param[in] info               Measurement info with channel selections and projections.
+     * @param[in] forward            Forward model, converted to surface normals for constrained orientations.
+     * @param[in] noiseCov           Sensor noise covariance.
+     * @param[in] loose              Tangential variance multiplier in [0, 1].
+     * @param[in] depth              Depth exponent in [0, 1].
+     * @param[in] fixed              Use one normal component per source.
+     * @param[in] limit_depth_chs    Restrict depth weighting to the most sensitive sensor class.
+     * @param[in] depth_limit        Positive upper ratio for depth weighting before applying the exponent.
+     * @param[in] source_variances   Nonnegative multipliers in active source order, one per vertex or one
+     *                               per output orientation component. An empty span gives unit weights.
+     *
+     * @return Assembled inverse, or an empty operator for incompatible priors or zero effective gain.
+     *
+     * @since 3.0
+     */
+    static InverseOperator make_inverse_operator(const mne::Info& info, Forward forward, const mne::Covariance& noiseCov,
+                                                 float loose, float depth, bool fixed, bool limit_depth_chs, double depth_limit,
+                                                 std::span<const double> source_variances);
 
     //=========================================================================================================
     /**

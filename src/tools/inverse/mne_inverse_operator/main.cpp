@@ -47,7 +47,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <print>
+#include <format>
 #include <string>
 #include <utility>
 #include <vector>
@@ -184,11 +184,11 @@ static StringList readBadFile(const std::string& fileName)
 }
 
 /**
- * Parse a number like QString::toFloat(): 0 if the text is not a number.
+ * Parse a nonnegative parameter. The caller rejects invalid input.
  */
 static float toFloat(const std::string& text)
 {
-    return static_cast<float>(to_double(text).value_or(0.0));
+    return static_cast<float>(to_double(text).value_or(-1.0));
 }
 
 /**
@@ -246,25 +246,44 @@ int main(int argc, char* argv[])
     parser.add_help_option();
     parser.add_version_option();
 
-    parser.add_option({{"fwd"}, "The forward solution file.", "file", {}});
-    parser.add_option({{"noisecov", "senscov"}, "The noise (sensor) covariance matrix file.", "file", {}});
-    parser.add_option({{"srccov"}, "Source covariance matrix file (default: identity).", "file", {}});
+    parser.add_option({{"fwd"}, "The forward solution file.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"noisecov", "senscov"}, "The noise (sensor) covariance matrix file.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"srccov"}, "Diagonal FIFF source covariance, one variance per active source or component (default: identity).", "file", {}, CommandLineValueInfo::input_file()});
     parser.add_option({{"meg"}, "Use MEG channels.", {}, {}});
     parser.add_option({{"eeg"}, "Use EEG channels (specify both --meg and --eeg for a combined solution).", {}, {}});
     parser.add_option({{"fixed"}, "Use fixed source orientations normal to the cortical surface.", {}, {}});
-    parser.add_option({{"loose"}, "Amount of loose orientation constraint (0.0-1.0, default: 0.2).", "amount", "0.2"});
-    parser.add_option({{"depth"}, "Enable depth weighting.", {}, {}});
-    parser.add_option({{"weightexp"}, "Depth weighting exponent (0.0-1.0, default: 0.8).", "value", "0.8"});
-    parser.add_option({{"weightlimit"}, "Depth weighting upper limit (default: 10.0).", "value", "10.0"});
+    parser.add_option({{"loose"}, "Amount of loose orientation constraint (0.0-1.0, default: 0.2).", "amount", "0.2", CommandLineValueInfo::number(0, 1)});
+    parser.add_option({{"depth"}, "Enable depth weighting (default).", {}, {}});
+    parser.add_option({{"weightexp"}, "Depth weighting exponent (0.0-1.0, default: 0.8).", "value", "0.8", CommandLineValueInfo::number(0, 1)});
+    parser.add_option({{"weightlimit"}, "Depth weighting upper limit (default: 10.0).", "value", "10.0", CommandLineValueInfo::number(0)});
     parser.add_option({{"nodepth"}, "Disable depth weighting.", {}, {}});
-    parser.add_option({{"reg"}, "Regularization factor for all channel types.", "amount", {}});
-    parser.add_option({{"magreg"}, "Regularization factor for magnetometers (default: 0.1).", "amount", "0.1"});
-    parser.add_option({{"gradreg"}, "Regularization factor for gradiometers (default: 0.1).", "amount", "0.1"});
-    parser.add_option({{"eegreg"}, "Regularization factor for EEG channels (default: 0.1).", "amount", "0.1"});
+    parser.add_option({{"reg"}, "Regularization factor for all channel types.", "amount", {}, CommandLineValueInfo::number(0)});
+    parser.add_option({{"magreg"}, "Regularization factor for magnetometers (default: 0.1).", "amount", "0.1", CommandLineValueInfo::number(0)});
+    parser.add_option({{"gradreg"}, "Regularization factor for gradiometers (default: 0.1).", "amount", "0.1", CommandLineValueInfo::number(0)});
+    parser.add_option({{"eegreg"}, "Regularization factor for EEG channels (default: 0.1).", "amount", "0.1", CommandLineValueInfo::number(0)});
     parser.add_option({{"diagnoise"}, "Omit off-diagonal terms from the noise covariance matrix.", {}, {}});
-    parser.add_option({{"proj"}, "Load SSP projectors from file (can be repeated).", "file", {}});
-    parser.add_option({{"bad"}, "Bad channels file (one name per line, can be repeated).", "file", {}});
-    parser.add_option({{"inv"}, "Output file for the inverse operator (default: <fwd>-inv.fif).", "file", {}});
+    parser.add_option({{"proj"}, "Load SSP projectors from file (can be repeated).", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"bad"}, "Bad channels file (one name per line, can be repeated).", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"inv"}, "Output file for the inverse operator (default: <fwd>-inv.fif).", "file", {}, CommandLineValueInfo::output_file()});
+
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"file", JSONObject{{"type", "string"}}},
+                                                  {"channels", JSONObject{{"type", "integer"}}},
+                                                  {"sources", JSONObject{{"type", "integer"}}},
+                                                  {"components", JSONObject{{"type", "integer"}}},
+                                                  {"fiff_coord_frame", JSONObject{{"type", "integer"}}},
+                                                  {"fixed", JSONObject{{"type", "boolean"}}},
+                                                  {"loose", JSONObject{{"type", "number"}}},
+                                                  {"depth_exponent", JSONObject{{"type", "number"}}},
+                                                  {"depth_limit", JSONObject{{"type", "number"}}},
+                                                  {"source_variances", JSONObject{{"type", "integer"}}},
+                                                  {"projectors", JSONObject{{"type", "integer"}}},
+                                                  {"diagonal_noise", JSONObject{{"type", "boolean"}}},
+                                                  {"largest_singular_value", JSONObject{{"type", "number"}}},
+                                                  {"singular_energy", JSONObject{{"type", "number"}}}}},
+                                      {"required", JSONArray{"file", "channels", "sources", "components", "fiff_coord_frame", "fixed", "loose", "depth_exponent", "depth_limit", "source_variances", "projectors", "diagonal_noise", "largest_singular_value", "singular_energy"}}});
+    parser.set_effects({"write_file"});
 
     parser.process(argc, argv, "mne_inverse_operator", PROGRAM_VERSION);
 
@@ -273,14 +292,10 @@ int main(int argc, char* argv[])
     //=========================================================================================================
 
     if (!parser.is_set("fwd")) {
-        Log::critical("Error: --fwd option is required.");
-        std::print("{}", parser.help_text("mne_inverse_operator"));
-        return 1;
+        return parser.fail("usage", "Error: --fwd option is required.");
     }
     if (!parser.is_set("noisecov")) {
-        Log::critical("Error: --noisecov option is required.");
-        std::print("{}", parser.help_text("mne_inverse_operator"));
-        return 1;
+        return parser.fail("usage", "Error: --noisecov option is required.");
     }
 
     // Default to MEG+EEG if neither --meg nor --eeg is specified
@@ -294,9 +309,17 @@ int main(int argc, char* argv[])
 
     bool useFixed = parser.is_set("fixed");
     float loose = toFloat(parser.value("loose"));
-    float depth = parser.is_set("nodepth") ? 0.0f
-        : parser.is_set("depth")           ? toFloat(parser.value("weightexp"))
-                                           : 0.8f;
+    const float depth = parser.is_set("nodepth") ? 0.f : toFloat(parser.value("weightexp"));
+    const double depthLimit = to_double(parser.value("weightlimit")).value_or(0);
+    if (!std::isfinite(loose) || loose < 0.f || loose > 1.f)
+        return parser.fail("usage", "Use --loose between 0 and 1.");
+    if (!std::isfinite(depth) || depth < 0.f || depth > 1.f || !std::isfinite(depthLimit) || depthLimit <= 0)
+        return parser.fail("usage", "Use --weightexp between 0 and 1 and a finite positive --weightlimit.");
+    if (parser.is_set("nodepth") && (parser.is_set("depth") || parser.is_set("weightexp") || parser.is_set("weightlimit")))
+        return parser.fail("usage", "Remove --nodepth to apply depth weighting options.");
+    if (useFixed && parser.is_set("loose") && loose != 0.f)
+        return parser.fail("usage", "Choose either --fixed or a nonzero --loose constraint.");
+    useFixed = useFixed || loose == 0.f;
     bool diagNoise = parser.is_set("diagnoise");
 
     // Regularization parameters
@@ -309,6 +332,10 @@ int main(int argc, char* argv[])
         gradReg = regAll;
         eegReg = regAll;
     }
+
+    for (const float amount : {magReg, gradReg, eegReg})
+        if (!std::isfinite(amount) || amount < 0)
+            return parser.fail("usage", "Use finite, nonnegative covariance regularization factors.");
 
     // Output file name
     const std::string fwdName = parser.value("fwd");
@@ -328,16 +355,48 @@ int main(int argc, char* argv[])
     // Read forward solution
     //=========================================================================================================
 
+    if (invName.empty())
+        return parser.fail("usage", "Choose an output path with --inv.");
+    std::error_code fileError;
+    for (const char* option : {"fwd", "noisecov", "srccov", "proj", "bad"})
+        for (const auto& file : parser.values(option))
+            if (std::filesystem::equivalent(path_from_utf8(file), path_from_utf8(invName), fileError))
+                return parser.fail("usage", "Choose a separate output path to preserve the inputs.");
     Log::info("{}", "");
     Log::info("========================================");
     Log::info("Reading forward solution from {}...", fwdName);
 
     auto forwardRead = Forward::read(path_from_utf8(fwdName), {.surf_ori = true});
     if (!forwardRead) {
-        Log::critical("{}", forwardRead.error().what());
-        return 1;
+        return parser.fail(forwardRead.error());
     }
     Forward& forward = *forwardRead;
+    if (forward.nsource <= 0 || forward.nchan <= 0 || !forward.sol.data.allFinite())
+        return parser.fail("format", "The forward solution requires finite values, active sources and sensors.");
+    useFixed = useFixed || forward.isFixedOrient();
+    if (useFixed)
+        loose = 0;
+    std::vector<double> sourceVariances;
+    if (parser.is_set("srccov")) {
+        const auto sourceFile = parser.value("srccov");
+        FIFFStream stream(path_from_utf8(sourceFile));
+        Covariance prior;
+        if (!stream.open() || !stream.read_cov(stream.dirtree(), FIFFV_MNE_SOURCE_COV, prior))
+            return parser.fail("format", std::format("Cannot read a FIFF source covariance from {}.", sourceFile));
+        if (prior.dim != forward.nsource && (useFixed || prior.dim != 3 * static_cast<Index>(forward.nsource)))
+            return parser.fail("format", std::format("Use one variance per active source ({}) or per orientation component.", forward.nsource));
+        if (!prior.diag && !prior.data.isDiagonal(0.0))
+            return parser.fail("format", "--srccov supports diagonal source priors only.");
+        sourceVariances.resize(static_cast<std::size_t>(prior.dim));
+        for (int k = 0; k < prior.dim; ++k) {
+            const double value = prior.data(k, prior.diag ? 0 : k);
+            if (!std::isfinite(value) || value < 0)
+                return parser.fail("format", "Source variances must be finite and nonnegative.");
+            sourceVariances[k] = value;
+        }
+        if (std::ranges::none_of(sourceVariances, [](double v) { return v > 0; }))
+            return parser.fail("format", "At least one source variance must be positive.");
+    }
 
     Log::info("  Forward solution: {} sources, {} channels", forward.nsource, forward.nchan);
     Log::info("  Source orientation: {}", forward.isFixedOrient() ? "fixed" : "free");
@@ -348,8 +407,7 @@ int main(int argc, char* argv[])
         Log::info("Restricting forward solution to {} channels...", useMeg ? "MEG" : "EEG");
         forward = forward.pick_types(useMeg, useEeg);
         if (forward.empty()) {
-            Log::critical("Error: No channels remaining after channel type restriction.");
-            return 1;
+            return parser.fail("usage", "Error: No channels remaining after channel type restriction.");
         }
         Log::info("  After restriction: {} channels", forward.nchan);
     }
@@ -362,10 +420,12 @@ int main(int argc, char* argv[])
 
     auto noiseCovRead = read_cov(path_from_utf8(parser.value("noisecov")));
     if (!noiseCovRead || noiseCovRead->data.rows() == 0) {
-        Log::critical("Error: Could not read noise covariance from {}", parser.value("noisecov"));
-        return 1;
+        return parser.fail("format", std::format("Error: Could not read noise covariance from {}", parser.value("noisecov")));
     }
     Covariance& noiseCov = *noiseCovRead;
+    if (noiseCov.dim <= 0 || noiseCov.dim != std::ssize(noiseCov.names) || noiseCov.data.rows() != noiseCov.dim ||
+        noiseCov.data.cols() != (noiseCov.diag ? 1 : noiseCov.dim) || !noiseCov.data.allFinite())
+        return parser.fail("format", "Expected a finite sensor covariance with one name per channel.");
 
     // A diagonal covariance file holds the variances only; regularisation and whitening need the full matrix
     if (noiseCov.diag) {
@@ -429,6 +489,17 @@ int main(int argc, char* argv[])
     //=========================================================================================================
 
     Log::info("\nRegularizing noise covariance (mag={:.3f}, grad={:.3f}, eeg={:.3f})...", magReg, gradReg, eegReg);
+    bool usable = false;
+    for (int i = 0; i < noiseCov.dim; ++i) {
+        const auto& name = noiseCov.names[i];
+        if (mne::has_channel(info.ch_names, name) && !mne::has_channel(info.bads, name)) {
+            if (noiseCov.data(i, i) < 0)
+                return parser.fail("format", std::format("Negative variance for channel {}.", name));
+            usable = usable || noiseCov.data(i, i) > 0;
+        }
+    }
+    if (!usable)
+        return parser.fail("format", "No usable forward channels have positive noise variance. Check the sensor selection and covariance.");
     noiseCov = noiseCov.regularize(info, magReg, gradReg, eegReg, true);
 
     // If --diagnoise, zero out off-diagonal elements
@@ -456,11 +527,10 @@ int main(int argc, char* argv[])
 
     // The forward solution is not needed afterwards: moving it saves copying its source spaces
     InverseOperator invOp =
-        InverseOperator::make_inverse_operator(info, std::move(forward), noiseCov, loose, depth, useFixed, true);
+        InverseOperator::make_inverse_operator(info, std::move(forward), noiseCov, loose, depth, useFixed, true, depthLimit, sourceVariances);
 
-    if (invOp.nsource <= 0) {
-        Log::critical("Error: Failed to assemble inverse operator.");
-        return 1;
+    if (invOp.nsource <= 0 || !invOp.sing.size() || !invOp.sing.allFinite() || !invOp.source_cov.data.allFinite()) {
+        return parser.fail("computation", "Error: Failed to assemble inverse operator.");
     }
 
     Log::info("  Inverse operator: {} sources, {} channels", invOp.nsource, invOp.nchan);
@@ -472,8 +542,7 @@ int main(int argc, char* argv[])
     Log::info("\nWriting inverse operator to {}...", invName);
 
     if (auto written = invOp.write(path_from_utf8(invName)); !written) {
-        Log::critical("{}", written.error().what());
-        return 1;
+        return parser.fail(written.error());
     }
 
     Log::info("Done.\n");
@@ -481,5 +550,19 @@ int main(int argc, char* argv[])
     Log::info("You can now use mne_compute_mne or mne_compute_raw_inverse");
     Log::info("to compute source estimates.\n");
 
+    parser.print_result(JSONObject{{"file", invName},
+                                   {"channels", static_cast<int>(invOp.noise_cov.names.size())},
+                                   {"sources", invOp.nsource},
+                                   {"components", static_cast<int>(invOp.source_nn.rows())},
+                                   {"fiff_coord_frame", invOp.coord_frame},
+                                   {"fixed", invOp.isFixedOrient()},
+                                   {"loose", loose},
+                                   {"depth_exponent", depth},
+                                   {"depth_limit", depthLimit},
+                                   {"source_variances", static_cast<int>(sourceVariances.size())},
+                                   {"projectors", static_cast<int>(invOp.projs.size())},
+                                   {"diagonal_noise", diagNoise},
+                                   {"largest_singular_value", invOp.sing.maxCoeff()},
+                                   {"singular_energy", invOp.sing.squaredNorm()}});
     return 0;
 }

@@ -56,6 +56,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 #include <iostream>
 
@@ -591,8 +592,25 @@ InverseOperator InverseOperator::make_inverse_operator(const Info& info,
                                                        bool fixed,
                                                        bool limit_depth_chs)
 {
+    return make_inverse_operator(info, std::move(forward), p_noise_cov, loose, depth, fixed, limit_depth_chs, 10.0, {});
+}
+
+//=============================================================================================================
+
+InverseOperator InverseOperator::make_inverse_operator(const Info& info, Forward forward, const Covariance& p_noise_cov,
+                                                       float loose, float depth, bool fixed, bool limit_depth_chs, double depth_limit,
+                                                       std::span<const double> source_variances)
+{
     bool is_fixed_ori = forward.isFixedOrient();
     InverseOperator inv;
+    const auto sources = static_cast<std::size_t>(forward.nsource);
+    const auto components = (fixed || is_fixed_ori) ? 1u : 3u;
+    if (forward.nsource <= 0 || !std::isfinite(depth_limit) || depth_limit <= 0.0 ||
+        (!source_variances.empty() && source_variances.size() != sources && source_variances.size() != components * sources) ||
+        std::ranges::any_of(source_variances, [](double v) { return !std::isfinite(v) || v < 0; })) {
+        Log::critical("Invalid depth limit or source variances for {} sources.", forward.nsource);
+        return inv;
+    }
 
     // Loose and fixed constraints are relative to the cortical normal, as in mne-python's _prepare_forward.
     if (!is_fixed_ori && (fixed || loose < 1.0f)) {
@@ -647,7 +665,7 @@ InverseOperator InverseOperator::make_inverse_operator(const Info& info,
     MatrixXd patch_areas;
     if (depth > 0) {
         // TODO: load patch_areas from forward solution
-        p_depth_prior = Forward::compute_depth_prior(gain, gain_info, is_fixed_ori, depth, 10.0, patch_areas, limit_depth_chs);
+        p_depth_prior = Forward::compute_depth_prior(gain, gain_info, is_fixed_ori, depth, depth_limit, patch_areas, limit_depth_chs);
     } else {
         p_depth_prior.data = MatrixXd::Ones(gain.cols(), 1);
         p_depth_prior.kind = FIFFV_MNE_DEPTH_PRIOR_COV;
@@ -697,7 +715,14 @@ InverseOperator InverseOperator::make_inverse_operator(const Info& info,
         p_source_cov.data.array() *= p_orient_prior.data.array();
     }
 
-    // 7. Apply fMRI weighting (not done)
+    // A prior per active vertex weights each of its components equally. Component-wise priors
+    // use the actual orientation basis of the inverse, after any fixed-normal conversion.
+    if (!source_variances.empty()) {
+        if (static_cast<std::size_t>(p_source_cov.data.rows()) != components * sources)
+            return inv;
+        for (std::size_t k = 0; k < components * sources; ++k)
+            p_source_cov.data(static_cast<Index>(k), 0) *= source_variances[source_variances.size() == sources ? k / components : k];
+    }
 
     //
     // 8. Apply the linear projection to the forward solution
@@ -723,6 +748,10 @@ InverseOperator InverseOperator::make_inverse_operator(const Info& info,
     weightedGain.array().rowwise() *= source_std.array();
 
     double trace_GRGT = weightedGain.squaredNorm();
+    if (n_nzero <= 0 || !(trace_GRGT > 0.0) || !std::isfinite(trace_GRGT)) {
+        Log::critical("The whitened gain needs positive finite energy and nonzero sensor rank.");
+        return inv;
+    }
     double scaling_source_cov = static_cast<double>(n_nzero) / trace_GRGT;
 
     p_source_cov.data.array() *= scaling_source_cov;

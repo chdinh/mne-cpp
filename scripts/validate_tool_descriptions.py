@@ -313,6 +313,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_inverse_operator": ["--fwd", str(forward / "fwd_a-fwd.fif"), "--noisecov", str(point / "point-cov.fif"),
+                                 "--reg", "0", "--inv", "assembled-inv.fif"],
         "mne_map_data": ["--from", str(point / "point-ave.fif"), "--inv", str(point / "point-inv.fif"),
                          "--fwd", str(forward / "fwd_a-fwd.fif"), "--to", raw, "--out", "mapped-ave.fif"],
         "mne_volume_data2mri": ["--src", str(tests / "test_fwd_source_space_ops_python/data/sample-vol25-src.fif"),
@@ -445,6 +447,9 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_inverse_operator": {"file": "assembled-inv.fif", "channels": 18, "sources": 8, "components": 24,
+                                 "fiff_coord_frame": 4, "fixed": False, "depth_limit": 10, "source_variances": 0,
+                                 "projectors": 1, "diagonal_noise": False},
         "mne_map_data": {"file": "mapped-ave.fif", "inverse": "file", "snr": 3, "sfreq_hz": 200, "sets": 1,
                          "samples": [6], "nave": [4], "sources": 8, "input_channels": 18, "channels": 18},
         "mne_volume_data2mri": {"file": "overlay.mgz", "format": "mgz", "grid_shape": [7, 9, 8],
@@ -494,6 +499,12 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_inverse_operator":
+        # MNE-Python make_inverse_operator on this synthetic fixture. Average EEG reference removes one dimension.
+        if (abs(result["largest_singular_value"] - 3.6623864) > 3.6623864e-5
+                or abs(result["singular_energy"] - 17) > 1e-8
+                or abs(result["depth_exponent"] - 0.8) > 1e-7 or abs(result["loose"] - 0.2) > 1e-7):
+            return "inverse gain spectrum or priors differ from the MNE-Python reference"
     if name == "mne_map_data":
         # MNE-Python apply_inverse(pick_ori="vector") followed by apply_forward. The evoked is
         # deliberately in reverse sensor order, sampled at 200 Hz, while the target is at 600.615 Hz.

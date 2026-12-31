@@ -24,12 +24,12 @@ mne_inverse_operator [options]
 |---|---|
 | `--fwd <file>` | Input forward solution file (required) |
 | `--noisecov, --senscov <file>` | The noise (sensor) covariance matrix file. |
-| `--srccov <file>` | Source covariance matrix file (default: identity). |
+| `--srccov <file>` | Diagonal FIFF source covariance with one nonnegative variance per active source or per component (default identity). |
 | `--meg` | Use MEG channels only |
 | `--eeg` | Use EEG channels only |
 | `--fixed` | Fixed source orientations |
 | `--loose <amount>` | Loose orientation constraint (0=fixed, 1=free) |
-| `--depth` | Depth weighting exponent |
+| `--depth` | Enable depth weighting (default) |
 | `--weightexp <value>` | Depth weighting exponent (0.0-1.0, default: 0.8). |
 | `--weightlimit <value>` | Depth weighting upper limit (default: 10.0). |
 | `--nodepth` | Disable depth weighting. |
@@ -45,3 +45,17 @@ mne_inverse_operator [options]
 ## Description
 
 This tool creates a linear inverse operator for source localization. It supports loose/fixed orientation, depth weighting, and channel selection. The output is a FIFF inverse operator file compatible with MNE-CPP and MNE-Python.
+
+## Check the inverse
+
+Use `--json` to record the sensor and source counts, coordinate frame,
+component count, applied priors, number of projectors and singular spectrum summary.
+The sum of squared singular values is normalized to the effective sensor rank.
+`--weightexp` and `--weightlimit` configure depth weighting without requiring
+an additional `--depth` flag. Use `--nodepth` alone to turn it off.
+
+Source variances follow the active vertex order in the forward solution. For a
+free or loose inverse, a single variance per vertex scales its three components
+equally. A vector of three variances per vertex weights each component of the
+inverse orientation basis separately. Variances multiply the depth and
+orientation priors before gain normalization.
