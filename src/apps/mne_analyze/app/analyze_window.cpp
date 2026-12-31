@@ -41,6 +41,7 @@
 #include <future>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -2116,7 +2117,7 @@ void AnalyzeWindow::register_comparison_command()
     entry.id = "analyze.history.compare";
     entry.label = "Compare evoked branches";
     entry.group = "History";
-    entry.description = "Overlay one good EEG or MEG channel from the selected average and another branch of the same recording and events. Each uses its own sample times and a through-zero baseline. Pass three empty strings to clear.";
+    entry.description = "Overlay one good EEG or MEG channel from the selected average and another branch of the same recording and events. Each uses its own sample times and baseline setting. Pass three empty strings to clear.";
     entry.params = analyze_object_schema(JSONObject{{"result", analyze_file_property("Selected average", "Selected average ID.").without({"default"})},
                                                     {"reference", analyze_file_property("Compare with", "Other open average ID.").without({"default"})},
                                                     {"channel", JSONObject{{"type", "string"}, {"title", "Channel"}, {"description", "Exact good channel name shared by the two averages."}}}},
@@ -2735,7 +2736,10 @@ void AnalyzeWindow::build_history_form()
     }
     const bool sourceGraph = selected && selected->content->kind == AnalyzeFileKind::Inverse && steps.size() >= 3 && steps.size() <= 256 &&
         steps[steps.size() - 1]["op_type"].to_string() == "analyze.results.apply_inverse";
-    if (!selected || (!editable && !sourceGraph)) {
+    const bool terminal = selected && steps.size() == editable + 1 &&
+        ((selected->content->kind == AnalyzeFileKind::Evoked && steps[editable]["op_type"].to_string() == "analyze.evoked.average") ||
+         (selected->content->kind == AnalyzeFileKind::Covariance && steps[editable]["op_type"].to_string() == "analyze.covariance.compute"));
+    if (!selected || (!editable && !sourceGraph && !terminal)) {
         if (!comparable) {
             form->add_info("history.empty", "Select a branch", "In Files, choose a processed result or two averages of the same events.");
         }
@@ -2781,7 +2785,7 @@ void AnalyzeWindow::build_history_form()
             }
             form->add_action(prefix + "run", source ? "Apply this step through dSPM" : "Branch from this edit", group);
         }
-        const auto count = sourceGraph ? steps.size() : editable;
+        const auto count = sourceGraph || terminal ? steps.size() : editable;
         for (std::size_t i = editable; i < count; ++i) {
             const auto& options = steps[i]["attributes"];
             const auto operation = steps[i]["op_type"].to_string();
@@ -2790,14 +2794,33 @@ void AnalyzeWindow::build_history_form()
                 return std::format("{}. {}", i + 1, name);
             };
             std::string group;
+            const auto add_events = [&] {
+                std::string events;
+                for (const auto& event : options["events"].to_array()) {
+                    if (!events.empty()) {
+                        events += ", ";
+                    }
+                    events += std::to_string(event.to_int());
+                }
+                form->add_text(prefix + "events", "Event IDs", events, group);
+                form->add_info(prefix + "event_help", "Selection", "Commas · blank for all", group);
+            };
             if (operation == "analyze.evoked.average") {
                 group = title("Average");
+                add_events();
+                form->add_text(prefix + "comment", "Response name", options["comment"].to_std_string(), group);
+                form->add_bool(prefix + "baseline", "Baseline to 0 s", options["baseline"].to_bool(true), group);
                 form->add_double(prefix + "tmin", "Epoch start", options["tmin"].to_double(-0.2), -5, 0, 0.01, 3, " s", group);
                 form->add_double(prefix + "tmax", "Epoch end", options["tmax"].to_double(0.5), 0, 5, 0.01, 3, " s", group);
             } else if (operation == "analyze.covariance.compute" && options["source"].to_string() != "raw") {
                 group = title("Noise covariance");
+                add_events();
+                form->add_double(prefix + "epoch_tmax", "Epoch end", options["epoch_tmax"].to_double(0.5), -5, 5, 0.01, 3, " s", group);
                 form->add_double(prefix + "tmin", "Window start", options["tmin"].to_double(-0.2), -5, 0, 0.01, 3, " s", group);
                 form->add_double(prefix + "tmax", "Window end", options["tmax"].to_double(0), -5, 5, 0.01, 3, " s", group);
+            } else if (operation == "analyze.covariance.compute" && !source) {
+                group = title("Raw covariance");
+                form->add_double(prefix + "tstep", "Segment length", options["tstep"].to_double(0.2), 0.01, 10, 0.01, 3, " s", group);
             } else if (operation == "analyze.inverse.make") {
                 group = title("Inverse");
                 form->add_double(prefix + "depth", "Depth weighting", options["depth"].to_double(0.8), 0, 1, 0.05, 2, {}, group);
@@ -2810,7 +2833,7 @@ void AnalyzeWindow::build_history_form()
             } else {
                 continue;
             }
-            form->add_action(prefix + "run", "Apply this step through dSPM", group);
+            form->add_action(prefix + "run", source ? "Apply this step through dSPM" : "Branch from this edit", group);
         }
         form->add_info("history.job", "Status", "Idle", "Processing");
         form->add_action("history.cancel", "Cancel", "Processing");
@@ -2833,7 +2856,26 @@ void AnalyzeWindow::build_history_form()
                     continue;
                 }
                 JSONObject changes;
-                for (const auto* name : {"l_freq", "h_freq", "sfreq", "tmin", "tmax", "depth", "loose", "snr"}) {
+                if (fields.field(prefix + "events")) {
+                    const auto ids = JSONDocument::from_json("[" + fields.get<std::string>(prefix + "events") + "]");
+                    std::set<int> seen;
+                    if (!ids.is_array() || !std::ranges::all_of(ids.array(), [&seen](const JSONValue& value) {
+                            return value.is_integer() && value.to_int(-1) >= 0 && seen.insert(value.to_int()).second;
+                        })) {
+                        m_frame.notify("history.events", "Enter each non-negative event ID once, separated by commas. Leave blank for all events.", StatusSeverity::Negative);
+                        return;
+                    }
+                    changes.insert("events", ids.array());
+                }
+                if (fields.field(prefix + "baseline")) {
+                    changes.insert("baseline", fields.get<bool>(prefix + "baseline"));
+                    changes.insert("comment", fields.get<std::string>(prefix + "comment"));
+                }
+                if (fields.field(prefix + "epoch_tmax") && fields.get<double>(prefix + "tmax") > fields.get<double>(prefix + "epoch_tmax")) {
+                    m_frame.notify("history.epoch", "The covariance window must end on or before the epoch end.", StatusSeverity::Negative);
+                    return;
+                }
+                for (const auto* name : {"l_freq", "h_freq", "sfreq", "tmin", "tmax", "epoch_tmax", "tstep", "depth", "loose", "snr"}) {
                     if (fields.field(prefix + name)) {
                         changes.insert(name, fields.get<double>(prefix + name));
                     }

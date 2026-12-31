@@ -43,6 +43,16 @@ using namespace mne::viz;
 namespace
 {
 
+/** Keep explicit uncorrected averages intact. Imported evoked files retain the standard display baseline. */
+bool evoked_baseline(const AnalyzeSession::File& file)
+{
+    if (file.processing.empty()) {
+        return true;
+    }
+    const auto& node = file.processing[file.processing.size() - 1];
+    return node["op_type"].to_string() != "analyze.evoked.average" || node["attributes"]["baseline"].to_bool(true);
+}
+
 constexpr std::array<AnalyzeMriPlanes::Plane, 3> kPlanes = {AnalyzeMriPlanes::Plane::Axial, AnalyzeMriPlanes::Plane::Coronal, AnalyzeMriPlanes::Plane::Sagittal};
 
 /** The directions at the left, right, top and bottom edge of a plane's image. */
@@ -749,12 +759,12 @@ void AnalyzeEvokedFigure::refresh()
     const int condition = std::clamp(m_session.view().condition, 0, static_cast<int>(m_evoked->evoked.size()) - 1);
     const Evoked& evoked = m_evoked->evoked[static_cast<std::size_t>(condition)];
     m_comment = evoked.comment;
-    // The mean before the stimulus subtracted, as the estimate is computed
     m_data = evoked.data;
     const auto preStim = static_cast<Eigen::Index>(std::count_if(evoked.times.begin(), evoked.times.end(), [](float t) { return t < 0.0f; }));
     // From the first sample to the stimulus, the stimulus sample included, as mne.baseline.rescale() takes (None, 0)
     const auto baselineSamples = static_cast<Eigen::Index>(std::count_if(evoked.times.begin(), evoked.times.end(), [](float t) { return t <= 0.0f; }));
-    if (preStim > 0) {
+    const bool baseline = preStim > 0 && evoked_baseline(*file);
+    if (baseline) {
         m_data.colwise() -= m_data.leftCols(baselineSamples).rowwise().mean();
     }
     const Info& info = evoked.info;
@@ -822,7 +832,7 @@ void AnalyzeEvokedFigure::refresh()
     timing.samples = static_cast<int>(m_data.cols());
     timing.pre_stim_samples = static_cast<int>(preStim);
     timing.sfreq = info.sfreq;
-    timing.baseline_from = preStim > 0 ? evoked.times(0) : 0.0f;
+    timing.baseline_from = baseline ? evoked.times(0) : 0.0f;
     timing.baseline_to = 0.0f;
     timing.time_spacers = false;
     set_timing(timing);
@@ -928,7 +938,7 @@ Expected<void> AnalyzeEvokedFigure::compare(const std::string& result, const std
     overlay.other = other->content->evoked;
     overlay.rate = b.info.sfreq;
     const auto count = static_cast<Eigen::Index>(std::count_if(b.times.begin(), b.times.end(), [](float t) { return t <= 0.0f; }));
-    const double baseline = b.times(0) < 0 ? b.data.row(row).head(count).mean() : 0.0;
+    const double baseline = b.times(0) < 0 && evoked_baseline(*other) ? b.data.row(row).head(count).mean() : 0.0;
     for (Eigen::Index i = 0; i < b.times.size(); ++i) {
         overlay.times.push_back(b.times(i));
         overlay.values.push_back(b.data(row, i) - baseline);
@@ -989,7 +999,7 @@ void AnalyzeEvokedFigure::draw(Canvas& canvas, const TextMetrics& metrics, const
     if (!m_evoked) {
         canvas.set_antialiasing(true);
         canvas.fill_rect(Rect{0.0, 0.0, canvas.width(), canvas.height()}, Brush::solid(m_theme.surface));
-        ChromePainter(canvas, m_theme, metrics).empty_state(Rect{0.0, 0.0, canvas.width(), canvas.height()}, Icon::Activity, "No evoked responses", "Open an -ave.fif file, or average the raw data in MNE Browse");
+        ChromePainter(canvas, m_theme, metrics).empty_state(Rect{0.0, 0.0, canvas.width(), canvas.height()}, Icon::Activity, "No evoked responses", "Open an -ave.fif file or use Average the Epochs in Analyze");
         return;
     }
     ButterflyFigure::draw(canvas, metrics, font);

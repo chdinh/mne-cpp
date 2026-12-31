@@ -29,6 +29,7 @@
 #include <mne/base/json.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
+#include <mne/core/covariance.h>
 #include <mne/engine/command_registry.h>
 #include <mne/fs/label.h>
 #include <mne/viz/app/application.h>
@@ -909,7 +910,7 @@ int main()
     CHECK(window.chrome_command("rail.history") && frame.shell().panel_shown("history"));
     if (auto* history = window.history_form()) {
         CHECK(history->get<double>("step.1.sfreq") == 100.0 && history->get<bool>("step.1.enabled"));
-        CHECK(history->field("step.2.run") == nullptr && history->get<std::string>("measurement").empty());
+        CHECK(history->field("step.2.run") && history->get<std::string>("step.2.events") == "1, 2, 3, 4" && history->get<std::string>("measurement").empty());
         history->set_value("measurement", originalId);
         history->set_value("step.1.sfreq", 200.0);
         history->set_value("file", utf8_from_path(dir.path() / "fast-ave.fif"));
@@ -982,6 +983,129 @@ int main()
     CHECK(application.run("edit.undo").has_value() && session.selected_file() == fastId);
     CHECK(application.run("edit.undo").has_value() && session.selected_file() == slowId);
     CHECK(application.run("edit.undo").has_value() && session.selected_file() == resampledId);
+    CHECK(application.run("edit.undo").has_value());
+
+    // Terminal nodes also work without any filtering or resampling. Check the original sample clock,
+    // rejection, baseline and covariance support against MNE-Python 1.13.2 on the truncated recording.
+    for (const bool average : {true, false}) {
+        const auto operation = average ? "analyze.evoked.average" : "analyze.covariance.compute";
+        JSONObject options{{"measurement", originalId}, {"events", JSONArray{1, 2, 3, 4}}, {"file", utf8_from_path(dir.path() / (average ? "all-ave.fif" : "all-cov.fif"))}};
+        if (!average) {
+            options.insert("regularize", false);
+        }
+        CHECK(application.run(operation, options).has_value());
+        CHECK(pump(frame, job_ended));
+        const auto beforeId = session.selected_file();
+        frame.trigger("dock.tab.history");
+        frame.update(now_ms());
+        const auto output = dir.path() / (average ? "edited-ave.fif" : "edited-cov.fif");
+        auto* history = window.history_form();
+        CHECK(history && history->field("step.1.events") && !history->field("step.1.enabled"));
+        if (!history || !history->field("step.1.events")) {
+            continue;
+        }
+        CHECK(history->get<std::string>("step.1.events") == "1, 2, 3, 4");
+        history->set_value("measurement", originalId);
+        history->set_value("file", utf8_from_path(output));
+        history->set_value("step.1.tmin", -0.1);
+        history->set_value("step.1.tmax", average ? 0.3 : -0.05);
+        if (average) {
+            CHECK(history->get<bool>("step.1.baseline"));
+            history->set_value("step.1.baseline", false);
+            history->set_value("step.1.comment", std::string("Right auditory"));
+        } else {
+            history->set_value("step.1.epoch_tmax", 0.3);
+        }
+        history->set_value("step.1.events", std::string(average ? "2" : "1, 2"));
+        shoot(application, frame, average ? "mne_analyze_edit_average" : "mne_analyze_edit_covariance");
+        const auto jobs = application.jobs().size();
+        for (const auto* invalid : {"2, 2", "1.5", "-1", "1,,2"}) {
+            history->set_value("step.1.events", std::string(invalid));
+            history->trigger("step.1.run");
+            frame.update(now_ms());
+            CHECK(application.jobs().size() == jobs && session.selected_file() == beforeId && !std::filesystem::exists(output));
+        }
+        history->set_value("step.1.events", std::string(average ? "2" : "1, 2"));
+        history->trigger("step.1.run");
+        CHECK(pump(frame, job_ended));
+        const auto afterId = session.selected_file();
+        const auto* after = session.file(afterId);
+        CHECK(after && afterId != beforeId && after->processing.size() == 1 && std::filesystem::exists(output));
+        if (after && after->processing.size() == 1) {
+            const auto& result = after->processing[0]["result"];
+            if (average) {
+                CHECK(result["nave"].to_int() == 4 && result["samples"].to_int() == 121);
+                CHECK(result["epoch_samples"].to_array() == (JSONArray{14826, 15620, 16467, 18105}));
+                CHECK(result["comment"].to_string() == "Right auditory");
+                const auto value = window.evoked().value("MEG 0113", 0.1);
+                CHECK(value && std::abs(*value - (-8.079482669204041e-12)) < 1e-17);
+                history = window.history_form();
+                CHECK(history && history->field("step.1.baseline") && !history->get<bool>("step.1.baseline"));
+                if (history && history->field("step.1.baseline")) {
+                    history->set_value("measurement", originalId);
+                    history->set_value("file", utf8_from_path(dir.path() / "corrected-ave.fif"));
+                    history->set_value("step.1.baseline", true);
+                    history->trigger("step.1.run");
+                    CHECK(pump(frame, job_ended));
+                    const auto corrected = session.selected_file();
+                    auto cursor = session.view();
+                    cursor.time = 0.1;
+                    session.set_view(cursor);
+                    CHECK(application.run("analyze.history.compare", JSONObject{{"result", corrected}, {"reference", afterId}, {"channel", "MEG 0113"}}).has_value());
+                    frame.update(now_ms());
+                    const auto comparison = window.evoked().comparison();
+                    CHECK(std::abs(comparison["selected_sample"]["value"].to_double() - 3.5852621803218345e-12) < 1e-17);
+                    CHECK(std::abs(comparison["reference_sample"]["value"].to_double() - (-8.079482669204041e-12)) < 1e-17);
+                    shoot(application, frame, "mne_analyze_compare_baseline", "evoked", 900, 500);
+                    CHECK(application.run("edit.undo").has_value() && session.selected_file() == afterId);
+                }
+            } else {
+                const auto& cov = after->content->covariance;
+                CHECK(result["epochs"].to_int() == 10 && cov && cov->nfree == 159);
+                if (cov) {
+                    const auto channel = std::ranges::find(cov->names, "MEG 0113");
+                    CHECK(channel != cov->names.end());
+                    if (channel != cov->names.end()) {
+                        const auto i = channel - cov->names.begin();
+                        CHECK(std::abs(cov->data(i, i) - 3.359687079122291e-23) < 1e-29);
+                    }
+                }
+            }
+        }
+        CHECK(application.run("edit.undo").has_value() && session.selected_file() == beforeId);
+        CHECK(application.run("edit.redo").has_value() && session.selected_file() == afterId);
+        CHECK(application.run("edit.undo").has_value() && session.selected_file() == beforeId);
+        CHECK(application.run("edit.undo").has_value());
+    }
+
+    // Continuous covariance uses segments instead of events. MNE-Python compute_raw_covariance,
+    // tstep=0.4, rejects no complete 120-sample segments and discards seven trailing samples.
+    CHECK(application.run("analyze.covariance.compute", JSONObject{{"measurement", originalId}, {"source", "raw"}, {"regularize", false}, {"file", utf8_from_path(dir.path() / "raw-cov.fif")}}).has_value());
+    CHECK(pump(frame, job_ended));
+    frame.update(now_ms());
+    if (auto* history = window.history_form(); history && history->field("step.1.tstep")) {
+        CHECK(!history->field("step.1.events"));
+        history->set_value("measurement", originalId);
+        history->set_value("file", utf8_from_path(dir.path() / "segments-cov.fif"));
+        history->set_value("step.1.tstep", 0.4);
+        history->trigger("step.1.run");
+        CHECK(pump(frame, job_ended));
+        const auto* file = session.file(session.selected_file());
+        CHECK(file && file->processing.size() == 1 && file->content->covariance);
+        if (file && file->processing.size() == 1 && file->content->covariance) {
+            const auto& cov = *file->content->covariance;
+            CHECK(file->processing[0]["result"]["segments"].to_int() == 50 && cov.nfree == 5999);
+            const auto channel = std::ranges::find(cov.names, "MEG 0113");
+            CHECK(channel != cov.names.end());
+            if (channel != cov.names.end()) {
+                const auto i = channel - cov.names.begin();
+                CHECK(std::abs(cov.data(i, i) - 3.3609668350252595e-23) < 1e-29);
+            }
+        }
+        CHECK(application.run("edit.undo").has_value());
+    } else {
+        CHECK(false);
+    }
     CHECK(application.run("edit.undo").has_value());
 
     frame.trigger("dock.tab.workspace");

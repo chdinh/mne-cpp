@@ -480,12 +480,39 @@ Change the frequency in Hz, turn **Enabled** off to bypass a step, or change **P
 before epoching. Use the button in that step to apply **only that edit**. The result opens as a new
 branch. Select the earlier file to inspect it, or use Undo to return to the previous branch.
 
+### Edit events and time windows
+
+Select an average or covariance made in Analyze and open **History**. You can edit the last step
+even if you started directly from raw data. Choose the **Original raw** file and give the branch
+a new name ending in `-ave.fif` or `-cov.fif`.
+
+- In **Average**, set **Event IDs** to a single code or a comma-separated list such as `1, 2` to pool
+  conditions. Leave it blank for all event IDs. Set the epoch limits in seconds relative to the
+  stimulus. **Baseline to 0 s** subtracts each channel's mean from epoch start through time zero.
+  Update the response name if you change conditions, or leave it blank to use the event IDs.
+- In **Noise covariance**, choose the event IDs and time window. **Epoch end** determines how
+  far artifact rejection looks beyond the stimulus. **Window end** sets the last time included
+  in covariance estimation. For example, ending the window at `-0.05` s and the epoch at `0.3` s
+  excludes the last 50 ms before onset and the post-stimulus response from the estimate while
+  retaining them for artifact rejection.
+- In **Raw covariance**, adjust the length in seconds of the segments used for rejection.
+  This calculation uses continuous data without event selection.
+
+Press **Branch from this edit** in the step you changed. Check the accepted epoch count and the
+event IDs before comparing conditions. If the selection is invalid, fix it in the same form.
+Undo closes the new result and preserves the file. Redo restores it.
+
+The baseline choice belongs to the averaging step. The dSPM recomputation has its own
+through-zero baseline. Opening an external FIFF average without processing history uses the
+standard display baseline from the start through stimulus onset.
+
 ### Compare two averages
 
 Select a processed average in **Files**. In **History**, choose another average of the same recording
 and event IDs as **Reference**, pick a good EEG or MEG channel and press **Overlay responses**. The
 solid line is the selected branch. The dashed line shows the reference at its own sample times on the
-same amplitude axis. Both traces subtract the mean through stimulus onset when a baseline is available.
+same amplitude axis. Each trace respects its own baseline setting. An average made without baseline
+correction retains its original values when displayed alone or as a reference.
 The overlay does not resample either file. **Show all channels** returns to the butterfly plot.
 
 For automation, use `analyze.history.compare` with the selected `result` ID, `reference` ID and exact
@@ -650,8 +677,8 @@ the dSPM orientation norm with a pre-stimulus baseline. The initial SNR is 3. Th
 replay other source methods or change their files.
 
 After the first recomputation, select its inverse in **Files**. In **History** you can also change the
-average epoch limits, noise window, inverse depth weighting, loose orientation and dSPM signal-to-noise
-ratio. Use the numbers on **this inverse's** graph, not the file IDs, to identify steps. For example,
+average event IDs, baseline and epoch limits, noise event IDs and window, inverse depth weighting,
+loose orientation and dSPM signal-to-noise ratio. Use the numbers on **this inverse's** graph, not the file IDs, to identify steps. For example,
 with two recording steps and a shared noise calculation:
 
 | Step | Example `changes` | What gets recomputed |

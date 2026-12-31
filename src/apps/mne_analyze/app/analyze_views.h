@@ -160,8 +160,8 @@ private:
 //=============================================================================================================
 /**
  * @brief The evoked responses of one channel type as a butterfly plot, with the time the views show and the peak
- * of the estimate marked. The mean before the stimulus is subtracted, as for the estimate and in MNE-Python's
- * mne.read_evokeds(baseline=(None, 0)); the bad channels of the file are left out, as Evoked.plot() does.
+ * of the estimate marked. Averages preserve their baseline setting. Imported files use the display baseline
+ * mne.read_evokeds(baseline=(None, 0)). Bad channels are omitted as in Evoked.plot().
  *
  * @since 3.0.0
  */
@@ -187,7 +187,7 @@ public:
      * @param[in] channel   A channel name.
      * @param[in] time      Seconds after the stimulus.
      *
-     * @return Its value drawn at the sample nearest @p time (the pre-stimulus mean subtracted), SI units; nothing for
+     * @return Its value drawn at the sample nearest @p time in SI units with the displayed baseline; nothing for
      *         another channel or time.
      */
     [[nodiscard]] std::optional<double> value(const std::string& channel, double time) const;
