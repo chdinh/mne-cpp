@@ -275,6 +275,122 @@ void test_processing()
 }
 
 //=============================================================================================================
+// FIFF exports on a synthetic int32 recording
+//=============================================================================================================
+
+void test_raw_exports(const std::filesystem::path& dir)
+{
+    // At 100 Hz, 0.025 and 0.125 seconds each fall halfway between samples. MNE-Python raw.crop
+    // selects relative samples 2..12. Place an int32 trigger which cannot be stored exactly as float32.
+    const auto source = dir / "integer_raw.fif";
+    const auto output = dir / "span_raw.fif";
+    {
+        Info info;
+        info.sfreq = 100.0F;
+        info.lowpass = 50.0F;
+        info.ch_names = {"EEG 001", "EEG 002", "STI 014"};
+        info.nchan = 3;
+        for (int i = 0; i < info.nchan; ++i) {
+            ChannelInfo ch;
+            ch.ch_name = info.ch_names[static_cast<std::size_t>(i)];
+            ch.kind = i == 2 ? FIFFV_STIM_CH : FIFFV_EEG_CH;
+            ch.unit = i == 2 ? FIFF_UNIT_NONE : FIFF_UNIT_V;
+            ch.range = 1.0F;
+            ch.cal = i == 2 ? 1.0F : 1e-6F;
+            info.chs.push_back(ch);
+        }
+        Eigen::RowVectorXd cals;
+        auto stream = FIFFStream::start_writing_raw(source, info, cals, Eigen::MatrixXi(), true, FIFFT_INT);
+        CHECK(stream);
+        if (!stream) {
+            return;
+        }
+        const int first = 1200;
+        stream->write_int(FIFF_FIRST_SAMPLE, &first);
+        std::vector<int> counts;
+        for (int i = 0; i < 50; ++i) {
+            counts.insert(counts.end(), {i, -i, i == 5 ? 16777217 : 0});
+        }
+        stream->write_int(FIFF_DATA_BUFFER, counts.data(), static_cast<int>(counts.size()));
+        stream->finish_writing_raw();
+    }
+
+    viz::Application application(browse_application_description(), dir / "export-settings");
+    BrowseSession session;
+    BrowseCommands commands(application, session);
+    const auto original = read_bytes(source);
+    run(application, "browse.open", JSONObject{{"file", utf8_from_path(source)}});
+    if (!session.is_open()) {
+        return;
+    }
+    CHECK(session.first_sample() == 1200 && session.last_sample() == 1249);
+    CHECK(session.data()(2, 5) == 16777217);
+    run(application, "browse.annotations.add", JSONObject{{"onset", 0.01}, {"duration", 0.05}, {"description", "BAD_left"}});
+    run(application, "browse.annotations.add", JSONObject{{"onset", 0.11}, {"duration", 0.08}, {"description", "BAD_right"}});
+    run(application, "browse.annotations.add", JSONObject{{"onset", 0.30}, {"duration", 0.05}, {"description", "BAD_outside"}});
+    run(application, "browse.proj.eeg_reference");
+    run(application, "browse.proj.all", JSONObject{{"on", false}});
+    CHECK(session.unsaved().size() == 2);
+
+    // Every save destination must be distinct from the recording, including alternate names.
+    const auto alias = dir / "." / source.filename();
+    CHECK(!session.write_bads(alias));
+    CHECK(!session.write_events(alias));
+    CHECK(!session.write_annotations(alias));
+    CHECK(!session.write_projectors(alias));
+    CHECK(!session.apply_bads(alias));
+    CHECK(!session.write_raw(alias, false, false, true));
+    std::error_code error;
+    const auto link = dir / "linked_raw.fif";
+    std::filesystem::create_hard_link(source, link, error);
+    if (!error) {
+        CHECK(!session.write_raw(link, false, false, true));
+    }
+    CHECK(read_bytes(source) == original);
+
+    // An exact single-precision interval can still be saved. Refusing a wider one must keep that file.
+    const auto name = utf8_from_path(output);
+    const auto narrow = run(application, "browse.raw.save", JSONObject{{"file", name}, {"tmax", 0.04}});
+    CHECK(narrow["last_sample"].to_integer() == 1204);
+    const auto previous = read_bytes(output);
+    const auto refused = application.run("browse.raw.save", JSONObject{{"file", name}, {"precision", "single"}});
+    CHECK(!refused && refused.error().message.find("double") != std::string::npos);
+    CHECK(fails(application, "browse.raw.save", JSONObject{{"file", name}, {"precision", "double"}, {"tmin", 0.032}, {"tmax", 0.031}}));
+    CHECK(fails(application, "browse.raw.save", JSONObject{{"file", name}, {"precision", "double"}, {"tmax", 0.4901}}));
+    CHECK(fails(application, "browse.raw.save", JSONObject{{"file", name}, {"precision", "double"}, {"tmax", 1e20}}));
+    CHECK(read_bytes(output) == previous);
+
+    const auto span = run(application, "browse.raw.save", JSONObject{{"file", name}, {"precision", "double"}, {"tmin", 0.025}, {"tmax", 0.125}});
+    CHECK(span["cropped"].to_bool() && span["first_sample"].to_integer() == 1202 && span["last_sample"].to_integer() == 1212);
+    CHECK(span["annotations"].to_integer() == 2 && span["summary"].to_std_string().find("2 annotations") != std::string::npos);
+    CHECK(session.annotations().size() == 3 && session.unsaved().size() == 2 && fails(application, "browse.close"));
+    {
+        BrowseSession crop;
+        CHECK(crop.open(output));
+        CHECK(crop.first_sample() == 1202 && crop.last_sample() == 1212);
+        if (crop.samples() == 11) {
+            CHECK(crop.data()(2, 3) == 16777217);
+            CHECK(std::abs(crop.data()(0, 0) - 2e-6) < 1e-13 && std::abs(crop.data()(1, 10) + 12e-6) < 1e-12);
+        }
+        CHECK(crop.annotations().size() == 2);
+        // FIFF stores annotation endpoints in acquisition seconds as float32, about 1 us at 12 s.
+        if (crop.annotations().size() == 2) {
+            const auto& left = crop.annotations()[0];
+            const auto& right = crop.annotations()[1];
+            CHECK(left.description == "BAD_left" && std::abs(left.onset) < 1e-6 && std::abs(left.duration - 0.04) < 1e-6);
+            CHECK(right.description == "BAD_right" && std::abs(right.onset - 0.09) < 1e-6 && std::abs(right.duration - 0.02) < 1e-6);
+        }
+    }
+
+    const auto dropped = run(application, "browse.raw.save", JSONObject{{"file", name}, {"precision", "double"}, {"drop_off", true}});
+    CHECK(dropped["projectors"]["left_out"].to_integer() == 1 && session.unsaved().size() == 1 && fails(application, "browse.close"));
+    const auto full = run(application, "browse.raw.save", JSONObject{{"file", name}, {"precision", "double"}, {"tmin", 0.0}});
+    CHECK(!full["cropped"].to_bool(true) && full["annotations"].to_integer() == 3 && session.unsaved().empty());
+    run(application, "browse.close");
+    CHECK(read_bytes(source) == original);
+}
+
+//=============================================================================================================
 // The commands on the short sample recording
 //=============================================================================================================
 
@@ -1360,6 +1476,7 @@ int main()
 {
     const TemporaryDirectory dir("test_browse_core");
     test_processing();
+    test_raw_exports(dir.path());
     test_commands(dir.path());
     test_analysis_jobs(dir.path());
     test_sample_data(dir.path());

@@ -283,6 +283,13 @@ What the tools compute is MNE-Python's, on the data as the traces show them (fil
 | Topomap | The positions of `mne.viz.plot_topomap`: the sphere fitted to the head shape, moved to the device's x and y for MEG, gradiometer pairs merged as the RMS |
 | Save as… | `raw.crop(tmin, tmax).save()`: the first and last sample at `round(t · sfreq)`, filtered before the crop, the annotations clipped to the span |
 
+**Save as…** reports the exported first and last sample numbers and the number of annotations in the file.
+Saving a span keeps edits to the full recording in the **Save** step, including annotations outside the span.
+For a full export, leaving out disabled projectors keeps pending projector edits there too.
+Choose a destination distinct from the open recording, including when saving a sidecar.
+If 32-bit samples would change an integer stimulus code, choose **double** precision to preserve the trigger.
+Browse checks the selected span before opening the destination.
+
 Every tool is a command: `tool.<id>` and `ui.tool.select` choose it, `ui.tool.options` sets its options,
 `ui.tool.readout` reads what the context bar shows and `ui.tool.apply` does what the pointer does, e.g.
 `{"tool": "span", "params": {"t0": 42.0, "t1": 47.0, "action": "spectrum"}}`; what changes data runs the `browse.*`

@@ -38,6 +38,7 @@
 #include <numbers>
 #include <numeric>
 #include <set>
+#include <system_error>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -939,12 +940,34 @@ Expected<void> BrowseSession::set_bads(const StringList& bads)
 
 //=============================================================================================================
 
+Expected<void> BrowseSession::check_export_destination(const std::filesystem::path& path) const
+{
+    if (!is_open()) {
+        return fail(ErrorCode::NotFound, "no recording is open");
+    }
+    // A different name may still point to the source via a hard link, symlink or relative path.
+    std::error_code error;
+    if (std::filesystem::equivalent(path, m_file, error)) {
+        return fail(ErrorCode::InvalidArgument, "choose a different file to avoid overwriting the open recording");
+    }
+    if (error && error != std::errc::no_such_file_or_directory) {
+        return fail(ErrorCode::Io, "cannot check the destination {}: {}", utf8_from_path(path), error.message());
+    }
+    return {};
+}
+
+//=============================================================================================================
+
 Expected<void> BrowseSession::write_bads(const std::filesystem::path& path) const
 {
+    if (const auto ready = check_export_destination(path); !ready) {
+        return std::unexpected(ready.error());
+    }
     std::ofstream out(path);
     for (const std::string& bad : m_info.bads) {
         out << bad << '\n';
     }
+    out.close();
     if (!out) {
         return fail(ErrorCode::Io, "cannot write {}", utf8_from_path(path));
     }
@@ -964,8 +987,8 @@ Expected<void> BrowseSession::apply_bads(const std::filesystem::path& copy) cons
     }
     std::error_code error;
     if (!copy.empty()) {
-        if (std::filesystem::equivalent(copy, m_file, error)) {
-            return fail(ErrorCode::InvalidArgument, "the copy would be the open file itself");
+        if (const auto ready = check_export_destination(copy); !ready) {
+            return ready;
         }
         if (!std::filesystem::copy_file(m_file, copy, std::filesystem::copy_options::overwrite_existing, error)) {
             return fail(ErrorCode::Io, "cannot copy {} to {}: {}", utf8_from_path(m_file), utf8_from_path(copy), error.message());
@@ -1117,6 +1140,9 @@ Expected<RowVector3i> BrowseSession::remove_event(int index)
 
 Expected<void> BrowseSession::write_events(const std::filesystem::path& path) const
 {
+    if (const auto ready = check_export_destination(path); !ready) {
+        return std::unexpected(ready.error());
+    }
     Expected<void> written = mne::write_events(path, Events(m_events), static_cast<float>(sfreq()));
     if (written) {
         set_saved({Change::Events});
@@ -1180,8 +1206,8 @@ Expected<std::pair<Annotations, std::size_t>> BrowseSession::read_annotations(co
 
 Expected<void> BrowseSession::write_annotations(const std::filesystem::path& path) const
 {
-    if (!is_open()) {
-        return fail(ErrorCode::NotFound, "no recording is open");
+    if (const auto ready = check_export_destination(path); !ready) {
+        return std::unexpected(ready.error());
     }
     Expected<void> written = mne::write_annotations(path, annotations_of_recording(m_annotations, m_info, first_sample()));
     if (written) {
@@ -1271,6 +1297,9 @@ Expected<std::vector<Projection>> BrowseSession::read_projectors(const std::file
 
 Expected<void> BrowseSession::write_projectors(const std::filesystem::path& path) const
 {
+    if (const auto ready = check_export_destination(path); !ready) {
+        return std::unexpected(ready.error());
+    }
     if (m_info.projs.empty()) {
         return fail(ErrorCode::NotFound, "there are no projectors to write");
     }
@@ -1600,6 +1629,9 @@ void BrowseSession::set_averages(std::vector<BrowseAverage> averages)
 
 Expected<void> BrowseSession::write_averages(const std::filesystem::path& path) const
 {
+    if (const auto ready = check_export_destination(path); !ready) {
+        return std::unexpected(ready.error());
+    }
     if (m_averages.empty()) {
         return fail(ErrorCode::NotFound, "there are no averages to write");
     }
@@ -1695,6 +1727,9 @@ void BrowseSession::set_covariance(std::optional<BrowseCovariance> covariance)
 
 Expected<void> BrowseSession::write_covariance(const std::filesystem::path& path) const
 {
+    if (const auto ready = check_export_destination(path); !ready) {
+        return std::unexpected(ready.error());
+    }
     if (!m_covariance) {
         return fail(ErrorCode::NotFound, "there is no covariance to write");
     }
@@ -1739,11 +1774,11 @@ Expected<int> BrowseSession::compute_projectors(double start,
 
 //=============================================================================================================
 
-Expected<void> BrowseSession::write_raw(const std::filesystem::path& path, bool filtered, bool projected, bool double_precision, bool drop_off,
-                                        std::optional<std::pair<int, int>> range) const
+Expected<BrowseRawExport> BrowseSession::write_raw(const std::filesystem::path& path, bool filtered, bool projected, bool double_precision, bool drop_off,
+                                                   std::optional<std::pair<int, int>> range) const
 {
-    if (!is_open()) {
-        return fail(ErrorCode::NotFound, "no recording is open");
+    if (const auto ready = check_export_destination(path); !ready) {
+        return std::unexpected(ready.error());
     }
     // The columns of the data to write
     Index firstColumn = 0;
@@ -1754,6 +1789,30 @@ Expected<void> BrowseSession::write_raw(const std::filesystem::path& path, bool 
         }
         firstColumn = range->first - first_sample();
         columns = range->second - range->first + 1;
+    }
+    const bool cropped = columns != m_data->cols();
+    // start_writing_raw resets range to one. Check the actual calibrated round trip before opening
+    // the destination so even a refused save cannot truncate an earlier export.
+    if (!double_precision) {
+        for (Index row = 0; row < m_data->rows(); ++row) {
+            const auto& channel = m_info.chs[static_cast<std::size_t>(row)];
+            if (channel.kind != FIFFV_STIM_CH) {
+                continue;
+            }
+            const double cal = channel.cal;
+            const double inverse = 1.0 / cal;
+            for (Index col = firstColumn; col < firstColumn + columns; ++col) {
+                const double value = (*m_data)(row, col);
+                if (value == 0.0 || std::trunc(value) != value) {
+                    continue;
+                }
+                const double encoded = value * inverse;
+                if (!std::isfinite(encoded) || std::abs(encoded) > std::numeric_limits<float>::max() || static_cast<float>(encoded) * cal != value) {
+                    return fail(ErrorCode::InvalidArgument, "32-bit samples change stimulus code {:g} on {} at sample {}. Select double precision",
+                                value, m_info.ch_names[static_cast<std::size_t>(row)], first_sample() + col);
+                }
+            }
+        }
     }
     Info info = m_info;
     if (drop_off) {
@@ -1816,12 +1875,18 @@ Expected<void> BrowseSession::write_raw(const std::filesystem::path& path, bool 
         for (Annotation& annotation : annotations) {
             annotation.onset += first_sample() / rate;
         }
-        if (range) {
+        if (cropped) {
             // As raw.crop, which crops them to [first_time, last_time + 1 / sfreq] of the cropped data
-            annotations = annotations.crop(range->first / rate, (range->second + 1) / rate);
+            annotations = annotations.crop(range->first / rate, (static_cast<double>(range->second) + 1.0) / rate);
         }
     }
     stream->finish_writing_raw(&annotations, info.meas_date);
-    set_saved({Change::Bads, Change::Annotations, Change::Projectors});
-    return {};
+    if (!cropped) {
+        if (info.projs.size() == m_info.projs.size()) {
+            set_saved({Change::Bads, Change::Annotations, Change::Projectors});
+        } else {
+            set_saved({Change::Bads, Change::Annotations});
+        }
+    }
+    return BrowseRawExport{first, range ? range->second : last_sample(), static_cast<int>(annotations.size()), cropped};
 }

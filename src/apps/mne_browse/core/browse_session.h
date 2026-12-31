@@ -62,6 +62,19 @@ namespace mne
 
 //=============================================================================================================
 /**
+ * @brief Inclusive FIFF sample bounds and annotation count in an exported recording.
+ * @since 3.0.0
+ */
+struct BrowseRawExport
+{
+    int first_sample;
+    int last_sample;
+    int annotations;
+    bool cropped;
+};
+
+//=============================================================================================================
+/**
  * @brief A condition to average: its name and the event ids whose epochs are averaged together, as a key of the
  * event_id of mne.Epochs, or several keys selected together (epochs[["auditory/left", "auditory/right"]]).
  *
@@ -906,12 +919,13 @@ public:
      *                          filtered before the crop, the first sample of the file is the first of the range, the
      *                          annotations are clipped to it and those outside it left out; none for the whole recording.
      *
-     * @return Nothing, or why it cannot be written.
+     * @return The exported sample range and annotation count, or why it cannot be written. Exporting a
+     *         subset keeps the source recording's edits pending.
      *
      * @since 3.0.0
      */
-    Expected<void> write_raw(const std::filesystem::path& path, bool filtered, bool projected, bool double_precision, bool drop_off = false,
-                             std::optional<std::pair<int, int>> range = std::nullopt) const;
+    Expected<BrowseRawExport> write_raw(const std::filesystem::path& path, bool filtered, bool projected, bool double_precision, bool drop_off = false,
+                                        std::optional<std::pair<int, int>> range = std::nullopt) const;
 
 private:
     using EpochReader = std::function<void(Eigen::Index first, const std::vector<int>& rows, Eigen::Ref<Eigen::MatrixXd> destination)>;
@@ -921,6 +935,7 @@ private:
     void notify(Change change);
     void changed(Change change);
     [[nodiscard]] std::string saved_form(Change change) const;
+    [[nodiscard]] Expected<void> check_export_destination(const std::filesystem::path& path) const;
     [[nodiscard]] bool is_unsaved(Change change) const;
     void load_selections();
     void load_layout();

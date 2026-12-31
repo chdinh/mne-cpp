@@ -1160,7 +1160,7 @@ void BrowseCommands::add_recording_commands()
                                           {"tmin", number("From", "Only from this time on, in s from the first sample, as raw.crop(tmin, tmax); the span tool's Save as.", "s", 0.0)},
                                           {"tmax", number("To", "Only up to this time (included), in s from the first sample.", "s", 0.0)}},
                                          {"file"}),
-                     .result = result_of("{file, summary, filtered: the band or none, projectors: {applied, inactive, left_out}, annotations, bads}"),
+                     .result = result_of("{file, summary, filtered: the band or none, projectors: {applied, inactive, left_out}, first_sample, last_sample, cropped, annotations, bads}"),
                      .ui_hints = file_filters({{"Raw FIFF", "fif"}}),
                      .enabled = open,
                      .effects = EffectWriteFile,
@@ -1173,19 +1173,22 @@ void BrowseCommands::add_recording_commands()
                          // A span as raw.crop(tmin, tmax): the samples round(tmin * sfreq) to round(tmax * sfreq), both included
                          std::optional<std::pair<int, int>> range;
                          if (params.contains("tmin") || params.contains("tmax")) {
-                             const int last = m_session.first_sample() + static_cast<int>(m_session.data().cols()) - 1;
-                             const int from = m_session.first_sample() + static_cast<int>(std::lround(params["tmin"].to_double(0.0) * m_session.sfreq()));
-                             const int to = params.contains("tmax") ? m_session.first_sample() + static_cast<int>(std::lround(params["tmax"].to_double() * m_session.sfreq())) : last;
-                             if (to < from || to > last) {
-                                 return std::unexpected(invalid(std::format("the span {:g}..{:g} s is not within the recording", params["tmin"].to_double(0.0), params["tmax"].to_double()),
-                                                                "browse.info gives the duration of the recording in seconds; tmin and tmax lie within it."));
+                             const int last = m_session.samples() - 1;
+                             const double rate = m_session.sfreq();
+                             const double start = params["tmin"].to_double(0.0);
+                             const double stop = params.contains("tmax") ? params["tmax"].to_double() : last / rate;
+                             // MNE's round uses ties to even. Reject invalid times before narrowing to an absolute sample index.
+                             const double from = std::nearbyint(start * rate);
+                             const double to = std::nearbyint(stop * rate);
+                             if (!std::isfinite(from) || !std::isfinite(to) || start < 0.0 || stop < start || stop > last / rate || to > last) {
+                                 return std::unexpected(invalid(std::format("the span {:g}..{:g} s is not within the recording", start, stop),
+                                                                std::format("Use times from 0 to {:g} s, with the start no later than the end.", last / rate)));
                              }
-                             range = std::pair{from, to};
+                             range = std::pair{m_session.first_sample() + static_cast<int>(from), m_session.first_sample() + static_cast<int>(to)};
                          }
-                         if (Expected<void> written =
-                                 m_session.write_raw(path_from_utf8(path), filtered, projected, params["precision"].to_std_string() == "double", dropOff, range);
-                             !written) {
-                             return std::unexpected(failed(written.error(), "Write into a folder that exists and that you may write in."));
+                         const auto written = m_session.write_raw(path_from_utf8(path), filtered, projected, params["precision"].to_std_string() == "double", dropOff, range);
+                         if (!written) {
+                             return std::unexpected(failed(written.error(), "Keep the source open and retry with a different filename or precision."));
                          }
                          int on = 0;
                          int off = 0;
@@ -1203,15 +1206,21 @@ void BrowseCommands::add_recording_commands()
                          }
                          const int applied = projected ? on : 0;
                          const int inactive = (projected ? 0 : on) + (dropOff ? 0 : off);
-                         const std::string summary =
+                         std::string summary =
                              std::format("{}: {}, projectors {} applied and {} stored inactive{}, {} annotations", utf8_from_path(path_from_utf8(path).filename()),
                                          filtered ? "filtered " + band : std::string("unfiltered"), applied, inactive, dropOff && off > 0 ? std::format(" ({} left out)", off) : std::string(),
-                                         m_session.annotations().size());
+                                         written->annotations);
+                         if (written->cropped) {
+                             summary += std::format(", samples {} to {}. Any source edits remain pending.", written->first_sample, written->last_sample);
+                         }
                          return JSONValue(JSONObject{{"summary", summary},
                                                      {"file", path},
                                                      {"filtered", filtered ? JSONValue(raw_filter_json(filter)) : JSONValue(nullptr)},
                                                      {"projectors", JSONObject{{"applied", applied}, {"inactive", inactive}, {"left_out", dropOff ? off : 0}}},
-                                                     {"annotations", static_cast<int>(m_session.annotations().size())},
+                                                     {"first_sample", written->first_sample},
+                                                     {"last_sample", written->last_sample},
+                                                     {"cropped", written->cropped},
+                                                     {"annotations", written->annotations},
                                                      {"bads", static_cast<int>(m_session.bads().size())}});
                      }});
 }
