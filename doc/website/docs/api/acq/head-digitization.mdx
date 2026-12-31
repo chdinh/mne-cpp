@@ -164,6 +164,26 @@ A fiducial, coil or electrode removed is the next to take again (in its order); 
 
 ---
 
+### reassign(label, target)
+
+Gives a point taken another type or label and keeps its position: a head shape point that was electrode Cz, an electrode taken as another, or LPA and RPA taken the wrong way round.
+
+When another point already has the new label, the two exchange their types and labels. A skipped electrode that is reassigned is no longer skipped; head shape points are renumbered; a verification of either label is dropped.
+
+**Parameters:**
+
+- **label** : *std::string_view*
+  The point, e.g. "Extra 7".
+
+- **target** : *std::string_view*
+  What it is: "LPA", "Nasion", "RPA", "HPI n", an electrode of the montage, or "head shape".
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Nothing, or NotFound (no point `label`, or `target` is no target of this digitization).
+
+---
+
 ### skip(label)
 
 Skips an electrode of the montage that is not on the head (written as "n/a" in BIDS); taking it with `repeat()` undoes that.
