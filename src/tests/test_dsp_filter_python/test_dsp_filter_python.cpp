@@ -109,31 +109,50 @@ MatrixXi events_of(const JSONValue& rows)
 /** The largest relative deviation of @p data from the statistics of the oracle: per row the sum (relative to the
  *  root of the sum of squares times the samples), the sum of squares and every stride-th sample (relative to the
  *  largest); a row of zeros must be zero. Infinity when the shapes differ. */
-double deviation(const MatrixXd& data, const JSONValue& expected, int stride)
+template<typename Sample>
+double trace_deviation(Index rows, Index cols, Sample sample, const JSONValue& expected, int stride)
 {
     const JSONArray& shape = expected["shape"].to_array();
-    if (data.rows() != shape[0].to_integer() || data.cols() != shape[1].to_integer() || !data.allFinite()) {
+    if (rows != shape[0].to_integer() || cols != shape[1].to_integer()) {
         return std::numeric_limits<double>::infinity();
     }
     const VectorXd sums = vector_of(expected["sum"]);
     const VectorXd squares = vector_of(expected["sum_squares"]);
     double worst = 0.0;
-    for (Index r = 0; r < data.rows(); ++r) {
+    for (Index r = 0; r < rows; ++r) {
+        double sum = 0.0;
+        double energy = 0.0;
+        for (Index i = 0; i < cols; ++i) {
+            const double value = sample(r, i);
+            if (!std::isfinite(value) || (squares(r) == 0.0 && value != 0.0)) {
+                return std::numeric_limits<double>::infinity();
+            }
+            sum += value;
+            energy += value * value;
+        }
         if (squares(r) == 0.0) {
-            // A row of zeros must stay zero
-            worst = std::max(worst, data.row(r).cwiseAbs().maxCoeff() == 0.0 ? 0.0 : std::numeric_limits<double>::infinity());
             continue;
         }
-        const double scale = std::sqrt(squares(r) * static_cast<double>(data.cols()));
-        worst = std::max(worst, std::abs(data.row(r).sum() - sums(r)) / scale);
-        worst = std::max(worst, std::abs(data.row(r).squaredNorm() / squares(r) - 1.0));
+        const double scale = std::sqrt(squares(r) * static_cast<double>(cols));
+        worst = std::max(worst, std::abs(sum - sums(r)) / scale);
+        worst = std::max(worst, std::abs(energy / squares(r) - 1.0));
         const VectorXd trace = vector_of(expected["traces"][static_cast<std::size_t>(r)]);
         const double largest = trace.cwiseAbs().maxCoeff();
         for (Index i = 0; i < trace.size(); ++i) {
-            worst = std::max(worst, std::abs(data(r, i * stride) - trace(i)) / largest);
+            worst = std::max(worst, std::abs(sample(r, i * stride) - trace(i)) / largest);
         }
     }
     return worst;
+}
+
+double deviation(const MatrixXd& data, const JSONValue& expected, int stride)
+{
+    return trace_deviation(data.rows(), data.cols(), [&](Index r, Index i) { return data(r, i); }, expected, stride);
+}
+
+double deviation(const Matrix<double>& data, const JSONValue& expected, int stride)
+{
+    return trace_deviation(static_cast<Index>(data.extent(0)), static_cast<Index>(data.extent(1)), [&](Index r, Index i) { return data[r, i]; }, expected, stride);
 }
 
 std::filesystem::path sample_raw()
@@ -286,26 +305,59 @@ public:
         MNE_COMPARE(data.cols(), picked.cols());
     }
 
+    void nativeTransforms()
+    {
+        Matrix<double> data(2, 32);
+        for (std::size_t i = 0; i < 32; ++i) {
+            data[0, i] = std::cos(std::numbers::pi * i / 4.0);
+            data[1, i] = i % 2 == 0 ? 1 : -1;
+        }
+        const auto analytic = apply_hilbert(data);
+        MNE_VERIFY(analytic);
+        for (std::size_t i = 0; i < 32; ++i) {
+            MNE_VERIFY(std::abs((*analytic)[0, i] - std::polar(1.0, std::numbers::pi * i / 4.0)) < 1e-13);
+            MNE_VERIFY(std::abs((*analytic)[1, i] - data[1, i]) < 1e-13);
+            data[0, i] = 1e10 + 0.5 * i;
+            data[1, i] = std::pow(static_cast<double>(i) / 32.0, 5);
+        }
+        const auto flat = detrend(data);
+        const auto smooth = savgol_filter(data, 100, 10);
+        MNE_VERIFY(flat && smooth);
+        for (std::size_t i = 0; i < 32; ++i) {
+            MNE_VERIFY(std::abs((*flat)[0, i]) < 1e-13);
+            MNE_VERIFY(std::abs((*smooth)[1, i] - data[1, i]) < 1e-13);
+        }
+        const MatrixView<const double> one(data.data_handle(), 1, 1);
+        const auto dc = apply_hilbert(one);
+        MNE_VERIFY(dc && std::abs((*dc)[0, 0] - 1e10) == 0.0);
+        MNE_VERIFY(!apply_hilbert(one, -1));
+        MNE_VERIFY(!savgol_filter(data, std::numeric_limits<double>::infinity(), 10));
+        MNE_VERIFY(!savgol_filter(data, 100, 1e-300));
+        MNE_COMPARE(next_fast_len(std::numeric_limits<std::ptrdiff_t>::max()), std::ptrdiff_t{0});
+    }
+
     void detrend_matchesMnePython()
     {
+        const MatrixView<const double> samples(m_x.data(), m_x.rows(), m_x.cols());
         for (const int order : {0, 1}) {
-            Expected<MatrixXd> detrended = detrend(m_x, order);
+            const auto detrended = detrend(samples, order);
             MNE_VERIFY(detrended.has_value());
             // The mean (order 0) is near zero, so the sums are compared to the root of the sum of squares
             const double error = deviation(*detrended, m_oracle["detrend"][order == 0 ? "order_0" : "order_1"], m_stride);
             MNE_VERIFY2(error < 1e-10, std::format("detrend {}: {}", order, error));
         }
-        MNE_VERIFY(!detrend(m_x, 2).has_value());
+        MNE_VERIFY(!detrend(samples, 2).has_value());
     }
 
     void savgolFilter_matchesMnePython()
     {
-        Expected<MatrixXd> smoothed = savgol_filter(m_x, m_sfreq, 20.0);
+        const MatrixView<const double> samples(m_x.data(), m_x.rows(), m_x.cols());
+        const auto smoothed = savgol_filter(samples, m_sfreq, 20.0);
         MNE_VERIFY(smoothed.has_value());
         const double error = deviation(*smoothed, m_oracle["savgol"], m_stride);
         MNE_VERIFY2(error < 1e-9, std::format("savgol_filter: {}", error));
-        MNE_VERIFY(!savgol_filter(m_x, m_sfreq, m_sfreq).has_value());
-        MNE_VERIFY(!savgol_filter(m_x.leftCols(10), m_sfreq, 20.0).has_value());
+        MNE_VERIFY(!savgol_filter(samples, m_sfreq, m_sfreq).has_value());
+        MNE_VERIFY(!savgol_filter(MatrixView<const double>(m_x.data(), m_x.rows(), 10), m_sfreq, 20.0).has_value());
     }
 
     void applyHilbert_matchesMnePython()
@@ -314,25 +366,41 @@ public:
         MNE_COMPARE(next_fast_len(m_x.cols()), static_cast<Index>(expected["n_fft"].to_integer()));
         // raw.apply_hilbert() transforms the data channels (not the EOG channel, the last pick)
         const Index data = m_x.rows() - 1;
-        Expected<Eigen::MatrixXcd> analytic = apply_hilbert(m_x.topRows(data));
-        MNE_VERIFY(analytic.has_value());
-        MatrixXd real = m_x;
-        MatrixXd imag = MatrixXd::Zero(m_x.rows(), m_x.cols());
-        real.topRows(data) = analytic->real();
-        imag.topRows(data) = analytic->imag();
-        double error = std::max(deviation(real, expected["real"], m_stride), deviation(imag, expected["imag"], m_stride));
+        Matrix<double> signals(data, m_x.cols());
+        for (Index i = 0; i < m_x.cols(); ++i) {
+            for (Index r = 0; r < data; ++r) {
+                signals[r, i] = m_x(r, i);
+            }
+        }
+        const auto analytic = apply_hilbert(signals);
+        MNE_VERIFY(analytic && analytic->extent(0) == signals.extent(0) && analytic->extent(1) == signals.extent(1));
+        const auto real = [&](Index r, Index i) {
+            return r == data ? m_x(r, i) : (*analytic)[r, i].real();
+        };
+        const auto imag = [&](Index r, Index i) {
+            return r == data ? 0.0 : (*analytic)[r, i].imag();
+        };
+        double error = std::max(trace_deviation(m_x.rows(), m_x.cols(), real, expected["real"], m_stride),
+                                trace_deviation(m_x.rows(), m_x.cols(), imag, expected["imag"], m_stride));
         MNE_VERIFY2(error < 1e-10, std::format("apply_hilbert: {}", error));
-        Expected<MatrixXd> envelope = hilbert_envelope(m_x.topRows(data));
-        MNE_VERIFY(envelope.has_value());
-        MatrixXd enveloped = m_x;
-        enveloped.topRows(data) = *envelope;
-        error = deviation(enveloped, expected["envelope"], m_stride);
+        const auto envelope = hilbert_envelope(signals);
+        MNE_VERIFY(envelope && envelope->extent(0) == signals.extent(0) && envelope->extent(1) == signals.extent(1));
+        const auto magnitude = [&](Index r, Index i) {
+            return r == data ? m_x(r, i) : (*envelope)[r, i];
+        };
+        error = trace_deviation(m_x.rows(), m_x.cols(), magnitude, expected["envelope"], m_stride);
         MNE_VERIFY2(error < 1e-10, std::format("apply_hilbert(envelope=True): {}", error));
-        MNE_VERIFY(!apply_hilbert(m_x, 10).has_value());
-        MNE_VERIFY(!hilbert_envelope(m_x, 10).has_value());
+        MNE_VERIFY(!apply_hilbert(signals, 10).has_value());
+        MNE_VERIFY(!hilbert_envelope(signals, 10).has_value());
         // An odd FFT length
-        Expected<Eigen::MatrixXcd> odd = apply_hilbert(m_x.leftCols(101), 101);
-        MNE_VERIFY(odd.has_value() && (odd->real() - m_x.leftCols(101)).cwiseAbs().maxCoeff() < 1e-12 * m_x.leftCols(101).cwiseAbs().maxCoeff());
+        const auto odd = apply_hilbert(MatrixView<const double>(m_x.data(), m_x.rows(), 101), 101);
+        MNE_VERIFY(odd);
+        const double tolerance = 1e-12 * m_x.leftCols(101).cwiseAbs().maxCoeff();
+        for (Index i = 0; i < 101; ++i) {
+            for (Index r = 0; r < m_x.rows(); ++r) {
+                MNE_VERIFY(std::abs((*odd)[r, i].real() - m_x(r, i)) < tolerance);
+            }
+        }
         MNE_COMPARE(next_fast_len(5), Index(5));
         MNE_COMPARE(next_fast_len(97), Index(100));
     }
@@ -353,6 +421,7 @@ MNE_TEST_MAIN(TestDspFilterPython,
               MNE_TEST(notchFilter_matchesMnePython),
               MNE_TEST(iirFilter_matchesMnePython),
               MNE_TEST(resample_matchesMnePython),
+              MNE_TEST(nativeTransforms),
               MNE_TEST(detrend_matchesMnePython),
               MNE_TEST(savgolFilter_matchesMnePython),
               MNE_TEST(applyHilbert_matchesMnePython))

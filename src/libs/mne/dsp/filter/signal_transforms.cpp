@@ -18,21 +18,22 @@
 //=============================================================================================================
 
 #include "signal_transforms.h"
+#include <mne/math/linalg.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
-#include <Eigen/Dense>
 #include <unsupported/Eigen/FFT>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
-#include <format>
 #include <limits>
 #include <vector>
 
@@ -41,11 +42,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using Eigen::Index;
-using Eigen::MatrixXd;
-using Eigen::RowVectorXd;
-using Eigen::VectorXd;
-
 //=============================================================================================================
 // DEFINE STATICS AND LOCAL METHODS
 //=============================================================================================================
@@ -53,37 +49,45 @@ using Eigen::VectorXd;
 namespace
 {
 
-/** The least-squares solution of a x = b by SVD, as numpy.linalg.lstsq. */
-VectorXd least_squares(const MatrixXd& a, const VectorXd& b)
+// Reuse the two FFT buffers across rows, including when only the envelope is requested.
+template<typename T, typename Project>
+Expected<Matrix<T>> hilbert_rows(MatrixView<const double> data, std::ptrdiff_t nFft, Project project)
 {
-    const Eigen::JacobiSVD<MatrixXd, Eigen::ComputeThinU | Eigen::ComputeThinV> svd(a);
-    return svd.solve(b);
-}
-
-/** The coefficients of a polynomial of degree @p order fitted to y(0), ..., y(n - 1), highest power first, as
- *  numpy.polyfit (columns of the Vandermonde matrix scaled to unit norm). */
-VectorXd polyfit(const RowVectorXd& y, int order)
-{
-    const Index n = y.size();
-    MatrixXd lhs(n, order + 1);
-    for (Index i = 0; i < n; ++i) {
-        for (int p = 0; p <= order; ++p) {
-            lhs(i, p) = std::pow(static_cast<double>(i), order - p);
+    const auto n = data.extent(1);
+    const auto length = nFft == 0 ? next_fast_len(static_cast<std::ptrdiff_t>(n)) : nFft;
+    if (length < 0 || static_cast<std::size_t>(length) < n || length > std::numeric_limits<int>::max()) {
+        return fail(ErrorCode::InvalidArgument, "apply_hilbert: invalid FFT length {} for {} samples", length, n);
+    }
+    Matrix<T> out(data.extent(0), n);
+    if (n == 0 || data.extent(0) == 0) {
+        return out;
+    }
+    if (length == 1) {
+        for (std::size_t r = 0; r < data.extent(0); ++r) {
+            out[r, 0] = project(std::complex<double>{data[r, 0], 0});
+        }
+        return out;
+    }
+    const auto size = static_cast<std::size_t>(length);
+    Eigen::FFT<double> fft;
+    std::vector<std::complex<double>> time(size), spectrum(size);
+    for (std::size_t r = 0; r < data.extent(0); ++r) {
+        for (std::size_t i = 0; i < n; ++i) {
+            time[i] = data[r, i];
+        }
+        std::fill(time.begin() + static_cast<std::ptrdiff_t>(n), time.end(), 0.0);
+        fft.fwd(spectrum.data(), time.data(), length);
+        // Keep DC and (only at even lengths) Nyquist. Double positive frequencies.
+        for (std::size_t k = 1; k < (size + 1) / 2; ++k) {
+            spectrum[k] *= 2.0;
+        }
+        std::fill(spectrum.begin() + length / 2 + 1, spectrum.end(), 0.0);
+        fft.inv(time.data(), spectrum.data(), length);
+        for (std::size_t i = 0; i < n; ++i) {
+            out[r, i] = project(time[i]);
         }
     }
-    const VectorXd scale = lhs.colwise().norm().transpose();
-    const MatrixXd scaled = lhs * scale.cwiseInverse().asDiagonal();
-    return least_squares(scaled, y.transpose()).cwiseQuotient(scale);
-}
-
-/** A polynomial (highest power first) at @p x, as numpy.polyval (Horner). */
-double polyval(const VectorXd& coefficients, double x)
-{
-    double value = 0.0;
-    for (Index k = 0; k < coefficients.size(); ++k) {
-        value = value * x + coefficients(k);
-    }
-    return value;
+    return out;
 }
 
 } // namespace
@@ -92,74 +96,35 @@ double polyval(const VectorXd& coefficients, double x)
 // DEFINE GLOBAL METHODS
 //=============================================================================================================
 
-Expected<MatrixXd> mne::detrend(const MatrixXd& data, int order)
+Expected<Matrix<double>> mne::detrend(MatrixView<const double> data, int order)
 {
     if (order != 0 && order != 1) {
-        return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("detrend: order {} (0 or 1)", order)));
+        return fail(ErrorCode::InvalidArgument, "detrend: order {} (0 or 1)", order);
     }
-    MatrixXd out = data;
-    const Index n = data.cols();
+    const auto n = data.extent(1);
+    Matrix<double> out(data.extent(0), n);
     if (n == 0) {
         return out;
     }
-    if (order == 0) {
-        out.colwise() -= data.rowwise().mean();
-        return out;
-    }
-    // scipy.signal.detrend(type="linear"): A = [(1..n) / n, 1]
-    MatrixXd a(n, 2);
-    for (Index i = 0; i < n; ++i) {
-        a(i, 0) = static_cast<double>(i + 1) / static_cast<double>(n);
-        a(i, 1) = 1.0;
-    }
-    const Eigen::JacobiSVD<MatrixXd, Eigen::ComputeThinU | Eigen::ComputeThinV> svd(a);
-    for (Index r = 0; r < data.rows(); ++r) {
-        const VectorXd coefficients = svd.solve(data.row(r).transpose());
-        out.row(r) -= (a * coefficients).transpose();
-    }
-    return out;
-}
-
-//=============================================================================================================
-
-Expected<MatrixXd> mne::savgol_filter(const MatrixXd& data, double sfreq, double h_freq)
-{
-    if (!(h_freq > 0.0) || h_freq >= sfreq / 2.0) {
-        return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("savgol_filter: h_freq {} Hz (0 < h_freq < {} Hz)", h_freq, sfreq / 2.0)));
-    }
-    constexpr int polyorder = 5;
-    // (int(np.round(sfreq / h_freq)) // 2) * 2 + 1, np.round rounding half to even
-    const int window = (static_cast<int>(std::nearbyint(sfreq / h_freq)) / 2) * 2 + 1;
-    const int half = window / 2;
-    if (window <= polyorder) {
-        return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("savgol_filter: a window of {} samples for polyorder {}", window, polyorder)));
-    }
-    if (data.cols() < window) {
-        return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("savgol_filter: {} samples, shorter than the window of {}", data.cols(), window)));
-    }
-    // savgol_coeffs(window, polyorder): the least-squares smoothing weights of the samples -half ... half
-    MatrixXd a(polyorder + 1, window);
-    for (int p = 0; p <= polyorder; ++p) {
-        for (int j = 0; j < window; ++j) {
-            a(p, j) = std::pow(static_cast<double>(j - half), p);
+    // With a centred time axis the intercept is the mean and sum(t^2) = n (n^2 - 1) / 12.
+    const double count = static_cast<double>(n);
+    const double centre = (count - 1.0) / 2.0;
+    const double scale = order == 1 && n > 1 ? 12.0 / (count * (count * count - 1.0)) : 0.0;
+    for (std::size_t r = 0; r < data.extent(0); ++r) {
+        double mean = 0;
+        double moment = 0;
+        const double offset = data[r, 0];
+        for (std::size_t i = 0; i < n; ++i) {
+            const double value = data[r, i] - offset;
+            mean += value;
+            if (order == 1) {
+                moment += value * (static_cast<double>(i) - centre);
+            }
         }
-    }
-    VectorXd unit = VectorXd::Zero(polyorder + 1);
-    unit(0) = 1.0;
-    const VectorXd weights = least_squares(a, unit);
-
-    const Index n = data.cols();
-    MatrixXd out = MatrixXd::Zero(data.rows(), n);
-    for (Index r = 0; r < data.rows(); ++r) {
-        for (Index i = half; i < n - half; ++i) {
-            out(r, i) = data.row(r).segment(i - half, window).dot(weights.transpose());
-        }
-        // mode "interp": the ends from the polynomial fitted to the first and the last window
-        const VectorXd first = polyfit(data.row(r).head(window), polyorder);
-        const VectorXd last = polyfit(data.row(r).tail(window), polyorder);
-        for (int i = 0; i < half; ++i) {
-            out(r, i) = polyval(first, i);
-            out(r, n - half + i) = polyval(last, window - half + i);
+        mean /= count;
+        const double slope = moment * scale;
+        for (std::size_t i = 0; i < n; ++i) {
+            out[r, i] = (data[r, i] - offset) - mean - slope * (static_cast<double>(i) - centre);
         }
     }
     return out;
@@ -167,42 +132,61 @@ Expected<MatrixXd> mne::savgol_filter(const MatrixXd& data, double sfreq, double
 
 //=============================================================================================================
 
-Expected<Eigen::MatrixXcd> mne::apply_hilbert(const MatrixXd& data, Index n_fft)
+Expected<Matrix<double>> mne::savgol_filter(MatrixView<const double> data, double sfreq, double h_freq)
 {
-    const Index n = data.cols();
-    const Index length = n_fft == 0 ? next_fast_len(n) : n_fft;
-    if (length < n) {
-        return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("apply_hilbert: n_fft {} for {} samples", length, n)));
+    if (!std::isfinite(sfreq) || !(h_freq > 0.0 && h_freq < sfreq / 2.0)) {
+        return fail(ErrorCode::InvalidArgument, "savgol_filter: h_freq {} Hz (0 < h_freq < {} Hz)", h_freq, sfreq / 2.0);
     }
-    Eigen::MatrixXcd out(data.rows(), n);
-    if (n == 0) {
-        return out;
+    constexpr std::size_t terms = 6;
+    const double rounded = std::nearbyint(sfreq / h_freq);
+    if (rounded > std::numeric_limits<int>::max()) {
+        return fail(ErrorCode::InvalidArgument, "savgol_filter: window too long, increase h_freq");
     }
-    // scipy.signal.hilbert: X(f) doubled for the positive frequencies, kept at 0 and Nyquist, zeroed for the negative
-    VectorXd h = VectorXd::Zero(length);
-    h(0) = 1.0;
-    if (length % 2 == 0) {
-        h(length / 2) = 1.0;
-        h.segment(1, length / 2 - 1).setConstant(2.0);
-    } else {
-        h.segment(1, (length - 1) / 2).setConstant(2.0);
+    const auto half = static_cast<std::size_t>(rounded) / 2;
+    const auto window = half * 2 + 1;
+    const auto n = data.extent(1);
+    if (window < terms || n < window) {
+        return fail(ErrorCode::InvalidArgument, "savgol_filter: need a window of 7 to {} samples, got {}", n, window);
     }
-    Eigen::FFT<double> fft;
-    std::vector<double> row(static_cast<std::size_t>(length));
-    std::vector<std::complex<double>> spectrum;
-    std::vector<std::complex<double>> analytic;
-    for (Index r = 0; r < data.rows(); ++r) {
-        std::fill(row.begin(), row.end(), 0.0);
-        for (Index i = 0; i < n; ++i) {
-            row[static_cast<std::size_t>(i)] = data(r, i);
+    // Fit on [-1, 1] to condition the Vandermonde matrix. The same inverse gives the
+    // middle weights (constant coefficient) and the two interpolated ends of every trace.
+    const auto x = [half](std::size_t j) {
+        return static_cast<double>(j) / static_cast<double>(half) - 1.0;
+    };
+    Matrix<double> basis(window, terms);
+    for (std::size_t j = 0; j < window; ++j) {
+        double power = 1;
+        for (std::size_t k = 0; k < terms; ++k) {
+            basis[j, k] = power;
+            power *= x(j);
         }
-        fft.fwd(spectrum, row);
-        for (Index k = 0; k < length; ++k) {
-            spectrum[static_cast<std::size_t>(k)] *= h(k);
+    }
+    const auto inverse = Linalg::pinv(basis);
+    Matrix<double> out(data.extent(0), n);
+    for (std::size_t r = 0; r < data.extent(0); ++r) {
+        for (std::size_t i = half; i < n - half; ++i) {
+            double value = 0;
+            for (std::size_t j = 0; j < window; ++j) {
+                value += data[r, i - half + j] * inverse[0, j];
+            }
+            out[r, i] = value;
         }
-        fft.inv(analytic, spectrum);
-        for (Index i = 0; i < n; ++i) {
-            out(r, i) = analytic[static_cast<std::size_t>(i)];
+        for (bool right : {false, true}) {
+            const auto start = right ? n - window : 0;
+            std::array<double, terms> coeff{};
+            for (std::size_t j = 0; j < window; ++j) {
+                for (std::size_t k = 0; k < terms; ++k) {
+                    coeff[k] += inverse[k, j] * data[r, start + j];
+                }
+            }
+            for (std::size_t i = 0; i < half; ++i) {
+                const auto j = right ? window - half + i : i;
+                double value = 0;
+                for (std::size_t k = terms; k-- > 0;) {
+                    value = value * x(j) + coeff[k];
+                }
+                out[r, start + j] = value;
+            }
         }
     }
     return out;
@@ -210,30 +194,42 @@ Expected<Eigen::MatrixXcd> mne::apply_hilbert(const MatrixXd& data, Index n_fft)
 
 //=============================================================================================================
 
-Expected<MatrixXd> mne::hilbert_envelope(const MatrixXd& data, Index n_fft)
+Expected<Matrix<std::complex<double>>> mne::apply_hilbert(MatrixView<const double> data, std::ptrdiff_t n_fft)
 {
-    Expected<Eigen::MatrixXcd> analytic = apply_hilbert(data, n_fft);
-    if (!analytic) {
-        return std::unexpected(analytic.error());
-    }
-    return MatrixXd(analytic->cwiseAbs());
+    return hilbert_rows<std::complex<double>>(data, n_fft, [](auto z) { return z; });
 }
 
 //=============================================================================================================
 
-Index mne::next_fast_len(Index target)
+Expected<Matrix<double>> mne::hilbert_envelope(MatrixView<const double> data, std::ptrdiff_t n_fft)
+{
+    return hilbert_rows<double>(data, n_fft, [](auto z) { return std::abs(z); });
+}
+
+//=============================================================================================================
+
+std::ptrdiff_t mne::next_fast_len(std::ptrdiff_t target)
 {
     if (target <= 6) {
-        return target;
+        return std::max<std::ptrdiff_t>(0, target);
     }
-    Index best = std::numeric_limits<Index>::max();
-    for (Index p5 = 1; p5 < 5 * target; p5 *= 5) {
-        for (Index p35 = p5; p35 < 3 * target; p35 *= 3) {
-            Index candidate = p35;
-            while (candidate < target) {
+    constexpr auto limit = std::numeric_limits<std::ptrdiff_t>::max();
+    std::ptrdiff_t best = 0;
+    for (std::ptrdiff_t p5 = 1;; p5 *= 5) {
+        for (auto p35 = p5;; p35 *= 3) {
+            auto candidate = p35;
+            while (candidate < target && candidate <= limit / 2) {
                 candidate *= 2;
             }
-            best = std::min(best, candidate);
+            if (candidate >= target && (!best || candidate < best)) {
+                best = candidate;
+            }
+            if (p35 >= target || p35 > limit / 3) {
+                break;
+            }
+        }
+        if (p5 >= target || p5 > limit / 5) {
+            break;
         }
     }
     return best;

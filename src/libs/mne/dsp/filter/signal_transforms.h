@@ -22,12 +22,14 @@
 
 #include <mne/base/error.h>
 #include <mne/dsp/dsp_global.h>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
+// STL INCLUDES
 //=============================================================================================================
 
-#include <Eigen/Core>
+#include <complex>
+#include <cstddef>
 
 //=============================================================================================================
 // DEFINE NAMESPACE mne
@@ -48,7 +50,7 @@ namespace mne
  *
  * @since 3.0.0
  */
-DSPSHARED_EXPORT Expected<Eigen::MatrixXd> detrend(const Eigen::MatrixXd& data, int order = 1);
+DSPSHARED_EXPORT Expected<Matrix<double>> detrend(MatrixView<const double> data, int order = 1);
 
 //=============================================================================================================
 /**
@@ -64,7 +66,7 @@ DSPSHARED_EXPORT Expected<Eigen::MatrixXd> detrend(const Eigen::MatrixXd& data, 
  *
  * @since 3.0.0
  */
-DSPSHARED_EXPORT Expected<Eigen::MatrixXd> savgol_filter(const Eigen::MatrixXd& data, double sfreq, double h_freq);
+DSPSHARED_EXPORT Expected<Matrix<double>> savgol_filter(MatrixView<const double> data, double sfreq, double h_freq);
 
 //=============================================================================================================
 /**
@@ -78,7 +80,7 @@ DSPSHARED_EXPORT Expected<Eigen::MatrixXd> savgol_filter(const Eigen::MatrixXd& 
  *
  * @since 3.0.0
  */
-DSPSHARED_EXPORT Expected<Eigen::MatrixXcd> apply_hilbert(const Eigen::MatrixXd& data, Eigen::Index n_fft = 0);
+DSPSHARED_EXPORT Expected<Matrix<std::complex<double>>> apply_hilbert(MatrixView<const double> data, std::ptrdiff_t n_fft = 0);
 
 //=============================================================================================================
 /**
@@ -92,17 +94,18 @@ DSPSHARED_EXPORT Expected<Eigen::MatrixXcd> apply_hilbert(const Eigen::MatrixXd&
  *
  * @since 3.0.0
  */
-DSPSHARED_EXPORT Expected<Eigen::MatrixXd> hilbert_envelope(const Eigen::MatrixXd& data, Eigen::Index n_fft = 0);
+DSPSHARED_EXPORT Expected<Matrix<double>> hilbert_envelope(MatrixView<const double> data, std::ptrdiff_t n_fft = 0);
 
 //=============================================================================================================
 /**
  * @param[in] target   A length.
  *
  * @return The smallest product of powers of 2, 3 and 5 at least @p target, as mne.filter.next_fast_len.
+ *         Returns 0 when no such length is representable or the target is nonpositive.
  *
  * @since 3.0.0
  */
-DSPSHARED_EXPORT Eigen::Index next_fast_len(Eigen::Index target);
+DSPSHARED_EXPORT std::ptrdiff_t next_fast_len(std::ptrdiff_t target);
 
 } // namespace mne
 
