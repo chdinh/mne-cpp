@@ -1511,7 +1511,11 @@ Choose the lag window and ridge on training data with the appropriate squared se
 Optionally supply `--write-wav` with a new private directory outside the repository.
 The evaluator opens an optional `--reference` **after** inference and numerical verification.
 Use an independently aligned floating-point mono WAV covering exactly the output interval
-at the same rate. For both conditions it reports waveform RMSE, relative magnitude-spectrum
+at the same rate, with samples in [−1, 1]. Score only perceived or overt speech with an
+observed waveform. With raw input, the evaluator rejects a scored clip copied from anywhere
+in the calibration WAV at PCM16 resolution. An aligned JSON input contains only calibration
+band levels, so check the source audio yourself before interpreting those scores.
+For both conditions it reports waveform RMSE, relative magnitude-spectrum
 error and mean framewise log-spectral distance in dB. Spectral metrics use 32 ms Hann windows,
 50% overlap and zero padding at the boundaries. The log ratio floors magnitudes at 0.00001.
 These scores depend on alignment and cannot establish intelligibility. A qualification study
@@ -1566,7 +1570,13 @@ sensor covariance and may retain periodic structure. It cannot establish statist
 To check archived native responses, replace `--mcp /path/to/mne_mcp` with `--saved` and add
 `result` and `shifted_result` JSON paths to each row.
 
-The example scores audio samples `[375, 7875)` from the full clip. Lower errors are better.
+The example scores audio samples `[375, 7875)` from the full clip. The corresponding
+held-out sensor samples are `[1202, 1264)` for lags −1 through +1 and two warmup frames.
+The driver checks for copied sensor support and for a complete scored waveform copied
+from anywhere in any calibration clip at PCM16 resolution. Review source identities
+separately because resampling, gain changes or partial overlap can escape these checks.
+
+Lower errors are better.
 Positive paired differences favor aligned neural input. The report averages trials within
 participants, gives each participant equal weight and resamples participants together across
 all scores for 95% percentile intervals. A single participant has no interval. Review the

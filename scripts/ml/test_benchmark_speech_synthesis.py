@@ -4,6 +4,7 @@
 #   Christoph Dinh <christoph.dinh@mne-cpp.org>
 """Exercise the held-out synthesis protocol using independent, synthetic EEG and noise clips."""
 
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -89,6 +90,13 @@ class Benchmark(unittest.TestCase):
         for trial in report["trials"]:
             self.assertEqual((trial["begin"], trial["end"]), (1203, 1263))
             self.assertEqual(trial["reference_interval"], [375, 7875])
+            self.assertEqual(trial["training_sensor_interval"], [1102, 1164])
+            self.assertEqual(trial["held_out_sensor_interval"], [1202, 1264])
+            pcm = wavfile.read(self.root / "held.wav")[1][375:7875]
+            self.assertEqual(trial["scored_pcm_sha256"], hashlib.sha256(pcm.astype("<i2")).hexdigest())
+            with mne.io.read_raw_fif(self.root / f"{trial['participant']}_raw.fif", verbose=False) as raw:
+                samples = raw.get_data(picks=["Cz", "Pz"], start=112, stop=174).astype("<f8")
+                self.assertEqual(trial["held_out_support_sha256"], hashlib.sha256(samples).hexdigest())
             self.assertEqual(trial["sensor_shift_samples"], 32)
             scores = trial["scores"]
             result = bench.load(self.root / f"{trial['participant']}.json")
@@ -131,6 +139,35 @@ class Benchmark(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
                 save(path, dict(original, **changes))
                 bench.benchmark(self.study, None, 100, 349)
+
+    def test_scored_audio_reuse_with_new_padding_and_clock_offset(self):
+        path = self.root / "evaluation.json"
+        original = bench.load(path)
+        rate, calibration = wavfile.read(self.root / "calibration.wav")
+        _, pcm = wavfile.read(self.root / "held.wav")
+        # Score samples [375, 7875), copied from a different offset and rewrapped as float WAV.
+        pcm[375:7875] = calibration[91:7591]
+        copied = self.root / "copy.wav"
+        wavfile.write(copied, rate, (pcm / 32768.).astype(np.float32))
+        save(path, dict(original, wav=copied.name, sha256=bench.digest(copied)))
+        with self.assertRaisesRegex(ValueError, "Scored held-out PCM reuses"):
+            bench.benchmark(self.study, None, 100, 349)
+
+    def test_only_exact_sample_boundaries_count(self):
+        clip = np.arange(512, dtype="<i2").tobytes()
+        self.assertFalse(bench.contains_clip(b"x" + clip + b"y", clip))
+        self.assertTrue(bench.contains_clip(b"x" + clip + b"y" + clip, clip))
+        self.assertTrue(bench.contains_clip(clip, clip))
+
+    def test_sensor_overlap_despite_unique_unused_samples(self):
+        path = self.root / "1_raw.fif"
+        raw = mne.io.read_raw_fif(path, preload=True, verbose=False)
+        with mne.io.read_raw_fif(self.root / "0_raw.fif", verbose=False) as first:
+            # Warmup leaves samples 110 and 111 unused. Raw file, training data and padding differ.
+            raw[:2, 112:174] = first.get_data(picks=[0, 1], start=112, stop=174)
+        raw.save(path, fmt="double", overwrite=True, verbose=False)
+        with self.assertRaisesRegex(ValueError, "Repeated sensor"):
+            bench.benchmark(self.study, None, 100, 349)
 
     def test_split_integrity(self):
         spec = bench.load(self.study)

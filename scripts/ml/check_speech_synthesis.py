@@ -57,6 +57,22 @@ def audio_clip(path):
     return rate, values
 
 
+def pcm_bytes(samples):
+    """Compare normalized PCM even across rewrapped PCM16 and floating-point files."""
+    pcm = np.clip(np.rint(samples * 32768), -32768, 32767).astype("<i2")
+    if not pcm.any():
+        raise ValueError("Reference or calibration is silent at PCM16 resolution")
+    return pcm.tobytes()
+
+
+def contains_clip(pcm, clip):
+    """Match a contiguous PCM16 clip only at sample boundaries, including inside longer recordings."""
+    offset = pcm.find(clip)
+    while offset >= 0 and offset % 2:
+        offset = pcm.find(clip, offset + 1)
+    return offset >= 0
+
+
 def check_clock(block, anchors, stride, samples):
     """Check all measured boundaries on an exact integer-ratio sensor and audio clock."""
     begin, end = block["begin"], block["end"]
@@ -233,11 +249,16 @@ def metrics(truth, estimate, rate):
                 log_spectral_distance_db=float(np.sqrt(np.mean(log_ratio**2, axis=0)).mean()))
 
 
-def evaluate(result, path):
+def evaluate(result, path, calibration=None):
     """Read the trimmed reference only after decoding and verification."""
+    if result["condition"] == "attempted":
+        raise ValueError("Waveform scoring requires observed perceived or overt speech")
     rate, values = wavfile.read(path)
-    if rate != result["audio_sfreq"] or values.dtype.kind != "f":
-        raise ValueError("Use floating-point WAV at the synthesis rate without automatic gain changes")
+    if (rate != result["audio_sfreq"] or values.dtype.kind != "f" or values.ndim != 1
+            or not np.isfinite(values).all() or not (np.abs(values) <= 1).all()):
+        raise ValueError("Use mono full-scale floating-point WAV at the synthesis rate without automatic gain changes")
+    if calibration is not None and contains_clip(pcm_bytes(calibration), pcm_bytes(values.astype(float))):
+        raise ValueError("Scored held-out PCM reuses calibration audio. Check source files and anchors")
     return {key: metrics(values, result[key], rate) for key in ("neural_audio", "prior_audio")}
 
 
@@ -261,12 +282,12 @@ if __name__ == "__main__":
     params = dict(first_lag=args.first_lag, last_lag=args.last_lag, warmup=args.warmup, ridge=args.ridge)
     if any((args.raw, args.plan, args.training_wav)) and not all((args.raw, args.plan, args.training_wav)):
         parser.error("Use --raw, --plan and --training-wav together")
+    calibration = None
     try:
         if args.raw:
-            if args.reference and args.training_wav.samefile(args.reference):
-                parser.error("Use a separate held-out reference for evaluation")
             plan = json.loads(args.plan.read_text(encoding="utf-8"))
-            data = from_recording(args.raw, plan, args.training_wav)
+            rate, calibration = audio_clip(args.training_wav)
+            data = from_samples(args.raw, plan, rate, calibration)
         else:
             args.input = args.input or EXAMPLE
             data = json.loads(args.input.read_text(encoding="utf-8"))
@@ -282,6 +303,11 @@ if __name__ == "__main__":
     rate = result["audio_sfreq"]
     print(f"Matched {len(result['neural_audio'])} samples per condition at {rate} Hz. Intelligibility remains unverified.")
     if args.reference:
-        print(json.dumps(evaluate(result, args.reference), indent=2, allow_nan=False))
+        try:
+            if args.training_wav and args.training_wav.samefile(args.reference):
+                parser.error("Use a separate held-out reference for evaluation")
+            print(json.dumps(evaluate(result, args.reference, calibration), indent=2, allow_nan=False))
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
     if args.write_wav:
         export_pair(args.write_wav, result)

@@ -15,11 +15,13 @@ import numpy as np
 import scipy
 
 if __package__:
-    from .check_speech_synthesis import audio_clip, check_clock, from_samples, metrics, reference, verify
+    from .check_speech_synthesis import (audio_clip, check_clock, contains_clip, from_samples, metrics,
+                                         pcm_bytes, reference, verify)
     from .run_decoding import run
     from .speech_recording import recorded_cues
 else:
-    from check_speech_synthesis import audio_clip, check_clock, from_samples, metrics, reference, verify
+    from check_speech_synthesis import (audio_clip, check_clock, contains_clip, from_samples, metrics,
+                                        pcm_bytes, reference, verify)
     from run_decoding import run
     from speech_recording import recorded_cues
 
@@ -41,12 +43,14 @@ def verified_audio(path, expected, role):
     return audio_clip(BytesIO(blob))
 
 
-def pcm_digest(samples):
-    """Compare normalized PCM even across rewrapped PCM16 and floating-point files."""
-    pcm = np.clip(np.rint(samples * 32768), -32768, 32767).astype("<i2")
-    if not pcm.any():
-        raise ValueError("Reference or calibration is silent at PCM16 resolution")
-    return hashlib.sha256(pcm).hexdigest()
+def check_calibration(calibration, targets):
+    """Recheck each unique calibration file against the exact scored target intervals."""
+    for wav, checksum in calibration.values():
+        _, samples = verified_audio(wav, checksum, "Calibration")
+        audio = pcm_bytes(samples)
+        for clip in targets.values():
+            if contains_clip(audio, clip):
+                raise ValueError("Scored held-out PCM reuses calibration audio. Check source files and anchors")
 
 
 def shifted(data):
@@ -88,7 +92,7 @@ def evaluate_trial(path, plan, result, control, calibration):
         raise ValueError("Reference and synthesis rates differ")
     stride = rate // result["sfreq"]
     check_clock(held, sidecar["anchors"], stride, pcm.size)
-    fingerprint = pcm_digest(pcm)
+    fingerprint = hashlib.sha256(pcm_bytes(pcm)).hexdigest()
     if fingerprint in calibration:
         raise ValueError("Held-out PCM reuses calibration audio")
     offset = held["begin"] * stride
@@ -96,12 +100,14 @@ def evaluate_trial(path, plan, result, control, calibration):
     if not 0 <= start < stop <= pcm.size or stop - start != len(control):
         raise ValueError("Synthesis support is outside the evaluation block")
     truth = pcm[start:stop]
+    scored_pcm = pcm_bytes(truth)
     scores = {name: metrics(truth, predicted, rate) for name, predicted in
               (("neural", result["neural_audio"]), ("prior", result["prior_audio"]), ("shifted", control))}
     for name in ("prior", "shifted"):
         scores[name + "_minus_neural"] = {key: value - scores["neural"][key] for key, value in scores[name].items()}
     return dict(evaluation_sha256=digest(path), reference_sha256=sidecar["sha256"], reference_pcm_sha256=fingerprint,
-                reference_interval=[start, stop], scores=scores)
+                scored_pcm_sha256=hashlib.sha256(scored_pcm).hexdigest(),
+                reference_interval=[start, stop], scores=scores), scored_pcm
 
 
 def summarize(trials, draws, seed):
@@ -148,6 +154,7 @@ def benchmark(study, program, draws, seed):
     training_ids = {"utterance": set(), "source_audio": set()}
     test_ids = {"utterance": set(), "source_audio": set()}
     recordings, owners, windows, signals, training_pcm, references = {}, {}, {}, {}, {}, {}
+    calibration_files, targets = {}, {}
     frozen = []
     for row in specification["trials"]:
         person = row["participant"]
@@ -159,7 +166,8 @@ def benchmark(study, program, draws, seed):
         data = from_samples(raw, plan, rate, samples)
         if data["condition"] == "attempted":
             raise ValueError("Waveform scoring requires observed perceived or overt speech")
-        pcm = pcm_digest(samples)
+        pcm = hashlib.sha256(pcm_bytes(samples)).hexdigest()
+        calibration_files.setdefault(pcm, (wav, row["training_sha256"]))
         calibration = (plan["training"]["source_audio"], plan["training"]["utterance"])
         if training_pcm.setdefault(pcm, calibration) != calibration:
             raise ValueError("Identical calibration audio has inconsistent source or utterance IDs")
@@ -193,12 +201,20 @@ def benchmark(study, program, draws, seed):
                     raise ValueError("Overlapping held-out sensor support across trials")
             windows[recording].append((key, interval))
             sensor = np.asarray(data[key]["data"], dtype="<f8")[np.argsort(data[key]["channels"])]
-            fingerprint = hashlib.sha256(sensor).hexdigest()
+            sensor[sensor == 0] = 0.  # canonicalize signed zero in this private, channel-sorted copy
+            first = params["warmup"] + max(0, params["first_lag"])
+            stop = sensor.shape[1] + min(0, params["last_lag"])
+            if not 0 <= first < stop <= sensor.shape[1]:
+                raise ValueError("Check lags and warmup against the available sensor interval")
+            support = np.ascontiguousarray(sensor[:, first:stop])
+            sensors[key + "_sensor_interval"] = [block["begin"] + first, block["begin"] + stop]
+            sensors[key + "_sensor_sha256"] = hashlib.sha256(sensor).hexdigest()
+            sensors[key + "_support_sha256"] = hashlib.sha256(support).hexdigest()
             identity = (key, person, calibration)
-            if fingerprint in signals and (key == "held_out" or signals[fingerprint] != identity):
-                raise ValueError("Repeated sensor samples across splits, participants or held-out trials")
-            signals[fingerprint] = identity
-            sensors[key + "_sensor_sha256"] = fingerprint
+            for fingerprint in {sensors[key + "_sensor_sha256"], sensors[key + "_support_sha256"]}:
+                if fingerprint in signals and (key == "held_out" or signals[fingerprint] != identity):
+                    raise ValueError("Repeated sensor samples across splits, participants or held-out trials")
+                signals[fingerprint] = identity
         if sensor.shape[1] // 2 <= params["last_lag"] - params["first_lag"]:
             raise ValueError("Use a held-out block longer than twice the lag span for the shifted control")
         aligned, control = predictions(data, params, program, folder, row)
@@ -211,11 +227,15 @@ def benchmark(study, program, draws, seed):
 
     # No evaluation file has been opened before this point, even for an earlier participant.
     for name, plan, aligned, control, trial in frozen:
-        trial.update(evaluate_trial(folder / name, plan, aligned, control, training_pcm))
+        scores, clip = evaluate_trial(folder / name, plan, aligned, control, training_pcm)
+        trial.update(scores)
+        targets.setdefault(trial["scored_pcm_sha256"], clip)
         identity = (trial["held_out_source"], trial["held_out_utterance"])
-        if references.setdefault(trial["reference_pcm_sha256"], identity) != identity:
-            raise ValueError("Identical held-out audio has inconsistent source or utterance IDs")
+        for fingerprint in (trial["reference_pcm_sha256"], trial["scored_pcm_sha256"]):
+            if references.setdefault(fingerprint, identity) != identity:
+                raise ValueError("Identical held-out audio has inconsistent source or utterance IDs")
         report["trials"].append(trial)
+    check_calibration(calibration_files, targets)
     report["cohort"] = summarize(report["trials"], draws, seed)
     return report
 

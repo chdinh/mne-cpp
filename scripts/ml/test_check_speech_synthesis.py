@@ -85,6 +85,21 @@ class RecordingTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nonfinite"):
             from_recording(self.path, self.plan, self.wav)
 
+    def test_trimmed_reference_must_be_observed_and_independent(self):
+        data = from_recording(self.path, self.plan, self.wav)
+        result = reference(data, dict(first_lag=-1, last_lag=1, warmup=2, ridge=2e-12))
+        target = self.wav.with_name("reference.wav")
+        rate, samples = wavfile.read(self.wav)
+        calibration = samples / 32768.
+        wavfile.write(target, rate, calibration[375:7875].astype(np.float32))
+        with self.assertRaisesRegex(ValueError, "reuses calibration"):
+            evaluate(result, target, calibration)
+        with self.assertRaisesRegex(ValueError, "observed"):
+            evaluate(dict(result, condition="attempted"), target)
+        wavfile.write(target, rate, np.full(7500, 1.01))
+        with self.assertRaisesRegex(ValueError, "full-scale"):
+            evaluate(result, target)
+
     def test_invalid_audio(self):
         for rate, values in ((8000, np.zeros(8000)), (8000, np.ones(8001)), (8000, np.full(8000, np.nan)),
                              (8000, np.full(8000, 1.1)), (8000, np.ones((8000, 2))), (44100, np.ones(44100))):
