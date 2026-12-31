@@ -295,39 +295,61 @@ public:
      */
     [[nodiscard]] bool fit(MatrixView<const double> sensors, std::span<const double> envelope, Settings settings)
     {
-        if (envelope.size() != sensors.extent(1) || !(settings.sampleRateHz > 0.0 && std::isfinite(settings.sampleRateHz)) || !(settings.ridge > 0.0 && std::isfinite(settings.ridge))) {
+        const std::array targets{envelope};
+        auto models = fitBank(sensors, targets, settings);
+        if (models.empty()) {
             return false;
+        }
+        *this = std::move(models.front());
+        return true;
+    }
+
+    /**
+     * Fit one decoder per target using one shared thin SVD of the lagged sensor block.
+     * Each target is a baseline-relative envelope aligned to the full sensor block.
+     * Returns an empty bank on failure.
+     * @since 3.0.0
+     */
+    [[nodiscard]] static std::vector<SpeechEnvelopeDecoder> fitBank(MatrixView<const double> sensors,
+                                                                    std::span<const std::span<const double>> targets, Settings settings)
+    {
+        if (targets.empty() || std::ranges::any_of(targets, [&](const auto& y) { return y.size() != sensors.extent(1); }) || !(settings.sampleRateHz > 0.0 && std::isfinite(settings.sampleRateHz)) || !(settings.ridge > 0.0 && std::isfinite(settings.ridge))) {
+            return {};
         }
         const auto design = delayed(sensors, settings);
         if (!design || design->x.extent(0) < 2) {
-            return false;
+            return {};
         }
         const auto& x = design->x;
-        const auto target = envelope.subspan(design->firstSample, x.extent(0));
-        if (!finite(target)) {
-            return false;
-        }
         const auto components = std::min(x.extent(0), x.extent(1));
         Matrix<double> u(x.extent(0), components), vt(components, x.extent(1));
         Vector<double> singular(components), projected(components);
         if (!linalg::svd(x.view(), u.view(), singular.view(), vt.view())) {
-            return false;
+            return {};
         }
         // Apply s / (s² + ridge) in the thin singular basis, without squaring the condition number.
         const double penalty = std::sqrt(settings.ridge);
-        for (std::size_t i = 0; i < components; ++i) {
-            const VectorView<const double> direction(&u[0, i], target.size());
-            const double scale = std::hypot(singular[i], penalty);
-            projected[i] = (singular[i] / scale) * (linalg::dot(direction, target) / scale);
+        std::vector<SpeechEnvelopeDecoder> models(targets.size());
+        for (std::size_t band = 0; band < targets.size(); ++band) {
+            const auto target = targets[band].subspan(design->firstSample, x.extent(0));
+            if (!finite(target)) {
+                return {};
+            }
+            for (std::size_t i = 0; i < components; ++i) {
+                const VectorView<const double> direction(&u[0, i], target.size());
+                const double scale = std::hypot(singular[i], penalty);
+                projected[i] = (singular[i] / scale) * (linalg::dot(direction, target) / scale);
+            }
+            auto weights = vt.T() * projected;
+            if (!finite(weights.view())) {
+                return {};
+            }
+            auto& model = models[band];
+            model.m_weights = std::move(weights);
+            model.m_channels = sensors.extent(0);
+            model.m_settings = settings;
         }
-        auto weights = vt.T() * projected;
-        if (!finite(weights.view())) {
-            return false;
-        }
-        m_weights = std::move(weights);
-        m_channels = sensors.extent(0);
-        m_settings = settings;
-        return true;
+        return models;
     }
 
     /** Decode a separate, possibly shorter or longer block at the calibration rate, without candidate audio. @since 3.0.0 */

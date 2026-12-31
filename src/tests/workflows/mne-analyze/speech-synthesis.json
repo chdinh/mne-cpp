@@ -1,0 +1,23 @@
+{
+  "schema": "mne-analyze/speech-synthesis-1",
+  "unit": "V",
+  "sfreq": 64,
+  "condition": "perceived",
+  "modality": "eeg",
+  "audio_sfreq": 8000,
+  "band_edges_hz": [200, 1000, 3000],
+  "training": {
+    "utterance": 42,
+    "begin": 25800,
+    "channels": ["Cz", "Pz"],
+    "data": [[87e-6, 91e-6, 2e-6, -1e-6, 3e-6, 0, 4e-6, 1e-6, -2e-6, 1e-6, 2e-6], [31e-6, 52e-6, 1e-6, 2e-6, -1e-6, 3e-6, 0, 2e-6, 1e-6, -2e-6, 1e-6]],
+    "band_rms": [[0.95, 0.9, 0.7, 0.01, 0.02, 0.03, 0.01, 0.08, 0.05, 0.04, 0.7],
+                 [0.85, 0.9, 0.9, 0.02, 0.05, 0.07, 0.01, 0.02, 0.08, 0.05, 0.9]]
+  },
+  "held_out": {
+    "utterance": 43,
+    "begin": 26000,
+    "channels": ["Cz", "Pz"],
+    "data": [[100e-6, -2e-6, 1e-6, 3e-6, 0, -2e-6, 4e-6, 1e-6], [70e-6, 1e-6, 3e-6, -2e-6, -1e-6, 3e-6, 2e-6, 1e-6]]
+  }
+}

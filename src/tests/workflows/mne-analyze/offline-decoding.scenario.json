@@ -10,6 +10,7 @@
     "trials": "src/tests/workflows/mne-analyze/ssvep-trials.json",
     "mixture": "src/tests/workflows/mne-analyze/ssvep-mixture.json",
     "speech": "src/tests/workflows/mne-analyze/speech-envelope.json",
+    "synthesis": "src/tests/workflows/mne-analyze/speech-synthesis.json",
     "attention": "src/tests/workflows/mne-analyze/speech-attention.json",
     "utterances": "src/tests/workflows/mne-analyze/speech-retrieval.json",
     "eeg_images": "src/tests/workflows/mne-analyze/eeg-retrieval-image.json",
@@ -168,6 +169,32 @@
         {"kind": "value", "pointer": "/correlations/0", "equals": 0.35684406280673847, "abs_tol": 1e-10},
         {"kind": "value", "pointer": "/correlations/1", "equals": -0.5596579108479022, "abs_tol": 1e-10},
         {"kind": "value", "pointer": "/candidate", "equals": "A"}
+      ]
+    },
+    {
+      "id": "synthesize-speech",
+      "goal": "Check both sensor-driven and training-only noise-vocoder waveforms against NumPy and SciPy without a held-out speech target",
+      "command": "analyze.decode.speech_envelope",
+      "params": {"file": "${data:synthesis}", "first_lag": -1, "last_lag": 1, "warmup": 2, "ridge": 2e-12},
+      "wait": true,
+      "expect": [
+        {"kind": "value", "pointer": "/condition", "equals": "perceived"},
+        {"kind": "value", "pointer": "/modality", "equals": "eeg"},
+        {"kind": "value", "pointer": "/begin", "equals": 26003},
+        {"kind": "value", "pointer": "/end", "equals": 26007},
+        {"kind": "value", "pointer": "/audio_begin", "equals": 3250375},
+        {"kind": "value", "pointer": "/audio_end", "equals": 3250875},
+        {"kind": "value", "pointer": "/audio_sfreq", "equals": 8000},
+        {"kind": "value", "pointer": "/prior_rms/0", "equals": 0.03428571428571429, "abs_tol": 1e-12},
+        {"kind": "value", "pointer": "/prior_rms/1", "equals": 0.04285714285714286, "abs_tol": 1e-12},
+        {"kind": "value", "pointer": "/neural_audio", "length": 500},
+        {"kind": "value", "pointer": "/prior_audio", "length": 500},
+        {"kind": "value", "pointer": "/neural_audio/0", "equals": -0.027632652781911446, "abs_tol": 1e-10},
+        {"kind": "value", "pointer": "/neural_audio/63", "equals": 0.1866672715204257, "abs_tol": 1e-10},
+        {"kind": "value", "pointer": "/neural_audio/499", "equals": 0.02447251916954873, "abs_tol": 1e-10},
+        {"kind": "value", "pointer": "/prior_audio/0", "equals": 0.007939887752549855, "abs_tol": 1e-10},
+        {"kind": "value", "pointer": "/prior_audio/499", "equals": 0.0742701813968119, "abs_tol": 1e-10},
+        {"kind": "value", "pointer": "/intelligibility_verified", "equals": false}
       ]
     },
     {

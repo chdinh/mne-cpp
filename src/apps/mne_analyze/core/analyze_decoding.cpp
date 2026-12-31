@@ -25,6 +25,7 @@
 #include <mne/ml/decoding/image_retrieval_p.h>
 #include <mne/ml/decoding/speech_envelope_p.h>
 #include <mne/ml/decoding/speech_retrieval_p.h>
+#include <mne/ml/decoding/speech_synthesis_p.h>
 #include <mne/ml/decoding/ssvep_p.h>
 
 //=============================================================================================================
@@ -36,7 +37,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <span>
@@ -715,8 +718,144 @@ CommandOutcome rank_speech(const JSONValue& input, const JSONArray& candidates, 
     return result;
 }
 
+CommandOutcome decode_synthesis(const JSONObject& input, const JSONObject& params, const viz::JobContext& job)
+{
+    const auto& training = input["training"];
+    const auto& heldOut = input["held_out"];
+    const auto condition = input["condition"].to_string();
+    const auto modality = input["modality"].to_string();
+    const auto unit = input["unit"].to_string();
+    const auto validId = [](const JSONValue& id) {
+        return id.is_integer() && std::in_range<std::uint32_t>(id.to_integer());
+    };
+    if (input.size() != 9 || training.to_object().size() != 5 || heldOut.to_object().size() != 4 ||
+        !validId(training["utterance"]) || !validId(heldOut["utterance"]) || training["utterance"] == heldOut["utterance"]) {
+        return invalid_data("Use distinct nonnegative utterance IDs. Only begin, channels, data and utterance are allowed in held_out. Supply band_rms in training only.");
+    }
+    if ((condition != "perceived" && condition != "overt" && condition != "attempted") ||
+        !((modality == "meg" && (unit == "T" || unit == "T/m")) || ((modality == "eeg" || modality == "ecog" || modality == "seeg") && unit == "V"))) {
+        return invalid_data("Identify perceived, overt or attempted speech and one modality per job. Use V for eeg, ecog or seeg and T or T/m for meg.");
+    }
+    const auto& channels = training["channels"].to_array();
+    const auto train = read_block(training, channels);
+    if (!train) {
+        return std::unexpected(train.error());
+    }
+    const auto test = read_block(heldOut, channels);
+    if (!test) {
+        return std::unexpected(test.error());
+    }
+    const int first = params["first_lag"].to_int();
+    const int last = params["last_lag"].to_int();
+    const auto warmup = params["warmup"].to_integer();
+    const double ridge = params["ridge"].to_double();
+    const auto rate = input["sfreq"].to_integer();
+    const auto audio = input["audio_sfreq"].to_integer();
+    if (!input["sfreq"].is_integer() || !input["audio_sfreq"].is_integer() || rate <= 0 ||
+        (audio != 8000 && audio != 16000) || audio % rate != 0) {
+        return invalid_data("Choose audio_sfreq of 8000 or 16000 Hz and a positive integer sfreq that divides it exactly.");
+    }
+    const auto stride = audio / rate;
+    const auto start = warmup + std::max(0, -first);
+    const auto trim = start + std::max(0, last);
+    const auto frames = test->end() - test->begin - trim;
+    if (test->begin < train->end() || last < first || (last - first + 1) * std::ssize(channels) > 256 ||
+        train->end() - train->begin - trim < 2 || frames < 2 || frames > 65536 / stride || test->end() > std::numeric_limits<std::int64_t>::max() / stride) {
+        return invalid_data("Separate blocks chronologically. Use at most 256 channel-lag pairs, two or more valid frames per block and at most 65536 output samples within the audio clock.");
+    }
+    const auto& bands = training["band_rms"].to_array();
+    const auto& edges = input["band_edges_hz"].to_array();
+    if (bands.size() < 2 || bands.size() > 16 || !valid_samples(edges, bands.size() + 1)) {
+        return invalid_data("Provide 2–16 training band_rms rows and one more band edge in Hz than bands.");
+    }
+    const auto frequencies = numbers(edges);
+    if (frequencies.front() <= 0 || frequencies.back() >= audio / 2.0 ||
+        std::adjacent_find(frequencies.begin(), frequencies.end(), std::greater_equal<>()) != frequencies.end()) {
+        return invalid_data("Use strictly increasing band edges above zero and below the audio Nyquist frequency.");
+    }
+    std::vector<std::vector<double>> targets;
+    std::vector<std::span<const double>> rows;
+    std::vector<double> prior;
+    targets.reserve(bands.size());
+    for (const auto& band : bands) {
+        if (!valid_samples(band.to_array(), train->data.extent(1))) {
+            return invalid_data("Align every band_rms row to the training block, one value per sensor sample.");
+        }
+        auto& amplitudes = targets.emplace_back(numbers(band.to_array()));
+        if (std::ranges::any_of(amplitudes, [](double value) { return value < 0 || value > 1; })) {
+            return invalid_data("Express band RMS values as nonnegative fractions of full scale, up to 1.");
+        }
+        const auto count = train->end() - train->begin - trim;
+        const double mean = std::accumulate(amplitudes.begin() + start, amplitudes.begin() + start + count, 0.0) / count;
+        prior.push_back(mean);
+        for (auto& sample : amplitudes) {
+            sample -= mean;
+        }
+        rows.emplace_back(amplitudes);
+    }
+    job.progress(0.2, "Fitting band envelopes on training sensors only");
+    const auto models = detail::SpeechEnvelopeDecoder::fitBank(train->data.view(), rows, {static_cast<double>(rate), first, last, static_cast<std::size_t>(warmup), ridge});
+    if (models.empty()) {
+        return invalid_data("Cannot fit the training band envelopes. Check the sensor scale and ridge penalty.");
+    }
+    std::vector<std::vector<double>> predicted;
+    for (std::size_t i = 0; i < models.size(); ++i) {
+        if (job.cancelled()) {
+            return std::unexpected(CommandError{"cancelled", "Cancelled", {}});
+        }
+        const auto decoded = models[i].predict(test->data.view(), static_cast<double>(rate));
+        if (!decoded || std::ssize(decoded->envelope.view()) != frames || decoded->firstSample != static_cast<std::size_t>(start)) {
+            return invalid_data("Check the lag window and held-out sensor scale.");
+        }
+        auto& amplitudes = predicted.emplace_back();
+        amplitudes.reserve(decoded->envelope.size());
+        for (double value : decoded->envelope.view()) {
+            amplitudes.push_back(std::max(0.0, value + prior[i]));
+        }
+    }
+    job.progress(0.8, "Synthesizing neural and training-only audio");
+    const auto waveforms = detail::synthesize_speech(predicted, prior, frequencies, static_cast<int>(rate), static_cast<int>(audio));
+    if (!waveforms) {
+        return invalid_data("Cannot synthesize finite samples. Check the band spacing and amplitude scale.");
+    }
+    const auto array = [](std::span<const double> samples) {
+        JSONArray values;
+        for (double sample : samples) {
+            values.append(sample);
+        }
+        return values;
+    };
+    const auto begin = test->begin + start;
+    return JSONObject{{"summary", std::format("Noise vocoder · {} samples at {} Hz · intelligibility unverified", frames * stride, audio)},
+                      {"condition", input["condition"]},
+                      {"modality", input["modality"]},
+                      {"unit", input["unit"]},
+                      {"channels", channels},
+                      {"training_utterance", training["utterance"]},
+                      {"held_out_utterance", heldOut["utterance"]},
+                      {"training_end", train->end()},
+                      {"begin", begin},
+                      {"end", begin + frames},
+                      {"sfreq", rate},
+                      {"audio_begin", begin * stride},
+                      {"audio_end", (begin + frames) * stride},
+                      {"audio_sfreq", audio},
+                      {"first_lag", first},
+                      {"last_lag", last},
+                      {"warmup", warmup},
+                      {"ridge", ridge},
+                      {"band_edges_hz", edges},
+                      {"prior_rms", array(prior)},
+                      {"neural_audio", array(waveforms->neural)},
+                      {"prior_audio", array(waveforms->prior)},
+                      {"intelligibility_verified", false}};
+}
+
 CommandOutcome decode_speech(const JSONObject& input, const JSONObject& params, const viz::JobContext& job)
 {
+    if (input["schema"].to_string() == "mne-analyze/speech-synthesis-1") {
+        return decode_synthesis(input, params, job);
+    }
     const auto& training = input["training"];
     const auto& heldOut = input["held_out"];
     const auto unit = input["unit"].to_string();
@@ -849,8 +988,8 @@ void AnalyzeCommands::register_decoding_commands()
         } else if (task == Task::Speech) {
             entry.id = "analyze.decode.speech_envelope";
             entry.label = "Reconstruct speech envelope";
-            entry.description = "Offline backward ridge model on separate training and held-out sensor blocks. Compare against two aligned envelopes. Positive lags use future samples.";
-            entry.result = analyze_result_schema("{job, label}; result: reconstructed envelope, original [begin, end), lookahead_s, correlations and candidate A, B or null. Optional audio_clock checks alignment and drift. Optional attention intervals replace the global choice with balanced accuracy, counts and control correlations by duration. Alternatively retrieval ranks candidate utterances by envelope correlation, separating seen and unseen speakers.");
+            entry.description = "Offline backward ridge model on separate training and held-out sensor blocks. Compare aligned envelopes or synthesize neural and training-only audio with speech-synthesis-1. Positive lags use future samples.";
+            entry.result = analyze_result_schema("{job, label}; result: reconstructed envelope, original [begin, end), lookahead_s, correlations and candidate A, B or null. Optional audio_clock checks alignment and drift. Optional attention intervals replace the global choice with balanced accuracy, counts and control correlations by duration. Alternatively retrieval ranks candidate utterances by envelope correlation, separating seen and unseen speakers. The synthesis schema returns unclipped neural_audio and prior_audio, audio_sfreq in Hz and [audio_begin, audio_end).");
             entry.params = analyze_object_schema(JSONObject{{"file", file}, {"first_lag", integer("First lag", -16383, 16383)}, {"last_lag", integer("Last lag", -16383, 16383)}, {"warmup", integer("Warmup", 0, 16383)}, {"ridge", JSONObject{{"type", "number"}, {"title", "Ridge penalty"}, {"description", "Positive penalty in squared sensor units."}, {"exclusiveMinimum", 0}}}},
                                                  {"file", "first_lag", "last_lag", "ridge"});
             entry.examples = {JSONObject{{"file", "speech.json"}, {"first_lag", -1}, {"last_lag", 1}, {"warmup", 2}, {"ridge", 2.0}}};

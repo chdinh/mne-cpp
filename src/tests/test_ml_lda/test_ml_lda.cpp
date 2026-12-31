@@ -20,6 +20,7 @@
 #include <mne/ml/decoding/eeg_image_retrieval_p.h>
 #include <mne/ml/decoding/speech_envelope_p.h>
 #include <mne/ml/decoding/speech_retrieval_p.h>
+#include <mne/ml/decoding/speech_synthesis_p.h>
 #include <mne/ml/decoding/visual_field_p.h>
 
 //=============================================================================================================
@@ -339,6 +340,66 @@ public:
         MNE_VERIFY(score && std::abs(*score + 1.0) < 1e-14);
         prediction.envelope[1] = std::numeric_limits<double>::infinity();
         MNE_VERIFY(!prediction.correlation(inverted));
+    }
+
+    void speechSynthesis()
+    {
+        using mne::detail::synthesize_speech;
+        std::vector<std::vector<double>> amplitudes{{0.01, 0.04, 0.00, 0.02}, {0.04, 0.02, 0.08, 0.01}};
+        const double prior[]{0.02, 0.04};
+        const double edges[]{200, 1000, 3000};
+        const auto audio = synthesize_speech(amplitudes, prior, edges, 64, 8000);
+        MNE_VERIFY(audio);
+        MNE_COMPARE(audio->neural.size(), 500u);
+        MNE_COMPARE(audio->prior.size(), 500u);
+        // SciPy firwin(127, window="hann", scale=False), unit energy, NumPy valid
+        // convolution, interpolation from frame onsets including the trailing hold.
+        const std::size_t positions[]{0, 63, 125, 373, 499};
+        const double neural[]{0.02862490989716816, 0.09804289165412278, 0.0089630635905185, 0.006521310857473132, 0.027542461126147187};
+        const double control[]{0.01898202444499166, 0.09735664976904121, 0.01726262654857656, -0.005661030214175633, 0.05910608383680002};
+        for (std::size_t i = 0; i < std::size(positions); ++i) {
+            MNE_VERIFY(std::abs(audio->neural[positions[i]] - neural[i]) < 1e-13);
+            MNE_VERIFY(std::abs(audio->prior[positions[i]] - control[i]) < 1e-13);
+        }
+        for (std::size_t band = 0; band < amplitudes.size(); ++band) {
+            std::ranges::fill(amplitudes[band], 2 * prior[band]);
+        }
+        const auto scaled = synthesize_speech(amplitudes, prior, edges, 64, 8000);
+        MNE_VERIFY(scaled && scaled->prior == audio->prior);
+        for (std::size_t t = 0; t < scaled->prior.size(); ++t) {
+            MNE_COMPARE(scaled->neural[t], 2 * scaled->prior[t]);
+        }
+        const double duplicate[]{200, 200, 3000};
+        MNE_VERIFY(!synthesize_speech(amplitudes, prior, duplicate, 64, 8000));
+        MNE_VERIFY(!synthesize_speech(amplitudes, prior, edges, 63, 8000));
+        MNE_VERIFY(!synthesize_speech(amplitudes, prior, edges, 0, 8000));
+        amplitudes[1][0] = -1;
+        MNE_VERIFY(!synthesize_speech(amplitudes, prior, edges, 64, 8000));
+        amplitudes[1][0] = std::numeric_limits<double>::quiet_NaN();
+        MNE_VERIFY(!synthesize_speech(amplitudes, prior, edges, 64, 8000));
+        amplitudes[1].clear();
+        MNE_VERIFY(!synthesize_speech(amplitudes, prior, edges, 64, 8000));
+    }
+
+    void speechBank()
+    {
+        const double train[]{1, -2, 2, -1};
+        const double test[]{0, 3, -2, 4, 1};
+        const double second[]{-2, 4, -4, 2};
+        const std::span<const double> targets[]{train, second};
+        const auto models = SpeechEnvelopeDecoder::fitBank(mne::MatrixView<const double>(train, 1, 4), targets, {64.0, 0, 0, 0, 1.0});
+        MNE_COMPARE(models.size(), 2u);
+        for (std::size_t i = 0; i < models.size(); ++i) {
+            const auto result = models[i].predict(mne::MatrixView<const double>(test, 1, 5), 64.0);
+            MNE_VERIFY(result);
+            // One predictor with sum of squares 10 and unit penalty.
+            const double scale = i == 0 ? 10.0 / 11.0 : -20.0 / 11.0;
+            for (std::size_t t = 0; t < std::size(test); ++t) {
+                MNE_VERIFY(std::abs(result->envelope[t] - test[t] * scale) < 1e-12);
+            }
+        }
+        const std::span<const double> mismatched[]{train, test};
+        MNE_VERIFY(SpeechEnvelopeDecoder::fitBank(mne::MatrixView<const double>(train, 1, 4), mismatched, {64.0, 0, 0, 0, 1.0}).empty());
     }
 
     void speechRetrieval()
@@ -780,4 +841,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestMLLDA, MNE_TEST(imbalancedBatch), MNE_TEST(frozenScoring), MNE_TEST(weightedDrift), MNE_TEST(delayedLabelsAndReplay), MNE_TEST(binaryRecalibration), MNE_TEST(failedUpdatesAreAtomic), MNE_TEST(invalidCalibrationAndPrediction), MNE_TEST(envelopeHeldOutBlock), MNE_TEST(envelopeLagSignAndRidge), MNE_TEST(envelopeCorrelationScaleAndSupport), MNE_TEST(envelopeInvalidInputs), MNE_TEST(attentionWindows), MNE_TEST(envelopeClockAlignment), MNE_TEST(speechRetrieval), MNE_TEST(speechTranscriptErrors), MNE_TEST(eegImageRetrieval), MNE_TEST(visualFieldControls), MNE_TEST(visualTransitionWeighting))
+MNE_TEST_MAIN(TestMLLDA, MNE_TEST(imbalancedBatch), MNE_TEST(frozenScoring), MNE_TEST(weightedDrift), MNE_TEST(delayedLabelsAndReplay), MNE_TEST(binaryRecalibration), MNE_TEST(failedUpdatesAreAtomic), MNE_TEST(invalidCalibrationAndPrediction), MNE_TEST(envelopeHeldOutBlock), MNE_TEST(envelopeLagSignAndRidge), MNE_TEST(envelopeCorrelationScaleAndSupport), MNE_TEST(envelopeInvalidInputs), MNE_TEST(attentionWindows), MNE_TEST(envelopeClockAlignment), MNE_TEST(speechSynthesis), MNE_TEST(speechBank), MNE_TEST(speechRetrieval), MNE_TEST(speechTranscriptErrors), MNE_TEST(eegImageRetrieval), MNE_TEST(visualFieldControls), MNE_TEST(visualTransitionWeighting))

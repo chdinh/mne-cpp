@@ -7,12 +7,15 @@
 import argparse
 import json
 from pathlib import Path
-import sys
-import tempfile
 
 import mne
 import numpy as np
 from scipy import linalg, signal
+
+if __package__:
+    from .run_decoding import run
+else:
+    from run_decoding import run
 
 
 def example():
@@ -155,29 +158,6 @@ def verify(result, expected, path=""):
         np.testing.assert_equal(result, expected, err_msg=path)
 
 
-def run(program, data, params):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workflows"))
-    from run_scenarios import McpSession
-    with tempfile.TemporaryDirectory(prefix="mne-ssvep-") as directory:
-        root = Path(directory)
-        path = root / "trials.json"
-        path.write_text(json.dumps(data, allow_nan=False), encoding="utf-8")
-        session = McpSession(program, root, root, 120, extra_arguments=["--read-root", str(root)])
-        try:
-            def call(command, values):
-                reply = session.call("mne_app_analyze", command, values)
-                if "error" in reply:
-                    raise RuntimeError(reply["error"])
-                return reply["result"]
-            job = call("analyze.decode.ssvep", dict(params, file=str(path)))
-            status = call("app.job", dict(job=str(job["job"]), wait_s=120))
-            if status["state"] != "done":
-                raise RuntimeError(status.get("error", status["state"]))
-            return status["result"]
-        finally:
-            session.close()
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
@@ -201,7 +181,7 @@ if __name__ == "__main__":
     else:
         data = example()
     params = dict(frequencies=args.frequencies, harmonics=args.harmonics, threshold=args.threshold, filter_bank=args.filter_bank)
-    result = run(args.mcp.resolve(strict=True), data, params) if args.mcp else json.loads(args.result.read_text(encoding="utf-8"))
+    result = run(args.mcp.resolve(strict=True), data, params, "analyze.decode.ssvep") if args.mcp else json.loads(args.result.read_text(encoding="utf-8"))
     verify(result, reference(data, params))
     for group in result["durations"]:
         print(f"{group['seconds']:.3g} s held out")

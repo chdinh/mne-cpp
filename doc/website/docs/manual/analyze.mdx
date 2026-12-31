@@ -1209,6 +1209,57 @@ the end. All three means use the same `paired_windows` with defined correlations
 the means are null. This fixed cyclic shift checks sensitivity to alignment. It cannot establish
 statistical significance. The fixture uses simulated data only.
 
+### Synthesize paired audio without a test utterance
+
+Choose **Envelope** with the [noise-vocoder fixture](https://github.com/chdinh/mne-cpp/blob/staging/src/tests/workflows/mne-analyze/speech-synthesis.json).
+Use lags −1 and 1, warmup 2 and ridge `2e-12`. The two 500-sample outputs at 8 kHz check timing
+and amplitude on synthetic data. They establish no intelligibility result.
+
+The `mne-analyze/speech-synthesis-1` schema uses the same command and lag convention as envelope
+reconstruction. Use one participant, condition and sensor modality per job. Split by original
+utterance before filtering, resampling or choosing any training parameters. Check clock alignment
+and drift independently. Prevent leakage through microphones, stimulus channels and muscle artifacts.
+
+- Set `condition` to `perceived`, `overt` or `attempted`. Set `modality` to `eeg`, `ecog` or `seeg` for
+  sensors in volts, or `meg` for sensors in tesla or tesla per metre. Report each combination separately.
+- Choose `audio_sfreq` of 8000 or 16000 Hz and an integer sensor rate `sfreq` that divides it exactly.
+  The sensor and audio sample clocks share a zero point. Use 2–16 contiguous frequency bands with
+  increasing `band_edges_hz` above zero and below the audio Nyquist frequency.
+- Include `begin`, ordered `channels`, sensor `data` and distinct nonnegative integer `utterance` IDs
+  in `training` and `held_out`. The held-out block permits only these four fields.
+- Add `band_rms` to **training only**. Supply one row per band, low to high, in fractions of
+  full scale from 0 to 1. Each value represents RMS over one frame starting at a sensor sample.
+  Document the training audio filters, delay correction and normalization with the split.
+  Use fixed baseline corrections on sensors. Each block needs at least two valid frames.
+
+The decoder subtracts each band's training mean over complete windows, fits ridge weights with
+one shared SVD, restores the mean and floors negative predictions at zero. A 127-tap Hann-windowed
+bandpass filters independent binary noise per band, with unit-energy coefficients. The offline vocoder
+interpolates predicted amplitudes linearly between frame onsets and holds the last value.
+The prior-only control applies the training means to identical seeded carriers.
+`neural_audio` and `prior_audio` contain unclipped mono samples on
+`[audio_begin, audio_end)`. Each output is limited to 65,536 samples.
+Inspect levels before playback and use a common gain if attenuation is necessary.
+
+With NumPy and SciPy installed, run the synthetic check from the repository root.
+It checks all samples and verifies rejection of held-out features, repeated utterances,
+overlapping blocks and inexact sampling ratios.
+
+```sh
+python scripts/ml/check_speech_synthesis.py --mcp /path/to/mne_mcp
+```
+
+Pass `--input`, `--first-lag`, `--last-lag`, `--warmup` and `--ridge` for a local experiment.
+Optionally supply `--write-wav` with a new private directory outside the repository.
+The evaluator opens an optional `--reference` **after** inference and numerical verification.
+Use an independently aligned floating-point mono WAV covering exactly the output interval
+at the same rate. For both conditions it reports waveform RMSE, relative magnitude-spectrum
+error and mean framewise log-spectral distance in dB. Spectral metrics use 32 ms Hann windows,
+50% overlap and zero padding at the boundaries. The log ratio floors magnitudes at 0.00001.
+These scores depend on alignment and cannot establish intelligibility. A qualification study
+also needs prespecified thresholds, independent listeners, randomized blinded transcriptions
+and uncertainty across participants. Keep all recordings and reconstructions outside Git.
+
 ### Retrieve speech clips from reconstructed envelopes
 
 Choose **Envelope** with the [synthetic retrieval fixture](https://github.com/chdinh/mne-cpp/blob/staging/src/tests/workflows/mne-analyze/speech-retrieval.json).
