@@ -1157,17 +1157,17 @@ public:
     void triggerEvidence()
     {
         constexpr std::uint64_t anchor = 9'007'199'254'740'993ULL;
-        const StreamEvent event{anchor + 2, 4, -7};
+        const StreamEvent triggerEvent{anchor + 2, 4, -7};
         ClockModel input{.sfreq = 1000, .rateCorrection = 1.25, .uncertaintyNs = 4.5, .anchorSample = anchor, .anchorHostNs = 20'000'000, .pipelineDelayNs = 1'600'000, .source = ClockSource::Device};
         ClockModel reference{.sfreq = 500, .anchorHostNs = 10'000'000, .source = ClockSource::Lsl};
         const auto map = [&] {
-            return scan_trigger_timing(event, false, {}, {}, input, reference);
+            return scan_trigger_timing(triggerEvent, false, {}, {}, input, reference);
         };
         const auto mapping = map();
         // Physical pulse [20, 23.2) ms. Nearest reference samples to both boundaries are 5 and 7.
         MNE_COMPARE(mapping.sample, 5);
         MNE_COMPARE(mapping.duration, 2);
-        const auto data = scan_trigger_data(event, mapping, "run-1", "task", input, reference);
+        const auto data = scan_trigger_data(triggerEvent, mapping, "run-1", "task", input, reference);
         MNE_COMPARE(data["source_clock"]["anchor_sample"].to_integer(), static_cast<std::int64_t>(anchor));
         MNE_COMPARE(data["source_clock"]["rate_correction"].to_double(), 1.25);
         MNE_COMPARE(data["source_clock"]["uncertainty_ns"].to_double(), 4.5);
@@ -1196,10 +1196,10 @@ public:
         reference.source = ClockSource::Host;
         input.source = ClockSource::Nominal;
         MNE_COMPARE(map().sample, -1);
-        const auto unmapped = scan_trigger_data(event, map(), "run-2", "task", input, reference);
+        const auto unmapped = scan_trigger_data(triggerEvent, map(), "run-2", "task", input, reference);
         MNE_COMPARE(unmapped["trigger"]["domain"].to_string(), "run-2/samples/task");
         MNE_VERIFY(!unmapped.contains("source_clock") && unmapped["duration_samples"].is_null());
-        MNE_COMPARE(scan_trigger_timing(event, true, {}, {}, input, reference).sample, static_cast<std::int64_t>(event.sample));
+        MNE_COMPARE(scan_trigger_timing(triggerEvent, true, {}, {}, input, reference).sample, static_cast<std::int64_t>(triggerEvent.sample));
         const auto large = scan_trigger_data({std::numeric_limits<std::uint64_t>::max(), 0, 7}, {}, "run-2", "task", input, reference);
         MNE_VERIFY(!large.contains("trigger") && large["stream_sample"].is_null());
     }
@@ -1273,10 +1273,10 @@ public:
         auto params = command.examples.front();
         auto slot = params["slots"][0].to_object();
         auto alpha = slot["alpha"].to_object();
-        const auto run = [&](int sample, int version) {
-            alpha["sample"] = sample;
+        const auto run = [&](int sampleIndex, int version) {
+            alpha["sample"] = sampleIndex;
             alpha["version"] = version;
-            slot["sample"] = sample;
+            slot["sample"] = sampleIndex;
             slot["alpha"] = alpha;
             params["slots"] = JSONArray{slot};
             return command.handler(params);
