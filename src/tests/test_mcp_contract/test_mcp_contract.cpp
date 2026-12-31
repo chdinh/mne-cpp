@@ -1485,10 +1485,13 @@ Contract analyze_contract()
                {"analyze.coreg.fiducials", JSONObject{{"source", "estimated"}}},
                {"analyze.coreg.fiducials.save", JSONObject{{"file", "subjects/sample/bem/sample-fiducials.fif"}, {"overwrite", true}}},
                {"analyze.project.write", JSONObject{{"file", "session.mna"}}}};
+    // Exercise undo and redo with the newly computed estimate still open. Opening
+    // another project later invalidates the branch and must refuse a stale undo.
+    c.last = {"app.save", "app.open"};
     // The sample data with the raw recording and an estimate file, the subject, the estimate and its labels; the anatomy
     // and the forward model, the covariance and the inverse operator made (their jobs run to the end); then the rest
     c.first = {"analyze.file.open", "analyze.subject.open", "analyze.file.subject",
-               "analyze.results.apply_inverse", "analyze.results.report", "analyze.labels.list", "analyze.labels.time_courses", "analyze.connectivity.compute",
+               "analyze.results.apply_inverse", "edit.undo", "edit.redo", "analyze.results.report", "analyze.labels.list", "analyze.labels.time_courses", "analyze.connectivity.compute",
                "analyze.anatomy.source_space", "analyze.anatomy.bem_model", "analyze.anatomy.bem_solution", "analyze.forward.compute",
                "analyze.covariance.compute", "analyze.inverse.make", "analyze.dipoles.load",
                "analyze.dipoles.fit", "analyze.dipoles.keep"};
