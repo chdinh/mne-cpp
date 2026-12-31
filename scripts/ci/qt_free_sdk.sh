@@ -90,7 +90,23 @@ MCP="$BUILD_DIR/out/bin/mne_mcp"
 if [[ "$OSTYPE" != msys* && "$OSTYPE" != cygwin* ]]; then
     export MNE_CPP_SETTINGS_DIR="$WORK_DIR/settings"
     mcp_status=0
+    sample="$REPO_ROOT/resources/data/mne-cpp-test-data/MEG/sample"
+    evoked="$sample/sample_audvis-ave.fif"
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+        command -v npx >/dev/null || { echo "error: MCP Inspector needs npx" >&2; exit 1; }
+        [[ -s "$evoked" ]] || { echo "error: MCP Inspector needs $evoked" >&2; exit 1; }
+    fi
     if [[ "${MNE_CI_MCP_INSPECTOR:-1}" != 0 ]] && command -v npx > /dev/null; then
+        # Drive the installed command spelling with the reference client. Only the sample directory is readable.
+        if [[ -s "$evoked" ]]; then
+            npx -y @modelcontextprotocol/inspector@2.18.0 --cli -e "MNE_CPP_SETTINGS_DIR=$MNE_CPP_SETTINGS_DIR" \
+                "$BUILD_DIR/out/bin/mne" mcp --no-apps --read-root "$sample" \
+                --method tools/call --tool-name mne_tool_evoked_data_summary --tool-arg "meas=$evoked" \
+                > "$WORK_DIR/mcp-evoked.json"
+            "$PYTHON" "$REPO_ROOT/scripts/ci/check_mcp_evoked_sample.py" "$WORK_DIR/mcp-evoked.json"
+        else
+            echo "MCP sample check skipped: install mne-cpp-test-data to supply $evoked" >&2
+        fi
         # Before anything runs: the commands of MNE Scan come from its registry export (mne_scan --registry-json) and
         # the command-line tools from their --describe-json (D50)
         npx -y @modelcontextprotocol/inspector@2.18.0 --cli -e "MNE_CPP_SETTINGS_DIR=$MNE_CPP_SETTINGS_DIR" "$MCP" \
