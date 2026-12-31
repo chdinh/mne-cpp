@@ -126,6 +126,13 @@ void TestMneAcqLatency::reportsTheAmplifierToOutputLatency()
 
 void TestMneAcqLatency::refusesBadArguments()
 {
+    // Rounding down to zero blocks would request an unbounded run.
+    const BenchRun tiny = runBench({"--json", "--latency", "synthetic", "--paced-seconds", "0.00001"});
+    MNE_VERIFY(tiny.exitCode == 1 && tiny.out.empty());
+    const auto error = mne::JSONDocument::from_json(tiny.err).object();
+    MNE_COMPARE(error.value("code").to_std_string(), std::string("usage"));
+    MNE_VERIFY(error.value("message").to_std_string().contains("device block"));
+
     const std::array<std::pair<mne::StringList, std::string>, 3> cases{{
         {{"--latency", "lsl"}, "does not record its output back"},
         {{"--latency", "synthetic", "--rows", "decode_"}, "--latency excludes --rows and --soak"},

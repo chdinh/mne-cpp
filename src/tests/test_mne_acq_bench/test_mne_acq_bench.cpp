@@ -103,6 +103,7 @@ class TestMneAcqBench
 public:
     void reportsTheConfiguredRates();
     void measuresTheSelectedRows();
+    void reportsStructuredMeasurements();
     void refusesBadArguments();
 
 private:
@@ -214,10 +215,48 @@ void TestMneAcqBench::measuresTheSelectedRows()
 
 //=============================================================================================================
 
+void TestMneAcqBench::reportsStructuredMeasurements()
+{
+    const std::string path = mne::utf8_from_path(m_dir.file_path("paced measurements.json"));
+    const std::string rowName = "paced_float32_64_ch_1_khz";
+    const auto run = runBench({"--json", "--quick", "--repeats", "1", "--rows", rowName, "--paced-seconds", "0.125", "--report", path});
+    MNE_VERIFY2(run.exitCode == 0, run.err);
+    const auto report = mne::JSONDocument::from_json(run.out).object();
+    MNE_COMPARE(report.value("mode").to_std_string(), std::string("benchmark"));
+    MNE_COMPARE(report.value("report").to_std_string(), path);
+    MNE_VERIFY(report.value("integrity_passed").to_bool());
+    const auto rows = rowsOf(report);
+    MNE_COMPARE(rows.size(), std::size_t{1});
+    MNE_VERIFY(rows.contains(rowName));
+    const auto& row = rows.at(rowName);
+    MNE_COMPARE(row.value("samples").to_int(), 125);
+    MNE_COMPARE(row.value("blocks").to_int(), 125);
+    MNE_COMPARE(row.value("lost").to_int(-1), 0);
+    const double measured = row.value("value").to_double();
+    MNE_VERIFY(measured > 0 && measured <= 125.0 / 124.0 * (1.0 + 1e-9));
+    MNE_COMPARE(row.value("met_target").to_bool(), measured >= 0.99);
+    MNE_COMPARE(report.value("targets_met").to_bool(), measured >= 0.99);
+    MNE_COMPARE(mne::JSONDocument(readReport(path)).to_json(), mne::JSONDocument(report).to_json());
+
+    // Reject the alias before opening the input or truncating the report.
+    const auto alias = runBench({"--json", "--soak", "fiff", "--fiff", path, "--report", path});
+    MNE_VERIFY(alias.exitCode == 1 && alias.out.empty());
+    const auto error = mne::JSONDocument::from_json(alias.err).object();
+    MNE_COMPARE(error.value("code").to_std_string(), std::string("usage"));
+    MNE_VERIFY(error.value("message").to_std_string().contains("distinct"));
+    MNE_COMPARE(mne::JSONDocument(readReport(path)).to_json(), mne::JSONDocument(report).to_json());
+}
+
+//=============================================================================================================
+
 void TestMneAcqBench::refusesBadArguments()
 {
     const std::string unwritable = mne::utf8_from_path(m_dir.file_path("no_such_dir/report.json"));
-    const std::array<std::pair<mne::StringList, std::string>, 6> cases{{
+    const std::array<std::pair<mne::StringList, std::string>, 10> cases{{
+        {{"--paced-seconds", "nan"}, "--paced-seconds needs a positive number"},
+        {{"--paced-seconds", "1e30"}, "clock range"},
+        {{"--repeats", "2147483647"}, "too large"},
+        {{"--soak", "synthetic", "--soak-min-rate", "nan"}, "--soak-min-rate needs a fraction"},
         {{"--repeats", "0"}, "--repeats needs a positive integer"},
         {{"--repeats", "x"}, "--repeats needs a positive integer"},
         {{"--paced-seconds", "0"}, "--paced-seconds needs a positive number"},
@@ -232,4 +271,4 @@ void TestMneAcqBench::refusesBadArguments()
     }
 }
 
-MNE_TEST_MAIN(TestMneAcqBench, MNE_TEST(reportsTheConfiguredRates), MNE_TEST(measuresTheSelectedRows), MNE_TEST(refusesBadArguments))
+MNE_TEST_MAIN(TestMneAcqBench, MNE_TEST(reportsTheConfiguredRates), MNE_TEST(measuresTheSelectedRows), MNE_TEST(reportsStructuredMeasurements), MNE_TEST(refusesBadArguments))

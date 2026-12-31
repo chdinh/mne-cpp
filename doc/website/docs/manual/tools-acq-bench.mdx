@@ -23,10 +23,28 @@ graph, with the output recorded back on the device's clock, and the time of ever
 ## Usage
 
 ```bash
-mne_acq_bench [--quick] [--repeats n] [--paced-seconds s] [--rows prefixes] [--json file]
-mne_acq_bench --soak <sources> [--paced-seconds s] [--soak-gap n] [--soak-min-rate fraction] [--fiff file] [--json file]
-mne_acq_bench --latency synthetic [--paced-seconds s] [--json file]
+mne_acq_bench [--quick] [--repeats n] [--paced-seconds s] [--rows prefixes] [--json] [--report file]
+mne_acq_bench --soak <sources> [--paced-seconds s] [--soak-gap n] [--soak-min-rate fraction] [--fiff file] [--json] [--report file]
+mne_acq_bench --latency synthetic [--paced-seconds s] [--json] [--report file]
 ```
+
+For a short check with a known sample count, run
+
+```bash
+mne_acq_bench --quick --repeats 1 --rows paced_float32_64_ch_1_khz \
+  --paced-seconds 0.125 --json --report paced-report.json
+```
+
+This checks 125 one-sample blocks on each of 64 channels. Read `integrity_passed`
+to check sample delivery and `targets_met` to check performance. A delayed
+reader can receive every sample and still miss its rate target. Each row with
+a target reports `met_target`. The AcqBench CI job checks those targets and
+regressions on repeated runs. A short local check does not qualify a device.
+
+The `mode` field identifies a `benchmark`, `soak` or `latency` result.
+Soak and latency reports include `passed` and detailed counts. When an
+integrity check fails, the command still emits the measurements and exits
+with status 1. In JSON mode, errors are written to standard error.
 
 ## Options
 
@@ -34,7 +52,8 @@ mne_acq_bench --latency synthetic [--paced-seconds s] [--json file]
 |---|---|
 | `--quick` | Short runs (about 10 s), for CI regression checks; soak runs last 2 s instead of 10 s |
 | `--repeats <n>` | Runs per measurement (default 3); every value is the best of them |
-| `--json <file>` | Also write the results as JSON |
+| `--json` | Print one JSON result to standard output. Use `--describe-json` for the schema. |
+| `--report <file>` | Save the same result to a file. The earlier `--json <file>` syntax still writes a report and prints a table. |
 | `--paced-seconds <s>` | Duration of each paced run, of each soak run and of a latency run (default 10, or 2 with `--quick`), e.g. 600 for a 10-minute soak |
 | `--rows <prefixes>` | Measure only the rows whose names start with one of these comma-separated prefixes, e.g. `paced_,decode_int16` |
 | `--soak <sources>` | Soak runs instead of the rows: `synthetic`, `fiff`, `lsl`, comma-separated, or `all` |

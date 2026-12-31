@@ -271,6 +271,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     (work / "points.txt").write_text("0.01 -0.02 0.03\n", encoding="utf-8")
     (work / "empty.mna").write_text('{"mna_version":"1.0","name":"empty","pipeline":[]}', encoding="utf-8")
     return {
+        "mne_acq_bench": ["--quick", "--repeats", "1", "--rows", "paced_float32_64_ch_1_khz",
+                          "--paced-seconds", "0.125", "--report", "paced-report.json"],
         "mne_add_to_meas_info": ["--add", str(preproc / "meas_add.fif"), "--dest", "add-raw.fif"],
         "mne_average_estimates": ["--desc", "weights.txt", "--out", "weighted-lh.stc"],
         "mne_make_uniform_stc": ["--src", str(forward / "fwd-src.fif"), "--val", "2.5", "--out", "uniform.stc"],
@@ -440,6 +442,8 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
     lead_field = {"channels": 18, "sources": 8, "lead_field_columns": 24, "fiff_coord_frame": 4,
                   "fixed_orientation": False, "gradients": False}
     expected = {
+        "mne_acq_bench": {"tool": "mne_acq_bench", "mode": "benchmark", "quick": True, "repeats": 1,
+                          "paced_seconds": 0.125, "report": "paced-report.json", "integrity_passed": True},
         "mne_add_to_meas_info": {"file": "add-raw.fif", "tags_added": 6},
         "mne_add_triggers": {"file": "trigger-raw.fif", "channel": "STI 014", "first_sample": 50, "last_sample": 1649,
                              "triggers_added": 2},
@@ -606,6 +610,22 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         blocks = recording(original)
         if not blocks or recording(cleaned) != blocks:
             return "FIFF first sample, data buffers or skip markers changed during anonymization"
+        return None
+    if name == "mne_acq_bench":
+        if json.loads((work / result["report"]).read_text(encoding="utf-8")) != result:
+            return "saved acquisition measurements differ from stdout"
+        if len(result["metrics"]) != 1:
+            return "expected just the selected 64-channel paced row"
+        row = result["metrics"][0]
+        if (row["name"] != "paced_float32_64_ch_1_khz" or row["samples"] != 125 or row["blocks"] != 125
+                or row["lost"] != 0 or row["unit"] != "kS/s per ch" or row["better"] != "higher"
+                or row["target"] != 0.99):
+            return "expected 125 one-sample blocks per channel at 1 kHz without loss"
+        # Block zero is immediately available. Block 124 cannot arrive before
+        # 124 ms. AcqBench separately enforces the actual performance targets.
+        if (not 0 < row["value"] <= 125 / 124 * (1 + 1e-9)
+                or row["met_target"] != (row["value"] >= 0.99) or row["met_target"] != result["targets_met"]):
+            return "invalid paced rate or incorrect acquisition target status"
         return None
     if name == "mne_inverse_pipeline":
         if not {"ipc_command", "make_inverse_operator", "apply_inverse"}.issubset(result["operators"]):

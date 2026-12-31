@@ -39,6 +39,7 @@
 #include <atomic>
 #include <bit>
 #include <chrono>
+#include <cmath>
 #include <complex>
 #include <cstdint>
 #include <cstdio>
@@ -49,6 +50,7 @@
 #include <format>
 #include <fstream>
 #include <initializer_list>
+#include <limits>
 #include <optional>
 #include <random>
 #include <string>
@@ -814,6 +816,71 @@ std::vector<std::string> splitList(const std::string& text)
     return items;
 }
 
+// Keep --json FILE for earlier scripts and CI. A standalone --json
+// requests the same stdout contract as the other tools.
+void parse_arguments(CommandLineParser& parser, int argc, char* argv[])
+{
+    std::vector<std::string> arguments(argv, argv + argc);
+    for (int i = 1; i < argc; ++i) {
+        auto& arg = arguments[i];
+        if ((arg == "--json" || arg == "-json") && i + 1 < argc && !arguments[i + 1].starts_with("-"))
+            arg = "--report";
+        else if (arg.starts_with("--json=") || arg.starts_with("-json="))
+            arg = "--report" + arg.substr(arg.find('='));
+    }
+    std::vector<const char*> pointers;
+    for (const auto& arg : arguments)
+        pointers.push_back(arg.c_str());
+    parser.process(argc, pointers.data(), "mne_acq_bench", MNE_CPP_VERSION);
+}
+
+//=============================================================================================================
+
+JSONObject result_schema()
+{
+    const JSONObject text{{"type", "string"}}, flag{{"type", "boolean"}}, number{{"type", "number"}}, count{{"type", "integer"}, {"minimum", 0}};
+    const JSONObject seconds{{"type", "number"}, {"x-unit", "s"}}, micros{{"type", "number"}, {"x-unit", "us"}}, hz{{"type", "number"}, {"x-unit", "Hz"}};
+    const JSONObject violations{{"type", "array"}, {"items", text}};
+    const JSONObject metric{{"type", "object"},
+                            {"properties", JSONObject{{"name", text}, {"unit", text}, {"value", number}, {"better", JSONObject{{"enum", JSONArray{"higher", "lower"}}}}, {"target", number}, {"met_target", flag}, {"samples", count}, {"blocks", count}, {"lost", count}}},
+                            {"required", JSONArray{"name", "unit", "value", "better", "target"}}};
+    const JSONObject run{{"type", "object"},
+                         {"properties", JSONObject{{"source", text}, {"uri", text}, {"gap_run", flag}, {"channels", count}, {"nominal_rate", hz}, {"rate", hz}, {"seconds", seconds}, {"committed", count}, {"samples", count}, {"blocks", count}, {"lost", count}, {"reported", count}, {"unreported", count}, {"upstream", count}, {"gaps", count}, {"index_skipped", count}, {"requested_gap", count}, {"injected", count}, {"mismatched", count}, {"overruns", count}, {"passed", flag}, {"violations", violations}}},
+                         {"required", JSONArray{"source", "uri", "gap_run", "channels", "nominal_rate", "rate", "seconds", "committed", "samples", "blocks", "lost", "reported", "unreported", "upstream", "gaps", "index_skipped", "requested_gap", "injected", "mismatched", "overruns", "passed", "violations"}}};
+    const JSONObject timing{{"type", "object"},
+                            {"properties", JSONObject{{"count", count}, {"min_us", micros}, {"p50_us", micros}, {"p99_us", micros}, {"p999_us", micros}, {"max_us", micros}, {"mean_us", micros}, {"calls", count}, {"overruns", count}, {"budget_us", micros}}},
+                            {"required", JSONArray{"count", "min_us", "p50_us", "p99_us", "p999_us", "max_us", "mean_us"}}};
+    const JSONObject properties{{"tool", JSONObject{{"const", "mne_acq_bench"}}}, {"version", text}, {"build", text}, {"threads", count}, {"mode", JSONObject{{"enum", JSONArray{"benchmark", "soak", "latency"}}}}, {"report", text}, {"quick", flag}, {"repeats", count}, {"paced_seconds", seconds}, {"integrity_passed", flag}, {"targets_met", flag}, {"metrics", JSONObject{{"type", "array"}, {"items", metric}, {"minItems", 1}}}, {"seconds", seconds}, {"gap", count}, {"min_rate", number}, {"passed", flag}, {"runs", JSONObject{{"type", "array"}, {"items", run}, {"minItems", 1}}}, {"source", text}, {"uri", text}, {"sfreq", hz}, {"block", count}, {"block_us", micros}, {"triggers", count}, {"pulses", count}, {"matched", count}, {"missed", count}, {"spurious", count}, {"missed_percent", number}, {"spurious_percent", number}, {"late_writes", count}, {"late_commits", count}, {"blocks", count}, {"overloads", count}, {"block_budget_us", micros}, {"lost_samples", count}, {"lost_timings", count}, {"cycle_counter", flag}, {"end_to_end", timing}, {"graph", timing}, {"nodes", JSONObject{{"type", "object"}, {"additionalProperties", timing}}}, {"violations", violations}};
+    const auto mode = [](const char* name, const JSONArray& required) {
+        return JSONObject{{"properties", JSONObject{{"mode", JSONObject{{"const", name}}}}}, {"required", required}};
+    };
+    return JSONObject{{"type", "object"}, {"properties", properties}, {"required", JSONArray{"tool", "version", "build", "threads", "mode"}}, {"oneOf", JSONArray{mode("benchmark", {"quick", "repeats", "paced_seconds", "metrics", "integrity_passed", "targets_met"}), mode("soak", {"seconds", "gap", "min_rate", "passed", "runs"}), mode("latency", {"source", "uri", "seconds", "sfreq", "block", "block_us", "triggers", "pulses", "matched", "missed", "spurious", "missed_percent", "spurious_percent", "late_writes", "late_commits", "blocks", "overloads", "block_budget_us", "lost_samples", "lost_timings", "cycle_counter", "end_to_end", "graph", "nodes", "passed", "violations"})}}};
+}
+
+//=============================================================================================================
+
+int publish_report(const CommandLineParser& parser, JSONObject report, std::string_view failure = {})
+{
+    report.insert("tool", "mne_acq_bench");
+    report.insert("version", MNE_CPP_VERSION);
+    report.insert("build", acq_build_hash());
+    report.insert("threads", static_cast<int>(std::thread::hardware_concurrency()));
+    if (parser.is_set("report")) {
+        const auto path = parser.value("report");
+        report.insert("report", path);
+        std::ofstream file(path_from_utf8(path), std::ios::binary | std::ios::trunc);
+        file << JSONDocument(report).to_json();
+        file.close();
+        if (!file)
+            return parser.fail("io", std::format("Cannot write {}", path));
+    }
+    // Preserve the measurements and any loss counts even if integrity failed.
+    parser.print_result(report);
+    return failure.empty() ? 0 : parser.fail("computation", failure);
+}
+
+//=============================================================================================================
+
 #if defined(MNE_ACQ_BENCH_ENGINE)
 /** Prints a distribution of durations in microseconds. */
 void printSummary(std::string_view name, const DurationSummary& s)
@@ -825,96 +892,71 @@ void printSummary(std::string_view name, const DurationSummary& s)
                  us(s.p999), us(s.max));
 }
 
-/** Runs the latency graph of @p latency, prints its distributions and writes @p json if not empty. @return The exit code. */
-int latencyMode(const acqbench::LatencySettings& latency, const std::string& json)
+int latency_mode(const acqbench::LatencySettings& latency, const CommandLineParser& parser)
 {
-    std::println("mne_acq_bench {} (mne_acq {}) engine latency, {} for {} s, block {} at {} Hz, cycle counter: {}", MNE_CPP_VERSION,
-                 acq_build_hash(), latency.source, latency.seconds, latency.block, latency.sfreq, CycleClock::hardware() ? "yes" : "no");
-    std::fflush(stdout);
+    if (!parser.json_output()) {
+        std::println("mne_acq_bench {} (mne_acq {}) engine latency, {} for {} s, block {} at {} Hz, cycle counter: {}", MNE_CPP_VERSION,
+                     acq_build_hash(), latency.source, latency.seconds, latency.block, latency.sfreq, CycleClock::hardware() ? "yes" : "no");
+        std::fflush(stdout);
+    }
     const acqbench::LatencyResult r = acqbench::runLatency(latency);
-    std::println("  {} triggers, {} pulses, {} paired, {} missed, {} spurious ({} not written in time, {} committed too late); "
-                 "{} blocks, {} over the block budget",
-                 r.triggers, r.pulses, r.matched, r.missed, r.spurious, r.lateWrites, r.lateCommits, r.blocks, r.overloads);
-    printSummary("end to end", r.endToEnd);
-    printSummary("graph", r.graph);
-    for (const acqbench::LatencyNodeTiming& node : r.nodes) {
-        printSummary(node.id, node.timing);
-    }
-    for (const std::string& violation : r.violations) {
-        std::println("    {}", violation);
-    }
-    std::fflush(stdout);
-    if (!json.empty()) {
-        JSONObject report = acqbench::latencyJson(r);
-        report.insert("tool", "mne_acq_bench");
-        report.insert("mode", "latency");
-        report.insert("version", MNE_CPP_VERSION);
-        report.insert("build", acq_build_hash());
-        report.insert("threads", static_cast<int>(std::thread::hardware_concurrency()));
-        std::ofstream file(path_from_utf8(json), std::ios::binary | std::ios::trunc);
-        file << JSONDocument(report).to_json();
-        if (!file.flush()) {
-            Log::critical("Cannot write {}", json);
-            return 1;
+    if (!parser.json_output()) {
+        std::println("  {} triggers, {} pulses, {} paired, {} missed, {} spurious ({} not written in time, {} committed too late); "
+                     "{} blocks, {} over the block budget",
+                     r.triggers, r.pulses, r.matched, r.missed, r.spurious, r.lateWrites, r.lateCommits, r.blocks, r.overloads);
+        printSummary("end to end", r.endToEnd);
+        printSummary("graph", r.graph);
+        for (const acqbench::LatencyNodeTiming& node : r.nodes) {
+            printSummary(node.id, node.timing);
         }
+        for (const std::string& violation : r.violations) {
+            std::println("    {}", violation);
+        }
+        std::fflush(stdout);
     }
-    if (!r.violations.empty()) {
-        Log::critical("The latency run failed");
-        return 1;
-    }
-    return 0;
+    JSONObject report = acqbench::latencyJson(r);
+    report.insert("mode", "latency");
+    return publish_report(parser, report, r.violations.empty() ? "" : "The latency run failed");
 }
 #endif
 
-/** Runs the soak of @p soak, prints a line per run and writes @p json if not empty. @return The exit code. */
-int soakMode(const acqbench::SoakSettings& soak, const std::string& json)
+int soak_mode(const acqbench::SoakSettings& soak, const CommandLineParser& parser)
 {
-    std::println("mne_acq_bench {} (mne_acq {}) soak, {} s per run{}", MNE_CPP_VERSION, acq_build_hash(), soak.seconds,
-                 soak.gap > 0 ? std::format(", dropping {} samples on purpose", soak.gap) : std::string());
-    std::fflush(stdout);
+    if (!parser.json_output()) {
+        std::println("mne_acq_bench {} (mne_acq {}) soak, {} s per run{}", MNE_CPP_VERSION, acq_build_hash(), soak.seconds,
+                     soak.gap > 0 ? std::format(", dropping {} samples on purpose", soak.gap) : std::string());
+        std::fflush(stdout);
+    }
     const std::vector<acqbench::SoakResult> results = acqbench::runSoak(soak);
     JSONArray runs;
     bool passed = true;
     for (const acqbench::SoakResult& r : results) {
-        std::println("  {:<10} {:>5} ch x {:>8.1f} Hz {:>7.1f} s  samples {:>10}  blocks {:>8}  lost {:>6}  reported {:>6}  "
-                     "unreported {:>3}  gaps {:>2}{}  {}",
-                     r.source, r.channels, r.nominalRate, r.seconds, r.samples, r.blocks, r.lost, r.reported, r.unreported(),
-                     r.gaps, r.gapRun ? std::format("  injected {:>6}", r.injected) : std::string(),
-                     r.violations.empty() ? "passed" : "FAILED");
-        for (const std::string& violation : r.violations) {
-            std::println("    {}", violation);
+        if (!parser.json_output()) {
+            std::println("  {:<10} {:>5} ch x {:>8.1f} Hz {:>7.1f} s  samples {:>10}  blocks {:>8}  lost {:>6}  reported {:>6}  "
+                         "unreported {:>3}  gaps {:>2}{}  {}",
+                         r.source, r.channels, r.nominalRate, r.seconds, r.samples, r.blocks, r.lost, r.reported, r.unreported(),
+                         r.gaps, r.gapRun ? std::format("  injected {:>6}", r.injected) : std::string(),
+                         r.violations.empty() ? "passed" : "FAILED");
+            for (const std::string& violation : r.violations) {
+                std::println("    {}", violation);
+            }
         }
         passed &= r.violations.empty();
         runs.append(acqbench::soakJson(r));
     }
     std::fflush(stdout);
-    if (!json.empty()) {
-        const JSONObject report{{"tool", "mne_acq_bench"},
-                                {"mode", "soak"},
-                                {"version", MNE_CPP_VERSION},
-                                {"build", acq_build_hash()},
-                                {"seconds", soak.seconds},
-                                {"gap", soak.gap},
-                                {"min_rate", soak.minRate},
-                                {"threads", static_cast<int>(std::thread::hardware_concurrency())},
-                                {"passed", passed},
-                                {"runs", runs}};
-        std::ofstream file(path_from_utf8(json), std::ios::binary | std::ios::trunc);
-        file << JSONDocument(report).to_json();
-        if (!file.flush()) {
-            Log::critical("Cannot write {}", json);
-            return 1;
-        }
-    }
-    if (!passed) {
-        Log::critical("A soak run lost samples without reporting them, delivered wrong data or missed its rate");
-        return 1;
-    }
-    return 0;
+    const JSONObject report{{"mode", "soak"}, {"seconds", soak.seconds}, {"gap", soak.gap}, {"min_rate", soak.minRate}, {"passed", passed}, {"runs", runs}};
+    return publish_report(parser, report, passed ? "" : "A soak run lost samples without reporting them, delivered wrong data or missed its rate");
 }
 
-bool writeJson(const std::string& path, const std::vector<Metric>& metrics, const Settings& s)
+bool met_target(const Metric& metric)
 {
+    return metric.value >= 0.0 && (metric.higherIsBetter ? metric.value >= metric.target : metric.value <= metric.target);
+}
+
+JSONObject benchmark_report(const std::vector<Metric>& metrics, const Settings& s, bool lost)
+{
+    bool targetsMet = true;
     JSONArray list;
     for (const Metric& m : metrics) {
         JSONObject metric{{"name", m.name},
@@ -922,24 +964,18 @@ bool writeJson(const std::string& path, const std::vector<Metric>& metrics, cons
                           {"unit", m.unit},
                           {"better", m.higherIsBetter ? "higher" : "lower"},
                           {"target", m.target}};
+        if (m.target > 0.0) {
+            metric.insert("met_target", met_target(m));
+            targetsMet &= met_target(m);
+        }
         if (m.counts) {
-            metric.insert("samples", static_cast<double>(m.counts->samples));
-            metric.insert("blocks", static_cast<double>(m.counts->blocks));
-            metric.insert("lost", static_cast<double>(m.counts->lost));
+            metric.insert("samples", m.counts->samples);
+            metric.insert("blocks", m.counts->blocks);
+            metric.insert("lost", m.counts->lost);
         }
         list.append(metric);
     }
-    const JSONObject report{{"tool", "mne_acq_bench"},
-                            {"version", MNE_CPP_VERSION},
-                            {"build", acq_build_hash()},
-                            {"quick", s.quick},
-                            {"repeats", s.repeats},
-                            {"paced_seconds", s.pacedSeconds},
-                            {"threads", static_cast<int>(std::thread::hardware_concurrency())},
-                            {"metrics", list}};
-    std::ofstream file(path_from_utf8(path), std::ios::binary | std::ios::trunc);
-    file << JSONDocument(report).to_json();
-    return static_cast<bool>(file.flush());
+    return JSONObject{{"mode", "benchmark"}, {"quick", s.quick}, {"repeats", s.repeats}, {"paced_seconds", s.pacedSeconds}, {"metrics", list}, {"integrity_passed", !lost}, {"targets_met", targetsMet}};
 }
 } // namespace
 
@@ -961,13 +997,15 @@ int main(int argc, char* argv[])
     parser.add_help_option();
     parser.add_version_option();
     parser.add_option({{"quick"}, "Short runs (about 10 s), for CI regression checks.", {}, {}});
-    parser.add_option({{"repeats"}, "Runs per measurement.", "n", "3"});
-    parser.add_option({{"json"}, "Also write the results as JSON.", "file", {}});
+    parser.add_option({{"repeats"}, "Runs per measurement.", "n", "3", CommandLineValueInfo::integer(1, std::numeric_limits<int>::max() / 8)});
+    parser.add_json_option(result_schema());
+    parser.add_option({{"report"}, "Write the JSON report to a file (also accepts legacy --json FILE).", "file", {}, CommandLineValueInfo::output_file()});
     parser.add_option({{"paced-seconds"},
                        "Duration of each paced run and of each --soak run, e.g. 600 for a 10-minute soak (default 10, or 2 "
                        "with --quick).",
                        "s",
-                       {}});
+                       {},
+                       CommandLineValueInfo::number(0)});
     parser.add_option({{"rows"},
                        "Measure only these rows: comma-separated name prefixes, e.g. paced_,decode_int16 (default all). "
                        "The JSON report gives the samples, blocks and lost samples of single stream runs.",
@@ -984,13 +1022,15 @@ int main(int argc, char* argv[])
                        "With --soak: drop this many samples on purpose in every run (synthetic and fiff: rounded up to "
                        "whole blocks of 64) and check that exactly they are reported, as one discontinuity.",
                        "n",
-                       {}});
+                       {},
+                       CommandLineValueInfo::integer(1)});
     parser.add_option({{"soak-min-rate"},
                        "With --soak: fail a run that commits fewer samples per second than this fraction of the nominal "
                        "rate (0 = no rate check, e.g. for short runs on a shared test runner; gap runs never check it).",
                        "fraction",
-                       "0.98"});
-    parser.add_option({{"fiff"}, "Raw FIFF file that the fiff:// soak replays in a loop.", "file", {}});
+                       "0.98",
+                       CommandLineValueInfo::number(0, 1)});
+    parser.add_option({{"fiff"}, "Raw FIFF file that the fiff:// soak replays in a loop.", "file", {}, CommandLineValueInfo::input_file()});
     parser.add_option({{"latency"},
                        "Engine latency instead of the rows: runs the graph replay -> filter -> trigger on the source "
                        "(synthetic, whose trigger output is recorded back) for --paced-seconds and reports the "
@@ -999,88 +1039,97 @@ int main(int argc, char* argv[])
                        "counted (scripts/quality/check_latency_budget.py gates them); exit code 1 when nothing was "
                        "paired or a sample was lost. --json writes the report. Needs a build with mne_engine.",
                        "source",
-                       {}});
+                       {},
+                       CommandLineValueInfo::one_of({"synthetic"})});
     // It acquires from devices to measure them: acquisition goes through MNE Scan, observe-only for agents (D23)
     parser.set_effects({"acquire", "write_file"});
-    parser.process(argc, argv, "mne_acq_bench", MNE_CPP_VERSION);
+    parse_arguments(parser, argc, argv);
+    if (parser.is_set("report")) {
+        const auto output = path_from_utf8(parser.value("report"));
+        std::error_code ec;
+        if (output.empty())
+            return parser.fail("usage", "--report needs an output filename.");
+        if (parser.is_set("fiff") && std::filesystem::equivalent(output, path_from_utf8(parser.value("fiff")), ec))
+            return parser.fail("usage", "Choose a report path distinct from the recording in --fiff.");
+    }
 
     Settings settings;
     settings.quick = parser.is_set("quick");
     const std::optional<int> repeats = to_int(parser.value("repeats"));
     if (!repeats || *repeats < 1) {
-        Log::critical("--repeats needs a positive integer, got '{}'", parser.value("repeats"));
-        return 1;
+        return parser.fail("usage", std::format("--repeats needs a positive integer, got '{}'", parser.value("repeats")));
     }
+    // The stream throughput trials use eight runs per repeat.
+    if (*repeats > std::numeric_limits<int>::max() / 8)
+        return parser.fail("usage", "--repeats is too large for the stream measurement count.");
     settings.repeats = *repeats;
+    settings.pacedSeconds = settings.quick ? 2.0 : 10.0;
     if (parser.is_set("paced-seconds")) {
         const std::optional<double> seconds = to_double(parser.value("paced-seconds"));
-        if (!seconds || *seconds <= 0.0) {
-            Log::critical("--paced-seconds needs a positive number, got '{}'", parser.value("paced-seconds"));
-            return 1;
+        if (!seconds || !std::isfinite(*seconds) || *seconds <= 0.0) {
+            return parser.fail("usage", std::format("--paced-seconds needs a positive number, got '{}'", parser.value("paced-seconds")));
         }
+        if (*seconds >= static_cast<double>(std::numeric_limits<std::int64_t>::max()) / 1e9)
+            return parser.fail("usage", "--paced-seconds exceeds the nanosecond clock range.");
         settings.pacedSeconds = *seconds;
     }
     if (parser.is_set("rows")) {
         settings.rows = splitList(parser.value("rows"));
         if (settings.rows.empty()) {
-            Log::critical("--rows needs at least one row name prefix");
-            return 1;
+            return parser.fail("usage", "--rows needs at least one row name prefix");
         }
     }
 
+    if (!parser.is_set("soak") && (parser.is_set("soak-gap") || parser.is_set("soak-min-rate") || parser.is_set("fiff")))
+        return parser.fail("usage", "--soak-gap, --soak-min-rate and --fiff need --soak");
     if (parser.is_set("latency")) {
         if (parser.is_set("rows") || parser.is_set("soak")) {
-            Log::critical("--latency excludes --rows and --soak");
-            return 1;
+            return parser.fail("usage", "--latency excludes --rows and --soak");
         }
 #if defined(MNE_ACQ_BENCH_ENGINE)
         acqbench::LatencySettings latency;
         latency.source = parser.value("latency");
-        latency.seconds = settings.pacedSeconds > 0.0 ? settings.pacedSeconds : (settings.quick ? 2.0 : 10.0);
+        latency.seconds = settings.pacedSeconds;
         if (const std::string why = acqbench::latencyUnavailable(latency.source); !why.empty()) {
-            Log::critical("--latency: {}", why);
-            return 1;
+            return parser.fail("usage", std::format("--latency: {}", why));
         }
-        return latencyMode(latency, parser.is_set("json") ? parser.value("json") : std::string());
+        // The engine reserves max_blocks == 0 for an unbounded run.
+        if (latency.seconds * latency.sfreq < static_cast<double>(latency.block))
+            return parser.fail("usage", "--paced-seconds must cover at least one device block for --latency.");
+        return latency_mode(latency, parser);
 #else
-        Log::critical("--latency needs a build with mne_engine");
-        return 1;
+        return parser.fail("usage", "--latency needs a build with mne_engine");
 #endif
     }
     if (parser.is_set("soak")) {
         if (parser.is_set("rows")) {
-            Log::critical("--soak and --rows exclude each other");
-            return 1;
+            return parser.fail("usage", "--soak and --rows exclude each other");
         }
         acqbench::SoakSettings soak;
-        soak.seconds = settings.pacedSeconds > 0.0 ? settings.pacedSeconds : (settings.quick ? 2.0 : 10.0);
+        soak.seconds = settings.pacedSeconds;
         soak.sources = splitList(parser.value("soak"));
         if (soak.sources == std::vector<std::string>{"all"}) {
             soak.sources = {"synthetic", "fiff", "lsl"};
         }
         if (soak.sources.empty()) {
-            Log::critical("--soak needs at least one source: synthetic, fiff, lsl or all");
-            return 1;
+            return parser.fail("usage", "--soak needs at least one source: synthetic, fiff, lsl or all");
         }
         for (const std::string& source : soak.sources) {
             if (const std::string why = acqbench::soakUnavailable(source); !why.empty()) {
-                Log::critical("--soak: {}", why);
-                return 1;
+                return parser.fail("usage", std::format("--soak: {}", why));
             }
         }
         if (parser.is_set("soak-gap")) {
             const std::optional<int> gap = to_int(parser.value("soak-gap"));
             if (!gap || *gap < 1) {
-                Log::critical("--soak-gap needs a positive integer, got '{}'", parser.value("soak-gap"));
-                return 1;
+                return parser.fail("usage", std::format("--soak-gap needs a positive integer, got '{}'", parser.value("soak-gap")));
             }
             soak.gap = static_cast<std::uint64_t>(*gap);
         }
         if (parser.is_set("soak-min-rate")) {
             const std::optional<double> minRate = to_double(parser.value("soak-min-rate"));
-            if (!minRate || *minRate < 0.0 || *minRate > 1.0) {
-                Log::critical("--soak-min-rate needs a fraction from 0 to 1, got '{}'", parser.value("soak-min-rate"));
-                return 1;
+            if (!minRate || !std::isfinite(*minRate) || *minRate < 0.0 || *minRate > 1.0) {
+                return parser.fail("usage", std::format("--soak-min-rate needs a fraction from 0 to 1, got '{}'", parser.value("soak-min-rate")));
             }
             soak.minRate = *minRate;
         }
@@ -1088,43 +1137,33 @@ int main(int argc, char* argv[])
             soak.fiffPath = parser.value("fiff");
             std::error_code error;
             if (soak.fiffPath.empty() || !std::filesystem::is_regular_file(path_from_utf8(soak.fiffPath), error)) {
-                Log::critical("--soak fiff needs --fiff with a raw FIFF file, got '{}'", soak.fiffPath);
-                return 1;
+                return parser.fail("usage", std::format("--soak fiff needs --fiff with a raw FIFF file, got '{}'", soak.fiffPath));
             }
         }
-        return soakMode(soak, parser.is_set("json") ? parser.value("json") : std::string());
-    }
-    if (parser.is_set("soak-gap") || parser.is_set("soak-min-rate") || parser.is_set("fiff")) {
-        Log::critical("--soak-gap, --soak-min-rate and --fiff need --soak");
-        return 1;
+        return soak_mode(soak, parser);
     }
 
-    std::println("mne_acq_bench {} (mne_acq {}), {} hardware threads", MNE_CPP_VERSION, acq_build_hash(),
-                 std::thread::hardware_concurrency());
+    if (!parser.json_output())
+        std::println("mne_acq_bench {} (mne_acq {}), {} hardware threads", MNE_CPP_VERSION, acq_build_hash(),
+                     std::thread::hardware_concurrency());
     std::fflush(stdout);
     const std::vector<Metric> metrics = run(settings);
     if (metrics.empty()) {
-        Log::critical("--rows '{}' selects no row", parser.value("rows"));
-        return 1;
+        return parser.fail("usage", std::format("--rows '{}' selects no row", parser.value("rows")));
     }
     bool lost = false;
     for (const Metric& m : metrics) {
-        std::print("  {:<38} {:>12.4g} {:<12}", m.name, m.value, m.unit);
-        if (m.target > 0.0) {
-            const bool met = m.value >= 0.0 && (m.higherIsBetter ? m.value >= m.target : m.value <= m.target);
-            std::print("{}{}{}", m.higherIsBetter ? " target >= " : " target <= ", m.target, met ? "  met" : "  MISSED");
+        if (!parser.json_output()) {
+            std::print("  {:<38} {:>12.4g} {:<12}", m.name, m.value, m.unit);
+            if (m.target > 0.0) {
+                const bool met = met_target(m);
+                std::print("{}{}{}", m.higherIsBetter ? " target >= " : " target <= ", m.target, met ? "  met" : "  MISSED");
+            }
+            std::println("");
         }
-        std::println("");
         lost |= m.value < 0.0;
     }
     std::fflush(stdout);
-    if (parser.is_set("json") && !writeJson(parser.value("json"), metrics, settings)) {
-        Log::critical("Cannot write {}", parser.value("json"));
-        return 1;
-    }
-    if (lost) {
-        Log::critical("A stream run lost, corrupted or did not deliver samples");
-        return 1;
-    }
-    return 0;
+    return publish_report(parser, benchmark_report(metrics, settings, lost),
+                          lost ? "A stream run lost, corrupted or did not deliver samples" : "");
 }
