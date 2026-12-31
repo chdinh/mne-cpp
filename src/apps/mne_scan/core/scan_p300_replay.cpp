@@ -225,6 +225,13 @@ struct Epochs
     }
 };
 
+JSONObject scoring_model(const Learner::Discriminant& model, int version, std::int64_t sample)
+{
+    // Keep the offset from the reference mean. Combining it with the bias
+    // would lose the precision of small differences on a large common offset.
+    return JSONObject{{"version", version}, {"sample", sample}, {"reason", version == 1 ? "calibration" : "confirmed"}, {"origin_v", model.origin[0]}, {"weight_per_v", model.weights[0, 0]}, {"bias", model.bias[1]}};
+}
+
 CommandOutcome replay(const JSONObject& params, Samples samples)
 {
     const auto& selections = params["selections"].to_array();
@@ -262,6 +269,8 @@ CommandOutcome replay(const JSONObject& params, Samples samples)
     const auto frozen = model.discriminant();
     Comparison fixed, updated;
     int version = 1;
+    const auto& lastCalibration = (*groups)[train - 1];
+    JSONArray models{scoring_model(frozen, version, lastCalibration.confirmation.value_or(lastCalibration.flashes.back().end))};
     JSONArray results;
     for (std::size_t i = train; i < groups->size(); ++i) {
         const auto& group = (*groups)[i];
@@ -306,12 +315,12 @@ CommandOutcome replay(const JSONObject& params, Samples samples)
                 const auto elapsed = Clock::now() - start;
                 row.insert("update_ns", std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
                 row.insert("update_sample", *group.confirmation);
-                ++version;
+                models.append(scoring_model(model.discriminant(), ++version, *group.confirmation));
             }
         }
         results.append(std::move(row));
     }
-    JSONObject report{{"offline", true}, {"channel", params["channel"]}, {"sfreq", rate}, {"first_sample", timing.first}, {"calibration_selections", train}, {"calibration_end", (*groups)[train - 1].flashes.back().end}, {"frozen", fixed.json()}, {"decisions", std::move(results)}};
+    JSONObject report{{"offline", true}, {"channel", params["channel"]}, {"sfreq", rate}, {"first_sample", timing.first}, {"calibration_selections", train}, {"calibration_end", lastCalibration.flashes.back().end}, {"scoring_models", std::move(models)}, {"frozen", fixed.json()}, {"decisions", std::move(results)}};
     if (params.contains("drift_selection")) {
         report.insert("drift_selection", drift);
     }
@@ -393,8 +402,11 @@ CommandEntry mne::scan_p300_replay_command()
                             {"selection", "target", "flashes", "frozen_symbol"});
     const auto stats = object({{"confusion", array(array(natural, 2, 2), 2, 2)}, {"balanced_accuracy", fraction}, {"selections", positive}, {"selection_accuracy", fraction}},
                               {"confusion", "balanced_accuracy", "selections", "selection_accuracy"});
+    const JSONObject reason{{"type", "string"}, {"enum", JSONArray{"calibration", "confirmed"}}};
+    const auto model = object({{"version", positive}, {"sample", natural}, {"reason", reason}, {"origin_v", real}, {"weight_per_v", real}, {"bias", real}},
+                              {"version", "sample", "reason", "origin_v", "weight_per_v", "bias"});
     const auto comparison = object({{"held_out", stats}, {"before_drift", stats}, {"after_drift", stats}}, {"held_out"});
-    JSONObject report{{"offline", JSONObject{{"type", "boolean"}}}, {"channel", text}, {"sfreq", rate}, {"first_sample", natural}, {"calibration_selections", positive}, {"calibration_end", natural}, {"decisions", array(row, 1, 511)}, {"frozen", comparison}};
+    JSONObject report{{"offline", JSONObject{{"type", "boolean"}}}, {"channel", text}, {"sfreq", rate}, {"first_sample", natural}, {"calibration_selections", positive}, {"calibration_end", natural}, {"scoring_models", array(model, 1, 512)}, {"decisions", array(row, 1, 511)}, {"frozen", comparison}};
     const auto required = JSONArray::from_string_list(report.keys());
     report.insert("drift_selection", positive);
     report.insert("forgetting", fraction);

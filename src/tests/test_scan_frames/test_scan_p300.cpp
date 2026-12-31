@@ -64,6 +64,16 @@ public:
         const auto replay = registry.invoke(command.id, JSONDocument::from_json(JSONDocument(params).to_json()).object());
         MNE_VERIFY(replay && (*replay)["frozen"] == report["frozen"] && (*replay)["adaptive"] == report["adaptive"]);
         const auto& choices = report["decisions"];
+        // Restore only the serialized scoring coefficients. No fit or label
+        // access is needed to reproduce any of the twelve held-out log odds.
+        const auto saved = JSONDocument::from_json(JSONDocument(report.to_object()).to_json()).object();
+        const auto& models = saved["scoring_models"].to_array();
+        MNE_COMPARE(models.size(), std::size_t{4});
+        MNE_COMPARE(models[0]["reason"].to_string(), "calibration");
+        MNE_COMPARE(models[0]["sample"].to_integer(), 1259);
+        MNE_VERIFY(std::abs(models[0]["origin_v"].to_double()) < 1e-19);
+        MNE_VERIFY(std::abs(models[0]["weight_per_v"].to_double() - 8e6) < 1e-6);
+        MNE_VERIFY(std::abs(models[0]["bias"].to_double() + 16) < 1e-12);
         const std::array symbols{2, 3, 1};
         for (int i = 0; i < 3; ++i) {
             const auto& row = choices[i];
@@ -77,6 +87,16 @@ public:
             MNE_COMPARE(row["adaptive_symbol"].to_int(), symbols[i]);
             MNE_COMPARE(row["model_version"].to_int(), i + 1);
             MNE_COMPARE(row["update_sample"].to_integer(), 1519 + 260 * i);
+            MNE_COMPARE(models[i + 1]["reason"].to_string(), "confirmed");
+            MNE_COMPARE(models[i + 1]["version"].to_int(), i + 2);
+            MNE_COMPARE(models[i + 1]["sample"].to_integer(), row["update_sample"].to_integer());
+            for (const auto& flash : saved["decisions"][i]["flashes"].to_array()) {
+                const auto score = [&](const JSONValue& model) {
+                    return std::fma(flash["feature_v"].to_double() - model["origin_v"].to_double(), model["weight_per_v"].to_double(), model["bias"].to_double());
+                };
+                MNE_COMPARE(score(models[0]), flash["frozen_log_odds"].to_double());
+                MNE_COMPARE(score(models[row["model_version"].to_int() - 1]), flash["adaptive_log_odds"].to_double());
+            }
             MNE_VERIFY(row["update_ns"].is_integer() && row["update_ns"].to_integer() >= 0);
         }
         // Calibration standards -1, 0, 1 and target 4 microvolts. Pooled ML variance
@@ -121,6 +141,8 @@ public:
         MNE_VERIFY(result && check_json_schema(*result, command.result).empty());
         const auto& choices = (*result)["decisions"];
         MNE_COMPARE(choices[1]["update_reason"].to_string(), "unconfirmed");
+        MNE_COMPARE((*result)["scoring_models"].to_array().size(), std::size_t{3});
+        MNE_COMPARE((*result)["scoring_models"][2]["sample"].to_integer(), choices[2]["update_sample"].to_integer());
         MNE_VERIFY(!choices[1].to_object().contains("update_sample"));
         MNE_COMPARE(choices[2]["model_version"].to_int(), 2);
         MNE_COMPARE((*result)["adaptive"]["after_drift"]["balanced_accuracy"].to_double(), 0.5);
@@ -134,6 +156,7 @@ public:
         const auto fixed = registry.invoke(command.id, params);
         MNE_VERIFY(fixed && check_json_schema(*fixed, command.result).empty());
         MNE_VERIFY(!fixed->to_object().contains("adaptive"));
+        MNE_COMPARE((*fixed)["scoring_models"].to_array().size(), std::size_t{1});
         MNE_VERIFY(!(*fixed)["frozen"].to_object().contains("after_drift"));
         MNE_VERIFY((*fixed)["decisions"][0]["frozen_symbol"].is_null());
         MNE_VERIFY(std::abs((*fixed)["frozen"]["held_out"]["selection_accuracy"].to_double() - 2.0 / 3) < 1e-14);
@@ -217,6 +240,7 @@ public:
         MNE_COMPARE((*result)["first_sample"].to_integer(), 1000);
         const auto expected = raw.handler(raw.examples.front());
         MNE_VERIFY(expected && (*result)["frozen"] == (*expected)["frozen"] && (*result)["adaptive"] == (*expected)["adaptive"]);
+        MNE_VERIFY((*result)["scoring_models"] == (*expected)["scoring_models"]);
         for (int i = 0; i < 3; ++i) {
             auto row = (*result)["decisions"][i].to_object();
             auto reference = (*expected)["decisions"][i].to_object();

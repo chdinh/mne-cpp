@@ -132,6 +132,16 @@ std::expected<Trial, CommandError> extract(const JSONValue& input, std::size_t i
     return trial;
 }
 
+JSONArray covariance_values(MatrixView<const double> c)
+{
+    return JSONArray{JSONArray{c[0, 0], c[0, 1]}, JSONArray{c[1, 0], c[1, 1]}};
+}
+
+JSONObject scoring_model(const RiemannianMDM& model, int version, std::int64_t sample)
+{
+    return JSONObject{{"version", version}, {"sample", sample}, {"reason", version == 1 ? "calibration" : "confirmed"}, {"left_mean_v2", covariance_values(model.classMean(left))}, {"right_mean_v2", covariance_values(model.classMean(right))}};
+}
+
 struct Counts
 {
     int confusion[2][3]{};
@@ -219,12 +229,14 @@ CommandOutcome replay(const JSONObject& params, const ScanImageryRecording* reco
     model.fit(covariances, labels);
     const auto frozen = model;
     int version = 1;
+    const auto& lastCalibration = data[train - 1];
+    JSONArray models{scoring_model(frozen, version, lastCalibration.confirmation.value_or(lastCalibration.last))};
     Evaluation fixed, updated;
     JSONArray decisions;
     for (std::size_t i = train; i < trials.size(); ++i) {
         const auto& trial = data[i];
         const auto& c = trial.covariance;
-        JSONObject row{{"trial", i}, {"first_sample", trial.first}, {"window_begin", trial.first + static_cast<std::int64_t>(settle)}, {"decision_sample", trial.last}, {"target", trials[i]["target"]}, {"covariance_v2", JSONArray{JSONArray{c[0, 0], c[0, 1]}, JSONArray{c[1, 0], c[1, 1]}}}, {"frozen", fixed.decide(frozen, trial, i >= drift)}};
+        JSONObject row{{"trial", i}, {"first_sample", trial.first}, {"window_begin", trial.first + static_cast<std::int64_t>(settle)}, {"decision_sample", trial.last}, {"target", trials[i]["target"]}, {"covariance_v2", covariance_values(c.view())}, {"frozen", fixed.decide(frozen, trial, i >= drift)}};
         if (adaptive) {
             row.insert("model_version", version);
             row.insert("adaptive", updated.decide(model, trial, i >= drift));
@@ -235,12 +247,12 @@ CommandOutcome replay(const JSONObject& params, const ScanImageryRecording* reco
                 const auto elapsed = std::chrono::steady_clock::now() - start;
                 row.insert("update_ns", std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
                 row.insert("update_sample", *trial.confirmation);
-                ++version;
+                models.append(scoring_model(model, ++version, *trial.confirmation));
             }
         }
         decisions.append(std::move(row));
     }
-    JSONObject result{{"offline", true}, {"sfreq", rate}, {"band_hz", JSONArray{8, 30}}, {"butterworth_order", 4}, {"settle_samples", settle}, {"calibration_trials", train}, {"calibration_end", data[train - 1].last}, {"frozen", fixed.report(split)}, {"decisions", std::move(decisions)}};
+    JSONObject result{{"offline", true}, {"sfreq", rate}, {"band_hz", JSONArray{8, 30}}, {"butterworth_order", 4}, {"settle_samples", settle}, {"calibration_trials", train}, {"calibration_end", lastCalibration.last}, {"scoring_models", std::move(models)}, {"frozen", fixed.report(split)}, {"decisions", std::move(decisions)}};
     if (split) {
         result.insert("drift_trial", drift);
     }
@@ -321,11 +333,15 @@ CommandEntry mne::scan_imagery_replay_command()
     const JSONObject cursor{{"type", "number"}, {"minimum", -1}, {"maximum", 1}};
     const auto decision = object({{"left_distance", real}, {"right_distance", real}, {"cursor", cursor}, {"prediction", prediction}},
                                  {"left_distance", "right_distance", "cursor", "prediction"});
-    const auto row = object({{"trial", positive}, {"first_sample", natural}, {"window_begin", natural}, {"decision_sample", natural}, {"target", side}, {"covariance_v2", array(array(real, 2, 2), 2, 2)}, {"frozen", decision}, {"adaptive", decision}, {"model_version", positive}, {"update_reason", JSONObject{{"type", "string"}}}, {"update_sample", natural}, {"update_ns", natural}},
+    const auto covariance = array(array(real, 2, 2), 2, 2);
+    const JSONObject reason{{"type", "string"}, {"enum", JSONArray{"calibration", "confirmed"}}};
+    const auto model = object({{"version", positive}, {"sample", natural}, {"reason", reason}, {"left_mean_v2", covariance}, {"right_mean_v2", covariance}},
+                              {"version", "sample", "reason", "left_mean_v2", "right_mean_v2"});
+    const auto row = object({{"trial", positive}, {"first_sample", natural}, {"window_begin", natural}, {"decision_sample", natural}, {"target", side}, {"covariance_v2", covariance}, {"frozen", decision}, {"adaptive", decision}, {"model_version", positive}, {"update_reason", JSONObject{{"type", "string"}}}, {"update_sample", natural}, {"update_ns", natural}},
                             {"trial", "first_sample", "window_begin", "decision_sample", "target", "covariance_v2", "frozen"});
     const auto stats = object({{"confusion", array(array(natural, 3, 3), 2, 2)}, {"balanced_accuracy", fraction}}, {"confusion", "balanced_accuracy"});
     const auto scores = object({{"held_out", stats}, {"before_drift", stats}, {"after_drift", stats}}, {"held_out"});
-    JSONObject report{{"offline", JSONObject{{"type", "boolean"}}}, {"sfreq", rate}, {"band_hz", array(real, 2, 2)}, {"butterworth_order", positive}, {"settle_samples", positive}, {"calibration_trials", positive}, {"calibration_end", natural}, {"frozen", scores}, {"decisions", array(row, 2, 126)}};
+    JSONObject report{{"offline", JSONObject{{"type", "boolean"}}}, {"sfreq", rate}, {"band_hz", array(real, 2, 2)}, {"butterworth_order", positive}, {"settle_samples", positive}, {"calibration_trials", positive}, {"calibration_end", natural}, {"scoring_models", array(model, 1, 127)}, {"frozen", scores}, {"decisions", array(row, 2, 126)}};
     const auto required = JSONArray::from_string_list(report.keys());
     report.insert("drift_trial", positive);
     report.insert("adaptation_step", fraction);

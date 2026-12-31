@@ -68,6 +68,24 @@ public:
             {1.5636474653014779e-10, 1.780297831003337e-15, 4.538480718931719e-12, 2.197233342950855, 3.842317346958368, -0.2723851638096342, 0.5493090417214197, 2.380830411762291, -0.6250628678656687},
             {3.9091196719581285e-11, 1.6523541059142192e-15, 1.8153864319216027e-11, 1.6060790366695834, 2.1972317507475383, -0.15543108284332832, 1.8659390194666503, 0.5493080038291354, 0.5451330662819214}};
         const auto& decisions = report["decisions"].to_array();
+        const auto saved = JSONDocument::from_json(JSONDocument(report.to_object()).to_json()).object();
+        const auto& models = saved["scoring_models"].to_array();
+        MNE_COMPARE(models.size(), std::size_t{7});
+        MNE_COMPARE(models[0]["reason"].to_string(), "calibration");
+        MNE_COMPARE(models[0]["sample"].to_integer(), 1312); // Last label arrived three samples after the EEG.
+        // Independent 2x2 closed form. Whiten trial C by a Cholesky factor
+        // of the saved prototype M and solve the symmetric eigenproblem by hand.
+        const auto distance = [](const JSONValue& c, const JSONValue& m) {
+            const double scale = m[0][0].to_double();
+            const double ratio = m[0][1].to_double() / scale;
+            const double residual = m[1][1].to_double() - ratio * m[0][1].to_double();
+            const double a = c[0][0].to_double() / scale;
+            const double b = (c[0][1].to_double() - ratio * c[0][0].to_double()) / std::sqrt(scale * residual);
+            const double d = (c[1][1].to_double() - 2 * ratio * c[0][1].to_double() + ratio * ratio * c[0][0].to_double()) / residual;
+            const double mean = (a + d) / 2;
+            const double radius = std::hypot((a - d) / 2, b);
+            return std::hypot(std::log(mean + radius), std::log(mean - radius));
+        };
         MNE_COMPARE(decisions.size(), std::size_t{6});
         for (std::size_t i = 0; i < decisions.size(); ++i) {
             const auto& row = decisions[i];
@@ -83,6 +101,17 @@ public:
             MNE_COMPARE(row["decision_sample"].to_integer(), 1469 + 160 * static_cast<int>(i));
             MNE_COMPARE(row["update_sample"].to_integer(), 1472 + 160 * static_cast<int>(i));
             MNE_COMPARE(row["model_version"].to_int(), 1 + static_cast<int>(i));
+            MNE_COMPARE(models[i + 1]["version"].to_int(), 2 + static_cast<int>(i));
+            MNE_COMPARE(models[i + 1]["sample"].to_integer(), row["update_sample"].to_integer());
+            MNE_COMPARE(models[i + 1]["reason"].to_string(), "confirmed");
+            const auto other = row["target"].to_string() == "left" ? "right_mean_v2" : "left_mean_v2";
+            MNE_VERIFY(models[i + 1][other] == models[i][other]);
+            const auto& trial = saved["decisions"][i]["covariance_v2"];
+            for (const auto* key : {"frozen", "adaptive"}) {
+                const auto& snapshot = models[std::string_view(key) == "frozen" ? 0 : row["model_version"].to_int() - 1];
+                MNE_VERIFY(std::abs(distance(trial, snapshot["left_mean_v2"]) - row[key]["left_distance"].to_double()) < 1e-11);
+                MNE_VERIFY(std::abs(distance(trial, snapshot["right_mean_v2"]) - row[key]["right_distance"].to_double()) < 1e-11);
+            }
             MNE_VERIFY(row["update_ns"].is_integer() && row["update_ns"].to_integer() >= 0);
         }
         MNE_COMPARE(decisions[3]["target"].to_string(), "right");
@@ -188,6 +217,8 @@ public:
         MNE_VERIFY(unconfirmed && complete);
         const auto& rows = (*unconfirmed)["decisions"];
         MNE_COMPARE(rows[3]["update_reason"].to_string(), "unconfirmed");
+        MNE_COMPARE((*unconfirmed)["scoring_models"].to_array().size(), std::size_t{6});
+        MNE_COMPARE((*unconfirmed)["scoring_models"][4]["sample"].to_integer(), rows[4]["update_sample"].to_integer());
         MNE_VERIFY(!rows[3].to_object().contains("update_sample"));
         MNE_COMPARE(rows[4]["model_version"].to_int(), 4);
         for (int i = 0; i < 6; ++i) {
@@ -201,6 +232,7 @@ public:
         params.remove("drift_trial");
         const auto fixed = command.handler(params);
         MNE_VERIFY(fixed && !fixed->to_object().contains("adaptive"));
+        MNE_COMPARE((*fixed)["scoring_models"].to_array().size(), std::size_t{1});
         MNE_VERIFY((*fixed)["decisions"][5]["frozen"] == rows[5]["frozen"]);
         auto matching = trials[1].to_object();
         matching["c3_v"] = trials[0]["c3_v"];

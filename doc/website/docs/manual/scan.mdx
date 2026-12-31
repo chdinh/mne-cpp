@@ -259,6 +259,20 @@ how drift affects a cursor. It does not estimate accuracy on people.
    model unchanged. Compare balanced accuracy before and after the gain change.
    `update_ns` times the offline model update. The command displays no participant stimuli.
 
+#### Reproduce a motor imagery decision
+
+Find the entry in `scoring_models` with the decision's `model_version`. Use
+version 1 for the frozen decoder. The two matrices `left_mean_v2` and
+`right_mean_v2` are the saved class means in C3, C4 order. For each mean,
+compute the generalized eigenvalues of `covariance_v2` relative to that mean.
+The distance is the Euclidean norm of their natural logarithms. Compare it
+with `left_distance` or `right_distance` before interpreting the cursor.
+
+The first version uses the last training confirmation sample when recorded,
+otherwise the final calibration sample. Each `confirmed` entry records the
+sample at which the updated parameters became eligible for later decisions.
+An unanswered trial without a confirmation creates no new version.
+
 #### Use a recorded C3/C4 run
 
 For 100 Hz EEG with left and right cues 769 and 770, save this plan as
@@ -334,6 +348,19 @@ shifted group with `drift_selection`, leaving test selections on both sides.
   confirmations at or after the final response sample and before the next baseline. Missing
   confirmations leave the model unchanged. All four decisions use the reported `model_version`
   before any update. `update_ns` times the offline model update, excluding acquisition and display.
+
+#### Reproduce a P300 decision
+
+The `scoring_models` list starts with frozen calibration at version 1. Each
+confirmed update appends one entry, even when it follows the last selection.
+For each flash, take `feature_v` in volts and the coefficients from the version
+used for that selection. Compute the target log odds as
+`(feature_v - origin_v) * weight_per_v + bias`. Positive values predict target.
+Use a fused multiply-add to reproduce the last rounding step.
+
+Both decoders export the parameters needed to score a trial. To repeat learning
+from the beginning, retain the input, calibration split, adaptation settings
+and independent confirmations as well.
 
 #### Use recorded triggers
 
