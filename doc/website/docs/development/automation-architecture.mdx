@@ -419,20 +419,30 @@ interface, so every device has a simulated twin with the same control surface.
   commands, so undo and redo work per invocation.
 - **Real-time tools** such as `mne_acq` are engines without a window. They run as
   long as needed and can be attached to by the control channel.
-- **Standalone command-line tools** stay standalone applications. A command is
-  implemented once in a library; the standalone executable and the `mne` dispatcher
-  both link it:
+- **Standalone command-line tools** can expose one registered command through
+  `mne::run_standalone`. For example, `mne_inverse_pipeline` registers
+  `inverse.pipeline` with its input and result schemas, then hands that entry to
+  the runner. A tool with an existing registry can use the same entry point.
 
   ```cpp
-  int main(int argc, char* argv[])
+  int run_pipeline_tool(const mne::CommandRegistry& registry, int argc, char* argv[])
   {
-      return mne::run_standalone("fiff.anonymize", argc, argv);
+      return mne::run_standalone(registry, "inverse.pipeline", argc, argv,
+                                  "mne_inverse_pipeline", "3.0.0");
   }
   ```
 
-  The schema maps parameters to each tool's historic options (including the MNE-C
-  spellings). Every tool also describes itself (`--describe-json`), can be attached to
-  (`--control`) and can serve itself over MCP (`--mcp`).
+  The runner derives flags from property names. Use `x-option` to preserve an
+  existing spelling, `x-aliases` for alternatives such as `-p`, and
+  `x-positional` to specify a zero-based argument position. Repeat an option
+  for each array element. Pass an object as JSON. For booleans, `--name` sets
+  a flag and `--no-name` clears it. The registry checks parameters, applies
+  defaults and enforces the enabled state. The runner checks the returned value
+  against the result schema before writing it. A non-object result appears
+  under `value`. An optional callback formats the human-readable output.
+
+  Use `--describe-json` for discovery. Direct attachment through `--control` and
+  serving individual tools over MCP with `--mcp` remain planned.
 
   The `mne` dispatcher adds what a single tool cannot: discovery, several commands in
   one process without intermediate files, and batches over datasets:
@@ -956,8 +966,8 @@ risk, then acquisition:
    and structured errors in the command-line tools, starting with the information
    tools (`mne_show_fiff`, `mne_list_proj`, …); the registry exported and checked in CI
    (extending [`validate_api_registry.py`](https://github.com/mne-cpp/mne-cpp/tree/staging/scripts/validate_api_registry.py)).
-   In place except `run_standalone`: every tool describes itself, the information tools
-   write `--json` results.
+   Every tool describes itself and supports `--json`. The inverse pipeline uses
+   `run_standalone` to route its options through the command registry.
 2. **Agents use the analysis tools.** `mne mcp` on MCP 2026-07-28 with `mne_data` and
    `mne_command`, output schemas and annotations; the analysis tools in `src/tools`
    moved to commands category by category (each stays a standalone executable); the

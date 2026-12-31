@@ -24,6 +24,8 @@ mne_inverse_pipeline [options]
 | `-p, --project <file>` | Path to the `.mna` project file |
 | `-n, --dry-run` | Validate the graph without executing it |
 | `--list-ops` | List all registered operators and exit |
+| `--describe-json` | Show the input and result schemas of the registered command `inverse.pipeline` without executing it. |
+| `--progress json` | Report start and completion as JSON lines on standard error. |
 | `--json` | Print the mode, project, ordered node IDs and operations, executed checks and warning count. |
 | `--help` | Print help |
 | `--version` | Print version |
@@ -34,8 +36,8 @@ mne_inverse_pipeline [options]
 # Execute an inverse pipeline
 mne_inverse_pipeline --project analysis.mna
 
-# Validate without executing
-mne_inverse_pipeline --project analysis.mna --dry-run
+# Validate without executing and keep the JSON result separate from progress
+mne_inverse_pipeline -p analysis.mna -n --json --progress json
 
 # List available operators
 mne_inverse_pipeline --list-ops
