@@ -108,8 +108,8 @@ static float toFloat(std::string_view text)
 
 //=============================================================================================================
 
-// Parses an unsigned decimal or 0x-prefixed hexadecimal mask; 0 when the text is no such number
-static unsigned int toMask(std::string_view text)
+// A zero mask means no masking in MNE-C. Keep an invalid mask distinct from zero.
+static std::optional<unsigned int> parse_mask(std::string_view text)
 {
     int base = 10;
     if (text.size() >= 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) {
@@ -122,7 +122,7 @@ static unsigned int toMask(std::string_view text)
     unsigned int value = 0;
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value, base);
     if (text.empty() || error != std::errc() || end != text.data() + text.size())
-        return 0;
+        return std::nullopt;
     return value;
 }
 
@@ -166,7 +166,7 @@ static void printHelp()
                "Projection (SSP):\n"
                "  --proj <file>             Load SSP vectors from file (repeatable).\n"
                "  --projon                  Activate SSP when processing.\n"
-               "  --projoff                 Deactivate SSP when processing.\n"
+               "  --projoff                 Skip new SSP. Already projected data stay active.\n"
                "  --makeproj                Compute new SSP operators from the data.\n"
                "  --projevent <code>        Event code for projector computation.\n"
                "  --projtmin <sec>          Start time for projector window.\n"
@@ -285,7 +285,7 @@ int main(int argc, char* argv[])
     // --- Projection ---
     parser.add_option({{"proj"}, "Load SSP projection from this file (may be specified multiple times).", "file", {}, list(CommandLineValueInfo::input_file())});
     parser.add_option({{"projon"}, "Apply SSP to the data.", {}, {}});
-    parser.add_option({{"projoff"}, "Do not apply SSP to the data.", {}, {}});
+    parser.add_option({{"projoff"}, "Skip new SSP. Already projected data stay active.", {}, {}});
     parser.add_option({{"makeproj"}, "Create new SSP operators from the data.", {}, {}});
     parser.add_option({{"projevent"}, "Event code for projector creation.", "number", {}, CommandLineValueInfo::integer(0)});
     parser.add_option({{"projtmin"}, "Start time for projector calculation (sec).", "time", {}, CommandLineValueInfo::number()});
@@ -416,8 +416,12 @@ int main(int argc, char* argv[])
     settings.digTrigger = parser.value("digtrig");
     std::ranges::replace(settings.digTrigger, '_', ' ');
 
-    if (parser.is_set("digtrigmask"))
-        settings.digTriggerMask = toMask(parser.value("digtrigmask"));
+    if (parser.is_set("digtrigmask")) {
+        const auto mask = parse_mask(parser.value("digtrigmask"));
+        if (!mask)
+            return parser.fail("usage", "Choose an unsigned 32-bit --digtrigmask in decimal or 0x hexadecimal.");
+        settings.digTriggerMask = *mask;
+    }
 
     // Projection settings
     settings.projFiles = parser.values("proj");

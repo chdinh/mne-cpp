@@ -60,7 +60,7 @@ At minimum, one `--raw` file must be specified. All other options are optional a
 |---|---|
 | `--proj <file>` | Load SSP vectors from file (repeatable) |
 | `--projon` | Activate SSP projections when processing |
-| `--projoff` | Deactivate SSP projections |
+| `--projoff` | Skip new projections. Keep the active state of any SSP already applied to the input. |
 | `--makeproj` | Compute new SSP operators from the data |
 | `--projevent <code>` | Event code selecting the epochs for SSP computation |
 | `--projtmin <sec>` | Start time of the window for SSP computation |
@@ -198,7 +198,7 @@ The SSP algorithm:
 
 Separate components are computed for gradiometers (`--projngrad`), magnetometers (`--projnmag`), and EEG channels (`--projneeg`). Rejection thresholds (`--projgradrej`, `--projmagrej`, `--projeegrej`) exclude noisy epochs from the computation.
 
-With `--projon` the projectors are active and the data that are saved, averaged and used for covariance matrices are projected; with `--projoff` they stay as they are.
+Use `--projon` to apply pending projectors to saved samples, averages and covariance estimates. Imported vectors start inactive even if the file they came from has already been projected. `--projoff` skips new projections. It cannot recover signal removed from the original recording. Already applied projectors remain active in the saved metadata.
 
 For the mathematical background on SSP, see [Signal-Space Projection](ssp.mdx).
 

@@ -1074,6 +1074,21 @@ void TestToolPreprocHelpers::testProcessRawProjections()
     MNE_VERIFY((projected.topRows(4) - want).cwiseAbs().maxCoeff() <= 1e-6 * original.topRows(4).cwiseAbs().maxCoeff());
     MNE_VERIFY((projected.row(4) - original.row(4)).cwiseAbs().maxCoeff() <= 1e-12);
 
+    // Turning projection off cannot reconstruct the removed directions. The active flags
+    // must describe the samples that are actually written.
+    MNE_COMPARE(runTool("mne_process_raw", {"--raw", dir + "/on_raw.fif", "--projoff", "--save", dir + "/again_raw.fif"}), 0);
+    const Raw again = read_raw_fif((dir + "/again_raw.fif")).value();
+    MNE_COMPARE(again.info.projs.size(), std::size_t(2));
+    MNE_VERIFY(again.info.projs[0].active && again.info.projs[1].active);
+    MNE_VERIFY((rawSamples(again) - projected).cwiseAbs().maxCoeff() <= 1e-12);
+
+    // Conversely, importing SSP from that file does not mean it was applied to the new input.
+    MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--proj", dir + "/on_raw.fif", "--save", dir + "/pending_raw.fif"}), 0);
+    const Raw pending = read_raw_fif((dir + "/pending_raw.fif")).value();
+    MNE_COMPARE(pending.info.projs.size(), std::size_t(2));
+    MNE_VERIFY(!pending.info.projs[0].active && !pending.info.projs[1].active);
+    MNE_VERIFY((rawSamples(pending) - original).cwiseAbs().maxCoeff() <= 1e-12);
+
     // --projoff keeps the data and the projectors inactive
     MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--proj", dataPath("expected_run1-proj.fif"), "--projoff", "--save", dir + "/off_raw.fif", "--filteroff"}), 0);
     const Raw off = read_raw_fif((dir + "/off_raw.fif")).value();
@@ -1113,6 +1128,10 @@ void TestToolPreprocHelpers::testProcessRawOptionsAndErrors()
         arguments.insert(arguments.end(), extra.begin(), extra.end());
         MNE_COMPARE(runTool("mne_process_raw", arguments, &output), 1);
     }
+
+    for (const char* mask : {"0x", "0xGG", "4294967296", "-1"})
+        MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--digtrigmask", mask, "--eventsout", dir + "/invalid.eve"}), 1);
+    MNE_VERIFY(!std::filesystem::exists(path_from_utf8(dir + "/invalid.eve")));
 
     // An unreadable event file falls back to the trigger channel
     MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--events", dir + "/missing-eve.fif", "--eventsout", dir + "/found-eve.fif", "--grad", "0", "--allowmaxshield", "--anon", "--split", "100", "--filtersize", "4096", "--highpass", "1", "--lowpass", "40", "--highpassw", "0.5", "--lowpassw", "5"},

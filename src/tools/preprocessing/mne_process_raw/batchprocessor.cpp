@@ -452,6 +452,15 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
         // Step 3: Load/Create SSP projections
         //---------------------------------------------------------------------
         if (!settings.projFiles.empty() || settings.makeProj) {
+            // Already-applied SSP is part of the input signal. Replacing pending vectors cannot undo it.
+            const auto replacePending = [&](const std::vector<Projection>& next) {
+                std::erase_if(raw.info.projs, [](const auto& proj) { return !proj.active; });
+                for (auto item : next) {
+                    // The state of an imported vector describes the file it came from, not this run.
+                    item.active = false;
+                    raw.info.projs.push_back(std::move(item));
+                }
+            };
             if (settings.makeProj) {
                 Log::info("\n--- Creating new projection operator ---\n");
 
@@ -466,8 +475,7 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
                     projReject);
 
                 if (!newProjs.empty()) {
-                    // Replace projections in the raw info
-                    raw.info.projs = newProjs;
+                    replacePending(newProjs);
 
                     // Save if requested
                     if (!settings.saveProjTag.empty()) {
@@ -511,23 +519,20 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
                     }
                 }
                 if (!loadedProjs.empty()) {
-                    raw.info.projs = loadedProjs;
+                    replacePending(loadedProjs);
                 }
             }
         }
 
-        // Activate/deactivate projections; as in MNE-C, the data saved, averaged and used for covariances are
-        // then projected
-        if (settings.projOn >= 0) {
-            raw.proj = MatrixXd();
-            if (settings.projOn > 0) {
-                raw.activate_projections();
-            } else {
-                for (auto& proj : raw.info.projs) {
-                    proj.active = false;
-                }
+        // Apply the joint SSP subspace only when new directions must be removed.
+        // Reapplying an active projection can change data after channels are dropped.
+        if (settings.projOn > 0 && std::ranges::any_of(raw.info.projs, [](const auto& item) { return !item.active; })) {
+            if (raw.activate_projections() <= 0) {
+                Log::critical("No valid SSP directions match the good channels of {}.", rawName);
+                return 1;
             }
-            Log::info("Projections turned {}", (settings.projOn ? "on." : "off."));
+        } else if (settings.projOn == 0 && std::ranges::any_of(raw.info.projs, [](const auto& item) { return item.active; })) {
+            Log::warning("SSP has already been applied to {}. --projoff skips new projectors only.", rawName);
         }
 
         // Report projection status
