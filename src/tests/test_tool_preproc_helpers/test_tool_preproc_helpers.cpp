@@ -1176,6 +1176,12 @@ void TestToolPreprocHelpers::testInsert4DCompInvalidReference()
     MNE_VERIFY2(output.contains("Cannot open reference data file") && output.contains("reference.txt"), output);
     MNE_VERIFY(!std::filesystem::exists(out));
 
+    for (const auto* data : {"1 2\n3\n", "1 NA\n2 3\n", "1 2\n3 4\n", "nan 1\n"}) {
+        MNE_VERIFY(writeText(ref, data));
+        MNE_COMPARE(runTool("mne_insert_4D_comp", args, &output), 1);
+        MNE_VERIFY(!std::filesystem::exists(out));
+    }
+
     // Neither overflow nor underflow to zero is a usable float sample.
     MNE_VERIFY(writeText(ref, "# Reference channels (T)\nN/A 1e50 1e-50\n"));
     MNE_COMPARE(runTool("mne_insert_4D_comp", args, &output), 1);

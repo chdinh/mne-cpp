@@ -23,16 +23,19 @@ mne_insert_4D_comp [options]
 | Option | Description |
 |---|---|
 | `--in <file>` | Input FIFF file with MEG data **(required)** |
-| `--ref <file>` | Reference channel data file (text) **(required)** |
-| `--refpos <file>` | Reference sensor positions file |
+| `--ref <file>` | Text file with one row per input sample and one column per reference channel in tesla **(required)** |
+| `--refpos <file>` | Sensor positions in millimetres, one name and three coordinates per line |
 | `--out <file>` | Output FIFF file **(required)** |
-| `--megpos <file>` | MEG sensor positions file (for alignment) |
+| `--megpos <file>` | Named landmarks in device coordinates (mm), paired by name with landmarks from the reference file |
+| `--json` | Report sample range, channel names, reference positions in device coordinates (m) and alignment RMS error (m) |
 | `--help` | Print help |
 | `--version` | Print version |
 
 ## Description
 
 This utility merges 4D Neuroimaging reference magnetometer compensation channels with MEG data stored in FIFF format. When sensor position files are provided, the tool performs Procrustes transformation to align reference sensor positions with the MEG sensor coordinate frame using SVD-based optimization.
+
+Reference data begin at the recording's first sample. Missing, extra or non-finite samples stop the merge. The first rows of the reference position file must follow reference channel order. Place any additional landmarks after those rows. Without a landmark file, positions are already in device coordinates. With a landmark file, supply at least three non-collinear matching names. The rigid fit preserves distances and applies no scaling or reflection. Position files specify locations only. They do not determine coil orientations.
 
 ### Example
 

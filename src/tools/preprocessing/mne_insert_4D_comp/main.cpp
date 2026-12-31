@@ -33,6 +33,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <set>
 #include <format>
 #include <fstream>
 #include <limits>
@@ -90,14 +92,6 @@ static float toFloat(std::string_view text, bool& ok)
 
 //=============================================================================================================
 
-static float toFloat(std::string_view text)
-{
-    bool ok = false;
-    return toFloat(text, ok);
-}
-
-//=============================================================================================================
-
 static bool readSensorPositions(const std::string& filename, MatrixX3f& pos, StringList& names)
 {
     std::ifstream file(path_from_utf8(filename));
@@ -106,20 +100,28 @@ static bool readSensorPositions(const std::string& filename, MatrixX3f& pos, Str
         return false;
     }
     std::vector<Vector3f> posVec;
+    names.clear();
+    std::set<std::string> seen;
     std::string raw;
     while (std::getline(file, raw)) {
         const std::string_view line = trimmed(raw);
         if (line.empty() || line.starts_with('#'))
             continue;
-        const std::vector<std::string_view> parts = split_whitespace(line);
-        if (parts.size() >= 4) {
-            names.emplace_back(parts[0]);
-            // Convert from mm to meters
-            posVec.emplace_back(toFloat(parts[1]) * 0.001f,
-                                toFloat(parts[2]) * 0.001f,
-                                toFloat(parts[3]) * 0.001f);
+        const auto parts = split_whitespace(line);
+        if (parts.size() != 4 || !seen.emplace(parts[0]).second)
+            return false;
+        Vector3f point;
+        for (int axis = 0; axis < 3; ++axis) {
+            bool ok = false;
+            point(axis) = 0.001f * toFloat(parts[axis + 1], ok);
+            if (!ok || !std::isfinite(point(axis)))
+                return false;
         }
+        names.emplace_back(parts[0]);
+        posVec.push_back(point);
     }
+    if (!file.eof() || posVec.empty())
+        return false;
     pos.resize(std::ssize(posVec), 3);
     for (int i = 0; i < std::ssize(posVec); i++)
         pos.row(i) = posVec[i].transpose();
@@ -170,47 +172,45 @@ static Matrix4f procrustes(const MatrixX3f& source, const MatrixX3f& target)
 
 //=============================================================================================================
 
-static bool readRefData(const std::string& filename, MatrixXf& refData, int& nChannels, int& nSamples)
+static bool readRefData(const std::string& filename, MatrixXf& refData, int& nChannels, int& nSamples, std::string* message = nullptr)
 {
-    std::ifstream file(path_from_utf8(filename));
-    if (!file) {
-        Log::critical("Cannot open reference data file: {}", filename);
+    const auto reject = [message](const std::string& error) {
+        if (message)
+            *message = error;
+        else
+            Log::critical("{}", error);
         return false;
-    }
-
-    // First pass: count dimensions
-    std::vector<std::vector<float>> rows;
+    };
+    std::ifstream file(path_from_utf8(filename));
+    if (!file)
+        return reject(std::format("Cannot open reference data file: {}", filename));
+    std::vector<float> samples;
     std::string raw;
+    nChannels = 0;
+    nSamples = 0;
+    int lineNumber = 0;
     while (std::getline(file, raw)) {
+        ++lineNumber;
         const std::string_view line = trimmed(raw);
         if (line.empty() || line.starts_with('#'))
             continue;
-        std::vector<float> row;
-        for (const std::string_view p : split_whitespace(line)) {
+        const auto fields = split_whitespace(line);
+        if (nChannels == 0)
+            nChannels = static_cast<int>(fields.size());
+        if (nChannels <= 0 || std::ssize(fields) != nChannels)
+            return reject(std::format("{} line {}: expected {} reference channels, got {}.", filename, lineNumber, nChannels, fields.size()));
+        for (auto field : fields) {
             bool ok = false;
-            const float val = toFloat(p, ok);
-            if (ok)
-                row.push_back(val);
+            const float value = toFloat(field, ok);
+            if (!ok || !std::isfinite(value))
+                return reject(std::format("No data in reference file {} can be merged: invalid sample '{}' on line {}.", filename, field, lineNumber));
+            samples.push_back(value);
         }
-        if (!row.empty())
-            rows.push_back(std::move(row));
+        ++nSamples;
     }
-
-    if (rows.empty()) {
-        Log::critical("No data in reference file");
-        return false;
-    }
-
-    nSamples = static_cast<int>(rows.size());
-    nChannels = static_cast<int>(rows[0].size());
-
-    refData.resize(nChannels, nSamples);
-    for (int s = 0; s < nSamples; s++) {
-        for (int c = 0; c < std::min(nChannels, static_cast<int>(rows[s].size())); c++) {
-            refData(c, s) = rows[s][c];
-        }
-    }
-
+    if (!file.eof() || samples.empty())
+        return reject(std::format("No data in reference file {}", filename));
+    refData = Map<const MatrixXf>(samples.data(), nChannels, nSamples);
     Log::info("Read reference data: {} channels x {} samples", nChannels, nSamples);
     return true;
 }
@@ -222,11 +222,15 @@ int main(int argc, char* argv[])
     CommandLineParser parser("Merge 4D Magnes WH3600 compensation data with a FIFF file.\n\nSupports Procrustes alignment of sensor positions.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"in"}, "Input FIFF file with MEG data.", "file", {}});
-    parser.add_option({{"ref"}, "Reference channel data file (text).", "file", {}});
-    parser.add_option({{"refpos"}, "Reference sensor positions file.", "file", {}});
-    parser.add_option({{"out"}, "Output FIFF file.", "file", {}});
-    parser.add_option({{"megpos"}, "MEG sensor positions file (for alignment).", "file", {}});
+    parser.add_option({{"in"}, "Input FIFF file with MEG data.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"ref"}, "One row per raw sample, one column per reference channel (T).", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"refpos"}, "Rows of name x y z in mm, in reference column order, followed by any alignment landmarks.", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"out"}, "Output FIFF file.", "file", {}, CommandLineValueInfo::output_file(true)});
+    parser.add_option({{"megpos"}, "Matching landmark names and device x y z in mm for rigid alignment.", "file", {}, CommandLineValueInfo::input_file()});
+    const JSONObject integer{{"type", "integer"}};
+    const JSONObject point{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"minItems", 3}, {"maxItems", 3}, {"x-unit", "m"}};
+    parser.add_json_option(JSONObject{{"type", "object"}, {"properties", JSONObject{{"file", JSONObject{{"type", "string"}}}, {"channels", integer}, {"reference_channels", integer}, {"samples", integer}, {"sampling_rate_Hz", JSONObject{{"type", "number"}, {"x-unit", "Hz"}}}, {"first_sample", integer}, {"last_sample", integer}, {"reference_names", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}}}, {"reference_unit", JSONObject{{"type", "string"}}}, {"device_positions_m", JSONObject{{"type", "array"}, {"items", point}}}, {"landmarks", integer}, {"alignment_rms_m", JSONObject{{"type", "number"}, {"x-unit", "m"}}}}}, {"required", JSONArray{"file", "channels", "reference_channels", "samples", "sampling_rate_Hz", "first_sample", "last_sample", "reference_names", "reference_unit", "device_positions_m", "landmarks"}}});
+    parser.set_effects({"write_file"});
     parser.process(argc, argv, "mne_insert_4D_comp", PROGRAM_VERSION);
 
     const std::string inFile = parser.value("in");
@@ -235,52 +239,64 @@ int main(int argc, char* argv[])
     const std::string megPosFile = parser.value("megpos");
     const std::string outFile = parser.value("out");
 
-    if (inFile.empty() || refFile.empty() || outFile.empty()) {
-        Log::critical("Required: --in, --ref, --out");
-        return 1;
+    if (inFile.empty() || refFile.empty() || outFile.empty())
+        return parser.fail("usage", "Required: --in, --ref, --out");
+    for (const auto& source : {inFile, refFile, refPosFile, megPosFile}) {
+        std::error_code ec;
+        if (!source.empty() && std::filesystem::equivalent(path_from_utf8(source), path_from_utf8(outFile), ec))
+            return parser.fail("usage", "Use an --out file distinct from the recording and reference inputs.");
     }
 
-    //
-    // Read input FIFF
-    //
     auto rawRead = read_raw_fif(path_from_utf8(inFile));
-    if (!rawRead || rawRead->info.empty()) {
-        Log::critical("Failed to read input FIFF: {}", inFile);
-        return 1;
-    }
+    if (!rawRead)
+        return parser.fail(rawRead.error());
     Raw& raw = *rawRead;
-    Log::info("Read input: {} channels at {:.1f} Hz", raw.info.nchan, raw.info.sfreq);
-
-    //
-    // Read reference data
-    //
+    if (raw.info.empty() || !std::isfinite(raw.info.sfreq) || raw.info.sfreq <= 0 || raw.last_samp < raw.first_samp)
+        return parser.fail("format", "The FIFF recording has no valid data or sampling rate.");
     MatrixXf refData;
     int nRefCh = 0, nRefSamp = 0;
-    if (!readRefData(refFile, refData, nRefCh, nRefSamp))
-        return 1;
+    std::string message;
+    if (!readRefData(refFile, refData, nRefCh, nRefSamp, &message))
+        return parser.fail("format", message);
+    const auto expected = static_cast<long long>(raw.last_samp) - raw.first_samp + 1;
+    if (nRefSamp != expected)
+        return parser.fail("format", std::format("Expected {} reference samples, one per raw sample starting at {}, got {}.", expected, raw.first_samp, nRefSamp));
 
-    //
-    // Read sensor positions for alignment (optional)
-    //
-    Matrix4f alignTransform = Matrix4f::Identity();
-    if (!refPosFile.empty() && !megPosFile.empty()) {
-        MatrixX3f refPos, megPos;
-        StringList refNames, megNames;
-        readSensorPositions(refPosFile, refPos, refNames);
-        readSensorPositions(megPosFile, megPos, megNames);
-
-        // Use matching positions for Procrustes alignment
-        int nMatch = std::min(static_cast<int>(refPos.rows()),
-                              static_cast<int>(megPos.rows()));
-        if (nMatch >= 3) {
-            alignTransform = procrustes(refPos.topRows(nMatch), megPos.topRows(nMatch));
-            Log::info("Computed Procrustes alignment from {} matching points", nMatch);
+    MatrixX3f refPos;
+    StringList refNames;
+    if (!refPosFile.empty() && (!readSensorPositions(refPosFile, refPos, refNames) || refPos.rows() < nRefCh))
+        return parser.fail("format", std::format("Expected a unique name and x y z in mm for every reference in {}.", refPosFile));
+    int landmarks = 0;
+    double rms = 0;
+    if (!megPosFile.empty()) {
+        MatrixX3f target;
+        StringList names;
+        if (refPosFile.empty() || !readSensorPositions(megPosFile, target, names) || target.rows() < 3)
+            return parser.fail("format", "Supply --refpos and at least three matching non-collinear --megpos landmarks in device coordinates (mm).");
+        landmarks = static_cast<int>(names.size());
+        MatrixX3f source(landmarks, 3);
+        for (int k = 0; k < landmarks; ++k) {
+            const auto row = std::ranges::find(refNames, names[k]);
+            if (row == refNames.end())
+                return parser.fail("format", std::format("Missing matching landmark {} in {}.", names[k], refPosFile));
+            source.row(k) = refPos.row(row - refNames.begin());
         }
+        for (const auto* points : {&source, &target}) {
+            const MatrixX3f centered = points->rowwise() - points->colwise().mean();
+            if (centered.fullPivLu().rank() < 2)
+                return parser.fail("format", "Alignment requires non-collinear landmarks.");
+        }
+        const Matrix4f transform = procrustes(source, target);
+        const auto applyTransform = [&transform](const MatrixX3f& points) -> MatrixX3f {
+            return (points * transform.topLeftCorner<3, 3>().transpose()).rowwise() + transform.topRightCorner<3, 1>().transpose();
+        };
+        rms = std::sqrt((applyTransform(source) - target).cast<double>().squaredNorm() / landmarks);
+        refPos = applyTransform(refPos);
+        if (!refPos.allFinite() || !std::isfinite(rms))
+            return parser.fail("format", "Cannot derive a finite rigid sensor alignment.");
+        Log::info("Aligned {} landmarks, RMS residual {:.6g} mm.", landmarks, rms * 1000.0);
     }
-
-    //
-    // Create reference channel info
-    //
+    JSONArray referenceNames, positions;
     std::vector<ChannelInfo> refChs;
     for (int k = 0; k < nRefCh; k++) {
         ChannelInfo ch;
@@ -293,101 +309,47 @@ int main(int argc, char* argv[])
         ch.unit = FIFF_UNIT_T;
         ch.unit_mul = FIFF_UNITM_NONE;
         ch.ch_name = std::format("REF{:03}", k + 1);
+        if (std::ranges::find(raw.info.ch_names, ch.ch_name) != raw.info.ch_names.end())
+            return parser.fail("format", std::format("{} already exists in the source recording.", ch.ch_name));
+        if (!refPosFile.empty()) {
+            for (int axis = 0; axis < 3; ++axis)
+                ch.chpos.r0(axis) = refPos(k, axis);
+            positions.append(JSONArray{refPos(k, 0), refPos(k, 1), refPos(k, 2)});
+        }
+        referenceNames += ch.ch_name;
         refChs.push_back(ch);
     }
-
-    //
-    // Write output FIFF with merged channels
-    //
-    auto outStream = FIFFStream::start_file(path_from_utf8(outFile));
-    if (!outStream) {
-        Log::critical("Cannot create output file.");
-        return 1;
+    auto info = raw.info;
+    for (const auto& ch : refChs) {
+        info.chs.push_back(ch);
+        info.ch_names.push_back(ch.ch_name);
     }
-
-    // Write measurement info with original + reference channels
-    int totalCh = raw.info.nchan + nRefCh;
-
-    outStream->start_block(FIFFB_MEAS);
-    outStream->start_block(FIFFB_MEAS_INFO);
-
-    fiff_int_t nch = totalCh;
-    outStream->write_int(FIFF_NCHAN, &nch);
-    float sfreq = raw.info.sfreq;
-    outStream->write_float(FIFF_SFREQ, &sfreq);
-
-    // Write original channel info
-    for (int k = 0; k < raw.info.nchan; k++) {
-        outStream->write_ch_info(raw.info.chs[k]);
+    info.nchan += nRefCh;
+    RowVectorXd cals;
+    auto stream = FIFFStream::start_writing_raw(path_from_utf8(outFile), info, cals);
+    if (!stream)
+        return parser.fail("io", std::format("Cannot create output file {}.", outFile));
+    fiff_int_t first = raw.first_samp;
+    stream->write_int(FIFF_FIRST_SAMPLE, &first);
+    MatrixXd data, times;
+    const int chunk = std::max(1, 1000000 / info.nchan);
+    for (int offset = 0; offset < nRefSamp;) {
+        const int count = std::min(chunk, nRefSamp - offset);
+        const int start = first + offset;
+        if (!raw.read_raw_segment(data, times, start, start + (count - 1)) || data.cols() != count || data.rows() != raw.info.nchan)
+            return parser.fail("io", std::format("Cannot read {} samples at {} from {}.", count, start, inFile));
+        MatrixXd merged(info.nchan, count);
+        merged.topRows(raw.info.nchan) = data;
+        merged.bottomRows(nRefCh) = refData.middleCols(offset, count).cast<double>();
+        if (!stream->write_raw_buffer(merged, cals))
+            return parser.fail("io", std::format("Cannot write the merged samples at {} to {}.", start, outFile));
+        offset += count;
     }
-
-    // Write reference channel info
-    for (int k = 0; k < nRefCh; k++) {
-        outStream->write_ch_info(refChs[k]);
-    }
-
-    // Copy digitization data if present
-    if (!raw.info.dig.empty()) {
-        outStream->start_block(FIFFB_ISOTRAK);
-        for (int k = 0; k < std::ssize(raw.info.dig); k++) {
-            outStream->write_dig_point(raw.info.dig[k]);
-        }
-        outStream->end_block(FIFFB_ISOTRAK);
-    }
-
-    // Write coordinate transforms if present
-    if (raw.info.dev_head_t.from != -1) {
-        outStream->write_coord_trans(raw.info.dev_head_t);
-    }
-
-    outStream->end_block(FIFFB_MEAS_INFO);
-
-    // Write raw data with merged reference channels
-    outStream->start_block(FIFFB_RAW_DATA);
-
-    fiff_int_t firstSample = raw.first_samp;
-    outStream->write_int(FIFF_FIRST_SAMPLE, &firstSample);
-    RowVectorXd cals(totalCh);
-    for (int channel = 0; channel < raw.info.nchan; ++channel) {
-        cals[channel] = static_cast<double>(raw.info.chs[channel].range) * raw.info.chs[channel].cal;
-    }
-    cals.tail(nRefCh).setOnes();
-
-    int bufSize = static_cast<int>(10.0f * raw.info.sfreq);
-    MatrixXd readData;
-    MatrixXd times;
-
-    for (int start = raw.first_samp; start <= raw.last_samp; start += bufSize) {
-        int end = std::min(start + bufSize - 1, static_cast<int>(raw.last_samp));
-        if (!raw.read_raw_segment(readData, times, start, end))
-            break;
-
-        int nSamp = static_cast<int>(readData.cols());
-
-        // Build merged data matrix
-        MatrixXf merged(totalCh, nSamp);
-        merged.topRows(raw.info.nchan) = readData.cast<float>();
-
-        // Insert reference data (aligned to this segment)
-        int refStart = start - static_cast<int>(raw.first_samp);
-        for (int c = 0; c < nRefCh; c++) {
-            for (int s = 0; s < nSamp; s++) {
-                int refIdx = refStart + s;
-                if (refIdx >= 0 && refIdx < nRefSamp)
-                    merged(raw.info.nchan + c, s) = refData(c, refIdx);
-                else
-                    merged(raw.info.nchan + c, s) = 0.0f;
-            }
-        }
-
-        outStream->write_raw_buffer(merged.cast<double>(), cals);
-    }
-
-    outStream->end_block(FIFFB_RAW_DATA);
-    outStream->end_block(FIFFB_MEAS);
-    outStream->end_file();
-
-    Log::info("Wrote merged FIFF: {} channels ({} original + {} reference) to {}", totalCh, raw.info.nchan, nRefCh, outFile);
-
+    stream->finish_writing_raw(&raw.annotations, raw.info.meas_date);
+    Log::info("Wrote {} original and {} reference channels ({} samples) to {}", raw.info.nchan, nRefCh, nRefSamp, outFile);
+    JSONObject result{{"file", outFile}, {"channels", info.nchan}, {"reference_channels", nRefCh}, {"samples", nRefSamp}, {"sampling_rate_Hz", info.sfreq}, {"first_sample", raw.first_samp}, {"last_sample", raw.last_samp}, {"reference_names", referenceNames}, {"reference_unit", "T"}, {"device_positions_m", positions}, {"landmarks", landmarks}};
+    if (landmarks)
+        result["alignment_rms_m"] = rms;
+    parser.print_result(result);
     return 0;
 }

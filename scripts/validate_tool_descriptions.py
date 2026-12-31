@@ -215,6 +215,9 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     screenshot = tests / "test_tool_screenshot_regression/data"
     # Two time samples and two distinct vertices, peaking at the leftmost point of the sphere at -96 ms.
     (work / "activity-lh.stc").write_bytes(struct.pack(">ff4i4f", -100, 4, 2, 0, 94, 2, 1, 0, 0, -2))
+    (work / "magnes.txt").write_text("".join(f"{i + 1}e-12 -{2 * i + 1}e-12\n" for i in range(10)))
+    (work / "refpos.txt").write_text("R1 10 0 20\nR2 0 10 25\nA 0 0 0\nB 100 0 0\nC 0 100 0\n")
+    (work / "megpos.txt").write_text("C -95 8 -4\nA 5 8 -4\nB 5 108 -4\n")
     setup_bem = work / "head-models/tiny/bem"
     setup_bem.mkdir(parents=True)
     shutil.copyfile(tests / "test_mne_surf2bem/data/head_numbered.tri", setup_bem / "inner_skull.tri")
@@ -320,6 +323,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                     "--grades", "320,642"],
         "mne_setup_forward_model": ["--subjects-dir", "head-models", "--subject", "tiny", "--homog",
                                     "--brainc", "0.33", "--ico", "1", "--nosol"],
+        "mne_insert_4D_comp": ["--in", raw, "--ref", "magnes.txt", "--refpos", "refpos.txt",
+                               "--megpos", "megpos.txt", "--out", "magnes-raw.fif"],
         "mne_surf2bem": ["--surf", str(tests / "test_mne_surf2bem/data/head.surf"), "--id", "4", "--ico", "1",
                          "--sigma", "0.3", "--check", "--fif", "head-reduced-bem.fif"],
         "mne_make_movie": ["--stcin", "activity", "--label", "lh.lateral.label", "--label", "lh.both.label",
@@ -466,6 +471,9 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                               "head-models/tiny/bem/tiny-inner_skull-80.pnt",
                                               "head-models/tiny/bem/tiny-inner_skull-80.surf"],
                                     "subject": "tiny", "solution": False, "fiff_coord_frame": 5},
+        "mne_insert_4D_comp": {"file": "magnes-raw.fif", "channels": 20, "reference_channels": 2, "samples": 10,
+                               "first_sample": 0, "last_sample": 9, "landmarks": 3, "reference_unit": "T",
+                               "reference_names": ["REF001", "REF002"]},
         "mne_surf2bem": {"files": ["head-reduced-bem.fif"], "topology_checked": True, "thickness_checked": False},
         "mne_make_movie": {"files": ["courses.txt"], "frames": 0, "hemispheres": [], "first_sample": 0,
                            "last_sample": 1, "step_samples": 1, "labels": ["lh.lateral.label", "lh.both.label"],
@@ -542,6 +550,33 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                 or max(abs(c - d) for c, d in zip(expected_mm, struct.unpack_from(">126f", binary, 8))) > 2e-5
                 or struct.unpack_from(">3i", binary, 8 + 126 * 4) != (0, 14, 12)):
             return "ico-1 vertex positions or FreeSurfer face winding changed"
+    if name == "mne_insert_4D_comp":
+        # Independent +90 degree rotation about device z and a translation by (5,8,-4) mm.
+        positions = [[0.005, 0.018, 0.016], [-0.005, 0.008, 0.021]]
+        if abs(result["sampling_rate_Hz"] - 600.614990234375) > 1e-6 or result["alignment_rms_m"] > 1e-7:
+            return "Magnes timing or rigid alignment error"
+        buf, pos, geometry, samples = output.read_bytes(), 0, [], []
+        while pos + 16 <= len(buf):
+            kind, dtype, size, jump = struct.unpack_from(">4i", buf, pos)
+            pos += 16
+            if size < 0 or pos + size > len(buf):
+                return "invalid merged FIFF tag length"
+            if kind == 203 and struct.unpack_from(">i", buf, pos + 8)[0] == 301:
+                if (struct.unpack_from(">i", buf, pos + 20)[0] != 4003
+                        or struct.unpack_from(">i", buf, pos + 72)[0] != 112):
+                    return "expected Magnes reference magnetometers measured in T"
+                geometry.append(struct.unpack_from(">3f", buf, pos + 24))
+            elif kind == 300 and dtype == 4:
+                samples.extend(struct.unpack_from(f">{size // 4}f", buf, pos))
+            if jump == -1:
+                break
+            pos += size
+        for coords in [result["device_positions_m"], geometry]:
+            if len(coords) != 2 or any(abs(c - d) > 1e-7 for a, b in zip(coords, positions) for c, d in zip(a, b)):
+                return "reference positions do not match named fiducials in device coordinates"
+        if len(samples) != 200 or any(abs(samples[20*i+18] - (i+1)*1e-12) > 2e-18
+                                     or abs(samples[20*i+19] + (2*i+1)*1e-12) > 2e-18 for i in range(10)):
+            return "Magnes sample order or reference amplitudes changed"
     if name == "mne_surf2bem":
         # MNE-Python _ico_downsample on the offset anatomical ellipsoid. MRI surface RAS in metres.
         layer = result["layers"][0]
