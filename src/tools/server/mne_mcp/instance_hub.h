@@ -24,6 +24,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -116,6 +117,9 @@ public:
     MCPInstanceHub(MCPInstanceHub&&) = delete;
     MCPInstanceHub& operator=(MCPInstanceHub&&) = delete;
 
+    /** Once consent is withdrawn, a new gateway session is needed to resume. @since 3.0.0 */
+    [[nodiscard]] bool access_revoked() const;
+
     /** Reads the instance files, connects to new applications, drops gone ones and fetches changed registries. */
     void refresh();
 
@@ -174,6 +178,7 @@ private:
     void store_cache(const std::string& application, const std::vector<mne::JSONObject>& commands);
 
     Options m_options;
+    mutable std::atomic<bool> m_revoked{false}; /**< Never resume old tasks or subscriptions after a refusal. */
     mutable std::mutex m_mutex;
     std::map<std::string, std::shared_ptr<Link>, std::less<>> m_links;
     std::map<std::string, std::vector<mne::JSONObject>> m_cache;

@@ -140,11 +140,23 @@ MCPInstanceHub::~MCPInstanceHub()
 
 //=============================================================================================================
 
+bool MCPInstanceHub::access_revoked() const
+{
+    if (!m_revoked.load() && read_agent_grant(user_settings_file(), policy_files(), "mne_mcp").refused) {
+        m_revoked.store(true);
+    }
+    return m_revoked.load();
+}
+
+//=============================================================================================================
+
 void MCPInstanceHub::refresh()
 {
     const std::lock_guard refreshing(m_refreshMutex);
     std::map<std::string, ApplicationInstance> found;
-    for (ApplicationInstance& running : find_instances()) {
+    // A refusal retires the links on this pass without reconnecting to
+    // applications or delivering events from the previous grant.
+    for (ApplicationInstance& running : access_revoked() ? std::vector<ApplicationInstance>{} : find_instances()) {
         if (running.protocol == kProtocol && (running.port != 0 || running.host.starts_with("unix:"))) {
             std::string id = instance_id(running);
             found.emplace(std::move(id), std::move(running));
@@ -210,6 +222,9 @@ void MCPInstanceHub::refresh()
 
 void MCPInstanceHub::connect(const std::shared_ptr<Link>& link)
 {
+    if (access_revoked()) {
+        return;
+    }
     const auto now = std::chrono::steady_clock::now();
     {
         const std::lock_guard lock(link->mutex);
@@ -440,6 +455,9 @@ CommandOutcome MCPInstanceHub::call(std::string_view id, std::string_view method
 {
     if (trace) {
         *trace = {};
+    }
+    if (access_revoked()) {
+        return std::unexpected(CommandError{"refused", "Agent access has been withdrawn.", "Check the MNE-CPP agent setting or policy, then reconnect."});
     }
     std::shared_ptr<Link> link;
     {

@@ -130,6 +130,8 @@ constexpr int kParseError = -32700;
 constexpr int kInvalidRequest = -32600;
 constexpr int kMethodNotFound = -32601;
 constexpr int kInvalidParams = -32602;
+constexpr int kRevoked = -32003;
+constexpr const char* kRevokedMessage = "Agent access has been withdrawn. Reconnect after permission is restored.";
 constexpr int kUnsupportedVersion = -32022;
 
 constexpr std::int64_t kListTtl = 300000;
@@ -347,6 +349,10 @@ void MCPServer::handle_notification(const std::string& method, const JSONObject&
 
 void MCPServer::handle_request(const JSONValue& id, const std::string& method, const JSONObject& params)
 {
+    if (m_hub.access_revoked()) {
+        send_error(id, kRevoked, kRevokedMessage);
+        return;
+    }
     if (method == "initialize") {
         const std::string requested = params["protocolVersion"].to_std_string();
         const bool known = std::ranges::any_of(kLegacy, [&](const char* version) { return requested == version; });
@@ -562,6 +568,9 @@ void MCPServer::call_tool(const JSONValue& id, const JSONObject& params)
         const auto clock = std::chrono::steady_clock::now();
         MCPCallContext context;
         context.cancelled = cancelled.get();
+        context.access_revoked = [this] {
+            return m_hub.access_revoked();
+        };
         context.as_task = !taskId.empty();
         context.progress = [this, &progressToken, &taskId](double progress, double total, std::string_view message) {
             if (!progressToken.is_null()) {
@@ -578,7 +587,9 @@ void MCPServer::call_tool(const JSONValue& id, const JSONObject& params)
             }
         };
         const JSONObject arguments = params["arguments"].to_object(JSONObject());
-        const auto called = m_options.browser_apps && name == "mne_browser" ? browser_result(arguments) : m_catalog.call(name, arguments, context);
+        const auto called = m_hub.access_revoked()            ? std::unexpected(MCPProtocolError{kRevoked, kRevokedMessage, JSONObject()})
+            : m_options.browser_apps && name == "mne_browser" ? browser_result(arguments)
+                                                              : m_catalog.call(name, arguments, context);
         if (logs_calls()) {
             const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - clock).count();
             log_call(call_log_entry(started, name, arguments, seconds, called, cancelled->load()));
@@ -696,6 +707,9 @@ void MCPServer::listen(const JSONValue& id, const JSONObject& params)
 
 void MCPServer::on_hub(MCPHubEvent event, const std::string& instance)
 {
+    if (m_hub.access_revoked()) {
+        return;
+    }
     bool toolsChanged = false;
     bool resourcesChanged = false;
     if (event == MCPHubEvent::Instances || event == MCPHubEvent::Registry) {
@@ -760,8 +774,18 @@ void MCPServer::log_call(const JSONObject& entry)
 
 void MCPServer::send(const JSONObject& message)
 {
-    const std::string line = text_of(message) + "\n";
+    // Check at delivery too: a resource read or command may have begun
+    // before access was withdrawn. Never publish late notifications or data.
     const std::lock_guard lock(m_outMutex);
+    const bool revoked = m_hub.access_revoked();
+    if (revoked && !message.contains("id")) {
+        return;
+    }
+    const auto refusal = [](const JSONValue& id) {
+        const JSONObject data{{"code", "refused"}, {"hint", "Check the MNE-CPP agent setting or administrator policy. Once access is allowed, reconnect to start a new session."}};
+        return JSONObject{{"jsonrpc", "2.0"}, {"id", id}, {"error", JSONObject{{"code", kRevoked}, {"message", kRevokedMessage}, {"data", data}}}};
+    };
+    const std::string line = (revoked ? text_of(refusal(message["id"])) : text_of(message)) + "\n";
     if (m_out) {
         std::fputs(line.c_str(), m_out);
         std::fflush(m_out);

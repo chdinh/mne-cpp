@@ -772,6 +772,9 @@ JSONObject MCPToolDirectory::runOne(std::string_view name, const JSONObject& arg
     if (phase == Phase::Validate) {
         return {};
     }
+    if (context.is_cancelled()) {
+        return refused(tool.executable, CallError{"cancelled", "The call was cancelled before launch.", "Check agent access before retrying."});
+    }
     std::string out;
     std::string err;
     std::string pending;

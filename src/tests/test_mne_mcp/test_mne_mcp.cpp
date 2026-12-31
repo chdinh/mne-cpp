@@ -375,14 +375,14 @@ public:
     Gateway& operator=(Gateway&&) = delete;
 
     /** Starts the gateway; without @p everything without the command-line tools and the applications of its manifest. */
-    [[nodiscard]] bool start(const mne::StringList& arguments = {}, bool everything = false, std::string_view program = "mne_mcp")
+    [[nodiscard]] bool start(const mne::StringList& arguments = {}, bool everything = false, std::string_view program = "mne_mcp", const ProcessOptions& options = {})
     {
         mne::StringList all = arguments;
         if (!everything) {
             all.push_back("--no-tools");
             all.push_back("--no-apps");
         }
-        m_process = std::make_unique<mne::test::ChildProcess>(executable(program), all, mne::ProcessOptions{}, mne::test::ChildInput::Writable);
+        m_process = std::make_unique<mne::test::ChildProcess>(executable(program), all, options, mne::test::ChildInput::Writable);
         return m_process->wait_for_started(std::chrono::milliseconds(10000));
     }
 
@@ -583,6 +583,7 @@ public:
     void refusesToolsWithoutConsent();
     void reportsProgressAndServesTasks();
     void runsBatchesWithIndividualPermissions();
+    void revokesActiveSessions();
     void startsApplicationsOnDemand();
     void leavesTheUsersInstanceAlone();
     void reportsBrokenToolsAndApplications();
@@ -2197,6 +2198,61 @@ void TestMneMcp::runsBatchesWithIndividualPermissions()
 
 //=============================================================================================================
 
+void TestMneMcp::revokesActiveSessions()
+{
+    if (!std::filesystem::exists(fake_tool())) {
+        MNE_SKIP("mne_mcp_fake_tool is not built");
+    }
+    const auto denied = [](const JSONObject& response) {
+        return !response.contains("result") && response["error"]["code"].to_integer() == -32003 &&
+            response["error"]["data"]["code"].to_string() == "refused" && response["error"]["data"]["hint"].to_string().contains("reconnect");
+    };
+    for (const bool managed : {false, true}) {
+        TemporaryDirectory folder;
+        MNE_VERIFY(folder.is_valid());
+        const auto settings = folder.file_path("settings.json");
+        const auto policy = folder.file_path("policy.json");
+        const auto output = folder.file_path("later.txt");
+        MNE_VERIFY(write_text_file(settings, R"({"agents":{"allowed":true}})"));
+        ProcessOptions options;
+        options.environment = {{"MNE_CPP_SETTINGS_DIR", utf8_from_path(folder.path())}, {"MNE_CPP_POLICY", utf8_from_path(policy)}};
+        Gateway gateway;
+        MNE_VERIFY(gateway.start({"--no-apps", "--no-tools", "--tool", fake_tool().string(), "--write-root", utf8_from_path(folder.path())},
+                                 true, "mne_mcp", options));
+        const JSONArray items{JSONObject{{"name", "mne_tool_mcp_fake_tool"}, {"arguments", JSONObject{{"steps", 100}, {"delay", 100}}}},
+                              JSONObject{{"name", "mne_tool_mcp_fake_tool"}, {"arguments", JSONObject{{"out", utf8_from_path(output)}}}}};
+        auto meta = modern_meta();
+        meta.insert("progressToken", "pending");
+        if (managed) {
+            meta.insert("io.modelcontextprotocol/clientCapabilities", JSONObject{{"extensions", JSONObject{{"io.modelcontextprotocol/tasks", JSONObject()}}}});
+        }
+        const auto pending = gateway.send("tools/call", JSONObject{{"name", "mne_batch"}, {"arguments", JSONObject{{"items", items}}}, {"_meta", meta}});
+        const auto task = managed ? gateway.response(pending)["result"]["taskId"].to_std_string() : std::string();
+        MNE_VERIFY(!managed || !task.empty());
+        MNE_VERIFY(!gateway.notification("notifications/progress", 10s).empty());
+        const auto& file = managed ? policy : settings;
+        MNE_VERIFY(write_text_file(file, R"({"agents":{"allowed":false}})"));
+        MNE_VERIFY(denied(gateway.request("tools/list")));
+        if (!managed) {
+            MNE_VERIFY(denied(gateway.response(pending, 5s)));
+        }
+        MNE_VERIFY(denied(gateway.request("tasks/get", JSONObject{{"taskId", task}})));
+        MNE_VERIFY(denied(gateway.request("events/poll", JSONObject{{"name", "scan.event"}})));
+        MNE_VERIFY(denied(gateway.request("resources/read", JSONObject{{"uri", "mne://instances"}})));
+        MNE_VERIFY(write_text_file(file, R"({"agents":{"allowed":true}})"));
+        // A new grant starts a new session. Old tasks and subscriptions never resume.
+        MNE_VERIFY(denied(gateway.request("tools/list")));
+        MNE_COMPARE(gateway.finish(), 0);
+        MNE_VERIFY(!std::filesystem::exists(output));
+        Gateway fresh;
+        MNE_VERIFY(fresh.start({}, false, "mne_mcp", options));
+        MNE_VERIFY(fresh.request("tools/list")["result"]["tools"].is_array());
+        MNE_COMPARE(fresh.finish(), 0);
+    }
+}
+
+//=============================================================================================================
+
 void TestMneMcp::reportsProgressAndServesTasks()
 {
     if (!std::filesystem::exists(fake_tool())) {
@@ -2477,4 +2533,4 @@ void TestMneMcp::reportsBrokenToolsAndApplications()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(discoversAnalysisSkills), MNE_TEST(negotiatesBrowserApps), MNE_TEST(pollsScanEvents), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(drivesSyntheticControls), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(runsBatchesWithIndividualPermissions), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))
+MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(discoversAnalysisSkills), MNE_TEST(negotiatesBrowserApps), MNE_TEST(pollsScanEvents), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(drivesSyntheticControls), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(runsBatchesWithIndividualPermissions), MNE_TEST(revokesActiveSessions), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))

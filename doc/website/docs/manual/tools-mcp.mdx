@@ -123,6 +123,13 @@ entry to paste by hand. An administrator can refuse agents for every user of a c
 `{"agents": {"allowed": false}}` in the policy file (`MNE_CPP_POLICY`, else `%ProgramData%\MNE-CPP\policy.json`,
 `/Library/Application Support/MNE-CPP/policy.json` or `/etc/mne-cpp/policy.json`).
 
+The gateway rechecks the switch and policy during an open session. Once it
+detects a refusal, it drops its application links, cancels running CLI work,
+blocks later batch items and withholds pending results and notifications.
+Changes already applied and files already written remain. After restoring
+permission, reconnect the MCP client to start a new gateway session.
+Previous tasks and subscriptions stay closed.
+
 To configure a client by hand, give it the command `mne_mcp` (with its full path if the MNE-CPP `bin` folder is not on `PATH`). Without
 arguments agents can use the running applications (observing until the operator grants more), the applications of
 the manifest and the command-line tools that only read, within the working folder. To let agents read your data and
