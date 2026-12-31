@@ -181,6 +181,7 @@ void TestFiffRawSavePython::preservesWideTriggers()
 
     const auto raw = read_raw_fif(src);
     MNE_VERIFY(raw);
+    MNE_VERIFY(!write_raw_fif(src, *raw));
     MNE_VERIFY(write_raw_fif(dest, *raw, {}, 2, first + 1, first + 7));
     const auto cropped = read_raw_fif(dest);
     MNE_VERIFY(cropped);

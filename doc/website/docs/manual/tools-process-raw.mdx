@@ -16,6 +16,17 @@ This is a C++ port of the original MNE-C `mne_process_raw` by Matti Hämäläine
 
 With `--json`, the tool lists completed outputs and reports original sample indices, channel and event counts, sampling rates and effective high- and low-pass edges in Hz, FIR tap count (zero when bypassed), compensation, projection status, accepted epochs per average and covariance degrees of freedom for each run. Structured requests fail on missing event files and empty event-dependent computations. Text mode retains the MNE-C trigger fallback for a missing event file and warns if no events yield projectors or covariances. Both modes reject malformed event rows. Supply three integer columns (sample, previous value, new value) or insert the time in seconds after the sample. Requested write failures return a nonzero exit code in both modes.
 
+A run with `--save` includes a `saved` object. Its `files` list contains the raw outputs in part order.
+Use `saved.sfreq_hz`, `saved.first_sample`, `saved.last_sample` and `saved.samples` for the written recording.
+The corresponding input range runs from the run's `first_sample` through `saved.last_source_sample`, stepping
+by `decimation`. For example, with a first sample of 51 and a stride of two, output sample 25 corresponds
+to input sample 51. A short trigger between retained samples may disappear. Use `--eventsout` to preserve
+events on the original clock.
+
+The `saved.sample_type` field identifies the stored values. Unfiltered int32 data without new projections
+or compensation retain int32 storage. Double inputs and processed int32 signals use float64 to preserve
+wide trigger codes and fractional measurements. Single-precision inputs use float32.
+
 The `--anon` raw export omits the original FIFF subject block by rebuilding measurement metadata from typed channel, transform and digitization data. Original processing history, HPI and acquisition blocks are also omitted. Measurement IDs, dates, annotations, device metadata and digitization can still identify people. Use the dedicated anonymization tool and review the result before sharing a recording.
 
 ## Usage
@@ -24,7 +35,8 @@ The `--anon` raw export omits the original FIFF subject block by rebuilding meas
 mne_process_raw [options]
 ```
 
-At minimum, one `--raw` file must be specified. All other options are optional and can be combined freely.
+Specify at least one self-contained `--raw` recording. A single part of a linked recording can omit
+events and samples, so the command refuses linked inputs.
 
 ## Options
 
@@ -220,7 +232,7 @@ Decimation alone does not remove frequencies above the new Nyquist frequency. Se
 
 ### Linked FIFF files
 
-Use `--save run-raw.fif --split 1024` to limit the saved parts to 1 GiB each. The command keeps `run-raw.fif` as the entry point, then writes `run-raw-1.fif`, `run-raw-2.fif` and so on. The first file reserves 1 MiB for annotations, with additional space required for the measurement header and at least one data buffer. The output directory must already exist. Choose a new name if any part is already present.
+Use `--save run-raw.fif --split 1024` to limit the saved parts to 1 GiB each. The command keeps `run-raw.fif` as the entry point, then writes `run-raw-1.fif`, `run-raw-2.fif` and so on. The first file reserves 1 MiB for annotations, with additional space required for the measurement header and at least one data buffer. The output directory must already exist. Choose a new name if any part is already present. The output filesystem must support hard links so that each part can be published without replacing an existing file.
 
 Keep the files together. MNE-Python reads the sequence from the first file. MNE-CPP’s `read_raw_fif` reads one part per call. The JSON `files` array lists every part in sample order.
 

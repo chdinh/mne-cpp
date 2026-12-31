@@ -180,7 +180,7 @@ private:
 };
 
 /** Write SI values through the linked FIFF writer. The stride selects the same samples as --decim. */
-Expected<std::vector<std::filesystem::path>> write_raw_parts(const std::filesystem::path& path, const Raw& raw, int decim, std::uint64_t bytes)
+Expected<std::vector<std::filesystem::path>> write_raw_parts(const std::filesystem::path& path, const Raw& raw, int decim, std::uint64_t bytes, RawSampleType sampleType)
 {
     Info info = raw.info;
     info.sfreq /= static_cast<float>(decim);
@@ -188,6 +188,7 @@ Expected<std::vector<std::filesystem::path>> write_raw_parts(const std::filesyst
     RawWriterOptions options;
     options.firstSample = raw.first_samp / decim;
     options.splitBytes = bytes;
+    options.sampleType = sampleType;
     const std::int64_t total = 1 + (static_cast<std::int64_t>(raw.last_samp) - raw.first_samp) / decim;
     const std::int64_t block = std::min<std::int64_t>(total, std::max(1, 2000 / decim));
     options.bufferSamples = static_cast<std::size_t>(block);
@@ -287,6 +288,10 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
         return 1;
     }
 
+    if (settings.decimation < 1) {
+        Log::critical("Decimation must be at least one.");
+        return 1;
+    }
     Log::info("\n--- mne_process_raw batch processing ---\n");
 
     // Storage for grand average computation
@@ -340,6 +345,21 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
             return 1;
         }
         Raw& raw = *rawData;
+        const auto* source = fiff_raw_source(raw);
+        if (!source || !source->file->dirtree() || !source->file->dirtree()->dir_tree_find(FIFFB_REF).empty()) {
+            Log::critical("{} is not a self-contained recording. Supply a single FIFF file instead of a linked part.", rawName);
+            return 1;
+        }
+        // The FIR wrapper replaces the visible source. Preserve its storage
+        // precision before filtering, including any wide stimulus channels.
+        bool integer = false, narrow = false, wide = false;
+        for (const auto& block : source->rawdir) {
+            if (block.ent.kind == FIFF_DATA_BUFFER) {
+                integer |= block.ent.type == FIFFT_INT;
+                wide |= block.ent.type == FIFFT_DOUBLE;
+                narrow |= block.ent.type != FIFFT_INT && block.ent.type != FIFFT_DOUBLE;
+            }
+        }
 
         if (settings.omitSubjectInfo) {
             // Suppress FIFFStream's verbatim copy of the input's SUBJECT and other original blocks.
@@ -547,6 +567,7 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
         // Step 4: Save filtered/decimated raw data
         //---------------------------------------------------------------------
         const std::string saveFile = perRun(settings.saveFiles, f);
+        JSONObject savedRaw;
 
         if (!saveFile.empty()) {
             Log::info("\n--- Saving data to {} (decim = {} ) ---\n", saveFile, settings.decimation);
@@ -554,7 +575,11 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
                 return 1;
             if (settings.decimation > 1 && raw.info.lowpass >= raw.info.sfreq / (2.0 * settings.decimation))
                 Log::warning("Decimation may alias frequencies at or above {} Hz. Set --lowpass below this limit.", raw.info.sfreq / (2.0 * settings.decimation));
-            if (settings.splitSize > 0) {
+            const bool transformed = filterTaps > 0 || raw.proj.size() != 0 || raw.comp.kind != -1;
+            const auto type = wide || (integer && (narrow || transformed)) ? RawSampleType::Float64 : integer ? RawSampleType::Int32
+                                                                                                              : RawSampleType::Float32;
+            JSONArray partsWritten;
+            if (settings.splitSize > 0 || (filterTaps > 0 && type == RawSampleType::Float64)) {
                 // A generated sibling name may be an input. Stage all parts on the destination
                 // volume and check their final names before publishing the entry file last.
                 const auto path = path_from_utf8(saveFile);
@@ -569,15 +594,19 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
                     Log::critical("Cannot create a temporary directory beside {}.", saveFile);
                     return 1;
                 }
-                auto parts = write_raw_parts(staging.path() / path.filename(), raw, settings.decimation, settings.splitSize);
+                auto parts = write_raw_parts(staging.path() / path.filename(), raw, settings.decimation, settings.splitSize, type);
                 if (!parts) {
                     Log::critical("Cannot save {}: {}", saveFile, parts.error().what());
+                    return 1;
+                }
+                if (!settings.splitSize && parts->size() > 1) {
+                    Log::critical("The output exceeds a single FIFF file. Use --split to save linked parts.");
                     return 1;
                 }
                 std::vector<std::filesystem::path> outputs;
                 for (const auto& part : *parts) {
                     const auto output = path.parent_path() / part.filename();
-                    if (std::filesystem::exists(output, ec) || ec || std::filesystem::file_size(part, ec) > settings.splitSize || ec) {
+                    if (settings.splitSize && (std::filesystem::exists(output, ec) || ec || std::filesystem::file_size(part, ec) > settings.splitSize || ec)) {
                         Log::critical("Cannot publish {}. Use new filenames and enough space per part for annotations.", utf8_from_path(output));
                         return 1;
                     }
@@ -586,23 +615,38 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
                     outputs.push_back(output);
                 }
                 for (std::size_t i = outputs.size(); i-- > 0;) {
-                    std::filesystem::rename((*parts)[i], outputs[i], ec);
+                    if (settings.splitSize) {
+                        // Never overwrite an input or a sibling created since preflight.
+                        std::filesystem::create_hard_link((*parts)[i], outputs[i], ec);
+                    } else {
+                        std::filesystem::rename((*parts)[i], outputs[i], ec);
+                    }
                     if (ec) {
                         Log::critical("Cannot publish {}: {}", utf8_from_path(outputs[i]), ec.message());
-                        for (std::size_t j = i + 1; j < outputs.size(); ++j)
-                            std::filesystem::rename(outputs[j], (*parts)[j], ec);
+                        for (std::size_t j = i + 1; j < outputs.size(); ++j) {
+                            if (std::filesystem::equivalent(outputs[j], (*parts)[j], ec)) {
+                                std::filesystem::remove(outputs[j], ec);
+                            }
+                        }
                         return 1;
                     }
                 }
-                for (const auto& output : outputs)
+                for (const auto& output : outputs) {
                     files += utf8_from_path(output);
+                    partsWritten += utf8_from_path(output);
+                }
             } else {
                 if (!write_raw_fif(path_from_utf8(saveFile), raw, RowVectorXi(), settings.decimation)) {
                     Log::critical("Failed to save raw data to {}.", saveFile);
                     return 1;
                 }
                 files += saveFile;
+                partsWritten += saveFile;
             }
+            const auto first = raw.first_samp / settings.decimation;
+            const auto count = 1 + (static_cast<std::int64_t>(raw.last_samp) - raw.first_samp) / settings.decimation;
+            savedRaw = JSONObject{{"files", partsWritten}, {"samples", count}, {"first_sample", first}, {"last_sample", first + count - 1}, {"last_source_sample", raw.first_samp + (count - 1) * settings.decimation}, {"sfreq_hz", raw.info.sfreq / static_cast<float>(settings.decimation)}, {"sample_type", type == RawSampleType::Float64 ? "float64" : type == RawSampleType::Int32 ? "int32"
+                                                                                                                                                                                                                                                                                                                                                                                          : "float32"}};
         }
 
         //---------------------------------------------------------------------
@@ -746,7 +790,11 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
                     return 1;
             }
         }
-        runReports += JSONObject{{"channels", raw.info.nchan}, {"samples", static_cast<double>(raw.last_samp) - raw.first_samp + 1}, {"first_sample", raw.first_samp}, {"last_sample", raw.last_samp}, {"sfreq_hz", raw.info.sfreq}, {"highpass_hz", raw.info.highpass}, {"lowpass_hz", raw.info.lowpass}, {"filter_taps", filterTaps}, {"events", fiffEvents.num_events()}, {"compensation", raw.info.get_current_comp()}, {"projectors", static_cast<int>(raw.info.projs.size())}, {"applied_projectors", static_cast<int>(std::ranges::count_if(raw.info.projs, [](const auto& p) { return p.active; }))}, {"nave", nave}, {"covariance_dof", dof}};
+        JSONObject report{{"channels", raw.info.nchan}, {"samples", static_cast<double>(raw.last_samp) - raw.first_samp + 1}, {"first_sample", raw.first_samp}, {"last_sample", raw.last_samp}, {"sfreq_hz", raw.info.sfreq}, {"highpass_hz", raw.info.highpass}, {"lowpass_hz", raw.info.lowpass}, {"filter_taps", filterTaps}, {"events", fiffEvents.num_events()}, {"compensation", raw.info.get_current_comp()}, {"projectors", static_cast<int>(raw.info.projs.size())}, {"applied_projectors", static_cast<int>(std::ranges::count_if(raw.info.projs, [](const auto& p) { return p.active; }))}, {"nave", nave}, {"covariance_dof", dof}};
+        if (!savedRaw.empty()) {
+            report.insert("saved", savedRaw);
+        }
+        runReports += report;
     }
 
     //-------------------------------------------------------------------------

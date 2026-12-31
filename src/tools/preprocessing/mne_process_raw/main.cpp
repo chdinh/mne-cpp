@@ -334,7 +334,8 @@ int main(int argc, char* argv[])
     //=========================================================================
     const JSONObject integer{{"type", "integer"}}, text{{"type", "string"}}, flag{{"type", "boolean"}};
     const JSONObject hz{{"type", "number"}, {"x-unit", "Hz"}};
-    const JSONObject run{{"type", "object"}, {"properties", JSONObject{{"channels", integer}, {"samples", integer}, {"first_sample", integer}, {"last_sample", integer}, {"sfreq_hz", hz}, {"highpass_hz", hz}, {"lowpass_hz", hz}, {"filter_taps", integer}, {"events", integer}, {"compensation", integer}, {"projectors", integer}, {"applied_projectors", integer}, {"nave", JSONObject{{"type", "array"}, {"items", integer}}}, {"covariance_dof", integer}}}, {"required", JSONArray{"channels", "samples", "first_sample", "last_sample", "sfreq_hz", "highpass_hz", "lowpass_hz", "filter_taps", "events", "compensation", "projectors", "applied_projectors", "nave", "covariance_dof"}}};
+    const JSONObject saved{{"type", "object"}, {"description", "Written FIFF clock and storage after processing and decimation."}, {"properties", JSONObject{{"files", JSONObject{{"type", "array"}, {"items", text}, {"minItems", 1}}}, {"samples", integer}, {"first_sample", integer}, {"last_sample", integer}, {"last_source_sample", integer}, {"sfreq_hz", hz}, {"sample_type", JSONObject{{"type", "string"}, {"enum", JSONArray{"int32", "float32", "float64"}}}}}}, {"required", JSONArray{"files", "samples", "first_sample", "last_sample", "last_source_sample", "sfreq_hz", "sample_type"}}};
+    const JSONObject run{{"type", "object"}, {"properties", JSONObject{{"channels", integer}, {"samples", integer}, {"first_sample", integer}, {"last_sample", integer}, {"sfreq_hz", hz}, {"highpass_hz", hz}, {"lowpass_hz", hz}, {"filter_taps", integer}, {"events", integer}, {"compensation", integer}, {"projectors", integer}, {"applied_projectors", integer}, {"nave", JSONObject{{"type", "array"}, {"items", integer}}}, {"covariance_dof", integer}, {"saved", saved}}}, {"required", JSONArray{"channels", "samples", "first_sample", "last_sample", "sfreq_hz", "highpass_hz", "lowpass_hz", "filter_taps", "events", "compensation", "projectors", "applied_projectors", "nave", "covariance_dof"}}};
     parser.add_json_option(JSONObject{{"type", "object"}, {"properties", JSONObject{{"files", JSONObject{{"type", "array"}, {"items", text}}}, {"runs", JSONObject{{"type", "array"}, {"items", run}, {"minItems", 1}}}, {"decimation", integer}, {"omit_subject_info", flag}}}, {"required", JSONArray{"files", "runs", "decimation", "omit_subject_info"}}});
     parser.set_effects({"write_file"});
     const bool structured = std::ranges::any_of(std::span(argv, static_cast<std::size_t>(argc)), [](const char* arg) { return std::string_view(arg) == "--json"; });
@@ -381,7 +382,7 @@ int main(int argc, char* argv[])
     }
     if (parser.is_set("projon") && parser.is_set("projoff"))
         return parser.fail("usage", "Choose either --projon or --projoff.");
-    if (parser.is_set("split") && !parser.is_set("save") && structured)
+    if (parser.is_set("split") && !parser.is_set("save"))
         return parser.fail("usage", "Specify --save with --split.");
     if (parser.is_set("cd")) {
         std::error_code error;

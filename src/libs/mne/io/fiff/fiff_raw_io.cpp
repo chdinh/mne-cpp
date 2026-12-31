@@ -635,7 +635,20 @@ bool mne::write_raw_fif(const std::filesystem::path& path,
     }
 
     const auto* source = fiff_raw_source(raw);
-    bool unmodified = source && !raw.proj.size() && raw.comp.kind == -1 && raw.cals.size() == raw.info.nchan;
+    if (!raw.source || raw.info.nchan <= 0 || raw.info.chs.size() != static_cast<std::size_t>(raw.info.nchan) ||
+        (source && (!source->file || raw.cals.size() != raw.info.nchan))) {
+        mne::Log::warning("[write_raw_fif] Missing source, channels or calibrations.");
+        return false;
+    }
+    // A lazy reader may reopen the input for every buffer. Opening an alias as
+    // output would truncate the recording before the first read.
+    const std::string name = source ? source->file->stream_name() : raw.info.filename;
+    std::error_code fileError;
+    if (!name.empty() && std::filesystem::equivalent(path, path_from_utf8(name), fileError)) {
+        mne::Log::warning("[write_raw_fif] Choose an output distinct from the recording {}.", name);
+        return false;
+    }
+    bool unmodified = source && !raw.proj.size() && raw.comp.kind == -1;
     for (int i = 0; unmodified && i < raw.info.nchan; ++i) {
         const auto& ch = raw.info.chs[static_cast<std::size_t>(i)];
         unmodified = raw.cals[i] == static_cast<double>(ch.range) * ch.cal;

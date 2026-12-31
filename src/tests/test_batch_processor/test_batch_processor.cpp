@@ -21,6 +21,13 @@
 #include <mne/core/evoked_set.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
 #include <mne/core/raw.h>
+#include <mne/core/info.h>
+#include <mne/core/channel_info.h>
+#include <mne/core/constants.h>
+#include <mne/base/json.h>
+#include <mne/io/fiff/fiff_raw_writer.h>
+#include <mne/io/raw_writer.h>
+#include <mne/math/matrix.h>
 #include <mne/io/fiff/fiff_raw_io.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/byte_stream.h>
@@ -33,6 +40,8 @@
 #include <format>
 #include <string>
 #include <filesystem>
+#include <cstdint>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -69,6 +78,7 @@ public:
     void testRunInvalidRawFile();
     void testRunWithSampleData();
     void testRunSaveFilteredData();
+    void testRunWideTriggers();
     void testRunInvalidAverageDescription();
     void testRunInvalidCovarianceDescription();
     void testRunDetectsEventsWithoutMask();
@@ -257,6 +267,75 @@ void TestBatchProcessor::testRunSaveFilteredData()
     MNE_VERIFY(std::filesystem::file_size(mne::path_from_utf8(outPath)) > 0);
 }
 
+void TestBatchProcessor::testRunWideTriggers()
+{
+    const auto source = m_tempDir.file_path("input_raw.fif");
+    const auto output = m_tempDir.file_path("wide_raw.fif");
+    Info info;
+    info.nchan = 2;
+    info.sfreq = 200.0f;
+    info.lowpass = 100.0f;
+    info.highpass = 0.0f;
+    for (const bool stim : {false, true}) {
+        ChannelInfo channel;
+        channel.kind = stim ? FIFFV_STIM_CH : FIFFV_EEG_CH;
+        channel.unit = stim ? FIFF_UNIT_NONE : FIFF_UNIT_V;
+        channel.unit_mul = FIFF_UNITM_NONE;
+        channel.cal = stim ? 1.0f : 1e-6f;
+        channel.range = 1.0f;
+        channel.ch_name = stim ? "STI 014" : "EEG 001";
+        channel.scanNo = channel.logNo = stim ? 2 : 1;
+        info.ch_names.push_back(channel.ch_name);
+        info.chs.push_back(channel);
+    }
+    RawWriterOptions options;
+    options.sampleType = RawSampleType::Int32;
+    options.firstSample = 51;
+    options.bufferSamples = 2000;
+    FIFFRawWriter writer;
+    MNE_VERIFY(writer.begin(source, info, options));
+    std::vector<std::int32_t> samples(4000);
+    samples[100 * 2 + 1] = 16777217;
+    samples[100 * 2] = 100;
+    for (int i = 0; i < 8; ++i) {
+        MNE_VERIFY(writer.append(0, RawBlockView(samples.data(), 2, 2000, 1, 2)));
+    }
+    MNE_VERIFY(writer.finish());
+
+    ProcessingSettings settings;
+    settings.rawFiles = {utf8_from_path(source)};
+    settings.saveFiles = {utf8_from_path(output)};
+    settings.lowpass = 35.0;
+    settings.lowpassWidth = 5.0;
+    settings.decimation = 2;
+    settings.splitSize = 1152 * 1024;
+    JSONObject result;
+    MNE_COMPARE(BatchProcessor::run(settings, &result), 0);
+    const auto run = result["runs"][0].to_object();
+    const auto saved = run["saved"].to_object();
+    MNE_COMPARE(run["events"].to_int(), 8);
+    MNE_COMPARE(run["first_sample"].to_int(), 51);
+    MNE_COMPARE(saved["first_sample"].to_int(), 25);
+    MNE_COMPARE(saved["last_sample"].to_int(), 8024);
+    MNE_COMPARE(saved["last_source_sample"].to_int(), 16049);
+    MNE_COMPARE(saved["sfreq_hz"].to_double(), 100.0);
+    MNE_COMPARE(saved["samples"].to_int(), 8000);
+    MNE_COMPARE(saved["sample_type"].to_std_string(), std::string("float64"));
+    const auto files = saved["files"].to_array();
+    MNE_COMPARE(files.size(), std::size_t{2});
+    const auto first = read_raw_fif(output);
+    MNE_VERIFY(first);
+    Matrix<double> trigger(2, 2);
+    MNE_VERIFY(first->read_samples(trigger.view(), 49));
+    MNE_COMPARE((trigger[1, 0]), 0.0);
+    MNE_COMPARE((trigger[1, 1]), 16777217.0);
+    // A linked part by itself must not be reported as a complete recording.
+    settings.rawFiles = {files[1].to_std_string()};
+    settings.saveFiles.clear();
+    settings.splitSize = 0;
+    MNE_VERIFY(BatchProcessor::run(settings) != 0);
+}
+
 void TestBatchProcessor::testRunInvalidAverageDescription()
 {
     std::string rawPath = m_sResourcePath + "MEG/sample/sample_audvis_trunc_raw.fif";
@@ -337,4 +416,4 @@ void TestBatchProcessor::cleanupTestCase()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestBatchProcessor, MNE_TEST(testComposeSaveNamesBasic), MNE_TEST(testComposeSaveNamesStripRawSuffix), MNE_TEST(testComposeSaveNamesStripFifSuffix), MNE_TEST(testComposeSaveNamesStripSssSuffix), MNE_TEST(testComposeSaveNamesStripDir), MNE_TEST(testComposeSaveNamesEmptyTag), MNE_TEST(testComposeSaveNamesEmptyRawName), MNE_TEST(testWriteLogBasic), MNE_TEST(testWriteLogEmptyParams), MNE_TEST(testWriteLogOpenFailure), MNE_TEST(testRunNoRawFiles), MNE_TEST(testRunInvalidRawFile), MNE_TEST(testRunWithSampleData), MNE_TEST(testRunSaveFilteredData), MNE_TEST(testRunInvalidAverageDescription), MNE_TEST(testRunInvalidCovarianceDescription), MNE_TEST(testRunDetectsEventsWithoutMask), MNE_TEST(testRunGrandAverageWeightsByNave))
+MNE_TEST_MAIN(TestBatchProcessor, MNE_TEST(testComposeSaveNamesBasic), MNE_TEST(testComposeSaveNamesStripRawSuffix), MNE_TEST(testComposeSaveNamesStripFifSuffix), MNE_TEST(testComposeSaveNamesStripSssSuffix), MNE_TEST(testComposeSaveNamesStripDir), MNE_TEST(testComposeSaveNamesEmptyTag), MNE_TEST(testComposeSaveNamesEmptyRawName), MNE_TEST(testWriteLogBasic), MNE_TEST(testWriteLogEmptyParams), MNE_TEST(testWriteLogOpenFailure), MNE_TEST(testRunNoRawFiles), MNE_TEST(testRunInvalidRawFile), MNE_TEST(testRunWithSampleData), MNE_TEST(testRunSaveFilteredData), MNE_TEST(testRunWideTriggers), MNE_TEST(testRunInvalidAverageDescription), MNE_TEST(testRunInvalidCovarianceDescription), MNE_TEST(testRunDetectsEventsWithoutMask), MNE_TEST(testRunGrandAverageWeightsByNave))
