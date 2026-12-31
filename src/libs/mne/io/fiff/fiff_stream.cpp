@@ -1441,10 +1441,9 @@ bool FIFFStream::read_meas_info(const std::shared_ptr<FIFFDirNode>& p_Node, Info
 
 //=============================================================================================================
 
-bool FIFFStream::read_named_matrix(const std::shared_ptr<FIFFDirNode>& p_Node, fiff_int_t matkind, NamedMatrix& mat)
+bool FIFFStream::read_named_matrix(const std::shared_ptr<FIFFDirNode>& p_Node, fiff_int_t matkind, NamedMatrix& result)
 {
-    mat.clear();
-
+    NamedMatrix mat;
     std::shared_ptr<FIFFDirNode> node = p_Node;
     //
     //   Descend one level if necessary
@@ -1515,14 +1514,14 @@ bool FIFFStream::read_named_matrix(const std::shared_ptr<FIFFDirNode>& p_Node, f
     if (!col_names.empty())
         mat.col_names = split_name_list(col_names);
 
-    if (static_cast<int>(mat.row_names.size()) != mat.nrow) {
-        Log::warning("FIFFStream::read_named_matrix - Number of rows in matrix data and row names do not match\n");
+    // A forward matrix can legitimately name only its sensor axis. Never
+    // reuse names from a previous read or accept a partially labelled axis.
+    if ((!row_names.empty() && std::ssize(mat.row_names) != mat.nrow) ||
+        (!col_names.empty() && std::ssize(mat.col_names) != mat.ncol)) {
+        Log::warning("FIFF named matrix {} has inconsistent axis labels for its {} x {} values.", matkind, mat.nrow, mat.ncol);
+        return false;
     }
-
-    if (static_cast<int>(mat.col_names.size()) != mat.ncol) {
-        Log::warning("FIFFStream::read_named_matrix - Number of columns in matrix data and column names do not match\n");
-    }
-
+    result = std::move(mat);
     return true;
 }
 

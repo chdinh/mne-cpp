@@ -1552,10 +1552,17 @@ bool Forward::read_one(FIFFStream& stream,
         return false;
     }
 
-    if (stream.read_named_matrix(p_Node, FIFF_MNE_FORWARD_SOLUTION_GRAD, one.sol_grad))
+    const bool hasGradient = std::ranges::any_of(p_Node->children, [](const auto& child) {
+        return child->type == FIFFB_MNE_NAMED_MATRIX && child->has_tag(FIFF_MNE_FORWARD_SOLUTION_GRAD);
+    });
+    if (hasGradient) {
+        if (!stream.read_named_matrix(p_Node, FIFF_MNE_FORWARD_SOLUTION_GRAD, one.sol_grad)) {
+            return false;
+        }
         one.sol_grad.transpose_named_matrix();
-    else
+    } else {
         one.sol_grad.clear();
+    }
 
     if (one.sol.data.rows() != one.nchan ||
         (one.sol.data.cols() != one.nsource && one.sol.data.cols() != 3 * one.nsource)) {

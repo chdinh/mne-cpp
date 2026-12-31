@@ -449,11 +449,11 @@ public:
     /**
      * fiff_read_named_matrix
      *
-     * Reads a named matrix.
+     * Reads a named matrix. Either axis can be unnamed. A supplied list must label every entry on its axis.
      *
      * @param[in] p_Node     The node of interest.
      * @param[in] matkind    The matrix kind to look for.
-     * @param[out] mat       The named matrix.
+     * @param[out] mat       The named matrix. Unchanged when reading fails.
      *
      * @return true if succeeded, false otherwise.
      */

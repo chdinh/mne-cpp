@@ -274,6 +274,27 @@ void TestFiffStreamPython::namedMatrix()
     MatrixXd expected(2, 3);
     expected << 0.5, -1.0, 2.0, 3.5, 0.0, -4.25;
     MNE_COMPARE(back.data, expected);
+
+    const auto path = m_dir.file_path("axis-labels.fif");
+    {
+        auto writer = FIFFStream::start_file(path);
+        MNE_VERIFY(writer);
+        NamedMatrix fixture = back;
+        fixture.row_names.clear();
+        writer->write_named_matrix(FIFF_MNE_FORWARD_SOLUTION, fixture);
+        fixture.col_names = {"C1", "C2"};
+        writer->write_named_matrix(FIFF_MNE_FORWARD_SOLUTION_GRAD, fixture);
+        writer->end_file();
+    }
+    FIFFStream reader(path.u16string());
+    MNE_VERIFY(reader.open());
+    MNE_VERIFY(reader.read_named_matrix(reader.dirtree(), FIFF_MNE_FORWARD_SOLUTION, back));
+    MNE_VERIFY(back.row_names.empty());
+    MNE_COMPARE(back.col_names, StringList({"C1", "C2", "C3"}));
+    MNE_COMPARE(back.data, expected);
+    MNE_VERIFY(!reader.read_named_matrix(reader.dirtree(), FIFF_MNE_FORWARD_SOLUTION_GRAD, back));
+    MNE_COMPARE(back.col_names, StringList({"C1", "C2", "C3"}));
+    MNE_COMPARE(back.data, expected);
 }
 
 //=============================================================================================================
