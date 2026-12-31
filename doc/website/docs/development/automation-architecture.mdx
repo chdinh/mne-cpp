@@ -693,13 +693,14 @@ and *input required* results; the [manual page](../manual/tools-mcp.mdx) lists
 what is there.
 
 With an explicit `--read-root`, `mne_data` registers `data.open`, `data.inspect`,
-`data.preview` and `data.close` for session-local recordings. A write root also
-enables `data.save` for copies of self-contained recordings. These handles use the
-raw readers directly and leave running applications untouched.
+`data.preview`, `data.events` and `data.close` for session-local recordings. A write root also
+enables `data.save` for self-contained recordings and BrainVision sets with explicitly confirmed
+companions. These handles use the raw readers directly and leave running applications untouched.
 
-The gateway publishes two installed [analysis skills](../manual/tools-mcp.mdx#analysis-skills)
+The gateway publishes three installed [analysis skills](../manual/tools-mcp.mdx#analysis-skills)
 through `skills/list`, `skills/get` and `resources/read`. Clients can inspect raw
-recordings and check evoked averages without changing any acquisition setting.
+recordings, check evoked averages and follow the sample recording through dSPM source
+estimation and reporting in MNE Analyze.
 
 Through the same gateway (D50) every application of the manifest is one tool
 `mne_app_<name>` (`command` and its `params`, typed per command) known from its

@@ -279,31 +279,34 @@ bool BrainVisionReader::open_checked(const std::filesystem::path& path,
     if (!header.is_absolute() || !parse_header(header)) {
         return false;
     }
-    m_dataPath = resolve(m_dataPath);
-    if (!m_dataPath.is_absolute()) {
+    // Keep the original paths for checking the marker file's data reference.
+    // The resolver may map the inputs to different physical names.
+    const auto dataPath = resolve(m_dataPath);
+    if (!dataPath.is_absolute()) {
         return false;
     }
+    std::filesystem::path markerPath;
     if (!m_markerPath.empty()) {
-        m_markerPath = resolve(m_markerPath);
-        if (!m_markerPath.is_absolute()) {
+        markerPath = resolve(m_markerPath);
+        if (!markerPath.is_absolute()) {
             return false;
         }
     }
 
-    m_dataFile = mne::FileByteStream::open(m_dataPath, mne::FileByteStream::Mode::Read);
+    m_dataFile = mne::FileByteStream::open(dataPath, mne::FileByteStream::Mode::Read);
     if (!m_dataFile) {
-        mne::Log::warning("[BrainVisionReader::open] Could not open data file: {}", mne::utf8_from_path(m_dataPath));
+        mne::Log::warning("[BrainVisionReader::open] Could not open data file: {}", mne::utf8_from_path(dataPath));
         return false;
     }
     const auto frameBytes = static_cast<std::uint64_t>(bytesPerValue(m_binaryFormat)) * static_cast<std::uint64_t>(m_numChannels);
     const auto bytes = m_dataFile->size();
     if (bytes == 0 || bytes % frameBytes != 0 || bytes / frameBytes > std::numeric_limits<int>::max()) {
-        Log::warning("[BrainVisionReader::open] Expected complete data frames for {} channels in {}", m_numChannels, utf8_from_path(m_dataPath));
+        Log::warning("[BrainVisionReader::open] Expected complete data frames for {} channels in {}", m_numChannels, utf8_from_path(dataPath));
         m_dataFile.reset();
         return false;
     }
     m_sampleCount = static_cast<long>(bytes / frameBytes);
-    if (!m_markerPath.empty() && !parse_markers(m_markerPath)) {
+    if (!markerPath.empty() && !parse_markers(markerPath)) {
         m_dataFile.reset();
         m_sampleCount = 0;
         m_markers.clear();
@@ -333,9 +336,22 @@ bool BrainVisionReader::parse_header(const std::filesystem::path& vhdrPath)
     }
 
     Sections sections;
-    forEachEntry(*text, [&sections](std::string_view section, std::string_view key, std::string_view entry) {
+    bool dataSeen = false;
+    bool markerSeen = false;
+    bool valid = true;
+    forEachEntry(*text, [&](std::string_view section, std::string_view key, std::string_view entry) {
+        if (iequals(section, "Common Infos") && (iequals(key, "DataFile") || iequals(key, "MarkerFile"))) {
+            bool& seen = iequals(key, "DataFile") ? dataSeen : markerSeen;
+            if (std::exchange(seen, true) || entry.contains('\0')) {
+                valid = false;
+            }
+        }
         sections[std::string(section)].insert_or_assign(std::string(key), std::string(entry));
     });
+    if (!valid) {
+        Log::warning("[BrainVisionReader::parse_header] Ambiguous or invalid DataFile or MarkerFile reference");
+        return false;
+    }
 
     // "Common infos" is the NeurOne spelling
     auto common = sections.find("Common Infos");
@@ -466,8 +482,24 @@ bool BrainVisionReader::parse_markers(const std::filesystem::path& vmrkPath)
     // Mk<N>=<Type>,<Description>,<Position>,<Duration>,<Channel>[,<Date>]
     *text = decodeText(std::move(*text));
     bool measDateFound = false;
+    bool dataSeen = false;
     bool valid = true;
-    forEachEntry(*text, [this, &measDateFound, &valid](std::string_view section, std::string_view key, std::string_view entry) {
+    forEachEntry(*text, [this, &measDateFound, &dataSeen, &valid](std::string_view section, std::string_view key, std::string_view entry) {
+        if (valid && iequals(section, "Common Infos") && iequals(key, "DataFile")) {
+            // Resolve lexically only. Never open or probe a path from the marker file.
+            const auto named = (m_markerPath.parent_path() / path_from_utf8(entry)).lexically_normal();
+            const auto expected = m_dataPath.lexically_normal();
+#ifdef _WIN32
+            const bool same = iequals(utf8_from_path(named), utf8_from_path(expected));
+#else
+            const bool same=named==expected;
+#endif
+            if (std::exchange(dataSeen, true) || entry.contains('\0') || !same) {
+                Log::warning("[BrainVisionReader::parse_markers] The marker file must identify the same DataFile as the header");
+                valid = false;
+            }
+            return;
+        }
         if (!valid || !iequals(section, "Marker Infos") || !key.starts_with("Mk")) {
             return;
         }

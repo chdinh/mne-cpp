@@ -954,6 +954,64 @@ void TestMneMcp::readsLocalRecordings()
     MNE_VERIFY(bvMetadata["annotations"][1]["extras"].is_object());
     const auto bvPreview = call(JSONObject{{"action", "preview"}, {"handle", bv["structuredContent"]["result"]["handle"]}, {"channels", JSONArray{"Fp1"}}, {"start", 10}, {"count", 1}});
     MNE_VERIFY(std::abs(bvPreview["structuredContent"]["result"]["data"][0][0].to_double() - 6.52e-5) < 1e-11);
+    // A BrainVision save confirms the exact sibling names and publishes the header last.
+    const auto companions = bvMetadata["companion_files"].to_array();
+    MNE_VERIFY(companions.to_string_list() == std::vector<std::string>({"mnecpp_int16.eeg", "mnecpp_int16.vmrk"}));
+    const auto headerCopy = granted / "new header.vhdr";
+    JSONObject saveBrain{{"action", "save"}, {"handle", bv["structuredContent"]["result"]["handle"]}, {"output", utf8_from_path(headerCopy)}};
+    MNE_COMPARE(error_code(call(saveBrain)), std::string("invalid_params"));
+    saveBrain.insert("companions", JSONArray{"mnecpp_int16.eeg", "../outside.vmrk"});
+    MNE_COMPARE(error_code(call(saveBrain)), std::string("invalid_params"));
+    saveBrain.insert("companions", companions);
+    const auto markerCopy = granted / "mnecpp_int16.vmrk";
+    const auto dataCopy = granted / "mnecpp_int16.eeg";
+    std::ofstream(markerCopy) << "existing";
+    MNE_COMPARE(error_code(call(saveBrain)), std::string("forbidden"));
+    MNE_VERIFY(!fs::exists(headerCopy) && !fs::exists(dataCopy) && fs::file_size(markerCopy) == 8);
+    MNE_VERIFY(fs::remove(markerCopy));
+    const auto savedBrain = call(saveBrain);
+    MNE_VERIFY2(!savedBrain["isError"].to_bool(true), text_of(savedBrain).c_str());
+    const auto savedFiles = savedBrain["structuredContent"]["result"]["files"].to_array();
+    MNE_VERIFY(savedFiles.to_string_list() == std::vector<std::string>({utf8_from_path(dataCopy), utf8_from_path(markerCopy), utf8_from_path(headerCopy)}));
+    std::int64_t savedBytes = 0;
+    for (const auto& part : {dataCopy, markerCopy, headerCopy}) {
+        const auto sourceName = part == headerCopy ? fs::path("mnecpp_int16.vhdr") : part.filename();
+        std::ifstream original(brain / sourceName, std::ios::binary);
+        std::ifstream saved(part, std::ios::binary);
+        using Byte = std::istreambuf_iterator<char>;
+        MNE_VERIFY(original && saved && std::equal(Byte(original), Byte(), Byte(saved), Byte()));
+        savedBytes += static_cast<std::int64_t>(fs::file_size(part));
+    }
+    MNE_COMPARE(savedBrain["structuredContent"]["result"]["bytes"].to_integer(), savedBytes);
+    const JSONObject openCopy{{"action", "open"}, {"file", utf8_from_path(headerCopy)}};
+    const auto reopened = call(openCopy);
+    MNE_VERIFY2(!reopened["isError"].to_bool(true), text_of(reopened).c_str());
+    const auto copyHandle = reopened["structuredContent"]["result"]["handle"];
+    const auto again = call(JSONObject{{"action", "inspect"}, {"handle", copyHandle}})["structuredContent"]["result"].to_object();
+    MNE_VERIFY(again["markers"] == bvMetadata["markers"] && again["annotations"] == bvMetadata["annotations"]);
+    const auto copiedPreview = call(JSONObject{{"action", "preview"}, {"handle", copyHandle}, {"channels", JSONArray{"Fp1"}}, {"start", 10}, {"count", 1}});
+    MNE_VERIFY(copiedPreview["structuredContent"]["result"]["data"] == bvPreview["structuredContent"]["result"]["data"]);
+    MNE_VERIFY(!call(JSONObject{{"action", "close"}, {"handle", copyHandle}})["isError"].to_bool(true));
+    std::ofstream(markerCopy) << "[Common Infos]\nDataFile=other.eeg\n[Marker Infos]\nMk1=Comment,wrong recording,1,1,0\n";
+    MNE_COMPARE(error_code(call(openCopy)), std::string("invalid_params"));
+
+    // Even an authorized source pointer cannot survive into an independent copy.
+    std::ifstream sourceHeader(brain / "mnecpp_int16.vhdr");
+    std::string fields{std::istreambuf_iterator<char>(sourceHeader), std::istreambuf_iterator<char>()};
+    const auto reference = fields.find("DataFile=");
+    MNE_VERIFY(reference != std::string::npos);
+    std::ofstream(readable.file_path("duplicate.vhdr")) << fields.substr(0, reference) << "DataFile=other.eeg\n"
+                                                        << fields.substr(reference);
+    MNE_COMPARE(error_code(call(JSONObject{{"action", "open"}, {"file", "duplicate.vhdr"}})), std::string("invalid_params"));
+    fields.replace(reference, fields.find('\n', reference) - reference, "DataFile=" + utf8_from_path(readable.file_path("mnecpp_int16.eeg")));
+    std::ofstream(readable.file_path("absolute.vhdr")) << fields;
+    const auto absolute = call(JSONObject{{"action", "open"}, {"file", "absolute.vhdr"}});
+    MNE_VERIFY2(!absolute["isError"].to_bool(true), text_of(absolute).c_str());
+    MNE_VERIFY(fs::create_directory(granted / "absolute"));
+    saveBrain.insert("handle", absolute["structuredContent"]["result"]["handle"]);
+    saveBrain.insert("output", utf8_from_path(granted / "absolute" / "copy.vhdr"));
+    MNE_COMPARE(error_code(call(saveBrain)), std::string("invalid_params"));
+    MNE_VERIFY(fs::is_empty(granted / "absolute"));
     std::ofstream(readable.file_path("mnecpp_int16.vmrk"), std::ios::app) << "\n";
     MNE_COMPARE(error_code(call(JSONObject{{"action", "inspect"}, {"handle", bv["structuredContent"]["result"]["handle"]}})), std::string("forbidden"));
     const auto edf = call(JSONObject{{"action", "open"}, {"file", "mnecpp.edf"}});

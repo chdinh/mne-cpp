@@ -145,6 +145,7 @@ struct Recording
     JSONObject bids;
     std::vector<std::string> bidsUnits;
     std::vector<Dependency> dependencies;
+    std::vector<std::string> companions; /**< BrainVision data and optional markers, before BIDS metadata. */
 
     bool remember(const fs::path& input)
     {
@@ -421,6 +422,7 @@ MCPData::State::State(const Roots& readRoots, const Roots& writeRoots)
     for (const auto* key : {"channel_info", "bads", "annotations", "markers", "projectors", "digitization"}) {
         details.insert(key, array);
     }
+    details.insert("companion_files", JSONObject{{"type", "array"}, {"items", text}, {"description", "BrainVision data and optional marker filenames. Confirm both names before copying."}});
     details.insert("bids", JSONObject{{"type", "object"}, {"description", "Inherited BIDS sidecars when supplied. Event sample is absolute, sample_offset and onset_s start at the first stored sample."}});
     add("inspect", "Inspect channels, bads, annotations with absolute sample and relative onset_s, markers, projectors, digitization and inherited BIDS sidecars.",
         object_of(JSONObject{{"handle", handle}}, {"handle"}), details, EffectObserve);
@@ -434,9 +436,9 @@ MCPData::State::State(const Roots& readRoots, const Roots& writeRoots)
         object_of(JSONObject{{"handle", handle}, {"start", offset}, {"sample", number_field("Absolute sample number from inspect. Omit with start.", std::numeric_limits<int>::min(), std::numeric_limits<int>::max())}, {"before", number_field("Include this many samples before sample in the total count, default 0. Requires sample.", 0, 4095)}, {"count", number_field("Number of samples, default up to 128.", 1, 4096)}, {"channels", strings}}, {"handle"}),
         JSONObject{{"handle", text}, {"sfreq_hz", number}, {"first_sample", integer}, {"last_sample", integer}, {"sample_offset", integer}, {"first_acquisition_s", number}, {"times_s", JSONObject{{"type", "array"}, {"items", number}}}, {"channel_info", array}, {"data", array}}, EffectObserve);
     if (!writable.empty()) {
-        add("save", "Save an untouched copy of a self-contained recording to a new file within a --write-root.",
-            object_of(JSONObject{{"handle", handle}, {"output", text_field("New file with the same extension as the input.")}}, {"handle", "output"}),
-            JSONObject{{"handle", text}, {"file", text}, {"bytes", integer}}, EffectWriteFile);
+        add("save", "Save a byte-for-byte copy within a --write-root. For BrainVision, review inspect.companion_files and pass these names as companions to copy them next to the new header.",
+            object_of(JSONObject{{"handle", handle}, {"output", text_field("New file with the same extension as the input.")}, {"companions", JSONObject{{"type", "array"}, {"items", text_field("BrainVision companion filename. Keep the names and order returned by inspect.")}, {"minItems", 1}, {"maxItems", 2}}}}, {"handle", "output"}),
+            JSONObject{{"handle", text}, {"file", text}, {"files", JSONObject{{"type", "array"}, {"items", text}}}, {"bytes", integer}}, EffectWriteFile);
     }
     add("close", "Release a recording and invalidate its handle.", object_of(JSONObject{{"handle", handle}}, {"handle"}), JSONObject{{"handle", text}}, EffectConfigure);
     if (!registry.add_all(std::move(commands))) {
@@ -510,7 +512,12 @@ CommandOutcome MCPData::State::open(const JSONObject& params)
             if (denied) {
                 return refused("A BrainVision header, data file or marker file is unavailable.", "Place all recording files under --read-root without links.");
             }
-            return invalid("Cannot read the BrainVision header or data file.");
+            return std::unexpected(CommandError{"invalid_params", "Cannot open the BrainVision recording.", "Check the binary data and marker positions. The header and marker file must identify the same DataFile without duplicate references."});
+        }
+        for (const auto& part : recording.dependencies) {
+            if (part.file != file) {
+                recording.companions.push_back(utf8_from_path(part.file.filename()));
+            }
         }
         for (const auto& marker : reader->markers()) {
             recording.markers.append(JSONObject{{"type", marker.type}, {"description", marker.description}, {"sample", static_cast<std::int64_t>(marker.position)}, {"duration_samples", static_cast<std::int64_t>(marker.duration)}, {"channel", marker.channel}});
@@ -622,6 +629,7 @@ CommandOutcome MCPData::State::inspect(const JSONObject& params, const Recording
     result.insert("bads", bads);
     result.insert("annotations", annotations);
     result.insert("markers", recording.markers);
+    result.insert("companion_files", JSONArray::from_string_list(recording.companions));
     result.insert("projectors", projs);
     result.insert("digitization", points);
     result.insert("bids", recording.bids);
@@ -771,68 +779,151 @@ CommandOutcome MCPData::State::save(const JSONObject& params, const Recording& r
         return std::unexpected(CommandError{"unsupported", "Copying only the recording would omit BIDS sidecars.", "Open the raw file directly if you need only an unchanged copy of its bytes."});
     }
     const auto extension = utf8_from_path(recording.file.extension());
-    if (iequals(extension, ".vhdr") || iequals(extension, ".ahdr")) {
-        return std::unexpected(CommandError{"unsupported", "A BrainVision header alone would omit the data and markers.", "Use mne_brain_vision2fiff to convert the recording first."});
-    }
     if (!iequals(extension, utf8_from_path(output.extension()))) {
         return invalid("The output extension must match the source. Save preserves the original bytes.");
     }
+    const auto names = params["companions"].to_array().to_string_list();
+    if (names != recording.companions) {
+        return invalid("Review companion_files from inspect. Pass exactly those names as companions for BrainVision, or omit companions for a single file.");
+    }
+    struct Part
+    {
+        fs::path source;
+        fs::path target;
+        std::uintmax_t bytes;
+    };
+    std::vector<Part> parts;
+    auto bytes = recording.bytes;
+    if (iequals(extension, ".vhdr") || iequals(extension, ".ahdr")) {
+        if (names.empty() || recording.dependencies.size() != names.size() + 1 || recording.dependencies.front().file != recording.file) {
+            return invalid("Expected a distinct BrainVision header, data file and optional marker file.");
+        }
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            const auto& input = recording.dependencies[i + 1];
+            if (input.file.parent_path() != recording.file.parent_path() || names[i].find_first_of("\\/:") != std::string::npos) {
+                return invalid("Save needs BrainVision companion files in the header folder. Convert the recording to FIFF first.");
+            }
+            const auto target = output.parent_path() / input.file.filename();
+            if (target == output || permitted(writable, target, true) != target) {
+                return refused("A BrainVision companion filename is already in use or unavailable.", "Choose a new folder for the header, data and markers under --write-root.");
+            }
+            if (input.bytes > std::numeric_limits<std::uintmax_t>::max() - bytes) {
+                return invalid("The total recording size cannot be represented.");
+            }
+            parts.push_back({input.file, target, input.bytes});
+            bytes += input.bytes;
+        }
+    }
+    if (bytes > static_cast<std::uintmax_t>(std::numeric_limits<std::int64_t>::max())) {
+        return invalid("The total recording size cannot be represented.");
+    }
+    // Publish the entry point last. Opening the new header must never reveal an incomplete set.
+    parts.push_back({recording.file, output, recording.bytes});
     TemporaryDirectory staging(utf8_from_path(output.parent_path() / ".mne-data"));
     std::error_code error;
-    const auto temporary = staging.file_path("recording");
     const auto incomplete = [] {
         return std::unexpected(CommandError{"io", "Cannot stage a complete recording.", "Check the source, output directory and free space."});
     };
     if (!staging.is_valid() || staging.path().parent_path() != output.parent_path()) {
         return incomplete();
     }
-    std::ifstream input(recording.file, std::ios::binary);
-    std::ofstream staged(temporary, std::ios::binary);
-    if (!input || !staged) {
-        return incomplete();
-    }
-#ifndef _WIN32
-    fs::permissions(temporary, fs::perms::owner_read | fs::perms::owner_write, error);
-    if (error) {
-        return incomplete();
-    }
-#endif
-    // Long copies use bounded memory. Check cancellation between blocks,
-    // revalidate both roots before publication and never replace a file.
+    const auto cancelled = [] {
+        return CommandError{"cancelled", "The copy was cancelled.", "No output was published."};
+    };
     constexpr std::uintmax_t blockBytes = 4U * 1024U * 1024U;
-    std::vector<char> buffer(static_cast<std::size_t>(std::min(blockBytes, recording.bytes)));
-    const auto total = static_cast<double>(recording.bytes);
+    std::vector<char> buffer(static_cast<std::size_t>(std::min(blockBytes, bytes)));
+    const auto total = static_cast<double>(bytes);
     std::uintmax_t copied = 0;
-    while (copied < recording.bytes) {
-        if (active->is_cancelled()) {
-            return std::unexpected(CommandError{"cancelled", "The copy was cancelled.", "No output was published."});
+    for (const auto& part : parts) {
+        if (!roots_valid() || permitted(readable, part.source) != part.source || permitted(writable, part.target, true) != part.target) {
+            return refused("A source or destination is no longer available.", "Check the selected folders and reopen the recording.");
         }
-        if (copied % (16 * blockBytes) == 0) {
-            active->report(static_cast<double>(copied), total, "Copying recording (bytes)");
+        const auto temporary = staging.path() / part.target.filename();
+        if (permitted({staging.path()}, temporary, true) != temporary) {
+            return invalid("Choose distinct filenames for the recording and all companion files.");
         }
-        const auto count = static_cast<std::streamsize>(std::min(blockBytes, recording.bytes - copied));
-        if (!input.read(buffer.data(), count) || !staged.write(buffer.data(), count)) {
+        std::ifstream input(part.source, std::ios::binary);
+        std::ofstream staged(temporary, std::ios::binary);
+        if (!input || !staged) {
             return incomplete();
         }
-        copied += static_cast<std::uintmax_t>(count);
-    }
-    staged.close();
-    if (!staged || fs::file_size(temporary, error) != recording.bytes || error || !recording.unchanged(readable)) {
-        return incomplete();
-    }
-    if (!roots_valid() || permitted(writable, output, true) != output) {
-        return refused("The output is no longer available.", "Check both granted folders and choose an unused output path.");
+#ifndef _WIN32
+        fs::permissions(temporary, fs::perms::owner_read | fs::perms::owner_write, error);
+        if (error) {
+            return incomplete();
+        }
+#endif
+        std::uintmax_t remaining = part.bytes;
+        while (remaining > 0) {
+            if (active->is_cancelled()) {
+                return std::unexpected(cancelled());
+            }
+            if (remaining == part.bytes || (part.bytes - remaining) % (16 * blockBytes) == 0) {
+                active->report(static_cast<double>(copied), total, "Copying recording (bytes)");
+            }
+            const auto count = static_cast<std::streamsize>(std::min(blockBytes, remaining));
+            if (!input.read(buffer.data(), count) || !staged.write(buffer.data(), count)) {
+                return incomplete();
+            }
+            copied += static_cast<std::uintmax_t>(count);
+            remaining -= static_cast<std::uintmax_t>(count);
+        }
+        staged.close();
+        if (!staged || fs::file_size(temporary, error) != part.bytes || error) {
+            return incomplete();
+        }
     }
     if (active->is_cancelled()) {
-        return std::unexpected(CommandError{"cancelled", "The copy was cancelled.", "No output was published."});
+        return std::unexpected(cancelled());
     }
-    // A hard link publishes the completed copy atomically without replacing a pre-existing destination.
-    fs::create_hard_link(temporary, output, error);
-    if (error) {
-        return std::unexpected(CommandError{"io", "Cannot publish the recording.", "Use an unused output path on a filesystem that supports hard links."});
+    if (!names.empty()) {
+        // A byte-for-byte copy of an absolute header reference could still read the
+        // original data. Resolve only staged siblings and check them in header order.
+        BrainVisionReader staged;
+        std::size_t index = 0;
+        if (!staged.open_checked(staging.path() / output.filename(), [&](const fs::path& input) {
+                if (index >= parts.size()) {
+                    return fs::path{};
+                }
+                const auto expected = staging.path() / (index == 0 ? output : parts[index - 1].target).filename();
+                ++index;
+                return permitted({staging.path()}, input) == expected ? expected : fs::path{};
+            }) ||
+            index != parts.size()) {
+            return invalid("The copied BrainVision header and markers must reference the copied files by relative filename. Convert to FIFF to save a single recording.");
+        }
+    }
+    if (!recording.unchanged(readable)) {
+        return incomplete();
+    }
+    std::size_t published = 0;
+    const auto rollback = [&](CommandError issue) {
+        while (published > 0) {
+            const auto& target = parts[--published].target;
+            // Do not remove a replacement or follow a changed output directory.
+            if (permitted(writable, target) != target || !fs::equivalent(staging.path() / target.filename(), target, error) || error || !fs::remove(target, error)) {
+                issue = {"io", "Could not roll back every companion file.", "Inspect the chosen output folder before trying again."};
+            }
+        }
+        return std::unexpected(std::move(issue));
+    };
+    JSONArray files;
+    for (const auto& part : parts) {
+        if (!roots_valid() || permitted(writable, part.target, true) != part.target) {
+            return rollback({"forbidden", "The output is no longer available.", "Check both granted folders and choose unused output paths."});
+        }
+        if (active->is_cancelled()) {
+            return rollback(cancelled());
+        }
+        fs::create_hard_link(staging.path() / part.target.filename(), part.target, error);
+        if (error) {
+            return rollback({"io", "Cannot publish the recording.", "Use unused output paths on a filesystem that supports hard links."});
+        }
+        ++published;
+        files.append(utf8_from_path(part.target));
     }
     active->report(total, total, "Recording saved (bytes)");
-    return JSONObject{{"handle", params["handle"]}, {"file", utf8_from_path(output)}, {"bytes", static_cast<std::int64_t>(recording.bytes)}};
+    return JSONObject{{"handle", params["handle"]}, {"file", utf8_from_path(output)}, {"files", files}, {"bytes", static_cast<std::int64_t>(bytes)}};
 }
 
 CommandOutcome MCPData::State::run(const std::string& action, const JSONObject& params)
