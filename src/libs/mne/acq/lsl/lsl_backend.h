@@ -17,7 +17,9 @@
  * Samples keep the stream's format (float32, double64, int32, int16; int8 is widened to int16 and int64 is
  * read as double), and channel names, kinds and units come from the stream description (desc/channels/channel
  * with label, type and unit), falling back to the stream type and "TYPE n" names. The clock model maps
- * samples to LSL timestamps plus time_correction(), refreshed every second. Irregular-rate and string
+ * samples to LSL timestamps plus time_correction(), refreshed every second. Each start probes for up to
+ * 100 ms before the first pull. Until correction succeeds or if a timestamp is unusable, the model uses
+ * the host receive time and reports ClockSource::Host. Irregular-rate and string
  * (marker) streams are not supported yet.
  *
  * @code

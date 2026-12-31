@@ -33,9 +33,12 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -54,6 +57,27 @@ inline constexpr double kTestPatternTime = 123456.789; /**< Timestamp of the two
 inline constexpr std::uint8_t kTagDeduced = 1;         /**< Sample tag: timestamp deduced from the rate. */
 inline constexpr std::uint8_t kTagTransmitted = 2;     /**< Sample tag: an 8-byte timestamp follows. */
 inline constexpr const char* kLoopback = "127.0.0.1";  /**< IPv4 address of the loopback interface. */
+
+/**
+ * Map an outlet timestamp in seconds to the host steady clock. An unavailable
+ * correction or an unrepresentable result requires a host receive-time fallback.
+ * @since 3.0.0
+ */
+[[nodiscard]] inline std::optional<std::int64_t> lsl_anchor_ns(std::int64_t steady, double local,
+                                                               double timestamp, double correction) noexcept
+{
+    // Subtract before applying a small correction so a large clock epoch
+    // does not round it away. Never convert infinity or an out-of-range value.
+    const double ns = ((timestamp - local) + correction) * 1e9;
+    if (steady < 0 || !(std::abs(ns) < 0x1p63)) {
+        return {};
+    }
+    const auto offset = std::llround(ns);
+    if (offset < -steady || offset > std::numeric_limits<std::int64_t>::max() - steady) {
+        return {};
+    }
+    return steady + offset;
+}
 
 /** @return The addresses a resolver sends its queries to (IPv4 multicast groups, broadcast, localhost). */
 std::vector<std::string> discoveryTargets();

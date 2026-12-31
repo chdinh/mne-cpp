@@ -28,6 +28,7 @@
 #include <mne/acq/sample_stream.h>
 #include <mne/acq/detail/shared_library.h>
 #include <mne/acq/lsl/lsl_backend.h>
+#include <mne/acq/lsl/detail/lsl_protocol.h>
 #include <mne/acq/lsl/lsl_stream_info.h>
 #include <mne/acq/lsl/lsl_stream_outlet.h>
 #include <mne/base/process.h>
@@ -238,6 +239,8 @@ class TestAcqLsl
 {
 public:
     void initTestCase();
+    void clockAnchors();
+    void clockRestart();
     void readsLiblslOutlets_data();
     void readsLiblslOutlets();
     void readsPylslOutlet();
@@ -258,6 +261,53 @@ void TestAcqLsl::initTestCase()
     MNE_VERIFY(register_lsl_scheme().ok());
     m_lsl = Outlets::load();
     Log::info("liblsl reference peer: {}", m_lsl ? m_lsl->library.path().c_str() : "not found, its cases skip");
+}
+
+//=============================================================================================================
+
+void TestAcqLsl::clockAnchors()
+{
+    constexpr auto high = std::numeric_limits<std::int64_t>::max();
+    constexpr auto missing = std::numeric_limits<double>::quiet_NaN();
+    // A real zero correction is distinct from an absent time probe.
+    MNE_VERIFY(!lsl_anchor_ns(100, 8, 8, missing));
+    MNE_VERIFY(lsl_anchor_ns(100, 8, 8, 0) == 100);
+    MNE_VERIFY(!lsl_anchor_ns(100, 8, missing, 0));
+    MNE_VERIFY(!lsl_anchor_ns(100, 8, std::numeric_limits<double>::infinity(), 0));
+    MNE_VERIFY(!lsl_anchor_ns(100, 8, 1e100, 0));
+    MNE_VERIFY(!lsl_anchor_ns(100, 8, 7, 0));
+    MNE_VERIFY(!lsl_anchor_ns(high, 8, 8, 1e-9));
+    MNE_VERIFY(lsl_anchor_ns(high - 1, 8, 8, 1e-9) == high);
+    // Nanosecond correction smaller than one ULP of the LSL epoch.
+    constexpr std::int64_t now = 9'007'199'254'740'993LL;
+    MNE_VERIFY(lsl_anchor_ns(now, 0x1p30, 0x1p30, -37e-9) == now - 37);
+    MNE_VERIFY(lsl_anchor_ns(now, 20, 20.25, -0.5) == now - 250'000'000);
+}
+
+//=============================================================================================================
+
+void TestAcqLsl::clockRestart()
+{
+    const auto name = uniqueName("restart");
+    LSLStreamInfo info(name, "EEG", kChannels, kSfreq, LSLChannelFormat::Float32, name);
+    LSLStreamOutlet outlet(info);
+    auto device = AcquisitionDevice::open("lsl://" + name + "?timeout=5");
+    MNE_VERIFY2(device, device ? "" : device.error().text());
+    auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
+    MNE_VERIFY(reader);
+    for (std::uint64_t i = 0; i < 3; ++i) {
+        MNE_VERIFY(device->start().ok());
+        MNE_TRY_VERIFY_WITH_TIMEOUT(outlet.have_consumers(), 5000);
+        outlet.push_sample({1.0F, 2.0F, 3.0F});
+        auto view = reader->acquire(1, 5s);
+        MNE_VERIFY(view);
+        MNE_COMPARE(view->firstSample(), i);
+        MNE_COMPARE(view->clock().anchorSample, i);
+        MNE_COMPARE(view->clock().source, ClockSource::Lsl);
+        MNE_VERIFY(view->clock().anchorHostNs > 0);
+        MNE_VERIFY(reader->release(*view).ok());
+        MNE_VERIFY(device->stop().ok());
+    }
 }
 
 //=============================================================================================================
@@ -546,4 +596,4 @@ void TestAcqLsl::rejectsBadUris()
     MNE_VERIFY(listed);
 }
 
-MNE_TEST_MAIN(TestAcqLsl, MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(simulatesAStream), MNE_TEST(rejectsBadUris))
+MNE_TEST_MAIN(TestAcqLsl, MNE_TEST(clockAnchors), MNE_TEST(clockRestart), MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(simulatesAStream), MNE_TEST(rejectsBadUris))

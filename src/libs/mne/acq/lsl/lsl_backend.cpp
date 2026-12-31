@@ -22,6 +22,7 @@
 #include "../device_registry.h"
 #include "../thread_policy.h"
 #include "../detail/device_uri_params.h"
+#include "detail/lsl_protocol.h"
 #include "lsl_stream_discovery.h"
 #include "lsl_stream_inlet.h"
 #include "lsl_stream_info.h"
@@ -272,15 +273,11 @@ public:
      * Takes up to 2 s on a loaded host, which probes until a reply comes back promptly; never call it from the data
      * thread.
      *
-     * @return Seconds to add to stream timestamps for the local LSL clock; the last estimate if none comes.
+     * @return Seconds to add to stream timestamps for the local LSL clock, or NaN without a reply.
      */
-    double timeCorrection()
+    double timeCorrection(double timeout)
     {
-        const double correction = m_clock.time_correction(2.0);
-        if (correction == correction) {
-            m_correction = correction;
-        }
-        return m_correction;
+        return m_clock.time_correction(timeout);
     }
 
 private:
@@ -316,7 +313,6 @@ private:
     std::vector<std::vector<double>> m_pending;
     std::vector<double> m_stamps;
     std::size_t m_next = 0;
-    double m_correction = 0.0;
 };
 
 //=============================================================================================================
@@ -457,6 +453,9 @@ public:
 
     StreamError start() override
     {
+        // Get a fresh estimate before the first short burst, also after
+        // a restart. Bound this control-thread probe independently of pulls.
+        m_correction.store(m_link->timeCorrection(0.1), std::memory_order_relaxed);
         m_stop.store(false, std::memory_order_relaxed);
         auto thread = start_thread(m_config.thread, [this] { run(); });
         if (!thread) {
@@ -572,7 +571,6 @@ private:
         return {};
     }
 
-    /** Clock model for the sample just committed (@p sample, LSL time @p timestamp), or arrival time without one. */
     /**
      * Reads the steady clock and the local LSL clock as one instant: the steady reading between two LSL readings,
      * against their midpoint, of the narrowest of a few tries. A thread preempted between two separate readings
@@ -605,15 +603,18 @@ private:
     void estimateClock()
     {
         while (!m_stop.load(std::memory_order_acquire)) {
-            m_correction.store(m_link->timeCorrection(), std::memory_order_relaxed);
-            m_corrections.fetch_add(1, std::memory_order_release);
+            const double correction = m_link->timeCorrection(2.0);
+            if (std::isfinite(correction)) {
+                m_correction.store(correction, std::memory_order_relaxed);
+                m_corrections.fetch_add(1, std::memory_order_release);
+            }
             std::unique_lock<std::mutex> lock(m_clockMutex);
             m_clockWake.wait_for(lock, std::chrono::seconds(1), [this] { return m_stop.load(std::memory_order_acquire); });
         }
     }
 
-    /** Publishes the clock model with the latest time correction (0 until the first estimate). */
-    void publishClock(std::uint64_t sample, double timestamp)
+    /** Publish the corrected LSL time when available, otherwise the time of the pull. */
+    void publishClock(std::uint64_t sample, double timestamp, Clock::time_point pulled)
     {
         const auto [steady, local] = sameInstant();
         ClockModel clock;
@@ -623,13 +624,11 @@ private:
             std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch())
                 .count() -
             steady;
-        if (timestamp == timestamp && local == local) {
-            const double correction = m_correction.load(std::memory_order_relaxed);
-            // LSL time to steady_clock: both are monotonic, but need not share an epoch.
-            clock.anchorHostNs = steady + static_cast<std::int64_t>((timestamp + correction - local) * 1e9);
+        if (const auto anchor = lsl_anchor_ns(steady, local, timestamp, m_correction.load(std::memory_order_relaxed))) {
+            clock.anchorHostNs = *anchor;
             clock.source = ClockSource::Lsl;
         } else {
-            clock.anchorHostNs = steady;
+            clock.anchorHostNs = std::chrono::duration_cast<std::chrono::nanoseconds>(pulled.time_since_epoch()).count();
             clock.source = ClockSource::Host;
         }
         m_writer->setClock(clock);
@@ -637,7 +636,6 @@ private:
 
     void run()
     {
-        std::uint64_t next = 0;
         Clock::time_point lastClock;
         std::uint64_t published = 0; // time corrections the published clock includes
         while (!m_stop.load(std::memory_order_acquire)) {
@@ -646,6 +644,7 @@ private:
             if (n == 0) {
                 continue;
             }
+            const auto pulled = Clock::now();
             // A gating reader may hold the ring; the samples already pulled wait, later ones stay in LSL's buffer.
             StreamError space = m_writer->waitForSpace(n, std::chrono::milliseconds(200));
             while (space.code() == StreamErrorCode::Timeout && !m_stop.load(std::memory_order_acquire)) {
@@ -665,16 +664,15 @@ private:
                 std::memcpy(part.at(0, 0), m_scratch.data() + done * m_frameBytes, part.samples * m_frameBytes);
                 done += part.samples;
             }
-            m_writer->commit(n);
-            next += n;
-            // Once a second, and at once when a new time correction has come
-            const Clock::time_point now = Clock::now();
+            // The ring keeps its sample count across stop/start. Publish the
+            // model before waking readers, including on the very first commit.
             const std::uint64_t corrections = m_corrections.load(std::memory_order_acquire);
-            if (lastClock == Clock::time_point{} || now - lastClock >= std::chrono::seconds(1) || corrections != published) {
-                publishClock(next - 1, timestamp);
-                lastClock = now;
+            if (lastClock == Clock::time_point{} || pulled - lastClock >= std::chrono::seconds(1) || corrections != published) {
+                publishClock(view->firstSample() + n - 1, timestamp, pulled);
+                lastClock = pulled;
                 published = corrections;
             }
+            m_writer->commit(n);
         }
     }
 
@@ -688,8 +686,8 @@ private:
     std::size_t m_frameBytes = 0;
     std::size_t m_block = 1;
     double m_sfreq = 0.0;
-    std::atomic<double> m_correction{0.0};       // seconds to add to stream timestamps; written by the clock thread
-    std::atomic<std::uint64_t> m_corrections{0}; // estimates so far
+    std::atomic<double> m_correction{std::numeric_limits<double>::quiet_NaN()}; // seconds to add to stream timestamps; written by the clock thread
+    std::atomic<std::uint64_t> m_corrections{0};                                // estimates so far
     std::thread m_clockThread;
     std::mutex m_clockMutex;
     std::condition_variable m_clockWake;
