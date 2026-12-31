@@ -1310,6 +1310,48 @@ public:
         MNE_VERIFY(!replay.submit(entry, first + 500ms, first + 500ms));
     }
 
+    void lslMarkers()
+    {
+        using Grid = ScanFrameSchedule;
+        ScanFrameCorrelation pending(2);
+        Grid schedule;
+        MNE_VERIFY(schedule.armByOperator(first, 10ms, 8ms));
+        ScanEvent entry;
+        entry.sequence = 9'007'199'254'740'992ULL;
+        entry.sample = 750;
+        MNE_VERIFY(pending.add(entry, schedule.submit(first, Grid::Source::Ready, {entry.sequence, 750, Grid::Cue{1}}), {"EEG"}));
+        ++entry.sequence;
+        entry.sample = 760;
+        MNE_VERIFY(pending.add(entry, schedule.submit(first + 10ms, Grid::Source::Ready, {entry.sequence, 760, Grid::Cue{1}}), {"EEG"}));
+        // These IDs alias if converted to double. Repeated timestamps are legal.
+        const std::array later{std::string("9007199254740993"), std::string("cue:right")};
+        const std::array earlier{std::string("9007199254740992"), std::string("cue:left")};
+        constexpr double seconds = 0x1p25 + 3 * 0x1p-27;
+        for (const auto* malformed : {"", "0", "9007199254740993.0", "9007199254740993x", " 9007199254740993", "18446744073709551616"}) {
+            const std::array bad{std::string(malformed), later[1]};
+            MNE_VERIFY(!pending.observeLslMarker(bad, seconds, "remote"));
+        }
+        MNE_VERIFY(!pending.observeLslMarker({}, seconds, "remote"));
+        MNE_VERIFY(!pending.observeLslMarker(later, seconds, ""));
+        MNE_VERIFY(!pending.observeLslMarker(later, seconds, "remote", -0.5));
+        for (double invalid : {-1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), 9223372036.9}) {
+            MNE_VERIFY(!pending.observeLslMarker(later, invalid, "remote"));
+        }
+        MNE_VERIFY(pending.observeLslMarker(later, seconds, "remote", 7.5));
+        MNE_VERIFY(!pending.observeLslMarker(later, seconds, "remote", 0.0));
+        MNE_VERIFY(pending.observeLslMarker(earlier, seconds, "remote"));
+        const auto one = pending.takeNext();
+        const auto two = pending.takeNext();
+        MNE_VERIFY(one && one->marker && two && two->marker);
+        MNE_COMPARE(one->marker->label, "cue:left");
+        MNE_COMPARE(two->marker->label, "cue:right");
+        MNE_VERIFY(one->marker->domain == "remote" && two->marker->domain == "remote");
+        MNE_VERIFY(!one->marker->uncertaintyNs && two->marker->uncertaintyNs == 7.5);
+        // 3 / 2^27 seconds rounds to 22 ns, before adding whole seconds.
+        MNE_VERIFY(one->marker->time == 33'554'432'000'000'022ns && two->marker->time == one->marker->time);
+        MNE_VERIFY(!pending.observeLslMarker(earlier, seconds, "remote"));
+    }
+
     void operatorAndStop()
     {
         Schedule schedule;
@@ -1331,4 +1373,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(chronology), MNE_TEST(triggerEvidence), MNE_TEST(observationResets), MNE_TEST(calibrationGrid), MNE_TEST(operatorAndStop))
+MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(chronology), MNE_TEST(triggerEvidence), MNE_TEST(observationResets), MNE_TEST(calibrationGrid), MNE_TEST(lslMarkers), MNE_TEST(operatorAndStop))

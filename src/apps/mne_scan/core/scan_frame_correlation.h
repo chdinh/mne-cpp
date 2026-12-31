@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace mne
@@ -148,6 +149,18 @@ public:
      * @since 3.0.0
      */
     [[nodiscard]] bool observe(std::uint64_t event, Kind kind, Observation observation);
+
+    /**
+     * Match one LSLStreamInlet::pull_chunk_string() sample to a pending event.
+     * @param[in] fields   Exactly two channels, decimal Scan event ID and a nonempty label.
+     * @param[in] seconds  Original timestamp in the outlet's local clock.
+     * @param[in] domain   Clock identity for this outlet and run, changed after any reset.
+     * @param[in] uncertaintyNs Optional uncertainty of that timestamp in ns.
+     * @return True only for the first valid marker for an open event.
+     * @since 3.0.0
+     */
+    [[nodiscard]] bool observeLslMarker(std::span<const std::string> fields, double seconds, std::string domain,
+                                        std::optional<double> uncertaintyNs = {});
 
     /** Deliver the oldest record exactly once, even when some evidence is still missing. @since 3.0.0 */
     [[nodiscard]] std::optional<Record> takeNext();

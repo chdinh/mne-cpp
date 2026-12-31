@@ -20,7 +20,9 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <charconv>
 #include <cmath>
+#include <system_error>
 #include <limits>
 #include <utility>
 
@@ -239,6 +241,34 @@ bool ScanFrameCorrelation::observe(std::uint64_t event, Kind kind, Observation o
             return attach(record.measured);
     }
     return false;
+}
+
+//=============================================================================================================
+
+bool ScanFrameCorrelation::observeLslMarker(std::span<const std::string> fields, double seconds, std::string domain,
+                                            std::optional<double> uncertaintyNs)
+{
+    if (fields.size() != 2 || fields[0].empty() || fields[1].empty() || !std::isfinite(seconds) || seconds < 0) {
+        return false;
+    }
+    const auto* begin = fields[0].data();
+    const auto* end = begin + fields[0].size();
+    std::uint64_t id = 0;
+    const auto parsed = std::from_chars(begin, end, id);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || !id) {
+        return false;
+    }
+    // Preserve fractional seconds when the absolute timestamp in ns
+    // exceeds double's exact integer range. Keep the original clock.
+    constexpr std::int64_t unit = 1'000'000'000;
+    constexpr auto high = std::numeric_limits<std::int64_t>::max();
+    double whole = 0;
+    const auto fraction = std::llround(std::modf(seconds, &whole) * unit);
+    if (whole > static_cast<double>((high - fraction) / unit)) {
+        return false;
+    }
+    const auto ns = std::chrono::nanoseconds{static_cast<std::int64_t>(whole) * unit + fraction};
+    return observe(id, Kind::Marker, {std::move(domain), ns, uncertaintyNs, {}, fields[1]});
 }
 
 //=============================================================================================================

@@ -172,9 +172,15 @@ of network delivery or visible onset. Pull the markers on the inlet host.
 ```cpp
 std::vector<double> times;
 const auto markers = inlet.pull_chunk_string(times);
+for (std::size_t i = 0; i < markers.size(); ++i) {
+    if (!pending.observeLslMarker(markers[i], times[i], outletDomain)) {
+        // Log the unmatched or duplicate marker for operator review.
+    }
+}
 ```
 
-Each `markers[i]` contains the original strings. `times[i]` is in seconds on
+Here `pending` is the `ScanFrameCorrelation` for the active run. Set
+`outletDomain` to the outlet clock ID. Each `markers[i]` contains the original strings. `times[i]` is in seconds on
 the outlet's clock. Preserve the domain across the stream and give it a new ID
 after a reset. Two distinct events can have the same timestamp. Match the first
 channel to the logged sequence using integer parsing, never a floating-point
