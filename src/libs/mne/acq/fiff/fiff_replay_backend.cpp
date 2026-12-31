@@ -44,6 +44,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <format>
+#include <system_error>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -560,6 +562,57 @@ private:
     std::atomic<bool> m_stop{false};
 };
 
+/** Only inspect explicitly selected regular files. Never create an acquisition
+ * stream or scan the stimulus samples during source discovery. */
+std::vector<DiscoveredDevice> discover_files(const std::filesystem::path& directory, std::chrono::milliseconds timeout)
+{
+    std::vector<DiscoveredDevice> out;
+    if (directory.empty() || timeout.count() <= 0) {
+        return out;
+    }
+    const auto start = Clock::now();
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start) >= timeout) {
+            break;
+        }
+        const auto& path = it->path();
+        const auto name = utf8_from_path(path.filename());
+        if (name.starts_with('.') || to_lower(utf8_from_path(path.extension())) != ".fif") {
+            continue;
+        }
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(it->symlink_status(error))) {
+            continue;
+        }
+        const auto size = it->file_size(error);
+        if (error || size < static_cast<std::uintmax_t>(kTagHeaderBytes)) {
+            continue;
+        }
+        FIFFStream file(path);
+        Info info;
+        const auto raw = read_raw_directory(file, info, false);
+        if (!raw || raw->firstSample > raw->lastSample || info.nchan <= 0 || !std::isfinite(info.sfreq) ||
+            info.sfreq <= 0 || !nativeFormat(raw->buffers)) {
+            continue;
+        }
+        const auto truncated = [size](const FIFFRawDir& buffer) {
+            const auto& tag = buffer.ent;
+            return tag.kind != -1 && (tag.pos < 0 || tag.size < 0 || static_cast<std::uintmax_t>(tag.pos) + static_cast<std::uintmax_t>(kTagHeaderBytes) + static_cast<std::uintmax_t>(tag.size) > size);
+        };
+        if (std::ranges::any_of(raw->buffers, truncated)) {
+            continue;
+        }
+        const auto samples = static_cast<std::int64_t>(raw->lastSample) - raw->firstSample + 1;
+        const DeviceURI uri{"fiff", utf8_from_path(path), {}};
+        out.push_back({uri.toString(), name, "fiff", std::format("{} ch, {} Hz, {} samples", info.nchan, info.sfreq, samples), true});
+    }
+    std::ranges::sort(out, {}, &DiscoveredDevice::label);
+    return out;
+}
+
+//=============================================================================================================
+
 DeviceSchemeInfo schemeInfo()
 {
     DeviceSchemeInfo info;
@@ -591,6 +644,29 @@ DeviceSchemeInfo schemeInfo()
 
 StreamError mne::register_fiff_scheme()
 {
-    static const StreamError result = DeviceRegistry::instance().registerScheme(schemeInfo(), &FiffReplayBackend::open);
+    return register_fiff_scheme({});
+}
+
+//=============================================================================================================
+
+StreamError mne::register_fiff_scheme(const std::filesystem::path& directory)
+{
+    std::filesystem::path path;
+    if (!directory.empty()) {
+        std::error_code ec;
+        path = std::filesystem::absolute(directory, ec);
+        if (ec || !std::filesystem::is_directory(path, ec)) {
+            return {StreamErrorCode::DeviceNotFound, "Choose an existing directory for FIFF discovery."};
+        }
+        const std::filesystem::directory_iterator probe(path, ec);
+        if (ec) {
+            return {StreamErrorCode::DeviceIo, "Cannot read the FIFF discovery directory. Check its permissions."};
+        }
+    }
+    static const auto selected = path;
+    static const StreamError result = DeviceRegistry::instance().registerScheme(schemeInfo(), &FiffReplayBackend::open, selected.empty() ? DeviceRegistry::Discoverer{} : [](std::chrono::milliseconds timeout) { return discover_files(selected, timeout); });
+    if (!path.empty() && path != selected) {
+        return {StreamErrorCode::InvalidState, "Register the FIFF discovery directory before other fiff:// registrations."};
+    }
     return result;
 }

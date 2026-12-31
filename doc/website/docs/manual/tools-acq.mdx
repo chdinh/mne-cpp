@@ -32,7 +32,7 @@ in code works here.
 ## Usage
 
 ```bash
-mne_acq list [--timeout s]
+mne_acq list [--timeout s] [--fiff-dir folder]
 mne_acq info <uri>
 mne_acq record <uri> <output> [--format type] [--duration s] [--subject label] [--session label] [--task label]
 mne_acq stream <uri> --lsl [--name n] [--duration s]
@@ -51,11 +51,25 @@ mne_acq view <uri> [--window s] [--duration s] [--screenshot file.png]
 | `view <uri>` | Shows the first stream as live traces in a sweep display: a fixed `--window` that the newest samples overwrite from left to right at the "now" marker, so the traces stand still; trigger events are marked until they are overwritten. Runs until the window is closed, `--duration` has passed or the source ends. The window is an SDL3 window in builds with `mne_viz_sdl` (`BUILD_VIZ_SDL=ON`) and a Qt window otherwise; a build with neither reports `view` as unavailable (exit code 2) |
 | `stream <uri> --brainflow-multicast` | Publishes the first stream in BrainFlow's multicast format, so BrainFlow's `STREAMING_BOARD` in Python, C#, Julia or Java receives it (see below) |
 
+## Find FIFF recordings for replay
+
+Run `mne_acq list --fiff-dir "/data/session" --timeout 5` to include replayable
+raw recordings in a selected folder. Copy a returned `fiff://` URI into
+`mne_acq info` to inspect its channels. Add `--json` to either command for
+structured output.
+
+By default, `list` searches no recording folders. With `--fiff-dir`, it checks
+the headers and data buffer indices of regular `.fif` files in that folder.
+It skips subfolders, links and names starting with a dot. The timeout limits
+how many files can be checked. The result includes full paths, which can
+contain participant identifiers.
+
 ## Options
 
 | Option | Description |
 |---|---|
 | `--timeout <s>` | Seconds to search for sources (`list`) |
+| `--fiff-dir <folder>` | Include raw FIFF recordings directly in this folder (`list`) |
 | `--duration <s>` | Seconds to run (`record`, `stream`); 0, the default, runs until the source ends or Ctrl+C |
 | `--format <type>` | `fiff`, `brainvision`, `edf`, `bdf`, `xdf`, `snirf`, `bids` or `bids-brainvision`. Otherwise the file extension selects the writer; without an extension the default is FIFF. |
 | `--subject`, `--session`, `--task` | Alphanumeric BIDS labels without prefixes (defaults `01`, `01`, `recording`) |

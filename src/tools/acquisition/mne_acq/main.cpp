@@ -9,7 +9,7 @@
  * @date     November 2026
  * @brief    mne_acq: list, inspect, record and re-publish acquisition sources from the command line.
  *
- *   mne_acq list [--timeout s]                         schemes and reachable sources with ready-to-use URIs
+ *   mne_acq list [--timeout s] [--fiff-dir folder]                         schemes and reachable sources with ready-to-use URIs
  *   mne_acq info <uri>                                 device, streams and channels of a source
  *   mne_acq record <uri> <output> [--format type] [--duration s]     record one stream or a BIDS session
  *   mne_acq stream <uri> --lsl [--name n] [--duration s]   publish the first stream as an LSL outlet
@@ -153,6 +153,15 @@ void waitUntil(double seconds, Done done)
 
 int list(double timeout, const CommandLineParser& parser)
 {
+    if (parser.is_set("fiff-dir")) {
+        const auto path = path_from_utf8(parser.value("fiff-dir"));
+        if (path.empty()) {
+            return parser.fail("usage", "Specify a directory after --fiff-dir.", {}, kUsageError);
+        }
+        if (const auto error = register_fiff_scheme(path); !error.ok()) {
+            return parser.fail("directory", error.text(), "Select the folder containing raw .fif files.", kRunError);
+        }
+    }
     registerSchemes();
     DeviceRegistry& registry = DeviceRegistry::instance();
     const auto found = registry.discover(std::chrono::milliseconds(static_cast<long long>(timeout * 1000.0)));
@@ -481,7 +490,7 @@ int main(int argc, char* argv[])
 {
     CommandLineParser parser(
         "List, inspect, record and re-publish acquisition sources.\n\n"
-        "  mne_acq list [--timeout s]\n"
+        "  mne_acq list [--timeout s] [--fiff-dir folder]\n"
         "  mne_acq info <uri>\n"
         "  mne_acq record <uri> <output> [--format type] [--duration s]\n"
         "  mne_acq stream <uri> --lsl [--name n] [--duration s]\n"
@@ -497,6 +506,7 @@ int main(int argc, char* argv[])
     parser.add_option({{"subject"}, "BIDS subject label.", "label", "01"});
     parser.add_option({{"session"}, "BIDS session label.", "label", "01"});
     parser.add_option({{"task"}, "BIDS task label.", "label", "recording"});
+    parser.add_option({{"fiff-dir"}, "Include replayable raw .fif files directly in this folder (list only). No folder is searched by default.", "folder", ""});
     parser.add_option({{"timeout"}, "Seconds to search for sources (list, default 1).", "s", "1"});
     parser.add_option({{"duration"}, "Seconds to run (record, stream); 0 until the source ends or Ctrl+C.", "s", "0"});
     parser.add_option({{"lsl"}, "Publish as a Lab Streaming Layer outlet (stream).", "", ""});
@@ -539,6 +549,9 @@ int main(int argc, char* argv[])
     std::signal(SIGINT, onInterrupt);
     std::signal(SIGTERM, onInterrupt);
 
+    if (parser.is_set("fiff-dir") && command != "list") {
+        return parser.fail("usage", "--fiff-dir is only available with mne_acq list.", {}, kUsageError);
+    }
     if (command == "list" && args.size() == 1) {
         return list(*timeout, parser);
     }

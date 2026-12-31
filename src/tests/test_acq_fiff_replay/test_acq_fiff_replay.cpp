@@ -43,6 +43,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <chrono>
@@ -292,6 +293,7 @@ class TestAcqFiffReplay
 {
 public:
     void initTestCase();
+    void discoversReplayFiles();
     void replaysNativeFormats_data();
     void replaysNativeFormats();
     void leadingSkipsShiftOrigin();
@@ -311,10 +313,52 @@ private:
 void TestAcqFiffReplay::initTestCase()
 {
     MNE_VERIFY(m_dir.is_valid());
-    MNE_VERIFY(register_fiff_scheme().ok());
+    const auto folder = m_dir.file_path("replays");
+    MNE_COMPARE(register_fiff_scheme(folder).code(), StreamErrorCode::DeviceNotFound);
+    MNE_VERIFY(std::filesystem::create_directory(folder));
+    MNE_VERIFY(register_fiff_scheme(folder).ok());
+    MNE_VERIFY(register_fiff_scheme(folder).ok());
+    MNE_COMPARE(register_fiff_scheme(m_dir.path()).code(), StreamErrorCode::InvalidState);
     MNE_VERIFY(register_fiff_scheme().ok()); // repeated calls are harmless
     m_float = mne::utf8_from_path(m_dir.file_path("float_raw.fif"));
     MNE_VERIFY(writeFixture(m_float, FIFFT_FLOAT));
+}
+
+//=============================================================================================================
+
+void TestAcqFiffReplay::discoversReplayFiles()
+{
+    const auto folder = m_dir.file_path("replays");
+    const auto discover = [](std::chrono::milliseconds timeout) {
+        auto sources = DeviceRegistry::instance().discover(timeout);
+        std::erase_if(sources, [](const auto& source) { return source.scheme != "fiff"; });
+        return sources;
+    };
+    MNE_VERIFY(discover(2s).empty()); // the parent directory contains the other fixture
+    const auto named = folder / "EEG 50% #1_raw.fif";
+    MNE_VERIFY(writeFixture(utf8_from_path(named), FIFFT_FLOAT));
+    MNE_VERIFY(writeFixture(utf8_from_path(folder / "second.FIF"), FIFFT_INT));
+    MNE_VERIFY(writeFixture(utf8_from_path(folder / ".private.fif"), FIFFT_FLOAT));
+    MNE_VERIFY(writeFixture(utf8_from_path(folder / "mixed.fif"), FIFFT_FLOAT, FIFFT_INT));
+    MNE_VERIFY(writeFixture(utf8_from_path(folder / "wrong.bin"), FIFFT_FLOAT));
+    MNE_VERIFY(std::filesystem::create_directory(folder / "nested"));
+    MNE_VERIFY(writeFixture(utf8_from_path(folder / "nested" / "hidden.fif"), FIFFT_FLOAT));
+    MNE_VERIFY(write_text_file(folder / "invalid.fif", "Not a raw recording.").has_value());
+    MNE_VERIFY(discover(0ms).empty());
+    const auto sources = discover(5s);
+    MNE_COMPARE(sources.size(), 2u);
+    MNE_COMPARE(sources[0].label, std::string("EEG 50% #1_raw.fif"));
+    MNE_COMPARE(sources[1].label, std::string("second.FIF"));
+    MNE_VERIFY(sources[0].uri.contains("%20") && sources[0].uri.contains("%25"));
+    for (const auto& source : sources) {
+        MNE_VERIFY(source.available);
+        MNE_COMPARE(source.detail, std::string("3 ch, 1000 Hz, 250 samples"));
+        auto device = AcquisitionDevice::open(source.uri);
+        MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+        MNE_COMPARE(device->stream().info()->sfreq, 1000.0);
+        MNE_COMPARE(device->stream().info()->channels.size(), 3u);
+        MNE_COMPARE(device->stream().info()->replayFirstSample, 25800);
+    }
 }
 
 //=============================================================================================================
@@ -510,4 +554,4 @@ void TestAcqFiffReplay::replaysSampleData()
     MNE_VERIFY(!r.events.empty());
 }
 
-MNE_TEST_MAIN(TestAcqFiffReplay, MNE_TEST_DATA(replaysNativeFormats), MNE_TEST(leadingSkipsShiftOrigin), MNE_TEST(loopsFromStartOffset), MNE_TEST(pacesInRealTime), MNE_TEST(rejectsBadUris), MNE_TEST(recordsReplayBitExact), MNE_TEST(replaysSampleData))
+MNE_TEST_MAIN(TestAcqFiffReplay, MNE_TEST(discoversReplayFiles), MNE_TEST_DATA(replaysNativeFormats), MNE_TEST(leadingSkipsShiftOrigin), MNE_TEST(loopsFromStartOffset), MNE_TEST(pacesInRealTime), MNE_TEST(rejectsBadUris), MNE_TEST(recordsReplayBitExact), MNE_TEST(replaysSampleData))

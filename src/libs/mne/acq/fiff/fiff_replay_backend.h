@@ -38,6 +38,12 @@
 #include "../stream_error.h"
 
 //=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <filesystem>
+
+//=============================================================================================================
 // DEFINE NAMESPACE mne
 //=============================================================================================================
 
@@ -53,6 +59,19 @@ namespace mne
  * @return Success, or the error of the registration.
  */
 ACQIOSHARED_EXPORT StreamError register_fiff_scheme();
+
+/**
+ * Registers fiff:// with optional replay discovery. The first successful registration fixes
+ * the directory. The overload without a directory enables replay without scanning any files.
+ * Discovery checks raw FIFF metadata and buffer indices, without reading the data samples.
+ *
+ * @param[in] directory   Directory to search for regular .fif files, nonrecursively.
+ *                        An empty path disables file discovery. Hidden names and links are skipped.
+ * @return Success, or an error for an inaccessible directory or conflicting registration.
+ *
+ * @since 3.0.0
+ */
+ACQIOSHARED_EXPORT StreamError register_fiff_scheme(const std::filesystem::path& directory);
 
 } // namespace mne
 
