@@ -206,6 +206,9 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     shutil.copyfile(raw, work / "coil-raw.fif")
     (work / "triggers.txt").write_text("50 42\n1649 99\n", encoding="utf-8")
     shutil.copyfile(preproc / "skip_raw.fif", work / "skip-raw.fif")
+    screenshot = tests / "test_tool_screenshot_regression/data"
+    # Two time samples and two distinct vertices, peaking at the leftmost point of the sphere at -96 ms.
+    (work / "activity-lh.stc").write_bytes(struct.pack(">ff4i4f", -100, 4, 2, 0, 94, 2, 1, 0, 0, -2))
     surfaces = work / "subjects/tiny/surf"
     surfaces.mkdir(parents=True)
     (surfaces.parent / "label").mkdir()
@@ -306,6 +309,11 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_render": ["--surf", "subjects/tiny/surf/lh.white", "--stc", "activity-lh.stc", "--time", "-0.096",
+                       "--smooth", "2", "--view", "left", "--out", "overlay.png", "--width", "320", "--height", "240"],
+        "mne_screenshot_regression": ["--subjects-dir", str(screenshot / "subjects"), "--subject", "tiny",
+                                      "--renderer", "software", "--ref", str(screenshot / "golden_software.png"),
+                                      "--tolerance", "0.02", "--width", "320", "--height", "240", "--out", "screenshot.png"],
         "mne_inverse_pipeline": ["--list-ops"],
         "mne_label_ssp": ["--fwd", str(forward / "fwd_a-fwd.fif"), "--label", "target.label", "--ncomp", "2",
                           "--out", "label-proj.fif"],
@@ -427,6 +435,11 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_render": {"file": "overlay.png", "mode": "surface", "width_px": 320, "height_px": 240, "vertices": 642,
+                       "hemisphere": "lh", "fiff_coord_frame": 5, "peak_vertex": 94},
+        "mne_screenshot_regression": {"file": "screenshot.png", "renderer": "software", "subject": "tiny",
+                                      "width_px": 320, "height_px": 240, "hemispheres": 2, "compared": True,
+                                      "tolerance": 0.02},
         "mne_inverse_pipeline": {"mode": "list", "order": [], "checks": 0, "warnings": 0, "project": ""},
         "mne_label_ssp": {"file": "label-proj.fif", "channels": 18, "components": 2, "labels": 1,
                           "matched_vertices": [1]},
@@ -464,6 +477,16 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name in {"mne_render", "mne_screenshot_regression"}:
+        png = output.read_bytes()
+        if png[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack_from(">2I", png, 16) != (320, 240):
+            return "the rendered PNG has unexpected bounds"
+    if name == "mne_render":
+        if abs(result["time_s"] + 0.096) > 1e-8 or any(
+                abs(c - d) > 1e-8 for c, d in zip(result["peak_position_m"], (-0.065, 0, 0))):
+            return "the rendered source peak has the wrong time or MRI position"
+    if name == "mne_screenshot_regression" and not 0 <= result["rmse"] <= 0.02:
+        return "the software screenshot differs from the reference"
     if name == "mne_make_scalp_surfaces":
         if [(f["requested"], f["vertices"], f["triangles"]) for f in result["files"]] != [(320, 320, 636), (642, 642, 1280)]:
             return "the decimated and original scalp meshes do not have the expected closed-sphere counts"

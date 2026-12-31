@@ -39,6 +39,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <optional>
 #include <span>
 #include <string>
@@ -88,49 +89,61 @@ int main(int argc, char* argv[])
     CommandLineParser parser("Headless screenshot regression for the brain view");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"s", "subjects-dir"}, "FreeSurfer subjects directory.", "path", ""});
+    parser.add_option({{"s", "subjects-dir"}, "FreeSurfer subjects directory.", "path", "", CommandLineValueInfo::input_file(true)});
     parser.add_option({{"subject"}, "Subject name (e.g. sample).", "name", "sample"});
-    parser.add_option({{"o", "out"}, "Output PNG path.", "path", "screenshot.png"});
-    parser.add_option({{"r", "ref"}, "Golden reference PNG for comparison.", "path", ""});
-    parser.add_option({{"t", "tolerance"}, "Max RMSE tolerance (0.0–1.0).", "value", "0.01"});
-    parser.add_option({{"W", "width"}, "Render width in pixels.", "px", "1200"});
-    parser.add_option({{"H", "height"}, "Render height in pixels.", "px", "800"});
-    parser.add_option({{"renderer"}, "view: the brain view (BrainSceneView); software: BrainSnapshot. Both on the CPU.", "name", "view"});
+    parser.add_option({{"o", "out"}, "Output PNG path.", "path", "screenshot.png", CommandLineValueInfo::output_file()});
+    parser.add_option({{"r", "ref"}, "Golden reference PNG for comparison.", "path", "", CommandLineValueInfo::input_file()});
+    parser.add_option({{"t", "tolerance"}, "Max RMSE tolerance (0.0–1.0).", "value", "0.01", CommandLineValueInfo::number(0, 1)});
+    parser.add_option({{"W", "width"}, "Render width in pixels.", "px", "1200", CommandLineValueInfo::integer(1, 16384)});
+    parser.add_option({{"H", "height"}, "Render height in pixels.", "px", "800", CommandLineValueInfo::integer(1, 16384)});
+    parser.add_option({{"renderer"}, "view: the brain view (BrainSceneView); software: BrainSnapshot. Both on the CPU.", "name", "view", CommandLineValueInfo::one_of({"view", "software", "qt"})});
+    const JSONObject fraction{{"type", "number"}, {"minimum", 0}, {"maximum", 1}};
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties", JSONObject{{"file", JSONObject{{"type", "string"}}}, {"subject", JSONObject{{"type", "string"}}}, {"renderer", JSONObject{{"type", "string"}, {"enum", JSONArray{"software", "view"}}}}, {"width_px", JSONObject{{"type", "integer"}}}, {"height_px", JSONObject{{"type", "integer"}}}, {"hemispheres", JSONObject{{"type", "integer"}, {"minimum", 1}, {"maximum", 2}}}, {"compared", JSONObject{{"type", "boolean"}}}, {"rmse", fraction}, {"tolerance", fraction}}},
+                                      {"required", JSONArray{"file", "subject", "renderer", "width_px", "height_px", "hemispheres", "compared"}}});
+    parser.set_effects({"write_file"});
     parser.process(argc, argv, "mne_screenshot_regression", MNE_CPP_VERSION);
 
     const std::string subjectsDir = parser.value("subjects-dir");
     const std::string subject = parser.value("subject");
     const std::string outPath = parser.value("out");
     const std::string refPath = parser.value("ref");
-    // Text that is no number counts as 0, as before
-    const double tolerance = to_double(parser.value("tolerance")).value_or(0.0);
+    const double tolerance = to_double(parser.value("tolerance")).value_or(-1.0);
     const int width = to_int(parser.value("width")).value_or(0);
     const int height = to_int(parser.value("height")).value_or(0);
     const std::string renderer = parser.value("renderer") == "qt" ? std::string("view") : parser.value("renderer");
 
     if (subjectsDir.empty()) {
-        Log::critical("Error: --subjects-dir is required.");
-        return 1;
+        return parser.fail("usage", "Error: --subjects-dir is required.");
     }
-    if (width <= 0 || height <= 0) {
-        Log::critical("Error: --width and --height need positive pixel counts.");
-        return 1;
+    if (width <= 0 || height <= 0 || width > 16384 || height > 16384) {
+        return parser.fail("usage", "Error: --width and --height must be between 1 and 16384 pixels.");
+    }
+    if (!std::isfinite(tolerance) || tolerance < 0 || tolerance > 1)
+        return parser.fail("usage", "Choose a finite --tolerance from 0 to 1.");
+    if (outPath.empty() || (parser.is_set("ref") && refPath.empty()))
+        return parser.fail("usage", "Supply nonempty paths for --out and --ref.");
+    if (!refPath.empty()) {
+        const auto outFile = path_from_utf8(outPath);
+        const auto refFile = path_from_utf8(refPath);
+        std::error_code ec;
+        if (outFile.lexically_normal() == refFile.lexically_normal() || std::filesystem::equivalent(outFile, refFile, ec))
+            return parser.fail("usage", "Choose a separate --out path to preserve the --ref image.");
     }
     if (renderer != "view" && renderer != "software") {
-        Log::critical("Error: --renderer must be view or software, not '{}'.", renderer);
-        return 1;
+        return parser.fail("usage", std::format("Error: --renderer must be view or software, not '{}'.", renderer));
     }
 
     // ── Load FreeSurfer surfaces ────────────────────────────────────────
     std::vector<HemisphereSurface> surfaces;
-    bool anyLoaded = false;
+    int loaded = 0;
     for (const char* hemi : {"lh", "rh"}) {
         HemisphereSurface hemisphere{hemi, std::nullopt, std::nullopt};
         const int hemiIdx = hemisphere.hemi == "lh" ? 0 : 1;
         FreeSurferSurface surf;
         if (FreeSurferSurface::read(subject, hemiIdx, "white", path_from_utf8(subjectsDir), surf)) {
             hemisphere.surface = std::move(surf);
-            anyLoaded = true;
+            ++loaded;
         }
         FreeSurferAnnotation annot;
         const std::filesystem::path annotPath = path_from_utf8(subjectsDir) / path_from_utf8(subject) / "label" / (hemisphere.hemi + ".aparc.annot");
@@ -141,9 +154,8 @@ int main(int argc, char* argv[])
         surfaces.push_back(std::move(hemisphere));
     }
 
-    if (!anyLoaded) {
-        Log::critical("Error: No surfaces found in {}/{}/surf/", subjectsDir, subject);
-        return 1;
+    if (loaded == 0) {
+        return parser.fail("io", std::format("Error: No surfaces found in {}/{}/surf/", subjectsDir, subject));
     }
 
     // ── Render offscreen ────────────────────────────────────────────────
@@ -152,36 +164,36 @@ int main(int argc, char* argv[])
         ? renderBrainSoftware(surfaces, path_from_utf8(outPath), width, height)
         : renderBrainView(subject, surfaces, path_from_utf8(outPath), width, height);
     if (!error.empty()) {
-        Log::critical("Error: {}", error);
-        return 1;
+        return parser.fail("io", std::format("Error: {}", error));
     }
 
     Log::info("Saved screenshot: {}", outPath);
 
     // ── Optional golden comparison ──────────────────────────────────────
+    JSONObject result{{"file", outPath}, {"subject", subject}, {"renderer", renderer}, {"width_px", width}, {"height_px", height}, {"hemispheres", loaded}, {"compared", !refPath.empty()}};
     if (!refPath.empty()) {
         const auto ref = RasterImage::load_png(path_from_utf8(refPath));
         if (!ref) {
-            Log::critical("Error: cannot load reference image: {}", refPath);
-            return 1;
+            return parser.fail("io", std::format("Error: cannot load reference image: {}", refPath));
         }
 
         const auto out = RasterImage::load_png(path_from_utf8(outPath));
         if (!out) {
-            Log::critical("Error: cannot load rendered image.");
-            return 1;
+            return parser.fail("io", "Error: cannot load rendered image.");
         }
 
         const double rmse = imageRmse(*ref, *out);
+        result["rmse"] = rmse;
+        result["tolerance"] = tolerance;
         Log::info("RMSE: {} (tolerance: {})", rmse, tolerance);
 
         if (rmse > tolerance) {
-            Log::critical("FAIL: RMSE {} exceeds tolerance {}", rmse, tolerance);
-            return 1;
+            return parser.fail("comparison", std::format("FAIL: RMSE {} exceeds tolerance {}", rmse, tolerance));
         }
 
         Log::info("PASS: screenshot matches reference within tolerance.");
     }
 
+    parser.print_result(result);
     return 0;
 }

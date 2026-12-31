@@ -1490,6 +1490,10 @@ public:
         const mne::ProcessResult process = mne::run_process(mne::path_from_utf8(path), mne::StringList{"--out", brainPng}, processOptions);
         MNE_VERIFY(!process.timed_out);
         MNE_VERIFY(process.exit_code != 0);
+        const auto invalidTime = mne::run_process(mne::path_from_utf8(path), mne::StringList{"--surf", surfFile, "--stc", stcFile, "--time", "9999", "--out", brainPng}, processOptions);
+        MNE_VERIFY(!invalidTime.timed_out && invalidTime.exit_code == 1);
+        const auto invalidChannel = mne::run_process(mne::path_from_utf8(path), mne::StringList{"--raw", rawFile, "--first-channel", "9999", "--out", rawPng}, processOptions);
+        MNE_VERIFY(!invalidChannel.timed_out && invalidChannel.exit_code == 1);
     }
 
     //=========================================================================================================

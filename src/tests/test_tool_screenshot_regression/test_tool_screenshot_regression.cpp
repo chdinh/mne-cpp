@@ -196,6 +196,16 @@ void TestToolScreenshotRegression::usageErrors()
     const ToolResult renderer = runTool({std::string("--subjects-dir"), subjects, std::string("--renderer"), std::string("vulkan")});
     MNE_COMPARE(renderer.exitCode, 1);
     MNE_VERIFY2(renderer.err.contains(std::string("vulkan")), renderer.err);
+    for (const char* tolerance : {"nan", "inf", "invalid", "-0.1", "1.1"}) {
+        const ToolResult invalid = render(subjects, out, fixtures() + "/golden_software.png", tolerance);
+        MNE_COMPARE(invalid.exitCode, 1);
+        MNE_VERIFY2(invalid.err.contains("--tolerance"), invalid.err);
+    }
+    MNE_VERIFY(mne::test::write_file(out, "preserve the reference"));
+    const ToolResult same = render(subjects, out, out, "0");
+    MNE_COMPARE(same.exitCode, 1);
+    MNE_VERIFY2(same.err.contains("--ref"), same.err);
+    MNE_VERIFY(mne::test::read_file(out) == "preserve the reference");
     const ToolResult nobody = runTool({std::string("--subjects-dir"), subjects, std::string("--subject"), std::string("nobody"),
                                        std::string("--renderer"), std::string("software"), std::string("--out"), out});
     MNE_COMPARE(nobody.exitCode, 1);

@@ -68,3 +68,17 @@ mne_render --raw sample_audvis_raw.fif --out raw.svg --channels 30 --first-chann
 # A source estimate on the left hemisphere at 100 ms
 mne_render --surf subjects/sample/surf/lh.white --stc sample-lh.stc --time 0.1 --out brain.png
 ```
+
+## Verify a rendered figure
+
+Add `--json` to record the output path and final pixel dimensions. For a raw recording,
+the result includes the inclusive FIFF sample bounds, sampling rate in Hz, zero-based
+first channel and number of channels shown. A window that reaches the end of the
+recording or channel list shows only what remains.
+
+For a surface overlay, check the hemisphere, actual STC sample time in seconds and
+the mesh vertex with the largest absolute source value before smoothing.
+`peak_position_m` gives its surface RAS coordinates in metres (FIFF MRI frame 5).
+Use matching `-lh.stc` or `-rh.stc` names and a surface from the same subject.
+The renderer rejects a conflicting hemisphere, off-mesh or repeated vertex indices,
+and requests whose nearest time sample falls outside the estimate.

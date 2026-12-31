@@ -42,7 +42,8 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
-#include <print>
+#include <format>
+#include <limits>
 #include <span>
 #include <string>
 #include <vector>
@@ -119,11 +120,13 @@ void autoscale(std::vector<TraceBuffer::ChannelSpec>& specs, const Eigen::Matrix
             deviations[specs[ch].type_label].push_back(deviation);
         }
     }
+    for (auto& entry : deviations)
+        std::sort(entry.second.begin(), entry.second.end());
     for (TraceBuffer::ChannelSpec& spec : specs) {
-        std::vector<double>& values = deviations[spec.type_label];
+        const auto& values = deviations[spec.type_label];
         if (!values.empty()) {
-            std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2), values.end());
-            spec.default_scale = static_cast<float>(5.0 * values[values.size() / 2]);
+            const double median = 0.5 * (values[values.size() / 2] + values[(values.size() - 1) / 2]);
+            spec.default_scale = static_cast<float>(5.0 * median);
         }
     }
 }
@@ -160,21 +163,31 @@ int render_raw(const CommandLineParser& parser, const std::string& outFile, int 
     const std::string rawFile = parser.value("raw");
     auto rawRead = read_raw_fif(path_from_utf8(rawFile));
     if (!rawRead || rawRead->info.nchan <= 0) {
-        Log::critical("Cannot read raw data from {}", rawFile);
-        return 1;
+        return parser.fail("format", std::format("Cannot read raw data from {}", rawFile));
     }
     Raw& raw = *rawRead;
     const double sfreq = raw.info.sfreq;
-    const double start = to_double(parser.value("start")).value_or(0.0);
-    const double duration = std::max(to_double(parser.value("duration")).value_or(10.0), 1.0 / sfreq);
-    const int first = std::clamp(raw.first_samp + static_cast<int>(std::lround(start * sfreq)), raw.first_samp, raw.last_samp);
-    const int last = std::clamp(first + static_cast<int>(std::lround(duration * sfreq)) - 1, first, raw.last_samp);
+    const double start = to_double(parser.value("start")).value_or(-1);
+    const double duration = to_double(parser.value("duration")).value_or(-1);
+    const int firstChannel = to_int(parser.value("first-channel")).value_or(-1);
+    const int channels = to_int(parser.value("channels")).value_or(0);
+    if (!std::isfinite(sfreq) || sfreq <= 0 || raw.last_samp < raw.first_samp)
+        return parser.fail("format", "The recording needs samples at a positive finite sampling rate.");
+    if (!std::isfinite(start) || start < 0 || std::round(start * sfreq) > static_cast<double>(raw.last_samp) - raw.first_samp ||
+        !std::isfinite(duration) || duration <= 0)
+        return parser.fail("usage", "Choose --start within the recording and a positive --duration in seconds.");
+    if (firstChannel < 0 || firstChannel >= raw.info.nchan || channels < 1)
+        return parser.fail("usage", std::format("Choose --first-channel from 0 to {} and a positive --channels count.", raw.info.nchan - 1));
+    const int first = static_cast<int>(raw.first_samp + std::round(start * sfreq));
+    const double count = std::min(std::max(1.0, std::round(duration * sfreq)), static_cast<double>(raw.last_samp) - first + 1.0);
+    if (count > std::numeric_limits<int>::max())
+        return parser.fail("usage", "Choose a shorter --duration.");
+    const int last = first + (static_cast<int>(count) - 1);
 
     Eigen::MatrixXd data;
     Eigen::MatrixXd times;
-    if (!raw.read_raw_segment(data, times, first, last)) {
-        Log::critical("Cannot read samples {} to {} of {}", first, last, rawFile);
-        return 1;
+    if (!raw.read_raw_segment(data, times, first, last) || !data.allFinite()) {
+        return parser.fail("format", std::format("Cannot read samples {} to {} of {}", first, last, rawFile));
     }
 
     TraceBuffer buffer;
@@ -198,8 +211,8 @@ int render_raw(const CommandLineParser& parser, const std::string& outFile, int 
     view.set_last_file_sample(raw.last_samp);
     view.set_samples_per_pixel(static_cast<double>(last - first + 1) / width);
     view.set_scroll_sample(first);
-    view.set_visible_channel_count(std::max(to_int(parser.value("channels")).value_or(20), 1));
-    view.set_first_visible_channel(std::max(to_int(parser.value("first-channel")).value_or(0), 0));
+    view.set_visible_channel_count(std::min(channels, raw.info.nchan - firstChannel));
+    view.set_first_visible_channel(firstChannel);
     view.set_scalebars_visible(parser.is_set("scalebars"));
     TraceStyle style;
     style.background = Color::white();
@@ -217,8 +230,7 @@ int render_raw(const CommandLineParser& parser, const std::string& outFile, int 
             view.draw_overlays(canvas, metrics);
         }
         if (!write_text(path_from_utf8(outFile), to_svg(canvas.take()))) {
-            Log::critical("Cannot write {}", outFile);
-            return 1;
+            return parser.fail("io", std::format("Cannot write {}", outFile));
         }
     } else {
         TraceFrameBuilder builder;
@@ -233,11 +245,11 @@ int render_raw(const CommandLineParser& parser, const std::string& outFile, int 
         }
         const Expected<void> written = to_rgb(renderer.render(frame, builder.resources())).save_png(path_from_utf8(outFile));
         if (!written) {
-            Log::critical("{}", written.error().what());
-            return 1;
+            return parser.fail(written.error());
         }
     }
-    Log::info("Rendered {} channels, samples {} to {}, into {}", raw.info.nchan, first, last, outFile);
+    Log::info("Rendered {} channels, samples {} to {}, into {}", view.visible_channel_count(), first, last, outFile);
+    parser.print_result(JSONObject{{"file", outFile}, {"mode", "raw"}, {"width_px", static_cast<int>(std::lround(width * scale))}, {"height_px", static_cast<int>(std::lround(height * scale))}, {"channels", view.visible_channel_count()}, {"first_channel", firstChannel}, {"first_sample", first}, {"last_sample", last}, {"sfreq_hz", sfreq}});
     return 0;
 }
 
@@ -259,6 +271,10 @@ Eigen::VectorXf spread(const FreeSurferSurface& surface, const std::vector<Verte
             neighbours[static_cast<std::size_t>(b)].push_back(a);
         }
     }
+    for (auto& adjacent : neighbours) {
+        std::sort(adjacent.begin(), adjacent.end());
+        adjacent.erase(std::unique(adjacent.begin(), adjacent.end()), adjacent.end());
+    }
     Eigen::VectorXf value = Eigen::VectorXf::Zero(static_cast<Eigen::Index>(count));
     std::vector<bool> known(count, false);
     for (Eigen::Index i = 0; i < std::ssize(vertices) && i < values.size(); ++i) {
@@ -269,6 +285,7 @@ Eigen::VectorXf spread(const FreeSurferSurface& surface, const std::vector<Verte
         }
     }
     for (int step = 0; step < steps; ++step) {
+        bool changed = false;
         Eigen::VectorXf next = value;
         std::vector<bool> nextKnown = known;
         for (std::size_t v = 0; v < count; ++v) {
@@ -286,8 +303,11 @@ Eigen::VectorXf spread(const FreeSurferSurface& surface, const std::vector<Verte
             if (n > 0) {
                 next[static_cast<Eigen::Index>(v)] = sum / static_cast<float>(n);
                 nextKnown[v] = true;
+                changed = true;
             }
         }
+        if (!changed)
+            break;
         value = std::move(next);
         known = std::move(nextKnown);
     }
@@ -297,16 +317,17 @@ Eigen::VectorXf spread(const FreeSurferSurface& surface, const std::vector<Verte
 int render_brain(const CommandLineParser& parser, const std::string& outFile, int width, int height, double scale)
 {
     if (is_svg(outFile)) {
-        Log::critical("The brain view renders PNG files only");
-        return 1;
+        return parser.fail("usage", "The brain view renders PNG files only");
     }
     const std::string surfFile = parser.value("surf");
     FreeSurferSurface surface;
     if (!FreeSurferSurface::read(path_from_utf8(surfFile), surface, true) || surface.rr().rows() == 0) {
-        Log::critical("Cannot read the surface {}", surfFile);
-        return 1;
+        return parser.fail("format", std::format("Cannot read the surface {}", surfFile));
     }
     const Eigen::Index vertexCount = surface.rr().rows();
+    if (!surface.rr().allFinite() || !surface.nn().allFinite() || surface.tris().rows() == 0 || surface.tris().minCoeff() < 0 || surface.tris().maxCoeff() >= vertexCount)
+        return parser.fail("format", "Surface requires finite coordinates, normals and triangles.");
+    JSONObject result{{"file", outFile}, {"mode", "surface"}, {"width_px", static_cast<int>(std::lround(width * scale))}, {"height_px", static_cast<int>(std::lround(height * scale))}, {"vertices", static_cast<int>(vertexCount)}, {"hemisphere", surface.hemi() == 0 ? "lh" : "rh"}, {"fiff_coord_frame", FIFFV_COORD_MRI}};
 
     // Source estimate at the requested time, thresholded and mapped to a colour scale
     Eigen::VectorXf activity = Eigen::VectorXf::Zero(vertexCount);
@@ -314,20 +335,44 @@ int render_brain(const CommandLineParser& parser, const std::string& outFile, in
     if (parser.is_set("stc")) {
         const Expected<SourceEstimate> stc = SourceEstimate::read(path_from_utf8(parser.value("stc")));
         if (!stc || stc->data.cols() == 0) {
-            Log::critical("Cannot read the source estimate {}", parser.value("stc"));
-            return 1;
+            return parser.fail("format", std::format("Cannot read the source estimate {}", parser.value("stc")));
         }
-        const double time = to_double(parser.value("time")).value_or(stc->tmin);
-        const auto column = static_cast<Eigen::Index>(
-            std::clamp<double>(std::lround((time - stc->tmin) / std::max(stc->tstep, 1e-9f)), 0.0, static_cast<double>(stc->data.cols() - 1)));
-        activity = spread(surface, stc->vertices, stc->data.col(column).cwiseAbs(), std::max(to_int(parser.value("smooth")).value_or(10), 0));
-        fmax = static_cast<float>(to_double(parser.value("fmax")).value_or(activity.maxCoeff()));
+        const auto name = utf8_from_path(path_from_utf8(parser.value("stc")).filename());
+        if ((surface.hemi() == 0 && name.ends_with("-rh.stc")) || (surface.hemi() == 1 && name.ends_with("-lh.stc")))
+            return parser.fail("format", "The source estimate and surface are from different hemispheres.");
+        if (stc->vertices.empty() || !std::isfinite(stc->tmin) || !std::isfinite(stc->tstep) || stc->tstep <= 0)
+            return parser.fail("format", "The source estimate needs vertices and a positive time step.");
+        std::vector<bool> used(static_cast<std::size_t>(vertexCount));
+        for (const auto vertex : stc->vertices) {
+            if (!vertex.valid() || vertex.value() >= vertexCount || used[vertex.value()])
+                return parser.fail("format", std::format("Invalid or repeated STC vertex {} for {}. Check the hemisphere and mesh.", vertex.value(), surfFile));
+            used[vertex.value()] = true;
+        }
+        const double time = parser.is_set("time") ? to_double(parser.value("time")).value_or(std::numeric_limits<double>::quiet_NaN()) : stc->tmin;
+        const double sample = std::round((time - stc->tmin) / stc->tstep);
+        const int steps = to_int(parser.value("smooth")).value_or(-1);
+        if (!std::isfinite(sample) || sample < 0 || sample >= static_cast<double>(stc->data.cols()) || steps < 0)
+            return parser.fail("usage", "Choose --time within the STC interval and a nonnegative --smooth count.");
+        const auto column = static_cast<Eigen::Index>(sample);
+        const auto amplitudes = stc->data.col(column).cwiseAbs();
+        if (!amplitudes.allFinite())
+            return parser.fail("format", "The selected STC samples are non-finite.");
+        Eigen::Index peak;
+        (void)amplitudes.maxCoeff(&peak);
+        const int vertex = stc->vertices[static_cast<std::size_t>(peak)].value();
+        result["time_s"] = stc->tmin + sample * stc->tstep;
+        result["peak_vertex"] = vertex;
+        result["peak_position_m"] = JSONArray{surface.rr()(vertex, 0), surface.rr()(vertex, 1), surface.rr()(vertex, 2)};
+        activity = spread(surface, stc->vertices, amplitudes, steps);
+        fmax = parser.is_set("fmax") ? static_cast<float>(to_double(parser.value("fmax")).value_or(-1)) : activity.maxCoeff();
     }
-    const float fthresh = static_cast<float>(to_double(parser.value("fthresh")).value_or(0.3 * fmax));
+    const float fthresh = parser.is_set("fthresh") ? static_cast<float>(to_double(parser.value("fthresh")).value_or(-1)) : 0.3f * fmax;
+    if (!std::isfinite(fmax) || !std::isfinite(fthresh) || fthresh < 0 || fmax < 0 ||
+        (parser.is_set("fmax") && fmax == 0) || (fmax > 0 && fthresh >= fmax))
+        return parser.fail("usage", "Choose a finite, nonnegative --fthresh below a positive --fmax.");
     const std::optional<Colormap> colormap = colormap_from_name(parser.value("colormap"));
     if (!colormap) {
-        Log::critical("Unknown colour map {}", parser.value("colormap"));
-        return 1;
+        return parser.fail("usage", std::format("Unknown colour map {}", parser.value("colormap")));
     }
 
     std::vector<float> geometry;
@@ -341,7 +386,7 @@ int render_brain(const CommandLineParser& parser, const std::string& outFile, in
         const std::uint8_t grey = sulcus ? 90 : 160;
         Color color{grey, grey, grey};
         if (fmax > 0.f && activity[v] >= fthresh) {
-            color = map_color(*colormap, std::clamp((activity[v] - fthresh) / std::max(fmax - fthresh, 1e-12f), 0.f, 1.f));
+            color = map_color(*colormap, std::clamp((activity[v] - fthresh) / (fmax - fthresh), 0.f, 1.f));
         }
         colors.push_back(std::uint32_t{color.r} | (std::uint32_t{color.g} << 8) | (std::uint32_t{color.b} << 16) | (std::uint32_t{grey} << 24));
     }
@@ -369,8 +414,7 @@ int render_brain(const CommandLineParser& parser, const std::string& outFile, in
         }
     }
     if (preset < 0) {
-        Log::critical("Unknown view {}", parser.value("view"));
-        return 1;
+        return parser.fail("usage", std::format("Unknown view {}", parser.value("view")));
     }
     Eigen::Vector3f low = Eigen::Vector3f::Constant(std::numeric_limits<float>::max());
     Eigen::Vector3f high = -low;
@@ -405,10 +449,10 @@ int render_brain(const CommandLineParser& parser, const std::string& outFile, in
     SoftwareRenderer renderer;
     const Expected<void> written = to_rgb(renderer.render(frame, builder.resources())).save_png(path_from_utf8(outFile));
     if (!written) {
-        Log::critical("{}", written.error().what());
-        return 1;
+        return parser.fail(written.error());
     }
     Log::info("Rendered {} vertices into {}", vertexCount, outFile);
+    parser.print_result(result);
     return 0;
 }
 
@@ -423,40 +467,53 @@ int main(int argc, char* argv[])
     CommandLineParser parser("Render raw data traces or a surface with a source estimate to PNG or SVG, without Qt or a GPU.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"raw"}, "Raw FIFF file whose traces are rendered.", "file", {}});
-    parser.add_option({{"surf"}, "FreeSurfer surface to render, e.g. lh.white (the curvature next to it is read too).", "file", {}});
-    parser.add_option({{"out"}, "Output image, .png or (raw data only) .svg.", "file", {}});
-    parser.add_option({{"width"}, "Image width in pixels.", "pixels", "1200"});
-    parser.add_option({{"height"}, "Image height in pixels.", "pixels", "800"});
-    parser.add_option({{"scale"}, "Pixels per figure pixel of a PNG, e.g. 2 for high resolution.", "factor", "1"});
-    parser.add_option({{"start"}, "Raw data: first second shown, from the start of the file.", "sec", "0"});
-    parser.add_option({{"duration"}, "Raw data: seconds shown.", "sec", "10"});
-    parser.add_option({{"channels"}, "Raw data: number of channel rows.", "n", "20"});
-    parser.add_option({{"first-channel"}, "Raw data: first channel row.", "n", "0"});
+    parser.add_option({{"raw"}, "Raw FIFF file whose traces are rendered.", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"surf"}, "FreeSurfer surface to render, e.g. lh.white (the curvature next to it is read too).", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"out"}, "Output image, .png or (raw data only) .svg.", "file", {}, CommandLineValueInfo::output_file(true)});
+    parser.add_option({{"width"}, "Image width in pixels.", "pixels", "1200", CommandLineValueInfo::integer(16, 16384)});
+    parser.add_option({{"height"}, "Image height in pixels.", "pixels", "800", CommandLineValueInfo::integer(16, 16384)});
+    parser.add_option({{"scale"}, "Pixels per figure pixel of a PNG, e.g. 2 for high resolution.", "factor", "1", CommandLineValueInfo::number(0.25, 8)});
+    parser.add_option({{"start"}, "Raw data: first second shown, from the start of the file.", "sec", "0", CommandLineValueInfo::number(0)});
+    parser.add_option({{"duration"}, "Raw data: seconds shown.", "sec", "10", CommandLineValueInfo::number(0)});
+    parser.add_option({{"channels"}, "Raw data: number of channel rows.", "n", "20", CommandLineValueInfo::integer(1)});
+    parser.add_option({{"first-channel"}, "Raw data: first channel row.", "n", "0", CommandLineValueInfo::integer(0)});
     parser.add_option({{"autoscale"}, "Raw data: scale every channel type to its signals instead of the raw browser's defaults.", {}, {}});
     parser.add_option({{"scalebars"}, "Raw data: draw scalebars.", {}, {}});
     parser.add_option({{"fonts"}, "Raw data: draw the text of a PNG anti-aliased in the bundled fonts instead of the bitmap font.", {}, {}});
-    parser.add_option({{"stc"}, "Surface: source estimate (.stc) of the hemisphere.", "file", {}});
-    parser.add_option({{"time"}, "Surface: time of the source estimate in seconds (default: the first sample).", "sec", {}});
-    parser.add_option({{"smooth"}, "Surface: smoothing steps that spread the source values over the surface.", "n", "10"});
-    parser.add_option({{"fthresh"}, "Surface: lowest absolute value shown (default: 30 % of fmax).", "value", {}});
-    parser.add_option({{"fmax"}, "Surface: value at the top of the colour scale (default: the largest value).", "value", {}});
+    parser.add_option({{"stc"}, "Surface: source estimate (.stc) of the hemisphere.", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"time"}, "Surface: time of the source estimate in seconds (default: the first sample).", "sec", {}, CommandLineValueInfo::number()});
+    parser.add_option({{"smooth"}, "Surface: smoothing steps that spread the source values over the surface.", "n", "10", CommandLineValueInfo::integer(0)});
+    parser.add_option({{"fthresh"}, "Surface: lowest absolute value shown (default: 30 % of fmax).", "value", {}, CommandLineValueInfo::number(0)});
+    parser.add_option({{"fmax"}, "Surface: value at the top of the colour scale (default: the largest value).", "value", {}, CommandLineValueInfo::number(0)});
     std::string colormaps;
     for (const std::string& name : colormap_names()) {
         colormaps += (colormaps.empty() ? "" : ", ") + name;
     }
     parser.add_option({{"colormap"}, "Surface: colour map (" + colormaps + ").", "name", "hot"});
     parser.add_option({{"view"}, "Surface: camera, one of top, perspective, front, left, bottom, back, right.", "name", "left"});
+    const JSONObject integer{{"type", "integer"}};
+    parser.add_json_option(JSONObject{{"type", "object"}, {"properties", JSONObject{{"file", JSONObject{{"type", "string"}}}, {"mode", JSONObject{{"type", "string"}, {"enum", JSONArray{"raw", "surface"}}}}, {"width_px", integer}, {"height_px", integer}, {"first_channel", integer}, {"channels", integer}, {"first_sample", integer}, {"last_sample", integer}, {"sfreq_hz", JSONObject{{"type", "number"}, {"x-unit", "Hz"}}}, {"vertices", integer}, {"hemisphere", JSONObject{{"type", "string"}}}, {"fiff_coord_frame", integer}, {"time_s", JSONObject{{"type", "number"}, {"x-unit", "s"}}}, {"peak_vertex", integer}, {"peak_position_m", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"minItems", 3}, {"maxItems", 3}, {"x-unit", "m"}}}}}, {"required", JSONArray{"file", "mode", "width_px", "height_px"}}});
+    parser.set_effects({"write_file"});
     parser.process(argc, argv, "mne_render", PROGRAM_VERSION);
 
     const std::string outFile = parser.value("out");
     if (outFile.empty() || parser.is_set("raw") == parser.is_set("surf")) {
-        Log::critical("Give --out and either --raw or --surf.");
-        std::print("{}", parser.help_text("mne_render"));
-        return 1;
+        return parser.fail("usage", "Give --out and either --raw or --surf.");
     }
-    const int width = std::clamp(to_int(parser.value("width")).value_or(1200), 16, 16384);
-    const int height = std::clamp(to_int(parser.value("height")).value_or(800), 16, 16384);
-    const double scale = std::clamp(to_double(parser.value("scale")).value_or(1.0), 0.25, 8.0);
+    if (!is_svg(outFile) && !to_lower(outFile).ends_with(".png"))
+        return parser.fail("usage", "Use a PNG output or SVG for raw traces.");
+    if ((parser.is_set("stc") && !parser.is_set("surf")) ||
+        (!parser.is_set("stc") && (parser.is_set("time") || parser.is_set("smooth") || parser.is_set("fmax") || parser.is_set("fthresh"))))
+        return parser.fail("usage", "Supply --surf and --stc together for a source overlay.");
+    std::error_code fileError;
+    for (const char* option : {"raw", "surf", "stc"})
+        if (parser.is_set(option) && std::filesystem::equivalent(path_from_utf8(parser.value(option)), path_from_utf8(outFile), fileError))
+            return parser.fail("usage", "Use a separate output path to preserve input data.");
+    const int width = to_int(parser.value("width")).value_or(0);
+    const int height = to_int(parser.value("height")).value_or(0);
+    const double scale = to_double(parser.value("scale")).value_or(0);
+    if (width < 16 || height < 16 || width > 16384 || height > 16384 || !std::isfinite(scale) || scale < 0.25 || scale > 8 ||
+        width * scale > 16384 || height * scale > 16384 || (is_svg(outFile) && scale != 1))
+        return parser.fail("usage", "Use dimensions of 16 to 16384 pixels and a PNG scale from 0.25 to 8. Scaled dimensions cannot exceed 16384.");
     return parser.is_set("raw") ? render_raw(parser, outFile, width, height, scale) : render_brain(parser, outFile, width, height, scale);
 }
