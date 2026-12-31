@@ -17,6 +17,9 @@
 #include "../common/mne_test.h"
 #include <mne/acq/compat/board_shim.h>
 #include <mne/acq/acquisition_device.h>
+#include <mne/acq/lsl/lsl_backend.h>
+#include <mne/acq/lsl/lsl_stream_info.h>
+#include <mne/acq/lsl/lsl_stream_outlet.h>
 #include <mne/acq/sample_convert.h>
 #include <mne/acq/stream_reader.h>
 #include <mne/base/temporary_directory.h>
@@ -71,10 +74,39 @@ class TestAcqBoardShim
 {
 public:
     void nativeSession();
+    void lslUnits();
     void bufferWrap();
     void descriptor();
     void controllerOracle();
 };
+
+void TestAcqBoardShim::lslUnits()
+{
+    MNE_VERIFY(register_lsl_scheme().ok());
+    const auto name = "board-shim-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    LSLStreamInfo info(name, "EEG", 4, 250, LSLChannelFormat::Float32, name);
+    info.set_channels({{"Cz", "EEG", "microvolts"}, {"Fz", "EEG", "millivolts"}, {"Pz", "EEG", "volts"}, {"AUX", "Markers", ""}});
+    LSLStreamOutlet outlet(info);
+    BoardShim shim("lsl://" + name + "?timeout=5");
+    shim.prepare_session();
+    shim.start_stream(256);
+    MNE_TRY_VERIFY_WITH_TIMEOUT(outlet.have_consumers(), 5000);
+    // All three voltages represent exactly the same physical potential. The auxiliary
+    // value is dimensionless and must not be scaled with the EEG channels.
+    const std::vector<std::vector<float>> values(40, {976.5625F, 0.9765625F, 1.0F / 1024, 42});
+    outlet.push_chunk(values);
+    MNE_VERIFY(collect(shim, 40));
+    shim.stop_stream();
+    const auto data = shim.get_board_data();
+    MNE_COMPARE(data.get_size(1), 40);
+    for (int i = 0; i < 40; ++i) {
+        for (int c = 0; c < 3; ++c) {
+            MNE_COMPARE(data.at(c, i), 976.5625);
+        }
+        MNE_COMPARE(data.at(3, i), 42.0);
+    }
+    shim.release_session();
+}
 
 void TestAcqBoardShim::nativeSession()
 {
@@ -243,4 +275,4 @@ void TestAcqBoardShim::controllerOracle()
     MNE_COMPARE(markers, std::vector<double>({7.5, 42}));
 }
 
-MNE_TEST_MAIN(TestAcqBoardShim, MNE_TEST(nativeSession), MNE_TEST(bufferWrap), MNE_TEST(descriptor), MNE_TEST(controllerOracle))
+MNE_TEST_MAIN(TestAcqBoardShim, MNE_TEST(nativeSession), MNE_TEST(lslUnits), MNE_TEST(bufferWrap), MNE_TEST(descriptor), MNE_TEST(controllerOracle))

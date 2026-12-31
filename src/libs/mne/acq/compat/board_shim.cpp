@@ -165,7 +165,7 @@ struct BoardShim::Impl
     std::optional<int> board;
     AcquisitionDevice device;
     std::shared_ptr<const StreamInfo> info;
-    std::vector<std::size_t> microvolts;
+    std::vector<std::pair<std::size_t, double>> microvolts;
     bool runtime = false;
     int rows = 0;
     int timestamp = -1;
@@ -235,8 +235,14 @@ struct BoardShim::Impl
                 timestamp = static_cast<int>(i);
             if (channel.kind == StreamChannelKind::Marker)
                 marker = static_cast<int>(i);
-            if (!runtime && is_exg(channel.kind) && channel.unit == StreamUnit::Volt)
-                microvolts.push_back(i);
+            if (!runtime && is_exg(channel.kind) && channel.unit == StreamUnit::Volt) {
+                // Physical decoding applies calibration but retains the SI prefix of each channel.
+                const double factor = std::pow(10.0, 6.0 + channel.unitExponent);
+                if (!(factor > 0) || !std::isfinite(factor))
+                    throw std::invalid_argument("Cannot convert the source channel units to microvolts");
+                if (factor != 1.0)
+                    microvolts.emplace_back(i, factor);
+            }
         }
         if (!runtime) {
             timestamp = rows++;
@@ -262,8 +268,8 @@ struct BoardShim::Impl
                 return StreamErrorCode::NotSupported;
             for (std::size_t i = 0; i < n; ++i) {
                 double* frame = scratch.data() + i * width;
-                for (auto channel : microvolts)
-                    frame[channel] *= 1e6;
+                for (const auto& [channel, factor] : microvolts)
+                    frame[channel] *= factor;
                 const auto physical = clock.physicalNs(view.firstSample() + i);
                 frame[timestamp] = static_cast<double>((static_cast<long double>(physical) + clock.utcOffsetNs) * 1e-9L);
                 frame[marker] = 0.0;
