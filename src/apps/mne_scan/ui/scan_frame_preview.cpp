@@ -64,7 +64,7 @@ void draw_p300(Canvas& canvas, Point center, double side, std::optional<std::uin
     // target labels, but neither a flash nor the feedback reveals them.
     const double cell = side * 0.34;
     const double offset = side * 0.21;
-    canvas.set_font(Font{.pixel_size = 0.17 * side, .bold = true});
+    canvas.set_font(Font{.family = {}, .pixel_size = 0.17 * side, .bold = true});
     for (std::uint8_t i = 0; i < 4; ++i) {
         const double x = center.x + (i % 2 == 0 ? -offset : offset);
         const double y = center.y + (i < 2 ? -offset : offset);
@@ -141,7 +141,7 @@ DisplayList draw_preview(auto& schedule, Schedule::Time now, Schedule::Source so
         const auto text = std::to_string(cue->code);
         const double size = std::min(0.24 * unit, span / static_cast<double>(text.size()));
         canvas.set_pen(Color::white());
-        canvas.set_font(Font{.pixel_size = size, .bold = true});
+        canvas.set_font(Font{.family = {}, .pixel_size = size, .bold = true});
         canvas.draw_text({0, 0, static_cast<double>(width), static_cast<double>(height)}, Align::Center, text);
     } else if (const auto* gauge = std::get_if<Schedule::Gauge>(&visual)) {
         const double radius = unit * 0.02;
