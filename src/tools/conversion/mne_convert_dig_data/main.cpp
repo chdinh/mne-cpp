@@ -204,7 +204,7 @@ int main(int argc, char* argv[])
     // Write output(s)
     if (!fifOut.empty()) {
         if (auto written = write_dig(path_from_utf8(fifOut), points); !written)
-            return parser.fail(written.error());
+            return parser.fail("io", std::format("Cannot write digitizer points to {}: {}", fifOut, written.error().what()));
         Log::info("Wrote {} points to {}", pointCount, fifOut);
     }
     if (!hptsOut.empty()) {
