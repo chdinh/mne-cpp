@@ -18,14 +18,17 @@
 //=============================================================================================================
 
 #include <mne/base/realtime.h>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
 namespace mne::detail
 {
@@ -52,6 +55,33 @@ public:
     /** Prepare for 2–64 channels. Other extents disable processing. @since 3.0.0 */
     explicit ORICA(std::size_t channels);
     ~ORICA();
+
+    /** Copy both transforms, the update count and the frozen state off the callback. @since 3.0.0 */
+    ORICA(const ORICA& other);
+    ORICA& operator=(const ORICA& other);
+
+    /** Number of successful adaptive updates since reset, excluding frozen probes. @since 3.0.0 */
+    [[nodiscard]] std::uint64_t updates() const noexcept;
+
+    /** A component in a candidate decomposition, with signed Pearson correlation. @since 3.0.0 */
+    struct Match
+    {
+        std::size_t component;
+        double correlation;
+    };
+
+    /**
+     * Match frozen component traces computed on the same held-out observations, in identical time order.
+     * Each row is a component, each column a sample. Require full-rank centred probes and mutual unique
+     * best matches by absolute correlation. Choose the acceptance threshold and positive separation from
+     * the runner-up on calibration data. This control-thread check neither relabels nor rejects a component.
+     *
+     * @return Candidate row and signed correlation for each reference row, or empty on ambiguous,
+     *         weak, rank-deficient or invalid evidence. Require operator review before any rejection.
+     * @since 3.0.0
+     */
+    [[nodiscard]] static std::vector<Match> matchComponents(MatrixView<const double> reference, MatrixView<const double> candidate,
+                                                            double minCorrelation, double minMargin);
 
     /** Restore identity whitening and weights, restart annealing and resume learning. @since 3.0.0 */
     void reset();

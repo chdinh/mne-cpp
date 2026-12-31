@@ -27,6 +27,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -131,6 +132,115 @@ ORICA::ORICA(std::size_t channels)
 }
 
 ORICA::~ORICA() = default;
+
+//=============================================================================================================
+
+ORICA::ORICA(const ORICA& other)
+: m_pState(other.m_pState ? std::make_unique<State>(*other.m_pState) : nullptr)
+, m_bFrozen(other.m_bFrozen)
+{
+}
+
+//=============================================================================================================
+
+ORICA& ORICA::operator=(const ORICA& other)
+{
+    if (this != &other) {
+        m_pState = other.m_pState ? std::make_unique<State>(*other.m_pState) : nullptr;
+        m_bFrozen = other.m_bFrozen;
+    }
+    return *this;
+}
+
+//=============================================================================================================
+
+std::uint64_t ORICA::updates() const noexcept
+{
+    return m_pState ? m_pState->updates : 0;
+}
+
+//=============================================================================================================
+
+std::vector<ORICA::Match> ORICA::matchComponents(MatrixView<const double> reference, MatrixView<const double> candidate,
+                                                 double minCorrelation, double minMargin)
+{
+    const auto channels = reference.extent(0);
+    const auto samples = reference.extent(1);
+    if (channels < 2 || channels > 64 || samples <= channels || candidate.extent(0) != channels || candidate.extent(1) != samples ||
+        !(minCorrelation > 0 && minCorrelation <= 1 && minMargin > 0 && minMargin <= 1)) {
+        return {};
+    }
+    // Normalize each row after scaling to avoid squaring raw EEG amplitudes.
+    // Probe rank is assessed on the correlation matrix, independent of units.
+    const auto normalize = [channels, samples](MatrixView<const double> traces, Matrix<double>& normalized) {
+        for (std::size_t row = 0; row < channels; ++row) {
+            double maximum = 0;
+            for (std::size_t i = 0; i < samples; ++i) {
+                if (!std::isfinite(traces[row, i])) {
+                    return false;
+                }
+                maximum = std::max(maximum, std::abs(traces[row, i]));
+            }
+            if (maximum == 0) {
+                return false;
+            }
+            double mean = 0;
+            for (std::size_t i = 0; i < samples; ++i) {
+                normalized[row, i] = traces[row, i] / maximum;
+                mean += normalized[row, i];
+            }
+            mean /= static_cast<double>(samples);
+            double sum = 0;
+            for (std::size_t i = 0; i < samples; ++i) {
+                const double centered = normalized[row, i] - mean;
+                normalized[row, i] = centered;
+                sum += centered * centered;
+            }
+            if (!(sum > 0)) {
+                return false;
+            }
+            const double scale = 1.0 / std::sqrt(sum);
+            for (std::size_t i = 0; i < samples; ++i) {
+                normalized[row, i] *= scale;
+            }
+        }
+        const auto correlation = normalized * normalized.T();
+        Vector<double> values(channels);
+        Matrix<double> axes(channels, channels);
+        return linalg::eigh(correlation.view(), values.view(), axes.view()) &&
+            values[0] > std::sqrt(std::numeric_limits<double>::epsilon()) * values[channels - 1];
+    };
+    Matrix<double> a(channels, samples), b(channels, samples);
+    if (!normalize(reference, a) || !normalize(candidate, b)) {
+        return {};
+    }
+    const auto correlation = a * b.T();
+    std::vector<Match> result;
+    result.reserve(channels);
+    for (std::size_t row = 0; row < channels; ++row) {
+        std::size_t best = 0;
+        for (std::size_t j = 1; j < channels; ++j) {
+            if (std::abs(correlation[row, j]) > std::abs(correlation[row, best])) {
+                best = j;
+            }
+        }
+        const double signedValue = std::clamp(correlation[row, best], -1.0, 1.0);
+        const double strength = std::abs(signedValue);
+        if (!(strength >= minCorrelation)) {
+            return {};
+        }
+        // Both directions must select the same pair with the requested margin.
+        // Never force an identity just to complete a permutation.
+        for (std::size_t i = 0; i < channels; ++i) {
+            if ((i != best && strength - std::abs(correlation[row, i]) < minMargin) ||
+                (i != row && strength - std::abs(correlation[i, best]) < minMargin)) {
+                return {};
+            }
+        }
+        result.push_back({best, signedValue});
+    }
+    return result;
+}
 
 //=============================================================================================================
 

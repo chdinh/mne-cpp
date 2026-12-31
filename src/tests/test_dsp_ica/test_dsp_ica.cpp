@@ -21,6 +21,7 @@
 #include <mne/dsp/ica/ica.h>
 #include <mne/dsp/ica/infomax.h>
 #include <mne/dsp/ica/orica_p.h>
+#include <mne/math/matrix.h>
 
 #include <Eigen/Dense>
 
@@ -532,6 +533,134 @@ public:
         MNE_COMPARE(allocations, 0u);
     }
 
+    void oricaIdentity()
+    {
+        using mne::detail::ORICA;
+        // Three orthogonal sign sequences. Component 0 rotates toward 2 with
+        // cosine 4/5, and the other two components move to different rows.
+        mne::Matrix<double> reference(3, 8), candidate(3, 8);
+        for (int i = 0; i < 8; ++i) {
+            const double a = (i & 1) ? 1 : -1;
+            const double b = (i & 2) ? 1 : -1;
+            const double c = (i & 4) ? 1 : -1;
+            reference[0, i] = a;
+            reference[1, i] = b;
+            reference[2, i] = c;
+            candidate[0, i] = 2.0 * b + 3;
+            candidate[1, i] = 1e-200 * (4 * c - 3 * a);
+            candidate[2, i] = -1e200 * (4 * a + 3 * c);
+        }
+        const auto links = ORICA::matchComponents(reference, candidate, 0.79, 0.19);
+        MNE_COMPARE(links.size(), 3u);
+        MNE_COMPARE(links[0].component, 2u);
+        MNE_COMPARE(links[1].component, 0u);
+        MNE_COMPARE(links[2].component, 1u);
+        MNE_VERIFY(std::abs(links[0].correlation + 0.8) < 1e-12);
+        MNE_VERIFY(std::abs(links[1].correlation - 1) < 1e-12);
+        MNE_VERIFY(std::abs(links[2].correlation - 0.8) < 1e-12);
+        MNE_VERIFY(ORICA::matchComponents(reference, candidate, 0.81, 0.19).empty());
+        MNE_VERIFY(ORICA::matchComponents(reference, candidate, 0.79, 0.21).empty());
+        MNE_VERIFY(ORICA::matchComponents(reference, candidate, 0.79, 0).empty());
+
+        // Ambiguous rotation and rank loss both require operator review.
+        for (int i = 0; i < 8; ++i) {
+            candidate[1, i] = reference[2, i] - reference[0, i];
+            candidate[2, i] = reference[2, i] + reference[0, i];
+        }
+        MNE_VERIFY(ORICA::matchComponents(reference, candidate, 0.5, 0.01).empty());
+        for (int i = 0; i < 8; ++i) {
+            candidate[1, i] = reference[0, i];
+            candidate[2, i] = reference[1, i] + reference[0, i];
+        }
+        MNE_VERIFY(ORICA::matchComponents(candidate, candidate, 0.9, 0.1).empty());
+        candidate = reference;
+        candidate[2, 0] = std::numeric_limits<double>::infinity();
+        MNE_VERIFY(ORICA::matchComponents(reference, candidate, 0.5, 0.01).empty());
+    }
+
+    void oricaMixingDrift()
+    {
+        using mne::detail::ORICA;
+        std::mt19937 generator(1729);
+        const auto laplace = [&generator]() {
+            const double u = (static_cast<double>(generator()) + 0.5) / 4294967296.0 - 0.5;
+            return std::copysign(-std::log1p(-2.0 * std::abs(u)) / std::numbers::sqrt2, u);
+        };
+        const auto mix = [](double a, double b, double drift) {
+            return std::array{(0.8 - drift) * a - (0.6 + drift) * b, (0.9 + drift) * a + (1.1 - drift) * b};
+        };
+        ORICA model(2);
+        for (int i = 0; i < 4000; ++i) {
+            const double a = laplace(), b = laplace();
+            MNE_VERIFY(model.process(mix(a, b, 0)).size() == 2);
+        }
+        auto checkpoint = model;
+        checkpoint.setFrozen(true);
+        MNE_COMPARE(checkpoint.updates(), 4000u);
+        constexpr int count = 2000;
+        constexpr double drift = 0.16;
+        std::array<std::array<double, 2>, count> ramp{};
+        for (int i = 0; i < count; ++i) {
+            const double a = laplace(), b = laplace();
+            ramp[i] = mix(a, b, drift * (i + 1) / count);
+            MNE_VERIFY(model.process(ramp[i]).size() == 2);
+        }
+        model.setFrozen(true);
+        mne::Matrix<double> truth(2, count), before(2, count), after(2, count);
+        for (int i = 0; i < count; ++i) {
+            const double a = laplace(), b = laplace();
+            const auto x = mix(a, b, drift);
+            const auto old = checkpoint.processFrozen(x);
+            const auto current = model.processFrozen(x);
+            MNE_VERIFY(old.size() == 2 && current.size() == 2);
+            truth[0, i] = a;
+            truth[1, i] = b;
+            for (int row = 0; row < 2; ++row) {
+                before[row, i] = old[row];
+                after[row, i] = current[row];
+            }
+        }
+        MNE_COMPARE(checkpoint.updates(), 4000u);
+        MNE_COMPARE(model.updates(), 6000u);
+        const auto identities = ORICA::matchComponents(before, after, 0.9, 0.5);
+        const auto original = ORICA::matchComponents(truth, before, 0.9, 0.5);
+        const auto recovered = ORICA::matchComponents(truth, after, 0.98, 0.5);
+        MNE_VERIFY(identities.size() == 2 && original.size() == 2 && recovered.size() == 2);
+        // NumPy 2.5.5, RandomState(1729) uint32 draws in sample order. Invert
+        // both updates and take the SVD polar factor as in oricaRecursiveOracle.
+        // corrcoef on the last 2,000 samples after freezing at 4,000 vs 6,000.
+        constexpr std::array fixed{0.9846301435646934, 0.9815044638659642};
+        constexpr std::array adapted{0.9989735705395537, 0.9969428988803302};
+        constexpr std::array continuity{0.9915306977122907, 0.9934617396829839};
+        for (int row = 0; row < 2; ++row) {
+            const auto& link = identities[original[row].component];
+            MNE_COMPARE(link.component, recovered[row].component);
+            MNE_VERIFY(std::abs(std::abs(original[row].correlation) - fixed[row]) < 1e-10);
+            MNE_VERIFY(std::abs(std::abs(recovered[row].correlation) - adapted[row]) < 1e-10);
+            MNE_VERIFY(std::abs(std::abs(link.correlation) - continuity[row]) < 1e-10);
+            MNE_VERIFY(link.correlation * original[row].correlation * recovered[row].correlation > 0);
+        }
+        // Restore the frozen snapshot and resume adaptation, including its annealing clock.
+        ORICA restored(2);
+        restored = checkpoint;
+        MNE_VERIFY(restored.processFrozen(ramp.front()).size() == 2);
+        restored.setFrozen(false);
+        for (const auto& x : ramp) {
+            MNE_VERIFY(restored.process(x).size() == 2);
+        }
+        restored.setFrozen(true);
+        MNE_COMPARE(restored.updates(), model.updates());
+        for (const auto& probe : {std::array{1.0, 0.0}, std::array{0.0, 1.0}}) {
+            const auto result = restored.processFrozen(probe);
+            const auto expected = model.processFrozen(probe);
+            MNE_VERIFY(result.size() == 2 && expected.size() == 2);
+            MNE_VERIFY(result[0] == expected[0] && result[1] == expected[1]);
+        }
+        restored.reset();
+        MNE_COMPARE(restored.updates(), 0u);
+        MNE_COMPARE(checkpoint.updates(), 4000u);
+    }
+
     void oricaHeldOutRecovery()
     {
         // Two unit-variance Laplace sources from inverse CDF draws. Non-orthogonal mixing needs both
@@ -569,4 +698,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestDspIca, MNE_TEST(resultDimensions_allComponents), MNE_TEST(resultDimensions_reducedComponents), MNE_TEST(sourceUncorrelated), MNE_TEST(reconstructionNoExclusion), MNE_TEST(reconstructionWithExclusion), MNE_TEST(applyUnmixingConsistency), MNE_TEST(meanCentering), MNE_TEST(singleComponent), MNE_TEST(projectedFitAndReconstruction), MNE_TEST(unwhitenableData), MNE_TEST(artifactCorrelationsAndLabels), MNE_TEST(cardiacPhaseLocking), MNE_TEST(invalidArtifactInputs), MNE_TEST(infomaxLearningRate), MNE_TEST(oricaRecursiveOracle), MNE_TEST(oricaPauseAndInvalidSamples), MNE_TEST(oricaFrozenCallback), MNE_TEST(oricaHeldOutRecovery))
+MNE_TEST_MAIN(TestDspIca, MNE_TEST(resultDimensions_allComponents), MNE_TEST(resultDimensions_reducedComponents), MNE_TEST(sourceUncorrelated), MNE_TEST(reconstructionNoExclusion), MNE_TEST(reconstructionWithExclusion), MNE_TEST(applyUnmixingConsistency), MNE_TEST(meanCentering), MNE_TEST(singleComponent), MNE_TEST(projectedFitAndReconstruction), MNE_TEST(unwhitenableData), MNE_TEST(artifactCorrelationsAndLabels), MNE_TEST(cardiacPhaseLocking), MNE_TEST(invalidArtifactInputs), MNE_TEST(infomaxLearningRate), MNE_TEST(oricaRecursiveOracle), MNE_TEST(oricaPauseAndInvalidSamples), MNE_TEST(oricaFrozenCallback), MNE_TEST(oricaIdentity), MNE_TEST(oricaMixingDrift), MNE_TEST(oricaHeldOutRecovery))
