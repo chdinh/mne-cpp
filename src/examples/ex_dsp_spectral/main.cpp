@@ -65,13 +65,13 @@ bool expect(bool condition, std::string_view what)
 
 //=============================================================================================================
 
-double maxError(const VectorXd& actual, std::initializer_list<double> expected)
+double maxError(VectorView<const double> actual, std::initializer_list<double> expected)
 {
-    double err = actual.size() == static_cast<Index>(expected.size()) ? 0.0 : 1e300;
-    int k = 0;
+    double err = actual.size() == expected.size() ? 0.0 : 1e300;
+    std::size_t k = 0;
     for (double value : expected) {
         if (k < actual.size()) {
-            err = std::max(err, std::fabs(actual(k) - value));
+            err = std::max(err, std::fabs(actual[k] - value));
         }
         ++k;
     }
@@ -120,9 +120,12 @@ int main()
     //! [dpss_compute]
     // scipy.signal.windows.dpss(64, 2.5, 4, return_ratios=True)
     const double dpssErr = maxError(dpss.vecEigenvalues, {0.9999972774351693, 0.9998465484588153, 0.9962668597877571, 0.9524259615013084});
-    ok &= expect(dpss.matTapers.rows() == 4 && dpssErr < 1e-8, std::format("DPSS concentration ratios = scipy (max error {:g})", dpssErr));
-    ok &= expect((dpss.matTapers * dpss.matTapers.transpose() - MatrixXd::Identity(4, 4)).cwiseAbs().maxCoeff() < 1e-10,
-                 "DPSS tapers are orthonormal");
+    ok &= expect(dpss.matTapers.extent(0) == 4 && dpssErr < 1e-8, std::format("DPSS concentration ratios = scipy (max error {:g})", dpssErr));
+    auto residual = dpss.matTapers * dpss.matTapers.T();
+    for (std::size_t k = 0; k < residual.extent(0); ++k) {
+        residual[k, k] -= 1.0;
+    }
+    ok &= expect(residual.norm() < 1e-10, "DPSS tapers are orthonormal");
 
     //! [multitaper_psd_compute]
     const Spectrum psd = Spectrum::multitaper(signal, kSFreq, 2.0); // NW = 2, i.e. +-1 Hz resolution

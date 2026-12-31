@@ -188,8 +188,14 @@ AverageTFR AverageTFR::multitaperSlidingWindow(const MatrixXd& matData,
     const int nFreqs = windowSize / 2 + 1;
 
     // 1. Compute DPSS tapers for the window size
+    if (stepSize <= 0 || windowSize > nTimes || !(sfreq > 0.0 && std::isfinite(sfreq))) {
+        return {};
+    }
     DPSS dpss = DPSS::compute(windowSize, halfBandwidth, nTapers);
-    const int nTap = static_cast<int>(dpss.matTapers.rows());
+    const int nTap = static_cast<int>(dpss.matTapers.extent(0));
+    if (nTap == 0) {
+        return {};
+    }
 
     // Compute eigenvalue weight sum
     double weightSum = 0.0;
@@ -232,7 +238,10 @@ AverageTFR AverageTFR::multitaperSlidingWindow(const MatrixXd& matData,
             RowVectorXd psd = RowVectorXd::Zero(nFreqs);
 
             for (int t = 0; t < nTap; ++t) {
-                VectorXd tapered = segment.array() * dpss.matTapers.row(t).transpose().array();
+                VectorXd tapered(windowSize);
+                for (int j = 0; j < windowSize; ++j) {
+                    tapered[j] = segment[j] * dpss.matTapers[t, j];
+                }
 
                 VectorXcd spec;
                 fft.fwd(spec, tapered);
@@ -272,6 +281,9 @@ AverageTFR AverageTFR::multitaper(const MatrixXd& matData,
     const int nChannels = static_cast<int>(matData.rows());
     const int nTimes = static_cast<int>(matData.cols());
     const int nFreqs = static_cast<int>(freqs.size());
+    if (!(timeBandwidth >= 2.0 && timeBandwidth < nTimes && sfreq > 0.0 && nCycles > 0.0)) {
+        return {};
+    }
     const int nTap = static_cast<int>(std::floor(timeBandwidth - 1.0));
 
     AverageTFR result;
@@ -284,8 +296,15 @@ AverageTFR AverageTFR::multitaper(const MatrixXd& matData,
         const double f = freqs[fi];
         const double tWin = nCycles / f;
         // Length of np.arange(0.0, t_win, 1.0 / sfreq)
-        const int nWav = static_cast<int>(std::ceil(tWin / (1.0 / sfreq)));
+        const double length = std::ceil(tWin / (1.0 / sfreq));
+        if (!(length > timeBandwidth && length <= nTimes)) {
+            return {};
+        }
+        const int nWav = static_cast<int>(length);
         const DPSS dpss = DPSS::compute(nWav, timeBandwidth / 2.0, nTap, false);
+        if (dpss.matTapers.extent(0) == 0) {
+            return {};
+        }
 
         double weightSum = 0.0;
         for (int m = 0; m < nTap; ++m) {
@@ -293,7 +312,7 @@ AverageTFR AverageTFR::multitaper(const MatrixXd& matData,
             VectorXcd wavelet(nWav);
             for (int k = 0; k < nWav; ++k) {
                 const double phase = 2.0 * std::numbers::pi * f * (k * (1.0 / sfreq) - tWin / 2.0);
-                wavelet[k] = dpss.matTapers(m, k) * std::complex<double>(std::cos(phase), std::sin(phase));
+                wavelet[k] = dpss.matTapers[m, k] * std::complex<double>(std::cos(phase), std::sin(phase));
             }
             if (zeroMean)
                 wavelet.array() -= wavelet.mean();
@@ -328,7 +347,7 @@ Expected<EpochsTFR> EpochsTFR::fromArray(std::shared_ptr<const Info> info,
                                          std::vector<std::vector<MatrixXd>> data,
                                          RowVectorXd times,
                                          RowVectorXd freqs,
-                                         Matrix<std::int64_t, Dynamic, 3> events,
+                                         Eigen::Matrix<std::int64_t, Dynamic, 3> events,
                                          std::vector<std::pair<std::string, std::int64_t>> eventId,
                                          std::vector<std::int64_t> selection,
                                          std::vector<std::vector<std::string>> dropLog)

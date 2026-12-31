@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <format>
 #include <string_view>
 #include <random>
@@ -34,6 +35,43 @@ using namespace Eigen;
 class TestConnectivityMetrics
 {
 public:
+    void testWeightedSpectra()
+    {
+        ConnectivityData::IntermediateTrialData trial;
+        trial.matData.resize(2, 4);
+        trial.matData << 6, 8, 1, 5, -2, 1, 3, 10;
+        mne::Matrix<double> tapers(2, 4);
+        mne::Vector<double> weights(2);
+        weights[0] = 0.8;
+        weights[1] = 0.6;
+        for (int j = 0; j < 4; ++j) {
+            tapers[0, j] = 0.5;
+            tapers[1, j] = (j % 2 == 0 ? 0.5 : -0.5);
+        }
+        // A direct DFT of two channels with different means, including odd and even padded transforms.
+        for (int nfft : {4, 5, 8}) {
+            MNE_VERIFY(trial.computeSpectra(tapers.view(), weights.view(), nfft));
+            MNE_COMPARE(static_cast<int>(trial.vecTapSpectra.size()), 2);
+            for (int channel = 0; channel < 2; ++channel) {
+                const auto& spectrum = trial.vecTapSpectra[channel];
+                MNE_COMPARE(static_cast<int>(spectrum.extent(1)), nfft / 2 + 1);
+                for (int k = 0; k < 2; ++k) {
+                    for (int bin = 0; bin <= nfft / 2; ++bin) {
+                        std::complex<double> expected{};
+                        for (int j = 0; j < 4; ++j) {
+                            const double centered = trial.matData(channel, j) - (channel == 0 ? 5.0 : 3.0);
+                            expected += centered * tapers[k, j] * std::polar(1.0, -2.0 * std::numbers::pi * j * bin / nfft);
+                        }
+                        MNE_VERIFY(std::abs(spectrum[k, bin] - weights[k] * expected) < 1e-12);
+                    }
+                }
+            }
+        }
+        MNE_VERIFY(!trial.computeSpectra(tapers.view(), weights.view(), 3));
+        MNE_VERIFY(trial.vecTapSpectra.empty());
+        MNE_VERIFY(!trial.computeSpectra(tapers.view(), weights.view().first(1), 8));
+    }
+
     void testConnectivitySettingsCtor()
     {
         ConnectivityData settings;
@@ -682,4 +720,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestConnectivityMetrics, MNE_TEST(testConnectivitySettingsCtor), MNE_TEST(testConnectivitySettingsAppendMatrix), MNE_TEST(testConnectivitySettingsAppendList), MNE_TEST(testConnectivitySettingsSFreq), MNE_TEST(testConnectivitySettingsFFTSize), MNE_TEST(testConnectivitySettingsWindowType), MNE_TEST(testConnectivitySettingsMethods), MNE_TEST(testConnectivitySettingsNodePositions), MNE_TEST(testConnectivitySettingsClearAll), MNE_TEST(testConnectivitySettingsClearIntermediate), MNE_TEST(testConnectivitySettingsRemoveFirst), MNE_TEST(testConnectivitySettingsRemoveLast), MNE_TEST(testMVARModel), MNE_TEST(testCalculateCorrelation), MNE_TEST(testCalculateCrossCorrelation), MNE_TEST(testCalculateCoherence), MNE_TEST(testCalculateImagCoherence), MNE_TEST(testCalculatePLI), MNE_TEST(testCalculatePLV), MNE_TEST(testCalculateWPLI), MNE_TEST(testCalculateUSPLI), MNE_TEST(testCalculateDSWPLI), MNE_TEST(testCalculateMultipleMethods), MNE_TEST(testEmptyTrialWindow), MNE_TEST(testEnableTrialRetention), MNE_TEST(testSpectralTrialCache), MNE_TEST(testDebiasedWpliFindsALaggedPairAndAccumulatesTrials), MNE_TEST(testCoherenceListsEdgesInNodeOrder))
+MNE_TEST_MAIN(TestConnectivityMetrics, MNE_TEST(testWeightedSpectra), MNE_TEST(testConnectivitySettingsCtor), MNE_TEST(testConnectivitySettingsAppendMatrix), MNE_TEST(testConnectivitySettingsAppendList), MNE_TEST(testConnectivitySettingsSFreq), MNE_TEST(testConnectivitySettingsFFTSize), MNE_TEST(testConnectivitySettingsWindowType), MNE_TEST(testConnectivitySettingsMethods), MNE_TEST(testConnectivitySettingsNodePositions), MNE_TEST(testConnectivitySettingsClearAll), MNE_TEST(testConnectivitySettingsClearIntermediate), MNE_TEST(testConnectivitySettingsRemoveFirst), MNE_TEST(testConnectivitySettingsRemoveLast), MNE_TEST(testMVARModel), MNE_TEST(testCalculateCorrelation), MNE_TEST(testCalculateCrossCorrelation), MNE_TEST(testCalculateCoherence), MNE_TEST(testCalculateImagCoherence), MNE_TEST(testCalculatePLI), MNE_TEST(testCalculatePLV), MNE_TEST(testCalculateWPLI), MNE_TEST(testCalculateUSPLI), MNE_TEST(testCalculateDSWPLI), MNE_TEST(testCalculateMultipleMethods), MNE_TEST(testEmptyTrialWindow), MNE_TEST(testEnableTrialRetention), MNE_TEST(testSpectralTrialCache), MNE_TEST(testDebiasedWpliFindsALaggedPairAndAccumulatesTrials), MNE_TEST(testCoherenceListsEdgesInNodeOrder))

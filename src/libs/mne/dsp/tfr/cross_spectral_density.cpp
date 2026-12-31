@@ -77,9 +77,15 @@ CrossSpectralDensity CrossSpectralDensity::multitaper(const MatrixXd& matData,
         fmax = sfreq / 2.0;
 
     // 1. Compute DPSS tapers; by default those mne.time_frequency.csd_array_multitaper uses
+    if (!(sfreq > 0.0 && std::isfinite(sfreq) && halfBandwidth > 0.0 && halfBandwidth < 0.5 * nTimes)) {
+        return {};
+    }
     const bool lowBias = nTapers < 0;
     DPSS dpss = DPSS::compute(nTimes, halfBandwidth, lowBias ? static_cast<int>(2.0 * halfBandwidth) : nTapers, false, lowBias);
-    const int nTap = static_cast<int>(dpss.matTapers.rows());
+    const int nTap = static_cast<int>(dpss.matTapers.extent(0));
+    if (nTap == 0) {
+        return {};
+    }
 
     // Compute eigenvalue weight sum
     double weightSum = 0.0;
@@ -108,7 +114,11 @@ CrossSpectralDensity CrossSpectralDensity::multitaper(const MatrixXd& matData,
         MatrixXcd spectra(nChannels, nFreqsFull);
 
         for (int ch = 0; ch < nChannels; ++ch) {
-            VectorXd tapered = (matData.row(ch).array() - matData.row(ch).mean()).transpose() * dpss.matTapers.row(t).transpose().array();
+            VectorXd tapered(nTimes);
+            const double mean = matData.row(ch).mean();
+            for (int j = 0; j < nTimes; ++j) {
+                tapered[j] = (matData(ch, j) - mean) * dpss.matTapers[t, j];
+            }
 
             VectorXcd spec;
             fft.fwd(spec, tapered);

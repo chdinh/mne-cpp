@@ -33,11 +33,7 @@
 
 #include <mne/dsp/dsp_global.h>
 
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // DEFINE NAMESPACE mne
@@ -70,15 +66,15 @@ public:
      * @param[in] sym             false: periodic tapers for spectral analysis, i.e. the first N samples of the
      *                            length N + 1 tapers (scipy dpss sym=False, used by MNE-Python).
      * @param[in] lowBias         Keep only tapers with concentration > 0.9, at least the first (MNE-Python low_bias).
-     * @return                    The DPSS with matTapers (nTapers × N) and vecEigenvalues.
+     * @return                    The DPSS with matTapers (nTapers × N) and vecEigenvalues. Empty for invalid sizes, bandwidth outside (0, N/2) or solver failure.
      */
     static DPSS compute(int nSamples, double halfBandwidth, int nTapers = -1, bool sym = true, bool lowBias = false);
 
     //=========================================================================================================
     // Results of compute()
 
-    Eigen::MatrixXd matTapers;      ///< nTapers × N, each row is a unit-norm taper
-    Eigen::VectorXd vecEigenvalues; ///< Concentration ratios, length nTapers
+    Matrix<double> matTapers;      ///< nTapers × N, rows have unit norm before periodic truncation
+    Vector<double> vecEigenvalues; ///< Concentration ratios, length nTapers
 };
 
 } // namespace mne

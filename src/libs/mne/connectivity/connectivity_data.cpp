@@ -331,7 +331,7 @@ const std::string& ConnectivityData::getWindowType() const
 
 //=============================================================================================================
 
-void ConnectivityData::set_tapers(Eigen::MatrixXd tapers, Eigen::VectorXd weights)
+void ConnectivityData::set_tapers(mne::Matrix<double> tapers, mne::Vector<double> weights)
 {
     clearIntermediateData();
     m_tapers = {std::move(tapers), std::move(weights)};
@@ -339,14 +339,39 @@ void ConnectivityData::set_tapers(Eigen::MatrixXd tapers, Eigen::VectorXd weight
 
 //=============================================================================================================
 
-std::pair<Eigen::MatrixXd, Eigen::VectorXd> ConnectivityData::tapers(int signal_length) const
+std::pair<mne::Matrix<double>, mne::Vector<double>> ConnectivityData::tapers(int signal_length) const
 {
-    if (m_tapers.first.size() > 0 && m_tapers.first.cols() == signal_length && m_tapers.second.size() == m_tapers.first.rows()) {
+    if (signal_length > 0 && m_tapers.first.extent(0) > 0 && m_tapers.first.extent(1) == static_cast<std::size_t>(signal_length) && m_tapers.second.size() == m_tapers.first.extent(0)) {
         return m_tapers;
     }
-    const auto [windows, weights] = Multitaper::generateTapers(signal_length, m_sWindowType);
-    return {Eigen::Map<const MatrixXd>(windows.data_handle(), static_cast<Index>(windows.extent(0)), static_cast<Index>(windows.extent(1))),
-            Eigen::Map<const VectorXd>(weights.data_handle(), static_cast<Index>(weights.size()))};
+    return Multitaper::generateTapers(signal_length, m_sWindowType);
+}
+
+//=============================================================================================================
+
+bool ConnectivityData::IntermediateTrialData::computeSpectra(MatrixView<const double> windows, VectorView<const double> weights, int nfft)
+{
+    vecTapSpectra.clear();
+    if (matData.cols() == 0 || windows.extent(0) != weights.size() || matData.cols() != static_cast<Index>(windows.extent(1)) || nfft < matData.cols()) {
+        return false;
+    }
+    mne::Matrix<double> centered(matData.rows(), matData.cols());
+    const VectorXd means = matData.rowwise().mean();
+    for (Index j = 0; j < matData.cols(); ++j) {
+        for (Index i = 0; i < matData.rows(); ++i) {
+            centered[i, j] = matData(i, j) - means[i];
+        }
+    }
+    // Trials already run in parallel. Reuse one FFT plan across every channel here.
+    vecTapSpectra = Multitaper::computeTaperedSpectraMatrix(centered.view(), windows, nfft, false);
+    for (auto& spectrum : vecTapSpectra) {
+        for (std::size_t bin = 0; bin < spectrum.extent(1); ++bin) {
+            for (std::size_t k = 0; k < weights.size(); ++k) {
+                spectrum[k, bin] *= weights[k];
+            }
+        }
+    }
+    return !vecTapSpectra.empty();
 }
 
 //*******************************************************************************************************

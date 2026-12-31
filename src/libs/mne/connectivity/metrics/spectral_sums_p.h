@@ -17,10 +17,34 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <complex>
 #include <cstddef>
 
 namespace mne::detail
 {
+
+/**
+ * Compute the upper triangle of a one-sided cross-spectrum for one seed. The spectra already
+ * contain the amplitude weights. DC and an even-length Nyquist bin occur only once.
+ * @since 3.0.0
+ */
+template<typename Spectra, typename Output>
+void cross_spectral_row(const Spectra& spectra, int seedIndex, int firstBin, int count, int frequencies, bool even, double weightPower, Output& output)
+{
+    const auto& seed = spectra[seedIndex];
+    for (int j = seedIndex; j < static_cast<int>(spectra.size()); ++j) {
+        const auto& target = spectra[j];
+        for (int bin = 0; bin < count; ++bin) {
+            const int f = firstBin + bin;
+            std::complex<double> sum{};
+            for (std::size_t k = 0; k < seed.extent(0); ++k) {
+                sum += seed[k, f] * std::conj(target[k, f]);
+            }
+            const double factor = (f == 0 || (even && f == frequencies - 1)) ? 1.0 : 2.0;
+            output(j, bin) = sum * (factor / weightPower);
+        }
+    }
+}
 
 /**
  * Add one trial under the caller's lock. Each statistic starts independently: after a metric change,

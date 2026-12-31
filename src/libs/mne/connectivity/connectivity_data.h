@@ -37,6 +37,7 @@
 
 #include "connectivity_global.h"
 #include <mne/core/position_set.h>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -48,6 +49,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <complex>
 #include <vector>
 #include <memory>
 #include <span>
@@ -110,7 +112,16 @@ public:
     {
         Eigen::MatrixXd matData;
         Eigen::MatrixXd matPsd;
-        std::vector<Eigen::MatrixXcd> vecTapSpectra;
+        std::vector<Matrix<std::complex<double>>> vecTapSpectra;
+
+        /** Cache the demeaned, weighted one-sided spectra for all channels.
+         * @param[in] windows Taper by sample, matching the trial length.
+         * @param[in] weights One amplitude weight per taper.
+         * @param[in] nfft Transform size including zero padding.
+         * @return Whether spectra are available for the supplied trial.
+         * @since 3.0.0
+         */
+        bool computeSpectra(MatrixView<const double> windows, VectorView<const double> weights, int nfft);
         std::vector<std::pair<int, Eigen::MatrixXcd>> vecPairCsd;
         std::vector<std::pair<int, Eigen::MatrixXcd>> vecPairCsdNormalized;
         std::vector<std::pair<int, Eigen::MatrixXd>> vecPairCsdImagSign;
@@ -216,7 +227,7 @@ public:
      *
      * @since 3.0.0
      */
-    void set_tapers(Eigen::MatrixXd tapers, Eigen::VectorXd weights);
+    void set_tapers(Matrix<double> tapers, Vector<double> weights);
 
     //=========================================================================================================
     /**
@@ -227,7 +238,7 @@ public:
      *
      * @since 3.0.0
      */
-    [[nodiscard]] std::pair<Eigen::MatrixXd, Eigen::VectorXd> tapers(int signal_length) const;
+    [[nodiscard]] std::pair<Matrix<double>, Vector<double>> tapers(int signal_length) const;
 
     //=========================================================================================================
     /**
@@ -277,9 +288,9 @@ public:
     IntermediateSumData& getIntermediateSumData();
 
 protected:
-    std::vector<std::string> m_sConnectivityMethods;      /**< The connectivity methods. */
-    std::string m_sWindowType;                            /**< The window type used to compute tapered spectra. */
-    std::pair<Eigen::MatrixXd, Eigen::VectorXd> m_tapers; /**< Tapers and weights set with set_tapers(); empty for the window type's. */
+    std::vector<std::string> m_sConnectivityMethods;    /**< The connectivity methods. */
+    std::string m_sWindowType;                          /**< The window type used to compute tapered spectra. */
+    std::pair<Matrix<double>, Vector<double>> m_tapers; /**< Tapers and weights set with set_tapers(); empty for the window type's. */
 
     float m_fSFreq;               /**< The sampling frequency. */
     int m_binStart = -1;          /**< First frequency bin of the spectral metrics; -1 for all. */

@@ -138,7 +138,7 @@ protected:
                         int iNRows,
                         int iNFreqs,
                         int iNfft,
-                        const std::pair<Eigen::MatrixXd, Eigen::VectorXd>& tapers,
+                        const std::pair<Matrix<double>, Vector<double>>& tapers,
                         int binStart,
                         int binAmount,
                         bool keepTrialData);

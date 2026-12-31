@@ -186,10 +186,19 @@ Spectrum Spectrum::multitaper(const MatrixXd& matData,
 
     const int nFreqs = nFft / 2 + 1;
 
+    if (nFft < nTimes) {
+        return {};
+    }
     // 1. Compute DPSS tapers; by default those mne.time_frequency.psd_array_multitaper uses
+    if (!(sfreq > 0.0 && std::isfinite(sfreq) && halfBandwidth > 0.0 && halfBandwidth < 0.5 * nTimes)) {
+        return {};
+    }
     const bool lowBias = nTapers < 0;
     DPSS dpss = DPSS::compute(nTimes, halfBandwidth, lowBias ? static_cast<int>(2.0 * halfBandwidth) : nTapers, false, lowBias);
-    const int nTap = static_cast<int>(dpss.matTapers.rows());
+    const int nTap = static_cast<int>(dpss.matTapers.extent(0));
+    if (nTap == 0) {
+        return {};
+    }
 
     // Compute eigenvalue weights for weighted averaging
     double weightSum = 0.0;
@@ -212,7 +221,11 @@ Spectrum Spectrum::multitaper(const MatrixXd& matData,
 
         for (int t = 0; t < nTap; ++t) {
             // Apply taper element-wise
-            VectorXd tapered = (matData.row(ch).array() - matData.row(ch).mean()).transpose() * dpss.matTapers.row(t).transpose().array();
+            VectorXd tapered(nTimes);
+            const double mean = matData.row(ch).mean();
+            for (int j = 0; j < nTimes; ++j) {
+                tapered[j] = (matData(ch, j) - mean) * dpss.matTapers[t, j];
+            }
 
             // Zero-pad to nFft if needed
             VectorXd padded = VectorXd::Zero(nFft);
@@ -249,7 +262,7 @@ Spectrum Spectrum::multitaper(const MatrixXd& matData,
 Expected<EpochsSpectrum> EpochsSpectrum::fromArray(std::vector<MatrixXd> data,
                                                    std::shared_ptr<const Info> info,
                                                    RowVectorXd freqs,
-                                                   Matrix<std::int64_t, Dynamic, 3> events,
+                                                   Eigen::Matrix<std::int64_t, Dynamic, 3> events,
                                                    std::vector<std::pair<std::string, std::int64_t>> eventId)
 {
     if (info == nullptr) {

@@ -461,9 +461,15 @@ Expected<AnalyzeConnectivity> mne::analyze_spectral_connectivity(const std::vect
     if (mode == "multitaper") {
         // As mne.time_frequency's _compute_mt_params(bandwidth=None): half bandwidth 4, 8 tapers, low bias, the
         // spectra weighted by the square roots of the eigenvalues (mt_adaptive=False)
-        const DPSS dpss = DPSS::compute(static_cast<int>(samples), 4.0, 8, false, true);
-        result.tapers = static_cast<int>(dpss.matTapers.rows());
-        data.set_tapers(dpss.matTapers, dpss.vecEigenvalues.cwiseSqrt());
+        DPSS dpss = DPSS::compute(static_cast<int>(samples), 4.0, 8, false, true);
+        result.tapers = static_cast<int>(dpss.matTapers.extent(0));
+        if (result.tapers == 0) {
+            return fail(ErrorCode::InvalidArgument, "Multitaper connectivity requires more than eight samples per epoch.");
+        }
+        for (double& weight : dpss.vecEigenvalues.view()) {
+            weight = std::sqrt(weight);
+        }
+        data.set_tapers(std::move(dpss.matTapers), std::move(dpss.vecEigenvalues));
     }
     data.set_frequency_bins(first, count);
     if (positions.rows() == epochs.front().rows()) {

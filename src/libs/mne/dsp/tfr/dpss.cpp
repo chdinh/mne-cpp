@@ -16,25 +16,22 @@
 
 #include "dpss.h"
 
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-#include <Eigen/Eigenvalues>
+#include <mne/math/linalg_kernels.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <cmath>
+#include <limits>
+#include <numeric>
 
 //=============================================================================================================
 // USED NAMESPACES
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
+
 
 namespace
 {
@@ -47,85 +44,64 @@ constexpr double DPSS_PI = 3.14159265358979323846;
 
 DPSS DPSS::compute(int nSamples, double halfBandwidth, int nTapers, bool sym, bool lowBias)
 {
-    if (nTapers < 0)
+    if (nSamples < 2 || (!sym && nSamples == std::numeric_limits<int>::max()) ||
+        !(halfBandwidth > 0.0 && halfBandwidth < 0.5 * nSamples)) {
+        return {};
+    }
+    if (nTapers == -1) {
         nTapers = static_cast<int>(std::floor(2.0 * halfBandwidth - 1.0));
-
-    const int N = sym ? nSamples : nSamples + 1;
-
-    const double W = halfBandwidth / static_cast<double>(N);
-
-    // Build the symmetric tridiagonal matrix T
-    // Diagonal:     d(i) = ((N-1-2*i)/2)^2 * cos(2*pi*W)
-    // Off-diagonal: e(i) = (i+1)*(N-i-1)/2
-    VectorXd diag(N);
-    VectorXd offdiag(N > 1 ? N - 1 : 0);
-
-    const double cosW = std::cos(2.0 * DPSS_PI * W);
-
-    for (int i = 0; i < N; ++i) {
-        const double val = (static_cast<double>(N - 1) - 2.0 * static_cast<double>(i)) / 2.0;
-        diag[i] = val * val * cosW;
+    }
+    if (nTapers < 1 || nTapers > nSamples) {
+        return {};
     }
 
-    for (int i = 0; i < N - 1; ++i) {
-        offdiag[i] = static_cast<double>(i + 1) * static_cast<double>(N - i - 1) / 2.0;
+    const std::size_t n = sym ? nSamples : nSamples + 1;
+    const double w = halfBandwidth / static_cast<double>(n);
+    const double cosW = std::cos(2.0 * DPSS_PI * w);
+    Matrix<double> tri(n, n), vectors(n, n);
+    Vector<double> values(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const double offset = 0.5 * static_cast<double>(n - 1) - static_cast<double>(i);
+        tri[i, i] = offset * offset * cosW;
+        if (i > 0) {
+            tri[i, i - 1] = tri[i - 1, i] = 0.5 * static_cast<double>(i) * static_cast<double>(n - i);
+        }
+    }
+    if (!linalg::eigh(tri.view(), values.view(), vectors.view())) {
+        return {};
     }
 
-    // Construct tridiagonal matrix and solve eigenvalue problem
-    MatrixXd T = MatrixXd::Zero(N, N);
-    for (int i = 0; i < N; ++i)
-        T(i, i) = diag[i];
-    for (int i = 0; i < N - 1; ++i) {
-        T(i, i + 1) = offdiag[i];
-        T(i + 1, i) = offdiag[i];
+    // Concentration including the final sample of a periodic taper (Percival & Walden 1993, p. 390).
+    Vector<double> kernel(n);
+    kernel[0] = 2.0 * w;
+    for (std::size_t m = 1; m < n; ++m) {
+        const double phase = DPSS_PI * static_cast<double>(m);
+        kernel[m] = std::sin(2.0 * w * phase) / phase;
     }
-
-    SelfAdjointEigenSolver<MatrixXd> solver(T);
-
-    // Eigenvalues are sorted ascending; the tapers are the eigenvectors of the largest nTapers
-    const MatrixXd& allEigenvectors = solver.eigenvectors();
-
+    Vector<double> ratios(nTapers);
+    std::size_t keep = 0;
+    for (; keep < ratios.size(); ++keep) {
+        const double* taper = vectors.data_handle() + (n - 1 - keep) * n;
+        double ratio = kernel[0] * std::inner_product(taper, taper + n, taper, 0.0);
+        for (std::size_t m = 1; m < n; ++m) {
+            ratio += 2.0 * kernel[m] * std::inner_product(taper, taper + n - m, taper + m, 0.0);
+        }
+        if (lowBias && keep > 0 && ratio <= 0.9) {
+            break;
+        }
+        ratios[keep] = ratio;
+    }
     DPSS result;
-    result.matTapers.resize(nTapers, N);
-    result.vecEigenvalues.resize(nTapers);
-
-    // Concentration kernel r(m) = sin(2 pi W m) / (pi m), r(0) = 2W (Percival & Walden 1993, p. 390)
-    VectorXd kernel(N);
-    kernel[0] = 2.0 * W;
-    for (int m = 1; m < N; ++m)
-        kernel[m] = std::sin(2.0 * DPSS_PI * W * m) / (DPSS_PI * m);
-
-    for (int k = 0; k < nTapers; ++k) {
-        const int idx = N - 1 - k; // largest eigenvalue first
-
-        // Extract eigenvector as a row, normalize to unit L2 norm
-        VectorXd taper = allEigenvectors.col(idx);
-        const double norm = taper.norm();
-        if (norm > 0.0)
-            taper /= norm;
-
-        // Sign convention: first element should be positive
-        if (taper[0] < 0.0)
-            taper = -taper;
-
-        result.matTapers.row(k) = taper.transpose();
-
-        // Fraction of the taper's energy inside [-W, W]: sum over lags of autocorrelation x kernel
-        double ratio = kernel[0] * taper.squaredNorm();
-        for (int m = 1; m < N; ++m)
-            ratio += 2.0 * kernel[m] * taper.head(N - m).dot(taper.tail(N - m));
-        result.vecEigenvalues[k] = ratio;
+    result.matTapers = Matrix<double>(keep, nSamples);
+    result.vecEigenvalues = Vector<double>(keep);
+    for (std::size_t k = 0; k < keep; ++k) {
+        const double* taper = vectors.data_handle() + (n - 1 - k) * n;
+        // SciPy makes even tapers have positive mean and odd tapers start with a positive lobe.
+        const bool flip = (k % 2 == 0 ? std::accumulate(taper, taper + n, 0.0) : taper[0]) < 0.0;
+        for (int j = 0; j < nSamples; ++j) {
+            result.matTapers[k, j] = flip ? -taper[j] : taper[j];
+        }
+        result.vecEigenvalues[k] = ratios[k];
     }
-
-    if (lowBias) {
-        int nKeep = 1;
-        while (nKeep < nTapers && result.vecEigenvalues[nKeep] > 0.9)
-            ++nKeep;
-        result.matTapers.conservativeResize(nKeep, Eigen::NoChange);
-        result.vecEigenvalues.conservativeResize(nKeep);
-    }
-    if (!sym)
-        result.matTapers.conservativeResize(Eigen::NoChange, nSamples);
-
     return result;
 }

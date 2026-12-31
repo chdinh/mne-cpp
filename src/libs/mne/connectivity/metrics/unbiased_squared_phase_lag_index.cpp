@@ -30,12 +30,12 @@
 // EIGEN INCLUDES
 //=============================================================================================================
 
-#include <unsupported/Eigen/FFT>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cmath>
 #include <vector>
 #include <utility>
 
@@ -84,7 +84,7 @@ ConnectivityNetwork UnbiasedSquaredPhaseLagIndex::calculate(ConnectivityData& co
     int iNfft = connectivitySettings.getFFTSize();
 
     // Generate tapers
-    std::pair<MatrixXd, VectorXd> tapers = connectivitySettings.tapers(iSignalLength);
+    const auto tapers = connectivitySettings.tapers(iSignalLength);
 
     // Initialize
     int iNRows = connectivitySettings.at(0).matData.rows();
@@ -130,7 +130,7 @@ void UnbiasedSquaredPhaseLagIndex::compute(ConnectivityData::IntermediateTrialDa
                                            int iNRows,
                                            int iNFreqs,
                                            int iNfft,
-                                           const std::pair<MatrixXd, VectorXd>& tapers,
+                                           const std::pair<mne::Matrix<double>, mne::Vector<double>>& tapers,
                                            int binStart,
                                            int binAmount,
                                            bool keepTrialData)
@@ -142,70 +142,28 @@ void UnbiasedSquaredPhaseLagIndex::compute(ConnectivityData::IntermediateTrialDa
     int i = 0;
 
     // Calculate tapered spectra if not available already
-    // This code was copied and changed modified Utils/Spectra since we do not want to call the function due to time loss.
-    if (std::ssize(inputData.vecTapSpectra) != iNRows) {
-        inputData.vecTapSpectra.clear();
-
-        RowVectorXd vecInputFFT, rowData;
-        RowVectorXcd vecTmpFreq;
-
-        MatrixXcd matTapSpectrum(tapers.first.rows(), iNFreqs);
-
-        FFT<double> fft;
-        fft.SetFlag(fft.HalfSpectrum);
-
-        for (i = 0; i < iNRows; ++i) {
-            // Substract mean
-            rowData.array() = inputData.matData.row(i).array() - inputData.matData.row(i).mean();
-
-            // Calculate tapered spectra if not available already
-            for (int j = 0; j < tapers.first.rows(); j++) {
-                // Zero padd if necessary. The zero padding in Eigen's FFT is only working for column vectors.
-                if (rowData.cols() < iNfft) {
-                    vecInputFFT.setZero(iNfft);
-                    vecInputFFT.block(0, 0, 1, rowData.cols()) = rowData.cwiseProduct(tapers.first.row(j));
-                    ;
-                } else {
-                    vecInputFFT = rowData.cwiseProduct(tapers.first.row(j));
-                }
-
-                // FFT for freq domain returning the half spectrum and multiply taper weights
-                fft.fwd(vecTmpFreq, vecInputFFT, iNfft);
-                matTapSpectrum.row(j) = vecTmpFreq * tapers.second(j);
-            }
-
-            inputData.vecTapSpectra.push_back(matTapSpectrum);
-        }
+    const double weightNorm = tapers.second.norm();
+    const double weightPower = weightNorm * weightNorm;
+    if (!(weightPower > 0.0 && std::isfinite(weightPower))) {
+        return;
+    }
+    if (std::ssize(inputData.vecTapSpectra) != iNRows && !inputData.computeSpectra(tapers.first.view(), tapers.second.view(), iNfft)) {
+        return;
     }
 
     // Compute CSD
     if (inputData.vecPairCsd.empty()) {
-        double denomCSD = sqrt(tapers.second.cwiseAbs2().sum()) * sqrt(tapers.second.cwiseAbs2().sum()) / 2.0;
-
         bool bNfftEven = false;
         if (iNfft % 2 == 0) {
             bNfftEven = true;
         }
 
-        MatrixXcd matCsd = MatrixXcd(iNRows, binAmount);
 
         for (i = 0; i < iNRows; ++i) {
-            for (int j = i; j < iNRows; ++j) {
-                // Compute CSD (average over tapers if necessary)
-                matCsd.row(j) = inputData.vecTapSpectra.at(i).block(0, binStart, inputData.vecTapSpectra.at(i).rows(), binAmount).cwiseProduct(inputData.vecTapSpectra.at(j).block(0, binStart, inputData.vecTapSpectra.at(j).rows(), binAmount).conjugate()).colwise().sum() / denomCSD;
-
-                // Divide first and last element by 2 due to half spectrum
-                if (binStart == 0) {
-                    matCsd.row(j)(0) /= 2.0;
-                }
-
-                if (bNfftEven && binStart + binAmount >= iNFreqs) {
-                    matCsd.row(j).tail(1) /= 2.0;
-                }
-            }
-
-            inputData.vecPairCsd.push_back(std::pair<int, MatrixXcd>(i, matCsd));
-            inputData.vecPairCsdImagSign.push_back(std::pair<int, MatrixXd>(i, matCsd.imag().cwiseSign()));
+            MatrixXcd matCsd = MatrixXcd::Zero(iNRows, binAmount);
+            detail::cross_spectral_row(inputData.vecTapSpectra, i, binStart, binAmount, iNFreqs, bNfftEven, weightPower, matCsd);
+            inputData.vecPairCsd.emplace_back(i, std::move(matCsd));
+            inputData.vecPairCsdImagSign.push_back(std::pair<int, MatrixXd>(i, inputData.vecPairCsd.back().second.imag().cwiseSign()));
         }
 
         const std::lock_guard lock(mutex);

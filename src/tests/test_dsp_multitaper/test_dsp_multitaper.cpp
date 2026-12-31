@@ -30,6 +30,7 @@
 //=============================================================================================================
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <format>
 #include <vector>
@@ -53,6 +54,7 @@ public:
     void initTestCase();
 
     // DPSS tests
+    void testDpssInvalidAndLowBias();
     void testDpssBasic();
     void testDpssTaperCount();
     void testDpssOrthogonality();
@@ -103,6 +105,32 @@ MatrixXd TestDspMultitaper::generateSinusoidal(int nChannels, int nSamples, doub
 
 //=============================================================================================================
 
+void TestDspMultitaper::testDpssInvalidAndLowBias()
+{
+    for (double invalid : {0.0, -1.0, 8.5, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+        MNE_VERIFY(DPSS::compute(17, invalid, 3).vecEigenvalues.size() == 0);
+    }
+    for (int invalid : {-2, 0, 18}) {
+        MNE_VERIFY(DPSS::compute(17, 2.25, invalid, false).matTapers.extent(0) == 0);
+    }
+    MNE_VERIFY(DPSS::compute(0, 2.25).vecEigenvalues.size() == 0);
+    // scipy.signal.windows.dpss(17, 2.25, 4, sym=False, return_ratios=True).
+    // Signed endpoint samples distinguish mean/first-lobe orientation and periodic truncation.
+    const DPSS periodic = DPSS::compute(17, 2.25, 4, false, true);
+    MNE_COMPARE(static_cast<int>(periodic.matTapers.extent(0)), 3);
+    const double ratios[] = {0.9999907149975417, 0.999487817600755, 0.988458625653974};
+    const double end[] = {0.02832766212615211, -0.10547850731221929, 0.243457682781325};
+    for (int k = 0; k < 3; ++k) {
+        MNE_VERIFY(std::abs(periodic.vecEigenvalues[k] - ratios[k]) < 1e-12);
+        MNE_VERIFY(std::abs(periodic.matTapers[k, 16] - end[k]) < 1e-12);
+    }
+    const auto fallback = DPSS::compute(17, 0.25, 2, false, true);
+    MNE_COMPARE(static_cast<int>(fallback.matTapers.extent(0)), 1);
+    MNE_VERIFY(fallback.vecEigenvalues[0] < 0.9);
+}
+
+//=============================================================================================================
+
 void TestDspMultitaper::testDpssBasic()
 {
     int N = 256;
@@ -110,9 +138,9 @@ void TestDspMultitaper::testDpssBasic()
     DPSS result = DPSS::compute(N, halfBandwidth);
 
     // Default nTapers = 2*halfBandwidth - 1 = 7
-    MNE_VERIFY(result.matTapers.rows() > 0);
-    MNE_VERIFY(result.matTapers.cols() == N);
-    MNE_VERIFY(result.vecEigenvalues.size() == result.matTapers.rows());
+    MNE_VERIFY(result.matTapers.extent(0) > 0);
+    MNE_VERIFY(result.matTapers.extent(1) == static_cast<std::size_t>(N));
+    MNE_VERIFY(result.vecEigenvalues.size() == result.matTapers.extent(0));
 }
 
 //=============================================================================================================
@@ -124,8 +152,8 @@ void TestDspMultitaper::testDpssTaperCount()
     int nTapers = 3;
     DPSS result = DPSS::compute(N, halfBandwidth, nTapers);
 
-    MNE_COMPARE(static_cast<int>(result.matTapers.rows()), nTapers);
-    MNE_COMPARE(static_cast<int>(result.matTapers.cols()), N);
+    MNE_COMPARE(static_cast<int>(result.matTapers.extent(0)), nTapers);
+    MNE_COMPARE(static_cast<int>(result.matTapers.extent(1)), N);
     MNE_COMPARE(static_cast<int>(result.vecEigenvalues.size()), nTapers);
 }
 
@@ -137,9 +165,12 @@ void TestDspMultitaper::testDpssOrthogonality()
     DPSS result = DPSS::compute(N, 4.0, 3);
 
     // DPSS tapers should be orthonormal
-    for (int i = 0; i < result.matTapers.rows(); ++i) {
-        for (int j = 0; j < result.matTapers.rows(); ++j) {
-            double dotProduct = result.matTapers.row(i).dot(result.matTapers.row(j));
+    for (std::size_t i = 0; i < result.matTapers.extent(0); ++i) {
+        for (std::size_t j = 0; j < result.matTapers.extent(0); ++j) {
+            double dotProduct = 0.0;
+            for (int k = 0; k < N; ++k) {
+                dotProduct += result.matTapers[i, k] * result.matTapers[j, k];
+            }
             if (i == j) {
                 MNE_VERIFY(std::abs(dotProduct - 1.0) < 1e-6);
             } else {
@@ -159,8 +190,8 @@ void TestDspMultitaper::testDpssEigenvaluesNearOne()
     // Concentration ratios from scipy.signal.windows.dpss(512, 4.0, 3, return_ratios=True)
     const double expected[] = {0.9999999997060645, 0.9999999723665234, 0.999998791537088};
     MNE_COMPARE(result.vecEigenvalues.size(), 3);
-    for (int i = 0; i < result.vecEigenvalues.size(); ++i) {
-        MNE_VERIFY2(std::fabs(result.vecEigenvalues(i) - expected[i]) < 1e-10, std::format("{:.17g}", result.vecEigenvalues(i)));
+    for (std::size_t i = 0; i < result.vecEigenvalues.size(); ++i) {
+        MNE_VERIFY2(std::fabs(result.vecEigenvalues[i] - expected[i]) < 1e-10, std::format("{:.17g}", result.vecEigenvalues[i]));
     }
 }
 
@@ -174,10 +205,10 @@ void TestDspMultitaper::testDpssPeriodicMatchesScipy()
     const double values[] = {0.00121212706954, 0.216767222399, 0.101811363563, 0.119848232192};
 
     const DPSS r = DPSS::compute(64, 2.5, 4, false);
-    MNE_COMPARE(r.matTapers.cols(), 64);
+    MNE_COMPARE(r.matTapers.extent(1), 64);
     for (int k = 0; k < 4; ++k)
         MNE_VERIFY2(std::abs(r.vecEigenvalues[k] - ratios[k]) < 1e-10, std::format("{:.15g}", r.vecEigenvalues[k]));
-    const double got[] = {r.matTapers(0, 0), r.matTapers(0, 31), r.matTapers(1, 10), r.matTapers(3, 63)};
+    const double got[] = {r.matTapers[0, 0], r.matTapers[0, 31], r.matTapers[1, 10], r.matTapers[3, 63]};
     for (int i = 0; i < 4; ++i)
         MNE_VERIFY2(std::abs(std::abs(got[i]) - values[i]) < 1e-10, std::format("{:.15g}", got[i]));
 }
@@ -388,4 +419,4 @@ void TestDspMultitaper::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestDspMultitaper, MNE_TEST(testDpssBasic), MNE_TEST(testDpssTaperCount), MNE_TEST(testDpssOrthogonality), MNE_TEST(testDpssEigenvaluesNearOne), MNE_TEST(testDpssPeriodicMatchesScipy), MNE_TEST(testPsdMatchesMnePython), MNE_TEST(testPsdSinusoidal), MNE_TEST(testPsdOutputDimensions), MNE_TEST(testPsdFrequencyRange), MNE_TEST(testPsdMultiChannel), MNE_TEST(testTfrSinusoidal), MNE_TEST(testTfrOutputDimensions), MNE_TEST(testTfrArrayMatchesMnePython))
+MNE_TEST_MAIN(TestDspMultitaper, MNE_TEST(testDpssInvalidAndLowBias), MNE_TEST(testDpssBasic), MNE_TEST(testDpssTaperCount), MNE_TEST(testDpssOrthogonality), MNE_TEST(testDpssEigenvaluesNearOne), MNE_TEST(testDpssPeriodicMatchesScipy), MNE_TEST(testPsdMatchesMnePython), MNE_TEST(testPsdSinusoidal), MNE_TEST(testPsdOutputDimensions), MNE_TEST(testPsdFrequencyRange), MNE_TEST(testPsdMultiChannel), MNE_TEST(testTfrSinusoidal), MNE_TEST(testTfrOutputDimensions), MNE_TEST(testTfrArrayMatchesMnePython))
