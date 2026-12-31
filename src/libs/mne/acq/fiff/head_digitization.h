@@ -351,6 +351,22 @@ public:
 
     //=========================================================================================================
     /**
+     * Gives a point taken another type or label and keeps its position: a head shape point that was electrode Cz, an
+     * electrode taken as another, or LPA and RPA taken the wrong way round. When another point already has the new
+     * label, the two exchange their types and labels. A skipped electrode that is reassigned is no longer skipped;
+     * head shape points are renumbered; a verification of either label is dropped.
+     *
+     * @param[in] label   The point, e.g. "Extra 7".
+     * @param[in] target  What it is: "LPA", "Nasion", "RPA", "HPI n", an electrode of the montage, or "head shape".
+     *
+     * @return Nothing, or NotFound (no point @p label, or @p target is no target of this digitization).
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] Expected<void> reassign(std::string_view label, std::string_view target);
+
+    //=========================================================================================================
+    /**
      * Skips an electrode of the montage that is not on the head (written as "n/a" in BIDS); taking it with repeat()
      * undoes that.
      *

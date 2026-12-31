@@ -294,7 +294,7 @@ public:
         });
         CommandRegistry registry;
         MNE_VERIFY(add_digitize_commands(registry, session).has_value());
-        MNE_COMPARE(registry.list("digitize.").size(), std::size_t(21));
+        MNE_COMPARE(registry.list("digitize.").size(), std::size_t(24));
 
         // Without a digitizer the points cannot be taken
         MNE_VERIFY(!registry.invoke("digitize.take").has_value());
@@ -361,6 +361,21 @@ public:
         MNE_VERIFY(registry.invoke("digitize.skip", JSONObject{{"label", "EEG030"}}).has_value());
         MNE_VERIFY(session.digitization().complete());
         MNE_VERIFY(!registry.invoke("digitize.skip", JSONObject{{"label", "Nasion"}}).has_value());
+
+        // A point of the wrong type gets its type and keeps its position; undo and redo take changes back and forth
+        const auto at = [&session](std::string_view label) { return session.digitization().points()[*session.digitization().find(label)].reference; };
+        const Eigen::Vector3d lpa = at("LPA");
+        MNE_VERIFY(registry.invoke("digitize.reassign", JSONObject{{"label", "LPA"}, {"to", "RPA"}}).has_value());
+        MNE_VERIFY(at("RPA").isApprox(lpa));
+        MNE_VERIFY(!registry.invoke("digitize.reassign", JSONObject{{"label", "LPA"}, {"to", "Nowhere"}}).has_value());
+        const CommandOutcome undone = registry.invoke("digitize.undo");
+        MNE_VERIFY(undone.has_value());
+        MNE_COMPARE((*undone)["done"].to_std_string(), std::string("LPA is RPA"));
+        MNE_VERIFY(at("LPA").isApprox(lpa));
+        MNE_COMPARE((*undone)["redo"].to_std_string(), std::string("LPA is RPA"));
+        MNE_VERIFY(registry.invoke("digitize.redo").has_value());
+        MNE_VERIFY(at("RPA").isApprox(lpa));
+        MNE_VERIFY(registry.invoke("digitize.undo").has_value());
 
         // Nothing changed: no history; the checks follow their thresholds
         const std::size_t before = history.size();

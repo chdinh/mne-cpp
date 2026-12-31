@@ -1533,7 +1533,7 @@ Contract digitize_contract()
                {"sample_audvis_raw-trans.fif", sample + "MEG/sample/sample_audvis_raw-trans.fif"},
                {"sample-head.fif", sample + "subjects/sample/bem/sample-head.fif"}};
     // The simulated digitizer, the electrodes and coils, points taken and saved: what the other examples edit and load
-    c.first = {"digitize.connect", "digitize.montage", "digitize.hpi_coils", "digitize.take", "digitize.save", "digitize.save_bids", "digitize.verify", "digitize.skip"};
+    c.first = {"digitize.connect", "digitize.montage", "digitize.hpi_coils", "digitize.take", "digitize.save", "digitize.save_bids", "digitize.verify", "digitize.skip", "digitize.undo", "digitize.redo"};
     // Points removed and cleared, the digitizer disconnected only once nothing else needs them
     c.last.insert(c.last.begin(), {"digitize.remove", "digitize.clear", "digitize.disconnect"});
     c.failing.insert({{"app.job", "MNE Digitize runs no jobs: every command ends before it answers; app.job is checked on the jobs of MNE Analyze"},
@@ -1585,7 +1585,7 @@ Contract scan_contract()
                  "/recording/annotations", "/agents/disk"};
     // The simulated digitizer with points taken and saved; devices opened and closed while nothing runs; the auditory
     // setup loaded, saved, started and recorded; the rest while it runs, the window in its Record step; stopped at the end
-    c.first = {"digitize.connect", "digitize.montage", "digitize.hpi_coils", "digitize.take", "digitize.save", "digitize.save_bids", "digitize.verify", "digitize.skip",
+    c.first = {"digitize.connect", "digitize.montage", "digitize.hpi_coils", "digitize.take", "digitize.save", "digitize.save_bids", "digitize.verify", "digitize.skip", "digitize.undo", "digitize.redo",
                "device.open", "device.impedances", "device.list", "device.close", "setup.list", "setup.load", "setup.save", "scan.start", "recording.start",
                "marker.add", "recording.pause", "recording.resume", "observe.result"};
     c.before = {{"ui.commands", {{"ui.invoke", JSONObject{{"command", "step.record"}}}}}};

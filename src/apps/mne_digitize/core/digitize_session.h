@@ -134,6 +134,32 @@ public:
     /** Ends a group of begin_changes() and reports it to the history if it changed anything. */
     void end_changes();
 
+    //=========================================================================================================
+    /**
+     * Takes the newest change of edit() back, as the digitize.undo command does for a session without a window's
+     * history (MNE Scan's acquisition service, agents). Up to 100 changes are kept.
+     *
+     * @return What was undone, e.g. "Take Cz", or NotFound when there is nothing to undo.
+     *
+     * @since 3.0.0
+     */
+    Expected<std::string> undo();
+
+    /** Makes the newest undo() again. @return What was redone, or NotFound. @since 3.0.0 */
+    Expected<std::string> redo();
+
+    /** @return What undo() would take back; empty when nothing. @since 3.0.0 */
+    [[nodiscard]] std::string undo_label() const
+    {
+        return m_undo.empty() ? std::string() : m_undo.back().label;
+    }
+
+    /** @return What redo() would make again; empty when nothing. @since 3.0.0 */
+    [[nodiscard]] std::string redo_label() const
+    {
+        return m_redo.empty() ? std::string() : m_redo.back().label;
+    }
+
     /** @param[in] history   Called after every change of the digitization made by edit(); empty for none. */
     void set_history(History history)
     {
@@ -387,6 +413,16 @@ private:
     std::map<int, Listener> m_listeners;
     int m_nextListener = 1;
     History m_history;
+
+    /** A change for undo() and redo(): the digitization before it and its label. */
+    struct Undo
+    {
+        HeadDigitization digitization;
+        std::string label;
+    };
+    std::vector<Undo> m_undo;
+    std::vector<Undo> m_redo;
+    void record(const std::string& label, const HeadDigitization& before);
 };
 
 } // namespace mne

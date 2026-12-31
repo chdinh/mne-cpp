@@ -435,6 +435,37 @@ std::vector<CommandEntry> mne::digitize_commands(DigitizeSession& session)
     label_command("digitize.skip", "Skip Electrode", "Skips an electrode of the montage that is not on the head; it is written as n/a in BIDS.", "Skip",
                   &HeadDigitization::skip, "Cz");
 
+    CommandEntry reassign = entry("digitize.reassign", "Change Point Type", "Digitization", CommandKind::Command, EffectConfigure,
+                                  "Gives a point taken another type or label and keeps its position: a head shape point that was an electrode, an "
+                                  "electrode taken as another, LPA and RPA the wrong way round. A point that has the new label already exchanges "
+                                  "with it.");
+    reassign.params = object_schema(JSONObject{{"label", string_property("The point, e.g. \"Extra 7\" or \"LPA\".")},
+                                               {"to", string_property("What it is: \"LPA\", \"Nasion\", \"RPA\", \"HPI 2\", an electrode such as \"Cz\", or \"head shape\".")}},
+                                    {"label", "to"});
+    reassign.result = JSONObject{{"type", "object"}, {"description", "{\"status\"}"}};
+    reassign.examples = {JSONObject{{"label", "LPA"}, {"to", "RPA"}}};
+    reassign.handler = [s](const JSONObject& params) -> CommandOutcome {
+        const std::string label = params["label"].to_std_string();
+        const std::string to = params["to"].to_std_string();
+        return edited(*s, s->edit("digitize.reassign", std::format("{} is {}", label, to), [&](HeadDigitization& d) { return d.reassign(label, to); }),
+                      "digitize.points lists the points; to is a fiducial, an HPI coil, an electrode of the montage or \"head shape\".");
+    };
+    entries.push_back(std::move(reassign));
+    for (const bool forward : {false, true}) {
+        CommandEntry step = entry(forward ? "digitize.redo" : "digitize.undo", forward ? "Redo" : "Undo", "Digitization", CommandKind::Instant, EffectConfigure,
+                                  forward ? "Makes the newest change undone with digitize.undo again."
+                                          : "Takes the newest change of the points back (a take, repeat, remove, skip, reassign or clear); up to 100.");
+        step.params = object_schema(JSONObject());
+        step.result = JSONObject{{"type", "object"}, {"description", "{\"done\": what, \"status\"}"}};
+        step.handler = [s, forward](const JSONObject&) -> CommandOutcome {
+            Expected<std::string> done = forward ? s->redo() : s->undo();
+            if (!done) {
+                return std::unexpected(error_of(done.error(), forward ? "Nothing was undone since the last change." : "No change of the points is left to undo."));
+            }
+            return JSONValue(JSONObject{{"done", *done}, {"undo", s->undo_label()}, {"redo", s->redo_label()}, {"status", digitize_status(*s)}});
+        };
+        entries.push_back(std::move(step));
+    }
     CommandEntry clear = entry("digitize.clear", "Clear Points", "Digitization", CommandKind::Instant, EffectConfigure, "Removes every point; the montage and coils stay.");
     clear.menu_path = "Digitization/Clear Points";
     clear.params = object_schema(JSONObject());

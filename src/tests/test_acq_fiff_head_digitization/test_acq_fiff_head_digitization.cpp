@@ -709,6 +709,57 @@ public:
 
     //=========================================================================================================
 
+    void reassignKeepsThePosition()
+    {
+        const DigPointSet head = sphere_head(0.09, 3, 4);
+        const SimulatedDigitizer digitizer(head, 23);
+        HeadDigitization digitization;
+        DigitizationMontage montage;
+        montage.name = "three";
+        for (int e = 1; e <= 3; ++e) {
+            montage.electrodes.push_back(DigitizationElectrode{std::format("E{}", e), e, std::nullopt});
+        }
+        digitization.set_montage(montage);
+        for (int i = 0; i < 8; ++i) { // LPA, Nasion, RPA, E1...E3, Extra 1, Extra 2
+            const DigitizationTarget target = digitization.next_target();
+            MNE_VERIFY(digitization.take(*digitizer.touch(target.kind, target.ident)).has_value());
+        }
+        const auto position = [&](std::string_view label) { return digitization.points()[*digitization.find(label)].reference; };
+
+        // LPA and RPA taken the wrong way round: they exchange types, the positions stay, the head frame mirrors
+        const Eigen::Vector3d lpa = position("LPA");
+        const Eigen::Vector3d rpa = position("RPA");
+        MNE_VERIFY(digitization.reassign("LPA", "RPA").has_value());
+        MNE_VERIFY(position("RPA").isApprox(lpa));
+        MNE_VERIFY(position("LPA").isApprox(rpa));
+        MNE_COMPARE(digitization.count(FIFFV_POINT_CARDINAL), 3);
+
+        // A head shape point that was electrode E2: E2 becomes head shape, Extra points are renumbered
+        const Eigen::Vector3d extra = position("Extra 1");
+        const Eigen::Vector3d e2 = position("E2");
+        MNE_VERIFY(digitization.reassign("Extra 1", "E2").has_value());
+        MNE_VERIFY(position("E2").isApprox(extra));
+        MNE_COMPARE(digitization.count(FIFFV_POINT_EXTRA), 2);
+        MNE_VERIFY(position("Extra 2").isApprox(e2) || position("Extra 1").isApprox(e2));
+        MNE_COMPARE(digitization.points()[*digitization.find("E2")].ident, 2);
+
+        // An electrode that was skipped and then found: reassigning to it un-skips it
+        MNE_VERIFY(digitization.remove("E3").has_value());
+        MNE_VERIFY(digitization.skip("E3").has_value());
+        MNE_VERIFY(digitization.reassign("Extra 1", "E3").has_value());
+        MNE_VERIFY(digitization.skipped().empty());
+        MNE_VERIFY(digitization.complete());
+
+        // To head shape, and the refusals
+        MNE_VERIFY(digitization.reassign("E1", "head shape").has_value());
+        MNE_VERIFY(!digitization.find("E1").has_value());
+        MNE_COMPARE(digitization.next_target().label, std::string("E1"));
+        MNE_VERIFY(!digitization.reassign("Nowhere", "E1").has_value());
+        MNE_VERIFY(!digitization.reassign("E2", "Fz").has_value());
+    }
+
+    //=========================================================================================================
+
     void refusedInput()
     {
         const SimulatedDigitizer digitizer(sphere_head(0.09, 0, 0), 19);
