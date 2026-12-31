@@ -940,11 +940,11 @@ JSONObject result_schema()
                             {"properties", JSONObject{{"name", text}, {"unit", text}, {"value", number}, {"better", JSONObject{{"enum", JSONArray{"higher", "lower"}}}}, {"target", number}, {"met_target", flag}, {"cpu_seconds", seconds}, {"processed_bytes", count}, {"trials", count}, {"committed", count}, {"overruns", count}, {"capacity_samples", count}, {"block_samples", count}, {"late_blocks", count}, {"max_commit_delay_us", micros}, {"samples", count}, {"blocks", count}, {"lost", count}}},
                             {"required", JSONArray{"name", "unit", "value", "better", "target"}}};
     const JSONObject wake{{"type", "object"},
-                          {"properties", JSONObject{{"count", count}, {"min_us", micros}, {"p50_us", micros}, {"p99_us", micros}, {"p999_us", micros}, {"max_us", micros}}},
-                          {"required", JSONArray{"count", "min_us", "p50_us", "p99_us", "p999_us", "max_us"}}};
+                          {"properties", JSONObject{{"count", count}, {"min_us", micros}, {"p50_us", micros}, {"p95_us", micros}, {"mean_jitter_us", micros}, {"p99_us", micros}, {"p999_us", micros}, {"max_us", micros}}},
+                          {"required", JSONArray{"count", "min_us", "p50_us", "p95_us", "p99_us", "p999_us", "max_us"}}};
     const JSONObject backend{{"type", "object"},
-                             {"properties", JSONObject{{"seconds", seconds}, {"block_samples", count}, {"blocks", count}, {"samples", count}, {"committed", count}, {"warmup_samples", count}, {"drained_samples", count}, {"lost", count}, {"overruns", count}, {"rate", hz}, {"frame_bytes", count}, {"processed_bytes", count}, {"bytes_per_second", JSONObject{{"type", "number"}, {"x-unit", "B/s"}}}, {"allocation_scope", text}, {"allocations", count}, {"allocations_per_block", number}, {"schedule_to_wake", wake}, {"timestamp_to_wake", wake}, {"push_to_wake", wake}, {"pushed", count}, {"process_scope", text}, {"producer_commits", count}, {"backend_version", text}, {"cpu_seconds", seconds}, {"cpu_seconds_per_gb", JSONObject{{"type", "number"}, {"x-unit", "s/GB"}}}}},
-                             {"required", JSONArray{"seconds", "block_samples", "blocks", "samples", "committed", "warmup_samples", "drained_samples", "lost", "overruns", "rate", "frame_bytes", "processed_bytes", "bytes_per_second", "allocation_scope", "allocations", "allocations_per_block", "producer_commits", "backend_version", "process_scope"}},
+                             {"properties", JSONObject{{"seconds", seconds}, {"open_to_first_block_us", micros}, {"start_to_first_block_us", micros}, {"block_samples", count}, {"blocks", count}, {"samples", count}, {"committed", count}, {"warmup_samples", count}, {"drained_samples", count}, {"lost", count}, {"overruns", count}, {"rate", hz}, {"frame_bytes", count}, {"processed_bytes", count}, {"bytes_per_second", JSONObject{{"type", "number"}, {"x-unit", "B/s"}}}, {"allocation_scope", text}, {"allocations", count}, {"allocations_per_block", number}, {"schedule_to_wake", wake}, {"timestamp_to_wake", wake}, {"push_to_wake", wake}, {"pushed", count}, {"process_scope", text}, {"producer_commits", count}, {"backend_version", text}, {"cpu_seconds", seconds}, {"cpu_seconds_per_gb", JSONObject{{"type", "number"}, {"x-unit", "s/GB"}}}}},
+                             {"required", JSONArray{"seconds", "open_to_first_block_us", "start_to_first_block_us", "block_samples", "blocks", "samples", "committed", "warmup_samples", "drained_samples", "lost", "overruns", "rate", "frame_bytes", "processed_bytes", "bytes_per_second", "allocation_scope", "allocations", "allocations_per_block", "producer_commits", "backend_version", "process_scope"}},
                              {"oneOf", JSONArray{JSONObject{{"required", JSONArray{"schedule_to_wake"}}}, JSONObject{{"required", JSONArray{"timestamp_to_wake"}}}, JSONObject{{"required", JSONArray{"push_to_wake", "pushed"}}}}}};
     const JSONObject run{{"type", "object"},
                          {"properties", JSONObject{{"source", text}, {"uri", text}, {"backend_version", text}, {"backend", backend}, {"warnings", violations}, {"gap_run", flag}, {"channels", count}, {"nominal_rate", hz}, {"rate", hz}, {"seconds", seconds}, {"committed", count}, {"samples", count}, {"blocks", count}, {"lost", count}, {"reported", count}, {"unreported", count}, {"upstream", count}, {"gaps", count}, {"index_skipped", count}, {"requested_gap", count}, {"injected", count}, {"mismatched", count}, {"overruns", count}, {"passed", flag}, {"violations", violations}}},
@@ -1050,11 +1050,16 @@ int soak_mode(const acqbench::SoakSettings& soak, const CommandLineParser& parse
                              r.backend.value("rate").to_double(), r.backend.value("bytes_per_second").to_double() / 1e6,
                              r.backend.value("cpu_seconds_per_gb").to_double(), r.backend.value("allocations_per_block").to_double(),
                              r.backend.value("allocation_scope").to_std_string());
-                std::println("    {} to reader wake, {} blocks | p50 {:.2f} us | p99 {:.2f} us | p99.9 {:.2f} us",
+                std::println("    First block after open {:.2f} ms | after start {:.2f} ms",
+                             r.backend.value("open_to_first_block_us").to_double() / 1000.0,
+                             r.backend.value("start_to_first_block_us").to_double() / 1000.0);
+                std::println("    {} to reader wake, {} blocks | p50 {:.2f} us | p95 {:.2f} us | p99 {:.2f} us | p99.9 {:.2f} us",
                              lsl ? "loopback outlet push" : board ? "board UTC timestamp"
                                                                   : "nominal block end",
-                             timing.value("count").to_integer(), timing.value("p50_us").to_double(), timing.value("p99_us").to_double(),
-                             timing.value("p999_us").to_double());
+                             timing.value("count").to_integer(), timing.value("p50_us").to_double(), timing.value("p95_us").to_double(),
+                             timing.value("p99_us").to_double(), timing.value("p999_us").to_double());
+                if (timing.contains("mean_jitter_us"))
+                    std::println("    Mean absolute change between consecutive delays {:.2f} us", timing.value("mean_jitter_us").to_double());
             }
             for (const auto& warning : r.warnings)
                 std::println("    Warning: {}", warning);

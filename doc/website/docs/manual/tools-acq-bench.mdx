@@ -24,6 +24,7 @@ graph, with the output recorded back on the device's clock, and the time of ever
 
 ```bash
 mne_acq_bench [--quick] [--repeats n] [--paced-seconds s] [--rows prefixes] [--json] [--report file]
+mne_acq_bench --backend <sources> [--machine-id label] [--paced-seconds s] [--fiff file] [--json] [--report file]
 mne_acq_bench --soak <sources> [--paced-seconds s] [--soak-gap n] [--soak-min-rate fraction] [--fiff file] [--json] [--report file]
 mne_acq_bench --latency synthetic [--paced-seconds s] [--json] [--report file]
 ```
@@ -75,13 +76,38 @@ with status 1. In JSON mode, errors are written to standard error.
 | `--report <file>` | Save the same result to a file. The earlier `--json <file>` syntax still writes a report and prints a table. |
 | `--paced-seconds <s>` | Duration of each paced run, of each soak run and of a latency run (default 10, or 2 with `--quick`), e.g. 600 for a 10-minute soak |
 | `--rows <prefixes>` | Measure only the rows whose names start with one of these comma-separated prefixes, e.g. `paced_,decode_int16` |
-| `--soak <sources>` | Soak runs instead of the rows: `synthetic`, `fiff`, `lsl`, comma-separated, or `all` |
+| `--backend <sources>` | Verify each source and then measure a fresh session. Choose `synthetic`, `fiff`, `lsl` or `brainflow`, separated by commas. |
+| `--machine-id <label>` | Label backend reports so you can compare runs on the same host. |
+| `--soak <sources>` | Check one or more sources as above, or use `all` for `synthetic,fiff,lsl`. |
 | `--soak-gap <n>` | With `--soak`: drop `n` samples on purpose in every run and check that exactly they are reported |
 | `--soak-min-rate <fraction>` | With `--soak`: least committed samples per second, as a fraction of the nominal rate (default 0.98); 0 turns the rate check off, e.g. for runs of a few seconds on a shared test runner |
-| `--fiff <file>` | Raw FIFF file that the `fiff` soak replays in a loop |
+| `--fiff <file>` | Raw FIFF file for a `fiff` soak or backend profile |
 | `--latency <source>` | Engine latency instead of the rows: runs replay -> filter -> trigger on the source (`synthetic`, whose trigger output is recorded back) for `--paced-seconds`; needs a build with `mne_engine` |
 | `-h, --help` | Displays help |
 | `-v, --version` | Displays the version |
+
+## Backend timing
+
+```bash
+mne_acq_bench --backend synthetic,lsl --machine-id workstation --paced-seconds 30 --report backend.json
+```
+
+Each source runs twice. The first pass checks data integrity. The second pass reopens the source,
+receives a warm-up block and measures another 30 seconds in this example. Both passes must reach
+the normal 98% rate floor. The `backend` object of each run reports CPU time, allocation scope,
+payload throughput and the following times in microseconds.
+
+- `open_to_first_block_us` includes opening the device, setting up the benchmark reader and starting
+  acquisition. `start_to_first_block_us` starts at the acquisition start call. Both end when the
+  reader receives its first complete block.
+- `schedule_to_wake` measures delay from the nominal end of each synthetic or FIFF block.
+  For BrainFlow, `timestamp_to_wake` starts at the board's UTC timestamp. For LSL,
+  `push_to_wake` starts immediately before the loopback outlet pushes a chunk. These clocks
+  measure different parts of the path. Compare the same source, block size and machine.
+- The timed blocks exclude warm-up and drain. The report gives p50, p95, p99 and p99.9 by nearest
+  rank. With at least two blocks, `mean_jitter_us` is the mean absolute change between consecutive
+  delays in arrival order. BrainFlow and LSL readers take one sample per block. LSL CPU time
+  includes the outlet.
 
 ## Soak Runs
 
@@ -91,6 +117,7 @@ Each source runs through a lossless reader for `--paced-seconds`, paced in real 
 |---|---|---|---|
 | `synthetic` | `synthetic://?eeg=64&sfreq=1000&seed=7` (64 EEG channels and a trigger channel) | 1 kHz | The same session generated without pacing; every sample is a function of the seed, its index and its channel |
 | `fiff` | `fiff://<file>?loop=1` | The file's | One unpaced pass over the file; the looped stream repeats it |
+| `brainflow` | `brainflow://-1` (software generator, needs BrainFlow 5) | 250 Hz | Package counter, finite samples and monotonic UTC timestamps |
 | `lsl` | `lsl://<name>` of an outlet of the in-tree LSL in the same process, over loopback (8 float64 channels) | 1 kHz | The payload: channel `c` of the sample with index `i` carries `i * channels + c` |
 
 A run fails when:

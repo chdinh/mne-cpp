@@ -56,6 +56,20 @@ inline std::optional<std::int64_t> board_delay_ns(double timestamp, std::int64_t
     return wakeNs - sent;
 }
 
+/** Mean absolute change of consecutive nonnegative delays in arrival order, in microseconds.
+ * A single observation has no jitter estimate.
+ * @since 3.0.0
+ */
+inline std::optional<double> mean_jitter_us(std::span<const std::int64_t> delays)
+{
+    if (delays.size() < 2)
+        return std::nullopt;
+    double total = 0.0;
+    for (std::size_t i = 1; i < delays.size(); ++i)
+        total += std::abs(static_cast<double>(delays[i] - delays[i - 1]));
+    return total / (1000.0 * static_cast<double>(delays.size() - 1));
+}
+
 /** Nearest rank of a nonempty sorted duration sample, for a requested 1..1000 per mille. @since 3.0.0 */
 inline double percentile_us(std::span<const std::int64_t> sorted, unsigned perMille)
 {

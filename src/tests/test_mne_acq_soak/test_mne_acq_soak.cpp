@@ -309,10 +309,16 @@ void TestMneAcqSoak::profilesBackend()
     MNE_VERIFY(!measured.value("allocation_scope").to_std_string().empty());
     MNE_VERIFY(count(measured, "allocations") >= 0);
     MNE_VERIFY(std::abs(measured.value("allocations_per_block").to_double(-1) * blocks - count(measured, "allocations")) < 1e-9);
+    const auto start = measured.value("start_to_first_block_us").to_double(-1);
+    const auto open = measured.value("open_to_first_block_us").to_double(-1);
+    MNE_VERIFY(std::isfinite(open) && open >= start && start > 0);
     const auto wake = measured.value(loopback ? "push_to_wake" : "schedule_to_wake").to_object();
+    const auto jitter = wake.value("mean_jitter_us").to_double(-1);
+    MNE_VERIFY(std::isfinite(jitter) && jitter >= 0);
+    MNE_VERIFY(jitter <= wake.value("max_us").to_double() - wake.value("min_us").to_double());
     MNE_COMPARE(count(wake, "count"), blocks);
     double previous = 0;
-    for (const char* key : {"min_us", "p50_us", "p99_us", "p999_us", "max_us"}) {
+    for (const char* key : {"min_us", "p50_us", "p95_us", "p99_us", "p999_us", "max_us"}) {
         const auto us = wake.value(key).to_double(-1);
         MNE_VERIFY2(std::isfinite(us) && us >= previous, key);
         previous = us;

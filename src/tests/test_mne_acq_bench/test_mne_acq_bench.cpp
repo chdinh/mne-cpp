@@ -354,7 +354,13 @@ void TestMneAcqBench::verifiesBackendTiming()
     std::array<std::int64_t, 1000> ns;
     for (std::size_t i = 0; i < ns.size(); ++i)
         ns[i] = static_cast<std::int64_t>(i + 1) * 1000 + 500;
+    // Consecutive changes of 6, 3 and 0 microseconds, before any sorting.
+    const std::array<std::int64_t, 4> arrivals{500, 6500, 3500, 3500};
+    MNE_COMPARE(acqbench::mean_jitter_us(arrivals).value_or(-1), 3.0);
+    MNE_VERIFY(!acqbench::mean_jitter_us(std::span(ns).first(1)));
+    MNE_VERIFY(!acqbench::mean_jitter_us({}));
     MNE_COMPARE(acqbench::percentile_us(ns, 500), 500.5);
+    MNE_COMPARE(acqbench::percentile_us(ns, 950), 950.5);
     MNE_COMPARE(acqbench::percentile_us(ns, 990), 990.5);
     MNE_COMPARE(acqbench::percentile_us(ns, 999), 999.5);
     MNE_COMPARE(acqbench::percentile_us(std::span(ns).first(7), 500), 4.5);

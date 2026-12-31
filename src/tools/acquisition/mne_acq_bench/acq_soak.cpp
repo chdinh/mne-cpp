@@ -975,6 +975,7 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
         feed.emplace(name, result.channels, result.nominalRate);
         payload.emplace(result.channels);
     }
+    const auto openAt = Clock::now();
     auto device = AcquisitionDevice::open(uri);
     if (!device) {
         errors.push_back("cannot reopen backend: " + device.error().text());
@@ -1014,6 +1015,8 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
         return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     };
     const auto startUtcNs = utc_now();
+    const auto startAt = Clock::now();
+    Clock::time_point firstWake;
     if (const auto started = device->start(); !started.ok()) {
         errors.push_back("cannot start benchmark: " + started.text());
         return;
@@ -1029,6 +1032,8 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
             errors.push_back("benchmark acquire: " + view.error().text());
             return false;
         }
+        if (next == 0)
+            firstWake = Clock::now();
         const bool contiguous = view->firstSample() == next && view->sampleCount() == block;
         if (timed && !perSample)
             delays[blocks] = schedule_delay_ns(view->clock(), view->firstSample(), view->sampleCount(), wakeNs);
@@ -1118,13 +1123,25 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
     if (static_cast<double>(samples) < settings.minRate * info->sfreq * seconds - 2.0 * static_cast<double>(block))
         errors.emplace_back("measured backend missed the minimum sample rate");
     delays.resize(blocks);
+    const auto jitter = mean_jitter_us(delays);
     std::ranges::sort(delays);
+    JSONObject timing{{"count", blocks},
+                      {"min_us", static_cast<double>(delays.front()) / 1000.0},
+                      {"p50_us", percentile_us(delays, 500)},
+                      {"p95_us", percentile_us(delays, 950)},
+                      {"p99_us", percentile_us(delays, 990)},
+                      {"p999_us", percentile_us(delays, 999)},
+                      {"max_us", static_cast<double>(delays.back()) / 1000.0}};
+    if (jitter)
+        timing.insert("mean_jitter_us", *jitter);
 #if defined(STATICBUILD)
     constexpr auto allocationScope = "linked C++ new, including static backends";
 #else
     constexpr auto allocationScope = "linked C++ new, shared-library coverage not guaranteed";
 #endif
     result.backend = JSONObject{{"seconds", seconds},
+                                {"open_to_first_block_us", std::chrono::duration<double, std::micro>(firstWake - openAt).count()},
+                                {"start_to_first_block_us", std::chrono::duration<double, std::micro>(firstWake - startAt).count()},
                                 {"block_samples", block},
                                 {"blocks", blocks},
                                 {"samples", samples},
@@ -1145,7 +1162,7 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
                                 {"allocations_per_block", static_cast<double>(allocationCount) / static_cast<double>(blocks)},
                                 {feed ? "push_to_wake" : isBoard ? "timestamp_to_wake"
                                                                  : "schedule_to_wake",
-                                 JSONObject{{"count", blocks}, {"min_us", static_cast<double>(delays.front()) / 1000.0}, {"p50_us", percentile_us(delays, 500)}, {"p99_us", percentile_us(delays, 990)}, {"p999_us", percentile_us(delays, 999)}, {"max_us", static_cast<double>(delays.back()) / 1000.0}}}};
+                                 std::move(timing)}};
     if (feed)
         result.backend.insert("pushed", feed->pushed());
     if (!cpuStart || !cpuEnd || *cpuEnd < *cpuStart) {
