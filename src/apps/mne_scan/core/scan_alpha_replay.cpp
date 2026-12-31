@@ -319,6 +319,28 @@ CommandOutcome replay_alpha(const JSONObject& params)
         return invalid("Specify a channel, host clock domain and valid frame grid.");
     }
 
+    // A recorded marker can arrive after a later frame. Index by event ID,
+    // then validate each clock's chronology in frame order below.
+    std::map<std::uint64_t, JSONValue> lslMarkers;
+    for (const auto& raw : params["lsl_markers"].to_array()) {
+        std::optional<double> uncertainty;
+        if (raw.to_object().contains("uncertainty_ns")) {
+            uncertainty = raw["uncertainty_ns"].to_double(-1);
+        }
+        const auto marker = ScanFrameCorrelation::parseLslMarker(raw["fields"].to_array().to_string_list(), raw["timestamp_s"].to_double(-1), raw["domain"].to_std_string(), uncertainty);
+        if (!marker || marker->event > std::numeric_limits<std::int64_t>::max()) {
+            return invalid(std::format("lsl_markers[{}] needs a clock domain, a valid outlet time in seconds and two strings for the logged event ID and label.", lslMarkers.size()));
+        }
+        const auto& reading = marker->observation;
+        JSONObject stamp{{"event", static_cast<std::int64_t>(marker->event)}, {"label", reading.label}, {"domain", reading.domain}, {"ns", reading.time->count()}};
+        if (reading.uncertaintyNs) {
+            stamp.insert("uncertainty_ns", *reading.uncertaintyNs);
+        }
+        if (!lslMarkers.emplace(marker->event, std::move(stamp)).second) {
+            return invalid(std::format("Multiple LSL markers for event {}. Supply one marker per frame.", marker->event));
+        }
+    }
+
     JSONArray frames;
     std::vector<std::int64_t> processing, handoff, presentation, display, loopback, markerOffsets, responses;
     std::vector<std::int64_t> sampleToDecision, sampleToMeasurement, blockSpan, blockToUpdate, arrivalToDecision, queryAge;
@@ -467,9 +489,14 @@ CommandOutcome replay_alpha(const JSONObject& params)
             }
         }
         // Keep external readings in their own clock. Never subtract times across domains.
+        const auto lsl = lslMarkers.extract(event.sequence);
+        if (lsl && slot.to_object().contains("marker")) {
+            return error("has both an inline marker and an LSL marker. Supply just one for this event.");
+        }
+        const auto& marker = lsl ? lsl.mapped() : slot["marker"];
         for (const auto* key : {"presented", "measured", "trigger", "marker"}) {
-            if (slot.to_object().contains(key)) {
-                const auto& stamp = slot[key];
+            const auto& stamp = std::string_view(key) == "marker" ? marker : slot[key];
+            if (!stamp.is_undefined()) {
                 const auto& fields = stamp.to_object();
                 if (fields.contains("event") && (!stamp["event"].is_integer() || stamp["event"] != slot["event"])) {
                     return error("an observation belongs to another event. Match the logged event IDs.");
@@ -507,7 +534,6 @@ CommandOutcome replay_alpha(const JSONObject& params)
         const auto& presented = slot["presented"];
         const auto& measured = slot["measured"];
         const auto& trigger = slot["trigger"];
-        const auto& marker = slot["marker"];
         // A blank is also a submitted frame. Validate its evidence even though
         // it does not contribute to any feedback latency distribution.
         if (presented["domain"].to_string() == domain && presented["ns"].to_integer() < submitted) {
@@ -602,6 +628,9 @@ CommandOutcome replay_alpha(const JSONObject& params)
         }
         frames.append(std::move(row));
     }
+    if (!lslMarkers.empty()) {
+        return invalid(std::format("LSL marker event {} has no slot. Check the logged event IDs and replay interval.", lslMarkers.begin()->first));
+    }
     JSONObject result{{"offline", true}, {"host_domain", domain}, {"channel", params["channel"]}, {"frames", std::move(frames)}, {"late", late}, {"missed", missed}, {"blank", blanks}, {"source_faults", losses}, {"processing_ns", percentiles(processing)}, {"decision_to_submission_ns", percentiles(handoff)}, {"submission_to_presentation_ns", percentiles(presentation)}, {"presentation_to_measurement_ns", percentiles(display)}, {"measurement_minus_trigger_ns", percentiles(loopback)}, {"capture_minus_measurement_ns", percentiles(responses)}};
     result.insert("submission_to_render_ns", percentiles(renderQueue));
     result.insert("render_ns", percentiles(rendering));
@@ -676,7 +705,9 @@ CommandEntry mne::scan_alpha_replay_command()
     auto slot = frame;
     slot.insert("alpha", JSONObject{{"type", "object"}, {"description", "Unmodified alpha_feedback summary, or {} for source loss."}});
     const auto input = object(slot, {"event", "sample", "alpha", "decided_ns", "submitted_ns"});
-    entry.params = object({{"host_domain", text}, {"channel", text}, {"first_ns", natural}, {"period_ns", positive}, {"max_age_ns", positive}, {"filter_delay_ns", natural}, {"slots", array(input)}}, {"host_domain", "channel", "first_ns", "period_ns", "max_age_ns", "slots"});
+    const JSONObject channels{{"type", "array"}, {"items", text}, {"minItems", 2}, {"maxItems", 2}, {"description", "Decimal event ID followed by the marker label, both strings."}};
+    const auto lsl = object({{"domain", text}, {"fields", channels}, {"timestamp_s", JSONObject{{"type", "number"}, {"minimum", 0}, {"description", "Original outlet time in seconds."}}}, {"uncertainty_ns", uncertainty}}, {"domain", "fields", "timestamp_s"});
+    entry.params = object({{"lsl_markers", array(lsl)}, {"host_domain", text}, {"channel", text}, {"first_ns", natural}, {"period_ns", positive}, {"max_age_ns", positive}, {"filter_delay_ns", natural}, {"slots", array(input)}}, {"host_domain", "channel", "first_ns", "period_ns", "max_age_ns", "slots"});
     for (const auto* key : {"window_span_ns", "block_tail_samples", "block_tail_span_ns", "block_to_update_ns", "age_ns"}) {
         frame.insert(key, natural);
     }

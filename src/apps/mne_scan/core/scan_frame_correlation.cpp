@@ -245,18 +245,18 @@ bool ScanFrameCorrelation::observe(std::uint64_t event, Kind kind, Observation o
 
 //=============================================================================================================
 
-bool ScanFrameCorrelation::observeLslMarker(std::span<const std::string> fields, double seconds, std::string domain,
-                                            std::optional<double> uncertaintyNs)
+std::optional<ScanFrameCorrelation::LslMarker> ScanFrameCorrelation::parseLslMarker(std::span<const std::string> fields, double seconds, std::string domain,
+                                                                                    std::optional<double> uncertaintyNs)
 {
-    if (fields.size() != 2 || fields[0].empty() || fields[1].empty() || !std::isfinite(seconds) || seconds < 0) {
-        return false;
+    if (domain.empty() || !valid_uncertainty(uncertaintyNs) || fields.size() != 2 || fields[0].empty() || fields[1].empty() || !std::isfinite(seconds) || seconds < 0) {
+        return std::nullopt;
     }
     const auto* begin = fields[0].data();
     const auto* end = begin + fields[0].size();
     std::uint64_t id = 0;
     const auto parsed = std::from_chars(begin, end, id);
     if (parsed.ec != std::errc{} || parsed.ptr != end || !id) {
-        return false;
+        return std::nullopt;
     }
     // Preserve fractional seconds when the absolute timestamp in ns
     // exceeds double's exact integer range. Keep the original clock.
@@ -265,10 +265,19 @@ bool ScanFrameCorrelation::observeLslMarker(std::span<const std::string> fields,
     double whole = 0;
     const auto fraction = std::llround(std::modf(seconds, &whole) * unit);
     if (whole > static_cast<double>((high - fraction) / unit)) {
-        return false;
+        return std::nullopt;
     }
     const auto ns = std::chrono::nanoseconds{static_cast<std::int64_t>(whole) * unit + fraction};
-    return observe(id, Kind::Marker, {std::move(domain), ns, uncertaintyNs, {}, fields[1]});
+    return LslMarker{id, {std::move(domain), ns, uncertaintyNs, {}, fields[1]}};
+}
+
+//=============================================================================================================
+
+bool ScanFrameCorrelation::observeLslMarker(std::span<const std::string> fields, double seconds, std::string domain,
+                                            std::optional<double> uncertaintyNs)
+{
+    auto marker = parseLslMarker(fields, seconds, std::move(domain), uncertaintyNs);
+    return marker && observe(marker->event, Kind::Marker, std::move(marker->observation));
 }
 
 //=============================================================================================================

@@ -150,6 +150,17 @@ public:
      */
     [[nodiscard]] bool observe(std::uint64_t event, Kind kind, Observation observation);
 
+    /** A decoded two-channel LSL marker in the original outlet clock. @since 3.0.0 */
+    struct LslMarker
+    {
+        std::uint64_t event;
+        Observation observation;
+    };
+
+    /** Decode an LSL sample as in observeLslMarker() before its frame is available. @since 3.0.0 */
+    [[nodiscard]] static std::optional<LslMarker> parseLslMarker(std::span<const std::string> fields, double seconds, std::string domain,
+                                                                 std::optional<double> uncertaintyNs = {});
+
     /**
      * Match one LSLStreamInlet::pull_chunk_string() sample to a pending event.
      * @param[in] fields   Exactly two channels, decimal Scan event ID and a nonempty label.

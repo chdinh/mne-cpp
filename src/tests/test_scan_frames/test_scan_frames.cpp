@@ -1352,6 +1352,60 @@ public:
         MNE_VERIFY(!pending.observeLslMarker(earlier, seconds, "remote"));
     }
 
+    void lslMarkerReplay()
+    {
+        CommandRegistry registry;
+        auto command = scan_alpha_replay_command();
+        MNE_VERIFY(registry.add(command));
+        auto params = command.examples.front();
+        auto one = params["slots"][0].to_object();
+        auto two = one;
+        // Two adjacent IDs above 2^53 can compare equal after a double conversion.
+        constexpr std::int64_t id = 9'007'199'254'740'995LL;
+        one["event"] = id;
+        two["event"] = id + 1;
+        one["measured"] = JSONObject{{"domain", "probe"}, {"ns", 1'024'124'999'975LL}};
+        two["measured"] = JSONObject{{"domain", "probe"}, {"ns", 1'024'375'000'045LL}};
+        auto alpha = two["alpha"].to_object();
+        alpha["sample"] = 299;
+        alpha["version"] = 9;
+        two["alpha"] = alpha;
+        two["sample"] = 299;
+        two["processing_start_ns"] = 254'000'000;
+        two["decided_ns"] = 255'000'000;
+        two["submitted_ns"] = 260'000'000;
+        const JSONObject a{{"domain", "probe"}, {"timestamp_s", 1024.125}, {"fields", JSONArray{"9007199254740995", "cue:left"}}};
+        const JSONObject b{{"domain", "probe"}, {"timestamp_s", 1024.375}, {"fields", JSONArray{"9007199254740996", "cue:right"}}, {"uncertainty_ns", 1.5}};
+        const auto run = [&](const JSONObject& late) {
+            params["slots"] = JSONArray{one, two};
+            params["lsl_markers"] = JSONArray{late, a};
+            return registry.invoke(command.id, params);
+        };
+        const auto result = run(b);
+        MNE_VERIFY(result && check_json_schema(*result, command.result).empty());
+        const auto& frames = (*result)["frames"];
+        MNE_COMPARE(frames[0]["marker"]["event"].to_integer(), id);
+        MNE_COMPARE(frames[1]["marker"]["event"].to_integer(), id + 1);
+        MNE_COMPARE(frames[0]["marker"]["label"].to_std_string(), "cue:left");
+        MNE_COMPARE(frames[1]["marker"]["label"].to_std_string(), "cue:right");
+        MNE_VERIFY(frames[0]["marker"]["uncertainty_ns"].is_undefined());
+        MNE_COMPARE(frames[1]["marker"]["uncertainty_ns"].to_double(), 1.5);
+        MNE_COMPARE((*result)["measurement_minus_marker_ns"]["p50"].to_integer(), -25);
+        MNE_COMPARE((*result)["measurement_minus_marker_ns"]["p99"].to_integer(), 45);
+        auto edited = b;
+        edited["timestamp_s"] = 0.125;
+        MNE_VERIFY(!run(edited));
+        edited["domain"] = "reset";
+        const auto reset = run(edited);
+        MNE_VERIFY(reset && (*reset)["measurement_minus_marker_ns"]["count"].to_integer() == 1);
+        for (const auto& fields : {JSONArray{"09007199254740995", "duplicate"}, JSONArray{"1", "unknown"}, JSONArray{"9223372036854775808", "overflow"}, JSONArray{"9007199254740996", ""}, JSONArray{"9007199254740996"}, JSONArray{id + 1, "numeric"}}) {
+            edited["fields"] = fields;
+            MNE_VERIFY(!run(edited));
+        }
+        two["marker"] = JSONObject{{"domain", "probe"}, {"ns", 100}, {"label", "duplicate"}};
+        MNE_VERIFY(!run(b));
+    }
+
     void operatorAndStop()
     {
         Schedule schedule;
@@ -1373,4 +1427,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(chronology), MNE_TEST(triggerEvidence), MNE_TEST(observationResets), MNE_TEST(calibrationGrid), MNE_TEST(lslMarkers), MNE_TEST(operatorAndStop))
+MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(chronology), MNE_TEST(triggerEvidence), MNE_TEST(observationResets), MNE_TEST(calibrationGrid), MNE_TEST(lslMarkers), MNE_TEST(lslMarkerReplay), MNE_TEST(operatorAndStop))

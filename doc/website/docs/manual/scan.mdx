@@ -178,6 +178,25 @@ or marker followed the measured onset. Keep `uncertainty_ns` with the timestamp
 it describes. The slot also accepts `requested_uncertainty_ns`,
 `decided_uncertainty_ns` and `submitted_uncertainty_ns`. Omit unknown values.
 
+#### Match recorded LSL markers
+
+If the recorder kept a two-channel string stream, put `lsl_markers` alongside
+`slots` in the alpha replay input. Keep each timestamp in seconds on the
+original outlet clock. The two strings are the event ID and label.
+
+```json
+{
+  "lsl_markers": [
+    {"domain": "probe", "fields": ["9", "cue:left"], "timestamp_s": 1024.125}
+  ]
+}
+```
+
+Arrival order does not matter. Each ID must match one slot. Remove duplicate
+records and omit the inline `marker` for that slot. Scan reports the marker
+time in integer nanoseconds. Only a `measured` onset on the same clock
+contributes to the signed marker offset. Use a new domain after a clock reset.
+
 #### Check for missing triggers
 
 For inputs without a stimulus channel, check `observe.status.trigger_readers` during

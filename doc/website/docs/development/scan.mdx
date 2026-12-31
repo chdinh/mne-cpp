@@ -187,6 +187,14 @@ channel to the logged sequence using integer parsing, never a floating-point
 conversion. Keep the second channel as `label`. Use `time_correction()` only
 when explicitly aligning clocks. Unknown uncertainty stays unknown.
 
+For offline `scan.alpha.replay`, append one entry per recorded sample to the
+optional top-level `lsl_markers` array. Use `markers[i]` as `fields`, `times[i]`
+as `timestamp_s` and `outletDomain` as `domain`. Include `uncertainty_ns` if
+known. The same decoder validates the event ID and rounds the fractional
+second to nanoseconds. Replay checks for a backwards clock in frame order
+and rejects unknown IDs or duplicates, including inline markers for the same
+event. The replay input uses signed 64-bit JSON integers for slot IDs.
+
 ## THINGS-EEG replay
 
 `test_scan_frames_things_eeg` runs automatically in CTest whenever Scan core is built. It uses the original
