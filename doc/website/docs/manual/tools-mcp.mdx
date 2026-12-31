@@ -286,6 +286,26 @@ The descriptions are remembered per executable and modification time in `<settin
   `mne_rt_server`) and the gateway itself: acquisition goes through MNE Scan, where agents act only with the operator's grant.
 - **Licences.** An agent cannot accept a licence for the user. The gateway refuses the `accept-license` argument.
 
+## Analysis skills
+
+The gateway advertises the [MCP Skills extension](https://modelcontextprotocol.io/extensions/skills/overview)
+as `io.modelcontextprotocol/skills`. Two read-only procedures are available.
+
+| Skill | When to use it |
+|---|---|
+| `mne-inspect-raw` | Check the sample clock, channel metadata and a calibrated preview through `mne_data`. Supply an explicit read root. |
+| `mne-auditory-averages` | Check condition labels, trial counts, channel types and the epoch interval with `mne_tool_evoked_data_summary`. |
+
+Use `skills/list` to discover the procedures and `skills/get` to look up one by its exact URI, such as
+`skill://mne-inspect-raw/SKILL.md`. A client can request the Markdown with `resources/read` after selection.
+Verify the byte count and SHA-256 digest against the selected skill's manifest before using the instructions.
+Clients without extension support can use the same files in `resources/skills/` in the installation.
+Installing the gateway leaves client configuration, file permissions and acquisition controls unchanged.
+
+To try the examples, set `--read-root` to the `MEG/sample` folder of `mne-cpp-test-data`.
+The preview uses the first 128 samples of `EEG 001` in `sample_audvis_trunc_raw.fif`.
+The average check reads all four conditions of `sample_audvis-ave.fif`.
+
 ## Resources
 
 | URI | Content |

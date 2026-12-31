@@ -644,6 +644,10 @@ With an explicit `--read-root`, `mne_data` registers `data.open`, `data.inspect`
 enables `data.save` for copies of self-contained recordings. These handles use the
 raw readers directly and leave running applications untouched.
 
+The gateway publishes two installed [analysis skills](../manual/tools-mcp.mdx#analysis-skills)
+through `skills/list`, `skills/get` and `resources/read`. Clients can inspect raw
+recordings and check evoked averages without changing any acquisition setting.
+
 Through the same gateway (D50) every application of the manifest is one tool
 `mne_app_<name>` (`command` and its `params`, typed per command) known from its
 `--registry-json` before it runs; a call starts it headless on demand

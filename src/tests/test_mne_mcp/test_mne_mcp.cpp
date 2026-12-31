@@ -22,6 +22,7 @@
 #include <mne/base/byte_stream.h>
 #include <mne/base/json.h>
 #include <mne/base/process.h>
+#include <mne/base/sha256.h>
 #include <mne/base/string_utils.h>
 #include <mne/core/annotations.h>
 #include <mne/engine/application_instance.h>
@@ -556,6 +557,7 @@ public:
     void commandLine();
     void dispatchesInstalledCommands();
     void readsLocalRecordings();
+    void discoversAnalysisSkills();
     void configuresClients();
     void listsToolsWithoutApplications();
     void checksProtocolVersionsAndMessages();
@@ -757,6 +759,47 @@ void TestMneMcp::readsLocalRecordings()
     MNE_VERIFY(readOnly.start({"mcp", "--no-apps", "--tools-dir", utf8_from_path(empty.path()), "--read-root", utf8_from_path(readable.path())}, true, "mne"));
     MNE_COMPARE(error_code(readOnly.call("mne_data", save)), std::string("forbidden"));
     MNE_COMPARE(readOnly.finish(), 0);
+}
+
+//=============================================================================================================
+
+void TestMneMcp::discoversAnalysisSkills()
+{
+    Gateway gateway;
+    MNE_VERIFY(gateway.start({"mcp", "--no-cache"}, false, "mne"));
+    const auto discover = gateway.request("server/discover");
+    const auto capabilities = discover["result"]["capabilities"];
+    MNE_VERIFY(capabilities["resources"].is_object());
+    MNE_VERIFY(capabilities["extensions"]["io.modelcontextprotocol/skills"].is_object());
+    const auto direct = gateway.request("skills/get", JSONObject{{"uri", "skill://mne-inspect-raw/SKILL.md"}});
+    MNE_COMPARE(direct["result"]["skill"]["frontmatter"]["name"].to_std_string(), std::string("mne-inspect-raw"));
+    const auto listed = gateway.request("skills/list");
+    MNE_COMPARE(listed["result"]["resultType"].to_std_string(), std::string("complete"));
+    const auto entries = listed["result"]["skills"].to_array();
+    MNE_COMPARE(entries.size(), std::size_t{2});
+    for (const auto& entry : entries) {
+        const auto uri = entry["uri"].to_std_string();
+        const auto name = entry["frontmatter"]["name"].to_std_string();
+        MNE_COMPARE(uri, "skill://" + name + "/SKILL.md");
+        const auto single = gateway.request("skills/get", JSONObject{{"uri", uri}});
+        MNE_VERIFY(single["result"]["skill"] == entry);
+        const auto document = gateway.request("resources/read", JSONObject{{"uri", uri}});
+        const auto content = document["result"]["contents"][0].to_object();
+        MNE_COMPARE(content["uri"].to_std_string(), uri);
+        MNE_COMPARE(content["mimeType"].to_std_string(), std::string("text/markdown"));
+        const auto text = content["text"].to_std_string();
+        MNE_VERIFY(text.starts_with("---\nname: " + name + "\ndescription: " + entry["frontmatter"]["description"].to_std_string() + "\n---\n"));
+        MNE_COMPARE(entry["resources"].to_array().size(), std::size_t{1});
+        const auto resource = entry["resources"][0].to_object();
+        MNE_COMPARE(resource["uri"].to_std_string(), uri);
+        MNE_COMPARE(resource["size"].to_integer(), static_cast<std::int64_t>(text.size()));
+        MNE_COMPARE(resource["digest"].to_std_string(), "sha256:" + mne::to_hex(mne::SHA256::hash(text)));
+    }
+    for (const auto* method : {"skills/get", "resources/read"}) {
+        const auto refused = gateway.request(method, JSONObject{{"uri", "skill://mne-inspect-raw/../SKILL.md"}});
+        MNE_COMPARE(refused["error"]["code"].to_integer(), std::int64_t{-32602});
+    }
+    MNE_COMPARE(gateway.finish(), 0);
 }
 
 //=============================================================================================================
@@ -1843,4 +1886,4 @@ void TestMneMcp::reportsBrokenToolsAndApplications()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))
+MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(discoversAnalysisSkills), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))

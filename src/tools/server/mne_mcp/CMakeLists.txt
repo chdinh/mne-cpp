@@ -23,6 +23,22 @@ add_library(mne_mcp_objects OBJECT
     tool_catalog.h
 )
 
+# Serve only reviewed, installed skills. Embed the same normalized bytes so a client cannot redirect a
+# resource URI to the filesystem or substitute instructions through a writable data directory.
+set(skill_table "")
+foreach(skill IN ITEMS mne-auditory-averages mne-inspect-raw)
+    set(skill_input "${CMAKE_CURRENT_SOURCE_DIR}/../../../../resources/skills/${skill}/SKILL.md")
+    set(skill_file "${CMAKE_CURRENT_BINARY_DIR}/skills/${skill}/SKILL.md")
+    configure_file("${skill_input}" "${skill_file}" @ONLY NEWLINE_STYLE UNIX)
+    file(READ "${skill_file}" skill_text)
+    if(NOT skill_text MATCHES "^---\nname: ${skill}\ndescription: ([^\n]+)\n---\n")
+        message(FATAL_ERROR "Unexpected skill frontmatter in ${skill_input}")
+    endif()
+    string(APPEND skill_table "    {\"${skill}\", R\"mne(${CMAKE_MATCH_1})mne\", R\"mne(${skill_text})mne\"},\n")
+    install(FILES "${skill_file}" DESTINATION "resources/skills/${skill}" COMPONENT applications)
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mcp_skills.inc" CONTENT "${skill_table}" @ONLY NEWLINE_STYLE UNIX)
+target_include_directories(mne_mcp_objects PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(mne_mcp_objects PUBLIC mne_engine mne_base mne_core mne_io mne_math)
 # The general consumer precompiler skips object targets.
 if(MNE_PRECOMPILED_HEADERS)

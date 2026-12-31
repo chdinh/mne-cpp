@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "mcp_server.h"
+#include <mne/base/base.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -45,6 +46,32 @@ namespace
 
 constexpr const char* kModern = "2026-07-28";
 constexpr std::array<const char*, 4> kLegacy{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"};
+
+constexpr const char* kSkillsExtension = "io.modelcontextprotocol/skills";
+constexpr std::int64_t kSkillTtl = 300000;
+
+/** A single-document Agent Skill. Its entry covers exactly the bytes served by resources/read. */
+struct Skill
+{
+    std::string_view name;
+    std::string_view description;
+    std::string_view markdown;
+
+    [[nodiscard]] std::string uri() const
+    {
+        return std::format("skill://{}/SKILL.md", name);
+    }
+
+    [[nodiscard]] JSONObject entry() const
+    {
+        const JSONObject resource{{"uri", uri()}, {"digest", "sha256:" + to_hex(SHA256::hash(markdown))}, {"size", static_cast<std::int64_t>(markdown.size())}};
+        return JSONObject{{"uri", uri()}, {"frontmatter", JSONObject{{"name", std::string(name)}, {"description", std::string(description)}}}, {"resources", JSONArray{resource}}};
+    }
+};
+
+constexpr Skill kSkills[] = {
+#include "mcp_skills.inc"
+};
 
 constexpr const char* kTasksExtension = "io.modelcontextprotocol/tasks";
 constexpr std::int64_t kTaskTtl = 3600000;
@@ -322,6 +349,31 @@ void MCPServer::serve(const JSONValue& id, const std::string& method, const JSON
         send_result(id, JSONObject{{"supportedVersions", JSONArray::from_string_list(supported_versions())}, {"capabilities", capabilities()}, {"instructions", kInstructions}, {"ttlMs", kDiscoverTtl}, {"cacheScope", "private"}});
     } else if (method == "ping") {
         send_result(id, JSONObject());
+    } else if (method == "skills/list") {
+        if (params.contains("cursor")) {
+            send_error(id, kInvalidParams, "The complete skill list fits on one page. Omit cursor.");
+            return;
+        }
+        JSONArray list;
+        for (const Skill& skill : kSkills) {
+            list.append(skill.entry());
+        }
+        send_result(id, JSONObject{{"skills", list}, {"ttlMs", kSkillTtl}, {"cacheScope", "public"}});
+    } else if (method == "skills/get" || (method == "resources/read" && params["uri"].to_string().starts_with("skill://"))) {
+        const auto uri = params["uri"].to_string();
+        const auto skill = std::ranges::find_if(kSkills, [uri](const Skill& item) { return item.uri() == uri; });
+        if (skill == std::end(kSkills)) {
+            send_error(id, kInvalidParams, "Unknown skill URI. Use the exact uri from skills/list.");
+            return;
+        }
+        JSONObject result{{"ttlMs", kSkillTtl}, {"cacheScope", "public"}};
+        if (method == "skills/get") {
+            result.insert("skill", skill->entry());
+        } else {
+            const JSONObject content{{"uri", skill->uri()}, {"mimeType", "text/markdown"}, {"text", std::string(skill->markdown)}};
+            result.insert("contents", JSONArray{content});
+        }
+        send_result(id, result);
     } else if (method == "tools/list") {
         send_result(id, JSONObject{{"tools", m_catalog.tools()}, {"ttlMs", kListTtl}, {"cacheScope", "private"}});
     } else if (method == "resources/list") {
@@ -694,7 +746,7 @@ JSONObject MCPServer::capabilities() const
 {
     return JSONObject{{"tools", JSONObject{{"listChanged", true}}},
                       {"resources", JSONObject{{"listChanged", true}, {"subscribe", true}}},
-                      {"extensions", JSONObject{{kTasksExtension, JSONObject()}}}};
+                      {"extensions", JSONObject{{kTasksExtension, JSONObject()}, {kSkillsExtension, JSONObject{}}}}};
 }
 
 //=============================================================================================================
