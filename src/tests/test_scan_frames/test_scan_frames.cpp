@@ -732,13 +732,32 @@ public:
         MNE_COMPARE(row["sample_clock"]["uncertainty_ns"].to_double(), 37.5);
         MNE_COMPARE((*report)["estimated_sample_to_decision_ns"]["p50"].to_integer(), 5'000'000);
         MNE_COMPARE((*report)["estimated_sample_to_measurement_ns"]["p999"].to_integer(), 22'000'000);
+        MNE_VERIFY(!row.to_object().contains("estimated_block_arrival_ns"));
+        MNE_COMPARE((*report)["estimated_block_arrival_to_decision_ns"]["count"].to_integer(-1), 0);
+        // No tail count in the saved summary. The decision sample still has to
+        // cross the host boundary before it can enter the meter.
+        auto shifted = *input;
+        shifted["anchor_host_ns"] = clock.anchorHostNs + 4'750'000;
+        MNE_VERIFY(run(shifted));
+        shifted["anchor_host_ns"] = clock.anchorHostNs + 4'750'001;
+        MNE_VERIFY(!run(shifted));
         auto delayed = alpha;
         delayed["block_tail_samples"] = 1; // One 100 Hz sample cannot arrive in the 5 ms available.
         slot["alpha"] = delayed;
         MNE_VERIFY(!run(*input));
+        // Shift the clock 15 ms earlier. The extra sample adds 1/100.01 s,
+        // or 9,999,000 ns to the arrival, independently of the nominal span.
+        shifted["anchor_host_ns"] = clock.anchorHostNs - 15'000'000;
+        const auto drifted = run(shifted);
+        MNE_VERIFY(drifted && check_json_schema(*drifted, command.result).empty());
+        MNE_COMPARE((*drifted)["frames"][0]["estimated_block_arrival_ns"].to_integer(), origin - 14'751'000);
+        MNE_COMPARE((*drifted)["estimated_block_arrival_to_decision_ns"]["p50"].to_integer(), 9'751'000);
+        MNE_COMPARE((*drifted)["block_tail_span_ns"]["p50"].to_integer(), 10'000'000);
         delayed["block_tail_samples"] = 0;
         slot["alpha"] = delayed;
-        MNE_VERIFY(run(*input));
+        const auto zeroTail = run(*input);
+        MNE_VERIFY(zeroTail);
+        MNE_COMPARE((*zeroTail)["estimated_block_arrival_to_decision_ns"]["p999"].to_integer(), 4'750'000);
         slot["alpha"] = alpha;
         slot["measured"] = JSONObject{{"domain", "photodiode"}, {"ns", 5}};
         const auto remote = run(*input);

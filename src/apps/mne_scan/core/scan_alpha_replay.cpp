@@ -295,7 +295,7 @@ CommandOutcome replay_alpha(const JSONObject& params)
 
     JSONArray frames;
     std::vector<std::int64_t> processing, handoff, presentation, display, loopback, markerOffsets, responses;
-    std::vector<std::int64_t> sampleToDecision, sampleToMeasurement, blockSpan, blockToUpdate, queryAge;
+    std::vector<std::int64_t> sampleToDecision, sampleToMeasurement, blockSpan, blockToUpdate, arrivalToDecision, queryAge;
     std::vector<std::int64_t> renderQueue, rendering, renderToPresentation;
     int renderMisses = 0;
     // Arrival order is irrelevant here: the input slots are in logged frame order.
@@ -416,10 +416,6 @@ CommandOutcome replay_alpha(const JSONObject& params)
                     (clock && event.sample + tail >= committed)) {
                     return error("alpha block tail must fit on the sample grid and within the saved input clock snapshot.");
                 }
-                if (clock && clock->source != ClockSource::Nominal &&
-                    clock->physicalNs(static_cast<std::uint64_t>(event.sample + tail)) > decided - clock->pipelineDelayNs) {
-                    return error("input clock places the arrival of the block's last sample after the decision.");
-                }
                 const auto ns = static_cast<std::int64_t>(std::llround(span));
                 row.insert("block_tail_span_ns", ns);
                 blockSpan.push_back(ns);
@@ -534,8 +530,24 @@ CommandOutcome replay_alpha(const JSONObject& params)
                 return error("input sample time cannot be represented on this host clock.");
             }
             const auto estimate = time->time_since_epoch().count();
-            if (estimate > decided || (previousEstimate && estimate <= *previousEstimate)) {
-                return error("input clock jumps backward or puts this sample after its decision. Check the run and clock alignment.");
+            if (previousEstimate && estimate <= *previousEstimate) {
+                return error("input clock does not advance between decisions. Check the run and clock alignment.");
+            }
+            // Even older summaries without a block tail require the decision
+            // sample to have arrived. Compare before adding the input delay.
+            const auto latest = decided - clock->pipelineDelayNs;
+            if (estimate > latest) {
+                return error("input clock places sample arrival after the decision. Check the pipeline delay and host clock.");
+            }
+            if (alpha.contains("block_tail_samples")) {
+                const auto last = event.sample + alpha["block_tail_samples"].to_integer();
+                const auto end = clock->physicalNs(static_cast<std::uint64_t>(last));
+                if (end < estimate || end > latest) {
+                    return error("input clock puts the block end before the decision sample or its arrival after the decision.");
+                }
+                const auto arrival = end + clock->pipelineDelayNs;
+                row.insert("estimated_block_arrival_ns", arrival);
+                arrivalToDecision.push_back(decided - arrival);
             }
             previousEstimate = estimate;
             row.insert("estimated_sample_ns", estimate);
@@ -574,6 +586,7 @@ CommandOutcome replay_alpha(const JSONObject& params)
     result.insert("block_to_update_ns", percentiles(blockToUpdate));
     result.insert("age_ns", percentiles(queryAge));
     result.insert("measurement_minus_marker_ns", percentiles(markerOffsets));
+    result.insert("estimated_block_arrival_to_decision_ns", percentiles(arrivalToDecision));
     result.insert("estimated_sample_to_decision_ns", percentiles(sampleToDecision));
     result.insert("estimated_sample_to_measurement_ns", percentiles(sampleToMeasurement));
     if (rate > 0) {
@@ -644,6 +657,7 @@ CommandEntry mne::scan_alpha_replay_command()
     }
     frame.insert("baseline", JSONObject{{"type", "string"}, {"enum", JSONArray{"frozen", "sliding"}}});
     frame.insert("render_missed", JSONObject{{"type", "boolean"}});
+    frame.insert("estimated_block_arrival_ns", natural);
     frame.insert("estimated_sample_ns", natural);
     frame.insert("requested_ns", natural);
     frame.insert("status", text);
@@ -659,6 +673,7 @@ CommandEntry mne::scan_alpha_replay_command()
     report.insert("block_to_update_ns", stats);
     report.insert("age_ns", stats);
     report.insert("measurement_minus_marker_ns", stats);
+    report.insert("estimated_block_arrival_to_decision_ns", stats);
     report.insert("estimated_sample_to_decision_ns", stats);
     report.insert("estimated_sample_to_measurement_ns", stats);
     const auto required = JSONArray::from_string_list(report.keys());

@@ -153,7 +153,14 @@ trigger and photodiode timestamps in their own domains.
 - `estimated_sample_to_decision_ns` includes acquisition and processing. The separate
   `estimated_sample_to_measurement_ns` distribution also needs a measured onset in the
   same host domain. Both report counts and nearest-rank p50, p99 and p99.9 in nanoseconds.
-- Nominal clocks, including accelerated file replay, contribute to neither estimate.
+- Supply `block_tail_samples` in the original alpha summary to get
+  `estimated_block_arrival_ns`. This projects the block's last sample to the
+  host boundary using the drift-corrected clock. The distribution
+  `estimated_block_arrival_to_decision_ns` includes any queueing and processing
+  after that arrival. A missing tail count leaves the estimate absent.
+  Replay checks that the decision sample itself could have arrived in time
+  even if the full block length is unknown.
+- Nominal clocks, including accelerated file replay, contribute to none of these estimates.
   Missing snapshots stay missing. A host timestamp alone cannot establish photon onset
   or certify end-to-end hardware latency.
 
