@@ -90,6 +90,7 @@ public:
         std::string title{"MNE-CPP"};     /**< serverInfo title. */
         std::string version{};            /**< serverInfo version. */
         bool browser_apps = false;        /**< Offer the optional WebAssembly launcher to the client. */
+        bool analysis_skills = true;      /**< Serve the MNE analysis skills; disable when embedding a different tool catalogue. */
         std::filesystem::path call_log{}; /**< When set, one JSON line per tools/call is appended to it (log_call()). */
     };
 

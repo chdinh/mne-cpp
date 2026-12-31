@@ -8,7 +8,6 @@ cmake_minimum_required(VERSION 3.14)
 project(mne_mcp LANGUAGES CXX)
 
 add_library(mne_mcp_objects OBJECT
-    main.cpp
     applications.cpp
     applications.h
     cli_tools.cpp
@@ -43,13 +42,22 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mcp_skills.inc" CONTENT "${sk
 configure_file(browser.html "${CMAKE_CURRENT_BINARY_DIR}/mcp_browser.html" COPYONLY)
 file(READ "${CMAKE_CURRENT_BINARY_DIR}/mcp_browser.html" browser_html)
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mcp_browser.inc" CONTENT "R\"mne(@browser_html@)mne\"" @ONLY NEWLINE_STYLE UNIX)
-target_include_directories(mne_mcp_objects PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(mne_mcp_objects PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>" PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(mne_mcp_objects PUBLIC mne_engine mne_base mne_core mne_io mne_math)
 # The general consumer precompiler skips object targets.
 if(MNE_PRECOMPILED_HEADERS)
     target_precompile_headers(mne_mcp_objects PRIVATE <mne/base/base.h> <mne/engine/engine.h>)
 endif()
 
+if(NOT BUILD_SHARED_LIBS)
+    target_compile_definitions(mne_mcp_objects PUBLIC STATICBUILD)
+endif()
+
+if(NOT BUILD_APPLICATIONS OR NOT BUILD_TOOLS)
+    return()
+endif()
+
+target_sources(mne_mcp_objects PRIVATE main.cpp)
 add_executable(mne_mcp entry.cpp)
 target_link_libraries(mne_mcp PRIVATE mne_mcp_objects)
 
@@ -57,10 +65,6 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
     MACOSX_BUNDLE FALSE
     WIN32_EXECUTABLE FALSE
 )
-
-if(NOT BUILD_SHARED_LIBS)
-    target_compile_definitions(mne_mcp_objects PUBLIC STATICBUILD)
-endif()
 
 install(TARGETS ${PROJECT_NAME}
     RUNTIME DESTINATION bin COMPONENT applications
