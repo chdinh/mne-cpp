@@ -148,7 +148,7 @@ void fill(CommandRegistry& registry)
     gain.id = "devices/amp/gain";
     gain.kind = CommandKind::Parameter;
     gain.effects = EffectConfigure;
-    gain.params = JSONObject{{"type", "object"}, {"properties", JSONObject{{"value", JSONObject{{"type", "number"}}}}}, {"additionalProperties", false}};
+    gain.params = JSONObject{{"type", "object"}, {"properties", JSONObject{{"value", JSONObject{{"type", "number"}, {"default", 7.0}}}}}, {"additionalProperties", false}};
     gain.handler = [value](const JSONObject& params) -> CommandOutcome {
         if (params.contains("value")) {
             value->store(params["value"].to_double());
@@ -336,7 +336,13 @@ void TestEngineControlChannel::keepsAgentsObservingUntilTheOperatorGrants()
     MNE_VERIFY(agent && operatorClient);
 
     MNE_VERIFY((*agent)->call("test.echo", JSONObject{{"text", "look"}}));
-    MNE_VERIFY((*agent)->call("devices/amp/gain")); // reading a parameter observes
+    const auto initialGain = (*agent)->call("devices/amp/gain");
+    MNE_VERIFY(initialGain);
+    MNE_COMPARE((*initialGain)["value"].to_double(), 1.0); // observing must not apply the schema default of 7
+    const auto gainEntry = registry.find("devices/amp/gain");
+    MNE_VERIFY(gainEntry);
+    MNE_COMPARE(gainEntry->ui_hints["default"].to_double(), 7.0);
+    MNE_VERIFY(!gainEntry->params["properties"]["value"].to_object().contains("default"));
     const CommandOutcome refused = (*agent)->call("test.set");
     MNE_VERIFY(!refused);
     MNE_COMPARE(refused.error().code, std::string("forbidden"));
@@ -348,7 +354,18 @@ void TestEngineControlChannel::keepsAgentsObservingUntilTheOperatorGrants()
     MNE_COMPARE((*agent)->call("control.grant").error().code, std::string("forbidden"));
     MNE_VERIFY(!(*server)->agents_may_act());
 
+    // Malformed operator choices must neither change consent nor produce a change receipt.
     ControlTrace consent;
+    for (const auto* method : {"control.grant", "control.revoke", "control.remember"}) {
+        for (const auto& invalid : {JSONObject{{"always", "false"}}, JSONObject{{"alway", true}}, JSONObject{{"always", true}, {"extra", 1}}}) {
+            const auto response = (*operatorClient)->call(method, invalid, 5s, consent);
+            MNE_VERIFY(!response && response.error().code == "invalid_params");
+            MNE_VERIFY(consent.trace_id == 0);
+        }
+    }
+    const auto missingChoice = (*operatorClient)->call("control.remember");
+    MNE_VERIFY(!missingChoice && missingChoice.error().code == "invalid_params");
+    MNE_VERIFY(!(*server)->agents_may_act());
     MNE_VERIFY((*operatorClient)->call("control.grant", {}, 5s, consent));
     MNE_VERIFY((*server)->agents_may_act());
     ControlTrace setting;
@@ -358,7 +375,9 @@ void TestEngineControlChannel::keepsAgentsObservingUntilTheOperatorGrants()
     MNE_VERIFY(gain);
     MNE_COMPARE(gain->to_object()["value"].to_double(), 3.0);
     auto reused = gainTrace;
-    MNE_VERIFY((*agent)->call("devices/amp/gain", {}, 5s, reused));
+    const auto observed = (*agent)->call("devices/amp/gain", {}, 5s, reused);
+    MNE_VERIFY(observed);
+    MNE_COMPARE((*observed)["value"].to_double(), 3.0);
     MNE_VERIFY(reused.client_id == 0 && reused.trace_id == 0);
     MNE_VERIFY((*operatorClient)->call("control.revoke"));
     reused = gainTrace;

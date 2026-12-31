@@ -720,6 +720,18 @@ EngineExpected<void> CommandRegistry::add_all(std::vector<CommandEntry> entries,
         if (entry.params.empty()) {
             entry.params = object_schema(JSONObject());
         }
+        // The control channel authorizes a parameter read by the absence of "value". A schema
+        // default must not turn it into an unreported write. Keep that default as a UI hint.
+        if (entry.kind == CommandKind::Parameter && entry.params["properties"]["value"].to_object().contains("default")) {
+            auto properties = entry.params["properties"].to_object();
+            auto value = properties["value"].to_object();
+            if (!entry.ui_hints.contains("default")) {
+                entry.ui_hints.insert("default", value["default"]);
+            }
+            value.remove("default");
+            properties.insert("value", value);
+            entry.params.insert("properties", properties);
+        }
         for (const JSONObject& example : entry.examples) {
             const std::vector<std::string> problems = check_json_schema(example, entry.params);
             if (!problems.empty()) {

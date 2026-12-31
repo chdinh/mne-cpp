@@ -491,6 +491,9 @@ std::optional<JSONObject> ControlServer::Impl::dispatch(Connection& connection, 
         if (client.kind != ControlClientKind::Operator) {
             return error_message(id, {"forbidden", "only an operator may grant or revoke access", "ask the operator at the acquisition computer"});
         }
+        if (!params.empty() && (params.size() != 1 || !params["always"].is_bool())) {
+            return error_message(id, {"invalid_params", "grant and revoke accept only an optional boolean 'always'", "omit it for the current session or send true to remember the choice"});
+        }
         if (std::optional<CommandError> refused = set_access(method == "control.grant", params["always"].to_bool(false), client, &trace)) {
             return error_message(id, *refused);
         }
@@ -500,6 +503,9 @@ std::optional<JSONObject> ControlServer::Impl::dispatch(Connection& connection, 
         // grant of this session
         if (client.kind != ControlClientKind::Operator) {
             return error_message(id, {"forbidden", "only an operator may remember or forget the grant of agents", "ask the person at the application; an agent can never grant, revoke or remember its own rights"});
+        }
+        if (params.size() != 1 || !params["always"].is_bool()) {
+            return error_message(id, {"invalid_params", "control.remember needs a boolean 'always'", "send true to remember or false to forget the application grant"});
         }
         if (!remember(params["always"].to_bool(false))) {
             return error_message(id, {"refused", "agents are refused here: the administrator's policy or the consent switch refuses them", "agents.allowed of policy.json or settings.json decides it (MNE Launcher, Settings)"});
