@@ -13,6 +13,7 @@
     "synthesis": "src/tests/workflows/mne-analyze/speech-synthesis.json",
     "attention": "src/tests/workflows/mne-analyze/speech-attention.json",
     "utterances": "src/tests/workflows/mne-analyze/speech-retrieval.json",
+    "reconstruct": "src/tests/workflows/mne-analyze/eeg-image-reconstruction.json",
     "eeg_images": "src/tests/workflows/mne-analyze/eeg-retrieval-image.json",
     "eeg_concepts": "src/tests/workflows/mne-analyze/eeg-retrieval-concept.json",
     "retrieval": "src/tests/workflows/mne-analyze/image-retrieval.json"
@@ -260,6 +261,31 @@
         {"kind": "value", "pointer": "/transcript_errors/language_only/cross_speaker/wer", "equals": 0.75},
         {"kind": "value", "pointer": "/transcript_errors/combined/cross_speaker/wer", "equals": 0},
         {"kind": "value", "pointer": "/retrieval/chance_topK", "equals": 0.6666666666666666, "abs_tol": 1e-12}
+      ]
+    },
+    {
+      "id": "reconstruct-images",
+      "goal": "Generate every held-out image from EEG without supplying its pixels. Check DCT coefficients through the resulting luminance and pair controls across different image IDs.",
+      "command": "analyze.decode.image_reconstruction",
+      "params": {"file": "${data:reconstruct}"},
+      "wait": true,
+      "expect": [
+        {"kind": "value", "pointer": "/trials", "length": 9},
+        {"kind": "value", "pointer": "/width", "equals": 8},
+        {"kind": "value", "pointer": "/height", "equals": 6},
+        {"kind": "value", "pointer": "/bins", "equals": 3},
+        {"kind": "value", "pointer": "/prior", "length": 48},
+        {"kind": "value", "pointer": "/prior/0", "equals": 0.5190801935747136, "abs_tol": 1e-10},
+        {"kind": "value", "pointer": "/shuffle_seed", "equals": 20261231},
+        {"kind": "value", "pointer": "/trials/0/image", "equals": 10},
+        {"kind": "value", "pointer": "/trials/0/begin", "equals": 1800},
+        {"kind": "value", "pointer": "/trials/0/stimulus_sample", "equals": 1792},
+        {"kind": "value", "pointer": "/trials/0/shuffled_trial", "equals": 3},
+        {"kind": "value", "pointer": "/trials/0/neural", "length": 48},
+        {"kind": "value", "pointer": "/trials/0/neural/0", "equals": 0.5648726038446074, "abs_tol": 1e-10},
+        {"kind": "value", "pointer": "/trials/0/neural/19", "equals": 0.4648044766564657, "abs_tol": 1e-10},
+        {"kind": "value", "pointer": "/trials/8/neural/47", "equals": 0.4437645797152874, "abs_tol": 1e-10},
+        {"kind": "value", "pointer": "/reviewed", "equals": false}
       ]
     },
     {

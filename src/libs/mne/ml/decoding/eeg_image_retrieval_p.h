@@ -75,6 +75,101 @@ struct EEGImageScores
     Matrix<double> averaged;
 };
 
+/** Per-test-trial estimates and the training-only intercept in the original target units. @since 3.0.0 */
+struct EEGPredictions
+{
+    Matrix<double> predictions;
+    Vector<double> intercept;
+};
+
+/**
+ * Solve a multi-output ridge problem on the validated training and test indices.
+ * Each row of y belongs to one training EEG column. Only the training partition
+ * determines scaling, intercepts and the singular basis.
+ * @since 3.0.0
+ */
+inline Expected<EEGPredictions> predict_eeg_features(MatrixView<const double> eeg, std::span<const std::size_t> train,
+                                                     std::span<const std::size_t> test, Matrix<double> y, double ridge)
+{
+    const auto outside = [&](std::size_t i) {
+        return i >= eeg.extent(1);
+    };
+    if (train.size() < 2 || test.empty() || train.size() != y.extent(0) || !y.extent(1) ||
+        std::ranges::any_of(train, outside) || std::ranges::any_of(test, outside) ||
+        !(ridge > 0 && std::isfinite(ridge))) {
+        return fail(ErrorCode::InvalidArgument, "Check the EEG split, training target shape and ridge penalty");
+    }
+    const auto predictors = eeg.extent(0);
+    Matrix<double> x(train.size(), predictors), z(test.size(), predictors);
+    bool varying = false;
+    for (std::size_t j = 0; j < predictors; ++j) {
+        const double anchor = eeg[j, train.front()];
+        double mean = 0;
+        for (const auto t : train) {
+            mean += eeg[j, t] - anchor;
+        }
+        mean /= static_cast<double>(train.size());
+        double norm = 0;
+        for (const auto t : train) {
+            norm = std::hypot(norm, (eeg[j, t] - anchor) - mean);
+        }
+        const auto sd = norm / std::sqrt(static_cast<double>(train.size()));
+        if (!std::isfinite(sd)) {
+            return fail(ErrorCode::InvalidArgument, "Check training samples for nonfinite values");
+        }
+        varying |= sd > 0;
+        for (std::size_t i = 0; i < train.size(); ++i) {
+            x[i, j] = sd > 0 ? ((eeg[j, train[i]] - anchor) - mean) / sd : 0.0;
+        }
+        for (std::size_t i = 0; i < test.size(); ++i) {
+            const double value = eeg[j, test[i]];
+            z[i, j] = sd > 0 ? ((value - anchor) - mean) / sd : 0.0;
+            if (!std::isfinite(value) || !std::isfinite(z[i, j])) {
+                return fail(ErrorCode::InvalidArgument, "Check held-out samples for nonfinite values");
+            }
+        }
+    }
+    if (!varying) {
+        return fail(ErrorCode::InvalidArgument, "All training EEG coordinates are constant");
+    }
+
+    const auto dimensions = y.extent(1);
+    Vector<double> intercept(dimensions);
+    for (std::size_t j = 0; j < dimensions; ++j) {
+        double mean = 0;
+        for (std::size_t i = 0; i < train.size(); ++i) {
+            mean += y[i, j];
+        }
+        intercept[j] = mean / static_cast<double>(train.size());
+        for (std::size_t i = 0; i < train.size(); ++i) {
+            y[i, j] -= intercept[j];
+        }
+    }
+    const auto components = std::min(train.size(), predictors);
+    Matrix<double> u(train.size(), components), vt(components, predictors);
+    Vector<double> singular(components);
+    if (!linalg::svd(x.view(), u.view(), singular.view(), vt.view())) {
+        return fail(ErrorCode::InvalidArgument, "Could not factor the training EEG");
+    }
+    auto projected = u.T() * y;
+    for (std::size_t i = 0; i < components; ++i) {
+        const double scale = std::hypot(singular[i], std::sqrt(ridge));
+        for (std::size_t j = 0; j < dimensions; ++j) {
+            projected[i, j] *= (singular[i] / scale) / scale;
+        }
+    }
+    auto predictions = z * (vt.T() * projected);
+    for (std::size_t i = 0; i < test.size(); ++i) {
+        for (std::size_t j = 0; j < dimensions; ++j) {
+            predictions[i, j] += intercept[j];
+            if (!std::isfinite(predictions[i, j])) {
+                return fail(ErrorCode::InvalidArgument, "Nonfinite EEG prediction. Check the sensor scale and ridge penalty");
+            }
+        }
+    }
+    return EEGPredictions{std::move(predictions), std::move(intercept)};
+}
+
 /**
  * Fit a single-participant backward ridge model. Each column of eeg is one channel-by-time
  * epoch flattened in identical order. Each column of features is one fixed image descriptor.
@@ -163,71 +258,21 @@ struct EEGImageScores
         ++result.repetitions[groups.at(image)];
     }
 
-    const auto predictors = eeg.extent(0);
-    Matrix<double> x(train.size(), predictors), z(test.size(), predictors);
-    bool varying = false;
-    for (std::size_t j = 0; j < predictors; ++j) {
-        const double anchor = eeg[j, train.front()];
-        double mean = 0;
-        for (const auto t : train) {
-            mean += eeg[j, t] - anchor;
-        }
-        mean /= static_cast<double>(train.size());
-        double norm = 0;
-        for (const auto t : train) {
-            norm = std::hypot(norm, (eeg[j, t] - anchor) - mean);
-        }
-        const auto sd = norm / std::sqrt(static_cast<double>(train.size()));
-        if (!std::isfinite(sd)) {
-            return fail(ErrorCode::InvalidArgument, "Check training samples for nonfinite values");
-        }
-        varying |= sd > 0;
-        for (std::size_t i = 0; i < train.size(); ++i) {
-            x[i, j] = sd > 0 ? ((eeg[j, train[i]] - anchor) - mean) / sd : 0.0;
-        }
-        for (std::size_t i = 0; i < test.size(); ++i) {
-            const double value = eeg[j, test[i]];
-            z[i, j] = sd > 0 ? ((value - anchor) - mean) / sd : 0.0;
-            if (!std::isfinite(value) || !std::isfinite(z[i, j])) {
-                return fail(ErrorCode::InvalidArgument, "Check held-out samples for nonfinite values");
-            }
-        }
-    }
-    if (!varying) {
-        return fail(ErrorCode::InvalidArgument, "All training EEG coordinates are constant");
-    }
-
     Matrix<double> y(train.size(), dimensions);
-    Vector<double> intercept(dimensions);
-    for (std::size_t j = 0; j < dimensions; ++j) {
-        double mean = 0;
-        for (const auto id : result.training) {
-            mean += normalized[j, columns.at(id)];
-        }
-        intercept[j] = mean / static_cast<double>(train.size());
-        for (std::size_t i = 0; i < train.size(); ++i) {
-            y[i, j] = normalized[j, columns.at(result.training[i])] - intercept[j];
-        }
-    }
-    const auto components = std::min(train.size(), predictors);
-    Matrix<double> u(train.size(), components), vt(components, predictors);
-    Vector<double> singular(components);
-    if (!linalg::svd(x.view(), u.view(), singular.view(), vt.view())) {
-        return fail(ErrorCode::InvalidArgument, "Could not factor the training EEG");
-    }
-    auto projected = u.T() * y;
-    for (std::size_t i = 0; i < components; ++i) {
-        const double scale = std::hypot(singular[i], std::sqrt(ridge));
+    for (std::size_t i = 0; i < train.size(); ++i) {
         for (std::size_t j = 0; j < dimensions; ++j) {
-            projected[i, j] *= (singular[i] / scale) / scale;
+            y[i, j] = normalized[j, columns.at(result.training[i])];
         }
     }
-    auto predictions = z * (vt.T() * projected);
+    auto decoded = predict_eeg_features(eeg, train, test, std::move(y), ridge);
+    if (!decoded) {
+        return std::unexpected(decoded.error());
+    }
+    auto& predictions = decoded->predictions;
     Matrix<double> averages(groups.size(), dimensions);
     for (std::size_t i = 0; i < test.size(); ++i) {
         const auto group = groups.at(result.test[i]);
         for (std::size_t j = 0; j < dimensions; ++j) {
-            predictions[i, j] += intercept[j];
             averages[group, j] += predictions[i, j] / static_cast<double>(result.repetitions[group]);
         }
     }

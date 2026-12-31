@@ -1472,6 +1472,60 @@ The result preserves all three ID lists and `k`. Here the one-based `ranks` are 
 with `median_rank` **2.5**. The fractions `top1` and `topK` are **0.25** and **0.875**. Uniform random
 ranking gives `chance_top1` of 1/6 and `chance_topK` of 5/6, based on six candidates, not eight trials.
 
+### Reconstruct luminance images from EEG
+
+In **Workspace → Decoding**, choose **Reconstruct images** and open the
+[synthetic EEG fixture](https://github.com/chdinh/mne-cpp/blob/staging/src/tests/workflows/mne-analyze/eeg-image-reconstruction.json).
+Select **Reconstruct viewed images**. The result reports nine 8 × 6 images, one per held-out
+presentation. Automation clients call `analyze.decode.image_reconstruction` with `file` and
+read the completed job result. You can export blinded PNG previews with the command below.
+
+For your own data, start with the EEG trial format in the preceding section. Use one participant
+per `mne-analyze/eeg-image-reconstruction-1` document.
+
+- Add integer `width` and `height` of 2–64 pixels each. Set `bins` to an integer from 1 to 16,
+  no larger than either dimension. Fix the resolution, frequency range and positive ridge
+  penalty on training data before evaluating a held-out split.
+- Each `images` row carries `id` and `concept`. Replace training feature vectors with `pixels`,
+  a flat array of normalized luminance values from 0 to 1 in row order, starting at top left.
+  **Omit pixels for all test identities.** Supply no unused images or candidate gallery.
+- Keep every repetition in one split. With `split` set to `concept`, test concepts must also be
+  absent from training. Include at least two distinct images in each partition. No test
+  identity may occupy more than half of the held-out trials. This permits shuffling across
+  distinct identities without replacement. Limit the total held-out output to 65,536 pixels.
+
+Analyze takes the lowest `bins` frequencies along each axis of a 2D orthonormal discrete cosine
+transform (DCT-II). It standardizes each EEG channel-time coordinate on training trials alone,
+then predicts the resulting coefficient square by ridge regression with an unpenalized intercept.
+The inverse transform sets omitted frequencies to zero and clips luminance to the range 0–1.
+The output can lose detail and contrast. Each trial includes `begin`, `stimulus_sample`
+(`begin - first_lag`), `image`, row-major `neural` luminance and a zero-based `shuffled_trial`
+index into the same result. The shuffled control reassigns predictions between distinct image
+IDs with seed 20261231. The `prior` image uses the training mean coefficients alone.
+
+From the repository root, with NumPy, SciPy and Pillow installed, use the native MCP executable
+next to Analyze. Choose a new private review directory outside the repository.
+
+```sh
+python scripts/ml/check_image_reconstruction.py --mcp /path/to/mne_mcp \
+  --reference src/tests/workflows/mne-analyze/eeg-reconstruction-targets.json \
+  --review /private/review-session
+```
+
+The script verifies every pixel against independent SciPy transforms and NumPy least squares.
+For a local experiment set `--input` to your own manifest. The optional `--reference` file opens
+after inference and contains `participant`, `width`, `height` and one `images` row with `id` and
+`pixels` for each distinct test image. It reports per-trial luminance RMSE and top-1 identification
+by cosine similarity of signed horizontal and vertical Sobel gradients. Tied best matches split
+one point. The synthetic example has six possible identities. Three of nine neural images win,
+with mean RMSE 0.0646 against 0.0931 for the prior and 0.0835 for shuffled predictions.
+This checks the method on artificial signals. Human image reconstruction remains unverified.
+
+Share only the `blinded` subdirectory with authorized reviewers. Keep `private-key.json` separate.
+All three conditions appear in random order at a fixed 8-bit scale. Evaluation uses the original
+floating-point values. Predefine the review protocol, participant-level uncertainty and thresholds
+before collecting ratings. Keep stimuli, outputs, assignments and ratings outside Git.
+
 ## Decode events from a recording
 
 Use `analyze.ubm.decode` with an ONNX-enabled desktop build, a raw recording and a local Universal Brain Model

@@ -2621,6 +2621,8 @@ void AnalyzeWindow::build_workspace_form(const std::string& section, const std::
         auto label = command.label;
         if (command.id == "analyze.decode.image_retrieval") {
             label = "Image ranks";
+        } else if (command.id == "analyze.decode.image_reconstruction") {
+            label = "Reconstruct images";
         } else if (command.id == "analyze.decode.speech_envelope") {
             label = "Envelope";
         } else if (command.id == "analyze.decode.visual_field") {
@@ -2650,8 +2652,9 @@ void AnalyzeWindow::build_workspace_form(const std::string& section, const std::
     if (current == "analyze.ubm.decode") {
         form->add_info("workspace.score", "Held-out result", "Choose a recording, local encoder and training and test events.");
     } else if (current.starts_with("analyze.decode.")) {
-        const auto hint = current == "analyze.decode.visual_field" ? "Choose sample_audvis_raw.fif and run the analysis." : current == "analyze.decode.image_retrieval" ? "Choose EEG trials or scores and set Top k."
-                                                                                                                                                                        : "Choose an aligned JSON file and run the analysis.";
+        const auto hint = current == "analyze.decode.image_reconstruction" ? "Choose EEG trials with training images only." : current == "analyze.decode.visual_field" ? "Choose sample_audvis_raw.fif and run the analysis."
+            : current == "analyze.decode.image_retrieval"                                                                                                              ? "Choose EEG trials or scores and set Top k."
+                                                                                                                                                                       : "Choose an aligned JSON file and run the analysis.";
         form->add_info("workspace.score", "Offline result", hint);
     }
     add_command_controls(*form, current, "Parameters", {}, available ? "" : "This operation is not available in the current document.");

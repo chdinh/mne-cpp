@@ -21,6 +21,7 @@
 #include <mne/dsp/filter/filter_design.h>
 #include <mne/engine/engine.h>
 #include <mne/math/math.h>
+#include <mne/ml/decoding/eeg_image_reconstruction_p.h>
 #include <mne/ml/decoding/eeg_image_retrieval_p.h>
 #include <mne/ml/decoding/image_retrieval_p.h>
 #include <mne/ml/decoding/speech_envelope_p.h>
@@ -108,7 +109,7 @@ std::vector<double> numbers(const JSONArray& samples)
 
 constexpr int maxImageIds = 100000;
 
-CommandOutcome evaluate_eeg_retrieval(const JSONObject& input, const JSONObject& params, const viz::JobContext& job)
+CommandOutcome decode_eeg_images(const JSONObject& input, const JSONObject& params, const viz::JobContext& job, bool reconstruct)
 {
     const auto id = [](const JSONValue& value) {
         return value.is_integer() && std::in_range<std::uint32_t>(value.to_integer());
@@ -119,7 +120,7 @@ CommandOutcome evaluate_eeg_retrieval(const JSONObject& input, const JSONObject&
     const auto split = input["split"].to_string();
     const auto rate = input["sfreq"].to_double();
     const auto lag = input["first_lag"].to_integer();
-    if (input.size() != 10 || !id(input["participant"]) || input["unit"].to_string() != "V" || !std::isfinite(rate) || rate <= 0 ||
+    if (input.size() != (reconstruct ? 13u : 10u) || !id(input["participant"]) || input["unit"].to_string() != "V" || !std::isfinite(rate) || rate <= 0 ||
         !input["first_lag"].is_integer() || !std::in_range<int>(lag) || (split != "image" && split != "concept") || channels.empty() || channels.size() > 128) {
         return invalid_data("Provide one participant ID, EEG in volts, sfreq in Hz, first_lag in samples, 1–128 channels and split image or concept.");
     }
@@ -131,13 +132,22 @@ CommandOutcome evaluate_eeg_retrieval(const JSONObject& input, const JSONObject&
     }
     const auto dimensions = images[0]["features"].to_array().size();
     const auto samples = trials[0]["data"].to_array()[0].to_array().size();
-    if (dimensions < 2 || dimensions > 1024 || images.size() > 8192 || !samples || samples > 1024 / channels.size() || trials.size() > 8192 ||
+    if ((!reconstruct && (dimensions < 2 || dimensions > 1024)) || images.size() > 8192 || !samples || samples > 1024 / channels.size() || trials.size() > 8192 ||
         images.size() * trials.size() > 16777216) {
-        return invalid_data("Use 2–1024 features per image, up to 1024 channel-time values per trial and at most 8192 images and trials with product at most 16777216.");
+        return invalid_data(reconstruct ? "Use up to 1024 channel-time values per trial and at most 8192 images and trials with product at most 16777216." : "Use 2–1024 features per image, up to 1024 channel-time values per trial and at most 8192 images and trials with product at most 16777216.");
     }
     std::vector<detail::ImageIdentity> identities;
+    std::vector<std::vector<double>> pixels;
     for (const auto& image : images) {
-        if (image.to_object().size() != 3 || !id(image["id"]) || !id(image["concept"]) || !valid_samples(image["features"].to_array(), dimensions)) {
+        if (reconstruct) {
+            const bool known = image.to_object().contains("pixels");
+            const auto& row = image["pixels"].to_array();
+            if (image.to_object().size() != (known ? 3u : 2u) || !id(image["id"]) || !id(image["concept"]) ||
+                (known && (!valid_samples(row, row.size()) || row.empty() || row.size() > 4096))) {
+                return invalid_data("List image id and concept for every stimulus. Add finite luminance pixels to training images only.");
+            }
+            pixels.push_back(numbers(row));
+        } else if (image.to_object().size() != 3 || !id(image["id"]) || !id(image["concept"]) || !valid_samples(image["features"].to_array(), dimensions)) {
             return invalid_data("Give every image unsigned 32-bit id and concept values and a finite fixed-length feature vector.");
         }
         identities.push_back({static_cast<std::uint32_t>(image["id"].to_integer()), static_cast<std::uint32_t>(image["concept"].to_integer())});
@@ -153,13 +163,7 @@ CommandOutcome evaluate_eeg_retrieval(const JSONObject& input, const JSONObject&
         }
         epochs.push_back({begin, static_cast<std::uint32_t>(trial["image"].to_integer()), trial["held_out"].to_bool()});
     }
-    Matrix<double> features(dimensions, images.size()), eeg(channels.size() * samples, trials.size());
-    for (std::size_t i = 0; i < images.size(); ++i) {
-        const auto& values = images[i]["features"].to_array();
-        for (std::size_t j = 0; j < dimensions; ++j) {
-            features[j, i] = values[j].to_double();
-        }
-    }
+    Matrix<double> eeg(channels.size() * samples, trials.size());
     for (std::size_t i = 0; i < trials.size(); ++i) {
         const auto& rows = trials[i]["data"].to_array();
         for (std::size_t c = 0; c < channels.size(); ++c) {
@@ -170,6 +174,55 @@ CommandOutcome evaluate_eeg_retrieval(const JSONObject& input, const JSONObject&
         }
     }
     job.progress(0.35, "Fitting the EEG decoder on training presentations");
+    if (reconstruct) {
+        const auto size = [&](const char* key) -> std::size_t {
+            return id(input[key]) ? static_cast<std::size_t>(input[key].to_integer()) : 0;
+        };
+        const detail::ImageDCT plan{size("width"), size("height"), size("bins")};
+        const auto result = detail::reconstruct_eeg_images(identities, pixels, epochs, eeg.view(), samples, split == "concept", input["ridge"].to_double(), plan);
+        if (!result) {
+            return invalid_data(result.error().what());
+        }
+        if (job.cancelled()) {
+            return std::unexpected(CommandError{"cancelled", "Cancelled", {}});
+        }
+        const auto values = [](const auto& data) {
+            JSONArray row;
+            for (double value : data) {
+                row.append(value);
+            }
+            return row;
+        };
+        JSONArray reconstructed;
+        for (std::size_t i = 0; i < result->trials.size(); ++i) {
+            const auto& trial = epochs[result->trials[i]];
+            const auto donor = result->shuffled[i];
+            reconstructed.append(JSONObject{{"begin", trial.begin}, {"stimulus_sample", trial.begin - lag}, {"image", trial.image}, {"neural", values(result->neural[i])}, {"shuffled_trial", donor}});
+        }
+        return JSONObject{{"summary", std::format("{} EEG reconstructions · {} × {} · visual review pending", reconstructed.size(), plan.width, plan.height)},
+                          {"participant", input["participant"]},
+                          {"split", input["split"]},
+                          {"sfreq", rate},
+                          {"unit", "V"},
+                          {"channels", channels},
+                          {"first_lag", lag},
+                          {"samples", samples},
+                          {"ridge", input["ridge"]},
+                          {"width", plan.width},
+                          {"height", plan.height},
+                          {"bins", plan.bins},
+                          {"shuffle_seed", detail::image_shuffle_seed},
+                          {"prior", values(result->prior)},
+                          {"trials", std::move(reconstructed)},
+                          {"reviewed", false}};
+    }
+    Matrix<double> features(dimensions, images.size());
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        const auto& values = images[i]["features"].to_array();
+        for (std::size_t j = 0; j < dimensions; ++j) {
+            features[j, i] = values[j].to_double();
+        }
+    }
     const auto scores = detail::retrieve_eeg_images(identities, features.view(), epochs, eeg.view(), samples, split == "concept", input["ridge"].to_double(), static_cast<std::size_t>(params["k"].to_int()));
     if (!scores) {
         return invalid_data(scores.error().what());
@@ -218,7 +271,7 @@ CommandOutcome evaluate_retrieval(const JSONObject& input, const JSONObject& par
         return std::unexpected(CommandError{"invalid_params", std::move(message), "Check the original image IDs, held-out split and trial-by-candidate scores in the Analyze decoding guide."});
     };
     if (input["schema"].to_string() == "mne-analyze/eeg-image-retrieval-1") {
-        return evaluate_eeg_retrieval(input, params, job);
+        return decode_eeg_images(input, params, job, false);
     }
     if (input.size() != 5 || input["schema"].to_string() != "mne-analyze/image-retrieval-1") {
         return invalid("Expected mne-analyze/image-retrieval-1 with training_ids, test_ids, candidate_ids and scores.");
@@ -969,16 +1022,24 @@ void AnalyzeCommands::register_decoding_commands()
     {
         Ssvep,
         Speech,
+        Reconstruction,
         Retrieval
     };
     const auto integer = [](const char* title, int minimum, int maximum) {
         return JSONObject{{"type", "integer"}, {"title", title}, {"minimum", minimum}, {"maximum", maximum}};
     };
-    for (const auto task : {Task::Ssvep, Task::Speech, Task::Retrieval}) {
+    for (const auto task : {Task::Ssvep, Task::Speech, Task::Reconstruction, Task::Retrieval}) {
         CommandEntry entry;
         entry.group = "Decoding";
         const auto file = analyze_file_property(task == Task::Retrieval ? "Retrieval JSON" : "Aligned JSON", task == Task::Retrieval ? "Local EEG trials with fixed image features or supplied scores, at most 16 MiB." : "Local aligned sensor data, at most 16 MiB.").without({"default"});
-        if (task == Task::Retrieval) {
+        if (task == Task::Reconstruction) {
+            entry.id = "analyze.decode.image_reconstruction";
+            entry.label = "Reconstruct viewed images";
+            entry.description = "Predict low-frequency image coefficients from held-out EEG. Supply training pixels only. Returns every grayscale reconstruction, the training prior and shuffled pairs for evaluation.";
+            entry.params = analyze_object_schema(JSONObject{{"file", file}}, {"file"});
+            entry.examples = {JSONObject{{"file", "eeg-image-reconstruction.json"}}};
+            entry.result = analyze_result_schema("{job, label}; result: width, height, bins, row-major prior luminance and trials with begin, stimulus_sample, image, neural luminance and zero-based shuffled_trial.");
+        } else if (task == Task::Retrieval) {
             entry.id = "analyze.decode.image_retrieval";
             entry.label = "Evaluate image retrieval";
             entry.description = "Fit an EEG ridge decoder or rank supplied scores for held-out images. Higher scores win. Exact ties favour the smaller image ID.";
@@ -1029,6 +1090,12 @@ void AnalyzeCommands::register_decoding_commands()
                 const auto& input = document->object();
                 if (task == Task::Retrieval) {
                     return evaluate_retrieval(input, params, job);
+                }
+                if (task == Task::Reconstruction) {
+                    if (input["schema"].to_string() != "mne-analyze/eeg-image-reconstruction-1") {
+                        return invalid_data("Choose an mne-analyze/eeg-image-reconstruction-1 manifest with pixels for training IDs only.");
+                    }
+                    return decode_eeg_images(input, params, job, true);
                 }
                 const bool speech = task == Task::Speech;
                 const bool trials = !speech && input["schema"].to_string() == "mne-analyze/ssvep-trials-1";

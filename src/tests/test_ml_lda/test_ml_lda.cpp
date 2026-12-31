@@ -17,6 +17,7 @@
 #include "../common/allocation_counter.h"
 #include "../common/mne_test.h"
 #include <mne/ml/decoding/adaptive_lda_p.h>
+#include <mne/ml/decoding/eeg_image_reconstruction_p.h>
 #include <mne/ml/decoding/eeg_image_retrieval_p.h>
 #include <mne/ml/decoding/speech_envelope_p.h>
 #include <mne/ml/decoding/speech_retrieval_p.h>
@@ -196,6 +197,75 @@ public:
         MNE_VERIFY(!evaluate());
         meg[0, 238] = std::numeric_limits<double>::quiet_NaN();
         MNE_VERIFY(!evaluate());
+    }
+
+    void imageDctControls()
+    {
+        using mne::detail::ImageDCT;
+        using mne::detail::shuffled_image_trials;
+        const ImageDCT plan{4, 3, 2};
+        std::vector<double> pixels;
+        for (int i = 0; i < 12; ++i) {
+            pixels.push_back(i / 11.0);
+        }
+        // scipy.fft.dctn and idctn with norm="ortho", retaining the leading 2x2 square.
+        const auto coefficients = plan.transform(pixels, false);
+        const double expected[]{1.7320508075688779, -0.351203611712386, -1.02851895445316, 0};
+        MNE_COMPARE(coefficients.size(), 4u);
+        for (std::size_t j = 0; j < 4; ++j) {
+            MNE_VERIFY(std::abs(coefficients[j] - expected[j]) < 1e-13);
+        }
+        const auto image = plan.transform(coefficients, true);
+        MNE_COMPARE(image.size(), 12u);
+        MNE_VERIFY(std::abs(image[0] - 0.0038993835284959755) < 1e-13);
+        MNE_VERIFY(std::abs(image[6] - 0.5548684900539343) < 1e-13);
+        MNE_VERIFY(std::abs(image[11] - 0.9961006164715047) < 1e-13);
+        MNE_VERIFY(plan.transform(pixels, true).empty());
+        const std::uint32_t ids[]{10, 11, 10, 12, 13, 14, 15, 15, 10};
+        const std::vector<std::size_t> order{3, 0, 6, 1, 2, 8, 4, 5, 7};
+        MNE_VERIFY(shuffled_image_trials(ids) == order);
+        const std::uint32_t unbalanced[]{1, 1, 1, 2, 3};
+        MNE_VERIFY(shuffled_image_trials(unbalanced).empty());
+        const std::uint32_t balanced[]{1, 1, 1, 2, 2, 3};
+        const auto pairs = shuffled_image_trials(balanced);
+        MNE_COMPARE(pairs.size(), 6u);
+        for (std::size_t i = 0; i < pairs.size(); ++i) {
+            MNE_VERIFY(balanced[i] != balanced[pairs[i]]);
+        }
+    }
+
+    void imageReconstruction()
+    {
+        using mne::detail::ImageIdentity;
+        using mne::detail::ImageTrial;
+        using mne::detail::reconstruct_eeg_images;
+        ImageIdentity images[]{{10, 1}, {11, 2}, {12, 3}, {13, 4}};
+        ImageTrial trials[]{{20, 10, false}, {30, 11, false}, {40, 12, true}, {50, 13, true}};
+        std::vector<std::vector<double>> pixels{{0, 0, 0, 0}, {1, 1, 1, 1}, {}, {}};
+        const double eeg[]{-1e-6, 1e-6, -0.5e-6, 0.5e-6};
+        const auto solve = [&] {
+            return reconstruct_eeg_images(images, pixels, trials, mne::MatrixView<const double>(eeg, 1, 4), 1, true, 2.0, {2, 2, 2});
+        };
+        // One standardized predictor with slope 1/(2+2) and intercept 0.5 in pixel space.
+        const auto decoded = solve();
+        MNE_VERIFY(decoded);
+        MNE_COMPARE(decoded->neural.size(), 2u);
+        for (std::size_t j = 0; j < 4; ++j) {
+            MNE_VERIFY(std::abs(decoded->neural[0][j] - 0.375) < 1e-13);
+            MNE_VERIFY(std::abs(decoded->neural[1][j] - 0.625) < 1e-13);
+            MNE_VERIFY(std::abs(decoded->prior[j] - 0.5) < 1e-13);
+        }
+        pixels[2] = pixels[0];
+        MNE_VERIFY(!solve());
+        pixels[2].clear();
+        images[2].conceptId = 1;
+        MNE_VERIFY(!solve());
+        images[2].conceptId = 3;
+        trials[3].begin = 40;
+        MNE_VERIFY(!solve());
+        trials[3].begin = 50;
+        trials[2].image = 10;
+        MNE_VERIFY(!solve());
     }
 
     void eegImageRetrieval()
@@ -841,4 +911,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestMLLDA, MNE_TEST(imbalancedBatch), MNE_TEST(frozenScoring), MNE_TEST(weightedDrift), MNE_TEST(delayedLabelsAndReplay), MNE_TEST(binaryRecalibration), MNE_TEST(failedUpdatesAreAtomic), MNE_TEST(invalidCalibrationAndPrediction), MNE_TEST(envelopeHeldOutBlock), MNE_TEST(envelopeLagSignAndRidge), MNE_TEST(envelopeCorrelationScaleAndSupport), MNE_TEST(envelopeInvalidInputs), MNE_TEST(attentionWindows), MNE_TEST(envelopeClockAlignment), MNE_TEST(speechSynthesis), MNE_TEST(speechBank), MNE_TEST(speechRetrieval), MNE_TEST(speechTranscriptErrors), MNE_TEST(eegImageRetrieval), MNE_TEST(visualFieldControls), MNE_TEST(visualTransitionWeighting))
+MNE_TEST_MAIN(TestMLLDA, MNE_TEST(imbalancedBatch), MNE_TEST(frozenScoring), MNE_TEST(weightedDrift), MNE_TEST(delayedLabelsAndReplay), MNE_TEST(binaryRecalibration), MNE_TEST(failedUpdatesAreAtomic), MNE_TEST(invalidCalibrationAndPrediction), MNE_TEST(envelopeHeldOutBlock), MNE_TEST(envelopeLagSignAndRidge), MNE_TEST(envelopeCorrelationScaleAndSupport), MNE_TEST(envelopeInvalidInputs), MNE_TEST(attentionWindows), MNE_TEST(envelopeClockAlignment), MNE_TEST(speechSynthesis), MNE_TEST(speechBank), MNE_TEST(speechRetrieval), MNE_TEST(speechTranscriptErrors), MNE_TEST(imageDctControls), MNE_TEST(imageReconstruction), MNE_TEST(eegImageRetrieval), MNE_TEST(visualFieldControls), MNE_TEST(visualTransitionWeighting))
