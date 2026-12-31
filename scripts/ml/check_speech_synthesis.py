@@ -45,8 +45,42 @@ def training_rms(values, rate, edges, stride):
     return bands
 
 
+def audio_clip(path):
+    """Read one full-scale calibration or evaluation clip without resampling or gain changes."""
+    rate, values = wavfile.read(path)
+    if (values.ndim != 1 or not 1 <= values.size <= 2**23
+            or not (values.dtype == np.int16 or values.dtype.kind == "f")):
+        raise ValueError("Supply mono PCM16 or floating WAV up to 8388608 samples")
+    values = values.astype(float) / (32768 if values.dtype == np.int16 else 1)
+    if not np.isfinite(values).all() or not values.any() or np.max(np.abs(values)) > 1:
+        raise ValueError("Supply nonsilent finite audio within full scale")
+    return rate, values
+
+
+def check_clock(block, anchors, stride, samples):
+    """Check all measured boundaries on an exact integer-ratio sensor and audio clock."""
+    begin, end = block["begin"], block["end"]
+    if samples != (end - begin) * stride:
+        raise ValueError("Supply audio covering exactly the sensor block")
+    if not isinstance(anchors, list) or len(anchors) < 2:
+        raise ValueError("Include measured sensor and audio boundaries at both block ends")
+    previous = begin - 1
+    for pair in anchors:
+        if (not isinstance(pair, list) or len(pair) != 2 or not all(type(v) is int for v in pair)
+                or not previous < pair[0] <= end or pair[1] != (pair[0] - begin) * stride):
+            raise ValueError("Require ordered integer anchors without offset or drift")
+        previous = pair[0]
+    if anchors[0][0] != begin or previous != end:
+        raise ValueError("Audio anchors must cover both block boundaries")
+
+
 def from_recording(raw_path, plan, training_wav):
     """Prepare a native synthesis job without opening or passing any held-out audio."""
+    return from_samples(raw_path, plan, *audio_clip(training_wav))
+
+
+def from_samples(raw_path, plan, rate, values):
+    """Align the verified calibration samples with sensors without reopening the audio file."""
     if __package__:
         from .speech_recording import read_sensor_blocks
     else:
@@ -66,28 +100,10 @@ def from_recording(raw_path, plan, training_wav):
         if a == b or any(type(v) is not int or not 0 <= v < 2**32 for v in (a, b)):
             raise ValueError(f"Supply distinct nonnegative 32-bit {key} identifiers")
     modality, unit, sfreq, train, held = read_sensor_blocks(raw_path, plan, allow_intracranial=True)
-    rate, values = wavfile.read(training_wav)
     if rate not in (8000, 16000) or sfreq <= 0 or not sfreq.is_integer() or rate % int(sfreq):
         raise ValueError("Use 8 or 16 kHz training audio and an integer sensor rate dividing it exactly")
     stride = rate // int(sfreq)
-    begin, end = calibration["begin"], calibration["end"]
-    if (values.ndim != 1 or values.size != (end - begin) * stride or values.size > 2**23
-            or not (values.dtype == np.int16 or values.dtype.kind == "f")):
-        raise ValueError("Supply mono PCM16 or floating WAV covering exactly the training block, up to 8388608 samples")
-    anchors = calibration["anchors"]
-    if not isinstance(anchors, list) or len(anchors) < 2:
-        raise ValueError("Include measured sensor and audio boundaries at both ends of calibration")
-    previous = begin - 1
-    for pair in anchors:
-        if (not isinstance(pair, list) or len(pair) != 2 or not all(type(v) is int for v in pair)
-                or not previous < pair[0] <= end or pair[1] != (pair[0] - begin) * stride):
-            raise ValueError("Require ordered integer calibration anchors without offset or drift")
-        previous = pair[0]
-    if anchors[0][0] != begin or previous != end:
-        raise ValueError("Training anchors must cover both block boundaries")
-    values = values.astype(float) / (32768 if values.dtype == np.int16 else 1)
-    if not np.isfinite(values).all() or not values.any() or np.max(np.abs(values)) > 1:
-        raise ValueError("Supply nonsilent finite training audio within full scale")
+    check_clock(calibration, calibration["anchors"], stride, values.size)
     edges = plan["band_edges_hz"]
     train.update(utterance=calibration["utterance"], band_rms=training_rms(values, rate, edges, stride))
     held["utterance"] = test["utterance"]
@@ -194,7 +210,7 @@ def verify(result, expected):
             if samples.shape != np.shape(value) or not np.isfinite(samples).all():
                 raise ValueError(f"{key} must have {len(value)} finite entries")
             np.testing.assert_allclose(result[key], value, atol=1e-10, rtol=0, err_msg=key)
-        elif result[key] != value:
+        elif result[key] != value or (type(value) in (bool, int) and type(result[key]) is not type(value)):
             raise ValueError(f"{key} mismatch: {result[key]!r} vs {value!r}")
 
 

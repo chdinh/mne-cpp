@@ -1450,6 +1450,62 @@ These scores depend on alignment and cannot establish intelligibility. A qualifi
 also needs prespecified thresholds, independent listeners, randomized blinded transcriptions
 and uncertainty across participants. Keep all recordings and reconstructions outside Git.
 
+#### Held-out synthesis benchmark
+
+Use the split plan above as `split.json` when you have separate, synchronized calibration and
+evaluation clips. Prepare one private study per condition, modality, unit, sensor rate, audio rate
+and set of bands. This benchmark requires an observed waveform for perceived or overt speech.
+For attempted speech, use the listening protocol below without substituting a target recording.
+
+Save a private `study.json` next to the files. Use anonymous integer participant IDs and one row
+per trial. Fix all parameters and both file hashes before analysis. For example, run
+`python -c "import hashlib, pathlib; print(hashlib.sha256(pathlib.Path('calibration.wav').read_bytes()).hexdigest())"`
+for each WAV and replace the placeholders below.
+
+```json
+{
+  "params": {"first_lag": -1, "last_lag": 1, "warmup": 2, "ridge": 2e-12},
+  "trials": [{
+    "participant": 1, "raw": "listener_raw.fif", "plan": "split.json",
+    "training_wav": "calibration.wav", "training_sha256": "<calibration SHA-256>",
+    "stim_channel": "STI 014", "training_code": 11, "held_out_code": 21,
+    "evaluation": "evaluation.json"
+  }]
+}
+```
+
+Record the full held-out clip and measured anchors separately in `evaluation.json`.
+The WAV path is relative to that file. Keep the same mono format, full scale and sample rate
+as calibration. Each block needs its own recorded onset code at its first sample.
+
+```json
+{
+  "wav": "held.wav", "sha256": "<held-out SHA-256>",
+  "source_audio": 22, "utterance": 9,
+  "anchors": [[1200, 0], [1232, 4000], [1264, 8000]]
+}
+```
+
+```sh
+python scripts/ml/benchmark_speech_synthesis.py /private/study.json \
+  --mcp /path/to/mne_mcp --out /private/scores.json
+```
+
+The benchmark verifies every prediction against NumPy and SciPy before opening the first
+evaluation file. It scores the neural reconstruction, training-only prior and a diagnostic
+control that rotates the held-out sensors together by half a block. The rotation preserves
+sensor covariance and may retain periodic structure. It cannot establish statistical significance.
+To check archived native responses, replace `--mcp /path/to/mne_mcp` with `--saved` and add
+`result` and `shifted_result` JSON paths to each row.
+
+The example scores audio samples `[375, 7875)` from the full clip. Lower errors are better.
+Positive paired differences favor aligned neural input. The report averages trials within
+participants, gives each participant equal weight and resamples participants together across
+all scores for 95% percentile intervals. A single participant has no interval. Review the
+original stimulus identities and split boundaries independently. Exact sample checks can
+miss excerpts and recompressed copies. Keep the report private and use blinded listening
+to assess intelligibility.
+
 #### Blinded listening study
 
 After inference, use a separate `--write-wav` directory for each verified pair. Keep the two
