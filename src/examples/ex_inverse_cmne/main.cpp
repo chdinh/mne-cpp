@@ -227,7 +227,7 @@ int main(int argc, char* argv[])
         courses.set_y_label("Mean estimate (dimensionless)");
         courses.add_series(ms, meanOver(cmne.stcSensing.data, first, count), cmne.rectified ? "dSPM, rectified and z-scored" : "dSPM, signed and z-scored", Color{150, 150, 150});
         courses.add_series(ms, meanOver(cmne.stcCmne.data, first, count), settings.onnxModelPath.empty() ? "CMNE, control estimate" : "CMNE, LSTM context");
-        FigureWriter::save(courses.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "cmne_" + hemi, std::format("'Left Auditory' response in the {} superior and transverse temporal sources: CMNE weights each sample by its {}-sample context.", hemi, k));
+        FigureWriter::save(courses.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "cmne_" + hemi, std::format("'Left Auditory' response in the {} superior and transverse temporal regions. The first {} samples use the unweighted dSPM series while the context fills.", hemi, k));
     }
 
     if (parser.is_set("stcOut")) {

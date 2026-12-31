@@ -312,6 +312,17 @@ jobs:
         if-no-files-found: error
         retention-days: 30
 
+    - name: Verify the CMNE example against the MNE-Python sample and a NumPy inverse
+      env:
+        QT_QPA_PLATFORM: offscreen
+        SDL_VIDEODRIVER: dummy
+        OPENBLAS_NUM_THREADS: '1'
+      run: |
+        export MNE_CPP_FIGURE_DIR="$RUNNER_TEMP/cmne-sample"
+        mkdir -p "$MNE_CPP_FIGURE_DIR"
+        out/Release/bin/ex_inverse_cmne --data resources/data/mne-cpp-test-data --stcOut "$MNE_CPP_FIGURE_DIR/sample"
+        python3 scripts/parity/check_cmne_sample.py --prefix "$MNE_CPP_FIGURE_DIR/sample"
+
     # Gate G11, the expected anatomy (T19.4) and the placement warnings (T19.6) on every example; the figures go to the
     # website, not into the repository. T15.1: the command registry, exported by an example that fills it from every
     # source, validated like the API registry.
