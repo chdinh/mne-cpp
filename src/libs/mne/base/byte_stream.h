@@ -398,6 +398,20 @@ BASESHARED_EXPORT Expected<void> write_text_file(const std::filesystem::path& pa
  */
 BASESHARED_EXPORT Expected<void> write_file_bytes(const std::filesystem::path& path, std::span<const std::byte> data);
 
+//=============================================================================================================
+/**
+ * Replaces a file with plain or gzip-compressed bytes. The compression is explicit, independent of the extension.
+ *
+ * @param[in] path           The file.
+ * @param[in] data           The uncompressed content.
+ * @param[in] compression    Storage format, as in read_file_bytes().
+ *
+ * @return Nothing, or an Io error on compression or writing failure.
+ *
+ * @since 3.0
+ */
+BASESHARED_EXPORT Expected<void> write_file_bytes(const std::filesystem::path& path, std::span<const std::byte> data, Compression compression);
+
 } // namespace mne
 
 #endif // BASE_BYTE_STREAM_H

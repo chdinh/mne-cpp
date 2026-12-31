@@ -414,10 +414,10 @@ Expected<std::vector<std::byte>> mne::read_file_bytes(const std::filesystem::pat
 
 //=============================================================================================================
 
-std::vector<std::byte> mne::deflate_compress(std::span<const std::byte> data, int level)
+static std::vector<std::byte> compress_bytes(std::span<const std::byte> data, int level, int windowBits)
 {
     z_stream strm = {};
-    if (deflateInit(&strm, std::clamp(level, 0, 9)) != Z_OK) {
+    if (deflateInit2(&strm, std::clamp(level, 0, 9), Z_DEFLATED, windowBits, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
         return {};
     }
     // zlib counts in uInt, and its totals are uLong, 32 bits on Windows: buffers beyond 4 GiB go in pieces and the
@@ -446,6 +446,13 @@ std::vector<std::byte> mne::deflate_compress(std::span<const std::byte> data, in
     out.resize(produced);
     deflateEnd(&strm);
     return ret == Z_STREAM_END ? out : std::vector<std::byte>{};
+}
+
+//=============================================================================================================
+
+std::vector<std::byte> mne::deflate_compress(std::span<const std::byte> data, int level)
+{
+    return compress_bytes(data, level, MAX_WBITS);
 }
 
 //=============================================================================================================
@@ -524,4 +531,17 @@ Expected<void> mne::write_file_bytes(const std::filesystem::path& path, std::spa
         return std::unexpected(Error(ErrorCode::Io, std::format("cannot write {}", utf8_from_path(path))));
     }
     return {};
+}
+
+//=============================================================================================================
+
+Expected<void> mne::write_file_bytes(const std::filesystem::path& path, std::span<const std::byte> data, Compression compression)
+{
+    if (compression == Compression::None)
+        return write_file_bytes(path, data);
+    // MAX_WBITS + 16 selects the gzip wrapper, including the CRC and uncompressed size.
+    const auto packed = compress_bytes(data, 6, MAX_WBITS + 16);
+    if (packed.empty())
+        return std::unexpected(Error(ErrorCode::Io, std::format("cannot gzip data for {}", utf8_from_path(path))));
+    return write_file_bytes(path, packed);
 }

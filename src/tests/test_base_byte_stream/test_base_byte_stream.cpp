@@ -499,6 +499,14 @@ void TestUtilsByteStream::textFilesRoundTripExactly()
     MNE_COMPARE(read_file_bytes(path).value(), bytes);
     MNE_VERIFY(write_file_bytes(path, std::span(bytes).first(3)).has_value());
     MNE_COMPARE(read_file_bytes(path).value().size(), std::size_t(3));
+    MNE_VERIFY(write_file_bytes(path, bytes, Compression::Gzip));
+    const auto compressed = read_file_bytes(path);
+    MNE_VERIFY(compressed && compressed->size() > 18 && (*compressed)[0] == std::byte{0x1f} && (*compressed)[1] == std::byte{0x8b});
+    MNE_COMPARE(read_file_bytes(path, Compression::Gzip).value(), bytes);
+    MNE_VERIFY(write_file_bytes(path, {}, Compression::Gzip));
+    MNE_VERIFY(read_file_bytes(path, Compression::Gzip).value().empty());
+    MNE_VERIFY(write_file_bytes(path, bytes, Compression::None));
+    MNE_COMPARE(read_file_bytes(path).value(), bytes);
     const auto unwritableBytes = write_file_bytes(path.parent_path() / "no" / "dir.bin", bytes);
     MNE_VERIFY(!unwritableBytes && unwritableBytes.error().code == ErrorCode::Io);
 }
