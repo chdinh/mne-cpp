@@ -402,6 +402,23 @@ jobs:
         ctest --test-dir build -C Release --show-only=json-v1 > ctest-inventory.json
         python scripts/quality/validate_test_inventory.py --ctest-json ctest-inventory.json
 
+    # T3.4b. Exercise all three BoardController ABIs in the existing Linux build. The isolated
+    # wheel supplies only the native library. Leave the Python oracle for the full suite untouched.
+    - name: Qualify BrainFlow 5.x runtime compatibility
+      if: matrix.os == 'ubuntu-24.04'
+      shell: bash
+      run: |
+        for version in 5.0.0 5.12.1 5.24.0; do
+          package="$RUNNER_TEMP/brainflow-$version"
+          python -m pip install --only-binary=:all: --no-deps --target "$package" "brainflow==$version"
+          export MNE_CPP_BRAINFLOW_LIB="$package/brainflow/lib/libBoardController.so"
+          export MNE_CPP_EXPECT_BRAINFLOW_VERSION="$version"
+          test -f "$MNE_CPP_BRAINFLOW_LIB"
+          out/Release/tests/test_acq_devices testBrainFlowLibraryUnavailable \
+            testBrainFlowRefusesUnsupportedVersion testBrainFlowSyntheticBoard
+          out/Release/tests/test_acq_board_shim controllerOracle
+        done
+
     - name: Run tests (Linux)
       if: matrix.os == 'ubuntu-24.04'
       env:

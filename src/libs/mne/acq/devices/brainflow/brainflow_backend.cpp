@@ -28,6 +28,14 @@
 #include "../../detail/shared_library.h"
 #include "../../detail/device_uri_params.h"
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <timeapi.h>
+#endif
+
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
@@ -143,6 +151,27 @@ StreamExpected<int> boardId(const BrainFlowLibrary& library, const std::string& 
     return library.find_board(board);
 }
 
+#if defined(_WIN32)
+// Until 5.4 BrainFlow generated the synthetic board in batches separated by Windows Sleep,
+// without compensating for scheduling drift. Request 1 ms granularity only while it is running.
+class SyntheticBoardTimer
+{
+public:
+    SyntheticBoardTimer() = default;
+    SyntheticBoardTimer(const SyntheticBoardTimer&) = delete;
+    SyntheticBoardTimer& operator=(const SyntheticBoardTimer&) = delete;
+    ~SyntheticBoardTimer()
+    {
+        if (m_active) {
+            timeEndPeriod(1);
+        }
+    }
+
+private:
+    bool m_active = timeBeginPeriod(1) == TIMERR_NOERROR;
+};
+#endif
+
 class BrainFlowBackend final : public DeviceBackend
 {
 public:
@@ -209,7 +238,7 @@ public:
         streamer.type = ControlValueType::String;
         streamer.writable = true;
         streamer.when = ControlWhenOpened | ControlWhenStopped;
-        if (!m_library->insert_marker)
+        if (!m_library->hasMarker())
             return {streamer};
         DeviceControlInfo insert;
         insert.id = "insert_marker";
@@ -243,12 +272,12 @@ public:
     StreamExpected<ControlValue> invokeControl(std::size_t index, std::span<const ControlValue> arguments,
                                                std::chrono::milliseconds) override
     {
-        if (index != 1 || !m_library->insert_marker)
+        if (index != 1 || !m_library->hasMarker())
             return StreamErrorCode::NotSupported;
         const double value = std::get<double>(arguments.front());
         if (!std::isfinite(value) || value == 0)
             return invalid("BrainFlow markers must be finite and nonzero");
-        if (const int code = m_library->insert_marker(value, 0, m_board, m_config.params.c_str()); code != 0)
+        if (const int code = m_library->insertMarker(value, m_board, m_config.params.c_str()); code != 0)
             return brainflow_error(code, "insert_marker");
         return ControlValue{};
     }
@@ -295,9 +324,15 @@ private:
 
     void run()
     {
+#if defined(_WIN32)
+        std::optional<SyntheticBoardTimer> timer;
+        if (m_board == -1 && m_library->minorVersion() < 4) {
+            timer.emplace();
+        }
+#endif
         while (!m_stop.load(std::memory_order_acquire)) {
             int available = 0;
-            if (const int code = m_library->get_board_data_count(0, &available, m_board, m_config.params.c_str()); code != 0) {
+            if (const int code = m_library->dataCount(&available, m_board, m_config.params.c_str()); code != 0) {
                 reportError(brainflow_error(code, "get_board_data_count"));
                 return;
             }
@@ -307,7 +342,7 @@ private:
             }
             const std::size_t samples = std::min(static_cast<std::size_t>(available), m_max_block);
             m_data.resize(m_rows * samples);
-            if (const int code = m_library->get_board_data(static_cast<int>(samples), 0, m_data.data(), m_board, m_config.params.c_str()); code != 0) {
+            if (const int code = m_library->readData(static_cast<int>(samples), m_data.data(), m_board, m_config.params.c_str()); code != 0) {
                 reportError(brainflow_error(code, "get_board_data"));
                 return;
             }

@@ -43,17 +43,32 @@ jobs:
       run:
         shell: bash
     timeout-minutes: 60
+    env:
+      BRAINFLOW_VERSION: ${{ matrix.runtime }}
 
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        source: [synthetic, fiff, lsl, brainflow]
+        source: [synthetic, fiff, lsl]
         include:
+          # Keep the reference wheel on all three platforms. Exercise both supported
+          # endpoints on Linux without queuing additional macOS or Windows jobs.
+          - os: ubuntu-24.04
+            source: brainflow
+            runtime: '5.0.0'
+          - os: ubuntu-24.04
+            source: brainflow
+            runtime: '5.23.0'
+          - os: ubuntu-24.04
+            source: brainflow
+            runtime: '5.24.0'
           - os: macos-26
             source: brainflow
+            runtime: '5.23.0'
           - os: windows-2025-vs2026
             source: brainflow
+            runtime: '5.23.0'
 
     steps:
     - name: Clone repository
@@ -95,7 +110,7 @@ jobs:
     - name: Install BrainFlow synthetic board
       if: matrix.source == 'brainflow'
       run: |
-        python -m pip install --only-binary=:all: --no-deps brainflow==5.23.0
+        python -m pip install --only-binary=:all: --no-deps "brainflow==$BRAINFLOW_VERSION"
         python - <<'EOF' >> "$GITHUB_ENV"
         from importlib.metadata import distribution
         import sys
@@ -158,7 +173,7 @@ jobs:
             report = json.loads(path.read_text())
             run, = report["runs"]
             missing = int(os.environ["GAP"]) if gap else 0
-            expected = dict(source="brainflow", uri="brainflow://-1", backend_version="5.23.0",
+            expected = dict(source="brainflow", uri="brainflow://-1", backend_version=os.environ["BRAINFLOW_VERSION"],
                             nominal_rate=250, channels=32, gap_run=gap, passed=True, lost=missing,
                             reported=missing, unreported=0, index_skipped=missing, upstream=0,
                             gaps=int(gap), requested_gap=missing, injected=missing, mismatched=0, overruns=0)
@@ -201,7 +216,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v7
       with:
-        name: acq-soak-${{ matrix.source }}${{ matrix.source == 'brainflow' && format('-{0}', matrix.os) || '' }}
+        name: acq-soak-${{ matrix.source }}${{ matrix.source == 'brainflow' && format('-{0}-{1}', matrix.os, matrix.runtime) || '' }}
         path: |
           acq-soak-*.json
           acq-latency.json

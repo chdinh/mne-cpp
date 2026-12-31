@@ -84,6 +84,12 @@ public:
         return m_version;
     }
 
+    /** @return Minor version of the loaded BrainFlow 5.x runtime. */
+    [[nodiscard]] int minorVersion() const noexcept
+    {
+        return m_minor;
+    }
+
     /**
      * @param[in] board   A BrainFlow board id.
      * @return The description of @p board, or InvalidParameter if BrainFlow does not know the board.
@@ -97,17 +103,44 @@ public:
     [[nodiscard]] StreamExpected<int> find_board(std::string_view name) const;
 
     int (*prepare_session)(int, const char*) = nullptr;
-    int (*insert_marker)(double, int, int, const char*) = nullptr; // optional on older controllers
     int (*start_stream)(int, const char*, int, const char*) = nullptr;
-    int (*get_board_data_count)(int, int*, int, const char*) = nullptr;
-    int (*get_board_data)(int, int, double*, int, const char*) = nullptr;
     int (*stop_stream)(int, const char*) = nullptr;
     int (*release_session)(int, const char*) = nullptr;
+
+    /** Only the default preset is exposed. BrainFlow 5.0 had no preset argument. */
+    [[nodiscard]] int dataCount(int* count, int board, const char* params) const
+    {
+        return m_count50 ? m_count50(count, board, params) : m_count(0, count, board, params);
+    }
+
+    [[nodiscard]] int readData(int count, double* data, int board, const char* params) const
+    {
+        return m_data50 ? m_data50(count, data, board, params) : m_data(count, 0, data, board, params);
+    }
+
+    [[nodiscard]] bool hasMarker() const noexcept
+    {
+        return m_marker50 || m_marker;
+    }
+
+    [[nodiscard]] int insertMarker(double value, int board, const char* params) const
+    {
+        return m_marker50 ? m_marker50(value, board, params) : m_marker(value, 0, board, params);
+    }
 
 private:
     SharedLibrary m_library;
     std::string m_version;
-    int (*m_get_board_descr)(int, int, char*, int*, int) = nullptr;
+    int m_minor = 0;
+    int (*m_count50)(int*, int, const char*) = nullptr;
+    int (*m_count)(int, int*, int, const char*) = nullptr;
+    int (*m_data50)(int, double*, int, const char*) = nullptr;
+    int (*m_data)(int, int, double*, int, const char*) = nullptr;
+    int (*m_marker50)(double, int, const char*) = nullptr;
+    int (*m_marker)(double, int, int, const char*) = nullptr;
+    int (*m_descriptor50)(int, char*, int*) = nullptr;
+    int (*m_descriptor51)(int, int, char*, int*) = nullptr;
+    int (*m_descriptor522)(int, int, char*, int*, int) = nullptr;
     int (*m_get_version)(char*, int*, int) = nullptr;
 };
 

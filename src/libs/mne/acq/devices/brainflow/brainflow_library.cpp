@@ -150,12 +150,24 @@ private:
     std::size_t m_at = 0;
 };
 
-/** @return The major version of "major.minor.patch", or nullopt. */
-std::optional<int> major_of(std::string_view version)
+/** Select the C ABI only for an unambiguous supported major.minor.patch. */
+std::optional<int> supported_minor(std::string_view version)
 {
-    int major = 0;
-    const auto [end, error] = std::from_chars(version.data(), version.data() + version.size(), major);
-    return error == std::errc() && end != version.data() ? std::optional<int>(major) : std::nullopt;
+    std::array<int, 3> parts{};
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const auto [end, error] = std::from_chars(version.data(), version.data() + version.size(), parts[i]);
+        if (error != std::errc() || parts[i] < 0) {
+            return std::nullopt;
+        }
+        version.remove_prefix(static_cast<std::size_t>(end - version.data()));
+        if (i + 1 < parts.size()) {
+            if (!version.starts_with('.')) {
+                return std::nullopt;
+            }
+            version.remove_prefix(1);
+        }
+    }
+    return version.empty() && parts[0] == kSupportedMajor ? std::optional<int>(parts[1]) : std::nullopt;
 }
 
 } // namespace
@@ -195,15 +207,8 @@ StreamExpected<std::shared_ptr<const BrainFlowLibrary>> BrainFlowLibrary::load(c
             missing += (missing.empty() ? "" : ", ") + std::string(name);
         }
     };
-    // Marker support is optional. A runtime without it can still acquire samples.
-    library->insert_marker = reinterpret_cast<decltype(library->insert_marker)>(library->m_library.symbol("insert_marker"));
-    bind(library->prepare_session, "prepare_session");
-    bind(library->start_stream, "start_stream");
-    bind(library->get_board_data_count, "get_board_data_count");
-    bind(library->get_board_data, "get_board_data");
-    bind(library->stop_stream, "stop_stream");
-    bind(library->release_session, "release_session");
-    bind(library->m_get_board_descr, "get_board_descr");
+    // Resolve the version first. Several otherwise identically named symbols changed their
+    // signatures within 5.x. Calling them with a different signature is undefined behavior.
     bind(library->m_get_version, "get_version_board_controller");
     if (!missing.empty()) {
         return StreamError(StreamErrorCode::BackendUnavailable, library->m_library.path() + " is not BrainFlow's BoardController: it lacks " + missing);
@@ -214,8 +219,35 @@ StreamExpected<std::shared_ptr<const BrainFlowLibrary>> BrainFlowLibrary::load(c
         return brainflow_error(code, "get_version_board_controller");
     }
     library->m_version.assign(version.data(), static_cast<std::size_t>(std::clamp(length, 0, static_cast<int>(version.size()))));
-    if (major_of(library->m_version) != kSupportedMajor) {
+    const auto minor = supported_minor(library->m_version);
+    if (!minor) {
         return StreamError(StreamErrorCode::UnsupportedVersion, std::format("BrainFlow {} at {} is not supported; brainflow:// needs BrainFlow {}.x", library->m_version, library->m_library.path(), kSupportedMajor));
+    }
+    library->m_minor = *minor;
+    bind(library->prepare_session, "prepare_session");
+    bind(library->start_stream, "start_stream");
+    bind(library->stop_stream, "stop_stream");
+    bind(library->release_session, "release_session");
+    // Marker support is optional. A runtime without it can still acquire samples.
+    const auto marker = library->m_library.symbol("insert_marker");
+    if (*minor == 0) {
+        library->m_marker50 = reinterpret_cast<decltype(library->m_marker50)>(marker);
+        bind(library->m_count50, "get_board_data_count");
+        bind(library->m_data50, "get_board_data");
+        bind(library->m_descriptor50, "get_board_descr");
+    } else {
+        library->m_marker = reinterpret_cast<decltype(library->m_marker)>(marker);
+        bind(library->m_count, "get_board_data_count");
+        bind(library->m_data, "get_board_data");
+        // BrainFlow added the destination capacity to get_board_descr in 5.22.
+        if (*minor < 22) {
+            bind(library->m_descriptor51, "get_board_descr");
+        } else {
+            bind(library->m_descriptor522, "get_board_descr");
+        }
+    }
+    if (!missing.empty()) {
+        return StreamError(StreamErrorCode::BackendUnavailable, library->m_library.path() + " is not BrainFlow's BoardController: it lacks " + missing);
     }
     loaded[candidates] = library;
     return std::shared_ptr<const BrainFlowLibrary>(std::move(library));
@@ -227,7 +259,15 @@ StreamExpected<BrainFlowDescription> BrainFlowLibrary::description(int board) co
 {
     std::string json(kMaxDescription, '\0');
     int length = 0;
-    if (const int code = m_get_board_descr(board, kDefaultPreset, json.data(), &length, static_cast<int>(json.size())); code != 0) {
+    int code;
+    if (m_descriptor50) {
+        code = m_descriptor50(board, json.data(), &length);
+    } else if (m_descriptor51) {
+        code = m_descriptor51(board, kDefaultPreset, json.data(), &length);
+    } else {
+        code = m_descriptor522(board, kDefaultPreset, json.data(), &length, static_cast<int>(json.size()));
+    }
+    if (code != 0) {
         StreamError error = brainflow_error(code, "get_board_descr");
         return StreamError(error.code(), std::format("BrainFlow does not know board {}: {}", board, error.text()));
     }

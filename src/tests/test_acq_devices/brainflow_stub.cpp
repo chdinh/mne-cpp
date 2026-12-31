@@ -94,7 +94,8 @@ STUB_EXPORT int get_version_board_controller(char* version, int* length, int max
     return kOk;
 }
 
-STUB_EXPORT int get_board_descr(int board, int preset, char* description, int* length, int max)
+// The 5.12.1 controller accepts a preset but has no destination-capacity argument.
+STUB_EXPORT int get_board_descr(int board, int preset, char* description, int* length)
 {
     if (board < -1 || board > 1 || preset != 0) {
         return kUnsupportedBoard;
@@ -102,9 +103,6 @@ STUB_EXPORT int get_board_descr(int board, int preset, char* description, int* l
     std::string text(kDescription);
     text.replace(text.find("{}"), 2, board == -1 ? "Synthetic" : board == 0 ? "Cyton"
                                                                             : "Ganglion");
-    if (static_cast<int>(text.size()) > max) {
-        return kInvalidArguments;
-    }
     *length = static_cast<int>(text.size());
     std::ranges::copy(text, description);
     return kOk;

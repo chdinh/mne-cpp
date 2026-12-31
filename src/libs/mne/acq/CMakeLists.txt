@@ -196,7 +196,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC Threads::Threads mne_base)
 target_link_libraries(${PROJECT_NAME} PRIVATE mne_network $<BUILD_INTERFACE:Eigen3::Eigen>)
 target_link_libraries(${PROJECT_NAME} PRIVATE ${CMAKE_DL_LIBS}) # runtime-loaded device libraries
 if(WIN32)
-    target_link_libraries(${PROJECT_NAME} PRIVATE avrt) # MMCSS for realtime threads
+    target_link_libraries(${PROJECT_NAME} PRIVATE avrt winmm) # MMCSS and scoped timer resolution for legacy BrainFlow simulation
 endif()
 if(MSVC AND WITH_WIN_DRIVER_COV)
     set_property(SOURCE devices/tmsi/tmsi_driver_win32.cpp devices/gusbamp/gusbamp_driver_win32.cpp APPEND PROPERTY COMPILE_OPTIONS /Z7)

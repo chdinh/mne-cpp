@@ -3322,11 +3322,17 @@ void TestAcqDevices::testBrainFlowSyntheticBoard()
     const auto found = std::find_if(sources.begin(), sources.end(), [](const DiscoveredDevice& device) { return device.scheme == "brainflow"; });
     MNE_VERIFY(found != sources.end());
     auto device = AcquisitionDevice::open(found->uri);
-    if (!device && device.error() == StreamErrorCode::BackendUnavailable) {
+    const auto expected = mne::test::environment_variable("MNE_CPP_EXPECT_BRAINFLOW_VERSION");
+    if (expected.empty() && !device && device.error() == StreamErrorCode::BackendUnavailable) {
         MNE_VERIFY(!found->available && !found->detail.empty());
         MNE_SKIP("BrainFlow is not installed");
     }
     MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    // The test runner may also have another wheel or a system library on its search path.
+    // A skip or an accidental fallback cannot qualify either end of the supported range.
+    if (!expected.empty()) {
+        MNE_COMPARE(device->description().backendVersion, expected);
+    }
     const auto info = device->stream().info();
     MNE_VERIFY(found->available);
     MNE_COMPARE(found->detail, std::format("BrainFlow {}, {} ch, 250 Hz", device->description().backendVersion, info->channels.size()));
