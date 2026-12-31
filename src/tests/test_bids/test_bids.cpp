@@ -35,12 +35,14 @@
 #include <mne/io/edf/edf_reader.h>
 #include <mne/io/fiff/fiff_raw_io.h>
 #include <mne/base/temporary_directory.h>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -637,7 +639,13 @@ void TestBids::testReadBrainVision()
     MNE_COMPARE(target.ieegReference, std::string("Cz"));
     MNE_COMPARE(target.coordinateSystem.system, std::string("ACPC"));
     MNE_VERIFY(std::ranges::contains(target.raw.info.bads, "P4"));
+    auto detached = std::move(target.raw);
     target.clear();
+    // MNE-Python 1.13.2, read_raw_brainvision().get_data(start=10, stop=12).
+    Matrix<double> physical(2, 2);
+    MNE_VERIFY(detached.read_samples(physical.view(), 10, std::array{0, 3}));
+    MNE_VERIFY(std::abs(physical[0, 0] + 2.45e-5) < 1e-12);
+    MNE_VERIFY(std::abs(physical[1, 1] + 6.5e-6) < 1e-12);
     MNE_VERIFY(!target.is_valid() && !target.reader);
     MNE_VERIFY(target.events.empty() && target.eventIdMap.empty() && target.electrodes.empty());
     MNE_VERIFY(target.ieegReference.empty() && target.manufacturer.empty() && target.coordinateSystem.system.empty());
@@ -684,6 +692,16 @@ void TestBids::testReadEdf()
     MNE_VERIFY(std::abs(samples(0, 0) - 0.175940656291) < 1e-7);
     MNE_VERIFY(std::abs(samples(5, 101) - 0.175486234485) < 1e-7);
     MNE_VERIFY(std::abs(samples.row(1).cwiseAbs().sum() - 267.274902297948) < 1e-3);
+
+    // Independent cursors stay usable in either order. The native window
+    // preserves the EDF double precision seen by MNE-Python 1.13.2.
+    auto format = std::move(data.reader);
+    Matrix<double> physical(2, 2);
+    MNE_VERIFY(data.raw.read_samples(physical.view(), 10, std::array{0, 3}));
+    MNE_VERIFY(std::abs(physical[0, 0] - 0.17594134409094378) < 1e-14);
+    MNE_VERIFY(std::abs(physical[1, 1] - 0.1757783439688716) < 1e-14);
+    data.clear();
+    MNE_COMPARE(format->read_raw_segment_double(10, 12)(0, 0), (physical[0, 0]));
 
     // Each channel is scaled from its own physical dimension (uV, mV, V), like mne read_raw_edf
     mne::TemporaryDirectory dir;
@@ -1218,11 +1236,34 @@ void TestBids::testWriteMegCoordinates()
     MNE_VERIFY(dir.is_valid());
     const BIDSPath meg(dir.path(), "01", {}, "audvis", "meg", "meg", ".fif");
     BIDSRawData::WriteOptions opts;
-    opts.copyData = false;
+    opts.copyData = true;
     MNE_VERIFY(data.write(meg, source, opts) == meg);
     const auto coords = readJsonObject(meg.coordsystem_json_path().file_path());
     MNE_COMPARE(coords.value("MEGCoordinateSystem").to_std_string(), std::string("ElektaNeuromag"));
     MNE_COMPARE(coords.value("MEGCoordinateUnits").to_std_string(), std::string("m"));
+
+    // MNE-Python 1.13.2 sample_audvis_trunc_raw.fif, channels selected
+    // out of order. The two samples are 12910 and 12911, in V, T/m and T.
+    auto loaded = BIDSRawData::read(meg);
+    MNE_VERIFY(loaded.is_valid() && !loaded.reader);
+    MNE_COMPARE(loaded.raw.info.nchan, 376);
+    MNE_COMPARE(loaded.raw.first_samp, 12900);
+    MNE_COMPARE(loaded.raw.last_samp, 18906);
+    MNE_COMPARE(loaded.raw.info.sfreq, 300.3074951171875F);
+    MNE_COMPARE(loaded.raw.info.projs.size(), std::size_t{4});
+    MNE_COMPARE(loaded.raw.info.bads, StringList({"MEG 2443", "EEG 053"}));
+    MNE_COMPARE(loaded.raw.info.ch_names[315], std::string("EEG 001"));
+    auto retained = std::move(loaded.raw);
+    loaded.clear();
+    Matrix<double> window(3, 2);
+    MNE_VERIFY(retained.read_samples(window.view(), 10, std::array{315, 0, 2}));
+    MNE_VERIFY(std::abs(window[0, 1] + 1.4190618011288274e-05) < 1e-17);
+    MNE_VERIFY(std::abs(window[1, 0] + 1.2065698934341268e-11) < 1e-23);
+    MNE_VERIFY(std::abs(window[2, 1] - 3.7585499719916757e-13) < 1e-25);
+    MNE_VERIFY(!retained.read_samples(window.view(), 6006, std::array{315, 0, 2}));
+    retained = Raw{};
+    MNE_VERIFY(mne::write_text_file(meg.sidecar_json_path().file_path(), R"({"SamplingFrequency":300.4})"));
+    MNE_VERIFY(!BIDSRawData::read(meg).is_valid());
 
     data.coordinateSystem.system = "CTF";
     data.coordinateSystem.units = "cm";
@@ -1273,6 +1314,26 @@ void TestBids::testInheritedRecordingMetadata()
     MNE_VERIFY(mne::write_text_file(data.directory() / "sub-01_meg.json", "{}").has_value());
     MNE_VERIFY(!BIDSDataset::sidecars(root, data.file_path()));
     MNE_VERIFY(!BIDSDataset::read(root));
+
+    // On a 20 kHz clock, 0.00015 s maps to 3. Explicit zero is a
+    // valid first sample. Missing offsets use nearest, ties to even.
+    const BIDSPath high(root, "03", {}, "fast", "eeg", "eeg", ".vhdr");
+    MNE_VERIFY(high.mkdirs());
+    MNE_VERIFY(write_bytes(high.file_path(), "Brain Vision Data Exchange Header File Version 1.0\n[Common Infos]\n"
+                                             "DataFile=signal.eeg\nDataFormat=BINARY\nDataOrientation=MULTIPLEXED\nNumberOfChannels=1\nSamplingInterval=50\n"
+                                             "[Binary Infos]\nBinaryFormat=INT_16\n[Channel Infos]\nCh1=Cz,,1,uV\n"));
+    MNE_VERIFY(write_bytes(high.directory() / "signal.eeg", std::string(32, '\0')));
+    MNE_VERIFY(write_bytes(high.events_tsv_path().file_path(), "onset\tduration\tsample\n"
+                                                               "0.00015\t0\tn/a\n0.00015\t0\t0\n"
+                                                               "0.000125\t0\tn/a\n0.000175\t0\tn/a\n"));
+    const auto loaded = BIDSRawData::read(high);
+    MNE_VERIFY(loaded.is_valid());
+    MNE_COMPARE(loaded.raw.info.sfreq, 20000.0f);
+    const std::array offsets{3, 0, 2, 4};
+    MNE_COMPARE(loaded.events.size(), offsets.size());
+    for (std::size_t idx = 0; idx < offsets.size(); ++idx) {
+        MNE_COMPARE(loaded.events[idx].sample, offsets[idx]);
+    }
 }
 
 //=============================================================================================================

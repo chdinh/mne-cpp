@@ -29,6 +29,8 @@
 #include <mne/io/brainvision/brainvision_reader.h>
 
 #include <mne/io/fiff/fiff_constants.h>
+#include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/io/raw_reader.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -39,6 +41,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <limits>
@@ -119,7 +122,10 @@ void applyChannelsTsv(Info& info, const std::vector<BIDSChannel>& channels)
     for (const BIDSChannel& ch : channels)
         channelMap[ch.name] = &ch;
 
-    info.bads.clear();
+    // A table without a status column does not revoke the file's bad-channel markings.
+    if (std::ranges::any_of(channels, [](const BIDSChannel& ch) { return !ch.status.empty(); })) {
+        info.bads.clear();
+    }
 
     for (ChannelInfo& fiffCh : info.chs) {
         auto it = channelMap.find(fiffCh.ch_name);
@@ -155,10 +161,6 @@ void apply_recording_json(const mne::JSONObject& json, Info& info, BIDSRawData& 
     const double plf = json.value("PowerLineFrequency").to_double();
     if (plf > 0.0)
         info.linefreq = static_cast<float>(plf);
-
-    const double sf = json.value("SamplingFrequency").to_double();
-    if (sf > 0.0 && std::abs(info.sfreq - static_cast<float>(sf)) > 0.5f)
-        mne::Log::warning("[BIDSRawData::read] Sampling frequency mismatch: raw = {} sidecar = {}", info.sfreq, sf);
 
     // Store independent metadata fields on BIDSRawData
     data.ieegReference = json.value("iEEGReference").to_string();
@@ -956,20 +958,44 @@ BIDSRawData BIDSRawData::read(const BIDSPath& bidsPath)
         return result;
     }
     result.reader = create_reader(bidsPath.extension());
-    if (!result.reader) {
-        mne::Log::warning("[BIDSRawData::read] Unsupported file extension: {}", bidsPath.extension());
+    if (!result.reader && !iequals(bidsPath.extension(), ".fif")) {
+        Log::warning("[BIDSRawData::read] Unsupported file extension: {}", bidsPath.extension());
         return result;
     }
 
-    if (!result.reader->open(rawFilePath)) {
-        mne::Log::warning("[BIDSRawData::read] Failed to open raw file: {}", mne::utf8_from_path(rawFilePath));
-        return result;
+    // Use the canonical raw reader so sample windows, calibrations,
+    // projections, first_samp and embedded annotations survive sidecar loading.
+    auto recording = read_raw(rawFilePath);
+    if (!recording) {
+        Log::warning("[BIDSRawData::read] {}", recording.error().what());
+        return {};
+    }
+    if (const auto* source = fiff_raw_source(*recording)) {
+        const auto& tree = source->file->dirtree();
+        if (!tree || !tree->dir_tree_find(FIFFB_REF).empty()) {
+            Log::warning("[BIDSRawData::read] A linked FIFF part is not a complete recording. Use a single-file recording.");
+            return {};
+        }
+    }
+
+    // The existing EDF and BrainVision API lets a caller move the format
+    // reader out separately, or reopen it on a different file. Give it its
+    // own file cursor. Neither handle borrows storage from the other.
+    if (result.reader && (!result.reader->open(rawFilePath) || result.reader->sample_count() != static_cast<std::int64_t>(recording->last_samp) - recording->first_samp + 1 || result.reader->sfreq() != recording->info.sfreq || result.reader->info().ch_names != recording->info.ch_names)) {
+        Log::warning("[BIDSRawData::read] Cannot open a consistent format reader for {}", utf8_from_path(rawFilePath));
+        return {};
     }
 
     //=========================================================================================================
-    // Step 4 — Build Raw from the reader
+    // Step 4 — Reconcile the sample clock before applying sample-indexed sidecars
     //=========================================================================================================
-    result.raw = result.reader->to_raw();
+    const auto rate = metadata->value("SamplingFrequency");
+    if (!rate.is_undefined() && rate.to_string() != "n/a" &&
+        (!rate.is_number() || !std::isfinite(rate.to_double()) || static_cast<float>(rate.to_double()) != recording->info.sfreq)) {
+        Log::warning("[BIDSRawData::read] SamplingFrequency disagrees with the recording clock ({} Hz). Check the matching recording sidecar.", recording->info.sfreq);
+        return {};
+    }
+    result.raw = std::move(*recording);
 
     //=========================================================================================================
     // Step 5 — Read and apply *_channels.tsv

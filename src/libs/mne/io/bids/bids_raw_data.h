@@ -11,7 +11,7 @@
  *
  * @ref mne::BIDSRawData is the top-level object of io/bids: a single
  * @ref mne::BIDSRawData::read "BIDSRawData::read" call walks a @ref mne::BIDSPath, picks the right
- * format reader via @ref mne::BIDSRawData::create_reader "BIDSRawData::create_reader", parses the raw data
+ * format reader via @ref mne::read_raw "read_raw", parses the raw data
  * into a fully-populated @c mne::Raw, and then merges every
  * sidecar BIDS defines for an electrophysiology recording —
  * @c _channels.tsv (channel types, units, bad-channel marking),
@@ -128,7 +128,8 @@ public:
      * @brief Read a BIDS dataset from disk.
      *
      * Static factory that orchestrates reading of:
-     * 1. Raw data file via the appropriate format reader (EDF, BrainVision, …)
+     * 1. A single FIFF file, EDF, BDF or BrainVision recording via read_raw(). Raw::read_samples()
+     *    reads calibrated windows lazily. Its start is relative to the first stored sample.
      * 2. *_channels.tsv  → channel types, units, bad-channel marking
      * 3. *_electrodes.tsv + *_coordsystem.json → digitization points
      * 4. *_events.tsv  → event annotations
@@ -237,7 +238,7 @@ public:
      *
      * @param[in] sExtension  File extension including dot (e.g. ".vhdr", ".edf").
      *
-     * @return Shared pointer to the reader, or nullptr if unsupported.
+     * @return An owned EDF/BDF or BrainVision reader. FIFF uses Raw directly.
      */
     static std::unique_ptr<RawReader> create_reader(std::string_view sExtension);
 
@@ -250,7 +251,7 @@ public:
     std::map<std::string, int> eventIdMap; /**< trial_type string → numeric value mapping. */
     std::vector<BIDSElectrode> electrodes; /**< Electrode positions from *_electrodes.tsv. */
     BIDSCoordinateSystem coordinateSystem; /**< Coordinate system from *_coordsystem.json. */
-    std::unique_ptr<RawReader> reader;     /**< The underlying format reader (keeps file open). */
+    std::unique_ptr<RawReader> reader;     /**< Independent EDF/BDF or BrainVision cursor for format-specific access. Null for FIFF. */
 
     //=========================================================================================================
     // iEEG sidecar metadata (integrated from *_{datatype}.json)
