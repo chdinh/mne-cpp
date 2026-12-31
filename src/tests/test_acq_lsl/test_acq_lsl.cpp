@@ -296,12 +296,21 @@ void TestAcqLsl::clockRestart()
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
     MNE_VERIFY(reader);
     for (std::uint64_t i = 0; i < 3; ++i) {
+        MNE_TRY_VERIFY_WITH_TIMEOUT(!outlet.have_consumers(), 5000);
+        // No EEG published while configuring or stopped can reappear
+        // in a later run under a fresh sample number.
+        outlet.push_sample({-100.0F, -100.0F, -100.0F});
         MNE_VERIFY(device->start().ok());
         MNE_TRY_VERIFY_WITH_TIMEOUT(outlet.have_consumers(), 5000);
-        outlet.push_sample({1.0F, 2.0F, 3.0F});
+        const auto expected = static_cast<float>(i + 1);
+        outlet.push_sample({expected, 2.0F, 3.0F});
         auto view = reader->acquire(1, 5s);
         MNE_VERIFY(view);
         MNE_COMPARE(view->firstSample(), i);
+        MNE_COMPARE(view->sampleCount(), std::size_t{1});
+        float received = 0;
+        std::memcpy(&received, view->part(0).at(0, 0), sizeof(received));
+        MNE_COMPARE(received, expected);
         MNE_COMPARE(view->clock().anchorSample, i);
         MNE_COMPARE(view->clock().source, ClockSource::Lsl);
         MNE_VERIFY(view->clock().anchorHostNs > 0);

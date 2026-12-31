@@ -235,7 +235,16 @@ public:
 
     ~LslLink()
     {
+        close();
+    }
+
+    /** Do not deliver a partially consumed chunk or buffered TCP data after a stop. */
+    void close()
+    {
         m_inlet.close_stream();
+        m_pending.clear();
+        m_stamps.clear();
+        m_next = 0;
     }
 
     LslLink(const LslLink&) = delete;
@@ -455,10 +464,16 @@ public:
     {
         // Get a fresh estimate before the first short burst, also after
         // a restart. Bound this control-thread probe independently of pulls.
-        m_correction.store(m_link->timeCorrection(0.1), std::memory_order_relaxed);
+        m_correction.store(m_link->timeCorrection(2.0), std::memory_order_relaxed);
+        // Keep the feed disconnected while the operator configures a
+        // session. Otherwise old EEG can queue in the socket before start.
+        if (StreamError opened = m_link->open(); !opened.ok()) {
+            return opened;
+        }
         m_stop.store(false, std::memory_order_relaxed);
         auto thread = start_thread(m_config.thread, [this] { run(); });
         if (!thread) {
+            m_link->close();
             return thread.error();
         }
         m_thread = std::move(*thread);
@@ -478,6 +493,9 @@ public:
         }
         if (m_clockThread.joinable()) {
             m_clockThread.join();
+        }
+        if (m_link) {
+            m_link->close();
         }
     }
 
@@ -499,11 +517,7 @@ private:
         if (StreamError described = describe(found.front(), stream); !described.ok()) {
             return described;
         }
-        auto link = std::make_unique<LslLink>(found.front(), stream.format, stream.channels.size());
-        if (StreamError opened = link->open(); !opened.ok()) {
-            return opened;
-        }
-        m_link = std::move(link);
+        m_link = std::make_unique<LslLink>(found.front(), stream.format, stream.channels.size());
         return addStream(std::move(stream));
     }
 
@@ -602,14 +616,19 @@ private:
      */
     void estimateClock()
     {
+        // The start probe has already run. Avoid a second round of probes
+        // on short acquisitions and let stop interrupt the first wait too.
         while (!m_stop.load(std::memory_order_acquire)) {
+            std::unique_lock<std::mutex> lock(m_clockMutex);
+            if (m_clockWake.wait_for(lock, std::chrono::seconds(1), [this] { return m_stop.load(std::memory_order_acquire); })) {
+                return;
+            }
+            lock.unlock();
             const double correction = m_link->timeCorrection(2.0);
             if (std::isfinite(correction)) {
                 m_correction.store(correction, std::memory_order_relaxed);
                 m_corrections.fetch_add(1, std::memory_order_release);
             }
-            std::unique_lock<std::mutex> lock(m_clockMutex);
-            m_clockWake.wait_for(lock, std::chrono::seconds(1), [this] { return m_stop.load(std::memory_order_acquire); });
         }
     }
 
