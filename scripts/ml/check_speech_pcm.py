@@ -34,11 +34,43 @@ def load_source(meta, path):
     return dict(meta, sfreq=rate, pcm16_le=base64.b64encode(pcm.astype("<i2").tobytes()).decode("ascii"))
 
 
+def check_cues(path, plan):
+    """Match every declared attention cue on the original sensor clock, when a cue channel is supplied."""
+    if "cues" not in plan:
+        return
+    cues = plan["cues"]
+    if (set(cues) != {"channel", "A", "B"} or not isinstance(cues["channel"], str)
+            or any(type(cues[k]) is not int or not 0 < cues[k] < 2**31 for k in ("A", "B"))
+            or cues["A"] == cues["B"]):
+        raise ValueError("Provide cues with one stimulus channel and distinct positive A and B trigger codes")
+    channel = cues["channel"]
+    held = plan["held_out"]
+    labels = plan["attention"]["intervals"]
+    with mne.io.read_raw(path, preload=False, verbose=False) as raw:
+        if (channel not in raw.ch_names or channel in raw.info["bads"]
+                or raw.get_channel_types(picks=[channel]) != ["stim"]):
+            raise ValueError("Choose a good stimulus channel for the attention cues")
+        # Include the preceding sample so a sustained pulse cannot become a new cue at the block edge.
+        start = max(0, held["begin"] - raw.first_samp - 1)
+        values = raw.get_data(picks=[channel], start=start, stop=held["end"] - raw.first_samp)[0]
+        if (not np.isfinite(values).all() or (values < 0).any() or (values >= 2**31).any()
+                or not np.equal(values, np.floor(values)).all()):
+            raise ValueError("Attention cue channel must contain finite nonnegative integer codes")
+        changes = np.flatnonzero(np.diff(values, prepend=0) != 0)
+        observed = [(int(raw.first_samp + start + i), int(values[i])) for i in changes
+                    if raw.first_samp + start + i >= held["begin"] and values[i] in (cues["A"], cues["B"])]
+    expected = [(row["begin"], cues[row["attended"]]) for row in labels]
+    if observed != expected:
+        raise ValueError("Attention intervals do not match the recorded cue onsets and codes")
+
+
 def sensor_blocks(path, plan):
     """Extract homogeneous EEG or MEG in SI units, preserving original sample numbers."""
     if len(plan["held_out"]["candidates"]) != 2:
         raise ValueError("Use exactly two source tracks")
     _, unit, rate, training, held_out = read_sensor_blocks(path, plan)
+    validate_intervals(plan["attention"], held_out)
+    check_cues(path, plan)
     return dict(schema="mne-analyze/speech-pcm-1", listener=plan["listener"], unit=unit, sfreq=rate,
                 max_drift_ppm=plan["max_drift_ppm"], training=training, held_out=held_out, attention=plan["attention"])
 

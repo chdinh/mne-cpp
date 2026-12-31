@@ -1318,6 +1318,46 @@ The result includes these means, original support, measured drift and the attent
 described above. Choose lags and penalty on separate calibration recordings. This synthetic
 test cannot establish speech decoding accuracy.
 
+#### Check cue timing and uncertainty across listeners
+
+If the recording has an attention trigger channel, add
+`"cues": {"channel": "STI 014", "A": 10, "B": 20}` to the alignment plan with the actual codes.
+The Python checks compare changes to these two values against every declared interval start
+on the original sample clock. A pulse already high before the block does not start a new interval.
+Check interval ends and stimulus delivery independently. A recorded cue does not prove attention.
+
+To compare windows with listener-level uncertainty, create a private `study.json` with one
+recording per independent listener. Paths refer to the study file's directory. Keep source IDs
+consistent across plans. A source may be shared across listeners in the same role, but a
+calibration recording cannot enter the held-out pool anywhere in this study.
+
+```json
+{
+  "params": {"first_lag": -1, "last_lag": 3, "warmup": 2, "ridge": 2e-12},
+  "listeners": [
+    {"raw": "one_raw.fif", "plan": "one.json", "wav": ["story.wav", "A.wav", "B.wav"]},
+    {"raw": "two_raw.fif", "plan": "two.json", "wav": ["story.wav", "A.wav", "B.wav"]}
+  ]
+}
+```
+
+```sh
+python scripts/ml/benchmark_speech_attention.py study.json --mcp /path/to/mne_mcp --out private-report.json
+```
+
+For previously completed jobs, supply the saved result path in each listener's `result`
+field and use `--saved` instead of `--mcp`. Use matching channels, units, sampling rates,
+cue checks, window sizes and drift bounds. The driver checks every envelope and score
+independently, rejects duplicate held-out sensor arrays and records the sample intervals
+and source hashes. Keep the report private.
+
+Each listener contributes equal weight regardless of window count. The report includes
+balanced accuracy, arithmetic means of the matched-window correlations, and paired differences
+between attended and ignored or shuffled correlations. A missing paired correlation leaves
+its cohort estimate unavailable. The 95% percentile bootstrap uses the same listener draws
+for every duration and control (10,000 draws, seed 349 by default). A single listener has
+no population interval. These intervals condition on the chosen stimuli.
+
 ### Synthesize paired audio without a test utterance
 
 Choose **Envelope** with the [noise-vocoder fixture](https://github.com/chdinh/mne-cpp/blob/staging/src/tests/workflows/mne-analyze/speech-synthesis.json).
