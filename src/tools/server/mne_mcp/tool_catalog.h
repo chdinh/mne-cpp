@@ -110,8 +110,8 @@ public:
     [[nodiscard]] std::expected<mne::JSONObject, MCPProtocolError> call(std::string_view name, const mne::JSONObject& arguments,
                                                                         const MCPCallContext& context);
 
-    /** @param[in] name   A tool. @return Whether its calls are long jobs, served as tasks where the client supports them. */
-    [[nodiscard]] bool is_job(std::string_view name) const;
+    /** @return Whether this tool and its selected command run a job, served as a task when requested. */
+    [[nodiscard]] bool is_job(std::string_view name, const mne::JSONObject& arguments) const;
 
     /** @return The resources: the list of applications and the status, alerts and results of each. */
     [[nodiscard]] mne::JSONArray resources() const;

@@ -1750,6 +1750,39 @@ void TestMneMcp::startsApplicationsOnDemand()
     const std::int64_t pid = running["pid"].to_integer();
     MNE_VERIFY(process_running(pid));
 
+    // A normal client gets a job id. A client declaring Tasks gets the completed job result, including
+    // the crossings of the 1 through 7 Hz sinusoids (sum of 2 f - 1 = 7 squared).
+    const std::string app = "mne_app_ex_viz_application";
+    const JSONObject sweep{{"command", "example.sweep"}, {"params", JSONObject{{"to", 7}}}, {"instance", id}};
+    const auto job = gateway.call(app, sweep)["structuredContent"]["result"]["job"].to_std_string();
+    MNE_VERIFY(!job.empty());
+    const auto waited = gateway.call(app, JSONObject{{"command", "app.job"}, {"params", JSONObject{{"job", job}, {"wait_s", 10}}}});
+    MNE_COMPARE(waited["structuredContent"]["result"]["result"]["crossings"].to_integer(), std::int64_t{49});
+    auto tasksMeta = modern_meta();
+    tasksMeta.insert("io.modelcontextprotocol/clientCapabilities", JSONObject{{"extensions", JSONObject{{"io.modelcontextprotocol/tasks", JSONObject()}}}});
+    const auto taskCall = [&](const JSONObject& arguments) {
+        return gateway.request("tools/call", JSONObject{{"name", app}, {"arguments", arguments}, {"_meta", tasksMeta}})["result"].to_object();
+    };
+    const auto created = taskCall(sweep);
+    MNE_COMPARE(created["resultType"].to_std_string(), std::string("task"));
+    const auto taskId = created["taskId"].to_std_string();
+    MNE_VERIFY(!taskId.empty());
+    JSONObject completed;
+    MNE_VERIFY(eventually(
+        [&] {
+            completed = gateway.request("tasks/get", JSONObject{{"taskId", taskId}})["result"].to_object();
+            return completed["status"].to_string() != "working";
+        },
+        10s));
+    MNE_COMPARE(completed["status"].to_std_string(), std::string("completed"));
+    const auto returned = completed["result"]["structuredContent"].to_object();
+    MNE_COMPARE(returned["instance"].to_std_string(), id);
+    MNE_COMPARE(returned["command"].to_std_string(), std::string("example.sweep"));
+    MNE_COMPARE(returned["result"]["crossings"].to_integer(), std::int64_t{49});
+    const auto instant = taskCall(JSONObject{{"command", "example.signal"}});
+    MNE_COMPARE(instant["resultType"].to_std_string(), std::string("complete"));
+    MNE_COMPARE(instant["structuredContent"]["result"]["frequency"].to_double(), 7.0);
+
     // Idle for longer than --idle: the gateway stops what it started
     MNE_VERIFY2(eventually([pid] { return !process_running(pid); }, 30s), "the idle instance was stopped");
     MNE_VERIFY(eventually([&] { return gateway.call("mne_instances", JSONObject{{"action", "list"}})["structuredContent"]["result"]["instances"].to_array().empty(); }, 10s));

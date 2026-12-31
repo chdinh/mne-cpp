@@ -455,7 +455,7 @@ void MCPServer::call_tool(const JSONValue& id, const JSONObject& params)
     const std::string name = params["name"].to_std_string();
     const JSONObject meta = params["_meta"].to_object(JSONObject());
     const JSONValue progressToken = meta.contains("progressToken") ? meta["progressToken"] : JSONValue(nullptr);
-    const bool asTask = meta[kCapabilitiesKey]["extensions"].to_object().contains(kTasksExtension) && m_catalog.is_job(name);
+    const bool asTask = meta[kCapabilitiesKey]["extensions"].to_object().contains(kTasksExtension) && m_catalog.is_job(name, params["arguments"].to_object());
     auto cancelled = std::make_shared<std::atomic<bool>>(false);
     auto done = std::make_shared<std::atomic<bool>>(false);
     const std::string key = id_key(id);
@@ -488,6 +488,7 @@ void MCPServer::call_tool(const JSONValue& id, const JSONObject& params)
         const auto clock = std::chrono::steady_clock::now();
         MCPCallContext context;
         context.cancelled = cancelled.get();
+        context.as_task = !taskId.empty();
         context.progress = [this, &progressToken, &taskId](double progress, double total, std::string_view message) {
             if (!progressToken.is_null()) {
                 send(JSONObject{{"jsonrpc", "2.0"},

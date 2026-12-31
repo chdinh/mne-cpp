@@ -389,12 +389,16 @@ notifications. Not used: prompts, logging, sampling, roots, multi round-trip inp
 
 **Long jobs.** A 2026-07-28 client that declares the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview)
 (`io.modelcontextprotocol/tasks` in the `extensions` of its per-request capabilities; the gateway advertises it in
-`server/discover`) gets a task for every run of a command-line tool: `tools/call` answers at once with
-`resultType: "task"` and a `taskId`; `tasks/get` returns its status (`working` with the latest progress as
-`statusMessage`, then `completed` with the `CallToolResult`, `failed` or `cancelled`), `tasks/cancel` stops the tool
-and `tasks/update` is acknowledged. Every other client waits for the result; a request with a `progressToken` in its
-`_meta` receives `notifications/progress` meanwhile (also with `initialize`), and `notifications/cancelled` stops the
-tool.
+`server/discover`) gets a task when it runs a command-line tool or an `mne_app_*` command marked as a job.
+`tools/call` returns `resultType: "task"` and a `taskId` immediately. Poll `tasks/get` for the latest progress in
+`statusMessage` while the task is `working`. For a `completed` task, check the returned tool result’s `isError` before
+using `structuredContent.result`. A successful application task gives the job’s final result directly.
+A task can also end as `failed` or `cancelled`. Use `tasks/cancel` to stop the tool or request cancellation of
+that specific application job. Work already completed may remain on disk.
+
+Without Tasks, a command-line tool returns when it finishes. An application job returns a job ID to check with
+`app.job` in the same instance. Other application commands return directly in both modes. Supply a
+`progressToken` in `_meta` to receive `notifications/progress` during the call.
 
 ## Tests
 

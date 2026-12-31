@@ -42,14 +42,16 @@ through time zero. MEG channels contribute to the average and EOG contributes to
 {"command":"analyze.evoked.average","params":{"measurement":"<sample>/MEG/sample/sample_audvis_raw.fif","events":[1],"channels":"meg","comment":"Left Auditory","tmin":-0.2,"tmax":0.5,"baseline":true,"file":"<out>/left-auditory-ave.fif"},"detail":"full"}
 ```
 
-Substitute the returned job ID for `<job>`. Wait for that job to finish before proceeding.
+If the call returns an MCP task, poll `tasks/get` with its `taskId` until it completes. Check the returned
+tool result for errors and use its final average directly. Otherwise substitute the returned job ID for
+`<job>` and wait for that job to finish before proceeding.
 
 ```json
 {"command":"app.job","params":{"job":"<job>","wait_s":120},"detail":"full"}
 ```
 
-If still running, wait on the same job. Once `state` is `done`, check the nested result for the
-output path, trial count `nave`, rejected count `dropped` and accepted `epoch_samples` in the
+If still running, wait on the same job. Once `state` is `done`, take the nested result.
+In either case check the output path, trial count `nave`, rejected count `dropped` and accepted `epoch_samples` in the
 original recording. Keep these sample indices separate from the sample number in the average.
 
 ## Estimate the cortical response and save the report

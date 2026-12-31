@@ -63,6 +63,8 @@ struct MCPCallContext
     const std::atomic<bool>* cancelled = nullptr; /**< Set when the client cancels; null for never. */
     Progress progress{};                          /**< Progress receiver; empty for none. */
 
+    bool as_task = false; /**< The client requested an MCP task for a job. */
+
     /** @return Whether the call was cancelled. */
     [[nodiscard]] bool is_cancelled() const
     {

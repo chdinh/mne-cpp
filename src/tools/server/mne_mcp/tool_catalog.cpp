@@ -591,6 +591,9 @@ std::string command_line_text(const JSONObject& entry)
     if (const std::string_view about = entry["description"].to_string(); !about.empty() && about != entry["label"].to_string()) {
         line += std::format(" {}", about);
     }
+    if (entry["kind"].to_string() == "job") {
+        line += " Job (Tasks extension or app.job).";
+    }
     line += std::format(" [{}", effect_text(effects_of(entry)));
     if (const std::string_view when = entry["when"].to_string(); !when.empty()) {
         line += std::format("; when {}", when);
@@ -791,6 +794,7 @@ private:
     [[nodiscard]] std::expected<MCPInstanceView, CommandError> resolve();
     [[nodiscard]] std::expected<std::string, CommandError> text_argument(std::string_view name) const;
     [[nodiscard]] JSONObject run_command(const ActionSpec& spec);
+    [[nodiscard]] JSONObject follow_job(const JSONValue& started);
     [[nodiscard]] JSONObject run_addressed(const ActionSpec& spec);
     [[nodiscard]] JSONObject run_local(const ActionSpec& spec);
     [[nodiscard]] JSONObject list_instances();
@@ -1248,9 +1252,60 @@ JSONObject ToolCall::run_application(const MCPApplicationSpec& spec)
     }
     m_instance = views.front().id;
     applications.touch(m_instance);
+    if (m_cancelled.load()) {
+        return fail(CommandError{"cancelled", "Cancelled before dispatch.", {}});
+    }
     const CommandOutcome outcome = m_hub.call(m_instance, m_command, m_arguments["params"].to_object(JSONObject()), m_options.call_timeout);
     applications.touch(m_instance);
+    if (outcome && m_context != nullptr && m_context->as_task) {
+        return follow_job(*outcome);
+    }
     return finish(outcome);
+}
+
+/** Keep the application alive and watch just the job this call started. Never cancel all jobs on a missing id. */
+JSONObject ToolCall::follow_job(const JSONValue& started)
+{
+    const std::string id = started["job"].to_std_string();
+    if (id.empty()) {
+        return fail(CommandError{"invalid_result", "The application did not return a job id.", "Check app.jobs before retrying."});
+    }
+    double fraction = 0.0;
+    std::string message;
+    const JSONObject query{{"job", id}, {"wait_s", 0.25}};
+    while (!m_cancelled.load()) {
+        m_options.applications->touch(m_instance);
+        const auto status = m_hub.call(m_instance, "app.job", query, m_options.call_timeout);
+        if (!status) {
+            return fail(status.error());
+        }
+        if ((*status)["job"].to_string() != id || (*status)["command"].to_string() != m_command) {
+            return fail(CommandError{"invalid_result", "The application returned a different job.", "Check app.jobs before retrying."});
+        }
+        const auto state = (*status)["state"].to_string();
+        if (state == "failed" || state == "cancelled") {
+            const auto error = (*status)["error"].to_object();
+            return fail(CommandError{error["code"].to_std_string(), error["message"].to_std_string(), error["hint"].to_std_string()});
+        }
+        if (state != "running" && state != "done") {
+            return fail(CommandError{"invalid_result", "The application returned an unknown job state.", "Check app.jobs before retrying."});
+        }
+        const double current = state == "done" ? 1.0 : std::clamp((*status)["progress"].to_double(), fraction, 1.0);
+        const auto update = (*status)["message"].to_std_string();
+        if (current != fraction || update != message) {
+            fraction = current;
+            message = update;
+            m_context->report(fraction, 1.0, message.empty() ? m_command : message);
+        }
+        if (state == "done") {
+            return succeed((*status)["result"]);
+        }
+    }
+    const auto cancelled = m_hub.call(m_instance, "app.cancel", JSONObject{{"job", id}}, m_options.call_timeout);
+    if (!cancelled) {
+        return fail(cancelled.error());
+    }
+    return fail(CommandError{"cancelled", "Cancellation requested for the application job.", "Check app.job for work that was already complete."});
 }
 
 /** @return The parts of a resource URI mne://instances/<id>/<what>: id and what, or nullopt. */
@@ -1324,9 +1379,20 @@ JSONArray MCPToolCatalog::tools() const
 
 //=============================================================================================================
 
-bool MCPToolCatalog::is_job(std::string_view name) const
+bool MCPToolCatalog::is_job(std::string_view name, const JSONObject& arguments) const
 {
-    return m_options.cli_tools != nullptr && m_options.cli_tools->has(name);
+    if (m_options.cli_tools != nullptr && m_options.cli_tools->has(name)) {
+        return true;
+    }
+    if (m_options.applications == nullptr) {
+        return false;
+    }
+    const auto command = arguments["command"].to_string();
+    const auto spec = m_options.applications->find_tool(name);
+    return spec && !command.empty() && !command.starts_with("control.") &&
+        std::ranges::any_of(spec->commands, [&](const JSONObject& entry) {
+               return entry["id"].to_string() == command && entry["kind"].to_string() == "job";
+           });
 }
 
 //=============================================================================================================
