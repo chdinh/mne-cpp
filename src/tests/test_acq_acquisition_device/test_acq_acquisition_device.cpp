@@ -325,6 +325,7 @@ public:
     void testSyntheticMultiRateResponses();
     void testSyntheticCoprimeRates();
     void testSyntheticFnirsRealism();
+    void testSyntheticTaskIntervals();
     void testSyntheticFunctionalUltrasound();
     void testRealtimeRecordingIsComplete();
     void testBackpressureReplayIsLossless();
@@ -1125,6 +1126,34 @@ void TestAcquisitionDevice::testSyntheticMultiRateResponses()
 
 //=============================================================================================================
 
+void TestAcquisitionDevice::testSyntheticTaskIntervals()
+{
+    // Alternating 17/16 second blocks. Count sample instants in each task
+    // interval by cross multiplication, independently of the generator.
+    const std::string uri = "synthetic://?eeg=1&fnirs=1&fnirs_sfreq=10&fus=2&fus_depth=2&fus_sfreq=5&design=blocks&task_block=1.0625&duration=17&realtime=0";
+    for (const auto block : {37, 1000}) {
+        const auto streams = recordAll(uri + "&block=" + std::to_string(block));
+        MNE_COMPARE(streams.size(), 3u);
+        for (const auto i : {1u, 2u}) {
+            const auto rate = i == 1 ? 10u : 5u;
+            const auto& events = streams[i].events;
+            MNE_COMPARE(events.size(), 8u);
+            for (std::size_t k = 0; k < events.size(); ++k) {
+                const auto& event = events[k];
+                MNE_COMPARE(event.code, 3);
+                const auto left = (2 * k + 1) * 17 * rate;
+                const auto right = (2 * k + 2) * 17 * rate;
+                for (std::uint64_t sample = 0; sample < 17 * rate; ++sample) {
+                    const bool inside = 16 * sample >= left && 16 * sample < right;
+                    MNE_COMPARE(sample >= event.sample && sample < event.sample + event.duration, inside);
+                }
+            }
+        }
+    }
+}
+
+//=============================================================================================================
+
 void TestAcquisitionDevice::testSyntheticFnirsRealism()
 {
     const auto at = [](const Drained& s, std::size_t channels, std::uint64_t sample, std::size_t ch) {
@@ -1718,4 +1747,4 @@ void TestAcquisitionDevice::testSyntheticControls()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestAcquisitionDevice, MNE_TEST(testRegistryListsCompiledSchemes), MNE_TEST(testUriParse), MNE_TEST_DATA(testUriInvalid), MNE_TEST(testUriRoundTrip), MNE_TEST(testRegistryErrors), MNE_TEST(testRegistryCustomScheme), MNE_TEST(testDiscover), MNE_TEST(testBackendStreamCreationErrors), MNE_TEST(testDeviceLifeCycle), MNE_TEST(testDeviceStartFailure), MNE_TEST(testDeviceReportedError), MNE_TEST(testDeviceOutputStream), MNE_TEST(testDeviceStreamsLookup), MNE_TEST(testDeviceMove), MNE_TEST(testSyntheticDefaults), MNE_TEST(testSyntheticDeterministic), MNE_TEST(testSyntheticDurationAndEvents), MNE_TEST(testSyntheticNoiseAndRhythm), MNE_TEST(testSyntheticOddballResponses), MNE_TEST(testSyntheticMeg), MNE_TEST(testSyntheticRealtimePacing), MNE_TEST(testSyntheticStopRestart), MNE_TEST(testSyntheticRestartClock), MNE_TEST_DATA(testSyntheticInvalidParameters), MNE_TEST(testSyntheticMultiRateStreams), MNE_TEST(testSyntheticCoprimeRates), MNE_TEST(testSyntheticMultiRateResponses), MNE_TEST(testSyntheticFnirsRealism), MNE_TEST(testSyntheticFunctionalUltrasound), MNE_TEST(testRealtimeRecordingIsComplete), MNE_TEST(testBackpressureReplayIsLossless), MNE_TEST(testImpedances), MNE_TEST(testControlQueueUnderContention), MNE_TEST(testControlsAreChecked), MNE_TEST(testBackendControlDefaults), MNE_TEST(testCommandTimeout), MNE_TEST(testSyntheticControls))
+MNE_TEST_MAIN(TestAcquisitionDevice, MNE_TEST(testRegistryListsCompiledSchemes), MNE_TEST(testUriParse), MNE_TEST_DATA(testUriInvalid), MNE_TEST(testUriRoundTrip), MNE_TEST(testRegistryErrors), MNE_TEST(testRegistryCustomScheme), MNE_TEST(testDiscover), MNE_TEST(testBackendStreamCreationErrors), MNE_TEST(testDeviceLifeCycle), MNE_TEST(testDeviceStartFailure), MNE_TEST(testDeviceReportedError), MNE_TEST(testDeviceOutputStream), MNE_TEST(testDeviceStreamsLookup), MNE_TEST(testDeviceMove), MNE_TEST(testSyntheticDefaults), MNE_TEST(testSyntheticDeterministic), MNE_TEST(testSyntheticDurationAndEvents), MNE_TEST(testSyntheticNoiseAndRhythm), MNE_TEST(testSyntheticOddballResponses), MNE_TEST(testSyntheticMeg), MNE_TEST(testSyntheticRealtimePacing), MNE_TEST(testSyntheticStopRestart), MNE_TEST(testSyntheticRestartClock), MNE_TEST_DATA(testSyntheticInvalidParameters), MNE_TEST(testSyntheticMultiRateStreams), MNE_TEST(testSyntheticCoprimeRates), MNE_TEST(testSyntheticMultiRateResponses), MNE_TEST(testSyntheticFnirsRealism), MNE_TEST(testSyntheticTaskIntervals), MNE_TEST(testSyntheticFunctionalUltrasound), MNE_TEST(testRealtimeRecordingIsComplete), MNE_TEST(testBackpressureReplayIsLossless), MNE_TEST(testImpedances), MNE_TEST(testControlQueueUnderContention), MNE_TEST(testControlsAreChecked), MNE_TEST(testBackendControlDefaults), MNE_TEST(testCommandTimeout), MNE_TEST(testSyntheticControls))

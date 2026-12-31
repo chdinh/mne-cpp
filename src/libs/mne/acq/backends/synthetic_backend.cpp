@@ -1621,7 +1621,10 @@ private:
                 if (onset < stream.next) {
                     continue;
                 }
-                const auto duration = static_cast<std::uint32_t>(std::llround(m_config.taskBlock * stream.model.sfreq()));
+                // Round the two physical boundaries separately. Fractional
+                // block lengths can span one more sample on alternating trials.
+                const auto offset = stream.model.sampleAtOrAfterTime(m_config.taskBlock * static_cast<double>(2 * k + 2));
+                const auto duration = static_cast<std::uint32_t>(offset - onset);
                 if (const StreamError pushed = stream.writer->pushEvent({onset, duration, kTask}); !pushed.ok()) {
                     reportError(pushed);
                     return false;
