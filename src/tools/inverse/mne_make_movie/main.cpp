@@ -67,15 +67,15 @@ static RGB value_to_color(double value, double fthresh, double fmid, double fmax
     if (absVal <= fthresh)
         return {128, 128, 128};
 
-    // Interpolate between hot colors
+    // Blend in from the background luminance without a dark ring at the threshold.
     const double t = absVal < fmid ? 0.5 * (absVal - fthresh) / (fmid - fthresh) : 0.5 + 0.5 * std::min((absVal - fmid) / (fmax - fmid), 1.0);
 
     int r, g, b;
     if (t < 0.5) {
         double s = t / 0.5;
-        r = static_cast<int>(255 * s);
-        g = static_cast<int>(255 * s * 0.5);
-        b = 0;
+        r = static_cast<int>(128 + 127 * s);
+        g = 128;
+        b = static_cast<int>(128 * (1 - s));
     } else {
         double s = (t - 0.5) / 0.5;
         r = 255;
@@ -89,6 +89,71 @@ static RGB value_to_color(double value, double fthresh, double fmid, double fmax
     }
 
     return {static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g), static_cast<std::uint8_t>(b)};
+}
+
+//=============================================================================================================
+
+/** Cached graph interpolation in increasing geodesic hop order, independent of sample time. */
+struct SurfaceFill
+{
+    struct Row
+    {
+        int vertex;
+        std::size_t first;
+        std::size_t end;
+    };
+    std::vector<Row> rows;
+    std::vector<int> parents;
+};
+
+//=============================================================================================================
+
+/**
+ * Cache the fill-only steps of mne_render. At each step an unmapped vertex averages all its neighbours
+ * from the preceding frontier. The assignment never modifies an original source, including a zero value.
+ */
+static SurfaceFill surface_fill(const FreeSurferSurface& surf, const std::vector<VertexIndex>& vertices, int steps)
+{
+    SurfaceFill fill;
+    const auto count = static_cast<std::size_t>(surf.rr().rows());
+    if (!steps || vertices.size() == count)
+        return fill;
+    std::vector<std::vector<int>> adjacency(count);
+    const auto& faces = surf.tris();
+    for (int face = 0; face < faces.rows(); ++face) {
+        for (int corner = 0; corner < 3; ++corner) {
+            const int a = faces(face, corner), b = faces(face, (corner + 1) % 3);
+            adjacency[a].push_back(b);
+            adjacency[b].push_back(a);
+        }
+    }
+    for (auto& neighbours : adjacency) {
+        std::sort(neighbours.begin(), neighbours.end());
+        neighbours.erase(std::unique(neighbours.begin(), neighbours.end()), neighbours.end());
+    }
+    std::vector<int> distances(count, -1), frontier, next;
+    for (const auto vertex : vertices) {
+        frontier.push_back(vertex.value());
+        distances[vertex.value()] = 0;
+    }
+    for (int step = 0; step < steps && !frontier.empty(); ++step) {
+        next.clear();
+        for (const int v : frontier)
+            for (const int w : adjacency[v])
+                if (distances[w] < 0) {
+                    distances[w] = step + 1;
+                    next.push_back(w);
+                }
+        for (const int v : next) {
+            const auto first = fill.parents.size();
+            for (const int w : adjacency[v])
+                if (distances[w] == step)
+                    fill.parents.push_back(w);
+            fill.rows.push_back({v, first, fill.parents.size()});
+        }
+        next.swap(frontier);
+    }
+    return fill;
 }
 
 //=============================================================================================================
@@ -233,6 +298,7 @@ int main(int argc, char* argv[])
     // Surface options
     parser.add_option({{"subject"}, "FreeSurfer subject name.", "name", {}});
     parser.add_option({{"subjects-dir"}, "FreeSurfer SUBJECTS_DIR (default: $SUBJECTS_DIR).", "dir", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"smooth"}, "Fill previously unmapped vertices by mesh-neighbour averages for N rings. Source values stay fixed (default: 0).", "N", "0", CommandLineValueInfo::integer(0)});
     parser.add_option({{"surface"}, "Surface to use (default: inflated).", "name", "inflated"});
     parser.add_option({{"lh"}, "Left hemisphere only.", {}, {}});
     parser.add_option({{"rh"}, "Right hemisphere only.", {}, {}});
@@ -257,6 +323,7 @@ int main(int argc, char* argv[])
                                       {"properties",
                                        JSONObject{{"files", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}, {"minItems", 1}}},
                                                   {"frames", JSONObject{{"type", "integer"}}},
+                                                  {"smooth", JSONObject{{"type", "integer"}}},
                                                   {"hemispheres", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}}},
                                                   {"labels", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}}},
                                                   {"matched_vertices", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "integer"}}}}},
@@ -266,7 +333,7 @@ int main(int argc, char* argv[])
                                                   {"tmin_s", JSONObject{{"type", "number"}, {"x-unit", "s"}}},
                                                   {"tmax_s", JSONObject{{"type", "number"}, {"x-unit", "s"}}},
                                                   {"tstep_s", JSONObject{{"type", "number"}, {"x-unit", "s"}}}}},
-                                      {"required", JSONArray{"files", "frames", "hemispheres", "labels", "matched_vertices", "first_sample", "last_sample", "step_samples", "tmin_s", "tmax_s", "tstep_s"}}});
+                                      {"required", JSONArray{"files", "frames", "smooth", "hemispheres", "labels", "matched_vertices", "first_sample", "last_sample", "step_samples", "tmin_s", "tmax_s", "tstep_s"}}});
     parser.set_effects({"write_file"});
 
     parser.process(argc, argv, "mne_make_movie", PROGRAM_VERSION);
@@ -292,6 +359,9 @@ int main(int argc, char* argv[])
     const std::string surfName = parser.value("surface");
     const std::string viewName = parser.value("view");
 
+    const int smooth = intValue("smooth");
+    if (smooth < 0 || (parser.is_set("smooth") && !parser.is_set("png")))
+        return parser.fail("usage", "Use a nonnegative --smooth count with --png.");
     const int width = intValue("width");
     const int height = intValue("height");
     const double fthresh = doubleValue("fthresh");
@@ -483,6 +553,7 @@ int main(int argc, char* argv[])
     auto report = [&] {
         parser.print_result(JSONObject{{"files", outputs},
                                        {"frames", frameCount},
+                                       {"smooth", smooth},
                                        {"hemispheres", rendered},
                                        {"labels", labels},
                                        {"matched_vertices", matched},
@@ -519,7 +590,7 @@ int main(int argc, char* argv[])
             return 0;
         const std::string surfPath = subjectsDir + "/" + subject + "/surf/" + hemi + "." + surfName;
         FreeSurferSurface surf;
-        if (!FreeSurferSurface::read(path_from_utf8(surfPath), surf)) {
+        if (!FreeSurferSurface::read(path_from_utf8(surfPath), surf, false)) {
             return parser.fail("format", std::format("Cannot read surface: {}", surfPath));
         }
         Log::info("Loaded surface {}: {} vertices, {} triangles", surfPath, static_cast<int>(surf.rr().rows()), static_cast<int>(surf.tris().rows()));
@@ -530,6 +601,7 @@ int main(int argc, char* argv[])
         for (const auto vertex : hemiStc.vertices)
             if (vertex.value() >= surf.rr().rows())
                 return parser.fail("format", std::format("STC vertex {} is outside {}.", vertex.value(), surfPath));
+        const auto fill = surface_fill(surf, hemiStc.vertices, smooth);
         const auto pixels = project_surface(surf, width, height, viewName);
         if (pixels.empty())
             return parser.fail("usage", "Choose a valid --view and a nondegenerate surface.");
@@ -538,6 +610,12 @@ int main(int argc, char* argv[])
         for (int t = tStartIdx; t <= tEndIdx; t += tStepIdx) {
             for (int i = 0; i < std::ssize(hemiStc.vertices); ++i)
                 surfValues(hemiStc.vertices[i].value()) = hemiStc.data(i, t);
+            for (const auto& row : fill.rows) {
+                double sum = 0;
+                for (auto p = row.first; p < row.end; ++p)
+                    sum += surfValues(fill.parents[p]);
+                surfValues(row.vertex) = sum / static_cast<double>(row.end - row.first);
+            }
             RasterImage frame = render_frame(surf, pixels, surfValues, width, height, fthresh, fmid, fmax, isSigned, viewName);
 
             // Add time annotation

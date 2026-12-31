@@ -64,6 +64,7 @@ mne_make_movie [options]
 
 | Option | Description |
 |---|---|
+| `--smooth <N>` | Fill N rings of unmeasured vertices along mesh edges using the previous ring’s mean neighbouring values. The default 0 leaves unmapped vertices at zero. Measured values and label time courses stay unchanged. |
 | `--png <prefix>` | Output PNG prefix |
 | `--width <pixels>` | Image width (default: `800`) |
 | `--height <pixels>` | Image height (default: `600`) |
@@ -79,7 +80,7 @@ mne_make_movie \
     --stcin sample-dSPM \
     --subject sample --subjects-dir $SUBJECTS_DIR \
     --tmin 0.050 --tmax 0.200 --tstep 0.010 \
-    --view lat --png frames/sample-dSPM-
+    --view lat --smooth 4 --png frames/sample-dSPM-
 ```
 
 Then assemble a movie with `ffmpeg`:
