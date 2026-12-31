@@ -24,9 +24,11 @@ mne_smooth [options]
 |---|---|
 | `--src <file>` | Source space FIFF file (for surface connectivity) |
 | `--surf <file>` | FreeSurfer surface file (alternative to `--src`) |
-| `--stc <file>` | Input STC file (text format: vertex value per time point) |
-| `--out <file>` | Output smoothed STC file |
+| `--stc <file>` | Text input with a vertex index followed by one or more samples per row |
+| `--out <file>` | Smoothed text rows, omitting vertices with all values zero |
 | `--smooth <n>` | Number of smoothing iterations (default: 5) |
+| `--hemi <lh or rh>` | Hemisphere, inferred from the surface file or left by default for a source space |
+| `--json` | Report the hemisphere, mesh size, sample and vertex counts, iterations and output path |
 | `--help` | Print help |
 | `--version` | Print version |
 
@@ -44,5 +46,11 @@ Smoothing is typically applied after computing source estimates with `mne_comput
 
 ```bash
 # Smooth a source estimate with 10 iterations
-mne_smooth --src sam-oct-6-src.fif --stc sam-meg --out sam-meg-smooth --smooth 10
+mne_smooth --src sam-oct-6-src.fif --stc activation.txt --out smoothed.txt --smooth 10
 ```
+
+Each sample column is smoothed independently. For example, a row of `94 6 -12`
+places values 6 and -12 at mesh vertex 94 at two successive time points.
+Indices are zero-based and unique. Omitted vertices start at zero. A single
+number on a line uses the number of preceding data rows as the vertex index.
+Use a text table here. Binary STC files must first be converted to text.

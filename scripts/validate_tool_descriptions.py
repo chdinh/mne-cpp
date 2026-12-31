@@ -206,6 +206,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     shutil.copyfile(raw, work / "coil-raw.fif")
     (work / "triggers.txt").write_text("50 42\n1649 99\n", encoding="utf-8")
     shutil.copyfile(preproc / "skip_raw.fif", work / "skip-raw.fif")
+    (work / "activation.txt").write_text("0 6 -12\n94 -3 9\n", encoding="utf-8")
     screenshot = tests / "test_tool_screenshot_regression/data"
     # Two time samples and two distinct vertices, peaking at the leftmost point of the sphere at -96 ms.
     (work / "activity-lh.stc").write_bytes(struct.pack(">ff4i4f", -100, 4, 2, 0, 94, 2, 1, 0, 0, -2))
@@ -309,6 +310,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_smooth": ["--surf", "subjects/tiny/surf/lh.white", "--stc", "activation.txt", "--out", "smooth.txt",
+                       "--smooth", "1"],
         "mne_render": ["--surf", "subjects/tiny/surf/lh.white", "--stc", "activity-lh.stc", "--time", "-0.096",
                        "--smooth", "2", "--view", "left", "--out", "overlay.png", "--width", "320", "--height", "240"],
         "mne_screenshot_regression": ["--subjects-dir", str(screenshot / "subjects"), "--subject", "tiny",
@@ -435,6 +438,8 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_smooth": {"file": "smooth.txt", "hemisphere": "lh", "vertices": 642, "samples": 2, "iterations": 1,
+                       "input_vertices": 2, "output_vertices": 11},
         "mne_render": {"file": "overlay.png", "mode": "surface", "width_px": 320, "height_px": 240, "vertices": 642,
                        "hemisphere": "lh", "fiff_coord_frame": 5, "peak_vertex": 94},
         "mne_screenshot_regression": {"file": "screenshot.png", "renderer": "software", "subject": "tiny",
@@ -477,6 +482,13 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_smooth":
+        # NiBabel mesh connectivity. Every neighbour of these two isolated inputs has degree six.
+        oracle = {i: [1, -2] for i in [162, 164, 192, 218, 244]}
+        oracle.update({i: [-0.5, 1.5] for i in [356, 357, 359, 360, 361, 363]})
+        rows = [line.split() for line in output.read_text().splitlines() if not line.startswith("#")]
+        if len(rows) != len(oracle) or {int(r[0]): list(map(float, r[1:])) for r in rows} != oracle:
+            return "smoothing did not preserve the expected vertex, sign or time column"
     if name in {"mne_render", "mne_screenshot_regression"}:
         png = output.read_bytes()
         if png[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack_from(">2I", png, 16) != (320, 240):

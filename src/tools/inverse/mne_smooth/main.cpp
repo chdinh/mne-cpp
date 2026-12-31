@@ -21,22 +21,15 @@
 #include <mne/io/io.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-#include <Eigen/SparseCore>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <format>
 #include <fstream>
-#include <print>
-#include <set>
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
 #include <string>
-#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -44,7 +37,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // STATIC DEFINITIONS
@@ -54,46 +46,29 @@ using namespace Eigen;
 
 //=============================================================================================================
 /**
- * Build an adjacency-based smoothing operator from surface triangulation.
- * Returns a sparse matrix S where S(i,j) = 1/N_i for each neighbor j of i,
- * and S(i,i) = 0 (pure averaging of neighbors).
+ * Unique undirected edges of the triangulation. An isolated vertex retains its own value.
  */
-static SparseMatrix<double> buildSmoothingOperator(const MatrixX3i& tris, int nVert)
+static bool build_neighbours(const auto& tris, std::vector<std::vector<int>>& neighbours)
 {
-    // Count neighbors for each vertex
-    VectorXi degree = VectorXi::Zero(nVert);
-    std::vector<std::set<int>> neighbors(nVert);
-
+    if (tris.rows() == 0 || tris.cols() != 3)
+        return false;
     for (int t = 0; t < tris.rows(); ++t) {
-        int v0 = tris(t, 0), v1 = tris(t, 1), v2 = tris(t, 2);
-        neighbors[v0].insert(v1);
-        neighbors[v0].insert(v2);
-        neighbors[v1].insert(v0);
-        neighbors[v1].insert(v2);
-        neighbors[v2].insert(v0);
-        neighbors[v2].insert(v1);
-    }
-
-    // Build sparse triplets
-    typedef Triplet<double> T;
-    std::vector<T> triplets;
-    triplets.reserve(static_cast<std::size_t>(nVert) * 7); // ~6 neighbors average on icosphere
-
-    for (int i = 0; i < nVert; ++i) {
-        int deg = static_cast<int>(neighbors[i].size());
-        if (deg > 0) {
-            double w = 1.0 / deg;
-            for (int j : neighbors[i])
-                triplets.push_back(T(i, j, w));
-        } else {
-            // Isolated vertex: keep itself
-            triplets.push_back(T(i, i, 1.0));
+        for (int k = 0; k < 3; ++k) {
+            const int a = tris(t, k), b = tris(t, (k + 1) % 3);
+            if (a < 0 || b < 0 || a >= std::ssize(neighbours) || b >= std::ssize(neighbours) || a == b)
+                return false;
+            neighbours[a].push_back(b);
+            neighbours[b].push_back(a);
         }
     }
-
-    SparseMatrix<double> S(nVert, nVert);
-    S.setFromTriplets(triplets.begin(), triplets.end());
-    return S;
+    for (int i = 0; i < std::ssize(neighbours); ++i) {
+        auto& row = neighbours[i];
+        if (row.empty())
+            row.push_back(i);
+        std::sort(row.begin(), row.end());
+        row.erase(std::unique(row.begin(), row.end()), row.end());
+    }
+    return true;
 }
 
 //=============================================================================================================
@@ -104,11 +79,24 @@ int main(int argc, char* argv[])
     parser.add_help_option();
     parser.add_version_option();
 
-    parser.add_option({{"src"}, "Source space FIFF file (for surface connectivity).", "file", {}});
-    parser.add_option({{"surf"}, "FreeSurfer surface file (alternative to --src).", "file", {}});
-    parser.add_option({{"stc"}, "Input STC file (text format: vertex value [per time]).", "file", {}});
-    parser.add_option({{"out"}, "Output smoothed STC file.", "file", {}});
-    parser.add_option({{"smooth"}, "Number of smoothing iterations.", "n", "5"});
+    parser.add_option({{"src"}, "Source space FIFF file (for surface connectivity).", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"surf"}, "FreeSurfer surface file (alternative to --src).", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"stc"}, "Text rows: vertex value [value ...], or one value per consecutive vertex.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"out"}, "Text output: vertex and smoothed values for each nonzero row.", "file", {}, CommandLineValueInfo::output_file(true)});
+    parser.add_option({{"smooth"}, "Number of smoothing iterations.", "n", "5", CommandLineValueInfo::integer(0)});
+
+    parser.add_option({{"hemi"}, "Surface hemisphere (default: surface file name, or lh for source spaces).", "hemi", {}, CommandLineValueInfo::one_of({"lh", "rh"})});
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"file", JSONObject{{"type", "string"}}},
+                                                  {"hemisphere", JSONObject{{"type", "string"}}},
+                                                  {"vertices", JSONObject{{"type", "integer"}}},
+                                                  {"samples", JSONObject{{"type", "integer"}}},
+                                                  {"iterations", JSONObject{{"type", "integer"}}},
+                                                  {"input_vertices", JSONObject{{"type", "integer"}}},
+                                                  {"output_vertices", JSONObject{{"type", "integer"}}}}},
+                                      {"required", JSONArray{"file", "hemisphere", "vertices", "samples", "iterations", "input_vertices", "output_vertices"}}});
+    parser.set_effects({"write_file"});
 
     parser.process(argc, argv, "mne_smooth", PROGRAM_VERSION);
 
@@ -116,105 +104,147 @@ int main(int argc, char* argv[])
     const std::string surfFile = parser.value("surf");
     const std::string stcFile = parser.value("stc");
     const std::string outFile = parser.value("out");
-    const int nSmooth = to_int(parser.value("smooth")).value_or(0);
+    const int nSmooth = to_int(parser.value("smooth")).value_or(-1);
 
-    if (srcFile.empty() && surfFile.empty()) {
-        Log::critical("Either --src or --surf is required.");
-        std::print("{}", parser.help_text("mne_smooth"));
-        return 1;
+    if (srcFile.empty() == surfFile.empty()) {
+        return parser.fail("usage", "Either --src or --surf is required.");
     }
     if (stcFile.empty()) {
-        Log::critical("--stc is required.");
-        std::print("{}", parser.help_text("mne_smooth"));
-        return 1;
+        return parser.fail("usage", "--stc is required.");
     }
     if (outFile.empty()) {
-        Log::critical("--out is required.");
-        std::print("{}", parser.help_text("mne_smooth"));
-        return 1;
+        return parser.fail("usage", "--out is required.");
     }
 
-    // Get surface triangulation
-    MatrixX3i tris;
-    int nVert = 0;
+    if (nSmooth < 0)
+        return parser.fail("usage", "Use a nonnegative integer for --smooth.");
+    std::error_code ec;
+    for (const auto& path : {srcFile, surfFile, stcFile})
+        if (!path.empty() && std::filesystem::equivalent(path_from_utf8(outFile), path_from_utf8(path), ec))
+            return parser.fail("usage", "Choose a separate output path to preserve the inputs.");
 
+    std::string hemi = parser.value("hemi");
+    if (parser.is_set("hemi") && hemi != "lh" && hemi != "rh")
+        return parser.fail("usage", "Choose --hemi lh or --hemi rh.");
+    std::vector<std::vector<int>> neighbours;
     if (!surfFile.empty()) {
         FreeSurferSurface surface;
-        if (!FreeSurferSurface::read(path_from_utf8(surfFile), surface)) {
-            Log::critical("Cannot read surface: {}", surfFile);
-            return 1;
-        }
-        tris = surface.tris();
-        nVert = static_cast<int>(surface.rr().rows());
-        Log::info("Read surface: {} vertices, {} triangles", nVert, static_cast<int>(tris.rows()));
+        if (!FreeSurferSurface::read(path_from_utf8(surfFile), surface))
+            return parser.fail("format", std::format("Cannot read surface: {}", surfFile));
+        const std::string side = surface.hemi() == 0 ? "lh" : "rh";
+        if (!hemi.empty() && hemi != side)
+            return parser.fail("usage", "The surface and --hemi refer to different hemispheres.");
+        hemi = side;
+        neighbours.resize(static_cast<std::size_t>(surface.rr().rows()));
+        if (!build_neighbours(surface.tris(), neighbours))
+            return parser.fail("format", std::format("Invalid mesh connectivity in {}.", surfFile));
     } else {
-        // Read source space
-        auto read = SourceSpaces::read(path_from_utf8(srcFile));
-        if (!read) {
-            Log::critical("{}", read.error().what());
-            return 1;
+        const auto spaces = SourceSpaces::read(path_from_utf8(srcFile));
+        if (!spaces)
+            return parser.fail(spaces.error());
+        if (hemi.empty())
+            hemi = "lh";
+        for (int i = 0; i < spaces->size(); ++i) {
+            const auto& space = (*spaces)[i];
+            if (space.type != FIFFV_MNE_SPACE_SURFACE || space.id != (hemi == "lh" ? FIFFV_MNE_SURF_LEFT_HEMI : FIFFV_MNE_SURF_RIGHT_HEMI))
+                continue;
+            if (space.np <= 0 || !neighbours.empty())
+                return parser.fail("format", "Expected one nonempty surface for the selected hemisphere.");
+            neighbours.resize(static_cast<std::size_t>(space.np));
+            if (!build_neighbours(space.itris, neighbours))
+                return parser.fail("format", std::format("Invalid mesh connectivity in {}.", srcFile));
         }
-        const SourceSpaces& srcSpaces = *read;
-        // Use first hemisphere's triangulation
-        tris = srcSpaces[0].itris;
-        nVert = srcSpaces[0].np;
-        Log::info("Read source space: {} vertices, {} triangles", nVert, static_cast<int>(tris.rows()));
     }
+    if (neighbours.empty())
+        return parser.fail("format", std::format("No {} mesh found. Check --hemi and the source space.", hemi));
+    const auto nVert = static_cast<int>(neighbours.size());
+    Log::info("Read {} surface: {} vertices", hemi, nVert);
 
-    // Build smoothing operator
-    SparseMatrix<double> S = buildSmoothingOperator(tris, nVert);
-    Log::info("Built smoothing operator: {} x {}", static_cast<int>(S.rows()), static_cast<int>(S.cols()));
-
-    // Read STC data (text format: one value per line, or vertex value pairs)
     std::ifstream stcIn(path_from_utf8(stcFile));
-    if (!stcIn) {
-        Log::critical("Cannot open STC file: {}", stcFile);
-        return 1;
-    }
-
-    std::vector<std::pair<int, double>> dataList;
+    if (!stcIn)
+        return parser.fail("io", std::format("Cannot open STC file: {}", stcFile));
+    // Keep silent rows empty, so a sparse multi-sample estimate does not need a dense mesh-sized matrix.
+    std::vector<std::vector<double>> rows(neighbours.size());
+    int inputCount = 0;
+    int samples = 0;
     std::string rawLine;
+    int lineNumber = 0;
     while (std::getline(stcIn, rawLine)) {
+        ++lineNumber;
         const std::string_view line = trimmed(rawLine);
         if (line.empty() || line.starts_with('#'))
             continue;
-        const std::vector<std::string_view> parts = split_whitespace(line);
-        if (parts.size() >= 2) {
-            dataList.emplace_back(to_int(parts[0]).value_or(0), to_double(parts[1]).value_or(0.0));
-        } else if (parts.size() == 1) {
-            dataList.emplace_back(static_cast<int>(dataList.size()), to_double(parts[0]).value_or(0.0));
+        const auto parts = split_whitespace(line);
+        const int offset = parts.size() == 1 ? 0 : 1;
+        const int vertex = offset == 0 ? inputCount : to_int(parts[0]).value_or(-1);
+        if (vertex < 0 || vertex >= nVert || !rows[vertex].empty())
+            return parser.fail("format", std::format("{}:{}: expected a unique vertex in 0..{}.", stcFile, lineNumber, nVert - 1));
+        const int columns = static_cast<int>(parts.size()) - offset;
+        if (samples != 0 && columns != samples)
+            return parser.fail("format", std::format("{}:{}: expected {} values per vertex.", stcFile, lineNumber, samples));
+        samples = columns;
+        auto& row = rows[vertex];
+        row.reserve(static_cast<std::size_t>(samples));
+        for (int i = 0; i < samples; ++i) {
+            const auto value = to_double(parts[i + offset]);
+            if (!value || !std::isfinite(*value))
+                return parser.fail("format", std::format("{}:{}: expected a finite number at sample {}.", stcFile, lineNumber, i));
+            row.push_back(*value);
         }
+        ++inputCount;
     }
-    stcIn.close();
+    if (!stcIn.eof() || !inputCount)
+        return parser.fail("format", std::format("No readable vertex values in {}.", stcFile));
 
-    // Build data vector
-    VectorXd data = VectorXd::Zero(nVert);
-    for (const auto& pair : dataList) {
-        if (pair.first >= 0 && pair.first < nVert)
-            data(pair.first) = pair.second;
+    std::vector<std::vector<double>> next(neighbours.size());
+    for (int step = 0; step < nSmooth; ++step) {
+        for (int vertex = 0; vertex < nVert; ++vertex) {
+            auto& target = next[vertex];
+            target.clear();
+            const auto& adjacent = neighbours[vertex];
+            const double weight = 1.0 / static_cast<double>(adjacent.size());
+            for (const int other : adjacent) {
+                const auto& source = rows[other];
+                if (source.empty())
+                    continue;
+                if (target.empty())
+                    target.resize(source.size(), 0.0);
+                for (int i = 0; i < samples; ++i)
+                    target[i] += source[i] * weight;
+            }
+        }
+        rows.swap(next);
     }
-    Log::info("Read {} data values", static_cast<int>(dataList.size()));
+    for (const auto& row : rows)
+        for (double value : row)
+            if (!std::isfinite(value))
+                return parser.fail("computation", "Smoothing produced non-finite values. Check the input amplitudes.");
 
-    // Apply iterative smoothing
-    VectorXd smoothed = data;
-    for (int iter = 0; iter < nSmooth; ++iter) {
-        smoothed = S * smoothed;
-    }
-    Log::info("Applied {} iterations of Laplacian smoothing", nSmooth);
-
-    // Write output
     std::ofstream out(path_from_utf8(outFile));
-    if (!out) {
-        Log::critical("Cannot write output file: {}", outFile);
-        return 1;
-    }
+    if (!out)
+        return parser.fail("io", std::format("Cannot write output file: {}", outFile));
     out << "# Smoothed source estimate (" << nSmooth << " iterations)\n";
+    int written = 0;
     for (int i = 0; i < nVert; ++i) {
-        if (smoothed(i) != 0.0)
-            out << std::format("{} {:.10g}\n", i, smoothed(i));
+        const auto& row = rows[i];
+        if (std::ranges::all_of(row, [](double x) { return x == 0.0; }))
+            continue;
+        out << i;
+        for (double x : row)
+            out << std::format(" {}", x);
+        out << '\n';
+        ++written;
     }
     out.close();
-    Log::info("Written smoothed data to: {}", outFile);
-
+    if (!out)
+        return parser.fail("io", std::format("Could not finish writing {}.", outFile));
+    Log::info("Wrote {} vertices with {} samples after {} iterations to {}", written, samples, nSmooth, outFile);
+    parser.print_result(JSONObject{{"file", outFile},
+                                   {"hemisphere", hemi},
+                                   {"vertices", nVert},
+                                   {"samples", samples},
+                                   {"iterations", nSmooth},
+                                   {"input_vertices", inputCount},
+                                   {"output_vertices", written}});
     return 0;
 }

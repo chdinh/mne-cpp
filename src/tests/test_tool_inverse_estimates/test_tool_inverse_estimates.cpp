@@ -795,6 +795,12 @@ void TestToolInverseEstimates::testSmoothRejectsBadInput()
     const std::string surf = m_sTestData + "subjects/sample/surf/lh.white";
     const std::string input = fixture("smooth_input.txt");
     const std::string out = scratch("smooth-rejected.txt");
+    for (const char* text : {"0 1\n155417 9.0\n", "0 1\n0 2\n", "0 1 2\n1 2\n", "0 abc\n", "1 nan\n", "# empty\n"}) {
+        MNE_VERIFY(mne::test::write_file(scratch("invalid.txt"), text));
+        MNE_COMPARE(run("mne_smooth", {"--surf", surf, "--stc", scratch("invalid.txt"), "--out", out}).exitCode, 1);
+    }
+    MNE_COMPARE(run("mne_smooth", {"--surf", surf, "--hemi", "rh", "--stc", input, "--out", out}).exitCode, 1);
+    MNE_COMPARE(run("mne_smooth", {"--surf", surf, "--smooth", "-1", "--stc", input, "--out", out}).exitCode, 1);
     MNE_COMPARE(run("mne_smooth", {"--stc", input, "--out", out}).exitCode, 1);
     MNE_COMPARE(run("mne_smooth", {"--surf", surf, "--out", out}).exitCode, 1);
     MNE_COMPARE(run("mne_smooth", {"--surf", surf, "--stc", input}).exitCode, 1);

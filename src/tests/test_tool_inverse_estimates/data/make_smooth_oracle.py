@@ -10,7 +10,7 @@ that of the left hemisphere of mne-cpp-test-data/subjects/sample/bem/sample-oct-
 which is the triangulation of subjects/sample/surf/lh.white (checked here by reading the FreeSurfer file directly).
 
 smooth_input.txt is the input of the tool: "vertex value" lines, a comment, an empty line, a line with a value only
-(the vertex is the number of values read before it) and a vertex outside the surface, which the tool ignores.
+(the vertex is the number of values read before it). Invalid vertices are tested separately.
 smooth_oracle.json holds the non-zero values after two steps, as scipy.sparse computes them.
 
 Run from this directory with the pinned reference environment: python make_smooth_oracle.py
@@ -60,7 +60,7 @@ degree = np.asarray(adjacency.sum(axis=1)).ravel()
 smoother = sparse.diags(1.0 / degree) @ adjacency
 
 inputs = {1000: 1.0, 50000: -2.0, 120000: 0.5}
-lines = ["# vertex value", "1000 1.0", "", "50000 -2.0", "120000 0.5", "4.0", f"{nvert + 10} 9.0"]
+lines = ["# vertex value", "1000 1.0", "", "50000 -2.0", "120000 0.5", "4.0"]
 inputs[3] = 4.0  # "4.0" alone is the fourth value read, so it belongs to vertex 3
 (HERE / "smooth_input.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
