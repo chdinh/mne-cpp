@@ -47,6 +47,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <string>
 #include <vector>
 #include <memory>
 #include <type_traits>
@@ -185,6 +186,17 @@ public:
      * @return A vector of samples, where each sample is a vector of double channel values.
      */
     [[nodiscard]] std::vector<std::vector<double>> pull_chunk_double(std::vector<double>& timestamps);
+
+    //=========================================================================================================
+    /**
+     * Pull complete string markers without interpreting labels or identifiers as numbers.
+     * A numeric inlet returns an empty result without consuming any samples.
+     *
+     * @param[out] timestamps One timestamp per marker, in the outlet's local_clock() seconds.
+     * @return One vector of original channel strings per sample, preserving all bytes.
+     * @since 3.0.0
+     */
+    [[nodiscard]] std::vector<std::vector<std::string>> pull_chunk_string(std::vector<double>& timestamps);
 
     //=========================================================================================================
     /**

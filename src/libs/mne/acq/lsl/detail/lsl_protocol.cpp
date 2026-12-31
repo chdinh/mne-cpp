@@ -26,6 +26,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <sstream>
 
@@ -47,6 +48,21 @@ template<typename T>
 void appendValue(std::string& out, T value)
 {
     out.append(reinterpret_cast<const char*>(&value), sizeof(T));
+}
+
+void append_string(std::string& out, const std::string& value)
+{
+    if (value.size() <= std::numeric_limits<std::uint8_t>::max()) {
+        appendValue(out, std::uint8_t{1});
+        appendValue(out, static_cast<std::uint8_t>(value.size()));
+    } else if (value.size() <= std::numeric_limits<std::uint32_t>::max()) {
+        appendValue(out, std::uint8_t{4});
+        appendValue(out, static_cast<std::uint32_t>(value.size()));
+    } else {
+        appendValue(out, std::uint8_t{8});
+        appendValue(out, static_cast<std::uint64_t>(value.size()));
+    }
+    out.append(value);
 }
 
 template<typename T>
@@ -288,15 +304,23 @@ void mne::detail::appendSample(std::string& out, LSLChannelFormat format, const 
                 std::ostringstream text;
                 text.precision(17);
                 text << v;
-                const std::string s = text.str();
-                appendValue(out, std::uint8_t(1));
-                appendValue(out, static_cast<std::uint8_t>(s.size()));
-                out.append(s);
+                append_string(out, text.str());
                 break;
             }
             default:
                 break;
         }
+    }
+}
+
+//=============================================================================================================
+
+void mne::detail::append_string_sample(std::string& out, std::span<const std::string> values, double timestamp)
+{
+    appendValue(out, kTagTransmitted);
+    appendValue(out, timestamp);
+    for (const auto& value : values) {
+        append_string(out, value);
     }
 }
 
@@ -312,7 +336,7 @@ LSLSampleDecoder::LSLSampleDecoder(LSLChannelFormat format, int channels, bool r
 //=============================================================================================================
 
 int LSLSampleDecoder::read(std::string_view data, std::size_t& pos, std::uint8_t& tag, double& timestamp,
-                           std::vector<double>& values) const
+                           std::vector<double>& values, std::vector<std::string>* strings) const
 {
     const char* base = data.data();
     std::size_t at = pos;
@@ -332,9 +356,17 @@ int LSLSampleDecoder::read(std::string_view data, std::size_t& pos, std::uint8_t
     } else if (tag != kTagDeduced) {
         return -1;
     }
-    values.resize(static_cast<std::size_t>(m_channels));
+    const auto channels = static_cast<std::size_t>(m_channels);
+    if (strings) {
+        if (m_format != LSLChannelFormat::String) {
+            return -1;
+        }
+        strings->resize(channels);
+    } else {
+        values.resize(channels);
+    }
     if (m_format == LSLChannelFormat::String) {
-        for (double& v : values) {
+        for (std::size_t i = 0; i < channels; ++i) {
             if (!need(1)) {
                 return 0;
             }
@@ -357,7 +389,11 @@ int LSLSampleDecoder::read(std::string_view data, std::size_t& pos, std::uint8_t
             if (!need(length)) {
                 return 0;
             }
-            v = std::strtod(std::string(base + at, static_cast<std::size_t>(length)).c_str(), nullptr);
+            if (strings) {
+                (*strings)[i].assign(base + at, static_cast<std::size_t>(length));
+            } else {
+                values[i] = std::strtod(std::string(base + at, static_cast<std::size_t>(length)).c_str(), nullptr);
+            }
             at += static_cast<std::size_t>(length);
         }
     } else {

@@ -39,6 +39,7 @@
 #include <expected>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -147,6 +148,9 @@ double testPatternValue(LSLChannelFormat format, int k, int offset) noexcept;
  */
 void appendSample(std::string& out, LSLChannelFormat format, const std::vector<double>& values, double timestamp, bool deduced);
 
+/** Append a timestamped sample with original string fields, including embedded zero bytes. @since 3.0.0 */
+void append_string_sample(std::string& out, std::span<const std::string> values, double timestamp);
+
 /** Incremental decoder of the sample stream after the response headers. */
 class LSLSampleDecoder
 {
@@ -161,11 +165,12 @@ public:
      * @param[in, out] pos        Read position; advanced past the sample when one is decoded.
      * @param[out] tag            Timestamp tag of the sample.
      * @param[out] timestamp      Transmitted timestamp; unchanged for a deduced one.
-     * @param[out] values         One value per channel.
+     * @param[out] values         One numeric value per channel unless @p strings is requested.
+     * @param[out] strings        Optional original bytes for a string stream.
      *
      * @return 1 for a decoded sample, 0 if the sample is not complete yet, -1 for a malformed sample.
      */
-    int read(std::string_view data, std::size_t& pos, std::uint8_t& tag, double& timestamp, std::vector<double>& values) const;
+    int read(std::string_view data, std::size_t& pos, std::uint8_t& tag, double& timestamp, std::vector<double>& values, std::vector<std::string>* strings = nullptr) const;
 
 private:
     LSLChannelFormat m_format = LSLChannelFormat::Undefined;

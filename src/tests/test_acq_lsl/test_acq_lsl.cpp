@@ -31,6 +31,8 @@
 #include <mne/acq/lsl/detail/lsl_protocol.h>
 #include <mne/acq/lsl/lsl_stream_info.h>
 #include <mne/acq/lsl/lsl_stream_outlet.h>
+#include <mne/acq/lsl/lsl_stream_inlet.h>
+#include <mne/acq/lsl/lsl_stream_discovery.h>
 #include <mne/base/process.h>
 #include <mne/base/string_utils.h>
 
@@ -247,6 +249,7 @@ public:
     void readsInTreeOutlet();
     void readsInTreeOutlet_data();
     void pylslReadsInTreeOutlet();
+    void pylslEchoesMarkers();
     void simulatesAStream();
     void rejectsBadUris();
 
@@ -543,6 +546,67 @@ void TestAcqLsl::pylslReadsInTreeOutlet()
 
 //=============================================================================================================
 
+void TestAcqLsl::pylslEchoesMarkers()
+{
+    auto python = mne::test::find_executable("python3");
+    if (python.empty()) {
+        python = mne::test::find_executable("python");
+    }
+    if (python.empty() || !m_lsl) {
+        MNE_SKIP("pylsl with its liblsl not installed for the Python on the PATH");
+    }
+    const auto name = uniqueName("markers");
+    const auto echo = name + "_echo";
+    LSLStreamInfo info(name, "Markers", 2, 0.0, LSLChannelFormat::String, name);
+    LSLStreamOutlet outlet(info);
+    const auto script = std::format(R"(import pylsl,time
+s=pylsl.resolve_byprop('name','{0}',1,10)
+assert s and s[0].channel_format()==pylsl.cf_string and s[0].nominal_srate()==0.0
+i=pylsl.StreamInlet(s[0])
+i.open_stream(10)
+o=pylsl.StreamOutlet(pylsl.StreamInfo('{1}','Markers',2,0.0,'string','{1}'))
+assert o.wait_for_consumers(20)
+expected=[(['9007199254740993','cue:left'],1024.125),(['00007','target:'+'x'*260],1024.125),(['00007','done'],1025.5)]
+for marker,when in expected:
+    values,t=i.pull_sample(timeout=10)
+    assert (values,t)==(marker,when), (values,t)
+    o.push_sample(values,timestamp=t)
+time.sleep(1)
+)",
+                                    name, echo);
+    mne::test::ChildProcess peer(python, {"-c", script});
+    MNE_VERIFY(peer.wait_for_started(10s));
+    const auto found = resolve_stream("name", echo, 20, 1);
+    MNE_VERIFY(!found.empty());
+    LSLStreamInlet inlet(found.front());
+    const auto opened = inlet.open_stream();
+    MNE_VERIFY2(opened.ok(), opened.text());
+    const std::vector<std::vector<std::string>> markers{{"9007199254740993", "cue:left"},
+                                                        {"00007", "target:" + std::string(260, 'x')},
+                                                        {"00007", "done"}};
+    const std::vector<double> times{1024.125, 1024.125, 1025.5};
+    for (std::size_t i = 0; i < markers.size(); ++i) {
+        MNE_VERIFY(outlet.push_sample_string(markers[i], times[i]));
+    }
+    std::vector<std::vector<std::string>> actual;
+    std::vector<double> stamps;
+    const auto collect = [&] {
+        std::vector<double> batch;
+        for (auto& sample : inlet.pull_chunk_string(batch)) {
+            actual.push_back(std::move(sample));
+        }
+        stamps.insert(stamps.end(), batch.begin(), batch.end());
+        return actual.size() >= markers.size();
+    };
+    MNE_TRY_VERIFY_WITH_TIMEOUT(collect(), 10000);
+    MNE_VERIFY(peer.wait_for_finished(20s));
+    MNE_VERIFY2(peer.result().exit_code == 0, peer.result().std_err);
+    MNE_VERIFY(actual == markers);
+    MNE_VERIFY(stamps == times);
+}
+
+//=============================================================================================================
+
 void TestAcqLsl::simulatesAStream()
 {
     // simulate=1 publishes a synthetic EEG session as an LSL outlet and reads it back, without a target.
@@ -605,4 +669,4 @@ void TestAcqLsl::rejectsBadUris()
     MNE_VERIFY(listed);
 }
 
-MNE_TEST_MAIN(TestAcqLsl, MNE_TEST(clockAnchors), MNE_TEST(clockRestart), MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(simulatesAStream), MNE_TEST(rejectsBadUris))
+MNE_TEST_MAIN(TestAcqLsl, MNE_TEST(clockAnchors), MNE_TEST(clockRestart), MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(pylslEchoesMarkers), MNE_TEST(simulatesAStream), MNE_TEST(rejectsBadUris))

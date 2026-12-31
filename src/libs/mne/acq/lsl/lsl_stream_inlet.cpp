@@ -40,6 +40,8 @@
 #include <string>
 #include <string_view>
 #include <limits>
+#include <type_traits>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -153,16 +155,22 @@ public:
         if (timestamps != nullptr) {
             timestamps->clear();
         }
-        if (!m_socket.is_open()) {
+        constexpr bool text = std::is_same_v<T, std::string>;
+        if (!m_socket.is_open() || (text && m_info.channel_format() != LSLChannelFormat::String)) {
             return chunk;
         }
         receive(std::chrono::milliseconds(0));
         std::uint8_t tag = 0;
         double timestamp = 0.0;
         int result = 0;
-        while ((result = m_reader.read(m_buffer, m_pos, tag, timestamp, m_values)) == 1) {
+        std::vector<std::string> values;
+        while ((result = m_reader.read(m_buffer, m_pos, tag, timestamp, m_values, text ? &values : nullptr)) == 1) {
             m_lastTimestamp = stamp(tag, timestamp);
-            chunk.emplace_back(m_values.begin(), m_values.end());
+            if constexpr (text) {
+                chunk.push_back(std::move(values));
+            } else {
+                chunk.emplace_back(m_values.begin(), m_values.end());
+            }
             if (timestamps != nullptr) {
                 timestamps->push_back(m_lastTimestamp);
             }
@@ -439,6 +447,13 @@ std::vector<std::vector<double>> LSLStreamInlet::pull_chunk_double()
 std::vector<std::vector<double>> LSLStreamInlet::pull_chunk_double(std::vector<double>& timestamps)
 {
     return m_pImpl->pullChunk<double>(&timestamps);
+}
+
+//=============================================================================================================
+
+std::vector<std::vector<std::string>> LSLStreamInlet::pull_chunk_string(std::vector<double>& timestamps)
+{
+    return m_pImpl->pullChunk<std::string>(&timestamps);
 }
 
 //=============================================================================================================

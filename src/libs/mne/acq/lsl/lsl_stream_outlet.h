@@ -43,6 +43,8 @@
 //=============================================================================================================
 
 #include <vector>
+#include <span>
+#include <string>
 #include <memory>
 #include <type_traits>
 
@@ -95,6 +97,17 @@ public:
      * @param[in] sample  A vector of channel values (must match the stream's channel_count).
      */
     void push_sample(const std::vector<float>& sample);
+
+    //=========================================================================================================
+    /**
+     * Queue one string marker with an explicit timestamp, including on an irregular-rate stream.
+     *
+     * @param[in] values One original string per channel.
+     * @param[in] timestamp Time of the event in local_clock() seconds.
+     * @return False without queuing on a format or channel mismatch or a nonfinite timestamp.
+     * @since 3.0.0
+     */
+    [[nodiscard]] bool push_sample_string(std::span<const std::string> values, double timestamp);
 
     //=========================================================================================================
     /**

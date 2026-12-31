@@ -40,6 +40,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <future>
 #include <mutex>
 #include <optional>
@@ -152,6 +153,19 @@ public:
         }
         std::lock_guard<std::mutex> lock(m_queueMutex);
         m_blocks.push_back(std::move(block));
+    }
+
+    bool enqueueString(std::span<const std::string> values, double timestamp)
+    {
+        if (m_info.channel_format() != LSLChannelFormat::String || values.empty() ||
+            values.size() != static_cast<std::size_t>(m_info.channel_count()) || !std::isfinite(timestamp)) {
+            return false;
+        }
+        std::string block;
+        append_string_sample(block, values, timestamp);
+        std::lock_guard<std::mutex> lock(m_queueMutex);
+        m_blocks.push_back(std::move(block));
+        return true;
     }
 
     LSLStreamInfo info() const
@@ -360,6 +374,13 @@ LSLStreamOutlet::~LSLStreamOutlet() = default;
 void LSLStreamOutlet::push_sample(const std::vector<float>& sample)
 {
     m_pImpl->enqueue(std::vector<std::vector<float>>{sample});
+}
+
+//=============================================================================================================
+
+bool LSLStreamOutlet::push_sample_string(std::span<const std::string> values, double timestamp)
+{
+    return m_pImpl->enqueueString(values, timestamp);
 }
 
 //=============================================================================================================

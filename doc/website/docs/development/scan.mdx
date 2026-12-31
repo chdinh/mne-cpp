@@ -153,6 +153,34 @@ a nonzero code, the response sample on the reference stream, host `captured_ns` 
 uses the host clock, `capture_minus_measurement_ns` gives the signed offset. A negative value
 indicates a capture before onset and cannot be interpreted as a reaction time.
 
+### Exchange LSL markers without changing their IDs
+
+Use the native `LSLStreamOutlet` and `LSLStreamInlet` with
+`LSLChannelFormat::String` and a nominal rate of zero for irregular markers.
+The `lsl://` acquisition device still expects regularly sampled numeric data.
+For an experiment with one marker per frame, agree on two string channels
+for the original event ID and the label. This example queues a marker on the outlet host.
+
+```cpp
+const std::array<std::string, 2> marker{std::to_string(event.sequence), "cue:left"};
+const bool queued = outlet.push_sample_string(marker, mne::local_clock());
+```
+
+Check `queued` and log any failure. A successful enqueue supplies no evidence
+of network delivery or visible onset. Pull the markers on the inlet host.
+
+```cpp
+std::vector<double> times;
+const auto markers = inlet.pull_chunk_string(times);
+```
+
+Each `markers[i]` contains the original strings. `times[i]` is in seconds on
+the outlet's clock. Preserve the domain across the stream and give it a new ID
+after a reset. Two distinct events can have the same timestamp. Match the first
+channel to the logged sequence using integer parsing, never a floating-point
+conversion. Keep the second channel as `label`. Use `time_correction()` only
+when explicitly aligning clocks. Unknown uncertainty stays unknown.
+
 ## THINGS-EEG replay
 
 `test_scan_frames_things_eeg` runs automatically in CTest whenever Scan core is built. It uses the original
