@@ -145,7 +145,7 @@ bool ScanFrameCorrelation::add(const ScanEvent& event, const ScanFrameSchedule::
 {
     if (m_pending.size() >= m_capacity || event.sequence <= m_lastEvent || event.sequence != frame.event || !frame.requested ||
         (event.sample != -1 && event.sample != frame.sample) || timing.referenceDomain.empty() || !valid_uncertainty(timing.requestedUncertaintyNs) ||
-        !valid_uncertainty(timing.submittedUncertaintyNs)) {
+        !valid_uncertainty(timing.submittedUncertaintyNs) || !valid_uncertainty(timing.decidedUncertaintyNs)) {
         return false;
     }
     m_pending.emplace(frame.event, Record{frame, std::move(timing)});

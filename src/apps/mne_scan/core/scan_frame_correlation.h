@@ -90,6 +90,7 @@ public:
         std::optional<ClockModel> sampleClock{};
         std::optional<double> requestedUncertaintyNs{};
         std::optional<double> submittedUncertaintyNs{};
+        std::optional<double> decidedUncertaintyNs{};
     };
 
     /** Requested, submitted and captured are host steady-clock times, as typed by ScanFrameSchedule. @since 3.0.0 */

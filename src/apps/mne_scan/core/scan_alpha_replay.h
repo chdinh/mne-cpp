@@ -56,10 +56,11 @@ public:
 
     /**
      * event.data is the unmodified alpha result_summary, empty on source loss. Times are recorded host times.
+     * Timing must use the bound reference domain. An omitted domain inherits it.
      * Consume blanks too. No record means disarmed or uncorrelatable: clear the gauge, never retain a value.
      * @since 3.0.0
      */
-    [[nodiscard]] std::optional<ScanFrameCorrelation::Record> submit(const ScanEvent& event, Time decided, Time submitted, std::optional<Capture> response = {}, std::optional<ClockModel> clock = {});
+    [[nodiscard]] std::optional<ScanFrameCorrelation::Record> submit(const ScanEvent& event, Time decided, Time submitted, std::optional<Capture> response = {}, ScanFrameCorrelation::Timing timing = {});
 
 private:
     std::string m_referenceDomain;

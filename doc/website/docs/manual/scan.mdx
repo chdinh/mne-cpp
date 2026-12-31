@@ -116,6 +116,20 @@ trigger and photodiode timestamps in their own domains.
   Missing snapshots stay missing. A host timestamp alone cannot establish photon onset
   or certify end-to-end hardware latency.
 
+#### Keep triggers and markers in their original clocks
+
+Record `trigger` and `marker` with their own `domain` and either `stream_sample`,
+`ns` or both. Preserve pulse lengths as `stream_duration_samples` alongside the
+sample index. Supply a `label` for markers. Where the logger records an `event`
+ID, include it so the replay can reject accidental matches to another slot.
+
+A sample-only observation contributes no timing pair. With timestamps from the
+same clock as the measured onset, `measurement_minus_trigger_ns` and
+`measurement_minus_marker_ns` are signed. A negative value means the trigger
+or marker followed the measured onset. Keep `uncertainty_ns` with the timestamp
+it describes. The slot also accepts `requested_uncertainty_ns`,
+`decided_uncertainty_ns` and `submitted_uncertainty_ns`. Omit unknown values.
+
 #### Check event placement across streams
 
 In `observe.events`, triggers from streams without stimulus channels retain their

@@ -826,6 +826,60 @@ public:
         MNE_VERIFY(!run());
     }
 
+    void evidence()
+    {
+        CommandRegistry registry;
+        auto command = scan_alpha_replay_command();
+        MNE_VERIFY(registry.add(command));
+        auto params = command.examples.front();
+        auto slot = params["slots"][0].to_object();
+        constexpr std::int64_t sample = 9007199254740993LL;
+        JSONObject trigger{{"domain", "diode"}, {"event", 9}, {"stream_sample", sample}, {"stream_duration_samples", 5}, {"code", 7}};
+        JSONObject marker{{"domain", "diode"}, {"event", 9}, {"stream_sample", sample + 1}, {"label", "flash"}};
+        slot["measured"] = JSONObject{{"domain", "diode"}, {"ns", 1200}, {"event", 9}};
+        slot["requested_uncertainty_ns"] = 2.5;
+        slot["submitted_uncertainty_ns"] = 0;
+        slot["decided_uncertainty_ns"] = 1.25;
+        const auto run = [&] {
+            slot["trigger"] = trigger;
+            slot["marker"] = marker;
+            params["slots"] = JSONArray{slot};
+            return registry.invoke(command.id, params);
+        };
+        const auto report = run();
+        MNE_VERIFY(report && check_json_schema(*report, command.result).empty());
+        const auto& row = (*report)["frames"][0];
+        MNE_VERIFY(row["trigger"] == JSONValue(trigger));
+        MNE_VERIFY(row["marker"] == JSONValue(marker));
+        MNE_COMPARE(row["trigger"]["stream_sample"].to_integer(), sample);
+        MNE_COMPARE(row["submitted_uncertainty_ns"].to_integer(-1), 0);
+        MNE_COMPARE(row["requested_uncertainty_ns"].to_double(), 2.5);
+        MNE_COMPARE(row["decided_uncertainty_ns"].to_double(), 1.25);
+        MNE_COMPARE((*report)["measurement_minus_trigger_ns"]["count"].to_integer(-1), 0);
+        MNE_COMPARE((*report)["measurement_minus_marker_ns"]["count"].to_integer(-1), 0);
+        marker["uncertainty_ns"] = 1;
+        MNE_VERIFY(!run());
+        marker["ns"] = 1207;
+        trigger["ns"] = 1175;
+        const auto timed = run();
+        MNE_VERIFY(timed && check_json_schema(*timed, command.result).empty());
+        MNE_COMPARE((*timed)["measurement_minus_trigger_ns"]["p50"].to_integer(), 25);
+        MNE_COMPARE((*timed)["measurement_minus_marker_ns"]["p50"].to_integer(), -7);
+        marker["domain"] = "lsl";
+        const auto detached = run();
+        MNE_VERIFY(detached && (*detached)["measurement_minus_marker_ns"]["count"].to_integer(-1) == 0);
+        marker["event"] = 10;
+        MNE_VERIFY(!run());
+        marker["event"] = 9;
+        slot["decided_uncertainty_ns"] = -1;
+        MNE_VERIFY(!run());
+        slot["decided_uncertainty_ns"] = 0;
+        trigger = JSONObject{{"domain", "diode"}, {"ns", 100}, {"stream_duration_samples", 3}};
+        MNE_VERIFY(!run());
+        trigger = JSONObject{{"domain", "diode"}, {"code", 2}};
+        MNE_VERIFY(!run());
+    }
+
     void operatorAndStop()
     {
         Schedule schedule;
@@ -847,4 +901,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(operatorAndStop))
+MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(operatorAndStop))
