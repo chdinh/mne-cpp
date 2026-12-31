@@ -731,6 +731,137 @@
             ],
             "setup": "default",
             "layout": "meg"
+        },
+        {
+            "id": "sim_ghiamp",
+            "name": "g.HIamp simulator",
+            "modality": "eeg",
+            "scheme": "synthetic",
+            "hardware": false,
+            "description": "Simulated EEG and triggers for testing channel layouts and sampling rates without hardware.",
+            "uri": "synthetic://?profile=ghiamp&eeg={eeg}&sfreq={sfreq}&realtime=1&seed={seed}",
+            "parameters": [
+                {
+                    "name": "eeg",
+                    "label": "EEG channels",
+                    "type": "int",
+                    "default": "256",
+                    "description": "Between 1 and 256 EEG channels."
+                },
+                {
+                    "name": "sfreq",
+                    "label": "EEG sampling rate (Hz)",
+                    "type": "double",
+                    "default": "1200",
+                    "description": "Up to 38400 Hz."
+                },
+                {
+                    "name": "seed",
+                    "label": "Seed",
+                    "type": "int",
+                    "default": "0",
+                    "description": "Equal seeds give equal data."
+                }
+            ],
+            "panels": [
+                "device_controls"
+            ],
+            "setup": "default",
+            "layout": "eeg"
+        },
+        {
+            "id": "sim_gnautilus",
+            "name": "g.Nautilus simulator",
+            "modality": "eeg",
+            "scheme": "synthetic",
+            "hardware": false,
+            "description": "Simulated EEG and triggers for testing channel layouts and sampling rates without hardware.",
+            "uri": "synthetic://?profile=gnautilus&eeg={eeg}&sfreq={sfreq}&realtime=1&seed={seed}",
+            "parameters": [
+                {
+                    "name": "eeg",
+                    "label": "EEG channels",
+                    "type": "choice",
+                    "default": "8",
+                    "description": "64 channels require 250 Hz.",
+                    "options": [
+                        "8",
+                        "16",
+                        "32",
+                        "64"
+                    ]
+                },
+                {
+                    "name": "sfreq",
+                    "label": "EEG sampling rate (Hz)",
+                    "type": "choice",
+                    "default": "250",
+                    "description": "500 Hz is available with up to 32 channels.",
+                    "options": [
+                        "250",
+                        "500"
+                    ]
+                },
+                {
+                    "name": "seed",
+                    "label": "Seed",
+                    "type": "int",
+                    "default": "0",
+                    "description": "Equal seeds give equal data."
+                }
+            ],
+            "panels": [
+                "device_controls"
+            ],
+            "setup": "default",
+            "layout": "eeg"
+        },
+        {
+            "id": "sim_gnautilus_fnirs",
+            "name": "g.Nautilus EEG + fNIRS simulator",
+            "modality": "eeg+fnirs",
+            "scheme": "synthetic",
+            "hardware": false,
+            "description": "Simulated EEG and triggers with eight optical pairs sharing two detectors. HbO and HbR are sampled at 10 Hz.",
+            "uri": "synthetic://?profile=gnautilus-fnirs&eeg={eeg}&sfreq={sfreq}&realtime=1&seed={seed}",
+            "parameters": [
+                {
+                    "name": "eeg",
+                    "label": "EEG channels",
+                    "type": "choice",
+                    "default": "8",
+                    "description": "64 channels require 250 Hz.",
+                    "options": [
+                        "8",
+                        "16",
+                        "32",
+                        "64"
+                    ]
+                },
+                {
+                    "name": "sfreq",
+                    "label": "EEG sampling rate (Hz)",
+                    "type": "choice",
+                    "default": "250",
+                    "description": "500 Hz is available with up to 32 channels.",
+                    "options": [
+                        "250",
+                        "500"
+                    ]
+                },
+                {
+                    "name": "seed",
+                    "label": "Seed",
+                    "type": "int",
+                    "default": "0",
+                    "description": "Equal seeds give equal data."
+                }
+            ],
+            "panels": [
+                "device_controls"
+            ],
+            "setup": "default",
+            "layout": "eeg"
         }
     ]
 }

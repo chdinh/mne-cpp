@@ -20,6 +20,9 @@ tried without its hardware.
 | Preset | URI | Modality | Hardware | Panels | Page |
 |---|---|---|---|---|---|
 | Synthetic signals | `synthetic://?eeg=&meg=&sfreq=` | EEG, MEG | — | device controls | — |
+| g.HIamp simulator | `synthetic://?profile=ghiamp` | EEG | No | device controls | [Simulators](#gtec-simulators) |
+| g.Nautilus simulator | `synthetic://?profile=gnautilus` | EEG | No | device controls | [Simulators](#gtec-simulators) |
+| g.Nautilus EEG + fNIRS simulator | `synthetic://?profile=gnautilus-fnirs` | EEG and fNIRS | No | device controls | [Simulators](#gtec-simulators) |
 | FIFF replay | `fiff://<file>?realtime=&speed=&loop=` | MEG, EEG | — | device controls | [FIFF replay](scan-prerecordeddata.mdx) |
 | Remote `mne_rt_server` | `rtserver://<host>:<port>` | MEG, EEG | — | device controls | [FIFF replay](scan-prerecordeddata.mdx) |
 | Synthetic fNIRS | `synthetic://?fnirs=&fnirs_short=&task_block=` | fNIRS | — | device controls | [Modalities](mne-scan-modalities.mdx) |
@@ -39,6 +42,27 @@ tried without its hardware.
 
 The query parameters of a preset are the ones the operator usually sets; the source accepts more (e.g.
 `gusbamp://UB-1,UB-2?inputs=1-8&rate=512`). They are listed on the device pages; `mne_acq info <uri>` shows what a source delivers.
+
+## g.tec simulators {#gtec-simulators}
+
+Choose a simulator on **Devices** to try an amplifier layout without connecting hardware.
+These presets use synthetic signals and triggers. They do not load g.NEEDaccess or measure electrodes.
+
+- **g.HIamp simulator** starts at 256 EEG channels and 1200 Hz. It accepts up to
+  [256 channels and 38400 Hz](https://www.gtec.at/product/ghiamp-high-density-eeg-system/).
+- **g.Nautilus simulator** offers [8, 16, 32 or 64 EEG channels at 250 Hz](https://www.gtec.at/product/gnautilus-research-wireless-eeg-system/).
+  At 500 Hz choose up to 32 channels.
+- **g.Nautilus EEG + fNIRS simulator** adds the [10 Hz optical layout](https://www.gtec.at/product/gnautilus-wireless-eeg-fnirs/).
+  Eight sources share two detectors. The model generates HbO and HbR concentrations in mol/L
+  at eight idealised bilateral sites with 30 mm source-detector spacing. Use measured cap positions
+  for participant data.
+
+The default display shows EEG. To check both streams in a four-second recording, choose a new output folder
+and run the following command. Each EEG trigger also appears on the first optical sample at or after its onset.
+
+```bash
+mne_acq record "synthetic://?profile=gnautilus-fnirs&eeg=32&sfreq=500&duration=4" simulator-run --format bids
+```
 
 ## Device controls
 

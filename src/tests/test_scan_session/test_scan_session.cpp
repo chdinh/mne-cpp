@@ -188,13 +188,23 @@ void TestScanSession::readsAndExpandsPresets()
     const auto table = ScanPresetTable::read();
     MNE_VERIFY2(table, table ? "" : table.error().message.c_str());
     MNE_COMPARE(ScanPresetTable::default_file().filename().string(), std::string("presets.json"));
-    MNE_COMPARE(table->presets().size(), std::size_t{18});
+    MNE_COMPARE(table->presets().size(), std::size_t{21});
     for (const char* id : {"synthetic", "fiff_replay", "synthetic_fnirs", "synthetic_fus", "blochsim", "lsl", "ftbuffer", "brainflow", "brainamp", "gusbamp", "unicorn", "tmsi", "eego", "babymeg", "natus", "neuromag", "rtserver"}) {
         MNE_VERIFY2(table->find(id) != nullptr, id);
     }
     MNE_VERIFY(table->find("nothing") == nullptr);
     MNE_COMPARE(table->find("neuromag")->name, std::string("MEGIN TRIUX / Vectorview (DACQ)"));
 
+    for (const char* id : {"sim_ghiamp", "sim_gnautilus", "sim_gnautilus_fnirs"}) {
+        const auto* preset = table->find(id);
+        MNE_VERIFY(preset && !preset->hardware);
+        const auto uri = preset->expand(JSONObject());
+        MNE_VERIFY(uri && uri->starts_with("synthetic://?profile="));
+    }
+    const ScanPreset& optical = *table->find("sim_gnautilus_fnirs");
+    MNE_COMPARE(optical.expand(JSONObject{{"eeg", "32"}, {"sfreq", "500"}}).value(),
+                std::string("synthetic://?profile=gnautilus-fnirs&eeg=32&sfreq=500&realtime=1&seed=0"));
+    MNE_VERIFY(!optical.expand(JSONObject{{"eeg", "24"}}));
     const ScanPreset& unicorn = *table->find("unicorn");
     MNE_COMPARE(unicorn.expand(JSONObject()).value(), std::string("unicorn://?simulate=1"));
     MNE_COMPARE(unicorn.expand(JSONObject{{"simulate", false}, {"serial", "TEST-123"}}).value(), std::string("unicorn://TEST-123?simulate=0"));
@@ -252,6 +262,12 @@ void TestScanSession::opensPresetsThroughMneAcq()
         MNE_VERIFY2(std::ranges::find(schemes, preset.scheme) != schemes.end(), preset.scheme.c_str());
         MNE_VERIFY2(preset.uri.starts_with(preset.scheme + "://"), preset.uri.c_str());
     }
+    for (const char* id : {"sim_ghiamp", "sim_gnautilus", "sim_gnautilus_fnirs"}) {
+        const auto opened = session.open_preset(id, {});
+        MNE_VERIFY2(opened, opened ? id : opened.error().message.c_str());
+        MNE_COMPARE((*opened)["preset"].to_std_string(), std::string(id));
+        MNE_VERIFY(session.close_device(id));
+    }
     // The presets that open in a simulated mode without network or hardware
     for (const char* id : {"synthetic", "brainamp", "gusbamp", "unicorn", "tmsi", "eego"}) {
         const auto opened = session.open_preset(id, std::string_view(id) == "synthetic" ? JSONObject() : JSONObject{{"simulate", true}});
@@ -273,7 +289,7 @@ void TestScanSession::opensPresetsThroughMneAcq()
     const CommandOutcome listed = session.registry().invoke("device.list");
     MNE_VERIFY(listed);
     MNE_VERIFY(listed->to_object()["devices"].to_array().size() >= std::size_t{4});
-    MNE_COMPARE(session.registry().invoke("preset.list")->to_object()["presets"].to_array().size(), std::size_t{18});
+    MNE_COMPARE(session.registry().invoke("preset.list")->to_object()["presets"].to_array().size(), std::size_t{21});
     MNE_COMPARE(session.registry().invoke("device.open", JSONObject{{"name", "x"}}).error().code, std::string("invalid_params"));
     MNE_VERIFY(session.registry().invoke("device.open", JSONObject{{"name", "direct"}, {"uri", "synthetic://?eeg=4"}}));
     MNE_VERIFY(session.registry().invoke("device.open", JSONObject{{"preset", "synthetic"}, {"name", "viapreset"}, {"values", JSONObject{{"eeg", 2}}}}));
