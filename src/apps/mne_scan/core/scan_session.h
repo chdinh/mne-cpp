@@ -169,6 +169,7 @@ public:
         bool shared_displays = true;          /**< Display rings in named shared memory, for views in other processes. */
         bool timing = true;                   /**< Time every block, for observe.latency. */
         bool agents_act = false;              /**< The operator lets agents on the control channel act from the start of this session (mne_scan --grant-agents); the policy and the consent switch still refuse them. @since 3.0.0 */
+        ControlServer::AgentAudit agent_audit{}; /**< Optional audit sink for agent calls, including refusals. */
     };
 
     //=========================================================================================================

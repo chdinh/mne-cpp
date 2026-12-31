@@ -218,6 +218,15 @@ struct ControlChange
 class ENGINESHARED_EXPORT ControlServer
 {
 public:
+    /**
+     * Called on the client thread for each authenticated agent request after hello, including observations and
+     * refusals. The first call (empty outcome) receives all parameters and the grant used for dispatch. Returning
+     * false refuses dispatch. The second receives "ok" or the command error code; the listener must surface any
+     * failure to persist it, since the command may already have run. Calls of different clients can overlap.
+     */
+    using AgentAudit = std::function<bool(const ControlClientInfo&, const AgentGrant&, std::string_view method,
+                                          const JSONObject& params, std::string_view outcome)>;
+
     /** @brief Where the server listens and how it introduces itself. */
     struct Options
     {
@@ -229,6 +238,7 @@ public:
         bool agents_may_act = false;      /**< Whether the operator granted agents to act in this session from the start (e.g. --grant-agents). */
         bool refused = false;             /**< Whether the administrator's policy or the consent switch refuses agents (read_agent_grant()). @since 3.0.0 */
         bool remembered = false;          /**< Whether the grant of the application is remembered (read_agent_grant()). @since 3.0.0 */
+        AgentAudit agent_audit{};         /**< Optional audit sink, installed before accepting clients. */
     };
 
     /** Called after a successful call that changes something; on the client's thread. */

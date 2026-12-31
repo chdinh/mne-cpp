@@ -216,6 +216,7 @@ public:
     void keepsAgentsObservingUntilTheOperatorGrants();
     void ordersAndRemembersTheGrant();
     void keepsTheRememberedGrantWithinItsLimits();
+    void auditsAgentCallsBeforeAndAfterDispatch();
     void notifiesSubscribers();
     void reportsClientsAndStops();
     void writesFindsAndRemovesInstanceFiles();
@@ -660,6 +661,41 @@ void TestEngineControlChannel::ordersAndRemembersTheGrant()
 
 //=============================================================================================================
 
+void TestEngineControlChannel::auditsAgentCallsBeforeAndAfterDispatch()
+{
+    CommandRegistry registry;
+    fill(registry);
+    std::mutex mutex;
+    std::vector<std::string> events;
+    ControlServer::Options options;
+    options.agent_audit = [&](const ControlClientInfo& client, const AgentGrant& grant, std::string_view method,
+                              const JSONObject& params, std::string_view outcome) {
+        const std::lock_guard lock(mutex);
+        events.push_back(client.name + (grant.may_act() ? ":act:" : ":observe:") + std::string(method) + ":" +
+                         params["text"].to_std_string() + ":" + std::string(outcome));
+        return method != "test.fail";
+    };
+    auto server = ControlServer::start(registry, options);
+    MNE_VERIFY(server);
+    auto agent = ControlClient::connect("127.0.0.1", (*server)->port(), (*server)->token(), "assistant", ControlClientKind::Agent);
+    MNE_VERIFY(agent);
+    MNE_VERIFY((*agent)->call("test.echo", JSONObject{{"text", "hello"}}));
+    MNE_VERIFY(!(*agent)->call("test.set"));
+    MNE_VERIFY(!(*agent)->call("control.grant"));
+    (*server)->grant_agents(true);
+    MNE_VERIFY((*agent)->call("test.set"));
+    MNE_COMPARE((*agent)->call("test.fail").error().code, std::string("audit_unavailable"));
+    const std::lock_guard lock(mutex);
+    const std::vector<std::string> expected{
+        "assistant:observe:test.echo:hello:", "assistant:observe:test.echo:hello:ok",
+        "assistant:observe:test.set::", "assistant:observe:test.set::forbidden",
+        "assistant:observe:control.grant::", "assistant:observe:control.grant::forbidden",
+        "assistant:act:test.set::", "assistant:act:test.set::ok", "assistant:act:test.fail::"};
+    MNE_VERIFY(events == expected);
+}
+
+//=============================================================================================================
+
 void TestEngineControlChannel::keepsTheRememberedGrantWithinItsLimits()
 {
     CommandRegistry registry;
@@ -772,5 +808,5 @@ int main(int argc, char* argv[])
         return ring_reader(argv[2], argv[3]);
     }
     using MneTestSuite = TestEngineControlChannel;
-    return mne::test::run<TestEngineControlChannel>("TestEngineControlChannel", {MNE_TEST(refusesWrongTokensAndBadRequests), MNE_TEST(callsTheRegistry), MNE_TEST(keepsAgentsObservingUntilTheOperatorGrants), MNE_TEST(ordersAndRemembersTheGrant), MNE_TEST(keepsTheRememberedGrantWithinItsLimits), MNE_TEST(notifiesSubscribers), MNE_TEST(reportsClientsAndStops), MNE_TEST(writesFindsAndRemovesInstanceFiles), MNE_TEST(sharesDisplayRingsWithAnotherProcess)}, argc, argv);
+    return mne::test::run<TestEngineControlChannel>("TestEngineControlChannel", {MNE_TEST(refusesWrongTokensAndBadRequests), MNE_TEST(callsTheRegistry), MNE_TEST(keepsAgentsObservingUntilTheOperatorGrants), MNE_TEST(ordersAndRemembersTheGrant), MNE_TEST(keepsTheRememberedGrantWithinItsLimits), MNE_TEST(auditsAgentCallsBeforeAndAfterDispatch), MNE_TEST(notifiesSubscribers), MNE_TEST(reportsClientsAndStops), MNE_TEST(writesFindsAndRemovesInstanceFiles), MNE_TEST(sharesDisplayRingsWithAnotherProcess)}, argc, argv);
 }
