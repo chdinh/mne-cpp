@@ -115,7 +115,7 @@ Mirrors MNE-Python's `img.get_fdata().ravel(order='F')`. Regardless of the on-di
 
 ### computeVox2Ras()
 
-Builds the voxel-to-surface-RAS (MRI) 4×4 transform matrix.
+Builds the voxel-to-scanner-RAS 4×4 transform matrix.
 
 Following FreeSurfer convention: M = Mdc * diag(xsize, ysize, zsize) P0 = c_ras - M * (dim/2) vox2ras = | M P0 | (in mm, converted to meters for FIFF) | 0 1 |
 
@@ -129,7 +129,7 @@ Following FreeSurfer convention: M = Mdc * diag(xsize, ysize, zsize) P0 = c_ras 
 
 Builds the voxel-to-surface-RAS (tkRAS / tkregister) 4×4 transform.
 
-Identical to `computeVox2Ras()` but forces c_ras = (0,0,0), producing the coordinate system used by FreeSurfer surfaces (lh.white, etc.).
+Uses voxel sizes and dimensions with the fixed FreeSurfer tkregister axis order. The scanner orientation and centre do not affect this transform.
 
 **Returns:**
 

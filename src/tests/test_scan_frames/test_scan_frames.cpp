@@ -833,9 +833,9 @@ public:
         MNE_VERIFY(registry.add(command));
         auto params = command.examples.front();
         auto slot = params["slots"][0].to_object();
-        constexpr std::int64_t sample = 9007199254740993LL;
-        JSONObject trigger{{"domain", "diode"}, {"event", 9}, {"stream_sample", sample}, {"stream_duration_samples", 5}, {"code", 7}};
-        JSONObject marker{{"domain", "diode"}, {"event", 9}, {"stream_sample", sample + 1}, {"label", "flash"}};
+        constexpr std::int64_t firstSample = 9007199254740993LL;
+        JSONObject trigger{{"domain", "diode"}, {"event", 9}, {"stream_sample", firstSample}, {"stream_duration_samples", 5}, {"code", 7}};
+        JSONObject marker{{"domain", "diode"}, {"event", 9}, {"stream_sample", firstSample + 1}, {"label", "flash"}};
         slot["measured"] = JSONObject{{"domain", "diode"}, {"ns", 1200}, {"event", 9}};
         slot["requested_uncertainty_ns"] = 2.5;
         slot["submitted_uncertainty_ns"] = 0;
@@ -851,7 +851,7 @@ public:
         const auto& row = (*report)["frames"][0];
         MNE_VERIFY(row["trigger"] == JSONValue(trigger));
         MNE_VERIFY(row["marker"] == JSONValue(marker));
-        MNE_COMPARE(row["trigger"]["stream_sample"].to_integer(), sample);
+        MNE_COMPARE(row["trigger"]["stream_sample"].to_integer(), firstSample);
         MNE_COMPARE(row["submitted_uncertainty_ns"].to_integer(-1), 0);
         MNE_COMPARE(row["requested_uncertainty_ns"].to_double(), 2.5);
         MNE_COMPARE(row["decided_uncertainty_ns"].to_double(), 1.25);
