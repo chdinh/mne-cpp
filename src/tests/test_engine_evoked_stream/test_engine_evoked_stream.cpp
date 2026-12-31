@@ -184,8 +184,17 @@ public:
         MNE_VERIFY(std::fabs(evoked.data(0, 10)) < 1e-12);
         MNE_VERIFY(std::fabs(evoked.data(0, 60) - 1.5) < 1e-12);
 
-        // Without a baseline the same epochs average to the raw values at once
         EvokedStream::Settings settings = averaging.settings();
+        // The inclusive baseline reaches the trigger itself. Subtracting its
+        // mean from the digital channel would turn the zeroes into -1/21.
+        settings.baseline = std::pair(-0.020f, 0.0f);
+        averaging.set_settings(settings);
+        const auto& withOnset = averaging.evoked().evoked.front();
+        MNE_COMPARE(withOnset.data(1, 19), 0.0);
+        MNE_COMPARE(withOnset.data(1, 20), 1.0);
+        MNE_COMPARE(withOnset.data(1, 21), 0.0);
+
+        // Without a baseline the same epochs average to the raw values at once
         settings.baseline.reset();
         averaging.set_settings(settings);
         MNE_COMPARE(averaging.evoked().evoked.front().nave, 4);

@@ -27,7 +27,6 @@
 #include <mne/base/realtime.h>
 #include <mne/core/channel_name.h>
 #include <mne/core/constants.h>
-#include <mne/math/numerics.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -420,7 +419,7 @@ std::vector<std::pair<Index, double>> EvokedStream::reject_rows(const std::map<s
 
 EvokedStream::RunBaseline EvokedStream::run_baseline(const Evoked::Baseline& baseline) const
 {
-    // The columns Numerics::rescale averages for a baseline, empty when evoked() corrects none
+    // Use the same half-open range for direct updates and published block snapshots.
     const std::pair<float, float> seconds = baseline.value_or(std::pair(-1.0f, -1.0f));
     if (!baseline || baseline->first == baseline->second || m_times.size() == 0) {
         return {.columns = {0, 0}, .seconds = seconds};
@@ -645,9 +644,13 @@ void EvokedStream::publish() const
         evoked.data = average.sum / static_cast<double>(average.count);
         const auto& baseline = m_settings.baseline;
         evoked.baseline = baseline.value_or(std::pair(-1.0f, -1.0f));
-        if (baseline && baseline->first != baseline->second) {
-            static_assert(!decltype(evoked.data)::IsRowMajor);
-            Numerics::rescale(MatrixView<double>(evoked.data.data(), evoked.data.rows(), evoked.data.cols()), {evoked.times.data(), static_cast<std::size_t>(evoked.times.size())}, *baseline, "mean");
+        const auto [first, end] = run_baseline(baseline).columns;
+        if (end > first) {
+            for (Index row = 0; row < evoked.data.rows(); ++row) {
+                if (m_info->chs[static_cast<std::size_t>(row)].kind != FIFFV_STIM_CH) {
+                    evoked.data.row(row).array() -= evoked.data.row(row).segment(first, end - first).sum() / static_cast<double>(end - first);
+                }
+            }
         }
         average.dirty = false;
     }
@@ -678,6 +681,10 @@ void EvokedStream::publish_latest() noexcept MNE_NONBLOCKING
         if (end > first) {
             const auto columns = static_cast<double>(end - first);
             for (Index row = 0; row < data.rows(); ++row) {
+                // A trigger code at time zero is a digital value, never a baseline offset.
+                if (m_info->chs[static_cast<std::size_t>(row)].kind == FIFFV_STIM_CH) {
+                    continue;
+                }
                 data.row(row).array() -= data.row(row).segment(first, end - first).sum() / columns;
             }
         }
