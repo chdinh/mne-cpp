@@ -90,7 +90,7 @@ Directory structure: root/sub-XX/[ses-YY/]&lt;datatype&gt;/
 *_channels.tsv
 
 
-*_electrodes.tsv + *_coordsystem.json
+*_electrodes.tsv (EEG and iEEG), *_coordsystem.json, and *_optodes.tsv (NIRS). Positions in [`Info`](/docs/api/core/info) use metres and are scaled to the sidecar units. MEG keeps digitization in its recording.
 
 
 *_events.tsv
@@ -199,6 +199,27 @@ The [`BIDSPath`](/docs/api/io/bids-path) must have at minimum: root, subject, da
 **Returns:**
 
 - *[BIDSRawData](/docs/api/io/bids-raw-data)* — Populated [`BIDSRawData`](/docs/api/io/bids-raw-data). Check `is_valid()` to determine success.
+
+---
+
+### apply_electrodes(info, electrodes, coordinates)
+
+Apply one BIDS electrode table to a recording, matching channels by name.
+
+**Parameters:**
+
+- **info** : *[Info](/docs/api/core/info) &*
+  Metadata with channel kinds already assigned. Unchanged on failure.
+
+- **electrodes** : *std::span&lt; const [BIDSElectrode](/docs/api/io/bids-electrode) &gt;*
+  Positions in the coordinate system of the associated sidecar.
+
+- **coordinates** : *const [BIDSCoordinateSystem](/docs/api/io/bids-coordinate-system) &*
+  Coordinate system and length units (m, cm or mm).
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Success with positions in metres, or a diagnostic for inconsistent coordinates.
 
 ---
 

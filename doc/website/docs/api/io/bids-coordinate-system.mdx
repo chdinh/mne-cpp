@@ -68,6 +68,24 @@ Read a BIDS *_coordsystem.json file.
 
 ---
 
+### from_json(json, modality)
+
+Decode inherited coordinate metadata from the merged JSON object.
+
+**Parameters:**
+
+- **json** : *const [JSONObject](/docs/api/base/json-object) &*
+  Coordinate fields from one recording, ordered by sidecar precedence.
+
+- **modality** : *std::string_view*
+  [`Recording`](/docs/api/mna/recording) datatype, or empty to select the first reported system.
+
+**Returns:**
+
+- *[BIDSCoordinateSystem](/docs/api/io/bids-coordinate-system)* — Coordinates and units of one modality, with absent fields left empty.
+
+---
+
 ### write_json(path, cs, sModality)
 
 Write a BIDS *_coordsystem.json file.
