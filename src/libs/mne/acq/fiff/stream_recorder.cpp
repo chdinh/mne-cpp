@@ -490,6 +490,9 @@ struct StreamRecorder::Impl
             std::lock_guard<std::mutex> lock(mutex);
             pool.push_back(std::move(chunk));
         }
+        // A stopped or failed recorder must release replay backpressure even
+        // when the application keeps the recorder for stats and annotations.
+        reader = StreamReader();
         std::lock_guard<std::mutex> lock(mutex);
         readerDone = true;
         queued.notify_one();
@@ -822,7 +825,9 @@ struct StreamRecorder::Impl
 
         StreamReaderOptions readerOptions;
         readerOptions.gating = options.gating;
-        auto attached = source.reader(StreamReader::ReadMode::Lossless, readerOptions);
+        // Only a multi-stream recording session can follow an existing replay
+        // gate. A standalone recorder uses the ordinary exclusive reader.
+        auto attached = source.attachReader(StreamReader::ReadMode::Lossless, readerOptions, eventInfo != nullptr);
         if (!attached) {
             return attached.error();
         }

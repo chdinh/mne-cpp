@@ -523,12 +523,19 @@ SampleStreamStats SampleStream::stats() const noexcept
 
 StreamExpected<StreamReader> SampleStream::reader(StreamReader::ReadMode mode, const StreamReaderOptions& options) const
 {
+    return attachReader(mode, options, false);
+}
+
+StreamExpected<StreamReader> SampleStream::attachReader(StreamReader::ReadMode mode, const StreamReaderOptions& options, bool sessionRecorder) const
+{
     if (!m_core) {
         return StreamErrorCode::InvalidState;
     }
     SampleStreamCore& c = *m_core;
     std::lock_guard<ControlMutex> lock(c.controlMutex);
-    if (options.gating && c.gatingSlot.load(std::memory_order_acquire) >= 0) {
+    const bool companion = options.gating && sessionRecorder && c.direction == StreamDirection::Input;
+    const unsigned members = c.gateMembers.load(std::memory_order_acquire);
+    if (options.gating && (companion ? (members & SampleStreamCore::kRecorder) != 0 : members != 0)) {
         return StreamErrorCode::InvalidState;
     }
     for (std::size_t i = 0; i < c.maxReaders; ++i) {
@@ -539,6 +546,7 @@ StreamExpected<StreamReader> SampleStream::reader(StreamReader::ReadMode mode, c
         slot.mode = mode;
         slot.options = options;
         slot.gating = options.gating;
+        slot.sessionRecorder = companion;
         slot.holding = false;
         slot.pendingLost = 0;
         slot.clockSeq = SeqlockValue<ClockModel>::kSeqNone;
@@ -558,13 +566,16 @@ StreamExpected<StreamReader> SampleStream::reader(StreamReader::ReadMode mode, c
                               &slot.eventsLost, &slot.segmentsLost}) {
             counter->store(0, std::memory_order_relaxed);
         }
-        if (options.gating) {
+        if (companion) {
+            c.recorderPosition.store(start, std::memory_order_seq_cst);
+            c.gateMembers.fetch_or(SampleStreamCore::kRecorder, std::memory_order_seq_cst);
+        } else if (options.gating) {
             slot.commitCursor = c.outputCommits.published.load(std::memory_order_acquire);
             slot.dropEnd = 0;
             c.commitsValidated.store(slot.commitCursor, std::memory_order_seq_cst);
             c.gatePosition.store(start, std::memory_order_seq_cst);
             c.deviceGone.store(false, std::memory_order_seq_cst);
-            c.gatingSlot.store(static_cast<int>(i), std::memory_order_seq_cst);
+            c.gateMembers.fetch_or(SampleStreamCore::kReader, std::memory_order_seq_cst);
         }
         slot.inUse.store(true, std::memory_order_release);
         return StreamReader(m_core, static_cast<std::uint32_t>(i));
@@ -643,6 +654,23 @@ std::uint64_t StreamWriter::devicePosition() const noexcept MNE_NONBLOCKING
                                                         : m_core->writePos;
 }
 
+namespace
+{
+// Each cursor advances only after its owner has finished reading the ring.
+// Detaching either consumer leaves the other one in control of the same gate.
+std::uint64_t released_position(const SampleStreamCore& c) noexcept
+{
+    if (c.direction == StreamDirection::Output) {
+        return c.gatePosition.load(std::memory_order_seq_cst);
+    }
+    const unsigned members = c.gateMembers.load(std::memory_order_seq_cst);
+    constexpr auto inactive = std::numeric_limits<std::uint64_t>::max();
+    const auto reader = (members & SampleStreamCore::kReader) != 0 ? c.gatePosition.load(std::memory_order_seq_cst) : inactive;
+    const auto recorder = (members & SampleStreamCore::kRecorder) != 0 ? c.recorderPosition.load(std::memory_order_seq_cst) : inactive;
+    return std::min(reader, recorder);
+}
+} // namespace
+
 std::size_t StreamWriter::space() const noexcept MNE_NONBLOCKING
 {
     if (!m_core) {
@@ -652,7 +680,7 @@ std::size_t StreamWriter::space() const noexcept MNE_NONBLOCKING
     if (!c.gated()) {
         return static_cast<std::size_t>(c.capacity);
     }
-    const std::uint64_t gate = c.gatePosition.load(std::memory_order_acquire);
+    const std::uint64_t gate = released_position(c);
     return c.writePos > gate ? static_cast<std::size_t>(c.capacity - (c.writePos - gate))
                              : static_cast<std::size_t>(c.capacity);
 }
@@ -690,7 +718,7 @@ std::uint64_t catchUpWithDevice(SampleStreamCore& c) noexcept
 // Whether reserving up to @p end overwrites nothing the gating reader still needs
 bool gateFits(const SampleStreamCore& c, std::uint64_t end) noexcept
 {
-    const std::uint64_t gate = c.gatePosition.load(std::memory_order_seq_cst);
+    const std::uint64_t gate = released_position(c);
     const bool logSpace = c.outputCommits.pushed - c.commitsValidated.load(std::memory_order_seq_cst) < c.outputCommits.capacity();
     return logSpace && (gate >= end || end - gate <= c.capacity);
 }
@@ -724,8 +752,7 @@ StreamError waitForInputSpace(SampleStreamCore& c, std::uint64_t end, std::chron
     if (!c.gated()) {
         return {};
     }
-    const StreamError e = waitForGate(c, end, timeout);
-    return e.code() == StreamErrorCode::EndOfStream ? StreamError() : e; // the gating reader left: nothing to wait for
+    return waitForGate(c, end, timeout);
 }
 
 SampleBlockWriter makeWriteView(SampleStreamCore& c, std::uint64_t first, std::uint64_t count, std::uint64_t underrun) noexcept
@@ -820,7 +847,7 @@ StreamError StreamWriter::grant(std::size_t samples) noexcept MNE_NONBLOCKING
         return StreamErrorCode::InvalidParameter;
     }
     // Never waits: without space the device has to try again (a gating reader left: nothing to wait for)
-    if (c.gated() && !gateFits(c, end) && !c.deviceGone.load(std::memory_order_acquire)) {
+    if (c.gated() && !gateFits(c, end)) {
         c.writerWaits.fetch_add(1, std::memory_order_relaxed);
         return StreamErrorCode::Timeout;
     }

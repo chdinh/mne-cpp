@@ -166,6 +166,7 @@ public:
     void recordsEegAndFnirs_data();
     void recordsEegAndFnirs();
     void preservesSourceLabels();
+    void sharesReplayBackpressure();
     void refusesSessions();
 
 private:
@@ -414,6 +415,93 @@ void TestRecordingSession::preservesSourceLabels()
 
 //=============================================================================================================
 
+void TestRecordingSession::sharesReplayBackpressure()
+{
+    auto device = AcquisitionDevice::open("synthetic://?eeg=2&sfreq=1000");
+    MNE_VERIFY(device);
+    auto info = *device->stream().info();
+    info.format = SampleFormat::Float32;
+    for (auto& channel : info.channels) {
+        channel.scale = 1.0;
+        channel.offset = 0.0;
+        channel.unitExponent = 0;
+    }
+    SampleStreamOptions ring;
+    ring.capacitySamples = 64;
+    auto writer = StreamWriter::create(info, ring);
+    MNE_VERIFY(writer);
+    const std::vector<SampleStream> streams{writer->stream()};
+    const auto& input = streams.front();
+    StreamReaderOptions gate;
+    gate.gating = true;
+    auto graph = input.reader(StreamReader::ReadMode::Lossless, gate);
+    MNE_VERIFY(graph);
+
+    RecordingSessionOptions options;
+    options.gating = true;
+    options.bufferSamples = 17;
+    const auto start = [&](const std::string& folder) {
+        return RecordingSession::start(streams, BIDSPath(m_dir.file_path(folder), "01", "", "rest"), options);
+    };
+    // A header error after attaching the recorder must leave the graph's gate usable.
+    MNE_VERIFY(write_text_file(m_dir.file_path("blocked"), "not a directory"));
+    MNE_VERIFY(!start("blocked"));
+    MNE_COMPARE(input.stats().activeReaders, 1u);
+    auto first = start("first");
+    MNE_VERIFY2(first, first ? std::string() : first.error().text());
+    MNE_COMPARE(start("duplicate").error().code(), StreamErrorCode::InvalidState);
+    const auto put = [&] {
+        auto block = writer->beginWrite(64, 5s);
+        if (!block) {
+            return false;
+        }
+        for (std::size_t channel = 0; channel < info.channelCount(); ++channel) {
+            for (std::size_t i = 0; i < 64; ++i) {
+                const auto sample = static_cast<float>(block->firstSample() + i);
+                std::memcpy(block->part(0).at(channel, i), &sample, sizeof(sample));
+            }
+        }
+        writer->commit(64);
+        return true;
+    };
+    MNE_VERIFY(put());
+    MNE_VERIFY(first->stop().ok());
+    // The session object remains alive for stats, but the graph alone holds the full ring.
+    MNE_COMPARE(input.stats().activeReaders, 1u);
+    MNE_COMPARE(writer->space(), std::size_t(0));
+    MNE_COMPARE(writer->grant(1).code(), StreamErrorCode::Timeout);
+    MNE_COMPARE(writer->waitForSpace(1, 0ns).code(), StreamErrorCode::Timeout);
+    auto held = graph->acquire(64, 0ns, 64);
+    MNE_VERIFY(held && graph->release(*held).ok());
+
+    // Reverse the teardown order. With only the recorder left the producer
+    // must still wait through every wrap, even with 17-sample disk buffers.
+    auto second = start("second");
+    MNE_VERIFY2(second, second ? std::string() : second.error().text());
+    *graph = StreamReader();
+    MNE_COMPARE(input.reader(StreamReader::ReadMode::Lossless, gate).error().code(), StreamErrorCode::InvalidState);
+    for (int i = 0; i < 128; ++i) {
+        MNE_VERIFY(put());
+    }
+    MNE_VERIFY(second->stop().ok());
+    MNE_COMPARE(input.stats().activeReaders, 0u);
+    MNE_COMPARE(writer->space(), std::size_t(64));
+    MNE_VERIFY(input.reader(StreamReader::ReadMode::Lossless, gate));
+    const auto recorded = second->modalities().front();
+    MNE_COMPARE(recorded.stats.lost, std::uint64_t(0));
+    MNE_COMPARE(recorded.stats.samples, std::uint64_t(8192));
+    const auto raw = read_raw_fif(recorded.file);
+    MNE_VERIFY(raw);
+    Eigen::MatrixXd data, times;
+    MNE_VERIFY(raw->read_raw_segment(data, times));
+    MNE_COMPARE(data.cols(), Eigen::Index(8192));
+    for (Eigen::Index i = 0; i < data.cols(); ++i) {
+        MNE_COMPARE(data(0, i), static_cast<double>(i + 64));
+    }
+}
+
+//=============================================================================================================
+
 void TestRecordingSession::refusesSessions()
 {
     auto device = AcquisitionDevice::open("synthetic://?eeg=2&fnirs=1&realtime=0&duration=1");
@@ -444,4 +532,4 @@ void TestRecordingSession::refusesSessions()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestRecordingSession, MNE_TEST_DATA(recordsEegAndFnirs), MNE_TEST(preservesSourceLabels), MNE_TEST(refusesSessions))
+MNE_TEST_MAIN(TestRecordingSession, MNE_TEST_DATA(recordsEegAndFnirs), MNE_TEST(preservesSourceLabels), MNE_TEST(sharesReplayBackpressure), MNE_TEST(refusesSessions))

@@ -254,6 +254,7 @@ struct alignas(kCacheLine) ReaderSlot
     StreamReader::ReadMode mode = StreamReader::ReadMode::Lossless;
     StreamReaderOptions options;
     bool gating = false;
+    bool sessionRecorder = false;
     bool holding = false;
     std::uint64_t ticket = 0;
     std::uint64_t generation = 0;
@@ -327,10 +328,14 @@ public:
     std::uint64_t lastSegmentSample = 0;
     std::atomic<std::uint64_t> commits{0};
 
-    // Output direction
+    // A replay's single input gate may include a recorder cursor. Both have to
+    // release a sample before the producer can overwrite it. Output stays exclusive.
+    static constexpr unsigned kReader = 1U;
+    static constexpr unsigned kRecorder = 2U;
     alignas(kCacheLine) std::atomic<std::uint64_t> gatePosition{0};
     std::atomic<std::uint64_t> idleTotal{0};
-    std::atomic<int> gatingSlot{-1};
+    std::atomic<unsigned> gateMembers{0};
+    std::atomic<std::uint64_t> recorderPosition{0};
     std::atomic<bool> deviceGone{false};
     std::atomic<bool> writerTaken{false};
     std::atomic<bool> writerWaiting{false};
@@ -362,7 +367,7 @@ public:
     /** @return Whether the writer must wait for a gating reader (always on output streams). */
     [[nodiscard]] bool gated() const noexcept
     {
-        return direction == StreamDirection::Output || gatingSlot.load(std::memory_order_seq_cst) >= 0;
+        return direction == StreamDirection::Output || gateMembers.load(std::memory_order_seq_cst) != 0;
     }
 
     /** @return Index of the info version valid at @p sample. */

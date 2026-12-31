@@ -224,8 +224,10 @@ private:
     friend class DeviceBackend;
     friend class OutputCapture;
     friend class StreamReader;
+    friend class StreamRecorder;
     friend class StreamWriter;
     explicit SampleStream(std::shared_ptr<detail::SampleStreamCore> core) noexcept;
+    [[nodiscard]] StreamExpected<StreamReader> attachReader(StreamReader::ReadMode mode, const StreamReaderOptions& options, bool sessionRecorder) const;
 
     std::shared_ptr<detail::SampleStreamCore> m_core;
 };

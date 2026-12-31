@@ -143,8 +143,11 @@ void detach(SampleStreamCore& core, std::uint32_t index) noexcept
     ReaderSlot& slot = core.slots[index];
     slot.holding = false;
     if (slot.gating) {
-        core.gatingSlot.store(-1, std::memory_order_release);
-        core.deviceGone.store(true, std::memory_order_seq_cst);
+        if (core.direction == StreamDirection::Output) {
+            core.deviceGone.store(true, std::memory_order_seq_cst);
+        }
+        const unsigned member = slot.sessionRecorder ? SampleStreamCore::kRecorder : SampleStreamCore::kReader;
+        core.gateMembers.fetch_and(~member, std::memory_order_seq_cst);
         core.notifyWriter();
     }
     slot.inUse.store(false, std::memory_order_release);
@@ -377,7 +380,8 @@ StreamError mne::detail::releaseView(SampleStreamCore& c, std::uint32_t index, S
     ViewAccess::clear(view);
     if (slot.gating) {
         slot.position.store(end, std::memory_order_release);
-        c.gatePosition.store(end, std::memory_order_seq_cst);
+        auto& cursor = slot.sessionRecorder ? c.recorderPosition : c.gatePosition;
+        cursor.store(end, std::memory_order_seq_cst);
         c.notifyWriter();
     } else {
         slot.position.store(end, std::memory_order_release);
