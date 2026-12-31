@@ -480,7 +480,14 @@ void TestEngineCommandRegistry::deviceControlsAdapter()
     const std::optional<CommandEntry> inject = registry.find("devices/amp/inject_event");
     MNE_COMPARE(inject->kind, CommandKind::Command);
     MNE_COMPARE(inject->when, std::string("running"));
-    MNE_COMPARE(inject->params["properties"]["arguments"]["prefixItems"].to_array().size(), std::size_t{1});
+    const auto& arguments = inject->params["properties"]["arguments"]["prefixItems"].to_array();
+    MNE_COMPARE(arguments.size(), std::size_t{1});
+    MNE_COMPARE(arguments[0]["minimum"].to_double(), 1.0);
+    MNE_COMPARE(arguments[0]["maximum"].to_double(), 65535.0);
+    MNE_VERIFY(!inject->result["properties"]["value"].to_object().contains("maximum"));
+    MNE_VERIFY(check_json_schema(JSONValue(JSONObject{{"value", 100000}}), inject->result).empty());
+    MNE_COMPARE(registry.invoke("devices/amp/inject_event", JSONObject{{"arguments", JSONArray{0}}}).error().code, std::string("invalid_params"));
+    MNE_COMPARE(registry.invoke("devices/amp/inject_event", JSONObject{{"arguments", JSONArray{65536}}}).error().code, std::string("invalid_params"));
 
     // Written and read back through the device's control path; a value out of range never reaches it
     const CommandOutcome written = registry.invoke("devices/amp/gain", JSONObject{{"value", 2.5}});

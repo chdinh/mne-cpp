@@ -228,12 +228,14 @@ CommandEntry device_entry(const std::string& device, const DeviceControlInfo& in
             entry.effects = EffectConfigure;
             JSONArray prefix;
             for (const ControlValueType argument : info.arguments) {
-                prefix.append(control_schema(argument, nullptr));
+                // AcquisitionDevice::invoke checks these limits on every argument. A
+                // command can return a different quantity, e.g. a sample for a trigger code.
+                prefix.append(control_schema(argument, &info));
             }
             const auto count = static_cast<std::int64_t>(info.arguments.size());
             JSONObject arguments{{"type", "array"}, {"prefixItems", prefix}, {"minItems", count}, {"maxItems", count}};
             entry.params = info.arguments.empty() ? object_schema(JSONObject()) : object_schema(JSONObject{{"arguments", arguments}}, {"arguments"});
-            entry.result = object_schema(JSONObject{{"value", control_schema(info.type, &info)}}, {"value"});
+            entry.result = object_schema(JSONObject{{"value", control_schema(info.type, info.arguments.empty() ? &info : nullptr)}}, {"value"});
             const std::vector<ControlValueType> types = info.arguments;
             entry.handler = [weak, id, types, gone](const JSONObject& params) -> CommandOutcome {
                 const std::shared_ptr<AcquisitionDevice> opened = weak.lock();
