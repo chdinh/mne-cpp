@@ -1311,6 +1311,9 @@ JSONArray MCPToolCatalog::tools() const
             }
         }
     }
+    if (m_options.data != nullptr) {
+        list.append(m_options.data->tool());
+    }
     if (m_options.cli_tools != nullptr) {
         for (const JSONValue& tool : m_options.cli_tools->tools()) {
             list.append(tool);
@@ -1332,6 +1335,9 @@ std::expected<JSONObject, MCPProtocolError> MCPToolCatalog::call(std::string_vie
 {
     static const std::atomic<bool> never{false};
     const std::atomic<bool>& cancelled = context.cancelled != nullptr ? *context.cancelled : never;
+    if (name == "mne_data" && m_options.data != nullptr) {
+        return m_options.data->call(arguments);
+    }
     if (m_options.cli_tools != nullptr && m_options.cli_tools->has(name)) {
         return m_options.cli_tools->call(name, arguments, context);
     }

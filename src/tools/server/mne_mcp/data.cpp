@@ -1,0 +1,532 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     data.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    Registry commands for opening, inspecting and previewing local raw recordings.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "data.h"
+#include <mne/core/core.h>
+#include <mne/engine/engine.h>
+#include <mne/io/io.h>
+#include <mne/math/math.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <format>
+#include <map>
+#include <mutex>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace mne;
+namespace fs = std::filesystem;
+
+namespace mcpgateway
+{
+namespace
+{
+
+using Roots = std::vector<fs::path>;
+
+bool inside(const fs::path& path, const fs::path& root)
+{
+    const auto relative = path.lexically_relative(root);
+    return !relative.empty() && *relative.begin() != "..";
+}
+
+Roots existing_roots(const Roots& provided)
+{
+    Roots roots;
+    for (const auto& root : provided) {
+        std::error_code error;
+        const auto resolved = fs::canonical(root, error);
+        if (!error && fs::is_directory(resolved, error)) {
+            roots.push_back(resolved);
+        }
+    }
+    return roots;
+}
+
+/** Resolve one component at a time. Never follow a link, inspect a named pipe or accept parent navigation. */
+fs::path permitted(const Roots& roots, const fs::path& requested, bool output = false)
+{
+    if (roots.empty() || requested.empty() || utf8_from_path(requested).contains('\0')) {
+        return {};
+    }
+    if (requested.has_root_name() && !requested.is_absolute()) {
+        return {};
+    }
+    const auto path = requested.is_absolute() ? requested : roots.front() / requested;
+    for (const auto& part : path.relative_path()) {
+        const auto name = utf8_from_path(part);
+        if (name == ".." || name.contains(':') || (name != "." && (name.ends_with('.') || name.ends_with(' ')))) {
+            return {};
+        }
+    }
+    for (const auto& root : roots) {
+        const auto normal = path.lexically_normal();
+        if (normal == root) {
+            return output ? fs::path{} : root;
+        }
+        if (!inside(normal, root)) {
+            continue;
+        }
+        auto current = root;
+        std::error_code error;
+        for (const auto& part : normal.lexically_relative(root)) {
+            current /= part;
+            const auto status = fs::symlink_status(current, error);
+            if (output && current == normal && status.type() == fs::file_type::not_found) {
+                return current;
+            }
+            if (error || fs::is_symlink(status) || (!fs::is_regular_file(status) && !fs::is_directory(status))) {
+                return {};
+            }
+            const auto canonical = fs::canonical(current, error);
+            if (error || canonical != current.lexically_normal() || !inside(canonical, root)) {
+                return {};
+            }
+        }
+        return output ? fs::path{} : normal;
+    }
+    return {};
+}
+
+std::unexpected<CommandError> refused(std::string message, std::string hint)
+{
+    return std::unexpected(CommandError{"forbidden", std::move(message), std::move(hint)});
+}
+
+std::unexpected<CommandError> invalid(std::string message)
+{
+    return std::unexpected(CommandError{"invalid_params", std::move(message), "Check the action parameters in mne_data."});
+}
+
+struct Recording
+{
+    Raw raw;
+    fs::path file;
+    fs::file_time_type modified;
+    std::uintmax_t bytes = 0;
+    JSONArray markers;
+
+    [[nodiscard]] JSONObject summary(const std::string& handle) const
+    {
+        return JSONObject{{"handle", handle}, {"file", utf8_from_path(file)}, {"channels", raw.info.nchan}, {"sfreq_hz", raw.info.sfreq}, {"first_sample", raw.first_samp}, {"last_sample", raw.last_samp}, {"samples", static_cast<std::int64_t>(raw.last_samp) - raw.first_samp + 1}};
+    }
+
+    [[nodiscard]] bool unchanged(const Roots& roots) const
+    {
+        std::error_code error;
+        return permitted(roots, file) == file && fs::last_write_time(file, error) == modified && !error && fs::file_size(file, error) == bytes && !error;
+    }
+};
+
+JSONObject object_of(const JSONObject& properties, const JSONArray& required)
+{
+    return JSONObject{{"type", "object"}, {"properties", properties}, {"required", required}, {"additionalProperties", false}};
+}
+
+JSONObject text_field(std::string_view description)
+{
+    return JSONObject{{"type", "string"}, {"description", std::string(description)}, {"minLength", 1}};
+}
+
+JSONObject number_field(std::string_view description, int minimum, int maximum)
+{
+    return JSONObject{{"type", "integer"}, {"description", std::string(description)}, {"minimum", minimum}, {"maximum", maximum}};
+}
+
+} // namespace
+
+struct MCPData::State
+{
+    Roots readable;
+    Roots writable;
+    std::mutex mutex;
+    std::map<std::string, Recording> recordings;
+    std::uint64_t next = 1;
+    CommandRegistry registry;
+
+    State(const Roots& readRoots, const Roots& writeRoots);
+    CommandOutcome open(const JSONObject& params);
+    CommandOutcome inspect(const JSONObject& params, const Recording& recording) const;
+    CommandOutcome preview(const JSONObject& params, const Recording& recording) const;
+    CommandOutcome save(const JSONObject& params, const Recording& recording) const;
+    CommandOutcome run(const std::string& action, const JSONObject& params);
+};
+
+MCPData::State::State(const Roots& readRoots, const Roots& writeRoots)
+: readable(existing_roots(readRoots))
+, writable(existing_roots(writeRoots))
+{
+    readable.insert(readable.end(), writable.begin(), writable.end());
+    const auto handle = text_field("The handle returned by open in this session.");
+    const JSONObject strings{{"type", "array"}, {"items", text_field("Channel name.")}, {"minItems", 1}, {"maxItems", 64}};
+    const JSONObject text{{"type", "string"}};
+    const JSONObject integer{{"type", "integer"}};
+    const JSONObject number{{"type", "number"}};
+    const JSONObject array{{"type", "array"}};
+    const JSONObject summary{{"handle", text}, {"file", text}, {"channels", integer}, {"sfreq_hz", number}, {"first_sample", integer}, {"last_sample", integer}, {"samples", integer}};
+    std::vector<CommandEntry> commands;
+    const auto add = [&](const std::string& action, const std::string& description, const JSONObject& params, const JSONObject& results, std::uint32_t effects) {
+        JSONArray required;
+        for (const auto& key : results.keys()) {
+            required.append(key);
+        }
+        commands.push_back(CommandEntry{.id = "data." + action, .label = action, .group = "Data", .description = description, .params = params, .result = object_of(results, required), .effects = effects, .handler = [this, action](const JSONObject& values) { return run(action, values); }});
+    };
+    add("open", "Open a raw FIFF, EDF, BDF or BrainVision file, or name a BIDS folder and a recording within it.",
+        object_of(JSONObject{{"file", text_field("Input file or BIDS root within a --read-root.")},
+                             {"recording", text_field("For BIDS, the relative path of one raw recording.")}},
+                  {"file"}),
+        summary, EffectConfigure);
+    JSONObject details = summary;
+    for (const auto* key : {"channel_info", "bads", "annotations", "markers", "projectors", "digitization"}) {
+        details.insert(key, array);
+    }
+    add("inspect", "Inspect channel metadata, bads, annotations, markers, projectors and digitization.",
+        object_of(JSONObject{{"handle", handle}}, {"handle"}), details, EffectObserve);
+    add("preview", "Read calibrated samples as recorded. Select up to 64 channels in order, or use the first eight.",
+        object_of(JSONObject{{"handle", handle}, {"start", number_field("Sample offset from recording start, default 0.", 0, 2147483647)}, {"count", number_field("Number of samples, default up to 128.", 1, 4096)}, {"channels", strings}}, {"handle"}),
+        JSONObject{{"handle", text}, {"sfreq_hz", number}, {"first_sample", integer}, {"last_sample", integer}, {"channel_info", array}, {"data", array}}, EffectObserve);
+    if (!writable.empty()) {
+        add("save", "Save an untouched copy of a self-contained recording to a new file within a --write-root.",
+            object_of(JSONObject{{"handle", handle}, {"output", text_field("New file with the same extension as the input.")}}, {"handle", "output"}),
+            JSONObject{{"handle", text}, {"file", text}, {"bytes", integer}}, EffectWriteFile);
+    }
+    add("close", "Release a recording and invalidate its handle.", object_of(JSONObject{{"handle", handle}}, {"handle"}), JSONObject{{"handle", text}}, EffectConfigure);
+    if (!registry.add_all(std::move(commands))) {
+        throw std::logic_error("Cannot register the gateway's data commands.");
+    }
+}
+
+CommandOutcome MCPData::State::open(const JSONObject& params)
+{
+    if (recordings.size() >= 16) {
+        return invalid("Close a recording before opening another. This session already holds 16 recordings.");
+    }
+    fs::path file = permitted(readable, path_from_utf8(params["file"].to_string()));
+    std::error_code error;
+    if (file.empty()) {
+        return refused("The requested input is unavailable or outside the read roots.", "Use an existing path under --read-root without links or parent navigation.");
+    }
+    if (fs::is_directory(file, error)) {
+        const auto relative = path_from_utf8(params["recording"].to_string());
+        if (relative.empty() || relative.has_root_path()) {
+            return invalid("Specify the path of a recording relative to the BIDS dataset root.");
+        }
+        const auto description = permitted({file}, "dataset_description.json");
+        if (description.empty() || fs::file_size(description, error) > 1024 * 1024 || error) {
+            return invalid("The BIDS folder must contain dataset_description.json.");
+        }
+        std::ifstream input(description, std::ios::binary);
+        const std::string json{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+        const auto dataset = JSONDocument::from_json(json);
+        if (!dataset.is_object() || dataset["BIDSVersion"].to_string().empty() || dataset["Name"].to_string().empty()) {
+            return invalid("The BIDS dataset description needs a Name and BIDSVersion.");
+        }
+        file = permitted({file}, relative);
+    } else if (params.contains("recording")) {
+        return invalid("Use recording only with a BIDS folder.");
+    }
+    if (file.empty() || !fs::is_regular_file(file, error)) {
+        return refused("The recording is unavailable.", "Choose a regular file within the permitted folder.");
+    }
+    Recording recording;
+    recording.file = file;
+    recording.modified = fs::last_write_time(file, error);
+    if (error) {
+        return invalid("Cannot inspect the input recording.");
+    }
+    recording.bytes = fs::file_size(file, error);
+    if (error || recording.bytes == 0) {
+        return invalid("The recording is empty or unavailable.");
+    }
+    const auto extension = utf8_from_path(file.extension());
+    if (iequals(extension, ".vhdr") || iequals(extension, ".ahdr")) {
+        auto reader = std::make_unique<BrainVisionReader>();
+        bool denied = false;
+        if (!reader->open_checked(file, [&](const fs::path& input) {
+                auto path = permitted(readable, input);
+                std::error_code status;
+                if (path.empty() || !fs::is_regular_file(path, status)) {
+                    denied = true;
+                    return fs::path{};
+                }
+                return path;
+            })) {
+            if (denied) {
+                return refused("A BrainVision header, data file or marker file is unavailable.", "Place all recording files under --read-root without links.");
+            }
+            return invalid("Cannot read the BrainVision header or data file.");
+        }
+        for (const auto& marker : reader->markers()) {
+            recording.markers.append(JSONObject{{"type", marker.type}, {"description", marker.description}, {"sample", static_cast<std::int64_t>(marker.position)}, {"duration_samples", static_cast<std::int64_t>(marker.duration)}, {"channel", marker.channel}});
+        }
+        recording.raw = reader->to_raw();
+        recording.raw.source = std::make_unique<RawReaderSource>(std::move(reader));
+    } else {
+        if (!iequals(extension, ".fif") && !iequals(extension, ".edf") && !iequals(extension, ".bdf")) {
+            return invalid("Choose a raw FIFF, EDF, BDF or BrainVision header file.");
+        }
+        auto raw = read_raw(file);
+        if (!raw) {
+            return std::unexpected(CommandError{"format", raw.error().what(), "Choose a readable raw recording."});
+        }
+        recording.raw = std::move(*raw);
+        if (const auto* source = fiff_raw_source(recording.raw)) {
+            const auto& tree = source->file->dirtree();
+            if (!tree || !tree->dir_tree_find(FIFFB_REF).empty()) {
+                return std::unexpected(CommandError{"unsupported", "A linked FIFF part is not a complete recording.", "Open a single-file recording. The gateway does not follow FIFF links."});
+            }
+        }
+    }
+    const auto& raw = recording.raw;
+    if (raw.info.nchan <= 0 || raw.info.chs.size() != static_cast<std::size_t>(raw.info.nchan) || raw.last_samp < raw.first_samp ||
+        !std::isfinite(raw.info.sfreq) || raw.info.sfreq <= 0 || !recording.unchanged(readable)) {
+        return invalid("The recording changed or has invalid channel or sample metadata.");
+    }
+    const auto handle = std::format("raw-{}", next++);
+    auto result = recording.summary(handle);
+    recordings.emplace(handle, std::move(recording));
+    return result;
+}
+
+namespace
+{
+JSONObject channel_info(const Info& info, int index)
+{
+    const auto& channel = info.chs[static_cast<std::size_t>(index)];
+    return JSONObject{{"name", channel.ch_name}, {"type", info.channel_type(index)}, {"fiff_unit", channel.unit}};
+}
+} // namespace
+
+CommandOutcome MCPData::State::inspect(const JSONObject& params, const Recording& recording) const
+{
+    const auto& raw = recording.raw;
+    JSONObject result = recording.summary(params["handle"].to_std_string());
+    JSONArray channels, bads, annotations, projs, points;
+    for (int i = 0; i < raw.info.nchan; ++i) {
+        channels.append(channel_info(raw.info, i));
+    }
+    for (const auto& bad : raw.info.bads) {
+        bads.append(bad);
+    }
+    for (const auto& annotation : raw.annotations) {
+        annotations.append(JSONObject{{"onset_acquisition_s", annotation.onset}, {"duration_s", annotation.duration}, {"description", annotation.description}});
+    }
+    for (const auto& projector : raw.info.projs) {
+        projs.append(JSONObject{{"description", projector.desc}, {"active", projector.active}, {"kind", projector.kind}});
+    }
+    for (const auto& point : raw.info.dig) {
+        points.append(JSONObject{{"kind", point.kind}, {"ident", point.ident}, {"fiff_coord_frame", point.coord_frame}, {"position_m", JSONArray{point.r[0], point.r[1], point.r[2]}}});
+    }
+    result.insert("channel_info", channels);
+    result.insert("bads", bads);
+    result.insert("annotations", annotations);
+    result.insert("markers", recording.markers);
+    result.insert("projectors", projs);
+    result.insert("digitization", points);
+    return result;
+}
+
+CommandOutcome MCPData::State::preview(const JSONObject& params, const Recording& recording) const
+{
+    const Raw& raw = recording.raw;
+    const auto start = params["start"].to_integer();
+    const auto first = raw.first_samp + start;
+    const auto available = static_cast<std::int64_t>(raw.last_samp) - first + 1;
+    const auto count = params["count"].to_integer(std::min<std::int64_t>(128, available));
+    if (start < 0 || count < 1 || count > 4096 || count > available) {
+        return invalid("The preview exceeds the recording. Use start relative to its first sample and a count within the remaining interval.");
+    }
+    std::vector<int> picks;
+    if (params.contains("channels")) {
+        for (const auto& requested : params["channels"].to_array()) {
+            int found = -1;
+            for (int i = 0; i < raw.info.nchan; ++i) {
+                if (raw.info.chs[static_cast<std::size_t>(i)].ch_name == requested.to_string()) {
+                    if (found >= 0) {
+                        return invalid("A requested channel name is ambiguous in this recording.");
+                    }
+                    found = i;
+                }
+            }
+            if (found < 0 || std::ranges::contains(picks, found)) {
+                return invalid("Channel names must be unique and present in the recording. Use inspect for available names.");
+            }
+            picks.push_back(found);
+        }
+    } else {
+        for (int i = 0; i < std::min(8, raw.info.nchan); ++i) {
+            picks.push_back(i);
+        }
+    }
+    const auto samples = static_cast<std::size_t>(count);
+    if (picks.empty() || picks.size() > 64 || picks.size() * samples > 65536) {
+        return invalid("Request one to 64 channels and at most 65536 values per preview.");
+    }
+    Matrix<double> values(picks.size(), samples);
+    if (auto read = raw.read_samples(values.view(), static_cast<std::size_t>(start), picks); !read) {
+        return std::unexpected(CommandError{"io", read.error().what(), "Reopen the recording and inspect its sample range."});
+    }
+    JSONArray channels, data;
+    for (std::size_t i = 0; i < picks.size(); ++i) {
+        channels.append(channel_info(raw.info, picks[i]));
+        JSONArray row;
+        for (std::size_t j = 0; j < samples; ++j) {
+            if (!std::isfinite(values[i, j])) {
+                return invalid("The selected window contains non-finite samples.");
+            }
+            row.append(values[i, j]);
+        }
+        data.append(row);
+    }
+    return JSONObject{{"handle", params["handle"]}, {"first_sample", first}, {"last_sample", first + count - 1}, {"sfreq_hz", raw.info.sfreq}, {"channel_info", channels}, {"data", data}};
+}
+
+CommandOutcome MCPData::State::save(const JSONObject& params, const Recording& recording) const
+{
+    const auto output = permitted(writable, path_from_utf8(params["output"].to_string()), true);
+    if (output.empty()) {
+        return refused("The output must be new and inside a write root.", "Choose an unused filename under --write-root without links.");
+    }
+    const auto extension = utf8_from_path(recording.file.extension());
+    if (iequals(extension, ".vhdr") || iequals(extension, ".ahdr")) {
+        return std::unexpected(CommandError{"unsupported", "A BrainVision header alone would omit the data and markers.", "Use mne_brain_vision2fiff to convert the recording first."});
+    }
+    if (!iequals(extension, utf8_from_path(output.extension()))) {
+        return invalid("The output extension must match the source. Save preserves the original bytes.");
+    }
+    TemporaryDirectory staging(utf8_from_path(output.parent_path() / ".mne-data"));
+    std::error_code error;
+    const auto temporary = staging.file_path("recording");
+    if (!staging.is_valid() || staging.path().parent_path() != output.parent_path() ||
+        !fs::copy_file(recording.file, temporary, fs::copy_options::none, error) ||
+        fs::file_size(temporary, error) != recording.bytes || error || !recording.unchanged(readable)) {
+        return std::unexpected(CommandError{"io", "Cannot stage a complete recording.", "Check the source, output directory and free space."});
+    }
+    // A hard link publishes the completed copy atomically without replacing a pre-existing destination.
+    fs::create_hard_link(temporary, output, error);
+    if (error) {
+        return std::unexpected(CommandError{"io", "Cannot publish the recording.", "Use an unused output path on a filesystem that supports hard links."});
+    }
+    return JSONObject{{"handle", params["handle"]}, {"file", utf8_from_path(output)}, {"bytes", static_cast<std::int64_t>(recording.bytes)}};
+}
+
+CommandOutcome MCPData::State::run(const std::string& action, const JSONObject& params)
+{
+    if (action == "open") {
+        return open(params);
+    }
+    const auto id = params["handle"].to_std_string();
+    auto found = recordings.find(id);
+    if (found == recordings.end()) {
+        return std::unexpected(CommandError{"not_found", "This recording handle is not open in the current session.", "Use the handle from a successful open."});
+    }
+    if (action == "close") {
+        recordings.erase(found);
+        return JSONObject{{"handle", id}};
+    }
+    const auto& recording = found->second;
+    if (!recording.unchanged(readable)) {
+        recordings.erase(found);
+        return refused("The input changed and its handle is closed.", "Reopen the recording before continuing.");
+    }
+    if (action == "inspect") {
+        return inspect(params, recording);
+    }
+    if (action == "preview") {
+        return preview(params, recording);
+    }
+    return save(params, recording);
+}
+
+MCPData::MCPData(const Roots& readRoots, const Roots& writeRoots)
+: m_state(std::make_unique<State>(readRoots, writeRoots))
+{
+}
+
+MCPData::~MCPData() = default;
+
+JSONObject MCPData::tool() const
+{
+    JSONArray names, results, commands;
+    JSONObject properties;
+    std::string description = "Read raw recordings within explicit roots through session handles. All sample numbers are absolute except preview start. "
+                              "Preview returns one row per channel in physical SI units or trigger codes.";
+    std::uint32_t effects = 0;
+    for (const auto& entry : m_state->registry.list()) {
+        const auto action = entry.id.substr(5);
+        names.append(action);
+        description += std::format("\n{}: {}", action, entry.description);
+        effects |= entry.effects;
+        auto params = entry.params["properties"].to_object();
+        for (const auto& key : params.keys()) {
+            properties.insert(key, params[key]);
+        }
+        const JSONObject select{{"type", "string"}, {"enum", JSONArray{action}}};
+        params.insert("action", select);
+        auto required = entry.params["required"].to_array();
+        required.append("action");
+        commands.append(object_of(params, required));
+        results.append(object_of(JSONObject{{"action", select}, {"result", entry.result}}, {"action", "result"}));
+    }
+    results.append(object_of(JSONObject{{"action", JSONObject{{"type", "string"}}}, {"error", JSONObject{{"type", "object"}}}}, {"action", "error"}));
+    properties.insert("action", JSONObject{{"type", "string"}, {"enum", names}});
+    JSONObject input = object_of(properties, {"action"});
+    input.insert("oneOf", commands);
+    const bool writes = (effects & EffectWriteFile) != 0;
+    return JSONObject{{"name", "mne_data"}, {"title", "Raw recordings"}, {"description", description}, {"inputSchema", input}, {"outputSchema", JSONObject{{"type", "object"}, {"oneOf", results}}}, {"annotations", JSONObject{{"readOnlyHint", effects == EffectObserve}, {"destructiveHint", writes}, {"openWorldHint", false}, {"idempotentHint", false}}}};
+}
+
+JSONObject MCPData::call(const JSONObject& arguments)
+{
+    std::lock_guard lock(m_state->mutex);
+    auto params = arguments;
+    const std::string action = params.take("action").to_std_string();
+    const auto id = "data." + action;
+    auto outcome = m_state->registry.invoke(id, params);
+    if (action == "save" && m_state->writable.empty()) {
+        outcome = refused("Saving requires an explicit write root.", "Start mne mcp with --write-root for an authorized folder.");
+    }
+    if (outcome) {
+        const auto entry = m_state->registry.find(id);
+        if (!entry || !check_json_schema(*outcome, entry->result).empty()) {
+            outcome = std::unexpected(CommandError{"failed", "The result does not match the data command schema.", "Check the recording metadata."});
+        }
+    }
+    JSONObject result{{"action", action}};
+    if (outcome) {
+        result.insert("result", *outcome);
+    } else {
+        result.insert("error", outcome.error().to_json());
+    }
+    return JSONObject{{"content", JSONArray{JSONObject{{"type", "text"}, {"text", JSONDocument(result).to_json(JSONDocument::Compact)}}}},
+                      {"structuredContent", result},
+                      {"isError", !outcome}};
+}
+
+} // namespace mcpgateway

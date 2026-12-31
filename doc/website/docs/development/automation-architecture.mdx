@@ -635,9 +635,14 @@ are `structuredContent` with a `detail` level; a refused action is a tool error 
 says how the operator grants. Observation is also offered as resources
 (`mne://instances/{instance}/status`, `alerts`, `results`) with subscriptions. Not yet:
 `mne_setup` `plan`, `apply` and `undo` (setup patches), `mne_device` `discover`,
-`mne_observe` `snapshot` and `screenshot`, `mne_data`, `batch`, the Events extension
+`mne_observe` `snapshot` and `screenshot`, `batch`, the Events extension
 and *input required* results; the [manual page](../manual/tools-mcp.mdx) lists
 what is there.
+
+With an explicit `--read-root`, `mne_data` registers `data.open`, `data.inspect`,
+`data.preview` and `data.close` for session-local recordings. A write root also
+enables `data.save` for copies of self-contained recordings. These handles use the
+raw readers directly and leave running applications untouched.
 
 Through the same gateway (D50) every application of the manifest is one tool
 `mne_app_<name>` (`command` and its `params`, typed per command) known from its

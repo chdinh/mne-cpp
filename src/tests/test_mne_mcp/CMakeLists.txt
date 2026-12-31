@@ -16,6 +16,7 @@ if(MNE_TEST_SKIPPED)
 endif()
 
 add_executable(${PROJECT_NAME} test_mne_mcp.cpp)
+target_compile_definitions(${PROJECT_NAME} PRIVATE MNE_MCP_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
     mne_base

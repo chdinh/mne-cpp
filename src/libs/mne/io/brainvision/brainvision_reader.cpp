@@ -260,11 +260,30 @@ BrainVisionReader::~BrainVisionReader() = default;
 
 bool BrainVisionReader::open(const std::filesystem::path& path)
 {
+    return open_checked(path, [](const auto& file) { return std::filesystem::absolute(file); });
+}
+
+//=============================================================================================================
+
+bool BrainVisionReader::open_checked(const std::filesystem::path& path,
+                                     const std::function<std::filesystem::path(const std::filesystem::path&)>& resolve)
+{
     m_dataFile.reset();
     m_markers.clear();
     m_measDate.reset();
-    if (!parse_header(path)) {
+    const auto header = resolve ? resolve(path) : std::filesystem::path{};
+    if (!header.is_absolute() || !parse_header(header)) {
         return false;
+    }
+    m_dataPath = resolve(m_dataPath);
+    if (!m_dataPath.is_absolute()) {
+        return false;
+    }
+    if (!m_markerPath.empty()) {
+        m_markerPath = resolve(m_markerPath);
+        if (!m_markerPath.is_absolute()) {
+            return false;
+        }
     }
 
     m_dataFile = mne::FileByteStream::open(m_dataPath, mne::FileByteStream::Mode::Read);

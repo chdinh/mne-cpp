@@ -48,6 +48,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -143,6 +144,17 @@ public:
     ~BrainVisionReader() override;
 
     bool open(const std::filesystem::path& path) override;
+
+    /**
+     * Open a BrainVision recording with a resolver for every input file. A gateway can enforce the same
+     * access policy on the .vhdr and the files named inside it before the reader opens any of them.
+     * @param[in] path     Header path.
+     * @param[in] resolve  Return a permitted absolute path or an empty path to refuse a file.
+     * @return Whether all requested paths are permitted and the recording can be read.
+     * @since 3.0.0
+     */
+    bool open_checked(const std::filesystem::path& path, const std::function<std::filesystem::path(const std::filesystem::path&)>& resolve);
+
     mne::Info info() const override;
     Eigen::MatrixXf read_raw_segment(long first, long last) const override;
     long sample_count() const override;

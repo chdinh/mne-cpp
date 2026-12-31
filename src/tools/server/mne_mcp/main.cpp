@@ -381,11 +381,19 @@ int mcpgateway::gateway_main(int argc, char* argv[])
         std::fputs(std::format("{}: not offered: {}\n", kName, skipped).c_str(), stderr);
     }
 
+    // Raw readers log on the console by default. Keep the protocol stream exclusively for JSON-RPC.
+    Log::set_level(Log::Level::Warning);
+    std::optional<MCPData> data;
+    if (!parser.is_set("no-tools") && parser.is_set("read-root")) {
+        data.emplace(readRoots, writeRoots);
+    }
+
     MCPToolCatalog::Options catalogOptions;
     catalogOptions.scan_executable = parser.is_set("scan") ? std::filesystem::path(parser.value("scan")) : executable_dir() / kScanExecutable;
     catalogOptions.call_timeout = milliseconds(timeout);
     catalogOptions.idle_timeout = milliseconds(idle);
     catalogOptions.applications = &applications;
+    catalogOptions.data = data ? &*data : nullptr;
     catalogOptions.cli_tools = &tools;
     MCPToolCatalog catalog(hub, catalogOptions);
 

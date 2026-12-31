@@ -30,6 +30,7 @@
 
 #include "applications.h"
 #include "cli_tools.h"
+#include "data.h"
 #include "instance_hub.h"
 
 //=============================================================================================================
@@ -82,6 +83,7 @@ public:
         std::chrono::milliseconds poll_interval{std::chrono::milliseconds(200)}; /**< Interval of mne_observe wait. */
         std::chrono::milliseconds idle_timeout{std::chrono::seconds(600)};       /**< Idle time after which a started instance stops, for descriptions. */
         MCPApplications* applications = nullptr;                                 /**< The applications of the manifest; null for none. */
+        MCPData* data = nullptr;                                                 /**< Raw recordings of this session, only with explicit roots. */
         MCPToolDirectory* cli_tools = nullptr;                                   /**< The command-line tools; null for none. */
     };
 

@@ -177,7 +177,7 @@ Few tools, each with an `action` parameter. The actions an application offers, t
 descriptions and examples come from its registry; the tool annotations from the effects of the commands a tool can
 run (`readOnlyHint` when it only observes; `destructiveHint` when it records, stimulates or writes files;
 `idempotentHint` for reading and setting values; `openWorldHint` is always false, the gateway reaches only this
-computer). Every tool but `mne_instances` takes `instance`, the id of the application (`mne_scan-4711`), which may be
+computer). Each application tool in the table below except `mne_instances` takes `instance`, the id of the application (`mne_scan-4711`), which may be
 left out while exactly one runs, and `detail` (`summary`, `normal`, the default, or `full`), how much of long lists and
 texts the result keeps.
 
@@ -202,6 +202,49 @@ tools changed (the descriptions of `mne_device` and `mne_pipeline` name the live
 part of each registry is remembered in `<settings>/mcp/<application>.registry.json`, and MNE Scan's comes from its
 registry export (`mne_scan --headless --registry-json <file>`) when the gateway starts, so the tools are described
 even while the application is not running; without any registry the gateway describes the actions itself.
+
+### Raw recordings with `mne_data`
+
+Start the gateway with an explicit input folder, for example `mne mcp --read-root /data/study`.
+The `mne_data` tool is available only when command-line tools are enabled and a read root was supplied.
+It uses a private registry for the current client session. It never opens a window or replaces the recording
+in a running application. Up to 16 recordings can be open at once.
+
+Call `mne_data` with each of these JSON objects in order, replacing `raw-1` with the handle returned by `open`.
+
+```json
+{"action":"open","file":"subject_raw.fif"}
+```
+
+```json
+{"action":"inspect","handle":"raw-1"}
+```
+
+```json
+{"action":"preview","handle":"raw-1","channels":["EEG 001"],"start":0,"count":128}
+```
+
+```json
+{"action":"close","handle":"raw-1"}
+```
+
+- **Open** a single raw FIFF, EDF, BDF or BrainVision header. To select a recording in BIDS, supply the dataset
+  folder as `file` and the relative path of its recording as `recording`. This reads the recording itself and
+  checks the dataset description. It does not merge metadata from BIDS sidecars. Linked FIFF parts are refused
+  to avoid presenting one part as a complete recording. BrainVision data and marker files must also be in
+  authorized folders. The gateway rejects links and parent navigation.
+- **Inspect** the sampling frequency in Hz, inclusive first and last sample numbers, channel names, FIFF unit
+  codes, bad channels, annotations, BrainVision markers, projectors and digitization points in metres with their
+  FIFF coordinate frames. Channel names for the preview come from `channel_info`.
+- **Preview** calibrated samples as recorded. `start` is a zero-based sample offset into the file. The result
+  includes absolute first and last sample numbers and a row of values per requested channel, in order. Physical
+  channels use SI units and stimulus channels contain trigger codes. The default window covers up to 128 samples
+  of the first eight channels. Request at most 64 channels, 4096 samples and 65536 values per call.
+- **Save** an unchanged, byte-for-byte copy of a self-contained recording by starting the gateway with an
+  additional `--write-root` and calling `{"action":"save","handle":"raw-1","output":"copy_raw.fif"}` before
+  closing it. The output must be new, have the same file extension and be on a filesystem that supports hard
+  links. A BrainVision header cannot be saved alone because its data live in companion files.
+- **Close** releases the handle. Closing the client session also releases all its recordings.
 
 ### Applications: `mne_app_<name>`
 

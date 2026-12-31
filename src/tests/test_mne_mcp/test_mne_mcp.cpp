@@ -41,6 +41,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -554,6 +555,7 @@ public:
     void init();
     void commandLine();
     void dispatchesInstalledCommands();
+    void readsLocalRecordings();
     void configuresClients();
     void listsToolsWithoutApplications();
     void checksProtocolVersionsAndMessages();
@@ -676,6 +678,85 @@ void TestMneMcp::dispatchesInstalledCommands()
     MNE_VERIFY(gateway.start({"mcp", "--no-cache"}, false, "mne"));
     MNE_COMPARE(gateway.request("ping", JSONObject())["result"]["resultType"].to_string(), std::string("complete"));
     MNE_COMPARE(gateway.finish(), 0);
+}
+
+//=============================================================================================================
+
+void TestMneMcp::readsLocalRecordings()
+{
+    namespace fs = std::filesystem;
+    const fs::path fixtures = MNE_MCP_FIXTURES_DIR;
+    mne::TemporaryDirectory readable;
+    mne::TemporaryDirectory writable;
+    mne::TemporaryDirectory empty;
+    MNE_VERIFY(readable.is_valid() && writable.is_valid() && empty.is_valid());
+    const auto raw = readable.file_path("auditory raw.fif");
+    const auto copy = writable.file_path("copy_raw.fif");
+    const auto source = fixtures / "test_fiff_raw_formats_python/data/raw_single_raw.fif";
+    MNE_VERIFY(fs::copy_file(source, raw));
+    const auto brain = fixtures / "test_io_raw_writer_python/data";
+    for (const auto* name : {"mnecpp_int16.eeg", "mnecpp_int16.vhdr", "mnecpp_int16.vmrk", "mnecpp.edf"}) {
+        MNE_VERIFY(fs::copy_file(brain / name, readable.file_path(name)));
+    }
+    std::ofstream(readable.file_path("dataset_description.json")) << R"({"Name":"Auditory","BIDSVersion":"1.8.0"})";
+
+    // Put the tools in an empty directory to exercise only the gateway's data registry.
+    Gateway session;
+    MNE_VERIFY(session.start({"mcp", "--no-apps", "--tools-dir", utf8_from_path(empty.path()), "--read-root", utf8_from_path(readable.path()),
+                              "--write-root", utf8_from_path(writable.path())},
+                             true, "mne"));
+    const auto call = [&](JSONObject params) {
+        return session.call("mne_data", params);
+    };
+    const auto opened = call(JSONObject{{"action", "open"}, {"file", utf8_from_path(readable.path())}, {"recording", "auditory raw.fif"}});
+    MNE_VERIFY2(!opened["isError"].to_bool(true), text_of(opened).c_str());
+    const auto info = opened["structuredContent"]["result"].to_object();
+    const auto handle = info["handle"].to_std_string();
+    MNE_VERIFY(!handle.empty());
+    MNE_COMPARE(info["first_sample"].to_integer(), std::int64_t{13900});
+    MNE_COMPARE(info["last_sample"].to_integer(), std::int64_t{14019});
+    MNE_COMPARE(info["sfreq_hz"].to_double(), 300.3074951171875);
+    const auto details = call(JSONObject{{"action", "inspect"}, {"handle", handle}});
+    MNE_COMPARE(details["structuredContent"]["result"]["channel_info"].to_array().size(), std::size_t{12});
+
+    // MNE-Python 1.13.2, raw.get_data(picks=["MEG 0113"], start=10, stop=12), in T/m.
+    const auto preview = call(JSONObject{{"action", "preview"}, {"handle", handle}, {"channels", JSONArray{"MEG 0113"}}, {"start", 10}, {"count", 2}});
+    const auto window = preview["structuredContent"]["result"].to_object();
+    MNE_COMPARE(window["first_sample"].to_integer(), std::int64_t{13910});
+    MNE_COMPARE(window["last_sample"].to_integer(), std::int64_t{13911});
+    MNE_VERIFY(std::abs(window["data"][0][0].to_double() + 3.0385543384261756e-15) < 1e-21);
+    MNE_VERIFY(std::abs(window["data"][0][1].to_double() + 2.209851175460215e-15) < 1e-21);
+    MNE_COMPARE(error_code(call(JSONObject{{"action", "preview"}, {"handle", handle}, {"start", 120}})), std::string("invalid_params"));
+    MNE_COMPARE(error_code(call(JSONObject{{"action", "open"}, {"file", utf8_from_path(source)}})), std::string("forbidden"));
+    MNE_COMPARE(error_code(call(JSONObject{{"action", "save"}, {"handle", handle}, {"output", utf8_from_path(readable.file_path("refused.fif"))}})),
+                std::string("forbidden"));
+    const JSONObject save{{"action", "save"}, {"handle", handle}, {"output", utf8_from_path(copy)}};
+    MNE_VERIFY(!call(save)["isError"].to_bool(true));
+    MNE_COMPARE(fs::file_size(copy), fs::file_size(raw));
+    MNE_COMPARE(error_code(call(save)), std::string("forbidden"));
+    MNE_VERIFY(!call(JSONObject{{"action", "close"}, {"handle", handle}})["isError"].to_bool(true));
+    MNE_COMPARE(error_code(call(JSONObject{{"action", "inspect"}, {"handle", handle}})), std::string("not_found"));
+
+    const auto bv = call(JSONObject{{"action", "open"}, {"file", "mnecpp_int16.vhdr"}});
+    const auto bvPreview = call(JSONObject{{"action", "preview"}, {"handle", bv["structuredContent"]["result"]["handle"]}, {"channels", JSONArray{"Fp1"}}, {"start", 10}, {"count", 1}});
+    MNE_VERIFY(std::abs(bvPreview["structuredContent"]["result"]["data"][0][0].to_double() - 6.52e-5) < 1e-11);
+    const auto edf = call(JSONObject{{"action", "open"}, {"file", "mnecpp.edf"}});
+    MNE_VERIFY2(!edf["isError"].to_bool(true), text_of(edf).c_str());
+    for (const auto* key : {"MarkerFile=", "DataFile="}) {
+        std::ifstream input(readable.file_path("mnecpp_int16.vhdr"));
+        std::string header{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+        const auto start = header.find(key);
+        MNE_VERIFY(start != std::string::npos);
+        header.replace(start, header.find('\n', start) - start, std::string(key) + "../outside");
+        std::ofstream(readable.file_path("unsafe.vhdr")) << header;
+        MNE_COMPARE(error_code(call(JSONObject{{"action", "open"}, {"file", "unsafe.vhdr"}})), std::string("forbidden"));
+    }
+    MNE_COMPARE(session.finish(), 0);
+
+    Gateway readOnly;
+    MNE_VERIFY(readOnly.start({"mcp", "--no-apps", "--tools-dir", utf8_from_path(empty.path()), "--read-root", utf8_from_path(readable.path())}, true, "mne"));
+    MNE_COMPARE(error_code(readOnly.call("mne_data", save)), std::string("forbidden"));
+    MNE_COMPARE(readOnly.finish(), 0);
 }
 
 //=============================================================================================================
@@ -1762,4 +1843,4 @@ void TestMneMcp::reportsBrokenToolsAndApplications()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))
+MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))

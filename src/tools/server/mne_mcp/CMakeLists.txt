@@ -13,6 +13,8 @@ add_library(mne_mcp_objects OBJECT
     applications.h
     cli_tools.cpp
     cli_tools.h
+    data.cpp
+    data.h
     instance_hub.cpp
     instance_hub.h
     mcp_server.cpp
@@ -21,7 +23,7 @@ add_library(mne_mcp_objects OBJECT
     tool_catalog.h
 )
 
-target_link_libraries(mne_mcp_objects PUBLIC mne_engine mne_base)
+target_link_libraries(mne_mcp_objects PUBLIC mne_engine mne_base mne_core mne_io mne_math)
 # The general consumer precompiler skips object targets.
 if(MNE_PRECOMPILED_HEADERS)
     target_precompile_headers(mne_mcp_objects PRIVATE <mne/base/base.h> <mne/engine/engine.h>)
