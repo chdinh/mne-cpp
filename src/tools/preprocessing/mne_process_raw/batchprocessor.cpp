@@ -303,7 +303,7 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
         return list.empty() ? std::string() : list[std::min(f, list.size() - 1)];
     };
 
-    JSONArray files, runs;
+    JSONArray files, runReports;
     std::vector<std::filesystem::path> targets;
     const auto reserveOutput = [&](const std::string& name) {
         if (name.empty())
@@ -741,7 +741,7 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
                     return 1;
             }
         }
-        runs += JSONObject{{"channels", raw.info.nchan}, {"samples", static_cast<double>(raw.last_samp) - raw.first_samp + 1}, {"first_sample", raw.first_samp}, {"last_sample", raw.last_samp}, {"sfreq_hz", raw.info.sfreq}, {"highpass_hz", raw.info.highpass}, {"lowpass_hz", raw.info.lowpass}, {"filter_taps", filterTaps}, {"events", fiffEvents.num_events()}, {"compensation", raw.info.get_current_comp()}, {"projectors", static_cast<int>(raw.info.projs.size())}, {"applied_projectors", static_cast<int>(std::ranges::count_if(raw.info.projs, [](const auto& p) { return p.active; }))}, {"nave", nave}, {"covariance_dof", dof}};
+        runReports += JSONObject{{"channels", raw.info.nchan}, {"samples", static_cast<double>(raw.last_samp) - raw.first_samp + 1}, {"first_sample", raw.first_samp}, {"last_sample", raw.last_samp}, {"sfreq_hz", raw.info.sfreq}, {"highpass_hz", raw.info.highpass}, {"lowpass_hz", raw.info.lowpass}, {"filter_taps", filterTaps}, {"events", fiffEvents.num_events()}, {"compensation", raw.info.get_current_comp()}, {"projectors", static_cast<int>(raw.info.projs.size())}, {"applied_projectors", static_cast<int>(std::ranges::count_if(raw.info.projs, [](const auto& p) { return p.active; }))}, {"nave", nave}, {"covariance_dof", dof}};
     }
 
     //-------------------------------------------------------------------------
@@ -803,6 +803,6 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
 
     Log::info("\n--- Complete ---\n");
     if (result)
-        *result = JSONObject{{"files", files}, {"runs", runs}, {"decimation", settings.decimation}, {"omit_subject_info", settings.omitSubjectInfo}};
+        *result = JSONObject{{"files", files}, {"runs", runReports}, {"decimation", settings.decimation}, {"omit_subject_info", settings.omitSubjectInfo}};
     return 0;
 }
