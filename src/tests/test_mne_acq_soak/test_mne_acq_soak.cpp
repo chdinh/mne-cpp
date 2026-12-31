@@ -235,14 +235,31 @@ void TestMneAcqSoak::reportsAnInjectedGap()
 void TestMneAcqSoak::profilesBackend_data()
 {
     mne::test::add_column<std::string>("source");
-    mne::test::new_row("synthetic") << std::string("synthetic");
-    mne::test::new_row("fiff") << std::string("fiff");
-    mne::test::new_row("lsl") << std::string("lsl");
+    mne::test::add_column<std::int64_t>("channels");
+    mne::test::add_column<std::int64_t>("block");
+    mne::test::add_column<std::int64_t>("width");
+    mne::test::add_column<double>("rate");
+    const auto session = [](const char* name, std::int64_t channels, std::int64_t block, std::int64_t width, double rate) {
+        mne::test::new_row(name) << std::string(name) << channels << block << width << rate;
+    };
+    // read_raw_fif reports 376 float32 channels at this fractional rate. Synthetic adds one stimulus row.
+    session("synthetic", 65, 10, 4, 1000.0);
+    session("fiff", 376, 3, 4, 300.3074951171875);
+    session("lsl", 8, 1, 8, 1000.0);
+    session("brainamp", 9, 50, 2, 5000.0);
+    session("gusbamp", 9, 16, 4, 256.0);
+    session("tmsi", 18, 8, 4, 1024.0);
+    session("eego", 12, 5, 8, 500.0);
+    session("unicorn", 17, 5, 4, 250.0);
 }
 
 void TestMneAcqSoak::profilesBackend()
 {
     MNE_FETCH(std::string, source);
+    MNE_FETCH(std::int64_t, channels);
+    MNE_FETCH(std::int64_t, block);
+    MNE_FETCH(std::int64_t, width);
+    MNE_FETCH(double, rate);
     const bool replay = source == "fiff";
     if (replay && !std::filesystem::exists(mne::path_from_utf8(fixture())))
         MNE_SKIP("MNE-CPP test data not found");
@@ -266,16 +283,16 @@ void TestMneAcqSoak::profilesBackend()
     MNE_COMPARE(run.value("source").to_std_string(), source);
     MNE_COMPARE(count(run, "mismatched"), std::int64_t{0});
     MNE_COMPARE(count(run, "committed"), count(run, "samples"));
-    // read_raw_fif reports 376 float32 channels at this fractional rate. Synthetic adds one stimulus row.
     MNE_VERIFY(run.value("seconds").to_double() >= duration);
-    const std::int64_t channels = loopback ? 8 : replay ? 376
-                                                        : 65;
-    const std::int64_t block = loopback ? 1 : replay ? 3
-                                                     : 10;
-    const std::int64_t width = loopback ? 8 : 4;
     MNE_COMPARE(count(run, "channels"), channels);
-    MNE_COMPARE(run.value("nominal_rate").to_double(), replay ? 300.3074951171875 : 1000.0);
+    MNE_COMPARE(run.value("nominal_rate").to_double(), rate);
+    MNE_COMPARE(count(run, "lost"), std::int64_t{0});
+    MNE_COMPARE(count(run, "overruns"), std::int64_t{0});
     const auto measured = run.value("backend").to_object();
+    if (!loopback && !replay && source != "synthetic") {
+        MNE_VERIFY(run.value("uri").to_std_string().contains("simulate=1"));
+        MNE_VERIFY(measured.value("process_scope").to_std_string().contains("simulator"));
+    }
     const auto blocks = count(measured, "blocks");
     const auto samples = blocks * block;
     const auto bytes = samples * channels * width;
@@ -290,6 +307,12 @@ void TestMneAcqSoak::profilesBackend()
         MNE_VERIFY(count(measured, "producer_commits") <= count(measured, "committed"));
         MNE_VERIFY(measured.value("process_scope").to_std_string().contains("outlet"));
         MNE_VERIFY(!measured.contains("schedule_to_wake"));
+    } else if (source == "eego") {
+        const auto commits = count(measured, "producer_commits");
+        const auto committed = count(measured, "committed");
+        MNE_COMPARE(committed % block, std::int64_t{0});
+        MNE_VERIFY(commits * block <= committed && committed <= 4 * commits * block);
+        MNE_VERIFY(!measured.contains("push_to_wake"));
     } else {
         MNE_COMPARE(count(measured, "producer_commits") * block, count(measured, "committed"));
         MNE_VERIFY(!measured.contains("push_to_wake"));
@@ -371,7 +394,10 @@ void TestMneAcqSoak::rejectsStaleBoardClock()
 
 void TestMneAcqSoak::refusesBadArguments()
 {
-    const std::array<std::pair<mne::StringList, std::string>, 17> cases{{
+    const std::array<std::pair<mne::StringList, std::string>, 20> cases{{
+        {{"--backend", "unicorn://serial"}, "--backend needs synthetic, fiff, brainflow or lsl"},
+        {{"--backend", "eego://?simulate=0"}, "--backend needs synthetic, fiff, brainflow or lsl"},
+        {{"--soak", "tmsi"}, "unknown source 'tmsi'"},
         {{"--backend", "brainflow://cyton"}, "--backend needs synthetic, fiff, brainflow or lsl"},
         {{"--backend", "nothing"}, "--backend needs synthetic, fiff, brainflow or lsl"},
         {{"--backend", "synthetic", "--soak", "synthetic"}, "--backend excludes"},

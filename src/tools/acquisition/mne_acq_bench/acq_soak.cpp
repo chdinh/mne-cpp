@@ -46,6 +46,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <random>
 #include <span>
@@ -151,17 +152,171 @@ StreamExpected<std::pair<AcquisitionDevice, StreamReader>> openGated(const std::
     return std::pair<AcquisitionDevice, StreamReader>(std::move(*device), std::move(*reader));
 }
 
+/** Fixed software-only sessions. Never accept device URIs or library overrides from the command line. */
+struct Amplifier
+{
+    std::string_view scheme;
+    std::string_view uri;
+    StreamError (*registerScheme)();
+    SampleFormat format;
+    std::size_t channels;
+    std::size_t inputs;
+    std::size_t block;
+    double rate;
+};
+
+const Amplifier* amplifier(std::string_view scheme)
+{
+    static const Amplifier sessions[]{
+        {"brainamp", "brainamp://?simulate=1&channels=8&seed=3&block=50", register_brainamp_scheme, SampleFormat::Int16, 9, 8, 50, 5000.0},
+        {"gusbamp", "gusbamp://UB-1,UB-2?simulate=1&inputs=1-4&trigger=1&rate=256&seed=3", register_gusbamp_scheme, SampleFormat::Float32, 9, 8, 16, 256.0},
+        {"tmsi", "tmsi://?simulate=1&exg=8&rate=1024&seed=3&block=8", register_tmsi_scheme, SampleFormat::Int32, 18, 16, 8, 1024.0},
+        {"eego", "eego://?simulate=1&reference=8&bipolar=2&rate=500&seed=3", register_eego_scheme, SampleFormat::Float64, 12, 10, 5, 500.0},
+        {"unicorn", "unicorn://?simulate=1", register_unicorn_scheme, SampleFormat::Float32, 17, 8, 5, 250.0}};
+    for (const auto& session : sessions) {
+        if (scheme == session.scheme)
+            return &session;
+    }
+    return nullptr;
+}
+
+/** Verify the declared SI conversion independently of the payload and on both opens. */
+bool matches_layout(const Amplifier& amp, const StreamInfo& info)
+{
+    if (info.sfreq != amp.rate || info.format != amp.format || info.channelCount() != amp.channels)
+        return false;
+    for (std::size_t c = 0; c < amp.channels; ++c) {
+        auto kind = StreamChannelKind::Misc;
+        auto unit = StreamUnit::None;
+        double scale = 1.0;
+        double offset = 0.0;
+        if (c < amp.inputs) {
+            kind = c < 8 ? StreamChannelKind::Eeg : StreamChannelKind::Misc;
+            unit = StreamUnit::Volt;
+            if (amp.scheme == "tmsi") {
+                scale = c < 12 ? 0.0715256e-6 : 1e-6;
+                offset = c < 12 ? 0.0 : 100e-6;
+            } else if (amp.scheme == "brainamp") {
+                scale = 100e-9;
+            } else if (amp.scheme != "eego") {
+                scale = 1e-6;
+            }
+        } else if (amp.scheme == "unicorn") {
+            if (c < 11) {
+                kind = StreamChannelKind::Accelerometer;
+                unit = StreamUnit::MeterPerSecondSquared;
+                scale = 9.80665;
+            } else if (c < 14) {
+                kind = StreamChannelKind::Gyroscope;
+                unit = StreamUnit::RadianPerSecond;
+                scale = std::numbers::pi / 180;
+            } else if (c == 14) {
+                scale = 0.01;
+            }
+        } else if (c == amp.inputs) {
+            kind = StreamChannelKind::Stim;
+        } else if (amp.scheme == "tmsi") {
+            unit = StreamUnit::Unknown;
+        }
+        const auto& channel = info.channels[c];
+        const auto matches = [](double actual, double expected) {
+            return std::abs(actual - expected) <= 4 * std::numeric_limits<double>::epsilon() * std::abs(expected);
+        };
+        if (channel.kind != kind || channel.unit != unit || !matches(channel.scale, scale) || !matches(channel.offset, offset))
+            return false;
+    }
+    return true;
+}
+
+template<typename T>
+double value_at(const std::byte* frame, std::size_t channel)
+{
+    T value;
+    std::memcpy(&value, frame + channel * sizeof(T), sizeof(T));
+    return static_cast<double>(value);
+}
+
+/** Compare each native wire frame with the same seeded synthetic EEG in volts, including trigger and ramp. */
+bool matches_frame(const Amplifier& amp, const std::byte* frame, const std::byte* reference, std::uint64_t sample)
+{
+    for (std::size_t c = 0; c < amp.inputs; ++c) {
+        const double volts = value_at<float>(reference, c);
+        if (!std::isfinite(volts))
+            return false;
+        if (amp.format == SampleFormat::Int16) {
+            if (std::abs(value_at<std::int16_t>(frame, c) * 100e-9 - volts) > 50e-9 + 1e-12)
+                return false;
+        } else if (amp.format == SampleFormat::Int32) {
+            const double step = c < 12 ? 0.0715256e-6 : 1e-6;
+            const double offset = c < 12 ? 0 : 100e-6;
+            if (std::abs(value_at<std::int32_t>(frame, c) * step + offset - volts) > 0.5 * step + 1e-12)
+                return false;
+        } else if (amp.format == SampleFormat::Float32) {
+            if (value_at<float>(frame, c) != static_cast<float>(volts * 1e6))
+                return false;
+        } else if (value_at<double>(frame, c) != volts) {
+            return false;
+        }
+    }
+    const double trigger = value_at<float>(reference, amp.inputs);
+    switch (amp.format) {
+        case SampleFormat::Int16:
+            return value_at<std::int16_t>(frame, amp.inputs) == trigger;
+        case SampleFormat::Int32:
+            return value_at<std::int32_t>(frame, amp.inputs) == trigger && value_at<std::int32_t>(frame, amp.inputs + 1) == static_cast<double>(sample % 65536);
+        case SampleFormat::Float32:
+            return value_at<float>(frame, amp.inputs) == trigger;
+        case SampleFormat::Float64:
+            return value_at<double>(frame, amp.inputs) == trigger && value_at<double>(frame, amp.inputs + 1) == static_cast<double>(sample);
+        default:
+            return false;
+    }
+}
+
+/** The Unicorn simulator emits eight 10 Hz phases in microvolts and a 24-bit sample count. */
+class UnicornOracle final : public Oracle
+{
+public:
+    std::uint64_t check(std::uint64_t first, std::size_t n, const std::byte* frames) override
+    {
+        std::uint64_t wrong = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto* frame = frames + i * 17 * sizeof(float);
+            const auto sample = first + i;
+            bool valid = true;
+            for (std::size_t c = 0; c < 8; ++c) {
+                const double phase = static_cast<double>(sample % 25) / 25 + static_cast<double>(c) / 8;
+                const double expected = 25.0 * std::sin(2 * std::numbers::pi * phase);
+                // One float ULP at the 25 microvolt peak.
+                valid &= std::abs(value_at<float>(frame, c) - expected) <= 0x1p-19;
+            }
+            for (std::size_t c = 8; c < 14; ++c)
+                valid &= value_at<float>(frame, c) == (c == 10 ? 1 : 0);
+            valid &= value_at<float>(frame, 14) == 95 && value_at<float>(frame, 15) == static_cast<double>(sample % 16777216) &&
+                value_at<float>(frame, 16) == 1;
+            wrong += valid ? 0U : 1U;
+        }
+        return wrong;
+    }
+};
+
 /** synthetic://: every sample is a function of seed, index and channel, so an unpaced session of the seed is the reference. */
 class SessionOracle final : public Oracle
 {
 public:
-    static StreamExpected<std::unique_ptr<Oracle>> open(const std::string& uri, std::size_t sampleBytes, std::size_t frameBytes)
+    static StreamExpected<std::unique_ptr<Oracle>> open(const std::string& uri, std::size_t sampleBytes, std::size_t frameBytes, const Amplifier* amp = nullptr)
     {
-        auto opened = openGated(uri, frameBytes);
+        const auto referenceBytes = amp ? (amp->inputs + 1) * sizeof(float) : frameBytes;
+        auto opened = openGated(uri, referenceBytes);
         if (!opened) {
             return opened.error();
         }
-        return std::unique_ptr<Oracle>(new SessionOracle(std::move(*opened), sampleBytes, frameBytes));
+        if (amp) {
+            const auto info = opened->first.stream().info();
+            if (info->format != SampleFormat::Float32 || info->channelCount() != amp->inputs + 1 || info->sfreq != amp->rate)
+                return StreamErrorCode::ShapeMismatch;
+        }
+        return std::unique_ptr<Oracle>(new SessionOracle(std::move(*opened), amp ? sizeof(float) : sampleBytes, referenceBytes, frameBytes, amp));
     }
 
     ~SessionOracle() override
@@ -196,7 +351,10 @@ public:
             }
             gather(*view, m_sampleBytes, m_frames.data());
             for (std::size_t i = 0; i < view->sampleCount(); ++i) {
-                wrong += std::memcmp(m_frames.data() + i * m_frameBytes, frames + (done + i) * m_frameBytes, m_frameBytes) != 0 ? 1U : 0U;
+                const auto* expected = m_frames.data() + i * m_referenceBytes;
+                const auto* observed = frames + (done + i) * m_frameBytes;
+                const bool valid = m_amp ? matches_frame(*m_amp, observed, expected, first + done + i) : std::memcmp(expected, observed, m_frameBytes) == 0;
+                wrong += valid ? 0U : 1U;
             }
             done += view->sampleCount();
             m_position += view->sampleCount();
@@ -206,12 +364,14 @@ public:
     }
 
 private:
-    SessionOracle(std::pair<AcquisitionDevice, StreamReader> opened, std::size_t sampleBytes, std::size_t frameBytes)
+    SessionOracle(std::pair<AcquisitionDevice, StreamReader> opened, std::size_t sampleBytes, std::size_t referenceBytes, std::size_t frameBytes, const Amplifier* amp)
     : m_device(std::move(opened.first))
     , m_reader(std::move(opened.second))
     , m_sampleBytes(sampleBytes)
     , m_frameBytes(frameBytes)
-    , m_frames(kMaxView * frameBytes)
+    , m_referenceBytes(referenceBytes)
+    , m_amp(amp)
+    , m_frames(kMaxView * referenceBytes)
     {
     }
 
@@ -219,6 +379,8 @@ private:
     StreamReader m_reader;
     std::size_t m_sampleBytes;
     std::size_t m_frameBytes;
+    std::size_t m_referenceBytes;
+    const Amplifier* m_amp;
     std::vector<std::byte> m_frames;
     std::uint64_t m_position = 0;
 };
@@ -943,8 +1105,15 @@ std::unique_ptr<Oracle> oracleOf(const std::string& source, const SourcePlan& pl
         return std::make_unique<PayloadOracle>(info.channelCount());
     }
     const std::size_t sampleBytes = bytes_per_sample(info.format);
-    auto oracle = source == "synthetic" ? SessionOracle::open(plan.referenceUri, sampleBytes, info.frameBytes())
-                                        : FileOracle::open(plan.referenceUri, sampleBytes, info.frameBytes());
+    const auto* amp = amplifier(source);
+    if (amp && !matches_layout(*amp, info)) {
+        result.violations.emplace_back("amplifier simulator metadata disagrees with its rate, format, channel order or SI calibration");
+        return nullptr;
+    }
+    if (source == "unicorn")
+        return std::make_unique<UnicornOracle>();
+    auto oracle = source == "synthetic" || amp ? SessionOracle::open(plan.referenceUri, sampleBytes, info.frameBytes(), amp)
+                                               : FileOracle::open(plan.referenceUri, sampleBytes, info.frameBytes());
     if (!oracle) {
         result.violations.push_back("cannot open the reference " + plan.referenceUri + ": " + oracle.error().text());
         return nullptr;
@@ -983,7 +1152,8 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
     }
     const SampleStream stream = device->stream();
     const auto info = stream.info();
-    if (!(info->sfreq > 0) || info->sfreq != result.nominalRate || info->channelCount() != result.channels ||
+    const auto* amp = amplifier(result.source);
+    if ((amp && !matches_layout(*amp, *info)) || !(info->sfreq > 0) || info->sfreq != result.nominalRate || info->channelCount() != result.channels ||
         (feed && info->format != SampleFormat::Float64)) {
         errors.emplace_back("stream metadata changed after verification");
         return;
@@ -998,9 +1168,10 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
     if (isBoard && !board)
         return;
     const auto backendVersion = device->description().backendVersion;
-    // The paced producers use a 10 ms block rounded to whole samples at the native rate.
+    // Read one native transfer for an amplifier and a nominal 10 ms for synthetic and file replay.
     const bool perSample = isBoard || feed.has_value();
-    const auto block = perSample ? std::size_t{1} : static_cast<std::size_t>(std::max(1.0, std::round(info->sfreq / 100.0)));
+    const auto block = amp ? amp->block : perSample ? std::size_t{1}
+                                                    : static_cast<std::size_t>(std::max(1.0, std::round(info->sfreq / 100.0)));
     const std::size_t frameBytes = info->frameBytes();
     const auto sampleBytes = bytes_per_sample(info->format);
     const double period = static_cast<double>(block) / info->sfreq;
@@ -1016,6 +1187,9 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
     };
     const auto startUtcNs = utc_now();
     const auto startAt = Clock::now();
+    ClockModel simulatorSchedule;
+    simulatorSchedule.sfreq = info->sfreq;
+    simulatorSchedule.anchorHostNs = std::chrono::duration_cast<std::chrono::nanoseconds>(startAt.time_since_epoch()).count();
     Clock::time_point firstWake;
     if (const auto started = device->start(); !started.ok()) {
         errors.push_back("cannot start benchmark: " + started.text());
@@ -1035,8 +1209,21 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
         if (next == 0)
             firstWake = Clock::now();
         const bool contiguous = view->firstSample() == next && view->sampleCount() == block;
+        // The driver publishes its nominal anchor after starting the nested generator, or after
+        // the first complete transfer (Unicorn). Compare to a fixed schedule from start(), including
+        // that setup, while independently checking that the published anchor belongs to this run.
+        if (amp) {
+            const auto clock = view->clock();
+            const auto anchor = result.source == "unicorn" ? block - 1 : 0;
+            if (clock.source != ClockSource::Nominal || clock.sfreq != amp->rate || clock.anchorSample != anchor ||
+                clock.anchorHostNs < simulatorSchedule.anchorHostNs || clock.anchorHostNs > wakeNs) {
+                static_cast<void>(reader->release(*view));
+                errors.emplace_back("amplifier simulator reported an invalid sample clock or anchor");
+                return false;
+            }
+        }
         if (timed && !perSample)
-            delays[blocks] = schedule_delay_ns(view->clock(), view->firstSample(), view->sampleCount(), wakeNs);
+            delays[blocks] = schedule_delay_ns(amp ? simulatorSchedule : view->clock(), view->firstSample(), view->sampleCount(), wakeNs);
         if (timed && feed) {
             const auto sent = feed->sentNs(view->firstSample());
             delays[blocks] = sent == 0 ? -1 : wakeNs - sent;
@@ -1112,7 +1299,11 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
     }
     const auto received = reader->stats();
     device->close();
-    if (received.overruns || received.lost || next != stats.committed || stats.commits == 0 || stats.commits > stats.committed || (!perSample && stats.commits * block != stats.committed))
+    // eego's simulator may drain up to four complete transfers in one SDK read.
+    const bool wholeTransfers = result.source == "eego" ? stats.committed % block == 0 && stats.commits * block <= stats.committed &&
+            stats.committed <= 4 * stats.commits * block
+                                                        : stats.commits * block == stats.committed;
+    if (received.overruns || received.lost || next != stats.committed || stats.commits == 0 || stats.commits > stats.committed || (!perSample && !wholeTransfers))
         errors.emplace_back("benchmark reader and device commit counts disagree or samples were lost");
     if (blocks == 0 || seconds <= 0.0) {
         errors.emplace_back("no timed backend blocks");
@@ -1148,7 +1339,8 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
                                 {"committed", stats.committed},
                                 {"producer_commits", stats.commits},
                                 {"backend_version", backendVersion},
-                                {"process_scope", feed ? "device, reader and loopback outlet" : "device and reader"},
+                                {"process_scope", amp ? "amplifier simulator and reader" : feed ? "device, reader and loopback outlet"
+                                                                                                : "device and reader"},
                                 {"warmup_samples", block},
                                 {"drained_samples", next - beforeDrain},
                                 {"lost", received.lost},
@@ -1190,7 +1382,20 @@ SoakResult runSource(const std::string& source, const SoakSettings& settings)
     // 2 s), so synthetic:// and fiff:// gap runs are paced at about 20-33 kS/s, where that takes 2-3.5 s; a gate
     // holds them at whole blocks of 64. The LSL outlet stays at 1 kHz and runs to the hold point as fast as lsl://
     // takes its samples.
-    if (source == "brainflow") {
+    if (const auto* amp = amplifier(source)) {
+        if (!settings.profile || gap) {
+            result.violations.emplace_back("amplifier simulators require --backend");
+            return result;
+        }
+        static_cast<void>(amp->registerScheme());
+        plan.uri = amp->uri;
+        plan.rate = amp->rate;
+        plan.block = amp->block;
+        if (source != "unicorn") {
+            plan.referenceUri = std::format("synthetic://?eeg={}&stim=1&sfreq={}&block={}&seed=3&realtime=0", amp->inputs, amp->rate, amp->block);
+        }
+        SoakRun(result, plan, settings).run({}, oracle);
+    } else if (source == "brainflow") {
         // Board -1 is BrainFlow's software generator. Never probe or prepare a physical board.
         plan.uri = "brainflow://-1";
         plan.rate = 250.0;
@@ -1260,9 +1465,9 @@ SoakResult runSource(const std::string& source, const SoakSettings& settings)
 // DEFINE GLOBAL METHODS
 //=============================================================================================================
 
-std::string soakUnavailable(std::string_view source)
+std::string soakUnavailable(std::string_view source, bool profile)
 {
-    if (source == "synthetic" || source == "brainflow") {
+    if (source == "synthetic" || source == "brainflow" || (profile && amplifier(source))) {
         return {};
     }
     if (source == "fiff") {

@@ -1160,9 +1160,11 @@ int main(int argc, char* argv[])
     parser.add_option({{"backend"},
                        "Verify samples against a reference, then reopen each paced device for a separate --paced-seconds "
                        "run. Comma-separated sources: synthetic, fiff, lsl, brainflow (synthetic board -1 only, requires "
-                       "BrainFlow 5). Reports payload throughput, CPU, linked C++ allocations and time to reader wake "
+                       "BrainFlow 5), or amplifier simulators brainamp, gusbamp, tmsi, eego and unicorn. No physical "
+                       "devices. Reports payload throughput, CPU, linked C++ allocations and time to reader wake "
                        "from the nominal block end, BrainFlow UTC timestamp or loopback LSL push. BrainFlow and LSL "
-                       "read one sample per block. LSL process costs include the outlet. "
+                       "read one sample per block. LSL process costs include the outlet. Simulator schedules start "
+                       "at the start() call and use native transfers. "
                        "Use --machine-id for comparable reports. Each pass takes the requested duration.",
                        "sources",
                        {}});
@@ -1276,10 +1278,9 @@ int main(int argc, char* argv[])
         soak.seconds = settings.pacedSeconds;
         soak.profile = profile;
         soak.sources = splitList(parser.value(profile ? "backend" : "soak"));
-        if (profile && (soak.sources.empty() || !std::ranges::all_of(soak.sources, [](const auto& source) {
-                            return source == "synthetic" || source == "fiff" || source == "brainflow" || source == "lsl";
-                        })))
-            return parser.fail("usage", "--backend needs synthetic, fiff, brainflow or lsl (comma-separated)");
+        constexpr auto backendUsage = "--backend needs synthetic, fiff, brainflow or lsl, or an amplifier simulator: brainamp, gusbamp, tmsi, eego, unicorn";
+        if (profile && (soak.sources.empty() || soak.sources == std::vector<std::string>{"all"}))
+            return parser.fail("usage", backendUsage);
         if (soak.sources == std::vector<std::string>{"all"}) {
             soak.sources = {"synthetic", "fiff", "lsl"};
         }
@@ -1287,7 +1288,9 @@ int main(int argc, char* argv[])
             return parser.fail("usage", "--soak needs at least one source: synthetic, fiff, lsl, brainflow or all");
         }
         for (const std::string& source : soak.sources) {
-            if (const std::string why = acqbench::soakUnavailable(source); !why.empty()) {
+            if (const std::string why = acqbench::soakUnavailable(source, profile); !why.empty()) {
+                if (profile && why.starts_with("unknown source"))
+                    return parser.fail("usage", backendUsage);
                 return parser.fail("usage", std::format("--{}: {}", profile ? "backend" : "soak", why));
             }
         }

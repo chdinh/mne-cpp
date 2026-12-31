@@ -49,7 +49,7 @@ namespace acqbench
  */
 struct SoakSettings
 {
-    std::vector<std::string> sources; /**< "synthetic", "fiff", "brainflow" and "lsl", in the order to run them. */
+    std::vector<std::string> sources; /**< Selected sources in order. Amplifier simulators require profile mode. */
     double seconds = 10.0;            /**< Duration of each run. */
     std::uint64_t gap = 0;            /**< Samples to drop on purpose in each run (gap runs); 0 = none. */
     double minRate = 0.98;            /**< Soak runs: least committed samples per second, as a fraction of the nominal rate; 0 = not checked. */
@@ -65,7 +65,7 @@ struct SoakSettings
  */
 struct SoakResult
 {
-    std::string source;                  /**< "synthetic", "fiff", "brainflow" or "lsl". */
+    std::string source;                  /**< A soak source or amplifier simulator name. */
     std::string backendVersion;          /**< Version reported by the runtime library, when present. */
     std::string uri;                     /**< URI the run opened. */
     bool gapRun = false;                 /**< Whether samples were dropped on purpose. */
@@ -98,13 +98,15 @@ struct SoakResult
 
 //=============================================================================================================
 /**
- * @param[in] source   "synthetic", "fiff", "brainflow" or "lsl".
+ * @param[in] source   A soak source or amplifier simulator name.
+ *
+ * @param[in] profile  Allow the fixed software-only amplifier sessions of --backend.
  *
  * @return Empty if this build can soak @p source, else why not.
  *
  * @since 3.0.0
  */
-std::string soakUnavailable(std::string_view source);
+std::string soakUnavailable(std::string_view source, bool profile = false);
 
 //=============================================================================================================
 /**

@@ -76,7 +76,7 @@ with status 1. In JSON mode, errors are written to standard error.
 | `--report <file>` | Save the same result to a file. The earlier `--json <file>` syntax still writes a report and prints a table. |
 | `--paced-seconds <s>` | Duration of each paced run, of each soak run and of a latency run (default 10, or 2 with `--quick`), e.g. 600 for a 10-minute soak |
 | `--rows <prefixes>` | Measure only the rows whose names start with one of these comma-separated prefixes, e.g. `paced_,decode_int16` |
-| `--backend <sources>` | Verify each source and then measure a fresh session. Choose `synthetic`, `fiff`, `lsl` or `brainflow`, separated by commas. |
+| `--backend <sources>` | Verify each source and then measure a fresh session. Choose `synthetic`, `fiff`, `lsl`, `brainflow` or an amplifier simulator listed below. Separate sources with commas. |
 | `--machine-id <label>` | Label backend reports so you can compare runs on the same host. |
 | `--soak <sources>` | Check one or more sources as above, or use `all` for `synthetic,fiff,lsl`. |
 | `--soak-gap <n>` | With `--soak`: drop `n` samples on purpose in every run and check that exactly they are reported |
@@ -108,6 +108,30 @@ payload throughput and the following times in microseconds.
   rank. With at least two blocks, `mean_jitter_us` is the mean absolute change between consecutive
   delays in arrival order. BrainFlow and LSL readers take one sample per block. LSL CPU time
   includes the outlet.
+
+### Amplifier simulators
+
+```bash
+mne_acq_bench --backend brainamp,gusbamp,tmsi,eego,unicorn --machine-id workstation --paced-seconds 30 --report amplifiers.json
+```
+
+These names always select fixed software simulations. The command accepts no device URI, serial
+number or driver path. A passing run verifies the simulated transfer path. Hardware qualification
+needs separate measurements with each amplifier in the lab.
+
+| Source | Rate | Frames per read | Integrity checks |
+| --- | ---: | ---: | --- |
+| `brainamp` | 5,000 Hz | 50 | Eight EEG inputs at 100 nV per count and the trigger word |
+| `gusbamp` | 256 Hz | 16 | Four inputs from each of two units in microvolts and the master trigger |
+| `tmsi` | 1,024 Hz | 8 | Eight EEG, four bipolar and four auxiliary inputs, trigger and 16-bit ramp |
+| `eego` | 500 Hz | 5 | Eight EEG and two bipolar inputs in volts, trigger and sample counter |
+| `unicorn` | 250 Hz | 5 | Eight 10 Hz waveforms with distinct phases, acceleration, angular velocity, battery, 24-bit counter and validation flag |
+
+The benchmark checks channel types, SI scales and offsets on both opens. The first four sessions
+use a separate unpaced synthetic reference with the same seed. The Unicorn reference uses a
+25 microvolt sinusoid. Each timed run checks the device clock anchor and sample continuity.
+For simulators, `schedule_to_wake` measures delay from the transfer's nominal end on a schedule
+beginning at the call to `start()`. This includes the time to start the internal signal generator.
 
 ## Soak Runs
 
