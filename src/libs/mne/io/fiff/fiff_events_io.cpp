@@ -26,13 +26,18 @@
 #include "fiff_stream.h"
 #include "fiff_tag.h"
 #include <mne/base/string_utils.h>
+#include <mne/base/byte_stream.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <charconv>
+#include <cmath>
+#include <limits>
 #include <cstdlib>
+#include <cstdint>
+#include <system_error>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -100,9 +105,8 @@ Expected<Events> mne::read_events_fif(const std::filesystem::path& path)
             continue;
         }
         const std::optional<FIFFTag> tag = stream->read_tag(entry.pos);
-        if (!tag || (tag->type != FIFFT_INT && tag->type != FIFFT_UINT)) {
-            break;
-        }
+        if (!tag || (tag->type != FIFFT_INT && tag->type != FIFFT_UINT) || tag->size() == 0 || tag->size() % 12 != 0)
+            return fail(ErrorCode::Format, "{}: expected complete integer event triples", mne::utf8_from_path(path));
         // Stored row by row (sample, before, after); unsigned lists are read as their bit patterns
         const Eigen::Index rows = tag->size() / 12;
         return Events(Eigen::Map<const Eigen::Matrix<int, Eigen::Dynamic, 3, Eigen::RowMajor>>(reinterpret_cast<const int*>(tag->data()), rows, 3));
@@ -124,20 +128,26 @@ Expected<Events> mne::read_events_ascii(const std::filesystem::path& path)
         // "sample time before after" as written by write_events_ascii, or just "sample before after"
         std::vector<std::string> fields;
         std::istringstream words(line);
-        for (std::string word; words >> word;)
+        for (std::string word; words >> word;) {
+            if (word.starts_with('%') || word.starts_with('#'))
+                break;
             fields.push_back(word);
-        if (fields.empty() || fields.front().starts_with('%') || fields.front().starts_with('#'))
+        }
+        if (fields.empty())
             continue;
-        const std::size_t offset = fields.size() >= 4 ? 1 : 0;
-        const auto field = [&fields](std::size_t i) {
-            return i < fields.size() ? mne::to_int(fields[i]) : std::optional<int>(0);
-        };
-        const std::optional<int> sample = field(0), before = field(1 + offset), after = field(2 + offset);
-        if (!sample || !before || !after) {
+        if (fields.size() != 3 && fields.size() != 4)
+            return fail(ErrorCode::Format, "{} line {}: expected sample [time] before after", mne::utf8_from_path(path), number);
+        const auto sample = mne::to_int(fields.front());
+        const auto time = fields.size() == 4 ? mne::to_double(fields[1]) : std::optional<double>(0);
+        const auto before = mne::to_int(fields[fields.size() - 2]);
+        const auto after = mne::to_int(fields.back());
+        if (!sample || !time || !std::isfinite(*time) || !before || !after) {
             return fail(ErrorCode::Format, "{} line {} is not 'sample [time] before after': {}", mne::utf8_from_path(path), number, line);
         }
         rows.emplace_back(*sample, *before, *after);
     }
+    if (file.bad())
+        return fail(ErrorCode::Io, "cannot finish reading {}", mne::utf8_from_path(path));
     Events out;
     out.events.resize(static_cast<Eigen::Index>(rows.size()), 3);
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -157,9 +167,8 @@ Expected<void> mne::write_events(const std::filesystem::path& path, const Events
 
 Expected<void> mne::write_events_fif(const std::filesystem::path& path, const Events& events)
 {
-    if (events.events.rows() == 0 || events.events.cols() < 3) {
-        return fail(ErrorCode::Format, "no events to write to {}", mne::utf8_from_path(path));
-    }
+    if (events.events.rows() == 0 || events.events.cols() != 3 || events.events.rows() > std::numeric_limits<fiff_int_t>::max() / 12)
+        return fail(ErrorCode::Format, "expected nonempty sample/before/after triples for {}", mne::utf8_from_path(path));
     auto stream = FIFFStream::start_file(path);
     if (!stream) {
         return fail(ErrorCode::Io, "cannot write {}", mne::utf8_from_path(path));
@@ -167,10 +176,16 @@ Expected<void> mne::write_events_fif(const std::filesystem::path& path, const Ev
     // FIFF stores the list row by row (sample, before, after).
     const Eigen::Matrix<int, Eigen::Dynamic, 3, Eigen::RowMajor> rows = events.events.leftCols(3);
     stream->start_block(FIFFB_MNE_EVENTS);
-    stream->write_int(FIFF_MNE_EVENT_LIST, rows.data(), rows.rows() * 3);
+    const auto start = stream->byte_stream().pos();
+    stream->write_int(FIFF_MNE_EVENT_LIST, rows.data(), static_cast<fiff_int_t>(rows.rows() * 3));
+    if (stream->byte_stream().pos() - start != static_cast<std::uint64_t>(FIFFTag::storage_size()) + 12ULL * rows.rows())
+        return fail(ErrorCode::Io, "incomplete event list in {}", mne::utf8_from_path(path));
     stream->end_block(FIFFB_MNE_EVENTS);
     stream->end_file();
     stream->close();
+    std::error_code ec;
+    if (std::filesystem::file_size(path, ec) != stream->byte_stream().pos() || ec)
+        return fail(ErrorCode::Io, "cannot finish writing {}", mne::utf8_from_path(path));
     return {};
 }
 
@@ -178,6 +193,8 @@ Expected<void> mne::write_events_fif(const std::filesystem::path& path, const Ev
 
 Expected<void> mne::write_events_ascii(const std::filesystem::path& path, const Events& events, float sfreq)
 {
+    if ((events.events.rows() > 0 && events.events.cols() != 3) || sfreq < 0 || !std::isfinite(sfreq))
+        return fail(ErrorCode::Format, "expected sample/before/after triples and a finite nonnegative sampling frequency for {}", mne::utf8_from_path(path));
     std::ofstream out(path, std::ios::binary);
     if (!out) {
         return fail(ErrorCode::Io, "cannot write {}", mne::utf8_from_path(path));
@@ -185,8 +202,8 @@ Expected<void> mne::write_events_ascii(const std::filesystem::path& path, const 
     const Eigen::MatrixXi& list = events.events;
     for (Eigen::Index k = 0; k < list.rows(); ++k) {
         const int sample = list(k, 0);
-        const int before = list.cols() > 1 ? list(k, 1) : 0;
-        const int after = list.cols() > 2 ? list(k, 2) : 0;
+        const int before = list(k, 1);
+        const int after = list(k, 2);
         const float time = sfreq > 0.0f ? static_cast<float>(sample) / sfreq : 0.0f;
         char digits[64];
         const auto result = std::to_chars(digits, digits + sizeof(digits), static_cast<double>(time), std::chars_format::fixed, 3);

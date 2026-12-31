@@ -381,7 +381,7 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
             if (auto read = read_events(path_from_utf8(eventInFile))) {
                 fiffEvents = std::move(*read);
             } else {
-                if (settings.strictInputs) {
+                if (settings.strictInputs || read.error().code == ErrorCode::Format) {
                     Log::critical("{}", read.error().what());
                     return 1;
                 }

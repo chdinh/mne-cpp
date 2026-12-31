@@ -1140,6 +1140,34 @@ void TestFiffCorePython::events_matchPython()
     MNE_VERIFY(read_events_ascii(path("commented.eve")).value().events == (Eigen::RowVector3i(100, 0, 5)));
     std::ofstream(path("broken.eve")) << "100 0 5\nonset 0 5\n";
     MNE_COMPARE(read_events_ascii(path("broken.eve")).error().code, mne::ErrorCode::Format);
+    for (const char* row : {"100", "100 1", "100 nan 0 5", "100 inf 0 5", "100 text 0 5", "100 0.1 0 5 6"}) {
+        std::ofstream(path("broken.eve")) << "55 0 1\n"
+                                          << row << '\n';
+        MNE_COMPARE(read_events_ascii(path("broken.eve")).error().code, mne::ErrorCode::Format);
+    }
+    std::ofstream(path("inline.eve")) << "100 0 5 # condition\n200 0.20 5 0 % offset\n";
+    const auto inlineEvents = read_events_ascii(path("inline.eve"));
+    MNE_VERIFY(inlineEvents);
+    MNE_COMPARE(inlineEvents->num_events(), 2);
+    MNE_COMPARE(inlineEvents->events(0, 2), 5);
+    MNE_COMPARE(inlineEvents->events(1, 1), 5);
+
+    auto incomplete = FIFFStream::start_file(path("incomplete-eve.fif"));
+    MNE_VERIFY(incomplete);
+    incomplete->start_block(FIFFB_MNE_EVENTS);
+    const int truncated[] = {100, 0, 5, 200};
+    incomplete->write_int(FIFF_MNE_EVENT_LIST, truncated, 4);
+    incomplete->end_block(FIFFB_MNE_EVENTS);
+    incomplete->end_file();
+    incomplete->close();
+    MNE_COMPARE(read_events_fif(path("incomplete-eve.fif")).error().code, mne::ErrorCode::Format);
+
+    Events malformed;
+    malformed.events = Eigen::MatrixXi::Zero(2, 2);
+    MNE_COMPARE(write_events_ascii(path("invalid.eve"), malformed, sfreq).error().code, mne::ErrorCode::Format);
+    MNE_COMPARE(write_events_fif(path("invalid-eve.fif"), malformed).error().code, mne::ErrorCode::Format);
+    MNE_VERIFY(!std::filesystem::exists(path("invalid.eve")));
+    MNE_VERIFY(!std::filesystem::exists(path("invalid-eve.fif")));
 }
 
 //=============================================================================================================
