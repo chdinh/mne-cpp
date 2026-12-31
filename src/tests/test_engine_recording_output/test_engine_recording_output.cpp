@@ -134,7 +134,8 @@ void TestEngineRecordingOutput::recordsTheInputWithAPauseAndAnnotations()
     MNE_VERIFY(recorder->start(file.string()));
     MNE_COMPARE(recorder->status().state, RecordingOutputState::Recording);
     run(*compiled, 10); // samples 0-999 recorded
-    MNE_VERIFY(recorder->annotate("marker one", 250));
+    const Annotation::Extras context{{"client_id", std::int64_t{17}}, {"trace_id", std::int64_t{4294967297}}, {"source", std::string("operator")}};
+    MNE_VERIFY(recorder->annotate("marker one", 250, 0, context));
     MNE_VERIFY(recorder->pause());
     MNE_COMPARE(recorder->status().state, RecordingOutputState::Paused);
     MNE_COMPARE(recorder->result_summary("status")->value("state").to_std_string(), std::string("paused"));
@@ -200,6 +201,11 @@ void TestEngineRecordingOutput::recordsTheInputWithAPauseAndAnnotations()
     MNE_COMPARE(sample_of("now"), 2000);
     MNE_COMPARE(sample_of("BAD_ACQ_SKIP"), 1000);
     for (const auto& annotation : annotations) {
+        if (annotation.description == "marker one") {
+            MNE_VERIFY(annotation.extras == context);
+        } else {
+            MNE_VERIFY(!annotation.extras.contains("trace_id"));
+        }
         if (annotation.description == "BAD_ACQ_SKIP") {
             MNE_COMPARE(std::lround(annotation.duration * sfreq), 500L);
         }
