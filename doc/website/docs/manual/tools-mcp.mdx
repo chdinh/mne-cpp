@@ -295,7 +295,10 @@ The descriptions are remembered per executable and modification time in `<settin
 - **Consent.** A tool that only reads (`readOnlyHint`) runs within the read roots. A tool that may write files
   (`destructiveHint`; every tool that does not declare that it only reads) runs only when the user gave a write root,
   and every path the tool declares as output must lie in a write root, every input in a read or write root; paths a
-  tool does not declare are not checked, so it runs in the write root.
+  tool does not declare are not checked, so it runs in the write root. Treat a file edited in place, such as
+  `mne_rename_channels --fif`, as an output. Give both `subject` and `subjects-dir` to FreeSurfer tools through
+  the gateway. A write grant can cover just the selected subject folder. MRI setup also needs permission to
+  write beside each named volume. Direct terminal calls keep their environment defaults.
 - **Not offered.** Tools that acquire, record, stimulate or serve over the network (`mne_acq`, `mne_acq_bench`,
   `mne_rt_server`) and the gateway itself: acquisition goes through MNE Scan, where agents act only with the operator's grant.
 - **Licences.** An agent cannot accept a licence for the user. The gateway refuses the `accept-license` argument.

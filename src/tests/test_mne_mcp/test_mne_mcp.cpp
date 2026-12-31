@@ -1652,6 +1652,18 @@ void TestMneMcp::refusesToolsWithoutConsent()
     const JSONObject outsideWrite = granted.call("mne_tool_mcp_fake_tool", JSONObject{{"delay", 0}, {"out", notWritable.string()}});
     MNE_COMPARE(outsideWrite["structuredContent"]["error"]["code"].to_std_string(), std::string("forbidden"));
     MNE_VERIFY(!std::filesystem::exists(notWritable));
+    const auto nulName = written.string() + '\0' + "ignored";
+    MNE_COMPARE(error_code(granted.call("mne_tool_mcp_fake_tool", JSONObject{{"out", nulName}, {"delay", 0}})), std::string("invalid_params"));
+    MNE_COMPARE(error_code(granted.call("mne_tool_mcp_fake_tool", JSONObject{{"out", ""}})), std::string("forbidden"));
+    // A dangling symbolic link can refer to a target that does not exist until the tool writes it.
+    const auto link = writable.path() / "linked.txt";
+    const auto destination = elsewhere.path() / "other.txt";
+    std::error_code linkError;
+    std::filesystem::create_symlink(destination, link, linkError);
+    if (!linkError) {
+        MNE_COMPARE(error_code(granted.call("mne_tool_mcp_fake_tool", JSONObject{{"out", link.string()}, {"delay", 0}})), std::string("forbidden"));
+        MNE_VERIFY(!std::filesystem::exists(destination));
+    }
     const JSONObject outsideRead = granted.call("mne_tool_mcp_fake_tool", JSONObject{{"delay", 0}, {"in", outside.string()}});
     MNE_COMPARE(outsideRead["structuredContent"]["error"]["code"].to_std_string(), std::string("forbidden"));
     MNE_COMPARE(granted.call("mne_tool_mcp_fake_tool", JSONObject{{"steps", 0}})["structuredContent"]["error"]["code"].to_std_string(), std::string("invalid_params"));
@@ -1678,6 +1690,25 @@ void TestMneMcp::refusesToolsWithoutConsent()
     MNE_COMPARE(failed["structuredContent"]["error"]["code"].to_std_string(), std::string("io"));
     MNE_VERIFY(failed["content"][0]["text"].to_string().find("--mode succeed") != std::string::npos);
     MNE_COMPARE(granted.finish(), 0);
+
+    // In-place FIFF edits and subject-tree outputs need a write grant even though they also read input data.
+    const auto rename = executable("mne_rename_channels");
+    const auto setup = executable("mne_setup_mri");
+    if (std::filesystem::exists(rename) && std::filesystem::exists(setup)) {
+        Gateway editing;
+        MNE_VERIFY(editing.start({"--no-apps", "--no-tools", "--tool", utf8_from_path(rename), "--tool", utf8_from_path(setup),
+                                  "--read-root", utf8_from_path(elsewhere.path()), "--write-root", utf8_from_path(writable.path())},
+                                 true));
+        const auto offered = editing.request("tools/list")["result"]["tools"].to_array();
+        const auto input = tool_named(offered, "mne_tool_setup_mri")["inputSchema"].to_object();
+        MNE_VERIFY(input["required"].to_array().contains(JSONValue("subject")));
+        MNE_VERIFY(input["required"].to_array().contains(JSONValue("subjects-dir")));
+        MNE_COMPARE(error_code(editing.call("mne_tool_rename_channels", JSONObject{{"fif", outside.string()}, {"alias", outside.string()}})), std::string("forbidden"));
+        MNE_COMPARE(error_code(editing.call("mne_tool_setup_mri", JSONObject{{"subject", "sample"}})), std::string("invalid_params"));
+        MNE_COMPARE(error_code(editing.call("mne_tool_setup_mri", JSONObject{{"subject", "sample"}, {"subjects-dir", elsewhere.path().string()}})), std::string("forbidden"));
+        MNE_COMPARE(error_code(editing.call("mne_tool_setup_mri", JSONObject{{"subject", "sample"}, {"subjects-dir", writable.path().string()}, {"mri", JSONArray{outside.string()}}})), std::string("forbidden"));
+        MNE_COMPARE(editing.finish(), 0);
+    }
 }
 
 //=============================================================================================================

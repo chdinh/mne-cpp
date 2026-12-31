@@ -83,7 +83,7 @@ MNESetupForwardModelSettings::MNESetupForwardModelSettings(int* argc, char** arg
 
     parser.add_option({{"subject"}, "Subject name (defaults to $SUBJECT environment variable).", "name", ""});
 
-    parser.add_option({{"subjects-dir"}, "Subjects directory (defaults to $SUBJECTS_DIR environment variable).", "dir", "", CommandLineValueInfo::input_file()});
+    parser.add_option({{"subjects-dir"}, "Subjects directory updated by this tool (defaults to $SUBJECTS_DIR environment variable).", "dir", "", CommandLineValueInfo::output_file()});
 
     parser.add_option({{"scalpc"}, "Scalp conductivity [S/m] (default: 0.3).", "value", "", CommandLineValueInfo::number(0)});
 

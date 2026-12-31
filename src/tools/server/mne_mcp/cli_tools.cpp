@@ -92,6 +92,9 @@ std::int64_t modified(const std::filesystem::path& file)
 /** @return Whether @p path lies in @p root (both absolute and normal). */
 bool inside(const std::filesystem::path& path, const std::filesystem::path& root)
 {
+    if (path.empty() || root.empty()) {
+        return false;
+    }
     const std::filesystem::path relative = path.lexically_relative(root);
     return !relative.empty() && *relative.begin() != "..";
 }
@@ -99,10 +102,29 @@ bool inside(const std::filesystem::path& path, const std::filesystem::path& root
 /** @return @p path made absolute against @p base and normal, symbolic links resolved where it exists. */
 std::filesystem::path resolved(const std::filesystem::path& path, const std::filesystem::path& base)
 {
+    namespace fs = std::filesystem;
+    if (path.empty() || (path.has_root_name() && !path.is_absolute())) {
+        return {};
+    }
     std::error_code error;
-    const std::filesystem::path absolute = path.is_absolute() ? path : base / path;
-    std::filesystem::path canonical = std::filesystem::weakly_canonical(absolute, error);
-    return error ? absolute.lexically_normal() : canonical;
+    const auto absolute = path.is_absolute() ? path : base / path;
+    const auto canonical = fs::weakly_canonical(absolute, error);
+    if (error || !canonical.is_absolute()) {
+        return {};
+    }
+    // A dangling link is treated as a missing path by weakly_canonical. Opening it for output
+    // would instead create its target, potentially outside the operator's granted folder.
+    for (fs::path part = absolute; !part.empty() && part != part.root_path(); part = part.parent_path()) {
+        const auto status = fs::symlink_status(part, error);
+        if (status.type() == fs::file_type::not_found) {
+            continue;
+        }
+        if (error || (fs::is_symlink(status) && !fs::exists(part, error))) {
+            return {};
+        }
+        break;
+    }
+    return canonical;
 }
 
 /** @return @p text cut to @p limit bytes, without splitting a UTF-8 sequence. */
@@ -164,13 +186,22 @@ JSONObject agent_input_schema(const JSONObject& description)
         properties.remove(option);
     }
     input.insert("properties", properties);
-    if (input.contains("required")) {
-        JSONArray required;
-        for (const std::string& name : input["required"].to_array().to_string_list()) {
-            if (std::ranges::find(kLicenceOptions, name) == kLicenceOptions.end()) {
-                required.append(name);
+    JSONArray required;
+    for (const std::string& name : input["required"].to_array().to_string_list()) {
+        if (std::ranges::find(kLicenceOptions, name) == kLicenceOptions.end()) {
+            required.append(name);
+        }
+    }
+    // A gateway must know the selected subject tree before dispatch. Direct CLI callers
+    // may still use their SUBJECT and SUBJECTS_DIR defaults.
+    if (properties.contains("subjects-dir") && properties.contains("subject")) {
+        for (const char* key : {"subjects-dir", "subject"}) {
+            if (!required.contains(JSONValue(key))) {
+                required.append(key);
             }
         }
+    }
+    if (!required.empty() || input.contains("required")) {
         input.insert("required", required);
     }
     return input;
@@ -486,20 +517,31 @@ JSONObject MCPToolDirectory::call(std::string_view name, const JSONObject& argum
     for (const std::filesystem::path& root : m_options.read_roots) {
         readable.push_back(resolved(root, base));
     }
-    const auto check_path = [&](const std::string& key, const JSONValue& value, std::string_view role) -> std::optional<CallError> {
-        const std::filesystem::path path = resolved(path_from_utf8(value.to_std_string()), base);
+    const auto check_path = [&](const std::string& key, const std::filesystem::path& requested, std::string_view role) -> std::optional<CallError> {
+        const std::filesystem::path path = resolved(requested, base);
+        if (path.empty()) {
+            return CallError{"forbidden", std::format("Cannot resolve '{}' for {}.", utf8_from_path(requested), key),
+                             "Use a nonempty path inside a configured root. Check for broken links and inaccessible folders."};
+        }
         const std::vector<std::filesystem::path>& roots = role == "output" ? writable : readable;
         if (std::ranges::any_of(roots, [&](const std::filesystem::path& root) { return inside(path, root); })) {
             return std::nullopt;
         }
-        return CallError{"forbidden", std::format("'{}' ({}) lies outside the {} roots", path.generic_string(), key, role == "output" ? "write" : "read"),
+        return CallError{"forbidden", std::format("'{}' ({}) lies outside the {} roots", utf8_from_path(path), key, role == "output" ? "write" : "read"),
                          role == "output" ? "Write within a --write-root of mne_mcp." : "Read within a --read-root or --write-root of mne_mcp."};
     };
+
+    const auto subject = arguments["subject"].to_std_string();
+    const auto subjectsDir = arguments["subjects-dir"].to_std_string();
+    const JSONObject& properties = input["properties"].to_object();
+    const bool usesSubject = properties.contains("subjects-dir") && properties.contains("subject");
+    if (usesSubject && (subjectsDir.empty() || subject.empty() || subject == "." || subject == ".." || subject.find_first_of("/\\:") != std::string::npos)) {
+        return refused(tool.executable, CallError{"invalid_params", "Choose a subjects directory and one subject name.", "Put the folder in subjects-dir and use a single name such as sample in subject."});
+    }
 
     // The command line, in the order of the input schema
     std::vector<std::string> args;
     std::map<std::int64_t, std::vector<std::string>> positionals;
-    const JSONObject& properties = input["properties"].to_object();
     for (const auto& [key, schemaValue] : properties) {
         if (!arguments.contains(key)) {
             continue;
@@ -514,9 +556,44 @@ JSONObject MCPToolDirectory::call(std::string_view name, const JSONObject& argum
         } else {
             values.push_back(value);
         }
-        if (const std::string_view role = schema["x-path"].to_string(); !role.empty()) {
-            for (const JSONValue& item : values) {
-                if (const std::optional<CallError> outside = check_path(key, item, role)) {
+        for (const JSONValue& item : values) {
+            if (item.is_string() && item.to_string().contains('\0')) {
+                return refused(tool.executable, CallError{"invalid_params", std::format("{} includes a null character.", key), "Remove the null character before retrying."});
+            }
+            const auto role = schema["x-path"].to_string();
+            if (role.empty()) {
+                continue;
+            }
+            auto requested = path_from_utf8(item.to_std_string());
+            if (usesSubject && key == "subjects-dir") {
+                // Check the actual subject, so a grant can be limited to a single subject's folder.
+                requested /= path_from_utf8(subject);
+            }
+            if (usesSubject && key == "mri" && !requested.has_parent_path()) {
+                requested = path_from_utf8(subjectsDir) / path_from_utf8(subject) / "mri" / requested;
+            }
+            if (const auto outside = check_path(key, requested, role == "unknown" && writes ? "output" : role)) {
+                return refused(tool.executable, *outside);
+            }
+            if (usesSubject && key == "subjects-dir" && role == "output") {
+                // Refuse a linked output folder leading out of the selected tree.
+                if (properties.contains("mri") || properties.contains("flash-dir")) {
+                    if (const auto outside = check_path(key, requested / "mri", role)) {
+                        return refused(tool.executable, *outside);
+                    }
+                }
+                if (!properties.contains("mri")) {
+                    if (const auto outside = check_path(key, requested / "bem", role)) {
+                        return refused(tool.executable, *outside);
+                    }
+                }
+            }
+            if (usesSubject && key == "mri" && role == "output") {
+                if (requested.extension() == ".mgz" || requested.extension() == ".mgh") {
+                    requested.replace_extension();
+                }
+                requested += "-neuromag";
+                if (const auto outside = check_path(key, requested, role)) {
                     return refused(tool.executable, *outside);
                 }
             }

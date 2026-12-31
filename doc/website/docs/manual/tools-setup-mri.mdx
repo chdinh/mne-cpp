@@ -34,7 +34,7 @@ mne_setup_mri [options]
 `mne_setup_mri` prepares FreeSurfer MRI data for use with MNE tools. It performs the following steps:
 
 1. Creates the required Neuromag-style directory structure within the subject's FreeSurfer directory
-2. Converts FreeSurfer MRI volumes (in COR or MGZ format) to FIFF format (`COR.fif`)
+2. Converts FreeSurfer MRI volumes (in COR, MGH or MGZ format) to FIFF format (`COR.fif`)
 3. Sets up the coordinate transformations needed for MNE processing
 
 This step should be performed after the FreeSurfer cortical reconstruction is complete and before computing the forward solution.

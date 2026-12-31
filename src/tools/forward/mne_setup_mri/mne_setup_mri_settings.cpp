@@ -54,10 +54,12 @@ MNESetupMriSettings::MNESetupMriSettings(int* argc, char** argv)
     parser.add_option({{"subject"}, "Subject name (defaults to $SUBJECT environment variable).", "subject", ""});
 
     // --subjects-dir
-    parser.add_option({{"subjects-dir"}, "Subjects directory (defaults to $SUBJECTS_DIR environment variable).", "dir", "", CommandLineValueInfo::input_file()});
+    parser.add_option({{"subjects-dir"}, "Subjects directory updated by this tool (defaults to $SUBJECTS_DIR environment variable).", "dir", "", CommandLineValueInfo::output_file()});
 
     // --mri
-    parser.add_option({{"mri"}, "MRI set name to process (can be specified multiple times, default: T1 brain).", "name", "", CommandLineValueInfo{.type = CommandLineType::String, .choices = {}, .repeatable = true}});
+    auto volumes = CommandLineValueInfo::output_file();
+    volumes.repeatable = true;
+    parser.add_option({{"mri"}, "MRI set name or path. Writes a -neuromag directory next to each set (repeatable, default: T1 brain).", "name", "", volumes});
 
     // --overwrite
     parser.add_option({{"overwrite"}, "Overwrite existing data.", "", ""});

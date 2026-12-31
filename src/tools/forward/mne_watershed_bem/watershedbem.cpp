@@ -139,6 +139,10 @@ int WatershedBem::run()
         Log::critical("Specify a subject name without directory components.");
         return 1;
     }
+    if (m_settings.volume().empty() || m_settings.volume() == "." || m_settings.volume() == ".." || m_settings.volume().find_first_of("/\\") != std::string::npos) {
+        Log::critical("Specify an MRI volume name without directory components, such as --volume T1.");
+        return 1;
+    }
     std::string subjectDir = m_settings.subjectsDir() + "/" + m_settings.subject();
     std::string mriDir = subjectDir + "/mri";
     std::string T1Dir = mriDir + "/" + m_settings.volume();

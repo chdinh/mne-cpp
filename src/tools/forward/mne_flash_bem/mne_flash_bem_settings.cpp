@@ -85,12 +85,13 @@ MNEFlashBemSettings::MNEFlashBemSettings(int* argc, char** argv)
                        ""});
     parser.add_option({{"unwarp"}, "Apply gradient distortion unwarping using grad_unwarp with this option.", "option", ""});
     parser.add_option({{"subject"}, "Subject name (overrides SUBJECT env var).", "name", ""});
-    parser.add_option({{"subjects-dir"}, "Subjects directory (overrides SUBJECTS_DIR env var).", "dir", "", CommandLineValueInfo::input_file()});
+    parser.add_option({{"subjects-dir"}, "Subjects directory updated by this tool (overrides SUBJECTS_DIR env var).", "dir", "", CommandLineValueInfo::output_file()});
     parser.add_option({{"flash-dir"},
                        "Directory containing flash05/ and flash30/ subdirectories "
                        "(default: current working directory).",
                        "dir",
-                       ""});
+                       "",
+                       CommandLineValueInfo::input_file()});
 
     parser.add_option({{"reuse"}, "Convert the three existing bem/flash/*.tri meshes to FreeSurfer surfaces without running external commands.", "", ""});
     parser.add_option({{"overwrite"}, "Permit --reuse to replace the three generated .surf files.", "", ""});

@@ -151,6 +151,10 @@ int SetupMri::run()
         return 1;
     }
 
+    if (m_settings.subject() == "." || m_settings.subject() == ".." || m_settings.subject().find_first_of("/\\") != std::string::npos) {
+        Log::critical("Specify a subject name without directory components. Use --subjects-dir for the parent folder.");
+        return 1;
+    }
     std::string subjectDir = m_settings.subjectsDir() + "/" + m_settings.subject();
     std::string mriDir = subjectDir + "/mri";
 

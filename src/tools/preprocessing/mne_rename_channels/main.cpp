@@ -169,7 +169,7 @@ int main(int argc, char* argv[])
     CommandLineParser parser("Give new names to selected channels in a FIFF file.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"fif"}, "FIFF file to modify in place.", "name", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"fif"}, "FIFF file to modify in place.", "name", {}, CommandLineValueInfo::output_file(true)});
     parser.add_option({{"alias"}, "Alias file (<old>:<new>[:<kind>]).", "name", {}, CommandLineValueInfo::input_file(true)});
     parser.add_option({{"revert", "reverse"}, "Swap old/new in the alias file.", {}, {}});
     const JSONObject text{{"type", "string"}};

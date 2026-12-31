@@ -63,7 +63,7 @@ MNEWatershedBemSettings::MNEWatershedBemSettings(int* argc, char** argv)
     parser.add_option({{"subject"}, "Subject name (defaults to $SUBJECT environment variable).", "subject", ""});
 
     // --subjects-dir
-    parser.add_option({{"subjects-dir"}, "Subjects directory (defaults to $SUBJECTS_DIR environment variable).", "dir", "", CommandLineValueInfo::input_file()});
+    parser.add_option({{"subjects-dir"}, "Subjects directory updated by this tool (defaults to $SUBJECTS_DIR environment variable).", "dir", "", CommandLineValueInfo::output_file()});
 
     // --volume
     parser.add_option({{"volume"}, "MRI volume name (default: T1).", "name", "T1"});
