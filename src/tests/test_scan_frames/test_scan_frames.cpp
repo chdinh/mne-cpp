@@ -731,6 +731,14 @@ public:
         MNE_COMPARE(row["sample_clock"]["uncertainty_ns"].to_double(), 37.5);
         MNE_COMPARE((*report)["estimated_sample_to_decision_ns"]["p50"].to_integer(), 5'000'000);
         MNE_COMPARE((*report)["estimated_sample_to_measurement_ns"]["p999"].to_integer(), 22'000'000);
+        auto delayed = alpha;
+        delayed["block_tail_samples"] = 1; // One 100 Hz sample cannot arrive in the 5 ms available.
+        slot["alpha"] = delayed;
+        MNE_VERIFY(!run(*input));
+        delayed["block_tail_samples"] = 0;
+        slot["alpha"] = delayed;
+        MNE_VERIFY(run(*input));
+        slot["alpha"] = alpha;
         slot["measured"] = JSONObject{{"domain", "photodiode"}, {"ns", 5}};
         const auto remote = run(*input);
         MNE_VERIFY(remote && (*remote)["estimated_sample_to_measurement_ns"]["count"].to_int() == 0);
@@ -946,6 +954,66 @@ public:
         MNE_COMPARE(stats.received + stats.reader.eventsLost, writer->stream().stats().events);
     }
 
+    void blockTiming()
+    {
+        CommandRegistry registry;
+        auto command = scan_alpha_replay_command();
+        MNE_VERIFY(registry.add(command));
+        auto params = command.examples.front();
+        auto slot = params["slots"][0].to_object();
+        auto alpha = slot["alpha"].to_object();
+        const auto run = [&] {
+            slot["alpha"] = alpha;
+            params["slots"] = JSONArray{slot};
+            return registry.invoke(command.id, params);
+        };
+        const auto missing = run();
+        MNE_VERIFY(missing && check_json_schema(*missing, command.result).empty());
+        MNE_COMPARE((*missing)["age_ns"]["count"].to_integer(-1), 0);
+        MNE_COMPARE((*missing)["block_to_update_ns"]["count"].to_integer(-1), 0);
+        MNE_COMPARE((*missing)["block_tail_span_ns"]["count"].to_integer(-1), 0);
+        alpha["block_tail_samples"] = 3;
+        alpha["window_span_ns"] = 990'000'000;
+        alpha["block_to_update_ns"] = 1250;
+        alpha["age_ns"] = 5'000'000;
+        const auto live = run();
+        MNE_VERIFY(live && check_json_schema(*live, command.result).empty());
+        const auto& row = (*live)["frames"][0];
+        MNE_COMPARE(row["block_tail_samples"].to_integer(), 3);
+        MNE_COMPARE(row["block_tail_span_ns"].to_integer(), 30'000'000);
+        MNE_COMPARE((*live)["block_tail_span_ns"]["p50"].to_integer(), 30'000'000);
+        MNE_COMPARE((*live)["block_to_update_ns"]["p99"].to_integer(), 1250);
+        MNE_COMPARE((*live)["age_ns"]["p999"].to_integer(), 5'000'000);
+        MNE_COMPARE((*live)["processing_ns"]["p50"].to_integer(), 1'000'000);
+        MNE_COMPARE((*live)["decision_to_submission_ns"]["p50"].to_integer(), 5'000'000);
+        alpha["age_ns"] = 10'000'001; // Over budget at query even if the host decision time looks fresh.
+        const auto stale = run();
+        MNE_VERIFY(stale && (*stale)["frames"][0]["status"].to_string() == "stale");
+        MNE_COMPARE((*stale)["frames"][0]["age_ns"].to_integer(), 10'000'001);
+        MNE_COMPARE((*stale)["age_ns"]["count"].to_integer(-1), 0);
+        MNE_COMPARE((*stale)["block_to_update_ns"]["count"].to_integer(-1), 0);
+        params["max_age_ns"] = 2'000'000'000;
+        alpha["age_ns"] = 1'000'000'000; // The meter's one-second expiry still applies.
+        const auto expired = run();
+        MNE_VERIFY(expired && (*expired)["frames"][0]["level"].is_null());
+        alpha["age_ns"] = 0;
+        alpha["block_to_update_ns"] = 0;
+        alpha["block_tail_samples"] = 0;
+        const auto zero = run();
+        MNE_VERIFY(zero && (*zero)["age_ns"]["count"].to_integer(-1) == 1);
+        MNE_COMPARE((*zero)["block_tail_span_ns"]["p50"].to_integer(-1), 0);
+        alpha["block_tail_samples"] = std::numeric_limits<std::int64_t>::max();
+        MNE_VERIFY(!run());
+        alpha["block_tail_samples"] = -1;
+        MNE_VERIFY(!run());
+        alpha["block_tail_samples"] = 2;
+        alpha["window_span_ns"] = 1'000'000'000;
+        MNE_VERIFY(!run());
+        alpha["window_span_ns"] = 990'000'000;
+        alpha["block_to_update_ns"] = 0.25;
+        MNE_VERIFY(!run());
+    }
+
     void operatorAndStop()
     {
         Schedule schedule;
@@ -967,4 +1035,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(operatorAndStop))
+MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(operatorAndStop))

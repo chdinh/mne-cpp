@@ -105,6 +105,7 @@ ScanAlphaReplay::ScanAlphaReplay(std::string referenceDomain, std::string channe
 
 bool ScanAlphaReplay::armByOperator(Time first, std::chrono::nanoseconds period, std::chrono::nanoseconds maxAge)
 {
+    m_maxAge = maxAge;
     m_lastSample = -1;
     return !m_referenceDomain.empty() && !m_channel.empty() && m_schedule.armByOperator(first, period, maxAge);
 }
@@ -138,7 +139,12 @@ std::optional<ScanFrameCorrelation::Record> ScanAlphaReplay::submit(const ScanEv
                result["version"].is_integer() && version > 0 && result["hop"].is_integer() && hop > 0 &&
                power.is_number() && std::isfinite(power.to_double()) && power.to_double() >= 0 && score.is_number() && std::isfinite(score.to_double())) {
         // A repeated latest value is not a new decision. A skipped publication could have been a blank.
-        if (version <= m_lastVersion) {
+        // Age at the service query is already a lower bound on age at submission.
+        // Query age and the host decision-to-submission interval may overlap.
+        const auto& age = result["age_ns"];
+        if (result.contains("age_ns") && (!age.is_integer() || age.to_integer() < 0)) {
+            source = Source::Invalid;
+        } else if (version <= m_lastVersion || (age.is_integer() && (age.to_integer() >= 1'000'000'000 || age.to_integer() > m_maxAge.count()))) {
             source = Source::Stale;
         } else if (m_lastSample >= 0 && (version - m_lastVersion != 1 || event.sample - m_lastSample != hop)) {
             source = Source::Gap;
@@ -235,7 +241,7 @@ CommandOutcome replay_alpha(const JSONObject& params)
 
     JSONArray frames;
     std::vector<std::int64_t> processing, handoff, presentation, display, loopback, markerOffsets, responses;
-    std::vector<std::int64_t> sampleToDecision, sampleToMeasurement;
+    std::vector<std::int64_t> sampleToDecision, sampleToMeasurement, blockSpan, blockToUpdate, queryAge;
     std::optional<std::int64_t> previousEstimate;
     std::string device, stream;
     std::int64_t committed = 0;
@@ -315,10 +321,18 @@ CommandOutcome replay_alpha(const JSONObject& params)
         missed += frame.status == Status::Missed;
         losses += frame.status == Status::Gap || frame.status == Status::Lost;
         const auto* gauge = std::get_if<ScanFrameSchedule::Gauge>(&frame.visual);
+        const auto& alpha = event.data;
+        for (const auto* key : {"window_span_ns", "block_tail_samples", "block_to_update_ns", "age_ns"}) {
+            if (alpha.contains(key)) {
+                if (!alpha[key].is_integer() || alpha[key].to_integer() < 0) {
+                    return error("alpha timing needs nonnegative integer durations and sample counts.");
+                }
+                row.insert(key, alpha[key]);
+            }
+        }
         if (!gauge) {
             ++blanks;
         } else {
-            const auto& alpha = slot["alpha"];
             const double sfreq = alpha["sfreq"].to_double();
             if (!(sfreq > 26 && sfreq <= 100000) || (rate > 0 && rate != sfreq) || !alpha["window"].is_integer() ||
                 alpha["window"].to_integer() != std::lround(sfreq) || alpha["hop"].to_integer() != std::lround(sfreq) / 4) {
@@ -326,6 +340,30 @@ CommandOutcome replay_alpha(const JSONObject& params)
             }
             if (clock && clock->sfreq != sfreq) {
                 return error("the clock must describe the alpha input at its original sampling rate.");
+            }
+            if (alpha.contains("window_span_ns") && alpha["window_span_ns"].to_integer() != std::llround((std::lround(sfreq) - 1) * 1e9 / sfreq)) {
+                return error("alpha window span must measure from the first to the last sample.");
+            }
+            if (alpha.contains("block_tail_samples")) {
+                const auto tail = alpha["block_tail_samples"].to_integer();
+                const auto span = static_cast<double>(tail) * 1e9 / sfreq;
+                if (tail > std::numeric_limits<std::int64_t>::max() - event.sample || span >= 0x1p63 ||
+                    (clock && event.sample + tail >= committed)) {
+                    return error("alpha block tail must fit on the sample grid and within the saved input clock snapshot.");
+                }
+                if (clock && clock->source != ClockSource::Nominal &&
+                    clock->physicalNs(static_cast<std::uint64_t>(event.sample + tail)) > decided - clock->pipelineDelayNs) {
+                    return error("input clock places the arrival of the block's last sample after the decision.");
+                }
+                const auto ns = static_cast<std::int64_t>(std::llround(span));
+                row.insert("block_tail_span_ns", ns);
+                blockSpan.push_back(ns);
+            }
+            if (alpha.contains("block_to_update_ns")) {
+                blockToUpdate.push_back(alpha["block_to_update_ns"].to_integer());
+            }
+            if (alpha.contains("age_ns")) {
+                queryAge.push_back(alpha["age_ns"].to_integer());
             }
             rate = sfreq;
             row.insert("level", gauge->level);
@@ -419,6 +457,9 @@ CommandOutcome replay_alpha(const JSONObject& params)
         frames.append(std::move(row));
     }
     JSONObject result{{"offline", true}, {"host_domain", domain}, {"channel", params["channel"]}, {"frames", std::move(frames)}, {"late", late}, {"missed", missed}, {"blank", blanks}, {"source_faults", losses}, {"processing_ns", percentiles(processing)}, {"decision_to_submission_ns", percentiles(handoff)}, {"submission_to_presentation_ns", percentiles(presentation)}, {"presentation_to_measurement_ns", percentiles(display)}, {"measurement_minus_trigger_ns", percentiles(loopback)}, {"capture_minus_measurement_ns", percentiles(responses)}};
+    result.insert("block_tail_span_ns", percentiles(blockSpan));
+    result.insert("block_to_update_ns", percentiles(blockToUpdate));
+    result.insert("age_ns", percentiles(queryAge));
     result.insert("measurement_minus_marker_ns", percentiles(markerOffsets));
     result.insert("estimated_sample_to_decision_ns", percentiles(sampleToDecision));
     result.insert("estimated_sample_to_measurement_ns", percentiles(sampleToMeasurement));
@@ -484,6 +525,9 @@ CommandEntry mne::scan_alpha_replay_command()
     slot.insert("alpha", JSONObject{{"type", "object"}, {"description", "Unmodified alpha_feedback summary, or {} for source loss."}});
     const auto input = object(slot, {"event", "sample", "alpha", "decided_ns", "submitted_ns"});
     entry.params = object({{"host_domain", text}, {"channel", text}, {"first_ns", natural}, {"period_ns", positive}, {"max_age_ns", positive}, {"filter_delay_ns", natural}, {"slots", array(input)}}, {"host_domain", "channel", "first_ns", "period_ns", "max_age_ns", "slots"});
+    for (const auto* key : {"window_span_ns", "block_tail_samples", "block_tail_span_ns", "block_to_update_ns", "age_ns"}) {
+        frame.insert(key, natural);
+    }
     frame.insert("estimated_sample_ns", natural);
     frame.insert("requested_ns", natural);
     frame.insert("status", text);
@@ -491,6 +535,9 @@ CommandEntry mne::scan_alpha_replay_command()
     const auto output = object(frame, {"event", "sample", "decided_ns", "submitted_ns", "requested_ns", "status", "level"});
     const auto stats = object({{"count", natural}, {"p50", integer}, {"p99", integer}, {"p999", integer}}, {"count"});
     JSONObject report{{"offline", JSONObject{{"type", "boolean"}}}, {"channel", text}, {"host_domain", text}, {"frames", array(output)}, {"late", natural}, {"missed", natural}, {"blank", natural}, {"source_faults", natural}, {"processing_ns", stats}, {"decision_to_submission_ns", stats}, {"submission_to_presentation_ns", stats}, {"presentation_to_measurement_ns", stats}, {"measurement_minus_trigger_ns", stats}, {"capture_minus_measurement_ns", stats}};
+    report.insert("block_tail_span_ns", stats);
+    report.insert("block_to_update_ns", stats);
+    report.insert("age_ns", stats);
     report.insert("measurement_minus_marker_ns", stats);
     report.insert("estimated_sample_to_decision_ns", stats);
     report.insert("estimated_sample_to_measurement_ns", stats);

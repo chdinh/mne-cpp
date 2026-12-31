@@ -79,16 +79,29 @@ A one-second, 100 Hz window spans 990 ms from first to last sample. The report k
 separate from any supplied `filter_delay_ns`. Include `processing_start_ns` to measure time up to
 the decision. Decision to submission is a separate interval.
 
-Each optional `presented`, `measured` or `trigger` observation carries a clock `domain`, timestamp
+The replay also preserves the meter's own timing fields. Distributions cover nonblank
+frames with those readings. Omitted values never count as zero.
+
+- `block_tail_samples` counts the extra samples in the block after the decision sample.
+  The replay converts this to `block_tail_span_ns` at the nominal input rate. A clock
+  snapshot must cover the block's last sample too.
+- `block_to_update_ns` covers the meter's host processing from block entry to publication.
+- `age_ns` covers publication to the service query. It may overlap the host interval
+  from decision to submission. Keep these durations separate. The replay blanks a
+  result already older than `max_age_ns` at query time or at least one second old.
+
+Each optional `presented` or `measured` observation carries a clock `domain`, timestamp
 `ns` and optional `uncertainty_ns`. Use the same ID only for a common time base. Give a new ID after
 a clock reset. An observed swap and a photodiode onset belong in separate fields. A negative
 `measurement_minus_trigger_ns` means the trigger came after the measurement. Each distribution
 counts only nonblank frames with both endpoints on the same clock. A zero count omits the nearest-rank
 p50, p99 and p999 (99.9th percentile). Replay cannot establish physical latency without measured inputs.
 
-Include optional device trigger `code` and `stream_sample` in the trigger reading. LSL markers
-use `marker` with `domain`, `ns`, `label` and optionally `stream_sample` and `uncertainty_ns`.
-These stream samples stay in their original streams. A `response` carries the same event ID,
+Give `trigger` and `marker` a `domain` and at least one of `ns` or `stream_sample`. A trigger
+can include a device `code`. An LSL marker needs a `label`. Only timestamped observations
+can include `uncertainty_ns` or contribute to signed offsets. Keep stream samples and any
+`stream_duration_samples` in their original streams. An optional `event` on any observation
+must match its slot. A `response` carries the same event ID,
 a nonzero code, the response sample on the reference stream, host `captured_ns` and optionally
 `uncertainty_ns`. A mismatched ID or capture outside the slot fails replay. When the measured onset
 uses the host clock, `capture_minus_measurement_ns` gives the signed offset. A negative value

@@ -67,6 +67,7 @@ private:
     std::string m_channel;
     ScanFrameSchedule m_schedule;
     ScanFrameCorrelation m_correlation{1};
+    std::chrono::nanoseconds m_maxAge{};
     std::int64_t m_lastSample = -1;
     std::int64_t m_lastVersion = 0;
 };
