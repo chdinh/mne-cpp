@@ -79,6 +79,12 @@ using namespace std::chrono_literals;
 namespace
 {
 
+std::filesystem::path brainflow_python()
+{
+    const auto configured = mne::test::environment_variable("MNE_CPP_TEST_PYTHON");
+    return configured.empty() ? mne::test::find_executable("python3") : mne::path_from_utf8(configured);
+}
+
 /** Everything a Lossless reader delivered until EndOfStream, in physical units, frame after frame. */
 struct Recording
 {
@@ -3604,7 +3610,7 @@ void TestAcqDevices::testStreamingBoardMatchesBrainFlow()
 #else
     MNE_FETCH(std::string, address);
     // BrainFlow's synthetic board streams to us while BrainFlow keeps its own copy: both must agree sample by sample
-    const std::filesystem::path python = mne::test::find_executable("python3");
+    const std::filesystem::path python = brainflow_python();
     if (python.empty()) {
         MNE_SKIP("no python3 on the PATH");
     }
@@ -3792,7 +3798,7 @@ void TestAcqDevices::testBrainFlowFileRefusesMalformedFiles()
 void TestAcqDevices::testBrainFlowFileMatchesBrainFlow()
 {
     // What BrainFlow's file streamer wrote replays as the samples BrainFlow itself read, to its six decimals
-    const std::filesystem::path python = mne::test::find_executable("python3");
+    const std::filesystem::path python = brainflow_python();
     if (python.empty()) {
         MNE_SKIP("no python3 on the PATH");
     }
