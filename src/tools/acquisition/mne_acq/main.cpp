@@ -11,9 +11,9 @@
  *
  *   mne_acq list [--timeout s] [--fiff-dir folder]                         schemes and reachable sources with ready-to-use URIs
  *   mne_acq info <uri>                                 device, streams and channels of a source
- *   mne_acq record <uri> <output> [--format type] [--duration s]     record one stream or a BIDS session
- *   mne_acq stream <uri> --lsl [--name n] [--duration s]   publish the first stream as an LSL outlet
- *   mne_acq stream <uri> --brainflow-multicast a:p [--master-board id]   publish it for BrainFlow's STREAMING_BOARD
+ *   mne_acq record <uri> <output> [--source-stream input] [--format type] [--duration s]     record one stream or a BIDS session
+ *   mne_acq stream <uri> [--source-stream input] --lsl [--name n] [--duration s]   publish the first stream as an LSL outlet
+ *   mne_acq stream <uri> [--source-stream input] --brainflow-multicast a:p [--master-board id]   publish it for BrainFlow's STREAMING_BOARD
  *   mne_acq view <uri> [--window s] [--duration s] [--screenshot file.png]   live traces in a sweep display
  *
  * record and stream run until the duration has passed, the source ends (e.g. a file replay without loop) or
@@ -272,7 +272,11 @@ int record(const std::string& uri, std::filesystem::path path, double duration, 
 {
     const std::string format = to_lower(parser.value("format"));
     const bool bids = format == "bids" || format == "bids-brainvision";
+    const auto selected = parser.value("source-stream");
     if (bids) {
+        if (!selected.empty()) {
+            return parser.fail("usage", "BIDS sessions record all input streams.", "Remove --source-stream or choose a single-file format.", kUsageError);
+        }
         std::error_code error;
         if (std::filesystem::exists(path, error) || error) {
             return parser.fail("usage", "Choose a new BIDS dataset folder.", {}, kUsageError);
@@ -299,7 +303,7 @@ int record(const std::string& uri, std::filesystem::path path, double duration, 
     const std::string extension = to_lower(utf8_from_path(path.extension()));
     for (const auto& stream : device->streams()) {
         const auto info = stream.info();
-        if (!info || stream.direction() != StreamDirection::Input) {
+        if (!info || stream.direction() != StreamDirection::Input || (!selected.empty() && info->name != selected)) {
             continue;
         }
         if (!bids && extension == ".snirf" && std::ranges::none_of(info->channels, [](const auto& ch) { return ch.kind == StreamChannelKind::Fnirs; })) {
@@ -311,6 +315,10 @@ int record(const std::string& uri, std::filesystem::path path, double duration, 
         }
     }
     if (streams.empty()) {
+        if (!selected.empty()) {
+            return parser.fail("usage", std::format("No input stream named '{}' matches the recording format.", selected),
+                               "Run mne_acq info <uri> to list input streams. SNIRF requires an fNIRS input.", kUsageError);
+        }
         return parser.fail("acquisition", "No matching input stream.", {}, kRunError);
     }
     RecordingSession session;
@@ -399,7 +407,8 @@ int pump(AcquisitionDevice& device, StreamReader& reader, double duration, const
     const std::size_t channels = reader.channelCount();
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(duration);
     Block block;
-    const double sourceHz = reader.stream().info()->sfreq;
+    const auto source = reader.stream().info();
+    const double sourceHz = source->sfreq;
     const auto mapped = board ? std::min(channels, board->eeg_rows().size()) : channels;
     const auto batch = board ? board->batch() : 1;
     const auto advertisedHz = board ? board->sampling_rate() : sourceHz;
@@ -444,7 +453,7 @@ int pump(AcquisitionDevice& device, StreamReader& reader, double duration, const
                            "Stream more samples or use a smaller BRAINFLOW_BATCH_SIZE on both endpoints.", kRunError);
     }
     if (parser.json_output()) {
-        parser.print_result(JSONObject{{"command", "stream"}, {"protocol", board ? "brainflow" : "lsl"}, {"samples", static_cast<std::int64_t>(published)}, {"unsent_samples", static_cast<std::int64_t>(unsent)}, {"batch_samples", static_cast<std::int64_t>(batch)}, {"source_channels", static_cast<std::int64_t>(channels)}, {"mapped_channels", static_cast<std::int64_t>(mapped)}, {"source_sfreq_hz", sourceHz}, {"advertised_sfreq_hz", advertisedHz}});
+        parser.print_result(JSONObject{{"command", "stream"}, {"source_stream", source->name}, {"protocol", board ? "brainflow" : "lsl"}, {"samples", static_cast<std::int64_t>(published)}, {"unsent_samples", static_cast<std::int64_t>(unsent)}, {"batch_samples", static_cast<std::int64_t>(batch)}, {"source_channels", static_cast<std::int64_t>(channels)}, {"mapped_channels", static_cast<std::int64_t>(mapped)}, {"source_sfreq_hz", sourceHz}, {"advertised_sfreq_hz", advertisedHz}});
     } else {
         std::print("Published {} samples\n", published);
         if (unsent != 0) {
@@ -597,9 +606,9 @@ int main(int argc, char* argv[])
         "List, inspect, record and re-publish acquisition sources.\n\n"
         "  mne_acq list [--timeout s] [--fiff-dir folder]\n"
         "  mne_acq info <uri>\n"
-        "  mne_acq record <uri> <output> [--format type] [--duration s]\n"
-        "  mne_acq stream <uri> --lsl [--name n] [--duration s]\n"
-        "  mne_acq stream <uri> --brainflow-multicast 225.1.1.1:6677 [--master-board id] [--duration s]\n"
+        "  mne_acq record <uri> <output> [--source-stream input] [--format type] [--duration s]\n"
+        "  mne_acq stream <uri> [--source-stream input] --lsl [--name n] [--duration s]\n"
+        "  mne_acq stream <uri> [--source-stream input] --brainflow-multicast 225.1.1.1:6677 [--master-board id] [--duration s]\n"
         "  mne_acq view <uri> [--window s] [--duration s] [--screenshot file.png]\n\n"
         "URIs: synthetic://?eeg=32&sfreq=1000, fiff:///data/raw.fif?loop=1, lsl://NAME, ... (see mne_acq list).");
     parser.add_help_option();
@@ -614,6 +623,7 @@ int main(int argc, char* argv[])
     parser.add_option({{"fiff-dir"}, "Include replayable raw .fif files directly in this folder (list only). No folder is searched by default.", "folder", ""});
     parser.add_option({{"timeout"}, "Seconds to search for sources (list, default 1).", "s", "1"});
     parser.add_option({{"duration"}, "Seconds to run (record, stream); 0 until the source ends or Ctrl+C.", "s", "0"});
+    parser.add_option({{"source-stream"}, "Input stream name from mne_acq info (stream or single-file record). Defaults to the first suitable input.", "input", ""});
     parser.add_option({{"lsl"}, "Publish as a Lab Streaming Layer outlet (stream).", "", ""});
     parser.add_option({{"name"}, "Name of the published stream (stream; default: the stream's name).", "n", ""});
     parser.add_option({{"brainflow-multicast"}, "Publish in BrainFlow's multicast format for its STREAMING_BOARD (stream).", "address:port", ""});
@@ -640,7 +650,7 @@ int main(int argc, char* argv[])
         fields.insert("command", JSONObject{{"type", "string"}, {"const", command}});
         return JSONObject{{"type", "object"}, {"properties", fields}, {"required", JSONArray::from_string_list(fields.keys())}};
     };
-    parser.add_json_option(JSONObject{{"type", "object"}, {"oneOf", JSONArray{branch("list", {{"schemes", schemes}, {"sources", sources}}), branch("info", {{"backend", text}, {"backend_version", text}, {"device", text}, {"streams", streams}}), branch("record", {{"recordings", recordings}}), branch("stream", {{"protocol", text}, {"samples", count}, {"unsent_samples", count}, {"batch_samples", count}, {"source_channels", count}, {"mapped_channels", count}, {"source_sfreq_hz", number}, {"advertised_sfreq_hz", number}}), branch("view", {{"window_s", number}})}}});
+    parser.add_json_option(JSONObject{{"type", "object"}, {"oneOf", JSONArray{branch("list", {{"schemes", schemes}, {"sources", sources}}), branch("info", {{"backend", text}, {"backend_version", text}, {"device", text}, {"streams", streams}}), branch("record", {{"recordings", recordings}}), branch("stream", {{"source_stream", text}, {"protocol", text}, {"samples", count}, {"unsent_samples", count}, {"batch_samples", count}, {"source_channels", count}, {"mapped_channels", count}, {"source_sfreq_hz", number}, {"advertised_sfreq_hz", number}}), branch("view", {{"window_s", number}})}}});
     parser.set_effects({"acquire", "record", "write_file"});
     parser.process(argc, argv, "mne_acq", MNE_CPP_VERSION);
 
@@ -654,6 +664,9 @@ int main(int argc, char* argv[])
     std::signal(SIGINT, onInterrupt);
     std::signal(SIGTERM, onInterrupt);
 
+    if (parser.is_set("source-stream") && (parser.value("source-stream").empty() || (command != "stream" && command != "record"))) {
+        return parser.fail("usage", "Specify an input name with --source-stream for stream or single-file record.", "Run mne_acq info <uri> to list streams.", kUsageError);
+    }
     if (parser.is_set("fiff-dir") && command != "list") {
         return parser.fail("usage", "--fiff-dir is only available with mne_acq list.", {}, kUsageError);
     }
@@ -678,9 +691,18 @@ int main(int argc, char* argv[])
         if (!device) {
             return parser.fail("device", device.error().text(), "Run mne_acq list to see available sources.", kRunError);
         }
+        const auto selected = parser.value("source-stream");
+        const auto inputs = device->streams();
+        const auto input = std::ranges::find_if(inputs, [&](const SampleStream& stream) {
+            return stream.direction() == StreamDirection::Input && (selected.empty() || (stream.info() && stream.info()->name == selected));
+        });
+        if (input == inputs.end()) {
+            return parser.fail("usage", selected.empty() ? std::string("The device has no input stream.") : std::format("No input stream named '{}'.", selected),
+                               "Run mne_acq info <uri> to list input streams.", kUsageError);
+        }
         StreamReaderOptions options;
         options.gating = can_wait_for_reader(device->description());
-        auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, options);
+        auto reader = input->reader(StreamReader::ReadMode::Lossless, options);
         if (!reader) {
             return parser.fail("acquisition", reader.error().text(), {}, kRunError);
         }

@@ -39,9 +39,9 @@ in code works here.
 ```bash
 mne_acq list [--timeout s] [--fiff-dir folder]
 mne_acq info <uri>
-mne_acq record <uri> <output> [--format type] [--duration s] [--subject label] [--session label] [--task label]
-mne_acq stream <uri> --lsl [--name n] [--duration s]
-mne_acq stream <uri> --brainflow-multicast <address:port> [--master-board id] [--duration s]
+mne_acq record <uri> <output> [--source-stream input] [--format type] [--duration s] [--subject label] [--session label] [--task label]
+mne_acq stream <uri> [--source-stream input] --lsl [--name n] [--duration s]
+mne_acq stream <uri> [--source-stream input] --brainflow-multicast <address:port> [--master-board id] [--duration s]
 mne_acq view <uri> [--window s] [--duration s] [--screenshot file.png]
 ```
 
@@ -52,9 +52,9 @@ mne_acq view <uri> [--window s] [--duration s] [--screenshot file.png]
 | `list` | Prints the registered URI schemes and the sources that answer within `--timeout` seconds (default 1), each with a URI ready for the other commands |
 | `info <uri>` | Opens the source and prints its backend, device and, per stream, the sample format, sampling rate, clock and every channel with its kind and unit |
 | `record <uri> <output>` | Records one input stream to a file or all input modalities to a BIDS dataset |
-| `stream <uri> --lsl` | Publishes the first stream of the source as a Lab Streaming Layer outlet (float32, the stream's name unless `--name` is given) |
+| `stream <uri> --lsl` | Publishes the selected input as a Lab Streaming Layer outlet (float32, the stream's name unless `--name` is given) |
 | `view <uri>` | Shows the first stream as live traces in a sweep display: a fixed `--window` that the newest samples overwrite from left to right at the "now" marker, so the traces stand still; trigger events are marked until they are overwritten. Runs until the window is closed, `--duration` has passed or the source ends. The window is an SDL3 window in builds with `mne_viz_sdl` (`BUILD_VIZ_SDL=ON`) and a Qt window otherwise; a build with neither reports `view` as unavailable (exit code 2) |
-| `stream <uri> --brainflow-multicast` | Publishes the first stream in BrainFlow's multicast format, so BrainFlow's `STREAMING_BOARD` in Python, C#, Julia or Java receives it (see below) |
+| `stream <uri> --brainflow-multicast` | Publishes the selected input in BrainFlow's multicast format, so BrainFlow's `STREAMING_BOARD` in Python, C#, Julia or Java receives it (see below) |
 
 ## Find FIFF recordings for replay
 
@@ -78,6 +78,7 @@ contain participant identifiers.
 | `--duration <s>` | Seconds to run (`record`, `stream`); 0, the default, runs until the source ends or Ctrl+C |
 | `--format <type>` | `fiff`, `brainvision`, `edf`, `bdf`, `xdf`, `snirf`, `bids` or `bids-brainvision`. Otherwise the file extension selects the writer; without an extension the default is FIFF. |
 | `--subject`, `--session`, `--task` | Alphanumeric BIDS labels without prefixes (defaults `01`, `01`, `recording`) |
+| `--source-stream input` | Select an input by its exact name from `mne_acq info` for `stream` or single-file `record`. The default is the first suitable input. |
 | `--lsl` | Publish as an LSL outlet (`stream`) |
 | `--name <n>` | Name of the published LSL stream (`stream`) |
 | `--brainflow-multicast <address:port>` | Publish in BrainFlow's multicast format to this group, e.g. `225.1.1.1:6677` (`stream`) |
@@ -94,7 +95,7 @@ mne_acq record "synthetic://?eeg=4&sfreq=1000&duration=12" run.vhdr --format bra
 mne_acq record "synthetic://?eeg=4&fnirs=3&duration=12" dataset --format bids-brainvision --subject 02 --session 1 --task oddball
 ```
 
-For one file, use the first input (the first fNIRS input for SNIRF). An explicit format adds the extension
+For one file, `--source-stream` selects an input. By default the first compatible input is recorded. SNIRF needs an fNIRS stream. An explicit format adds the extension
 if missing and rejects a conflicting extension. Use a new output name and keep companion files together.
 
 | Format | What is stored |
@@ -206,6 +207,16 @@ Record 60 s of a synthetic session and check the result in MNE-Python:
 ```bash
 mne_acq record "synthetic://?eeg=32&sfreq=1000" session_raw.fif --duration 60
 python -c "import mne; print(mne.io.read_raw_fif('session_raw.fif'))"
+```
+
+For a multimodal source, `--source-stream` chooses the input and `--name` names the LSL outlet.
+This example publishes only the 10 Hz optical channels. The EEG remains local. LSL receives channel
+labels, types, units and acquisition timestamps. The source URI is omitted from discovery replies.
+BIDS recording always includes every input, so omit `--source-stream` when recording a session.
+
+```bash
+mne_acq info "synthetic://?profile=gnautilus-fnirs"
+mne_acq stream "synthetic://?profile=gnautilus-fnirs" --source-stream fnirs --lsl --name Optical --duration 60
 ```
 
 Re-publish a recorded file to LSL, e.g. for an LSL-based pipeline or LabRecorder:

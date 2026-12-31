@@ -264,6 +264,7 @@ public:
     void streamEndsWithTheSource();
     void convertBrainFlowFile();
     void recordOpticalAmplitude();
+    void selectsSourceStream();
     void streamPublishesBrainFlow_data();
     void streamPublishesBrainFlow();
     void viewShowsLiveTraces();
@@ -366,6 +367,34 @@ void TestMneAcqTool::recordWritesTheSource()
 
     const std::string mismatch = compareRecording(path, uri, 2000, 4);
     MNE_VERIFY2(mismatch.empty(), mismatch);
+}
+
+//=============================================================================================================
+
+void TestMneAcqTool::selectsSourceStream()
+{
+    TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::string uri = "synthetic://?profile=gnautilus-fnirs&eeg=8&sfreq=500&duration=4&realtime=0&seed=7";
+    const auto optical = runTool({"stream", uri, "--source-stream", "fnirs", "--lsl", "--name", "optical", "--json"});
+    MNE_VERIFY2(optical.exitCode == 0, optical.err);
+    const auto stream = mne::JSONDocument::from_json(optical.out).object();
+    MNE_COMPARE(stream.value("source_stream").to_std_string(), std::string("fnirs"));
+    MNE_COMPARE(stream.value("source_channels").to_integer(-1), 16);
+    MNE_COMPARE(stream.value("source_sfreq_hz").to_double(), 10.0);
+    MNE_COMPARE(stream.value("samples").to_integer(-1), 40);
+    const auto path = utf8_from_path(dir.file_path("optical.snirf"));
+    const auto invalid = runTool({"record", uri, path, "--source-stream", "synthetic"});
+    MNE_COMPARE(invalid.exitCode, 1);
+    MNE_VERIFY(!std::filesystem::exists(dir.file_path("optical.snirf")));
+    const auto recording = runTool({"record", uri, path, "--source-stream", "fnirs"});
+    MNE_VERIFY2(recording.exitCode == 0, recording.err);
+    MNE_VERIFY(recording.out.contains("Recorded 40 samples (0 lost)"));
+    MNE_COMPARE(runTool({"record", uri, utf8_from_path(dir.file_path("bids")), "--format", "bids", "--source-stream", "fnirs"}).exitCode, 1);
+    MNE_VERIFY(!std::filesystem::exists(dir.file_path("bids")));
+    MNE_COMPARE(runTool({"stream", uri, "--source-stream", "misspelled", "--lsl"}).exitCode, 1);
+    MNE_COMPARE(runTool({"stream", "synthetic://?trigger_out=1&duration=1", "--source-stream", "trigger_out", "--lsl"}).exitCode, 1);
+    MNE_COMPARE(runTool({"info", uri, "--source-stream", "fnirs"}).exitCode, 1);
 }
 
 //=============================================================================================================
@@ -802,4 +831,4 @@ void TestMneAcqTool::viewReportsUnwritableScreenshot()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneAcqTool, MNE_TEST(usageErrors), MNE_TEST(listShowsSchemesAndSources), MNE_TEST(infoShowsStreamsAndChannels), MNE_TEST(infoFailsOnBadUri), MNE_TEST(recordWritesTheSource), MNE_TEST(recordFormats), MNE_TEST(recordStopsOnTerminate), MNE_TEST(recordFailsOnUnwritablePath), MNE_TEST(streamPublishesLsl), MNE_TEST(streamEndsWithTheSource), MNE_TEST(convertBrainFlowFile), MNE_TEST(recordOpticalAmplitude), MNE_TEST_DATA(streamPublishesBrainFlow), MNE_TEST(viewShowsLiveTraces), MNE_TEST(viewReportsUnwritableScreenshot))
+MNE_TEST_MAIN(TestMneAcqTool, MNE_TEST(usageErrors), MNE_TEST(listShowsSchemesAndSources), MNE_TEST(infoShowsStreamsAndChannels), MNE_TEST(infoFailsOnBadUri), MNE_TEST(recordWritesTheSource), MNE_TEST(recordFormats), MNE_TEST(recordStopsOnTerminate), MNE_TEST(recordFailsOnUnwritablePath), MNE_TEST(streamPublishesLsl), MNE_TEST(streamEndsWithTheSource), MNE_TEST(convertBrainFlowFile), MNE_TEST(recordOpticalAmplitude), MNE_TEST(selectsSourceStream), MNE_TEST_DATA(streamPublishesBrainFlow), MNE_TEST(viewShowsLiveTraces), MNE_TEST(viewReportsUnwritableScreenshot))
