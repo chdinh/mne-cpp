@@ -2023,6 +2023,17 @@ The result reports single-trial ranks, target cosines and the number of shared c
 from their mean prediction before cosine normalization and counts each image once. Exact score
 ties favour the smaller image ID. Uniform chance is 1/6 at top-1 and 5/6 at top-5 in both examples.
 
+Use `training_prior` to check how well the fitted intercept ranks the gallery without
+any held-out EEG. It averages unit descriptors across training presentations, so repeated
+training images carry their actual frequency. The same fixed gallery cosines are scored
+per trial (`single`) and once per distinct test image (`averaged`). A null control means
+the mean direction was unresolved at double precision. The EEG scores remain available.
+
+For example, the synthetic concept-disjoint split gives 3/9 top-1 hits both with EEG and
+with the fixed ranking. The most favoured image appears three times. Uniform chance alone
+would miss this effect. Inspect `neural_minus_prior_top1` and `neural_minus_prior_topK`
+for both weighting schemes before attributing a gain to neural information.
+
 The local JSON limit is 16 MiB. Use up to 128 channels, 1,024 channel-time coordinates per trial,
 2–1,024 descriptor entries per image and up to 8,192 images and 8,192 trials. The product of
 image and trial counts may not exceed 16,777,216.
@@ -2135,7 +2146,7 @@ values each and the held-out trial-by-gallery matrix at or below 33,554,432 valu
 temporary directory with enough disk space for float64 arrays. The report retains participant and
 stimulus IDs, input hashes, ranks and metrics. Keep it with the study data.
 
-For each participant and split, the driver checks every single-trial and averaged cosine to an
+For each participant and split, the driver checks every single-trial, averaged and training-only cosine to an
 absolute tolerance of 1e-8 and requires exact target ranks. `native_seconds` covers the fit,
 prediction and ranking in a fresh worker, excluding file I/O, process startup and evaluation in
 Python. It is a single timing observation.
@@ -2144,6 +2155,10 @@ Python. It is a single timing observation.
   The cohort gives each participant equal weight and resamples participants in pairs across splits.
   The cohort median-rank statistic is the mean of participant medians. A single participant has
   no population interval. A single target image has no image-bootstrap interval.
+- The driver uses identical bootstrap samples and label permutations for the EEG and
+  training-only rankings. `single_minus_prior` and `averaged_minus_prior` give paired
+  differences. Higher top-k accuracy and lower median rank favour EEG. A cohort control
+  remains unavailable for a split if any participant lacks a usable training mean.
 - The default `--draws 2000 --seed 20261231` gives 95% percentile bootstrap intervals. They
   condition on the fitted models and gallery. Label permutations use one shared gallery permutation
   per draw across participants, splits and repetitions. The one-sided Monte Carlo tail includes

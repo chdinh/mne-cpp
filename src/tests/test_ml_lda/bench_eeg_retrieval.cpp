@@ -54,13 +54,17 @@ Matrix<double> read_columns(const char* name, std::size_t rows, std::size_t colu
     return matrix;
 }
 
-JSONObject report(const detail::ImageRetrievalResult& metrics, const Matrix<double>& scores, const char* path)
+void write_scores(const Matrix<double>& scores, const char* path)
 {
     std::ofstream output;
     output.exceptions(std::ios::failbit | std::ios::badbit);
     output.open(path, std::ios::binary | std::ios::noreplace);
     output.write(reinterpret_cast<const char*>(scores.data_handle()), static_cast<std::streamsize>(scores.size() * sizeof(double)));
     output.close();
+}
+
+JSONObject report(const detail::ImageRetrievalResult& metrics)
+{
     JSONArray ranks;
     for (const auto rank : metrics.ranks) {
         ranks.append(rank);
@@ -115,7 +119,17 @@ int main(int argc, char** argv)
             std::cerr << result.error().what() << '\n';
             return 1;
         }
-        const JSONObject summary{{"native_seconds", seconds}, {"shared_concepts", result->sharedConcepts}, {"candidate_count", result->candidates.size()}, {"single", report(result->single, scores.single, "single.f64")}, {"averaged", report(result->averaged, scores.averaged, "averaged.f64")}};
+        write_scores(scores.single, "single.f64");
+        write_scores(scores.averaged, "averaged.f64");
+        JSONValue prior(nullptr);
+        if (result->prior) {
+            JSONArray cosines;
+            for (const double cosine : result->prior->galleryCosines) {
+                cosines.append(cosine);
+            }
+            prior = JSONObject{{"gallery_cosines", cosines}, {"single", report(result->prior->single)}, {"averaged", report(result->prior->averaged)}};
+        }
+        const JSONObject summary{{"native_seconds", seconds}, {"shared_concepts", result->sharedConcepts}, {"candidate_count", result->candidates.size()}, {"training_prior", prior}, {"single", report(result->single)}, {"averaged", report(result->averaged)}};
         std::cout << JSONDocument(summary).to_json() << '\n';
         return 0;
     } catch (const std::exception& error) {

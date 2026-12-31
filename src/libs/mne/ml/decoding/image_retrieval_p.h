@@ -47,6 +47,23 @@ struct ImageRetrievalResult
     double chanceTopK = 0.0;
 };
 
+/** Summarize validated nonempty ranks in their original query order. @since 3.0.0 */
+inline void summarize_image_ranks(ImageRetrievalResult& result)
+{
+    std::size_t hits1 = 0, hitsK = 0;
+    for (const auto rank : result.ranks) {
+        hits1 += rank == 1;
+        hitsK += rank <= result.k;
+    }
+    auto sorted = result.ranks;
+    std::ranges::sort(sorted);
+    result.medianRank = (static_cast<double>(sorted[(result.ranks.size() - 1) / 2]) + static_cast<double>(sorted[result.ranks.size() / 2])) / 2.0;
+    result.top1 = static_cast<double>(hits1) / static_cast<double>(result.ranks.size());
+    result.topK = static_cast<double>(hitsK) / static_cast<double>(result.ranks.size());
+    result.chanceTop1 = 1.0 / static_cast<double>(result.candidateCount);
+    result.chanceTopK = static_cast<double>(result.k) / static_cast<double>(result.candidateCount);
+}
+
 /**
  * Evaluate supplied scores only: no model fitting, neural decoding or evidence of human performance.
  * Use the same image IDs across splits (not trial numbers or concept labels). Every repetition counts
@@ -90,7 +107,6 @@ struct ImageRetrievalResult
     result.candidateCount = candidates.size();
     result.k = k;
     result.ranks.reserve(test.size());
-    std::size_t hits1 = 0, hitsK = 0;
     for (std::size_t t = 0; t < test.size(); ++t) {
         const auto target = rows.find(test[t]);
         if (target == rows.end()) {
@@ -108,17 +124,9 @@ struct ImageRetrievalResult
             }
         }
         result.ranks.push_back(rank);
-        hits1 += rank == 1;
-        hitsK += rank <= k;
     }
 
-    auto sorted = result.ranks;
-    std::ranges::sort(sorted);
-    result.medianRank = (static_cast<double>(sorted[(test.size() - 1) / 2]) + static_cast<double>(sorted[test.size() / 2])) / 2.0;
-    result.top1 = static_cast<double>(hits1) / static_cast<double>(test.size());
-    result.topK = static_cast<double>(hitsK) / static_cast<double>(test.size());
-    result.chanceTop1 = 1.0 / static_cast<double>(candidates.size());
-    result.chanceTopK = static_cast<double>(k) / static_cast<double>(candidates.size());
+    summarize_image_ranks(result);
     return result;
 }
 } // namespace mne::detail

@@ -125,6 +125,26 @@ def prepare(data, strict):
     return split
 
 
+def unit_rows(values):
+    """Scale before squaring so finite high- or low-magnitude descriptors keep their direction."""
+    scale = np.max(np.abs(values), axis=1, keepdims=True)
+    require(np.isfinite(scale).all() and (scale > 0).all(), "Require nonzero finite image descriptors")
+    scaled = values / scale
+    return scaled / np.linalg.norm(scaled, axis=1, keepdims=True)
+
+
+def training_prior(data):
+    """Cosines from the training presentations alone, including all calibration repetitions."""
+    rows = {image: i for i, image in enumerate(data["image_ids"])}
+    train = data["features"][[rows[i] for i in data["trial_ids"][~data["held_out"]]]]
+    mean = unit_rows(train).mean(axis=0)
+    length = np.linalg.norm(mean)
+    if length <= len(train) * np.finfo(np.float64).eps:
+        return None
+    gallery = data["features"][[rows[i] for i in data["candidates"]]]
+    return unit_rows(gallery) @ (mean / length)
+
+
 def reference(data):
     """NumPy normal equations, independent of the native thin SVD implementation."""
     test = data["held_out"]
@@ -133,8 +153,7 @@ def reference(data):
     require(active.any(), "All training EEG coordinates are constant")
     x = x[:, active]
     x = (x - x[~test].mean(axis=0)) / x[~test].std(axis=0)
-    vectors = data["features"]
-    vectors = vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
+    vectors = unit_rows(data["features"])
     index = {image: i for i, image in enumerate(data["image_ids"])}
     y = vectors[[index[i] for i in data["trial_ids"][~test]]]
     mean = y.mean(axis=0)
@@ -168,6 +187,7 @@ def native(program, folder, data, strict):
     run = subprocess.run([program, "--local-benchmark"], cwd=folder, capture_output=True, text=True)
     require(run.returncode == 0, run.stderr.strip() or f"Native worker exited with code {run.returncode}")
     result = json.loads(run.stdout)
+    require("training_prior" in result, "Rebuild bench_eeg_retrieval to include the training-only ranking")
     require(result["candidate_count"] == len(data["candidates"]) and result["shared_concepts"] == data["shared"],
             "Native and reference galleries differ")
     return result
@@ -181,7 +201,7 @@ def interval(draws):
     return np.percentile(draws, [2.5, 97.5], axis=0).T.tolist()
 
 
-def cluster_interval(ranks, targets, draws, seed):
+def cluster_interval(ranks, targets, draws, seed, baseline=None):
     """Resample test image IDs, always taking all their repetitions together."""
     images, group = np.unique(targets, return_inverse=True)
     if len(images) < 2:
@@ -190,7 +210,12 @@ def cluster_interval(ranks, targets, draws, seed):
     estimates = []
     for _ in range(draws):
         copies = np.bincount(rng.integers(len(images), size=len(images)), minlength=len(images))
-        estimates.append(measures(np.repeat(ranks, copies[group])))
+        repeats = copies[group]
+        sample = measures(np.repeat(ranks, repeats))
+        if baseline is not None:
+            # The difference of median ranks is not the median of per-query differences.
+            sample -= measures(np.repeat(baseline, repeats))
+        estimates.append(sample)
     return interval(estimates)
 
 
@@ -228,6 +253,12 @@ def compare(folder, data, result, draws, seed):
     candidates = data["candidates"]
     columns = {image: i for i, image in enumerate(candidates)}
     controls = {}
+    prior = training_prior(data)
+    baseline = result["training_prior"]
+    require((prior is None) == (baseline is None), "Training mean direction availability differs")
+    if prior is not None:
+        np.testing.assert_allclose(baseline["gallery_cosines"], prior, rtol=0, atol=1e-8, equal_nan=False)
+        prior_table = rank_table(prior[None, :], candidates)
     for mode, (expected, labels) in zip(MODES, reference(data)):
         scores = np.fromfile(folder / (mode + ".f64"), dtype=np.float64).reshape(expected.shape)
         require(np.isfinite(expected).all() and np.isfinite(scores).all(), "Undefined retrieval cosine")
@@ -248,6 +279,18 @@ def compare(folder, data, result, draws, seed):
         result[mode] = {"targets": labels.tolist(), "ranks": ranks.tolist(),
                         "max_cosine_error": float(np.max(np.abs(scores - expected))),
                         "metrics": summarize(estimate, bounds, null)}
+        if prior is not None:
+            fixed = prior_table[0, targets]
+            np.testing.assert_array_equal(baseline[mode]["ranks"], fixed)
+            fixed_estimate = measures(fixed)
+            np.testing.assert_allclose([baseline[mode][key] for key in METRICS], fixed_estimate, rtol=0, atol=1e-12)
+            fixed_null = permutation_control(np.broadcast_to(prior_table, table.shape), targets, draws, seed)
+            fixed_bounds = cluster_interval(fixed, labels, draws, seed + 1)
+            paired_bounds = cluster_interval(ranks, labels, draws, seed + 1, baseline=fixed)
+            controls[mode + "_prior"] = (fixed_estimate, fixed_null)
+            controls[mode + "_minus_prior"] = (estimate - fixed_estimate, null - fixed_null)
+            baseline[mode] = {"ranks": fixed.tolist(), "metrics": summarize(fixed_estimate, fixed_bounds, fixed_null),
+                              "neural_minus_prior": summarize(estimate - fixed_estimate, paired_bounds, null - fixed_null)}
     return controls
 
 
@@ -255,9 +298,13 @@ def cohort_summary(controls, draws, seed):
     """Equal participant weights, with paired bootstrap draws across both fitted models."""
     n = len(controls)
     result = {}
-    for mode in MODES:
+    for mode in (*MODES, *(m + suffix for m in MODES for suffix in ("_prior", "_minus_prior"))):
         estimates = {}
         for split in SPLITS:
+            if not all(mode in subject[split] for subject in controls):
+                # Never report a paired comparison on a silently reduced cohort.
+                result.setdefault(split, {})[mode] = None
+                continue
             values = np.stack([subject[split][mode][0] for subject in controls])
             null = np.mean([subject[split][mode][1] for subject in controls], axis=0)
             mean = values.mean(axis=0)
@@ -266,7 +313,7 @@ def cohort_summary(controls, draws, seed):
                 estimates[split] = values[indices].mean(axis=1)
             bounds = interval(estimates[split]) if n > 1 else None
             result.setdefault(split, {})[mode] = summarize(mean, bounds, null)
-        if n > 1:
+        if n > 1 and len(estimates) == len(SPLITS):
             differences = interval(estimates["concept"] - estimates["image"])
             result.setdefault("concept_minus_image_95", {})[mode] = dict(zip(METRICS, differences))
     return result

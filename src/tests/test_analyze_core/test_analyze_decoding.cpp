@@ -134,6 +134,43 @@ public:
         MNE_VERIFY(result["averaged"]["ranks"].to_array() == (JSONArray{2, 1}));
         MNE_VERIFY(result["averaged"]["topK"].to_double() == 1.0);
 
+        // A training mean of (1/2,1/2) ranks IDs 10 and 11 equally, so the smaller ID wins.
+        // Unequal presentation counts alone give this fixed ranking a higher trial top-1 than EEG.
+        MNE_VERIFY(result["summary"].to_string().contains("training only 100.0%"));
+        const auto& prior = result["training_prior"];
+        MNE_VERIFY(std::abs(prior["gallery_cosines"][0].to_double() + 1.0) < 1e-12);
+        MNE_VERIFY(std::abs(prior["gallery_cosines"][1].to_double() - 1.0 / std::sqrt(2.0)) < 1e-12);
+        MNE_VERIFY(prior["single"]["ranks"].to_array() == (JSONArray{1, 2, 1, 1}));
+        MNE_VERIFY(prior["single"]["top1"].to_double() == 0.75);
+        MNE_VERIFY(prior["single"]["neural_minus_prior_top1"].to_double() == -0.25);
+        MNE_VERIFY(prior["averaged"]["ranks"].to_array() == (JSONArray{1, 2}));
+        MNE_VERIFY(prior["averaged"]["top1"].to_double() == 0.5);
+
+        auto altered = input;
+        auto changedTrials = input["trials"].to_array();
+        auto response = changedTrials[2].to_object();
+        response.insert("data", JSONArray{JSONValue(JSONArray{2e-6})});
+        changedTrials.replace(2, response);
+        altered.insert("trials", changedTrials);
+        const auto changed = decoder.images(altered);
+        MNE_VERIFY2(changed.state == viz::JobState::Done, changed.error_message);
+        MNE_VERIFY(changed.result["ranks"] != result["ranks"]);
+        MNE_VERIFY(changed.result["training_prior"]["single"]["ranks"] == prior["single"]["ranks"]);
+        MNE_VERIFY(changed.result["training_prior"]["gallery_cosines"] == prior["gallery_cosines"]);
+
+        // Opposite unit training descriptors cancel. Neural queries still have a direction.
+        auto opposite = input["images"].to_array();
+        auto second = opposite[1].to_object();
+        second.insert("features", JSONArray{-1, 0});
+        opposite.replace(1, second);
+        altered = input;
+        altered.insert("images", opposite);
+        const auto cancelled = decoder.images(altered);
+        MNE_VERIFY2(cancelled.state == viz::JobState::Done, cancelled.error_message);
+        MNE_VERIFY(cancelled.result["training_prior"].is_null());
+        MNE_VERIFY(cancelled.result["summary"].to_string().contains("training only n/a"));
+        MNE_VERIFY(cancelled.result["ranks"].to_array().size() == 4);
+
         // A shared concept on an unqueried distractor still contaminates a concept-disjoint gallery.
         auto images = input["images"].to_array();
         auto distractor = images[2].to_object();

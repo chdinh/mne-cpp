@@ -31,6 +31,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numeric>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
@@ -54,6 +56,14 @@ struct ImageTrial
     bool heldOut;
 };
 
+/** One training-only ranking, scored on the same single and averaged queries. @since 3.0.0 */
+struct EEGImagePrior
+{
+    std::vector<double> galleryCosines;
+    ImageRetrievalResult single;
+    ImageRetrievalResult averaged;
+};
+
 /** Trial-weighted and image-weighted metrics over the same fixed gallery. @since 3.0.0 */
 struct EEGImageRetrieval
 {
@@ -66,6 +76,7 @@ struct EEGImageRetrieval
     std::size_t sharedConcepts = 0;
     ImageRetrievalResult single;
     ImageRetrievalResult averaged;
+    std::optional<EEGImagePrior> prior; /**< Absent if the training mean has no resolvable direction. */
 };
 
 /** Optional candidate-by-query cosines for independent benchmarking and permutation controls. @since 3.0.0 */
@@ -282,6 +293,43 @@ inline Expected<EEGPredictions> predict_eeg_features(MatrixView<const double> ee
         for (std::size_t j = 0; j < dimensions; ++j) {
             gallery[c, j] = normalized[j, col];
         }
+    }
+    // Setting standardized EEG to zero leaves the training-frequency-weighted descriptor mean.
+    // Rank once for the entire split, without constructing a second trial-by-candidate score table.
+    // Summing n unit vectors can leave an O(n * epsilon) residual in their mean after cancellation.
+    double meanNorm = 0;
+    for (const double value : decoded->intercept.view()) {
+        meanNorm = std::hypot(meanNorm, value);
+    }
+    if (meanNorm > static_cast<double>(train.size()) * std::numeric_limits<double>::epsilon()) {
+        auto& prior = result.prior.emplace();
+        const auto count = result.candidates.size();
+        prior.galleryCosines.resize(count);
+        for (std::size_t c = 0; c < count; ++c) {
+            for (std::size_t j = 0; j < dimensions; ++j) {
+                prior.galleryCosines[c] += gallery[c, j] * (decoded->intercept[j] / meanNorm);
+            }
+        }
+        std::vector<std::size_t> order(count), ranks(count);
+        std::iota(order.begin(), order.end(), std::size_t{0});
+        std::ranges::sort(order, [&](std::size_t a, std::size_t b) {
+            const double x = prior.galleryCosines[a], y = prior.galleryCosines[b];
+            return x == y ? result.candidates[a] < result.candidates[b] : x > y;
+        });
+        for (std::size_t i = 0; i < count; ++i) {
+            ranks[order[i]] = i + 1;
+        }
+        const auto score = [&](std::span<const std::uint32_t> ids, ImageRetrievalResult& metrics) {
+            metrics.candidateCount = count;
+            metrics.k = k;
+            metrics.ranks.reserve(ids.size());
+            for (const auto id : ids) {
+                metrics.ranks.push_back(ranks[rows.at(id)]);
+            }
+            summarize_image_ranks(metrics);
+        };
+        score(result.test, prior.single);
+        score(result.averagedImages, prior.averaged);
     }
     EEGImageScores output;
     const auto evaluate = [&](Matrix<double>& queries, std::span<const std::uint32_t> ids, bool single) -> Expected<ImageRetrievalResult> {

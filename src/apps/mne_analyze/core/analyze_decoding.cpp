@@ -243,8 +243,16 @@ CommandOutcome decode_eeg_images(const JSONObject& input, const JSONObject& para
     };
     const auto& single = scores->single;
     const auto& averaged = scores->averaged;
+    const auto fixed = scores->prior ? std::format("{:.1f}%", 100 * scores->prior->single.topK) : std::string("n/a");
+    JSONValue prior(nullptr);
+    if (scores->prior) {
+        const auto control = [&](const detail::ImageRetrievalResult& baseline, const detail::ImageRetrievalResult& neural) {
+            return JSONObject{{"ranks", array(baseline.ranks)}, {"median_rank", baseline.medianRank}, {"top1", baseline.top1}, {"topK", baseline.topK}, {"neural_minus_prior_top1", neural.top1 - baseline.top1}, {"neural_minus_prior_topK", neural.topK - baseline.topK}};
+        };
+        prior = JSONObject{{"gallery_cosines", array(scores->prior->galleryCosines)}, {"single", control(scores->prior->single, single)}, {"averaged", control(scores->prior->averaged, averaged)}};
+    }
     JSONObject means{{"test_ids", array(scores->averagedImages)}, {"repetitions", array(scores->repetitions)}, {"ranks", array(averaged.ranks)}, {"median_rank", averaged.medianRank}, {"top1", averaged.top1}, {"topK", averaged.topK}};
-    return JSONObject{{"summary", std::format("Top-{} {:.1f}% · averaged {:.1f}%", single.k, 100 * single.topK, 100 * averaged.topK)},
+    return JSONObject{{"summary", std::format("Top-{} {:.1f}% · training only {} · averaged EEG {:.1f}%", single.k, 100 * single.topK, fixed, 100 * averaged.topK)},
                       {"participant", input["participant"]},
                       {"split", input["split"]},
                       {"shared_concepts", scores->sharedConcepts},
@@ -266,6 +274,7 @@ CommandOutcome decode_eeg_images(const JSONObject& input, const JSONObject& para
                       {"topK", single.topK},
                       {"chance_top1", single.chanceTop1},
                       {"chance_topK", single.chanceTopK},
+                      {"training_prior", prior},
                       {"averaged", means}};
 }
 
