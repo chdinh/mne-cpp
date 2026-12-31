@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import mimetypes
+import struct
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -57,6 +58,48 @@ window.addEventListener("message", event => {
   }
 });
 </script>"""
+
+
+def run_command(page, name: str) -> None:
+    page.keyboard.press("Control+K")
+    page.wait_for_timeout(500)
+    page.keyboard.type(name)
+    page.wait_for_timeout(500)
+    page.keyboard.press("Enter")
+
+
+def check_event_export(page, frame, screenshots: Path) -> None:
+    """Cancel, correct an invalid path, then verify every event from sample_audvis_trunc_raw.fif."""
+    downloads = []
+    page.on("download", lambda item: downloads.append(item.suggested_filename))
+    dialog = frame.get_by_role("dialog")
+    run_command(page, "browse.events.save")
+    dialog.wait_for(timeout=15000)
+    page.keyboard.press("Escape")
+    dialog.wait_for(state="hidden", timeout=5000)
+    frame.wait_for_function("document.activeElement === document.getElementById('canvas')", timeout=5000)
+    run_command(page, "browse.events.save")
+    filename = dialog.get_by_label("File name")
+    filename.fill("../private-eve.fif")
+    page.keyboard.press("Enter")
+    dialog.locator('[aria-invalid="true"]').wait_for(timeout=5000)
+    assert not downloads
+    filename.fill("sample-eve.fif")
+    dialog.screenshot(path=screenshots / "mne_browse-download.png")
+    with page.expect_download(timeout=15000) as downloaded:
+        dialog.get_by_role("button", name="Download").click()
+    data = downloaded.value.path().read_bytes()
+    assert downloads == ["sample-eve.fif"]
+
+    # MNE-Python mne.find_events(raw, stim_channel="STI 014"). All preceding trigger values are zero.
+    reference = [
+        (13988, 2), (14172, 3), (14385, 1), (14609, 4), (14826, 2), (15012, 3), (15225, 1), (15419, 4),
+        (15620, 2), (15832, 3), (16050, 1), (16259, 4), (16467, 2), (16662, 3), (16856, 1), (17044, 5),
+        (17266, 2), (17324, 32), (17478, 3), (17714, 1), (17925, 4), (18105, 2), (18288, 3), (18503, 1), (18730, 4),
+    ]
+    # FIFF_MNE_EVENT_LIST, FIFFT_INT, byte count and sequential next tag, followed by big-endian triples.
+    payload = b"".join(struct.pack(">iii", sample, 0, code) for sample, code in reference)
+    assert data.count(struct.pack(">iiii", 3561, 3, len(payload), 0) + payload) == 1
 
 
 def exercise(browser, view: str, folder: Path, screenshots: Path, name: str, mode: str, sample: Path | None) -> None:
@@ -111,11 +154,7 @@ def exercise(browser, view: str, folder: Path, screenshots: Path, name: str, mod
                 page.keyboard.press("Tab")
                 frame.wait_for_function("document.activeElement === document.getElementById('canvas')", timeout=5000)
                 with page.expect_file_chooser(timeout=15000) as chooser:
-                    page.keyboard.press("Control+K")
-                    page.wait_for_timeout(500)
-                    page.keyboard.type("browse.open")
-                    page.wait_for_timeout(500)
-                    page.keyboard.press("Enter")
+                    run_command(page, "browse.open")
                 chooser.value.set_files(sample.resolve())
                 path = "/home/web_user/files/" + sample.name
                 frame.wait_for_function("path => Module.FS.analyzePath(path).exists", arg=path, timeout=15000)
@@ -125,6 +164,8 @@ def exercise(browser, view: str, folder: Path, screenshots: Path, name: str, mod
                 }""", path)
                 assert bytes(digest) == hashlib.sha256(sample.read_bytes()).digest()
                 page.wait_for_timeout(2500)
+                if sample.name == "sample_audvis_trunc_raw.fif":
+                    check_event_export(page, frame, screenshots)
             launcher.locator("#workspace iframe").screenshot(path=screenshots / f"{name}-embedded.png")
             launcher.locator("#embed").click()
             assert not launcher.locator("#workspace iframe").count()

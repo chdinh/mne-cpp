@@ -294,8 +294,11 @@ shared memory for WebAssembly threads. If a host blocks the embedded page or doe
 copy the address into a browser tab. Text-only clients receive the same address in the tool result.
 
 Opening the page downloads the selected application from `mne-cpp.github.io`. Choose a file inside that
-application to process it locally. The gateway never forwards your recording to the page. Omit
-`--browser-apps` to keep this option disabled.
+application to process it locally. The gateway never forwards your recording to the page. In the embedded
+workspace, press Tab to enter the canvas and Ctrl+K to find a command. For example, choose **Save Events**
+in MNE Browse, enter a file name such as `sample-eve.fif` and select **Download**. Escape cancels the
+dialog. Use **Open in browser** if your client blocks downloads. Omit `--browser-apps` to keep the
+launcher disabled.
 
 ### Command-line tools: `mne_tool_<name>`
 

@@ -107,7 +107,8 @@ addToLibrary({
             }
             _mne_viz_sdl_browser_chosen(id, stringToNewUTF8(name ? pathOf(name) : ""));
         };
-        if (window.showSaveFilePicker) {
+        // Embedded workspaces cannot invoke the top-level file system picker or window.prompt.
+        if (window.self === window.top && window.showSaveFilePicker) {
             const options = {suggestedName: suggested};
             if (accept) {
                 options.types = [{description: suggested, accept: {"application/octet-stream": accept.split(",")}}];
@@ -119,7 +120,11 @@ addToLibrary({
             }, () => chosen(""));
             return;
         }
-        chosen(window.prompt("Save as", suggested) || "");
+        if (Module.mneRequestDownloadName) {
+            Module.mneRequestDownloadName(suggested, accept, chosen);
+        } else {
+            chosen(window.prompt("Save as", suggested) || "");
+        }
     },
 
     // A written file goes to the handle the person chose, else it is downloaded

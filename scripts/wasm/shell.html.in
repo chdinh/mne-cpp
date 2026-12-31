@@ -69,6 +69,19 @@
                      background: color-mix(in srgb, var(--text) 88%, transparent); color: var(--background); font-size: 14px; display: none; z-index: 20; }
         #mne-footer { color: var(--muted); font-size: 0.8rem; line-height: 1.5; border-top: 1px solid var(--border); padding-top: 16px; }
         #mne-footer a { display: block; color: inherit; }
+        #mne-download { background: light-dark(#fff, #141c2c); color: var(--text); padding: 22px; border: 1px solid var(--border);
+                        border-radius: 16px; width: min(390px, calc(100vw - 72px)); box-shadow: 0 20px 56px #15254b24; }
+        #mne-download::backdrop { background: #10172566; }
+        #mne-download h2 { margin: 0 0 16px; font-size: 20px; }
+        #mne-download input, #mne-download button { color: inherit; background: var(--background); font: inherit;
+                                                  border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; }
+        #mne-download input { box-sizing: border-box; display: block; width: 100%; margin-top: 6px; }
+        #mne-download p { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 10px 0 16px; }
+        #mne-download input[aria-invalid="true"] + p { color: var(--error); }
+        #mne-download div { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+        #mne-download button { cursor: pointer; font-weight: 600; }
+        #mne-download #mne-confirm { color: white; background: #145ab1; border-color: #145ab1; }
+        #mne-download :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
         @media (max-height: 400px) {
             .splash .logo { width: 90px; }
             .splash h1 { margin: 0.4em 0 0.7em; }
@@ -79,6 +92,16 @@
 </head>
 <body>
     <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+    <dialog id="mne-download" aria-labelledby="mne-save-title">
+        <h2 id="mne-save-title">Download a copy</h2>
+        <label for="mne-filename">File name</label>
+        <input id="mne-filename" aria-describedby="mne-download-hint" maxlength="255" spellcheck="false">
+        <p id="mne-download-hint" role="status"></p>
+        <div>
+            <button type="button" id="mne-cancel">Cancel</button>
+            <button type="button" id="mne-confirm">Download</button>
+        </div>
+    </dialog>
     <div id="mne-loading" class="pending">
         <div class="pluses" aria-hidden="true">
             <span style="left: 8%; top: 13%; color: #2465b0"></span>
@@ -123,6 +146,9 @@
             const toast = document.getElementById("mne-toast");
             let toastTimer = 0;
             const showToast = (text, milliseconds) => {
+                if (text && toast.parentElement !== document.body) {
+                    document.body.appendChild(toast);
+                }
                 toast.textContent = text;
                 toast.style.display = text ? "block" : "none";
                 clearTimeout(toastTimer);
@@ -133,6 +159,7 @@
 
             const showMessage = (text, error = false) => {
                 showToast("");
+                document.body.appendChild(loading);
                 loading.classList.remove("pending");
                 loading.hidden = false;
                 statusText.classList.toggle("error", error);
@@ -179,7 +206,59 @@
                 });
             };
 
+            // The browser may deny native save dialogs in a frame. Require a deliberate download,
+            // keep file names inside the virtual Downloads directory and return focus on close.
+            const download = document.getElementById("mne-download");
+            const filename = document.getElementById("mne-filename");
+            const hint = document.getElementById("mne-download-hint");
+            for (const type of ["keydown", "keyup", "keypress", "paste", "copy", "cut"]) {
+                download.addEventListener(type, event => event.stopPropagation());
+            }
+            const requestDownloadName = (suggested, accept, chosen) => {
+                if (download.open) {
+                    chosen("");
+                    return;
+                }
+                const extensions = accept.split(",").filter(ext => ext.startsWith("."));
+                const instruction = "Your browser saves this copy locally." + (extensions.length ? " File types: " + extensions.join(", ") : "");
+                filename.value = suggested;
+                const reset = () => {
+                    filename.removeAttribute("aria-invalid");
+                    hint.textContent = instruction;
+                };
+                const confirm = () => {
+                    const value = filename.value.trim();
+                    if (!value || /[\\/:*?"<>|\x00-\x1f]/.test(value) || value.endsWith(".")) {
+                        hint.textContent = "Enter a file name without a folder path or special characters.";
+                    } else if (extensions.length && !extensions.some(ext => value.toLowerCase().endsWith(ext.toLowerCase()))) {
+                        hint.textContent = "Use one of these file extensions: " + extensions.join(", ");
+                    } else {
+                        download.close(value);
+                        return;
+                    }
+                    filename.setAttribute("aria-invalid", "true");
+                    filename.focus();
+                };
+                reset();
+                filename.oninput = reset;
+                filename.onkeydown = event => {
+                    if (event.key === "Enter" && !event.isComposing) {
+                        event.preventDefault();
+                        confirm();
+                    }
+                };
+                document.getElementById("mne-cancel").onclick = () => download.close("");
+                document.getElementById("mne-confirm").onclick = confirm;
+                download.returnValue = "";
+                download.onclose = () => chosen(download.returnValue);
+                // SDL3 moves every sibling of the canvas into a hidden container in full-window mode.
+                document.body.appendChild(download);
+                download.showModal();
+                filename.select();
+            };
+
             window.Module = {
+                mneRequestDownloadName: requestDownloadName,
                 canvas: document.getElementById("canvas"),
                 arguments: args,
                 print: (text) => console.log(text),
