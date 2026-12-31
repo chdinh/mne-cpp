@@ -337,7 +337,7 @@ CommandEntry mne::scan_alpha_fif_command(std::function<std::string(std::string_v
     entry.id = "scan.alpha.replay_fif";
     entry.label = "Replay alpha power from FIFF";
     entry.group = "Decoding";
-    entry.description = "Recover each alpha power, frozen score and gauge level from one recorded EEG channel. Includes rejected windows and immediate blanks. No participant display.";
+    entry.description = "Recover each alpha power, frozen or sliding score and gauge level from one recorded EEG channel. Includes rejected windows and immediate blanks. No participant display.";
     const JSONObject text{{"type", "string"}};
     const JSONObject natural{{"type", "integer"}, {"minimum", 0}};
     const JSONObject positive{{"type", "integer"}, {"minimum", 1}};
@@ -346,16 +346,18 @@ CommandEntry mne::scan_alpha_fif_command(std::function<std::string(std::string_v
     const auto complete = [](const JSONObject& fields) {
         return JSONObject{{"type", "object"}, {"properties", fields}, {"required", JSONArray::from_string_list(fields.keys())}, {"additionalProperties", false}};
     };
-    entry.params = complete({{"device", text}, {"channel", text}});
+    const JSONObject baseline{{"type", "string"}, {"enum", JSONArray{"frozen", "sliding"}}};
+    entry.params = complete({{"device", text}, {"channel", text}, {"baseline", baseline}});
+    entry.params["required"] = JSONArray{"device", "channel"};
     const auto update = complete({{"version", positive}, {"sample", natural}, {"stream_sample", natural}, {"time_s", nonnegative}, {"status", JSONObject{{"type", "string"}, {"enum", JSONArray{"gap", "rejected", "zero_variance", "calibrating", "feedback"}}}}, {"power_v2", JSONObject{{"type", JSONArray{"number", "null"}}, {"minimum", 0}}}, {"z_score", nullable}, {"level", JSONObject{{"type", JSONArray{"number", "null"}}, {"minimum", 0}, {"maximum", 1}}}});
-    entry.result = complete({{"offline", JSONObject{{"type", "boolean"}}}, {"device", text}, {"channel", text}, {"first_sample", natural}, {"sfreq", nonnegative}, {"window", positive}, {"hop", positive}, {"window_span_ns", natural}, {"updates", JSONObject{{"type", "array"}, {"minItems", 1}, {"maxItems", 4096}, {"items", update}}}});
+    entry.result = complete({{"offline", JSONObject{{"type", "boolean"}}}, {"device", text}, {"channel", text}, {"baseline", baseline}, {"first_sample", natural}, {"sfreq", nonnegative}, {"window", positive}, {"hop", positive}, {"window_span_ns", natural}, {"updates", JSONObject{{"type", "array"}, {"minItems", 1}, {"maxItems", 4096}, {"items", update}}}});
     entry.examples = {JSONObject{{"device", "imagery"}, {"channel", "C3"}}};
     entry.handler = [find = std::move(replay_file)](const JSONObject& params) -> CommandOutcome {
         const auto signal = read_recording(find(params["device"].to_string()), params["channel"].to_std_string(), std::nullopt);
         if (!signal) {
             return std::unexpected(signal.error());
         }
-        auto report = scan_alpha_series(signal->eeg, signal->first, signal->rate);
+        auto report = scan_alpha_series(signal->eeg, signal->first, signal->rate, params["baseline"].to_string("frozen"));
         if (!report) {
             return invalid(report.error());
         }

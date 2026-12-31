@@ -1038,6 +1038,14 @@ void TestScanWindow::monitorsAlphaFeedback()
     summary["version"] = 6;
     view.set_result(summary, 1700, 1699);
     MNE_VERIFY(view.inspect()["level"].is_null());
+    summary["version"] = 7;
+    summary["baseline"] = "sliding";
+    view.set_result(summary, 1750, 1750);
+    MNE_VERIFY(view.inspect()["summary"]["baseline"].to_string() == "sliding");
+    summary["baseline"] = "unknown";
+    view.set_result(summary, 1751, 1751);
+    MNE_VERIFY(view.inspect()["status"].to_string() == "invalid" && view.inspect()["level"].is_null());
+    summary["baseline"] = "frozen";
     summary["power_v2"] = -1;
     view.set_result(summary, 1800, 1800);
     MNE_VERIFY(view.inspect()["level"].is_null() && !view.inspect().contains("summary"));

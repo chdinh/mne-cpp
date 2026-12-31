@@ -108,6 +108,7 @@ bool ScanAlphaReplay::armByOperator(Time first, std::chrono::nanoseconds period,
     // The meter expires at one second, including when a caller asks for a longer slot.
     m_maxAge = std::min(maxAge, std::chrono::nanoseconds{999'999'999});
     m_lastValidPaint = Time::max();
+    m_sliding.reset();
     m_lastSample = -1;
     return !m_referenceDomain.empty() && !m_channel.empty() && m_schedule.armByOperator(first, period, m_maxAge);
 }
@@ -125,6 +126,8 @@ std::optional<ScanFrameCorrelation::Record> ScanAlphaReplay::submit(const ScanEv
     const auto& score = result["z_score"];
     const auto& power = result["power_v2"];
     const auto version = result["version"].to_integer();
+    // Summaries predating the sliding mode always used a frozen baseline.
+    const std::string_view baseline = result.contains("baseline") ? result["baseline"].to_string() : "frozen";
     const auto hop = result["hop"].to_integer();
     ScanFrameSchedule::Request request{event.sequence, event.sample, {}};
     Source source = Source::Invalid;
@@ -144,7 +147,8 @@ std::optional<ScanFrameCorrelation::Record> ScanAlphaReplay::submit(const ScanEv
         // Age at the service query is already a lower bound on age at submission.
         // Query age and the host decision-to-submission interval may overlap.
         const auto& age = result["age_ns"];
-        if (result.contains("age_ns") && (!age.is_integer() || age.to_integer() < 0)) {
+        if ((baseline != "frozen" && baseline != "sliding") || (m_sliding && *m_sliding != (baseline == "sliding")) ||
+            (result.contains("age_ns") && (!age.is_integer() || age.to_integer() < 0))) {
             source = Source::Invalid;
         } else if (version <= m_lastVersion || (age.is_integer() && age.to_integer() > m_maxAge.count())) {
             source = Source::Stale;
@@ -168,6 +172,7 @@ std::optional<ScanFrameCorrelation::Record> ScanAlphaReplay::submit(const ScanEv
         return std::nullopt;
     }
     if (m_schedule.nextRequest()) {
+        m_sliding = baseline == "sliding";
         m_lastSample = event.sample;
         m_lastVersion = version;
         if (response && response->event == event.sequence) {
@@ -382,6 +387,7 @@ CommandOutcome replay_alpha(const JSONObject& params)
             }
             rate = sfreq;
             row.insert("level", gauge->level);
+            row.insert("baseline", std::string(alpha["baseline"].to_string("frozen")));
             handoff.push_back(submitted - decided);
         }
         if (slot.to_object().contains("processing_start_ns")) {
@@ -576,6 +582,7 @@ CommandEntry mne::scan_alpha_replay_command()
     for (const auto* key : {"window_span_ns", "block_tail_samples", "block_tail_span_ns", "block_to_update_ns", "age_ns"}) {
         frame.insert(key, natural);
     }
+    frame.insert("baseline", JSONObject{{"type", "string"}, {"enum", JSONArray{"frozen", "sliding"}}});
     frame.insert("render_missed", JSONObject{{"type", "boolean"}});
     frame.insert("estimated_sample_ns", natural);
     frame.insert("requested_ns", natural);

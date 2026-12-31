@@ -43,9 +43,20 @@ namespace
 
 using Alpha = mne::detail::AlphaFeedback;
 
-Alpha make_meter(double rate, int window)
+std::optional<Alpha::Baseline> parse_baseline(std::string_view name)
 {
-    return Alpha(rate, window, window / 4, 4, 100e-6);
+    if (name == "frozen") {
+        return Alpha::Baseline::Frozen;
+    }
+    if (name == "sliding") {
+        return Alpha::Baseline::Sliding;
+    }
+    return std::nullopt;
+}
+
+Alpha make_meter(double rate, int window, Alpha::Baseline baseline)
+{
+    return Alpha(rate, window, window / 4, 4, 100e-6, baseline);
 }
 
 void describe_update(JSONObject& result, const Alpha::Update& update)
@@ -69,8 +80,9 @@ void describe_update(JSONObject& result, const Alpha::Update& update)
 class ScanAlpha final : public Node
 {
 public:
-    ScanAlpha(std::string channel, const std::atomic<bool>& runEnded, ScanAlphaTicks ticks)
+    ScanAlpha(std::string channel, Alpha::Baseline baseline, const std::atomic<bool>& runEnded, ScanAlphaTicks ticks)
     : m_channel(std::move(channel))
+    , m_baseline(baseline)
     , m_runEnded(runEnded)
     , m_ticks(ticks)
     {
@@ -105,7 +117,7 @@ public:
         m_dRate = signal.sfreq;
         m_iWindow = static_cast<int>(std::lround(m_dRate));
         m_samples.resize(static_cast<std::size_t>(max_samples));
-        m_kernel.emplace(make_meter(m_dRate, m_iWindow));
+        m_kernel.emplace(make_meter(m_dRate, m_iWindow, m_baseline));
         return std::vector<SignalInfo>{};
     }
 
@@ -151,7 +163,7 @@ public:
 
     std::vector<PublishedResultInfo> published_results() const override
     {
-        return {{.name = "alpha", .kind = ResultKind::Other, .description = "EEG alpha power in V² and frozen-baseline z-score at the last sample of the window."}};
+        return {{.name = "alpha", .kind = ResultKind::Other, .description = "EEG alpha power in V² and baseline z-score at the last sample of the window."}};
     }
 
     EngineExpected<JSONObject> result_summary(std::string_view name) const override
@@ -164,6 +176,7 @@ public:
         const auto version = m_latest.read(publication, &written);
         const auto& update = publication.update;
         JSONObject result{{"name", "alpha"}, {"kind", "other"}, {"version", version}, {"sample", update.sample}, {"channel", m_channel}, {"sfreq", m_dRate}, {"window", m_iWindow}, {"hop", m_iWindow / 4}, {"status", "waiting"}, {"power_v2", nullptr}, {"z_score", nullptr}};
+        result.insert("baseline", m_baseline == Alpha::Baseline::Frozen ? "frozen" : "sliding");
         if (update.sample < 0) {
             return result;
         }
@@ -189,6 +202,7 @@ public:
 
 private:
     std::string m_channel;
+    Alpha::Baseline m_baseline;
     const std::atomic<bool>& m_runEnded;
     ScanAlphaTicks m_ticks;
     Eigen::Index m_iPick = 0;
@@ -214,13 +228,17 @@ void mne::register_scan_alpha(NodeRegistry& nodes, const std::atomic<bool>& runE
 {
     nodes.register_node("alpha_feedback", "Causal EEG alpha power and z-score for observation.",
                         [&runEnded, ticks](const JSONObject& attributes) -> EngineExpected<std::shared_ptr<Node>> {
-                            return std::make_shared<ScanAlpha>(attributes["channel"].to_std_string(), runEnded, ticks);
+                            const auto baseline = parse_baseline(attributes.contains("baseline") ? attributes["baseline"].to_string() : "frozen");
+                            if (!baseline) {
+                                return engine_error(EngineErrorCode::InvalidParameter, "alpha_feedback baseline must be frozen or sliding");
+                            }
+                            return std::make_shared<ScanAlpha>(attributes["channel"].to_std_string(), *baseline, runEnded, ticks);
                         });
 }
 
 //=============================================================================================================
 
-std::expected<JSONObject, std::string> mne::scan_alpha_series(std::span<const double> volts, std::int64_t first, double rate)
+std::expected<JSONObject, std::string> mne::scan_alpha_series(std::span<const double> volts, std::int64_t first, double rate, std::string_view baseline)
 {
     if (!std::isfinite(rate) || rate <= 26 || rate > 100000 || first < 0 || volts.empty() ||
         first > std::numeric_limits<std::int64_t>::max() - static_cast<std::int64_t>(volts.size() - 1)) {
@@ -230,7 +248,11 @@ std::expected<JSONObject, std::string> mne::scan_alpha_series(std::span<const do
     if (volts.size() < static_cast<std::size_t>(window)) {
         return std::unexpected("Provide at least one full second of EEG.");
     }
-    auto meter = make_meter(rate, window);
+    const auto mode = parse_baseline(baseline);
+    if (!mode) {
+        return std::unexpected("Alpha baseline must be frozen or sliding.");
+    }
+    auto meter = make_meter(rate, window, *mode);
     // Keep allocation and JSON construction outside the nonblocking sink.
     constexpr std::size_t limit = 4096;
     std::vector<Alpha::Update> updates(std::min(limit, volts.size()));
@@ -252,5 +274,5 @@ std::expected<JSONObject, std::string> mne::scan_alpha_series(std::span<const do
         describe_update(row, update);
         rows.append(std::move(row));
     }
-    return JSONObject{{"offline", true}, {"first_sample", first}, {"sfreq", rate}, {"window", window}, {"hop", window / 4}, {"window_span_ns", static_cast<std::int64_t>(std::llround((window - 1) * 1e9 / rate))}, {"updates", std::move(rows)}};
+    return JSONObject{{"offline", true}, {"baseline", std::string(baseline)}, {"first_sample", first}, {"sfreq", rate}, {"window", window}, {"hop", window / 4}, {"window_span_ns", static_cast<std::int64_t>(std::llround((window - 1) * 1e9 / rate))}, {"updates", std::move(rows)}};
 }

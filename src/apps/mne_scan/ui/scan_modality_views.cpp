@@ -1611,7 +1611,9 @@ void ScanAlphaView::set_result(const JSONObject& summary, std::int64_t requested
     const auto& score = summary["z_score"];
     const auto& power = summary["power_v2"];
     const auto version = summary["version"].to_integer();
-    if (summary["name"].to_string() != "alpha" || summary["channel"].to_string().empty() || !summary["sample"].is_integer() ||
+    const auto baseline = summary.contains("baseline") ? summary["baseline"].to_string() : "frozen";
+    if ((baseline != "frozen" && baseline != "sliding") || summary["name"].to_string() != "alpha" ||
+        summary["channel"].to_string().empty() || !summary["sample"].is_integer() ||
         summary["sample"].to_integer() < 0 || !summary["version"].is_integer() || version <= 0 ||
         !score.is_number() || !std::isfinite(score.to_double()) || !power.is_number() || !std::isfinite(power.to_double() * 1e12) || power.to_double() < 0) {
         clear("invalid");
@@ -1722,7 +1724,8 @@ void ScanAlphaView::paint(Canvas& canvas, const Rect& area, const ChromePainter&
     canvas.draw_rounded_rect({x - 2.0, track.y - 4.0, 4.0, 18.0}, 2.0, 2.0);
     const Rect ticks{track.x, track.y + 17.0, width, 16.0};
     painter.text(ticks, "−2", caption, t.muted_text, Align::Left | Align::VCenter);
-    painter.text(ticks, "Baseline", caption, t.muted_text, Align::Center);
+    const bool sliding = m_summary["baseline"].to_string() == "sliding";
+    painter.text(ticks, sliding ? "Sliding mean" : "Baseline", caption, t.muted_text, Align::Center);
     painter.text(ticks, "+2", caption, t.muted_text, Align::Right | Align::VCenter);
     label(64.0, std::format("{:.3g} µV²", m_summary["power_v2"].to_double() * 1e12), t.mono_font(t.font_size), t.text);
 }

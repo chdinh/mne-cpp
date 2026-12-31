@@ -28,6 +28,7 @@
 #include <expected>
 #include <span>
 #include <string>
+#include <string_view>
 
 namespace mne
 {
@@ -48,10 +49,11 @@ void register_scan_alpha(NodeRegistry& nodes, const std::atomic<bool>& runEnded,
  * @param[in] volts Selected contiguous EEG channel in volts.
  * @param[in] first Absolute recording index of the first sample.
  * @param[in] rate Nominal sampling rate in Hz.
- * @return Frozen baseline powers and scores, or an error if no complete window or too many updates.
+ * @param[in] baseline "frozen" for the first four or "sliding" for the last four eligible clean powers.
+ * @return Recorded powers and scores, or an error if no complete window or too many updates.
  * @since 3.0.0
  */
-[[nodiscard]] std::expected<JSONObject, std::string> scan_alpha_series(std::span<const double> volts, std::int64_t first, double rate);
+[[nodiscard]] std::expected<JSONObject, std::string> scan_alpha_series(std::span<const double> volts, std::int64_t first, double rate, std::string_view baseline = "frozen");
 } // namespace mne
 
 #endif // MNE_SCAN_ALPHA_H

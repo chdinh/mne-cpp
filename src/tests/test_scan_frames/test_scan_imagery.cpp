@@ -113,6 +113,14 @@ public:
         MNE_VERIFY2(series, series.error().message);
         MNE_VERIFY(check_json_schema(*series, alpha.result).empty());
         MNE_COMPARE((*series)["channel"].to_string(), "C3");
+        MNE_COMPARE((*series)["baseline"].to_string(), "frozen");
+        auto sliding = alpha.examples.front();
+        sliding["baseline"] = "sliding";
+        const auto rolling = registry.invoke(alpha.id, sliding);
+        MNE_VERIFY(rolling && check_json_schema(*rolling, alpha.result).empty());
+        MNE_COMPARE((*rolling)["baseline"].to_string(), "sliding");
+        sliding["baseline"] = "unknown";
+        MNE_VERIFY(!registry.invoke(alpha.id, sliding));
         MNE_COMPARE((*series)["updates"][0]["sample"].to_integer(), 990);
         MNE_COMPARE((*series)["updates"][0]["status"].to_string(), "rejected");
         MNE_VERIFY(!registry.invoke(alpha.id, {{"device", "imagery"}, {"channel", "STI 014"}}));

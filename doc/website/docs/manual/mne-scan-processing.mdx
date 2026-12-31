@@ -66,6 +66,14 @@ start of the source, not the file's first-sample offset. `sample / sfreq` is sou
 uses their population standard deviation once none overlaps the current window. At 100 Hz the first power is
 at sample 99 and the earliest feedback at 274.
 
+The default `baseline` is `frozen`. To follow a changing background, set
+`"baseline": "sliding"` in the meter attributes before starting a new run.
+The meter then uses the most recent four clean powers whose windows end before
+the current window starts. At 100 Hz, the score at sample 299 uses the powers at
+124, 149, 174 and 199. A rejected window never enters the reference. The gauge
+labels its midpoint **Sliding mean**, and each service summary reports the mode.
+Keep one baseline mode throughout a logged replay interval.
+
 Use `z_score` only for `status: "feedback"`. Otherwise it is `null`: while waiting or calibrating, for zero baseline
 variance, on rejection (flat window, nonfinite sample or magnitude above 100 µV), on a sample gap, on stop or
 when no update has arrived for one second. Invalid samples blank immediately and reject overlapping windows;

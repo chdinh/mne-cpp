@@ -99,6 +99,7 @@ class TestScanAlpha
 {
 public:
     void replaysEveryHop();
+    void slidingHistory();
     void timesBlockUpdates();
     void blanksAndRecalibrates();
     void observesSyntheticSession();
@@ -120,6 +121,7 @@ void TestScanAlpha::replaysEveryHop()
     constexpr std::int64_t origin = 9'007'199'254'740'993;
     const auto report = scan_alpha_series(samples, origin, 100);
     MNE_VERIFY(report);
+    MNE_COMPARE((*report)["baseline"].to_string(), "frozen");
     const auto& updates = (*report)["updates"].to_array();
     MNE_COMPARE(updates.size(), power.size());
     for (std::size_t i = 0; i < updates.size(); ++i) {
@@ -196,6 +198,60 @@ void TestScanAlpha::replaysEveryHop()
             }
         }
     }
+}
+
+//=============================================================================================================
+
+void TestScanAlpha::slidingHistory()
+{
+    // MNE-Python psd_array_welch with the same rectangular periodograms as replaysEveryHop.
+    // At hop i the four most recent non-overlapping references are powers[i-7:i-3].
+    // NumPy mean and population SD computed independently for every score.
+    constexpr std::array rolling{13.023446500202471, 15.483946827857181, 4.52006097368213, 0.6433867512481967,
+                                 -1.3804741105067415, -3.284070354306801};
+    const std::atomic<bool> ended{false};
+    NodeRegistry nodes;
+    register_scan_alpha(nodes, ended, fake_ticks);
+    MNE_VERIFY(!nodes.create("alpha_feedback", JSONObject{{"channel", "Oz"}, {"baseline", "unknown"}}));
+    MNE_VERIFY(!nodes.create("alpha_feedback", JSONObject{{"channel", "Oz"}, {"baseline", true}}));
+    const auto sink = nodes.create("alpha_feedback", JSONObject{{"channel", "Oz"}, {"baseline", "sliding"}});
+    MNE_VERIFY(sink);
+    const std::array inputs{SignalInfo{.channels = 2, .sfreq = 100.0, .info = eeg_info()}};
+    MNE_VERIFY((*sink)->prepare(inputs, 25));
+    const auto data = recording();
+    std::array<double, 400> samples{};
+    for (int i = 0; i < 400; ++i) {
+        samples[i] = data(1, i);
+    }
+    const auto series = scan_alpha_series(samples, 0, 100, "sliding");
+    MNE_VERIFY(series && (*series)["baseline"].to_string() == "sliding");
+    for (int i = 0; i < 400; i += 25) {
+        const std::array block{BlockView(data.data() + 2 * i, 2, 25, i, 100.0)};
+        MNE_VERIFY((*sink)->process(block, {}));
+        const auto result = (*sink)->result_summary("alpha").value();
+        MNE_COMPARE(result["baseline"].to_string(), "sliding");
+        if (i < 250) {
+            MNE_VERIFY(result["z_score"].is_null());
+        } else {
+            const auto expected = rolling[(i - 250) / 25];
+            const auto& row = (*series)["updates"][(i - 75) / 25];
+            MNE_COMPARE(result["sample"].to_integer(), i + 24);
+            MNE_VERIFY(std::abs(result["z_score"].to_double() - expected) < 1e-10);
+            MNE_VERIFY(row["z_score"] == result["z_score"]);
+        }
+    }
+    // A spike at 280 rejects the candidate ending at 299. At sample 399 use
+    // powers[4:8] instead of powers[5:9], without learning from that spike.
+    samples[280] = 101e-6;
+    const auto artifact = scan_alpha_series(samples, 0, 100, "sliding");
+    MNE_VERIFY(artifact);
+    const auto& last = (*artifact)["updates"][13];
+    MNE_COMPARE(last["sample"].to_integer(), 399);
+    MNE_VERIFY(std::abs(last["z_score"].to_double() + 2.462385397727054) < 1e-10);
+    MNE_VERIFY(!scan_alpha_series(samples, 0, 100, "moving"));
+    (*sink)->reset();
+    const auto reset = (*sink)->result_summary("alpha").value();
+    MNE_VERIFY(reset["status"].to_string() == "waiting" && reset["z_score"].is_null());
 }
 
 //=============================================================================================================
@@ -329,4 +385,4 @@ void TestScanAlpha::observesSyntheticSession()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestScanAlpha, MNE_TEST(replaysEveryHop), MNE_TEST(timesBlockUpdates), MNE_TEST(blanksAndRecalibrates), MNE_TEST(observesSyntheticSession))
+MNE_TEST_MAIN(TestScanAlpha, MNE_TEST(replaysEveryHop), MNE_TEST(slidingHistory), MNE_TEST(timesBlockUpdates), MNE_TEST(blanksAndRecalibrates), MNE_TEST(observesSyntheticSession))

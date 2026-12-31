@@ -110,8 +110,10 @@ Scan reads a private stream without changing the open device position.
 Each entry in `updates` has the original FIFF `sample`, the zero-based
 `stream_sample` and `time_s` since the first sample. For regular updates these
 identify the last sample of the one-second window. An artifact also produces
-an immediate blank between hops. The frozen calibration and 100 µV rejection
-limit match the live meter. Check `status` before using `power_v2`, `z_score` or
+an immediate blank between hops. The default frozen calibration and 100 µV rejection
+limit match the live meter. Add `"baseline": "sliding"` to the input to use the
+[most recent eligible windows](mne-scan-processing.mdx) instead. Both paths
+report the selected `baseline`. Check `status` before using `power_v2`, `z_score` or
 `level`. A null level means no feedback. A zero level is valid feedback.
 
 Use at least one full second, 50–4000 Hz, at most 262144 samples and up to 4096
