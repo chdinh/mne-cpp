@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -58,6 +59,39 @@ using namespace Eigen;
 //=============================================================================================================
 
 #define PROGRAM_VERSION MNE_CPP_VERSION
+
+//=============================================================================================================
+
+/** MNE-Python clim="auto" percentiles with NumPy's linear interpolation, shared by every frame. */
+static std::array<double, 3> automatic_scale(const SourceEstimate* left, const SourceEstimate* right)
+{
+    std::vector<double> amplitudes;
+    amplitudes.reserve((left ? left->data.size() : 0) + (right ? right->data.size() : 0));
+    for (const auto* stc : {left, right})
+        if (stc)
+            for (Index i = 0; i < stc->data.size(); ++i)
+                amplitudes.push_back(std::abs(stc->data(i)));
+    const auto percentile = [&](double fraction) {
+        const double index = fraction * static_cast<double>(amplitudes.size() - 1);
+        const auto rank = static_cast<std::ptrdiff_t>(index);
+        const auto at = amplitudes.begin() + rank;
+        std::nth_element(amplitudes.begin(), at, amplitudes.end());
+        if (at + 1 == amplitudes.end())
+            return *at;
+        return std::lerp(*at, *std::min_element(at + 1, amplitudes.end()), index - static_cast<double>(rank));
+    };
+    const double low = percentile(0.96);
+    double middle = percentile(0.975);
+    const double high = percentile(0.9995);
+    // Flat or extremely sparse estimates can put all three percentiles at zero.
+    if (high == low) {
+        const double peak = *std::ranges::max_element(amplitudes);
+        return peak == 0 ? std::array{0.0, 1.0, 2.0} : std::array{0.0, peak * 0.5, peak};
+    }
+    if (middle == low || middle == high)
+        middle = std::lerp(low, high, 0.5);
+    return {low, middle, high};
+}
 
 //=============================================================================================================
 
@@ -305,6 +339,7 @@ int main(int argc, char* argv[])
     parser.add_option({{"view"}, "View: lat, med, dor, ven, ros, cau (default: lat).", "name", "lat"});
 
     // Color scaling
+    parser.add_option({{"auto-scale"}, "Use the 96th, 97.5th and 99.95th percentiles of absolute source values over all times and selected hemispheres.", {}, {}});
     parser.add_option({{"fthresh"}, "Activation threshold (default: 3.0).", "value", "3.0", CommandLineValueInfo::number(0)});
     parser.add_option({{"fmid"}, "Mid-scale value (default: 6.0).", "value", "6.0", CommandLineValueInfo::number(0)});
     parser.add_option({{"fmax"}, "Maximum scale value (default: 10.0).", "value", "10.0", CommandLineValueInfo::number(0)});
@@ -324,6 +359,8 @@ int main(int argc, char* argv[])
                                        JSONObject{{"files", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}, {"minItems", 1}}},
                                                   {"frames", JSONObject{{"type", "integer"}}},
                                                   {"smooth", JSONObject{{"type", "integer"}}},
+                                                  {"auto_scale", JSONObject{{"type", "boolean"}}},
+                                                  {"color_limits", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}}},
                                                   {"hemispheres", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}}},
                                                   {"labels", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}}},
                                                   {"matched_vertices", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "integer"}}}}},
@@ -333,7 +370,7 @@ int main(int argc, char* argv[])
                                                   {"tmin_s", JSONObject{{"type", "number"}, {"x-unit", "s"}}},
                                                   {"tmax_s", JSONObject{{"type", "number"}, {"x-unit", "s"}}},
                                                   {"tstep_s", JSONObject{{"type", "number"}, {"x-unit", "s"}}}}},
-                                      {"required", JSONArray{"files", "frames", "smooth", "hemispheres", "labels", "matched_vertices", "first_sample", "last_sample", "step_samples", "tmin_s", "tmax_s", "tstep_s"}}});
+                                      {"required", JSONArray{"files", "frames", "smooth", "auto_scale", "color_limits", "hemispheres", "labels", "matched_vertices", "first_sample", "last_sample", "step_samples", "tmin_s", "tmax_s", "tstep_s"}}});
     parser.set_effects({"write_file"});
 
     parser.process(argc, argv, "mne_make_movie", PROGRAM_VERSION);
@@ -364,9 +401,12 @@ int main(int argc, char* argv[])
         return parser.fail("usage", "Use a nonnegative --smooth count with --png.");
     const int width = intValue("width");
     const int height = intValue("height");
-    const double fthresh = doubleValue("fthresh");
-    const double fmid = doubleValue("fmid");
-    const double fmax = doubleValue("fmax");
+    const bool autoScale = parser.is_set("auto-scale");
+    if (autoScale && (!parser.is_set("png") || parser.is_set("fthresh") || parser.is_set("fmid") || parser.is_set("fmax")))
+        return parser.fail("usage", "Use --auto-scale with --png and omit --fthresh, --fmid and --fmax.");
+    double fthresh = doubleValue("fthresh");
+    double fmid = doubleValue("fmid");
+    double fmax = doubleValue("fmax");
     const bool isSigned = parser.is_set("signed");
 
     //=========================================================================
@@ -460,11 +500,14 @@ int main(int argc, char* argv[])
                                    stc.tstep);
         }
 
-        // Resolve subject from inverse operator if not specified
-        if (subject.empty()) {
-            subject = invOp.src[0].subject;
-            if (subject.empty())
-                subject = "sample";
+        // Vertex numbers belong to a particular cortical reconstruction. Never guess a subject.
+        for (int h = 0; h < 2; ++h) {
+            const auto& sourceSubject = invOp.src[h].subject;
+            if (sourceSubject.empty())
+                continue;
+            if (!subject.empty() && subject != sourceSubject)
+                return parser.fail("format", std::format("Source space belongs to {}, incompatible with {}.", sourceSubject, subject));
+            subject = sourceSubject;
         }
 
         Log::info("Computed STC: {} sources x {} time points", static_cast<int>(stcLH.data.rows()), static_cast<int>(stcLH.data.cols()));
@@ -503,6 +546,21 @@ int main(int argc, char* argv[])
         return parser.fail("usage", "Use an increasing time window inside the estimate and a positive --tstep of at least one sample.");
     const int tStartIdx = static_cast<int>(begin), tEndIdx = static_cast<int>(end), tStepIdx = static_cast<int>(stride);
     const int lastIndex = tStartIdx + (tEndIdx - tStartIdx) / tStepIdx * tStepIdx;
+    const bool doLH = !parser.is_set("rh");
+    const bool doRH = !parser.is_set("lh");
+    JSONArray limits;
+    if (parser.is_set("png")) {
+        if (subject.empty() || subjectsDir.empty())
+            return parser.fail("usage", "--subject and --subjects-dir (or $SUBJECTS_DIR) are required for rendering.");
+        if (autoScale) {
+            const auto scale = automatic_scale(doLH ? &stcLH : nullptr, doRH ? &stcRH : nullptr);
+            fthresh = scale[0];
+            fmid = scale[1];
+            fmax = scale[2];
+        }
+        limits = JSONArray{fthresh, fmid, fmax};
+        Log::info("Color limits in source units: {}, {}, {}", fthresh, fmid, fmax);
+    }
     JSONArray outputs, labels, matched, rendered;
     int frameCount = 0;
     const StringList labelFiles = parser.values("label");
@@ -554,6 +612,8 @@ int main(int argc, char* argv[])
         parser.print_result(JSONObject{{"files", outputs},
                                        {"frames", frameCount},
                                        {"smooth", smooth},
+                                       {"auto_scale", autoScale},
+                                       {"color_limits", limits},
                                        {"hemispheres", rendered},
                                        {"labels", labels},
                                        {"matched_vertices", matched},
@@ -575,14 +635,6 @@ int main(int argc, char* argv[])
         report();
         return 0;
     }
-
-    if (subject.empty() || subjectsDir.empty()) {
-        return parser.fail("usage", "--subject and --subjects-dir (or $SUBJECTS_DIR) are required for rendering.");
-    }
-
-    const bool doLH = !parser.is_set("rh");
-    const bool doRH = !parser.is_set("lh");
-
 
     auto renderHemi = [&](const std::string& hemi) -> int {
         const SourceEstimate& hemiStc = (hemi == "lh") ? stcLH : stcRH;

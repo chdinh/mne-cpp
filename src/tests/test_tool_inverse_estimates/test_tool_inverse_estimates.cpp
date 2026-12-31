@@ -516,7 +516,7 @@ void TestToolInverseEstimates::testMakeMovieFrames()
         MNE_VERIFY2(view == "lat" ? pixel.r > pixel.b : pixel.b > pixel.r, view);
         const auto before = png->pixel(134, 120);
         MNE_COMPARE(before.r, before.b);
-        const auto smooth = run("mne_make_movie", {"--stcin", depth, "--lh", "--signed", "--subject", "tiny", "--subjects-dir", fixture("../../test_tool_screenshot_regression/data/subjects"), "--surface", "white", "--view", view, "--width", "241", "--height", "241", "--smooth", "2", "--png", dest});
+        const auto smooth = run("mne_make_movie", {"--stcin", depth, "--lh", "--signed", "--subject", "tiny", "--subjects-dir", fixture("../../test_tool_screenshot_regression/data/subjects"), "--surface", "white", "--view", view, "--width", "241", "--height", "241", "--smooth", "2", "--auto-scale", "--png", dest});
         MNE_VERIFY2(smooth.exitCode == 0, smooth.output);
         const auto filled = RasterImage::load_png(mne::path_from_utf8(dest + "-lh-00000.png"));
         MNE_VERIFY(filled.has_value());
@@ -575,7 +575,7 @@ void TestToolInverseEstimates::testMakeMovieRejectsBadInput()
     MNE_VERIFY(SourceEstimate(data, make_indices<VertexIndex>(vertices), 0.0f, 0.01f).write((prefix + "-lh.stc")));
     MNE_COMPARE(run("mne_make_movie", {"--stcin", prefix, "--label", scratch("missing.label"), "--labelout", scratch("x.txt")}).exitCode, 1);
     for (const auto& args : {mne::StringList{"--tstep", "0"}, mne::StringList{"--tmin", "nan"}, mne::StringList{"--tmax", "2"},
-                             mne::StringList{"--lh", "--rh"}, mne::StringList{"--rh"}, mne::StringList{"--fmid", "11"}, mne::StringList{"--smooth", "-1"}}) {
+                             mne::StringList{"--lh", "--rh"}, mne::StringList{"--rh"}, mne::StringList{"--fmid", "11"}, mne::StringList{"--smooth", "-1"}, mne::StringList{"--auto-scale", "--fmax", "12"}}) {
         const mne::StringList valid{"--stcin", prefix, "--subject", "sample", "--subjects-dir", m_sTestData + "subjects", "--surface", "white", "--png", prefix};
         MNE_COMPARE(run("mne_make_movie", valid + args).exitCode, 1);
     }

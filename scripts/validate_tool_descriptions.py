@@ -358,7 +358,9 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
         "mne_surf2bem": ["--surf", str(tests / "test_mne_surf2bem/data/head.surf"), "--id", "4", "--ico", "1",
                          "--sigma", "0.3", "--check", "--fif", "head-reduced-bem.fif"],
         "mne_make_movie": ["--stcin", "activity", "--label", "lh.lateral.label", "--label", "lh.both.label",
-                           "--labelout", "courses.txt", "--tstep", "0.004"],
+                           "--labelout", "courses.txt", "--tstep", "0.004", "--subject", "tiny", "--lh",
+                           "--subjects-dir", str(screenshot / "subjects"), "--surface", "white", "--signed",
+                           "--auto-scale", "--smooth", "2", "--png", "course", "--width", "241", "--height", "241"],
         "mne_rt_server": ["--check", "--file", str(tests / "test_mne_acq_tool_oracle/data/acq_kinds_raw.fif")],
         "mne_acq": ["info", "synthetic://?eeg=2&sfreq=200"],
         "mne_anonymize": ["--in", "private-raw.fif", "--out", "clean-raw.fif", "--verbose"],
@@ -521,7 +523,8 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                "first_sample": 0, "last_sample": 9, "landmarks": 3, "reference_unit": "T",
                                "reference_names": ["REF001", "REF002"]},
         "mne_surf2bem": {"files": ["head-reduced-bem.fif"], "topology_checked": True, "thickness_checked": False},
-        "mne_make_movie": {"files": ["courses.txt"], "frames": 0, "hemispheres": [], "first_sample": 0,
+        "mne_make_movie": {"files": ["courses.txt", "course-lh-00000.png", "course-lh-00001.png"],
+                           "frames": 2, "hemispheres": ["lh"], "first_sample": 0, "smooth": 2, "auto_scale": True,
                            "last_sample": 1, "step_samples": 1, "labels": ["lh.lateral.label", "lh.both.label"],
                            "matched_vertices": [1, 2]},
         "mne_rt_server": {"listening": False, "channels": 8, "samples": 500, "sfreq_hz": 250.0,
@@ -796,7 +799,11 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                 or any(abs(c - d) > 1e-7 for c, d in zip(layer["max_m"], (0.0818924, 0.0881, 0.1148)))):
             return "ico-1 vertex counts, placement, conductivity or coordinate frame differ from MNE-Python"
     if name == "mne_make_movie":
-        rows = [list(map(float, row.split())) for row in output.read_text().splitlines()]
+        # np.percentile(abs([1, 0, 0, -2]), [96, 97.5, 99.95])
+        if len(result["color_limits"]) != 3 or any(
+                abs(a - b) > 1e-12 for a, b in zip(result["color_limits"], (1.88, 1.925, 1.9985))):
+            return "the movie scale differs from MNE-Python source percentiles"
+        rows = [list(map(float, row.split())) for row in (work / "courses.txt").read_text().splitlines()]
         expected_rows = [[-0.1, 0, 0.5], [-0.096, -2, -1]]
         if (len(rows) != 2 or any(len(row) != 3 for row in rows)
                 or any(abs(a - b) > 1e-8 for row, expected_row in zip(rows, expected_rows)

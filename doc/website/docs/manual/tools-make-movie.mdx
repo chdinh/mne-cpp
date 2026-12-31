@@ -44,7 +44,7 @@ mne_make_movie [options]
 
 | Option | Description |
 |---|---|
-| `--subject <name>` | FreeSurfer subject name |
+| `--subject <name>` | FreeSurfer subject whose cortical mesh owns the STC vertex numbers. For inverse input, the tool uses the recorded subject when available and rejects mismatches. |
 | `--subjects-dir <dir>` | FreeSurfer `SUBJECTS_DIR` (default: `$SUBJECTS_DIR`) |
 | `--surface <name>` | Surface to render on (default: `inflated`) |
 | `--lh` | Left hemisphere only |
@@ -55,10 +55,13 @@ mne_make_movie [options]
 
 | Option | Description |
 |---|---|
+| `--auto-scale` | Choose one scale for the entire sequence using the 96th, 97.5th and 99.95th percentiles of absolute source values. Omit manual limits with this option. |
 | `--fthresh <value>` | Activation threshold (default: `3.0`) |
 | `--fmid <value>` | Mid-scale value (default: `6.0`) |
 | `--fmax <value>` | Maximum scale value (default: `10.0`) |
 | `--signed` | Show signed values (positive + negative) |
+
+Choose `--auto-scale` when you do not know the range of an STC. The tool uses all original time samples in the selected hemispheres, so cropping the time window or smoothing the display leaves the scale unchanged. With tied limits it separates them using the midpoint or, if all coincide, half the peak and the peak above zero. A completely silent estimate uses 0, 1 and 2. Use the same explicit limits across recordings when comparing their amplitudes.
 
 ### Output
 
@@ -80,14 +83,14 @@ mne_make_movie \
     --stcin sample-dSPM \
     --subject sample --subjects-dir $SUBJECTS_DIR \
     --tmin 0.050 --tmax 0.200 --tstep 0.010 \
-    --view lat --smooth 4 --png frames/sample-dSPM-
+    --lh --view lat --auto-scale --smooth 4 --png frames/sample-dSPM
 ```
 
 Then assemble a movie with `ffmpeg`:
 
 ```bash
 ffmpeg -framerate 10 -pattern_type glob \
-       -i 'frames/sample-dSPM-*.png' \
+       -i 'frames/sample-dSPM-lh-*.png' \
        -c:v libx264 -pix_fmt yuv420p sample-dSPM.mp4
 ```
 
@@ -98,6 +101,8 @@ ffmpeg -framerate 10 -pattern_type glob \
 - [mne_smooth](tools-smooth.mdx) — Spatial smoothing for cortical source estimates
 
 ## Check frames and time courses
+
+The JSON `color_limits` array gives the realized threshold, midpoint and maximum in the original STC units. It is empty for label-only output.
 
 Use `--json` to record output paths, hemispheres, the selected sample range
 and the actual interval between frames in seconds. Endpoints and step sizes
