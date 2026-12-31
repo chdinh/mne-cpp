@@ -68,6 +68,10 @@ void Coherency::calculateAbs(ConnectivityNetwork& finalNetwork,
 
     // Generate tapers
     const auto tapers = connectivitySettings.tapers(iSignalLength);
+    if (!detail::valid_spectral_trials(connectivitySettings.getTrialData(), tapers, iNfft)) {
+        mne::Log::warning("Check the FFT length, taper weights and channel and sample counts across trials.");
+        return;
+    }
 
     // Initialize vecPsdAvg and vecCsdAvg
     int iNRows = connectivitySettings.at(0).matData.rows();
@@ -119,6 +123,10 @@ void Coherency::calculateImag(ConnectivityNetwork& finalNetwork,
 
     // Generate tapers
     const auto tapers = connectivitySettings.tapers(iSignalLength);
+    if (!detail::valid_spectral_trials(connectivitySettings.getTrialData(), tapers, iNfft)) {
+        mne::Log::warning("Check the FFT length, taper weights and channel and sample counts across trials.");
+        return;
+    }
 
     // Initialize vecPsdAvg and vecCsdAvg
     int iNRows = connectivitySettings.at(0).matData.rows();
@@ -189,7 +197,7 @@ void Coherency::compute(ConnectivityData::IntermediateTrialData& inputData,
     if (!(weightPower > 0.0 && std::isfinite(weightPower))) {
         return;
     }
-    if (std::ssize(inputData.vecTapSpectra) != iNRows && !inputData.computeSpectra(tapers.first.view(), tapers.second.view(), iNfft)) {
+    if (std::ssize(inputData.vecTapSpectra) != iNRows && !inputData.computeSpectra(tapers.first.view(), tapers.second.view(), iNfft, true)) {
         return;
     }
 

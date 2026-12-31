@@ -80,6 +80,10 @@ ConnectivityNetwork PhaseLagIndex::calculate(ConnectivityData& connectivitySetti
 
     // Generate tapers
     const auto tapers = connectivitySettings.tapers(iSignalLength);
+    if (!detail::valid_spectral_trials(connectivitySettings.getTrialData(), tapers, iNfft)) {
+        mne::Log::warning("Check the FFT length, taper weights and channel and sample counts across trials.");
+        return finalNetwork;
+    }
 
     // Initialize
     int iNFreqs = int(floor(iNfft / 2.0)) + 1;
@@ -141,7 +145,7 @@ void PhaseLagIndex::compute(ConnectivityData::IntermediateTrialData& inputData,
     if (!(weightPower > 0.0 && std::isfinite(weightPower))) {
         return;
     }
-    if (std::ssize(inputData.vecTapSpectra) != iNRows && !inputData.computeSpectra(tapers.first.view(), tapers.second.view(), iNfft)) {
+    if (std::ssize(inputData.vecTapSpectra) != iNRows && !inputData.computeSpectra(tapers.first.view(), tapers.second.view(), iNfft, true)) {
         return;
     }
 

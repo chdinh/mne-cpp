@@ -49,8 +49,8 @@ public:
             tapers[1, j] = (j % 2 == 0 ? 0.5 : -0.5);
         }
         // A direct DFT of two channels with different means, including odd and even padded transforms.
-        for (int nfft : {4, 5, 8}) {
-            MNE_VERIFY(trial.computeSpectra(tapers.view(), weights.view(), nfft));
+        for (int nfft : {3, 4, 5, 8}) {
+            MNE_VERIFY(trial.computeSpectra(tapers.view(), weights.view(), nfft, true));
             MNE_COMPARE(static_cast<int>(trial.vecTapSpectra.size()), 2);
             for (int channel = 0; channel < 2; ++channel) {
                 const auto& spectrum = trial.vecTapSpectra[channel];
@@ -58,7 +58,7 @@ public:
                 for (int k = 0; k < 2; ++k) {
                     for (int bin = 0; bin <= nfft / 2; ++bin) {
                         std::complex<double> expected{};
-                        for (int j = 0; j < 4; ++j) {
+                        for (int j = 0; j < std::min(4, nfft); ++j) {
                             const double centered = trial.matData(channel, j) - (channel == 0 ? 5.0 : 3.0);
                             expected += centered * tapers[k, j] * std::polar(1.0, -2.0 * std::numbers::pi * j * bin / nfft);
                         }

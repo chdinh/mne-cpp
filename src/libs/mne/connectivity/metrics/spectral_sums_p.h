@@ -17,11 +17,30 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cmath>
 #include <complex>
 #include <cstddef>
 
 namespace mne::detail
 {
+
+/** Reject incompatible trials before launching workers or accumulating partial sums. @since 3.0.0 */
+template<typename Trials, typename Tapers>
+bool valid_spectral_trials(const Trials& trials, const Tapers& tapers, int nfft)
+{
+    const double norm = tapers.second.norm();
+    if (trials.empty() || nfft <= 0 || !(norm > 0.0 && std::isfinite(norm * norm)) ||
+        tapers.first.extent(0) != tapers.second.size() || tapers.first.extent(1) == 0) {
+        return false;
+    }
+    const auto rows = trials.front().matData.rows();
+    for (const auto& trial : trials) {
+        if (rows <= 0 || trial.matData.rows() != rows || static_cast<std::size_t>(trial.matData.cols()) != tapers.first.extent(1)) {
+            return false;
+        }
+    }
+    return true;
+}
 
 /**
  * Compute the upper triangle of a one-sided cross-spectrum for one seed. The spectra already

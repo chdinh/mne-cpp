@@ -349,21 +349,24 @@ std::pair<mne::Matrix<double>, mne::Vector<double>> ConnectivityData::tapers(int
 
 //=============================================================================================================
 
-bool ConnectivityData::IntermediateTrialData::computeSpectra(MatrixView<const double> windows, VectorView<const double> weights, int nfft)
+bool ConnectivityData::IntermediateTrialData::computeSpectra(MatrixView<const double> windows, VectorView<const double> weights, int nfft, bool truncate)
 {
     vecTapSpectra.clear();
-    if (matData.cols() == 0 || windows.extent(0) != weights.size() || matData.cols() != static_cast<Index>(windows.extent(1)) || nfft < matData.cols()) {
+    if (matData.cols() == 0 || windows.extent(0) != weights.size() || matData.cols() != static_cast<Index>(windows.extent(1)) || nfft <= 0 || (!truncate && nfft < matData.cols())) {
         return false;
     }
-    mne::Matrix<double> centered(matData.rows(), matData.cols());
+    // Match rfft(x * window, n=nfft). Center over the full epoch before truncating.
+    const auto length = std::min<Index>(nfft, matData.cols());
+    mne::Matrix<double> centered(matData.rows(), length);
     const VectorXd means = matData.rowwise().mean();
-    for (Index j = 0; j < matData.cols(); ++j) {
+    for (Index j = 0; j < length; ++j) {
         for (Index i = 0; i < matData.rows(); ++i) {
             centered[i, j] = matData(i, j) - means[i];
         }
     }
     // Trials already run in parallel. Reuse one FFT plan across every channel here.
-    vecTapSpectra = Multitaper::computeTaperedSpectraMatrix(centered.view(), windows, nfft, false);
+    const MatrixView<const double> prefix(windows.data_handle(), windows.extent(0), static_cast<std::size_t>(length));
+    vecTapSpectra = Multitaper::computeTaperedSpectraMatrix(centered.view(), prefix, nfft, false);
     for (auto& spectrum : vecTapSpectra) {
         for (std::size_t bin = 0; bin < spectrum.extent(1); ++bin) {
             for (std::size_t k = 0; k < weights.size(); ++k) {

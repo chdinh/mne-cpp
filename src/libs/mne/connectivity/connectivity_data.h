@@ -118,10 +118,11 @@ public:
          * @param[in] windows Taper by sample, matching the trial length.
          * @param[in] weights One amplitude weight per taper.
          * @param[in] nfft Transform size including zero padding.
+         * @param[in] truncate Permit a shorter FFT, keeping the first nfft samples after demeaning and tapering.
          * @return Whether spectra are available for the supplied trial.
          * @since 3.0.0
          */
-        CONNECTIVITYSHARED_EXPORT bool computeSpectra(MatrixView<const double> windows, VectorView<const double> weights, int nfft);
+        CONNECTIVITYSHARED_EXPORT bool computeSpectra(MatrixView<const double> windows, VectorView<const double> weights, int nfft, bool truncate = false);
         std::vector<std::pair<int, Eigen::MatrixXcd>> vecPairCsd;
         std::vector<std::pair<int, Eigen::MatrixXcd>> vecPairCsdNormalized;
         std::vector<std::pair<int, Eigen::MatrixXd>> vecPairCsdImagSign;
