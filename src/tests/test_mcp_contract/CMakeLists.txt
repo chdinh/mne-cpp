@@ -2,7 +2,7 @@
 # Copyright (c) 2026 MNE-CPP Authors
 #   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
-# The MCP contract of every application (D40, D50): each one started headless through mne_mcp, every command of its
+# The MCP contract of every application (D40, D50): each one started headless through mne mcp, every command of its
 # registry listed with its description and schema, run with the examples of the registry, refused with invalid
 # parameters (a structured error with a hint, no change), undone and redone where it is undoable, its job cancelled,
 # and agents observing a user's instance until the user grants them to act. One test per application, each with the
@@ -20,7 +20,7 @@ mne_add_test(${PROJECT_NAME}_analyze
     COMMAND $<TARGET_FILE:${PROJECT_NAME}> analyze
     LABELS integration
     TIMEOUT 3600
-    REQUIRES_TARGETS mne_mcp mne_analyze
+    REQUIRES_TARGETS mne_dispatcher mne_analyze
     REQUIRES_DATA ${SAMPLE}/sample_audvis_raw.fif ${SAMPLE}/sample_audvis-ave.fif ${SAMPLE}/sample_audvis-meg-oct-6-meg-inv.fif
                   MNE-sample-data/subjects/sample/bem/sample-5120-bem-sol.fif MNE-sample-data/SSS/sss_cal_mgh.dat
                   mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif)
@@ -28,41 +28,41 @@ mne_add_test(${PROJECT_NAME}_anonymize
     COMMAND $<TARGET_FILE:${PROJECT_NAME}> anonymize
     LABELS integration
     TIMEOUT 600
-    REQUIRES_TARGETS mne_mcp mne_anonymize_gui
+    REQUIRES_TARGETS mne_dispatcher mne_anonymize_gui
     REQUIRES_DATA ${SAMPLE}/sample_audvis_raw.fif)
 mne_add_test(${PROJECT_NAME}_browse
     COMMAND $<TARGET_FILE:${PROJECT_NAME}> browse
     LABELS integration
     TIMEOUT 1025
-    REQUIRES_TARGETS mne_mcp mne_browse
+    REQUIRES_TARGETS mne_dispatcher mne_browse
     REQUIRES_DATA ${SAMPLE}/sample_audvis_raw.fif ${SAMPLE}/sample_audvis-ave.fif ${SAMPLE}/sample_audvis_ecg-proj.fif)
 mne_add_test(${PROJECT_NAME}_inspect
     COMMAND $<TARGET_FILE:${PROJECT_NAME}> inspect
     LABELS integration
     TIMEOUT 1210
-    REQUIRES_TARGETS mne_mcp mne_inspect
+    REQUIRES_TARGETS mne_dispatcher mne_inspect
     REQUIRES_DATA ${SAMPLE}/sample_audvis_raw.fif ${SAMPLE}/sample_audvis-ave.fif ${SAMPLE}/sample_audvis-meg-oct-6-meg-inv.fif
                   mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif)
 mne_add_test(${PROJECT_NAME}_digitize
     COMMAND $<TARGET_FILE:${PROJECT_NAME}> digitize
     LABELS integration
     TIMEOUT 605
-    REQUIRES_TARGETS mne_mcp mne_digitize
+    REQUIRES_TARGETS mne_dispatcher mne_digitize
     REQUIRES_DATA ${SAMPLE}/sample_audvis_raw.fif ${SAMPLE}/sample_audvis_raw-trans.fif MNE-sample-data/subjects/sample/bem/sample-head.fif)
 mne_add_test(${PROJECT_NAME}_launcher
     COMMAND $<TARGET_FILE:${PROJECT_NAME}> launcher
     LABELS integration
     TIMEOUT 945
-    REQUIRES_TARGETS mne_mcp mne_launcher_gui)
+    REQUIRES_TARGETS mne_dispatcher mne_launcher_gui)
 mne_add_test(${PROJECT_NAME}_scan
     COMMAND $<TARGET_FILE:${PROJECT_NAME}> scan
     LABELS integration
     TIMEOUT 720
-    REQUIRES_TARGETS mne_mcp mne_scan
+    REQUIRES_TARGETS mne_dispatcher mne_scan
     REQUIRES_DATA ${SAMPLE}/sample_audvis_raw.fif ${SAMPLE}/sample_audvis_raw-trans.fif MNE-sample-data/subjects/sample/bem/sample-head.fif)
 # Each test above is a visible skip without its application; the executable needs only the gateway
 set(MNE_TEST_SKIPPED FALSE)
-if(NOT TARGET mne_mcp)
+if(NOT TARGET mne_dispatcher)
     set(MNE_TEST_SKIPPED TRUE)
 endif()
 if(MNE_TEST_SKIPPED)
@@ -79,7 +79,7 @@ endif()
 get_filename_component(MNE_CONTRACT_APPS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../apps" ABSOLUTE)
 target_compile_definitions(${PROJECT_NAME} PRIVATE MNE_CONTRACT_APPS_DIR="${MNE_CONTRACT_APPS_DIR}")
 # The test starts the gateway and the applications
-add_dependencies(${PROJECT_NAME} mne_mcp)
+add_dependencies(${PROJECT_NAME} mne_dispatcher)
 foreach(target IN ITEMS mne_analyze mne_inspect mne_browse mne_anonymize_gui mne_digitize mne_launcher_gui mne_scan)
     if(TARGET ${target})
         add_dependencies(${PROJECT_NAME} ${target})

@@ -195,10 +195,11 @@ public:
     Gateway(Gateway&&) = delete;
     Gateway& operator=(Gateway&&) = delete;
 
-    /** Starts mne_mcp with @p arguments in @p options (its working folder, which the applications it starts inherit). */
-    [[nodiscard]] bool start(const StringList& arguments, ProcessOptions options)
+    /** Starts the installed mne mcp command with @p arguments in @p options (its working folder, which the applications it starts inherit). */
+    [[nodiscard]] bool start(StringList arguments, ProcessOptions options)
     {
-        m_process = std::make_unique<mne::test::ChildProcess>(program("mne_mcp"), arguments, std::move(options), mne::test::ChildInput::Writable);
+        arguments.insert(arguments.begin(), "mcp");
+        m_process = std::make_unique<mne::test::ChildProcess>(program("mne"), arguments, std::move(options), mne::test::ChildInput::Writable);
         if (!m_process->wait_for_started(10s)) {
             return false;
         }
