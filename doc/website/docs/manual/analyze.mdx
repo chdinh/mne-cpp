@@ -1358,7 +1358,20 @@ The `-seed33.onnx` export exercises the pipeline, not pretrained decoding accura
 
 ### Inspect a sensor map
 
-Set `map_feature` to a zero-based embedding index before decoding. The returned `sensor_map.sensors`
+To inspect a feature in the window, open **Workspace → Foundation models → Decode events from a recording**.
+Choose the raw FIF and local encoder ONNX. For **Events JSON**, save the example parameters above with
+`condition_ids`, `training`, `held_out` and optional `shrinkage`. Paths and overwrite requests in this file are
+ignored. Enter a new probe filename ending in `.json`, choose a zero-based **Feature index** and select
+**Decode and show map**. Cancel before the computation finishes to leave the destination untouched.
+
+**Sensor embeddings** shows the axial MNI305 projection, with anterior at the top and left on the left.
+Each dot is a sensor. The initial selection has the largest absolute feature value for that event.
+Click a dot to read its signed value and X, Y and Z in millimetres. Click again to cycle through
+sensors at the same location. **Previous** and **Next** switch held-out events on a common scale
+from blue (negative) through grey (zero) to red (positive). These are dimensionless model features.
+The map does not estimate cortical activity.
+
+For automation, set `map_feature` to a zero-based embedding index before decoding. The returned `sensor_map.sensors`
 lists the ordered channel names and their `position_m` coordinates in MNI305 metres, using the encoder’s
 fsaverage alignment. The map requires valid positions for every channel. Each held-out event contains
 its original `sample` and one dimensionless value per sensor. The value averages the two half-second

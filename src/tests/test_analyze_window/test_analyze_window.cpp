@@ -1070,6 +1070,66 @@ int main()
         CHECK(false);
     }
 
+#ifdef UBM_TEST_ENCODER
+    if (workspace()) {
+        const std::string id = "analyze.ubm.decode";
+        const auto command = application.registry().find(id);
+        CHECK(command && application.computes(id));
+        workspace()->set_value("workspace.section", std::string("Foundation models"));
+        frame.update(now_ms());
+        workspace()->set_value("workspace.operation", id);
+        frame.update(now_ms());
+        const auto probe = dir.path() / "sensor-probe.json";
+        const auto plan = dir.path() / "events.json";
+        workspace()->set_value(id + "|raw", utf8_from_path(resource_path("data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif")));
+        workspace()->set_value(id + "|model", std::string(UBM_TEST_ENCODER));
+        workspace()->set_value(id + "|plan", utf8_from_path(plan));
+        workspace()->set_value(id + "|file", utf8_from_path(probe));
+        workspace()->trigger(id + "|run");
+        CHECK(!std::filesystem::exists(probe) && workspace()->get<std::string>("workspace.score").contains("events JSON"));
+        auto events = command->examples.front();
+        events["file"] = utf8_from_path(dir.path() / "unexpected.json");
+        events["overwrite"] = true;
+        std::ofstream(plan) << JSONDocument(events).to_json();
+        workspace()->trigger(id + "|run");
+        CHECK(pump(frame, [&] { return job_ended() && application.jobs().back().command == id; }, 120s));
+        CHECK(std::filesystem::is_regular_file(probe) && !std::filesystem::exists(dir.path() / "unexpected.json"));
+        const auto selected = frame.inspect()["state"]["sensor_map"].to_object();
+        CHECK(selected["sample"].to_integer() == 110574 && selected["sensor"].to_string() == "EEG 002");
+        CHECK(std::abs(selected["position_m"][0].to_double() + 0.01343359) < 1e-6);
+        CHECK(std::abs(selected["value"].to_double() - 1.5440856) < 1e-4);
+        if (frame.workspace().tile("sensor_map")) {
+            shoot(application, frame, "mne_analyze_ubm_sensors", "sensor_map", 700, 500);
+            AnalyzeSensorMap display;
+            display.resize(700, 500);
+            CHECK(display.load(application.jobs().back().result));
+            CHECK(display.press({660, 18}, Modifier::None));
+            // MNE-Python: the strongest magnitude is a negative excursion, distinct from the positive peak at EEG 053.
+            CHECK(display.selection()["sensor"].to_string() == "EEG 017");
+            CHECK(std::abs(display.selection()["value"].to_double() + 0.7194132176) < 1e-4);
+            CHECK(std::abs(display.selection()["position_m"][0].to_double() + 0.08083720) < 1e-6);
+            CHECK(display.selection()["sample"].to_integer() == 116527);
+            CHECK(display.press({15, 18}, Modifier::None));
+            CHECK(display.selection()["sample"].to_integer() == 110574);
+            CHECK(!display.press({15, 18}, Modifier::None));
+            CHECK(!display.load(JSONObject{{"sensor_map", JSONObject{{"frame", "head"}}}}));
+            CHECK(display.selection()["sample"].to_integer() == 110574);
+            // Co-located MEG sensors must all be selectable at the same projected position.
+            const auto channel = [](const char* name) {
+                return JSONObject{{"name", name}, {"position_m", JSONArray{0.1, 0.0, 0.03}}};
+            };
+            const JSONObject map{{"feature", 2}, {"frame", "MNI305"}, {"sensors", JSONArray{channel("MEG 0111"), channel("MEG 0112"), channel("MEG 0113")}}, {"events", JSONArray{JSONObject{{"sample", 17}, {"values", JSONArray{0.3, -0.2, 0.1}}}}}};
+            CHECK(display.load(JSONObject{{"sensor_map", map}}));
+            for (const auto* expected : {"MEG 0112", "MEG 0113", "MEG 0111"}) {
+                CHECK(display.press({512, 241}, Modifier::None));
+                CHECK(display.selection()["sensor"].to_string() == expected);
+            }
+        } else {
+            CHECK(false);
+        }
+    }
+#endif
+
     // The dark theme
     CHECK(application.run("view.theme", JSONObject{{"theme", "dark"}}).has_value() && frame.theme().name == "Dark");
     CHECK(window.chrome_command("step.results"));

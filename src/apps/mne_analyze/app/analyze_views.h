@@ -30,6 +30,7 @@
 //=============================================================================================================
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -300,6 +301,53 @@ private:
     viz::Theme m_theme;
     double m_width = 600.0;
     double m_height = 400.0;
+};
+
+//=============================================================================================================
+/**
+ * @brief Held-out sensor embeddings in an axial MNI305 projection, with one colour scale across events.
+ * @since 3.0.0
+ */
+class AnalyzeSensorMap : public viz::SceneFigure
+{
+public:
+    /** @return Whether every event in the decode result has one finite value per positioned sensor. @since 3.0.0 */
+    bool load(const JSONValue& report);
+
+    /** Apply the window theme. @since 3.0.0 */
+    void set_theme(const viz::Theme& theme);
+
+    /** @return The selected event, sensor and value in original sample coordinates. @since 3.0.0 */
+    [[nodiscard]] JSONObject selection() const;
+
+    viz::Rect bounds() const override;
+    void resize(double width, double height) override;
+    void draw(viz::Canvas& canvas, const viz::TextMetrics& metrics, const viz::Font& font) const override;
+    bool press(viz::Point point, viz::Modifier modifiers) override;
+
+private:
+    struct Sensor
+    {
+        std::string name;
+        double x, y, z;
+    };
+    struct Event
+    {
+        std::int64_t sample;
+        std::vector<double> values;
+    };
+    viz::Point project(const Sensor& sensor) const;
+    void select_event(std::size_t event);
+
+    viz::Theme m_theme;
+    viz::Rect m_area{0, 0, 700, 500};
+    std::vector<Sensor> m_sensors;
+    std::vector<Event> m_events;
+    std::size_t m_current = 0;
+    std::size_t m_selected = 0;
+    int m_feature = 0;
+    double m_limit = 0;
+    double m_extent = 0;
 };
 
 //=============================================================================================================

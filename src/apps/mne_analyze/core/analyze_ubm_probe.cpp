@@ -23,6 +23,7 @@
 #include <mne/dsp/dsp.h>
 #include <mne/io/io.h>
 #include <mne/ml/ml.h>
+#include <mne/viz/viz.h>
 #include <mne/ml/universal_brain_encoder.h>
 #include <mne/ml/decoding/universal_brain_probe_p.h>
 #ifdef MNE_ANALYZE_HAS_ONNX
@@ -40,6 +41,7 @@
 #include <fstream>
 #include <format>
 #include <limits>
+#include <memory>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -109,7 +111,39 @@ struct EventSet
     }
 };
 
-CommandOutcome fit_evaluate_export(const JSONObject& params, std::int64_t trainingEnd = 0)
+CommandOutcome save_probe(const JSONObject& params, const std::string& bytes, JSONValue report)
+{
+    // No directories or files until both splits have passed. Reserve new destinations exclusively even after the existence check.
+    const auto file = analyze_output_file(params, {});
+    if (!file) {
+        return std::unexpected(file.error());
+    }
+    std::error_code error;
+    const auto status = std::filesystem::symlink_status(*file, error);
+    if (status.type() != std::filesystem::file_type::not_found && !std::filesystem::is_regular_file(status)) {
+        return std::unexpected(CommandError{"io_error", "Not a regular probe destination", "Give a new file or a regular file, not a link."});
+    }
+    const bool overwrite = params["overwrite"].to_bool();
+    if (overwrite && std::filesystem::is_regular_file(status)) {
+        for (const char* key : {"raw", "model"}) {
+            if (params.contains(key) && std::filesystem::equivalent(*file, path_from_utf8(params[key].to_string()), error)) {
+                return std::unexpected(CommandError{"invalid_params", "The probe would replace an input.", "Choose a different .json destination."});
+            }
+        }
+        if (std::filesystem::hard_link_count(*file, error) != 1 || error) {
+            return std::unexpected(CommandError{"io_error", "Cannot overwrite a shared or inaccessible file.", "Choose a new .json destination."});
+        }
+    }
+    std::ofstream output(*file, std::ios::binary | (overwrite ? std::ios::trunc : std::ios::noreplace));
+    output << bytes;
+    output.close();
+    if (!output) {
+        return std::unexpected(CommandError{"io_error", "Could not write the frozen probe", "Choose a writable .json output file."});
+    }
+    return report;
+}
+
+CommandOutcome fit_evaluate(const JSONObject& params, std::string& bytes, std::int64_t trainingEnd = 0)
 {
     const auto& train = params["training"];
     const auto& test = params["held_out"];
@@ -151,24 +185,7 @@ CommandOutcome fit_evaluate_export(const JSONObject& params, std::int64_t traini
         }
         decisions.append(JSONObject{{"sample", decision.sample}, {"actual", decision.actual}, {"predicted", decision.predicted}, {"scores", std::move(scores)}});
     }
-    // No directories or files until both splits have passed. Reserve new destinations exclusively even after the existence check.
-    const auto file = analyze_output_file(params, {});
-    if (!file) {
-        return std::unexpected(file.error());
-    }
-    std::error_code error;
-    const auto status = std::filesystem::symlink_status(*file, error);
-    if (status.type() != std::filesystem::file_type::not_found && !std::filesystem::is_regular_file(status)) {
-        return std::unexpected(CommandError{"io_error", "Not a regular probe destination", "Give a new file or a regular file, not a link."});
-    }
-    const auto bytes = probe->toJson();
-    const bool overwrite = params["overwrite"].to_bool();
-    std::ofstream output(*file, std::ios::binary | (overwrite ? std::ios::trunc : std::ios::noreplace));
-    output << bytes;
-    output.close();
-    if (!output) {
-        return std::unexpected(CommandError{"io_error", "Could not write the frozen probe", "Choose a writable .json output file."});
-    }
+    bytes = probe->toJson();
     JSONArray anchors;
     for (const auto& event : training.events) {
         anchors.append(JSONObject{{"sample", event.trial.sample}, {"condition_id", event.conditionId}});
@@ -238,7 +255,9 @@ CommandEntry mne::analyze_ubm_probe_command()
     entry.effects = EffectWriteFile;
     entry.examples = {synthetic_example()};
     entry.handler = [](const JSONObject& params) {
-        return fit_evaluate_export(params);
+        std::string bytes;
+        auto report = fit_evaluate(params, bytes);
+        return report ? save_probe(params, bytes, std::move(*report)) : std::move(report);
     };
     return entry;
 }
@@ -305,7 +324,7 @@ std::expected<JSONArray, CommandError> encode_events(UniversalBrainEncoder& enco
     return events;
 }
 
-CommandOutcome decode_recording(const JSONObject& params)
+CommandOutcome decode_recording(const JSONObject& params, std::string& bytes)
 {
     const auto& training = params["training"];
     const auto& held = params["held_out"];
@@ -396,7 +415,7 @@ CommandOutcome decode_recording(const JSONObject& params)
     auto fit = params;
     fit["training"] = split(*trainRows);
     fit["held_out"] = split(*heldRows);
-    auto result = fit_evaluate_export(fit, boundary);
+    auto result = fit_evaluate(fit, bytes, boundary);
     if (!result) {
         return result;
     }
@@ -458,6 +477,37 @@ CommandEntry mne::analyze_ubm_decode_command()
         return rows;
     };
     entry.examples = {JSONObject{{"raw", "MEG/sample/sample_audvis_raw.fif"}, {"model", "universal-brain-xtiny-eeg-fp32.onnx"}, {"file", "audvis-probe.json"}, {"condition_ids", JSONArray{1, 2, 3, 4}}, {"training", JSONObject{{"begin", 25800}, {"end", 90000}, {"events", events({28771, 34532, 39926, 45860, 51881, 57612, 63069, 69063})}}}, {"held_out", JSONObject{{"begin", 108000}, {"end", 150000}, {"events", events({110574, 116527, 121800, 127705})}}}}};
-    entry.handler = decode_recording;
+    entry.handler = [](const JSONObject& params) -> CommandOutcome {
+        auto plan = analyze_ubm_decode_plan(params);
+        if (const auto computed = plan.compute(); !computed) {
+            return std::unexpected(computed.error());
+        }
+        return plan.commit();
+    };
     return entry;
+}
+
+//=============================================================================================================
+
+viz::ComputePlan mne::analyze_ubm_decode_plan(const JSONObject& params)
+{
+    struct Result
+    {
+        std::string probe;
+        JSONValue report;
+    };
+    auto result = std::make_shared<Result>();
+    viz::ComputePlan plan;
+    plan.compute = [params, result]() -> std::expected<void, CommandError> {
+        auto report = decode_recording(params, result->probe);
+        if (!report) {
+            return std::unexpected(report.error());
+        }
+        result->report = std::move(*report);
+        return {};
+    };
+    plan.commit = [params, result]() {
+        return save_probe(params, result->probe, std::move(result->report));
+    };
+    return plan;
 }

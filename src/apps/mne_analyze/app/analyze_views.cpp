@@ -1465,6 +1465,216 @@ bool AnalyzeDipoleFigure::press(Point point, Modifier /*modifiers*/)
 
 //=============================================================================================================
 
+bool AnalyzeSensorMap::load(const JSONValue& report)
+{
+    const auto& map = report["sensor_map"];
+    const auto feature = map["feature"].to_int(-1);
+    if (map["frame"].to_string() != "MNI305" || !map["feature"].is_integer() || feature < 0 || !map["events"].is_array() || !map["sensors"].is_array()) {
+        return false;
+    }
+    std::vector<Sensor> sensors;
+    std::vector<Event> events;
+    std::set<std::string> names;
+    double limit = 0.0;
+    double extent = 0.0;
+    for (const auto& channel : map["sensors"].to_array()) {
+        const auto& p = channel["position_m"];
+        const auto name = channel["name"].to_std_string();
+        if (name.empty() || !names.insert(name).second || !p.is_array() || p.to_array().size() != 3) {
+            return false;
+        }
+        for (const auto& coord : p.to_array()) {
+            if (!coord.is_number() || !std::isfinite(coord.to_double())) {
+                return false;
+            }
+        }
+        sensors.push_back({name, p[0].to_double(), p[1].to_double(), p[2].to_double()});
+        extent = std::max({extent, std::abs(sensors.back().x), std::abs(sensors.back().y)});
+    }
+    if (sensors.empty() || extent == 0.0) {
+        return false;
+    }
+    for (const auto& row : map["events"].to_array()) {
+        const auto sample = row["sample"].to_integer(-1);
+        if (!row["sample"].is_integer() || sample < 0 || (!events.empty() && sample <= events.back().sample) || !row["values"].is_array() || row["values"].to_array().size() != sensors.size()) {
+            return false;
+        }
+        Event event{sample, {}};
+        for (const auto& value : row["values"].to_array()) {
+            if (!value.is_number() || !std::isfinite(value.to_double())) {
+                return false;
+            }
+            event.values.push_back(value.to_double());
+            limit = std::max(limit, std::abs(event.values.back()));
+        }
+        events.push_back(std::move(event));
+    }
+    if (events.empty()) {
+        return false;
+    }
+    m_sensors = std::move(sensors);
+    m_events = std::move(events);
+    m_feature = feature;
+    m_limit = limit;
+    m_extent = extent;
+    select_event(0);
+    return true;
+}
+
+//=============================================================================================================
+
+void AnalyzeSensorMap::select_event(std::size_t event)
+{
+    m_current = event;
+    const auto& values = m_events[event].values;
+    m_selected = static_cast<std::size_t>(std::ranges::max_element(values, {}, [](double v) { return std::abs(v); }) - values.begin());
+    changed();
+}
+
+//=============================================================================================================
+
+void AnalyzeSensorMap::set_theme(const Theme& theme)
+{
+    m_theme = theme;
+    changed();
+}
+
+//=============================================================================================================
+
+JSONObject AnalyzeSensorMap::selection() const
+{
+    if (m_events.empty()) {
+        return {};
+    }
+    const auto& sensor = m_sensors[m_selected];
+    const auto& event = m_events[m_current];
+    return JSONObject{{"sample", event.sample}, {"feature", m_feature}, {"sensor", sensor.name}, {"position_m", JSONArray{sensor.x, sensor.y, sensor.z}}, {"value", event.values[m_selected]}};
+}
+
+//=============================================================================================================
+
+Rect AnalyzeSensorMap::bounds() const
+{
+    return m_area;
+}
+
+//=============================================================================================================
+
+void AnalyzeSensorMap::resize(double width, double height)
+{
+    if (width != m_area.width || height != m_area.height) {
+        m_area = {0, 0, width, height};
+        changed(Change::Bounds);
+    }
+}
+
+//=============================================================================================================
+
+Point AnalyzeSensorMap::project(const Sensor& sensor) const
+{
+    const double radius = std::min(m_area.width - 92.0, m_area.height - 176.0) / 2.0;
+    return {m_area.width / 2.0 + sensor.x / m_extent * radius, (m_area.height - 18.0) / 2.0 - sensor.y / m_extent * radius};
+}
+
+//=============================================================================================================
+
+bool AnalyzeSensorMap::press(Point point, Modifier)
+{
+    if (m_events.empty() || !m_area.contains(point) || m_area.width < 340 || m_area.height < 270) {
+        return false;
+    }
+    if (point.y <= 42.0) {
+        if (point.x < 94 && m_current > 0) {
+            select_event(m_current - 1);
+            return true;
+        }
+        if (point.x > m_area.width - 94 && m_current + 1 < m_events.size()) {
+            select_event(m_current + 1);
+            return true;
+        }
+        return false;
+    }
+    // A Neuromag triplet can share a projected position. Repeated clicks cycle the tied sensors.
+    double best = 12.0;
+    auto selected = m_selected;
+    for (std::size_t step = 1; step <= m_sensors.size(); ++step) {
+        const auto i = (m_selected + step) % m_sensors.size();
+        const auto p = project(m_sensors[i]);
+        const auto distance = std::hypot(p.x - point.x, p.y - point.y);
+        if (distance < best) {
+            selected = i;
+            best = distance;
+        }
+    }
+    if (best == 12.0) {
+        return false;
+    }
+    m_selected = selected;
+    changed();
+    return true;
+}
+
+//=============================================================================================================
+
+void AnalyzeSensorMap::draw(Canvas& canvas, const TextMetrics& metrics, const Font&) const
+{
+    canvas.set_antialiasing(true);
+    canvas.fill_rect(m_area, Brush::solid(m_theme.surface));
+    const auto w = m_area.width;
+    const auto h = m_area.height;
+    if (m_events.empty() || w < 340 || h < 270) {
+        ChromePainter(canvas, m_theme, metrics).empty_state(m_area, Icon::Topomap, m_events.empty() ? "No sensor map" : "Enlarge the sensor view", m_events.empty() ? "Run Decode events from a recording with a map feature." : "Use a wider or taller tile to inspect the sensors.");
+        return;
+    }
+    const auto& row = m_events[m_current];
+    const auto& sensor = m_sensors[m_selected];
+    const auto text = [&](Rect box, const std::string& value, Color color, bool bold = false) {
+        const auto font = m_theme.font(m_theme.small_font_size, bold);
+        canvas.set_font(font);
+        canvas.set_pen(color);
+        canvas.draw_text(box, Align::Center, value);
+    };
+    text({0, 8, 94, 28}, "‹ Previous", m_current ? m_theme.accent : m_theme.muted_text, true);
+    text({w - 94, 8, 94, 28}, "Next ›", m_current + 1 < m_events.size() ? m_theme.accent : m_theme.muted_text, true);
+    text({94, 8, w - 188, 28}, std::format("Event {} of {}", m_current + 1, m_events.size()), m_theme.text, true);
+    text({0, 34, w, 18}, std::format("Sample {}   ·   Feature {}   ·   MNI305", row.sample, m_feature), m_theme.muted_text);
+    const auto centre = project({"", 0, 0, 0});
+    const auto r = project({"", m_extent, 0, 0}).x - centre.x;
+    canvas.set_pen(Pen{m_theme.separator, 1, LineStyle::Dash});
+    canvas.draw_line({centre.x - r, centre.y}, {centre.x + r, centre.y});
+    canvas.draw_line({centre.x, centre.y - r}, {centre.x, centre.y + r});
+    text({centre.x - 12, centre.y - r - 24, 24, 16}, "A", m_theme.muted_text);
+    text({centre.x - 12, centre.y + r + 8, 24, 16}, "P", m_theme.muted_text);
+    text({centre.x - r - 34, centre.y - 8, 24, 16}, "L", m_theme.muted_text);
+    text({centre.x + r + 10, centre.y - 8, 24, 16}, "R", m_theme.muted_text);
+    const auto colour = [](double fraction) {
+        const auto alpha = static_cast<std::uint8_t>(std::round(255 * std::abs(fraction)));
+        return blend_over(Color{230, 233, 236}, with_alpha(fraction < 0 ? Color{30, 95, 173} : Color{188, 49, 42}, alpha));
+    };
+    const double size = std::clamp(r / (m_sensors.size() > 100 ? 24 : 18), 2.0, 8.0);
+    // Draw the selected point last so that a coincident sensor cannot hide its value.
+    for (std::size_t i = 0; i <= m_sensors.size(); ++i) {
+        if (i == m_selected) {
+            continue;
+        }
+        const bool active = i == m_sensors.size();
+        const auto index = active ? m_selected : i;
+        canvas.set_pen(Pen{active ? m_theme.text : m_theme.border_strong, active ? 2.0 : 0.8});
+        canvas.set_brush(Brush::solid(colour(m_limit > 0 ? row.values[index] / m_limit : 0)));
+        const auto radius = size + (active ? 2.0 : 0.0);
+        canvas.draw_ellipse(project(m_sensors[index]), radius, radius);
+    }
+    text({0, h - 70, w, 20}, std::format("{}    {:+.4g}", sensor.name, row.values[m_selected]), m_theme.text, true);
+    text({0, h - 50, w, 18}, std::format("X {:.1f}    Y {:.1f}    Z {:.1f} mm", sensor.x * 1000, sensor.y * 1000, sensor.z * 1000), m_theme.muted_text);
+    for (int i = 0; i <= 150; ++i) {
+        canvas.fill_rect({std::floor(w / 2) - 75 + i, std::floor(h) - 20, 1.0, 8}, Brush::solid(colour(m_limit > 0 ? (i - 75) / 75.0 : 0)));
+    }
+    text({w / 2 - 158, h - 26, 78, 20}, std::format("{:.3g}", m_limit == 0 ? 0 : -m_limit), m_theme.text);
+    text({w / 2 + 80, h - 26, 78, 20}, std::format("{:.3g}", m_limit), m_theme.text);
+}
+
+//=============================================================================================================
+
 AnalyzeCookbookFigure::AnalyzeCookbookFigure(AnalyzeSession& session)
 : m_session(session)
 , m_theme(Theme::light(ThemeAccent::Magenta))

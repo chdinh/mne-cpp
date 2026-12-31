@@ -356,6 +356,8 @@ private:
     std::unique_ptr<viz::FigureView> m_mriView;
     std::unique_ptr<AnalyzeEvokedFigure> m_evokedFigure;
     std::unique_ptr<viz::FigureView> m_evokedView;
+    std::unique_ptr<AnalyzeSensorMap> m_sensorMap;
+    std::unique_ptr<viz::FigureView> m_sensorMapView;
     std::unique_ptr<AnalyzeLabelFigure> m_labelFigure;
     std::unique_ptr<viz::FigureView> m_labelView;
     std::unique_ptr<AnalyzeDipoleFigure> m_dipoleFigure;

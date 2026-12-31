@@ -329,6 +329,8 @@ AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, 
     m_mriView = std::make_unique<FigureView>(*m_mriFigure, m_theme);
     m_evokedFigure = std::make_unique<AnalyzeEvokedFigure>(session);
     m_evokedView = std::make_unique<FigureView>(*m_evokedFigure, m_theme);
+    m_sensorMap = std::make_unique<AnalyzeSensorMap>();
+    m_sensorMapView = std::make_unique<FigureView>(*m_sensorMap, m_theme);
     m_labelFigure = std::make_unique<AnalyzeLabelFigure>(session);
     m_labelView = std::make_unique<FigureView>(*m_labelFigure, m_theme);
     m_dipoleFigure = std::make_unique<AnalyzeDipoleFigure>(session);
@@ -344,7 +346,7 @@ AnalyzeWindow::AnalyzeWindow(ApplicationFrame& frame, Application& application, 
     m_timelineView = std::make_unique<FigureView>(*m_timeline, inspector_theme(m_theme));
     m_structure = std::make_shared<AnalyzeStructurePanel>();
     m_structureView = std::make_unique<PanelView>(m_structure, inspector_theme(m_theme));
-    for (RenderSurfaceClient* client : std::initializer_list<RenderSurfaceClient*>{m_mriView.get(), m_evokedView.get(), m_labelView.get(), m_dipoleView.get(), m_structureView.get(), m_cookbookView.get(), m_timelineView.get(), m_brainEmptyView.get(), m_multimodalEmptyView.get()}) {
+    for (RenderSurfaceClient* client : std::initializer_list<RenderSurfaceClient*>{m_mriView.get(), m_evokedView.get(), m_sensorMapView.get(), m_labelView.get(), m_dipoleView.get(), m_structureView.get(), m_cookbookView.get(), m_timelineView.get(), m_brainEmptyView.get(), m_multimodalEmptyView.get()}) {
         client->set_text_metrics(&frame.text_metrics());
     }
 
@@ -886,6 +888,8 @@ void AnalyzeWindow::apply_theme(const Theme& theme)
     m_mriFigure->set_theme(theme);
     m_evokedView->set_theme(theme);
     m_evokedFigure->set_theme(theme);
+    m_sensorMap->set_theme(theme);
+    m_sensorMapView->set_theme(theme);
     m_labelView->set_theme(theme);
     m_labelFigure->set_theme(theme);
     m_dipoleView->set_theme(theme);
@@ -907,7 +911,7 @@ void AnalyzeWindow::apply_theme(const Theme& theme)
     m_cookbookView->set_theme(theme);
     m_cookbookStepView->set_theme(theme);
     m_cookbook->set_theme(theme);
-    for (FigureView* view : {m_mriView.get(), m_evokedView.get(), m_labelView.get(), m_dipoleView.get(), m_cookbookView.get(), m_cookbookStepView.get()}) {
+    for (FigureView* view : {m_mriView.get(), m_evokedView.get(), m_sensorMapView.get(), m_labelView.get(), m_dipoleView.get(), m_cookbookView.get(), m_cookbookStepView.get()}) {
         view->set_background(theme.surface);
     }
     if (m_filesFormView) {
@@ -1013,6 +1017,10 @@ void AnalyzeWindow::show_tiles(bool shown, bool filesChanged)
     m_tilesShown = shown;
     TileWorkspace& workspace = m_frame.workspace();
     if (!shown) {
+        ++m_decodingRevision;
+        if (workspace.tile("sensor_map")) {
+            workspace.remove_tile("sensor_map");
+        }
         for (const char* id : {"files", "brain", "inspect", "raw", "mri", "evoked", "labels", "dipoles"}) {
             workspace.remove_tile(id);
         }
@@ -2322,6 +2330,16 @@ void AnalyzeWindow::add_command_controls(SettingsForm& form, const std::string& 
     if (command == nullptr) {
         return;
     }
+    if (id == "analyze.ubm.decode") {
+        form.add_text(id + "|raw", "Raw FIF", "", group);
+        form.add_text(id + "|model", "Encoder ONNX", "", group);
+        form.add_text(id + "|plan", "Events JSON", "", group);
+        form.add_text(id + "|file", "New probe JSON", "", group);
+        form.add_int(id + "|map_feature", "Feature index", 0, 0, 767, 1, {}, group);
+        form.add_action(id + "|run", "Decode and show map", group);
+        form.set_enabled(id + "|run", unavailable.empty(), unavailable);
+        return;
+    }
     std::vector<ControlDescription> controls = CommandModel::argument_controls(*command);
     for (ControlDescription& control : controls) {
         if (id == "analyze.decode.speech_envelope" && control.id == "ridge") {
@@ -2398,7 +2416,58 @@ void AnalyzeWindow::run_form_command(const SettingsForm& form, const std::string
         values["ridge"] = *ridge;
     }
     if (const RegistryCommand* command = m_frame.commands().find(id)) {
-        const JSONObject params = CommandModel::arguments_of(*command, values);
+        auto params = CommandModel::arguments_of(*command, values);
+        if (id == "analyze.ubm.decode") {
+            const auto plan = path_from_utf8(form.get<std::string>(id + "|plan"));
+            std::error_code error;
+            if (!std::filesystem::is_regular_file(plan, error) || std::filesystem::file_size(plan, error) > 1024 * 1024 || error) {
+                m_workspaceForm->set_value("workspace.score", std::string("Choose an events JSON file up to 1 MiB."));
+                return;
+            }
+            const auto input = read_text_file(plan);
+            const auto events = input ? JSONDocument::from_json(*input) : JSONDocument{};
+            if (!events["condition_ids"].is_array() || !events["training"].is_object() || !events["held_out"].is_object()) {
+                m_workspaceForm->set_value("workspace.score", std::string("Include condition_ids, training and held_out in the events file."));
+                return;
+            }
+            // Only import the event plan. Model and destination always come from the visible controls.
+            for (const auto* field : {"condition_ids", "training", "held_out", "shrinkage"}) {
+                if (events.object().contains(field)) {
+                    params.insert(field, events[field]);
+                }
+            }
+            const auto revision = ++m_decodingRevision;
+            m_workspaceForm->set_enabled(key, false, "Wait for the current decode to finish.");
+            m_workspaceForm->set_value("workspace.score", std::string("Computing sensor embeddings…"));
+            m_application.post([this, id, key, revision, params = std::move(params)] {
+                if (revision != m_decodingRevision) {
+                    return;
+                }
+                static_cast<void>(m_application.start(id, params, [this, key, revision, alive = std::weak_ptr<bool>(m_alive)](const CommandOutcome& result) {
+                    if (alive.expired() || revision != m_decodingRevision || !m_workspaceForm) {
+                        return;
+                    }
+                    m_workspaceForm->set_enabled(key, true);
+                    if (!result) {
+                        m_workspaceForm->set_value("workspace.score", result.error().message);
+                        return;
+                    }
+                    if (!m_sensorMap->load(*result)) {
+                        m_workspaceForm->set_value("workspace.score", std::string("No valid MNI305 sensor map in this result."));
+                        return;
+                    }
+                    m_workspaceForm->set_value("workspace.score", std::format("{:.1f}% held-out accuracy", (*result)["accuracy"].to_double() * 100));
+                    show_tiles(true);
+                    update_welcome();
+                    if (!m_frame.workspace().tile("sensor_map")) {
+                        m_frame.add_view(tile_of("sensor_map", "Sensor embeddings", Icon::Topomap, m_sensorMapView.get()), "evoked", DockSide::Center);
+                    }
+                    m_frame.workspace().show_tile("sensor_map");
+                    m_frame.workspace().focus_tile("sensor_map");
+                }));
+            });
+            return;
+        }
         if (id.starts_with("analyze.decode.")) {
             // Only this form's job may publish a score. Changing inputs invalidates pending results too.
             m_application.post([this, id, params, revision = m_decodingRevision]() {
@@ -2576,7 +2645,9 @@ void AnalyzeWindow::build_workspace_form(const std::string& section, const std::
     const bool available = entry && (!entry->enabled || entry->enabled());
     ++m_decodingRevision;
     m_decodingJob.clear();
-    if (current.starts_with("analyze.decode.")) {
+    if (current == "analyze.ubm.decode") {
+        form->add_info("workspace.score", "Held-out result", "Choose a recording, local encoder and training and test events.");
+    } else if (current.starts_with("analyze.decode.")) {
         form->add_info("workspace.score", "Offline result", current == "analyze.decode.image_retrieval" ? "Choose EEG trials or scores and set Top k." : "Choose an aligned JSON file and run the analysis.");
     }
     add_command_controls(*form, current, "Parameters", {}, available ? "" : "This operation is not available in the current document.");
@@ -2586,7 +2657,7 @@ void AnalyzeWindow::build_workspace_form(const std::string& section, const std::
             m_application.post([this]() {
                 build_workspace_form(m_workspaceForm->get<std::string>("workspace.section"), m_workspaceForm->get<std::string>("workspace.operation"));
             });
-        } else if (key.starts_with("analyze.decode.") && !key.ends_with("|run")) {
+        } else if ((key.starts_with("analyze.decode.") || key.starts_with("analyze.ubm.decode|")) && !key.ends_with("|run")) {
             ++m_decodingRevision;
             m_decodingJob.clear();
             m_workspaceForm->set_value("workspace.score", std::string("Ready to run"));
@@ -3205,6 +3276,7 @@ JSONObject AnalyzeWindow::inspect() const
                    {"sources", static_cast<std::int64_t>(m_mriFigure->sources()[0].size() + m_mriFigure->sources()[1].size() + m_mriFigure->sources()[2].size())},
                    {"points", static_cast<std::int64_t>(m_mriFigure->points()[0].size() + m_mriFigure->points()[1].size() + m_mriFigure->points()[2].size())}};
     return JSONObject{{"tiles_shown", m_tilesShown},
+                      {"sensor_map", m_frame.workspace().tile("sensor_map") ? m_sensorMap->selection() : JSONObject{}},
                       {"step", m_session.step()},
                       {"brain", m_brain->inspect()},
                       {"multimodal", m_multimodal->inspect()},
