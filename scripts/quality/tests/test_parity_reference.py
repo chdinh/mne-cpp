@@ -15,7 +15,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -89,8 +88,9 @@ class ReferenceLockTests(unittest.TestCase):
 
 class FixtureManifestTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.root)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
         data = self.root / "src" / "tests" / "test_demo" / "data"
         data.mkdir(parents=True)
         (data / "a.fif").write_bytes(b"\x00\x01")
@@ -116,6 +116,27 @@ class FixtureManifestTests(unittest.TestCase):
         (self.root / "src/tests/test_demo/data/b.fif").write_bytes(b"x")
         self.assertIn("not in the manifest", self.problems(self.files + ["src/tests/test_demo/data/b.fif"])[0])
         self.assertIn("not committed", self.problems([self.files[1]])[0])
+
+    def test_git_line_endings_preserve_fixture_identity(self) -> None:
+        """Hash checkout text as committed, with no conversion for binary or mixed data."""
+        def git(*args: str) -> None:
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+
+        git("init", "--quiet")
+        git("config", "core.autocrlf", "true")
+        path = self.root / "src/tests/test_demo/data/sample names.txt"
+        path.write_bytes(b"first\nsecond\n")
+        binary = self.root / self.files[0]
+        binary.write_bytes(b"\x00\r\n")
+        git("add", "src/tests")
+        baseline = check_fixtures.build_manifest(self.root)
+        path.write_bytes(b"first\r\nsecond\r\n")
+        self.assertEqual(baseline, check_fixtures.build_manifest(self.root))
+        path.write_bytes(b"first\nsecond\r\n")
+        self.assertNotEqual(baseline, check_fixtures.build_manifest(self.root))
+        path.write_bytes(b"first\r\nsecond\r\n")
+        binary.write_bytes(b"\x00\n")
+        self.assertNotEqual(baseline, check_fixtures.build_manifest(self.root))
 
     def test_committed_manifest_is_current(self) -> None:
         manifest = json.loads(check_fixtures.MANIFEST.read_text(encoding="utf-8"))
