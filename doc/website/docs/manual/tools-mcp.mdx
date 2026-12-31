@@ -95,6 +95,13 @@ When an application accepts a change, its control server assigns `client_id` and
 `instance` to match a change or marker with its FIFF annotation extras in MNE Scan. The identifiers are local
 to that application session. Observations, refused changes and older servers leave this field out.
 
+Scan stores changes made while recording at their recording time. Successful client configuration and
+acquisition changes made after loading a setup and before starting the next recording appear at its first
+stored sample, marked `[before recording]` with `before_recording=1` in the annotation extras. The receipt
+identifies the command, client and trace. Its onset marks the file boundary, not the time of the earlier
+action. Look up the original arguments in the session log. Loading another setup discards pending receipts
+for the previous setup.
+
 For a long job the identifiers refer to the command that started it. If the gateway also sends `app.cancel`,
 the optional log records that command's identifiers separately as `cancel_trace`. Protect the log like the data
 it describes because arguments and results can include paths, labels and measurements.

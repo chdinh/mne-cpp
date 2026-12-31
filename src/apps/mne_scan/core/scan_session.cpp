@@ -590,9 +590,20 @@ void ScanSession::open_source_events_locked()
 void ScanSession::read_source_events_locked()
 {
     for (const std::unique_ptr<SourceEvents>& source : m_sourceEvents) {
-        // Everything the stream holds now, without waiting; the reader only looks at the events
+        // The device can already have committed a future trigger while the graph
+        // is still filling its current block. Read reference events only up to the
+        // last completed block to avoid annotating them at an earlier sample.
+        const auto processed = source->isReference && m_executor ? m_executor->stats().next_sample : 0;
         for (int views = 0; views < 64; ++views) {
-            auto view = source->reader.acquire(0, std::chrono::nanoseconds(0));
+            std::size_t limit = 0;
+            if (source->isReference && m_executor) {
+                const auto at = source->reader.stats().position;
+                if (at >= processed) {
+                    break;
+                }
+                limit = static_cast<std::size_t>(processed - at);
+            }
+            auto view = source->reader.acquire(0, std::chrono::nanoseconds(0), limit);
             if (!view) {
                 break;
             }
@@ -1356,6 +1367,7 @@ EngineExpected<JSONObject> ScanSession::load_setup_locked(EngineSetup setup)
     {
         const std::lock_guard lock(m_listenerMutex);
         m_recorder.reset();
+        m_pendingChanges.clear();
     }
     m_executor.reset();
     m_compiled = std::move(*result);
@@ -1976,6 +1988,10 @@ EngineExpected<JSONObject> ScanSession::start_recording_locked(const std::string
     const JSONObject digitization = recording_head_locked(path, active, head);
     sessionOptions.dig = head.dig;
     sessionOptions.devHeadT = head.dev_head_t;
+    if (!startRun) {
+        // Drain events from before the recording while the recorder is still idle.
+        read_source_events_locked();
+    }
     const auto started = bids ? active->start_session(inputs, BIDSPath(path, std::string(options["subject"].to_string("01")), std::string(options["session"].to_string("01")), std::string(options["task"].to_string("recording"))), sessionOptions)
                               : active->start(utf8_from_path(path), head);
     if (!started) {
@@ -1993,6 +2009,20 @@ EngineExpected<JSONObject> ScanSession::start_recording_locked(const std::string
             }
             return std::unexpected(running.error());
         }
+    }
+    // Keep a receipt at the start of this file without moving earlier changes
+    // onto its sample clock as if they were physical events.
+    {
+        const std::lock_guard listenerLock(m_listenerMutex);
+        for (const auto& change : m_pendingChanges) {
+            if (const auto added = active->annotate(change.label, RecordingOutput::kFirst, 0,
+                                                    {{"client_id", change.client}, {"trace_id", change.trace}, {"before_recording", std::int64_t{1}}});
+                !added) {
+                std::ignore = active->stop();
+                return std::unexpected(added.error());
+            }
+        }
+        m_pendingChanges.clear();
     }
     JSONObject status = active->status().to_json();
     status.insert("digitization", digitization);
@@ -2170,6 +2200,8 @@ EngineExpected<JSONObject> ScanSession::resume_recording()
 
 EngineExpected<JSONObject> ScanSession::stop_recording()
 {
+    const std::lock_guard lock(m_mutex);
+    read_source_events_locked();
     const std::shared_ptr<RecordingOutput> active = recorder();
     if (!active) {
         return engine_error(EngineErrorCode::NotReady, "the setup has no recording_output node");
@@ -2243,14 +2275,28 @@ void ScanSession::annotate(const ScanEvent& event)
             return;
         }
     }
-    const std::shared_ptr<RecordingOutput> active = recorder();
+    std::unique_lock listenerLock(m_listenerMutex);
+    const auto active = m_recorder;
     if (!active) {
         return;
     }
     const RecordingStatus status = active->status();
     if (status.state == RecordingOutputState::Idle) {
+        // Only carry setup and acquisition changes into the next recording.
+        // Never repeat a closing command, a past stimulus, a marker or a grant.
+        const auto effects = event.data["effects"].to_integer();
+        const auto trace = event.data["trace_id"].to_integer();
+        if (event.kind == "change" && trace > 0 && (effects & (EffectConfigure | EffectAcquire)) != 0 &&
+            (effects & (EffectRecord | EffectConsent | EffectStimulate)) == 0) {
+            const auto& client = event.data["client"];
+            const auto id = client["id"].to_integer();
+            const auto label = std::format("{} '{}': {} [before recording] [client {}, trace {}]", client["kind"].to_string(),
+                                           client["name"].to_string(), event.data["method"].to_string(), id, trace);
+            m_pendingChanges.push_back({label, id, trace});
+        }
         return;
     }
+    listenerLock.unlock();
     if (event.kind == "trigger") {
         if (status.session) {
             return; // RecordingSession already takes triggers from the device and aligns them across modalities.
@@ -3274,7 +3320,7 @@ EngineExpected<ApplicationInstance> ScanSession::open_control_channel(std::uint1
     });
     channel->set_change_listener([this](const ControlChange& change) {
         log("change", "info", change_label(change.client, change.method, change.trace_id, change.params),
-            JSONObject{{"client", change.client.to_json()}, {"method", change.method}, {"params", change.params}, {"trace_id", static_cast<std::int64_t>(change.trace_id)}});
+            JSONObject{{"client", change.client.to_json()}, {"method", change.method}, {"effects", static_cast<std::int64_t>(change.effects)}, {"params", change.params}, {"trace_id", static_cast<std::int64_t>(change.trace_id)}});
     });
     channel->set_client_listener([this](const ControlClientInfo& client, bool connected) {
         log("client", "info", std::format("{} '{}' {}", to_string(client.kind), client.name, connected ? "connected" : "disconnected"),

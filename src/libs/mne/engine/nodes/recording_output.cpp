@@ -571,7 +571,9 @@ EngineExpected<void> RecordingOutput::annotate(std::string text, std::uint64_t s
         return engine_error(EngineErrorCode::InvalidParameter, "the recording output does not record");
     }
     std::uint64_t at = d.eventStream ? d.eventStream->stats().committed : d.writer->stream().stats().committed;
-    if (sample != kLatest && d.eventStream) {
+    if (sample == kFirst) {
+        at = d.eventStream ? d.session.recorder(d.eventIndex).stats().firstSample : d.recorder.stats().firstSample;
+    } else if (sample != kLatest && d.eventStream) {
         at = sample;
     } else if (sample != kLatest) {
         const std::int64_t mapped = static_cast<std::int64_t>(sample) - d.offset.load(std::memory_order_acquire);

@@ -143,6 +143,9 @@ public:
     /** Sample of annotate() meaning the newest sample the node has taken. */
     static constexpr std::uint64_t kLatest = std::numeric_limits<std::uint64_t>::max();
 
+    /** First sample stored, for changes made before the recording began. @since 3.0.0 */
+    static constexpr std::uint64_t kFirst = kLatest - 1;
+
     /** @brief File, split size, whether it records from the start, and the length of its ring. */
     struct Settings
     {
@@ -255,7 +258,7 @@ public:
      *
      * @param[in] text       Its text, e.g. "marker 1" or "agent set pipeline/filter/h_freq = 30".
      * @param[in] sample     Sample index of the input (BlockView::first_sample()) it refers to; kLatest for the newest
-     *                       sample taken. A sample in a pause keeps its position inside the skipped interval.
+     *                       sample taken, kFirst for the first stored sample. A sample in a pause keeps its position.
      * @param[in] duration   Duration in samples; 0 for an instant.
      *
      * @param[in] extras   Per-annotation FIFF metadata, such as a control client and trace ID.

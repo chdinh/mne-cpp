@@ -1805,7 +1805,8 @@ void TestMneMcp::agentControlsTheScanService()
 
     const JSONObject loaded = gateway.call("mne_setup", load);
     MNE_VERIFY2(!loaded["isError"].to_bool(true), text_of(loaded).c_str());
-    MNE_VERIFY(!gateway.call("mne_acquisition", JSONObject{{"action", "start"}})["isError"].to_bool(true));
+    const auto started = gateway.call("mne_acquisition", JSONObject{{"action", "start"}});
+    MNE_VERIFY(!started["isError"].to_bool(true));
     const JSONObject recording = gateway.call("mne_acquisition", JSONObject{{"action", "record_start"}, {"file", "agent_raw.fif"}});
     MNE_VERIFY2(!recording["isError"].to_bool(true), text_of(recording).c_str());
     const JSONObject recorded = gateway.call("mne_observe", JSONObject{{"action", "wait"}, {"field", "recording.samples"}, {"at_least", 600}, {"timeout", 120}});
@@ -1862,6 +1863,12 @@ void TestMneMcp::agentControlsTheScanService()
         }
         return true;
     };
+    const auto receipt = [&](const Annotation& note, const JSONObject& reply, std::string_view command) {
+        const auto before = note.extras.find("before_recording");
+        return note.description.contains(command) && note.description.contains("[before recording]") && !note.description.contains(uri) && note.duration == 0 && before != note.extras.end() && before->second == Annotation::Extras::mapped_type{std::int64_t{1}} && matches(note, reply);
+    };
+    MNE_COMPARE(std::ranges::count_if(annotations, [&](const Annotation& note) { return receipt(note, loaded, "setup.load"); }), 1);
+    MNE_COMPARE(std::ranges::count_if(annotations, [&](const Annotation& note) { return receipt(note, started, "scan.start"); }), 1);
     MNE_VERIFY(std::ranges::any_of(annotations, [&](const Annotation& note) { return note.description.contains("pipeline/filter/h_freq") && matches(note, changed); }));
     MNE_VERIFY(std::ranges::any_of(annotations, [&](const Annotation& note) { return note.description.contains("agent marker") && matches(note, marker); }));
     MNE_COMPARE(std::ranges::count(annotations, "agent marker [agent 'mne mcp': marker.add]", &Annotation::description), 1);

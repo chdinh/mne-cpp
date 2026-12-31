@@ -58,9 +58,11 @@ def check_recording(source, recorded) -> None:
     sfreq = recorded.info["sfreq"]
     skip = np.zeros(recorded.n_times, dtype=bool)
     commands = {}
+    seen_traces = set()
     markers = []
     marker_traces = []
     trace = re.compile(r"^(?:agent|operator) '.*?': (recording\.(?:start|pause|resume|stop)) .* \[client (\d+), trace (\d+)\]$")
+    pending = re.compile(r"^(?:agent|operator) '.*?': (setup\.load|workspace\.set|scan\.start) \[before recording\] \[client (\d+), trace (\d+)\]$")
     for note in recorded.annotations:
         sample = int(round((note["onset"] - recorded.first_time) * sfreq))
         if not 0 <= sample <= recorded.n_times:
@@ -71,15 +73,25 @@ def check_recording(source, recorded) -> None:
         if text.startswith("probe (5)"):
             markers.append(sample)
             marker_traces.append((note["extras"].get("client_id"), note["extras"].get("trace_id")))
-        match = trace.fullmatch(text)
+        receipt = pending.fullmatch(text)
+        if receipt and (sample != 0 or note["duration"] != 0 or note["extras"].get("before_recording") != 1):
+            raise ValueError(f"pre-recording receipt at the wrong sample or without metadata: {text}")
+        match = receipt or trace.fullmatch(text)
         if match:
             name, client, identifier = match.groups()
-            if name in commands or not int(client) or not int(identifier):
-                raise ValueError(f"invalid or duplicate command annotation for {name}")
+            if not int(client) or not int(identifier) or int(identifier) in seen_traces:
+                raise ValueError(f"invalid or duplicate trace for {name}")
+            seen_traces.add(int(identifier))
             if (note["extras"].get("client_id"), note["extras"].get("trace_id")) != (int(client), int(identifier)):
                 raise ValueError(f"FIFF control metadata disagrees with {name}")
+            # A headless window may independently synchronize its workspace more than once.
+            # Those receipts must be valid too, and cannot replace the agent's own change.
+            if receipt and text.startswith("operator "):
+                continue
+            if name in commands:
+                raise ValueError(f"duplicate command annotation for {name}")
             commands[name] = (sample, int(identifier))
-    names = ("recording.start", "recording.pause", "recording.resume", "recording.stop")
+    names = ("setup.load", "workspace.set", "scan.start", "recording.start", "recording.pause", "recording.resume", "recording.stop")
     if set(commands) != set(names):
         raise ValueError(f"missing recorded control changes: {sorted(set(names) - set(commands))}")
     positions, identifiers = zip(*(commands[name] for name in names))
@@ -87,10 +99,10 @@ def check_recording(source, recorded) -> None:
         raise ValueError("closing command is outside the recorded samples")
     if sorted(positions) != list(positions) or len(set(identifiers)) != len(names):
         raise ValueError("out-of-order commands or duplicate trace IDs")
-    if len(markers) != 1 or not positions[2] <= markers[0] <= positions[3]:
+    if len(markers) != 1 or not commands["recording.resume"][0] <= markers[0] <= commands["recording.stop"][0]:
         raise ValueError("expected one probe marker between resume and stop")
     client, trace_id = marker_traces[0]
-    if not isinstance(client, int) or client <= 0 or not isinstance(trace_id, int) or trace_id <= 0 or trace_id in identifiers:
+    if not isinstance(client, int) or client <= 0 or not isinstance(trace_id, int) or trace_id <= 0 or trace_id in seen_traces:
         raise ValueError("missing or duplicate marker trace metadata")
     if skip.all():
         raise ValueError("no recorded samples to compare")
@@ -102,7 +114,7 @@ def check_recording(source, recorded) -> None:
         np.testing.assert_array_equal(actual[:, missing], 0)
         np.testing.assert_allclose(actual[:, ~missing], expected[:, ~missing], rtol=4 * np.finfo(np.float32).eps, atol=0)
     print(f"Matched {len(recorded.ch_names)} channels at {sfreq:g} Hz over samples "
-          f"{recorded.first_samp}..{recorded.last_samp}, {int(skip.sum())} marked skips, four changes and one marker.")
+          f"{recorded.first_samp}..{recorded.last_samp}, {int(skip.sum())} marked skips, {len(seen_traces) - 4} setup receipts, four recording changes and one marker.")
 
 
 def main() -> int:

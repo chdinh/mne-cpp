@@ -666,6 +666,15 @@ private:
     std::shared_ptr<RecordingOutput> m_recorder;
     std::shared_ptr<ControlServer> m_server;
     ApplicationInstance m_instance; /**< Guarded by m_mutex. */
+
+    /** Successful changes for this setup, waiting for the next recording. No paths or device URIs. */
+    struct PendingChange
+    {
+        std::string label;
+        std::int64_t client;
+        std::int64_t trace;
+    };
+    std::vector<PendingChange> m_pendingChanges; /**< Guarded by m_listenerMutex. */
 };
 
 } // namespace mne
