@@ -44,6 +44,7 @@
 //=============================================================================================================
 
 #include <filesystem>
+#include <limits>
 #include <format>
 #include <string>
 #include <vector>
@@ -157,7 +158,19 @@ void TestFiffRawSavePython::savesSubRange()
 
 void TestFiffRawSavePython::rejectsInvalidRange()
 {
-    MNE_VERIFY(!write_raw_fif(m_dir.file_path("invalid-raw.fif"), m_raw, picks(), 1, 15000, 14000));
+    const auto path = m_dir.file_path("invalid-raw.fif");
+    MNE_VERIFY(!write_raw_fif(path, m_raw, picks(), 1, 15000, 14000));
+    MNE_VERIFY(!write_raw_fif(path, m_raw, picks(), 1, m_raw.first_samp - 1));
+    MNE_VERIFY(!write_raw_fif(path, m_raw, picks(), 1, -1, m_raw.last_samp + 1));
+    MNE_VERIFY(!write_raw_fif(path, m_raw, picks(), 0));
+    MNE_VERIFY(!write_raw_fif(path, m_raw, RowVectorXi::Constant(1, m_raw.info.nchan)));
+    MNE_VERIFY(!std::filesystem::exists(path));
+
+    const auto sparse = m_dir.file_path("sparse-raw.fif");
+    MNE_VERIFY(write_raw_fif(sparse, m_raw, picks(), std::numeric_limits<int>::max()));
+    const Raw saved = read_raw_fif(sparse).value();
+    MNE_COMPARE(saved.first_samp, 0);
+    MNE_COMPARE(saved.last_samp, 0);
 }
 
 //=============================================================================================================

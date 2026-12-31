@@ -67,6 +67,7 @@
 //=============================================================================================================
 
 #include <array>
+#include <limits>
 #include <memory>
 #include <span>
 #include <type_traits>
@@ -2900,6 +2901,24 @@ fiff_long_t FIFFStream::write_evoked_set(const EvokedSet& p_EvokedSet)
 
 //=============================================================================================================
 
+namespace
+{
+
+/** A DATA_BUFFER must fit its signed 32-bit FIFF size and reach the byte stream in full. */
+bool write_raw_samples(FIFFStream& stream, const MatrixXf& samples)
+{
+    if (samples.size() > std::numeric_limits<fiff_int_t>::max() / 4)
+        return false;
+    const auto count = static_cast<fiff_int_t>(samples.size());
+    const auto start = stream.byte_stream().pos();
+    stream.write_float(FIFF_DATA_BUFFER, samples.data(), count);
+    return stream.byte_stream().pos() - start == static_cast<std::uint64_t>(FIFFTag::storage_size()) + 4ULL * count;
+}
+
+} // namespace
+
+//=============================================================================================================
+
 bool FIFFStream::write_raw_buffer(const MatrixXd& buf,
                                   const RowVectorXd& cals)
 {
@@ -2908,18 +2927,12 @@ bool FIFFStream::write_raw_buffer(const MatrixXd& buf,
         return false;
     }
 
-    using T = Eigen::Triplet<double>;
-    std::vector<T> tripletList;
-    tripletList.reserve(cals.cols());
-    for (std::int32_t i = 0; i < cals.cols(); ++i)
-        tripletList.push_back(T(i, i, 1.0 / cals[i]));
-
-    Eigen::SparseMatrix<double> inv_calsMat(cals.cols(), cals.cols());
-    inv_calsMat.setFromTriplets(tripletList.begin(), tripletList.end());
-
-    MatrixXf tmp = (inv_calsMat * buf).cast<float>();
-    this->write_float(FIFF_DATA_BUFFER, tmp.data(), tmp.rows() * tmp.cols());
-    return true;
+    if (!cals.allFinite() || (cals.array() == 0.0).any()) {
+        Log::warning("Invalid raw channel calibration");
+        return false;
+    }
+    const RowVectorXd inverse = cals.cwiseInverse();
+    return write_raw_samples(*this, (inverse.transpose().asDiagonal() * buf).cast<float>());
 }
 
 //=============================================================================================================
@@ -2937,18 +2950,14 @@ bool FIFFStream::write_raw_buffer(const MatrixXd& buf,
         for (Eigen::SparseMatrix<double>::InnerIterator it(mult, k); it; ++it)
             inv_mult.coeffRef(it.row(), it.col()) = 1 / it.value();
 
-    MatrixXf tmp = (inv_mult * buf).cast<float>();
-    this->write_float(FIFF_DATA_BUFFER, tmp.data(), tmp.rows() * tmp.cols());
-    return true;
+    return write_raw_samples(*this, (inv_mult * buf).cast<float>());
 }
 
 //=============================================================================================================
 
 bool FIFFStream::write_raw_buffer(const MatrixXd& buf)
 {
-    MatrixXf tmp = buf.cast<float>();
-    this->write_float(FIFF_DATA_BUFFER, tmp.data(), tmp.rows() * tmp.cols());
-    return true;
+    return write_raw_samples(*this, buf.cast<float>());
 }
 
 //=============================================================================================================

@@ -932,6 +932,18 @@ void TestFiffStreamPython::readsSignedShortRaw()
 
 void TestFiffStreamPython::writesPhysicalRaw()
 {
+    // A device can accept only part of a write (e.g. a full disk).
+    struct ShortStream final : MemoryByteStream
+    {
+        std::size_t write(const void* data, std::size_t bytes) override
+        {
+            return MemoryByteStream::write(data, bytes > 0 ? bytes - 1 : 0);
+        }
+    };
+    FIFFStream shortOutput(std::make_unique<ShortStream>());
+    MNE_VERIFY(!shortOutput.write_raw_buffer(MatrixXd::Ones(2, 10), RowVectorXd::Ones(2)));
+    MNE_VERIFY(!shortOutput.write_raw_buffer(MatrixXd::Ones(2, 10)));
+
     // Calibrated volts, with channels written in reverse order. Preserving range must not scale the data twice.
     MatrixXi picks(1, 2);
     picks << 1, 0;
@@ -943,6 +955,7 @@ void TestFiffStreamPython::writesPhysicalRaw()
         auto out = FIFFStream::start_writing_raw(path, raw_info(), cals, picks, reset);
         MNE_VERIFY(out);
         MNE_VERIFY(!out->write_raw_buffer(volts.topRows(1), cals));
+        MNE_VERIFY(!out->write_raw_buffer(volts, RowVectorXd::Zero(2)));
         MNE_VERIFY(out->write_raw_buffer(volts, cals));
         out->finish_writing_raw();
         const auto raw = read_raw_fif(path);

@@ -557,13 +557,15 @@ bool mne::write_raw_fif(const std::filesystem::path& path,
                         int from,
                         int to)
 {
-    if (decim < 1)
-        decim = 1;
+    if (decim < 1 || from < -1 || to < -1 || (picks.size() && (picks.minCoeff() < 0 || picks.maxCoeff() >= raw.info.nchan))) {
+        mne::Log::warning("[write_raw_fif] Invalid decimation, sample index or channel selection.");
+        return false;
+    }
 
     int firstSamp = (from >= 0) ? from : raw.first_samp;
     int lastSamp = (to >= 0) ? to : raw.last_samp;
 
-    if (firstSamp > lastSamp) {
+    if (firstSamp > lastSamp || firstSamp < raw.first_samp || lastSamp > raw.last_samp) {
         mne::Log::warning("[write_raw_fif] Invalid sample range.");
         return false;
     }
@@ -588,37 +590,38 @@ bool mne::write_raw_fif(const std::filesystem::path& path,
     int firstOut = firstSamp / decim;
     pStream->write_int(FIFF_FIRST_SAMPLE, &firstOut);
 
-    // Write data in blocks
-    const int blockSize = 2000;
-    int blockSamples = decim * blockSize;
-
-    for (int samp = firstSamp; samp <= lastSamp; samp += blockSamples) {
-        int nsamp = std::min(blockSamples, lastSamp - samp + 1);
-
-        MatrixXd segData;
-        MatrixXd segTimes;
-        if (!raw.read_raw_segment(segData, segTimes, samp, samp + nsamp - 1, picks)) {
+    // Bound the input buffer independently of decimation. Iterate over kept samples in
+    // 64 bits, including the final sample of a recording near the signed FIFF index limit.
+    const std::int64_t total = 1 + (static_cast<std::int64_t>(lastSamp) - firstSamp) / decim;
+    const std::int64_t blockSize = std::max(1, 2000 / decim);
+    MatrixXd segData, segTimes;
+    for (std::int64_t first = 0; first < total; first += blockSize) {
+        const auto count = static_cast<int>(std::min(blockSize, total - first));
+        const int samp = static_cast<int>(firstSamp + first * decim);
+        const int last = samp + (count - 1) * decim;
+        if (!raw.read_raw_segment(segData, segTimes, samp, last, picks)) {
             mne::Log::warning("[write_raw_fif] Error reading data at sample {}", samp);
-            pStream->finish_writing_raw(&raw.annotations, raw.info.meas_date);
             return false;
         }
-
-        // Decimate if needed
         if (decim > 1) {
-            int nOut = (nsamp + decim - 1) / decim;
-            MatrixXd decimData(segData.rows(), nOut);
-            for (int s = 0, idx = 0; s < nsamp && idx < nOut; s += decim, ++idx) {
-                decimData.col(idx) = segData.col(s);
-            }
-            segData = decimData;
+            for (int i = 1; i < count; ++i)
+                segData.col(i) = segData.col(i * decim);
+            segData.conservativeResize(NoChange, count);
         }
-
-        pStream->write_raw_buffer(segData, calsOut);
+        if (!pStream->write_raw_buffer(segData, calsOut)) {
+            mne::Log::warning("[write_raw_fif] Error writing data at sample {}", samp);
+            return false;
+        }
     }
 
     // As raw.save: every annotation of the recording, mne.io.read_raw_fif crops them to the data written
     pStream->finish_writing_raw(&raw.annotations, raw.info.meas_date);
 
+    std::error_code ec;
+    if (std::filesystem::file_size(path, ec) != pStream->byte_stream().pos() || ec) {
+        mne::Log::warning("[write_raw_fif] Incomplete output {}", utf8_from_path(path));
+        return false;
+    }
     mne::Log::info("[write_raw_fif] Saved raw data from sample {} to {} (decim= {} )", firstSamp, lastSamp, decim);
     return true;
 }
@@ -636,13 +639,23 @@ Expected<void> mne::save_raw(const std::filesystem::path& path, const Info& info
         return std::unexpected(Error(ErrorCode::Io, std::format("save_raw: cannot write {}", utf8_from_path(path))));
     }
     stream->write_int(FIFF_FIRST_SAMPLE, &first_samp);
+    if (!cals.allFinite() || (cals.array() == 0.0).any())
+        return fail(ErrorCode::InvalidArgument, "save_raw: invalid channel calibration");
     const RowVectorXd inverse = cals.cwiseInverse();
     constexpr Index block = 2000;
     for (Index from = 0; from < data.cols(); from += block) {
         const Index count = std::min(block, data.cols() - from);
         const MatrixXf buffer = (inverse.transpose().asDiagonal() * data.middleCols(from, count)).cast<float>();
+        if (buffer.size() > std::numeric_limits<fiff_int_t>::max() / 4)
+            return fail(ErrorCode::InvalidArgument, "save_raw: data buffer too large for a FIFF tag");
+        const auto start = stream->byte_stream().pos();
         stream->write_float(FIFF_DATA_BUFFER, buffer.data(), static_cast<fiff_int_t>(buffer.size()));
+        if (stream->byte_stream().pos() - start != static_cast<std::uint64_t>(FIFFTag::storage_size()) + 4ULL * buffer.size())
+            return fail(ErrorCode::Io, "save_raw: cannot write samples to {}", utf8_from_path(path));
     }
     stream->finish_writing_raw(&annotations, info.meas_date);
+    std::error_code ec;
+    if (std::filesystem::file_size(path, ec) != stream->byte_stream().pos() || ec)
+        return fail(ErrorCode::Io, "save_raw: incomplete output {}", utf8_from_path(path));
     return {};
 }
