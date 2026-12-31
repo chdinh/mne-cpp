@@ -28,6 +28,8 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <cmath>
+#include <vector>
 #include <format>
 #include <memory>
 #include <string>
@@ -67,12 +69,15 @@ Expected<StringList> picked_names(const Info& info, const H5ioValue* picks, std:
     }
     StringList names;
     if (picks != nullptr && picks->kind() == H5ioKind::Array && picks->array().kind() != HDF5ValueKind::String) {
-        for (const double index : picks->array().toDoubles().value_or(std::vector<double>())) {
-            const auto i = static_cast<std::size_t>(index);
-            if (index < 0 || i >= info.ch_names.size()) {
+        auto indices = picks->array().toDoubles();
+        if (!indices || picks->array().shape().size() != 1) {
+            return std::unexpected(Error(ErrorCode::Format, "expected a vector of channel indices"));
+        }
+        for (const double index : *indices) {
+            if (!std::isfinite(index) || index < 0 || index >= static_cast<double>(info.ch_names.size()) || std::trunc(index) != index) {
                 return std::unexpected(Error(ErrorCode::Format, "a pick is not a channel index"));
             }
-            names.push_back(info.ch_names[i]);
+            names.push_back(info.ch_names[static_cast<std::size_t>(index)]);
         }
         return names;
     }
@@ -127,7 +132,7 @@ Expected<EOGRegression> mne::read_eog_regression(const std::filesystem::path& pa
     if (coef == nullptr || infoValue == nullptr || coef->kind() != H5ioKind::Array || infoValue->kind() != H5ioKind::Dict) {
         return damaged(path, "it is not a fitted EOG regression (coef_ and info_)");
     }
-    auto coefficients = coef->toMatrix();
+    auto coefficients = coef->array().toDoubles();
     auto info = info_from_h5io(*infoValue);
     if (!coefficients || !info) {
         return std::unexpected(!coefficients ? coefficients.error() : info.error());
@@ -139,10 +144,22 @@ Expected<EOGRegression> mne::read_eog_regression(const std::filesystem::path& pa
     if (!targets || !eog) {
         return damaged(path, std::format("its picks do not select channels of info_: {}", !targets ? targets.error().what() : eog.error().what()));
     }
-    if (coefficients->rows() != std::ssize(*targets) || coefficients->cols() != std::ssize(*eog)) {
-        return damaged(path, std::format("coef_ is {} x {} for {} data and {} artifact channels", coefficients->rows(), coefficients->cols(), targets->size(), eog->size()));
+    const auto& shape = coef->array().shape();
+    if (shape.size() != 2 || targets->empty() || eog->empty() || shape[0] != targets->size() || shape[1] != eog->size() ||
+        shape[0] > coefficients->size() / shape[1] || shape[0] * shape[1] != coefficients->size()) {
+        return damaged(path, std::format("expected coef_ with {} data channels and {} artifact channels", targets->size(), eog->size()));
     }
-    return EOGRegression::fromCoefficients(*std::move(coefficients), *std::move(targets), *std::move(eog), std::make_shared<const Info>(*std::move(info)));
+    Matrix<double> beta(targets->size(), eog->size());
+    for (std::size_t row = 0; row < beta.extent(0); ++row) {
+        for (std::size_t col = 0; col < beta.extent(1); ++col) {
+            beta[row, col] = (*coefficients)[row * beta.extent(1) + col];
+        }
+    }
+    auto regression = EOGRegression::fromCoefficients(std::move(beta), *std::move(targets), *std::move(eog), std::make_shared<const Info>(*std::move(info)));
+    if (!regression.isFitted()) {
+        return damaged(path, "invalid, overlapping or ambiguous EOG regression channels or coefficients");
+    }
+    return regression;
 }
 
 //=============================================================================================================
@@ -153,7 +170,15 @@ Expected<void> mne::write_eog_regression(const std::filesystem::path& path, cons
         return std::unexpected(Error(ErrorCode::InvalidArgument, "the EOG regression is not fitted or has no info"));
     }
     H5ioValue state = H5ioValue::dict();
-    state.insert("coef_", H5ioValue::matrix(regression.coefficients()));
+    const auto& beta = regression.coefficients();
+    std::vector<double> coefficients;
+    coefficients.reserve(beta.size());
+    for (std::size_t row = 0; row < beta.extent(0); ++row) {
+        for (std::size_t col = 0; col < beta.extent(1); ++col) {
+            coefficients.push_back(beta[row, col]);
+        }
+    }
+    state.insert("coef_", H5ioValue::array(HDF5Value::fromFloats(std::move(coefficients), {beta.extent(0), beta.extent(1)})));
     state.insert("exclude", H5ioValue::string("bads"));
     state.insert("info_", h5io_from_info(*regression.info()));
     state.insert("picks", names_value(regression.targetNames()));

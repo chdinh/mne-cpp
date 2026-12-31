@@ -35,12 +35,6 @@
 #include <mne/io/hdf5/h5io.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -51,6 +45,8 @@
 #include <exception>
 #include <filesystem>
 #include <format>
+#include <limits>
+#include <stdexcept>
 #include <functional>
 #include <string>
 #include <vector>
@@ -68,7 +64,7 @@ namespace
 
 const std::filesystem::path kData = EOG_TEST_DATA_DIR;
 
-/** Applied data agree with MNE-Python's to this fraction of each channel's largest value (BLAS and Eigen sum differently). */
+/** Applied data agree with MNE-Python's to this fraction of each channel's largest value (floating-point summation order differs). */
 constexpr double kTolerance = 1e-12;
 
 JSONDocument load(const char* name)
@@ -89,12 +85,12 @@ std::vector<std::string> strings_of(const JSONValue& array)
 std::string check(const EOGRegression& reg, const JSONObject& o)
 {
     const JSONArray& coef = o["coef_"].to_object()["data"].to_array();
-    if (reg.coefficients().size() != std::ssize(coef)) {
+    if (reg.coefficients().size() != coef.size()) {
         return "coef_ differs in shape";
     }
-    for (Eigen::Index r = 0; r < reg.coefficients().rows(); ++r) {
-        for (Eigen::Index c = 0; c < reg.coefficients().cols(); ++c) {
-            if (reg.coefficients()(r, c) != coef[static_cast<std::size_t>(r * reg.coefficients().cols() + c)].to_double()) {
+    for (std::size_t r = 0; r < reg.coefficients().extent(0); ++r) {
+        for (std::size_t c = 0; c < reg.coefficients().extent(1); ++c) {
+            if (reg.coefficients()[r, c] != coef[static_cast<std::size_t>(r * reg.coefficients().extent(1) + c)].to_double()) {
                 return "coef_ differs";
             }
         }
@@ -113,34 +109,59 @@ std::string check(const EOGRegression& reg, const JSONObject& o)
 }
 
 /** The largest difference per channel relative to the channel's largest value. */
-double relative_error(const Eigen::MatrixXd& got, const Eigen::MatrixXd& expected)
+double relative_error(const Matrix<double>& got, const Matrix<double>& expected)
 {
-    if (got.rows() != expected.rows() || got.cols() != expected.cols()) {
+    if (got.extent(0) != expected.extent(0) || got.extent(1) != expected.extent(1)) {
         return INFINITY;
     }
     double error = 0.0;
-    for (Eigen::Index r = 0; r < got.rows(); ++r) {
-        const double scale = std::max(expected.row(r).cwiseAbs().maxCoeff(), 1e-300);
-        error = std::max(error, (got.row(r) - expected.row(r)).cwiseAbs().maxCoeff() / scale);
+    for (std::size_t row = 0; row < got.extent(0); ++row) {
+        double scale = 1e-300, difference = 0.;
+        for (std::size_t col = 0; col < got.extent(1); ++col) {
+            if (!std::isfinite(got[row, col]) || !std::isfinite(expected[row, col])) {
+                return INFINITY;
+            }
+            scale = std::max(scale, std::abs(expected[row, col]));
+            difference = std::max(difference, std::abs(got[row, col] - expected[row, col]));
+        }
+        error = std::max(error, difference / scale);
     }
     return error;
 }
 
+Matrix<double> samples_of(const H5ioValue* field)
+{
+    if (!field || field->kind() != H5ioKind::Array || field->array().shape().size() != 2) {
+        throw std::runtime_error("Missing sample matrix");
+    }
+    const auto& shape = field->array().shape();
+    const auto values = field->array().toDoubles().value();
+    Matrix<double> result(static_cast<std::size_t>(shape[0]), static_cast<std::size_t>(shape[1]));
+    for (std::size_t row = 0; row < result.extent(0); ++row) {
+        for (std::size_t col = 0; col < result.extent(1); ++col) {
+            result[row, col] = values.at(row * result.extent(1) + col);
+        }
+    }
+    return result;
+}
+
 struct Data
 {
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd applied;
+    Matrix<double> data;
+    Matrix<double> applied;
 };
 
 Data load_data()
 {
     const H5ioValue file = read_h5io(kData / "eog_data.h5", "h5io").value();
-    return {file.find("data")->toMatrix().value(), file.find("applied")->toMatrix().value()};
+    return {samples_of(file.find("data")), samples_of(file.find("applied"))};
 }
 
-Eigen::MatrixXd applied(const EOGRegression& reg, Eigen::MatrixXd data)
+Matrix<double> applied(const EOGRegression& reg, Matrix<double> data)
 {
-    reg.apply(data, *reg.info());
+    if (!reg.apply(data, *reg.info())) {
+        throw std::runtime_error("Could not apply EOG correction");
+    }
     return data;
 }
 
@@ -180,7 +201,15 @@ void TestDspEogRegressionIOPython::readsMNEPythonModel()
         EOGRegression fitted;
         fitted.fit(d.data, *reg.info());
         MNE_COMPARE(fitted.targetNames(), reg.targetNames());
-        const double coefError = (fitted.coefficients() - reg.coefficients()).cwiseAbs().maxCoeff() / reg.coefficients().cwiseAbs().maxCoeff();
+        const auto& reference = reg.coefficients();
+        const auto& got = fitted.coefficients();
+        MNE_COMPARE(got.size(), reference.size());
+        double maxError = 0., scale = 0.;
+        for (std::size_t i = 0; i < reference.size(); ++i) {
+            maxError = std::max(maxError, std::abs(got.data_handle()[i] - reference.data_handle()[i]));
+            scale = std::max(scale, std::abs(reference.data_handle()[i]));
+        }
+        const double coefError = maxError / scale;
         MNE_VERIFY2(coefError <= 1e-10, std::format("the fitted coefficients differ by {:.3g}", coefError).c_str());
         std::printf("MNE-Python's EOG regression: coef_ identical, apply() within %.3g, MNE-CPP's fit within %.3g\n", error, coefError);
     } catch (const std::exception& e) {
@@ -222,11 +251,11 @@ void TestDspEogRegressionIOPython::writesModelsMNEPythonReads()
             std::string diff = check(committed, read.object()["models"].to_object()[name].to_object());
             MNE_VERIFY2(diff.empty(), (name + ": " + diff).c_str());
             const std::string stem = name.substr(0, name.size() - 3);
-            const double error = relative_error(applied(*model, d.data), applies.find(stem)->toMatrix().value());
+            const double error = relative_error(applied(*model, d.data), samples_of(applies.find(stem)));
             MNE_VERIFY2(error <= kTolerance, std::format("{}: MNE-Python's apply() differs by {:.3g}", name, error).c_str());
             // MNE-CPP reads back what it wrote here
             const EOGRegression back = read_eog_regression(out / name).value();
-            MNE_VERIFY2(back.coefficients() == model->coefficients() && back.targetNames() == model->targetNames() && back.eogNames() == model->eogNames(), (name + " read back differs").c_str());
+            MNE_VERIFY2(relative_error(back.coefficients(), model->coefficients()) == 0.0 && back.targetNames() == model->targetNames() && back.eogNames() == model->eogNames(), (name + " read back differs").c_str());
         }
     } catch (const std::exception& e) {
         MNE_FAIL(e.what());
@@ -260,6 +289,17 @@ void TestDspEogRegressionIOPython::refusesOtherFiles()
                     ErrorCode::Format);
         MNE_COMPARE(changed([](H5ioValue& state) { state.insert("picks", H5ioValue::array(HDF5Value::fromIntegers({100000}, {1}))); }), ErrorCode::Format);
         MNE_COMPARE(changed([](H5ioValue& state) { state.insert("picks", H5ioValue::array(HDF5Value::fromStrings({"no such channel"}, {1}))); }), ErrorCode::Format);
+        for (const double invalid : {6.5, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+            MNE_COMPARE(changed([&](H5ioValue& state) { state.insert("picks_artifact", H5ioValue::array(HDF5Value::fromFloats({invalid}, {1}))); }), ErrorCode::Format);
+        }
+        MNE_COMPARE(changed([](H5ioValue& state) { state.insert("picks_artifact", H5ioValue::array(HDF5Value::fromIntegers({0}, {1}))); }), ErrorCode::Format);
+        MNE_COMPARE(changed([](H5ioValue& state) {
+                        const auto& array = state.find("coef_")->array();
+                        auto values = array.toDoubles().value();
+                        values.at(0) = std::numeric_limits<double>::quiet_NaN();
+                        state.insert("coef_", H5ioValue::array(HDF5Value::fromFloats(std::move(values), array.shape())));
+                    }),
+                    ErrorCode::Format);
         MNE_COMPARE(changed([](H5ioValue& state) { state = mne::test::h5io_without(state, "coef_"); }), ErrorCode::Format);
     } catch (const std::exception& e) {
         MNE_FAIL(e.what());

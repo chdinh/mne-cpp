@@ -268,9 +268,12 @@ int main()
 
     //! [eog_regression_usage]
     MatrixXd cleaned = data;
+    MatrixView<double> eegSamples(cleaned.data(), static_cast<std::size_t>(cleaned.rows()), static_cast<std::size_t>(cleaned.cols()));
     EOGRegression regression;
-    regression.fit(cleaned, info); // EOG channels are found by kind
-    regression.apply(cleaned, info);
+    if (!regression.fit(eegSamples, info) || !regression.apply(eegSamples, info)) {
+        std::println("Check EEG and EOG channel names and confirm that each EOG reference carries an independent signal.");
+        return EXIT_FAILURE;
+    }
     //! [eog_regression_usage]
     // Deflection around the second blink peak against the channel mean; averaging 21 samples keeps the noise small
     const auto blinkDeflection = [](const RowVectorXd& row) {
@@ -278,8 +281,8 @@ int main()
     };
     const double beforeBlink = blinkDeflection(data.row(0));
     const double afterBlink = blinkDeflection(cleaned.row(0));
-    ok &= expect(std::fabs(regression.coefficients()(0, 0) - 0.4) < 0.02 && std::fabs(afterBlink) < 0.1 * std::fabs(beforeBlink),
-                 std::format("EOG regression: beta {:g} (0.4), blink on EEG0 {:g} -> {:g} V", regression.coefficients()(0, 0), beforeBlink, afterBlink));
+    ok &= expect(std::fabs(regression.coefficients()[0, 0] - 0.4) < 0.02 && std::fabs(afterBlink) < 0.1 * std::fabs(beforeBlink),
+                 std::format("EOG regression: beta {:g} (0.4), blink on EEG0 {:g} -> {:g} V", regression.coefficients()[0, 0], beforeBlink, afterBlink));
 
     //! [set_eeg_reference_usage]
     MatrixXd averageRef = data;
@@ -437,7 +440,7 @@ int main()
                                         "{} (red), the bridged pair EEG{}-EEG{} and the loose contact of EEG3 (BAD_flat); below, EEG0 after EOG "
                                         "regression (beta {:.2f}) without the blinks.",
                                         blinks.size(), beats.size(), badNames, bridged.empty() ? -1 : bridged[0].first,
-                                        bridged.empty() ? -1 : bridged[0].second, regression.coefficients()(0, 0)));
+                                        bridged.empty() ? -1 : bridged[0].second, regression.coefficients()[0, 0]));
 
     // The muscle burst: planted from 1.5 to 2.5 s (green), detected by annotate_muscle_zscore (red)
     std::vector<viz::TraceBuffer::ChannelSpec> emgChannels;

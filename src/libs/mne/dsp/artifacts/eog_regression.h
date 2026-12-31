@@ -21,12 +21,7 @@
 //=============================================================================================================
 
 #include <mne/dsp/dsp_global.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -75,13 +70,18 @@ public:
      * @brief Fit regression coefficients from EOG to all other channels.
      *
      * Ordinary least squares on demeaned signals: beta = T * E^T * (E * E^T)^{-1}, T being the
-     * good data channels (InfoBase::pick_data_channels without the bads).
+     * good data channels excluding explicitly selected references. A thin SVD of the
+     * scaled reference signals avoids squaring their condition number.
+     * Apply the desired EEG reference and projections to the data before fitting.
      *
      * @param[in] data         Data matrix (n_channels x n_times).
      * @param[in] info         Measurement info (identifies EOG channels by kind == FIFFV_EOG_CH).
-     * @param[in] eogChannels  Optional explicit EOG channel names. If empty, the good channels of kind FIFFV_EOG_CH.
+     * @param[in] eogChannels  Explicit artifact references. By default, the good channels of kind FIFFV_EOG_CH.
+     * @return True on success. A failed fit clears the previous model. All references must be present,
+     *         finite and linearly independent after centering.
+     * @since 3.0.0
      */
-    void fit(const Eigen::MatrixXd& data,
+    bool fit(MatrixView<const double> data,
              const mne::Info& info,
              const mne::StringList& eogChannels = {});
 
@@ -94,8 +94,11 @@ public:
      *
      * @param[in,out] data   Data matrix (n_channels x n_times). Modified in-place.
      * @param[in]     info   Measurement info of the data.
+     * @return True on success. Missing, ambiguous or incompatible channels and invalid values
+     *         leave the input unchanged.
+     * @since 3.0.0
      */
-    void apply(Eigen::MatrixXd& data,
+    bool apply(MatrixView<double> data,
                const mne::Info& info) const;
 
     //=========================================================================================================
@@ -105,17 +108,20 @@ public:
      * @param[in,out] data         Data matrix (n_channels x n_times). Modified in-place.
      * @param[in]     info         Measurement info.
      * @param[in]     eogChannels  Optional explicit EOG channel names.
+     * @return True if both fit and apply succeed. The input stays unchanged on failure.
+     * @since 3.0.0
      */
-    static void fitApply(Eigen::MatrixXd& data,
+    static bool fitApply(MatrixView<double> data,
                          const mne::Info& info,
                          const mne::StringList& eogChannels = {});
 
     //=========================================================================================================
     /**
      * @brief Returns the fitted regression coefficients.
-     * @return Matrix (n_non_eog_channels x n_eog_channels).
+     * @return Matrix (n_targets × n_artifacts), in target and artifact name order.
+     * @since 3.0.0
      */
-    const Eigen::MatrixXd& coefficients() const
+    const Matrix<double>& coefficients() const
     {
         return m_matBeta;
     }
@@ -144,7 +150,7 @@ public:
      *
      * @since 3.0.0
      */
-    static EOGRegression fromCoefficients(Eigen::MatrixXd coefficients, mne::StringList targetNames, mne::StringList eogNames, std::shared_ptr<const mne::Info> info = nullptr);
+    static EOGRegression fromCoefficients(Matrix<double> coefficients, mne::StringList targetNames, mne::StringList eogNames, std::shared_ptr<const mne::Info> info = nullptr);
 
     /** @return The regressed data channels, in the order of the rows of coefficients(). @since 3.0.0 */
     const mne::StringList& targetNames() const
@@ -165,7 +171,7 @@ public:
     }
 
 private:
-    Eigen::MatrixXd m_matBeta;               /**< Regression coefficients (n_targets x n_eog). */
+    Matrix<double> m_matBeta;                /**< Regression coefficients (n_targets x n_eog). */
     mne::StringList m_eogNames;              /**< Names of the fitted EOG channels. */
     mne::StringList m_targetNames;           /**< Names of the regressed data channels. */
     bool m_bFitted = false;                  /**< Whether fit() has been called. */
