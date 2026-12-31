@@ -21,6 +21,7 @@
 #include <mne/base/string_utils.h>
 
 #include <mne/core/constants.h>
+#include <mne/core/annotations.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -31,6 +32,8 @@
 #include <bit>
 #include <charconv>
 #include <cstdint>
+#include <cmath>
+#include <limits>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -144,12 +147,11 @@ template<typename Entry>
 void forEachEntry(std::string_view text, Entry entry)
 {
     std::string_view section;
-    bool versionLine = true;
     while (!text.empty()) {
         const std::size_t newline = text.find('\n');
         const std::string_view line = mne::trimmed(text.substr(0, newline));
         text = newline == std::string_view::npos ? std::string_view() : text.substr(newline + 1);
-        if (std::exchange(versionLine, false) || line.empty() || line.front() == ';') {
+        if (line.empty() || line.front() == ';') {
             continue;
         }
         if (line.front() == '[' && line.back() == ']') {
@@ -190,7 +192,7 @@ T fromLittleEndian(const unsigned char* bytes)
 
 int bytesPerValue(BrainVisionBinaryFormat format)
 {
-    return format == BrainVisionBinaryFormat::INT_16 ? 2 : 4;
+    return format == BrainVisionBinaryFormat::INT_16 || format == BrainVisionBinaryFormat::UINT_16 ? 2 : 4;
 }
 
 } // namespace
@@ -269,6 +271,8 @@ bool BrainVisionReader::open_checked(const std::filesystem::path& path,
                                      const std::function<std::filesystem::path(const std::filesystem::path&)>& resolve)
 {
     m_dataFile.reset();
+    m_sampleCount = 0;
+    m_channels.clear();
     m_markers.clear();
     m_measDate.reset();
     const auto header = resolve ? resolve(path) : std::filesystem::path{};
@@ -291,10 +295,20 @@ bool BrainVisionReader::open_checked(const std::filesystem::path& path,
         mne::Log::warning("[BrainVisionReader::open] Could not open data file: {}", mne::utf8_from_path(m_dataPath));
         return false;
     }
-    m_sampleCount = static_cast<long>(m_dataFile->size() / (static_cast<std::uint64_t>(bytesPerValue(m_binaryFormat)) * static_cast<std::uint64_t>(m_numChannels)));
-
-    if (!m_markerPath.empty()) {
-        parse_markers(m_markerPath);
+    const auto frameBytes = static_cast<std::uint64_t>(bytesPerValue(m_binaryFormat)) * static_cast<std::uint64_t>(m_numChannels);
+    const auto bytes = m_dataFile->size();
+    if (bytes == 0 || bytes % frameBytes != 0 || bytes / frameBytes > std::numeric_limits<int>::max()) {
+        Log::warning("[BrainVisionReader::open] Expected complete data frames for {} channels in {}", m_numChannels, utf8_from_path(m_dataPath));
+        m_dataFile.reset();
+        return false;
+    }
+    m_sampleCount = static_cast<long>(bytes / frameBytes);
+    if (!m_markerPath.empty() && !parse_markers(m_markerPath)) {
+        m_dataFile.reset();
+        m_sampleCount = 0;
+        m_markers.clear();
+        m_measDate.reset();
+        return false;
     }
     return true;
 }
@@ -312,7 +326,8 @@ bool BrainVisionReader::parse_header(const std::filesystem::path& vhdrPath)
     *text = decodeText(std::move(*text));
     const std::string_view firstLine = mne::trimmed(std::string_view(*text).substr(0, text->find('\n')));
     static const std::regex versionPattern("Brain ?Vision( Core| V-Amp)? Data( Exchange)? Header File,? Version [12]\\.0", std::regex::icase);
-    if (!std::regex_search(firstLine.begin(), firstLine.end(), versionPattern)) {
+    // The converter also supports legacy files starting at the first section.
+    if (!iequals(firstLine, "[Common Infos]") && !std::regex_search(firstLine.begin(), firstLine.end(), versionPattern)) {
         mne::Log::warning("[BrainVisionReader::parse_header] Unrecognized header version: {}", firstLine);
         return false;
     }
@@ -350,10 +365,18 @@ bool BrainVisionReader::parse_header(const std::filesystem::path& vhdrPath)
         return false;
     }
 
-    m_orientation = mne::iequals(value(commonInfos, "DataOrientation", "MULTIPLEXED"), "VECTORIZED") ? BrainVisionOrientation::VECTORIZED : BrainVisionOrientation::MULTIPLEXED;
+    const auto orientation = value(commonInfos, "DataOrientation", "MULTIPLEXED");
+    if (!iequals(orientation, "MULTIPLEXED") && !iequals(orientation, "VECTORIZED")) {
+        Log::warning("[BrainVisionReader::parse_header] Unknown data orientation: {}", orientation);
+        return false;
+    }
+    m_orientation = iequals(orientation, "VECTORIZED") ? BrainVisionOrientation::VECTORIZED : BrainVisionOrientation::MULTIPLEXED;
 
     m_numChannels = mne::to_int(value(commonInfos, "NumberOfChannels", "0")).value_or(0);
-    if (m_numChannels <= 0) {
+    if (!commonInfos.contains("NumberOfChannels") && sections.contains("Channel Infos")) {
+        m_numChannels = static_cast<int>(sections.at("Channel Infos").size());
+    }
+    if (m_numChannels <= 0 || m_numChannels > 65535) {
         mne::Log::warning("[BrainVisionReader::parse_header] Invalid channel count: {}", m_numChannels);
         return false;
     }
@@ -373,12 +396,26 @@ bool BrainVisionReader::parse_header(const std::filesystem::path& vhdrPath)
         m_binaryFormat = BrainVisionBinaryFormat::INT_32;
     } else if (mne::iequals(binaryFormat, "IEEE_FLOAT_32")) {
         m_binaryFormat = BrainVisionBinaryFormat::IEEE_FLOAT_32;
-    } else {
+    } else if (iequals(binaryFormat, "UINT_16")) {
+        m_binaryFormat = BrainVisionBinaryFormat::UINT_16;
+    } else if (iequals(binaryFormat, "INT_16")) {
         m_binaryFormat = BrainVisionBinaryFormat::INT_16;
+    } else {
+        Log::warning("[BrainVisionReader::parse_header] Unknown binary format: {}", binaryFormat);
+        return false;
     }
 
     // Ch<N>=<Name>,<Reference>,<Resolution>,<Unit>
     const auto& channelInfos = section("Channel Infos");
+    for (const auto& [key, entry] : channelInfos) {
+        if (key.starts_with("Ch")) {
+            const auto index = to_int(std::string_view(key).substr(2)).value_or(0);
+            if (index <= 0 || index > m_numChannels) {
+                Log::warning("[BrainVisionReader::parse_header] Invalid channel index: {}", key);
+                return false;
+            }
+        }
+    }
     m_channels.clear();
     m_channels.reserve(static_cast<std::size_t>(m_numChannels));
     for (int i = 1; i <= m_numChannels; ++i) {
@@ -390,15 +427,25 @@ bool BrainVisionReader::parse_header(const std::filesystem::path& vhdrPath)
             ch.name = "Ch" + std::to_string(i);
         } else {
             const std::vector<std::string> parts = mne::split(entry, ',');
-            ch.name = decodeCommas(parts[0]);
+            ch.name = decodeCommas(trimmed(parts[0]));
+            if (ch.name.empty()) {
+                ch.name = "Ch" + std::to_string(i);
+            }
             if (parts.size() >= 2) {
                 ch.reference = decodeCommas(parts[1]);
             }
             if (parts.size() >= 3 && !parts[2].empty()) {
-                ch.resolution = static_cast<float>(mne::to_double(parts[2]).value_or(0.0));
+                ch.resolution = static_cast<float>(mne::to_double(trimmed(parts[2])).value_or(0.0));
+                if (!std::isfinite(ch.resolution) || ch.resolution == 0.0f) {
+                    Log::warning("[BrainVisionReader::parse_header] Invalid resolution for channel {}", i);
+                    return false;
+                }
             }
             if (parts.size() >= 4 && !parts[3].empty()) {
-                ch.unit = parts[3];
+                ch.unit = trimmed(parts[3]);
+                if (ch.unit.starts_with("\xCE\xBC")) {
+                    ch.unit.replace(0, 2, "\xC2\xB5");
+                }
             }
         }
         m_channels.push_back(std::move(ch));
@@ -419,32 +466,82 @@ bool BrainVisionReader::parse_markers(const std::filesystem::path& vmrkPath)
     // Mk<N>=<Type>,<Description>,<Position>,<Duration>,<Channel>[,<Date>]
     *text = decodeText(std::move(*text));
     bool measDateFound = false;
-    forEachEntry(*text, [this, &measDateFound](std::string_view section, std::string_view, std::string_view entry) {
-        if (section != "Marker Infos") {
+    bool valid = true;
+    forEachEntry(*text, [this, &measDateFound, &valid](std::string_view section, std::string_view key, std::string_view entry) {
+        if (!valid || !iequals(section, "Marker Infos") || !key.starts_with("Mk")) {
             return;
         }
-        const std::vector<std::string> parts = mne::split(entry, ',');
-        if (parts.size() < 5) {
-            return;
+        const auto fail_marker = [&](std::string_view reason) {
+            Log::warning("[BrainVisionReader::parse_markers] {}: {}", key, reason);
+            valid = false;
+        };
+        const auto parts = mne::split(entry, ',');
+        if (parts.size() < 4 || parts.size() > 6) {
+            return fail_marker("expected type, description, position, duration and optional channel and date");
         }
-        BrainVisionMarker marker;
-        marker.type = decodeCommas(parts[0]);
-        marker.description = decodeCommas(parts[1]);
-        marker.position = toLong(parts[2], 0) - 1; // 1-based in the file
-        marker.duration = toLong(parts[3], 0);
-        marker.channel = static_cast<int>(toLong(parts[4], 0));
+        const auto position = toLong(parts[2], 0);
+        const auto duration = parts[3].empty() ? 0L : toLong(parts[3], -1);
+        // Some files omit the channel field altogether before a time stamp.
+        const bool dateOnly = parts.size() == 5 && parts.back().size() == 20;
+        const auto channel = parts.size() < 5 || parts[4].empty() || dateOnly ? 0L : toLong(parts[4], -1);
+        if (position <= 0 || position > m_sampleCount || duration < 0 || duration > m_sampleCount - (position - 1) ||
+            channel < 0 || channel > m_numChannels) {
+            return fail_marker("position, duration or channel outside the recording");
+        }
 
-        // Like mne, the recording start is the date of the first New Segment marker that has one
-        const bool hasDate = parts.size() == 6 && parts[5].size() == 20 && std::ranges::all_of(parts[5], [](char c) { return c >= '0' && c <= '9'; });
-        if (hasDate) {
-            marker.date = parseMarkerDate(parts[5]);
+        BrainVisionMarker marker;
+        marker.type = decodeCommas(trimmed(parts[0]));
+        marker.description = decodeCommas(trimmed(parts[1]));
+        marker.position = position - 1;
+        marker.duration = duration;
+        marker.channel = static_cast<int>(channel);
+        if ((parts.size() == 6 || dateOnly) && !parts.back().empty()) {
+            const auto digits = trimmed(parts.back());
+            if (digits.size() != 20 || !std::ranges::all_of(digits, [](char c) { return c >= '0' && c <= '9'; })) {
+                return fail_marker("expected UTC timestamp YYYYMMDDhhmmssffffff");
+            }
+            marker.date = parseMarkerDate(digits);
+            if (!marker.date && digits != "00000000000000000000") {
+                return fail_marker("invalid UTC timestamp");
+            }
             if (marker.type == "New Segment" && !std::exchange(measDateFound, true)) {
+                if (marker.date) {
+                    const auto seconds = std::chrono::floor<std::chrono::seconds>(*marker.date).time_since_epoch().count();
+                    if (seconds < std::numeric_limits<std::int32_t>::min() || seconds > std::numeric_limits<std::int32_t>::max()) {
+                        return fail_marker("measurement start outside the FIFF date range");
+                    }
+                }
                 m_measDate = marker.date;
             }
         }
         m_markers.push_back(std::move(marker));
     });
-    return true;
+    return valid;
+}
+
+//=============================================================================================================
+
+Annotations BrainVisionReader::annotations() const
+{
+    Annotations annotations;
+    if (!std::isfinite(m_sfreq) || m_sfreq <= 0) {
+        return annotations;
+    }
+    const double rate = m_sfreq;
+    for (const auto& marker : m_markers) {
+        if (&marker == &m_markers.front() && marker.type == "New Segment") {
+            continue;
+        }
+        StringList names;
+        if (marker.channel > 0) {
+            names.push_back(m_channels[static_cast<std::size_t>(marker.channel - 1)].name);
+        }
+        annotations.append(marker.position / rate, marker.duration / rate, marker.type + "/" + marker.description, std::move(names));
+    }
+    std::stable_sort(annotations.begin(), annotations.end(), [](const auto& a, const auto& b) {
+        return a.onset != b.onset ? a.onset < b.onset : a.duration < b.duration;
+    });
+    return annotations;
 }
 
 //=============================================================================================================
@@ -514,6 +611,8 @@ Eigen::MatrixXf BrainVisionReader::read_raw_segment(long first, long last) const
         switch (m_binaryFormat) {
             case BrainVisionBinaryFormat::INT_16:
                 return static_cast<float>(fromLittleEndian<std::int16_t>(bytes));
+            case BrainVisionBinaryFormat::UINT_16:
+                return static_cast<float>(fromLittleEndian<std::uint16_t>(bytes));
             case BrainVisionBinaryFormat::INT_32:
                 return static_cast<float>(fromLittleEndian<std::int32_t>(bytes));
             case BrainVisionBinaryFormat::IEEE_FLOAT_32:
@@ -527,8 +626,11 @@ Eigen::MatrixXf BrainVisionReader::read_raw_segment(long first, long last) const
     if (m_orientation == BrainVisionOrientation::MULTIPLEXED) {
         // [ch1_t1, ch2_t1, ..., chN_t1, ch1_t2, ...]
         buffer.resize(static_cast<std::size_t>(numSamples) * channels * valueBytes);
-        m_dataFile->seek(static_cast<std::uint64_t>(first) * channels * valueBytes);
-        m_dataFile->read(buffer.data(), buffer.size());
+        if (!m_dataFile->seek(static_cast<std::uint64_t>(first) * channels * valueBytes) ||
+            m_dataFile->read(buffer.data(), buffer.size()) != buffer.size()) {
+            Log::warning("[BrainVisionReader::read_raw_segment] Incomplete multiplexed data at sample {}", first);
+            return {};
+        }
         const unsigned char* bytes = buffer.data();
         for (Index s = 0; s < numSamples; ++s) {
             for (std::size_t ch = 0; ch < channels; ++ch, bytes += valueBytes) {
@@ -539,13 +641,20 @@ Eigen::MatrixXf BrainVisionReader::read_raw_segment(long first, long last) const
         // [ch1_t1, ch1_t2, ..., ch1_tM, ch2_t1, ...]
         buffer.resize(static_cast<std::size_t>(numSamples) * valueBytes);
         for (std::size_t ch = 0; ch < channels; ++ch) {
-            m_dataFile->seek((static_cast<std::uint64_t>(ch) * static_cast<std::uint64_t>(m_sampleCount) + static_cast<std::uint64_t>(first)) * valueBytes);
-            m_dataFile->read(buffer.data(), buffer.size());
+            if (!m_dataFile->seek((static_cast<std::uint64_t>(ch) * static_cast<std::uint64_t>(m_sampleCount) + static_cast<std::uint64_t>(first)) * valueBytes) ||
+                m_dataFile->read(buffer.data(), buffer.size()) != buffer.size()) {
+                Log::warning("[BrainVisionReader::read_raw_segment] Incomplete vectorized channel {} at sample {}", ch + 1, first);
+                return {};
+            }
             const unsigned char* bytes = buffer.data();
             for (Index s = 0; s < numSamples; ++s, bytes += valueBytes) {
                 result(static_cast<Index>(ch), s) = decode(bytes) * scales[ch];
             }
         }
+    }
+    if (!result.allFinite()) {
+        Log::warning("[BrainVisionReader::read_raw_segment] Non-finite samples in the interval [{}, {})", first, last);
+        return {};
     }
     return result;
 }
@@ -594,5 +703,14 @@ mne::Expected<Raw> mne::read_raw_brainvision(const std::filesystem::path& path)
     if (!BrainVisionReader().supports_extension(mne::utf8_from_path(path.extension()))) {
         return mne::fail(mne::ErrorCode::Format, "{} is not a BrainVision header (.vhdr or .ahdr)", mne::utf8_from_path(path));
     }
-    return mne::open_raw(std::make_unique<BrainVisionReader>(), path);
+    auto reader = std::make_unique<BrainVisionReader>();
+    const auto* opened = reader.get();
+    auto raw = mne::open_raw(std::move(reader), path);
+    if (raw) {
+        if (!std::isfinite(raw->info.sfreq) || raw->info.sfreq <= 0) {
+            return fail(ErrorCode::Format, "SamplingInterval must be positive and finite in {}", utf8_from_path(path));
+        }
+        raw->annotations = opened->annotations();
+    }
+    return raw;
 }

@@ -346,10 +346,12 @@ Call `mne_data` with each of these JSON objects in order, replacing `raw-1` with
   folder as `file` and the relative path of its recording as `recording`. The gateway checks the dataset
   description and reads inherited sidecars for `_meg`, `_eeg` and `_ieeg` recordings. Linked FIFF parts are refused
   to avoid presenting one part as a complete recording. BrainVision data and marker files must also be in
-  authorized folders. The gateway rejects links and parent navigation.
+  authorized folders. This check also applies when the gateway runs the BrainVision converter.
+  The data tool rejects links and parent navigation.
 - **Inspect** the sampling frequency in Hz, inclusive first and last sample numbers, channel names, FIFF unit
   codes, bad channels, annotations, BrainVision markers, projectors and digitization points in metres with their
-  FIFF coordinate frames. Channel names for the preview come from `channel_info`.
+  FIFF coordinate frames. BrainVision marker samples are zero-based. The first New Segment sets
+  the recording clock, and later markers appear as annotations in seconds. Channel names for the preview come from `channel_info`.
   - For BIDS, `bids.sidecars` lists the metadata files used. Matching recording JSON supplies
     `bids.power_line_frequency_hz`. If `_channels.tsv` supplies status, `bads` reflects those rows and
     `bids.recording_bads` preserves the header list. A conflicting sampling rate or channel order stops the open.

@@ -504,6 +504,7 @@ CommandOutcome MCPData::State::open(const JSONObject& params)
             recording.markers.append(JSONObject{{"type", marker.type}, {"description", marker.description}, {"sample", static_cast<std::int64_t>(marker.position)}, {"duration_samples", static_cast<std::int64_t>(marker.duration)}, {"channel", marker.channel}});
         }
         recording.raw = reader->to_raw();
+        recording.raw.annotations = reader->annotations();
         recording.raw.source = std::make_unique<RawReaderSource>(std::move(reader));
     } else {
         if (!iequals(extension, ".fif") && !iequals(extension, ".edf") && !iequals(extension, ".bdf")) {

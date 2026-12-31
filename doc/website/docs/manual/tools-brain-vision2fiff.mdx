@@ -32,7 +32,9 @@ mne_brain_vision2fiff [options]
 
 The tool reads the BrainVision header file (`.vhdr`), which references the binary data file and marker file. Paths in the header are resolved relative to its directory. Keep the referenced data and marker files together when moving a recording.
 
-The converter applies the resolution and physical unit of each channel separately. Voltage samples are saved in volts. A dated initial New Segment marker sets the acquisition time in UTC. The acquisition time remains unknown when the timestamp is absent. Other markers become annotations with zero-based onset times and durations in seconds. Missing declared marker files, incomplete sample frames and out-of-range markers stop conversion before output is written.
+The converter streams multiplexed or vectorized data in blocks. It reads signed and unsigned 16-bit integers, signed 32-bit integers and 32-bit floating-point samples. A failed conversion leaves any previous output intact.
+
+The converter applies the resolution and physical unit of each channel separately. Voltage samples are saved in volts. A dated initial New Segment marker sets the acquisition time in UTC. The acquisition time remains unknown when the timestamp is absent. Other markers become annotations with zero-based onset times and durations in seconds. Channel-specific markers keep their channel names. For example, position 251 at 1000 Hz becomes an onset of 0.250 s. Missing declared marker files, incomplete sample frames and out-of-range markers stop conversion before output is written.
 
 ### Workflow Context
 

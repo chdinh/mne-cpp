@@ -41,6 +41,7 @@
 
 #include <mne/io/io_global.h>
 #include <mne/io/raw_reader.h>
+#include <mne/core/annotations.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -113,7 +114,8 @@ enum class BrainVisionBinaryFormat
 {
     INT_16,
     INT_32,
-    IEEE_FLOAT_32
+    IEEE_FLOAT_32,
+    UINT_16
 };
 
 //=============================================================================================================
@@ -132,7 +134,7 @@ enum class BrainVisionOrientation
  *        them through the RawReader interface.
  *
  *        BrainVision is the most common format for iEEG (sEEG/ECoG) recordings in BIDS datasets.
- *        The format stores data as little-endian binary (INT_16, INT_32, or IEEE_FLOAT_32),
+ *        The format stores data as little-endian binary (INT_16, UINT_16, INT_32 or IEEE_FLOAT_32),
  *        either MULTIPLEXED (channels interleaved per time point) or VECTORIZED (channels contiguous).
  *
  * @snippet ex_bids/main.cpp brain_vision_reader_usage
@@ -168,6 +170,13 @@ public:
     {
         return m_markers;
     }
+
+    /**
+     * @return Marker annotations in acquisition seconds. The initial New Segment
+     * sets the measurement date and is omitted. Later segments remain visible.
+     * @since 3.0.0
+     */
+    [[nodiscard]] Annotations annotations() const;
 
     /** @return Channel infos parsed from the .vhdr header, in channel order. */
     const std::vector<BrainVisionChannelInfo>& channel_infos() const

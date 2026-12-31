@@ -17,6 +17,7 @@
 #include "cli_tools.h"
 
 #include <mne/engine/engine.h>
+#include <mne/io/io.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -710,6 +711,25 @@ JSONObject MCPToolDirectory::runOne(std::string_view name, const JSONObject& arg
             }
             if (const auto outside = check_path(key, requested, role == "unknown" && writes ? "output" : role)) {
                 return refused(tool.executable, *outside);
+            }
+            // The input of a BrainVision conversion also includes files named by
+            // the header. Check each path before the format reader opens it.
+            const auto extension = utf8_from_path(requested.extension());
+            if (role == "input" && (key == "vhdr" || iequals(extension, ".vhdr") || iequals(extension, ".ahdr"))) {
+                const auto header = requested.is_absolute() ? requested : base / requested;
+                if (phase != Phase::Validate || std::filesystem::exists(header, error)) {
+                    BrainVisionReader reader;
+                    std::optional<CallError> denied;
+                    if (!reader.open_checked(header, [&](const std::filesystem::path& inputFile) {
+                            denied = check_path(key, inputFile, "input");
+                            return denied ? std::filesystem::path{} : inputFile;
+                        })) {
+                        if (denied) {
+                            return refused(tool.executable, *denied);
+                        }
+                        return refused(tool.executable, CallError{"invalid_params", "Cannot read the BrainVision recording.", "Check the header, binary data and any declared markers."});
+                    }
+                }
             }
             if (usesSubject && key == "subjects-dir" && role == "output") {
                 // Refuse a linked output folder leading out of the selected tree.

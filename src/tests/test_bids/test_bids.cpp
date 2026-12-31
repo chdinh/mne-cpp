@@ -1021,7 +1021,33 @@ void TestBids::testBrainVisionReaderMatchesPython()
         // mne.io.read_raw_brainvision: meas_date from the first New Segment marker with a date
         MNE_COMPARE(info.meas_date[0], 1767268800);
         MNE_COMPARE(info.meas_date[1], 123456);
+        const auto opened = read_raw_brainvision(dir.file_path(base + ".vhdr"));
+        MNE_VERIFY(opened);
+        MNE_COMPARE(opened->annotations.size(), std::size_t{1});
+        MNE_COMPARE(opened->annotations[0].description, std::string("Stimulus/S, 7"));
+        MNE_COMPARE(opened->annotations[0].onset, 0.004);
+        MNE_COMPARE(opened->annotations[0].duration, 0.004);
     }
+
+    // Only the first New Segment is a header. Coincident annotations keep
+    // duration order and the channel number is one-based in the file.
+    const auto mux = dir.file_path("mux16.vhdr");
+    const auto marks = dir.file_path("mux16.vmrk");
+    const std::string section = "Brain Vision Data Exchange Marker File, Version 1.0\n[Marker Infos]\n";
+    MNE_VERIFY(write_bytes(marks, section + "Mk1=New Segment,,1,1,0\nMk2=New Segment,,2,1,0\nMk3=Stimulus,B,2,0,6\nMk4=Response,R,4,1\n"));
+    const auto annotated = read_raw_brainvision(mux);
+    MNE_VERIFY(annotated);
+    MNE_COMPARE(annotated->annotations.size(), std::size_t{3});
+    MNE_COMPARE(annotated->annotations[0].description, std::string("Stimulus/B"));
+    MNE_COMPARE(annotated->annotations[0].ch_names, StringList({"A,B"}));
+    MNE_COMPARE(annotated->annotations[1].description, std::string("New Segment/"));
+    MNE_COMPARE(annotated->annotations[2].onset, 0.006);
+    for (const auto* invalid : {"Stimulus,S,0,1,0", "Stimulus,S,4,2,0", "Stimulus,S,2,1,7", "Stimulus,S,2,xyz,0", "New Segment,,1,1,0,20260231120000000000"}) {
+        MNE_VERIFY(write_bytes(marks, section + "Mk1=" + invalid + "\n"));
+        MNE_VERIFY(!read_raw_brainvision(mux));
+    }
+    MNE_VERIFY(std::filesystem::remove(marks));
+    MNE_VERIFY(!read_raw_brainvision(mux));
 
     // ASCII data is refused rather than misread as INT_16 binary
     const auto muxText = mne::read_text_file(dir.file_path("mux16.vhdr"));
@@ -1125,6 +1151,15 @@ void TestBids::testBrainVisionReaderVariants()
         expectedData << 0.0f, 2e-7f, 1e-6f, 3e-6f;
         MNE_VERIFY2(reader.read_raw_segment(0, 2).isApprox(expectedData), base);
     }
+    const std::string unsignedHeader = "Brain Vision Data Exchange Header File Version 1.0\n[Common Infos]\nDataFile=unsigned.eeg\n"
+                                       "NumberOfChannels=1\nSamplingInterval=1000\n[Binary Infos]\nBinaryFormat=UINT_16\n[Channel Infos]\nCh1=Cz,,1,V\n";
+    const auto unsignedFile = write("unsigned", unsignedHeader, std::string("\xFF\xFF", 2));
+    BrainVisionReader unsignedReader;
+    MNE_VERIFY(unsignedReader.open(unsignedFile));
+    MNE_COMPARE(unsignedReader.read_raw_segment(0, 1)(0, 0), 65535.0f);
+    MNE_VERIFY(write_bytes(dir.file_path("unsigned.eeg"), "x"));
+    MNE_VERIFY(!unsignedReader.open(unsignedFile));
+
     BrainVisionReader probe;
     MNE_VERIFY(probe.supports_extension(".VHDR") && probe.supports_extension(".ahdr") && !probe.supports_extension(".edf"));
     MNE_COMPARE(probe.format_name(), std::string("BrainVision"));

@@ -876,6 +876,12 @@ void TestMneMcp::readsLocalRecordings()
     MNE_COMPARE(error_code(call(openCap)), std::string("invalid_params"));
 
     const auto bv = call(JSONObject{{"action", "open"}, {"file", "mnecpp_int16.vhdr"}});
+    const auto bvMetadata = call(JSONObject{{"action", "inspect"}, {"handle", bv["structuredContent"]["result"]["handle"]}})["structuredContent"]["result"].to_object();
+    MNE_COMPARE(bvMetadata["markers"].to_array().size(), std::size_t{4});
+    MNE_COMPARE(bvMetadata["annotations"].to_array().size(), std::size_t{3});
+    MNE_COMPARE(bvMetadata["annotations"][1]["description"].to_std_string(), std::string("Comment/target"));
+    MNE_COMPARE(bvMetadata["annotations"][1]["onset_acquisition_s"].to_double(), 1.25);
+    MNE_COMPARE(bvMetadata["annotations"][1]["duration_s"].to_double(), 0.25);
     const auto bvPreview = call(JSONObject{{"action", "preview"}, {"handle", bv["structuredContent"]["result"]["handle"]}, {"channels", JSONArray{"Fp1"}}, {"start", 10}, {"count", 1}});
     MNE_VERIFY(std::abs(bvPreview["structuredContent"]["result"]["data"][0][0].to_double() - 6.52e-5) < 1e-11);
     std::ofstream(readable.file_path("mnecpp_int16.vmrk"), std::ios::app) << "\n";
@@ -890,6 +896,21 @@ void TestMneMcp::readsLocalRecordings()
         header.replace(start, header.find('\n', start) - start, std::string(key) + "../outside");
         std::ofstream(readable.file_path("unsafe.vhdr")) << header;
         MNE_COMPARE(error_code(call(JSONObject{{"action", "open"}, {"file", "unsafe.vhdr"}})), std::string("forbidden"));
+    }
+    if (fs::exists(executable("mne_brain_vision2fiff"))) {
+        Gateway convert;
+        MNE_VERIFY(convert.start({"--no-apps", "--no-tools", "--tool", utf8_from_path(executable("mne_brain_vision2fiff")),
+                                  "--read-root", utf8_from_path(readable.path()), "--write-root", utf8_from_path(granted)},
+                                 true));
+        const auto recording = [&](const char* name) {
+            return convert.call("mne_tool_brain_vision2fiff", JSONObject{{"vhdr", utf8_from_path(readable.file_path(name))}, {"out", "converted_raw.fif"}});
+        };
+        MNE_COMPARE(error_code(recording("unsafe.vhdr")), std::string("forbidden"));
+        MNE_VERIFY(!fs::exists(granted / "converted_raw.fif"));
+        const auto converted = recording("mnecpp_int16.vhdr");
+        MNE_VERIFY2(!converted["isError"].to_bool(true), text_of(converted).c_str());
+        MNE_COMPARE(converted["structuredContent"]["result"]["annotations"].to_int(), 3);
+        MNE_COMPARE(convert.finish(), 0);
     }
     // Loss of a folder invalidates old handles even when the path returns.
     const auto held = writable.file_path("held");
