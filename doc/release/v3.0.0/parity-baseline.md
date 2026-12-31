@@ -167,12 +167,12 @@ Tolerance is the range of comparison thresholds the test asserts (`exact` when i
 | `mne.minimum_norm.estimate_snr` | `mne::estimate_snr` | equivalent | `test_inv_eloreta_python` | 1e-12 to 0.0001 |
 | `mne.minimum_norm.make_inverse_operator` | `InverseOperator` | equivalent | `test_inv_eloreta_python` | 1e-12 to 0.0001 |
 | `mne.minimum_norm.prepare_inverse_operator` | `InverseOperator::prepare` | equivalent | `test_inv_eloreta_python` | 1e-12 to 0.0001 |
-| `mne.pick_channels` | `InfoBase::pick_channels` | equivalent | `test_core_info` | 1e-10 |
+| `mne.pick_channels` | `InfoBase::pick_channels` | equivalent | `test_core_info` | 1e-14 to 1e-10 |
 | `mne.pick_channels_cov` | `Covariance picking` | equivalent | `test_lcmv_python` | 1e-06 |
 | `mne.pick_channels_forward` | `Forward::pick_channels` | equivalent | `test_lcmv_python` | 1e-06 |
 | `mne.pick_channels_regexp` | `InfoBase::pick_channels_regexp` | equivalent | `test_fiff_core_python` | 1e-12 to 1e-09 |
 | `mne.pick_events` | `Events::pick` | equivalent | `test_fiff_core_python` | 1e-12 to 1e-09 |
-| `mne.pick_info` | `Info::pick_info` | equivalent | `test_core_info` | 1e-10 |
+| `mne.pick_info` | `Info::pick_info` | equivalent | `test_core_info` | 1e-14 to 1e-10 |
 | `mne.pick_types_forward` | `Forward::pick_types` | equivalent | `test_mne_forward_ops` | 1e-12 to 0.001 |
 | `mne.preprocessing.EOGRegression` | `EOGRegression` | equivalent | `test_dsp_eog_regression` | 1e-15 to 0.3 |
 | `mne.preprocessing.GradientRemover` | `GradientRemover` | equivalent | `test_dsp_gradient_remover` | 1e-08 to 0.01 |
@@ -230,7 +230,7 @@ Tolerance is the range of comparison thresholds the test asserts (`exact` when i
 | `mne.stats.ttest_ind_no_p` | `ClusterPermutationTest t-test` | equivalent | `test_stats_cluster_permutation_test` | 1e-15 to 0.05 |
 | `mne.time_frequency.EpochsSpectrum` | `EpochsSpectrum, read_spectrum(), write_spectrum()` | equivalent | `test_dsp_tfr_io_python` | 1e-12 |
 | `mne.time_frequency.EpochsTFR` | `EpochsTFR, read_tfrs(), write_tfr()` | equivalent | `test_dsp_tfr_io_python` | 1e-12 |
-| `mne.time_frequency.dpss_windows` | `mne::DPSS::compute` | equivalent | `test_dsp_multitaper` | 1e-06 |
+| `mne.time_frequency.dpss_windows` | `mne::DPSS::compute` | equivalent | `test_dsp_multitaper` | 1e-12 to 0.9 |
 | `mne.time_frequency.read_csd` | `read_csd()` | equivalent | `test_dsp_tfr_io_python` | 1e-12 |
 | `mne.time_frequency.read_spectrum` | `read_spectrum()` | equivalent | `test_dsp_tfr_io_python` | 1e-12 |
 | `mne.time_frequency.read_tfrs` | `read_tfrs()` | equivalent | `test_dsp_tfr_io_python` | 1e-12 |

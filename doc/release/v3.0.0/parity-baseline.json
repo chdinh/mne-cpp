@@ -372,7 +372,7 @@
       "equivalence": null,
       "test": "test_core_info",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-10"
+      "tolerance": "1e-14 to 1e-10"
     },
     {
       "source": "classes",
@@ -469,7 +469,7 @@
       "equivalence": null,
       "test": "test_tool_inverse_operator",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-06 to 0.001"
+      "tolerance": "1e-08 to 0.001"
     },
     {
       "source": "classes",
@@ -1247,7 +1247,7 @@
       "equivalence": null,
       "test": "test_core_info",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-10"
+      "tolerance": "1e-14 to 1e-10"
     },
     {
       "source": "classes",
@@ -1336,7 +1336,7 @@
       "equivalence": null,
       "test": "test_dsp_multitaper",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-06"
+      "tolerance": "1e-12 to 0.9"
     },
     {
       "source": "classes",
@@ -3362,7 +3362,7 @@
       "equivalence": null,
       "test": "test_tool_inverse_operator",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-06 to 0.001"
+      "tolerance": "1e-08 to 0.001"
     },
     {
       "source": "parity",
@@ -3400,7 +3400,7 @@
       "equivalence": "equivalent",
       "test": "test_core_info",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-10"
+      "tolerance": "1e-14 to 1e-10"
     },
     {
       "source": "parity",
@@ -3450,7 +3450,7 @@
       "equivalence": "equivalent",
       "test": "test_core_info",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-10"
+      "tolerance": "1e-14 to 1e-10"
     },
     {
       "source": "parity",
@@ -3460,7 +3460,7 @@
       "equivalence": null,
       "test": "test_core_info",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-10"
+      "tolerance": "1e-14 to 1e-10"
     },
     {
       "source": "parity",
@@ -4401,7 +4401,7 @@
       "equivalence": "equivalent",
       "test": "test_dsp_multitaper",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-06"
+      "tolerance": "1e-12 to 0.9"
     },
     {
       "source": "parity",
@@ -4421,7 +4421,7 @@
       "equivalence": null,
       "test": "test_dsp_multitaper",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-06"
+      "tolerance": "1e-12 to 0.9"
     },
     {
       "source": "parity",
@@ -4500,7 +4500,7 @@
       "equivalence": null,
       "test": "test_dsp_multitaper",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-06"
+      "tolerance": "1e-12 to 0.9"
     },
     {
       "source": "parity",
@@ -4520,7 +4520,7 @@
       "equivalence": null,
       "test": "test_dsp_multitaper",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-06"
+      "tolerance": "1e-12 to 0.9"
     },
     {
       "source": "parity",

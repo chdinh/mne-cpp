@@ -532,9 +532,9 @@ void TestToolInverseEstimates::testMakeMovieFrames()
         MNE_COMPARE(pngSize(out + "-lh-00000.png"), std::pair(32, 24));
     }
 
-    // From the inverse operator and the data: both hemispheres of the estimate are rendered (the subject defaults to sample)
+    // From the inverse operator and the data: both hemispheres of the explicitly selected subject are rendered
     const std::string computed = scratch("computed");
-    result = run("mne_make_movie", {"--inv", m_sInvFile, "--meas", m_sAveFile, "--set", "0", "--method", "MNE", "--subjects-dir", subjects, "--surface", "white", "--tmin", "0.1", "--tmax", "0.1", "--width", "32", "--height", "24", "--png", computed});
+    result = run("mne_make_movie", {"--inv", m_sInvFile, "--meas", m_sAveFile, "--set", "0", "--method", "MNE", "--subject", "sample", "--subjects-dir", subjects, "--surface", "white", "--tmin", "0.1", "--tmax", "0.1", "--width", "32", "--height", "24", "--png", computed});
     MNE_VERIFY2(result.exitCode == 0, result.output);
     MNE_COMPARE(pngSize(computed + "-lh-00000.png"), std::pair(32, 24));
     MNE_COMPARE(pngSize(computed + "-rh-00001.png"), std::pair(32, 24));

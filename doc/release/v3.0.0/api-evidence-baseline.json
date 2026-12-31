@@ -4,7 +4,7 @@
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
     "exported_classes": 637,
-    "exported_free_functions": 594,
+    "exported_free_functions": 597,
     "registered_classes": 954,
     "exported_not_registered": 0,
     "registered_function_modules": 13,
@@ -471,6 +471,11 @@
     },
     {
       "name": "write_text_file",
+      "header": "base/byte_stream.h",
+      "library": "base"
+    },
+    {
+      "name": "write_file_bytes",
       "header": "base/byte_stream.h",
       "library": "base"
     },
@@ -1027,6 +1032,11 @@
     {
       "name": "compute_connectivity",
       "header": "connectivity/compute_connectivity.h",
+      "library": "connectivity"
+    },
+    {
+      "name": "computeSpectra",
+      "header": "connectivity/connectivity_data.h",
       "library": "connectivity"
     },
     {
@@ -2176,6 +2186,11 @@
     },
     {
       "name": "bem_model_file_name",
+      "header": "fwd/bem/bem_model_setup.h",
+      "library": "fwd"
+    },
+    {
+      "name": "downsample_bem_surface",
       "header": "fwd/bem/bem_model_setup.h",
       "library": "fwd"
     },
