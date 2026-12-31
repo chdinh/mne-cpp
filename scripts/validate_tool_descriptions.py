@@ -356,6 +356,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                          "--sigma", "0.3", "--check", "--fif", "head-reduced-bem.fif"],
         "mne_make_movie": ["--stcin", "activity", "--label", "lh.lateral.label", "--label", "lh.both.label",
                            "--labelout", "courses.txt", "--tstep", "0.004"],
+        "mne_rt_server": ["--check", "--file", str(tests / "test_mne_acq_tool_oracle/data/acq_kinds_raw.fif")],
         "mne_acq": ["info", "synthetic://?eeg=2&sfreq=200"],
         "mne_anonymize": ["--in", "private-raw.fif", "--out", "clean-raw.fif", "--verbose"],
         "mne_dipole_fit": ["--meas", str(point / "point-ave.fif"), "--eeg", "--tmin", "0", "--tmax", "10",
@@ -518,6 +519,8 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         "mne_make_movie": {"files": ["courses.txt"], "frames": 0, "hemispheres": [], "first_sample": 0,
                            "last_sample": 1, "step_samples": 1, "labels": ["lh.lateral.label", "lh.both.label"],
                            "matched_vertices": [1, 2]},
+        "mne_rt_server": {"listening": False, "channels": 8, "samples": 500, "sfreq_hz": 250.0,
+                          "first_sample": 0, "last_sample": 499},
         "mne_acq": {"command": "info", "backend": "synthetic"},
         "mne_anonymize": {"parts": 1, "contains_mri": False, "input_deleted": False, "in_place": False},
         "mne_dipole_fit": {"files": ["fitted.dip", "fitted.bdip"], "coordinate_frame": "head", "fits": 2,
@@ -567,6 +570,8 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
     for key, value in expected[name].items():
         if result[key] != value:
             return f"{key}: expected {value!r}, got {result[key]!r}"
+    if name == "mne_rt_server":
+        return None
     if name == "mne_acq":
         streams = result["streams"]
         if (len(streams) != 1 or streams[0]["direction"] != "input" or streams[0]["sfreq_hz"] != 200

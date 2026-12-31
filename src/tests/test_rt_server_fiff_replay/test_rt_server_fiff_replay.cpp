@@ -421,6 +421,17 @@ public:
         if (!m_process->wait_for_started(std::chrono::milliseconds(10000))) {
             return 0;
         }
+        if (!arguments.empty() && arguments.front() == "--json") {
+            if (!m_process->wait_for_output("}", std::chrono::milliseconds(30000))) {
+                return 0;
+            }
+            const auto result = mne::JSONDocument::from_json(output()).object();
+            const int port = result["command_port"].to_int();
+            if (!result["listening"].to_bool() || port < 1 || port > 65534 || result["data_port"].to_int() != port + 1) {
+                return 0;
+            }
+            return static_cast<std::uint16_t>(port);
+        }
         m_process->wait_for_output("fiff data port", std::chrono::milliseconds(30000));
         // The line of the data port in full
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(5000);
@@ -955,6 +966,24 @@ void TestRtServerFiffReplay::servesTheDataPort()
 
 void TestRtServerFiffReplay::refusesBadArguments()
 {
+    {
+        RtServer server;
+        MNE_COMPARE(server.run({"--json", "--check"}), 1);
+        MNE_VERIFY(server.output().contains("usage"));
+    }
+    {
+        RtServer server;
+        MNE_COMPARE(server.run({"--json", "--file", "missing-input.fif", "--port", "0"}), 1);
+        MNE_VERIFY(server.output().contains("format"));
+    }
+    {
+        RtServer server;
+        const auto port = server.start({"--json", "--port", "0"});
+        MNE_VERIFY2(port != 0, server.output().data());
+        auto command = connectTo(port);
+        MNE_VERIFY(command);
+        MNE_COMPARE(server.close(*command), 0);
+    }
     {
         RtServer server;
         MNE_COMPARE(server.run({"--port", "70000"}), 1);

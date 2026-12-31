@@ -96,6 +96,18 @@ public:
      */
     void waitForClose();
 
+    /** @return Bound command port, or zero when closed. @since 3.0.0 */
+    [[nodiscard]] std::uint16_t commandPort() const
+    {
+        return m_commandServer.serverPort();
+    }
+
+    /** @return Bound FIFF data port, or zero when closed. @since 3.0.0 */
+    [[nodiscard]] std::uint16_t dataPort() const
+    {
+        return m_fiffStreamServer.serverPort();
+    }
+
 private:
     void comClose();
     void comHelp(const RTSERVER::Command& p_command);
