@@ -39,6 +39,7 @@
 #include <mne/engine/user_settings.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/io/snirf/snirf_reader.h>
 #include <mne/io/fiff/fiff_stream.h>
 #include <mne/io/dicom/dicom_file.h>
 #include <mne/mna/project.h>
@@ -139,6 +140,7 @@ public:
     void recordsReplayFromTheFirstBlock();
     void selectsDisplayChannelsAndRejectsInvalidSources();
     void recordsDeviceSession();
+    void recordsUnpacedBidsSession();
     void logsTheTaskBlocksOfStreamsWithoutAStimulusChannel();
     void servesAWindowFromAnotherProcess();
     void exportsASimulatedFMRIRun();
@@ -617,6 +619,31 @@ void TestScanSession::recordsDeviceSession()
     MNE_VERIFY(!registry.invoke("recording.start", params));
     MNE_VERIFY(session.stop());
     MNE_VERIFY(!session.devices()[0]["streams"][0].to_object().contains("sample_clock"));
+}
+
+//=============================================================================================================
+
+void TestScanSession::recordsUnpacedBidsSession()
+{
+    ScanSession::Options options;
+    options.output_dir = m_dir.path() / "unpaced";
+    ScanSession session(options);
+    Poller poller(session);
+    const auto setup = resources() / "mne_scan" / "setups" / "scan_default.mna";
+    const std::string uri = "synthetic://?eeg=2&sfreq=20000&duration=20&block=8192&realtime=0&alpha=0&noise=0&fnirs=2";
+    MNE_VERIFY2(session.load(setup, {}, uri), dump(session));
+    const auto started = session.registry().invoke("recording.start", JSONObject{{"format", "bids"}, {"file", "run"}, {"subject", "17"}, {"task", "rest"}});
+    MNE_VERIFY2(started, started ? "" : started.error().message);
+    MNE_TRY_VERIFY_WITH_TIMEOUT(session.finished(), 60000);
+    const auto status = session.recording_status();
+    MNE_COMPARE(status["lost"].to_integer(-1), 0);
+    MNE_COMPARE(status["samples"].to_integer(-1), 400000);
+    const auto folder = options.output_dir / "run/sub-17/ses-01";
+    const auto eeg = read_raw_fif(folder / "meg/sub-17_ses-01_task-rest_meg.fif");
+    const auto optical = read_raw_snirf(folder / "nirs/sub-17_ses-01_task-rest_nirs.snirf");
+    MNE_VERIFY(eeg && optical);
+    MNE_COMPARE(eeg->last_samp - eeg->first_samp + 1, 400000);
+    MNE_COMPARE(optical->last_samp - optical->first_samp + 1, 200);
 }
 
 //=============================================================================================================
@@ -1104,4 +1131,4 @@ void TestScanSession::measuresTheImpedancesOfADevice()
     MNE_VERIFY2(refused.error().message.find("cannot measure impedances") != std::string::npos, refused.error().message.c_str());
 }
 
-MNE_TEST_MAIN(TestScanSession, MNE_TEST(readsAndExpandsPresets), MNE_TEST(opensPresetsThroughMneAcq), MNE_TEST(keepsAnEventLog), MNE_TEST(runsTheAuditorySetup), MNE_TEST(savesSetupsWithTheirWorkspace), MNE_TEST(recordsMarkersAndClientChanges), MNE_TEST(recordsReplayFromTheFirstBlock), MNE_TEST(selectsDisplayChannelsAndRejectsInvalidSources), MNE_TEST(recordsDeviceSession), MNE_TEST(logsTheTaskBlocksOfStreamsWithoutAStimulusChannel), MNE_TEST(servesAWindowFromAnotherProcess), MNE_TEST(exportsASimulatedFMRIRun), MNE_TEST(runsRealTimeFMRIFromTheSimulatedExport), MNE_TEST(refusesAnUnreadableForwardSolution), MNE_TEST(letsGrantedAgentsOpenRealDevices), MNE_TEST(loadsTheHeadPositionExample), MNE_TEST(measuresTheImpedancesOfADevice))
+MNE_TEST_MAIN(TestScanSession, MNE_TEST(readsAndExpandsPresets), MNE_TEST(opensPresetsThroughMneAcq), MNE_TEST(keepsAnEventLog), MNE_TEST(runsTheAuditorySetup), MNE_TEST(savesSetupsWithTheirWorkspace), MNE_TEST(recordsMarkersAndClientChanges), MNE_TEST(recordsReplayFromTheFirstBlock), MNE_TEST(selectsDisplayChannelsAndRejectsInvalidSources), MNE_TEST(recordsDeviceSession), MNE_TEST(recordsUnpacedBidsSession), MNE_TEST(logsTheTaskBlocksOfStreamsWithoutAStimulusChannel), MNE_TEST(servesAWindowFromAnotherProcess), MNE_TEST(exportsASimulatedFMRIRun), MNE_TEST(runsRealTimeFMRIFromTheSimulatedExport), MNE_TEST(refusesAnUnreadableForwardSolution), MNE_TEST(letsGrantedAgentsOpenRealDevices), MNE_TEST(loadsTheHeadPositionExample), MNE_TEST(measuresTheImpedancesOfADevice))

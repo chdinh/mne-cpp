@@ -1972,6 +1972,11 @@ EngineExpected<JSONObject> ScanSession::start_recording_locked(const std::string
         if (inputs.empty()) {
             return engine_error(EngineErrorCode::NotReady, "a BIDS session needs a setup with a live device source");
         }
+        // The graph and each BIDS writer have independent readers. Let replay wait
+        // for the slowest writer, but never stall a session containing live hardware.
+        sessionOptions.gating = std::ranges::all_of(sessionOptions.devices, [](const DeviceDescription& device) {
+            return device.backend == "synthetic" || device.backend == "fiff" || device.backend == "brainflow_file";
+        });
         rate = std::max(rate, deviceRate);
     }
     // The disk holds the stated duration with a margin, or the operator is warned (agents are refused before, D67)
