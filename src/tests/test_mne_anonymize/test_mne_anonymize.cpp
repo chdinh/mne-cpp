@@ -1421,6 +1421,27 @@ void TestMneAnonymize::testInPlaceConfirmation()
     MNE_VERIFY(writeAllTagsFile(fileIn));
     std::string log;
 
+    // A non-interactive request must not prompt, create a temporary output or overwrite the input.
+    MNE_COMPARE(runTool({"--json", "--in", fileIn, "--out", fileIn, "--allow_mri"}, &log, "Y\n"), 2);
+    MNE_VERIFY(!log.contains("Are you sure"));
+    MNE_COMPARE(fileNames(dir.path()).size(), 1);
+    const auto untouched = readContent(fileIn);
+    MNE_VERIFY(untouched);
+    MNE_COMPARE(untouched->text(FIFFB_SUBJECT, FIFF_SUBJ_FIRST_NAME), std::string("Jane"));
+    {
+        mne::TemporaryDirectory output;
+        MNE_VERIFY(output.is_valid());
+        const auto copy = mne::utf8_from_path(output.file_path("subject-clean.fif"));
+        MNE_COMPARE(runTool({"--json", "--verbose", "--in", fileIn, "--out", copy}, &log), 1);
+        MNE_VERIFY(log.contains("mri_present"));
+        MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(copy)));
+        MNE_COMPARE(runTool({"--json", "--verbose", "--in", fileIn, "--out", copy, "--allow_mri"}, &log), 0);
+        MNE_VERIFY(log.contains("\"contains_mri\":true") && !log.contains("Jane") && !log.contains("subject-clean") && !log.contains("all_tags"));
+        const auto clean = readContent(copy);
+        MNE_VERIFY(clean);
+        MNE_VERIFY(clean->text(FIFFB_SUBJECT, FIFF_SUBJ_FIRST_NAME) != "Jane");
+    }
+
     MNE_COMPARE(runTool({"--in", fileIn, "--out", fileIn, "--allow_mri"}, &log, "n\n"), 0);
     MNE_VERIFY(log.contains("You have requested to save the output file with the same name as the input file."));
     mne::StringList files = fileNames(dir.path());

@@ -140,7 +140,7 @@ std::vector<std::string> expandCompactedOptions(const std::vector<std::string>& 
         const std::string& argument = arguments[i];
         optionsEnded = optionsEnded || argument == "--";
         const bool compacted = i > 0 && !optionsEnded && argument.size() > 2 && argument[0] == '-' && argument[1] != '-' && argument.find('=') == std::string::npos;
-        const std::string_view body = std::string_view(argument).substr(1);
+        const std::string_view body = argument.empty() ? std::string_view{} : std::string_view(argument).substr(1);
         if (!compacted || findOption(all, body) != nullptr || findOption(all, body.substr(0, 1)) == nullptr) {
             expanded.push_back(argument);
             continue;
@@ -215,6 +215,11 @@ void SettingsControllerCl::initParser()
 {
     m_parser = mne::CommandLineParser(kDescription);
     m_parser.add_help_option();
+    // Filenames and command lines can contain subject identifiers.
+    const mne::JSONObject flag{{"type", "boolean"}};
+    const mne::JSONObject count{{"type", "integer"}, {"minimum", 1}};
+    const mne::JSONObject fields{{"parts", count}, {"bytes", count}, {"contains_mri", flag}, {"input_deleted", flag}, {"in_place", flag}};
+    m_parser.add_json_option(mne::JSONObject{{"type", "object"}, {"properties", fields}, {"required", mne::JSONArray::from_string_list(fields.keys())}, {"additionalProperties", false}});
     for (mne::CommandLineOption& option : options()) {
         m_parser.add_option(std::move(option));
     }
@@ -224,6 +229,9 @@ void SettingsControllerCl::initParser()
 
 void SettingsControllerCl::failUsage(const std::string& message) const
 {
+    if (m_parser.json_output()) {
+        std::exit(m_parser.fail("usage", message, "Check the anonymization options.", 2));
+    }
     std::println(stderr, "{}: {}", m_sProgramName, message);
     std::exit(2);
 }
@@ -262,7 +270,16 @@ int SettingsControllerCl::parseInputs(const std::vector<std::string>& arguments)
         std::exit(0);
     }
 
+    if (m_parser.json_output()) {
+        mne::Log::set_level(mne::Log::Level::Warning);
+        if (!m_parser.is_set("in")) {
+            failUsage("Specify a FIFF recording with --in.");
+        }
+    }
     if (parseInOutFiles()) {
+        if (m_parser.json_output()) {
+            std::exit(m_parser.fail("io_error", "Check that the input is a file and the output is a writable file path."));
+        }
         return 1;
     }
 
@@ -271,7 +288,7 @@ int SettingsControllerCl::parseInputs(const std::vector<std::string>& arguments)
         m_options.verbose = true;
     }
 
-    if (m_parser.is_set("silent")) {
+    if (m_parser.is_set("silent") || m_parser.json_output()) {
         m_bSilentMode = true;
         m_bVerboseMode = false;
         m_options.verbose = false;
@@ -285,6 +302,9 @@ int SettingsControllerCl::parseInputs(const std::vector<std::string>& arguments)
         m_bDeleteInputFileConfirmation = false;
     }
 
+    if (m_parser.json_output() && (m_bDeleteInputFileAfter || m_bInOutFileNamesEqual) && m_bDeleteInputFileConfirmation) {
+        failUsage("JSON output cannot prompt for deletion. Choose a separate output or explicitly confirm deletion with -f.");
+    }
     if (m_parser.is_set("measurement_date")) {
         if (m_parser.is_set("measurement_date_offset")) {
             failUsage("Give the measurement date or the measurement date offset, not both.");
@@ -368,7 +388,7 @@ int SettingsControllerCl::parseInOutFiles()
         m_fiOutFile = mne::path_from_utf8(m_parser.value("out"));
         std::error_code error;
         if (std::filesystem::is_directory(m_fiOutFile, error)) {
-            mne::Log::critical("Error. Output file is infact a folder.");
+            mne::Log::critical("Choose an output file, not a directory.");
             return 1;
         }
         if (absolutePath(m_fiInFile) == absolutePath(m_fiOutFile)) {
@@ -400,13 +420,20 @@ int SettingsControllerCl::run()
     // A face can be reconstructed from MRI data, which is not anonymized: written only when asked for
     if (std::unique_ptr<mne::ByteStream> in = mne::FileByteStream::open(absolutePath(m_fiInFile), mne::FileByteStream::Mode::Read)) {
         if (read_fiff_outline(*in).mri) {
+            if (m_parser.json_output() && !m_bAllowMri) {
+                return m_parser.fail("mri_present", "MRI images can reveal a face. No output written.", "Remove MRI data first or use --allow_mri to pass it through unchanged.");
+            }
             if (!m_bAllowMri) {
                 std::println(stderr, "{}: {} holds MRI data, from which a face can be reconstructed and which MNE Anonymize does not anonymize; "
                                      "nothing is written. Pass --allow_mri to write it anyway.",
                              m_sProgramName, fileName(m_fiInFile));
                 return 1;
             }
-            std::println(stderr, "{}: warning: {} holds MRI data, from which a face can be reconstructed; it is written unchanged.", m_sProgramName, fileName(m_fiInFile));
+            if (m_parser.json_output()) {
+                std::println(stderr, "Warning: MRI data can reveal a face and will be copied unchanged.");
+            } else {
+                std::println(stderr, "{}: warning: {} holds MRI data, from which a face can be reconstructed; it is written unchanged.", m_sProgramName, fileName(m_fiInFile));
+            }
         }
     }
 
@@ -418,17 +445,44 @@ int SettingsControllerCl::run()
     params.insert("file", m_pAnonymizer->getFileNameIn());
     // Without --out the output is the command's own, so a later part of a split recording writes the whole recording
     // after its first part
-    if (m_parser.is_set("out")) {
+    const bool replace = m_parser.json_output() && m_bInOutFileNamesEqual;
+    if (replace) {
+        params.insert("output", m_pAnonymizer->getFileNameIn());
+        params.insert("overwrite", true);
+    } else if (m_parser.is_set("out")) {
         params.insert("output", m_pAnonymizer->getFileNameOut());
     }
     // A registry that refuses the commands fails like the command itself
     const mne::CommandOutcome done = added ? registry.invoke("anonymize.run", params)
                                            : mne::CommandOutcome(std::unexpected(mne::CommandError{"failed", added.error().message, ""}));
     if (!done) {
+        if (m_parser.json_output()) {
+            return m_parser.fail(done.error().code, "Anonymization failed.", done.error().hint);
+        }
         mne::Log::critical("Error. Program ends now.");
         return 1;
     }
 
+    if (m_parser.json_output()) {
+        const auto written = (*done)["written"].to_array();
+        if (written.empty()) {
+            return m_parser.fail("io_error", "No FIFF files were written.");
+        }
+        std::int64_t bytes = 0;
+        bool mri = false;
+        for (const auto& part : written) {
+            bytes += part["bytes"].to_integer();
+            mri = mri || part["mri"].to_bool();
+        }
+        if (!replace && checkDeleteInputFile()) {
+            deleteInputFile();
+            if (!m_bInputFileDeleted) {
+                return m_parser.fail("io_error", "Output was written but the original could not be deleted.");
+            }
+        }
+        m_parser.print_result(mne::JSONObject{{"parts", static_cast<std::int64_t>(written.size())}, {"bytes", bytes}, {"contains_mri", mri}, {"input_deleted", m_bInputFileDeleted}, {"in_place", replace}});
+        return 0;
+    }
     if (checkDeleteInputFile()) {
         deleteInputFile();
     }

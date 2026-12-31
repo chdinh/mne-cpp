@@ -207,6 +207,10 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     shutil.copyfile(raw, work / "coil-raw.fif")
     (work / "triggers.txt").write_text("50 42\n1649 99\n", encoding="utf-8")
     shutil.copyfile(preproc / "skip_raw.fif", work / "skip-raw.fif")
+    # Give a synthetic FIFF file ID two non-zero machine words, without using a real address.
+    original = bytearray((preproc / "skip_raw.fif").read_bytes())
+    struct.pack_into(">2i", original, 20, 123456789, 987654321)
+    (work / "private-raw.fif").write_bytes(original)
     (work / "activation.txt").write_text("0 6 -12\n94 -3 9\n", encoding="utf-8")
     (work / "volume.stc").write_bytes(struct.pack(">ff4i4f", -100, 4, 2, 79, 81, 2, 1, 0, -2.5, 3.25))
     point = tests / "test_tool_inverse_estimates/data"
@@ -334,6 +338,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                          "--sigma", "0.3", "--check", "--fif", "head-reduced-bem.fif"],
         "mne_make_movie": ["--stcin", "activity", "--label", "lh.lateral.label", "--label", "lh.both.label",
                            "--labelout", "courses.txt", "--tstep", "0.004"],
+        "mne_anonymize": ["--in", "private-raw.fif", "--out", "clean-raw.fif", "--verbose"],
         "mne_dipole_fit": ["--meas", str(point / "point-ave.fif"), "--eeg", "--tmin", "0", "--tmax", "10",
                            "--bmin", "-10", "--bmax", "-5", "--dip", "fitted.dip", "--bdip", "fitted.bdip"],
         "mne_compute_mne": ["--inv", str(point / "point-inv.fif"), "--meas", str(point / "point-ave.fif"),
@@ -486,6 +491,7 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         "mne_make_movie": {"files": ["courses.txt"], "frames": 0, "hemispheres": [], "first_sample": 0,
                            "last_sample": 1, "step_samples": 1, "labels": ["lh.lateral.label", "lh.both.label"],
                            "matched_vertices": [1, 2]},
+        "mne_anonymize": {"parts": 1, "contains_mri": False, "input_deleted": False, "in_place": False},
         "mne_dipole_fit": {"files": ["fitted.dip", "fitted.bdip"], "coordinate_frame": "head", "fits": 2,
                            "moment_unit": "A m"},
         "mne_compute_mne": {"files": ["point-vl.stc"], "input": "evoked", "sources": 8, "channels": 18,
@@ -530,6 +536,33 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
     for key, value in expected[name].items():
         if result[key] != value:
             return f"{key}: expected {value!r}, got {result[key]!r}"
+    if name == "mne_anonymize":
+        original = (work / "private-raw.fif").read_bytes()
+        cleaned = (work / "clean-raw.fif").read_bytes()
+        if (set(result) != {"parts", "bytes", "contains_mri", "input_deleted", "in_place"}
+                or result["bytes"] != len(cleaned) or struct.unpack_from(">2i", original, 20) != (123456789, 987654321)
+                or struct.unpack_from(">2i", cleaned, 20) != (0, 0)):
+            return "unexpected output metadata, altered input or non-zero FIFF machine ID"
+
+        def recording(data):
+            pos = 0
+            blocks = []
+            while pos + 16 <= len(data):
+                tag, dtype, length, link = struct.unpack_from(">4i", data, pos)
+                pos += 16
+                if length < 0 or pos + length > len(data):
+                    raise ValueError("invalid FIFF tag length")
+                if tag in (208, 300, 301):
+                    blocks.append((tag, dtype, data[pos:pos + length]))
+                pos += length
+                if link != 0:
+                    break
+            return blocks
+
+        blocks = recording(original)
+        if not blocks or recording(cleaned) != blocks:
+            return "FIFF first sample, data buffers or skip markers changed during anonymization"
+        return None
     if name == "mne_inverse_pipeline":
         if not {"ipc_command", "make_inverse_operator", "apply_inverse"}.issubset(result["operators"]):
             return "the inverse pipeline registry is missing required operators"
