@@ -44,6 +44,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <new>
 #include <optional>
 #include <string>
@@ -454,6 +455,7 @@ class TestSampleStream
 {
 public:
     void testCreateValidation();
+    void testCheckedRingSizes();
     void testLosslessRoundTrip_data();
     void testLosslessRoundTrip();
     void testWrapAroundTwoParts_data();
@@ -533,6 +535,86 @@ void TestSampleStream::testCreateValidation()
 
     auto eventsOnly = StreamWriter::create(makeInfo(0), options(64));
     MNE_VERIFY(eventsOnly);
+}
+
+//=============================================================================================================
+
+void TestSampleStream::testCheckedRingSizes()
+{
+    constexpr auto maxSize = std::numeric_limits<std::size_t>::max();
+    constexpr auto highBit = maxSize / 2 + 1;
+    const auto planar = makeInfo(4, SampleLayout::Planar);
+    const auto interleaved = makeInfo(4);
+    for (const auto& info : {interleaved, planar}) {
+        // Neither the power-of-two rounding nor the frame product may wrap to zero.
+        for (const auto capacity : {maxSize, highBit / 8, highBit / 16 + 1}) {
+            MNE_VERIFY(StreamWriter::create(info, options(capacity)).error() == StreamErrorCode::InvalidParameter);
+        }
+        auto minimum = StreamWriter::create(info, options(1));
+        MNE_VERIFY(minimum);
+        MNE_COMPARE(minimum->stream().stats().capacitySamples, std::size_t(2));
+    }
+
+    auto hugeRate = interleaved;
+    hugeRate.sfreq = std::numeric_limits<double>::max();
+    MNE_VERIFY(StreamWriter::create(hugeRate, options(0)).error() == StreamErrorCode::InvalidParameter);
+    auto invalid = options(64);
+    invalid.alignment = highBit;
+    MNE_VERIFY(StreamWriter::create(interleaved, invalid).error() == StreamErrorCode::InvalidParameter);
+    invalid = options(64);
+    invalid.rowAlignment = highBit / 2;
+    MNE_VERIFY(StreamWriter::create(planar, invalid).error() == StreamErrorCode::InvalidParameter);
+
+    // Check both the base alignment and the padded row stride when it exceeds the base request.
+    auto aligned = options(65);
+    aligned.alignment = 64;
+    aligned.rowAlignment = 8192;
+    auto writer = StreamWriter::create(planar, aligned);
+    MNE_VERIFY(writer);
+    MNE_COMPARE(writer->stream().stats().capacitySamples, std::size_t(128));
+    auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
+    MNE_VERIFY(reader && produce(*writer, 128));
+    auto block = reader->acquire(128, 0ns);
+    MNE_VERIFY(block && matches(*block));
+    MNE_COMPARE(reinterpret_cast<std::uintptr_t>(block->part(0).data) % 8192, std::uintptr_t(0));
+    MNE_COMPARE(block->part(0).channelStride, std::ptrdiff_t(8192));
+    MNE_VERIFY(reader->release(*block).ok());
+
+    // A caller retains its buffer on every failed create, including metadata sizing errors.
+    alignas(4096) static std::byte buffer[4 * 256];
+    int releases = 0;
+    auto ext = options(64);
+    ext.external.data = buffer;
+    ext.external.bytes = sizeof(buffer);
+    ext.external.release = [&] {
+        ++releases;
+    };
+    for (const auto stride : {std::ptrdiff_t(-1), std::ptrdiff_t(255), std::ptrdiff_t(257), std::ptrdiff_t(highBit / 2)}) {
+        ext.external.channelStride = stride;
+        MNE_VERIFY(StreamWriter::create(planar, ext).error() == StreamErrorCode::InvalidBuffer);
+    }
+    ext.external.channelStride = 256;
+    ext.capacitySamples = highBit / 2;
+    MNE_VERIFY(StreamWriter::create(planar, ext).error() == StreamErrorCode::InvalidBuffer);
+    ext.capacitySamples = 64;
+    ext.eventCapacity = maxSize;
+    MNE_VERIFY(StreamWriter::create(planar, ext).error() == StreamErrorCode::InvalidParameter);
+    ext.eventCapacity = 1;
+    auto triggered = planar;
+    triggered.segmentation.mode = StreamSegmentation::Mode::Triggered;
+    triggered.segmentation.headerBytes = 4096;
+    ext.segmentCapacity = highBit / 1024;
+    MNE_VERIFY(StreamWriter::create(triggered, ext).error() == StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(releases, 0);
+    {
+        ext.segmentCapacity = 1;
+        auto exact = StreamWriter::create(triggered, ext);
+        MNE_VERIFY(exact && produce(*exact, 64));
+        std::int32_t last = 0;
+        std::memcpy(&last, buffer + sizeof(buffer) - sizeof(last), sizeof(last));
+        MNE_COMPARE(last, value(63, 3));
+    }
+    MNE_COMPARE(releases, 1);
 }
 
 //=============================================================================================================
@@ -2350,4 +2432,4 @@ void TestSampleStream::testMirroredRingSinglePart()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestSampleStream, MNE_TEST(testCreateValidation), MNE_TEST_DATA(testLosslessRoundTrip), MNE_TEST_DATA(testWrapAroundTwoParts), MNE_TEST(testExactLossUnderStall), MNE_TEST(testOverrunWhileHeld), MNE_TEST(testInputBackpressure), MNE_TEST(testLatestSkips), MNE_TEST(testStartPositions), MNE_TEST(testTimeoutAndEndOfStream), MNE_TEST(testFinishWakesBlockedReader), MNE_TEST(testLowLatencySpinWake), MNE_TEST(testReaderSlotsAndMisuse), MNE_TEST(testManyConcurrentReaders), MNE_TEST(testSlowReaderLossAccounting), MNE_TEST_DATA(testNoSilentLossOrCorruption), MNE_TEST(testNoAllocationsOrLocksPerBlock), MNE_TEST(testAdoptExternalBuffer), MNE_TEST(testEvents), MNE_TEST(testSegmentedComplexStream), MNE_TEST(testClockAndTimebasePublished), MNE_TEST(testInfoVersioning), MNE_TEST(testOutputWriterWaitsForDevice), MNE_TEST(testOutputUnderrun), MNE_TEST(testOutputScheduledWrite), MNE_TEST(testScheduledWriteAfterLongIdle), MNE_TEST(testCommitOverPlayedFillIsDropped), MNE_TEST(testOutputMonitorAndEvents), MNE_TEST(testWriterHandles), MNE_TEST(testInvalidHandles), MNE_TEST(testExternalPlanarBuffer), MNE_TEST(testDefaultCapacityLimitAndMemoryLock), MNE_TEST(testHoldLastUnderrunFill), MNE_TEST(testPersonOutputsUnderrunToZeroByDefault), MNE_TEST(testOutputDeviceGoneAndLimits), MNE_TEST(testRecordOrdering), MNE_TEST(testInfoVersionLimit), MNE_TEST(testViewHelpers), MNE_TEST(testDeviceMemoryNeverTouched), MNE_TEST(testGrantDeviceOwnedWrites), MNE_TEST(testDmaEngineSimulation), MNE_TEST(testRingPlacement), MNE_TEST(testMirroredRingSinglePart))
+MNE_TEST_MAIN(TestSampleStream, MNE_TEST(testCreateValidation), MNE_TEST(testCheckedRingSizes), MNE_TEST_DATA(testLosslessRoundTrip), MNE_TEST_DATA(testWrapAroundTwoParts), MNE_TEST(testExactLossUnderStall), MNE_TEST(testOverrunWhileHeld), MNE_TEST(testInputBackpressure), MNE_TEST(testLatestSkips), MNE_TEST(testStartPositions), MNE_TEST(testTimeoutAndEndOfStream), MNE_TEST(testFinishWakesBlockedReader), MNE_TEST(testLowLatencySpinWake), MNE_TEST(testReaderSlotsAndMisuse), MNE_TEST(testManyConcurrentReaders), MNE_TEST(testSlowReaderLossAccounting), MNE_TEST_DATA(testNoSilentLossOrCorruption), MNE_TEST(testNoAllocationsOrLocksPerBlock), MNE_TEST(testAdoptExternalBuffer), MNE_TEST(testEvents), MNE_TEST(testSegmentedComplexStream), MNE_TEST(testClockAndTimebasePublished), MNE_TEST(testInfoVersioning), MNE_TEST(testOutputWriterWaitsForDevice), MNE_TEST(testOutputUnderrun), MNE_TEST(testOutputScheduledWrite), MNE_TEST(testScheduledWriteAfterLongIdle), MNE_TEST(testCommitOverPlayedFillIsDropped), MNE_TEST(testOutputMonitorAndEvents), MNE_TEST(testWriterHandles), MNE_TEST(testInvalidHandles), MNE_TEST(testExternalPlanarBuffer), MNE_TEST(testDefaultCapacityLimitAndMemoryLock), MNE_TEST(testHoldLastUnderrunFill), MNE_TEST(testPersonOutputsUnderrunToZeroByDefault), MNE_TEST(testOutputDeviceGoneAndLimits), MNE_TEST(testRecordOrdering), MNE_TEST(testInfoVersionLimit), MNE_TEST(testViewHelpers), MNE_TEST(testDeviceMemoryNeverTouched), MNE_TEST(testGrantDeviceOwnedWrites), MNE_TEST(testDmaEngineSimulation), MNE_TEST(testRingPlacement), MNE_TEST(testMirroredRingSinglePart))

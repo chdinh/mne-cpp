@@ -115,9 +115,14 @@ std::atomic<std::uint64_t> g_controlLocks{0};
 
 constexpr std::uint64_t kDefaultMaxRingBytes = 256ULL << 20;
 
-std::uint64_t nextPow2(std::uint64_t v) noexcept
+// Block views advance by signed byte offsets. Check the rounded size, including
+// alignment padding, before allocating storage or accepting an external buffer.
+constexpr auto kMaxOffset = static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max());
+constexpr auto kMaxCapacity = std::bit_floor(kMaxOffset);
+
+std::size_t nextPow2(std::size_t v) noexcept
 {
-    return v <= 1 ? 1 : std::bit_ceil(v);
+    return v > kMaxCapacity ? 0 : std::bit_ceil(std::max(v, std::size_t{2}));
 }
 
 std::unique_ptr<InfoVersion> makeVersion(StreamInfo info, std::uint32_t version, std::uint64_t validFrom)
@@ -138,13 +143,17 @@ std::unique_ptr<InfoVersion> makeVersion(StreamInfo info, std::uint32_t version,
 }
 
 template<typename T>
-void initRecords(RecordRing<T>& ring, std::size_t capacity, std::size_t payloadBytes)
+bool initRecords(RecordRing<T>& ring, std::size_t capacity, std::size_t payloadBytes)
 {
-    const std::uint64_t cap = nextPow2(std::max<std::uint64_t>(capacity, 2));
+    const auto cap = nextPow2(capacity);
+    if (cap == 0 || cap > ring.records.max_size() || payloadBytes > ring.payloads.max_size() / cap) {
+        return false;
+    }
     ring.records.assign(cap, T{});
     ring.payloadBytes = payloadBytes;
     ring.payloads.assign(cap * payloadBytes, std::byte{0});
     ring.mask = cap - 1;
+    return true;
 }
 
 template<typename T>
@@ -201,14 +210,15 @@ void mne::detail::cpuRelax() noexcept
 //=============================================================================================================
 
 StreamExpected<std::shared_ptr<SampleStreamCore>> SampleStreamCore::create(StreamInfo info, const SampleStreamOptions& options)
-{
+try {
     const std::size_t bps = mne::bytes_per_sample(info.format);
     if (bps == 0 || (info.layout != SampleLayout::Interleaved && info.layout != SampleLayout::Planar)) {
         return StreamErrorCode::UnsupportedFormat;
     }
     if (!(info.sfreq >= 0.0) || !std::isfinite(info.sfreq) || options.maxReaders == 0 || options.maxReaders > 4096 ||
         options.rowAlignment == 0 || !std::has_single_bit(options.rowAlignment) || options.alignment < 64 ||
-        !std::has_single_bit(options.alignment)) {
+        !std::has_single_bit(options.alignment) || options.alignment > kMaxOffset || options.rowAlignment > kMaxOffset ||
+        info.channels.size() > kMaxOffset / bps) {
         return StreamErrorCode::InvalidParameter;
     }
     if (info.underrunFill == UnderrunFill::HoldLast && !info.holdLastDeclared && reaches_person(info)) {
@@ -229,7 +239,7 @@ StreamExpected<std::shared_ptr<SampleStreamCore>> SampleStreamCore::create(Strea
 
     if (options.external.data != nullptr) {
         const ExternalRingBuffer& ext = options.external;
-        if (reinterpret_cast<std::uintptr_t>(ext.data) % options.alignment != 0 || core->channels == 0 ||
+        if (reinterpret_cast<std::uintptr_t>(ext.data) % options.alignment != 0 || core->channels == 0 || ext.bytes > kMaxOffset ||
             (ext.memory.kind != RingMemoryKind::Host && ext.memory.device < 0)) {
             return StreamErrorCode::InvalidBuffer;
         }
@@ -240,14 +250,16 @@ StreamExpected<std::shared_ptr<SampleStreamCore>> SampleStreamCore::create(Strea
                 return StreamErrorCode::InvalidBuffer;
             }
         } else {
-            core->rowStride = ext.channelStride != 0 ? ext.channelStride
-                                                     : static_cast<std::ptrdiff_t>(ext.bytes / core->channels);
-            capacity = options.capacitySamples != 0 ? options.capacitySamples
-                                                    : static_cast<std::uint64_t>(core->rowStride) / bps;
-            if (capacity * bps > static_cast<std::uint64_t>(core->rowStride) ||
-                static_cast<std::uint64_t>(core->rowStride) * core->channels > ext.bytes) {
+            const auto row = ext.bytes / core->channels;
+            if (ext.channelStride < 0 || static_cast<std::size_t>(ext.channelStride) > row) {
                 return StreamErrorCode::InvalidBuffer;
             }
+            const auto stride = ext.channelStride != 0 ? static_cast<std::size_t>(ext.channelStride) : row;
+            if (options.capacitySamples > stride / bps) {
+                return StreamErrorCode::InvalidBuffer;
+            }
+            core->rowStride = static_cast<std::ptrdiff_t>(stride);
+            capacity = options.capacitySamples != 0 ? options.capacitySamples : stride / bps;
         }
         if (capacity < 2 || !std::has_single_bit(capacity)) {
             return StreamErrorCode::InvalidBuffer;
@@ -259,56 +271,51 @@ StreamExpected<std::shared_ptr<SampleStreamCore>> SampleStreamCore::create(Strea
         core->base = ext.data;
         core->memory = ext.memory;
         core->bufferBytes = ext.bytes;
-        core->releaseExternal = ext.release;
     } else {
-        std::uint64_t capacity = 0;
-        if (options.capacitySamples != 0) {
-            capacity = nextPow2(std::max<std::uint64_t>(options.capacitySamples, 2));
-        } else {
-            capacity = nextPow2(std::max<std::uint64_t>(65536, static_cast<std::uint64_t>(std::ceil(2.0 * info.sfreq))));
-            while (capacity > 1024 && capacity * core->frameBytes > kDefaultMaxRingBytes) {
+        auto capacity = nextPow2(options.capacitySamples);
+        if (options.capacitySamples == 0) {
+            if (info.sfreq > static_cast<double>(kMaxCapacity / 2)) {
+                return StreamErrorCode::InvalidParameter;
+            }
+            capacity = nextPow2(std::max<std::size_t>(65536, static_cast<std::size_t>(std::ceil(2.0 * info.sfreq))));
+            while (capacity > 1024 && core->frameBytes > kDefaultMaxRingBytes / capacity) {
                 capacity /= 2;
             }
         }
+        if (capacity == 0 || core->frameBytes > kMaxOffset / capacity) {
+            return StreamErrorCode::InvalidParameter;
+        }
         core->capacity = capacity;
         if (info.layout == SampleLayout::Planar) {
-            const std::uint64_t row = capacity * bps;
-            const std::uint64_t align = options.rowAlignment;
-            core->rowStride = static_cast<std::ptrdiff_t>((row + align - 1) / align * align);
-            core->bufferBytes = static_cast<std::size_t>(core->rowStride) * core->channels;
+            if (capacity > kMaxOffset / bps) {
+                return StreamErrorCode::InvalidParameter;
+            }
+            const auto row = capacity * bps;
+            const auto padding = options.rowAlignment - 1;
+            const auto stride = (row + padding) & ~padding;
+            if (stride > kMaxOffset || core->channels > kMaxOffset / stride) {
+                return StreamErrorCode::InvalidParameter;
+            }
+            core->rowStride = static_cast<std::ptrdiff_t>(stride);
+            core->bufferBytes = stride * core->channels;
         } else {
-            core->bufferBytes = static_cast<std::size_t>(capacity * core->frameBytes);
-        }
-        if (core->bufferBytes > 0) {
-            // Only interleaved rings mirror: a planar ring would need every channel row mirrored on its own.
-            core->ownedMemory = allocateRingMemory(core->bufferBytes, options.alignment, options.hugePages,
-                                                   options.numaNode,
-                                                   options.mirror && info.layout == SampleLayout::Interleaved);
-            if (core->ownedMemory.data == nullptr) {
-                return StreamErrorCode::OutOfMemory;
-            }
-            core->base = core->ownedMemory.data;
-            if (options.prefault) {
-                // Touch the mirror too, so its page-table entries exist before start().
-                std::memset(core->base, 0, core->ownedMemory.bytes * (core->ownedMemory.mirrored ? 2 : 1));
-            }
-            if (options.lockMemory) {
-                lockRingMemory(core->ownedMemory);
-            }
+            core->bufferBytes = capacity * core->frameBytes;
         }
     }
     core->mask = core->capacity - 1;
 
-    initRecords(core->events, options.eventCapacity, 0);
-    if (core->direction == StreamDirection::Output) {
-        initRecords(core->outputCommits, kOutputCommitLog, 0);
+    if (!initRecords(core->events, options.eventCapacity, 0) ||
+        (core->direction == StreamDirection::Output && !initRecords(core->outputCommits, kOutputCommitLog, 0))) {
+        return StreamErrorCode::InvalidParameter;
     }
     if (info.segmentation.mode == StreamSegmentation::Mode::Triggered) {
         const std::uint64_t perSegment = std::max<std::uint64_t>(info.segmentation.samplesPerSegment, 1);
         const std::size_t count = options.segmentCapacity != 0
             ? options.segmentCapacity
             : static_cast<std::size_t>(std::max<std::uint64_t>(64, core->capacity / perSegment));
-        initRecords(core->segments, count, info.segmentation.headerBytes);
+        if (!initRecords(core->segments, count, info.segmentation.headerBytes)) {
+            return StreamErrorCode::InvalidParameter;
+        }
     } else {
         initRecords(core->segments, 2, 0);
     }
@@ -322,7 +329,31 @@ StreamExpected<std::shared_ptr<SampleStreamCore>> SampleStreamCore::create(Strea
     core->slots = std::make_unique<ReaderSlot[]>(options.maxReaders);
     core->versions[0] = makeVersion(std::move(info), 0, 0);
     core->versionCount.store(1, std::memory_order_release);
+    if (options.external.data != nullptr) {
+        // Only a successful create transfers the release callback to the stream.
+        core->releaseExternal = options.external.release;
+    } else if (core->bufferBytes != 0) {
+        const auto planar = core->layout == SampleLayout::Planar;
+        const auto alignment = planar ? std::max(options.alignment, options.rowAlignment) : options.alignment;
+        // A mirrored mapping needs two rings plus space for alignment. Fall back
+        // to an ordinary wrap-around ring if that reservation cannot be represented.
+        const bool mirror = options.mirror && !planar && core->bufferBytes <= (kMaxOffset - alignment) / 2;
+        core->ownedMemory = allocateRingMemory(core->bufferBytes, alignment, options.hugePages, options.numaNode, mirror);
+        if (core->ownedMemory.data == nullptr) {
+            return StreamErrorCode::OutOfMemory;
+        }
+        core->base = core->ownedMemory.data;
+        if (options.prefault) {
+            // Touch the mirror too, so its page-table entries exist before start().
+            std::memset(core->base, 0, core->ownedMemory.bytes * (core->ownedMemory.mirrored ? 2 : 1));
+        }
+        if (options.lockMemory) {
+            lockRingMemory(core->ownedMemory);
+        }
+    }
     return core;
+} catch (const std::bad_alloc&) {
+    return StreamErrorCode::OutOfMemory;
 }
 
 //=============================================================================================================
