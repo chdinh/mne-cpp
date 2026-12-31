@@ -1098,8 +1098,10 @@ The `uncertainty.estimates` list gives balanced accuracy, paired differences and
 fractions. For block width `b`, entry `i` of `leave_block_out` omits held-out trials
 `i*b` through `(i+1)*b - 1`, counting from zero. A width requires at least four complete blocks
 without trimming and both labels after every omission. Short recordings may return an empty list.
-These estimates describe variation within the run with the fitted models held fixed. They cannot
-measure uncertainty across participants or repeated training runs.
+The summary shows the paired standard error (SE) for the widest available blocks, in percentage points.
+A zero SE means every omission gave the same score. These estimates describe variation within the run
+with the fitted models held fixed. They cannot measure uncertainty across participants or repeated
+training runs.
 
 To check the effect of this imbalance, Analyze fits a second pair of centroids. Within each
 class it gives equal weight to trials following left and right stimuli. It excludes the first

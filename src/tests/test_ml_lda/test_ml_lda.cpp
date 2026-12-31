@@ -155,6 +155,18 @@ public:
         const auto uneven = mne::detail::decode_visual_trials(meg.view(), 100.0, std::span(trials).first(45));
         MNE_VERIFY(uneven && uneven->uncertainty.empty());
 
+        // Six left and ten right trials, with all four trials of block 0 on the left.
+        // Removing block 0 leaves recalls 2/2 and 6/10. Removing block 1 leaves 1/4 and 4/8.
+        for (std::size_t i = 32; i < trials.size(); ++i) {
+            trials[i].code = (i <= 36 || i == 38) ? 3 : 4;
+        }
+        const auto skew = mne::detail::decode_visual_trials(meg.view(), 100.0, trials);
+        MNE_VERIFY(skew && skew->uncertainty.size() == 1);
+        const auto& balanced = skew->uncertainty.front().response;
+        MNE_VERIFY(std::abs(balanced.estimate - 0.55) < 1e-14);
+        MNE_VERIFY(std::abs(balanced.leaveBlockOut[0] - 0.8) < 1e-14);
+        MNE_VERIFY(std::abs(balanced.leaveBlockOut[1] - 0.375) < 1e-14);
+
         // Losing the only block of left trials makes balanced accuracy undefined.
         for (std::size_t i = 32; i < trials.size(); ++i) {
             trials[i].code = i < 36 ? 3 : 4;

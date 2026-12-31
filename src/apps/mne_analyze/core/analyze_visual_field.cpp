@@ -224,7 +224,16 @@ CommandOutcome visual_field(const std::filesystem::path& path, const viz::JobCon
         onsets.append(first + static_cast<std::int64_t>(trial.onset));
         codes.append(trial.code);
     }
-    return JSONObject{{"summary", std::format("MEG {:.1f}% · order {:.1f}%", 100 * scores->response.balancedAccuracy, 100 * scores->oppositePrevious.balancedAccuracy)},
+    auto summary = std::format("MEG {:.1f}% · order {:.1f}%", 100 * scores->response.balancedAccuracy, 100 * scores->oppositePrevious.balancedAccuracy);
+    if (!scores->uncertainty.empty()) {
+        // Prefer the wider blocks to retain more of the temporal dependence in this run.
+        const auto& stats = scores->uncertainty.back();
+        summary += std::format(" · difference {:+.2f} percentage points, paired SE {:.2f} ({}-trial blocks, one run)",
+                               100 * stats.responseMinusOrder.estimate, 100 * stats.responseMinusOrder.standardError, stats.blockTrials);
+    } else {
+        summary += " · insufficient complete blocks retaining both classes for an uncertainty estimate";
+    }
+    return JSONObject{{"summary", summary},
                       {"first_sample", first},
                       {"samples", samples},
                       {"sfreq", info->sfreq},

@@ -12,7 +12,7 @@
   "steps": [
     {
       "id": "classify-visual-field",
-      "goal": "Check the original sample clock, calibrated occipital responses and held-out confusion matrices and transition counts",
+      "goal": "Check sample timing, calibrated responses, held-out confusion matrices, transitions and paired uncertainty against stimulus order",
       "command": "analyze.decode.visual_field",
       "params": {"file": "${data:raw}"},
       "wait": true,

@@ -58,9 +58,11 @@ def check_uncertainty(truth, predictions, result):
         for missing in {"reweighted_response", "reweighted_pre_stimulus"} - estimates.keys():
             np.testing.assert_equal(group[missing], None)
         difference = group["response_minus_opposite_previous"]
-        print(f"{width}-trial blocks: response minus order {difference['estimate']:.4%}, "
-              f"paired jackknife SE {difference['standard_error']:.4%}")
+        print(f"{width}-trial blocks: response minus order {100 * difference['estimate']:+.4f} percentage points, "
+              f"paired jackknife SE {100 * difference['standard_error']:.4f} points (one run)")
     np.testing.assert_equal([entry["block_trials"] for entry in result["estimates"]], expected_widths)
+    if not expected_widths:
+        print("Block uncertainty unavailable. Need at least four complete blocks and both classes after every omission.")
 
 
 def check_recording(raw, result):
