@@ -846,6 +846,16 @@ void TestEngineControlChannel::keepsTheRememberedGrantWithinItsLimits()
     ControlServer::Options refusedOptions;
     refusedOptions.refused = true;
     refusedOptions.remembered = true;
+    std::atomic<int> attempts{0};
+    std::atomic<int> denials{0};
+    refusedOptions.agent_audit = [&](const ControlClientInfo&, const AgentGrant& access, std::string_view, const JSONObject&, std::string_view outcome) {
+        if (access.refused && outcome.empty()) {
+            ++attempts;
+        } else if (access.refused && outcome == "forbidden") {
+            ++denials;
+        }
+        return true;
+    };
     auto refusing = ControlServer::start(registry, refusedOptions);
     MNE_VERIFY(refusing);
     auto agent2 = ControlClient::connect("127.0.0.1", (*refusing)->port(), (*refusing)->token(), "assistant", ControlClientKind::Agent);
@@ -866,6 +876,10 @@ void TestEngineControlChannel::keepsTheRememberedGrantWithinItsLimits()
     const CommandOutcome refusedLook = (*agent2)->call("test.echo", JSONObject{{"text", "look"}}); // not even observing (D67)
     MNE_VERIFY(!refusedLook && refusedLook.error().code == "forbidden" && refusedLook.error().message.contains("not allowed here at all"));
     MNE_VERIFY((*operator2)->call("test.echo", JSONObject{{"text", "look"}}));
+    // Both special control methods and ordinary registry calls must record a refusal.
+    // The operator's own requests do not enter the agent audit.
+    MNE_COMPARE(attempts.load(), 5);
+    MNE_COMPARE(denials.load(), 5);
 }
 
 //=============================================================================================================
