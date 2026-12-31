@@ -32,8 +32,13 @@
 
 #include "mne_watershed_bem_settings.h"
 #include "watershedbem.h"
-
 #include <mne/base/base.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -65,5 +70,18 @@ int main(int argc, char* argv[])
     MNEWatershedBemSettings settings(&argc, argv);
     WatershedBem watershedBem(settings);
 
-    return watershedBem.run();
+    const auto& parser = settings.commandLine();
+    if (!parser.json_output())
+        return watershedBem.run();
+    mne::LogCapture messages;
+    mne::Log::set_level(mne::Log::Level::Warning);
+    if (watershedBem.run() == 0)
+        return 0;
+    std::string diagnostic;
+    for (const auto& entry : messages.entries()) {
+        if (!diagnostic.empty())
+            diagnostic += " ";
+        diagnostic += entry.message;
+    }
+    return parser.fail("watershed", diagnostic.empty() ? "Watershed conversion failed." : diagnostic);
 }

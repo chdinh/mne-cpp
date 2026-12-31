@@ -396,6 +396,14 @@ void TestMneWatershedBem::testStubMgzRun()
     for (const std::string& surface : mne::StringList{"brain", "inner_skull", "outer_skull", "outer_skin"})
         MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(wsDir + "/sample_" + surface + "_surface")));
 
+    // Rebuilding directly from the existing surfaces does not need FreeSurfer and preserves all layers.
+    const mne::StringList reuse{"--subject", "sample", "--subjects-dir", subjectsDir, "--reuse"};
+    MNE_VERIFY(runStubbed(stub, reuse) != 0);
+    MNE_VERIFY(runStubbed(stub, reuse + mne::StringList{"--overwrite", "--atlas"}) != 0);
+    MNE_COMPARE(runStubbed(stub, reuse + mne::StringList{"--overwrite", "--json"}), 0);
+    MNE_VERIFY(m_sLastOutput.contains("\"reused\":true"));
+    MNE_COMPARE(stub.calls().size(), 1);
+
     // The head BEM against mne.bem._surfaces_to_bem of the outer skin surface
     auto made = mne::BEMSurfaceSet::read(mne::path_from_utf8((subjectDir + "/bem/sample-head.fif")));
     MNE_VERIFY2(made.has_value(), m_sLastOutput);

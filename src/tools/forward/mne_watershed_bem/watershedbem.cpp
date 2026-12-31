@@ -108,7 +108,13 @@ int WatershedBem::run()
     //
     // Validate environment — ported from mne_watershed_bem shell script
     //
-    if (m_settings.freeSurferHome().empty()) {
+    const auto& parser = m_settings.commandLine();
+    const bool reuse = parser.is_set("reuse");
+    if (reuse && (parser.is_set("volume") || parser.is_set("atlas") || parser.is_set("gcaatlas") || parser.is_set("preflood"))) {
+        Log::critical("--reuse takes existing surface RAS meshes. Omit segmentation options.");
+        return 1;
+    }
+    if (!reuse && m_settings.freeSurferHome().empty()) {
         Log::critical("The FreeSurfer environment needs to be set up for this tool.");
         Log::critical("Please set FREESURFER_HOME.");
         return 1;
@@ -129,6 +135,10 @@ int WatershedBem::run()
     //
     // Set up paths — following the shell script's variable naming
     //
+    if (m_settings.subject() == "." || m_settings.subject() == ".." || m_settings.subject().find_first_of("/\\") != std::string::npos) {
+        Log::critical("Specify a subject name without directory components.");
+        return 1;
+    }
     std::string subjectDir = m_settings.subjectsDir() + "/" + m_settings.subject();
     std::string mriDir = subjectDir + "/mri";
     std::string T1Dir = mriDir + "/" + m_settings.volume();
@@ -144,87 +154,92 @@ int WatershedBem::run()
         return 1;
     }
 
-    // Create bem directory if needed
-    if (!dirExists(bemDir)) {
-        if (!makePath(bemDir)) {
-            Log::critical("Could not create the model directory {}", bemDir);
-            return 1;
-        }
-    }
-
-    // Check that MRI data exists (directory or .mgz file)
-    bool useMgz = fileExists(T1Mgz);
-    if (!dirExists(T1Dir) && !useMgz) {
-        Log::critical("Could not find the MRI data.");
-        Log::critical("  Looked for directory: {}", T1Dir);
-        Log::critical("  Looked for file: {}", T1Mgz);
+    const std::string outerSkinSurf = wsDir + "/" + m_settings.subject() + "_outer_skin_surface";
+    const std::string headFif = bemDir + "/" + m_settings.subject() + "-head.fif";
+    if (fileExists(headFif) && !m_settings.overwrite()) {
+        Log::critical("{} already exists. Use --overwrite to replace it.", headFif);
         return 1;
     }
-
-    // Check for existing watershed directory
-    if (dirExists(wsDir)) {
-        if (!m_settings.overwrite()) {
-            Log::critical("{} already exists. Use the --overwrite option to recreate it.", wsDir);
+    if (reuse) {
+        if (!dirExists(wsDir)) {
+            Log::critical("No existing watershed directory {}. Run segmentation first.", wsDir);
             return 1;
-        } else {
-            std::error_code ec;
-            std::filesystem::remove_all(path_from_utf8(wsDir), ec);
-            if (ec) {
-                Log::critical("Could not remove {}", wsDir);
+        }
+    } else {
+        if (!dirExists(bemDir)) {
+            if (!makePath(bemDir)) {
+                Log::critical("Could not create the model directory {}", bemDir);
+                return 1;
+            }
+        }
+
+        // Check that MRI data exists (directory or .mgz file)
+        bool useMgz = fileExists(T1Mgz);
+        if (!dirExists(T1Dir) && !useMgz) {
+            Log::critical("Could not find the MRI data.");
+            Log::critical("  Looked for directory: {}", T1Dir);
+            Log::critical("  Looked for file: {}", T1Mgz);
+            return 1;
+        }
+
+        // Check for existing watershed directory
+        if (dirExists(wsDir)) {
+            if (!m_settings.overwrite()) {
+                Log::critical("{} already exists. Use the --overwrite option to recreate it.", wsDir);
+                return 1;
+            } else {
+                std::error_code ec;
+                std::filesystem::remove_all(path_from_utf8(wsDir), ec);
+                if (ec) {
+                    Log::critical("Could not remove {}", wsDir);
+                    return 1;
+                }
+            }
+        }
+
+        //
+        // Report parameters
+        //
+        Log::info("{}", "");
+        Log::info("Running mri_watershed for BEM segmentation with the following parameters");
+        Log::info("{}", "");
+        Log::info("SUBJECTS_DIR = {}", m_settings.subjectsDir());
+        Log::info("Subject      = {}", m_settings.subject());
+        Log::info("Result dir   = {}", wsDir);
+        Log::info("{}", "");
+
+        // Create output directory structure
+        std::string wsSubDir = wsDir + "/ws";
+        if (!makePath(wsSubDir)) {
+            Log::critical("Could not create the destination directories.");
+            return 1;
+        }
+
+        //
+        // Step 1: Run mri_watershed
+        //
+        std::string mriInput = useMgz ? T1Mgz : T1Dir;
+        if (!runMriWatershed(mriInput, wsDir)) {
+            return 1;
+        }
+
+        //
+        // Validate the input volume. With -useSRAS the vertices already have surface RAS coordinates.
+        if (useMgz) {
+            MRIVolume input;
+            std::vector<mne::Transform> transforms;
+            if (!MGHReader::read(T1Mgz, input, transforms, mriDir, m_settings.verbose())) {
+                Log::critical("Failed to read MGH/MGZ file {}", T1Mgz);
                 return 1;
             }
         }
     }
-
-    //
-    // Report parameters
-    //
-    Log::info("{}", "");
-    Log::info("Running mri_watershed for BEM segmentation with the following parameters");
-    Log::info("{}", "");
-    Log::info("SUBJECTS_DIR = {}", m_settings.subjectsDir());
-    Log::info("Subject      = {}", m_settings.subject());
-    Log::info("Result dir   = {}", wsDir);
-    Log::info("{}", "");
-
-    // Create output directory structure
-    std::string wsSubDir = wsDir + "/ws";
-    if (!makePath(wsSubDir)) {
-        Log::critical("Could not create the destination directories.");
-        return 1;
-    }
-
-    //
-    // Step 1: Run mri_watershed
-    //
-    std::string mriInput = useMgz ? T1Mgz : T1Dir;
-    if (!runMriWatershed(mriInput, wsDir)) {
-        return 1;
-    }
-
-    //
-    // Step 2: Convert surfaces if using .mgz input
-    //   Equivalent to the shell script's:
-    //     for s in $surfaces ; do
-    //       mne_convert_surface --surf $s --mghmri $T1_mgz --surfout $s
-    //     done
-    //
-    if (useMgz) {
-        if (!convertSurfaces(wsDir, T1Mgz)) {
-            return 1;
-        }
-    }
-
-    //
     // Step 3: Create head surface FIFF BEM file
     //   Equivalent to:
     //     mne_surf2bem --surf $ws_dir/${SUBJECT}_outer_skin_surface --id 4 --fif $SUBJECT-head.fif
     //
-    std::string outerSkinSurf = wsDir + "/" + m_settings.subject() + "_outer_skin_surface";
-    std::string headFif = bemDir + "/" + m_settings.subject() + "-head.fif";
-
-    // Remove existing head file
-    removeFile(headFif);
+    if (!reuse)
+        removeFile(headFif);
 
     if (!createBemFif(outerSkinSurf, headFif)) {
         return 1;
@@ -288,11 +303,12 @@ bool WatershedBem::runMriWatershed(const std::string& mriInput, const std::strin
                            {"SUBJECTS_DIR", m_settings.subjectsDir()}};
 
     // Forward the output; wait indefinitely for mri_watershed to finish (it can take minutes)
-    options.on_output = [](ProcessChannel channel, std::string_view data) {
-        std::FILE* stream = channel == ProcessChannel::StdOut ? stdout : stderr;
-        std::print(stream, "{}", data);
-        std::fflush(stream);
-    };
+    if (!m_settings.commandLine().json_output())
+        options.on_output = [](ProcessChannel channel, std::string_view data) {
+            std::FILE* stream = channel == ProcessChannel::StdOut ? stdout : stderr;
+            std::print(stream, "{}", data);
+            std::fflush(stream);
+        };
     const ProcessResult result = run_process(path_from_utf8(watershedBin), args, options);
 
     if (!result.started) {
@@ -315,64 +331,6 @@ bool WatershedBem::runMriWatershed(const std::string& mriInput, const std::strin
 
 //=============================================================================================================
 
-bool WatershedBem::convertSurfaces(const std::string& wsDir, const std::string& mgzFile)
-{
-    //
-    // When using .mgz input, the watershed surfaces need their volume
-    // geometry updated from the MGH file. This is equivalent to:
-    //   mne_convert_surface --surf $s --mghmri $T1_mgz --surfout $s
-    //
-    // The mri_watershed tool with -useSRAS already produces surfaces in
-    // surface RAS coordinates. The convert step here ensures the volume
-    // geometry metadata is consistent with the source MRI volume.
-    //
-    // For the head surface FIFF BEM file creation step that follows,
-    // we read the surfaces via mne::FreeSurferSurface which handles the coordinate
-    // system correctly, so this step primarily ensures consistency for
-    // other tools that may read these surface files.
-    //
-
-    // Read the MGH volume to get coordinate transform
-    MRIVolume volData;
-    std::vector<mne::Transform> additionalTrans;
-    std::string subjectMriDir = m_settings.subjectsDir() + "/" + m_settings.subject() + "/mri";
-
-    if (!MGHReader::read(mgzFile, volData, additionalTrans, subjectMriDir, m_settings.verbose())) {
-        Log::critical("Failed to read MGH/MGZ file {}", mgzFile);
-        return false;
-    }
-
-    // FreeSurferSurface names produced by mri_watershed
-    const StringList surfaceNames = {m_settings.subject() + "_brain_surface",
-                                     m_settings.subject() + "_inner_skull_surface",
-                                     m_settings.subject() + "_outer_skull_surface",
-                                     m_settings.subject() + "_outer_skin_surface"};
-
-    for (const std::string& surfName : surfaceNames) {
-        std::string surfPath = std::format("{}/{}", wsDir, surfName);
-        if (!fileExists(surfPath)) {
-            Log::warning("Watershed surface not found: {}", surfPath);
-            continue;
-        }
-
-        if (m_settings.verbose()) {
-            Log::info("Verifying surface: {}", surfPath);
-        }
-
-        // Read surface to verify it is valid; the watershed surface names name no hemisphere, which FreeSurferSurface::read() requires
-        const auto surf = FreeSurferSurface::read_geometry(path_from_utf8(surfPath));
-        if (!surf || surf->rr.rows() == 0) {
-            Log::warning("FreeSurferSurface {} has no vertices.", surfPath);
-        } else if (m_settings.verbose()) {
-            Log::info("  {} vertices, {} triangles", static_cast<int>(surf->rr.rows()), static_cast<int>(surf->tris.rows()));
-        }
-    }
-
-    return true;
-}
-
-//=============================================================================================================
-
 bool WatershedBem::createBemFif(const std::string& surfFile, const std::string& fifFile)
 {
     //
@@ -386,9 +344,26 @@ bool WatershedBem::createBemFif(const std::string& surfFile, const std::string& 
     //
 
     // Read the FreeSurfer outer skin surface (its name names no hemisphere, which FreeSurferSurface::read() requires)
+    JSONArray available, missing;
+    const auto dir = path_from_utf8(surfFile).parent_path();
+    for (const std::string part : {"brain", "inner_skull", "outer_skull"}) {
+        const auto path = dir / path_from_utf8(m_settings.subject() + "_" + part + "_surface");
+        if (!fileExists(utf8_from_path(path))) {
+            Log::warning("Watershed surface not found: {}", utf8_from_path(path));
+            missing += utf8_from_path(path);
+            continue;
+        }
+        const auto surface = FreeSurferSurface::read_geometry(path);
+        if (!surface || surface->rr.rows() == 0 || surface->tris.rows() == 0 || !surface->rr.allFinite() ||
+            surface->tris.minCoeff() < 0 || surface->tris.maxCoeff() >= surface->rr.rows()) {
+            Log::critical("Invalid watershed surface: {}", utf8_from_path(path));
+            return false;
+        }
+        available += utf8_from_path(path);
+    }
     const auto fsSurface = FreeSurferSurface::read_geometry(path_from_utf8(surfFile));
 
-    if (!fsSurface || fsSurface->rr.rows() == 0 || fsSurface->tris.rows() == 0) {
+    if (!fsSurface || fsSurface->rr.rows() == 0 || fsSurface->tris.rows() == 0 || !fsSurface->rr.allFinite() || fsSurface->tris.minCoeff() < 0 || fsSurface->tris.maxCoeff() >= fsSurface->rr.rows()) {
         Log::critical("Failed to read surface from {}", surfFile);
         return false;
     }
@@ -425,5 +400,13 @@ bool WatershedBem::createBemFif(const std::string& surfFile, const std::string& 
         return false;
     }
 
+    available += surfFile;
+    JSONArray lo, hi;
+    for (int axis = 0; axis < 3; ++axis) {
+        lo += bemSurface.rr.col(axis).minCoeff();
+        hi += bemSurface.rr.col(axis).maxCoeff();
+    }
+    const auto& parser = m_settings.commandLine();
+    parser.print_result(JSONObject{{"file", fifFile}, {"subject", m_settings.subject()}, {"vertices", bemSurface.np}, {"triangles", bemSurface.ntri}, {"id", bemSurface.id}, {"fiff_coord_frame", bemSurface.coord_frame}, {"min_m", lo}, {"max_m", hi}, {"surfaces", available}, {"missing_surfaces", missing}, {"reused", parser.is_set("reuse")}});
     return true;
 }

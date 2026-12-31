@@ -23,6 +23,7 @@
 //=============================================================================================================
 
 #include <cstdlib>
+#include <utility>
 #include <optional>
 #include <string>
 
@@ -59,7 +60,7 @@ MNEWatershedBemSettings::MNEWatershedBemSettings(int* argc, char** argv)
     parser.add_option({{"subject"}, "Subject name (defaults to $SUBJECT environment variable).", "subject", ""});
 
     // --subjects-dir
-    parser.add_option({{"subjects-dir"}, "Subjects directory (defaults to $SUBJECTS_DIR environment variable).", "dir", ""});
+    parser.add_option({{"subjects-dir"}, "Subjects directory (defaults to $SUBJECTS_DIR environment variable).", "dir", "", CommandLineValueInfo::input_file()});
 
     // --volume
     parser.add_option({{"volume"}, "MRI volume name (default: T1).", "name", "T1"});
@@ -74,11 +75,17 @@ MNEWatershedBemSettings::MNEWatershedBemSettings(int* argc, char** argv)
     parser.add_option({{"gcaatlas"}, "Use the subcortical atlas for mri_watershed.", "", ""});
 
     // --preflood
-    parser.add_option({{"preflood"}, "Change the preflood height for mri_watershed.", "number", ""});
+    parser.add_option({{"preflood"}, "Change the preflood height for mri_watershed.", "number", "", CommandLineValueInfo::integer()});
 
     // --verbose
     parser.add_option({{"verbose"}, "Enable verbose output.", "", ""});
 
+    parser.add_option({{"reuse"}, "Read existing FreeSurfer surface RAS meshes in bem/watershed and create the head FIFF without running mri_watershed.", "", ""});
+    const JSONObject text{{"type", "string"}}, integer{{"type", "integer"}};
+    const JSONObject point{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"minItems", 3}, {"maxItems", 3}, {"x-unit", "m"}};
+    const JSONObject paths{{"type", "array"}, {"items", text}};
+    parser.add_json_option(JSONObject{{"type", "object"}, {"properties", JSONObject{{"file", text}, {"subject", text}, {"id", integer}, {"vertices", integer}, {"triangles", integer}, {"fiff_coord_frame", integer}, {"min_m", point}, {"max_m", point}, {"surfaces", paths}, {"missing_surfaces", paths}, {"reused", JSONObject{{"type", "boolean"}}}}}, {"required", JSONArray{"file", "subject", "id", "vertices", "triangles", "fiff_coord_frame", "min_m", "max_m", "surfaces", "missing_surfaces", "reused"}}});
+    parser.set_effects({"write_file"});
     parser.process(*argc, argv, "mne_watershed_bem", MNE_CPP_VERSION);
 
     const auto envValue = [](const char* name) {
@@ -128,6 +135,7 @@ MNEWatershedBemSettings::MNEWatershedBemSettings(int* argc, char** argv)
 
     // Verbose
     m_bVerbose = parser.is_set("verbose");
+    m_parser = std::move(parser);
 }
 
 //=============================================================================================================

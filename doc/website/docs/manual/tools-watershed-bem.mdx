@@ -25,6 +25,8 @@ mne_watershed_bem [options]
 | `--subject <subject>` | Subject name. Defaults to the `SUBJECT` environment variable. |
 | `--subjects-dir <dir>` | Subjects directory. Defaults to `SUBJECTS_DIR` environment variable. |
 | `--volume <name>` | MRI volume name (default: T1) |
+| `--reuse` | Rebuild the head FIFF from existing surface RAS meshes in bem/watershed without launching FreeSurfer or modifying the meshes. |
+| `--json` | Report the head FIFF, surface paths, missing layers and scalp bounds in MRI surface RAS (metres). |
 | `--overwrite` | Overwrite existing watershed files |
 | `--atlas` | Pass `--atlas` flag to `mri_watershed` |
 | `--gcaatlas` | Use subcortical atlas for `mri_watershed` |

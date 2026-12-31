@@ -222,6 +222,10 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     (work / "magnes.txt").write_text("".join(f"{i + 1}e-12 -{2 * i + 1}e-12\n" for i in range(10)))
     (work / "refpos.txt").write_text("R1 10 0 20\nR2 0 10 25\nA 0 0 0\nB 100 0 0\nC 0 100 0\n")
     (work / "megpos.txt").write_text("C -95 8 -4\nA 5 8 -4\nB 5 108 -4\n")
+    watershed = work / "anatomy/mini/bem/watershed"
+    watershed.mkdir(parents=True)
+    for part in ("brain", "inner_skull", "outer_skull", "outer_skin"):
+        shutil.copyfile(tests / f"test_mne_watershed_bem/data/ws_{part}_surface", watershed / f"mini_{part}_surface")
     setup_mri = work / "anatomy/mini/mri"
     setup_mri.mkdir(parents=True)
     for volume in ("T1.mgz", "brain.mgh"):
@@ -329,6 +333,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_watershed_bem": ["--subjects-dir", "anatomy", "--subject", "mini", "--reuse"],
         "mne_setup_mri": ["--subjects-dir", "anatomy", "--subject", "mini", "--mri", "T1.mgz", "--mri", "brain.mgh"],
         "mne_setup_forward_model": ["--subjects-dir", "head-models", "--subject", "tiny", "--homog",
                                     "--brainc", "0.33", "--ico", "1", "--nosol"],
@@ -479,6 +484,9 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_watershed_bem": {"file": "anatomy/mini/bem/mini-head.fif", "subject": "mini", "id": 4,
+                              "vertices": 162, "triangles": 320, "fiff_coord_frame": 5,
+                              "reused": True, "missing_surfaces": []},
         "mne_setup_mri": {"subject": "mini"},
         "mne_setup_forward_model": {"files": ["head-models/tiny/bem/tiny-80-bem.fif",
                                               "head-models/tiny/bem/tiny-inner_skull-80.pnt",
@@ -578,6 +586,11 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_watershed_bem":
+        if (len(result["surfaces"]) != 4 or any(not (work / f).is_file() for f in result["surfaces"])
+                or any(abs(c - d) > 1e-7 for c, d in zip(result["min_m"], (-0.0835, -0.0846, -0.0498)))
+                or any(abs(c - d) > 1e-7 for c, d in zip(result["max_m"], (0.0845, 0.1086, 0.1098)))):
+            return "watershed scalp surface coverage or MRI placement differs from MNE-Python"
     if name == "mne_setup_mri":
         if len(result["files"]) != 2:
             return "both requested MRI sets must be returned"

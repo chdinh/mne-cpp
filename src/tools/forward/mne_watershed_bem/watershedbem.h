@@ -104,23 +104,6 @@ private:
 
     //=========================================================================================================
     /**
-     * Converts watershed surfaces to use surface RAS coordinates from the
-     * MGH/MGZ volume. This replaces the original mne_convert_surface step.
-     *
-     * When mri_watershed outputs surfaces using .mgz input, the surface
-     * vertex coordinates may need the volume geometry from the MGH file.
-     * This method reads the MGH volume to extract the vox2ras transform
-     * and applies it to update the surface coordinate metadata.
-     *
-     * @param[in] wsDir      Path to the watershed output directory.
-     * @param[in] mgzFile    Path to the MGH/MGZ volume file.
-     *
-     * @return true on success.
-     */
-    bool convertSurfaces(const std::string& wsDir, const std::string& mgzFile);
-
-    //=========================================================================================================
-    /**
      * Creates a FIFF BEM head surface file from the outer skin surface.
      * This replaces the original mne_surf2bem step.
      *
