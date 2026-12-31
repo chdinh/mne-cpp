@@ -26,19 +26,22 @@ Surface Laplacian / Current Source Density (CSD) transformation, as mne.preproce
 Computes a reference-free spatial Laplacian of EEG data using spherical spline interpolation (Perrin et al. 1989). This improves spatial resolution by acting as a high-pass spatial filter that enhances local sources and attenuates volume-conducted far-field activity.
 
 ```cpp title="src/examples/ex_dsp_preprocessing/main.cpp"
-MatrixX3d electrodes(8, 3); // head coordinates in metres, on a 9 cm sphere
-electrodes << 0.0, 0.0, 0.09,
-    0.05785088487178853, 0.0, 0.06894399988070801,
-    0.0, 0.05785088487178853, 0.06894399988070801,
-    -0.05785088487178853, 0.0, 0.06894399988070801,
-    0.0, -0.05785088487178853, 0.06894399988070801,
-    0.0626727816288017, 0.0626727816288017, 0.015628335990023737,
-    -0.0626727816288017, 0.0626727816288017, 0.015628335990023737,
-    -0.06267278162880172, -0.0626727816288017, 0.015628335990023737;
-MatrixXd eeg(8, 10);
-for (int k = 0; k < 8; ++k) {
-    for (int t = 0; t < 10; ++t) {
-        eeg(k, t) = std::sin(t * (k + 1) * 0.3);
+// Head coordinates in metres on a 9 cm sphere, one XYZ triple per sensor.
+constexpr std::array<Vec3<double>, 8> locations{{{0.0, 0.0, 0.09},
+                                                 {0.05785088487178853, 0.0, 0.06894399988070801},
+                                                 {0.0, 0.05785088487178853, 0.06894399988070801},
+                                                 {-0.05785088487178853, 0.0, 0.06894399988070801},
+                                                 {0.0, -0.05785088487178853, 0.06894399988070801},
+                                                 {0.0626727816288017, 0.0626727816288017, 0.015628335990023737},
+                                                 {-0.0626727816288017, 0.0626727816288017, 0.015628335990023737},
+                                                 {-0.06267278162880172, -0.0626727816288017, 0.015628335990023737}}};
+mne::Matrix<double> electrodes(locations.size(), 3), eeg(locations.size(), 10);
+for (std::size_t k = 0; k < locations.size(); ++k) {
+    for (std::size_t xyz = 0; xyz < 3; ++xyz) {
+        electrodes[k, xyz] = locations[k][xyz];
+    }
+    for (std::size_t t = 0; t < eeg.extent(1); ++t) {
+        eeg[k, t] = 1e-6 * std::sin(static_cast<double>(t * (k + 1)) * .3); // volts
     }
 }
 const SurfaceLaplacian csd = SurfaceLaplacian::compute(eeg, electrodes, 1e-5, 4, 50, 0.09);
@@ -48,60 +51,68 @@ const SurfaceLaplacian csd = SurfaceLaplacian::compute(eeg, electrodes, 1e-5, 4,
 
 ## Static Methods
 
-### compute(matInput, matPositions, dLambda2, iStiffness, iNLegendreTerms, dSphereRadius)
+### compute(matInput, matPositions, dLambda2, stiffness, iNLegendreTerms, dSphereRadius, sphereCenter)
 
 Compute the surface Laplacian (CSD) transformation.
 
 **Parameters:**
 
-- **matInput** : *const Eigen::MatrixXd &*
-  EEG data matrix (n_channels × n_times).
+- **matInput** : *MatrixView&lt; const double &gt;*
+  Finite EEG voltages (n_channels × n_times), in volts.
 
-- **matPositions** : *const Eigen::MatrixX3d &*
-  Electrode positions in 3D (n_channels × 3), in head coordinates.
+- **matPositions** : *MatrixView&lt; const double &gt;*
+  Electrode positions in 3D (n_channels × 3), in head coordinates in metres.
 
 - **dLambda2** : *double*
-  Regularization parameter (default 1e-5).
+  Regularization in [0, 1) (default 1e-5).
 
-- **iStiffness** : *int*
+- **stiffness** : *double*
   Spline stiffness parameter (default 4).
 
 - **iNLegendreTerms** : *int*
   Number of Legendre terms to evaluate (default 50).
 
 - **dSphereRadius** : *double*
-  Radius of a sphere centred at the origin, in metres; if &lt;= 0, a sphere (centre and radius) is fitted to the positions (default -1).
+  Radius in metres. A nonpositive value fits the centre and radius to the electrodes.
+
+- **sphereCenter** : *Vec3&lt; double &gt;*
+  Centre in head coordinates in metres when a radius is specified.
 
 **Returns:**
 
-- *[SurfaceLaplacian](/docs/api/dsp/surface-laplacian)* — The [`SurfaceLaplacian`](/docs/api/dsp/surface-laplacian) with transformed data and transform matrix.
+- *[SurfaceLaplacian](/docs/api/dsp/surface-laplacian)* — Transformed data in V/m² and the transform. Both are empty on invalid input.
 
 ---
 
-### computeTransform(matPositions, dLambda2, iStiffness, iNLegendreTerms, dSphereRadius)
+### computeTransform(matPositions, dLambda2, stiffness, iNLegendreTerms, dSphereRadius, sphereCenter)
 
 Compute only the CSD transformation matrix (without applying to data).
 
+A fitted sphere requires at least four noncoplanar electrode locations. To compare with MNE-Python, pass the same head-frame centre and radius explicitly. This overload has no device transform or separate digitized scalp points.
+
 **Parameters:**
 
-- **matPositions** : *const Eigen::MatrixX3d &*
-  Electrode positions in 3D (n_channels × 3).
+- **matPositions** : *MatrixView&lt; const double &gt;*
+  Electrode positions in head coordinates in metres (n_channels × 3).
 
 - **dLambda2** : *double*
-  Regularization parameter (default 1e-5).
+  Regularization in [0, 1) (default 1e-5).
 
-- **iStiffness** : *int*
+- **stiffness** : *double*
   Spline stiffness parameter (default 4).
 
 - **iNLegendreTerms** : *int*
   Number of Legendre terms (default 50).
 
 - **dSphereRadius** : *double*
-  Radius of a sphere centred at the origin; if &lt;= 0, centre and radius are fitted.
+  Radius in metres. A nonpositive value fits the centre and radius to the electrodes.
+
+- **sphereCenter** : *Vec3&lt; double &gt;*
+  Centre in head coordinates in metres when a radius is specified.
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Transformation matrix (n_channels × n_channels).
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — Transformation matrix in m⁻² (n_channels × n_channels), empty on invalid geometry or parameters.
 
 ---
 
@@ -117,14 +128,20 @@ Compute only the CSD transformation matrix (without applying to data).
 
 Preprocessing tools of the dsp library on synthetic data with a known ground truth.
 
-````cpp title="src/examples/ex_dsp_preprocessing/main.cpp, line 261"
+````cpp title="src/examples/ex_dsp_preprocessing/main.cpp, line 283"
 const SurfaceLaplacian csd = SurfaceLaplacian::compute(eeg, electrodes, 1e-5, 4, 50, 0.09);
 // mne.preprocessing.compute_current_source_density(sphere=(0, 0, 0, 0.09), lambda2=1e-5, stiffness=4), sample 3
-VectorXd mneCsd(8);
-mneCsd << 984.4089021671608, 1280.7679646395302, 457.7070056428769, -775.4476983026417,
-    -977.028371298518, -378.06791643722704, -311.9232346310464, 211.576727857144;
-const double csdErr = (csd.matData.col(3) - mneCsd).cwiseAbs().maxCoeff() / mneCsd.cwiseAbs().maxCoeff();
-ok &= expect(csdErr < 1e-6, std::format("surface Laplacian = mne compute_current_source_density (relative error {:g})", csdErr));
+const std::vector<double> mneCsd{984.4089021671608, 1280.7679646395302, 457.7070056428769, -775.4476983026417,
+                                 -977.028371298518, -378.06791643722704, -311.9232346310464, 211.576727857144};
+if (csd.matData.extent(0) != locations.size() || csd.matData.extent(1) != eeg.extent(1)) {
+    std::println("Check EEG sensor coordinates and sphere radius in metres.");
+    return EXIT_FAILURE;
+}
+std::vector<double> sample(locations.size());
+double error = 0.0, scale = 0.0;
+for (std::size_t k = 0; k < locations.size(); ++k) {
+    sample[k] = csd.matData[k, 3] * 1e6; // V/m² to µV/m² for plotting
+    error = std::max(error, std::abs(sample[k] - mneCsd[k]));
 ````
 
 ## Authors of this file

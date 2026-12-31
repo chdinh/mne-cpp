@@ -112,6 +112,27 @@ Removes the directory and its contents, unless set_auto_remove(false) was called
 
 ## Used in examples
 
+### [ex_acq_realtime_feature](../../examples/acq/ex_acq_realtime_feature.mdx)
+
+Track alpha power on each EEG channel as a FIFF recording plays.
+
+````cpp title="src/examples/ex_acq_realtime_feature/main.cpp, line 65"
+/** Produce a local example input, including a non-EEG channel and stimulus events. */
+std::string demo_replay(const TemporaryDirectory& directory)
+{
+    if (!directory.is_valid()) {
+        throw std::runtime_error("Cannot create the temporary recording directory");
+    }
+    const std::string path = utf8_from_path(directory.file_path("alpha_raw.fif"));
+    auto device = AcquisitionDevice::open("synthetic://?eeg=3&meg=1&sfreq=256&duration=12&realtime=0&seed=7");
+    if (!device) {
+        throw std::runtime_error(device.error().text());
+    }
+    auto recorder = FIFFRecorder::start(device->stream(), path);
+    if (!recorder) {
+        throw std::runtime_error(recorder.error().text());
+````
+
 ### [ex_acq_record](../../examples/acq/ex_acq_record.mdx)
 
 Record an acquisition source to FIFF and to a BIDS dataset while it runs, and read the file back.
@@ -135,27 +156,7 @@ const TemporaryDirectory tmp("ex_bem_source_spaces");
 bool ok = tmp.is_valid();
 ````
 
-### [ex_bids](../../examples/io/ex_bids.mdx)
-
-BIDS in io (io/bids): paths, sidecar TSVs, BrainVision/EDF readers and a raw-data round trip.
-
-````cpp title="src/examples/ex_bids/main.cpp, line 201"
-const TemporaryDirectory out("ex_bids");
-BIDSRawData::WriteOptions options;
-options.datasetName = "ex_bids";
-const BIDSPath written = data.write(BIDSPath(out.path(), "01", "01", "rest", "ieeg", "ieeg", ".vhdr"), vhdr, options);
-const BIDSRawData readBack = BIDSRawData::read(written);
-// every EEG channel gets an electrodes.tsv row; the 10 measured positions must come back under the same names
-int samePositions = 0;
-for (const BIDSElectrode& before : data.electrodes) {
-    for (const BIDSElectrode& after : readBack.electrodes) {
-        samePositions += after.name == before.name && std::fabs(*mne::to_double(after.x) - *mne::to_double(before.x)) + std::fabs(*mne::to_double(after.y) - *mne::to_double(before.y)) + std::fabs(*mne::to_double(after.z) - *mne::to_double(before.z)) < 1e-6;
-    }
-}
-ok &= expect(out.is_valid() && written.exists() && readBack.is_valid() && readBack.raw.info.bads == data.raw.info.bads && readBack.events.size() == 4 && samePositions == 10,
-````
-
-Also used in [ex_core_api](../../examples/core/ex_core_api.mdx), [ex_decoding](../../examples/ml/ex_decoding.mdx), [ex_dsp_filter](../../examples/dsp/ex_dsp_filter.mdx), [ex_dsp_maxwell](../../examples/dsp/ex_dsp_maxwell.mdx), [ex_dsp_preprocessing](../../examples/dsp/ex_dsp_preprocessing.mdx), [ex_fiff_io](../../examples/io/ex_fiff_io.mdx), [ex_fiff_structure](../../examples/io/ex_fiff_structure.mdx), [ex_fs](../../examples/fs/ex_fs.mdx), [ex_fwd_api](../../examples/fwd/ex_fwd_api.mdx), [ex_inv_api](../../examples/inv/ex_inv_api.mdx), [ex_inv_dipole_fit](../../examples/inv/ex_inv_dipole_fit.mdx), [ex_ml](../../examples/ml/ex_ml.mdx), [ex_mri](../../examples/mri/ex_mri.mdx), [ex_read_raw](../../examples/io/ex_read_raw.mdx).
+Also used in [ex_bids](../../examples/io/ex_bids.mdx), [ex_core_api](../../examples/core/ex_core_api.mdx), [ex_decoding](../../examples/ml/ex_decoding.mdx), [ex_dsp_filter](../../examples/dsp/ex_dsp_filter.mdx), [ex_dsp_maxwell](../../examples/dsp/ex_dsp_maxwell.mdx), [ex_dsp_preprocessing](../../examples/dsp/ex_dsp_preprocessing.mdx), [ex_fiff_io](../../examples/io/ex_fiff_io.mdx), [ex_fiff_structure](../../examples/io/ex_fiff_structure.mdx), [ex_fs](../../examples/fs/ex_fs.mdx), [ex_fwd_api](../../examples/fwd/ex_fwd_api.mdx), [ex_inv_api](../../examples/inv/ex_inv_api.mdx), [ex_inv_dipole_fit](../../examples/inv/ex_inv_dipole_fit.mdx), [ex_ml](../../examples/ml/ex_ml.mdx), [ex_mri](../../examples/mri/ex_mri.mdx), [ex_read_raw](../../examples/io/ex_read_raw.mdx).
 
 ## Authors of this file
 

@@ -21,11 +21,19 @@ Minimal include: `#include <mne/dsp/xdawn.h>`
 class mne::Xdawn
 ```
 
-Event-related response enhancement with xDAWN spatial filtering, as mne.preprocessing.Xdawn: fitted by `fit()`, then holding the filters, patterns and covariances, and applied with `apply()`, `denoise()` and `denoiseEpochs()`.
+Event-related response enhancement with xDAWN spatial filtering, using class-residual noise covariance.
+
+Fitted by `fit()`, then holding the filters, patterns and covariances, and applied with `apply()`, `denoise()` and `denoiseEpochs()`.
 
 ```cpp title="src/examples/ex_dsp_preprocessing/main.cpp"
 const Xdawn xdawn = Xdawn::fit(epochs, 1, 1); // enhance the response to event code 1
-const MatrixXd component = xdawn.apply(epochs[0].data);
+if (!xdawn.bValid) {
+    std::println("xDAWN requires repeated, aligned trials of the target event.");
+    return EXIT_FAILURE;
+}
+const auto& samples = epochs.front().data;
+const MatrixView<const double> trial(samples.data(), static_cast<std::size_t>(samples.rows()), static_cast<std::size_t>(samples.cols()));
+const auto component = xdawn.apply(trial);
 ```
 
 ---
@@ -38,12 +46,12 @@ const MatrixXd component = xdawn.apply(epochs[0].data);
 
 **Parameters:**
 
-- **matEpoch** : *const Eigen::MatrixXd &*
+- **matEpoch** : *MatrixView&lt; const double &gt;*
   Epoch data (n_channels x n_samples).
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Component activations (n_components x n_samples).
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — Component activations (n_components x n_samples).
 
 ---
 
@@ -55,7 +63,7 @@ If `nComponents` &lt;= 0 or exceeds the fitted dimensionality, all fitted compon
 
 **Parameters:**
 
-- **matEpoch** : *const Eigen::MatrixXd &*
+- **matEpoch** : *MatrixView&lt; const double &gt;*
   Epoch data (n_channels x n_samples).
 
 - **nComponents** : *int*
@@ -63,7 +71,7 @@ If `nComponents` &lt;= 0 or exceeds the fitted dimensionality, all fitted compon
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Denoised epoch (n_channels x n_samples).
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — Denoised epoch (n_channels x n_samples).
 
 ---
 
@@ -91,11 +99,11 @@ Apply `denoise()` to all epochs in the vector, preserving metadata.
 
 Fit xDAWN spatial filters for a target event code.
 
-Uses non-rejected epochs only. The target signal covariance is estimated from the average of epochs whose `EpochData::event` equals `targetEvent`. The noise covariance is estimated from residuals around the class-wise average for each event type.
+Excludes both automatic and manual rejections. Accepted epochs must share a time grid. The target signal covariance is estimated from the average of epochs whose `EpochData::event` equals `targetEvent`. The noise covariance is estimated from residuals around the class-wise average for each event type.
 
 **Parameters:**
 
-- **epochs** : *const std::vector&lt; [EpochData](/docs/api/core/epoch-data) &gt; &*
+- **epochs** : *std::span&lt; const [EpochData](/docs/api/core/epoch-data) &gt;*
   Input epochs.
 
 - **targetEvent** : *int*
@@ -109,7 +117,36 @@ Uses non-rejected epochs only. The target signal covariance is estimated from th
 
 **Returns:**
 
-- *[Xdawn](/docs/api/dsp/xdawn)* — The fitted [`Xdawn`](/docs/api/dsp/xdawn) with filters, patterns, and covariances.
+- *[Xdawn](/docs/api/dsp/xdawn)* — The fitted [`Xdawn`](/docs/api/dsp/xdawn) with filters, patterns, and covariances. Check bValid before use.
+
+---
+
+### fit(epochs, events, targetEvent, nComponents, dReg)
+
+Fit the same residual-noise estimator directly from accepted, aligned sensor trials.
+
+The generalized eigenvectors have unit variance in the regularized noise covariance.
+
+**Parameters:**
+
+- **epochs** : *std::span&lt; const MatrixView&lt; const double &gt; &gt;*
+  Finite channels by samples matrices in the same sensor order and time grid.
+
+- **events** : *VectorView&lt; const int &gt;*
+  One event code per trial.
+
+- **targetEvent** : *int*
+  Event whose evoked response to enhance.
+
+- **nComponents** : *int*
+  Positive number of components, capped at the channel count.
+
+- **dReg** : *double*
+  Nonnegative diagonal loading relative to mean sensor noise power.
+
+**Returns:**
+
+- *[Xdawn](/docs/api/dsp/xdawn)* — Decomposition with bValid false for invalid input or unidentifiable noise.
 
 ---
 
@@ -125,12 +162,20 @@ Uses non-rejected epochs only. The target signal covariance is estimated from th
 
 Preprocessing tools of the dsp library on synthetic data with a known ground truth.
 
-````cpp title="src/examples/ex_dsp_preprocessing/main.cpp, line 217"
+````cpp title="src/examples/ex_dsp_preprocessing/main.cpp, line 218"
 const Xdawn xdawn = Xdawn::fit(epochs, 1, 1); // enhance the response to event code 1
-const MatrixXd component = xdawn.apply(epochs[0].data);
-const VectorXd pattern = xdawn.matPatterns.col(0) / xdawn.matPatterns.col(0).cwiseAbs().maxCoeff();
-ok &= expect(xdawn.bValid && component.rows() == 1 && std::fabs(std::fabs(pattern(1) / pattern(0)) - 0.5) < 0.1 && std::fabs(pattern(2)) < 0.15,
-             std::format("xDAWN pattern ratio ch1/ch0 {:g} (0.5), ch2 {:g} (0)", pattern(1) / pattern(0), pattern(2)));
+if (!xdawn.bValid) {
+    std::println("xDAWN requires repeated, aligned trials of the target event.");
+    return EXIT_FAILURE;
+}
+const auto& samples = epochs.front().data;
+const MatrixView<const double> trial(samples.data(), static_cast<std::size_t>(samples.rows()), static_cast<std::size_t>(samples.cols()));
+const auto component = xdawn.apply(trial);
+std::vector<double> pattern(xdawn.matPatterns.extent(0));
+double peak = 0.0;
+for (std::size_t ch = 0; ch < pattern.size(); ++ch) {
+    pattern[ch] = xdawn.matPatterns[ch, 0];
+    peak = std::max(peak, std::abs(pattern[ch]));
 ````
 
 ## Authors of this file

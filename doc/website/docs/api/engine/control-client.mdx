@@ -45,7 +45,8 @@ const CommandOutcome forbidden = agent ? (*agent)->call("pipeline/filter/h_freq"
 if (channel) {
     (*channel)->grant_agents(true); // what the operator's control.grant does
 }
-const CommandOutcome granted = agent ? (*agent)->call("pipeline/filter/h_freq", JSONObject{{"value", 30.0}}) : CommandOutcome(std::unexpected(CommandError{}));
+ControlTrace receipt;
+const CommandOutcome granted = agent ? (*agent)->call("pipeline/filter/h_freq", JSONObject{{"value", 30.0}}, std::chrono::seconds(5), receipt) : CommandOutcome(std::unexpected(CommandError{}));
 const std::vector<ControlClientInfo> connected = channel ? (*channel)->clients() : std::vector<ControlClientInfo>{};
 ```
 
@@ -93,6 +94,30 @@ Calls a method and waits for its result; thread-safe.
 **Returns:**
 
 - *CommandOutcome* — The result, or the server's error (\{"code", "message", "hint"\}), or "timeout" / "disconnected".
+
+---
+
+### call(method, params, timeout, trace)
+
+Calls a method and returns its server-assigned identifiers separately from the command result.
+
+**Parameters:**
+
+- **method** : *std::string_view*
+  A registry entry or a control.* method.
+
+- **params** : *const [JSONObject](/docs/api/base/json-object) &*
+  Its parameters.
+
+- **timeout** : *std::chrono::milliseconds*
+  Longest wait for the result.
+
+- **trace** : *[ControlTrace](/docs/api/engine/control-trace) &*
+  Receipt for this call, cleared when no change was reported.
+
+**Returns:**
+
+- *CommandOutcome* — The same result or error as `call()` without a receipt.
 
 ---
 
@@ -223,10 +248,10 @@ const CommandOutcome forbidden = agent ? (*agent)->call("pipeline/filter/h_freq"
 if (channel) {
     (*channel)->grant_agents(true); // what the operator's control.grant does
 }
-const CommandOutcome granted = agent ? (*agent)->call("pipeline/filter/h_freq", JSONObject{{"value", 30.0}}) : CommandOutcome(std::unexpected(CommandError{}));
+ControlTrace receipt;
+const CommandOutcome granted = agent ? (*agent)->call("pipeline/filter/h_freq", JSONObject{{"value", 30.0}}, std::chrono::seconds(5), receipt) : CommandOutcome(std::unexpected(CommandError{}));
 const std::vector<ControlClientInfo> connected = channel ? (*channel)->clients() : std::vector<ControlClientInfo>{};
-ok &= expect(observed && !forbidden && forbidden.error().code == "forbidden" && granted && clientChanges.load() == 2 && connected.size() == 1,
-             std::format("Over the control channel an agent read the cut-off, was refused to change it ({}), and changed it once granted",
+ok &= expect(observed && !forbidden && forbidden.error().code == "forbidden" && granted && clientChanges.load() == 2 && connected.size() == 1 && receipt.client_id == connected.front().id && receipt.trace_id > 0,
 ````
 
 ## Authors of this file

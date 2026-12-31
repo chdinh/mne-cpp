@@ -28,7 +28,7 @@
       "test-data": 135
     },
     "gui": 3,
-    "with_qskip": 117,
+    "with_qskip": 118,
     "ci_excluded": {},
     "retry_paths": [],
     "ci": {
@@ -835,7 +835,7 @@
         "python"
       ],
       "gui": false,
-      "qskip_sites": 0,
+      "qskip_sites": 1,
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
@@ -5077,6 +5077,7 @@
         "ControlClient",
         "ControlClientInfo",
         "ControlServer",
+        "ControlTrace",
         "SharedDisplayMemory",
         "SharedDisplayMemoryProvider"
       ]

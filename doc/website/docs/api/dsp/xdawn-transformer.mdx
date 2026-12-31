@@ -44,12 +44,12 @@ Projects one epoch onto the first nComponents components of each class, class af
 
 **Parameters:**
 
-- **matEpoch** : *const Eigen::MatrixXd &*
+- **matEpoch** : *MatrixView&lt; const double &gt;*
   Epoch data (n_channels x n_samples).
 
 **Returns:**
 
-- *Eigen::MatrixXd* — The components (n_classes * nComponents x n_samples).
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — The components (n_classes * nComponents x n_samples).
 
 ---
 
@@ -65,7 +65,7 @@ Projects one epoch onto the first nComponents components of each class, class af
 
 Preprocessing tools of the dsp library on synthetic data with a known ground truth.
 
-````cpp title="src/examples/ex_dsp_preprocessing/main.cpp, line 224"
+````cpp title="src/examples/ex_dsp_preprocessing/main.cpp, line 243"
 // The xDAWN filters as MNE-Python's XdawnTransformer holds them (one Xdawn per class), saved in its HDF5 format
 XdawnTransformer transformer;
 transformer.classXdawns = {xdawn};
@@ -73,7 +73,7 @@ transformer.nComponents = 1;
 const TemporaryDirectory dir("ex_dsp_preprocessing");
 const Expected<void> saved = write_xdawn_transformer(dir.file_path("xdawn.h5"), transformer); // read_xdawn_transformer() of MNE-Python loads it
 const Expected<XdawnTransformer> loaded = read_xdawn_transformer(dir.file_path("xdawn.h5"));
-ok &= expect(saved && loaded && loaded->transform(epochs[0].data).isApprox(component, 1e-12), "the xDAWN filters read back from their HDF5 file give the same component");
+ok &= expect(saved && loaded && (loaded->transform(trial) - component).norm() <= 1e-12 * component.norm(), "the xDAWN filters read back from their HDF5 file give the same component");
 ````
 
 ## Authors of this file

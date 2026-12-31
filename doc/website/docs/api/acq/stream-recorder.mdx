@@ -112,7 +112,7 @@ Stream events remain on their original sample axis. Pauses do not count as overr
 
 ---
 
-### annotate(sample, duration, description)
+### annotate(sample, duration, description, extras)
 
 Adds a text annotation, e.g.
 
@@ -129,9 +129,12 @@ a marker or a change an operator or agent made, written into the file with the n
 - **description** : *std::string*
   The annotation's text.
 
+- **extras** : *[Annotation](/docs/api/core/annotation)::Extras*
+  Per-annotation FIFF metadata, such as a control client and trace ID.
+
 **Returns:**
 
-- *[StreamError](/docs/api/acq/stream-error)* — Success, or InvalidState (not recording, or the annotations are written already).
+- *[StreamError](/docs/api/acq/stream-error)* — Success, InvalidParameter if the event end exceeds the sample index range, or InvalidState (not recording, or the annotations are written already).
 
 ---
 
@@ -148,7 +151,7 @@ one of another modality of a BIDS session mapped onto this stream's samples; rec
 
 **Returns:**
 
-- *[StreamError](/docs/api/acq/stream-error)* — Success, or InvalidState (not recording, or the annotations are written already).
+- *[StreamError](/docs/api/acq/stream-error)* — Success, InvalidParameter if the event end exceeds the sample index range, or InvalidState (not recording, or the annotations are written already).
 
 ---
 

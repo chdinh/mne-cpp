@@ -503,7 +503,7 @@ Read light measurement info from forward operator.
 
 fiff_read_named_matrix
 
-Reads a named matrix.
+Reads a named matrix. Either axis can be unnamed. A supplied list must label every entry on its axis.
 
 **Parameters:**
 
@@ -514,7 +514,7 @@ Reads a named matrix.
   The matrix kind to look for.
 
 - **mat** : *[NamedMatrix](/docs/api/core/named-matrix) &*
-  The named matrix.
+  The named matrix. Unchanged when reading fails.
 
 **Returns:**
 

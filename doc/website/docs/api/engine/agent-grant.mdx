@@ -84,7 +84,7 @@ std::println("  remembered grant: {}, session grant: {}, refused: {}", agent_gra
 
 The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.
 
-````cpp title="src/examples/ex_engine_live/main.cpp, line 399"
+````cpp title="src/examples/ex_engine_live/main.cpp, line 401"
 // Operators can grant access for one session or remember it for the application. A remembered grant never
 // covers stimulation. Administrative policy or the consent switch can block all agent access.
 AgentGrant remembered{.refused = false, .remembered = true, .session = SessionGrant::None};

@@ -134,7 +134,7 @@ Idempotent.
 
 ---
 
-### annotate(sample, duration, description)
+### annotate(sample, duration, description, extras)
 
 Adds a text annotation, e.g.
 
@@ -150,6 +150,9 @@ a marker or a change an operator or agent made, written into the file with the e
 
 - **description** : *std::string*
   The annotation's text.
+
+- **extras** : *[Annotation](/docs/api/core/annotation)::Extras*
+  FIFF metadata for this annotation, including optional client and trace IDs.
 
 **Returns:**
 
@@ -267,6 +270,27 @@ while (recorder->isRecording()) { // a session of fixed duration ends the stream
 device->close();
 if (const StreamError error = recorder->stop(); !error.ok()) {
     std::fprintf(stderr, "%s\n", error.text().c_str());
+````
+
+### [ex_acq_realtime_feature](../../examples/acq/ex_acq_realtime_feature.mdx)
+
+Track alpha power on each EEG channel as a FIFF recording plays.
+
+````cpp title="src/examples/ex_acq_realtime_feature/main.cpp, line 76"
+auto recorder = FIFFRecorder::start(device->stream(), path);
+if (!recorder) {
+    throw std::runtime_error(recorder.error().text());
+}
+if (const auto error = device->start(); !error.ok()) {
+    throw std::runtime_error(error.text());
+}
+const auto deadline = std::chrono::steady_clock::now() + 30s;
+while (recorder->isRecording()) {
+    if (std::chrono::steady_clock::now() > deadline) {
+        device->close();
+        throw std::runtime_error("The simulator did not finish in 30 seconds");
+    }
+    std::this_thread::sleep_for(10ms);
 ````
 
 ## Authors of this file

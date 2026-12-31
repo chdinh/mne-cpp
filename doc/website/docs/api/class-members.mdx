@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10400 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10407 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -218,6 +218,7 @@ Index of 10400 public class members (functions, variables, typedefs, enums) acro
 - **affine** `[var]` in [StreamGeometry](/docs/api/acq/stream-geometry) — Voxel (x, y, z, 1) -&gt; mm, 4 x 4 row major.
 - **after** `[var]` in [GradientTemplateWindow](/docs/api/dsp/gradient-template-window) — TRs after the TR.
 - **agent_grant** `[fn]` in [ControlServer](/docs/api/engine/control-server)
+- **AgentAudit** `[type]` in [ControlServer](/docs/api/engine/control-server) — Called on the client thread for each authenticated agent request after hello, including observations and refusals.
 - **agents_may_act** `[fn]` in [ControlServer](/docs/api/engine/control-server)
 - **alarm_high** `[var]` in [Theme](/docs/api/viz/theme) — High priority: red.
 - **alarm_high_text** `[var]` in [Theme](/docs/api/viz/theme) — Text on alarm_high.
@@ -844,6 +845,7 @@ Index of 10400 public class members (functions, variables, typedefs, enums) acro
 - **calibration** `[var]` in [MaxwellFilterParams](/docs/api/dsp/maxwell-filter-params) — Fine calibration file (MaxFilter's .dat); empty for none.
 - **calibrations** `[fn]` in [MEFReader](/docs/api/io/mef-reader)
 - **call** `[fn]` in [ControlClient](/docs/api/engine/control-client) — Calls a method and waits for its result; thread-safe.
+- **call** `[fn]` in [ControlClient](/docs/api/engine/control-client) — Calls a method and returns its server-assigned identifiers separately from the command result.
 - **callbacks** `[fn]` in [BrainSceneView](/docs/api/viz/brain-scene-view)
 - **callbacks** `[fn]` in [TileWorkspace](/docs/api/viz/tile-workspace)
 - **calling_client** `[fn]` in [ControlServer](/docs/api/engine/control-server)
@@ -1222,6 +1224,7 @@ Index of 10400 public class members (functions, variables, typedefs, enums) acro
 - **client** `[fn]` in [RenderSurfaceView](/docs/api/viz-qt/render-surface-view)
 - **client** `[var]` in [WorkbenchTile](/docs/api/viz/workbench-tile) — The content; it outlives the tile.
 - **client_height** `[var]` in [InspectorSection](/docs/api/viz/inspector-section) — Height of the child client; a client that tells its height (`RenderSurfaceClient::preferred_height()`, e.g.
+- **client_id** `[var]` in [ControlTrace](/docs/api/engine/control-trace) — Calling connection within the control server.
 - **ClientListener** `[type]` in [ControlServer](/docs/api/engine/control-server) — Called when a client has said hello (connected true) and when it is gone (false); on the client's thread.
 - **clients** `[fn]` in [ControlServer](/docs/api/engine/control-server)
 - **clip_correction** `[var]` in [GPUFrameTarget](/docs/api/viz/gpu-frame-target) — Applied to projections by the producer.
@@ -2676,6 +2679,7 @@ reject)` does for one data matrix.
 - **extras** `[var]` in [PipelinePort](/docs/api/mna/pipeline-port) — Unknown keys preserved for lossless round-trip.
 - **extras** `[var]` in [Project](/docs/api/mna/project) — Unknown keys preserved for lossless round-trip.
 - **extras** `[var]` in [ProjectFileRef](/docs/api/mna/project-file-ref) — Unknown keys preserved for lossless round-trip.
+- **extras** `[var]` in [RecorderEvent](/docs/api/acq/recorder-event) — Per-annotation metadata carried across synchronized streams.
 - **extras** `[var]` in [Recording](/docs/api/mna/recording) — Unknown keys preserved for lossless round-trip.
 - **extras** `[var]` in [Session](/docs/api/mna/session) — Unknown keys preserved for lossless round-trip.
 - **extras** `[var]` in [Subject](/docs/api/mna/subject) — Unknown keys preserved for lossless round-trip.
@@ -2992,6 +2996,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **fit** `[fn]` in [SPoC](/docs/api/ml/s-po-c) — Fit [`SPoC`](/docs/api/ml/s-po-c) from epoch data and a continuous target variable.
 - **fit** `[fn]` in [SSD](/docs/api/ml/ssd) — Fit [`SSD`](/docs/api/ml/ssd) from finite continuous channel-by-time samples.
 - **fit** `[fn]` in [Xdawn](/docs/api/dsp/xdawn) — Fit xDAWN spatial filters for a target event code.
+- **fit** `[fn]` in [Xdawn](/docs/api/dsp/xdawn) — Fit the same residual-noise estimator directly from accepted, aligned sensor trials.
 - **fit_camera** `[fn]` in [BrainSnapshot](/docs/api/viz/brain-snapshot) — Returns to the default camera, which fits the bounding box of the shown surfaces.
 - **fit_dipoles** `[fn]` in [DipoleFit](/docs/api/inv/dipole-fit) — Fit a single dipole to each time point of averaged data.
 - **fit_head** `[fn]` in [TopoMapFigure](/docs/api/viz/topo-map-figure) — Fits the head around the sensors again, as without `set_head()`.
@@ -4636,7 +4641,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **load** `[fn]` in [ONNXModel](/docs/api/ml-onnx/onnx-model) — Load a model from disk.
 - **load** `[fn]` in [Panel](/docs/api/viz/panel) — Restores the panel from `store`.
 - **load** `[fn]` in [ProjectorsPanel](/docs/api/viz/projectors-panel) — Restores the panel from `store`.
-- **load** `[fn]` in [SNIRFReader](/docs/api/io/snirf-reader)
+- **load** `[fn]` in [SNIRFReader](/docs/api/io/snirf-reader) — Load a recording, preserving the previous one on failure.
 - **load** `[fn]` in [SourceEstimateSession](/docs/api/viz/source-estimate-session) — Start async STC file loading on a background thread.
 - **load** `[fn]` in [SourceEstimateSession](/docs/api/viz/source-estimate-session) — Start the interpolation of estimates in memory on a background thread, on a copy of the geometry of the surfaces as they were loaded.
 - **load** `[fn]` in [SubView](/docs/api/viz/sub-view) — Load this [`SubView`](/docs/api/viz/sub-view)'s state from a settings store (the application's JSON settings) under the given prefix.
@@ -9619,6 +9624,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **trace_color** `[fn]` in [Theme](/docs/api/viz/theme)
 - **trace_id** `[var]` in [ControlCaller](/docs/api/engine/control-caller) — Server-local change identifier, zero for observation.
 - **trace_id** `[var]` in [ControlChange](/docs/api/engine/control-change) — Same identifier exposed to the handler by calling_client().
+- **trace_id** `[var]` in [ControlTrace](/docs/api/engine/control-trace) — Change within the control server.
 - **trace_rect** `[fn]` in [TraceBrowserClient](/docs/api/viz/trace-browser-client)
 - **TraceBrowserClient** `[fn]` in [TraceBrowserClient](/docs/api/viz/trace-browser-client) — Creates the browser without data, with a 10 s window and the default style.
 - **TraceBrowserClient** `[fn]` in [TraceBrowserClient](/docs/api/viz/trace-browser-client)
@@ -10003,6 +10009,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **vecClusterPvals** `[var]` in [ClusterPermutationTest](/docs/api/stats/cluster-permutation-test) — p-value for each observed cluster.
 - **vecClusterStats** `[var]` in [ClusterPermutationTest](/docs/api/stats/cluster-permutation-test) — Sum of t-values for each observed cluster.
 - **vecEigenvalues** `[var]` in [DPSS](/docs/api/dsp/dpss) — Concentration ratios, length nTapers.
+- **vecEigenvalues** `[var]` in [Xdawn](/docs/api/dsp/xdawn) — Selected generalized eigenvalues, largest first.
 - **vecFreqs** `[var]` in [AverageTFR](/docs/api/dsp/average-tfr) — Frequency axis in Hz.
 - **vecFreqs** `[var]` in [CrossSpectralDensity](/docs/api/dsp/cross-spectral-density) — Frequency axis (Hz) for csdByFreq entries (the mean of each bin of frequencyBins).
 - **vecFreqs** `[var]` in [EpochsSpectrum](/docs/api/dsp/epochs-spectrum) — Frequency axis in Hz.

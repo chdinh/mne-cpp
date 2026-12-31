@@ -232,7 +232,7 @@
     },
     {
       "path": "doc/website/docs/manual/analyze-cookbook.mdx",
-      "line": 132,
+      "line": 136,
       "text": "MNE-Python's own shrunk covariance moves by 0.8 %",
       "status": "unsupported"
     },
@@ -250,19 +250,19 @@
     },
     {
       "path": "doc/website/docs/manual/analyze.mdx",
-      "line": 877,
+      "line": 882,
       "text": "95 % confidence ellipsoid. The defaults are MNE-Python",
       "status": "unsupported"
     },
     {
       "path": "doc/website/docs/manual/analyze.mdx",
-      "line": 962,
+      "line": 967,
       "text": "48.3 % of the whitened data, as the same model in MNE-Python",
       "status": "unsupported"
     },
     {
       "path": "doc/website/docs/manual/analyze.mdx",
-      "line": 962,
+      "line": 967,
       "text": "0.3 % of their peak; with MNE-Python",
       "status": "unsupported"
     },
@@ -835,7 +835,7 @@
       "equivalence": "equivalent",
       "test": "test_surface_laplacian",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-06"
+      "tolerance": "1e-12 to 1e-06"
     },
     {
       "source": "classes",
@@ -3529,7 +3529,7 @@
       "equivalence": "equivalent",
       "test": "test_surface_laplacian",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-06"
+      "tolerance": "1e-12 to 1e-06"
     },
     {
       "source": "parity",

@@ -27,9 +27,12 @@ As mne.preprocessing.EOGRegression: fits data_ch = beta * EOG + residual on time
 
 ```cpp title="src/examples/ex_dsp_artifacts/main.cpp"
 MatrixXd cleaned = data;
+MatrixView<double> eegSamples(cleaned.data(), static_cast<std::size_t>(cleaned.rows()), static_cast<std::size_t>(cleaned.cols()));
 EOGRegression regression;
-regression.fit(cleaned, info); // EOG channels are found by kind
-regression.apply(cleaned, info);
+if (!regression.fit(eegSamples, info) || !regression.apply(eegSamples, info)) {
+    std::println("Check EEG and EOG channel names and confirm that each EOG reference carries an independent signal.");
+    return EXIT_FAILURE;
+}
 ```
 
 ---
@@ -46,18 +49,22 @@ Constructs a default [`EOGRegression`](/docs/api/dsp/eog-regression) object.
 
 Fit regression coefficients from EOG to all other channels.
 
-Ordinary least squares on demeaned signals: beta = T * E^T * (E * E^T)^\{-1\}, T being the good data channels (`InfoBase::pick_data_channels` without the bads).
+Ordinary least squares on demeaned signals: beta = T * E^T * (E * E^T)^\{-1\}, T being the good data channels excluding explicitly selected references. A thin SVD of the scaled reference signals avoids squaring their condition number. Apply the desired EEG reference and projections to the data before fitting.
 
 **Parameters:**
 
-- **data** : *const Eigen::MatrixXd &*
+- **data** : *MatrixView&lt; const double &gt;*
   Data matrix (n_channels x n_times).
 
 - **info** : *const [Info](/docs/api/core/info) &*
   Measurement info (identifies EOG channels by kind == FIFFV_EOG_CH).
 
 - **eogChannels** : *const mne::StringList &*
-  Optional explicit EOG channel names. If empty, the good channels of kind FIFFV_EOG_CH.
+  Explicit artifact references. By default, the good channels of kind FIFFV_EOG_CH.
+
+**Returns:**
+
+- *bool* — True on success. A failed fit clears the previous model. All references must be present, finite and linearly independent after centering.
 
 ---
 
@@ -69,11 +76,15 @@ Subtracts beta times the demeaned EOG from the channels `fit()` regressed, found
 
 **Parameters:**
 
-- **data** : *Eigen::MatrixXd &*
+- **data** : *MatrixView&lt; double &gt;*
   Data matrix (n_channels x n_times). Modified in-place.
 
 - **info** : *const [Info](/docs/api/core/info) &*
   Measurement info of the data.
+
+**Returns:**
+
+- *bool* — True on success. Missing, ambiguous or incompatible channels and invalid values leave the input unchanged.
 
 ---
 
@@ -83,7 +94,7 @@ Returns the fitted regression coefficients.
 
 **Returns:**
 
-- *const Eigen::MatrixXd &* — [`Matrix`](/docs/api/math/matrix) (n_non_eog_channels x n_eog_channels).
+- *const [Matrix](/docs/api/math/matrix)&lt; double &gt; &* — [`Matrix`](/docs/api/math/matrix) (n_targets × n_artifacts), in target and artifact name order.
 
 ---
 
@@ -129,7 +140,7 @@ Convenience: fit and apply in one step.
 
 **Parameters:**
 
-- **data** : *Eigen::MatrixXd &*
+- **data** : *MatrixView&lt; double &gt;*
   Data matrix (n_channels x n_times). Modified in-place.
 
 - **info** : *const [Info](/docs/api/core/info) &*
@@ -137,6 +148,10 @@ Convenience: fit and apply in one step.
 
 - **eogChannels** : *const mne::StringList &*
   Optional explicit EOG channel names.
+
+**Returns:**
+
+- *bool* — True if both fit and apply succeed. The input stays unchanged on failure.
 
 ---
 
@@ -146,7 +161,7 @@ A fitted regression from its coefficients, as `read_eog_regression()` restores M
 
 **Parameters:**
 
-- **coefficients** : *Eigen::MatrixXd*
+- **coefficients** : *[Matrix](/docs/api/math/matrix)&lt; double &gt;*
   coef_: one row per data channel, one column per artifact channel.
 
 - **targetNames** : *mne::StringList*
@@ -178,17 +193,18 @@ Artifact detection and repair with the dsp library on a recording with planted d
 
 ````cpp title="src/examples/ex_dsp_artifacts/main.cpp, line 270"
 MatrixXd cleaned = data;
+MatrixView<double> eegSamples(cleaned.data(), static_cast<std::size_t>(cleaned.rows()), static_cast<std::size_t>(cleaned.cols()));
 EOGRegression regression;
-regression.fit(cleaned, info); // EOG channels are found by kind
-regression.apply(cleaned, info);
+if (!regression.fit(eegSamples, info) || !regression.apply(eegSamples, info)) {
+    std::println("Check EEG and EOG channel names and confirm that each EOG reference carries an independent signal.");
+    return EXIT_FAILURE;
+}
 // Deflection around the second blink peak against the channel mean; averaging 21 samples keeps the noise small
 const auto blinkDeflection = [](const RowVectorXd& row) {
     return row.segment(1115, 21).mean() - row.mean();
 };
 const double beforeBlink = blinkDeflection(data.row(0));
 const double afterBlink = blinkDeflection(cleaned.row(0));
-ok &= expect(std::fabs(regression.coefficients()(0, 0) - 0.4) < 0.02 && std::fabs(afterBlink) < 0.1 * std::fabs(beforeBlink),
-             std::format("EOG regression: beta {:g} (0.4), blink on EEG0 {:g} -> {:g} V", regression.coefficients()(0, 0), beforeBlink, afterBlink));
 ````
 
 ## Authors of this file

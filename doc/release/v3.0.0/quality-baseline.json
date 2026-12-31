@@ -89,12 +89,12 @@
       }
     },
     "G3_api_documentation": {
-      "public_api_units": 954,
+      "public_api_units": 955,
       "exported_not_registered": 0,
-      "example_eligible": 682,
+      "example_eligible": 683,
       "eligible_backed_percent": 100.0,
-      "snippets": 741,
-      "registered_test_percent": 90.78
+      "snippets": 742,
+      "registered_test_percent": 90.79
     },
     "G4_screenshots": {
       "referenced_images": 134,
@@ -183,13 +183,13 @@
         "with_non_ui_qt": []
       },
       "examples": {
-        "count": 98,
+        "count": 99,
         "with_qt": [],
         "tokens": 0
       }
     },
     "G11_example_gallery": {
-      "examples": 98,
+      "examples": 99,
       "without_figure": 0,
       "ratchet_ceiling": 0
     },

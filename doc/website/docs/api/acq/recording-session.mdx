@@ -87,7 +87,7 @@ Idempotent.
 
 ---
 
-### annotate(sample, duration, description)
+### annotate(sample, duration, description, extras)
 
 Adds a text annotation for every modality.
 
@@ -103,6 +103,9 @@ Thread-safe.
 
 - **description** : *std::string*
   The annotation's text.
+
+- **extras** : *[Annotation](/docs/api/core/annotation)::Extras*
+  Per-annotation FIFF metadata, such as a control client and trace ID.
 
 **Returns:**
 

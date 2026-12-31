@@ -152,6 +152,27 @@ for (std::size_t i = 0; i < block.sampleCount(); ++i) {
         if (block.events()[e].sample == block.firstSample() + i && penAt.size() < 3) { // a stylus button press
 ````
 
+### [ex_acq_realtime_feature](../../examples/acq/ex_acq_realtime_feature.mdx)
+
+Track alpha power on each EEG channel as a FIFF recording plays.
+
+````cpp title="src/examples/ex_acq_realtime_feature/main.cpp, line 264"
+const SampleBlock& block = **lease;
+if (block.firstSample() != received) {
+    throw std::runtime_error("Missing or repeated samples in the replay");
+}
+const auto data = StridedMatrixRef<double>::columnMajor(decoded.data(), info->channelCount(), block.sampleCount());
+if (const auto error = decode(block, data); !error.ok()) {
+    throw std::runtime_error(error.text());
+}
+for (std::size_t s = 0; s < block.sampleCount(); ++s) {
+    for (std::size_t c = 0; c < eeg.size(); ++c) {
+        const double microvolts = decoded[s * info->channelCount() + eeg[c]] * 1e6;
+        if (!std::isfinite(microvolts)) {
+            throw std::runtime_error("Nonfinite EEG sample. Check the recording before replay");
+        }
+````
+
 ## Authors of this file
 
 - Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

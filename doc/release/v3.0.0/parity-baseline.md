@@ -52,12 +52,12 @@ gap_analysis.py inventories 14 public MNE-Python namespaces; mne.viz, mne.report
 | `doc/website/docs/development/parity-matrix.mdx:21` | parity: **28.9 % | generated-with-denominator |
 | `doc/website/docs/development/quality.mdx:77` | parity matrix](parity-matrix.mdx) (T24.1): 28.9% | generated-with-denominator |
 | `doc/website/docs/development/quality.mdx:77` | MNE-Python APIs at parity, ratchet floor 28.8% | generated-with-denominator |
-| `doc/website/docs/manual/analyze-cookbook.mdx:132` | MNE-Python's own shrunk covariance moves by 0.8 % | unsupported |
+| `doc/website/docs/manual/analyze-cookbook.mdx:136` | MNE-Python's own shrunk covariance moves by 0.8 % | unsupported |
 | `doc/website/docs/manual/analyze.mdx:195` | MNE-Python within 0.1 % | unsupported |
 | `doc/website/docs/manual/analyze.mdx:774` | 0.8 % apart); MNE Analyze's are within 2.4 % of MNE-Python | unsupported |
-| `doc/website/docs/manual/analyze.mdx:877` | 95 % confidence ellipsoid. The defaults are MNE-Python | unsupported |
-| `doc/website/docs/manual/analyze.mdx:962` | 48.3 % of the whitened data, as the same model in MNE-Python | unsupported |
-| `doc/website/docs/manual/analyze.mdx:962` | 0.3 % of their peak; with MNE-Python | unsupported |
+| `doc/website/docs/manual/analyze.mdx:882` | 95 % confidence ellipsoid. The defaults are MNE-Python | unsupported |
+| `doc/website/docs/manual/analyze.mdx:967` | 48.3 % of the whitened data, as the same model in MNE-Python | unsupported |
+| `doc/website/docs/manual/analyze.mdx:967` | 0.3 % of their peak; with MNE-Python | unsupported |
 | `doc/dev-notes/gap-analysis.md:17` | parity: **53.8% | generated-with-denominator |
 | `doc/dev-notes/v3.0.0-requirements.md:364` | 100% line in the local coverage build, oracle values from MNE-Python | unsupported |
 | `doc/dev-notes/v3.0.0-requirements.md:365` | 100% line in the local coverage build, oracle values from MNE-Python | unsupported |
@@ -179,8 +179,8 @@ Tolerance is the range of comparison thresholds the test asserts (`exact` when i
 | `mne.preprocessing.annotate_amplitude` | `mne::annotate_amplitude` | equivalent | `test_dsp_annotate_artifact` | 1e-14 to 1e-06 |
 | `mne.preprocessing.annotate_muscle_zscore` | `mne::annotate_muscle_zscore` | equivalent | `test_dsp_annotate_artifact` | 1e-14 to 1e-06 |
 | `mne.preprocessing.annotate_muscle_zscore / annotate_amplitude` | `AnnotateArtifact` | equivalent | `test_dsp_annotate_artifact` | 1e-14 to 1e-06 |
-| `mne.preprocessing.compute_current_source_density` | `SurfaceLaplacian` | equivalent | `test_surface_laplacian` | 1e-06 |
-| `mne.preprocessing.compute_current_source_density` | `mne::SurfaceLaplacian::compute` | equivalent | `test_surface_laplacian` | 1e-06 |
+| `mne.preprocessing.compute_current_source_density` | `SurfaceLaplacian` | equivalent | `test_surface_laplacian` | 1e-12 to 1e-06 |
+| `mne.preprocessing.compute_current_source_density` | `mne::SurfaceLaplacian::compute` | equivalent | `test_surface_laplacian` | 1e-12 to 1e-06 |
 | `mne.preprocessing.compute_proj_ecg` | `ArtifactProjectionParams` | equivalent | `test_dsp_artifact_detector` | 1e-05 |
 | `mne.preprocessing.compute_proj_ecg` | `ArtifactDetector::computeProjEcg` | equivalent | `test_dsp_artifact_detector` | 1e-05 |
 | `mne.preprocessing.compute_proj_eog` | `ArtifactDetector::computeProjEog` | equivalent | `test_dsp_artifact_detector` | 1e-05 |

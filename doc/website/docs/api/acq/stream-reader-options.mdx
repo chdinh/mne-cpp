@@ -78,28 +78,28 @@ auto display = input->stream().reader(StreamReader::ReadMode::Latest);
 auto controller = input->stream().reader(StreamReader::ReadMode::LowLatency);
 ````
 
-### [ex_acq_record](../../examples/acq/ex_acq_record.mdx)
+### [ex_acq_realtime_feature](../../examples/acq/ex_acq_realtime_feature.mdx)
 
-Record an acquisition source to FIFF and to a BIDS dataset while it runs, and read the file back.
+Track alpha power on each EEG channel as a FIFF recording plays.
 
-````cpp title="src/examples/ex_acq_record/main.cpp, line 116"
-// fiff:// replays a raw file as a source in its native format, with the trigger channel's changes as events.
-register_fiff_scheme();                                                                         // once per program; loading mne_acq_fiff registers nothing
-auto replay = AcquisitionDevice::open(DeviceURI{"fiff", path, {{"realtime", "0"}}}.toString()); // as fast as possible
-StreamReaderOptions gating;
-gating.gating = true; // the replay waits for this reader, so it reads the whole file
-auto reader = replay ? replay->stream().reader(StreamReader::ReadMode::Lossless, gating) : replay.error();
-if (!reader || !replay->start().ok()) {
-    return 1;
+````cpp title="src/examples/ex_acq_realtime_feature/main.cpp, line 245"
+StreamReaderOptions options;
+options.gating = true; // Backpressure keeps a fast replay from overwriting unread samples.
+auto reader = stream.reader(StreamReader::ReadMode::Lossless, options);
+if (!reader) {
+    throw std::runtime_error(reader.error().text());
 }
-std::uint64_t replayed = 0;
-std::uint64_t triggers = 0;
-while (auto view = reader->acquire(1, std::chrono::seconds(5))) {
-    replayed += view->sampleCount();
-    triggers += view->events().size();
+if (const auto error = device->start(); !error.ok()) {
+    throw std::runtime_error(error.text());
+}
+std::uint64_t received = 0;
+std::size_t cursor = 0;
+for (;;) {
+    auto lease = reader->lease(1, 10s, maxBlock);
+    if (!lease) {
 ````
 
-Also used in [ex_acq_scope](../../examples/acq/ex_acq_scope.mdx), [ex_visual_field](../../examples/acq/ex_visual_field.mdx).
+Also used in [ex_acq_record](../../examples/acq/ex_acq_record.mdx), [ex_acq_scope](../../examples/acq/ex_acq_scope.mdx), [ex_visual_field](../../examples/acq/ex_visual_field.mdx).
 
 ## Authors of this file
 

@@ -63,7 +63,7 @@ if (auto at = map_sample_exact(inClock, outClock, s, kStimDelayTicks)) {
 
 **Returns:**
 
-- *std::int64_t* — Domain tick of that sample.
+- *std::int64_t* — Domain tick of that sample, clamped to the last signed tick. The exact mapping functions retain the full product even beyond this limit.
 
 ---
 

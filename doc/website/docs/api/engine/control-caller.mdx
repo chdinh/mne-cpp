@@ -47,7 +47,7 @@ std::println("  remembered grant: {}, session grant: {}, refused: {}", agent_gra
 
 The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.
 
-````cpp title="src/examples/ex_engine_live/main.cpp, line 401"
+````cpp title="src/examples/ex_engine_live/main.cpp, line 403"
 AgentGrant remembered{.refused = false, .remembered = true, .session = SessionGrant::None};
 AgentGrant session{.refused = false, .remembered = false, .session = SessionGrant::Granted};
 AgentGrant policyRefused{.refused = true, .remembered = true, .session = SessionGrant::Granted};

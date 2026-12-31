@@ -232,7 +232,7 @@ A computed morph of the vertices of each source space, as `read_source_morph()` 
 
 Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.
 
-````cpp title="src/examples/ex_inv_api/main.cpp, line 391"
+````cpp title="src/examples/ex_inv_api/main.cpp, line 403"
 SourceMorph morph;
 morph.compute(stc.vertices, index_range<VertexIndex>(35), pairAverage);
 const SourceEstimate morphed = morph.apply(stc);

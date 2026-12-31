@@ -280,7 +280,7 @@ those of another evoked response of the same inverse operator; weights of anothe
 
 Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.
 
-````cpp title="src/examples/ex_inv_api/main.cpp, line 279"
+````cpp title="src/examples/ex_inv_api/main.cpp, line 291"
 const InverseOperator inverse = InverseOperator::make_inverse_operator(evoked.info, fwd, noiseCov, 0.2f, 0.8f);
 const float lambda2 = 1.0f / 9.0f; // SNR 3
 MinimumNorm dspm(inverse, lambda2, "dSPM");

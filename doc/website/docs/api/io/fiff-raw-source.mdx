@@ -94,6 +94,27 @@ RowVectorXi picks = raw.info.pick_types(want_meg, want_eeg, want_stim, include, 
 
 From [ex_read_raw](../../examples/io/ex_read_raw.mdx).
 
+## Used in examples
+
+### [ex_acq_realtime_feature](../../examples/acq/ex_acq_realtime_feature.mdx)
+
+Track alpha power on each EEG channel as a FIFF recording plays.
+
+````cpp title="src/examples/ex_acq_realtime_feature/main.cpp, line 170"
+    const auto* file = dynamic_cast<const FIFFRawSource*>(raw->source.get());
+    if (!file || std::ranges::any_of(file->rawdir, [](const auto& buffer) { return buffer.ent.kind == -1; })) {
+        throw std::runtime_error("Select a continuous recording without missing FIFF buffers");
+    }
+    for (const auto& annotation : raw->annotations) {
+        const auto label = to_lower(annotation.description);
+        if (label.starts_with("bad") || label.starts_with("edge")) {
+            throw std::runtime_error("Crop to a continuous interval without BAD or EDGE annotations before replay");
+        }
+    }
+    return std::move(*raw);
+}
+````
+
 ## Authors of this file
 
 - Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

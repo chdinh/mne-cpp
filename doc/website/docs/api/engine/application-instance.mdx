@@ -41,7 +41,8 @@ const CommandOutcome forbidden = agent ? (*agent)->call("pipeline/filter/h_freq"
 if (channel) {
     (*channel)->grant_agents(true); // what the operator's control.grant does
 }
-const CommandOutcome granted = agent ? (*agent)->call("pipeline/filter/h_freq", JSONObject{{"value", 30.0}}) : CommandOutcome(std::unexpected(CommandError{}));
+ControlTrace receipt;
+const CommandOutcome granted = agent ? (*agent)->call("pipeline/filter/h_freq", JSONObject{{"value", 30.0}}, std::chrono::seconds(5), receipt) : CommandOutcome(std::unexpected(CommandError{}));
 const std::vector<ControlClientInfo> connected = channel ? (*channel)->clients() : std::vector<ControlClientInfo>{};
 ```
 
@@ -97,7 +98,8 @@ const CommandOutcome forbidden = agent ? (*agent)->call("pipeline/filter/h_freq"
 if (channel) {
     (*channel)->grant_agents(true); // what the operator's control.grant does
 }
-const CommandOutcome granted = agent ? (*agent)->call("pipeline/filter/h_freq", JSONObject{{"value", 30.0}}) : CommandOutcome(std::unexpected(CommandError{}));
+ControlTrace receipt;
+const CommandOutcome granted = agent ? (*agent)->call("pipeline/filter/h_freq", JSONObject{{"value", 30.0}}, std::chrono::seconds(5), receipt) : CommandOutcome(std::unexpected(CommandError{}));
 const std::vector<ControlClientInfo> connected = channel ? (*channel)->clients() : std::vector<ControlClientInfo>{};
 ````
 

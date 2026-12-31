@@ -467,28 +467,20 @@ Eigen::Vector3f mri_mm(const Forward& fwd, const Position& position)
     if (!moved) {
 ````
 
-### [ex_clustered_inverse_pwl_rap_music_raw](../../examples/inv/ex_clustered_inverse_pwl_rap_music_raw.mdx)
+### [ex_inv_api](../../examples/inv/ex_inv_api.mdx)
 
-Average a raw recording and localize dipole pairs with Powell RAP-MUSIC on a parcellation-clustered forward solution.
+Inverse library: minimum-norm estimates, resolution matrices, label time courses, sparse solvers and source-estimate I/O.
 
-````cpp title="src/examples/ex_clustered_inverse_pwl_rap_music_raw/main.cpp, line 88"
- *
- * @return Whether the figure was written.
- */
-bool writeDipolePairFigure(const std::vector<MUSICDipolePair<double>>& pairs, const Forward& fwd, FreeSurferSurfaceSet& surfaces, const std::string& what,
-                           bool markScanned = false)
-{
-    // The dipoles on their vertices, the moments turned from the coordinate frame of the forward solution into MRI coordinates
-    Eigen::Matrix3f toMri = Eigen::Matrix3f::Identity();
-    if (fwd.coord_frame == FIFFV_COORD_HEAD) {
-        toMri = fwd.mri_head_t.from == FIFFV_COORD_MRI ? Eigen::Matrix3f(fwd.mri_head_t.invrot()) : Eigen::Matrix3f(fwd.mri_head_t.rot());
-    }
-    std::array<std::vector<std::vector<VertexIndex>>, 2> seeds;
-    std::array<std::vector<std::size_t>, 2> seedPair;
-    std::array<std::vector<std::pair<VertexIndex, Eigen::Vector3f>>, 2> moments;
+````cpp title="src/examples/ex_inv_api/main.cpp, line 284"
+Label v1;
+Label::read(path_from_utf8(data + "/subjects/sample/label/lh.V1.label"), v1);
+const std::filesystem::path fwdPath = path_from_utf8(data + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif");
+const Forward fwd = Forward(fwdPath).pick_regions({v1}); // 70 sources x 3 orientations
+const Covariance noiseCov = read_cov(data + "/MEG/sample/sample_audvis-cov.fif").value();
+const Evoked evoked = read_evoked(path_from_utf8(data + "/MEG/sample/sample_audvis-ave.fif"), 0).value(); // "Left Auditory"
 ````
 
-Also used in [ex_clustered_inverse_rap_music_raw](../../examples/inv/ex_clustered_inverse_rap_music_raw.mdx), [ex_inv_api](../../examples/inv/ex_inv_api.mdx), [ex_inverse_pwl_rap_music](../../examples/inv/ex_inverse_pwl_rap_music.mdx), [ex_inverse_rap_music](../../examples/inv/ex_inverse_rap_music.mdx), [ex_read_fwd](../../examples/fwd/ex_read_fwd.mdx), [ex_compute_forward](../../examples/fwd/ex_compute_forward.mdx), [ex_connectivity](../../examples/connectivity/ex_connectivity.mdx), [ex_connectivity_comparison](../../examples/connectivity/ex_connectivity_comparison.mdx), [ex_fwd_api](../../examples/fwd/ex_fwd_api.mdx), [ex_clustered_inverse_mne_raw](../../examples/inv/ex_clustered_inverse_mne_raw.mdx), [ex_engine_streams](../../examples/engine/ex_engine_streams.mdx), [ex_histogram](../../examples/inv/ex_histogram.mdx), [ex_plot_forward](../../examples/fwd/ex_plot_forward.mdx), [ex_plot_source_estimate](../../examples/viz/ex_plot_source_estimate.mdx), [ex_dsp_maxwell](../../examples/dsp/ex_dsp_maxwell.mdx), [ex_inv_beamformer](../../examples/inv/ex_inv_beamformer.mdx), [ex_inverse_cmne](../../examples/inv/ex_inverse_cmne.mdx), [ex_inverse_mne_raw](../../examples/inv/ex_inverse_mne_raw.mdx).
+Also used in [ex_clustered_inverse_pwl_rap_music_raw](../../examples/inv/ex_clustered_inverse_pwl_rap_music_raw.mdx), [ex_clustered_inverse_rap_music_raw](../../examples/inv/ex_clustered_inverse_rap_music_raw.mdx), [ex_inverse_pwl_rap_music](../../examples/inv/ex_inverse_pwl_rap_music.mdx), [ex_inverse_rap_music](../../examples/inv/ex_inverse_rap_music.mdx), [ex_read_fwd](../../examples/fwd/ex_read_fwd.mdx), [ex_compute_forward](../../examples/fwd/ex_compute_forward.mdx), [ex_connectivity](../../examples/connectivity/ex_connectivity.mdx), [ex_connectivity_comparison](../../examples/connectivity/ex_connectivity_comparison.mdx), [ex_fwd_api](../../examples/fwd/ex_fwd_api.mdx), [ex_clustered_inverse_mne_raw](../../examples/inv/ex_clustered_inverse_mne_raw.mdx), [ex_engine_streams](../../examples/engine/ex_engine_streams.mdx), [ex_histogram](../../examples/inv/ex_histogram.mdx), [ex_plot_forward](../../examples/fwd/ex_plot_forward.mdx), [ex_plot_source_estimate](../../examples/viz/ex_plot_source_estimate.mdx), [ex_dsp_maxwell](../../examples/dsp/ex_dsp_maxwell.mdx), [ex_inv_beamformer](../../examples/inv/ex_inv_beamformer.mdx), [ex_inverse_cmne](../../examples/inv/ex_inverse_cmne.mdx), [ex_inverse_mne_raw](../../examples/inv/ex_inverse_mne_raw.mdx).
 
 ## Authors of this file
 

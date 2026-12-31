@@ -116,6 +116,15 @@ Pick an acquisition device or its simulator, watch it, record it to FIFF and pla
 }
 ````
 
+### [ex_acq_realtime_feature](../../examples/acq/ex_acq_realtime_feature.mdx)
+
+Track alpha power on each EEG channel as a FIFF recording plays.
+
+````cpp title="src/examples/ex_acq_realtime_feature/main.cpp, line 98"
+    return DeviceURI{"fiff", path, {{"block", "37"}, {"speed", "20"}}}.toString();
+}
+````
+
 ### [ex_acq_record](../../examples/acq/ex_acq_record.mdx)
 
 Record an acquisition source to FIFF and to a BIDS dataset while it runs, and read the file back.
@@ -137,26 +146,7 @@ while (auto view = reader->acquire(1, std::chrono::seconds(5))) {
     triggers += view->events().size();
 ````
 
-### [ex_visual_field](../../examples/acq/ex_visual_field.mdx)
-
-Decode left versus right visual stimuli in the MNE sample MEG recording.
-
-````cpp title="src/examples/ex_visual_field/main.cpp, line 68"
-const auto path = resource_path("data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif");
-register_fiff_scheme();
-auto device = AcquisitionDevice::open(DeviceURI{"fiff", utf8_from_path(path), {{"realtime", "0"}, {"stim", "STI 014"}}}.toString());
-if (!device) {
-    throw std::runtime_error("Install MNE-sample-data with sample_audvis_raw.fif before running this example.");
-}
-const auto stream = device->stream();
-const auto info = stream.info();
-if (!info || info->replayFirstSample != 25800 || info->sfreq != 600.614990234375) {
-    throw std::runtime_error("Expected the original MNE sample recording and sample clock.");
-}
-std::vector<std::size_t> picks;
-for (int site : sites) {
-    for (int coil : {2, 3}) {
-````
+Also used in [ex_visual_field](../../examples/acq/ex_visual_field.mdx).
 
 ## Authors of this file
 
