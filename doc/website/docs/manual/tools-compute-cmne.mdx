@@ -26,7 +26,7 @@ mne_compute_cmne [options]
 | `--fwd <file>` | Forward solution FIFF file |
 | `--cov <file>` | Noise covariance FIFF file |
 | `--snr <value>` | Signal-to-noise ratio (default: 3.0) |
-| `--method <name>` | Inverse method: `MNE`, `dSPM`, `sLORETA`, `eLORETA` (default: `dSPM`) |
+| `--method <name>` | Compute uses `dSPM`. Training accepts `MNE`, `dSPM` (default), `sLORETA` or `eLORETA` |
 | `--look-back <k>` | Number of past time steps k for training and for the control estimate without `--onnx`; a model carries its own k (default: 80) |
 | `--evoked <file>` | Evoked data FIFF file (compute mode) |
 | `--onnx <file>` | ONNX model with `cmne_config` metadata, from this tool's train mode or `cmne.export_onnx` (compute mode); without it the control estimate is written |
@@ -42,6 +42,7 @@ mne_compute_cmne [options]
 | `--batch <n>` | Batch size (default: 64) |
 | `--finetune <file>` | Existing ONNX model to fine-tune from |
 | `--python <exe>` | Python interpreter (default: `python3`) |
+| `--json` | Print one structured result. Use `--describe-json` for the schema. |
 | `--help` | Print help |
 | `--version` | Print version |
 
@@ -60,6 +61,32 @@ mne_compute_cmne --mode train --fwd sam-meg-fwd.fif --cov sam-cov.fif \
 mne_compute_cmne --mode finetune --fwd sam-meg-fwd.fif --cov sam-cov.fif \
     --epochs sam-epo.fif --finetune cmne_lstm.onnx --onnx-out cmne_v2.onnx
 ```
+
+## Checking a control estimate
+
+Run this example from the repository root with the tool on your path. It uses
+a small simulated response and needs no trained model.
+
+```bash
+mne_compute_cmne --json --look-back 2 --out context \
+  --fwd src/tests/test_tool_forward_surface/data/fwd_a-fwd.fif \
+  --cov src/tests/test_tool_inverse_estimates/data/point-cov.fif \
+  --evoked src/tests/test_tool_inverse_estimates/data/point-ave.fif
+```
+
+The two files contain dimensionless dSPM and control estimates for eight
+discrete sources over six samples. A single volume or discrete space uses
+`-vl.stc`. Cortical estimates use `-lh.stc` and `-rh.stc` for each output.
+The solver matches good channels by name, applies the same projections to
+data, forward gain and noise covariance, and uses an identity source prior.
+
+Check `context` before interpreting the second file. With `control`, the first
+two samples hold the standardized absolute dSPM response. Subsequent samples
+multiply that response by its mean over the preceding two samples. With
+`lstm`, the model supplies its own look-back. Each peak reports the signed
+value at maximum magnitude, zero-based sample and source row, vertex number
+within the source space, time in seconds and position in metres in the
+specified FIFF coordinate frame. A silent estimate has an empty peak object.
 
 ## See Also
 

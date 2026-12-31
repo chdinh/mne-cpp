@@ -92,7 +92,7 @@ public:
      * @param[in] matEvoked      Evoked data (n_channels x n_times).
      * @param[in] matGain        Forward gain matrix (n_channels x n_sources).
      * @param[in] matNoiseCov    Noise covariance (n_channels x n_channels).
-     * @param[in] matSrcCov      Source covariance (n_sources x n_sources, diagonal).
+     * @param[in] matSrcCov      Source covariance (n_sources x n_sources), or an empty matrix for the identity.
      * @param[in] settings       CMNE settings.
      *
      * @return CMNE containing dSPM and CMNE source estimates.
@@ -209,7 +209,7 @@ private:
      *
      * @param[in] matGain        Forward gain matrix (n_channels x n_sources).
      * @param[in] matNoiseCov    Noise covariance (n_channels x n_channels).
-     * @param[in] matSrcCov      Source covariance (n_sources x n_sources).
+     * @param[in] matSrcCov      Source covariance (n_sources x n_sources), or an empty matrix for the identity.
      * @param[in] lambda2        Tikhonov regularisation parameter.
      *
      * @return dSPM kernel (n_sources x n_channels).

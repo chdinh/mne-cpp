@@ -352,6 +352,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
         "mne_anonymize": ["--in", "private-raw.fif", "--out", "clean-raw.fif", "--verbose"],
         "mne_dipole_fit": ["--meas", str(point / "point-ave.fif"), "--eeg", "--tmin", "0", "--tmax", "10",
                            "--bmin", "-10", "--bmax", "-5", "--dip", "fitted.dip", "--bdip", "fitted.bdip"],
+        "mne_compute_cmne": ["--fwd", str(forward / "fwd_a-fwd.fif"), "--cov", str(point / "point-cov.fif"),
+                             "--evoked", str(point / "point-ave.fif"), "--look-back", "2", "--out", "context"],
         "mne_compute_mne": ["--inv", str(point / "point-inv.fif"), "--meas", str(point / "point-ave.fif"),
                             "--SIcurrents", "--snr", "3", "--out", "point"],
         "mne_compute_raw_inverse": ["--in", str(point / "point-ave.fif"), "--inv", str(point / "point-inv.fif"),
@@ -510,6 +512,9 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         "mne_anonymize": {"parts": 1, "contains_mri": False, "input_deleted": False, "in_place": False},
         "mne_dipole_fit": {"files": ["fitted.dip", "fitted.bdip"], "coordinate_frame": "head", "fits": 2,
                            "moment_unit": "A m"},
+        "mne_compute_cmne": {"files": ["context-dspm-vl.stc", "context-cmne-vl.stc"], "mode": "compute",
+                             "sources": 8, "channels": 18, "samples": 6, "snr": 3, "unit": "1",
+                             "method": "dSPM", "context": "control", "look_back_samples": 2},
         "mne_compute_mne": {"files": ["point-vl.stc"], "input": "evoked", "sources": 8, "channels": 18,
                             "samples": 6, "nave": 4, "method": "MNE", "normal": False, "snr": 3,
                             "skipped_labels": [], "unit": "A m"},
@@ -723,6 +728,29 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                 or any(abs(a - b) > 1e-8 for row, expected_row in zip(rows, expected_rows)
                        for a, b in zip(row, expected_row))):
             return "label means, signed values or sample times changed"
+    if name == "mne_compute_cmne":
+        oracle = json.loads((forward.parents[1] / "test_tool_inverse_estimates/data/cmne.json").read_text())
+        if abs(result["tmin_s"] + 0.01) > 1e-8 or abs(result["tstep_s"] - 0.005) > 1e-8:
+            return "incorrect CMNE sample clock"
+        for label, file in zip(("dspm", "cmne"), result["files"]):
+            data = (work / file).read_bytes()
+            header = struct.unpack_from(">ff10i", data)
+            if (abs(header[0] + 10) > 1e-5 or abs(header[1] - 5) > 1e-5
+                    or header[2:] != (8, *oracle["vertices"], 6)):
+                return f"{file} has incorrect sample times or vertices"
+            samples = struct.unpack(">48f", data[48:])
+            reference = oracle[label]
+            index = max(range(len(reference)), key=lambda i: abs(reference[i]))
+            sample, row = divmod(index, 8)
+            tolerance = 1e-5 * abs(reference[index])
+            if not all(abs(a - b) <= tolerance for a, b in zip(samples, reference)):
+                return f"{file} disagrees with the independent projected fixed-gain solution"
+            peak = result[label + "_peak"]
+            if (peak["source"] != row or peak["space"] != 0 or peak["vertex"] != oracle["vertices"][row]
+                    or peak["sample"] != sample or abs(peak["time_s"] - oracle["times"][sample]) > 1e-8
+                    or peak["fiff_coord_frame"] != oracle["frame"] or abs(peak["value"] - reference[index]) > tolerance
+                    or any(abs(c - d) > 1e-8 for c, d in zip(peak["position_m"], oracle["positions"][row]))):
+                return f"incorrect {label} signed peak, position or sample time"
     if name in ("mne_compute_mne", "mne_compute_raw_inverse"):
         oracle = json.loads((forward.parents[1] / "test_tool_inverse_estimates/data/point.json").read_text())
         if len(result["files"]) != 1:

@@ -44,9 +44,12 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <print>
 #include <string>
 #include <string_view>
@@ -64,22 +67,43 @@ using namespace mne;
 // HELPERS
 //=============================================================================================================
 
-static int methodStringToInt(const std::string& method)
+static int unique_sensor(const StringList& names, std::string_view name)
 {
-    if (iequals(method, "MNE"))
-        return 0;
-    if (iequals(method, "dSPM"))
-        return 1;
-    if (iequals(method, "sLORETA"))
-        return 2;
-    if (iequals(method, "eLORETA"))
-        return 3;
-    return 1; // default dSPM
+    const int row = channel_index(names, name);
+    if (row < 0 || std::ranges::count_if(names, [&](const auto& candidate) { return same_channel(candidate, name); }) != 1)
+        return -1;
+    return row;
 }
 
 //=============================================================================================================
 
-static bool fileExists(const std::filesystem::path& path)
+static JSONObject estimate_peak(const Forward& fwd, const SourceEstimate& stc)
+{
+    Eigen::Index row = 0, sample = 0;
+    if (stc.data.cwiseAbs().maxCoeff(&row, &sample) == 0.0)
+        return {}; // No location can be inferred for a silent response.
+    const int space = row >= stc.nVerticesLh ? 1 : 0;
+    const auto& src = fwd.src[space];
+    const int vertex = stc.vertices[static_cast<std::size_t>(row)].value();
+    return JSONObject{{"source", static_cast<int>(row)}, {"space", space}, {"vertex", vertex}, {"fiff_coord_frame", src.coord_frame}, {"position_m", JSONArray{src.rr(vertex, 0), src.rr(vertex, 1), src.rr(vertex, 2)}}, {"sample", static_cast<int>(sample)}, {"time_s", stc.tmin + static_cast<double>(sample) * stc.tstep}, {"value", stc.data(row, sample)}};
+}
+
+//=============================================================================================================
+
+static bool overlaps_input(const CommandLineParser& parser, const std::string& output)
+{
+    std::error_code ec;
+    for (const char* option : {"fwd", "cov", "evoked", "onnx", "epochs", "finetune"}) {
+        const auto input = parser.value(option);
+        if (!input.empty() && std::filesystem::equivalent(path_from_utf8(input), path_from_utf8(output), ec))
+            return true;
+    }
+    return false;
+}
+
+//=============================================================================================================
+
+static bool file_exists(const std::filesystem::path& path)
 {
     std::error_code ec;
     return std::filesystem::exists(path, ec);
@@ -87,7 +111,7 @@ static bool fileExists(const std::filesystem::path& path)
 
 //=============================================================================================================
 
-static std::string resolveScriptDir()
+static std::string resolve_script_dir()
 {
     const std::filesystem::path relPath = "scripts/ml/training/cmne";
     const std::filesystem::path marker = "pyproject.toml";
@@ -96,7 +120,7 @@ static std::string resolveScriptDir()
     std::filesystem::path dir = executable_dir();
     for (int i = 0; i < 5 && !dir.empty(); ++i) {
         const std::filesystem::path candidate = dir / relPath;
-        if (fileExists(candidate / marker))
+        if (file_exists(candidate / marker))
             return utf8_from_path(candidate);
         const std::filesystem::path parent = dir.parent_path();
         if (parent == dir)
@@ -105,7 +129,7 @@ static std::string resolveScriptDir()
     }
 
     // 2) Relative to working directory (works when cwd is repo root)
-    if (fileExists(relPath / marker)) {
+    if (file_exists(relPath / marker)) {
         std::error_code ec;
         return utf8_from_path(std::filesystem::absolute(relPath, ec));
     }
@@ -117,7 +141,7 @@ static std::string resolveScriptDir()
 // COMPUTE MODE
 //=============================================================================================================
 
-static int doCompute(const CommandLineParser& parser)
+static int do_compute(const CommandLineParser& parser)
 {
     // ── Validate required arguments ────────────────────────────────────
     const std::string fwdPath = parser.value("fwd");
@@ -126,71 +150,97 @@ static int doCompute(const CommandLineParser& parser)
     const std::string outPrefix = parser.value("out");
 
     if (fwdPath.empty() || covPath.empty() || evokedPath.empty()) {
-        std::print(stderr, "Error: --fwd, --cov, and --evoked are required for compute mode.\n");
-        return 1;
+        return parser.fail("usage", "--fwd, --cov, and --evoked are required for compute mode.");
     }
     if (outPrefix.empty()) {
-        std::print(stderr, "Error: --out is required for compute mode.\n");
-        return 1;
+        return parser.fail("usage", "--out is required for compute mode.");
     }
 
-    // ── Read forward solution ──────────────────────────────────────────
-    std::print("Reading forward solution: {}\n", fwdPath);
-    std::fflush(stdout);
+    if (!iequals(parser.value("method"), "dSPM"))
+        return parser.fail("usage", "Compute mode supports --method dSPM only. Select other inverse methods during training.");
+    const int setno = to_int(parser.value("setno")).value_or(-1);
+    if (setno < 0)
+        return parser.fail("usage", "--setno must be a nonnegative, zero-based data set number.");
+
     auto fwdRead = Forward::read(path_from_utf8(fwdPath), {.force_fixed = true, .surf_ori = true});
-    if (!fwdRead) {
-        std::print(stderr, "Error: {}\n", fwdRead.error().what());
-        return 1;
-    }
+    if (!fwdRead)
+        return parser.fail(fwdRead.error());
     const Forward& fwd = *fwdRead;
-
-    const MatrixXd matGain = fwd.sol.data;
-    const int nChannels = static_cast<int>(matGain.rows());
-    const int nSources = static_cast<int>(matGain.cols());
-    std::print("  {} channels x {} sources\n", nChannels, nSources);
-
-    // ── Read noise covariance ──────────────────────────────────────────
-    std::print("Reading noise covariance: {}\n", covPath);
-    std::fflush(stdout);
-    Covariance noiseCov = read_cov(path_from_utf8(covPath)).value();
-    if (noiseCov.empty()) {
-        std::print(stderr, "Error: Failed to read noise covariance from {}\n", covPath);
-        return 1;
+    auto covRead = read_cov(path_from_utf8(covPath));
+    if (!covRead)
+        return parser.fail(covRead.error());
+    const Covariance& noiseCov = *covRead;
+    auto evokedRead = read_evoked(path_from_utf8(evokedPath), setno, {}, false);
+    if (!evokedRead)
+        return parser.fail(evokedRead.error());
+    const Evoked& evoked = *evokedRead;
+    const auto& names = fwd.sol.row_names;
+    const bool diagonal = noiseCov.diag && noiseCov.data.cols() == 1;
+    if (std::ssize(names) != fwd.sol.data.rows() || std::ssize(evoked.ch_names()) != evoked.data.rows() ||
+        std::ssize(noiseCov.names) != noiseCov.data.rows() || (!diagonal && noiseCov.data.rows() != noiseCov.data.cols()))
+        return parser.fail("format", "Forward, covariance and evoked matrices must match their channel lists.");
+    const int nSources = static_cast<int>(fwd.sol.data.cols());
+    const auto vertno = fwd.src.get_vertno();
+    const auto vertices = fwd.src.all_vertices();
+    if (nSources <= 0 || std::ssize(vertices) != nSources || vertno.empty() || vertno.size() > 2 ||
+        (vertno.size() == 2 && (fwd.src.hemiOf(0) != 0 || fwd.src.hemiOf(1) != 1)) ||
+        (vertno.size() == 1 && fwd.src[0].type == FIFFV_MNE_SPACE_SURFACE))
+        return parser.fail("format", "Expected ordered cortical hemispheres or a single volume or discrete space.");
+    for (std::size_t i = 0; i < vertno.size(); ++i) {
+        const auto& src = fwd.src[static_cast<int>(i)];
+        for (const auto vertex : vertno[i])
+            if (vertex.value() < 0 || vertex.value() >= src.rr.rows() || !src.rr.row(vertex.value()).allFinite() || src.coord_frame != fwd.coord_frame)
+                return parser.fail("format", "Invalid source vertex or coordinate frame in the forward solution.");
     }
-
-    const MatrixXd matNoiseCov = noiseCov.data;
-    std::print("  {} x {}\n", matNoiseCov.rows(), matNoiseCov.cols());
-
-    // ── Read evoked data ───────────────────────────────────────────────
-    const int setno = to_int(parser.value("setno")).value_or(0);
-    std::print("Reading evoked data: {} (set {})\n", evokedPath, setno);
-    std::fflush(stdout);
-    Evoked evoked = read_evoked(path_from_utf8(evokedPath), setno).value();
-    if (evoked.empty()) {
-        std::print(stderr, "Error: Failed to read evoked data from {}\n", evokedPath);
-        return 1;
-    }
-
+    if (evoked.data.cols() == 0 || evoked.times.size() != evoked.data.cols() || !evoked.times.allFinite() ||
+        !(evoked.info.sfreq > 0) || !std::isfinite(evoked.info.sfreq))
+        return parser.fail("format", "Expected evoked samples with a valid time axis and positive sampling rate.");
     const float tmin = evoked.times(0);
-    const float tstep = (evoked.times.size() > 1)
-        ? (evoked.times(1) - evoked.times(0))
-        : 1.0f;
+    const float tstep = 1.0f / evoked.info.sfreq;
 
-    // ── Pick channels to match forward solution ────────────────────────
-    // The evoked file may contain extra channels (STIM, EOG, ECG, …)
-    // that are not in the forward solution.  Subset to forward channels.
-    const StringList fwdChNames = fwd.sol.row_names;
-    Evoked evokedPicked = evoked.pick_channels(fwdChNames);
-    Covariance noiseCovPicked = noiseCov.pick_channels(fwdChNames);
-
-    const MatrixXd matEvoked = evokedPicked.data;
-    const MatrixXd matNoiseCovPicked = noiseCovPicked.data;
-
-    std::print("  {} channels in file, {} channels after picking ({} samples, tmin={:g} s, tstep={:g} ms)\n",
-               evoked.data.rows(), matEvoked.rows(), matEvoked.cols(), tmin, tstep * 1000.0f);
-
-    // ── Source covariance (identity) ───────────────────────────────────
-    MatrixXd matSrcCov = MatrixXd::Identity(nSources, nSources);
+    // Picking a set need not reorder rows. Explicitly match each good forward
+    // sensor in both files and apply the same permutation to both covariance axes.
+    std::vector<int> gainRows, evokedRows, covRows;
+    for (int i = 0; i < std::ssize(names); ++i) {
+        const auto& name = names[i];
+        if (has_channel(fwd.info.bads, name) || has_channel(evoked.info.bads, name) || has_channel(noiseCov.bads, name))
+            continue;
+        const int e = unique_sensor(evoked.ch_names(), name), c = unique_sensor(noiseCov.names, name);
+        if (name.empty() || e < 0 || c < 0 || unique_sensor(names, name) != i)
+            return parser.fail("format", std::format("Expected one channel named '{}' in each input. Check missing or duplicate sensors.", name));
+        gainRows.push_back(i);
+        evokedRows.push_back(e);
+        covRows.push_back(c);
+    }
+    const int nChannels = static_cast<int>(gainRows.size());
+    if (nChannels == 0)
+        return parser.fail("format", "No usable forward channels remain after excluding bad sensors.");
+    MatrixXd matGain(nChannels, nSources), matEvoked(nChannels, evoked.data.cols()), matNoiseCovPicked(nChannels, nChannels);
+    StringList sensors;
+    for (int i = 0; i < nChannels; ++i) {
+        sensors.push_back(evoked.ch_names()[evokedRows[i]]);
+        matGain.row(i) = fwd.sol.data.row(gainRows[i]);
+        matEvoked.row(i) = evoked.data.row(evokedRows[i]);
+        for (int j = 0; j < nChannels; ++j)
+            matNoiseCovPicked(i, j) = diagonal ? (i == j ? noiseCov.data(covRows[i], 0) : 0.0) : noiseCov.data(covRows[i], covRows[j]);
+    }
+    if (!matGain.allFinite() || !matEvoked.allFinite() || !matNoiseCovPicked.allFinite() ||
+        (matNoiseCovPicked.diagonal().array() <= 0).any())
+        return parser.fail("format", "Check finite sensor data and gain, and positive noise variances for all good sensors.");
+    // Apply the same SSP and EEG reference to all three operands after
+    // excluding bad sensors. Projecting the evoked response alone biases dSPM.
+    auto projections = evoked.info.projs;
+    projections.insert(projections.end(), noiseCov.projs.begin(), noiseCov.projs.end());
+    for (auto& projection : projections)
+        projection.active = true;
+    MatrixXd projector;
+    if (Projection::make_projector(projections, sensors, projector, {}) > 0) {
+        matGain = projector * matGain;
+        matEvoked = projector * matEvoked;
+        matNoiseCovPicked = projector * matNoiseCovPicked * projector.transpose();
+    }
+    if (!parser.json_output())
+        std::println("{} channels, {} sources, {} samples (tmin={:g} s, tstep={:g} ms)", nChannels, nSources, matEvoked.cols(), tmin, tstep * 1000.0f);
 
     // ── Configure CMNE settings ────────────────────────────────────────
     const double snr = to_double(parser.value("snr")).value_or(0.0);
@@ -200,26 +250,26 @@ static int doCompute(const CommandLineParser& parser)
 
     CMNESettings settings;
     settings.lambda2 = 1.0 / (snr * snr);
-    settings.method = methodStringToInt(methodStr);
+    settings.method = 1; // dSPM
     settings.lookBack = lookBack;
     settings.numSources = nSources;
     settings.onnxModelPath = onnxPath;
 
-    std::print("Settings: method={}, SNR={:g}, lambda2={:g}, look-back={}\n", methodStr, snr, settings.lambda2, lookBack);
+    if (!parser.json_output())
+        std::print("Settings: method={}, SNR={:g}, lambda2={:g}, look-back={}\n", methodStr, snr, settings.lambda2, lookBack);
 
     if (!onnxPath.empty()) {
-        if (!fileExists(path_from_utf8(onnxPath))) {
-            std::print(stderr, "Error: ONNX model not found: {}\n", onnxPath);
-            return 1;
+        if (!file_exists(path_from_utf8(onnxPath))) {
+            return parser.fail("io", std::format("ONNX model not found: {}", onnxPath));
         }
 #ifdef MNE_USE_ONNXRUNTIME
         mne::register_onnx_backend(); // CMNE runs the model through InferenceModel; this program provides the backend
-        std::print("ONNX model: {}\n", onnxPath);
+        if (!parser.json_output())
+            std::print("ONNX model: {}\n", onnxPath);
 #else
-        std::print(stderr, "Error: this build has no ONNX backend (mne_ml_onnx needs ONNX Runtime) to run {}\n", onnxPath);
-        return 1;
+        return parser.fail("usage", std::format("this build has no ONNX backend (mne_ml_onnx needs ONNX Runtime) to run {}", onnxPath));
 #endif
-    } else {
+    } else if (!parser.json_output()) {
         std::print("\n"
                    "NOTE: No ONNX model specified (--onnx).\n"
                    "  Writing the paper's control estimate (no LSTM) instead of CMNE.\n"
@@ -236,43 +286,50 @@ static int doCompute(const CommandLineParser& parser)
     }
 
     // ── Compute CMNE ───────────────────────────────────────────────────
-    std::print("Computing CMNE inverse solution …\n");
+    if (!parser.json_output())
+        std::print("Computing CMNE inverse solution …\n");
     std::fflush(stdout);
 
     CMNE result = CMNE::compute(
-        matEvoked, matGain, matNoiseCovPicked, matSrcCov, settings);
-    if (result.stcCmne.empty()) {
-        std::print(stderr, "Error: the model cannot be applied to these data (see warnings above).\n");
-        return 1;
-    }
+        matEvoked, matGain, matNoiseCovPicked, {}, settings);
+    if (result.stcCmne.empty())
+        return parser.fail("computation", "CMNE failed. Check the covariance and the model source count and look-back.");
 
-    // Propagate the source space and timing
-    const std::vector<std::vector<VertexIndex>> vertno = fwd.src.get_vertno();
-    const std::vector<VertexIndex> vertices = fwd.src.all_vertices();
+    JSONArray files;
+    const bool cortical = vertno.size() == 2;
     for (SourceEstimate* stc : {&result.stcDspm, &result.stcCmne}) {
+        if (stc->data.rows() != nSources || stc->data.cols() != matEvoked.cols() || !stc->data.allFinite() ||
+            stc->data.cwiseAbs().maxCoeff() > std::numeric_limits<float>::max())
+            return parser.fail("computation", "Source estimates exceed the finite STC range or have inconsistent dimensions.");
         stc->vertices = vertices;
         stc->nVerticesLh = static_cast<int>(vertno[0].size());
         stc->tmin = tmin;
         stc->tstep = tstep;
+
+        const auto base = outPrefix + (stc == &result.stcDspm ? "-dspm" : "-cmne");
+        if (cortical) {
+            files.append(base + "-lh.stc");
+            files.append(base + "-rh.stc");
+        } else {
+            files.append(base + "-vl.stc");
+        }
     }
-
-    std::print("  dSPM: {} sources x {} samples\n", result.stcDspm.data.rows(), result.stcDspm.data.cols());
-    std::print("  CMNE: {} sources x {} samples\n", result.stcCmne.data.rows(), result.stcCmne.data.cols());
-
-    // ── Write STC files ────────────────────────────────────────────────
-    if (!result.stcDspm.write_hemisphere_pair(path_from_utf8(outPrefix + "-dspm"))) {
-        std::print(stderr, "Error: Failed to write dSPM STC.\n");
-        return 1;
+    for (const auto& file : files)
+        if (overlaps_input(parser, std::string(file.to_string())))
+            return parser.fail("usage", "Choose a distinct output prefix to avoid overwriting input data.");
+    for (const auto& label : {"dspm", "cmne"}) {
+        const auto& stc = std::string_view(label) == "dspm" ? result.stcDspm : result.stcCmne;
+        const auto base = outPrefix + "-" + label;
+        const auto written = cortical ? stc.write_hemisphere_pair(path_from_utf8(base)) : stc.write(path_from_utf8(base + "-vl.stc"));
+        if (!written)
+            return parser.fail(written.error());
+        if (!parser.json_output())
+            std::println("Wrote {}{}", base, cortical ? "-{lh,rh}.stc" : "-vl.stc");
     }
-    std::print("Wrote dSPM STC: {}-dspm-{{lh,rh}}.stc\n", outPrefix);
-
-    if (!result.stcCmne.write_hemisphere_pair(path_from_utf8(outPrefix + "-cmne"))) {
-        std::print(stderr, "Error: Failed to write CMNE STC.\n");
-        return 1;
-    }
-    std::print("Wrote CMNE STC: {}-cmne-{{lh,rh}}.stc\n", outPrefix);
-
-    std::print("Done.\n");
+    JSONObject report{{"files", files}, {"mode", "compute"}, {"method", "dSPM"}, {"snr", snr}, {"sources", nSources}, {"channels", nChannels}, {"samples", static_cast<int>(matEvoked.cols())}, {"unit", "1"}, {"tmin_s", tmin}, {"tstep_s", tstep}, {"context", onnxPath.empty() ? "control" : "lstm"}, {"dspm_peak", estimate_peak(fwd, result.stcDspm)}, {"cmne_peak", estimate_peak(fwd, result.stcCmne)}};
+    if (onnxPath.empty())
+        report["look_back_samples"] = lookBack;
+    parser.print_result(report);
     return 0;
 }
 
@@ -280,7 +337,7 @@ static int doCompute(const CommandLineParser& parser)
 // TRAIN / FINETUNE MODE
 //=============================================================================================================
 
-static int doTrain(const CommandLineParser& parser, bool finetune)
+static int do_train(const CommandLineParser& parser, bool finetune)
 {
     // ── Validate required arguments ────────────────────────────────────
     const std::string fwdPath = parser.value("fwd");
@@ -289,12 +346,10 @@ static int doTrain(const CommandLineParser& parser, bool finetune)
     const std::string onnxOutPath = parser.value("onnx-out");
 
     if (fwdPath.empty() || covPath.empty() || epochsPath.empty()) {
-        std::print(stderr, "Error: --fwd, --cov, and --epochs are required for {} mode.\n", finetune ? "finetune" : "train");
-        return 1;
+        return parser.fail("usage", std::format("--fwd, --cov, and --epochs are required for {} mode.", finetune ? "finetune" : "train"));
     }
     if (onnxOutPath.empty()) {
-        std::print(stderr, "Error: --onnx-out is required for {} mode.\n", finetune ? "finetune" : "train");
-        return 1;
+        return parser.fail("usage", std::format("--onnx-out is required for {} mode.", finetune ? "finetune" : "train"));
     }
 
     const std::string finetuneOnnxPath = finetune
@@ -302,26 +357,22 @@ static int doTrain(const CommandLineParser& parser, bool finetune)
         : std::string();
 
     if (finetune && finetuneOnnxPath.empty()) {
-        std::print(stderr, "Error: --finetune <onnx_path> is required in finetune mode.\n");
-        return 1;
+        return parser.fail("usage", "--finetune <onnx_path> is required in finetune mode.");
     }
 
-    if (finetune && !fileExists(path_from_utf8(finetuneOnnxPath))) {
-        std::print(stderr, "Error: Fine-tune model not found: {}\n", finetuneOnnxPath);
-        return 1;
+    if (finetune && !file_exists(path_from_utf8(finetuneOnnxPath))) {
+        return parser.fail("io", std::format("Fine-tune model not found: {}", finetuneOnnxPath));
     }
 
     // ── Resolve training script ────────────────────────────────────────
-    const std::string cmneDir = resolveScriptDir();
+    const std::string cmneDir = resolve_script_dir();
     if (cmneDir.empty()) {
-        std::print(stderr, "Error: Cannot find CMNE training package (scripts/ml/training/cmne/).\n");
-        return 1;
+        return parser.fail("io", "Cannot find CMNE training package (scripts/ml/training/cmne/).");
     }
 
     const std::filesystem::path scriptPath = path_from_utf8(cmneDir) / "train_cmne_lstm.py";
-    if (!fileExists(scriptPath)) {
-        std::print(stderr, "Error: Training script not found: {}\n", utf8_from_path(scriptPath));
-        return 1;
+    if (!file_exists(scriptPath)) {
+        return parser.fail("io", std::format("Training script not found: {}", utf8_from_path(scriptPath)));
     }
 
     // ── Read settings from CLI ─────────────────────────────────────────
@@ -336,6 +387,11 @@ static int doTrain(const CommandLineParser& parser, bool finetune)
     const std::string gtStcPfx = parser.value("gt-stc");
     const std::string pythonExe = parser.value("python");
 
+    if (hiddenSize <= 0 || numLayers <= 0 || trainEpochs <= 0 || batchSize <= 0 || !(lr > 0) || !std::isfinite(lr))
+        return parser.fail("usage", "Use positive integer --hidden, --layers, --train-epochs, --batch and a positive finite --lr.");
+    if (methodStr != "MNE" && methodStr != "dSPM" && methodStr != "sLORETA" && methodStr != "eLORETA")
+        return parser.fail("usage", "Choose --method MNE, dSPM, sLORETA or eLORETA.");
+
     // ── Build Python script arguments ──────────────────────────────────
     mne::StringList args = {
         "--fwd", fwdPath,
@@ -344,11 +400,11 @@ static int doTrain(const CommandLineParser& parser, bool finetune)
         "--out", onnxOutPath,
         "--look-back", std::to_string(lookBack),
         "--method", methodStr,
-        "--snr", std::format("{:.6g}", snr),
+        "--snr", std::format("{}", snr),
         "--hidden", std::to_string(hiddenSize),
         "--layers", std::to_string(numLayers),
         "--train-epochs", std::to_string(trainEpochs),
-        "--lr", std::format("{:.6g}", lr),
+        "--lr", std::format("{}", lr),
         "--batch", std::to_string(batchSize)};
 
     if (!gtStcPfx.empty()) {
@@ -368,69 +424,57 @@ static int doTrain(const CommandLineParser& parser, bool finetune)
     ModelTrainer trainer(config);
 
     // ── Set up live progress reporting ─────────────────────────────────
-    trainer.runner().set_line_callback([](PythonChannel channel, std::string_view line) {
-        if (channel == PythonChannel::StdOut) {
-            std::print("{}\n", line);
+    if (!parser.json_output()) {
+        trainer.runner().set_line_callback([](PythonChannel channel, std::string_view line) {
+            if (channel == PythonChannel::StdOut) {
+                std::print("{}\n", line);
+                std::fflush(stdout);
+            } else {
+                std::print(stderr, "{}\n", line);
+                std::fflush(stderr);
+            }
+        });
+
+        trainer.runner().set_progress_callback([](float pct, std::string_view msg) {
+            std::print("\r[{:.1f}%] {}", static_cast<double>(pct), msg);
             std::fflush(stdout);
-        } else {
-            std::print(stderr, "{}\n", line);
-            std::fflush(stderr);
-        }
-    });
+        });
 
-    trainer.runner().set_progress_callback([](float pct, std::string_view msg) {
-        std::print("\r[{:.1f}%] {}", static_cast<double>(pct), msg);
+        // ── Print summary ──────────────────────────────────────────────────
+        std::print("=== CMNE LSTM {} ===\n", finetune ? "Fine-tuning" : "Training");
+        std::print("  Forward   : {}\n", fwdPath);
+        std::print("  Covariance: {}\n", covPath);
+        std::print("  Epochs    : {}\n", epochsPath);
+        std::print("  Output    : {}\n", onnxOutPath);
+        std::print("  Method    : {}  SNR={:g}\n", methodStr, snr);
+        std::print("  LSTM      : hidden={}  layers={}  look-back={}\n", hiddenSize, numLayers, lookBack);
+        std::print("  Training  : epochs={}  lr={:g}  batch={}\n", trainEpochs, lr, batchSize);
+        if (finetune) {
+            std::print("  Fine-tune : {}\n", finetuneOnnxPath);
+        }
+        if (!gtStcPfx.empty()) {
+            std::print("  Ground truth: {}\n", gtStcPfx);
+        }
+        std::print("  Script    : {}\n", utf8_from_path(scriptPath));
+        std::print("  Venv      : {}\n", utf8_from_path(config.venv_dir));
+        std::print("\n");
         std::fflush(stdout);
-    });
-
-    // ── Print summary ──────────────────────────────────────────────────
-    std::print("=== CMNE LSTM {} ===\n", finetune ? "Fine-tuning" : "Training");
-    std::print("  Forward   : {}\n", fwdPath);
-    std::print("  Covariance: {}\n", covPath);
-    std::print("  Epochs    : {}\n", epochsPath);
-    std::print("  Output    : {}\n", onnxOutPath);
-    std::print("  Method    : {}  SNR={:g}\n", methodStr, snr);
-    std::print("  LSTM      : hidden={}  layers={}  look-back={}\n", hiddenSize, numLayers, lookBack);
-    std::print("  Training  : epochs={}  lr={:g}  batch={}\n", trainEpochs, lr, batchSize);
-    if (finetune) {
-        std::print("  Fine-tune : {}\n", finetuneOnnxPath);
     }
-    if (!gtStcPfx.empty()) {
-        std::print("  Ground truth: {}\n", gtStcPfx);
-    }
-    std::print("  Script    : {}\n", utf8_from_path(scriptPath));
-    std::print("  Venv      : {}\n", utf8_from_path(config.venv_dir));
-    std::print("\n");
-    std::fflush(stdout);
-
-    // ── Run training ───────────────────────────────────────────────────
-    PythonRunnerResult result = trainer.run(scriptPath, args);
-
-    std::print("\n");
-
-    if (result.success) {
-        std::print("Training completed successfully.\n");
-        const std::filesystem::path onnxOut = path_from_utf8(onnxOutPath);
-        std::error_code ec;
-        if (std::filesystem::exists(onnxOut, ec)) {
-            const std::uintmax_t size = std::filesystem::file_size(onnxOut, ec);
-            std::print("ONNX model: {} ({} KB)\n",
-                       utf8_from_path(std::filesystem::absolute(onnxOut, ec).lexically_normal()),
-                       ec ? 0 : size / 1024);
-        }
-    } else {
-        std::print(stderr, "Training failed");
-        if (result.timed_out) {
-            std::print(stderr, " (timed out)");
-        }
-        std::print(stderr, " with exit code {}.\n", result.exit_code);
-
-        if (!result.std_err.empty()) {
-            std::print(stderr, "--- stderr ---\n{}\n", result.std_err);
-        }
-    }
-
-    return result.success ? 0 : 1;
+    const auto onnxOut = path_from_utf8(onnxOutPath);
+    if (overlaps_input(parser, onnxOutPath))
+        return parser.fail("usage", "Choose a distinct --onnx-out to preserve the input files.");
+    std::error_code ec;
+    const auto previous = std::filesystem::last_write_time(onnxOut, ec);
+    const auto result = trainer.run(scriptPath, args);
+    if (!result.success)
+        return parser.fail("computation", std::format("CMNE training {} with exit code {}.", result.timed_out ? "timed out" : "failed", result.exit_code), result.std_err);
+    const auto bytes = std::filesystem::file_size(onnxOut, ec);
+    if (ec || !bytes || std::filesystem::last_write_time(onnxOut, ec) == previous || ec)
+        return parser.fail("io", std::format("Training did not write a new model to {}.", onnxOutPath));
+    if (!parser.json_output())
+        std::println("\nTraining complete. Wrote {} ({} bytes).", onnxOutPath, bytes);
+    parser.print_result(JSONObject{{"files", JSONArray{onnxOutPath}}, {"mode", finetune ? "finetune" : "train"}, {"method", methodStr}, {"snr", snr}, {"look_back_samples", lookBack}, {"bytes", static_cast<std::int64_t>(bytes)}});
+    return 0;
 }
 
 //=============================================================================================================
@@ -449,56 +493,67 @@ int main(int argc, char* argv[])
     parser.add_version_option();
 
     // -- Mode --
-    parser.add_option({{"mode"}, "Operation mode: compute, train, or finetune.", "mode", "compute"});
+    parser.add_option({{"mode"}, "Operation mode: compute, train, or finetune.", "mode", "compute", CommandLineValueInfo::one_of({"compute", "train", "finetune"})});
 
     // -- Common data inputs --
-    parser.add_option({{"fwd"}, "Forward solution FIFF file.", "file", {}});
-    parser.add_option({{"cov"}, "Noise covariance FIFF file.", "file", {}});
-    parser.add_option({{"snr"}, "Signal-to-noise ratio (default: 3.0).", "value", "3.0"});
-    parser.add_option({{"method"}, "Inverse method: MNE, dSPM, sLORETA, eLORETA (default: dSPM).", "name", "dSPM"});
+    parser.add_option({{"fwd"}, "Forward solution FIFF file.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"cov"}, "Noise covariance FIFF file.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"snr"}, "Signal-to-noise ratio (default: 3.0).", "value", "3.0", CommandLineValueInfo::number(0)});
+    parser.add_option({{"method"}, "Compute mode uses dSPM. Training accepts MNE, dSPM (default), sLORETA or eLORETA.", "name", "dSPM", CommandLineValueInfo::one_of({"MNE", "dSPM", "sLORETA", "eLORETA"})});
     parser.add_option({{"look-back"},
                        "Number of past time steps k for training and for the control estimate without --onnx; "
                        "a model carries its own k (default: 80).",
                        "k",
-                       "80"});
+                       "80",
+                       CommandLineValueInfo::integer(1)});
 
     // -- Compute-mode options --
-    parser.add_option({{"evoked"}, "Evoked data FIFF file (compute mode).", "file", {}});
+    parser.add_option({{"evoked"}, "Evoked data FIFF file (compute mode).", "file", {}, CommandLineValueInfo::input_file()});
     parser.add_option({{"onnx"},
                        "ONNX model with cmne_config metadata (compute mode); without it the control estimate is written.",
                        "file",
-                       {}});
+                       {},
+                       CommandLineValueInfo::input_file()});
     parser.add_option({{"out"},
-                       "Output STC prefix; writes <prefix>-dspm-{lh,rh}.stc and <prefix>-cmne-{lh,rh}.stc.",
+                       "Write <prefix>-{dspm,cmne}-{lh,rh}.stc or -vl.stc for one volume or discrete space.",
                        "prefix",
-                       {}});
-    parser.add_option({{"setno"}, "Evoked data set number (default: 0).", "n", "0"});
+                       {},
+                       CommandLineValueInfo::output_file()});
+    parser.add_option({{"setno"}, "Evoked data set number (default: 0).", "n", "0", CommandLineValueInfo::integer(0)});
 
     // -- Train / finetune options --
-    parser.add_option({{"epochs"}, "MNE Epochs FIFF file (train/finetune mode).", "file", {}});
+    parser.add_option({{"epochs"}, "MNE Epochs FIFF file (train/finetune mode).", "file", {}, CommandLineValueInfo::input_file()});
     parser.add_option({{"gt-stc"}, "Ground-truth STC prefix (optional; omit for pseudo-GT mode).", "prefix", {}});
-    parser.add_option({{"onnx-out"}, "Output ONNX model path (train/finetune mode).", "file", "cmne_lstm.onnx"});
-    parser.add_option({{"hidden"}, "LSTM hidden dimension (default: 256).", "n", "256"});
-    parser.add_option({{"layers"}, "Number of LSTM layers (default: 1).", "n", "1"});
-    parser.add_option({{"train-epochs"}, "Number of training epochs (default: 50).", "n", "50"});
-    parser.add_option({{"lr"}, "Learning rate (default: 0.001).", "value", "0.001"});
-    parser.add_option({{"batch"}, "Batch size (default: 64).", "n", "64"});
-    parser.add_option({{"finetune"}, "Existing ONNX model to fine-tune from.", "file", {}});
+    parser.add_option({{"onnx-out"}, "Output ONNX model path (train/finetune mode).", "file", "cmne_lstm.onnx", CommandLineValueInfo::output_file()});
+    parser.add_option({{"hidden"}, "LSTM hidden dimension (default: 256).", "n", "256", CommandLineValueInfo::integer(1)});
+    parser.add_option({{"layers"}, "Number of LSTM layers (default: 1).", "n", "1", CommandLineValueInfo::integer(1)});
+    parser.add_option({{"train-epochs"}, "Number of training epochs (default: 50).", "n", "50", CommandLineValueInfo::integer(1)});
+    parser.add_option({{"lr"}, "Learning rate (default: 0.001).", "value", "0.001", CommandLineValueInfo::number(0)});
+    parser.add_option({{"batch"}, "Batch size (default: 64).", "n", "64", CommandLineValueInfo::integer(1)});
+    parser.add_option({{"finetune"}, "Existing ONNX model to fine-tune from.", "file", {}, CommandLineValueInfo::input_file()});
     parser.add_option({{"python"}, "Python interpreter (default: python3).", "exe", "python3"});
 
+    const JSONObject integer{{"type", "integer"}}, number{{"type", "number"}}, seconds{{"type", "number"}, {"x-unit", "s"}};
+    const JSONObject peak{{"type", "object"}, {"description", "Signed maximum-magnitude sample, or an empty object for a silent estimate."}, {"properties", JSONObject{{"source", integer}, {"space", integer}, {"vertex", integer}, {"fiff_coord_frame", integer}, {"position_m", JSONObject{{"type", "array"}, {"items", number}, {"minItems", 3}, {"maxItems", 3}, {"x-unit", "m"}}}, {"sample", integer}, {"time_s", seconds}, {"value", number}}}, {"oneOf", JSONArray{JSONObject{{"maxProperties", 0}}, JSONObject{{"required", JSONArray{"source", "space", "vertex", "fiff_coord_frame", "position_m", "sample", "time_s", "value"}}}}}};
+    parser.add_json_option(JSONObject{{"type", "object"}, {"properties", JSONObject{{"files", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}, {"minItems", 1}}}, {"mode", JSONObject{{"enum", JSONArray{"compute", "train", "finetune"}}}}, {"method", JSONObject{{"type", "string"}}}, {"snr", number}, {"sources", integer}, {"channels", integer}, {"samples", integer}, {"unit", JSONObject{{"const", "1"}}}, {"context", JSONObject{{"enum", JSONArray{"lstm", "control"}}}}, {"look_back_samples", integer}, {"tmin_s", seconds}, {"tstep_s", seconds}, {"dspm_peak", peak}, {"cmne_peak", peak}, {"bytes", integer}}}, {"required", JSONArray{"files", "mode", "method", "snr"}}, {"if", JSONObject{{"properties", JSONObject{{"mode", JSONObject{{"const", "compute"}}}}}}}, {"then", JSONObject{{"required", JSONArray{"sources", "channels", "samples", "unit", "context", "tmin_s", "tstep_s", "dspm_peak", "cmne_peak"}}}}, {"else", JSONObject{{"required", JSONArray{"look_back_samples", "bytes"}}}}});
+    parser.set_effects({"write_file", "network"});
     parser.process(argc, argv, "mne_compute_cmne", MNE_CPP_VERSION);
 
     // ── Dispatch ───────────────────────────────────────────────────────
     const std::string mode = to_lower(parser.value("mode"));
 
+    const double snr = to_double(parser.value("snr")).value_or(0.0);
+    if (!(snr > 0) || !std::isfinite(snr * snr) || !std::isfinite(1.0 / (snr * snr)))
+        return parser.fail("usage", "Provide a positive finite --snr with representable regularization.");
+    if (to_int(parser.value("look-back")).value_or(0) <= 0)
+        return parser.fail("usage", "--look-back must be a positive number of samples.");
     if (mode == "compute") {
-        return doCompute(parser);
+        return do_compute(parser);
     } else if (mode == "train") {
-        return doTrain(parser, false);
+        return do_train(parser, false);
     } else if (mode == "finetune") {
-        return doTrain(parser, true);
+        return do_train(parser, true);
     } else {
-        std::print(stderr, "Error: Unknown mode '{}'. Use compute, train, or finetune.\n", mode);
-        return 1;
+        return parser.fail("usage", std::format("Unknown mode '{}'. Use compute, train, or finetune.", mode));
     }
 }

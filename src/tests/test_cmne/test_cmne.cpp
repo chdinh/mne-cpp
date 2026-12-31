@@ -399,6 +399,26 @@ void TestCMNE::testDspmKernelMatchesDefinition()
     MNE_VERIFY2((mixed.matKernelDspm * units.asDiagonal() - ref).norm() < 1e-6 * ref.norm(),
                 std::format("mixed-unit kernel differs by {}", (mixed.matKernelDspm * units.asDiagonal() - ref).norm() / ref.norm()));
 
+    // A scalar gain of one and noise variance 1e-24 have an exact normalized
+    // kernel 1e12, independently of lambda2. Absolute cutoffs lose this source.
+    const MatrixXd scalarGain = MatrixXd::Ones(1, 1);
+    const MatrixXd scalarCov = MatrixXd::Constant(1, 1, 1e-24);
+    const CMNE scalar = CMNE::compute(scalarGain, scalarGain, scalarCov, {}, settings);
+    MNE_VERIFY(std::abs(scalar.matKernelDspm(0, 0) * 1e-12 - 1.0) < 1e-12);
+
+    // An average reference leaves a single differential component. The
+    // unobservable common mode cannot contribute even at SI noise scales.
+    MatrixXd differential(2, 1);
+    differential << 1.0, -1.0;
+    const MatrixXd projected = 0.5e-24 * differential * differential.transpose();
+    const CMNE reduced = CMNE::compute(1e-12 * differential, differential, projected, {}, settings);
+    MNE_VERIFY(!reduced.stcDspm.empty());
+    MNE_VERIFY(std::abs(reduced.stcDspm.data(0, 0) - std::sqrt(2.0)) < 1e-12);
+
+    const CMNE dense = CMNE::compute(evoked, gain, noiseCov, MatrixXd::Identity(nSrc, nSrc), settings);
+    const CMNE implicit = CMNE::compute(evoked, gain, noiseCov, {}, settings);
+    MNE_VERIFY((dense.stcDspm.data - implicit.stcDspm.data).norm() < 1e-12 * dense.stcDspm.data.norm());
+
     // A model that cannot be loaded leaves only the dSPM estimate.
     settings.onnxModelPath = "/nonexistent/model.onnx";
     ScopedLogCapture capture;

@@ -45,6 +45,7 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <limits>
@@ -69,7 +70,17 @@ CMNE CMNE::compute(
     const CMNESettings& settings)
 {
     CMNE result;
+    if (matGain.rows() == 0 || matGain.cols() == 0 || matEvoked.rows() != matGain.rows() || matEvoked.cols() == 0 ||
+        matNoiseCov.rows() != matGain.rows() || matNoiseCov.cols() != matGain.rows() ||
+        (matSrcCov.size() != 0 && (matSrcCov.rows() != matGain.cols() || matSrcCov.cols() != matGain.cols())) ||
+        !(settings.lambda2 > 0) || !std::isfinite(settings.lambda2) ||
+        (settings.onnxModelPath.empty() && settings.lookBack <= 0)) {
+        mne::Log::warning("[CMNE] Check sensor and source dimensions, regularization and look-back.");
+        return result;
+    }
     result.matKernelDspm = computeDspmKernel(matGain, matNoiseCov, matSrcCov, settings.lambda2);
+    if (result.matKernelDspm.size() == 0)
+        return result;
     const MatrixXd matDspm = result.matKernelDspm * matEvoked;
     // The rows are the sources (columns of the gain); the caller knows their vertices
     result.stcDspm = SourceEstimate(matDspm, {}, 0.0f, 1.0f);
@@ -109,34 +120,42 @@ MatrixXd CMNE::computeDspmKernel(
     const VectorXd scale = matNoiseCov.diagonal().cwiseMax(std::numeric_limits<double>::min()).cwiseSqrt();
     const MatrixXd correlation = scale.cwiseInverse().asDiagonal() * matNoiseCov * scale.cwiseInverse().asDiagonal();
     SelfAdjointEigenSolver<MatrixXd> eigSolver(correlation);
-    VectorXd eigVals = eigSolver.eigenvalues();
-    MatrixXd eigVecs = eigSolver.eigenvectors();
-
-    // Regularize: clamp small eigenvalues
-    double maxEig = eigVals.maxCoeff();
-    double threshold = maxEig * 1e-10;
-    VectorXd eigValsInvSqrt(nChannels);
-    for (int i = 0; i < nChannels; ++i) {
-        eigValsInvSqrt(i) = (eigVals(i) > threshold) ? 1.0 / std::sqrt(eigVals(i)) : 0.0;
+    if (eigSolver.info() != Success || !eigSolver.eigenvalues().allFinite() || eigSolver.eigenvalues().maxCoeff() <= 0.0 ||
+        eigSolver.eigenvalues().minCoeff() < -1e-10 * eigSolver.eigenvalues().maxCoeff()) {
+        mne::Log::warning("[CMNE] Noise covariance must be positive semidefinite with at least one usable component.");
+        return {};
     }
-
-    // W = (R^+)^1/2 D^-1/2 satisfies W C W^T = I on the retained subspace.
-    MatrixXd matWhitener = eigVecs * eigValsInvSqrt.asDiagonal() * eigVecs.transpose() * scale.cwiseInverse().asDiagonal();
+    // Keep only the retained eigenvectors. Re-expanding the whitener to a
+    // square matrix introduces null directions into the regularized solve.
+    // For projected SI data, lambda2 may be smaller than one ULP of G G^T.
+    const auto& eigVals = eigSolver.eigenvalues();
+    const double threshold = eigVals.maxCoeff() * 1e-10;
+    const int rank = static_cast<int>((eigVals.array() > threshold).count());
+    const MatrixXd matWhitener = eigVals.tail(rank).cwiseSqrt().cwiseInverse().asDiagonal() * eigSolver.eigenvectors().rightCols(rank).transpose() * scale.cwiseInverse().asDiagonal();
 
     // Step 2: Whiten gain matrix
     mne::Log::info("  [dSPM kernel] Whitening gain matrix …");
-    MatrixXd matGainWhitened = matWhitener * matGain; // n_channels x n_sources
+    MatrixXd matGainWhitened = matWhitener * matGain; // rank x n_sources
 
     // Step 3: MNE kernel
-    mne::Log::info("  [dSPM kernel] Computing MNE kernel (LDLT solve, {} x {} ) …", nChannels, nChannels);
+    mne::Log::info("  [dSPM kernel] Computing MNE kernel (LDLT solve, {} x {} ) …", rank, rank);
     // K = C_R * G_tilde^T * (G_tilde * C_R * G_tilde^T + lambda2 * I)^{-1}
-    MatrixXd matGCR = matGainWhitened * matSrcCov;        // n_channels x n_sources
-    MatrixXd matA = matGCR * matGainWhitened.transpose(); // n_channels x n_channels
+    // The usual identity prior costs O(n_sources^2) to materialize. Keep it implicit
+    // and reuse G R for the transpose since source covariances are symmetric.
+    MatrixXd matGCR;
+    if (matSrcCov.size() != 0)
+        matGCR.noalias() = matGainWhitened * matSrcCov;
+    const MatrixXd& weightedGain = matSrcCov.size() == 0 ? matGainWhitened : matGCR;
+    MatrixXd matA = weightedGain * matGainWhitened.transpose(); // rank x rank
     matA.diagonal().array() += lambda2;
 
     // Solve once: A^{-1} via LDLT, then K = (C_R * G_tilde^T) * A^{-1}
     auto ldlt = matA.ldlt();
-    MatrixXd matK = (matSrcCov * matGainWhitened.transpose()) * ldlt.solve(matWhitener);
+    if (ldlt.info() != Success || !ldlt.isPositive()) {
+        mne::Log::warning("[CMNE] Cannot solve the regularized gain system.");
+        return {};
+    }
+    MatrixXd matK = weightedGain.transpose() * ldlt.solve(matWhitener);
 
     // Step 4: dSPM normalization
     // noise_norm_i = sqrt((K * C_n * K^T)(i,i))
@@ -145,7 +164,9 @@ MatrixXd CMNE::computeDspmKernel(
     MatrixXd matKCn = matK * matNoiseCov; // n_sources x n_channels
     for (int i = 0; i < nSources; ++i) {
         double noiseNorm = std::sqrt(matKCn.row(i).dot(matK.row(i)));
-        if (noiseNorm > 1e-10) {
+        // The unnormalized kernel is in physical units. An absolute cutoff can
+        // discard small yet full-rank rows when sensor noise is expressed in SI.
+        if (noiseNorm > 0.0) {
             matK.row(i) /= noiseNorm;
         }
     }
@@ -223,7 +244,15 @@ bool CMNE::applyCmne(const MatrixXd& matDspmData,
     for (int t = k; t < q.cols(); ++t) {
         Map<MatrixXf>(window.data(), nSources, k) = b.middleCols(t - k, k);
         const mne::InferenceTensor out = model.predict(mne::InferenceTensor::view(window.data(), {1, k, nSources}));
+        if (!out.data() || out.size() != nSources) {
+            mne::Log::warning("[CMNE] Expected one prediction per source, received {} values for {} sources.", out.size(), nSources);
+            return false;
+        }
         const Map<const VectorXf> p(out.data(), nSources);
+        if (!p.allFinite()) {
+            mne::Log::warning("[CMNE] The model returned nonfinite source predictions.");
+            return false;
+        }
         pred.col(t) = p;
         const VectorXf w = p.cwiseAbs();
         const float maxW = std::max(w.maxCoeff(), std::numeric_limits<float>::min());
