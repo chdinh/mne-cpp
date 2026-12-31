@@ -66,6 +66,15 @@ def included_libraries(source: Path) -> set[str]:
 
 
 class TestSanitizerAcqTests(unittest.TestCase):
+    def test_device_stubs_match_normal_build(self):
+        normal = (_REPO_ROOT / "src/tests/test_acq_devices/CMakeLists.txt").read_text(encoding="utf-8")
+        sanitized = _SANITIZERS.read_text(encoding="utf-8")
+        for macro, target in re.findall(r'(\w+)="\$<TARGET_FILE:(\w+)>"', normal):
+            with self.subTest(macro=macro):
+                self.assertIn(f'{macro}="$<TARGET_FILE:{target}>"', sanitized)
+                self.assertIn(f"add_library({target} SHARED", sanitized)
+                self.assertRegex(sanitized, rf"add_dependencies\([^)]*\b{target}\b")
+
     def test_every_included_library_is_linked(self) -> None:
         links = library_links()
         per_test = test_links(_SANITIZERS.read_text(encoding="utf-8"))
