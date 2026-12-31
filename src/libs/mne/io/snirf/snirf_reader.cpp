@@ -317,7 +317,10 @@ std::optional<std::tuple<int, int, std::string>> source_detector(const std::stri
     }
     int source = 0;
     int detector = 0;
-    if (std::from_chars(name.data() + 1, name.data() + underscore, source).ptr != name.data() + underscore || std::from_chars(name.data() + underscore + 2, name.data() + space, detector).ptr != name.data() + space) {
+    const auto src = std::from_chars(name.data() + 1, name.data() + underscore, source);
+    const auto det = std::from_chars(name.data() + underscore + 2, name.data() + space, detector);
+    if (src.ec != std::errc{} || src.ptr != name.data() + underscore || source <= 0 ||
+        det.ec != std::errc{} || det.ptr != name.data() + space || detector <= 0) {
         return std::nullopt;
     }
     const std::string suffix = name.substr(space + 1);
@@ -438,6 +441,13 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         }
         Log::warning("SNIRF: {} holds only 2D optode positions", utf8_from_path(path.filename()));
     }
+    // A flattened or transposed array would move optodes to the wrong measurement.
+    for (const auto* role : {"source", "detector"}) {
+        const auto dataset = root.dataset(std::format("nirs/probe/{}Pos{}D", role, posColumns));
+        if (!dataset || dataset->dataspace().dims().size() != 2 || dataset->dataspace().dims()[1] != posColumns) {
+            return damaged(path, std::format("{} positions must have one row per optode and {} coordinates per row", role, posColumns));
+        }
+    }
     const std::string lengthUnit = text_at(root, "nirs/metaDataTags/LengthUnit").value_or(std::string());
     double lengthScale = 0.0;
     if (lengthUnit == "m") {
@@ -452,10 +462,8 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
     auto position = [&](const std::vector<double>& p, int index) {
         Eigen::Vector3d r = Eigen::Vector3d::Zero();
         const auto i = static_cast<std::size_t>(index - 1);
-        if ((i + 1) * posColumns <= p.size()) {
-            for (std::size_t k = 0; k < posColumns; ++k) {
-                r[static_cast<Eigen::Index>(k)] = p[i * posColumns + k];
-            }
+        for (std::size_t k = 0; k < posColumns; ++k) {
+            r[static_cast<Eigen::Index>(k)] = p[i * posColumns + k];
         }
         return Eigen::Vector3d(r * lengthScale);
     };
@@ -481,11 +489,16 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
     m_cals.clear();
     for (std::size_t c = 0; c < lists.size(); ++c) {
         const std::string base = "nirs/data1/" + lists[c] + "/";
-        const int s = int_at(root, base + "sourceIndex", 0).value_or(0);
-        const int d = int_at(root, base + "detectorIndex", 0).value_or(0);
+        const auto optode = [&](const char* key, std::size_t count) {
+            const double id = number_at(root, base + key).value_or(0.0);
+            const int index = int_of(id).value_or(0);
+            return index > 0 && id == index && static_cast<std::size_t>(index) <= count ? index : 0;
+        };
+        const int s = optode("sourceIndex", src.size() / posColumns);
+        const int d = optode("detectorIndex", det.size() / posColumns);
         const int w = int_at(root, base + "wavelengthIndex", 1).value_or(0);
-        if (s < 1 || d < 1) {
-            return damaged(path, std::format("{} has no source or detector", lists[c]));
+        if (!s || !d) {
+            return damaged(path, std::format("{} refers to a missing source or detector position", lists[c]));
         }
         // The wavelength of the channel names (a NaN would have no int to show)
         const bool needsWavelength = dataType == kCwAmplitude || dataType == kTdGatedAmplitude || dataType == kTdMomentsAmplitude;
@@ -553,6 +566,9 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         const Eigen::Vector3d dp = position(det, d);
         ch.chpos.ex = sp.cast<float>();
         ch.chpos.ey = dp.cast<float>();
+        if (!ch.chpos.ex.allFinite() || !ch.chpos.ey.allFinite()) {
+            return damaged(path, std::format("{} has nonfinite optode coordinates", lists[c]));
+        }
         ch.chpos.r0 = ((sp + dp) / 2.0).cast<float>();
         ch.chpos.ez = Eigen::Vector3f(static_cast<float>(loc9), static_cast<float>(loc10), std::numeric_limits<float>::quiet_NaN());
         ch.coord_frame = frame;
@@ -807,9 +823,32 @@ Expected<void> mne::detail::check_snirf_channels(const Info& info)
 {
     // The channels: all of one type of continuous-wave amplitude or optical density, or HbO and HbR
     std::set<std::int32_t> coils;
+    // A SNIRF probe stores one position for each source and detector, shared by
+    // all wavelengths and pairs. Never silently replace a later position with the first.
+    std::map<std::pair<char, int>, std::array<float, 3>> optodes;
     for (const ChannelInfo& ch : info.chs) {
-        if (ch.kind != FIFFV_FNIRS_CH || !source_detector(ch.ch_name)) {
+        const auto pair = source_detector(ch.ch_name);
+        if (ch.kind != FIFFV_FNIRS_CH || !pair) {
             return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("{} is not an fNIRS channel named S<source>_D<detector> <wavelength or type>", ch.ch_name)));
+        }
+        if (ch.coord_frame != info.chs.front().coord_frame) {
+            return fail(ErrorCode::InvalidArgument, "{} has a different coordinate frame from the other optodes", ch.ch_name);
+        }
+        const auto& [source, detector, suffix] = *pair;
+        for (const auto role : {'S', 'D'}) {
+            const auto& pos = role == 'S' ? ch.chpos.ex : ch.chpos.ey;
+            const auto index = role == 'S' ? source : detector;
+            const std::array<float, 3> xyz{pos[0], pos[1], pos[2]};
+            const auto [it, added] = optodes.emplace(std::pair{role, index}, xyz);
+            if (!pos.allFinite() || (!added && it->second != xyz)) {
+                return fail(ErrorCode::InvalidArgument, "{} has an invalid or conflicting position for {}{}", ch.ch_name, role, index);
+            }
+        }
+        if (ch.chpos.coil_type == FIFFV_COIL_FNIRS_CW_AMPLITUDE || ch.chpos.coil_type == FIFFV_COIL_FNIRS_OD) {
+            const auto wavelength = int_of(ch.chpos.ez[0]);
+            if (!wavelength || *wavelength <= 0 || suffix != std::to_string(*wavelength)) {
+                return fail(ErrorCode::InvalidArgument, "{} must name its recorded wavelength in nm", ch.ch_name);
+            }
         }
         coils.insert(ch.chpos.coil_type);
     }
@@ -873,6 +912,10 @@ Expected<void> mne::write_raw_snirf(const std::filesystem::path& path, const Raw
     tags.createDataset("FrequencyUnit", bytes("Hz"));
     if (!info.dig.empty()) {
         tags.createDataset("MNE_coordFrame", HDF5Value::fromIntegers({info.dig.front().coord_frame}, {1}));
+    } else if (info.chs.front().coord_frame != FIFFV_COORD_UNKNOWN &&
+               std::ranges::any_of(info.chs, [](const auto& ch) { return ch.chpos.ex != ch.chpos.ey; })) {
+        // Device streams can supply head-space optodes without a separate digitization table.
+        tags.createDataset("MNE_coordFrame", HDF5Value::fromIntegers({info.chs.front().coord_frame}, {1}));
     }
 
     HDF5WriteGroup& block = nirs.createGroup("data1");

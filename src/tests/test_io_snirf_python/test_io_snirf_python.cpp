@@ -299,6 +299,9 @@ struct SnirfSpec
     bool positions2D = false;
     int lists = 2;
     int source = 1;
+    int detector = 1;
+    double sourceX = 10.0;
+    bool transposed = false;
     int firstWavelength = 1; /**< The wavelengthIndex of the first list, one more for each next. */
     std::string dataUnit;
     std::vector<std::string> labels = {"HbO", "HbR"};
@@ -347,7 +350,7 @@ std::filesystem::path write_snirf(const TemporaryDirectory& dir, const std::stri
         for (int l = 0; l < spec.lists; ++l) {
             HDF5WriteGroup& list = data.createGroup(std::format("measurementList{}", l + 1));
             snirf_number(list, "sourceIndex", spec.source);
-            snirf_number(list, "detectorIndex", 1);
+            snirf_number(list, "detectorIndex", spec.detector);
             snirf_number(list, "wavelengthIndex", l + spec.firstWavelength);
             snirf_number(list, "dataType", spec.dataType);
             snirf_number(list, "dataTypeIndex", spec.typeIndex[static_cast<std::size_t>(l)]);
@@ -362,7 +365,7 @@ std::filesystem::path write_snirf(const TemporaryDirectory& dir, const std::stri
     HDF5WriteGroup& probe = nirs.createGroup("probe");
     probe.createDataset("wavelengths", HDF5Value::fromFloats(spec.wavelengths, {spec.wavelengths.size()}));
     if (spec.positions3D) {
-        probe.createDataset("sourcePos3D", HDF5Value::fromFloats({10, 20, 30}, {1, 3}));
+        probe.createDataset("sourcePos3D", HDF5Value::fromFloats({spec.sourceX, 20, 30}, spec.transposed ? std::vector<std::uint64_t>{3, 1} : std::vector<std::uint64_t>{1, 3}));
         probe.createDataset("detectorPos3D", HDF5Value::fromFloats({30, 20, 10}, {1, 3}));
     }
     if (spec.positions2D) {
@@ -401,6 +404,7 @@ public:
     void readsCommittedFilesLikeMNEPython();
     void readsMNETestingSnirfFiles();
     void writesFilesMNEPythonReads();
+    void preservesOptodeGeometry();
     void refusesOtherData();
     void readsEveryKindOfSnirfData();
 };
@@ -525,6 +529,44 @@ void TestIoSnirfPython::writesFilesMNEPythonReads()
 
 //=============================================================================================================
 
+void TestIoSnirfPython::preservesOptodeGeometry()
+{
+    const TemporaryDirectory dir("test_io_snirf_geometry");
+    SnirfSpec spec;
+    spec.manufacturer = "Gowerlabs";
+    auto raw = read_raw_snirf(write_snirf(dir, "geometry.snirf", spec));
+    MNE_VERIFY(raw);
+    raw->info.dig.clear(); // optode coordinates only, as on a paired acquisition stream
+    const auto path = dir.file_path("positions.snirf");
+    MNE_VERIFY(write_raw_snirf(path, *raw));
+    const auto saved = read_raw_snirf(path);
+    MNE_VERIFY(saved);
+    const auto& channel = saved->info.chs[1];
+    MNE_COMPARE(channel.coord_frame, FIFFV_COORD_HEAD);
+    MNE_COMPARE(channel.chpos.ex[0], 0.01F);
+    MNE_COMPARE(channel.chpos.ey[0], 0.03F);
+    MNE_COMPARE(channel.chpos.r0[0], 0.02F);
+    MNE_COMPARE(channel.chpos.ez[0], 850.0F);
+    const auto invalid = [&](auto change) {
+        auto& second = raw->info.chs[1];
+        const auto original = second;
+        change(second);
+        const auto file = dir.file_path("conflicting.snirf");
+        const auto result = write_raw_snirf(file, *raw);
+        second = original;
+        return !result && result.error().code == ErrorCode::InvalidArgument && !std::filesystem::exists(file);
+    };
+    MNE_VERIFY(invalid([](auto& c) { c.chpos.ex[0] += 0.001F; }));
+    MNE_VERIFY(invalid([](auto& c) { c.chpos.ey[1] -= 0.001F; }));
+    MNE_VERIFY(invalid([](auto& c) { c.coord_frame = FIFFV_COORD_UNKNOWN; }));
+    MNE_VERIFY(invalid([](auto& c) { c.chpos.ez[0] = 760; }));
+    MNE_VERIFY(invalid([](auto& c) { c.chpos.ez[0] = std::numeric_limits<float>::quiet_NaN(); }));
+    MNE_VERIFY(invalid([](auto& c) { c.ch_name = "S0_D1 850"; }));
+    MNE_VERIFY(invalid([](auto& c) { c.ch_name = "S1_D999999999999999999 850"; }));
+}
+
+//=============================================================================================================
+
 void TestIoSnirfPython::refusesOtherData()
 {
     try {
@@ -623,6 +665,10 @@ void TestIoSnirfPython::readsEveryKindOfSnirfData()
     MNE_VERIFY(fails("nopos.snirf", [](SnirfSpec& s) { s.positions3D = false; }, ErrorCode::Format));
     MNE_VERIFY(fails("lengthunit.snirf", [](SnirfSpec& s) { s.lengthUnit = "in"; }, ErrorCode::Unsupported));
     MNE_VERIFY(fails("dataunit.snirf", [](SnirfSpec& s) { s.dataUnit = "furlong"; }, ErrorCode::Unsupported));
+    MNE_VERIFY(fails("missing-source.snirf", [](SnirfSpec& s) { s.source = 2; }, ErrorCode::Format));
+    MNE_VERIFY(fails("missing-detector.snirf", [](SnirfSpec& s) { s.detector = 2; }, ErrorCode::Format));
+    MNE_VERIFY(fails("nonfinite-source.snirf", [](SnirfSpec& s) { s.sourceX = std::numeric_limits<double>::quiet_NaN(); }, ErrorCode::Format));
+    MNE_VERIFY(fails("transposed-source.snirf", [](SnirfSpec& s) { s.transposed = true; }, ErrorCode::Format));
     MNE_VERIFY(fails("source.snirf", [](SnirfSpec& s) { s.source = 0; }, ErrorCode::Format));
     MNE_VERIFY(fails("delay.snirf", [](SnirfSpec& s) { s.dataType = 201; }, ErrorCode::Format));
     MNE_VERIFY(fails("moment.snirf", [](SnirfSpec& s) { s.dataType = 301; }, ErrorCode::Format));
@@ -642,4 +688,4 @@ void TestIoSnirfPython::readsEveryKindOfSnirfData()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestIoSnirfPython, MNE_TEST(readsCommittedFilesLikeMNEPython), MNE_TEST(readsMNETestingSnirfFiles), MNE_TEST(writesFilesMNEPythonReads), MNE_TEST(refusesOtherData), MNE_TEST(readsEveryKindOfSnirfData))
+MNE_TEST_MAIN(TestIoSnirfPython, MNE_TEST(readsCommittedFilesLikeMNEPython), MNE_TEST(readsMNETestingSnirfFiles), MNE_TEST(writesFilesMNEPythonReads), MNE_TEST(preservesOptodeGeometry), MNE_TEST(refusesOtherData), MNE_TEST(readsEveryKindOfSnirfData))
