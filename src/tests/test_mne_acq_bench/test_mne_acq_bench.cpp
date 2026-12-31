@@ -285,6 +285,14 @@ void TestMneAcqBench::reportsStructuredMeasurements()
     MNE_VERIFY(rows.contains(rowName));
     const auto& row = rows.at(rowName);
     MNE_COMPARE(row.value("samples").to_int(), 125);
+    MNE_COMPARE(row.value("committed").to_int(), 125);
+    MNE_COMPARE(row.value("overruns").to_int(-1), 0);
+    MNE_COMPARE(row.value("capacity_samples").to_int(), 65536);
+    MNE_COMPARE(row.value("block_samples").to_int(), 1);
+    const auto late = row.value("late_blocks").to_int(-1);
+    const auto worst = row.value("max_commit_delay_us").to_double(-1);
+    MNE_VERIFY(late >= 0 && late <= 125 && worst >= 0.0);
+    MNE_COMPARE(late > 0, worst >= 1000.0);
     MNE_COMPARE(row.value("blocks").to_int(), 125);
     MNE_COMPARE(row.value("lost").to_int(-1), 0);
     const double measured = row.value("value").to_double();

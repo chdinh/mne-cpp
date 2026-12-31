@@ -121,12 +121,23 @@ private:
 #endif
 };
 
+struct PacedTransfer
+{
+    std::uint64_t committed = 0;
+    std::uint64_t overruns = 0;
+    std::size_t capacity = 0;
+    std::size_t block = 0;
+    std::uint64_t lateBlocks = 0;
+    Clock::duration worstDelay{};
+};
+
 /** What one stream run moved: the oracle of a paced run, whose sample count follows from its rate and duration. */
 struct StreamCounts
 {
     std::uint64_t samples = 0; /**< Samples per channel the consumer received (the recorder wrote). */
     std::uint64_t blocks = 0;  /**< Blocks the producer wrote. */
     std::uint64_t lost = 0;    /**< Samples the consumer's reader (the recorder) lost. */
+    std::optional<PacedTransfer> paced = std::nullopt;
 };
 
 struct CpuMeasurement
@@ -421,8 +432,11 @@ StreamResult streamThroughput(const StreamCase& c)
     pinTo(c.cpus[0]);
     std::thread consumer([&] {
         pinTo(c.cpus[1]);
+        // A non-gating reader can lose its entire outstanding view at
+        // release. Retire each paced block as soon as it has been checked.
+        const std::size_t limit = c.rate > 0.0 ? block : 0;
         while (true) {
-            auto view = reader->acquire(1, 5s);
+            auto view = reader->acquire(1, 5s, limit);
             if (!view) {
                 return;
             }
@@ -451,6 +465,8 @@ StreamResult streamThroughput(const StreamCase& c)
         });
     }
 
+    PacedTransfer timing;
+    const auto period = c.rate > 0.0 ? std::chrono::ceil<Clock::duration>(std::chrono::duration<double>(static_cast<double>(block) / c.rate)) : Clock::duration::zero();
     const BlockPacer pacer(c.rate > 0.0);
     const auto start = Clock::now();
     const auto cpuStart = acqbench::process_cpu_seconds();
@@ -491,8 +507,10 @@ StreamResult streamThroughput(const StreamCase& c)
         card.join();
     } else {
         for (std::uint64_t written = 0; written < total; written += block) {
+            auto deadline = start;
             if (c.rate > 0.0) {
-                pacer.waitUntil(start + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(static_cast<double>(written) / c.rate)));
+                deadline += std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(static_cast<double>(written) / c.rate));
+                pacer.waitUntil(deadline);
             }
             auto view = writer->beginWrite(block, 10s);
             if (!view) {
@@ -503,6 +521,13 @@ StreamResult streamThroughput(const StreamCase& c)
             }
             writer->commit(block);
             ++blocks;
+            if (c.rate > 0.0) {
+                const auto delay = Clock::now() - deadline;
+                timing.worstDelay = std::max(timing.worstDelay, delay);
+                if (delay >= period) {
+                    ++timing.lateBlocks;
+                }
+            }
         }
     }
     writer->finish();
@@ -519,6 +544,13 @@ StreamResult streamThroughput(const StreamCase& c)
     // not also appear in the delivered count on a failed non-gating run.
     const auto consumed = reader->stats();
     result.counts = {consumed.delivered, blocks, consumed.lost};
+    if (c.rate > 0.0) {
+        timing.committed = producer.committed;
+        timing.overruns = consumed.overruns;
+        timing.capacity = capacity;
+        timing.block = block;
+        result.counts.paced = timing;
+    }
     if (consumed.delivered != total || consumed.lost != 0 || corrupt || producer.underrun != 0) {
         return result;
     }
@@ -905,7 +937,7 @@ JSONObject result_schema()
     const JSONObject seconds{{"type", "number"}, {"x-unit", "s"}}, micros{{"type", "number"}, {"x-unit", "us"}}, hz{{"type", "number"}, {"x-unit", "Hz"}};
     const JSONObject violations{{"type", "array"}, {"items", text}};
     const JSONObject metric{{"type", "object"},
-                            {"properties", JSONObject{{"name", text}, {"unit", text}, {"value", number}, {"better", JSONObject{{"enum", JSONArray{"higher", "lower"}}}}, {"target", number}, {"met_target", flag}, {"cpu_seconds", seconds}, {"processed_bytes", count}, {"trials", count}, {"samples", count}, {"blocks", count}, {"lost", count}}},
+                            {"properties", JSONObject{{"name", text}, {"unit", text}, {"value", number}, {"better", JSONObject{{"enum", JSONArray{"higher", "lower"}}}}, {"target", number}, {"met_target", flag}, {"cpu_seconds", seconds}, {"processed_bytes", count}, {"trials", count}, {"committed", count}, {"overruns", count}, {"capacity_samples", count}, {"block_samples", count}, {"late_blocks", count}, {"max_commit_delay_us", micros}, {"samples", count}, {"blocks", count}, {"lost", count}}},
                             {"required", JSONArray{"name", "unit", "value", "better", "target"}}};
     const JSONObject run{{"type", "object"},
                          {"properties", JSONObject{{"source", text}, {"uri", text}, {"gap_run", flag}, {"channels", count}, {"nominal_rate", hz}, {"rate", hz}, {"seconds", seconds}, {"committed", count}, {"samples", count}, {"blocks", count}, {"lost", count}, {"reported", count}, {"unreported", count}, {"upstream", count}, {"gaps", count}, {"index_skipped", count}, {"requested_gap", count}, {"injected", count}, {"mismatched", count}, {"overruns", count}, {"passed", flag}, {"violations", violations}}},
@@ -1040,6 +1072,15 @@ JSONObject benchmark_report(const std::vector<Metric>& metrics, const Settings& 
             metric.insert("samples", m.counts->samples);
             metric.insert("blocks", m.counts->blocks);
             metric.insert("lost", m.counts->lost);
+            if (m.counts->paced) {
+                const auto& timing = *m.counts->paced;
+                metric.insert("committed", timing.committed);
+                metric.insert("overruns", timing.overruns);
+                metric.insert("capacity_samples", timing.capacity);
+                metric.insert("block_samples", timing.block);
+                metric.insert("late_blocks", timing.lateBlocks);
+                metric.insert("max_commit_delay_us", std::chrono::duration<double, std::micro>(timing.worstDelay).count());
+            }
         }
         list.append(metric);
     }

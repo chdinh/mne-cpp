@@ -47,6 +47,13 @@ timer when available. It leaves the system timer resolution unchanged.
 If the ring overwrites a block while a reader is checking it, the
 benchmark counts its samples as lost and excludes them from delivery.
 
+For a paced ring, compare `samples + lost` with `committed`. The
+`overruns` counter indicates how many views were overwritten before
+release. Check `max_commit_delay_us` and `late_blocks` for producer
+scheduling delays. A block counts as late when its commit is at least one
+block period behind the original schedule. Compare the worst delay with
+the time the ring can hold, `capacity_samples` divided by its sample rate.
+
 The `cpu_sustained_float32_1000_ch` row records process CPU time across
 the transfer windows of all repeated trials. Setup and teardown are excluded.
 Its value in seconds per gigabyte is `cpu_seconds * 1e9 / processed_bytes`.
