@@ -484,6 +484,8 @@ void TestFiffStreamPython::copiesProcessingHistory()
         return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     };
     const std::string before = readAll(dst);
+    MNE_VERIFY(!FIFFStream::copy_processing_history(mne::path_from_utf8(dst), mne::path_from_utf8(dst)));
+    MNE_VERIFY(readAll(dst) == before);
     MNE_VERIFY(!FIFFStream::copy_processing_history(m_dir.file_path("missing.fif"), mne::path_from_utf8(dst)));
     const std::string plain = mne::utf8_from_path(m_dir.file_path("history-none.fif"));
     {
@@ -496,6 +498,54 @@ void TestFiffStreamPython::copiesProcessingHistory()
     MNE_VERIFY(!FIFFStream::copy_processing_history(mne::path_from_utf8(plain), mne::path_from_utf8(dst)));
     MNE_VERIFY(!FIFFStream::copy_processing_history(mne::path_from_utf8(src), m_dir.file_path("missing-dst.fif")));
     MNE_VERIFY(!std::filesystem::exists(m_dir.file_path("missing-dst.fif")));
+    // Build an on-disk index for the real three-record fixture and then
+    // change only a nested tag's advertised size. No partial history
+    // should escape into the destination.
+    const auto indexed = m_dir.file_path("history-indexed.fif");
+    MNE_VERIFY(std::filesystem::copy_file(mne::path_from_utf8(src), indexed));
+    {
+        auto w = FIFFStream::open_update(indexed);
+        MNE_VERIFY(w);
+        const auto& entries = w->dir();
+        MNE_VERIFY(!srcRuns.front()->dir.empty());
+        const auto recordPos = srcRuns.front()->dir.front().pos;
+        std::vector<fiff_int_t> fields;
+        for (const auto& entry : entries) {
+            fields.insert(fields.end(), {entry.kind, entry.type, entry.size, entry.pos});
+            if (entry.pos == recordPos)
+                ++fields[fields.size() - 2];
+        }
+        FIFFTag directory;
+        directory.kind = FIFF_DIR;
+        directory.type = FIFFT_DIR_ENTRY_STRUCT;
+        directory.next = FIFFV_NEXT_NONE;
+        directory.resize(fields.size() * sizeof(fiff_int_t));
+        std::memcpy(directory.data(), fields.data(), directory.size());
+        const auto indexPos = w->write_tag(directory);
+        w->write_dir_pointer(static_cast<fiff_int_t>(indexPos), entries[1].pos);
+    }
+    MNE_VERIFY(FIFFStream::open(indexed));
+    MNE_VERIFY(!FIFFStream::copy_processing_history(indexed, mne::path_from_utf8(dst)));
+    MNE_VERIFY(readAll(dst) == before);
+
+    // A valid identifier followed by a missing pointer or a pointer to a
+    // regular data tag must not be interpreted as a directory.
+    const auto broken = m_dir.file_path("history-invalid-index.fif");
+    {
+        auto w = FIFFStream::start_file(broken);
+        MNE_VERIFY(w);
+        const fiff_int_t channels = 3;
+        const auto dataPos = w->write_int(FIFF_NCHAN, &channels);
+        w->end_file();
+        w->write_dir_pointer(static_cast<fiff_int_t>(dataPos), 36);
+    }
+    const auto unchanged = readAll(mne::utf8_from_path(broken));
+    MNE_VERIFY(!FIFFStream::open(broken));
+    MNE_VERIFY(!FIFFStream::copy_processing_history(mne::path_from_utf8(src), broken));
+    MNE_VERIFY(readAll(mne::utf8_from_path(broken)) == unchanged);
+    std::filesystem::resize_file(broken, 36); // 16-byte header and 20-byte file id
+    MNE_VERIFY(!FIFFStream::open(broken));
+    MNE_VERIFY(!FIFFStream::copy_processing_history(broken, mne::path_from_utf8(dst)));
     const std::string after = readAll(dst);
     MNE_VERIFY(!after.empty());
     MNE_COMPARE(after, before);

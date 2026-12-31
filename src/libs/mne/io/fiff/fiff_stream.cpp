@@ -76,6 +76,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <system_error>
 #include <utility>
 #include <cstdint>
 
@@ -387,8 +388,8 @@ bool FIFFStream::open()
     m_id = t_pTag->to_fiff_id();
 
     t_pTag = this->read_tag();
-    if (t_pTag->kind != FIFF_DIR_POINTER) {
-        Log::warning("Fiff::open: file does have a directory pointer"); //consider throw
+    if (!t_pTag || t_pTag->kind != FIFF_DIR_POINTER || t_pTag->type != FIFFT_INT || t_pTag->size() != sizeof(fiff_int_t)) {
+        Log::warning("Fiff::open: missing or invalid directory pointer"); //consider throw
         close();
         return false;
     }
@@ -414,7 +415,15 @@ bool FIFFStream::open()
             Log::critical("Could not read the tag directory (file probably damaged)!");
             return false;
         }
+        if (t_pTag->kind != FIFF_DIR || t_pTag->size() % FIFFDirEntry::storage_size() != 0) {
+            Log::critical("Invalid FIFF tag directory");
+            return false;
+        }
         m_dir = t_pTag->to_dir_entry();
+        if (m_dir.size() < 2 || m_dir[0].kind != FIFF_FILE_ID || m_dir[1].kind != FIFF_DIR_POINTER) {
+            Log::critical("Incomplete FIFF tag directory");
+            return false;
+        }
     }
 
     /*
@@ -1748,7 +1757,7 @@ std::unique_ptr<FIFFStream> FIFFStream::open_update(const std::filesystem::path&
     }
     mne::FileByteStream& file = *bytes;
     auto stream = std::make_unique<FIFFStream>(std::move(bytes), name);
-    if (!stream->open()) {
+    if (!stream->open() || stream->nent() < 3) {
         return nullptr;
     }
 
@@ -3031,6 +3040,11 @@ std::vector<FIFFDirEntry> FIFFStream::make_dir(bool* ok)
 
 bool FIFFStream::copy_processing_history(const std::filesystem::path& fromPath, const std::filesystem::path& toPath)
 {
+    std::error_code ec;
+    if (std::filesystem::equivalent(fromPath, toPath, ec)) {
+        Log::warning("FIFFStream::copy_processing_history - Source and destination refer to the same file");
+        return false;
+    }
     auto opened = FIFFStream::open(fromPath);
     if (!opened) {
         Log::warning("FIFFStream::copy_processing_history - Cannot parse source FIFF file {}", fromPath.string());
@@ -3054,20 +3068,30 @@ bool FIFFStream::copy_processing_history(const std::filesystem::path& fromPath, 
         std::optional<FIFFTag> tag;
     };
     std::vector<Item> items;
-    std::function<void(const std::shared_ptr<FIFFDirNode>&)> collect = [&](const std::shared_ptr<FIFFDirNode>& node) {
+    std::function<bool(const std::shared_ptr<FIFFDirNode>&)> collect = [&](const std::shared_ptr<FIFFDirNode>& node) {
         items.push_back({node->type, 0, std::nullopt});
         for (int i = 0; i < node->nent(); ++i) {
             const int kind = node->dir[i].kind;
             if (kind == FIFF_BLOCK_START || kind == FIFF_BLOCK_END)
                 continue;
-            if (auto tag = srcStream.read_tag(node->dir[i].pos))
-                items.push_back({0, 0, std::move(tag)});
+            auto tag = srcStream.read_tag(node->dir[i].pos);
+            if (!tag || tag->kind != kind || tag->type != node->dir[i].type || node->dir[i].size < 0 || tag->size() != static_cast<std::size_t>(node->dir[i].size))
+                return false;
+            // A positive next offset is absolute in the source file.
+            tag->next = FIFFV_NEXT_SEQ;
+            items.push_back({0, 0, std::move(tag)});
         }
-        for (int c = 0; c < node->nchild(); ++c)
-            collect(node->children[c]);
+        for (int c = 0; c < node->nchild(); ++c) {
+            if (!collect(node->children[c]))
+                return false;
+        }
         items.push_back({0, node->type, std::nullopt});
+        return true;
     };
-    collect(histNodes[0]);
+    if (!collect(histNodes[0])) {
+        Log::warning("FIFFStream::copy_processing_history - Cannot read complete processing history");
+        return false;
+    }
     srcStream.close();
 
     // Open destination file for update

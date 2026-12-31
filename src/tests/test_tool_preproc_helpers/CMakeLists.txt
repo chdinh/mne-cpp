@@ -30,6 +30,7 @@ foreach(CLI_TOOL IN ITEMS
     mne_fix_mag_coil_types
     mne_change_baselines
     mne_compensate_data
+    mne_copy_processing_history
     mne_cov2proj
     mne_create_comp_data
     mne_dacq_annotator
@@ -48,6 +49,7 @@ endforeach()
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     TOOL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    HISTORY_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../test_fiff_stream_python/data"
     CTF_COMP_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../test_fwd_ctf_comp_python/data")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

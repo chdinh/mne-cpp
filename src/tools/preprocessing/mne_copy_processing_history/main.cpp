@@ -22,7 +22,9 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <filesystem>
 #include <format>
+#include <system_error>
 #include <string>
 
 //=============================================================================================================
@@ -63,6 +65,11 @@ int main(int argc, char* argv[])
     }
     if (toFile.empty()) {
         return parser.fail("usage", "--to is required.");
+    }
+
+    std::error_code ec;
+    if (std::filesystem::equivalent(path_from_utf8(fromFile), path_from_utf8(toFile), ec)) {
+        return parser.fail("usage", "--from and --to must refer to different FIFF files.");
     }
 
     if (!FIFFStream::copy_processing_history(path_from_utf8(fromFile), path_from_utf8(toFile))) {
