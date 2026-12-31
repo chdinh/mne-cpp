@@ -14,6 +14,7 @@ set(SOURCES
     analyze_connectivity.cpp
     analyze_coreg.cpp
     analyze_decoding.cpp
+    analyze_visual_field.cpp
     analyze_dipoles.cpp
     analyze_file_content.cpp
     analyze_file_kind.cpp
@@ -74,7 +75,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
     mne_core
     mne_base
     Eigen3::Eigen)
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_math mne_ml)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_math mne_ml mne_acq mne_acq_fiff)
 if(TARGET mne_ml_onnx)
     target_link_libraries(${PROJECT_NAME} PRIVATE mne_ml_onnx)
     target_compile_definitions(${PROJECT_NAME} PRIVATE MNE_ANALYZE_HAS_ONNX)

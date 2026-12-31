@@ -20,6 +20,7 @@
 #include <mne/ml/decoding/eeg_image_retrieval_p.h>
 #include <mne/ml/decoding/speech_envelope_p.h>
 #include <mne/ml/decoding/speech_retrieval_p.h>
+#include <mne/ml/decoding/visual_field_p.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -119,6 +120,48 @@ void check_prediction(const AdaptiveLDA& model, const std::vector<Point>& points
 class TestMLLDA
 {
 public:
+    void visualFieldControls()
+    {
+        // At 100 Hz each response window has 11 samples. Put impulses at the first response
+        // sample and its shifted counterpart, before the baseline. Invert only the held-out
+        // pre-stimulus impulses so independent fits produce opposite decisions.
+        mne::Matrix<double> meg(1, 330);
+        mne::detail::VisualTrial events[]{{30, 3}, {80, 4}, {130, 3}, {180, 4}, {230, 3}, {280, 4}};
+        for (const auto& event : events) {
+            const auto peak = event.code == 3 ? 11e-12 : -11e-12;
+            meg[0, event.onset + 8] = peak;
+            meg[0, event.onset - 12] = event.onset < 230 ? peak : -peak;
+        }
+        const auto evaluate = [&] {
+            return mne::detail::decode_visual_trials(meg.view(), 100.0, events);
+        };
+        const auto result = evaluate();
+        MNE_VERIFY(result);
+        MNE_COMPARE(result->training, 4u);
+        MNE_COMPARE(result->response.predictions, (std::vector<int>{3, 4}));
+        MNE_COMPARE(result->before.predictions, (std::vector<int>{4, 3}));
+        MNE_COMPARE(result->oppositePrevious.predictions, (std::vector<int>{3, 4}));
+        MNE_COMPARE(result->response.balancedAccuracy, 1.0);
+        MNE_COMPARE(result->before.balancedAccuracy, 0.0);
+        MNE_VERIFY(std::abs(result->firstPattern[0] - 1e-12) < 1e-25);
+        events[4].code = 4;
+        MNE_VERIFY(!evaluate());
+        events[4].code = 3;
+        events[4].onset = 228; // Shares one sample with the preceding response.
+        MNE_VERIFY(!evaluate());
+        events[4].onset = 230;
+        events[0].onset = 29;
+        MNE_VERIFY(!evaluate());
+        events[0].onset = 30;
+        events[5].onset = 312;
+        MNE_VERIFY(!evaluate());
+        events[5].onset = 280;
+        meg[0, 238] = 0.0;
+        MNE_VERIFY(!evaluate());
+        meg[0, 238] = std::numeric_limits<double>::quiet_NaN();
+        MNE_VERIFY(!evaluate());
+    }
+
     void eegImageRetrieval()
     {
         // Four cardinal training directions have zero mean, population SD 1/sqrt(2) and
@@ -702,4 +745,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestMLLDA, MNE_TEST(imbalancedBatch), MNE_TEST(frozenScoring), MNE_TEST(weightedDrift), MNE_TEST(delayedLabelsAndReplay), MNE_TEST(binaryRecalibration), MNE_TEST(failedUpdatesAreAtomic), MNE_TEST(invalidCalibrationAndPrediction), MNE_TEST(envelopeHeldOutBlock), MNE_TEST(envelopeLagSignAndRidge), MNE_TEST(envelopeCorrelationScaleAndSupport), MNE_TEST(envelopeInvalidInputs), MNE_TEST(attentionWindows), MNE_TEST(envelopeClockAlignment), MNE_TEST(speechRetrieval), MNE_TEST(speechTranscriptErrors), MNE_TEST(eegImageRetrieval))
+MNE_TEST_MAIN(TestMLLDA, MNE_TEST(imbalancedBatch), MNE_TEST(frozenScoring), MNE_TEST(weightedDrift), MNE_TEST(delayedLabelsAndReplay), MNE_TEST(binaryRecalibration), MNE_TEST(failedUpdatesAreAtomic), MNE_TEST(invalidCalibrationAndPrediction), MNE_TEST(envelopeHeldOutBlock), MNE_TEST(envelopeLagSignAndRidge), MNE_TEST(envelopeCorrelationScaleAndSupport), MNE_TEST(envelopeInvalidInputs), MNE_TEST(attentionWindows), MNE_TEST(envelopeClockAlignment), MNE_TEST(speechRetrieval), MNE_TEST(speechTranscriptErrors), MNE_TEST(eegImageRetrieval), MNE_TEST(visualFieldControls))

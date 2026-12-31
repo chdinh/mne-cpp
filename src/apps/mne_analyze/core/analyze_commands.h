@@ -164,6 +164,7 @@ private:
     void register_preprocess_commands();
     void register_cleaning_commands();
     void register_decoding_commands();
+    void register_visual_field_command();
     struct RecordingStage
     {
         std::string command;

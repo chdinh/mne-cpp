@@ -966,9 +966,44 @@ The command-line tool [`mne_dipole_fit`](tools-dipole-fit.mdx) fits the same dip
 
 ## Decode aligned EEG or MEG blocks
 
-Choose **Workspace › Decoding**. These offline jobs read a local JSON document, not the selected
-recording. The panel shows a summary; use `app.job` with the returned job ID to get the numbers. None
-of the jobs sends stimuli, changes the recording or needs model weights.
+Choose **Workspace › Decoding**. Select a local raw FIFF for the visual field job or a JSON document
+for the other jobs. The panel shows a summary. Use `app.job` with the returned job ID to get the numbers.
+None of the jobs sends stimuli, changes the recording or needs model weights.
+
+### Decode left and right visual responses
+
+Choose **Visual field**, select `MEG/sample/sample_audvis_raw.fif` in the MNE sample dataset and
+click **Decode visual field**. The command `analyze.decode.visual_field` takes the same `file`.
+It replays the FIFF without a display or acquisition device, using codes 3 (left) and 4 (right) on
+`STI 014`. It requires all 48 left and right occipital Vectorview gradiometers in T/m and accepts
+up to one million contiguous samples. Use the original unfiltered sample recording.
+
+For each sensor, the decoder subtracts the mean of the preceding 100 ms from the mean at 80–180 ms
+after onset. The nearest samples to both response endpoints are included. A separate control shifts
+both windows back 200 ms. Each model fits left and right centroids on the first two thirds of the
+visual events, then chooses the nearer centroid for each remaining event. The order control guesses
+the opposite of the preceding true visual label.
+
+The full recording starts at sample 25800. The first held-out event is at sample 113589, after 96
+training events. Confusion counts in each result are actual left predicted left, actual left
+predicted right, actual right predicted left and actual right predicted right, in that order.
+
+| Model | Confusion counts | Balanced accuracy |
+|---|---|---:|
+| MEG response | 23, 1, 0, 24 | 97.92% |
+| Pre-stimulus control | 17, 7, 14, 10 | 56.25% |
+| Opposite previous label | 23, 1, 1, 23 | 95.83% |
+
+**Stimulus order alone predicts 46 of 48 held-out labels.** The MEG result is just one trial better.
+This run cannot establish generalization to an independently randomized sequence or a new participant.
+
+With the reference Python environment and the built applications, compare the original clock, every
+visual onset and label, all channel names and units, the first held-out pattern and every prediction.
+Replace the example data path with your local file. On Windows append `.exe` to `mne_mcp`.
+
+```bash
+python scripts/ml/check_visual_field.py --mcp out/Release/bin/mne_mcp --raw resources/data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif
+```
 
 ### Identify a steady-state visual response
 

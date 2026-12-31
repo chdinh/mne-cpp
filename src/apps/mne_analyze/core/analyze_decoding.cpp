@@ -689,6 +689,7 @@ CommandOutcome decode_speech(const JSONObject& input, const JSONObject& params, 
 
 void AnalyzeCommands::register_decoding_commands()
 {
+    register_visual_field_command();
     enum class Task
     {
         Ssvep,

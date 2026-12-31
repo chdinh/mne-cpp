@@ -1,0 +1,59 @@
+{
+  "$schema": "../scenario.schema.json",
+  "schema": "mne-cpp.workflow-scenario/1",
+  "id": "mne-analyze/visual-field",
+  "title": "Decode visual field from MNE sample gradiometers with timing and order controls",
+  "description": "MNE-Python 1.13.2 and NumPy on the original raw FIFF, with no projection or filtering. The order control predicts 46 of 48 held-out labels without MEG, precluding a generalization claim.",
+  "application": {"name": "mne_analyze"},
+  "data": {
+    "requires": ["MNE-sample-data"],
+    "files": {"raw": "resources/data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif"}
+  },
+  "steps": [
+    {
+      "id": "classify-visual-field",
+      "goal": "Check the original sample clock, calibrated occipital responses and all three held-out confusion matrices",
+      "command": "analyze.decode.visual_field",
+      "params": {"file": "${data:raw}"},
+      "wait": true,
+      "expect": [
+        {"kind": "value", "pointer": "/channels", "length": 48},
+        {"kind": "value", "pointer": "/event_samples", "length": 144},
+        {"kind": "value", "pointer": "/response/predictions", "length": 48},
+        {"kind": "value", "pointer": "/first_sample", "equals": 25800},
+        {"kind": "value", "pointer": "/samples", "equals": 166800},
+        {"kind": "value", "pointer": "/sfreq", "equals": 600.614990234375, "abs_tol": 1e-14},
+        {"kind": "value", "pointer": "/unit", "equals": "T/m"},
+        {"kind": "value", "pointer": "/channels/0", "equals": "MEG 1642"},
+        {"kind": "value", "pointer": "/channels/47", "equals": "MEG 2543"},
+        {"kind": "value", "pointer": "/training_trials", "equals": 96},
+        {"kind": "value", "pointer": "/test_trials", "equals": 48},
+        {"kind": "value", "pointer": "/baseline_samples", "equals": 60},
+        {"kind": "value", "pointer": "/first_lag", "equals": 48},
+        {"kind": "value", "pointer": "/last_lag", "equals": 108},
+        {"kind": "value", "pointer": "/control_shift", "equals": 120},
+        {"kind": "value", "pointer": "/event_samples/0", "equals": 28345},
+        {"kind": "value", "pointer": "/event_samples/96", "equals": 113589},
+        {"kind": "value", "pointer": "/event_samples/143", "equals": 154486},
+        {"kind": "value", "pointer": "/event_codes/0", "equals": 3},
+        {"kind": "value", "pointer": "/event_codes/143", "equals": 4},
+        {"kind": "value", "pointer": "/first_test_pattern/0", "equals": 2.202998954860378e-12, "abs_tol": 1e-23},
+        {"kind": "value", "pointer": "/response/confusion/0", "equals": 23},
+        {"kind": "value", "pointer": "/response/confusion/1", "equals": 1},
+        {"kind": "value", "pointer": "/response/confusion/2", "equals": 0},
+        {"kind": "value", "pointer": "/response/confusion/3", "equals": 24},
+        {"kind": "value", "pointer": "/response/balanced_accuracy", "equals": 0.9791666666666666, "abs_tol": 1e-14},
+        {"kind": "value", "pointer": "/pre_stimulus/confusion/0", "equals": 17},
+        {"kind": "value", "pointer": "/pre_stimulus/confusion/1", "equals": 7},
+        {"kind": "value", "pointer": "/pre_stimulus/confusion/2", "equals": 14},
+        {"kind": "value", "pointer": "/pre_stimulus/confusion/3", "equals": 10},
+        {"kind": "value", "pointer": "/pre_stimulus/balanced_accuracy", "equals": 0.5625, "abs_tol": 1e-14},
+        {"kind": "value", "pointer": "/opposite_previous/confusion/0", "equals": 23},
+        {"kind": "value", "pointer": "/opposite_previous/confusion/1", "equals": 1},
+        {"kind": "value", "pointer": "/opposite_previous/confusion/2", "equals": 1},
+        {"kind": "value", "pointer": "/opposite_previous/confusion/3", "equals": 23},
+        {"kind": "value", "pointer": "/opposite_previous/balanced_accuracy", "equals": 0.9583333333333334, "abs_tol": 1e-14}
+      ]
+    }
+  ]
+}
