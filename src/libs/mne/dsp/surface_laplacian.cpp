@@ -17,217 +17,225 @@
 #include "surface_laplacian.h"
 
 #include <mne/base/log.h>
-#include <mne/math/sphere.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-#include <Eigen/Dense>
+#include <mne/math/linalg_kernels.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <numbers>
+#include <span>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 
 namespace
 {
-constexpr double CSD_PI = 3.14159265358979323846;
+
+bool all_finite(MatrixView<const double> matrix)
+{
+    return std::ranges::all_of(std::span(matrix.data_handle(), matrix.size()), [](double value) { return std::isfinite(value); });
+}
+
+// Least-squares head sphere, as in mne.bem.fit_sphere_to_headshape using EEG points.
+// Solve [2x 2y 2z 1] [cx cy cz r²-|c|²]^T = |p|² directly to preserve the input precision.
+bool fit_head_sphere(MatrixView<const double> positions, Vec3<double>& centre, double& radius)
+{
+    const auto n = positions.extent(0);
+    if (n < 4) {
+        return false;
+    }
+    Matrix<double> design(n, 4), rhs(n, 1), u(n, 4), vt(4, 4);
+    Vector<double> singular(4);
+    for (std::size_t row = 0; row < n; ++row) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            const auto x = positions[row, j];
+            design[row, j] = 2 * x;
+            rhs[row, 0] += x * x;
+        }
+        design[row, 3] = 1.;
+    }
+    // MNE-Python's sphere fit uses rcond=1e-6. A rank-deficient fit cannot identify the centre.
+    if (!linalg::svd(design.view(), u.view(), singular.view(), vt.view()) || !(singular[3] > 1e-6 * singular[0])) {
+        return false;
+    }
+    auto projected = u.T() * rhs;
+    for (std::size_t i = 0; i < 4; ++i) {
+        projected[i, 0] /= singular[i];
+    }
+    const auto solution = vt.T() * projected;
+    double squared = solution[3, 0];
+    for (std::size_t j = 0; j < 3; ++j) {
+        centre[j] = solution[j, 0];
+        squared += centre[j] * centre[j];
+    }
+    radius = std::sqrt(squared);
+    return std::isfinite(radius) && radius > 0;
+}
+
+// Accumulate both Perrin kernels in a single Bonnet recurrence per pair. Only two
+// Legendre terms are live, and each symmetric pair is evaluated once.
+void spline_kernels(MatrixView<const double> directions, double stiffness, int terms, Matrix<double>& g, Matrix<double>& h)
+{
+    const auto n = directions.extent(0);
+    struct Weight
+    {
+        double g;
+        double h;
+    };
+    std::vector<Weight> weights(static_cast<std::size_t>(terms));
+    for (std::size_t i = 0; i < weights.size(); ++i) {
+        const double degree = static_cast<double>(i + 1);
+        const double factor = degree * (degree + 1.);
+        const double value = (2 * degree + 1.) / (4. * std::numbers::pi * std::pow(factor, stiffness));
+        weights[i] = {value, factor * value};
+    }
+    for (std::size_t row = 0; row < n; ++row) {
+        for (std::size_t col = 0; col <= row; ++col) {
+            double cosine = 0.;
+            for (std::size_t j = 0; j < 3; ++j) {
+                cosine += directions[row, j] * directions[col, j];
+            }
+            cosine = std::clamp(cosine, -1., 1.);
+            double previous = 1., current = cosine;
+            double gv = 0., hv = 0.;
+            for (std::size_t i = 0; i < weights.size(); ++i) {
+                gv += weights[i].g * current;
+                hv += weights[i].h * current;
+                const double degree = static_cast<double>(i + 1);
+                const double next = ((2 * degree + 1.) * cosine * current - degree * previous) / (degree + 1.);
+                previous = current;
+                current = next;
+            }
+            g[row, col] = g[col, row] = gv;
+            h[row, col] = h[col, row] = hv;
+        }
+    }
+}
+
+} // namespace
+
+//=============================================================================================================
+
+Matrix<double> SurfaceLaplacian::computeTransform(MatrixView<const double> matPositions, double dLambda2, double stiffness, int iNLegendreTerms, double dSphereRadius, Vec3<double> sphereCenter)
+{
+    const auto n = matPositions.extent(0);
+    if (n < 2 || matPositions.extent(1) != 3 || !all_finite(matPositions) || !std::isfinite(dSphereRadius) ||
+        !std::ranges::all_of(sphereCenter, [](double x) { return std::isfinite(x); })) {
+        Log::warning("SurfaceLaplacian: expected finite head-frame electrode positions in metres, one XYZ row per channel.");
+        return {};
+    }
+    if (!(dLambda2 >= 0 && dLambda2 < 1) || !std::isfinite(stiffness) || stiffness < 0 || iNLegendreTerms < 1) {
+        Log::warning("SurfaceLaplacian: use regularization in [0, 1), nonnegative stiffness and at least one Legendre term.");
+        return {};
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        // Match MNE-Python's missing-location check (np.isclose to zero, in metres).
+        if (std::abs(matPositions[i, 0]) <= 1e-8 && std::abs(matPositions[i, 1]) <= 1e-8 && std::abs(matPositions[i, 2]) <= 1e-8) {
+            Log::warning("SurfaceLaplacian: missing position at electrode row {}.", i);
+            return {};
+        }
+    }
+    if (dSphereRadius <= 0 && (sphereCenter != Vec3<double>{} || !fit_head_sphere(matPositions, sphereCenter, dSphereRadius))) {
+        Log::warning("SurfaceLaplacian: provide four noncoplanar electrodes or specify a positive radius and centre in metres.");
+        return {};
+    }
+    Matrix<double> directions(n, 3);
+    for (std::size_t row = 0; row < n; ++row) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            directions[row, j] = matPositions[row, j] - sphereCenter[j];
+        }
+        const double length = std::hypot(directions[row, 0], directions[row, 1], directions[row, 2]);
+        if (!std::isfinite(length) || length <= std::numeric_limits<double>::epsilon() * dSphereRadius) {
+            Log::warning("SurfaceLaplacian: electrode row {} has no direction from the sphere centre.", row);
+            return {};
+        }
+        for (std::size_t j = 0; j < 3; ++j) {
+            directions[row, j] /= length;
+        }
+        for (std::size_t other = 0; other < row; ++other) {
+            double delta = 0.;
+            for (std::size_t j = 0; j < 3; ++j) {
+                delta = std::max(delta, std::abs(directions[row, j] - directions[other, j]));
+            }
+            if (delta <= 8. * std::numeric_limits<double>::epsilon()) {
+                Log::warning("SurfaceLaplacian: electrode rows {} and {} project to the same point.", other, row);
+                return {};
+            }
+        }
+    }
+
+    Matrix<double> g(n, n), h(n, n);
+    spline_kernels(directions, stiffness, iNLegendreTerms, g, h);
+    // Solve simultaneously for G^-1 Z (average-referenced identity) and G^-1 1.
+    Matrix<double> rhs(n, n + 1);
+    const double mean = 1. / static_cast<double>(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        g[i, i] += dLambda2;
+        for (std::size_t j = 0; j < n; ++j) {
+            rhs[i, j] = (i == j ? 1. : 0.) - mean;
+        }
+        rhs[i, n] = 1.;
+    }
+    Matrix<double> lower(n, n), intermediate(n, n + 1), solution(n, n + 1);
+    if (!linalg::cholesky(g.view(), lower.view())) {
+        Log::warning("SurfaceLaplacian: singular spline kernel. Check electrode geometry or increase regularization.");
+        return {};
+    }
+    const auto upper = lower.T();
+    if (!linalg::triangular_matrix_matrix_left_solve(lower.view(), linalg::lower_triangle, linalg::explicit_diagonal, rhs.view(), intermediate.view()) ||
+        !linalg::triangular_matrix_matrix_left_solve(upper.view(), linalg::upper_triangle, linalg::explicit_diagonal, intermediate.view(), solution.view())) {
+        return {};
+    }
+    double total = 0.;
+    for (std::size_t row = 0; row < n; ++row) {
+        total += solution[row, n];
+    }
+    if (!(total > 0.) || !std::isfinite(total)) {
+        return {};
+    }
+    Matrix<double> coefficients(n, n);
+    for (std::size_t col = 0; col < n; ++col) {
+        double sum = 0.;
+        for (std::size_t row = 0; row < n; ++row) {
+            sum += solution[row, col];
+        }
+        for (std::size_t row = 0; row < n; ++row) {
+            coefficients[row, col] = solution[row, col] - solution[row, n] * (sum / total);
+        }
+    }
+    auto transform = h * coefficients / (dSphereRadius * dSphereRadius);
+    if (!all_finite(transform)) {
+        return {};
+    }
+    return transform;
 }
 
 //=============================================================================================================
-// DEFINE MEMBER METHODS
-//=============================================================================================================
 
-MatrixXd SurfaceLaplacian::evaluateLegendre(const MatrixXd& matX, int iMaxOrder)
+SurfaceLaplacian SurfaceLaplacian::compute(MatrixView<const double> matInput, MatrixView<const double> matPositions, double dLambda2, double stiffness, int iNLegendreTerms, double dSphereRadius, Vec3<double> sphereCenter)
 {
-    // Returns matrix of shape (iMaxOrder+1, matX.size()) where row n = P_n(x)
-    // using flattened matX
-    const Index nElements = matX.size();
-    MatrixXd result(iMaxOrder + 1, nElements);
-
-    // P_0(x) = 1
-    result.row(0).setOnes();
-
-    if (iMaxOrder >= 1) {
-        // P_1(x) = x
-        for (Index i = 0; i < nElements; ++i)
-            result(1, i) = matX.data()[i];
+    if (!matInput.size() || matInput.extent(0) != matPositions.extent(0) || !all_finite(matInput)) {
+        Log::warning("SurfaceLaplacian: expected finite EEG samples and one data row per electrode.");
+        return {};
     }
-
-    // Bonnet's recurrence: (n+1) P_{n+1}(x) = (2n+1) x P_n(x) - n P_{n-1}(x)
-    for (int n = 1; n < iMaxOrder; ++n) {
-        const double a = static_cast<double>(2 * n + 1) / static_cast<double>(n + 1);
-        const double b = static_cast<double>(n) / static_cast<double>(n + 1);
-        for (Index i = 0; i < nElements; ++i)
-            result(n + 1, i) = a * matX.data()[i] * result(n, i) - b * result(n - 1, i);
-    }
-
-    return result;
-}
-
-//=============================================================================================================
-
-MatrixXd SurfaceLaplacian::computeG(const MatrixXd& matCosAng,
-                                    int iStiffness,
-                                    int iNLegendreTerms)
-{
-    // G(cos θ) = Σ_{n=1}^{N} (2n+1) / (n^m (n+1)^m 4π) · P_n(cos θ)
-    const Index nRows = matCosAng.rows();
-    const Index nCols = matCosAng.cols();
-
-    // Evaluate Legendre polynomials
-    MatrixXd legP = evaluateLegendre(matCosAng, iNLegendreTerms);
-
-    // Accumulate weighted sum
-    MatrixXd G = MatrixXd::Zero(nRows, nCols);
-
-    for (int n = 1; n <= iNLegendreTerms; ++n) {
-        const double factor = static_cast<double>(2 * n + 1) / (std::pow(static_cast<double>(n), iStiffness) * std::pow(static_cast<double>(n + 1), iStiffness) * 4.0 * CSD_PI);
-
-        for (Index i = 0; i < nRows * nCols; ++i)
-            G.data()[i] += factor * legP(n, i);
-    }
-
-    return G;
-}
-
-//=============================================================================================================
-
-MatrixXd SurfaceLaplacian::computeH(const MatrixXd& matCosAng,
-                                    int iStiffness,
-                                    int iNLegendreTerms)
-{
-    // H(cos θ) = Σ_{n=1}^{N} (2n+1) / (n^(m-1) (n+1)^(m-1) 4π) · P_n(cos θ)
-    const Index nRows = matCosAng.rows();
-    const Index nCols = matCosAng.cols();
-
-    MatrixXd legP = evaluateLegendre(matCosAng, iNLegendreTerms);
-
-    MatrixXd H = MatrixXd::Zero(nRows, nCols);
-
-    for (int n = 1; n <= iNLegendreTerms; ++n) {
-        const double factor = static_cast<double>(2 * n + 1) / (std::pow(static_cast<double>(n), iStiffness - 1) * std::pow(static_cast<double>(n + 1), iStiffness - 1) * 4.0 * CSD_PI);
-
-        for (Index i = 0; i < nRows * nCols; ++i)
-            H.data()[i] += factor * legP(n, i);
-    }
-
-    return H;
-}
-
-//=============================================================================================================
-
-MatrixXd SurfaceLaplacian::computeTransform(const MatrixX3d& matPositions,
-                                            double dLambda2,
-                                            int iStiffness,
-                                            int iNLegendreTerms,
-                                            double dSphereRadius)
-{
-    const int nCh = static_cast<int>(matPositions.rows());
-    if (nCh < 2) {
-        Log::warning("[SurfaceLaplacian::computeTransform] Need at least 2 channels.");
-        return MatrixXd();
-    }
-
-    // 1. Centre positions on the sphere and normalise to unit sphere. The electrode centroid is not the
-    //    sphere centre (caps cover the upper head only), so fit the sphere unless a radius is given, in
-    //    which case the sphere is centred at the head-coordinate origin as in mne-python.
-    Vector3d centre = Vector3d::Zero();
-    if (dSphereRadius <= 0.0) {
-        const Eigen::Matrix<float, Dynamic, 3, ColMajor> points = matPositions.cast<float>();
-        const Sphere sphere = Sphere::fit_sphere(MatrixView<const float>(points.data(), points.rows(), 3));
-        centre = Eigen::Map<const Vector3f>(sphere.center().data()).cast<double>();
-        dSphereRadius = sphere.radius();
-    }
-    MatrixX3d posCentered = matPositions.rowwise() - centre.transpose();
-
-    // Normalise to unit sphere
-    MatrixX3d posNorm(nCh, 3);
-    for (int i = 0; i < nCh; ++i) {
-        double norm = posCentered.row(i).norm();
-        if (norm > 0.0)
-            posNorm.row(i) = posCentered.row(i) / norm;
-        else
-            posNorm.row(i).setZero();
-    }
-
-    // 2. Cosine angle matrix: cos(θ_ij) = pos_i · pos_j (on unit sphere)
-    MatrixXd cosAng = posNorm * posNorm.transpose();
-
-    // Clamp to [-1, 1]
-    cosAng = cosAng.cwiseMax(-1.0).cwiseMin(1.0);
-
-    // 3. Compute G and H matrices
-    MatrixXd G = computeG(cosAng, iStiffness, iNLegendreTerms);
-    MatrixXd H = computeH(cosAng, iStiffness, iNLegendreTerms);
-
-    // 4. Regularise G: G(i,i) += lambda²
-    for (int i = 0; i < nCh; ++i)
-        G(i, i) += dLambda2;
-
-    // 5. Invert G
-    MatrixXd Gi = G.inverse();
-
-    // Column sums of Gi
-    VectorXd TC = Gi.colwise().sum();
-    double sgi = TC.sum();
-
-    // 6. Build CSD transform
-    // Z = I - (1/n) * ones: average-reference the identity
-    MatrixXd Z = MatrixXd::Identity(nCh, nCh);
-    Z.array() -= 1.0 / static_cast<double>(nCh);
-
-    // Cp2 = Gi * Z
-    MatrixXd Cp2 = Gi * Z;
-
-    // c02 = (colwise sum of Cp2) / sgi
-    RowVectorXd c02 = Cp2.colwise().sum() / sgi;
-
-    // C2 = Cp2 - TC * c02
-    MatrixXd C2 = Cp2 - TC * c02;
-
-    // Transform = (C2^T * H)^T / R^2 = H^T * C2 / R^2
-    MatrixXd X = (H.transpose() * C2) / (dSphereRadius * dSphereRadius);
-
-    return X;
-}
-
-//=============================================================================================================
-
-SurfaceLaplacian SurfaceLaplacian::compute(const MatrixXd& matInput,
-                                           const MatrixX3d& matPositions,
-                                           double dLambda2,
-                                           int iStiffness,
-                                           int iNLegendreTerms,
-                                           double dSphereRadius)
-{
     SurfaceLaplacian result;
-
-    if (matInput.rows() != matPositions.rows()) {
-        Log::warning("[SurfaceLaplacian::compute] Data rows {} != position rows {}", matInput.rows(), matPositions.rows());
-        return result;
+    result.matTransform = computeTransform(matPositions, dLambda2, stiffness, iNLegendreTerms, dSphereRadius, sphereCenter);
+    if (!result.matTransform.size()) {
+        return {};
     }
-
-    result.matTransform = computeTransform(matPositions, dLambda2, iStiffness,
-                                           iNLegendreTerms, dSphereRadius);
-
-    if (result.matTransform.size() == 0)
-        return result;
-
-    // Apply transform: CSD_data = X * data
-    result.matData = result.matTransform * matInput;
-
+    result.matData = Matrix<double>(matInput.extent(0), matInput.extent(1));
+    if (!linalg::matrix_product(result.matTransform.view(), matInput, result.matData.view()) || !all_finite(result.matData)) {
+        return {};
+    }
     return result;
 }

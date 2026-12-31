@@ -11,9 +11,8 @@ add_executable(${PROJECT_NAME} ${SOURCES})
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
     mne_base
-    mne_core
+    mne_math
     mne_dsp
-    Eigen3::Eigen
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

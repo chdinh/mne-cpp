@@ -262,28 +262,41 @@ int main()
                  "bipolar = LH1 - LH2, LH2 - LH3; average reference sums to zero");
 
     //! [surface_laplacian_compute]
-    MatrixX3d electrodes(8, 3); // head coordinates in metres, on a 9 cm sphere
-    electrodes << 0.0, 0.0, 0.09,
-        0.05785088487178853, 0.0, 0.06894399988070801,
-        0.0, 0.05785088487178853, 0.06894399988070801,
-        -0.05785088487178853, 0.0, 0.06894399988070801,
-        0.0, -0.05785088487178853, 0.06894399988070801,
-        0.0626727816288017, 0.0626727816288017, 0.015628335990023737,
-        -0.0626727816288017, 0.0626727816288017, 0.015628335990023737,
-        -0.06267278162880172, -0.0626727816288017, 0.015628335990023737;
-    MatrixXd eeg(8, 10);
-    for (int k = 0; k < 8; ++k) {
-        for (int t = 0; t < 10; ++t) {
-            eeg(k, t) = std::sin(t * (k + 1) * 0.3);
+    // Head coordinates in metres on a 9 cm sphere, one XYZ triple per sensor.
+    constexpr std::array<Vec3<double>, 8> locations{{{0.0, 0.0, 0.09},
+                                                     {0.05785088487178853, 0.0, 0.06894399988070801},
+                                                     {0.0, 0.05785088487178853, 0.06894399988070801},
+                                                     {-0.05785088487178853, 0.0, 0.06894399988070801},
+                                                     {0.0, -0.05785088487178853, 0.06894399988070801},
+                                                     {0.0626727816288017, 0.0626727816288017, 0.015628335990023737},
+                                                     {-0.0626727816288017, 0.0626727816288017, 0.015628335990023737},
+                                                     {-0.06267278162880172, -0.0626727816288017, 0.015628335990023737}}};
+    mne::Matrix<double> electrodes(locations.size(), 3), eeg(locations.size(), 10);
+    for (std::size_t k = 0; k < locations.size(); ++k) {
+        for (std::size_t xyz = 0; xyz < 3; ++xyz) {
+            electrodes[k, xyz] = locations[k][xyz];
+        }
+        for (std::size_t t = 0; t < eeg.extent(1); ++t) {
+            eeg[k, t] = 1e-6 * std::sin(static_cast<double>(t * (k + 1)) * .3); // volts
         }
     }
     const SurfaceLaplacian csd = SurfaceLaplacian::compute(eeg, electrodes, 1e-5, 4, 50, 0.09);
     //! [surface_laplacian_compute]
     // mne.preprocessing.compute_current_source_density(sphere=(0, 0, 0, 0.09), lambda2=1e-5, stiffness=4), sample 3
-    VectorXd mneCsd(8);
-    mneCsd << 984.4089021671608, 1280.7679646395302, 457.7070056428769, -775.4476983026417,
-        -977.028371298518, -378.06791643722704, -311.9232346310464, 211.576727857144;
-    const double csdErr = (csd.matData.col(3) - mneCsd).cwiseAbs().maxCoeff() / mneCsd.cwiseAbs().maxCoeff();
+    const std::vector<double> mneCsd{984.4089021671608, 1280.7679646395302, 457.7070056428769, -775.4476983026417,
+                                     -977.028371298518, -378.06791643722704, -311.9232346310464, 211.576727857144};
+    if (csd.matData.extent(0) != locations.size() || csd.matData.extent(1) != eeg.extent(1)) {
+        std::println("Check EEG sensor coordinates and sphere radius in metres.");
+        return EXIT_FAILURE;
+    }
+    std::vector<double> sample(locations.size());
+    double error = 0.0, scale = 0.0;
+    for (std::size_t k = 0; k < locations.size(); ++k) {
+        sample[k] = csd.matData[k, 3] * 1e6; // V/m² to µV/m² for plotting
+        error = std::max(error, std::abs(sample[k] - mneCsd[k]));
+        scale = std::max(scale, std::abs(mneCsd[k]));
+    }
+    const double csdErr = error / scale;
     ok &= expect(csdErr < 1e-6, std::format("surface Laplacian = mne compute_current_source_density (relative error {:g})", csdErr));
 
     const viz::FontTextMetrics metrics(viz::FontLibrary::shared());
@@ -350,6 +363,7 @@ int main()
     viz::LineChart xdawnChart;
     xdawnChart.set_title("xDAWN spatial pattern");
     xdawnChart.set_x_label("channel");
+    xdawnChart.set_y_label("normalized weight");
     xdawnChart.add_series(channelAxis, signedPattern, "xDAWN", viz::Color{20, 90, 180});
     std::vector<double> plantedPattern(plantedAmplitude.begin(), plantedAmplitude.end());
     for (double& weight : plantedPattern) {
@@ -359,8 +373,9 @@ int main()
     viz::LineChart csdChart;
     csdChart.set_title("Surface Laplacian at sample 3");
     csdChart.set_x_label("electrode");
-    csdChart.add_series(values(RowVectorXd::LinSpaced(8, 0.0, 7.0)), {csd.matData.col(3).data(), csd.matData.col(3).data() + 8}, "MNE-CPP", viz::Color{20, 90, 180});
-    csdChart.add_series(values(RowVectorXd::LinSpaced(8, 0.0, 7.0)), {mneCsd.data(), mneCsd.data() + mneCsd.size()}, "MNE-Python", truthColor, viz::LineStyle::Dash);
+    csdChart.set_y_label("CSD (µV/m²)");
+    csdChart.add_series(values(RowVectorXd::LinSpaced(8, 0.0, 7.0)), sample, "MNE-CPP", viz::Color{20, 90, 180});
+    csdChart.add_series(values(RowVectorXd::LinSpaced(8, 0.0, 7.0)), mneCsd, "MNE-Python", truthColor, viz::LineStyle::Dash);
     viz::DisplayList patterns{960, 460, viz::Color::white(), {}};
     place(patterns, xdawnChart.render(480, 460, metrics, font), 0.0, 0.0);
     place(patterns, csdChart.render(480, 460, metrics, font), 480.0, 0.0);
