@@ -103,7 +103,7 @@ void TestIoRawWriter::initTestCase()
 void TestIoRawWriter::viewsBlocks()
 {
     MatrixXd columnMajor(3, 5);
-    Matrix<float, Dynamic, Dynamic, RowMajor> rowMajor(3, 5);
+    Eigen::Matrix<float, Dynamic, Dynamic, RowMajor> rowMajor(3, 5);
     for (Index c = 0; c < 3; ++c) {
         for (Index s = 0; s < 5; ++s) {
             columnMajor(c, s) = static_cast<double>(10 * c + s);
@@ -215,7 +215,7 @@ void TestIoRawWriter::appendsStoredValues()
     for (ChannelInfo& ch : source.info.chs) {
         ch.cal = 1e-7f;
     }
-    Matrix<std::int16_t, Dynamic, Dynamic> stored(source.info.nchan, 20000);
+    Eigen::Matrix<std::int16_t, Dynamic, Dynamic> stored(source.info.nchan, 20000);
     for (Index c = 0; c < stored.rows(); ++c) {
         for (Index s = 0; s < stored.cols(); ++s) {
             stored(c, s) = static_cast<std::int16_t>((s * 37 + c * 1009) % 65536 - 32768);
