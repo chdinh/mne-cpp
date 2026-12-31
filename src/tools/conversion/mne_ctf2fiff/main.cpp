@@ -33,6 +33,9 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
+#include <numbers>
+#include <numeric>
 #include <cmath>
 #include <limits>
 #include <cstdint>
@@ -91,6 +94,7 @@ struct CtfSensorInfo
     char name[CTF_SENSOR_NAME_SIZE];
     int sensorType;
     int nCoils;
+    int compensationGrade;
     CtfCoilPos coils[CTF_MAX_COILS];
     double properGain; // sensor gain
     double qGain;      // electronics gain
@@ -232,6 +236,7 @@ static bool parseRes4(CtfDatasetInfo& info)
     for (CtfSensorInfo& sen : info.sensors)
         ds.readRaw(sen.name, CTF_SENSOR_NAME_SIZE);
 
+    std::optional<int> primaryGrade;
     for (CtfSensorInfo& sen : info.sensors) {
         const std::uint64_t startPos = ds.pos();
 
@@ -243,8 +248,18 @@ static bool parseRes4(CtfDatasetInfo& info)
         sen.ioGain = ds.read<double>();
         sen.ioOffset = ds.read<double>();
 
-        sen.nCoils = std::clamp(static_cast<int>(ds.read<std::int16_t>()), 0, CTF_MAX_COILS);
-        ds.skip(2 + 4); // gradiometer order, padding
+        sen.nCoils = ds.read<std::int16_t>();
+        sen.compensationGrade = ds.read<std::int16_t>();
+        ds.skip(4);
+        if (sen.nCoils < 0 || sen.nCoils > CTF_MAX_COILS)
+            return false;
+        if (sen.sensorType == CTF_SEN_TYPE_MEG) {
+            if (primaryGrade && *primaryGrade != sen.compensationGrade) {
+                Log::critical("Inconsistent CTF compensation grades on primary sensors.");
+                return false;
+            }
+            primaryGrade = sen.compensationGrade;
+        }
 
         // Coil records: position (cm), padding, normal, padding, turns, padding, area (cm^2)
         for (int j = 0; j < sen.nCoils; ++j) {
@@ -325,7 +340,88 @@ static bool readMeg4Data(const CtfDatasetInfo& info, MatrixXd& data)
 // Map CTF sensor type to FIFF channel kind
 //=============================================================================================================
 
-static void mapCtfToFiff(const CtfSensorInfo& sen, ChannelInfo& ch)
+// CTF stores the coil table in its own device frame. FIFF uses the Neuromag
+// device frame. Only points receive the 19 cm translation (MNE-Python T4).
+static bool ctf_meg_geometry(const CtfSensorInfo& sensor, ChannelInfo& channel)
+{
+    using Axis = std::array<double, 3>;
+    if (sensor.nCoils < 1 || sensor.compensationGrade < 0)
+        return false;
+    const auto& coil = sensor.coils[0];
+    Axis origin{coil.x, coil.y, coil.z};
+    Axis z{coil.ox, coil.oy, coil.oz};
+    const auto norm = [](const Axis& v) {
+        return std::hypot(v[0], v[1], v[2]);
+    };
+    const auto dot = [](const Axis& a, const Axis& b) {
+        return std::inner_product(a.begin(), a.end(), b.begin(), 0.0);
+    };
+    const auto size = norm(z);
+    const double radius = norm(origin);
+    if (!std::isfinite(size) || size < 1e-3 || !std::isfinite(radius) || radius < 1e-3)
+        return false;
+    for (double& component : z)
+        component *= (sensor.properGain > 0 ? -1.0 : 1.0) / size;
+
+    Axis x{};
+    bool transverse = false;
+    if (sensor.sensorType == CTF_SEN_TYPE_REF_GRAD) {
+        if (sensor.nCoils < 2)
+            return false;
+        const auto& other = sensor.coils[1];
+        Axis baseline{coil.x - other.x, coil.y - other.y, coil.z - other.z};
+        const double separation = norm(baseline);
+        if (!std::isfinite(separation) || separation == 0)
+            return false;
+        for (double& value : baseline)
+            value /= separation;
+        transverse = std::abs(dot(baseline, z)) < 1e-3;
+        if (transverse) {
+            channel.chpos.coil_type = FIFFV_COIL_CTF_REF_GOFF;
+            for (std::size_t i = 0; i < 3; ++i)
+                origin[i] -= separation * baseline[i] / 2;
+            x = baseline;
+        }
+    }
+    if (!transverse) {
+        // Match the in-plane axis convention of the CTF reader. Fall back
+        // to an orthogonal seed for a normal parallel to a negative axis.
+        std::size_t axis = 0;
+        if (std::abs(size - std::abs(coil.oz)) >= 1e-5) {
+            axis = static_cast<std::size_t>(std::min_element(z.rbegin(), z.rend()).base() - z.begin() - 1);
+            if (std::abs(z[axis]) == 1.0)
+                axis = (axis + 1) % 3;
+        }
+        x[axis] = 1;
+        const double projection = dot(z, x);
+        for (std::size_t i = 0; i < 3; ++i)
+            x[i] -= projection * z[i];
+        const double length = norm(x);
+        if (!(length > 0))
+            return false;
+        for (double& value : x)
+            value /= length;
+    }
+    const Axis y{z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
+    if (norm(origin) > std::numeric_limits<float>::max())
+        return false;
+    const auto rotate = [](const Axis& v, auto& out, double offset = 0) {
+        out(0) = static_cast<float>((v[0] - v[1]) / std::numbers::sqrt2);
+        out(1) = static_cast<float>((v[0] + v[1]) / std::numbers::sqrt2);
+        out(2) = static_cast<float>(v[2] + offset);
+    };
+    rotate(origin, channel.chpos.r0, 0.19);
+    rotate(x, channel.chpos.ex);
+    rotate(y, channel.chpos.ey);
+    rotate(z, channel.chpos.ez);
+    channel.chpos.coil_type |= sensor.compensationGrade << 16;
+    channel.coord_frame = FIFFV_COORD_DEVICE;
+    return channel.chpos.r0.allFinite();
+}
+
+//=============================================================================================================
+
+static bool mapCtfToFiff(const CtfSensorInfo& sen, ChannelInfo& ch)
 {
     ch.ch_name = mne::latin1_to_utf8(std::string_view(sen.name, strnlen(sen.name, CTF_SENSOR_NAME_SIZE)));
 
@@ -368,20 +464,14 @@ static void mapCtfToFiff(const CtfSensorInfo& sen, ChannelInfo& ch)
             break;
     }
 
-    // Set coil location from first coil
-    if (sen.nCoils > 0) {
-        // FIFF loc: r0(3), ex(3), ey(3), ez(3) = 12 values
-        ch.chpos.r0(0) = sen.coils[0].x;
-        ch.chpos.r0(1) = sen.coils[0].y;
-        ch.chpos.r0(2) = sen.coils[0].z;
-        // Orientation as ez
-        ch.chpos.ez(0) = sen.coils[0].ox;
-        ch.chpos.ez(1) = sen.coils[0].oy;
-        ch.chpos.ez(2) = sen.coils[0].oz;
-    }
+    // Only device-frame MEG geometry is available without a head transform.
+    // CTF head coordinates must never masquerade as FIFF head positions.
+    if ((ch.kind == FIFFV_MEG_CH || ch.kind == FIFFV_REF_MEG_CH) && !ctf_meg_geometry(sen, ch))
+        return false;
 
     ch.cal = 1.0;
     ch.range = 1.0;
+    return true;
 }
 
 //=============================================================================================================
@@ -499,7 +589,9 @@ int main(int argc, char* argv[])
         ChannelInfo ch;
         ch.scanNo = c + 1;
         ch.logNo = c + 1;
-        mapCtfToFiff(info.sensors[c], ch);
+        if (!mapCtfToFiff(info.sensors[c], ch)) {
+            return parser.fail("format", std::format("Invalid CTF device coil geometry or compensation grade for channel {} ({}).", c + 1, ch.ch_name));
+        }
         fiffInfo.chs.push_back(ch);
         fiffInfo.ch_names.push_back(ch.ch_name);
     }

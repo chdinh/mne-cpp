@@ -65,6 +65,15 @@ check("ctf names", raw.ch_names == ctf["ch_names"])
 check("ctf sfreq", raw.info["sfreq"] == ctf["sfreq"])
 check("ctf kinds", [ch["kind"] for ch in raw.info["chs"]] == ctf["kinds"])
 check("ctf data", close(raw.get_data(), ctf["data"], atol=1e-20))
+source = mne.io.read_raw_ctf(HERE / "synth.ds", verbose="error")
+check("ctf no invented head transform", raw.info["dev_head_t"] is None and source.info["dev_head_t"] is None)
+for idx in mne.pick_types(source.info, meg=True, ref_meg=True, exclude=[]):
+    expected = source.info["chs"][idx]
+    observed = raw.info["chs"][idx]
+    name = expected["ch_name"]
+    check(f"{name} coil type", observed["coil_type"] == expected["coil_type"])
+    check(f"{name} frame", observed["coord_frame"] == expected["coord_frame"] == FIFF.FIFFV_COORD_DEVICE)
+    check(f"{name} device origin and axes", close(observed["loc"], expected["loc"], rtol=0, atol=1e-7))
 
 # mne_convert_ctf_markers: the events of the read_raw_ctf annotations
 events = mne.read_events(out("ctf-eve.txt"))

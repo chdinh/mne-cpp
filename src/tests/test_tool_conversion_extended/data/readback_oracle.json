@@ -3,7 +3,7 @@
  "mne": "1.13.2",
  "files": {
   "mnecpp_ctf_raw.fif": {
-   "sha256": "5cb92b7945767a71677a78b257634fc4b6ceb200d9378f17d5586a49f9132a18"
+   "sha256": "20aa90d4aee321cb2738374035e146b9cfafd60563f5c0ba5714192a0939d0c9"
   },
   "mnecpp_ctf-eve.txt": {
    "sha256": "eca72db85b3e7b24d40b05c8fbbe43456c443d6251411e6ec5fc785415b25454"

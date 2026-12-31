@@ -195,11 +195,29 @@ void TestToolConversionExtended::testCtfChannelMappingAndData()
     sensor.ioGain = 10.0;
 
     ChannelInfo channel;
-    mapCtfToFiff(sensor, channel);
+    MNE_VERIFY(mapCtfToFiff(sensor, channel));
     MNE_COMPARE(channel.ch_name, std::string("MLC11"));
     MNE_COMPARE(channel.kind, FIFFV_MEG_CH);
     MNE_COMPARE(channel.chpos.coil_type, FIFFV_COIL_CTF_GRAD);
-    MNE_COMPARE(channel.chpos.r0, Vector3f(1.0f, 2.0f, 3.0f));
+    MNE_COMPARE(channel.coord_frame, FIFFV_COORD_DEVICE);
+    MNE_COMPARE(channel.chpos.r0, Vector3f(-0.70710678f, 2.12132034f, 3.19f));
+    MNE_COMPARE(channel.chpos.ez, Vector3f(0, 0, -1));
+
+    auto reference = sensor;
+    reference.sensorType = CTF_SEN_TYPE_REF_GRAD;
+    reference.coils[1] = {0.96, 2.0, 3.0, 0.0, 0.0, 1.0, 0.01};
+    MNE_VERIFY(mapCtfToFiff(reference, channel));
+    MNE_COMPARE(channel.chpos.coil_type, FIFFV_COIL_CTF_REF_GOFF);
+    MNE_COMPARE(channel.chpos.r0, Vector3f(-0.72124892f, 2.10717821f, 3.19f));
+    MNE_COMPARE(channel.chpos.ex, Vector3f(0.70710678f, 0.70710678f, 0));
+    MNE_COMPARE(channel.chpos.ey, Vector3f(0.70710678f, -0.70710678f, 0));
+    reference.coils[1] = reference.coils[0];
+    MNE_VERIFY(!mapCtfToFiff(reference, channel));
+    reference = sensor;
+    reference.coils[0].oz = 0;
+    MNE_VERIFY(!mapCtfToFiff(reference, channel));
+    reference.coils[0].oz = std::numeric_limits<double>::quiet_NaN();
+    MNE_VERIFY(!mapCtfToFiff(reference, channel));
 
     const std::string meg4Path = mne::utf8_from_path(m_tempDir.file_path("synthetic.meg4"));
     mne::test::BinaryFileWriter meg4(meg4Path, std::endian::big);
@@ -838,8 +856,24 @@ void TestToolConversionExtended::testCtf2FiffMatchesReadRawCtf()
         MNE_COMPARE(ch.chpos.coil_type, ctf["coil_types"].to_array()[c].to_int());
         MNE_COMPARE(ch.unit, ctf["units"].to_array()[c].to_int());
         // The coil location stays in the CTF device frame (read_raw_ctf moves it to the Neuromag device frame)
-        MNE_VERIFY((ch.chpos.r0.cast<double>() - r0.row(c).transpose()).norm() < 1e-7);
-        MNE_VERIFY((ch.chpos.ez.cast<double>() - ez.row(c).transpose()).norm() < 1e-7);
+        // The committed r0 and ez describe the original CTF device table.
+        // Transform the independent reference, including positive-gain polarity.
+        if (c < 4) {
+            const auto device = [](double x, double y, double z) {
+                return Vector3d((x - y) / std::sqrt(2.0), (x + y) / std::sqrt(2.0), z);
+            };
+            const auto position = device(r0(c, 0), r0(c, 1), r0(c, 2) + .19);
+            const auto normal = device(ez(c, 0), ez(c, 1), ez(c, 2));
+            const double polarity = (c == 1 || c == 3) ? -1.0 : 1.0;
+            MNE_COMPARE(ch.coord_frame, FIFFV_COORD_DEVICE);
+            MNE_VERIFY((ch.chpos.r0.cast<double>() - position).norm() < 1e-7);
+            MNE_VERIFY((ch.chpos.ez.cast<double>() - polarity * normal).norm() < 1e-7);
+            MNE_VERIFY((ch.chpos.ex.cast<double>() - device(1, 0, 0)).norm() < 1e-7);
+            MNE_VERIFY((ch.chpos.ey.cast<double>() - polarity * device(0, ez(c, 2), -ez(c, 1))).norm() < 1e-7);
+        } else {
+            MNE_VERIFY((ch.chpos.r0.cast<double>() - r0.row(c).transpose()).norm() < 1e-7);
+            MNE_VERIFY((ch.chpos.ez.cast<double>() - ez.row(c).transpose()).norm() < 1e-7);
+        }
     }
 
     // Keep just the first coil record for MLC11. MNE-Python 1.13.2 still reads it as a type-5
@@ -890,6 +924,36 @@ void TestToolConversionExtended::testCtf2FiffErrors()
     MNE_VERIFY2(log.contains("Invalid res4 header"), log);
     MNE_VERIFY(std::filesystem::remove(m_tempDir.file_path("short.ds/short.res4")));
     MNE_VERIFY(mne::test::copy_file(dataPath("synth.ds/synth.res4"), outPath("short.ds/short.res4")));
+    const auto header = outPath("short.ds/short.res4");
+    const auto recording = outPath("short.ds/short.meg4");
+    for (const auto& file : {header, recording}) {
+        const auto before = mne::test::read_file(file);
+        MNE_VERIFY(before);
+        MNE_COMPARE(runTool("mne_ctf2fiff", {"--ds", outPath("short.ds"), "--out", file}, &log), 1);
+        MNE_VERIFY2(log.contains("distinct"), log);
+        MNE_VERIFY(mne::test::read_file(file) == before);
+    }
+    const auto original = mne::test::read_file(header);
+    MNE_VERIFY(original);
+    const auto names = original->find("MLC11");
+    MNE_VERIFY(names != std::string::npos);
+    const auto first = names + 7 * CTF_SENSOR_NAME_SIZE;
+    auto invalid = *original;
+    invalid.replace(first + 8, 8, 8, '\0'); // zero proper gain
+    MNE_VERIFY(writeText(header, invalid));
+    MNE_COMPARE(runTool("mne_ctf2fiff", {"--ds", outPath("short.ds"), "--out", outPath("bad.fif")}, &log), 1);
+    MNE_VERIFY2(log.contains("gain"), log);
+    invalid = *original;
+    invalid[first + 41] = CTF_MAX_COILS + 1;
+    MNE_VERIFY(writeText(header, invalid));
+    MNE_COMPARE(runTool("mne_ctf2fiff", {"--ds", outPath("short.ds"), "--out", outPath("bad.fif")}, &log), 1);
+    invalid = *original;
+    invalid[first + 43] = 1; // grade 1 for the first primary, grade 0 for the second
+    MNE_VERIFY(writeText(header, invalid));
+    MNE_COMPARE(runTool("mne_ctf2fiff", {"--ds", outPath("short.ds"), "--out", outPath("bad.fif")}, &log), 1);
+    MNE_VERIFY2(log.contains("compensation grades"), log);
+    MNE_VERIFY(!std::filesystem::exists(m_tempDir.file_path("bad.fif")));
+    MNE_VERIFY(writeText(header, *original));
     std::filesystem::resize_file(m_tempDir.file_path("short.ds/short.meg4"), 32);
     MNE_COMPARE(runTool("mne_ctf2fiff", {"--ds", outPath("short.ds"), "--out", outPath("x.fif")}, &log), 1);
     MNE_VERIFY2(log.contains("Cannot read all calibrated samples"), log);
