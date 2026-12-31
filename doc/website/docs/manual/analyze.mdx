@@ -1567,6 +1567,59 @@ cmake --build build/developer-dynamic --target bench_eeg_retrieval
 python scripts/ml/benchmark_eeg_retrieval.py --worker out/Release/tests/bench_eeg_retrieval --out build/image-benchmark.json src/tests/workflows/mne-analyze/eeg-retrieval-image.json
 ```
 
+##### Verify retrieval against original recordings
+
+With MNE-Python installed, pass a recording plan per participant as the final arguments to the
+same benchmark command. This path compares the independent presentation log with the recorded
+triggers before extracting EEG. It also checks the actual stimulus files against the hashes
+in the image manifest, presentation log and descriptor archive. Keep the data and reports private.
+
+```json
+{
+  "schema": "mne-cpp/eeg-image-recording-1",
+  "participant": 1,
+  "raw": "participant_raw.fif",
+  "channels": ["O1", "O2"],
+  "stim_channel": "STI 014",
+  "ignore_codes": [100],
+  "sfreq": 100,
+  "first_lag": 8,
+  "samples": 10,
+  "ridge": 2,
+  "images": "images.json",
+  "presentations": "presentations.json",
+  "descriptors": "fixed.npz"
+}
+```
+
+All paths are relative to the plan except image files, which are relative to the image manifest.
+Use your actual sample rate, lag, length and penalty. This example starts at +80 ms and extracts
+ten samples per channel. The recording must have good EEG channels in volts and a stimulus
+channel with integer events. Use one uninterrupted FIFF recording per participant. The benchmark
+applies no baseline correction, resampling or additional projections. Epochs must fit the
+recording, remain disjoint and avoid BAD and EDGE annotations.
+
+- Supply `images.json` as a list of objects with integer `id`, `concept` and positive trigger `code`,
+  Boolean `held_out`, image path `file` and lowercase hex `sha256` of that file. Keep each image
+  and its repetitions in exactly one split. Include gallery distractors as held out. Reusing an
+  ID or the same file bytes under two IDs is rejected.
+- Supply `presentations.json` as a chronological list of objects with `sample` on the original
+  acquisition clock including `first_samp`, `image` ID and displayed file `sha256`. Compare the
+  actual presentation log with the acquisition, without deriving the log from the triggers.
+  List unrelated trigger codes explicitly in `ignore_codes`. Every remaining trigger onset
+  and code must match the log and manifest exactly.
+- Supply a pickle-free descriptor NPZ with arrays `image_ids`, `source_sha256` (Unicode strings)
+  and `features`. Each descriptor row needs the corresponding ID and digest recorded during
+  feature extraction. The benchmark joins them by image ID, preserving the manifest order.
+
+The report records original samples and codes, repetition counts, input hashes, channel order
+and epoch positions. A shared trigger code across images cannot independently identify the
+stimulus. Check `unique_trigger_per_image` and audit the display log. File hashes alone cannot
+verify feature extraction, rule out transformed copies or establish physical display onset.
+Review those separately. Use the same input mode across the cohort.
+
+##### Benchmark previously extracted epochs
+
 For your own data, replace the final argument with one or more local image-split files and choose
 a new output path. Use the Analyze JSON format above or write a pickle-free NumPy archive. In this
 example `eeg_v` has shape trials × channels × samples. The epoch starts and image IDs refer to the

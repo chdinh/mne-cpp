@@ -4,7 +4,7 @@
 #   Christoph Dinh <christoph.dinh@mne-cpp.org>
 """Compare native EEG image retrieval on paired image and concept splits for local participants.
 
-Inputs are Analyze EEG image manifests or pickle-free NPZ archives. Nothing is downloaded.
+Inputs are raw recording plans, Analyze EEG image manifests or pickle-free NPZ archives. Nothing is downloaded.
 See the Analyze manual for array shapes, participant assumptions and interpretation.
 """
 
@@ -50,13 +50,20 @@ def load(path):
             data = {key: archive[key] for key in KEYS}
     else:
         doc = json.loads(path.read_text(encoding="utf-8"))
-        require(doc["schema"] == "mne-analyze/eeg-image-retrieval-1" and doc["split"] == "image",
-                "Supply an image-split Analyze EEG manifest. The concept split is derived automatically.")
-        data = {key: np.asarray(doc[key]) for key in KEYS[:6]}
-        for src, columns in (("images", {"image_ids": "id", "concept_ids": "concept", "features": "features"}),
-                             ("trials", {"begin": "begin", "trial_ids": "image", "held_out": "held_out", "eeg": "data"})):
-            for key, name in columns.items():
-                data[key] = np.asarray([row[name] for row in doc[src]])
+        if doc["schema"] == "mne-cpp/eeg-image-recording-1":
+            if __package__:
+                from .eeg_image_recording import recording
+            else:
+                from eeg_image_recording import recording
+            data = recording(path.parent, doc, sha256)
+        else:
+            require(doc["schema"] == "mne-analyze/eeg-image-retrieval-1" and doc["split"] == "image",
+                    "Supply an image-split Analyze EEG manifest. The concept split is derived automatically.")
+            data = {key: np.asarray(doc[key]) for key in KEYS[:6]}
+            for src, columns in (("images", {"image_ids": "id", "concept_ids": "concept", "features": "features"}),
+                                 ("trials", {"begin": "begin", "trial_ids": "image", "held_out": "held_out", "eeg": "data"})):
+                for key, name in columns.items():
+                    data[key] = np.asarray([row[name] for row in doc[src]])
     for key in ("participant", "image_ids", "concept_ids", "trial_ids"):
         x = data[key]
         require(x.dtype.kind in "iu" and x.size and x.min() >= 0 and x.max() <= 2**32 - 1, f"Use unsigned 32-bit {key}")
@@ -259,6 +266,12 @@ def cohort_summary(controls, draws, seed):
     return result
 
 
+def held_out_fingerprint(data):
+    """Trial reordering or new training data cannot create an independent held-out participant."""
+    hashes = [hashlib.sha256(data["eeg"][i]).digest() for i in np.flatnonzero(data["held_out"])]
+    return hashlib.sha256(b"".join(sorted(hashes))).digest()
+
+
 def benchmark(program, inputs, draws, seed):
     require(draws > 0 and seed >= 0, "Use positive draws and a nonnegative seed")
     report = {"schema": "mne-cpp/eeg-image-benchmark-1", "reviewed": False, "draws": draws, "seed": seed,
@@ -267,16 +280,27 @@ def benchmark(program, inputs, draws, seed):
               "control": "Shared gallery label permutations. One-sided plus-one Monte Carlo p, unadjusted."}
     participants = set()
     recordings = set()
+    raw_files = set()
     controls = []
     for path in inputs:
         data = load(path)
         participant = data["participant"]
         require(participant not in participants, f"Duplicate participant {participant}")
         participants.add(participant)
-        fingerprint = hashlib.sha256(data["eeg"]).digest()
-        require(fingerprint not in recordings, "Identical EEG arrays cannot count as independent participants")
+        fingerprint = held_out_fingerprint(data)
+        require(fingerprint not in recordings, "Identical held-out EEG cannot count as independent participants")
         recordings.add(fingerprint)
         current = {"participant": participant, "input_sha256": sha256(path)}
+        current["trial_image_ids"] = data["trial_ids"].tolist()
+        current["epoch_begin"] = data["begin"].tolist()
+        current["held_out"] = data["held_out"].tolist()
+        targets, counts = np.unique(data["trial_ids"][data["held_out"]], return_counts=True)
+        current["test_repetitions"] = {str(k): int(n) for k, n in zip(targets, counts)}
+        if "provenance" in data:
+            provenance = current["provenance"] = data["provenance"]
+            require(raw_files.isdisjoint(provenance["raw_sha256"]), "Raw recording reused across participants")
+            raw_files.update(provenance["raw_sha256"])
+            provenance["image_ids"] = data["image_ids"].tolist()
         paired = {}
         for split in SPLITS:
             strict = split == "concept"
@@ -287,6 +311,8 @@ def benchmark(program, inputs, draws, seed):
                         "gallery_sha256": hashlib.sha256(data["features"][mask]).hexdigest(),
                         "sfreq": data["sfreq"], "unit": data["unit"], "channels": data["channels"].tolist(),
                         "first_lag": data["first_lag"], "samples": data["eeg"].shape[2], "ridge": data["ridge"]}
+            if "provenance" in data:
+                settings["gallery_source_sha256"] = np.asarray(provenance["source_sha256"])[mask].tolist()
             require(settings == report.setdefault("protocol", settings), "Use the same gallery, channels, epoch timing and penalty across participants")
             with tempfile.TemporaryDirectory(prefix="mne-eeg-retrieval-") as directory:
                 folder = Path(directory)
@@ -308,7 +334,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="New local JSON report")
     parser.add_argument("--draws", type=int, default=2000, help="Bootstrap and permutation draws (default 2000)")
     parser.add_argument("--seed", type=int, default=20261231)
-    parser.add_argument("inputs", type=Path, nargs="+", help="One image-split Analyze JSON or NPZ per participant")
+    parser.add_argument("inputs", type=Path, nargs="+", help="One raw recording plan, image-split Analyze JSON or NPZ per participant")
     args = parser.parse_args()
     try:
         require(not args.out.exists(), f"{args.out} already exists. Choose a new report path.")
@@ -317,7 +343,7 @@ def main():
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with args.out.open("x", encoding="utf-8") as output:
             output.write(encoded + "\n")
-    except (OSError, KeyError, ValueError, TypeError, AssertionError, OverflowError, np.linalg.LinAlgError, zipfile.BadZipFile) as error:
+    except (OSError, ImportError, KeyError, ValueError, TypeError, AssertionError, OverflowError, RuntimeError, np.linalg.LinAlgError, zipfile.BadZipFile) as error:
         print(f"Benchmark failed: {error}", file=sys.stderr)
         return 1
     print(f"NumPy parity verified for {len(args.inputs)} participant(s). Report: {args.out}")
