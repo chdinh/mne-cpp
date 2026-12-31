@@ -894,6 +894,8 @@ void TestDipoleFitPython::commandLineRejects_data()
     row("magreg negative", {"--magreg", "-0.1"}, "Regularization value should be positive and smaller than one.");
     row("gradreg above one", {"--gradreg", "2"}, "Regularization value should be positive and smaller than one.");
     row("reg above one", {"--reg", "2"}, "Regularization value should be positive and smaller than one.");
+    row("tstep overflow", {"--tstep", "1e90"}, "Incomprehensible tstep: 1e90");
+    row("tstep zero", {"--tstep", "0"}, "Time step should be positive");
     row("tstep negative", {"--tstep", "-1"}, "Time step should be positive");
     row("integ zero", {"--integ", "0"}, "Integration time should be positive.");
     row("set zero", {"--set", "0"}, "Data set number must be > 0");

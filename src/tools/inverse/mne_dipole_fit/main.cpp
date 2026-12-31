@@ -25,6 +25,9 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <string_view>
 
@@ -64,8 +67,8 @@ CommandLineParser describing_parser()
     flag("meg", "Fit to the MEG channels.");
     flag("eeg", "Fit to the EEG channels.");
     value("tmin", "Start of the fits, ms.", "time", CommandLineValueInfo::number());
-    value("tmax", "End of the fits, ms.", "time", CommandLineValueInfo::number());
-    value("tstep", "Time between fits, ms (default one sample).", "time", CommandLineValueInfo::number(0.0));
+    value("tmax", "Exclusive end of the fits, ms.", "time", CommandLineValueInfo::number());
+    value("tstep", "Positive time between fits, ms (default one sample).", "time", CommandLineValueInfo::number(0.0));
     value("integ", "Integration time of each fit, ms (default 0).", "time", CommandLineValueInfo::number(0.0));
     value("bmin", "Start of the baseline, ms (evoked responses).", "time", CommandLineValueInfo::number());
     value("bmax", "End of the baseline, ms (evoked responses).", "time", CommandLineValueInfo::number());
@@ -106,6 +109,20 @@ CommandLineParser describing_parser()
     value("dip", "Dipoles in mrilab's text format.", "file", CommandLineValueInfo::output_file());
     value("bdip", "Dipoles in xfit's binary format.", "file", CommandLineValueInfo::output_file());
     flag("verbose", "Report every fit.");
+    const JSONObject number{{"type", "number"}};
+    const JSONObject vector{{"type", "array"}, {"items", number}, {"minItems", 3}, {"maxItems", 3}};
+    const JSONObject strings{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}, {"minItems", 1}, {"maxItems", 2}};
+    const JSONObject properties{{"files", strings},
+                                {"fits", JSONObject{{"type", "integer"}, {"minimum", 1}}},
+                                {"coordinate_frame", JSONObject{{"type", "string"}, {"enum", JSONArray{"head"}}}},
+                                {"first_time_s", number},
+                                {"last_time_s", number},
+                                {"best_time_s", number},
+                                {"best_position_m", vector},
+                                {"best_moment", vector},
+                                {"moment_unit", JSONObject{{"type", "string"}, {"enum", JSONArray{"A m", "A m^2"}}}},
+                                {"best_goodness", number}};
+    parser.add_json_option(JSONObject{{"type", "object"}, {"properties", properties}, {"required", JSONArray::from_string_list(properties.keys())}});
     return parser;
 }
 
@@ -125,43 +142,80 @@ CommandLineParser describing_parser()
  */
 int main(int argc, char* argv[])
 {
-    // MNE-C's parser reads the options; the declared ones describe them
+    auto parser = describing_parser();
     for (int i = 1; i < argc; ++i) {
-        if (std::string_view(argv[i]) == "--describe-json") {
-            describing_parser().process(argc, argv, "mne_dipole_fit", MNE_CPP_VERSION);
-            return 0;
+        const std::string_view option(argv[i]);
+        if (option == "--describe-json" || option == "--json") {
+            parser.process(argc, argv, "mne_dipole_fit", MNE_CPP_VERSION);
+            // The original parser owns all fitting options, including repeated projections.
+            std::move(argv + i + 1, argv + argc + 1, argv + i);
+            --argc;
+            break;
         }
     }
     DipoleFitSettings settings(&argc, argv);
-    if (settings.measname.empty() || (!settings.include_meg && !settings.include_eeg)) {
-        return 1;
+    if (argc != 1 || settings.measname.empty() || (!settings.include_meg && !settings.include_eeg)) {
+        return parser.fail("usage", "Check the fitting options. Supply --meas and at least one of --meg or --eeg.");
     }
     if (settings.dipname.empty() && settings.bdipname.empty()) {
-        Log::critical("Output file name missing. Please use the --dip or --bdip options to do this.");
-        return 1;
+        return parser.fail("usage", "Choose an output with --dip or --bdip.");
     }
-    if (!std::ifstream(mne::path_from_utf8(settings.measname)).is_open()) {
-        Log::critical("Measurement data file is not readable: {}", settings.measname);
-        return 1;
+    if (!std::ifstream(path_from_utf8(settings.measname)).is_open()) {
+        return parser.fail("io_error", "Measurement data file is not readable: " + settings.measname);
+    }
+    const auto overlaps = [](const std::string& a, const std::string& b) {
+        if (a.empty() || b.empty()) {
+            return false;
+        }
+        const auto first = path_from_utf8(a);
+        const auto second = path_from_utf8(b);
+        std::error_code error;
+        return first.lexically_normal() == second.lexically_normal() || std::filesystem::equivalent(first, second, error);
+    };
+    if (overlaps(settings.measname, settings.dipname) || overlaps(settings.measname, settings.bdipname) || overlaps(settings.dipname, settings.bdipname)) {
+        return parser.fail("usage", "Use distinct paths for the measurement, text and binary files.");
     }
 
     DipoleFit dipFit(&settings);
     const Dipole set = dipFit.calculateFit();
-    if (set.size() == 0) {
-        Log::critical("Dipole fitting failed: no dipoles were fitted.");
-        return 1;
+    const ECD* first = nullptr;
+    const ECD* last = nullptr;
+    const ECD* best = nullptr;
+    int count = 0;
+    for (int i = 0; i < set.size(); ++i) {
+        const auto& fit = set[i];
+        if (!fit.valid) {
+            continue;
+        }
+        if (!std::isfinite(fit.time) || !std::isfinite(fit.good) || !fit.rd.allFinite() || !fit.Q.allFinite()) {
+            return parser.fail("numerical_error", "A dipole contains non-finite values. Check the sensor data, geometry and noise covariance.");
+        }
+        if (!first) {
+            first = &fit;
+        }
+        if (!best || fit.good > best->good) {
+            best = &fit;
+        }
+        last = &fit;
+        ++count;
+    }
+    if (!best) {
+        return parser.fail("no_data", "No valid dipoles were fitted. Check the channels and time window in milliseconds.");
     }
 
-    /*
-     * Saving...
-     */
-    if (!settings.dipname.empty() && !set.save_dipoles_dip(mne::path_from_utf8(settings.dipname))) {
-        Log::critical("Dipoles could not be saved to {}.", settings.dipname);
-        return 1;
+    JSONArray files;
+    if (!settings.dipname.empty()) {
+        if (!set.save_dipoles_dip(path_from_utf8(settings.dipname))) {
+            return parser.fail("io_error", "Could not write " + settings.dipname);
+        }
+        files.append(settings.dipname);
     }
-    if (!settings.bdipname.empty() && !set.save_dipoles_bdip(mne::path_from_utf8(settings.bdipname))) {
-        Log::critical("Dipoles could not be saved to {}.", settings.bdipname);
-        return 1;
+    if (!settings.bdipname.empty()) {
+        if (!set.save_dipoles_bdip(path_from_utf8(settings.bdipname))) {
+            return parser.fail("io_error", "Could not write " + settings.bdipname);
+        }
+        files.append(settings.bdipname);
     }
+    parser.print_result(JSONObject{{"files", files}, {"fits", count}, {"coordinate_frame", "head"}, {"first_time_s", first->time}, {"last_time_s", last->time}, {"best_time_s", best->time}, {"best_position_m", JSONArray{best->rd[0], best->rd[1], best->rd[2]}}, {"best_moment", JSONArray{best->Q[0], best->Q[1], best->Q[2]}}, {"moment_unit", settings.fit_mag_dipoles ? "A m^2" : "A m"}, {"best_goodness", best->good}});
     return 0;
 }

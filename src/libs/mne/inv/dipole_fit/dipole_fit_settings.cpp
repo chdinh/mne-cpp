@@ -31,6 +31,8 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cmath>
+#include <limits>
 #include <optional>
 
 //=============================================================================================================
@@ -59,11 +61,11 @@ namespace
 bool parseFloat(const char* arg, float& value)
 {
     const std::optional<double> parsed = mne::to_double(arg);
-    if (parsed) {
-        value = static_cast<float>(*parsed);
+    if (!parsed || !std::isfinite(*parsed) || std::abs(*parsed) > std::numeric_limits<float>::max()) {
+        return false;
     }
-
-    return parsed.has_value();
+    value = static_cast<float>(*parsed);
+    return true;
 }
 
 //=============================================================================================================
@@ -687,7 +689,7 @@ bool DipoleFitSettings::check_args(int* argc, char** argv)
                 mne::Log::critical("Incomprehensible tstep: {}", argv[k + 1]);
                 return false;
             }
-            if (fval < 0.0) {
+            if (!(fval / 1000.0f > 0.0f)) {
                 mne::Log::critical("Time step should be positive");
                 return false;
             }

@@ -329,6 +329,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                          "--sigma", "0.3", "--check", "--fif", "head-reduced-bem.fif"],
         "mne_make_movie": ["--stcin", "activity", "--label", "lh.lateral.label", "--label", "lh.both.label",
                            "--labelout", "courses.txt", "--tstep", "0.004"],
+        "mne_dipole_fit": ["--meas", str(point / "point-ave.fif"), "--eeg", "--tmin", "0", "--tmax", "10",
+                           "--bmin", "-10", "--bmax", "-5", "--dip", "fitted.dip", "--bdip", "fitted.bdip"],
         "mne_compute_mne": ["--inv", str(point / "point-inv.fif"), "--meas", str(point / "point-ave.fif"),
                             "--SIcurrents", "--snr", "3", "--out", "point"],
         "mne_compute_raw_inverse": ["--in", str(point / "point-ave.fif"), "--inv", str(point / "point-inv.fif"),
@@ -478,6 +480,8 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         "mne_make_movie": {"files": ["courses.txt"], "frames": 0, "hemispheres": [], "first_sample": 0,
                            "last_sample": 1, "step_samples": 1, "labels": ["lh.lateral.label", "lh.both.label"],
                            "matched_vertices": [1, 2]},
+        "mne_dipole_fit": {"files": ["fitted.dip", "fitted.bdip"], "coordinate_frame": "head", "fits": 2,
+                           "moment_unit": "A m"},
         "mne_compute_mne": {"files": ["point-vl.stc"], "input": "evoked", "sources": 8, "channels": 18,
                             "samples": 6, "nave": 4, "method": "MNE", "normal": False, "snr": 3,
                             "skipped_labels": [], "unit": "A m"},
@@ -550,6 +554,27 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                 or max(abs(c - d) for c, d in zip(expected_mm, struct.unpack_from(">126f", binary, 8))) > 2e-5
                 or struct.unpack_from(">3i", binary, 8 + 126 * 4) != (0, 14, 12)):
             return "ico-1 vertex positions or FreeSurfer face winding changed"
+    if name == "mne_dipole_fit":
+        # The synthetic rotating point has a 200 Hz measurement clock, independent of the forward file.
+        # Decode the big-endian xfit records directly and check the rounded mrilab columns separately.
+        data = (work / "fitted.bdip").read_bytes()
+        rows = [list(map(float, line.split())) for line in (work / "fitted.dip").read_text().splitlines()
+                if line.strip() and not line.startswith("#")]
+        if len(data) != 392 or len(rows) != 2:
+            return "the [0, 10) ms fit must write exactly two 196-byte dipoles and two text rows"
+        fits = [struct.unpack_from(">12f", data, offset + 4) for offset in (0, 196)]
+        for idx, (fit, row) in enumerate(zip(fits, rows)):
+            if (abs(fit[0] - 0.005 * idx) > 1e-9 or fit[1] != fit[0] or len(row) != 10
+                    or abs(row[0] - 5 * idx) > 1e-6 or abs(row[9] - fit[11] * 100) > 0.051
+                    or any(abs(row[j+2] - fit[j+5] * 1e3) > 0.0051 for j in range(3))
+                    or any(abs(row[j+6] - fit[j+8] * 1e9) > 0.00051 for j in range(3))):
+                return "dipole time, head position, moment or goodness differs between text and binary files"
+        best = max(fits, key=lambda fit: fit[11])
+        if (abs(result["first_time_s"]) > 1e-9 or abs(result["last_time_s"] - 0.005) > 1e-9
+                or abs(result["best_time_s"] - best[0]) > 1e-9 or abs(result["best_goodness"] - best[11]) > 1e-7
+                or any(abs(a - b) > 1e-9 for a, b in zip(result["best_position_m"], best[5:8]))
+                or any(abs(a - b) > 1e-16 for a, b in zip(result["best_moment"], best[8:11]))):
+            return "best dipole differs from the highest-goodness xfit record"
     if name == "mne_insert_4D_comp":
         # Independent +90 degree rotation about device z and a translation by (5,8,-4) mm.
         positions = [[0.005, 0.018, 0.016], [-0.005, 0.008, 0.021]]

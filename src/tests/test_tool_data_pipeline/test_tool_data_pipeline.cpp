@@ -2055,6 +2055,11 @@ public:
         // Every failure ends with exit code 1: no output named, no dipole in the window, an output that cannot be written
         const mne::StringList fit{"--meas", evokedFile, "--meg", "--eeg", "--bmin", "-100", "--bmax", "0"};
         const std::string missingDir = mne::utf8_from_path(m_tempDir.file_path("no-such-dir/"));
+        // A zero time step must be rejected before the sample loop. Neither output may overwrite its input or the other format.
+        MNE_COMPARE(runToolExitCode("mne_dipole_fit", fit + mne::StringList{"--json", "--dip", dipoleFile, "--tstep", "0"}), 1);
+        MNE_COMPARE(runToolExitCode("mne_dipole_fit", fit + mne::StringList{"--dip", dipoleFile, "--bdip", dipoleFile}), 1);
+        MNE_COMPARE(runToolExitCode("mne_dipole_fit", {"--json", "--meas", dipoleFile, "--eeg", "--dip", dipoleFile}), 1);
+        MNE_COMPARE(mne::Dipole::read_dipoles_dip(dipoleFile).size(), dipoles.size());
         MNE_COMPARE(runToolExitCode("mne_dipole_fit", {"--meas", evokedFile, "--meg"}), 1);
         MNE_COMPARE(runToolExitCode("mne_dipole_fit", fit + mne::StringList{"--tmin", "5000", "--tmax", "5001", "--dip", dipoleFile}, 180000), 1);
         MNE_COMPARE(runToolExitCode("mne_dipole_fit", fit + mne::StringList{"--tmin", "32", "--tmax", "42", "--dip", missingDir + "fit.dip"}, 180000), 1);
