@@ -289,12 +289,13 @@ The descriptions are remembered per executable and modification time in `<settin
 ## Analysis skills
 
 The gateway advertises the [MCP Skills extension](https://modelcontextprotocol.io/extensions/skills/overview)
-as `io.modelcontextprotocol/skills`. Two read-only procedures are available.
+as `io.modelcontextprotocol/skills`. The first two procedures read data. The source report also writes an average and an HTML file in a folder you choose.
 
 | Skill | When to use it |
 |---|---|
 | `mne-inspect-raw` | Check the sample clock, channel metadata and a calibrated preview through `mne_data`. Supply an explicit read root. |
 | `mne-auditory-averages` | Check condition labels, trial counts, channel types and the epoch interval with `mne_tool_evoked_data_summary`. |
+| `mne-auditory-source-report` | Average left-ear events from the original MNE sample recording, apply the MEG inverse in MNE Analyze and [report the peak](analyze.mdx#results) with its time course. |
 
 Use `skills/list` to discover the procedures and `skills/get` to look up one by its exact URI, such as
 `skill://mne-inspect-raw/SKILL.md`. A client can request the Markdown with `resources/read` after selection.

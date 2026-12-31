@@ -13,7 +13,9 @@ MEG and EEG inverse operator sample_audvis-meg-eeg-oct-6-meg-eeg-inv.fif.
 analyze_oracle.json holds the time and source of the largest |dSPM| after the stimulus (hemisphere, vertex, aparc
 label of the subject sample, position of the source in MRI surface RAS in mm, value), the largest source of each
 hemisphere at that time, MNE-Python's automatic colour limits (clim="auto": the 96th, 97.5th and 99.95th percentile
-of |stc.data|) and the values at the peak time of every 100th source.
+of |stc.data|) and the values at the peak time of every 100th source. The raw_meg case starts from the original
+recording, finds left-ear tone events and rejects artefacts before averaging. It checks the raw-to-report workflow
+independently of the distributed evoked file.
 
 Run from this directory with the pinned reference environment and the MNE sample data in
 resources/data/MNE-sample-data: python make_analyze_oracle.py
@@ -53,10 +55,10 @@ for hemi in ("lh", "rh"):
     labels.append([ids.get(int(a), "unknown") for a in annot])
 
 
-def estimate(inverse_file):
+def estimate(inverse_file, response):
     """The dSPM of the evoked response with one inverse operator: its peak, hemispheres, limits and values."""
     inv = mne.minimum_norm.read_inverse_operator(SAMPLE / "MEG/sample" / inverse_file)
-    stc = mne.minimum_norm.apply_inverse(evoked, inv, 1.0 / SNR**2, "dSPM", pick_ori=None)
+    stc = mne.minimum_norm.apply_inverse(response, inv, 1.0 / SNR**2, "dSPM", pick_ori=None)
     first = int(np.searchsorted(stc.times, 0.0))
     magnitude = np.abs(stc.data[:, first:])
     row, col = np.unravel_index(int(magnitude.argmax()), magnitude.shape)
@@ -108,9 +110,24 @@ evoked_grad = {
 }
 
 oracle = {"mne_version": mne.__version__, "condition": evoked.comment, "snr": SNR, "method": "dSPM", "evoked_grad": evoked_grad}
-oracle.update(estimate("sample_audvis-meg-oct-6-meg-inv.fif"))
+oracle.update(estimate("sample_audvis-meg-oct-6-meg-inv.fif", evoked))
 # The same response with the MEG and EEG inverse operator (test_analyze_headless)
-oracle["meg_eeg"] = estimate("sample_audvis-meg-eeg-oct-6-meg-eeg-inv.fif")
+oracle["meg_eeg"] = estimate("sample_audvis-meg-eeg-oct-6-meg-eeg-inv.fif", evoked)
+
+# The agent evaluation starts with raw FIFF and the shipped MEG inverse. No averaged response is an input.
+raw = mne.io.read_raw_fif(SAMPLE / "MEG/sample/sample_audvis_raw.fif")
+events = mne.find_events(raw, stim_channel="STI 014")
+epochs = mne.Epochs(raw, events, 1, -0.2, 0.5, picks=("meg", "eog"), baseline=(None, 0),
+                    reject=dict(grad=4000e-13, mag=4e-12, eog=150e-6), proj=True, preload=True)
+average = epochs.average()
+result = estimate("sample_audvis-meg-oct-6-meg-inv.fif", average)
+oracle["raw_meg"] = {
+    "epoch_samples": epochs.events[:, 0].tolist(),
+    "dropped": int(np.count_nonzero(events[:, 2] == 1) - len(epochs)),
+    "nave": int(average.nave),
+    "channels": len(average.ch_names),
+    **{key: result[key] for key in ("inverse", "nsource", "nsample", "peak_sample", "peak_time", "peak")},
+}
 (HERE / "analyze_oracle.json").write_text(json.dumps(oracle, indent=2) + "\n", encoding="utf-8")
 print(json.dumps({k: oracle[k] for k in ("condition", "peak_time", "peak", "hemispheres", "clim")}, indent=2))
 print(json.dumps({k: oracle["meg_eeg"][k] for k in ("peak_time", "peak", "hemispheres", "clim")}, indent=2))

@@ -1,0 +1,103 @@
+{
+  "$schema": "../scenario.schema.json",
+  "schema": "mne-cpp.workflow-scenario/1",
+  "id": "mne-analyze/raw-auditory-report",
+  "title": "From raw MEG to a report of the left-ear response",
+  "description": "Average the original recording of the MNE sample subject, estimate the cortical response with the shipped MEG inverse and save the time course at its peak. The MNE-Python reference starts from the same raw data and checks the accepted events and the peak independently (TASK 15, T15.2).",
+  "application": {"name": "mne_analyze", "theme": "light", "size": [1440, 900]},
+  "data": {
+    "requires": ["MNE-sample-data"],
+    "files": {
+      "subjects_dir": "resources/data/MNE-sample-data/subjects",
+      "raw": "resources/data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif",
+      "inverse": "resources/data/MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-meg-inv.fif"
+    }
+  },
+  "oracles": {
+    "analyze": {"file": "src/tests/test_analyze_core/data/analyze_oracle.json", "generator": "src/tests/test_analyze_core/data/make_analyze_oracle.py", "mne_python": "1.13.2"}
+  },
+  "agent": {"goal": "Use only the original raw recording, the sample subject's anatomy and the supplied MEG inverse. Average the accepted left-ear tone epochs (event 1, -0.2 to 0.5 s) as Left Auditory with MEG channels, save left-auditory-ave.fif and apply dSPM at SNR 3. Find the strongest post-stimulus response and save an HTML report of its location and time course as left-auditory-dspm.html."},
+  "steps": [
+    {
+      "id": "open-subject",
+      "goal": "Open the FreeSurfer reconstruction of the sample subject",
+      "command": "analyze.subject.open",
+      "params": {"subjects_dir": "${data:subjects_dir}", "subject": "sample"},
+      "budget_s": 60,
+      "expect": [
+        {"kind": "value", "pointer": "/subject", "equals": "sample"},
+        {"kind": "value", "pointer": "/parcellation", "equals": true},
+        {"kind": "error", "params": {"subjects_dir": "${data:subjects_dir}", "subject": "nobody"}, "code": "not_found", "hint_contains": "SUBJECTS_DIR"}
+      ]
+    },
+    {
+      "id": "open-raw",
+      "goal": "Open the raw recording with its digitized head points and events",
+      "command": "analyze.file.open",
+      "params": {"file": "${data:raw}"},
+      "budget_s": 60,
+      "expect": [
+        {"kind": "value", "pointer": "/kind", "equals": "raw"}
+      ]
+    },
+    {
+      "id": "evoked",
+      "goal": "Average the epochs of the left-ear tones into the evoked response of the MEG channels",
+      "command": "analyze.evoked.average",
+      "params": {"measurement": "${data:raw}", "events": [1], "tmin": -0.2, "tmax": 0.5, "channels": "meg", "comment": "Left Auditory", "file": "${out}/left-auditory-ave.fif"},
+      "wait": true,
+      "budget_s": 120,
+      "expect": [
+        {"kind": "value", "pointer": "/comment", "equals": "Left Auditory"},
+        {"kind": "value", "pointer": "/epoch_samples", "equals": {"oracle": "analyze:/raw_meg/epoch_samples"}},
+        {"kind": "value", "pointer": "/dropped", "equals": {"oracle": "analyze:/raw_meg/dropped"}},
+        {"kind": "value", "pointer": "/nave", "equals": {"oracle": "analyze:/raw_meg/nave"}},
+        {"kind": "value", "pointer": "/channels/meg", "equals": {"oracle": "analyze:/raw_meg/channels"}},
+        {"kind": "value", "pointer": "/channels/eeg", "equals": 0},
+        {"kind": "value", "pointer": "/samples", "equals": {"oracle": "analyze:/raw_meg/nsample"}}
+      ]
+    },
+    {
+      "id": "open-inverse",
+      "goal": "Use the sample subject's MEG inverse operator",
+      "command": "analyze.file.open",
+      "params": {"file": "${data:inverse}"},
+      "budget_s": 60,
+      "expect": [
+        {"kind": "value", "pointer": "/kind", "equals": "inverse"}
+      ]
+    },
+    {
+      "id": "dspm",
+      "goal": "Show the dSPM estimate of the response to the left-ear tones and where it peaks",
+      "command": "analyze.results.apply_inverse",
+      "params": {"method": "dSPM", "condition": 0, "snr": 3.0},
+      "budget_s": 60,
+      "expect": [
+        {"kind": "value", "pointer": "/peak/time", "equals": {"oracle": "analyze:/raw_meg/peak_time"}, "abs_tol": 1e-06},
+        {"kind": "value", "pointer": "/peak/value", "equals": {"oracle": "analyze:/raw_meg/peak/value"}, "rel_tol": 0.0001},
+        {"kind": "placement", "pointer": "/peak", "frame": "mri_surface_ras", "hemisphere": "lh", "vertex": {"oracle": "analyze:/raw_meg/peak/vertex"}, "label": {"oracle": "analyze:/raw_meg/peak/label"}, "position_mm": {"oracle": "analyze:/raw_meg/peak/position_mm"}, "position_tol_mm": 0.01},
+        {"kind": "value", "pointer": "/peak/sample", "equals": {"oracle": "analyze:/raw_meg/peak_sample"}}
+      ]
+    },
+    {
+      "id": "source-report",
+      "goal": "Save a self-contained HTML report with the dSPM peak in the sample subject's MRI",
+      "command": "analyze.results.report",
+      "params": {"file": "${out}/left-auditory-dspm.html"},
+      "expect": [
+        {"kind": "value", "pointer": "/method", "equals": "dSPM"},
+        {"kind": "value", "pointer": "/condition", "equals": "Left Auditory"},
+        {"kind": "value", "pointer": "/unit", "equals": "dimensionless"},
+        {"kind": "value", "pointer": "/subject", "equals": "sample"},
+        {"kind": "value", "pointer": "/sources", "equals": {"oracle": "analyze:/raw_meg/nsource"}},
+        {"kind": "value", "pointer": "/samples", "equals": {"oracle": "analyze:/raw_meg/nsample"}},
+        {"kind": "value", "pointer": "/peak/sample", "equals": {"oracle": "analyze:/raw_meg/peak_sample"}},
+        {"kind": "value", "pointer": "/peak/time", "equals": {"oracle": "analyze:/raw_meg/peak_time"}, "abs_tol": 1e-06},
+        {"kind": "value", "pointer": "/peak/value", "equals": {"oracle": "analyze:/raw_meg/peak/value"}, "rel_tol": 0.0001},
+        {"kind": "placement", "pointer": "/peak", "frame": "mri_surface_ras", "hemisphere": "lh", "vertex": {"oracle": "analyze:/raw_meg/peak/vertex"}, "label": {"oracle": "analyze:/raw_meg/peak/label"}, "position_mm": {"oracle": "analyze:/raw_meg/peak/position_mm"}, "position_tol_mm": 0.01},
+        {"kind": "error", "params": {"file": "${out}/left-auditory-dspm.html"}, "code": "exists", "hint_contains": "overwrite"}
+      ]
+    }
+  ]
+}

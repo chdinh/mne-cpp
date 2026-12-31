@@ -26,7 +26,7 @@ add_library(mne_mcp_objects OBJECT
 # Serve only reviewed, installed skills. Embed the same normalized bytes so a client cannot redirect a
 # resource URI to the filesystem or substitute instructions through a writable data directory.
 set(skill_table "")
-foreach(skill IN ITEMS mne-auditory-averages mne-inspect-raw)
+foreach(skill IN ITEMS mne-auditory-averages mne-auditory-source-report mne-inspect-raw)
     set(skill_input "${CMAKE_CURRENT_SOURCE_DIR}/../../../../resources/skills/${skill}/SKILL.md")
     set(skill_file "${CMAKE_CURRENT_BINARY_DIR}/skills/${skill}/SKILL.md")
     configure_file("${skill_input}" "${skill_file}" @ONLY NEWLINE_STYLE UNIX)

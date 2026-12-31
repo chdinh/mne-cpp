@@ -776,7 +776,7 @@ void TestMneMcp::discoversAnalysisSkills()
     const auto listed = gateway.request("skills/list");
     MNE_COMPARE(listed["result"]["resultType"].to_std_string(), std::string("complete"));
     const auto entries = listed["result"]["skills"].to_array();
-    MNE_COMPARE(entries.size(), std::size_t{2});
+    MNE_COMPARE(entries.size(), std::size_t{3});
     for (const auto& entry : entries) {
         const auto uri = entry["uri"].to_std_string();
         const auto name = entry["frontmatter"]["name"].to_std_string();
