@@ -85,7 +85,11 @@ public:
     std::string_view format_name() const override;
     bool supports_extension(std::string_view extension) const override;
 
-    /** @param[in] path   The .snirf file. @return Nothing, or why the file cannot be read. */
+    /**
+     * Load a recording, preserving the previous one on failure.
+     * @param[in] path   The .snirf file.
+     * @return Nothing, or why the file cannot be read.
+     */
     Expected<void> load(const std::filesystem::path& path);
 
     /** @return The stimuli of the file as annotations (onsets from the first sample). */

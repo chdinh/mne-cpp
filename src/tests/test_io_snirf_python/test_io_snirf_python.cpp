@@ -295,6 +295,9 @@ struct SnirfSpec
     std::string timeUnit = "s";
     std::string lengthUnit = "mm";
     std::vector<double> times = {0.0, 0.1, 0.2};
+    std::optional<std::uint64_t> sampleCount;
+    double stimOnset = 0.1;
+    double stimDuration = 0.05;
     std::vector<double> wavelengths = {760, 850};
     bool positions3D = true;
     bool positions2D = false;
@@ -343,13 +346,13 @@ std::filesystem::path write_snirf(const TemporaryDirectory& dir, const std::stri
     }
     for (int block = 1; block <= (spec.secondBlock ? 2 : 1); ++block) {
         HDF5WriteGroup& data = nirs.createGroup(std::format("data{}", block));
-        const std::uint64_t samples = spec.times.size();
+        const std::uint64_t samples = spec.sampleCount.value_or(spec.times.size());
         std::vector<double> values;
         for (std::uint64_t k = 0; k < samples * 2; ++k) {
             values.push_back(1.0 + static_cast<double>(k));
         }
         data.createDataset("dataTimeSeries", HDF5Value::fromFloats(values, {samples, 2}));
-        data.createDataset("time", HDF5Value::fromFloats(spec.times, {samples}));
+        data.createDataset("time", HDF5Value::fromFloats(spec.times, {spec.times.size()}));
         for (int l = 0; l < spec.lists; ++l) {
             HDF5WriteGroup& list = data.createGroup(std::format("measurementList{}", l + 1));
             snirf_number(list, "sourceIndex", spec.source);
@@ -389,7 +392,7 @@ std::filesystem::path write_snirf(const TemporaryDirectory& dir, const std::stri
         probe.createDataset("landmarkLabels", HDF5Value::fromStrings(spec.landmarkLabels, {spec.landmarkLabels.size()}));
     }
     HDF5WriteGroup& stim = nirs.createGroup("stim1");
-    stim.createDataset("data", HDF5Value::fromFloats({0.1, 0.05, 1.0}, {1, 3}));
+    stim.createDataset("data", HDF5Value::fromFloats({spec.stimOnset, spec.stimDuration, 1.0}, {1, 3}));
     snirf_text(stim, "name", "tap");
     const std::filesystem::path path = dir.file_path(name);
     return writer.write(path) ? path : std::filesystem::path();
@@ -411,6 +414,7 @@ public:
     void writesFilesMNEPythonReads();
     void preservesOptodeGeometry();
     void refusesOtherData();
+    void preservesRecordingOnFailure();
     void calibratesEachMeasurement();
     void readsEveryKindOfSnirfData();
 };
@@ -592,6 +596,41 @@ void TestIoSnirfPython::refusesOtherData()
 
 //=============================================================================================================
 
+void TestIoSnirfPython::preservesRecordingOnFailure()
+{
+    const TemporaryDirectory dir("test_io_snirf_reopen");
+    SnirfSpec spec;
+    spec.times = {0.0, 125.0}; // compact onset/period representation in milliseconds
+    spec.timeUnit = "ms";
+    spec.sampleCount = 8;
+    spec.dataUnit = "uV";
+    SNIRFReader reader;
+    const auto path = write_snirf(dir, "valid.snirf", spec);
+    MNE_VERIFY(reader.open(path));
+    MNE_COMPARE(reader.sampling_rate(), 8.0);
+    MNE_COMPARE(reader.sample_count(), 8L);
+    const auto first = reader.read_raw_segment_double(0, 8);
+    MNE_VERIFY(first.rows() == 2 && first.cols() == 8);
+    MNE_COMPARE(first(1, 7), 16.0e-6);
+    // The failed open has already parsed a new rate and one different calibration.
+    spec.times = {0.0, 50.0};
+    spec.dataUnit = "mV";
+    spec.secondUnit = "invalid";
+    MNE_VERIFY(!reader.open(write_snirf(dir, "invalid.snirf", spec)));
+    MNE_VERIFY(reader.open(path));
+    MNE_COMPARE(reader.sampling_rate(), 8.0);
+    MNE_COMPARE(reader.channel_count(), 2);
+    MNE_COMPARE(reader.sample_count(), 8L);
+    const auto last = reader.read_raw_segment_double(0, 8);
+    MNE_VERIFY(last.rows() == 2 && last.cols() == 8 && last == first);
+    spec.times = {0.0};
+    spec.secondUnit.reset();
+    MNE_VERIFY(!reader.open(write_snirf(dir, "missing-rate.snirf", spec)));
+    MNE_COMPARE(reader.sampling_rate(), 8.0);
+}
+
+//=============================================================================================================
+
 void TestIoSnirfPython::calibratesEachMeasurement()
 {
     const TemporaryDirectory dir("test_io_snirf_calibration");
@@ -705,6 +744,13 @@ void TestIoSnirfPython::readsEveryKindOfSnirfData()
     MNE_VERIFY(fails("type.snirf", [](SnirfSpec& s) { s.dataType = 2; }, ErrorCode::Unsupported));
     MNE_VERIFY(fails("timeunit.snirf", [](SnirfSpec& s) { s.timeUnit = "min"; }, ErrorCode::Unsupported));
     MNE_VERIFY(fails("rate.snirf", [](SnirfSpec& s) { s.times = {0.0}; }, ErrorCode::Format));
+    MNE_VERIFY(fails("backwards.snirf", [](SnirfSpec& s) { s.times = {0.0, 0.1, -0.1}; }, ErrorCode::Format));
+    MNE_VERIFY(fails("duplicate.snirf", [](SnirfSpec& s) { s.times = {0.0, 0.1, 0.1}; }, ErrorCode::Format));
+    MNE_VERIFY(fails("mismatched.snirf", [](SnirfSpec& s) { s.sampleCount = 4; }, ErrorCode::Format));
+    MNE_VERIFY(fails("nonfinite-time.snirf", [](SnirfSpec& s) { s.times = {0.0, 0.1, std::numeric_limits<double>::infinity()}; }, ErrorCode::Format));
+    MNE_VERIFY(fails("overflow-rate.snirf", [](SnirfSpec& s) { s.times = {0.0, 1e-50}; }, ErrorCode::Format));
+    MNE_VERIFY(fails("nonfinite-stim.snirf", [](SnirfSpec& s) { s.stimOnset = std::numeric_limits<double>::quiet_NaN(); }, ErrorCode::Format));
+    MNE_VERIFY(fails("negative-duration.snirf", [](SnirfSpec& s) { s.stimDuration = -0.01; }, ErrorCode::Format));
     MNE_VERIFY(fails("one.snirf", [](SnirfSpec& s) { s.wavelengths = {760}; }, ErrorCode::Format));
     MNE_VERIFY(fails("lists.snirf", [](SnirfSpec& s) { s.lists = 1; }, ErrorCode::Format));
     MNE_VERIFY(fails("nopos.snirf", [](SnirfSpec& s) { s.positions3D = false; }, ErrorCode::Format));
@@ -737,4 +783,4 @@ void TestIoSnirfPython::readsEveryKindOfSnirfData()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestIoSnirfPython, MNE_TEST(readsCommittedFilesLikeMNEPython), MNE_TEST(readsMNETestingSnirfFiles), MNE_TEST(writesFilesMNEPythonReads), MNE_TEST(preservesOptodeGeometry), MNE_TEST(refusesOtherData), MNE_TEST(calibratesEachMeasurement), MNE_TEST(readsEveryKindOfSnirfData))
+MNE_TEST_MAIN(TestIoSnirfPython, MNE_TEST(readsCommittedFilesLikeMNEPython), MNE_TEST(readsMNETestingSnirfFiles), MNE_TEST(writesFilesMNEPythonReads), MNE_TEST(preservesOptodeGeometry), MNE_TEST(refusesOtherData), MNE_TEST(preservesRecordingOnFailure), MNE_TEST(calibratesEachMeasurement), MNE_TEST(readsEveryKindOfSnirfData))

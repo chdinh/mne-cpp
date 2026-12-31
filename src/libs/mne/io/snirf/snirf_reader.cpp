@@ -388,17 +388,25 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         return std::unexpected(Error(ErrorCode::Unsupported, std::format("{}: time unit \"{}\" is not supported", utf8_from_path(path.filename()), timeUnit)));
     }
     const std::vector<double> times = numbers_at(root, "nirs/data1/time");
+    if (!nSamples || times.size() < 2 || (times.size() != 2 && times.size() != static_cast<std::size_t>(nSamples)) || !std::isfinite(times.front())) {
+        return damaged(path, "time must specify a finite onset and period or one timestamp per sample");
+    }
+    double rate = 0.0;
     if (times.size() == 2) {
-        m_sfreq = timeScale / times[1];
-    } else if (times.size() > 2) {
+        rate = timeScale / times[1];
+    } else {
         std::vector<double> rates(times.size() - 1);
         for (std::size_t i = 0; i + 1 < times.size(); ++i) {
-            rates[i] = timeScale / (times[i + 1] - times[i]);
+            const double interval = times[i + 1] - times[i];
+            if (!(interval > 0.0) || !std::isfinite(interval)) {
+                return damaged(path, std::format("time must increase strictly at sample {}", i + 1));
+            }
+            rates[i] = timeScale / interval;
         }
-        m_sfreq = pairwise_sum(rates.data(), rates.size()) / static_cast<double>(rates.size());
+        rate = pairwise_sum(rates.data(), rates.size()) / static_cast<double>(rates.size());
     }
-    if (m_sfreq <= 0.0 || !std::isfinite(m_sfreq)) {
-        return damaged(path, "the time stamps give no sampling rate");
+    if (!(rate > 0.0) || rate > std::numeric_limits<float>::max() || static_cast<float>(rate) == 0.0F) {
+        return damaged(path, "the time stamps give no representable sampling rate");
     }
 
     std::vector<double> wavelengths;
@@ -486,10 +494,11 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
     static const std::map<std::string, int, std::less<>> labels{{"HbO", 1}, {"HbR", 2}, {"HbT", 3}, {"dOD", 4}, {"mua", 5}, {"musp", 6}, {"H2O", 7}, {"Lipid", 8}, {"BFi", 9}, {"HRF dOD", 10}, {"HRF HbO", 11}, {"HRF HbR", 12}, {"HRF HbT", 13}};
 
     Info info;
-    info.sfreq = static_cast<float>(m_sfreq);
+    info.sfreq = static_cast<float>(rate);
     info.highpass = 0.0f;
-    info.lowpass = static_cast<float>(m_sfreq / 2.0);
-    m_cals.clear();
+    info.lowpass = static_cast<float>(rate / 2.0);
+    std::vector<double> cals;
+    cals.reserve(lists.size());
     for (std::size_t c = 0; c < lists.size(); ++c) {
         const std::string base = "nirs/data1/" + lists[c] + "/";
         const double declaredType = number_at(root, base + "dataType").value_or(0.0);
@@ -586,7 +595,7 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         ch.coord_frame = frame;
         info.chs.push_back(ch);
         info.ch_names.push_back(name);
-        m_cals.push_back(*cal);
+        cals.push_back(*cal);
     }
     info.nchan = static_cast<std::int32_t>(info.chs.size());
 
@@ -692,6 +701,9 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
                 Annotation a;
                 a.onset = values[r * cols];
                 a.duration = values[r * cols + 1];
+                if (!std::isfinite(a.onset) || !(a.duration >= 0.0) || !std::isfinite(a.onset + a.duration)) {
+                    return damaged(path, std::format("{} has an invalid onset or duration at row {}", key, r + 1));
+                }
                 a.description = description;
                 stims.push_back(std::move(a));
             }
@@ -703,7 +715,11 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
     for (const Annotation& a : stims) {
         all.append(a.onset, a.duration, a.description);
     }
-    m_annotations = detail::crop_annotations_as_set(all, static_cast<double>(nSamples) / m_sfreq);
+    // Commit the new recording together. A failed open must never leave the old
+    // file paired with the rate or calibrations of a partially parsed probe.
+    m_sfreq = rate;
+    m_cals = std::move(cals);
+    m_annotations = detail::crop_annotations_as_set(all, static_cast<double>(nSamples) / rate);
 
     m_info = std::move(info);
     m_path = path;
