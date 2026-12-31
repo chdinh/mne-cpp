@@ -36,6 +36,8 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
+#include <vector>
 #include <format>
 #include <memory>
 #include <optional>
@@ -56,6 +58,171 @@ namespace
 {
 
 using Outcome = std::expected<JSONValue, CommandError>;
+
+/** The source unit belongs to the inverse operator. Never guess one from a file name or a colour scale. */
+std::string estimate_unit(const AnalyzeSession& session, const AnalyzeEstimate& estimate)
+{
+    if (estimate.method == "dSPM" || estimate.method == "sLORETA") {
+        return "dimensionless";
+    }
+    const auto* file = session.file(estimate.inverse_id);
+    if (file != nullptr && file->content->inverse) {
+        switch (file->content->inverse->units) {
+            case FIFF_UNIT_AM:
+                return "A m";
+            case FIFF_UNIT_AM_M2:
+                return "A m/m²";
+            case FIFF_UNIT_AM_M3:
+                return "A m/m³";
+        }
+    }
+    return "unspecified";
+}
+
+/** Publish a complete HTML report on the destination volume. Replacement requires an explicit request. */
+std::expected<std::filesystem::path, CommandError> publish_report(const JSONObject& params, const viz::Report& report)
+{
+    namespace fs = std::filesystem;
+    const auto requested = path_from_utf8(params["file"].to_string());
+    if (requested.stem().empty() || !iequals(utf8_from_path(requested.extension()), ".html")) {
+        return std::unexpected(CommandError{"invalid_params", "Choose an HTML report file.", "Give file a name ending in .html."});
+    }
+    auto path = analyze_output_file(params, {});
+    if (!path) {
+        return std::unexpected(path.error());
+    }
+    std::error_code error;
+    const auto absolute = fs::absolute(*path, error);
+    if (error || absolute.empty()) {
+        return std::unexpected(CommandError{"io_error", "Cannot resolve the report path.", "Choose a writable folder."});
+    }
+    const TemporaryDirectory staging(utf8_from_path(absolute.parent_path() / ".mne-report"));
+    const auto temporary = staging.file_path("source.html");
+    if (!staging.is_valid() || staging.path().parent_path() != absolute.parent_path() || !write_text_file(temporary, report.to_html())) {
+        return std::unexpected(CommandError{"io_error", "Cannot write the complete report.", "Check the output folder and free space."});
+    }
+    if (params["overwrite"].to_bool(false)) {
+        fs::rename(temporary, absolute, error);
+    } else {
+        fs::create_hard_link(temporary, absolute, error);
+    }
+    if (error) {
+        return std::unexpected(CommandError{"io_error", std::format("Cannot publish {}: {}", utf8_from_path(absolute), error.message()),
+                                            "Use a new report path on a writable filesystem that supports hard links."});
+    }
+    return absolute;
+}
+
+/** A vertex number addresses a surface. Resolve it in the hemisphere's rows before selecting the time course. */
+bool add_peak_time_course(viz::Report& report, const AnalyzeEstimate& estimate, const AnalyzePeak& peak, const std::string& unit)
+{
+    const auto& stc = estimate.stc;
+    if (estimate.left_rows < 0 || estimate.left_rows > stc.data.rows()) {
+        return false;
+    }
+    const auto first = peak.hemisphere == 0 ? 0 : estimate.left_rows;
+    const auto end = peak.hemisphere == 0 ? estimate.left_rows : stc.data.rows();
+    auto row = end;
+    for (auto i = first; i < end; ++i) {
+        if (stc.vertices[static_cast<std::size_t>(i)].value() == peak.vertex) {
+            if (row != end) {
+                return false;
+            }
+            row = i;
+        }
+    }
+    if (row == end || stc.data(row, peak.sample) != peak.value) {
+        return false;
+    }
+    const auto samples = static_cast<std::size_t>(stc.data.cols());
+    std::vector<double> times(samples), amplitudes(samples);
+    const double scale = unit == "A m" ? 1e9 : 1.0;
+    for (std::size_t i = 0; i < samples; ++i) {
+        times[i] = 1000.0 * stc.times(static_cast<std::ptrdiff_t>(i));
+        amplitudes[i] = scale * stc.data(row, static_cast<std::ptrdiff_t>(i));
+        if (!std::isfinite(amplitudes[i]) || (i > 0 && times[i] <= times[i - 1])) {
+            return false;
+        }
+    }
+    viz::LineChart chart;
+    chart.set_title(std::format("{} · {} vertex {}", peak.label, peak.hemisphere == 0 ? "LH" : "RH", peak.vertex));
+    chart.set_x_label("Time from stimulus (ms)");
+    chart.set_y_label(std::format("{} ({})", estimate.method, unit == "A m" ? "nA m" : unit));
+    chart.set_data(times, amplitudes);
+    const viz::FontTextMetrics metrics(viz::FontLibrary::shared());
+    const auto figure = chart.render(920, 340, metrics, viz::Font{"", 0.0, 14.0});
+    report.add_image("Time course at the peak vertex", viz::to_svg(figure), viz::ReportImageFormat::Svg,
+                     std::format("{} · peak at {:.3f} ms", estimate.condition, 1000.0 * peak.time));
+    return true;
+}
+
+/** Reuse the session peak so the reported vertex, atlas label and MRI placement match the cortex view. */
+Outcome source_report(const AnalyzeSession& session, const JSONObject& params)
+{
+    const AnalyzeEstimate* estimate = session.estimate();
+    if (!estimate || estimate->method == "file") {
+        return std::unexpected(CommandError{"not_found", "No computed source estimate is shown.", "Run analyze.results.apply_inverse first."});
+    }
+    const auto& stc = estimate->stc;
+    if (stc.data.size() == 0 || !stc.data.allFinite() || stc.data.rows() != std::ssize(stc.vertices) ||
+        stc.data.cols() != stc.times.size() || !stc.times.allFinite() || !std::isfinite(estimate->snr) || estimate->snr <= 0.0) {
+        return std::unexpected(CommandError{"invalid_data", "The source data, timing or vertex map is incomplete.", "Recompute the source estimate."});
+    }
+    const auto peak = session.peak();
+    if (!peak || peak->time < 0 || peak->vertex < 0 || !peak->position.allFinite() || peak->position.isZero() ||
+        session.subject().empty() || (!estimate->subject.empty() && estimate->subject != session.subject().name)) {
+        return std::unexpected(CommandError{"invalid_data", "No post-stimulus peak could be located in the subject's MRI.",
+                                            "Open the matching subject and surfaces, then compute an estimate spanning the response."});
+    }
+    const auto unit = estimate_unit(session, *estimate);
+    const auto hemi = peak->hemisphere == 0 ? "Left" : "Right";
+    const auto orientation = estimate->normal ? "normal" : "none";
+    const double lambda2 = 1.0 / (estimate->snr * estimate->snr);
+    const auto& position = peak->position;
+    const auto samples = static_cast<std::int64_t>(stc.data.cols());
+    const auto sources = static_cast<std::int64_t>(stc.data.rows());
+    viz::Report report(std::format("{} source estimate · {}", estimate->method, estimate->condition));
+    report.add_key_value("Peak after stimulus onset", {
+                                                          {"Location", std::format("{} hemisphere · {} · vertex {}", hemi, peak->label, peak->vertex)},
+                                                          {"Time", std::format("{:.3f} ms · sample {} (zero-based)", peak->time * 1000.0, peak->sample)},
+                                                          {"Value", std::format("{:.9g} ({})", peak->value, unit)},
+                                                          {"MRI surface RAS (mm)", std::format("x = {:.3f}, y = {:.3f}, z = {:.3f}", position[0] * 1000.0, position[1] * 1000.0, position[2] * 1000.0)},
+                                                      });
+    if (!add_peak_time_course(report, *estimate, *peak, unit)) {
+        return std::unexpected(CommandError{"invalid_data", "Cannot map the peak to a unique source time course.",
+                                            "Check the hemisphere vertex lists and sample times before reporting."});
+    }
+    report.add_key_value("Analysis", {
+                                         {"Subject", session.subject().name},
+                                         {"Condition", estimate->condition},
+                                         {"Method", estimate->method},
+                                         {"Orientation (pick_ori)", orientation},
+                                         {"Pre-stimulus mean", estimate->baseline ? "Subtracted" : "Retained"},
+                                         {"Regularization", std::format("SNR = {:.6g}, λ² = {:.9g}", estimate->snr, lambda2)},
+                                         {"Source space", std::format("{} vertices ({} left, {} right)", sources, estimate->left_rows, sources - estimate->left_rows)},
+                                         {"Time interval", std::format("{:.3f} to {:.3f} ms · {} samples", 1000.0 * stc.times(0), 1000.0 * stc.times(stc.times.size() - 1), samples)},
+                                     });
+    report.add_text("How to read the peak", "The largest absolute value at or after 0 ms across both hemispheres determines the peak. "
+                                            "The value retains its sign. The vertex belongs to the indicated hemisphere. Its MRI coordinates are independent of the displayed surface.");
+    auto file = publish_report(params, report);
+    if (!file) {
+        return std::unexpected(file.error());
+    }
+    return JSONValue(JSONObject{
+        {"file", utf8_from_path(*file)},
+        {"subject", session.subject().name},
+        {"condition", estimate->condition},
+        {"method", estimate->method},
+        {"pick_ori", orientation},
+        {"baseline", estimate->baseline},
+        {"snr", estimate->snr},
+        {"lambda2", lambda2},
+        {"sources", sources},
+        {"samples", samples},
+        {"unit", unit},
+        {"peak", peak->to_json()},
+    });
+}
 
 /** What a morph job computes and its finish shows. */
 struct MorphOutcome
@@ -177,6 +344,23 @@ std::vector<Eigen::Index> mne::analyze_movie_samples(const Eigen::RowVectorXf& t
 
 void AnalyzeCommands::register_results_commands()
 {
+    CommandEntry report;
+    report.id = "analyze.results.report";
+    report.label = "Save source estimate report";
+    report.group = "Results";
+    report.description = "Write a self-contained HTML report for the computed source estimate. Includes the condition, method, "
+                         "regularization and peak with its time, unit, hemisphere, vertex, label and position in MRI surface RAS.";
+    report.params = analyze_object_schema(JSONObject{{"file", JSONObject{{"type", "string"}, {"minLength", 1}, {"title", "Report file"}, {"description", "An explicit output path ending in .html."}}},
+                                                     {"overwrite", analyze_overwrite_property()}},
+                                          {"file"});
+    report.result = analyze_result_schema("The report file, subject, condition, method, sampling and source counts, unit and peak.");
+    report.effects = EffectWriteFile;
+    report.examples = {JSONObject{{"file", "source-estimate.html"}}};
+    report.handler = [this](const JSONObject& params) {
+        return source_report(m_session, params);
+    };
+    add(std::move(report));
+
     //=========================================================================================================
     // Labels
     //=========================================================================================================

@@ -118,6 +118,10 @@ which makes any reference the average one and clears the mark, as `set_eeg_refer
 | Morph | `analyze.morph.compute` to fsaverage, ico 5 | `mne.compute_source_morph(inv["src"], "sample", "fsaverage", spacing=5, smooth=None).apply(stc)` | Use `analyze.morph.compute` before rendering the morphed STC |
 | Movie | `analyze.movie.export`, 50 to 150 ms in steps of 10 ms | `brain.save_movie` | [`mne_make_movie --subject sample --subjects-dir "$SUBJECTS_DIR" --stcin sample-dSPM --tmin 0.05 --tmax 0.15 --tstep 0.01 --auto-scale --png frame`](tools-make-movie.mdx) |
 
+To save the dSPM result before switching methods, run `analyze.results.report` with
+`{"file":"left-auditory-dspm.html"}`. Open the report in a browser to compare the time course at the
+peak vertex with the location and latency in the parity table below.
+
 The first estimate is shown on the inflated cortex, as `stc.plot()` shows it, whatever surface the Anatomy step left;
 undo brings the surface back with the estimate.
 

@@ -3,7 +3,7 @@
   "schema": "mne-cpp.workflow-scenario/1",
   "id": "mne-analyze/cookbook-auditory",
   "title": "The MNE cookbook on the auditory responses of the MNE sample data",
-  "description": "Forward solution, noise covariance, inverse operator, dSPM and sLORETA, label time courses, the morph to fsaverage and a movie of the left auditory N100, as the MNE-Python tutorials compute them (TASK 16 A4, A6). The anatomy (source space, BEM) and the alignment of the sample subject are the shipped ones.",
+  "description": "Forward solution, noise covariance, inverse operator, dSPM and sLORETA, an HTML source report, label time courses, the morph to fsaverage and a movie of the left auditory N100, as the MNE-Python tutorials compute them (TASK 16 A4, A6). The anatomy (source space, BEM) and the alignment of the sample subject are the shipped ones.",
   "application": {"name": "mne_analyze", "theme": "light", "size": [1440, 900]},
   "data": {
     "requires": ["MNE-sample-data", "fsaverage"],
@@ -32,7 +32,7 @@
     }
   },
   "agent": {
-    "goal": "Find where the brain responds to the left-ear tones of the MNE sample subject at about 100 ms: compute the forward model, the noise covariance and the inverse operator yourself, show the dSPM and sLORETA estimates, get the time courses of the auditory labels, bring the estimate to fsaverage and export a short movie of the response."
+    "goal": "Find where the brain responds to the left-ear tones of the MNE sample subject at about 100 ms: compute the forward model, the noise covariance and the inverse operator yourself, show the dSPM and sLORETA estimates, save an HTML report of the dSPM peak before switching methods, get the time courses of the auditory labels, bring the estimate to fsaverage and export a short movie of the response."
   },
   "steps": [
     {
@@ -143,6 +143,30 @@
           "tile": "brain",
           "expected_anatomy": "dSPM of the operator made in the cookbook on the left hemisphere, peaking on the superior temporal gyrus at about 103 ms"
         }
+      ]
+    },
+    {
+      "id": "source-report",
+      "goal": "Save a self-contained HTML report with the dSPM peak in the sample subject's MRI",
+      "command": "analyze.results.report",
+      "params": {"file": "${out}/left-auditory-dspm.html"},
+      "expect": [
+        {"kind": "value", "pointer": "/method", "equals": "dSPM"},
+        {"kind": "value", "pointer": "/condition", "equals": "Left Auditory"},
+        {"kind": "value", "pointer": "/unit", "equals": "dimensionless"},
+        {"kind": "value", "pointer": "/peak/time", "equals": {"oracle": "cookbook:/estimates/dSPM_0/peak_time"}, "abs_tol": 1e-6},
+        {"kind": "value", "pointer": "/peak/value", "equals": {"oracle": "cookbook:/estimates/dSPM_0/peak/value"}, "rel_tol": 1e-4},
+        {
+          "kind": "placement",
+          "pointer": "/peak",
+          "frame": "mri_surface_ras",
+          "hemisphere": "lh",
+          "vertex": {"oracle": "cookbook:/estimates/dSPM_0/peak/vertex"},
+          "label": {"oracle": "cookbook:/estimates/dSPM_0/peak/label"},
+          "position_mm": {"oracle": "cookbook:/estimates/dSPM_0/peak/position_mm"},
+          "position_tol_mm": 0.01
+        },
+        {"kind": "error", "params": {"file": "${out}/left-auditory-dspm.html"}, "code": "exists", "hint_contains": "overwrite"}
       ]
     },
     {

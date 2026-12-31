@@ -1487,7 +1487,7 @@ Contract analyze_contract()
     // The sample data with the raw recording and an estimate file, the subject, the estimate and its labels; the anatomy
     // and the forward model, the covariance and the inverse operator made (their jobs run to the end); then the rest
     c.first = {"analyze.file.open", "analyze.subject.open", "analyze.file.subject",
-               "analyze.results.apply_inverse", "analyze.labels.list", "analyze.labels.time_courses", "analyze.connectivity.compute",
+               "analyze.results.apply_inverse", "analyze.results.report", "analyze.labels.list", "analyze.labels.time_courses", "analyze.connectivity.compute",
                "analyze.anatomy.source_space", "analyze.anatomy.bem_model", "analyze.anatomy.bem_solution", "analyze.forward.compute",
                "analyze.covariance.compute", "analyze.inverse.make", "analyze.dipoles.load",
                "analyze.dipoles.fit", "analyze.dipoles.keep"};

@@ -23,6 +23,7 @@
 #include <mne/base/json.h>
 #include <mne/base/process.h>
 #include <mne/base/raster_image.h>
+#include <mne/base/byte_stream.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 #include <mne/engine/application_instance.h>
@@ -660,6 +661,19 @@ void check_cookbook(ControlClient& client, const std::filesystem::path& sample, 
     }
     const JSONValue dspm = call(client, "analyze.results.apply_inverse", JSONObject{{"method", "dSPM"}, {"condition", 0}});
     check_peak("dSPM of the cookbook", dspm["peak"], cookbook["estimates"]["dSPM_0"]);
+    const auto reportPath = dir / "left-auditory-dspm.html";
+    const JSONObject reportParams{{"file", utf8_from_path(reportPath)}};
+    const auto report = call(client, "analyze.results.report", reportParams);
+    CHECK(report["peak"] == dspm["peak"]);
+    CHECK(report["method"].to_string() == "dSPM" && report["unit"].to_string() == "dimensionless");
+    CHECK(report["condition"].to_string() == "Left Auditory" && report["subject"].to_string() == "sample");
+    CHECK(near(report["lambda2"].to_double(), 1.0 / 9.0, 1e-12));
+    const auto html = read_text_file(reportPath);
+    CHECK(html && html->contains("data:image/svg+xml;base64,") && html->contains("Left Auditory") && html->contains("MRI surface RAS (mm)") &&
+          html->contains(std::format("vertex {}", dspm["peak"]["vertex"].to_integer())) &&
+          html->contains(dspm["peak"]["label"].to_string()) && html->contains(std::format("{:.3f} ms", dspm["peak"]["time"].to_double() * 1000.0)));
+    const auto exists = client.call("analyze.results.report", reportParams);
+    CHECK(!exists && exists.error().code == "exists");
     CHECK(!call(client, "analyze.view.surface", JSONObject{{"surface", "inflated"}}).is_null());
     const std::filesystem::path peakShot = shots / "mne_analyze_headless_cookbook_dspm.png";
     CHECK(call(client, "ui.screenshot", JSONObject{{"tile", "brain"}, {"width", 900}, {"height", 700}, {"file", utf8_from_path(peakShot)}})["width"].to_integer() == 900);

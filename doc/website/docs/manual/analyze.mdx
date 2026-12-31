@@ -803,6 +803,11 @@ at 99.9 ms on vertex 70819 of the left superior temporal gyrus (dSPM 33.17) with
 104.9 ms on vertex 66907 of the same gyrus (dSPM 28.92) with the MEG and EEG inverse operator. The tests
 `test_analyze_core` and `test_analyze_headless` check this against MNE-Python on every run.
 
+After applying the inverse, run `analyze.results.report` with `{"file":"left-auditory-dspm.html"}` to save a
+self-contained HTML report. It plots the full time course at the peak vertex and records the condition, method, SNR,
+orientation, baseline setting, time in milliseconds and MRI surface RAS coordinates in millimetres. The vertex index
+belongs to the named hemisphere. Choose a new filename for each estimate or pass `"overwrite":true` to replace a report.
+
 The **View** section of the inspector sets the surface, hemisphere, direction, colour map, time and condition, and
 switches the layers; the thresholds follow MNE-Python's automatic limits (96th, 97.5th and 99.95th percentile of the
 estimate) until you set them. Every change is a command and is undone with `Ctrl+Z`, a computed estimate too: undo
