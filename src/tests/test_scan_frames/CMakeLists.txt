@@ -22,4 +22,8 @@ target_link_libraries(test_scan_frames_things_eeg PRIVATE mne_scan_core)
 target_compile_definitions(test_scan_frames_things_eeg PRIVATE THINGS_EEG_EVENTS="${CMAKE_CURRENT_SOURCE_DIR}/data/things_eeg.tsv")
 mne_add_test(test_scan_frames_things_eeg LABELS integration TIMEOUT 60)
 
-set_target_properties(${PROJECT_NAME} test_scan_frames_things_eeg PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE)
+add_executable(test_scan_p300 test_scan_p300.cpp)
+target_link_libraries(test_scan_p300 PRIVATE mne_scan_core)
+mne_add_test(test_scan_p300 LABELS unit TIMEOUT 30)
+
+set_target_properties(${PROJECT_NAME} test_scan_p300 test_scan_frames_things_eeg PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE)

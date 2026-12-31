@@ -93,6 +93,33 @@ For a separate offline BCI demonstration, [compare frozen and adaptive P300 thre
 The synthetic example scores each block before updating from its labels. Neither demonstration measures
 physical feedback latency or performance on people.
 
+### Replay P300 selections
+
+Run the example in the `scan.p300.replay` command description to see a four-symbol oddball task.
+The first selection calibrates a linear discriminant. The next three test it. A synthetic shift
+of 5 µV starts at selection 2 (zero-based). The frozen model still picks the right symbol but
+calls every shifted flash a target. Compare `after_drift.balanced_accuracy` for the frozen (0.50)
+and supervised (0.75) models. These numbers illustrate a controlled simulation.
+
+To replay your own offline data, supply one `channel`, its `sfreq` in Hz (50–4000), the absolute
+`first_sample` and contiguous `eeg_v` samples in volts (up to 262144). For each entry in
+`selections`, list four chronological `flashes` with an absolute trigger `sample`, a unique
+`symbol` from 0 to 3, and an independent `code` of 1 for standard or 2 for the single target.
+Reserve the first `calibration_selections` groups for training. Optionally mark the first
+shifted group with `drift_selection`, leaving test selections on both sides.
+
+- Each feature is the mean from 250 to 450 ms minus the mean from −200 to 0 ms. Bounds are
+  rounded to the nearest sample, with half samples rounded away from zero. The upper bound
+  is excluded. Overlap, incomplete epochs and absolute amplitudes over 100 µV reject the run.
+- The frozen classifier uses equal prior probabilities. The highest target log odds wins the
+  selection. A tie returns `null` and counts as incorrect. Confusion matrices count flashes,
+  with true codes down the rows and predicted codes across columns, standard first.
+- To compare supervised adaptation, set `forgetting` in (0, 1]. Each confirmed label multiplies
+  previous weights for its class by this factor. Supply `confirmed_sample` only for independent
+  confirmations at or after the final response sample and before the next baseline. Missing
+  confirmations leave the model unchanged. All four decisions use the reported `model_version`
+  before any update. `update_ns` times the offline model update, excluding acquisition and display.
+
 ### Replay a frozen UBM probe
 
 `scan.ubm.replay` takes `probe` and `report` JSON objects. Use the exported probe and held-out

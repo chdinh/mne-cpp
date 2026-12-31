@@ -17,6 +17,7 @@
 #include "scan_session.h"
 #include "scan_alpha.h"
 #include "scan_alpha_replay.h"
+#include "scan_p300_replay.h"
 #include "scan_result_summary.h"
 #include "scan_ubm_replay.h"
 #include <digitize_commands.h>
@@ -608,6 +609,7 @@ void ScanSession::register_commands()
     const JSONObject noParams = object_schema(JSONObject());
 
     add(scan_alpha_replay_command());
+    add(scan_p300_replay_command());
     add(scan_ubm_replay_command());
     add({.id = "scan.status",
          .label = "Status",

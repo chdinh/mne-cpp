@@ -16,6 +16,7 @@ set(SOURCES
     scan_event_log.cpp
     scan_frame_correlation.cpp
     scan_frame_schedule.cpp
+    scan_p300_replay.cpp
     scan_preset.cpp
     scan_result_summary.cpp
     scan_session.cpp
@@ -38,6 +39,7 @@ set(HEADERS
     scan_exit_code.h
     scan_frame_correlation.h
     scan_frame_schedule.h
+    scan_p300_replay.h
     scan_preset.h
     scan_result_summary.h
     scan_session.h
