@@ -40,6 +40,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -233,6 +234,7 @@ void TestEngineControlChannel::initTestCase()
 {
     MNE_VERIFY(m_settings.is_valid());
     MNE_VERIFY(mne::test::set_environment("MNE_CPP_SETTINGS_DIR", utf8_from_path(m_settings.path())));
+    MNE_VERIFY(mne::test::set_environment("MNE_CPP_POLICY", utf8_from_path(m_settings.path() / "policy.json")));
 }
 
 //=============================================================================================================
@@ -263,6 +265,10 @@ void TestEngineControlChannel::refusesWrongTokensAndBadRequests()
     MNE_COMPARE(hello["result"]["client"]["kind"].to_std_string(), std::string("agent"));
     MNE_COMPARE(hello["result"]["client"]["access"].to_std_string(), std::string("observe"));
     MNE_COMPARE(hello["result"]["server"]["application"].to_std_string(), std::string("test"));
+    // A subscription remains bound to the identity that opened the connection.
+    const auto repeated = exchange(*socket, R"({"jsonrpc":"2.0","id":"again","method":"control.hello","params":{"token":"secret","client":{"kind":"operator"}}})");
+    MNE_COMPARE(code_of(repeated), -32600);
+    MNE_COMPARE(code_of(exchange(*socket, R"({"jsonrpc":"2.0","id":"after","method":"test.set"})")), -32003);
     const JSONObject echoed = exchange(*socket, R"({"jsonrpc":"2.0","id":"five","method":"test.echo","params":{"text":"hi"}})");
     MNE_COMPARE(echoed["id"].to_std_string(), std::string("five"));
     MNE_COMPARE(echoed["result"]["echo"].to_std_string(), std::string("hi"));
@@ -503,6 +509,55 @@ void TestEngineControlChannel::notifiesSubscribers()
     }
     MNE_VERIFY((*client)->call("control.unsubscribe", JSONObject{{"topics", JSONArray{"custom.topic"}}}));
     MNE_COMPARE((*server)->publish("custom.topic", JSONObject{{"n", 3}}), std::size_t{1});
+
+    // A policy change must take effect even for an idle agent subscribed
+    // before the refusal. Only the operator still receives the event.
+    MNE_VERIFY((*client)->subscribe({"custom.topic"}));
+    MNE_VERIFY((*client)->call("control.grant"));
+    const auto policy = m_settings.path() / "policy.json";
+    MNE_VERIFY(write_setting(user_settings_file(), "agents", "allowed", JSONValue(true)));
+    MNE_VERIFY(write_setting(policy, "agents", "allowed", JSONValue(false)));
+    const auto delivered = (*server)->publish("custom.topic", JSONObject{{"n", 4}});
+    MNE_VERIFY(write_setting(policy, "agents", "allowed", JSONValue(nullptr)));
+    MNE_COMPARE(delivered, std::size_t{1});
+    MNE_VERIFY(!(*server)->agents_may_act());
+    MNE_VERIFY((*server)->agent_grant().refused);
+    MNE_VERIFY((*client)->call("control.registry"));
+    MNE_COMPARE((*client)->call("control.grant").error().code, std::string("refused"));
+    MNE_COMPARE((*everything)->call("control.registry").error().code, std::string("forbidden"));
+    MNE_COMPARE((*server)->publish("custom.topic", JSONObject{{"n", 5}}), std::size_t{1});
+    MNE_VERIFY((*client)->call("control.clients"));
+    MNE_VERIFY(!(*everything)->call("test.set"));
+    {
+        const std::lock_guard lock(mutex);
+        MNE_COMPARE(received.back(), std::string("custom.topic:5"));
+        MNE_COMPARE(std::ranges::count(all, "custom.topic"), 2);
+    }
+
+    // Revocation during a command: the handler completed, but its result
+    // cannot leave the server. Restoring consent requires a new session.
+    CommandEntry changeConsent;
+    changeConsent.id = "test.pending";
+    changeConsent.effects = EffectObserve;
+    changeConsent.handler = [](const JSONObject&) -> CommandOutcome {
+        if (!write_setting(user_settings_file(), "agents", "allowed", JSONValue(false))) {
+            return std::unexpected(CommandError{"write_error", "Failed to write test settings.", {}});
+        }
+        return JSONValue("private result");
+    };
+    MNE_VERIFY(registry.add(std::move(changeConsent)));
+    auto running = ControlServer::start(registry, ControlServer::Options{});
+    MNE_VERIFY(running);
+    auto active = ControlClient::connect("127.0.0.1", (*running)->port(), (*running)->token(), "active", ControlClientKind::Agent);
+    MNE_VERIFY(active && (*active)->call("control.registry"));
+    const CommandOutcome pending = (*active)->call("test.pending");
+    MNE_VERIFY(write_setting(user_settings_file(), "agents", "allowed", JSONValue(true)));
+    MNE_VERIFY(!pending && pending.error().code == "forbidden" && pending.error().hint.contains("restart"));
+    MNE_VERIFY(!(*active)->call("control.registry"));
+    auto restored = ControlServer::start(registry, ControlServer::Options{});
+    MNE_VERIFY(restored);
+    auto fresh = ControlClient::connect("127.0.0.1", (*restored)->port(), (*restored)->token(), "fresh", ControlClientKind::Agent);
+    MNE_VERIFY(fresh && (*fresh)->call("control.registry"));
 }
 
 //=============================================================================================================

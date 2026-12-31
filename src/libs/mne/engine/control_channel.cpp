@@ -17,6 +17,8 @@
 #include "control_channel.h"
 #include "application_instance.h"
 #include "command_dispatch_p.h"
+#include "mcp_clients.h"
+#include "user_settings.h"
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 #include <mne/network/tcp_server.h>
@@ -140,6 +142,8 @@ JSONObject result_message(const JSONValue& id, JSONValue result, ControlTrace tr
     return message;
 }
 
+constexpr auto kRestoreAccess = "Check agents.allowed in settings.json (MNE Launcher, Settings) or policy.json. After permission is restored, restart the application and reconnect.";
+
 /** @return What a command with @p effects does, in words for a client it is refused to, e.g. "writes files". */
 std::string what_it_does(std::uint32_t effects)
 {
@@ -251,7 +255,7 @@ std::optional<CommandError> mne::agent_refusal(std::string_view method, std::uin
     }
     if (grant.level() == AgentGrantLevel::Refused) {
         return CommandError{"forbidden", std::format("'{}' {}, and agents are not allowed here at all: the administrator's policy or the consent switch refuses them", method, what_it_does(effects)),
-                            "agents.allowed of policy.json or settings.json decides it (MNE Launcher, Settings)"};
+                            kRestoreAccess};
     }
     if ((effects & ~std::uint32_t{EffectObserve}) == 0U || grant.allows(effects)) {
         return std::nullopt;
@@ -325,6 +329,7 @@ struct ControlServer::Impl
                                      std::string_view method, const JSONObject& params);
     std::size_t publish(std::string_view topic, const JSONObject& params);
     [[nodiscard]] AgentGrant current_grant() const;
+    bool consent_refused();
     std::optional<CommandError> set_access(bool act, bool always, const ControlClientInfo& by, ControlTrace* trace = nullptr);
     bool remember(bool always);
     void report(const ControlChange& change);
@@ -377,8 +382,15 @@ void ControlServer::Impl::serve(const std::shared_ptr<Connection>& connection)
             if (connection->closing.load()) {
                 return;
             }
+            // The first hello must still disclose the refusal. Later replies can
+            // contain data computed while the operator was withdrawing consent.
+            const bool agent = connection->hello && connection->info.kind == ControlClientKind::Agent;
             if (auto reply = handle(*connection, line)) {
-                connection->send(*reply, kReplyTimeout);
+                if (agent && consent_refused()) {
+                    connection->send(error_message((*reply)["id"], {"forbidden", "Agents are not allowed here at all. The administrator's policy or the consent switch refuses agents.", kRestoreAccess}), kReplyTimeout);
+                } else {
+                    connection->send(*reply, kReplyTimeout);
+                }
             }
             if (connection->closeAfterReply.load()) {
                 connection->closing.store(true);
@@ -439,6 +451,9 @@ std::optional<JSONObject> ControlServer::Impl::handle(Connection& connection, st
             return error_message(id, {"unauthorized", "say control.hello with the token first", "the token is in the application's instance file"});
         }
         client = connection.info;
+    }
+    if (client.kind == ControlClientKind::Agent) {
+        consent_refused();
     }
     const AgentGrant access = current_grant();
     client.may_act = client.kind == ControlClientKind::Operator || access.may_act();
@@ -514,7 +529,7 @@ std::optional<JSONObject> ControlServer::Impl::dispatch(Connection& connection, 
             return error_message(id, {"invalid_params", "control.remember needs a boolean 'always'", "send true to remember or false to forget the application grant"});
         }
         if (!remember(params["always"].to_bool(false))) {
-            return error_message(id, {"refused", "agents are refused here: the administrator's policy or the consent switch refuses them", "agents.allowed of policy.json or settings.json decides it (MNE Launcher, Settings)"});
+            return error_message(id, {"refused", "agents are refused here: the administrator's policy or the consent switch refuses them", kRestoreAccess});
         }
         result = current_grant().to_json();
     } else {
@@ -534,14 +549,16 @@ JSONObject ControlServer::Impl::hello(Connection& connection, const JSONValue& i
         connection.closeAfterReply.store(true);
         return error_message(id, {"unauthorized", "wrong token", "read the token from the application's instance file"});
     }
+    consent_refused();
     const JSONObject client = params["client"].to_object(JSONObject());
     ControlClientInfo info;
     ClientListener notify;
     {
         const std::lock_guard lock(mutex);
-        if (!connection.hello) {
-            connection.info.id = nextClient++;
+        if (connection.hello) {
+            return error_message(id, {"invalid_request", "This connection is already authenticated.", "Open a new connection to change clients."});
         }
+        connection.info.id = nextClient++;
         connection.info.name = client["name"].to_std_string();
         connection.info.kind = client["kind"].to_string() == "operator" ? ControlClientKind::Operator : ControlClientKind::Agent;
         connection.info.may_act = connection.info.kind == ControlClientKind::Operator || current_grant().may_act();
@@ -612,8 +629,13 @@ std::size_t ControlServer::Impl::publish(std::string_view topic, const JSONObjec
             }
         }
     }
+    // Only check settings for an agent subscriber. No settings I/O under
+    // the connection or grant lock, or for an operator-only publication.
+    const bool refused = std::ranges::any_of(receivers, [](const auto& connection) { return connection->info.kind == ControlClientKind::Agent; }) && consent_refused();
     const JSONObject message{{"jsonrpc", "2.0"}, {"method", std::string(topic)}, {"params", params}};
-    return static_cast<std::size_t>(std::ranges::count_if(receivers, [&](const auto& connection) { return connection->send(message, kPushTimeout); }));
+    return static_cast<std::size_t>(std::ranges::count_if(receivers, [&](const auto& connection) {
+        return (!refused || connection->info.kind == ControlClientKind::Operator) && connection->send(message, kPushTimeout);
+    }));
 }
 
 //=============================================================================================================
@@ -626,15 +648,31 @@ AgentGrant ControlServer::Impl::current_grant() const
 
 //=============================================================================================================
 
+bool ControlServer::Impl::consent_refused()
+{
+    // Latch the refusal for this server. Turning the switch back on must
+    // never revive a previous grant or send events to stale subscribers.
+    if (!current_grant().refused && read_agent_consent(user_settings_file(), policy_files()).refused()) {
+        const std::lock_guard lock(grantMutex);
+        grant.refused = true;
+    }
+    return current_grant().refused;
+}
+
+//=============================================================================================================
+
 std::optional<CommandError> ControlServer::Impl::set_access(bool act, bool always, const ControlClientInfo& by, ControlTrace* trace)
 {
     AgentGrant now;
     std::function<void(bool)> remember;
+    if (act) {
+        consent_refused();
+    }
     {
         const std::lock_guard lock(grantMutex);
         if (act && grant.refused) {
             return CommandError{"refused", "the administrator's policy or the consent switch refuses agents in MNE-CPP, so nothing grants them",
-                                "agents.allowed of policy.json or settings.json decides it (MNE Launcher, Settings)"};
+                                kRestoreAccess};
         }
         grant.session = act ? SessionGrant::Granted : SessionGrant::Revoked;
         if (always) {
@@ -821,6 +859,9 @@ bool ControlServer::Impl::remember(bool always)
 {
     AgentGrant now;
     std::function<void(bool)> store;
+    if (always) {
+        consent_refused();
+    }
     {
         const std::lock_guard lock(grantMutex);
         if (always && grant.refused) {

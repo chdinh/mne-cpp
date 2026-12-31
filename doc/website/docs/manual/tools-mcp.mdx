@@ -127,8 +127,10 @@ The gateway rechecks the switch and policy during an open session. Once it
 detects a refusal, it drops its application links, cancels running CLI work,
 blocks later batch items and withholds pending results and notifications.
 Changes already applied and files already written remain. After restoring
-permission, reconnect the MCP client to start a new gateway session.
-Previous tasks and subscriptions stay closed.
+permission, restart any application that detected the refusal, then
+reconnect the MCP client. Direct agent connections to applications also
+lose access to commands, pending replies and notifications. The operator
+can still use the application. Previous tasks and subscriptions stay closed.
 
 To configure a client by hand, give it the command `mne_mcp` (with its full path if the MNE-CPP `bin` folder is not on `PATH`). Without
 arguments agents can use the running applications (observing until the operator grants more), the applications of
