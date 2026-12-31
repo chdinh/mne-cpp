@@ -33,12 +33,7 @@
 //=============================================================================================================
 
 #include <mne/dsp/dsp_global.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -81,7 +76,14 @@ struct DSPSHARED_EXPORT BridgedElectrodeParams
  * Electrical distance is defined as the standard deviation of the difference
  * signal between two channels, normalised by the geometric mean of their
  * individual standard deviations. Bridged electrodes will have near-zero
- * electrical distance.
+ * electrical distance. This normalized statistic is dimensionless. MNE-Python's
+ * per-epoch difference variance in square microvolts uses a different scale.
+ * The diagonal is zero. A pair with a flat or non-finite signal, or fewer
+ * than two samples, has undefined distance (NaN). Such pairs are never
+ * classified as bridges. A mismatch between data and channel count returns
+ * an empty matrix.
+ *
+ * @since 3.0.0
  *
  * @param[in] data      Data matrix (n_channels x n_times).
  * @param[in] info      Info with channel types.
@@ -89,12 +91,13 @@ struct DSPSHARED_EXPORT BridgedElectrodeParams
  * @return Electrical distance matrix (n_eeg x n_eeg), with EEG channel
  *         indices stored in the order they appear in info.
  */
-DSPSHARED_EXPORT Eigen::MatrixXd compute_electrical_distance(const Eigen::MatrixXd& data,
-                                                             const mne::Info& info);
+DSPSHARED_EXPORT Matrix<double> compute_electrical_distance(MatrixView<const double> data,
+                                                            const mne::Info& info);
 
 //=============================================================================================================
 /**
  * @brief Detect bridged EEG electrodes.
+ * @since 3.0.0
  *
  * Finds pairs of EEG channels whose electrical distance falls below
  * the threshold, indicating a physical or gel bridge.
@@ -107,7 +110,7 @@ DSPSHARED_EXPORT Eigen::MatrixXd compute_electrical_distance(const Eigen::Matrix
  *         using indices into info.chs.
  */
 DSPSHARED_EXPORT std::vector<std::pair<int, int>> compute_bridged_electrodes(
-    const Eigen::MatrixXd& data,
+    MatrixView<const double> data,
     const mne::Info& info,
     const BridgedElectrodeParams& params = BridgedElectrodeParams());
 

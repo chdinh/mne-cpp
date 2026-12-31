@@ -261,7 +261,7 @@ int main()
 
     //! [bridged_electrodes_usage]
     BridgedElectrodeParams bridging; // electrical distance below 0.3 flags a pair
-    const std::vector<std::pair<int, int>> bridged = compute_bridged_electrodes(data, info, bridging);
+    const std::vector<std::pair<int, int>> bridged = compute_bridged_electrodes(MatrixView<const double>(data.data(), data.rows(), data.cols()), info, bridging);
     //! [bridged_electrodes_usage]
     ok &= expect(bridged.size() == 1 && bridged[0] == std::make_pair(6, 7),
                  std::format("bridged electrodes: {} pair(s), first {}-{} (6-7)", bridged.size(), bridged.empty() ? -1 : bridged[0].first, bridged.empty() ? -1 : bridged[0].second));
