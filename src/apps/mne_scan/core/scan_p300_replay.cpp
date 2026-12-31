@@ -131,9 +131,26 @@ std::unexpected<CommandError> invalid(std::string message)
     return std::unexpected(CommandError{"invalid_params", std::move(message), "Use contiguous EEG in volts, disjoint epochs and chronological four-symbol selections. Code 1 is standard and 2 is target."});
 }
 
+// Only borrow samples. FIFF runs stay in native volts and inline inputs do not
+// need a second recording-sized buffer, even for sparse flash schedules.
+struct Samples
+{
+    std::span<const double> volts;
+    const JSONArray* json = nullptr;
+
+    std::size_t size() const
+    {
+        return json ? json->size() : volts.size();
+    }
+    double operator[](std::size_t index) const
+    {
+        return json ? (*json)[index].to_double(std::numeric_limits<double>::quiet_NaN()) : volts[index];
+    }
+};
+
 struct Epochs
 {
-    const JSONArray& eeg;
+    Samples eeg;
     std::int64_t first;
     std::int64_t pre;
     std::int64_t start;
@@ -141,7 +158,7 @@ struct Epochs
 
     std::expected<std::vector<Selection>, CommandError> extract(const JSONArray& input) const
     {
-        if (eeg.empty() || first < 0 || first > std::numeric_limits<std::int64_t>::max() - static_cast<std::int64_t>(eeg.size() - 1)) {
+        if (eeg.size() == 0 || first < 0 || first > std::numeric_limits<std::int64_t>::max() - static_cast<std::int64_t>(eeg.size() - 1)) {
             return invalid("EEG sample indices exceed the recording clock.");
         }
         const auto last = first + static_cast<std::int64_t>(eeg.size() - 1);
@@ -179,7 +196,7 @@ struct Epochs
                 const auto offset = flash.sample - first;
                 double response = 0;
                 for (auto i = -pre; i < stop; ++i) {
-                    const double v = eeg[static_cast<std::size_t>(offset + i)].to_double(std::numeric_limits<double>::quiet_NaN());
+                    const double v = eeg[static_cast<std::size_t>(offset + i)];
                     if (!std::isfinite(v) || std::abs(v) > 100e-6) {
                         return invalid(std::format("Reject selection {} flash {} at sample {}. EEG is missing or exceeds 100 microvolts.", k, j, flash.sample + i));
                     }
@@ -208,7 +225,7 @@ struct Epochs
     }
 };
 
-CommandOutcome replay(const JSONObject& params)
+CommandOutcome replay(const JSONObject& params, Samples samples)
 {
     const auto& selections = params["selections"].to_array();
     const auto train = static_cast<std::size_t>(params["calibration_selections"].to_integer());
@@ -223,13 +240,15 @@ CommandOutcome replay(const JSONObject& params)
     if (params.contains("drift_selection") && (!params["drift_selection"].is_integer() || drift <= train || drift >= selections.size())) {
         return invalid("Set drift_selection to the first zero-based drifted selection with held-out data on both sides.");
     }
-    const Epochs timing{params["eeg_v"].to_array(), params["first_sample"].to_integer(), std::llround(rate * 0.2), std::llround(rate * 0.25), std::llround(rate * 0.45)};
+    const Epochs timing{samples, params["first_sample"].to_integer(), std::llround(rate * 0.2), std::llround(rate * 0.25), std::llround(rate * 0.45)};
     const auto groups = timing.extract(selections);
     if (!groups) {
         return std::unexpected(groups.error());
     }
     std::vector<Learner::Trial> calibration;
     std::vector<int> labels;
+    calibration.reserve(train * 4);
+    labels.reserve(train * 4);
     for (std::size_t i = 0; i < train; ++i) {
         for (const auto& flash : (*groups)[i].flashes) {
             calibration.push_back(flash.trial());
@@ -326,6 +345,13 @@ JSONObject example()
 }
 } // namespace
 
+CommandOutcome mne::scan_evaluate_p300(const JSONObject& params, std::span<const double> eeg)
+{
+    return replay(params, {eeg});
+}
+
+//=============================================================================================================
+
 CommandEntry mne::scan_p300_replay_command()
 {
     CommandEntry entry;
@@ -375,6 +401,8 @@ CommandEntry mne::scan_p300_replay_command()
     report.insert("adaptive", comparison);
     entry.result = object(report, required);
     entry.examples = {example()};
-    entry.handler = replay;
+    entry.handler = [](const JSONObject& params) {
+        return replay(params, {{}, &params["eeg_v"].to_array()});
+    };
     return entry;
 }

@@ -29,12 +29,14 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <string>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -183,6 +185,42 @@ public:
         MNE_VERIFY(std::abs((*fixed)["frozen"]["held_out"]["selection_accuracy"].to_double() - 2.0 / 3) < 1e-14);
     }
 
+    void nativeClock()
+    {
+        // At 250 Hz the response edges fall exactly halfway between samples.
+        // Preserve the absolute clock even at the last representable sample.
+        constexpr std::int64_t last = std::numeric_limits<std::int64_t>::max();
+        constexpr int epoch = 50 + 113;
+        constexpr auto first = last - (epoch * 16 - 1);
+        std::vector<double> volts(epoch * 16, 0.0);
+        JSONArray groups;
+        for (int i = 0; i < 4; ++i) {
+            JSONArray flashes;
+            for (int j = 0; j < 4; ++j) {
+                const auto offset = epoch * (4 * i + j);
+                const auto sample = first + offset + 50;
+                flashes.append(JSONObject{{"sample", sample}, {"symbol", j}, {"code", j == 3 ? 2 : 1}});
+                volts[offset + 112] = 90e-6; // Last excluded sample, +62.
+                std::fill_n(volts.begin() + offset + 113, 50, (j == 3 ? 4 : j - 1) * 1e-6);
+            }
+            groups.append(JSONObject{{"flashes", flashes}});
+        }
+        JSONObject params{{"channel", "Pz"}, {"first_sample", first}, {"sfreq", 250}, {"calibration_selections", 1}, {"selections", groups}};
+        const auto result = scan_evaluate_p300(params, volts);
+        MNE_VERIFY(result);
+        const auto& flash = (*result)["decisions"][2]["flashes"][3];
+        MNE_COMPARE(flash["decision_sample"].to_integer(), last);
+        MNE_COMPARE(flash["response_begin"].to_integer(), last - 49);
+        MNE_VERIFY(std::abs(flash["feature_v"].to_double() - 4e-6) < 1e-19);
+        MNE_VERIFY(std::abs(flash["frozen_log_odds"].to_double() - 16.0) < 1e-12);
+        MNE_VERIFY(!scan_evaluate_p300(params, {}));
+        volts.back() = std::numeric_limits<double>::quiet_NaN();
+        MNE_VERIFY(!scan_evaluate_p300(params, volts));
+        volts.back() = 4e-6;
+        params["first_sample"] = first + 1;
+        MNE_VERIFY(!scan_evaluate_p300(params, volts));
+    }
+
     void recorded()
     {
         TemporaryDirectory directory;
@@ -289,4 +327,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanP300, MNE_TEST(epochs), MNE_TEST(supervision), MNE_TEST(recorded), MNE_TEST(rejected))
+MNE_TEST_MAIN(TestScanP300, MNE_TEST(epochs), MNE_TEST(supervision), MNE_TEST(nativeClock), MNE_TEST(recorded), MNE_TEST(rejected))

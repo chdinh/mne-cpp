@@ -25,7 +25,6 @@
 //=============================================================================================================
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -145,17 +144,16 @@ std::expected<Recording, CommandError> read_recording(const std::string& file, c
     return signal;
 }
 
-CommandOutcome replay(const JSONObject& params, const std::string& file, const CommandEntry::Handler& evaluate)
+CommandOutcome replay(const JSONObject& params, const std::string& file)
 {
     const auto signal = read_recording(file, params["channel"].to_std_string(), params["stim"].to_std_string());
     if (!signal) {
         return std::unexpected(signal.error());
     }
     const auto& plan = params["selections"].to_array();
-    JSONArray selections, flashes, eeg;
+    JSONArray selections, flashes;
     int previous = 0;
     for (std::size_t i = 0; i < signal->eeg.size(); ++i) {
-        eeg.append(signal->eeg[i]);
         const auto sample = signal->first + static_cast<std::int64_t>(i);
         const double pulse = signal->stim[i];
         if (pulse != 0 && pulse != 1 && pulse != 2) {
@@ -187,9 +185,8 @@ CommandOutcome replay(const JSONObject& params, const std::string& file, const C
     input.remove("stim");
     input["first_sample"] = signal->first;
     input["sfreq"] = signal->rate;
-    input["eeg_v"] = std::move(eeg);
     input["selections"] = std::move(selections);
-    auto result = evaluate(input);
+    auto result = scan_evaluate_p300(input, signal->eeg);
     if (!result) {
         return result;
     }
@@ -230,8 +227,8 @@ CommandEntry mne::scan_p300_fif_command(std::function<std::string(std::string_vi
     entry.result["required"] = required;
     const JSONObject order{{"symbols", JSONArray{1, 2, 3, 0}}};
     entry.examples = {JSONObject{{"device", "oddball"}, {"channel", "Pz"}, {"stim", "STI 014"}, {"calibration_selections", 1}, {"selections", JSONArray{order, order, order, order}}}};
-    entry.handler = [find = std::move(replay_file), evaluate = std::move(entry.handler)](const JSONObject& params) {
-        return replay(params, find(params["device"].to_string()), evaluate);
+    entry.handler = [find = std::move(replay_file)](const JSONObject& params) {
+        return replay(params, find(params["device"].to_string()));
     };
     return entry;
 }

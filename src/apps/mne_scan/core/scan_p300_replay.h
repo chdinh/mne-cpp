@@ -24,11 +24,20 @@
 //=============================================================================================================
 
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 
 namespace mne
 {
+/**
+ * @param[in] params Validated replay metadata and absolute flash schedule.
+ * @param[in] eeg Contiguous calibrated EEG samples in volts, beginning at first_sample.
+ * @return P300 score report without serializing the recording.
+ * @since 3.0.0
+ */
+[[nodiscard]] CommandOutcome scan_evaluate_p300(const JSONObject& params, std::span<const double> eeg);
+
 /** @return Offline P300 calibration, selection and supervised replay. No participant output. @since 3.0.0 */
 [[nodiscard]] CommandEntry scan_p300_replay_command();
 
