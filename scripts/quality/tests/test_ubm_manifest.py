@@ -72,6 +72,54 @@ class UbmManifestTests(unittest.TestCase):
                     self.assertGreater(b["onnxruntime_python"]["min_cosine"], 0.99999)
                     self.assertEqual(b["probe"]["padding_tokens_max_abs"], 0)
 
+    def test_cache_publication_keeps_previous_generation_on_failure(self) -> None:
+        generator = _REPO_ROOT / "src/tests/test_ml_ubm_encoder_python/data/make_ubm_encoder_oracle.py"
+        with patch.object(sys, "path", sys.path.copy()), patch.dict(sys.modules, {"numpy": object()}):
+            module = runpy.run_path(str(generator))
+        generate = module["generate"]
+        parse = module["parse_args"]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "cache"
+            out.mkdir()
+            args = parse(["--out", str(out)])
+            manifest = out / "ubm_parity.json"
+            model = out / "xtiny.onnx"
+            unrelated = out / "notes.txt"
+            paths = [model, manifest, args.oracle_out, unrelated]
+            for file in paths:
+                file.write_bytes(b"old")
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parse(["--out", str(out), "--sizes", "xtiny"])
+
+            def fake_export(stage):
+                (stage.out / model.name).write_bytes(b"new")
+                stage.oracle_out.write_bytes(b"measured")
+                (stage.out / manifest.name).write_bytes(b"complete")
+
+            def interrupted(stage):
+                fake_export(stage)
+                raise RuntimeError("interrupted")
+
+            with patch.dict(generate.__globals__, {"build_cache": interrupted}), self.assertRaises(RuntimeError):
+                generate(args)
+            self.assertEqual([p.read_bytes() for p in paths], [b"old"] * 4)
+            replace = Path.replace
+
+            def locked(src, dest):
+                if dest == manifest and src.name == manifest.name:
+                    raise PermissionError("locked manifest")
+                return replace(src, dest)
+
+            with patch.dict(generate.__globals__, {"build_cache": fake_export}):
+                with patch.object(Path, "replace", locked), self.assertRaises(PermissionError):
+                    generate(args)
+                self.assertEqual([p.read_bytes() for p in paths], [b"old"] * 4)
+                conflicting = parse(["--out", str(out), "--oracle-out", str(model)])
+                with self.assertRaisesRegex(ValueError, "distinct"):
+                    generate(conflicting)
+                generate(args)
+            self.assertEqual([p.read_bytes() for p in paths], [b"new", b"complete", b"measured", b"old"])
+
     def test_local_weights_need_the_pinned_config_for_the_requested_size(self) -> None:
         spec = importlib.util.spec_from_file_location("export_ubm_onnx", _SCRIPT.with_name("export_ubm_onnx.py"))
         module = importlib.util.module_from_spec(spec)

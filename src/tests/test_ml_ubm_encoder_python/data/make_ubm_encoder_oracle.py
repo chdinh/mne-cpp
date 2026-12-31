@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -87,11 +88,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--oracle-out must differ from the cache manifest ubm_parity.json")
     if args.oracle_out.resolve() in (PINNED.resolve(), WINDOWS_CPU.resolve()) and set(args.sizes) != set(export.SIZES):
         parser.error("a subset of encoder sizes cannot replace the pinned reference")
+    if len(args.sizes) != len(set(args.sizes)):
+        parser.error("specify each encoder size once")
+    manifest = args.out / "ubm_parity.json"
+    if manifest.exists() and set(args.sizes) != set(export.SIZES):
+        parser.error("use a separate --out directory for a partial export to preserve the existing cache")
     return args
 
 
-def main() -> None:
-    args = parse_args()
+def build_cache(args: argparse.Namespace) -> None:
+    """Generate into an isolated folder. A failed model or reference check leaves the previous inputs intact."""
     versions = export.check_environment()
 
     import onnxruntime
@@ -158,8 +164,48 @@ def main() -> None:
             print(f"{size} {device}: tokens {tokens.shape}, ONNX Runtime (Python) {oracle_device['sizes'][size]['onnxruntime_python']}", flush=True)
         cache["devices"][device] = cache_device
         oracle["devices"][device] = oracle_device
-    args.oracle_out.write_text(json.dumps(oracle, separators=(",", ":")) + "\n", encoding="utf-8")
-    (args.out / "ubm_parity.json").write_text(json.dumps(cache, indent=1) + "\n", encoding="utf-8")
+    args.oracle_out.write_text(json.dumps(oracle, separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8")
+    (args.out / "ubm_parity.json").write_text(json.dumps(cache, indent=1, allow_nan=False) + "\n", encoding="utf-8")
+
+
+def generate(args: argparse.Namespace) -> None:
+    """Publish files only after all reference runs finish. Commit the cache manifest last."""
+    args.out.mkdir(parents=True, exist_ok=True)
+    args.oracle_out.parent.mkdir(parents=True, exist_ok=True)
+    with (tempfile.TemporaryDirectory(dir=args.out) as folder,
+          tempfile.TemporaryDirectory(dir=args.oracle_out.parent) as measurements):
+        work = Path(folder)
+        measured = Path(measurements) / "oracle.json"
+        build_cache(argparse.Namespace(out=work, oracle_out=measured, sizes=args.sizes))
+        manifest = work / "ubm_parity.json"
+        files = [(f, args.out / f.name) for f in work.iterdir() if f != manifest]
+        files.extend([(measured, args.oracle_out), (manifest, args.out / manifest.name)])
+        if len({dest.resolve() for _, dest in files}) != len(files):
+            raise ValueError("the oracle, model, input and token paths must be distinct")
+        for src, dest in files:
+            if not src.is_file() or dest.is_symlink() or (dest.exists() and not dest.is_file()):
+                raise ValueError(f"expected regular cache files for {dest}")
+        # Keep backups on the destination volume. Never replace unrelated files in the cache directory.
+        changes = []
+        try:
+            for src, dest in files:
+                backup = src.with_name(src.name + ".previous") if dest.exists() else None
+                if backup is not None:
+                    dest.replace(backup)
+                changes.append((dest, backup))
+                src.replace(dest)
+        except OSError:
+            for dest, backup in reversed(changes):
+                if backup is None:
+                    dest.unlink(missing_ok=True)
+                else:
+                    backup.replace(dest)
+            raise
+
+
+def main() -> None:
+    args = parse_args()
+    generate(args)
     print(f"wrote {args.out} and {args.oracle_out} ({args.oracle_out.stat().st_size / 1024:.0f} KiB)")
 
 

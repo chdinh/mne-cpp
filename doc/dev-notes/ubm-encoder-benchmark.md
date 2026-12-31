@@ -218,6 +218,11 @@ out/Release/bin/test_ml_ubm_encoder_python.exe --windows-cpu
 
 ## Reproduce
 
+The generator stages all requested inputs, models and measurements before publishing them. A failed
+export leaves the previous cache in place. Allow disk space for a second copy while regenerating.
+Use a separate output directory for a partial run. The generator rejects a subset when the output
+already contains a manifest, and rejects an oracle path that aliases a model or tensor.
+
 The parity test requires all four sizes for each of EEG and MEG. A cache generated with only a subset
 of `--sizes` is useful for benchmarking but cannot establish parity. Set `MNE_CPP_UBM_PARITY_DIR` to
 the complete cache if it lives outside the build tree. An absent default cache skips the test. An explicit
