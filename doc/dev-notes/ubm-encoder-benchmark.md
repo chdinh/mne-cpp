@@ -278,3 +278,24 @@ matched four held-out sample anchors and predicted IDs per modality. The maximum
 difference over 16 relative scores per modality was 5.514e-12 for EEG and 5.543e-12 for MEG
 (rounded up). These numbers measure agreement with the independent discriminant, not accuracy
 against trial labels.
+
+## Continuous and paced native replay
+
+Append `--continuous` to the native command above to check every one-second stride, or `--paced`
+to feed the held-out blocks on a 200 Hz schedule. Use `--device meg` or `--device eeg` for a single
+diagnostic run. The same input stream, training split and score tolerances apply. The test compares
+the anchor, the first available block end, the decision and all four scores for every complete window.
+The 1,600-sample context extends six seconds beyond the anchor. A decision also waits for the end of
+the 73-sample input block. The paced run accounts for late input commits on the original schedule.
+A block still waiting to be committed when its successor is due fails the paced check.
+
+On 31 December 2026 on Windows (Core i7-8700K, two CPU inference threads, seed-33 xtiny),
+the 163 EEG windows matched the reference during an unpaced build-load run. The maximum absolute
+score error was 1.06e-11. Median, p99 and maximum commit-to-report times were 766, 2513 and 2547 ms.
+The unpaced MEG process hit the 600 s timeout. A separate paced MEG run with concurrent test activity
+matched all 163 decisions and block boundaries (maximum score error 1.07e-11), with commit-to-report
+times of 2628, 5701 and 6663 ms. **MEG failed pacing.** Of 468 blocks, 444 were at least one block late.
+The maximum producer delay reached 311.18 s. Including post-anchor context, block wait and backlog,
+the worst anchor-to-report delay was 317.70 s. This serial replay drains the decoder at each decision.
+It exposes accumulated delay and cannot establish performance on an independently clocked device.
+These are diagnostic results under load. Pretrained accuracy and the G20 latency criterion remain open.

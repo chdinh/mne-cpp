@@ -146,6 +146,7 @@ def check_windows(args, command, model, x, positions, events, device):
     np.testing.assert_array_equal(results[:, 2], 1 + scores.argmax(axis=1))
     np.testing.assert_allclose(results[:, 4:], scores, atol=.01, rtol=5e-4)
     elapsed = results[:, 3]
+    overdue_blocks = 0
     from_clock = elapsed
     if args.paced:
         scheduled = np.array([list(map(float, s.split()[1:])) for s in lines.splitlines() if s.startswith("scheduled ")])
@@ -159,6 +160,7 @@ def check_windows(args, command, model, x, positions, events, device):
                 or not np.isfinite(float(worst)) or float(worst) < 0 or np.any(from_clock < elapsed)
                 or np.any(from_clock - elapsed > float(worst) + 1e-6)):
             raise ValueError("Paced replay clock disagrees with the committed blocks.")
+        overdue_blocks = int(overdue)
         print(f"{device} producer delay max {float(worst):.2f} ms, "
               f"{overdue} of {blocks} blocks committed at or after the following block was due, "
               f"scheduled arrival to report p99 {np.percentile(from_clock, 99):.2f} ms")
@@ -167,6 +169,9 @@ def check_windows(args, command, model, x, positions, events, device):
           f"max score difference {np.max(abs(results[:, 4:] - scores)):.6g}, "
           f"commit to report p50/p99/max {np.median(elapsed):.2f}/{np.percentile(elapsed, 99):.2f}/"
           f"{elapsed.max():.2f} ms, max lookahead + block wait + replay delay {total.max():.2f} ms")
+    if overdue_blocks:
+        raise RuntimeError(f"{device} replay fell behind at 200 Hz on {overdue_blocks} blocks. "
+                           "Numerical agreement alone does not qualify paced replay.")
 
 
 def verify(args, device):

@@ -22,8 +22,8 @@ class ReplayClock(unittest.TestCase):
     lines = """window 19400 20659 2 17 1 4 3 2
 scheduled 20659 22
 window 19600 20800 1 35 5 3 2 1
-scheduled 20800 435
-pacing 25 1 400
+scheduled 20800 335
+pacing 25 0 300
 """
 
     def run_check(self, lines):
@@ -37,13 +37,17 @@ pacing 25 1 400
 
     def test_late_producer_counts_towards_latency(self):
         report = self.run_check(self.lines)
-        self.assertIn("producer delay max 400.00 ms", report)
-        self.assertIn("1 of 25 blocks", report)
-        self.assertIn("6435.00 ms", report)  # 6 s lookahead + 400 ms lateness + 35 ms processing
+        self.assertIn("producer delay max 300.00 ms", report)
+        self.assertIn("0 of 25 blocks", report)
+        self.assertIn("6335.00 ms", report)  # 6 s lookahead + 300 ms lateness + 35 ms processing
+
+    def test_overdue_blocks_fail_even_when_all_predictions_match(self):
+        with self.assertRaisesRegex(RuntimeError, "fell behind at 200 Hz"):
+            self.run_check(self.lines.replace("pacing 25 0 300", "pacing 25 1 400"))
 
     def test_invalid_timing_cannot_pass_parity(self):
-        for old, new in ((" 435", " 34"), (" 435", " nan"), (" 435", " 445"),
+        for old, new in ((" 335", " 34"), (" 335", " nan"), (" 335", " 445"),
                          ("scheduled", "missing"), ("scheduled 20659", "scheduled 20660"),
-                         ("pacing 25", "pacing 26"), (" 1 400", " -1 400"), (" 1 400", " 1 inf")):
+                         ("pacing 25", "pacing 26"), (" 0 300", " -1 300"), (" 0 300", " 0 inf")):
             with self.subTest(replacement=new), self.assertRaises((ValueError, AssertionError)):
                 self.run_check(self.lines.replace(old, new))
