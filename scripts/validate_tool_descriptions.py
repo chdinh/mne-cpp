@@ -317,6 +317,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                     "--grades", "320,642"],
         "mne_make_movie": ["--stcin", "activity", "--label", "lh.lateral.label", "--label", "lh.both.label",
                            "--labelout", "courses.txt", "--tstep", "0.004"],
+        "mne_compute_mne": ["--inv", str(point / "point-inv.fif"), "--meas", str(point / "point-ave.fif"),
+                            "--SIcurrents", "--snr", "3", "--out", "point"],
         "mne_compute_raw_inverse": ["--in", str(point / "point-ave.fif"), "--inv", str(point / "point-inv.fif"),
                                     "--set", "0", "--snr", "3", "--out", "rotating"],
         "mne_inverse_operator": ["--fwd", str(forward / "fwd_a-fwd.fif"), "--noisecov", str(point / "point-cov.fif"),
@@ -456,6 +458,9 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         "mne_make_movie": {"files": ["courses.txt"], "frames": 0, "hemispheres": [], "first_sample": 0,
                            "last_sample": 1, "step_samples": 1, "labels": ["lh.lateral.label", "lh.both.label"],
                            "matched_vertices": [1, 2]},
+        "mne_compute_mne": {"files": ["point-vl.stc"], "input": "evoked", "sources": 8, "channels": 18,
+                            "samples": 6, "nave": 4, "method": "MNE", "normal": False, "snr": 3,
+                            "skipped_labels": [], "unit": "A m"},
         "mne_compute_raw_inverse": {"input": "evoked", "method": "MNE", "normal": False, "sets": 1, "channels": 18,
                                     "sources": 8, "snr": 3, "skipped_labels": []},
         "mne_inverse_operator": {"file": "assembled-inv.fif", "channels": 18, "sources": 8, "components": 24,
@@ -517,17 +522,27 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                 or any(abs(a - b) > 1e-8 for row, expected_row in zip(rows, expected_rows)
                        for a, b in zip(row, expected_row))):
             return "label means, signed values or sample times changed"
-    if name == "mne_compute_raw_inverse":
+    if name in ("mne_compute_mne", "mne_compute_raw_inverse"):
         oracle = json.loads((forward.parents[1] / "test_tool_inverse_estimates/data/point.json").read_text())
         if len(result["files"]) != 1:
             return "a single discrete space must produce one STC"
-        report = result["files"][0]
-        if (report["file"] != "rotating-rotating_point-vl.stc" or report["kind"] != "discrete"
-                or report["samples"] != 6 or report["nave"] != 4 or report["rows"] != 8
-                or report["peak_row"] != 0 or report["peak_vertex"] != 0 or report["fiff_coord_frame"] != 4
-                or abs(report["peak_time_s"] - 0.01) > 1e-8
-                or any(abs(c - d) > 1e-8 for c, d in zip(report["peak_position_m"], (0, 0, 0.05)))):
-            return "unexpected discrete source mapping, sample, peak or position"
+        if name == "mne_compute_mne":
+            peak = result["peak"]
+            if (peak["source"] != 0 or peak["vertex"] != 0 or peak["space"] != 0 or peak["fiff_coord_frame"] != 4
+                    or abs(peak["time_s"] - 0.01) > 1e-8 or abs(result["tmin_s"] + 0.01) > 1e-8
+                    or abs(result["tstep_s"] - 0.005) > 1e-8
+                    or any(abs(c - d) > 1e-8 for c, d in zip(peak["position_m"], (0, 0, 0.05)))):
+                return "unexpected inverse peak, vertex, sample time or position"
+            peak_value = peak["value"]
+        else:
+            report = result["files"][0]
+            if (report["file"] != "rotating-rotating_point-vl.stc" or report["kind"] != "discrete"
+                    or report["samples"] != 6 or report["nave"] != 4 or report["rows"] != 8
+                    or report["peak_row"] != 0 or report["peak_vertex"] != 0 or report["fiff_coord_frame"] != 4
+                    or abs(report["peak_time_s"] - 0.01) > 1e-8
+                    or any(abs(c - d) > 1e-8 for c, d in zip(report["peak_position_m"], (0, 0, 0.05)))):
+                return "unexpected discrete source mapping, sample, peak or position"
+            peak_value = report["peak_value"]
         data = output.read_bytes()
         header = struct.unpack_from(">ff10i", data)
         if (abs(header[0] + 10) > 1e-5 or abs(header[1] - 5) > 1e-5
@@ -536,7 +551,7 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         samples = struct.unpack(">48f", data[48:])
         reference = [v for time in zip(*oracle["magnitude"]) for v in time]
         if (max(abs(a - b) for a, b in zip(samples, reference)) > 1e-5 * max(reference)
-                or abs(report["peak_value"] - max(reference)) > 1e-5 * max(reference)):
+                or abs(peak_value - max(reference)) > 1e-5 * max(reference)):
             return "STC values differ from MNE-Python apply_inverse"
     if name == "mne_inverse_operator":
         # MNE-Python make_inverse_operator on this synthetic fixture. Average EEG reference removes one dimension.

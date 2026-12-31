@@ -45,7 +45,8 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <print>
+#include <set>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -231,6 +232,7 @@ static bool readBaselines(const std::string& fileName,
 
     baselines = VectorXd::Zero(static_cast<Eigen::Index>(ch_names.size()));
     int nFound = 0;
+    std::set<int> selected;
     std::string rawLine;
     while (std::getline(file, rawLine)) {
         const std::string_view line = trimmed(rawLine);
@@ -241,11 +243,18 @@ static bool readBaselines(const std::string& fileName,
             const std::string_view name = trimmed(line.substr(0, static_cast<std::size_t>(parts.back().data() - line.data())));
             const int idx = mne::channel_index(ch_names, std::string(name));
             if (idx >= 0) {
-                baselines(idx) = to_double(parts.back()).value_or(0.0);
+                const auto value = to_double(parts.back());
+                if (!value || !std::isfinite(*value) || !selected.insert(idx).second)
+                    return false;
+                baselines(idx) = *value;
                 nFound++;
             }
+        } else {
+            return false;
         }
     }
+    if (!file.eof() || nFound == 0)
+        return false;
     file.close();
     Log::info("  Read {} baseline values from {}", nFound, fileName);
     return true;
@@ -355,6 +364,8 @@ static bool writeLabelOutput(const Label& label,
     }
 
     out.close();
+    if (!out)
+        return false;
     Log::info("  Label output: {} vertices, {} times -> {}", nSrc, nTimes, outputFile);
     return true;
 }
@@ -399,6 +410,8 @@ static bool writeDipFile(const std::string& fileName,
             // Get vertex position and normal from the hemisphere
             float px = 0, py = 0, pz = 0;
             float nx = 0, ny = 0, nz = 1;
+            if (vno < 0 || vno >= hemi.rr.rows() || vno >= hemi.nn.rows() || !hemi.rr.row(vno).allFinite() || !hemi.nn.row(vno).allFinite())
+                return false;
             if (vno < hemi.rr.rows()) {
                 px = hemi.rr(vno, 0);
                 py = hemi.rr(vno, 1);
@@ -418,6 +431,8 @@ static bool writeDipFile(const std::string& fileName,
     }
 
     out.close();
+    if (!out)
+        return false;
     Log::info("  Dipole snapshot: {} sources at {:.1f} ms -> {}", row, time_ms, fileName);
     return true;
 }
@@ -483,7 +498,8 @@ static bool writePredictedData(const std::string& fileName,
         out << "\n";
     }
     out.close();
-
+    if (!out)
+        return false;
     Log::info("  Predicted data written to {}", fileName);
     return true;
 }
@@ -555,33 +571,34 @@ int main(int argc, char* argv[])
     // --- Core options ---
 
     // --inv: Inverse operator file
-    parser.add_option({{"inv"}, "The inverse operator file.", "file", {}});
+    parser.add_option({{"inv"}, "The inverse operator file.", "file", {}, CommandLineValueInfo::input_file(true)});
 
     // --meas: Input measurement (evoked data) file
-    parser.add_option({{"meas"}, "The evoked data (measurement) file.", "file", {}});
+    parser.add_option({{"meas"}, "The evoked data (measurement) file.", "file", {}, CommandLineValueInfo::input_file()});
 
     // --fwd: Forward solution file (use forward as synthetic data instead of --meas)
     parser.add_option({{"fwd"}, "Forward solution file. Uses forward solution columns as synthetic data\n"
                                 "instead of evoked measurements.",
                        "file",
-                       {}});
+                       {},
+                       CommandLineValueInfo::input_file()});
 
     // --fwdamp: Source amplitude for forward-as-data mode (nAm, default 50)
-    parser.add_option({{"fwdamp"}, "Source amplitude in nAm for --fwd mode (default: 50).", "nAm", "50"});
+    parser.add_option({{"fwdamp"}, "Source amplitude in nAm for --fwd mode (default: 50).", "nAm", "50", CommandLineValueInfo::number()});
 
     // --set: Data set number (1-based, default 1)
-    parser.add_option({{"set"}, "Data set number to use (1-based, default: 1).", "number", "1"});
+    parser.add_option({{"set"}, "Data set number to use (1-based, default: 1).", "number", "1", CommandLineValueInfo::integer(1)});
 
     // --snr: SNR value
-    parser.add_option({{"snr"}, "Assumed SNR value (default: 3.0).", "value", "3.0"});
+    parser.add_option({{"snr"}, "Assumed SNR value (default: 3.0).", "value", "3.0", CommandLineValueInfo::number(0)});
 
     // --nave: Override number of averages
-    parser.add_option({{"nave"}, "Override number of averages (default: from data).", "number", {}});
+    parser.add_option({{"nave"}, "Override number of averages (default: from data).", "number", {}, CommandLineValueInfo::integer(1)});
 
     // --- Method options ---
 
     // --method: Estimation method
-    parser.add_option({{"method"}, "Estimation method: MNE, dSPM, or sLORETA (default: MNE).", "method", "MNE"});
+    parser.add_option({{"method"}, "Estimation method: MNE, dSPM, or sLORETA (default: MNE).", "method", "MNE", CommandLineValueInfo::one_of({"MNE", "dSPM", "sLORETA"})});
 
     // --spm (flag for dSPM, matching SVN MNE-C)
     parser.add_option({{"spm"}, "Compute dSPM (statistical parametric map).", {}, {}});
@@ -603,26 +620,26 @@ int main(int argc, char* argv[])
     // --- Time window ---
 
     // --tmin: Start time for analysis (ms)
-    parser.add_option({{"tmin"}, "Start time for analysis in ms.", "time/ms", {}});
+    parser.add_option({{"tmin"}, "Start time for analysis in ms.", "time/ms", {}, CommandLineValueInfo::number()});
 
     // --tmax: End time for analysis (ms)
-    parser.add_option({{"tmax"}, "End time for analysis in ms.", "time/ms", {}});
+    parser.add_option({{"tmax"}, "End time for analysis in ms.", "time/ms", {}, CommandLineValueInfo::number()});
 
     // --- Baseline correction ---
 
     // --bmin: Baseline start time (ms)
-    parser.add_option({{"bmin"}, "Baseline start time in ms.", "time/ms", {}});
+    parser.add_option({{"bmin"}, "Baseline start time in ms.", "time/ms", {}, CommandLineValueInfo::number()});
 
     // --bmax: Baseline end time (ms)
-    parser.add_option({{"bmax"}, "Baseline end time in ms.", "time/ms", {}});
+    parser.add_option({{"bmax"}, "Baseline end time in ms.", "time/ms", {}, CommandLineValueInfo::number()});
 
     // --baselines: Per-channel baselines from file (overrides --bmin/--bmax)
-    parser.add_option({{"baselines"}, "Per-channel baselines file (one line per channel: name value).", "file", {}});
+    parser.add_option({{"baselines"}, "Per-channel baselines file (one line per channel: name value).", "file", {}, CommandLineValueInfo::input_file()});
 
     // --- Output options ---
 
     // --out / --stcout: Output STC base name (optional override)
-    parser.add_option({{"out", "stcout"}, "Base name for STC output files (default: derived from --meas).", "basename", {}});
+    parser.add_option({{"out", "stcout"}, "Base name for STC output files (default: derived from --meas).", "basename", {}, CommandLineValueInfo::output_file()});
 
     // --- Collapse options (collapse time axis to single frame) ---
 
@@ -638,10 +655,10 @@ int main(int argc, char* argv[])
     // --- Scaling options ---
 
     // --scaleto: Scale output so max = value (default 50.0 when not in SI mode)
-    parser.add_option({{"scaleto"}, "Scale output so global maximum = value (default: 50.0).", "value", "50.0"});
+    parser.add_option({{"scaleto"}, "Scale output so global maximum = value (default: 50.0).", "value", "50.0", CommandLineValueInfo::number(0)});
 
     // --scaleby: Multiply all output by a factor
-    parser.add_option({{"scaleby"}, "Multiply all output values by this factor.", "factor", {}});
+    parser.add_option({{"scaleby"}, "Multiply all output values by this factor.", "factor", {}, CommandLineValueInfo::number()});
 
     // --SIcurrents: Output raw SI-unit currents (no scaling)
     parser.add_option({{"SIcurrents"}, "Output raw SI-unit currents (no scaling applied).", {}, {}});
@@ -649,7 +666,7 @@ int main(int argc, char* argv[])
     // --- Label options ---
 
     // --label: Restrict to label region(s) (can be specified multiple times)
-    parser.add_option({{"label"}, "Label file to restrict the output (can be repeated).", "file", {}});
+    parser.add_option({{"label"}, "Label for additional ASCII output with --labeltag (can be repeated).", "file", {}, CommandLineValueInfo::input_file()});
 
     // --labeltag: Write label-based ASCII output (appends .label to output)
     parser.add_option({{"labeltag"}, "Label tag for ASCII output file. Written as <out>-<tag>-<hemi>.label.", "tag", {}});
@@ -663,25 +680,44 @@ int main(int argc, char* argv[])
     // --- MUSICDipole output options ---
 
     // --dip: Output dipole snapshot file
-    parser.add_option({{"dip"}, "Write a dipole snapshot file at the time specified by --diptime.", "file", {}});
+    parser.add_option({{"dip"}, "Write a dipole snapshot file at the time specified by --diptime.", "file", {}, CommandLineValueInfo::output_file()});
 
     // --diptime: Time for dipole snapshot (ms)
-    parser.add_option({{"diptime"}, "Time in ms for the dipole snapshot (requires --dip).", "time/ms", {}});
+    parser.add_option({{"diptime"}, "Time in ms for the dipole snapshot (requires --dip).", "time/ms", {}, CommandLineValueInfo::number()});
 
     // --- Predicted data output ---
 
     // --pred: Write predicted sensor data
-    parser.add_option({{"pred"}, "Write the data predicted by the regularised minimum-norm model to a text file.", "file", {}});
+    parser.add_option({{"pred"}, "Write the data predicted by the regularised minimum-norm model to a text file.", "file", {}, CommandLineValueInfo::output_file()});
 
     // --- Time-point extraction ---
 
     // --pick: Extract source estimate at specific time(s) in ms
-    parser.add_option({{"pick"}, "Extract source estimate at this time in ms (can be repeated).", "time/ms", {}});
+    parser.add_option({{"pick"}, "Extract source estimate at this time in ms (can be repeated).", "time/ms", {}, CommandLineValueInfo::number()});
 
     // --- Matching options ---
 
     // --nomatch: Do not check measurement ID between inverse operator and evoked
     parser.add_option({{"nomatch"}, "Do not check that inverse operator and data have matching measurement IDs.", {}, {}});
+
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"files", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}, {"minItems", 1}}},
+                                                  {"skipped_labels", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}}},
+                                                  {"sources", JSONObject{{"type", "integer"}}},
+                                                  {"channels", JSONObject{{"type", "integer"}}},
+                                                  {"samples", JSONObject{{"type", "integer"}}},
+                                                  {"method", JSONObject{{"type", "string"}}},
+                                                  {"normal", JSONObject{{"type", "boolean"}}},
+                                                  {"nave", JSONObject{{"type", "integer"}}},
+                                                  {"snr", JSONObject{{"type", "number"}}},
+                                                  {"input", JSONObject{{"type", "string"}}},
+                                                  {"unit", JSONObject{{"type", "string"}}},
+                                                  {"tmin_s", JSONObject{{"type", "number"}, {"x-unit", "s"}}},
+                                                  {"tstep_s", JSONObject{{"type", "number"}, {"x-unit", "s"}}},
+                                                  {"peak", JSONObject{{"type", "object"}, {"properties", JSONObject{{"source", JSONObject{{"type", "integer"}}}, {"vertex", JSONObject{{"type", "integer"}}}, {"space", JSONObject{{"type", "integer"}}}, {"fiff_coord_frame", JSONObject{{"type", "integer"}}}, {"position_m", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"minItems", 3}, {"maxItems", 3}, {"x-unit", "m"}}}, {"value", JSONObject{{"type", "number"}}}, {"time_s", JSONObject{{"type", "number"}, {"x-unit", "s"}}}}}}}}},
+                                      {"required", JSONArray{"files", "skipped_labels", "sources", "channels", "samples", "method", "normal", "nave", "snr", "input", "unit", "tmin_s", "tstep_s", "peak"}}});
+    parser.set_effects({"write_file"});
 
     parser.process(argc, argv, "mne_compute_mne", PROGRAM_VERSION);
 
@@ -690,22 +726,38 @@ int main(int argc, char* argv[])
     //=========================================================================================================
 
     if (!parser.is_set("inv")) {
-        Log::critical("Error: --inv option is required.");
-        std::print("{}", parser.help_text("mne_compute_mne"));
-        return 1;
+        return parser.fail("usage", "Error: --inv option is required.");
     }
     bool useFwdAsData = parser.is_set("fwd");
     if (!parser.is_set("meas") && !useFwdAsData) {
-        Log::critical("Error: --meas option is required (unless --fwd is used).");
-        std::print("{}", parser.help_text("mne_compute_mne"));
-        return 1;
+        return parser.fail("usage", "Error: --meas option is required (unless --fwd is used).");
     }
 
     const std::string invName = parser.value("inv");
     const std::string measName = parser.is_set("meas") ? parser.value("meas") : std::string();
-    int setNo = toInt(parser.value("set")) - 1; // Convert to 0-based
+    if (useFwdAsData && parser.is_set("meas"))
+        return parser.fail("usage", "Choose either --meas or --fwd.");
+    if (toInt(parser.value("set")) < 1 || (parser.is_set("nave") && toInt(parser.value("nave")) < 1))
+        return parser.fail("usage", "Use positive integers for --set and --nave.");
+    if (parser.is_set("spm") && parser.is_set("sLORETA"))
+        return parser.fail("usage", "Choose only one inverse method.");
+    if (parser.is_set("abs") && parser.is_set("signed"))
+        return parser.fail("usage", "Choose --abs or --signed.");
+    if (parser.is_set("diptime") && !parser.is_set("dip"))
+        return parser.fail("usage", "Use --diptime with --dip.");
+    if (parser.is_set("bmin") != parser.is_set("bmax") || (parser.is_set("bmin") && toDouble(parser.value("bmin")) >= toDouble(parser.value("bmax"))))
+        return parser.fail("usage", "Supply both --bmin and --bmax in increasing order.");
+    for (const char* option : {"snr", "tmin", "tmax", "diptime", "pick", "scaleby", "scaleto", "bmin", "bmax", "fwdamp"})
+        for (const auto& text : parser.values(option)) {
+            const auto value = to_double(text);
+            if (!value || !std::isfinite(*value))
+                return parser.fail("usage", std::format("Choose a finite --{} value.", option));
+        }
+    const int setNo = toInt(parser.value("set")) - 1; // Convert to 0-based
     double snr = toDouble(parser.value("snr"));
-    double lambda2 = 1.0 / (snr * snr);
+    const float lambda2 = static_cast<float>(1.0 / (snr * snr));
+    if (!(snr > 0) || !std::isfinite(lambda2) || lambda2 <= 0)
+        return parser.fail("usage", "Use a finite positive --snr for regularization.");
 
     std::string method = parser.value("method");
     if (parser.is_set("sLORETA")) {
@@ -717,16 +769,21 @@ int main(int argc, char* argv[])
 
     // Validate method
     if (method != "MNE" && method != "dSPM" && method != "sLORETA") {
-        Log::critical("Error: Unknown method {} (must be MNE, dSPM, or sLORETA).", method);
-        return 1;
+        return parser.fail("usage", std::format("Error: Unknown method {} (must be MNE, dSPM, or sLORETA).", method));
     }
 
-    bool pickNormal = parser.is_set("picknormalcomp");
+    bool pickNormal = parser.is_set("picknormalcomp") || parser.is_set("signed");
     bool doAbs = parser.is_set("abs");
     bool doSigned = parser.is_set("signed");
     bool nomatch = parser.is_set("nomatch");
     bool siCurrents = parser.is_set("SIcurrents");
 
+    if (static_cast<int>(parser.is_set("collapse")) + static_cast<int>(parser.is_set("collapse1")) + static_cast<int>(parser.is_set("collapse2")) > 1)
+        return parser.fail("usage", "Choose one collapse operation.");
+    if (parser.is_set("scaleto") && toDouble(parser.value("scaleto")) <= 0)
+        return parser.fail("usage", "Use a positive --scaleto value.");
+    if (parser.is_set("label") != parser.is_set("labeltag"))
+        return parser.fail("usage", "Use --label and --labeltag together for label output.");
     // Parse collapse mode
     int collapseMode = 0;
     if (parser.is_set("collapse"))
@@ -735,6 +792,9 @@ int main(int argc, char* argv[])
         collapseMode = COLLAPSE_L1;
     if (parser.is_set("collapse2"))
         collapseMode = COLLAPSE_L2;
+
+    if (collapseMode && (parser.is_set("pick") || parser.is_set("dip")))
+        return parser.fail("usage", "Choose individual snapshots or a collapse operation. Collapsed values have no sample time.");
 
     // Parse scaling
     double scaleTo = toDouble(parser.value("scaleto"));
@@ -760,8 +820,7 @@ int main(int argc, char* argv[])
 
     auto invOpRead = InverseOperator::read(path_from_utf8(invName));
     if (!invOpRead) {
-        Log::critical("{}", invOpRead.error().what());
-        return 1;
+        return parser.fail(invOpRead.error());
     }
     InverseOperator& invOp = *invOpRead;
 
@@ -791,17 +850,15 @@ int main(int argc, char* argv[])
 
         auto fwdRead = Forward::read(path_from_utf8(fwdName));
         if (!fwdRead) {
-            Log::critical("{}", fwdRead.error().what());
-            return 1;
+            return parser.fail(fwdRead.error());
         }
         Forward& fwd = *fwdRead;
 
-        MatrixXd pickedData(invOp.nchan, fwd.sol.data.cols());
+        MatrixXd pickedData(std::ssize(invOp.noise_cov.names), fwd.sol.data.cols());
         for (int channel = 0; channel < static_cast<int>(invOp.noise_cov.names.size()); ++channel) {
             const int fwdChannel = mne::channel_index(fwd.sol.row_names, invOp.noise_cov.names[channel]);
             if (fwdChannel < 0) {
-                Log::critical("Error: Forward solution is missing inverse-operator channel {}.", invOp.noise_cov.names[channel]);
-                return 1;
+                return parser.fail("usage", std::format("Error: Forward solution is missing inverse-operator channel {}.", invOp.noise_cov.names[channel]));
             }
             pickedData.row(channel) = fwd.sol.data.row(fwdChannel) * fwdAmp;
         }
@@ -809,6 +866,15 @@ int main(int argc, char* argv[])
         tstep = 0.001f; // 1 ms per source
         int firstSource = 0;
         int lastSource = static_cast<int>(pickedData.cols()) - 1;
+        for (const char* option : {"tmin", "tmax"}) {
+            if (parser.is_set(option)) {
+                const auto index = to_int(parser.value(option));
+                if (!index || *index < 0 || *index > lastSource)
+                    return parser.fail("usage", std::format("Use --{} as a forward column from 0 to {}.", option, lastSource));
+            }
+        }
+        if (parser.is_set("tmin") && parser.is_set("tmax") && toInt(parser.value("tmin")) > toInt(parser.value("tmax")))
+            return parser.fail("usage", "Choose --tmin no later than --tmax.");
         if (parser.is_set("tmin")) {
             firstSource = std::max(0, std::min(toInt(parser.value("tmin")), lastSource));
         }
@@ -818,7 +884,7 @@ int main(int argc, char* argv[])
         nTimes = lastSource - firstSource + 1;
         data = pickedData.middleCols(firstSource, nTimes);
         tmin = firstSource * tstep;
-        nave = 1;
+        nave = parser.is_set("nave") ? toInt(parser.value("nave")) : 1;
 
         Log::info("  Forward synthetic data: {} channels, {} selected sources (time points)", static_cast<int>(data.rows()), nTimes);
 
@@ -842,10 +908,11 @@ int main(int argc, char* argv[])
         }
         auto read = read_evoked(path_from_utf8(measName), setNo, baseline);
         if (!read) {
-            Log::critical("Error: {}", read.error().what());
-            return 1;
+            return parser.fail(read.error());
         }
         Evoked& evoked = *read;
+        if (evoked.times.size() == 0 || evoked.data.cols() != evoked.times.size() || !std::isfinite(evoked.info.sfreq) || evoked.info.sfreq <= 0)
+            return parser.fail("format", "The response needs a nonempty time axis and positive sampling rate.");
 
         Log::info("  Evoked data: {} channels, {} time points", static_cast<int>(evoked.data.rows()), static_cast<int>(evoked.data.cols()));
         Log::info("  Comment: {}", evoked.comment);
@@ -879,6 +946,8 @@ int main(int argc, char* argv[])
                     evoked.data.row(c).array() -= baselines(c);
                 }
                 Log::info("  Applied per-channel baselines from file.");
+            } else {
+                return parser.fail("format", std::format("Expected unique channels with finite baseline values in {}.", parser.value("baselines")));
             }
         }
 
@@ -894,37 +963,43 @@ int main(int argc, char* argv[])
         int tmaxIdx = static_cast<int>(evoked.data.cols()) - 1;
         if (parser.is_set("tmin")) {
             float tmin_s = toFloat(parser.value("tmin")) / 1000.0f;
+            tminIdx = static_cast<int>(evoked.times.size());
             for (int i = 0; i < evoked.times.size(); ++i) {
                 if (evoked.times(i) >= tmin_s) {
                     tminIdx = i;
                     break;
                 }
             }
+            if (tminIdx >= evoked.times.size())
+                return parser.fail("usage", "--tmin is after the last sample.");
             Log::info("  Start time restricted to {:.1f} ms (sample {})", evoked.times(tminIdx) * 1000.0f, tminIdx);
         }
         if (parser.is_set("tmax")) {
             float tmax_s = toFloat(parser.value("tmax")) / 1000.0f;
+            tmaxIdx = -1;
             for (int i = static_cast<int>(evoked.times.size()) - 1; i >= 0; --i) {
                 if (evoked.times(i) <= tmax_s) {
                     tmaxIdx = i;
                     break;
                 }
             }
+            if (tmaxIdx < tminIdx)
+                return parser.fail("usage", "The selected time window contains no samples.");
             Log::info("  End time restricted to {:.1f} ms (sample {})", evoked.times(tmaxIdx) * 1000.0f, tmaxIdx);
         }
 
-        Evoked pickedEvoked = evoked.pick_channels(invOp.noise_cov.names);
-        if (pickedEvoked.info.nchan != invOp.nchan) {
-            Log::critical("Error: Found {} of {} inverse-operator channels in the evoked data.", pickedEvoked.info.nchan, invOp.nchan);
-            return 1;
-        }
-        Log::info("  Picked {} inverse-operator channels", pickedEvoked.info.nchan);
-
-        // Extract the time window
+        // A channel selection retains the file order, which can differ from the inverse kernel order.
         nTimes = tmaxIdx - tminIdx + 1;
-        data = pickedEvoked.data.block(0, tminIdx, pickedEvoked.data.rows(), nTimes);
+        data.resize(std::ssize(invOp.noise_cov.names), nTimes);
+        for (int i = 0; i < std::ssize(invOp.noise_cov.names); ++i) {
+            const auto& name = invOp.noise_cov.names[i];
+            const int row = mne::channel_index(evoked.info.ch_names, name);
+            if (row < 0 || row >= evoked.data.rows())
+                return parser.fail("format", std::format("Missing inverse-operator channel {} in the response.", name));
+            data.row(i) = evoked.data.row(row).segment(tminIdx, nTimes);
+        }
         tmin = evoked.times(tminIdx);
-        tstep = (evoked.times.size() > 1) ? (evoked.times(1) - evoked.times(0)) : 1.0f;
+        tstep = 1.f / evoked.info.sfreq;
 
         // Build time vector for label output
         timesVec.resize(nTimes);
@@ -938,14 +1013,21 @@ int main(int argc, char* argv[])
 
     Log::info("\nComputing {} inverse solution (SNR={:.1f}, lambda2={:.4e}, nave={})...", method, snr, lambda2, nave);
 
+    if (nave < 1 || data.rows() == 0 || data.cols() == 0 || !data.allFinite() || !timesVec.allFinite())
+        return parser.fail("format", "Expected finite input samples and a positive number of averages.");
+    for (const char* option : {"pick", "diptime"})
+        for (const auto& text : parser.values(option)) {
+            const double index = std::round((toDouble(text) / 1000.0 - tmin) / tstep);
+            if (index < 0 || index >= static_cast<double>(data.cols()))
+                return parser.fail("usage", std::format("--{} {} ms lies outside the selected samples.", option, text));
+        }
     MinimumNorm minimumNorm(invOp, lambda2, method);
     minimumNorm.doInverseSetup(nave, pickNormal);
 
     SourceEstimate stc = minimumNorm.calculateInverse(data, tmin, tstep, pickNormal);
 
     if (stc.empty()) {
-        Log::critical("Error: Inverse computation returned empty result.");
-        return 1;
+        return parser.fail("usage", "Error: Inverse computation returned empty result.");
     }
 
     Log::info("  Source estimate: {} sources, {} time points", static_cast<int>(stc.data.rows()), static_cast<int>(stc.data.cols()));
@@ -972,7 +1054,12 @@ int main(int argc, char* argv[])
     }
 
     // Scale output
-    scaleData(stc.data, scaleTo, scaleBy, siCurrents);
+    if (!siCurrents && parser.is_set("scaleby") && scaleBy == 0.0)
+        stc.data.setZero();
+    else
+        scaleData(stc.data, scaleTo, scaleBy, siCurrents);
+    if (!stc.data.allFinite() || stc.data.cwiseAbs().maxCoeff() > std::numeric_limits<float>::max())
+        return parser.fail("computation", "Source values are outside the finite STC range. Check units and scaling.");
 
     //=========================================================================================================
     // Write STC output
@@ -1017,6 +1104,40 @@ int main(int argc, char* argv[])
     // Split source estimate into hemispheres and write
     std::vector<std::vector<VertexIndex>> vertno = invOp.src.get_vertno();
 
+    if (stc.vertices != invOp.src.all_vertices() || std::ssize(stc.vertices) != stc.data.rows() || vertno.empty() || vertno.size() > 2 ||
+        (vertno.size() == 2 && (invOp.src.hemiOf(0) != 0 || invOp.src.hemiOf(1) != 1)))
+        return parser.fail("format", "Expected ordered cortical hemispheres or a single volume or discrete space.");
+    if (vertno.size() == 1 && (doLabelTag || parser.is_set("pick") || invOp.src[0].type == FIFFV_MNE_SPACE_SURFACE))
+        return parser.fail("format", "Cortical STC, --label and --pick output require both hemispheres.");
+    JSONArray files, skipped;
+    const std::string unit = !siCurrents && (parser.is_set("scaleby") || scaleTo > 0) ? "scaled" : method == "MNE" ? "A m"
+                                                                                                                   : "1";
+    JSONObject peak;
+    Index peakRow = 0, peakColumn = 0;
+    if (stc.data.cwiseAbs().maxCoeff(&peakRow, &peakColumn) > 0.0) {
+        const int space = vertno.size() == 2 && peakRow >= std::ssize(vertno[0]) ? 1 : 0;
+        const int vertex = stc.vertices[static_cast<std::size_t>(peakRow)].value();
+        const auto& src = invOp.src[space];
+        if (vertex < 0 || vertex >= src.rr.rows() || !src.rr.row(vertex).allFinite())
+            return parser.fail("format", "The peak source has no valid vertex position.");
+        peak = JSONObject{{"source", static_cast<int>(peakRow)}, {"space", space}, {"vertex", vertex}, {"fiff_coord_frame", src.coord_frame}, {"position_m", JSONArray{src.rr(vertex, 0), src.rr(vertex, 1), src.rr(vertex, 2)}}, {"value", stc.data(peakRow, peakColumn)}};
+        if (!collapseMode)
+            peak["time_s"] = timesVec(peakColumn);
+    }
+    std::set<std::filesystem::path> paths;
+    const auto reserveOutput = [&](const std::string& file) {
+        const auto target = path_from_utf8(file);
+        std::error_code ec;
+        for (const char* option : {"inv", "meas", "fwd", "label", "baselines"})
+            for (const auto& input : parser.values(option))
+                if (std::filesystem::equivalent(target, path_from_utf8(input), ec))
+                    return false;
+        for (const auto& path : paths)
+            if (std::filesystem::equivalent(target, path, ec))
+                return false;
+        return paths.insert(target.lexically_normal()).second;
+    };
+
     if (vertno.size() >= 2) {
         const int nLh = static_cast<int>(vertno[0].size());
         const int nRh = static_cast<int>(vertno[1].size());
@@ -1029,9 +1150,10 @@ int main(int argc, char* argv[])
             MatrixXd lhData = stc.data.topRows(nLh);
             SourceEstimate lhStc(lhData, vertno[0], stc.tmin, stc.tstep);
 
-            if (!lhStc.write(path_from_utf8(lhFile))) {
-                Log::warning("Warning: Failed to write {}", lhFile);
+            if (!reserveOutput(lhFile) || !lhStc.write(path_from_utf8(lhFile))) {
+                return parser.fail("io", std::format("Failed to write {}", lhFile));
             } else {
+                files += lhFile;
                 Log::info("  {} vertices, {} time points", nLh, static_cast<int>(lhData.cols()));
             }
         }
@@ -1044,9 +1166,10 @@ int main(int argc, char* argv[])
             MatrixXd rhData = stc.data.bottomRows(nRh);
             SourceEstimate rhStc(rhData, vertno[1], stc.tmin, stc.tstep);
 
-            if (!rhStc.write(path_from_utf8(rhFile))) {
-                Log::warning("Warning: Failed to write {}", rhFile);
+            if (!reserveOutput(rhFile) || !rhStc.write(path_from_utf8(rhFile))) {
+                return parser.fail("io", std::format("Failed to write {}", rhFile));
             } else {
+                files += rhFile;
                 Log::info("  {} vertices, {} time points", nRh, static_cast<int>(rhData.cols()));
             }
         }
@@ -1059,9 +1182,11 @@ int main(int argc, char* argv[])
         if (doLabelTag && !labelFiles.empty()) {
             Log::info("\nWriting label-based ASCII output...");
 
+            std::set<int> sides;
             for (const std::string& labelFile : labelFiles) {
                 Label label;
                 if (!Label::read(path_from_utf8(labelFile), label)) {
+                    skipped += labelFile;
                     Log::warning("  WARNING: Could not read label {}", labelFile);
                     continue;
                 }
@@ -1082,31 +1207,28 @@ int main(int argc, char* argv[])
                     hemiOffset = nLh;
                     hemiName = "rh";
                 } else {
-                    // Try to auto-detect from label name
-                    if (label.name.find("lh") != std::string::npos) {
-                        hemiVertno = vertno[0];
-                        hemiOffset = 0;
-                        hemiName = "lh";
-                    } else {
-                        hemiVertno = vertno[1];
-                        hemiOffset = nLh;
-                        hemiName = "rh";
-                    }
+                    return parser.fail("format", std::format("Cannot identify the hemisphere of {}.", labelFile));
                 }
-
-                const std::string outName = std::format("{}-{}-{}.label", stcBase, labelTag, hemiName);
-                writeLabelOutput(label, stc.data, hemiVertno, hemiOffset,
-                                 timesVec, outName, doLabelCoords, doLabelTimeByTime);
+                std::string outName = std::format("{}-{}-{}.label", stcBase, labelTag, hemiName);
+                if (!sides.insert(label.hemi).second)
+                    outName = std::format("{}-{}-{}-{}.label", stcBase, labelTag, completeBaseName(labelFile), hemiName);
+                if (!reserveOutput(outName) || !writeLabelOutput(label, stc.data, hemiVertno, hemiOffset, timesVec, outName, doLabelCoords, doLabelTimeByTime))
+                    return parser.fail("io", std::format("Could not export matching label sources to {}.", outName));
+                files += outName;
             }
+            if (sides.empty())
+                return parser.fail("format", "None of the supplied labels could be read.");
         }
     } else {
         // A volume source space goes to one file, named as MNE-Python's VolSourceEstimate expects
         const std::string outFile = stcBase + "-vl.stc";
         Log::info("\nWriting STC to {}...", outFile);
 
+        if (!reserveOutput(outFile))
+            return parser.fail("usage", "Choose distinct input and output paths.");
+        files += outFile;
         if (auto written = stc.write(path_from_utf8(outFile)); !written) {
-            Log::critical("{}", written.error().what());
-            return 1;
+            return parser.fail(written.error());
         }
         Log::info("  {} vertices, {} time points", static_cast<int>(stc.data.rows()), static_cast<int>(stc.data.cols()));
     }
@@ -1132,7 +1254,9 @@ int main(int argc, char* argv[])
         }
         Log::info("\nWriting dipole snapshot at {:.1f} ms (nearest: {:.1f} ms, idx {})...", dipTime_ms, timesVec(dipIdx) * 1000.0, dipIdx);
 
-        writeDipFile(dipFile, stc.data, invOp.src, vertno, dipIdx, timesVec(dipIdx) * 1000.0);
+        if (!reserveOutput(dipFile) || !writeDipFile(dipFile, stc.data, invOp.src, vertno, dipIdx, timesVec(dipIdx) * 1000.0))
+            return parser.fail("io", std::format("Could not write dipole snapshot {}.", dipFile));
+        files += dipFile;
     }
 
     //=========================================================================================================
@@ -1161,19 +1285,21 @@ int main(int argc, char* argv[])
             Log::info("  Pick at {:.1f} ms (nearest: {:.1f} ms, idx {})", pickTime_ms, timesVec(pickIdx) * 1000.0, pickIdx);
 
             // Write per-hemisphere w-like text files
-            if (vertno.size() >= 2) {
+            if (!vertno.empty()) {
                 const int nLhV = static_cast<int>(vertno[0].size());
 
-                for (int h = 0; h < 2; ++h) {
-                    const std::string hemiName = (h == 0) ? "lh" : "rh";
+                for (int h = 0; h < std::ssize(vertno); ++h) {
+                    const std::string hemiName = vertno.size() == 1 ? "vl" : h == 0 ? "lh"
+                                                                                    : "rh";
                     int offset = (h == 0) ? 0 : nLhV;
                     const int nVert = static_cast<int>(vertno[h].size());
 
                     const std::string pickFile = stcBase + std::format("-pick{:.0f}-{}.w", pickTime_ms, hemiName);
+                    if (!reserveOutput(pickFile))
+                        return parser.fail("usage", std::format("Repeated or conflicting output {}. Pick distinct millisecond times.", pickFile));
                     std::ofstream out(path_from_utf8(pickFile));
                     if (!out) {
-                        Log::warning("  WARNING: Could not write {}", pickFile);
-                        continue;
+                        return parser.fail("io", std::format("Cannot write {}.", pickFile));
                     }
                     out << "# Source estimate at " << sci(timesVec(pickIdx) * 1000.0) << " ms\n";
                     out << "# vertex value\n";
@@ -1181,6 +1307,9 @@ int main(int argc, char* argv[])
                         out << vertno[h][static_cast<std::size_t>(v)].value() << "\t" << sci(stc.data(offset + v, pickIdx)) << "\n";
                     }
                     out.close();
+                    if (!out)
+                        return parser.fail("io", std::format("Cannot finish writing {}.", pickFile));
+                    files += pickFile;
                     Log::info("    {}: {} vertices -> {}", hemiName, nVert, pickFile);
                 }
             }
@@ -1195,10 +1324,26 @@ int main(int argc, char* argv[])
         const std::string predFile = parser.value("pred");
         Log::info("\nComputing predicted sensor data...");
 
-        writePredictedData(predFile, predictedData(minimumNorm.getPreparedInverseOperator(), data), timesVec);
+        if (!reserveOutput(predFile) || !writePredictedData(predFile, predictedData(minimumNorm.getPreparedInverseOperator(), data), timesVec))
+            return parser.fail("io", std::format("Cannot write predicted data to {}.", predFile));
+        files += predFile;
     }
 
     Log::info("\nDone.");
 
+    parser.print_result(JSONObject{{"files", files},
+                                   {"skipped_labels", skipped},
+                                   {"sources", invOp.nsource},
+                                   {"channels", static_cast<int>(data.rows())},
+                                   {"samples", static_cast<int>(stc.data.cols())},
+                                   {"method", method},
+                                   {"normal", invOp.isFixedOrient() || pickNormal},
+                                   {"nave", nave},
+                                   {"snr", snr},
+                                   {"input", useFwdAsData ? "forward" : "evoked"},
+                                   {"unit", unit},
+                                   {"tmin_s", stc.tmin},
+                                   {"tstep_s", stc.tstep},
+                                   {"peak", peak}});
     return 0;
 }

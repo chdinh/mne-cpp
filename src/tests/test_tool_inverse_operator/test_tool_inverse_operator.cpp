@@ -775,6 +775,14 @@ void TestToolInverseOperator::testComputeMneDefaultNames()
 
 void TestToolInverseOperator::testComputeMneRejectsBadInput()
 {
+    const mne::StringList base{"--meas", fixture("../../test_tool_inverse_estimates/data/point-ave.fif"),
+                               "--inv", fixture("../../test_tool_inverse_estimates/data/point-inv.fif"), "--out", scratch("invalid")};
+    for (const auto& args : {mne::StringList{"--snr", "nan"}, mne::StringList{"--nave", "0"},
+                             mne::StringList{"--pred", scratch("missing/pred.txt")}, mne::StringList{"--tmin", "1000"},
+                             mne::StringList{"--tmax", "-500"}, mne::StringList{"--dip", scratch("missing/dip.txt")},
+                             mne::StringList{"--collapse", "--dip", scratch("invalid.dip")}})
+        MNE_COMPARE(run("mne_compute_mne", base + args).exitCode, 1);
+
     MNE_COMPARE(run("mne_compute_mne", {"--meas", m_sAveFile}).exitCode, 1);
     MNE_COMPARE(run("mne_compute_mne", {"--inv", m_sInvFile}).exitCode, 1);
     MNE_COMPARE(run("mne_compute_mne", {"--inv", m_sInvFile, "--meas", m_sAveFile, "--method", "LCMV"}).exitCode, 1);

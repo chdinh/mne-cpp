@@ -8,7 +8,7 @@ sidebar_position: 12
 
 ## Overview
 
-`mne_compute_mne` computes MNE, dSPM, or sLORETA source estimates from evoked data using a pre-computed forward solution and noise covariance. It supports advanced options for label restriction, baseline correction, dipole snapshots, predicted sensor data, and more.
+`mne_compute_mne` computes MNE, dSPM, or sLORETA source estimates from evoked data using a precomputed inverse operator. It supports advanced options for label restriction, baseline correction, dipole snapshots, predicted sensor data, and more.
 
 This is a C++ port of the original MNE-C tool by Matti Hämäläinen.
 
@@ -18,18 +18,22 @@ This is a C++ port of the original MNE-C tool by Matti Hämäläinen.
 mne_compute_mne [options]
 ```
 
+Use `--json` for output paths, source and channel counts, regularization settings, sampling times in seconds and the largest absolute source estimate. The peak includes its signed value, zero-based source row, source space, vertex, FIFF coordinate frame and position in metres. A zero estimate has an empty peak. A collapsed estimate has no peak time.
+
+Use `--SIcurrents` to retain physical values in A m for MNE and dimensionless scores for dSPM or sLORETA. Scaled outputs report `scaled`. A single volume or discrete source space produces one `-vl.stc` file. Cortical estimates produce hemisphere files.
+
 ## Options
 
 | Option | Description |
 |---|---|
-| `--inv <file>` | The inverse operator file. |
+| `--inv <file>` | The inverse operator file (required). |
 | `--meas <file>` | The evoked data (measurement) file. |
-| `--fwd <file>` | Forward solution file (required) |
+| `--fwd <file>` | Simulate measurements from a forward solution instead of using --meas. |
 | `--fwdamp <nAm>` | Source amplitude in nAm for --fwd mode (default: 50). |
 | `--set <number>` | Data set number to use (1-based, default: 1). |
 | `--snr <value>` | SNR value for regularization |
 | `--nave <number>` | Override number of averages (default: from data). |
-| `--method <method>` | Inverse method: mne, dSPM, sLORETA |
+| `--method <method>` | Inverse method: MNE, dSPM, sLORETA |
 | `--spm` | Compute dSPM (statistical parametric map). |
 | `--sLORETA` | Use sLORETA noise normalization. |
 | `--abs` | Output absolute value of current estimates. |
