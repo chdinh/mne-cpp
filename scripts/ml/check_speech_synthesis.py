@@ -14,8 +14,10 @@ from scipy.io import wavfile
 
 if __package__:
     from .run_decoding import run
+    from .score_speech_listening import export_pair
 else:
     from run_decoding import run
+    from score_speech_listening import export_pair
 
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "src/tests/workflows/mne-analyze/speech-synthesis.json"
@@ -266,6 +268,4 @@ if __name__ == "__main__":
     if args.reference:
         print(json.dumps(evaluate(result, args.reference), indent=2, allow_nan=False))
     if args.write_wav:
-        args.write_wav.mkdir(mode=0o700, parents=True, exist_ok=False)
-        for key in ("neural_audio", "prior_audio"):
-            wavfile.write(args.write_wav / f"{key}.wav", rate, np.asarray(result[key], np.float64))
+        export_pair(args.write_wav, result)

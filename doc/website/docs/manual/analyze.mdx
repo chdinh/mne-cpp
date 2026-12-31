@@ -1397,6 +1397,55 @@ These scores depend on alignment and cannot establish intelligibility. A qualifi
 also needs prespecified thresholds, independent listeners, randomized blinded transcriptions
 and uncertainty across participants. Keep all recordings and reconstructions outside Git.
 
+#### Blinded listening study
+
+After inference, use a separate `--write-wav` directory for each verified pair. Keep the two
+waveforms and their `pair.json` together. With participant permission and an approved listening
+protocol, prepare a private study file. Use anonymous integer IDs, globally unique held-out
+utterances, and independent listeners. Here `pair` is a directory relative to `study.json`.
+
+```json
+{
+  "listeners": [101, 102, 103, 104],
+  "trials": [
+    {"participant": 1, "pair": "pair-a"},
+    {"participant": 2, "pair": "pair-b"}
+  ]
+}
+```
+
+```sh
+python scripts/ml/score_speech_listening.py prepare study.json private
+```
+
+Run separate studies by speech condition, modality, unit and sample rate. Include all prespecified
+trials. Verify that utterance IDs reflect actual source identities and never overlap training.
+Use an even number of listeners. Each hears every utterance once, in randomized order.
+Half hear its neural version and half its prior-only control. A single attenuation factor
+keeps every clip within full scale. Check playback levels and cues that might reveal the
+condition, including repeated carriers or identical controls.
+
+Keep `private/private-key.json` confidential. It records the randomization seed, packet assignments
+and gain. Give each listener only their assigned packet folder. Ask them to replace each
+`null` in `answers.json` with their transcription. Use `""` for an explicit abstention.
+Collect completed files into their original folders. Keep the reference transcripts separate
+in a private JSON object keyed by held-out utterance ID, for example
+`{"9": "example phrase", "10": "another phrase"}`. Then run
+
+```sh
+python scripts/ml/score_speech_listening.py score private transcripts.json
+```
+
+The scorer applies Unicode NFKC normalization and case folding, treats punctuation as spaces
+and splits on whitespace. Use consistently word-segmented transcripts. Word error rate (WER)
+counts insertions, substitutions and deletions divided by the number of reference words.
+An abstention counts as deleting all words. The report includes each response's error count,
+pooled WER within each participant and the equally weighted mean across participants.
+Positive improvement means lower WER with neural reconstruction than with the prior alone.
+For two or more participants the descriptive 95% percentile interval uses 10,000 paired
+participant bootstrap draws (seed 349). It conditions on these listeners and utterances and
+does not measure uncertainty across listener panels or certify intelligibility.
+
 ### Retrieve speech clips from reconstructed envelopes
 
 Choose **Envelope** with the [synthetic retrieval fixture](https://github.com/chdinh/mne-cpp/blob/staging/src/tests/workflows/mne-analyze/speech-retrieval.json).
