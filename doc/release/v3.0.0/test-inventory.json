@@ -10496,7 +10496,8 @@
         "test_mne_mcp"
       ],
       "labels": [
-        "integration"
+        "integration",
+        "parity"
       ],
       "timeout": 600,
       "requirements": [
