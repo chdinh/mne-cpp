@@ -27,6 +27,10 @@
 //=============================================================================================================
 
 #include <filesystem>
+#include <algorithm>
+#include <set>
+#include <format>
+#include <utility>
 #include <print>
 #include <string>
 
@@ -51,10 +55,15 @@ int main(int argc, char* argv[])
     parser.add_help_option();
     parser.add_version_option();
 
-    parser.add_option({{"p", "project"}, "Path to the .mna project file.", "file", {}});
+    parser.add_option({{"p", "project"}, "Path to the .mna project file.", "file", {}, CommandLineValueInfo::input_file()});
     parser.add_option({{"n", "dry-run"}, "Validate the graph without executing it.", {}, {}});
     parser.add_option({{"list-ops"}, "List all registered operators and exit.", {}, {}});
 
+    const JSONObject strings{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}};
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties", JSONObject{{"mode", JSONObject{{"type", "string"}, {"enum", JSONArray{"list", "validate", "execute"}}}}, {"order", strings}, {"operators", strings}, {"checks", JSONObject{{"type", "integer"}}}, {"warnings", JSONObject{{"type", "integer"}}}, {"project", JSONObject{{"type", "string"}}}}},
+                                      {"required", JSONArray{"mode", "order", "operators", "checks", "warnings", "project"}}});
+    parser.set_effects({"write_file"});
     parser.process(argc, argv, "mne_inverse_pipeline", PROGRAM_VERSION);
 
     //
@@ -63,10 +72,19 @@ int main(int argc, char* argv[])
     if (parser.is_set("list-ops")) {
         const OperationRegistry& registry = OperationRegistry::instance();
         const StringList ops = registry.registered_ops();
-        std::println("Registered MNA operators ({}):", ops.size());
+        if (parser.is_set("project") || parser.is_set("dry-run"))
+            return parser.fail("usage", "Use --list-ops alone or --project with an optional --dry-run.");
+        if (ops.empty())
+            return parser.fail("not_found", "No MNA operators registered. Check resources/mna/mna-registry.json.");
+        JSONArray names;
+        if (!parser.json_output())
+            std::println("Registered MNA operators ({}):", ops.size());
         for (const std::string& op : ops) {
-            std::println("  {:<30}  {}", op, registry.schema(op).description);
+            if (!parser.json_output())
+                std::println("  {:<30}  {}", op, registry.schema(op).description);
+            names.append(op);
         }
+        parser.print_result(JSONObject{{"mode", "list"}, {"order", JSONArray{}}, {"operators", std::move(names)}, {"checks", 0}, {"warnings", 0}, {"project", ""}});
         return 0;
     }
 
@@ -74,9 +92,7 @@ int main(int argc, char* argv[])
     // Require project file
     //
     if (!parser.is_set("project")) {
-        Log::critical("Error: --project <file> is required.");
-        std::print("{}", parser.help_text("mne_inverse_pipeline"));
-        return 1;
+        return parser.fail("usage", "--project <file> is required.");
     }
 
     //
@@ -86,12 +102,10 @@ int main(int argc, char* argv[])
     Log::info("Loading MNA project: {}", utf8_from_path(mnaPath));
     Expected<Project> project = MnaFile::read(mnaPath);
     if (!project) {
-        Log::critical("Failed to load project: {}", project.error().what());
-        return 1;
+        return parser.fail(project.error());
     }
     if (project->pipeline.empty()) {
-        Log::critical("Error: project pipeline is empty.");
-        return 1;
+        return parser.fail("format", "The project pipeline is empty.");
     }
     Log::info("Project: {} — {} pipeline nodes.", project->name, project->pipeline.size());
 
@@ -99,41 +113,49 @@ int main(int argc, char* argv[])
     // Build the execution graph from pipeline nodes
     //
     PipelineGraph graph;
-    for (PipelineNode& node : project->pipeline)
-        graph.add_node(std::move(node));
-
-    Log::info("Execution order: {}", join(graph.topological_sort(), " -> "));
-
-    //
-    // Validate
-    //
-    if (const StringList errors = GraphExecutor::validate(graph); !errors.empty()) {
-        Log::critical("Graph validation failed:");
-        for (const std::string& err : errors)
-            Log::critical("  {}", err);
-        return 1;
-    }
-
-    //
-    // A node the executor would skip: an op without implementation in this tool that does not run as a program or script
-    //
-    bool runnable = true;
-    for (const PipelineNode& node : graph.nodes()) {
-        if (node.exec_mode != ExecutionMode::Ipc && node.exec_mode != ExecutionMode::Script &&
-            !OperationRegistry::instance().op_func(node.op_type)) {
-            Log::critical("Node '{}': op '{}' has no implementation in mne_inverse_pipeline; run it with exec_mode \"ipc\" or \"script\".",
-                          node.id, node.op_type);
-            runnable = false;
+    std::set<std::string> ids;
+    for (PipelineNode& node : project->pipeline) {
+        if (node.id.empty() || !ids.insert(node.id).second)
+            return parser.fail("format", std::format("Expected unique nonempty node IDs. Check '{}'.", node.id));
+        if (node.exec_mode == ExecutionMode::Ipc || node.exec_mode == ExecutionMode::Script) {
+            if ((node.exec_mode == ExecutionMode::Ipc && node.ipc_command.empty()) ||
+                (node.exec_mode == ExecutionMode::Script && node.script.code.empty()))
+                return parser.fail("format", std::format("Missing executable or script at node '{}'.", node.id));
+            // An unverified process failure must stop downstream computations. Preserve explicit exit-code policies.
+            auto& checks = node.verification.checks;
+            if (std::ranges::none_of(checks, [](const auto& check) { return check.phase == "post" && check.expression.contains("exit_code"); })) {
+                ProjectVerificationCheck success;
+                success.id = "process_exit";
+                success.phase = "post";
+                success.severity = "error";
+                success.expression = "exit_code == 0";
+                success.description = "The external command succeeded.";
+                checks.push_back(std::move(success));
+            }
         }
+        graph.add_node(std::move(node));
     }
-    if (!runnable)
-        return 1;
-
-    //
-    // Dry run — stop here
-    //
+    if (const StringList errors = GraphExecutor::validate(graph); !errors.empty())
+        return parser.fail("format", "Graph validation failed: " + join(errors, "; "));
+    const auto order = graph.topological_sort();
+    if (order.size() != ids.size())
+        return parser.fail("format", "The pipeline cannot be ordered. Check for cycles.");
+    Log::info("Execution order: {}", join(order, " -> "));
+    JSONArray nodeIds, operations;
+    for (const auto& id : order) {
+        const auto& node = graph.node(id);
+        if (node.exec_mode != ExecutionMode::Ipc && node.exec_mode != ExecutionMode::Script && !OperationRegistry::instance().op_func(node.op_type))
+            return parser.fail("format", std::format("Node '{}': op '{}' has no implementation in mne_inverse_pipeline. Use ipc or script mode.", node.id, node.op_type));
+        nodeIds.append(id);
+        operations.append(node.op_type);
+    }
+    const auto report = [&](const std::string& mode, int checks, int warnings) {
+        parser.print_result(JSONObject{{"mode", mode}, {"order", nodeIds}, {"operators", operations}, {"checks", checks}, {"warnings", warnings}, {"project", project->name}});
+    };
     if (parser.is_set("dry-run")) {
-        std::println("Dry run complete. {} nodes validated.", graph.nodes().size());
+        if (!parser.json_output())
+            std::println("Dry run complete. {} nodes validated.", graph.nodes().size());
+        report("validate", 0, 0);
         return 0;
     }
 
@@ -143,10 +165,18 @@ int main(int argc, char* argv[])
     Log::info("Executing pipeline...");
     const GraphExecutor::Context context = GraphExecutor::execute(graph);
     if (!context.aborted_node.empty()) {
-        Log::critical("Pipeline stopped at node '{}' by a failed check.", context.aborted_node);
-        return 1;
+        return parser.fail("computation", std::format("Pipeline stopped at node '{}' by a failed check.", context.aborted_node));
     }
 
+    int checks = 0, warnings = 0;
+    for (const auto& node : graph.nodes())
+        for (const auto* results : {&node.verification.pre_results, &node.verification.post_results})
+            for (const auto& result : *results) {
+                ++checks;
+                if (!result.passed && result.severity == "warning")
+                    ++warnings;
+            }
     Log::info("Pipeline execution complete.");
+    report("execute", checks, warnings);
     return 0;
 }

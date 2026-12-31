@@ -25,8 +25,11 @@ mne_label_ssp [options]
 | `--label <file>` | Label file (can be specified multiple times) |
 | `--ncomp <n>` | Number of components per label (default: 1) |
 | `--out <file>` | Output projector file |
+| `--json` | Print the file, channel count, number of labels, number of matching active vertices per label and total components. |
 | `--help` | Print help |
 | `--version` | Print version |
+
+Use hemisphere-specific names such as `lh.V1.label` or `V1-rh.label` with bilateral forward models. The same vertex number can refer to different locations in the two hemispheres. Every requested label must match at least one active source before the projector file is written.
 
 ## Example
 

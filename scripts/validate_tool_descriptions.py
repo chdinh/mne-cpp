@@ -230,6 +230,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     (work / "first-lh.stc").write_bytes(stc)
     (work / "second input-lh.stc").write_bytes(stc[:32] + struct.pack(">16f", *[-x for x in struct.unpack(">16f", stc[32:])]))
     (work / "weights.txt").write_text("1 first-lh.stc\n3 second input-lh.stc\n", encoding="utf-8")
+    (work / "target.label").write_text("#!ascii label\n1\n1 20 10 60 0\n", encoding="utf-8")
     (work / "points.txt").write_text("0.01 -0.02 0.03\n", encoding="utf-8")
     (work / "empty.mna").write_text('{"mna_version":"1.0","name":"empty","pipeline":[]}', encoding="utf-8")
     return {
@@ -305,6 +306,9 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_inverse_pipeline": ["--list-ops"],
+        "mne_label_ssp": ["--fwd", str(forward / "fwd_a-fwd.fif"), "--label", "target.label", "--ncomp", "2",
+                          "--out", "label-proj.fif"],
         "mne_simu": ["--fwd", str(forward / "fwd_a-fwd.fif"), "--raw", raw, "--source", "5", "--component", "2",
                      "--duration", "0.1", "--freq", "10", "--snr", "20", "--out", "simulation-raw.fif"],
         "mne_sensitivity_map": ["--fwd", str(forward / "fwd_a-fwd.fif"), "--ch-type", "grad",
@@ -423,6 +427,9 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_inverse_pipeline": {"mode": "list", "order": [], "checks": 0, "warnings": 0, "project": ""},
+        "mne_label_ssp": {"file": "label-proj.fif", "channels": 18, "components": 2, "labels": 1,
+                          "matched_vertices": [1]},
         "mne_simu": {"file": "simulation-raw.fif", "channels": 18, "samples": 60, "sfreq_hz": 600.614990234375,
                      "frequency_hz": 10, "source": 5, "vertex": 5, "component": 2, "fiff_coord_frame": 4,
                      "amplitude_nAm": 1, "snr_db": 20, "noise": "white"},
@@ -442,6 +449,10 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
     for key, value in expected[name].items():
         if result[key] != value:
             return f"{key}: expected {value!r}, got {result[key]!r}"
+    if name == "mne_inverse_pipeline":
+        if not {"ipc_command", "make_inverse_operator", "apply_inverse"}.issubset(result["operators"]):
+            return "the inverse pipeline registry is missing required operators"
+        return None
     if name == "mne_dacq_annotator":
         oracle_path = forward.parents[1] / "test_tool_preproc_helpers/data/preproc_oracle.json"
         oracle = json.loads(oracle_path.read_text(encoding="utf-8"))["run1_events"]

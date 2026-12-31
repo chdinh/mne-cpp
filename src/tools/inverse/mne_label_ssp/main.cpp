@@ -19,18 +19,22 @@
 #include <mne/core/core.h>
 #include <mne/fwd/fwd.h>
 #include <mne/io/io.h>
+#include <mne/math/math.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
 
-#include <Eigen/SVD>
+#include <Eigen/Core>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <algorithm>
+#include <limits>
+#include <set>
+#include <utility>
 #include <filesystem>
 #include <format>
 #include <string>
@@ -41,7 +45,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINES
@@ -53,11 +56,12 @@ using namespace Eigen;
 // HELPERS
 //=============================================================================================================
 
-// The file name up to its first '.', like QFileInfo::baseName()
-static std::string baseName(const std::string& file)
+// FreeSurfer names the hemisphere first (lh.V1), MNE-Python last (V1-lh).
+static int label_hemisphere(const std::string& name)
 {
-    const std::string name = utf8_from_path(path_from_utf8(file).filename());
-    return name.substr(0, name.find('.'));
+    const bool left = name.starts_with("lh.") || name.ends_with("-lh");
+    const bool right = name.starts_with("rh.") || name.ends_with("-rh");
+    return left == right ? 0 : (left ? FIFFV_MNE_SURF_LEFT_HEMI : FIFFV_MNE_SURF_RIGHT_HEMI);
 }
 
 //=============================================================================================================
@@ -73,10 +77,20 @@ int main(int argc, char* argv[])
     parser.add_help_option();
     parser.add_version_option();
 
-    parser.add_option({{"fwd"}, "Forward solution file.", "file", {}});
-    parser.add_option({{"label"}, "Label file (can be specified multiple times).", "file", {}});
-    parser.add_option({{"ncomp"}, "Number of components per label (default: 1).", "n", "1"});
-    parser.add_option({{"out"}, "Output projector file.", "file", {}});
+    parser.add_option({{"fwd"}, "Forward solution file.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"label"}, "Label file (can be specified multiple times).", "file", {}, CommandLineValueInfo{.type = CommandLineType::Path, .path = CommandLinePathRole::Input, .required = true, .repeatable = true}});
+    parser.add_option({{"ncomp"}, "Number of components per label (default: 1).", "n", "1", CommandLineValueInfo::integer(1)});
+    parser.add_option({{"out"}, "Output projector file.", "file", {}, CommandLineValueInfo::output_file(true)});
+
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"file", JSONObject{{"type", "string"}}},
+                                                  {"channels", JSONObject{{"type", "integer"}}},
+                                                  {"labels", JSONObject{{"type", "integer"}}},
+                                                  {"matched_vertices", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "integer"}}}}},
+                                                  {"components", JSONObject{{"type", "integer"}}}}},
+                                      {"required", JSONArray{"file", "channels", "labels", "matched_vertices", "components"}}});
+    parser.set_effects({"write_file"});
 
     parser.process(argc, argv, "mne_label_ssp", PROGRAM_VERSION);
 
@@ -84,16 +98,13 @@ int main(int argc, char* argv[])
     // Validate required arguments
     //
     if (!parser.is_set("fwd")) {
-        Log::critical("Error: --fwd is required.");
-        return 1;
+        return parser.fail("usage", "Error: --fwd is required.");
     }
     if (!parser.is_set("label")) {
-        Log::critical("Error: at least one --label is required.");
-        return 1;
+        return parser.fail("usage", "Error: at least one --label is required.");
     }
     if (!parser.is_set("out")) {
-        Log::critical("Error: --out is required.");
-        return 1;
+        return parser.fail("usage", "Error: --out is required.");
     }
 
     const std::string fwdFile = parser.value("fwd");
@@ -102,8 +113,7 @@ int main(int argc, char* argv[])
     const std::string outFile = parser.value("out");
 
     if (ncomp < 1) {
-        Log::critical("Error: --ncomp must be >= 1.");
-        return 1;
+        return parser.fail("usage", "Error: --ncomp must be >= 1.");
     }
 
     //
@@ -112,8 +122,7 @@ int main(int argc, char* argv[])
     Log::info("Reading forward solution from {}...", fwdFile);
     auto fwdRead = Forward::read(path_from_utf8(fwdFile));
     if (!fwdRead) {
-        Log::critical("{}", fwdRead.error().what());
-        return 1;
+        return parser.fail(fwdRead.error());
     }
     Forward& fwd = *fwdRead;
 
@@ -122,7 +131,7 @@ int main(int argc, char* argv[])
     //
     // Get the gain matrix and channel names
     //
-    const MatrixXd& G = fwd.sol.data; // nchan x nsource (or nsource*3 for free ori)
+    const auto& G = fwd.sol.data; // nchan x nsource (or nsource*3 for free ori)
     const StringList& chNames = fwd.sol.row_names;
 
     //
@@ -133,7 +142,14 @@ int main(int argc, char* argv[])
     //
     // Process each label
     //
+    if (fwd.nchan <= 0 || fwd.nsource <= 0 || G.rows() != fwd.nchan || std::ssize(chNames) != fwd.nchan ||
+        G.cols() != static_cast<std::ptrdiff_t>(fwd.nsource) * colsPerSource || std::ssize(fwd.src.all_vertices()) != fwd.nsource || !G.allFinite())
+        return parser.fail("format", "Forward gain does not agree with its channel and source dimensions.");
+    std::error_code fileError;
+    if (std::filesystem::equivalent(path_from_utf8(fwdFile), path_from_utf8(outFile), fileError))
+        return parser.fail("usage", "Choose a separate output file to preserve the forward model.");
     std::vector<Projection> projectors;
+    JSONArray matched;
 
     for (const std::string& labelFile : labelFiles) {
         Log::info("Processing label: {}", labelFile);
@@ -141,77 +157,68 @@ int main(int argc, char* argv[])
         //
         // Read label vertices
         //
-        const std::optional<VectorXi> read = SourceSpace::read_label(path_from_utf8(labelFile));
+        const std::optional<Eigen::VectorXi> read = SourceSpace::read_label(path_from_utf8(labelFile));
         if (!read) {
-            Log::critical("Failed to read label file {}.", labelFile);
-            return 1;
+            return parser.fail("format", std::format("Failed to read label file {}.", labelFile));
         }
-        const VectorXi& labelVerts = *read;
+        const auto& labelVerts = *read;
 
         if (labelVerts.size() == 0) {
-            Log::critical("Label {} contains no vertices.", labelFile);
-            return 1;
+            return parser.fail("format", std::format("Label {} contains no vertices.", labelFile));
         }
 
         Log::info("  Label has {} vertices", static_cast<ptrdiff_t>(labelVerts.size()));
 
         //
-        // Build set of source indices present in the forward solution
-        //
-        // source_rr has nsource rows; we need to match label vertex numbers
-        // to the vertno arrays in the source spaces
-        //
+        // A vertex number is local to one surface. It is not a source row or a gain column.
+        if (std::filesystem::equivalent(path_from_utf8(labelFile), path_from_utf8(outFile), fileError))
+            return parser.fail("usage", "Choose a separate output file to preserve the labels.");
+        const auto labelName = utf8_from_path(path_from_utf8(labelFile).stem());
+        const int hemi = label_hemisphere(labelName);
+        if (!hemi && fwd.src.size() > 1)
+            return parser.fail("usage", std::format("Name the hemisphere of {} with lh. or rh. (or -lh or -rh).", labelFile));
+        const std::set<int> selected(labelVerts.begin(), labelVerts.end());
+        if (*selected.begin() < 0 || std::ssize(selected) != labelVerts.size())
+            return parser.fail("format", std::format("Repeated or negative vertex IDs in {}.", labelFile));
         std::vector<int> colIndices;
-        int srcOffset = 0;
+        int offset = 0;
         for (int s = 0; s < std::ssize(fwd.src); ++s) {
-            const std::vector<VertexIndex>& vertno = fwd.src[s].vertno;
-            for (int j = 0; j < std::ssize(vertno); ++j) {
-                for (int lv = 0; lv < labelVerts.size(); ++lv) {
-                    if (vertno[static_cast<std::size_t>(j)] == VertexIndex(labelVerts[lv])) {
-                        for (int c = 0; c < colsPerSource; ++c)
-                            colIndices.push_back((srcOffset + j) * colsPerSource + c);
-                        break;
-                    }
-                }
+            const auto& space = fwd.src[s];
+            if (!hemi || space.id == hemi) {
+                for (int j = 0; j < std::ssize(space.vertno); ++j)
+                    if (selected.contains(space.vertno[j].value()))
+                        for (int component = 0; component < colsPerSource; ++component)
+                            colIndices.push_back((offset + j) * colsPerSource + component);
             }
-            srcOffset += static_cast<int>(vertno.size());
+            offset += static_cast<int>(space.vertno.size());
         }
-
-        if (colIndices.empty()) {
-            Log::info("  Warning: no forward solution vertices matched label — skipping.");
-            continue;
-        }
-
-        Log::info("  Matched {} gain-matrix columns", static_cast<long long>(colIndices.size()));
-
-        //
-        // Extract restricted gain matrix columns
-        //
-        MatrixXd Gsub(G.rows(), std::ssize(colIndices));
-        for (int c = 0; c < std::ssize(colIndices); ++c)
-            Gsub.col(c) = G.col(colIndices[c]);
-
-        //
-        // Compute SVD of the restricted gain matrix
-        //
-        JacobiSVD<MatrixXd> svd(Gsub, ComputeThinU);
-        const MatrixXd& U = svd.matrixU();
-
-        int nUse = std::min(ncomp, static_cast<int>(U.cols()));
-
-        //
-        // Each left-singular vector becomes a projector
-        //
+        if (colIndices.empty())
+            return parser.fail("format", std::format("No projectors written. No active source vertices matched {}.", labelFile));
+        matched.append(static_cast<int>(colIndices.size()) / colsPerSource);
+        const auto channels = static_cast<std::size_t>(G.rows());
+        const auto columns = colIndices.size();
+        const auto rank = std::min(channels, columns);
+        Matrix<double> restricted(channels, columns), left(channels, rank), right(rank, columns);
+        Vector<double> singular(rank);
+        for (std::size_t c = 0; c < columns; ++c)
+            for (std::size_t i = 0; i < channels; ++i)
+                restricted[i, c] = G(i, colIndices[c]);
+        if (!linalg::svd(restricted.view(), left.view(), singular.view(), right.view()))
+            return parser.fail("computation", std::format("Cannot decompose the gain for {}.", labelFile));
+        const int nUse = std::min(ncomp, static_cast<int>(rank));
+        const double cutoff = singular[0] * std::numeric_limits<double>::epsilon() * static_cast<double>(std::max(channels, columns));
+        if (singular[nUse - 1] <= cutoff)
+            return parser.fail("computation", std::format("Not enough independent components for {}. Reduce --ncomp.", labelFile));
         for (int k = 0; k < nUse; ++k) {
-            // Build named matrix: 1 row x nchan cols
-            MatrixXd projData(1, fwd.nchan);
-            projData.row(0) = U.col(k).transpose();
+            Eigen::MatrixXd projData(1, fwd.nchan);
+            for (std::size_t i = 0; i < channels; ++i)
+                projData(0, i) = left[i, k];
 
-            const StringList rowNames{std::format("Label-SSP-{}-comp-{}", baseName(labelFile), k + 1)};
+            const StringList rowNames{std::format("Label-SSP-{}-comp-{}", labelName, k + 1)};
 
             NamedMatrix namedMat(1, fwd.nchan, rowNames, chNames, projData);
             Projection proj(FIFFV_PROJ_ITEM_FIELD, false,
-                            std::format("Label-SSP {} #{}", baseName(labelFile), k + 1),
+                            std::format("Label-SSP {} #{}", labelName, k + 1),
                             namedMat);
 
             projectors.push_back(proj);
@@ -221,8 +228,7 @@ int main(int argc, char* argv[])
     }
 
     if (projectors.empty()) {
-        Log::critical("No projectors were created.");
-        return 1;
+        return parser.fail("usage", "No projectors were created.");
     }
 
     //
@@ -233,13 +239,17 @@ int main(int argc, char* argv[])
     auto stream = FIFFStream::start_file(path_from_utf8(outFile));
 
     if (!stream) {
-        Log::critical("Could not open {} for writing.", outFile);
-        return 1;
+        return parser.fail("io", std::format("Could not open {} for writing.", outFile));
     }
 
     stream->write_proj(projectors);
     stream->end_file();
 
     Log::info("Finished.");
+    parser.print_result(JSONObject{{"file", outFile},
+                                   {"channels", fwd.nchan},
+                                   {"labels", static_cast<int>(labelFiles.size())},
+                                   {"matched_vertices", std::move(matched)},
+                                   {"components", static_cast<int>(projectors.size())}});
     return 0;
 }

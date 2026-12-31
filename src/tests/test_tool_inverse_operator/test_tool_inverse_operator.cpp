@@ -792,6 +792,7 @@ void TestToolInverseOperator::testLabelSspRejectsInvalidSelection()
     reject({"--label", valid, "--ncomp", "0"}, "--ncomp");
     reject({"--label", empty}, "no vertices");
     reject({"--label", absent}, "No projectors");
+    reject({"--label", valid, "--label", absent}, "No projectors");
     // Do not save a partial set if a subsequent label cannot be read.
     reject({"--label", valid, "--label", scratch("missing.label")}, "missing.label");
 }
@@ -869,6 +870,11 @@ void TestToolInverseOperator::testPipelineRejectsInvalidProjects()
     Result result = run("mne_inverse_pipeline", {"--project", empty});
     MNE_COMPARE(result.exitCode, 1);
     MNE_VERIFY(result.output.contains("pipeline is empty"));
+
+    // A project without explicit checks must not silently report a failed process as executed.
+    const std::string unchecked = write("unchecked.mna", R"({"mna_version":"1.0","name":"unchecked","pipeline":[{"id":"failed","op_type":"ipc_command","exec_mode":"ipc","ipc_command":"missing-mne-test-program","attributes":{"command":"missing-mne-test-program"},"inputs":[],"outputs":[{"name":"stdout","data_kind":"custom","direction":"output"},{"name":"stderr","data_kind":"custom","direction":"output"},{"name":"exit_code","data_kind":"custom","direction":"output"}]}]})");
+    result = run("mne_inverse_pipeline", {"--project", unchecked, "--json"});
+    MNE_VERIFY2(result.exitCode == 1 && result.output.contains("Pipeline stopped at node 'failed'"), result.output);
 
     // An unregistered op and an input from a node that does not exist
     const std::string invalid = write("invalid.mna", R"({"mna_version":"1.0","name":"invalid","pipeline":[{"id":"a","op_type":"no_such_op","inputs":[{"name":"x","data_kind":"custom","direction":"input","source_node":"ghost","source_port":"y"}],"outputs":[]}]})");
