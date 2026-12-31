@@ -95,7 +95,16 @@ physical feedback latency or performance on people.
 
 ### Replay motor imagery
 
-Use `scan.imagery.replay` to compare a frozen Riemannian decoder with a supervised copy.
+From a terminal, generate a sample session, then replay it without hardware or a participant display.
+
+```sh
+mne_scan --headless --imagery-example > imagery.json
+mne_scan --headless --imagery-replay imagery.json > cursor.json
+```
+
+Open `cursor.json` and compare the last decision. The target is right. The frozen cursor
+is near −0.155 and the supervised cursor is near +0.545. The same replay is available
+through `scan.imagery.replay` in the Scan command registry.
 The command example simulates eight trials of imagined left and right hand movements.
 It changes C3 gain from trial 4 onward. The frozen decoder then sends both targets left,
 while the supervised copy recovers the last right-hand trial. The example demonstrates

@@ -153,6 +153,7 @@ class TestScanHeadless
 public:
     void initTestCase();
     void reportsUsageErrors();
+    void replaysImagery();
     void replaysP300();
     void replaysFrozenProbe();
     void slidingWindowClock();
@@ -204,6 +205,36 @@ void TestScanHeadless::reportsUsageErrors()
     const auto lines = json_lines(missing.std_out);
     MNE_VERIFY(lines.contains("error"));
     MNE_COMPARE(lines.find("error")->second["code"].to_std_string(), std::string("setup"));
+}
+
+//=============================================================================================================
+
+void TestScanHeadless::replaysImagery()
+{
+    ProcessOptions options;
+    options.timeout = 30s;
+    const auto run = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), "--headless");
+        return run_process(mne_scan(), args, options);
+    };
+    const auto example = run({"--imagery-example"});
+    MNE_VERIFY2(example.exit_code == 0, example.std_err);
+    const auto saved = m_dir.file_path("motor imagery.json");
+    MNE_VERIFY(write_text_file(saved, example.std_out));
+    const auto file = utf8_from_path(saved);
+    const auto played = run({"--imagery-replay", file});
+    MNE_VERIFY2(played.exit_code == 0, played.std_err);
+    const auto report = JSONDocument::from_json(played.std_out);
+    MNE_VERIFY(report["offline"].to_bool());
+    MNE_COMPARE(report["decisions"].to_array().size(), std::size_t{6});
+    MNE_COMPARE(report["decisions"][5]["target"].to_string(), "right");
+    MNE_VERIFY(report["decisions"][5]["frozen"]["cursor"].to_double() < 0);
+    MNE_VERIFY(report["decisions"][5]["adaptive"]["cursor"].to_double() > 0);
+    MNE_COMPARE(report["adaptive"]["after_drift"]["balanced_accuracy"].to_double(), 0.75);
+    MNE_COMPARE(run({"--imagery-replay", file, "--p300-raw", file}).exit_code, 2);
+    MNE_COMPARE(run({"--imagery-example", "--imagery-replay", file}).exit_code, 2);
+    MNE_COMPARE(run({"--imagery-example", "--control"}).exit_code, 2);
+    MNE_COMPARE(run({"--imagery-replay", file, "--uri", "synthetic://"}).exit_code, 2);
 }
 
 //=============================================================================================================
@@ -647,4 +678,4 @@ void TestScanHeadless::averagesTheSampleRecordingLikeTheFile()
     MNE_VERIFY(covariance->nfree > 166000);
 }
 
-MNE_TEST_MAIN(TestScanHeadless, MNE_TEST(reportsUsageErrors), MNE_TEST(replaysP300), MNE_TEST(replaysFrozenProbe), MNE_TEST(slidingWindowClock), MNE_TEST(rejectsInvalidReplay), MNE_TEST(servesItsWindowToGrantedAgents), MNE_TEST(averagesTheSampleRecordingLikeTheFile))
+MNE_TEST_MAIN(TestScanHeadless, MNE_TEST(reportsUsageErrors), MNE_TEST(replaysImagery), MNE_TEST(replaysP300), MNE_TEST(replaysFrozenProbe), MNE_TEST(slidingWindowClock), MNE_TEST(rejectsInvalidReplay), MNE_TEST(servesItsWindowToGrantedAgents), MNE_TEST(averagesTheSampleRecordingLikeTheFile))
