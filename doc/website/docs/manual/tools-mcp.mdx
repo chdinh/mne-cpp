@@ -201,9 +201,9 @@ texts the result keeps.
 | `mne_pipeline` | `parameters`, `get`, `set` | `pipeline/<node>/<parameter>`, `pipeline/<node>/results/<name>` |
 | `mne_acquisition` | `start`, `stop`, `record_start`, `record_pause`, `record_resume`, `record_stop`, `annotate`, `quit` | `scan.start`, `scan.stop`, `recording.*`, `marker.add`, `scan.quit` |
 | `mne_observe` | `status`, `events`, `alerts`, `latency`, `buffers`, `recording`, `results`, `result`, `streams`, `wait` | `observe.*`, `recording.status`, `stream.list` |
-| `mne_command` | `search`, `describe`, `run` | Any entry by id, for commands the other tools do not name |
+| `mne_command` | `search`, `describe`, `suggest`, `run` | Any entry by id, for commands the other tools do not name |
 
-Every result is `structuredContent` with `instance`, `action`, `command` (the registry entry that ran) and `result`, or
+Every result is `structuredContent` with `instance`, `action`, `command` (the target registry entry) and `result`, or
 `error` with a `code`, a `message` and a `hint`; the text content repeats it for clients without structured results.
 `mne_observe` `wait` waits until a value of the status (`field`, a dot path such as `state`, `recording.state` or
 `run.seconds`) `equals` a value or reaches `at_least`, for at most `timeout` seconds, instead of polling.
@@ -214,6 +214,21 @@ tools changed (the descriptions of `mne_device` and `mne_pipeline` name the live
 part of each registry is remembered in `<settings>/mcp/<application>.registry.json`, and MNE Scan's comes from its
 registry export (`mne_scan --headless --registry-json <file>`) when the gateway starts, so the tools are described
 even while the application is not running; without any registry the gateway describes the actions itself.
+
+### Suggest a change for operator review
+
+An agent with observation access can check a proposed change against a running application's live registry.
+For example, after `mne_command search` has identified a filter parameter, call `mne_command` with
+
+```json
+{"action":"suggest","command":"pipeline/filter/h_freq","params":{"value":30}}
+```
+
+The response includes the instance, parameter defaults, declared effects, timing and `executed: false`.
+No command runs, no job is queued and no application starts. Review the recommendation with the operator.
+Use `detail: "full"` if the result is truncated. A proposal checks the current schema and availability only.
+A separate `run` request still requires the appropriate grant and checks the current state and safety limits.
+An operator who has disabled agents also blocks registry access and subscriptions.
 
 ### Raw recordings with `mne_data`
 

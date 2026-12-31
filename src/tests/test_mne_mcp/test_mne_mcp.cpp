@@ -1167,6 +1167,36 @@ void TestMneMcp::observesAndIsRefusedUntilGranted()
     const JSONObject missing = gateway.call("mne_acquisition", JSONObject{{"action", "annotate"}, {"text", "x"}});
     MNE_VERIFY(missing["structuredContent"]["error"]["hint"].to_string().find("label*") != std::string::npos);
 
+    // Suggestions validate a live command without executing it or obtaining a grant.
+    const auto suggest = [&](const char* command, const JSONValue& params = JSONObject{}) {
+        return gateway.call("mne_command", JSONObject{{"action", "suggest"}, {"command", command}, {"params", params}});
+    };
+    const auto start = suggest("scan.start")["structuredContent"].to_object();
+    MNE_COMPARE(start["instance"].to_std_string(), application.id());
+    MNE_COMPARE(start["command"].to_std_string(), std::string("scan.start"));
+    MNE_VERIFY(!start["result"]["executed"].to_bool(true));
+    MNE_COMPARE(start["result"]["effects"][0].to_std_string(), std::string("acquire"));
+    MNE_VERIFY(!start.contains("control_trace"));
+    MNE_COMPARE(error_code(suggest("marker.add")), std::string("invalid_params"));
+    MNE_COMPARE(error_code(suggest("marker.add", JSONObject{{"label", "trial"}, {"code", -1}})), std::string("invalid_params"));
+    MNE_COMPARE(error_code(suggest("scan.start", JSONArray{})), std::string("invalid_params"));
+    MNE_COMPARE(error_code(suggest("control.grant")), std::string("forbidden"));
+    MNE_COMPARE(error_code(suggest("missing.command")), std::string("unknown_command"));
+    const auto handler = [](const JSONObject&) -> CommandOutcome {
+        return JSONValue(JSONObject{});
+    };
+    MNE_VERIFY(application.registry().add(make_entry("test.consent", CommandKind::Instant, EffectConsent, object_schema(JSONObject{}), handler)));
+    MNE_COMPARE(error_code(suggest("test.consent")), std::string("forbidden"));
+    auto proposal = make_entry("test.configure", CommandKind::Instant, EffectConfigure,
+                               object_schema(JSONObject{{"limit", JSONObject{{"type", "integer"}, {"default", 30}}}}), handler);
+    MNE_VERIFY(application.registry().add(proposal));
+    MNE_COMPARE(suggest("test.configure")["structuredContent"]["result"]["params"]["limit"].to_int(), 30);
+    proposal.enabled = []() {
+        return false;
+    };
+    MNE_VERIFY(application.registry().add(std::move(proposal), true));
+    MNE_COMPARE(error_code(suggest("test.configure")), std::string("disabled"));
+
     // Acting is refused, with the way to the grant
     const JSONObject refused = gateway.call("mne_acquisition", JSONObject{{"action", "start"}});
     MNE_COMPARE(refused["isError"].to_bool(false), true);
@@ -1184,6 +1214,14 @@ void TestMneMcp::observesAndIsRefusedUntilGranted()
     application.server().grant_agents(true);
     MNE_TRY_VERIFY_WITH_TIMEOUT(gateway.call("mne_instances", JSONObject{{"action", "list"}})["structuredContent"]["result"]["instances"][0]["access"].to_string() == "act",
                                 20000);
+    const auto filter = suggest("pipeline/filter/h_freq", JSONObject{{"value", 25}});
+    MNE_COMPARE(filter["structuredContent"]["result"]["params"]["value"].to_int(), 25);
+    MNE_COMPARE(filter["structuredContent"]["result"]["effects"][0].to_std_string(), std::string("configure"));
+    MNE_COMPARE(suggest("pipeline/filter/h_freq")["structuredContent"]["result"]["effects"][0].to_std_string(), std::string("observe"));
+    MNE_COMPARE(application.cutoff.load(), 40.0);
+    MNE_COMPARE(error_code(gateway.call("mne_command", JSONObject{{"action", "run"}, {"command", "scan.start"}, {"params", JSONArray{}}})), std::string("invalid_params"));
+    MNE_VERIFY(!application.running.load());
+    MNE_VERIFY(application.agent_changes().empty());
     MNE_COMPARE(gateway.call("mne_acquisition", JSONObject{{"action", "start"}})["isError"].to_bool(true), false);
     MNE_VERIFY(application.running.load());
     MNE_COMPARE(gateway.call("mne_acquisition", JSONObject{{"action", "annotate"}, {"label", "agent says"}})["structuredContent"]["result"]["text"].to_std_string(),

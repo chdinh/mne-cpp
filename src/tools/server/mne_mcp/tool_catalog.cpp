@@ -80,7 +80,7 @@ constexpr std::array kTools{
     ToolSpec{"mne_command", "Any registry command",
              "Searches, describes and runs any entry of an application's command registry by id, for commands the other "
              "tools do not name. 'search' finds entries by words, 'describe' shows one with its parameter and result "
-             "schemas, 'run' invokes it with 'params'."}};
+             "schemas, 'suggest' checks a proposal against the live registry without executing it, 'run' invokes it with 'params'."}};
 
 /** What an action runs. */
 enum class ActionKind : std::uint8_t
@@ -148,6 +148,8 @@ constexpr std::array kActions{
                "equals 'equals' or reaches 'at_least', for at most 'timeout' seconds (default 10, at most 300); returns whether it did."},
     ActionSpec{"mne_command", "search", ActionKind::Local, "", "", kObserve, "Finds registry entries whose id, label, group or description contain all words of 'query'."},
     ActionSpec{"mne_command", "describe", ActionKind::Local, "", "", kObserve, "One registry entry ('command') with its parameter and result schemas and examples."},
+    ActionSpec{"mne_command", "suggest", ActionKind::Local, "", "", kObserve,
+               "Validate a proposed command and report its parameters, timing and effects for review. Does not execute, authorize or schedule it."},
     ActionSpec{"mne_command", "run", ActionKind::Local, "", "", EffectConfigure | EffectAcquire | EffectRecord | EffectWriteFile,
                "Runs a registry entry ('command') with 'params'; the application enforces its effects."}};
 
@@ -547,9 +549,9 @@ JSONObject tool_json(const ToolSpec& tool, const Known& known)
                                action);
             } else if (action == "search") {
                 properties.add("query", string_property("Words to find; empty lists every entry."), action);
-            } else if (action == "describe" || action == "run") {
+            } else if (action == "describe" || action == "suggest" || action == "run") {
                 properties.add("command", string_property("Id of a registry entry, e.g. \"scan.status\" or \"pipeline/filter/h_freq\"."), action);
-                if (action == "run") {
+                if (action == "suggest" || action == "run") {
                     properties.add("params", JSONObject{{"type", "object"}, {"description", "Its parameters, as its schema says (mne_command describe)."}}, action);
                 }
             }
@@ -581,7 +583,7 @@ JSONObject tool_json(const ToolSpec& tool, const Known& known)
         {"properties",
          JSONObject{{"instance", string_property("The application that ran it.")},
                     {"action", string_property("The action.")},
-                    {"command", string_property("The registry entry that ran.")},
+                    {"command", string_property("The target registry entry.")},
                     {"control_trace", trace_schema()},
                     {"result", JSONObject{{"description", "The result of the action; its schema per action below."}, {"anyOf", results}}},
                     {"error", JSONObject{{"type", "object"}, {"description", "Why the action failed or was refused."}, {"properties", JSONObject{{"code", JSONObject{{"type", "string"}}}, {"message", JSONObject{{"type", "string"}}}, {"hint", JSONObject{{"type", "string"}}}}}}},
@@ -1015,10 +1017,13 @@ JSONObject ToolCall::run_local(const ActionSpec& spec)
     if (m_action == "search") {
         return search();
     }
-    if (m_action == "describe") {
+    if (m_action == "describe" || m_action == "suggest") {
         return describe();
     }
-    return run_any();
+    if (m_action == "run") {
+        return run_any();
+    }
+    return fail(CommandError{"invalid_params", "Unknown registry action.", "Use search, describe, suggest or run."});
 }
 
 JSONObject ToolCall::list_instances()
@@ -1149,6 +1154,9 @@ JSONObject ToolCall::describe()
     if (!command) {
         return fail(command.error());
     }
+    if (m_action == "suggest" && command->starts_with("control.")) {
+        return fail(CommandError{"forbidden", "The control channel is reserved for the operator.", "Choose an application command."});
+    }
     const auto entries = registry();
     if (!entries) {
         return fail(entries.error());
@@ -1158,7 +1166,39 @@ JSONObject ToolCall::describe()
     if (entry == entries->end()) {
         return fail(CommandError{"unknown_command", std::format("no entry '{}'", *command), "mne_command search lists the entries."});
     }
-    return succeed(*entry);
+    if (m_action == "describe") {
+        return succeed(*entry);
+    }
+
+    // Suggest uses only the live registry snapshot. Do not start a process, invoke a handler or
+    // change access, even if this session already grants the agent permission to act.
+    const auto effects = (*entry)["effects"].to_array();
+    if (effects.contains(JSONValue("consent")) || m_command == "ui.invoke") {
+        return fail(CommandError{"forbidden", "Choose a command with explicit effects. Consent belongs to the operator.", "Suggest the underlying command directly."});
+    }
+    if (!(*entry)["invocable"].to_bool()) {
+        return fail(CommandError{"not_invocable", std::format("'{}' only describes a command.", m_command), "Choose an invocable command."});
+    }
+    if (!(*entry)["enabled"].to_bool()) {
+        return fail(CommandError{"disabled", std::format("'{}' does not apply now.", m_command), "Read the current state and the entry's 'when' field."});
+    }
+    if (m_arguments.contains("params") && !m_arguments["params"].is_object()) {
+        return fail(CommandError{"invalid_params", "'params' must be an object", {}});
+    }
+    const auto params = m_arguments["params"].to_object(JSONObject{});
+    const auto schema = (*entry)["params"].to_object();
+    const auto problems = check_json_schema(params, schema);
+    if (!problems.empty()) {
+        return fail(CommandError{"invalid_params", std::format("Parameters of '{}': {}", m_command, problems.front()), json_schema_hint(params, schema)});
+    }
+    const bool reads = (*entry)["kind"].to_string() == "parameter" && !params.contains("value");
+    return succeed(JSONObject{{"executed", false},
+                              {"label", (*entry)["label"]},
+                              {"params", apply_schema_defaults(params, schema)},
+                              {"effects", reads ? JSONArray{"observe"} : effects},
+                              {"apply", (*entry)["apply"]},
+                              {"when", (*entry)["when"]},
+                              {"review", "Review the proposed parameters and effects with the operator. Execution requires a separate run and checks current state, access and safety limits."}});
 }
 
 JSONObject ToolCall::run_any()
@@ -1174,6 +1214,9 @@ JSONObject ToolCall::run_any()
     const auto view = resolve();
     if (!view) {
         return fail(view.error());
+    }
+    if (m_arguments.contains("params") && !m_arguments["params"].is_object()) {
+        return fail(CommandError{"invalid_params", "'params' must be an object", {}});
     }
     return finish(m_hub.call(m_instance, m_command, m_arguments["params"].to_object(JSONObject()), m_options.call_timeout, &m_trace));
 }
