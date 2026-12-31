@@ -27,7 +27,7 @@
 //=============================================================================================================
 
 #include "../common/mne_test.h"
-#include "../common/scan_p300_recording.h"
+#include "../common/scan_bci_recording.h"
 #include "scan_client.h"
 #include "scan_session.h"
 #include "scan_ubm_replay.h"
@@ -153,6 +153,7 @@ class TestScanHeadless
 public:
     void initTestCase();
     void reportsUsageErrors();
+    void replaysAlpha();
     void replaysImagery();
     void replaysP300();
     void replaysFrozenProbe();
@@ -209,6 +210,41 @@ void TestScanHeadless::reportsUsageErrors()
 
 //=============================================================================================================
 
+void TestScanHeadless::replaysAlpha()
+{
+    ProcessOptions options;
+    options.timeout = 30s;
+    const auto run = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), "--headless");
+        return run_process(mne_scan(), args, options);
+    };
+    const auto example = run({"--alpha-example"});
+    MNE_VERIFY2(example.exit_code == 0, example.std_err);
+    const auto plan = m_dir.file_path("alpha slots.json");
+    const auto file = utf8_from_path(plan);
+    MNE_VERIFY(write_text_file(plan, example.std_out));
+    const auto played = run({"--alpha-replay", file});
+    MNE_VERIFY2(played.exit_code == 0, played.std_err);
+    const auto report = JSONDocument::from_json(played.std_out);
+    MNE_VERIFY(report["offline"].to_bool());
+    MNE_COMPARE(report["frames"][0]["level"].to_double(), 0.25);
+    MNE_COMPARE(report["frames"][0]["sample"].to_integer(), 274);
+    MNE_COMPARE(report["processing_ns"]["p50"].to_integer(), 1'000'000);
+    MNE_COMPARE(report["presentation_to_measurement_ns"]["count"].to_integer(-1), 0);
+    MNE_COMPARE(run({"--alpha-example", "--alpha-replay", file}).exit_code, 2);
+    MNE_COMPARE(run({"--alpha-example", "--imagery-example"}).exit_code, 2);
+    MNE_COMPARE(run({"--alpha-replay", file, "--p300-raw", file}).exit_code, 2);
+    MNE_COMPARE(run({"--alpha-replay", file, "--control"}).exit_code, 2);
+    MNE_COMPARE(run({"--alpha-replay", file, "--record", file}).exit_code, 2);
+    MNE_VERIFY(write_text_file(plan, "{}"));
+    const auto malformed = run({"--json", "--alpha-replay", file});
+    MNE_COMPARE(malformed.exit_code, 1);
+    const auto error = JSONDocument::from_json(malformed.std_out);
+    MNE_COMPARE(error["type"].to_string(), "error");
+}
+
+//=============================================================================================================
+
 void TestScanHeadless::replaysImagery()
 {
     ProcessOptions options;
@@ -231,6 +267,25 @@ void TestScanHeadless::replaysImagery()
     MNE_VERIFY(report["decisions"][5]["frozen"]["cursor"].to_double() < 0);
     MNE_VERIFY(report["decisions"][5]["adaptive"]["cursor"].to_double() > 0);
     MNE_COMPARE(report["adaptive"]["after_drift"]["balanced_accuracy"].to_double(), 0.75);
+    const auto raw = utf8_from_path(m_dir.file_path("C3 C4_raw.fif"));
+    const auto inlinePlan = JSONDocument::from_json(example.std_out);
+    MNE_VERIFY(mne::test::write_imagery_recording(raw, inlinePlan["trials"].to_array()));
+    JSONArray confirmations;
+    for (const auto& trial : inlinePlan["trials"].to_array()) {
+        confirmations.append(trial["confirmed_sample"]);
+    }
+    const JSONObject schedule{{"c3", "C3"}, {"c4", "C4"}, {"stim", "STI 014"}, {"left_code", 769}, {"right_code", 770}, {"trial_samples", 150}, {"calibration_trials", 2}, {"drift_trial", 4}, {"adaptation_step", 0.75}, {"confirmed_samples", confirmations}};
+    MNE_VERIFY(write_text_file(saved, JSONDocument(schedule).to_json()));
+    const auto recorded = run({"--imagery-replay", file, "--imagery-raw", raw});
+    MNE_VERIFY2(recorded.exit_code == 0, recorded.std_err);
+    const auto fromFile = JSONDocument::from_json(recorded.std_out);
+    MNE_COMPARE(fromFile["device"].to_string(), "local");
+    MNE_COMPARE(fromFile["first_sample"].to_integer(), 990);
+    MNE_VERIFY(fromFile["frozen"] == report["frozen"] && fromFile["adaptive"] == report["adaptive"]);
+    MNE_COMPARE(fromFile["decisions"][5]["decision_sample"].to_integer(), 2269);
+    MNE_COMPARE(fromFile["decisions"][5]["adaptive"]["cursor"].to_double(), report["decisions"][5]["adaptive"]["cursor"].to_double());
+    MNE_COMPARE(run({"--imagery-raw", raw}).exit_code, 2);
+    MNE_COMPARE(run({"--imagery-replay", file, "--imagery-raw", raw, "--imagery-raw", raw}).exit_code, 2);
     MNE_COMPARE(run({"--imagery-replay", file, "--p300-raw", file}).exit_code, 2);
     MNE_COMPARE(run({"--imagery-example", "--imagery-replay", file}).exit_code, 2);
     MNE_COMPARE(run({"--imagery-example", "--control"}).exit_code, 2);
@@ -678,4 +733,4 @@ void TestScanHeadless::averagesTheSampleRecordingLikeTheFile()
     MNE_VERIFY(covariance->nfree > 166000);
 }
 
-MNE_TEST_MAIN(TestScanHeadless, MNE_TEST(reportsUsageErrors), MNE_TEST(replaysImagery), MNE_TEST(replaysP300), MNE_TEST(replaysFrozenProbe), MNE_TEST(slidingWindowClock), MNE_TEST(rejectsInvalidReplay), MNE_TEST(servesItsWindowToGrantedAgents), MNE_TEST(averagesTheSampleRecordingLikeTheFile))
+MNE_TEST_MAIN(TestScanHeadless, MNE_TEST(reportsUsageErrors), MNE_TEST(replaysAlpha), MNE_TEST(replaysImagery), MNE_TEST(replaysP300), MNE_TEST(replaysFrozenProbe), MNE_TEST(slidingWindowClock), MNE_TEST(rejectsInvalidReplay), MNE_TEST(servesItsWindowToGrantedAgents), MNE_TEST(averagesTheSampleRecordingLikeTheFile))

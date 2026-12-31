@@ -95,6 +95,20 @@ physical feedback latency or performance on people.
 
 ### Trace a feedback decision back to the input sample
 
+Try a single simulated decision from a terminal. The commands open no window and
+start no acquisition service.
+
+```sh
+mne_scan --headless --alpha-example > alpha.json
+mne_scan --headless --alpha-replay alpha.json > timing.json
+```
+
+Open `timing.json`. The first frame represents sample 274 on Oz, with a gauge level
+of 0.25. It took 1 ms from processing start to decision and another 5 ms to submit.
+The measured timing counts are zero because the example has no display readings.
+Replace the simulated slots in `alpha.json` with logged decisions and observations
+to [replay your own run](../development/scan.mdx#replay-alpha-feedback-from-the-command-registry).
+
 While acquisition is running, `device.list` includes a `sample_clock` for each timed input
 stream once it has committed data. For an alpha meter on the **original input sample grid**,
 save a snapshot covering the decision sample with each logged `observe.result`. Leave the
@@ -203,14 +217,11 @@ how drift affects a cursor. It does not estimate accuracy on people.
 
 #### Use a recorded C3/C4 run
 
-With acquisition stopped, open a contiguous FIFF recording using `device.open`
-and check the device name in `device.list`. Call `scan.imagery.replay_fif` with
-that name. For example, for 100 Hz EEG with left and right cues 769 and 770,
-use the following input.
+For 100 Hz EEG with left and right cues 769 and 770, save this plan as
+`cues.json`. Change the channel names, codes and trial length to match your task.
 
 ```json
 {
-  "device": "imagery",
   "c3": "C3",
   "c4": "C4",
   "stim": "STI 014",
@@ -220,6 +231,16 @@ use the following input.
   "calibration_trials": 2
 }
 ```
+
+Run the plan against your local recording.
+
+```sh
+mne_scan --headless --imagery-replay cues.json --imagery-raw imagery_raw.fif > cursor.json
+```
+
+In a Scan session, stop acquisition and open the recording using `device.open`.
+For `scan.imagery.replay_fif`, add a `device` field with the name from `device.list`
+to the same plan. Omit `device` when using `--imagery-raw`.
 
 Check the code mapping against the task log. The stimulus channel must start at zero,
 return to zero between cues and contain only those two codes and zero. Each rising

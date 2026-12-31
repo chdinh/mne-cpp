@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "headless.h"
+#include "scan_alpha_replay.h"
 #include "scan_imagery_replay.h"
 #include "scan_p300_replay.h"
 #include "scan_session.h"
@@ -40,6 +41,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -137,8 +139,22 @@ std::expected<JSONObject, CommandError> read_replay_object(const CommandLinePars
     return document.object();
 }
 
+struct BCIReplay
+{
+    const char* example;
+    const char* plan;
+    CommandEntry (*inlineCommand)();
+    const char* raw;
+    CommandEntry (*fileCommand)(std::function<std::string(std::string_view)>);
+};
+
+constexpr BCIReplay replays[]{
+    {"alpha-example", "alpha-replay", scan_alpha_replay_command, nullptr, nullptr},
+    {"imagery-example", "imagery-replay", scan_imagery_replay_command, "imagery-raw", scan_imagery_fif_command},
+    {"p300-example", "p300-replay", scan_p300_replay_command, "p300-raw", scan_p300_fif_command}};
+
 /** Replay without a Scan session, live source or service. FIFF paths come only from the local invocation. */
-int replay_bci(const CommandLineParser& parser, const Reporter& reporter, bool imagery)
+int replay_bci(const CommandLineParser& parser, const Reporter& reporter, const BCIReplay& mode)
 {
     for (const auto* option : {"setup", "uri", "duration", "record", "control", "grant-agents", "window", "port", "output", "registry-json", "presets",
                                "ubm-replay", "probe", "ubm-raw", "ubm-model", "ubm-stride-samples"}) {
@@ -146,41 +162,38 @@ int replay_bci(const CommandLineParser& parser, const Reporter& reporter, bool i
             return reporter.error("usage", std::format("--{} cannot be combined with offline BCI replay", option), ScanExitUsage);
         }
     }
-    const auto* plan = imagery ? "imagery-replay" : "p300-replay";
-    const bool example = parser.is_set(imagery ? "imagery-example" : "p300-example");
-    const bool raw = parser.is_set("p300-raw");
+    const auto* plan = mode.plan;
+    const bool example = parser.is_set(mode.example);
+    const bool raw = mode.raw && parser.is_set(mode.raw);
     if (!parser.positional_arguments().empty() || (example && (raw || parser.is_set(plan))) ||
         (!example && (parser.values(plan).size() != 1 || parser.value(plan).empty())) ||
-        (raw && (parser.values("p300-raw").size() != 1 || parser.value("p300-raw").empty()))) {
-        if (imagery) {
-            return reporter.error("usage", "use --headless --imagery-example or --headless --imagery-replay PLAN.json without a project", ScanExitUsage);
-        }
-        return reporter.error("usage", "use --headless --p300-example or --headless --p300-replay PLAN.json [--p300-raw FILE.fif] without a project", ScanExitUsage);
+        (raw && (parser.values(mode.raw).size() != 1 || parser.value(mode.raw).empty()))) {
+        const auto file = mode.raw ? std::format(" [--{} FILE.fif]", mode.raw) : std::string{};
+        return reporter.error("usage", std::format("use --headless --{} or --headless --{} PLAN.json{} without a project", mode.example, plan, file), ScanExitUsage);
     }
-    const auto inline_command = imagery ? scan_imagery_replay_command : scan_p300_replay_command;
     if (example) {
-        Reporter::result(inline_command().examples.front());
+        Reporter::result(mode.inlineCommand().examples.front());
         return ScanExitSuccess;
     }
     auto params = read_replay_object(parser, plan, 16U);
     if (!params) {
         return reporter.error(params.error().code, params.error().message, ScanExitFailure);
     }
-    const auto path = parser.value("p300-raw");
+    const auto path = raw ? parser.value(mode.raw) : std::string{};
     if (raw) {
         if (params->contains("device")) {
-            return reporter.error("invalid_params", "omit device from the plan when --p300-raw selects the local file", ScanExitFailure);
+            return reporter.error("invalid_params", std::format("omit device from the plan when --{} selects the local file", mode.raw), ScanExitFailure);
         }
         std::error_code error;
         if (!std::filesystem::is_regular_file(path_from_utf8(path), error)) {
-            return reporter.error("io_error", "--p300-raw needs a local FIFF recording", ScanExitFailure);
+            return reporter.error("io_error", std::format("--{} needs a local FIFF recording", mode.raw), ScanExitFailure);
         }
         if (const auto registered = register_fiff_scheme(); !registered.ok()) {
             return reporter.error("failed", registered.text(), ScanExitFailure);
         }
         params->insert("device", "local");
     }
-    auto command = raw ? scan_p300_fif_command([path](std::string_view) { return path; }) : inline_command();
+    auto command = raw ? mode.fileCommand([path](std::string_view) { return path; }) : mode.inlineCommand();
     const auto id = command.id;
     CommandRegistry registry;
     if (const auto added = registry.add(std::move(command)); !added) {
@@ -321,8 +334,11 @@ int mne::run_headless(int argc, char* argv[])
     parser.add_option({{"uri"}, "Replace the URI of the setup's reference source, e.g. fiff:///data/raw.fif?realtime=0.", "uri", ""});
     parser.add_option({{"duration"}, "Stop after <seconds> of acquisition; 0 runs until the sources end or a stop.", "seconds", "0"});
     parser.add_option({{"record"}, "Record the setup's recording_output to <file> from the start.", "file", ""});
+    parser.add_option({{"alpha-example"}, "Print a synthetic alpha feedback slot and frame grid as JSON for --alpha-replay.", "", ""});
+    parser.add_option({{"alpha-replay"}, "Replay logged alpha feedback offline and print the gauge levels and timing report as JSON. No participant display.", "plan.json", ""});
     parser.add_option({{"imagery-example"}, "Print synthetic C3 and C4 trials as JSON for --imagery-replay.", "", ""});
     parser.add_option({{"imagery-replay"}, "Decode motor imagery offline and print signed cursor decisions as JSON. No participant display.", "plan.json", ""});
+    parser.add_option({{"imagery-raw"}, "Read calibrated C3, C4 and cue pulses from this FIFF recording with --imagery-replay.", "file.fif", ""});
     parser.add_option({{"p300-example"}, "Print a synthetic EEG recording and flash plan as JSON for --p300-replay.", "", ""});
     parser.add_option({{"p300-replay"}, "Score P300 selections offline from a JSON plan with inline EEG or --p300-raw. Print one JSON result.", "plan.json", ""});
     parser.add_option({{"p300-raw"}, "Read calibrated EEG and trigger pulses from this FIFF recording, using symbol order from --p300-replay.", "file.fif", ""});
@@ -353,17 +369,21 @@ int mne::run_headless(int argc, char* argv[])
         return ScanExitSuccess;
     }
     // Keep registry and raw-reader diagnostics out of the machine-readable stream.
-    const bool p300 = parser.is_set("p300-example") || parser.is_set("p300-replay") || parser.is_set("p300-raw");
-    const bool imagery = parser.is_set("imagery-example") || parser.is_set("imagery-replay");
-    if ((parser.is_set("json") || parser.is_set("ubm-replay") || p300 || imagery) && Log::level() < Log::Level::Warning) {
+    const Reporter reporter(parser.is_set("json"));
+    const BCIReplay* replay = nullptr;
+    for (const auto& mode : replays) {
+        if (parser.is_set(mode.example) || parser.is_set(mode.plan) || (mode.raw && parser.is_set(mode.raw))) {
+            if (replay) {
+                return reporter.error("usage", "choose one offline workflow per invocation (alpha, motor imagery or P300)", ScanExitUsage);
+            }
+            replay = &mode;
+        }
+    }
+    if ((parser.is_set("json") || parser.is_set("ubm-replay") || replay) && Log::level() < Log::Level::Warning) {
         Log::set_level(Log::Level::Warning);
     }
-    const Reporter reporter(parser.is_set("json"));
-    if (p300 && imagery) {
-        return reporter.error("usage", "choose either P300 or motor imagery for one offline replay", ScanExitUsage);
-    }
-    if (p300 || imagery) {
-        return replay_bci(parser, reporter, imagery);
+    if (replay) {
+        return replay_bci(parser, reporter, *replay);
     }
     if (parser.is_set("ubm-replay") || parser.is_set("probe") || parser.is_set("ubm-raw") || parser.is_set("ubm-model") || parser.is_set("ubm-stride-samples")) {
         return replay_ubm(parser, reporter);

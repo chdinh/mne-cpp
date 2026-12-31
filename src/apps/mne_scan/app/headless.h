@@ -33,8 +33,10 @@ namespace mne
  *     mne_scan --headless [<setup.mna|.mnx>] [--setup NAME] [--uri URI] [--duration s] [--record FILE]
  *              [--control [--port N] [--grant-agents] [--window]] [--output DIR] [--json] [--registry-json FILE]
  *              [--presets FILE]
+ *     mne_scan --headless --alpha-example
+ *     mne_scan --headless --alpha-replay PLAN.json [--json]
  *     mne_scan --headless --imagery-example
- *     mne_scan --headless --imagery-replay PLAN.json [--json]
+ *     mne_scan --headless --imagery-replay PLAN.json [--imagery-raw FILE.fif] [--json]
  *     mne_scan --headless --p300-example
  *     mne_scan --headless --p300-replay PLAN.json [--p300-raw FILE.fif] [--json]
  *     mne_scan --headless --ubm-replay REPORT.json --probe PROBE.json [--json]

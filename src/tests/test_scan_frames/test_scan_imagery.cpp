@@ -15,10 +15,9 @@
 //=============================================================================================================
 
 #include "../common/mne_test.h"
+#include "../common/scan_bci_recording.h"
 #include "scan_imagery_replay.h"
-#include <mne/acq/fiff/fiff_recorder.h>
 #include <mne/acq/fiff/fiff_replay_backend.h>
-#include <mne/acq/sample_stream.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 #include <mne/engine/command_registry.h>
@@ -31,7 +30,6 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <cstring>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -41,58 +39,6 @@
 //=============================================================================================================
 
 using namespace mne;
-
-namespace
-{
-// Deliberately reverse C3 and C4 in the file and give them different scale factors.
-// The trigger pulse and EEG cross both the 83-sample file buffers and replay commits.
-bool write_imagery(const std::string& path, const JSONArray& trials)
-{
-    StreamInfo info;
-    info.name = "imagery";
-    info.sfreq = 100;
-    info.format = SampleFormat::Float64;
-    info.replayFirstSample = 990;
-    info.channels = {{.name = "C4", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt, .scale = 0.125},
-                     {.name = "STI 014", .kind = StreamChannelKind::Stim, .unit = StreamUnit::None},
-                     {.name = "C3", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt, .scale = 0.5}};
-    auto writer = StreamWriter::create(info);
-    if (!writer) {
-        return false;
-    }
-    auto recorder = FIFFRecorder::start(writer->stream(), path, {.bufferSamples = 83, .directIo = false});
-    const auto length = 10 + trials.size() * 160;
-    auto view = writer->beginWrite(length);
-    if (!recorder || !view) {
-        return false;
-    }
-    std::size_t sample = 0;
-    for (std::size_t part = 0; part < view->partCount(); ++part) {
-        const auto& block = view->part(part);
-        for (std::size_t i = 0; i < block.samples; ++i, ++sample) {
-            // Large artifacts in the inter-trial gaps must never enter a trial.
-            double c3 = 0.001, c4 = 0.001, pulse = 0;
-            if (sample >= 10) {
-                const auto n = (sample - 10) / 160;
-                const auto j = (sample - 10) % 160;
-                if (j < 150) {
-                    c3 = trials[n]["c3_v"][j].to_double() * 2;
-                    c4 = trials[n]["c4_v"][j].to_double() * 8;
-                }
-                if (j < 80) {
-                    pulse = n % 2 == 0 ? 769 : 770;
-                }
-            }
-            std::memcpy(block.at(0, i), &c4, sizeof(double));
-            std::memcpy(block.at(1, i), &pulse, sizeof(double));
-            std::memcpy(block.at(2, i), &c3, sizeof(double));
-        }
-    }
-    writer->commit(length);
-    writer->finish();
-    return recorder->stop().ok() && recorder->stats().samples == length && recorder->stats().lost == 0;
-}
-} // namespace
 
 class TestScanImagery
 {
@@ -155,7 +101,7 @@ public:
         const auto raw = scan_imagery_replay_command();
         const auto& example = raw.examples.front();
         const auto path = utf8_from_path(directory.file_path("imagery 100%_raw.fif"));
-        MNE_VERIFY(write_imagery(path, example["trials"].to_array()));
+        MNE_VERIFY(mne::test::write_imagery_recording(path, example["trials"].to_array()));
         const auto command = scan_imagery_fif_command([&](std::string_view name) {
             return name == "imagery" ? path : std::string{};
         });

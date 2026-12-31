@@ -15,7 +15,7 @@
 //=============================================================================================================
 
 #include "../common/mne_test.h"
-#include "../common/scan_p300_recording.h"
+#include "../common/scan_bci_recording.h"
 #include "scan_p300_replay.h"
 #include "scan_session.h"
 #include <mne/acq/device_registry.h>
