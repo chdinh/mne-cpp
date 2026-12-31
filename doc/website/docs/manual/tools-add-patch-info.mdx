@@ -24,12 +24,13 @@ mne_add_patch_info [options]
 |---|---|
 | `--src <file>` | Input source space FIFF file |
 | `--out <file>` | Output source space FIFF file with patch info |
+| `--json` | Print the file, surface, vertex and patch counts, patch size range and longest geodesic distance in meters. |
 | `--help` | Print help |
 | `--version` | Print version |
 
 ## Description
 
-When a decimated source space is created (e.g., with `mne_make_source_space`), each source point represents a patch of the high-resolution cortical surface. This tool computes and stores the mapping between the high-resolution surface vertices and their nearest source space points, along with patch areas.
+When a decimated source space is created (e.g., with `mne_make_source_space`), each source point represents a patch of the high-resolution cortical surface. This tool computes and stores the mapping between the high-resolution surface vertices and their nearest source space points, along with each distance in meters. It measures the shortest path along surface edges. Each connected component must contain an active source.
 
 This information is used by the forward solver to improve the accuracy of the lead field computation by properly distributing the source current over each patch rather than treating it as a point source.
 

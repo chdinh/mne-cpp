@@ -209,7 +209,7 @@ void TestToolSurfaceMath::testDijkstraSingleSource()
     sourceVerts << 0;
 
     VectorXi nearest;
-    VectorXf dist;
+    VectorXd dist;
     multiSourceDijkstra(adj, sourceVerts, 12, nearest, dist);
 
     MNE_COMPARE(nearest.size(), (Eigen::Index)12);
@@ -235,7 +235,7 @@ void TestToolSurfaceMath::testDijkstraMultipleSource()
     sourceVerts << 0, 3; // Two source vertices on opposite sides
 
     VectorXi nearest;
-    VectorXf dist;
+    VectorXd dist;
     multiSourceDijkstra(adj, sourceVerts, 12, nearest, dist);
 
     // Each source vertex should map to itself
@@ -258,11 +258,11 @@ void TestToolSurfaceMath::testDijkstraDistances()
     sourceVerts << 0;
 
     VectorXi nearest;
-    VectorXf dist;
+    VectorXd dist;
     multiSourceDijkstra(adj, sourceVerts, 12, nearest, dist);
 
     // Neighbors of vertex 0 should have shorter distance than non-neighbors
-    float maxNeighborDist = 0;
+    double maxNeighborDist = 0;
     for (auto& [neighbor, edgeDist] : adj[0]) {
         maxNeighborDist = std::max(maxNeighborDist, dist(neighbor));
     }
@@ -293,7 +293,7 @@ void TestToolSurfaceMath::testDijkstraAllVertices()
         sourceVerts(i) = i;
 
     VectorXi nearest;
-    VectorXf dist;
+    VectorXd dist;
     multiSourceDijkstra(adj, sourceVerts, 12, nearest, dist);
 
     for (int i = 0; i < 12; i++) {

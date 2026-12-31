@@ -240,6 +240,16 @@ bool FreeSurferAnnotation::toLabels(const FreeSurferSurface& p_surf,
         return false;
     }
 
+    // Annotation records carry explicit vertex numbers. They need not be in mesh order.
+    if (m_Vertices.size() != m_LabelIds.size() || m_Vertices.minCoeff() < 0 || m_Vertices.maxCoeff() >= p_surf.rr().rows())
+        return false;
+    std::vector<bool> seen(static_cast<std::size_t>(p_surf.rr().rows()));
+    for (const auto vertex : m_Vertices) {
+        if (seen[vertex])
+            return false;
+        seen[vertex] = true;
+    }
+
     mne::Log::info("Converting labels from annotation...");
 
     //n_read = 0
@@ -251,7 +261,7 @@ bool FreeSurferAnnotation::toLabels(const FreeSurferSurface& p_surf,
     MatrixX4i label_rgbas = m_Colortable.getRGBAs();
 
     // load the vertex positions from surface
-    MatrixX3f vert_pos = p_surf.rr();
+    const auto& vert_pos = p_surf.rr();
 
 
     //    std::cout << label_ids;
@@ -273,7 +283,7 @@ bool FreeSurferAnnotation::toLabels(const FreeSurferSurface& p_surf,
         //Where
         for (std::int32_t j = 0; j < m_LabelIds.size(); ++j) {
             if (m_LabelIds[j] == label_id) {
-                vertices[count] = j;
+                vertices[count] = m_Vertices[j];
                 ++count;
             }
         }
@@ -281,6 +291,7 @@ bool FreeSurferAnnotation::toLabels(const FreeSurferSurface& p_surf,
         if (count == 0)
             continue;
         vertices.conservativeResize(count);
+        std::sort(vertices.data(), vertices.data() + count);
 
         pos.resize(count, 3);
         for (std::int32_t j = 0; j < count; ++j)

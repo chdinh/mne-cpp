@@ -208,10 +208,17 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     shutil.copyfile(preproc / "skip_raw.fif", work / "skip-raw.fif")
     surfaces = work / "subjects/tiny/surf"
     surfaces.mkdir(parents=True)
+    (surfaces.parent / "label").mkdir()
     for hemi in ("lh", "rh"):
         shutil.copyfile(tests / f"test_tool_screenshot_regression/data/subjects/tiny/surf/{hemi}.white",
                         surfaces / f"{hemi}.white")
         shutil.copyfile(forward / f"subjects/from/surf/{hemi}.sphere.reg", surfaces / f"{hemi}.sphere")
+        # Changing the order of the records must not change any vertex-to-region mapping.
+        annot = (tests / f"test_tool_screenshot_regression/data/subjects/tiny/label/{hemi}.aparc.annot").read_bytes()
+        count = struct.unpack_from(">i", annot)[0]
+        records = [annot[4 + 8*i:12 + 8*i] for i in range(count)]
+        (surfaces.parent / f"label/{hemi}.aparc.annot").write_bytes(
+            annot[:4] + b"".join(reversed(records)) + annot[4 + 8*count:])
     shutil.copyfile(raw, work / "compare-raw.fif")
     shutil.copyfile(raw, work / "mark-raw.fif")
     shutil.copyfile(raw, work / "rename-raw.fif")
@@ -223,6 +230,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     (work / "empty.mna").write_text('{"mna_version":"1.0","name":"empty","pipeline":[]}', encoding="utf-8")
     return {
         "mne_add_to_meas_info": ["--add", str(preproc / "meas_add.fif"), "--dest", "add-raw.fif"],
+        "mne_add_patch_info": ["--src", "tiny-oct-2-src.fif", "--out", "patched-src.fif"],
+        "mne_annot2labels": ["--subjects_dir", "subjects", "--subject", "tiny", "--outdir", "labels"],
         "mne_add_triggers": ["--raw", str(preproc / "run1_raw.fif"), "--trg", "triggers.txt", "--out", "trigger-raw.fif"],
         "mne_average_forward_solutions": ["--fwd", str(forward / "fwd_a-fwd.fif"), "--fwd", str(forward / "fwd_b-fwd.fif"),
                                           "--weights", "1,3", "--out", "weighted-fwd.fif"],
@@ -389,6 +398,9 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         "mne_toggle_skips": {"file": "skip-raw.fif", "disabled": 1, "enabled": 0},
         "mne_average_forward_solutions": {"file": "weighted-fwd.fif", "weights": [0.25, 0.75], **lead_field},
         "mne_forward_solution": {"file": "sphere-fwd.fif", **lead_field},
+        "mne_add_patch_info": {"file": "patched-src.fif", "surfaces": 2, "vertices": 1284, "patches": 36,
+                               "min_vertices_per_patch": 30, "max_vertices_per_patch": 45},
+        "mne_annot2labels": {"subject": "tiny", "annotation": "aparc", "fiff_coord_frame": 5, "labels": 8},
         "mne_make_source_space": {"file": "tiny-oct-2-src.fif", "subject": "tiny", "surface": "white",
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
@@ -417,6 +429,38 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_add_patch_info":
+        # mne.add_source_space_distances(tiny_oct_2, dist_limit=0.0), both hemispheres.
+        if not math.isclose(result["max_distance_m"], 0.022859408, rel_tol=2e-7):
+            return "longest geodesic distance to an active source differs from MNE-Python"
+    if name == "mne_annot2labels":
+        # Independently decode all 1,284 assignments and surface RAS coordinates from the original files.
+        subject = forward.parents[1] / "test_tool_screenshot_regression/data/subjects/tiny"
+        sizes = {"frontal": 179, "occipital": 143, "parietal": 162, "temporal": 158}
+        if len(result["files"]) != 8:
+            return "expected four parcels per hemisphere"
+        for hemi in ("lh", "rh"):
+            annot = (subject / f"label/{hemi}.aparc.annot").read_bytes()
+            pairs = dict(struct.iter_unpack(">ii", annot[4:4+8*642]))
+            geometry = (subject / f"surf/{hemi}.white").read_bytes().split(b"\n\n", 1)[1]
+            seen = set()
+            for parcel, count in sizes.items():
+                label = f"{parcel}-{hemi}"
+                record = next((f for f in result["files"] if f["name"] == label), None)
+                if record is None or record["vertices"] != count:
+                    return f"expected {count} vertices for {label}"
+                rows = (work / record["file"]).read_text(encoding="utf-8").splitlines()
+                if int(rows[1]) != count or len(rows) != count + 2:
+                    return f"incorrect file length for {label}"
+                for row in rows[2:]:
+                    vertex, x, y, z, value = row.split()
+                    v = int(vertex)
+                    if v in seen or pairs[v] != record["label_id"] or float(value) != 0:
+                        return f"wrong assignment or statistic for vertex {v} in {label}"
+                    seen.add(v)
+                    xyz = struct.unpack_from(">fff", geometry, 8 + 12*v)
+                    if any(abs(float(a) - b) > 1e-5 for a, b in zip((x, y, z), xyz)):
+                        return f"wrong surface RAS position in mm for vertex {v} in {label}"
     if name == "mne_convert_surface":
         if (result["min_m"] != [0, 0, 0]
                 or not all(math.isclose(x, y, rel_tol=2e-7) for x, y in zip(result["max_m"], (0.01, 0.02, 0.03)))):
@@ -547,7 +591,8 @@ def check_results(tools: StructuredTools, meta: Any) -> Dict[str, List[str]]:
         cases = result_cases(work)
         for name in sorted(cases.keys() - tools.keys()):
             failures[name] = ["expected a tool with a structured result"]
-        for name, (path, schema) in sorted(tools.items()):
+        # The patch computation takes the source space produced by mne_make_source_space.
+        for name, (path, schema) in sorted(tools.items(), key=lambda item: (item[0] == "mne_add_patch_info", item[0])):
             if name not in cases:
                 failures[name] = ["add a --json invocation to result_cases()"]
                 continue
