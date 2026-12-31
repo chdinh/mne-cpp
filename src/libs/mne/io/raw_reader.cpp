@@ -131,7 +131,7 @@ bool RawReaderSource::read_segment(const Raw& raw,
 
     times = MatrixXd(1, to - from + 1);
     for (Index i = 0; i < times.cols(); ++i) {
-        times(0, i) = static_cast<float>(from + i) / raw.info.sfreq;
+        times(0, i) = static_cast<double>(from + i) / raw.info.sfreq;
     }
     return true;
 }

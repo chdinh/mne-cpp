@@ -740,6 +740,19 @@ void TestMneMcp::readsLocalRecordings()
     MNE_COMPARE(window["last_sample"].to_integer(), std::int64_t{13911});
     MNE_VERIFY(std::abs(window["data"][0][0].to_double() + 3.0385543384261756e-15) < 1e-21);
     MNE_VERIFY(std::abs(window["data"][0][1].to_double() + 2.209851175460215e-15) < 1e-21);
+    const auto aligned = call(JSONObject{{"action", "preview"}, {"handle", handle}, {"channels", JSONArray{"MEG 0113"}}, {"sample", 13911}, {"before", 1}, {"count", 2}})["structuredContent"]["result"].to_object();
+    MNE_COMPARE(aligned["data"][0][0].to_double(), window["data"][0][0].to_double());
+    MNE_COMPARE(aligned["data"][0][1].to_double(), window["data"][0][1].to_double());
+    MNE_COMPARE(aligned["sample_offset"].to_integer(), std::int64_t{10});
+    MNE_COMPARE(aligned["first_acquisition_s"].to_double(), 13910.0 / 300.3074951171875);
+    MNE_COMPARE(aligned["times_s"].to_array().size(), std::size_t{2});
+    MNE_COMPARE(aligned["times_s"][0].to_double(), 10.0 / 300.3074951171875);
+    MNE_COMPARE(aligned["times_s"][1].to_double(), 11.0 / 300.3074951171875);
+    for (auto invalid : {JSONObject{{"sample", 13910}, {"start", 10}}, JSONObject{{"before", 1}}, JSONObject{{"sample", 13900}, {"before", 1}}, JSONObject{{"sample", 13910}, {"before", 2}, {"count", 2}}, JSONObject{{"sample", 14020}}}) {
+        invalid.insert("action", "preview");
+        invalid.insert("handle", handle);
+        MNE_COMPARE(error_code(call(invalid)), std::string("invalid_params"));
+    }
     MNE_COMPARE(error_code(call(JSONObject{{"action", "preview"}, {"handle", handle}, {"start", 120}})), std::string("invalid_params"));
     MNE_COMPARE(error_code(call(JSONObject{{"action", "open"}, {"file", utf8_from_path(source)}})), std::string("forbidden"));
     MNE_COMPARE(error_code(call(JSONObject{{"action", "save"}, {"handle", handle}, {"output", utf8_from_path(readable.file_path("refused.fif"))}})),
@@ -882,6 +895,11 @@ void TestMneMcp::readsLocalRecordings()
     MNE_COMPARE(bvMetadata["annotations"][1]["description"].to_std_string(), std::string("Comment/target"));
     MNE_COMPARE(bvMetadata["annotations"][1]["onset_acquisition_s"].to_double(), 1.25);
     MNE_COMPARE(bvMetadata["annotations"][1]["duration_s"].to_double(), 0.25);
+    MNE_COMPARE(bvMetadata["annotations"][1]["sample"].to_integer(), std::int64_t{1250});
+    MNE_COMPARE(bvMetadata["annotations"][1]["sample_offset"].to_integer(), std::int64_t{1250});
+    MNE_COMPARE(bvMetadata["annotations"][1]["onset_s"].to_double(), 1.25);
+    MNE_VERIFY(bvMetadata["annotations"][1]["channels"].is_array());
+    MNE_VERIFY(bvMetadata["annotations"][1]["extras"].is_object());
     const auto bvPreview = call(JSONObject{{"action", "preview"}, {"handle", bv["structuredContent"]["result"]["handle"]}, {"channels", JSONArray{"Fp1"}}, {"start", 10}, {"count", 1}});
     MNE_VERIFY(std::abs(bvPreview["structuredContent"]["result"]["data"][0][0].to_double() - 6.52e-5) < 1e-11);
     std::ofstream(readable.file_path("mnecpp_int16.vmrk"), std::ios::app) << "\n";

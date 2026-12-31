@@ -35,6 +35,9 @@
 #include <mutex>
 #include <fstream>
 #include <iterator>
+#include <limits>
+#include <type_traits>
+#include <variant>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -416,11 +419,11 @@ MCPData::State::State(const Roots& readRoots, const Roots& writeRoots)
         details.insert(key, array);
     }
     details.insert("bids", JSONObject{{"type", "object"}, {"description", "Inherited BIDS sidecars when supplied. Event sample is absolute, sample_offset and onset_s start at the first stored sample."}});
-    add("inspect", "Inspect channel metadata, bads, annotations, markers, projectors, digitization and inherited BIDS sidecars.",
+    add("inspect", "Inspect channels, bads, annotations with absolute sample and relative onset_s, markers, projectors, digitization and inherited BIDS sidecars.",
         object_of(JSONObject{{"handle", handle}}, {"handle"}), details, EffectObserve);
-    add("preview", "Read calibrated samples as recorded. Select up to 64 channels in order, or use the first eight.",
-        object_of(JSONObject{{"handle", handle}, {"start", number_field("Sample offset from recording start, default 0.", 0, 2147483647)}, {"count", number_field("Number of samples, default up to 128.", 1, 4096)}, {"channels", strings}}, {"handle"}),
-        JSONObject{{"handle", text}, {"sfreq_hz", number}, {"first_sample", integer}, {"last_sample", integer}, {"channel_info", array}, {"data", array}}, EffectObserve);
+    add("preview", "Read calibrated samples and times_s from recording start. Use start for an offset or sample to jump to an event. Select up to 64 channels in order, or use the first eight.",
+        object_of(JSONObject{{"handle", handle}, {"start", number_field("Sample offset from recording start, default 0. Omit with sample.", 0, 2147483647)}, {"sample", number_field("Absolute sample number from inspect. Omit with start.", std::numeric_limits<int>::min(), std::numeric_limits<int>::max())}, {"before", number_field("Include this many samples before sample in the total count, default 0. Requires sample.", 0, 4095)}, {"count", number_field("Number of samples, default up to 128.", 1, 4096)}, {"channels", strings}}, {"handle"}),
+        JSONObject{{"handle", text}, {"sfreq_hz", number}, {"first_sample", integer}, {"last_sample", integer}, {"sample_offset", integer}, {"first_acquisition_s", number}, {"times_s", JSONObject{{"type", "array"}, {"items", number}}}, {"channel_info", array}, {"data", array}}, EffectObserve);
     if (!writable.empty()) {
         add("save", "Save an untouched copy of a self-contained recording to a new file within a --write-root.",
             object_of(JSONObject{{"handle", handle}, {"output", text_field("New file with the same extension as the input.")}}, {"handle", "output"}),
@@ -571,8 +574,31 @@ CommandOutcome MCPData::State::inspect(const JSONObject& params, const Recording
     for (const auto& bad : raw.info.bads) {
         bads.append(bad);
     }
+    const double firstTime = static_cast<double>(raw.first_samp) / raw.info.sfreq;
     for (const auto& annotation : raw.annotations) {
-        annotations.append(JSONObject{{"onset_acquisition_s", annotation.onset}, {"duration_s", annotation.duration}, {"description", annotation.description}});
+        const double onset = annotation.onset - firstTime;
+        const double offset = onset * raw.info.sfreq;
+        if (!std::isfinite(offset) || std::abs(offset) > 0x1p52 || !std::isfinite(annotation.duration) || annotation.duration < 0) {
+            return invalid("An annotation has invalid onset or duration. Check its time origin and units in seconds.");
+        }
+        // Keep sub-sample timing and use MNE's nearest (ties-to-even) index for navigation.
+        const auto relative = static_cast<std::int64_t>(std::nearbyint(offset));
+        JSONArray names;
+        for (const auto& name : annotation.ch_names) {
+            names.append(name);
+        }
+        JSONObject extras;
+        for (const auto& [key, value] : annotation.extras) {
+            extras.insert(key, std::visit([](const auto& field) -> JSONValue {
+                              if constexpr (std::is_same_v<std::decay_t<decltype(field)>, std::monostate>) {
+                                  return nullptr;
+                              } else {
+                                  return field;
+                              }
+                          },
+                                          value));
+        }
+        annotations.append(JSONObject{{"onset_acquisition_s", annotation.onset}, {"onset_s", onset}, {"sample_offset", relative}, {"sample", raw.first_samp + relative}, {"duration_s", annotation.duration}, {"description", annotation.description}, {"channels", names}, {"extras", extras}});
     }
     for (const auto& projector : raw.info.projs) {
         projs.append(JSONObject{{"description", projector.desc}, {"active", projector.active}, {"kind", projector.kind}});
@@ -593,12 +619,23 @@ CommandOutcome MCPData::State::inspect(const JSONObject& params, const Recording
 CommandOutcome MCPData::State::preview(const JSONObject& params, const Recording& recording) const
 {
     const Raw& raw = recording.raw;
-    const auto start = params["start"].to_integer();
+    const bool absolute = params.contains("sample");
+    if (absolute && params.contains("start")) {
+        return invalid("Choose either an absolute sample or a start offset, not both.");
+    }
+    if (!absolute && params.contains("before")) {
+        return invalid("Use before with the absolute sample of an event. The count includes the earlier samples.");
+    }
+    const auto before = params["before"].to_integer();
+    const auto start = absolute ? params["sample"].to_integer() - raw.first_samp - before : params["start"].to_integer();
     const auto first = raw.first_samp + start;
     const auto available = static_cast<std::int64_t>(raw.last_samp) - first + 1;
     const auto count = params["count"].to_integer(std::min<std::int64_t>(128, available));
     if (start < 0 || count < 1 || count > 4096 || count > available) {
-        return invalid("The preview exceeds the recording. Use start relative to its first sample and a count within the remaining interval.");
+        return invalid(std::format("Choose a preview within samples {} through {} inclusive. Reduce before or count to stay in the recording.", raw.first_samp, raw.last_samp));
+    }
+    if (before < 0 || before >= count) {
+        return invalid("Choose before smaller than count so that the requested sample is inside the preview.");
     }
     std::vector<int> picks;
     if (params.contains("channels")) {
@@ -630,7 +667,10 @@ CommandOutcome MCPData::State::preview(const JSONObject& params, const Recording
     if (auto read = raw.read_samples(values.view(), static_cast<std::size_t>(start), picks); !read) {
         return std::unexpected(CommandError{"io", read.error().what(), "Reopen the recording and inspect its sample range."});
     }
-    JSONArray channels, data;
+    JSONArray channels, data, times;
+    for (std::int64_t j = 0; j < count; ++j) {
+        times.append(static_cast<double>(start + j) / raw.info.sfreq);
+    }
     for (std::size_t i = 0; i < picks.size(); ++i) {
         channels.append(channel_info(recording, picks[i]));
         JSONArray row;
@@ -642,7 +682,7 @@ CommandOutcome MCPData::State::preview(const JSONObject& params, const Recording
         }
         data.append(row);
     }
-    return JSONObject{{"handle", params["handle"]}, {"first_sample", first}, {"last_sample", first + count - 1}, {"sfreq_hz", raw.info.sfreq}, {"channel_info", channels}, {"data", data}};
+    return JSONObject{{"handle", params["handle"]}, {"first_sample", first}, {"last_sample", first + count - 1}, {"sample_offset", start}, {"first_acquisition_s", static_cast<double>(first) / raw.info.sfreq}, {"times_s", times}, {"sfreq_hz", raw.info.sfreq}, {"channel_info", channels}, {"data", data}};
 }
 
 CommandOutcome MCPData::State::save(const JSONObject& params, const Recording& recording) const
@@ -766,7 +806,7 @@ JSONObject MCPData::tool() const
 {
     JSONArray names, results, commands;
     JSONObject properties;
-    std::string description = "Read raw recordings within explicit roots through session handles. Sample numbers are absolute except preview start and BIDS sample_offset. "
+    std::string description = "Read raw recordings within explicit roots through session handles. Sample and first_sample are absolute. Offsets start at the first stored sample. "
                               "Preview returns one row per channel in physical SI units or trigger codes.";
     std::uint32_t effects = 0;
     for (const auto& entry : m_state->registry.list()) {

@@ -352,6 +352,9 @@ Call `mne_data` with each of these JSON objects in order, replacing `raw-1` with
   codes, bad channels, annotations, BrainVision markers, projectors and digitization points in metres with their
   FIFF coordinate frames. BrainVision marker samples are zero-based. The first New Segment sets
   the recording clock, and later markers appear as annotations in seconds. Channel names for the preview come from `channel_info`.
+  - Each annotation includes the acquisition clock (`onset_acquisition_s`), time from the first stored sample
+    (`onset_s`), its nearest `sample` and `sample_offset`, `duration_s`, affected `channels` (empty for all)
+    and any `extras` such as Scan command receipts. Coincident annotations keep separate entries.
   - For BIDS, `bids.sidecars` lists the metadata files used. Matching recording JSON supplies
     `bids.power_line_frequency_hz`. If `_channels.tsv` supplies status, `bads` reflects those rows and
     `bids.recording_bads` preserves the header list. A conflicting sampling rate or channel order stops the open.
@@ -372,6 +375,12 @@ Call `mne_data` with each of these JSON objects in order, replacing `raw-1` with
   includes absolute first and last sample numbers and a row of values per requested channel, in order. Physical
   channels use SI units and stimulus channels contain trigger codes. The default window covers up to 128 samples
   of the first eight channels. Request at most 64 channels, 4096 samples and 65536 values per call.
+  - To jump to an annotation or BIDS event, pass its absolute `sample` in place of `start`. For example,
+    `{"action":"preview","handle":"raw-1","sample":13910,"before":5,"count":20}` returns samples 13905 through
+    13924. The five samples before the event count toward the total. The whole window must fit in the recording.
+  - The returned `sample_offset` locates the start of the window in the file. The `times_s` array uses the same
+    zero as MNE-Python's `raw.times`. For acquisition time, `first_acquisition_s` is the absolute first sample of
+    the window divided by `sfreq_hz`.
 - **Save** an unchanged, byte-for-byte copy of a self-contained recording by starting the gateway with an
   additional `--write-root` and calling `{"action":"save","handle":"raw-1","output":"copy_raw.fif"}` before
   closing it. The output must be new, have the same file extension and be on a filesystem that supports hard
