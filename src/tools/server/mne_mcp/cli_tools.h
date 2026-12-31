@@ -157,7 +157,8 @@ private:
     [[nodiscard]] mne::JSONObject describe(const std::filesystem::path& path, std::string& why) const;
 
     Options m_options;
-    mutable std::mutex m_mutex; /**< The members below. */
+    std::map<std::filesystem::path, std::filesystem::path> m_rootTargets; /**< Original grants, before any tool starts. */
+    mutable std::mutex m_mutex;                                           /**< The members below. */
     std::map<std::string, Tool, std::less<>> m_tools;
     std::vector<std::string> m_skipped;
 };

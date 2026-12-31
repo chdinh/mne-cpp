@@ -1990,8 +1990,10 @@ void TestMneMcp::runsBatchesWithIndividualPermissions()
     MNE_COMPARE(error_code(observer.call("mne_batch", JSONObject{{"items", JSONArray{write}}})), std::string("forbidden"));
     MNE_COMPARE(observer.finish(), 0);
 
+    const auto secondRoot = other.file_path("second");
+    MNE_VERIFY(std::filesystem::create_directory(secondRoot));
     Gateway gateway;
-    MNE_VERIFY(gateway.start({"--no-apps", "--no-tools", "--tool", fake_tool().string(), "--write-root", utf8_from_path(writable.path())}, true));
+    MNE_VERIFY(gateway.start({"--no-apps", "--no-tools", "--tool", fake_tool().string(), "--write-root", utf8_from_path(writable.path()), "--write-root", utf8_from_path(secondRoot)}, true));
     const auto description = tool_named(gateway.request("tools/list")["result"]["tools"].to_array(), "mne_batch");
     MNE_VERIFY(description["annotations"]["destructiveHint"].to_bool(false));
     const auto run = [&](const JSONArray& items) {
@@ -2047,11 +2049,29 @@ void TestMneMcp::runsBatchesWithIndividualPermissions()
     }
     MNE_COMPARE(previous, 2.0);
 
+    // Remove a grant between validation and execution. An unavailable target cannot
+    // become a new grant. No write is attempted until the operator restores the root.
+    const auto second = item(JSONObject{{"delay", 0}, {"out", utf8_from_path(secondRoot / "receipt.txt")}});
+    const auto pending = gateway.send("tools/call", JSONObject{{"name", "mne_batch"}, {"arguments", JSONObject{{"items", JSONArray{item(JSONObject{{"steps", 2}, {"delay", 750}}), second}}}}, {"_meta", JSONObject{{"progressToken", "root"}}}});
+    MNE_VERIFY(!gateway.notification("notifications/progress", 10s).empty());
+    const auto held = other.file_path("held");
+    std::filesystem::rename(secondRoot, held);
+    const auto interrupted = gateway.response(pending)["result"].to_object();
+    MNE_COMPARE(error_code(interrupted), std::string("forbidden"));
+    MNE_COMPARE(interrupted["structuredContent"]["error"]["index"].to_integer(), std::int64_t{1});
+    MNE_COMPARE(interrupted["structuredContent"]["error"]["phase"].to_std_string(), std::string("execute"));
+    MNE_VERIFY(!std::filesystem::exists(held / "receipt.txt"));
+    std::filesystem::rename(held, secondRoot);
+    MNE_VERIFY(!run(JSONArray{second})["isError"].to_bool(true));
+    MNE_VERIFY(std::filesystem::is_regular_file(secondRoot / "receipt.txt"));
+
     const auto cancel = start(JSONArray{read, item(JSONObject{{"steps", 1000}, {"delay", 100}}), skipped});
     MNE_VERIFY(eventually([&] { return gateway.request("tasks/get", JSONObject{{"taskId", cancel}})["result"]["statusMessage"].to_string().contains("Item 2 of 3"); }, 10s));
+    const auto cancelling = std::chrono::steady_clock::now();
     MNE_VERIFY(gateway.request("tasks/cancel", JSONObject{{"taskId", cancel}}).contains("result"));
     MNE_COMPARE(gateway.request("tasks/get", JSONObject{{"taskId", cancel}})["result"]["status"].to_std_string(), std::string("cancelled"));
     MNE_COMPARE(gateway.finish(), 0);
+    MNE_VERIFY(std::chrono::steady_clock::now() - cancelling < 30s);
     MNE_VERIFY(!std::filesystem::exists(last));
 }
 

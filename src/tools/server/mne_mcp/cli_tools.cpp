@@ -289,6 +289,13 @@ JSONObject refused(std::string_view tool, const CallError& error)
 MCPToolDirectory::MCPToolDirectory(Options options)
 : m_options(std::move(options))
 {
+    for (const auto& roots : {&m_options.read_roots, &m_options.write_roots}) {
+        for (const auto& root : *roots) {
+            std::error_code error;
+            const auto target = std::filesystem::canonical(root, error);
+            m_rootTargets.emplace(root, !error && std::filesystem::is_directory(target, error) ? target : std::filesystem::path{});
+        }
+    }
 }
 
 //=============================================================================================================
@@ -630,14 +637,21 @@ JSONObject MCPToolDirectory::runOne(std::string_view name, const JSONObject& arg
     const std::filesystem::path base = !m_options.write_roots.empty() ? m_options.write_roots.front()
         : !m_options.read_roots.empty()                               ? m_options.read_roots.front()
                                                                       : std::filesystem::current_path(error);
+    // A configured folder may itself be a link or junction. Retargeting it cannot
+    // grant a different location to a later call or a later item in this batch.
+    for (const auto& [root, target] : m_rootTargets) {
+        if (target.empty() || std::filesystem::canonical(root, error) != target || error || !std::filesystem::is_directory(target, error)) {
+            return refused(tool.executable, CallError{"forbidden", std::format("The granted folder '{}' is unavailable or points to a different location.", utf8_from_path(root)), "Restore the original folder or restart the gateway with the intended read and write roots."});
+        }
+    }
     std::vector<std::filesystem::path> readable;
     std::vector<std::filesystem::path> writable;
-    for (const std::filesystem::path& root : m_options.write_roots) {
-        writable.push_back(resolved(root, base));
+    for (const auto& root : m_options.write_roots) {
+        writable.push_back(m_rootTargets.at(root));
         readable.push_back(writable.back());
     }
-    for (const std::filesystem::path& root : m_options.read_roots) {
-        readable.push_back(resolved(root, base));
+    for (const auto& root : m_options.read_roots) {
+        readable.push_back(m_rootTargets.at(root));
     }
     const auto check_path = [&](const std::string& key, const std::filesystem::path& requested, std::string_view role) -> std::optional<CallError> {
         const std::filesystem::path path = resolved(requested, base);

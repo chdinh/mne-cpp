@@ -510,7 +510,9 @@ root and pass these arguments. Replace the paths with those on your computer.
 
 The gateway checks all arguments and permissions before the first tool runs. It
 checks again before each item, so a tool can safely read a previous item's output
-inside the configured roots. A batch cannot grant write access, accept a licence,
+inside the configured roots. If a folder disappears or a link changes its target,
+restore the original folder or restart the gateway with the intended roots.
+A batch cannot grant write access, accept a licence,
 start an application or nest another batch. Progress counts completed items and
 shows the current tool. With Tasks enabled, one task ID covers the sequence.
 
