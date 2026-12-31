@@ -506,6 +506,12 @@ public:
         Empty,
         Truncated,
         InvalidRate,
+        Restart,
+        EventsLost,
+        EventsTruncated,
+        EventsLate,
+        InvalidStim,
+        InvalidDataSize,
         Valid
     };
 
@@ -570,15 +576,16 @@ private:
         return out;
     }
 
-    static std::vector<std::byte> events()
+    static std::vector<std::byte> events(std::int32_t origin)
     {
         std::vector<std::byte> out;
         const auto event = [&](std::uint32_t value_type, std::span<const std::byte> value, std::int32_t sample) {
             const std::string type = "trigger";
-            for (const std::uint32_t word : {0U, static_cast<std::uint32_t>(type.size()), value_type, 1U}) {
+            const auto elements = value_type == 0 ? static_cast<std::uint32_t>(value.size()) : 1U;
+            for (const std::uint32_t word : {0U, static_cast<std::uint32_t>(type.size()), value_type, elements}) {
                 append_value(out, word);
             }
-            for (const std::int32_t word : {sample, 0, 0}) {
+            for (const std::int32_t word : {origin + sample, 0, 3}) {
                 append_value(out, word);
             }
             append_value(out, static_cast<std::uint32_t>(type.size() + value.size()));
@@ -629,6 +636,7 @@ private:
     void handle(TCPSocket& socket)
     {
         int waits = 0;
+        std::uint32_t origin = 0;
         while (!m_stop) {
             std::array<std::byte, 8> def{};
             if (socket.read(def, 5s)) {
@@ -661,20 +669,45 @@ private:
                     answer(socket, 0x204, data);
                 }
             } else if (command == 0x402) {
-                // The stream starts empty; then the samples and events arrive; then a new header resets the counts
-                const std::uint32_t samples = waits == 0 ? 0 : waits == 1 ? 8
-                                                                          : 0;
-                const std::uint32_t count = waits == 0 ? 0 : waits == 1 ? 2
-                                                                        : 0;
+                // On restart the server has advanced independently of our local recording.
+                const bool restart = m_reply.load() == Reply::Restart;
+                if (restart && payload.size() == 12) {
+                    std::uint32_t threshold = 0;
+                    std::memcpy(&threshold, payload.data(), sizeof(threshold));
+                    if (threshold == std::numeric_limits<std::uint32_t>::max()) {
+                        origin += 103;
+                        waits = 0;
+                    }
+                }
+                // A new header resets both counts unless this stream is waiting for a restart.
+                const bool late = m_reply == Reply::EventsLate;
+                const bool ready = waits == 1 || ((restart || late) && waits > 1);
+                const bool eventsReady = ready && (!late || waits > 1);
                 ++waits;
                 std::vector<std::byte> counts;
-                append_value(counts, samples);
-                append_value(counts, count);
+                append_value(counts, origin + (ready ? 8U : 0U));
+                append_value(counts, eventsReady ? 2U : 0U);
                 answer(socket, 0x404, counts);
             } else if (command == 0x203) {
-                answer(socket, 0x204, events());
+                if (m_reply == Reply::EventsLost) {
+                    answer(socket, 0x205, {});
+                } else {
+                    auto data = events(static_cast<std::int32_t>(origin));
+                    if (m_reply == Reply::EventsTruncated) {
+                        data.pop_back();
+                    }
+                    answer(socket, 0x204, data);
+                }
             } else if (command == 0x202) {
-                answer(socket, 0x204, samples());
+                auto data = samples();
+                if (m_reply == Reply::InvalidDataSize) {
+                    const std::uint32_t wrong = 0;
+                    std::memcpy(data.data() + 12, &wrong, sizeof(wrong));
+                } else if (m_reply == Reply::InvalidStim) {
+                    const auto invalid = std::numeric_limits<float>::quiet_NaN();
+                    std::memcpy(data.data() + data.size() - sizeof(invalid), &invalid, sizeof(invalid));
+                }
+                answer(socket, 0x204, data);
             } else {
                 answer(socket, 0x205, {});
             }
@@ -1244,6 +1277,8 @@ public:
     void testFtBufferInvalidParameters();
     void testFtBufferServerUnavailable();
     void testFtBufferReadsTheServer();
+    void testFtBufferRestart();
+    void testFtBufferEventErrors();
     void testRtServerStreamLayout();
     void testRtServerMatchesNeuromag();
     void testRtServerRestarts();
@@ -2758,6 +2793,57 @@ void TestAcqDevices::testFtBufferReadsTheServer()
 
 //=============================================================================================================
 
+void TestAcqDevices::testFtBufferRestart()
+{
+    auto listener = TCPServer::listen("127.0.0.1", 0);
+    MNE_VERIFY(listener);
+    FakeFtBuffer buffer(std::move(*listener));
+    buffer.setReply(FakeFtBuffer::Reply::Restart);
+    auto device = AcquisitionDevice::open(std::format("ftbuffer://127.0.0.1:{}", buffer.port()));
+    MNE_VERIFY(device);
+    auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
+    MNE_VERIFY(reader);
+    for (const std::uint64_t first : {0U, 8U}) {
+        MNE_VERIFY(device->start().ok());
+        auto block = reader->acquire(8, 2s);
+        MNE_VERIFY2(block, device->lastError().text().c_str());
+        MNE_COMPARE(block->firstSample(), first);
+        MNE_COMPARE(block->clock().anchorSample, first);
+        MNE_COMPARE(block->events().size(), std::size_t(2));
+        MNE_COMPARE(block->events()[0].sample, first + 2);
+        MNE_COMPARE(block->events()[0].duration, std::uint32_t(3));
+        MNE_COMPARE(block->events()[0].code, 7);
+        MNE_COMPARE(block->events()[1].sample, first + 5);
+        MNE_COMPARE(block->events()[1].code, 3);
+        MNE_VERIFY(reader->release(*block).ok());
+        MNE_VERIFY(device->stop().ok());
+    }
+}
+
+//=============================================================================================================
+
+void TestAcqDevices::testFtBufferEventErrors()
+{
+    auto listener = TCPServer::listen("127.0.0.1", 0);
+    MNE_VERIFY(listener);
+    FakeFtBuffer buffer(std::move(*listener));
+    using Reply = FakeFtBuffer::Reply;
+    for (const auto reply : {Reply::EventsLost, Reply::EventsTruncated, Reply::EventsLate, Reply::InvalidStim, Reply::InvalidDataSize}) {
+        buffer.setReply(reply);
+        auto device = AcquisitionDevice::open(std::format("ftbuffer://127.0.0.1:{}", buffer.port()));
+        MNE_VERIFY(device);
+        MNE_VERIFY(device->start().ok());
+        MNE_TRY_VERIFY_WITH_TIMEOUT(!device->lastError().ok(), 2000);
+        MNE_COMPARE(device->lastError().code(), StreamErrorCode::DeviceIo);
+        const auto cause = reply == Reply::InvalidStim ? "trigger" : reply == Reply::InvalidDataSize ? "samples"
+                                                                                                     : "event";
+        MNE_VERIFY(device->lastError().text().contains(cause));
+        MNE_COMPARE(device->stream().stats().committed, std::uint64_t(reply == Reply::EventsLate ? 8 : 0));
+    }
+}
+
+//=============================================================================================================
+
 void TestAcqDevices::testRtServerStreamLayout()
 {
     auto device = AcquisitionDevice::open("rtserver://?simulate=1&meg=4&eeg=2&rate=500");
@@ -3953,4 +4039,4 @@ void TestAcqDevices::testBrainFlowFileMatchesBrainFlow()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestAcqDevices, MNE_TEST(testBrainAmpScheme), MNE_TEST(testBrainAmpStreamLayout), MNE_TEST(testBrainAmpMatchesSynthetic), MNE_TEST(testBrainAmpWaitsForGatingReader), MNE_TEST(testBrainAmpResolution), MNE_TEST(testBrainAmpClipsAtFullScale), MNE_TEST(testBrainAmpNeedsAmplifiers), MNE_TEST(testBrainAmpRealtimePacing), MNE_TEST_DATA(simulatorClockRestart), MNE_TEST_DATA(testBrainAmpInvalidParameters), MNE_TEST(testBrainAmpHardwareUnavailable), MNE_TEST(testTmsiStreamLayout), MNE_TEST(testTmsiMatchesSynthetic), MNE_TEST_DATA(testTmsiRate), MNE_TEST(testTmsiChannelSubset), MNE_TEST(testTmsiImpedances), MNE_TEST(testTmsiWaitsForGatingReader), MNE_TEST_DATA(testTmsiInvalidParameters), MNE_TEST(testTmsiHardwareUnavailable), MNE_TEST(testUnicornSimulator), MNE_TEST(testUnicornSdk), MNE_TEST(testUnicornDisconnect), MNE_TEST(testGusbampStreamLayout), MNE_TEST(testGusbampChainsUnits), MNE_TEST(testGusbampMatchesSynthetic), MNE_TEST(testGusbampImpedances), MNE_TEST(testGusbampWaitsForGatingReader), MNE_TEST_DATA(testGusbampInvalidParameters), MNE_TEST(testGusbampHardwareUnavailable), MNE_TEST(testEegoStreamLayout), MNE_TEST(testEegoMatchesSynthetic), MNE_TEST(testEegoImpedances), MNE_TEST(testEegoWaitsForGatingReader), MNE_TEST(testEegoHoldsSecondsForALateReader), MNE_TEST_DATA(testEegoInvalidParameters), MNE_TEST(testEegoHardwareUnavailable), MNE_TEST(testEegoDriverReadsTheSdk), MNE_TEST(testNeuromagStreamLayout), MNE_TEST(testNeuromagMatchesSynthetic), MNE_TEST(testNeuromagWaitsForGatingReader), MNE_TEST_DATA(testNeuromagInvalidParameters), MNE_TEST(testNeuromagHardwareUnavailable), MNE_TEST(testNeuromagReadsTheDataServer), MNE_TEST(testPolhemusStreamLayout), MNE_TEST(testPolhemusSimulatorSweepsTheStylus), MNE_TEST(testPolhemusButtonPressIsAnEvent), MNE_TEST_DATA(testPolhemusInvalidParameters), MNE_TEST(testPolhemusHardwareUnavailable), MNE_TEST(testPolhemusReadsTheSerialPort), MNE_TEST(testFtBufferStreamLayout), MNE_TEST(testFtBufferMatchesNeuromag), MNE_TEST(testFtBufferWaitsForGatingReader), MNE_TEST_DATA(testFtBufferInvalidParameters), MNE_TEST(testFtBufferServerUnavailable), MNE_TEST(testFtBufferReadsTheServer), MNE_TEST(testRtServerStreamLayout), MNE_TEST(testRtServerMatchesNeuromag), MNE_TEST(testRtServerRestarts), MNE_TEST_DATA(testRtServerInvalidParameters), MNE_TEST(testRtServerServerUnavailable), MNE_TEST(testRtServerReadsTheServer), MNE_TEST(testNatusStreamLayout), MNE_TEST(testNatusMatchesSynthetic), MNE_TEST(testNatusWaitsForGatingReader), MNE_TEST_DATA(testNatusInvalidParameters), MNE_TEST(testNatusReceivesDatagrams), MNE_TEST(testBabyMegStreamLayout), MNE_TEST(testBabyMegMatchesSynthetic), MNE_TEST_DATA(testBabyMegInvalidParameters), MNE_TEST(testBabyMegServerUnavailable), MNE_TEST(testBabyMegReadsTheServer), MNE_TEST_DATA(testBabyMegInvalidDescription), MNE_TEST(testBrainFlowDiscovery), MNE_TEST(testBrainFlowStreamLayout), MNE_TEST(testBrainFlowReadsTheBoard), MNE_TEST(testBrainFlowPassesInputParams), MNE_TEST_DATA(testBrainFlowInvalidParameters), MNE_TEST(testBrainFlowLibraryUnavailable), MNE_TEST(testBrainFlowRefusesUnsupportedVersion), MNE_TEST(testBrainFlowSyntheticBoard), MNE_TEST(testBrainFlowStreamerSendsTheBoardLayout), MNE_TEST(testBrainFlowStreamerRefusesUnknownBoards), MNE_TEST(testStreamingBoardDecodesDatagrams), MNE_TEST(testStreamingBoardSimulates), MNE_TEST_DATA(testStreamingBoardInvalidParameters), MNE_TEST(testBrainFlowFileReplays), MNE_TEST_DATA(testBrainFlowFileRefusesMalformedFiles), MNE_TEST(testBrainFlowFileMatchesBrainFlow), MNE_TEST_DATA(testStreamingBoardMatchesBrainFlow))
+MNE_TEST_MAIN(TestAcqDevices, MNE_TEST(testBrainAmpScheme), MNE_TEST(testBrainAmpStreamLayout), MNE_TEST(testBrainAmpMatchesSynthetic), MNE_TEST(testBrainAmpWaitsForGatingReader), MNE_TEST(testBrainAmpResolution), MNE_TEST(testBrainAmpClipsAtFullScale), MNE_TEST(testBrainAmpNeedsAmplifiers), MNE_TEST(testBrainAmpRealtimePacing), MNE_TEST_DATA(simulatorClockRestart), MNE_TEST_DATA(testBrainAmpInvalidParameters), MNE_TEST(testBrainAmpHardwareUnavailable), MNE_TEST(testTmsiStreamLayout), MNE_TEST(testTmsiMatchesSynthetic), MNE_TEST_DATA(testTmsiRate), MNE_TEST(testTmsiChannelSubset), MNE_TEST(testTmsiImpedances), MNE_TEST(testTmsiWaitsForGatingReader), MNE_TEST_DATA(testTmsiInvalidParameters), MNE_TEST(testTmsiHardwareUnavailable), MNE_TEST(testUnicornSimulator), MNE_TEST(testUnicornSdk), MNE_TEST(testUnicornDisconnect), MNE_TEST(testGusbampStreamLayout), MNE_TEST(testGusbampChainsUnits), MNE_TEST(testGusbampMatchesSynthetic), MNE_TEST(testGusbampImpedances), MNE_TEST(testGusbampWaitsForGatingReader), MNE_TEST_DATA(testGusbampInvalidParameters), MNE_TEST(testGusbampHardwareUnavailable), MNE_TEST(testEegoStreamLayout), MNE_TEST(testEegoMatchesSynthetic), MNE_TEST(testEegoImpedances), MNE_TEST(testEegoWaitsForGatingReader), MNE_TEST(testEegoHoldsSecondsForALateReader), MNE_TEST_DATA(testEegoInvalidParameters), MNE_TEST(testEegoHardwareUnavailable), MNE_TEST(testEegoDriverReadsTheSdk), MNE_TEST(testNeuromagStreamLayout), MNE_TEST(testNeuromagMatchesSynthetic), MNE_TEST(testNeuromagWaitsForGatingReader), MNE_TEST_DATA(testNeuromagInvalidParameters), MNE_TEST(testNeuromagHardwareUnavailable), MNE_TEST(testNeuromagReadsTheDataServer), MNE_TEST(testPolhemusStreamLayout), MNE_TEST(testPolhemusSimulatorSweepsTheStylus), MNE_TEST(testPolhemusButtonPressIsAnEvent), MNE_TEST_DATA(testPolhemusInvalidParameters), MNE_TEST(testPolhemusHardwareUnavailable), MNE_TEST(testPolhemusReadsTheSerialPort), MNE_TEST(testFtBufferStreamLayout), MNE_TEST(testFtBufferMatchesNeuromag), MNE_TEST(testFtBufferWaitsForGatingReader), MNE_TEST_DATA(testFtBufferInvalidParameters), MNE_TEST(testFtBufferServerUnavailable), MNE_TEST(testFtBufferReadsTheServer), MNE_TEST(testFtBufferRestart), MNE_TEST(testFtBufferEventErrors), MNE_TEST(testRtServerStreamLayout), MNE_TEST(testRtServerMatchesNeuromag), MNE_TEST(testRtServerRestarts), MNE_TEST_DATA(testRtServerInvalidParameters), MNE_TEST(testRtServerServerUnavailable), MNE_TEST(testRtServerReadsTheServer), MNE_TEST(testNatusStreamLayout), MNE_TEST(testNatusMatchesSynthetic), MNE_TEST(testNatusWaitsForGatingReader), MNE_TEST_DATA(testNatusInvalidParameters), MNE_TEST(testNatusReceivesDatagrams), MNE_TEST(testBabyMegStreamLayout), MNE_TEST(testBabyMegMatchesSynthetic), MNE_TEST_DATA(testBabyMegInvalidParameters), MNE_TEST(testBabyMegServerUnavailable), MNE_TEST(testBabyMegReadsTheServer), MNE_TEST_DATA(testBabyMegInvalidDescription), MNE_TEST(testBrainFlowDiscovery), MNE_TEST(testBrainFlowStreamLayout), MNE_TEST(testBrainFlowReadsTheBoard), MNE_TEST(testBrainFlowPassesInputParams), MNE_TEST_DATA(testBrainFlowInvalidParameters), MNE_TEST(testBrainFlowLibraryUnavailable), MNE_TEST(testBrainFlowRefusesUnsupportedVersion), MNE_TEST(testBrainFlowSyntheticBoard), MNE_TEST(testBrainFlowStreamerSendsTheBoardLayout), MNE_TEST(testBrainFlowStreamerRefusesUnknownBoards), MNE_TEST(testStreamingBoardDecodesDatagrams), MNE_TEST(testStreamingBoardSimulates), MNE_TEST_DATA(testStreamingBoardInvalidParameters), MNE_TEST(testBrainFlowFileReplays), MNE_TEST_DATA(testBrainFlowFileRefusesMalformedFiles), MNE_TEST(testBrainFlowFileMatchesBrainFlow), MNE_TEST_DATA(testStreamingBoardMatchesBrainFlow))

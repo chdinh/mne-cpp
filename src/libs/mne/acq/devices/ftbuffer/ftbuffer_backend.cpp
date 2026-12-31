@@ -15,7 +15,8 @@
  * header chunk (neuromag2ft), the channels and the measurement info, including the digitizer points of the
  * isotrak chunk, are those of the acquisition, its floats physical values, and changes of STI 014 (or STI101)
  * events. Otherwise the channels are named after the channel-name chunk, or numbered. Events put in the buffer
- * with a numeric value become events with that code. A new header (a new measurement) ends the stream.
+ * with an integer value keep their code, duration and sample relative to the current start. A new header
+ * (a new measurement) ends the stream. Lost, truncated or late markers invalidate the acquisition.
  */
 
 //=============================================================================================================
@@ -183,15 +184,18 @@ double value_at(const std::byte* p, SampleFormat format)
     }
 }
 
+std::optional<std::int32_t> integral_code(double value)
+{
+    if (!std::isfinite(value) || std::trunc(value) != value || value < std::numeric_limits<std::int32_t>::min() ||
+        value > std::numeric_limits<std::int32_t>::max()) {
+        return std::nullopt;
+    }
+    return static_cast<std::int32_t>(value);
+}
+
 /** @return The first value of an event's value field as an event code, if it is an integral number. */
 std::optional<std::int32_t> event_code(std::uint32_t type, std::span<const std::byte> value)
 {
-    const auto integral = [](double v) -> std::optional<std::int32_t> {
-        if (!std::isfinite(v) || v != std::trunc(v) || std::abs(v) > 2147483647.0) {
-            return std::nullopt;
-        }
-        return static_cast<std::int32_t>(v);
-    };
     const auto need = [&](std::size_t bytes) {
         return value.size() >= bytes;
     };
@@ -205,17 +209,17 @@ std::optional<std::int32_t> event_code(std::uint32_t type, std::span<const std::
         case ft::kTypeInt16:
             return need(2) ? std::optional(static_cast<std::int32_t>(get<std::int16_t>(value, 0))) : std::nullopt;
         case ft::kTypeUint32:
-            return need(4) ? integral(static_cast<double>(get<std::uint32_t>(value, 0))) : std::nullopt;
+            return need(4) ? integral_code(static_cast<double>(get<std::uint32_t>(value, 0))) : std::nullopt;
         case ft::kTypeInt32:
             return need(4) ? std::optional(get<std::int32_t>(value, 0)) : std::nullopt;
         case ft::kTypeUint64:
-            return need(8) ? integral(static_cast<double>(get<std::uint64_t>(value, 0))) : std::nullopt;
+            return need(8) ? integral_code(static_cast<double>(get<std::uint64_t>(value, 0))) : std::nullopt;
         case ft::kTypeInt64:
-            return need(8) ? integral(static_cast<double>(get<std::int64_t>(value, 0))) : std::nullopt;
+            return need(8) ? integral_code(static_cast<double>(get<std::int64_t>(value, 0))) : std::nullopt;
         case ft::kTypeFloat32:
-            return need(4) ? integral(get<float>(value, 0)) : std::nullopt;
+            return need(4) ? integral_code(get<float>(value, 0)) : std::nullopt;
         case ft::kTypeFloat64:
-            return need(8) ? integral(get<double>(value, 0)) : std::nullopt;
+            return need(8) ? integral_code(get<double>(value, 0)) : std::nullopt;
         default:
             return std::nullopt; // strings
     }
@@ -394,14 +398,14 @@ public:
             return counts.error();
         }
         m_offset = m_next = counts->first;
+        m_origin = m_writer->writePosition();
         m_next_event = counts->second;
         m_pending.clear();
-        m_last_event = 0;
         m_trigger.reset();
         const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         ClockModel clock;
         clock.sfreq = m_rate;
-        clock.anchorSample = m_writer->writePosition();
+        clock.anchorSample = m_origin;
         clock.anchorHostNs = now;
         clock.utcOffsetNs =
             std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - now;
@@ -480,36 +484,44 @@ private:
         if (!answer) {
             return answer.error();
         }
-        m_next_event = count;
         if (answer->command != ft::kGetOk) {
-            return {}; // overwritten before they were read
+            return {StreamErrorCode::DeviceIo, "the FieldTrip buffer lost events before they were read; read faster or enlarge it"};
         }
         std::span<const std::byte> rest(answer->payload);
-        while (rest.size() >= ft::kEventDefBytes) {
+        for (; m_next_event < count; ++m_next_event) {
+            if (rest.size() < ft::kEventDefBytes) {
+                return {StreamErrorCode::DeviceIo, "the FieldTrip buffer sent an incomplete event header"};
+            }
             const auto type_type = get<std::uint32_t>(rest, 0);
             const auto type_numel = get<std::uint32_t>(rest, 4);
             const auto value_type = get<std::uint32_t>(rest, 8);
+            const auto value_numel = get<std::uint32_t>(rest, 12);
             const auto sample = get<std::int32_t>(rest, 16);
-            const std::size_t size = std::min<std::size_t>(get<std::uint32_t>(rest, 28), rest.size() - ft::kEventDefBytes);
-            const std::size_t skip = std::min(size, std::size_t{type_numel} * type_size(type_type));
-            const auto code = event_code(value_type, rest.subspan(ft::kEventDefBytes + skip, size - skip));
-            if (code && sample >= 0 && static_cast<std::uint64_t>(sample) >= m_offset) {
-                m_pending.push_back({static_cast<std::uint64_t>(sample) - m_offset, 0, *code});
+            const auto duration = get<std::int32_t>(rest, 24);
+            const auto size = get<std::uint32_t>(rest, 28);
+            rest = rest.subspan(ft::kEventDefBytes);
+            const auto skip = std::uint64_t{type_numel} * type_size(type_type);
+            const auto bytes = std::uint64_t{value_numel} * type_size(value_type);
+            if (size > rest.size() || skip + bytes != size || type_size(type_type) == 0 || type_size(value_type) == 0) {
+                return {StreamErrorCode::DeviceIo, "the FieldTrip buffer sent inconsistent event lengths"};
             }
-            rest = rest.subspan(ft::kEventDefBytes + size);
+            const auto code = event_code(value_type, rest.subspan(static_cast<std::size_t>(skip), static_cast<std::size_t>(bytes)));
+            rest = rest.subspan(size);
+            if (code && sample >= 0 && static_cast<std::uint32_t>(sample) >= m_offset) {
+                // A restart advances the local writer by the previous runs, independently of
+                // the server's cursor. Use the same origin as the data and the nominal clock.
+                const auto at = m_origin + (static_cast<std::uint32_t>(sample) - m_offset);
+                if (at < m_writer->writePosition()) {
+                    return {StreamErrorCode::DeviceIo, "a FieldTrip event arrived after its samples were committed"};
+                }
+                m_pending.push_back({at, static_cast<std::uint32_t>(std::max(duration, 0)), *code});
+            }
+        }
+        if (!rest.empty()) {
+            return {StreamErrorCode::DeviceIo, "the FieldTrip buffer sent more events than requested"};
         }
         std::stable_sort(m_pending.begin(), m_pending.end(), [](const StreamEvent& a, const StreamEvent& b) { return a.sample < b.sample; });
         return {};
-    }
-
-    /** Pushes @p event unless it lies before an event already pushed. */
-    StreamError push(const StreamEvent& event)
-    {
-        if (event.sample < m_last_event) {
-            return {};
-        }
-        m_last_event = event.sample;
-        return m_writer->pushEvent(event);
     }
 
     /** Reads the samples [m_next, m_next + @p count) into the ring. */
@@ -528,8 +540,9 @@ private:
         if (answer->command != ft::kGetOk) {
             return {StreamErrorCode::DeviceIo, "the FieldTrip buffer overwrote samples before they were read; read faster or enlarge it"};
         }
-        if (data.size() < ft::kDataDefBytes + count * frame || get<std::uint32_t>(data, 0) != m_width || get<std::uint32_t>(data, 4) != count ||
-            format_of(get<std::uint32_t>(data, 8)) != m_format) {
+        if (data.size() < ft::kDataDefBytes || get<std::uint32_t>(data, 0) != m_width || get<std::uint32_t>(data, 4) != count ||
+            format_of(get<std::uint32_t>(data, 8)) != m_format || get<std::uint32_t>(data, 12) != data.size() - ft::kDataDefBytes ||
+            (data.size() - ft::kDataDefBytes) % frame != 0 || (data.size() - ft::kDataDefBytes) / frame != count) {
             return {StreamErrorCode::DeviceIo, "the FieldTrip buffer sent samples that do not match its header"};
         }
         StreamExpected<SampleBlockWriter> view = StreamError(StreamErrorCode::Timeout);
@@ -552,15 +565,18 @@ private:
                 std::memcpy(part.at(0, i), values, frame);
                 const std::uint64_t at = first + s;
                 while (!m_pending.empty() && m_pending.front().sample <= at) {
-                    if (StreamError e = push(m_pending.front()); !e.ok()) {
+                    if (StreamError e = m_writer->pushEvent(m_pending.front()); !e.ok()) {
                         return e;
                     }
                     m_pending.pop_front();
                 }
                 if (m_trigger_channel) {
-                    const auto code = static_cast<std::int32_t>(std::lround(value_at(values + *m_trigger_channel * value, m_format)));
-                    if (m_trigger.changed(code)) {
-                        if (StreamError e = push({at, 0, code}); !e.ok()) {
+                    const auto code = integral_code(value_at(values + *m_trigger_channel * value, m_format));
+                    if (!code) {
+                        return {StreamErrorCode::DeviceIo, "the FieldTrip trigger channel contains an invalid digital word"};
+                    }
+                    if (m_trigger.changed(*code)) {
+                        if (StreamError e = m_writer->pushEvent({at, 0, *code}); !e.ok()) {
                             return e;
                         }
                     }
@@ -614,11 +630,11 @@ private:
     double m_rate = 0.0;
     std::optional<std::size_t> m_trigger_channel;
     // Owned by the acquisition thread while it runs
-    std::uint32_t m_offset = 0;        // buffer sample of stream sample 0
+    std::uint32_t m_offset = 0;        // first buffer sample after start
+    std::uint64_t m_origin = 0;        // matching sample in the local stream
     std::uint32_t m_next = 0;          // next buffer sample to read
     std::uint32_t m_next_event = 0;    // next buffer event to read
     std::deque<StreamEvent> m_pending; // buffer events whose samples have not arrived
-    std::uint64_t m_last_event = 0;
     TriggerWord m_trigger;
     std::thread m_thread;
     std::atomic<bool> m_stop{false};
