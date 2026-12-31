@@ -439,6 +439,33 @@ void TestFiffStreamPython::coordTrans()
 
 void TestFiffStreamPython::copiesProcessingHistory()
 {
+    // A directory-less file may end exactly after a sequential tag. A
+    // partial header, a partial payload or a circular link must fail closed.
+    const auto interrupted = m_dir.file_path("history-interrupted.fif");
+    const auto write_chain = [&](fiff_int_t next) {
+        auto output = FIFFStream::start_file(interrupted);
+        if (!output)
+            return false;
+        const fiff_int_t project = 42;
+        output->write_string(FIFF_DESCRIPTION, "complete prefix");
+        output->write_int(FIFF_PROJ_ID, &project, 1, next);
+        output->close();
+        return true;
+    };
+    MNE_VERIFY(write_chain(FIFFV_NEXT_SEQ));
+    const auto extent = std::filesystem::file_size(interrupted);
+    MNE_VERIFY(FIFFStream::open(interrupted));
+    for (const int removed : {1, 4, 5, 19}) {
+        std::filesystem::resize_file(interrupted, extent - removed);
+        MNE_VERIFY(!FIFFStream::open(interrupted));
+    }
+    MNE_VERIFY(write_chain(static_cast<fiff_int_t>(extent - 20))); // self-link
+    MNE_VERIFY(!FIFFStream::open(interrupted));
+    MNE_VERIFY(write_chain(static_cast<fiff_int_t>(extent))); // missing next header
+    MNE_VERIFY(!FIFFStream::open(interrupted));
+    MNE_VERIFY(write_chain(FIFFV_NEXT_NONE));
+    MNE_VERIFY(FIFFStream::open(interrupted));
+
     // data/sss_history_raw.fif (make_proc_history_fixture.py) carries three MaxFilter
     // runs; mne-python reads 10th-order SSS info for the first two and cross-talk
     // compensation (5 entries) for the second.
