@@ -68,6 +68,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <numeric>
@@ -450,7 +451,12 @@ StreamExpected<Config> parseConfig(const DeviceURI& uri)
             }
             return c; // a single stream at a fractional rate: no exact clock domain
         }
-        ticks = std::lcm(ticks, static_cast<std::uint64_t>(rate));
+        const auto hz = static_cast<std::uint64_t>(rate);
+        const auto factor = hz / std::gcd(ticks, hz);
+        if (ticks > std::numeric_limits<std::uint64_t>::max() / factor) {
+            return invalid(std::string(name) + " makes the common tick rate exceed 64 bits. Choose rates with a common factor.");
+        }
+        ticks *= factor;
     }
     c.ticksPerSecond = ticks;
     return c;
@@ -655,7 +661,8 @@ public:
     , m_modality(modality)
     , m_sfreq(modality_rate(config, modality))
     , m_ticksPerSample(config.ticksPerSecond / static_cast<std::uint64_t>(m_sfreq))
-    , m_baseTicksPerSample(config.ticksPerSecond / static_cast<std::uint64_t>(config.sfreq))
+    , m_rate(static_cast<std::uint64_t>(m_sfreq))
+    , m_baseRate(static_cast<std::uint64_t>(config.sfreq))
     , m_count(modality_count(config, modality))
     , m_short(modality == Modality::Fnirs ? config.fnirsShort : 0)
     {
@@ -746,29 +753,34 @@ public:
     /** @return The first sample of this stream at or after EEG/MEG sample @p onset. */
     [[nodiscard]] std::uint64_t sampleAtOrAfter(std::uint64_t onset) const noexcept
     {
-        return (onset * m_baseTicksPerSample + m_ticksPerSample - 1) / m_ticksPerSample;
+        return convertSamples(onset, m_baseRate, m_rate, true);
     }
 
     /** @return The EEG/MEG samples [first, last] spanned by samples [from, to] of this stream. */
     [[nodiscard]] std::pair<std::uint64_t, std::uint64_t> baseRange(std::uint64_t from, std::uint64_t to) const noexcept
     {
-        return {from * m_ticksPerSample / m_baseTicksPerSample,
-                (to * m_ticksPerSample + m_baseTicksPerSample - 1) / m_baseTicksPerSample};
+        return {convertSamples(from, m_rate, m_baseRate, false), convertSamples(to, m_rate, m_baseRate, true)};
     }
 
     /** Writes the frame of sample @p s (all channels, physical units) to @p out. */
     void frame(std::uint64_t s, const std::vector<Trial>& trials, float* out) const noexcept
     {
-        const auto tick = static_cast<std::int64_t>(s * m_ticksPerSample);
-        const double t = static_cast<double>(tick) / static_cast<double>(m_c.ticksPerSecond);
+        // Use the two rates involved in each response. The whole device's
+        // common clock can exceed 10^19 Hz with five coprime rates.
+        const double t = static_cast<double>(s) / m_sfreq;
+        const auto tick = s * m_baseRate;
+        const auto ticksPerSecond = static_cast<double>(m_rate * m_baseRate);
         double slow = 0.0; // ERP (ECoG), haemodynamic response (fNIRS), flash ERG
         double fast = 0.0; // high-gamma envelope (ECoG)
         for (const Trial& trial : trials) {
-            const std::int64_t delta = tick - static_cast<std::int64_t>(trial.onset * m_baseTicksPerSample);
-            const double latency = static_cast<double>(delta) / static_cast<double>(m_c.ticksPerSecond);
-            if (latency < 0.0) {
+            // Unsigned subtraction retains the local difference even across
+            // counter wrap. Trials span at most a block plus the response window,
+            // far below half the counter range even at 1 MHz on both streams.
+            const auto delta = tick - trial.onset * m_rate;
+            if (delta > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
                 continue;
             }
+            const double latency = static_cast<double>(delta) / ticksPerSecond;
             const double gain = trial.code == kTarget ? 1.5 : 1.0;
             switch (m_modality) {
                 case Modality::Fnirs:
@@ -957,11 +969,21 @@ private:
         }
     }
 
+    // Keep the whole seconds separate so neither a long session nor an
+    // unrelated modality's rate can overflow the intermediate sample product.
+    static std::uint64_t convertSamples(std::uint64_t sample, std::uint64_t from, std::uint64_t to, bool ceil) noexcept
+    {
+        const auto seconds = sample / from;
+        const auto remainder = sample % from;
+        return seconds * to + (remainder * to + (ceil ? from - 1 : 0)) / from;
+    }
+
     Config m_c;
     Modality m_modality;
     double m_sfreq;
     std::uint64_t m_ticksPerSample;
-    std::uint64_t m_baseTicksPerSample;
+    std::uint64_t m_rate;
+    std::uint64_t m_baseRate;
     std::size_t m_count;
     std::size_t m_short = 0;
     std::vector<StreamChannelLocation> m_locations;

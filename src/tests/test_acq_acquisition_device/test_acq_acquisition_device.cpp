@@ -322,6 +322,7 @@ public:
     void testSyntheticInvalidParameters();
     void testSyntheticMultiRateStreams();
     void testSyntheticMultiRateResponses();
+    void testSyntheticCoprimeRates();
     void testSyntheticFnirsRealism();
     void testSyntheticFunctionalUltrasound();
     void testRealtimeRecordingIsComplete();
@@ -995,6 +996,39 @@ void TestAcquisitionDevice::testSyntheticMultiRateStreams()
 
 //=============================================================================================================
 
+void TestAcquisitionDevice::testSyntheticCoprimeRates()
+{
+    // Five coprime rates give 13,175,351,239,909,455,277 ticks/s, so even
+    // two seconds exceed UINT64_MAX ticks. Sample counts and relative phase
+    // are independent of any other modality sharing this clock.
+    const std::string base = "synthetic://?eeg=1&sfreq=65521&fnirs=1&fnirs_sfreq=997&seed=2&interval=0.25&duration=2&realtime=0&block=1024";
+    const std::string others = "&ecog=1&ecog_sfreq=65519&erg=1&erg_sfreq=65497";
+    const std::string all = base + others + "&fus=2&fus_depth=2&fus_sfreq=47";
+    const auto recorded = recordAll(all);
+    MNE_COMPARE(recorded.size(), 5u);
+    constexpr std::array<std::uint64_t, 5> rates{65521, 997, 65519, 65497, 47};
+    constexpr std::array<std::size_t, 5> channels{2, 2, 1, 1, 4};
+    MNE_VERIFY(recorded.front().events.size() >= 5);
+    for (std::size_t i = 0; i < rates.size(); ++i) {
+        const auto& stream = recorded[i];
+        MNE_COMPARE(stream.lost, 0ULL);
+        MNE_COMPARE(stream.samples.size(), 2 * rates[i] * channels[i]);
+        MNE_COMPARE(stream.events.size(), recorded.front().events.size());
+        for (std::size_t k = 0; k < stream.events.size(); ++k) {
+            const auto& eeg = recorded.front().events[k];
+            MNE_COMPARE(stream.events[k].sample, (eeg.sample * rates[i] + rates[0] - 1) / rates[0]);
+            MNE_COMPARE(stream.events[k].code, eeg.code);
+        }
+    }
+    const auto reference = recordAll(base + others);
+    MNE_COMPARE(reference.size(), 4u);
+    for (std::size_t i = 0; i < reference.size(); ++i) {
+        MNE_VERIFY(recorded[i].samples == reference[i].samples);
+    }
+}
+
+//=============================================================================================================
+
 void TestAcquisitionDevice::testSyntheticMultiRateResponses()
 {
     // Noise-free, one stimulus every 15 s, so each response stands alone and the values are exact.
@@ -1310,6 +1344,7 @@ void TestAcquisitionDevice::testSyntheticInvalidParameters_data()
     mne::test::new_row("fNIRS below a fast pulse") << "synthetic://?fnirs=2&fnirs_sfreq=4&heart_rate=150" << "fnirs_sfreq";
     mne::test::new_row("unknown design") << "synthetic://?fnirs=2&design=mixed" << "design";
     mne::test::new_row("short task block") << "synthetic://?fnirs=2&design=blocks&task_block=0.5" << "task_block";
+    mne::test::new_row("clock rate overflow") << "synthetic://?sfreq=999983&fnirs=1&fnirs_sfreq=997&ecog=1&ecog_sfreq=999979&erg=1&erg_sfreq=999961" << "erg_sfreq";
     mne::test::new_row("fUS too deep") << "synthetic://?fus=8&fus_depth=1000" << "fus_depth";
     mne::test::new_row("fractional EEG rate with ECoG") << "synthetic://?sfreq=512.5&ecog=4" << "sfreq";
     mne::test::new_row("ECoG below high gamma") << "synthetic://?ecog=4&ecog_sfreq=200" << "ecog_sfreq";
@@ -1647,4 +1682,4 @@ void TestAcquisitionDevice::testSyntheticControls()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestAcquisitionDevice, MNE_TEST(testRegistryListsCompiledSchemes), MNE_TEST(testUriParse), MNE_TEST_DATA(testUriInvalid), MNE_TEST(testUriRoundTrip), MNE_TEST(testRegistryErrors), MNE_TEST(testRegistryCustomScheme), MNE_TEST(testDiscover), MNE_TEST(testBackendStreamCreationErrors), MNE_TEST(testDeviceLifeCycle), MNE_TEST(testDeviceStartFailure), MNE_TEST(testDeviceReportedError), MNE_TEST(testDeviceOutputStream), MNE_TEST(testDeviceStreamsLookup), MNE_TEST(testDeviceMove), MNE_TEST(testSyntheticDefaults), MNE_TEST(testSyntheticDeterministic), MNE_TEST(testSyntheticDurationAndEvents), MNE_TEST(testSyntheticNoiseAndRhythm), MNE_TEST(testSyntheticOddballResponses), MNE_TEST(testSyntheticMeg), MNE_TEST(testSyntheticRealtimePacing), MNE_TEST(testSyntheticStopRestart), MNE_TEST_DATA(testSyntheticInvalidParameters), MNE_TEST(testSyntheticMultiRateStreams), MNE_TEST(testSyntheticMultiRateResponses), MNE_TEST(testSyntheticFnirsRealism), MNE_TEST(testSyntheticFunctionalUltrasound), MNE_TEST(testRealtimeRecordingIsComplete), MNE_TEST(testBackpressureReplayIsLossless), MNE_TEST(testImpedances), MNE_TEST(testControlQueueUnderContention), MNE_TEST(testControlsAreChecked), MNE_TEST(testBackendControlDefaults), MNE_TEST(testCommandTimeout), MNE_TEST(testSyntheticControls))
+MNE_TEST_MAIN(TestAcquisitionDevice, MNE_TEST(testRegistryListsCompiledSchemes), MNE_TEST(testUriParse), MNE_TEST_DATA(testUriInvalid), MNE_TEST(testUriRoundTrip), MNE_TEST(testRegistryErrors), MNE_TEST(testRegistryCustomScheme), MNE_TEST(testDiscover), MNE_TEST(testBackendStreamCreationErrors), MNE_TEST(testDeviceLifeCycle), MNE_TEST(testDeviceStartFailure), MNE_TEST(testDeviceReportedError), MNE_TEST(testDeviceOutputStream), MNE_TEST(testDeviceStreamsLookup), MNE_TEST(testDeviceMove), MNE_TEST(testSyntheticDefaults), MNE_TEST(testSyntheticDeterministic), MNE_TEST(testSyntheticDurationAndEvents), MNE_TEST(testSyntheticNoiseAndRhythm), MNE_TEST(testSyntheticOddballResponses), MNE_TEST(testSyntheticMeg), MNE_TEST(testSyntheticRealtimePacing), MNE_TEST(testSyntheticStopRestart), MNE_TEST_DATA(testSyntheticInvalidParameters), MNE_TEST(testSyntheticMultiRateStreams), MNE_TEST(testSyntheticCoprimeRates), MNE_TEST(testSyntheticMultiRateResponses), MNE_TEST(testSyntheticFnirsRealism), MNE_TEST(testSyntheticFunctionalUltrasound), MNE_TEST(testRealtimeRecordingIsComplete), MNE_TEST(testBackpressureReplayIsLossless), MNE_TEST(testImpedances), MNE_TEST(testControlQueueUnderContention), MNE_TEST(testControlsAreChecked), MNE_TEST(testBackendControlDefaults), MNE_TEST(testCommandTimeout), MNE_TEST(testSyntheticControls))
