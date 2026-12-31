@@ -75,6 +75,7 @@ private:
     std::chrono::nanoseconds m_maxAge{};
     Time m_lastValidPaint = Time::max();
     std::optional<bool> m_sliding;
+    double m_rate = 0;
     std::int64_t m_lastSample = -1;
     std::int64_t m_lastVersion = 0;
 };

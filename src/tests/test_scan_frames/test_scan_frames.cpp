@@ -1267,6 +1267,49 @@ public:
         MNE_VERIFY(lost && (*lost)["presentation_to_measurement_ns"]["count"].to_integer(-1) == 0);
     }
 
+    void calibrationGrid()
+    {
+        const auto command = scan_alpha_replay_command();
+        auto params = command.examples.front();
+        auto slot = params["slots"][0].to_object();
+        auto alpha = slot["alpha"].to_object();
+        const auto run = [&](int sample, int version) {
+            alpha["sample"] = sample;
+            alpha["version"] = version;
+            slot["sample"] = sample;
+            slot["alpha"] = alpha;
+            params["slots"] = JSONArray{slot};
+            return command.handler(params);
+        };
+        // At 101 Hz calibration ends on samples 100, 125, 150 and 175.
+        // [175,275] still shares sample 175. [200,300] is the first clean split.
+        alpha["sfreq"] = 101;
+        alpha["window"] = 101;
+        for (const auto& bad : {run(275, 8), run(299, 9), run(300, 8)}) {
+            MNE_VERIFY(bad && (*bad)["frames"][0]["status"].to_string() == "invalid");
+            MNE_VERIFY((*bad)["frames"][0]["level"].is_null());
+        }
+        const auto ready = run(300, 9);
+        MNE_VERIFY(ready && (*ready)["frames"][0]["level"].to_double() == 0.25);
+        ScanAlphaReplay replay("sensor", "Oz");
+        MNE_VERIFY(replay.armByOperator(first, 250ms, 10ms));
+        ScanEvent entry;
+        entry.sequence = 9;
+        entry.sample = 300;
+        entry.data = alpha;
+        const auto valid = replay.submit(entry, first, first);
+        MNE_VERIFY(valid && valid->frame.status == ScanFrameSchedule::Status::OnTime);
+        // Same rounded grid and consecutive samples, but a different acquisition rate.
+        entry.sequence = 10;
+        entry.sample = 325;
+        entry.data["sample"] = 325;
+        entry.data["version"] = 10;
+        entry.data["sfreq"] = 101.1;
+        const auto changed = replay.submit(entry, first + 250ms, first + 250ms);
+        MNE_VERIFY(changed && changed->frame.status == ScanFrameSchedule::Status::Invalid);
+        MNE_VERIFY(!replay.submit(entry, first + 500ms, first + 500ms));
+    }
+
     void operatorAndStop()
     {
         Schedule schedule;
@@ -1288,4 +1331,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(chronology), MNE_TEST(triggerEvidence), MNE_TEST(observationResets), MNE_TEST(operatorAndStop))
+MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(chronology), MNE_TEST(triggerEvidence), MNE_TEST(observationResets), MNE_TEST(calibrationGrid), MNE_TEST(operatorAndStop))

@@ -40,6 +40,29 @@ namespace
 // Keep the spellings used for clock_source in StreamRecorder's FIFF provenance.
 constexpr std::array<std::string_view, 5> sources{"Nominal", "Host", "Device", "Lsl", "External"};
 
+bool valid_alpha_grid(const JSONObject& summary, double previous)
+{
+    const double rate = summary["sfreq"].to_double();
+    if (!(rate > 26 && rate <= 100000) || (previous > 0 && previous != rate)) {
+        return false;
+    }
+    const auto window = std::llround(rate);
+    return summary["window"].is_integer() && summary["window"].to_integer() == window &&
+        summary["hop"].is_integer() && summary["hop"].to_integer() == window / 4;
+}
+
+bool calibrated(const JSONObject& summary)
+{
+    // At best the first four windows are clean. The current window must
+    // start strictly after the last sample of the fourth one. A hop
+    // truncated to whole samples may require a fifth step to clear it.
+    const auto window = summary["window"].to_integer();
+    const auto hop = summary["hop"].to_integer();
+    const auto steps = 3 + (window + hop - 1) / hop;
+    return summary["sample"].to_integer() >= window - 1 + steps * hop &&
+        summary["version"].to_integer() >= steps + 1;
+}
+
 bool valid_input_clock(const ClockModel& clock)
 {
     const double effective = clock.sfreq * clock.rateCorrection;
@@ -145,6 +168,7 @@ bool ScanAlphaReplay::armByOperator(Time first, std::chrono::nanoseconds period,
     m_maxAge = std::min(maxAge, std::chrono::nanoseconds{999'999'999});
     m_lastValidPaint = Time::max();
     m_sliding.reset();
+    m_rate = 0;
     m_lastSample = -1;
     return !m_referenceDomain.empty() && !m_channel.empty() && m_schedule.armByOperator(first, period, m_maxAge);
 }
@@ -178,6 +202,7 @@ std::optional<ScanFrameCorrelation::Record> ScanAlphaReplay::submit(const ScanEv
     } else if (status == "feedback" && result["name"].to_string() == "alpha" && result["channel"].to_string() == m_channel &&
                result["sample"].is_integer() && event.sample >= 0 && result["sample"].to_integer() == event.sample &&
                result["version"].is_integer() && version > 0 && result["hop"].is_integer() && hop > 0 &&
+               valid_alpha_grid(result, m_rate) && calibrated(result) &&
                power.is_number() && std::isfinite(power.to_double()) && power.to_double() >= 0 && score.is_number() && std::isfinite(score.to_double())) {
         // A repeated latest value is not a new decision. A skipped publication could have been a blank.
         // Age at the service query is already a lower bound on age at submission.
@@ -209,6 +234,7 @@ std::optional<ScanFrameCorrelation::Record> ScanAlphaReplay::submit(const ScanEv
     }
     if (m_schedule.nextRequest()) {
         m_sliding = baseline == "sliding";
+        m_rate = result["sfreq"].to_double();
         m_lastSample = event.sample;
         m_lastVersion = version;
         if (response && response->event == event.sequence) {
@@ -362,6 +388,9 @@ CommandOutcome replay_alpha(const JSONObject& params)
             !readUncertainty("submitted_uncertainty_ns", timing.submittedUncertaintyNs)) {
             return error("host clock uncertainties must be finite and nonnegative.");
         }
+        if (const auto& summary = event.data; summary["status"].to_string() == "feedback" && !valid_alpha_grid(summary, rate)) {
+            return error("needs a consistent alpha sample rate, one-second window and quarter-window hop.");
+        }
         const auto record = replay.submit(event, Time{Ns{decided}}, Time{Ns{submitted}}, capture, std::move(timing));
         if (!record) {
             return error("cannot be scheduled after a blank or a repeated or decreasing event ID.");
@@ -399,10 +428,6 @@ CommandOutcome replay_alpha(const JSONObject& params)
             ++blanks;
         } else {
             const double sfreq = alpha["sfreq"].to_double();
-            if (!(sfreq > 26 && sfreq <= 100000) || (rate > 0 && rate != sfreq) || !alpha["window"].is_integer() ||
-                alpha["window"].to_integer() != std::lround(sfreq) || alpha["hop"].to_integer() != std::lround(sfreq) / 4) {
-                return error("needs a consistent alpha sample rate, one-second window and quarter-window hop.");
-            }
             if (clock && clock->sfreq != sfreq) {
                 return error("the clock must describe the alpha input at its original sampling rate.");
             }

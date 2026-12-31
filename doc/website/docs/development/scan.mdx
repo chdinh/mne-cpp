@@ -99,6 +99,10 @@ first grid time, frame period and maximum decision age in `first_ns`, `period_ns
 For each slot, pass the increasing event ID, original last sample, `alpha` summary from
 `observe.result`, and the host times `decided_ns` and `submitted_ns`. Use integer nanoseconds.
 An empty summary signals loss. Each blank ends the interval and a later restart needs its own replay.
+Use a single input rate throughout. A feedback claim before four clean reference windows can
+precede the current window without overlap produces an invalid blank. At 101 Hz with hops
+of 25 samples, the fourth window can end at sample 175. A window ending at 275 still shares
+that sample. The earliest possible feedback is update 9 at sample 300.
 The command has no access to the display or acquisition devices.
 
 The returned `frames` pair each requested time with its outcome and gauge level. Blank levels are null.
