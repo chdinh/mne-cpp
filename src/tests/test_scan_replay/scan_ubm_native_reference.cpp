@@ -72,6 +72,9 @@ void continuous_replay(const StreamInfo& info, std::span<const double> samples, 
     std::size_t decisions = 0;
     // Leave the training boundary inside a block. Feed every sample through the acquisition reader.
     Clock::time_point start{};
+    Clock::duration worstLateness{};
+    std::size_t overdueBlocks = 0;
+    std::size_t heldOutBlocks = 0;
     for (std::size_t offset = 0; offset < count; offset += 73) {
         const auto length = std::min<std::size_t>(73, count - offset);
         const auto end = offset + length;
@@ -79,14 +82,24 @@ void continuous_replay(const StreamInfo& info, std::span<const double> samples, 
         if (!view || !encode(StridedMatrixRef<const double>::columnMajor(samples.data() + offset * rows, rows, length), *view)) {
             throw std::runtime_error("Cannot encode native SI samples.");
         }
+        Clock::time_point scheduled{};
         if (paced && end > trainingEnd) {
             if (offset <= trainingEnd) {
                 start = Clock::now();
             }
-            std::this_thread::sleep_until(start + 5ms * static_cast<std::int64_t>(end - trainingEnd));
+            scheduled = start + 5ms * static_cast<std::int64_t>(end - trainingEnd);
+            std::this_thread::sleep_until(scheduled);
         }
         const auto ready = Clock::now();
         writer->commit(length);
+        if (paced && end > trainingEnd) {
+            // Draining a previous result can delay the producer. Keep the
+            // original acquisition clock even when replay falls behind.
+            ++heldOutBlocks;
+            worstLateness = std::max(worstLateness, ready - scheduled);
+            if (end < count && ready >= scheduled + 5ms * static_cast<std::int64_t>(std::min<std::size_t>(73, count - end)))
+                ++overdueBlocks;
+        }
         std::size_t read = 0;
         while (read < length) {
             const auto part = worker->poll();
@@ -113,7 +126,15 @@ void continuous_replay(const StreamInfo& info, std::span<const double> samples, 
             std::cout << ' ' << score;
         }
         std::cout << '\n';
+        if (paced) {
+            const auto scheduledDelay = std::chrono::duration<double, std::milli>(published - scheduled).count();
+            std::cout << "scheduled " << end << ' ' << scheduledDelay << '\n';
+        }
         next += 200;
+    }
+    if (paced) {
+        std::cout << "pacing " << heldOutBlocks << ' ' << overdueBlocks << ' '
+                  << std::chrono::duration<double, std::milli>(worstLateness).count() << '\n';
     }
 }
 
