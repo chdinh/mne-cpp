@@ -50,7 +50,9 @@
 #include <algorithm>
 #include <iterator>
 #include <vector>
-#include <set>
+#include <limits>
+#include <utility>
+#include <string_view>
 #include <cmath>
 #include <array>
 #include <stdexcept>
@@ -199,8 +201,14 @@ std::int32_t Projection::make_projector(const std::vector<Projection>& projs, co
     std::int32_t k;
     for (k = 0; k < std::ssize(projs); ++k) {
         if (projs[k].active) {
+            const auto& item = projs[k].data;
+            if (item.nrow <= 0 || item.nrow != item.data.rows() || item.data.cols() != std::ssize(item.col_names) ||
+                !item.data.allFinite() || item.nrow > std::numeric_limits<std::int32_t>::max() - nvec) {
+                Log::warning("Invalid vector dimensions or coefficients in projector {}.", projs[k].desc);
+                return 0;
+            }
             ++nproj;
-            nvec += projs[k].data.nrow;
+            nvec += item.nrow;
         }
     }
 
@@ -220,72 +228,44 @@ std::int32_t Projection::make_projector(const std::vector<Projection>& projs, co
     MatrixXd vecs = MatrixXd::Zero(nchan, nvec);
     nvec = 0;
     std::int32_t nonzero = 0;
-    std::int32_t p, c, i, j, v;
-    double onesize;
-    bool isBad = false;
-    RowVectorXi sel(nchan);
-    RowVectorXi vecSel(nchan);
-    sel.setConstant(-1);
-    vecSel.setConstant(-1);
-    for (k = 0; k < std::ssize(projs); ++k) {
-        if (projs[k].active) {
-            Projection one = projs[k];
-
-            const std::set<std::string> unique(one.data.col_names.begin(), one.data.col_names.end());
-            if (one.data.col_names.size() != unique.size()) {
-                Log::warning("Channel name list in projection item {} contains duplicate items", k);
+    // Use the same case- and space-insensitive names for uniqueness and lookup. Two aliases
+    // of one sensor must never populate two vectors or index past the selected channel list.
+    const auto channelKey = [](std::string_view name) {
+        auto key = to_lower(name);
+        std::erase(key, ' ');
+        return key;
+    };
+    StringList keys;
+    keys.reserve(ch_names.size());
+    for (const auto& channel : ch_names)
+        keys.push_back(has_channel(bads, channel) ? std::string() : channelKey(channel));
+    for (const auto& item : projs) {
+        if (!item.active)
+            continue;
+        const auto& one = item.data;
+        std::map<std::string, Index> columns;
+        for (Index col = 0; col < one.data.cols(); ++col) {
+            auto key = channelKey(one.col_names[col]);
+            if (key.empty() || !columns.emplace(std::move(key), col).second) {
+                Log::warning("Empty or duplicate channel {} in projector {}.", one.col_names[col], item.desc);
                 return 0;
             }
-
-            //
-            // Get the two selection vectors to pick correct elements from
-            // the projection vectors omitting bad channels
-            //
-            sel.resize(nchan);
-            vecSel.resize(nchan);
-            sel.setConstant(-1);
-            vecSel.setConstant(-1);
-            p = 0;
-            for (c = 0; c < nchan; ++c) {
-                for (i = 0; i < static_cast<int>(one.data.col_names.size()); ++i) {
-                    if (same_channel(ch_names[c], one.data.col_names[i])) {
-                        isBad = false;
-                        for (j = 0; j < static_cast<int>(bads.size()); ++j) {
-                            if (same_channel(ch_names[c], bads[j])) {
-                                isBad = true;
-                            }
-                        }
-
-                        if (!isBad && sel[p] != c) {
-                            sel[p] = c;
-                            vecSel[p] = i;
-                            ++p;
-                        }
-                    }
-                }
-            }
-            sel.conservativeResize(p);
-            vecSel.conservativeResize(p);
-            //
-            // If there is something to pick, pickit
-            //
-            if (sel.cols() > 0)
-                for (v = 0; v < one.data.nrow; ++v)
-                    for (i = 0; i < p; ++i)
-                        vecs(sel[i], nvec + v) = one.data.data(v, vecSel[i]);
-
-            //
-            //   Rescale for more straightforward detection of small singular values
-            //
-            for (v = 0; v < one.data.nrow; ++v) {
-                onesize = sqrt((vecs.col(nvec + v).transpose() * vecs.col(nvec + v))(0, 0));
-                if (onesize > 0.0) {
-                    vecs.col(nvec + v) = vecs.col(nvec + v) / onesize;
-                    ++nonzero;
-                }
-            }
-            nvec += one.data.nrow;
         }
+        for (std::int32_t c = 0; c < nchan; ++c) {
+            const auto found = columns.find(keys[c]);
+            if (found != columns.end())
+                vecs.row(c).segment(nvec, one.nrow) = one.data.col(found->second).transpose();
+        }
+        // Normalize selected rows of each projection before the rank threshold, as in MNE-Python.
+        for (std::int32_t v = 0; v < one.nrow; ++v) {
+            auto vector = vecs.col(nvec + v);
+            const double norm = vector.stableNorm();
+            if (norm > 0) {
+                vector /= norm;
+                ++nonzero;
+            }
+        }
+        nvec += one.nrow;
     }
     //
     //   Check whether all of the vectors are exactly zero

@@ -357,12 +357,27 @@ public:
         chNames.push_back("CH2");
         chNames.push_back("CH3");
         MatrixXd P;
-        int nProj = Projection::make_projector(projs, chNames, P);
-        MNE_VERIFY(nProj >= 0);
-        if (nProj > 0) {
-            MNE_COMPARE(P.rows(), 3);
-            MNE_COMPARE(P.cols(), 3);
-        }
+        MNE_COMPARE(Projection::make_projector(projs, chNames, P), 1);
+        MNE_VERIFY((P - (MatrixXd::Identity(3, 3) - MatrixXd::Constant(3, 3, 1.0 / 3.0))).cwiseAbs().maxCoeff() < 1e-14);
+
+        // A bad sensor is unchanged. The other two lose their common mode, even with aliases.
+        projs.front().data.col_names[0] = "ch 1";
+        MNE_COMPARE(Projection::make_projector(projs, chNames, P, {"ch 2"}), 1);
+        MatrixXd expected(3, 3);
+        expected << 0.5, 0, -0.5, 0, 1, 0, -0.5, 0, 0.5;
+        MNE_VERIFY((P - expected).cwiseAbs().maxCoeff() < 1e-14);
+
+        // Alias collisions must fail before indexing a short selection. Invalid dimensions
+        // or missing support must return identity without reporting an active projection.
+        projs.front().data.col_names[1] = "CH1";
+        MNE_COMPARE(Projection::make_projector(projs, {"CH1"}, P), 0);
+        MNE_VERIFY(P.isIdentity());
+        projs.front().data.col_names[1] = "CH2";
+        MNE_COMPARE(Projection::make_projector(projs, {"OTHER"}, P), 0);
+        MNE_VERIFY(P.isIdentity());
+        projs.front().data.nrow = 2;
+        MNE_COMPARE(Projection::make_projector(projs, chNames, P), 0);
+        MNE_VERIFY(P.isIdentity());
     }
 
     //=========================================================================
