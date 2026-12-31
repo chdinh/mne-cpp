@@ -98,7 +98,7 @@ public:
      * @param[in] fromTris   Source sphere triangles.
      * @param[in] toRr       Destination sphere vertices.
      *
-     * @return The map (destination vertices x source vertices).
+     * @return The map (destination vertices x source vertices), or an empty map for invalid sphere geometry or a target without a supporting triangle.
      */
     static MorphMap compute(const Eigen::MatrixX3f& fromRr, const Eigen::MatrixX3i& fromTris, const Eigen::MatrixX3f& toRr);
 

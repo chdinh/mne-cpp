@@ -52,6 +52,7 @@
 
 #include <string>
 #include <cmath>
+#include <limits>
 #include <algorithm>
 
 //=============================================================================================================
@@ -107,6 +108,7 @@ public:
     void testBuildNearestMapOffset();
 
     // --- computeMorphMap tests ---
+    void testComputeMorphMapInvalidGeometry();
     void testComputeMorphMapIdentity();
     void testComputeMorphMapSparse();
     void testComputeMorphMapRowSum();
@@ -351,6 +353,33 @@ void TestToolSurfaceMath::testBuildNearestMapOffset()
 // computeMorphMap tests
 //=============================================================================================================
 
+void TestToolSurfaceMath::testComputeMorphMapInvalidGeometry()
+{
+    MatrixX3f sphere(4, 3);
+    sphere << 1, 0, 0, 0, 1, 0, 0, 0, 1, -1, 0, 0;
+    MatrixX3i face(1, 3);
+    face << 0, 1, 2;
+    const MatrixX3f target = sphere.topRows(1);
+    MNE_VERIFY(MorphMap::compute(sphere, face, target).map != nullptr);
+    const auto rejected = [](const MatrixX3f& src, const MatrixX3i& triangles, const MatrixX3f& dst) {
+        const auto result = MorphMap::compute(src, triangles, dst);
+        return !result.map && result.best.size() == 0 && result.toEigen().size() == 0;
+    };
+    MNE_VERIFY(rejected(sphere, face, sphere)); // The fourth vertex is isolated.
+    MNE_VERIFY(rejected(sphere, MatrixX3i(0, 3), target));
+    MNE_VERIFY(rejected(sphere, face, MatrixX3f::Zero(1, 3)));
+    MatrixX3f invalid = target;
+    invalid(0, 0) = std::numeric_limits<float>::quiet_NaN();
+    MNE_VERIFY(rejected(sphere, face, invalid));
+    for (int index : {-1, 1, 4}) {
+        face(0, 2) = index;
+        MNE_VERIFY(rejected(sphere, face, target));
+    }
+    face(0, 2) = 2;
+    sphere.row(2) = 2.0f * sphere.row(1);
+    MNE_VERIFY(rejected(sphere, face, target));
+}
+
 void TestToolSurfaceMath::testComputeMorphMapIdentity()
 {
     // Same sphere on both sides: every vertex maps onto itself
@@ -543,4 +572,4 @@ void TestToolSurfaceMath::cleanupTestCase()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestToolSurfaceMath, MNE_TEST(testBuildAdjacencyIcosahedron), MNE_TEST(testBuildAdjacencyVertexDegrees), MNE_TEST(testBuildAdjacencyTriangle), MNE_TEST(testDijkstraSingleSource), MNE_TEST(testDijkstraMultipleSource), MNE_TEST(testDijkstraDistances), MNE_TEST(testDijkstraAllVertices), MNE_TEST(testBuildNearestMapIdentity), MNE_TEST(testBuildNearestMapScaled), MNE_TEST(testBuildNearestMapOffset), MNE_TEST(testComputeMorphMapIdentity), MNE_TEST(testComputeMorphMapSparse), MNE_TEST(testComputeMorphMapRowSum), MNE_TEST(testAzimuthalProjectionNorthPole), MNE_TEST(testAzimuthalProjectionEquator), MNE_TEST(testAzimuthalProjectionSymmetry), MNE_TEST(testSmoothingOperatorSize), MNE_TEST(testSmoothingOperatorRowSum), MNE_TEST(testSmoothingOperatorConnectivity), MNE_TEST(testSmoothingOperatorIteration))
+MNE_TEST_MAIN(TestToolSurfaceMath, MNE_TEST(testBuildAdjacencyIcosahedron), MNE_TEST(testBuildAdjacencyVertexDegrees), MNE_TEST(testBuildAdjacencyTriangle), MNE_TEST(testDijkstraSingleSource), MNE_TEST(testDijkstraMultipleSource), MNE_TEST(testDijkstraDistances), MNE_TEST(testDijkstraAllVertices), MNE_TEST(testBuildNearestMapIdentity), MNE_TEST(testBuildNearestMapScaled), MNE_TEST(testBuildNearestMapOffset), MNE_TEST(testComputeMorphMapInvalidGeometry), MNE_TEST(testComputeMorphMapIdentity), MNE_TEST(testComputeMorphMapSparse), MNE_TEST(testComputeMorphMapRowSum), MNE_TEST(testAzimuthalProjectionNorthPole), MNE_TEST(testAzimuthalProjectionEquator), MNE_TEST(testAzimuthalProjectionSymmetry), MNE_TEST(testSmoothingOperatorSize), MNE_TEST(testSmoothingOperatorRowSum), MNE_TEST(testSmoothingOperatorConnectivity), MNE_TEST(testSmoothingOperatorIteration))

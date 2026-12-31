@@ -106,6 +106,10 @@ int main(int argc, char* argv[])
         fromTo.from_subj = fromSubject;
         fromTo.to_subj = toSubject;
         MorphMap toFrom = MorphMap::compute(toSphere.rr(), toSphere.tris(), fromSphere.rr());
+        if (!fromTo.map || !toFrom.map) {
+            return parser.fail("format", std::format("Cannot interpolate the {} registration spheres.", name),
+                               "Check sphere coordinates, triangle indices, collapsed faces and isolated vertices.");
+        }
         toFrom.hemi = hemi;
         toFrom.from_subj = toSubject;
         toFrom.to_subj = fromSubject;

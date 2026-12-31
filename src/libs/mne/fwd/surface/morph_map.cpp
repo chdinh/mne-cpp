@@ -215,11 +215,23 @@ MorphMap::MorphMap(const MorphMap& other)
 
 MorphMap MorphMap::compute(const MatrixX3f& fromRr, const MatrixX3i& fromTris, const MatrixX3f& toRr)
 {
+    if (fromRr.rows() == 0 || toRr.rows() == 0 || fromTris.rows() == 0 ||
+        !fromRr.allFinite() || !toRr.allFinite() || fromTris.minCoeff() < 0 || fromTris.maxCoeff() >= fromRr.rows() ||
+        (fromRr.cast<double>().rowwise().squaredNorm().array() == 0.0).any() ||
+        (toRr.cast<double>().rowwise().squaredNorm().array() == 0.0).any()) {
+        return {};
+    }
     const MatrixX3d from = fromRr.cast<double>().rowwise().normalized();
     const MatrixX3d to = toRr.cast<double>().rowwise().normalized();
 
     std::vector<std::vector<int>> trisOfVertex(from.rows());
     for (Index t = 0; t < fromTris.rows(); ++t) {
+        // The sphere projection can collapse distinct vertices onto the same direction.
+        const RowVector3d edgeA = from.row(fromTris(t, 1)) - from.row(fromTris(t, 0));
+        const RowVector3d edgeB = from.row(fromTris(t, 2)) - from.row(fromTris(t, 0));
+        if (edgeA.cross(edgeB).squaredNorm() == 0.0) {
+            return {};
+        }
         for (int v = 0; v < 3; ++v) {
             trisOfVertex[fromTris(t, v)].push_back(static_cast<int>(t));
         }
@@ -233,6 +245,9 @@ MorphMap MorphMap::compute(const MatrixX3f& fromRr, const MatrixX3i& fromTris, c
     for (Index j = 0; j < to.rows(); ++j) {
         const RowVector3d r = to.row(j);
         const int nearest = grid.nearest(r);
+        if (nearest < 0 || trisOfVertex[nearest].empty()) {
+            return {};
+        }
         result.best[j] = nearest;
         // A triangle around the nearest vertex that contains the projected point wins (smallest plane
         // distance); only if none does, the nearest point on their sides is used.
@@ -264,6 +279,9 @@ MorphMap MorphMap::compute(const MatrixX3f& fromRr, const MatrixX3i& fromTris, c
                     bestQ = q;
                 }
             }
+        }
+        if (bestTri < 0 || !std::isfinite(bestP) || !std::isfinite(bestQ)) {
+            return {};
         }
         const int row = static_cast<int>(j);
         weights.emplace_back(row, fromTris(bestTri, 0), static_cast<float>(1.0 - bestP - bestQ));
