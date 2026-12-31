@@ -289,6 +289,11 @@ def count_file(text: str, qt_classes: set[str] | frozenset[str] = frozenset(), h
     """Counts one file; ``header`` is the file's own header, whose member declarations name parents too."""
     code = strip_comments_and_strings(text)
     counts = {name: len(pattern.findall(code)) for name, pattern in PATTERNS.items()}
+    # A deallocation function declaration names the operator. It does not dispose of an object.
+    # Keep counting delete expressions inside the body and explicit calls to ::operator delete.
+    if counts["raw_delete"]:
+        declarations = re.findall(r"\bvoid\s+operator\s+delete\b\s*(?:\[\s*\])?\s*\(\s*void\s*\*", code)
+        counts["raw_delete"] -= len(declarations)
     raw = qt = 0
     names = _qt_object_names(code + "\n" + strip_comments_and_strings(header), qt_classes)
     lines = code.splitlines()

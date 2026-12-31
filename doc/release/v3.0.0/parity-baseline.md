@@ -54,21 +54,21 @@ gap_analysis.py inventories 14 public MNE-Python namespaces; mne.viz, mne.report
 | `doc/website/docs/development/quality.mdx:77` | MNE-Python APIs at parity, ratchet floor 28.8% | generated-with-denominator |
 | `doc/website/docs/manual/analyze-cookbook.mdx:136` | MNE-Python's own shrunk covariance moves by 0.8 % | unsupported |
 | `doc/website/docs/manual/analyze.mdx:195` | MNE-Python within 0.1 % | unsupported |
-| `doc/website/docs/manual/analyze.mdx:774` | 0.8 % apart); MNE Analyze's are within 2.4 % of MNE-Python | unsupported |
-| `doc/website/docs/manual/analyze.mdx:882` | 95 % confidence ellipsoid. The defaults are MNE-Python | unsupported |
-| `doc/website/docs/manual/analyze.mdx:967` | 48.3 % of the whitened data, as the same model in MNE-Python | unsupported |
-| `doc/website/docs/manual/analyze.mdx:967` | 0.3 % of their peak; with MNE-Python | unsupported |
+| `doc/website/docs/manual/analyze.mdx:801` | 0.8 % apart); MNE Analyze's are within 2.4 % of MNE-Python | unsupported |
+| `doc/website/docs/manual/analyze.mdx:909` | 95 % confidence ellipsoid. The defaults are MNE-Python | unsupported |
+| `doc/website/docs/manual/analyze.mdx:994` | 48.3 % of the whitened data, as the same model in MNE-Python | unsupported |
+| `doc/website/docs/manual/analyze.mdx:994` | 0.3 % of their peak; with MNE-Python | unsupported |
 | `doc/dev-notes/gap-analysis.md:17` | parity: **53.8% | generated-with-denominator |
-| `doc/dev-notes/v3.0.0-requirements.md:364` | 100% line in the local coverage build, oracle values from MNE-Python | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:365` | 100% line in the local coverage build, oracle values from MNE-Python | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:366` | 98.4% in the local coverage build; oracle values from MNE-Python | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:743` | 2.4 % as MNE-Python | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:851` | parity, 308 partial, 447 missing, 242 out of scope; 17.3 % | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:851` | parity, 25.9 % | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:851` | parity, 28.8 % | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:851` | 28.1 %), gap analysis 60.3 % (from 59.4 %); MNE-Python | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:854` | parity (57.9 % | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:915` | Parity 243 -> 264 APIs (28.1 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:396` | 100% line in the local coverage build, oracle values from MNE-Python | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:397` | 100% line in the local coverage build, oracle values from MNE-Python | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:398` | 98.4% in the local coverage build; oracle values from MNE-Python | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:775` | 2.4 % as MNE-Python | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:883` | parity, 308 partial, 447 missing, 242 out of scope; 17.3 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:883` | parity, 25.9 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:883` | parity, 28.8 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:883` | 28.1 %), gap analysis 60.3 % (from 59.4 %); MNE-Python | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:886` | parity (57.9 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:947` | Parity 243 -> 264 APIs (28.1 % | unsupported |
 
 ## Equivalence claims
 

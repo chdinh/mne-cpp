@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026 MNE-CPP Authors
-# Christoph Dinh <christoph.dinh@mne-cpp.org>
+#   Christoph Dinh <christoph.dinh@mne-cpp.org>
 """Compare native 200 Hz Scan training and held-out event decisions with NumPy and ONNX Runtime.
 
 This tests the seeded encoder on local MNE sample data. It does not measure pretrained accuracy.
