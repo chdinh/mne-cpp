@@ -252,6 +252,10 @@ std::vector<double> stimColumn(const std::vector<StreamEvent>& events, std::uint
 
 std::filesystem::path python()
 {
+    const auto configured = mne::test::environment_variable("MNE_CPP_TEST_PYTHON");
+    if (!configured.empty()) {
+        return mne::path_from_utf8(configured);
+    }
     const std::filesystem::path exe = mne::test::find_executable("python3");
     return exe.empty() ? mne::test::find_executable("python") : exe;
 }
@@ -365,6 +369,7 @@ public:
     void initTestCase();
     void convertsInfo();
     void refusesInfoWithoutFiff();
+    void guardsHeadCoordinates();
     void recordsNativeFormats_data();
     void recordsNativeFormats();
     void recordsLostSamplesAsSkips();
@@ -658,6 +663,75 @@ void TestFIFFRecorder::refusesInfoWithoutFiff()
     StreamInfo segmented = info;
     segmented.segmentation.mode = StreamSegmentation::Mode::Triggered;
     MNE_COMPARE(to_info(segmented).error().code(), StreamErrorCode::UnsupportedFormat);
+}
+
+//=============================================================================================================
+
+void TestFIFFRecorder::guardsHeadCoordinates()
+{
+    auto input = makeInfo(SampleFormat::Float32, SampleLayout::Interleaved, 1, false);
+    input.channels[0].location = StreamChannelLocation{{0.0, -0.02, 0.08}, {}, {}};
+    StreamChannelInfo optical;
+    optical.name = "S1_D1 760";
+    optical.kind = StreamChannelKind::Fnirs;
+    optical.unit = StreamUnit::Volt;
+    optical.wavelength = 760.0;
+    input.channels.push_back(optical);
+    const auto unplaced = to_info(input);
+    MNE_VERIFY(unplaced);
+    MNE_COMPARE(unplaced->chs[1].chpos.ez[0], 760.0F);
+    const auto back = from_info(*unplaced);
+    MNE_COMPARE(back.channels[1].wavelength, 760.0);
+    MNE_VERIFY(!back.channels[1].location);
+
+    input.channels[1].location = StreamChannelLocation{{0.015, 0.02, 0.075}, {0, 0.02, 0.075}, {0.03, 0.02, 0.075}};
+    const auto original = to_info(input);
+    MNE_VERIFY(original);
+    const auto head = from_info(*original);
+    MNE_VERIFY(head.channels[0].location && head.channels[1].location);
+    for (const int frame : {FIFFV_COORD_DEVICE, FIFFV_COORD_MRI, FIFFV_COORD_UNKNOWN, -1}) {
+        auto changed = *original;
+        for (auto& ch : changed.chs) {
+            ch.coord_frame = frame;
+        }
+        const auto stream = from_info(changed);
+        MNE_VERIFY(!stream.channels[0].location && !stream.channels[1].location);
+        MNE_COMPARE(stream.channels[1].wavelength, 760.0);
+        const auto restored = to_info(stream);
+        MNE_VERIFY(restored);
+        for (std::size_t i = 0; i < 2; ++i) {
+            MNE_COMPARE(restored->chs[i].coord_frame, frame);
+            MNE_VERIFY(restored->chs[i].chpos.r0 == original->chs[i].chpos.r0);
+            MNE_VERIFY(restored->chs[i].chpos.ex == original->chs[i].chpos.ex);
+            MNE_VERIFY(restored->chs[i].chpos.ey == original->chs[i].chpos.ey);
+        }
+    }
+
+    auto damaged = *original;
+    damaged.chs[0].chpos.r0[0] = std::numeric_limits<float>::infinity();
+    damaged.chs[1].chpos.ex[2] = std::numeric_limits<float>::quiet_NaN();
+    damaged.chs[1].chpos.ez[0] = std::numeric_limits<float>::quiet_NaN();
+    const auto stream = from_info(damaged);
+    MNE_VERIFY(!stream.channels[0].location && !stream.channels[1].location);
+    MNE_COMPARE(stream.channels[1].wavelength, 0.0);
+    const auto preserved = to_info(stream);
+    MNE_VERIFY(preserved);
+    MNE_VERIFY(std::isinf(preserved->chs[0].chpos.r0[0]));
+    MNE_VERIFY(std::isnan(preserved->chs[1].chpos.ex[2]));
+    MNE_VERIFY(std::isnan(preserved->chs[1].chpos.ez[0]));
+
+    auto bad = input;
+    bad.channels[1].location->detector = bad.channels[1].location->source;
+    MNE_VERIFY(!to_info(bad));
+    bad = input;
+    bad.channels[1].location->detector[1] = std::numeric_limits<double>::quiet_NaN();
+    MNE_VERIFY(!to_info(bad));
+    bad = input;
+    bad.channels[0].location->position[1] = std::numeric_limits<double>::max();
+    MNE_VERIFY(!to_info(bad));
+    bad = input;
+    bad.channels[1].wavelength = -1;
+    MNE_VERIFY(!to_info(bad));
 }
 
 //=============================================================================================================
@@ -1224,5 +1298,5 @@ int main(int argc, char* argv[])
         return recordChild(argv[2]);
     }
     using MneTestSuite = TestFIFFRecorder;
-    return mne::test::run<TestFIFFRecorder>("TestFIFFRecorder", {MNE_TEST(convertsInfo), MNE_TEST(refusesInfoWithoutFiff), MNE_TEST_DATA(recordsNativeFormats), MNE_TEST(recordsLostSamplesAsSkips), MNE_TEST(splitsFiles), MNE_TEST(recordsBids), MNE_TEST(survivesSigkill), MNE_TEST(reportsErrors), MNE_TEST(reportsDiskFailure), MNE_TEST(reportsSidecarFailure), MNE_TEST(lifeCycle)}, argc, argv);
+    return mne::test::run<TestFIFFRecorder>("TestFIFFRecorder", {MNE_TEST(convertsInfo), MNE_TEST(refusesInfoWithoutFiff), MNE_TEST(guardsHeadCoordinates), MNE_TEST_DATA(recordsNativeFormats), MNE_TEST(recordsLostSamplesAsSkips), MNE_TEST(splitsFiles), MNE_TEST(recordsBids), MNE_TEST(survivesSigkill), MNE_TEST(reportsErrors), MNE_TEST(reportsDiskFailure), MNE_TEST(reportsSidecarFailure), MNE_TEST(lifeCycle)}, argc, argv);
 }

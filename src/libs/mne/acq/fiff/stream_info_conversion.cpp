@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <memory>
 #include <cmath>
+#include <limits>
 #include <cstring>
 
 //=============================================================================================================
@@ -154,11 +155,14 @@ StreamInfo mne::from_info(const Info& info, SampleFormat format)
         }
         channel.fiff = fiff;
         // MNE-Python's loc of an fNIRS channel: the midpoint, the source, the detector, then the wavelength
-        const bool placed = std::any_of(fiff.loc.begin(), fiff.loc.begin() + 9, [](float v) { return v != 0.0F; });
-        if (ch.kind == FIFFV_FNIRS_CH) {
-            channel.wavelength = ch.chpos.coil_type == FIFFV_COIL_FNIRS_HBO || ch.chpos.coil_type == FIFFV_COIL_FNIRS_HBR ? 0.0 : fiff.loc[9];
+        // The FIFF extension retains the exact original values in any frame. The portable
+        // location is in head metres only, so never relabel device or MRI coordinates.
+        const bool head = ch.coord_frame == FIFFV_COORD_HEAD && ch.chpos.r0.allFinite();
+        if (ch.kind == FIFFV_FNIRS_CH && ch.chpos.coil_type != FIFFV_COIL_FNIRS_HBO &&
+            ch.chpos.coil_type != FIFFV_COIL_FNIRS_HBR && std::isfinite(fiff.loc[9]) && fiff.loc[9] > 0) {
+            channel.wavelength = fiff.loc[9];
         }
-        if (ch.kind == FIFFV_FNIRS_CH && placed) {
+        if (ch.kind == FIFFV_FNIRS_CH && head && ch.chpos.ex.allFinite() && ch.chpos.ey.allFinite() && ch.chpos.ex != ch.chpos.ey) {
             StreamChannelLocation location;
             for (std::size_t i = 0; i < 3; ++i) {
                 location.position[i] = fiff.loc[i];
@@ -166,7 +170,7 @@ StreamInfo mne::from_info(const Info& info, SampleFormat format)
                 location.detector[i] = fiff.loc[6 + i];
             }
             channel.location = location;
-        } else if (ch.kind == FIFFV_EEG_CH && ch.chpos.r0.norm() > 0.0F) {
+        } else if (ch.kind == FIFFV_EEG_CH && head && ch.chpos.r0.norm() > 0.0F) {
             channel.location = StreamChannelLocation{.position = {fiff.loc[0], fiff.loc[1], fiff.loc[2]}, .source = {}, .detector = {}};
         }
         stream.channels.push_back(std::move(channel));
@@ -263,9 +267,22 @@ StreamExpected<Info> mne::to_info(const StreamInfo& info)
             ch.logNo = index;
             ch.chpos.coil_type = coilType(channel, ch.kind);
             ch.coord_frame = ch.kind == FIFFV_EEG_CH ? FIFFV_COORD_HEAD : FIFFV_COORD_UNKNOWN;
+            if (ch.kind == FIFFV_FNIRS_CH) {
+                // Wavelength is known independently of whether a montage is available.
+                if (!std::isfinite(channel.wavelength) || channel.wavelength < 0.0 || channel.wavelength > std::numeric_limits<float>::max()) {
+                    return StreamError(StreamErrorCode::InvalidParameter, "Invalid optical wavelength for " + channel.name);
+                }
+                ch.chpos.ez[0] = static_cast<float>(channel.wavelength);
+            }
             if (channel.location) {
                 // The loc of MNE-Python: r0 the position (an fNIRS channel's midpoint), then the source, the detector and the wavelength
                 const StreamChannelLocation& location = *channel.location;
+                const auto valid = [](const auto& point) {
+                    return std::ranges::all_of(point, [](double value) { return std::isfinite(value) && std::abs(value) <= std::numeric_limits<float>::max(); });
+                };
+                if (!valid(location.position) || (ch.kind == FIFFV_FNIRS_CH && (!valid(location.source) || !valid(location.detector)))) {
+                    return StreamError(StreamErrorCode::InvalidParameter, "Invalid head coordinates for " + channel.name);
+                }
                 for (std::size_t i = 0; i < 3; ++i) {
                     const auto e = static_cast<Eigen::Index>(i);
                     ch.chpos.r0[e] = static_cast<float>(location.position[i]);
@@ -274,8 +291,8 @@ StreamExpected<Info> mne::to_info(const StreamInfo& info)
                         ch.chpos.ey[e] = static_cast<float>(location.detector[i]);
                     }
                 }
-                if (ch.kind == FIFFV_FNIRS_CH) {
-                    ch.chpos.ez = Eigen::Vector3f(static_cast<float>(channel.wavelength), 0.0F, 0.0F);
+                if (ch.kind == FIFFV_FNIRS_CH && ch.chpos.ex == ch.chpos.ey) {
+                    return StreamError(StreamErrorCode::InvalidParameter, "Coincident source and detector for " + channel.name);
                 }
                 ch.coord_frame = FIFFV_COORD_HEAD;
             }

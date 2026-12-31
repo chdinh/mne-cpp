@@ -41,7 +41,9 @@ namespace mne
 
 //=============================================================================================================
 /**
- * Describes a FIFF measurement as a stream.
+ * Describes a FIFF measurement as a stream. Only finite EEG and fNIRS positions in the
+ * head frame populate StreamChannelInfo::location. Other frames and unavailable coordinates
+ * remain in the original FIFF extension. A wavelength can be known without optode positions.
  *
  * @param[in] info     FIFF measurement info.
  * @param[in] format   Native format the producer will store (FIFF replay: the file's data type).
@@ -60,7 +62,8 @@ ACQIOSHARED_EXPORT StreamInfo from_info(const mne::Info& info,
  *                   FIFF_UNIT_NONE rather than a guessed unit.
  *
  * @return The FIFF info, or UnsupportedFormat for complex or segmented streams (no FIFF representation),
- *         InvalidParameter for a corrupt fiff.MeasInfo/1 extension.
+ *         InvalidParameter for a corrupt fiff.MeasInfo/1 extension, unrepresentable head coordinates,
+ *         coincident optodes or an invalid wavelength.
  */
 ACQIOSHARED_EXPORT StreamExpected<mne::Info> to_info(const StreamInfo& info);
 
