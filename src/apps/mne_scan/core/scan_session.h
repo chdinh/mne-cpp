@@ -162,13 +162,13 @@ public:
     /** @brief How the session is set up. */
     struct Options
     {
-        std::string application{"mne_scan"};  /**< Name in instance files and control.hello. */
-        std::string version{};                /**< Version in instance files and control.hello. */
-        std::filesystem::path output_dir{};   /**< Folder of recordings and results; empty disables automatic result export. */
-        std::filesystem::path presets_file{}; /**< Presets; empty for resources/mne_scan/presets.json. */
-        bool shared_displays = true;          /**< Display rings in named shared memory, for views in other processes. */
-        bool timing = true;                   /**< Time every block, for observe.latency. */
-        bool agents_act = false;              /**< The operator lets agents on the control channel act from the start of this session (mne_scan --grant-agents); the policy and the consent switch still refuse them. @since 3.0.0 */
+        std::string application{"mne_scan"};     /**< Name in instance files and control.hello. */
+        std::string version{};                   /**< Version in instance files and control.hello. */
+        std::filesystem::path output_dir{};      /**< Folder of recordings and results; empty disables automatic result export. */
+        std::filesystem::path presets_file{};    /**< Presets; empty for resources/mne_scan/presets.json. */
+        bool shared_displays = true;             /**< Display rings in named shared memory, for views in other processes. */
+        bool timing = true;                      /**< Time every block, for observe.latency. */
+        bool agents_act = false;                 /**< The operator lets agents on the control channel act from the start of this session (mne_scan --grant-agents); the policy and the consent switch still refuse them. @since 3.0.0 */
         ControlServer::AgentAudit agent_audit{}; /**< Optional audit sink for agent calls, including refusals. */
     };
 
