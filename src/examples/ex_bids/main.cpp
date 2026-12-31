@@ -172,7 +172,7 @@ int main(int argc, char* argv[])
     //! [edf_reader_usage]
     // mne.io.read_raw_edf: 25 channels at 128 Hz, 1228 samples, first channel "EEG Fp1"; data[3, 200] = 0.1757724
     ok &= expect(edfOpen && dynamic_cast<EDFReader*>(edf.get()) != nullptr && edf->format_name() == "EDF" && edfInfo.nchan == 25 && edfInfo.ch_names.front() == "EEG Fp1" && edf->sample_count() == 1228 && near(edfHead(0, 0), 0.17594066, 1e-5) && near(edfHead(3, 200), 0.17577240650034331, 1e-5),
-                 std::format("EDF: {} channels, {} samples, (3,200) = {:.8g} match mne", edfInfo.nchan, edf->sample_count(), edfHead(3, 200)));
+                 std::format("EDF: {} channels, {} samples, (3,200) = {:.8g} V match mne", edfInfo.nchan, edf->sample_count(), edfHead(3, 200)));
 
     //! [edf_channel_info]
     const std::vector<EDFChannelInfo>& edfChannels = static_cast<EDFReader*>(edf.get())->measurement_channel_infos(); // header fields per signal
@@ -189,7 +189,7 @@ int main(int argc, char* argv[])
     //! [read_raw_usage]
     // mne.io.read_raw(...).get_data(stop=201): the same samples as the reader, data[3, 200] = 0.1757724
     ok &= expect(edfRead && edfRaw->info.nchan == 25 && edfSamples.cols() == 201 && near(edfSamples(3, 200), 0.17577240650034331, 1e-5) && edfSampleTimes(0, 200) == 200.0 / 128.0,
-                 std::format("read_raw: {} channels, (3,200) = {:.8g} match mne", edfRaw ? edfRaw->info.nchan : 0, edfRead ? edfSamples(3, 200) : 0.0));
+                 std::format("read_raw: {} channels, (3,200) = {:.8g} V match mne", edfRaw ? edfRaw->info.nchan : 0, edfRead ? edfSamples(3, 200) : 0.0));
 
     //! [bids_raw_data_read]
     BIDSRawData data = BIDSRawData::read(ieeg); // raw data plus channels, events, electrodes and sidecar metadata
@@ -247,7 +247,7 @@ int main(int argc, char* argv[])
                   0.0, 230.0 * static_cast<double>(k));
             place(figure,
                   overlay(std::format("EDF {}", edfInfo.ch_names[static_cast<std::size_t>(edfRow)]), edfOriginal, edfCopy, edfRow, edf->sfreq(),
-                          1.0, "physical units", metrics, font),
+                          1.0, "V", metrics, font),
                   560.0, 230.0 * static_cast<double>(k));
         }
         viz::FigureWriter::save(figure, "round_trip",
