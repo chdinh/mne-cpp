@@ -361,6 +361,13 @@ public:
                 if (reply.size() != 4 || to_int(reply[0]) != wave) {
                     continue;
                 }
+                // Wave numbers restart at zero for every estimate. Match the echoed local
+                // request time too, allowing the last digits rounded by liblsl's text format.
+                const auto echoed = to_double(reply[1]);
+                const double precision = 16.0 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::abs(t0));
+                if (!echoed || !std::isfinite(*echoed) || std::abs(*echoed - t0) > precision) {
+                    continue;
+                }
                 const double t1 = to_double(reply[2]).value_or(std::numeric_limits<double>::quiet_NaN());
                 const double t2 = to_double(reply[3]).value_or(std::numeric_limits<double>::quiet_NaN());
                 const double rtt = (t3 - t0) - (t2 - t1);

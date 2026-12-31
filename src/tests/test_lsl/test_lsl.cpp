@@ -581,6 +581,17 @@ void TestLsl::testTimeCorrectionOutlastsSlowReplies()
                 // Both directions of a remote discontinuity are impossible
                 // within a single sub-second round trip on the local clock.
                 const double now = mne::local_clock();
+                // Wave numbers repeat on a new socket. Even a plausible round trip belongs
+                // to another measurement if the echoed probe time is stale or missing.
+                const auto wave = request.substr(0, request.find(' '));
+                for (const auto* stale : {"-86400", "nan", "?"}) {
+                    const auto reply = std::format(" {} {} {:.17g} {:.17g}", wave, stale, now, now);
+                    if (responder->send_to(std::as_bytes(std::span(reply)), datagram->address, datagram->port)) {
+                        ++sendErrors;
+                    } else {
+                        ++invalidSent;
+                    }
+                }
                 for (const double jump : {60.0, -60.0}) {
                     const auto reply = std::format(" {} {:.17g} {:.17g}", request, now, now + jump);
                     if (responder->send_to(std::as_bytes(std::span(reply)), datagram->address, datagram->port)) {
