@@ -395,7 +395,7 @@ void MCPServer::serve(const JSONValue& id, const std::string& method, const JSON
         send_result(id, JSONObject{{"supportedVersions", JSONArray::from_string_list(supported_versions())}, {"capabilities", capabilities(params["_meta"][kVersionKey].to_string() == kModern)}, {"instructions", kInstructions}, {"ttlMs", kDiscoverTtl}, {"cacheScope", "private"}});
     } else if (method == "ping") {
         send_result(id, JSONObject());
-    } else if (method == "skills/list") {
+    } else if (m_options.analysis_skills && method == "skills/list") {
         if (params.contains("cursor")) {
             send_error(id, kInvalidParams, "The complete skill list fits on one page. Omit cursor.");
             return;
@@ -405,7 +405,7 @@ void MCPServer::serve(const JSONValue& id, const std::string& method, const JSON
             list.append(skill.entry());
         }
         send_result(id, JSONObject{{"skills", list}, {"ttlMs", kSkillTtl}, {"cacheScope", "public"}});
-    } else if (method == "skills/get" || (method == "resources/read" && params["uri"].to_string().starts_with("skill://"))) {
+    } else if (m_options.analysis_skills && (method == "skills/get" || (method == "resources/read" && params["uri"].to_string().starts_with("skill://")))) {
         const auto uri = params["uri"].to_string();
         const auto skill = std::ranges::find_if(kSkills, [uri](const Skill& item) { return item.uri() == uri; });
         if (skill == std::end(kSkills)) {
@@ -844,7 +844,10 @@ JSONObject MCPServer::browser_tool(bool view)
 
 JSONObject MCPServer::capabilities(bool modern) const
 {
-    JSONObject extensions{{kTasksExtension, JSONObject()}, {kSkillsExtension, JSONObject{}}};
+    JSONObject extensions{{kTasksExtension, JSONObject()}};
+    if (m_options.analysis_skills) {
+        extensions.insert(kSkillsExtension, JSONObject{});
+    }
     if (modern) {
         extensions.insert("io.modelcontextprotocol/events", JSONObject{});
     }

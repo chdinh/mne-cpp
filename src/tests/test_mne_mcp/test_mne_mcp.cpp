@@ -1005,6 +1005,12 @@ void TestMneMcp::discoversAnalysisSkills()
         MNE_COMPARE(refused["error"]["code"].to_integer(), std::int64_t{-32602});
     }
     MNE_COMPARE(gateway.finish(), 0);
+
+    Gateway standalone;
+    MNE_VERIFY(standalone.start({"--no-cache"}));
+    const auto standaloneList = standalone.request("skills/list");
+    MNE_VERIFY(standaloneList["result"]["skills"].to_array() == listed["result"]["skills"].to_array());
+    MNE_COMPARE(standalone.finish(), 0);
 }
 
 //=============================================================================================================
