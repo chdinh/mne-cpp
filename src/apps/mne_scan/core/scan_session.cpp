@@ -17,6 +17,7 @@
 #include "scan_session.h"
 #include "scan_alpha.h"
 #include "scan_alpha_replay.h"
+#include "scan_imagery_replay.h"
 #include "scan_p300_replay.h"
 #include "scan_result_summary.h"
 #include "scan_ubm_replay.h"
@@ -609,6 +610,7 @@ void ScanSession::register_commands()
     const JSONObject noParams = object_schema(JSONObject());
 
     add(scan_alpha_replay_command());
+    add(scan_imagery_replay_command());
     add(scan_p300_replay_command());
     auto p300 = scan_p300_fif_command([this](std::string_view name) -> std::string {
         std::lock_guard lock(m_mutex);

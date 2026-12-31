@@ -93,6 +93,37 @@ For a separate offline BCI demonstration, [compare frozen and adaptive P300 thre
 The synthetic example scores each block before updating from its labels. Neither demonstration measures
 physical feedback latency or performance on people.
 
+### Replay motor imagery
+
+Use `scan.imagery.replay` to compare a frozen Riemannian decoder with a supervised copy.
+The command example simulates eight trials of imagined left and right hand movements.
+It changes C3 gain from trial 4 onward. The frozen decoder then sends both targets left,
+while the supervised copy recovers the last right-hand trial. The example demonstrates
+how drift affects a cursor. It does not estimate accuracy on people.
+
+1. Supply `sfreq` in Hz (80–1024) and chronological `trials`. Each has an absolute
+   `first_sample`, a `target` of `left` or `right`, and equal-length `c3_v` and `c4_v`
+   arrays of EEG samples in volts. Include at least half a second of warm-up and a
+   full second of data after that. Never reuse samples across trials.
+2. Choose `calibration_trials` from the start of the run. The optional `drift_trial`
+   marks the first affected trial, numbered from zero. Include both targets in training
+   and each test interval. The filter starts from rest on every trial. A fourth-order
+   Butterworth prototype gives a causal 8–30 Hz bandpass. Scan discards the first
+   half second, rounded to the nearest sample, and computes the centered sample
+   covariance of C3 and C4 in V². Rank loss or input above 100 µV in magnitude
+   invalidates the run.
+3. For each held-out trial compare the affine-invariant distances to the two
+   calibration means. The `cursor` is the left distance minus the right distance,
+   divided by their sum. Negative means participant left, positive means right.
+   Numerical ties return a centered cursor and `null` prediction. Confusion rows
+   are the true targets left and right. Columns are left, right and unanswered.
+4. For supervised replay set `adaptation_step` in (0, 1] and record an independent
+   `confirmed_sample` at or after the decision and before the next trial. The supervised
+   decoder moves only the confirmed target's mean by that fraction along the
+   geodesic toward this trial, after scoring it. Missing confirmations leave the
+   model unchanged. Compare balanced accuracy before and after the gain change.
+   `update_ns` times the offline model update. The command displays no participant stimuli.
+
 ### Replay P300 selections
 
 Try the four-symbol oddball example from a terminal. These commands start no acquisition
