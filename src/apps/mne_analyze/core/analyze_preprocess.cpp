@@ -269,24 +269,32 @@ viz::JobPlan::Finish AnalyzeCommands::open_recording_result(const std::string& c
         m_session.set_processing(ids->front(), processing);
         m_session.select_file(ids->front());
         m_session.set_step(output == AnalyzeFileKind::Raw ? "data" : "covariance");
-        auto current = std::make_shared<std::string>(ids->front());
+        // Retain the immutable file object so a dependent estimate can recognize the original input
+        // on redo. Never attach old processing nodes to replacement bytes at the same path.
+        struct Result
+        {
+            std::vector<AnalyzeSession::File> files;
+            bool undone = false;
+        };
+        auto saved = std::make_shared<Result>();
+        saved->files.push_back(*m_session.file(ids->front()));
         m_application.history().push(viz::UndoableChange{.command = command,
                                                          .label = label,
                                                          .undo =
-                                                             [this, current, before]() {
-                                                                 m_session.close_file(*current);
-                                                                 m_session.select_file(before);
-                                                                 m_application.session().set_dirty();
+                                                             [this, saved, before]() {
+                                                                 if (!saved->undone && m_session.owns_results(saved->files)) {
+                                                                     saved->undone = true;
+                                                                     m_session.close_file(saved->files.front().id);
+                                                                     m_session.select_file(before);
+                                                                     m_application.session().set_dirty();
+                                                                 }
                                                              },
                                                          .redo =
-                                                             [this, current, file, processing]() {
-                                                                 // Under the id the result named: agents hold it
-                                                                 if (Expected<std::vector<std::string>> again = m_session.reopen_file(file, *current); again) {
-                                                                     *current = again->front();
-                                                                     m_session.set_processing(*current, processing);
-                                                                     m_session.select_file(*current);
+                                                             [this, saved]() {
+                                                                 if (saved->undone && m_session.restore_results(saved->files)) {
+                                                                     saved->undone = false;
+                                                                     m_application.session().set_dirty();
                                                                  }
-                                                                 m_application.session().set_dirty();
                                                              }});
         m_application.session().set_dirty();
         return JSONValue(json);

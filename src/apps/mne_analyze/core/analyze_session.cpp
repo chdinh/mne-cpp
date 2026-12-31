@@ -21,6 +21,7 @@
 #include <mne/fwd/fwd.h>
 #include <mne/inv/inv.h>
 #include <mne/io/io.h>
+#include <mne/ml/model_store.h>
 #include <mne/viz/viz.h>
 
 //=============================================================================================================
@@ -755,6 +756,52 @@ void AnalyzeSession::append_results(std::vector<File>& files)
 
 //=============================================================================================================
 
+bool AnalyzeSession::history_problem(std::string message)
+{
+    m_subjectNotes.clear();
+    add_subject_note(std::move(message));
+    notify(Change::Files);
+    return false;
+}
+
+//=============================================================================================================
+
+bool AnalyzeSession::owns_results(const std::vector<File>& files)
+{
+    for (const auto& saved : files) {
+        const auto* open = file(saved.id);
+        if (!open || open->content != saved.content || open->subject != saved.subject) {
+            return history_problem(std::format("Cannot undo. {} was closed or replaced. Recompute the branch to continue.", saved.id));
+        }
+    }
+    return true;
+}
+
+//=============================================================================================================
+
+bool AnalyzeSession::restore_results(std::vector<File>& files)
+{
+    for (const auto& saved : files) {
+        const auto& path = saved.content->path;
+        if (file(saved.id) || std::ranges::any_of(m_files, [&](const File& open) { return open.content->path == path; })) {
+            return history_problem(std::format("Cannot redo. Close {} before restoring the branch.", utf8_from_path(path.filename())));
+        }
+        // The last node of a source graph is an in-memory estimate. Its parent wrote the inverse FIFF.
+        auto count = saved.processing.size();
+        if (count && saved.processing[count - 1]["op_type"].to_string() == "analyze.results.apply_inverse") {
+            --count;
+        }
+        const auto hash = file_sha256(path);
+        if (!count || !hash || saved.processing[count - 1]["output_sha256"].to_string() != *hash) {
+            return history_problem(std::format("Cannot redo. {} is missing or changed. Restore the original file or recompute the branch.", utf8_from_path(path.filename())));
+        }
+    }
+    append_results(files);
+    return true;
+}
+
+//=============================================================================================================
+
 void AnalyzeSession::set_processing(const std::string& id, const JSONArray& processing)
 {
     const auto found = std::ranges::find(m_files, id, &File::id);
@@ -1271,6 +1318,7 @@ Expected<AnalyzeSession::EstimateState> AnalyzeSession::show_estimate(const Esti
         m_pick.reset();
     }
     replaced.estimate = std::exchange(m_estimate, std::optional<AnalyzeEstimate>(std::move(computed.estimate)));
+    replaced.inputs = estimate_inputs(replaced.estimate);
     // The first estimate is shown on the inflated cortex, as mne.SourceEstimate.plot shows it: the white matter surface
     // the Anatomy step leaves would show it among the BEM, the sources and the digitized points of the steps before
     if (!replaced.estimate && m_view.surface != "inflated" && subject.surfaces.contains("lh_inflated") && subject.surfaces.contains("rh_inflated")) {
@@ -1319,18 +1367,49 @@ bool AnalyzeSession::step_done(std::string_view step) const
 
 //=============================================================================================================
 
-void AnalyzeSession::exchange_estimate(EstimateState& state)
+std::vector<std::weak_ptr<const AnalyzeFileContent>> AnalyzeSession::estimate_inputs(const std::optional<AnalyzeEstimate>& estimate) const
 {
+    std::vector<std::weak_ptr<const AnalyzeFileContent>> inputs;
+    if (estimate && estimate->method == "file") {
+        for (const auto& path : estimate->files) {
+            if (!path.empty()) {
+                const auto found = std::ranges::find(m_files, path, [](const File& f) { return f.content->path; });
+                inputs.emplace_back(found == m_files.end() || found->subject != estimate->subject ? nullptr : found->content);
+            }
+        }
+    } else if (estimate) {
+        for (const auto& id : {estimate->inverse_id, estimate->evoked_id}) {
+            const auto* input = file(id);
+            inputs.emplace_back(input && (input->subject.empty() || input->subject == estimate->subject) ? input->content : nullptr);
+        }
+    }
+    return inputs;
+}
+
+//=============================================================================================================
+
+bool AnalyzeSession::exchange_estimate(EstimateState& state, bool undo)
+{
+    if (state.undone == undo) {
+        return false;
+    }
+    const auto current = estimate_inputs(state.estimate);
+    if (!std::ranges::equal(current, state.inputs, [](const auto& a, const auto& b) {
+            const auto input = a.lock();
+            return input && input == b.lock();
+        }) ||
+        (state.morph_shown && !m_morphOther)) {
+        return history_problem("Cannot restore this estimate. A source input was closed or replaced. Recompute from the current files.");
+    }
     // The subject's own estimate lies on the side not shown while a morph is
     std::optional<AnalyzeEstimate>& own = m_morphShown && m_morphOther ? m_morphOther->second : m_estimate;
     // An estimate of a subject closed since (undone after a change of subject) is not brought back onto another (D45)
     const std::string& ownSubject = m_morphShown && m_morphOther ? m_morphOther->first.name : m_subject.name;
     if (state.estimate && !ownSubject.empty() && state.estimate->subject != ownSubject) {
-        m_subjectNotes.clear();
-        add_subject_note(std::format("The {} estimate of {} is not drawn on {}", state.estimate->method, state.estimate->subject, ownSubject));
-        notify(Change::Files);
-        return;
+        return history_problem(std::format("The {} estimate of {} is not drawn on {}", state.estimate->method, state.estimate->subject, ownSubject));
     }
+    state.undone = undo;
+    state.inputs = estimate_inputs(own);
     std::swap(own, state.estimate);
     std::swap(m_labels, state.labels);
     std::swap(m_network, state.network);
@@ -1345,6 +1424,7 @@ void AnalyzeSession::exchange_estimate(EstimateState& state)
     for (const Change change : {Change::Estimate, Change::Labels, Change::Pick, Change::View}) {
         notify(change);
     }
+    return true;
 }
 
 //=============================================================================================================
@@ -1946,6 +2026,7 @@ Expected<AnalyzeSession::EstimateState> AnalyzeSession::show_estimate_file(const
     }
     EstimateState replaced;
     replaced.estimate = m_estimate;
+    replaced.inputs = estimate_inputs(replaced.estimate);
     replaced.labels = m_labels;
     replaced.network = m_network;
     replaced.pick = m_pick;

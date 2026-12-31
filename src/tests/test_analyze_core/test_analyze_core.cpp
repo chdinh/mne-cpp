@@ -1719,8 +1719,13 @@ void test_estimate_recovery(const std::filesystem::path& dir)
         replace(b);
         CHECK(session.peak() && session.peak()->vertex == 67723);
     }
+    auto earlier = session.show_estimate_file(opened->front());
+    CHECK(earlier && session.exchange_estimate(*earlier, true));
     b.data(1, 4) = -1.;
     replace(b);
+    // The redo snapshot still has the same IDs and paths but a different right-hemisphere input.
+    CHECK(earlier && !session.exchange_estimate(*earlier, false));
+    CHECK(!session.subject_notes().empty() && session.subject_notes().front().contains("closed or replaced"));
     CHECK(session.peak() && session.peak()->hemisphere == 0 && session.peak()->vertex == 70819 && session.peak()->time == 0.0625);
     CHECK(session.set_file_subject(opened->front(), "other").has_value() && !session.estimate());
 
@@ -1748,9 +1753,28 @@ void test_estimate_inputs(const std::filesystem::path& dir)
     CHECK(opened && session.open_file(meg / "sample_audvis-meg-oct-6-meg-inv.fif"));
     CHECK(session.write_project(project).has_value());
     CHECK(session.apply_inverse("dSPM", 3.0, 0).has_value() && session.estimate());
+    const auto other = dir / "replacement-ave.fif";
+    std::filesystem::copy_file(average, other);
+    const auto alternate = session.open_file(other);
+    auto earlier = session.apply_inverse("dSPM", 3.0, 1);
+    CHECK(earlier && alternate && session.estimate() && session.estimate()->evoked_id == alternate->front());
+    if (opened && earlier) {
+        const auto subject = session.file(opened->front())->subject;
+        CHECK(session.set_file_subject(opened->front(), "other").has_value());
+        CHECK(!session.exchange_estimate(*earlier, true));
+        CHECK(session.set_file_subject(opened->front(), subject).has_value());
+        CHECK(session.exchange_estimate(*earlier, true));
+        CHECK(session.estimate() && session.estimate()->evoked_id == opened->front());
+        CHECK(session.exchange_estimate(*earlier, false));
+    }
     std::filesystem::last_write_time(average, std::filesystem::last_write_time(average) + std::chrono::seconds(2));
     const auto again = session.open_file(average);
     CHECK(again && opened && again->front() == opened->front());
+    CHECK(earlier && !session.exchange_estimate(*earlier, true));
+    CHECK(earlier && !session.exchange_estimate(*earlier, false));
+    CHECK(alternate && session.estimate() && session.estimate()->evoked_id == alternate->front() && session.estimate()->condition_index == 1);
+    std::filesystem::last_write_time(other, std::filesystem::last_write_time(other) + std::chrono::seconds(2));
+    CHECK(session.open_file(other).has_value());
     CHECK(!session.estimate() && !session.peak() && !session.to_json().contains("estimate"));
     session.clear();
     const auto members = session.open_file(project);

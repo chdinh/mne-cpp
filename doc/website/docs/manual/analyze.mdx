@@ -457,7 +457,7 @@ these parameters to `analyze.history.branch`, substituting the actual IDs and a 
 
 Analyze checks the original recording's SHA-256, then runs the chain from the start with the edited step.
 The new result uses the 1–30 Hz band and the same 100 Hz sampling rate. The earlier results remain open.
-Undo closes the new result without deleting its file; redo reopens it. The file must still be available.
+Undo closes the new result without deleting its file. Redo checks that its contents are unchanged.
 
 To keep a filter or resampling step in the history without applying it, replace `"changes": {"h_freq": 30}`
 with `"enabled": false`. The Inspector marks the step **Bypassed**. Its input passes through unchanged.
@@ -510,7 +510,14 @@ a new name ending in `-ave.fif` or `-cov.fif`.
 
 Press **Branch from this edit** in the step you changed. Check the accepted epoch count and the
 event IDs before comparing conditions. If the selection is invalid, fix it in the same form.
-Undo closes the new result and preserves the file. Redo restores it.
+Undo closes the new result and preserves the file. Redo checks the SHA-256 digest of every
+output before restoring a branch, including its average, covariance and inverse operator.
+If any output changed or disappeared, the entire branch stays closed. Restore the original
+files, choose **Undo** to back out the failed redo, then choose **Redo** again.
+
+A source estimate also depends on the exact inputs used to compute it. If you have closed,
+reloaded or reassigned an input to a different subject, recompute the estimate from the
+current files. This protects the mapping between the displayed values and cortical vertices.
 
 The baseline choice belongs to the averaging step. The dSPM recomputation has its own
 through-zero baseline. Opening an external FIFF average without processing history uses the

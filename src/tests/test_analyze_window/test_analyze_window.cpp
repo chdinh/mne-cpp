@@ -294,6 +294,30 @@ void check_cookbook_scroll()
     CHECK(view.map_to_scene({0.0, 400.0}).y <= figure.bounds().bottom() + 0.5);
 }
 
+/** A stale file at the same path must not inherit the original processing, even at the same timestamp. */
+void check_replaced_output(Application& application, AnalyzeSession& session, const std::filesystem::path& output)
+{
+    if (!std::filesystem::is_regular_file(output)) {
+        CHECK(false);
+        return;
+    }
+    const auto stamp = std::filesystem::last_write_time(output);
+    const auto bytes = std::filesystem::file_size(output);
+    const auto count = session.files().size();
+    const auto selected = session.selected_file();
+    std::ofstream(output, std::ios::binary | std::ios::app).put('x');
+    std::filesystem::last_write_time(output, stamp);
+    CHECK(application.run("edit.redo").has_value());
+    CHECK(session.files().size() == count && session.selected_file() == selected);
+    CHECK(!session.subject_notes().empty() && session.subject_notes().front().contains("missing or changed"));
+    // The history action moved even though its effect was refused. Backing it out cannot close
+    // unrelated results or accidentally bring back the previously displayed estimate.
+    CHECK(application.run("edit.undo").has_value());
+    CHECK(session.files().size() == count && session.selected_file() == selected);
+    std::filesystem::resize_file(output, bytes);
+    std::filesystem::last_write_time(output, stamp);
+}
+
 /** Start from a freshly made operator, without first issuing a separate recomputation command. */
 void check_source_history(Application& application, ApplicationFrame& frame, AnalyzeWindow& window, AnalyzeSession& session, const std::filesystem::path& dir)
 {
@@ -371,6 +395,9 @@ void check_source_history(Application& application, ApplicationFrame& frame, Ana
     }
     shoot(application, frame, "mne_analyze_source_branch_peak", "brain", 900, 600);
     CHECK(application.run("edit.undo").has_value() && session.file(branch) == nullptr && session.selected_file() == inverse);
+    // The final artifact is the inverse. Refusing it must leave the preceding average and covariance closed too.
+    check_replaced_output(application, session, dir / "right" / "right-inv.fif");
+    CHECK(!session.file(response) && !session.file(branch));
     CHECK(application.run("edit.redo").has_value() && session.peak() && session.peak()->vertex == 70819);
     CHECK(application.run("edit.undo").has_value());
     CHECK(session.close_file(average));
@@ -1172,6 +1199,7 @@ int main(int argc, char* argv[])
             }
         }
         CHECK(application.run("edit.undo").has_value() && session.selected_file() == beforeId);
+        check_replaced_output(application, session, output);
         CHECK(application.run("edit.redo").has_value() && session.selected_file() == afterId);
         CHECK(application.run("edit.undo").has_value() && session.selected_file() == beforeId);
         CHECK(application.run("edit.undo").has_value());

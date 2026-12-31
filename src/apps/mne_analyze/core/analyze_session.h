@@ -398,12 +398,14 @@ public:
      */
     struct EstimateState
     {
-        std::optional<AnalyzeEstimate> estimate;            /**< The estimate on the cortex of the subject's own; none before one. */
-        std::optional<AnalyzeLabelCourses> labels;          /**< The label time courses shown. */
-        std::shared_ptr<const ConnectivityNetwork> network; /**< Connectivity derived from the replaced estimate. */
-        std::optional<AnalyzePick> pick;                    /**< The pick. */
-        AnalyzeViewState view;                              /**< The view. */
-        bool morph_shown = false;                           /**< Whether the morph of show_morph() was shown. */
+        std::vector<std::weak_ptr<const AnalyzeFileContent>> inputs; /**< Immutable source inputs held by open files or their undo commands. */
+        bool undone = false;                                         /**< Whether the previous exchange actually undid this command. */
+        std::optional<AnalyzeEstimate> estimate;                     /**< The estimate on the cortex of the subject's own; none before one. */
+        std::optional<AnalyzeLabelCourses> labels;                   /**< The label time courses shown. */
+        std::shared_ptr<const ConnectivityNetwork> network;          /**< Connectivity derived from the replaced estimate. */
+        std::optional<AnalyzePick> pick;                             /**< The pick. */
+        AnalyzeViewState view;                                       /**< The view. */
+        bool morph_shown = false;                                    /**< Whether the morph of show_morph() was shown. */
     };
 
     /**
@@ -540,6 +542,12 @@ public:
     /** Install a verified set of new files, assigning stable IDs on first use. @since 3.0.0 */
     void append_results(std::vector<File>& files);
 
+    /** Restore all output files of a command after checking their identities and SHA-256 digests. @since 3.0.0 */
+    bool restore_results(std::vector<File>& files);
+
+    /** Check that undo will close only the files originally produced by this command. @since 3.0.0 */
+    bool owns_results(const std::vector<File>& files);
+
     /** Attach the processing nodes to a recording, evoked, covariance or inverse result. Never runs saved operations. @since 3.0.0 */
     void set_processing(const std::string& id, const JSONArray& processing);
 
@@ -653,10 +661,11 @@ public:
      * Estimate, Labels, Pick and View.
      *
      * @param[in, out] state    What apply_inverse() returned, or what the call before left.
-     *
+     * @param[in] undo          True for undo and false for redo.
+     * @return False without changing the displayed estimate if its inputs have gone or the requested exchange already applied.
      * @since 3.0.0
      */
-    void exchange_estimate(EstimateState& state);
+    bool exchange_estimate(EstimateState& state, bool undo);
 
     //=========================================================================================================
     /**
@@ -959,6 +968,8 @@ private:
     std::string add_file(std::shared_ptr<const AnalyzeFileContent> content, const std::string& project, const std::string& subject);
     [[nodiscard]] std::string subject_of(const AnalyzeFileContent& content, const std::string& given) const;
     void add_subject_note(std::string note);
+    bool history_problem(std::string message);
+    [[nodiscard]] std::vector<std::weak_ptr<const AnalyzeFileContent>> estimate_inputs(const std::optional<AnalyzeEstimate>& estimate) const;
     /** Remove results of a closed, replaced or reassigned input, including a stored morph. @since 3.0.0 */
     void invalidate_estimates_for(const File& input);
     Expected<void> load_estimate_files(const File& file);

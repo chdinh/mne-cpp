@@ -675,13 +675,17 @@ void AnalyzeCommands::register_workflow_commands()
                                                              .label = "Compute source estimate",
                                                              .undo =
                                                                  [this, kept, stepBefore]() {
-                                                                     m_session.exchange_estimate(*kept);
+                                                                     if (!m_session.exchange_estimate(*kept, true)) {
+                                                                         return;
+                                                                     }
                                                                      m_session.set_step(stepBefore);
                                                                      m_application.session().set_dirty();
                                                                  },
                                                              .redo =
                                                                  [this, kept]() {
-                                                                     m_session.exchange_estimate(*kept);
+                                                                     if (!m_session.exchange_estimate(*kept, false)) {
+                                                                         return;
+                                                                     }
                                                                      m_session.set_step("results");
                                                                      m_application.session().set_dirty();
                                                                  }});
@@ -734,8 +738,8 @@ void AnalyzeCommands::register_workflow_commands()
             auto kept = std::make_shared<AnalyzeSession::EstimateState>(std::move(*replaced));
             m_application.history().push(viz::UndoableChange{.command = "analyze.results.show_estimate",
                                                              .label = "Show source estimate",
-                                                             .undo = [this, kept]() { m_session.exchange_estimate(*kept); },
-                                                             .redo = [this, kept]() { m_session.exchange_estimate(*kept); }});
+                                                             .undo = [this, kept]() { m_session.exchange_estimate(*kept, true); },
+                                                             .redo = [this, kept]() { m_session.exchange_estimate(*kept, false); }});
             m_application.session().set_dirty();
             const AnalyzeEstimate& estimate = *m_session.estimate();
             const std::optional<AnalyzePeak> peak = m_session.peak();

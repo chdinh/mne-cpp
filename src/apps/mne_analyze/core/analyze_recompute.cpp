@@ -561,15 +561,26 @@ std::expected<viz::JobPlan, CommandError> AnalyzeCommands::plan_source_branch(co
         m_session.set_step("results");
         auto kept = std::make_shared<AnalyzeSession::EstimateState>(std::move(*replaced));
         m_application.history().push(viz::UndoableChange{.command = command, .label = label, .undo = [this, files, kept, before, stepBefore]() {
-                    m_session.exchange_estimate(*kept);
+                    if (kept->undone || !m_session.owns_results(*files) || !m_session.exchange_estimate(*kept, true)) {
+                        return;
+                    }
                     for (const auto& file : *files) {
                         m_session.close_file(file.id);
                     }
                     m_session.select_file(before);
                     m_session.set_step(stepBefore);
                     m_application.session().set_dirty(); }, .redo = [this, files, kept]() {
-                    m_session.append_results(*files);
-                    m_session.exchange_estimate(*kept);
+                    const auto previous = m_session.selected_file();
+                    if (!kept->undone || !m_session.restore_results(*files)) {
+                        return;
+                    }
+                    if (!m_session.exchange_estimate(*kept, false)) {
+                        for (const auto& file : *files) {
+                            m_session.close_file(file.id);
+                        }
+                        m_session.select_file(previous);
+                        return;
+                    }
                     m_session.set_step("results");
                     m_application.session().set_dirty(); }});
         m_application.session().set_dirty();
