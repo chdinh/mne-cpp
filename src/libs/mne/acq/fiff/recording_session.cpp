@@ -221,6 +221,7 @@ StreamExpected<RecordingSession> RecordingSession::start(std::span<const SampleS
         path.set_extension(extension);
         StreamRecorderOptions recorder;
         recorder.bufferSamples = options.bufferSamples;
+        recorder.gating = options.gating;
         recorder.directIo = options.directIo;
         recorder.thread = options.thread;
         recorder.datasetName = options.datasetName;

@@ -325,10 +325,12 @@ int record(const std::string& uri, std::filesystem::path path, double duration, 
     }
     RecordingSession session;
     StreamRecorder single;
+    const bool replay = can_wait_for_reader(device->description());
     if (bids) {
         RecordingSessionOptions options;
         options.eeg = format == "bids-brainvision" ? SessionEegFormat::BrainVision : SessionEegFormat::FIFF;
         options.devices.assign(streams.size(), device->description());
+        options.gating = replay;
         auto started = RecordingSession::start(streams, BIDSPath(path, parser.value("subject"), parser.value("session"), parser.value("task")), options);
         if (!started) {
             return parser.fail("acquisition", started.error().text(), {}, kRunError);
@@ -337,7 +339,7 @@ int record(const std::string& uri, std::filesystem::path path, double duration, 
     } else {
         StreamRecorderOptions options;
         options.device = device->description();
-        options.gating = can_wait_for_reader(options.device);
+        options.gating = replay;
         options.stimChannel = extension == ".fif";
         auto started = StreamRecorder::start(streams.front(), path, options);
         if (!started) {
@@ -383,6 +385,14 @@ int record(const std::string& uri, std::filesystem::path path, double duration, 
     }
     if (!stopped.ok()) {
         return parser.fail("acquisition", stopped.text(), {}, kRunError);
+    }
+    if (replay) {
+        for (std::size_t i = 0; i < count; ++i) {
+            if (const auto lost = recorder(i).stats().lost; lost != 0) {
+                return parser.fail("record", std::format("Recording incomplete. Stream '{}' lost {} samples.", streams[i].info()->name, lost),
+                                   "Check the output disk and repeat the recording at a slower replay rate.", kRunError);
+            }
+        }
     }
     parser.print_result(JSONObject{{"command", "record"}, {"recordings", recordings}});
     return 0;

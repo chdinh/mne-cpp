@@ -213,6 +213,8 @@ For a multimodal source, `--source-stream` chooses the input and `--name` names 
 This example publishes only the 10 Hz optical channels. The EEG remains local. LSL receives channel
 labels, types, units and acquisition timestamps. The source URI is omitted from discovery replies.
 BIDS recording always includes every input, so omit `--source-stream` when recording a session.
+For synthetic sources, FIFF replay and BrainFlow file replay, the producer waits for every
+recorder to keep up, even in unpaced mode. Live hardware keeps its own acquisition rate.
 
 ```bash
 mne_acq info "synthetic://?profile=gnautilus-fnirs"

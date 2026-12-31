@@ -110,6 +110,7 @@ struct RecordingSessionOptions
     std::optional<DigPointSet> dig;                /**< Head digitization to use in FIFF. */
     std::optional<Transform> devHeadT;             /**< Device-to-head transform to use in FIFF. */
     std::vector<DeviceDescription> devices;        /**< The device of each stream, in stream order; empty for none. */
+    bool gating = false;                           /**< Allow replay producers to wait for every recorder. Leave disabled for live hardware. @since 3.0.0 */
 };
 
 //=============================================================================================================

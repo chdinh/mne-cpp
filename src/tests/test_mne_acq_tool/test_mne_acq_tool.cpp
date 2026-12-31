@@ -113,7 +113,7 @@ Source readSource(const std::string& uri)
     if (!device) {
         return source;
     }
-    auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
+    auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, {.gating = true});
     if (!reader || !device->start().ok()) {
         return source;
     }
@@ -414,6 +414,29 @@ void TestMneAcqTool::recordFormats()
     MNE_VERIFY(dataset.out.contains("Recorded 2000 samples (0 lost)"));
     MNE_VERIFY(dataset.out.contains("Recorded 20 samples (0 lost)"));
     MNE_VERIFY(std::filesystem::exists(dir.file_path("signals/sub-42/ses-01/nirs/sub-42_ses-01_task-rest_nirs.snirf")));
+
+    // More than six ring lengths at the EEG rate, delivered without pacing. Both
+    // writers must finish before the corresponding samples may be overwritten.
+    const std::string fast = "synthetic://?eeg=2&sfreq=20000&duration=20&block=8192&realtime=0&alpha=0&noise=0&fnirs=2";
+    const auto replay = runTool({"record", fast, utf8_from_path(dir.file_path("fast")), "--format", "bids", "--json"});
+    MNE_VERIFY2(replay.exitCode == 0, replay.err);
+    const auto recordings = mne::JSONDocument::from_json(replay.out).object().value("recordings").to_array();
+    MNE_COMPARE(recordings.size(), std::size_t(2));
+    for (std::size_t i = 0; i < recordings.size(); ++i) {
+        const auto report = recordings[i].to_object();
+        MNE_COMPARE(report.value("samples").to_integer(-1), i == 0 ? 400000 : 200);
+        MNE_COMPARE(report.value("lost").to_integer(-1), 0);
+        MNE_COMPARE(report.value("events").to_integer(-1), 19);
+    }
+    const auto bidsFile = recordings[0].to_object().value("files").to_array()[0].to_std_string();
+    const auto bidsMismatch = compareRecording(bidsFile, fast, 400000, 2);
+    MNE_VERIFY2(bidsMismatch.empty(), bidsMismatch);
+    const auto nativeFile = utf8_from_path(dir.file_path("fast_raw.fif"));
+    const auto native = runTool({"record", fast, nativeFile});
+    MNE_VERIFY2(native.exitCode == 0, native.err);
+    MNE_VERIFY(native.out.contains("Recorded 400000 samples (0 lost)"));
+    const auto nativeMismatch = compareRecording(nativeFile, fast, 400000, 2);
+    MNE_VERIFY2(nativeMismatch.empty(), nativeMismatch);
 }
 
 //=============================================================================================================
