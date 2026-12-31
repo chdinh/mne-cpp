@@ -60,6 +60,24 @@ Push a single multichannel sample into the outlet.
 
 ---
 
+### push_sample_string(values, timestamp)
+
+Queue one string marker with an explicit timestamp, including on an irregular-rate stream.
+
+**Parameters:**
+
+- **values** : *std::span&lt; const std::string &gt;*
+  One original string per channel.
+
+- **timestamp** : *double*
+  Time of the event in `local_clock()` seconds.
+
+**Returns:**
+
+- *bool* — False without queuing on a format or channel mismatch or a nonfinite timestamp.
+
+---
+
 ### push_chunk(chunk)
 
 Push a chunk of multichannel samples into the outlet.

@@ -165,6 +165,23 @@ Pull a chunk of double data with the timestamp of every sample.
 
 ---
 
+### pull_chunk_string(timestamps)
+
+Pull complete string markers without interpreting labels or identifiers as numbers.
+
+A numeric inlet returns an empty result without consuming any samples.
+
+**Parameters:**
+
+- **timestamps** : *std::vector&lt; double &gt; &*
+  One timestamp per marker, in the outlet's `local_clock()` seconds.
+
+**Returns:**
+
+- *std::vector&lt; std::vector&lt; std::string &gt; &gt;* — One vector of original channel strings per sample, preserving all bytes.
+
+---
+
 ### info(timeout)
 
 The full info of the stream, as liblsl's stream_inlet::info(): fetched from the outlet once (fullinfo request), then cached.

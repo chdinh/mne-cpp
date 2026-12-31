@@ -189,10 +189,10 @@ the [`DPSS`](/docs/api/dsp/dpss) of mne_connectivity's mode="multitaper" (mne.ti
 
 **Parameters:**
 
-- **tapers** : *Eigen::MatrixXd*
+- **tapers** : *[Matrix](/docs/api/math/matrix)&lt; double &gt;*
   One taper per row, as long as a trial; empty for the window type's.
 
-- **weights** : *Eigen::VectorXd*
+- **weights** : *[Vector](/docs/api/math/vector)&lt; double &gt;*
   The weight of each taper.
 
 ---
@@ -206,7 +206,7 @@ the [`DPSS`](/docs/api/dsp/dpss) of mne_connectivity's mode="multitaper" (mne.ti
 
 **Returns:**
 
-- *std::pair&lt; Eigen::MatrixXd, Eigen::VectorXd &gt;* — The tapers (one per row) and their weights the spectral metrics use for trials of that length: those set with `set_tapers()` when they are as long, else those of the window type.
+- *std::pair&lt; [Matrix](/docs/api/math/matrix)&lt; double &gt;, [Vector](/docs/api/math/vector)&lt; double &gt; &gt;* — The tapers (one per row) and their weights the spectral metrics use for trials of that length: those set with `set_tapers()` when they are as long, else those of the window type.
 
 ---
 

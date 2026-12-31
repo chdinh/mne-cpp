@@ -291,6 +291,45 @@ Performs depth weighting, source-covariance construction, whitening, and SVD dec
 
 ---
 
+### make_inverse_operator(info, forward, noiseCov, loose, depth, fixed, limit_depth_chs, depth_limit, source_variances)
+
+Assemble an inverse with an explicit depth limit and a diagonal source prior.
+
+**Parameters:**
+
+- **info** : *const [Info](/docs/api/core/info) &*
+  Measurement info with channel selections and projections.
+
+- **forward** : *[Forward](/docs/api/fwd/forward)*
+  [`Forward`](/docs/api/fwd/forward) model, converted to surface normals for constrained orientations.
+
+- **noiseCov** : *const [Covariance](/docs/api/core/covariance) &*
+  Sensor noise covariance.
+
+- **loose** : *float*
+  Tangential variance multiplier in [0, 1].
+
+- **depth** : *float*
+  Depth exponent in [0, 1].
+
+- **fixed** : *bool*
+  Use one normal component per source.
+
+- **limit_depth_chs** : *bool*
+  Restrict depth weighting to the most sensitive sensor class.
+
+- **depth_limit** : *double*
+  Positive upper ratio for depth weighting before applying the exponent.
+
+- **source_variances** : *std::span&lt; const double &gt;*
+  Nonnegative multipliers in active source order, one per vertex or one per output orientation component. An empty span gives unit weights.
+
+**Returns:**
+
+- *[InverseOperator](/docs/api/inv/inverse-operator)* — Assembled inverse, or an empty operator for incompatible priors or zero effective gain.
+
+---
+
 ### read(path)
 
 Reads an inverse operator file, as mne.minimum_norm.read_inverse_operator does.

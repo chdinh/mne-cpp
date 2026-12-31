@@ -245,8 +245,8 @@ int main()
     const AverageTFR scan = AverageTFR::morlet(signal, kSFreq, scanFreqs, 7.0);
     MatrixXd morletPower = scan.tfrData[0].colwise().reverse(); // highest frequency in the first row, drawn at the top
     const double peakPower = morletPower.maxCoeff();
-    for (auto& power : std::span(morletPower.data(), morletPower.size())) {
-        power = 10.0 * std::log10(std::max(1e-4, power / peakPower));
+    for (auto& cellPower : std::span(morletPower.data(), morletPower.size())) {
+        cellPower = 10.0 * std::log10(std::max(1e-4, cellPower / peakPower));
     }
     ImagePlot tfrImage;
     tfrImage.set_color_range(-40.0, 0.0);

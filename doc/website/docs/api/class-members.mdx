@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10390 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10393 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -4787,6 +4787,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **make_fixed_length** `[fn]` in [Events](/docs/api/core/events) — [`Events`](/docs/api/core/events) at regular intervals, like mne.make_fixed_length_events.
 - **make_guesses** `[fn]` in [ConductorModel](/docs/api/fwd/conductor-model) — Generate a set of dipole guess locations inside a boundary surface.
 - **make_inverse_operator** `[fn]` in [InverseOperator](/docs/api/inv/inverse-operator) — Assemble an inverse operator from a forward solution and noise covariance.
+- **make_inverse_operator** `[fn]` in [InverseOperator](/docs/api/inv/inverse-operator) — Assemble an inverse with an explicit depth limit and a diagonal source prior.
 - **make_layout** `[fn]` in [LayoutMaker](/docs/api/channels/layout-maker) — Projects 3-D positions onto the plane.
 - **make_projector** `[fn]` in [Info](/docs/api/core/info) — mne_make_projector_info
 - **make_projector** `[fn]` in [Info](/docs/api/core/info) — mne_make_projector_info
@@ -4872,7 +4873,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **MatrixXT** `[type]` in [RAPMUSIC](/docs/api/inv/rapmusic) — Defines Eigen::Matrix&lt;T, Eigen::Dynamic, Eigen::Dynamic&gt; as `MatrixXT` type.
 - **matSignalCov** `[var]` in [Xdawn](/docs/api/dsp/xdawn) — Target-evoked covariance (n_channels x n_channels).
 - **matSources** `[var]` in [ICA](/docs/api/dsp/ica) — Source time series S (n_components x n_samples).
-- **matTapers** `[var]` in [DPSS](/docs/api/dsp/dpss) — nTapers × N, each row is a unit-norm taper
+- **matTapers** `[var]` in [DPSS](/docs/api/dsp/dpss) — nTapers × N, rows have unit norm before periodic truncation
 - **matTargetEvoked** `[var]` in [Xdawn](/docs/api/dsp/xdawn) — Average target evoked response (n_channels x n_samples).
 - **matTObs** `[var]` in [ClusterPermutationTest](/docs/api/stats/cluster-permutation-test) — Observed t-statistic map (nChannels x nTimes).
 - **matTransform** `[var]` in [SurfaceLaplacian](/docs/api/dsp/surface-laplacian) — CSD transformation matrix (n_eeg × n_eeg).
@@ -6574,6 +6575,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **pull_chunk_double** `[fn]` in [LSLStreamInlet](/docs/api/acq/lsl-stream-inlet) — Pull a chunk of double data with the timestamp of every sample.
 - **pull_chunk_float** `[fn]` in [LSLStreamInlet](/docs/api/acq/lsl-stream-inlet) — Pull a chunk of float data (non-template version).
 - **pull_chunk_float** `[fn]` in [LSLStreamInlet](/docs/api/acq/lsl-stream-inlet) — Pull a chunk of float data with the timestamp of every sample.
+- **pull_chunk_string** `[fn]` in [LSLStreamInlet](/docs/api/acq/lsl-stream-inlet) — Pull complete string markers without interpreting labels or identifiers as numbers.
 - **push** `[fn]` in [BrainFlowStreamer](/docs/api/acq/brain-flow-streamer) — Adds a sample and sends the datagram once it holds `batch()` samples.
 - **push** `[fn]` in [CircularBuffer](/docs/api/base/circular-buffer) — Appends `element`.
 - **push** `[fn]` in [CircularBuffer](/docs/api/base/circular-buffer) — Appends all of `elements`, or none.
@@ -6589,6 +6591,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **push_chunk_double** `[fn]` in [LSLStreamOutlet](/docs/api/acq/lsl-stream-outlet) — Push a chunk of double samples; double64 and int32 streams carry them without loss through float.
 - **push_sample** `[fn]` in [LSLStreamOutlet](/docs/api/acq/lsl-stream-outlet) — Push a single multichannel sample into the outlet.
 - **push_sample** `[fn]` in [LSLStreamOutlet](/docs/api/acq/lsl-stream-outlet) — Push a single sample of any numeric type, as liblsl's push_sample&lt;T&gt;; float takes the overload above.
+- **push_sample_string** `[fn]` in [LSLStreamOutlet](/docs/api/acq/lsl-stream-outlet) — Queue one string marker with an explicit timestamp, including on an irregular-rate stream.
 - **pushData** `[fn]` in [SensorStreamSession](/docs/api/viz/sensor-stream-session) — Push a single measurement vector into the streaming queue.
 - **pushData** `[fn]` in [SourceEstimateSession](/docs/api/viz/source-estimate-session) — Push a single column of source data into the streaming queue.
 - **pushEvent** `[fn]` in [StreamWriter](/docs/api/acq/stream-writer) — Attaches `event` (absolute sample index, not decreasing), published with the next commit (input) or immediately (output; scheduled events may lie ahead of `writePosition()`).

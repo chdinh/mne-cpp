@@ -61,7 +61,7 @@ Compute [`CMNE`](/docs/api/inv/cmne) inverse solution.
   Noise covariance (n_channels x n_channels).
 
 - **matSrcCov** : *const Eigen::MatrixXd &*
-  Source covariance (n_sources x n_sources, diagonal).
+  Source covariance (n_sources x n_sources), or an empty matrix for the identity.
 
 - **settings** : *const [CMNESettings](/docs/api/inv/cmne-settings) &*
   [`CMNE`](/docs/api/inv/cmne) settings.
