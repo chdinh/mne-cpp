@@ -1350,7 +1350,43 @@ overlapping blocks and inexact sampling ratios.
 python scripts/ml/check_speech_synthesis.py --mcp /path/to/mne_mcp
 ```
 
-Pass `--input`, `--first-lag`, `--last-lag`, `--warmup` and `--ridge` for a local experiment.
+For precomputed bands, pass `--input` with the aligned JSON. To compute them from a local
+recording, install MNE-Python and prepare a split plan such as this one for 64 Hz EEG and
+an 8 kHz calibration clip.
+
+```json
+{
+  "channels": ["Pz", "Cz"],
+  "condition": "perceived",
+  "band_edges_hz": [200, 1000, 3000],
+  "training": {
+    "begin": 1100, "end": 1164, "utterance": 8, "source_audio": 21,
+    "anchors": [[1100, 0], [1132, 4000], [1164, 8000]]
+  },
+  "held_out": {"begin": 1200, "end": 1264, "utterance": 9, "source_audio": 22}
+}
+```
+
+```sh
+python scripts/ml/check_speech_synthesis.py --mcp /path/to/mne_mcp \
+  --raw listener_raw.fif --plan split.json --training-wav calibration.wav \
+  --first-lag -1 --last-lag 1 --warmup 2 --ridge 2e-12
+```
+
+Use the original Raw sample numbers including `first_samp` and exclusive ends. Pick good sensors
+of one type in the desired order. Assign distinct IDs for different source recordings and utterances.
+Verify their provenance independently. The adapter checks the IDs and excludes them from model
+features. Only training audio is required. Each measured training anchor pairs an original sensor
+boundary with a frame boundary in the calibration WAV, starting at zero. Include both endpoints
+and intermediate synchronization pulses. The adapter rejects offset or drift and never resamples.
+
+Supply exactly the training interval in mono PCM16 (divided by 32768) or floating point within
+full scale. Each band uses a 127-tap Hann FIR with unity gain at the band centre, zero padding
+outside training and a 63-sample delay correction before computing RMS per sensor frame.
+This example yields 60 valid frames for sensor samples `[1203, 1263)` and 7500 audio samples.
+Choose the lag window and ridge on training data with the appropriate squared sensor units.
+
+
 Optionally supply `--write-wav` with a new private directory outside the repository.
 The evaluator opens an optional `--reference` **after** inference and numerical verification.
 Use an independently aligned floating-point mono WAV covering exactly the output interval

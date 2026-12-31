@@ -17,8 +17,10 @@ from scipy.io import wavfile
 
 if __package__:
     from .run_decoding import run
+    from .speech_recording import read_sensor_blocks
 else:
     from run_decoding import run
+    from speech_recording import read_sensor_blocks
 
 
 def load_source(meta, path):
@@ -33,38 +35,11 @@ def load_source(meta, path):
 
 def sensor_blocks(path, plan):
     """Extract homogeneous EEG or MEG in SI units, preserving original sample numbers."""
-    raw = mne.io.read_raw(path, preload=False, verbose=False)
-    channels = plan["channels"]
-    if not channels or len(set(channels)) != len(channels) or not set(channels).issubset(raw.ch_names):
-        raise ValueError("Choose distinct sensor names present in the recording")
-    kinds = set(raw.get_channel_types(picks=channels))
-    units = {"eeg": "V", "mag": "T", "grad": "T/m"}
-    if len(kinds) != 1 or not kinds.issubset(units) or set(channels).intersection(raw.info["bads"]):
-        raise ValueError("Use one set of good EEG, magnetometer or gradiometer channels")
-    rate = raw.info["sfreq"]
-
-    def block(row):
-        start, stop = row["begin"], row["end"]
-        if (type(start) is not int or type(stop) is not int or start < raw.first_samp or stop > raw.last_samp + 1
-                or not 2 <= stop - start <= 16384):
-            raise ValueError("Require 2–16384 original sensor samples inside Raw")
-        for label in raw.annotations:
-            onset = round(label["onset"] * rate)
-            end = round((label["onset"] + label["duration"]) * rate)
-            if (label["description"].lower().startswith(("bad", "edge")) and onset < stop
-                    and (onset >= start or end > start)):
-                raise ValueError(f"Selected interval intersects annotation {label['description']}")
-        eeg = raw.get_data(picks=channels, start=start-raw.first_samp, stop=stop-raw.first_samp,
-                           reject_by_annotation="NaN", verbose=False)
-        if not np.isfinite(eeg).all():
-            raise ValueError("Selected interval contains nonfinite or bad samples")
-        return dict(begin=start, channels=channels, data=eeg.tolist())
-
-    train, test = plan["training"], plan["held_out"]
-    if train["end"] > test["begin"] or len(test["candidates"]) != 2:
-        raise ValueError("Use a separate later test block and exactly two source tracks")
-    return dict(schema="mne-analyze/speech-pcm-1", listener=plan["listener"], unit=units[kinds.pop()], sfreq=rate,
-                max_drift_ppm=plan["max_drift_ppm"], training=block(train), held_out=block(test), attention=plan["attention"])
+    if len(plan["held_out"]["candidates"]) != 2:
+        raise ValueError("Use exactly two source tracks")
+    _, unit, rate, training, held_out = read_sensor_blocks(path, plan)
+    return dict(schema="mne-analyze/speech-pcm-1", listener=plan["listener"], unit=unit, sfreq=rate,
+                max_drift_ppm=plan["max_drift_ppm"], training=training, held_out=held_out, attention=plan["attention"])
 
 
 def from_recording(path, plan, training, a, b):
