@@ -46,6 +46,11 @@
 // USED NAMESPACES
 //=============================================================================================================
 
+// Keep calibration as a rounded multiply followed by a rounded addition on MSVC.
+#if defined(_MSC_VER)
+#pragma fp_contract(off)
+#endif
+
 using namespace mne;
 using namespace std::chrono_literals;
 

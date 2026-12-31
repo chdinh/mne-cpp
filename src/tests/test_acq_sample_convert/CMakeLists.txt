@@ -11,7 +11,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE mne_acq)
 
 # The scalar reference must use the same arithmetic as the converters.
 if(MSVC)
-    target_compile_options(${PROJECT_NAME} PRIVATE /fp:precise /fp:contract-)
+    target_compile_options(${PROJECT_NAME} PRIVATE /fp:precise)
 else()
     target_compile_options(${PROJECT_NAME} PRIVATE -ffp-contract=off)
 endif()

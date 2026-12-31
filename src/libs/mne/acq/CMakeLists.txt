@@ -214,7 +214,7 @@ if(_brainamp_hardware)
 endif()
 # The converters define their arithmetic (multiply, then add): no FMA contraction on any target.
 if(MSVC)
-    set_source_files_properties(sample_convert.cpp PROPERTIES COMPILE_OPTIONS "/fp:precise;/fp:contract-")
+    set_source_files_properties(sample_convert.cpp PROPERTIES COMPILE_OPTIONS "/fp:precise")
 else()
     set_source_files_properties(sample_convert.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
