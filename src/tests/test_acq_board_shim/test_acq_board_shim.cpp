@@ -197,6 +197,11 @@ void TestAcqBoardShim::bufferWrap()
             const auto view = shim.get_current_board_data(3);
             MNE_COMPARE(view.get_size(1), 3);
             MNE_VERIFY(std::abs(view.at(2, 2) - view.at(2, 0) - 0.002) < 5e-7);
+            // Read every slot, including the next one to be overwritten.
+            const auto full = shim.get_current_board_data(17);
+            MNE_COMPARE(full.get_size(1), 17);
+            for (int i = 1; i < 17; ++i)
+                MNE_VERIFY(std::abs(full.at(2, i) - full.at(2, i - 1) - 0.001) < 5e-7);
             std::this_thread::sleep_for(3ms);
         }
         shim.stop_stream();
