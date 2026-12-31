@@ -95,7 +95,7 @@ int main(int argc, char* argv[])
     const std::size_t directions = fwd.isFixedOrient() ? 1 : 3;
     const auto allVertices = fwd.src.all_vertices();
     if (nSourcePoints <= 0 || std::ssize(allVertices) != nSourcePoints || fwd.source_rr.rows() != nSourcePoints ||
-        !fwd.source_rr.allFinite() || gain.cols() != directions * static_cast<std::size_t>(nSourcePoints) ||
+        !fwd.source_rr.allFinite() || static_cast<std::size_t>(gain.cols()) != directions * static_cast<std::size_t>(nSourcePoints) ||
         std::ssize(fwd.sol.row_names) != gain.rows() || !gain.allFinite())
         return parser.fail("format", "Forward gain, channel names and source geometry must agree.");
     if (method != "norm" && method != "svd")
