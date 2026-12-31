@@ -1970,6 +1970,86 @@ The output can lose detail and contrast. Each trial includes `begin`, `stimulus_
 index into the same result. The shuffled control reassigns predictions between distinct image
 IDs with seed 20261231. The `prior` image uses the training mean coefficients alone.
 
+#### Identify reconstructed images with independent features
+
+You can evaluate every prediction against a common gallery with a frozen image encoder.
+Keep the encoder separate from reconstruction training. Fix its weights, layer, input
+conversion and preprocessing before seeing test results. Use the same settings for targets,
+predictions, prior images and shuffled controls.
+
+For a reproducible check without model weights, copy `eeg-image-reconstruction.json` and
+`eeg-reconstruction-targets.json` from `src/tests/workflows/mne-analyze` into a private
+directory. Save this `study.json` alongside them. Paths resolve relative to the study file.
+
+```json
+{
+  "encoder": {
+    "name": "luminance quantiles",
+    "revision": "1",
+    "dimensions": 4,
+    "weights_sha256": null,
+    "preprocessing": "Quantiles 0.1, 0.3, 0.7, 0.9 of the normalized luminance raster"
+  },
+  "k": 5,
+  "participants": [
+    {"input": "eeg-image-reconstruction.json", "reference": "eeg-reconstruction-targets.json"}
+  ]
+}
+```
+
+With NumPy and SciPy installed, run the following from the repository root.
+Choose a new directory for the packet. Analyze reconstructs all participants before the
+script reads target pixels. The script checks the outputs against a separate NumPy and
+SciPy implementation and rejects duplicate targets or targets seen during training.
+
+```sh
+python scripts/ml/benchmark_image_embeddings.py prepare /private/study.json /private/packet \
+  --mcp /path/to/mne_mcp
+```
+
+Give only `pixels.npz` to the encoder. It contains each unique floating-point image once,
+without trial labels or condition names. These images may still be sensitive. Keep all data
+local. For this example run the following Python code.
+
+```python
+import numpy as np
+
+with np.load("/private/packet/pixels.npz", allow_pickle=False) as p:
+    # Each row holds an image with axes (height, width) at the original 0–1 scale.
+    features = np.quantile(p["pixels"], [.1, .3, .7, .9], axis=(1, 2)).T
+    np.savez("/private/features.npz", features=features, sha256=p["sha256"],
+             batch=p["batch"], encoder=p["encoder"])
+```
+
+For a trained encoder, supply its name, revision, preprocessing including layer selection,
+output dimension and lowercase SHA-256 digest of its weights before running `prepare`.
+Replace the quantile calculation with that encoder. Return one finite nonzero floating-point
+vector per image and preserve its matching `sha256`. Row order can change. Return the
+unchanged `batch` and `encoder` values.
+
+```sh
+python scripts/ml/benchmark_image_embeddings.py score /private/study.json /private/packet \
+  /private/features.npz --out /private/report.json
+```
+
+The report includes luminance RMSE, signed-gradient identification, target cosine similarity,
+top-1 and top-k identification and the fraction of distractors outranked. Cosine ties within
+`1e-12` share credit, with half credit in pairwise comparisons. Here chance is 1/6 for top-1,
+5/6 for top-5 and 1/2 for pairwise comparisons.
+
+For several participants, list one input and reference pair per person with the same protocol
+and held-out gallery. The cohort statistics weight repetitions equally within an identity,
+then identities equally within a participant, then participants equally. The 95% intervals
+resample participants together across conditions, holding the gallery fixed. A single
+participant receives no interval. A negative neural-minus-control RMSE favours the neural
+prediction. For the other metrics, positive differences favour it.
+
+Luminance quantiles check the evaluation procedure only. Confirm encoder independence and
+data provenance separately. Semantic identification and performance on human data remain
+unverified. Complete blinded review separately.
+
+#### Blinded image review
+
 From the repository root, with NumPy, SciPy and Pillow installed, use the native MCP executable
 next to Analyze. Choose a new private review directory outside the repository.
 
