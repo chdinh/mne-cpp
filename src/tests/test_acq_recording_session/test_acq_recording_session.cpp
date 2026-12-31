@@ -62,6 +62,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <span>
 #include <string>
 #include <thread>
@@ -335,11 +336,13 @@ void TestRecordingSession::preservesSourceLabels()
     tb.ticksPerSecond = 1000;
     tb.lock = ClockLockState::PhaseLocked;
     tb.ticksPerSample = 100;
+    tb.sampleAlignment = 4; // only output pulses must be block-aligned
     constexpr std::int64_t origin = (std::int64_t{1} << 54);
     tb.originTick = origin - 1; // one millisecond before EEG, not distinguishable in double
     streams[0].setTimebase(tb);
     tb.originTick = origin;
     tb.ticksPerSample = 1;
+    tb.sampleAlignment = 1;
     streams[1].setTimebase(tb);
     ClockModel clock;
     clock.anchorHostNs = 1'000'000'000;
@@ -372,6 +375,7 @@ void TestRecordingSession::preservesSourceLabels()
     source->commit(1000);
     receiver->commit(10);
     const Annotation::Extras extras{{"client_id", std::string("operator")}, {"trace_id", std::string("trial-42")}};
+    MNE_COMPARE(session->annotate(std::numeric_limits<std::uint64_t>::max() - 2, 3, "overflow").code(), StreamErrorCode::InvalidParameter);
     MNE_VERIFY(session->annotate(701, 161, "operator note", extras).ok());
     source->finish();
     receiver->finish();
@@ -400,6 +404,8 @@ void TestRecordingSession::preservesSourceLabels()
     }
     const auto events = rows(dir / "sub-01_ses-1_task-task_events.tsv");
     MNE_COMPARE(events.size(), 3u);
+    MNE_COMPARE(std::string(BIDSTSVFile::value(events[0], "sample")), std::string("2"));
+    MNE_COMPARE(std::string(BIDSTSVFile::value(events[1], "sample")), std::string("6"));
     MNE_COMPARE(std::string(BIDSTSVFile::value(events[0], "trial_type")), std::string("target"));
     MNE_COMPARE(std::string(BIDSTSVFile::value(events[0], "value")), std::string("1"));
     MNE_COMPARE(std::string(BIDSTSVFile::value(events[1], "trial_type")), std::string("n/a"));

@@ -159,29 +159,24 @@ struct RecordingSession::Impl
     std::size_t eventStream = 0;
     std::atomic<bool> stopped{false};
 
-    /** The sample of stream @p to at or after the instant of sample @p sample of the event stream. */
-    std::uint64_t map_onset(std::size_t to, std::uint64_t sample) const
+    /** Map both boundaries with one clock snapshot, including instantaneous events. */
+    StreamExpected<SampleRange> mapEvent(std::size_t to, const RecorderEvent& event) const
     {
-        const SampleStream& from = streams[eventStream];
-        if (const auto exact = map_sample_exact(from.timebase(), streams[to].timebase(), sample, 0, SampleRounding::Ceil)) {
-            return *exact;
+        if (event.duration > std::numeric_limits<std::uint64_t>::max() - event.sample) {
+            return StreamErrorCode::InvalidParameter;
         }
-        return map_sample(from.clock(), streams[to].clock(), sample);
-    }
-
-    /** The samples of stream @p to within the span [sample, sample + duration) of the event stream. */
-    std::uint64_t map_duration(std::size_t to, std::uint64_t sample, std::uint64_t duration) const
-    {
-        if (duration == 0) {
-            return 0;
+        const auto end = event.sample + event.duration;
+        const auto& from = streams[eventStream];
+        const auto a = from.timebase();
+        const auto b = streams[to].timebase();
+        if (a.domain && a.domain == b.domain && a.lock == ClockLockState::PhaseLocked && b.lock == ClockLockState::PhaseLocked) {
+            // Every acquired input sample counts. The device's output pulse
+            // scheduling alignment has no bearing on the event's onset.
+            return map_range_exact(a, b, event.sample, end);
         }
-        const SampleStream& from = streams[eventStream];
-        if (const auto range = map_range_exact(from.timebase(), streams[to].timebase(), sample, sample + duration)) {
-            return range->end - range->first;
-        }
-        const std::uint64_t first = map_sample(from.clock(), streams[to].clock(), sample);
-        const std::uint64_t end = map_sample(from.clock(), streams[to].clock(), sample + duration);
-        return end > first ? end - first : 0;
+        const auto source = from.clock();
+        const auto target = streams[to].clock();
+        return SampleRange{map_sample(source, target, event.sample), map_sample(source, target, end)};
     }
 };
 
@@ -306,10 +301,14 @@ StreamError RecordingSession::stop()
         }
         StreamRecorder& recorder = d.recorders[i];
         for (const RecorderEvent& e : events) {
-            const std::uint64_t sample = d.map_onset(i, e.sample);
-            const std::uint64_t duration = d.map_duration(i, e.sample, e.duration);
-            const StreamError mapped = e.text ? recorder.annotate(sample, duration, e.description, e.extras)
-                                              : recorder.addEvent({sample, static_cast<std::uint32_t>(std::min<std::uint64_t>(duration, UINT32_MAX)), e.code});
+            const auto range = d.mapEvent(i, e);
+            if (!range) {
+                if (error.ok()) {
+                    error = range.error();
+                }
+                continue;
+            }
+            const auto mapped = recorder.queueEvent({range->first, range->end - range->first, e.code, e.description, e.text, e.extras});
             if (!mapped.ok() && error.ok()) {
                 error = mapped;
             }

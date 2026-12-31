@@ -256,7 +256,8 @@ public:
      * @param[in] description   The annotation's text.
      *
      * @param[in] extras   Per-annotation FIFF metadata, such as a control client and trace ID.
-     * @return Success, or InvalidState (not recording, or the annotations are written already).
+     * @return Success, InvalidParameter if the event end exceeds the sample index range,
+     *         or InvalidState (not recording, or the annotations are written already).
      */
     StreamError annotate(std::uint64_t sample, std::uint64_t duration, std::string description, Annotation::Extras extras = {});
 
@@ -267,7 +268,8 @@ public:
      *
      * @param[in] event   Stream sample index, duration in samples, and code (labelled by StreamInfo::eventLabels).
      *
-     * @return Success, or InvalidState (not recording, or the annotations are written already).
+     * @return Success, InvalidParameter if the event end exceeds the sample index range,
+     *         or InvalidState (not recording, or the annotations are written already).
      */
     StreamError addEvent(const StreamEvent& event);
 
@@ -291,6 +293,9 @@ public:
 
 private:
     friend class RecordingSession;
+    // A mapped event can span more than UINT32_MAX samples of a faster stream.
+    StreamError queueEvent(RecorderEvent event);
+
     // The stream supplying event labels can differ from the stream supplying samples.
     static StreamExpected<StreamRecorder> startBids(const SampleStream& stream, const BIDSPath& bids,
                                                     const StreamRecorderOptions& options, const std::shared_ptr<const StreamInfo>& eventInfo,

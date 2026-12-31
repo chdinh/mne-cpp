@@ -22,9 +22,9 @@
  * The events are shared: those of one stream (RecordingSessionOptions::eventStream, by default the first) and the
  * annotations of annotate() go into every modality, each on its own samples. Event codes and trial labels are
  * those of the event stream, even if a receiving device uses the same codes for other conditions.
- * A stream in the same PhaseLocked clock domain gets them exactly through map_sample_exact()
- * (the first of its samples at or after the event's instant) and
- * map_range_exact() (the samples of the event's span), integer arithmetic only (T2.15); other streams through their
+ * A stream in the same PhaseLocked clock domain gets them through map_range_exact() on the acquired samples
+ * (T2.15). Both endpoints round up to the next sample, independent of output scheduling alignment.
+ * Other streams receive events through their
  * clock models (map_sample()). The other modalities receive them when the session stops, before their files are
  * closed, so until then (and after a crash) only the event stream's file holds them.
  *

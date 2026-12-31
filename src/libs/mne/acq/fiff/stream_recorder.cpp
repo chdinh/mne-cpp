@@ -1155,20 +1155,19 @@ StreamExpected<std::uint64_t> StreamRecorder::setPaused(bool paused)
 
 StreamError StreamRecorder::annotate(std::uint64_t sample, std::uint64_t duration, std::string description, Annotation::Extras extras)
 {
-    if (!m_pImpl || !m_pImpl->recording.load(std::memory_order_acquire)) {
-        return StreamError(StreamErrorCode::InvalidState, "the recorder does not record");
-    }
-    std::lock_guard<std::mutex> lock(m_pImpl->notesMutex);
-    if (m_pImpl->annotationsWritten) {
-        return StreamError(StreamErrorCode::InvalidState, "the annotations of the recording are written already");
-    }
-    m_pImpl->pending.push_back({sample, duration, 0, std::move(description), true, std::move(extras)});
-    return {};
+    return queueEvent({sample, duration, 0, std::move(description), true, std::move(extras)});
 }
 
 //=============================================================================================================
 
 StreamError StreamRecorder::addEvent(const StreamEvent& event)
+{
+    return queueEvent({event.sample, event.duration, event.code, {}, false, {}});
+}
+
+//=============================================================================================================
+
+StreamError StreamRecorder::queueEvent(RecorderEvent event)
 {
     if (!m_pImpl || !m_pImpl->recording.load(std::memory_order_acquire)) {
         return StreamError(StreamErrorCode::InvalidState, "the recorder does not record");
@@ -1177,8 +1176,16 @@ StreamError StreamRecorder::addEvent(const StreamEvent& event)
     if (m_pImpl->annotationsWritten) {
         return StreamError(StreamErrorCode::InvalidState, "the annotations of the recording are written already");
     }
-    m_pImpl->pending.push_back({event.sample, event.duration, event.code, m_pImpl->label(event.code), false});
-    m_pImpl->statEvents.fetch_add(1, std::memory_order_relaxed);
+    if (event.duration > std::numeric_limits<std::uint64_t>::max() - event.sample) {
+        return StreamError(StreamErrorCode::InvalidParameter, "event end exceeds the sample index range");
+    }
+    if (!event.text) {
+        if (event.description.empty()) {
+            event.description = m_pImpl->label(event.code);
+        }
+        m_pImpl->statEvents.fetch_add(1, std::memory_order_relaxed);
+    }
+    m_pImpl->pending.push_back(std::move(event));
     return {};
 }
 
