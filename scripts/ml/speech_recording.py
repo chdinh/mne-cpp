@@ -55,3 +55,20 @@ def _extract(raw, plan, allow_intracranial):
     if plan["training"]["end"] > held_out["begin"]:
         raise ValueError("Use a separate later test block on the same sensor clock")
     return ("meg" if kind in ("mag", "grad") else kind), units[kind], rate, training, held_out
+
+
+def recorded_cues(path, channel, held, codes):
+    """Return original onset samples and integer codes at changes to prespecified stimulus values."""
+    with mne.io.read_raw(path, preload=False, verbose=False) as raw:
+        if (channel not in raw.ch_names or channel in raw.info["bads"]
+                or raw.get_channel_types(picks=[channel]) != ["stim"]):
+            raise ValueError("Choose a good stimulus channel for the recorded cues")
+        # Include the preceding sample so a sustained pulse cannot become a new cue at the block edge.
+        start = max(0, held["begin"] - raw.first_samp - 1)
+        values = raw.get_data(picks=[channel], start=start, stop=held["end"] - raw.first_samp)[0]
+        if (not np.isfinite(values).all() or (values < 0).any() or (values >= 2**31).any()
+                or not np.equal(values, np.floor(values)).all()):
+            raise ValueError("Stimulus channel must contain finite nonnegative integer codes")
+        changes = np.flatnonzero(np.diff(values, prepend=0) != 0)
+        return [(int(raw.first_samp + start + i), int(values[i])) for i in changes
+                if raw.first_samp + start + i >= held["begin"] and values[i] in codes]

@@ -4,9 +4,47 @@
 """Independent rank, lag support, transcript and source-cluster checks."""
 
 import json
+from pathlib import Path
+import tempfile
 import unittest
 
-from scripts.ml.check_speech_retrieval import EXAMPLE, intervals, reference, verify
+import mne
+import numpy as np
+from scipy.io import wavfile
+
+from scripts.ml.check_speech_retrieval import EXAMPLE, from_recording, intervals, reference, verify
+
+
+def example(folder):
+    """Known +1 sample response to a calibration sequence and two distinct fixed clips."""
+    rate, first = 100, 1020
+    data = np.zeros((2, 200))
+    rng = np.random.default_rng(413)
+    gallery = []
+    for i, size in enumerate((100, 10, 10)):
+        code = 40 + i
+        amplitude = rng.integers(10, 20000, size=size, dtype=np.int16)
+        pcm = np.repeat(amplitude, 80) * rng.choice([-1, 1], size=size*80)
+        path = folder / f"{i}.wav"
+        wavfile.write(path, 8000, pcm.astype(np.int16))
+        begin = 0 if i else 1030
+        row = dict(code=code, speaker=i // 2, utterance=50+i, source_audio=60+i, wav=path.name,
+                   anchors=[[begin, 0], [begin+size, size*80]])
+        if i:
+            gallery.append(row)
+        else:
+            training = dict(row, begin=1030, end=1130)
+        for t in ((10,), (140, 160), (150,))[i]:
+            data[1, t:t+2] = code
+            data[0, t+1:t+size] = amplitude[:-1] * 1e-10
+    raw = mne.io.RawArray(data, mne.create_info(["Cz", "STI 014"], rate, ["eeg", "stim"]),
+                          first_samp=first, verbose=False)
+    recording = folder / "test_raw.fif"
+    raw.save(recording, fmt="double", verbose=False)
+    plan = dict(listener=5, channels=["Cz"], stim_channel="STI 014", window_samples=10, max_drift_ppm=0, k=1,
+                training=training, held_out=dict(begin=1160, end=1190), gallery=gallery,
+                queries=[dict(begin=t, utterance=u) for t, u in [(1160, 51), (1170, 52), (1180, 51)]])
+    return recording, plan
 
 
 class SpeechRetrievalTest(unittest.TestCase):
@@ -14,6 +52,24 @@ class SpeechRetrievalTest(unittest.TestCase):
         self.data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
         self.spec = self.data["retrieval"]
         self.params = dict(first_lag=1, last_lag=1, warmup=1, ridge=2e-12)
+
+    def test_cue_alignment_and_held_out_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            path, plan = example(folder)
+            data = from_recording(path, plan, folder, self.params)
+            result = reference(data, self.params)
+            self.assertTrue(result["retrieval"]["same_listener"])
+            self.assertEqual(result["retrieval"]["ranks"], [1, 1, 1])
+            self.assertEqual(result["retrieval"]["retrieved_utterances"], [51, 52, 51])
+            np.testing.assert_allclose(result["retrieval"]["target_correlations"], 1., rtol=0, atol=1e-14)
+            plan["queries"][0]["begin"] += 1
+            with self.assertRaisesRegex(ValueError, "onsets"):
+                from_recording(path, plan, folder, self.params)
+            plan["queries"][0]["begin"] -= 1
+            plan["gallery"][1]["wav"] = plan["gallery"][0]["wav"]
+            with self.assertRaisesRegex(ValueError, "reuse"):
+                from_recording(path, plan, folder, self.params)
 
     def test_pinned_scenario(self):
         result = reference(self.data, self.params)

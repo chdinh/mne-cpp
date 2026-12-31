@@ -18,10 +18,10 @@ from scipy.io import wavfile
 
 if __package__:
     from .run_decoding import run
-    from .speech_recording import read_sensor_blocks
+    from .speech_recording import read_sensor_blocks, recorded_cues
 else:
     from run_decoding import run
-    from speech_recording import read_sensor_blocks
+    from speech_recording import read_sensor_blocks, recorded_cues
 
 
 def load_source(meta, path):
@@ -46,19 +46,7 @@ def check_cues(path, plan):
     channel = cues["channel"]
     held = plan["held_out"]
     labels = plan["attention"]["intervals"]
-    with mne.io.read_raw(path, preload=False, verbose=False) as raw:
-        if (channel not in raw.ch_names or channel in raw.info["bads"]
-                or raw.get_channel_types(picks=[channel]) != ["stim"]):
-            raise ValueError("Choose a good stimulus channel for the attention cues")
-        # Include the preceding sample so a sustained pulse cannot become a new cue at the block edge.
-        start = max(0, held["begin"] - raw.first_samp - 1)
-        values = raw.get_data(picks=[channel], start=start, stop=held["end"] - raw.first_samp)[0]
-        if (not np.isfinite(values).all() or (values < 0).any() or (values >= 2**31).any()
-                or not np.equal(values, np.floor(values)).all()):
-            raise ValueError("Attention cue channel must contain finite nonnegative integer codes")
-        changes = np.flatnonzero(np.diff(values, prepend=0) != 0)
-        observed = [(int(raw.first_samp + start + i), int(values[i])) for i in changes
-                    if raw.first_samp + start + i >= held["begin"] and values[i] in (cues["A"], cues["B"])]
+    observed = recorded_cues(path, channel, held, {cues["A"], cues["B"]})
     expected = [(row["begin"], cues[row["attended"]]) for row in labels]
     if observed != expected:
         raise ValueError("Attention intervals do not match the recorded cue onsets and codes")
@@ -86,12 +74,16 @@ def from_recording(path, plan, training, a, b):
 
 
 def align(source, block, rate, bound):
+    """Align a PCM source to a sensor block."""
+    return align_source(source, block["begin"], len(block["data"][0]), rate, bound)
+
+
+def align_source(source, begin, n, rate, bound):
     """Compute an independent piecewise integral of squared amplitude on PCM frame edges."""
     if (type(source["sfreq"]) is not int or not 1000 <= source["sfreq"] <= 384000
             or not 0 < rate <= source["sfreq"] or type(bound) not in (int, float) or not 0 <= bound <= 10000):
         raise ValueError("Check sensor rate, 1000–384000 Hz audio rate and 0–10000 ppm drift bound")
     pcm = np.frombuffer(base64.b64decode(source["pcm16_le"], validate=True), dtype="<i2")
-    n = len(block["data"][0])
     pairs = source["anchors"]
     if (not isinstance(pairs, list) or not 2 <= len(pairs) <= n+1 or not 0 < len(pcm) <= 2**23
             or not all(isinstance(pair, list) and len(pair) == 2 and
@@ -99,7 +91,7 @@ def align(source, block, rate, bound):
         raise ValueError("Use integer boundary pairs for each nonempty audio source")
     anchors = np.asarray(pairs, dtype=np.int64)
     x, y = anchors.T
-    if (x[0] != block["begin"] or x[-1] != block["begin"] + n or y[0] < 0 or y[-1] > len(pcm)
+    if (x[0] != begin or x[-1] != begin + n or y[0] < 0 or y[-1] > len(pcm)
             or np.any(np.diff(x) <= 0) or np.any(np.diff(y) <= 0)):
         raise ValueError("Measured boundaries must increase and cover the block")
     times = (x - x[0]) / rate

@@ -5,17 +5,21 @@
 """Independently verify lagged speech retrieval, transcript errors and source-cluster intervals."""
 
 import argparse
+import base64
+import hashlib
 import json
 from pathlib import Path
 
 import numpy as np
 
 if __package__:
-    from .check_speech_pcm import verify
+    from .check_speech_pcm import align_source, load_source, selected_digest, verify
+    from .speech_recording import read_sensor_blocks, recorded_cues
     from .run_decoding import run
     from .score_speech_listening import edits
 else:
-    from check_speech_pcm import verify
+    from check_speech_pcm import align_source, load_source, selected_digest, verify
+    from speech_recording import read_sensor_blocks, recorded_cues
     from run_decoding import run
     from score_speech_listening import edits
 
@@ -28,6 +32,66 @@ def identifier(value):
     if type(value) is not int or not 0 <= value < 2**32:
         raise ValueError("Use unsigned 32-bit listener, utterance, sound source, speaker and token IDs")
     return value
+
+
+def from_recording(path, plan, folder, params):
+    """Align a private single-listener recording with a fixed, independently measured clip gallery."""
+    listener = identifier(plan["listener"])
+    length = plan["window_samples"]
+    training, test = plan["training"], plan["held_out"]
+    gallery = plan["gallery"]
+    _, unit, rate, train, held = read_sensor_blocks(path, plan)
+    if (type(length) is not int or not 3 <= length <= test["end"]-test["begin"] or len(gallery) < 2
+            or len(gallery)*(test["end"]-test["begin"]) > 16777216):
+        raise ValueError("Check gallery size and common window_samples against the held-out block")
+    items = [training, *gallery]
+    codes = {identifier(row["utterance"]): row["code"] for row in items}
+    if (len(codes) != len(items) or len(set(codes.values())) != len(items)
+            or not all(type(v) is int and 0 < v < 2**31 for v in codes.values())):
+        raise ValueError("Use distinct utterance IDs and a unique positive trigger code per utterance")
+    queries = plan["queries"]
+    expected = [(q["begin"], codes[q["utterance"]]) for q in queries]
+    for block, events in ((training, [(training["begin"], training["code"])]), (test, expected)):
+        if recorded_cues(path, plan["stim_channel"], block, set(codes.values())) != events:
+            raise ValueError("Utterance IDs and onsets must match the recorded stimulus transitions")
+    full_sources = {}
+    selected = set()
+    rows = []
+    envelopes = []
+    for i, row in enumerate(items):
+        source_id = identifier(row["source_audio"])
+        meta = dict(source_audio=source_id, anchors=row["anchors"])
+        source = load_source(meta, folder / row["wav"])
+        begin, samples = (0, length) if i else (train["begin"], len(train["data"][0]))
+        rms, _ = align_source(source, begin, samples, rate, plan["max_drift_ppm"])
+        digest = hashlib.sha256(base64.b64decode(source["pcm16_le"], validate=True)).hexdigest()
+        clip = selected_digest(source)
+        if full_sources.setdefault(digest, source_id) != source_id or clip in selected:
+            raise ValueError("Do not reuse selected PCM or assign one recording to different source IDs")
+        selected.add(clip)
+        envelopes.append(rms)
+        rows.append(dict(utterance=row["utterance"], source_audio=source_id, speaker=identifier(row["speaker"])))
+    first, last, warm = (params[k] for k in ("first_lag", "last_lag", "warmup"))
+    start = warm + max(0, -first)
+    stop = len(envelopes[0]) - max(0, last)
+    if first > last or warm < 0 or stop - start < 3 or length - start - max(0, last) < 3:
+        raise ValueError("Each clip needs three valid frames after trimming warmup and lag context")
+    # Use only the sensor samples and targets supporting complete calibration windows.
+    offsets = np.mean(np.asarray(train["data"])[:, start+first:stop+last], axis=1, keepdims=True)
+    for block in (train, held):
+        block["data"] = (np.asarray(block["data"]) - offsets).tolist()
+    valid = envelopes[0][start:stop]
+    if np.ptp(valid) == 0:
+        raise ValueError("Calibration RMS is constant on the training support")
+    train["envelope"] = (envelopes[0] - valid.mean()).tolist()
+    held["candidates"] = [envelope.tolist() for envelope in envelopes[1:]]
+    retrieval = dict(training=rows[0], training_listener=listener, test_listener=listener,
+                     gallery=rows[1:], queries=queries, k=plan["k"])
+    data = dict(schema="mne-analyze/speech-envelope-1", unit=unit, sfreq=rate, training=train,
+                held_out=held, retrieval=retrieval)
+    if "transcripts" in plan:
+        data["transcripts"] = plan["transcripts"]
+    return data
 
 
 def transcripts(data, targets, winners, groups):
@@ -205,7 +269,10 @@ def intervals(retrieval, draws, seed):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, default=EXAMPLE, help="Aligned JSON, default synthetic fixture")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--input", type=Path, help="Aligned JSON, default synthetic fixture")
+    source.add_argument("--raw", type=Path, help="Local recording with a stimulus channel")
+    parser.add_argument("--plan", type=Path, help="Measured calibration and utterance playback plan for --raw")
     parser.add_argument("--first-lag", type=int, default=1)
     parser.add_argument("--last-lag", type=int, default=1)
     parser.add_argument("--warmup", type=int, default=1)
@@ -215,11 +282,26 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--mcp", type=Path, help="Local mne_mcp beside mne_analyze")
     mode.add_argument("--result", type=Path, help="Saved app.job result")
+    mode.add_argument("--prepare", type=Path, help="New private folder for a native Analyze manifest")
     args = parser.parse_args()
     try:
-        data = json.loads(args.input.read_text(encoding="utf-8"))
+        if bool(args.raw) != bool(args.plan):
+            parser.error("Provide --raw and --plan together")
         params = dict(first_lag=args.first_lag, last_lag=args.last_lag, warmup=args.warmup, ridge=args.ridge)
+        if args.raw:
+            plan = json.loads(args.plan.read_text(encoding="utf-8"))
+            data = from_recording(args.raw, plan, args.plan.parent, params)
+        else:
+            data = json.loads((args.input or EXAMPLE).read_text(encoding="utf-8"))
         expected = reference(data, params)
+        if args.prepare:
+            payload = json.dumps(data, allow_nan=False).encode("utf-8")
+            if len(payload) > 16 * 1024**2:
+                parser.error("Choose shorter intervals to fit Analyze's 16 MiB limit")
+            args.prepare.mkdir(mode=0o700, parents=True, exist_ok=False)
+            (args.prepare / "speech-retrieval.json").write_bytes(payload)
+            print("Prepared speech-retrieval.json. Keep the aligned recording private.")
+            raise SystemExit(0)
         if args.mcp:
             result = run(args.mcp.resolve(strict=True), data, params, "analyze.decode.speech_envelope")
         else:

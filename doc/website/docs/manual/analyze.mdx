@@ -1543,6 +1543,52 @@ Intervals are unavailable for fewer than two sources. Treat these as descriptive
 for this listener pairing, without inferring uncertainty across listeners or comparing
 overlapping speaker groups as independent samples.
 
+#### Retrieve clips from one listener's recording
+
+For a single listener with a stimulus channel, supply `--raw` and `--plan` instead of `--input`.
+The example plan uses 100 Hz EEG and mono 8 kHz PCM16 clips. All WAV paths refer to the
+plan's directory. The short windows illustrate timing and are not a recommended study duration.
+
+```json
+{
+  "listener": 5, "channels": ["Cz"], "stim_channel": "STI 014",
+  "window_samples": 10, "k": 1, "max_drift_ppm": 0,
+  "training": {
+    "begin": 1030, "end": 1130, "code": 40, "utterance": 50, "speaker": 0,
+    "source_audio": 60, "wav": "0.wav", "anchors": [[1030, 0], [1130, 8000]]
+  },
+  "held_out": {"begin": 1160, "end": 1190},
+  "gallery": [
+    {"code": 41, "utterance": 51, "speaker": 0, "source_audio": 61,
+     "wav": "1.wav", "anchors": [[0, 0], [10, 800]]},
+    {"code": 42, "utterance": 52, "speaker": 1, "source_audio": 62,
+     "wav": "2.wav", "anchors": [[0, 0], [10, 800]]}
+  ],
+  "queries": [
+    {"begin": 1160, "utterance": 51},
+    {"begin": 1170, "utterance": 52},
+    {"begin": 1180, "utterance": 51}
+  ]
+}
+```
+
+```sh
+python scripts/ml/check_speech_retrieval.py --raw listener_raw.fif --plan utterances.json --mcp /path/to/mne_mcp
+```
+
+Use absolute acquisition samples for both blocks, the calibration anchors and the query onsets.
+Each gallery clip has its own measured clock relative to clip onset, starting at sensor offset
+zero and ending at `window_samples`. In each pair the second index is the WAV frame boundary.
+All repetitions must use the same measured alignment. Review the actual presentation log,
+playback timing and source identities independently. The check matches the unique trigger code
+for each clip at every onset. It rejects bad intervals and repeated PCM selections.
+Keep the same source ID for clips from one recording, including crops and transformed copies.
+
+Sensor offsets and the calibration target mean use only complete training lag windows.
+Use `--prepare` with a new private directory instead of `--mcp` to save a file for Analyze.
+Apply the same lags, warmup and penalty when decoding. For a different test listener use the
+aligned JSON form with distinct listener IDs.
+
 #### Score phoneme and word sequences
 
 The same fixture supplies an optional `transcripts` object. Its `gallery` contains one reference
