@@ -31,3 +31,10 @@ target_link_libraries(test_scan_imagery PRIVATE mne_scan_core)
 mne_add_test(test_scan_imagery LABELS unit TIMEOUT 30)
 
 set_target_properties(${PROJECT_NAME} test_scan_imagery test_scan_p300 test_scan_frames_things_eeg PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE)
+
+if(TARGET mne_scan_ui)
+    add_executable(test_scan_preview test_scan_preview.cpp)
+    target_link_libraries(test_scan_preview PRIVATE mne_scan_ui)
+    mne_add_test(test_scan_preview LABELS unit TIMEOUT 30)
+    set_target_properties(test_scan_preview PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE)
+endif()

@@ -122,6 +122,7 @@ ScanFrameSchedule::Frame ScanFrameSchedule::submit(Time now, Source source, cons
     m_frame = {index, m_next, now, request.event, request.sample, status, {}};
     if (status == Status::OnTime || status == Status::Late) {
         m_frame.visual = request.visual;
+        m_lastRefresh = now;
         *m_next += m_period;
         m_frame.responseEnd = m_next;
         m_responded = false;
@@ -129,6 +130,31 @@ ScanFrameSchedule::Frame ScanFrameSchedule::submit(Time now, Source source, cons
         m_next.reset();
     }
     return m_frame;
+}
+
+//=============================================================================================================
+
+ScanFrameSchedule::Visual ScanFrameSchedule::refresh(Time now, Source source) noexcept
+{
+    if (!m_next) {
+        return {};
+    }
+    if (source != Source::Ready) {
+        static_cast<void>(stop(now));
+        return {};
+    }
+    if (!m_frame.responseEnd) {
+        return {}; // Armed, waiting for the first submission.
+    }
+    const auto* gauge = std::get_if<Gauge>(&m_frame.visual);
+    const auto* cursor = std::get_if<Cursor>(&m_frame.visual);
+    if (now < m_lastRefresh || now >= *m_frame.responseEnd ||
+        (gauge && now - gauge->decided > m_maxAge) || (cursor && now - cursor->decided > m_maxAge)) {
+        static_cast<void>(stop(now));
+        return {};
+    }
+    m_lastRefresh = now;
+    return m_frame.visual;
 }
 
 //=============================================================================================================

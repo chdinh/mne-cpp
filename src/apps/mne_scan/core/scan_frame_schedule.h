@@ -154,6 +154,15 @@ public:
      */
     [[nodiscard]] Frame submit(Time now, Source source, const Request& request) noexcept;
 
+    /**
+     * Recheck the active slot before every paint, including repeated paints.
+     * Submit the next slot before refreshing at its deadline. Source faults, time
+     * reversal and expired frames clear the visual and require a fresh operator arm.
+     * @return The current visual or a blank. Never a presentation timestamp.
+     * @since 3.0.0
+     */
+    [[nodiscard]] Visual refresh(Time now, Source source) noexcept;
+
     /** Immediately blank, discard the response window and require a new operator arm. @since 3.0.0 */
     [[nodiscard]] Frame stop(Time now) noexcept;
 
@@ -166,6 +175,7 @@ private:
     std::optional<Time> m_next;
     std::chrono::nanoseconds m_period{};
     std::chrono::nanoseconds m_maxAge{};
+    Time m_lastRefresh{};
     Frame m_frame{};
     bool m_responded = false;
 };

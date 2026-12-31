@@ -63,6 +63,26 @@ in `data` and the inclusive last window sample. The operator gauge maps z-scores
 stale results, missing updates, source loss (empty `data`) and stop blank and disarm the simulation.
 Decision, submission and response times are replay inputs, not measurements of participant display timing.
 
+### Preview frames offscreen
+
+Run `test_scan_preview` to check the actual pixels of numeric cues, alpha gauges,
+motor imagery targets and cursors, and rapid serial visual presentation (RSVP).
+The test uses the software rasterizer. It never opens a window or drives an output.
+
+In Scan UI code, submit a slot to the operator-armed schedule and call
+`scan_frame_preview` with that schedule, the current host time, source status and
+preview dimensions. The result is a fresh `viz::DisplayList`. For RSVP, supply an
+immutable image table indexed by stimulus ID. The preview centres each image
+without changing its aspect ratio. A white cross marks fixation and a teal disc
+marks the target in this preview.
+
+Submit the next slot before its deadline refresh. On every paint the schedule
+checks the source, slot deadline and decision age again. A lost source, expired
+slot, stale score, clock reversal or unavailable image clears the preview to
+black and disarms it. Consume the blank immediately. Never reuse a previous
+display list. The preview provides neither presentation times nor evidence of
+physical display latency.
+
 ### Replay alpha feedback from the command registry
 
 Invoke `scan.alpha.replay` with the example in its registry entry to simulate a quarter-scale gauge

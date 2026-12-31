@@ -9,6 +9,7 @@ project(mne_scan_ui LANGUAGES CXX)
 
 set(SOURCES
     scan_command_model.cpp
+    scan_frame_preview.cpp
     scan_live_data.cpp
     scan_modality_views.cpp
     scan_panels.cpp
@@ -25,6 +26,7 @@ set(SOURCES
 
 set(HEADERS
     scan_command_model.h
+    scan_frame_preview.h
     scan_live_data.h
     scan_modality_views.h
     scan_panels.h
