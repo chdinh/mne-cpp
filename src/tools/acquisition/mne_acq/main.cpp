@@ -43,6 +43,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <limits>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
@@ -132,9 +134,8 @@ StreamExpected<AcquisitionDevice> openSource(const std::string& uri)
 {
     registerSchemes();
     auto device = AcquisitionDevice::open(uri);
-    if (!device) {
-        std::print(stderr, "mne_acq: {}: {}\n", uri, device.error().text());
-    }
+
+
     return device;
 }
 
@@ -150,16 +151,28 @@ void waitUntil(double seconds, Done done)
 
 //=============================================================================================================
 
-int list(double timeout)
+int list(double timeout, const CommandLineParser& parser)
 {
     registerSchemes();
     DeviceRegistry& registry = DeviceRegistry::instance();
+    const auto found = registry.discover(std::chrono::milliseconds(static_cast<long long>(timeout * 1000.0)));
+    if (parser.json_output()) {
+        JSONArray schemes, sources;
+        for (const auto& entry : registry.schemes()) {
+            schemes.append(JSONObject{{"scheme", entry.scheme}, {"description", entry.description}});
+        }
+        for (const auto& device : found) {
+            sources.append(JSONObject{{"uri", device.uri}, {"label", device.label}, {"detail", device.detail}, {"available", device.available}});
+        }
+        parser.print_result(JSONObject{{"command", "list"}, {"schemes", schemes}, {"sources", sources}});
+        return 0;
+    }
     std::print("Schemes:\n");
     for (const DeviceSchemeInfo& scheme : registry.schemes()) {
         std::print("  {:<14} {}\n", scheme.scheme + "://", scheme.description);
     }
     std::print("Sources (searched for {:.1f} s):\n", timeout);
-    const auto found = registry.discover(std::chrono::milliseconds(static_cast<long long>(timeout * 1000.0)));
+
     if (found.empty()) {
         std::print("  none\n");
     }
@@ -171,13 +184,30 @@ int list(double timeout)
 
 //=============================================================================================================
 
-int info(const std::string& uri)
+int info(const std::string& uri, const CommandLineParser& parser)
 {
     auto device = openSource(uri);
     if (!device) {
-        return kRunError;
+        return parser.fail("device", device.error().text(), "Run mne_acq list to see available sources.", kRunError);
     }
     const DeviceDescription description = device->description();
+    if (parser.json_output()) {
+        JSONArray streams;
+        for (const auto& stream : device->streams()) {
+            const auto details = stream.info();
+            if (!details) {
+                return parser.fail("device", "Stream metadata is unavailable.", "Reconnect the source.", kRunError);
+            }
+            JSONArray channels;
+            for (const auto& channel : details->channels) {
+                channels.append(JSONObject{{"name", channel.name}, {"kind", kindName(channel.kind)}, {"unit", unitName(channel)}});
+            }
+            streams.append(JSONObject{{"name", details->name}, {"direction", stream.direction() == StreamDirection::Input ? "input" : "output"}, {"sfreq_hz", details->sfreq}, {"clock_domain", details->clockDomain}, {"format", formatName(details->format)}, {"channels", channels}});
+        }
+        device->close();
+        parser.print_result(JSONObject{{"command", "info"}, {"backend", description.backend}, {"backend_version", description.backendVersion}, {"device", description.device}, {"streams", streams}});
+        return 0;
+    }
     std::print("{}\n  backend   {}{}\n  device    {}\n", description.uri, description.backend,
                description.backendVersion.empty() ? std::string() : " (" + description.backendVersion + ")", description.device);
     for (const SampleStream& stream : device->streams()) {
@@ -202,16 +232,14 @@ int record(const std::string& uri, std::filesystem::path path, double duration, 
     if (bids) {
         std::error_code error;
         if (std::filesystem::exists(path, error) || error) {
-            std::print(stderr, "mne_acq: choose a new BIDS dataset folder\n");
-            return kUsageError;
+            return parser.fail("usage", "Choose a new BIDS dataset folder.", {}, kUsageError);
         }
     } else if (!format.empty()) {
         const std::string extension = format == "fiff" ? ".fif" : format == "brainvision" ? ".vhdr"
                                                                                           : "." + format;
         if ((extension != ".fif" && extension != ".vhdr" && extension != ".edf" && extension != ".bdf" && extension != ".xdf" && extension != ".snirf") ||
             (path.has_extension() && to_lower(utf8_from_path(path.extension())) != extension)) {
-            std::print(stderr, "mne_acq: unknown format or conflicting file extension: {} ({})\n", format, utf8_from_path(path));
-            return kUsageError;
+            return parser.fail("usage", "Unknown format or conflicting file extension.", {}, kUsageError);
         }
         if (!path.has_extension()) {
             path.replace_extension(extension);
@@ -222,7 +250,7 @@ int record(const std::string& uri, std::filesystem::path path, double duration, 
     }
     auto device = openSource(uri);
     if (!device) {
-        return kRunError;
+        return parser.fail("device", device.error().text(), "Run mne_acq list to see available sources.", kRunError);
     }
     std::vector<SampleStream> streams;
     const std::string extension = to_lower(utf8_from_path(path.extension()));
@@ -240,8 +268,7 @@ int record(const std::string& uri, std::filesystem::path path, double duration, 
         }
     }
     if (streams.empty()) {
-        std::print(stderr, "mne_acq: no matching input stream\n");
-        return kRunError;
+        return parser.fail("acquisition", "No matching input stream.", {}, kRunError);
     }
     RecordingSession session;
     StreamRecorder single;
@@ -251,8 +278,7 @@ int record(const std::string& uri, std::filesystem::path path, double duration, 
         options.devices.assign(streams.size(), device->description());
         auto started = RecordingSession::start(streams, BIDSPath(path, parser.value("subject"), parser.value("session"), parser.value("task")), options);
         if (!started) {
-            std::print(stderr, "mne_acq: {}\n", started.error().text());
-            return kRunError;
+            return parser.fail("acquisition", started.error().text(), {}, kRunError);
         }
         session = std::move(*started);
     } else {
@@ -261,14 +287,12 @@ int record(const std::string& uri, std::filesystem::path path, double duration, 
         options.stimChannel = extension == ".fif";
         auto started = StreamRecorder::start(streams.front(), path, options);
         if (!started) {
-            std::print(stderr, "mne_acq: {}: {}\n", utf8_from_path(path), started.error().text());
-            return kRunError;
+            return parser.fail("acquisition", started.error().text(), {}, kRunError);
         }
         single = std::move(*started);
     }
     if (const StreamError started = device->start(); !started.ok()) {
-        std::print(stderr, "mne_acq: {}\n", started.text());
-        return kRunError;
+        return parser.fail("acquisition", started.text(), {}, kRunError);
     }
     const std::size_t count = bids ? streams.size() : 1;
     const auto recorder = [&](std::size_t i) -> const StreamRecorder& {
@@ -286,18 +310,27 @@ int record(const std::string& uri, std::filesystem::path path, double duration, 
     });
     device->close();
     const StreamError stopped = bids ? session.stop() : single.stop();
+    JSONArray recordings;
     for (std::size_t i = 0; i < count; ++i) {
         const auto stats = recorder(i).stats();
         const auto files = recorder(i).files();
+        if (parser.json_output()) {
+            JSONArray paths;
+            for (const auto& file : files) {
+                paths.append(utf8_from_path(file));
+            }
+            recordings.append(JSONObject{{"files", paths}, {"samples", static_cast<std::int64_t>(stats.samples)}, {"lost", static_cast<std::int64_t>(stats.lost)}, {"events", static_cast<std::int64_t>(stats.events)}, {"sfreq_hz", streams[i].info()->sfreq}});
+            continue;
+        }
         std::print("Recorded {} samples ({} lost) and {} events to {} file(s):\n", stats.samples, stats.lost, stats.events, files.size());
         for (const auto& file : files) {
             std::print("  {}\n", utf8_from_path(file));
         }
     }
     if (!stopped.ok()) {
-        std::print(stderr, "mne_acq: {}\n", stopped.text());
-        return kRunError;
+        return parser.fail("acquisition", stopped.text(), {}, kRunError);
     }
+    parser.print_result(JSONObject{{"command", "record"}, {"recordings", recordings}});
     return 0;
 }
 
@@ -313,11 +346,10 @@ struct Block
 
 /** Hands every block of @p reader to @p sink until the duration (0: none), the end of the source or Ctrl+C. */
 template<typename Sink>
-int pump(AcquisitionDevice& device, StreamReader& reader, double duration, Sink sink)
+int pump(AcquisitionDevice& device, StreamReader& reader, double duration, const CommandLineParser& parser, Sink sink)
 {
     if (const StreamError started = device.start(); !started.ok()) {
-        std::print(stderr, "mne_acq: {}\n", started.text());
-        return kRunError;
+        return parser.fail("acquisition", started.text(), {}, kRunError);
     }
     const std::size_t channels = reader.channelCount();
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(duration);
@@ -327,7 +359,10 @@ int pump(AcquisitionDevice& device, StreamReader& reader, double duration, Sink 
     while (!ended && !g_interrupted.load() && (duration <= 0.0 || std::chrono::steady_clock::now() < deadline)) {
         auto view = reader.acquire(1, 100ms);
         if (!view) {
-            ended = view.error().code() != StreamErrorCode::Timeout;
+            if (view.error().code() != StreamErrorCode::Timeout && view.error().code() != StreamErrorCode::EndOfStream) {
+                return parser.fail("read", view.error().text(), "Check the stream connection.", kRunError);
+            }
+            ended = view.error().code() == StreamErrorCode::EndOfStream;
             continue;
         }
         block.samples = view->sampleCount();
@@ -336,20 +371,25 @@ int pump(AcquisitionDevice& device, StreamReader& reader, double duration, Sink 
         const StreamError decoded = decode(*view, StridedMatrixRef<double>::columnMajor(block.values.data(), channels, block.samples));
         static_cast<void>(reader.release(*view));
         if (!decoded.ok()) {
-            std::print(stderr, "mne_acq: {}\n", decoded.text());
-            return kRunError;
+            return parser.fail("acquisition", decoded.text(), {}, kRunError);
         }
-        sink(block);
+        if (const auto sent = sink(block); !sent.ok()) {
+            return parser.fail("publish", sent.text(), "Check the stream destination.", kRunError);
+        }
         published += block.samples;
     }
     device.close();
-    std::print("Published {} samples\n", published);
+    if (parser.json_output()) {
+        parser.print_result(JSONObject{{"command", "stream"}, {"protocol", parser.is_set("lsl") ? "lsl" : "brainflow"}, {"samples", static_cast<std::int64_t>(published)}});
+    } else {
+        std::print("Published {} samples\n", published);
+    }
     return 0;
 }
 
 //=============================================================================================================
 
-int streamLsl(AcquisitionDevice& device, StreamReader& reader, const std::string& name, double duration)
+int streamLsl(AcquisitionDevice& device, StreamReader& reader, const std::string& name, double duration, const CommandLineParser& parser)
 {
     const auto streamInfo = reader.stream().info();
     const std::size_t channels = streamInfo->channels.size();
@@ -357,11 +397,13 @@ int streamLsl(AcquisitionDevice& device, StreamReader& reader, const std::string
     mne::LSLStreamOutlet outlet(mne::LSLStreamInfo(name.empty() ? streamInfo->name : name, type,
                                                    static_cast<int>(channels), streamInfo->sfreq,
                                                    mne::LSLChannelFormat::Float32, device.description().uri));
-    std::print("Publishing {} as LSL stream \"{}\" ({} channels, {:g} Hz, float32)\n", device.description().uri,
-               outlet.info().name(), channels, streamInfo->sfreq);
-    std::fflush(stdout);
+    if (!parser.json_output()) {
+        std::print("Publishing {} as LSL stream \"{}\" ({} channels, {:g} Hz, float32)\n", device.description().uri,
+                   outlet.info().name(), channels, streamInfo->sfreq);
+        std::fflush(stdout);
+    }
     std::vector<std::vector<float>> chunk;
-    return pump(device, reader, duration, [&](const Block& block) {
+    return pump(device, reader, duration, parser, [&](const Block& block) {
         chunk.assign(block.samples, std::vector<float>(channels));
         for (std::size_t s = 0; s < block.samples; ++s) {
             for (std::size_t c = 0; c < channels; ++c) {
@@ -369,12 +411,13 @@ int streamLsl(AcquisitionDevice& device, StreamReader& reader, const std::string
             }
         }
         outlet.push_chunk(chunk);
+        return StreamError{};
     });
 }
 
 //=============================================================================================================
 
-int streamBrainFlow(AcquisitionDevice& device, StreamReader& reader, const std::string& target, int board, double duration)
+int streamBrainFlow(AcquisitionDevice& device, StreamReader& reader, const std::string& target, int board, double duration, const CommandLineParser& parser)
 {
     const std::size_t colon = target.find(':');
     const std::string address = target.substr(0, colon);
@@ -382,8 +425,7 @@ int streamBrainFlow(AcquisitionDevice& device, StreamReader& reader, const std::
     const int port = colon == std::string::npos ? 0 : to_int(std::string_view(target).substr(colon + 1)).value_or(0);
     const int first = to_int(address.substr(0, address.find('.'))).value_or(0);
     if (first < 224 || first > 239 || port <= 0 || port > 65535) {
-        std::print(stderr, "mne_acq: --brainflow-multicast needs a multicast address:port, e.g. 225.1.1.1:6677\n");
-        return kUsageError;
+        return parser.fail("usage", "Use a multicast address and port, e.g. 225.1.1.1:6677.", {}, kUsageError);
     }
     // STREAMING_BOARD reads packets of BRAINFLOW_BATCH_SIZE samples (default 3), so both sides must agree.
     const char* batchText = std::getenv("BRAINFLOW_BATCH_SIZE");
@@ -391,17 +433,18 @@ int streamBrainFlow(AcquisitionDevice& device, StreamReader& reader, const std::
     const std::size_t batch = batchEnv > 1 && batchEnv < 100 ? static_cast<std::size_t>(batchEnv) : 3;
     auto streamer = BrainFlowStreamer::open(std::to_string(board), address, static_cast<std::uint16_t>(port), batch);
     if (!streamer) {
-        std::print(stderr, "mne_acq: {}\n", streamer.error().text());
-        return kRunError;
+        return parser.fail("acquisition", streamer.error().text(), {}, kRunError);
     }
 
     const auto streamInfo = reader.stream().info();
     const std::size_t channels = streamInfo->channels.size();
     const std::size_t mapped = std::min(channels, streamer->eeg_rows().size());
-    std::print("Publishing {} in BrainFlow's format to {} as board {} ({}): channels 1-{} of {} on its EEG rows, volts "
-               "as microvolts, {} samples per packet\n",
-               device.description().uri, target, board, streamer->board_name(), mapped, channels, batch);
-    std::fflush(stdout);
+    if (!parser.json_output()) {
+        std::print("Publishing {} in BrainFlow's format to {} as board {} ({}): channels 1-{} of {} on its EEG rows, volts "
+                   "as microvolts, {} samples per packet\n",
+                   device.description().uri, target, board, streamer->board_name(), mapped, channels, batch);
+        std::fflush(stdout);
+    }
 
     std::vector<double> scale(mapped, 1.0);
     for (std::size_t c = 0; c < mapped; ++c) {
@@ -411,7 +454,7 @@ int streamBrainFlow(AcquisitionDevice& device, StreamReader& reader, const std::
     }
     std::vector<double> eeg(mapped);
     double t0 = -1.0;
-    return pump(device, reader, duration, [&](const Block& block) {
+    return pump(device, reader, duration, parser, [&](const Block& block) {
         if (t0 < 0.0) {
             t0 = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count() -
                 static_cast<double>(block.first) / streamInfo->sfreq;
@@ -420,8 +463,11 @@ int streamBrainFlow(AcquisitionDevice& device, StreamReader& reader, const std::
             for (std::size_t c = 0; c < mapped; ++c) {
                 eeg[c] = block.values[s * channels + c] * scale[c];
             }
-            static_cast<void>(streamer->push(eeg, 0.0, t0 + static_cast<double>(block.first + s) / streamInfo->sfreq));
+            if (auto sent = streamer->push(eeg, 0.0, t0 + static_cast<double>(block.first + s) / streamInfo->sfreq); !sent.ok()) {
+                return sent;
+            }
         }
+        return StreamError{};
     });
 }
 
@@ -464,6 +510,22 @@ int main(int argc, char* argv[])
     parser.add_option({{"window"}, "Visible time window of view in seconds (default 10).", "s", "10"});
     parser.add_option({{"screenshot"}, "PNG of the view window when it closes (view).", "file", ""});
     // It acquires from devices and records: acquisition goes through MNE Scan, observe-only for agents (D23)
+    const JSONObject text{{"type", "string"}};
+    const JSONObject count{{"type", "integer"}, {"minimum", 0}};
+    const JSONObject number{{"type", "number"}};
+    const auto rows = [](const JSONObject& fields) {
+        return JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "object"}, {"properties", fields}, {"required", JSONArray::from_string_list(fields.keys())}}}};
+    };
+    const auto channels = rows({{"name", text}, {"kind", text}, {"unit", text}});
+    const auto streams = rows({{"name", text}, {"direction", text}, {"sfreq_hz", number}, {"clock_domain", text}, {"format", text}, {"channels", channels}});
+    const auto recordings = rows({{"files", JSONObject{{"type", "array"}, {"items", text}}}, {"samples", count}, {"lost", count}, {"events", count}, {"sfreq_hz", number}});
+    const auto sources = rows({{"uri", text}, {"label", text}, {"detail", text}, {"available", JSONObject{{"type", "boolean"}}}});
+    const auto schemes = rows({{"scheme", text}, {"description", text}});
+    const auto branch = [&](const char* command, JSONObject fields) {
+        fields.insert("command", JSONObject{{"type", "string"}, {"const", command}});
+        return JSONObject{{"type", "object"}, {"properties", fields}, {"required", JSONArray::from_string_list(fields.keys())}};
+    };
+    parser.add_json_option(JSONObject{{"type", "object"}, {"oneOf", JSONArray{branch("list", {{"schemes", schemes}, {"sources", sources}}), branch("info", {{"backend", text}, {"backend_version", text}, {"device", text}, {"streams", streams}}), branch("record", {{"recordings", recordings}}), branch("stream", {{"protocol", text}, {"samples", count}}), branch("view", {{"window_s", number}})}}});
     parser.set_effects({"acquire", "record", "write_file"});
     parser.process(argc, argv, "mne_acq", MNE_CPP_VERSION);
 
@@ -471,61 +533,64 @@ int main(int argc, char* argv[])
     const std::string command = args.empty() ? std::string() : args[0];
     const std::optional<double> timeout = to_double(parser.value("timeout"));
     const std::optional<double> duration = to_double(parser.value("duration"));
-    if (!timeout || *timeout < 0.0 || !duration || *duration < 0.0) {
-        std::print(stderr, "mne_acq: --timeout and --duration need non-negative seconds\n");
-        return kUsageError;
+    if (!timeout || !std::isfinite(*timeout) || *timeout * 1000.0 >= static_cast<double>(std::numeric_limits<long long>::max()) || *timeout < 0.0 || !duration || !std::isfinite(*duration) || *duration < 0.0) {
+        return parser.fail("usage", "Specify finite, non-negative timeout and duration in seconds.", {}, kUsageError);
     }
     std::signal(SIGINT, onInterrupt);
     std::signal(SIGTERM, onInterrupt);
 
     if (command == "list" && args.size() == 1) {
-        return list(*timeout);
+        return list(*timeout, parser);
     }
     if (command == "info" && args.size() == 2) {
-        return info(args[1]);
+        return info(args[1], parser);
     }
     if (command == "record" && args.size() == 3) {
         return record(args[1], path_from_utf8(args[2]), *duration, parser);
     }
     if (command == "stream" && args.size() == 2) {
         if (parser.is_set("lsl") == parser.is_set("brainflow-multicast")) {
-            std::print(stderr, "mne_acq: stream needs one output, --lsl or --brainflow-multicast\n");
-            return kUsageError;
+            return parser.fail("usage", "Choose one output with --lsl or --brainflow-multicast.", {}, kUsageError);
         }
         const std::optional<int> board = to_int(parser.value("master-board"));
         if (!board) {
-            std::print(stderr, "mne_acq: --master-board needs a BrainFlow board id\n");
-            return kUsageError;
+            return parser.fail("usage", "Specify a numeric BrainFlow board id.", {}, kUsageError);
         }
         auto device = openSource(args[1]);
         if (!device) {
-            return kRunError;
+            return parser.fail("device", device.error().text(), "Run mne_acq list to see available sources.", kRunError);
         }
         auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
         if (!reader) {
-            std::print(stderr, "mne_acq: {}\n", reader.error().text());
-            return kRunError;
+            return parser.fail("acquisition", reader.error().text(), {}, kRunError);
         }
-        return parser.is_set("lsl") ? streamLsl(*device, *reader, parser.value("name"), *duration)
-                                    : streamBrainFlow(*device, *reader, parser.value("brainflow-multicast"), *board, *duration);
+        return parser.is_set("lsl") ? streamLsl(*device, *reader, parser.value("name"), *duration, parser)
+                                    : streamBrainFlow(*device, *reader, parser.value("brainflow-multicast"), *board, *duration, parser);
     }
     if (command == "view" && args.size() == 2) {
         const std::optional<double> window = to_double(parser.value("window"));
-        if (!window || *window <= 0.0) {
-            std::print(stderr, "mne_acq: --window needs positive seconds\n");
-            return kUsageError;
+        if (!window || !std::isfinite(*window) || *window <= 0.0) {
+            return parser.fail("usage", "Specify a positive finite view window in seconds.", {}, kUsageError);
         }
 #if defined(MNE_ACQ_VIEW)
         auto device = openSource(args[1]);
         if (!device) {
-            return kRunError;
+            return parser.fail("device", device.error().text(), "Run mne_acq list to see available sources.", kRunError);
         }
         std::fflush(stderr);
-        return runAcqView(argc, argv, *device, *window, *duration, parser.value("screenshot"));
+        const int result = runAcqView(argc, argv, *device, *window, *duration, parser.value("screenshot"));
+        if (result != 0) {
+            return parser.fail("view", "The acquisition window failed.", "Check the display and source.", result);
+        }
+        parser.print_result(JSONObject{{"command", "view"}, {"window_s", *window}});
+        return 0;
 #else
-        std::print(stderr, "mne_acq: view is unavailable: this build has no display library (mne_viz_sdl or mne_viz_qt)\n");
-        return kRunError;
+        return parser.fail("acquisition", "View is unavailable. Use a display-enabled build.", {}, kRunError);
+
 #endif
+    }
+    if (parser.json_output()) {
+        return parser.fail("usage", "Choose list, info, record, stream or view. Run mne_acq --help for the arguments.");
     }
     std::print(stderr, "{}\n", parser.help_text("mne_acq"));
     return kUsageError;

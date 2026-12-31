@@ -348,6 +348,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                          "--sigma", "0.3", "--check", "--fif", "head-reduced-bem.fif"],
         "mne_make_movie": ["--stcin", "activity", "--label", "lh.lateral.label", "--label", "lh.both.label",
                            "--labelout", "courses.txt", "--tstep", "0.004"],
+        "mne_acq": ["info", "synthetic://?eeg=2&sfreq=200"],
         "mne_anonymize": ["--in", "private-raw.fif", "--out", "clean-raw.fif", "--verbose"],
         "mne_dipole_fit": ["--meas", str(point / "point-ave.fif"), "--eeg", "--tmin", "0", "--tmax", "10",
                            "--bmin", "-10", "--bmax", "-5", "--dip", "fitted.dip", "--bdip", "fitted.bdip"],
@@ -505,6 +506,7 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         "mne_make_movie": {"files": ["courses.txt"], "frames": 0, "hemispheres": [], "first_sample": 0,
                            "last_sample": 1, "step_samples": 1, "labels": ["lh.lateral.label", "lh.both.label"],
                            "matched_vertices": [1, 2]},
+        "mne_acq": {"command": "info", "backend": "synthetic"},
         "mne_anonymize": {"parts": 1, "contains_mri": False, "input_deleted": False, "in_place": False},
         "mne_dipole_fit": {"files": ["fitted.dip", "fitted.bdip"], "coordinate_frame": "head", "fits": 2,
                            "moment_unit": "A m"},
@@ -550,6 +552,14 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
     for key, value in expected[name].items():
         if result[key] != value:
             return f"{key}: expected {value!r}, got {result[key]!r}"
+    if name == "mne_acq":
+        streams = result["streams"]
+        if (len(streams) != 1 or streams[0]["direction"] != "input" or streams[0]["sfreq_hz"] != 200
+                or streams[0]["format"] != "float32"
+                or [(c["name"], c["kind"], c["unit"]) for c in streams[0]["channels"]] != [
+                    ("EEG 001", "EEG", "V"), ("EEG 002", "EEG", "V"), ("STI 014", "stim", "")]):
+            return "the requested 200 Hz synthetic EEG and stimulus channels differ from the stream description"
+        return None
     if name == "mne_anonymize":
         original = (work / "private-raw.fif").read_bytes()
         cleaned = (work / "clean-raw.fif").read_bytes()

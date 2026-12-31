@@ -195,12 +195,24 @@ void TestMneAcqToolOracle::infoDescribesFiffChannels()
     MNE_VERIFY2(info.exitCode == 0, (info.out + info.err));
     MNE_VERIFY2(info.out.contains(std::format("float64, {} Hz", kinds.value(std::string("sfreq")).to_double())), info.out);
     const mne::JSONArray channels = kinds.value(std::string("channels")).to_array();
+    const auto structured = runTool({"--json", "info", fixtureUri("acq_kinds_raw.fif")});
+    MNE_VERIFY2(structured.exitCode == 0, structured.err);
+    const auto result = mne::JSONDocument::from_json(structured.out).object();
+    const auto stream = result["streams"][0].to_object();
+    MNE_COMPARE(stream["sfreq_hz"].to_double(), kinds["sfreq"].to_double());
+    const auto ordered = stream["channels"].to_array();
+    MNE_COMPARE(ordered.size(), channels.size());
+    std::size_t row = 0;
     MNE_COMPARE(channels.size(), 8);
     for (const auto& value : channels) {
         const mne::JSONObject channel = value.to_object();
         const std::string name = channel.value(std::string("name")).to_std_string();
         const std::string kind = kindLabel(channel.value(std::string("type")).to_std_string());
         const std::string unit = unitLabel(channel.value(std::string("unit")).to_int(), channel.value(std::string("unit_mul")).to_int());
+        MNE_COMPARE(ordered[row]["name"].to_std_string(), name);
+        MNE_COMPARE(ordered[row]["unit"].to_std_string(), unit);
+        MNE_COMPARE(ordered[row]["kind"].to_std_string(), kind);
+        ++row;
         MNE_VERIFY2(hasLine(info.out, std::format("  {} ", name), kind, unit), (name + std::string(": ") + info.out));
     }
 
@@ -228,6 +240,17 @@ void TestMneAcqToolOracle::recordKeepsFiffEvents()
     const ToolResult record = runTool({std::string("record"), fixtureUri("acq_kinds_raw.fif", "?realtime=0"), path});
     MNE_VERIFY2(record.exitCode == 0, (record.out + record.err));
     MNE_VERIFY2(record.out.contains(std::format("Recorded {} samples (0 lost) and {} events", samples, events)), record.out);
+    const auto second = mne::utf8_from_path(dir.file_path("structured_raw.fif"));
+    const auto structured = runTool({"--json", "record", fixtureUri("acq_kinds_raw.fif", "?realtime=0"), second});
+    MNE_VERIFY2(structured.exitCode == 0, structured.err);
+    const auto result = mne::JSONDocument::from_json(structured.out).object();
+    const auto recorded = result["recordings"][0].to_object();
+    MNE_COMPARE(recorded["samples"].to_int(), samples);
+    MNE_COMPARE(recorded["lost"].to_int(), 0);
+    MNE_COMPARE(recorded["events"].to_int(), static_cast<int>(events));
+    MNE_COMPARE(recorded["sfreq_hz"].to_double(), kinds["sfreq"].to_double());
+    MNE_VERIFY(std::filesystem::equivalent(mne::path_from_utf8(recorded["files"][0].to_std_string()), mne::path_from_utf8(second)));
+    MNE_VERIFY(runTool({"--json", "list", "--timeout", "1e90"}).exitCode != 0);
 }
 
 //=============================================================================================================

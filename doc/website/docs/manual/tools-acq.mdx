@@ -6,6 +6,23 @@ sidebar_position: 11
 
 # mne_acq
 
+## Verify the source before recording
+
+```bash
+mne_acq info "synthetic://?eeg=2&sfreq=200" --json
+mne_acq record "synthetic://?eeg=2&sfreq=200" demo_raw.fif --duration 5 --json
+```
+
+Check the ordered channel names, units, clock domain and sampling frequency
+in `streams`. This example requests two EEG channels in volts and a stimulus
+channel at 200 Hz. The recording result lists output files, sample and event
+counts and lost samples for each stream. Check `lost` before using the data.
+
+With `--json`, each command writes one result on success. `list` reports
+available schemes and discovered sources. `stream` counts samples passed to
+the selected publisher. It cannot confirm delivery to a receiver. `view`
+returns the requested window in seconds after the window closes.
+
 ## Overview
 
 `mne_acq` lists, inspects, records and re-publishes acquisition sources from the command line. A source is
