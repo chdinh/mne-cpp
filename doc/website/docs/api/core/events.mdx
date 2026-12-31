@@ -144,7 +144,39 @@ Finds the trigger events of a stimulus channel, like mne.find_events.
 
 **Returns:**
 
-- *[Expected](/docs/api/base/expected)&lt; [Events](/docs/api/core/events) &gt;* — The events, which may be none, or why there are none: NotFound if the channel is missing, Io if its data cannot be read.
+- *[Expected](/docs/api/base/expected)&lt; [Events](/docs/api/core/events) &gt;* — The events, which may be none, or why there are none: NotFound if the channel is missing, Io if its data cannot be read, Format if a code is not an integer in the 32-bit signed range.
+
+---
+
+### find_events_in(raw, stim_channel, start, count, mask, leading_edge)
+
+Finds changes in a contiguous interval of a stimulus channel.
+
+Sample numbers in the result are absolute. Reads in blocks, carrying the previous code across block boundaries. Compares the first requested sample with its predecessor if present. A code held at the beginning of a recording does not create an onset.
+
+**Parameters:**
+
+- **raw** : *const [Raw](/docs/api/core/raw) &*
+  [`Recording`](/docs/api/mna/recording) to read.
+
+- **stim_channel** : *std::string_view*
+  Channel name, matched as in `find_events()`.
+
+- **start** : *std::size_t*
+  Zero-based offset from the first stored sample.
+
+- **count** : *std::size_t*
+  Number of samples to search.
+
+- **mask** : *unsigned int*
+  Bitwise AND mask for each signed integer code.
+
+- **leading_edge** : *bool*
+  Select only changes from zero to a nonzero code. False selects every change.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [Events](/docs/api/core/events) &gt;* — Event triples [sample, before, after], or InvalidArgument for an empty or out-of-range interval, NotFound for a missing channel, Io for a read failure or Format for a non-integer or out-of-range code.
 
 ---
 

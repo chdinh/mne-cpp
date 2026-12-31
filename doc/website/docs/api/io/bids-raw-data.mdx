@@ -175,7 +175,7 @@ Clears all data members and resets to invalid state.
 Read a BIDS dataset from disk.
 
 Static factory that orchestrates reading of:
-[`Raw`](/docs/api/core/raw) data file via the appropriate format reader (EDF, BrainVision, …)
+A single FIFF file, EDF, BDF or BrainVision recording via `read_raw()`. `Raw::read_samples()` reads calibrated windows lazily. Its start is relative to the first stored sample.
 
 
 *_channels.tsv → channel types, units, bad-channel marking
@@ -234,7 +234,7 @@ Create the appropriate format reader for a given file extension.
 
 **Returns:**
 
-- *std::unique_ptr&lt; [RawReader](/docs/api/io/raw-reader) &gt;* — Shared pointer to the reader, or nullptr if unsupported.
+- *std::unique_ptr&lt; [RawReader](/docs/api/io/raw-reader) &gt;* — An owned EDF/BDF or BrainVision reader. FIFF uses [`Raw`](/docs/api/core/raw) directly.
 
 ---
 

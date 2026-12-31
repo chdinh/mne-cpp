@@ -95,11 +95,28 @@ Close the TCP connection to the outlet.
 
 Check whether new samples are available in the internal buffer.
 
-Also performs a non-blocking read from the TCP socket to collect any pending data.
+If the buffer holds no complete sample, poll the TCP socket without blocking.
 
 **Returns:**
 
 - *bool* — True if at least one complete sample is available.
+
+---
+
+### wait_for_samples(timeout)
+
+Wait for at least one complete sample without consuming it.
+
+After the outlet disconnects, drain buffered samples before handling the end of the stream.
+
+**Parameters:**
+
+- **timeout** : *std::chrono::milliseconds*
+  Maximum wait in milliseconds. Zero polls once.
+
+**Returns:**
+
+- *[StreamError](/docs/api/acq/stream-error)* — Success, Timeout, EndOfStream, DeviceIo for malformed or truncated samples, or InvalidParameter for a negative or unrepresentable socket timeout.
 
 ---
 

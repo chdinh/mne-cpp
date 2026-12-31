@@ -19,7 +19,7 @@ class mne::BrainVisionReader
 
 The [`BrainVisionReader`](/docs/api/io/brain-vision-reader) reads BrainVision file triplets (.vhdr/.vmrk/.eeg) and exposes them through the [`RawReader`](/docs/api/io/raw-reader) interface.
 
-BrainVision is the most common format for iEEG (sEEG/ECoG) recordings in BIDS datasets. The format stores data as little-endian binary (INT_16, INT_32, or IEEE_FLOAT_32), either MULTIPLEXED (channels interleaved per time point) or VECTORIZED (channels contiguous).
+BrainVision is the most common format for iEEG (sEEG/ECoG) recordings in BIDS datasets. The format stores data as little-endian binary (INT_16, UINT_16, INT_32 or IEEE_FLOAT_32), either MULTIPLEXED (channels interleaved per time point) or VECTORIZED (channels contiguous).
 
 ```cpp title="src/examples/ex_bids/main.cpp"
 BrainVisionReader brainVision;
@@ -160,6 +160,14 @@ Read a segment of raw data.
 **Returns:**
 
 - *const std::vector&lt; [BrainVisionMarker](/docs/api/io/brain-vision-marker) &gt; &* — Markers in file order; empty if no marker file was parsed.
+
+---
+
+### annotations()
+
+**Returns:**
+
+- *[Annotations](/docs/api/core/annotations)* — Marker annotations in acquisition seconds. The initial New Segment sets the measurement date and is omitted. Later segments remain visible.
 
 ---
 

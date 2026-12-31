@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10475 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10478 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -284,6 +284,7 @@ Index of 10475 public class members (functions, variables, typedefs, enums) acro
 - **annotation_selection_enabled** `[fn]` in [TraceView](/docs/api/viz/trace-view)
 - **annotationColorsRef** `[fn]` in [BrainSurface](/docs/api/viz/brain-surface)
 - **annotations** `[var]` in [BrainSurfaceStreams](/docs/api/viz/brain-surface-streams) — RGBA bytes per vertex: annotation colour.
+- **annotations** `[fn]` in [BrainVisionReader](/docs/api/io/brain-vision-reader)
 - **annotations** `[fn]` in [EEGLABReader](/docs/api/io/eeglab-reader)
 - **annotations** `[var]` in [EpochsFile](/docs/api/io/epochs-file) — The annotations of the epochs (onsets relative to orig_time).
 - **annotations** `[fn]` in [HEDAnnotations](/docs/api/core/hed-annotations)
@@ -2919,6 +2920,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **find_closest_on_surface** `[fn]` in [SurfaceProjector](/docs/api/fwd/surface-projector) — Projects a set of points r on the [`FreeSurferSurface`](/docs/api/fs/free-surfer-surface).
 - **find_closest_on_surface_approx** `[fn]` in [MeshSurface](/docs/api/fwd/mesh-surface) — For each point, find the closest point on the surface using neighborhood-restricted search.
 - **find_events** `[fn]` in [Events](/docs/api/core/events) — Finds the trigger events of a stimulus channel, like mne.find_events.
+- **find_events_in** `[fn]` in [Events](/docs/api/core/events) — Finds changes in a contiguous interval of a stimulus channel.
 - **find_evoked** `[fn]` in [EvokedSet](/docs/api/core/evoked-set) — fiff_find_evoked
 - **find_installed** `[fn]` in [Launcher](/docs/api/engine/launcher)
 - **find_node** `[fn]` in [PipelineGraph](/docs/api/mna/pipeline-graph)
@@ -6887,7 +6889,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **readDefinitionFile** `[fn]` in [ChannelDerivation](/docs/api/channels/channel-derivation) — Read derivation rules from an MNE-C derivation text file (the input of mne_make_derivations).
 - **readDir** `[var]` in [MRReadoutHeader](/docs/api/acq/mr-readout-header) — ISMRMRD read_dir: physical direction of the readout axis.
 - **readEpochs** `[fn]` in [Epochs](/docs/api/core/epochs) — Read the epochs from a raw file based on provided events.
-- **reader** `[var]` in [BIDSRawData](/docs/api/io/bids-raw-data) — The underlying format reader (keeps file open).
+- **reader** `[var]` in [BIDSRawData](/docs/api/io/bids-raw-data) — Independent EDF/BDF or BrainVision cursor for format-specific access.
 - **reader** `[fn]` in [RawReaderSource](/docs/api/io/raw-reader-source)
 - **reader** `[fn]` in [SampleStream](/docs/api/acq/sample-stream) — Attaches a reader (control path; before or after start()).
 - **ReadMode** `[enum]` in [StreamReader](/docs/api/acq/stream-reader) — Consumption mode.
@@ -10257,6 +10259,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **wait_for_fits** `[fn]` in [HeadPositionStream](/docs/api/engine/head-position-stream) — Waits until the fit thread has no posted or running fit.
 - **wait_for_jobs** `[fn]` in [ApplicationFrame](/docs/api/viz/application-frame) — Waits for jobs to end, off the window's thread (whose updates end them); ui.invoke waits so for the commands it started.
 - **wait_for_jobs** `[fn]` in [ApplicationWindow](/docs/api/viz/application-window) — Waits for jobs to end, off the window's thread (whose updates end them); ui.invoke waits so for the commands it started.
+- **wait_for_samples** `[fn]` in [LSLStreamInlet](/docs/api/acq/lsl-stream-inlet) — Wait for at least one complete sample without consuming it.
 - **wait_for_trials** `[fn]` in [ConnectivityStream](/docs/api/engine/connectivity-stream) — Waits until the worker has estimated every trial handed to it.
 - **wait_job** `[fn]` in [Application](/docs/api/viz/application) — Waits for a job to end, off the application's thread (whose updates end it); on that thread it does not wait.
 - **wait_limit** `[fn]` in [Application](/docs/api/viz/application)
