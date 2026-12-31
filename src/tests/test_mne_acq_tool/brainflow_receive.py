@@ -6,7 +6,7 @@
 Usage: brainflow_receive.py ADDRESS PORT MASTER_BOARD SECONDS OUT
 
 OUT holds the number of rows and samples as two int64 values, then the rows x samples
-array in row-major float64. Exit code 2 when BrainFlow is not installed.
+array in row-major float64 and the first packet observation time in UTC seconds. Exit code 2 when BrainFlow is not installed.
 """
 
 import sys
@@ -28,11 +28,16 @@ params.master_board = int(master)
 board = BoardShim(BoardIds.STREAMING_BOARD.value, params)
 board.prepare_session()
 board.start_stream()
-time.sleep(float(seconds))
+deadline = time.monotonic() + float(seconds)
+while time.monotonic() < deadline and board.get_board_data_count() == 0:
+    time.sleep(0.002)
+first_packet = time.time()
+time.sleep(max(0.0, deadline - time.monotonic()))
 data = board.get_board_data()
 board.stop_stream()
 board.release_session()
 with open(out, "wb") as file:
     np.array(data.shape, dtype=np.int64).tofile(file)
     np.ascontiguousarray(data, dtype=np.float64).tofile(file)
+    np.array([first_packet], dtype=np.float64).tofile(file)
 print("OK")

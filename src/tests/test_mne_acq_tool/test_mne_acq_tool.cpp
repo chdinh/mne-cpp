@@ -232,6 +232,9 @@ std::string compareRecording(const std::string& path, const std::string& uri, in
 
 std::filesystem::path python()
 {
+    const auto configured = mne::test::environment_variable("MNE_CPP_TEST_PYTHON");
+    if (!configured.empty())
+        return mne::path_from_utf8(configured);
     const std::filesystem::path exe = mne::test::find_executable("python3");
     return exe.empty() ? mne::test::find_executable("python") : exe;
 }
@@ -256,6 +259,7 @@ public:
     void recordFailsOnUnwritablePath();
     void streamPublishesLsl();
     void streamEndsWithTheSource();
+    void streamPublishesBrainFlow_data();
     void streamPublishesBrainFlow();
     void viewShowsLiveTraces();
     void viewReportsUnwritableScreenshot();
@@ -496,8 +500,16 @@ void TestMneAcqTool::streamEndsWithTheSource()
 
 //=============================================================================================================
 
+void TestMneAcqTool::streamPublishesBrainFlow_data()
+{
+    mne::test::add_column<bool>("replay");
+    mne::test::new_row("synthetic") << false;
+    mne::test::new_row("fiff") << true;
+}
+
 void TestMneAcqTool::streamPublishesBrainFlow()
 {
+    MNE_FETCH(bool, replay);
     const std::filesystem::path exe = python();
     if (exe.empty()) {
         MNE_SKIP("no python");
@@ -505,6 +517,20 @@ void TestMneAcqTool::streamPublishesBrainFlow()
     mne::TemporaryDirectory dir;
     MNE_VERIFY(dir.is_valid());
     const std::string received = mne::utf8_from_path(dir.file_path("brainflow.bin"));
+    // Only multicast synthetic values. Derive the oracle independently from the seed, never from
+    // the replay path under test. Recording the same source also exercises trigger preservation.
+    const std::string live = "synthetic://?eeg=4&sfreq=250&seed=9";
+    const std::string reference = live + "&realtime=0&duration=8";
+    constexpr std::size_t replayBlock = 75;
+    std::string uri = live;
+    if (replay) {
+        const auto path = mne::utf8_from_path(dir.file_path("simulated_raw.fif"));
+        const auto recorded = runTool({"record", reference, path});
+        MNE_VERIFY2(recorded.exitCode == 0, recorded.err);
+        const auto mismatch = compareRecording(path, reference, 2000, 4);
+        MNE_VERIFY2(mismatch.empty(), mismatch);
+        uri = std::format("fiff://{}?block={}", path, replayBlock);
+    }
     // A port of its own per run, so parallel runs on one host do not mix.
     const std::uint16_t portNumber = static_cast<std::uint16_t>(20000 + mne::current_process_id() % 20000);
     const std::string port = std::to_string(portNumber);
@@ -515,7 +541,7 @@ void TestMneAcqTool::streamPublishesBrainFlow()
     MNE_VERIFY(consumer.wait_for_started());
     std::this_thread::sleep_for(1000ms); // the consumer joins the group before the first packet
 
-    const std::string uri = "synthetic://?eeg=4&sfreq=250&seed=9";
+    const auto started = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
     const ToolResult tool = runTool({std::string("stream"), uri,
                                      std::string("--brainflow-multicast"), std::string("225.1.1.1:") + port,
                                      std::string("--duration"), std::string("4")});
@@ -539,7 +565,7 @@ void TestMneAcqTool::streamPublishesBrainFlow()
     const auto count = static_cast<std::size_t>(shape[1]);
     MNE_COMPARE(rows, std::size_t(32));
     MNE_VERIFY2(count >= 250, std::format("{}", count));
-    MNE_COMPARE(static_cast<std::size_t>(bytes.size()), 16 + rows * count * sizeof(double));
+    MNE_COMPARE(static_cast<std::size_t>(bytes.size()), 16 + (rows * count + 1) * sizeof(double));
     std::vector<double> data(rows * count);
     std::memcpy(data.data(), bytes.data() + 16, data.size() * sizeof(double));
     const auto at = [&](std::size_t row, std::size_t sample) {
@@ -547,7 +573,7 @@ void TestMneAcqTool::streamPublishesBrainFlow()
     };
 
     // STREAMING_BOARD joins mid-stream: locate its first sample by the EEG rows (microvolts), then compare all.
-    const Source source = readSource(uri + "&realtime=0&duration=30");
+    const Source source = readSource(reference);
     const std::size_t channels = source.names.size();
     MNE_COMPARE(channels, std::size_t(5));
     const std::size_t total = source.values.size() / channels;
@@ -564,6 +590,15 @@ void TestMneAcqTool::streamPublishesBrainFlow()
         offset = same ? s : total;
     }
     MNE_VERIFY2(offset < total, "the first received sample is not in the source");
+    MNE_VERIFY(at(30, 0) >= started);
+    if (replay) {
+        // A replay block cannot arrive until all of its samples have been acquired. Stamping
+        // sample zero when publishing the block shifts its timestamps by the full 300 ms.
+        double firstPacket = 0;
+        std::memcpy(&firstPacket, bytes.data() + 16 + data.size() * sizeof(double), sizeof(double));
+        const double lastInBlock = at(30, 0) + static_cast<double>(replayBlock - 1 - offset % replayBlock) / 250.0;
+        MNE_VERIFY2(firstPacket >= lastInBlock, std::format("block ends {} s after reception", lastInBlock - firstPacket));
+    }
     int markers = 0;
     for (std::size_t i = 0; i < count; ++i) {
         const std::size_t sample = offset + i;
@@ -637,4 +672,4 @@ void TestMneAcqTool::viewReportsUnwritableScreenshot()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneAcqTool, MNE_TEST(usageErrors), MNE_TEST(listShowsSchemesAndSources), MNE_TEST(infoShowsStreamsAndChannels), MNE_TEST(infoFailsOnBadUri), MNE_TEST(recordWritesTheSource), MNE_TEST(recordFormats), MNE_TEST(recordStopsOnTerminate), MNE_TEST(recordFailsOnUnwritablePath), MNE_TEST(streamPublishesLsl), MNE_TEST(streamEndsWithTheSource), MNE_TEST(streamPublishesBrainFlow), MNE_TEST(viewShowsLiveTraces), MNE_TEST(viewReportsUnwritableScreenshot))
+MNE_TEST_MAIN(TestMneAcqTool, MNE_TEST(usageErrors), MNE_TEST(listShowsSchemesAndSources), MNE_TEST(infoShowsStreamsAndChannels), MNE_TEST(infoFailsOnBadUri), MNE_TEST(recordWritesTheSource), MNE_TEST(recordFormats), MNE_TEST(recordStopsOnTerminate), MNE_TEST(recordFailsOnUnwritablePath), MNE_TEST(streamPublishesLsl), MNE_TEST(streamEndsWithTheSource), MNE_TEST_DATA(streamPublishesBrainFlow), MNE_TEST(viewShowsLiveTraces), MNE_TEST(viewReportsUnwritableScreenshot))

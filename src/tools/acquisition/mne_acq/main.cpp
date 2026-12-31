@@ -379,6 +379,7 @@ struct Block
     std::vector<double> values;
     std::size_t samples = 0;
     std::uint64_t first = 0;
+    ClockModel clock;
 };
 
 /** Hands every block of @p reader to @p sink until the duration (0: none), the end of the source or Ctrl+C. */
@@ -404,9 +405,16 @@ int pump(AcquisitionDevice& device, StreamReader& reader, double duration, const
         }
         block.samples = view->sampleCount();
         block.first = view->firstSample();
+        block.clock = view->clock();
+        const auto lost = view->lost();
         block.values.resize(block.samples * channels);
         const StreamError decoded = decode(*view, StridedMatrixRef<double>::columnMajor(block.values.data(), channels, block.samples));
-        static_cast<void>(reader.release(*view));
+        const StreamError released = reader.release(*view);
+        if (!released.ok() || lost != 0) {
+            // An overrun invalidates decoded samples even when decode() succeeded.
+            const auto reason = !released.ok() ? released.text() : std::format("Lost {} samples before sample {}.", lost, block.first);
+            return parser.fail("read", reason, "Reduce the acquisition rate or check the stream destination.", kRunError);
+        }
         if (!decoded.ok()) {
             return parser.fail("acquisition", decoded.text(), {}, kRunError);
         }
@@ -490,17 +498,26 @@ int streamBrainFlow(AcquisitionDevice& device, StreamReader& reader, const std::
         }
     }
     std::vector<double> eeg(mapped);
-    double t0 = -1.0;
+    // Use the physical clock snapshot for this view. A block is published only after its last
+    // sample arrives, so using the publication time for its first sample shifts every timestamp.
+    ClockModel fallback;
+    fallback.sfreq = streamInfo->sfreq;
+    fallback.anchorHostNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    fallback.utcOffsetNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - fallback.anchorHostNs;
     return pump(device, reader, duration, parser, [&](const Block& block) {
-        if (t0 < 0.0) {
-            t0 = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count() -
-                static_cast<double>(block.first) / streamInfo->sfreq;
+        const auto& clock = block.clock.anchorHostNs != 0 || block.clock.utcOffsetNs != 0 ? block.clock : fallback;
+        const double rate = clock.sfreq * clock.rateCorrection;
+        if (!(rate > 0) || !std::isfinite(rate)) {
+            return StreamError{StreamErrorCode::InvalidParameter, "BrainFlow timestamps require a positive finite sampling rate."};
         }
+        const auto utcOffset = clock.utcOffsetNs != 0 ? clock.utcOffsetNs : fallback.utcOffsetNs;
         for (std::size_t s = 0; s < block.samples; ++s) {
             for (std::size_t c = 0; c < mapped; ++c) {
                 eeg[c] = block.values[s * channels + c] * scale[c];
             }
-            if (auto sent = streamer->push(eeg, 0.0, t0 + static_cast<double>(block.first + s) / streamInfo->sfreq); !sent.ok()) {
+            const auto physical = clock.physicalNs(block.first + s);
+            const double timestamp = static_cast<double>((static_cast<long double>(physical) + utcOffset) * 1e-9L);
+            if (auto sent = streamer->push(eeg, 0.0, timestamp); !sent.ok()) {
                 return sent;
             }
         }
