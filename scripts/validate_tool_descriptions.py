@@ -42,6 +42,7 @@ Exit codes
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import json
 import math
@@ -192,6 +193,9 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     raw = str(forward / "fwd_meas.fif")
     preproc = tests / "test_tool_preproc_helpers/data"
     conversion = tests / "test_tool_conversion_extended/data"
+    montage_dir = work / "montage/sub-01/ses-01/eeg"
+    montage_dir.mkdir(parents=True)
+    shutil.copyfile(conversion / "mnecpp_dig.hpts", montage_dir / "head.hpts")
     (work / "noise.ncov").write_text("#!ascii\n0 3 42\n4e-12 1e-12 0\n1e-12 3e-12 0\n0 0 2e-12\n",
                                       encoding="utf-8")
     (work / "epoch-events.txt").write_text("50 0 1\n110 0 1\n200 0 2\n", encoding="utf-8")
@@ -257,6 +261,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                          "--hpi", str(conversion / "synth.hpi"), "--stim", "161", "--out", "kit-raw.fif"],
         "mne_tufts2fiff": ["--raw", str(conversion / "synth.tufts"), "--cal", str(conversion / "synth.cal"),
                            "--elp", str(conversion / "synth.elp"), "--out", "tufts-raw.fif"],
+        "mne_mna_bids_converter": ["pack", "montage", "montage.mna", "--embed"],
         "mne_raw_to_bids": ["--raw", str(tests / "test_io_raw_writer_python/data/mnecpp.edf"),
                             "--bids-root", "dataset", "--subject", "01", "--task", "oddball",
                             "--line-freq", "50", "--events", "STI 014", "--bads", "Fp1"],
@@ -355,6 +360,8 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                          "stim_channels": [161], "device_to_head_available": True},
         "mne_tufts2fiff": {"file": "tufts-raw.fif", "channels": 4, "samples": 250, "sfreq_hz": 10,
                            "sfreq_source": "header", "calibrated_channels": 4, "digitization_points": 4, "fiducials": 3},
+        "mne_mna_bids_converter": {"file": "montage.mna", "command": "pack", "subjects": 1, "recordings": 1,
+                                   "references": 1, "embedded": 1, "extracted": 0, "skipped": 0, "dropped": 0},
         "mne_raw_to_bids": {"datatype": "eeg", "channels": 6, "samples": 4000, "sfreq_hz": 1000,
                             "first_sample": 0, "last_sample": 3999, "events": 4},
         "mne_raw2mat": {"file": "raw.mat", "channels": 5, "samples": 5, "sfreq_hz": 200,
@@ -411,6 +418,14 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
             if len(coords) != 3 or any(not math.isclose(float(x), y * 1000, rel_tol=0, abs_tol=0.051)
                                        for x, y in zip(coords, xyz)):
                 return "hpts coordinates differ from the Neuromag head frame in mm"
+    if name == "mne_mna_bids_converter":
+        project = json.loads(output.read_text(encoding="utf-8"))
+        recording = project["subjects"][0]["sessions"][0]["recordings"][0]
+        entry = recording["files"][0]
+        rel = "sub-01/ses-01/eeg/head.hpts"
+        if entry["path"] != rel or not entry["embedded"] or base64.b64decode(entry["data"], validate=True) != (
+                work / "montage" / rel).read_bytes():
+            return "project did not preserve the path and bytes of the head digitization"
     if name == "mne_raw_to_bids":
         base = "sub-01_task-oddball"
         dataset = work / "dataset"

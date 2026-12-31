@@ -27,10 +27,15 @@ mne_mna_bids_converter <command> [options]
 
 | Option | Description |
 |---|---|
+| `--json` | Report the project path, command, subject and recording counts, file references, embedded files, extracted files, skipped inputs and dropped payloads. |
 | `--embed` | (pack) Embed file data into the output (default for `.mnx`) |
 | `--no-embed` | (pack) Store file references only (default for `.mna`) |
 | `-h, --help` | Show help |
 | `--version` | Show version |
+
+For `extract` the reported project is `project.mna` in the output directory. A missing source or empty embedded payload increments `skipped`. A failed write returns a nonzero exit code. Check the diagnostic before using partially extracted files.
+
+Converting MNX to MNA drops embedded payloads. Extract the files first if you need their contents. An MNA to MNX conversion keeps an unreadable file as an external reference and increments `skipped`. Check these counts before sharing a project.
 
 ## Example
 

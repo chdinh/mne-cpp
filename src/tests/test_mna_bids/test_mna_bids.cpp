@@ -982,6 +982,10 @@ void TestMnaBids::testConverterVersionAndMissingArguments()
         MNE_COMPARE(runConverter({std::string(command), tmp("only-one")}), 1);
     }
     MNE_COMPARE(runConverter({"extract", tmp("missing.mnx"), tmp("x")}), 1);
+    MNE_COMPARE(runConverter({"pack", tmp("missing-directory"), tmp("missing.mna")}), 1);
+    MNE_COMPARE(runConverter({"pack", tmp("missing-directory"), tmp("missing.mna"), "--embed", "--no-embed"}), 1);
+    MNE_COMPARE(runConverter({"pack", tmp("missing-directory"), tmp("missing.mna"), "--unknown"}), 1);
+    MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(tmp("missing.mna"))));
     MNE_COMPARE(runConverter({"convert", tmp("missing.mna"), tmp("x.mnx")}), 1);
 }
 
@@ -1050,9 +1054,9 @@ void TestMnaBids::testConverterExtractReferencesAndFallbacks()
     MNE_VERIFY(make_path(out));
     MNE_VERIFY(write_bytes(out + "/blocker", {}));
     std::string log;
-    MNE_COMPARE(runConverter({"extract", root + "/src/refs.mna", out + "/"}, {}, &log), 0);
-    // An absolute path is its own target, which is not copied onto itself; the blocked file fails as well
-    MNE_VERIFY2(log.contains("Extracted: 6  Skipped: 2"), log);
+    // Both an absolute target and a blocked file must fail visibly. The recoverable files still extract.
+    MNE_COMPARE(runConverter({"extract", root + "/src/refs.mna", out + "/"}, {}, &log), 1);
+    MNE_VERIFY2(log.contains("Extracted: 6  Skipped: 2  Failed: 2"), log);
     MNE_VERIFY2(log.contains("(copy error)"), log);
 
     const auto contents = [](const std::string& path) {
@@ -1071,6 +1075,9 @@ void TestMnaBids::testConverterExtractReferencesAndFallbacks()
     // The sidecar keeps every reference, none embedded
     const Project sidecar = read(out + "/project.mna");
     MNE_COMPARE(sidecar.subjects[0].sessions[0].recordings[0].files.size(), rec.files.size());
+    const auto& extracted = sidecar.subjects[0].sessions[0].recordings[0].files;
+    for (std::size_t k = 0; k < dirs.size(); ++k)
+        MNE_COMPARE(extracted[3 + k].path, std::format("sub-p1/ses-s1/{}/file_{}", dirs[k], k + 1));
     for (const ProjectFileRef& ref : sidecar.subjects[0].sessions[0].recordings[0].files)
         MNE_VERIFY(!ref.embedded && ref.data.empty());
 

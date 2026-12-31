@@ -30,6 +30,8 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <format>
+#include <set>
 #include <optional>
 #include <print>
 #include <string>
@@ -261,12 +263,37 @@ static std::optional<Project> readProject(const std::string& path)
     return std::move(*project);
 }
 
+struct ConversionSummary
+{
+    int subjects = 0;
+    int recordings = 0;
+    int references = 0;
+    int embedded = 0;
+    int extracted = 0;
+    int skipped = 0;
+    int failed = 0;
+    int dropped = 0;
+};
+
 /** Writes @p project to @p path and reports the outcome; returns the exit code. */
-static int writeProject(const Project& project, const std::string& path, const std::string& done)
+static int writeProject(const Project& project, const std::string& path, const std::string& done, ConversionSummary& summary)
 {
     if (const Expected<void> written = MnaFile::write(project, fsPath(path)); !written) {
         Log::critical("failed to write {}", written.error().what());
         return 1;
+    }
+    summary.subjects = static_cast<int>(project.subjects.size());
+    for (const auto& subject : project.subjects) {
+        for (const auto& session : subject.sessions) {
+            for (const auto& recording : session.recordings) {
+                ++summary.recordings;
+                for (const auto& file : recording.files) {
+                    ++summary.references;
+                    if (file.embedded)
+                        ++summary.embedded;
+                }
+            }
+        }
     }
     Log::info("{}", done);
     return 0;
@@ -277,22 +304,41 @@ static UtcTime now()
     return std::chrono::time_point_cast<std::chrono::milliseconds>(std::chrono::system_clock::now());
 }
 
-static int cmdExtract(const std::string& inputPath, const std::string& outputDir)
+// Only write project entries below the selected output directory, including through existing links.
+static bool inside_output(const std::filesystem::path& directory, const std::filesystem::path& file)
+{
+    std::error_code error;
+    const auto root = std::filesystem::weakly_canonical(directory, error);
+    if (error || root.empty())
+        return false;
+    const auto target = std::filesystem::weakly_canonical(file, error);
+    if (error)
+        return false;
+    const auto rel = target.lexically_relative(root);
+    return !rel.empty() && rel != "." && *rel.begin() != "..";
+}
+
+static int cmdExtract(const std::string& inputPath, const std::string& outputDir, ConversionSummary& summary)
 {
     std::optional<Project> read = readProject(inputPath);
     if (!read || read->subjects.empty()) {
         Log::critical("empty project: {}", inputPath);
         return 1;
     }
-    const Project& proj = *read;
-
-    int extracted = 0;
-    int skipped = 0;
-
-    for (const Subject& subj : proj.subjects) {
-        for (const Session& sess : subj.sessions) {
-            for (const Recording& rec : sess.recordings) {
-                for (const ProjectFileRef& ref : rec.files) {
+    Project& proj = *read;
+    auto& extracted = summary.extracted;
+    auto& skipped = summary.skipped;
+    const std::string sidecarPath = dirFilePath(outputDir, "project.mna");
+    makePath(outputDir);
+    std::error_code fileError;
+    if (!inside_output(fsPath(outputDir), fsPath(sidecarPath)) ||
+        std::filesystem::equivalent(fsPath(inputPath), fsPath(sidecarPath), fileError))
+        return 1;
+    std::set<std::string> destinations{cleanPath(sidecarPath)};
+    for (auto& subj : proj.subjects) {
+        for (auto& sess : subj.sessions) {
+            for (auto& rec : sess.recordings) {
+                for (auto& ref : rec.files) {
                     // Build BIDS output path
                     const std::string& refPath = ref.path;
                     std::string relPath = refPath;
@@ -300,14 +346,23 @@ static int cmdExtract(const std::string& inputPath, const std::string& outputDir
                         relPath = bidsBuildRelPath(subj.id, sess.id, ref.role, "file_" + std::to_string(extracted));
 
                     const std::string fullPath = dirFilePath(outputDir, relPath);
+                    if (fsPath(relPath).has_root_path() || !inside_output(fsPath(outputDir), fsPath(fullPath)) ||
+                        !destinations.insert(cleanPath(fullPath)).second ||
+                        std::filesystem::equivalent(fsPath(inputPath), fsPath(fullPath), fileError)) {
+                        Log::critical("Failed: {} (copy error). Choose a unique path inside the extraction directory.", relPath);
+                        ++summary.failed;
+                        continue;
+                    }
 
                     if (ref.embedded && !ref.data.empty()) {
                         makePath(absoluteDirOf(fullPath));
                         if (write_file_bytes(fsPath(fullPath), ref.data)) {
+                            ref.path = relPath;
                             Log::info("  extracted: {}", relPath);
                             ++extracted;
                         } else {
                             Log::critical("Failed: {}", relPath);
+                            ++summary.failed;
                         }
                     } else if (!ref.embedded) {
                         // Copy from source location relative to the project file
@@ -322,6 +377,7 @@ static int cmdExtract(const std::string& inputPath, const std::string& outputDir
                                 ++extracted;
                             } else {
                                 Log::critical("Failed: {} (copy error)", relPath);
+                                ++summary.failed;
                             }
                         } else {
                             Log::warning("Skipped: {} (source not found)", refPath);
@@ -337,8 +393,7 @@ static int cmdExtract(const std::string& inputPath, const std::string& outputDir
     }
 
     // Write a sidecar .mna with non-embedded references pointing into BIDS tree
-    Project outProj = proj;
-    for (Subject& subj : outProj.subjects) {
+    for (Subject& subj : proj.subjects) {
         for (Session& sess : subj.sessions) {
             for (Recording& rec : sess.recordings) {
                 for (ProjectFileRef& ref : rec.files) {
@@ -348,21 +403,20 @@ static int cmdExtract(const std::string& inputPath, const std::string& outputDir
             }
         }
     }
-    outProj.modified = now();
-    const std::string sidecarPath = dirFilePath(outputDir, "project.mna");
-    if (writeProject(outProj, sidecarPath, "  Sidecar written: " + sidecarPath) != 0) {
+    proj.modified = now();
+    if (writeProject(proj, sidecarPath, "  Sidecar written: " + sidecarPath, summary) != 0) {
         return 1;
     }
 
-    Log::info("  Done. Extracted: {}  Skipped: {}", extracted, skipped);
-    return 0;
+    Log::info("  Done. Extracted: {}  Skipped: {}  Failed: {}", extracted, skipped, summary.failed);
+    return summary.failed == 0 ? 0 : 1;
 }
 
 //=============================================================================================================
 // COMMAND: pack
 //=============================================================================================================
 
-static int cmdPack(const std::string& inputDir, const std::string& outputPath, bool embed)
+static int cmdPack(const std::string& inputDir, const std::string& outputPath, bool embed, ConversionSummary& summary)
 {
     // Check if there's an existing project.mna sidecar to use as template
     const std::string sidecarPath = dirFilePath(inputDir, "project.mna");
@@ -376,14 +430,29 @@ static int cmdPack(const std::string& inputDir, const std::string& outputPath, b
         proj = std::move(*sidecar);
         Log::info("  Using existing sidecar: {}", sidecarPath);
 
-        if (embed) {
+        if (!embed) {
+            for (auto& subject : proj.subjects) {
+                for (auto& session : subject.sessions) {
+                    for (auto& recording : session.recordings) {
+                        for (auto& ref : recording.files) {
+                            if (ref.embedded) {
+                                ref.embedded = false;
+                                ref.data.clear();
+                                ++summary.dropped;
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
             // Read file data into each ref
             for (Subject& subj : proj.subjects) {
                 for (Session& sess : subj.sessions) {
                     for (Recording& rec : sess.recordings) {
                         for (ProjectFileRef& ref : rec.files) {
                             const std::string filePath = dirFilePath(inputDir, ref.path);
-                            if (!ref.embed(fsPath(filePath))) {
+                            if (!ref.embedded && !ref.embed(fsPath(filePath))) {
+                                ++summary.skipped;
                                 Log::warning("cannot read {}", filePath);
                             }
                         }
@@ -447,6 +516,7 @@ static int cmdPack(const std::string& inputDir, const std::string& outputPath, b
 
                         if (embed) {
                             if (!ref.embed(fsPath(absPath))) {
+                                ++summary.skipped;
                                 Log::warning("cannot read {}", absPath);
                             }
                         } else {
@@ -476,14 +546,14 @@ static int cmdPack(const std::string& inputDir, const std::string& outputPath, b
     }
 
     proj.modified = now();
-    return writeProject(proj, outputPath, "  Written: " + outputPath);
+    return writeProject(proj, outputPath, "  Written: " + outputPath, summary);
 }
 
 //=============================================================================================================
 // COMMAND: convert
 //=============================================================================================================
 
-static int cmdConvert(const std::string& inputPath, const std::string& outputPath)
+static int cmdConvert(const std::string& inputPath, const std::string& outputPath, ConversionSummary& summary)
 {
     std::optional<Project> read = readProject(inputPath);
     if (!read) {
@@ -504,9 +574,11 @@ static int cmdConvert(const std::string& inputPath, const std::string& outputPat
                         if (!ref.embedded) {
                             const std::string filePath = cleanPath(dirFilePath(projDir, ref.path));
                             if (ref.embed(fsPath(filePath))) {
-                                ref.path = fileNameOf(filePath);
+                                const auto relative = fsPath(ref.path).lexically_normal();
+                                ref.path = relative.has_root_path() || relative.empty() || *relative.begin() == ".." ? fileNameOf(filePath) : cleanPath(ref.path);
                                 Log::info("  embedded: {}", filePath);
                             } else {
+                                ++summary.skipped;
                                 Log::warning("cannot read {}, keeping as reference", filePath);
                             }
                         }
@@ -523,6 +595,8 @@ static int cmdConvert(const std::string& inputPath, const std::string& outputPat
             for (Session& sess : subj.sessions) {
                 for (Recording& rec : sess.recordings) {
                     for (ProjectFileRef& ref : rec.files) {
+                        if (ref.embedded)
+                            ++summary.dropped;
                         ref.embedded = false;
                         ref.data.clear();
                     }
@@ -532,27 +606,12 @@ static int cmdConvert(const std::string& inputPath, const std::string& outputPat
     }
 
     proj.modified = now();
-    return writeProject(proj, outputPath, "  Converted: " + inputPath + " -> " + outputPath);
+    return writeProject(proj, outputPath, "  Converted: " + inputPath + " -> " + outputPath, summary);
 }
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
-
-static void printUsage(std::FILE* out)
-{
-    std::print(out,
-               "Usage: mne_mna_bids_converter <command> [options]\n\n"
-               "Commands:\n"
-               "  extract  <input.mnx|mna> <output_dir>    Extract files to BIDS directory tree\n"
-               "  pack     <bids_dir> <output.mnx|mna>     Import BIDS directory into MNA/MNX project\n"
-               "  convert  <input.mna|mnx> <output.mnx|mna>  Convert between MNA (JSON) and MNX (CBOR)\n"
-               "\nOptions:\n"
-               "  --embed     (pack) Embed file data into the output (default for .mnx)\n"
-               "  --no-embed  (pack) Store file references only (default for .mna)\n"
-               "  -h, --help  Show this help\n"
-               "  --version   Show version\n");
-}
 
 /** @return The command line as --describe-json describes it. */
 static CommandLineParser described_command_line()
@@ -566,76 +625,55 @@ static CommandLineParser described_command_line()
     parser.add_positional_argument("command", "extract, pack or convert.", CommandLineValueInfo{.type = CommandLineType::String, .choices = {"extract", "pack", "convert"}, .required = true});
     parser.add_positional_argument("input", "The project (extract, convert) or the BIDS directory (pack).", CommandLineValueInfo::input_file(true));
     parser.add_positional_argument("output", "The BIDS directory (extract) or the project (pack, convert).", CommandLineValueInfo::output_file(true));
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"command", JSONObject{{"type", "string"}}}, {"file", JSONObject{{"type", "string"}}}, {"subjects", JSONObject{{"type", "integer"}}}, {"recordings", JSONObject{{"type", "integer"}}}, {"references", JSONObject{{"type", "integer"}}}, {"embedded", JSONObject{{"type", "integer"}}}, {"extracted", JSONObject{{"type", "integer"}}}, {"skipped", JSONObject{{"type", "integer"}}}, {"dropped", JSONObject{{"type", "integer"}}}}},
+                                      {"required", JSONArray{"command", "file", "subjects", "recordings", "references", "embedded", "extracted", "skipped", "dropped"}}});
+    parser.set_effects({"write_file"});
     return parser;
 }
 
 int main(int argc, char* argv[])
 {
-    StringList args(argv + std::min(argc, 1), argv + argc); // without the program name
-
-    const auto contains = [&args](std::string_view arg) {
-        return std::ranges::find(args, arg) != args.end();
-    };
-
-    if (contains("--describe-json")) {
-        std::println("{}", JSONDocument(described_command_line().describe_json("mne_mna_bids_converter", MNE_CPP_VERSION)).to_json());
-        return 0;
-    }
-
-    // Check for help/version flags
-    if (args.empty() || contains("-h") || contains("--help")) {
-        // Without any arguments the usage is the diagnostic, so it goes to stderr
-        printUsage(args.empty() ? stderr : stdout);
-        return args.empty() ? 1 : 0;
-    }
-    if (contains("--version")) {
-        std::println("mne_mna_bids_converter {}", MNE_CPP_VERSION);
-        return 0;
-    }
-
-    // The flags may stand anywhere, also before the command
-    bool forceEmbed = std::erase(args, "--embed") > 0;
-    bool forceNoEmbed = std::erase(args, "--no-embed") > 0;
-    if (args.empty()) {
-        printUsage(stderr);
+    CommandLineParser parser = described_command_line();
+    if (argc <= 1) {
+        std::print(stderr, "{}", parser.help_text("mne_mna_bids_converter"));
         return 1;
     }
-
-    const std::string cmd = args.front();
-    args.erase(args.begin());
-
-    if (cmd == "extract") {
-        if (args.size() < 2) {
-            Log::critical("extract requires <input> <output_dir>");
-            return 1;
-        }
-        return cmdExtract(args[0], args[1]);
+    parser.process(argc, argv, "mne_mna_bids_converter", MNE_CPP_VERSION);
+    const auto& args = parser.positional_arguments();
+    if (args.size() != 3)
+        return parser.fail("usage", "Supply one command (extract, pack or convert), an input and an output path.");
+    const auto& command = args[0];
+    const auto& input = args[1];
+    const auto& output = args[2];
+    const bool forceEmbed = parser.is_set("embed"), forceNoEmbed = parser.is_set("no-embed");
+    if ((forceEmbed && forceNoEmbed) || (command != "pack" && (forceEmbed || forceNoEmbed)))
+        return parser.fail("usage", "Use either --embed or --no-embed, only with pack.");
+    std::error_code fileError;
+    const auto destination = command == "extract" ? dirFilePath(output, "project.mna") : output;
+    if (std::filesystem::equivalent(fsPath(input), fsPath(destination), fileError))
+        return parser.fail("usage", "Choose an output path distinct from the original project.");
+    ConversionSummary summary;
+    int status;
+    if (command == "extract") {
+        status = cmdExtract(input, output, summary);
+    } else if (command == "pack") {
+        if (!std::filesystem::is_directory(fsPath(input), fileError))
+            return parser.fail("not_found", std::format("Cannot open BIDS directory: {}", input));
+        if (std::filesystem::equivalent(fsPath(output), fsPath(dirFilePath(input, "project.mna")), fileError))
+            return parser.fail("usage", "Choose a path distinct from the existing project.mna sidecar.");
+        const bool embed = forceEmbed || (!forceNoEmbed && to_lower(output).ends_with(".mnx"));
+        status = cmdPack(input, output, embed, summary);
+    } else if (command == "convert") {
+        status = cmdConvert(input, output, summary);
+    } else {
+        return parser.fail("usage", std::format("Unknown command '{}'. Use extract, pack or convert.", command));
     }
-
-    if (cmd == "pack") {
-        if (args.size() < 2) {
-            Log::critical("pack requires <bids_dir> <output.mnx|mna>");
-            return 1;
-        }
-        bool embed;
-        if (forceEmbed)
-            embed = true;
-        else if (forceNoEmbed)
-            embed = false;
-        else
-            embed = to_lower(args[1]).ends_with(".mnx");
-        return cmdPack(args[0], args[1], embed);
-    }
-
-    if (cmd == "convert") {
-        if (args.size() < 2) {
-            Log::critical("convert requires <input> <output>");
-            return 1;
-        }
-        return cmdConvert(args[0], args[1]);
-    }
-
-    Log::critical("unknown command '{}'", cmd);
-    printUsage(stderr);
-    return 1;
+    if (summary.failed != 0)
+        return parser.fail("io", std::format("Extracted {} files, skipped {}, failed to write {} in {}.", summary.extracted, summary.skipped, summary.failed, output));
+    if (status != 0)
+        return parser.fail("io", std::format("Cannot {} {} to {}. Check the source and output paths.", command, input, output));
+    parser.print_result(JSONObject{{"command", command}, {"file", destination}, {"subjects", summary.subjects}, {"recordings", summary.recordings}, {"references", summary.references}, {"embedded", summary.embedded}, {"extracted", summary.extracted}, {"skipped", summary.skipped}, {"dropped", summary.dropped}});
+    return 0;
 }
