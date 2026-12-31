@@ -38,11 +38,13 @@
 //=============================================================================================================
 
 #include "../acq_global.h"
+#include "../stream_info.h"
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -73,14 +75,19 @@ enum class LSLChannelFormat : int
 //=============================================================================================================
 /**
  * Description of one channel, as liblsl's stream description carries it in desc/channels/channel.
+ * The optional XML fields @c wavelength_nm and @c mne_head_m carry the optical wavelength and
+ * the head-frame position. The latter holds @c position and, for fNIRS, @c source and @c detector
+ * with @c x, @c y and @c z children in metres. Generic locations with no frame are never interpreted.
  *
  * @snippet ex_lsl/main.cpp lsl_channel_description_usage
  */
 struct LSLChannelDescription
 {
-    std::string label; /**< Channel name, e.g. "Fz". */
-    std::string type;  /**< Content type of the channel, e.g. "EEG"; empty to take the stream's type. */
-    std::string unit;  /**< Measurement unit, e.g. "microvolts". */
+    std::string label;                               /**< Channel name, e.g. "Fz". */
+    std::string type;                                /**< Content type of the channel, e.g. "EEG"; empty to take the stream's type. */
+    std::string unit;                                /**< Measurement unit, e.g. "microvolts". */
+    double wavelength = 0.0;                         /**< Optical wavelength in nm; 0 when absent, including HbO and HbR. @since 3.0.0 */
+    std::optional<StreamChannelLocation> location{}; /**< Sensor and optode positions in metres of the FIFF head frame. @since 3.0.0 */
 };
 
 ACQ_STD_MEMBERS_BEGIN
@@ -303,7 +310,7 @@ public:
      *
      * A desc/channels/channel description, as in as_xml() and liblsl's full info, is read into channels().
      *
-     * @param[in] data              Pipe-delimited string as produced by to_string() or as_xml().
+     * @param[in] data              XML as produced by to_string() or as_xml().
      *
      * @return The parsed LSLStreamInfo, or a default-constructed (empty) one if the header or field count is invalid.
      */

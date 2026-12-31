@@ -647,6 +647,11 @@ private:
             ch.name = d.label.empty() ? info.type() + " " + std::to_string(c + 1) : d.label;
             ch.kind = kindOf(d.type.empty() ? info.type() : d.type);
             unitOf(d.unit, ch);
+            ch.location = d.location;
+            ch.wavelength = d.wavelength;
+            if (ch.kind == StreamChannelKind::Fnirs && ch.location && ch.location->source == ch.location->detector) {
+                return StreamError{StreamErrorCode::InvalidParameter, "LSL fNIRS positions require distinct source and detector optodes."};
+            }
             stream.channels.push_back(std::move(ch));
         }
         return {};

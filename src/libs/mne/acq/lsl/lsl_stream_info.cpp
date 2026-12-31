@@ -31,6 +31,7 @@
 
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <mutex>
 #include <cstdint>
 #include <format>
@@ -106,6 +107,32 @@ std::string number(double value)
     text.precision(17);
     text << value;
     return text.str();
+}
+
+void write_point(std::ostringstream& xml, std::string_view name, const std::array<double, 3>& point)
+{
+    xml << "<" << name << "><x>" << number(point[0]) << "</x><y>" << number(point[1])
+        << "</y><z>" << number(point[2]) << "</z></" << name << ">";
+}
+
+bool read_point(const XMLElement* point, std::array<double, 3>& values)
+{
+    if (!point || point->children.size() != values.size()) {
+        return false;
+    }
+    std::size_t i = 0;
+    for (const auto* axis : {"x", "y", "z"}) {
+        const auto* node = point->child(axis);
+        if (!node) {
+            return false;
+        }
+        const auto value = to_double(node->text);
+        if (!value || !std::isfinite(*value)) {
+            return false;
+        }
+        values[i++] = *value;
+    }
+    return true;
 }
 
 } // namespace
@@ -308,8 +335,22 @@ std::string LSLStreamInfo::xml(bool full) const
         xml << "\t\t\t<channel>\n"
             << "\t\t\t\t<label>" << escaped(channel.label) << "</label>\n"
             << "\t\t\t\t<type>" << escaped(channel.type) << "</type>\n"
-            << "\t\t\t\t<unit>" << escaped(channel.unit) << "</unit>\n"
-            << "\t\t\t</channel>\n";
+            << "\t\t\t\t<unit>" << escaped(channel.unit) << "</unit>\n";
+        // Optional per-channel extensions. The frame and units are explicit to avoid
+        // interpreting device, MRI or arbitrary XDF coordinates as FIFF head positions.
+        if (channel.wavelength != 0.0) {
+            xml << "<wavelength_nm>" << number(channel.wavelength) << "</wavelength_nm>";
+        }
+        if (channel.location) {
+            xml << "<mne_head_m>";
+            write_point(xml, "position", channel.location->position);
+            if (channel.location->source != std::array<double, 3>{} || channel.location->detector != std::array<double, 3>{}) {
+                write_point(xml, "source", channel.location->source);
+                write_point(xml, "detector", channel.location->detector);
+            }
+            xml << "</mne_head_m>";
+        }
+        xml << "\t\t\t</channel>\n";
     }
     xml << "\t\t</channels>\n\t</desc>\n</info>\n";
     return xml.str();
@@ -366,6 +407,28 @@ LSLStreamInfo LSLStreamInfo::from_string(const std::string& data)
                             description.type = property.text;
                         } else if (tag == "unit") {
                             description.unit = property.text;
+                        } else if (tag == "wavelength_nm") {
+                            const auto wavelength = to_double(property.text);
+                            if (description.wavelength != 0.0 || !wavelength || !std::isfinite(*wavelength) || *wavelength <= 0.0) {
+                                return {};
+                            }
+                            description.wavelength = *wavelength;
+                        } else if (tag == "mne_head_m") {
+                            StreamChannelLocation location;
+                            if (description.location || !read_point(property.child("position"), location.position)) {
+                                return {};
+                            }
+                            const auto* source = property.child("source");
+                            const auto* detector = property.child("detector");
+                            if (source || detector) {
+                                if (property.children.size() != 3 || !read_point(source, location.source) ||
+                                    !read_point(detector, location.detector) || location.source == location.detector) {
+                                    return {};
+                                }
+                            } else if (property.children.size() != 1) {
+                                return {};
+                            }
+                            description.location = location;
                         }
                     }
                     info.m_channels.push_back(std::move(description));

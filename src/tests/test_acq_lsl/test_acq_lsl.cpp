@@ -262,6 +262,7 @@ public:
     void pylslReadsInTreeOutlet();
     void explicitTimestamps();
     void readsPhysicalUnits();
+    void readsOptodeGeometry();
     void pylslEchoesMarkers();
     void simulatesAStream();
     void discoversOutlets();
@@ -572,6 +573,38 @@ void TestAcqLsl::readsPhysicalUnits()
 
 //=============================================================================================================
 
+void TestAcqLsl::readsOptodeGeometry()
+{
+    const auto name = uniqueName("head");
+    mne::LSLStreamInfo info(name, "fNIRS", 3, 10.0, mne::LSLChannelFormat::Float32, name);
+    const StreamChannelLocation optodes{{0.015, -0.02, 0.075}, {0.0, -0.02, 0.075}, {0.030, -0.02, 0.075}};
+    const StreamChannelLocation electrode{{0.001, 0.0, 0.090}, {}, {}};
+    info.set_channels({{"S1_D1 760", "fNIRS", "V", 760.0, optodes}, {"S1_D1 850", "fNIRS", "V", 850.0, optodes}, {"Cz", "EEG", "V", 0.0, electrode}});
+    MNE_VERIFY(!info.to_string().contains("mne_head_m"));
+    const auto xml = info.as_xml();
+    for (const auto& [text, replacement] : std::vector<std::pair<std::string, std::string>>{
+             {"<wavelength_nm>760", "<wavelength_nm>-1"}, {"<position><x>", "<position><x>nan"}, {"<source>", "<invalid>"}, {"<source><x>0", "<source><x>0.030"}}) {
+        auto malformed = xml;
+        const auto pos = malformed.find(text);
+        MNE_VERIFY(pos != std::string::npos);
+        malformed.replace(pos, text.size(), replacement);
+        MNE_VERIFY(mne::LSLStreamInfo::from_string(malformed).name().empty());
+    }
+    mne::LSLStreamOutlet outlet(info);
+    auto device = AcquisitionDevice::open("lsl://" + name + "?timeout=5");
+    MNE_VERIFY(device);
+    const auto input = device->stream().info();
+    MNE_COMPARE(input->channelCount(), std::size_t(3));
+    for (std::size_t c = 0; c < 3; ++c) {
+        const auto& channel = input->channels[c];
+        MNE_COMPARE(channel.wavelength, info.channels()[c].wavelength);
+        MNE_VERIFY(channel.location.has_value());
+        MNE_VERIFY(*channel.location == (c == 2 ? electrode : optodes));
+    }
+}
+
+//=============================================================================================================
+
 void TestAcqLsl::explicitTimestamps()
 {
     const auto name = uniqueName("explicit");
@@ -809,4 +842,4 @@ void TestAcqLsl::rejectsBadUris()
     MNE_VERIFY(listed);
 }
 
-MNE_TEST_MAIN(TestAcqLsl, MNE_TEST(clockAnchors), MNE_TEST(clockRestart), MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(explicitTimestamps), MNE_TEST(readsPhysicalUnits), MNE_TEST(pylslEchoesMarkers), MNE_TEST(simulatesAStream), MNE_TEST(discoversOutlets), MNE_TEST(rejectsBadUris))
+MNE_TEST_MAIN(TestAcqLsl, MNE_TEST(clockAnchors), MNE_TEST(clockRestart), MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(explicitTimestamps), MNE_TEST(readsPhysicalUnits), MNE_TEST(readsOptodeGeometry), MNE_TEST(pylslEchoesMarkers), MNE_TEST(simulatesAStream), MNE_TEST(discoversOutlets), MNE_TEST(rejectsBadUris))

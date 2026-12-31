@@ -488,7 +488,7 @@ int streamLsl(AcquisitionDevice& device, StreamReader& reader, const std::string
         } else if (channel.unit == StreamUnit::Tesla && channel.unitExponent == -15) {
             unit = "fT";
         }
-        descriptions.push_back({channel.name, kindName(channel.kind), std::move(unit)});
+        descriptions.push_back({channel.name, kindName(channel.kind), std::move(unit), channel.wavelength, channel.location});
     }
     info.set_channels(std::move(descriptions));
     LSLStreamOutlet outlet(info);
