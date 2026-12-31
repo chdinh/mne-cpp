@@ -63,12 +63,12 @@ gap_analysis.py inventories 14 public MNE-Python namespaces; mne.viz, mne.report
 | `doc/dev-notes/v3.0.0-requirements.md:397` | 100% line in the local coverage build, oracle values from MNE-Python | unsupported |
 | `doc/dev-notes/v3.0.0-requirements.md:398` | 98.4% in the local coverage build; oracle values from MNE-Python | unsupported |
 | `doc/dev-notes/v3.0.0-requirements.md:775` | 2.4 % as MNE-Python | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:883` | parity, 308 partial, 447 missing, 242 out of scope; 17.3 % | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:883` | parity, 25.9 % | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:883` | parity, 28.8 % | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:883` | 28.1 %), gap analysis 60.3 % (from 59.4 %); MNE-Python | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:886` | parity (57.9 % | unsupported |
-| `doc/dev-notes/v3.0.0-requirements.md:947` | Parity 243 -> 264 APIs (28.1 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:893` | parity, 308 partial, 447 missing, 242 out of scope; 17.3 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:893` | parity, 25.9 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:893` | parity, 28.8 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:893` | 28.1 %), gap analysis 60.3 % (from 59.4 %); MNE-Python | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:896` | parity (57.9 % | unsupported |
+| `doc/dev-notes/v3.0.0-requirements.md:957` | Parity 243 -> 264 APIs (28.1 % | unsupported |
 
 ## Equivalence claims
 
