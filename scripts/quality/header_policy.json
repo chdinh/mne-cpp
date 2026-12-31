@@ -137,7 +137,7 @@
       "mne_channels": 8,
       "mne_connectivity": 20,
       "mne_core": 15,
-      "mne_dsp": 38,
+      "mne_dsp": 37,
       "mne_engine": 23,
       "mne_fs": 7,
       "mne_fwd": 27,

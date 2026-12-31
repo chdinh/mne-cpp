@@ -1466,6 +1466,12 @@ Contract analyze_contract()
         c.data.push_back(source);
         c.files.emplace(file, source);
     }
+    // Use the independently scored workflow inputs. Only the training images accompany
+    // reconstruction: the held-out target pixels stay outside the gateway's read root.
+    const auto workflows = std::filesystem::path(MNE_CONTRACT_APPS_DIR).parent_path() / "tests/workflows/mne-analyze";
+    for (const char* name : {"ssvep.json", "speech-envelope.json", "image-retrieval.json", "eeg-image-reconstruction.json"}) {
+        c.files.emplace(std::format("MNE-sample-data/{}", name), utf8_from_path(workflows / name));
+    }
     c.folder = "MNE-sample-data";
     c.environment = {{"MNE_DATASETS_SAMPLE_PATH", "${work}"}};
     // Navigation (undo takes changes back, not which step is shown) and the time of a playing estimate
@@ -1499,9 +1505,6 @@ Contract analyze_contract()
                       {"analyze.batch.run", "requires a BIDS dataset and saved recipe; the transfer-recipe workflow runs and resumes both recordings"},
                       {"analyze.recipe.save", "saving requires a processed result; test_analyze_headless_preprocess saves a resampling recipe"},
                       {"analyze.recipe.apply", "no recipe is staged here; test_analyze_headless_preprocess verifies rebinding to another input"},
-                      {"analyze.decode.ssvep", "the example requires an aligned EEG window; the offline-decoding workflow supplies one"},
-                      {"analyze.decode.speech_envelope", "the example requires aligned training and test data; the offline-decoding workflow supplies both"},
-                      {"analyze.decode.image_retrieval", "the example needs image IDs and aligned scores; the offline-decoding workflow supplies both"},
                       {"analyze.ubm.decode", "the example requires a separately obtained ONNX encoder; no UBM weights ship in the test installation"},
                       {"analyze.anatomy.recon_all", "needs FreeSurfer, which the test machines have not (FREESURFER_HOME); test_analyze_headless runs it with a stand-in"},
                       {"analyze.anatomy.watershed", "needs FreeSurfer's mri_watershed, which the test machines have not; test_analyze_headless runs it with a stand-in"},

@@ -852,6 +852,7 @@
       ],
       "fixtures": {
         "src/tests/test_mne_surf2bem/data/brain.surf": "034011f091eacda17b32576c9f36cb83cb160966607bf46aefa43a178f70e2c6",
+        "src/tests/test_mne_surf2bem/data/head-ico1-bem.fif": "0ad92ec3697678fc75ae03689f813a01c0da82415e294090866705f58aca9081",
         "src/tests/test_mne_surf2bem/data/head.surf": "1f19dc2fc59789d6fe726b51077818718b8f21678e8f2411c32fa2f2ed4d0cbe",
         "src/tests/test_mne_surf2bem/data/head_numbered.tri": "cac02c391ce995a93832ba50eb5a59cfb54ed03eed50315498d59fbebd379ead",
         "src/tests/test_mne_surf2bem/data/head_plain.tri": "fb5a3728cf4669e53457366332aef7b7a83d59b40de73fabdb665ea90a165c1c",
@@ -1065,10 +1066,15 @@
     "test_tool_inverse_estimates": {
       "generators": [
         "src/tests/test_tool_inverse_estimates/data/make_estimates_oracle.py",
+        "src/tests/test_tool_inverse_estimates/data/make_point_oracle.py",
         "src/tests/test_tool_inverse_estimates/data/make_smooth_oracle.py"
       ],
       "fixtures": {
         "src/tests/test_tool_inverse_estimates/data/estimates_oracle.json": "fd283d70e6f14e670593e66f1b382f2de147d67aaea3950a692a8382235fab20",
+        "src/tests/test_tool_inverse_estimates/data/point-ave.fif": "e22a8c1aeb45e2d75664d2728a381c6b806b366a43d1da0a3eabf6d0cef243ee",
+        "src/tests/test_tool_inverse_estimates/data/point-cov.fif": "57cb1174ac77758859169d497a23e44cccdf9c4de367b4ed51fec63824e18d1f",
+        "src/tests/test_tool_inverse_estimates/data/point-inv.fif": "7bc91a2b4b0ed1318e45ecf23a468302e3d7a470ddccb93817f43343643da25e",
+        "src/tests/test_tool_inverse_estimates/data/point.json": "c06c62e08327c7a30f195279bfaa47a37e27076271a17b7a40e9969b96235cc0",
         "src/tests/test_tool_inverse_estimates/data/rh.transversetemporal.label": "bf842ef5644807bb221b1bfb0d49b207d08f974eade43354123d84baeafa74aa",
         "src/tests/test_tool_inverse_estimates/data/sample_audvis_crop_raw.fif": "bb6afcf0f6da33e0ca6c60009a8b077f0abf8256ab311b4500e1063e13e755be",
         "src/tests/test_tool_inverse_estimates/data/smooth_input.txt": "2cede9d244cd89c21ef0b402909f4d53b93beac4aa418fabdf9662104815611c",

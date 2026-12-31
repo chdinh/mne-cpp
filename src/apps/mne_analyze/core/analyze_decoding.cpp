@@ -1053,7 +1053,7 @@ void AnalyzeCommands::register_decoding_commands()
             entry.result = analyze_result_schema("{job, label}; result: reconstructed envelope, original [begin, end), lookahead_s, correlations and candidate A, B or null. Optional audio_clock checks alignment and drift. Optional attention intervals replace the global choice with balanced accuracy, counts and control correlations by duration. Alternatively retrieval ranks candidate utterances by envelope correlation, separating seen and unseen speakers. The synthesis schema returns unclipped neural_audio and prior_audio, audio_sfreq in Hz and [audio_begin, audio_end).");
             entry.params = analyze_object_schema(JSONObject{{"file", file}, {"first_lag", integer("First lag", -16383, 16383)}, {"last_lag", integer("Last lag", -16383, 16383)}, {"warmup", integer("Warmup", 0, 16383)}, {"ridge", JSONObject{{"type", "number"}, {"title", "Ridge penalty"}, {"description", "Positive penalty in squared sensor units."}, {"exclusiveMinimum", 0}}}},
                                                  {"file", "first_lag", "last_lag", "ridge"});
-            entry.examples = {JSONObject{{"file", "speech.json"}, {"first_lag", -1}, {"last_lag", 1}, {"warmup", 2}, {"ridge", 2.0}}};
+            entry.examples = {JSONObject{{"file", "speech-envelope.json"}, {"first_lag", -1}, {"last_lag", 1}, {"warmup", 2}, {"ridge", 2e-12}}};
         } else {
             entry.id = "analyze.decode.ssvep";
             entry.label = "Score SSVEP frequencies";
@@ -1064,7 +1064,7 @@ void AnalyzeCommands::register_decoding_commands()
             const JSONObject bank{{"type", "array"}, {"title", "Bank (Hz)"}, {"description", "Optional increasing low edges and one shared upper cutoff, e.g. 6, 14, 25. Adds offline filter-bank CCA alongside raw CCA."}, {"items", JSONObject{{"type", "number"}, {"exclusiveMinimum", 0}}}, {"maxItems", 9}};
             entry.params = analyze_object_schema(JSONObject{{"file", file}, {"frequencies", JSONObject{{"type", "array"}, {"title", "Frequencies (Hz)"}, {"items", JSONObject{{"type", "number"}, {"exclusiveMinimum", 0}}}, {"minItems", 1}, {"maxItems", 64}}}, {"filter_bank", bank}, {"harmonics", harmonics}, {"threshold", JSONObject{{"type", "number"}, {"title", "Threshold"}, {"description", "Minimum correlation, chosen independently of the test window."}, {"exclusiveMinimum", 0}, {"maximum", 1}}}},
                                                  {"file", "frequencies", "threshold"});
-            entry.examples = {JSONObject{{"file", "ssvep.json"}, {"frequencies", JSONArray{8, 12}}, {"harmonics", 1}, {"threshold", 0.8}}};
+            entry.examples = {JSONObject{{"file", "ssvep.json"}, {"frequencies", JSONArray{12, 16, 8}}, {"harmonics", 1}, {"threshold", 0.8}}};
         }
         entry.effects = EffectConfigure;
         const auto label = entry.label;
