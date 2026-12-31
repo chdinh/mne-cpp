@@ -1707,6 +1707,66 @@ score. Higher top-k fractions and lower error rates are better. Intervals descri
 across listener pairs for this gallery. Retrieving the correct transcript from a closed
 gallery does not establish open-vocabulary speech recognition.
 
+#### Compare a frozen language prior with neural retrieval
+
+You can add one prespecified language-model score per gallery transcript to the paired
+benchmark. This closed-gallery test isolates how much a fixed preference for certain
+utterances changes neural identification. Use the same frozen model, tokenization and
+context for every candidate. Exclude sensor data, query labels, presentation order,
+listener identity and test-set counts from the prior. Choose its positive weight on
+independent development data. Keep transcripts, predictions and reports private.
+
+For the two-candidate example above, run this Python code beside `pairs.json` and
+`reference.json`. The two invented scores illustrate the file format. Replace them
+with the natural log probabilities of the complete utterances from your own local model,
+in gallery order. Record the model revision and exactly how you preprocessed and scored
+each candidate.
+
+```python
+import hashlib
+import json
+from pathlib import Path
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+study = json.loads(Path("pairs.json").read_text(encoding="utf-8"))
+prior = {
+    "name": "artificial prior",
+    "revision": "1",
+    "preprocessing": "fixed utterance log probabilities",
+    "transcripts_sha256": digest(study["transcripts"]),
+    "utterances": [51, 52],
+    "log_probabilities": [-0.5, -4.0],
+}
+with open("prior.json", "x", encoding="utf-8") as file:
+    json.dump(prior, file)
+study["language_model"] = {"file": "prior.json", "sha256": digest("prior.json"), "weight": 0.2}
+with open("prior-study.json", "x", encoding="utf-8") as file:
+    json.dump(study, file)
+```
+
+From the repository root, run the same benchmark with the new study.
+
+```sh
+python scripts/ml/benchmark_speech_retrieval.py /private/prior-study.json \
+  --mcp /path/to/mne_mcp --out /private/prior-results.json
+```
+
+The `language_only` arm ranks candidates by their fixed log probabilities. The neural
+arms use correlations with the native reconstructed envelope. Each `combined` arm adds
+`weight * (log_probability - max_log_probability)` to the corresponding correlation.
+Subtracting the common maximum preserves ranking. The combined scores are uncalibrated.
+Tied best scores within `1e-12` produce an abstention and the worst tied rank.
+
+Compare `within_listener_combined_minus_neural` to see the effect of adding the prior
+and `within_listener_combined_minus_language` to see the effect of adding neural evidence.
+The corresponding `cross_listener` contrasts use partner calibration. The timing control
+shifts only neural samples. The same listener pairs enter every bootstrap contrast.
+Positive changes favour the combination for top-1 and top-k, negative changes for phoneme
+and word error rates. File digests check consistency. They cannot establish independent
+training, verify model provenance or qualify intelligible speech generation.
+
 #### Score phoneme and word sequences
 
 The same fixture supplies an optional `transcripts` object. Its `gallery` contains one reference

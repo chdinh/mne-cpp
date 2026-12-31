@@ -49,6 +49,16 @@ def pair(folder):
     return study
 
 
+def add_prior(study, weight=1., probabilities=(-.5, -4.)):
+    model = dict(name="artificial prior", revision="1", preprocessing="fixed utterance log probabilities",
+                 transcripts_sha256=bench.digest(study.parent / "labels.json"), utterances=[51, 52],
+                 log_probabilities=list(probabilities))
+    path = study.parent / "prior.json"
+    save(path, model)
+    save(study, dict(bench.load(study), language_model=dict(file=path.name, weight=weight, sha256=bench.digest(path))))
+    return path
+
+
 def run(program, job, params, command):
     assert command == "analyze.decode.speech_envelope"
     assert "transcripts" not in job
@@ -92,6 +102,104 @@ class PairedRetrieval(unittest.TestCase):
         stats = report["cohort"]["scores"]["within_speaker"]["within_minus_cross"]
         self.assertEqual(stats["top1"], dict(mean=1., pair_bootstrap_95=None))
         self.assertEqual(stats["wer"]["mean"], -2.)
+
+    def test_strong_prior_and_neural_ablations(self):
+        add_prior(self.study)
+        report = self.evaluate()
+        self.assertFalse(report["language_model_provenance_verified"])
+        for row in report["listeners"]:
+            arms = row["arms"]
+            self.assertEqual(arms["language_only"]["target_scores"], [-.5, -4., -.5])
+            # A log-odds gap of 3.5 exceeds the full [-1,1] range of a correlation difference.
+            for name in ("language_only", "within_listener_combined", "cross_listener_combined",
+                         "within_listener_combined_shifted", "cross_listener_combined_shifted"):
+                arm = arms[name]
+                self.assertEqual(arm["ranks"], [1, 2, 1])
+                self.assertEqual(arm["retrieved_utterances"], [51, 51, 51])
+                self.assertEqual(arm["within_speaker"]["wer"], 0.)
+                self.assertEqual(arm["cross_speaker"]["per"], 2.)
+                self.assertEqual(arm["cross_speaker"]["wer"], 1.)
+            np.testing.assert_allclose(arms["within_listener_combined"]["target_scores"], [1., -2.5, 1.],
+                                       atol=1e-14, rtol=0)
+        stats = report["cohort"]["scores"]
+        self.assertEqual(stats["cross_speaker"]["within_listener_combined_minus_neural"]["top1"]["mean"], -1.)
+        self.assertEqual(stats["within_speaker"]["cross_listener_combined_minus_neural"]["wer"]["mean"], -2.)
+        self.assertEqual(stats["cross_speaker"]["cross_listener_combined_minus_language"]["per"]["mean"], 0.)
+
+    def test_uniform_prior_abstains_and_combined_recovers_all_native_predictions(self):
+        add_prior(self.study, probabilities=(-1., -1.))
+        report = self.evaluate()
+        for row in report["listeners"]:
+            arms = row["arms"]
+            lang = arms["language_only"]
+            self.assertEqual(lang["ranks"], [2, 2, 2])
+            self.assertEqual(lang["retrieved_utterances"], [None]*3)
+            for group in bench.GROUPS:
+                self.assertEqual(lang[group]["wer"], 1.)
+                self.assertEqual(lang[group]["per"], 1.)
+            for name in ("within_listener", "cross_listener"):
+                for suffix in ("", "_shifted"):
+                    for key in ("ranks", "retrieved_utterances", *bench.GROUPS):
+                        self.assertEqual(arms[name+suffix][key], arms[name+"_combined"+suffix][key])
+
+    def test_fusion_weight_and_nonwinning_candidate_correlation(self):
+        spec = dict(training=dict(speaker=8), k=2, gallery=[dict(utterance=i, speaker=i) for i in (8, 9, 10)],
+                    queries=[dict(utterance=i) for i in (8, 9, 10)])
+        model = dict(utterances=[8, 9, 10], log_probabilities=[-3., -.5, -2.], weight=.2)
+        # Exact combined rows [-.1, 0, -.2], [-.3, .1, .1], [-.4, .1, .6].
+        x = np.array([[.4, 0., .1], [.2, .1, .4], [.1, .1, .9]])
+        language, combined = bench.combine(x, spec, model)
+        self.assertEqual(language["ranks"], [3, 1, 2])
+        self.assertEqual(combined["ranks"], [2, 2, 1])
+        self.assertEqual(combined["retrieved_utterances"], [9, None, 10])
+        self.assertEqual(combined["cross_speaker"], dict(trials=2, top1=.5, topK=1.))
+
+    def test_model_and_transcript_provenance(self):
+        path = add_prior(self.study)
+        spec = bench.load(self.study)
+        model = bench.load(path)
+        save(path, dict(model, revision="changed"))
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            self.evaluate()
+        for changes in (dict(utterances=[52, 51]), dict(utterances=[51, 51]), dict(queries=[]),
+                        dict(log_probabilities=[-.5, .2]), dict(log_probabilities=[-1., np.nan]),
+                        dict(log_probabilities=[-.5]), dict(transcripts_sha256="changed")):
+            save(path, dict(model, **changes))
+            spec["language_model"]["sha256"] = bench.digest(path)
+            save(self.study, spec)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.evaluate()
+        add_prior(self.study, weight=0.)
+        with self.assertRaisesRegex(ValueError, "weight"):
+            self.evaluate()
+
+    def test_candidate_correlations_use_local_lag_support(self):
+        spec = bench.load(self.study)
+        for first, last in ((-2, -1), (-1, 2), (0, 0), (1, 2)):
+            with self.subTest(first=first, last=last):
+                params = dict(spec["params"], first_lag=first, last_lag=last)
+                entry = spec["pairs"][0][0]
+                listener = bench.listener(self.root, entry, params, {}, set(), set())
+                job = bench.paired_job(listener, listener, False)
+                result = bench.reference(job, params)
+                scores = bench.candidate_scores(job, result, params)
+                for i, query in enumerate(job["retrieval"]["queries"]):
+                    for j, candidate in enumerate(job["held_out"]["candidates"]):
+                        usable = [s for s in range(len(candidate)) if s+min(0, first) >= params["warmup"]
+                                  and s+max(0, last) < len(candidate)]
+                        output = [result["envelope"][query["begin"]+s-result["begin"]] for s in usable]
+                        expected = np.corrcoef(output, [candidate[s] for s in usable])[0, 1]
+                        self.assertAlmostEqual(scores[i, j], expected, places=14)
+
+    def test_paired_uncertainty_keeps_the_same_model_contrast(self):
+        add_prior(self.study)
+        rows = copy.deepcopy(self.evaluate()["listeners"] * 2)
+        for i, row in enumerate(rows):
+            row["arms"]["within_listener_combined"]["within_speaker"]["top1"] = i % 2
+        scores = bench.summarize(rows, 500, 349)["scores"]["within_speaker"]
+        for contrast in ("minus_neural", "minus_language"):
+            self.assertEqual(scores["within_listener_combined_" + contrast]["top1"],
+                             dict(mean=-.5, pair_bootstrap_95=[-.5, -.5]))
 
     def test_sensor_support_for_past_future_and_mixed_lags(self):
         for first, last in ((-3, -1), (-2, 1), (0, 0), (1, 2)):

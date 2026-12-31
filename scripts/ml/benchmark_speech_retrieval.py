@@ -14,10 +14,12 @@ import mne
 import numpy as np
 
 if __package__:
-    from .check_speech_retrieval import GROUPS, identifier, recording_inputs, reference, transcripts, verify
+    from .check_speech_retrieval import (GROUPS, identifier, normalized, recording_inputs, reference,
+                                         transcripts, verify)
     from .run_decoding import run
 else:
-    from check_speech_retrieval import GROUPS, identifier, recording_inputs, reference, transcripts, verify
+    from check_speech_retrieval import (GROUPS, identifier, normalized, recording_inputs, reference,
+                                        transcripts, verify)
     from run_decoding import run
 
 
@@ -104,7 +106,75 @@ def paired_job(train, test, shift):
                 held_out=dict(held, begin=origin, data=sensor.tolist()), retrieval=retrieval)
 
 
-def evaluate(train, test, params, program, shift):
+def language_model(folder, spec):
+    """Load one frozen distribution for the entire cohort without examining the reference tokens."""
+    if set(spec) != {"file", "weight", "sha256"} or type(spec["weight"]) not in (int, float) or not (
+            np.isfinite(spec["weight"]) and spec["weight"] > 0):
+        raise ValueError("Pin a language prior file, its SHA-256 digest and a positive fusion weight")
+    raw = (folder / spec["file"]).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != spec["sha256"]:
+        raise ValueError("Language prior SHA-256 differs from the study")
+    model = json.loads(raw)
+    metadata = ("name", "revision", "preprocessing", "transcripts_sha256")
+    if (set(model) != {*metadata, "utterances", "log_probabilities"}
+            or any(not isinstance(model[k], str) or not model[k].strip() for k in metadata)):
+        raise ValueError("Specify the model, revision, preprocessing, transcript digest and gallery prior")
+    ids, values = model["utterances"], model["log_probabilities"]
+    if (not isinstance(ids, list) or not isinstance(values, list) or len(values) != len(ids)
+            or len({identifier(v) for v in ids}) != len(ids)
+            or any(type(v) not in (int, float) or not np.isfinite(v) or v > 0 for v in values)):
+        raise ValueError("Give each candidate once with a finite nonpositive natural log probability")
+    return dict(model, sha256=spec["sha256"], weight=spec["weight"])
+
+
+def rank_scores(scores, retrieval):
+    """Use the native pessimistic rank rule and abstain if multiple candidates share first place."""
+    gallery = retrieval["gallery"]
+    ids = {item["utterance"]: i for i, item in enumerate(gallery)}
+    targets = np.array([ids[q["utterance"]] for q in retrieval["queries"]])
+    if scores.shape != (len(targets), len(ids)) or not np.isfinite(scores).all():
+        raise ValueError("Expected finite scores for every query and gallery item")
+    truth = scores[np.arange(len(targets)), targets]
+    ranks = np.sum(scores >= truth[:, None] - 1e-12, axis=1)
+    winners = [gallery[int(row.argmax())]["utterance"] if np.sum(row >= row.max()-1e-12) == 1 else None
+               for row in scores]
+    result = dict(ranks=ranks.tolist(), retrieved_utterances=winners, target_scores=truth.tolist())
+    matched = np.array([gallery[i]["speaker"] == retrieval["training"]["speaker"] for i in targets])
+    for name, mask in zip(GROUPS, (matched, ~matched), strict=True):
+        group = ranks[mask]
+        result[name] = (dict(trials=len(group), top1=float(np.mean(group == 1)),
+                             topK=float(np.mean(group <= retrieval["k"]))) if group.size else None)
+    return result
+
+
+def candidate_scores(job, result, params):
+    """Recover every candidate correlation from native predictions, excluding lag and warmup edges."""
+    start = params["warmup"] + max(0, -params["first_lag"])
+    candidates = np.asarray(job["held_out"]["candidates"])
+    stop = candidates.shape[1] - max(0, params["last_lag"])
+    windows = []
+    for query in job["retrieval"]["queries"]:
+        offset = query["begin"] - result["begin"]
+        windows.append(result["envelope"][offset + start:offset + stop])
+    scores = normalized(np.stack(windows)) @ normalized(candidates[:, start:stop]).T
+    ranks = rank_scores(scores, job["retrieval"])
+    ranks["target_correlations"] = ranks.pop("target_scores")
+    verify(result["retrieval"], ranks)
+    return scores
+
+
+def combine(correlations, retrieval, model):
+    if model["utterances"] != [item["utterance"] for item in retrieval["gallery"]]:
+        raise ValueError("List language prior utterance IDs in the prespecified gallery order")
+    prior = np.asarray(model["log_probabilities"], float)
+    language = rank_scores(np.broadcast_to(prior, correlations.shape), retrieval)
+    # Subtract a common constant before scaling, preserving differences near the best candidate.
+    with np.errstate(over="ignore"):
+        combined = rank_scores(correlations + model["weight"] * (prior - prior.max()), retrieval)
+    return language, combined
+
+
+def evaluate(train, test, params, program, shift, model):
     job = paired_job(train, test, shift)
     if len(json.dumps(job, allow_nan=False).encode("utf-8")) > 16 * 1024**2:
         raise ValueError("Shorten the blocks to fit Analyze's 16 MiB limit")
@@ -112,13 +182,22 @@ def evaluate(train, test, params, program, shift):
     result = run(program, job, params, "analyze.decode.speech_envelope")
     verify(result, expected)
     scores = result["retrieval"]
-    return dict(training_listener=train[2]["listener"], shifted=shift,
-                **{k: scores[k] for k in ("ranks", "retrieved_utterances", "target_correlations", *GROUPS)})
+    arm = dict(training_listener=train[2]["listener"], shifted=shift,
+               **{k: scores[k] for k in ("ranks", "retrieved_utterances", "target_correlations", *GROUPS)})
+    if model is None:
+        return arm, None, None
+    language, combined = combine(candidate_scores(job, result, params), job["retrieval"], model)
+    combined.update(training_listener=train[2]["listener"], shifted=shift)
+    return arm, language, combined
 
 
 def add_errors(report, reference_path):
     """Open transcripts only after all participants' predictions and controls have been verified."""
-    data = load(reference_path)
+    raw = reference_path.read_bytes()
+    report["transcripts_sha256"] = hashlib.sha256(raw).hexdigest()
+    if "language_model" in report and report["language_model"]["transcripts_sha256"] != report["transcripts_sha256"]:
+        raise ValueError("Transcript digest differs from the frozen language prior")
+    data = json.loads(raw)
     gallery = report["protocol"]["gallery"]
     if (set(data) != {"utterances", "gallery"} or not isinstance(data["utterances"], list)
             or [identifier(v) for v in data["utterances"]] != [row["utterance"] for row in gallery]):
@@ -138,7 +217,6 @@ def add_errors(report, reference_path):
             for name in GROUPS:
                 if errors[name]:
                     arm[name].update(errors[name])
-    report["transcripts_sha256"] = digest(reference_path)
 
 
 def summarize(rows, draws, seed):
@@ -163,6 +241,13 @@ def summarize(rows, draws, seed):
         arms["within_minus_cross"] = arms["within_listener"] - arms["cross_listener"]
         for name in ("within_listener", "cross_listener"):
             arms[name + "_minus_shifted"] = arms[name] - arms[name + "_shifted"]
+            if "language_only" in arms:
+                combined = name + "_combined"
+                arms[combined + "_minus_neural"] = arms[combined] - arms[name]
+                arms[combined + "_minus_language"] = arms[combined] - arms["language_only"]
+                arms[combined + "_minus_shifted"] = arms[combined] - arms[combined + "_shifted"]
+        if "language_only" in arms:
+            arms["combined_within_minus_cross"] = arms["within_listener_combined"] - arms["cross_listener_combined"]
         paired = np.stack(list(arms.values()), axis=1).reshape(pairs, 2, -1).mean(axis=1)
         limits = None
         if pairs > 1:
@@ -193,6 +278,12 @@ def benchmark(study, program, draws, seed):
     report = dict(schema="mne-cpp/speech-retrieval-pairs-1", reviewed=False, study_sha256=digest(study),
                   mne=mne.__version__, numpy=np.__version__, params=params, draws=draws, seed=seed,
                   protocol=protocol, listeners=[])
+    model = None
+    if "language_model" in spec:
+        if "transcripts" not in spec:
+            raise ValueError("Provide the frozen gallery transcripts for language-model comparisons")
+        model = report["language_model"] = language_model(study.parent, spec["language_model"])
+        report["language_model_provenance_verified"] = False
     for i, pair in enumerate(spec["pairs"]):
         if not isinstance(pair, list) or len(pair) != 2:
             raise ValueError("Prespecify two distinct listeners per pair")
@@ -205,8 +296,12 @@ def benchmark(study, program, draws, seed):
             row.update(pair=i, arms={})
             for name, train in (("within_listener", test), ("cross_listener", partner)):
                 for shift in (False, True):
-                    arm = name + ("_shifted" if shift else "")
-                    row["arms"][arm] = evaluate(train, test, params, program, shift)
+                    suffix = "_shifted" if shift else ""
+                    neural, language, combined = evaluate(train, test, params, program, shift, model)
+                    row["arms"][name + suffix] = neural
+                    if model is not None:
+                        row["arms"]["language_only"] = language
+                        row["arms"][name + "_combined" + suffix] = combined
             report["listeners"].append(row)
     if not people:
         raise ValueError("Require at least one pair")
