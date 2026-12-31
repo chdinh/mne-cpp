@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "scan_frame_preview.h"
+#include <scan_alpha_replay.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -88,16 +89,12 @@ bool draw_rsvp(Canvas& canvas, Point center, double side, const Schedule::Rsvp& 
     }
     return true;
 }
-} // namespace
 
-//=============================================================================================================
-
-DisplayList mne::scan_frame_preview(ScanFrameSchedule& schedule, ScanFrameSchedule::Time now, ScanFrameSchedule::Source source,
-                                    int width, int height, std::span<const std::shared_ptr<const Image>> images)
+DisplayList draw_preview(auto& schedule, Schedule::Time now, Schedule::Source source, int width, int height, std::span<const std::shared_ptr<const Image>> images)
 {
     Canvas canvas(std::max(1, width), std::max(1, height), Color::black());
     if (width < 64 || height < 64) {
-        static_cast<void>(schedule.stop(now));
+        static_cast<void>(schedule.refresh(now, Schedule::Source::Invalid));
         return canvas.take();
     }
     const auto visual = schedule.refresh(now, source);
@@ -138,8 +135,24 @@ DisplayList mne::scan_frame_preview(ScanFrameSchedule& schedule, ScanFrameSchedu
         canvas.draw_ellipse({center.x + 0.5 * cursor->position * span, center.y}, unit * 0.026, unit * 0.026);
     } else if (const auto* stimulus = std::get_if<Schedule::Rsvp>(&visual)) {
         if (!draw_rsvp(canvas, center, std::min(width, height), *stimulus, images)) {
-            static_cast<void>(schedule.stop(now));
+            static_cast<void>(schedule.refresh(now, Schedule::Source::Invalid));
         }
     }
     return canvas.take();
+}
+} // namespace
+
+//=============================================================================================================
+
+DisplayList mne::scan_frame_preview(ScanFrameSchedule& schedule, ScanFrameSchedule::Time now, ScanFrameSchedule::Source source,
+                                    int width, int height, std::span<const std::shared_ptr<const Image>> images)
+{
+    return draw_preview(schedule, now, source, width, height, images);
+}
+
+//=============================================================================================================
+
+DisplayList mne::scan_frame_preview(ScanAlphaReplay& replay, ScanFrameSchedule::Time now, ScanFrameSchedule::Source source, int width, int height)
+{
+    return draw_preview(replay, now, source, width, height, {});
 }

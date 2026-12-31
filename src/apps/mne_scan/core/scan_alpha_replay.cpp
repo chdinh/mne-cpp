@@ -105,9 +105,11 @@ ScanAlphaReplay::ScanAlphaReplay(std::string referenceDomain, std::string channe
 
 bool ScanAlphaReplay::armByOperator(Time first, std::chrono::nanoseconds period, std::chrono::nanoseconds maxAge)
 {
-    m_maxAge = maxAge;
+    // The meter expires at one second, including when a caller asks for a longer slot.
+    m_maxAge = std::min(maxAge, std::chrono::nanoseconds{999'999'999});
+    m_lastValidPaint = Time::max();
     m_lastSample = -1;
-    return !m_referenceDomain.empty() && !m_channel.empty() && m_schedule.armByOperator(first, period, maxAge);
+    return !m_referenceDomain.empty() && !m_channel.empty() && m_schedule.armByOperator(first, period, m_maxAge);
 }
 
 //=============================================================================================================
@@ -144,13 +146,17 @@ std::optional<ScanFrameCorrelation::Record> ScanAlphaReplay::submit(const ScanEv
         const auto& age = result["age_ns"];
         if (result.contains("age_ns") && (!age.is_integer() || age.to_integer() < 0)) {
             source = Source::Invalid;
-        } else if (version <= m_lastVersion || (age.is_integer() && (age.to_integer() >= 1'000'000'000 || age.to_integer() > m_maxAge.count()))) {
+        } else if (version <= m_lastVersion || (age.is_integer() && age.to_integer() > m_maxAge.count())) {
             source = Source::Stale;
         } else if (m_lastSample >= 0 && (version - m_lastVersion != 1 || event.sample - m_lastSample != hop)) {
             source = Source::Gap;
         } else {
             source = Source::Ready;
             request.visual = ScanFrameSchedule::Gauge{scan_alpha_level(score.to_double()), decided};
+            // At submission the publication is at least as old as it was at query.
+            // At every later paint that lower bound has advanced by the elapsed host time.
+            const auto remaining = m_maxAge - std::chrono::nanoseconds{age.to_integer()};
+            m_lastValidPaint = submitted > Time::max() - remaining ? Time::max() : submitted + remaining;
         }
     }
     const auto frame = m_schedule.submit(submitted, source, request);
@@ -171,6 +177,13 @@ std::optional<ScanFrameCorrelation::Record> ScanAlphaReplay::submit(const ScanEv
         }
     }
     return m_correlation.takeNext();
+}
+
+//=============================================================================================================
+
+ScanFrameSchedule::Visual ScanAlphaReplay::refresh(Time now, ScanFrameSchedule::Source source) noexcept
+{
+    return m_schedule.refresh(now, now > m_lastValidPaint ? ScanFrameSchedule::Source::Stale : source);
 }
 
 //=============================================================================================================

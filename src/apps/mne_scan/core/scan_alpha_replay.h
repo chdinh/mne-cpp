@@ -62,12 +62,16 @@ public:
      */
     [[nodiscard]] std::optional<ScanFrameCorrelation::Record> submit(const ScanEvent& event, Time decided, Time submitted, std::optional<Capture> response = {}, ScanFrameCorrelation::Timing timing = {});
 
+    /** Check the original decision and service query age again before painting. @since 3.0.0 */
+    [[nodiscard]] ScanFrameSchedule::Visual refresh(Time now, ScanFrameSchedule::Source source) noexcept;
+
 private:
     std::string m_referenceDomain;
     std::string m_channel;
     ScanFrameSchedule m_schedule;
     ScanFrameCorrelation m_correlation{1};
     std::chrono::nanoseconds m_maxAge{};
+    Time m_lastValidPaint = Time::max();
     std::int64_t m_lastSample = -1;
     std::int64_t m_lastVersion = 0;
 };

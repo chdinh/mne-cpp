@@ -76,6 +76,10 @@ immutable image table indexed by stimulus ID. The preview centres each image
 without changing its aspect ratio. A white cross marks fixation and a teal disc
 marks the target in this preview.
 
+A `ScanAlphaReplay` can be passed directly in place of the schedule after submitting
+a meter result. The preview checks both host decision age and the elapsed time since
+submission plus any age already reported by the meter. Either can expire the gauge.
+
 Submit the next slot before its deadline refresh. On every paint the schedule
 checks the source, slot deadline and decision age again. A lost source, expired
 slot, stale score, clock reversal or unavailable image clears the preview to

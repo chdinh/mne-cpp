@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "../common/mne_test.h"
+#include <scan_alpha_replay.h>
 #include <scan_frame_preview.h>
 #include <scan_frame_schedule.h>
 #include <mne/base/raster_image.h>
@@ -159,6 +160,46 @@ public:
         MNE_VERIFY(blank(paint(first + 20ms)));
     }
 
+    void alphaPlayback()
+    {
+        ScanAlphaReplay replay("sensor", "Oz");
+        ScanEvent event;
+        event.sequence = 9;
+        event.sample = 274;
+        event.data = scan_alpha_replay_command().examples.front()["slots"][0]["alpha"].to_object();
+        event.data["age_ns"] = 8'000'000;
+        const auto paint = [&](auto now) {
+            return scan_frame_preview(replay, now, Source::Ready, 400, 240);
+        };
+        MNE_VERIFY(blank(paint(first)));
+        MNE_VERIFY(replay.armByOperator(first, 250ms, 10ms));
+        const auto frame = replay.submit(event, first - 5ms, first);
+        MNE_VERIFY(frame && frame->frame.status == Schedule::Status::OnTime);
+        const auto image = to_raster(paint(first + 2ms));
+        MNE_VERIFY(image.pixel(128, 120) == white); // z = -1 maps to one quarter
+        MNE_VERIFY(blank(paint(first + 2ms + 1ns)));
+        MNE_VERIFY(!replay.submit(event, first + 245ms, first + 250ms));
+
+        event.sequence = 10;
+        event.sample = 299;
+        event.data["sample"] = event.sample;
+        event.data["version"] = 9;
+        event.data["age_ns"] = 0;
+        MNE_VERIFY(replay.armByOperator(first + 250ms, 250ms, 10ms));
+        MNE_VERIFY(replay.submit(event, first + 245ms, first + 250ms));
+        MNE_VERIFY(!blank(paint(first + 255ms)));
+        MNE_VERIFY(blank(paint(first + 255ms + 1ns))); // host age expires first
+
+        event.sequence = 11;
+        event.sample = 324;
+        event.data["sample"] = event.sample;
+        event.data["version"] = 10;
+        MNE_VERIFY(replay.armByOperator(first + 500ms, 250ms, 2s));
+        const auto expired = replay.submit(event, first - 500ms, first + 500ms);
+        MNE_VERIFY(expired && expired->frame.status == Schedule::Status::Stale);
+        MNE_VERIFY(blank(paint(first + 500ms)));
+    }
+
     void fixation()
     {
         Schedule schedule;
@@ -190,4 +231,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanPreview, MNE_TEST(placement), MNE_TEST(interlocks), MNE_TEST(fixation))
+MNE_TEST_MAIN(TestScanPreview, MNE_TEST(placement), MNE_TEST(interlocks), MNE_TEST(alphaPlayback), MNE_TEST(fixation))

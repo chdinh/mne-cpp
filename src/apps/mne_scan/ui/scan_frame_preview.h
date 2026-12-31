@@ -29,6 +29,7 @@
 
 namespace mne
 {
+class ScanAlphaReplay;
 
 /**
  * Paint one offscreen preview from the live slot. Pass the current source state on every
@@ -41,6 +42,10 @@ namespace mne
  */
 [[nodiscard]] viz::DisplayList scan_frame_preview(ScanFrameSchedule& schedule, ScanFrameSchedule::Time now, ScanFrameSchedule::Source source,
                                                   int width, int height, std::span<const std::shared_ptr<const viz::Image>> images = {});
+
+/** Paint the active alpha replay slot with its publication age and source interlocks. @since 3.0.0 */
+[[nodiscard]] viz::DisplayList scan_frame_preview(ScanAlphaReplay& replay, ScanFrameSchedule::Time now, ScanFrameSchedule::Source source,
+                                                  int width, int height);
 
 } // namespace mne
 
