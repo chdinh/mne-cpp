@@ -11427,6 +11427,7 @@
       },
       "labels": [
         "integration",
+        "parity",
         "unit"
       ],
       "timeout": 60,
