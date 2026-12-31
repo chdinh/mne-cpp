@@ -1678,6 +1678,13 @@ std::optional<FIFFTag> FIFFStream::read_tag_info(bool skip)
     if (std::exchange(m_readFailed, false) || size < 0) {
         return std::nullopt;
     }
+    // Discovery also probes unrelated files. Validate the entire payload before allocating,
+    // even for a directory walk or a tag whose next pointer would bypass the payload.
+    const auto position = m_bytes->pos();
+    const auto extent = m_bytes->size();
+    if (position > extent || static_cast<std::uint64_t>(size) > extent - position) {
+        return std::nullopt;
+    }
     tag.resize(size);
 
     if (skip) {
