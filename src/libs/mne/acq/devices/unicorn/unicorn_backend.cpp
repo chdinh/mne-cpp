@@ -14,12 +14,12 @@
 // INCLUDES
 //=============================================================================================================
 
-#include "../device_schemes.h"
-#include "../../device_backend.h"
-#include "../../device_registry.h"
-#include "../../thread_policy.h"
-#include "../../detail/shared_library.h"
-#include "../../detail/device_uri_params.h"
+#include <mne/acq/devices/device_schemes.h>
+#include <mne/acq/device_backend.h>
+#include <mne/acq/device_registry.h>
+#include <mne/acq/thread_policy.h>
+#include <mne/acq/detail/shared_library.h>
+#include <mne/acq/detail/device_uri_params.h>
 
 //=============================================================================================================
 // STL INCLUDES
