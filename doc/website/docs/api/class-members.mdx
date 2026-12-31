@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10407 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10459 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -435,6 +435,8 @@ Index of 10407 public class members (functions, variables, typedefs, enums) acro
 - **assemble_kernel** `[fn]` in [InverseOperator](/docs/api/inv/inverse-operator) — Assemble the inverse kernel matrix.
 - **assign** `[fn]` in [FIFFTag](/docs/api/io/fiff-tag) — Replaces the payload with a copy of `bytes`.
 - **associatedImagePath** `[var]` in [BIDSCoordinateSystem](/docs/api/io/bids-coordinate-system) — Relative path to associated T1w image (OPTIONAL).
+- **at** `[fn]` in [BoardData](/docs/api/acq/board-data)
+- **at** `[fn]` in [BoardData](/docs/api/acq/board-data)
 - **at** `[fn]` in [CBORArray](/docs/api/base/cbor-array)
 - **at** `[fn]` in [ConnectivityData](/docs/api/connectivity/connectivity-data)
 - **at** `[fn]` in [HitRegions](/docs/api/viz/hit-regions)
@@ -688,6 +690,9 @@ Index of 10407 public class members (functions, variables, typedefs, enums) acro
 - **bmin** `[var]` in [DipoleFitSettings](/docs/api/inv/dipole-fit-settings) — Baseline start time (s).
 - **board_id** `[fn]` in [BrainFlowStreamer](/docs/api/acq/brain-flow-streamer)
 - **board_name** `[fn]` in [BrainFlowStreamer](/docs/api/acq/brain-flow-streamer)
+- **BoardShim** `[fn]` in [BoardShim](/docs/api/acq/board-shim) — Open the requested BrainFlow board when `prepare_session()` is called.
+- **BoardShim** `[fn]` in [BoardShim](/docs/api/acq/board-shim) — Use a registered MNE-CPP input URI such as synthetic://?eeg=4.
+- **BoardShim** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
 - **bodyRenderKey** `[fn]` in [ElectrodeObject](/docs/api/viz/electrode-object)
 - **bodyStreams** `[fn]` in [ElectrodeObject](/docs/api/viz/electrode-object)
 - **bold** `[var]` in [Font](/docs/api/viz/font) — Bold weight.
@@ -1030,6 +1035,7 @@ Index of 10407 public class members (functions, variables, typedefs, enums) acro
 - **channels** `[fn]` in [AverageLayoutFigure](/docs/api/viz/average-layout-figure)
 - **channels** `[fn]` in [AverageLayoutFigure](/docs/api/viz/average-layout-figure) — Gives access to the channels to change their data; call `refresh()` afterwards.
 - **channels** `[var]` in [BIDSRecording](/docs/api/io/bids-recording) — The channels.tsv found; empty for none.
+- **channels** `[var]` in [BIDSSidecars](/docs/api/io/bids-sidecars) — Closest channels.tsv, empty if absent.
 - **channels** `[fn]` in [BlockView](/docs/api/engine/block-view)
 - **channels** `[fn]` in [BlockWriteView](/docs/api/engine/block-write-view)
 - **channels** `[fn]` in [ButterflyFigure](/docs/api/viz/butterfly-figure)
@@ -1624,6 +1630,7 @@ Index of 10407 public class members (functions, variables, typedefs, enums) acro
 - **coordinateSystem** `[var]` in [BIDSRawData](/docs/api/io/bids-raw-data) — Coordinate system from *_coordsystem.json.
 - **coordinateSystem** `[fn]` in [IEEGImplantation](/docs/api/channels/ieeg-implantation)
 - **coordsystem** `[var]` in [BIDSRecording](/docs/api/io/bids-recording) — The coordsystem.json found; empty for none.
+- **coordsystem_json** `[var]` in [BIDSSidecars](/docs/api/io/bids-sidecars) — Coordinate metadata from root to leaf, later keys override earlier keys.
 - **coordsystem_json_path** `[fn]` in [BIDSPath](/docs/api/io/bids-path) — Returns the path for the coordsystem.json sidecar.
 - **copy_processing_history** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — Copy the FIFF processing history block from one file to another.
 - **copy_realtime_file** `[fn]` in [FIFFFileSharer](/docs/api/io/fiff-file-sharer) — Producer: copies an unfinished FIFF recording into the shared directory and closes its raw block.
@@ -2379,6 +2386,7 @@ Index of 10407 public class members (functions, variables, typedefs, enums) acro
 - **ElectrodeObject** `[fn]` in [ElectrodeObject](/docs/api/viz/electrode-object)
 - **electrodes** `[var]` in [BIDSRawData](/docs/api/io/bids-raw-data) — Electrode positions from *_electrodes.tsv.
 - **electrodes** `[var]` in [BIDSRecording](/docs/api/io/bids-recording) — The electrodes.tsv found; empty for none.
+- **electrodes** `[var]` in [BIDSSidecars](/docs/api/io/bids-sidecars) — Closest electrodes.tsv, empty if absent.
 - **electrodes** `[var]` in [BrainScene](/docs/api/viz/brain-scene) — Intracranial electrodes, or none.
 - **electrodes** `[var]` in [DigitizationMontage](/docs/api/acq/digitization-montage) — The electrodes in the order they are taken.
 - **electrodes_tsv_path** `[fn]` in [BIDSPath](/docs/api/io/bids-path) — Returns the path for the electrodes.tsv sidecar.
@@ -2574,6 +2582,7 @@ absolute).combine("mean"): `envelopeCorrelation()` of each epoch, averaged over 
 - **events** `[var]` in [AverageCategory](/docs/api/core/average-category) — The interesting events.
 - **events** `[var]` in [BIDSRawData](/docs/api/io/bids-raw-data) — [`Events`](/docs/api/core/events) from *_events.tsv.
 - **events** `[var]` in [BIDSRecording](/docs/api/io/bids-recording) — Rows of events.tsv; unset without it.
+- **events** `[var]` in [BIDSSidecars](/docs/api/io/bids-sidecars) — Closest events.tsv, empty if absent.
 - **events** `[var]` in [CovDefinition](/docs/api/core/cov-definition) — The interesting events.
 - **events** `[var]` in [EEGLABEpochs](/docs/api/io/eeglab-epochs) — Column-major trials x 3: zero-based sample, previous event id, event id.
 - **events** `[var]` in [EpochGroup](/docs/api/dsp/epoch-group) — The event sample of each good epoch.
@@ -2797,6 +2806,7 @@ reject)` does for one data matrix.
 - **FigureView** `[fn]` in [FigureView](/docs/api/viz/figure-view)
 - **file** `[var]` in [ApplicationInstance](/docs/api/engine/application-instance) — The instance file it was read from or written to; not stored in it.
 - **file** `[fn]` in [ApplicationSession](/docs/api/viz/application-session)
+- **file** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
 - **file** `[var]` in [FIFFRawSource](/docs/api/io/fiff-raw-source) — The FIFF file, closed between reads.
 - **file** `[var]` in [InstalledFile](/docs/api/ml/installed-file) — File name.
 - **file** `[var]` in [InstallProgress](/docs/api/ml/install-progress) — The file.
@@ -2808,6 +2818,8 @@ reject)` does for one data matrix.
 - **file** `[var]` in [RecordingStatus](/docs/api/engine/recording-status) — The file of the current or last recording.
 - **file** `[var]` in [SessionModality](/docs/api/acq/session-modality) — The data file (the first split part).
 - **file** `[fn]` in [WindowLayout](/docs/api/viz/window-layout)
+- **file_anc** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
+- **file_aux** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
 - **file_filter** `[var]` in [SettingField](/docs/api/viz/setting-field) — File dialog filter of Path fields, e.g.
 - **file_id** `[var]` in [Info](/docs/api/core/info) — File ID.
 - **file_of** `[fn]` in [LauncherBackgroundLock](/docs/api/engine/launcher-background-lock)
@@ -3397,18 +3409,36 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **geometryStream** `[fn]` in [BrainSurface](/docs/api/viz/brain-surface)
 - **get** `[fn]` in [Engine](/docs/api/engine/engine-class)
 - **get** `[fn]` in [SettingsForm](/docs/api/viz/settings-form)
+- **get_address** `[fn]` in [BoardData](/docs/api/acq/board-data)
+- **get_address** `[fn]` in [BoardData](/docs/api/acq/board-data)
 - **get_annotation_spans** `[fn]` in [Raw](/docs/api/core/raw) — The spans of the annotations from the first sample, as mne.io.Raw.get_annotation_spans: the onsets of `annotations` count in acquisition time, which includes first_samp / sfreq, while the times of the data (`read_raw_segment_times()`, an annotation's place in the recording) start at zero at the first sample.
 - **get_as** `[fn]` in [Engine](/docs/api/engine/engine-class)
+- **get_board_data** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
+- **get_board_data** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
+- **get_board_data_count** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
+- **get_board_id** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
 - **get_channel_types** `[fn]` in [ICA](/docs/api/dsp/ica)
 - **get_channel_types** `[fn]` in [InfoBase](/docs/api/core/info-base) — Parses the channel info information and returns a string list of channel types.
 - **get_components** `[fn]` in [ICA](/docs/api/dsp/ica)
+- **get_current_board_data** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
 - **get_current_comp** `[fn]` in [Info](/docs/api/core/info) — mne_get_current_comp
+- **get_eeg_channels** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
+- **get_eeg_channels** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
 - **get_evoked_entries** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — Helper to get all evoked entries.
 - **get_explained_variance_ratio** `[fn]` in [ICA](/docs/api/dsp/ica)
 - **get_head_scale** `[fn]` in [Coregistration](/docs/api/fwd/coregistration) — Compute a uniform head scale factor by fitting spheres.
 - **get_int** `[fn]` in [ConductorModel](/docs/api/fwd/conductor-model) — Read an integer tag from a FIFF node.
 - **get_machid** `[fn]` in [FIFFId](/docs/api/io/fiff-id) — Returns the machine ID consisting of a two integer number.
+- **get_marker_channel** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
+- **get_marker_channel** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
+- **get_num_rows** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
+- **get_num_rows** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
+- **get_sampling_rate** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
+- **get_sampling_rate** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
+- **get_size** `[fn]` in [BoardData](/docs/api/acq/board-data)
 - **get_sources** `[fn]` in [ICA](/docs/api/dsp/ica)
+- **get_timestamp_channel** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
+- **get_timestamp_channel** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
 - **get_vertno** `[fn]` in [SourceSpaces](/docs/api/fwd/source-spaces) — The vertex of each source of each source space: their vertno (for a clustered source space the centroids of the clusters).
 - **get_whitener** `[fn]` in [Linalg](/docs/api/math/linalg) — Returns the whitener of a given matrix.
 - **getAnnotationLabel** `[fn]` in [BrainSurface](/docs/api/viz/brain-surface) — Get the annotation label name for a given vertex.
@@ -4006,6 +4036,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **insert** `[fn]` in [H5ioValue](/docs/api/io/h5io-value)
 - **insert** `[fn]` in [JSONArray](/docs/api/base/json-array)
 - **insert** `[fn]` in [JSONObject](/docs/api/base/json-object) — Sets the member called `key`, replacing an existing value.
+- **insert_marker** `[fn]` in [BoardShim](/docs/api/acq/board-shim) — Queue a nonzero marker at the board or in the URI session's local marker row.
 - **inset_for_separator** `[fn]` in [PaneLayout](/docs/api/viz/pane-layout)
 - **inspect** `[fn]` in [ApplicationFrame](/docs/api/viz/application-frame)
 - **inspect** `[fn]` in [ApplicationWindow](/docs/api/viz/application-window)
@@ -4088,7 +4119,14 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **invoke** `[fn]` in [CommandRegistry](/docs/api/engine/command-registry) — Runs an entry: checks that it exists, has a handler and is enabled, validates the parameters against its schema, fills in defaults and calls the handler on this thread.
 - **invokeControl** `[fn]` in [DeviceBackend](/docs/api/acq/device-backend) — Runs a command.
 - **invtrans** `[var]` in [Transform](/docs/api/core/transform) — The inverse transform.
+- **ip_address** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
+- **ip_address_anc** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
+- **ip_address_aux** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
 - **ip_approach_limit** `[var]` in [ConductorModel](/docs/api/fwd/conductor-model) — Threshold for isolated-problem approach.
+- **ip_port** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
+- **ip_port_anc** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
+- **ip_port_aux** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
+- **ip_protocol** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
 - **ipc_args** `[var]` in [PipelineNode](/docs/api/mna/pipeline-node) — Command-line arguments (supports \{\{placeholder\}\} tokens).
 - **ipc_command** `[var]` in [PipelineNode](/docs/api/mna/pipeline-node) — External executable command (exec_mode == Ipc).
 - **ipc_transport** `[var]` in [PipelineNode](/docs/api/mna/pipeline-node) — "stdio", "tcp", "shm", "file"
@@ -4152,6 +4190,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **is_package_available** `[fn]` in [PythonRunner](/docs/api/pybridge/python-runner) — Checks whether a package can be imported, without importing it.
 - **is_planar_coil** `[fn]` in [SensorCoil](/docs/api/fwd/sensor-coil) — Checks if this is an planar coil.
 - **is_planar_coil_type** `[fn]` in [SensorCoilSet](/docs/api/fwd/sensor-coil-set) — Checks if a set of templates contains a planar coil of a specified type.
+- **is_prepared** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
 - **is_python_available** `[fn]` in [PythonRunner](/docs/api/pybridge/python-runner)
 - **is_raw** `[var]` in [DipoleFitSettings](/docs/api/inv/dipole-fit-settings) — Is this a raw data file.
 - **is_selected** `[var]` in [BrainSurfaceUniforms](/docs/api/viz/brain-surface-uniforms) — Offset 76: 1 to highlight the whole surface.
@@ -4770,6 +4809,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **m_vCorrelation** `[var]` in [MUSICDipolePair](/docs/api/inv/music-dipole-pair) — [`Correlation`](/docs/api/connectivity/correlation) of the dipole pair.
 - **m_vecCoeff** `[var]` in [CosineFilter](/docs/api/dsp/cosine-filter) — the time filter coefficient set
 - **m_vecFftCoeff** `[var]` in [CosineFilter](/docs/api/dsp/cosine-filter) — the FFT-transformed forward filter coefficient set, required for frequency-domain filtering, zero-padded to m_iFftLength.
+- **mac_address** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
 - **machid** `[var]` in [FIFFId](/docs/api/io/fiff-id) — Unique machine ID.
 - **machid** `[var]` in [InfoId](/docs/api/core/info-id) — Unique machine ID.
 - **mag_dipole_funcs** `[var]` in [DipoleFitData](/docs/api/inv/dipole-fit-data) — Functions to fit a magnetic dipole.
@@ -4833,6 +4873,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **markers** `[fn]` in [TraceViewClient](/docs/api/viz/trace-view-client)
 - **markers** `[fn]` in [TraceViewClient](/docs/api/viz/trace-view-client)
 - **mask** `[fn]` in [TopoInterpolator](/docs/api/viz/topo-interpolator)
+- **master_board** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
 - **match** `[fn]` in [BIDSPath](/docs/api/io/bids-path) — Searches the BIDS root (all subject, session and datatype folders) for files whose entities, datatype, suffix and extension equal the ones set here; unset ones match anything, as in mne_bids.BIDSPath.match.
 - **match_event** `[fn]` in [Events](/docs/api/core/events) — Checks whether an event matches an averaging category, as MNE-C's mne_process_raw does.
 - **matched** `[var]` in [LayoutPort](/docs/api/channels/layout-port) — Set by the last `Layout::matchPorts` call.
@@ -5633,6 +5674,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **operator=** `[fn]` in [BIDSRawData](/docs/api/io/bids-raw-data)
 - **operator=** `[fn]` in [BIDSRawData](/docs/api/io/bids-raw-data)
 - **operator=** `[fn]` in [BlockExecutor](/docs/api/engine/block-executor)
+- **operator=** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
 - **operator=** `[fn]` in [BrainFlowStreamer](/docs/api/acq/brain-flow-streamer)
 - **operator=** `[fn]` in [BrainFlowStreamer](/docs/api/acq/brain-flow-streamer)
 - **operator=** `[fn]` in [BrainSceneTree](/docs/api/viz/brain-scene-tree)
@@ -5932,6 +5974,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **originUncertaintyTicks** `[var]` in [StreamTimebase](/docs/api/acq/stream-timebase) — 0 for a hardware start; marker residual otherwise.
 - **orthogonal** `[fn]` in [MRISliceObject](/docs/api/viz/mri-slice-object) — Cuts the axial, coronal and sagittal slices of `volume` through `crosshair`.
 - **os_info** `[var]` in [Provenance](/docs/api/mna/provenance) — e.g. "macOS 15.4 arm64"
+- **other_info** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
 - **out_nuse** `[var]` in [SSSInfo](/docs/api/inv/sss-info) — How many components included in the outside expansion.
 - **out_order** `[var]` in [SSSInfo](/docs/api/inv/sss-info) — Order of the outside expansion.
 - **outer_starts** `[fn]` in [SparseMatrix](/docs/api/math/sparse-matrix)
@@ -6442,6 +6485,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **prepare_forward** `[fn]` in [Forward](/docs/api/fwd/forward) — Prepare forward for assembling the inverse operator.
 - **prepare_inverse_operator** `[fn]` in [InverseOperator](/docs/api/inv/inverse-operator) — Prepare the inverse operator for source estimation.
 - **prepare_noise_cov** `[fn]` in [Covariance](/docs/api/core/covariance) — Prepare noise covariance matrix.
+- **prepare_session** `[fn]` in [BoardShim](/docs/api/acq/board-shim) — Prepare the device and inspect its row layout.
 - **prepared_inputs** `[fn]` in [Node](/docs/api/engine/node)
 - **prepared_outputs** `[fn]` in [Node](/docs/api/engine/node)
 - **prepared_samples** `[fn]` in [Node](/docs/api/engine/node)
@@ -6866,6 +6910,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **recording** `[fn]` in [BIDSPath](/docs/api/io/bids-path)
 - **recording** `[var]` in [Theme](/docs/api/viz/theme) — The record control while recording.
 - **recording** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell)
+- **recording_json** `[var]` in [BIDSSidecars](/docs/api/io/bids-sidecars) — [`Recording`](/docs/api/mna/recording) metadata from root to leaf, later keys override earlier keys.
 - **RecordingOutput** `[fn]` in [RecordingOutput](/docs/api/engine/recording-output)
 - **RecordingOutput** `[fn]` in [RecordingOutput](/docs/api/engine/recording-output)
 - **RecordingOutput** `[fn]` in [RecordingOutput](/docs/api/engine/recording-output)
@@ -6971,6 +7016,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **release_notes_url** `[var]` in [LauncherComponent](/docs/api/engine/launcher-component) — Its release notes; empty: the manifest's.
 - **release_notes_url** `[var]` in [UpdateInstallation](/docs/api/engine/update-installation) — Where the release notes are; empty: the catalog's.
 - **release_notes_url** `[var]` in [UpdateStatus](/docs/api/engine/update-status) — Where the release notes are.
+- **release_session** `[fn]` in [BoardShim](/docs/api/acq/board-shim) — Stop and close the session.
 - **releaseResources** `[fn]` in [RhiFrameRenderer](/docs/api/viz-qt/rhi-frame-renderer) — Releases every QRhi object.
 - **reload_channels** `[fn]` in [TraceBuffer](/docs/api/viz/trace-buffer) — Reads the channel descriptions again and sizes the samples to them.
 - **reload_layout** `[fn]` in [ChannelSelectionPanel](/docs/api/viz/channel-selection-panel) — Reads the layout again, e.g.
@@ -7625,6 +7671,8 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **SequenceFeedbackOutput** `[fn]` in [SequenceFeedbackOutput](/docs/api/engine/sequence-feedback-output)
 - **serial** `[var]` in [ComponentManifest](/docs/api/engine/component-manifest) — Grows with every publication of the channel.
 - **serial** `[var]` in [DeviceInfo](/docs/api/core/device-info) — Serial number.
+- **serial_number** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
+- **serial_port** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
 - **SerialPort** `[fn]` in [SerialPort](/docs/api/acq/serial-port)
 - **SerialPort** `[fn]` in [SerialPort](/docs/api/acq/serial-port)
 - **SerialPort** `[fn]` in [SerialPort](/docs/api/acq/serial-port)
@@ -8578,8 +8626,9 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **side_panel_shortcut** `[var]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — The shortcut of the side panel's toggle in portable form ("Ctrl" is Cmd on macOS).
 - **side_panel_shown** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell)
 - **side_panel_title** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell)
-- **sidecar** `[var]` in [BIDSRecording](/docs/api/io/bids-recording) — The sidecar JSON found; empty for none.
+- **sidecar** `[var]` in [BIDSRecording](/docs/api/io/bids-recording) — Closest recording JSON file.
 - **sidecar_json_path** `[fn]` in [BIDSPath](/docs/api/io/bids-path) — Returns the path for the sidecar JSON metadata file (e.g.
+- **sidecars** `[fn]` in [BIDSDataset](/docs/api/io/bids-dataset) — Resolve the recording's sidecars by entity and folder, without opening the metadata or the recording.
 - **sigma** `[var]` in [ConductorModel](/docs/api/fwd/conductor-model) — Conductivity of each layer (length nsurf).
 - **sigma** `[var]` in [EEGSphereLayer](/docs/api/fwd/eeg-sphere-layer) — Conductivity.
 - **sigma** `[var]` in [SurfaceOrVolume](/docs/api/fwd/surface-or-volume) — Conductivity of a BEM compartment (-1 if not set).
@@ -8901,6 +8950,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **start_scroll** `[fn]` in [ViewAnimator](/docs/api/viz/view-animator) — Starts a scroll animation, replacing a running one.
 - **start_session** `[fn]` in [RecordingOutput](/docs/api/engine/recording-output) — Records the device inputs directly as one BIDS session rather than the graph's single-rate signal.
 - **start_startup_check** `[fn]` in [UpdateChecker](/docs/api/engine/update-checker) — The one check at startup: `start_check()` if the policy's check_at_startup is on, the last check is at least the policy's startup_interval ago (a day by default) and the lockout allows it (a locked-out startup is recorded as LockedOut, not retried).
+- **start_stream** `[fn]` in [BoardShim](/docs/api/acq/board-shim) — Start a fresh buffer.
 - **start_writing_raw** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — fiff_start_writing_raw
 - **start_writing_raw** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — Starts raw data in bytes that are not a file, e.g.
 - **start_zoom** `[fn]` in [ViewAnimator](/docs/api/viz/view-animator) — Starts a zoom animation, replacing a running one.
@@ -9001,6 +9051,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **stop_edges** `[fn]` in [FilterResponsePlot](/docs/api/viz/filter-response-plot)
 - **stop_scroll** `[fn]` in [ViewAnimator](/docs/api/viz/view-animator) — Stops the scroll animation where it is.
 - **stop_scroll_animations** `[fn]` in [TraceView](/docs/api/viz/trace-view) — Asks the host to stop the scroll animations (stop_animations).
+- **stop_stream** `[fn]` in [BoardShim](/docs/api/acq/board-shim) — Stop acquisition, retaining unread data.
 - **stop_zoom** `[fn]` in [ViewAnimator](/docs/api/viz/view-animator) — Stops the zoom animation where it is.
 - **stopAllStreaming** `[fn]` in [BrainSceneView](/docs/api/viz/brain-scene-view) — Stops loading and every stream.
 - **stopband_attenuation** `[var]` in [FilterCharacteristics](/docs/api/dsp/filter-characteristics) — Least attenuation over the stop bands in dB.
@@ -9334,6 +9385,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **timed_out** `[var]` in [ProcessResult](/docs/api/base/process-result) — The program was killed after `ProcessOptions::timeout`.
 - **timed_out** `[var]` in [PythonRunnerResult](/docs/api/pybridge/python-runner-result) — True if the timeout was reached and the process was killed.
 - **TimeFrequencyPanel** `[fn]` in [TimeFrequencyPanel](/docs/api/viz/time-frequency-panel) — Constructs the panel with trial 0 and row 0.
+- **timeout** `[var]` in [BrainFlowInputParams](/docs/api/acq/brain-flow-input-params)
 - **timeout** `[var]` in [ProcessOptions](/docs/api/base/process-options) — Kill the program after this long; none waits.
 - **timeout** `[var]` in [PythonRunnerConfig](/docs/api/pybridge/python-runner-config) — Wall-clock limit; none by default.
 - **timeout** `[var]` in [RunOptions](/docs/api/engine/run-options) — Longest wait for one block; a timeout is counted, the run goes on.

@@ -1,0 +1,160 @@
+---
+id: board-data
+title: "mne::compat::BoardData"
+sidebar_label: BoardData
+sidebar_position: 89
+---
+
+# BoardData
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Acquisition Library &nbsp;·&nbsp; **Source:** [`acq/compat/board_shim.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/acq/compat/board_shim.h)
+
+`#include <mne/acq/acq.h>`
+
+Minimal include: `#include <mne/acq/compat/board_shim.h>`
+
+```cpp
+class mne::compat::BoardData
+```
+
+Owned, row-major snapshot of the device rows and samples in BrainFlow order.
+
+```cpp title="src/examples/ex_acq_devices/main.cpp"
+using namespace mne::compat;
+BrainFlowInputParams params;
+auto board = vendor ? BoardShim(static_cast<int>(BoardIds::SYNTHETIC_BOARD), params)
+                    : BoardShim("synthetic://?sfreq=1000&eeg=4&stim=0&seed=7&block=10");
+board.prepare_session();
+const auto eeg = board.get_eeg_channels();
+const int markers = board.get_marker_channel();
+const double rate = board.get_sampling_rate();
+board.start_stream(8192);
+board.insert_marker(42);
+const auto deadline = std::chrono::steady_clock::now() + 5s;
+while (board.get_board_data_count() < 100 && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(5ms);
+}
+board.stop_stream();
+const BoardData data = board.get_board_data();
+board.release_session();
+const int samples = data.get_size(1);
+if (samples < 100 || eeg.empty()) {
+    std::fprintf(stderr, "Expected at least 100 EEG samples in five seconds. Check the source and retry.\n");
+    return 1;
+}
+// BoardShim returns EEG in microvolts. Native acquisition readers use volts.
+const double firstVolts = data.at(eeg.front(), 0) * 1e-6;
+```
+
+---
+
+## Public Methods
+
+### get_size(dimension)
+
+**Parameters:**
+
+- **dimension** : *int*
+  Axis to query, 0 for rows and 1 for samples.
+
+**Returns:**
+
+- *int* — Channel count (dimension 0) or sample count (dimension 1).
+
+---
+
+### get_address(channel, sample)
+
+**Parameters:**
+
+- **channel** : *int*
+  Zero-based row index.
+
+- **sample** : *int*
+  Zero-based sample within the row.
+
+**Returns:**
+
+- *double ** — Contiguous memory starting at the requested channel and sample.
+
+---
+
+### get_address(channel, sample)
+
+**Parameters:**
+
+- **channel** : *int*
+  Zero-based row index.
+
+- **sample** : *int*
+  Zero-based sample within the row.
+
+**Returns:**
+
+- *const double ** — Contiguous memory starting at the requested channel and sample.
+
+---
+
+### at(channel, sample)
+
+**Parameters:**
+
+- **channel** : *int*
+  Zero-based row index.
+
+- **sample** : *int*
+  Zero-based sample within the row.
+
+**Returns:**
+
+- *double &* — A bounds-checked value.
+
+---
+
+### at(channel, sample)
+
+**Parameters:**
+
+- **channel** : *int*
+  Zero-based row index.
+
+- **sample** : *int*
+  Zero-based sample within the row.
+
+**Returns:**
+
+- *const double &* — A bounds-checked value.
+
+---
+
+## Example
+
+- Start here: [ex_acq_devices](../../examples/acq/ex_acq_devices.mdx) — Pick an acquisition device or its simulator, watch it, record it to FIFF and play the recording back.
+- Full source: [`src/examples/ex_acq_devices/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_acq_devices/main.cpp)
+- Build target: `ex_acq_devices` (runs under CTest)
+
+## Used in examples
+
+### [ex_acq_devices](../../examples/acq/ex_acq_devices.mdx)
+
+Pick an acquisition device or its simulator, watch it, record it to FIFF and play the recording back.
+
+````cpp title="src/examples/ex_acq_devices/main.cpp, line 964"
+board.stop_stream();
+const BoardData data = board.get_board_data();
+board.release_session();
+const int samples = data.get_size(1);
+if (samples < 100 || eeg.empty()) {
+    std::fprintf(stderr, "Expected at least 100 EEG samples in five seconds. Check the source and retry.\n");
+    return 1;
+}
+// BoardShim returns EEG in microvolts. Native acquisition readers use volts.
+const double firstVolts = data.at(eeg.front(), 0) * 1e-6;
+const auto events = std::span(data.get_address(markers), static_cast<std::size_t>(samples));
+if (std::ranges::count(events, 42.0) != 1 || !std::isfinite(firstVolts)) {
+    std::fprintf(stderr, "Expected one marker 42 and a finite first EEG sample.\n");
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

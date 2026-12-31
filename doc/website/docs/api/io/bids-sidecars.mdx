@@ -1,0 +1,64 @@
+---
+id: bids-sidecars
+title: "mne::BIDSSidecars"
+sidebar_label: BIDSSidecars
+sidebar_position: 98
+---
+
+# BIDSSidecars
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** IO Library &nbsp;·&nbsp; **Source:** [`io/bids/bids_dataset.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/io/bids/bids_dataset.h)
+
+:::info[Python equivalent]
+`mne_bids.BIDSPath.find_matching_sidecar` in MNE-Python.
+:::
+
+`#include <mne/io/io.h>`
+
+Minimal include: `#include <mne/io/bids/bids_dataset.h>`
+
+```cpp
+struct mne::BIDSSidecars
+```
+
+Metadata files inherited by one BIDS recording, without opening their contents.
+
+```cpp title="src/examples/ex_bids/main.cpp"
+// The written dataset as a whole, from its sidecars alone: its subjects and each recording's metadata
+const Expected<BIDSDataset> dataset = BIDSDataset::read(out.path());
+const std::vector<std::string> subjects = BIDSDataset::entity_values(out.path(), "subject");
+// Resolve metadata paths without opening the signals. Later JSON files override earlier keys.
+const Expected<BIDSSidecars> sidecars = BIDSDataset::sidecars(out.path(), edfWritten.file_path());
+```
+
+---
+
+## Example
+
+- Start here: [ex_bids](../../examples/io/ex_bids.mdx) — BIDS in io (io/bids): paths, sidecar TSVs, BrainVision/EDF readers and a raw-data round trip.
+- Full source: [`src/examples/ex_bids/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_bids/main.cpp)
+- Build target: `ex_bids` (runs under CTest)
+- Data: [mne-cpp-test-data](https://github.com/mne-tools/mne-cpp-test-data)
+
+## Used in examples
+
+### [ex_bids](../../examples/io/ex_bids.mdx)
+
+BIDS in io (io/bids): paths, sidecar TSVs, BrainVision/EDF readers and a raw-data round trip.
+
+````cpp title="src/examples/ex_bids/main.cpp, line 261"
+const Expected<BIDSDataset> dataset = BIDSDataset::read(out.path());
+const std::vector<std::string> subjects = BIDSDataset::entity_values(out.path(), "subject");
+// Resolve metadata paths without opening the signals. Later JSON files override earlier keys.
+const Expected<BIDSSidecars> sidecars = BIDSDataset::sidecars(out.path(), edfWritten.file_path());
+ok &= expect(sidecars && !sidecars->recording_json.empty() && sidecars->recording_json.back() == edfWritten.sidecar_json_path().file_path() &&
+                 sidecars->channels == edfWritten.channels_tsv_path().file_path(),
+             "the EDF recording resolves its JSON metadata and channel table");
+const bool listed = dataset && dataset->recordings().size() == 2 && subjects == std::vector<std::string>{"01", "02"} &&
+    dataset->participant("02") != nullptr && dataset->recordings().front().sfreq.has_value();
+ok &= expect(listed, std::format("the written dataset lists {} recordings of the subjects {}", dataset ? dataset->recordings().size() : 0, mne::join(subjects, ", ")));
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

@@ -45,12 +45,12 @@ The documented classes this example uses most:
 |---|---|
 | [`BIDSPath`](../../api/io/bids-path.mdx) | File I/O |
 | [`BIDSRawData`](../../api/io/bids-raw-data.mdx) | File I/O |
+| [`BIDSDataset`](../../api/io/bids-dataset.mdx) | File I/O |
 | [`BIDSElectrode`](../../api/io/bids-electrode.mdx) | File I/O |
 | [`DisplayList`](../../api/viz/display-list.mdx) | Visualization |
 | [`EDFReader`](../../api/io/edf-reader.mdx) | File I/O |
-| [`BIDSDataset`](../../api/io/bids-dataset.mdx) | File I/O |
+| [`Expected`](../../api/base/expected.mdx) | Base |
 | [`BIDSTSVFile`](../../api/io/bidstsv-file.mdx) | File I/O |
-| [`Color`](../../api/viz/color.mdx) | Visualization |
 
 ## Used in the API reference
 
@@ -251,7 +251,7 @@ int main(int argc, char* argv[])
     //! [edf_reader_usage]
     // mne.io.read_raw_edf: 25 channels at 128 Hz, 1228 samples, first channel "EEG Fp1"; data[3, 200] = 0.1757724
     ok &= expect(edfOpen && dynamic_cast<EDFReader*>(edf.get()) != nullptr && edf->format_name() == "EDF" && edfInfo.nchan == 25 && edfInfo.ch_names.front() == "EEG Fp1" && edf->sample_count() == 1228 && near(edfHead(0, 0), 0.17594066, 1e-5) && near(edfHead(3, 200), 0.17577240650034331, 1e-5),
-                 std::format("EDF: {} channels, {} samples, (3,200) = {:.8g} match mne", edfInfo.nchan, edf->sample_count(), edfHead(3, 200)));
+                 std::format("EDF: {} channels, {} samples, (3,200) = {:.8g} V match mne", edfInfo.nchan, edf->sample_count(), edfHead(3, 200)));
 
     //! [edf_channel_info]
     const std::vector<EDFChannelInfo>& edfChannels = static_cast<EDFReader*>(edf.get())->measurement_channel_infos(); // header fields per signal
@@ -268,7 +268,7 @@ int main(int argc, char* argv[])
     //! [read_raw_usage]
     // mne.io.read_raw(...).get_data(stop=201): the same samples as the reader, data[3, 200] = 0.1757724
     ok &= expect(edfRead && edfRaw->info.nchan == 25 && edfSamples.cols() == 201 && near(edfSamples(3, 200), 0.17577240650034331, 1e-5) && edfSampleTimes(0, 200) == 200.0 / 128.0,
-                 std::format("read_raw: {} channels, (3,200) = {:.8g} match mne", edfRaw ? edfRaw->info.nchan : 0, edfRead ? edfSamples(3, 200) : 0.0));
+                 std::format("read_raw: {} channels, (3,200) = {:.8g} V match mne", edfRaw ? edfRaw->info.nchan : 0, edfRead ? edfSamples(3, 200) : 0.0));
 
     //! [bids_raw_data_read]
     BIDSRawData data = BIDSRawData::read(ieeg); // raw data plus channels, events, electrodes and sidecar metadata
@@ -326,7 +326,7 @@ int main(int argc, char* argv[])
                   0.0, 230.0 * static_cast<double>(k));
             place(figure,
                   overlay(std::format("EDF {}", edfInfo.ch_names[static_cast<std::size_t>(edfRow)]), edfOriginal, edfCopy, edfRow, edf->sfreq(),
-                          1.0, "physical units", metrics, font),
+                          1.0, "V", metrics, font),
                   560.0, 230.0 * static_cast<double>(k));
         }
         viz::FigureWriter::save(figure, "round_trip",
@@ -339,7 +339,12 @@ int main(int argc, char* argv[])
     // The written dataset as a whole, from its sidecars alone: its subjects and each recording's metadata
     const Expected<BIDSDataset> dataset = BIDSDataset::read(out.path());
     const std::vector<std::string> subjects = BIDSDataset::entity_values(out.path(), "subject");
+    // Resolve metadata paths without opening the signals. Later JSON files override earlier keys.
+    const Expected<BIDSSidecars> sidecars = BIDSDataset::sidecars(out.path(), edfWritten.file_path());
     //! [bids_dataset_read]
+    ok &= expect(sidecars && !sidecars->recording_json.empty() && sidecars->recording_json.back() == edfWritten.sidecar_json_path().file_path() &&
+                     sidecars->channels == edfWritten.channels_tsv_path().file_path(),
+                 "the EDF recording resolves its JSON metadata and channel table");
     const bool listed = dataset && dataset->recordings().size() == 2 && subjects == std::vector<std::string>{"01", "02"} &&
         dataset->participant("02") != nullptr && dataset->recordings().front().sfreq.has_value();
     ok &= expect(listed, std::format("the written dataset lists {} recordings of the subjects {}", dataset ? dataset->recordings().size() : 0, mne::join(subjects, ", ")));

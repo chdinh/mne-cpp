@@ -29,11 +29,7 @@ Maris-Oostenveld cluster-mass permutation tests and Threshold-Free Cluster Enhan
 
 ```cpp title="src/examples/ex_stats/main.cpp"
 // 12 subjects, 8 channels on a line, 1 time point; channels 2-4 carry an effect in condition B
-SparseMatrix<int> chain(8, 8);
-for (int i = 0; i + 1 < 8; ++i) {
-    chain.insert(i, i + 1) = 1;
-    chain.insert(i + 1, i) = 1;
-}
+const auto chain = Adjacency::chain(8);
 std::vector<MatrixXd> condA, condB;
 for (int s = 0; s < 12; ++s) {
     MatrixXd noiseA(8, 1), noiseB(8, 1);
@@ -182,7 +178,7 @@ Enhances a statistic map by integrating cluster extent and height over a range o
 
 Statistics library on small literal data sets with known answers.
 
-````cpp title="src/examples/ex_stats/main.cpp, line 225"
+````cpp title="src/examples/ex_stats/main.cpp, line 221"
 const ClusterPermutationTest clusters = ClusterPermutationTest::permutationTest(condA, condB, chain, 500);
 // Cluster ids are negative where A < B; |id| - 1 indexes vecClusterStats and vecClusterPvals
 const int effectCluster = clusters.matClusterIds(3, 0);

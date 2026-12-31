@@ -29,8 +29,8 @@ Builds the sparse spatial and spatio-temporal neighbourhood graphs that define c
 // Two triangles sharing the edge 1-2 form a 4-vertex mesh
 MatrixX3i tris(2, 3);
 tris << 0, 1, 2, 1, 2, 3;
-const SparseMatrix<int> spatial = Adjacency::fromSourceSpace(tris, 4);
-const SparseMatrix<int> spatioTemporal = Adjacency::fromSourceSpaceTemporal(tris, 4, 5); // index = vertex * 5 + time
+const auto spatial = Adjacency::fromSourceSpace(tris, 4);
+const auto spatioTemporal = Adjacency::fromSourceSpaceTemporal(tris, 4, 5); // index = vertex * 5 + time
 ```
 
 ---
@@ -144,8 +144,8 @@ Statistics library on small literal data sets with known answers.
 // Two triangles sharing the edge 1-2 form a 4-vertex mesh
 MatrixX3i tris(2, 3);
 tris << 0, 1, 2, 1, 2, 3;
-const SparseMatrix<int> spatial = Adjacency::fromSourceSpace(tris, 4);
-const SparseMatrix<int> spatioTemporal = Adjacency::fromSourceSpaceTemporal(tris, 4, 5); // index = vertex * 5 + time
+const auto spatial = Adjacency::fromSourceSpace(tris, 4);
+const auto spatioTemporal = Adjacency::fromSourceSpaceTemporal(tris, 4, 5); // index = vertex * 5 + time
 const MatrixXi dense = MatrixXi(spatial);
 ok &= expect(dense(0, 1) == 1 && dense(1, 3) == 1 && dense(0, 3) == 0 && dense == dense.transpose(),
              "mesh adjacency: 0-1 and 1-3 connected, 0-3 not, symmetric");

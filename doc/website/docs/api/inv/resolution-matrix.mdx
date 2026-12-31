@@ -37,7 +37,7 @@ const MatrixXd resolution = ResolutionMatrix::compute(kernel, goodFwd.sol.data);
 // The same resolution matrix from a prepared inverse; the forward is rotated to the inverse's surface basis
 InverseOperator prepared = inverse.prepare_inverse_operator(evoked.nave, lambda2, false, false);
 MatrixXd surfaceKernel;
-SparseMatrix<double> noNormals;
+Eigen::SparseMatrix<double> noNormals;
 std::vector<std::vector<VertexIndex>> kernelVertices;
 prepared.assemble_kernel(Label(), "MNE", false, surfaceKernel, noNormals, kernelVertices);
 prepared.getKernel() = surfaceKernel;

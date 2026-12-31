@@ -34,7 +34,7 @@ const Expected<VolumeLabelAdjacency> regions = volume ? volume_label_adjacency(*
 
 ```cpp title="src/examples/ex_bem_source_spaces/main.cpp"
 // Which cortical regions touch along the triangles of the oct-6 source space (mne.label_adjacency)
-const Expected<SparseMatrix<int>> touching = label_adjacency(aparc, src);
+const auto touching = label_adjacency(aparc, src);
 ```
 
 ---

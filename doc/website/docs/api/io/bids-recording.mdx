@@ -29,6 +29,8 @@ Every value comes from the sidecars (the *_meg.json, *_eeg.json or *_ieeg.json, 
 // The written dataset as a whole, from its sidecars alone: its subjects and each recording's metadata
 const Expected<BIDSDataset> dataset = BIDSDataset::read(out.path());
 const std::vector<std::string> subjects = BIDSDataset::entity_values(out.path(), "subject");
+// Resolve metadata paths without opening the signals. Later JSON files override earlier keys.
+const Expected<BIDSSidecars> sidecars = BIDSDataset::sidecars(out.path(), edfWritten.file_path());
 ```
 
 ---

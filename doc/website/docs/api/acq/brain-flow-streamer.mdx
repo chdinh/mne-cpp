@@ -15,7 +15,7 @@ sidebar_position: 80
 class mne::BrainFlowStreamer
 ```
 
-Sends samples to a UDP address as BrainFlow's streamer does (BoardShim.add_streamer with streaming_board://): datagrams of `batch()` samples in the layout of a BrainFlow board, `rows()` doubles per sample in the sender's byte order.
+Sends samples to a UDP address as BrainFlow's streamer does ([BoardShim](/docs/api/acq/board-shim).add_streamer with streaming_board://): datagrams of `batch()` samples in the layout of a BrainFlow board, `rows()` doubles per sample in the sender's byte order.
 
 BrainFlow's STREAMING_BOARD receives them, and so does streaming_board:// of [`AcquisitionDevice`](/docs/api/acq/acquisition-device). The EEG rows get the values given, in BrainFlow's units (microvolts), the package row counts the samples modulo 256, the marker and timestamp rows get theirs and the other rows are zero. mne_acq brainflow-multicast publishes any device with it.
 
@@ -221,7 +221,7 @@ Looks up the layout of `board` and opens a socket to send from.
 
 Pick an acquisition device or its simulator, watch it, record it to FIFF and play the recording back.
 
-````cpp title="src/examples/ex_acq_devices/main.cpp, line 868"
+````cpp title="src/examples/ex_acq_devices/main.cpp, line 871"
 // 4 s of 8 EEG channels and the trigger channel at the 250 Hz of BrainFlow's synthetic board, paced 4 times faster
 // than real time, sent in the layout of that board
 auto source = AcquisitionDevice::open("synthetic://?sfreq=250&eeg=8&stim=1&duration=4&speed=4&seed=7");

@@ -25,12 +25,14 @@ A BIDS dataset (mne-bids layout: sub-*\/[ses-*\/]&lt;datatype&gt;/*_&lt;suffix&g
 
 &lt;ext&gt;) read without its data files: dataset_description.json, participants.tsv and every recording of MEG, EEG and iEEG with its sidecars.
 
-A sidecar is found as BIDS inherits it: the file of the same suffix and extension in the recording's folder whose entities all equal the recording's, the one with the most entities first (so the session's coordsystem.json serves every run). The derived and source data (derivatives/, sourcedata/) and hidden folders are not read, as mne-bids ignores them.
+Metadata entries must match the recording's entities. [`Recording`](/docs/api/mna/recording) JSON keys are inherited from the dataset root to the recording's folder. The nearest applicable table supplies each kind of tabular metadata. Ambiguous matches at one level are errors. Derived and source data (derivatives/, sourcedata/) and hidden folders are not read, as mne-bids ignores them.
 
 ```cpp title="src/examples/ex_bids/main.cpp"
 // The written dataset as a whole, from its sidecars alone: its subjects and each recording's metadata
 const Expected<BIDSDataset> dataset = BIDSDataset::read(out.path());
 const std::vector<std::string> subjects = BIDSDataset::entity_values(out.path(), "subject");
+// Resolve metadata paths without opening the signals. Later JSON files override earlier keys.
+const Expected<BIDSSidecars> sidecars = BIDSDataset::sidecars(out.path(), edfWritten.file_path());
 ```
 
 ---
@@ -83,6 +85,26 @@ const std::vector<std::string> subjects = BIDSDataset::entity_values(out.path(),
 ---
 
 ## Static Methods
+
+### sidecars(root, file)
+
+Resolve the recording's sidecars by entity and folder, without opening the metadata or the recording.
+
+Callers with access restrictions must still check each returned path before opening it.
+
+**Parameters:**
+
+- **root** : *const std::filesystem::path &*
+  Dataset root.
+
+- **file** : *const std::filesystem::path &*
+  [`Recording`](/docs/api/mna/recording) path including the root.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [BIDSSidecars](/docs/api/io/bids-sidecars) &gt;* — Applicable metadata paths, or an error for ambiguous matches at the same level.
+
+---
 
 ### read(root)
 
@@ -162,6 +184,11 @@ BIDS in io (io/bids): paths, sidecar TSVs, BrainVision/EDF readers and a raw-dat
 // The written dataset as a whole, from its sidecars alone: its subjects and each recording's metadata
 const Expected<BIDSDataset> dataset = BIDSDataset::read(out.path());
 const std::vector<std::string> subjects = BIDSDataset::entity_values(out.path(), "subject");
+// Resolve metadata paths without opening the signals. Later JSON files override earlier keys.
+const Expected<BIDSSidecars> sidecars = BIDSDataset::sidecars(out.path(), edfWritten.file_path());
+ok &= expect(sidecars && !sidecars->recording_json.empty() && sidecars->recording_json.back() == edfWritten.sidecar_json_path().file_path() &&
+                 sidecars->channels == edfWritten.channels_tsv_path().file_path(),
+             "the EDF recording resolves its JSON metadata and channel table");
 const bool listed = dataset && dataset->recordings().size() == 2 && subjects == std::vector<std::string>{"01", "02"} &&
     dataset->participant("02") != nullptr && dataset->recordings().front().sfreq.has_value();
 ok &= expect(listed, std::format("the written dataset lists {} recordings of the subjects {}", dataset ? dataset->recordings().size() : 0, mne::join(subjects, ", ")));

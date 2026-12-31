@@ -405,7 +405,7 @@ const auto aparcIndex = [&aparc](std::string_view name) {
     return static_cast<int>(std::distance(aparc.begin(), std::ranges::find(aparc, std::string(name), &Label::name)));
 };
 // Which cortical regions touch along the triangles of the oct-6 source space (mne.label_adjacency)
-const Expected<SparseMatrix<int>> touching = label_adjacency(aparc, src);
+const auto touching = label_adjacency(aparc, src);
 // The superior temporal gyrus touches the transverse temporal gyrus (Heschl's), not the lateral occipital cortex
 ````
 
