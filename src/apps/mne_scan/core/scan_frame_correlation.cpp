@@ -53,7 +53,10 @@ bool representable_tick(const StreamTimebase& from, const StreamTimebase& to, st
 bool anchored(const ClockModel& clock) noexcept
 {
     const double rate = clock.sfreq * clock.rateCorrection;
-    return !clock.output && clock.sfreq > 0 && rate > 0 && std::isfinite(rate) && clock.pipelineDelayNs >= 0 &&
+    // A nominal clock can be an accelerated replay. Its start time supplies no
+    // synchronization evidence for a second, independently running stream.
+    return clock.source != ClockSource::Nominal && clock.source <= ClockSource::External &&
+        !clock.output && clock.sfreq > 0 && rate > 0 && std::isfinite(rate) && clock.pipelineDelayNs >= 0 &&
         clock.anchorHostNs > 0 && clock.uncertaintyNs >= 0;
 }
 } // namespace

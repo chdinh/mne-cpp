@@ -46,7 +46,6 @@
 #include <format>
 #include <fstream>
 #include <iterator>
-#include <limits>
 #include <optional>
 #include <stop_token>
 #include <tuple>
@@ -72,6 +71,12 @@ constexpr int kRunning = 2;
 constexpr int kStopped = 3;
 
 constexpr std::array<const char*, 4> kStateNames{"idle", "ready", "running", "stopped"};
+
+std::string host_domain(std::chrono::steady_clock::time_point started)
+{
+    const auto epoch = std::chrono::duration_cast<std::chrono::nanoseconds>(started.time_since_epoch()).count();
+    return std::format("scan-{}-{}", current_process_id(), epoch);
+}
 
 /** Use the condition labels and pass band of this branch, not a filter on another branch of the setup. */
 void describe_averages(EvokedSet& set, const PipelineNode* node, const EngineSetup& setup, const CompiledGraph& graph)
@@ -592,6 +597,7 @@ void ScanSession::read_source_events_locked()
             }
             const auto referenceTimebase = source->reference.timebase();
             const auto referenceClock = source->reference.clock();
+            const auto host = host_domain(m_startedAt);
             for (const auto& event : source->pending) {
                 const std::string label = event.code >= 0 && static_cast<std::size_t>(event.code) < source->labels.size() && !source->labels[static_cast<std::size_t>(event.code)].empty()
                     ? source->labels[static_cast<std::size_t>(event.code)]
@@ -604,17 +610,11 @@ void ScanSession::read_source_events_locked()
                 if (event.duration > 0) {
                     text += std::format(" ({:g} s)", seconds);
                 }
-                log("trigger", "info", std::move(text),
-                    JSONObject{{"code", static_cast<std::int64_t>(event.code)},
-                               {"label", label},
-                               {"duration", seconds},
-                               {"duration_samples", timing.sample >= 0 ? JSONValue(timing.duration) : JSONValue(nullptr)},
-                               {"sample_mapping", timing.mapping},
-                               {"source", source->source},
-                               {"stream", source->stream},
-                               {"stream_duration_samples", event.duration},
-                               {"stream_sample", event.sample <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ? JSONValue(event.sample) : JSONValue(nullptr)}},
-                    timing.sample);
+                auto data = scan_trigger_data(event, timing, host, source->source, clock, referenceClock);
+                data.insert("stream", source->stream);
+                data.insert("label", label);
+                data.insert("duration", seconds);
+                log("trigger", "info", std::move(text), std::move(data), timing.sample);
             }
         }
         if (source->stats.update(source->reader.stats())) {
@@ -1606,9 +1606,7 @@ JSONArray ScanSession::devices_locked(bool includeClock) const
                                        {"sfreq", info->sfreq},
                                        {"direction", info->direction == StreamDirection::Input ? "input" : "output"}};
                 if (includeClock && m_state.load() == kRunning && !m_runEnded.load() && info->direction == StreamDirection::Input) {
-                    const auto epoch = std::chrono::duration_cast<std::chrono::nanoseconds>(m_startedAt.time_since_epoch()).count();
-                    const auto host = std::format("scan-{}-{}", current_process_id(), epoch);
-                    if (auto clock = scan_input_clock(stream, host, name)) {
+                    if (auto clock = scan_input_clock(stream, host_domain(m_startedAt), name)) {
                         description.insert("sample_clock", std::move(*clock));
                     }
                 }

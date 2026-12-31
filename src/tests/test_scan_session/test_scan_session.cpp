@@ -761,6 +761,13 @@ void TestScanSession::logsTheTaskBlocksOfStreamsWithoutAStimulusChannel()
             MNE_COMPARE(task.data["sample_mapping"].to_string(), "reference");
             MNE_COMPARE(task.data["stream_sample"].to_integer(), task.sample);
             MNE_COMPARE(task.data["stream_duration_samples"].to_integer(), task.data["duration_samples"].to_integer());
+            const auto domain = task.data["host_domain"].to_std_string();
+            MNE_VERIFY(!domain.empty());
+            MNE_COMPARE(domain, triggers[0].data["host_domain"].to_std_string());
+            MNE_COMPARE(task.data["trigger"]["domain"].to_std_string(), domain + "/samples/" + task.data["source"].to_std_string());
+            MNE_COMPARE(task.data["trigger"]["stream_sample"].to_integer(), task.sample);
+            MNE_COMPARE(task.data["trigger"]["stream_duration_samples"].to_integer(), std::llround(2.0 * c.sfreq));
+            MNE_VERIFY(!task.data["trigger"].to_object().contains("ns"));
             MNE_COMPARE(task.text, std::string("Task (2 s)"));
         }
         // The recording keeps them as annotations with their length

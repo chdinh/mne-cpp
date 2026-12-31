@@ -197,10 +197,20 @@ combining modalities.
 - `reference` keeps the original integer sample and duration.
 - `phase_locked` counts reference samples from the onset up to, but excluding, the end
   using both streams' hardware tick origins. Adjacent blocks share a boundary.
-- `clock_estimate` maps both edges through the streams' host clock models. Accuracy
-  depends on those models.
+- `clock_estimate` maps both edges through independently anchored, non-nominal
+  clock models. Inspect `data.source_clock` and `data.reference_clock` for their
+  rates, delays, anchors and individual uncertainties. A null uncertainty means unknown.
 - `unmapped` keeps the trigger in the log with sample −1 and no reference duration.
-  Scan omits that annotation from the graph recording.
+  Scan omits that annotation from the graph recording. Nominal start times alone
+  cannot establish alignment between independent inputs, especially at replay speed.
+
+To use a pulse in `scan.alpha.replay`, first identify the corresponding frame from
+your experimental event IDs. Copy `data.trigger` into that slot's `trigger` field.
+Its sample domain identifies the run and source, even if the reference mapping
+failed. `data.host_domain` identifies the same run as the input clock snapshots.
+The trigger log sequence identifies the log entry only. A matching code or a
+nearby sample cannot establish which frame produced the pulse. The sample-only
+reading contributes no physical onset or latency measurement.
 
 ### Replay motor imagery
 

@@ -46,7 +46,7 @@ struct ScanTriggerTiming
 /**
  * Map the onset and exclusive end of an input event, using the acquired view's clocks.
  * Identical streams keep their integer positions. Phase-locked domains use their hardware
- * tick origins. Otherwise use host clock models only when both inputs have valid anchors.
+ * tick origins. Otherwise use host clock models only when both inputs have valid non-nominal anchors.
  * @since 3.0.0
  */
 [[nodiscard]] ScanTriggerTiming scan_trigger_timing(const StreamEvent& event, bool same_stream,

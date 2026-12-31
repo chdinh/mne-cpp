@@ -46,6 +46,11 @@ bool valid_input_clock(const ClockModel& clock)
         clock.anchorHostNs >= 0 && clock.pipelineDelayNs >= 0 && static_cast<std::size_t>(clock.source) < sources.size();
 }
 
+JSONObject clock_fields(const ClockModel& clock)
+{
+    return JSONObject{{"sfreq", clock.sfreq}, {"anchor_sample", clock.anchorSample}, {"anchor_host_ns", clock.anchorHostNs}, {"pipeline_delay_ns", clock.pipelineDelayNs}, {"rate_correction", clock.rateCorrection}, {"clock_source", std::string(sources[static_cast<std::size_t>(clock.source)])}, {"uncertainty_ns", std::isfinite(clock.uncertaintyNs) ? JSONValue(clock.uncertaintyNs) : JSONValue(nullptr)}};
+}
+
 std::optional<ClockModel> parse_clock(const JSONValue& input)
 {
     const auto source = std::ranges::find(sources, input["clock_source"].to_string());
@@ -83,7 +88,37 @@ std::optional<JSONObject> mne::scan_input_clock(const SampleStream& stream, cons
     if (!committed || committed > limit || clock.anchorSample > limit || clock.sfreq != info->sfreq || !valid_input_clock(clock)) {
         return {};
     }
-    return JSONObject{{"host_domain", host_domain}, {"device", device}, {"stream", info->name}, {"committed", committed}, {"sfreq", clock.sfreq}, {"anchor_sample", clock.anchorSample}, {"anchor_host_ns", clock.anchorHostNs}, {"pipeline_delay_ns", clock.pipelineDelayNs}, {"rate_correction", clock.rateCorrection}, {"clock_source", std::string(sources[static_cast<std::size_t>(clock.source)])}, {"uncertainty_ns", std::isfinite(clock.uncertaintyNs) ? JSONValue(clock.uncertaintyNs) : JSONValue(nullptr)}};
+    auto snapshot = clock_fields(clock);
+    snapshot.insert("host_domain", host_domain);
+    snapshot.insert("device", device);
+    snapshot.insert("stream", info->name);
+    snapshot.insert("committed", committed);
+    return snapshot;
+}
+
+//=============================================================================================================
+
+JSONObject mne::scan_trigger_data(const StreamEvent& event, const ScanTriggerTiming& timing,
+                                  const std::string& host_domain, const std::string& source,
+                                  const ClockModel& input, const ClockModel& reference)
+{
+    constexpr auto limit = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    const auto code = static_cast<std::int64_t>(event.code);
+    JSONObject data{{"source", source}, {"host_domain", host_domain}, {"code", code}, {"stream_sample", event.sample <= limit ? JSONValue(event.sample) : JSONValue(nullptr)}, {"stream_duration_samples", event.duration}, {"sample_mapping", timing.mapping}, {"duration_samples", timing.sample >= 0 ? JSONValue(timing.duration) : JSONValue(nullptr)}};
+    // The trigger log sequence is not a frame ID. Association requires an independent
+    // event match, never a guess from arrival order, sample, label or code.
+    if (event.sample <= limit && !host_domain.empty() && !source.empty()) {
+        data.insert("trigger", JSONObject{{"domain", host_domain + "/samples/" + source}, {"code", code}, {"stream_sample", event.sample}, {"stream_duration_samples", event.duration}});
+    }
+    if (std::string_view(timing.mapping) == "clock_estimate") {
+        if (input.anchorSample <= limit && valid_input_clock(input)) {
+            data.insert("source_clock", clock_fields(input));
+        }
+        if (reference.anchorSample <= limit && valid_input_clock(reference)) {
+            data.insert("reference_clock", clock_fields(reference));
+        }
+    }
+    return data;
 }
 
 //=============================================================================================================

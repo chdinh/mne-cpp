@@ -86,6 +86,15 @@ private:
  */
 [[nodiscard]] std::optional<JSONObject> scan_input_clock(const SampleStream& stream, const std::string& host_domain, const std::string& device);
 
+/**
+ * Preserve the source pulse in its own run and sample domain, ready for replay.
+ * Save the two clock models for estimated mappings without inventing timestamps.
+ * @since 3.0.0
+ */
+[[nodiscard]] JSONObject scan_trigger_data(const StreamEvent& event, const ScanTriggerTiming& timing,
+                                           const std::string& host_domain, const std::string& source,
+                                           const ClockModel& input, const ClockModel& reference);
+
 /** Map a finite alpha z-score to [0,1], with the frozen baseline mean at the midpoint. @since 3.0.0 */
 [[nodiscard]] double scan_alpha_level(double score) noexcept;
 
