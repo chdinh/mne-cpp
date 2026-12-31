@@ -866,6 +866,16 @@ void TestFiffStreamPython::tagByteOrder()
         MNE_VERIFY(stream.read_tag_data(*header, 16));
         MNE_VERIFY(std::memcmp(header->data(), counts, sizeof(counts)) == 0);
         MNE_VERIFY(!stream.read_tag_data(*header, 17)); // one byte short
+        // A complete header is not a valid tag if its declared payload extends past EOF.
+        // Header-only reads must reject it before constructing the payload in either byte order.
+        auto shortBytes = bytes;
+        shortBytes.pop_back();
+        FIFFStream truncated(std::make_unique<MemoryByteStream>(std::move(shortBytes)));
+        truncated.set_little_endian(littleEndian);
+        MNE_VERIFY(!truncated.read_tag_info(false));
+        MNE_COMPARE(truncated.byte_stream().pos(), 16u);
+        MNE_VERIFY(truncated.byte_stream().seek(0));
+        MNE_VERIFY(!truncated.read_tag_info());
         MNE_VERIFY(!stream.read_tag_info());
     }
 }
