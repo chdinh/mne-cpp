@@ -225,6 +225,7 @@ int mcpgateway::gateway_main(int argc, char* argv[])
     parser.add_option({{"tool"}, "A single command-line tool to offer as well; may be repeated.", "file", "", CommandLineValueInfo{.type = CommandLineType::Path, .path = CommandLinePathRole::Input, .repeatable = true}});
     parser.add_option({{"manifest"}, "The applications and tools of the gateway (default: mne_mcp.json next to mne_mcp).", "file", "", CommandLineValueInfo::input_file()});
     parser.add_option({{"apps-dir"}, "Folder of the applications of the manifest; may be repeated (default: the folder of mne_mcp).", "dir", "", CommandLineValueInfo{.type = CommandLineType::Path, .path = CommandLinePathRole::Input, .repeatable = true}});
+    parser.add_option({{"browser-apps"}, "Offer mne_browser for the published WebAssembly applications. Opening one requires a user action.", "", ""});
     parser.add_option({{"no-apps"}, "Neither describe nor start the applications of the manifest.", "", ""});
     parser.add_option({{"read-root"}, "Folder whose files command-line tools may read; may be repeated (default: the working folder).", "dir", "", CommandLineValueInfo{.type = CommandLineType::Path, .path = CommandLinePathRole::Input, .repeatable = true}});
     parser.add_option({{"write-root"}, "Folder command-line tools may write in; may be repeated. Without one no tool that writes runs.", "dir", "", CommandLineValueInfo{.type = CommandLineType::Path, .path = CommandLinePathRole::Input, .repeatable = true}});
@@ -296,6 +297,9 @@ int mcpgateway::gateway_main(int argc, char* argv[])
         }
         for (const std::filesystem::path& root : writeRoots) {
             command.args.insert(command.args.end(), {"--write-root", utf8_from_path(root)});
+        }
+        if (parser.is_set("browser-apps")) {
+            command.args.emplace_back("--browser-apps");
         }
         return configure_clients(parser, command);
     }
@@ -398,7 +402,11 @@ int mcpgateway::gateway_main(int argc, char* argv[])
     MCPToolCatalog catalog(hub, catalogOptions);
 
     if (parser.is_set("list-tools")) {
-        std::fputs(JSONDocument(JSONObject{{"tools", catalog.tools()}}).to_json().c_str(), stdout);
+        auto available = catalog.tools();
+        if (parser.is_set("browser-apps")) {
+            available.append(MCPServer::browser_tool(false));
+        }
+        std::fputs(JSONDocument(JSONObject{{"tools", available}}).to_json().c_str(), stdout);
         return 0;
     }
 
@@ -412,7 +420,7 @@ int mcpgateway::gateway_main(int argc, char* argv[])
 
     {
         MCPServer server(hub, catalog,
-                         MCPServer::Options{.name = "mne-mcp", .title = "MNE-CPP", .version = MNE_CPP_VERSION, .call_log = path_from_utf8(parser.value("log"))});
+                         MCPServer::Options{.name = "mne-mcp", .title = "MNE-CPP", .version = MNE_CPP_VERSION, .browser_apps = parser.is_set("browser-apps"), .call_log = path_from_utf8(parser.value("log"))});
         if (parser.is_set("log") && !server.logs_calls()) {
             return usage_error(std::format("--log '{}' cannot be written", parser.value("log")));
         }

@@ -88,6 +88,7 @@ public:
         std::string name{"mne-mcp"};      /**< serverInfo name. */
         std::string title{"MNE-CPP"};     /**< serverInfo title. */
         std::string version{};            /**< serverInfo version. */
+        bool browser_apps = false;        /**< Offer the optional WebAssembly launcher to the client. */
         std::filesystem::path call_log{}; /**< When set, one JSON line per tools/call is appended to it (log_call()). */
     };
 
@@ -121,6 +122,9 @@ public:
 
     /** @return The protocol revisions the server speaks, newest first. */
     [[nodiscard]] static std::vector<std::string> supported_versions();
+
+    /** @return The opt-in browser tool. Attach its view only if the host supports MCP Apps. @since 3.0.0 */
+    [[nodiscard]] static mne::JSONObject browser_tool(bool view);
 
 private:
     /** @brief An open subscriptions/listen stream, or the legacy subscriptions of the process. */
@@ -185,6 +189,7 @@ private:
     std::map<std::string, Subscription> m_subscriptions;
     Subscription m_legacy;
     std::string m_legacyVersion;
+    bool m_legacyApps = false; /**< MIME type negotiated by initialize, never applied to a stateless request. */
     std::string m_toolsText;
     std::string m_resourcesText;
     std::map<std::string, std::shared_ptr<std::atomic<bool>>> m_active;

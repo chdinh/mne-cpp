@@ -38,6 +38,10 @@ foreach(skill IN ITEMS mne-auditory-averages mne-auditory-source-report mne-insp
     install(FILES "${skill_file}" DESTINATION "resources/skills/${skill}" COMPONENT applications)
 endforeach()
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mcp_skills.inc" CONTENT "${skill_table}" @ONLY NEWLINE_STYLE UNIX)
+# Keep the optional MCP Apps view self-contained. No browser build or network is required to serve it.
+configure_file(browser.html "${CMAKE_CURRENT_BINARY_DIR}/mcp_browser.html" COPYONLY)
+file(READ "${CMAKE_CURRENT_BINARY_DIR}/mcp_browser.html" browser_html)
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mcp_browser.inc" CONTENT "R\"mne(@browser_html@)mne\"" @ONLY NEWLINE_STYLE UNIX)
 target_include_directories(mne_mcp_objects PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(mne_mcp_objects PUBLIC mne_engine mne_base mne_core mne_io mne_math)
 # The general consumer precompiler skips object targets.

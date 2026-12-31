@@ -559,6 +559,7 @@ public:
     void dispatchesInstalledCommands();
     void readsLocalRecordings();
     void discoversAnalysisSkills();
+    void negotiatesBrowserApps();
     void configuresClients();
     void listsToolsWithoutApplications();
     void checksProtocolVersionsAndMessages();
@@ -760,6 +761,58 @@ void TestMneMcp::readsLocalRecordings()
     MNE_VERIFY(readOnly.start({"mcp", "--no-apps", "--tools-dir", utf8_from_path(empty.path()), "--read-root", utf8_from_path(readable.path())}, true, "mne"));
     MNE_COMPARE(error_code(readOnly.call("mne_data", save)), std::string("forbidden"));
     MNE_COMPARE(readOnly.finish(), 0);
+}
+
+//=============================================================================================================
+
+void TestMneMcp::negotiatesBrowserApps()
+{
+    const std::string uri = "ui://mne-cpp/browser.html";
+    const std::string mime = "text/html;profile=mcp-app";
+    const JSONObject capability{{"extensions", JSONObject{{"io.modelcontextprotocol/ui", JSONObject{{"mimeTypes", JSONArray{mime}}}}}}};
+    const JSONObject meta{{"io.modelcontextprotocol/clientCapabilities", capability}};
+    const JSONObject request{{"_meta", meta}};
+    const JSONObject read{{"uri", uri}, {"_meta", meta}};
+    Gateway off;
+    MNE_VERIFY(off.start({"--no-tools", "--no-apps"}));
+    MNE_VERIFY(tool_named(off.request("tools/list", request)["result"]["tools"].to_array(), "mne_browser").empty());
+    MNE_VERIFY(off.request("resources/read", read).contains("error"));
+    MNE_COMPARE(off.finish(), 0);
+
+    Gateway gateway;
+    MNE_VERIFY(gateway.start({"--no-tools", "--no-apps", "--browser-apps"}));
+    // Clients without an HTML renderer get the same fixed link and no view metadata.
+    const auto plain = tool_named(gateway.request("tools/list")["result"]["tools"].to_array(), "mne_browser");
+    MNE_VERIFY(!plain.empty() && !plain.contains("_meta"));
+    MNE_VERIFY(plain["annotations"]["readOnlyHint"].to_bool());
+    const auto listed = tool_named(gateway.request("tools/list", request)["result"]["tools"].to_array(), "mne_browser");
+    MNE_COMPARE(listed["_meta"]["ui"]["resourceUri"].to_std_string(), uri);
+    const auto resources = gateway.request("resources/list", request)["result"]["resources"].to_array();
+    MNE_VERIFY(std::ranges::any_of(resources, [&](const JSONValue& item) { return item["uri"].to_string() == uri; }));
+    const auto content = gateway.request("resources/read", read)["result"]["contents"][0].to_object();
+    MNE_COMPARE(content["mimeType"].to_std_string(), mime);
+    MNE_COMPARE(content["_meta"]["ui"]["csp"]["frameDomains"].to_array(), JSONArray{"https://mne-cpp.github.io"});
+    MNE_VERIFY(content["text"].to_string().contains("ui/initialize"));
+    MNE_VERIFY(content["text"].to_string().contains("ui/open-link"));
+    MNE_VERIFY(gateway.request("resources/read", JSONObject{{"uri", uri}}).contains("error"));
+    for (const char* application : {"mne_analyze", "mne_browse", "mne_inspect", "mne_anonymize_gui"}) {
+        const auto result = gateway.call("mne_browser", JSONObject{{"application", application}});
+        MNE_VERIFY(!result["isError"].to_bool(true));
+        MNE_COMPARE(result["structuredContent"]["url"].to_std_string(), std::format("https://mne-cpp.github.io/wasm/dev/{}.html", application));
+        MNE_VERIFY(content["text"].to_string().contains(application));
+    }
+    for (const auto& args : {JSONObject{{"application", "mne_scan"}}, JSONObject{{"application", "mne_browse"}, {"file", "private.fif"}}}) {
+        const auto denied = gateway.request("tools/call", JSONObject{{"name", "mne_browser"}, {"arguments", args}});
+        MNE_COMPARE(denied["error"]["code"].to_integer(), std::int64_t{-32602});
+    }
+    // A legacy handshake is session-scoped. It cannot grant capabilities to a separate stateless request.
+    const JSONObject init{{"protocolVersion", "2025-06-18"}, {"capabilities", capability}, {"clientInfo", JSONObject{{"name", "host"}, {"version", "1"}}}};
+    MNE_VERIFY(gateway.request("initialize", init, false).contains("result"));
+    const auto legacy = tool_named(gateway.request("tools/list", {}, false)["result"]["tools"].to_array(), "mne_browser");
+    MNE_COMPARE(legacy["_meta"]["ui"]["resourceUri"].to_std_string(), uri);
+    MNE_VERIFY(!tool_named(gateway.request("tools/list")["result"]["tools"].to_array(), "mne_browser").contains("_meta"));
+    MNE_VERIFY(gateway.call("mne_instances", JSONObject{{"action", "list"}})["structuredContent"]["result"]["instances"].to_array().empty());
+    MNE_COMPARE(gateway.finish(), 0);
 }
 
 //=============================================================================================================
@@ -1993,4 +2046,4 @@ void TestMneMcp::reportsBrokenToolsAndApplications()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(discoversAnalysisSkills), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))
+MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(discoversAnalysisSkills), MNE_TEST(negotiatesBrowserApps), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))

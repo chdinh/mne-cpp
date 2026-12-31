@@ -41,7 +41,7 @@ roots the user gives the gateway.
 
 ```bash
 mne_mcp [--name <text>] [--read-root <dir>]... [--write-root <dir>]... [--idle <s>] [--tool-timeout <s>]
-        [--tools-dir <dir> | --no-tools] [--tool <file>]... [--manifest <file>] [--apps-dir <dir>]... [--no-apps]
+        [--tools-dir <dir> | --no-tools] [--tool <file>]... [--manifest <file>] [--apps-dir <dir>]... [--no-apps] [--browser-apps]
         [--scan <mne_scan>] [--poll <ms>] [--timeout <s>] [--no-cache] [--log <file>]
 mne_mcp --list-tools
 mne_mcp --clients
@@ -71,6 +71,7 @@ closes. Logs go to standard error.
 | `--manifest <file>` | The applications the gateway knows (default: `mne_mcp.json` next to `mne_mcp`) |
 | `--apps-dir <dir>` | Folder of the applications of the manifest; may be repeated (default: the folder of `mne_mcp`) |
 | `--no-apps` | Neither describes nor starts the applications of the manifest |
+| `--browser-apps` | Offers links to the nightly WebAssembly applications and an optional interactive launcher |
 | `--list-tools` | Writes the tools, as `tools/list` returns them, as JSON to standard output and exits |
 | `--no-cache` | Neither reads nor writes the remembered registries and tool descriptions (see [Tools](#tools)) |
 | `--log <file>` | Appends one JSON line per tool call to the file: `time`, `tool`, `arguments`, `seconds`, `ok` and the `error` (`code`, `message`, `hint`) or the structured `result`, with the `instance` and `command` that answered. The agent runner of the workflow scenarios reads its metrics from it |
@@ -278,6 +279,23 @@ description lists the commands with their parameters, effects and examples; the 
 MNE Scan is served by the tools above instead; `mne_instances` `launch` starts its acquisition service, or any other
 installed application of the manifest (`application`): MNE Analyze (`mne_app_analyze`) and MNE Browse
 (`mne_app_browse`); MNE Anonymize joins the manifest when it runs on the shared frame.
+
+### Browser applications with `mne_browser`
+
+Start the gateway with `mne mcp --browser-apps` to offer the nightly WebAssembly builds. For example, call
+`mne_browser` with `{"application":"mne_analyze"}`. Choose `mne_browse` for raw signals, `mne_inspect` for file
+structure or `mne_anonymize_gui` to inspect identifying metadata. The tool accepts only these four names.
+It takes no file path or custom URL. The gateway returns the address without contacting the website.
+
+Clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx)
+can show a launcher from the gateway's bundled `ui://mne-cpp/browser.html` resource.
+Choose **Open in browser** to ask the client to load the page. **Open here** appears in isolated views with
+shared memory for WebAssembly threads. If a host blocks the embedded page or does not support either action,
+copy the address into a browser tab. Text-only clients receive the same address in the tool result.
+
+Opening the page downloads the selected application from `mne-cpp.github.io`. Choose a file inside that
+application to process it locally. The gateway never forwards your recording to the page. Omit
+`--browser-apps` to keep this option disabled.
 
 ### Command-line tools: `mne_tool_<name>`
 

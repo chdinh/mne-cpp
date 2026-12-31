@@ -1,0 +1,171 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: BSD-3-Clause
+Copyright (c) 2026 MNE-CPP Authors
+Christoph Dinh <christoph.dinh@mne-cpp.org> -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>MNE-CPP in your browser</title>
+<style>
+:root {color-scheme:light dark; --ink:#15304a; --muted:#415b71; --panel:#f3f8fc; --line:#c2d5e5; --accent:#065eb5}
+@media (prefers-color-scheme:dark) {
+  :root {--ink:#eef7ff; --muted:#c0d3de; --panel:#112536; --line:#3a526a; --accent:#86c4ff}
+}
+* {box-sizing:border-box}
+body {margin:0; color:var(--ink); font:15px/1.48 system-ui,sans-serif}
+main {padding:clamp(16px,4vw,25px); background:var(--panel); border:1px solid var(--line); border-radius:14px}
+header,nav {display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+header {color:var(--accent); font-weight:650; font-size:13px}
+h1 {margin:14px 0 4px; font-size:clamp(22px,5vw,27px); letter-spacing:-.03em}
+p {margin:6px 0; color:var(--muted)}
+nav {margin:18px 0 12px}
+button,input {font:inherit; border:1px solid var(--line); border-radius:8px; color:var(--ink); background:transparent}
+button {cursor:pointer; font-weight:600; padding:9px 14px; min-height:42px}
+button:hover {border-color:var(--accent)}
+button:focus-visible,input:focus-visible {outline:3px solid var(--accent); outline-offset:3px}
+#open {background:#065eb5; color:white; border-color:#065eb5}
+#open:hover {background:#084888}
+#status,small {font-size:13px}
+input {display:block; width:100%; padding:8px; font-size:14px; margin-top:5px}
+iframe {margin-top:14px; width:100%; height:clamp(420px,68vh,880px); border:1px solid var(--line); border-radius:8px}
+[hidden] {display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <svg width="48" height="22" viewBox="0 0 48 22" fill="none" aria-hidden="true">
+    <path d="M1 12H9L13 7L17 16L22 1L27 21L31 7L35 12H47" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/>
+  </svg>
+  MNE-CPP · WebAssembly · Nightly
+</header>
+<h1 id="title">MNE-CPP in your browser</h1>
+<p id="info">Waiting for the selected application.</p>
+<section id="controls" hidden>
+  <p>Opening the app downloads it from mne-cpp.github.io. Select files inside the app. They stay on this computer.</p>
+  <nav aria-label="Launch options">
+    <button type="button" id="open" hidden>Open in browser</button>
+    <button type="button" id="embed" hidden>Open here</button>
+    <button type="button" id="show">Show address</button>
+  </nav>
+  <label id="location" hidden><small>Copy this address into a browser tab</small>
+    <input id="address" readonly aria-label="Application address">
+  </label>
+</section>
+<p id="status" role="status" aria-live="polite"></p>
+<div id="workspace"></div>
+</main>
+<script>
+"use strict";
+(() => {
+  const pages = new Map([
+    ["mne_analyze", ["MNE Analyze", "Explore evoked responses, source estimates and cortical anatomy."]],
+    ["mne_browse", ["MNE Browse", "Review the recording, mark bad channels and inspect events over time."]],
+    ["mne_inspect", ["MNE Inspect", "Inspect file structure, measurement metadata and signal values."]],
+    ["mne_anonymize_gui", ["MNE Anonymize", "Review identifying metadata and save an anonymized copy of a FIFF file."]]
+  ]);
+  const $ = id => document.getElementById(id);
+  const notify = (method, params) => parent.postMessage({jsonrpc:"2.0", method, params}, "*");
+  const reply = (id, result) => parent.postMessage({jsonrpc:"2.0", id, result}, "*");
+  const request = (id, method, params) => parent.postMessage({jsonrpc:"2.0", id, method, params}, "*");
+  let url = "", openLinks = false, ready = false, pending = 0, serial = 1;
+  const isolated = self.crossOriginIsolated && typeof SharedArrayBuffer !== "undefined";
+  function showAddress() {
+    $("location").hidden = false;
+    $("show").hidden = true;
+    $("address").select();
+  }
+  function closeFrame() {
+    $("workspace").replaceChildren();
+    $("embed").textContent = "Open here";
+  }
+  function display(result) {
+    closeFrame();
+    url = "";
+    pending = 0;
+    $("controls").hidden = true;
+    const id = result?.structuredContent?.application;
+    const page = pages.get(id);
+    if (!page || result.isError) {
+      $("title").textContent = "Application unavailable";
+      $("info").textContent = "Choose a listed application with mne_browser.";
+      $("status").textContent = "";
+      return;
+    }
+    // Never use a URL, query string or filename supplied by the host.
+    url = "https://mne-cpp.github.io/wasm/dev/" + id + ".html";
+    $("title").textContent = page[0];
+    $("info").textContent = page[1];
+    $("address").value = url;
+    $("controls").hidden = false;
+    $("open").hidden = !openLinks;
+    $("embed").hidden = !isolated;
+    $("location").hidden = openLinks || isolated;
+    $("show").hidden = !$("location").hidden;
+    $("status").textContent = isolated ? "" : "This host cannot run WebAssembly threads here. Use a separate browser tab.";
+  }
+  $("show").onclick = showAddress;
+  $("open").onclick = () => {
+    if (!url || !openLinks) return;
+    pending = ++serial;
+    request(pending, "ui/open-link", {url});
+  };
+  $("embed").onclick = () => {
+    if (!url || !isolated) return;
+    if ($("workspace").firstChild) {
+      closeFrame();
+      $("status").textContent = "";
+      return;
+    }
+    const frame = document.createElement("iframe");
+    frame.title = $("title").textContent;
+    frame.allow = "cross-origin-isolated";
+    frame.referrerPolicy = "no-referrer";
+    frame.sandbox = "allow-scripts allow-same-origin allow-downloads";
+    frame.src = url;
+    $("workspace").replaceChildren(frame);
+    $("embed").textContent = "Close workspace";
+    $("status").textContent = "If the workspace cannot start here, open the address in a browser tab.";
+  };
+  const dimensions = new ResizeObserver(() => {
+    const height = Math.ceil(document.querySelector("main").getBoundingClientRect().height);
+    notify("ui/notifications/size-changed", {height});
+  });
+  function receive(event) {
+    const m = event.data;
+    if (event.source !== parent || m?.jsonrpc !== "2.0") return;
+    if (m.id === 1 && !m.method && !ready) {
+      if (m.result?.protocolVersion !== "2026-01-26") {
+        $("info").textContent = "This host cannot display the app. Use the link in the tool result.";
+        return;
+      }
+      openLinks = Boolean(m.result.hostCapabilities?.openLinks);
+      ready = true;
+      notify("ui/notifications/initialized", {});
+      dimensions.observe(document.querySelector("main"));
+    } else if (ready && m.method === "ui/notifications/tool-result") {
+      display(m.params);
+    } else if (pending && m.id === pending && !m.method) {
+      pending = 0;
+      if (m.error || m.result?.isError) {
+        $("status").textContent = "The host could not open the link. Copy the address into a browser tab.";
+        showAddress();
+      }
+    } else if (m.method === "ui/resource-teardown") {
+      url = "";
+      closeFrame();
+      dimensions.disconnect();
+      removeEventListener("message", receive);
+      reply(m.id, {});
+    }
+  }
+  addEventListener("message", receive);
+  request(1, "ui/initialize", {
+    appInfo:{name:"mne-browser",version:"3.0.0"}, appCapabilities:{}, protocolVersion:"2026-01-26"
+  });
+})();
+</script>
+</body>
+</html>

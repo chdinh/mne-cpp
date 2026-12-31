@@ -47,6 +47,51 @@ namespace
 constexpr const char* kModern = "2026-07-28";
 constexpr std::array<const char*, 4> kLegacy{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"};
 
+constexpr const char* kAppMime = "text/html;profile=mcp-app";
+constexpr const char* kAppUri = "ui://mne-cpp/browser.html";
+constexpr const char kBrowserHtml[] = {
+#include "mcp_browser.inc"
+};
+
+bool supports_browser_view(const JSONValue& capabilities)
+{
+    return capabilities["extensions"]["io.modelcontextprotocol/ui"]["mimeTypes"].to_array().contains(JSONValue(kAppMime));
+}
+
+struct BrowserPage
+{
+    const char* id;
+    const char* name;
+};
+
+// D51: the browser has no device bridge. Only the pages built by scripts/wasm/wasm.sh are offered.
+constexpr BrowserPage kBrowserPages[] = {
+    {"mne_analyze", "MNE Analyze"},
+    {"mne_browse", "MNE Browse"},
+    {"mne_inspect", "MNE Inspect"},
+    {"mne_anonymize_gui", "MNE Anonymize"},
+};
+
+JSONObject browser_resource()
+{
+    const JSONObject csp{{"frameDomains", JSONArray{"https://mne-cpp.github.io"}}};
+    return JSONObject{{"uri", kAppUri}, {"name", "MNE-CPP in your browser"}, {"mimeType", kAppMime}, {"_meta", JSONObject{{"ui", JSONObject{{"csp", csp}}}}}};
+}
+
+std::expected<JSONObject, MCPProtocolError> browser_result(const JSONObject& arguments)
+{
+    const auto id = arguments["application"].to_string();
+    const auto page = std::ranges::find_if(kBrowserPages, [id](const BrowserPage& item) { return item.id == id; });
+    if (page == std::end(kBrowserPages) || arguments.size() != 1) {
+        return std::unexpected(MCPProtocolError{-32602, "Choose one listed application. Do not send files, paths or URLs.", JSONObject()});
+    }
+    const auto url = std::format("https://mne-cpp.github.io/wasm/dev/{}.html", page->id);
+    const auto text = std::format("Open {} (nightly) in your browser: {}. Select files inside the application. They stay on this computer.", page->name, url);
+    return JSONObject{{"content", JSONArray{JSONObject{{"type", "text"}, {"text", text}}}},
+                      {"structuredContent", JSONObject{{"application", page->id}, {"url", url}}},
+                      {"isError", false}};
+}
+
 constexpr const char* kSkillsExtension = "io.modelcontextprotocol/skills";
 constexpr std::int64_t kSkillTtl = 300000;
 
@@ -309,6 +354,7 @@ void MCPServer::handle_request(const JSONValue& id, const std::string& method, c
         {
             const std::lock_guard lock(m_mutex);
             m_legacyVersion = chosen;
+            m_legacyApps = supports_browser_view(params["capabilities"]);
         }
         send_result(id, JSONObject{{"protocolVersion", chosen}, {"capabilities", capabilities()}, {"serverInfo", server_info()}, {"instructions", kInstructions}});
         return;
@@ -374,10 +420,33 @@ void MCPServer::serve(const JSONValue& id, const std::string& method, const JSON
             result.insert("contents", JSONArray{content});
         }
         send_result(id, result);
-    } else if (method == "tools/list") {
-        send_result(id, JSONObject{{"tools", m_catalog.tools()}, {"ttlMs", kListTtl}, {"cacheScope", "private"}});
-    } else if (method == "resources/list") {
-        send_result(id, JSONObject{{"resources", m_catalog.resources()}, {"ttlMs", kListTtl}, {"cacheScope", "private"}});
+    } else if (method == "tools/list" || method == "resources/list" || (method == "resources/read" && params["uri"].to_string() == kAppUri)) {
+        const auto meta = params["_meta"].to_object();
+        bool view = false;
+        if (m_options.browser_apps) {
+            const std::lock_guard lock(m_mutex);
+            view = meta.contains(kVersionKey) ? supports_browser_view(meta[kCapabilitiesKey]) : m_legacyApps;
+        }
+        if (method == "tools/list") {
+            auto tools = m_catalog.tools();
+            if (m_options.browser_apps) {
+                tools.append(browser_tool(view));
+            }
+            send_result(id, JSONObject{{"tools", tools}, {"ttlMs", kListTtl}, {"cacheScope", "private"}});
+        } else if (method == "resources/list") {
+            auto resources = m_catalog.resources();
+            if (view) {
+                resources.append(browser_resource());
+            }
+            send_result(id, JSONObject{{"resources", resources}, {"ttlMs", kListTtl}, {"cacheScope", "private"}});
+        } else if (view) {
+            auto content = browser_resource();
+            content.remove("name");
+            content.insert("text", kBrowserHtml);
+            send_result(id, JSONObject{{"contents", JSONArray{content}}});
+        } else {
+            send_error(id, kInvalidParams, "Enable --browser-apps and negotiate the MCP Apps HTML MIME type.");
+        }
     } else if (method == "resources/templates/list") {
         send_result(id, JSONObject{{"resourceTemplates", MCPToolCatalog::resource_templates()}, {"ttlMs", kListTtl}, {"cacheScope", "private"}});
     } else if (method == "subscriptions/listen") {
@@ -504,7 +573,7 @@ void MCPServer::call_tool(const JSONValue& id, const JSONObject& params)
             }
         };
         const JSONObject arguments = params["arguments"].to_object(JSONObject());
-        const auto called = m_catalog.call(name, arguments, context);
+        const auto called = m_options.browser_apps && name == "mne_browser" ? browser_result(arguments) : m_catalog.call(name, arguments, context);
         if (logs_calls()) {
             const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - clock).count();
             log_call(call_log_entry(started, name, arguments, seconds, called, cancelled->load()));
@@ -739,6 +808,31 @@ void MCPServer::reap_workers(bool all)
             worker.thread.join();
         }
     }
+}
+
+//=============================================================================================================
+
+JSONObject MCPServer::browser_tool(bool view)
+{
+    JSONArray names;
+    for (const auto& page : kBrowserPages) {
+        names.append(page.id);
+    }
+    const JSONObject application{{"type", "string"}, {"enum", names}};
+    const JSONObject input{{"type", "object"}, {"properties", JSONObject{{"application", application}}}, {"required", JSONArray{"application"}}, {"additionalProperties", false}};
+    const JSONObject output{{"type", "object"}, {"properties", JSONObject{{"application", application}, {"url", JSONObject{{"type", "string"}}}}}, {"required", JSONArray{"application", "url"}}, {"additionalProperties", false}};
+    JSONObject tool{
+        {"name", "mne_browser"},
+        {"title", "MNE-CPP in your browser"},
+        {"description", "Choose a published nightly WebAssembly application. Returns a link. The user opens it and selects files locally. No files or paths are accepted."},
+        {"inputSchema", input},
+        {"outputSchema", output},
+        {"annotations", JSONObject{{"readOnlyHint", true}, {"destructiveHint", false}, {"idempotentHint", true}, {"openWorldHint", false}}},
+    };
+    if (view) {
+        tool.insert("_meta", JSONObject{{"ui", JSONObject{{"resourceUri", kAppUri}}}});
+    }
+    return tool;
 }
 
 //=============================================================================================================
