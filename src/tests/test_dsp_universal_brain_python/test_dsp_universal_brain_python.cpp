@@ -19,8 +19,9 @@
  * - model input x (float32, robust-scaled, clipped to +/- 20): 2e-6 absolute, one float32 step at 20 (the float64
  *   results before the cast differ by about 1e-12); the window sums 3.1e-3 absolute (1600 such steps). The filter
  *   edges (the first and last window) are reproduced as well, since both sides pad the same way (odd reflection).
- * - channel positions and directions in MNI305: 1e-6 m (float32 positions; 0.001 mm), against mne.head_to_mni for
- *   the subject's own chain 0.1 mm (D45).
+ * - MNI305 positions and directions must match the pinned float32 model inputs exactly and remain within
+ *   1e-6 of the decimal values (metres for positions). The subject's own chain must match mne.head_to_mni
+ *   within 0.1 mm (D45).
  *
  * Placement: the electrodes lie on the fsaverage scalp (within 15 mm) and the MEG sensors outside it.
  */
@@ -303,6 +304,9 @@ void compare_device(const char* device,
     const MatrixXd features = recording->channelFeatures.cast<double>();
     const double featureError = absolute_difference(features, wantFeatures);
     CHECK(featureError < position_tolerance);
+    // The pinned fixture preserves nine significant digits. It round-trips the
+    // float32 tensor exactly, including each transformed MEG coil axis.
+    CHECK(recording->channelFeatures == wantFeatures.cast<float>());
     const InferenceTensor positions = recording->channelPositions(static_cast<Index>(starts.size()));
     CHECK(positions.shape() == (std::vector<int64_t>{static_cast<int64_t>(starts.size()), nChannels, features.cols()}));
     CHECK(recording->positions.frame() == FIFFV_MNE_COORD_MNI_TAL);

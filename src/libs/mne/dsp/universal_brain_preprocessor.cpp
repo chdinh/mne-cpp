@@ -32,6 +32,7 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <format>
@@ -61,6 +62,19 @@ constexpr Index channel_block = 32;
 /** Features of an EEG electrode (position) and of an MEG sensor (position, direction, magnetometer, gradiometer). */
 constexpr Index eeg_features = 3;
 constexpr Index meg_features = 8;
+
+/** Apply a column-major FIFF affine in double precision, retaining the unrounded result for the next frame. */
+std::array<double, 3> transform_sensor(mne::MatrixView<const float> affine, std::array<double, 3> value, bool translate)
+{
+    std::array<double, 3> out{};
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        out[i] = affine[i, 0] * value[0] + affine[i, 1] * value[1] + affine[i, 2] * value[2];
+        if (translate) {
+            out[i] += affine[i, 3];
+        }
+    }
+    return out;
+}
 
 bool is_meg_sensor(const ChannelInfo& ch)
 {
@@ -305,60 +319,46 @@ Expected<MatrixXf> UniversalBrainPreprocessor::channelFeatures(const Info& info,
     const int ownFrame = meg ? FIFFV_COORD_DEVICE : FIFFV_COORD_HEAD;
     const float nan = std::numeric_limits<float>::quiet_NaN();
 
-    // Positions (and MEG directions) in the frame of the channels, known where the location is not all zero
-    MatrixX3f rr = MatrixX3f::Zero(nChannels, 3);
-    MatrixX3f directions = MatrixX3f::Zero(nChannels, 3);
+    const auto& devHead = info.dev_head_t;
+    const bool frameless = meg && devHead.empty();
+    if (meg && !frameless && (devHead.from != FIFFV_COORD_DEVICE || devHead.to != FIFFV_COORD_HEAD)) {
+        return frame_mismatch("UniversalBrainPreprocessor: the device to head transform", devHead.from, FIFFV_COORD_DEVICE);
+    }
+
+    // MNE-Python reads FIFF's float32 locations and transforms into float64. Rounding
+    // at the intermediate head frame changes the encoder's spatial embedding. Cast
+    // once, when writing the final MNI305 locations and unit directions.
+    const mne::MatrixView<const float> deviceToHead(devHead.trans.data(), 4, 4);
+    const mne::MatrixView<const float> headToMni(headToMni305.trans.data(), 4, 4);
+    MatrixX3f mni = MatrixX3f::Constant(nChannels, 3, nan);
+    MatrixX3f mniDirections = MatrixX3f::Zero(nChannels, 3);
     std::vector<bool> known(rows.size(), false);
     for (Index c = 0; c < nChannels; ++c) {
         const ChannelInfo& ch = info.chs[static_cast<std::size_t>(rows[static_cast<std::size_t>(c)])];
-        known[static_cast<std::size_t>(c)] = !ch.chpos.r0.isZero(0.0f);
+        const auto& location = ch.chpos.r0;
+        known[static_cast<std::size_t>(c)] = !location.isZero(0.0f);
         if (!known[static_cast<std::size_t>(c)]) {
             continue;
         }
-        if (auto frame = Position(ch.chpos.r0, ch.coord_frame).expect_frame(ownFrame, std::format("UniversalBrainPreprocessor: channel {}", ch.ch_name)); !frame) {
+        if (auto frame = Position(location, ch.coord_frame).expect_frame(ownFrame, std::format("UniversalBrainPreprocessor: channel {}", ch.ch_name)); !frame) {
             return std::unexpected(frame.error());
         }
-        rr.row(c) = ch.chpos.r0.transpose();
-        directions.row(c) = (ch.unit == FIFF_UNIT_T_M ? ch.chpos.ex : ch.chpos.ez).transpose();
-    }
-
-    // MEG sensors move to the head frame with the device to head transform; without it they have no position
-    bool frameless = false;
-    PositionSet head(FIFFV_COORD_HEAD);
-    MatrixX3f headDirections = directions;
-    if (meg) {
-        const mne::Transform& devHead = info.dev_head_t;
-        if (devHead.empty()) {
-            frameless = true;
-        } else if (devHead.from != FIFFV_COORD_DEVICE || devHead.to != FIFFV_COORD_HEAD) {
-            return frame_mismatch("UniversalBrainPreprocessor: the device to head transform", devHead.from, FIFFV_COORD_DEVICE);
+        if (frameless) {
+            continue;
         }
-        if (!frameless) {
-            auto moved = devHead.apply(PositionSet(rr, FIFFV_COORD_DEVICE));
-            auto turned = devHead.apply(PositionSet(directions, FIFFV_COORD_DEVICE), false);
-            if (!moved || !turned) {
-                return std::unexpected(moved ? turned.error() : moved.error());
+        std::array<double, 3> point{location[0], location[1], location[2]};
+        if (meg) {
+            point = transform_sensor(deviceToHead, point, true);
+            const auto& axis = ch.unit == FIFF_UNIT_T_M ? ch.chpos.ex : ch.chpos.ez;
+            const auto headAxis = transform_sensor(deviceToHead, {axis[0], axis[1], axis[2]}, false);
+            const auto direction = transform_sensor(headToMni, headAxis, false);
+            for (std::size_t j = 0; j < 3; ++j) {
+                mniDirections(c, j) = static_cast<float>(direction[j]);
             }
-            head = *moved;
-            headDirections = turned->rr();
         }
-    } else {
-        head = PositionSet(rr, FIFFV_COORD_HEAD);
-    }
-
-    MatrixX3f mni = MatrixX3f::Constant(nChannels, 3, nan);
-    MatrixX3f mniDirections = MatrixX3f::Zero(nChannels, 3);
-    if (!frameless) {
-        auto moved = headToMni305.apply(head);
-        auto turned = headToMni305.apply(PositionSet(headDirections, FIFFV_COORD_HEAD), false);
-        if (!moved || !turned) {
-            return std::unexpected(moved ? turned.error() : moved.error());
-        }
-        for (Index c = 0; c < nChannels; ++c) {
-            if (known[static_cast<std::size_t>(c)]) {
-                mni.row(c) = moved->rr().row(c);
-                mniDirections.row(c) = turned->rr().row(c);
-            }
+        point = transform_sensor(headToMni, point, true);
+        for (std::size_t j = 0; j < 3; ++j) {
+            mni(c, j) = static_cast<float>(point[j]);
         }
     }
     positions = PositionSet(mni, FIFFV_MNE_COORD_MNI_TAL);

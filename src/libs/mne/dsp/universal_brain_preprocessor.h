@@ -27,7 +27,8 @@
  * magnetometer) and type (one-hot magnetometer, gradiometer), MEG through the device to head transform. The head
  * frame reaches MNI305 by MNE-Python's @c fsaverage-trans.fif, as the model was trained (fsaverageHeadToMni305());
  * the subject's own chain head -> MRI -> MNI305 (@c talairach.xfm, TransformSet::headToMniTransform()) can be given
- * instead. Positions carry their frame and mismatched frames are refused.
+ * instead. Positions carry their frame and mismatched frames are refused. The affine chain uses double
+ * precision until the final float32 encoder input. Directions rotate without translation.
  */
 
 #ifndef DSP_UNIVERSAL_BRAIN_PREPROCESSOR_H

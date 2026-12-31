@@ -349,6 +349,18 @@ void test_meg()
         CHECK(recording->channelPositions(1).shape() == (std::vector<int64_t>{1, 3, 8}));
     }
 
+    // Adding the small offset in float32 at the intermediate head frame would
+    // quantize it to one ulp at 0.12 m. Only the final MNI305 point may round.
+    Info offset = info;
+    offset.dev_head_t = Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Eigen::Matrix3f::Identity(), Vector3f(0, 0, 1e-8f));
+    const Transform cancel(FIFFV_COORD_HEAD, FIFFV_MNE_COORD_MNI_TAL, Eigen::Matrix3f::Identity(), Vector3f(0, 0, -0.12f));
+    auto shifted = preprocessor.channelFeatures(offset, cancel, positions);
+    CHECK(shifted.has_value());
+    if (shifted) {
+        CHECK((*shifted)(0, 2) == 1e-8f && positions.rr()(0, 2) == 1e-8f);
+        CHECK((*shifted)(0, 5) == 1.0f);
+    }
+
     // Without a device to head transform the sensors have no position: zeros and their type
     Info frameless = info;
     frameless.dev_head_t = Transform();
