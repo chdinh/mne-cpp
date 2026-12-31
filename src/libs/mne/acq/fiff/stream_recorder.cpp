@@ -247,6 +247,8 @@ struct StreamRecorder::Impl
     std::int32_t stimCode = 0;
     std::uint64_t stimEnd = 0;
     std::optional<Skip> pendingSkip;
+    bool writeSkipEvents = false;
+    std::vector<Skip> localSkips; // Only the affected file's events.tsv, never another modality's events.
 
     // Reader thread.
     std::thread readerThread;
@@ -599,6 +601,12 @@ struct StreamRecorder::Impl
             list.push_back(annotation(n.sample, n.duration, n.description));
             list.back().extras = n.extras;
         }
+        const auto appendSkip = [&] {
+            list.push_back(annotation(pendingSkip->first, pendingSkip->count, kSkipDescription));
+            if (writeSkipEvents) {
+                localSkips.push_back(*pendingSkip);
+            }
+        };
         if (chunk) {
             for (const Skip& s : chunk->skips) {
                 if (pendingSkip && pendingSkip->first + pendingSkip->count >= s.first) {
@@ -606,7 +614,7 @@ struct StreamRecorder::Impl
                     continue;
                 }
                 if (pendingSkip) {
-                    list.push_back(annotation(pendingSkip->first, pendingSkip->count, kSkipDescription));
+                    appendSkip();
                 }
                 pendingSkip = s;
             }
@@ -614,7 +622,7 @@ struct StreamRecorder::Impl
         // A lost range ends where a recorded sample follows it.
         const std::uint64_t end = chunk ? chunk->first + chunk->samples : 0;
         if (pendingSkip && (last || pendingSkip->first + pendingSkip->count < end)) {
-            list.push_back(annotation(pendingSkip->first, pendingSkip->count, kSkipDescription));
+            appendSkip();
             pendingSkip.reset();
         }
         return list;
@@ -744,6 +752,17 @@ struct StreamRecorder::Impl
                 event.trialType = name ? *name : "n/a";
             }
             data.events.push_back(std::move(event));
+        }
+        if (!localSkips.empty()) {
+            for (const Skip& skip : localSkips) {
+                BIDSEvent event;
+                event.sample = static_cast<int>(skip.first - firstSample);
+                event.onset = static_cast<float>(static_cast<double>(event.sample) / sfreq);
+                event.duration = static_cast<float>(static_cast<double>(skip.count) / sfreq);
+                event.trialType = kSkipDescription;
+                data.events.push_back(std::move(event));
+            }
+            std::ranges::stable_sort(data.events, {}, &BIDSEvent::sample);
         }
         BIDSRawData::WriteOptions write;
         write.overwrite = true;
@@ -1068,6 +1087,9 @@ StreamExpected<StreamRecorder> StreamRecorder::startBids(const SampleStream& str
     // A mapped code belongs to the event source. The receiving modality may
     // assign the same code to an unrelated condition or have no labels at all.
     impl->eventInfo = eventInfo;
+    // MNE-BIDS preserves a raw BAD_ACQ_SKIP marker verbatim, but a BrainVision
+    // comment reads as Comment/BAD_ACQ_SKIP and is replaced by events.tsv.
+    impl->writeSkipEvents = extension == ".vhdr";
     impl->writeSidecars = [destination = std::move(path)](Impl& recorder) {
         return recorder.writeBidsSidecars(destination);
     };

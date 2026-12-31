@@ -112,7 +112,12 @@ Use `bids-brainvision` to put a separate EEG input under `eeg/`, including when 
 all files, map events to the other streams, and write the session's `scans.tsv`, modality JSON, channels,
 events and available optodes. A phase-locked stream gets the first sample at or after each event; for example,
 sample 301 at 1 kHz maps to sample 4 at 10 Hz when both start at tick zero. Independent clocks use their
-estimated mapping instead. Check the lost-sample count and any `BAD_ACQ_SKIP` annotations before analysis.
+estimated mapping instead.
+
+Check the lost-sample count and any `BAD_ACQ_SKIP` annotations before analysis. A gap contains zeros so
+later markers stay on the original sample clock. In a BrainVision BIDS recording, open the dataset with
+`mne_bids.read_raw_bids` to apply the `BAD_ACQ_SKIP` rows in `events.tsv`. Loading the header alone shows
+these as `Comment/BAD_ACQ_SKIP` markers. Each gap applies only to the affected input.
 
 ## Sources
 

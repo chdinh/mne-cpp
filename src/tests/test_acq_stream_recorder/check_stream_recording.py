@@ -116,6 +116,17 @@ def check_bids(spec, raw):
         fail("BIDS scans.tsv and data file disagree about the first sample time")
     if not np.array_equal(back.get_data(), raw.get_data()):
         fail("mne_bids.read_raw_bids returns other data")
+    if bids["extension"] == ".vhdr":
+        expected = [(onset, duration, desc.removeprefix("Comment/")) for onset, duration, desc in spec["annotations"]]
+        check_annotations(back.annotations, expected, back.info["sfreq"])
+        # A BIDS user excluding BAD intervals must reject exactly the gap.
+        bad = np.isnan(back.get_data(reject_by_annotation="NaN")).all(axis=0)
+        mask = np.zeros(back.n_times, dtype=bool)
+        for onset, duration, desc in expected:
+            if desc == "BAD_ACQ_SKIP":
+                start = round(onset * back.info["sfreq"])
+                mask[start:start + round(duration * back.info["sfreq"])] = True
+        np.testing.assert_array_equal(bad, mask)
     if "bids_ch_types" in spec and back.get_channel_types() != spec["bids_ch_types"]:
         fail(f"read_raw_bids ch_types {back.get_channel_types()} != {spec['bids_ch_types']}")
     if caught:

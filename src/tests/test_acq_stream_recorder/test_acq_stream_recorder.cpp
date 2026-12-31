@@ -33,6 +33,7 @@
 #include <mne/core/raw.h>
 #include <mne/core/constants.h>
 #include <mne/math/matrix.h>
+#include <mne/io/bids/bids_event.h>
 #include <mne/io/bids/bids_path.h>
 #include <mne/io/brainvision/brainvision_reader.h>
 #include <mne/io/edf/edf_reader.h>
@@ -726,10 +727,13 @@ void TestStreamRecorder::recordsLostSamples()
     ring.mirror = false;
     auto writer = StreamWriter::create(info, ring);
     MNE_VERIFY(writer);
-    const std::filesystem::path path = m_dir.file_path("lossy.vhdr");
+    BIDSPath bids(m_dir.file_path("lossy"), "01", "1", "rest");
+    bids.set_extension(".vhdr");
+    const auto folder = bids.root() / "sub-01/ses-1/eeg";
+    const auto path = folder / "sub-01_ses-1_task-rest_eeg.vhdr";
     StreamRecorderOptions options;
     options.bufferSamples = 512;
-    auto recorder = StreamRecorder::start(writer->stream(), path, options);
+    auto recorder = StreamRecorder::start(writer->stream(), bids, options);
     MNE_VERIFY(recorder);
     const std::size_t samples = 400000;
     for (std::uint64_t s = 0; s < samples; s += 32) {
@@ -742,11 +746,18 @@ void TestStreamRecorder::recordsLostSamples()
     MNE_COMPARE(stats.samples, std::uint64_t(samples));
     BrainVisionReader reader;
     MNE_VERIFY(reader.open(path));
+    const auto losses = BIDSEvent::read_tsv(folder / "sub-01_ses-1_task-rest_events.tsv");
+    MNE_COMPARE(losses.size() + 1, reader.markers().size());
     std::uint64_t skipped = 0;
     std::uint64_t end = 0;
     for (std::size_t i = 1; i < reader.markers().size(); ++i) {
         const BrainVisionMarker& m = reader.markers()[i];
         MNE_COMPARE(m.description, std::string("BAD_ACQ_SKIP"));
+        const auto& loss = losses[i - 1];
+        MNE_COMPARE(loss.trialType, m.description);
+        MNE_COMPARE(loss.sample, m.position);
+        MNE_COMPARE(std::llround(loss.onset * kSfreq), m.position);
+        MNE_COMPARE(std::llround(loss.duration * kSfreq), m.duration);
         // merged ranges: one marker per run of lost samples
         MNE_VERIFY(static_cast<std::uint64_t>(m.position) > end || i == 1);
         end = static_cast<std::uint64_t>(m.position + m.duration);
@@ -776,12 +787,21 @@ void TestStreamRecorder::recordsBidsEeg()
     auto recorder = StreamRecorder::start(writer->stream(), bids, options);
     MNE_VERIFY(recorder);
     std::vector<StreamEvent> events = {{350, 0, 1}, {1350, 0, 2}, {2350, 0, 1}};
-    MNE_VERIFY(produce(*writer, info.format, 250, 3000, events));
+    // A deterministic gap spanning two output buffers. MNE-Python reads a
+    // BrainVision Comment/ prefix, while MNE-BIDS must recognize this as BAD.
+    MNE_VERIFY(produce(*writer, info.format, 250, 800, events));
+    MNE_COMPARE(*recorder->setPaused(true), std::uint64_t(1050));
+    MNE_VERIFY(produce(*writer, info.format, 1050, 250, events));
+    MNE_COMPARE(*recorder->setPaused(false), std::uint64_t(1300));
+    MNE_VERIFY(produce(*writer, info.format, 1300, 1950, events));
     writer->finish();
     Recorded r;
     r.channels = 4;
     r.events = events;
+    r.events.insert(r.events.begin() + 1, StreamEvent{1050, 250, 0});
     r.physical = drainPhysical(*reference, info);
+    MNE_COMPARE(r.physical.size(), r.channels * 3000);
+    std::fill_n(r.physical.begin() + 800 * r.channels, 250 * r.channels, 0.0);
     MNE_VERIFY(recorder->stop().ok());
     MNE_VERIFY(recorder->annotate(0, 0, "late").code() == StreamErrorCode::InvalidState);
     r.stats = recorder->stats();
@@ -794,7 +814,7 @@ void TestStreamRecorder::recordsBidsEeg()
                                 "sub-01/ses-1/sub-01_ses-1_scans.tsv"}) {
         MNE_VERIFY2(std::filesystem::exists(root / sidecar), sidecar);
     }
-    JSONObject check = spec(m_dir, r, vhdr, tolerances(r, 0x1p-23, 1e-12), {"Comment/standard", "Comment/target", "Comment/standard"});
+    JSONObject check = spec(m_dir, r, vhdr, tolerances(r, 0x1p-23, 1e-12), {"Comment/standard", "Comment/BAD_ACQ_SKIP", "Comment/target", "Comment/standard"});
     check["bids"] = JSONObject{{"root", utf8_from_path(root)}, {"subject", "01"}, {"session", "1"}, {"task", "oddball"}, {"datatype", "eeg"}, {"extension", ".vhdr"}};
     EXPECT_MNE_OK(checkWithMne(m_dir, check));
 }
