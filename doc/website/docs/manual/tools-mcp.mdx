@@ -282,13 +282,21 @@ Call `mne_data` with each of these JSON objects in order, replacing `raw-1` with
 ```
 
 - **Open** a single raw FIFF, EDF, BDF or BrainVision header. To select a recording in BIDS, supply the dataset
-  folder as `file` and the relative path of its recording as `recording`. This reads the recording itself and
-  checks the dataset description. It does not merge metadata from BIDS sidecars. Linked FIFF parts are refused
+  folder as `file` and the relative path of its recording as `recording`. The gateway checks the dataset
+  description and reads adjacent sidecars for `_meg`, `_eeg` and `_ieeg` recordings. Linked FIFF parts are refused
   to avoid presenting one part as a complete recording. BrainVision data and marker files must also be in
   authorized folders. The gateway rejects links and parent navigation.
 - **Inspect** the sampling frequency in Hz, inclusive first and last sample numbers, channel names, FIFF unit
   codes, bad channels, annotations, BrainVision markers, projectors and digitization points in metres with their
   FIFF coordinate frames. Channel names for the preview come from `channel_info`.
+  - For BIDS, `bids.sidecars` lists the metadata files used. Matching recording JSON supplies
+    `bids.power_line_frequency_hz`. If `_channels.tsv` supplies status, `bads` reflects those rows and
+    `bids.recording_bads` preserves the header list. A conflicting sampling rate or channel order stops the open.
+  - In `bids.events`, `onset_s` and `sample_offset` start at the first stored sample. The absolute `sample`
+    includes the file's first sample number. For example, an offset of 10 in a file starting at 13900
+    gives sample 13910. Raw annotations remain separate. The gateway reads exact neighbouring sidecars
+    up to 1 MiB each and up to 10000 event rows. It does not apply metadata inherited from other folders.
+    Opening a raw file directly skips sidecar inspection.
 - **Preview** calibrated samples as recorded. `start` is a zero-based sample offset into the file. The result
   includes absolute first and last sample numbers and a row of values per requested channel, in order. Physical
   channels use SI units and stimulus channels contain trigger codes. The default window covers up to 128 samples
@@ -296,8 +304,10 @@ Call `mne_data` with each of these JSON objects in order, replacing `raw-1` with
 - **Save** an unchanged, byte-for-byte copy of a self-contained recording by starting the gateway with an
   additional `--write-root` and calling `{"action":"save","handle":"raw-1","output":"copy_raw.fif"}` before
   closing it. The output must be new, have the same file extension and be on a filesystem that supports hard
-  links. A BrainVision header cannot be saved alone because its data live in companion files.
-- **Close** releases the handle. Closing the client session also releases all its recordings.
+  links. Saving a BrainVision header alone would omit the data. A BIDS recording opened with sidecars
+  also needs its metadata, so this action refuses to save either as a standalone file.
+- **Close** releases the handle. Reopen a recording if its source file or a companion file changes.
+  Closing the client session releases all its recordings.
 
 ### Applications: `mne_app_<name>`
 

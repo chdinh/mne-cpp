@@ -743,9 +743,53 @@ void TestMneMcp::readsLocalRecordings()
     MNE_VERIFY(!call(JSONObject{{"action", "close"}, {"handle", handle}})["isError"].to_bool(true));
     MNE_COMPARE(error_code(call(JSONObject{{"action", "inspect"}, {"handle", handle}})), std::string("not_found"));
 
+    // MNE-BIDS 0.21, MNE-Python 1.13.2: sample positions are relative to the 13900 first sample.
+    const auto recordingFile = readable.file_path("sub-01_task-test_meg.fif");
+    const auto metadata = readable.file_path("sub-01_task-test_meg.json");
+    const auto events = readable.file_path("sub-01_task-test_events.tsv");
+    const auto channels = readable.file_path("sub-01_task-test_channels.tsv");
+    MNE_VERIFY(fs::copy_file(source, recordingFile));
+    std::ofstream(metadata) << R"({"SamplingFrequency":300.3074951171875,"PowerLineFrequency":60})";
+    std::ofstream(channels) << "name\ttype\tunits\tstatus\n"
+                               "MEG 0113\tMEGGRADPLANAR\tT/m\tbad\nMEG 0112\tMEGGRADPLANAR\tT/m\tgood\nMEG 0111\tMEGMAG\tT\tgood\n"
+                               "MEG 0122\tMEGGRADPLANAR\tT/m\tgood\nMEG 0123\tMEGGRADPLANAR\tT/m\tgood\nMEG 0121\tMEGMAG\tT\tgood\n"
+                               "EEG 001\tEEG\tV\tgood\nEEG 002\tEEG\tV\tgood\nEEG 003\tEEG\tV\tgood\n"
+                               "STI 014\tTRIG\tV\tgood\nEOG 061\tEOG\tV\tgood\nEEG 004\tEEG\tV\tgood\n";
+    std::ofstream(events) << "onset\tduration\ttrial_type\tvalue\tsample\n"
+                             "0.03329920219306465\t0\ttest1\t1\t10\n"
+                             "0.0466188830702905\t0\ttest2\t2\tn/a\n"
+                             "0.372951064562324\t0\ttest1\t1\t112\n";
+    const JSONObject openBids{{"action", "open"}, {"file", utf8_from_path(readable.path())}, {"recording", "sub-01_task-test_meg.fif"}};
+    const auto bids = call(openBids);
+    MNE_VERIFY2(!bids["isError"].to_bool(true), text_of(bids).c_str());
+    const auto bidsHandle = bids["structuredContent"]["result"]["handle"];
+    const JSONObject inspectBids{{"action", "inspect"}, {"handle", bidsHandle}};
+    const auto merged = call(inspectBids)["structuredContent"]["result"].to_object();
+    MNE_COMPARE(merged["bads"].to_array(), JSONArray{"MEG 0113"});
+    MNE_COMPARE(merged["bids"]["power_line_frequency_hz"].to_int(), 60);
+    MNE_COMPARE(merged["bids"]["events"][0]["sample"].to_int(), 13910);
+    MNE_COMPARE(merged["bids"]["events"][1]["sample"].to_int(), 13914);
+    MNE_COMPARE(merged["bids"]["events"][2]["sample"].to_int(), 14012);
+    MNE_COMPARE(merged["bids"]["events"][1]["sample_offset"].to_int(), 14);
+    MNE_COMPARE(merged["bids"]["events"][1]["trial_type"].to_std_string(), std::string("test2"));
+    MNE_COMPARE(merged["bids"]["events"][1]["onset_s"].to_double(), 0.0466188830702905);
+    MNE_COMPARE(error_code(call(JSONObject{{"action", "save"}, {"handle", bidsHandle}, {"output", utf8_from_path(writable.file_path("standalone.fif"))}})), std::string("unsupported"));
+    std::ofstream(events, std::ios::app) << "0.01\t0\ttest2\t2\t75\n";
+    MNE_COMPARE(error_code(call(inspectBids)), std::string("forbidden"));
+    MNE_COMPARE(error_code(call(inspectBids)), std::string("not_found"));
+    MNE_COMPARE(error_code(call(openBids)), std::string("invalid_params"));
+    MNE_VERIFY(fs::remove(events));
+    std::ofstream(metadata) << R"({"SamplingFrequency":1000})";
+    MNE_COMPARE(error_code(call(openBids)), std::string("invalid_params"));
+    MNE_VERIFY(fs::remove(metadata));
+    std::ofstream(channels) << "name\ttype\tunits\tstatus\nMEG 0112\tMEGGRADPLANAR\tT/m\tbad\n";
+    MNE_COMPARE(error_code(call(openBids)), std::string("invalid_params"));
+
     const auto bv = call(JSONObject{{"action", "open"}, {"file", "mnecpp_int16.vhdr"}});
     const auto bvPreview = call(JSONObject{{"action", "preview"}, {"handle", bv["structuredContent"]["result"]["handle"]}, {"channels", JSONArray{"Fp1"}}, {"start", 10}, {"count", 1}});
     MNE_VERIFY(std::abs(bvPreview["structuredContent"]["result"]["data"][0][0].to_double() - 6.52e-5) < 1e-11);
+    std::ofstream(readable.file_path("mnecpp_int16.vmrk"), std::ios::app) << "\n";
+    MNE_COMPARE(error_code(call(JSONObject{{"action", "inspect"}, {"handle", bv["structuredContent"]["result"]["handle"]}})), std::string("forbidden"));
     const auto edf = call(JSONObject{{"action", "open"}, {"file", "mnecpp.edf"}});
     MNE_VERIFY2(!edf["isError"].to_bool(true), text_of(edf).c_str());
     for (const auto* key : {"MarkerFile=", "DataFile="}) {

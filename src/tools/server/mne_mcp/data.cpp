@@ -34,6 +34,7 @@
 #include <mutex>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -123,6 +124,13 @@ std::unexpected<CommandError> invalid(std::string message)
     return std::unexpected(CommandError{"invalid_params", std::move(message), "Check the action parameters in mne_data."});
 }
 
+struct Dependency
+{
+    fs::path file;
+    fs::file_time_type modified;
+    std::uintmax_t bytes;
+};
+
 struct Recording
 {
     Raw raw;
@@ -130,6 +138,26 @@ struct Recording
     fs::file_time_type modified;
     std::uintmax_t bytes = 0;
     JSONArray markers;
+    JSONObject bids;
+    std::vector<Dependency> dependencies;
+
+    bool remember(const fs::path& input)
+    {
+        std::error_code error;
+        if (input.empty() || !fs::is_regular_file(input, error)) {
+            return false;
+        }
+        const auto timestamp = fs::last_write_time(input, error);
+        if (error) {
+            return false;
+        }
+        const auto size = fs::file_size(input, error);
+        if (error) {
+            return false;
+        }
+        dependencies.push_back({input, timestamp, size});
+        return true;
+    }
 
     [[nodiscard]] JSONObject summary(const std::string& handle) const
     {
@@ -139,9 +167,140 @@ struct Recording
     [[nodiscard]] bool unchanged(const Roots& roots) const
     {
         std::error_code error;
-        return permitted(roots, file) == file && fs::last_write_time(file, error) == modified && !error && fs::file_size(file, error) == bytes && !error;
+        return permitted(roots, file) == file && fs::last_write_time(file, error) == modified && !error && fs::file_size(file, error) == bytes && !error &&
+            std::ranges::all_of(dependencies, [&](const Dependency& input) {
+                   return permitted(roots, input.file) == input.file && fs::last_write_time(input.file, error) == input.modified && !error &&
+                       fs::file_size(input.file, error) == input.bytes && !error;
+               });
     }
 };
+
+std::expected<void, CommandError> read_bids_table(Recording& recording, const fs::path& file, bool channels)
+{
+    std::vector<std::string> headers;
+    const auto rows = BIDSTSVFile::read_tsv(file, headers);
+    const auto has = [&](std::string_view column) {
+        return std::ranges::find(headers, column) != headers.end();
+    };
+    if (std::set<std::string>(headers.begin(), headers.end()).size() != headers.size() ||
+        std::ranges::any_of(rows, [&](const BIDSTSVRow& row) { return row.size() != headers.size(); })) {
+        return invalid("BIDS sidecar columns must be distinct and complete. Use n/a for missing values.");
+    }
+    auto& raw = recording.raw;
+    if (channels) {
+        if (!has("name") || !has("type") || !has("units") || rows.size() != raw.info.chs.size()) {
+            return invalid("BIDS channels.tsv needs name, type and units for every recording channel.");
+        }
+        StringList bads;
+        for (std::size_t index = 0; index < rows.size(); ++index) {
+            const auto& row = rows[index];
+            if (BIDSTSVFile::value(row, "name") != raw.info.chs[index].ch_name) {
+                return invalid(std::format("BIDS channel {} does not match the recording. Keep channel names and order unchanged.", index + 1));
+            }
+            const auto status = BIDSTSVFile::value(row, "status", "n/a");
+            if (iequals(status, "bad")) {
+                bads.push_back(raw.info.chs[index].ch_name);
+            } else if (!iequals(status, "good") && status != "n/a") {
+                return invalid(std::format("Invalid BIDS status for channel {}. Use good, bad or n/a.", index + 1));
+            }
+        }
+        if (has("status")) {
+            recording.bids.insert("recording_bads", JSONArray::from_string_list(raw.info.bads));
+            raw.info.bads = std::move(bads);
+        }
+        return {};
+    }
+    if (!has("onset") || !has("duration") || rows.size() > 10000) {
+        return invalid("BIDS events.tsv needs onset and duration in seconds and at most 10000 rows per inspection.");
+    }
+    JSONArray events;
+    std::size_t line = 1;
+    for (const auto& row : rows) {
+        ++line;
+        const auto field = [&](const char* key) {
+            return BIDSTSVFile::value(row, key, "n/a");
+        };
+        const auto onset = mne::to_double(field("onset"));
+        const auto duration = mne::to_double(field("duration"));
+        const auto sample = mne::to_int(field("sample"));
+        if ((field("onset") != "n/a" && (!onset || !std::isfinite(*onset))) ||
+            (field("duration") != "n/a" && (!duration || !std::isfinite(*duration) || *duration < 0)) ||
+            (field("sample") != "n/a" && !sample)) {
+            return invalid(std::format("Invalid BIDS event timing on line {}. Use seconds for onset and nonnegative duration, and integer sample offsets.", line));
+        }
+        JSONObject event{{"onset_s", onset ? JSONValue(*onset) : JSONValue(nullptr)},
+                         {"duration_s", duration ? JSONValue(*duration) : JSONValue(nullptr)}};
+        for (const char* key : {"trial_type", "value"}) {
+            if (field(key) != "n/a") {
+                event.insert(key, std::string(field(key)));
+            }
+        }
+        if (sample || onset) {
+            const double offset = onset ? *onset * raw.info.sfreq : static_cast<double>(*sample);
+            if (std::abs(offset) > 0x1p52 || (sample && std::abs(offset - *sample) > 0.5)) {
+                return invalid(std::format("BIDS onset and sample disagree on line {}. Sample offsets start at zero in this recording.", line));
+            }
+            // Keep fractional onset seconds. Sample positions use the nearest sample, ties to even.
+            const auto relative = sample ? static_cast<std::int64_t>(*sample) : static_cast<std::int64_t>(std::nearbyint(offset));
+            event.insert("sample_offset", relative);
+            event.insert("sample", static_cast<std::int64_t>(raw.first_samp) + relative);
+        }
+        events.append(std::move(event));
+    }
+    recording.bids.insert("events", events);
+    return {};
+}
+
+std::expected<void, CommandError> read_bids_sidecars(Recording& recording, const fs::path& root)
+{
+    const auto stem = utf8_from_path(recording.file.stem());
+    if (!stem.ends_with("_meg") && !stem.ends_with("_eeg") && !stem.ends_with("_ieeg")) {
+        return {};
+    }
+    const auto prefix = stem.substr(0, stem.rfind('_'));
+    JSONArray names;
+    for (const auto& name : {stem + ".json", prefix + "_channels.tsv", prefix + "_events.tsv"}) {
+        const auto path = recording.file.parent_path() / path_from_utf8(name);
+        std::error_code error;
+        if (fs::symlink_status(path, error).type() == fs::file_type::not_found) {
+            continue;
+        }
+        if (error || permitted({root}, path) != path || !recording.remember(path)) {
+            return refused("A BIDS sidecar is unavailable.", "Use regular files inside the selected dataset without links.");
+        }
+        if (recording.dependencies.back().bytes > 1024 * 1024) {
+            return invalid("A BIDS sidecar exceeds the 1 MiB inspection limit. Open the raw file directly to inspect its header alone.");
+        }
+        names.append(name);
+        if (name.ends_with(".tsv")) {
+            if (const auto result = read_bids_table(recording, path, name.ends_with("_channels.tsv")); !result) {
+                return result;
+            }
+            continue;
+        }
+        std::ifstream input(path, std::ios::binary);
+        const std::string json{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+        const auto metadata = JSONDocument::from_json(json);
+        if (!metadata.is_object()) {
+            return invalid("The recording's BIDS JSON sidecar is not a JSON object.");
+        }
+        const auto& rate = metadata["SamplingFrequency"];
+        if (!rate.is_undefined() && (!rate.is_number() || !std::isfinite(rate.to_double()) || static_cast<float>(rate.to_double()) != recording.raw.info.sfreq)) {
+            return invalid("BIDS SamplingFrequency disagrees with the recording. Check that the selected file and sidecars belong together.");
+        }
+        const auto& line = metadata["PowerLineFrequency"];
+        if (!line.is_undefined() && line.to_string() != "n/a") {
+            if (!line.is_number() || !std::isfinite(line.to_double()) || line.to_double() <= 0.0) {
+                return invalid("BIDS PowerLineFrequency must be a positive number in Hz or n/a.");
+            }
+            recording.bids.insert("power_line_frequency_hz", line);
+        }
+    }
+    if (!names.empty()) {
+        recording.bids.insert("sidecars", names);
+    }
+    return {};
+}
 
 JSONObject object_of(const JSONObject& properties, const JSONArray& required)
 {
@@ -206,7 +365,8 @@ MCPData::State::State(const Roots& readRoots, const Roots& writeRoots)
     for (const auto* key : {"channel_info", "bads", "annotations", "markers", "projectors", "digitization"}) {
         details.insert(key, array);
     }
-    add("inspect", "Inspect channel metadata, bads, annotations, markers, projectors and digitization.",
+    details.insert("bids", JSONObject{{"type", "object"}, {"description", "Adjacent BIDS sidecars when supplied. Event sample is absolute, sample_offset and onset_s start at the first stored sample."}});
+    add("inspect", "Inspect channel metadata, bads, annotations, markers, projectors, digitization and adjacent BIDS sidecars.",
         object_of(JSONObject{{"handle", handle}}, {"handle"}), details, EffectObserve);
     add("preview", "Read calibrated samples as recorded. Select up to 64 channels in order, or use the first eight.",
         object_of(JSONObject{{"handle", handle}, {"start", number_field("Sample offset from recording start, default 0.", 0, 2147483647)}, {"count", number_field("Number of samples, default up to 128.", 1, 4096)}, {"channels", strings}}, {"handle"}),
@@ -232,13 +392,16 @@ CommandOutcome MCPData::State::open(const JSONObject& params)
     if (file.empty()) {
         return refused("The requested input is unavailable or outside the read roots.", "Use an existing path under --read-root without links or parent navigation.");
     }
+    Recording recording;
+    fs::path datasetRoot;
     if (fs::is_directory(file, error)) {
+        datasetRoot = file;
         const auto relative = path_from_utf8(params["recording"].to_string());
         if (relative.empty() || relative.has_root_path()) {
             return invalid("Specify the path of a recording relative to the BIDS dataset root.");
         }
         const auto description = permitted({file}, "dataset_description.json");
-        if (description.empty() || fs::file_size(description, error) > 1024 * 1024 || error) {
+        if (!recording.remember(description) || recording.dependencies.back().bytes > 1024 * 1024) {
             return invalid("The BIDS folder must contain dataset_description.json.");
         }
         std::ifstream input(description, std::ios::binary);
@@ -254,7 +417,6 @@ CommandOutcome MCPData::State::open(const JSONObject& params)
     if (file.empty() || !fs::is_regular_file(file, error)) {
         return refused("The recording is unavailable.", "Choose a regular file within the permitted folder.");
     }
-    Recording recording;
     recording.file = file;
     recording.modified = fs::last_write_time(file, error);
     if (error) {
@@ -269,9 +431,8 @@ CommandOutcome MCPData::State::open(const JSONObject& params)
         auto reader = std::make_unique<BrainVisionReader>();
         bool denied = false;
         if (!reader->open_checked(file, [&](const fs::path& input) {
-                auto path = permitted(readable, input);
-                std::error_code status;
-                if (path.empty() || !fs::is_regular_file(path, status)) {
+                auto path = datasetRoot.empty() ? permitted(readable, input) : permitted({datasetRoot}, input);
+                if (!recording.remember(path)) {
                     denied = true;
                     return fs::path{};
                 }
@@ -307,6 +468,14 @@ CommandOutcome MCPData::State::open(const JSONObject& params)
     if (raw.info.nchan <= 0 || raw.info.chs.size() != static_cast<std::size_t>(raw.info.nchan) || raw.last_samp < raw.first_samp ||
         !std::isfinite(raw.info.sfreq) || raw.info.sfreq <= 0 || !recording.unchanged(readable)) {
         return invalid("The recording changed or has invalid channel or sample metadata.");
+    }
+    if (!datasetRoot.empty()) {
+        if (const auto sidecars = read_bids_sidecars(recording, datasetRoot); !sidecars) {
+            return std::unexpected(sidecars.error());
+        }
+        if (!recording.unchanged(readable)) {
+            return invalid("The selected BIDS recording changed while opening it. Try again.");
+        }
     }
     const auto handle = std::format("raw-{}", next++);
     auto result = recording.summary(handle);
@@ -349,6 +518,7 @@ CommandOutcome MCPData::State::inspect(const JSONObject& params, const Recording
     result.insert("markers", recording.markers);
     result.insert("projectors", projs);
     result.insert("digitization", points);
+    result.insert("bids", recording.bids);
     return result;
 }
 
@@ -413,6 +583,9 @@ CommandOutcome MCPData::State::save(const JSONObject& params, const Recording& r
     if (output.empty()) {
         return refused("The output must be new and inside a write root.", "Choose an unused filename under --write-root without links.");
     }
+    if (!recording.bids.empty()) {
+        return std::unexpected(CommandError{"unsupported", "Copying only the recording would omit BIDS sidecars.", "Open the raw file directly if you need only an unchanged copy of its bytes."});
+    }
     const auto extension = utf8_from_path(recording.file.extension());
     if (iequals(extension, ".vhdr") || iequals(extension, ".ahdr")) {
         return std::unexpected(CommandError{"unsupported", "A BrainVision header alone would omit the data and markers.", "Use mne_brain_vision2fiff to convert the recording first."});
@@ -475,7 +648,7 @@ JSONObject MCPData::tool() const
 {
     JSONArray names, results, commands;
     JSONObject properties;
-    std::string description = "Read raw recordings within explicit roots through session handles. All sample numbers are absolute except preview start. "
+    std::string description = "Read raw recordings within explicit roots through session handles. Sample numbers are absolute except preview start and BIDS sample_offset. "
                               "Preview returns one row per channel in physical SI units or trigger codes.";
     std::uint32_t effects = 0;
     for (const auto& entry : m_state->registry.list()) {
