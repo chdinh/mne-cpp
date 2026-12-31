@@ -62,6 +62,7 @@
 #include <format>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -304,6 +305,8 @@ struct SnirfSpec
     bool transposed = false;
     int firstWavelength = 1; /**< The wavelengthIndex of the first list, one more for each next. */
     std::string dataUnit;
+    std::optional<std::string> secondUnit;
+    std::optional<int> secondType;
     std::vector<std::string> labels = {"HbO", "HbR"};
     std::vector<int> typeIndex = {1, 2};
     std::vector<double> delays;
@@ -352,13 +355,15 @@ std::filesystem::path write_snirf(const TemporaryDirectory& dir, const std::stri
             snirf_number(list, "sourceIndex", spec.source);
             snirf_number(list, "detectorIndex", spec.detector);
             snirf_number(list, "wavelengthIndex", l + spec.firstWavelength);
-            snirf_number(list, "dataType", spec.dataType);
+            const auto type = l == 0 ? spec.dataType : spec.secondType.value_or(spec.dataType);
+            snirf_number(list, "dataType", type);
             snirf_number(list, "dataTypeIndex", spec.typeIndex[static_cast<std::size_t>(l)]);
-            if (spec.dataType == 99999) {
+            if (type == 99999) {
                 snirf_text(list, "dataTypeLabel", spec.labels[static_cast<std::size_t>(l)]);
             }
-            if (!spec.dataUnit.empty()) {
-                snirf_text(list, "dataUnit", spec.dataUnit);
+            const auto unit = l == 0 ? spec.dataUnit : spec.secondUnit.value_or(spec.dataUnit);
+            if (!unit.empty()) {
+                snirf_text(list, "dataUnit", unit);
             }
         }
     }
@@ -406,6 +411,7 @@ public:
     void writesFilesMNEPythonReads();
     void preservesOptodeGeometry();
     void refusesOtherData();
+    void calibratesEachMeasurement();
     void readsEveryKindOfSnirfData();
 };
 
@@ -586,6 +592,45 @@ void TestIoSnirfPython::refusesOtherData()
 
 //=============================================================================================================
 
+void TestIoSnirfPython::calibratesEachMeasurement()
+{
+    const TemporaryDirectory dir("test_io_snirf_calibration");
+    // Interleaved raw values 1,2,3,4,5,6. Check a nonzero sample offset and both columns in base units.
+    const auto check = [&](const char* fileName, const SnirfSpec& spec, double first, double second) {
+        SNIRFReader reader;
+        if (!reader.open(write_snirf(dir, fileName, spec))) {
+            return false;
+        }
+        const auto block = reader.read_raw_segment_double(1, 3);
+        return block.rows() == 2 && block.cols() == 2 && block(0, 0) == 3 * first && block(0, 1) == 5 * first &&
+            block(1, 0) == 4 * second && block(1, 1) == 6 * second;
+    };
+    SnirfSpec spec;
+    spec.dataUnit = "uV";
+    spec.secondUnit = "mV";
+    MNE_VERIFY(check("different-voltage.snirf", spec, 1e-6, 1e-3));
+    spec.secondUnit = "";
+    MNE_VERIFY(check("base-voltage.snirf", spec, 1e-6, 1.0));
+    spec.dataType = 99999;
+    spec.dataUnit = "nM";
+    spec.secondUnit = "mmol/m^3";
+    MNE_VERIFY(check("different-concentration.snirf", spec, 1e-9, 1e-6));
+    spec.dataType = 301;
+    spec.moments = {1, 2};
+    spec.dataUnit = "ps";
+    spec.secondUnit = "ns^2";
+    MNE_VERIFY(check("time-moments.snirf", spec, 1e-12, 1e-18));
+    spec.dataType = 1;
+    spec.secondType = 301;
+    spec.dataUnit = "mV";
+    MNE_VERIFY(check("different-types.snirf", spec, 1e-3, 1e-18));
+    spec.secondUnit = "ns";
+    const auto invalid = read_raw_snirf(write_snirf(dir, "wrong-power.snirf", spec));
+    MNE_VERIFY(!invalid && invalid.error().code == ErrorCode::Unsupported);
+}
+
+//=============================================================================================================
+
 void TestIoSnirfPython::readsEveryKindOfSnirfData()
 {
     const TemporaryDirectory dir("test_io_snirf_python");
@@ -665,6 +710,10 @@ void TestIoSnirfPython::readsEveryKindOfSnirfData()
     MNE_VERIFY(fails("nopos.snirf", [](SnirfSpec& s) { s.positions3D = false; }, ErrorCode::Format));
     MNE_VERIFY(fails("lengthunit.snirf", [](SnirfSpec& s) { s.lengthUnit = "in"; }, ErrorCode::Unsupported));
     MNE_VERIFY(fails("dataunit.snirf", [](SnirfSpec& s) { s.dataUnit = "furlong"; }, ErrorCode::Unsupported));
+    MNE_VERIFY(fails("second-unit.snirf", [](SnirfSpec& s) { s.secondUnit = "furlong"; }, ErrorCode::Unsupported));
+    MNE_VERIFY(fails("second-type.snirf", [](SnirfSpec& s) { s.secondType = 2; }, ErrorCode::Unsupported));
+    MNE_VERIFY(fails("wrong-voltage.snirf", [](SnirfSpec& s) { s.secondUnit = "uM"; }, ErrorCode::Unsupported));
+    MNE_VERIFY(fails("wrong-concentration.snirf", [](SnirfSpec& s) { s.dataType = 99999; s.secondUnit = "uV"; }, ErrorCode::Unsupported));
     MNE_VERIFY(fails("missing-source.snirf", [](SnirfSpec& s) { s.source = 2; }, ErrorCode::Format));
     MNE_VERIFY(fails("missing-detector.snirf", [](SnirfSpec& s) { s.detector = 2; }, ErrorCode::Format));
     MNE_VERIFY(fails("nonfinite-source.snirf", [](SnirfSpec& s) { s.sourceX = std::numeric_limits<double>::quiet_NaN(); }, ErrorCode::Format));
@@ -688,4 +737,4 @@ void TestIoSnirfPython::readsEveryKindOfSnirfData()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestIoSnirfPython, MNE_TEST(readsCommittedFilesLikeMNEPython), MNE_TEST(readsMNETestingSnirfFiles), MNE_TEST(writesFilesMNEPythonReads), MNE_TEST(preservesOptodeGeometry), MNE_TEST(refusesOtherData), MNE_TEST(readsEveryKindOfSnirfData))
+MNE_TEST_MAIN(TestIoSnirfPython, MNE_TEST(readsCommittedFilesLikeMNEPython), MNE_TEST(readsMNETestingSnirfFiles), MNE_TEST(writesFilesMNEPythonReads), MNE_TEST(preservesOptodeGeometry), MNE_TEST(refusesOtherData), MNE_TEST(calibratesEachMeasurement), MNE_TEST(readsEveryKindOfSnirfData))

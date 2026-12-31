@@ -59,6 +59,9 @@ class HDF5File;
  * as digitization points, the measurement date, the sampling rate from the time stamps and the stimuli as
  * annotations. Only the first data block is read, as MNE-Python does.
  *
+ * Each measurement uses its own dataType and dataUnit. MNE-Python 1.13 uses the first measurement's
+ * values throughout, which mis-scales recordings with mixed prefixes (e.g. mV beside uV). Time-domain
+ * moment means and variances default to ps and ps^2 unless the measurement specifies another time unit.
  * Landmarks are scaled by LengthUnit as the optodes; MNE-Python 1.13 divides them by it (landmarks in mm end up
  * 10^6 times too far away).
  *

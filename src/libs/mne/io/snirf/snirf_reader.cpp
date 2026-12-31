@@ -205,13 +205,24 @@ double pairwise_sum(const double* v, std::size_t n)
     return pairwise_sum(v, n2) + pairwise_sum(v + n2, n - n2);
 }
 
-/** The scale of a SNIRF dataUnit to MNE-Python's units (mol/L, V), as its _get_dataunit_scaling. */
-std::optional<double> data_unit_scale(const std::string& unit)
+/** Convert one measurement to base units (V, mol/L, s, s^2). Kernel moment files use ps and ps^2 by default. */
+std::optional<double> data_unit_scale(const std::string& unit, const std::string& type)
 {
+    if (type == "fnirs_td_moments_mean" || type == "fnirs_td_moments_variance") {
+        static const std::map<std::string, double, std::less<>> seconds{{"", 1e-12}, {"s", 1.0}, {"ms", 1e-3}, {"us", 1e-6}, {"ns", 1e-9}, {"ps", 1e-12}};
+        static const std::map<std::string, double, std::less<>> squared{{"", 1e-24}, {"s^2", 1.0}, {"ms^2", 1e-6}, {"us^2", 1e-12}, {"ns^2", 1e-18}, {"ps^2", 1e-24}};
+        const auto& units = type == "fnirs_td_moments_mean" ? seconds : squared;
+        const auto it = units.find(unit);
+        return it == units.end() ? std::nullopt : std::optional<double>(it->second);
+    }
     static const std::map<std::string, double, std::less<>> prefixes{{"", 1.0}, {"m", 1e-3}, {"u", 1e-6}, {"n", 1e-9}, {"p", 1e-12}, {"f", 1e-15}};
     static const std::map<std::string, double, std::less<>> liters{{"L", 1.0}, {"l", 1.0}, {"dm^3", 1.0}, {"m^3", 1e3}};
     if (unit.empty()) {
         return 1.0;
+    }
+    const bool concentration = type == "hbo" || type == "hbr";
+    if ((concentration && unit.back() == 'V') || (!concentration && type != "fnirs_od" && unit.back() != 'V')) {
+        return std::nullopt;
     }
     if (unit.back() == 'M') {
         if (const auto it = prefixes.find(unit.substr(0, unit.size() - 1)); it != prefixes.end()) {
@@ -355,10 +366,6 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
     if (root.contains("nirs/data2")) {
         Log::warning("SNIRF: {} holds several data blocks; only the first is read, as MNE-Python does", utf8_from_path(path.filename()));
     }
-    const int dataType = int_at(root, "nirs/data1/measurementList1/dataType", 0).value_or(0);
-    if (dataType != kCwAmplitude && dataType != kTdGatedAmplitude && dataType != kTdMomentsAmplitude && dataType != kProcessed) {
-        return std::unexpected(Error(ErrorCode::Unsupported, std::format("{}: SNIRF data type {} is not read (1, 201, 301, 99999)", utf8_from_path(path.filename()), dataType)));
-    }
     auto series = root.dataset("nirs/data1/dataTimeSeries");
     if (!series || series->dataspace().dims().size() != 2) {
         return damaged(path, "dataTimeSeries is not samples x channels");
@@ -424,7 +431,7 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         }
     }
     std::ranges::sort(lists, natural_less);
-    if (lists.size() != nColumns) {
+    if (lists.empty() || lists.size() != nColumns) {
         return damaged(path, std::format("{} measurement lists for {} data columns", lists.size(), nColumns));
     }
 
@@ -476,10 +483,6 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         frame = int_of(*f).value_or(FIFFV_COORD_UNKNOWN);
     }
 
-    const std::optional<double> scale = data_unit_scale(text_at(root, "nirs/data1/measurementList1/dataUnit").value_or(std::string()));
-    if (!scale) {
-        return std::unexpected(Error(ErrorCode::Unsupported, std::format("{}: the data unit is not supported", utf8_from_path(path.filename()))));
-    }
     static const std::map<std::string, int, std::less<>> labels{{"HbO", 1}, {"HbR", 2}, {"HbT", 3}, {"dOD", 4}, {"mua", 5}, {"musp", 6}, {"H2O", 7}, {"Lipid", 8}, {"BFi", 9}, {"HRF dOD", 10}, {"HRF HbO", 11}, {"HRF HbR", 12}, {"HRF HbT", 13}};
 
     Info info;
@@ -489,6 +492,11 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
     m_cals.clear();
     for (std::size_t c = 0; c < lists.size(); ++c) {
         const std::string base = "nirs/data1/" + lists[c] + "/";
+        const double declaredType = number_at(root, base + "dataType").value_or(0.0);
+        const int dataType = int_of(declaredType).value_or(0);
+        if (declaredType != dataType || (dataType != kCwAmplitude && dataType != kTdGatedAmplitude && dataType != kTdMomentsAmplitude && dataType != kProcessed)) {
+            return std::unexpected(Error(ErrorCode::Unsupported, std::format("{}: {} data type {} is not read (1, 201, 301, 99999)", utf8_from_path(path.filename()), lists[c], declaredType)));
+        }
         const auto optode = [&](const char* key, std::size_t count) {
             const double id = number_at(root, base + key).value_or(0.0);
             const int index = int_of(id).value_or(0);
@@ -507,7 +515,6 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         }
         std::string name = std::format("S{}_D{}", s, d);
         std::string type;
-        double cal = *scale;
         double loc10 = std::numeric_limits<double>::quiet_NaN();
         double loc9 = std::numeric_limits<double>::quiet_NaN();
         const double wavelength = w >= 1 && static_cast<std::size_t>(w) <= wavelengths.size() ? wavelengths[static_cast<std::size_t>(w - 1)] : std::numeric_limits<double>::quiet_NaN();
@@ -535,7 +542,6 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
                 }
                 name += std::format(" moment{}", order);
                 type = std::array<const char*, 3>{"fnirs_td_moments_intensity", "fnirs_td_moments_mean", "fnirs_td_moments_variance"}[static_cast<std::size_t>(order)];
-                cal = order == 1 ? 1e-12 : (order == 2 ? 1e-24 : cal);
                 loc10 = order;
             }
         } else {
@@ -560,8 +566,14 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
             }
             type = id;
         }
+        // Each measurement has its own physical unit, even for adjacent wavelengths of one pair.
+        const auto unit = text_at(root, base + "dataUnit").value_or(std::string());
+        const auto cal = data_unit_scale(unit, type);
+        if (!cal) {
+            return std::unexpected(Error(ErrorCode::Unsupported, std::format("{}: {} data unit '{}' is not supported for {}", utf8_from_path(path.filename()), lists[c], unit, type)));
+        }
         ChannelInfo ch = detail::make_channel(name, type, static_cast<int>(c));
-        ch.cal = static_cast<float>(cal);
+        ch.cal = static_cast<float>(*cal);
         const Eigen::Vector3d sp = position(src, s);
         const Eigen::Vector3d dp = position(det, d);
         ch.chpos.ex = sp.cast<float>();
@@ -574,7 +586,7 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         ch.coord_frame = frame;
         info.chs.push_back(ch);
         info.ch_names.push_back(name);
-        m_cals.push_back(cal);
+        m_cals.push_back(*cal);
     }
     info.nchan = static_cast<std::int32_t>(info.chs.size());
 
