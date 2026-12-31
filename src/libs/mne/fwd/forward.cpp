@@ -999,27 +999,28 @@ namespace
 // The fixed-orientation selection is strictly increasing, so it can compact both matrices in place.
 void select_gain_columns(const Forward& original, Forward& selected, int count, const auto& column)
 {
-    const auto gather = [&](const NamedMatrix& from, NamedMatrix& to, int width) {
+    const auto gather = [&](const NamedMatrix& from, NamedMatrix& to, Index width) {
+        const Index columns = width * static_cast<Index>(count);
         const bool named = std::ssize(from.col_names) == from.data.cols();
         if (&from != &to) {
-            to.data.resize(from.data.rows(), width * count);
+            to.data.resize(from.data.rows(), columns);
             if (named)
-                to.col_names.resize(width * count);
+                to.col_names.resize(static_cast<std::size_t>(columns));
         }
         for (int i = 0; i < count; ++i) {
-            const int first = width * column(i);
+            const Index first = width * column(i);
             to.data.middleCols(width * i, width) = from.data.middleCols(first, width);
             for (int j = 0; named && j < width; ++j)
                 to.col_names[width * i + j] = from.col_names[first + j];
         }
         to.nrow = static_cast<int>(from.data.rows());
-        to.ncol = width * count;
+        to.ncol = static_cast<int>(columns);
         if (&from == &to)
             to.data.conservativeResize(NoChange, to.ncol);
         to.col_names.resize(named ? to.ncol : 0);
     };
     if (!original.sol_grad.empty()) {
-        if (original.sol_grad.data.rows() == original.sol.data.rows() && original.sol_grad.data.cols() == 3 * original.sol.data.cols()) {
+        if (count <= std::numeric_limits<int>::max() / 3 && original.sol_grad.data.rows() == original.sol.data.rows() && original.sol_grad.data.cols() % 3 == 0 && original.sol_grad.data.cols() / 3 == original.sol.data.cols()) {
             gather(original.sol_grad, selected.sol_grad, 3);
         } else {
             Log::warning("[Forward] Omitting position gradients: expected three derivatives per gain column for every channel.");

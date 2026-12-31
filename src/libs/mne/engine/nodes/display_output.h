@@ -158,7 +158,7 @@ public:
      * @param[in] channels   Values per frame.
      * @param[in] capacity   Frames.
      *
-     * @return Bytes a block for such a ring needs.
+     * @return Bytes a block for such a ring needs, or zero for invalid or unrepresentable dimensions.
      */
     [[nodiscard]] static std::size_t bytes_for(Eigen::Index channels, Eigen::Index capacity) noexcept;
 
@@ -248,7 +248,7 @@ public:
 private:
     struct Header;
 
-    DisplayRing(std::shared_ptr<DisplayMemory> memory, Header* header);
+    DisplayRing(std::shared_ptr<DisplayMemory> memory, Header* header, Eigen::Index channels, Eigen::Index capacity);
 
     std::shared_ptr<DisplayMemory> m_memory;
     Header* m_header = nullptr;

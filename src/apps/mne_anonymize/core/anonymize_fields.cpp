@@ -20,6 +20,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <array>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -154,9 +155,9 @@ std::string date_text(const FIFFTag& tag)
 {
     if (const std::optional<std::int32_t> secs = first_value<std::int32_t>(tag, FIFFT_INT)) {
         if (*secs == 0 && tag.size() >= 2 * sizeof(std::int32_t)) {
-            std::int32_t usecs = 0;
-            std::memcpy(&usecs, static_cast<const std::byte*>(tag.data()) + sizeof(std::int32_t), sizeof(usecs));
-            if (usecs == 2147483647) {
+            std::array<std::int32_t, 2> stamp{};
+            std::memcpy(stamp.data(), tag.data(), stamp.size() * sizeof(stamp[0]));
+            if (stamp[1] == 2147483647) {
                 return "none";
             }
         }

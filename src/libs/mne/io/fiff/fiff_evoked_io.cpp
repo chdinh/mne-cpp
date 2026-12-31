@@ -31,6 +31,9 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <span>
+#include <cstring>
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -86,14 +89,17 @@ std::optional<RowVectorXd> channel_of(const FIFFTag& tag)
         case FIFFT_DAU_PACK16:
             return values_of<std::int16_t>(tag);
         case FIFFT_OLD_PACK: {
-            if (tag.size() < 2 * sizeof(float)) {
+            constexpr std::size_t headerBytes = 2 * sizeof(float);
+            if (tag.size() < headerBytes || (tag.size() - headerBytes) % sizeof(std::int16_t) != 0) {
                 return std::nullopt;
             }
-            const auto* header = reinterpret_cast<const float*>(tag.data());
+            std::array<float, 2> header{};
+            std::memcpy(header.data(), tag.data(), headerBytes);
             const auto offset = static_cast<double>(header[0]);
             const auto scale = static_cast<double>(header[1]);
-            const Index n = static_cast<Index>((tag.size() - 2 * sizeof(float)) / sizeof(std::int16_t));
-            const Map<const Eigen::Matrix<std::int16_t, 1, Dynamic>> packed(reinterpret_cast<const std::int16_t*>(tag.data() + 2 * sizeof(float)), n);
+            const auto samples = std::span(tag.data(), tag.size()).subspan<headerBytes>();
+            const Index n = static_cast<Index>(samples.size() / sizeof(std::int16_t));
+            const Map<const Eigen::Matrix<std::int16_t, 1, Dynamic>> packed(reinterpret_cast<const std::int16_t*>(samples.data()), n);
             return (packed.cast<double>().array() * scale + offset).matrix().eval();
         }
         default:

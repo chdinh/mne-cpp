@@ -37,6 +37,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <span>
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -145,11 +146,10 @@ Dst to_stored(Src value)
  * double precision, as mne.io.Raw.save divides by the calibrations.
  */
 template<typename Dst, typename Map>
-void pack_frames(const Map& values, const std::vector<double>& cals, bool physical, std::byte* out)
+void pack_frames(const Map& values, const std::vector<double>& cals, bool physical, std::span<std::byte> out)
 {
     const Eigen::Index channels = values.rows();
     for (Eigen::Index s = 0; s < values.cols(); ++s) {
-        std::byte* frame = out + static_cast<std::size_t>(s * channels) * sizeof(Dst);
         for (Eigen::Index c = 0; c < channels; ++c) {
             const auto value = values(c, s);
             Dst stored;
@@ -158,7 +158,8 @@ void pack_frames(const Map& values, const std::vector<double>& cals, bool physic
             } else {
                 stored = to_stored<Dst>(value);
             }
-            store_be(frame + static_cast<std::size_t>(c) * sizeof(Dst), stored);
+            store_be(out.data(), stored);
+            out = out.subspan<sizeof(Dst)>();
         }
     }
 }
@@ -488,7 +489,7 @@ Expected<void> FIFFRawWriter::begin(const std::filesystem::path& path, const Inf
     d.measDate[0] = info.meas_date[0];
     d.measDate[1] = info.meas_date[1];
     const std::size_t bufferSamples = options.bufferSamples > 0 ? options.bufferSamples : std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(info.sfreq)));
-    if (kTagHeader + bufferSamples * d.frameBytes > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max())) {
+    if (d.frameBytes == 0 || bufferSamples > (static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()) - kTagHeader) / d.frameBytes) {
         return fail(ErrorCode::InvalidArgument, "bufferSamples too large for a FIFF tag");
     }
     d.firstPath = utf8_from_path(path);
@@ -527,29 +528,30 @@ Expected<void> FIFFRawWriter::append(std::size_t stream, const RawBlockView& blo
         return {};
     }
     const auto samples = static_cast<std::size_t>(block.samples());
+    if (samples > (static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()) - kTagHeader) / d.frameBytes) {
+        return fail(ErrorCode::InvalidArgument, "a block too large for a FIFF tag");
+    }
     const std::size_t used = kTagHeader + samples * d.frameBytes;
     if (sealed_bytes(used) > d.data.buffer->capacity()) {
-        if (used > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max())) {
-            return fail(ErrorCode::InvalidArgument, "a block too large for a FIFF tag");
-        }
         d.data.buffer = std::make_unique<AlignedBuffer>(sealed_bytes(used));
     }
     std::byte* out = d.data.buffer->data();
     put_tag_header(out, FIFF_DATA_BUFFER, fiff_type(d.options.sampleType), used - kTagHeader, FIFFV_NEXT_SEQ);
+    const auto payload = std::span(out, used).subspan(kTagHeader);
     const bool physical = block.units() == RawBlockUnits::Physical;
     block.visit([&](const auto& values) {
         switch (d.options.sampleType) {
             case RawSampleType::Int16:
-                pack_frames<std::int16_t>(values, d.cals, physical, out + kTagHeader);
+                pack_frames<std::int16_t>(values, d.cals, physical, payload);
                 break;
             case RawSampleType::Int32:
-                pack_frames<std::int32_t>(values, d.cals, physical, out + kTagHeader);
+                pack_frames<std::int32_t>(values, d.cals, physical, payload);
                 break;
             case RawSampleType::Float32:
-                pack_frames<float>(values, d.cals, physical, out + kTagHeader);
+                pack_frames<float>(values, d.cals, physical, payload);
                 break;
             case RawSampleType::Float64:
-                pack_frames<double>(values, d.cals, physical, out + kTagHeader);
+                pack_frames<double>(values, d.cals, physical, payload);
                 break;
         }
     });

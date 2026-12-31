@@ -730,7 +730,14 @@ void TestEngineLive::displayOutput()
     auto heap = DisplayMemoryProvider::heap()->allocate("x", 512);
     MNE_VERIFY(heap);
     MNE_COMPARE((*heap)->name(), std::string_view());
-    MNE_VERIFY(!DisplayRing::attach(*heap)); // zero-filled: no ring
+    MNE_VERIFY(!DisplayRing::attach(*heap));
+    MNE_COMPARE(DisplayRing::bytes_for(2, 4), std::size_t{256 + 4 * (2 * sizeof(double) + sizeof(std::uint64_t))});
+    MNE_COMPARE(DisplayRing::bytes_for(-1, 4), std::size_t{0});
+    MNE_COMPARE(DisplayRing::bytes_for(std::numeric_limits<Index>::max(), 2), std::size_t{0});
+    // The sample plane pushes this otherwise representable frame array beyond 64-bit addressing.
+    const Index wide = Index{1} << 30;
+    MNE_COMPARE(DisplayRing::bytes_for(wide, std::numeric_limits<std::int32_t>::max()), std::size_t{0});
+    MNE_VERIFY(!DisplayRing::create(*heap, wide, std::numeric_limits<std::int32_t>::max(), 1000.0)); // zero-filled: no ring
     MNE_VERIFY(!DisplayRing::create(*heap, 100, 100, 1.0));
 
     // The ring settings change by restart: a new node with a new ring
