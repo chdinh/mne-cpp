@@ -15,9 +15,11 @@
 //=============================================================================================================
 
 #include "headless.h"
+#include "scan_p300_replay.h"
 #include "scan_session.h"
 #include "scan_ubm_replay.h"
 #include "scan_ubm_windows.h"
+#include <mne/acq/fiff/acq_fiff.h>
 #include <mne/base/base.h>
 #include <mne/engine/engine.h>
 #include <mne/viz/app/window_endpoint.h>
@@ -33,6 +35,7 @@
 #include <cmath>
 #include <csignal>
 #include <cstdio>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -43,6 +46,7 @@
 #include <system_error>
 #include <thread>
 #include <tuple>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -111,6 +115,79 @@ private:
     bool m_json;
 };
 
+/** Offline replay reads only bounded, regular JSON files supplied at the command line. */
+std::expected<JSONObject, CommandError> read_replay_object(const CommandLineParser& parser, const char* option, unsigned limit)
+{
+    const auto path = path_from_utf8(parser.value(option));
+    std::error_code error;
+    const auto size = std::filesystem::file_size(path, error);
+    if (error || !std::filesystem::is_regular_file(path, error) || size > limit * 1024U * 1024U) {
+        return std::unexpected(CommandError{"io_error", std::format("--{} needs a regular JSON file up to {} MiB", option, limit), {}});
+    }
+    std::ifstream input(path, std::ios::binary);
+    std::string bytes(static_cast<std::size_t>(size), '\0');
+    if (!input.read(bytes.data(), static_cast<std::streamsize>(size)) || input.peek() != std::ifstream::traits_type::eof()) {
+        return std::unexpected(CommandError{"io_error", std::format("could not read --{}", option), {}});
+    }
+    const auto document = JSONDocument::from_json(bytes);
+    if (!document.is_object()) {
+        return std::unexpected(CommandError{"format", std::format("--{} needs a JSON object", option), {}});
+    }
+    return document.object();
+}
+
+/** Replay without a Scan session, live source or service. FIFF paths come only from the local invocation. */
+int replay_p300(const CommandLineParser& parser, const Reporter& reporter)
+{
+    for (const auto* option : {"setup", "uri", "duration", "record", "control", "grant-agents", "window", "port", "output", "registry-json", "presets",
+                               "ubm-replay", "probe", "ubm-raw", "ubm-model", "ubm-stride-samples"}) {
+        if (parser.is_set(option)) {
+            return reporter.error("usage", std::format("--{} cannot be combined with P300 replay", option), ScanExitUsage);
+        }
+    }
+    const bool example = parser.is_set("p300-example");
+    const bool raw = parser.is_set("p300-raw");
+    if (!parser.positional_arguments().empty() || (example && (raw || parser.is_set("p300-replay"))) ||
+        (!example && (parser.values("p300-replay").size() != 1 || parser.value("p300-replay").empty())) ||
+        (raw && (parser.values("p300-raw").size() != 1 || parser.value("p300-raw").empty()))) {
+        return reporter.error("usage", "use --headless --p300-example or --headless --p300-replay PLAN.json [--p300-raw FILE.fif] without a project", ScanExitUsage);
+    }
+    if (example) {
+        Reporter::result(scan_p300_replay_command().examples.front());
+        return ScanExitSuccess;
+    }
+    auto params = read_replay_object(parser, "p300-replay", 16U);
+    if (!params) {
+        return reporter.error(params.error().code, params.error().message, ScanExitFailure);
+    }
+    const auto path = parser.value("p300-raw");
+    if (raw) {
+        if (params->contains("device")) {
+            return reporter.error("invalid_params", "omit device from the plan when --p300-raw selects the local file", ScanExitFailure);
+        }
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(path_from_utf8(path), error)) {
+            return reporter.error("io_error", "--p300-raw needs a local FIFF recording", ScanExitFailure);
+        }
+        if (const auto registered = register_fiff_scheme(); !registered.ok()) {
+            return reporter.error("failed", registered.text(), ScanExitFailure);
+        }
+        params->insert("device", "local");
+    }
+    auto command = raw ? scan_p300_fif_command([path](std::string_view) { return path; }) : scan_p300_replay_command();
+    const auto id = command.id;
+    CommandRegistry registry;
+    if (const auto added = registry.add(std::move(command)); !added) {
+        return reporter.error("failed", added.error().message, ScanExitFailure);
+    }
+    const auto result = registry.invoke(id, *params);
+    if (!result) {
+        return reporter.error(result.error().code, result.error().message + " " + result.error().hint, ScanExitFailure);
+    }
+    Reporter::result(result->to_object());
+    return ScanExitSuccess;
+}
+
 /** Only the local command line reads files. The service accepts inline objects, never client-supplied paths. */
 int replay_ubm(const CommandLineParser& parser, const Reporter& reporter)
 {
@@ -136,23 +213,11 @@ int replay_ubm(const CommandLineParser& parser, const Reporter& reporter)
     JSONObject params;
     for (const auto* option : {"ubm-replay", "probe"}) {
         const bool probe = std::string_view(option) == "probe";
-        const auto path = path_from_utf8(parser.value(option));
-        std::error_code error;
-        const auto limit = probe ? 1U : 16U;
-        const auto size = std::filesystem::file_size(path, error);
-        if (error || !std::filesystem::is_regular_file(path, error) || size > limit * 1024U * 1024U) {
-            return reporter.error("io_error", std::format("--{} needs a regular JSON file up to {} MiB", option, limit), ScanExitFailure);
+        auto document = read_replay_object(parser, option, probe ? 1U : 16U);
+        if (!document) {
+            return reporter.error(document.error().code, document.error().message, ScanExitFailure);
         }
-        std::ifstream input(path, std::ios::binary);
-        std::string bytes(static_cast<std::size_t>(size), '\0');
-        if (!input.read(bytes.data(), static_cast<std::streamsize>(size)) || input.peek() != std::ifstream::traits_type::eof()) {
-            return reporter.error("io_error", std::format("could not read --{}", option), ScanExitFailure);
-        }
-        const auto document = JSONDocument::from_json(bytes);
-        if (!document.is_object()) {
-            return reporter.error("format", std::format("--{} needs a JSON object", option), ScanExitFailure);
-        }
-        params.insert(probe ? "probe" : "report", document.object());
+        params.insert(probe ? "probe" : "report", std::move(*document));
     }
     const auto outcome = [&]() -> CommandOutcome {
         if (fromRaw) {
@@ -250,6 +315,9 @@ int mne::run_headless(int argc, char* argv[])
     parser.add_option({{"uri"}, "Replace the URI of the setup's reference source, e.g. fiff:///data/raw.fif?realtime=0.", "uri", ""});
     parser.add_option({{"duration"}, "Stop after <seconds> of acquisition; 0 runs until the sources end or a stop.", "seconds", "0"});
     parser.add_option({{"record"}, "Record the setup's recording_output to <file> from the start.", "file", ""});
+    parser.add_option({{"p300-example"}, "Print a synthetic EEG recording and flash plan as JSON for --p300-replay.", "", ""});
+    parser.add_option({{"p300-replay"}, "Score P300 selections offline from a JSON plan with inline EEG or --p300-raw. Print one JSON result.", "plan.json", ""});
+    parser.add_option({{"p300-raw"}, "Read calibrated EEG and trigger pulses from this FIFF recording, using symbol order from --p300-replay.", "file.fif", ""});
     parser.add_option({{"ubm-replay"}, "Score an analyze.ubm.decode result offline with --probe and print JSON. No acquisition.", "report.json", ""});
     parser.add_option({{"probe"}, "Frozen probe exported with the --ubm-replay report.", "probe.json", ""});
     parser.add_option({{"ubm-raw"}, "With --ubm-model, re-encode held-out events from the original local recording, ignoring saved embeddings.", "raw", ""});
@@ -277,10 +345,14 @@ int mne::run_headless(int argc, char* argv[])
         return ScanExitSuccess;
     }
     // Keep registry and raw-reader diagnostics out of the machine-readable stream.
-    if ((parser.is_set("json") || parser.is_set("ubm-replay")) && Log::level() < Log::Level::Warning) {
+    const bool p300 = parser.is_set("p300-example") || parser.is_set("p300-replay") || parser.is_set("p300-raw");
+    if ((parser.is_set("json") || parser.is_set("ubm-replay") || p300) && Log::level() < Log::Level::Warning) {
         Log::set_level(Log::Level::Warning);
     }
     const Reporter reporter(parser.is_set("json"));
+    if (p300) {
+        return replay_p300(parser, reporter);
+    }
     if (parser.is_set("ubm-replay") || parser.is_set("probe") || parser.is_set("ubm-raw") || parser.is_set("ubm-model") || parser.is_set("ubm-stride-samples")) {
         return replay_ubm(parser, reporter);
     }

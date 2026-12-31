@@ -95,7 +95,15 @@ physical feedback latency or performance on people.
 
 ### Replay P300 selections
 
-Run the example in the `scan.p300.replay` command description to see a four-symbol oddball task.
+Try the four-symbol oddball example from a terminal. These commands start no acquisition
+service and produce one JSON object each.
+
+```sh
+mne_scan --headless --p300-example > p300.json
+mne_scan --headless --p300-replay p300.json > scores.json
+```
+
+The same input is available in the `scan.p300.replay` command description.
 The first selection calibrates a linear discriminant. The next three test it. A synthetic shift
 of 5 µV starts at selection 2 (zero-based). The frozen model still picks the right symbol but
 calls every shifted flash a target. Compare `after_drift.balanced_accuracy` for the frozen (0.50)
@@ -138,6 +146,13 @@ from your stimulus log. This example expects eight pulses in two selections.
     {"symbols": [3, 0, 2, 1]}
   ]
 }
+```
+
+To run the same analysis directly from the terminal, save that JSON as `plan.json`,
+remove the `device` field and supply the recording on the command line.
+
+```sh
+mne_scan --headless --p300-replay plan.json --p300-raw oddball_raw.fif > scores.json
 ```
 
 The command reads the entire file once from its original first sample, regardless of the
